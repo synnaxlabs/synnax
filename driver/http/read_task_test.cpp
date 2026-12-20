@@ -26,7 +26,9 @@
 #include "client/cpp/http/json.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/breaker/breaker.h"
 #include "x/cpp/defer/defer.h"
+#include "x/cpp/fs/fs.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -36,6 +38,7 @@
 #include "driver/http/read_task.h"
 #include "driver/http/testutil/server.h"
 #include "driver/http/testutil/testutil.h"
+#include "driver/secret/testutil/testutil.h"
 
 namespace driver::http {
 using ::synnax::http::ReadEndpoint;
@@ -179,7 +182,7 @@ struct Options {
     x::telem::TimeSpan stalled_warning_delay = driver::icd::STALL_WARNING_DELAY;
 };
 
-/// @brief builds the source of cfg against the server at base_url the way
+/// @brief builds and starts the source of cfg against the server at base_url the way
 /// configure_read does. Each call creates its own Processor.
 std::pair<std::unique_ptr<ReadTaskSource>, std::shared_ptr<Processor>> make_source(
     const synnax::Synnax &client,
@@ -199,16 +202,18 @@ std::pair<std::unique_ptr<ReadTaskSource>, std::shared_ptr<Processor>> make_sour
     );
     auto readers = ASSERT_NIL_P(build_readers(client, cfg.endpoints));
     auto processor = std::make_shared<Processor>();
-    return {
-        std::make_unique<ReadTaskSource>(
-            std::move(cfg),
-            processor,
-            std::move(requests),
-            std::move(readers),
-            opts.stalled_warning_delay
-        ),
-        std::move(processor),
-    };
+    auto source = std::make_unique<ReadTaskSource>(
+        std::move(cfg),
+        processor,
+        [requests = std::move(requests)] {
+            return std::make_pair(requests, x::errors::NIL);
+        },
+        std::move(readers),
+        opts.stalled_warning_delay
+    );
+    x::breaker::Breaker cancel;
+    EXPECT_NIL(source->start("", cancel));
+    return {std::move(source), std::move(processor)};
 }
 
 /// @brief polls cfg once against the server at base_url.
@@ -1940,6 +1945,86 @@ TEST(HTTPReadTask, ConfigureReadsStoredServer) {
         secret::Reader(client, secret::Config{})
     ));
     EXPECT_NE(res.task, nullptr);
+}
+
+/// @brief it should send the login in a file that changed while the task was stopped.
+TEST(HTTPReadTask, StartReadsLoginFileAgain) {
+    testutil::Server peer({.routes = {value_route("/a", x::telem::TimeSpan::ZERO())}});
+    ASSERT_NIL(peer.start());
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("http_read_test_rack"))
+    );
+    const secret::testutil::FileSecret token(rack.key, "old");
+    const auto server = ASSERT_NIL_P(
+        testutil::create_server(
+            *client,
+            rack.key,
+            peer.base_url(),
+            ::synnax::http::auth::BearerAuth{.token = token.key}
+        )
+    );
+    const auto ep = create_float_endpoint(*client, "/a");
+    auto task = create_task(
+        x::json::json::array({ep.endpoint.to_json()}),
+        server.key.to_string()
+    );
+    task.config["rate"] = 100.0;
+    const auto res = ASSERT_NIL_P(configure_read(
+        std::make_shared<task::MockContext>(client),
+        task,
+        std::make_shared<Processor>(),
+        token.reader(*client)
+    ));
+    x::breaker::Breaker cancel;
+    synnax::task::Command start{.type = synnax::task::START_CMD_TYPE, .key = "start"};
+    for (const std::string value: {"old", "new"}) {
+        token.write(value);
+        res.task->exec(start, cancel);
+        ASSERT_EVENTUALLY_FALSE(peer.received_requests().empty());
+        res.task->stop(false);
+        const auto headers = peer.received_requests().front().headers;
+        EXPECT_EQ(headers.find("Authorization")->second, "Bearer " + value);
+        peer.clear_requests();
+    }
+}
+
+/// @brief it should fail a deploy and a start while the login file is missing.
+TEST(HTTPReadTask, FailsOnMissingLoginFile) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("http_read_test_rack"))
+    );
+    const secret::testutil::FileSecret token(rack.key, "old");
+    const auto server = ASSERT_NIL_P(
+        testutil::create_server(
+            *client,
+            rack.key,
+            "http://localhost:1",
+            ::synnax::http::auth::BearerAuth{.token = token.key}
+        )
+    );
+    const auto ep = create_float_endpoint(*client, "/a");
+    const auto ctx = std::make_shared<task::MockContext>(client);
+    const auto configure = [&] {
+        return configure_read(
+            ctx,
+            create_task(
+                x::json::json::array({ep.endpoint.to_json()}),
+                server.key.to_string()
+            ),
+            std::make_shared<Processor>(),
+            token.reader(*client)
+        );
+    };
+    const auto res = ASSERT_NIL_P(configure());
+    token.remove();
+    ASSERT_OCCURRED_AS_P(configure(), x::fs::NOT_FOUND);
+    x::breaker::Breaker cancel;
+    synnax::task::Command start{.type = synnax::task::START_CMD_TYPE, .key = "start"};
+    res.task->exec(start, cancel);
+    EXPECT_EQ(ctx->last_status().variant, synnax::status::VARIANT_ERROR);
+    EXPECT_FALSE(ctx->last_status().details.running);
 }
 
 /// @brief it should fail to configure a task whose server does not exist.

@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "client/cpp/http/json.gen.h"
+#include "client/cpp/synnax.h"
 #include "x/cpp/payload/types.gen.h"
 #include "x/cpp/strings/strings.h"
 
@@ -119,15 +120,17 @@ WriteTaskConfig::parse(const synnax::task::Task &task) {
 WriteTaskSink::WriteTaskSink(
     const std::vector<synnax::channel::Channel> &commands,
     std::shared_ptr<Processor> processor,
-    std::vector<Request> requests,
+    device::RequestBuilder builder,
     std::vector<driver::icd::Writer> writers,
     std::vector<bool> idempotent,
     RetryConfig retry_cfg
 ):
-    Sink(commands), processor(std::move(processor)), retry_cfg(retry_cfg) {
+    Sink(commands),
+    processor(std::move(processor)),
+    builder(std::move(builder)),
+    retry_cfg(retry_cfg) {
     for (std::size_t i = 0; i < writers.size(); i++)
         this->endpoints.push_back({
-            .request = std::move(requests[i]),
             .writer = std::move(writers[i]),
             .idempotent = idempotent.at(i),
         });
@@ -144,10 +147,14 @@ WriteTaskSink::~WriteTaskSink() {
 }
 
 x::errors::Error WriteTaskSink::start(const std::string &, x::breaker::Breaker &) {
+    auto [requests, err] = this->builder();
+    if (err) return err;
     std::unique_lock lock(this->mu);
     this->drop_retries(lock);
-    for (auto &e: this->endpoints)
-        e.dropped.clear();
+    for (std::size_t i = 0; i < this->endpoints.size(); i++) {
+        this->endpoints[i].request = std::move(requests.at(i));
+        this->endpoints[i].dropped.clear();
+    }
     this->held_err = x::errors::NIL;
     return x::errors::NIL;
 }
@@ -457,19 +464,29 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
     if (writers_err) return {common::ConfigureResult{}, writers_err};
     auto &writers = built.writers;
 
-    auto [conn, conn_err] = device::retrieve_connection(
-        *ctx->client,
-        reader,
-        cfg.device.value()
-    );
-    if (conn_err) return {common::ConfigureResult{}, conn_err};
+    std::vector<std::string> formats;
+    formats.reserve(writers.size());
+    for (const auto &writer: writers)
+        formats.push_back(writer.format());
 
-    auto requests = build_requests(conn, cfg.endpoints, writers);
+    auto [server, server_err] = ctx->client->http.servers.retrieve(cfg.device.value());
+    if (server_err) return {common::ConfigureResult{}, server_err};
+    const device::RequestBuilder builder =
+        [server, reader, endpoints = cfg.endpoints, formats = std::move(formats)]()
+        -> std::pair<std::vector<Request>, x::errors::Error> {
+        const auto [conn, err] = device::read_connection(server, reader);
+        if (err) return {std::vector<Request>{}, err};
+        return {build_requests(conn, endpoints, formats), x::errors::NIL};
+    };
+    // A deploy with credentials that the Driver cannot read fails here, before it
+    // replaces a running task.
+    if (const auto err = builder().second) return {common::ConfigureResult{}, err};
+
     const RetryConfig retry_cfg;
     auto sink = std::make_unique<WriteTaskSink>(
         built.commands,
         processor,
-        std::move(requests),
+        builder,
         std::move(writers),
         idempotent_endpoints(cfg.endpoints),
         retry_cfg
@@ -560,16 +577,14 @@ idempotent_endpoints(const std::vector<::synnax::http::WriteEndpoint> &endpoints
 std::vector<Request> build_requests(
     const device::ConnectionConfig &conn,
     const std::vector<::synnax::http::WriteEndpoint> &endpoints,
-    const std::vector<driver::icd::Writer> &writers
+    const std::vector<std::string> &formats
 ) {
     std::vector<Request> requests;
-    requests.reserve(writers.size());
+    requests.reserve(formats.size());
     for (const auto &ep: endpoints) {
         if (ep.disabled) continue;
         auto req_cfg = request_config(ep);
-        req_cfg.request_content_type = CONTENT_TYPES.at(
-            writers.at(requests.size()).format()
-        );
+        req_cfg.request_content_type = CONTENT_TYPES.at(formats.at(requests.size()));
         auto req = device::build_request(conn, req_cfg);
         req.idempotent = ep.idempotent;
         requests.push_back(std::move(req));

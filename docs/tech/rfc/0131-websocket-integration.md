@@ -153,8 +153,8 @@ types in `schemas/synnax/status.oracle:109`, as `tcp_server` did.
 - **Open**: Builds the URL from the device, adds the login and headers, sets TLS through
   `driver/curl` (§3.3), and fails on a refused upgrade. A connect timeout bounds the
   open, as `CONNECT_TIMEOUT` bounds a TCP open (`driver/tcp/tcp.h:38-39`). The Driver
-  reads the secrets when it configures the task, so a reopen does not need the Core (RFC
-  0113). The open starts the I/O thread, and the close joins it.
+  reads the secrets when a task starts, and a reopen uses the same values, so it does
+  not need the Core (RFC 0113). The open starts the I/O thread, and the close joins it.
 - **Read**: The I/O thread calls `curl_ws_recv` when the socket has data, joins
   fragments, and puts each whole message in a queue with its arrival time. `read` takes
   the next message, or waits for one until the timeout. The queue holds at most
