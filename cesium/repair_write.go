@@ -71,7 +71,27 @@ func (rp *repairer) write(ctx context.Context) error {
 		return err
 	}
 	rp.rep.Repaired = true
-	return rp.setAsideLogs()
+	if err = rp.setAsideLogs(); err != nil {
+		return errors.Wrapf(
+			err,
+			"the repair committed and the database opens, but the repair did not set "+
+				"each log with a bad frame aside. A log switch removes such a log, so "+
+				"copy %s before the next open to keep its bytes",
+			strings.Join(rp.badLogs(), ", "),
+		)
+	}
+	return nil
+}
+
+// badLogs returns the name of each log of the report with a bad frame, in log order.
+func (rp *repairer) badLogs() []string {
+	var names []string
+	for _, bf := range rp.rep.BadFrames {
+		if name := log.Name(bf.Generation); !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 // lostHeadsReason is the reason of each segment file of a root whose heads and logs

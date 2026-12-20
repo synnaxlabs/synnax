@@ -84,7 +84,11 @@ func Repair(
 	if err != nil {
 		return cesium.Report{}, err
 	}
-	defer func() { err = errors.Join(err, d.lock.Close()) }()
+	defer func() {
+		if err = errors.Join(err, d.lock.Close()); err != nil {
+			rep = cesium.Report{}
+		}
+	}()
 	if !*d.cfg.PointerLogEnabled {
 		return cesium.Report{}, errors.Wrap(errors.ErrUnsupported, oldLayoutMsg)
 	}
