@@ -300,6 +300,7 @@ var _ = Describe("Clock parts", func() {
 				stop()
 				Expect(db.Close(ctx)).To(Succeed())
 			})
+			awaitSwitchArmed(clock)
 			createWithIndex(ctx, db, 1, 2, telem.Int64T)
 			switchTo := func(head string) {
 				GinkgoHelper()
@@ -413,6 +414,7 @@ var _ = Describe("Part tags at shutdown", func() {
 			defer cancel()
 			stop := GoRun(runCtx, db.Run)
 			DeferCleanup(func() { Expect(stop()).To(Succeed()) })
+			awaitSwitchArmed(clock)
 			createWithIndex(ctx, db, 1, 2, telem.Int64T)
 			Expect(write(ctx, db, telem.SecondTS, telem.UnaryFrame(
 				cesium.ChannelKey(1),
@@ -1596,6 +1598,7 @@ var _ = Describe("Claims in a stretch over parts", func() {
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
 		})
+		awaitSwitchArmed(clock)
 		createWithIndex(ctx, db, 1, 2, telem.UUIDT)
 		keys := []cesium.ChannelKey{1, 2}
 		// session writes the keys at stamps in one writer, which goes on with the

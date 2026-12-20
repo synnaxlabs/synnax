@@ -89,6 +89,7 @@ func awaitSwitchArmed(clock *timetestutil.Clock) {
 // records pass the part size.
 func switchTwice(clock *timetestutil.Clock, root fs.FS) {
 	GinkgoHelper()
+	awaitSwitchArmed(clock)
 	for _, head := range []string{"0000000000000002.head", "0000000000000003.head"} {
 		clock.Advance(25 * time.Hour)
 		Eventually(func() (bool, error) { return root.Exists(head) }).Should(BeTrue())
