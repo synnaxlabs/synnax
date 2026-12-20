@@ -220,7 +220,14 @@ describe("Vessel symbols", () => {
       });
       const nodeTypes: NodeTypes = {
         tank: ({ id }) => (
-          <Tank nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
+          <Tank
+            nodeKey={id}
+            selected={false}
+            config={config}
+            name=""
+            onNameChange={NOOP}
+            onConfigChange={NOOP}
+          />
         ),
       };
       const nodes: RFNode[] = [
@@ -255,7 +262,14 @@ describe("Vessel symbols", () => {
       const config = Node.createConfig({ variant: "box", dimensions: SIZE, ...input });
       const nodeTypes: NodeTypes = {
         box: ({ id }) => (
-          <Box nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
+          <Box
+            nodeKey={id}
+            selected={false}
+            config={config}
+            name=""
+            onNameChange={NOOP}
+            onConfigChange={NOOP}
+          />
         ),
       };
       const nodes: RFNode[] = [
@@ -443,7 +457,7 @@ describe("Vessel symbols", () => {
         { x: 50, y: 10 },
         {
           fillColor: { type: "fixed", value: "#ff0000" },
-          label: { label: "Tank", orientation: "center" },
+          label: { text: "Tank", orientation: "center" },
         },
       );
       const label = container.querySelector<HTMLElement>(
@@ -524,7 +538,14 @@ describe("Vessel symbols", () => {
           ...(data.supports == null ? {} : { supports: data.supports }),
         });
         return (
-          <Symbol nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
+          <Symbol
+            nodeKey={id}
+            selected={false}
+            config={config}
+            name=""
+            onNameChange={NOOP}
+            onConfigChange={NOOP}
+          />
         );
       };
 
@@ -544,7 +565,14 @@ describe("Vessel symbols", () => {
         const Symbol = Node.REGISTRY.box.Node;
         const config = Node.createConfig({ variant: "box" });
         return (
-          <Symbol nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
+          <Symbol
+            nodeKey={id}
+            selected={false}
+            config={config}
+            name=""
+            onNameChange={NOOP}
+            onConfigChange={NOOP}
+          />
         );
       },
       cylinder: ({ id, data }: { id: string; data: Shape }): ReactElement => {
@@ -554,7 +582,14 @@ describe("Vessel symbols", () => {
           ...(data.dimensions == null ? {} : { dimensions: data.dimensions }),
         });
         return (
-          <Symbol nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
+          <Symbol
+            nodeKey={id}
+            selected={false}
+            config={config}
+            name=""
+            onNameChange={NOOP}
+            onConfigChange={NOOP}
+          />
         );
       },
     };

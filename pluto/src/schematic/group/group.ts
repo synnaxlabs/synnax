@@ -781,9 +781,9 @@ const CONVERTED_KIND: schematic.WallKind = "scope";
 
 /**
  * convertActions returns the actions that make a box or a group box a container of the
- * size it draws at now, in place. A box becomes a group box with its label as its
- * name. A group keeps its members. The container takes in each node beside it whose
- * center its wall holds, as a drop inside it would. Returns null for any other node.
+ * size it draws at now, in place. A box becomes a group box and keeps its name. A group
+ * keeps its members. The container takes in each node beside it whose center its wall
+ * holds, as a drop inside it would. Returns null for any other node.
  */
 export const convertActions = ({
   nodes,
@@ -803,16 +803,15 @@ export const convertActions = ({
   if (isConfig(config)) {
     if (config.wall != null || config.assembly) return null;
     converted = schematic.set({ path: ["nodes", key, "config", "wall"], value: wall });
-  } else if (config.variant === "box") {
-    const name = config.label.label;
+  } else if (config.variant === "box")
     converted = schematic.setNode({
       node: {
         ...node,
         zIndex: -1,
-        config: { variant: Node.GroupBox.VARIANT, name, wall },
+        config: { variant: Node.GroupBox.VARIANT, wall },
       },
     });
-  } else return null;
+  else return null;
   const parent = node.parent ?? null;
   const adopted = nodes.filter((n) => {
     if (n.key === key || (n.parent ?? null) !== parent) return false;

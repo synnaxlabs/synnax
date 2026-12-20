@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type enumeration, NotFoundError, schematic } from "@synnaxlabs/client";
+import { type enumeration, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { color } from "@synnaxlabs/x";
 import { renderHook, waitFor } from "@testing-library/react";
@@ -664,7 +664,7 @@ describe("Schematic.Node.BUILTINS", () => {
   });
 });
 
-describe("Schematic.Node.changeBuiltin", () => {
+describe("Schematic.Node.changeConfig to a built-in", () => {
   const ACTIVE = schematic.stateBindingZ.parse({
     key: "active",
     source: { type: "channel", key: 12, command: 13 },
@@ -682,12 +682,21 @@ describe("Schematic.Node.changeBuiltin", () => {
     schematic.symbolNodeConfigZ.parse({
       variant: "symbol",
       spec: { type: "builtin", name },
-      label: { label: Node.builtinLabel(name) },
       ...fields,
     });
 
+  const change = (
+    config: schematic.SymbolNodeConfig,
+    name: string,
+  ): schematic.SymbolNodeConfig =>
+    Node.changeConfig(
+      config,
+      { variant: "symbol", spec: { type: "builtin", name } },
+      Node.BUILTINS.get(name),
+    );
+
   it("should draw the built-in with the name", () => {
-    const next = Node.changeBuiltin(createConfig("gate_valve"), "globe_valve_motor");
+    const next = change(createConfig("gate_valve"), "globe_valve_motor");
     expect(next.spec).toEqual({ type: "builtin", name: "globe_valve_motor" });
   });
 
@@ -695,20 +704,11 @@ describe("Schematic.Node.changeBuiltin", () => {
     "resets inherited scale when changing to %s",
     (name) => {
       const valve = createConfig("gate_valve", { scale: 1.5 });
-      expect(Node.changeBuiltin(valve, name).scale).toBe(1);
-      expect(
-        Node.changeConfig(valve, { variant: "symbol", spec: { type: "builtin", name } })
-          .scale,
-      ).toBe(1);
-      expect(Node.changeBuiltin(valve, "globe_valve").scale).toBe(1.5);
+      expect(change(valve, name).scale).toBe(1);
+      expect(change(valve, "globe_valve").scale).toBe(1.5);
       expect(valve.scale).toBe(1.5);
     },
   );
-
-  it("keeps a saved fitting scale when the symbol stays the same", () => {
-    const vent = createConfig("vent", { scale: 1.5 });
-    expect(Node.changeBuiltin(vent, "vent").scale).toBe(1.5);
-  });
 
   it("should keep only the dimensions the new built-in uses", () => {
     const original = createConfig("two_impeller_agitator", {
@@ -716,38 +716,33 @@ describe("Schematic.Node.changeBuiltin", () => {
       impellerDiameter: 30,
       impellerSpacing: 20,
     });
-    const single = Node.changeBuiltin(original, "anchor_agitator");
+    const single = change(original, "anchor_agitator");
     expect(single).toMatchObject({ shaftLength: 65, impellerDiameter: 30 });
     expect(single.impellerSpacing).toBeUndefined();
     expect(original.impellerSpacing).toBe(20);
-    const probe = Node.changeBuiltin(single, "temperature_transmitter");
+    const probe = change(single, "temperature_transmitter");
     expect(probe.shaftLength).toBeUndefined();
     expect(probe.impellerDiameter).toBeUndefined();
-    const humid = Node.changeBuiltin(
-      { ...probe, probeDepth: 8 },
-      "humidity_transmitter",
-    );
+    const humid = change({ ...probe, probeDepth: 8 }, "humidity_transmitter");
     expect(humid.probeDepth).toBe(8);
-    expect(
-      Node.changeBuiltin(humid, "pressure_transmitter").probeDepth,
-    ).toBeUndefined();
+    expect(change(humid, "pressure_transmitter").probeDepth).toBeUndefined();
   });
 
   it("should drop coil settings when changing to a valve", () => {
     const coil = createConfig("immersion_coil", { turns: 5, tubeSize: 3 });
-    const valve = Node.changeBuiltin(coil, "gate_valve");
+    const valve = change(coil, "gate_valve");
     expect(valve.turns).toBeUndefined();
     expect(valve.tubeSize).toBeUndefined();
   });
 
   it("should keep each binding whose state the new symbol has", () => {
     const config = createConfig("solenoid_valve", { states: [ACTIVE] });
-    expect(Node.changeBuiltin(config, "ball_valve_pneumatic").states).toEqual([ACTIVE]);
+    expect(change(config, "ball_valve_pneumatic").states).toEqual([ACTIVE]);
   });
 
   it("should drop each binding whose state the new symbol lacks", () => {
     const config = createConfig("valve", { states: [ACTIVE] });
-    expect(Node.changeBuiltin(config, "check_valve").states).toEqual([]);
+    expect(change(config, "check_valve").states).toEqual([]);
   });
 
   it("should keep and drop the bindings of one node by their state keys", () => {
@@ -755,61 +750,10 @@ describe("Schematic.Node.changeBuiltin", () => {
       states: [ACTIVE, LEVEL],
       commands: [RESET],
     });
-    const next = Node.changeBuiltin(config, "globe_valve");
+    const next = change(config, "globe_valve");
     expect({ states: next.states, commands: next.commands }).toEqual({
       states: [ACTIVE],
       commands: [],
     });
-  });
-
-  it("should give a label that reads the old label the label of the new symbol", () => {
-    const next = Node.changeBuiltin(createConfig("gate_valve"), "solenoid_valve");
-    expect(next.label.label).toBe("Solenoid");
-  });
-
-  it("should move a label that reads the old label inside a bubble", () => {
-    const next = Node.changeBuiltin(
-      createConfig("pressure_transmitter"),
-      "instrument_bubble",
-    );
-    expect(next.label).toMatchObject({ label: "PT 101", orientation: "center" });
-  });
-
-  it("should move a label above a symbol that cannot hold it inside", () => {
-    const config = createConfig("instrument_bubble", {
-      label: schematic.labelConfigZ.parse({ label: "OX-PT-01", orientation: "center" }),
-    });
-    expect(Node.changeBuiltin(config, "gate_valve").label).toMatchObject({
-      label: "OX-PT-01",
-      orientation: "top",
-    });
-  });
-
-  it("should keep a label that a person wrote inside one bubble in the next", () => {
-    const config = createConfig("instrument_bubble", {
-      label: schematic.labelConfigZ.parse({ label: "OX-PT-01", orientation: "center" }),
-    });
-    expect(Node.changeBuiltin(config, "instrument_bubble_dcs").label).toMatchObject({
-      label: "OX-PT-01",
-      orientation: "center",
-    });
-  });
-
-  it("should keep a label that a person wrote", () => {
-    const config = createConfig("gate_valve", {
-      label: schematic.labelConfigZ.parse({ label: "OX-PV-01" }),
-    });
-    expect(Node.changeBuiltin(config, "solenoid_valve").label.label).toBe("OX-PV-01");
-  });
-
-  it("should keep the config when it already draws the built-in", () => {
-    const config = createConfig("gate_valve", { states: [ACTIVE, LEVEL] });
-    expect(Node.changeBuiltin(config, "gate_valve")).toBe(config);
-  });
-
-  it("should throw a NotFoundError for a name that no built-in has", () => {
-    expect(() => Node.changeBuiltin(createConfig("gate_valve"), "nope")).toThrow(
-      NotFoundError,
-    );
   });
 });

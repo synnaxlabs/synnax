@@ -41,6 +41,8 @@ const renderSymbol = (
       <Line.spec.Node
         nodeKey="l1"
         selected
+        name=""
+        onNameChange={() => {}}
         onConfigChange={onConfigChange}
         position={POSITION}
         config={schematic.lineNodeConfigZ.parse({ variant: "line" })}

@@ -22,6 +22,7 @@ import { Button as BaseButton } from "@/vis/button";
 
 export const Symbol = ({
   nodeKey,
+  name,
   selected,
   onConfigChange,
   config: {
@@ -59,6 +60,7 @@ export const Symbol = ({
       {deleted && <Deleted.Item />}
       <Primitive.Button
         label={label}
+        text={label.text || name}
         mode={mode}
         onClick={onClick}
         onMouseDown={onMouseDown}
@@ -78,5 +80,5 @@ export const Preview = ({
   ...rest
 }: schematic.ButtonNodeConfig): ReactElement => {
   const resolve = Color.useResolve();
-  return <Primitive.Button {...rest} fillColor={resolve(fillColor)} />;
+  return <Primitive.Button {...rest} text="Button" fillColor={resolve(fillColor)} />;
 };
