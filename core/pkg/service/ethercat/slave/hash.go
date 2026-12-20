@@ -42,7 +42,10 @@ func (s *Service) Hash(
 			Settings:    calibrations(sl.Settings),
 		}
 	})
-	return found, err
+	if err != nil {
+		return Slave{}, err
+	}
+	return found, nil
 }
 
 // calibrations returns settings with only the entries that hold a calibration, or nil
