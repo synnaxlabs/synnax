@@ -36,23 +36,13 @@ var _ = Describe("Variable-length channel", func() {
 			BeforeAll(func(ctx SpecContext) {
 				ShouldNotLeakGoroutines()
 				fs = openFS()
-				indexDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS: MustSucceed(fs.Sub("index")),
-					Channel: channel.Channel{
-						Key:      GenerateChannelKey(),
-						DataType: telem.TimestampT,
-						IsIndex:  true,
-					},
-				}))
-				dataDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS: MustSucceed(fs.Sub("data")),
+				indexDB, dataDB = openIndexed(ctx, fs, unary.Config{
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
 						DataType: telem.StringT,
-						Index:    indexDB.Channel().Key,
+						Index:    GenerateChannelKey(),
 					},
-				}))
-				dataDB.SetIndex(indexDB.Index())
+				})
 			})
 
 			Describe("Write + Read", func() {

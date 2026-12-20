@@ -35,13 +35,16 @@ import (
 
 var _ = Describe("Recovery", func() {
 	var fs xfs.FS
+	BeforeEach(func() {
+		DeferCleanup(func() { fs = nil })
+	})
 	BeforeEach(func() { DeferCleanup(func() { fs = nil }) })
 	BeforeEach(func() { fs = xfs.NewMem() })
 	open := func(ctx context.Context) (*cesium.DB, error) {
 		return cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -124,23 +127,27 @@ var _ = Describe("Recovery", func() {
 		cycle(ctx)
 	})
 
-	DescribeTable("Should refuse a root that holds the old layout",
+	DescribeTable("Should convert a root that holds the old layout",
 		func(ctx SpecContext, empty ...string) {
-			old := MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fs)))
+			old := MustSucceed(
+				cesium.Open(ctx, "", cesium.WithFS(fs), heldIdentity(fs)),
+			)
 			Expect(old.CreateChannel(ctx, cesium.Channel{
 				Key:      1,
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			})).To(Succeed())
 			Expect(old.Close(ctx)).To(Succeed())
-			Expect(cesium.CheckOldLayout(fs)).To(Succeed())
 			for _, name := range empty {
 				Expect(xfs.WriteFile(fs, name, nil)).To(Succeed())
 			}
-			Expect(open(ctx)).Error().To(And(
-				MatchError(xerrors.ErrUnsupported),
-				MatchError(ContainSubstring("cannot open a root of the old layout")),
+			db := MustSucceed(open(ctx))
+			Expect(db.RetrieveChannel(ctx, 1)).To(And(
+				HaveField("IsIndex", true),
+				HaveField("DataType", telem.TimestampT),
 			))
+			Expect(db.Close(ctx)).To(Succeed())
+			Expect(fs.Exists(checkpoint.Name(1))).To(BeTrue())
 		},
 		Entry("alone"),
 		Entry("with a create cut short", log.Name(1), checkpoint.Name(1)),
@@ -173,7 +180,10 @@ var _ = Describe("Recovery", func() {
 				MatchError("a newer version of Synnax wrote this data, and this "+
 					"version cannot read it, so start the newer version"),
 			)
-			Expect(cesium.Open(ctx, "", cesium.WithFS(fs))).Error().To(beRefused)
+			Expect(
+				cesium.Open(ctx, "", cesium.WithFS(fs), heldIdentity(fs)),
+			).Error().
+				To(beRefused)
 			Expect(cesium.CheckOldLayout(fs)).To(beRefused)
 			Expect(names()).To(Equal(before))
 			if headless {
@@ -329,7 +339,7 @@ var _ = Describe("Recovery", func() {
 		db := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 		))
@@ -362,7 +372,7 @@ var _ = Describe("Recovery", func() {
 		db = MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 		))
@@ -383,7 +393,7 @@ var _ = Describe("Recovery", func() {
 		Expect(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(size),
 		)).Error().To(MatchError(validate.ErrValidation))
@@ -399,7 +409,7 @@ var _ = Describe("Recovery", func() {
 		Expect(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithFileSizeCap(1<<30+1),
@@ -408,7 +418,7 @@ var _ = Describe("Recovery", func() {
 		db := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithFileSizeCap(1<<30),
@@ -530,42 +540,6 @@ var _ = Describe("Recovery", func() {
 		)
 	})
 
-	It("Should refuse a head that names a missing part", func(ctx SpecContext) {
-		cycle(ctx)
-		h, _ := MustSucceed2(checkpoint.Read(fs, 1))
-		failed := make(chan error, 1)
-		c := MustSucceed(checkpoint.New(checkpoint.Config{
-			FS:         fs,
-			DB:         h.DB,
-			LogSize:    log.FileSize,
-			OnPrepared: func(uint64, error) {},
-			OnFailed:   func(_ uint64, err error) { failed <- err },
-			Executor:   func(f func()) { go f() },
-			PartSize:   1,
-		}))
-		c.Head(2, &state.Snapshot{
-			Limits: state.Limits{Segments: 2, Alignments: 2},
-			Channels: []*state.Channel{state.NewChannel(1, state.Segment{
-				ID: 1, Clock: 1, Version: 1, DataType: 1, Sealed: true,
-			})},
-		})
-		stopped, stop := context.WithCancel(ctx)
-		stop()
-		c.Run(stopped)
-		Expect(failed).ToNot(Receive())
-		Expect(fs.Remove("0000000000000001.part")).To(Succeed())
-		// A switch makes the log of head 2 durable before the head.
-		f := MustSucceed(fs.Open(log.Name(2), os.O_RDWR|os.O_CREATE))
-		header := log.Header{DB: h.DB, Generation: 2, Size: minLogFileSize}
-		MustSucceed(f.WriteAt(header.Encode(0), 0))
-		Expect(f.Truncate(minLogFileSize)).To(Succeed())
-		Expect(f.Close()).To(Succeed())
-		Expect(open(ctx)).Error().To(And(
-			MatchError(place.ErrCorrupt),
-			MatchError(ContainSubstring("part 1 that head 2 names is missing")),
-		))
-	})
-
 	It("Should open a head that names parts, keep them at the next switch, and remove "+
 		"a part that no head names", func(ctx SpecContext) {
 		open := func() *cesium.DB {
@@ -573,7 +547,7 @@ var _ = Describe("Recovery", func() {
 			return MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithFileSizeCap(16*telem.Byte),
@@ -598,6 +572,11 @@ var _ = Describe("Recovery", func() {
 					telem.NewSeriesSecondsTSV(next),
 				), nil))
 				MustSucceed2(w.Commit(ctx, nil))
+				select {
+				case <-w.SyncDue():
+					Expect(w.Sync(ctx)).To(Succeed())
+				default:
+				}
 			}
 			Expect(w.Close(ctx)).To(Succeed())
 			Expect(fs.Exists(checkpoint.Name(generation))).To(BeTrue())

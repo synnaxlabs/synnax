@@ -66,8 +66,8 @@ into a new ICD named after the task, with one message for each topic.
 
 1. In the devices toolbar, right-click the broker and select **Create read task**. You
    can also run the "Create MQTT read task" command.
-2. Click **Add data**. The dialog listens to the broker for 3 seconds and lists the
-   topics that it saw.
+2. Click **Add data**. The dialog listens to the broker for up to 3 seconds and lists
+   the topics that it saw. It stops early when the list is full.
 3. Select a topic to see the last value and the type of each field, then select the
    values to read. For a topic that publishes rarely, click **Add a topic by name**,
    enter the topic, and click **Add**.
@@ -82,8 +82,10 @@ into a new ICD named after the task, with one message for each topic.
    field**.
 9. Click <Icon.Play /> (**Deploy and start**).
 
-The first topic makes an ICD named after the broker. Each topic gets a message in it,
-named after the topic. Click **Open in editor** to see the ICD in the ICD editor.
+A new topic reads a message that an ICD of the task holds when its values fit that
+message. To change the message, select one in the list under the topic. Each other topic
+gets a new message, named after the topic. The first new message makes an ICD named
+after the broker. Click **Open in editor** to see the ICD in the ICD editor.
 
 The Console creates a channel for each field that the task reads, and an index channel
 for each message. It names them after the broker, the topic, and the field. To change

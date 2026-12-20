@@ -27,6 +27,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
@@ -99,7 +100,7 @@ func (e *takeoverEngine) open(ctx context.Context) error {
 	options := make([]cesium.Option, 0, 5+len(e.opts))
 	options = append(
 		options,
-		cesium.WithFS(e.fs),
+		cesium.WithFS(e.fs), heldIdentity(e.fs),
 		cesium.WithInstrumentation(PanicLogger()),
 		cesium.WithPointerLog(),
 		cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -713,17 +714,41 @@ var _ = Describe("Takeover check", func() {
 			Expect(e.payload(ctx, last.ID)).To(Equal(last.Payload))
 			mu.Lock()
 			defer mu.Unlock()
-			Expect(handled).To(HaveLen(1))
+			// The close of the failed session takes back its commit, which readers may
+			// have seen, and reports it once beside the report of the takeover.
+			taken, others := lo.FilterReject(handled, func(err error, _ int) bool {
+				return errors.Is(err, cesium.ErrSamplesTakenBack)
+			})
+			Expect(others).To(HaveLen(1))
+			Expect(taken).To(HaveLen(1))
+			Expect(errors.Is(taken[0], syscall.EIO)).To(BeTrue(), "%v", taken[0])
+			Expect(taken[0].Error()).To(ContainSubstring("took back the samples from"))
+			for _, key := range takeoverKeys {
+				Expect(
+					taken[0].Error(),
+				).To(ContainSubstring(fmt.Sprintf("channel <%d>", key)))
+			}
 		})
 
 		It("Should take the samples of a segment that a commit rolls out of view "+
 			"when the sync before its Seal fails", func(ctx SpecContext) {
+			var (
+				mu      sync.Mutex
+				reports []error
+			)
+			opts := func() cesium.Option {
+				return cesium.WithErrorHandler(func(err error) {
+					mu.Lock()
+					defer mu.Unlock()
+					reports = append(reports, err)
+				})
+			}
 			capped := func() cesium.Option {
 				return cesium.WithFileSizeCap(telem.Megabyte)
 			}
 			failing = &atomic.Bool{}
 			fs := segSyncFS{FS: xfs.NewMem(), failing: failing}
-			e := MustSucceed(newTakeoverEngine(ctx, fs, crash.Durable, capped))
+			e := MustSucceed(newTakeoverEngine(ctx, fs, crash.Durable, capped, opts))
 			DeferCleanup(e.Close)
 			text := strings.Repeat("x", 100_000)
 			at := telem.SecondTS
@@ -733,7 +758,8 @@ var _ = Describe("Takeover check", func() {
 				Clock:    takeoverClock,
 			}))
 			// The first commit is durable. The second takes the text segment past the
-			// cap, so it syncs before it seals the segment, and that sync fails.
+			// cap. Its Commit returns while every file sync fails, and the Sync before
+			// the Seal of the segment fails.
 			for c, n := range []int{6, 5} {
 				for range n {
 					fr := telem.MultiFrame(takeoverKeys, []telem.Series{
@@ -750,10 +776,24 @@ var _ = Describe("Takeover check", func() {
 					continue
 				}
 				failing.Store(true)
-				Expect(w.Commit(ctx, nil)).Error().To(MatchError(syscall.EIO))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.SyncDue()).To(Receive())
+				Expect(w.Sync(ctx)).To(MatchError(syscall.EIO))
 				failing.Store(false)
 			}
 			Expect(w.Close(ctx)).To(MatchError(syscall.EIO))
+			mu.Lock()
+			taken := lo.Filter(reports, func(err error, _ int) bool {
+				return errors.Is(err, cesium.ErrSamplesTakenBack)
+			})
+			mu.Unlock()
+			Expect(taken).To(HaveLen(1))
+			Expect(taken[0]).To(MatchError(syscall.EIO))
+			for _, key := range takeoverKeys {
+				Expect(
+					taken[0].Error(),
+				).To(ContainSubstring(fmt.Sprintf("channel <%d>", key)))
+			}
 			read := func() ([]telem.TimeStamp, []string) {
 				stamps, _, text := columns(MustSucceed(e.db.Read(
 					ctx,

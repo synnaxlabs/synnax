@@ -62,9 +62,8 @@ class Scanner final : public common::Scanner {
 
     /// @brief parses the device located at the specified resource handle.
     /// @returns the parsed device and x::errors::NIL error if successful.
-    /// @returns the device and an SKIP_DEVICE_ERR error if the device should be
-    /// skipped.
-    /// @returns an empty device and an error if the device could not be parsed.
+    /// @returns SKIP_DEVICE_ERR if the device should be skipped, with the parsed device
+    /// when its model matches an ignored pattern and an empty device otherwise.
     std::pair<Device, x::errors::Error> parse_device(NISysCfgResourceHandle resource);
 
     /// @brief returns the NI hardware that the System Configuration library finds.

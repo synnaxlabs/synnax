@@ -39,12 +39,14 @@ Each field of the message sends a command from a command channel, a fixed value,
 
 - **On command** -> a target with no period sends one message for each command. Commands
   written at the same time go out in one message. A field with no new command sends the
-  last command of its channel.
+  last command of its channel, but never one that the task dropped.
 - **On a period** -> a target with a period sends the message once each period, with the
   last command of each field. After a stall, it sends one message, not one for each
   period that it missed.
 - **First commands** -> the target sends nothing until each field has a command or a
-  default.
+  default. If a target with no period cannot send its first message, or another target
+  fails in a write with a command for it, the task drops each command that waits for
+  that message. Each of these fields then sends its default, or waits for a new command.
 - **Dropped commands** -> the task drops a command that its field cannot hold, such as a
   value outside the min and max of the field, and shows the warning "Skipped invalid
   command". The field keeps its last good command.
@@ -252,14 +254,14 @@ Open the ICD in the ICD editor and set its
 <Problem.Item message={"Failed to write commands"}>
 <Problem.Cause>
 
-The Driver cannot connect to the device, or the connection dropped. The task drops the
-command. It does not send the command later.
+The Driver cannot connect to the device, or the connection dropped. The task tries again
+for up to 5 seconds, then drops the command. See
+[commands during an outage](/reference/hardware/tasks#commands-during-an-outage).
 
 </Problem.Cause>
 <Problem.Fix>
 
-Check that the device is on and listens on its port. After a failure, the Driver waits
-up to 10 seconds before it tries again, and it drops each command in that time. See
+Check that the device is on and listens on its port. See
 [connect a TCP device](/reference/hardware/tcp/connect-server#troubleshooting).
 
 A command whose message does not fit the framing stops the task with the error "Failed

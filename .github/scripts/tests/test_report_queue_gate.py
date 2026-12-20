@@ -7,12 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, stub_env
 
 SCRIPT = Path(__file__).resolve().parents[1] / "report_queue_gate.sh"
 BASE = "0123456789abcdef0123456789abcdef01234567"
@@ -25,14 +24,13 @@ class Harness:
 
     def __init__(self, path: Path) -> None:
         self.gh = FakeGH(path)
-        self.env = {
-            **os.environ,
-            "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
-            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-            "GITHUB_SERVER_URL": "https://github.com",
-            "GITHUB_RUN_ID": "7",
-            "GH_API_RETRY_DELAY": "0",
-        }
+        self.env = stub_env(
+            self.gh.bin_dir,
+            GITHUB_REPOSITORY="synnaxlabs/synnax",
+            GITHUB_SERVER_URL="https://github.com",
+            GITHUB_RUN_ID="7",
+            GH_API_RETRY_DELAY="0",
+        )
         self.gh.serve("api */statuses/*")
         self.gh.serve("api */git/ref/heads/*", {"object": {"sha": SHA}})
         # The pull request the agent gate reads: a person opened it.

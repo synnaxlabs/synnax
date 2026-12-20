@@ -88,6 +88,8 @@ func (r *ckRanges) Prev() bool { return r.valid && r.load(r.pos-1) }
 
 func (r *ckRanges) Valid() bool { return r.valid }
 
+func (r *ckRanges) Current() bool { return r.valid }
+
 func (r *ckRanges) TimeRange() telem.TimeRange { return r.in[r.pos].tr }
 
 func (r *ckRanges) Alignment() telem.Alignment { return r.in[r.pos].align }
@@ -106,6 +108,8 @@ func (*ckRanges) Location() (domain.Location, bool) { return domain.Location{}, 
 func (r *ckRanges) OpenReader(context.Context) (domain.RangeReader, error) {
 	return ckReader(r.in[r.pos].data), nil
 }
+
+func (*ckRanges) Error() error { return nil }
 
 func (*ckRanges) Close() error { return nil }
 

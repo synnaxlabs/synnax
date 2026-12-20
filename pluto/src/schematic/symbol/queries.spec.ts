@@ -92,6 +92,22 @@ describe("Symbol queries", () => {
     });
   });
 
+  describe("useResultMultiple", () => {
+    it("should load several symbols and follow their edits", async () => {
+      const create = async (name: string) =>
+        await client.schematics.symbols.create({ name, data: createData() });
+      const [a, b] = [await create("a"), await create("b")];
+      const { result } = renderHook(
+        () => Symbol.useResultMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      const names = () => result.current.data?.map(({ name }) => name).sort();
+      await waitFor(() => expect(names()).toEqual(["a", "b"]));
+      await client.schematics.symbols.rename(a.key, "c");
+      await waitFor(() => expect(names()).toEqual(["b", "c"]));
+    });
+  });
+
   describe("useResolved", () => {
     const create = async () =>
       await client.schematics.symbols.create({

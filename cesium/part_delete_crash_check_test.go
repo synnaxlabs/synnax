@@ -63,18 +63,17 @@ func partDelOpen(
 	fs xfs.FS,
 	clock *timetestutil.Clock,
 	sizeCap telem.Size,
+	opts ...cesium.Option,
 ) (*cesium.DB, error) {
-	return cesium.Open(
-		ctx,
-		"",
-		cesium.WithFS(fs),
+	return cesium.Open(ctx, "", append([]cesium.Option{
+		cesium.WithFS(fs), heldIdentity(fs),
 		cesium.WithPointerLog(),
 		cesium.WithLogDeleteReserve(log.MinDeleteReserve),
-		cesium.WithLogFileSize(8*log.MinDeleteReserve),
+		cesium.WithLogFileSize(8 * log.MinDeleteReserve),
 		cesium.WithPartSize(1),
 		cesium.WithFileSizeCap(sizeCap),
 		cesium.WithClock(clock),
-	)
+	}, opts...)...)
 }
 
 func partDelRead(ctx context.Context, db *cesium.DB) ([]float64, error) {
@@ -121,8 +120,10 @@ func partDelRecover(
 // next head in disk.
 func partDelSwitch(disk xfs.FS, clock *timetestutil.Clock, nudge func()) {
 	GinkgoHelper()
-	nudge()
+	// A switch that a clock move asked for while the log held no entry goes on at the
+	// nudge, so the head that it writes counts as new.
 	before, _ := partedNewest(disk)
+	nudge()
 	Eventually(clock.Pending).Should(BeNumerically(">", 0))
 	clock.Advance(25 * time.Hour)
 	Eventually(func() uint64 {

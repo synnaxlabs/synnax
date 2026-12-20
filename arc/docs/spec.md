@@ -165,15 +165,17 @@ duration i64 ns := 1000000000
 
 ### Unit literals
 
-Numeric literals can have unit suffixes (no whitespace between number and unit):
+Numeric literals can have unit suffixes (no whitespace between number and unit). The
+suffix is any unit name that a type suffix takes. An unknown suffix, such as `5zzz`,
+fails with error E2002.
 
 ```
 TemporalUnit ::= 'ns' | 'us' | 'ms' | 's' | 'min' | 'h' | 'd'
-FrequencyUnit ::= 'hz' | 'khz' | 'mhz'
+FrequencyUnit ::= 'hz' | 'khz' | 'mhz' | 'ghz' | 'Hz' | 'kHz' | 'MHz' | 'GHz'
 ```
 
 Examples: `100ms`, `5s`, `1min` (minute), `1d` (day), `10hz` (= 100ms period), `1khz` (=
-1ms period)
+1ms period), `50psi`, `10kPa`
 
 **Note**: `min` is minutes; `m` alone is the meter (a length unit). Frequency units
 convert to timespan by inverting the period.
@@ -950,8 +952,8 @@ These simplify implementation while maintaining expressiveness:
 - **Name resolution**: Undefined identifiers, duplicates, shadowing
 - **Structural**: Missing returns, unreachable code, wrong argument count
 - **Flow graph**: Cycles in non-transition flows, unconnected triggers, type mismatches
-- **Dimensional**: Incompatible units in operations, non-literal exponent with
-  dimensioned base
+- **Dimensional**: Unknown unit names (`E2002`), incompatible units in operations,
+  non-literal exponent with dimensioned base
 - **Operands**: Non-`bool` logical operands
 - **Constants**: An expression made only of integer literals that overflows its type
   (`E2007`), such as `x i8 := 100 + 100`, or that divides or takes a modulo by zero

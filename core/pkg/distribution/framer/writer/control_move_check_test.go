@@ -43,6 +43,23 @@ func dataChannel(key, idx channel.Key) cesium.Channel {
 	return cesium.Channel{Key: uint32(key), Index: uint32(idx), DataType: telem.Int64T}
 }
 
+// controlConfig returns the configuration of a sync writer of the subject name that
+// starts at 10s with auth on keys and does not auto commit.
+func controlConfig(
+	name string,
+	auth control.Authority,
+	keys ...channel.Key,
+) writer.Config {
+	return writer.Config{
+		ControlSubject:   control.Subject{Key: name, Name: name},
+		Keys:             keys,
+		Start:            10 * telem.SecondTS,
+		Authorities:      []control.Authority{auth},
+		EnableAutoCommit: new(false),
+		Sync:             new(true),
+	}
+}
+
 // domainDataFile matches the name of a domain data file of a channel.
 var domainDataFile = regexp.MustCompile(`^\d+\.domain$`)
 
@@ -136,22 +153,6 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 			Clock:        xtime.Real,
 		}))
 	})
-	// config returns the configuration of a sync writer that starts at 10s and does not
-	// auto commit.
-	config := func(
-		name string,
-		keys channel.Keys,
-		authority control.Authority,
-	) writer.Config {
-		return writer.Config{
-			ControlSubject:   control.Subject{Key: name, Name: name},
-			Keys:             keys,
-			Start:            10 * telem.SecondTS,
-			Authorities:      []control.Authority{authority},
-			EnableAutoCommit: new(false),
-			Sync:             new(true),
-		}
-	}
 	open := func(ctx SpecContext, cfg writer.Config) *writer.Writer {
 		GinkgoHelper()
 		w := MustSucceed(svc.Open(ctx, cfg))
@@ -168,7 +169,9 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 	It("Should answer a set authority after a failed write with the first error",
 		func(ctx SpecContext) {
 			keys := channel.Keys{idxA, dataA}
-			stream := MustSucceed(svc.NewStream(ctx, config("broken", keys, 100)))
+			stream := MustSucceed(
+				svc.NewStream(ctx, controlConfig("broken", 100, keys...)),
+			)
 			requests := confluence.NewStream[writer.Request]()
 			responses := confluence.NewStream[writer.Response](2)
 			stream.InFrom(requests)
@@ -202,7 +205,7 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 
 	It("Should keep the uncommitted data of a group that a refused end of domain "+
 		"does not name", func(ctx SpecContext) {
-		stamps := open(ctx, config("stamps", channel.Keys{idxB}, 100))
+		stamps := open(ctx, controlConfig("stamps", 100, idxB))
 		Expect(stamps.Write(frame.NewUnary(
 			idxB,
 			telem.NewSeriesSecondsTSV(10, 11),
@@ -210,9 +213,9 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 		_, authorized := MustSucceed2(stamps.Commit())
 		Expect(authorized).To(BeTrue())
 		Expect(stamps.Close()).To(Succeed())
-		holder := open(ctx, config("holder", channel.Keys{heldA}, 100))
+		holder := open(ctx, controlConfig("holder", 100, heldA))
 		keys := channel.Keys{idxA, dataA, dataB}
-		w := open(ctx, config("writer", keys, 100))
+		w := open(ctx, controlConfig("writer", 100, keys...))
 		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(10, 11),
 			telem.NewSeriesV[int64](1, 2),
@@ -230,8 +233,8 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 	It("Should refuse to end a domain whose index another writer takes control of "+
 		"after the end of domain starts", func(ctx SpecContext) {
 		keys := channel.Keys{idxA, idxB}
-		ender := open(ctx, config("ender", keys, 200))
-		taker := open(ctx, config("taker", channel.Keys{idxB}, 100))
+		ender := open(ctx, controlConfig("ender", 200, keys...))
+		taker := open(ctx, controlConfig("taker", 100, idxB))
 		DeferCleanup(p.release)
 		Expect(ender.Write(frame.NewMulti(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(10, 11),
@@ -264,11 +267,11 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 
 	It("Should let a persist only writer end the domain of its own index while a "+
 		"live writer controls its data channel", func(ctx SpecContext) {
-		live := config("live", channel.Keys{dataA}, 200)
+		live := controlConfig("live", 200, dataA)
 		live.Start = 100 * telem.SecondTS
 		liveW := open(ctx, live)
 		keys := channel.Keys{idxA, dataA}
-		persist := config("persist", keys, 100)
+		persist := controlConfig("persist", 100, keys...)
 		persist.Mode = writer.ModePersistOnly
 		w := open(ctx, persist)
 		Expect(w.Write(frame.NewMulti(keys, []telem.Series{

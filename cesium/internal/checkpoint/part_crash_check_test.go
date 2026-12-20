@@ -10,6 +10,7 @@
 package checkpoint_test
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"slices"
@@ -114,14 +115,14 @@ var _ = Describe("Check: a crash in a switch that writes parts", func() {
 				PartSize:   1,
 			}))
 			stop := running(c, failed)
-			// Head 2 writes part 1. Head 3 writes part 1 again as part 2, since two of
-			// its three segments are dead. Head 4 removes head 2 and part 1.
+			// Head 2 writes part 1. Head 3 kills two of its three segments, so it
+			// writes part 1 again as part 2. Head 4 removes head 2 and part 1.
 			want := map[uint64][]uint64{
 				1: {100}, 2: {1, 2, 3, 100}, 3: {1, 100}, 4: {1, 100},
 			}
 			snapshots := map[uint64]*state.Snapshot{
 				2: withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)),
-				3: withSealed(sealed(1, 10)),
+				3: withKills(withSealed(sealed(1, 10)), 2, 2, 3),
 				4: withSealed(sealed(1, 10)),
 			}
 			for g := uint64(2); g <= 4; g++ {
@@ -155,6 +156,61 @@ type opened struct {
 	ids        []uint64
 }
 
+// scanParts reads each part that h names in fs, and adds to s, the state that
+// checkpoint.Read returns with h, every live record of the parts, also one that the
+// part ranges of the head miss. It returns the part that holds each record, by the
+// identity of its segment, and the error of the first part that it cannot read.
+func scanParts(
+	fs xfs.FS,
+	h checkpoint.Header,
+	s *state.Snapshot,
+) (map[uint64]uint64, error) {
+	x := checkpoint.NewIndex(h, s)
+	owner, err := checkpoint.New(checkpoint.Config{
+		FS:         fs,
+		DB:         h.DB,
+		LogSize:    logSize,
+		OnPrepared: func(uint64, error) {},
+		OnFailed:   noFailure,
+		Executor:   goExec,
+		Parts:      x,
+	})
+	if err != nil {
+		return nil, err
+	}
+	kills := make(map[uint32][]state.Kill)
+	for _, k := range s.Kills {
+		kills[k.Key] = append(kills[k.Key], k)
+	}
+	var (
+		held    = make(map[uint64]uint64)
+		records = make(map[uint32][]state.Segment)
+	)
+	for _, p := range x.Parts() {
+		if err = owner.Cache().Scan(
+			p,
+			func(key uint32) ([]state.Kill, bool) { return kills[key], true },
+			func(key uint32, seg state.Segment) {
+				held[seg.ID] = p.ID
+				records[key] = append(records[key], seg)
+			},
+		); err != nil {
+			return nil, err
+		}
+	}
+	for i, ch := range s.Channels {
+		s.Channels[i] = withRecords(ch, records[ch.Key])
+		delete(records, ch.Key)
+	}
+	for key, segs := range records {
+		s.Channels = append(s.Channels, withRecords(state.NewChannel(key), segs))
+	}
+	slices.SortFunc(s.Channels, func(a, b *state.Channel) int {
+		return cmp.Compare(a.Key, b.Key)
+	})
+	return held, nil
+}
+
 // newestState returns the segments of the newest head in fs that passes its checks,
 // with the parts that it names. A head that is missing, not complete, or fails a check
 // gives way to the head before it.
@@ -168,7 +224,7 @@ func newestState(fs xfs.FS) (opened, error) {
 		if err != nil {
 			return opened{}, errors.Wrapf(err, "head %d", g)
 		}
-		if _, err = checkpoint.LoadParts(fs, h, s); err != nil {
+		if _, err = scanParts(fs, h, s); err != nil {
 			return opened{}, errors.Wrapf(err, "head %d", g)
 		}
 		out := opened{generation: g}

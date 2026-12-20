@@ -42,10 +42,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       x: ventBox.x + ventBox.width / 2,
       y: readout.y + readout.height / 2,
     };
-    await session.moveTo(capture.PARK);
-
-    session.startRecording();
-    await session.hold(1800);
+    await capture.startShot(session, { at: capture.PARK, hold: 1800 });
     await session.zoom(
       [
         vent,

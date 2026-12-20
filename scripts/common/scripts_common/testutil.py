@@ -45,6 +45,17 @@ def init_repo(path: Path) -> None:
     git(path, "config", "user.name", "ci")
 
 
+def write_files(root: Path, files: Mapping[str, str]) -> Path:
+    """Writes each file under root, keyed by its path from root, and returns root.
+    Makes root and the folders of each file when they are missing."""
+    root.mkdir(parents=True, exist_ok=True)
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    return root
+
+
 def write_stubs(bin_dir: Path, stubs: Mapping[str, str]) -> Path:
     """Writes each stub as an executable in bin_dir, named by its key, and returns
     bin_dir. Makes bin_dir when it is missing."""

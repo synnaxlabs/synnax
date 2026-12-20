@@ -49,25 +49,30 @@ const FAMILIES = {
 } as const satisfies Record<string, Family>;
 
 /**
- * MUTED maps the enumeration of each family of driven equipment to the value of its
- * entry at rest: a shut valve, or a stopped pump. Equipment at rest draws muted, in the
- * theme's line gray, unless its entry has a color of its own.
+ * AT_REST maps the enumeration of each family of driven equipment to the value of its
+ * entry at rest: a shut valve, or a stopped pump. Equipment whose channel has no data
+ * draws at rest.
  */
-export const MUTED: ReadonlyMap<string, number> = new Map([
+export const AT_REST: ReadonlyMap<string, number> = new Map([
   [FAMILIES.valve.enumeration, 0],
   [FAMILIES.normallyOpenValve.enumeration, 1],
   [FAMILIES.pump.enumeration, 0],
 ]);
 
-/**
- * VALVES holds the enumerations of the built-in valve families. A built-in valve whose
- * state has no source shows no state unless its node sets its default, so it draws
- * hollow in its color.
- */
-export const VALVES: ReadonlySet<string> = new Set([
+const VALVES: ReadonlySet<string> = new Set([
   FAMILIES.valve.enumeration,
   FAMILIES.normallyOpenValve.enumeration,
 ]);
+
+/**
+ * @returns whether state reads the enumeration of a built-in valve family. A built-in
+ * valve whose state has no source shows no state unless its node sets its default, so
+ * it draws hollow in its color.
+ */
+export const isValve = (state: schematic.symbol.State): boolean =>
+  state.type === "enumeration" &&
+  state.enumeration != null &&
+  VALVES.has(state.enumeration);
 
 /** FamilyKey names the states and commands that one kind of equipment shares. */
 export type FamilyKey = keyof typeof FAMILIES;
