@@ -132,7 +132,7 @@ def write(
     the same request and pointer, and a write binding the write binding of the same
     request and field.
 
-    :raises NotFoundError: If the server or a read channel does not exist.
+    :raises NotFoundError: If the server does not exist.
     """
     servers = server.Client(client=client)
     srv = servers.retrieve(key=key)
