@@ -467,7 +467,8 @@ func (s *session) commitWrite(ctx context.Context) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		s.kept, refused = kept, kept
+		s.kept.Store(kept)
+		refused = kept
 	} else {
 		for _, w := range s.ws {
 			_, clockRefused, err := w.commitWrite(ctx, s.gates.skipWrite)
