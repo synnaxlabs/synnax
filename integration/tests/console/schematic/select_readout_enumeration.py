@@ -9,20 +9,20 @@
 
 import synnax as sy
 from console.case import ConsoleCase
-from console.schematic import Schematic, StateIndicator
+from console.schematic import Readout, Schematic
 from synnax import enumeration
-from tests.console.schematic.select_state_indicator import (
-    create_select_and_indicator,
+from tests.console.schematic.select_readout import (
+    create_select_and_readout,
     create_state_channel,
 )
 from x import random_name
 
 
-class SelectStateIndicatorEnumeration(ConsoleCase):
-    """Test Select and State Indicator symbols that draw an enumeration.
+class SelectReadoutEnumeration(ConsoleCase):
+    """Test Select and Readout symbols that draw an enumeration.
 
     Both symbols name one enumeration. The test sends an entry through the Select and
-    reads it on the State Indicator, then renames an entry in the Core and checks that
+    reads it on the Readout, then renames an entry in the Core and checks that
     both symbols draw the new name with no edit to the schematic. It then renames an
     entry from the Edit view of the symbol's picker, and creates a new enumeration for
     a third symbol in the create modal of its picker.
@@ -60,20 +60,16 @@ class SelectStateIndicatorEnumeration(ConsoleCase):
         )
 
         self.log("Creating schematic")
-        schematic = console.pages.create(
-            Schematic, "select_state_indicator_enumeration"
-        )
+        schematic = console.pages.create(Schematic, "select_readout_enumeration")
         self._cleanup_pages.append(schematic.page_name)
 
-        self.log("Creating Select and State Indicator symbols")
-        select, indicator = create_select_and_indicator(
-            schematic, CHANNEL_NAME, valve.name
-        )
+        self.log("Creating Select and Readout symbols")
+        select, readout = create_select_and_readout(schematic, CHANNEL_NAME, valve.name)
 
         self.log("Sending 'Open' via Select")
         select.send("Open")
         self.wait_for_eq(CHANNEL_NAME, 1)
-        indicator.wait_for_label("Open")
+        readout.wait_for_name("Open")
 
         self.log("Renaming 'Closed' to 'Shut' in the Core")
         client.enumerations.dispatch(
@@ -86,11 +82,11 @@ class SelectStateIndicatorEnumeration(ConsoleCase):
         self.log("Sending 'Shut' via Select")
         select.send("Shut")
         self.wait_for_eq(CHANNEL_NAME, 2)
-        indicator.wait_for_label("Shut")
+        readout.wait_for_name("Shut")
 
-        self.log("Renaming 'Shut' to 'Sealed' from the State Indicator")
-        indicator.rename_entry(valve.name, row=2, name="Sealed")
-        indicator.wait_for_label("Sealed")
+        self.log("Renaming 'Shut' to 'Sealed' from the Readout")
+        readout.rename_entry(valve.name, row=2, name="Sealed")
+        readout.wait_for_name("Sealed")
 
         def renamed() -> list[str] | None:
             names = [
@@ -101,10 +97,10 @@ class SelectStateIndicatorEnumeration(ConsoleCase):
         names = sy.poll(renamed, timeout=5, interval=0.25)
         assert names is not None, "The Core never held the renamed entry"
 
-        self.log("Creating an enumeration from a new State Indicator")
+        self.log("Creating an enumeration from a new Readout")
         PUMP_NAME = f"pump_state_{random_name()}"
         self.created.append(PUMP_NAME)
-        pump = StateIndicator(label="Pump Display", channel_name=CHANNEL_NAME)
+        pump = Readout(label="Pump Display", channel_name=CHANNEL_NAME)
         schematic.create_symbol(pump)
         pump.move(delta_x=0, delta_y=150)
         pump.create_enumeration(

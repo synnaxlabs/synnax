@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import synnax as sy
 from console.notifications import click_past
 from console.schematic.symbol import Properties, Symbol
 from x.notation import Notation
@@ -18,8 +19,8 @@ _NOTATION_LABELS: dict[Notation, str] = {
 }
 
 
-class Value(Symbol):
-    """Schematic value/telemetry symbol"""
+class Readout(Symbol):
+    """Schematic readout symbol, which shows the latest sample of a channel"""
 
     _symbol_group: str | None = "General"
 
@@ -32,24 +33,26 @@ class Value(Symbol):
         precision: int | None = None,
         averaging_window: int | None = None,
         stale_timeout: int | None = None,
-        symbol_type: str = "Value",
+        enumeration: str | None = None,
     ):
-        """Initialize a value symbol with configuration.
+        """Initialize a readout symbol with configuration.
 
         :param label: Display label for the symbol
-        :param channel_name: Channel name for the value display
+        :param channel_name: Name of the channel that the symbol shows
         :param notation: Number notation format (optional)
         :param precision: Decimal precision (optional)
         :param averaging_window: Averaging window size (optional)
         :param stale_timeout: Timeout for stale data in milliseconds (optional)
-        :param symbol_type: The type of symbol (default: "Value")
+        :param enumeration: Name of the enumeration whose entries name the number. The
+            symbol then has no notation, precision, or averaging window.
         """
-        super().__init__(label=label, symbol_type=symbol_type, rotatable=False)
+        super().__init__(label=label, symbol_type="Readout", rotatable=False)
         self.channel_name = channel_name
         self.notation = notation
         self.precision = precision
         self.averaging_window = averaging_window
         self.stale_timeout = stale_timeout
+        self.enumeration = enumeration
 
     def _apply_properties(self) -> None:
         self.set_properties(
@@ -59,6 +62,8 @@ class Value(Symbol):
             averaging_window=self.averaging_window,
             stale_timeout=self.stale_timeout,
         )
+        if self.enumeration is not None:
+            self.set_enumeration(self.enumeration)
 
     def set_properties(
         self,
@@ -69,7 +74,7 @@ class Value(Symbol):
         averaging_window: int | None = None,
         stale_timeout: int | None = None,
     ) -> None:
-        """Set Value symbol properties including channel and telemetry settings."""
+        """Set the channel and the telemetry settings of the symbol."""
         self.click()
 
         # Always enforce label = channel_name for easy identification
@@ -129,3 +134,30 @@ class Value(Symbol):
         )
 
         return props
+
+    def get_name(self) -> str:
+        """Read the name that the symbol shows for the number of its channel.
+
+        :returns: The name of the entry, or blank when the symbol shows none.
+        """
+        self._disable_edit_mode()
+        content = self.locator.locator(".pluto-readout__content").first
+        return content.inner_text().strip()
+
+    def wait_for_name(self, expected: str, timeout: float = 5.0) -> None:
+        """Wait until the symbol shows the name of an entry.
+
+        :param expected: The name to wait for.
+        :param timeout: Seconds to wait.
+        :raises AssertionError: If the name does not show within the timeout.
+        """
+
+        def shown() -> bool | None:
+            return True if self.get_name() == expected else None
+
+        sy.poll(shown, timeout=timeout, interval=0.25)
+        actual = self.get_name()
+        assert actual == expected, (
+            f"Readout name mismatch after {timeout}s: "
+            f"expected '{expected}', got '{actual}'"
+        )

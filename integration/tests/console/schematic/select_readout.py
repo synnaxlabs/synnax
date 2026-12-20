@@ -9,7 +9,7 @@
 
 import synnax as sy
 from console.case import ConsoleCase
-from console.schematic import Schematic, Select, StateIndicator
+from console.schematic import Readout, Schematic, Select
 from framework.utils import create_indexed_channel, create_time_index
 from synnax import enumeration
 from x import random_name
@@ -25,29 +25,29 @@ def create_state_channel(client: sy.Synnax) -> str:
     return name
 
 
-def create_select_and_indicator(
+def create_select_and_readout(
     schematic: Schematic, channel_name: str, enumeration_name: str
-) -> tuple[Select, StateIndicator]:
-    """Places a Select left of a State Indicator on one channel and enumeration."""
+) -> tuple[Select, Readout]:
+    """Places a Select left of a Readout on one channel and enumeration."""
     select = Select(
         label="State Control", channel_name=channel_name, enumeration=enumeration_name
     )
     schematic.create_symbol(select)
     select.move(delta_x=-200, delta_y=0)
-    indicator = StateIndicator(
+    readout = Readout(
         label="State Display", channel_name=channel_name, enumeration=enumeration_name
     )
-    schematic.create_symbol(indicator)
-    indicator.move(delta_x=200, delta_y=0)
-    return select, indicator
+    schematic.create_symbol(readout)
+    readout.move(delta_x=200, delta_y=0)
+    return select, readout
 
 
-class SelectStateIndicator(ConsoleCase):
-    """Test Select and State Indicator symbols together.
+class SelectReadout(ConsoleCase):
+    """Test Select and Readout symbols together.
 
-    Creates a Select (write) and State Indicator (read) pointing at the same
+    Creates a Select (write) and Readout (read) pointing at the same
     channel, sends a value via Select, and verifies both the channel value and
-    the State Indicator label update correctly.
+    the Readout label update correctly.
     """
 
     states: enumeration.Enumeration | None = None
@@ -76,34 +76,34 @@ class SelectStateIndicator(ConsoleCase):
         )
 
         self.log("Creating schematic")
-        schematic = console.pages.create(Schematic, "select_state_indicator")
+        schematic = console.pages.create(Schematic, "select_readout")
         self._cleanup_pages.append(schematic.page_name)
 
-        self.log("Creating Select and State Indicator symbols")
-        select, indicator = create_select_and_indicator(
+        self.log("Creating Select and Readout symbols")
+        select, readout = create_select_and_readout(
             schematic, CHANNEL_NAME, self.states.name
         )
 
         schematic.connect_symbols(
             source_symbol=select,
             source_handle="right",
-            target_symbol=indicator,
+            target_symbol=readout,
             target_handle="left",
         )
 
         self.log("Sending 'Open' via Select")
         select.send("Open")
         self.wait_for_eq(CHANNEL_NAME, 1)
-        indicator.wait_for_label("Open")
+        readout.wait_for_name("Open")
 
         self.log("Sending 'Closed' via Select")
         select.send("Closed")
         self.wait_for_eq(CHANNEL_NAME, 2)
-        indicator.wait_for_label("Closed")
+        readout.wait_for_name("Closed")
 
         self.log("Sending 'Standby' via Select")
         select.send("Standby")
         self.wait_for_eq(CHANNEL_NAME, 3)
-        indicator.wait_for_label("Standby")
+        readout.wait_for_name("Standby")
 
         schematic.screenshot()
