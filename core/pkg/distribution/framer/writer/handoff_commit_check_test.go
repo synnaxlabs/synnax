@@ -11,10 +11,15 @@ package writer_test
 
 import (
 	"context"
+	"fmt"
+	"path"
+	"runtime/debug"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -263,8 +268,12 @@ var _ = Describe("Handoff sync check", func() {
 		disk := MustSucceed(fault.New(fault.Config{}))
 		failing := &atomic.Bool{}
 		channels := &handoffChannels{}
+		log := &probeLog{}
 		engine := MustSucceed(
-			openHandoffEngine(channels)(ctx, segmentSyncFS{FS: disk, failing: failing}),
+			openHandoffEngine(channels)(ctx, probeFS{
+				FS:  segmentSyncFS{FS: disk, failing: failing},
+				log: log,
+			}),
 		)
 		e, ok := engine.(*handoffEngine)
 		Expect(ok).To(BeTrue())
@@ -285,7 +294,44 @@ var _ = Describe("Handoff sync check", func() {
 		failing.Store(true)
 		at := stamps[len(stamps)-1] + takerAt
 		Expect(write(taker, e.frameOn(keys, at, []byte{0xA5}))).To(Succeed())
-		Expect(taker.Commit()).Error().To(MatchError(syscall.EIO))
+		log.add("PROBE taker commit starts")
+		cEnd, cRefused, cErr := taker.Commit()
+		log.add(
+			fmt.Sprintf(
+				"PROBE taker commit end=%v refused=%v err=%v",
+				cEnd,
+				cRefused,
+				cErr,
+			),
+		)
+		if cErr == nil {
+			time.Sleep(200 * time.Millisecond)
+			failing.Store(false)
+			log.add(fmt.Sprintf("PROBE stored=%v", storedStamps(ctx, e)))
+			hEnd, hRefused, hErr := holder.Commit()
+			log.add(
+				fmt.Sprintf(
+					"PROBE holder commit end=%v refused=%v err=%v",
+					hEnd,
+					hRefused,
+					hErr,
+				),
+			)
+			tEnd, tRefused, tErr := taker.Commit()
+			log.add(
+				fmt.Sprintf(
+					"PROBE taker commit2 end=%v refused=%v err=%v",
+					tEnd,
+					tRefused,
+					tErr,
+				),
+			)
+			log.add(fmt.Sprintf("PROBE taker close=%v", taker.Close()))
+			log.add(fmt.Sprintf("PROBE holder close=%v", holder.Close()))
+			log.add(fmt.Sprintf("PROBE stored after close=%v", storedStamps(ctx, e)))
+			Fail("PROBE REPRODUCED\n" + log.String())
+		}
+		Expect(cErr).To(MatchError(syscall.EIO))
 		failing.Store(false)
 		Expect(storedStamps(ctx, e)).ToNot(ContainElement(stamps[0]))
 		expectLost(holder)
@@ -544,3 +590,63 @@ var _ = Describe("Leave transfer check", func() {
 			"failed sync takes back", true),
 	)
 })
+
+type probeLog struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (l *probeLog) add(line string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.lines = append(l.lines, time.Now().Format("15:04:05.000000")+" "+line)
+}
+
+func (l *probeLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return strings.Join(l.lines, "\n")
+}
+
+type probeFS struct {
+	xfs.FS
+	log *probeLog
+}
+
+func (f probeFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	return probeFS{FS: sub, log: f.log}, nil
+}
+
+func (f probeFS) Open(name string, flag int) (xfs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil || path.Ext(name) != ".seg" {
+		return file, err
+	}
+	return probeFile{File: file, name: name, log: f.log}, nil
+}
+
+type probeFile struct {
+	xfs.File
+	name string
+	log  *probeLog
+}
+
+func (f probeFile) Sync() error {
+	err := f.File.Sync()
+	var frames []string
+	for _, l := range strings.Split(string(debug.Stack()), "\n") {
+		if strings.Contains(l, "synnaxlabs") && !strings.HasPrefix(l, "\t") {
+			l = l[strings.LastIndex(l, "/")+1:]
+			if i := strings.Index(l, "("); i > 0 {
+				l = l[:i]
+			}
+			frames = append(frames, l)
+		}
+	}
+	f.log.add(fmt.Sprintf("PROBE sync %s err=%v via %v", f.name, err, frames))
+	return err
+}
