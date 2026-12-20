@@ -12,6 +12,7 @@ package writer_test
 import (
 	"context"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -235,7 +236,7 @@ var _ = Describe("Background sync", func() {
 				stamps, values := endGateSeconds(start, 3)
 				return frame.NewMulti(chs, []telem.Series{stamps, values})
 			}
-			holder := open("holder", 100, true, append(keys, others...))
+			holder := open("holder", 100, true, slices.Concat(keys, others))
 			Expect(holder.Write(frameAt(keys, 10))).To(BeTrue())
 			now.Advance(2 * time.Second)
 			Expect(holder.Write(frameAt(keys, 13))).To(BeTrue())
@@ -300,7 +301,7 @@ var _ = Describe("Background sync", func() {
 			stamps, values := endGateSeconds(start, 3)
 			return frame.NewMulti(chs, []telem.Series{stamps, values})
 		}
-		holder := open("holder", 100, true, append(keys, others...))
+		holder := open("holder", 100, true, slices.Concat(keys, others))
 		Expect(holder.Write(frameAt(keys, 10))).To(BeTrue())
 		taker := open("taker", 200, false, keys)
 		Expect(taker.Write(frameAt(keys, 13))).To(BeTrue())
