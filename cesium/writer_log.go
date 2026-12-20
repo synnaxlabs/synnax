@@ -19,7 +19,6 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/channel"
-	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
@@ -118,6 +117,10 @@ type logWriter struct {
 	samples    uint32
 	// lastCommit is the end of the last commit, or the start of the writer.
 	lastCommit telem.TimeStamp
+	// landed is true when the running write put samples in a key of w. writeSkipped is
+	// true when a write skipped a key of w, landed in none, and no later write landed
+	// in w. The next Commit then commits nothing in w.
+	landed, writeSkipped bool
 	// start is the start of the writer, or its first stamp for a writer with no start.
 	// The commits of w lie from start to lastCommit.
 	start telem.TimeStamp
@@ -126,7 +129,7 @@ type logWriter struct {
 	frames   int
 	entry    log.Entry
 	excluded []ChannelKey
-	sealed   []*segment.Handle
+	sealed   []keyedHandle
 	// batch holds the keys of the commit in progress, withheld the keys with samples
 	// that skip keeps out of it, records its records, and commits the copies of the
 	// records that the state commits and the entry logs.
@@ -197,6 +200,9 @@ type logKey struct {
 	// dropped counts the samples of the key that a commit asked to store and that a
 	// drop took out once none of them could store, for the report at Close.
 	dropped uint32
+	// unplaced counts the samples of the key that the writer wrote before its first
+	// sample had a place and that a commit asked to store.
+	unplaced uint32
 	// whole counts the first ranges that the commit in progress stores whole, and split
 	// the stored samples of the next range. When those samples end before the written
 	// bytes of the segment, cut is true and point is their end.
@@ -617,8 +623,9 @@ func (w *logWriter) settle(ctx context.Context) error {
 	return err
 }
 
-// claim takes the clock that the checked frame takes, and starts the claims of a writer
-// with no start.
+// claim takes the clock that the checked frame takes, starts the claims of a writer
+// with no start, and moves the claims of a writer of its clock back to a first write
+// before its start.
 func (w *logWriter) claim(ctx context.Context) error {
 	if w.in.n == 0 || w.in.held {
 		return nil
@@ -633,6 +640,11 @@ func (w *logWriter) claim(ctx context.Context) error {
 			return err
 		}
 		w.idle, w.start = false, w.in.first
+	} else if w.st != nil && w.stamps == nil && w.in.first < w.start {
+		if err := w.st.ClaimFrom(ctx, w.in.first); err != nil {
+			return err
+		}
+		w.start = w.in.first
 	}
 	return nil
 }
@@ -640,6 +652,18 @@ func (w *logWriter) claim(ctx context.Context) error {
 // write writes the series of fr, the checked frame, for the keys of w, except the keys
 // that its predicate skips.
 func (w *logWriter) write(ctx context.Context, fr Frame) (Frame, bool, error) {
+	w.landed = false
+	fr, skipped, err := w.writeKeys(ctx, fr)
+	if err == nil && w.landed {
+		w.writeSkipped = false
+	} else if err == nil && skipped {
+		w.writeSkipped = true
+	}
+	return fr, skipped, err
+}
+
+// writeKeys writes as write does.
+func (w *logWriter) writeKeys(ctx context.Context, fr Frame) (Frame, bool, error) {
 	skip, n, first, last := w.in.skip, w.in.n, w.in.first, w.in.last
 	if n == 0 {
 		return fr, false, nil
@@ -755,7 +779,7 @@ func (w *logWriter) stretch(
 	skip func(ChannelKey) bool,
 ) (bool, error) {
 	if w.number != 0 && uint64(w.next)+uint64(n) > math.MaxUint32 {
-		if refused, err := w.endStretch(ctx, skip); err != nil || refused {
+		if refused, err := w.endStretch(ctx, skip, nil); err != nil || refused {
 			return refused, err
 		}
 	}
@@ -948,7 +972,7 @@ func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 		lk.dirty = true
 	}
 	if err := lk.w.Write(p); err != nil {
-		return err
+		return channel.Wrap(lk.ch.Key, err)
 	}
 	lk.dirty = true
 	return nil
@@ -964,6 +988,7 @@ func (w *logWriter) track(
 	n uint32,
 	first, last, from telem.TimeStamp,
 ) {
+	w.landed = true
 	if i := len(lk.ranges) - 1; i >= 0 && !lk.ranges[i].closed &&
 		lk.ranges[i].alignment.AddSamples(lk.ranges[i].samples) == a {
 		lk.ranges[i].samples += n
@@ -1076,9 +1101,6 @@ func (w *logWriter) commitVisible(
 		return true, nil
 	}
 	held := w.fillBatch(clock, skip)
-	if w.stamps != nil {
-		w.stamps.asked = w.stamps.unplaced
-	}
 	if len(w.batch) == 0 {
 		return held, nil
 	}
@@ -1445,23 +1467,37 @@ func (w *logWriter) seal(lk *logKey) error {
 		return err
 	}
 	w.entry.Add(&seal)
-	w.sealed = append(w.sealed, lk.h)
+	w.sealed = append(w.sealed, keyedHandle{key: lk.ch.Key, h: lk.h})
 	lk.h, lk.w = nil, nil
 	return nil
 }
 
+// keyedHandle is a segment file of the channel key, sealed or open, that a sync must
+// still make durable. A failed sync names the key.
+type keyedHandle struct {
+	key ChannelKey
+	h   *segment.Handle
+}
+
 // endStretch commits, then breaks the stretch of a writer of its clock. A writer that
 // does not write its clock leaves the stretches of the clock. When skip holds a key, it
-// commits nothing, keeps the stretch, and returns true.
+// commits nothing, keeps the stretch, and returns true. When keep holds a key after the
+// commit, it keeps the stretch and returns true.
 func (w *logWriter) endStretch(
 	ctx context.Context,
-	skip func(ChannelKey) bool,
+	skip, keep func(ChannelKey) bool,
 ) (bool, error) {
+	w.writeSkipped = false
 	if _, skipped, err := w.commit(ctx, skip); err != nil || skipped {
 		return skipped, err
 	}
 	if w.stamps != nil {
 		return false, nil
+	}
+	if keep != nil && slices.ContainsFunc(w.keys, func(lk *logKey) bool {
+		return keep(lk.ch.Key)
+	}) {
+		return true, nil
 	}
 	return false, w.breakStretch()
 }
@@ -1624,7 +1660,7 @@ func (w *logWriter) syncStored(ctx context.Context) error {
 // stamps of its clock, that its last commit asked to store and could not. It reports
 // them to the error handler in one error.
 func (w *logWriter) dropUnstamped(moved []*logKey) {
-	var dropped uint32
+	var dropped []error
 	for _, lk := range moved {
 		n := lk.dropped
 		for _, r := range lk.ranges {
@@ -1634,7 +1670,7 @@ func (w *logWriter) dropUnstamped(moved []*logKey) {
 			lk.w.PutBack()
 		}
 		lk.ranges, lk.asked, lk.dropped = lk.ranges[:0], 0, 0
-		dropped = max(dropped, n)
+		dropped = appendDropped(dropped, lk.ch.Key, n)
 	}
 	w.samples = 0
 	for _, lk := range w.keys {
@@ -1895,8 +1931,8 @@ func (w *logWriter) syncWith(ctx context.Context, wait, release bool) error {
 	}
 	if err != nil {
 		err = w.takeBackAll(ctx, err, false)
-		for _, h := range w.sealed {
-			err = errors.Join(err, h.Close())
+		for _, s := range w.sealed {
+			err = errors.Join(err, s.h.Close())
 		}
 		w.sealed = w.sealed[:0]
 		return err
@@ -1941,7 +1977,7 @@ type flight struct {
 	logged  []*log.Commit
 	// handles holds the files to sync, and sealed the files of the sealed segments,
 	// which the land closes.
-	handles, sealed []*segment.Handle
+	handles, sealed []keyedHandle
 	pinned          bool
 	// syncErr is the error of the segment syncs and logErr that of the log.
 	syncErr, logErr error
@@ -1964,7 +2000,7 @@ func (w *logWriter) begin() *flight {
 	f.handles = slices.Clone(f.sealed)
 	for lk := range w.claimed() {
 		if lk.dirty && lk.h != nil {
-			f.handles = append(f.handles, lk.h)
+			f.handles = append(f.handles, keyedHandle{key: lk.ch.Key, h: lk.h})
 			lk.dirty = false
 		}
 	}
@@ -1975,7 +2011,7 @@ func (w *logWriter) begin() *flight {
 // fly syncs the files of f, then logs its entries in order and waits for each. It stops
 // at the first error, so the log holds no entry after one that it refused.
 func (f *flight) fly(e *engine) {
-	if f.syncErr = e.budget.Sync(f.handles); f.syncErr != nil {
+	if f.syncErr = syncHandles(e, f.handles); f.syncErr != nil {
 		return
 	}
 	for i := range f.entries {
@@ -2006,7 +2042,9 @@ func (w *logWriter) land(ctx context.Context, f *flight) error {
 	switch {
 	case f.syncErr != nil:
 		for lk := range w.claimed() {
-			if lk.h != nil && slices.Contains(f.handles, lk.h) {
+			if lk.h != nil && slices.ContainsFunc(f.handles, func(s keyedHandle) bool {
+				return s.h == lk.h
+			}) {
 				lk.dirty = true
 			}
 		}
@@ -2023,10 +2061,23 @@ func (w *logWriter) land(ctx context.Context, f *flight) error {
 	case f.pinned:
 		err = w.st.Unpin()
 	}
-	for _, h := range f.sealed {
-		err = errors.Join(err, h.Close())
+	for _, s := range f.sealed {
+		err = errors.Join(err, s.h.Close())
 	}
 	return err
+}
+
+// syncHandles syncs the segment files of hs and names the channel of each that fails.
+func syncHandles(e *engine, hs []keyedHandle) error {
+	files := make([]*segment.Handle, len(hs))
+	for i, s := range hs {
+		files[i] = s.h
+	}
+	errs := e.budget.SyncEach(files)
+	for i, err := range errs {
+		errs[i] = channel.Wrap(hs[i].key, err)
+	}
+	return errors.Join(errs...)
 }
 
 // takeBackAll drops every record that w has not logged, takes back the samples that no
@@ -2147,45 +2198,65 @@ func (w *logWriter) dropFinal() {
 	}
 }
 
-// askedSamples returns the most samples of one key that commits asked to store and
-// that no commit stored: those that a drop took out, and those that the key holds.
-func (w *logWriter) askedSamples() uint32 {
-	var most uint32
-	for _, lk := range w.keys {
-		n := lk.dropped
-		for _, r := range lk.ranges[:lk.asked] {
-			n += r.samples
-		}
-		most = max(most, n)
+// ask records that a commit of the caller asks to store the samples of each key that
+// skip does not hold, which counts the samples that w wrote before its first sample had
+// a place.
+func (w *logWriter) ask(skip func(ChannelKey) bool) {
+	if w.stamps == nil {
+		return
 	}
-	return most
+	for _, lk := range w.keys {
+		if skip == nil || !skip(lk.ch.Key) {
+			lk.unplaced = w.stamps.unplaced
+		}
+	}
+}
+
+// askedSamples returns the samples of lk that commits asked to store and that no commit
+// stored: those that a drop took out, those that lk holds, and, for a key that w wrote,
+// those that w wrote before its first sample had a place.
+func (w *logWriter) askedSamples(lk *logKey) uint32 {
+	n := lk.dropped
+	for _, r := range lk.ranges[:lk.asked] {
+		n += r.samples
+	}
+	if lk.frame > 0 {
+		n += lk.unplaced
+	}
+	return n
 }
 
 // dropHeld drops the samples that a writer that does not write its clock holds, and
 // reports to the error handler the samples that a commit asked to store.
 func (w *logWriter) dropHeld() {
-	dropped := w.stamps.asked + w.askedSamples()
-	w.putBack()
+	var dropped []error
 	for _, lk := range w.keys {
-		lk.dropped = 0
+		dropped = appendDropped(dropped, lk.ch.Key, w.askedSamples(lk))
+		lk.dropped, lk.unplaced = 0, 0
 	}
-	w.stamps.unplaced, w.stamps.asked = 0, 0
+	w.putBack()
+	w.stamps.unplaced = 0
 	w.reportDropped(dropped)
 }
 
-// reportDropped reports to the error handler the n samples that a commit asked to store
-// and that w dropped.
-func (w *logWriter) reportDropped(n uint32) {
+// appendDropped appends to dropped an ErrSamplesDropped for the n samples of key that a
+// commit asked to store, when n is not zero.
+func appendDropped(dropped []error, key ChannelKey, n uint32) []error {
 	if n == 0 {
-		return
+		return dropped
 	}
-	w.e.errorHandler(errors.Wrapf(
-		index.ErrDiscontinuous,
-		"dropped %d of the samples that a commit asked to store, as clock %d did "+
-			"not stamp them where the writer placed them",
-		n,
-		w.clock,
-	))
+	return append(
+		dropped,
+		channel.Wrap(key, errors.Wrapf(ErrSamplesDropped, "count %d", n)),
+	)
+}
+
+// reportDropped reports to the error handler, in one error, the samples that w dropped,
+// one error of dropped for each key.
+func (w *logWriter) reportDropped(dropped []error) {
+	if len(dropped) > 0 {
+		w.e.errorHandler(errors.Join(dropped...))
+	}
 }
 
 // sealEmpty seals each open segment that w holds and a delete emptied, so its file goes
@@ -2199,7 +2270,7 @@ func (w *logWriter) sealEmpty() error {
 		w.entry.Add(&seals[i])
 		for lk := range w.claimed() {
 			if lk.h != nil && lk.id == seals[i].Segment {
-				w.sealed = append(w.sealed, lk.h)
+				w.sealed = append(w.sealed, keyedHandle{key: lk.ch.Key, h: lk.h})
 				lk.h, lk.w = nil, nil
 			}
 		}
@@ -2210,8 +2281,8 @@ func (w *logWriter) sealEmpty() error {
 // closeFiles closes the segment files of w.
 func (w *logWriter) closeFiles() error {
 	var err error
-	for _, h := range w.sealed {
-		err = errors.Join(err, h.Close())
+	for _, s := range w.sealed {
+		err = errors.Join(err, s.h.Close())
 	}
 	w.sealed = w.sealed[:0]
 	for lk := range w.claimed() {

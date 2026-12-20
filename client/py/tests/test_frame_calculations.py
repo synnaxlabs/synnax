@@ -69,9 +69,18 @@ def _write_domain(
 
 
 def _write_two_domains(client: sy.Synnax, idx: sy.Channel, sensor: sy.Channel) -> None:
-    """Writes samples 1 to 10 as two separate domains."""
-    for first in (1, 6):
-        _write_domain(client, idx, first, {sensor: list(range(first, first + 5))})
+    """Writes samples 1 to 10 as two separate domains. The second starts two seconds
+    after the first ends, as a writer that starts within 1.5 steps of the last stamp of
+    its index continues the domain."""
+    for first, start in ((1, 1), (6, 7)):
+        _write_domain(client, idx, start, {sensor: list(range(first, first + 5))})
+
+
+def _domain(multi: sy.MultiSeries, i: int) -> int:
+    """Returns the rank of the domain of series i among the domains of multi. The Core
+    numbers domains across every channel, so specs compare ranks, not numbers."""
+    domains = sorted({series.alignment.domain_index for series in multi.series})
+    return domains.index(multi.series[i].alignment.domain_index)
 
 
 def _read_domains(client: sy.Synnax, calc: sy.Channel, count: int) -> sy.MultiSeries:
@@ -899,13 +908,13 @@ class TestCalculationsAcrossDomains:
         _write_domain(client, idx, 6, {data: [6.0, 7.0, 8.0]})
         calc_multi = _read_domains(client, calc, 2)
 
-        assert calc_multi.series[0].alignment.domain_index == 0
+        assert _domain(calc_multi, 0) == 0
         assert calc_multi.series[0].alignment.sample_index == 0
         assert np.allclose(
             calc_multi.series[0], np.array([2.0, 4.0, 6.0], dtype=np.float32)
         )
 
-        assert calc_multi.series[1].alignment.domain_index == 1
+        assert _domain(calc_multi, 1) == 1
         assert calc_multi.series[1].alignment.sample_index == 0
         assert np.allclose(
             calc_multi.series[1], np.array([12.0, 14.0, 16.0], dtype=np.float32)
@@ -933,7 +942,7 @@ class TestCalculationsAcrossDomains:
         calc_multi = _read_domains(client, calc_c, 2)
 
         # sensor = [1,2,3,4,5], calc_b = [2,4,6,8,10], calc_c = [12,14,16,18,20]
-        assert calc_multi.series[0].alignment.domain_index == 0
+        assert _domain(calc_multi, 0) == 0
         assert calc_multi.series[0].alignment.sample_index == 0
         assert np.allclose(
             calc_multi.series[0],
@@ -941,7 +950,7 @@ class TestCalculationsAcrossDomains:
         )
 
         # sensor = [6,7,8,9,10], calc_b = [12,14,16,18,20], calc_c = [22,24,26,28,30]
-        assert calc_multi.series[1].alignment.domain_index == 1
+        assert _domain(calc_multi, 1) == 1
         assert calc_multi.series[1].alignment.sample_index == 0
         assert np.allclose(
             calc_multi.series[1],
@@ -979,7 +988,7 @@ class TestCalculationsAcrossDomains:
         # calc_b = sensor * 2 = [2,4,6,8,10]
         # calc_c = calc_b + 5 = [7,9,11,13,15]
         # calc_d = calc_c * 3 = [21,27,33,39,45]
-        assert calc_multi.series[0].alignment.domain_index == 0
+        assert _domain(calc_multi, 0) == 0
         assert calc_multi.series[0].alignment.sample_index == 0
         assert np.allclose(
             calc_multi.series[0],
@@ -990,7 +999,7 @@ class TestCalculationsAcrossDomains:
         # calc_b = sensor * 2 = [12,14,16,18,20]
         # calc_c = calc_b + 5 = [17,19,21,23,25]
         # calc_d = calc_c * 3 = [51,57,63,69,75]
-        assert calc_multi.series[1].alignment.domain_index == 1
+        assert _domain(calc_multi, 1) == 1
         assert calc_multi.series[1].alignment.sample_index == 0
         assert np.allclose(
             calc_multi.series[1],
@@ -1034,7 +1043,7 @@ class TestCalculationsAcrossDomains:
         # calc_c = sensor + 10 = [11,12,13,14,15]
         # calc_d = sensor * 5 = [5,10,15,20,25]
         # calc_e = calc_c + calc_d = [16,22,28,34,40]
-        assert calc_multi.series[0].alignment.domain_index == 0
+        assert _domain(calc_multi, 0) == 0
         assert calc_multi.series[0].alignment.sample_index == 0
         assert np.allclose(
             calc_multi.series[0],
@@ -1088,7 +1097,7 @@ class TestCalculationsAcrossDomains:
         _write_domain(
             client,
             idx,
-            6,
+            7,
             {
                 sensor_1: [6.0, 7.0, 8.0, 9.0, 10.0],
                 sensor_2: [-3.0, -4.0, -5.0, -6.0, -7.0],
@@ -1113,18 +1122,18 @@ class TestCalculationsAcrossDomains:
         assert len(idx_multi.series) == 2
 
         # Verify domain 0 alignments for concrete channels
-        assert s1_multi.series[0].alignment.domain_index == 0
-        assert s2_multi.series[0].alignment.domain_index == 0
+        assert _domain(s1_multi, 0) == 0
+        assert _domain(s2_multi, 0) == 0
         # A calculation takes the alignment of its primary input, and calc_nested
         # takes that of calc_mixed.
-        assert calc_multi.series[0].alignment.domain_index == 0
-        assert idx_multi.series[0].alignment.domain_index == 0
+        assert _domain(calc_multi, 0) == 0
+        assert _domain(idx_multi, 0) == 0
 
         # Verify domain 1 alignments for concrete channels
-        assert s1_multi.series[1].alignment.domain_index == 1
-        assert s2_multi.series[1].alignment.domain_index == 1
-        assert calc_multi.series[1].alignment.domain_index == 1
-        assert idx_multi.series[1].alignment.domain_index == 1
+        assert _domain(s1_multi, 1) == 1
+        assert _domain(s2_multi, 1) == 1
+        assert _domain(calc_multi, 1) == 1
+        assert _domain(idx_multi, 1) == 1
 
         assert np.allclose(
             s1_multi.series[0], np.array([1.0, 2.0, 3.0, 4.0, 5.0], dtype=np.float32)
@@ -1215,19 +1224,19 @@ class TestCalculationsAcrossDomains:
         assert len(idx_multi.series) == 3
 
         # Verify domain 0
-        assert calc_multi.series[0].alignment.domain_index == 0
+        assert _domain(calc_multi, 0) == 0
         assert calc_multi.series[0].alignment.sample_index == 0
         assert np.allclose(calc_multi.series[0], np.array([2.0, 4.0], dtype=np.float32))
 
         # Verify domain 1
-        assert calc_multi.series[1].alignment.domain_index == 1
+        assert _domain(calc_multi, 1) == 1
         assert calc_multi.series[1].alignment.sample_index == 0
         assert np.allclose(
             calc_multi.series[1], np.array([10.0, 12.0], dtype=np.float32)
         )
 
         # Verify domain 2
-        assert calc_multi.series[2].alignment.domain_index == 2
+        assert _domain(calc_multi, 2) == 2
         assert calc_multi.series[2].alignment.sample_index == 0
         assert np.allclose(
             calc_multi.series[2], np.array([20.0, 22.0], dtype=np.float32)
@@ -1292,13 +1301,13 @@ class TestCalculationsAcrossDomains:
         assert len(idx_multi.series) == 2
 
         # Verify domain 0
-        assert calc_multi.series[0].alignment.domain_index == 0
+        assert _domain(calc_multi, 0) == 0
         assert np.allclose(
             calc_multi.series[0], np.array([101.0, 102.0, 103.0], dtype=np.float32)
         )
 
         # Verify domain 1
-        assert calc_multi.series[1].alignment.domain_index == 1
+        assert _domain(calc_multi, 1) == 1
         assert np.allclose(
             calc_multi.series[1],
             np.array([1100.0, 1101.0, 1102.0], dtype=np.float32),
@@ -1370,9 +1379,9 @@ class TestCalculationsAcrossDomains:
 
         # Verify all have consistent domain alignments
         for i in range(2):
-            assert double_multi.series[i].alignment.domain_index == i
-            assert square_multi.series[i].alignment.domain_index == i
-            assert plus_ten_multi.series[i].alignment.domain_index == i
+            assert _domain(double_multi, i) == i
+            assert _domain(square_multi, i) == i
+            assert _domain(plus_ten_multi, i) == i
 
         # Verify calc_double: sensor * 2
         assert np.allclose(
@@ -1466,9 +1475,9 @@ class TestCalculationsAcrossDomains:
         assert len(calc_multi.series) == 3
         assert len(idx_multi.series) == 3
 
-        assert calc_multi.series[0].alignment.domain_index == 0
-        assert calc_multi.series[1].alignment.domain_index == 1
-        assert calc_multi.series[2].alignment.domain_index == 2
+        assert _domain(calc_multi, 0) == 0
+        assert _domain(calc_multi, 1) == 1
+        assert _domain(calc_multi, 2) == 2
 
         # Domain 0: [3, 4] -> [0, 0]
         assert np.allclose(calc_multi.series[0], np.array([0.0, 0.0], dtype=np.float32))
@@ -1552,9 +1561,9 @@ class TestCalculationsAcrossDomains:
         assert len(idx_multi.series) == 2
 
         # A calculation takes the alignment of its primary input.
-        assert calc_multi.series[0].alignment.domain_index == 0
+        assert _domain(calc_multi, 0) == 0
         assert calc_multi.series[0].alignment.sample_index == 0
-        assert calc_multi.series[1].alignment.domain_index == 1
+        assert _domain(calc_multi, 1) == 1
         assert calc_multi.series[1].alignment.sample_index == 0
 
         # Domain 0: [1,2,3,4] + [10,10,10,10] = [11,12,13,14]
@@ -1606,7 +1615,7 @@ class TestStatOperationsAlignment:
 
         # Each output takes the alignment of the last source sample it folds.
         for domain in (0, 1):
-            assert calc_multi.series[domain].alignment.domain_index == domain
+            assert _domain(calc_multi, domain) == domain
             assert calc_multi.series[domain].alignment.sample_index == 2
             assert calc_multi.series[domain][0] == pytest.approx(expected[domain])
 

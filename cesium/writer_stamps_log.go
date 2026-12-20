@@ -66,9 +66,8 @@ type placer struct {
 	anchor    telem.Alignment
 	misplaced bool
 	// unplaced counts the samples of a stored writer that it wrote before its first
-	// sample had an alignment. They stream on a number that is never stored. asked
-	// counts those of them that a commit asked to store.
-	unplaced, asked uint32
+	// sample had an alignment. They stream on a number that is never stored.
+	unplaced uint32
 	// stored is true for a writer that stores its samples.
 	stored bool
 	// stopped is true once a sample can have no place on the stamps of the clock, and
