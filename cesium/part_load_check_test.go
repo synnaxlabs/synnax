@@ -507,6 +507,14 @@ func partLoadTake(start, next, beside, n int, value float64) partLoadPlan {
 		at:   next,
 		ready: func(ctx context.Context, r *partLoadRun) partLoadSteps {
 			p := &partLoadWriter{r: r, start: start, n: n, value: value, stored: true}
+			// The take of the clock drops the samples that the stored stamps do not
+			// reach, and the Close counts them. This check does not count them.
+			closeTaken := func() error {
+				if err := p.close(ctx); !errors.Is(err, cesium.ErrSamplesDropped) {
+					return err
+				}
+				return nil
+			}
 			err := p.open(ctx)
 			if err == nil {
 				if err = p.write(ctx, start); err == nil {
@@ -538,11 +546,11 @@ func partLoadTake(start, next, beside, n int, value float64) partLoadPlan {
 				},
 				rest: func() error {
 					if err != nil {
-						return p.close(ctx)
+						return closeTaken()
 					}
-					return errors.Join(p.commit(ctx), p.close(ctx))
+					return errors.Join(p.commit(ctx), closeTaken())
 				},
-				drop: func() error { return p.close(ctx) },
+				drop: closeTaken,
 			}
 		},
 	}

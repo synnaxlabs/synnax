@@ -109,13 +109,20 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		GinkgoHelper()
 		return MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Series
 	}
-	// dropped matches the report of a Close that dropped n samples of data that a
+	// dropped matches the error of a Close that dropped n samples of data that a
 	// commit asked to store.
 	dropped := func(n int) types.GomegaMatcher {
 		return SatisfyAll(
 			MatchError(cesium.ErrSamplesDropped),
 			MatchError(ContainSubstring("channel <%d>: count %d:", data, n)),
 		)
+	}
+	// droppedOrNone matches the result of a Close that dropped n samples, or none.
+	droppedOrNone := func(n int) types.GomegaMatcher {
+		if n == 0 {
+			return Succeed()
+		}
+		return dropped(n)
 	}
 	// segmentBytes returns the size of the segment files of key.
 	segmentBytes := func(key cesium.ChannelKey) int64 {
@@ -617,8 +624,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		MustSucceed2(w.Write(ctx, values(1, 2, 3, 4), nil))
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
 		MustSucceed2(w.Write(ctx, values(5), nil))
-		Expect(w.Close(ctx)).To(Succeed())
-		Expect(reports).To(Receive(dropped(2)))
+		Expect(w.Close(ctx)).To(dropped(2))
 		Expect(reports).ToNot(Receive())
 		Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](1, 2)))
 	})
@@ -631,8 +637,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
 		writeClock(ctx, 20, 21)
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
-		Expect(w.Close(ctx)).To(Succeed())
-		Expect(reports).To(Receive(dropped(2)))
+		Expect(w.Close(ctx)).To(dropped(2))
 		Expect(reports).ToNot(Receive())
 		Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](1, 2)))
 	})
@@ -651,8 +656,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 					To(Equal(11*telem.SecondTS + 1))
 			}
 			Expect(segmentBytes(data)).To(BeNumerically("<=", (2+10)*8))
-			Expect(w.Close(ctx)).To(Succeed())
-			Expect(reports).To(Receive(dropped(2 + 20*8)))
+			Expect(w.Close(ctx)).To(dropped(2 + 20*8))
 			Expect(reports).ToNot(Receive())
 			Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](1, 2)))
 		},
@@ -729,8 +733,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		writeClock(ctx, 20, 21)
 		commitHeld()
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(end))
-		Expect(w.Close(ctx)).To(Succeed())
-		Expect(reports).To(Receive(dropped(2)))
+		Expect(w.Close(ctx)).To(dropped(2))
 		Expect(reports).ToNot(Receive())
 		Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](1, 2)))
 		Expect(read(ctx, held)).To(ConsistOf(MatchSeriesDataV[int64](5, 6)))
@@ -774,10 +777,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Expect(end).To(Equal(10*telem.SecondTS + 1))
 		Expect(skipped).To(BeTrue())
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
-		Expect(w.Close(ctx)).To(Succeed())
-		if drops > 0 {
-			Expect(reports).To(Receive(dropped(drops)))
-		}
+		Expect(w.Close(ctx)).To(droppedOrNone(drops))
 		Expect(reports).ToNot(Receive())
 		Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](1)))
 		series := read(ctx, held)
@@ -1078,8 +1078,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(w.Close(ctx)).To(MatchError(index.ErrDiscontinuous))
 		} else {
 			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(12 * telem.SecondTS))
-			Expect(w.Close(ctx)).To(Succeed())
-			Expect(reports).To(Receive(dropped(2)))
+			Expect(w.Close(ctx)).To(dropped(2))
 		}
 		Expect(reports).ToNot(Receive())
 		Expect(reads.Load()).To(BeZero())
@@ -1139,8 +1138,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		})
 
 		It("Should leave samples before a new stretch unplaced", func(ctx SpecContext) {
-			Expect(write(ctx, db, 12*telem.SecondTS, values(1, 2))).To(Succeed())
-			Expect(reports).To(Receive(dropped(2)))
+			Expect(write(ctx, db, 12*telem.SecondTS, values(1, 2))).To(dropped(2))
 			bad.fail("")
 			Expect(read(ctx, data)).To(BeEmpty())
 		})
@@ -1216,8 +1214,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		MustSucceed2(w.Write(ctx, values(2), nil))
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(12 * telem.SecondTS))
 		Expect(clock.Close(ctx)).To(Succeed())
-		Expect(w.Close(ctx)).To(Succeed())
-		Expect(reports).To(Receive(dropped(2)))
+		Expect(w.Close(ctx)).To(dropped(2))
 		Expect(reports).ToNot(Receive())
 		Expect(read(ctx, data)).To(BeEmpty())
 	})
@@ -1237,8 +1234,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		}
 		Expect(segmentBytes(data)).To(BeNumerically("<=", 9*8))
 		Expect(clock.Close(ctx)).To(Succeed())
-		Expect(w.Close(ctx)).To(Succeed())
-		Expect(reports).To(Receive(dropped(1 + 20*8)))
+		Expect(w.Close(ctx)).To(dropped(1 + 20*8))
 		Expect(reports).ToNot(Receive())
 		Expect(read(ctx, data)).To(BeEmpty())
 	})
@@ -1354,12 +1350,9 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			if clock != nil {
 				Expect(clock.Close(ctx)).To(Succeed())
 			}
-			Expect(w.Close(ctx)).To(Succeed())
+			Expect(w.Close(ctx)).To(droppedOrNone(drops))
 			if live {
 				Expect(later.Close(ctx)).To(Succeed())
-			}
-			if drops > 0 {
-				Expect(reports).To(Receive(dropped(drops)))
 			}
 			Expect(reports).ToNot(Receive())
 			stored := read(ctx, data)
@@ -1571,8 +1564,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(written.Get(data).Series[0].Alignment).To(Equal(first.AddSamples(2)))
 			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(12 * telem.SecondTS))
 			Expect(clock.Close(ctx)).To(Succeed())
-			Expect(w.Close(ctx)).To(Succeed())
-			Expect(reports).To(Receive(dropped(3)))
+			Expect(w.Close(ctx)).To(dropped(3))
 			Expect(reports).ToNot(Receive())
 			Expect(read(ctx, data)).To(BeEmpty())
 		},
@@ -1591,8 +1583,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		MustSucceed2(w.Write(ctx, values(10, 11, 12), nil))
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
 		Expect(clock.Close(ctx)).To(Succeed())
-		Expect(w.Close(ctx)).To(Succeed())
-		Expect(reports).To(Receive(dropped(1)))
+		Expect(w.Close(ctx)).To(dropped(1))
 		Expect(reports).ToNot(Receive())
 		Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](10, 11)))
 	})
@@ -1626,8 +1617,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			if clock != nil {
 				Expect(clock.Close(ctx)).To(Succeed())
 			}
-			Expect(w.Close(ctx)).To(Succeed())
-			Expect(reports).To(Receive(dropped(2)))
+			Expect(w.Close(ctx)).To(dropped(2))
 			Expect(reports).ToNot(Receive())
 			stored := read(ctx, data)
 			Expect(stored).To(HaveLen(1))
@@ -1776,28 +1766,24 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 				10*telem.SecondTS,
 				11*telem.SecondTS,
 			))),
+			dropped(1),
 		))
-		Expect(reports).To(Receive(dropped(1)))
 		Expect(reports).ToNot(Receive())
 		Expect(read(ctx, data)).To(BeEmpty())
 		Expect(clock.Close(ctx)).To(Succeed())
 	})
 
-	It("Should drop the held samples, and take back the committed ones, with one "+
-		"report each at a Close whose sync fails",
+	It("Should drop the held samples in the error of a Close whose sync fails, and "+
+		"report the committed ones that it takes back",
 		func(ctx SpecContext) {
 			writeClock(ctx, 10, 11, 12)
 			w := openData(ctx, 10*telem.SecondTS)
 			MustSucceed2(w.Write(ctx, values(1, 2, 3, 4), nil))
 			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(12*telem.SecondTS + 1))
 			faults.segmentSyncs.Store(true)
-			Expect(w.Close(ctx)).To(MatchError(errSyncFault))
+			Expect(w.Close(ctx)).To(SatisfyAll(MatchError(errSyncFault), dropped(1)))
 			faults.segmentSyncs.Store(false)
-			got := make([]error, 2)
-			for i := range got {
-				Expect(reports).To(Receive(&got[i]))
-			}
-			Expect(got).To(ConsistOf(dropped(1), SatisfyAll(
+			Expect(reports).To(Receive(SatisfyAll(
 				Satisfy(func(err error) bool {
 					return errors.Is(err, cesium.ErrSamplesTakenBack)
 				}),
@@ -2695,15 +2681,14 @@ var _ = Describe("A switch to the clock while skip holds a channel of data", fun
 				))
 				Expect(skipped).To(Equal(held))
 				Expect(written.Get(idx).Series).To(HaveLen(1))
-				Expect(reports).To(Receive(SatisfyAll(
-					MatchError(cesium.ErrSamplesDropped),
-					MatchError(ContainSubstring("channel <%d>: count 1:", a)),
-					MatchError(ContainSubstring("channel <%d>: count 1:", b)),
-				)))
 				Expect(reports).ToNot(Receive())
 				Expect(MustSucceed2(w.Commit(ctx, nil))).
 					To(Equal(20*telem.SecondTS + 1))
-				Expect(w.Close(ctx)).To(Succeed())
+				Expect(w.Close(ctx)).To(SatisfyAll(
+					MatchError(cesium.ErrSamplesDropped),
+					MatchError(ContainSubstring("channel <%d>: count 1:", a)),
+					MatchError(ContainSubstring("channel <%d>: count 1:", b)),
+				))
 				Expect(read(ctx, a)).To(ConsistOf(
 					MatchSeriesDataV[int64](1, 2),
 					MatchSeriesDataV[int64](4),

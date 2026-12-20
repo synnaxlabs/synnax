@@ -270,9 +270,9 @@ func WithFileSizeCap(size telem.Size) Option {
 
 // WithErrorHandler sets the handler of the errors that no call returns, such as a
 // skipped channel directory, a failed removal, a storage fault of the pointer log that
-// the DB survives, or samples that a writer drops. Open, writers, and background
-// routines call it, so it must not block or call into the DB. Defaults to logging the
-// error.
+// the DB survives, or samples that a writer drops on the old layout. Open, writers, and
+// background routines call it, so it must not block or call into the DB. Defaults to
+// logging the error.
 func WithErrorHandler(h func(error)) Option {
 	return func(o *options) { o.errorHandler = h }
 }
