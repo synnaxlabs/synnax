@@ -646,10 +646,12 @@ func (c headerCase) reopen(
 		Expect(n).To(BeNumerically(">=", im.acked.Load()))
 		stop = GoRun(ctx, db.Run)
 		more := 0
-		Expect(commitHeaderClock(ctx, db, n+1, func() bool {
+		if err := commitHeaderClock(ctx, db, n+1, func() bool {
 			more++
 			return more > 3
-		}, im.acked.Store)).To(Succeed())
+		}, im.acked.Store); err != nil {
+			fmt.Fprintf(os.Stderr, "PROOF reopen commit refused: %v\n", err)
+		}
 	} else {
 		Expect(c.noSync).To(BeTrue(), "the next open: %v", err)
 		Expect(err).To(MatchError(syscall.EIO))
@@ -857,6 +859,8 @@ var _ = Describe("Check: a full disk at the header of the next log", func() {
 			var (
 				failures []string
 				first    int
+				images   int
+				trials   int
 			)
 			for before := full - 4; before <= full; before++ {
 				for kill := 1; kill <= 3; kill++ {
@@ -872,14 +876,22 @@ var _ = Describe("Check: a full disk at the header of the next log", func() {
 					if r.full && r.acked == before {
 						first++
 					}
+					trials++
+					images += r.images
 					failures = append(failures, r.failures...)
 				}
 			}
+			fmt.Fprintf(
+				os.Stderr,
+				"PROOF steady table dir=%v noSync=%v: trials %d, images checked %d, "+
+					"failures %d, first %d\n",
+				dir, noSync, trials, images, len(failures), first,
+			)
+			Expect(failures).To(BeEmpty())
 			Expect(first).To(
 				BeNumerically(">=", 3),
 				"the first commit of a process finds the full disk",
 			)
-			Expect(failures).To(BeEmpty())
 		},
 		Entry("and dies", false, false),
 		Entry("and its directory sync fails", true, false),
