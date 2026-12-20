@@ -64,7 +64,13 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 			c.release()
 		}
 	}()
-	for _, key := range cfg.Channels {
+	var clocks []*logClock
+	if db.engine != nil {
+		if clocks, err = db.logClocks(cfg.Channels, it); err != nil {
+			return nil, err
+		}
+	}
+	for i, key := range cfg.Channels {
 		ucfg := unary.IteratorConfig{
 			Bounds:        cfg.Bounds,
 			AutoChunkSize: cfg.AutoChunkSize,
@@ -74,7 +80,7 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 			Stamps:        it.stamps,
 		}
 		if db.engine != nil {
-			iter, iterErr := db.openLogIterator(key, ucfg, it)
+			iter, iterErr := db.openLogIterator(key, clocks[i], ucfg)
 			if iterErr != nil {
 				return nil, iterErr
 			}
@@ -138,7 +144,25 @@ type logClock struct {
 	view  logView
 	src   logSource
 	first logSource
+	// spare holds the data sources that the read of c has yet to take, in a chunk that
+	// never moves, so a read of n keys makes about log n chunks.
+	spare []logSource
 	idx   index.Domain
+}
+
+// source returns the data source of key nth of the view of c.
+func (c *logClock) source(nth int) *logSource {
+	if nth == 1 {
+		c.first = logSource{view: &c.view, nth: nth}
+		return &c.first
+	}
+	if len(c.spare) == 0 {
+		c.spare = make([]logSource, len(c.view.keys))
+	}
+	s := &c.spare[0]
+	c.spare = c.spare[1:]
+	*s = logSource{view: &c.view, nth: nth}
+	return s
 }
 
 var _ unary.Indexes = (*logClock)(nil)
@@ -223,49 +247,62 @@ func (c *logClock) release() {
 	e.clocks.Put(c)
 }
 
-// openLogIterator opens the iterator of key on the pointer log layout, where each range
-// of a key takes its stamps from the clock that its segment names. The home clock of
-// key is that of its newest segment, or of its channel when key has none. The keys of
-// one home clock share its view and its indexes in the clocks of iter, so they read one
-// state in each step and share the lookups of cfg.Cache. The caller holds db.mu.
+// logClocks returns the home clock in the read of iter of each of keys, on the pointer
+// log layout, where each range of a key takes its stamps from the clock that its
+// segment names. The home clock of a key is that of its newest segment, or of its
+// channel when the key has none. The keys of one home clock share its view and its
+// indexes in the clocks of iter, so they read one state in each step and share the
+// lookups of cfg.Cache. logClocks sizes each view for its keys. The caller holds db.mu.
+func (db *DB) logClocks(keys []ChannelKey, iter *Iterator) ([]*logClock, error) {
+	clocks := make([]*logClock, len(keys))
+	for i, key := range keys {
+		ch, ok := db.mu.channels[key]
+		if !ok {
+			return nil, db.noChannelError(key)
+		}
+		clock, ok := db.engine.state.Channel(key).NewestClock()
+		if !ok {
+			clock = ch.Clock()
+		}
+		c := iter.clock(clock)
+		if c == nil {
+			if c, ok = db.engine.clocks.Get().(*logClock); !ok {
+				c = &logClock{}
+			} else if invariants.Enabled && c.view.e != nil {
+				panic("cesium: the engine pools a pointer log clock that its release " +
+					"did not clear")
+			}
+			c.view.init(db.engine, db.Instrumentation, clock)
+			c.src = logSource{view: &c.view, clock: true}
+			c.idx = index.Domain{
+				Instrumentation: db.Instrumentation,
+				DB:              &c.src,
+				Channel:         clockChannel(clock),
+			}
+			iter.addClock(c)
+		}
+		c.view.want++
+		clocks[i] = c
+	}
+	for _, c := range iter.clocks {
+		c.view.grow()
+	}
+	return clocks, nil
+}
+
+// openLogIterator opens the iterator of key on the pointer log layout, on c, the home
+// clock of key that logClocks returned. The caller holds db.mu.
 func (db *DB) openLogIterator(
 	key ChannelKey,
+	c *logClock,
 	cfg unary.IteratorConfig,
-	iter *Iterator,
 ) (*unary.Iterator, error) {
-	ch, ok := db.mu.channels[key]
-	if !ok {
-		return nil, db.noChannelError(key)
-	}
-	clock, ok := db.engine.state.Channel(key).NewestClock()
-	if !ok {
-		clock = ch.Clock()
-	}
-	c := iter.clock(clock)
-	if c == nil {
-		if c, ok = db.engine.clocks.Get().(*logClock); !ok {
-			c = &logClock{}
-		} else if invariants.Enabled && c.view.e != nil {
-			panic("cesium: the engine pools a pointer log clock that its release did " +
-				"not clear")
-		}
-		c.view.init(db.engine, db.Instrumentation, clock)
-		c.src = logSource{view: &c.view, clock: true}
-		c.idx = index.Domain{
-			Instrumentation: db.Instrumentation,
-			DB:              &c.src,
-			Channel:         clockChannel(clock),
-		}
-		iter.addClock(c)
-	}
-	data := &c.first
-	if nth := c.view.add(key); nth == 1 {
-		c.first = logSource{view: &c.view, nth: nth}
-	} else {
-		data = &logSource{view: &c.view, nth: nth}
-	}
 	cfg.Index = c
-	return ch.reads.OpenIterator(data, &c.idx, cfg)
+	return db.mu.channels[key].reads.OpenIterator(
+		c.source(c.view.add(key)),
+		&c.idx,
+		cfg,
+	)
 }
 
 // logChannel is a channel of the pointer log layout, with the reads of its key, which

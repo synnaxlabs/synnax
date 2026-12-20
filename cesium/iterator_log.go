@@ -47,8 +47,10 @@ type logView struct {
 	// extra, and chs their Channels. next is the array that the next load fills. live
 	// counts the keys that do not keep their last Channel, whose Channels came from the
 	// load of cur.
-	keys   []ChannelKey
-	chs    []viewKey
+	keys []ChannelKey
+	chs  []viewKey
+	// want counts the data keys that the open of the read has yet to add, until grow.
+	want   int
 	next   []*state.Channel
 	live   int
 	cur    uint64
@@ -121,6 +123,17 @@ func (v *logView) init(e *engine, ins alamos.Instrumentation, clock ChannelKey) 
 	v.keys, v.chs, v.next = v.keyArr[:0], v.chArr[:0], v.nextArr[:0]
 	v.loads, v.cursors = v.loadArr[:0], v.cursorArr[:0]
 	v.add(clock)
+}
+
+// grow sizes the keys of v for the want data keys that the open of the read adds, so
+// the open grows them once.
+func (v *logView) grow() {
+	n := len(v.keys) + v.want
+	v.keys = slices.Grow(v.keys, v.want)
+	v.chs = slices.Grow(v.chs, v.want)
+	v.next = slices.Grow(v.next, n)
+	v.cursors = slices.Grow(v.cursors, v.want)
+	v.want = 0
 }
 
 // add adds key to the keys of v, and returns its index. A data key must come before the
@@ -530,8 +543,10 @@ func (v *logView) reset() { v.fresh = false }
 
 // close drops c, a data cursor of v. The close of the last parks v.
 func (v *logView) close(c *logCursor) {
-	i, last := slices.Index(v.cursors, c), len(v.cursors)-1
-	v.cursors[i], v.cursors[last] = v.cursors[last], nil
+	i, last := c.slot, len(v.cursors)-1
+	v.cursors[i] = v.cursors[last]
+	v.cursors[i].slot = i
+	v.cursors[last] = nil
 	if v.cursors = v.cursors[:last]; last == 0 {
 		v.park()
 	}
@@ -581,6 +596,7 @@ func (s *logSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
 	}
 	*c = logCursor{src: s}
 	if !s.clock {
+		c.slot = len(s.view.cursors)
 		s.view.cursors = append(s.view.cursors, c)
 	}
 	return domain.NewCursor(c, cfg.Bounds)
@@ -589,7 +605,9 @@ func (s *logSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
 // logCursor moves over the pointers of one key in time order. Each seek loads the
 // visible Channel of the key, which never changes once the state publishes it.
 type logCursor struct {
-	src    *logSource
+	src *logSource
+	// slot is the index of a data cursor in the cursors of its view.
+	slot   int
 	bounds telem.TimeRange
 	// ch is the Channel that the last seek took from the view, or nil when it has none,
 	// and win the Window of the parts that hold the key, or nil when none does.
