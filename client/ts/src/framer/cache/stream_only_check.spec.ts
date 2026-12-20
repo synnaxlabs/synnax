@@ -172,11 +172,14 @@ describe("join across stream-only handoffs", () => {
     ];
     for (const [seconds, alignment] of turns) {
       const values = seconds.map((s) => s * 10);
-      const { waiting } = joins.write(
+      const stamps = createIndex(seconds, alignment);
+      const data = createData(values, alignment);
+      const waiting = joins.write(
         new Map([
-          [INDEX, [createIndex(seconds, alignment)]],
-          [DATA, [createData(values, alignment)]],
+          [INDEX, [stamps]],
+          [DATA, [data]],
         ]),
+        (s) => (s === data ? stamps : undefined),
       );
       expect(waiting.size).toBe(0);
     }

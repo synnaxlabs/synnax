@@ -34,7 +34,7 @@ describe("Check: the seal of a streamed block", () => {
         }),
       ],
       seconds(30),
-      new Map([[index, 2]]),
+      [index],
     );
     store.set(cacheBlock.rawKey(index, 0), stamps);
     const piece = (tile: number, at: number, value: number): Series =>

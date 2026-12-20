@@ -59,7 +59,7 @@ describe("Check: cache blocks on more than one clock", () => {
     const current = 2;
     const data = 3;
     const store = new cacheStore.Store({ liveSamples: 8, now });
-    // The data channel's block holds a sample on the clock it had before, and counts
+    // The data channel's block holds a sample on the clock it had before, and knows
     // the clock it has now.
     const block = new cacheBlock.Raw(data, 0, now);
     block.fill(
@@ -72,10 +72,7 @@ describe("Check: cache blocks on more than one clock", () => {
         ),
       ],
       seconds(5),
-      new Map([
-        [old, 1],
-        [current, 0],
-      ]),
+      [old, current],
     );
     store.set(cacheBlock.rawKey(data, 0), block);
     // The current clock streams one sample per run until its floor moves twice.
