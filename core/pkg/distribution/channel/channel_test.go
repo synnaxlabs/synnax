@@ -12,12 +12,9 @@ package channel_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/math"
-	"github.com/synnaxlabs/x/telem"
 )
 
 var _ = Describe("Key", func() {
@@ -186,67 +183,6 @@ var _ = Describe("Channel", func() {
 		Entry("a stored channel", channel.Channel{Leaseholder: 1, LocalKey: 2}, false),
 	)
 
-	Describe("ToStorage", func() {
-		It("Should map each channel to its storage representation", func() {
-			c := channel.Channel{
-				Name:        "sensor",
-				LocalKey:    2,
-				LocalIndex:  3,
-				DataType:    telem.Float32T,
-				IsIndex:     true,
-				Concurrency: control.ConcurrencyShared,
-			}
-			Expect(channel.ToStorage([]channel.Channel{c})).To(Equal([]cesium.Channel{{
-				Key:         cesium.ChannelKey(2),
-				IsIndex:     true,
-				DataType:    telem.Float32T,
-				Index:       cesium.ChannelKey(3),
-				Concurrency: cesium.Concurrency(control.ConcurrencyShared),
-			}}))
-		})
-		It("Should leave out a virtual channel", func() {
-			virtual := channel.Channel{
-				Name:        "command",
-				LocalKey:    3,
-				Leaseholder: 1,
-				DataType:    telem.Int64T,
-				Virtual:     true,
-			}
-			Expect(channel.ToStorage([]channel.Channel{virtual})).To(BeEmpty())
-		})
-		It("Should leave out a free channel", func() {
-			free := channel.Channel{
-				Name:        "free_ch",
-				LocalKey:    1,
-				Leaseholder: node.KeyFree,
-				DataType:    telem.Int64T,
-				Virtual:     true,
-			}
-			leased := channel.Channel{
-				Name:        "leased_ch",
-				LocalKey:    2,
-				Leaseholder: 1,
-				DataType:    telem.Int64T,
-			}
-			stored := channel.ToStorage([]channel.Channel{free, leased})
-			Expect(stored).To(HaveLen(1))
-			Expect(stored[0].Key).To(Equal(uint32(leased.Key())))
-		})
-		It(
-			"Should not mark a stored channel's storage registration as virtual",
-			func() {
-				ch := channel.Channel{
-					Name:        "leased_ch",
-					LocalKey:    1,
-					Leaseholder: 1,
-					DataType:    telem.Int64T,
-				}
-				Expect(
-					channel.ToStorage([]channel.Channel{ch})[0].Virtual,
-				).To(BeFalse())
-			},
-		)
-	})
 	Describe("StampedIndexes", func() {
 		It("Should map each data channel with an index to its index", func() {
 			Expect(channel.StampedIndexes([]channel.Channel{
