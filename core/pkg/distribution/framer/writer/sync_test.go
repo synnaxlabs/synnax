@@ -87,6 +87,61 @@ var _ = Describe("Background sync", func() {
 		Eventually(stored).WithContext(ctx).Should(BeEquivalentTo(10))
 	})
 
+	It("Should make the last frames of an auto commit writer that goes idle durable "+
+		"once the persist interval passes", func(ctx SpecContext) {
+		fsys := MustSucceed(fault.New(fault.Config{}))
+		now := timetestutil.NewClock(time.Now())
+		db := openEndGateDB(ctx, fsys, now)
+		idx, data := db.createIndexed(ctx, telem.Int64T)
+		keys := channel.Keys{channel.Key(idx), channel.Key(data)}
+		w := DeferClose(MustSucceed(db.svc.Open(ctx, writer.Config{
+			ControlSubject:           control.Subject{Key: "idle", Name: "idle"},
+			Keys:                     keys,
+			Start:                    10 * telem.SecondTS,
+			Authorities:              []control.Authority{1},
+			EnableAutoCommit:         new(true),
+			AutoIndexPersistInterval: telem.Second,
+			Sync:                     new(true),
+		})))
+		stamps, values := endGateSeconds(10, 3)
+		Expect(w.Write(frame.NewMulti(keys, []telem.Series{stamps, values}))).
+			To(BeTrue())
+		stored := func(ctx context.Context) int64 {
+			GinkgoHelper()
+			image := MustSucceed(fsys.Crash(fault.CrashConfig{}))
+			reopened := mustOpenLogDBOnFS(ctx, image)
+			return MustSucceed(reopened.Read(ctx, telem.TimeRangeMax, data)).
+				Get(data).Len()
+		}
+		// The session handled the write before the persist interval passed, and no call
+		// follows it.
+		now.Advance(2 * time.Second)
+		Eventually(stored).WithContext(ctx).Should(BeEquivalentTo(3))
+	})
+
+	It("Should stop the pending wake of an auto commit writer that closes before the "+
+		"persist interval passes", func(ctx SpecContext) {
+		now := timetestutil.NewClock(time.Now())
+		db := openEndGateDB(ctx, MustSucceed(fault.New(fault.Config{})), now)
+		idx, data := db.createIndexed(ctx, telem.Int64T)
+		keys := channel.Keys{channel.Key(idx), channel.Key(data)}
+		w := MustSucceed(db.svc.Open(ctx, writer.Config{
+			ControlSubject:           control.Subject{Key: "closed", Name: "closed"},
+			Keys:                     keys,
+			Start:                    10 * telem.SecondTS,
+			Authorities:              []control.Authority{1},
+			EnableAutoCommit:         new(true),
+			AutoIndexPersistInterval: telem.Second,
+			Sync:                     new(true),
+		}))
+		stamps, values := endGateSeconds(10, 3)
+		Expect(w.Write(frame.NewMulti(keys, []telem.Series{stamps, values}))).
+			To(BeTrue())
+		Expect(now.Pending()).To(Equal(1))
+		Expect(w.Close()).To(Succeed())
+		Expect(now.Pending()).To(BeZero())
+	})
+
 	It("Should write and relay frames while the sync of an auto commit holds, "+
 		"once the persist interval passes", func(ctx SpecContext) {
 		fs, hold := xfs.NewMem(), newSyncHold()
@@ -238,8 +293,9 @@ var _ = Describe("Background sync", func() {
 			}
 			holder := open("holder", 100, true, slices.Concat(keys, others))
 			Expect(holder.Write(frameAt(keys, 10))).To(BeTrue())
-			now.Advance(2 * time.Second)
 			Expect(holder.Write(frameAt(keys, 13))).To(BeTrue())
+			// The persist interval passes after both writes, so one wake syncs them.
+			now.Advance(2 * time.Second)
 			Eventually(ctx, first.held).Should(BeClosed())
 			first.free()
 			now.Advance(2 * time.Second)
