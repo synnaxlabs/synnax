@@ -221,6 +221,7 @@ var _ = Describe("Repair of a bad part", func() {
 			Expect(db.DeleteTimeRange(
 				ctx,
 				append([]cesium.ChannelKey{idx}, keys...),
+				nil,
 				(10 * telem.SecondTS).Range(13*telem.SecondTS),
 			)).To(Succeed())
 			stop()
