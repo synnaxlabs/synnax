@@ -179,17 +179,17 @@ interface ReadoutOf extends schematic.FormatConfig {
   state: schematic.symbol.State;
 }
 
-// readoutOf returns what the readout of a symbol shows, where spec is symbol with the
-// node's bindings. It is undefined when the readout hides, and for a state that reads
-// no channel, which has no feedback to show.
+// readoutOf returns what the readout of a symbol shows. It is undefined when the
+// readout hides, and for a state that reads no channel, which has no feedback to show.
+// It binds the states itself, because the node's bound symbol is a new object for each
+// reading, and the readout must not render for one.
 const readoutOf = (
-  { spec: symbol, builtin }: Resolved,
-  spec: schematic.symbol.Spec | undefined,
+  resolved: Resolved,
   { readout, states }: Pick<Config, "readout" | "states">,
 ): ReadoutOf | undefined => {
   if (readout.hidden) return undefined;
-  const key = readoutState(symbol, builtin)?.key;
-  const state = spec?.states.find((s) => s.key === key);
+  const key = readoutState(resolved.spec, resolved.builtin)?.key;
+  const state = bindStates(resolved, states).spec?.states.find((s) => s.key === key);
   const binding = states.find((b) => b.key === key);
   if (state == null || binding?.source?.type !== "channel") return undefined;
   const { source, units, precision, notation } = binding;
@@ -299,7 +299,7 @@ export const Node = ({
     return placeAt(drawing, next, config);
   };
   const bound = bindStates(resolved, states);
-  const readout = readoutOf(resolved, bound.spec, config);
+  const readout = readoutOf(resolved, config);
   const commandChannels =
     bound.spec == null ? [] : bind.commandChannels(bound.spec, states, config.commands);
   const { readings, set } = SymbolNode.use({
@@ -374,7 +374,6 @@ export const Node = ({
           units={readout.units}
           precision={readout.precision}
           notation={readout.notation}
-          stalenessTimeout={stalenessTimeout}
           layout={layout}
           onChange={onConfigChange}
         />

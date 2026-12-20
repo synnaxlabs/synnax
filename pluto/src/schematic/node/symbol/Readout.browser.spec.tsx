@@ -14,7 +14,7 @@ import { schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
-import { box, type location, scale } from "@synnaxlabs/x";
+import { box, id, location, scale, uuid } from "@synnaxlabs/x";
 import { fireEvent } from "@testing-library/react";
 import { ReactFlow } from "@xyflow/react";
 import type { ReactElement } from "react";
@@ -28,7 +28,13 @@ import { controlTest } from "@/telem/control/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
+import { Value } from "@/vis/value";
 import { value } from "@/vis/value/aether";
+
+// The readout calls the real hook once in each of its renders, so its calls count them.
+vi.mock("@/vis/value/use", { spy: true });
+
+const renders = (): number => vi.mocked(Value.use).mock.calls.length;
 
 // The Core holds the names of the states of a built-in valve.
 const client = createTestClient();
@@ -64,15 +70,18 @@ interface SymbolProps {
 }
 
 // setup renders a symbol in a diagram. drawn returns what the worker draws in its
-// readout, and slot returns the box that the text must sit in, both in diagram units.
+// readout, region the box that it draws in, and slot the box that the text must sit in,
+// all in diagram units.
 const setup = async (initial: SymbolProps, readings: Record<number, number> = {}) => {
   let drawn = (): ReturnType<value.Value["layout"]> => null;
+  let region = (): box.Box => box.ZERO;
   let updates = 0;
   class Probe extends value.Value {
     override afterUpdate(ctx: aether.Context): void {
       super.afterUpdate(ctx);
       if (!this.key.endsWith("-readout")) return;
       drawn = () => this.layout(LAYOUT);
+      region = () => this.box;
       updates++;
     }
   }
@@ -135,18 +144,19 @@ const setup = async (initial: SymbolProps, readings: Record<number, number> = {}
     updates: () => updates,
     update: async (props: SymbolProps) => await rerender(<Diagram {...props} />),
     drawn: () => drawn(),
-    readout: () => find(".pluto-symbol-readout"),
+    region: () => region(),
+    readout: () => find(".pluto-symbol__readout"),
     units: () => find(".pluto-value__units")?.textContent,
     side: () =>
       ["top", "right", "bottom", "left"].find(
         (loc) =>
-          find(".pluto-symbol-readout")?.closest(
+          find(".pluto-symbol__readout")?.closest(
             `.pluto-grid__item.lyra--location-${loc}`,
           ) != null,
       ),
     slot: (): box.Box => {
       const origin = box.topLeft(box.construct(find(".react-flow__viewport")!));
-      const b = box.construct(find(".pluto-symbol-readout")!);
+      const b = box.construct(find(".pluto-symbol__readout")!);
       return box.translate(b, { x: -origin.x, y: -origin.y });
     },
   };
@@ -171,11 +181,13 @@ const expectWord = async ({ drawn }: Setup, word: string): Promise<void> =>
   await expect.poll(() => drawn()?.text).toBe(word);
 
 // The text of a readout sits in its box.
-const expectInside = async ({ drawn, slot }: Setup): Promise<void> =>
+const expectInside = async ({ drawn, region, slot }: Setup): Promise<void> =>
   await vi.waitFor(() => {
     const at = drawn()?.position;
     expect(at).toBeDefined();
     expect(box.contains(slot(), at!)).toBe(true);
+    // The worker centers the text on the height of its region.
+    expect(box.center(region()).y).toBeCloseTo(box.center(slot()).y, 0);
   });
 
 const valve = (name = "valve", config: Partial<Config> = {}): SymbolProps => ({
@@ -191,6 +203,20 @@ describe("Readout", () => {
       ["normally_open_solenoid_valve", 0, "Open"],
     ])("should show %s at %d as %s", async (name, reading, word) => {
       await expectWord(await setup(valve(name), { [READING]: reading }), word);
+    });
+
+    it("should name a state from an enumeration that the node picks", async () => {
+      const { key: enumeration } = await client.enumerations.create({
+        name: `Vent ${id.create()}`,
+        entries: [
+          { key: uuid.create(), name: "Isolated", value: 0 },
+          { key: uuid.create(), name: "Venting", value: 1 },
+        ],
+      });
+      const s = await setup(valve("valve", { states: [active({ enumeration })] }), {
+        [READING]: 1,
+      });
+      await expectWord(s, "Venting");
     });
 
     it("should follow the channel", async () => {
@@ -226,15 +252,17 @@ describe("Readout", () => {
       await expectWord(s, "3.0");
     });
 
-    it("should not draw again for a reading with the same name", async () => {
+    it("should draw again only for a new name, and measure for neither", async () => {
       const s = await setup(valve(), { [READING]: 0 });
       await expectWord(s, "Closed");
       await expectInside(s);
       const before = s.updates();
+      const measured = vi.spyOn(s.readout()!, "getBoundingClientRect");
       for (const v of [0.1, 0.2, 0.3]) s.sources.get(READING)?.setValue(v);
       s.sources.get(READING)?.setValue(1);
       await expectWord(s, "Open");
       expect(s.updates()).toBe(before + 1);
+      expect(measured).not.toHaveBeenCalled();
     });
   });
 
@@ -247,6 +275,18 @@ describe("Readout", () => {
       const s = await setup(pump(), { [READING]: 62.5 });
       await expectWord(s, "62.50");
       expect(s.units()).toBe("%");
+    });
+
+    it("should draw a new rate with no render", async () => {
+      const s = await setup(pump(), { [READING]: 10 });
+      await expectWord(s, "10.00");
+      await expectInside(s);
+      const before = renders();
+      for (const v of [20, 30, 40]) {
+        s.sources.get(READING)?.setValue(v);
+        await expectWord(s, `${v}.00`);
+      }
+      expect(renders()).toBe(before);
     });
 
     it("should show no unit for a range that is not a percent", async () => {
@@ -305,7 +345,7 @@ describe("Readout", () => {
     it("should leave the missing data badge to the symbol", async () => {
       const s = await setup(valve());
       await vi.waitFor(() => expect(s.find("[aria-label=Unknown]")).not.toBeNull());
-      expect(s.readout()?.parentElement?.querySelector("[role=img]")).toBeNull();
+      expect(s.readout()?.querySelector("[role=img]")).toBeNull();
     });
   });
 
@@ -336,22 +376,35 @@ describe("Readout", () => {
       await expectInside(s);
     });
 
-    it("should keep a stored side as the valve turns", async () => {
-      const readout = { orientation: "left" } as const;
-      const s = await setup(valve("valve", { readout }), { [READING]: 1 });
-      await vi.waitFor(() => expect(s.side()).toBe("left"));
-      await s.update(valve("valve", { readout, orientation: "top" }));
+    it("should keep a stored side, and its text in its box, as the valve turns", async () => {
+      const readout = { orientation: "right" } as const;
+      const turn = (orientation: location.Outer) =>
+        valve("solenoid_valve", { readout, orientation });
+      const s = await setup(turn("left"), { [READING]: 1 });
       await expectInside(s);
-      expect(s.side()).toBe("left");
+      // A half turn moves the body in a node that keeps its size.
+      for (const orientation of ["right", "top", "bottom"] as const) {
+        await s.update(turn(orientation));
+        await expectInside(s);
+        expect(s.side()).toBe("right");
+      }
     });
 
-    it.each(["left", "top", "right", "bottom"] as const)(
-      "should leave the label and the word clear of the rotate button on a valve that faces %s",
-      async (orientation) => {
+    it.each(
+      location.OUTER_LOCATIONS.flatMap((side) =>
+        location.OUTER_LOCATIONS.map((orientation) => [side, orientation] as const),
+      ),
+    )(
+      "should keep the rotate button off a label at the %s and the word of a valve that faces %s",
+      async (side, orientation) => {
         const s = await setup({
           ...valve("solenoid_valve", {
             orientation,
-            label: { label: "Main oxidizer valve", orientation: "top" },
+            label: {
+              label: "Main oxidizer valve",
+              orientation: side,
+              direction: location.direction(side) === "x" ? "y" : "x",
+            },
           }),
           selected: true,
         });

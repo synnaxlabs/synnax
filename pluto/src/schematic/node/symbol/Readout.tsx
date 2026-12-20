@@ -9,7 +9,7 @@
 
 import type { channel, schematic } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
-import { box, type location, type notation, text, xy } from "@synnaxlabs/x";
+import { type location, type notation, text } from "@synnaxlabs/x";
 import { useNodesStore } from "@xyflow/react";
 import type { ComponentPropsWithoutRef, ReactElement } from "react";
 
@@ -41,7 +41,6 @@ interface ContentProps {
   units?: string;
   precision?: number;
   notation?: notation.Notation;
-  stalenessTimeout?: number;
   /** Names what places the body in its node, such as its insets. */
   layout: string;
 }
@@ -58,9 +57,7 @@ const Internal = ({
   units = "",
   precision,
   notation,
-  stalenessTimeout,
   layout,
-  className,
   ...rest
 }: InternalProps): ReactElement => {
   const x = useNodesStore(
@@ -69,41 +66,29 @@ const Internal = ({
   const y = useNodesStore(
     (s) => s.nodeLookup.get(nodeKey)?.internals.positionAbsolute.y ?? 0,
   );
-  const { ref, box: spot } = BasePrimitive.useCanvasBox<HTMLDivElement>(
-    { x, y },
-    layout,
-  );
-  // The text has no place to draw until the first measure.
-  const shown = box.areaIsZero(spot) ? "" : name;
+  // The box is empty until the first measure, and a value draws nothing in it then.
+  const { ref, box } = BasePrimitive.useCanvasBox<HTMLDivElement>({ x, y }, layout);
   const { width } = Value.use({
     aetherKey: `${nodeKey}-readout`,
     level: LEVEL,
-    box: box.construct(xy.translateY(box.topLeft(spot), 1), {
-      height: HEIGHT,
-      width: shown == null ? INLINE_SIZE : box.width(spot),
-    }),
-    location: shown == null ? undefined : CENTER,
+    box,
+    location: name == null ? undefined : CENTER,
     telem:
-      shown == null
+      name == null
         ? Value.stringSource({ channel, precision, notation })
-        : telem.fixedString(shown),
+        : telem.fixedString(name),
     minWidth: INLINE_SIZE,
-    notation,
-    stalenessTimeout,
   });
   return (
-    <div
-      ref={ref}
-      className={CSS.cls(CSS.BE("symbol", "readout"), className)}
+    <Primitive.Box
       {...rest}
-    >
-      <Primitive.Box
-        units={units}
-        unitsLevel={UNITS_LEVEL}
-        inlineSize={INLINE_SIZE}
-        dimensions={{ width, height: HEIGHT }}
-      />
-    </div>
+      ref={ref}
+      className={CSS.BE("symbol", "readout")}
+      units={units}
+      unitsLevel={UNITS_LEVEL}
+      inlineSize={INLINE_SIZE}
+      dimensions={{ width, height: HEIGHT }}
+    />
   );
 };
 

@@ -143,15 +143,15 @@
     }
 
     /* A label or a readout often runs wider than its node, so the rotate button takes a
-       corner away from it. */
+       corner away from it. A readout keeps its text level, so on a side it reaches no
+       corner. */
     .lyra--location-top:has(.pluto-symbol__label, .pluto-symbol__readout)
         ~ .pluto-grid__rotate {
         top: auto;
         bottom: calc(var(--pluto-grid-inset-bottom, 0px) - 5rem);
     }
 
-    .lyra--location-left:has(.pluto-symbol__label, .pluto-symbol__readout)
-        ~ .pluto-grid__rotate {
+    .lyra--location-left:has(.pluto-symbol__label) ~ .pluto-grid__rotate {
         left: auto;
         right: calc(var(--pluto-grid-inset-right, 0px) - 5rem);
     }
