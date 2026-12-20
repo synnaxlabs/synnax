@@ -203,16 +203,15 @@ export class Value
     if (negative) text = text.slice(1);
     const fontHeight = this.fontHeight;
     const dims = renderCtx.text.dimensions(text, fontString, FILL_TEXT_OPTIONS);
-    const textWidth = dims.width + theme.sizes.base;
     const width = nextWidth(
       this.state.width,
-      textWidth + theme.sizes.base + fontHeight,
+      dims.width + theme.sizes.base * 2 + fontHeight,
       this.state.minWidth,
       fontHeight,
     );
     const offset = { ...xy.ZERO };
     if (location.x === "left") offset.x = 6 + fontHeight * 0.75;
-    else if (location.x === "center") offset.x = box.width(b) / 2 - textWidth / 2;
+    else if (location.x === "center") offset.x = box.width(b) / 2 - dims.width / 2;
     if (location.y === "center") offset.y = box.height(b) / 2 + dims.height / 2;
     let background: Layout["background"] = null;
     if (this.state.backgroundTelem.type != NOOP_COLOR_SOURCE_TYPE) {
