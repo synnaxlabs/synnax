@@ -68,6 +68,7 @@ interface Data {
 const setup = async (initial: Config, { values, texts }: Data = {}) => {
   let number = (): string | undefined => undefined;
   let text = (): string | undefined => undefined;
+  let textWidth = (): number | undefined => undefined;
   class NumberProbe extends value.Value {
     override afterUpdate(ctx: aether.Context): void {
       super.afterUpdate(ctx);
@@ -82,6 +83,7 @@ const setup = async (initial: Config, { values, texts }: Data = {}) => {
     override afterUpdate(ctx: aether.Context): void {
       super.afterUpdate(ctx);
       text = () => this.layout(LAYOUT)?.text;
+      textWidth = () => box.width(this.state.box);
     }
     override afterDelete(): void {
       super.afterDelete();
@@ -146,6 +148,7 @@ const setup = async (initial: Config, { values, texts }: Data = {}) => {
     update: async (config: Config) => await rerender(<Diagram config={config} />),
     number: () => number(),
     text: () => text(),
+    textWidth: () => textWidth(),
     name: () => content().textContent,
     width: () => content().offsetWidth,
     units: () => container.querySelector(".pluto-readout__units")?.textContent,
@@ -222,6 +225,8 @@ describe("Readout", () => {
       );
       await expectShown(s, { text: "a long message from the sequence" });
       expect(s.width()).toBe(90);
+      // The text fades inside the padding, which is 9 px on each side.
+      expect(s.textWidth()).toBe(72);
     });
 
     it("should paint its fill behind the text", async () => {
