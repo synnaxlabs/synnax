@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "absl/log/log.h"
@@ -48,22 +49,24 @@ inline types::ChannelKey bound_key(
     return configured;
 }
 
-/// @brief returns the samples of s from index from to the end.
-inline ::x::telem::Series tail(const ::x::telem::Series &s, const size_t from) {
-    const auto n = s.size();
+/// @brief returns count samples of s from index from.
+inline ::x::telem::Series
+slice(const ::x::telem::Series &s, const size_t from, const size_t count) {
     const auto &dt = s.data_type();
-    ::x::telem::Series out(dt, dt.is_variable() ? s.byte_size() : n - from);
+    ::x::telem::Series out(dt, dt.is_variable() ? s.byte_size() : count);
     out.time_range = s.time_range;
     if (dt.is_variable()) {
-        for (size_t j = from; j < n; j++)
+        for (size_t j = from; j < from + count; j++)
             out.write(s.at<std::string>(j));
         return out;
     }
-    out.write(
-        reinterpret_cast<const uint8_t *>(s.data()) + from * dt.density(),
-        n - from
-    );
+    out.write(reinterpret_cast<const uint8_t *>(s.data()) + from * dt.density(), count);
     return out;
+}
+
+/// @brief returns the samples of s from index from to the end.
+inline ::x::telem::Series tail(const ::x::telem::Series &s, const size_t from) {
+    return slice(s, from, s.size() - from);
 }
 
 /// @brief returns the index of the first stamp in time at or after stamp, or
@@ -96,9 +99,11 @@ class On : public runtime::node::Node {
     /// node took or dropped. Only a series at or after it can fire.
     std::uint64_t cursor = 0;
     /// @brief the highest end alignment that the node took or dropped in its current
-    /// stretch, the high 32 bits of mark. A series in that stretch can fire only from
-    /// mark on.
+    /// stretch, the high 32 bits of mark, on mark_clock. A series in that stretch can
+    /// fire only from mark on.
     ::x::telem::Alignment mark{0};
+    /// @brief the clock of the series that set the mark.
+    types::ChannelKey mark_clock = 0;
     /// @brief the cycle stamp of the last reset. Samples stamped earlier were taken
     /// before the stage was entered and are dropped.
     ::x::telem::Timestamp entry_stamp{0};
@@ -121,7 +126,40 @@ class On : public runtime::node::Node {
     void skip_buffered() {
         const auto read = this->state.read_series(this->curr_key);
         this->cursor = read.first + read.data.series.size();
-        if (!read.data.series.empty()) this->raise(end_of(read.data.series.back()));
+        if (read.data.series.empty()) return;
+        const auto &last = read.data.series.back();
+        this->enter(last.clock);
+        this->raise(end_of(last));
+    }
+
+    /// @brief starts the mark again when clock is not the clock of the mark. Alignments
+    /// on two clocks do not compare.
+    void enter(const types::ChannelKey clock) {
+        if (clock == this->mark_clock) return;
+        this->mark = ::x::telem::Alignment(0);
+        this->mark_clock = clock;
+    }
+
+    /// @brief returns the samples of the time series in time that has the clock of ser
+    /// and whose alignments contain those of ser, or nullopt when time has none. A time
+    /// series with the same alignments as ser comes first, so that a result that holds
+    /// fewer samples than its input, such as an average, takes its own time. It moves
+    /// that time series out of time.
+    static std::optional<::x::telem::Series>
+    time_of(const ::x::telem::Series &ser, x::telem::MultiSeries &time) {
+        const auto lower = ser.alignment.uint64();
+        const auto upper = end_of(ser).uint64();
+        for (auto &t: time.series)
+            if (t.clock == ser.clock && t.alignment.uint64() == lower &&
+                t.size() == ser.size())
+                return std::move(t);
+        for (auto &t: time.series) {
+            const auto t_lower = t.alignment.uint64();
+            if (t.clock != ser.clock || t_lower > lower || upper > end_of(t).uint64())
+                continue;
+            return slice(t, lower - t_lower, ser.size());
+        }
+        return std::nullopt;
     }
 
     /// @brief moves the mark to end when end is in another stretch or after the mark.
@@ -166,25 +204,21 @@ public:
             if (number < this->cursor) continue;
             const auto lower = ser.alignment;
             const auto end = end_of(ser);
+            this->enter(ser.clock);
             if (lower.domain_index() == this->mark.domain_index() &&
                 lower.uint64() < this->mark.uint64()) {
                 this->take(number, end);
                 continue;
             }
 
-            // A data series pairs with the time series of its clock at its alignment.
+            // A data series pairs with the time series of its clock that contains it.
             const bool generate_synthetic = ser.clock == 0;
-            const auto paired = std::ranges::find_if(
-                index_data.series,
-                [&](const ::x::telem::Series &t) {
-                    return t.clock == ser.clock && t.alignment == ser.alignment;
-                }
-            );
-            if (!generate_synthetic && paired == index_data.series.end()) {
+            auto paired = generate_synthetic ? std::nullopt : time_of(ser, index_data);
+            if (!generate_synthetic && !paired.has_value()) {
                 LOG_FIRST_N(WARNING, 10) << "[arc.channels] channel " << this->curr_key
                                          << ": no time series on clock " << ser.clock
                                          << " at data alignment " << lower.uint64();
-                return x::errors::NIL;
+                continue;
             }
 
             ::x::telem::Series time_series = generate_synthetic
