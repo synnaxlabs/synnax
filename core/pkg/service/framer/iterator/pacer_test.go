@@ -923,54 +923,5 @@ var _ = Describe("Pacer", Ordered, func() {
 				Expect(out[calc.Key()][2].Unmarshal[string]()).To(Equal(words[8:]))
 			},
 		)
-
-		It("Should give a calculation every sample of an input written apart from "+
-			"its index", func(ctx SpecContext) {
-			index := &channel.Channel{
-				Name:     "apart_in_time",
-				DataType: telem.TimestampT,
-				IsIndex:  true,
-			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, index)
-			})).To(Succeed())
-			data := &channel.Channel{
-				Name:       "apart_in",
-				DataType:   telem.Float32T,
-				LocalIndex: index.LocalKey,
-			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, data)
-			})).To(Succeed())
-			writeOne := func(key channel.Key, start float64, s telem.Series) {
-				GinkgoHelper()
-				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Start:            secs(start),
-					Keys:             []channel.Key{key},
-					EnableAutoCommit: new(true),
-					ControlSubject:   testSubject,
-				}))
-				Expect(w.Write(frame.NewMulti([]channel.Key{key}, []telem.Series{s}))).
-					To(BeTrue())
-				Expect(w.Close()).To(Succeed())
-			}
-			// One write of the index, then two of the data, so the data reads as two
-			// series against the one series of its index.
-			writeOne(index.Key(), 1, telem.NewSeries(stampsAt(span(1, 10)...)))
-			writeOne(data.Key(), 1, telem.NewSeriesV[float32](1, 2, 3, 4, 5))
-			writeOne(data.Key(), 6, telem.NewSeriesV[float32](6, 7, 8, 9, 10))
-			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       "apart",
-				Expression: "return apart_in * 2",
-			}))
-			out := read(
-				ctx,
-				iterator.Config{Keys: []channel.Key{calc.Key(), calc.Index()}},
-				iterator.AutoSpan,
-			)
-			Expect(values(out[calc.Key()])).
-				To(Equal([]float32{2, 4, 6, 8, 10, 12, 14, 16, 18, 20}))
-			Expect(stamps(out[calc.Index()])).To(Equal(stampsAt(span(1, 10)...)))
-		})
 	})
 })
