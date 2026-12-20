@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -61,9 +62,9 @@ func controlConfig(
 }
 
 // domainDataFile matches the name of a domain data file of a channel.
-var domainDataFile = regexp.MustCompile(`^\d+\.domain$`)
+var domainDataFile = regexp.MustCompile(`^[0-9a-f]{16}\.seg$`)
 
-// park holds each open or stat of a domain data file in the directory dir while it is
+// park holds each open, stat, or sync of a data file in the directory dir while it is
 // armed, until release runs.
 type park struct {
 	dir     string
@@ -94,7 +95,8 @@ func (p *park) wait(dir, name string) {
 	<-p.opened
 }
 
-// parkFS is a file system whose channel directories wait on a park.
+// parkFS is a file system whose channel directories wait on a park. Cesium opens a data
+// file through a channel's sub FS or by its path from the root.
 type parkFS struct {
 	xfs.FS
 	park *park
@@ -110,13 +112,38 @@ func (f parkFS) Sub(name string) (xfs.FS, error) {
 }
 
 func (f parkFS) Open(name string, flag int) (xfs.File, error) {
-	f.park.wait(f.dir, name)
-	return f.FS.Open(name, flag)
+	dir, base := f.locate(name)
+	f.park.wait(dir, base)
+	file, err := f.FS.Open(name, flag)
+	if err != nil {
+		return nil, err
+	}
+	return parkFile{File: file, park: f.park, dir: dir, name: base}, nil
 }
 
 func (f parkFS) Stat(name string) (xfs.FileInfo, error) {
-	f.park.wait(f.dir, name)
+	f.park.wait(f.locate(name))
 	return f.FS.Stat(name)
+}
+
+// locate returns the channel directory and the base name of the file at name.
+func (f parkFS) locate(name string) (dir, base string) {
+	if d := path.Dir(name); d != "." {
+		return path.Base(d), path.Base(name)
+	}
+	return f.dir, name
+}
+
+type parkFile struct {
+	xfs.File
+	park *park
+	dir  string
+	name string
+}
+
+func (f parkFile) Sync() error {
+	f.park.wait(f.dir, f.name)
+	return f.File.Sync()
 }
 
 var _ = Describe("Check: write control in the framer keeps main's answers", func() {
@@ -230,8 +257,8 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 		Expect(length(ctx, dataB)).To(Equal(int64(2)))
 	})
 
-	It("Should refuse to end a domain whose index another writer takes control of "+
-		"after the end of domain starts", func(ctx SpecContext) {
+	It("Should end each domain of a call when another writer takes control of an "+
+		"index while the call syncs the ends", func(ctx SpecContext) {
 		keys := channel.Keys{idxA, idxB}
 		ender := open(ctx, controlConfig("ender", 200, keys...))
 		taker := open(ctx, controlConfig("taker", 100, idxB))
@@ -246,18 +273,30 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 			defer GinkgoRecover()
 			ended <- MustSucceed(ender.EndDomain(keys))
 		}()
-		// The ender ends the domain of idxA before the domain of idxB, and waits in the
-		// file system as it finishes the domain of idxA.
+		// The ender waits in the file system as it syncs idxA, after it ended both
+		// domains.
 		Eventually(ctx, p.entered).Should(Receive())
 		Expect(taker.SetAuthority(writer.Config{
 			Authorities: []control.Authority{255},
 		})).To(Succeed())
-		Expect(taker.Write(frame.NewUnary(
-			idxB,
-			telem.NewSeriesSecondsTSV(13, 14, 15),
-		))).To(BeTrue())
+		// The write MAY wait for the sync that the end holds, as it waits for a slow
+		// disk.
+		wrote := make(chan bool, 1)
+		go func() {
+			defer GinkgoRecover()
+			wrote <- MustSucceed(taker.Write(frame.NewUnary(
+				idxB,
+				telem.NewSeriesSecondsTSV(13, 14, 15),
+			)))
+		}()
+		select {
+		case ok := <-wrote:
+			wrote <- ok
+		case <-time.After(500 * time.Millisecond):
+		}
 		p.release()
-		Expect(receive(ctx, ended)).To(BeFalse())
+		Expect(receive(ctx, wrote)).To(BeTrue())
+		Expect(receive(ctx, ended)).To(BeTrue())
 		_, authorized := MustSucceed2(taker.Commit())
 		Expect(authorized).To(BeTrue())
 		Expect(taker.Close()).To(Succeed())
@@ -357,16 +396,16 @@ var _ = Describe("Check: a refused delete names the writer that holds the time r
 			backfillW := open(
 				ctx,
 				backfill,
-				20*telem.SecondTS,
+				1*telem.SecondTS,
 				writer.ModePersistOnly,
 			)
-			write(backfillW, 20, 25, 30)
+			write(backfillW, 1, 2, 3)
 			_, authorized := MustSucceed2(backfillW.Commit())
 			Expect(authorized).To(BeTrue())
 			Expect(host.Framer.DeleteTimeRange(
 				ctx,
 				keys[1:],
-				(20 * telem.SecondTS).Range(31*telem.SecondTS),
+				(1 * telem.SecondTS).Range(5*telem.SecondTS),
 			)).To(SatisfyAll(
 				MatchError(control.ErrUnauthorized),
 				MatchError(ContainSubstring(heldBy(backfill))),

@@ -468,10 +468,30 @@ func sameRecord(a, b Segment) bool {
 		a.Kept == b.Kept && a.Pointers.equal(b.Pointers)
 }
 
+// channelOne is a Channel with room for one open segment, so that a publish of a key
+// with at most one open segment, the common case, makes one allocation.
+type channelOne struct {
+	Channel
+	one [1]Segment
+}
+
 // publish stores a new visible Channel of c for readers, which holds no segment when c
 // has none. Only a Drop stores nil, as the state then does not hold the key.
 func (c *keyEntry) publish() {
-	ch := &Channel{
+	var (
+		ch   *Channel
+		open []Segment
+	)
+	if len(c.open) <= 1 {
+		box := new(channelOne)
+		ch, open = &box.Channel, box.one[:0]
+	} else {
+		ch, open = new(Channel), make([]Segment, 0, len(c.open))
+	}
+	for _, s := range c.open {
+		open = append(open, s.vis)
+	}
+	*ch = Channel{
 		Key:        c.key,
 		Cuts:       c.cuts,
 		Oldest:     c.oldest,
@@ -484,10 +504,7 @@ func (c *keyEntry) publish() {
 		order:      c.order,
 		clocks:     c.clocks,
 		last:       c.last(),
-	}
-	ch.open = make([]Segment, 0, len(c.open))
-	for _, s := range c.open {
-		ch.open = append(ch.open, s.vis)
+		open:       open,
 	}
 	c.count.begin()
 	c.pub.Store(ch)

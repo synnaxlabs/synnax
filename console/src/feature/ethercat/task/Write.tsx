@@ -270,4 +270,5 @@ export const Write = Task.wrapForm({
   deployConfigZ: deployWriteConfigZ,
   type: "ethercat_write",
   onConfigure,
+  useRedeployTooltip: Task.useDeviceRedeployTooltip,
 });

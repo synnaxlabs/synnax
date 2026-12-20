@@ -53,6 +53,7 @@ const pipeOn = (param: string, strokeWidth: number = 1): schematic.Edge => ({
   source: { node: "pump", param: "1" },
   target: { node: TANK, param },
   zIndex: 0,
+  name: "",
   config: { ...Edge.REGISTRY.pipe.defaultConfig(), strokeWidth },
 });
 

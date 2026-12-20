@@ -108,6 +108,7 @@ func benchmarkCommitParts(
 	if err != nil {
 		b.Fatal(err)
 	}
+	serveSyncDue(b, w)
 	stamps, values := make([]telem.TimeStamp, samples), make([]int64, samples)
 	b.ReportAllocs()
 	for b.Loop() {

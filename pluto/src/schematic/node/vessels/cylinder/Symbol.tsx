@@ -18,6 +18,8 @@ import { Cylinder } from "@/schematic/node/vessels/cylinder/Primitive";
 
 export const Symbol = ({
   nodeKey,
+  name,
+  onNameChange,
   onConfigChange,
   selected,
   config: {
@@ -39,7 +41,12 @@ export const Symbol = ({
       resizeValue={dimensions}
       onResize={(dimensions) => onConfigChange({ dimensions })}
     >
-      <Label.Label config={label} onChange={onConfigChange} />
+      <Label.Label
+        config={label}
+        name={name}
+        onChange={onConfigChange}
+        onNameChange={onNameChange}
+      />
       <Cylinder
         orientation={orientation}
         strokeColor={resolve(strokeColor)}

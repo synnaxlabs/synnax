@@ -18,6 +18,7 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -44,22 +45,59 @@ var _ = Describe("Switch at open", func() {
 		stamps []telem.TimeStamp
 		ints   []int32
 	)
-	BeforeEach(func(ctx SpecContext) {
+	BeforeEach(func() {
 		disk = MustSucceed(fault.New(fault.Config{}))
-		// Small files give each key several old files, and so several segments.
-		db := openDBOnFS(ctx, disk, cesium.WithFileSizeCap(48*telem.Byte))
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: i32, Index: idx, DataType: telem.Int32T},
-		)).To(Succeed())
 		stamps, ints = make([]telem.TimeStamp, 0, n), make([]int32, 0, n)
 		for i := range n {
 			stamps = append(stamps, telem.TimeStamp(i+1)*telem.SecondTS)
 			ints = append(ints, int32(i+1))
 		}
-		writePair(ctx, db, stamps, ints)
-		Expect(db.Close(ctx)).To(Succeed())
+		// A v0.62 root of commits of 5 samples in small files gives each key several
+		// old files, and so several segments: one commit per file of the index, and
+		// two per file of the data channel.
+		index := oldlayout.Key{
+			Channel: oldlayout.Channel{
+				Name:     "time",
+				Key:      idx,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+				Version:  3,
+			},
+			Files: map[uint16][]byte{},
+		}
+		data := oldlayout.Key{
+			Channel: oldlayout.Channel{
+				Name:     "data",
+				Key:      i32,
+				Index:    idx,
+				DataType: telem.Int32T,
+				Version:  3,
+			},
+			Files: map[uint16][]byte{},
+		}
+		for c := 0; c < n; c += 5 {
+			tr := stamps[c].Range(stamps[c+4] + 1)
+			file := uint16(c/5 + 1)
+			index.Files[file] = telem.NewSeries(stamps[c : c+5]).Data
+			index.Pointers = append(index.Pointers, oldlayout.Pointer{
+				TimeRange: tr,
+				File:      file,
+				Size:      40,
+			})
+			file = uint16(c/10 + 1)
+			data.Pointers = append(data.Pointers, oldlayout.Pointer{
+				TimeRange: tr,
+				File:      file,
+				Offset:    uint32(len(data.Files[file])),
+				Size:      20,
+			})
+			data.Files[file] = append(
+				data.Files[file],
+				telem.NewSeries(ints[c:c+5]).Data...,
+			)
+		}
+		index.Counter, data.Counter = uint32(len(index.Files)), uint32(len(data.Files))
+		Expect(oldlayout.Write(disk, index, data)).To(Succeed())
 		disk.Writeback()
 	})
 

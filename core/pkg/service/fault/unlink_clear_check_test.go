@@ -69,8 +69,10 @@ var _ = Describe("Check: a failed unlink of a dead segment across starts", func(
 		"next start fails the clean again, and clear it at a start whose orphan "+
 		"pass removes the file", func(ctx SpecContext) {
 		const other, idx, data cesium.ChannelKey = 1, 2, 3
+		takenBack := fmt.Sprintf("storage_fault/samples_taken_back/%d", data)
 		store := openStore(ctx)
-		// faults returns the keys of the storage fault statuses that name data.
+		// faults returns the keys of the storage fault statuses that name data, but for
+		// the status of the samples that the failed sync took back.
 		faults := func() []string {
 			GinkgoHelper()
 			var all []status.Status[any]
@@ -80,6 +82,7 @@ var _ = Describe("Check: a failed unlink of a dead segment across starts", func(
 			var keys []string
 			for _, st := range all {
 				if strings.HasPrefix(st.Key, "storage_fault/") &&
+					st.Key != takenBack &&
 					strings.Contains(
 						st.Description,
 						fmt.Sprintf("of channel %d", data),
@@ -185,6 +188,10 @@ var _ = Describe("Check: a failed unlink of a dead segment across starts", func(
 		write(2)
 		Eventually(faults).ShouldNot(BeEmpty())
 		raised := faults()
+		// The failed sync took back the commit of data, and its status stays until a
+		// user deletes it.
+		Eventually(described).WithArguments(takenBack).
+			Should(ContainSubstring(fmt.Sprintf("of channel %d", data)))
 		Expect(faulted.Close(ctx)).To(MatchError(errUnlinkSync))
 		Expect(clean.Close(ctx)).To(Succeed())
 		stop()
@@ -209,5 +216,8 @@ var _ = Describe("Check: a failed unlink of a dead segment across starts", func(
 				return err
 			}).Should(MatchError(query.ErrNotFound), "status %s", key)
 		}
+		Expect(described(takenBack)).To(
+			ContainSubstring(fmt.Sprintf("of channel %d", data)),
+		)
 	})
 })
