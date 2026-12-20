@@ -498,7 +498,8 @@ TEST_F(RangesTest, CreatesAndEndsRangeWhileCoreUnreachable) {
     EXPECT_EQ(this->outbox->dropped(), 0);
     const auto r = this->retrieve(key);
     EXPECT_EQ(r.name, name);
-    EXPECT_EQ(r.time_range, x::telem::TimeRange(started, ended));
+    EXPECT_EQ(r.time_range.start, started);
+    EXPECT_EQ(r.time_range.end, ended);
     this->outbox.reset();
 }
 
