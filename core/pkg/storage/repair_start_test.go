@@ -558,7 +558,10 @@ var _ = Describe("A start on damaged time-series files", func() {
 				Expect(l.TS.Identity().Converted).To(BeTrue())
 				Expect(samplesOf(ctx, l)).To(Equal(before))
 				Expect(closeLayer()).To(Succeed())
-				Expect(h.all()).To(ContainElement(markedBy(storage.ErrConverted)))
+				Expect(h.all()).To(ConsistOf(
+					markedBy(storage.ErrMovedAside),
+					markedBy(storage.ErrConverted),
+				))
 				Expect(files()).To(HaveKey(MatchRegexp(`^[0-9]+/.+\.undone$`)))
 				Expect(damaged()).To(BeEmpty())
 			})

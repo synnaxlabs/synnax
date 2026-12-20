@@ -671,6 +671,21 @@ var _ = Describe("Meta backup", func() {
 			Expect(cesium.UndoneSuffixes(fs)).To(Equal(suffixes))
 		})
 
+		It("Should list the suffix of an undo whose files sit only in channel "+
+			"directories", func(ctx SpecContext) {
+			writeOld(fs)
+			convert(ctx, fs, rand.NewPCG(1, 2), 10)
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+			for _, info := range MustSucceed(fs.List("")) {
+				if !info.IsDir() && strings.HasSuffix(info.Name(), ".undone") {
+					Expect(fs.Remove(info.Name())).To(Succeed())
+				}
+			}
+			Expect(cesium.UndoneSuffixes(fs)).To(Equal([]string{
+				fmt.Sprintf(".%016x.undone", id),
+			}))
+		})
+
 		It("Should keep the files of an undo at a failed create of a channel with "+
 			"the key", func(ctx SpecContext) {
 			writeOld(fs)

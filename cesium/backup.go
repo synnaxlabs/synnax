@@ -355,8 +355,8 @@ func undoOf(fs xfs.FS) (undo, error) {
 }
 
 // UndoneSuffixes returns the suffix of each set of files that an UndoPointerLog moved
-// aside in the root of fs, in rising order. It returns no suffix for a root that holds
-// none of them.
+// aside in fs, in its root or in a channel directory, in rising order. It returns no
+// suffix for a root that holds none of them.
 func UndoneSuffixes(fs xfs.FS) ([]string, error) {
 	infos, err := fs.List("")
 	if err != nil {
@@ -364,6 +364,18 @@ func UndoneSuffixes(fs xfs.FS) ([]string, error) {
 	}
 	ids := make(map[string][]uint64)
 	undoneIDs(ids, "", infos)
+	keys, err := channelKeys(fs)
+	if err != nil {
+		return nil, err
+	}
+	for _, key := range keys {
+		dir := keyToDirName(key)
+		infos, err := fs.List(dir)
+		if err != nil {
+			return nil, err
+		}
+		undoneIDs(ids, dir, infos)
+	}
 	found := set.New[uint64]()
 	for _, named := range ids {
 		found.Add(named...)
