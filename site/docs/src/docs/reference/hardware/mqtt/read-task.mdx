@@ -754,20 +754,22 @@ See [types](/reference/hardware/icds/reference#types). After an edit of the type
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["The index field ... must be a timestamp field", "The index field ... cannot take a constant default", "The index field ... must write to an index channel", "Field ... cannot write to index channel ..., because only the index field can"]}>
+<Problem.Item message={["The time field ... must be a timestamp field", "The time field ... cannot take a constant default", "The time field ... does not exist in message ...", "Field ... writes to an index channel, so it cannot take a constant default"]}>
 <Problem.Cause>
 
-The `time` of a message names a field that cannot give timestamps, or a field other than
-the time field writes to an index channel. A time field cannot have a constant default,
-because each sample needs the time from its own payload.
+The `time` of a message names a field that the message does not have, or a field that
+cannot give timestamps. Or a field that writes to an index channel has a constant
+default. A field that writes to an index channel gives the time of the channels on that
+index, so each sample needs the time from its own payload.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Set `time` to a timestamp field with no constant default, and bind it to the index
-channel. Bind each other field to a data channel. To keep a second timestamp, bind its
-field to a data channel of the `timestamp` data type. To remove a default in the
-Console, open the field's **Options** in the ICD editor and turn off **Optional**.
+Set `time` to a timestamp field of the message with no constant default, or clear `time`
+to stamp each message with its arrival time. Remove the constant default of each field
+that writes to an index channel, or bind that field to a data channel of the `timestamp`
+data type. To remove a default in the Console, open the field's **Options** in the ICD
+editor and turn off **Optional**.
 
 </Problem.Fix>
 </Problem.Item>
