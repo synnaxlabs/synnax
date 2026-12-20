@@ -161,6 +161,39 @@ var _ = Describe("Reads on the pointer log that take back the load of their last
 			}, []int64{40, 41}),
 		)
 
+		It(
+			"Should load again at the call after a delete of its clock stamps froze the "+
+				"keys of the read during a call",
+			func(ctx SpecContext) {
+				next(ctx, 10, 11)
+				Expect(takes()).To(Equal(1))
+				var out []int64
+				deleted := false
+				Expect(
+					iter.NextChunks(ctx, cesium.AutoSpan, func(fr cesium.Frame) error {
+						for _, s := range fr.Get(data).Series {
+							out = append(out, s.Unmarshal[int64]()...)
+						}
+						if !deleted {
+							deleted = true
+							Expect(db.DeleteTimeRange(
+								ctx,
+								[]cesium.ChannelKey{idx, data},
+								(41 * telem.SecondTS).Range(42*telem.SecondTS),
+							)).To(Succeed())
+						}
+						return nil
+					}),
+				).To(BeTrue())
+				Expect(out).To(HaveExactElements(int64(20), int64(21)))
+				Expect(takes()).To(Equal(2))
+				next(ctx, 30, 31)
+				Expect(takes()).To(Equal(2))
+				next(ctx, 40)
+				Expect(takes()).To(Equal(3))
+			},
+		)
+
 		It("Should fail the call after a delete of the channel of the read",
 			func(ctx SpecContext) {
 				next(ctx, 10, 11)
@@ -270,3 +303,23 @@ var _ = Describe("Reads on the pointer log that take back the load of their last
 		})
 	},
 )
+
+var _ = Describe("Reads over a part that fails a call", func() {
+	It("Should load again at the call after a part read failed, and read the part "+
+		"once it reads", func(ctx SpecContext) {
+		r := createPartRoot(ctx)
+		r.fail(".part")
+		iter := MustSucceed(r.db.OpenIterator(cesium.IteratorConfig{
+			Channels: []cesium.ChannelKey{2},
+			Bounds:   telem.TimeRangeMax,
+		}))
+		Expect(iter.SeekFirst(ctx)).To(BeFalse())
+		Expect(iter.Error()).To(MatchError(cesium.ErrPartReadFailed))
+		r.fail("")
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.Value().Get(2).Series).To(HaveLen(1))
+		Expect(iter.Value().Get(2).Series[0]).To(MatchSeriesDataV[int64](10, 11, 12))
+		Expect(iter.Close()).To(Succeed())
+	})
+})
