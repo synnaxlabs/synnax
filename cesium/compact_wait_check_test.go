@@ -184,8 +184,10 @@ func (w *waitDB) nudge(ctx context.Context) {
 // new head. A rewrite that waits on its rate across it does not go on.
 func (w *waitDB) switchHead(ctx context.Context) {
 	GinkgoHelper()
-	w.nudge(ctx)
+	// A switch that a clock move asked for while the log held no entry goes on at the
+	// nudge, so the head that it writes counts as new.
 	before := waitNewest(w.disk)
+	w.nudge(ctx)
 	Eventually(w.clock.Pending).Should(BeNumerically(">", 0))
 	w.clock.Advance(25 * time.Hour)
 	Eventually(func() uint64 { return waitNewest(w.disk) }).
