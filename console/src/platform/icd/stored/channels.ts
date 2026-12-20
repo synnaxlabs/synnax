@@ -13,7 +13,7 @@ import { converts } from "@/platform/icd/dataType";
 import { type Field, storedKey } from "@/platform/icd/read";
 import type { Task } from "@/platform/task";
 
-/** What binding a field reads of a channel that a device stores. */
+/** The facts of a stored channel that the binding of a field checks. */
 export interface Channel {
   dataType: string;
   /** The index of the channel: its own key for an index, 0 for a virtual channel. */
