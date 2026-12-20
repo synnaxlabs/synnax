@@ -572,6 +572,9 @@ var _ = Describe("Owed clocks", func() {
 				later := third.Get(idx.Key()).Series
 				Expect(later).To(ConsistOf(secondsAt(13)))
 				Expect(later[0].Alignment).To(Equal(aligned.AddSamples(3)))
+				// The cleanup closes the data writer first, so stamp 13 of value 4 must
+				// be stored before it.
+				MustCommit(clock)
 			},
 		)
 	})
