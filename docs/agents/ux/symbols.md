@@ -83,10 +83,13 @@
 ## Live lines
 
 - A line with no source keeps its static look. In Telemetry, set a state to a local
-  value or read it from a channel. Tubes show State and Rate together before Contents.
-  State on alone moves the marks at nominal speed. Rate alone sets speed and direction.
-  With both, State off stops the marks. A capillary takes Contents only. Vacuum, power,
-  electric signal and connection take Rate. Data takes Messages.
+  value or read it from a channel. Tubes take Flow and Contents, and a capillary takes
+  Contents only. Vacuum, power, electric signal, and connection take Flow. Data takes
+  Messages.
+- One channel drives the flow of a line, and its data type decides what the line shows.
+  A boolean or uint8 channel is a state: on moves the marks at nominal speed, and the
+  form shows no nominal rate. Any other channel, or a local value, is a rate that sets
+  speed and direction. A line whose channel type is not known shows the unknown badge.
 - A line shows its medium. Liquid tints the bore at 10% at rest and 40% while it moves.
   Gas and two phase tint it at 35% and 65% of those values. Empty clears the bore and
   stops motion. The tint eases between values over 250 ms.
