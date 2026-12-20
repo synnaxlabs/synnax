@@ -13,7 +13,6 @@ import (
 	"context"
 	"fmt"
 	"path"
-	"strconv"
 	"strings"
 	"uuid"
 
@@ -22,6 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -258,8 +258,8 @@ var _ = Describe("Storage", func() {
 			Expect(lease.Take(ctx, 1)).To(Equal(distchannel.Keys{clock + 1}))
 		})
 
-		It("Should raise no warning for an empty channel directory with no channel "+
-			"record", func(ctx SpecContext) {
+		It("Should raise no warning for a channel directory that holds no data and "+
+			"has no channel record", func(ctx SpecContext) {
 			key := distchannel.NewKey(1, 950)
 			cfg := storage.LayerConfig{
 				Dirname: "data",
@@ -267,14 +267,17 @@ var _ = Describe("Storage", func() {
 				KVFS:    vfs.NewMem(),
 				TSFS:    xfs.NewMem(),
 			}
-			// Without a store, the directory would stand for data that lost its
-			// metadata.
+			// An older Core wrote a directory with only metadata for a virtual channel.
 			Expect(MustSucceed(storage.OpenLayer(ctx, cfg)).Close(ctx)).To(Succeed())
-			MustSucceed(cfg.TSFS.Sub(path.Join(
-				"data",
-				"cesium",
-				strconv.FormatUint(uint64(key), 10),
-			)))
+			Expect(oldlayout.Write(
+				MustSucceed(cfg.TSFS.Sub(path.Join("data", "cesium"))),
+				oldlayout.Key{Channel: oldlayout.Channel{
+					Key:      cesium.ChannelKey(key),
+					DataType: telem.Float32T,
+					Virtual:  true,
+					Version:  3,
+				}},
+			)).To(Succeed())
 			store := MustOpenContext(storage.OpenLayer(ctx, cfg))
 			StartRun(store.Run)
 			node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
@@ -327,7 +330,7 @@ var _ = Describe("Storage", func() {
 			gorp.WrapWriter[uuid.UUID, *channel.PendingDrop](node.DB).Set(ctx, &drop),
 		).
 			To(Succeed())
-		tsFS.SetOptions(WithFailWriteAt("delete-intents"))
+		tsFS.SetOptions(WithFailWriteAt())
 		cfg, _ := serviceConfig(ctx, node, node.DB)
 		for range 2 {
 			Expect(MustSucceed(channel.OpenService(ctx, cfg)).Close()).To(Succeed())
@@ -378,7 +381,7 @@ var _ = Describe("Storage", func() {
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
-		tsFS.SetOptions(WithFailWriteAt("delete-intents"))
+		tsFS.SetOptions(WithFailWriteAt())
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Delete(ctx, ch.Key(), false)
 		})).To(Succeed())

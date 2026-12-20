@@ -314,7 +314,7 @@ describe("Sensors", () => {
       const config = Node.createConfig({
         variant: "symbol",
         spec: { type: "builtin", name: "instrument_bubble" },
-        label: { label: "PT 101", orientation: "center" },
+        label: { text: "PT 101", orientation: "center" },
       });
       const nodeTypes: NodeTypes = {
         symbol: ({ id }) => (
@@ -322,6 +322,8 @@ describe("Sensors", () => {
             nodeKey={id}
             selected={false}
             config={config}
+            name=""
+            onNameChange={NOOP}
             onConfigChange={NOOP}
           />
         ),

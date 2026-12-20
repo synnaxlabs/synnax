@@ -62,9 +62,10 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Append func(e *log.Entry)
-	// Executor runs each step of the owner. It must run every function it gets.
+	// Executor runs each step of the owner. It must run every function it gets. When it
+	// is nil, the owner runs each step on its own goroutine.
 	//
-	// [REQUIRED]
+	// [OPTIONAL]
 	Executor func(f func())
 	// OnHead gets the durable snapshot that the head of the log of generation holds, on
 	// a step of the owner. It must return at once.
@@ -163,7 +164,6 @@ func (c Config) validate() error {
 	v := validate.New()
 	v.Ternary("versions", !c.Versions.Contains(c.Version), "must hold version")
 	v.NotNil("append", c.Append)
-	v.NotNil("executor", c.Executor)
 	v.NotNil("on_head", c.OnHead)
 	v.Ternary(
 		"bounds",
@@ -373,7 +373,7 @@ func (s *State) endReplay() {
 }
 
 // Run ends replay mode unless EndReplay did, publishes the visible state of every key,
-// and runs one step of the owner on the executor each time requests are queued. Once
+// and runs one step of the owner each time requests are queued. Once
 // ctx is done, it goes on until After closes, then refuses new requests, runs the
 // queued ones, and returns nil. A step that fails the state stops Run at once: Run
 // returns the error, and each request that it leaves queued gets it.
@@ -397,7 +397,11 @@ func (s *State) Run(ctx context.Context) error {
 			s.mu.Unlock()
 		case <-s.wake:
 		}
-		s.cfg.Executor(s.step)
+		if s.cfg.Executor == nil {
+			s.step()
+		} else {
+			s.cfg.Executor(s.step)
+		}
 		closed := <-s.stepped
 		if err := s.Err(); err != nil {
 			s.drain()

@@ -80,10 +80,7 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 		GinkgoHelper()
 		root := xfs.NewMem()
 		fs, backup := MustSucceed(root.Sub("db")), MustSucceed(root.Sub("backup"))
-		db := openDBOnFS(ctx, fs)
-		Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
-		writeSamples(ctx, db, 1, metaIndexCh.Key, metaDataCh.Key)
-		Expect(db.Close(ctx)).To(Succeed())
+		writeOldRoot(fs)
 		backUpMeta(fs, backup)
 		convert := func(u undo) {
 			GinkgoHelper()

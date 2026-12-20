@@ -181,20 +181,20 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
   };
   const lines = linesOf(configs);
   const valves = gridValvesOf(configs);
+  const changeSymbol = Schematic.useChangeSymbol();
   const parentOf = Schematic.useParentOf();
   const container = outerContainerOf(configs, parentOf);
   const handleWall = ({ key, config }: Container, wall: schematic.Wall): void =>
     handleChange([{ key, base: config, next: { ...config, wall } }]);
   // A pick sets one part of each valve, and each keeps its other part.
   const handleValve = (change: Partial<Schematic.Node.Valves.Pair>): void =>
-    handleChange(
-      valves.map(({ key, config, name }) => ({
+    changeSymbol(
+      valves.map(({ key, name }) => ({
         key,
-        base: config,
-        next: Schematic.Node.changeBuiltin(
-          config,
-          Schematic.Node.Valves.pick(name, change),
-        ),
+        input: {
+          variant: "symbol",
+          spec: { type: "builtin", name: Schematic.Node.Valves.pick(name, change) },
+        },
       })),
     );
 

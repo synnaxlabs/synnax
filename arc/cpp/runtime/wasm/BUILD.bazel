@@ -79,6 +79,7 @@ cc_test(
         "//arc/cpp/stl/series",
         "//arc/cpp/stl/stateful",
         "//arc/cpp/stl/strings",
+        "//arc/cpp/stl/testutil",
         "//arc/cpp/stl/time",
         "//client/cpp:synnax",
         "//client/cpp/testutil",

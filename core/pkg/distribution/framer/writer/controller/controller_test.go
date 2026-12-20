@@ -270,7 +270,7 @@ var _ = Describe("Control", func() {
 						g2, t, err := c.OpenGate(cfg2)
 						Expect(t.Occurred()).To(BeFalse())
 						Expect(g2).To(BeNil())
-						Expect(err).To(MatchError(control.ErrUnauthorized))
+						Expect(err).To(MatchError(control.ErrHeld))
 					},
 				)
 
@@ -285,8 +285,7 @@ var _ = Describe("Control", func() {
 					cfg2.TimeRange = telem.NewRangeSeconds(15, 100)
 					cfg2.Authority = control.AuthorityAbsolute - 1
 					cfg2.ErrOnUnauthorizedOpen = new(true)
-					Expect(c.OpenGate(cfg2)).Error().
-						To(MatchError(control.ErrUnauthorized))
+					Expect(c.OpenGate(cfg2)).Error().To(MatchError(control.ErrHeld))
 
 					cfg3 := baseConfig()
 					cfg3.Subject.Key = "g3"

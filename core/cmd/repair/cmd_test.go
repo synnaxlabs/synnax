@@ -15,6 +15,7 @@ import (
 	"encoding/binary"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -22,8 +23,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/synnax/cmd/repair"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -73,6 +76,42 @@ func openDir(ctx context.Context, dir string, onLog bool) (*storage.Layer, func(
 	}
 }
 
+// createOld makes dir hold the data of a Core before 0.63: a key-value store with no
+// Cesium identity, and channel indexKey with one stamp at second in the old layout.
+func createOld(ctx context.Context, dir string, second telem.TimeStamp) {
+	GinkgoHelper()
+	l := MustSucceed(storage.OpenLayer(
+		ctx,
+		storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
+	))
+	Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
+	Expect(l.Close(ctx)).To(Succeed())
+	root := filepath.Join(dir, "cesium")
+	Expect(os.RemoveAll(root)).To(Succeed())
+	Expect(os.Mkdir(root, 0o700)).To(Succeed())
+	b := telem.NewSeriesSecondsTSV(second).Data
+	first := second * telem.SecondTS
+	Expect(oldlayout.Write(
+		MustSucceed(xfs.Default.Sub(root)),
+		oldlayout.Key{
+			Channel: oldlayout.Channel{
+				Key:      indexKey,
+				Index:    indexKey,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+				Version:  3,
+			},
+			Counter: 1,
+			Pointers: []oldlayout.Pointer{{
+				TimeRange: first.Range(first + 1),
+				File:      1,
+				Size:      uint32(len(b)),
+			}},
+			Files: map[uint16][]byte{1: b},
+		},
+	)).To(Succeed())
+}
+
 // commit commits one stamp at second on channel indexKey of l.
 func commit(ctx context.Context, l *storage.Layer, second telem.TimeStamp) {
 	GinkgoHelper()
@@ -113,15 +152,8 @@ var _ = Describe("Repair", func() {
 		// The directory holds a stamp in the old layout, and one that the Core wrote
 		// after it converted the files. The metadata store then lost their database.
 		BeforeEach(func(ctx SpecContext) {
-			l, closeLayer := openDir(ctx, dir, false)
-			Expect(l.TS.CreateChannel(ctx, cesium.Channel{
-				Key:      indexKey,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			})).To(Succeed())
-			commit(ctx, l, 1)
-			closeLayer()
-			l, closeLayer = openDir(ctx, dir, true)
+			createOld(ctx, dir, 1)
+			l, closeLayer := openDir(ctx, dir, true)
 			Expect(l.TS.Identity().Converted).To(BeTrue())
 			commit(ctx, l, 2)
 			Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())

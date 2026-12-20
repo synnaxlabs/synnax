@@ -109,12 +109,12 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		GinkgoHelper()
 		return MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Series
 	}
-	// dropped matches the report of a Close that dropped n samples that a commit asked
-	// to store.
+	// dropped matches the report of a Close that dropped n samples of data that a
+	// commit asked to store.
 	dropped := func(n int) types.GomegaMatcher {
 		return SatisfyAll(
-			MatchError(index.ErrDiscontinuous),
-			MatchError(ContainSubstring("dropped %d of the samples that a commit", n)),
+			MatchError(cesium.ErrSamplesDropped),
+			MatchError(ContainSubstring("channel <%d>: count %d:", data, n)),
 		)
 	}
 	// segmentBytes returns the size of the segment files of key.
@@ -2333,8 +2333,9 @@ var _ = Describe("A switch to the clock while skip holds a channel of data", fun
 				Expect(skipped).To(Equal(held))
 				Expect(written.Get(idx).Series).To(HaveLen(1))
 				Expect(reports).To(Receive(SatisfyAll(
-					MatchError(index.ErrDiscontinuous),
-					MatchError(ContainSubstring("dropped 1 of the samples")),
+					MatchError(cesium.ErrSamplesDropped),
+					MatchError(ContainSubstring("channel <%d>: count 1:", a)),
+					MatchError(ContainSubstring("channel <%d>: count 1:", b)),
 				)))
 				Expect(reports).ToNot(Receive())
 				Expect(MustSucceed2(w.Commit(ctx, nil))).

@@ -358,6 +358,7 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
     }
     for (const auto &[key, val]: cfg.program.authorities.channels)
         writes.insert(key);
+    const auto outputs = writes;
 
     std::vector<types::ChannelKey> keys;
     keys.reserve(reads.size() + writes.size());
@@ -370,7 +371,8 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
         if (writes.contains(d.key) && d.index != 0) writes.insert(d.index);
     }
 
-    auto channel_st = std::make_shared<stl::channels::State>(digests);
+    auto groups = stl::channels::create_groups(digests, outputs);
+    auto channel_st = std::make_shared<stl::channels::State>(digests, groups);
     auto str_st = std::make_shared<stl::strings::State>();
     auto series_st = std::make_shared<stl::series::State>();
 
@@ -378,7 +380,8 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
 
     state::Config state_cfg{
         .ir = static_cast<const ir::IR &>(cfg.program),
-        .channels = digests
+        .channels = digests,
+        .groups = std::move(groups),
     };
     auto [state, open_err] = state::State::open(
         state_cfg,
