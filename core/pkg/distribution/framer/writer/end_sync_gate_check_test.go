@@ -601,8 +601,8 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 		Expect(g.data.Commit()).Error().To(MatchError(errEndGateFault))
 		Expect(g.data.Close()).To(MatchError(errEndGateFault))
 	}
-	// expectDrops expects that the session of data goes on, and that its close gives the
-	// count of dropped samples, which the DB does not report again.
+	// expectDrops expects that the session of data goes on, and that its close gives
+	// the count of dropped samples, which the DB does not report again.
 	expectDrops := func(g *endGate, reports *endGateReports, dropped int) {
 		GinkgoHelper()
 		_, authorized := MustSucceed2(g.data.Commit())
