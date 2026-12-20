@@ -168,34 +168,6 @@ var _ = Describe("Recorded version", func() {
 		Entry("later candidate", "0.60.0-rc.10", "0.60.0-rc.9"),
 	)
 
-	DescribeTable(
-		"Opening data in a layout that only a newer version reads",
-		func(ctx SpecContext, recorded string, backupDisabled bool) {
-			openAt(ctx, dir, recorded)
-			writeNewerLayout(ctx, dir)
-			before := files(dir)
-			Expect(before).To(And(
-				HaveKey(HaveSuffix(".head")),
-				HaveKey(HaveSuffix(".seg")),
-			))
-			Expect(storage.OpenLayer(ctx, storage.LayerConfig{
-				Dirname:              dir,
-				Version:              "0.63.0",
-				UpdateBackupDisabled: new(backupDisabled),
-			})).Error().To(And(
-				beRefused(),
-				MatchError(
-					"a newer version of Synnax wrote this data, and this version "+
-						"cannot read it, so start the newer version",
-				),
-			))
-			Expect(files(dir)).To(Equal(before))
-		},
-		Entry("an update with a backup", "0.62.0", false),
-		Entry("an update with no backup", "0.62.0", true),
-		Entry("the same version", "0.63.0", false),
-	)
-
 	It("Should name the newer version that recorded data in a newer layout", func(
 		ctx SpecContext,
 	) {

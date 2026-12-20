@@ -81,6 +81,7 @@ type CoreConfig struct {
 	memBacked            *bool
 	noDriver             *bool
 	updateBackupDisabled *bool
+	readsChecked         *bool
 	alamos.Instrumentation
 	dataPath             string
 	secretsKeyFile       string
@@ -175,6 +176,7 @@ func (c CoreConfig) Validate() error {
 	v.GreaterThanEq("api_key_max_lifetime", c.apiKeyMaxLifetime, 0)
 	v.NotNil("no_driver", c.noDriver)
 	v.NotNil("update_backup_disabled", c.updateBackupDisabled)
+	v.NotNil("reads_checked", c.readsChecked)
 	v.NotEmptySlice("auth_methods", c.authMethods)
 	for _, m := range c.authMethods {
 		v.Ternaryf("auth_methods", !m.IsValid(), "unknown method %q", m)
@@ -263,6 +265,7 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			c.updateBackupDisabled,
 			other.updateBackupDisabled,
 		),
+		readsChecked: override.Nil(c.readsChecked, other.readsChecked),
 		// An explicit empty list is kept so that Validate rejects it.
 		authMethods: override.If(
 			c.authMethods,
@@ -621,6 +624,7 @@ func (b *boot) openStorage(ctx context.Context) (err error) {
 		Dirname:              b.cfg.dataPath,
 		Version:              b.cfg.Version,
 		UpdateBackupDisabled: b.cfg.updateBackupDisabled,
+		ReadsChecked:         b.cfg.readsChecked,
 		ErrorHandler:         b.faults.Handle,
 		ClearHandler:         b.faults.Clear,
 		ClockKeys: func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {

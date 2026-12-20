@@ -186,8 +186,10 @@ func (s *session) commitShared(ctx context.Context) (telem.TimeStamp, bool, erro
 // syncShared syncs the shared writer of the session. It then syncs the writer of the
 // holder of each clock whose handoff took records of the session that no sync covered
 // since. It returns the loss of samples of the session that a failed sync of another
-// writer recorded.
-func (s *session) syncShared(ctx context.Context) error {
+// writer recorded. With clean, a sync marks each clock that the session holds as clean;
+// only the session's own goroutine passes it, since a write beside a background sync
+// would leave its clock marked clean but unsynced.
+func (s *session) syncShared(ctx context.Context, clean bool) error {
 	moves := make([]uint64, len(s.ws))
 	for i, c := range s.ws {
 		moves[i] = c.entry.moves.Load()
@@ -195,7 +197,7 @@ func (s *session) syncShared(ctx context.Context) error {
 	err := s.w.Sync(ctx)
 	if ended := err != nil && ctx.Err() != nil && errors.Is(err, ctx.Err()); !ended {
 		for i, c := range s.ws {
-			if err == nil && !s.kept {
+			if clean && err == nil && !s.kept {
 				c.member.dirty.Store(false)
 			}
 			c.entry.syncedBy(c.member, moves[i], err)

@@ -757,7 +757,6 @@ const heatSwitch = (): Sketch.Sketch => {
   const fins =
     [-6.5, 0, 6.5].map((x) => `M${x} -30V9`).join("") +
     [-3.25, 3.25].map((x) => `M${x} 30V-9`).join("");
-  const capillary = "M10 0H22";
   return {
     shapes:
       Sketch.fill(gap, Sketch.GROUND) +
@@ -772,11 +771,7 @@ const heatSwitch = (): Sketch.Sketch => {
         plate(-12, 30, 24, 8, 1.2),
         plate(34, -6, 8, 12, 1.2),
       ) +
-      Sketch.stroke(capillary, Sketch.DEAD, 2.4, { cap: "butt" }) +
-      Sketch.stroke(capillary, Sketch.COLOR, 2.4, {
-        cap: "butt",
-        className: `${WALL_CLASS} ${GAS_CLASS}`,
-      }) +
+      walls("M10 0H22", 2.4, "butt") +
       solid(rect(22, -10, 34, 10, 3), Sketch.GROUND, Sketch.REST, 1.1) +
       Sketch.stroke("M25 -5H31M25 -1.7H31M25 1.7H31M25 5H31", Sketch.QUIET, 1.2, {
         extra: ' stroke-dasharray="1 1.4"',

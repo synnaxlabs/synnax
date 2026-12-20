@@ -11,6 +11,7 @@ package writer_test
 
 import (
 	"context"
+	"fmt"
 	"path"
 	"slices"
 	"strings"
@@ -258,9 +259,12 @@ func openEndGate(
 		[]telem.Series{stamps, values},
 	))).To(BeFalse())
 	Expect(leader.Close()).To(Succeed())
-	// The first commit after a refused write reports the refusal.
+	// The first commit after a refused write reports the refusal and commits nothing.
+	// The next commit stores the first batch.
 	_, authorized := MustSucceed2(g.data.Commit())
 	Expect(authorized).To(BeFalse())
+	_, authorized = MustSucceed2(g.data.Commit())
+	Expect(authorized).To(BeTrue())
 	return g
 }
 
@@ -287,24 +291,47 @@ func endGateReads(
 	return out
 }
 
-// endGateReports holds the reports of a DB on samples that it dropped.
+// endGateReports holds the reports of a DB on samples that it dropped, each as the
+// count of each channel that it names. A member that names no channel or count, or a
+// channel twice, counts -1.
 type endGateReports struct {
 	mu      sync.Mutex
-	reports []string
+	reports []map[cesium.ChannelKey]int
 }
 
 // option returns the option of a DB that reports to r.
 func (r *endGateReports) option() cesium.Option {
 	return cesium.WithErrorHandler(func(err error) {
+		if !errors.Is(err, cesium.ErrSamplesDropped) {
+			return
+		}
+		members := errors.UnwrapMulti(err)
+		if members == nil {
+			members = []error{err}
+		}
+		counts := make(map[cesium.ChannelKey]int, len(members))
+		for _, member := range members {
+			var chErr cesium.ChannelError
+			n := -1
+			if errors.As(member, &chErr) {
+				if _, scanErr := fmt.Sscanf(
+					chErr.Err.Error(), "count %d:", &n,
+				); scanErr != nil {
+					n = -1
+				}
+			}
+			if _, twice := counts[chErr.Key]; twice {
+				n = -1
+			}
+			counts[chErr.Key] = n
+		}
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		if strings.Contains(err.Error(), "of the samples that a commit asked") {
-			r.reports = append(r.reports, err.Error())
-		}
+		r.reports = append(r.reports, counts)
 	})
 }
 
-func (r *endGateReports) all() []string {
+func (r *endGateReports) all() []map[cesium.ChannelKey]int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return slices.Clone(r.reports)
@@ -569,7 +596,7 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 		Expect(authorized).To(BeTrue())
 		Expect(g.data.Close()).To(Succeed())
 		Expect(reports.all()).To(ConsistOf(
-			ContainSubstring("dropped %d of the samples", dropped),
+			Equal(map[cesium.ChannelKey]int{cesium.ChannelKey(g.key): dropped}),
 		))
 	}
 	// expectStored expects that db and an image of fs read want from both channels.
@@ -879,9 +906,9 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 			)
 			hold.free()
 			Expect(finish(g, call)).To(Succeed())
-			Expect(reports.all()).To(ConsistOf(
-				ContainSubstring("dropped %d of the samples", 2*endGateBatch),
-			))
+			Expect(reports.all()).To(ConsistOf(Equal(
+				map[cesium.ChannelKey]int{cesium.ChannelKey(g.key): 2 * endGateBatch},
+			)))
 			if commits {
 				Expect(endGateWithin("the commit of the clock", func() error {
 					_, authorized, err := g.clock.Commit()

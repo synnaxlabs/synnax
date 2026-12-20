@@ -12,6 +12,7 @@ package channel_test
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
 	"os"
 	"path"
@@ -64,7 +65,7 @@ type crashEngine struct {
 	clock   channel.Channel
 	// broken is the first invariant that Recovered found broken, for Audit.
 	broken error
-	// removing counts the removals of Cesium that have not cleared their intent.
+	// removing counts the removals of Cesium that are not yet durable.
 	removing *atomic.Int32
 }
 
@@ -126,7 +127,7 @@ func (d durableDirs) List(name string) ([]xfs.FileInfo, error) {
 }
 
 // removalCount counts a Cesium removal from the remove of its channel directory until
-// the next sync of the delete intents, which clears its intent.
+// the next sync of the root makes it durable.
 type removalCount struct {
 	xfs.FS
 	removing *atomic.Int32
@@ -153,27 +154,17 @@ func (r removalCount) Remove(name string) error {
 	return r.FS.Remove(name)
 }
 
-func (r removalCount) Open(name string, flag int) (xfs.File, error) {
-	f, err := r.FS.Open(name, flag)
-	if err != nil || name != "delete-intents" {
-		return f, err
+func (r removalCount) SyncDir(name string) error {
+	err := r.FS.SyncDir(name)
+	if err != nil || name != "" {
+		return err
 	}
-	return intentsSync{File: f, removing: r.removing}, nil
-}
-
-type intentsSync struct {
-	xfs.File
-	removing *atomic.Int32
-}
-
-func (f intentsSync) Sync() error {
-	err := f.File.Sync()
-	for n := f.removing.Load(); n > 0; n = f.removing.Load() {
-		if f.removing.CompareAndSwap(n, n-1) {
+	for n := r.removing.Load(); n > 0; n = r.removing.Load() {
+		if r.removing.CompareAndSwap(n, n-1) {
 			break
 		}
 	}
-	return err
+	return nil
 }
 
 func (d durableDirs) Rename(from, to string) error {
@@ -193,6 +184,17 @@ func openEngine(
 	ctx context.Context,
 	fs xfs.FS,
 	dirsDurable bool,
+) (*crashEngine, error) {
+	return openEngineHeld(ctx, fs, dirsDurable, 0)
+}
+
+// openEngineHeld opens the engine as openEngine does. A held identity that is not 0
+// goes into the store first, as an undo restores the store with the identity in it.
+func openEngineHeld(
+	ctx context.Context,
+	fs xfs.FS,
+	dirsDurable bool,
+	held uint64,
 ) (_ *crashEngine, err error) {
 	e := &crashEngine{fs: fs, removing: &atomic.Int32{}}
 	defer func() {
@@ -207,24 +209,21 @@ func openEngine(
 	if e.ts, err = fs.Sub("cesium"); err != nil {
 		return nil, err
 	}
+	// The folders of the stores are durable before the workload, as the data folder of
+	// a Core is, so no crash image depends on when a sync first reaches them.
+	if err = fs.SyncDir(""); err != nil {
+		return nil, err
+	}
 	if dirsDurable {
-		if err = fs.SyncDir(""); err != nil {
-			return nil, err
-		}
 		e.ts = durableDirs{FS: e.ts, mu: &sync.Mutex{}}
 	}
 	e.ts = removalCount{FS: e.ts, removing: e.removing}
 	if err = e.openKV(ctx, kv); err != nil {
 		return nil, err
 	}
-	if e.cesium, err = cesium.Open(ctx, "", cesium.WithFS(e.ts)); err != nil {
+	if err = e.openCesium(ctx, held); err != nil {
 		return nil, err
 	}
-	e.closers = append(
-		e.closers,
-		func() error { return e.cesium.Close(ctx) },
-		goRun(ctx, e.cesium.Run),
-	)
 	if err = e.openServices(ctx, e.store); err != nil {
 		return nil, err
 	}
@@ -240,6 +239,40 @@ func openEngine(
 		return nil, err
 	}
 	return e, nil
+}
+
+// openCesium opens Cesium on the identity of the store, or puts held into the store
+// first when held is not 0.
+func (e *crashEngine) openCesium(ctx context.Context, held uint64) (err error) {
+	if held == 0 {
+		held, err = e.identity()
+	} else {
+		err = e.store.Set(ctx, identityKey, binary.LittleEndian.AppendUint64(nil, held))
+	}
+	if err != nil {
+		return err
+	}
+	if e.cesium, err = cesium.Open(
+		ctx,
+		"",
+		cesium.WithFS(e.ts),
+		cesium.WithIdentity(held),
+		cesium.WithIdentityStore(func(id uint64) error {
+			return e.store.Set(
+				ctx,
+				identityKey,
+				binary.LittleEndian.AppendUint64(nil, id),
+			)
+		}),
+	); err != nil {
+		return err
+	}
+	e.closers = append(
+		e.closers,
+		func() error { return e.cesium.Close(ctx) },
+		goRun(ctx, e.cesium.Run),
+	)
+	return nil
 }
 
 // goRun calls run in a goroutine with a child of ctx, and returns a stop that ends the
@@ -276,6 +309,29 @@ func (e *crashEngine) openKV(ctx context.Context, fs xfs.FS) (err error) {
 	e.db = gorp.Wrap(e.store)
 	e.closers = append(e.closers, e.db.Close, goRun(ctx, e.db.Run))
 	return nil
+}
+
+// identityKey holds the Cesium database identity in the store, as the storage layer
+// of the Core holds it.
+var identityKey = []byte("cesium.identity")
+
+// identity returns the Cesium database identity that the store holds, or 0 when it
+// holds none.
+func (e *crashEngine) identity() (uint64, error) {
+	b, closer, err := e.store.Get(identityKey)
+	if errors.Is(err, query.ErrNotFound) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	var id uint64
+	if len(b) == 8 {
+		id = binary.LittleEndian.Uint64(b)
+	} else {
+		err = errors.Newf("the Cesium identity has %d bytes, not 8", len(b))
+	}
+	return id, errors.Combine(err, closer.Close())
 }
 
 // openServices opens the channel services of the Core on store and on the Gorp and
@@ -406,8 +462,8 @@ func (e *crashEngine) Commit(
 // runner, a removal can take more than a second.
 const removalTimeout = 30 * time.Second
 
-// removed waits until Cesium removed the directory of each of keys and cleared their
-// intents, so the removals add their events before the next commit. A delete through
+// removed waits until Cesium removed the directory of each of keys and synced the root,
+// so the removals add their events before the next commit. A delete through
 // the channel service reaches Cesium on its drops routine after the commit, and the
 // directory stays until then.
 func (e *crashEngine) removed(keys ...cesium.ChannelKey) error {
@@ -609,9 +665,8 @@ func orphans(locals ...distchannel.LocalKey) []string {
 // pending drop with its record delete, and each start drops the storage of each pending
 // drop, so no crash keeps the Cesium channel of a deleted record. The Core creates a
 // Cesium channel, which CreateChannel makes durable, before it commits the record, so a
-// crash between them keeps a Cesium channel with no record. When Cesium makes its
-// directory changes durable, a crash also keeps the directory of a create with no meta
-// file. Open skips it, and the audit finds its key with no record.
+// crash between them keeps a Cesium channel with no record. Cesium syncs each of its
+// directory changes, so the plain mode finds what the durable mode finds.
 var _ = DescribeTable("Crash harness on the channel services",
 	func(
 		ctx SpecContext,
@@ -633,12 +688,12 @@ var _ = DescribeTable("Crash harness on the channel services",
 		}
 		Expect(found.Slice()).To(ConsistOf(want))
 	},
-	Entry("plain", false, asEngine, orphans(4, 5, 6, 7, 8, 9)),
+	Entry("plain", false, asEngine, orphans(1, 2, 3, 4, 5, 6, 7, 8, 9)),
 	Entry(
 		"plain, with a refused delete of the index",
 		false,
 		withRefusedDelete,
-		orphans(4, 5, 6, 7, 8, 9, 10, 11, 12, 13),
+		orphans(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13),
 	),
 	Entry(
 		"with durable Cesium directories",

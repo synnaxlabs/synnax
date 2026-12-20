@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"text/tabwriter"
+	"time"
 
 	"github.com/samber/lo"
 	"github.com/spf13/cobra"
@@ -106,7 +107,7 @@ func run(
 		return err
 	}
 	if len(keys) > 0 {
-		return purge(ctx, w, layer, &faults, keys)
+		return purge(ctx, w, layer, &faults, keys, runLayer(ctx, layer, &faults, keys))
 	}
 	kept, err := channel.KeptData(ctx, layer.Gorp, layer.TS)
 	if err = errors.Join(err, layer.Close(ctx)); err != nil {
@@ -116,6 +117,51 @@ func run(
 		return err
 	}
 	return report(w, faults.all())
+}
+
+// runLayer runs layer, as a delete waits for the run and the run removes the deleted
+// files. The returned stop waits until the files of keys are gone or a removal fails,
+// then stops the run and waits for it.
+func runLayer(
+	ctx context.Context,
+	layer *storage.Layer,
+	faults *faultLog,
+	keys []channel.Key,
+) (stop func() error) {
+	runCtx, cancel := context.WithCancel(ctx)
+	ran := make(chan error, 1)
+	go func() { ran <- layer.Run(runCtx) }()
+	purged := set.New(keys...)
+	return func() error {
+		defer cancel()
+		ticker := time.NewTicker(10 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			stored, err := layer.TS.Keys()
+			if err != nil {
+				cancel()
+				return errors.Join(err, errors.Skip(<-ran, context.Canceled))
+			}
+			deleting := slices.ContainsFunc(stored, func(k cesium.StoredKey) bool {
+				return k.Deleted && purged.Contains(channel.Key(k.Key))
+			})
+			failed := slices.ContainsFunc(faults.all(), func(err error) bool {
+				return errors.Is(err, cesium.ErrRemoveFailed)
+			})
+			if !deleting || failed {
+				cancel()
+				return errors.Skip(<-ran, context.Canceled)
+			}
+			select {
+			case err = <-ran:
+				return err
+			case <-ctx.Done():
+				cancel()
+				return errors.Join(ctx.Err(), errors.Skip(<-ran, context.Canceled))
+			case <-ticker.C:
+			}
+		}
+	}
 }
 
 // report writes each fault that storage survived, such as a channel directory that the
@@ -182,10 +228,11 @@ func purge(
 	layer *storage.Layer,
 	faults *faultLog,
 	keys []channel.Key,
+	stop func() error,
 ) error {
 	empty, err := channel.Purge(ctx, layer.Gorp, layer.TS, keys)
-	// Close waits for the removals, so a removal that fails reaches faults first.
-	if err = errors.Join(err, layer.Close(ctx)); err != nil {
+	// stop waits for the removals, so a removal that fails reaches faults first.
+	if err = errors.Join(err, stop(), layer.Close(ctx)); err != nil {
 		return errors.Join(report(w, faults.all()), err)
 	}
 	purged := set.New(keys...)
