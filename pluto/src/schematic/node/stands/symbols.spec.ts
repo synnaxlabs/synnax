@@ -154,14 +154,51 @@ const REPORTS = ["quick_disconnect", "flare_stack"];
 const STILL = ["injector", "composite_bottle", "steel_bottle", "vent_stack"];
 
 describe("Test stands", () => {
-  it("should list each part in the test stands group of the symbols toolbar", () => {
-    expect([...Stands.GROUP.symbols].sort()).toEqual(HANDLES.map(([n]) => n).sort());
-    expect(Object.keys(Stands.BUILTINS).sort()).toEqual(
-      [...Stands.GROUP.symbols].sort(),
-    );
+  it("should draw each part of the board", () => {
+    const names = Object.keys(Stands.BUILTINS).sort();
+    expect(names).toEqual(HANDLES.map(([n]) => n).sort());
     expect(
       [...FIRES, ...MACHINES, ...REPORTS, ...STILL, "linear_actuator"].sort(),
-    ).toEqual([...Stands.GROUP.symbols].sort());
+    ).toEqual(names);
+  });
+
+  it.each([
+    [
+      "propulsion",
+      [
+        "thruster",
+        "injector",
+        "igniter",
+        "gas_generator",
+        "turbopump",
+        "solid_rocket_motor",
+        "hybrid_rocket_motor",
+      ],
+    ],
+    [
+      "test_equipment",
+      [
+        "environmental_chamber",
+        "temperature_bath",
+        "chiller",
+        "dynamometer",
+        "linear_actuator",
+      ],
+    ],
+  ])("should list only the parts of its field in the %s group", (key, names) => {
+    expect(Node.GROUPS.find((g) => g.key === key)?.symbols).toEqual(names);
+  });
+
+  it.each([
+    ["composite_bottle", "vessels"],
+    ["steel_bottle", "vessels"],
+    ["quick_disconnect", "fittings"],
+    ["vent_stack", "safety"],
+    ["flare_stack", "safety"],
+    ["axial_fan", "pumps"],
+    ["electric_machine", "power"],
+  ])("should list %s in the %s group, by what it is", (name, key) => {
+    expect(Node.GROUPS.find((g) => g.key === key)?.symbols).toContain(name);
   });
 
   it("should move the thruster out of the fittings", () => {
@@ -418,6 +455,6 @@ describe("Test stands", () => {
   });
 
   it("should fill each medium in the node color, and draw its walls in it", () => {
-    expectMediaInNodeColor(Stands.GROUP.symbols);
+    expectMediaInNodeColor(Object.keys(Stands.BUILTINS));
   });
 });

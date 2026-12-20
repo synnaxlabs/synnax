@@ -2952,7 +2952,6 @@ func (sec SegmentedEdgeConfig) EncodeOrc(w *orc.Writer) error {
 			}
 		}
 	}
-	w.String(string(sec.Glow))
 	return nil
 }
 
@@ -3038,13 +3037,6 @@ func (sec *SegmentedEdgeConfig) DecodeOrc(r *orc.Reader) error {
 				}
 			}
 		}
-	}
-	{
-		rawV, err := r.String()
-		if err != nil {
-			return err
-		}
-		sec.Glow = Glow(rawV)
 	}
 	return nil
 }

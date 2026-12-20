@@ -112,6 +112,7 @@ func (w *waitDB) open(ctx context.Context) {
 		}),
 	))
 	w.stop = StartRun(w.db.Run)
+	awaitSwitchArmed(w.clock)
 }
 
 func (w *waitDB) close(ctx context.Context) {
@@ -188,7 +189,6 @@ func (w *waitDB) switchHead(ctx context.Context) {
 	// nudge, so the head that it writes counts as new.
 	before := waitNewest(w.disk)
 	w.nudge(ctx)
-	Eventually(w.clock.Pending).Should(BeNumerically(">", 0))
 	w.clock.Advance(25 * time.Hour)
 	Eventually(func() uint64 { return waitNewest(w.disk) }).
 		Should(BeNumerically(">", before))

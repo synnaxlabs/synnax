@@ -67,8 +67,9 @@ export interface Entry {
   /**
    * Dismisses the modal, resolving its caller with null. Does nothing while busy. With
    * a guard, it dismisses only when the guard resolves true.
+   * @returns whether the modal closed.
    */
-  dismiss: () => void;
+  dismiss: () => Promise<boolean>;
   /** Marks the modal busy or idle. */
   setBusy: (busy: boolean) => void;
   /** Sets the guard that a dismiss asks first, or removes it. */
@@ -125,12 +126,11 @@ export class Store {
     const entry: Entry = {
       key,
       render: () => <Component {...bound} close={settle} />,
-      dismiss: () => {
-        if (busy) return;
-        if (guard == null) return settle();
-        void guard().then((allowed) => {
-          if (allowed) settle();
-        });
+      dismiss: async () => {
+        if (busy) return false;
+        if (guard != null && !(await guard())) return false;
+        settle();
+        return true;
       },
       setBusy: (next) => {
         busy = next;
@@ -144,7 +144,7 @@ export class Store {
 
   /** closeTop dismisses the topmost open modal unless it is busy. */
   closeTop(): void {
-    this.stack.at(-1)?.dismiss();
+    void this.stack.at(-1)?.dismiss();
   }
 
   /** clear dismisses every open modal, busy and guarded ones included. */
@@ -152,7 +152,7 @@ export class Store {
     this.stack.forEach((e) => {
       e.setBusy(false);
       e.setGuard(undefined);
-      e.dismiss();
+      void e.dismiss();
     });
   }
 }

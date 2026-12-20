@@ -88,9 +88,15 @@ private:
     /// is true, and passes it to send.
     /// @returns the error of the encode or of send.
     x::errors::Error send_ready(const Send &send);
-    /// @brief drops each command that only the latest payload held, and adds to taken,
-    /// when not null, the ones from before its row.
-    void take_back(x::telem::Frame *taken);
+    /// @brief drops the commands that only the latest payload of a write of fr held,
+    /// the ones that waited for it included, as drop_waiting does.
+    void take_back(const x::telem::Frame &fr, x::telem::Frame *taken);
+    /// @returns the error that the field of binding gives command i of s, or NIL when
+    /// the field can hold it.
+    x::errors::Error
+    check(std::size_t binding, const x::telem::Series &s, std::size_t i);
+    /// @returns whether fr holds a command of binding that its field can hold.
+    bool has_good_command(const x::telem::Frame &fr, std::size_t binding);
 
 public:
     /// @brief Result is the outcome of a write.
@@ -136,15 +142,24 @@ public:
     /// a command outside the min and max of its field, is dropped. A row with no good
     /// command sends nothing. After an error, the write sends nothing more, and each
     /// field goes back to the last command that went out, or to none.
-    /// @param taken when not null, gets each command from before fr that the write
-    /// dropped with the payload that failed: one that waited for the first command of
-    /// another field and went out in no payload before. It keeps a command that it
-    /// holds for a channel.
+    /// @param taken when not null, gets each command that the write dropped with the
+    /// payload that failed, of a field with no good command in fr: one that waited for
+    /// the first command of another field and went out in no payload before. It keeps a
+    /// command that it holds for a channel.
     [[nodiscard]] Result write(
         const x::telem::Frame &fr,
         const Send &send,
         x::telem::Frame *taken = nullptr
     );
+
+    /// @brief drops each command that waits for the first command of another field, so
+    /// that its field goes back to the command before it, as a write whose payload
+    /// fails does. Call it when fr fails elsewhere, such as in the payload of another
+    /// writer, after a write of fr or in place of one.
+    /// @param taken when not null, gets each dropped command of a field with no good
+    /// command in fr, since a write of fr again holds only the good ones. It keeps a
+    /// command that it holds for a channel.
+    void drop_waiting(const x::telem::Frame &fr, x::telem::Frame *taken = nullptr);
 
     /// @brief keeps the last good command of each field in fr and sends nothing.
     /// @returns the commands that it dropped, with no error.

@@ -31,6 +31,45 @@
 
 namespace synnax::can::bus {
 
+inline std::pair<::service::can_bus::pb::State, x::errors::Error>
+state_to_pb(const std::string &cpp) {
+    static const std::unordered_map<std::string, ::service::can_bus::pb::State> kMap = {
+        {STATE_ERROR_ACTIVE, ::service::can_bus::pb::STATE_ERROR_ACTIVE},
+        {STATE_ERROR_WARNING, ::service::can_bus::pb::STATE_ERROR_WARNING},
+        {STATE_ERROR_PASSIVE, ::service::can_bus::pb::STATE_ERROR_PASSIVE},
+        {STATE_BUS_OFF, ::service::can_bus::pb::STATE_BUS_OFF},
+        {STATE_ADAPTER_MISSING, ::service::can_bus::pb::STATE_ADAPTER_MISSING},
+        {STATE_CLOSED, ::service::can_bus::pb::STATE_CLOSED},
+    };
+    auto it = kMap.find(cpp);
+    if (it == kMap.end())
+        return {{}, x::errors::Error("unrecognized State value: " + cpp)};
+    return {it->second, x::errors::NIL};
+}
+
+inline std::pair<std::string, x::errors::Error>
+state_from_pb(::service::can_bus::pb::State pb) {
+    switch (pb) {
+        case ::service::can_bus::pb::STATE_ERROR_ACTIVE:
+            return {STATE_ERROR_ACTIVE, x::errors::NIL};
+        case ::service::can_bus::pb::STATE_ERROR_WARNING:
+            return {STATE_ERROR_WARNING, x::errors::NIL};
+        case ::service::can_bus::pb::STATE_ERROR_PASSIVE:
+            return {STATE_ERROR_PASSIVE, x::errors::NIL};
+        case ::service::can_bus::pb::STATE_BUS_OFF:
+            return {STATE_BUS_OFF, x::errors::NIL};
+        case ::service::can_bus::pb::STATE_ADAPTER_MISSING:
+            return {STATE_ADAPTER_MISSING, x::errors::NIL};
+        case ::service::can_bus::pb::STATE_CLOSED:
+            return {STATE_CLOSED, x::errors::NIL};
+        default:
+            return {
+                {},
+                x::errors::Error(x::errors::DECODE, "unrecognized State protobuf value")
+            };
+    }
+}
+
 inline std::pair<::api::can_bus::pb::OrderField, x::errors::Error>
 order_field_to_pb(const std::string &cpp) {
     static const std::unordered_map<std::string, ::api::can_bus::pb::OrderField> kMap =
@@ -172,6 +211,16 @@ StatusDetails::to_proto() const {
     pb.set_rack(this->rack);
     pb.set_bus(this->bus.to_string());
     pb.set_connected(this->connected);
+    {
+        auto [v, err] = state_to_pb(this->state);
+        if (err) return {{}, err};
+        pb.set_state(v);
+    }
+    if (this->tx_errors.has_value()) pb.set_tx_errors(*this->tx_errors);
+    if (this->rx_errors.has_value()) pb.set_rx_errors(*this->rx_errors);
+    pb.set_error_frames(this->error_frames);
+    pb.set_dropped(this->dropped);
+    pb.set_overruns(this->overruns);
     return {pb, x::errors::NIL};
 }
 
@@ -185,6 +234,16 @@ StatusDetails::from_proto(const ::service::can_bus::pb::StatusDetails &pb) {
         cpp.bus = v;
     }
     cpp.connected = pb.connected();
+    {
+        auto [v, err] = state_from_pb(pb.state());
+        if (err) return {{}, err};
+        cpp.state = v;
+    }
+    if (pb.has_tx_errors()) cpp.tx_errors = pb.tx_errors();
+    if (pb.has_rx_errors()) cpp.rx_errors = pb.rx_errors();
+    cpp.error_frames = pb.error_frames();
+    cpp.dropped = pb.dropped();
+    cpp.overruns = pb.overruns();
     return {cpp, x::errors::NIL};
 }
 

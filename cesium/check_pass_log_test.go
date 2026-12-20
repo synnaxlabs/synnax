@@ -977,6 +977,7 @@ var _ = Describe("Check pass on the pointer log", func() {
 			),
 		)
 		Eventually(gate.waiting).Should(Receive())
+		awaitSwitchArmed(fake)
 		// The other timers of the clock start with the DB, before the pass.
 		base := fake.Pending()
 		// A writer of a new key timed by the clock claims the clock from its start, so

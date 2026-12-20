@@ -119,35 +119,9 @@ const Route = (): ReactElement => {
   return <RouteSection manual={drawn || dragged} onReset={handleReset} />;
 };
 
-interface GlowFieldProps {
-  label?: string;
-  value?: schematic.Glow;
-  onChange: (next: schematic.Glow) => void;
-}
-
-export const GlowField = ({
-  value,
-  onChange,
-  label = "Glow",
-}: GlowFieldProps): ReactElement => (
-  <Input.Item label={label} padHelpText={false}>
-    <Select.Simple<schematic.Glow>
-      value={value}
-      onChange={onChange}
-      resourceName="glow"
-      triggerProps={{ placeholder: "Mixed" }}
-    >
-      <Select.Item itemKey="off">Off</Select.Item>
-      <Select.Item itemKey="flowing">While flowing</Select.Item>
-      <Select.Item itemKey="changing">While changing</Select.Item>
-    </Select.Simple>
-  </Input.Item>
-);
-
 const Style = (): ReactElement => {
   const ctx = Base.useContext<typeof schematic.edgeConfigZ>();
   const variant = Base.useFieldValue(path.variant);
-  const glow = Base.useField(path.glow);
   const handleChange = (next: Variant): void => {
     const config = ctx.value();
     Base.setChanged(ctx, path, config, changeVariant(config, next));
@@ -166,9 +140,6 @@ const Style = (): ReactElement => {
         padHelpText={false}
         inputProps={WIDTH_INPUT_PROPS}
       />
-      {variant !== "capillary" && (
-        <GlowField value={glow.value} onChange={glow.onChange} />
-      )}
     </Base.Section>
   );
 };
