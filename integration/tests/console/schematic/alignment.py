@@ -354,7 +354,7 @@ class Alignment(ConsoleCase):
         )
         valve_threeway_ball.move(delta_x=150, delta_y=-20)
 
-        # With no channel the valve has no readout or badges, which would cover the center
+        # With no channel the valve has no readout or badges. They would cover the center
         # of the symbol below it once the symbols share a column.
         valve = schematic.create_symbol(Valve(label=CHANNEL_NAME))
         valve.move(delta_x=0, delta_y=50)
