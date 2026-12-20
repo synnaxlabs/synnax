@@ -691,24 +691,50 @@ var _ = Describe("Pause moves", func() {
 			Expect(stored[len(stored)-1]).To(Equal(int64(next - 1)))
 		})
 
-		It("Should let another session take a moved key after a close right after "+
-			"the move", func(ctx SpecContext) {
+		It("Should let a session that waits for a moved key take it after a close "+
+			"right after the move", func(ctx SpecContext) {
 			w := open(ctx, cesium.WriterConfig{}, d1, d2)
 			step(ctx, w, d1, d2)
 			fr := pause(ctx, w, 64, keys(d1), d2)
 			Expect(clockOf(fr, d1)).To(Equal(firstLeased + 1))
-			Expect(w.Close(ctx)).To(Succeed())
-			other := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Groups: []cesium.Group{{Keys: keys(d1)}},
+			waiting := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Groups:     []cesium.Group{{Keys: keys(d1)}},
+				Start:      10 * telem.SecondTS,
+				Inheriting: true,
 			}))
-			mustWrite(ctx, other, frameAt(other.Clocks()[0], next, d1))
-			mustCommit(ctx, other)
-			Expect(other.Close(ctx)).To(Succeed())
+			clock := waiting.Clocks()[0]
+			Expect(waiting.Write(ctx, frameAt(clock, next, d1), nil)).Error().
+				To(Satisfy(func(err error) bool {
+					_, ok := errors.AsType[cesium.HeldError](err)
+					return ok
+				}))
+			Expect(w.Close(ctx)).To(Succeed())
+			mustWrite(ctx, waiting, frameAt(clock, next, d1))
+			mustCommit(ctx, waiting)
+			Expect(waiting.Close(ctx)).To(Succeed())
 			stored := all(ctx, d1)
-			Expect(stored[0]).To(Equal(int64(10)))
+			Expect(stored).To(HaveLen(1 + 63 + 1))
 			Expect(stored[len(stored)-1]).To(Equal(int64(next)))
 			Expect(slices.IsSorted(stored)).To(BeTrue())
-			Expect(slices.Compact(slices.Clone(stored))).To(Equal(stored))
+		})
+
+		It("Should move no key of a group whose keys would all move", func(
+			ctx SpecContext,
+		) {
+			w := open(ctx, cesium.WriterConfig{}, d1, d2)
+			declared := w.Clocks()[0]
+			step(ctx, w, d1, d2)
+			for range 70 {
+				step(ctx, w, d1)
+				step(ctx, w, d2)
+			}
+			mustCommit(ctx, w)
+			fr := step(ctx, w, d1, d2)
+			Expect(clockOf(fr, d1)).To(Equal(declared))
+			Expect(clockOf(fr, d2)).To(Equal(declared))
+			Expect(lease.count()).To(Equal(1))
+			mustCommit(ctx, w)
+			Expect(w.Close(ctx)).To(Succeed())
 		})
 
 		It("Should keep the keys of a script that opens again on its clocks, with no "+
@@ -929,6 +955,29 @@ var _ = Describe("Pause moves", func() {
 			mustCommit(ctx, w)
 			Expect(w.Close(ctx)).To(Succeed())
 			Expect(all(ctx, d1)[len(all(ctx, d1))-1]).To(Equal(int64(next - 1)))
+		})
+
+		It("Should keep after a crash the samples that a sync after a move made "+
+			"durable on both clocks", func(ctx SpecContext) {
+			fs = disk
+			start(ctx)
+			create(ctx)
+			w := open(ctx, cesium.WriterConfig{}, d1, d2)
+			step(ctx, w, d1, d2)
+			fr := pause(ctx, w, 64, keys(d1), d2)
+			Expect(clockOf(fr, d1)).To(Equal(firstLeased + 1))
+			step(ctx, w, d1, d2)
+			mustCommit(ctx, w)
+			Expect(w.Sync(ctx)).To(Succeed())
+			synced1, synced2 := all(ctx, d1), all(ctx, d2)
+			Expect(synced1).To(HaveLen(1 + 64 + 1))
+			image := MustSucceed(disk.Crash(fault.CrashConfig{}))
+			Expect(w.Close(ctx)).To(Succeed())
+			fs = image
+			start(ctx)
+			Expect(all(ctx, d1)).To(Equal(synced1))
+			Expect(all(ctx, d2)).To(Equal(synced2))
+			Expect(handled.list()).To(BeEmpty())
 		})
 
 		It("Should lose at open the directory of a move that a crash left before the "+
