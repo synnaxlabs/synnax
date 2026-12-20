@@ -53,9 +53,9 @@ type Handle struct {
 	refs int
 	// busy is true while the file opens or closes. Calls on the handle wait.
 	busy bool
-	// written counts writes, and synced is written at the start of the last sync that
-	// passed. The budget closes a file only when they are equal or the handle is
-	// failed.
+	// written counts writes, and synced is the count of writes that the last sync or
+	// eviction of the file made durable. The budget closes a file only when they are
+	// equal or the handle is failed.
 	written, synced uint64
 	// fresh is true until a sync makes the directory entry of a created file durable.
 	fresh bool
