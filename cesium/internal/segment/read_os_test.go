@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -113,5 +114,50 @@ var _ = Describe("ReadStored on an OS file", func() {
 		Expect(osErr).To(MatchError(place.ErrCorrupt))
 		Expect(com.ReadStored(hiddenFile{f}, make([]byte, 4*segment.BlockSize), off)).
 			To(MatchError(osErr.Error()))
+	})
+
+	Describe("Through a Reader", func() {
+		vectored := runtime.GOOS == "linux" || runtime.GOOS == "darwin"
+
+		It("Should read a file opened again after its first handle closed, with no "+
+			"ReadAt on Linux and macOS", func() {
+			stream, _, name := writeSegment(8, 4)
+			com := committed(int64(len(stream)), false, false)
+			rd := segment.NewReader(nil)
+			p := make([]byte, 3*segment.BlockSize)
+			first := MustSucceed(os.Open(filepath.Clean(name)))
+			Expect(rd.ReadStored(first, com, p, 100)).To(Succeed())
+			Expect(p).To(Equal(stream[100 : 100+len(p)]))
+			Expect(first.Close()).To(Succeed())
+			again := &countedFile{File: MustSucceed(os.Open(filepath.Clean(name)))}
+			DeferCleanup(again.Close)
+			Expect(rd.ReadStored(again, com, p, 2*segment.BlockSize+9)).To(Succeed())
+			Expect(p).To(Equal(stream[2*segment.BlockSize+9 : 5*segment.BlockSize+9]))
+			if vectored {
+				Expect(again.readAts).To(BeZero())
+			} else {
+				Expect(again.readAts).To(Equal(4))
+			}
+		})
+
+		It("Should allocate nothing after its first read of a span that fits the "+
+			"iovecs that x/sys keeps on the stack, on Linux and macOS", func() {
+			if !vectored {
+				Skip("no vectored read on " + runtime.GOOS)
+			}
+			stream, f, _ := writeSegment(8, 4)
+			com := committed(int64(len(stream)), false, false)
+			rd := segment.NewReader(nil)
+			// 4 blocks and the 3 trailers between them: 7 iovecs.
+			p := make([]byte, 3*segment.BlockSize)
+			Expect(rd.ReadStored(f, com, p, 7)).To(Succeed())
+			var err error
+			allocs := testing.AllocsPerRun(20, func() {
+				err = rd.ReadStored(f, com, p, 7)
+			})
+			Expect(err).To(Succeed())
+			Expect(allocs).To(BeZero())
+			Expect(p).To(Equal(stream[7 : 7+len(p)]))
+		})
 	})
 })
