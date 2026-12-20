@@ -231,7 +231,7 @@ func (r *partRoot) switchLog(ctx context.Context) {
 		Eventually(func() uint64 {
 			r.clock.Advance(25 * time.Hour)
 			return waitNewest(r.FS)
-		}).ShouldNot(Equal(last))
+		}).Should(BeNumerically(">", last))
 	}
 }
 
