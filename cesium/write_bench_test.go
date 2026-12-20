@@ -54,6 +54,36 @@ func benchmarkWrite(b *testing.B, mem bool) {
 	}
 }
 
+// serveSyncDue syncs w each time its SyncDue channel fires, until the benchmark ends,
+// as the Core does. Without it, the work that only a Sync releases piles up. A failed
+// sync breaks w, so the next call of the benchmark fails.
+func serveSyncDue(b *testing.B, w *cesium.Writer) {
+	b.Helper()
+	due := w.SyncDue()
+	if due == nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(b.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-due:
+				if err := w.Sync(ctx); err != nil {
+					return
+				}
+			}
+		}
+	}()
+	b.Cleanup(func() {
+		cancel()
+		<-done
+	})
+}
+
 // openBenchDB opens a DB with extra on an in-memory file system when mem is true, and
 // in a temporary directory otherwise. The DB runs until the benchmark ends, then
 // closes.
@@ -131,6 +161,7 @@ func openBenchWriter(
 	if err != nil {
 		b.Fatal(err)
 	}
+	serveSyncDue(b, w)
 	return w
 }
 
@@ -160,6 +191,7 @@ func benchCommitDataOnly(b *testing.B, ahead int) {
 		if err != nil {
 			b.Fatal(err)
 		}
+		serveSyncDue(b, w)
 		return w
 	}
 	idx := open(cesium.Group{Index: keys[0], Keys: keys[:1]})

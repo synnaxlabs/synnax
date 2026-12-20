@@ -325,6 +325,7 @@ func writePartsStretch(
 	if err != nil {
 		b.Fatal(err)
 	}
+	serveSyncDue(b, w)
 	if _, _, err = w.Write(ctx, partsFrame(keys, stamps, values), nil); err == nil {
 		_, _, err = w.Commit(ctx, nil)
 	}

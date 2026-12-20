@@ -115,6 +115,7 @@ func benchmarkCommitData(b *testing.B, channels, samples, sealed int, early bool
 	if err != nil {
 		b.Fatal(err)
 	}
+	serveSyncDue(b, data)
 	values := telem.NewSeries(make([]float32, samples))
 	stamps := make([]telem.TimeStamp, samples)
 	stamp := func() {
@@ -196,6 +197,7 @@ func openBenchClock(
 	if err != nil {
 		b.Fatal(err)
 	}
+	serveSyncDue(b, w)
 	return w
 }
 
@@ -327,6 +329,7 @@ func openClockWriters(
 		if err != nil {
 			b.Fatal(err)
 		}
+		serveSyncDue(b, w)
 		writers[i] = w
 	}
 	return writers
@@ -510,6 +513,7 @@ func commitInLoop(
 	if err != nil {
 		b.Fatal(err)
 	}
+	serveSyncDue(b, w)
 	done, written := make(chan struct{}), make(chan error, 1)
 	go func() {
 		for stamp := from; ; stamp++ {
@@ -558,6 +562,7 @@ func BenchmarkCutPointerLog(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
+	serveSyncDue(b, w)
 	stamps := make([]telem.TimeStamp, chunk)
 	values := make([]float32, chunk)
 	for c := range n / chunk {
@@ -615,6 +620,7 @@ func BenchmarkCutVariablePointerLog(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
+	serveSyncDue(b, w)
 	stamps := make([]telem.TimeStamp, chunk)
 	strs := make([]string, chunk)
 	for c := range n / chunk {

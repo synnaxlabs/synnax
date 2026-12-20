@@ -134,8 +134,12 @@ func (s *session) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(s.Out)
 	sCtx.Go(func(ctx context.Context) (err error) {
+		stop := s.serveSyncDue(ctx)
 		// A panic in run that the caller recovers still closes the writer.
-		defer func() { err = s.close(context.WithoutCancel(ctx), err) }()
+		defer func() {
+			stop()
+			err = s.close(context.WithoutCancel(ctx), err)
+		}()
 		return s.run(ctx, s.exec)
 	}, o.Signal...)
 }
