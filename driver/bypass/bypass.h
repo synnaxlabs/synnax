@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -144,9 +145,15 @@ class Subscription {
             list(std::move(list)), set(this->list.begin(), this->list.end()) {}
     };
 
+    /// @brief a queued frame and when it was published.
+    struct Entry {
+        x::telem::Frame frame;
+        std::chrono::steady_clock::time_point at;
+    };
+
     mutable std::mutex mu;
     std::condition_variable cv;
-    std::deque<x::telem::Frame> queue;
+    std::deque<Entry> queue;
     /// Guards only the keys pointer, so a publisher never waits on the queue to filter.
     mutable std::mutex keys_mu;
     std::shared_ptr<const Keys> keys;
@@ -166,9 +173,16 @@ public:
 
     /// @brief non-blocking pop. Returns true if a frame was available.
     bool try_pop(x::telem::Frame &frame) {
+        std::chrono::steady_clock::time_point at;
+        return this->try_pop(frame, at);
+    }
+
+    /// @brief non-blocking pop that also sets at to when the frame was published.
+    bool try_pop(x::telem::Frame &frame, std::chrono::steady_clock::time_point &at) {
         std::lock_guard lock(this->mu);
         if (this->queue.empty()) return false;
-        frame = std::move(this->queue.front());
+        frame = std::move(this->queue.front().frame);
+        at = this->queue.front().at;
         this->queue.pop_front();
         return true;
     }
@@ -180,7 +194,7 @@ public:
             return !this->queue.empty() || this->closed.load();
         });
         if (this->queue.empty()) return false;
-        frame = std::move(this->queue.front());
+        frame = std::move(this->queue.front().frame);
         this->queue.pop_front();
         return true;
     }
@@ -216,13 +230,14 @@ public:
         this->on_push = std::move(fn);
     }
 
-    /// @brief pushes the channels of frame that the subscription names, with the time
-    /// of each group that keeps a channel. When alignments is not empty, it gives the
-    /// series at i of frame alignments[i] and clocks[i]. When writer is not zero, it
-    /// sets the writer of the frame.
+    /// @brief pushes the channels of frame that the subscription names, published at
+    /// at, with the time of each group that keeps a channel. When alignments is not
+    /// empty, it gives the series at i of frame alignments[i] and clocks[i]. When
+    /// writer is not zero, it sets the writer of the frame.
     /// @returns true if any channel matched (frame was delivered).
     bool filter_and_push(
         const x::telem::Frame &frame,
+        const std::chrono::steady_clock::time_point at,
         const std::vector<x::telem::Alignment> &alignments = {},
         const std::vector<std::uint32_t> &clocks = {},
         const std::uint64_t writer = 0
@@ -244,14 +259,17 @@ public:
             }
         }
         if (writer != 0) out.writer = writer;
-        this->push(std::move(out));
+        this->push(std::move(out), at);
         return true;
     }
 
     /// @brief pushes the series of frame whose channels the subscription holds, and
-    /// takes frame to do so without a copy.
+    /// takes frame to do so without a copy. The frame was published at at.
     /// @returns true if the subscription holds any channel of frame.
-    bool filter_and_push(x::telem::Frame &&frame) {
+    bool filter_and_push(
+        x::telem::Frame &&frame,
+        const std::chrono::steady_clock::time_point at
+    ) {
         const auto keys = this->current_keys();
         const bool all_match = holds_all(*keys, frame);
         if (!all_match) {
@@ -260,14 +278,19 @@ public:
             });
             if (frame.empty()) return false;
         }
-        this->push(std::move(frame));
+        this->push(std::move(frame), at);
         return true;
     }
 
-    void push(x::telem::Frame frame) {
+    /// @brief queues a frame published at at.
+    void push(
+        x::telem::Frame frame,
+        const std::chrono::steady_clock::time_point at =
+            std::chrono::steady_clock::now()
+    ) {
         std::lock_guard lock(this->mu);
         while (this->queue.size() >= this->cap) {
-            const auto &oldest = this->queue.front();
+            const auto &oldest = this->queue.front().frame;
             LOG_FIRST_N(WARNING, 10)
                 << "[bus] subscription to " << this->current_keys()->list.size()
                 << " channels is full at " << this->cap
@@ -276,7 +299,7 @@ public:
                 << (oldest.empty() ? 0 : oldest.channels->front());
             this->queue.pop_front();
         }
-        this->queue.push_back(std::move(frame));
+        this->queue.push_back({std::move(frame), at});
         this->cv.notify_one();
         if (this->on_push) this->on_push();
     }
@@ -512,6 +535,7 @@ private:
         std::shared_ptr<Subscription> held;
         bool aligned = false;
         bool has_expired = false;
+        std::chrono::steady_clock::time_point at;
         const auto routed = [&frame](const bool pushed) {
             if (pushed)
                 VLOG(1) << "[bus] routing frame with " << frame.size()
@@ -530,16 +554,17 @@ private:
                         stamped = this->stamp(frame, *origin);
                     else
                         this->stamp_keys(frame, alignments, clocks);
+                    at = std::chrono::steady_clock::now();
                     aligned = true;
                 }
                 if (!grouped) {
-                    routed(sub->filter_and_push(frame, alignments, clocks, writer));
+                    routed(sub->filter_and_push(frame, at, alignments, clocks, writer));
                     continue;
                 }
-                if (held != nullptr) routed(held->filter_and_push(stamped));
+                if (held != nullptr) routed(held->filter_and_push(stamped, at));
                 held = std::move(sub);
             }
-            if (held != nullptr) routed(held->filter_and_push(std::move(stamped)));
+            if (held != nullptr) routed(held->filter_and_push(std::move(stamped), at));
         }
         if (has_expired) this->sweep_expired();
     }

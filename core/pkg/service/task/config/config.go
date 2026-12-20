@@ -14,6 +14,7 @@ package config
 import (
 	"context"
 	"encoding/json/v2"
+	"maps"
 	"slices"
 	"strings"
 	"uuid"
@@ -808,9 +809,5 @@ func (r Registry) Store(t string) (Store, bool) {
 
 // Types returns the task types the registry routes, in no particular order.
 func (r Registry) Types() []string {
-	types := make([]string, 0, len(r.stores))
-	for t := range r.stores {
-		types = append(types, t)
-	}
-	return types
+	return slices.Collect(maps.Keys(r.stores))
 }

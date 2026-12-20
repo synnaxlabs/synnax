@@ -2289,6 +2289,38 @@ describe("MQTT read form", () => {
           { target: { value: text } },
         );
 
+      /**
+       * Opens the topics of PUMP and plant/kiln, records flow of PUMP with a Default
+       * input that spells no default, and picks kiln.
+       */
+      const pickKilnWithBadDefault = async (rackKey: rack.Key): Promise<Dialog> => {
+        const scanner = await openScanner(client, rackKey);
+        const dialog = await openAddData();
+        const pump = {
+          fields: [TIME, createOptional("flow")],
+          index: "/time",
+          count: 1,
+        };
+        await scanner.answer({
+          data: {
+            topics: [
+              { topic: PUMP, payload: "{}", shapes: [pump], retained: true },
+              {
+                topic: "plant/kiln",
+                payload: "{}",
+                shapes: [{ fields: [createValue("level")], count: 1 }],
+                retained: true,
+              },
+            ],
+            truncated: false,
+          },
+        });
+        fireEvent.click(await dialog.findByRole("checkbox", { name: "Record flow" }));
+        await typeDefault(dialog, "flow", "fast");
+        fireEvent.click(dialog.getByRole("checkbox", { name: "Pick kiln" }));
+        return dialog;
+      };
+
       /** @returns the default of the field at pointer of the first message of key. */
       const heldDefaultOf = async (key: icd.Key, pointer: string) =>
         await waitFor(async () => {
@@ -2386,30 +2418,7 @@ describe("MQTT read form", () => {
 
       it("should refuse an add while a Default input spells no default, and focus it in its topic", async () => {
         const { dev, draft } = await renderRead();
-        const scanner = await openScanner(client, dev.rack);
-        const dialog = await openAddData();
-        const pump = {
-          fields: [TIME, createOptional("flow")],
-          index: "/time",
-          count: 1,
-        };
-        await scanner.answer({
-          data: {
-            topics: [
-              { topic: PUMP, payload: "{}", shapes: [pump], retained: true },
-              {
-                topic: "plant/kiln",
-                payload: "{}",
-                shapes: [{ fields: [createValue("level")], count: 1 }],
-                retained: true,
-              },
-            ],
-            truncated: false,
-          },
-        });
-        fireEvent.click(await dialog.findByRole("checkbox", { name: "Record flow" }));
-        await typeDefault(dialog, "flow", "fast");
-        fireEvent.click(dialog.getByRole("checkbox", { name: "Pick kiln" }));
+        const dialog = await pickKilnWithBadDefault(dev.rack);
         fireEvent.click(dialog.getByText("kiln"));
         await dialog.findByRole("checkbox", { name: "Record level" });
         fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
@@ -2422,30 +2431,7 @@ describe("MQTT read form", () => {
 
       it("should clear a search that hides the topic of a refused Default input", async () => {
         const { dev } = await renderRead();
-        const scanner = await openScanner(client, dev.rack);
-        const dialog = await openAddData();
-        const pump = {
-          fields: [TIME, createOptional("flow")],
-          index: "/time",
-          count: 1,
-        };
-        await scanner.answer({
-          data: {
-            topics: [
-              { topic: PUMP, payload: "{}", shapes: [pump], retained: true },
-              {
-                topic: "plant/kiln",
-                payload: "{}",
-                shapes: [{ fields: [createValue("level")], count: 1 }],
-                retained: true,
-              },
-            ],
-            truncated: false,
-          },
-        });
-        fireEvent.click(await dialog.findByRole("checkbox", { name: "Record flow" }));
-        await typeDefault(dialog, "flow", "fast");
-        fireEvent.click(dialog.getByRole("checkbox", { name: "Pick kiln" }));
+        const dialog = await pickKilnWithBadDefault(dev.rack);
         const search = dialog.getByPlaceholderText<HTMLInputElement>("Search topics");
         fireEvent.change(search, { target: { value: "kiln" } });
         await waitFor(() => expect(dialog.queryByText("pump")).toBeNull());

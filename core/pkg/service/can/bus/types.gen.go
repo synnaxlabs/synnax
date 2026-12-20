@@ -35,7 +35,8 @@ type ReadChannels = versions.ReadChannels
 // WriteChannel holds the command channel that a deploy made for one bound field.
 type WriteChannel = versions.WriteChannel
 
-// StatusDetails identifies the bus and rack that a status pertains to.
+// StatusDetails identifies the bus and rack of a status, and holds the health of the
+// bus.
 type StatusDetails = versions.StatusDetails
 
 // Status is the status of a bus.
@@ -52,6 +53,25 @@ type AdapterVariant = versions.AdapterVariant
 
 // SocketcanAdapter reaches the bus through a Linux SocketCAN network interface.
 type SocketcanAdapter = versions.SocketcanAdapter
+
+// State is the state of a bus, as the Driver that opens it sees it.
+type State = versions.State
+
+const (
+	// StateErrorActive is a controller that sends and receives with few errors.
+	StateErrorActive State = versions.StateErrorActive
+	// StateErrorWarning is a controller whose error counter reached 96.
+	StateErrorWarning State = versions.StateErrorWarning
+	// StateErrorPassive is a controller whose error counter reached 128, so it no
+	// longer signals errors to the other nodes.
+	StateErrorPassive State = versions.StateErrorPassive
+	// StateBusOff is a controller that left the bus after too many errors.
+	StateBusOff State = versions.StateBusOff
+	// StateAdapterMissing is a bus whose adapter the host of the Driver does not have.
+	StateAdapterMissing State = versions.StateAdapterMissing
+	// StateClosed is a bus whose adapter the Driver does not have open.
+	StateClosed State = versions.StateClosed
+)
 
 // Where is a filter that selects CAN buses.
 type Where struct {

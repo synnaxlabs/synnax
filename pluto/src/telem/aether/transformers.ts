@@ -141,15 +141,6 @@ export class BooleanStatus extends UnarySourceTransformer<
   }
 }
 
-export const booleanStatus = (
-  props: z.input<typeof booleanStatusProps>,
-): BooleanSourceSpec => ({
-  props,
-  type: BooleanStatus.TYPE,
-  variant: "source",
-  valueType: "boolean",
-});
-
 export const stringifyNumberProps = z.object({
   precision: z.number().default(2),
   prefix: z.string().default(""),

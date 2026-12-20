@@ -32,7 +32,7 @@ import (
 // header sector. That last sync is the commit point. On an error, Write removes the
 // file with no further sync of it, and syncs the root.
 func Write(fs xfs.FS, db, generation uint64, s *state.Snapshot) error {
-	b := encodeHead(db, generation, s, fileChannels(s.Channels), nil)
+	b := encodeHead(db, generation, s, fileChannels(s.Channels), nil, nil)
 	_, err := writeFile(fs, Name(generation), b)
 	return err
 }
@@ -89,12 +89,12 @@ func Sync(fs xfs.FS, generation uint64) (err error) {
 }
 
 // Read reads and checks the head of generation in the root fs, and returns the state
-// that the head itself holds: LoadParts adds the segments of the parts that it names. A
-// header sector, chunk table, or chunk that fails its check is read a second time, and
-// only a second failure of the same range decides. It checks no byte between the header
-// sector and the body, which no checksum covers. It returns ErrIncomplete for a zero
-// header sector, an error for a format this binary does not know, and an error that
-// wraps place.ErrCorrupt for any other check that fails.
+// that the head itself holds, without the records of the parts that it names. A failed
+// read of the file, and a header sector, chunk table, or chunk that fails its check, is
+// read a second time, and only a second failure of the same range decides. It checks
+// no byte between the header sector and the body, which no checksum covers. It returns
+// ErrIncomplete for a zero header sector, an error for a format this binary does not
+// know, and an error that wraps place.ErrCorrupt for any other check that fails.
 func Read(fs xfs.FS, generation uint64) (Header, *state.Snapshot, error) {
 	h, b, err := headFormat.load(fs, Name(generation), generation)
 	if err != nil {
@@ -110,29 +110,18 @@ func Read(fs xfs.FS, generation uint64) (Header, *state.Snapshot, error) {
 		Limits:   bd.limits,
 		Channels: stateChannels(bd.channels),
 		Intents:  bd.intents,
+		Kills:    bd.kills,
 	}, nil
-}
-
-// check returns a corrupt error when h is not the header of p in database db.
-func (p *part) check(h Header, db uint64) error {
-	if h.DB != db || h.Generation != p.ID || h.sequence != p.Generation ||
-		h.length != p.Length || h.crc != p.CRC {
-		return partFormat.corrupt("part %d is not the part that its head names", p.ID)
-	}
-	return nil
 }
 
 // readPart reads and checks the part p that a head names in the root fs of database db,
 // as Read does a head. It returns the channels of the part, and an error that wraps
-// place.ErrCorrupt when the part is not the one that the head names.
+// place.ErrCorrupt when the part is missing or not the one that the head names.
 func readPart(fs xfs.FS, db uint64, p part) ([]channel, error) {
 	h, b, err := partFormat.load(fs, PartName(p.ID), p.ID)
 	var bd body
 	if err == nil {
 		bd, err = partFormat.parse(b, h)
-	}
-	if errors.Is(err, ErrIncomplete) {
-		err = errors.Wrap(place.ErrCorrupt, err.Error())
 	}
 	if err != nil {
 		return nil, err
@@ -141,6 +130,19 @@ func readPart(fs xfs.FS, db uint64, p part) ([]channel, error) {
 		return nil, err
 	}
 	return bd.channels, nil
+}
+
+// check returns a corrupt error when h is not the header of p in database db.
+func (p *part) check(h Header, db uint64) error {
+	if h.DB != db || h.Generation != p.ID || h.sequence != p.Generation ||
+		h.length != p.Length || h.crc != p.CRC {
+		return p.mismatch()
+	}
+	return nil
+}
+
+func (p *part) mismatch() error {
+	return partFormat.corrupt("part %d is not the part that its head names", p.ID)
 }
 
 // Only a bare EOF means the file ended. A joined error carries another failure.
@@ -156,8 +158,15 @@ func readFullAt(f xfs.File, b []byte, off uint64) error {
 	return err
 }
 
+// missingPart returns the error of a read of the part id, which a head names and the
+// root lacks.
+func missingPart(id uint64) error {
+	return partFormat.corrupt("part %d is missing", id)
+}
+
 // load reads and checks the file name of the head of generation file, or of the part of
-// identity file, as Read does a head, and returns its header and its bytes.
+// identity file, as Read does a head, and returns its header and its bytes. A part that
+// it cannot open because the file does not exist is missing.
 func (f *format) load(
 	fs xfs.FS,
 	name string,
@@ -165,6 +174,9 @@ func (f *format) load(
 ) (h Header, b []byte, err error) {
 	handle, err := fs.Open(name, os.O_RDONLY)
 	if err != nil {
+		if f.kind == kindPart && errors.Is(err, os.ErrNotExist) {
+			err = missingPart(file)
+		}
 		return Header{}, nil, err
 	}
 	defer func() {
@@ -177,26 +189,37 @@ func (f *format) load(
 		return h, b, err
 	}
 	b = make([]byte, info.Size())
+	if len(b) > 0 {
+		read := func() error { return readFullAt(handle, b, 0) }
+		if err = again(read(), read); err != nil {
+			return h, b, err
+		}
+	}
+	h, err = f.checkFile(handle, b, file)
+	return h, b, err
+}
+
+func (f *format) checkFile(handle xfs.File, b []byte, file uint64) (Header, error) {
 	readRange := func(lo, hi uint64) error {
 		if lo == hi {
 			return nil
 		}
 		return readFullAt(handle, b[lo:hi], lo)
 	}
-	if err = readRange(0, uint64(len(b))); err != nil {
-		return h, b, err
-	}
-	h, err = f.decodeSector(b, file)
+	h, err := f.decodeSector(b, file)
 	if errors.Is(err, place.ErrCorrupt) || errors.Is(err, ErrIncomplete) {
 		if err = readRange(0, min(sectorSize, uint64(len(b)))); err != nil {
-			return h, b, err
+			return Header{}, err
 		}
 		h, err = f.decodeSector(b, file)
 	}
 	if err != nil {
-		return h, b, err
+		return Header{}, err
 	}
-	return h, b, f.checkChunks(b, h, readRange)
+	if err = f.checkChunks(b, h, readRange); err != nil {
+		return Header{}, err
+	}
+	return h, nil
 }
 
 // checkChunks checks the chunk table and each chunk of b, the file of h. It reads a
@@ -246,12 +269,13 @@ func readParts(fs xfs.FS, generation uint64) (set.Set[uint64], error) {
 	return ids, nil
 }
 
-// again returns err, or the result of retry when err is a failed check.
+// again returns nil when err is nil, and else the result of retry. A failed read and a
+// failed check each get one second try, and only the second failure decides.
 func again(err error, retry func() error) error {
-	if errors.Is(err, place.ErrCorrupt) {
+	if err != nil {
 		return retry()
 	}
-	return err
+	return nil
 }
 
 // prepareLog makes the file of the log of generation next in the root fs when it is

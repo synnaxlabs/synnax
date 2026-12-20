@@ -90,7 +90,7 @@ func (s *State) moveClock(
 		return nil, err
 	}
 	start, end := w.claimFrom(first)
-	if released := s.deleting(clock, start, end); released != nil {
+	if released := s.core.deleting(clock, start, end); released != nil {
 		return released, nil
 	}
 	for _, seg := range w.held {

@@ -10,7 +10,6 @@
 package bus_test
 
 import (
-	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -23,9 +22,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -241,49 +242,6 @@ var _ = Describe("Service", func() {
 			})).To(ContainElement(p.Key))
 		})
 
-		It("Should cap the results at the limit", func(ctx SpecContext) {
-			a := createBus(ctx)
-			b := createBus(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apibus.RetrieveRequest{
-					Where: byKeys(a.Key, b.Key),
-					Limit: new(uint32(1)),
-				},
-			))
-			Expect(res.Buses).To(HaveLen(1))
-		})
-
-		It("Should page past the after key", func(ctx SpecContext) {
-			a := createBus(ctx)
-			b := createBus(ctx)
-			grantRetrieve(ctx)
-			authed := testutil.AuthedCtx(ctx, u)
-			req := apibus.RetrieveRequest{
-				Where: byKeys(a.Key, b.Key),
-				Limit: new(uint32(1)),
-			}
-			first := MustSucceed(retrieve(authed, req))
-			Expect(first.Buses).To(HaveLen(1))
-			req.After = &apibus.Cursor{Key: first.Buses[0].Key}
-			second := MustSucceed(retrieve(authed, req))
-			Expect(second.Buses).To(HaveLen(1))
-			Expect(second.Buses[0].Key).ToNot(Equal(first.Buses[0].Key))
-		})
-
-		It("Should reject a search that resumes after a key", func(ctx SpecContext) {
-			p := createBus(ctx)
-			grantRetrieve(ctx)
-			Expect(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apibus.RetrieveRequest{
-					SearchTerm: p.Name,
-					After:      &apibus.Cursor{Key: p.Key},
-				},
-			)).Error().To(MatchError(validate.ErrValidation))
-		})
-
 		It("Should return a path error for a malformed where", func(ctx SpecContext) {
 			grantRetrieve(ctx)
 			Expect(retrieve(testutil.AuthedCtx(ctx, u), apibus.RetrieveRequest{
@@ -293,16 +251,6 @@ var _ = Describe("Service", func() {
 				MatchError(ContainSubstring("where.name.regex: error parsing regexp")),
 				MatchError(validate.ErrValidation),
 			))
-		})
-
-		It("Should return no buses for a zero limit", func(ctx SpecContext) {
-			createBus(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apibus.RetrieveRequest{Limit: new(uint32(0))},
-			))
-			Expect(res.Buses).To(BeEmpty())
 		})
 
 		It("Should return no buses for a missing key", func(ctx SpecContext) {
@@ -328,103 +276,69 @@ var _ = Describe("Service", func() {
 			Expect(res.Buses[0].Status.Message).To(Equal("Waiting for the Driver"))
 		})
 
-		It("Should leave out the buses the subject cannot retrieve", func(
+		It("Should attach a closed status when a client set one with no details", func(
 			ctx SpecContext,
 		) {
 			p := createBus(ctx)
+			grantRetrieve(ctx)
+			owner := p.ResourceID()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Status.NewWriter(tx).Set(ctx, &status.Status[any]{
+					Owner:   &owner,
+					Variant: status.VariantWarning,
+					Message: "Wiring under repair",
+					Time:    telem.Now(),
+				})
+			})).To(Succeed())
 			res := MustSucceed(retrieve(
 				testutil.AuthedCtx(ctx, u),
 				apibus.RetrieveRequest{
-					Where: &bus.Where{Name: &filter.String{Eq: &p.Name}},
+					Where:         &bus.Where{Key: &filter.Set[bus.Key]{Eq: &p.Key}},
+					IncludeStatus: true,
 				},
 			))
-			Expect(res.Buses).To(BeEmpty())
+			Expect(res.Buses).To(HaveLen(1))
+			Expect(res.Buses[0].Status.Message).To(Equal("Wiring under repair"))
+			Expect(res.Buses[0].Status.Details.State).To(Equal(bus.StateClosed))
 		})
 
-		Describe("Order", func() {
-			var (
-				prefix string
-				byName []bus.Key
-			)
-			BeforeEach(func(ctx SpecContext) {
-				prefix = uuid.New().String()
-				byName = testutil.CreateNameOrder(prefix, func(name string) bus.Key {
-					return createBus(
-						ctx,
-						func(p *bus.Bus) { p.Name = name },
-					).Key
-				})
-				grantRetrieve(ctx)
-			})
-			page := func(ctx SpecContext, order apibus.Order) []bus.Key {
-				GinkgoHelper()
-				var (
-					keys  []bus.Key
-					after *apibus.Cursor
-				)
-				for {
-					res := MustSucceed(retrieve(
-						testutil.AuthedCtx(ctx, u),
-						apibus.RetrieveRequest{
-							Where: &bus.Where{Name: &filter.String{
-								In: testutil.OrderNames(prefix),
-							}},
-							Order: &order,
-							After: after,
-							Limit: new(uint32(1)),
-						},
-					))
-					if len(res.Buses) == 0 {
-						return keys
-					}
-					last := res.Buses[len(res.Buses)-1]
-					keys = append(keys, last.Key)
-					after = &apibus.Cursor{Key: last.Key, Name: &last.Name}
-				}
-			}
-
-			It("Should page by name, ignoring case", func(ctx SpecContext) {
-				order := apibus.Order{Field: apibus.OrderFieldName}
-				Expect(page(ctx, order)).To(Equal(byName))
-			})
-
-			It("Should page by name in descending order", func(ctx SpecContext) {
-				order := apibus.Order{Field: apibus.OrderFieldName, Descending: true}
-				desc := slices.Clone(byName)
-				slices.Reverse(desc)
-				Expect(page(ctx, order)).To(Equal(desc))
-			})
-
-			DescribeTable("Should reject a request",
-				func(ctx SpecContext, req apibus.RetrieveRequest, message string) {
-					Expect(retrieve(testutil.AuthedCtx(ctx, u), req)).Error().
-						To(SatisfyAll(
-							BeAssignableToTypeOf(validate.PathError{}),
-							MatchError(message),
-						))
+		testutil.DescribeRetrieve(func() testutil.NameOrder[bus.Key] {
+			return testutil.NameOrder[bus.Key]{
+				Create: func(ctx SpecContext, name string) bus.Key {
+					return createBus(ctx, func(p *bus.Bus) { p.Name = name }).Key
 				},
-				Entry(
-					"that resumes an order without the order's value",
-					apibus.RetrieveRequest{
-						Order: &apibus.Order{Field: apibus.OrderFieldName},
-						After: &apibus.Cursor{Key: uuid.New()},
-					},
-					"after.name: is required to resume an order by name: validation error",
-				),
-				Entry(
-					"that sorts a search",
-					apibus.RetrieveRequest{
-						SearchTerm: "Engine",
-						Order:      &apibus.Order{Field: apibus.OrderFieldName},
-					},
-					"order: a search sorts by relevance: validation error",
-				),
-				Entry(
-					"that sorts by an unknown field",
-					apibus.RetrieveRequest{Order: &apibus.Order{Field: "color"}},
-					`order.field: "color" is not a field to sort by: validation error`,
-				),
-			)
+				Grant: grantRetrieve,
+				Retrieve: func(
+					ctx SpecContext,
+					q testutil.OrderQuery[bus.Key],
+				) ([]testutil.Named[bus.Key], error) {
+					req := apibus.RetrieveRequest{
+						SearchTerm: q.SearchTerm,
+						Limit:      q.Limit,
+					}
+					if q.Names != nil {
+						req.Where = &bus.Where{Name: &filter.String{In: q.Names}}
+					}
+					if q.Field != "" {
+						req.Order = &apibus.Order{
+							Field:      apibus.OrderField(q.Field),
+							Descending: q.Descending,
+						}
+					}
+					if q.After != nil {
+						req.After = &apibus.Cursor{Key: *q.After, Name: q.AfterName}
+					}
+					res, err := retrieve(testutil.AuthedCtx(ctx, u), req)
+					if err != nil {
+						return nil, err
+					}
+					named := make([]testutil.Named[bus.Key], len(res.Buses))
+					for i, e := range res.Buses {
+						named[i] = testutil.Named[bus.Key]{Key: e.Key, Name: e.Name}
+					}
+					return named, nil
+				},
+			}
 		})
 	})
 

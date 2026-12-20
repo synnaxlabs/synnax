@@ -188,7 +188,7 @@ var _ = Describe("Record", func() {
 			&replace,
 			&log.Drop{Key: 8},
 			&log.Restart{},
-			&log.Check{Segment: 12},
+			&log.Check{Segment: 12, Key: 4, At: -3},
 			&log.Intent{Key: 8},
 			&log.Intent{Key: 8, Cleared: true},
 			&log.Kept{Segment: 13},
@@ -203,7 +203,7 @@ var _ = Describe("Record", func() {
 			replace,
 			log.Drop{Key: 8},
 			log.Restart{},
-			log.Check{Segment: 12},
+			log.Check{Segment: 12, Key: 4, At: -3},
 			log.Intent{Key: 8},
 			log.Intent{Key: 8, Cleared: true},
 			log.Kept{Segment: 13},
@@ -308,8 +308,8 @@ var _ = Describe("Record", func() {
 		),
 		Entry(
 			"check",
-			&log.Check{Segment: 12},
-			concat([]byte{9, 0, 0, 0}, le32(8), le64(12)),
+			&log.Check{Segment: 12, Key: 4, At: 7},
+			concat([]byte{9, 0, 0, 0}, le32(24), le64(12), le32(4, 0), le64(7)),
 		),
 		Entry(
 			"kept",
@@ -399,7 +399,7 @@ var _ = Describe("Record", func() {
 		}),
 		Entry("drop", &log.Drop{Key: 8}, &log.Drop{Key: 9}),
 		Entry("restart", &log.Restart{}, &log.Restart{}),
-		Entry("check", &log.Check{Segment: 12}, &log.Check{Segment: 13}),
+		Entry("check", &log.Check{Segment: 12, Key: 4}, &log.Check{Segment: 13}),
 		Entry("intent", &log.Intent{Key: 8}, &log.Intent{Key: 9, Cleared: true}),
 		Entry("kept", &log.Kept{Segment: 13}, &log.Kept{Segment: 14}),
 	)
@@ -453,6 +453,20 @@ var _ = Describe("Record", func() {
 		e.Prepend(&o)
 		Expect(decodeAll(e.Bytes())).To(Equal([]any{log.Drop{Key: 3}}))
 	})
+	DescribeTable(
+		"Should fit Tombstones in an entry limit only up to the most of the limit",
+		func(limit int64, extra int, fits bool) {
+			var e log.Entry
+			for range log.Tombstones(limit) + extra {
+				e.Add(&log.Tombstone{Left: new(log.Cut), Right: new(log.Cut)})
+			}
+			Expect(int64(len(e.Bytes())) <= limit).To(Equal(fits))
+		},
+		Entry("at the most of the smallest log file",
+			log.EntryLimitAt(log.MinDeleteReserve), 0, true),
+		Entry("past the most of the smallest log file",
+			log.EntryLimitAt(log.MinDeleteReserve), 1, false),
+	)
 
 	DescribeTable(
 		"Should fit a Create and a Replace in an entry limit only up to the most "+

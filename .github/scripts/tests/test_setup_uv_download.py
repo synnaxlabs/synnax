@@ -10,7 +10,6 @@
 import gzip
 import hashlib
 import io
-import os
 import re
 import shutil
 import subprocess
@@ -18,6 +17,7 @@ import tarfile
 from pathlib import Path
 
 import pytest
+from scripts_common import stub_env
 
 SCRIPT = Path(__file__).resolve().parents[2] / "actions" / "setup-uv" / "download.sh"
 _match = re.search(r"^version=(\S+)$", SCRIPT.read_text(), re.MULTILINE)
@@ -78,16 +78,15 @@ class Harness:
         self.output.touch()
         self.curl_log = path / "curl.log"
         self.dir = self.cache / "uv" / VERSION / "x86_64"
-        self.env = {
-            **os.environ,
-            "PATH": f"{bin_dir}:{os.environ['PATH']}",
-            "SERVE_DIR": str(self.serve_dir),
-            "CURL_LOG": str(self.curl_log),
-            "RUNNER_ARCH": "X64",
-            "RUNNER_OS": "Linux",
-            "RUNNER_TOOL_CACHE": str(self.cache),
-            "GITHUB_OUTPUT": str(self.output),
-        }
+        self.env = stub_env(
+            bin_dir,
+            SERVE_DIR=str(self.serve_dir),
+            CURL_LOG=str(self.curl_log),
+            RUNNER_ARCH="X64",
+            RUNNER_OS="Linux",
+            RUNNER_TOOL_CACHE=str(self.cache),
+            GITHUB_OUTPUT=str(self.output),
+        )
 
     def serve(self, host: str, data: bytes | None = None) -> None:
         directory = self.serve_dir / host

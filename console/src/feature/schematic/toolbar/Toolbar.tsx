@@ -19,7 +19,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Panel as PlutoPanel, Schematic } from "@synnaxlabs/pluto";
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 
 import { Symbol } from "@/feature/schematic/symbol";
 import { Control } from "@/feature/schematic/toolbar/Control";
@@ -28,7 +28,11 @@ import {
   useChangeableSymbols,
   useSymbolName,
 } from "@/feature/schematic/toolbar/selection";
-import { Symbols, type SymbolsChangeProps } from "@/feature/schematic/toolbar/Symbols";
+import {
+  Symbols,
+  type SymbolsChangeProps,
+  SymbolSearch,
+} from "@/feature/schematic/toolbar/Symbols";
 import { useConfirmChange } from "@/feature/schematic/toolbar/useConfirmChange";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
@@ -165,6 +169,10 @@ const Internal = (): ReactElement => {
   const confirmChange = useConfirmChange();
   const openEditor = Symbol.Edit.useModal();
   const handleError = Status.useErrorHandler();
+  const [symbolSearch, setSymbolSearch] = useState("");
+  const searchShown = isCurrentlyEditable && activeTab === "symbols";
+  // The search starts empty each time the Symbols tab shows.
+  if (!searchShown && symbolSearch !== "") setSymbolSearch("");
   const setChanging = (changing: boolean) =>
     dispatch(Session.Schematic.setChanging({ key, changing }));
   const singleSelectedConfig = Schematic.useElementConfig({
@@ -204,7 +212,11 @@ const Internal = (): ReactElement => {
     <Base.Content>
       <Tabs.Frame value={activeTab} onChange={handleTabSelect} grow>
         <Base.Header>
-          <Flex.Box x align="center">
+          <Flex.Box
+            x
+            align="center"
+            className={CSS.BE("schematic", "toolbar", "title")}
+          >
             <Breadcrumb.Breadcrumb level="h5">
               <Base.TitleSegment>
                 <Icon.Schematic />
@@ -216,6 +228,9 @@ const Internal = (): ReactElement => {
                 </Breadcrumb.Segment>
               )}
             </Breadcrumb.Breadcrumb>
+            {searchShown && (
+              <SymbolSearch value={symbolSearch} onChange={setSymbolSearch} />
+            )}
             {isCurrentlyEditable && changeable.size > 0 && (
               <SymbolSummary
                 name={current.name}
@@ -254,7 +269,11 @@ const Internal = (): ReactElement => {
           <>
             <Tabs.Content itemKey="symbols">
               <Errors.SuspenseBoundary>
-                <Symbols change={change} />
+                <Symbols
+                  change={change}
+                  searchTerm={symbolSearch}
+                  onSearchTermChange={setSymbolSearch}
+                />
               </Errors.SuspenseBoundary>
             </Tabs.Content>
             <Tabs.Content itemKey="properties">

@@ -37,9 +37,10 @@ command from a command channel, a fixed value, or its
 - **Commands** -> request 1 holds the first new command of each channel of the message,
   request 2 holds the second, and so on, in order. So commands to two fields in one
   write go in one request. A field with no new command sends the last command of its
-  channel.
+  channel, but never one that the task dropped.
 - **First commands** -> the endpoint sends nothing until each field with a channel and
-  no default has a command.
+  no default has a command. If the task drops the first message, it drops each command
+  in it, and these fields wait for a new command again.
 - **Dropped commands** -> the task drops a command that its field cannot hold, such as
   NaN in a JSON number or a value with no
   [word](/reference/hardware/icds/reference#words), and shows a warning.
@@ -317,15 +318,21 @@ accepts the command.
 
 The device did not accept a command within 10 s of its first failure, so the task
 stopped sending it. Or the device may have run a command of an endpoint that is not
-idempotent, so the task did not send it again. The description shows the endpoint and
-the last error. The task keeps running.
+idempotent, so the task did not send it again. When commands to several fields of one
+message wait, the 10 s start at the first failure of the oldest one. The description
+shows the endpoint, the last error, and the channels of the dropped commands. The task
+keeps running.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Make sure that the server is running and that the Driver can reach it. Check whether the
-device ran the command, then send it again if it did not. The warning clears when the
-endpoint accepts a later command.
+Make sure that the server is running and that the Driver can reach it. Then check the
+state of the device and whether it ran the command, and send the command again if it did
+not. If only the answer was lost, the device took the command. Until you send it again,
+a message with a new command of another field sends the earlier command of this field. A
+field with no earlier command sends its default, or the message waits for a new command
+of the field. The warning clears when the endpoint accepts a new command of each channel
+that the task dropped.
 
 </Problem.Fix>
 </Problem.Item>
