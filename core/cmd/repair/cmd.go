@@ -273,10 +273,10 @@ func list(w io.Writer, rep cesium.Report) error {
 			return []any{r.Key, r.Segment, r.Samples, int64(r.Bytes), r.TimeRange}
 		})
 	t.addLeft(rep)
-	t.add("Files to set aside", "CHANNEL\tSEGMENT\tBYTES\tREASON",
+	t.add("Files to set aside", "CHANNEL\tFILE\tBYTES\tREASON",
 		len(rep.Unrecovered), func(i int) []any {
 			f := rep.Unrecovered[i]
-			return []any{f.Key, f.Segment, int64(f.Bytes), f.Reason}
+			return []any{f.Key, f.Filename(), int64(f.Bytes), f.Reason}
 		})
 	t.add("Old files left in place without a segment", "FILE", len(rep.Unnamed),
 		func(i int) []any { return []any{rep.Unnamed[i]} })

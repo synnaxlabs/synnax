@@ -282,7 +282,7 @@ func (rp *repairer) giveWay(
 		case !covered(old, newer):
 			if err = rp.setAside(
 				key,
-				old.ID,
+				old,
 				dataFileName(
 					key,
 					newer.ID,

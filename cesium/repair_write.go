@@ -200,6 +200,9 @@ func (rp *repairer) setAsideDamaged() error {
 func (rp *repairer) setAsideFiles() error {
 	dirs := set.New[ChannelKey]()
 	for i, f := range rp.rep.Unrecovered {
+		if f.file != 0 {
+			continue
+		}
 		if rp.aside.Contains(f.Segment) {
 			rp.rep.Unrecovered[i].Name = segmentName(f.Key, f.Segment) +
 				unrecoveredSuffix

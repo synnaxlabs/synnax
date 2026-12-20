@@ -158,18 +158,26 @@ func (r RepairExtent) Filename() string {
 	return dataFileName(r.Key, r.Segment, r.file)
 }
 
-// RepairFile is a segment file that a repair lists.
+// RepairFile is a segment file that a repair lists, or a version 0 segment in an old
+// data file, which other segments share.
 type RepairFile struct {
-	// Key is the key of the directory of the file, and Segment the identity in its
-	// name.
+	// Key is the key of the directory of the file, and Segment the identity of the
+	// segment.
 	Key     ChannelKey
 	Segment uint64
-	// Bytes is the size of the file.
+	file    uint16
+	// Bytes is the size of the file, or the committed length of a version 0 segment.
 	Bytes telem.Size
 	// Reason says why the repair lists the file.
 	Reason string
-	// Name is the name of the file after a committed repair, or empty.
+	// Name is the name of the file after a committed repair, or empty, as for an old
+	// data file, which stays in place.
 	Name string
+}
+
+// Filename returns the name of the file of f in the root before the repair.
+func (f RepairFile) Filename() string {
+	return dataFileName(f.Key, f.Segment, f.file)
 }
 
 // RepairSegment is a segment that a repair lists.
