@@ -29,7 +29,7 @@ export const Symbol = ({
       onLabelChange={(text) =>
         Label.writeText(label, text, { onChange: onConfigChange, onNameChange })
       }
-      label={Label.drawnText(label, name)}
+      label={label.text || name}
       level={label.level}
       orientation={orientation}
       fillColor={resolve(fillColor)}

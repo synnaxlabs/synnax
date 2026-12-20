@@ -2204,6 +2204,30 @@ describe("Schematic toolbar Properties", () => {
         .toMatchObject([{ hidden: true }, { hidden: true }]);
     });
 
+    it("hides the label of a symbol but not the face of a button", async () => {
+      const { key } = await renderProperties({
+        nodeKeys: ["n1", "n2"],
+        createConfig: (key) =>
+          PSchematic.Node.createConfig({ variant: key === "n1" ? "button" : "tank" }),
+      });
+      await openTab("Label");
+      fireEvent.click(getSwitch("Show"));
+      await expect
+        .poll(async () => (await retrieveConfig(key, "n2")).label)
+        .toMatchObject({ hidden: true });
+      expect((await retrieveConfig(key, "n1")).label).toMatchObject({ hidden: false });
+    });
+
+    it("has no Show for buttons alone", async () => {
+      await renderProperties({
+        nodeKeys: ["n1", "n2"],
+        createConfig: () => PSchematic.Node.createConfig({ variant: "button" }),
+      });
+      await openTab("Label");
+      await screen.findByText("Wrap width");
+      expect(screen.queryByText("Show")).toBeNull();
+    });
+
     it("applies label wrap width to every selected symbol", async () => {
       const { key, result } = await renderProperties({ nodeKeys: ["n1", "n2"] });
       await openTab("Label");

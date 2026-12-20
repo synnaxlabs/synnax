@@ -50,6 +50,15 @@ describe("OffPageReferenceForm", () => {
     expect(getByText("Click mode")).toBeDefined();
   });
 
+  it("should not offer to hide the label, which is the face of the reference", () => {
+    const { queryByText } = render(
+      <FormWrapper>
+        <OffPageReference.spec.Form />
+      </FormWrapper>,
+    );
+    expect(queryByText("Show")).toBeNull();
+  });
+
   it("should render single and double click mode buttons", () => {
     const { getByText } = render(
       <FormWrapper>

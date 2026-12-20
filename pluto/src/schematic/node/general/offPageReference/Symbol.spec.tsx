@@ -116,23 +116,31 @@ describe("Primitive.OffPageReference", () => {
 });
 
 describe("Symbol", () => {
-  const renderSymbol = (page?: schematic.Page) =>
+  const renderSymbol = (
+    page?: schematic.Page,
+    label: Partial<schematic.LabelConfig> = { text: "Ref" },
+  ) =>
     render(
       <ThemeWrapper>
         <OffPageReference.spec.Node
           nodeKey="n1"
           selected={false}
-          name=""
+          name="Page 2"
           onNameChange={vi.fn()}
           onConfigChange={vi.fn()}
           config={schematic.offPageReferenceNodeConfigZ.parse({
             variant: "off_page_reference",
-            label: { text: "Ref" },
+            label,
             page,
           })}
         />
       </ThemeWrapper>,
     );
+
+  it("should draw its name, also when the label is hidden", () => {
+    const { getByText } = renderSymbol(undefined, { hidden: true });
+    expect(getByText("Page 2")).toBeDefined();
+  });
 
   it("should render linked with the page type's icon for a typed page", () => {
     const { container } = renderSymbol({ type: "lineplot", key: "abc" });

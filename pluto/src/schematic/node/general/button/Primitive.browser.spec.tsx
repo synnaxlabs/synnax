@@ -20,12 +20,13 @@ const TWO_LINES = "LAUNCH\nPUMP VC";
 
 const renderButton = async (
   label: Partial<schematic.LabelConfig>,
+  name: string = "",
 ): Promise<HTMLElement> => {
   const { container } = await renderThemed(
     <ReactFlowProvider>
       <Button.spec.Node
         nodeKey="b"
-        name=""
+        name={name}
         selected={false}
         config={schematic.buttonNodeConfigZ.parse({ variant: "button", label })}
         onNameChange={() => {}}
@@ -46,6 +47,20 @@ const lineRects = (el: HTMLElement): DOMRect[] => {
 
 const lineCount = (el: HTMLElement): number =>
   new Set(lineRects(el).map((r) => Math.round(r.top))).size;
+
+describe("button symbol text", () => {
+  it("should draw its name when the label has no text", async () => {
+    expect((await renderButton({}, "Start")).textContent).toBe("Start");
+  });
+
+  it("should draw its own text in place of its name", async () => {
+    expect((await renderButton({ text: "GO" }, "Start")).textContent).toBe("GO");
+  });
+
+  it("should keep its text when the label is hidden", async () => {
+    expect((await renderButton({ hidden: true }, "Start")).textContent).toBe("Start");
+  });
+});
 
 describe("button symbol layout", () => {
   it("should wrap a long label at the default wrap width", async () => {

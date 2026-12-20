@@ -728,7 +728,8 @@
 - Each symbol, line, and group has one name. The layers panel, the header of Properties,
   the confirms, and a new line plot all use it.
 - A label draws the name, unless it has its own text. Show hides a label and keeps the
-  name.
+  name. A button and an off-page reference have no Show, since the label is their face,
+  and a blank button can still send a command.
 - The Label section starts with Name, Text, and Show. An empty Text shows the name in
   gray, since that is what the label draws. Rejected: a Name field above the tabs, which
   takes a quarter of the panel.

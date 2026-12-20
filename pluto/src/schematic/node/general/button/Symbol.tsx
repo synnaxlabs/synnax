@@ -15,7 +15,6 @@ import { Color } from "@/color";
 import { Control } from "@/schematic/node/common/control";
 import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
-import { Label } from "@/schematic/node/common/label";
 import { Telem } from "@/schematic/node/common/telem";
 import { Primitive } from "@/schematic/node/general/button/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
@@ -61,7 +60,7 @@ export const Symbol = ({
       {deleted && <Deleted.Item />}
       <Primitive.Button
         label={label}
-        text={Label.drawnText(label, name)}
+        text={label.text || name}
         mode={mode}
         onClick={onClick}
         onMouseDown={onMouseDown}

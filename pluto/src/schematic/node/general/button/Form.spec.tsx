@@ -85,6 +85,12 @@ describe("ButtonForm label", () => {
       createSynnaxWrapper({ client: null }),
     );
 
+  it("should not offer to hide the label, which is the face of the button", () => {
+    const { getByText, queryByText } = renderLabelTab();
+    expect(getByText("Name")).toBeDefined();
+    expect(queryByText("Show")).toBeNull();
+  });
+
   it("should keep a newline in the label", async () => {
     const { container, value } = renderLabelTab();
     const field = container.querySelector("textarea");

@@ -89,7 +89,7 @@ export const Form = ({ path, omit = [], multiline }: FormProps): ReactElement =>
   <Flex.Box x align="stretch">
     <NameField />
     <TextField path={path.text} multiline={multiline} />
-    <ShowField path={path.hidden} />
+    {!omit.includes("hidden") && <ShowField path={path.hidden} />}
     {!omit.includes("maxInlineSize") && <WrapWidthField path={path.maxInlineSize} />}
     <Base.Field
       visible={!omit.includes("level")}
