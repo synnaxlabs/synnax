@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
@@ -27,6 +28,10 @@ import (
 
 var _ = Describe("Check: a crash while a call of a read holds a deleted key", func() {
 	dir := strconv.Itoa(int(breakData))
+	breakTypes := testutil.Types(
+		testutil.Channel{Key: breakIdx, IsIndex: true, DataType: telem.TimestampT},
+		testutil.Channel{Key: breakData, Index: breakIdx, DataType: telem.Int64T},
+	)
 	keysOf := func(db *cesium.DB) []cesium.ChannelKey {
 		GinkgoHelper()
 		stored := MustSucceed(db.Keys())
@@ -42,6 +47,7 @@ var _ = Describe("Check: a crash while a call of a read holds a deleted key", fu
 			Channels: []cesium.ChannelKey{breakIdx},
 			Clock:    breakIdx,
 			Start:    s * telem.SecondTS,
+			Types:    breakTypes,
 		}))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(
 			[]cesium.ChannelKey{breakIdx},
@@ -66,11 +72,6 @@ var _ = Describe("Check: a crash while a call of a read holds a deleted key", fu
 		disk := MustSucceed(fault.New(fault.Config{}))
 		db := open(ctx, disk)
 		stop := StartRun(db.Run)
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: breakIdx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: breakData, Index: breakIdx, DataType: telem.Int64T},
-		)).To(Succeed())
 		breakWrite(ctx, db, 10, 11, 12)
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
@@ -119,12 +120,18 @@ var _ = Describe("Check: a crash while a call of a read holds a deleted key", fu
 		Eventually(func() []cesium.ChannelKey { return keysOf(re) }).
 			Should(Equal([]cesium.ChannelKey{breakIdx}))
 		Eventually(image.Exists).WithArguments(dir).Should(BeFalse())
-		Eventually(re.CreateChannel).
-			WithArguments(
-				ctx,
-				cesium.Channel{Key: breakData, Index: breakIdx, DataType: telem.Int64T},
-			).
-			Should(Succeed())
+		Eventually(func() error {
+			w, err := re.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{breakIdx, breakData},
+				Clock:    breakIdx,
+				Start:    100 * telem.SecondTS,
+				Types:    breakTypes,
+			})
+			if err != nil {
+				return err
+			}
+			return w.Close(ctx)
+		}).Should(Succeed())
 		fr := MustSucceed(re.Read(ctx, telem.TimeRangeMax, breakData))
 		Expect(fr.Get(breakData).Len()).To(BeZero())
 		mu.Lock()

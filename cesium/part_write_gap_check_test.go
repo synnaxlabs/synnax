@@ -50,6 +50,7 @@ func partGapWrite(ctx context.Context, db *cesium.DB, start int) error {
 		Channels: keys,
 		Clock:    partDelIndex,
 		Start:    telem.TimeStamp(start) * telem.SecondTS,
+		Types:    partDelTypes,
 	})
 	if err != nil {
 		return err

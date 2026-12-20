@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -82,11 +83,6 @@ func newScanCase(ctx context.Context) *scanCase {
 		reads:   c.reads,
 	}
 	c.db = mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog(), cesium.WithReadsChecked())
-	Expect(c.db.CreateChannel(
-		ctx,
-		cesium.Channel{Key: c.idx, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: c.data, Index: c.idx, DataType: telem.Int64T},
-	)).To(Succeed())
 	return c
 }
 
@@ -104,6 +100,10 @@ func (c *scanCase) session(ctx context.Context, from, to int) {
 		Channels: keys,
 		Clock:    c.idx,
 		Start:    c.stamp(from * per),
+		Types: testutil.Types(
+			testutil.Channel{Key: c.idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: c.data, Index: c.idx, DataType: telem.Int64T},
+		),
 	}))
 	for d := from; d < to; d++ {
 		stamps := make([]telem.TimeStamp, per)
