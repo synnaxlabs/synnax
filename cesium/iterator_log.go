@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/telem"
+	"go.uber.org/zap"
 )
 
 // logView holds the Channels of a home clock, of the keys of a read on it, and of every
@@ -33,7 +34,10 @@ import (
 // for the rest of the call, and so does every key once a load drops a clock or cuts its
 // stamps, since the keys take their stamps from the clocks. The cover of the engine
 // keeps the segments of a kept Channel until the call ends and parks the view, so a
-// read holds no file between its calls.
+// read holds no file between its calls. A park keeps the Channels of a view that holds
+// one load with no frozen or failed key, and the next call takes them back when it
+// registers the count of that load again: the state published nothing since, so a load
+// would give the same Channels, and the count keeps every file that they name.
 //
 // Of a key that parts hold, a load reads only the records that the read can reach:
 // those in the bounds for a data key, and for a clock also those back to the start of a
@@ -46,13 +50,18 @@ type logView struct {
 	// extra, and chs their Channels. next is the array that the next load fills. live
 	// counts the keys that do not keep their last Channel, whose Channels came from the
 	// load of cur.
-	keys   []ChannelKey
-	chs    []viewKey
+	keys []ChannelKey
+	chs  []viewKey
+	// want counts the data keys that the open of the read has yet to add, until grow.
+	want   int
 	next   []*state.Channel
 	live   int
 	cur    uint64
 	loaded bool
 	fresh  bool
+	// kept is true from a park that kept the Channels of the load of cur until the next
+	// load takes them back or drops them, or new bounds drop them.
+	kept bool
 	// bounds are the bounds of the data cursors, and reach the stamps that the clocks
 	// must hold: the bounds, and from the start of each range of a data key that a load
 	// found at their start. It shrinks only with new bounds, since a cursor can hold an
@@ -122,6 +131,17 @@ func (v *logView) init(e *engine, ins alamos.Instrumentation, clock ChannelKey) 
 	v.add(clock)
 }
 
+// grow sizes the keys of v for the want data keys that the open of the read adds, so
+// the open grows them once.
+func (v *logView) grow() {
+	n := len(v.keys) + v.want
+	v.keys = slices.Grow(v.keys, v.want)
+	v.chs = slices.Grow(v.chs, v.want)
+	v.next = slices.Grow(v.next, n)
+	v.cursors = slices.Grow(v.cursors, v.want)
+	v.want = 0
+}
+
 // add adds key to the keys of v, and returns its index. A data key must come before the
 // first load, since the clocks that a load adds follow the data keys.
 func (v *logView) add(key ChannelKey) int {
@@ -141,6 +161,9 @@ func (v *logView) isClock(i int) bool {
 func (v *logView) bound(bounds telem.TimeRange) {
 	if bounds = bounds.MakeValid(); bounds == v.bounds {
 		return
+	}
+	if v.kept {
+		v.unkeep()
 	}
 	v.bounds, v.reach = bounds, bounds
 	if slices.ContainsFunc(v.chs, func(k viewKey) bool { return k.win != nil }) {
@@ -171,6 +194,9 @@ func (v *logView) load() {
 	}
 	v.moved = false
 	count := v.e.register()
+	if v.takeKept(count) {
+		return
+	}
 	original := len(v.keys)
 	for {
 		v.next = slices.Grow(v.next[:0], len(v.keys))[:len(v.keys)]
@@ -210,6 +236,37 @@ func (v *logView) load() {
 		v.release(v.cur, previous)
 	}
 	v.cur, v.loaded = count, true
+}
+
+// takeKept takes back the load that the last park kept when count, which the load
+// registered, is its count, and reports whether it did. The count only grows, and a
+// load returns a count at or past the one it registered, so an equal count means that
+// the load of cur returned cur and the state published nothing since. Otherwise it
+// drops the kept load.
+func (v *logView) takeKept(count uint64) bool {
+	if !v.kept {
+		return false
+	}
+	if count != v.cur {
+		v.unkeep()
+		return false
+	}
+	v.kept, v.loaded = false, true
+	v.use(count, v.live)
+	v.ins.L.Debug("a read takes back the load of its last call")
+	return true
+}
+
+// unkeep drops the Channels that the last park kept. Each key keeps its Window, which
+// the next load keeps while it serves the Channel of the key.
+func (v *logView) unkeep() {
+	v.kept, v.live = false, len(v.keys)
+	for i, k := range v.chs {
+		if k.frozen || k.fault != nil || k.ch == nil {
+			k.win = nil
+		}
+		v.chs[i] = viewKey{win: k.win}
+	}
 }
 
 // The retained and parted stamps together bound the gaps between consecutive samples.
@@ -313,6 +370,10 @@ func (v *logView) window(i int, tr telem.TimeRange) {
 			k.win, k.fault = nil, err
 			return
 		}
+		v.ins.L.Debug(
+			"a read loads the part window of a key",
+			zap.Uint32("key", v.keys[i]),
+		)
 		k.win = w
 	}
 	if invariants.Enabled {
@@ -525,17 +586,25 @@ func (v *logView) reset() { v.fresh = false }
 
 // close drops c, a data cursor of v. The close of the last parks v.
 func (v *logView) close(c *logCursor) {
-	i, last := slices.Index(v.cursors, c), len(v.cursors)-1
-	v.cursors[i], v.cursors[last] = v.cursors[last], nil
+	i, last := c.slot, len(v.cursors)-1
+	if invariants.Enabled && v.cursors[i] != c {
+		panic("cesium: the close of a pointer log cursor found another in its slot")
+	}
+	v.cursors[i] = v.cursors[last]
+	v.cursors[i].slot = i
+	v.cursors[last] = nil
 	if v.cursors = v.cursors[:last]; last == 0 {
 		v.park()
 	}
 }
 
 // park ends a call of the read. It releases every load of v, frozen keys included, and
-// drops the place of each data cursor, so the read holds no count until its next call.
-// The next seek loads v anew, and each cursor finds its place again by stamp.
+// the use of each data cursor, so the read holds no count until its next call. When
+// keeps reports true, it keeps the Channels of v for the next call, as the type says,
+// and otherwise the next call loads v anew. A cursor keeps its place while its key
+// loads the same Channel, and finds it again by stamp otherwise.
 func (v *logView) park() {
+	keep := v.keeps()
 	for _, l := range v.loads {
 		v.e.unregister(l.count)
 	}
@@ -544,9 +613,20 @@ func (v *logView) park() {
 	for _, c := range v.cursors {
 		c.drop()
 	}
-	v.fresh, v.loaded, v.live = false, false, len(v.keys)
-	v.moved = false
-	clear(v.chs)
+	v.fresh, v.loaded, v.moved = false, false, false
+	if v.kept = keep; !keep {
+		v.unkeep()
+	}
+}
+
+// keeps reports whether a park may keep the Channels of v: v holds one load, that of
+// cur, under the bounds of that load, and no key of v is frozen or failed.
+func (v *logView) keeps() bool {
+	if !v.loaded || v.moved || len(v.loads) != 1 || v.loads[0].count != v.cur ||
+		v.live != len(v.keys) {
+		return false
+	}
+	return !slices.ContainsFunc(v.chs, func(k viewKey) bool { return k.fault != nil })
 }
 
 // logSource opens the cursors of key nth of view on the pointer log layout, for one
@@ -569,6 +649,7 @@ func (s *logSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
 	}
 	*c = logCursor{src: s}
 	if !s.clock {
+		c.slot = len(s.view.cursors)
 		s.view.cursors = append(s.view.cursors, c)
 	}
 	return domain.NewCursor(c, cfg.Bounds)
@@ -577,7 +658,9 @@ func (s *logSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
 // logCursor moves over the pointers of one key in time order. Each seek loads the
 // visible Channel of the key, which never changes once the state publishes it.
 type logCursor struct {
-	src    *logSource
+	src *logSource
+	// slot is the index of a data cursor in the cursors of its view.
+	slot   int
 	bounds telem.TimeRange
 	// ch is the Channel that the last seek took from the view, or nil when it has none,
 	// and win the Window of the parts that hold the key, or nil when none does.
@@ -598,8 +681,9 @@ type logCursor struct {
 	cur state.Range
 	// parked is true from a park of the view that found c valid until its next seek.
 	// The seek reads cur only to set seeked, since the next call places c again by
-	// stamp.
-	parked bool
+	// stamp. kept is true from that park until the first Valid, Next, or Prev of the
+	// next call, which gives c its place back when its key loads the same Channel.
+	parked, kept bool
 	// rd is the segment reader that c lends to each of its range readers, so the block
 	// that one range reader holds stays held for the next. It is nil until the first
 	// checked OpenReader, and resets at Close. open counts the range readers that hold
@@ -627,11 +711,29 @@ func (c *logCursor) live() {
 	}
 }
 
-// drop drops the place of c and its use of the view, which a park of the view released.
-// The cursor is not valid until its next seek.
+// drop drops the use of the view of c, which a park of the view released. The cursor
+// is not valid until resume or its next seek. It keeps its Channel, so no other Channel
+// gets its address while c is parked.
 func (c *logCursor) drop() {
-	c.counted, c.parked, c.valid = false, c.valid, false
-	c.ch, c.win = nil, nil
+	c.counted, c.parked, c.kept, c.valid = false, c.valid, c.valid, false
+}
+
+// resume gives a cursor that the last call left valid its place back when its key loads
+// the same Channel, which a publish to the key would replace. The place then holds
+// every pointer it held, so the call needs no seek.
+func (c *logCursor) resume() {
+	if !c.kept {
+		return
+	}
+	c.kept = false
+	ch := c.ch
+	v := c.src.view
+	if c.load(); ch != nil && c.ch == ch {
+		c.parked, c.valid = false, true
+		v.ins.L.Debug("a read keeps the place of a key from its last call")
+		return
+	}
+	v.ins.L.Debug("a read seeks a key again, as the key changed since its last call")
 }
 
 // load loads the visible Channel of the key from the view. A data cursor moves its use
@@ -757,7 +859,7 @@ func (c *logCursor) beside(r state.Range) bool {
 // SetBounds implements domain.Ranges.
 func (c *logCursor) SetBounds(bounds telem.TimeRange) {
 	c.live()
-	c.bounds, c.valid, c.parked, c.err = bounds, false, false, nil
+	c.bounds, c.valid, c.parked, c.kept, c.err = bounds, false, false, false, nil
 	if !c.src.clock {
 		c.src.view.bound(bounds)
 	}
@@ -766,6 +868,7 @@ func (c *logCursor) SetBounds(bounds telem.TimeRange) {
 // SeekLE implements domain.Ranges.
 func (c *logCursor) SeekLE(_ context.Context, stamp telem.TimeStamp) bool {
 	c.live()
+	c.kept = false
 	if c.load(); c.ch == nil {
 		return c.seek(-1)
 	}
@@ -778,6 +881,7 @@ func (c *logCursor) SeekLE(_ context.Context, stamp telem.TimeStamp) bool {
 // SeekGE implements domain.Ranges.
 func (c *logCursor) SeekGE(_ context.Context, stamp telem.TimeStamp) bool {
 	c.live()
+	c.kept = false
 	if c.load(); c.ch == nil {
 		return c.seek(0)
 	}
@@ -790,6 +894,7 @@ func (c *logCursor) SeekGE(_ context.Context, stamp telem.TimeStamp) bool {
 // Next implements domain.Ranges.
 func (c *logCursor) Next() bool {
 	c.live()
+	c.resume()
 	c.seeked = false
 	if c.valid && c.win != nil {
 		return c.take(c.merge().Next(c.cur))
@@ -800,6 +905,7 @@ func (c *logCursor) Next() bool {
 // Prev implements domain.Ranges.
 func (c *logCursor) Prev() bool {
 	c.live()
+	c.resume()
 	c.seeked = false
 	if c.valid && c.win != nil {
 		return c.take(c.merge().Prev(c.cur))
@@ -810,6 +916,22 @@ func (c *logCursor) Prev() bool {
 // Valid implements domain.Ranges.
 func (c *logCursor) Valid() bool {
 	c.live()
+	c.resume()
+	return c.valid
+}
+
+// Current implements domain.Ranges. The cursor is current while its key loads the
+// Channel and Window that it steps in. A load of a newer one leaves it not valid until
+// its next seek.
+func (c *logCursor) Current() bool {
+	c.live()
+	c.resume()
+	if !c.valid {
+		return false
+	}
+	ch, win := c.ch, c.win
+	c.load()
+	c.valid = c.ch == ch && c.win == win
 	return c.valid
 }
 
@@ -894,7 +1016,7 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 	}
 	c.seeked = false
 	var own *segment.Reader
-	if lender == nil && r.Segment.Version == segment.ProgressionVersion {
+	if lender == nil {
 		own = e.decoder()
 	}
 	*lr = logReader{
@@ -950,7 +1072,7 @@ type logReader struct {
 	// lender is the cursor whose segment reader r reads through, or nil when reads are
 	// not checked.
 	lender *logCursor
-	// own is the reader that r takes to decode a version 2 segment when lender is nil.
+	// own is the reader that r reads through when lender is nil.
 	own    *segment.Reader
 	seg    segment.Committed
 	hs     *segmentHandles
@@ -983,7 +1105,7 @@ func (r *logReader) ReadAt(p []byte, off int64) (int, error) {
 	} else if r.lender != nil {
 		err = r.lender.rd.Read(r.file, r.seg, p[:n], at)
 	} else if fileOff, ok := r.seg.BlockOffset(at, n); !ok {
-		err = r.seg.ReadStored(r.file, p[:n], at)
+		err = r.own.ReadStored(r.file, r.seg, p[:n], at)
 	} else if _, rerr := r.file.ReadAt(p[:n], fileOff); rerr != nil {
 		err = r.seg.ReadError(rerr, at)
 	}

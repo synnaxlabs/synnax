@@ -21,10 +21,7 @@ export { desktop, driver, integrations } from "./common/blog-labjack";
 export default async (session: capture.CaptureSession): Promise<void> => {
   await openProject(session);
   const form = await openTask(session);
-  await session.moveTo(capture.PARK);
-
-  session.startRecording();
-  await session.hold(1500);
+  await capture.startShot(session, { at: capture.PARK });
 
   await capture.zoomCenter(session, form, 1.2);
   await choose(session, form, "Channel type", "Thermocouple");

@@ -557,13 +557,15 @@ func (rp *repairer) pairData(
 		}
 		reason := ""
 		switch cs := clocks[s.cfg.Clock]; {
+		case !s.closed:
+			reason = openReason
 		case len(cs) == 0:
 			reason = noClockReason
 		case count[s.cfg.Clock] > 1:
 			reason = twoClocksReason
 		case rp.hasUnrecovered(s.cfg.Clock):
 			reason = asideReason
-		case !cs[0].closed || !s.closed:
+		case !cs[0].closed:
 			reason = openReason
 		case count[s.key] > 1:
 			reason = twoSpansReason

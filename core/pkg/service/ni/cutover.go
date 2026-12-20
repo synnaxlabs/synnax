@@ -225,11 +225,8 @@ func (c cutover) moveChassis(
 		return err
 	}
 	c.chassis[d.Key] = next.Key
-	return c.finish(
-		ctx,
-		d,
-		next.ResourceID(),
-		legacy.CarryStatus[chassis.StatusDetails],
+	return legacy.CarryStatus[chassis.StatusDetails](
+		ctx, c.tx, c.statuses, d.Key, next.ResourceID(),
 	)
 }
 
@@ -356,11 +353,8 @@ func (c cutover) moveDevice(
 	if err := w.Create(ctx, &next); err != nil {
 		return err
 	}
-	return c.finish(
-		ctx,
-		d,
-		next.ResourceID(),
-		legacy.CarryStatus[device.StatusDetails],
+	return legacy.CarryStatus[device.StatusDetails](
+		ctx, c.tx, c.statuses, d.Key, next.ResourceID(),
 	)
 }
 
@@ -375,21 +369,6 @@ func sameHardware(d device.Device) device.Filter {
 		device.MatchRacks(d.Rack),
 		device.MatchHasSerial(false),
 	)
-}
-
-func (c cutover) finish(
-	ctx context.Context,
-	d legacy.Device,
-	id resource.ID,
-	carry func(
-		context.Context,
-		gorp.Tx,
-		*status.Service,
-		legacy.Key,
-		resource.ID,
-	) error,
-) error {
-	return carry(ctx, c.tx, c.statuses, d.Key, id)
 }
 
 func optional(k channel.Key) *channel.Key {

@@ -37,14 +37,16 @@ type Report struct {
 	// than its oldest log. Only a lost head held a delete between the two, so samples
 	// that it deleted can be back.
 	Revived []Revived
-	// BadFrames holds each bad frame of the logs that a valid frame follows, in log
-	// order. A root with none, no bad part, no bad file, and no buried segment opens.
+	// BadFrames holds each bad frame of the logs that a valid frame or a later log
+	// follows, in log order. A root with none, no bad part, no bad file, and no buried
+	// segment opens.
 	BadFrames []BadFrame
-	// BadParts holds each part of the head that does not read, in order of identity.
-	// The repair writes the records of the other parts to its head, or to new parts,
-	// so its head names no part of the head before it. It renames the file of each bad
-	// part <P>.part.damaged, and Unrecovered lists the file of each segment that only a
-	// bad part names.
+	// BadParts holds each part of the head that does not read, or each part file of a
+	// root whose heads and logs are lost, in order of identity. The repair writes the
+	// records of the other parts to its head, or to new parts, so its head names no
+	// part of the head before it. It renames the file of each bad part
+	// <P>.part.damaged, and Unrecovered lists the file of each segment that only a bad
+	// part names.
 	BadParts []BadPart
 	// Rebuilt holds each extent of the bad frames that the repair places. The
 	// extents of one clock write share a fresh alignment, or the alignment of the
@@ -93,7 +95,7 @@ func (r *Report) needed() bool {
 		len(r.Buried) > 0
 }
 
-// BadFrame is a bad frame of a log, which a valid frame follows.
+// BadFrame is a bad frame of a log, which a valid frame or a later log follows.
 type BadFrame struct {
 	// Generation is the generation of the log, and Offset the end of the valid frame
 	// before the bad frame, where the bad bytes can start.
@@ -160,18 +162,26 @@ func (r RepairExtent) Filename() string {
 	return dataFileName(r.Key, r.Segment, r.file)
 }
 
-// RepairFile is a segment file that a repair lists.
+// RepairFile is a segment file that a repair lists, or a version 0 segment in an old
+// data file, which other segments share.
 type RepairFile struct {
-	// Key is the key of the directory of the file, and Segment the identity in its
-	// name.
+	// Key is the key of the directory of the file, and Segment the identity of the
+	// segment.
 	Key     ChannelKey
 	Segment uint64
-	// Bytes is the size of the file.
+	file    uint16
+	// Bytes is the size of the file, or the committed length of a version 0 segment.
 	Bytes telem.Size
 	// Reason says why the repair lists the file.
 	Reason string
-	// Name is the name of the file after a committed repair, or empty.
+	// Name is the name of the file after a committed repair, or empty, as for an old
+	// data file, which stays in place.
 	Name string
+}
+
+// Filename returns the name of the file of f in the root before the repair.
+func (f RepairFile) Filename() string {
+	return dataFileName(f.Key, f.Segment, f.file)
 }
 
 // RepairSegment is a segment that a repair lists.
@@ -219,9 +229,10 @@ const lostReason = "from a bad frame, so it may be wrong"
 // before the first write, every file keeps its bytes and its name.
 //
 // A root that holds a part or a segment file and no head or log of its database gets
-// a new database: Repair lists each segment file, and once confirm returns true, it
-// renames each one aside, then writes head 1 with a new identity, which the store of
-// WithIdentityStore gets first, as an Open that makes a database does.
+// a new database: Repair lists each segment file and each part file, and once confirm
+// returns true, it renames each one aside, then writes head 1 with a new identity,
+// which the store of WithIdentityStore gets first, as an Open that makes a database
+// does.
 //
 // Repair keeps whole files only: it sets aside each file that ends with no sample in
 // the database. The next open, a delete, or a compaction can remove the other bytes
@@ -230,7 +241,9 @@ const lostReason = "from a bad frame, so it may be wrong"
 //
 // Repair refuses a root of the old layout, which Open converts, with an error that
 // wraps errors.ErrUnsupported. It returns the error of recovery for damage that it does
-// not repair, such as a root with logs where no head and no log header passes.
+// not repair, such as a root with logs where no head and no log header passes. It
+// returns a zero Report with each error. An error after the commit point says that the
+// repair committed, and names each damaged file that it did not set aside.
 func Repair(
 	ctx context.Context,
 	dirname string,
@@ -252,7 +265,10 @@ func Repair(
 		if !confirm(rp.rep) {
 			return rp.rep, nil
 		}
-		return rp.rep, rp.writeLost(ctx)
+		if err = rp.writeLost(ctx); err != nil {
+			return Report{}, err
+		}
+		return rp.rep, nil
 	}
 	if err = rp.find(ctx); err != nil {
 		return Report{}, err
@@ -267,8 +283,10 @@ func Repair(
 	if !confirm(rp.rep) {
 		return rp.rep, nil
 	}
-	err = rp.write(ctx)
-	return rp.rep, err
+	if err = rp.write(ctx); err != nil {
+		return Report{}, err
+	}
+	return rp.rep, nil
 }
 
 // repairer holds the state of one repair: the recovery of the root, the state that it
@@ -313,7 +331,8 @@ type repairer struct {
 	// such as one that a crash stopped before its commit point.
 	aside set.Set[uint64]
 	// lost is true for a root that holds segment or part files and no head or log of
-	// its database. The repair makes a new database and sets aside each segment file.
+	// its database. The repair makes a new database and sets aside each segment file
+	// and each part file.
 	lost bool
 	rep  Report
 }
@@ -340,8 +359,7 @@ func openRepair(o *options) (*repairer, error) {
 	}
 	snapshot, err := r.pickHead()
 	if errors.Is(err, ErrHeadsLost) {
-		rp := &repairer{o: o, fs: o.fs, r: r, aside: set.New[uint64](), lost: true}
-		return rp, rp.listLost()
+		return openLost(o, r)
 	}
 	var bad []BadFile
 	if errors.Is(err, place.ErrCorrupt) {
@@ -364,8 +382,11 @@ func openRepair(o *options) (*repairer, error) {
 		aside:    set.New[uint64](),
 	}
 	rp.rep.BadFiles = bad
-	if err = rp.open(snapshot); err != nil || r.headless != nil {
-		return rp, err
+	if err = rp.open(snapshot); err != nil {
+		return nil, err
+	}
+	if r.headless != nil {
+		return rp, nil
 	}
 	if err = rp.own(r.parts); err != nil {
 		return nil, err
@@ -397,6 +418,16 @@ func (rp *repairer) open(snapshot *state.Snapshot) (err error) {
 	}
 	rp.state, err = state.Open(cfg, snapshot)
 	return err
+}
+
+// openLost returns the repairer of a root that holds segment or part files and no head
+// or log of its database.
+func openLost(o *options, r *recovery) (*repairer, error) {
+	rp := &repairer{o: o, fs: o.fs, r: r, aside: set.New[uint64](), lost: true}
+	if err := rp.listLost(); err != nil {
+		return nil, err
+	}
+	return rp, nil
 }
 
 // unindex gives the repair an owner with no part when a part of snapshot does not

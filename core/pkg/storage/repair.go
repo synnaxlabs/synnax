@@ -142,20 +142,16 @@ func repairAndOpen(
 // oldLayoutMsg says why a Core on the old storage layout has nothing to repair.
 const oldLayoutMsg = "nothing to repair: this Core uses the old storage layout"
 
-// ErrUpdatePending is returned by Repair while an update of the data has started and
-// not committed. A start of the Core undoes the update, and a repair after that can go
-// on.
-var ErrUpdatePending = errors.New("an update of the data did not commit")
-
 // Repair repairs the time-series data of the data directory of cfgs, as cesium.Repair
 // does, and returns the report. It calls confirm with the report before it writes, and
 // writes nothing when confirm returns false. It holds the lock of the directory. It
 // refuses data that a Restore did not finish or that LayerConfig.Version did not
-// commit, as an open with updates disabled does, and it returns an error that wraps
-// ErrUpdatePending and ErrRefused while an update of the data has not committed. It
-// returns an error that wraps ErrLocked while another process holds the directory,
-// one that wraps cesium.ErrIdentity when the telemetry files belong to a database
-// other than the one that the metadata store records, and one that wraps
+// commit, as an open with updates disabled does, but it accepts data on the pointer log
+// layout whose update to that version failed, since a damaged log fails an update. It
+// returns a zero Report with each error: one that wraps ErrRefused while an update of
+// the data has not committed, one that wraps ErrLocked while another process holds the
+// directory, one that wraps cesium.ErrIdentity when the telemetry files belong to a
+// database other than the one that the metadata store records, and one that wraps
 // errors.ErrUnsupported when the Core or the directory uses the old storage layout.
 func Repair(
 	ctx context.Context,
@@ -166,7 +162,11 @@ func Repair(
 	if err != nil {
 		return cesium.Report{}, err
 	}
-	defer func() { err = errors.Join(err, d.lock.Close()) }()
+	defer func() {
+		if err = errors.Join(err, d.lock.Close()); err != nil {
+			rep = cesium.Report{}
+		}
+	}()
 	if !*d.cfg.PointerLogEnabled {
 		return cesium.Report{}, errors.Wrap(errors.ErrUnsupported, oldLayoutMsg)
 	}
@@ -341,14 +341,21 @@ func (d stoppedData) backups() (*Backups, error) {
 	if err != nil {
 		return nil, err
 	}
-	return backups, backups.checkRestore()
+	if err = backups.checkRestore(); err != nil {
+		return nil, err
+	}
+	return backups, nil
 }
 
 // checkRepair refuses data that a Restore did not finish, whose update did not commit,
 // or that the version of d did not commit. An undo of an update that did not commit
 // puts back the data of the version before it, so a repair before the undo would change
 // data that the undo then replaces. The check of the update does not depend on the
-// version of d, since a development Core can start an update too.
+// version of d, since a development Core can start an update too. checkRepair accepts
+// data on the pointer log layout that is back at an older version after the update to
+// the version of d failed, as a damaged log fails that update. The time-series engine
+// reads only the format that it writes, so the repair writes the format of the data,
+// and the older version opens the repaired data.
 func (d stoppedData) checkRepair() error {
 	backups, err := d.backups()
 	if err != nil {
@@ -359,11 +366,21 @@ func (d stoppedData) checkRepair() error {
 		return err
 	}
 	if pending {
-		return errors.Mark(errors.Mark(errors.Newf(
+		return errors.Mark(errors.Newf(
 			"An update of the data to Core %s did not commit. Start the Core on the "+
 				"data to undo it, then run `synnax repair` again.",
 			version,
-		), ErrUpdatePending), ErrRefused)
+		), ErrRefused)
+	}
+	state, err := backups.UpdateState(d.cfg.Version)
+	if err != nil {
+		return err
+	}
+	if state == UpdateUndone {
+		recorded, err := backups.readVersion()
+		if err != nil || !converts(recorded) {
+			return err
+		}
 	}
 	return backups.checkCommitted(d.cfg.Version)
 }

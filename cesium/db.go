@@ -208,6 +208,9 @@ type DB struct {
 		// removeFailed holds the failed removal of each deleted key until a later
 		// delete of the key asks for its removal again.
 		removeFailed map[ChannelKey]error
+		// held holds each deleted key that the last removal pass left for other keys to
+		// go first, such as a clock that the segments of deleted channels still use.
+		held set.Set[ChannelKey]
 		// removed closes, and a new one replaces it, when a removal ends or fails and
 		// when Run returns, so that WaitRemoved looks again.
 		removed chan struct{}

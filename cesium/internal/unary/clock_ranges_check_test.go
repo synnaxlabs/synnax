@@ -88,6 +88,8 @@ func (r *ckRanges) Prev() bool { return r.valid && r.load(r.pos-1) }
 
 func (r *ckRanges) Valid() bool { return r.valid }
 
+func (r *ckRanges) Current() bool { return r.valid }
+
 func (r *ckRanges) TimeRange() telem.TimeRange { return r.in[r.pos].tr }
 
 func (r *ckRanges) First() telem.TimeStamp { return r.in[r.pos].tr.Start }

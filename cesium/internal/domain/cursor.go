@@ -32,6 +32,9 @@ type Ranges interface {
 	Prev() bool
 	// Valid returns true when the cursor is at a range in its bounds.
 	Valid() bool
+	// Current returns true when the cursor is valid and steps in the newest state of
+	// its channel, so a Next or Prev misses no range that a commit added or grew.
+	Current() bool
 	currentRange
 	// Error returns the error that stopped a move, until SetBounds clears it.
 	Error() error
@@ -201,6 +204,15 @@ func (c *Cursor) Valid() bool {
 		return c.it.Valid()
 	}
 	return c.ranges.Valid()
+}
+
+// Current returns true when the cursor is valid and steps in the newest state of its
+// channel. A cursor of the old layout steps in the live index.
+func (c *Cursor) Current() bool {
+	if c.ranges == nil {
+		return c.it.Valid()
+	}
+	return c.ranges.Current()
 }
 
 // TimeRange returns the time range of the current range.

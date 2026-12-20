@@ -82,8 +82,10 @@ into a new ICD named after the task, with one message for each topic.
    field**.
 9. Click <Icon.Play /> (**Deploy and start**).
 
-The first topic makes an ICD named after the broker. Each topic gets a message in it,
-named after the topic. Click **Open in editor** to see the ICD in the ICD editor.
+A new topic reads a message that an ICD of the task holds when its values fit that
+message. To change the message, select one in the list under the topic. Each other topic
+gets a new message, named after the topic. The first new message makes an ICD named
+after the broker. Click **Open in editor** to see the ICD in the ICD editor.
 
 The Console creates a channel for each field that the task reads, and an index channel
 for each message. It names them after the broker, the topic, and the field. To change

@@ -87,7 +87,8 @@ type engine struct {
 	// reserve is the delete reserve of the log.
 	reserve int64
 	// entryLimit is the size of the records since the last sync at which a commit
-	// syncs, so that the entry of a sync always fits in one log frame and one log file.
+	// queues its entry and signals SyncDue, so that each entry fits in one log frame
+	// and one log file.
 	entryLimit int64
 	// partSize is the size of the sealed segment records in a head at which a switch
 	// moves them to a part, or zero for the default of the checkpoint owner.
@@ -1342,8 +1343,9 @@ func (e *engine) segmentReader() *segment.Reader {
 }
 
 // decoder returns a reader of the pool whether or not reads are checked, for the stamps
-// of a version 2 segment, which only a reader decodes. Its reads check each block. The
-// caller gives it back with giveSegmentReader.
+// of a version 2 segment, which only a reader decodes, and for the reads of a range
+// reader that reads without checks. Its reads check each block. The caller gives it
+// back with giveSegmentReader.
 func (e *engine) decoder() *segment.Reader {
 	rd, ok := e.segmentReaders.Get().(*segment.Reader)
 	if !ok {

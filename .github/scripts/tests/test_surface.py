@@ -7,11 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 
 import pytest
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "surface.sh"
 
@@ -28,13 +28,7 @@ class Compare:
         self.out = tmp_path / "out"
         self.base.mkdir()
         self.head.mkdir()
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
-        uv = bin_dir / "uv"
-        uv.write_text("#!/bin/sh\ncat report.txt\n")
-        uv.chmod(0o755)
-        go = bin_dir / "go"
-        go.write_text(
+        go = (
             "#!/bin/sh\n"
             'case "$*" in\n'
             "*affected*)\n"
@@ -45,11 +39,12 @@ class Compare:
             "  cat ../report.txt ;;\n"
             "esac\n"
         )
-        go.chmod(0o755)
+        stubs = {"uv": "#!/bin/sh\ncat report.txt\n", "go": go}
+        bin_dir = write_stubs(tmp_path / "bin", stubs)
         (self.base / "core").mkdir()
         (self.head / "core").mkdir()
         self.stderr = ""
-        self.env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
+        self.env = stub_env(bin_dir)
 
     def run(self, surface: str = "driver") -> int:
         result = subprocess.run(

@@ -108,7 +108,7 @@ func (rp *repairer) keepEmptied() error {
 		// An old file can hold other segments and must stay in place for an undo.
 		var err error
 		if r.file == 0 {
-			err = rp.setAside(r.Key, r.Segment, emptiedReason)
+			err = rp.setAside(r.Key, state.Segment{ID: r.Segment}, emptiedReason)
 		} else if emptied {
 			err = rp.state.Remove(r.Key, r.Segment)
 		}
@@ -120,27 +120,29 @@ func (rp *repairer) keepEmptied() error {
 	return nil
 }
 
-// setAside takes segment out of the state, if the state holds it, and lists its file as
-// unrecovered for reason, so that the repair renames the file: the next open would seal
-// the segment and remove it. A segment with no file stays as it is.
-func (rp *repairer) setAside(key ChannelKey, segment uint64, reason string) error {
-	info, err := rp.statSegment(key, segment, 0)
+// setAside takes seg of key out of the state, if the state holds it, and lists its file
+// as unrecovered for reason, so that the repair renames the file: the next open would
+// seal the segment and remove it. A version 0 segment keeps its old data file in place,
+// as other segments share it. A segment with no file stays as it is.
+func (rp *repairer) setAside(key ChannelKey, seg state.Segment, reason string) error {
+	info, err := rp.statSegment(key, seg.ID, seg.File)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	rp.unrecover(orphan{
-		key:   key,
-		id:    segment,
-		size:  info.Size(),
-		aside: unrecoveredFile(info.Name()),
-	}, reason)
-	if _, _, ok := rp.state.ReplaySegment(segment); !ok {
+	o := orphan{key: key, id: seg.ID, file: seg.File, size: info.Size()}
+	if seg.File != 0 {
+		o.size = int64(seg.Length)
+	} else {
+		o.aside = unrecoveredFile(info.Name())
+	}
+	rp.unrecover(o, reason)
+	if _, _, ok := rp.state.ReplaySegment(seg.ID); !ok {
 		return nil
 	}
-	return rp.state.Remove(key, segment)
+	return rp.state.Remove(key, seg.ID)
 }
 
 // openSegment opens the file of segment of key to read, under its own name or the name

@@ -32,7 +32,7 @@ import (
 // logWriter writes one clock and the channels it times to the segments of the pointer
 // log layout, or only channels of a clock whose stamps another writer stored. Write
 // appends with no sync, Commit makes the written samples visible, and Sync makes the
-// commits durable with one log entry.
+// commits durable with one or more log entries.
 type logWriter struct {
 	e  *engine
 	st *state.Writer
@@ -77,6 +77,11 @@ type logWriter struct {
 	wanted []ChannelKey
 	// syncClock is the SyncClock of the writer's group.
 	syncClock func(context.Context) error
+	// takeBacks counts the take backs of w, and takeBackErr is the error of the last
+	// one. A take back takes every commit that no sync made durable, so a sync or a
+	// move that sees the count change while it waits returns that error.
+	takeBacks   uint64
+	takeBackErr error
 	// lock is the lock of the Writer that holds w. The caller of each method holds it,
 	// and a wait for stamps releases it.
 	lock *writerLock
@@ -1925,7 +1930,11 @@ func (w *logWriter) syncIn(ctx context.Context, wait, release bool) error {
 // for a caller that cannot let other calls of w run. The first sync that succeeds after
 // a switch to the clock releases the pin of the clock.
 func (w *logWriter) syncWith(ctx context.Context, wait, release bool) error {
+	taken := w.takeBacks
 	err := w.awaitStamps(ctx, wait)
+	if w.takeBacks != taken {
+		return w.takeBackErr
+	}
 	if waitEnded(err) {
 		return err
 	}
@@ -1948,14 +1957,18 @@ func (w *logWriter) syncWith(ctx context.Context, wait, release bool) error {
 
 // awaitStamps waits until no sync of w is in progress, then for the stamps of its
 // commits as waitStamps does. Both waits release the lock of w, so it waits again when
-// another sync started meanwhile.
+// another sync started meanwhile. It returns once a take back of w runs meanwhile, and
+// then does not wait for the stamps.
 func (w *logWriter) awaitStamps(ctx context.Context, wait bool) error {
+	taken := w.takeBacks
 	for {
-		w.awaitFlight()
+		if w.awaitFlight(); w.takeBacks != taken {
+			return nil
+		}
 		// The wait comes first, since a handoff can change the keys and records of w in
 		// it.
 		err := w.waitStamps(ctx, wait)
-		if w.flight == nil {
+		if w.flight == nil || w.takeBacks != taken {
 			return err
 		}
 	}
@@ -2027,7 +2040,7 @@ func (f *flight) fly(e *engine) {
 
 // land ends f. After a failure, it takes back the samples that no durable record
 // covers, as sync does. It closes the files of the sealed segments of f.
-func (w *logWriter) land(ctx context.Context, f *flight) error {
+func (w *logWriter) land(ctx context.Context, f *flight) (err error) {
 	defer close(f.done)
 	w.flight = nil
 	// The log no longer reads the records of f once it answered, nor after an error.
@@ -2038,7 +2051,6 @@ func (w *logWriter) land(ctx context.Context, f *flight) error {
 	if f.syncErr != nil || f.logErr != nil {
 		w.pinned = w.pinned || f.pinned
 	}
-	var err error
 	switch {
 	case f.syncErr != nil:
 		for lk := range w.claimed() {
@@ -2055,6 +2067,7 @@ func (w *logWriter) land(ctx context.Context, f *flight) error {
 		taken, takeErr := w.st.TakeBackUnknown()
 		w.reportTaken(ctx, taken, f.logErr, true)
 		err = errors.Join(f.logErr, takeErr)
+		w.takeBacks, w.takeBackErr = w.takeBacks+1, err
 	case f.logErr != nil:
 		// The log took none of the entries from the refused one on.
 		err = w.takeBackAll(ctx, f.logErr, true)
@@ -2091,7 +2104,9 @@ func (w *logWriter) takeBackAll(ctx context.Context, cause error, lost bool) err
 	for i := range seals {
 		w.entry.Add(&seals[i])
 	}
-	return errors.Join(cause, err, w.flush())
+	err = errors.Join(cause, err, w.flush())
+	w.takeBacks, w.takeBackErr = w.takeBacks+1, err
+	return err
 }
 
 // reportTaken reports to history each time range that a take back took out of view.

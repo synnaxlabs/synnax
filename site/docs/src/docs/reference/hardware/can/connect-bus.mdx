@@ -46,12 +46,17 @@ sudo ip link set can0 up type can bitrate 500000
    <Icon.Add /> (**Connect device**), then select **CAN bus**. You can also run the
    "Connect CAN bus" command.
 2. Enter a name.
-3. In **Interface**, enter the network interface, such as `can0`.
-4. In **Connect from**, select the Driver on the computer that has the interface.
+3. In **Connect from**, select the Driver on the computer that has the interface. If
+   only one running Driver has CAN enabled, the Console selects it for you.
+4. In **Interface**, click <Icon.Search /> (**Find interfaces**), then select an
+   interface that the Driver found. You can also type the name, such as `can0`.
 5. Set the **Bitrate** of the bus.
 6. For a CAN FD bus, select **CAN FD**, then set the **Data bitrate**.
 7. Select **Listen only** if the Driver must never send or acknowledge a frame.
 8. Click **Connect**.
+
+Only a Driver on Linux can find interfaces. The list also shows interfaces that are
+down. When <Icon.Search /> is off, hover over it for the reason.
 
 <Video id="hardware/can/connect-bus" label="Connect a CAN bus" />
 
@@ -110,6 +115,32 @@ running, and the Driver tries again to open the interface.
 The settings must match the interface. If they do not, a task fails to start, and its
 message gives the `ip link` command that fixes the interface. On a virtual `vcan`
 interface, the Driver checks only CAN FD.
+
+<Divider.Divider x />
+
+## List interfaces from a script
+
+A script can ask the Driver which interfaces it finds, as **Find interfaces** does in
+the Console. To connect a bus to one, set its `adapter` as the `adapter` of the new bus.
+
+<Client.Tabs exclude={["console"]}>
+  <Fragment slot="python">
+
+```python
+for interface in client.can.list_interfaces(rack.key):
+    print(interface.product, interface.serial, interface.adapter)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+for (const { product, serial, adapter } of await client.can.listInterfaces(rack.key))
+  console.log(product, serial, adapter);
+```
+
+  </Fragment>
+</Client.Tabs>
 
 <Divider.Divider x />
 
@@ -187,7 +218,8 @@ The Driver's computer has no interface with this name.
 </Problem.Cause>
 <Problem.Fix>
 
-Check the name with `ip link show`.
+The message also names the interfaces that the Driver found. Change **Interface** to one
+of them. If it found none, plug in the adapter and load its kernel driver.
 
 </Problem.Fix>
 </Problem.Item>

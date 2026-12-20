@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { Agitators } from "@/schematic/node/agitators";
+import { expectHandlesInBox, lookOf, parseDrawing, specOf } from "@/schematic/testutil";
 
 /** OLD are the agitators that drew before this family, with the box each kept, in
  * pixels. */
@@ -67,21 +68,6 @@ const ORDER = [
 const FRAMES = ["cross_beam_agitator", "anchor_agitator", "helical_agitator"];
 /** SHAPES is the most shapes that an agitator draws. */
 const SHAPES = 16;
-
-const specOf = (name: string): schematic.symbol.Spec => {
-  const spec = Node.BUILTINS.get(name);
-  if (spec == null) throw new Error(`expected a spec for ${name}`);
-  return spec;
-};
-
-const parse = (spec: schematic.symbol.Spec): Document =>
-  new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
-
-const lookOf = (spec: schematic.symbol.Spec, key: string): schematic.symbol.Look => {
-  const look = spec.looks.find((l) => l.key === key);
-  if (look == null) throw new Error(`expected a look keyed ${key}`);
-  return look;
-};
 
 const RUNNING = { type: "equals", state: "active", values: [1] };
 const REST = "var(--pluto-gray-l9)";
@@ -167,7 +153,7 @@ describe("Agitators", () => {
     });
 
     it(`should draw in at most ${SHAPES} shapes, with no mask or clip path`, () => {
-      const svg = parse(spec);
+      const svg = parseDrawing(spec);
       expect(
         svg.querySelectorAll("path, circle, ellipse, rect, line, polygon").length,
       ).toBeLessThanOrEqual(SHAPES);
@@ -177,12 +163,7 @@ describe("Agitators", () => {
     });
 
     it("should keep each handle inside its drawing", () => {
-      for (const { position } of spec.handles) {
-        expect(position.x).toBeGreaterThanOrEqual(0);
-        expect(position.x).toBeLessThanOrEqual(1);
-        expect(position.y).toBeGreaterThanOrEqual(0);
-        expect(position.y).toBeLessThanOrEqual(1);
-      }
+      expectHandlesInBox(spec);
     });
   });
 
@@ -209,7 +190,7 @@ describe("Agitators", () => {
     });
 
     it("should draw its impeller in the gray of a still part", () => {
-      const svg = parse(spec);
+      const svg = parseDrawing(spec);
       const filled = [...svg.querySelectorAll(".pluto-agitator__impeller")];
       const bars = [...svg.querySelectorAll(".pluto-agitator__arms")];
       expect(filled.length + bars.length).toBeGreaterThan(0);
@@ -241,7 +222,7 @@ describe("Agitators", () => {
       const sized = Agitators.SIZED[name];
       const tubes = new Map(specOf(name).handles.map((h) => [h.key, 20]));
       const ring = (s: schematic.symbol.Spec): string | null =>
-        parse(s).querySelector(".pluto--solid")?.getAttribute("d") ?? null;
+        parseDrawing(s).querySelector(".pluto--solid")?.getAttribute("d") ?? null;
       // A ring stands 3 px out of each wall, with 0.75 px corners.
       expect(ring(sized.draw())).toMatch(/^M-7\.25 /);
       expect(ring(sized.draw(tubes))).toMatch(/^M-12\.25 /);
@@ -276,7 +257,7 @@ describe("Agitators", () => {
 
   it("should draw two hubs on the shaft of two impellers", () => {
     const hubs = [
-      ...parse(specOf("two_impeller_agitator")).querySelectorAll(
+      ...parseDrawing(specOf("two_impeller_agitator")).querySelectorAll(
         '.pluto-agitator__impeller[stroke="none"]:not([fill-opacity])',
       ),
     ];

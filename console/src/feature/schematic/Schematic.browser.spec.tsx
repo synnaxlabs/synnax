@@ -47,6 +47,7 @@ import {
   getElement,
   getPane,
   isControlPinned,
+  mountCanvasText,
   preloadTab,
   readMenu,
   readMenuLabels,
@@ -273,7 +274,7 @@ describe("Schematic tab content", () => {
       ]);
     });
 
-    const createValue = async (label: string) => {
+    const createValue = async (name: string) => {
       const ch = await client.channels.create({
         name: uniqueName("pressure"),
         dataType: DataType.FLOAT32,
@@ -281,12 +282,9 @@ describe("Schematic tab content", () => {
       });
       const node = schematic.nodeZ.parse({
         key: "v",
+        name,
         position: { x: 0, y: 0 },
-        config: PSchematic.Node.createConfig({
-          variant: "value",
-          channel: ch.key,
-          label: { label },
-        }),
+        config: PSchematic.Node.createConfig({ variant: "value", channel: ch.key }),
       });
       return { ch, node };
     };
@@ -446,11 +444,11 @@ describe("Schematic tab content", () => {
       const shape = (x: number): schematic.Node =>
         schematic.nodeZ.parse({
           key: "box",
+          name: "Skid",
           position: { x, y: 0 },
           config: PSchematic.Node.createConfig({
             variant: "box",
             dimensions: { width: 600, height: 300 },
-            label: { label: "Skid" },
           }),
         });
 
@@ -465,9 +463,9 @@ describe("Schematic tab content", () => {
         await waitFor(async () => {
           const { nodes } = await client.schematics.retrieve(key);
           const box = nodes.find((n) => n.key === "box");
+          expect(box?.name).toBe("Skid");
           expect(box?.config).toMatchObject({
             variant: "group_box",
-            name: "Skid",
             wall: {
               kind: "scope",
               outline: { type: "builtin", name: "outline_box" },
@@ -914,6 +912,62 @@ describe("Schematic tab content", () => {
         expect(Object.keys(await positionsOf(key)).sort()).toEqual(["a", "b", "c"]);
       });
 
+      it("should paste a nominal rate only onto the lines that show a rate", async () => {
+        const createFlow = async (dataType: DataType) => {
+          const { key } = await client.channels.create({
+            name: uniqueName("flow"),
+            dataType,
+            virtual: true,
+          });
+          return schematic.stateBindingZ.parse({
+            key: "flow",
+            source: { type: "channel", key },
+          });
+        };
+        const [copied, rate, state] = await Promise.all([
+          createFlow(DataType.FLOAT32),
+          createFlow(DataType.FLOAT32),
+          createFlow(DataType.BOOLEAN),
+        ]);
+        const line = (
+          key: string,
+          [source, target]: [string, string],
+          flow: schematic.StateBinding,
+        ) =>
+          schematic.edgeZ.parse({
+            key,
+            source: { node: source, param: "8" },
+            target: { node: target, param: "7" },
+            config: { variant: "pipe", states: [flow] },
+          });
+        const { key, store } = await renderMenu(["rate", "state"], {
+          nodes: NODES_WITH_RED,
+          edges: [line("rate", ["a", "b"], rate), line("state", ["b", "c"], state)],
+        });
+        const config = schematic.edgeConfigZ.parse({
+          variant: "pipe",
+          states: [{ ...copied, bounds: { lower: 0, upper: 20 } }],
+        });
+        act(() => {
+          store.dispatch(Session.Schematic.copyProperties({ config }));
+        });
+        getCanvas().focus();
+        await act(async () => {
+          const held = { code: "KeyV", ctrlKey: true, altKey: true };
+          fireEvent.keyDown(getCanvas(), held);
+          fireEvent.keyUp(getCanvas(), held);
+        });
+        await waitFor(async () => {
+          const configs = await retrieveConfigs(key);
+          expect([configs.rate, configs.state]).toEqual([
+            expect.objectContaining({
+              states: [{ ...rate, bounds: { lower: 0, upper: 20 } }],
+            }),
+            expect.objectContaining({ states: [state] }),
+          ]);
+        });
+      });
+
       it("should leave Mod+Alt+C to the browser outside the canvas", async () => {
         await renderMenu(["a"], { nodes: NODES_WITH_RED, edges: [] });
         act(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -994,6 +1048,17 @@ describe("Schematic tab content", () => {
       return () =>
         documentIn(store.getState()[Session.Schematic.SLICE_NAME], key)?.snap;
     };
+
+    it("should draw over the text of the canvas", async () => {
+      await renderControls(false);
+      mountCanvasText();
+      const zoom = screen.getByRole("button", { name: "Zoom" });
+      zoom.scrollIntoView();
+      const { left, top, width, height } = zoom.getBoundingClientRect();
+      const covered = document.elementFromPoint(left + width / 2, top + height / 2);
+      expect(covered).not.toBeNull();
+      expect(zoom.contains(covered)).toBe(true);
+    });
 
     it("should leave the snap controls out of view mode", async () => {
       await renderControls(false);
@@ -1887,10 +1952,11 @@ describe("Schematic tab content", () => {
       const labeled = (y: number): schematic.Node =>
         schematic.nodeZ.parse({
           key: "b",
+          name: "Lower tank",
           position: { x: 0, y },
           config: PSchematic.Node.createConfig({
             variant: "tank",
-            label: { label: "Lower tank", orientation: "top" },
+            label: { orientation: "top" },
           }),
         });
       const top = schematic.nodeZ.parse({

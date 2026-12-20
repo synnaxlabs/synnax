@@ -42,7 +42,8 @@ type recovery struct {
 	held uint64
 	// readOnly is true for a repair, whose head pick removes no incomplete head.
 	readOnly bool
-	// parts are the parts that head names. Only a replay of a Tombstone reads one.
+	// parts are the parts that head names. A replay of a Tombstone or a Check reads
+	// them.
 	parts *checkpoint.Index
 	// headless is set for a repair of a root where no head passes.
 	headless *headless

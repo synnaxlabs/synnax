@@ -136,17 +136,6 @@ class ArcClient(ResourceClient):
             state="visible", timeout=5000
         )
 
-    def select_rack(self, rack_name: str) -> None:
-        """Select a rack from the rack dropdown in the Arc editor controls.
-
-        :param rack_name: The name of the rack to select.
-        """
-        controls = self._get_controls()
-        rack_select = controls.locator(".console-rack-select__trigger")
-        rack_select.wait_for(state="visible", timeout=5000)
-        click_past(rack_select)
-        self.layout.select_from_dropdown(rack_name, placeholder="Search")
-
     def deploy(self) -> None:
         """Deploy the Arc from the editor controls.
 

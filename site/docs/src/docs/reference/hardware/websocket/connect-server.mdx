@@ -291,7 +291,9 @@ does not trust, or a server that refused the request to open the connection.
 6. If the server refuses the request with HTTP 401 or 403, check the
    [authentication](#authentication) settings.
 
-The task keeps running and connects again when the server is back.
+If you changed the connection,
+[redeploy the task](/reference/hardware/start-and-stop-tasks#apply-edits-to-a-running-task).
+If you did not, the task keeps running and connects again when the server is back.
 
 </Problem.Fix>
 </Problem.Item>

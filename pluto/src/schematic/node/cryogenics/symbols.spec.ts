@@ -13,19 +13,18 @@ import { describe, expect, it } from "vitest";
 import { Node } from "@/schematic/node";
 import { Cryogenics } from "@/schematic/node/cryogenics";
 import {
-  expectHandlesInBox,
+  describeSteelParts,
   expectMediaInNodeColor,
   lookOf,
   OFF,
   ON,
   PUMP_ENUMERATION,
+  type Sides,
   specOf,
   switchCommands,
   switchState,
 } from "@/schematic/testutil";
 import { Tube } from "@/schematic/tube";
-
-type Sides = Array<[key: string, side: string]>;
 
 /** HANDLES are the sides of the handles of each vacuum or cryogenic part. */
 const HANDLES: Array<[name: string, sides: Sides]> = [
@@ -228,27 +227,7 @@ describe("Vacuum and cryogenics", () => {
     expect(keys.indexOf("cryogenics")).toBe(keys.indexOf("test_equipment") + 1);
   });
 
-  describe.each(HANDLES)("%s", (name, sides) => {
-    it("should keep its handle keys on their sides", () => {
-      expect(
-        specOf(name).handles.map(({ key, orientation }) => [key, orientation]),
-      ).toEqual(sides);
-    });
-
-    it("should keep each handle on the edge of its box or inside it", () => {
-      expectHandlesInBox(specOf(name));
-    });
-
-    it("should draw in pixels, with strokes that keep their width", () => {
-      const spec = specOf(name);
-      expect(spec.scale).toBe(1);
-      expect(spec.strokeScaled).toBe(false);
-    });
-
-    it("should change no whole drawing, so its steel keeps its grays", () => {
-      expect(specOf(name).looks.filter((l) => l.part == null)).toEqual([]);
-    });
-  });
+  describeSteelParts(HANDLES);
 
   describe("bake_out_heater", () => {
     const draw = Cryogenics.PARTS.bake_out_heater;

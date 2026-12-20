@@ -490,6 +490,7 @@ const TopicValues = ({
         );
     }
     return {
+      key: shape.key,
       title:
         shapes.length > 1 || note != null || control != null
           ? titleOf(shape)
