@@ -480,6 +480,28 @@ var _ = Describe("Reads by clock", func() {
 		expectFire(ctx, s0, "s0", []float32{1, 2}, 100, 200)
 	})
 
+	It(
+		"Should drop each older time series that holds no kept series while a "+
+			"channel on the clock is quiet",
+		func(ctx SpecContext) {
+			s0 := source("s0", 10, types.F32())
+			ingest(
+				[]uint32{99, 10},
+				stamps(st(5, 0), 99, 100),
+				values(st(5, 0), 99, 1),
+			)
+			expectFire(ctx, s0, "s0", []float32{1}, 100)
+			channelState.ClearReads()
+			ingest([]uint32{99}, stamps(st(5, 1), 99, 200))
+			channelState.ClearReads()
+			ingest([]uint32{99}, stamps(st(5, 2), 99, 300))
+			channelState.ClearReads()
+			ingest([]uint32{10}, values(st(5, 1), 99, 2))
+			ingest([]uint32{10}, values(st(5, 2), 99, 3))
+			expectFire(ctx, s0, "s0", []float32{3}, 300)
+		},
+	)
+
 	It("Should read an index by name with its own samples", func(ctx SpecContext) {
 		s0 := source("s0", 99, types.TimeStamp())
 		ingest(

@@ -130,8 +130,9 @@ type ProgramState struct {
 	activeGroups []int
 	// written holds the numbers of the groups that an output wrote to this cycle.
 	written []int
-	// keepFrom holds, for each clock, the first series that ClearReads keeps.
-	keepFrom map[uint32]int
+	// held holds, for each clock, the bounds of the newest series of each channel on
+	// that clock. ClearReads fills it again on each call.
+	held map[uint32][]telem.AlignmentBounds
 	// names holds the name of each channel that a digest names.
 	names map[uint32]string
 	// dataTypes holds the data type of each channel that a digest names.
@@ -154,7 +155,7 @@ func NewProgramState(digests []Digest, groups []Group) *ProgramState {
 		groups:    make([]group, len(groups)),
 		groupOf:   make(map[uint32]int),
 		byClock:   make(map[uint32]int, len(groups)),
-		keepFrom:  make(map[uint32]int),
+		held:      make(map[uint32][]telem.AlignmentBounds),
 		names:     make(map[uint32]string),
 		dataTypes: make(map[uint32]telem.DataType),
 	}
@@ -530,14 +531,17 @@ func (ps *ProgramState) breakTies(g int, made, now telem.TimeStamp) telem.TimeSt
 
 // clearReadsReallocThreshold is the backing array capacity above which
 // ClearReads allocates a fresh slice instead of re-slicing in place. Below
-// this threshold, slices.Delete zeroes old references (allowing GC) without
+// this threshold, ClearReads zeroes old references (allowing GC) without
 // allocating.
 const clearReadsReallocThreshold = 64
 
-// ClearReads clears accumulated channel read buffers while preserving the latest series
-// for each channel, and the time series that holds the latest series of a channel on
-// another clock, with every series after it.
+// ClearReads clears accumulated channel read buffers. It keeps the newest series of
+// each channel, and each time series that holds the newest series of a channel on its
+// clock.
 func (ps *ProgramState) ClearReads() {
+	for clock, bounds := range ps.held {
+		ps.held[clock] = bounds[:0]
+	}
 	for key, b := range ps.reads {
 		if len(b.Series) == 0 {
 			continue
@@ -546,30 +550,43 @@ func (ps *ProgramState) ClearReads() {
 		if last.Clock == 0 || last.Clock == key {
 			continue
 		}
-		bounds := last.AlignmentBounds()
-		i := slices.IndexFunc(ps.reads[last.Clock].Series, func(t telem.Series) bool {
-			return holds(t, bounds)
-		})
-		if j, ok := ps.keepFrom[last.Clock]; i >= 0 && (!ok || i < j) {
-			ps.keepFrom[last.Clock] = i
-		}
+		ps.held[last.Clock] = append(ps.held[last.Clock], last.AlignmentBounds())
 	}
 	for key, b := range ps.reads {
-		from := len(b.Series) - 1
-		if j, ok := ps.keepFrom[key]; ok {
-			from = min(from, j)
-		}
-		if from <= 0 {
+		if len(b.Series) <= 1 {
 			continue
 		}
+		held, newest, kept := ps.held[key], len(b.Series)-1, 0
+		for i, s := range b.Series {
+			if i < newest && !holdsAny(s, key, held) {
+				continue
+			}
+			b.Series[kept] = s
+			kept++
+		}
+		if kept == len(b.Series) {
+			continue
+		}
+		clear(b.Series[kept:])
+		b.Series = b.Series[:kept]
 		if cap(b.Series) > clearReadsReallocThreshold {
-			b.Series = slices.Clone(b.Series[from:])
-		} else {
-			b.Series = slices.Delete(b.Series, 0, from)
+			b.Series = slices.Clone(b.Series)
 		}
 		ps.reads[key] = b
 	}
-	clear(ps.keepFrom)
+}
+
+// holdsAny reports whether time is a series of clock whose bounds hold any of held.
+func holdsAny(time telem.Series, clock uint32, held []telem.AlignmentBounds) bool {
+	if time.Clock != clock {
+		return false
+	}
+	for _, bounds := range held {
+		if holds(time, bounds) {
+			return true
+		}
+	}
+	return false
 }
 
 // holds reports whether the alignment bounds of time hold bounds.
