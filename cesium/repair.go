@@ -32,11 +32,12 @@ type Report struct {
 	// BadFrames holds each bad frame of the logs that a valid frame follows, in log
 	// order. A root with none, no bad part, and no buried segment opens.
 	BadFrames []BadFrame
-	// BadParts holds each part of the head that does not read, in order of identity.
-	// The repair writes the records of the other parts to its head, or to new parts,
-	// so its head names no part of the head before it. It renames the file of each bad
-	// part <P>.part.damaged, and Unrecovered lists the file of each segment that only a
-	// bad part names.
+	// BadParts holds each part of the head that does not read, or each part file of a
+	// root whose heads and logs are lost, in order of identity. The repair writes the
+	// records of the other parts to its head, or to new parts, so its head names no
+	// part of the head before it. It renames the file of each bad part
+	// <P>.part.damaged, and Unrecovered lists the file of each segment that only a bad
+	// part names.
 	BadParts []BadPart
 	// Rebuilt holds each extent of the bad frames that the repair places. The
 	// extents of one clock write share a fresh alignment, or the alignment of the

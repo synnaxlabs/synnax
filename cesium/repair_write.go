@@ -99,11 +99,24 @@ func (rp *repairer) badLogs() []string {
 const lostHeadsReason = "the heads and logs of its database are lost"
 
 // listLost lists as unrecovered each segment file of the root of rp, a root whose
-// heads and logs are lost.
+// heads and logs are lost, and as bad each part file, which holds the records of those
+// segments.
 func (rp *repairer) listLost() error {
 	keys, err := rp.keyDirs()
 	if err != nil {
 		return err
+	}
+	infos, err := rp.fs.List("")
+	if err != nil {
+		return err
+	}
+	for _, info := range infos {
+		if id, ok := numberOf(info.Name(), ".part"); ok && !info.IsDir() {
+			rp.rep.BadParts = append(
+				rp.rep.BadParts,
+				BadPart{ID: id, Reason: lostHeadsReason},
+			)
+		}
 	}
 	for _, key := range keys {
 		infos, err := rp.fs.List(keyToDirName(key))
@@ -123,15 +136,18 @@ func (rp *repairer) listLost() error {
 }
 
 // writeLost makes a new database in the root of rp, whose heads and logs are lost. It
-// renames each segment file aside first, so that no orphan pass removes it, then
-// writes head 1 and log 1 with a new identity, which the identity store gets before
-// head 1 commits, as a create does. The part files stay, and the first switch of the
-// new database removes them. ctx ends the repair only before the first write.
+// renames each segment file and each part file aside first, so that neither the orphan
+// pass nor a log switch of the new database removes them, then writes head 1 and log 1
+// with a new identity, which the identity store gets before head 1 commits, as a create
+// does. ctx ends the repair only before the first write.
 func (rp *repairer) writeLost(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if err := rp.setAsideFiles(); err != nil {
+		return err
+	}
+	if err := rp.setAsideParts(); err != nil {
 		return err
 	}
 	if err := rp.r.create(rp.o); err != nil {
