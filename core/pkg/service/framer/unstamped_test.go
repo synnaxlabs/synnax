@@ -10,6 +10,7 @@
 package framer_test
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -74,17 +75,23 @@ var _ = Describe("Values written before their stamps", func() {
 	}
 
 	It("Should return the count of the values on the Close of a writer of data "+
-		"when no writer of the index writes stamps", func(ctx SpecContext) {
-		_, data := create(ctx)
+		"when no writer of the index writes stamps, and what to do", func(ctx SpecContext) {
+		idx, data := create(ctx)
 		w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 			Keys:           channel.Keys{data.Key()},
 			Start:          telem.SecondTS,
 			ControlSubject: testSubject,
 		}))
 		Expect(w.Write(values(data.Key(), 40))).To(BeTrue())
-		Expect(w.Close()).To(SatisfyAll(
+		Expect(channelSvc.NameErrors(ctx, w.Close(), nil)).To(SatisfyAll(
 			MatchError(cesium.ErrSamplesDropped),
-			MatchError(ContainSubstring("count 40")),
+			MatchError(fmt.Sprintf(
+				"channel %q: count 40: dropped samples with no timestamps in index "+
+					"channel %q: write and commit those timestamps before you close "+
+					"this writer",
+				data.Name,
+				idx.Name,
+			)),
 		))
 		Expect(stored(ctx, data.Key())).To(BeZero())
 	})

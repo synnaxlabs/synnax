@@ -10,6 +10,9 @@
 package cesium
 
 import (
+	"strconv"
+
+	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/x/errors"
@@ -31,9 +34,31 @@ func (overlapError) Is(target error) bool {
 	return target == domain.ErrWriteConflict || target == validate.ErrValidation
 }
 
-type unstampedError struct{ msg string }
+// unstampedError is an ErrSamplesDropped. A new one holds its index channel as a
+// ChannelError in index, after msg, so the Core names the index as it names the
+// channel. A decoded one holds the whole message in msg.
+type unstampedError struct {
+	msg   string
+	index error
+}
 
-func (e unstampedError) Error() string { return e.msg }
+func (e unstampedError) Error() string {
+	if e.index == nil {
+		return e.msg
+	}
+	return e.msg + e.index.Error()
+}
+
+func (e unstampedError) Unwrap() error { return e.index }
+
+// newUnstamped returns an ErrSamplesDropped of key for n samples, which msg names, with
+// no timestamps in the index channel of key. todo says what the caller must do first.
+func newUnstamped(key, index ChannelKey, msg string, n uint32, todo string) error {
+	return channel.Wrap(key, unstampedError{
+		msg:   "count " + strconv.FormatUint(uint64(n), 10) + ": " + msg + " in index ",
+		index: channel.Wrap(index, errors.New(todo)),
+	})
+}
 
 func (unstampedError) Is(target error) bool {
 	return target == ErrSamplesDropped || target == index.ErrDiscontinuous ||

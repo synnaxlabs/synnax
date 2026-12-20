@@ -870,7 +870,8 @@ memory, with no new record and no change to the checkpoint. A write, a commit, o
 `Close` places them on the stamps once the clock stores them, every key at the same
 alignments, and they store as the later samples do. When the writer closes, or a handoff
 moves its keys, before those stamps exist, its `Close` returns `ErrSamplesDropped`, a
-validation error that names each channel and its count. The wire type is
+validation error that names each channel, its count, and its index channel, and says to
+write and commit the timestamps first. The Core names both channels. The wire type is
 `sy.validation.unstamped`. The bytes kept are bounded by the entry limit: past it,
 `Write` refuses the new samples with the same error, and the samples already kept still
 land. Specs: an order table of the two writers, each entry checking the stored count,

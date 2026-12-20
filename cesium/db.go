@@ -125,7 +125,8 @@ var (
 	// writer dropped: at the close, at a handoff of the channel, or when the writer
 	// takes the index. Write returns it when it refuses samples that would pass the
 	// bytes that a writer keeps before the index has a stamp at its start. Each error
-	// names the channel and the count of samples.
+	// names the channel, the count of samples, and the index channel as a ChannelError,
+	// and says what the caller must do first.
 	ErrSamplesDropped = errors.Wrap(
 		index.ErrDiscontinuous,
 		"dropped samples that the index has no stamps for",
