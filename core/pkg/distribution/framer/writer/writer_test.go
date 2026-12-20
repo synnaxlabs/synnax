@@ -1497,8 +1497,7 @@ var _ = Describe("Writer", func() {
 					)
 					Expect(taker.Commit()).Error().To(conflict)
 					// The conflict ends the session of the taker, and its close covers
-					// the
-					// records that the handoff moved.
+					// the records that the handoff moved.
 					MustSucceed2(auto.Commit())
 					Expect(taker.Close()).To(conflict)
 					writeAuto(7, 8)

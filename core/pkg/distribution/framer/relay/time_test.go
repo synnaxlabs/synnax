@@ -336,7 +336,7 @@ var _ = Describe("Time", func() {
 						continue
 					}
 					Expect(s.Alignment.DomainIndex()).
-						To(BeNumerically(">=", uint32(1)<<31))
+						To(BeNumerically(">=", telem.LeadingDomain))
 					early = append(early, s.AlignmentBounds())
 					for i := range s.Len() {
 						sent = append(sent, s.ValueAt[float32](int(i)))
