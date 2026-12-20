@@ -84,7 +84,7 @@ transport::Report report_status(std::shared_ptr<task::Context> ctx, const Device
 
 /// @brief creates the factory of the tasks that read and send ICD messages on
 /// WebSocket connections. The tasks on one device share its connection. A task reads
-/// the secrets of the device through reader on each start, and a connection keeps the
-/// secrets that the task that opened it read, so a reopen does not need the Core.
+/// the secrets of the device through reader on each start, and a connection opens again
+/// with the secrets that the last start read, so a reopen does not need the Core.
 std::unique_ptr<task::Factory> create_factory(std::shared_ptr<secret::Reader> reader);
 }

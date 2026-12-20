@@ -121,8 +121,12 @@ public:
     /// that finds the transport closed waits until then.
     [[nodiscard]] std::chrono::steady_clock::time_point retry_at();
 
+    /// @brief makes each later open use open. An open transport stays open.
+    void set_opener(Opener open);
+
 private:
-    const Config cfg;
+    /// @brief cfg never changes, except for cfg.open, which requires mu.
+    Config cfg;
     std::mutex mu;
     std::condition_variable cv;
     /// @brief next_ticket and serving order the turns of the tasks.
@@ -180,7 +184,8 @@ public:
     /// connection, so it blocks until the turns of earlier callers end. A device that
     /// cannot be reached does not fail, since each turn opens it again.
     /// @param settings how the device opens. Every task on the device must use the same
-    /// settings.
+    /// settings. A live connection opens again with the cfg.open of the last acquire,
+    /// so settings may leave out a credential that changes.
     /// @param cfg how a new connection opens and reports. A report of a connection that
     /// comes after a report of a newer connection to the device is dropped.
     /// @returns CONFIG_ERROR when another task has the device open with other settings,

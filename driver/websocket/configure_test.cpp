@@ -347,6 +347,36 @@ TEST_F(WebSocketConfigure, ReopenKeepsLoginOfStart) {
     EXPECT_EQ(logins, (std::vector<std::string>{"Bearer old", "Bearer old"}));
 }
 
+/// @brief it should open a lost connection again with the login that the last start
+/// read, when the tasks that share it restart one at a time.
+TEST_F(WebSocketConfigure, ReopenSendsLoginOfLastStart) {
+    const secret::testutil::FileSecret token(this->server.rack, "old");
+    this->serve(token);
+    const auto read = this->configure_task(
+        create_lines(*this->client, this->channel().key)
+    );
+    const auto write = this->configure_write_task(
+        create_setpoints(*this->client, this->channel().key)
+    );
+    this->start(read);
+    this->start(write);
+    ASSERT_EQ(this->sent(1), (std::vector<std::string>{"Bearer old"}));
+    token.write("new");
+    write->stop(false);
+    this->start(write);
+    read->stop(false);
+    this->start(read);
+    {
+        std::lock_guard lock(this->mu);
+        ASSERT_NE(this->conn, nullptr);
+        this->conn->close();
+    }
+    const auto logins = this->sent(2);
+    read->stop(false);
+    write->stop(false);
+    EXPECT_EQ(logins, (std::vector<std::string>{"Bearer old", "Bearer new"}));
+}
+
 /// @brief it should refuse a second read task on a WebSocket server and name the first,
 /// and configure the second once the first is gone.
 TEST_F(WebSocketConfigure, RefusesSecondReadTaskOnDevice) {
