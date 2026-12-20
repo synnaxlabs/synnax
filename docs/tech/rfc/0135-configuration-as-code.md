@@ -229,9 +229,10 @@ Phase 2 adds two rules with the field:
   module reaches its importers in every project.
 
 The language server reads the unit from the stored record that a document's URI names
-(`core/pkg/service/arc/service.go:501`). A new calculation has no record yet, so from
-Phase 7 its URI names the project that it will belong to
-(`pluto/src/code/Editor.tsx:285`).
+(`core/pkg/service/arc/service.go:501`). The form that creates a calculation is the
+exception, since the record does not exist yet. There the unit is that of the folder in
+the form. When a person picks another folder, the completions and errors follow it at
+once. Phase 7 builds this.
 
 **The path walk**: `MatchPaths` (`core/pkg/service/channel/path.go:35`) walks one tree
 from one root today. For a record of a project, it walks from the project's root and
