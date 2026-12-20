@@ -121,13 +121,14 @@ var _ = Describe("ReadStored on an OS file", func() {
 
 		It("Should read a file opened again after its first handle closed, with no "+
 			"ReadAt on Linux and macOS", func() {
-			stream, f, name := writeSegment(8, 4)
+			stream, _, name := writeSegment(8, 4)
 			com := committed(int64(len(stream)), false, false)
 			rd := segment.NewReader(nil)
 			p := make([]byte, 3*segment.BlockSize)
-			Expect(rd.ReadStored(f, com, p, 100)).To(Succeed())
+			first := MustSucceed(os.Open(filepath.Clean(name)))
+			Expect(rd.ReadStored(first, com, p, 100)).To(Succeed())
 			Expect(p).To(Equal(stream[100 : 100+len(p)]))
-			Expect(f.Close()).To(Succeed())
+			Expect(first.Close()).To(Succeed())
 			again := &countedFile{File: MustSucceed(os.Open(filepath.Clean(name)))}
 			DeferCleanup(again.Close)
 			Expect(rd.ReadStored(again, com, p, 2*segment.BlockSize+9)).To(Succeed())
