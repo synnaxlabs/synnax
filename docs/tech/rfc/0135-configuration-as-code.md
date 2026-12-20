@@ -214,12 +214,24 @@ directory, and the name check and the module lookup start there with no owner
 (`core/pkg/service/arc/placement.go:141-190`,
 `core/pkg/service/arc/modules.go:141-181`). So two projects could not each hold a
 `pressure_interlock`. The one root stays, and the `project` field of each entry tells
-the projects apart. Directly below the root, the name check refuses a name that the same
-project or the other tier holds. The lookup of a module, and of the programs that import
-it (`core/pkg/service/arc/importers.go:77`), takes the unit of the importing program and
-sees only its project and the Core-wide entries. An entry deeper down has the project of
-its directory, and a move between tiers sets the project of all that a directory holds.
-All of this lands in Phase 2 with the field.
+the projects apart. An entry deeper down has the project of its directory, and a move
+between tiers sets the project of all that a directory holds. Such a move is a path
+change, so it checks every importer again (`core/pkg/service/arc/dispatch.go:128`).
+Phase 2 adds two rules with the field:
+
+- **Names**: Directly below the root, the name check refuses a name that the same
+  project or the other tier holds.
+- **Sight**: A program sees the entries of its own project and the Core-wide ones. So
+  each lookup by import path takes the unit of the program that it reads for: a compile,
+  a module hash, the module list of the editor, and the editor's own checks. The search
+  for the programs that import a module (`core/pkg/service/arc/importers.go:77`) goes
+  the other way and finds each program that sees the module. So a change to a Core-wide
+  module reaches its importers in every project.
+
+The language server reads the unit from the stored record that a document's URI names
+(`core/pkg/service/arc/service.go:501`). A new calculation has no record yet, so from
+Phase 7 its URI names the project that it will belong to
+(`pluto/src/code/Editor.tsx:285`).
 
 **The path walk**: `MatchPaths` (`core/pkg/service/channel/path.go:35`) walks one tree
 from one root today. For a record of a project, it walks from the project's root and
@@ -548,36 +560,36 @@ and they still import as copies through the legacy path. The path format of SY-6
 (#10874) shipped in no stable release, so Phase 12 may change it. Phase 20 adds specs
 that apply a tree from the last stable release.
 
-| Phase | Scope                                                     | Touches                                                                                                                                                                      | Depends on                   |
-| ----- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
-| 1     | Write the same bytes on every export                      | `oracle`, `schemas/synnax`, `core/pkg/service/imex`, `core/pkg/api/imex`                                                                                                     | -                            |
-| 2     | Add a project to tasks and Arc, and plan project deletes  | `schemas/synnax/task.oracle`, `schemas/synnax/arc.oracle`, `schemas/synnax/arc_directory.oracle`, `core/pkg/service/task`, `core/pkg/service/arc`, `core/pkg/service/impact` | -                            |
-| 3     | Add an optional project to every typed device             | `schemas/synnax`, `core/pkg/service`                                                                                                                                         | -                            |
-| 4     | Add an optional project to shared items                   | `schemas/synnax/enumeration.oracle`, `schemas/synnax/color.oracle`, `schemas/synnax/symbol.oracle`, `schemas/synnax/icd.oracle`                                              | -                            |
-| 5     | Key channel paths and tombstones by their owner           | `gorp`, `schemas/synnax/channel.oracle`, `core/pkg/service/group`, `core/pkg/service/channel`                                                                                | -                            |
-| 6     | Name a project in a channel lookup from every client      | `core/pkg/api`, `client/ts/src`, `client/py/synnax`, `client/cpp`, `console/src`                                                                                             | 5                            |
-| 7     | Put channels in projects                                  | `schemas/synnax/channel.oracle`, `core/pkg/service/channel`, `core/pkg/service/arc`, `core/pkg/service/calculation`, `client/ts/src/channel`                                 | 2, 5, 6                      |
-| 8     | Keep device names unique in a project's path space        | `schemas/synnax`, `core/pkg/service`, `driver/common`, `driver/ni`                                                                                                           | 3, 5                         |
-| 9     | Refuse links from one project into another                | `gorp`, `oracle`, `schemas/synnax`                                                                                                                                           | 2, 3, 4, 7                   |
-| 10    | Keep record names unique in their folder or unit          | `schemas/synnax`, `core/pkg/service`                                                                                                                                         | 2, 4, 5                      |
-| 11    | Match files by folder and name in the import plan         | `core/pkg/service/imex`                                                                                                                                                      | 1                            |
-| 12    | Export and import channel folder files                    | `core/pkg/service/channel`, `core/pkg/service/calculation`, `core/pkg/service/imex`                                                                                          | 7, 11                        |
-| 13    | Export and import device files with wiring                | `core/pkg/service`, `core/pkg/service/imex`                                                                                                                                  | 3, 7, 8, 10, 11              |
-| 14    | Write files for labels, shared items, access, credentials | `core/pkg/service`, `core/pkg/service/imex`                                                                                                                                  | 4, 10, 11                    |
-| 15    | Write files for tasks, Arc, views, panels, and projects   | `core/pkg/service`, `core/pkg/service/imex`, `core/pkg/api/imex`                                                                                                             | 2, 7, 10, 11, 13, 14         |
-| 16    | Carry shared records in a copy                            | `core/pkg/service/imex`, `console/src`                                                                                                                                       | 14, 15                       |
-| 17    | Store the commit that each unit last applied              | `schemas/synnax`, `core/pkg/service`                                                                                                                                         | 2                            |
-| 18    | Plan and apply one unit with renames and deletes          | `core/pkg/service/imex`, `core/pkg/api/imex`                                                                                                                                 | 7, 9, 10, 12, 13, 14, 15, 17 |
-| 19    | Apply and export a tree from `sy` and the clients         | `client/py/synnax/cli`, `client/py/synnax/imex`, `client/ts/src/imex`                                                                                                        | 18                           |
-| 20    | Lift tree files through every format migration            | `core/pkg/service/imex`                                                                                                                                                      | 18                           |
-| 21    | Generate a JSON Schema for each tree file                 | `oracle/plugin`, `schemas/synnax`                                                                                                                                            | 12, 13, 14, 15               |
-| 22    | Keep a Git repository in the Core                         | `core/pkg/service/git`, `schemas/synnax`                                                                                                                                     | 18                           |
-| 23    | Connect the Core to a Git host with a scoped credential   | `core/pkg/service/git`, `core/pkg/service/secret`, `console/src`                                                                                                             | 22                           |
-| 24    | Show how far each unit is behind Git                      | `core/pkg/service/git`, `console/src`                                                                                                                                        | 23                           |
-| 25    | Pull a unit through the plan in the Console               | `console/src`, `core/pkg/api/imex`                                                                                                                                           | 24                           |
-| 26    | Commit and push changed records from the Console          | `core/pkg/service/git`, `console/src`                                                                                                                                        | 23                           |
-| 27    | Attach the commit of every unit to a range                | `schemas/synnax/ranger.oracle`, `core/pkg/service/ranger`, `console/src`                                                                                                     | 17, 23                       |
-| 28    | Open and restore an old version                           | `core/pkg/service/git`, `core/pkg/service/imex`, `console/src`                                                                                                               | 25, 26, 27                   |
+| Phase | Scope                                                     | Touches                                                                                                                                                                                        | Depends on                   |
+| ----- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| 1     | Write the same bytes on every export                      | `oracle`, `schemas/synnax`, `core/pkg/service/imex`, `core/pkg/api/imex`                                                                                                                       | -                            |
+| 2     | Add a project to tasks and Arc, and plan project deletes  | `schemas/synnax/task.oracle`, `schemas/synnax/arc.oracle`, `schemas/synnax/arc_directory.oracle`, `core/pkg/service/task`, `core/pkg/service/arc`, `core/pkg/service/impact`                   | -                            |
+| 3     | Add an optional project to every typed device             | `schemas/synnax`, `core/pkg/service`                                                                                                                                                           | -                            |
+| 4     | Add an optional project to shared items                   | `schemas/synnax/enumeration.oracle`, `schemas/synnax/color.oracle`, `schemas/synnax/symbol.oracle`, `schemas/synnax/icd.oracle`                                                                | -                            |
+| 5     | Key channel paths and tombstones by their owner           | `gorp`, `schemas/synnax/channel.oracle`, `core/pkg/service/group`, `core/pkg/service/channel`                                                                                                  | -                            |
+| 6     | Name a project in a channel lookup from every client      | `core/pkg/api`, `client/ts/src`, `client/py/synnax`, `client/cpp`, `console/src`                                                                                                               | 5                            |
+| 7     | Put channels in projects                                  | `schemas/synnax/channel.oracle`, `core/pkg/service/channel`, `core/pkg/service/arc`, `core/pkg/service/calculation`, `client/ts/src/channel`, `pluto/src/code`, `console/src/platform/channel` | 2, 5, 6                      |
+| 8     | Keep device names unique in a project's path space        | `schemas/synnax`, `core/pkg/service`, `driver/common`, `driver/ni`                                                                                                                             | 3, 5                         |
+| 9     | Refuse links from one project into another                | `gorp`, `oracle`, `schemas/synnax`                                                                                                                                                             | 2, 3, 4, 7                   |
+| 10    | Keep record names unique in their folder or unit          | `schemas/synnax`, `core/pkg/service`                                                                                                                                                           | 2, 4, 5                      |
+| 11    | Match files by folder and name in the import plan         | `core/pkg/service/imex`                                                                                                                                                                        | 1                            |
+| 12    | Export and import channel folder files                    | `core/pkg/service/channel`, `core/pkg/service/calculation`, `core/pkg/service/imex`                                                                                                            | 7, 11                        |
+| 13    | Export and import device files with wiring                | `core/pkg/service`, `core/pkg/service/imex`                                                                                                                                                    | 3, 7, 8, 10, 11              |
+| 14    | Write files for labels, shared items, access, credentials | `core/pkg/service`, `core/pkg/service/imex`                                                                                                                                                    | 4, 10, 11                    |
+| 15    | Write files for tasks, Arc, views, panels, and projects   | `core/pkg/service`, `core/pkg/service/imex`, `core/pkg/api/imex`                                                                                                                               | 2, 7, 10, 11, 13, 14         |
+| 16    | Carry shared records in a copy                            | `core/pkg/service/imex`, `console/src`                                                                                                                                                         | 14, 15                       |
+| 17    | Store the commit that each unit last applied              | `schemas/synnax`, `core/pkg/service`                                                                                                                                                           | 2                            |
+| 18    | Plan and apply one unit with renames and deletes          | `core/pkg/service/imex`, `core/pkg/api/imex`                                                                                                                                                   | 7, 9, 10, 12, 13, 14, 15, 17 |
+| 19    | Apply and export a tree from `sy` and the clients         | `client/py/synnax/cli`, `client/py/synnax/imex`, `client/ts/src/imex`                                                                                                                          | 18                           |
+| 20    | Lift tree files through every format migration            | `core/pkg/service/imex`                                                                                                                                                                        | 18                           |
+| 21    | Generate a JSON Schema for each tree file                 | `oracle/plugin`, `schemas/synnax`                                                                                                                                                              | 12, 13, 14, 15               |
+| 22    | Keep a Git repository in the Core                         | `core/pkg/service/git`, `schemas/synnax`                                                                                                                                                       | 18                           |
+| 23    | Connect the Core to a Git host with a scoped credential   | `core/pkg/service/git`, `core/pkg/service/secret`, `console/src`                                                                                                                               | 22                           |
+| 24    | Show how far each unit is behind Git                      | `core/pkg/service/git`, `console/src`                                                                                                                                                          | 23                           |
+| 25    | Pull a unit through the plan in the Console               | `console/src`, `core/pkg/api/imex`                                                                                                                                                             | 24                           |
+| 26    | Commit and push changed records from the Console          | `core/pkg/service/git`, `console/src`                                                                                                                                                          | 23                           |
+| 27    | Attach the commit of every unit to a range                | `schemas/synnax/ranger.oracle`, `core/pkg/service/ranger`, `console/src`                                                                                                                       | 17, 23                       |
+| 28    | Open and restore an old version                           | `core/pkg/service/git`, `core/pkg/service/imex`, `console/src`                                                                                                                                 | 25, 26, 27                   |
 
 ## 6 Resolved decisions
 
