@@ -115,34 +115,38 @@ func retryWrites(b *testing.B, w *cesium.Writer, keys []cesium.ChannelKey) func(
 	})
 }
 
-// serveSyncDue syncs w each time its SyncDue channel fires, until the benchmark ends,
-// as the Core does. Without it, the work that only a Sync releases piles up. A failed
-// sync breaks w, so the next call of the benchmark fails.
-func serveSyncDue(b *testing.B, w *cesium.Writer) {
+// serveSyncDue syncs each of writers each time its SyncDue channel fires, as the Core
+// does, until the returned function or the end of the benchmark stops it. Without it,
+// the work that only a Sync releases piles up. Stop it before a writer closes.
+func serveSyncDue(b *testing.B, writers ...*cesium.Writer) (stop func()) {
 	b.Helper()
-	due := w.SyncDue()
-	if due == nil {
-		return
-	}
 	ctx, cancel := context.WithCancel(b.Context())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-due:
-				if err := w.Sync(ctx); err != nil {
+	var wg sync.WaitGroup
+	for _, w := range writers {
+		due := w.SyncDue()
+		if due == nil {
+			continue
+		}
+		wg.Go(func() {
+			for {
+				select {
+				case <-ctx.Done():
 					return
+				case <-due:
+					if err := w.Sync(ctx); err != nil {
+						b.Error(err)
+						return
+					}
 				}
 			}
-		}
-	}()
-	b.Cleanup(func() {
+		})
+	}
+	stop = sync.OnceFunc(func() {
 		cancel()
-		<-done
+		wg.Wait()
 	})
+	b.Cleanup(stop)
+	return stop
 }
 
 // openBenchDB opens a DB with extra on an in-memory file system when mem is true, and

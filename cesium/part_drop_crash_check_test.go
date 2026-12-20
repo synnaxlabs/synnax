@@ -188,8 +188,7 @@ var _ = Describe("Check: a drop of parted keys and a create of them again", func
 			}))
 			commitAt := make([]int, partDropCommits)
 			// A Commit is durable once a Sync returns, so each image after the Sync of
-			// a
-			// commit must hold its samples.
+			// a commit must hold its samples.
 			for i := range partDropCommits {
 				commit(w, 2000+100*i, -1)
 				Expect(w.Sync(ctx)).To(Succeed())

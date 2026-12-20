@@ -1499,10 +1499,7 @@ func (s *State) takeBackSealed(
 		s.discard(seg)
 	} else {
 		ch.toDurable(seg)
-		ch.reseal(seg)
-		if p, ok := seg.vis.Pointers.Last(); ok {
-			w.last[seg.key] = p
-		}
+		resealDurable(w, ch, seg)
 		if !unknown && !seg.sealDue {
 			seals = append(seals, log.Seal{
 				Segment: seg.vis.ID,
@@ -1519,6 +1516,16 @@ func (s *State) takeBackSealed(
 		ch.publish()
 	}
 	return seals
+}
+
+// resealDurable puts seg, a segment of ch that w sealed in view and that is back at its
+// durable view, back in the sealed views, and keeps its last pointer for the next
+// segment of w.
+func resealDurable(w *Writer, ch *keyEntry, seg *segEntry) {
+	ch.reseal(seg)
+	if p, ok := seg.vis.Pointers.Last(); ok {
+		w.last[seg.key] = p
+	}
 }
 
 func sortSeals(seals []log.Seal) {

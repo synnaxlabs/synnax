@@ -265,29 +265,37 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		},
 	)
 
+	// commitUntilDue commits samples samples of each key a second apart from second 1,
+	// with one Commit for each samples, until SyncDue of w fires. It returns the values
+	// that it committed.
+	commitUntilDue := func(ctx context.Context, w *cesium.Writer, samples int) []int64 {
+		GinkgoHelper()
+		var want []int64
+		for i := range 100_000 {
+			from := make([]telem.TimeStamp, samples)
+			for j := range from {
+				from[j] = telem.TimeStamp(i*samples + j + 1)
+				want = append(want, int64(from[j]))
+			}
+			MustSucceed2(w.Write(ctx, seconds(from...), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			select {
+			case <-w.SyncDue():
+				return want
+			default:
+			}
+		}
+		Fail("SyncDue did not fire")
+		return nil
+	}
+
 	DescribeTable("Should commit with no file sync, and fire SyncDue, when the commit",
 		func(ctx SpecContext, samples int, opts ...cesium.Option) {
 			Expect(shut(ctx)).To(Succeed())
 			open(ctx, opts...)
 			w := openAt(ctx, 1)
 			faults.segmentSyncs.Store(true)
-			var want []int64
-			due := false
-			for i := 0; i < 100_000 && !due; i++ {
-				from := make([]telem.TimeStamp, samples)
-				for j := range from {
-					from[j] = telem.TimeStamp(i*samples + j + 1)
-					want = append(want, int64(from[j]))
-				}
-				MustSucceed2(w.Write(ctx, seconds(from...), nil))
-				MustSucceed2(w.Commit(ctx, nil))
-				select {
-				case <-w.SyncDue():
-					due = true
-				default:
-				}
-			}
-			Expect(due).To(BeTrue())
+			want := commitUntilDue(ctx, w, samples)
 			faults.segmentSyncs.Store(false)
 			Expect(w.Sync(ctx)).To(Succeed())
 			Expect(w.Close(ctx)).To(Succeed())
@@ -296,6 +304,42 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Entry("fills a segment", 4, cesium.WithFileSizeCap(32*telem.Byte)),
 		Entry(
 			"fills a log entry",
+			1,
+			cesium.WithLogDeleteReserve(log.MinDeleteReserve),
+		),
+	)
+
+	DescribeTable("Should fire SyncDue of the writer that a Handoff gives the clock, "+
+		"and store the moved samples at its Sync, when a commit before the Handoff",
+		func(ctx SpecContext, samples int, opts ...cesium.Option) {
+			Expect(shut(ctx)).To(Succeed())
+			open(ctx, opts...)
+			w := openAt(ctx, 1)
+			want := commitUntilDue(ctx, w, samples)
+			// A commit after the one that fired SyncDue starts a new entry.
+			last := telem.TimeStamp(len(want) + 1)
+			MustSucceed2(w.Write(ctx, seconds(last), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			want = append(want, int64(last))
+			next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels:   keys,
+				Clock:      idx,
+				Start:      (last + 1) * telem.SecondTS,
+				Inheriting: true,
+			}))
+			Expect(db.Handoff(ctx, idx, w, next)).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(next.SyncDue()).To(Receive())
+			Expect(next.Sync(ctx)).To(Succeed())
+			Expect(next.Close(ctx)).To(Succeed())
+			Expect(stored(ctx)).To(Equal(want))
+			Expect(shut(ctx)).To(Succeed())
+			open(ctx)
+			Expect(stored(ctx)).To(Equal(want))
+		},
+		Entry("sealed a segment", 4, cesium.WithFileSizeCap(32*telem.Byte)),
+		Entry(
+			"filled a log entry",
 			1,
 			cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 		),

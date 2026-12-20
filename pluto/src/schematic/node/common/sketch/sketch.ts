@@ -40,9 +40,6 @@ export const REST = "var(--pluto-gray-l9)";
 export const QUIET = "var(--pluto-gray-l7)";
 /** HOLLOW paints the walls and flanges of a vacuum space. */
 export const HOLLOW = "var(--pluto-gray-l7)";
-/** DEAD is the gray of a path that carries nothing: a conductor with no power, or a
- * passage with no gas. */
-export const DEAD = "var(--pluto-gray-l6)";
 /** WHITE is white in both themes, as light is. */
 export const WHITE = "var(--pluto-white)";
 

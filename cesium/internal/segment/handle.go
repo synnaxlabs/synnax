@@ -33,9 +33,10 @@ const (
 )
 
 // Handle is the file of one segment. Its budget opens the file on use and may close it
-// between calls. A sync that fails, from any caller, marks the handle failed: it never
-// syncs or writes again, and both calls return the error of that sync. A failed close
-// by the budget marks it failed too. A Handle is safe for concurrent use.
+// between calls. A sync that fails, from any caller, marks the handle failed. Each sync
+// and write after the mark returns the error of that sync. A write that overlaps the
+// failed sync can pass, but no later sync makes it durable. A failed close by the
+// budget marks the handle failed too. A Handle is safe for concurrent use.
 type Handle struct {
 	b    *Budget
 	fs   xfs.FS
@@ -52,9 +53,9 @@ type Handle struct {
 	refs int
 	// busy is true while the file opens or closes. Calls on the handle wait.
 	busy bool
-	// written counts writes, and synced is written at the start of the last sync that
-	// passed. The budget closes a file only when they are equal or the handle is
-	// failed.
+	// written counts writes, and synced is the count of writes that the last sync or
+	// eviction of the file made durable. The budget closes a file only when they are
+	// equal or the handle is failed.
 	written, synced uint64
 	// fresh is true until a sync makes the directory entry of a created file durable.
 	fresh bool
@@ -260,7 +261,11 @@ func (h *Handle) sync() error {
 	if err != nil {
 		h.fail(err)
 	} else {
-		h.synced, h.fresh = written, false
+		// A clean handle took no ref, so the budget may have synced and closed it.
+		if dirty {
+			h.synced = written
+		}
+		h.fresh = false
 	}
 	if dirty {
 		h.releaseLocked(false)
