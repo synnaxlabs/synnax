@@ -70,8 +70,7 @@ func writeIndexed(
 
 // openIndexed opens the data channel of cfg in the "data" directory of fs and its index
 // in the "index" directory, sets the index of the data DB, and closes both when the
-// spec
-// ends. The index takes the FileSize, GCThreshold, and Instrumentation of cfg.
+// spec ends. The index takes the FileSize, GCThreshold, and Instrumentation of cfg.
 func openIndexed(
 	ctx context.Context,
 	fs xfs.FS,
