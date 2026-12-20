@@ -54,6 +54,9 @@ func (f *unreadFS) Sub(name string) (fs.FS, error) {
 
 func (f *unreadFS) Open(name string, flag int) (fs.File, error) {
 	file, err := f.FS.Open(name, flag)
+	if err == nil && strings.HasSuffix(name, ".head") {
+		return &slowHead{File: file}, nil
+	}
 	if err != nil || !strings.HasSuffix(name, ".part") {
 		return file, err
 	}
@@ -64,6 +67,15 @@ func (f *unreadFS) fail(failing string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.failing = failing
+}
+
+type slowHead struct{ fs.File }
+
+func (f *slowHead) WriteAt(p []byte, off int64) (int, error) {
+	if off == 0 {
+		time.Sleep(50 * time.Millisecond)
+	}
+	return f.File.WriteAt(p, off)
 }
 
 type unreadFile struct {
