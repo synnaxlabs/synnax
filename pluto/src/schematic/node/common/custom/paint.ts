@@ -375,6 +375,26 @@ export const useUnmatched = (
   });
 };
 
+/**
+ * @returns the name of the entry that state selects at value, or null when none matches.
+ * It is blank with no state, with no data, and while the enumeration loads.
+ */
+export const useEntryName = (
+  state: schematic.symbol.State | undefined,
+  value: StateValues,
+): string | null => {
+  const enumerations = useEnumerations(state == null ? undefined : { states: [state] });
+  if (state?.type !== "enumeration" || enumerations == null) return "";
+  const v = typeof value === "number" ? value : value.get(state.key);
+  if (v == null || Number.isNaN(v)) return "";
+  const entries =
+    state.enumeration == null
+      ? undefined
+      : enumerations.get(state.enumeration)?.entries;
+  const selected = matched(state, value);
+  return entries?.find((e) => e.value === selected)?.name ?? null;
+};
+
 const NO_PAINTS: Paint[] = [];
 
 export interface UsePaintsParams {

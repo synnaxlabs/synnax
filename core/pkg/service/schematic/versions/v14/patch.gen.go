@@ -85,6 +85,18 @@ func (n *Node) Patch(c patch.Cursor) error {
 func (n *Node) PatchKey() string { return n.Key }
 
 // Patch applies the path action at c, which is not done, to the value.
+func (rc *ReadoutConfig) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "hidden":
+		return patch.Value(&rc.Hidden, c.Next())
+	case "orientation":
+		return patch.OptionalValue(&rc.Orientation, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
 func (s *Schematic) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "name":
@@ -2187,6 +2199,13 @@ func (snc *SymbolNodeConfig) Patch(c patch.Cursor) error {
 		}
 		snc.Control = &next
 		return nil
+	case "readout":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&snc.Readout, c, func(def *SymbolNodeConfig) {
+				snc.Readout = def.Readout
+			})
+		}
+		return snc.Readout.Patch(c)
 	case "mirrored":
 		return patch.Value(&snc.Mirrored, c.Next())
 	default:

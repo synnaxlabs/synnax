@@ -51,10 +51,20 @@ const takesEnds = (config: Config): boolean =>
   (config.variant === "tank" || config.variant === "symbol") &&
   Schematic.Node.takesEnds(config);
 
-// A line part declares ends but draws its own, so ends paste only between two symbols
-// or tanks whose pipes draw their look.
-const pastes = (field: string, source: Config, target: Config): boolean =>
-  field !== "ends" || (takesEnds(source) && takesEnds(target));
+const takesReadout = (config: Config): boolean =>
+  !Schematic.Edge.isConfig(config) && Schematic.Node.takesReadout(config);
+
+// A symbol declares each of these fields even when it draws nothing from it, so they
+// paste only between two elements that both use them.
+const PASTE_GUARDS: Record<string, (config: Config) => boolean> = {
+  ends: takesEnds,
+  readout: takesReadout,
+};
+
+const pastes = (field: string, source: Config, target: Config): boolean => {
+  const takes = PASTE_GUARDS[field];
+  return takes == null || (takes(source) && takes(target));
+};
 
 /** @returns the field that holds the main color of the element, if it has one. */
 export const mainColorOf = (config: Config): Schematic.MainColorField | undefined =>

@@ -12,6 +12,7 @@ import { deep, record, unique } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 import {
+  BUILTINS,
   dropUnusedDimensions,
   fixedEnds,
   type Inside,
@@ -23,6 +24,7 @@ import { withCommand } from "@/schematic/node/command";
 import { General } from "@/schematic/node/general";
 import { GroupBox } from "@/schematic/node/groupBox";
 import type { Routing, Spec } from "@/schematic/node/spec";
+import { readoutState } from "@/schematic/node/symbol/readoutState";
 import { SYMBOL_VARIANT, symbolSpec } from "@/schematic/node/symbol/spec";
 import { Vessels } from "@/schematic/node/vessels";
 
@@ -306,6 +308,16 @@ export const takesEnds = (config: Config, port?: string): boolean =>
   config.variant === "tank" ||
   (config.variant === SYMBOL_VARIANT &&
     !(config.spec.type === "builtin" && fixedEnds(config.spec.name, port)));
+
+/**
+ * @returns whether the symbol that the config draws can show a readout. A custom symbol
+ * can, because its config does not tell its states.
+ */
+export const takesReadout = (config: Config): config is schematic.SymbolNodeConfig =>
+  config.variant === SYMBOL_VARIANT &&
+  (config.spec.type === "builtin"
+    ? readoutState(BUILTINS.get(config.spec.name), true) != null
+    : config.spec.type === "custom");
 
 /** isPart returns true when the config draws a line part, which takes its pipe to its
  * center. */
