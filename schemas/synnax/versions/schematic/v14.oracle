@@ -222,7 +222,10 @@ ReadoutConfig struct {
         """
     }
 
-    @doc value  "is the configuration of the readout that shows a symbol's state."
+    @doc value  """
+        is the configuration of the readout that shows a symbol's state, beside the
+        symbol. ReadoutNodeConfig is the readout that stands alone.
+    """
     @go marshal
 }
 
@@ -405,9 +408,11 @@ NodeConfig union on variant extends v13.NodeConfig {
     -screw_pump
     -solenoid_valve
     -spring_loaded_relief_valve
+    -state_indicator
     -static_mixer
     -strainer
     -strainer_cone
+    -string_display
     -switch
     -t_junction
     -three_way_ball_valve
@@ -415,6 +420,7 @@ NodeConfig union on variant extends v13.NodeConfig {
     -thruster
     -turbo_compressor
     -vacuum_pump
+    -value
     -valve
     -vent
     symbol extends LabeledConfig, ScaledConfig, StalenessConfig {
@@ -569,6 +575,8 @@ NodeConfig union on variant extends v13.NodeConfig {
         }
     }
     gauge {
+        -position
+        -location
         stroke_color color.Ref?        {
             @doc value "is the color of the gauge arc, a named color or a fixed color."
         }
@@ -631,54 +639,60 @@ NodeConfig union on variant extends v13.NodeConfig {
             """
         }
     }
-    state_indicator {
-        -options
-        stroke_color color.Ref?       {
-            @doc value """
-                is the border color of the indicator, a named color or a fixed color.
-            """
-        }
-        enumeration  enumeration.Key? {
-            @doc value "is the enumeration whose entries the indicator shows."
-        }
-    }
-    string_display {
-        stroke_color color.Ref? {
-            @doc value """
-                is the border color of the display, a named color or a fixed color.
-            """
-        }
-        text_color   color.Ref? {
-            @doc value """
-                is the color of the displayed text, a named color or a fixed color.
-            """
-        }
-    }
     text_box {
         text_color color.Ref? {
             @doc value "is the text color, a named color or a fixed color."
         }
     }
-    value {
-        stroke_color color.Ref? {
+    readout extends LabeledConfig, NumericTelemConfig, StalenessConfig {
+        enumeration  enumeration.Key?   {
             @doc value """
-                is the color of the value's border and units divider, a named color or a
-                fixed color.
+                is the enumeration whose entries name the values of the channel. Absent
+                shows the number.
             """
         }
-        text_color   color.Ref? {
+        stroke_color color.Ref?         {
             @doc value """
-                is the color of the displayed value, a named color or a fixed color.
+                is the color of the readout's border and units divider, a named color or
+                a fixed color.
             """
         }
-        fill_color   color.Ref? {
+        text_color   color.Ref?         {
             @doc value """
-                is the fill behind the value where no redline band paints, a named color
-                or a fixed color. When absent the value paints no fill.
+                is the color of the displayed content, a named color or a fixed color.
             """
         }
+        fill_color   color.Ref?         {
+            @doc value """
+                is the fill behind the content where no redline band paints, a named
+                color or a fixed color. Absent paints no fill.
+            """
+        }
+        redline      color.Scale = {} {
+            @doc value "is the threshold band mapping applied to the background."
+        }
+        units        string = "" {
+            @doc value "is the unit suffix displayed after a number."
+        }
+        inline_size  uint16 = 70 {
+            @doc value    "is the width of the content in pixels, not counting the border."
+            @validate min 1
+        }
+        level        text.Level = text.LevelH4 {
+            @doc value "is the typography level of the displayed content."
+        }
+
+        @doc value """
+            is the configuration for a symbol that shows a channel: a number, text, or
+            the name of an enumeration entry. ReadoutConfig is the readout of a symbol
+            node.
+        """
+    }
+    scale {
+        -position
     }
     tank {
+        -position
         jacket_coverage float64?            {
             @doc value    "is the percent of the vessel height that this jacket covers."
             @validate max 100

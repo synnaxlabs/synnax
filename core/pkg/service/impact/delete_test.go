@@ -108,7 +108,7 @@ var _ = Describe("Delete", Ordered, func() {
 	}
 	createSchematic := func(ctx SpecContext, ch channel.Key) schematic.Schematic {
 		GinkgoHelper()
-		var value schematic.ValueNodeConfig
+		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
 		value.Channel = ch
 		sch := schematic.Schematic{
@@ -250,7 +250,7 @@ var _ = Describe("Delete", Ordered, func() {
 				Where(schematic.MatchKeys(sch.Key)).
 				Entry(&kept).
 				Exec(ctx, db)).To(Succeed())
-			value, ok := kept.Nodes[0].Config.Variant.(schematic.ValueNodeConfig)
+			value, ok := kept.Nodes[0].Config.Variant.(schematic.ReadoutNodeConfig)
 			Expect(ok).To(BeTrue())
 			Expect(value.Channel).To(Equal(ch.Key()))
 		},

@@ -122,7 +122,7 @@ var _ = Describe(
 		) (channel.Channel, schematic.Key) {
 			GinkgoHelper()
 			ch := createChannel(ctx, name, &g.Key)
-			var value schematic.ValueNodeConfig
+			var value schematic.ReadoutNodeConfig
 			value.SetDefaults()
 			value.Channel = ch.Key()
 			s := schematic.Schematic{

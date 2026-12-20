@@ -96,7 +96,7 @@ var _ = Describe(
 		) (channel.Channel, schematic.Key) {
 			GinkgoHelper()
 			ch := createChannel(ctx, UniqueChannelName(), &g.Key)
-			var value schematic.ValueNodeConfig
+			var value schematic.ReadoutNodeConfig
 			value.SetDefaults()
 			value.Channel = ch.Key()
 			s := schematic.Schematic{
@@ -122,7 +122,7 @@ var _ = Describe(
 				Where(schematic.MatchKeys(k)).
 				Entry(&s).
 				Exec(ctx, db)).To(Succeed())
-			value, ok := s.Nodes[0].Config.Variant.(schematic.ValueNodeConfig)
+			value, ok := s.Nodes[0].Config.Variant.(schematic.ReadoutNodeConfig)
 			Expect(ok).To(BeTrue())
 			return value.Channel
 		}
