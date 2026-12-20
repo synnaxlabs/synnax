@@ -32,9 +32,9 @@ interface Mounted<S, A extends Action> extends Callbacks<S, A> {
 
 /**
  * Mounts the given synchronizers in a single effect. Listeners mount before the first
- * reconcile; reconciles run sequentially in array order at first contact, on every
- * epoch bump, and when the Core denies the stream of changes. Remounts only on client
- * change.
+ * reconcile; reconciles run sequentially in array order at first contact, when the
+ * client learns the cluster key after that contact, on every epoch bump, and when the
+ * Core denies the stream of changes. Remounts only on client change.
  * @returns whether a full reconcile pass has completed since the last return-to-cold:
  * false until the first pass finishes, reset on client change and when another Core
  * replaces the one at the address.
@@ -95,6 +95,10 @@ export const use = <S, A extends Action>(
     destructors.push(
       connection.onChange(({ details }) => {
         const replaced = clusterKey !== "" && details.clusterKey !== clusterKey;
+        // The stream can go live before the first check names the cluster, and the pass
+        // at that contact then runs without the key.
+        const named =
+          clusterKey === "" && details.clusterKey !== "" && madeContact(details);
         const advanced = details.epoch > 0 && details.epoch !== epoch;
         const denied = details.streamDenied && !streamDenied;
         ({ epoch, streamDenied, clusterKey } = details);
@@ -102,7 +106,7 @@ export const use = <S, A extends Action>(
           generation += 1;
           setVerified(false);
         }
-        if (advanced || denied) void reconcile();
+        if (advanced || denied || named) void reconcile();
       }),
     );
     return () => {

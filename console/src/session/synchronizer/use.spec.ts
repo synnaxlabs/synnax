@@ -312,12 +312,48 @@ describe("Synchronizer.use", () => {
     await waitFor(() => expect(result.current).toBe(true));
   });
 
+  it("should reconcile again when the first check names the cluster after contact", async () => {
+    const local = createTestClient();
+    await local.connect();
+    const live = local.connection.status;
+    if (live.variant === "error") throw new Error(live.message);
+    // The stream went live before the first check answered.
+    const early = { ...live, details: { ...live.details, epoch: 1, clusterKey: "" } };
+    vi.spyOn(local.connection, "status", "get").mockReturnValue(early);
+    const listeners: Array<(status: connection.Status) => void> = [];
+    vi.spyOn(local.connection, "onChange").mockImplementation((listener) => {
+      listeners.push(listener);
+      return () => {};
+    });
+    const publish = (clusterKey: string): void =>
+      listeners.forEach((l) =>
+        l({ ...early, details: { ...early.details, clusterKey } }),
+      );
+    const { result, reconciles } = await renderCounter(local);
+    await waitFor(() => expect(result.current).toBe(true));
+    expect(reconciles()).toEqual(1);
+    publish(live.details.clusterKey);
+    await waitFor(() => expect(reconciles()).toEqual(2));
+    publish(live.details.clusterKey);
+    await scheduler.nextTask();
+    expect(reconciles()).toEqual(2);
+    await local.close();
+  });
+
   it("should verify when the Core denies the stream of changes", async () => {
     const denied = await createTestClientWithPolicy(client, {
       name: "test",
       objects: [label.resourceID("")],
       actions: ["retrieve"],
     });
+    // A denial before the first check would add a pass once the check names the
+    // cluster.
+    await expect
+      .poll(() => {
+        const { streamDenied, clusterKey } = denied.connection.status.details;
+        return streamDenied && clusterKey !== "";
+      })
+      .toBe(true);
     const { result, reconciles } = await renderCounter(denied);
     await waitFor(() => expect(result.current).toBe(true));
     expect(denied.connection.status.details.streamDenied).toBe(true);
