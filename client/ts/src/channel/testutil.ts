@@ -34,6 +34,10 @@ export const createPathFixtures = (client: Synnax) => ({
     }),
 });
 
+/** Returns whether a request reads the folders above a folder. */
+export const readsAncestors = (req: unknown): boolean =>
+  (req as group.RetrieveRequest).where?.ancestorsOf != null;
+
 /**
  * Connects a client that the change stream told of no folder made before, so it must
  * fetch the folders on each path. The client closes when the test finishes.

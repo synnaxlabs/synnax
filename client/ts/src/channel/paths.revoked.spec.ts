@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { channel } from "@/channel";
+import { createPathFixtures } from "@/channel/testutil";
 import { framer } from "@/framer";
 import { group } from "@/group";
 import {
@@ -21,16 +21,12 @@ import {
 } from "@/testutil";
 
 const root = createTestClient();
+const { createChannel, createFolder } = createPathFixtures(root);
 
 describe("channel paths after the caller loses a folder", () => {
   it("should leave the path absent once the caller cannot retrieve a folder on it", async () => {
-    const folder = await root.groups.create({ name: id.create(), scope: "channel" });
-    const ch = await root.channels.create({
-      name: `path_${id.create()}`,
-      dataType: DataType.FLOAT32,
-      virtual: true,
-      group: folder.key,
-    });
+    const folder = await createFolder();
+    const ch = await createChannel(folder);
     const role = await createEmptyRole(root);
     const [, folderPolicy] = await root.access.policies.create([
       {
@@ -60,18 +56,8 @@ describe("channel paths after the caller loses a folder", () => {
   });
 
   it("should drop the path from each watched answer once a fetch finds it absent", async () => {
-    const folder = await root.groups.create({ name: id.create(), scope: "channel" });
-    const [ch, top] = await Promise.all(
-      [folder.key, undefined].map(
-        async (g) =>
-          await root.channels.create({
-            name: `path_${id.create()}`,
-            dataType: DataType.FLOAT32,
-            virtual: true,
-            group: g,
-          }),
-      ),
-    );
+    const folder = await createFolder();
+    const [ch, top] = await Promise.all([createChannel(folder), createChannel()]);
     const role = await createEmptyRole(root);
     const [, folderPolicy] = await root.access.policies.create([
       {

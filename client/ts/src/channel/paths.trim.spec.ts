@@ -7,28 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { group } from "@/group";
+import { createPathFixtures } from "@/channel/testutil";
 import { createTestClient } from "@/testutil";
 
 const remote = createTestClient();
+const { createChannel, createFolder } = createPathFixtures(remote);
 
 describe("channel paths after a trim", () => {
   it("should keep the folders on the path of a watched channel", async () => {
-    const outer = await remote.groups.create({ name: id.create(), scope: "channel" });
-    const inner = await remote.groups.create({
-      name: id.create(),
-      parent: group.resourceID(outer.key),
-    });
-    const other = await remote.groups.create({ name: id.create(), scope: "channel" });
-    const ch = await remote.channels.create({
-      name: `path_${id.create()}`,
-      dataType: DataType.FLOAT32,
-      virtual: true,
-      group: inner.key,
-    });
+    const outer = await createFolder();
+    const inner = await createFolder(outer);
+    const other = await createFolder();
+    const ch = await createChannel(inner);
     const client = createTestClient();
     onTestFinished(async () => await client.close());
     const live = client.channels.watch({
