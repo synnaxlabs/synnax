@@ -518,9 +518,12 @@ var _ = Describe("Repair", func() {
 				0o600,
 			)).To(Succeed())
 			out, err := runRepair(dir, "--yes")
-			Expect(err).To(MatchError(func(err error) bool {
-				return errors.Is(err, storage.ErrUpdatePending)
-			}, "storage.ErrUpdatePending"))
+			Expect(err).To(And(
+				MatchError(func(err error) bool {
+					return errors.Is(err, storage.ErrRefused)
+				}, "storage.ErrRefused"),
+				MatchError(ContainSubstring("update of the data to Core 0.60.0")),
+			))
 			Expect(out).To(BeEmpty())
 			Expect(os.Remove(filepath.Join(dir, "UPDATING"))).To(Succeed())
 			expectCorrupt(ctx)

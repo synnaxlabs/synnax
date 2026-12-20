@@ -52,12 +52,11 @@ type compactor struct {
 	unopened set.Set[uint64]
 	rd       *segment.Reader
 	buf      []byte
-	// job is the rewrite in progress.
-	job     rewrite
-	step    func()
-	stepped chan error
-	fire    func()
-	fired   chan struct{}
+	job      rewrite
+	step     func()
+	stepped  chan error
+	fire     func()
+	fired    chan struct{}
 }
 
 // rewrite is the copy of an old segment into a new one.

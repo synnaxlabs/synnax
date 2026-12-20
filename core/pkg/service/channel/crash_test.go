@@ -241,6 +241,24 @@ func openEngineHeld(
 	return e, nil
 }
 
+// crashLogDeleteReserve is the smallest log delete reserve that Cesium accepts.
+const crashLogDeleteReserve telem.Size = 64 << 10
+
+// openCrashCesium opens Cesium on the image fs with the smallest log that Cesium
+// accepts, which keeps the check of each crash image short. Every open of an image
+// uses it: Cesium does not open a log under 8 times its delete reserve.
+func openCrashCesium(
+	ctx context.Context,
+	fs xfs.FS,
+	opts ...cesium.Option,
+) (*cesium.DB, error) {
+	return cesium.Open(ctx, "", append([]cesium.Option{
+		cesium.WithFS(fs),
+		cesium.WithLogDeleteReserve(crashLogDeleteReserve),
+		cesium.WithLogFileSize(8 * crashLogDeleteReserve),
+	}, opts...)...)
+}
+
 // openCesium opens Cesium on the identity of the store, or puts held into the store
 // first when held is not 0.
 func (e *crashEngine) openCesium(ctx context.Context, held uint64) (err error) {
@@ -252,10 +270,9 @@ func (e *crashEngine) openCesium(ctx context.Context, held uint64) (err error) {
 	if err != nil {
 		return err
 	}
-	if e.cesium, err = cesium.Open(
+	if e.cesium, err = openCrashCesium(
 		ctx,
-		"",
-		cesium.WithFS(e.ts),
+		e.ts,
 		cesium.WithIdentity(held),
 		cesium.WithIdentityStore(func(id uint64) error {
 			return e.store.Set(

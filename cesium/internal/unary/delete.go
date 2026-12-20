@@ -171,13 +171,8 @@ func (db *DB) calculateStartOffset(
 	return db.calculateOffset(ctx, domainStart, ts, db.snapStart)
 }
 
-// calculateEndOffset calculates the distance from a domain's start to the given time
-// stamp. Additionally, it "snaps" the time stamp to the nearest next sample.
-// calculateOffset returns the calculated offset, the "snapped" time stamp, and any
-// errors.
-//
-// **THIS METHOD SHOULD NOT BE CALLED BY UNARY!** It should only be passed as a closure
-// to domain.Delete.
+// calculateEndOffset returns the offset from domainStart to ts, ts moved to the next
+// sample, and any error. Only domain.Delete calls it, as a closure.
 func (db *DB) calculateEndOffset(
 	ctx context.Context,
 	domainStart telem.TimeStamp,

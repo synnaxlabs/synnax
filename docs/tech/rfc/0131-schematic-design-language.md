@@ -231,21 +231,22 @@ vehicle) ship as schematics a customer copies.
 
 The value box takes the locked size (D11). Name type by kind sets each kind's weight,
 tracking, and color, and the default `level` of a new part; a stored `level` keeps its
-size. A valve or pump that reads a state channel shows its state word in a box under it,
-beside it when lines hold its top and bottom. One indicator, a 21 px square in the
-theme's warning color, marks stale data, no data, no channel, and a deleted channel. A
-control square of the same size replaces `Control.Chip` and `Control.Indicator`, keeps
-the chip's click to take or release control, fades over about 10 s on a change of
-holder, and blinks when taken from you until a click acknowledges it. That click only
-acknowledges: it never takes control back, so another operator keeps a valve they took
-in the middle of a sequence. The stored flags keep their jobs: `hidden` hides the
-square, `orientation` places it, `chip_hidden` turns off the click, `indicator_hidden`
-turns off the holder color, and with both of those set no square draws. A square with no
-click never blinks, since nothing could stop it; its holder color still fades to the new
-holder. The value element of RFC 0130 phase 12 (`pluto/src/vis/value`) draws the state
-word. A controller's readout adds a setpoint cell and a mode cell behind 1 px dividers
-(guide chapter 05). They read their own channels, so phase 30 stores more bindings on
-`value`; §9 holds the shape.
+size. A valve that reads a state channel shows its state word in a box beside it, and a
+pump that reads a rate channel shows the rate (decision 12). `readout` on a symbol node
+stores whether the box shows and the side a person drags it to. One indicator, a 21 px
+square in the theme's warning color, marks stale data, no data, no channel, and a
+deleted channel. A control square of the same size replaces `Control.Chip` and
+`Control.Indicator`, keeps the chip's click to take or release control, fades over about
+10 s on a change of holder, and blinks when taken from you until a click acknowledges
+it. That click only acknowledges: it never takes control back, so another operator keeps
+a valve they took in the middle of a sequence. The stored flags keep their jobs:
+`hidden` hides the square, `orientation` places it, `chip_hidden` turns off the click,
+`indicator_hidden` turns off the holder color, and with both of those set no square
+draws. A square with no click never blinks, since nothing could stop it; its holder
+color still fades to the new holder. The value element of RFC 0130 phase 12
+(`pluto/src/vis/value`) draws the state word. A controller's readout adds a setpoint
+cell and a mode cell behind 1 px dividers (guide chapter 05). They read their own
+channels, so phase 30 stores more bindings on `value`; §9 holds the shape.
 
 ### 4.8 Live lines
 
@@ -370,7 +371,7 @@ code review, and adds its locked rule to `docs/agents/ux/symbols.md`.
 | 28    | Ship the refrigerator, engine stand, and vehicle       | `console/src/feature/schematic`                                                                                                                                                                                                                                                                                                                 | 14, 18, 19, 27 |
 | 29    | Restyle the value box and set name type by kind        | `pluto/src/vis/value`, `pluto/src/schematic/node/general/value`, `pluto/src/schematic/node/common/label`                                                                                                                                                                                                                                        | -              |
 | 30    | Add setpoint and mode cells to readouts                | `schemas/synnax/schematic.oracle`, `schemas/synnax/versions/schematic`, `pluto/src/vis/value`, `pluto/src/schematic/node/general/value`, `console/src/feature/schematic`                                                                                                                                                                        | 29             |
-| 31    | Show the state word under valves and pumps             | `pluto/src/schematic/node/symbol`, `pluto/src/vis/symbolNode`                                                                                                                                                                                                                                                                                   | 11, 29         |
+| 31    | Show a readout beside valves and pumps                 | `schemas/synnax/schematic.oracle`, `schemas/synnax/versions/schematic`, `pluto/src/schematic/node/symbol`, `console/src/feature/schematic`                                                                                                                                                                                                      | 11, 29         |
 | 32    | Restyle problem indicators and the control square      | `pluto/src/schematic/node/common/indicator`, `pluto/src/schematic/node/common/control`, `pluto/src/telem/control`                                                                                                                                                                                                                               | 29             |
 | 33    | Store line states, glow, and staleness                 | `schemas/synnax/schematic.oracle`, `schemas/synnax/versions/schematic`, `pluto/src/schematic/edge`, `core/pkg/service/schematic`, `core/pkg/service/enumeration`, `console/src/feature/schematic`                                                                                                                                               | 1              |
 | 34    | Draw flow bands at the measured rate                   | `pluto/src/schematic/edge/common/lines`                                                                                                                                                                                                                                                                                                         | 33             |
@@ -432,6 +433,12 @@ code review, and adds its locked rule to `docs/agents/ux/symbols.md`.
     that trade is real: a person who wants both writes a calculated channel. A uint8
     rate reads as a state, so it needs a calculated channel of another type. Pumps keep
     `active` and `rate` (§4.3).
+12. **A readout starts away from the actuator, and a person drags it** (locked
+    2026-12-19). It turns with the symbol until a person drags it to another side, as a
+    label. A box that moves by itself to the side with no line needs no drag, but it
+    jumps when a person adds a line. A box at the bottom port of an angle, three way, or
+    four way valve covers the start of the pipe there until a person moves it, and that
+    trade is real. An on/off pump shows no word, because its motion shows its state.
 
 ## 9 Open questions
 

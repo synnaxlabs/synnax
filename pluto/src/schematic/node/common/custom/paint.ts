@@ -15,7 +15,7 @@ import { bounds, color } from "@synnaxlabs/x";
 
 import { Color } from "@/color";
 import { Enumeration } from "@/enumeration";
-import { AT_REST, VALVES } from "@/schematic/node/common/custom/builtin";
+import { AT_REST, isValve } from "@/schematic/node/common/custom/builtin";
 
 /** Paint is the stroke, fill, and visibility that one look gives a set of shapes. */
 export interface Paint {
@@ -132,11 +132,6 @@ export const drawn = (state: schematic.symbol.State, value: StateValues): number
 // state.
 const sourced = (state: schematic.symbol.State, value: StateValues): boolean =>
   typeof value === "number" || value.has(state.key);
-
-const isValve = (state: schematic.symbol.State): boolean =>
-  state.type === "enumeration" &&
-  state.enumeration != null &&
-  VALVES.has(state.enumeration);
 
 const entryColor = (
   state: schematic.symbol.State | undefined,
@@ -373,6 +368,26 @@ export const useUnmatched = (
     const v = matched(state, value);
     return !loaded.entries.some((e) => e.value === v);
   });
+};
+
+/**
+ * @returns the name of the entry that state selects at value, or null when none
+ * matches. It is blank with no state, with no data, and while the enumeration loads.
+ */
+export const useEntryName = (
+  state: schematic.symbol.State | undefined,
+  value: StateValues,
+): string | null => {
+  const enumerations = useEnumerations(state == null ? undefined : { states: [state] });
+  if (state?.type !== "enumeration" || enumerations == null) return "";
+  const v = typeof value === "number" ? value : value.get(state.key);
+  if (v == null || Number.isNaN(v)) return "";
+  const entries =
+    state.enumeration == null
+      ? undefined
+      : enumerations.get(state.enumeration)?.entries;
+  const selected = matched(state, value);
+  return entries?.find((e) => e.value === selected)?.name ?? null;
 };
 
 const NO_PAINTS: Paint[] = [];

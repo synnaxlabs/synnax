@@ -78,15 +78,21 @@ export const useClipboard = (): Clipboard => {
       const copied = getCopied();
       const targets = targetsFor(keys);
       if (client == null || copied == null || targets == null) return;
-      const dataTypeOf: Category.DataTypeOf = (key) => {
-        const ch = client.channels.watch(key).getCached();
-        return query.isLive(ch) ? ch.dataType : undefined;
+      const lookup: Category.Lookup = {
+        dataTypeOf: (key) => {
+          const ch = client.channels.watch(key).getCached();
+          return query.isLive(ch) ? ch.dataType : undefined;
+        },
+        specOf: (key) => {
+          const symbol = client.schematics.symbols.watch(key).getCached();
+          return query.isLive(symbol) ? symbol.data : undefined;
+        },
       };
       const actions = [...targets].flatMap(([k, base]) =>
         schematic.setChanged({
           key: k,
           base,
-          next: Category.paste(copied, base, categories, fitted.has(k), dataTypeOf),
+          next: Category.paste(copied, base, categories, fitted.has(k), lookup),
         }),
       );
       if (actions.length > 0) dispatch(actions);

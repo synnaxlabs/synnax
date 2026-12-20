@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { Flowmeters } from "@/schematic/node/flowmeters";
-import { expectHandlesInBox, specOf } from "@/schematic/testutil";
+import { expectHandlesInBox, handleOf, lookOf, specOf } from "@/schematic/testutil";
 import { Tube } from "@/schematic/tube";
 
 /** OLD are the flowmeters that drew before this family, and the width of the box each
@@ -65,12 +65,6 @@ const sizedOf = (name: string): Node.Custom.Sized => {
   return sized;
 };
 
-const handle = (spec: schematic.symbol.Spec, key: string): schematic.symbol.Handle => {
-  const found = spec.handles.find((h) => h.key === key);
-  if (found == null) throw new Error(`expected handle ${key}`);
-  return found;
-};
-
 /** portsInBox returns where handles 1 and 2 of a meter sit, in pixels from the top left
  * of the box it keeps. */
 const portsInBox = (name: string): number[][] => {
@@ -81,7 +75,7 @@ const portsInBox = (name: string): number[][] => {
   const width = frame.width - inset.left - inset.right;
   const height = frame.height - inset.top - inset.bottom;
   return ["1", "2"].map((key) => {
-    const { x, y } = handle(spec, key).position;
+    const { x, y } = handleOf(spec, key).position;
     return [inset.left + x * width, inset.top + y * height];
   });
 };
@@ -93,12 +87,6 @@ const sharesPorts = (name: string): boolean => {
   return portsInBox(name).every((p, i) =>
     p.every((v, axis) => Math.abs(v - general[i][axis]) < 1e-3),
   );
-};
-
-const lookOf = (spec: schematic.symbol.Spec, key: string): schematic.symbol.Look => {
-  const look = spec.looks.find((l) => l.key === key);
-  if (look == null) throw new Error(`expected the look ${key}`);
-  return look;
 };
 
 const viewBox = (spec: schematic.symbol.Spec): [width: number, height: number] => {
@@ -276,7 +264,7 @@ describe("Flowmeters", () => {
       // The span between its ports, which holds no overrun past them.
       const span = (s: schematic.symbol.Spec): number => {
         const [width, height] = viewBox(s);
-        const [a, b] = [handle(s, "1").position, handle(s, "2").position];
+        const [a, b] = [handleOf(s, "1").position, handleOf(s, "2").position];
         return Math.hypot((b.x - a.x) * width, (b.y - a.y) * height);
       };
       const wide = sizedOf(name).draw(on(20));
@@ -316,15 +304,15 @@ describe("Flowmeters", () => {
     });
 
     it("should run its pipe through the middle of its box", () => {
-      expect(handle(spec, "1").position.y).toBe(0.5);
-      expect(handle(spec, "2").position.y).toBe(0.5);
-      expect(handle(spec, "1").position.x).toBeLessThan(0.5);
-      expect(handle(spec, "2").position.x).toBeGreaterThan(0.5);
+      expect(handleOf(spec, "1").position.y).toBe(0.5);
+      expect(handleOf(spec, "2").position.y).toBe(0.5);
+      expect(handleOf(spec, "1").position.x).toBeLessThan(0.5);
+      expect(handleOf(spec, "2").position.x).toBeGreaterThan(0.5);
     });
 
     it("should put handle 3 on top of its head and 4 under its body", () => {
-      expect(handle(spec, "3").position.y).toBeLessThan(0.5);
-      expect(handle(spec, "4").position.y).toBeGreaterThan(0.5);
+      expect(handleOf(spec, "3").position.y).toBeLessThan(0.5);
+      expect(handleOf(spec, "4").position.y).toBeGreaterThan(0.5);
     });
   });
 
@@ -360,7 +348,7 @@ describe("Flowmeters", () => {
       const k = Number(/scale\(([\d.]+)\)/.exec(markup)?.[1] ?? 1);
       const upright = name === UPRIGHT;
       const [width, height] = viewBox(spec);
-      const { x, y } = handle(spec, "1").position;
+      const { x, y } = handleOf(spec, "1").position;
       const port = upright
         ? Math.abs(y * height - height / 2)
         : Math.abs(x * width - width / 2);
@@ -469,9 +457,12 @@ describe("Flowmeters", () => {
         ["3", "top"],
         ["4", "bottom"],
       ]);
-      const [inlet, outlet] = [handle(spec, "1").position, handle(spec, "2").position];
-      expect(handle(spec, "4").position).toEqual(inlet);
-      expect(handle(spec, "3").position).toEqual(outlet);
+      const [inlet, outlet] = [
+        handleOf(spec, "1").position,
+        handleOf(spec, "2").position,
+      ];
+      expect(handleOf(spec, "4").position).toEqual(inlet);
+      expect(handleOf(spec, "3").position).toEqual(outlet);
       expect(inlet.x).toBe(0.5);
       expect(outlet.x).toBe(0.5);
       expect(inlet.y).toBeGreaterThan(outlet.y);

@@ -30,18 +30,6 @@ class ReportClient:
     def get_statistics(self) -> dict[str, int]:
         """Calculate and return test execution statistics."""
         with self._tests_lock:
-            if not self._tests:
-                return {
-                    "total": 0,
-                    "passed": 0,
-                    "flaky": 0,
-                    "skipped": 0,
-                    "failed": 0,
-                    "killed": 0,
-                    "timeout": 0,
-                    "total_failed": 0,
-                }
-
             passed = sum(1 for r in self._tests if r.status == STATUS.PASSED)
             flaky = sum(1 for r in self._tests if r.status == STATUS.FLAKY)
             skipped = sum(1 for r in self._tests if r.status == STATUS.SKIPPED)

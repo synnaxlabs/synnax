@@ -791,6 +791,25 @@ type NumericTelemConfig = v13.NumericTelemConfig
 // actuated symbols.
 type ControlStateConfig = v13.ControlStateConfig
 
+// ReadoutConfig is the configuration of the readout that shows a symbol's state.
+type ReadoutConfig struct {
+	// Hidden hides the readout.
+	Hidden bool `json:"hidden" msgpack:"hidden"`
+	// Orientation is the side of the symbol that the readout sits on. Absent puts it on
+	// the side away from the actuator.
+	Orientation *spatial.OuterLocation `json:"orientation,omitzero" msgpack:"orientation,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (r ReadoutConfig) Validate() error {
+	v := validate.New()
+	if r.Orientation != nil {
+		v.Ternaryf("orientation", !r.Orientation.IsValid(), "invalid orientation: %v", *r.Orientation)
+	}
+	return v.Error()
+}
+
 // ScaleIndicatorConfig is a live level indicator driven by a channel, extended by
 // symbols that show a level against a numeric range.
 type ScaleIndicatorConfig struct {
@@ -871,7 +890,8 @@ type Page = v13.Page
 
 // FormatConfig is how a node shows a number.
 type FormatConfig struct {
-	// Units is the unit suffix shown after the value. Absent shows none.
+	// Units is the unit suffix shown after the value. Absent shows none, or a percent
+	// sign in the readout of a rate from 0 to 100.
 	Units *string `json:"units,omitzero" msgpack:"units,omitempty"`
 	// Precision is the number of decimal places shown, from 0 to 17. Absent shows 2.
 	Precision *uint8 `json:"precision,omitzero" msgpack:"precision,omitempty"`
@@ -2038,6 +2058,8 @@ type SymbolNodeConfig struct {
 	Commands []CommandBinding `json:"commands" msgpack:"commands"`
 	// Control is the control state display configuration.
 	Control *ControlStateConfig `json:"control,omitzero" msgpack:"control,omitempty"`
+	// Readout is the configuration of the symbol's readout.
+	Readout ReadoutConfig `json:"readout" msgpack:"readout"`
 	// Mirrored is true when the symbol draws flipped across its vertical axis, before
 	// its orientation turns it.
 	Mirrored bool `json:"mirrored" msgpack:"mirrored"`
@@ -2122,6 +2144,7 @@ func (s SymbolNodeConfig) Validate() error {
 	if s.Control != nil {
 		v.Exec(func() error { return validate.PathedError(s.Control.Validate(), "control") })
 	}
+	v.Exec(func() error { return validate.PathedError(s.Readout.Validate(), "readout") })
 	return v.Error()
 }
 

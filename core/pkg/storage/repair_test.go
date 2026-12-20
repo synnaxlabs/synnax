@@ -122,9 +122,6 @@ var _ = Describe("Repair", func() {
 				return false
 			}, PointerLog(dir))).Error().To(And(
 				MatchError(func(err error) bool {
-					return errors.Is(err, storage.ErrUpdatePending)
-				}, "storage.ErrUpdatePending"),
-				MatchError(func(err error) bool {
 					return errors.Is(err, storage.ErrRefused)
 				}, "storage.ErrRefused"),
 				MatchError(ContainSubstring("update of the data to Core 0.60.0")),
