@@ -1606,6 +1606,68 @@ var _ = Describe("Engine", func() {
 				Expect(server.Invalid()).To(BeEmpty())
 			})
 
+			DescribeTable(
+				"Should send the values of a channel that its writer commits "+
+					"late",
+				func(
+					ctx SpecContext,
+					writes int,
+					interval telem.TimeSpan,
+					stretch time.Duration,
+				) {
+					idx := createIndex(ctx)
+					ch := createData(ctx, idx, telem.Float64T)
+					other := createData(ctx, idx, telem.Float64T)
+					e := open(ctx, channel.Keys{ch.Key(), other.Key()}, ingest.Config{
+						CheckpointInterval: interval,
+					})
+					stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
+					live()
+					for i := range writes {
+						write(ctx, idx, []telem.TimeStamp{at(2*i + 1), at(2*i + 2)},
+							map[channel.Key]telem.Series{
+								other.Key(): telem.NewSeriesV(10.0, 20.0),
+							})
+					}
+					Eventually(func() []fake.Point {
+						return server.Points("stand", other.Name)
+					}).Should(HaveLen(2 * writes))
+					w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+						Keys:             channel.Keys{ch.Key()},
+						Start:            at(1),
+						ControlSubject:   testSubject,
+						EnableAutoCommit: new(false),
+					}))
+					Expect(MustSucceed(w.Write(frame.NewUnary(
+						ch.Key(),
+						telem.NewSeriesV(1.0, 2.0),
+					)))).To(BeTrue())
+					behind := func() ingest.ChannelPositions { return rec.last().Behind }
+					Eventually(behind).Should(HaveKey(ch.Key()))
+					Consistently(behind, stretch, interval.Duration()).
+						Should(HaveKey(ch.Key()))
+					_, authorized := MustSucceed2(w.Commit())
+					Expect(authorized).To(BeTrue())
+					Expect(w.Close()).To(Succeed())
+					Eventually(func() []fake.Point {
+						return server.Points("stand", ch.Name)
+					}).Should(Equal([]fake.Point{point(at(1), 1.0), point(at(2), 2.0)}))
+					Eventually(behind).ShouldNot(HaveKey(ch.Key()))
+					Expect(stop()).To(Succeed())
+					Expect(server.Invalid()).To(BeEmpty())
+				},
+				Entry(
+					"after a checkpoint",
+					1,
+					10*telem.Millisecond,
+					100*time.Millisecond,
+				),
+				Entry("after a long stretch of checkpoints", 1, telem.Millisecond,
+					time.Second),
+				Entry("when the values lag their index by several writes", 3,
+					10*telem.Millisecond, 100*time.Millisecond),
+			)
+
 			It("Should resend the values of a channel written without its index",
 				func(ctx SpecContext) {
 					idx := createIndex(ctx)

@@ -760,6 +760,8 @@ type arrivals map[channel.Key]map[channel.Key]arrival
 type arrival struct {
 	// first and last are the earliest and latest stamps of the values.
 	first, last telem.TimeStamp
+	// end is the alignment after the last value.
+	end telem.Alignment
 	// unstamped is set when a frame held a value with no stamp of its index.
 	unstamped bool
 }
@@ -775,30 +777,31 @@ func (a arrivals) add(flows []flow, fr keyed) {
 				if s.Len() == 0 {
 					continue
 				}
+				end := s.AlignmentBounds().Upper
 				first, ok := stampAt(stamps, s.Alignment)
-				last, lastOK := stampAt(stamps, s.AlignmentBounds().Upper-1)
-				a.record(f.index.Key(), ch.Key(), first, last, !ok || !lastOK)
+				last, lastOK := stampAt(stamps, end-1)
+				a.record(f.index.Key(), ch.Key(), arrival{
+					first:     first,
+					last:      last,
+					end:       end,
+					unstamped: !ok || !lastOK,
+				})
 			}
 		}
 	}
 }
 
-// record adds the values of ch from first to last, or with no stamp when unstamped.
-func (a arrivals) record(
-	index, ch channel.Key,
-	first, last telem.TimeStamp,
-	unstamped bool,
-) {
+// record adds next to the values of ch.
+func (a arrivals) record(index, ch channel.Key, next arrival) {
 	if a[index] == nil {
 		a[index] = make(map[channel.Key]arrival)
 	}
-	prev, ok := a[index][ch]
-	next := arrival{first: first, last: last, unstamped: unstamped}
-	if ok {
+	if prev, ok := a[index][ch]; ok {
 		next = arrival{
-			first:     min(prev.first, first),
-			last:      max(prev.last, last),
-			unstamped: prev.unstamped || unstamped,
+			first:     min(prev.first, next.first),
+			last:      max(prev.last, next.last),
+			end:       max(prev.end, next.end),
+			unstamped: prev.unstamped || next.unstamped,
 		}
 	}
 	a[index][ch] = next
@@ -851,6 +854,31 @@ func (e *Engine) stored(
 	}
 	defer func() { err = errors.Combine(err, it.Close()) }()
 	found = it.SeekFirst() && it.Next(framer.IteratorAutoSpan)
+	return found, it.Error()
+}
+
+// storedThrough reports whether the last series of ch in storage reaches the alignment
+// end.
+func (e *Engine) storedThrough(
+	ctx context.Context,
+	ch channel.Key,
+	end telem.Alignment,
+) (found bool, err error) {
+	it, err := e.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
+		Keys:        channel.Keys{ch},
+		UntimedKeys: channel.Keys{ch},
+		Bounds:      telem.TimeRangeMax,
+		ChunkSize:   1,
+	})
+	if err != nil {
+		return false, err
+	}
+	defer func() { err = errors.Combine(err, it.Close()) }()
+	if it.SeekLast() && it.Prev(framer.IteratorAutoSpan) {
+		for _, s := range it.Value().Get(ch).Series {
+			found = found || s.AlignmentBounds().Upper >= end
+		}
+	}
 	return found, it.Error()
 }
 
