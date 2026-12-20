@@ -715,6 +715,52 @@ describe("planMessage", () => {
       expect(plan.fields.map(({ replaces }) => replaces)).toEqual([0, second.key, 0]);
     });
 
+    it("should give a data channel to a former time field read again after the time moved", async () => {
+      const prefix = uniqueName("src");
+      const index = await createIndex(`${prefix}_sent_at`);
+      const temp = await createStoredOn(index, prefix)("temp");
+      const bound = createBound(
+        { temp: temp.key, sent_at: 0, logged_at: index.key },
+        "logged_at",
+        undefined,
+        ["sent_at"],
+      );
+      const sentAt = bound.fields[1];
+      const { read, plan } = await deploy(rebind(bound), prefix, {
+        index: index.key,
+        channels: { "/temp": temp.key, "/sent_at": index.key },
+      });
+      expect(read.time).toBe(bound.fields[2].key);
+      const channels = await retrieveBindings(read);
+      const sent =
+        channels[read.bindings.findIndex(({ field }) => field === sentAt.key)];
+      expect(sent.key).not.toBe(index.key);
+      expect(sent.isIndex).toBe(false);
+      expect(sent.index).toBe(index.key);
+      expect(plan.channels.newIndex).toBeUndefined();
+    });
+
+    it("should give a data channel to a former time field when the message takes poll time", async () => {
+      const prefix = uniqueName("src");
+      const index = await createIndex(`${prefix}_sent_at`);
+      const temp = await createStoredOn(index, prefix)("temp");
+      const bound = createBound({ temp: temp.key, sent_at: 0 }, undefined, undefined, [
+        "sent_at",
+      ]);
+      const sentAt = bound.fields[1];
+      const { read } = await deploy(rebind(bound), prefix, {
+        index: index.key,
+        channels: { "/temp": temp.key, "/sent_at": index.key },
+      });
+      expect(read.time).toBeUndefined();
+      const channels = await retrieveBindings(read);
+      expect(channels.filter(({ isIndex }) => isIndex)).toEqual([]);
+      const sent =
+        channels[read.bindings.findIndex(({ field }) => field === sentAt.key)];
+      expect(sent.key).not.toBe(index.key);
+      expect(sent.index).toBe(index.key);
+    });
+
     it("should give one index when the time field changes from one field to another", async () => {
       const prefix = uniqueName("src");
       const index = await createIndex(`${prefix}_time`);

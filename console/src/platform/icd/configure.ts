@@ -205,11 +205,14 @@ const planMessage = (
       if (ch != null && converts(f, ch.dataType.toString())) return false;
       return !new DataType(defaultDataType(f)).isVariable;
     });
-  // A field other than the time field keeps an index channel that no other message
-  // writes, and times the channels on that index. The Core refuses one with a constant
-  // default.
+  // A field other than the time field keeps an index channel that its own binding
+  // writes and no other message writes, and times the channels on that index. One that
+  // the device only stores for the field gets a data channel, or it would time the
+  // message by a field that the form does not show. The Core refuses one with a
+  // constant default.
   const timesIndex = (f: Field, ch: channel.Channel): boolean =>
     ch.isIndex &&
+    bindingOf(f).channel === ch.key &&
     !onTaken(ch) &&
     !("type" in f && f.type === "timestamp" && fillsOnRead(f));
   // An edit of the field's kind or index role since the last deploy, or a streamed
