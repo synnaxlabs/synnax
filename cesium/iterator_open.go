@@ -64,9 +64,16 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 			c.release()
 		}
 	}()
-	var clocks []*logClock
+	internal = make([]*unary.Iterator, 0, len(cfg.Channels))
+	var (
+		clockBuf [maxScannedClocks]*logClock
+		clocks   = clockBuf[:0]
+	)
 	if db.engine != nil {
-		if clocks, err = db.logClocks(cfg.Channels, it); err != nil {
+		if len(cfg.Channels) > len(clockBuf) {
+			clocks = make([]*logClock, 0, len(cfg.Channels))
+		}
+		if clocks, err = db.logClocks(clocks, cfg.Channels, it); err != nil {
 			return nil, err
 		}
 	}
@@ -252,10 +259,15 @@ func (c *logClock) release() {
 // segment names. The home clock of a key is that of its newest segment, or of its
 // channel when the key has none. The keys of one home clock share its view and its
 // indexes in the clocks of iter, so they read one state in each step and share the
-// lookups of cfg.Cache. logClocks sizes each view for its keys. The caller holds db.mu.
-func (db *DB) logClocks(keys []ChannelKey, iter *Iterator) ([]*logClock, error) {
-	clocks := make([]*logClock, len(keys))
-	for i, key := range keys {
+// lookups of cfg.Cache. logClocks sizes each view for its keys, and appends the clocks
+// to
+// clocks. The caller holds db.mu.
+func (db *DB) logClocks(
+	clocks []*logClock,
+	keys []ChannelKey,
+	iter *Iterator,
+) ([]*logClock, error) {
+	for _, key := range keys {
 		ch, ok := db.mu.channels[key]
 		if !ok {
 			return nil, db.noChannelError(key)
@@ -282,7 +294,7 @@ func (db *DB) logClocks(keys []ChannelKey, iter *Iterator) ([]*logClock, error) 
 			iter.addClock(c)
 		}
 		c.view.want++
-		clocks[i] = c
+		clocks = append(clocks, c)
 	}
 	for _, c := range iter.clocks {
 		c.view.grow()
