@@ -99,6 +99,14 @@ func (db *DB) pickClocks(ctx context.Context, groups []logGroup) error {
 	if len(pick) == 0 {
 		return nil
 	}
+	db.mu.RLock()
+	recorded := db.mu.recorded != nil
+	db.mu.RUnlock()
+	if !recorded {
+		return errors.New(
+			"a group with no index needs a clock, and SetRecordedClocks was not called",
+		)
+	}
 	clocks := make([]ChannelKey, len(pick))
 	var offers []state.Offer
 	if !pick[0].w.unstored {
@@ -159,7 +167,7 @@ func (db *DB) continuedClocks(
 		}
 		// A key can gain a segment on an index channel after takenClocks read its
 		// clocks.
-		if !db.anyChannel(clocks) {
+		if !db.anyRecorded(clocks) {
 			return clocks, offers, nil
 		}
 	}
@@ -233,8 +241,7 @@ func (db *DB) takenClocks(
 	db.mu.RLock()
 	defer db.mu.RUnlock()
 	take := func(clock ChannelKey) {
-		_, named := db.mu.channels[clock]
-		if named || db.mu.skippedDirs.Contains(clock) {
+		if db.mu.recorded.Contains(clock) || db.mu.skippedDirs.Contains(clock) {
 			taken.Add(clock)
 		}
 	}
@@ -253,22 +260,21 @@ func (db *DB) takenClocks(
 	return lo.Keys(taken)
 }
 
-// anyChannel reports whether one of keys has a channel.
-func (db *DB) anyChannel(keys []ChannelKey) bool {
+// anyRecorded reports whether SetRecordedClocks named one of keys.
+func (db *DB) anyRecorded(keys []ChannelKey) bool {
 	db.mu.RLock()
 	defer db.mu.RUnlock()
-	return slices.ContainsFunc(keys, func(key ChannelKey) bool {
-		_, ok := db.mu.channels[key]
-		return ok
-	})
+	return slices.ContainsFunc(keys, db.mu.recorded.Contains)
 }
 
-// hiddenClock reports whether key is a clock that has no channel. The caller holds
-// db.mu.
+// hiddenClock reports whether key is a clock that SetRecordedClocks did not name: a key
+// that an open picked for a group with no index, which holds the stamps of other keys.
+// Before the first call of SetRecordedClocks, no key is a hidden clock. The caller
+// holds db.mu.
 func (db *DB) hiddenClock(key ChannelKey) bool {
-	_, named := db.mu.channels[key]
-	return !named && !db.mu.deleting.Contains(key) &&
-		!db.mu.skippedDirs.Contains(key) && db.engine.isClock(key)
+	return db.mu.recorded != nil && !db.mu.recorded.Contains(key) &&
+		!db.mu.deleting.Contains(key) && !db.mu.skippedDirs.Contains(key) &&
+		db.engine.isClock(key)
 }
 
 // makeClockDir makes the directory of key, a new clock with no channel, and syncs the

@@ -959,13 +959,13 @@ var _ = Describe("Reads on the pointer log", func() {
 		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		types := map[cesium.ChannelKey]telem.DataType{
+			idx:  telem.TimestampT,
+			data: telem.Int64T,
+		}
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
+			Types:    types,
 			Clock:    idx,
 			Start:    10 * telem.SecondTS,
 		}))
@@ -989,11 +989,10 @@ var _ = Describe("Reads on the pointer log", func() {
 			db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			keys := []cesium.ChannelKey{idx, data}
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-			)).To(Succeed())
+			types := map[cesium.ChannelKey]telem.DataType{
+				idx:  telem.TimestampT,
+				data: telem.Int64T,
+			}
 			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 				Channels: []cesium.ChannelKey{data},
 				Bounds:   telem.TimeRangeMax,
@@ -1001,6 +1000,7 @@ var _ = Describe("Reads on the pointer log", func() {
 			Expect(iter.SeekFirst(ctx)).To(BeFalse())
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
+				Types:    types,
 				Clock:    idx,
 				Start:    10 * telem.SecondTS,
 			}))

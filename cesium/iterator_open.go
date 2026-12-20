@@ -352,14 +352,3 @@ func (i *Iterator) take() error {
 	i.pending = keep
 	return nil
 }
-
-// logChannel is a channel of the pointer log layout, with the reads of its key, which
-// live as long as the channel.
-type logChannel struct {
-	Channel
-	reads *unary.Reads
-}
-
-func (db *DB) newLogChannel(ch Channel) logChannel {
-	return logChannel{Channel: ch, reads: unary.NewReads(db.Instrumentation, ch)}
-}
