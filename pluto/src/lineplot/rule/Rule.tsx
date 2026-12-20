@@ -170,8 +170,9 @@ export const Rule = ({
                 ? undefined
                 : (v) => {
                     const num = Number(v);
-                    if (!isFinite(num)) return;
+                    if (!isFinite(num)) return false;
                     onPositionChange(num);
+                    return true;
                   }
             }
             level="small"
