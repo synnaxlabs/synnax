@@ -230,9 +230,11 @@ Phase 2 adds two rules with the field:
 
 The language server reads the unit from the stored record that a document's URI names
 (`core/pkg/service/arc/service.go:501`). The form that creates a calculation is the
-exception, since the record does not exist yet. There the unit is that of the folder in
-the form. When a person picks another folder, the completions and errors follow it at
-once. Phase 7 builds this.
+exception, since the record does not exist yet. There the unit is the one that the form
+will save the calculation in: the tier of its folder, or, with no folder, the project
+that the form was opened in, and Core-wide outside a project. When a person changes
+where it will be saved, the completions and errors follow at once. An edit form uses the
+stored channel, as above. Phase 7 builds this.
 
 **The path walk**: `MatchPaths` (`core/pkg/service/channel/path.go:35`) walks one tree
 from one root today. For a record of a project, it walks from the project's root and
