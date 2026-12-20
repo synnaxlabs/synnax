@@ -980,7 +980,7 @@ TEST_F(SocketCANList, ListsNothingWithNoCANInterface) {
 /// @brief it should fail when it cannot read the network interfaces.
 TEST_F(SocketCANList, FailsWithNoNetworkInterfaces) {
     std::filesystem::remove_all(this->sys / "class");
-    const auto err = list(this->sys).second;
+    const auto [_, err] = list(this->sys);
     ASSERT_OCCURRED_AS(err, transport::CRITICAL_ERROR);
     ASSERT_EQ(err.data(), "failed to read `/sys/class/net`: No such file or directory");
 }
