@@ -90,6 +90,7 @@ func (r lostRoot) cut() int { return r.to + 50 }
 
 // valid reports whether the samples of r are enough for its kind.
 func (r lostRoot) valid() bool {
+	GinkgoHelper()
 	switch r.kind {
 	case lostOpened, lostRolled:
 	case lostDeleted:
@@ -106,6 +107,7 @@ func (r lostRoot) valid() bool {
 
 // stored reports whether a data key stores sample i.
 func (r lostRoot) stored(i int) bool {
+	GinkgoHelper()
 	gone := func(first int) bool { return first <= i && i < first+3 }
 	switch r.kind {
 	case lostOpened, lostRolled:
@@ -185,6 +187,7 @@ func lostPointer(
 
 // pointers returns the pointers of a data key whose bytes offset places.
 func (r lostRoot) pointers(offset func(int) int) []oldlayout.Pointer {
+	GinkgoHelper()
 	// cut is a pointer whose next samples a delete took: v0.62.0 ends it at the first
 	// stamp that the delete took.
 	cut := func(start telem.TimeStamp, from, to int) oldlayout.Pointer {

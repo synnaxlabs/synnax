@@ -103,8 +103,6 @@ export interface OrderFieldZ extends OrderFieldZSchema {}
 export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
 const analogInputPortsZSchema = z.object({
-  /** index is the index channel of the analog input channels. */
-  index: zod.nullToUndefined(channel.keyZ),
   /** temperature is the channel that holds the built-in temperature of the device. */
   temperature: zod.nullToUndefined(channel.keyZ),
   /** channels maps a port number to the channel that holds its samples. */
@@ -116,8 +114,6 @@ export interface AnalogInputPortsZ extends AnalogInputPortsZSchema {}
 export const analogInputPortsZ: AnalogInputPortsZ = analogInputPortsZSchema;
 export interface AnalogInputPorts extends z.infer<typeof analogInputPortsZ> {}
 const analogOutputChannelsZSchema = z.object({
-  /** stateIndex is the index channel of the state channel. */
-  stateIndex: zod.nullToUndefined(channel.keyZ),
   /** command is the channel that commands the port. */
   command: zod.nullToUndefined(channel.keyZ),
   /** state is the channel that holds the state of the port. */
@@ -129,8 +125,6 @@ export interface AnalogOutputChannelsZ extends AnalogOutputChannelsZSchema {}
 export const analogOutputChannelsZ: AnalogOutputChannelsZ = analogOutputChannelsZSchema;
 export interface AnalogOutputChannels extends z.infer<typeof analogOutputChannelsZ> {}
 const counterInputChannelsZSchema = z.object({
-  /** index is the index channel of the counter. */
-  index: zod.nullToUndefined(channel.keyZ),
   /** channel is the channel that holds the samples of the counter. */
   channel: zod.nullToUndefined(channel.keyZ),
 });
@@ -140,8 +134,6 @@ export interface CounterInputChannelsZ extends CounterInputChannelsZSchema {}
 export const counterInputChannelsZ: CounterInputChannelsZ = counterInputChannelsZSchema;
 export interface CounterInputChannels extends z.infer<typeof counterInputChannelsZ> {}
 const digitalInputChannelsZSchema = z.object({
-  /** index is the index channel of the port. */
-  index: zod.nullToUndefined(channel.keyZ),
   /** lines maps a line number to the channel that holds its samples. */
   lines: z.record(zod.uint8, channel.keyZ).default(() => ({})),
 });
@@ -151,8 +143,6 @@ export interface DigitalInputChannelsZ extends DigitalInputChannelsZSchema {}
 export const digitalInputChannelsZ: DigitalInputChannelsZ = digitalInputChannelsZSchema;
 export interface DigitalInputChannels extends z.infer<typeof digitalInputChannelsZ> {}
 const digitalOutputChannelsZSchema = z.object({
-  /** stateIndex is the index channel of the state channels. */
-  stateIndex: zod.nullToUndefined(channel.keyZ),
   /** lines maps a line number to the channels that write to it. */
   lines: z.record(zod.uint8, channel.commandStatePairZ).default(() => ({})),
 });

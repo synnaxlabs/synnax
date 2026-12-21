@@ -316,14 +316,20 @@ var _ = Describe("The end of a clock with no channel", func() {
 		})
 
 		Describe("With records in parts", func() {
-			var clock *timetestutil.Clock
+			var (
+				clock *timetestutil.Clock
+				taken *heads
+			)
 			BeforeEach(func() {
 				clock = timetestutil.NewClock(
 					time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
 				)
+				var watch cesium.Option
+				watch, taken = watchHeads()
 				opts = []cesium.Option{
 					cesium.WithClock(clock),
 					cesium.WithPartSize(telem.Byte),
+					watch,
 				}
 			})
 
@@ -336,7 +342,7 @@ var _ = Describe("The end of a clock with no channel", func() {
 					Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{stamps}))
 					mustWrite(ctx, w, frame(stamps, seconds(20, 21), d1))
 					mustCommit(ctx, w)
-					switchTwice(clock, fs)
+					switchTwice(clock, taken)
 					Expect(w.Close(ctx)).To(Succeed())
 					Expect(clocksOf(ctx, telem.TimeRange{}, d1)).To(BeEmpty())
 					Expect(db.Delete([]cesium.ChannelKey{d1, stamps})).To(Succeed())
@@ -362,7 +368,7 @@ var _ = Describe("The end of a clock with no channel", func() {
 					Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{stampsB}))
 					mustWrite(ctx, w, frame(stampsB, seconds(20, 21), d2))
 					mustCommit(ctx, w)
-					switchTwice(clock, fs)
+					switchTwice(clock, taken)
 					Expect(w.Close(ctx)).To(Succeed())
 					tr := telem.NewRangeSeconds(10, 12)
 					// The stamps of stampsB in tr then have no user.
@@ -419,7 +425,7 @@ var _ = Describe("The end of a clock with no channel", func() {
 						w := open(ctx, 20, d1)
 						mustWrite(ctx, w, frame(stamps, seconds(20, 21), d1))
 						mustCommit(ctx, w)
-						switchTwice(clock, fs)
+						switchTwice(clock, taken)
 						Expect(w.Close(ctx)).To(Succeed())
 						failParts()
 						keys := []cesium.ChannelKey{d1, d2}
@@ -454,7 +460,7 @@ var _ = Describe("The end of a clock with no channel", func() {
 					w := open(ctx, 20, d1)
 					mustWrite(ctx, w, frame(stamps, seconds(20, 21), d1))
 					mustCommit(ctx, w)
-					switchTwice(clock, fs)
+					switchTwice(clock, taken)
 					Expect(w.Close(ctx)).To(Succeed())
 					failParts()
 					tr := telem.NewRangeSeconds(20, 22)

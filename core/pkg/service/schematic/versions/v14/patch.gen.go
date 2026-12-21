@@ -126,7 +126,7 @@ func (n *Node) PatchKey() string { return n.Key }
 func (rc *ReadoutConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "hidden":
-		return patch.Value(&rc.Hidden, c.Next())
+		return patch.OptionalValue(&rc.Hidden, c.Next())
 	case "orientation":
 		return patch.OptionalValue(&rc.Orientation, c.Next())
 	default:

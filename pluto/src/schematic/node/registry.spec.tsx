@@ -112,6 +112,11 @@ describe("Schematic.Node.takesReadout", () => {
     "iso_gate_valve",
     "pump",
     "compressor",
+    "iso_pump",
+    "switch",
+    "process_switch",
+    "light",
+    "agitator",
   ])("should take a readout on %s", (name) => {
     expect(Node.takesReadout(createBuiltin(name), specOf)).toBe(true);
   });
@@ -119,10 +124,8 @@ describe("Schematic.Node.takesReadout", () => {
   it.each([
     "check_valve",
     "regulator",
-    "iso_pump",
     "mass_flow_controller",
     "flange",
-    "agitator",
     "instrument_bubble",
   ])("should take no readout on %s, which has no state to name", (name) => {
     expect(Node.takesReadout(createBuiltin(name), specOf)).toBe(false);
@@ -132,8 +135,8 @@ describe("Schematic.Node.takesReadout", () => {
     expect(Node.takesReadout(createCustom(VALVE), specOf)).toBe(true);
   });
 
-  it("should take no readout on a custom symbol with the states of a pump", () => {
-    expect(Node.takesReadout(createCustom(PUMP), specOf)).toBe(false);
+  it("should take a readout on a custom symbol with the states of a pump", () => {
+    expect(Node.takesReadout(createCustom(PUMP), specOf)).toBe(true);
   });
 
   it("should take no readout on a custom symbol that is not loaded", () => {
@@ -152,6 +155,77 @@ describe("Schematic.Node.takesReadout", () => {
     expect(Node.takesReadout(Node.createConfig({ variant: "tank" }), specOf)).toBe(
       false,
     );
+  });
+});
+
+describe("Schematic.Node.showsReadout", () => {
+  const specOf: Node.SpecOf = () => undefined;
+  const rate = schematic.stateBindingZ.parse({
+    key: "rate",
+    source: { type: "channel", key: 7 },
+  });
+
+  it.each([
+    ["a valve", createBuiltin("valve")],
+    [
+      "a pump with a rate",
+      schematic.symbolNodeConfigZ.parse({
+        variant: "symbol",
+        spec: { type: "builtin", name: "pump" },
+        states: [rate],
+      }),
+    ],
+  ] as [string, schematic.SymbolNodeConfig][])(
+    "should show the readout of %s by default",
+    (_, config) => {
+      expect(Node.showsReadout(config, specOf)).toBe(true);
+    },
+  );
+
+  it.each([
+    ["an on/off pump", "pump"],
+    ["a switch", "switch"],
+    ["a contact", "process_switch"],
+    ["a light", "light"],
+    ["a symbol with no readout", "regulator"],
+  ])("should hide the readout of %s by default", (_, name) => {
+    expect(Node.showsReadout(createBuiltin(name), specOf)).toBe(false);
+  });
+
+  it("should follow the choice that the config stores", () => {
+    const valve = createBuiltin("valve");
+    expect(Node.showsReadout({ ...valve, readout: { hidden: true } }, specOf)).toBe(
+      false,
+    );
+    const pump = createBuiltin("pump");
+    expect(Node.showsReadout({ ...pump, readout: { hidden: false } }, specOf)).toBe(
+      true,
+    );
+  });
+});
+
+describe("Schematic.Node.withReadoutShown", () => {
+  const specOf: Node.SpecOf = () => undefined;
+
+  it("should store a choice that differs from the default of the symbol", () => {
+    expect(Node.withReadoutShown(createBuiltin("light"), specOf, true).readout).toEqual(
+      { hidden: false },
+    );
+    expect(
+      Node.withReadoutShown(createBuiltin("valve"), specOf, false).readout,
+    ).toEqual({ hidden: true });
+  });
+
+  it("should clear a choice that is the default of the symbol", () => {
+    const valve = { ...createBuiltin("valve"), readout: { hidden: true } };
+    const next = Node.withReadoutShown(valve, specOf, true);
+    expect(next.readout.hidden).toBeUndefined();
+    expect(Node.showsReadout(next, specOf)).toBe(true);
+  });
+
+  it("should leave a config that takes no readout as it is", () => {
+    const regulator = createBuiltin("regulator");
+    expect(Node.withReadoutShown(regulator, specOf, true)).toBe(regulator);
   });
 });
 

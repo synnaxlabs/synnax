@@ -218,6 +218,21 @@ inline x::json::json Authorities::to_json() const {
     return j;
 }
 
+inline TimeGroup TimeGroup::parse(x::json::Parser parser) {
+    return TimeGroup{
+        .channels = parser.field<std::vector<std::uint32_t>>(
+            "channels",
+            std::vector<std::uint32_t>{}
+        ),
+    };
+}
+
+inline x::json::json TimeGroup::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["channels"] = this->channels;
+    return j;
+}
+
 inline IR IR::parse(x::json::Parser parser) {
     return IR{
         .functions = parser.field<Functions>("functions"),
@@ -225,6 +240,9 @@ inline IR IR::parse(x::json::Parser parser) {
         .edges = parser.field<Edges>("edges"),
         .authorities = parser.field<Authorities>("authorities"),
         .root = parser.field<Scope>("root"),
+        .time_groups = parser.field<std::optional<std::vector<TimeGroup>>>(
+            "time_groups"
+        ),
     };
 }
 
@@ -235,6 +253,8 @@ inline x::json::json IR::to_json() const {
     j["edges"] = this->edges.to_json();
     j["authorities"] = this->authorities.to_json();
     j["root"] = this->root.to_json();
+    if (this->time_groups.has_value())
+        j["time_groups"] = x::json::to_array(*this->time_groups);
     return j;
 }
 

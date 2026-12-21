@@ -158,6 +158,17 @@ var _ = Describe("Cutover", func() {
 			Exec(ctx, node.DB)).To(Succeed())
 		return d
 	}
+	// retrievePorts retrieves the device under key from svc and returns its T7 ports.
+	retrievePorts := func(
+		ctx context.Context,
+		svc *labjack.Service,
+		key legacy.Key,
+	) device.T7Ports {
+		GinkgoHelper()
+		ports, ok := retrieve(ctx, svc, key).Ports.Variant.(device.T7Ports)
+		Expect(ok).To(BeTrue())
+		return ports
+	}
 
 	It("Should move a T7 with its channels", func(ctx SpecContext) {
 		keys := createChannels(ctx, 7)
@@ -274,9 +285,7 @@ var _ = Describe("Cutover", func() {
 				}},
 			},
 		})
-		ports, ok := retrieve(ctx, openLabJack(ctx), "470010001").
-			Ports.Variant.(device.T7Ports)
-		Expect(ok).To(BeTrue())
+		ports := retrievePorts(ctx, openLabJack(ctx), "470010001")
 		Expect(ports.DigitalInput).To(BeEmpty())
 		Expect(ports.DigitalOutput).To(HaveKey(device.T7DigitalPort("DIO4")))
 	})
@@ -294,9 +303,7 @@ var _ = Describe("Cutover", func() {
 				}},
 			},
 		})
-		ports, ok := retrieve(ctx, openLabJack(ctx), "470010001").
-			Ports.Variant.(device.T7Ports)
-		Expect(ok).To(BeTrue())
+		ports := retrievePorts(ctx, openLabJack(ctx), "470010001")
 		Expect(ports.DigitalInput).To(HaveKey(device.T7DigitalPort("DIO4")))
 		Expect(ports.DigitalOutput).To(BeEmpty())
 	})
@@ -331,9 +338,7 @@ var _ = Describe("Cutover", func() {
 				"DI": map[string]any{"channels": map[string]any{"DIO20": keys[1]}},
 			},
 		})
-		ports, ok := retrieve(ctx, openLabJack(ctx), "470010001").
-			Ports.Variant.(device.T7Ports)
-		Expect(ok).To(BeTrue())
+		ports := retrievePorts(ctx, openLabJack(ctx), "470010001")
 		Expect(ports.Mux80Attached).To(BeTrue())
 		Expect(ports.DigitalInput).To(BeEmpty())
 	})
@@ -346,9 +351,7 @@ var _ = Describe("Cutover", func() {
 				"AI": map[string]any{"channels": map[string]any{"AIN48": keys[0]}},
 			},
 		})
-		ports, ok := retrieve(ctx, openLabJack(ctx), "470010001").
-			Ports.Variant.(device.T7Ports)
-		Expect(ok).To(BeTrue())
+		ports := retrievePorts(ctx, openLabJack(ctx), "470010001")
 		Expect(ports.Mux80Attached).To(BeTrue())
 	})
 
@@ -404,6 +407,24 @@ var _ = Describe("Cutover", func() {
 				Len()
 		}
 
+		// createSharedState creates three channels and a legacy device whose outputs
+		// DIO0 and DIO1 command the second and third, and share the first as their
+		// state.
+		createSharedState := func(ctx context.Context) channel.Keys {
+			GinkgoHelper()
+			keys := createChannels(ctx, 3)
+			createLegacy(ctx, legacy.Device{
+				Key: "470010001",
+				Properties: msgpack.EncodedJSON{"DO": map[string]any{
+					"channels": map[string]any{
+						"DIO0": map[string]any{"command": keys[1], "state": keys[0]},
+						"DIO1": map[string]any{"command": keys[2], "state": keys[0]},
+					},
+				}},
+			})
+			return keys
+		}
+
 		It("Should keep the first port in numeric order and log the other", func(
 			ctx SpecContext,
 		) {
@@ -414,9 +435,7 @@ var _ = Describe("Cutover", func() {
 					"channels": map[string]any{"AIN10": keys[0], "AIN2": keys[0]},
 				}},
 			})
-			ports, ok := retrieve(ctx, openObserved(ctx), "470010001").
-				Ports.Variant.(device.T7Ports)
-			Expect(ok).To(BeTrue())
+			ports := retrievePorts(ctx, openObserved(ctx), "470010001")
 			Expect(ports.AnalogInput).To(Equal(
 				map[device.T7AnalogInputPort]channel.Key{"AIN2": keys[0]},
 			))
@@ -455,9 +474,7 @@ var _ = Describe("Cutover", func() {
 				return gorp.NewCreate[taskv2.Key, *taskv2.Task]().Entry(&task).
 					Exec(ctx, tx)
 			})
-			ports, ok := retrieve(ctx, openObserved(ctx), "470010001").
-				Ports.Variant.(device.T7Ports)
-			Expect(ok).To(BeTrue())
+			ports := retrievePorts(ctx, openObserved(ctx), "470010001")
 			Expect(ports.AnalogInput).To(Equal(
 				map[device.T7AnalogInputPort]channel.Key{"AIN1": keys[0]},
 			))
@@ -561,22 +578,7 @@ var _ = Describe("Cutover", func() {
 			func(
 				ctx SpecContext,
 			) {
-				keys := createChannels(ctx, 3)
-				createLegacy(ctx, legacy.Device{
-					Key: "470010001",
-					Properties: msgpack.EncodedJSON{"DO": map[string]any{
-						"channels": map[string]any{
-							"DIO0": map[string]any{
-								"command": keys[1],
-								"state":   keys[0],
-							},
-							"DIO1": map[string]any{
-								"command": keys[2],
-								"state":   keys[0],
-							},
-						},
-					}},
-				})
+				keys := createSharedState(ctx)
 				createTask(ctx, taskv2.Task{
 					Key:  uuid.New(),
 					Name: "Write",
@@ -594,9 +596,7 @@ var _ = Describe("Cutover", func() {
 						}},
 					},
 				})
-				ports, ok := retrieve(ctx, openObserved(ctx), "470010001").
-					Ports.Variant.(device.T7Ports)
-				Expect(ok).To(BeTrue())
+				ports := retrievePorts(ctx, openObserved(ctx), "470010001")
 				Expect(ports.DigitalOutput).To(Equal(
 					map[device.T7DigitalPort]channel.CommandStatePair{
 						"DIO0": {Command: keys[1]},
@@ -618,9 +618,7 @@ var _ = Describe("Cutover", func() {
 				}},
 			})
 			storeRead(ctx, uuid.New(), keys[0], "AIN1")
-			ports, ok := retrieve(ctx, openObserved(ctx), "470010001").
-				Ports.Variant.(device.T7Ports)
-			Expect(ok).To(BeTrue())
+			ports := retrievePorts(ctx, openObserved(ctx), "470010001")
 			Expect(ports.AnalogInput).To(Equal(
 				map[device.T7AnalogInputPort]channel.Key{"AIN1": keys[0]},
 			))
@@ -632,26 +630,9 @@ var _ = Describe("Cutover", func() {
 			func(
 				ctx SpecContext,
 			) {
-				keys := createChannels(ctx, 3)
-				createLegacy(ctx, legacy.Device{
-					Key: "470010001",
-					Properties: msgpack.EncodedJSON{"DO": map[string]any{
-						"channels": map[string]any{
-							"DIO0": map[string]any{
-								"command": keys[1],
-								"state":   keys[0],
-							},
-							"DIO1": map[string]any{
-								"command": keys[2],
-								"state":   keys[0],
-							},
-						},
-					}},
-				})
+				keys := createSharedState(ctx)
 				storeWrite(ctx, keys[2], keys[0], "DIO1")
-				ports, ok := retrieve(ctx, openObserved(ctx), "470010001").
-					Ports.Variant.(device.T7Ports)
-				Expect(ok).To(BeTrue())
+				ports := retrievePorts(ctx, openObserved(ctx), "470010001")
 				Expect(ports.DigitalOutput).To(Equal(
 					map[device.T7DigitalPort]channel.CommandStatePair{
 						"DIO0": {Command: keys[1]},
@@ -698,9 +679,7 @@ var _ = Describe("Cutover", func() {
 			})
 			putRead(ctx, read)
 			putWrite(ctx, write)
-			ports, ok := retrieve(ctx, openObserved(ctx), read.Device).
-				Ports.Variant.(device.T7Ports)
-			Expect(ok).To(BeTrue())
+			ports := retrievePorts(ctx, openObserved(ctx), read.Device)
 			Expect(ports.AnalogInput).To(Equal(
 				map[device.T7AnalogInputPort]channel.Key{"AIN1": in.Channel},
 			))
@@ -738,9 +717,7 @@ var _ = Describe("Cutover", func() {
 				},
 			})
 			storeRead(ctx, snapshot, keys[0], "AIN1")
-			ports, ok := retrieve(ctx, openObserved(ctx), "470010001").
-				Ports.Variant.(device.T7Ports)
-			Expect(ok).To(BeTrue())
+			ports := retrievePorts(ctx, openObserved(ctx), "470010001")
 			Expect(ports.AnalogInput).To(Equal(
 				map[device.T7AnalogInputPort]channel.Key{"AIN0": keys[0]},
 			))
@@ -760,9 +737,7 @@ var _ = Describe("Cutover", func() {
 					}},
 				},
 			})
-			ports, ok := retrieve(ctx, openObserved(ctx), "470010001").
-				Ports.Variant.(device.T7Ports)
-			Expect(ok).To(BeTrue())
+			ports := retrievePorts(ctx, openObserved(ctx), "470010001")
 			Expect(ports.AnalogInput).To(Equal(
 				map[device.T7AnalogInputPort]channel.Key{"AIN0": keys[0]},
 			))
@@ -889,9 +864,7 @@ var _ = Describe("Cutover", func() {
 				}},
 			},
 		})
-		ports, ok := retrieve(ctx, openLabJack(ctx), "470010001").
-			Ports.Variant.(device.T7Ports)
-		Expect(ok).To(BeTrue())
+		ports := retrievePorts(ctx, openLabJack(ctx), "470010001")
 		Expect(ports.AnalogInput).To(Equal(
 			map[device.T7AnalogInputPort]channel.Key{"AIN0": keys[0]},
 		))

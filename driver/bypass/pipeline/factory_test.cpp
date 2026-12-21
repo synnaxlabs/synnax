@@ -735,4 +735,56 @@ TEST(ReadStored, EndsACancelledRead) {
     ASSERT_OCCURRED_AS(err, x::errors::CANCELLED);
     ASSERT_FALSE(range.has_value());
 }
+
+/// @brief it should read the samples of an index channel inside the bounds, in order,
+/// across domains, and none for bounds between the stored data.
+TEST(ReadSamples, ReadsTheIndexSamplesInsideTheBounds) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto [time, data] = create_indexed_pair(*client);
+    const auto start = x::telem::Timestamp::now();
+    const auto at = [&](const int seconds) {
+        return start + x::telem::SECOND * seconds;
+    };
+    const auto write = [&](const std::vector<int> &offsets) {
+        auto writer = ASSERT_NIL_P(client->telem.open_writer(
+            absolute_writer_config({time.key, data.key}, at(offsets.front()))
+        ));
+        std::vector<x::telem::Timestamp> times;
+        std::vector<float> values;
+        for (const auto offset: offsets) {
+            times.push_back(at(offset));
+            values.push_back(static_cast<float>(offset));
+        }
+        x::telem::Frame fr(2);
+        fr.emplace(time.key, x::telem::Series(times));
+        fr.emplace(data.key, x::telem::Series(values));
+        ASSERT_NIL(writer.write(fr));
+        ASSERT_NIL_P(writer.commit());
+        ASSERT_NIL(writer.close());
+    };
+    write({1, 2, 3});
+    write({10, 11});
+    const auto read = read_samples(client);
+    ASSERT_EQ(
+        ASSERT_NIL_P(read(time.key, {at(2), at(11)}, nullptr)),
+        (std::vector{at(2), at(3), at(10)})
+    );
+    ASSERT_TRUE(ASSERT_NIL_P(read(time.key, {at(4), at(10)}, nullptr)).empty());
+}
+
+/// @brief it should end a read with an error once its canceler is cancelled.
+TEST(ReadSamples, EndsACancelledRead) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto [time, data] = create_indexed_pair(*client);
+    const auto canceler = std::make_shared<freighter::Canceler>();
+    canceler->cancel();
+    const auto now = x::telem::Timestamp::now();
+    const auto [samples, err] = read_samples(client)(
+        time.key,
+        {now, now + x::telem::SECOND},
+        canceler
+    );
+    ASSERT_OCCURRED_AS(err, x::errors::CANCELLED);
+    ASSERT_TRUE(samples.empty());
+}
 }

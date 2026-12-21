@@ -343,6 +343,7 @@ type headerImages struct {
 // take adds one image for each way that the power loss can keep the changes that are
 // not durable.
 func (i *headerImages) take() {
+	GinkgoHelper()
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if !i.armed() {

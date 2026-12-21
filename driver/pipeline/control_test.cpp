@@ -52,6 +52,14 @@ std::shared_ptr<std::vector<x::telem::Frame>> two_frames() {
     reads->push_back(std::move(fr_2));
     return reads;
 }
+
+/// @returns a sink whose first write fails with err.
+std::shared_ptr<testutil::Sink> failing_sink(const x::errors::Error &err) {
+    return std::make_shared<testutil::Sink>(
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::make_shared<std::vector<x::errors::Error>>(std::vector{err})
+    );
+}
 }
 
 /// @brief it should read frames from streamer and write to sink.
@@ -430,12 +438,7 @@ TEST(ControlPipeline, RetriesHardwareErrorAfterCoreOutage) {
         std::vector{testutil::StreamerConfig{reads, nullptr, x::errors::NIL}},
         std::vector{freighter::UNREACHABLE, freighter::UNREACHABLE, x::errors::NIL}
     );
-    const auto sink = std::make_shared<testutil::Sink>(
-        std::make_shared<x::sync::List<x::telem::Frame>>(),
-        std::make_shared<std::vector<x::errors::Error>>(
-            std::vector{x::errors::Error(errors::TEMPORARY_HARDWARE_ERROR)}
-        )
-    );
+    const auto sink = failing_sink(errors::TEMPORARY_HARDWARE_ERROR);
     auto control = Control(
         factory,
         synnax::framer::StreamerConfig{.channels = {1}},
@@ -456,12 +459,7 @@ TEST(ControlPipeline, StopsOnCriticalSinkErrorWhenCloseFails) {
         testutil::StreamerConfig{two_frames(), nullptr, freighter::UNREACHABLE},
         testutil::StreamerConfig{two_frames(), nullptr, x::errors::NIL},
     });
-    const auto sink = std::make_shared<testutil::Sink>(
-        std::make_shared<x::sync::List<x::telem::Frame>>(),
-        std::make_shared<std::vector<x::errors::Error>>(
-            std::vector{x::errors::Error(errors::CRITICAL_HARDWARE_ERROR)}
-        )
-    );
+    const auto sink = failing_sink(errors::CRITICAL_HARDWARE_ERROR);
     auto control = Control(
         factory,
         synnax::framer::StreamerConfig{.channels = {1}},
@@ -495,12 +493,7 @@ TEST(ControlPipeline, ReopensAfterRetriedSinkErrorWhenCloseFails) {
         },
         testutil::StreamerConfig{two_frames(), nullptr, x::errors::NIL},
     });
-    const auto sink = std::make_shared<testutil::Sink>(
-        std::make_shared<x::sync::List<x::telem::Frame>>(),
-        std::make_shared<std::vector<x::errors::Error>>(
-            std::vector{x::errors::Error(errors::TEMPORARY_HARDWARE_ERROR)}
-        )
-    );
+    const auto sink = failing_sink(errors::TEMPORARY_HARDWARE_ERROR);
     auto control = Control(
         factory,
         synnax::framer::StreamerConfig{.channels = {1}},

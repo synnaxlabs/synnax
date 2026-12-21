@@ -222,6 +222,7 @@ var _ = Describe("Deletes on a full disk", func() {
 			return w.Sync(ctx)
 		}
 		open := func(keys []cesium.ChannelKey, i int) *cesium.Writer {
+			GinkgoHelper()
 			return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Types:    types,
 				Channels: keys,

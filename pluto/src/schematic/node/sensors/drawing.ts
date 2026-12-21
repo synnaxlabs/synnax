@@ -753,19 +753,6 @@ export type FixedKindName = keyof typeof FIXED;
 /** Behavior names what a sensor shows: the value it reads, or its contact. */
 export type Behavior = "reading" | "contact";
 
-/** VALUE is the key of the number state that holds the value a sensor reads. */
-const VALUE = "value";
-
-const READING_STATES: schematic.symbol.State[] = [
-  { type: "number", key: VALUE, name: "Value", bounds: { lower: 0, upper: 100 } },
-];
-
-const when = (value: number): schematic.symbol.Condition => ({
-  type: "equals",
-  state: "active",
-  values: [value],
-});
-
 /**
  * looksOf returns the parts and looks of a sensor whose drawing is shapes, width wide.
  * Each part takes the looks of its role: a display fills with the value, an impulse
@@ -797,7 +784,7 @@ const looksOf = (
       key: "reading",
       part: "reading",
       stroke: Custom.NODE,
-      motion: { type: "level", state: VALUE, side: "left" },
+      motion: { type: "level", state: Custom.VALUE, side: "left" },
     });
   }
   if (has(CORE)) {
@@ -808,7 +795,7 @@ const looksOf = (
       part: "core",
       motion: {
         type: "move",
-        state: VALUE,
+        state: Custom.VALUE,
         from: { x: -n(travel * 1e4) / 1e4, y: 0 },
         to: { x: n(travel * 1e4) / 1e4, y: 0 },
       },
@@ -822,15 +809,15 @@ const looksOf = (
     );
     looks.push(
       { key: "contact", part: "contact", stroke: Custom.ENTRY },
-      { key: "open", part: "open", when: when(1), hidden: true },
-      { key: "closed", part: "closed", when: when(0), hidden: true },
+      { key: "open", part: "open", when: Custom.whenActive(1), hidden: true },
+      { key: "closed", part: "closed", when: Custom.whenActive(0), hidden: true },
     );
   }
   if (has(LIGHT)) {
     parts.push(part("light", "Light", LIGHT));
     looks.push(
       { key: "light-edge", part: "light", stroke: Custom.ENTRY },
-      { key: "light", part: "light", when: when(1), fill: Custom.ENTRY },
+      { key: "light", part: "light", when: Custom.whenActive(1), fill: Custom.ENTRY },
     );
   }
   return { parts, looks };
@@ -844,7 +831,7 @@ const build = (
   Sketch.createBuiltin(laid, {
     ...(behavior === "contact"
       ? { family: "contact" }
-      : { states: READING_STATES, interactions: [] }),
+      : { states: Custom.VALUE_STATES, interactions: [] }),
     ...looksOf(shapes, laid.width),
   });
 
