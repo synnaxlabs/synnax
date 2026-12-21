@@ -318,7 +318,7 @@ inline void write_pdo_from_value(
     }
 
     if (bit_length == 24) {
-        uint32_t src_val;
+        uint32_t src_val = 0;
         if (data_type.matches({x::telem::FLOAT32_T, x::telem::FLOAT64_T})) {
             // A float type on a 24-bit entry holds an unsigned integer. Saturate it,
             // since a float outside the range of uint32_t has no defined conversion.
