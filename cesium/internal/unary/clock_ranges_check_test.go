@@ -28,12 +28,14 @@ import (
 )
 
 // ckRange is a committed range of a fake source: its time range, the alignment of its
-// first sample, the clock that its segment names, and its bytes.
+// first sample, the clock that its segment names, the identity of that segment, which
+// no other range of a spec has, and its bytes.
 type ckRange struct {
-	tr    telem.TimeRange
-	align telem.Alignment
-	clock uint32
-	data  []byte
+	tr      telem.TimeRange
+	align   telem.Alignment
+	clock   uint32
+	segment uint64
+	data    []byte
 }
 
 // ckRanges implements domain.Ranges over a fixed list of ranges in time order. Like
@@ -108,7 +110,9 @@ func (r *ckRanges) Clock() uint32 {
 	return r.in[r.pos].clock
 }
 
-func (*ckRanges) Location() (domain.Location, bool) { return domain.Location{}, false }
+func (r *ckRanges) Location() domain.Location {
+	return domain.Location{Segment: r.in[r.pos].segment}
+}
 
 func (r *ckRanges) OpenReader(context.Context) (domain.RangeReader, error) {
 	return ckReader(r.in[r.pos].data), nil
@@ -181,7 +185,7 @@ func ckValues(first float64, n int) []byte {
 	return b
 }
 
-// ckIndex returns the index of clock key over one range of stamps.
+// ckIndex returns the index of clock key over one range of stamps, in segment key.
 func ckIndex(
 	key uint32,
 	align telem.Alignment,
@@ -189,10 +193,11 @@ func ckIndex(
 ) *index.Domain {
 	return &index.Domain{
 		DB: ckSource{{
-			tr:    stamps[0].Range(stamps[len(stamps)-1] + 1),
-			align: align,
-			clock: key,
-			data:  ckStamps(stamps...),
+			tr:      stamps[0].Range(stamps[len(stamps)-1] + 1),
+			align:   align,
+			clock:   key,
+			segment: uint64(key),
+			data:    ckStamps(stamps...),
 		}},
 		Channel: channel.Channel{
 			Key:      key,
@@ -247,16 +252,18 @@ var _ = Describe("Ranges on two clocks", func() {
 		idxB = ckIndex(ckClockB, telem.NewAlignment(0, 10), ckSpaced(20, 2, 10))
 		src = ckSource{
 			{
-				tr:    telem.TimeRange{Start: 10, End: 20},
-				align: telem.NewAlignment(0, 0),
-				clock: ckClockA,
-				data:  ckValues(0, 10),
+				tr:      telem.TimeRange{Start: 10, End: 20},
+				align:   telem.NewAlignment(0, 0),
+				clock:   ckClockA,
+				segment: 3,
+				data:    ckValues(0, 10),
 			},
 			{
-				tr:    telem.TimeRange{Start: 20, End: 39},
-				align: telem.NewAlignment(0, 10),
-				clock: ckClockB,
-				data:  ckValues(100, 10),
+				tr:      telem.TimeRange{Start: 20, End: 39},
+				align:   telem.NewAlignment(0, 10),
+				clock:   ckClockB,
+				segment: 4,
+				data:    ckValues(100, 10),
 			},
 		}
 		open = func(cfg unary.IteratorConfig) *unary.Iterator {
@@ -390,10 +397,10 @@ var _ = Describe("Ranges on two clocks", func() {
 		})
 
 		It(
-			"Should read ranges that name no clock through the index of the channel",
+			"Should read two ranges of one clock through its index in one chunk",
 			func() {
 				for i := range src {
-					src[i].clock = 0
+					src[i].clock = ckClockA
 					src[i].tr = telem.TimeRange{
 						Start: 10 + telem.TimeStamp(5*i),
 						End:   15 + telem.TimeStamp(5*i),
@@ -401,7 +408,7 @@ var _ = Describe("Ranges on two clocks", func() {
 					src[i].data = ckValues(float64(100*i), 5)
 					src[i].align = telem.NewAlignment(0, uint32(5*i))
 				}
-				it := open(unary.IteratorConfig{Index: ckIndexes{}})
+				it := open(unary.IteratorConfig{Index: ckIndexes{ckClockA: idxA}})
 				Expect(it.SeekFirst(ctx)).To(BeTrue())
 				Expect(it.Next(ctx, 7*telem.Nanosecond)).To(BeTrue())
 				Expect(ckFrame(it)).To(Equal([]ckSeries{

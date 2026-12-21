@@ -52,8 +52,7 @@ var _ = Describe("Check: the stream order of a control handoff", func() {
 	)
 	// open returns a writer service on a Cesium DB in memory, and the inlet that its
 	// writers send their writes to. virtual is a leased virtual channel, and stored is
-	// a
-	// stored index channel.
+	// a stored index channel.
 	open := func(ctx SpecContext) (*writer.Service, *handoffInlet) {
 		GinkgoHelper()
 		db := MustOpenContext(cesium.Open(
