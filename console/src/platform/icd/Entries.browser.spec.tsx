@@ -769,7 +769,7 @@ describe("ICD.Entries", () => {
       expect(kept?.payload.fields.map((f) => f.default)).toEqual(["1"]);
     });
 
-    it("should leave a picked message unchanged when the bytes of its request change", async () => {
+    it("should change the bytes of a stored request's message in place when the form opens again", async () => {
       const level = icd.binaryFieldZ.parse({ name: "level", kind: "unsigned" });
       const read = icd.messageZ.parse({
         name: "Message 1",
@@ -792,25 +792,23 @@ describe("ICD.Entries", () => {
       const entry = bus.readEntryZ.parse({
         icd: format.key,
         messages: [{ message: read.key }],
+        requests: [{ message: { message: query.key } }],
       });
       const { key } = await renderEntries({ entries: [entry] });
       fireEvent.click(
         await screen.findByRole("treeitem", { name: new RegExp(format.name) }),
       );
-      await pickMessage(/^Add request message/, "Query");
       await screen.findByLabelText(/^Request 1 bytes/);
       await typeText(/^Request 1 bytes/, "02");
-      const [request] = await waitFor(async () => {
-        const { requests } = (await retrieveEntries(key))[0];
-        expect(requests[0].message.message).not.toBe(query.key);
-        return requests;
+      await waitFor(async () => {
+        const { messages } = await client.icds.retrieve(format.key);
+        expect(messages.map(({ key }) => key)).toEqual([read.key, query.key]);
+        const changed = messages.find((m) => m.key === query.key);
+        expect(changed?.payload.fields.map((f) => f.default)).toEqual(["2"]);
       });
-      const { messages } = await client.icds.retrieve(format.key);
-      const kept = messages.find((m) => m.key === query.key);
-      expect(kept?.payload.fields.map((f) => f.default)).toEqual(["1"]);
-      const own = messages.find((m) => m.key === request.message.message);
-      expect(own?.payload.fields.map((f) => f.default)).toEqual(["2"]);
-      expect(own?.replies).toEqual([read.key]);
+      expect((await retrieveEntries(key))[0].requests[0].message.message).toBe(
+        query.key,
+      );
     });
 
     it("should remove a request, and the message that its bytes made, when the bytes are cleared", async () => {

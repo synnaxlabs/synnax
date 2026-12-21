@@ -236,9 +236,10 @@ Write 3 hex digits for a standard ID, such as `7DF`, or 8 for an extended ID, su
 `7DF##1 02 01 05`. Flag `1` switches to the data bitrate, and flag `0` does not.
 
 Typed bytes make a message in the ICD with that CAN ID, named **Request**, whose reply
-is the message that the entry reads. To change the request, type over it. You can also
-select a message of the ICD that has a CAN identifier. When it has a field with no
-default, give the field a value under the request.
+is the message that the entry reads. To change the request, type over it. The new bytes
+change the message for every task that sends it. You can also select a message of the
+ICD that has a CAN identifier. When it has a field with no default, give the field a
+value under the request.
 
 The Console puts the fields of a message on one index channel, and a reply holds only
 one of the values. So in the Console, make one task for each value of a device that

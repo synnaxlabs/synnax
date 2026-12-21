@@ -165,9 +165,10 @@ interface RequestRowProps {
 
 /**
  * A request of an entry: an ICD message to pick, and the bytes that it sends. Typed
- * bytes change the bytes of a message that the task made for the request alone, or
- * else give the request a message that sends them. A message that the task made leaves
- * its ICD once no entry uses it.
+ * bytes change the bytes of the request's message, for every task that sends it, when
+ * no other read or request of the task uses the message. Otherwise they give the
+ * request a message that sends them. A message that the task made leaves its ICD once
+ * no entry uses it.
  */
 const RequestRow = ({
   label,
@@ -202,12 +203,11 @@ const RequestRow = ({
   };
   const handleType = (bytes: icd.Payload | undefined) => {
     if (bytes == null) return set(undefined);
-    // Typed bytes change a message only when the task made it for this row alone, so
-    // they never change what another request, a read, or another task sends.
+    // Typed bytes change a message in place only when no other read or request of the
+    // task uses it, so they never change what another part of the task sends.
     if (
       message != null &&
       typed != null &&
-      made.current.has(message.key) &&
       uses(ctx.get(ENTRIES).value, icdKey, message.key) === 1
     ) {
       form.set(
