@@ -109,10 +109,8 @@ var _ = Describe("Check: the relay order of a data channel that a session takes 
 				})
 				MustSucceed(b.Write(frame.NewUnary(key, telem.NewSeriesV[int64](2))))
 				Eventually(ctx, aDone).Should(Receive(BeTrue()))
-				var (
-					relayed    []int64
-					alignments []telem.Alignment
-				)
+				relayed := make([]int64, 0, 3)
+				alignments := make([]telem.Alignment, 0, 3)
 				for range 3 {
 					for _, s := range next().Get(key).Series {
 						relayed = append(relayed, s.Unmarshal[int64]()...)
