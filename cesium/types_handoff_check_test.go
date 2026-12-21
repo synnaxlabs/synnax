@@ -108,8 +108,9 @@ var _ = Describe("Check: a handoff to a writer of another data type", func() {
 		}
 	}
 
-	DescribeTable("Should keep the synced samples of both writers through a power loss "+
-		"while the old writer is open",
+	DescribeTable(
+		"Should keep the synced samples of both writers through a power loss "+
+			"while the old writer is open",
 		func(ctx SpecContext, whole bool, after telem.Series) {
 			hand(ctx, whole, after)
 			if whole {
@@ -122,9 +123,10 @@ var _ = Describe("Check: a handoff to a writer of another data type", func() {
 			}
 			MustSucceed2(next.Commit(ctx, nil))
 			Expect(next.Sync(ctx)).To(Succeed())
-			// The first image holds only the durable state. The others keep a random part
-			// of the rest.
-			crashes := []fault.CrashConfig{{}}
+			// The first image holds only the durable state. The others keep a random
+			// part of the rest.
+			crashes := make([]fault.CrashConfig, 0, 17)
+			crashes = append(crashes, fault.CrashConfig{})
 			for k := range uint64(8) {
 				for _, ordered := range []bool{false, true} {
 					crashes = append(crashes, fault.CrashConfig{
