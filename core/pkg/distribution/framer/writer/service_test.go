@@ -333,6 +333,11 @@ var _ = Describe("Service on a skipped directory", func() {
 	It("Should refuse a writer on a stored channel that storage skipped", func(
 		ctx SpecContext,
 	) {
+		Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
+			Key:      key,
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+		})).To(Succeed())
 		Expect(open(ctx)).Error().To(SatisfyAll(
 			MatchError(cesium.ErrMetaInvalid),
 			Not(MatchError(cesium.ErrChannelNotFound)),

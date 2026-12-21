@@ -165,7 +165,14 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 			cesium.WithFS(parkFS{FS: xfs.NewMem(), park: p}),
 		))
 		StartRun(db.Run)
-		Expect(db.CreateChannel(
+		svc = MustSucceed(writer.NewService(writer.ServiceConfig{
+			TS:           db,
+			Writes:       confluence.NewStream[relay.Response](100),
+			RelayStopped: make(chan struct{}),
+			Clock:        xtime.Real,
+		}))
+		tdb := &testDB{DB: db}
+		Expect(tdb.CreateChannel(
 			ctx,
 			indexChannel(idxA),
 			dataChannel(dataA, idxA),
@@ -173,12 +180,7 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 			indexChannel(idxB),
 			dataChannel(dataB, idxB),
 		)).To(Succeed())
-		svc = MustSucceed(writer.NewService(writer.ServiceConfig{
-			TS:           db,
-			Writes:       confluence.NewStream[relay.Response](100),
-			RelayStopped: make(chan struct{}),
-			Clock:        xtime.Real,
-		}))
+		svc.SetChannelResolver(tdb)
 	})
 	open := func(ctx SpecContext, cfg writer.Config) *writer.Writer {
 		GinkgoHelper()
