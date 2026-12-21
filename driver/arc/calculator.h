@@ -111,27 +111,41 @@ private:
     /// @brief true once the stale warning holds the state of this open.
     bool stale_sent = false;
 
-    /// @brief returns the channel that feeds each input of the join node of program,
-    /// or nothing when it has no join. The channel of input i is the channel of the on
-    /// node that feeds in_<i>, or 0 when another node feeds it.
-    static std::vector<::arc::types::ChannelKey>
-    join_channels(const ::arc::program::Program &program) {
+    /// @brief an input of a join node.
+    struct JoinInput {
+        /// @brief the channel that feeds the input, or 0 when another node feeds it.
+        ::arc::types::ChannelKey channel = 0;
+        /// @brief true when the input takes the stamps of channel as its samples, as a
+        /// time.of node gives them.
+        bool times = false;
+    };
+
+    /// @brief a join input that stores its samples.
+    struct StoredInput {
+        ::arc::runtime::state::ChannelDigest channel;
+        bool times = false;
+    };
+
+    /// @brief returns each input of the join node of program, or nothing when it has
+    /// no join. Input i reads the channel of the on or time.of node that feeds in_<i>.
+    static std::vector<JoinInput> join_inputs(const ::arc::program::Program &program) {
         const auto join = std::ranges::find_if(program.nodes, [](const auto &n) {
             return n.type == ::arc::stl::join::TYPE;
         });
         if (join == program.nodes.end()) return {};
-        std::vector<::arc::types::ChannelKey> channels(join->outputs.size(), 0);
-        for (size_t i = 0; i < channels.size(); i++) {
+        std::vector<JoinInput> inputs(join->outputs.size());
+        for (size_t i = 0; i < inputs.size(); i++) {
             const auto param = "in_" + std::to_string(i);
             for (const auto &e: program.edges) {
                 if (e.target.node != join->key || e.target.param != param) continue;
                 const auto *source = ::arc::ir::find_node(program, e.source.node);
-                if (source != nullptr && source->type == "on" &&
-                    !source->channels.read.empty())
-                    channels[i] = source->channels.read.begin()->first;
+                if (source == nullptr || source->channels.read.empty()) continue;
+                const bool times = source->type == "time.of";
+                if (source->type == "on" || times)
+                    inputs[i] = {source->channels.read.begin()->first, times};
             }
         }
-        return channels;
+        return inputs;
     }
 
     /// @brief returns the samples of key in frame as one series, with the alignment of
@@ -161,12 +175,12 @@ private:
     /// thrown ones included, becomes the error of the input.
     static std::vector<::arc::stl::join::Stored> read_all(
         const ReadStored &read,
-        const std::vector<std::pair<size_t, ::arc::runtime::state::ChannelDigest>>
-            &reads
+        const std::vector<std::pair<size_t, StoredInput>> &reads
     ) {
         std::vector<::arc::stl::join::Stored> out;
         out.reserve(reads.size());
-        for (const auto &[input, ch]: reads) {
+        for (const auto &[input, in]: reads) {
+            const auto &ch = in.channel;
             auto &s = out.emplace_back();
             s.input = input;
             try {
@@ -175,7 +189,7 @@ private:
                     s.err = err;
                     continue;
                 }
-                s.data = flatten(frame, ch.key);
+                s.data = flatten(frame, in.times ? ch.index : ch.key);
                 s.time = flatten(frame, ch.index);
                 if (s.data.has_value() != s.time.has_value() ||
                     (s.data.has_value() && s.data->size() != s.time->size())) {
@@ -195,20 +209,20 @@ private:
     }
 
     /// @brief returns the join module of a calculation named calculated whose join
-    /// reads the given channels and adds its stale inputs to found, or null when the
+    /// has the given inputs and adds its stale inputs to found, or null when the
     /// calculation has no join.
     std::pair<std::shared_ptr<::arc::stl::join::Module>, x::errors::Error> join_module(
         const size_t calc,
         const std::string &calculated,
-        const std::vector<::arc::types::ChannelKey> &channels,
+        const std::vector<JoinInput> &inputs,
         const std::set<::arc::types::ChannelKey> &calculated_keys,
         const std::shared_ptr<std::vector<std::vector<::arc::stl::join::Stale>>> &found,
         std::vector<std::string> &names
     ) {
-        if (channels.empty()) return {nullptr, x::errors::NIL};
+        if (inputs.empty()) return {nullptr, x::errors::NIL};
         std::vector<::arc::types::ChannelKey> keys;
-        for (const auto key: channels)
-            if (key != 0) keys.push_back(key);
+        for (const auto &in: inputs)
+            if (in.channel != 0) keys.push_back(in.channel);
         auto [digests, err] = this->cfg.retrieve_channels(keys);
         if (err) return {nullptr, err};
         std::unordered_map<
@@ -219,12 +233,10 @@ private:
             by_key.emplace(d.key, std::move(d));
         // The digest of each input to read, or none for an input that stores no
         // sample: a virtual or calculated channel, or one with no index.
-        std::vector<std::optional<::arc::runtime::state::ChannelDigest>> stored(
-            channels.size()
-        );
-        names.assign(channels.size(), "");
-        for (size_t i = 0; i < channels.size(); i++) {
-            const auto it = by_key.find(channels[i]);
+        std::vector<std::optional<StoredInput>> stored(inputs.size());
+        names.assign(inputs.size(), "");
+        for (size_t i = 0; i < inputs.size(); i++) {
+            const auto it = by_key.find(inputs[i].channel);
             if (it == by_key.end()) {
                 names[i] = "input " + std::to_string(i);
                 continue;
@@ -232,7 +244,7 @@ private:
             names[i] = it->second.name;
             if (!it->second.is_virtual && it->second.index != 0 &&
                 !calculated_keys.contains(it->second.key))
-                stored[i] = it->second;
+                stored[i] = StoredInput{it->second, inputs[i].times};
         }
         ::arc::stl::join::ModuleConfig join_cfg{
             .now = [arrival = this->arrival] { return *arrival; },
@@ -253,8 +265,7 @@ private:
                              stored](const std::vector<size_t> &loads) {
                 std::promise<std::vector<::arc::stl::join::Stored>> promise;
                 auto result = promise.get_future();
-                std::vector<std::pair<size_t, ::arc::runtime::state::ChannelDigest>>
-                    reads;
+                std::vector<std::pair<size_t, StoredInput>> reads;
                 for (const auto i: loads)
                     if (i < stored.size() && stored[i].has_value())
                         reads.emplace_back(i, *stored[i]);
@@ -308,7 +319,7 @@ private:
             auto [join, join_err] = this->join_module(
                 i,
                 name,
-                join_channels(c.program),
+                join_inputs(c.program),
                 calculated_keys,
                 found,
                 joined

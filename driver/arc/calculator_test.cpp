@@ -587,13 +587,21 @@ valued_param(const std::string &name, const ::arc::types::Kind kind, x::json::js
 /// @brief returns the compiled calculation of JOINED as the samples of second that A
 /// joins at its stamps: A, the primary, feeds input 0 of a join and second input 1,
 /// as the Core compiles a calculation over channels of two clocks.
-synnax::arc::Calculation
-join_calculation(const ::arc::types::ChannelKey second, const bool arrival = false) {
+synnax::arc::Calculation join_calculation(
+    const ::arc::types::ChannelKey second,
+    const bool arrival = false,
+    const bool times = false
+) {
     synnax::arc::Calculation c{.channel = JOINED};
     c.program.root.mode = ::arc::ir::ScopeMode::Parallel;
     c.program.root.liveness = ::arc::ir::Liveness::Always;
     c.program.nodes.push_back(on_node("read_a", A));
-    c.program.nodes.push_back(on_node("read_b", second));
+    auto read_b = on_node("read_b", second);
+    if (times) {
+        read_b.type = "time.of";
+        read_b.outputs = {timestamp_param(::arc::ir::default_output_param)};
+    }
+    c.program.nodes.push_back(read_b);
     ::arc::ir::Node join;
     join.key = "join";
     join.type = std::string(::arc::stl::join::TYPE);
@@ -1010,6 +1018,38 @@ TEST(CalculatorJoinTest, JoinsAnArrivalTimedInputWithNoRead) {
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
     std::lock_guard lock(heard->mu);
     EXPECT_TRUE(heard->reads.empty());
+}
+
+/// @brief it should load the stored stamps of an input that time.of feeds as its
+/// samples, and name the input by its channel.
+TEST(CalculatorJoinTest, LoadsTheStoredStampsOfATimeOfInput) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined(
+        {join_calculation(B, false, true)},
+        heard,
+        [](const ::arc::runtime::state::ChannelDigest &) {
+            return std::pair{b_history(), x::errors::NIL};
+        }
+    );
+    heard->now = secs(18);
+    std::uint64_t align = 0;
+    std::vector<std::int64_t> stamps;
+    for (int i = 0; i < 5000 && stamps.empty(); i++) {
+        const auto s = 18 + i * 0.001;
+        auto frame = a_frame({s}, {s}, align++);
+        calculator.compute(frame);
+        for (const auto &[key, series]: frame)
+            if (key == JOINED) {
+                EXPECT_EQ(series.data_type(), x::telem::TIMESTAMP_T);
+                stamps = series.values<std::int64_t>();
+            }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    EXPECT_EQ(stamps, std::vector<std::int64_t>{secs(18)});
+    std::lock_guard lock(heard->mu);
+    ASSERT_EQ(heard->reads.size(), 1U);
+    EXPECT_EQ(heard->reads[0].key, B);
+    EXPECT_TRUE(heard->warnings.empty());
 }
 
 /// @brief it should read no stored sample for a calculation with no join.
