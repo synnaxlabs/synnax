@@ -622,7 +622,7 @@ var _ = Describe("A start on damaged time-series files", func() {
 		open := func(disk *fault.FS) error {
 			GinkgoHelper()
 			c := diskConfig(MustSucceed(base.Crash(fault.CrashConfig{})), "0.0.0")
-			c.TSFS, c.PointerLogEnabled = disk, new(true)
+			c.TSFS = disk
 			l, err := storage.OpenLayer(ctx, c)
 			if err != nil {
 				return err
