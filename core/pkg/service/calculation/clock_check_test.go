@@ -124,8 +124,6 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 		v := virtual(ctx, unique())
 		_, out := MustSucceed2(calculate(ctx, unique(), "return "+v.Name+" * 2", nil))
 		Expect(out.Index()).To(BeZero())
-		Expect(MustSucceed(svc.Unclocked(ctx, node.DB, channel.Keys{out.Key()}))).
-			To(HaveKey(out.Key()))
 		Expect(clockOf(ctx, out)).To(BeZero())
 		return out
 	}
