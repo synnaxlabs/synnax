@@ -1152,7 +1152,7 @@ class TestWriteFrameAdapter:
     ) -> None:
         """Should raise a validation error when there are more series than channels"""
         write_adapter, ch = adapter
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="but multiple series"):
             series: list[CrudeSeries] = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
             write_adapter.adapt(ch, series)
 
@@ -1163,7 +1163,7 @@ class TestWriteFrameAdapter:
         series"""
         write_adapter, ch = adapter
         series: list[CrudeSeries] = [sy.Series([1.0, 2.0])]
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="but multiple series"):
             write_adapter.adapt(ch, series)
 
     def test_adaptation_of_single_channel_and_no_data(
@@ -1171,7 +1171,7 @@ class TestWriteFrameAdapter:
     ) -> None:
         """Should raise a validation error when there are no series"""
         write_adapter, ch = adapter
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="but no data"):
             write_adapter.adapt(ch)
 
     def test_adaptation_of_multiple_channels_and_no_data(
@@ -1179,7 +1179,9 @@ class TestWriteFrameAdapter:
     ) -> None:
         """Should raise a validation error when there are no series"""
         write_adapter, ch = adapter
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError, match="Received 2 channels but no series"
+        ):
             write_adapter.adapt([ch, ch])
 
     def test_mismatch_of_channels_and_series_length(
@@ -1187,7 +1189,9 @@ class TestWriteFrameAdapter:
     ) -> None:
         """Should raise a validation error when there are more channels than series"""
         write_adapter, ch = adapter
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError, match="Received 2 channels but 1 series"
+        ):
             write_adapter.adapt([ch, ch], [1.0])
 
     def test_validation_error_when_frame_with_nonexistent_channel_name_is_adapted(
@@ -1197,7 +1201,9 @@ class TestWriteFrameAdapter:
         key is adapted
         """
         write_adapter, _ = adapter
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError, match="Channel 'caramela' was not provided"
+        ):
             write_adapter.adapt(
                 sy.Frame(
                     ["caramela"], [sy.Series([1, 2, 3], data_type=sy.DataType.FLOAT64)]
