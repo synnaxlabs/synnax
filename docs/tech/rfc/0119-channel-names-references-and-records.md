@@ -320,7 +320,11 @@ Channel struct {
   of such a channel, or of its folder, lists each Arc and calculation whose text holds
   the bare name, since that name can bind another channel at the next compile. The guard
   and the warning land with Phase 31. With the quotes, the text pass writes each such
-  token as the quoted path, and the guard goes.
+  token as the quoted path, and the warning goes. The guard then covers only a name that
+  the pass keeps: a path that a raw format string cannot hold, or a name that a local
+  takes. The pass keeps such a name at every place in the Arc or calculation, so no part
+  of it reads another channel unseen. The guard refuses a bare name that binds a channel
+  outside the lists in place of a listed channel in a folder.
 
 ### 4.3 References
 
@@ -479,15 +483,16 @@ The example value is 86 B, or 81 B without `primary`. The Pebble key is
 ### 4.5 Arc and calculation text
 
 - **Quoting** (the quotes group, §5): One single-quoted token holds a whole path:
-  `'stand_a.Stand A.pt-01'`. Inside it, `\'` is a quote and `\\` is a backslash. `'` is
-  free today (`arc/go/parser/ArcLexer.g4:135-143`). A quoted token always means a
-  channel, and every site that names a channel takes one: a flow node, an expression, an
-  assignment target, and an authority entry. The parser puts channel tokens in NFC, and
-  the text pass matches tokens after NFC.
+  `'stand_a.Stand A.pt-01'`. Inside it, `\'` is a quote, `\\` is a backslash, `\n` is a
+  line feed, and `\r` is a carriage return, since a folder name of a stable release can
+  hold a line break. `'` is free today (`arc/go/parser/ArcLexer.g4:135-143`). A quoted
+  token always means a channel, and every site that names a channel takes one: a flow
+  node, an expression, an assignment target, and an authority entry. The parser puts
+  channel tokens in NFC, and the text pass matches tokens after NFC.
 - **Bare paths**: `qualifiedIdentifier` takes any number of identifier segments (today
   two, `arc/go/parser/ArcParser.g4:220-224`). A bare dotted name that matches a module
-  member and a channel path fails compile and names both. The fixes: an `as` alias or a
-  rename, and the quoted form once the quotes land.
+  member and a channel path fails compile and names both. The fixes: an `as` alias, a
+  rename, or the quoted form.
 - **Keys**: The symbol resolver gains a lookup by key (NEW) for graph mode, and
   `Resolve` stops reading digits as a key (`arc/go/symbol/symbol.go:745`).
 - **Key lists**: A calculation stores `reads`, and an Arc stores `reads` and `writes`,
@@ -549,10 +554,10 @@ The example value is 86 B, or 81 B without `primary`. The Pebble key is
   writes text actions, as the Core already does (`core/pkg/service/arc/actions.go:106`).
 - **Form**: An edit writes the bare form only when every segment is an identifier and
   none is an Arc keyword, literal, or type name, and the name does not clash with a
-  variable or a module member. Until the quotes land, an edit of any other path is not
-  made, and the plan notes `unreadable_path` on the holder. With the quotes, it writes
-  the quoted form, with `\` and `'` escaped. A quoted token stays quoted. Two entries of
-  one key merge into one.
+  variable or a module member. Any other path gets the quoted form, with `\`, `'`, and
+  line breaks escaped. A quoted token stays quoted. A raw format string cannot hold its
+  own quote, so an edit of a path with that quote is not made there, and the plan notes
+  `format_split` on the holder. Two entries of one key merge into one.
 - **Text that does not parse**: An edit rewrites its lexer tokens, and the plan notes
   it. An LSP rename of a channel goes through the channel dispatch route, which edits
   stored text this way (§4.11).
@@ -762,11 +767,10 @@ or without the flag.
   heal link offers `retarget` (default) or `keep`. A text holder gets `update_text`, or
   `keep` when it has only notes, with no choice (§4.5). Each entry names its record by
   resource ID. A tombstone entry uses the dead channel's ID and carries its path. An
-  entry's `notes` are a closed list of what the plan saw in a text holder:
-  `unreadable_path` (an edit that the Form refuses), `unparsed`, `bare_rebind` (a bare
-  name whose channel's path Arc cannot read bare), and `format_split`, which waits for
-  the quotes. A note never sets the effect, a holder with notes and no edit keeps its
-  text with no choice, and the token holds the notes. Clients show each note in words.
+  entry's `notes` are a closed list of what the plan saw in a text holder: `unparsed`,
+  and `format_split` (an edit that a raw format string cannot hold). A note never sets
+  the effect, a holder with notes and no edit keeps its text with no choice, and the
+  token holds the notes. Clients show each note in words.
 - **Policies**: Each pair of a Gorp table and a reference with a channel link maps to
   exactly one policy: `retarget`, `keep`, or a text holder. The wiring site gives
   `channel/tree` the map and injects the two text holders, Arc and calculation. The
