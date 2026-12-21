@@ -41,8 +41,13 @@ export const stateZ = z.object({
 // The least part of the track that the fill covers in a band, so its color shows.
 const MIN_FILL = 0.04;
 const STALE_OPACITY = 0.4;
-// The strength of the fill in the second half of a flash.
-const FLASH_OPACITY = 0.25;
+/** The strength of the fill in the second half of a flash. */
+export const FLASH_OPACITY = 0.25;
+
+// fade weakens the fill over the box fill, so a faded fill is never stronger than the
+// fill itself, whose color can be translucent.
+const fade = (fill: color.Color, ground: color.Color, strength: number): color.Color =>
+  color.over(fill, ground, color.opacity(fill) * strength);
 
 const PASSES = [render.UPPER_2D];
 
@@ -126,9 +131,9 @@ export class BandStrip
     const { gray } = theme.colors;
     const fill =
       match == null || color.opacity(match.color) === 0 ? gray.l9 : match.color;
-    if (this.state.stale) return color.over(fill, gray.l1, STALE_OPACITY);
+    if (this.state.stale) return fade(fill, gray.l1, STALE_OPACITY);
     if (this.flashes(match) && clock.value().data % 2 === 1)
-      return color.over(fill, gray.l1, FLASH_OPACITY);
+      return fade(fill, gray.l1, FLASH_OPACITY);
     return fill;
   }
 

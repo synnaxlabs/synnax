@@ -134,6 +134,21 @@ describe("BandStrip", () => {
       expect(draw()?.color).toBe(color.hex(RED));
     });
 
+    it("should dim and fade a translucent band from its own strength", () => {
+      const translucent = color.setOpacity(RED, 0.5);
+      const bands = [{ key: "a", threshold: 50, color: translucent, flashing: true }];
+      const { clock, draw } = setup(75, { scale: { bands } });
+      expect(draw()?.color).toBe(color.hex(translucent));
+      const strength = color.opacity(translucent);
+      clock.setValue(1);
+      expect(draw()?.color).toBe(
+        color.hex(color.over(RED, gray.l1, strength * bandStrip.FLASH_OPACITY)),
+      );
+      expect(setup(75, { scale: { bands }, stale: true }).draw()?.color).toBe(
+        color.hex(color.over(RED, gray.l1, strength * 0.4)),
+      );
+    });
+
     it("should ask for a frame on a tick only while its band flashes", () => {
       const { source, clock, recorder } = setup(75);
       recorder.clear();

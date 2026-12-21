@@ -26,9 +26,10 @@ const zoneColor = (c: color.Crude): string =>
 
 export interface BandStripProps
   extends
-    Omit<z.input<typeof bandStrip.stateZ>, "clock">,
+    Omit<z.input<typeof bandStrip.stateZ>, "clock" | "scale">,
     Omit<ComponentPropsWithRef<"div">, "children" | "className" | "style"> {
   aetherKey: string;
+  scale: color.Scale;
 }
 
 /**
@@ -44,7 +45,7 @@ export const BandStrip = ({
   borderRadius,
   ...rest
 }: BandStripProps): ReactElement => {
-  const bands = color.sortBands(color.scaleZ.parse(scale).bands);
+  const bands = color.sortBands(scale.bands);
   const clock = bands.some((b) => b.flashing)
     ? telem.flashClock()
     : telem.noopNumericSourceSpec;
@@ -74,7 +75,7 @@ export const BandStrip = ({
         const start = bandStrip.position(extent, band.threshold);
         const end = next == null ? 1 : bandStrip.position(extent, next.threshold);
         const from = zoneColor(band.color);
-        const to = scale.smooth === true && next != null ? zoneColor(next.color) : from;
+        const to = scale.smooth && next != null ? zoneColor(next.color) : from;
         return (
           <div
             key={band.key}

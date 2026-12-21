@@ -23,6 +23,7 @@ import type { CSSProperties, ReactElement } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
+import { bandStrip } from "@/vis/bandStrip/aether";
 
 const root = deep.path<{ units?: string }>();
 
@@ -111,9 +112,6 @@ const BandItem = ({
     </List.Item>
   );
 };
-
-// The strength of a band of a strip in the half of a flash that dims.
-const FLASH_OPACITY = 0.25;
 
 interface FloorItemProps {
   background?: color.Color;
@@ -207,7 +205,11 @@ export const RedlineForm = ({
         smooth && next != null
           ? `linear-gradient(to bottom, ${css}, ${color.cssString(next.color)})`
           : css;
-      const off = strip ? color.cssString(color.setOpacity(c, FLASH_OPACITY)) : fill;
+      const off = strip
+        ? color.cssString(
+            color.setOpacity(c, color.opacity(c) * bandStrip.FLASH_OPACITY),
+          )
+        : fill;
       const bar: BarProps = { on, off: flashing ? off : undefined };
       const duplicate = sorted.some((b, j) => j !== i && b.threshold === threshold);
       return [key, { bar, duplicate }];
