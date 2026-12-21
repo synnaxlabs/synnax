@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"sync"
@@ -22,6 +23,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -128,11 +130,16 @@ var _ = Describe("Pause moves", func() {
 		stop                       func()
 		idx                        cesium.ChannelKey
 		d1, d2, d3, d4, d5, d6, d7 cesium.ChannelKey
+		// chTypes holds the data type of each channel that create makes keys for.
+		chTypes map[cesium.ChannelKey]telem.DataType
 		// next is the second of the next frame that step writes.
 		next telem.TimeStamp
 	)
 	BeforeEach(func() {
-		DeferCleanup(func() { fs, db, lease, handled, stop = nil, nil, nil, nil, nil })
+		DeferCleanup(func() {
+			fs, db, lease, handled, stop = nil, nil, nil, nil, nil
+			idx, chTypes = 0, nil
+		})
 	})
 	start := func(ctx SpecContext, opts ...cesium.Option) {
 		GinkgoHelper()
@@ -142,6 +149,9 @@ var _ = Describe("Pause moves", func() {
 			cesium.WithClockKeys(lease.take),
 			cesium.WithErrorHandler(handled.add),
 		}, opts...)...))
+		if idx != 0 {
+			db.SetRecordedClocks([]cesium.ChannelKey{idx})
+		}
 		stop = StartRun(db.Run)
 	}
 	shut := func(ctx SpecContext) {
@@ -149,24 +159,25 @@ var _ = Describe("Pause moves", func() {
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
 	}
-	create := func(ctx SpecContext) {
+	create := func() {
 		GinkgoHelper()
 		idx = GenerateChannelKey()
 		d1, d2, d3, d4 = GenerateChannelKey(), GenerateChannelKey(),
 			GenerateChannelKey(), GenerateChannelKey()
 		d5, d6, d7 = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
-		chs := make([]cesium.Channel, 0, 8)
+		chs := make([]testutil.Channel, 0, 8)
 		chs = append(
 			chs,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
 		)
 		for _, key := range []cesium.ChannelKey{d1, d2, d3, d4, d5, d6, d7} {
 			chs = append(
 				chs,
-				cesium.Channel{Key: key, Index: idx, DataType: telem.Int64T},
+				testutil.Channel{Key: key, Index: idx, DataType: telem.Int64T},
 			)
 		}
-		Expect(db.CreateChannel(ctx, chs...)).To(Succeed())
+		chTypes = testutil.Types(chs...)
+		db.SetRecordedClocks([]cesium.ChannelKey{idx})
 	}
 	BeforeEach(func(ctx SpecContext) {
 		fs, lease, next = xfs.NewMem(), &clockLease{}, 10
@@ -179,6 +190,7 @@ var _ = Describe("Pause moves", func() {
 		keys ...cesium.ChannelKey,
 	) *cesium.Writer {
 		GinkgoHelper()
+		cfg.Types = chTypes
 		cfg.Groups = []cesium.Group{{Keys: keys, Adaptive: true}}
 		if cfg.Start == 0 {
 			cfg.Start = next * telem.SecondTS
@@ -274,7 +286,7 @@ var _ = Describe("Pause moves", func() {
 			refuse = &atomic.Bool{}
 			fs = refuseRootSyncFS{FS: fs, refuse: refuse}
 			start(ctx)
-			create(ctx)
+			create()
 		})
 
 		Describe("A frame of an adaptive group", func() {
@@ -323,6 +335,7 @@ var _ = Describe("Pause moves", func() {
 			It("Should still fail a frame that lacks a key of a group that is not "+
 				"adaptive", func(ctx SpecContext) {
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types:  chTypes,
 					Groups: []cesium.Group{{Keys: keys(d1, d2)}},
 					Start:  10 * telem.SecondTS,
 				}))
@@ -339,6 +352,7 @@ var _ = Describe("Pause moves", func() {
 					group := g()
 					group.Adaptive = true
 					Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+						Types:  chTypes,
 						Groups: []cesium.Group{group},
 						Start:  10 * telem.SecondTS,
 					})).Error().To(And(
@@ -395,12 +409,14 @@ var _ = Describe("Pause moves", func() {
 					between func(ctx SpecContext, w *cesium.Writer),
 				) {
 					holder := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Types:  chTypes,
 						Groups: []cesium.Group{{Keys: keys(d4)}},
 						Start:  telem.SecondTS,
 					}))
 					mustWrite(ctx, holder, frameAt(holder.Clocks()[0], 1, d4))
 					mustCommit(ctx, holder)
 					w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Types: chTypes,
 						Groups: []cesium.Group{
 							{Keys: keys(d1, d2, d4), Adaptive: true},
 							{Keys: keys(d3), Adaptive: true},
@@ -807,6 +823,7 @@ var _ = Describe("Pause moves", func() {
 			fr := pause(ctx, w, 64, keys(d1), d2)
 			Expect(clockOf(fr, d1)).To(Equal(firstLeased + 1))
 			waiting := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:      chTypes,
 				Groups:     []cesium.Group{{Keys: keys(d1)}},
 				Start:      10 * telem.SecondTS,
 				Inheriting: true,
@@ -894,6 +911,7 @@ var _ = Describe("Pause moves", func() {
 			wroteKeys := func(ks ...cesium.ChannelKey) cesium.ChannelKey {
 				GinkgoHelper()
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types:  chTypes,
 					Groups: []cesium.Group{{Keys: ks}},
 					Start:  next * telem.SecondTS,
 				}))
@@ -919,6 +937,7 @@ var _ = Describe("Pause moves", func() {
 				if i == 63 {
 					lease.during = func() {
 						taker = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+							Types:  chTypes,
 							Groups: []cesium.Group{{Keys: keys(d7)}},
 							Start:  next * telem.SecondTS,
 						}))
@@ -964,6 +983,7 @@ var _ = Describe("Pause moves", func() {
 					Expect(db.DeleteTimeRange(
 						ctx,
 						[]cesium.ChannelKey{d1},
+						nil,
 						telem.NewRangeSeconds(10, int(at)),
 					)).To(Succeed())
 					Expect(all(ctx, d1)).To(Equal([]int64{int64(at)}))
@@ -984,6 +1004,7 @@ var _ = Describe("Pause moves", func() {
 				Expect(db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{d1},
+					nil,
 					telem.NewRangeSeconds(10, int(at)),
 				)).To(MatchError(ContainSubstring("durable")))
 				Expect(w.Close(ctx)).To(Succeed())
@@ -995,6 +1016,7 @@ var _ = Describe("Pause moves", func() {
 			"leases a clock", func(ctx SpecContext) {
 			group := cesium.Group{Index: idx, Keys: keys(idx, d7)}
 			from := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:  chTypes,
 				Groups: []cesium.Group{group},
 				Start:  telem.SecondTS,
 			}))
@@ -1007,6 +1029,7 @@ var _ = Describe("Pause moves", func() {
 			))
 			mustCommit(ctx, from)
 			to := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:      chTypes,
 				Groups:     []cesium.Group{group},
 				Start:      telem.SecondTS + 1,
 				Inheriting: true,
@@ -1034,10 +1057,12 @@ var _ = Describe("Pause moves", func() {
 			"and lose no sample of either", func(ctx SpecContext) {
 			group := cesium.Group{Index: idx, Keys: keys(idx, d7)}
 			holder := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:  chTypes,
 				Groups: []cesium.Group{group},
 				Start:  telem.SecondTS,
 			}))
 			other := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:      chTypes,
 				Groups:     []cesium.Group{group},
 				Start:      telem.SecondTS,
 				Inheriting: true,
@@ -1074,11 +1099,9 @@ var _ = Describe("Pause moves", func() {
 			}()
 			for range 24 {
 				m1, m2 := GenerateChannelKey(), GenerateChannelKey()
-				Expect(db.CreateChannel(
-					ctx,
-					cesium.Channel{Key: m1, Index: idx, DataType: telem.Int64T},
-					cesium.Channel{Key: m2, Index: idx, DataType: telem.Int64T},
-				)).To(Succeed())
+				// Open writers can hold the map, so the loop changes a copy.
+				chTypes = maps.Clone(chTypes)
+				chTypes[m1], chTypes[m2] = telem.Int64T, telem.Int64T
 				w := open(ctx, cesium.WriterConfig{}, m1, m2)
 				declared := w.Clocks()[0]
 				step(ctx, w, m1, m2)
@@ -1112,6 +1135,7 @@ var _ = Describe("Pause moves", func() {
 			Expect(moved).To(Equal(firstLeased + 1))
 			mustCommit(ctx, w)
 			to := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:      chTypes,
 				Groups:     []cesium.Group{{Keys: keys(d1, d2), Adaptive: true}},
 				Start:      next * telem.SecondTS,
 				Inheriting: true,
@@ -1141,7 +1165,7 @@ var _ = Describe("Pause moves", func() {
 			fake := timetestutil.NewClock(time.Unix(0, 0))
 			fs = disk
 			start(ctx, cesium.WithClock(fake))
-			create(ctx)
+			create()
 			w := open(ctx, cesium.WriterConfig{}, d1, d2)
 			step(ctx, w, d1, d2)
 			pause(ctx, w, 63, keys(d1), d2)
@@ -1189,7 +1213,7 @@ var _ = Describe("Pause moves", func() {
 			"durable on both clocks", func(ctx SpecContext) {
 			fs = disk
 			start(ctx)
-			create(ctx)
+			create()
 			w := open(ctx, cesium.WriterConfig{}, d1, d2)
 			step(ctx, w, d1, d2)
 			fr := pause(ctx, w, 64, keys(d1), d2)
@@ -1213,7 +1237,7 @@ var _ = Describe("Pause moves", func() {
 			hook := &atomic.Pointer[func()]{}
 			fs = rootSyncHookFS{FS: disk, after: hook}
 			start(ctx)
-			create(ctx)
+			create()
 			w := open(ctx, cesium.WriterConfig{}, d1, d2)
 			step(ctx, w, d1, d2)
 			pause(ctx, w, 63, keys(d1), d2)
@@ -1245,7 +1269,7 @@ var _ = Describe("Pause moves", func() {
 			fail = &sync.Map{}
 			fs = failSyncFS{FS: fs, fail: fail}
 			start(ctx)
-			create(ctx)
+			create()
 		})
 		errOld := errors.New("sync of the declared clock failed")
 		errNew := errors.New("sync of the clock of the move failed")
