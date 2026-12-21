@@ -336,7 +336,7 @@ std::pair<TextEncoder::Field, x::errors::Error> TextEncoder::Field::create(
     }
     if (!dt.has_value()) {
         if (field.fallback.has_value()) return {std::move(field), x::errors::NIL};
-        return {Field{}, x::errors::Error(UNFILLED, "needs a channel or a default")};
+        return {Field{}, UNFILLED};
     }
     if (auto err = check_scale(b.scale)) return {Field{}, err};
     if (auto err = check_number_channel(*dt, x::payload::KIND_FLOAT, field.scaled))
@@ -378,7 +378,8 @@ std::pair<TextEncoder, x::errors::Error> TextEncoder::create(const TextMessage &
         std::optional<x::telem::DataType> dt;
         if (found != bound.end()) dt = m.bindings[found->second].data_type;
         auto [field, err] = Field::create(f, dt, delimiter);
-        if (err.matches(UNFILLED)) return {TextEncoder{}, unfilled(m.name, b.name)};
+        if (err.matches(UNFILLED))
+            return {TextEncoder{}, unfilled(m.name, b.name, m.filler)};
         if (err)
             return {
                 TextEncoder{},

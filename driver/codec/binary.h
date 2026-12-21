@@ -40,6 +40,9 @@ struct BinaryMessage {
     synnax::icd::BinaryPayload payload;
     /// @brief bindings name the fields to decode or encode, in sample order.
     std::vector<Binding> bindings;
+    /// @brief filler names what fills a field other than its default, in the errors of
+    /// an encoder.
+    std::string filler = "a channel";
 };
 
 /// @brief Binary decodes frames that each belong to one of several binary messages into

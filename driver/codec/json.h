@@ -58,6 +58,9 @@ struct JSONMessage {
     /// @brief enumerations holds the enumerations that the fields of payload link. A
     /// field reads and writes each of its words as the value of the word's entry.
     Enumerations enumerations;
+    /// @brief filler names what fills a field other than its default, in the errors of
+    /// an encoder.
+    std::string filler = "a channel";
 };
 
 /// @brief JSON decodes documents that each belong to one of several JSON messages into

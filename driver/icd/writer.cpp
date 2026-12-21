@@ -29,7 +29,6 @@
 #include "x/cpp/telem/telem.h"
 
 #include "driver/codec/binding.h"
-#include "driver/codec/errors.h"
 #include "driver/codec/field.h"
 #include "driver/codec/json.h"
 #include "driver/codec/text.h"
@@ -175,6 +174,8 @@ using Encoder = std::
 /// @brief returns the encoder of msg, which wm sends, with bindings as the codec
 /// bindings of the channel bindings of wm. Each value binding of wm sends its value as
 /// the default of its field.
+/// @param filler names what fills a field other than its default, in the error of a
+/// field that has neither.
 /// @returns CONFIGURATION_ERROR when a value binding names no field, a field has two
 /// bindings, a value is not of its field's kind, a value decodes outside the min and
 /// max of its field, or the encoder refuses the message.
@@ -182,7 +183,8 @@ std::pair<Encoder, x::errors::Error> encoder_of(
     const icd::Message &msg,
     const icd::WriteMessage &wm,
     std::vector<codec::Binding> bindings,
-    const codec::Enumerations &enumerations
+    const codec::Enumerations &enumerations,
+    const std::string &filler
 ) {
     std::optional<std::string> problem;
     Encoder encoder;
@@ -199,6 +201,7 @@ std::pair<Encoder, x::errors::Error> encoder_of(
                         .name = msg.name,
                         .payload = payload,
                         .bindings = std::move(bindings),
+                        .filler = filler,
                     },
                     codec::BinaryEncoder::create
                 );
@@ -208,6 +211,7 @@ std::pair<Encoder, x::errors::Error> encoder_of(
                         .name = msg.name,
                         .payload = payload,
                         .bindings = std::move(bindings),
+                        .filler = filler,
                     },
                     codec::TextEncoder::create
                 );
@@ -219,6 +223,7 @@ std::pair<Encoder, x::errors::Error> encoder_of(
                         .payload = payload,
                         .bindings = std::move(bindings),
                         .enumerations = enumerations,
+                        .filler = filler,
                     },
                     codec::JSONEncoder::create
                 );
@@ -265,27 +270,6 @@ std::string name_of(const icd::Message &msg, const icd::FieldKey &key) {
         msg.payload
     );
     return name;
-}
-
-/// @returns err, or, when err is the codec::UNFILLED error of a field of msg, the
-/// error that a request of msg gives that field: a request fills a field with a value,
-/// not a channel.
-x::errors::Error unvalued(const icd::Message &msg, const x::errors::Error &err) {
-    if (!err.matches(codec::UNFILLED)) return err;
-    std::optional<std::string> name;
-    std::visit(
-        [&](const auto &p) {
-            for (const auto &f: p.fields)
-                if (codec::unfilled(msg.name, icd::base(f).name).data() == err.data())
-                    name = icd::base(f).name;
-        },
-        msg.payload
-    );
-    if (!name.has_value()) return err;
-    return {
-        driver::errors::CONFIGURATION_ERROR,
-        "message " + msg.name + ": field " + *name + " needs a value or a default",
-    };
 }
 
 /// @brief replaces the sample of last with sample i of s, in the data type of s.
@@ -344,7 +328,13 @@ std::pair<Writer, x::errors::Error> Writer::create(
         w.previous.emplace_back(ch->second.data_type, 1);
         bindings.push_back({.field = cb->field, .data_type = ch->second.data_type});
     }
-    auto [encoder, err] = encoder_of(*msg, wm, std::move(bindings), enumerations);
+    auto [encoder, err] = encoder_of(
+        *msg,
+        wm,
+        std::move(bindings),
+        enumerations,
+        "a channel"
+    );
     if (err) return {Writer{}, err};
     w.encoder = std::move(encoder);
     w.commands.resize(w.channels.size());
@@ -555,8 +545,8 @@ std::pair<Request, x::errors::Error> Request::create(
         };
     }
     Request r;
-    auto [encoder, err] = encoder_of(*msg, wm, {}, enumerations);
-    if (err) return {Request{}, unvalued(*msg, err)};
+    auto [encoder, err] = encoder_of(*msg, wm, {}, enumerations, "a value");
+    if (err) return {Request{}, err};
     r.encoder = std::move(encoder);
     std::vector<std::uint8_t> payload;
     if (const auto encode_err = r.encode(payload))
