@@ -250,17 +250,30 @@ version carries a migration from the version that shipped:
   the migration first tries to parse it as JSON:
 
   - A body that parses as JSON becomes a JSON message. Each member of an object becomes
-    a field whose default is that member (`liftStatic`, `lift.go:292`), and any other
-    JSON value becomes one field at the empty pointer. The server gets the same JSON
-    value; only spaces and member order can change.
+    a field whose default is that member, and any other JSON value becomes one field at
+    the empty pointer. The write lift turns each number into a float (`liftStatic`,
+    `lift.go:292-307`), so the migration reads the body with `json.Number` instead. A
+    whole number in the int64 range becomes an integer field, and one above it in the
+    uint64 range becomes an unsigned field. Any other number becomes a float field when
+    its shortest float64 text is the text of the body, and a JSON field whose default is
+    that text otherwise. The server gets the same JSON value with every digit; only
+    spaces and member order can change.
   - Any other body, such as a form, XML, or an instrument command, becomes a text
     message whose prefix is the whole body, with no fields. The Driver sends that prefix
-    unchanged (`driver/codec/text.cpp:363-370`, `:420-448`). v0.62.1 sent each read body
-    as `application/json`, over a `Content-Type` header the user set
-    (`driver/http/device/device.cpp:87-88` at `core/v0.62.1`), and a text message sends
-    `text/plain` (`driver/http/write_task_test.cpp:516-526`). A header wins over the
-    type of the message (`driver/http/device/device.h:72-74`), so the task gets a
-    `Content-Type` header of `application/json`, and the server gets the same bytes.
+    unchanged (`driver/codec/text.cpp:363-370`, `:420-448`).
+  - v0.62.1 sent each read body as `application/json` in place of a `Content-Type`
+    header of that spelling, and dropped that header from a read with no body
+    (`driver/http/read_task.cpp:493` and `driver/http/device/device.cpp:87-90` at
+    `core/v0.62.1`). A header in another letter case went out beside it. On `main`, a
+    `Content-Type` header in any letter case wins over the type of the message
+    (`driver/http/device/device.cpp:107-111`), and two headers of one spelling stop the
+    task (`driver/http/types/types.h:202-205`). So the migration drops each
+    `Content-Type` header of a read endpoint, in any letter case. A JSON message then
+    sends `application/json`, and a text message sends `text/plain`
+    (`driver/http/write_task.cpp:43-44`), so a task with a text message gets one
+    `Content-Type` header of `application/json`. The server gets the type it got before.
+    The one change is a header in another letter case: v0.62.1 sent two types, and the
+    migrated task sends one.
   - When two read endpoints of one task send the same text body, their messages have one
     prefix, which `Check` reports (`core/pkg/service/icd/check.go:315-327`). As with two
     index fields above, the migration keeps both, and a lift note names them.
