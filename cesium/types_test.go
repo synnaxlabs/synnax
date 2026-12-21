@@ -232,11 +232,13 @@ var _ = Describe("Data type changes", func() {
 					[]telem.Series{telem.NewSeriesSecondsTSV(20), after},
 				), nil))
 			} else {
-				MustSucceed2(first.Write(
-					ctx,
-					telem.UnaryFrame(idx, telem.NewSeriesSecondsTSV(20)),
-					nil,
-				))
+				MustSucceed2(first.Write(ctx, telem.MultiFrame(
+					[]cesium.ChannelKey{idx, data},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(20),
+						telem.NewSeriesV[float32](0),
+					},
+				), func(k cesium.ChannelKey) bool { return k == data }))
 				MustSucceed2(first.Commit(ctx, nil))
 				Expect(first.Sync(ctx)).To(Succeed())
 				MustSucceed2(next.Write(ctx, telem.UnaryFrame(data, after), nil))
