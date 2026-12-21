@@ -33,6 +33,50 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type IrTimeGroupList struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Values        []*pb.TimeGroup        `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *IrTimeGroupList) Reset() {
+	*x = IrTimeGroupList{}
+	mi := &file_arc_go_program_pb_program_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *IrTimeGroupList) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*IrTimeGroupList) ProtoMessage() {}
+
+func (x *IrTimeGroupList) ProtoReflect() protoreflect.Message {
+	mi := &file_arc_go_program_pb_program_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use IrTimeGroupList.ProtoReflect.Descriptor instead.
+func (*IrTimeGroupList) Descriptor() ([]byte, []int) {
+	return file_arc_go_program_pb_program_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *IrTimeGroupList) GetValues() []*pb.TimeGroup {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
 // Program is a compiled Arc program combining the intermediate representation with
 // WebAssembly bytecode, ready for execution.
 type Program struct {
@@ -48,18 +92,22 @@ type Program struct {
 	// root is the top-level execution context. The root is always a parallel, always-live
 	// Scope whose strata mix module-scope reactive flow with top-level gated scopes.
 	Root *pb.Scope `protobuf:"bytes,5,opt,name=root,proto3" json:"root,omitempty"`
+	// time_groups contains the groups of channels that the program always writes
+	// together, in ascending order of their first channel. A channel in no group has a
+	// group of its own.
+	TimeGroups *IrTimeGroupList `protobuf:"bytes,6,opt,name=time_groups,json=timeGroups,proto3" json:"time_groups,omitempty"`
 	// wasm is compiled WebAssembly bytecode for sandboxed execution.
-	Wasm []byte `protobuf:"bytes,6,opt,name=wasm,proto3" json:"wasm,omitempty"`
+	Wasm []byte `protobuf:"bytes,7,opt,name=wasm,proto3" json:"wasm,omitempty"`
 	// output_memory_bases contains memory base addresses for multi-output functions,
 	// mapping function keys to their base addresses.
-	OutputMemoryBases map[string]uint32 `protobuf:"bytes,7,rep,name=output_memory_bases,json=outputMemoryBases,proto3" json:"output_memory_bases,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	OutputMemoryBases map[string]uint32 `protobuf:"bytes,8,rep,name=output_memory_bases,json=outputMemoryBases,proto3" json:"output_memory_bases,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Program) Reset() {
 	*x = Program{}
-	mi := &file_arc_go_program_pb_program_proto_msgTypes[0]
+	mi := &file_arc_go_program_pb_program_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -71,7 +119,7 @@ func (x *Program) String() string {
 func (*Program) ProtoMessage() {}
 
 func (x *Program) ProtoReflect() protoreflect.Message {
-	mi := &file_arc_go_program_pb_program_proto_msgTypes[0]
+	mi := &file_arc_go_program_pb_program_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -84,7 +132,7 @@ func (x *Program) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Program.ProtoReflect.Descriptor instead.
 func (*Program) Descriptor() ([]byte, []int) {
-	return file_arc_go_program_pb_program_proto_rawDescGZIP(), []int{0}
+	return file_arc_go_program_pb_program_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *Program) GetFunctions() []*pb.Function {
@@ -122,6 +170,13 @@ func (x *Program) GetRoot() *pb.Scope {
 	return nil
 }
 
+func (x *Program) GetTimeGroups() *IrTimeGroupList {
+	if x != nil {
+		return x.TimeGroups
+	}
+	return nil
+}
+
 func (x *Program) GetWasm() []byte {
 	if x != nil {
 		return x.Wasm
@@ -140,15 +195,19 @@ var File_arc_go_program_pb_program_proto protoreflect.FileDescriptor
 
 const file_arc_go_program_pb_program_proto_rawDesc = "" +
 	"\n" +
-	"\x1farc/go/program/pb/program.proto\x12\x0earc.program.pb\x1a\x15arc/go/ir/pb/ir.proto\"\xa4\x03\n" +
+	"\x1farc/go/program/pb/program.proto\x12\x0earc.program.pb\x1a\x15arc/go/ir/pb/ir.proto\"?\n" +
+	"\x0fIrTimeGroupList\x12,\n" +
+	"\x06values\x18\x01 \x03(\v2\x14.arc.ir.pb.TimeGroupR\x06values\"\xe6\x03\n" +
 	"\aProgram\x121\n" +
 	"\tfunctions\x18\x01 \x03(\v2\x13.arc.ir.pb.FunctionR\tfunctions\x12%\n" +
 	"\x05nodes\x18\x02 \x03(\v2\x0f.arc.ir.pb.NodeR\x05nodes\x12%\n" +
 	"\x05edges\x18\x03 \x03(\v2\x0f.arc.ir.pb.EdgeR\x05edges\x128\n" +
 	"\vauthorities\x18\x04 \x01(\v2\x16.arc.ir.pb.AuthoritiesR\vauthorities\x12$\n" +
-	"\x04root\x18\x05 \x01(\v2\x10.arc.ir.pb.ScopeR\x04root\x12\x12\n" +
-	"\x04wasm\x18\x06 \x01(\fR\x04wasm\x12^\n" +
-	"\x13output_memory_bases\x18\a \x03(\v2..arc.program.pb.Program.OutputMemoryBasesEntryR\x11outputMemoryBases\x1aD\n" +
+	"\x04root\x18\x05 \x01(\v2\x10.arc.ir.pb.ScopeR\x04root\x12@\n" +
+	"\vtime_groups\x18\x06 \x01(\v2\x1f.arc.program.pb.IrTimeGroupListR\n" +
+	"timeGroups\x12\x12\n" +
+	"\x04wasm\x18\a \x01(\fR\x04wasm\x12^\n" +
+	"\x13output_memory_bases\x18\b \x03(\v2..arc.program.pb.Program.OutputMemoryBasesEntryR\x11outputMemoryBases\x1aD\n" +
 	"\x16OutputMemoryBasesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\rR\x05value:\x028\x01B\xa2\x01\n" +
@@ -166,28 +225,32 @@ func file_arc_go_program_pb_program_proto_rawDescGZIP() []byte {
 	return file_arc_go_program_pb_program_proto_rawDescData
 }
 
-var file_arc_go_program_pb_program_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_arc_go_program_pb_program_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
 var file_arc_go_program_pb_program_proto_goTypes = []any{
-	(*Program)(nil),        // 0: arc.program.pb.Program
-	nil,                    // 1: arc.program.pb.Program.OutputMemoryBasesEntry
-	(*pb.Function)(nil),    // 2: arc.ir.pb.Function
-	(*pb.Node)(nil),        // 3: arc.ir.pb.Node
-	(*pb.Edge)(nil),        // 4: arc.ir.pb.Edge
-	(*pb.Authorities)(nil), // 5: arc.ir.pb.Authorities
-	(*pb.Scope)(nil),       // 6: arc.ir.pb.Scope
+	(*IrTimeGroupList)(nil), // 0: arc.program.pb.IrTimeGroupList
+	(*Program)(nil),         // 1: arc.program.pb.Program
+	nil,                     // 2: arc.program.pb.Program.OutputMemoryBasesEntry
+	(*pb.TimeGroup)(nil),    // 3: arc.ir.pb.TimeGroup
+	(*pb.Function)(nil),     // 4: arc.ir.pb.Function
+	(*pb.Node)(nil),         // 5: arc.ir.pb.Node
+	(*pb.Edge)(nil),         // 6: arc.ir.pb.Edge
+	(*pb.Authorities)(nil),  // 7: arc.ir.pb.Authorities
+	(*pb.Scope)(nil),        // 8: arc.ir.pb.Scope
 }
 var file_arc_go_program_pb_program_proto_depIdxs = []int32{
-	2, // 0: arc.program.pb.Program.functions:type_name -> arc.ir.pb.Function
-	3, // 1: arc.program.pb.Program.nodes:type_name -> arc.ir.pb.Node
-	4, // 2: arc.program.pb.Program.edges:type_name -> arc.ir.pb.Edge
-	5, // 3: arc.program.pb.Program.authorities:type_name -> arc.ir.pb.Authorities
-	6, // 4: arc.program.pb.Program.root:type_name -> arc.ir.pb.Scope
-	1, // 5: arc.program.pb.Program.output_memory_bases:type_name -> arc.program.pb.Program.OutputMemoryBasesEntry
-	6, // [6:6] is the sub-list for method output_type
-	6, // [6:6] is the sub-list for method input_type
-	6, // [6:6] is the sub-list for extension type_name
-	6, // [6:6] is the sub-list for extension extendee
-	0, // [0:6] is the sub-list for field type_name
+	3, // 0: arc.program.pb.IrTimeGroupList.values:type_name -> arc.ir.pb.TimeGroup
+	4, // 1: arc.program.pb.Program.functions:type_name -> arc.ir.pb.Function
+	5, // 2: arc.program.pb.Program.nodes:type_name -> arc.ir.pb.Node
+	6, // 3: arc.program.pb.Program.edges:type_name -> arc.ir.pb.Edge
+	7, // 4: arc.program.pb.Program.authorities:type_name -> arc.ir.pb.Authorities
+	8, // 5: arc.program.pb.Program.root:type_name -> arc.ir.pb.Scope
+	0, // 6: arc.program.pb.Program.time_groups:type_name -> arc.program.pb.IrTimeGroupList
+	2, // 7: arc.program.pb.Program.output_memory_bases:type_name -> arc.program.pb.Program.OutputMemoryBasesEntry
+	8, // [8:8] is the sub-list for method output_type
+	8, // [8:8] is the sub-list for method input_type
+	8, // [8:8] is the sub-list for extension type_name
+	8, // [8:8] is the sub-list for extension extendee
+	0, // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_arc_go_program_pb_program_proto_init() }
@@ -201,7 +264,7 @@ func file_arc_go_program_pb_program_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_arc_go_program_pb_program_proto_rawDesc), len(file_arc_go_program_pb_program_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   2,
+			NumMessages:   3,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

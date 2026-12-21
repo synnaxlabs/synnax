@@ -16,6 +16,9 @@ package arc.program.pb;
 import "arc/go/ir/pb/ir.proto";
 
 option go_package = "github.com/synnaxlabs/arc/program/pb";
+message IrTimeGroupList {
+  repeated .arc.ir.pb.TimeGroup values = 1;
+}
 
 // Program is a compiled Arc program combining the intermediate representation with
 // WebAssembly bytecode, ready for execution.
@@ -31,9 +34,13 @@ message Program {
   // root is the top-level execution context. The root is always a parallel, always-live
   // Scope whose strata mix module-scope reactive flow with top-level gated scopes.
   .arc.ir.pb.Scope root = 5;
+  // time_groups contains the groups of channels that the program always writes
+  // together, in ascending order of their first channel. A channel in no group has a
+  // group of its own.
+  IrTimeGroupList time_groups = 6;
   // wasm is compiled WebAssembly bytecode for sandboxed execution.
-  bytes wasm = 6;
+  bytes wasm = 7;
   // output_memory_bases contains memory base addresses for multi-output functions,
   // mapping function keys to their base addresses.
-  map<string, uint32> output_memory_bases = 7;
+  map<string, uint32> output_memory_bases = 8;
 }

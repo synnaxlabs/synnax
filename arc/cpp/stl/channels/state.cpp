@@ -22,8 +22,13 @@ namespace arc::stl::channels {
 
 std::vector<Group> create_groups(
     const std::vector<Digest> &digests,
-    const std::set<types::ChannelKey> &outputs
+    const std::set<types::ChannelKey> &outputs,
+    const std::vector<std::vector<types::ChannelKey>> &compiled
 ) {
+    std::unordered_map<types::ChannelKey, size_t> merged;
+    for (size_t i = 0; i < compiled.size(); i++)
+        for (const auto key: compiled[i])
+            merged[key] = i;
     std::set<types::ChannelKey> indexes;
     for (const auto &d: digests)
         if (d.index != 0) indexes.insert(d.index);
@@ -36,9 +41,17 @@ std::vector<Group> create_groups(
     std::ranges::sort(grouped, {}, &Digest::key);
     std::vector<Group> groups;
     std::unordered_map<types::ChannelKey, size_t> by_index;
+    std::unordered_map<size_t, size_t> by_compiled;
     for (const auto *d: grouped) {
         if (d->index == 0) {
-            groups.push_back({.channels = {d->key}, .clock = 0});
+            const auto c = merged.find(d->key);
+            if (c == merged.end()) {
+                groups.push_back({.channels = {d->key}, .clock = 0});
+                continue;
+            }
+            const auto [it, added] = by_compiled.try_emplace(c->second, groups.size());
+            if (added) groups.push_back({.channels = {}, .clock = 0});
+            groups[it->second].channels.push_back(d->key);
             continue;
         }
         const auto [it, added] = by_index.try_emplace(d->index, groups.size());

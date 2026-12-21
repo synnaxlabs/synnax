@@ -374,7 +374,11 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
         if (writes.contains(d.key) && d.index != 0) writes.insert(d.index);
     }
 
-    auto groups = stl::channels::create_groups(digests, outputs);
+    auto groups = stl::channels::create_groups(
+        digests,
+        outputs,
+        state::merged_groups(cfg.program)
+    );
     auto time_groups = stl::channels::time_groups(groups);
     auto channel_st = std::make_shared<stl::channels::State>(digests, groups);
     auto str_st = std::make_shared<stl::strings::State>();

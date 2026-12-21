@@ -927,6 +927,97 @@ func (x *Authorities) GetChannels() map[uint32]uint32 {
 	return nil
 }
 
+// TimeGroup is a set of two or more channels that a program always writes together, so
+// they share one time series.
+type TimeGroup struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// channels are the keys of the channels of the group, in ascending order.
+	Channels      []uint32 `protobuf:"varint,1,rep,packed,name=channels,proto3" json:"channels,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TimeGroup) Reset() {
+	*x = TimeGroup{}
+	mi := &file_arc_go_ir_pb_ir_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TimeGroup) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TimeGroup) ProtoMessage() {}
+
+func (x *TimeGroup) ProtoReflect() protoreflect.Message {
+	mi := &file_arc_go_ir_pb_ir_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TimeGroup.ProtoReflect.Descriptor instead.
+func (*TimeGroup) Descriptor() ([]byte, []int) {
+	return file_arc_go_ir_pb_ir_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *TimeGroup) GetChannels() []uint32 {
+	if x != nil {
+		return x.Channels
+	}
+	return nil
+}
+
+type TimeGroupList struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Values        []*TimeGroup           `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TimeGroupList) Reset() {
+	*x = TimeGroupList{}
+	mi := &file_arc_go_ir_pb_ir_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TimeGroupList) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TimeGroupList) ProtoMessage() {}
+
+func (x *TimeGroupList) ProtoReflect() protoreflect.Message {
+	mi := &file_arc_go_ir_pb_ir_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TimeGroupList.ProtoReflect.Descriptor instead.
+func (*TimeGroupList) Descriptor() ([]byte, []int) {
+	return file_arc_go_ir_pb_ir_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *TimeGroupList) GetValues() []*TimeGroup {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
 // IR is the intermediate representation of an Arc program as a dataflow graph with
 // stratified execution, bridging semantic analysis and WebAssembly compilation.
 type IR struct {
@@ -941,14 +1032,18 @@ type IR struct {
 	Authorities *Authorities `protobuf:"bytes,4,opt,name=authorities,proto3" json:"authorities,omitempty"`
 	// root is the top-level execution context. The root is always a parallel, always-live
 	// Scope whose strata mix module-scope reactive flow with top-level gated scopes.
-	Root          *Scope `protobuf:"bytes,5,opt,name=root,proto3" json:"root,omitempty"`
+	Root *Scope `protobuf:"bytes,5,opt,name=root,proto3" json:"root,omitempty"`
+	// time_groups contains the groups of channels that the program always writes
+	// together, in ascending order of their first channel. A channel in no group has a
+	// group of its own.
+	TimeGroups    *TimeGroupList `protobuf:"bytes,6,opt,name=time_groups,json=timeGroups,proto3" json:"time_groups,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *IR) Reset() {
 	*x = IR{}
-	mi := &file_arc_go_ir_pb_ir_proto_msgTypes[11]
+	mi := &file_arc_go_ir_pb_ir_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -960,7 +1055,7 @@ func (x *IR) String() string {
 func (*IR) ProtoMessage() {}
 
 func (x *IR) ProtoReflect() protoreflect.Message {
-	mi := &file_arc_go_ir_pb_ir_proto_msgTypes[11]
+	mi := &file_arc_go_ir_pb_ir_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -973,7 +1068,7 @@ func (x *IR) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IR.ProtoReflect.Descriptor instead.
 func (*IR) Descriptor() ([]byte, []int) {
-	return file_arc_go_ir_pb_ir_proto_rawDescGZIP(), []int{11}
+	return file_arc_go_ir_pb_ir_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *IR) GetFunctions() []*Function {
@@ -1011,6 +1106,13 @@ func (x *IR) GetRoot() *Scope {
 	return nil
 }
 
+func (x *IR) GetTimeGroups() *TimeGroupList {
+	if x != nil {
+		return x.TimeGroups
+	}
+	return nil
+}
+
 type TargetExitPayload struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -1019,7 +1121,7 @@ type TargetExitPayload struct {
 
 func (x *TargetExitPayload) Reset() {
 	*x = TargetExitPayload{}
-	mi := &file_arc_go_ir_pb_ir_proto_msgTypes[12]
+	mi := &file_arc_go_ir_pb_ir_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1031,7 +1133,7 @@ func (x *TargetExitPayload) String() string {
 func (*TargetExitPayload) ProtoMessage() {}
 
 func (x *TargetExitPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_arc_go_ir_pb_ir_proto_msgTypes[12]
+	mi := &file_arc_go_ir_pb_ir_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1044,7 +1146,7 @@ func (x *TargetExitPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TargetExitPayload.ProtoReflect.Descriptor instead.
 func (*TargetExitPayload) Descriptor() ([]byte, []int) {
-	return file_arc_go_ir_pb_ir_proto_rawDescGZIP(), []int{12}
+	return file_arc_go_ir_pb_ir_proto_rawDescGZIP(), []int{14}
 }
 
 type TargetStepPayload struct {
@@ -1057,7 +1159,7 @@ type TargetStepPayload struct {
 
 func (x *TargetStepPayload) Reset() {
 	*x = TargetStepPayload{}
-	mi := &file_arc_go_ir_pb_ir_proto_msgTypes[13]
+	mi := &file_arc_go_ir_pb_ir_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1069,7 +1171,7 @@ func (x *TargetStepPayload) String() string {
 func (*TargetStepPayload) ProtoMessage() {}
 
 func (x *TargetStepPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_arc_go_ir_pb_ir_proto_msgTypes[13]
+	mi := &file_arc_go_ir_pb_ir_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1082,7 +1184,7 @@ func (x *TargetStepPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TargetStepPayload.ProtoReflect.Descriptor instead.
 func (*TargetStepPayload) Descriptor() ([]byte, []int) {
-	return file_arc_go_ir_pb_ir_proto_rawDescGZIP(), []int{13}
+	return file_arc_go_ir_pb_ir_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *TargetStepPayload) GetKey() string {
@@ -1102,7 +1204,7 @@ type TargetScopePayload struct {
 
 func (x *TargetScopePayload) Reset() {
 	*x = TargetScopePayload{}
-	mi := &file_arc_go_ir_pb_ir_proto_msgTypes[14]
+	mi := &file_arc_go_ir_pb_ir_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1114,7 +1216,7 @@ func (x *TargetScopePayload) String() string {
 func (*TargetScopePayload) ProtoMessage() {}
 
 func (x *TargetScopePayload) ProtoReflect() protoreflect.Message {
-	mi := &file_arc_go_ir_pb_ir_proto_msgTypes[14]
+	mi := &file_arc_go_ir_pb_ir_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1127,7 +1229,7 @@ func (x *TargetScopePayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TargetScopePayload.ProtoReflect.Descriptor instead.
 func (*TargetScopePayload) Descriptor() ([]byte, []int) {
-	return file_arc_go_ir_pb_ir_proto_rawDescGZIP(), []int{14}
+	return file_arc_go_ir_pb_ir_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *TargetScopePayload) GetKey() string {
@@ -1152,7 +1254,7 @@ type Target struct {
 
 func (x *Target) Reset() {
 	*x = Target{}
-	mi := &file_arc_go_ir_pb_ir_proto_msgTypes[15]
+	mi := &file_arc_go_ir_pb_ir_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1164,7 +1266,7 @@ func (x *Target) String() string {
 func (*Target) ProtoMessage() {}
 
 func (x *Target) ProtoReflect() protoreflect.Message {
-	mi := &file_arc_go_ir_pb_ir_proto_msgTypes[15]
+	mi := &file_arc_go_ir_pb_ir_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1177,7 +1279,7 @@ func (x *Target) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Target.ProtoReflect.Descriptor instead.
 func (*Target) Descriptor() ([]byte, []int) {
-	return file_arc_go_ir_pb_ir_proto_rawDescGZIP(), []int{15}
+	return file_arc_go_ir_pb_ir_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *Target) GetVariant() isTarget_Variant {
@@ -1296,13 +1398,19 @@ const file_arc_go_ir_pb_ir_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\rR\x05value:\x028\x01B\n" +
 	"\n" +
-	"\b_default\"\xe5\x01\n" +
+	"\b_default\"'\n" +
+	"\tTimeGroup\x12\x1a\n" +
+	"\bchannels\x18\x01 \x03(\rR\bchannels\"=\n" +
+	"\rTimeGroupList\x12,\n" +
+	"\x06values\x18\x01 \x03(\v2\x14.arc.ir.pb.TimeGroupR\x06values\"\xa0\x02\n" +
 	"\x02IR\x121\n" +
 	"\tfunctions\x18\x01 \x03(\v2\x13.arc.ir.pb.FunctionR\tfunctions\x12%\n" +
 	"\x05nodes\x18\x02 \x03(\v2\x0f.arc.ir.pb.NodeR\x05nodes\x12%\n" +
 	"\x05edges\x18\x03 \x03(\v2\x0f.arc.ir.pb.EdgeR\x05edges\x128\n" +
 	"\vauthorities\x18\x04 \x01(\v2\x16.arc.ir.pb.AuthoritiesR\vauthorities\x12$\n" +
-	"\x04root\x18\x05 \x01(\v2\x10.arc.ir.pb.ScopeR\x04root\"\x13\n" +
+	"\x04root\x18\x05 \x01(\v2\x10.arc.ir.pb.ScopeR\x04root\x129\n" +
+	"\vtime_groups\x18\x06 \x01(\v2\x18.arc.ir.pb.TimeGroupListR\n" +
+	"timeGroups\"\x13\n" +
 	"\x11TargetExitPayload\"%\n" +
 	"\x11TargetStepPayload\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\"&\n" +
@@ -1340,7 +1448,7 @@ func file_arc_go_ir_pb_ir_proto_rawDescGZIP() []byte {
 }
 
 var file_arc_go_ir_pb_ir_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_arc_go_ir_pb_ir_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_arc_go_ir_pb_ir_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_arc_go_ir_pb_ir_proto_goTypes = []any{
 	(EdgeKind)(0),              // 0: arc.ir.pb.EdgeKind
 	(ScopeMode)(0),             // 1: arc.ir.pb.ScopeMode
@@ -1356,14 +1464,16 @@ var file_arc_go_ir_pb_ir_proto_goTypes = []any{
 	(*Function)(nil),           // 11: arc.ir.pb.Function
 	(*Node)(nil),               // 12: arc.ir.pb.Node
 	(*Authorities)(nil),        // 13: arc.ir.pb.Authorities
-	(*IR)(nil),                 // 14: arc.ir.pb.IR
-	(*TargetExitPayload)(nil),  // 15: arc.ir.pb.TargetExitPayload
-	(*TargetStepPayload)(nil),  // 16: arc.ir.pb.TargetStepPayload
-	(*TargetScopePayload)(nil), // 17: arc.ir.pb.TargetScopePayload
-	(*Target)(nil),             // 18: arc.ir.pb.Target
-	nil,                        // 19: arc.ir.pb.Authorities.ChannelsEntry
-	(*pb.Param)(nil),           // 20: arc.types.pb.Param
-	(*pb.Channels)(nil),        // 21: arc.types.pb.Channels
+	(*TimeGroup)(nil),          // 14: arc.ir.pb.TimeGroup
+	(*TimeGroupList)(nil),      // 15: arc.ir.pb.TimeGroupList
+	(*IR)(nil),                 // 16: arc.ir.pb.IR
+	(*TargetExitPayload)(nil),  // 17: arc.ir.pb.TargetExitPayload
+	(*TargetStepPayload)(nil),  // 18: arc.ir.pb.TargetStepPayload
+	(*TargetScopePayload)(nil), // 19: arc.ir.pb.TargetScopePayload
+	(*Target)(nil),             // 20: arc.ir.pb.Target
+	nil,                        // 21: arc.ir.pb.Authorities.ChannelsEntry
+	(*pb.Param)(nil),           // 22: arc.types.pb.Param
+	(*pb.Channels)(nil),        // 23: arc.types.pb.Channels
 }
 var file_arc_go_ir_pb_ir_proto_depIdxs = []int32{
 	3,  // 0: arc.ir.pb.Edge.source:type_name -> arc.ir.pb.Handle
@@ -1371,7 +1481,7 @@ var file_arc_go_ir_pb_ir_proto_depIdxs = []int32{
 	0,  // 2: arc.ir.pb.Edge.kind:type_name -> arc.ir.pb.EdgeKind
 	3,  // 3: arc.ir.pb.Transition.on:type_name -> arc.ir.pb.Handle
 	0,  // 4: arc.ir.pb.Transition.kind:type_name -> arc.ir.pb.EdgeKind
-	18, // 5: arc.ir.pb.Transition.target:type_name -> arc.ir.pb.Target
+	20, // 5: arc.ir.pb.Transition.target:type_name -> arc.ir.pb.Target
 	3,  // 6: arc.ir.pb.Activation.on:type_name -> arc.ir.pb.Handle
 	0,  // 7: arc.ir.pb.Activation.kind:type_name -> arc.ir.pb.EdgeKind
 	9,  // 8: arc.ir.pb.Member.scope:type_name -> arc.ir.pb.Scope
@@ -1383,26 +1493,28 @@ var file_arc_go_ir_pb_ir_proto_depIdxs = []int32{
 	7,  // 14: arc.ir.pb.Scope.steps:type_name -> arc.ir.pb.Member
 	5,  // 15: arc.ir.pb.Scope.transitions:type_name -> arc.ir.pb.Transition
 	10, // 16: arc.ir.pb.Function.body:type_name -> arc.ir.pb.Body
-	20, // 17: arc.ir.pb.Function.inputs:type_name -> arc.types.pb.Param
-	20, // 18: arc.ir.pb.Function.outputs:type_name -> arc.types.pb.Param
-	21, // 19: arc.ir.pb.Function.channels:type_name -> arc.types.pb.Channels
-	20, // 20: arc.ir.pb.Node.inputs:type_name -> arc.types.pb.Param
-	20, // 21: arc.ir.pb.Node.outputs:type_name -> arc.types.pb.Param
-	21, // 22: arc.ir.pb.Node.channels:type_name -> arc.types.pb.Channels
-	19, // 23: arc.ir.pb.Authorities.channels:type_name -> arc.ir.pb.Authorities.ChannelsEntry
-	11, // 24: arc.ir.pb.IR.functions:type_name -> arc.ir.pb.Function
-	12, // 25: arc.ir.pb.IR.nodes:type_name -> arc.ir.pb.Node
-	4,  // 26: arc.ir.pb.IR.edges:type_name -> arc.ir.pb.Edge
-	13, // 27: arc.ir.pb.IR.authorities:type_name -> arc.ir.pb.Authorities
-	9,  // 28: arc.ir.pb.IR.root:type_name -> arc.ir.pb.Scope
-	15, // 29: arc.ir.pb.Target.exit:type_name -> arc.ir.pb.TargetExitPayload
-	16, // 30: arc.ir.pb.Target.step:type_name -> arc.ir.pb.TargetStepPayload
-	17, // 31: arc.ir.pb.Target.scope:type_name -> arc.ir.pb.TargetScopePayload
-	32, // [32:32] is the sub-list for method output_type
-	32, // [32:32] is the sub-list for method input_type
-	32, // [32:32] is the sub-list for extension type_name
-	32, // [32:32] is the sub-list for extension extendee
-	0,  // [0:32] is the sub-list for field type_name
+	22, // 17: arc.ir.pb.Function.inputs:type_name -> arc.types.pb.Param
+	22, // 18: arc.ir.pb.Function.outputs:type_name -> arc.types.pb.Param
+	23, // 19: arc.ir.pb.Function.channels:type_name -> arc.types.pb.Channels
+	22, // 20: arc.ir.pb.Node.inputs:type_name -> arc.types.pb.Param
+	22, // 21: arc.ir.pb.Node.outputs:type_name -> arc.types.pb.Param
+	23, // 22: arc.ir.pb.Node.channels:type_name -> arc.types.pb.Channels
+	21, // 23: arc.ir.pb.Authorities.channels:type_name -> arc.ir.pb.Authorities.ChannelsEntry
+	14, // 24: arc.ir.pb.TimeGroupList.values:type_name -> arc.ir.pb.TimeGroup
+	11, // 25: arc.ir.pb.IR.functions:type_name -> arc.ir.pb.Function
+	12, // 26: arc.ir.pb.IR.nodes:type_name -> arc.ir.pb.Node
+	4,  // 27: arc.ir.pb.IR.edges:type_name -> arc.ir.pb.Edge
+	13, // 28: arc.ir.pb.IR.authorities:type_name -> arc.ir.pb.Authorities
+	9,  // 29: arc.ir.pb.IR.root:type_name -> arc.ir.pb.Scope
+	15, // 30: arc.ir.pb.IR.time_groups:type_name -> arc.ir.pb.TimeGroupList
+	17, // 31: arc.ir.pb.Target.exit:type_name -> arc.ir.pb.TargetExitPayload
+	18, // 32: arc.ir.pb.Target.step:type_name -> arc.ir.pb.TargetStepPayload
+	19, // 33: arc.ir.pb.Target.scope:type_name -> arc.ir.pb.TargetScopePayload
+	34, // [34:34] is the sub-list for method output_type
+	34, // [34:34] is the sub-list for method input_type
+	34, // [34:34] is the sub-list for extension type_name
+	34, // [34:34] is the sub-list for extension extendee
+	0,  // [0:34] is the sub-list for field type_name
 }
 
 func init() { file_arc_go_ir_pb_ir_proto_init() }
@@ -1412,7 +1524,7 @@ func file_arc_go_ir_pb_ir_proto_init() {
 	}
 	file_arc_go_ir_pb_ir_proto_msgTypes[4].OneofWrappers = []any{}
 	file_arc_go_ir_pb_ir_proto_msgTypes[10].OneofWrappers = []any{}
-	file_arc_go_ir_pb_ir_proto_msgTypes[15].OneofWrappers = []any{
+	file_arc_go_ir_pb_ir_proto_msgTypes[17].OneofWrappers = []any{
 		(*Target_Exit)(nil),
 		(*Target_Step)(nil),
 		(*Target_Scope)(nil),
@@ -1423,7 +1535,7 @@ func file_arc_go_ir_pb_ir_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_arc_go_ir_pb_ir_proto_rawDesc), len(file_arc_go_ir_pb_ir_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   17,
+			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
