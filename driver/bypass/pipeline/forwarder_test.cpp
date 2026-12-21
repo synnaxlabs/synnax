@@ -7791,7 +7791,7 @@ TEST_F(ForwarderSpoolTest, KeepsAFrameWrittenBeforeAHandOffDuringAnOutage) {
     ASSERT_TRUE(taken->load());
     core->up();
     forwarder.retry();
-    ASSERT_EVENTUALLY_EQ(core->taken().size(), 3);
+    await_true([&] { return core->taken().size() >= 3; });
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(core->taken(), (std::vector<float>{0, 1, 2}));
 }
