@@ -465,10 +465,15 @@ var _ = Describe("Delete on the pointer log", func() {
 			Channels: []cesium.ChannelKey{data},
 		}))
 		Expect(holder.SeekFirst(ctx)).To(BeTrue())
-		Expect(holder.Next(ctx, cesium.AutoSpan)).To(BeTrue())
-		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
-		Expect(db.WaitRemoved(ctx, []cesium.ChannelKey{data})).To(Succeed())
-		Expect(db.Keys()).To(ContainElement(cesium.StoredKey{Key: data, Deleted: true}))
+		// Only a call of the read holds the files of the key.
+		Expect(holder.NextChunks(ctx, cesium.AutoSpan, func(cesium.Frame) error {
+			Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
+			Expect(db.WaitRemoved(ctx, []cesium.ChannelKey{data})).To(Succeed())
+			Expect(db.Keys()).To(
+				ContainElement(cesium.StoredKey{Key: data, Deleted: true}),
+			)
+			return nil
+		})).To(BeTrue())
 		Expect(holder.Close()).To(Succeed())
 		Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", data)))
 	})
