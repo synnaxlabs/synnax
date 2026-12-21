@@ -38,6 +38,35 @@
 
 namespace driver::bypass::pipeline {
 namespace {
+/// @brief the most that a spec waits for an event. It is far above any slow disk or
+/// runner, so only a stall reaches it, and it ends well before the Bazel test timeout.
+constexpr std::chrono::seconds AWAIT_LIMIT{120};
+
+/// @returns the message of a spec that waited AWAIT_LIMIT for what.
+std::string timed_out(const std::string_view what) {
+    std::stringstream ss;
+    ss << "timed out after " << AWAIT_LIMIT.count() << " s waiting for " << what;
+    return ss.str();
+}
+
+/// @brief bounds a loop that writes until the Core shows progress. It does not sleep
+/// between checks, so the loop keeps its write rate.
+class Deadline {
+    const std::chrono::steady_clock::time_point
+        start = std::chrono::steady_clock::now();
+    const std::string_view what;
+
+public:
+    explicit Deadline(const std::string_view what): what(what) {}
+
+    /// @returns a failure that names what once AWAIT_LIMIT has passed.
+    [[nodiscard]] ::testing::AssertionResult check() const {
+        if (std::chrono::steady_clock::now() - this->start < AWAIT_LIMIT)
+            return ::testing::AssertionSuccess();
+        return ::testing::AssertionFailure() << timed_out(this->what);
+    }
+};
+
 x::telem::Frame frame(const float value) {
     x::telem::Frame fr;
     fr.emplace(1, x::telem::Series(value));
@@ -1735,7 +1764,9 @@ TEST(ForwarderTest, PacesWritesToACoreSlowerThanTheTask) {
     ASSERT_NIL(forwarder.opened());
     size_t frames = 0;
     size_t most_queued = 0;
+    const Deadline deadline("300 written frames");
     while (server->written < 300) {
+        ASSERT_TRUE(deadline.check());
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(frames))));
         frames++;
         // The first frames can take the Core longer than the frames after them.
@@ -1821,7 +1852,9 @@ TEST(ForwarderTest, PacesWritesAgainOnceTheBacklogOfAnOutageDrains) {
     ASSERT_EVENTUALLY_TRUE(server->written > 0);
     size_t frames = 50;
     size_t most_queued = 0;
+    const Deadline deadline("600 written frames");
     while (server->written < 600) {
+        ASSERT_TRUE(deadline.check());
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(frames))));
         frames++;
         // The backlog and the at most 200 frames that queue behind it reach the Core
@@ -1839,8 +1872,11 @@ TEST(ForwarderTest, BoundsTheWaitOfAWriteBehindAStall) {
     const auto server = std::make_shared<SlowFactory>(std::chrono::milliseconds(0));
     Forwarder forwarder(server, {.channels = {1}}, {.drain_timeout = SHORT_DRAIN});
     ASSERT_NIL(forwarder.opened());
-    while (server->written < 200)
+    const Deadline deadline("200 written frames");
+    while (server->written < 200) {
+        ASSERT_TRUE(deadline.check());
         ASSERT_NIL(forwarder.write(frame(0)));
+    }
     server->delay = std::chrono::milliseconds(30);
     for (int i = 0; i < 500; i++)
         ASSERT_NIL(forwarder.write(frame(0)));
@@ -1879,14 +1915,18 @@ TEST(ForwarderTest, PacesWritesToACoreThatStaysSlowerThanTheStallBound) {
     );
     ASSERT_NIL(forwarder.opened());
     size_t frames = 0;
+    const Deadline fast("200 written frames");
     while (server->written < 200) {
+        ASSERT_TRUE(fast.check());
         ASSERT_NIL(forwarder.write(frame(0)));
         frames++;
     }
     server->delay = std::chrono::milliseconds(3);
     const size_t slow_from = server->written;
     size_t most_queued = 0;
+    const Deadline slow("200 more written frames");
     while (server->written < slow_from + 200) {
+        ASSERT_TRUE(slow.check());
         ASSERT_NIL(forwarder.write(frame(0)));
         frames++;
         if (server->written >= slow_from + 100)
@@ -1907,8 +1947,11 @@ TEST(ForwarderTest, DoesNotLearnTheCostOfTheFirstFrame) {
     ASSERT_NIL(forwarder.write(frame(0)));
     ASSERT_EVENTUALLY_EQ(server->written.load(), 1);
     server->delay = std::chrono::milliseconds(0);
-    while (server->written < 100)
+    const Deadline deadline("100 written frames");
+    while (server->written < 100) {
+        ASSERT_TRUE(deadline.check());
         ASSERT_NIL(forwarder.write(frame(0)));
+    }
     server->delay = std::chrono::milliseconds(60);
     const size_t before = server->written;
     for (int i = 0; i < 5; i++)
@@ -1981,8 +2024,11 @@ TEST(ForwarderTest, DoesNotWaitOnAStalledCore) {
     Forwarder forwarder(server, {.channels = {1}}, {.drain_timeout = SHORT_DRAIN});
     x::defer::defer release([&server] { server->lose(); });
     ASSERT_NIL(forwarder.opened());
-    while (!server->stuck)
+    const Deadline deadline("the Core to stall");
+    while (!server->stuck) {
+        ASSERT_TRUE(deadline.check());
         ASSERT_NIL(forwarder.write(frame(0)));
+    }
     // Lets the stall bound pass once, so the writes below see a stalled Core.
     ASSERT_NIL(forwarder.write(frame(0)));
     const auto start = std::chrono::steady_clock::now();
@@ -2000,8 +2046,12 @@ TEST(ForwarderTest, StopsPacingWritesOnceTheCoreStalls) {
     x::defer::defer release([&server] { server->lose(); });
     ASSERT_NIL(forwarder.opened());
     auto task = std::async(std::launch::async, [&] {
-        while (!server->stuck)
+        const Deadline deadline("the Core to stall");
+        while (!server->stuck) {
+            if (const auto res = deadline.check(); !res)
+                return x::errors::Error(x::errors::UNKNOWN, res.message());
             if (auto err = forwarder.write(frame(0))) return err;
+        }
         for (int i = 0; i < 10000; i++)
             if (auto err = forwarder.write(frame(0))) return err;
         return x::errors::NIL;
@@ -2301,10 +2351,6 @@ protected:
         this->spool = ASSERT_NIL_P(spool::Spool::open({.dir = this->dir}));
     }
 
-    /// @brief the most that awaited waits. It is far above any slow disk, so only a
-    /// stall reaches it, and it ends well before the Bazel test timeout.
-    static constexpr std::chrono::seconds AWAIT_LIMIT{120};
-
     /// @brief waits until done returns true. A stall fails after AWAIT_LIMIT with a
     /// message that names what the spec waited for and the segments of the spool.
     [[nodiscard]] ::testing::AssertionResult
@@ -2313,8 +2359,7 @@ protected:
             done,
             [this, what] {
                 std::stringstream ss;
-                ss << "timed out after " << AWAIT_LIMIT.count() << " s waiting for "
-                   << what << "; segments:";
+                ss << timed_out(what) << "; segments:";
                 for (const auto key: this->spool->segments())
                     ss << " " << key;
                 return ss.str();
