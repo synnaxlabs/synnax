@@ -100,8 +100,9 @@ const QUEUED: CommandAnswer = {
   data: { status: "5c1e7a0b-2d3f-4e6a-8b9c-0d1e2f3a4b5c" },
 };
 
-// Picks the device, the asset Sift lists last, and the channel, then uploads. Resolves
-// to the upload command once scan answers it.
+// Picks the device, the asset Sift lists last, and the channel, then uploads. Returns
+// once Upload is clicked, with a promise of the upload command that resolves once scan
+// answers it.
 const fillAndUpload = async (
   scan: task.Task,
   dev: sift.environment.Environment,
