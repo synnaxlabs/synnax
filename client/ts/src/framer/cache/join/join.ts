@@ -219,11 +219,15 @@ export class Joins {
       m.fresh = true;
       const held = m.take();
       // The read can miss a series the stream sent with no stamps while it was in
-      // flight. The series after it stay held, so the open block's coverage stops
-      // before it and the next catch-up read fetches it.
-      const gap = held.findIndex(isUnstamped);
+      // flight. The series after the first one it missed stay held, so the open
+      // block's coverage stops before it and the next catch-up read fetches it.
+      const missed = (t: Timed): boolean =>
+        isUnstamped(t) && !this.store.holds(key, t.series);
+      const gap = held.findIndex(missed);
       const placed = gap === -1 ? held : held.slice(0, gap);
-      placed.forEach((t) => this.place(m, t));
+      placed.forEach((t) => {
+        if (!isUnstamped(t)) this.place(m, t);
+      });
       // The stream owns the newest block the catch-up read filled, and closes it as
       // complete once it moves past.
       const newest = this.store.newestBlock(key);
