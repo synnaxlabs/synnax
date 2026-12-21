@@ -104,11 +104,10 @@ const receiveNotification = async (
 /** Waits for the diagnostics of uri and checks that they are a list. */
 const expectDiagnosticsFor = async (stream: LSPReceiver, uri: string) => {
   const msg = await receiveNotification(stream, "textDocument/publishDiagnostics");
-  expect(msg.jsonrpc).toBe("2.0");
-  if (!("params" in msg)) return;
-  const params = msg.params as Record<string, unknown>;
-  expect(params.uri).toBe(uri);
-  expect(Array.isArray(params.diagnostics)).toBe(true);
+  expect(msg).toMatchObject({
+    jsonrpc: "2.0",
+    params: { uri, diagnostics: expect.any(Array) },
+  });
 };
 
 type LSPStream = LSPReceiver & {
@@ -453,18 +452,19 @@ describe("Arc LSP", () => {
         stream,
         "textDocument/publishDiagnostics",
       );
-      if ("params" in diagMsg) {
-        const params = diagMsg.params as Record<string, unknown>;
-        const diagnostics = params.diagnostics as Array<{
-          range: { start: { line: number; character: number } };
-          message: string;
-          severity: number;
-        }>;
-
-        expect(diagnostics.length).toBeGreaterThan(0);
-        // Position should be mapped to line 0 for original expression
-        expect(diagnostics[0].range.start.line).toBe(0);
-      }
+      // The position maps back to line 0 of the original expression.
+      expect(diagMsg).toMatchObject({
+        params: {
+          uri: blockURI,
+          diagnostics: [
+            {
+              code: "E1000",
+              severity: 1,
+              range: { start: { line: 0, character: 10 } },
+            },
+          ],
+        },
+      });
 
       stream.closeSend();
       await client.close();
@@ -543,10 +543,21 @@ describe("Arc LSP", () => {
         stream,
         "textDocument/publishDiagnostics",
       );
-      if ("params" in changeDiagMsg) {
-        const params = changeDiagMsg.params as Record<string, unknown>;
-        expect(params.uri).toBe(blockURI);
-      }
+      expect(changeDiagMsg).toMatchObject({
+        params: {
+          uri: blockURI,
+          diagnostics: [
+            {
+              message: "undefined symbol: x",
+              range: { start: { line: 0, character: 7 } },
+            },
+            {
+              message: "undefined symbol: y",
+              range: { start: { line: 0, character: 11 } },
+            },
+          ],
+        },
+      });
 
       stream.closeSend();
       await client.close();
