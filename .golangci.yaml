@@ -264,6 +264,12 @@ linters:
         description: >
           Forbids dropping the error of fmt.Fprint, fmt.Fprintf, and fmt.Fprintln,
           except on a *strings.Builder or a *bytes.Buffer.
+      ginkgohelper:
+        type: "module"
+        description: >
+          Requires a test helper that calls Expect, Eventually, Fail, or a testutil
+          assertion such as MustSucceed to open with GinkgoHelper(), so that a failure
+          names the spec that called the helper.
   exclusions:
     rules:
       # golangci-lint loads a module plugin only through register.Plugin in init().
