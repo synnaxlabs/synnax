@@ -728,9 +728,8 @@ var _ = Describe("Repair of damaged segment tails", func() {
 		},
 	)
 	// takeOverTorn writes a session of data, creates a channel on idx, and tears the
-	// tail
-	// of idx. It returns the channel, and a writer of it from start that wrote three
-	// samples.
+	// tail of idx. It returns the channel, and a writer of it from start that wrote
+	// three samples.
 	takeOverTorn := func(
 		ctx SpecContext,
 		start int,

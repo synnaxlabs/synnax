@@ -36,8 +36,7 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 	}
 	keys := []cesium.ChannelKey{index, data}
 	// createAndOpen creates the channels in db and opens a writer of index and data
-	// from
-	// 10 seconds.
+	// from 10 seconds.
 	createAndOpen := func(ctx context.Context, db *cesium.DB) *cesium.Writer {
 		GinkgoHelper()
 		create(ctx, db)
