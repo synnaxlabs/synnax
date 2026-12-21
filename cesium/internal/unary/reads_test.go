@@ -122,7 +122,8 @@ var _ = Describe("Reads", func() {
 		ctx SpecContext,
 	) {
 		late := seconds(13*telem.SecondTS, 3)
-		clock.write(late, telem.NewSeries(late))
+		// A range that continues another starts at its end.
+		clock.writeFrom(stamps[2]+1, late, telem.NewSeries(late))
 		clock.src.Ranges[1].Alignment = clock.src.Ranges[0].Alignment.AddSamples(3)
 		both := newData(4, telem.Int64T, clock)
 		both.write(slices.Concat(stamps, late), counted(1, 6))
