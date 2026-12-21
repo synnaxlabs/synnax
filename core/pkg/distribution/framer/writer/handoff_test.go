@@ -533,28 +533,28 @@ var _ = Describe("Writes across a handoff", func() {
 	DescribeTable(
 		"Should stream a channel that a waiting write already stored, and hold its "+
 			"next holder until that write ends",
-		func(ctx SpecContext, pointerLog, heldInCesium bool) {
+		func(ctx SpecContext, pointerLog bool) {
 			// x's clock comes before y's, so a write stores x before it waits for y.
 			x, y := clockKeys(), clockKeys()
 			r := newTestRelay(10)
-			fs := newWriteHoldFS(dirOf(y))
+			fs := newWriteHoldFS(dirOf(x))
 			DeferCleanup(fs.free)
 			db := openTestDBOn(ctx, fs, pointerLog, r)
 			createClock(ctx, db, x, control.ConcurrencyExclusive)
 			createClock(ctx, db, y, control.ConcurrencyExclusive)
 			xy := slices.Concat(x, y)
 			z := openAutoCommit(ctx, db, "z", y, 1, 1)
-			held, release := fs.entered, fs.free
-			if heldInCesium {
-				fs.armed.Store(true)
-			} else {
-				held, release = holdSend(ctx, r)
-			}
+			held, release := holdSend(ctx, r)
 			zWrites := write(z, frameOf(y, 10, 1))
 			Eventually(ctx, held).Should(BeClosed())
 			// a takes y from the held write, so a stores x, then waits before y.
 			a := openAutoCommit(ctx, db, "a", xy, 2, 2, 2, 2)
+			fs.armed.Store(true)
 			aWrites := write(a, frameOf(xy, 11, 2))
+			// The write of a must run before c opens, or c takes x with no write to
+			// wait for.
+			Eventually(ctx, fs.entered).Should(BeClosed())
+			fs.free()
 			Consistently(aWrites).ShouldNot(Receive())
 			// c takes x from a while a waits.
 			c := openAutoCommit(ctx, db, "c", x, 3, 3)
@@ -567,7 +567,7 @@ var _ = Describe("Writes across a handoff", func() {
 			Expect(valuesIn(streamedFrames(ctx, r, 3), x[1])).To(Equal([]int64{2, 3}))
 			Expect(storedValues(ctx, db, x[1])).To(Equal([]int64{2, 3}))
 		},
-		Entry("on the pointer log, with the old write held in its send", true, false),
+		Entry("on the pointer log, with the old write held in its send", true),
 	)
 
 	It(
