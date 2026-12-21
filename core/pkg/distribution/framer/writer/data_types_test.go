@@ -80,6 +80,12 @@ var _ = Describe("Data types", func() {
 				DataTypes: map[channel.Key]telem.DataType{ch: ""},
 			}
 		}, "has an empty data type"),
+		Entry("an unknown type", func() writer.Config {
+			return writer.Config{
+				Keys:      channel.Keys{idx, ch},
+				DataTypes: map[channel.Key]telem.DataType{ch: "float"},
+			}
+		}, `has an unknown data type "float"`),
 		Entry("another type for an index", func() writer.Config {
 			return writer.Config{
 				Keys:      channel.Keys{idx, ch},

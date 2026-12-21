@@ -173,7 +173,8 @@ type LayerConfig struct {
 	UpdateBackupDisabled *bool
 	// UpdateDisabled makes Open refuse data that Version did not commit, so the open
 	// neither updates the data nor undoes an update. A dev Version opens any data. Open
-	// also refuses a directory that holds no data, before it writes anything there.
+	// also refuses a directory that holds no data, before it writes anything there, and
+	// damaged time-series files, which it repairs otherwise.
 	//
 	// [OPTIONAL] - Defaults to false.
 	UpdateDisabled *bool
@@ -327,7 +328,9 @@ type Layer struct {
 // returns an error when a newer Core last opened the directory, when its time-series
 // data is in a layout that only a newer Core reads, when a Restore on it did not
 // finish, when an update to LayerConfig.Version failed before, or while the disk of its
-// key-value store is not mounted.
+// key-value store is not mounted. It repairs damaged time-series files once, and sends
+// a RepairedError to LayerConfig.ErrorHandler, but it refuses files whose heads and
+// logs are lost.
 //
 // If the returned error is nil, then the Layer must be closed after use. None of the
 // services in the Layer should be used after Close is called. It is the caller's
@@ -405,12 +408,31 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		gorp.WithWaitWarning(cfg.GorpWaitWarning),
 	)
 
-	ts, err = openTS(ctx, cfg, tsFS, l.KV)
-	if errors.Is(err, cesium.ErrIdentity) && update.converts() {
-		ts, err = convertAgain(ctx, cfg, tsFS, l.KV)
+	// The open of the engine can store an identity, so this read comes first.
+	var held uint64
+	if held, err = readIdentity(l.KV); !ok(err, nil) {
+		return nil, err
 	}
-	if errors.Is(err, cesium.ErrIdentity) {
+	ts, err = openTS(ctx, cfg, tsFS, l.KV)
+	// A repair of a root whose heads are lost sets aside every segment file, so only
+	// a person starts it.
+	corrupt := errors.Is(err, cesium.ErrCorrupt) && !errors.Is(err, cesium.ErrHeadsLost)
+	switch {
+	// With no identity held, no Core served the files of the pointer log, and the old
+	// files hold every sample, so a conversion again loses nothing.
+	case held == 0 && update.converts() && (errors.Is(err, cesium.ErrCorrupt) ||
+		errors.Is(err, cesium.ErrIdentity)):
+		ts, err = convertAgain(ctx, cfg, tsFS, l.KV)
+	case corrupt && *cfg.UpdateDisabled:
+		err = errors.Wrap(err, damageRefusal)
+	case corrupt:
+		ts, err = repairAndOpen(ctx, cfg, tsFS, l.KV, held, err)
+	}
+	switch {
+	case errors.Is(err, cesium.ErrIdentity):
 		err = errors.Wrap(err, identityRefusal)
+	case errors.Is(err, cesium.ErrHeadsLost):
+		err = errors.Wrap(err, headsLostRefusal)
 	}
 	if !ok(err, nil) {
 		return nil, err

@@ -11,7 +11,6 @@ package framer_test
 
 import (
 	"fmt"
-	"maps"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -436,24 +435,32 @@ var _ = Describe("Service", func() {
 				telem.NewSeriesV[float32](30, 50),
 			}))).To(BeTrue())
 			Expect(w.Close()).To(Succeed())
-			streamed := make(map[channel.Key]telem.Series)
-			for streamed[calc.Key()].Len() == 0 || streamed[fast.Key()].Len() == 0 {
+			streamed := make(map[channel.Key][]telem.Series)
+			for len(streamed[calc.Key()]) == 0 || len(streamed[fast.Key()]) == 0 {
 				var res framer.StreamerResponse
 				Eventually(outlet.Outlet()).Should(Receive(&res))
-				maps.Insert(streamed, res.Frame.Entries())
+				for k, series := range res.Frame.Entries() {
+					streamed[k] = append(streamed[k], series)
+				}
 			}
 			inlet.Close()
 			Eventually(outlet.Outlet()).Should(BeClosed())
 			// Stored data streams in a leading domain and reads back in its stored one,
 			// so each read gives the calculation the alignments of its primary. The
-			// output starts at the primary's third sample.
-			Expect(streamed[calc.Key()]).To(MatchSeriesDataV[float32](33, 34, 55))
-			stamps := MatchSeriesData(telem.NewSeriesSecondsTSV(3, 4, 5))
-			Expect(streamed[calc.Index()]).To(stamps)
-			for _, k := range []channel.Key{calc.Key(), calc.Index()} {
-				Expect(streamed[k].Alignment).
-					To(Equal(streamed[fast.Key()].Alignment.AddSamples(2)))
-			}
+			// output starts at the primary's third sample. Both share one clock, so the
+			// alignment tells their time series apart.
+			Expect(streamed[fast.Key()]).To(HaveLen(1))
+			primary := streamed[fast.Key()][0].Alignment.AddSamples(2)
+			clock := HaveField("Clock", uint32(fastIdx.Key()))
+			Expect(streamed[calc.Key()]).To(ConsistOf(SatisfyAll(
+				MatchSeriesDataV[float32](33, 34, 55),
+				HaveField("Alignment", primary),
+				clock,
+			)))
+			Expect(streamed[fastIdx.Key()]).To(ContainElement(SatisfyAll(
+				MatchSeriesData(telem.NewSeriesSecondsTSV(3, 4, 5)),
+				HaveField("Alignment", primary),
+			)))
 			iter := MustSucceed(svc.OpenIterator(ctx, framer.IteratorConfig{
 				Keys:   keys,
 				Bounds: telem.TimeRangeMax,
@@ -466,15 +473,15 @@ var _ = Describe("Service", func() {
 			Expect(read.Get(fast.Key()).Series).To(ConsistOf(
 				MatchSeriesDataV[float32](1, 2, 3, 4, 5),
 			))
-			primary := read.Get(fast.Key()).Series[0].Alignment.AddSamples(2)
+			primary = read.Get(fast.Key()).Series[0].Alignment.AddSamples(2)
 			Expect(read.Get(calc.Key()).Series).To(ConsistOf(SatisfyAll(
 				MatchSeriesDataV[float32](33, 34, 55),
 				HaveField("Alignment", primary),
+				clock,
 			)))
-			Expect(read.Get(calc.Index()).Series).To(ConsistOf(SatisfyAll(
-				stamps,
-				HaveField("Alignment", primary),
-			)))
+			Expect(read.Get(fastIdx.Key()).Series).To(ContainElement(
+				HaveField("Alignment", read.Get(fast.Key()).Series[0].Alignment),
+			))
 		})
 	})
 

@@ -94,16 +94,21 @@ var _ = Describe("Service", func() {
 		DescribeTable("Should not block a write once the relay stops",
 			func(ctx SpecContext, stored bool) {
 				key := channel.NewKey(node.KeyFree, 1)
-				resolved := records{}
+				resolved := records{key: {
+					Leaseholder: node.KeyFree,
+					LocalKey:    1,
+					Virtual:     true,
+					DataType:    telem.TimestampT,
+				}}
 				if stored {
 					key = channel.NewKey(1, 1)
-					resolved[key] = channel.Channel{
+					resolved = records{key: {
 						Leaseholder: 1,
 						LocalKey:    1,
 						LocalIndex:  1,
 						IsIndex:     true,
 						DataType:    telem.TimestampT,
-					}
+					}}
 				}
 				svc.SetChannelResolver(resolved)
 				StartRun(svc.Run)()

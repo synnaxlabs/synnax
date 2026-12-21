@@ -233,6 +233,24 @@ describe("Readout", () => {
       await expectWord(s, "Venting");
     });
 
+    it("should name each entry of a four entry enumeration that reads exact values", async () => {
+      const { key: enumeration } = await client.enumerations.create({
+        name: `Position ${id.create()}`,
+        entries: [0, 1, 2, 3].map((value) => ({
+          key: uuid.create(),
+          name: `Position ${value}`,
+          value,
+        })),
+      });
+      const props = valve("valve", {
+        states: [active({ enumeration, match: { type: "exact" } })],
+      });
+      const s = await setup(props, { [READING]: 3 });
+      await expectWord(s, "Position 3");
+      s.sources.get(READING)?.setValue(2);
+      await expectWord(s, "Position 2");
+    });
+
     it("should follow the channel", async () => {
       const s = await setup(valve(), { [READING]: 0 });
       await expectWord(s, "Closed");
@@ -400,6 +418,69 @@ describe("Readout", () => {
       expect(s.readout()).toBeNull();
     });
 
+    it.each([
+      ["an on/off pump", "pump", "Running"],
+      ["a switch", "switch", "On"],
+      ["a contact", "process_switch", "On"],
+      ["a light", "light", "On"],
+    ])("should hide the state of %s until the node shows it", async (_, name, word) => {
+      const props = (readout: Config["readout"]): SymbolProps => ({
+        config: { spec: { type: "builtin", name }, states: [active()], readout },
+      });
+      const s = await setup(props({}), { [READING]: 1 });
+      await vi.waitFor(() => expect(s.find("svg")).not.toBeNull());
+      expect(s.readout()).toBeNull();
+      await s.update(props({ hidden: false }));
+      await expectWord(s, word);
+    });
+
+    it("should show the rate of a pump that reads its state and its rate", async () => {
+      const s = await setup(
+        {
+          config: {
+            spec: { type: "builtin", name: "pump" },
+            states: [active(), rate()],
+          },
+        },
+        { [READING]: 1 },
+      );
+      await expectNumber(s, "1.00");
+      expect(s.units()).toBe("%");
+    });
+
+    it("should hide the state of a custom symbol unless the node shows it", async () => {
+      const { key: enumeration } = await client.enumerations.create({
+        name: `Mode ${id.create()}`,
+        entries: [
+          { key: uuid.create(), name: "Idle", value: 0 },
+          { key: uuid.create(), name: "Purge", value: 1 },
+        ],
+      });
+      const { key } = await client.schematics.symbols.create({
+        name: `Mode ${id.create()}`,
+        data: schematic.symbol.specZ.parse({
+          drawing: { type: "svg", markup: "<svg viewBox='0 0 10 10'/>" },
+          states: [
+            {
+              type: "enumeration",
+              key: "active",
+              name: "Mode",
+              enumeration,
+              match: { type: "exact" },
+            },
+          ],
+        }),
+      });
+      const props = (readout: Config["readout"]): SymbolProps => ({
+        config: { spec: { type: "custom", key }, states: [active()], readout },
+      });
+      // The symbol loads from the Core, so the readout shows first, then hides.
+      const s = await setup(props({ hidden: false }), { [READING]: 1 });
+      await expectWord(s, "Purge");
+      await s.update(props({}));
+      await expect.poll(() => s.readout()).toBeNull();
+    });
+
     it("should leave the missing data badge to the symbol", async () => {
       const s = await setup(valve());
       await vi.waitFor(() => expect(s.find("[aria-label=Unknown]")).not.toBeNull());
@@ -499,7 +580,7 @@ describe("Readout", () => {
       });
       await dragTo(s, "right");
       expect(s.onConfigChange).toHaveBeenCalledExactlyOnceWith({
-        readout: { hidden: false, orientation: undefined },
+        readout: { orientation: undefined },
       });
     });
 

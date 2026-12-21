@@ -1071,6 +1071,40 @@ var _ = Describe("Writer", func() {
 				},
 			)
 
+			It(
+				"Should give a calculation of a stored channel the virtual index of its "+
+					"primary",
+				func(ctx SpecContext) {
+					stored(ctx, "empty")
+					index := createChannel(ctx, channel.Channel{
+						Name:        "live_time",
+						DataType:    telem.TimestampT,
+						IsIndex:     true,
+						Virtual:     true,
+						Leaseholder: dnode.KeyFree,
+					})
+					live := createChannel(ctx, channel.Channel{
+						Name:        "live",
+						DataType:    telem.Float32T,
+						Virtual:     true,
+						Leaseholder: dnode.KeyFree,
+						LocalIndex:  index.LocalKey,
+					})
+					out := createVirtual(ctx, "out")
+					c := calculation.Calculation{
+						Output:     out.Key(),
+						Expression: "return live + empty",
+						Primary:    new(live.Key()),
+					}
+					Expect(create(ctx, &c)).To(Succeed())
+					Expect(MustSucceed(svc.Clocks(
+						ctx,
+						node.DB,
+						channel.Keys{out.Key()},
+					))).To(Equal(map[channel.Key]channel.Key{out.Key(): index.Key()}))
+				},
+			)
+
 			It("Should give no clock to a key with no channel", func(ctx SpecContext) {
 				Expect(MustSucceed(svc.Clocks(
 					ctx,

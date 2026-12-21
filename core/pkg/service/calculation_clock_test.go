@@ -122,11 +122,29 @@ var _ = Describe("Calculation clock upgrade", func() {
 		})
 		return data
 	}
+	// virtual creates a free virtual channel and its index.
 	virtual := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
+		idx := channel.Channel{
+			Name:        name + "_time",
+			DataType:    telem.TimestampT,
+			IsIndex:     true,
+			Virtual:     true,
+			Leaseholder: node.KeyFree,
+		}
+		ch := channel.Channel{
+			Name:        name,
+			DataType:    telem.Float32T,
+			Virtual:     true,
+			Leaseholder: node.KeyFree,
+		}
 		write(ctx, func(tx gorp.Tx) error {
-			return old.layer.Channel.NewWriter(tx).Create(ctx, &ch)
+			w := old.layer.Channel.NewWriter(tx)
+			if err := w.Create(ctx, &idx); err != nil {
+				return err
+			}
+			ch.LocalIndex = idx.LocalKey
+			return w.Create(ctx, &ch)
 		})
 		return ch
 	}
@@ -258,7 +276,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 			msgpack.EncodedJSON{"type": "write", "channel": float64(tempFTime.Key())},
 		)
 		var tsk task.Task
-		var value schematic.ValueNodeConfig
+		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
 		value.Channel = tempFTime.Key()
 		var button schematic.ButtonNodeConfig
@@ -445,6 +463,50 @@ var _ = Describe("Calculation clock upgrade", func() {
 		)))
 	})
 
+	It("Should keep a time channel that also times a channel that no calculation "+
+		"writes", func(ctx SpecContext) {
+		temperature := stored(ctx, "temperature")
+		primary := temperature.Key()
+		tempF, tempFTime := calculated(
+			ctx,
+			"temp_f",
+			"return temperature * 1.8 + 32",
+			&primary,
+		)
+		shared := channel.Channel{
+			Name:        "shared",
+			DataType:    telem.Float32T,
+			Virtual:     true,
+			Leaseholder: node.KeyFree,
+			LocalIndex:  tempFTime.LocalKey,
+		}
+		write(ctx, func(tx gorp.Tx) error {
+			return old.layer.Channel.NewWriter(tx).Create(ctx, &shared)
+		})
+		plot := createPlot(ctx, tempFTime.Key())
+
+		l := upgrade(ctx)
+
+		Expect(exists(l, ctx, tempFTime.Key())).To(BeTrue())
+		for _, ch := range []channel.Channel{shared, tempF} {
+			Expect(retrieveChannel(l, ctx, ch.Key()).Index()).
+				To(Equal(tempFTime.Key()))
+		}
+		Expect(retrievePlot(l, ctx, plot.Key).Channels.Y1).
+			To(Equal([]channel.Key{tempFTime.Key()}))
+		ws := warnings(l, ctx)
+		Expect(ws).To(HaveLen(1))
+		Expect(ws[0].Description).To(ContainSubstring(
+			"The upgrade kept `temp_f_time` because these records refuse its delete: " +
+				holder(
+					resource.TypeChannel,
+					gorp.NewTarget(string(resource.TypeChannel), shared.Key()),
+					"index",
+					"temp_f_time",
+				) + ".",
+		))
+	})
+
 	It("Should take the clock of the stored channel at the end of a chain of "+
 		"calculations", func(ctx SpecContext) {
 		temperature := stored(ctx, "temperature")
@@ -489,8 +551,8 @@ var _ = Describe("Calculation clock upgrade", func() {
 		Expect(exists(l, ctx, constantTime.Key())).To(BeFalse())
 		Expect(retrieveChannel(l, ctx, fromVirtual.Key()).LocalIndex).To(BeZero())
 		Expect(retrieveChannel(l, ctx, constant.Key()).LocalIndex).To(BeZero())
-		y1 := retrievePlot(l, ctx, plot.Key).Channels.Y1
-		Expect(y1).ToNot(ContainElement(source.Key()))
+		Expect(retrievePlot(l, ctx, plot.Key).Channels.Y1).
+			To(Equal([]channel.Key{fromVirtualTime.Key(), constantTime.Key()}))
 		ws := warnings(l, ctx)
 		Expect(ws).To(HaveLen(1))
 		plotKey := gorp.NewTarget(string(resource.TypeLineplot), plot.Key)

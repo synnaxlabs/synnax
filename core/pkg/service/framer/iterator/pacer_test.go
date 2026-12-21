@@ -605,9 +605,7 @@ var _ = Describe("Pacer", Ordered, func() {
 					Expression: "return back_fast + back_slow",
 				}))
 				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
-					Keys: []channel.Key{
-						calc.Key(), calc.Index(), fast.Key(), fastIndex.Key(),
-					},
+					Keys:   []channel.Key{calc.Key(), fast.Key(), fastIndex.Key()},
 					Bounds: telem.TimeRangeMax,
 				}))
 				Expect(iter.SeekFirst()).To(BeTrue())
@@ -616,7 +614,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				Expect(iter.Prev(4 * telem.Second)).To(BeTrue())
 				Expect(stamps(iter.Value().Get(fastIndex.Key()).Series)).
 					To(Equal(stampsAt(1, 2, 3, 4)))
-				Expect(stamps(iter.Value().Get(calc.Index()).Series)).
+				Expect(stamps(stampsOf(iter.Value(), calc.Key()).Series)).
 					To(Equal(stampsAt(1, 2, 3, 4)))
 				Expect(iter.Close()).To(Succeed())
 			},
@@ -632,9 +630,7 @@ var _ = Describe("Pacer", Ordered, func() {
 					Expression: "return end_fast + end_slow",
 				}))
 				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
-					Keys: []channel.Key{
-						calc.Key(), calc.Index(), fast.Key(), fastIndex.Key(),
-					},
+					Keys:   []channel.Key{calc.Key(), fast.Key(), fastIndex.Key()},
 					Bounds: telem.TimeRange{Start: secs(1), End: secs(9)},
 				}))
 				Expect(iter.SeekFirst()).To(BeTrue())
@@ -644,7 +640,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				Expect(iter.Prev(4 * telem.Second)).To(BeTrue())
 				Expect(stamps(iter.Value().Get(fastIndex.Key()).Series)).
 					To(Equal(stampsAt(5, 6, 7, 8)))
-				Expect(stamps(iter.Value().Get(calc.Index()).Series)).
+				Expect(stamps(stampsOf(iter.Value(), calc.Key()).Series)).
 					To(Equal(stampsAt(5, 6, 7, 8)))
 				Expect(iter.Close()).To(Succeed())
 			},
@@ -822,15 +818,15 @@ var _ = Describe("Pacer", Ordered, func() {
 					Expression: "return " + name + "_fast + " + name + "_slow",
 				}))
 				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
-					Keys: []channel.Key{
-						calc.Key(), calc.Index(), fast.Key(), fastIndex.Key(),
-					},
+					Keys:   []channel.Key{calc.Key(), fast.Key(), fastIndex.Key()},
 					Bounds: telem.TimeRange{Start: secs(2), End: secs(9)},
 				}))
 				seek(iter)
 				Expect(move(iter)).To(BeTrue())
 				Expect(stamps(iter.Value().Get(fastIndex.Key()).Series)).To(Equal(want))
-				Expect(stamps(iter.Value().Get(calc.Index()).Series)).To(Equal(want))
+				Expect(
+					stamps(stampsOf(iter.Value(), calc.Key()).Series),
+				).To(Equal(want))
 				Expect(iter.Close()).To(Succeed())
 			},
 			Entry(
@@ -949,7 +945,7 @@ var _ = Describe("Pacer", Ordered, func() {
 						Name:       prefix,
 						Expression: "return " + prefix + "_fast + " + prefix + "_slow",
 					}))
-					keys = []channel.Key{calc.Key(), calc.Index()}
+					keys = []channel.Key{calc.Key()}
 				}
 				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
 					Keys:   keys,

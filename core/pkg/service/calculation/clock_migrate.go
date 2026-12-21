@@ -13,6 +13,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -70,7 +71,7 @@ func (s *Service) ClockMigration(
 				if err != nil {
 					return err
 				}
-				if refusals := refusalsOf(effects); len(refusals) > 0 {
+				if refusals := refusalsOf(effects, r.outputs); len(refusals) > 0 {
 					report.refused = append(report.refused, refusedIndex{
 						index:    r.index.Name,
 						refusals: refusals,
@@ -106,6 +107,8 @@ func (s *Service) ClockMigration(
 type retiredIndex struct {
 	index channel.Channel
 	clock channel.Key
+	// outputs are the calculated channels that index times.
+	outputs set.Set[gorp.Target]
 }
 
 // retiredIndexes returns, sorted by key, each virtual index that times the output of a
@@ -123,14 +126,9 @@ func (s *Service) retiredIndexes(
 	if len(calcs) == 0 {
 		return nil, nil
 	}
-	byOutput := make(map[channel.Key]Calculation, len(calcs))
-	var keys channel.Keys
-	for _, c := range calcs {
-		byOutput[c.Output] = c
-		keys = append(keys, c.Output)
-		if c.Primary != nil {
-			keys = append(keys, *c.Primary)
-		}
+	keys := make(channel.Keys, len(calcs))
+	for i, c := range calcs {
+		keys[i] = c.Output
 	}
 	chs, err := s.channelsByKey(ctx, tx, keys)
 	if err != nil {
@@ -146,7 +144,7 @@ func (s *Service) retiredIndexes(
 	if err != nil {
 		return nil, err
 	}
-	clocks := make(map[channel.Key]channel.Key, len(indexes))
+	retired := make(map[channel.Key]retiredIndex, len(indexes))
 	for _, c := range calcs {
 		out, ok := chs[c.Output]
 		if !ok || out.IsIndex || out.LocalIndex == 0 {
@@ -156,46 +154,30 @@ func (s *Service) retiredIndexes(
 		if !ok || !idx.Virtual || !idx.IsIndex {
 			continue
 		}
-		clock := chainClock(c, byOutput, chs)
-		if prev, seen := clocks[idx.Key()]; seen && prev != clock {
-			clock = 0
+		source, err := s.primarySource(ctx, tx, c)
+		if err != nil {
+			return nil, err
 		}
-		clocks[idx.Key()] = clock
+		var clock channel.Key
+		if !source.Virtual {
+			clock = source.Index()
+		}
+		r, seen := retired[idx.Key()]
+		if !seen {
+			r = retiredIndex{
+				index:   idx,
+				clock:   clock,
+				outputs: set.New[gorp.Target](),
+			}
+		} else if r.clock != clock {
+			r.clock = 0
+		}
+		r.outputs.Add(gorp.NewTarget(string(resource.TypeChannel), out.Key()))
+		retired[idx.Key()] = r
 	}
-	out := make([]retiredIndex, 0, len(clocks))
-	for k, clock := range clocks {
-		out = append(out, retiredIndex{index: indexes[k], clock: clock})
-	}
-	slices.SortFunc(out, func(a, b retiredIndex) int {
+	return slices.SortedFunc(maps.Values(retired), func(a, b retiredIndex) int {
 		return cmp.Compare(a.index.Key(), b.index.Key())
-	})
-	return out, nil
-}
-
-// chainClock returns the index of the channel at the end of the chain of primary inputs
-// of c, the first channel of the chain that no calculation in byOutput writes, from the
-// channels in chs. It returns zero when the chain ends at no channel, at a virtual
-// channel, or comes back to a calculation it passed.
-func chainClock(
-	c Calculation,
-	byOutput map[channel.Key]Calculation,
-	chs map[channel.Key]channel.Channel,
-) channel.Key {
-	passed := set.New(c.Output)
-	for c.Primary != nil && !passed.Contains(*c.Primary) {
-		p := *c.Primary
-		passed.Add(p)
-		if next, ok := byOutput[p]; ok {
-			c = next
-			continue
-		}
-		ch, ok := chs[p]
-		if !ok || ch.Virtual {
-			return 0
-		}
-		return ch.Index()
-	}
-	return 0
+	}), nil
 }
 
 // channelsByKey returns the channels with keys that tx holds, by key.
@@ -240,14 +222,18 @@ func (s *Service) clearIndex(ctx context.Context, tx gorp.Tx, index channel.Key)
 }
 
 // refusalsOf returns each holder that refuses the delete that effects plans, other than
-// a channel that the index times, whose index the migration clears.
-func refusalsOf(effects gorp.DeleteEffects) []gorp.DeleteEffect {
+// outputs, the calculated channels whose index the migration clears. Another channel
+// that the index times refuses, since something other than a calculation can write its
+// time.
+func refusalsOf(
+	effects gorp.DeleteEffects,
+	outputs set.Set[gorp.Target],
+) []gorp.DeleteEffect {
 	var out []gorp.DeleteEffect
 	for _, e := range effects.Restricts {
-		if e.Holder.Table == string(resource.TypeChannel) && e.Reference == "index" {
-			continue
+		if !outputs.Contains(e.Holder) {
+			out = append(out, e)
 		}
-		out = append(out, e)
 	}
 	return out
 }
