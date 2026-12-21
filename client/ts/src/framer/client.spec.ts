@@ -138,6 +138,17 @@ describe("Client", () => {
       expect(Array.from(frame.get(time.name))).toEqual([start.valueOf()]);
     });
 
+    it("should write a record that names one channel by key and one by path", async () => {
+      const { time, data, path } = await createInFolder();
+      const start = TimeStamp.now();
+      await client.write(start, { [time.key]: [start], [path]: [1] });
+      const frame = await client.read(
+        { start, end: start.add(TimeSpan.seconds(1)) },
+        data.key,
+      );
+      expect(Array.from(frame)).toEqual([1]);
+    });
+
     it("should read under a reduction", async () => {
       const [time, data] = await createIndexed("float64");
       await client.write(TimeStamp.seconds(1), {

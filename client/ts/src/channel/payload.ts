@@ -21,16 +21,18 @@ import {
 /** Contains parameters for creating a new channel. Only the Core sets builtin. */
 export type New = Omit<z.input<typeof payloadZ>, "builtin">;
 
-/** One or many channels, named by key or by name. */
-export type PrimitiveParams = Key | Name | Key[] | Name[];
+/** A channel as a caller names it: a key, or a path that the Core reads. */
+export type Lookup = Key | Name;
+
+/** One or many channels, each named by key or by path. */
+export type PrimitiveParams = Lookup | Lookup[];
 
 /**
  * Zod schema for {@link Params}, resolving every form to an array of lookups. A string
  * stays a string for the Core to read.
  */
 export const paramsZ = z.union([
-  zod.toArray(z.uint32()),
-  zod.toArray(nameZ),
+  zod.toArray(z.union([z.uint32(), nameZ])),
   zod.toArray(payloadZ).transform((p) => p.map((c) => c.key)),
 ]);
 /** Anything that names one or many channels. */
@@ -66,9 +68,6 @@ export const escapeInvalidName = (name: string, changeEmptyToUnderscore = false)
  */
 export const isCalculationReadable = ({ calculation }: Payload): boolean =>
   calculation != null;
-
-/** A channel as a caller names it: a key, or a path that the Core reads. */
-export type Lookup = Key | Name;
 
 /**
  * @returns the lookup that a property of a record names. JavaScript makes a number

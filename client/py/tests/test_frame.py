@@ -1243,7 +1243,7 @@ class TestWriteFrameAdapter:
         adapter.update([ch.key for ch in channels])
         return adapter
 
-    @pytest.mark.parametrize("name, want", [("65539", 65538), ("pt", 65539)])
+    @pytest.mark.parametrize(("name", "want"), [("65539", 65538), ("pt", 65539)])
     @pytest.mark.parametrize("table", [False, True])
     def test_adapt_record_label_of_digits(
         self, name: str, want: int, table: bool
@@ -1267,7 +1267,7 @@ class TestWriteFrameAdapter:
             assert adapter.adapt_dict_keys({"65539": 3}) == {want: 3}
 
     @pytest.mark.parametrize(
-        "data, want",
+        ("data", "want"),
         [
             ({"65539": [1]}, [65539]),
             (pd.DataFrame({"65539": [1]}), [65539]),

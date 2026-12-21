@@ -94,7 +94,7 @@ describe("Streamer", () => {
      * to a and b.
      */
     const streamMixed = async (
-      lookups: string[],
+      lookups: channel.Lookup[],
       a: channel.Channel,
       b: channel.Channel,
     ): Promise<framer.Frame> => {

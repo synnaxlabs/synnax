@@ -132,6 +132,16 @@ describe("lookups", () => {
   });
 });
 
+describe("paramsZ", () => {
+  it("should hold keys and paths in one list", () => {
+    expect(channel.paramsZ.parse([12, "stand.pt", "12"])).toEqual([
+      12,
+      "stand.pt",
+      "12",
+    ]);
+  });
+});
+
 describe("recordLookup", () => {
   it.each([
     ["12", 12],

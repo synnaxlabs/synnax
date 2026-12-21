@@ -171,7 +171,7 @@ export const channelsOfWrite = (columns: channel.Params): channel.Params => {
   const lookups = channel.lookups(columns);
   const channels = lookups.filter((l) => l !== TIME);
   if (channels.length === 0 && lookups.length > 0) throw noClockError();
-  return channels as channel.Params;
+  return channels;
 };
 
 /** @returns time as timestamps that name clock, whatever clock time named before. */

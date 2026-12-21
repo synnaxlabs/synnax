@@ -334,11 +334,11 @@ export class Writer {
       label: "authority params",
     });
     const channels =
-      "properties" in parsed
+      parsed.properties != null
         ? this.adapter.recordLookups(parsed.properties)
         : parsed.channels;
     const config = {
-      keys: await this.adapter.adaptParams(channels as channel.Params),
+      keys: await this.adapter.adaptParams(channels),
       authorities: parsed.authorities,
     };
     await this.execute({ command: WriterCommand.SetAuthority, config });

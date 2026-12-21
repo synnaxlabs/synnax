@@ -242,9 +242,7 @@ describe("WriteFrameAdapter", () => {
         channels.map(({ key }) => key),
       );
       expect((await byKey.adapt({ "65539": 1 })).columns).toEqual([want]);
-      expect(await byKey.adaptParams(byKey.recordLookups(["65539"]) as [])).toEqual([
-        want,
-      ]);
+      expect(await byKey.adaptParams(byKey.recordLookups(["65539"]))).toEqual([want]);
     },
   );
 
