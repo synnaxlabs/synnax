@@ -36,10 +36,4 @@ x::errors::Error Fallback::add(
         "messages " + name(*this->first) + " and " + name(i) + " both have no " + rule
     );
 }
-
-std::optional<std::size_t> Fallback::of(const std::optional<std::size_t> reply) const {
-    if (reply.has_value()) return reply;
-    if (this->shared) return std::nullopt;
-    return this->first;
-}
 }
