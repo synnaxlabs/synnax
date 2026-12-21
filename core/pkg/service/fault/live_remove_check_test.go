@@ -74,6 +74,10 @@ var _ = Describe("Check: a failed removal of the files of a channel whose sample
 		store := openStore(ctx)
 		// faults returns the storage fault statuses that name data, but for the status
 		// of the samples that the failed sync took back.
+		names := func(text string) bool {
+			return strings.Contains(text, fmt.Sprintf("channel %d", data)) ||
+				strings.Contains(text, fmt.Sprintf("channel <%d>", data))
+		}
 		faults := func() []status.Status[any] {
 			GinkgoHelper()
 			var all []status.Status[any]
@@ -84,7 +88,7 @@ var _ = Describe("Check: a failed removal of the files of a channel whose sample
 			for _, st := range all {
 				if strings.HasPrefix(st.Key, "storage_fault/") &&
 					st.Key != takenBack &&
-					strings.Contains(st.Description, fmt.Sprintf("channel %d", data)) {
+					names(st.Description) {
 					named = append(named, st)
 				}
 			}
