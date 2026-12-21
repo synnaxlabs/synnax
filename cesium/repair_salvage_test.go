@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -62,26 +63,25 @@ var _ = Describe("Repair of a bad part", func() {
 		clock = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 		db := MustSucceed(cesium.Open(ctx, "", opts()...))
 		stop := StartRun(db.Run)
-		chs := make([]cesium.Channel, 0, 1+channels)
+		chs := make([]testutil.Channel, 0, 1+channels)
 		chs = append(
 			chs,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
 		)
 		series := make([]telem.Series, 0, 1+channels)
 		series = append(series, telem.NewSeriesSecondsTSV(10, 11, 12))
 		keys = make([]cesium.ChannelKey, channels)
 		for i := range keys {
 			keys[i] = cesium.ChannelKey(i + 2)
-			chs = append(chs, cesium.Channel{
+			chs = append(chs, testutil.Channel{
 				Key: keys[i], Index: idx, DataType: telem.Int64T,
 			})
 			series = append(series, telem.NewSeries([]int64{10, 11, 12}))
 		}
-		Expect(db.CreateChannel(ctx, chs...)).To(Succeed())
 		Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
 			append([]cesium.ChannelKey{idx}, keys...),
 			series,
-		))).To(Succeed())
+		), chs...)).To(Succeed())
 		switchTwice(clock, fs)
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
