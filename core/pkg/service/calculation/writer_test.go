@@ -37,7 +37,6 @@ import (
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -1012,19 +1011,23 @@ var _ = Describe("Writer", func() {
 			)
 
 			DescribeTable(
-				"Should give no clock to each calculation whose reads reach no "+
-					"stored channel",
+				"Should give no clock to a channel with no index, or to a calculation "+
+					"whose reads reach no stored channel",
 				func(ctx SpecContext, names, want []string) {
 					chs := chains(ctx)
-					keysOf := func(names []string) channel.Keys {
-						keys := make(channel.Keys, len(names))
-						for i, name := range names {
-							keys[i] = chs[name].Key()
-						}
-						return keys
+					keys := make(channel.Keys, len(names))
+					for i, name := range names {
+						keys[i] = chs[name].Key()
 					}
-					Expect(MustSucceed(svc.Unclocked(ctx, node.DB, keysOf(names)))).
-						To(Equal(set.New(keysOf(want)...)))
+					clocks := MustSucceed(svc.Clocks(ctx, node.DB, keys))
+					Expect(clocks).To(HaveLen(len(names)))
+					var unclocked []string
+					for i, name := range names {
+						if clocks[keys[i]] == 0 {
+							unclocked = append(unclocked, name)
+						}
+					}
+					Expect(unclocked).To(Equal(want))
 				},
 				Entry(
 					"among calculations and channels",
@@ -1035,9 +1038,9 @@ var _ = Describe("Writer", func() {
 						"calc_nested",
 						"sum_reset",
 					},
-					[]string{"sum_virtual", "sum_reset"},
+					[]string{"live", "sum_virtual", "sum_reset"},
 				),
-				Entry("among no calculations", []string{"live"}, []string{}),
+				Entry("among no calculations", []string{"live"}, []string{"live"}),
 			)
 
 			It(
