@@ -602,6 +602,107 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Repeated channels", func() {
+		DescribeTable(
+			"Should refuse a channel that two ports write into, naming both",
+			func(ctx SpecContext, message string, set func(*device.Device, channel.Key)) {
+				d := newDevice()
+				set(&d, createChannels(ctx, 1)[0])
+				Expect(svc.NewWriter(tx).Create(ctx, &d)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(message)),
+				))
+			},
+			Entry("two analog inputs",
+				"analog_input.channels: ai10 holds the channel of ai2",
+				func(d *device.Device, ch channel.Key) {
+					d.AnalogInput.Channels = map[uint16]channel.Key{2: ch, 10: ch}
+				},
+			),
+			Entry("an analog input and the temperature channel",
+				"analog_input.temperature: temperature holds the channel of ai0",
+				func(d *device.Device, ch channel.Key) {
+					d.AnalogInput.Channels = map[uint16]channel.Key{0: ch}
+					d.AnalogInput.Temperature = &ch
+				},
+			),
+			Entry("two counters",
+				"counter_input: ctr1 holds the channel of ctr0",
+				func(d *device.Device, ch channel.Key) {
+					d.CounterInput = map[uint16]device.CounterInputChannels{
+						0: {Channel: &ch},
+						1: {Channel: &ch},
+					}
+				},
+			),
+			Entry("two digital input lines",
+				"digital_input: port1/line0 holds the channel of port0/line3",
+				func(d *device.Device, ch channel.Key) {
+					d.DigitalInput = map[uint16]device.DigitalInputChannels{
+						0: {Lines: map[uint8]channel.Key{3: ch}},
+						1: {Lines: map[uint8]channel.Key{0: ch}},
+					}
+				},
+			),
+			Entry("a read channel that is also a state channel",
+				"analog_output: ao1 holds the channel of ai0",
+				func(d *device.Device, ch channel.Key) {
+					d.AnalogInput.Channels = map[uint16]channel.Key{0: ch}
+					d.AnalogOutput = map[uint16]device.AnalogOutputChannels{
+						1: {State: &ch},
+					}
+				},
+			),
+			Entry("two digital output states",
+				"digital_output: port0/line2 holds the channel of ao0",
+				func(d *device.Device, ch channel.Key) {
+					d.AnalogOutput = map[uint16]device.AnalogOutputChannels{
+						0: {State: &ch},
+					}
+					d.DigitalOutput = map[uint16]device.DigitalOutputChannels{
+						0: {Lines: map[uint8]channel.CommandStatePair{
+							2: {Command: ch + 1, State: &ch},
+						}},
+					}
+				},
+			),
+		)
+
+		It("Should refuse an update that repeats a channel", func(ctx SpecContext) {
+			d := create(ctx)
+			ch := createChannels(ctx, 1)[0]
+			Expect(svc.NewWriter(tx).Update(
+				ctx,
+				d.Key,
+				func(d device.Device) (device.Device, error) {
+					d.DigitalInput = map[uint16]device.DigitalInputChannels{
+						0: {Lines: map[uint8]channel.Key{0: ch, 1: ch}},
+					}
+					return d, nil
+				},
+			)).To(MatchError(ContainSubstring(
+				"digital_input: port0/line1 holds the channel of port0/line0",
+			)))
+		})
+
+		It("Should accept a command channel that serves several outputs", func(
+			ctx SpecContext,
+		) {
+			chs := createChannels(ctx, 3)
+			d := newDevice()
+			d.AnalogOutput = map[uint16]device.AnalogOutputChannels{
+				0: {Command: &chs[0], State: &chs[1]},
+			}
+			d.DigitalOutput = map[uint16]device.DigitalOutputChannels{
+				0: {Lines: map[uint8]channel.CommandStatePair{
+					0: {Command: chs[0], State: &chs[2]},
+					1: {Command: chs[0]},
+				}},
+			}
+			Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
+		})
+	})
+
 	Describe("Migration", func() {
 		It("Should turn a stored unknown status into a pending status", func(
 			ctx SpecContext,
@@ -873,11 +974,10 @@ var _ = Describe("Service", func() {
 				Where(device.MatchKeys(old.Key)).
 				Entry(&got).
 				Exec(ctx, mDB)).To(Succeed())
-			Expect(got.AnalogInput.Index).To(BeZero())
 			Expect(got.AnalogInput.Channels).
 				To(Equal(map[uint16]channel.Key{0: kept}))
 			Expect(got.DigitalOutput[2].Lines).To(Equal(
-				map[uint8]channel.CommandStatePair{4: {Command: kept, State: &kept}},
+				map[uint8]channel.CommandStatePair{4: {Command: kept}},
 			))
 			Expect(got.Validate()).To(Succeed())
 		})
