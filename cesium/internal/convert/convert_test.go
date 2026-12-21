@@ -619,6 +619,8 @@ var _ = Describe("Read", func() {
 				"left wrong"
 			trimmed = "cut a pointer that a torn index.domain or an old delete left " +
 				"wrong"
+			compacted = "dropped a pointer whose bytes an old compaction moved after " +
+				"its index.domain was stored"
 			notRising = "cut the samples of an old file whose stamps are below the " +
 				"start of the index or at or below a stamp before them"
 			moved = "moved a bound of a data pointer that an old delete stored one " +
@@ -743,6 +745,73 @@ var _ = Describe("Read", func() {
 				"length":  int64(19),
 				"kept":    int64(16),
 			}}))
+		})
+
+		Describe("A data file that an old compaction rewrote after its index.domain "+
+			"was stored", func() {
+			// The old layout compacts a file by copying the bytes of its pointers back
+			// to back, then moves their offsets in memory only. A crash before the next
+			// store
+			// of index.domain leaves the offsets from before the compaction over the
+			// compacted file. Each channel compacts on its own, so here the compaction
+			// cut the samples at 30 and 40 from the data file and not yet from the
+			// index.
+			BeforeEach(func() {
+				root.channel(idx(1))
+				root.file(1, 1, stamps(10, 20, 30, 40, 50, 60, 70, 80))
+				root.pointers(1, old{10, 21, 1, 0, 16}, old{50, 61, 1, 32, 16},
+					old{70, 81, 1, 48, 16})
+				root.channel(data(telem.Uint8T))
+				root.file(2, 1, []byte{1, 2, 5, 6, 7, 8})
+				root.pointers(2, old{10, 21, 1, 0, 2}, old{50, 61, 1, 4, 2},
+					old{70, 81, 1, 6, 2})
+			})
+
+			It("Should take the values of 70 and 80 for 50 and 60 when the old layout "+
+				"reads the stored offsets", func() {
+				// The old layout reads a pointer at its stored offset and size.
+				b := MustSucceed(xfs.ReadFile(MustSucceed(fs.Sub("2")), "1.domain"))
+				Expect(b[4:6]).To(Equal([]byte{7, 8}))
+				Expect(len(b)).To(BeNumerically("<", 6+2))
+			})
+
+			It("Should drop each data pointer that the compaction moved, keep the one "+
+				"before the first cut, and warn once for each dropped pointer", func() {
+				s, _ := read()
+				Expect(pointersOf(s.Channels[0], 0)).To(HaveExactElements(
+					ptr(10, 20, 1, 0, 0, 16, 2),
+					ptr(50, 60, 2, 0, 32, 16, 2),
+					ptr(70, 80, 3, 0, 48, 16, 2),
+				))
+				Expect(pointersOf(s.Channels[1], 0)).To(HaveExactElements(
+					ptr(10, 20, 1, 0, 0, 2, 2),
+				))
+				Expect(warned(compacted)).To(ConsistOf(
+					map[string]any{
+						"key": uint32(2), "channel": "data",
+						"file": "2/1.domain", "offset": uint32(4), "bytes": uint32(2),
+						"start": telem.TimeStamp(50).String(),
+						"end":   telem.TimeStamp(61).String(),
+					},
+					map[string]any{
+						"key": uint32(2), "channel": "data",
+						"file": "2/1.domain", "offset": uint32(6), "bytes": uint32(2),
+						"start": telem.TimeStamp(70).String(),
+						"end":   telem.TimeStamp(81).String(),
+					},
+				))
+				Expect(warned(pastFile)).To(BeEmpty())
+			})
+
+			It("Should drop the same data pointers when the compaction left the copy "+
+				"of the file from before it", func() {
+				root.write("2/1.domain_temp", []byte{1, 2, 3, 4, 5, 6, 7, 8})
+				s, _ := read()
+				Expect(pointersOf(s.Channels[1], 0)).To(HaveExactElements(
+					ptr(10, 20, 1, 0, 0, 2, 2),
+				))
+				Expect(warned(compacted)).To(HaveLen(2))
+			})
 		})
 
 		It("Should drop a pointer that names data file 0, and read no file as its "+
