@@ -986,8 +986,8 @@ var _ = Describe("Service", func() {
 							Stores: []config.Store{reconciling},
 						},
 					))
+					//nolint:ginkgohelper // Normalize calls it, not a spec.
 					reconcile = func(context.Context, gorp.Tx, *arctask.Config) error {
-						GinkgoHelper()
 						Fail("ran the reconcile hook outside Normalize")
 						return nil
 					}
@@ -1017,8 +1017,8 @@ var _ = Describe("Service", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			upgrade = func(*arctask.Config) {}
+			//nolint:ginkgohelper // Decode calls it, not a spec.
 			reconcile = func(context.Context, gorp.Tx, *arctask.Config) error {
-				GinkgoHelper()
 				Fail("ran the reconcile hook in Decode")
 				return nil
 			}

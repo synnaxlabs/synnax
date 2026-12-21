@@ -264,12 +264,12 @@ func (h *subscribeHook) Provides(b byte) bool {
 	return b == mochi.OnSubscribed || b == mochi.OnRetainPublished
 }
 
+//nolint:ginkgohelper // The mochi broker calls it, not a spec.
 func (h *subscribeHook) OnSubscribed(
 	cl *mochi.Client,
 	pk packets.Packet,
 	codes []byte,
 ) {
-	GinkgoHelper()
 	defer GinkgoRecover()
 	b := h.broker
 	if early := b.early.Load(); early != nil {

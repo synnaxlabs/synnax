@@ -29,8 +29,8 @@ var _ = Describe("Repair", func() {
 	var dir string
 	BeforeEach(func() { dir = GinkgoT().TempDir() })
 	yes := func(cesium.Report) bool { return true }
+	//nolint:ginkgohelper // storage.Repair calls it, not a spec.
 	noConfirm := func(cesium.Report) bool {
-		GinkgoHelper()
 		Fail("confirm called")
 		return false
 	}
