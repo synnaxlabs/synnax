@@ -602,6 +602,26 @@ var _ = Describe("Text", func() {
 			Entry("a typed variable", `r i64 khz := 2`, "r", 500*telem.Microsecond),
 		)
 
+		DescribeTable(
+			"Should give the period of an interval the period of a rate parameter",
+			func(ctx SpecContext, argument string, expected telem.TimeSpan) {
+				source := "import time\nv := 10hz\n" +
+					"stage s(r i64 hz) {\n" +
+					"count_ch -> time.interval(period=r) -> flag_ch\n}\n" +
+					"inline s(r=" + argument + ")"
+				inter, diagnostics := analyzeText(ctx, source)
+				Expect(diagnostics).To(HaveNoDiagnostics())
+				period := MustBeOk(
+					findNodeByKey(inter.Nodes, "time.interval_0").Inputs.Get("period"),
+				)
+				Expect(period.Type).To(Equal(types.TimeSpan()))
+				Expect(period.Value).To(Equal(expected))
+			},
+			Entry("a literal", "10hz", 100*telem.Millisecond),
+			Entry("a literal in kilohertz", "1khz", telem.Millisecond),
+			Entry("a variable", "v", 100*telem.Millisecond),
+		)
+
 		DescribeTable("Should reject a rate as an argument of another function",
 			func(ctx SpecContext, source, message string) {
 				_, diagnostics := analyzeText(ctx, source)

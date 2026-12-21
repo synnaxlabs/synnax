@@ -3811,7 +3811,7 @@ func (p *inputParser) convertArgument(
 	// A value that is not finite is text, the same in each unit.
 	_, nonFinite := value.(string)
 	if value == nil || nonFinite ||
-		!types.UnitsConvertible(sym.Type.Unit, paramType.Unit) {
+		!types.WriteConverts(sym.Type.Unit, paramType.Unit) {
 		return value, true
 	}
 	parsed, err := literal.Convert(
