@@ -119,10 +119,11 @@ std::vector<double> doubles(const nlohmann::json &j) {
 }
 }
 
-/// @brief runs each hold vector that the Go join and Pluto share, live: one arrival
-/// for every push, and next at y's last stamp. A live join judges an input's last
-/// sample by arrival, so the spec checks only the stamps of y at or before x's last
-/// stamp, where an input always has a later sample and live and history agree.
+/// @brief it should hold each vector that the Go join and Pluto share, live as in
+/// history: one arrival for every push, and next at y's last stamp. A live join judges
+/// an input's last sample by arrival, so the spec checks only the stamps of y at or
+/// before x's last stamp, where an input always has a later sample and live and history
+/// agree.
 TEST(JoinConformance, HoldsEachVectorLiveAsInHistory) {
     std::ifstream file("x/testdata/hold/vectors.json");
     ASSERT_TRUE(file.is_open());
@@ -168,10 +169,11 @@ TEST(JoinConformance, HoldsEachVectorLiveAsInHistory) {
     EXPECT_GE(checked, 18U);
 }
 
-/// @brief two 1 kHz inputs in frames of 40 samples. The other input's last frame
-/// arrives at 180 ms, and its frames come 40 ms apart, so it holds for up to 120 ms
-/// after that: the primary frames that arrive at 200 ms to 280 ms hold, and those at
-/// 320 ms and 360 ms drop. Frame 0 has no other input.
+/// @brief it should hold an input that stops for three frame gaps, then drop it. Two
+/// 1 kHz inputs in frames of 40 samples. The other input's last frame arrives at
+/// 180 ms, and its frames come 40 ms apart, so it holds for up to 120 ms after that:
+/// the primary frames that arrive at 200 ms to 280 ms hold, and those at 320 ms and
+/// 360 ms drop. Frame 0 has no other input.
 TEST(Join, HoldsAnInputThatStopsForThreeFrameGapsThenDrops) {
     constexpr size_t frame = 40;
     constexpr size_t frames = 9;
@@ -203,9 +205,9 @@ TEST(Join, HoldsAnInputThatStopsForThreeFrameGapsThenDrops) {
     EXPECT_EQ(dropped, (std::vector<size_t>{frame, 0, 0, 0, 0, 0, 0, frame, frame}));
 }
 
-/// @brief two 1 kHz inputs on two clocks in frames of 40. Only frame 0, before the
-/// other input's first frame, drops: at frame 1 the other input has no frame gap yet,
-/// so its window comes from the primary's frame gaps.
+/// @brief it should drop only the primary frame before the other input's first frame.
+/// Two 1 kHz inputs on two clocks in frames of 40. At frame 1 the other input has no
+/// frame gap yet, so its window comes from the primary's frame gaps.
 TEST(Join, DropsOnlyThePrimaryFrameBeforeTheOtherInputsFirstFrame) {
     constexpr size_t frame = 40;
     constexpr size_t frames = 10;
@@ -236,10 +238,11 @@ TEST(Join, DropsOnlyThePrimaryFrameBeforeTheOtherInputsFirstFrame) {
     EXPECT_EQ(dropped, (std::vector<size_t>{frame, 0, 0, 0, 0, 0, 0, 0, 0, 0}));
 }
 
-/// @brief the input's stamps lag the primary's by a fixed span while its frames
-/// arrive. Only the first primary frame, before the input's first, drops.
+/// @brief the span in seconds that the input's stamps lag the primary's.
 class JoinLag : public ::testing::TestWithParam<double> {};
 
+/// @brief it should hold an input whose stamps lag the primary's by a fixed span while
+/// its frames arrive. Only the first primary frame, before the input's first, drops.
 TEST_P(JoinLag, HoldsAnInputWhoseStampsLagThePrimarysWhileItsFramesArrive) {
     const auto lag = GetParam();
     Clock clock;
@@ -268,6 +271,7 @@ TEST_P(JoinLag, HoldsAnInputWhoseStampsLagThePrimarysWhileItsFramesArrive) {
 
 INSTANTIATE_TEST_SUITE_P(Lags, JoinLag, ::testing::Values(0.2, 1.0));
 
+/// @brief it should hold a loaded sample within one hold limit of its own stamp.
 TEST(Join, HoldsALoadedSampleWithinOneHoldLimitOfItsOwnStamp) {
     Clock clock;
     auto j = live(clock, 2);
@@ -285,8 +289,8 @@ TEST(Join, HoldsALoadedSampleWithinOneHoldLimitOfItsOwnStamp) {
     EXPECT_EQ(got[0].values[1], 16);
 }
 
-/// @brief the Driver loads stored samples when its read lands, which can come after
-/// next ran with no push of that input.
+/// @brief it should load an input after next ran with no push of it, as the Driver
+/// loads stored samples when its read lands.
 TEST(Join, LoadsAnInputAfterNextRanWithNoPushOfIt) {
     Clock clock;
     auto j = live(clock, 2);
@@ -308,6 +312,7 @@ TEST(Join, LoadsAnInputAfterNextRanWithNoPushOfIt) {
     EXPECT_EQ(got[0].values, (std::vector<double>{2, 18}));
 }
 
+/// @brief it should refuse a load of an input after its first push.
 TEST(Join, RefusesALoadAfterTheInputsFirstPush) {
     Clock clock;
     auto j = live(clock, 2);
@@ -317,12 +322,15 @@ TEST(Join, RefusesALoadAfterTheInputsFirstPush) {
     ASSERT_OCCURRED_AS(j->load(1, values({2}), stamps(0, {9})), x::errors::VALIDATION);
 }
 
+/// @brief it should refuse a load of an arrival-timed input.
 TEST(Join, RefusesALoadOfAnArrivalTimedInput) {
     Clock clock;
     auto j = live(clock, 2, {false, true});
     ASSERT_OCCURRED_AS(j->load(1, values({2}), stamps(0, {9})), x::errors::VALIDATION);
 }
 
+/// @brief it should not count the loaded samples as a frame when it judges whether
+/// the join settled.
 TEST(Join, CountsNoLoadedSamplesAsAFrameWhenItSettles) {
     Clock clock;
     auto j = live(clock, 2);
@@ -344,6 +352,8 @@ TEST(Join, CountsNoLoadedSamplesAsAFrameWhenItSettles) {
     EXPECT_TRUE(out.settled);
 }
 
+/// @brief it should skip each pushed stamp that does not follow the input's last
+/// stamp.
 TEST(Join, SkipsEachPushedStampThatDoesNotFollowTheInputsLast) {
     Clock clock;
     auto j = live(clock, 2);
@@ -360,6 +370,8 @@ TEST(Join, SkipsEachPushedStampThatDoesNotFollowTheInputsLast) {
     EXPECT_EQ(got[3].values[1], 40);
 }
 
+/// @brief it should refuse a load whose stamps do not rise, and accept a later valid
+/// load.
 TEST(Join, RefusesALoadWhoseStampsDoNotRise) {
     Clock clock;
     auto j = live(clock, 2);
@@ -377,6 +389,7 @@ struct InvalidPush {
     x::telem::Series time;
 };
 
+/// @brief it should refuse each push that the doc of push names as invalid.
 TEST(Join, RefusesEachPushThatPushDocumentsAsInvalid) {
     auto stepped = stamps(0, {1});
     stepped.alignment_multiple = 2;
@@ -401,6 +414,8 @@ TEST(Join, RefusesEachPushThatPushDocumentsAsInvalid) {
     }
 }
 
+/// @brief it should refuse a config with an arrival-timed primary, an input of an
+/// unknown density, a primary that is not an input, or no clock.
 TEST(Join, RefusesAnArrivalTimedPrimaryAndAnUnknownDensity) {
     Clock clock;
     ASSERT_OCCURRED_AS_P(
@@ -433,8 +448,9 @@ TEST(Join, RefusesAnArrivalTimedPrimaryAndAnUnknownDensity) {
     );
 }
 
-/// @brief the input sends 10 samples 100 ms apart in a frame each second, so its hold
-/// limit is 300 ms and its window 3 s. It stops after its frame at 9 s, and the
+/// @brief it should give the arrival window of an input judged by arrival. The input
+/// sends 10 samples 100 ms apart in a frame each second, so its hold limit is 300 ms
+/// and its window 3 s. It stops after its frame at 9 s, and the
 /// primary's stamp at 13 s arrives 4 s after the input's last frame.
 TEST(Join, GivesTheArrivalWindowOfAnInputJudgedByArrival) {
     Clock clock;
@@ -460,8 +476,9 @@ TEST(Join, GivesTheArrivalWindowOfAnInputJudgedByArrival) {
     EXPECT_TRUE(out.settled);
 }
 
-/// @brief the input arrives each second until 4 s, so its window is 3 s, and the
-/// primary's frame at 8 s comes 4 s after its last.
+/// @brief it should give the arrival window of an arrival-timed input. The input
+/// arrives each second until 4 s, so its window is 3 s, and the primary's frame at 8 s
+/// comes 4 s after its last.
 TEST(Join, GivesTheArrivalWindowOfAnArrivalTimedInput) {
     Clock clock;
     auto j = live(clock, 2, {false, true});
@@ -482,6 +499,7 @@ TEST(Join, GivesTheArrivalWindowOfAnArrivalTimedInput) {
     EXPECT_EQ(out.stale[0].limit, 3 * x::telem::SECOND);
 }
 
+/// @brief it should hold the newest sample of an arrival-timed input for each stamp.
 TEST(Join, HoldsTheNewestSampleOfAnArrivalTimedInput) {
     Clock clock;
     auto j = live(clock, 2, {false, true});
@@ -497,8 +515,9 @@ TEST(Join, HoldsTheNewestSampleOfAnArrivalTimedInput) {
     EXPECT_EQ(got[1].values, (std::vector<double>{8, 3}));
 }
 
-/// @brief the input's intervals are 1 s, so its limit is 3 s: 16 s and 18 s hold the
-/// sample at 16 s, and 20 s drops.
+/// @brief it should name an input past its hold limit with the limit. The input's
+/// intervals are 1 s, so its limit is 3 s: 16 s and 18 s hold the sample at 16 s, and
+/// 20 s drops.
 TEST(Join, NamesAnInputPastItsHoldLimitWithTheLimit) {
     Clock clock;
     auto j = live(clock, 2);
@@ -515,6 +534,7 @@ TEST(Join, NamesAnInputPastItsHoldLimitWithTheLimit) {
     EXPECT_EQ(out.stale[0].limit, 3 * x::telem::SECOND);
 }
 
+/// @brief it should name each stale input once, in input order.
 TEST(Join, NamesEachStaleInputOnceInInputOrder) {
     Clock clock;
     auto j = live(clock, 3);
@@ -534,6 +554,7 @@ TEST(Join, NamesEachStaleInputOnceInInputOrder) {
     EXPECT_EQ(out.stale[1].limit, x::telem::TimeSpan(0));
 }
 
+/// @brief it should start a new run at a gap in the primary's alignments.
 TEST(Join, StartsANewRunAtAGapInThePrimarysAlignments) {
     Clock clock;
     auto j = live(clock, 2);
@@ -550,7 +571,7 @@ TEST(Join, StartsANewRunAtAGapInThePrimarysAlignments) {
     EXPECT_EQ(out.runs[1].time_range.end.nanoseconds(), secs(4) + 1);
 }
 
-/// @brief a variable-density input joins with its length prefix kept.
+/// @brief it should join a variable-density input with its length prefix kept.
 TEST(Join, JoinsAVariableDensityInput) {
     Clock clock;
     Config cfg{

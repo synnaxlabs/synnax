@@ -168,6 +168,7 @@ struct Counts {
 };
 }
 
+/// @brief it should return not found for a node of another type.
 TEST(JoinModule, ReturnsNotFoundForAnotherType) {
     Program setup;
     auto ir_node = setup.ir.nodes[2];
@@ -185,6 +186,7 @@ TEST(JoinModule, ReturnsNotFoundForAnotherType) {
     );
 }
 
+/// @brief it should create a join node through a multi factory.
 TEST(JoinModule, CreatesAJoinThroughAMultiFactory) {
     Program setup;
     runtime::node::MultiFactory multi(
@@ -202,6 +204,7 @@ TEST(JoinModule, CreatesAJoinThroughAMultiFactory) {
     ASSERT_NE(node, nullptr);
 }
 
+/// @brief it should refuse a join whose primary is arrival-timed.
 TEST(JoinModule, RefusesAJoinWithAnArrivalTimedPrimary) {
     Program setup;
     auto ir_node = setup.ir.nodes[2];
@@ -220,8 +223,8 @@ TEST(JoinModule, RefusesAJoinWithAnArrivalTimedPrimary) {
     );
 }
 
-/// @brief the outputs take the primary's stamps, alignment, and clock, and each input
-/// holds its sample at or before each stamp.
+/// @brief it should emit the joined samples with the primary's stamps, alignment, and
+/// clock, and each input should hold its sample at or before each stamp.
 TEST(JoinNode, EmitsTheJoinedSamplesWithThePrimarysStampsAndClock) {
     Program setup;
     auto node = setup.create(setup.config());
@@ -246,8 +249,9 @@ TEST(JoinNode, EmitsTheJoinedSamplesWithThePrimarysStampsAndClock) {
     EXPECT_EQ(out_1->time_range.end.nanoseconds(), secs(2) + 1);
 }
 
-/// @brief input 1 has no sample within its hold limit of 25 s, so the stamp there drops
-/// and the primary's stamps split into two runs in one pass. The node emits the first,
+/// @brief it should emit one run per pass and wake itself while runs remain. Input 1
+/// has no sample within its hold limit of 25 s, so the stamp there drops and the
+/// primary's stamps split into two runs in one pass. The node emits the first,
 /// wakes itself, and emits the second on its next pass with no new input.
 TEST(JoinNode, EmitsOneRunPerPassAndWakesItselfWhileRunsRemain) {
     Program setup;
@@ -273,6 +277,7 @@ TEST(JoinNode, EmitsOneRunPerPassAndWakesItselfWhileRunsRemain) {
     EXPECT_EQ(counts.changed, 4U);
 }
 
+/// @brief it should hold the newest sample of an arrival-timed input.
 TEST(JoinNode, HoldsTheNewestSampleOfAnArrivalTimedInput) {
     Program setup(true);
     auto node = setup.create(setup.config());
@@ -284,8 +289,8 @@ TEST(JoinNode, HoldsTheNewestSampleOfAnArrivalTimedInput) {
     EXPECT_EQ(setup.output(1)->values<double>(), (std::vector<double>{20, 20}));
 }
 
-/// @brief the stale hook hears of an input only once the primary settles, and of each
-/// input once.
+/// @brief it should report a stale input to the stale hook only once the join settles,
+/// and each input once.
 TEST(JoinNode, ReportsStaleInputsOnlyAfterTheJoinSettles) {
     Program setup;
     std::vector<Stale> heard;
@@ -314,8 +319,8 @@ TEST(JoinNode, ReportsStaleInputsOnlyAfterTheJoinSettles) {
     EXPECT_EQ(heard[0].limit, x::telem::TimeSpan(0));
 }
 
-/// @brief the node starts the read of stored samples at its first pass, for each input
-/// other than the primary with a clock, and loads them once the read lands.
+/// @brief it should start the read of stored samples at its first pass, for each input
+/// other than the primary with a clock, and load them once the read lands.
 TEST(JoinNode, LoadsStoredSamplesOnceTheReadLands) {
     Program setup;
     std::vector<std::vector<size_t>> asked;
@@ -357,8 +362,8 @@ TEST(JoinNode, LoadsStoredSamplesOnceTheReadLands) {
     EXPECT_TRUE(counts.errors.empty());
 }
 
-/// @brief an input pushed before the read lands keeps its live samples, and a failed
-/// read reaches the failed hook.
+/// @brief it should keep the live samples of an input pushed before the read lands,
+/// and send nothing to the failed hook.
 TEST(JoinNode, KeepsLiveSamplesOfAnInputPushedBeforeTheReadLands) {
     Program setup;
     std::promise<std::vector<Stored>> promise;
@@ -389,6 +394,7 @@ TEST(JoinNode, KeepsLiveSamplesOfAnInputPushedBeforeTheReadLands) {
     EXPECT_TRUE(failed.empty());
 }
 
+/// @brief it should give the input of a failed read to the failed hook.
 TEST(JoinNode, GivesAFailedReadToTheFailedHook) {
     Program setup;
     std::promise<std::vector<Stored>> promise;
