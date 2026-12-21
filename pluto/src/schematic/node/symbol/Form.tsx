@@ -9,7 +9,12 @@
 
 import "@/schematic/node/symbol/Form.css";
 
-import { type channel, query, type schematic } from "@synnaxlabs/client";
+import {
+  type channel,
+  type enumeration,
+  query,
+  type schematic,
+} from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Form as Base } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -114,6 +119,8 @@ const DefaultEntry = ({
   );
 };
 
+const EXACT: schematic.symbol.Matcher = { type: "exact" };
+
 interface EnumerationFieldsProps extends NodeForm.BindingProps {
   state: schematic.symbol.EnumerationState;
   /** A command writes the state, so the state reads exact values. */
@@ -140,6 +147,21 @@ const EnumerationFields = ({
   const setDefault = (next: number): void => onChange({ default: next });
   const client = Synnax.use();
   const { name } = Label.useNamed();
+  // A within match reads each value as 0 or 1, so an enumeration with other values
+  // would show the name of entry 0 for them. A pick of one stores an exact match once,
+  // as does a pick whose entries are not cached.
+  const pick = (next?: enumeration.Key): void => {
+    const picked =
+      next == null ? undefined : client?.enumerations.watch({ key: next }).getCached();
+    const binary =
+      query.isLive(picked) &&
+      picked.entries.every(({ value: v }) => v === 0 || v === 1);
+    onChange(
+      next == null || match.type !== "within" || binary
+        ? { enumeration: next }
+        : { enumeration: next, match: EXACT },
+    );
+  };
   // A new enumeration starts as a copy of the one that the state shows.
   const draft = (): Enumeration.CreatePromptParams => {
     const cached =
@@ -157,7 +179,7 @@ const EnumerationFields = ({
         <Enumeration.Picker
           value={binding.enumeration}
           inherited={state.enumeration}
-          onChange={(next) => onChange({ enumeration: next })}
+          onChange={pick}
           draft={draft}
         />
       </Input.Item>
