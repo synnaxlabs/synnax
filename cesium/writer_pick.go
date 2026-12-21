@@ -267,14 +267,14 @@ func (db *DB) anyRecorded(keys ...ChannelKey) bool {
 	return slices.ContainsFunc(keys, db.mu.recorded.Contains)
 }
 
-// hiddenClock reports whether key is a clock that SetRecordedClocks did not name: a key
-// that an open picked for a group with no index, which holds the stamps of other keys.
-// Before the first call of SetRecordedClocks, no key is a hidden clock. The caller
-// holds db.mu.
-func (db *DB) hiddenClock(key ChannelKey) bool {
+// mayHideClock reports whether key is a hidden clock when isClock also reports it. A
+// hidden clock is a clock that SetRecordedClocks did not name: a key that an open
+// picked for a group with no index, which holds the stamps of other keys. Before the
+// first call of SetRecordedClocks, no key is a hidden clock. The caller holds db.mu,
+// and asks isClock, which can read a part, after db.mu is free.
+func (db *DB) mayHideClock(key ChannelKey) bool {
 	return db.mu.recorded != nil && !db.mu.recorded.Contains(key) &&
-		!db.mu.deleting.Contains(key) && !db.mu.skippedDirs.Contains(key) &&
-		db.engine.isClock(key)
+		!db.mu.deleting.Contains(key) && !db.mu.skippedDirs.Contains(key)
 }
 
 // makeKeyDir makes the directory of key, which has no segment and no part, and syncs
@@ -335,4 +335,16 @@ func (e *engine) isClock(key ChannelKey) bool {
 		return true
 	}
 	return clock
+}
+
+// clocksAmong returns the keys of keys for which isClock reports true. The caller does
+// not hold db.mu.
+func (e *engine) clocksAmong(keys []ChannelKey) set.Set[ChannelKey] {
+	clocks := set.New[ChannelKey]()
+	for _, key := range keys {
+		if e.isClock(key) {
+			clocks.Add(key)
+		}
+	}
+	return clocks
 }
