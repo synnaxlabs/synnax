@@ -139,7 +139,7 @@ void send_to(
     auto request = message_of(ic, ep.request.value().message);
     request.key = x::uuid::create();
     request.http.value().path = path;
-    ep.request->message = request.key;
+    ep.request.value().message = request.key;
     ic.messages.push_back(std::move(request));
 }
 

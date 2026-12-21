@@ -557,7 +557,7 @@ std::pair<Writers, x::errors::Error> build_writers(
             resources.channels,
             resources.enumerations
         );
-        if (err) return {Writers(), err.wrap(endpoint_name(*msg->http))};
+        if (err) return {Writers(), err.wrap(endpoint_name(msg->http.value()))};
         built.writers.push_back(std::move(writer));
         built.requests.push_back(std::move(req.config));
     }

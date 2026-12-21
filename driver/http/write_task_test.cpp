@@ -143,11 +143,11 @@ void bind(
     p.key = x::uuid::create();
     p.name = name;
     p.location = location;
-    c.ic.messages[0].http->parameters.push_back(p);
+    c.ic.messages[0].http.value().parameters.push_back(p);
     synnax::icd::ValueWriteBinding b;
     b.field = p.key;
     b.value = synnax::icd::StringWriteValue{.value = value};
-    c.endpoint.message->bindings.emplace_back(b);
+    c.endpoint.message.value().bindings.emplace_back(b);
 }
 
 /// @brief retries that never come due within a test.
@@ -1090,7 +1090,7 @@ TEST(HTTPWriteTask, EndpointQueryParams) {
 
     auto ep = endpoint("POST", "/api/control", 1);
     bind(ep, "key", synnax::icd::HTTP_PARAMETER_LOCATION_QUERY, "abc");
-    ep.ic.messages[0].http->parameters.push_back({
+    ep.ic.messages[0].http.value().parameters.push_back({
         .key = x::uuid::create(),
         .name = "verbose",
         .location = synnax::icd::HTTP_PARAMETER_LOCATION_QUERY,
@@ -2158,7 +2158,7 @@ TEST(HTTPWriteTask, IdempotentPOSTIsResent) {
     testutil::Server server(control_server({.status_code = 500}));
     ASSERT_NIL(server.start());
     auto ep = endpoint("POST", "/api/control", 1);
-    ep.ic.messages[0].http->idempotent = true;
+    ep.ic.messages[0].http.value().idempotent = true;
     auto cfg = write_config({ep});
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
@@ -2184,7 +2184,7 @@ TEST(HTTPWriteTask, IdempotentPOSTFollowsMovedEndpoint) {
     );
     ASSERT_NIL(server.start());
     auto ep = endpoint("POST", "/old", 1);
-    ep.ic.messages[0].http->idempotent = true;
+    ep.ic.messages[0].http.value().idempotent = true;
     auto cfg = write_config({ep});
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
@@ -2247,7 +2247,7 @@ TEST(HTTPWriteTask, IdempotentEndpoints) {
 /// it idempotent as its message says, and skip a disabled endpoint.
 TEST(HTTPWriteTask, BuildWritersTakesRequestOfMessage) {
     auto marked = endpoint("POST", "/marked/{id}", 1);
-    marked.ic.messages[0].http->idempotent = true;
+    marked.ic.messages[0].http.value().idempotent = true;
     bind(marked, "id", synnax::icd::HTTP_PARAMETER_LOCATION_PATH, "pump");
     auto disabled = endpoint("PUT", "/disabled", 2);
     disabled.endpoint.disabled = true;
@@ -2633,7 +2633,7 @@ TEST(HTTPWriteTask, BuildWritersRejectsMissingICD) {
 /// @brief it should reject an endpoint whose ICD does not have its message.
 TEST(HTTPWriteTask, BuildWritersRejectsMissingMessage) {
     auto c = endpoint("POST", "/a", 1);
-    c.endpoint.message->message = x::uuid::create();
+    c.endpoint.message.value().message = x::uuid::create();
     const auto err = build_writers(driver::icd::Resources{.icds = {c.ic}}, {c.endpoint})
                          .second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
@@ -2646,7 +2646,7 @@ TEST(HTTPWriteTask, BuildWritersRejectsMessageThatRequestRefuses) {
     auto no_request = endpoint("POST", "/a", 1);
     no_request.ic.messages[0].http.reset();
     auto open = endpoint("POST", "/a/{id}", 1);
-    open.ic.messages[0].http->parameters.push_back(
+    open.ic.messages[0].http.value().parameters.push_back(
         {.key = x::uuid::create(),
          .name = "id",
          .location = synnax::icd::HTTP_PARAMETER_LOCATION_PATH}

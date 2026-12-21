@@ -110,10 +110,13 @@ std::pair<MessageRequest, x::errors::Error> request_config(
         const auto &location = p.location;
         if (p.name.empty())
             return refuse(name, "a " + location + " parameter has no name");
-        const auto value = values.find(p.key);
-        if (value == values.end() && !p.default_.has_value())
+        std::string v;
+        if (const auto value = values.find(p.key); value != values.end())
+            v = value->second;
+        else if (p.default_.has_value())
+            v = *p.default_;
+        else
             return refuse(name, "parameter " + p.name + " needs a value");
-        const auto &v = value != values.end() ? value->second : *p.default_;
         std::map<std::string, std::string> *into = nullptr;
         if (location == synnax::icd::HTTP_PARAMETER_LOCATION_HEADER)
             into = &cfg.headers;

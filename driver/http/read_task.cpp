@@ -55,7 +55,7 @@ std::pair<ReadRequest, x::errors::Error> read_request(
     out.config.idempotent = true;
     if (out.config.request_content_type.empty())
         return {std::move(out), x::errors::NIL};
-    const auto name = endpoint_name(*msg.http);
+    const auto name = endpoint_name(msg.http.value());
     auto [body, body_err] = driver::icd::Request::create(
         synnax::icd::WriteMessage{
             .message = msg.key,
@@ -149,7 +149,7 @@ std::pair<Endpoints, x::errors::Error> build_endpoints(
             resources.enumerations
         );
         if (req_err) return {Endpoints{}, req_err};
-        const auto name = endpoint_name(*msg->http);
+        const auto name = endpoint_name(msg->http.value());
         if (ep.messages.empty())
             return refuse(
                 name + " reads no messages. Open the task and pick a message for it."

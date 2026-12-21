@@ -69,7 +69,7 @@ text(const synnax::icd::FieldKey &field, const std::string &value) {
 /// @returns the error of the request of msg with bindings.
 x::errors::Error refusal(
     const synnax::icd::Message &msg,
-    std::vector<synnax::icd::WriteBinding> b = {}
+    const std::vector<synnax::icd::WriteBinding> &b = {}
 ) {
     const auto err = request_config(msg, b).second;
     EXPECT_TRUE(err.matches(driver::errors::CONFIGURATION_ERROR)) << err;
@@ -248,7 +248,7 @@ TEST(BodyExcerptTest, CutsAtCharacterBoundary) {
 /// of the message.
 TEST(RequestConfigTest, TakesMethodPathAndIdempotent) {
     auto msg = message("PUT", "/api/control");
-    msg.http->idempotent = true;
+    msg.http.value().idempotent = true;
     const auto req = ASSERT_NIL_P(request_config(msg, {}));
     EXPECT_EQ(req.config.method, Method::PUT);
     EXPECT_EQ(req.config.path, "/api/control");

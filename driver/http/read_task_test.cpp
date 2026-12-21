@@ -2180,7 +2180,7 @@ TEST(HTTPReadTask, BuildEndpointsRejectsMissingICD) {
 /// @brief it should reject an endpoint whose ICD does not have its request message.
 TEST(HTTPReadTask, BuildEndpointsRejectsMissingRequest) {
     auto ep = local_endpoint("/a");
-    ep.endpoint.request->message = x::uuid::create();
+    ep.endpoint.request.value().message = x::uuid::create();
     const auto err = build_endpoints(resources_of(ep), {ep.endpoint}).second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     EXPECT_EQ(err.data(), "The ICD Plant does not have the request of an endpoint");

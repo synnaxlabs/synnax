@@ -780,7 +780,7 @@ TEST(HTTPScanTask, SampleMissingServer) {
 /// problem.
 TEST(HTTPScanTask, SampleInvalidRequest) {
     auto msg = draft_message("GET", "/data/{id}");
-    msg.http->parameters.push_back(
+    msg.http.value().parameters.push_back(
         {.key = x::uuid::create(),
          .name = "id",
          .location = synnax::icd::HTTP_PARAMETER_LOCATION_PATH}
@@ -816,7 +816,7 @@ TEST(HTTPScanTask, SampleSendsDraftMessage) {
     );
     auto msg = draft_message("POST", "/devices/{id}/data");
     const auto id = x::uuid::create();
-    msg.http->parameters.push_back(
+    msg.http.value().parameters.push_back(
         {.key = id, .name = "id", .location = synnax::icd::HTTP_PARAMETER_LOCATION_PATH}
     );
     synnax::icd::StringJSONField query;
