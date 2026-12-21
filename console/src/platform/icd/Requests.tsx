@@ -239,7 +239,9 @@ const RequestRow = ({
               </Select.Item>
             ))}
           </Select.Simple>
-          {message != null && <OpenInEditor icdKey={icdKey} message={message.key} />}
+          {message != null && (
+            <OpenInEditor icdKey={icdKey} message={message.key} iconOnly />
+          )}
           {(message == null || typed != null) && (
             <FormattedInput<icd.Payload>
               label={`${label} bytes`}
