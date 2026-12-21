@@ -69,6 +69,15 @@ const kill = (e: Element, off: number): boolean => {
 const hasRight = (e: Element, off: number): boolean =>
   off < e.chars.length - 1 || e.right.length > 0;
 
+/** successor returns the id of the character after offset off in document order, live
+ * or deleted. It requires hasRight(e, off). */
+const successor = (e: Element, off: number): ID => {
+  if (off < e.chars.length - 1) return charID(e, off + 1);
+  let c = e.right[0]!;
+  while (c.left.length > 0) c = c.left[0]!;
+  return c.id;
+};
+
 const sortedInsert = (children: Element[], e: Element): void => {
   // partitionPoint only probes indexes below children.length.
   const at = array.partitionPoint(
@@ -322,14 +331,13 @@ export class Text {
       const at = this.charAt(index - 1) ?? this.charAt(this.live - 1);
       if (at != null) [left, leftOff] = at;
     }
-    const rightAt = this.charAt(index);
-    const rightID = rightAt != null ? charID(rightAt[0], rightAt[1]) : null;
+    const haveRight = index >= 0 && index < this.live;
     const ops: Insert[] = [];
     for (const ch of chars) {
       let origin: ID;
       let side: location.X;
-      if (rightID != null && hasRight(left, leftOff)) {
-        origin = rightID;
+      if (haveRight && hasRight(left, leftOff)) {
+        origin = successor(left, leftOff);
         side = "left";
       } else {
         origin = left === this.root ? ROOT_ID : charID(left, leftOff);

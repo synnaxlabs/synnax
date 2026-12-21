@@ -412,6 +412,19 @@ func hasRight(e *element, off int) bool {
 	return len(e.right) > 0
 }
 
+// successor returns the id of the character after offset off in document order, live or
+// deleted. It requires hasRight(e, off).
+func successor(e *element, off int) ID {
+	if off < len(e.chars)-1 {
+		return e.charID(off + 1)
+	}
+	c := e.right[0]
+	for len(c.left) > 0 {
+		c = c.left[0]
+	}
+	return c.id
+}
+
 // Insert inserts text at the given live index and returns the operations that describe
 // the edit. The operations are applied to this document before they are returned, and
 // must be broadcast to other replicas for them to converge. index is measured in code
@@ -429,18 +442,14 @@ func (t *Text) Insert(index int, text string) []Insert {
 			left, leftOff = e, off
 		}
 	}
-	var rightID ID
-	haveRight := false
-	if e, off, ok := t.charAt(index); ok {
-		rightID, haveRight = e.charID(off), true
-	}
+	haveRight := index >= 0 && index < t.live
 	ops := make([]Insert, 0, len(runes))
 	for _, r := range runes {
 		var origin ID
 		var side spatial.XLocation
 		switch {
 		case haveRight && hasRight(left, leftOff):
-			origin, side = rightID, spatial.XLocationLeft
+			origin, side = successor(left, leftOff), spatial.XLocationLeft
 		case left == t.root:
 			origin, side = ID{}, spatial.XLocationRight
 		default:

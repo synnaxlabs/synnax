@@ -275,7 +275,11 @@ func (t *refText) Insert(index int, text string) []crdt.Insert {
 		var origin crdt.ID
 		var side spatial.XLocation
 		if right != nil && len(left.right) > 0 {
-			origin, side = right.id, spatial.XLocationLeft
+			next := left.right[0]
+			for len(next.left) > 0 {
+				next = next.left[0]
+			}
+			origin, side = next.id, spatial.XLocationLeft
 		} else {
 			origin, side = left.id, spatial.XLocationRight
 		}

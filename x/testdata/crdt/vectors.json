@@ -89,6 +89,20 @@
         { "type": "sync" }
       ],
       "expected": "acd"
+    },
+    {
+      "name": "insert after a deleted run left of the next character",
+      "replicas": 2,
+      "steps": [
+        { "type": "insert", "replica": 2, "index": 0, "text": "R" },
+        { "type": "insert", "replica": 2, "index": 0, "text": "L" },
+        { "type": "insert", "replica": 2, "index": 1, "text": "X" },
+        { "type": "delete", "replica": 2, "index": 1, "length": 1 },
+        { "type": "sync" },
+        { "type": "insert", "replica": 1, "index": 1, "text": "N" },
+        { "type": "sync" }
+      ],
+      "expected": "LNR"
     }
   ]
 }

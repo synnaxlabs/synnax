@@ -207,7 +207,9 @@ export class ReferenceText {
       let origin: ID;
       let side: location.X;
       if (right != null && left.right.length > 0) {
-        origin = right.id;
+        let next = left.right[0]!;
+        while (next.left.length > 0) next = next.left[0]!;
+        origin = next.id;
         side = "left";
       } else {
         origin = left.id;
