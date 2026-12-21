@@ -11,7 +11,8 @@ import "@/schematic/node/general/readout/readout.css";
 
 import { Component } from "@synnaxlabs/lyra/component";
 import { Text } from "@synnaxlabs/lyra/text";
-import { box, color, type location, text, xy } from "@synnaxlabs/x";
+import type { theme } from "@synnaxlabs/lyra/theme";
+import { color, type location, text } from "@synnaxlabs/x";
 import type {
   ComponentPropsWithRef,
   CSSProperties,
@@ -29,15 +30,12 @@ const FILL = CSS.variable("readout-fill");
 
 const heightOf = (level: text.Level): number => Component.HEIGHTS[size.BY_LEVEL[level]];
 
-/** The width of the clear border that a diagram puts around each node. */
-export const NODE_BORDER = 1;
+/** The width of the border of a readout. */
+const BORDER = 1;
 
-/** @returns where the canvas draws the number of a readout at position. */
-export const numberBox = (position: xy.XY, level: text.Level, width: number): box.Box =>
-  box.construct(xy.translateY(position, NODE_BORDER), {
-    width,
-    height: heightOf(level),
-  });
+/** @returns the radius of the corners of a readout's content, inside its border. */
+export const contentRadius = (t: theme.Theme): number =>
+  Math.round(t.sizes.border.radius.tiny * t.sizes.base) - BORDER;
 
 export interface BoxProps extends Omit<ComponentPropsWithRef<"div">, "color"> {
   level: text.Level;

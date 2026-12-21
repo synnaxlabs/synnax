@@ -86,7 +86,7 @@ const setup = async (initial: Config, { values, texts }: Data = {}) => {
   class TextProbe extends stringValue.StringValue {
     override afterUpdate(ctx: aether.Context): void {
       super.afterUpdate(ctx);
-      text = () => this.layout(LAYOUT)?.text;
+      text = () => this.layout(LAYOUT)?.text.text;
       textWidth = () => box.width(this.state.box);
     }
     override afterDelete(): void {

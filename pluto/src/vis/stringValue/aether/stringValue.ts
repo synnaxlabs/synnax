@@ -13,13 +13,13 @@ import { box, color, type destructor, type scale, text, xy } from "@synnaxlabs/x
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
 import { theming } from "@/theming/aether";
-import type { draw2d } from "@/vis/draw2d";
+import { draw2d } from "@/vis/draw2d";
 import { render } from "@/vis/render";
 import { staleness } from "@/vis/staleness/aether";
 
 export const stateZ = staleness.stateZ.extend({
-  // box is the region the text fills. The text starts at its left edge, centers on it
-  // vertically, and fades out where it would overflow.
+  // box is the region the text fills. The text starts at its left edge, centers its
+  // capitals on it vertically, and fades out where it would overflow.
   box: box.box,
   telem: telem.stringSourceSpecZ.default(telem.noopStringSourceSpec),
   level: text.levelZ.default("p"),
@@ -40,11 +40,9 @@ interface LayoutContext extends render.LayoutContext {
 
 interface Layout extends render.BoxedLayout {
   transform: scale.XY;
-  text: string;
-  position: xy.XY;
-  color: color.Color;
-  /** Set when the text is wider than its box, which then clips and fades it. */
-  overflow: { box: box.Box; fade: draw2d.TextFade } | null;
+  text: draw2d.TextProps;
+  /** Set when the text is wider than its box, which then clips it. */
+  clip: box.Box | null;
 }
 
 interface InternalState {
@@ -107,40 +105,31 @@ export class StringValue
     if (text.length === 0) return null;
     const width = box.width(b);
     const fits = renderCtx.text.dimensions(text, fontString).width <= width;
-    const position = xy.construct(box.left(b), box.center(b).y);
-    const drawn = renderCtx.text.box(text, fontString, position, {
-      baseline: "middle",
-    });
+    const props: draw2d.TextProps = {
+      text,
+      position: xy.construct(box.left(b), box.center(b).y),
+      font: fontString,
+      color: this.state.color ?? theme.colors.text,
+      align: "center",
+      fade: { width, length: FADE_REM * theme.sizes.base },
+    };
     return {
       // WebKit fills faded text up to two device pixels past its measured ink, so a
       // value that overflows claims the whole box that clips it.
-      box: viewportScale.box(fits ? drawn : b),
+      box: viewportScale.box(fits ? draw2d.textBox(renderCtx.text, props) : b),
       transform: viewportScale,
-      text,
-      position,
-      color: this.state.color ?? theme.colors.text,
-      overflow: fits
-        ? null
-        : { box: b, fade: { end: width, width: FADE_REM * theme.sizes.base } },
+      text: props,
+      clip: fits ? null : b,
     };
   }
 
   draw(layout: Layout | null): void {
     if (layout == null) return;
-    const { text, position, overflow } = layout;
     const canvas = this.internal.renderCtx.upper2d;
     canvas.setTransform(layout.transform);
-    canvas.font = this.internal.fontString;
-    canvas.textAlign = "left";
-    canvas.textBaseline = "middle";
-    canvas.fillStyle = color.hex(layout.color);
-    if (overflow == null) {
-      canvas.fillText(text, position.x, position.y);
-      return;
-    }
     // Color glyphs such as emoji ignore the fade, so the box clips them.
-    canvas.scissor(overflow.box);
-    canvas.fillText(text, position.x, position.y, { fade: overflow.fade });
+    if (layout.clip != null) canvas.scissor(layout.clip);
+    canvas.text(layout.text);
   }
 }
 

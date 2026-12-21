@@ -18,11 +18,8 @@ import { Options } from "@/schematic/node/common/options";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Telem } from "@/schematic/node/common/telem";
 import { Frame, type KindProps } from "@/schematic/node/general/readout/Frame";
-import { Primitive } from "@/schematic/node/general/readout/primitive";
 import { StateIndicator } from "@/vis/stateIndicator";
 import { Value } from "@/vis/value";
-
-const INSET = xy.construct(Primitive.NODE_BORDER);
 
 interface UnnamedProps {
   nodeKey: string;
@@ -41,9 +38,7 @@ const Unnamed = ({
   level,
   color,
 }: UnnamedProps): ReactElement => {
-  const { ref, box } = BasePrimitive.useCanvasBox<HTMLDivElement>(
-    xy.translate(position, INSET),
-  );
+  const { ref, box } = BasePrimitive.useCanvasBox<HTMLDivElement>(position);
   const { width } = Value.use({
     aetherKey: `${nodeKey}-unnamed`,
     level,

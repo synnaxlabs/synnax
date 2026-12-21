@@ -12,7 +12,8 @@ import "@/schematic/Schematic.css";
 
 import { schematic } from "@synnaxlabs/client";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
-import { color, type xy } from "@synnaxlabs/x";
+import { theme } from "@synnaxlabs/lyra/theme";
+import { box, color, type xy } from "@synnaxlabs/x";
 import {
   type InternalNode,
   type Node,
@@ -29,7 +30,9 @@ import { userEvent } from "vitest/browser";
 
 import { CSS } from "@/css";
 import { Grid } from "@/schematic/node/common/grid";
+import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Readout } from "@/schematic/node/general/readout";
+import { Primitive } from "@/schematic/node/general/readout/primitive";
 import { Diagram } from "@/vis/diagram";
 
 const LEFT = "1";
@@ -44,6 +47,9 @@ const TARGET_SIZE = 13;
 const TRANSPARENT = "rgba(0, 0, 0, 0)";
 const ZOOMS = [0.5, 0.75, 1, 1.5];
 const COLOR = color.construct("#00ff00");
+
+const LIGHT = theme.themeZ.parse(theme.SYNNAX_LIGHT);
+const CONTENT = `.react-flow__node[data-id="a"] .${CSS.BE("readout", "content")}`;
 
 type Store = ReturnType<typeof useReactFlowStoreApi>;
 type ReadoutNode = Node<{ units: string }, "custom">;
@@ -268,5 +274,106 @@ describe("Readout connection points", () => {
     await rezoom(1.5);
     expect(anchor(store, "a", RIGHT)).toEqual(expected);
     await expectOnRightEdge(store, "a");
+  });
+});
+
+const BORDER_VARIABLE = CSS.variable("border-width");
+const PROBE_POSITION = { x: 50, y: 50 };
+const PROBE_WIDTH = 80;
+
+type ProbeNode = Node<{ onBox: (measured: box.Box) => void }, "probe">;
+
+// Probe measures the content of a readout as a number does to fill it.
+const Probe = ({
+  data: { onBox },
+  positionAbsoluteX: x,
+  positionAbsoluteY: y,
+}: NodeProps<ProbeNode>): ReactElement => {
+  const { ref, box: measured } = BasePrimitive.useCanvasBox<HTMLDivElement>({ x, y });
+  useEffect(() => onBox(measured), [onBox, measured]);
+  return (
+    <Primitive.Readout level="p" width={PROBE_WIDTH} units={UNITS}>
+      <div ref={ref} className={CSS.BE("readout", "number")} />
+    </Primitive.Readout>
+  );
+};
+
+const PROBE_TYPES = { probe: Probe };
+
+// renderProbe returns the box that the probe measures, and the box of its content on
+// the page, both in diagram units.
+const renderProbe = async (
+  zoom: number,
+  border: string,
+): Promise<{ measured: box.Box; content: box.Box }> => {
+  let measured = box.ZERO;
+  const onBox = (b: box.Box): void => {
+    measured = b;
+  };
+  const nodes: ProbeNode[] = [
+    { id: "p", type: "probe", position: PROBE_POSITION, data: { onBox } },
+  ];
+  await renderThemed(
+    <div
+      className={SCHEMATIC_CLASS}
+      style={{ width: 900, height: 500, [BORDER_VARIABLE]: border }}
+    >
+      <ReactFlowProvider>
+        <ReactFlow
+          defaultNodes={nodes}
+          nodeTypes={PROBE_TYPES}
+          defaultViewport={{ x: 0, y: 0, zoom }}
+          minZoom={0.1}
+          maxZoom={4}
+        />
+      </ReactFlowProvider>
+    </div>,
+  );
+  return await vi.waitFor(() => {
+    if (box.areaIsZero(measured)) throw new Error("content not measured");
+    const node = queryRect(`.react-flow__node[data-id="p"]`);
+    const rect = queryRect(
+      `.react-flow__node[data-id="p"] .${CSS.BE("readout", "content")}`,
+    );
+    const content = box.construct(
+      {
+        x: PROBE_POSITION.x + (rect.left - node.left) / zoom,
+        y: PROBE_POSITION.y + (rect.top - node.top) / zoom,
+      },
+      { width: rect.width / zoom, height: rect.height / zoom },
+    );
+    return { measured, content };
+  });
+};
+
+describe("Readout content", () => {
+  // The border of a node is thinner on a dense screen, so a fill placed by a fixed
+  // border misses the content there.
+  describe.each(["1px", "0.5px"])("with a node border of %s", (border) => {
+    it.each(ZOOMS)(
+      "should measure where a number fills it at zoom %s",
+      async (zoom) => {
+        const { measured, content } = await renderProbe(zoom, border);
+        expect(box.left(measured)).toBeCloseTo(box.left(content), 1);
+        expect(box.top(measured)).toBeCloseTo(box.top(content), 1);
+        expect(box.width(measured)).toBeCloseTo(box.width(content), 1);
+        expect(box.height(measured)).toBeCloseTo(box.height(content), 1);
+      },
+    );
+  });
+
+  // A radius that matches the outer one leaves a gap between the fill and the border.
+  it("should round its corners along the inner edge of the border", async () => {
+    await renderFlow(1, false);
+    const outer = getComputedStyle(
+      queryElement(`.react-flow__node[data-id="a"] .${CSS.B("readout")}`),
+    );
+    const inner =
+      parseFloat(outer.borderTopLeftRadius) - parseFloat(outer.borderTopWidth);
+    expect(inner).toBeGreaterThan(0);
+    expect(
+      parseFloat(getComputedStyle(queryElement(CONTENT)).borderTopLeftRadius),
+    ).toBe(inner);
+    expect(Primitive.contentRadius(LIGHT)).toBe(inner);
   });
 });

@@ -28,9 +28,9 @@
         /* Lets a preview fade its text instead of widening the box. */
         min-width: 0;
 
-        /* Names the box's radius, because "inherit" here would restyle the whole readout on
-           each frame of the box's color transition. */
-        border-radius: var(--pluto-border-radius);
+        /* The radius inside the readout's 1px border. "inherit" here would restyle the
+           whole readout on each frame of the box's color transition. */
+        border-radius: calc(var(--pluto-border-radius) - 1px);
         background: var(--pluto-readout-fill, transparent);
 
         & > * {
@@ -61,6 +61,7 @@
 
     /* The width of a number holds the padding of the content, so it covers it. */
     & .pluto-readout__number {
+        flex-grow: 1;
         place-self: stretch;
         margin: 0 -1.5rem;
     }
