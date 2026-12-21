@@ -2715,7 +2715,7 @@ var _ = Describe("Writer", func() {
 				streamer.Flow(sCtx)
 				var res framer.StreamerResponse
 				Eventually(ctx, out.Outlet()).Should(Receive(&res))
-				s.dist.Framer.SetChannelResolver(indexResolver{ch.Key(): 0})
+				s.dist.Framer.SetChannelResolver(indexResolver{})
 				writer := MustOpen(s.dist.Framer.OpenWriter(ctx, writer.Config{
 					Keys:           keys,
 					Start:          10 * telem.SecondTS,
@@ -2761,7 +2761,7 @@ var _ = Describe("Writer", func() {
 				streamer.Flow(sCtx)
 				var res framer.StreamerResponse
 				Eventually(ctx, out.Outlet()).Should(Receive(&res))
-				s.dist.Framer.SetChannelResolver(indexResolver{ch.Key(): 0})
+				s.dist.Framer.SetChannelResolver(indexResolver{})
 				writer := MustOpen(s.dist.Framer.OpenWriter(ctx, writer.Config{
 					Keys:           keys,
 					Start:          10 * telem.SecondTS,
@@ -3006,9 +3006,8 @@ var _ = Describe("Writer", func() {
 				}))
 				data, unindexed := created[0], created[1]
 				s.dist.Framer.SetChannelResolver(indexResolver{
-					idx.Key():       idx.Key(),
-					data.Key():      idx.Key(),
-					unindexed.Key(): 0,
+					idx.Key():  idx.Key(),
+					data.Key(): idx.Key(),
 				})
 				received, _, _ := writeAndReceive(
 					ctx,
@@ -3043,8 +3042,6 @@ var _ = Describe("Writer", func() {
 })
 
 // indexResolver resolves the records of free channels from a fixed key-to-index map.
-// indexResolver resolves each key in it to a record that the mapped key indexes, or to
-// a record with no index when the mapped key is zero.
 type indexResolver map[channel.Key]channel.Key
 
 func (r indexResolver) Resolve(
@@ -3058,6 +3055,12 @@ func (r indexResolver) Resolve(
 				Leaseholder: k.Lease(),
 				LocalKey:    k.LocalKey(),
 				LocalIndex:  idx.LocalKey(),
+			}
+		} else if k.Free() {
+			records[k] = channel.Channel{
+				Leaseholder: k.Lease(),
+				LocalKey:    k.LocalKey(),
+				Virtual:     true,
 			}
 		}
 	}
