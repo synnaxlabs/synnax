@@ -2294,9 +2294,11 @@ class Forwarder {
                              << err;
                 return std::nullopt;
             }
-            for (size_t i = 0; i < sent.size(); i++)
-                if (sent[i].index == index && sent[i].start)
-                    held[i] = std::ranges::binary_search(samples, *sent[i].start);
+            for (size_t i = 0; i < sent.size(); i++) {
+                const auto &start = sent[i].start;
+                if (sent[i].index == index && start.has_value())
+                    held[i] = std::ranges::binary_search(samples, start.value());
+            }
         }
         return held;
     }
