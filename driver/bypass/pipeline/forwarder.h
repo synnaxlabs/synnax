@@ -2295,7 +2295,7 @@ class Forwarder {
                 return std::nullopt;
             }
             for (size_t i = 0; i < sent.size(); i++)
-                if (sent[i].index == index)
+                if (sent[i].index == index && sent[i].start)
                     held[i] = std::ranges::binary_search(samples, *sent[i].start);
         }
         return held;
@@ -2306,7 +2306,8 @@ class Forwarder {
     /// frame falls inside other data that the Core stores.
     void drop_overlapped(const Sent &sent, const x::errors::Error &err) {
         LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
-                     << " dropped a spooled frame at " << *sent.start
+                     << " dropped a spooled frame at "
+                     << sent.start.value_or(x::telem::Timestamp(0))
                      << ", since the Core stores other data at that time: " << err;
         this->note_refused(err, 1);
     }
