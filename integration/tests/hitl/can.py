@@ -372,8 +372,8 @@ def _bus_off_since(
 ) -> sy.TimeSpan | None:
     """Returns how long after since the Driver first reported a bus-off of bus, or None
     when no such report arrives within timeout. A bus-off reported before since does not
-    count. Since comes from the clock of the test, and the report from the clock of the
-    Driver."""
+    count. Since comes from the clock of the test and the report from the clock of the
+    Driver, so the test must run on the machine of the Driver."""
     timer = sy.Timer()
     while timer.elapsed() < timeout:
         frame = statuses.read(timeout=0.5)
