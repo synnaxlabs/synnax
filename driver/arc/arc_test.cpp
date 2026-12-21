@@ -21,6 +21,7 @@
 #include <set>
 #include <stdexcept>
 #include <thread>
+#include <tuple>
 #include <unordered_map>
 #include <variant>
 #include <vector>
@@ -5435,14 +5436,16 @@ TEST_F(OutageTest, RunsAV0621TaskOverACalculationOfAnIndexedInput) {
 /// sample that it reduced.
 TEST_F(OutageTest, StampsReducedCalculations) {
     const auto [a, a_time] = this->create_indexed("a");
-    const std::vector<std::pair<std::string, double>> cases{
-        {"avg", 3},
-        {"min", 1},
-        {"max", 6},
+    // The lowest and the highest sample are in the first frame.
+    const std::vector<std::tuple<std::string, double, double>> cases{
+        {"avg", 3, 3.5},
+        {"min", 1, 1},
+        {"max", 6, 6},
     };
     std::string source;
     std::vector<std::pair<synnax::channel::Channel, synnax::channel::Channel>> outs;
-    for (const auto &[operation, _]: cases) {
+    for (const auto &c: cases) {
+        const auto &operation = std::get<0>(c);
         const auto calculated = this->create_reduced(operation, a.name, a);
         outs.push_back(this->create_indexed("out_" + operation));
         source += calculated.name + " -> " + outs.back().first.name + "\n";
@@ -5451,13 +5454,18 @@ TEST_F(OutageTest, StampsReducedCalculations) {
     this->start(*task);
     x::defer::defer stop([&] { task->stop("test_stop", true); });
     const auto stamps = three_stamps();
+    std::vector<x::telem::Timestamp> later;
+    for (const auto stamp: stamps)
+        later.push_back(stamp + x::telem::MILLISECOND * 3);
     this->publish_timed(a, a_time, {1, 2, 6}, stamps);
+    this->publish_timed(a, a_time, {4, 5, 3}, later, 3);
     for (std::size_t i = 0; i < cases.size(); i++) {
+        const auto &[_, first, second] = cases[i];
         const auto &[out, out_time] = outs[i];
         this->expect_written(
             out,
             out_time,
-            {{cases[i].second, stamps[2].nanoseconds()}}
+            {{first, stamps[2].nanoseconds()}, {second, later[2].nanoseconds()}}
         );
     }
 }
