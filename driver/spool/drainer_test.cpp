@@ -1441,7 +1441,8 @@ TEST_F(DrainerTest, DrainsTimeGroupsBehindALiveWriterOfTheirIndex) {
 }
 
 /// @brief it should skip a frame of time groups whose index the Core stores at the time
-/// of each group, and send the frames around it.
+/// of each group, send the frames around it, and not skip a frame whose index the Core
+/// stores at the time of only one group.
 TEST_F(DrainerTest, SkipsAFrameOfTimeGroupsThatTheCoreStores) {
     const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
     auto [other_index, other] = create_indexed_pair(*this->client);
@@ -1460,13 +1461,15 @@ TEST_F(DrainerTest, SkipsAFrameOfTimeGroupsThatTheCoreStores) {
     };
     store_pair(this->index, this->data, start + x::telem::SECOND, 9);
     store_pair(other_index, other, start + x::telem::MILLISECOND * 1500, 19);
+    // The Core stores the time of the first group of the last frame, not of its second.
+    store_pair(this->index, this->data, start + 3 * x::telem::SECOND, 39);
     Header header = this->header(this->cluster);
     header.channels = {this->data.key, other.key};
     header.indexes = {0, 0};
     header.data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T};
     header.time_groups = {{this->data.key}, {other.key}};
     std::vector<Spooled> frames;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 4; i++) {
         const auto t = start + i * x::telem::SECOND;
         x::telem::Frame fr(2);
         fr.emplace(this->data.key, x::telem::Series(static_cast<float>(i)));
@@ -1478,9 +1481,9 @@ TEST_F(DrainerTest, SkipsAFrameOfTimeGroupsThatTheCoreStores) {
     this->write_spooled(header, frames);
     const auto drainer = this->drainer();
     ASSERT_TRUE(this->drained(drainer.get()));
-    ASSERT_EQ(drainer->lost(), Losses{});
+    ASSERT_EQ(drainer->lost(), (Losses{.frames = 1}));
     const x::telem::TimeRange bounds{start, start + x::telem::HOUR};
-    ASSERT_EQ(this->stored(this->data, bounds), (std::vector<float>{0, 9, 2}));
+    ASSERT_EQ(this->stored(this->data, bounds), (std::vector<float>{0, 9, 2, 39}));
     ASSERT_EQ(this->stored(other, bounds), (std::vector<float>{10, 19, 12}));
 }
 
