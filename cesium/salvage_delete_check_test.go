@@ -36,6 +36,7 @@ var _ = Describe("Check: salvage of a bad part after a delete", func() {
 		func(ctx SpecContext) {
 			fs := xfs.NewMem()
 			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			watch, taken := watchHeads()
 			opts := []cesium.Option{
 				cesium.WithFS(fs),
 				heldIdentity(fs),
@@ -43,9 +44,9 @@ var _ = Describe("Check: salvage of a bad part after a delete", func() {
 				cesium.WithClock(clock),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithPartSize(telem.Byte),
+				watch,
 			}
-			watch, taken := watchHeads()
-			db := MustSucceed(cesium.Open(ctx, "", append(opts, watch)...))
+			db := MustSucceed(cesium.Open(ctx, "", opts...))
 			stop := StartRun(db.Run)
 			chs := make([]cesium.Channel, 0, 1+channels)
 			chs = append(
