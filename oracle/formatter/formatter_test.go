@@ -574,6 +574,51 @@ var _ = Describe("Format", func() {
 			),
 		)
 
+		DescribeTable(
+			"should keep a comment after an opening bracket",
+			func(source string) {
+				Expect(format(source)).To(Equal(source))
+			},
+			Entry(
+				"array default",
+				"A struct {\n    x int32[] = [ // c\n        1,\n        2\n    ]\n}\n",
+			),
+			Entry(
+				"struct default",
+				"A struct {\n    p P = { // c\n        x = 1,\n        y = 2\n    }\n}\n",
+			),
+			Entry("type parameters", "A struct< // c\n    K,\n    V\n> {}\n"),
+			Entry(
+				"domain block",
+				"A struct {\n    @go { // c\n        output \"x\"\n        omit\n    }\n}\n",
+			),
+			Entry(
+				"field body",
+				"A struct {\n    x int32 { // c\n        @doc value \"x\"\n    }\n}\n",
+			),
+			Entry(
+				"enum value",
+				"A enum {\n    a = 1 { // c\n        @go name \"x\"\n    }\n}\n",
+			),
+			Entry("enum", "A enum { // c\n    a = 1\n}\n"),
+			Entry(
+				"named variant",
+				"A union on type {\n    b B { // c\n        @go omit\n    }\n}\n",
+			),
+			Entry("alias", "A = B { // c\n    @go omit\n}\n"),
+			Entry("type definition", "A int32 { // c\n    @go omit\n}\n"),
+			Entry(
+				"action",
+				"A struct {\n    action Run { // c\n        x int32\n    }\n}\n",
+			),
+			Entry("union", "A union on type { // c\n    b B\n}\n"),
+			Entry("filter", "A filter B { // c\n    x int32\n}\n"),
+			Entry(
+				"inline variant",
+				"A union on type {\n    b { // c\n        x int32\n    }\n}\n",
+			),
+		)
+
 		It("should move a comment inside a line to the end of the line", func() {
 			Expect(format("A struct {\n    x /* c */ int32\n}\n")).
 				To(Equal("A struct {\n    x int32 /* c */\n}\n"))
