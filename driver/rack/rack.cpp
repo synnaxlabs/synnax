@@ -138,35 +138,31 @@ status::Health spool_lost(
     const std::uint64_t cut
 ) {
     std::string description;
+    const auto add = [&description](const std::string &part) {
+        if (!description.empty()) description += ' ';
+        description += part;
+    };
     if (lost.frames > 0)
-        description += "The Core refused " + std::to_string(lost.frames) +
-                       " spooled frames, most often because it had stored data at "
-                       "their times.";
+        add("The Core refused " + std::to_string(lost.frames) +
+            " spooled frames, most often because it had stored data at their times.");
     if (lost.segments > 0)
-        description += std::string(description.empty() ? "" : " ") +
-                       "The Driver deleted " + std::to_string(lost.segments) +
-                       " spool segments of another cluster.";
+        add("The Driver deleted " + std::to_string(lost.segments) +
+            " spool segments of another cluster.");
     if (lost.deleted_samples > 0)
-        description += std::string(description.empty() ? "" : " ") +
-                       "The Driver dropped " + std::to_string(lost.deleted_samples) +
-                       " spooled samples of channels that were deleted from the Core.";
+        add("The Driver dropped " + std::to_string(lost.deleted_samples) +
+            " spooled samples of channels that were deleted from the Core.");
     if (lost.uncontrolled_samples > 0)
-        description += std::string(description.empty() ? "" : " ") +
-                       "The Driver dropped " +
-                       std::to_string(lost.uncontrolled_samples) +
-                       " spooled samples of channels whose index the task did not "
-                       "control during the outage.";
+        add("The Driver dropped " + std::to_string(lost.uncontrolled_samples) +
+            " spooled samples of channels whose index the task did not control "
+            "during the outage.");
     if (!bad.empty()) {
-        description += std::string(description.empty() ? "" : " ") +
-                       "The Driver kept the segments that failed their checks in " +
-                       dir.string() + ":";
+        add("The Driver kept the segments that failed their checks in " + dir.string() +
+            ":");
         for (const auto &segment: bad)
             description += " " + segment.path.filename().string() + ": " +
                            sentence(segment.cause);
     }
-    if (cut > 0)
-        description += std::string(description.empty() ? "" : " ") +
-                       spool_cut(dir, cut).description;
+    if (cut > 0) add(spool_cut(dir, cut).description);
     return {
         .variant = synnax::status::VARIANT_WARNING,
         .message = bad.empty()
