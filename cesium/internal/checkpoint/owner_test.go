@@ -224,6 +224,40 @@ var _ = Describe("Owner", func() {
 		Expect(prepared.errs).To(HaveExactElements(BeNil(), BeNil()))
 	})
 
+	DescribeTable("Should keep the older heads and logs only with the clean disabled",
+		func(disabled bool) {
+			fs := xfs.NewMem()
+			for _, g := range []uint64{1, 2, 3} {
+				Expect(log.Prepare(fs, g, logSize)).To(Succeed())
+			}
+			Expect(
+				checkpoint.Write(fs, db, 1, &state.Snapshot{Sequence: 1}),
+			).To(Succeed())
+			c := MustSucceed(checkpoint.New(checkpoint.Config{
+				FS:            fs,
+				DB:            db,
+				LogSize:       logSize,
+				OnPrepared:    func(uint64, error) {},
+				OnFailed:      noFailure,
+				Executor:      goExec,
+				CleanDisabled: disabled,
+			}))
+			stop := start(c)
+			c.Head(2, sample(2))
+			c.Head(3, sample(2))
+			Eventually(func() error {
+				return readErr(fs, 3)
+			}).WithTimeout(fileTimeout).Should(Succeed())
+			// Run ends only after the write of the head and its clean.
+			stop()
+			for _, name := range []string{checkpoint.Name(1), log.Name(1)} {
+				Expect(fs.Exists(name)).To(Equal(disabled), name)
+			}
+		},
+		Entry("when the clean is disabled", true),
+		Entry("when the clean runs", false),
+	)
+
 	for fsName, makeFS := range fstestutil.FileSystems {
 		Context(fsName, func() {
 			var (

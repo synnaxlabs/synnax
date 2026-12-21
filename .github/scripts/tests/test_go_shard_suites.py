@@ -9,6 +9,7 @@
 
 import json
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -100,3 +101,130 @@ class TestMain:
         with pytest.raises(SystemExit) as raised:
             go_shard_suites.main(["1", "2"], lambda: list(SUITES))
         assert raised.value.code == 2
+
+
+def files_of(table: dict[str, list[str]]) -> go_shard_suites.FileLister:
+    return lambda suite: list(table.get(suite, []))
+
+
+class TestPlan:
+    FILES: ClassVar[dict[str, list[str]]] = {
+        ".": ["a_test.go", "b_test.go", "c_test.go", "d_test.go"]
+    }
+
+    def plan(
+        self, run: float, recorded: dict[str, dict[str, float]], shards: int = 2
+    ) -> list[go_shard_suites.Shard]:
+        suites = [".", "./x", "./y"]
+        times = [Time(1.0, run), Time(1.0, 1.0), Time(1.0, 1.0)]
+        return go_shard_suites.plan(
+            suites, times, recorded, shards, 2, "mod", files_of(self.FILES)
+        )
+
+    def test_should_keep_a_suite_whole_when_it_fits_in_one_shard(self) -> None:
+        shards = self.plan(1.0, {})
+        assert [s.parts for s in shards] == [[], []]
+        assert [x for s in shards for x in s.suites] == [".", "./x", "./y"]
+
+    def test_should_cut_a_long_suite_into_parts_by_file(self) -> None:
+        recorded = {".": {"a_test.go": 40.0, "b_test.go": 30.0, "c_test.go": 20.0}}
+        shards = self.plan(100.0, recorded)
+        parts = [p for s in shards for p in s.parts]
+        focus = [p for p in parts if "--focus-file=" in p]
+        assert len(focus) == 2
+        assert all(p.startswith(". ") for p in parts)
+        # a and b are the two slowest files, so they go to different shards.
+        assert sum("a_test" in p and "b_test" in p for p in focus) == 0
+
+    def test_should_put_every_file_in_exactly_one_part(self) -> None:
+        shards = self.plan(100.0, {}, shards=3)
+        focus = [p for s in shards for p in s.parts if "--focus-file=" in p]
+        for name in self.FILES["."]:
+            assert sum(name.replace(".", "\\.") in p for p in focus) == 1
+
+    def test_should_add_one_part_that_skips_every_file(self) -> None:
+        shards = self.plan(100.0, {})
+        skip = [p for s in shards for p in s.parts if "--skip-file=" in p]
+        assert len(skip) == 1
+        for name in self.FILES["."]:
+            assert name.replace(".", "\\.") in skip[0]
+
+    def test_should_count_the_specs_in_no_file_toward_the_skip_part(self) -> None:
+        recorded = {".": {"a_test.go": 1.0, "b_test.go": 1.0, "*": 98.0}}
+        shards = self.plan(100.0, recorded)
+        skip = next(s for s in shards if any("--skip-file=" in p for p in s.parts))
+        assert skip.seconds > 50.0
+
+    def test_should_fail_when_a_file_is_in_no_part(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        real = go_shard_suites.pattern
+
+        def drop_a(prefix: str, suite: str, files: list[str]) -> str:
+            return real(prefix, suite, [f for f in files if f != "a_test.go"] or ["z"])
+
+        monkeypatch.setattr(go_shard_suites, "pattern", drop_a)
+        with pytest.raises(RuntimeError, match=r"a_test\.go matches 0 parts"):
+            self.plan(100.0, {})
+
+
+class TestCheck:
+    def test_should_pass_when_each_file_is_in_one_part(self) -> None:
+        a = go_shard_suites.pattern("m", ".", ["a_test.go"])
+        b = go_shard_suites.pattern("m", ".", ["b_test.go"])
+        both = go_shard_suites.pattern("m", ".", ["a_test.go", "b_test.go"])
+        go_shard_suites.check("m", ".", ["a_test.go", "b_test.go"], [a, b], both)
+
+    def test_should_fail_when_a_file_is_in_two_parts(self) -> None:
+        a = go_shard_suites.pattern("m", ".", ["a_test.go"])
+        with pytest.raises(RuntimeError, match="matches 2 parts"):
+            go_shard_suites.check("m", ".", ["a_test.go"], [a, a], a)
+
+    def test_should_fail_when_the_skip_filter_misses_a_file(self) -> None:
+        a = go_shard_suites.pattern("m", ".", ["a_test.go"])
+        b = go_shard_suites.pattern("m", ".", ["b_test.go"])
+        with pytest.raises(RuntimeError, match="not the skip filter"):
+            go_shard_suites.check("m", ".", ["a_test.go"], [a], b)
+
+
+class TestPattern:
+    def test_should_match_only_the_files_of_the_suite_folder(self) -> None:
+        import re
+
+        pattern = go_shard_suites.pattern("cesium", ".", ["writer_test.go"])
+        assert re.search(pattern, "/w/synnax/cesium/writer_test.go")
+        assert not re.search(pattern, "/w/synnax/cesium/internal/x/writer_test.go")
+        assert not re.search(pattern, "/w/synnax/cesium/writer_test.gox")
+
+    def test_should_match_a_windows_path(self) -> None:
+        import re
+
+        pattern = go_shard_suites.pattern("arc/go", "./pkg/a", ["b_test.go"])
+        assert re.search(pattern, "C:\\w\\synnax\\arc\\go\\pkg\\a\\b_test.go")
+        assert re.search(pattern, "github.com/synnaxlabs/arc/go/pkg/a/b_test.go")
+        assert not re.search(pattern, "/w/arc/go/pkg/b_test.go")
+
+
+class TestListFiles:
+    def test_should_leave_out_the_suite_file(self, tmp_path: Path) -> None:
+        for name in ("a_test.go", "a.go", "x_suite_test.go", "b_test.go"):
+            (tmp_path / name).write_text("")
+        assert go_shard_suites.list_files(str(tmp_path)) == ["a_test.go", "b_test.go"]
+
+
+class TestPlanPlacement:
+    def test_should_give_a_slow_file_a_shard_of_its_own(self) -> None:
+        files = {".": ["a_test.go", "b_test.go", "c_test.go"]}
+        recorded = {".": {"a_test.go": 60.0, "b_test.go": 20.0, "c_test.go": 20.0}}
+        shards = go_shard_suites.plan(
+            [".", "./x", "./y", "./z"],
+            [Time(0.0, 100.0), Time(0.0, 10.0), Time(0.0, 10.0), Time(0.0, 10.0)],
+            recorded,
+            3,
+            2,
+            "mod",
+            files_of(files),
+        )
+        slow = next(s for s in shards if any("a_test" in p for p in s.parts))
+        assert slow.suites == []
+        assert sorted(x for s in shards for x in s.suites) == ["./x", "./y", "./z"]
