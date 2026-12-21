@@ -70,10 +70,11 @@ var _ = Describe("Check: a failed removal of the files of a channel whose sample
 	It("Should keep a status that names the channel while its files stay, and never "+
 		"call the channel deleted", func(ctx SpecContext) {
 		const other, idx, data cesium.ChannelKey = 1, 2, 3
-		takenBack := fmt.Sprintf("storage_fault/samples_taken_back/%d", data)
 		store := openStore(ctx)
-		// faults returns the storage fault statuses that name data, but for the status
-		// of the samples that the failed sync took back.
+		// faults returns the storage fault statuses that name data, but for the
+		// statuses
+		// of the samples that the failed sync took back, which stay until a user
+		// deletes them.
 		names := func(text string) bool {
 			return strings.Contains(text, fmt.Sprintf("channel %d", data)) ||
 				strings.Contains(text, fmt.Sprintf("channel <%d>", data))
@@ -87,7 +88,7 @@ var _ = Describe("Check: a failed removal of the files of a channel whose sample
 			var named []status.Status[any]
 			for _, st := range all {
 				if strings.HasPrefix(st.Key, "storage_fault/") &&
-					st.Key != takenBack &&
+					!strings.HasPrefix(st.Key, "storage_fault/samples_taken_back/") &&
 					names(st.Description) {
 					named = append(named, st)
 				}
