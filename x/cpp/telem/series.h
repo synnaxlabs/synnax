@@ -1304,6 +1304,14 @@ public:
             output_partial_vector(os, s.values<uint32_t>());
         else if (dt == FLOAT64_T)
             output_partial_vector(os, s.values<double>());
+        else if (dt == INT8_T) {
+            const auto values = s.values<int8_t>();
+            output_partial_vector(
+                os,
+                std::vector<int16_t>(values.begin(), values.end())
+            );
+        } else if (dt == UUID_T)
+            output_partial_vector(os, s.uuids());
         else
             os << "unknown data type";
         os << "])";
