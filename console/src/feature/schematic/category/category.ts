@@ -87,6 +87,19 @@ const pastes = (
   return takes == null || (takes(source, lookup) && takes(target, lookup));
 };
 
+// Two symbols can hide a readout by default and differ, so a readout pastes as it shows
+// on the source, with the side of the source.
+const readoutOf = (source: Config, target: Config, { specOf }: Lookup): unknown => {
+  if (!takesReadout(source, specOf) || !takesReadout(target, specOf))
+    return fieldOf(source, "readout");
+  const shown = Schematic.Node.showsReadout(source, specOf);
+  return Schematic.Node.withReadoutShown(
+    { ...target, readout: source.readout },
+    specOf,
+    shown,
+  ).readout;
+};
+
 /** @returns the field that holds the main color of the element, if it has one. */
 export const mainColorOf = (config: Config): Schematic.MainColorField | undefined =>
   Schematic.MAIN_COLOR_FIELDS.find((f) => has(config, f));
@@ -175,7 +188,10 @@ const writes = (
       f !== from &&
       pastes(f, source, target, lookup)
     )
-      out.push([f, fieldOf(source, f)]);
+      out.push([
+        f,
+        f === "readout" ? readoutOf(source, target, lookup) : fieldOf(source, f),
+      ]);
   if (source.variant === target.variant)
     for (const f of own) {
       if (
@@ -238,7 +254,7 @@ export const applies = (source: Config, target: Config, category: Key): boolean 
  * paste never sets channels, label text, a position, or a field that the target does
  * not have. A color pastes onto the main color of the target. A nominal rate pastes
  * only between two elements that show a rate, and a readout only between two that can
- * show one, as the lookup says.
+ * show one, as the lookup says. A readout pastes as it shows on the source.
  */
 export const paste = (
   source: Config,

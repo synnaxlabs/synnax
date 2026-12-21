@@ -219,20 +219,26 @@
   and has the badge.
 - With an enumeration or a text channel, the number's fields and the Redline tab hide.
   Their stored settings stay.
-- A valve that reads a channel shows its state in a readout, such as Open or Closed. A
-  pump or compressor that reads a rate shows the rate. The readout is the box and the
-  text of the Readout symbol, never a look of its own.
+- A symbol that names its state through an enumeration can show that state in a readout,
+  such as Open or Closed: a valve, a pump, a switch, a contact, a light, or a custom
+  symbol. A pump or compressor that reads a rate shows the rate. The readout is the box
+  and the text of the Readout symbol, never a look of its own.
 - The word is the name of the entry that fills the body, from the same reading and the
   same match, so the two never disagree. With no data the box is blank, never Closed,
   and the symbol's one badge shows that the data is lost. A reading that matches no
   entry shows as its number.
+- A built-in symbol reads 0 and 1 with a tolerance. When a person picks an enumeration
+  with other values for it, the form stores an exact match, so each entry shows its own
+  name.
 - A readout starts on the side of the body away from the actuator, and it turns with the
   symbol. A person drags it to another side, as a label, and it then stays on that side.
   A drop on the start side lets it turn with the symbol again.
-- It shows by default, and Show readout on the Telemetry tab hides it. A pump sets its
-  units, precision, and notation there too. A symbol with no channel, a local state, or
-  only a command has no reading, so it shows no readout. An on/off pump shows none: its
-  motion shows its state.
+- The readout of a valve's state and of a rate shows by default. Every other readout
+  hides by default, because the motion or the fill of the symbol shows its state. Show
+  readout on the Telemetry tab changes it. A node stores a choice only when it differs
+  from the default, so the default changes in one place, `showsReadoutByDefault`. A pump
+  sets its units, precision, and notation there too. A symbol with no channel, a local
+  state, or only a command has no reading, so it shows no readout.
 - Lines do not route around a readout, because its width can change with live data.
 - The rotate button of a selected symbol keeps clear of its label and its readout.
 
