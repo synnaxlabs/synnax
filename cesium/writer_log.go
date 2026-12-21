@@ -1692,16 +1692,30 @@ func (w *logWriter) movable(to *logWriter, keys []ChannelKey) ([]*logKey, bool) 
 // state moves them. With whole, they are every key of the clock: to then takes the
 // records that w has not logged ahead of its own, and w and to start a new stretch.
 // Otherwise w must have logged every record. w has no uncommitted sample of the keys.
-// It returns false, and moves nothing, where state.Writer.HandTo does.
+// w seals, and does not move, the open segment of a key that to writes in another data
+// type: to starts a new segment of the key in its own type. It returns false, and moves
+// nothing, where state.Writer.HandTo does, after the Seals of a whole move.
 func (w *logWriter) handTo(
 	ctx context.Context,
 	to *logWriter,
 	moved []*logKey,
 	whole bool,
 ) (bool, error) {
+	retyped := func(lk *logKey) bool {
+		dst, writes := to.byKey[lk.ch.Key]
+		return lk.h != nil && writes && dst.code != lk.code
+	}
 	if whole {
 		if err := w.breakStretch(); err != nil {
 			return false, err
+		}
+		// to logs the Seals with the records that giveClock gives it.
+		for _, lk := range moved {
+			if retyped(lk) {
+				if err := w.seal(lk); err != nil {
+					return false, err
+				}
+			}
 		}
 	}
 	keys := make([]ChannelKey, len(moved))
@@ -1713,6 +1727,19 @@ func (w *logWriter) handTo(
 	}
 	if whole {
 		w.giveClock(to)
+	}
+	// After a part move, w keeps and logs the Seals, as it logged the records before.
+	sealed := false
+	for _, lk := range moved {
+		if retyped(lk) {
+			if err := w.seal(lk); err != nil {
+				return false, err
+			}
+			sealed = true
+		}
+	}
+	if sealed {
+		w.signalDue()
 	}
 	for _, lk := range moved {
 		dst, writes := to.byKey[lk.ch.Key]

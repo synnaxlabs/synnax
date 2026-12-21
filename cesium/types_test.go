@@ -198,6 +198,82 @@ var _ = Describe("Data type changes", func() {
 		),
 	)
 
+	DescribeTable("Should hand a channel to a writer of another type, and read each "+
+		"writer's samples in its own type",
+		func(ctx SpecContext, whole bool, after telem.Series) {
+			before := telem.NewSeriesV[float32](1.5, 2.5)
+			first := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    testutil.Types(withIndex(idx, data, telem.Float32T)...),
+				Clock:    idx,
+				Channels: []cesium.ChannelKey{idx, data},
+				Start:    10 * s,
+			}))
+			MustSucceed2(first.Write(ctx, telem.MultiFrame(
+				[]cesium.ChannelKey{idx, data},
+				[]telem.Series{telem.NewSeriesSecondsTSV(10, 11), before},
+			), nil))
+			MustSucceed2(first.Commit(ctx, nil))
+			keys := []cesium.ChannelKey{data}
+			if whole {
+				keys = []cesium.ChannelKey{idx, data}
+			}
+			next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:      testutil.Types(withIndex(idx, data, after.DataType)...),
+				Clock:      idx,
+				Channels:   keys,
+				Start:      11*s + 1,
+				Inheriting: true,
+			}))
+			Expect(db.Handoff(ctx, idx, first, next)).To(Succeed())
+			if whole {
+				Expect(first.Close(ctx)).To(Succeed())
+				MustSucceed2(next.Write(ctx, telem.MultiFrame(
+					keys,
+					[]telem.Series{telem.NewSeriesSecondsTSV(20), after},
+				), nil))
+			} else {
+				MustSucceed2(first.Write(ctx, telem.MultiFrame(
+					[]cesium.ChannelKey{idx, data},
+					[]telem.Series{telem.NewSeriesSecondsTSV(20), before},
+				), func(k cesium.ChannelKey) bool { return k == data }))
+				MustSucceed2(first.Commit(ctx, nil))
+				Expect(first.Sync(ctx)).To(Succeed())
+				MustSucceed2(next.Write(ctx, telem.UnaryFrame(data, after), nil))
+			}
+			MustSucceed2(next.Commit(ctx, nil))
+			Expect(next.Close(ctx)).To(Succeed())
+			if !whole {
+				Expect(first.Close(ctx)).To(Succeed())
+			}
+			check := func() {
+				GinkgoHelper()
+				got := read(ctx, cesium.IteratorConfig{})
+				Expect(typesOf(got)).To(Equal([]telem.DataType{
+					telem.Float32T,
+					after.DataType,
+				}))
+				Expect(got[0].Data).To(Equal(before.Data))
+				Expect(got[1].Data).To(Equal(after.Data))
+			}
+			check()
+			reopen(ctx)
+			check()
+		},
+		Entry("with the clock, to a fixed type of another density",
+			true,
+			telem.NewSeriesV(4.25),
+		),
+		Entry("with the clock, to a variable type", true, telem.NewSeriesV("ccc")),
+		Entry("without the clock, to a fixed type of another density",
+			false,
+			telem.NewSeriesV(4.25),
+		),
+		Entry("without the clock, to a variable type",
+			false,
+			telem.NewSeriesV("ccc"),
+		),
+	)
+
 	It("Should reduce the number segments under a point limit, and keep the text "+
 		"segment whole", func(ctx SpecContext) {
 		write(ctx, telem.NewSeriesV[float32](1, 2, 3, 4, 5, 6), 10, 11, 12, 13, 14, 15)
