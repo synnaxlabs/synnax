@@ -5313,7 +5313,7 @@ TEST_F(OutageTest, RunsAV0621TaskOverACalculationOfAnIndexedInput) {
     this->publish(b.key, 5.0f);
     x::telem::Frame frame(a.key, x::telem::Series(40.0f));
     frame.emplace(a_time.key, x::telem::Series(x::telem::Timestamp::now()));
-    this->bus->publish(std::move(frame));
+    this->bus->publish(frame);
     ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 45.0f));
     EXPECT_EQ(this->warning(), "");
 }

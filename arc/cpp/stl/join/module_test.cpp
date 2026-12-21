@@ -77,6 +77,7 @@ struct Program {
     ) {
         auto source = ASSERT_NIL_P(this->state->node(i == 0 ? "a" : "b"));
         std::vector<x::telem::Timestamp> ts;
+        ts.reserve(seconds.size());
         for (const auto s: seconds)
             ts.emplace_back(secs(s));
         auto data = x::mem::make_local_shared<x::telem::Series>(values);

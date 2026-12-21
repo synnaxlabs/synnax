@@ -368,7 +368,7 @@ private:
         for (size_t i = 0; i < this->modules.size(); i++) {
             const auto &m = this->modules[i];
             for (const auto &st: this->shown[i]) {
-                if (!description.empty()) description += " ";
+                if (!description.empty()) description += ' ';
                 description += m.joined[st.input];
                 if (st.limit.nanoseconds() == 0)
                     description += " has no sample before the output's stamps";
@@ -547,9 +547,8 @@ public:
         }
         // A new open sends its state once, so that it replaces the warning of the
         // calculator it replaced.
-        if (!this->hooks.stale ||
-            !(stale_changed || (!this->stale_sent && (any_output || any_stale))))
-            return;
+        const auto first = !this->stale_sent && (any_output || any_stale);
+        if (!this->hooks.stale || (!stale_changed && !first)) return;
         this->stale_sent = true;
         this->hooks.stale(this->stale_warning());
     }

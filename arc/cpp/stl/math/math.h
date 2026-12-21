@@ -376,7 +376,7 @@ private:
     ) const {
         if (!this->resets.empty()) end = search(stamps, first, end, this->resets[0]);
         if (const auto rem = count - this->sample_count;
-            count > 0 && rem < static_cast<int64_t>(end - first))
+            count > 0 && std::cmp_less(rem, end - first))
             end = first + static_cast<size_t>(rem);
         return end;
     }

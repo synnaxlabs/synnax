@@ -615,6 +615,7 @@ void add(
     data.alignment = x::telem::Alignment(1, alignment);
     data.clock = index;
     std::vector<x::telem::Timestamp> stamps;
+    stamps.reserve(seconds.size());
     for (const auto s: seconds)
         stamps.emplace_back(secs(s));
     x::telem::Series time(stamps);

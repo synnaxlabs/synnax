@@ -2209,9 +2209,9 @@ TEST(MathSampleTime, WakesOnATimerThatFiresAtOnceWhileWindowValuesRemain) {
         deadlines.push_back(at);
     };
     const std::vector<double> want{8, 9, 5};
-    for (size_t i = 0; i < want.size(); i++) {
+    for (const auto w: want) {
         ASSERT_NIL(node->next(ctx));
-        EXPECT_DOUBLE_EQ(setup.make_target_node().output(0)->at<double>(0), want[i]);
+        EXPECT_DOUBLE_EQ(setup.make_target_node().output(0)->at<double>(0), w);
     }
     EXPECT_EQ(woke, 2U);
     EXPECT_EQ(deadlines, (std::vector{elapsed, elapsed}));
