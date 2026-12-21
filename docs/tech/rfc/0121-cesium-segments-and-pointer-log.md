@@ -1210,7 +1210,7 @@ it on a failing log (§4.2), so the first write takes over only durable commits.
   samples, is ready. In the first step of the `Write` that holds it, the ready keys
   whose last samples end at one stamp move to one clock, with each committed key of the
   frame that ends there and has at least three quarters of P pauses (48). No key moves
-  when every key of the writer would, and a `Bounded` or unstored writer moves no key.
+  when every key of its group would, and a `Bounded` or unstored writer moves no key.
   The move reuses a clock that a segment of one of those keys names, with every drop
   rule of continuation, where the group is the moving keys and the writer's start is the
   first stamp of the frame. It picks among the rest as continuation does, and in one
@@ -2172,12 +2172,12 @@ has its first piece (PR #9423). A landed phase gets no new issue.
     more at the median for each move, 2.5 times at the median and 1.5 times at the
     maximum (1.47 times at the median on a build with invariants). Every overlapping
     `Handoff` and `SyncClock` finished, and their longest took 372 µs, under the 649 µs
-    maximum of the same calls with no move. Keys that pause together move together, and
-    a move reuses a clock that one of their segments names. Rejected: a clock per moved
-    key, which stores the stamps of 20 keys that pause together 20 times. Rejected: a
-    background step that makes the files at three quarters of P. It costs a second path
-    and a pause file (with a claim held for a move that may never come, and its removal
-    at close) to save tens of microseconds once per move.
+    maximum of the same calls while no move ran. Keys that pause together move together,
+    and a move reuses a clock that one of their segments names. Rejected: a clock per
+    moved key, which stores the stamps of 20 keys that pause together 20 times.
+    Rejected: a background step that makes the files at three quarters of P. It costs a
+    second path and a pause file (with a claim held for a move that may never come, and
+    its removal at close) to save tens of microseconds once per move.
 
 17. **The Core starts past a clock with a record and an uncommitted conversion**: Each
     takes the most robust option, which keeps the Core operational. A clock with a
