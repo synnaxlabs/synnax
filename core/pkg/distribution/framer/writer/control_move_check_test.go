@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
@@ -36,12 +37,20 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-func indexChannel(key channel.Key) cesium.Channel {
-	return cesium.Channel{Key: uint32(key), IsIndex: true, DataType: telem.TimestampT}
+func indexChannel(key channel.Key) cesiumtestutil.Channel {
+	return cesiumtestutil.Channel{
+		Key:      uint32(key),
+		IsIndex:  true,
+		DataType: telem.TimestampT,
+	}
 }
 
-func dataChannel(key, idx channel.Key) cesium.Channel {
-	return cesium.Channel{Key: uint32(key), Index: uint32(idx), DataType: telem.Int64T}
+func dataChannel(key, idx channel.Key) cesiumtestutil.Channel {
+	return cesiumtestutil.Channel{
+		Key:      uint32(key),
+		Index:    uint32(idx),
+		DataType: telem.Int64T,
+	}
 }
 
 // controlConfig returns the configuration of a sync writer of the subject name that
