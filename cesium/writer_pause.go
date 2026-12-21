@@ -508,10 +508,10 @@ func (w *Writer) openPause(
 	p := g.w
 	for {
 		if !g.cfg.Continuing {
-			if err := p.e.makeClockDir(p.clock); err != nil {
+			if err := p.e.makeKeyDir(p.clock); err != nil {
 				return err
 			}
-			p.byKey[p.clock].newClock = false
+			p.byKey[p.clock].newDir = false
 		}
 		err := p.openState(ctx, g.cfg)
 		if !errors.Is(err, state.ErrClockTaken) {
