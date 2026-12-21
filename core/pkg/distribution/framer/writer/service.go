@@ -656,11 +656,10 @@ func (s *Service) resolve(
 
 // checkIndexTypes checks that cfg.DataTypes names the type of each index channel of
 // stored that it names, since the data type of an index never changes.
-func checkIndexTypes(cfg Config, stored []cesium.Channel) error {
+func checkIndexTypes(cfg Config, stored []channel.Channel) error {
 	for _, ch := range stored {
-		key := channel.Key(ch.Key)
-		if dt, ok := cfg.DataTypes[key]; ok && ch.IsIndex && dt != ch.DataType {
-			return validate.PathedError(channel.Error{Key: key, Err: errors.Wrapf(
+		if dt, ok := cfg.DataTypes[ch.Key()]; ok && ch.IsIndex && dt != ch.DataType {
+			return validate.PathedError(channel.Error{Key: ch.Key(), Err: errors.Wrapf(
 				validate.ErrValidation,
 				"is an index of type %s, so the writer cannot write it as %s",
 				ch.DataType,
@@ -669,6 +668,16 @@ func checkIndexTypes(cfg Config, stored []cesium.Channel) error {
 		}
 	}
 	return nil
+}
+
+// withDataTypes sets the type of each channel of stored to the type that cfg.DataTypes
+// names for it, so that storage opens each key with the type that the writer writes.
+func withDataTypes(cfg Config, stored []channel.Channel) {
+	for i, ch := range stored {
+		if dt, ok := cfg.DataTypes[ch.Key()]; ok {
+			stored[i].DataType = dt
+		}
+	}
 }
 
 // freeIndexesOf returns the index of each free channel in keys whose record has one.

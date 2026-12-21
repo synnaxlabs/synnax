@@ -15,7 +15,9 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -29,7 +31,9 @@ var _ = Describe("Data types", func() {
 		idx, ch  channel.Key
 		openWith = func(ctx SpecContext, cfg writer.Config) (*writer.Writer, error) {
 			cfg.ControlSubject = testSubject
-			cfg.Start = 10 * telem.SecondTS
+			if cfg.Start == 0 {
+				cfg.Start = 10 * telem.SecondTS
+			}
 			cfg.EnableAutoCommit = new(false)
 			cfg.Sync = new(true)
 			return db.svc.Open(context.WithoutCancel(ctx), cfg)
@@ -38,16 +42,19 @@ var _ = Describe("Data types", func() {
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenLogDBOnFS(ctx, fs.NewMem())
 		idx, ch = channel.Key(GenerateChannelKey()), channel.Key(GenerateChannelKey())
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key:      uint32(idx),
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key:      uint32(ch),
-			Index:    uint32(idx),
-			DataType: telem.Float64T,
-		})).To(Succeed())
+		Expect(db.CreateChannel(
+			ctx,
+			cesiumtestutil.Channel{
+				Key:      uint32(idx),
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			},
+			cesiumtestutil.Channel{
+				Key:      uint32(ch),
+				Index:    uint32(idx),
+				DataType: telem.Float64T,
+			},
+		)).To(Succeed())
 	})
 
 	DescribeTable("Should fail an open whose data types do not fit its channels", func(
@@ -87,5 +94,32 @@ var _ = Describe("Data types", func() {
 			DataTypes: map[channel.Key]telem.DataType{idx: telem.TimestampT},
 		}))
 		Expect(w.Close()).To(Succeed())
+	})
+
+	It("Should write a stored channel in the type that the writer names, beside its "+
+		"segments of the declared type", func(ctx SpecContext) {
+		write := func(cfg writer.Config, values telem.Series, seconds ...telem.TimeStamp) {
+			GinkgoHelper()
+			cfg.Keys = channel.Keys{idx, ch}
+			cfg.Start = seconds[0] * telem.SecondTS
+			w := MustSucceed(openWith(ctx, cfg))
+			Expect(w.Write(frame.NewMulti(
+				channel.Keys{idx, ch},
+				[]telem.Series{telem.NewSeriesSecondsTSV(seconds...), values},
+			))).To(BeTrue())
+			MustCommit(w)
+			Expect(w.Close()).To(Succeed())
+		}
+		write(writer.Config{}, telem.NewSeriesV(1.5, 2.5), 10, 11)
+		write(writer.Config{
+			DataTypes: map[channel.Key]telem.DataType{ch: telem.StringT},
+		}, telem.NewSeriesV("a", "bb"), 20, 21)
+		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, cesium.ChannelKey(ch)))
+		series := fr.Get(cesium.ChannelKey(ch)).Series
+		Expect(series).To(HaveLen(2))
+		Expect(series[0].DataType).To(Equal(telem.Float64T))
+		Expect(series[0].Data).To(Equal(telem.NewSeriesV(1.5, 2.5).Data))
+		Expect(series[1].DataType).To(Equal(telem.StringT))
+		Expect(series[1].Data).To(Equal(telem.NewSeriesV("a", "bb").Data))
 	})
 })
