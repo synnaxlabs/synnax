@@ -241,6 +241,7 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 			telem.NewSeriesV[int64](1, 2),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Sync(ctx)).To(Succeed())
 		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
 		passed(db, disk)
 		image := MustSucceed(disk.Crash(
