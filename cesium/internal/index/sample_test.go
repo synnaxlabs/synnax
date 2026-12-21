@@ -257,6 +257,31 @@ var _ = Describe("Sample", func() {
 				return c.AppendSegmentsFrom(ctx, idx, nil, s, 2)
 			}),
 		)
+		It("Should count each time range once until a Reset", func(ctx SpecContext) {
+			tr := (31 * telem.SecondTS).Range(36 * telem.SecondTS)
+			var direct *index.Cache
+			want := MustSucceed(direct.Distance(ctx, idx, tr))
+			Expect(want.Approximation).To(Equal(index.Between[int64](3, 3)))
+			Expect(source.Cursors).To(Equal(1))
+			Expect(direct.Distance(ctx, idx, tr)).To(Equal(want))
+			Expect(source.Cursors).To(Equal(2))
+			for range 2 {
+				Expect(cache.Distance(ctx, idx, tr)).To(Equal(want))
+				Expect(source.Cursors).To(Equal(3))
+			}
+			longer := (31 * telem.SecondTS).Range(39 * telem.SecondTS)
+			Expect(cache.Distance(ctx, idx, longer)).ToNot(Equal(want))
+			Expect(source.Cursors).To(Equal(4))
+			cache.Reset()
+			Expect(cache.Distance(ctx, idx, tr)).To(Equal(want))
+			Expect(source.Cursors).To(Equal(5))
+			past := (50 * telem.SecondTS).Range(60 * telem.SecondTS)
+			for range 2 {
+				Expect(cache.Distance(ctx, idx, past)).
+					Error().To(MatchError(index.ErrDiscontinuous))
+			}
+			Expect(source.Cursors).To(Equal(7))
+		})
 		It("Should append cached segments after the given ones",
 			func(ctx SpecContext) {
 				want := MustSucceed(cache.AppendSegmentsFrom(ctx, idx, nil, s, 2))
