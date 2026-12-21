@@ -730,10 +730,10 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(d.Write(values(1, 2, 3))).To(BeTrue())
 			Expect(d.Write(stamped([]telem.TimeStamp{20}, 4))).To(BeTrue())
 			free := (14 * telem.SecondTS).Range(15 * telem.SecondTS)
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, free)).
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, free)).
 				To(MatchError(ContainSubstring("held by another writer")))
 			Eventually(commit(d)).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, free)).
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, free)).
 				To(Succeed())
 			Expect(d.Close()).To(Succeed())
 			Expect(clock.Close()).To(Succeed())

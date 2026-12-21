@@ -130,6 +130,7 @@ var _ = Describe("Check: chunk reads that hold the index across deletes and garb
 							Expect(db.DeleteTimeRange(
 								ctx,
 								keys,
+								nil,
 								(telem.TimeStamp(s.first) * telem.SecondTS).Range(
 									telem.TimeStamp(s.last+1)*telem.SecondTS,
 								),

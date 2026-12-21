@@ -72,7 +72,12 @@ func benchmarkDeleteParts(b *testing.B, parted bool) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		if err := db.DeleteTimeRange(ctx, []cesium.ChannelKey{2}, gap); err != nil {
+		if err := db.DeleteTimeRange(
+			ctx,
+			[]cesium.ChannelKey{2},
+			nil,
+			gap,
+		); err != nil {
 			b.Fatal(err)
 		}
 	}

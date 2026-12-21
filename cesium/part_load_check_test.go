@@ -388,6 +388,7 @@ func partLoadCommit(start, n, cut int, value float64, stored bool) partLoadPlan 
 			err = errors.Join(err, r.db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{partDelData},
+				nil,
 				partLoadSpan(start-cut, cut),
 			))
 			r.switchHead(ctx)
@@ -454,7 +455,7 @@ func partLoadDelete(start, n int, keys ...cesium.ChannelKey) partLoadPlan {
 			var err error
 			return partLoadSteps{
 				load: func() error {
-					err = r.db.DeleteTimeRange(ctx, keys, partLoadSpan(start, n))
+					err = r.db.DeleteTimeRange(ctx, keys, nil, partLoadSpan(start, n))
 					return err
 				},
 				rest: func() error {

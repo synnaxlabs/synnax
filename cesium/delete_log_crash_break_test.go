@@ -110,6 +110,7 @@ var _ = Describe("Delete on the pointer log, broken by a crash", func() {
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{breakData},
+				nil,
 				(0 * telem.SecondTS).Range(15*telem.SecondTS),
 			)).To(Succeed())
 			// The unlink waits for the log to cover the Tombstone, after its ack.

@@ -588,6 +588,7 @@ func BenchmarkCutPointerLog(b *testing.B) {
 		if err = db.DeleteTimeRange(
 			b.Context(),
 			keys[1:],
+			nil,
 			start.Range(telem.TimeStampMax),
 		); err != nil {
 			b.Fatal(err)
@@ -647,6 +648,7 @@ func BenchmarkCutVariablePointerLog(b *testing.B) {
 		if err = db.DeleteTimeRange(
 			b.Context(),
 			keys[1:],
+			nil,
 			start.Range(telem.TimeStampMax),
 		); err != nil {
 			b.Fatal(err)

@@ -173,10 +173,10 @@ var _ = DescribeTableSubtree("Writer with no start", func(opts ...cesium.Option)
 	It("Should let a delete run until its first write", func(ctx SpecContext) {
 		f.fill(ctx, 1, f.at(1))
 		live := f.open(ctx, cesium.WriterConfig{})
-		Expect(f.db.DeleteTimeRange(ctx, f.keys(), f.at(0).Range(f.at(20)))).
+		Expect(f.db.DeleteTimeRange(ctx, f.keys(), nil, f.at(0).Range(f.at(20)))).
 			To(Succeed())
 		Expect(f.write(ctx, live, 2, f.at(10))).To(Succeed())
-		Expect(f.db.DeleteTimeRange(ctx, f.keys(), f.at(0).Range(f.at(20)))).
+		Expect(f.db.DeleteTimeRange(ctx, f.keys(), nil, f.at(0).Range(f.at(20)))).
 			To(MatchError(ContainSubstring("held by another writer")))
 		Expect(mustCommit(ctx, live)).To(Equal(f.at(10) + 1))
 		Expect(live.Close(ctx)).To(Succeed())
@@ -247,7 +247,7 @@ var _ = Describe("Writer with no start on the pointer log", func() {
 		f.gate.after(0)
 		deleted := make(chan error, 1)
 		go func() {
-			deleted <- f.db.DeleteTimeRange(ctx, f.keys(), f.at(0).Range(f.at(20)))
+			deleted <- f.db.DeleteTimeRange(ctx, f.keys(), nil, f.at(0).Range(f.at(20)))
 		}()
 		Eventually(f.gate.reached.Load).Should(BeNumerically(">", 0))
 		writeCtx, cancel := context.WithCancel(ctx)

@@ -91,7 +91,10 @@ var _ = Describe("Delete", func() {
 							canceled, cancel := context.WithCancel(ctx)
 							cancel()
 							Expect(db.DeleteTimeRange(
-								canceled, []cesium.ChannelKey{key}, telem.TimeRangeMax,
+								canceled,
+								[]cesium.ChannelKey{key},
+								nil,
+								telem.TimeRangeMax,
 							)).To(MatchError(context.Canceled))
 							fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key))
 							Expect(fr.Get(key).Len()).To(Equal(int64(3)))
@@ -232,7 +235,7 @@ var _ = Describe("Delete", func() {
 								Expect(db.DeleteTimeRange(
 									ctx,
 									[]cesium.ChannelKey{indexChannelKey},
-									telem.TimeRange{
+									nil, telem.TimeRange{
 										Start: 12 * telem.SecondTS,
 										End:   17 * telem.SecondTS,
 									},
@@ -574,7 +577,7 @@ var _ = Describe("Delete", func() {
 								db.DeleteTimeRange(
 									ctx,
 									[]cesium.ChannelKey{GenerateChannelKey()},
-									telem.TimeRangeMax,
+									nil, telem.TimeRangeMax,
 								),
 							).To(MatchError(channel.ErrNotFound))
 						},
@@ -622,7 +625,7 @@ var _ = Describe("Delete", func() {
 							db.DeleteTimeRange(
 								ctx,
 								[]cesium.ChannelKey{basic1},
-								telem.TimeRange{
+								nil, telem.TimeRange{
 									Start: 12 * telem.SecondTS,
 									End:   17 * telem.SecondTS,
 								},
@@ -714,7 +717,7 @@ var _ = Describe("Delete", func() {
 								db.DeleteTimeRange(
 									ctx,
 									[]cesium.ChannelKey{basic2Index},
-									telem.TimeRange{
+									nil, telem.TimeRange{
 										Start: 12 * telem.SecondTS,
 										End:   17 * telem.SecondTS,
 									},
@@ -799,7 +802,7 @@ var _ = Describe("Delete", func() {
 								Expect(db.DeleteTimeRange(
 									ctx,
 									[]cesium.ChannelKey{basic3Index},
-									telem.TimeRange{
+									nil, telem.TimeRange{
 										Start: 12 * telem.SecondTS,
 										End:   17 * telem.SecondTS,
 									},
@@ -862,7 +865,7 @@ var _ = Describe("Delete", func() {
 								db.DeleteTimeRange(
 									ctx,
 									[]cesium.ChannelKey{index1, basic1, basic2},
-									telem.TimeRange{
+									nil, telem.TimeRange{
 										Start: 12 * telem.SecondTS,
 										End:   14 * telem.SecondTS,
 									},
@@ -899,7 +902,7 @@ var _ = Describe("Delete", func() {
 								db.DeleteTimeRange(
 									ctx,
 									[]cesium.ChannelKey{index1, basic1, basic2},
-									telem.TimeRange{
+									nil, telem.TimeRange{
 										Start: 11 * telem.SecondTS,
 										End:   20 * telem.SecondTS,
 									},
@@ -1003,7 +1006,7 @@ var _ = Describe("Delete", func() {
 								db.DeleteTimeRange(
 									ctx,
 									[]cesium.ChannelKey{math.MaxUint32 - 10},
-									telem.TimeRangeMax,
+									nil, telem.TimeRangeMax,
 								),
 							).To(MatchError(cesium.ErrChannelNotFound))
 						},
@@ -1026,7 +1029,7 @@ var _ = Describe("Delete", func() {
 										index,
 										math.MaxUint32 - 10,
 									},
-									(1 * telem.SecondTS).Range(2*telem.SecondTS),
+									nil, (1 * telem.SecondTS).Range(2*telem.SecondTS),
 								),
 							).To(MatchError(cesium.ErrChannelNotFound))
 							f := MustSucceed(
@@ -1059,7 +1062,7 @@ var _ = Describe("Delete", func() {
 							Expect(db.DeleteTimeRange(
 								ctx,
 								[]cesium.ChannelKey{data},
-								(8 * telem.SecondTS).Range(11*telem.SecondTS),
+								nil, (8 * telem.SecondTS).Range(11*telem.SecondTS),
 							)).To(matchHeld(
 								data,
 								(9 * telem.SecondTS).Range(11*telem.SecondTS),
@@ -1071,7 +1074,7 @@ var _ = Describe("Delete", func() {
 								db.DeleteTimeRange(
 									ctx,
 									[]cesium.ChannelKey{data},
-									(8 * telem.SecondTS).Range(11*telem.SecondTS),
+									nil, (8 * telem.SecondTS).Range(11*telem.SecondTS),
 								),
 							).To(Succeed())
 							f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
@@ -1113,7 +1116,7 @@ var _ = Describe("Delete", func() {
 								db.DeleteTimeRange(
 									ctx,
 									[]cesium.ChannelKey{data},
-									(8 * telem.SecondTS).Range(11*telem.SecondTS),
+									nil, (8 * telem.SecondTS).Range(11*telem.SecondTS),
 								),
 							).To(Succeed())
 							Expect(i.SeekFirst(ctx)).To(BeTrue())
@@ -1139,7 +1142,7 @@ var _ = Describe("Delete", func() {
 							Expect(db.DeleteTimeRange(
 								ctx,
 								[]cesium.ChannelKey{index},
-								(8 * telem.SecondTS).Range(11*telem.SecondTS),
+								nil, (8 * telem.SecondTS).Range(11*telem.SecondTS),
 							)).To(MatchError(fmt.Sprintf(
 								"channel %v: cannot delete the index on the time "+
 									"range %v: channel %v: depends on the index",
@@ -1176,7 +1179,7 @@ var _ = Describe("Delete", func() {
 							Expect(db.DeleteTimeRange(
 								ctx,
 								[]cesium.ChannelKey{index},
-								(8 * telem.SecondTS).Range(10*telem.SecondTS),
+								nil, (8 * telem.SecondTS).Range(10*telem.SecondTS),
 							)).To(matchHeld(
 								index,
 								(9 * telem.SecondTS).Range(10*telem.SecondTS),
@@ -1186,7 +1189,7 @@ var _ = Describe("Delete", func() {
 								db.DeleteTimeRange(
 									ctx,
 									[]cesium.ChannelKey{index},
-									(8 * telem.SecondTS).Range(9*telem.SecondTS),
+									nil, (8 * telem.SecondTS).Range(9*telem.SecondTS),
 								),
 							).To(Succeed())
 							Expect(w.Close(ctx)).To(Succeed())
@@ -1226,7 +1229,7 @@ var _ = Describe("Delete", func() {
 							Expect(db.DeleteTimeRange(
 								ctx,
 								[]cesium.ChannelKey{data, data2, index},
-								(11 * telem.SecondTS).Range(14*telem.SecondTS),
+								nil, (11 * telem.SecondTS).Range(14*telem.SecondTS),
 							)).To(MatchError(fmt.Sprintf(
 								"channel %v: cannot delete the index on the time "+
 									"range %v: channel %v: depends on the index",
@@ -1271,7 +1274,7 @@ var _ = Describe("Delete", func() {
 							Expect(db.DeleteTimeRange(
 								ctx,
 								[]cesium.ChannelKey{data, data2},
-								(11 * telem.SecondTS).Range(16*telem.SecondTS),
+								nil, (11 * telem.SecondTS).Range(16*telem.SecondTS),
 							)).To(matchHeld(
 								data2,
 								(15 * telem.SecondTS).Range(16*telem.SecondTS),
@@ -1326,7 +1329,7 @@ var _ = Describe("Delete", func() {
 							Expect(db.DeleteTimeRange(
 								ctx,
 								[]cesium.ChannelKey{data, index, data2, index2},
-								(11 * telem.SecondTS).Range(14*telem.SecondTS),
+								nil, (11 * telem.SecondTS).Range(14*telem.SecondTS),
 							)).To(MatchError(fmt.Sprintf(
 								"channel %v: cannot delete the index on the time "+
 									"range %v: channel %v: depends on the index",
@@ -1390,7 +1393,7 @@ var _ = Describe("Delete on a converted old root", func() {
 				}, telem.NewSeriesV[int64](10, 20, 30, 40, 50)),
 			)).To(Succeed())
 			db := mustOpenDBOnFS(ctx, mem)
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, tr)).
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, nil, tr)).
 				To(Succeed())
 			f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
 			got := make([]int64, 0, f.Len())

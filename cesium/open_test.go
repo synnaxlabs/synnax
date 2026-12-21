@@ -885,7 +885,7 @@ func expectSkipped(ctx SpecContext, db *cesium.DB, key, clock cesium.ChannelKey)
 			Channels: keys,
 		})).Error().To(beSkipped())
 	}
-	Expect(db.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)).To(beSkipped())
+	Expect(db.DeleteTimeRange(ctx, keys, nil, telem.TimeRangeMax)).To(beSkipped())
 	Expect(db.CreateChannel(ctx, cesium.Channel{
 		Key:      GenerateChannelKey(),
 		Index:    key,

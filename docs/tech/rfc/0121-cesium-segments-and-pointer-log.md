@@ -201,34 +201,46 @@ key while a live pointer of another key names it, as today (`cesium/delete.go:39
 **The end of a clock** (RFC 0120 Phase 27): A clock that has no record ends with its
 last user. `DB.Clocks` (NEW) takes keys and an optional time range (below). With no
 range, it returns each clock that their segments name and that no segment of a key
-outside the call names, other than the clock's own, where a key with a live intent, or a
-key of an open pending-drop note, counts as gone; the channel service passes the keys of
-the open notes under the lock of step 2, so two deletes, one after another, of the keys
-of one clock end it. So two deletes whose first Drop a reader pins still end the clock,
-and a spec covers that case. In step 2 the channel service adds each such clock that has
-no record to the note and to the `Delete` call, so one log entry holds the Intents of
-the keys and of their clocks. Cesium logs the Drop of a clock after the Drops of the
-keys that it times. No writer can make a new user of such a clock while the claim is
-held: continuation picks only a clock that a key of the group already names. A
-`synnax purge` adds the clocks of its keys in the same way. A range delete also ends
-each clock that it leaves with no user, with no Intent and no note. `DB.Clocks` takes an
-optional time range: with one, it returns each clock that the keys' segments in that
-range name. The Core passes each such clock that has no record to `DeleteTimeRange` in
-an argument of clocks to cut, apart from the keys, since Cesium keeps no channel records
-to tell them apart. The refusal above applies only to the keys: in the same entry as the
-Tombstones of the keys, Cesium logs a Tombstone of the clock over each part of the range
-that no live pointer of another key names (§5.6). So a clock whose last user goes keeps
-no live pointer, its segments unlink, and Cesium forgets the key with its last segment
-(§4.0). The stamps that only a deleted key used stay until the clock's last user goes,
-which a channel delete or a range delete reaches, so a clock with stamps and no user
-arises on no path, the open check's cut and repair's clock range included. The end of a
-clock reads no key range, since from RFC 0120 Phase 50 channels and clocks share one
-counter, and a spec keeps a channel made after Phase 50 whole across a restart and an
-undo. Specs: a channel delete of `a`, then a range delete of the clock's other key `b`,
-whose entry ends the clock; two deletes, one after another, of one clock's keys; and a
-7-day script whose keys share a clock in alternate calls, whose channel delete is one
-entry. Before RFC 0120 Phase 50 an index channel has a record, so its stamps stay until
-its own delete.
+outside the call names, in memory or in parts, other than the clock's own, where a key
+with a live intent counts as gone. The Core asks at the storage delete, not in step 2:
+the drops worker, the notes at start, and `synnax purge` each call `DB.Clocks` with the
+keys of one delete, drop each clock that has a record, and pass the rest in the same
+`Delete` call, so one log entry holds the Intents of the keys and of their clocks. The
+note keeps its shape and holds no clock, and no keys of open notes go to `DB.Clocks`.
+Two deletes, one after another, of the keys of one clock end it: at the second, the
+first key has an intent and counts as gone, also while a reader pins its Drop. A failed
+`DB.Clocks` or record lookup is a failed storage delete: the note stays, and the next
+start asks again. `DB.Clocks` is a hint. A channel delete waits for each delete in
+flight on its clocks, and loads their users in parts, before it takes the lock of the
+DB. Under the lock it only checks again, and begins again when a delete or a part came
+since. In its check step, the state owner leaves out of the entry each clock that a
+writer claims, or that a key outside the delete uses in memory or in parts, and does not
+refuse the delete for it. Cesium logs the Drop of a clock after the Drops of the keys
+that it times. No writer can make a new user of an ended clock while the claim is held:
+continuation picks only a clock that a key of the group already names. A range delete
+also ends each clock that it leaves with no user, with its Intent and no note. With a
+time range, `DB.Clocks` returns each clock that the keys' segments in that range name,
+and can return more for a part that is not packed: the begin of the delete keeps only
+the clocks that a segment of the keys names in the range. The Core passes each such
+clock that has no record to `DeleteTimeRange` in an argument of clocks to cut, apart
+from the keys, since Cesium keeps no channel records to tell them apart. The refusal
+above applies only to the keys: in the same entry as the Tombstones of the keys, Cesium
+logs a Tombstone of the clock over each part of the range that no live pointer of
+another key names, no writer claims, and no visible sample that is not durable uses
+(§5.6). When no live pointer of another key stays on the clock after the entry, the
+entry ends the whole clock, not only the range. So the stamps that a key used outside
+the range before a channel delete took it do not stay. A clock whose last user goes
+keeps no live pointer, its segments unlink, and Cesium forgets the key with its last
+segment (§4.0). The stamps that only a deleted key used stay until the clock's last user
+goes, which a channel delete or a range delete reaches, so a clock with stamps and no
+user arises on no path, the open check's cut and repair's clock range included. The end
+of a clock reads no key range, since from RFC 0120 Phase 50 channels and clocks share
+one counter, and a spec keeps a channel made after Phase 50 whole across a restart and
+an undo. Specs: a channel delete of `a`, then a range delete of the clock's other key
+`b`, whose entry ends the clock; two deletes, one after another, of one clock's keys;
+and a 7-day script whose keys share a clock in alternate calls, whose channel delete is
+one entry. Before RFC 0120 Phase 50 an index channel has a record, so its stamps stay
+until its own delete.
 
 **The intent on the old layout** (Phase 5): The root holds one append-only file,
 `delete-intents`, which is never renamed or rewritten, since a rename is not durable
@@ -1002,11 +1014,18 @@ to a writer, and the Core and its other writers go on.
   the state owner applies a Tombstone that leaves an open segment that no writer holds
   with no live pointer, it seals that segment in the same step, the step that serves
   takeovers, and sends the Seal to the log owner (§5.4, invariant 7). So no takeover
-  passes the Seal, and the segment unlinks too. From RFC 0120 Phase 27 the Core adds
+  passes the Seal, and the segment unlinks too. From RFC 0120 Phase 27 the Core passes
   each clock that `DB.Clocks` returns for the keys and the range and that has no record
-  (§4.1), and Cesium logs, in the same entry, a Tombstone of the clock over each part of
-  the range that no live pointer of another key names, judged by alignment (§5.2). A
-  range delete logs no Intent.
+  (§4.1). In the same entry, Cesium logs a Tombstone of the clock over each part of the
+  range that no live pointer of another key names, judged by alignment (§5.2), after the
+  cuts of the same entry. A part leaves out the reach of each writer claim, a pinned
+  claim too and an idle claim not, and each visible sample that is not durable yet,
+  since a writer moves its claim before its old stretch is durable. One key can get
+  several Tombstones in one entry, one for each free part. A clock is never refused: it
+  loses only what is free. A delete claim on each free part makes a writer open that
+  reaches it wait. When no live pointer of another key stays on the clock after the
+  entry, the entry ends the whole clock with its Intent in place of its Tombstones. A
+  range delete logs no other Intent.
 - **Compaction**: When a rewrite of a sealed segment would free more than the threshold
   of its length (today `GCConfig`, `cesium/delete.go:36`), with its padding counted, the
   compactor copies the live ranges to a new segment, syncs the file and its directory,

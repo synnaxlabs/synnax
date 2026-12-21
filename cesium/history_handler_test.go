@@ -77,13 +77,13 @@ var _ = Describe("History handlers that call the DB", func() {
 			ctx context.Context,
 			c cesium.HistoryChange,
 		) error {
-			return db.DeleteTimeRange(ctx, []cesium.ChannelKey{c.Key}, earliest)
+			return db.DeleteTimeRange(ctx, []cesium.ChannelKey{c.Key}, nil, earliest)
 		},
 		"a delete of another channel": func(
 			ctx context.Context,
 			_ cesium.HistoryChange,
 		) error {
-			return db.DeleteTimeRange(ctx, []cesium.ChannelKey{other}, written)
+			return db.DeleteTimeRange(ctx, []cesium.ChannelKey{other}, nil, written)
 		},
 	}
 	changes := map[string]func(context.Context) error{
@@ -113,7 +113,7 @@ var _ = Describe("History handlers that call the DB", func() {
 			return xerrors.Join(err, w.Close(ctx))
 		},
 		"a delete": func(ctx context.Context) error {
-			return db.DeleteTimeRange(ctx, []cesium.ChannelKey{key}, written)
+			return db.DeleteTimeRange(ctx, []cesium.ChannelKey{key}, nil, written)
 		},
 	}
 	for changeName, change := range changes {

@@ -212,7 +212,7 @@ func (c *compactBench) encoded(size int) {
 
 func (c *compactBench) delete(keys []cesium.ChannelKey, tr telem.TimeRange) {
 	c.b.Helper()
-	if err := c.db.DeleteTimeRange(c.b.Context(), keys, tr); err != nil {
+	if err := c.db.DeleteTimeRange(c.b.Context(), keys, nil, tr); err != nil {
 		c.b.Fatal(err)
 	}
 }
