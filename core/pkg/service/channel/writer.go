@@ -162,7 +162,7 @@ func (w Writer) apply(
 	}
 	typed := next.DataType != prev.DataType
 	if typed {
-		if err = w.checkDataType(ctx, prev); err != nil {
+		if err = w.checkDataType(ctx, prev, next.DataType); err != nil {
 			return nil, err
 		}
 	}
@@ -217,11 +217,14 @@ func (w Writer) apply(
 	return computed, nil
 }
 
-// checkDataType checks that the data type of prev may change. The data type of an
-// index channel never changes, and that of a calculated channel follows its
-// calculation.
-func (w Writer) checkDataType(ctx context.Context, prev Channel) error {
-	if err := checkIndexType(prev); err != nil {
+// checkDataType checks that the data type of prev may change to dt, as checkTypeChange
+// does. The data type of a calculated channel follows its calculation.
+func (w Writer) checkDataType(
+	ctx context.Context,
+	prev Channel,
+	dt telem.DataType,
+) error {
+	if err := w.checkTypeChange(prev, dt); err != nil {
 		return err
 	}
 	if w.svc.cfg.Outputs == nil {
@@ -242,17 +245,30 @@ func (w Writer) checkDataType(ctx context.Context, prev Channel) error {
 	return nil
 }
 
-// checkIndexType returns an error wrapping validate.ErrValidation when c is an index
-// channel, whose data type never changes.
-func checkIndexType(c Channel) error {
-	if !c.IsIndex {
+// checkTypeChange returns a path error on the data type, wrapping
+// validate.ErrValidation, when the data type of c cannot change to dt: c is an index
+// channel or a built-in channel, or dt is not a known data type.
+func (w Writer) checkTypeChange(c Channel, dt telem.DataType) error {
+	var err error
+	switch {
+	case c.IsIndex:
+		err = errors.Wrapf(
+			validate.ErrValidation,
+			"cannot change the data type of index channel %q",
+			c.Name,
+		)
+	case w.svc.IsBuiltin(c.Key()):
+		err = errors.Wrapf(
+			validate.ErrValidation,
+			"cannot change the data type of built-in channel %q",
+			c.Name,
+		)
+	case telem.CodeOf(dt) == telem.DataTypeCodeUnknown:
+		err = errors.Wrapf(validate.ErrValidation, "unknown data type %q", dt)
+	default:
 		return nil
 	}
-	return validate.PathedError(errors.Wrapf(
-		validate.ErrValidation,
-		"cannot change the data type of index channel %q",
-		c.Name,
-	), "data_type")
+	return validate.PathedError(err, "data_type")
 }
 
 // setsDataType reports whether acts hold a set of the data type path.
@@ -342,14 +358,14 @@ func (w Writer) CreateMany(
 // attaches a set of the data type. It is the write path of the calculation graph, which
 // derives the data type of each calculation output, so unlike Apply it does not refuse
 // a calculated channel. It returns an error wrapping validate.ErrValidation for an
-// index channel.
+// index channel, a built-in channel, or an unknown data type.
 func (w Writer) ChangeDataType(
 	ctx context.Context, key Key, dataType telem.DataType,
 ) error {
 	if err := w.svc.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Channel](key)).
 		ChangeErr(func(_ gorp.Context, c *Channel) (*Channel, error) {
-			if err := checkIndexType(*c); err != nil {
+			if err := w.checkTypeChange(*c, dataType); err != nil {
 				return nil, err
 			}
 			c.DataType = dataType

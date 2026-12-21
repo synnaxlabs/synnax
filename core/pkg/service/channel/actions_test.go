@@ -150,6 +150,42 @@ var _ = Describe("Actions", Ordered, func() {
 		Expect(frames[len(frames)-1].Actions).To(Equal([]channel.Action{act}))
 	})
 
+	DescribeTable("Should refuse a data type edit, with a path error on the data type",
+		func(
+			ctx SpecContext,
+			open func(context.Context) channel.Channel,
+			value string,
+			reason string,
+		) {
+			ch := open(ctx)
+			recorded := len(rec.Snapshot())
+			Expect(apply(ctx, ch.Key(), set("data_type", value))).
+				Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("data_type")),
+				MatchError(ContainSubstring(reason)),
+			))
+			Expect(retrieve(ctx, ch.Key())).To(Equal(ch))
+			Expect(rec.Snapshot()).To(HaveLen(recorded))
+		},
+		Entry("of a built-in channel", func(ctx context.Context) channel.Channel {
+			GinkgoHelper()
+			ch := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float64T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Declare(ctx, &ch)
+			})).To(Succeed())
+			return retrieve(ctx, ch.Key())
+		}, "float32", "built-in channel"),
+		Entry("to an unknown data type", func(ctx context.Context) channel.Channel {
+			GinkgoHelper()
+			return create(ctx, virtual)
+		}, "double", `unknown data type "double"`),
+	)
+
 	It("Should rename the channel and attach the rename", func(ctx SpecContext) {
 		ch := create(ctx, index)
 		name := UniqueChannelName()
