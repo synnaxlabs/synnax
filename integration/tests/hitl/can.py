@@ -189,8 +189,11 @@ class StationCase(HardwareCase):
         rate: sy.Rate,
         *,
         chunk: int = 1,
-    ) -> None:
-        """Sends values in each of counters at rate, chunk commands at a time."""
+    ) -> sy.Timestamp:
+        """Sends values in each of counters at rate, chunk commands at a time.
+
+        :returns: The time of the first write, taken after the writer opens.
+        """
         channels = [ch for c in counters for ch in (c.command, c.command_index)]
         with self.client.open_writer(
             sy.Timestamp.now(), channels, enable_auto_commit=True
@@ -207,6 +210,7 @@ class StationCase(HardwareCase):
                     frame[c.command] = values[part]
                     frame[c.command_index] = times[part]
                 writer.write(frame)
+        return sy.Timestamp(start)
 
     def expect(self, counter: Counter, values: np.ndarray, since: sy.Timestamp) -> None:
         """Checks that counter received each of values once, in order. Ignores smaller
@@ -256,11 +260,10 @@ class _BusOff(StationCase):
     """Makes the adapter under test go bus-off before the other adapter. The adapter
     under test first sends alone: no node acknowledges its frames, so it goes error
     passive and sends its first frame again and again. Then the other adapter joins at a
-    wrong bitrate. Its error flags break each of those frames, so the adapter under test
-    goes bus-off within milliseconds, while the other adapter sends nothing and stays on
-    the bus. Checks that the Driver reports the bus-off within LIMIT of the other
-    adapter joining the bus, and that the adapter works again once the other adapter
-    has the right bitrate."""
+    wrong bitrate and sends, and the adapter under test goes bus-off within milliseconds
+    of the first frame of the other adapter. Checks that the Driver reports the bus-off
+    within LIMIT of the first command that the test sends to the other adapter, and that
+    the adapter works again once the other adapter has the right bitrate."""
 
     UNDER_TEST: can.bus.Backend
     OTHER: can.bus.Backend
@@ -268,7 +271,8 @@ class _BusOff(StationCase):
     """False for an adapter whose firmware reports no state, such as a CANable 2 with
     the candleLight firmware of canable.io. Its bus stays connected through a bus-off,
     and it stays off the bus until its tasks start again."""
-    LIMIT = 1 * sy.TimeSpan.SECOND
+    LIMIT = 500 * sy.TimeSpan.MILLISECOND
+    """The Driver asks a Kvaser adapter for its state every 100 ms."""
     STATE_TIMEOUT = 5 * sy.TimeSpan.SECOND
     """The Driver writes the status of a bus to the Core about once per second."""
     RECOVERY = 10 * sy.TimeSpan.SECOND
@@ -290,15 +294,17 @@ class _BusOff(StationCase):
                 self.wait_for(bus, lambda d: d.state == "error_passive")
             with self.create_write(back, wrong).run(timeout=TASK_TIMEOUT):
                 self.wait_for(wrong, lambda d: d.connected)
-                self.send([out, back], np.arange(10, 210, dtype=np.uint32), _RATE)
+                first = self.send(
+                    [out, back], np.arange(10, 210, dtype=np.uint32), _RATE
+                )
             if self.REPORTS_STATE:
-                after = _bus_off_after(
-                    statuses, bus, wrong, self.LIMIT + self.STATE_TIMEOUT
+                after = _bus_off_since(
+                    statuses, bus, first, self.LIMIT + self.STATE_TIMEOUT
                 )
                 if after is None or after > self.LIMIT:
                     self.fail(
                         f"Expected {bus.name} to report a bus-off within {self.LIMIT} "
-                        f"of {wrong.name} joining the bus, but got {after}"
+                        f"of the first command to {wrong.name}, but got {after}"
                     )
                 self.metrics["bus_off_ms"] = after.milliseconds
                 self.recover(bus, right, out, back)
@@ -358,21 +364,18 @@ class CANGsUSBBusOff(_BusOff):
     REPORTS_STATE = False
 
 
-def _bus_off_after(
+def _bus_off_since(
     statuses: sy.Streamer,
     bus: can.bus.Bus,
-    other: can.bus.Bus,
+    since: sy.Timestamp,
     timeout: sy.TimeSpan,
 ) -> sy.TimeSpan | None:
-    """Returns how long after other joined the bus the Driver first reported a bus-off
-    of bus, or None when either report does not arrive within timeout. Both times come
-    from the clock of the Driver. Other joins when the Driver first reports it
-    connected, which is at most one read (20 ms) after the Driver opens the adapter, so
-    a bus-off within that read counts as zero."""
-    joined: sy.Timestamp | None = None
-    off: sy.Timestamp | None = None
+    """Returns how long after since the Driver first reported a bus-off of bus, or None
+    when no such report arrives within timeout. A bus-off reported before since does not
+    count. Since comes from the clock of the test and the report from the clock of the
+    Driver, so the test must run on the machine of the Driver."""
     timer = sy.Timer()
-    while (joined is None or off is None) and timer.elapsed() < timeout:
+    while timer.elapsed() < timeout:
         frame = statuses.read(timeout=0.5)
         if frame is None:
             continue
@@ -381,20 +384,11 @@ def _bus_off_after(
                 status = can.bus.Status.model_validate(raw)
             except ValidationError:
                 continue
-            if status.details is None:
-                continue
             if (
-                joined is None
-                and status.owner == can.bus.resource_id(other.key)
-                and status.details.connected
-            ):
-                joined = status.time
-            elif (
-                off is None
+                status.details is not None
                 and status.owner == can.bus.resource_id(bus.key)
                 and status.details.state == "bus_off"
+                and status.time >= since
             ):
-                off = status.time
-    if joined is None or off is None:
-        return None
-    return sy.TimeSpan(max(int(off) - int(joined), 0))
+                return sy.TimeSpan(int(status.time) - int(since))
+    return None
