@@ -12,6 +12,7 @@ package cesium
 import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/index"
+	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/invariants"
@@ -247,7 +248,8 @@ func (c *logClock) release() {
 // logClocks returns the home clock in the read of iter of each of keys, on the pointer
 // log layout, where each range of a key takes its stamps from the clock that its
 // segment names. The home clock of a key is that of its newest segment, and nil for a
-// key with no segment, which reads nothing until Iterator.take opens it. The keys of
+// key with no segment, or one whose newest segment only a part holds, which reads
+// nothing until Iterator.take opens it. The keys of
 // one home clock share its view and its indexes in the clocks of iter, so they read
 // one state in each step and share the lookups of cfg.Cache. logClocks sizes each view
 // and its sources for its keys, and appends the clocks to clocks. The caller holds
@@ -258,11 +260,12 @@ func (db *DB) logClocks(
 	iter *Iterator,
 ) ([]*logClock, error) {
 	for _, key := range keys {
-		r, clock, err := db.readsAt(key)
-		if err != nil {
-			return nil, err
+		if db.mu.skippedDirs.Contains(key) {
+			return nil, db.noChannelError(key)
 		}
+		r, clock, parted := db.readsAt(key)
 		if r == nil {
+			iter.untaken = iter.untaken || parted
 			clocks = append(clocks, nil)
 			continue
 		}
@@ -319,20 +322,40 @@ func (db *DB) openLogIterator(
 // at the last take and now holds one, on a clock of its own, at the bounds of the read.
 // A seek or SetBounds then places it, as it places the others. A data key joins a view
 // only before its first load, so each key that take opens gets its own clock, which
-// byClock does not hold: only the open looks clocks up.
+// byClock does not hold: only the open looks clocks up. take reads the parts of a key
+// that only parts hold before it takes db.mu, and only when a part can hold a stamp in
+// the bounds. It returns the errors of those parts, and keeps their keys for the next
+// take.
 func (i *Iterator) take() error {
+	i.untaken = false
 	if len(i.pending) == 0 || i.closed || i.gone != nil || i.db.closed.Load() {
 		return nil
 	}
 	db := i.db
+	var (
+		parts map[ChannelKey]state.Segment
+		errs  error
+	)
+	for _, key := range i.pending {
+		seg, ok, err := db.engine.partSegment(key, i.bounds)
+		if err != nil {
+			errs = errors.Join(errs, channel.Wrap(key, err))
+			continue
+		}
+		if ok {
+			if parts == nil {
+				parts = make(map[ChannelKey]state.Segment, len(i.pending))
+			}
+			parts[key] = seg
+		}
+	}
 	db.mu.RLock()
 	defer db.mu.RUnlock()
 	keep := i.pending[:0]
 	for n, key := range i.pending {
-		r, clock, err := db.readsAt(key)
-		if err != nil {
-			i.pending = append(keep, i.pending[n:]...)
-			return err
+		r, clock, parted := db.readsAt(key)
+		if seg, ok := parts[key]; r == nil && parted && ok {
+			r, clock = db.engine.readsOfSegment(key, seg), seg.Clock
 		}
 		if r == nil {
 			keep = append(keep, key)
@@ -347,11 +370,11 @@ func (i *Iterator) take() error {
 		if err != nil {
 			c.release()
 			i.pending = append(keep, i.pending[n:]...)
-			return err
+			return errors.Join(errs, err)
 		}
 		i.clocks = append(i.clocks, c)
 		i.internal = append(i.internal, u)
 	}
 	i.pending = keep
-	return nil
+	return errs
 }
