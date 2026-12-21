@@ -246,9 +246,8 @@ func unfilled(ic icd.ICD, wm icd.WriteMessage) bool {
 // Hash writes to h the payload of each ICD message that writes send, retrieved through
 // snap, the replies and the reply time of each request, and the HTTP request of each
 // HTTP write, so an edit to the format of one changes the hash. A write of a message
-// that its ICD lacks writes only that the
-// message is absent. Hash returns query.ErrNotFound when an ICD of writes does not
-// exist.
+// that its ICD lacks writes only that the message is absent. Hash returns
+// query.ErrNotFound when an ICD of writes does not exist.
 func (r Resolver) Hash(
 	ctx context.Context,
 	snap gorp.Snapshot,
