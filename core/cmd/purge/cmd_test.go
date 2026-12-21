@@ -116,15 +116,16 @@ func createClocked(ctx SpecContext) string {
 			return []cesium.ChannelKey{endedClock}, nil
 		},
 	}))
-	Expect(l.TS.CreateChannel(
-		ctx,
-		cesium.Channel{Key: 12, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: 13, Index: 12, DataType: telem.Float64T},
-	)).To(Succeed())
 	stop := StartRun(l.Run)
+	// No channel records, so no key is a recorded index.
+	l.TS.SetRecordedClocks(nil)
 	w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
 		Groups: []cesium.Group{{Keys: []cesium.ChannelKey{13}}},
-		Start:  telem.SecondTS,
+		Types: map[cesium.ChannelKey]telem.DataType{
+			endedClock: telem.TimestampT,
+			13:         telem.Float64T,
+		},
+		Start: telem.SecondTS,
 	}))
 	Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{endedClock}))
 	MustSucceed2(w.Write(ctx, telem.MultiFrame(
@@ -225,14 +226,10 @@ var _ = Describe("Purge", func() {
 			ctx,
 			storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
 		))
-		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
-			Key:      12,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
 		stop := StartRun(l.Run)
 		w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{12},
+			Types:    map[cesium.ChannelKey]telem.DataType{12: telem.TimestampT},
 			Clock:    12,
 			Start:    telem.SecondTS,
 		}))
@@ -402,13 +399,17 @@ var _ = Describe("Purge", func() {
 			Satisfy(
 				func(err error) bool { return errors.Is(err, cesium.ErrRemoveFailed) },
 			),
-			MatchError(ContainSubstring("the data of channel 13 is still on disk")),
+			MatchError(
+				ContainSubstring("the data of channels 12 and 13 is still on disk"),
+			),
 		))
 		out := MustSucceed(run("15"))
 		Expect(out).To(HavePrefix("Removed the data of channel 15.\n"))
 		Expect(out).To(ContainSubstring("Storage reported:"))
 		Expect(out).To(ContainSubstring("channel <13>"))
 		Expect(filepath.Join(dir, "cesium", "15")).ToNot(BeAnExistingFile())
+		// The purge of 15 ends 14, a clock with no record that 15 leaves with no user.
+		Expect(filepath.Join(dir, "cesium", "14")).ToNot(BeAnExistingFile())
 	})
 
 	It("Should remove a channel whose index ends in a torn pointer", func() {

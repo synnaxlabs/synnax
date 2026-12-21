@@ -89,11 +89,14 @@ func write(
 ) {
 	GinkgoHelper()
 	series := make([]telem.Series, len(keys))
+	types := make(map[cesium.ChannelKey]telem.DataType, len(keys))
 	for i, key := range keys {
 		series[i] = samples(start, key)
+		types[key] = series[i].DataType
 	}
 	w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
 		Channels: keys,
+		Types:    types,
 		Clock:    indexCh.Key,
 		Start:    telem.TimeStamp(start) * telem.SecondTS,
 	}))

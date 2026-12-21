@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -27,11 +28,7 @@ var _ = Describe("Data written over an index written in two writes", func() {
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			db := openDBOnFS(ctx, memFS)
 			stop := GoRun(ctx, db.Run)
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-			)).To(Succeed())
+			types := testutil.Types(withIndex(idx, data, telem.Int64T)...)
 			autoWrite := func(
 				key cesium.ChannelKey,
 				start telem.TimeStamp,
@@ -40,6 +37,7 @@ var _ = Describe("Data written over an index written in two writes", func() {
 				GinkgoHelper()
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels:         []cesium.ChannelKey{key},
+					Types:            types,
 					Clock:            idx,
 					Start:            start,
 					EnableAutoCommit: new(true),

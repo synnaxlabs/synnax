@@ -43,8 +43,8 @@ func KeptData(
 // key with a channel record, a key whose data a pending drop holds, a clock that holds
 // the stamps of a channel with a record or a pending drop, and a clock of another key
 // of ts that keeps its data, and then removes nothing. It also removes each clock with
-// no channel record
-// that the keys it removes leave with no user. No Core may run on db or ts.
+// no channel record that the keys it removes leave with no user. No Core may run on db
+// or ts.
 func Purge(
 	ctx context.Context,
 	db *gorp.DB,
@@ -60,6 +60,11 @@ func Purge(
 		return nil, err
 	}
 	if err = checkClocks(stored, removed); err != nil {
+		return nil, err
+	}
+	// A purge runs with no channel service, so it gives storage the recorded indexes
+	// that the delete must not end as clocks.
+	if err = setRecordedClocks(ctx, db, ts); err != nil {
 		return nil, err
 	}
 	if err = deleteKeys(ctx, db, ts, removed); err != nil {

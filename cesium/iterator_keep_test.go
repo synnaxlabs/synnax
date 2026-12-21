@@ -61,7 +61,7 @@ var _ = Describe("Reads on the pointer log that take back the load of their last
 			Expect(write(ctx, db, start, telem.MultiFrame(
 				[]cesium.ChannelKey{clock, key},
 				[]telem.Series{stamps(start, 2), telem.NewSeriesV(value, value+1)},
-			))).To(Succeed())
+			), withIndex(clock, key, telem.Int64T)...)).To(Succeed())
 		}
 		JustBeforeEach(func(ctx SpecContext) {
 			ins, observed := ObservedInstrumentation(zapcore.DebugLevel)
@@ -81,8 +81,6 @@ var _ = Describe("Reads on the pointer log that take back the load of their last
 			}
 			idx, data = GenerateChannelKey(), GenerateChannelKey()
 			oIdx, other = GenerateChannelKey(), GenerateChannelKey()
-			createWithIndex(ctx, db, idx, data, telem.Int64T)
-			createWithIndex(ctx, db, oIdx, other, telem.Int64T)
 			for _, value := range []int64{10, 20, 30, 40} {
 				pair(ctx, idx, data, value)
 			}

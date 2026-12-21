@@ -64,7 +64,6 @@ var _ = Describe("Data channel whose index Open skipped on the pointer log", fun
 		db = DeferCloseContext(openDBOnFS(ctx, s, cesium.WithPointerLog()))
 		stop = StartRun(db.Run)
 		for key, index := range indexOf {
-			createWithIndex(ctx, db, index, key, telem.Int64T)
 			first := int64(key) * 10
 			Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
 				[]cesium.ChannelKey{index, key},
@@ -72,7 +71,7 @@ var _ = Describe("Data channel whose index Open skipped on the pointer log", fun
 					telem.NewSeries(stampsOf[index]),
 					telem.NewSeriesV(first, first+1, first+2),
 				},
-			))).To(Succeed())
+			), withIndex(index, key, telem.Int64T)...)).To(Succeed())
 		}
 		shut(ctx)
 		damageChannelFile(s, idx)

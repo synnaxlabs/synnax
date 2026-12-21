@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -81,7 +82,6 @@ func newIdleFixture(opts ...cesium.Option) *idleFixture {
 			dir:    strconv.Itoa(int(f.data)),
 			before: &f.beforeWrite,
 		}, opts...)
-		createWithIndex(ctx, f.db, f.idx, f.data, telem.Int64T)
 	})
 	return f
 }
@@ -105,6 +105,7 @@ func (f *idleFixture) open(
 		cfg.Channels = f.keys()
 	}
 	cfg.Clock = f.idx
+	cfg.Types = testutil.Types(withIndex(f.idx, f.data, telem.Int64T)...)
 	return MustSucceed(f.db.OpenWriter(ctx, cfg))
 }
 

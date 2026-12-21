@@ -22,7 +22,8 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
-	"github.com/synnaxlabs/cesium/internal/testutil"
+	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
@@ -96,20 +97,13 @@ func switchTwice(clock *timetestutil.Clock, root fs.FS) {
 	}
 }
 
-// createWithIndex creates an index channel with key index and a data channel with key
-// data and type dt on it.
-func createWithIndex(
-	ctx context.Context,
-	db *cesium.DB,
-	index, data cesium.ChannelKey,
-	dt telem.DataType,
-) {
-	GinkgoHelper()
-	Expect(db.CreateChannel(
-		ctx,
-		cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: data, Index: index, DataType: dt},
-	)).To(Succeed())
+// withIndex returns an index channel with key index and a data channel with key data
+// and type dt on it, for the Types of a writer of either.
+func withIndex(index, data cesium.ChannelKey, dt telem.DataType) []testutil.Channel {
+	return []testutil.Channel{
+		{Key: index, IsIndex: true, DataType: telem.TimestampT},
+		{Key: data, Index: index, DataType: dt},
+	}
 }
 
 // skipping returns a filter that skips keys, or nil when keys is empty.
@@ -145,7 +139,7 @@ func matchHeld(key cesium.ChannelKey, tr telem.TimeRange) types.GomegaMatcher {
 
 func TestCesium(t *testing.T) {
 	RegisterFailHandler(Fail)
-	SetDefaultEventuallyTimeout(testutil.EventuallyTimeout)
+	SetDefaultEventuallyTimeout(EventuallyTimeout)
 	RunSpecs(t, "Cesium Suite", SuiteConfig())
 }
 

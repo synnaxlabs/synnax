@@ -206,7 +206,7 @@ func purge(
 	keys []channel.Key,
 	stop func(keys []channel.Key) error,
 ) error {
-	empty, ended, err := purgeKeys(ctx, layer, keys)
+	empty, ended, err := purgeKeys(ctx, layer, faults, keys)
 	purged := set.New(slices.Concat(keys, ended)...)
 	// stop waits for the removals, so a removal that fails reaches faults first.
 	var stored []cesium.StoredKey
@@ -278,10 +278,12 @@ func stillOnDisk(keys set.Set[channel.Key]) error {
 }
 
 // purgeKeys purges keys from layer as channel.Purge does, and also returns each clock
-// that the purge ends with its last key.
+// that the purge ends with its last key. It removes nothing when storage sends faults
+// the error of a part that it cannot read, as that part can name a user of a clock.
 func purgeKeys(
 	ctx context.Context,
 	layer *storage.Layer,
+	faults *faultLog,
 	keys []channel.Key,
 ) (empty, ended channel.Keys, err error) {
 	clocks := func() (set.Set[channel.Key], error) {
@@ -290,12 +292,21 @@ func purgeKeys(
 			channel.Key,
 			bool,
 		) {
-			return channel.Key(k.Key), k.Clock
+			return channel.Key(k.Key), len(k.Users) > 0
 		})...), err
 	}
+	read := len(faults.all())
 	before, err := clocks()
 	if err != nil {
 		return nil, nil, err
+	}
+	if slices.ContainsFunc(faults.all()[read:], func(err error) bool {
+		return errors.Is(err, cesium.ErrPartReadFailed)
+	}) {
+		return nil, nil, errors.Wrap(
+			cesium.ErrPartReadFailed,
+			"failed to read the users of each clock, so the purge removes nothing",
+		)
 	}
 	if empty, err = channel.Purge(ctx, layer.Gorp, layer.TS, keys); err != nil {
 		return nil, nil, err

@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -969,12 +970,9 @@ var _ = Describe("Check pass on the pointer log", func() {
 		base := fake.Pending()
 		// A writer of a new key timed by the clock claims the clock from its start, so
 		// its claim reaches the cut of the zeroed stamp.
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: extra, Index: passIdx, DataType: telem.Int32T},
-		)).To(Succeed())
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{extra},
+			Types:    testutil.Types(withIndex(passIdx, extra, telem.Int32T)...),
 			Clock:    passIdx,
 			Start:    old.stamps[0],
 		}))

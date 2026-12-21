@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -31,15 +32,20 @@ var _ = Describe("Repair of a damaged tail over parts", func() {
 			// segment in a new file.
 			db := openSizedPartedDB(ctx, true, 4096*telem.Byte)
 			keys := []cesium.ChannelKey{clock1, data1}
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: clock1, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data1, Index: clock1, DataType: writes[0].DataType},
-				cesium.Channel{Key: clock2, IsIndex: true, DataType: telem.TimestampT},
-			)).To(Succeed())
+			chs := append(
+				withIndex(clock1, data1, writes[0].DataType),
+				testutil.Channel{
+					Key:      clock2,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+			)
 			stamp := telem.SecondTS
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Start: stamp, Channels: keys, Clock: clock1,
+				Start:    stamp,
+				Channels: keys,
+				Clock:    clock1,
+				Types:    testutil.Types(chs...),
 			}))
 			// The writer stays open until the crash, so the switches keep the
 			// segments that it holds open.
@@ -65,7 +71,7 @@ var _ = Describe("Repair of a damaged tail over parts", func() {
 				Expect(write(ctx, db.DB, slot(i+1), telem.UnaryFrame(
 					clock2,
 					telem.NewSeriesV(slot(i+1)),
-				))).To(Succeed())
+				), chs...)).To(Succeed())
 			}
 			db.switchHead()
 			crash := xfs.NewMem()

@@ -177,10 +177,8 @@ var _ = Describe("Pointer log recovery breaker", func() {
 			}))
 			cycle(ctx, image, func(db *cesium.DB) {
 				fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys...))
-				var (
-					stamps []telem.TimeStamp
-					values []int64
-				)
+				stamps := make([]telem.TimeStamp, 0, 3)
+				values := make([]int64, 0, 3)
 				for _, s := range fr.Get(1).Series {
 					stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
 				}

@@ -66,7 +66,8 @@ type StoredKey struct {
 // that Open skipped or found torn. It leaves out a directory that holds only the files
 // of an undone pointer log layout. On the pointer log layout, a deleted key leaves the
 // list once Run takes it out of the state, while a read may still hold its segment
-// files. It returns the error of a part that it cannot read.
+// files. A part that it cannot read goes to the error handler, and the Users that only
+// that part names stay out.
 func (db *DB) Keys() ([]StoredKey, error) {
 	db.guard.check()
 	if db.closed.Load() {
@@ -76,10 +77,7 @@ func (db *DB) Keys() ([]StoredKey, error) {
 	defer db.mu.RUnlock()
 	var keys []StoredKey
 	if db.engine != nil {
-		users, err := db.engine.clockUsers()
-		if err != nil {
-			return nil, err
-		}
+		users := db.engine.clockUsers()
 		for key := range db.engine.state.Keys() {
 			if db.mu.deleting.Contains(key) || db.mu.skippedDirs.Contains(key) ||
 				db.mu.torn.Contains(key) || !db.engine.known(key) {

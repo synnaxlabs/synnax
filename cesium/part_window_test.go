@@ -10,12 +10,9 @@
 package cesium_test
 
 import (
-	"bytes"
 	"context"
-	"encoding/binary"
 	"fmt"
 	"math/rand/v2"
-	"path"
 	"runtime"
 	"slices"
 	"strings"
@@ -24,8 +21,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -139,26 +136,6 @@ func (d *partedDB) reopen(ctx context.Context) {
 	d.open(ctx)
 }
 
-// moveToClock1 opens d, which has switched, again with clock1 as the index of key. The
-// segments that key has keep the clock that their writers had.
-func (d *partedDB) moveToClock1(ctx context.Context, key cesium.ChannelKey) {
-	GinkgoHelper()
-	old := MustSucceed(d.RetrieveChannel(ctx, key)).Index
-	d.close(ctx)
-	head, _ := MustSucceed2(checkpoint.Read(d.fs, uint64(d.heads)))
-	name := path.Join(channelKeyToPath(key), "channel")
-	b := MustSucceed(fs.ReadFile(d.fs, name))
-	from := fmt.Appendf(nil, `"index":%d`, old)
-	Expect(bytes.Count(b, from)).To(Equal(1))
-	b = bytes.Replace(b, from, fmt.Appendf(nil, `"index":%d`, clock1), 1)
-	binary.LittleEndian.PutUint32(b, uint32(len(b)-8))
-	sum := place.Update(place.Channel(head.DB, key).Start(), b[:4])
-	binary.LittleEndian.PutUint32(b[4:], place.Update(sum, b[8:]))
-	Expect(fs.WriteFile(d.fs, name, b)).To(Succeed())
-	d.open(ctx)
-	Expect(MustSucceed(d.RetrieveChannel(ctx, key)).Index).To(Equal(clock1))
-}
-
 // The keys of the reads over parts: the first samples of data1 take their stamps from
 // clock2, which was its index then, and the others from clock1.
 const (
@@ -167,6 +144,20 @@ const (
 	data2
 	clock2
 )
+
+// slotChannels returns clock and each key of data on it, as slotFrame writes them.
+func slotChannels(
+	clock cesium.ChannelKey,
+	data ...cesium.ChannelKey,
+) []testutil.Channel {
+	chs := []testutil.Channel{{Key: clock, IsIndex: true, DataType: telem.TimestampT}}
+	for _, key := range data {
+		chs = append(chs, testutil.Channel{
+			Key: key, Index: clock, DataType: telem.Int64T,
+		})
+	}
+	return chs
+}
 
 // slot returns the start of write slot i.
 func slot(i int) telem.TimeStamp { return telem.TimeStamp(100*i+1) * telem.SecondTS }
@@ -218,45 +209,32 @@ var _ = Describe("Reads over parts and over the state", func() {
 				f(parted)
 				f(whole)
 			}
-			writeBoth := func(start telem.TimeStamp, fr cesium.Frame) {
+			writeBoth := func(
+				start telem.TimeStamp,
+				fr cesium.Frame,
+				chs ...testutil.Channel,
+			) {
 				GinkgoHelper()
 				both(func(d *partedDB) {
 					GinkgoHelper()
-					Expect(write(ctx, d.DB, start, fr)).To(Succeed())
+					Expect(write(ctx, d.DB, start, fr, chs...)).To(Succeed())
 				})
 			}
-			both(func(d *partedDB) {
-				GinkgoHelper()
-				Expect(d.CreateChannel(
-					ctx,
-					cesium.Channel{
-						Key:      clock1,
-						IsIndex:  true,
-						DataType: telem.TimestampT,
-					},
-					cesium.Channel{
-						Key:      clock2,
-						IsIndex:  true,
-						DataType: telem.TimestampT,
-					},
-					cesium.Channel{Key: data1, Index: clock2, DataType: telem.Int64T},
-					cesium.Channel{Key: data2, Index: clock1, DataType: telem.Int64T},
-				)).To(Succeed())
-			})
 			slots := 30
 			// writeSlot writes each key of keys on clock in slot i, and now and then
 			// only the last samples of the first data key, against the stored stamps.
 			writeSlot := func(i int, clock cesium.ChannelKey, data ...cesium.ChannelKey) {
 				GinkgoHelper()
 				fr := slotFrame(r, i, 5+r.IntN(70), clock, data...)
+				chs := slotChannels(clock, data...)
 				if len(data) == 2 && r.IntN(2) == 0 {
 					n := 1 + r.IntN(4)
 					start, rest := tail(fr, clock, data[0], n)
-					writeBoth(slot(i), fr.ExcludeKeys(data[:1]))
-					writeBoth(start, rest)
+					writeBoth(slot(i), fr.ExcludeKeys(data[:1]), chs...)
+					writeBoth(start, rest, chs...)
 					return
 				}
-				writeBoth(slot(i), fr)
+				writeBoth(slot(i), fr, chs...)
 			}
 			for _, i := range r.Perm(8) {
 				writeSlot(i, clock2, data1)
@@ -264,10 +242,11 @@ var _ = Describe("Reads over parts and over the state", func() {
 					writeSlot(i, clock1, data2)
 				}
 			}
+			// The writes after the reopen time data1 on clock1.
 			both(func(d *partedDB) {
 				GinkgoHelper()
 				d.switchHead()
-				d.moveToClock1(ctx, data1)
+				d.reopen(ctx)
 			})
 			order := r.Perm(slots - 8)
 			for len(order) > 4 {
@@ -451,20 +430,16 @@ var _ = Describe("Reads over parts that keep their last load", func() {
 	// name clock2.
 	BeforeEach(func(ctx SpecContext) {
 		db = openPartedDB(ctx, true)
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: clock1, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: clock2, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data1, Index: clock2, DataType: telem.Int64T},
-		)).To(Succeed())
 		r := rand.New(rand.NewPCG(1, 7724))
 		old = slotFrame(r, 0, 20, clock2, data1)
-		Expect(write(ctx, db.DB, slot(0), old)).To(Succeed())
+		Expect(write(ctx, db.DB, slot(0), old, slotChannels(clock2, data1)...)).
+			To(Succeed())
 		db.switchHead()
-		db.moveToClock1(ctx, data1)
+		db.reopen(ctx)
 		for i := 1; i < 4; i++ {
 			fr := slotFrame(r, i, 20, clock1, data1)
-			Expect(write(ctx, db.DB, slot(i), fr)).To(Succeed())
+			Expect(write(ctx, db.DB, slot(i), fr, slotChannels(clock1, data1)...)).
+				To(Succeed())
 			db.switchHead()
 		}
 		// The switch after a seal moves the sealed records to a part.
@@ -473,6 +448,7 @@ var _ = Describe("Reads over parts that keep their last load", func() {
 			db.DB,
 			slot(4),
 			slotFrame(r, 4, 20, clock1, data1),
+			slotChannels(clock1, data1)...,
 		)).To(Succeed())
 		db.switchHead()
 		db.reopen(ctx)
@@ -563,7 +539,7 @@ var _ = Describe("Reads over parts that keep their last load", func() {
 		GinkgoHelper()
 		db.switchHead()
 		fr := slotFrame(rand.New(rand.NewPCG(3, 964)), 5, 20, clock1)
-		Expect(write(ctx, db.DB, slot(5), fr)).To(Succeed())
+		Expect(write(ctx, db.DB, slot(5), fr, slotChannels(clock1)...)).To(Succeed())
 		db.switchHead()
 	}
 
@@ -613,7 +589,7 @@ var _ = Describe("Reads over parts that keep their last load", func() {
 		iter := open(ctx)
 		cutSlot(ctx, clock2, 0)
 		other := slotFrame(rand.New(rand.NewPCG(2, 7724)), 0, 20, clock2)
-		Expect(write(ctx, db.DB, slot(0), other)).To(Succeed())
+		Expect(write(ctx, db.DB, slot(0), other, slotChannels(clock2)...)).To(Succeed())
 		cutClock(ctx)
 		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		expectNone(ctx, iter)
@@ -622,14 +598,8 @@ var _ = Describe("Reads over parts that keep their last load", func() {
 
 var _ = Describe("The parts that a read takes", func() {
 	var db *partedDB
-	BeforeEach(func(ctx SpecContext) {
-		db = openPartedDB(ctx, true)
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: clock1, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data1, Index: clock1, DataType: telem.Uint8T},
-		)).To(Succeed())
-	})
+	chs := withIndex(clock1, data1, telem.Uint8T)
+	BeforeEach(func(ctx SpecContext) { db = openPartedDB(ctx, true) })
 	stamp := func(i int) telem.TimeStamp { return telem.TimeStamp(i+1) * telem.SecondTS }
 	// frame returns n samples of clock1 from sample first on, a second apart, and the
 	// samples of data1 there.
@@ -664,7 +634,8 @@ var _ = Describe("The parts that a read takes", func() {
 		func(ctx SpecContext) {
 			for i := range 6 {
 				start := 1000 * i
-				Expect(write(ctx, db.DB, stamp(start), frame(start, 20))).To(Succeed())
+				Expect(write(ctx, db.DB, stamp(start), frame(start, 20), chs...)).
+					To(Succeed())
 				db.switchHead()
 			}
 			db.reopen(ctx)
@@ -697,7 +668,8 @@ var _ = Describe("The parts that a read takes", func() {
 	It("Should discard the part records of a dropped key before reusing its number",
 		func(ctx SpecContext) {
 			for _, first := range []int{0, 1000} {
-				Expect(write(ctx, db.DB, stamp(first), frame(first, 20))).To(Succeed())
+				Expect(write(ctx, db.DB, stamp(first), frame(first, 20), chs...)).
+					To(Succeed())
 				db.switchHead()
 			}
 			db.reopen(ctx)
@@ -716,12 +688,10 @@ var _ = Describe("The parts that a read takes", func() {
 			Eventually(func() (bool, error) {
 				return db.fs.Exists(channelKeyToPath(data1))
 			}).Should(BeFalse())
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: data1, Index: clock1, DataType: telem.Uint8T,
-			})).To(Succeed())
 			Expect(read()).To(BeEmpty())
 			for _, first := range []int{2000, 3000} {
-				Expect(write(ctx, db.DB, stamp(first), frame(first, 20))).To(Succeed())
+				Expect(write(ctx, db.DB, stamp(first), frame(first, 20), chs...)).
+					To(Succeed())
 				db.switchHead()
 			}
 			Expect(read()).To(BeEmpty())
@@ -731,7 +701,8 @@ var _ = Describe("The parts that a read takes", func() {
 		func(ctx SpecContext) {
 			for i := range 5 {
 				first := 1000 * i
-				Expect(write(ctx, db.DB, stamp(first), frame(first, 20))).To(Succeed())
+				Expect(write(ctx, db.DB, stamp(first), frame(first, 20), chs...)).
+					To(Succeed())
 				db.switchHead()
 			}
 			db.reopen(ctx)
@@ -752,7 +723,8 @@ var _ = Describe("The parts that a read takes", func() {
 	) {
 		for i := range 4 {
 			first := 1000 * i
-			Expect(write(ctx, db.DB, stamp(first), frame(first, 20))).To(Succeed())
+			Expect(write(ctx, db.DB, stamp(first), frame(first, 20), chs...)).
+				To(Succeed())
 			db.switchHead()
 		}
 		db.reopen(ctx)
@@ -768,7 +740,7 @@ var _ = Describe("The parts that a read takes", func() {
 			iter.SetBounds(tr)
 			Expect(values(ctx, iter)).To(BeEmpty())
 		}
-		Expect(write(ctx, db.DB, stamp(4000), frame(4000, 20))).To(Succeed())
+		Expect(write(ctx, db.DB, stamp(4000), frame(4000, 20), chs...)).To(Succeed())
 		db.switchHead()
 		iter.SetBounds(stamp(3000).Range(stamp(4020)))
 		Expect(
@@ -780,7 +752,8 @@ var _ = Describe("The parts that a read takes", func() {
 		func(ctx SpecContext) {
 			for i := range 6 {
 				first := 1000 * i
-				Expect(write(ctx, db.DB, stamp(first), frame(first, 20))).To(Succeed())
+				Expect(write(ctx, db.DB, stamp(first), frame(first, 20), chs...)).
+					To(Succeed())
 				db.switchHead()
 			}
 			db.reopen(ctx)
@@ -800,6 +773,7 @@ var _ = Describe("The parts that a read takes", func() {
 		GinkgoHelper()
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{clock1},
+			Types:    testutil.Types(chs...),
 			Clock:    clock1,
 			Start:    stamp(0),
 		}))
@@ -812,9 +786,10 @@ var _ = Describe("The parts that a read takes", func() {
 		}
 		Expect(w.Close(ctx)).To(Succeed())
 		fr := frame(0, 400).KeepKeys(set.New(data1))
-		Expect(write(ctx, db.DB, stamp(0), fr)).To(Succeed())
+		Expect(write(ctx, db.DB, stamp(0), fr, chs...)).To(Succeed())
 		for _, first := range []int{2000, 3000} {
-			Expect(write(ctx, db.DB, stamp(first), frame(first, 20))).To(Succeed())
+			Expect(write(ctx, db.DB, stamp(first), frame(first, 20), chs...)).
+				To(Succeed())
 			db.switchHead()
 		}
 		db.reopen(ctx)
@@ -872,37 +847,27 @@ var _ = Describe("Reads of two keys over parts on an old clock", func() {
 		func(ctx SpecContext, cut int, rewritten, apart bool) {
 			db := openPartedDB(ctx, true)
 			// The other key has the old clock too, or never had it when apart is set.
-			index1 := clock2
-			if apart {
-				index1 = clock1
-			}
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: clock1, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: clock2, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data1, Index: index1, DataType: telem.Int64T},
-				cesium.Channel{Key: data2, Index: clock2, DataType: telem.Int64T},
-			)).To(Succeed())
 			r := rand.New(rand.NewPCG(3, 7724))
 			writeSlot := func(i int, clock cesium.ChannelKey) cesium.Frame {
 				GinkgoHelper()
 				keys := []cesium.ChannelKey{data1, data2}
 				if apart && clock == clock2 {
 					fr := slotFrame(r, i, 20, clock1, data1)
-					Expect(write(ctx, db.DB, slot(i), fr)).To(Succeed())
+					chs := slotChannels(clock1, data1)
+					Expect(write(ctx, db.DB, slot(i), fr, chs...)).
+						To(Succeed())
 					keys = keys[1:]
 				}
 				fr := slotFrame(r, i, 20, clock, keys...)
-				Expect(write(ctx, db.DB, slot(i), fr)).To(Succeed())
+				Expect(write(ctx, db.DB, slot(i), fr, slotChannels(clock, keys...)...)).
+					To(Succeed())
 				db.switchHead()
 				return fr
 			}
 			old := writeSlot(0, clock2)
 			writeSlot(1, clock2)
-			if !apart {
-				db.moveToClock1(ctx, data1)
-			}
-			db.moveToClock1(ctx, data2)
+			// The writes after the reopen time both keys on clock1.
+			db.reopen(ctx)
 			for i := 2; i < 6; i++ {
 				writeSlot(i, clock1)
 			}
@@ -923,7 +888,8 @@ var _ = Describe("Reads of two keys over parts on an old clock", func() {
 			)).To(Succeed())
 			if rewritten {
 				other := slotFrame(r, cut, 20, clock2)
-				Expect(write(ctx, db.DB, slot(cut), other)).To(Succeed())
+				Expect(write(ctx, db.DB, slot(cut), other, slotChannels(clock2)...)).
+					To(Succeed())
 			}
 			deleteKeys(db.DB, data1)
 			Expect(iter.SeekFirst(ctx)).To(BeTrue())
@@ -988,13 +954,10 @@ var _ = Describe("A frozen key over parts", func() {
 		// One sample fills a file, so each sample of the history is a segment.
 		const history = 5000
 		db := openSizedPartedDB(ctx, true, 8*telem.Byte)
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: clock1, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data1, Index: clock1, DataType: telem.Int64T},
-		)).To(Succeed())
+		chs := slotChannels(clock1, data1)
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{clock1, data1},
+			Types:    testutil.Types(chs...),
 			Clock:    clock1,
 			Start:    slot(0),
 		}))
@@ -1017,8 +980,8 @@ var _ = Describe("A frozen key over parts", func() {
 		db.switchHead()
 		r := rand.New(rand.NewPCG(4, 964))
 		for i := 1; i < 3; i++ {
-			Expect(write(ctx, db.DB, slot(i), slotFrame(r, i, 4, clock1, data1))).
-				To(Succeed())
+			fr := slotFrame(r, i, 4, clock1, data1)
+			Expect(write(ctx, db.DB, slot(i), fr, chs...)).To(Succeed())
 			db.switchHead()
 		}
 		db.reopen(ctx)

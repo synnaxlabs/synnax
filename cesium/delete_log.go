@@ -375,8 +375,9 @@ func (e *engine) usedInParts(
 
 // clockUsers returns, for each clock, the other keys whose segments in the state or
 // whose part records can name it. A part that is not packed counts each key of its
-// clocks. It returns the error of a part that it cannot read.
-func (e *engine) clockUsers() (map[ChannelKey]set.Set[ChannelKey], error) {
+// clocks. A part that it cannot read goes to the error handler, and the users that only
+// that part names stay out.
+func (e *engine) clockUsers() map[ChannelKey]set.Set[ChannelKey] {
 	users := make(map[ChannelKey]set.Set[ChannelKey])
 	add := func(clock, key ChannelKey) {
 		if clock == key {
@@ -402,13 +403,18 @@ func (e *engine) clockUsers() (map[ChannelKey]set.Set[ChannelKey], error) {
 		}
 		clocks, err := e.ckpt.Cache().Clocks(ch)
 		if err != nil {
-			return nil, err
+			e.errorHandler(errors.Wrapf(
+				err,
+				"failed to read the clocks of channel %d in parts",
+				key,
+			))
+			continue
 		}
 		for _, clock := range clocks {
 			add(clock, key)
 		}
 	}
-	return users, nil
+	return users
 }
 
 // clockUsers returns, for each clock in s, the other keys that store a segment on it.

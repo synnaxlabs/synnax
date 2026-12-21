@@ -38,9 +38,9 @@ type logGroup struct {
 // true, and which is new otherwise.
 func (g *logGroup) setClock(key ChannelKey, continuing bool) {
 	lk := &logKey{
-		ch:       clockChannel(key),
-		code:     telem.CodeOf(telem.TimestampT),
-		newClock: !continuing,
+		ch:     clockChannel(key),
+		code:   telem.CodeOf(telem.TimestampT),
+		newDir: !continuing,
 	}
 	g.w.clock, g.w.byKey[key] = key, lk
 	g.w.keys = slices.Insert(g.w.keys, 0, lk)
@@ -167,7 +167,7 @@ func (db *DB) continuedClocks(
 		}
 		// A key can gain a segment on an index channel after takenClocks read its
 		// clocks.
-		if !db.anyRecorded(clocks) {
+		if !db.anyRecorded(clocks...) {
 			return clocks, offers, nil
 		}
 	}
@@ -261,7 +261,7 @@ func (db *DB) takenClocks(
 }
 
 // anyRecorded reports whether SetRecordedClocks named one of keys.
-func (db *DB) anyRecorded(keys []ChannelKey) bool {
+func (db *DB) anyRecorded(keys ...ChannelKey) bool {
 	db.mu.RLock()
 	defer db.mu.RUnlock()
 	return slices.ContainsFunc(keys, db.mu.recorded.Contains)
@@ -277,9 +277,10 @@ func (db *DB) hiddenClock(key ChannelKey) bool {
 		db.engine.isClock(key)
 }
 
-// makeClockDir makes the directory of key, a new clock with no channel, and syncs the
+// makeKeyDir makes the directory of key, which has no segment and no part, and syncs
+// the
 // root, so that the directory is durable before the log names a segment in it.
-func (e *engine) makeClockDir(key ChannelKey) error {
+func (e *engine) makeKeyDir(key ChannelKey) error {
 	if _, err := e.fs.Sub(keyToDirName(key)); err != nil {
 		return err
 	}

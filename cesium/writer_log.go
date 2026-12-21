@@ -197,8 +197,9 @@ type logKey struct {
 	h    *segment.Handle
 	w    *segment.Writer
 	id   uint64
-	// newClock is true for a new clock with no channel until its directory is durable.
-	newClock bool
+	// newDir is true for a key with no segment and no part until its directory is
+	// durable.
+	newDir bool
 	// unclaimed is the refusal of a write of the key while another writer claims it.
 	unclaimed error
 	// committed is the committed stream length, and dirty is true when bytes since the
@@ -399,6 +400,9 @@ func (db *DB) readLogChannels(
 			ch.IsIndex = true
 		} else {
 			own, err := db.engine.storesOwnStamps(key)
+			// An index channel with no segment yet is a clock only by the set that
+			// SetRecordedClocks gave.
+			own = own || db.anyRecorded(key)
 			switch {
 			case err != nil:
 				return state.WriterConfig{}, err
@@ -418,7 +422,11 @@ func (db *DB) readLogChannels(
 				))
 			}
 		}
-		lk := &logKey{ch: ch, code: telem.CodeOf(ch.DataType)}
+		lk := &logKey{
+			ch:     ch,
+			code:   telem.CodeOf(ch.DataType),
+			newDir: !db.engine.known(key),
+		}
 		same, err := db.engine.sameType(key, lk.code)
 		if err != nil {
 			return state.WriterConfig{}, err
@@ -446,7 +454,11 @@ func (db *DB) readLogChannels(
 			drops := db.engine.state.Drops()
 			w.stamps.deleted = func() error { return db.sourceDeleted(source, drops) }
 		} else {
-			w.clockKey = &logKey{ch: clock, code: telem.CodeOf(clock.DataType)}
+			w.clockKey = &logKey{
+				ch:     clock,
+				code:   telem.CodeOf(clock.DataType),
+				newDir: !db.engine.known(w.clock),
+			}
 		}
 	}
 	slices.SortStableFunc(w.keys, func(a, b *logKey) int {
@@ -1083,11 +1095,11 @@ func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 		if err != nil {
 			return err
 		}
-		if lk.newClock {
-			if err = w.e.makeClockDir(lk.ch.Key); err != nil {
+		if lk.newDir {
+			if err = w.e.makeKeyDir(lk.ch.Key); err != nil {
 				return err
 			}
-			lk.newClock = false
+			lk.newDir = false
 		}
 		h, err := w.e.budget.CreateHeld(w.e.fs, segmentName(lk.ch.Key, id))
 		if err != nil {

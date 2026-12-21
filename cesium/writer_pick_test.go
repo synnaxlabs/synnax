@@ -23,6 +23,7 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -117,6 +118,8 @@ var _ = Describe("Picked clocks", func() {
 		stop                func()
 		idx, other          cesium.ChannelKey
 		d1, d2, d3, onOther cesium.ChannelKey
+		// chTypes holds the data type of each channel that create makes keys for.
+		chTypes map[cesium.ChannelKey]telem.DataType
 	)
 	BeforeEach(func() {
 		DeferCleanup(func() { fs, db, lease, stop = nil, nil, nil, nil })
@@ -128,27 +131,28 @@ var _ = Describe("Picked clocks", func() {
 			cesium.WithPointerLog(),
 			cesium.WithClockKeys(lease.take),
 		}, opts...)...))
+		db.SetRecordedClocks([]cesium.ChannelKey{idx, other})
 		stop = StartRun(db.Run)
 	}
-	create := func(ctx SpecContext) {
+	create := func() {
 		GinkgoHelper()
 		idx, other = GenerateChannelKey(), GenerateChannelKey()
 		d1, d2, d3 = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
 		onOther = GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: other, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: d1, Index: idx, DataType: telem.Int64T},
-			cesium.Channel{Key: d2, Index: idx, DataType: telem.Int64T},
-			cesium.Channel{Key: d3, Index: idx, DataType: telem.Int64T},
-			cesium.Channel{Key: onOther, Index: other, DataType: telem.Int64T},
-		)).To(Succeed())
+		chTypes = testutil.Types(
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: other, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: d1, Index: idx, DataType: telem.Int64T},
+			testutil.Channel{Key: d2, Index: idx, DataType: telem.Int64T},
+			testutil.Channel{Key: d3, Index: idx, DataType: telem.Int64T},
+			testutil.Channel{Key: onOther, Index: other, DataType: telem.Int64T},
+		)
+		db.SetRecordedClocks([]cesium.ChannelKey{idx, other})
 	}
 	BeforeEach(func(ctx SpecContext) {
 		fs, lease = xfs.NewMem(), &clockLease{}
 		start(ctx)
-		create(ctx)
+		create()
 	})
 	group := func(keys ...cesium.ChannelKey) cesium.Group {
 		return cesium.Group{Keys: keys}
@@ -161,6 +165,7 @@ var _ = Describe("Picked clocks", func() {
 	) *cesium.Writer {
 		GinkgoHelper()
 		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:  chTypes,
 			Groups: []cesium.Group{group(keys...)},
 			Start:  at * telem.SecondTS,
 		}))
@@ -174,6 +179,7 @@ var _ = Describe("Picked clocks", func() {
 	) *cesium.Writer {
 		GinkgoHelper()
 		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types: chTypes,
 			Groups: []cesium.Group{{
 				Index: index,
 				Keys:  append([]cesium.ChannelKey{index}, keys...),
@@ -270,6 +276,7 @@ var _ = Describe("Picked clocks", func() {
 		var clock cesium.ChannelKey
 		for i := range telem.TimeStamp(20) {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:  chTypes,
 				Groups: []cesium.Group{group(d1, d2)},
 			}))
 			commit(ctx, w, seconds(10+i), d1, d2)
@@ -287,6 +294,7 @@ var _ = Describe("Picked clocks", func() {
 		wrote(ctx, seconds(10), d1, d2)
 		wrote(ctx, seconds(30), d2)
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:  chTypes,
 			Groups: []cesium.Group{group(d1)},
 		}))
 		commit(ctx, w, seconds(20, 40), d1)
@@ -340,6 +348,7 @@ var _ = Describe("Picked clocks", func() {
 			setup func(ctx SpecContext) (cfg cesium.WriterConfig, group int),
 		) {
 			cfg, group := setup(ctx)
+			cfg.Types = chTypes
 			leased := lease.count()
 			w := MustSucceed(db.OpenWriter(ctx, cfg))
 			Expect(lease.count()).To(Equal(leased + 1))
@@ -425,6 +434,7 @@ var _ = Describe("Picked clocks", func() {
 		commit(ctx, mover, seconds(30), d2, onOther)
 		files, leased := countFiles(fs, ""), lease.count()
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:      chTypes,
 			Groups:     []cesium.Group{group(d2)},
 			Start:      40 * telem.SecondTS,
 			Inheriting: true,
@@ -444,6 +454,7 @@ var _ = Describe("Picked clocks", func() {
 		var taker *cesium.Writer
 		lease.during = func() { taker = open(ctx, 20, d2) }
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:  chTypes,
 			Groups: []cesium.Group{group(d1), group(onOther)},
 			Start:  20 * telem.SecondTS,
 		}))
@@ -463,6 +474,7 @@ var _ = Describe("Picked clocks", func() {
 		ctx SpecContext,
 	) {
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types: chTypes,
 			Groups: []cesium.Group{
 				{Index: idx, Keys: []cesium.ChannelKey{idx, d1}},
 				group(d2),
@@ -476,6 +488,7 @@ var _ = Describe("Picked clocks", func() {
 		}))
 		Expect(w.Close(ctx)).To(Succeed())
 		one := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    chTypes,
 			Clock:    idx,
 			Channels: []cesium.ChannelKey{idx, d1},
 			Start:    10 * telem.SecondTS,
@@ -487,8 +500,8 @@ var _ = Describe("Picked clocks", func() {
 	It("Should return the clock of a writer on the old layout", func(ctx SpecContext) {
 		old := mustOpenDBOnFS(ctx, xfs.NewMem())
 		index, data := GenerateChannelKey(), GenerateChannelKey()
-		createWithIndex(ctx, old, index, data, telem.Int64T)
 		w := MustSucceed(old.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    testutil.Types(withIndex(index, data, telem.Int64T)...),
 			Clock:    index,
 			Channels: []cesium.ChannelKey{index, data},
 			Start:    10 * telem.SecondTS,
@@ -634,7 +647,7 @@ var _ = Describe("Picked clocks", func() {
 					To(Equal([]int64{11, 12, 20, 21}))
 				Expect(db.Keys()).To(ContainElement(SatisfyAll(
 					HaveField("Key", clock),
-					HaveField("Clock", true),
+					HaveField("Users", ConsistOf(d1, d2)),
 				)))
 				Expect(errs).ToNot(Receive())
 			})
@@ -655,7 +668,10 @@ var _ = Describe("Picked clocks", func() {
 					shut(ctx)
 					start(ctx, opts...)
 				}
-				cfg := cesium.WriterConfig{Groups: []cesium.Group{group(d1, d2)}}
+				cfg := cesium.WriterConfig{
+					Groups: []cesium.Group{group(d1, d2)},
+					Types:  chTypes,
+				}
 				if !noStart {
 					cfg.Start = 30 * telem.SecondTS
 				}
@@ -685,6 +701,7 @@ var _ = Describe("Picked clocks", func() {
 				opening, cancel := context.WithTimeout(ctx, 5*time.Second)
 				defer cancel()
 				w := MustSucceed(db.OpenWriter(opening, cesium.WriterConfig{
+					Types:  chTypes,
 					Groups: []cesium.Group{group(d1, d2)},
 					Start:  30 * telem.SecondTS,
 				}))
@@ -695,25 +712,16 @@ var _ = Describe("Picked clocks", func() {
 		It("Should appear as a clock in the stored keys", func(ctx SpecContext) {
 			beClock := SatisfyAll(
 				HaveField("Key", clock),
-				HaveField("Clock", true),
+				HaveField("Users", ConsistOf(d1, d2)),
 				HaveField("Size", BeNumerically(">", 0)),
 			)
 			keys := MustSucceed(db.Keys())
 			Expect(keys).To(ContainElement(beClock))
 			Expect(slices.DeleteFunc(keys, func(k cesium.StoredKey) bool {
-				return !k.Clock
+				return len(k.Users) == 0
 			})).To(HaveLen(1))
 			reopen(ctx)
 			Expect(db.Keys()).To(ContainElement(beClock))
-		})
-
-		It("Should refuse a channel with its key", func(ctx SpecContext) {
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: clock, IsIndex: true, DataType: telem.TimestampT,
-			})).To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("its key is a clock that holds stamps")),
-			))
 		})
 
 		It("Should lose its directory once a delete drops it", func(ctx SpecContext) {
@@ -787,7 +795,7 @@ var _ = Describe("Picked clocks", func() {
 			disk := MustSucceed(fault.New(fault.Config{}))
 			fs = disk
 			start(ctx)
-			create(ctx)
+			create()
 			w := open(ctx, 10, d1)
 			commit(ctx, w, seconds(10, 11), d1)
 			Expect(w.Sync(ctx)).To(Succeed())
@@ -808,7 +816,7 @@ var _ = Describe("Picked clocks", func() {
 			refuse := &atomic.Bool{}
 			fs = refuseRootSyncFS{FS: xfs.NewMem(), refuse: refuse}
 			start(ctx)
-			create(ctx)
+			create()
 			w := open(ctx, 10, d1)
 			clock := w.Clocks()[0]
 			refuse.Store(true)
@@ -828,6 +836,7 @@ var _ = Describe("Picked clocks", func() {
 		lease.err = errLease
 		files := countFiles(fs, "")
 		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:  chTypes,
 			Groups: []cesium.Group{group(d1)},
 		})).Error().To(MatchError(errLease))
 		Expect(countFiles(fs, "")).To(Equal(files))
@@ -838,8 +847,9 @@ var _ = Describe("Picked clocks", func() {
 	) {
 		bare := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
 		index, data := GenerateChannelKey(), GenerateChannelKey()
-		createWithIndex(ctx, bare, index, data, telem.Int64T)
+		bare.SetRecordedClocks([]cesium.ChannelKey{index})
 		Expect(bare.OpenWriter(ctx, cesium.WriterConfig{
+			Types:  testutil.Types(withIndex(index, data, telem.Int64T)...),
 			Groups: []cesium.Group{group(data)},
 		})).Error().To(MatchError(ContainSubstring("no clock keys")))
 	})
@@ -853,6 +863,7 @@ var _ = Describe("Picked clocks", func() {
 			groups, at := setup(ctx)
 			files := countFiles(fs, "")
 			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:  chTypes,
 				Groups: groups,
 				Start:  at * telem.SecondTS,
 			})).Error().To(refusal())
@@ -860,6 +871,21 @@ var _ = Describe("Picked clocks", func() {
 			Expect(countFiles(fs, "")).To(Equal(files))
 		},
 		Entry("of a group with no index that holds an index channel",
+			func(ctx SpecContext) ([]cesium.Group, telem.TimeStamp) {
+				wroteOn(ctx, idx, seconds(1))
+				return []cesium.Group{group(d2), group(idx, d1)}, 10
+			},
+			func() types.GomegaMatcher {
+				return SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("groups.1.keys")),
+					MatchError(ContainSubstring(
+						"an index channel is the clock of its own group",
+					)),
+				)
+			},
+		),
+		Entry("of a group with no index that holds an index channel with no data",
 			func(SpecContext) ([]cesium.Group, telem.TimeStamp) {
 				return []cesium.Group{group(d2), group(idx, d1)}, 10
 			},
@@ -873,12 +899,18 @@ var _ = Describe("Picked clocks", func() {
 				)
 			},
 		),
-		Entry("of a channel that does not exist",
+		Entry("of a key that the writer gives no data type for",
 			func(SpecContext) ([]cesium.Group, telem.TimeStamp) {
 				return []cesium.Group{group(d1, GenerateChannelKey())}, 10
 			},
 			func() types.GomegaMatcher {
-				return MatchError(cesium.ErrChannelNotFound)
+				return SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("types")),
+					MatchError(ContainSubstring(
+						"the writer gives no data type for the channel",
+					)),
+				)
 			},
 		),
 		Entry("from a start inside stored data",

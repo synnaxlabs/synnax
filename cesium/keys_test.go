@@ -37,12 +37,6 @@ var _ = Describe("Keys", func() {
 		db := mustOpenDBOnFS(ctx, mem)
 		index, data, deleted := GenerateChannelKey(), GenerateChannelKey(),
 			GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: index, DataType: telem.Float64T},
-			cesium.Channel{Key: deleted, IsIndex: true, DataType: telem.TimestampT},
-		)).To(Succeed())
 		writeSamples(ctx, db, 1, index, data)
 		// An open writer of the deleted key holds the removal of its files, which
 		// otherwise can end before Keys runs.
@@ -50,6 +44,7 @@ var _ = Describe("Keys", func() {
 			Start:    10 * telem.SecondTS,
 			Channels: []cesium.ChannelKey{deleted},
 			Clock:    deleted,
+			Types:    map[cesium.ChannelKey]telem.DataType{deleted: telem.TimestampT},
 		}))
 		mustWrite(ctx, w, telem.UnaryFrame(deleted, telem.NewSeriesSecondsTSV(10)))
 		mustCommit(ctx, w)

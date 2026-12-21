@@ -238,6 +238,7 @@ func (c WriterConfig) Override(other WriterConfig) WriterConfig {
 	c.Start = override.Zero(c.Start, other.Start)
 	c.Groups = override.Slice(c.Groups, other.Groups)
 	c.Channels = override.Slice(c.Channels, other.Channels)
+	c.Types = override.If(c.Types, other.Types, len(other.Types) > 0)
 	c.Clock = override.Numeric(c.Clock, other.Clock)
 	c.Bounded = c.Bounded || other.Bounded
 	c.Inheriting = c.Inheriting || other.Inheriting
