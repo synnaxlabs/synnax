@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/sift"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
@@ -389,6 +390,59 @@ var _ = Describe("Calculation clock upgrade", func() {
 		Expect(kept).ToNot(ContainSubstring(
 			gorp.NewTarget(string(resource.TypeLog), lg.Key).Key,
 		))
+	})
+
+	It("Should keep a time channel that a record refuses to lose and retire the "+
+		"others", func(ctx SpecContext) {
+		temperature := stored(ctx, "temperature")
+		primary := temperature.Key()
+		tempF, tempFTime := calculated(
+			ctx,
+			"temp_f",
+			"return temperature * 1.8 + 32",
+			&primary,
+		)
+		doubled, doubledTime := calculated(
+			ctx,
+			"doubled",
+			"return temperature * 2",
+			&primary,
+		)
+		plot := createPlot(ctx, doubledTime.Key())
+		// A Sift stream refuses the delete of each channel it streams.
+		stream := task.Task{
+			Name: "stream",
+			Type: sift.StreamTaskType,
+			Config: msgpack.EncodedJSON{
+				"asset":    "rig",
+				"channels": []any{float64(tempFTime.Key())},
+			},
+		}
+		write(ctx, func(tx gorp.Tx) error {
+			return old.layer.Task.NewWriter(tx).Create(ctx, &stream)
+		})
+
+		l := upgrade(ctx)
+
+		Expect(retrieveChannel(l, ctx, tempFTime.Key()).IsIndex).To(BeTrue())
+		Expect(retrieveChannel(l, ctx, tempF.Key()).Index()).
+			To(Equal(tempFTime.Key()))
+		Expect(exists(l, ctx, doubledTime.Key())).To(BeFalse())
+		Expect(retrieveChannel(l, ctx, doubled.Key()).LocalIndex).To(BeZero())
+		Expect(retrievePlot(l, ctx, plot.Key).Channels.Y1).
+			To(Equal([]channel.Key{temperature.Index()}))
+		ws := warnings(l, ctx)
+		Expect(ws).To(HaveLen(1))
+		Expect(ws[0].Description).To(ContainSubstring(
+			"The upgrade kept `temp_f_time` because these records refuse its delete: ",
+		))
+		table := sift.StreamConfig{}.CustomTypeName()
+		Expect(ws[0].Description).To(ContainSubstring(holder(
+			resource.Type(table),
+			gorp.NewTarget(table, stream.Key),
+			"channels",
+			"temp_f_time",
+		)))
 	})
 
 	It("Should take the clock of the stored channel at the end of a chain of "+
