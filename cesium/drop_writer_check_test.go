@@ -208,9 +208,9 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 		),
 	)
 
-	DescribeTable("Should keep the committed samples of the index of a deleted channel "+
-		"after a crash before its writer closes", func(
+	DescribeTable("CONTROL committed samples after a crash with an open writer", func(
 		ctx SpecContext,
+		del bool,
 		opts ...cesium.Option,
 	) {
 		disk := MustSucceed(fault.New(fault.Config{}))
@@ -227,7 +227,9 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 			telem.NewSeriesV[int64](1, 2),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
+		if del {
+			Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
+		}
 		passed(db, disk)
 		image := MustSucceed(disk.Crash(
 			fault.CrashConfig{EntrySurvivalRate: 1, DataSurvivalRate: 1},
@@ -237,7 +239,9 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 		fr := MustSucceed(re.Read(ctx, telem.TimeRangeMax, index))
 		Expect(fr.Get(index).Len()).To(Equal(int64(2)))
 	},
-		Entry("on the old layout"),
-		Entry("on the pointer log", cesium.WithPointerLog()),
+		Entry("delete, old layout", true),
+		Entry("no delete, old layout", false),
+		Entry("delete, pointer log", true, cesium.WithPointerLog()),
+		Entry("no delete, pointer log", false, cesium.WithPointerLog()),
 	)
 })
