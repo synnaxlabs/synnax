@@ -351,11 +351,13 @@ var _ = Describe("The end of a clock", func() {
 				}).Should(BeTrue())
 			}
 			// The head is on disk before the state takes its parts, which the read of
-			// the users of the clock needs.
+			// the users of the clock needs. The log comes as the state starts to take
+			// them, and a read loads the state only once it has published them.
 			Eventually(func() int {
 				return logs.FilterMessage("the state takes the parts of a head").
 					FilterField(zap.Uint64("generation", 3)).Len()
 			}).Should(Equal(1))
+			MustSucceed(node.Storage.TS.Read(ctx, telem.TimeRangeMax, uint32(a)))
 			Expect(w.Close(ctx)).To(Succeed())
 			tsFS.SetOptions(WithFailReadAt())
 			keys := []cesium.ChannelKey{uint32(a), uint32(b)}
