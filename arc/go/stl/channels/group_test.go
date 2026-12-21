@@ -70,10 +70,13 @@ var _ = Describe("NewGroups", func() {
 			[]channels.Group(nil),
 		),
 		Entry(
-			"each stored output with no index in a group of its own",
-			[]channels.Digest{{Key: 4}, {Key: 3}},
-			[]uint32{3, 4},
-			[]channels.Group{{Channels: []uint32{3}}, {Channels: []uint32{4}}},
+			"the stored outputs with no index in one group",
+			[]channels.Digest{{Key: 4}, {Key: 3}, {Key: 5, Index: 9}},
+			[]uint32{3, 4, 5},
+			[]channels.Group{
+				{Channels: []uint32{3, 4}},
+				{Channels: []uint32{5}, Clock: 9},
+			},
 		),
 		Entry(
 			"a channel that is not an output in no group",
@@ -234,6 +237,31 @@ var _ = Describe("Group time", func() {
 			Expect(data(9, fr)).To(MatchSeriesDataV(flushNow, flushNow+1))
 		},
 	)
+
+	It(
+		"Should flush the time of outputs with no index under the clock it sets",
+		func() {
+			s := newState([]channels.Digest{
+				{Key: 3, DataType: telem.Float32T},
+				{Key: 4, DataType: telem.Float32T},
+			})
+			s.SetClock(4, 9)
+			writeValue(s, 3, telem.NewSeriesV[float32](1))
+			writeValue(s, 4, telem.NewSeriesV[float32](2))
+			fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
+			Expect(fr.KeysSlice()).To(Equal([]uint32{3, 4, 9}))
+			Expect(data(9, fr).Len()).To(Equal(int64(1)))
+		},
+	)
+
+	It("Should panic when it sets the clock of an output in no group", func() {
+		s := newState(
+			[]channels.Digest{{Key: 3, DataType: telem.Float32T, Virtual: true}},
+		)
+		Expect(func() { s.SetClock(3, 9) }).To(PanicWith(MatchError(
+			ContainSubstring("output 3 is in no group"),
+		)))
+	})
 
 	It("Should flush no time for a group with no clock", func() {
 		s := newState([]channels.Digest{{Key: 3, DataType: telem.Float32T}})

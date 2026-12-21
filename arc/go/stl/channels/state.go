@@ -43,14 +43,15 @@ type Group struct {
 
 // NewGroups returns the groups of the channels of digests that outputs holds, by these
 // rules in order: an index is in no group; the outputs on one index form one group,
-// with the index as its clock; a virtual output with no index is in no group; any other
-// output has a group of its own, with no clock. The groups are in the order of their
-// first channel.
+// with the index as its clock; a virtual output with no index is in no group; the
+// other outputs form one group with no clock, as a writer stores them on one clock. The
+// groups are in the order of their first channel.
 func NewGroups(digests []Digest, outputs set.Set[uint32]) []Group {
 	var (
-		groups  []Group
-		byIndex = make(map[uint32]int)
-		seen    = make(set.Set[uint32], len(digests))
+		groups    []Group
+		byIndex   = make(map[uint32]int)
+		seen      = make(set.Set[uint32], len(digests))
+		unindexed = -1
 	)
 	for _, d := range digests {
 		if !outputs.Contains(d.Key) || seen.Contains(d.Key) {
@@ -67,7 +68,10 @@ func NewGroups(digests []Digest, outputs set.Set[uint32]) []Group {
 			byIndex[d.Index] = len(groups)
 			groups = append(groups, Group{Channels: []uint32{d.Key}, Clock: d.Index})
 		case d.Virtual:
+		case unindexed >= 0:
+			groups[unindexed].Channels = append(groups[unindexed].Channels, d.Key)
 		default:
+			unindexed = len(groups)
 			groups = append(groups, Group{Channels: []uint32{d.Key}})
 		}
 	}
@@ -177,6 +181,17 @@ func NewProgramState(digests []Digest, groups []Group) *ProgramState {
 		}
 	}
 	return ps
+}
+
+// SetClock names clock as the clock of the group of the output key, which has no clock.
+// Call it before the first Flush. It panics when key is in no group.
+func (ps *ProgramState) SetClock(key, clock uint32) {
+	g, ok := ps.groupOf[key]
+	if !ok {
+		panic(errors.Newf("channels: output %d is in no group", key))
+	}
+	ps.groups[g].clock = clock
+	ps.byClock[clock] = g
 }
 
 // Ingest adds external channel data to the read buffer.
