@@ -623,17 +623,18 @@ export const refitBoxes = (
     const key = reparentedOf(a);
     if (key != null) reparented.set(key, a.type === "set" ? String(a.set.value) : null);
   }
+  // A removed node leaves its group, and the members of a removed group move up to the
+  // nearest group that stays.
   if (removed.size > 0) {
-    const assemblies = new Map(
-      current.nodes
-        .filter((n) => n.config.variant === "group_box" && n.config.assembly)
-        .map((n) => [n.key, n.parent]),
-    );
+    const parentOf = buildParentOf(current.nodes);
     for (const { key, parent } of current.nodes) {
-      if (parent == null || !assemblies.has(parent)) continue;
+      if (parent == null) continue;
       if (removed.has(key)) reparented.set(key, null);
-      else if (removed.has(parent) && !reparented.has(key))
-        reparented.set(key, assemblies.get(parent) ?? null);
+      else if (removed.has(parent) && !reparented.has(key)) {
+        let next = parentOf.get(parent);
+        while (next != null && removed.has(next)) next = parentOf.get(next);
+        reparented.set(key, next ?? null);
+      }
     }
   }
   if (moved.size === 0 && reparented.size === 0) return actions;

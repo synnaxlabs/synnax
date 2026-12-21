@@ -1027,7 +1027,7 @@ var _ = Describe("Service", func() {
 				g = createChannelGroup(ctx, UniqueChannelName())
 				dead = createChannel(ctx, telem.Float32T)
 				proj := project.Project{Name: "heal"}
-				var value schematic.ValueNodeConfig
+				var value schematic.ReadoutNodeConfig
 				value.SetDefaults()
 				value.Channel = dead.Key()
 				sc := schematic.Schematic{
@@ -1075,7 +1075,7 @@ var _ = Describe("Service", func() {
 					Where(schematic.MatchKeys(k)).
 					Entry(&sc).
 					Exec(ctx, db)).To(Succeed())
-				value, ok := sc.Nodes[0].Config.Variant.(schematic.ValueNodeConfig)
+				value, ok := sc.Nodes[0].Config.Variant.(schematic.ReadoutNodeConfig)
 				Expect(ok).To(BeTrue())
 				return value.Channel
 			}

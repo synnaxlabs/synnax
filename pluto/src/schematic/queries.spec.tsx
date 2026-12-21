@@ -50,7 +50,6 @@ import {
 } from "@/testutil";
 
 const path = deep.path<schematic.TankNodeConfig>();
-const display = deep.path<schematic.StringDisplayNodeConfig>();
 const element = deep.path<z.infer<typeof schematic.elementConfigZ>>();
 const pipePath = deep.path<schematic.PipeEdgeConfig>();
 
@@ -647,6 +646,67 @@ describe("schematic queries", () => {
       expect(at("n1")?.position).toEqual({ x: 0, y: 0 });
     });
 
+    it("should refit a group box when heal removes a junction in it", async () => {
+      const tank = (
+        key: string,
+        x: number,
+        y: number,
+        parent?: string,
+      ): z.input<typeof schematic.nodeZ> => ({
+        key,
+        position: { x, y },
+        ...(parent == null ? {} : { parent }),
+        config: { variant: "tank" },
+      });
+      const line = (
+        key: string,
+        source: string,
+        target: string,
+      ): z.input<typeof schematic.edgeZ> => ({
+        key,
+        source: { node: source, param: "1" },
+        target: { node: target, param: "1" },
+        config: pipe(),
+      });
+      const schem = await client.schematics.create({
+        project: proj.key,
+        name: "test_schematic",
+        nodes: [
+          { key: "g", position: { x: -20, y: -40 }, config: { variant: "group_box" } },
+          {
+            key: "j",
+            position: { x: 0, y: 0 },
+            parent: "g",
+            config: {
+              variant: "symbol",
+              spec: { type: "builtin", name: "cross_junction" },
+            },
+          },
+          tank("a", -200, 0),
+          tank("b", 100, 100, "g"),
+          tank("c", 0, -200),
+        ],
+        edges: [line("p", "a", "j"), line("q", "j", "b"), line("r", "c", "j")],
+      });
+      await loadSchematic(Wrapper, schem.key);
+      const { result } = renderHook(
+        () => ({
+          nodes: Schematic.useAllNodes({ key: schem.key }),
+          dispatch: Schematic.useDispatch(),
+        }),
+        { wrapper: Wrapper },
+      );
+      await act(async () => {
+        await result.current.dispatch.dispatchAsync({
+          key: schem.key,
+          actions: [schematic.removeEdge({ key: "r" })],
+        });
+      });
+      const at = (key: string) => result.current.nodes.find((n) => n.key === key);
+      await waitFor(() => expect(at("j")).toBeUndefined());
+      expect(at("g")?.position).toEqual({ x: 80, y: 60 });
+    });
+
     it("should land a new symbol over the symbols of its kind and write only it", async () => {
       const schem = await createTestSchematic(proj.key);
       await loadSchematic(Wrapper, schem.key);
@@ -1191,11 +1251,11 @@ describe("schematic queries", () => {
     it("should replace the config when a whole write changes its variant", async () => {
       const schem = await createTestSchematic(proj.key);
       const { result } = await renderForm(schem.key);
-      const next = schematic.elementConfigZ.parse({ variant: "value" });
+      const next = schematic.elementConfigZ.parse({ variant: "readout" });
       act(() => result.current.form.set(element, next));
       await act(async () => expect(await result.current.flush()).toBe(true));
       expect(await fetchStoredConfig(schem.key, "n1")).toMatchObject({
-        variant: "value",
+        variant: "readout",
       });
     });
 
@@ -1301,23 +1361,12 @@ describe("schematic queries", () => {
     });
 
     it("should set the first entry of an empty list without keys", async () => {
-      const schem = await client.schematics.create({
-        project: proj.key,
-        name: "test_schematic",
-        nodes: [
-          {
-            key: "n1",
-            position: { x: 0, y: 0 },
-            config: { variant: "string_display" },
-          },
-        ],
-      });
-      const { result } = await renderForm(schem.key);
-      act(() => result.current.form.set(display.tooltip[0], "line"));
+      const schem = await createTestSchematic(proj.key);
+      const { result } = await renderForm(schem.key, "e1");
+      const bend = { x: 5, y: 10 };
+      act(() => result.current.form.set(pipePath.bends[0], bend));
       await act(async () => expect(await result.current.flush()).toBe(true));
-      expect(await fetchStoredConfig(schem.key, "n1")).toMatchObject({
-        tooltip: ["line"],
-      });
+      expect(await fetchStoredConfig(schem.key, "e1")).toMatchObject({ bends: [bend] });
     });
 
     it("should throw when the element is not in the schematic", async () => {

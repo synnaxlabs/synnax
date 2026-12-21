@@ -21,14 +21,19 @@ const OPTIONS = [
 
 interface SetupOptions {
   sourceValue?: number;
+  options?: typeof OPTIONS;
   stalenessTimeout?: number;
 }
 
-const setup = ({ sourceValue = 0, stalenessTimeout }: SetupOptions = {}) => {
+const setup = ({
+  sourceValue = 0,
+  options = OPTIONS,
+  stalenessTimeout,
+}: SetupOptions = {}) => {
   const source = telemTest.source<number>(sourceValue);
   const h = renderAether(stateIndicator.StateIndicator, {
     state: stateIndicator.stateZ.parse({
-      options: OPTIONS,
+      options,
       source: telemTest.numberSourceSpec(source),
       ...(stalenessTimeout != null ? { stalenessTimeout } : {}),
     }),
@@ -54,6 +59,30 @@ describe("stateIndicator/aether/StateIndicator", () => {
       const { h, source } = setup({ sourceValue: 1 });
       source.setValue(NaN);
       expect(h.state.key).toBeNull();
+    });
+  });
+
+  describe("unmatched", () => {
+    it("should be set only while a value matches no option", () => {
+      const { h, source } = setup({ sourceValue: 7 });
+      expect(h.state.unmatched).toBe(true);
+      source.setValue(1);
+      expect(h.state.unmatched).toBe(false);
+      source.setValue(2);
+      expect(h.state.unmatched).toBe(true);
+    });
+
+    it.each([
+      ["the source has no data", { sourceValue: NaN }],
+      ["there are no options to match", { sourceValue: 7, options: [] }],
+    ])("should not be set when %s", (_, options) => {
+      expect(setup(options).h.state.unmatched).toBe(false);
+    });
+
+    it("should clear when a new option matches the value", () => {
+      const { h } = setup({ sourceValue: 7 });
+      h.setState((p) => ({ ...p, options: [...OPTIONS, { key: "vent", value: 7 }] }));
+      expect(h.state).toMatchObject({ key: "vent", unmatched: false });
     });
   });
 

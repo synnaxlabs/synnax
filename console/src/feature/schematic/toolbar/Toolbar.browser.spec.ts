@@ -29,10 +29,10 @@ import { documentIn } from "@/session/window/testutil";
 
 const LOSS = "Valve loses the State binding.";
 const SPARE_LOSS = "Spare loses the State binding.";
-const VALUE_LOSS = "Pressure loses its Value settings.";
+const READOUT_LOSS = "Pressure loses its Readout settings.";
 const SETPOINT_LOSS = "Pressure loses its Setpoint settings.";
 const VALVE_LOSS = "Valve loses its Valve settings.";
-const VALVE_TO_VALUE_LOSS = "Valve loses the State binding and its Valve settings.";
+const VALVE_TO_READOUT_LOSS = "Valve loses the State binding and its Valve settings.";
 
 await preloadTab();
 
@@ -58,11 +58,11 @@ describe("Toolbar symbol change", () => {
     const { key } = await renderSelected({
       n1: createValveNode({ states: [active] }),
     });
-    await pickSymbol("Value");
-    await screen.findByText(VALVE_TO_VALUE_LOSS);
+    await pickSymbol("Readout");
+    await screen.findByText(VALVE_TO_READOUT_LOSS);
     fireEvent.click(findLastButton("Change"));
     await waitFor(async () =>
-      expect((await retrieveConfigs(key)).n1.variant).toBe("value"),
+      expect((await retrieveConfigs(key)).n1.variant).toBe("readout"),
     );
   });
 
@@ -106,11 +106,11 @@ describe("Toolbar symbol change", () => {
 
   it("should ask again when another client changes the item of a node", async () => {
     const { key } = await renderSelected(
-      { n1: Schematic.Node.createConfig({ variant: "value" }) },
+      { n1: Schematic.Node.createConfig({ variant: "readout" }) },
       { n1: "Pressure" },
     );
     await pickSymbol("Ball");
-    await screen.findByText(VALUE_LOSS);
+    await screen.findByText(READOUT_LOSS);
     const remote = createTestClient();
     await remote.schematics.retrieve(key);
     await act(async () => {
@@ -170,31 +170,31 @@ describe("Toolbar symbol change", () => {
     expect(store.getState()[Session.Schematic.SLICE_NAME].recentSymbols).toEqual([]);
   });
 
-  it("should ask before it changes a value node to a valve", async () => {
+  it("should ask before it changes a readout to a valve", async () => {
     const channel = await createChannel();
     const { key } = await renderSelected(
-      { n1: Schematic.Node.createConfig({ variant: "value", channel }) },
+      { n1: Schematic.Node.createConfig({ variant: "readout", channel }) },
       { n1: "Pressure" },
     );
     await pickSymbol("Ball");
-    await screen.findByText(VALUE_LOSS);
+    await screen.findByText(READOUT_LOSS);
     fireEvent.click(findLastButton("Cancel"));
-    await waitFor(() => expect(screen.queryByText(VALUE_LOSS)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(READOUT_LOSS)).toBeNull());
     await act(async () => {});
     expect((await retrieveConfigs(key)).n1).toMatchObject({
-      variant: "value",
+      variant: "readout",
       channel,
     });
   });
 
-  it("should keep the channel of a value that changes to a valve", async () => {
+  it("should keep the channel of a readout that changes to a valve", async () => {
     const channel = await createChannel();
     const { key } = await renderSelected(
-      { n1: Schematic.Node.createConfig({ variant: "value", channel }) },
+      { n1: Schematic.Node.createConfig({ variant: "readout", channel }) },
       { n1: "Pressure" },
     );
     await pickSymbol("Ball");
-    await screen.findByText(VALUE_LOSS);
+    await screen.findByText(READOUT_LOSS);
     fireEvent.click(findLastButton("Change"));
     await waitFor(async () =>
       expect((await retrieveConfigs(key)).n1).toMatchObject({
@@ -212,13 +212,13 @@ describe("Toolbar symbol change", () => {
         states: [{ key: "active", source: { type: "channel", key: channel } }],
       }),
     });
-    await pickSymbol("Value");
+    await pickSymbol("Readout");
     await screen.findByText(VALVE_LOSS);
-    expect(screen.queryByText(VALVE_TO_VALUE_LOSS)).toBeNull();
+    expect(screen.queryByText(VALVE_TO_READOUT_LOSS)).toBeNull();
     fireEvent.click(findLastButton("Change"));
     await waitFor(async () =>
       expect((await retrieveConfigs(key)).n1).toMatchObject({
-        variant: "value",
+        variant: "readout",
         channel,
       }),
     );
@@ -234,9 +234,9 @@ describe("Toolbar symbol change", () => {
     expect(await screen.findByText("Wrap width")).toBeDefined();
   });
 
-  it("should ask before it changes a valve with no bindings to a value", async () => {
+  it("should ask before it changes a valve with no bindings to a readout", async () => {
     const { key } = await renderSelected({ n1: createValveNode() });
-    await pickSymbol("Value");
+    await pickSymbol("Readout");
     await screen.findByText(VALVE_LOSS);
     fireEvent.click(findLastButton("Cancel"));
     await waitFor(() => expect(screen.queryByText(VALVE_LOSS)).toBeNull());

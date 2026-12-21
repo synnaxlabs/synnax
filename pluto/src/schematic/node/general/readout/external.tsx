@@ -1,0 +1,55 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { schematic } from "@synnaxlabs/client";
+import { Text } from "@synnaxlabs/lyra/text";
+import type { ReactElement } from "react";
+
+import { Color } from "@/color";
+import { NAME, ReadoutForm } from "@/schematic/node/general/readout/Form";
+import { Primitive } from "@/schematic/node/general/readout/primitive";
+import { Symbol } from "@/schematic/node/general/readout/Symbol";
+import type { Spec } from "@/schematic/node/spec";
+
+const Preview = ({
+  strokeColor,
+  fillColor,
+  textColor,
+  orientation,
+  units,
+  inlineSize,
+  level,
+}: schematic.ReadoutNodeConfig): ReactElement => {
+  const resolve = Color.useResolve();
+  return (
+    <Primitive.Readout
+      strokeColor={resolve(strokeColor)}
+      fillColor={resolve(fillColor)}
+      orientation={orientation}
+      units={units}
+      width={inlineSize}
+      level={level}
+    >
+      <Text.Text level={level} variant="numeric" color={resolve(textColor)}>
+        50.00
+      </Text.Text>
+    </Primitive.Readout>
+  );
+};
+
+export const spec: Spec<"readout", schematic.ReadoutNodeConfig> = {
+  key: "readout",
+  name: NAME,
+  searchTerms: "Value Text display State indicator",
+  Form: ReadoutForm,
+  Node: Symbol,
+  Preview,
+  zIndex: 4,
+  needsPosition: true,
+};

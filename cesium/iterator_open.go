@@ -87,9 +87,7 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 		if len(cfg.Channels) > len(clockBuf) {
 			clocks = make([]*logClock, 0, len(cfg.Channels))
 		}
-		if clocks, err = db.logClocks(clocks, cfg.Channels, it); err != nil {
-			return nil, err
-		}
+		clocks = db.logClocks(clocks, cfg.Channels, it)
 	}
 	for i, key := range cfg.Channels {
 		ucfg := unary.IteratorConfig{
@@ -266,7 +264,7 @@ func (db *DB) logClocks(
 	clocks []*logClock,
 	keys []ChannelKey,
 	iter *Iterator,
-) ([]*logClock, error) {
+) []*logClock {
 	for _, key := range keys {
 		r, clock, parted := db.readsAt(key)
 		if r == nil {
@@ -288,7 +286,7 @@ func (db *DB) logClocks(
 		}
 		c.view.grow()
 	}
-	return clocks, nil
+	return clocks
 }
 
 // newLogClock returns a clock of the engine for a read on clock, from the pool of the

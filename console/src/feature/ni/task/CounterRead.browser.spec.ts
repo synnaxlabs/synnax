@@ -238,7 +238,8 @@ describe("CounterRead", () => {
     );
     expect(updated.channels.channels["0"]).toBe(c0.channel);
     expect(updated.channels.channels["1"]).toBe(c1.channel);
-    const index = await client.channels.retrieve(updated.channels.index);
+    expect(named.index).toBe(defaultNamed.index);
+    const index = await client.channels.retrieve(defaultNamed.index);
     expect(index.name).toBe(`${identifier}_ctr_time`);
     expect(index.isIndex).toBe(true);
   });
