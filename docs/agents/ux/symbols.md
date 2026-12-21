@@ -229,10 +229,12 @@
 - The text of a text channel sits in the middle of the box. Text wider than the box
   starts at the left and fades at the right.
 - The width of a readout covers the whole box, units included, so two readouts with one
-  width are equally wide. A number too long for a width that the user set drops its
-  decimals first, rounded, and gets them back 10 seconds after the last long number. The
-  box grows only when the whole digits do not fit. A readout never hides a number behind
-  a marker and never changes its notation.
+  width are equally wide. With no width set, the box holds four whole digits in the
+  number's format, and it keeps its decimals and grows for a longer number. A number too
+  long for a width that the user set drops its decimals first, rounded, and gets them
+  back 10 seconds after the last long number. The box grows only when the whole digits
+  do not fit. A readout never hides a number behind a marker and never changes its
+  notation.
 - A number that matches no entry shows as the number and the unknown badge, never the
   word Unknown, so an operator reads what the device sent. With no data the box shows
   the dashes and has the badge.
