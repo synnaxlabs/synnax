@@ -675,7 +675,14 @@ describe("Read", () => {
     });
     await renderWithServer([ep]);
     fireEvent.click(await screen.findByRole("treeitem", { name: /\/data/ }));
-    const dialog = await searchMessageFormats("GET /data response", term);
+    // A search lists every message of each ICD that matches, so the reply and the
+    // request of the endpoint show beside own, and the dialog never shows only matches.
+    fireEvent.click(await findDialogTriggerByText("GET /data response"));
+    const dialogs = await screen.findAllByRole("dialog");
+    const dialog = within(dialogs[dialogs.length - 1]);
+    fireEvent.change(await dialog.findByPlaceholderText("Search message formats..."), {
+      target: { value: term },
+    });
     await dialog.findByText(own.name);
     expect(dialog.queryByText(`${term} other`)).toBeNull();
   });

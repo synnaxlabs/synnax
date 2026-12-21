@@ -36,6 +36,7 @@ import {
   renderTaskFormTab,
   reportTaskRunning,
 } from "@/platform/task/testutil";
+import { getInputItem } from "@/testutil";
 
 const client = createTestClient();
 
@@ -362,7 +363,8 @@ describe("Write", () => {
     await waitFor(async () =>
       expect(await retrieveEndpoints(draft.key)).toHaveLength(1),
     );
-    await screen.findByDisplayValue("/pump");
+    // A user who cannot update the ICD sees the path of the request as text.
+    await waitFor(() => expect(getInputItem("Path").textContent).toContain("/pump"));
     expect(screen.queryByText("No endpoint selected")).toBeNull();
   });
 
@@ -442,7 +444,8 @@ describe("Write", () => {
 
   it("should name the command channels of an endpoint after the value of its path parameter", async () => {
     const value = createField("value", "float");
-    const id = icd.httpParameterZ.parse({ name: "id", location: "path" });
+    // The Core saves no endpoint that leaves a parameter with no value and no default.
+    const id = icd.httpParameterZ.parse({ name: "id", location: "path", default: "1" });
     const { ic, message } = await createFormat([value], {
       method: "PUT",
       path: "/valves/{id}",
