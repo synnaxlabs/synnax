@@ -65,6 +65,18 @@ var _ = Describe("SugarEncodingError", func() {
 		Expect(fmt.Sprintf("%+v", err)).To(ContainSubstring("base failure"))
 	})
 
+	It("Should keep the base error as its cause", func() {
+		Expect(encoding.SugarEncodingError(make(chan int), errBase)).To(
+			MatchError(errBase),
+		)
+	})
+
+	It("Should include the base error in its message", func() {
+		Expect(encoding.SugarEncodingError(make(chan int), errBase)).To(
+			MatchError(ContainSubstring("base failure")),
+		)
+	})
+
 	It("Should describe the value being encoded", func() {
 		Expect(encoding.SugarEncodingError(make(chan int), errBase)).To(
 			MatchError(ContainSubstring("kind=chan, type=chan int")),
