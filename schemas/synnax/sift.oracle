@@ -130,6 +130,23 @@ UploadDetails struct {
     @doc value "is the state of an upload to Sift, held in the details of its status."
 }
 
+Fill struct {
+    channel    channel.Key     {
+        @doc value """
+            is the channel whose data arrived late. An index stands for every channel of
+            the task on it.
+        """
+    }
+    time_range telem.TimeRange {
+        @doc value "is the span of the late data."
+    }
+
+    @doc value """
+        is a span of data that was stored behind the position of a stream, and that Sift
+        has not confirmed.
+    """
+}
+
 StreamDetails struct {
     start        telem.TimeStamp   {
         @doc value """
@@ -148,6 +165,12 @@ StreamDetails struct {
             holds each data channel that was written without its index and whose values
             Sift has not confirmed. It is empty while every channel arrives with its
             index.
+        """
+    }
+    fills        Fill[]            {
+        @doc value """
+            holds the late data that Sift has not confirmed. It is empty while no data
+            arrives behind the positions.
         """
     }
 

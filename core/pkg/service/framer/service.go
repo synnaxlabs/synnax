@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/io"
+	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/telem"
@@ -52,6 +53,7 @@ type (
 	StreamerRequest         = streamer.Request
 	StreamerResponse        = streamer.Response
 	Streamer                = streamer.Streamer
+	HistoryChange           = framer.HistoryChange
 )
 
 const StreamerResponseBufferSize = streamer.ResponseBufferSize
@@ -264,6 +266,15 @@ func (s *Service) DeleteTimeRange(
 	tr telem.TimeRange,
 ) error {
 	return s.cfg.Framer.DeleteTimeRange(ctx, keys, tr)
+}
+
+// OnHistoryChange registers handler to receive every HistoryChange to channels stored
+// on this Core. A writer or a delete waits for the handler, so the handler must be
+// fast. The returned function unregisters the handler.
+func (s *Service) OnHistoryChange(
+	handler func(context.Context, HistoryChange),
+) observe.Disconnect {
+	return s.cfg.Framer.OnHistoryChange(handler)
 }
 
 // Run runs the calculations that streamers request until ctx ends. A calculation
