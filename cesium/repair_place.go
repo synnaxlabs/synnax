@@ -53,7 +53,16 @@ type later struct {
 	limits state.Limits
 }
 
-// deletion is a Tombstone after a bad frame.
+// kills reports whether a Drop of key or one Tombstone of key that covers tr names
+// every sample of key in tr.
+func (l *later) kills(key ChannelKey, tr telem.TimeRange) bool {
+	return l.dropped.Contains(key) || slices.ContainsFunc(
+		l.deleted[key],
+		func(d deletion) bool { return d.timeRange.ContainsRange(tr) },
+	)
+}
+
+// deletion is a Tombstone that a later holds.
 type deletion struct {
 	timeRange telem.TimeRange
 	// order is the number of Tombstones before it.

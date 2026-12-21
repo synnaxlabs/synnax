@@ -3232,7 +3232,7 @@ TEST(CreateGroups, LeavesAnIndexOutOfEveryGroup) {
         {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
         {.key = 2, .data_type = x::telem::TIMESTAMP_T, .index = 2},
     };
-    const auto groups = create_groups(digests, {1, 2});
+    const auto groups = create_groups(digests, {1, 2}, {});
     ASSERT_EQ(groups.size(), 1);
     EXPECT_EQ(groups[0].channels, std::vector<types::ChannelKey>{1});
     EXPECT_EQ(groups[0].clock, 2);
@@ -3244,7 +3244,7 @@ TEST(CreateGroups, MakesNoGroupForAnIndexAlone) {
     const std::vector<Digest> digests{
         {.key = 2, .data_type = x::telem::TIMESTAMP_T, .index = 2},
     };
-    EXPECT_TRUE(create_groups(digests, {2}).empty());
+    EXPECT_TRUE(create_groups(digests, {2}, {}).empty());
 }
 
 /// @brief it should put the outputs on one index in one group, virtual outputs too.
@@ -3254,7 +3254,7 @@ TEST(CreateGroups, PutsTheOutputsOnOneIndexInOneGroup) {
         {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
         {.key = 3, .data_type = x::telem::FLOAT64_T, .index = 2},
     };
-    const auto groups = create_groups(digests, {1, 3, 5});
+    const auto groups = create_groups(digests, {1, 3, 5}, {});
     ASSERT_EQ(groups.size(), 1);
     EXPECT_EQ(groups[0].channels, std::vector<types::ChannelKey>({1, 3, 5}));
     EXPECT_EQ(groups[0].clock, 2);
@@ -3268,7 +3268,7 @@ TEST(CreateGroups, GivesEachIndexItsOwnGroup) {
         {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
         {.key = 9, .data_type = x::telem::FLOAT64_T, .index = 2},
     };
-    const auto groups = create_groups(digests, {1, 7, 9});
+    const auto groups = create_groups(digests, {1, 7, 9}, {});
     ASSERT_EQ(groups.size(), 2);
     EXPECT_EQ(groups[0].channels, std::vector<types::ChannelKey>({1, 9}));
     EXPECT_EQ(groups[0].clock, 2);
@@ -3284,7 +3284,7 @@ TEST(CreateGroups, GroupsOnlyTheStoredOutputsWithNoIndex) {
         {.key = 3, .data_type = x::telem::FLOAT64_T, .index = 0},
         {.key = 4, .data_type = x::telem::FLOAT64_T, .index = 0},
     };
-    const auto groups = create_groups(digests, {1, 3, 4});
+    const auto groups = create_groups(digests, {1, 3, 4}, {});
     ASSERT_EQ(groups.size(), 2);
     EXPECT_EQ(groups[0].channels, std::vector<types::ChannelKey>{3});
     EXPECT_EQ(groups[0].clock, 0);
@@ -3298,9 +3298,87 @@ TEST(CreateGroups, LeavesAReadOutOfEveryGroup) {
         {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
         {.key = 3, .data_type = x::telem::FLOAT64_T, .index = 4},
     };
-    const auto groups = create_groups(digests, {3});
+    const auto groups = create_groups(digests, {3}, {});
     ASSERT_EQ(groups.size(), 1);
     EXPECT_EQ(groups[0].channels, std::vector<types::ChannelKey>{3});
+}
+
+/// @brief it should put the stored outputs with no index in one compiled group in one
+/// group with no clock.
+TEST(CreateGroups, PutsTheOutputsOfACompiledGroupInOneGroup) {
+    const std::vector<Digest> digests{
+        {.key = 4, .data_type = x::telem::FLOAT64_T, .index = 0},
+        {.key = 3, .data_type = x::telem::FLOAT64_T, .index = 0},
+        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 0},
+    };
+    const auto groups = create_groups(digests, {3, 4, 5}, {{3, 4}});
+    ASSERT_EQ(groups.size(), 2);
+    EXPECT_EQ(groups[0].channels, std::vector<types::ChannelKey>({3, 4}));
+    EXPECT_EQ(groups[0].clock, 0);
+    EXPECT_EQ(groups[1].channels, std::vector<types::ChannelKey>{5});
+    EXPECT_EQ(groups[1].clock, 0);
+}
+
+/// @brief it should give two compiled groups a group each, ordered by their lowest key.
+TEST(CreateGroups, GivesEachCompiledGroupItsOwnGroup) {
+    const std::vector<Digest> digests{
+        {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 0},
+        {.key = 2, .data_type = x::telem::FLOAT64_T, .index = 0},
+        {.key = 3, .data_type = x::telem::FLOAT64_T, .index = 0},
+        {.key = 4, .data_type = x::telem::FLOAT64_T, .index = 0},
+    };
+    const auto groups = create_groups(digests, {1, 2, 3, 4}, {{2, 4}, {1, 3}});
+    ASSERT_EQ(groups.size(), 2);
+    EXPECT_EQ(groups[0].channels, std::vector<types::ChannelKey>({1, 3}));
+    EXPECT_EQ(groups[1].channels, std::vector<types::ChannelKey>({2, 4}));
+}
+
+/// @brief it should keep an output of a compiled group that has an index in the group
+/// of its index.
+TEST(CreateGroups, KeepsAnIndexedOutputOfACompiledGroupOnItsIndex) {
+    const std::vector<Digest> digests{
+        {.key = 3, .data_type = x::telem::FLOAT64_T, .index = 9},
+        {.key = 4, .data_type = x::telem::FLOAT64_T, .index = 0},
+        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 0},
+    };
+    const auto groups = create_groups(digests, {3, 4, 5}, {{3, 4, 5}});
+    ASSERT_EQ(groups.size(), 2);
+    EXPECT_EQ(groups[0].channels, std::vector<types::ChannelKey>{3});
+    EXPECT_EQ(groups[0].clock, 9);
+    EXPECT_EQ(groups[1].channels, std::vector<types::ChannelKey>({4, 5}));
+    EXPECT_EQ(groups[1].clock, 0);
+}
+
+/// @brief it should leave a virtual output of a compiled group, and a channel of one
+/// that the program only reads, out of every group.
+TEST(CreateGroups, LeavesVirtualOutputsAndReadsOfACompiledGroupOut) {
+    const std::vector<Digest> digests{
+        {.key = 3, .data_type = x::telem::FLOAT64_T, .index = 0, .is_virtual = true},
+        {.key = 4, .data_type = x::telem::FLOAT64_T, .index = 0},
+        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 0},
+    };
+    const auto groups = create_groups(digests, {3, 4}, {{3, 4, 5}});
+    ASSERT_EQ(groups.size(), 1);
+    EXPECT_EQ(groups[0].channels, std::vector<types::ChannelKey>{4});
+}
+
+/// @brief it should add the time of one port once for the outputs of a group.
+TEST(GroupFlush, AddsTheTimeOfOnePortOnceForAGroup) {
+    const std::vector<Digest> digests{
+        {.key = 3, .data_type = x::telem::FLOAT64_T, .index = 0},
+        {.key = 4, .data_type = x::telem::FLOAT64_T, .index = 0},
+    };
+    State s(digests, create_groups(digests, {3, 4}, {{3, 4}}));
+    write_flow(s, 3, {1.0, 2.0}, {SUPPLIED, LATER});
+    write_flow(s, 4, {1.0, 2.0}, {SUPPLIED, LATER});
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    ASSERT_NE(out.times, nullptr);
+    ASSERT_EQ(out.times->size(), 1);
+    EXPECT_EQ(out.times->at(0).group, 0);
+    ASSERT_EQ(out.times->at(0).series.size(), 2);
+    EXPECT_EQ(out.times->at(0).series.at<int64_t>(0), SUPPLIED);
+    EXPECT_EQ(out.times->at(0).series.at<int64_t>(1), LATER);
 }
 
 /// @brief it should give each index the time of the outputs on it.
@@ -3555,7 +3633,7 @@ TEST(TimeGroups, ListsNoGroupForOutputsOnOneIndex) {
         {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
         {.key = 3, .data_type = x::telem::FLOAT64_T, .index = 2},
     };
-    EXPECT_TRUE(time_groups(create_groups(digests, {1, 3})).empty());
+    EXPECT_TRUE(time_groups(create_groups(digests, {1, 3}, {})).empty());
 }
 
 /// @brief it should give the time of a group with no clock by its position among the

@@ -93,6 +93,11 @@ type clockMember struct {
 	// closed is true once the own writer of the session in the entry's own closed. Its
 	// close sets it under the entry's lock to read.
 	closed bool
+	// relaying holds the channel that closes once the running write of the session
+	// relays, while that write stored samples on the clock and did not relay them. The
+	// write sets it under the entry's lock to read, and clears it at its end with no
+	// lock held, so a handoff that reads it late waits on a closed channel.
+	relaying atomic.Pointer[chan struct{}]
 }
 
 // dirty reports whether m wrote on the clock since a sync covered its writes.
@@ -172,8 +177,8 @@ func (e *clockEntry) join(m *clockMember) {
 }
 
 // leave removes m, whose writer closed with closeErr, from e. The close made the
-// records of the writer durable, so it covers the moves before it, and a failed close
-// records the loss on each member whose mark it covered. The caller holds mu.
+// records of the writer durable, so it covers the moves before it, as cover does. The
+// caller holds mu.
 func (e *clockEntry) leave(m *clockMember, closeErr error) error {
 	if e.members[m.subject.Key] == m {
 		delete(e.members, m.subject.Key)
@@ -188,11 +193,13 @@ func (e *clockEntry) leave(m *clockMember, closeErr error) error {
 }
 
 // cover records a sync of the writer of the holder h that started at the count moves
-// and ended with err. A failed sync records the loss on each other member whose mark
-// it covered. The caller holds mu, to read at least.
+// and ended with err. A sync that took back committed samples records the loss on each
+// other member whose mark it covered. Any other error, such as a commit refusal that a
+// close of h joins to its sync, is the error of h alone. The caller holds mu, to read
+// at least.
 func (e *clockEntry) cover(h *clockMember, moves uint64, err error) {
 	synced := e.synced.Load()
-	if err != nil {
+	if errors.Is(err, cesium.ErrSamplesTakenBack) {
 		for _, m := range e.members {
 			if m != h && m.mark > synced && m.mark <= moves {
 				m.lose(errors.Wrapf(
@@ -234,8 +241,8 @@ func (e *clockEntry) syncMoved(ctx context.Context, m *clockMember) error {
 	return err
 }
 
-// coverMoved is syncMoved for a caller that holds mu to write. A failed sync records
-// the loss on each member whose mark it covered, m included.
+// coverMoved is syncMoved for a caller that holds mu to write. A sync that took back
+// committed samples records the loss on each member whose mark it covered, m included.
 func (e *clockEntry) coverMoved(ctx context.Context, m *clockMember) {
 	if h, ok := e.movedTo(m); ok {
 		moves := e.moves.Load()
@@ -263,9 +270,11 @@ func (e *clockEntry) movedTo(m *clockMember) (*clockMember, bool) {
 // stamps of the clock's holder, so that the commit of the move stores the data against
 // them. It returns false when a holder is no member, such as a writer that only
 // persists, and the write keeps its refusal. It returns the ready channel of a member
-// whose writer did not open yet, so the caller waits for it with no lock held and
-// writes again. A handoff that the writer from refuses closes from, whose session then
-// fails, and the next write of to claims the keys. The caller holds mu.
+// whose writer did not open yet, and the channel of a write that stored samples
+// through a writer that the handoff commits and did not relay them, so the caller
+// waits for it with no lock held and writes again. A handoff that the writer from
+// refuses closes from, whose session then fails, and the next write of to claims the
+// keys. The caller holds mu.
 func (e *clockEntry) handOff(
 	ctx context.Context,
 	ts *cesium.DB,
@@ -278,6 +287,9 @@ func (e *clockEntry) handOff(
 		return wait, members, nil
 	}
 	whole := slices.Contains(keys, e.clock)
+	if wait = e.unrelayed(froms, to, whole); wait != nil {
+		return wait, true, nil
+	}
 	for _, from := range froms {
 		holder := e.holder.Load()
 		if !whole && holder != nil && holder != from && holder != to {
@@ -314,6 +326,30 @@ func (e *clockEntry) handOff(
 		}
 	}
 	return nil, true, nil
+}
+
+// unrelayed returns the channel of a write in flight that stored samples through the
+// writer of a member that a handoff to to commits, and did not relay them yet: each of
+// froms, whose writer the move commits, and for a part move the clock's holder. A
+// commit of those stamps would let to write data on them and relay them before the
+// write that stored them does. It returns nil when no such write is in flight. The
+// caller holds mu.
+func (e *clockEntry) unrelayed(
+	froms []*clockMember,
+	to *clockMember,
+	whole bool,
+) <-chan struct{} {
+	for _, from := range froms {
+		if relayed := from.relaying.Load(); relayed != nil {
+			return *relayed
+		}
+	}
+	if holder := e.holder.Load(); !whole && holder != nil && holder != to {
+		if relayed := holder.relaying.Load(); relayed != nil {
+			return *relayed
+		}
+	}
+	return nil
 }
 
 // holders returns the members other than to whose claims held names, the clock's
@@ -594,6 +630,20 @@ func (c *clockWriter) Commit(
 	skip func(cesium.ChannelKey) bool,
 ) (telem.TimeStamp, bool, error) {
 	skip = c.readControl(skip)
+	c.lock()
+	defer c.unlock()
+	return c.commitLocked(ctx, skip)
+}
+
+// commitWrite commits the own writer of the clock with the control that the last write
+// read, or with skip when the handle follows no entry.
+func (c *clockWriter) commitWrite(
+	ctx context.Context,
+	skip func(cesium.ChannelKey) bool,
+) (telem.TimeStamp, bool, error) {
+	if c.skipLacked != nil {
+		skip = c.skipLacked
+	}
 	c.lock()
 	defer c.unlock()
 	return c.commitLocked(ctx, skip)

@@ -1097,13 +1097,41 @@ func (r *stampReader) at(i int) (telem.TimeStamp, error) {
 		return 0
 	})
 	sp := r.spans[s]
+	rd, err := r.open(sp)
+	if err != nil {
+		return 0, err
+	}
+	stamp, err := r.com.Stamp(rd, r.h, sp.off, int(r.from+uint32(i)-sp.start))
+	return telem.TimeStamp(stamp), err
+}
+
+// read reads the stamps of every sample into dst, each an int64, little-endian, in one
+// read for each stored pointer.
+func (r *stampReader) read(dst []byte) error {
+	for _, sp := range r.spans {
+		rd, err := r.open(sp)
+		if err != nil {
+			return err
+		}
+		to := dst[sp.lo*stampSize : sp.hi*stampSize]
+		i := int(r.from + uint32(sp.lo) - sp.start)
+		if err = r.com.Stamps(rd, r.h, to, sp.off, i); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// open makes r hold the handle of the segment of sp, and returns the reader that
+// decodes it.
+func (r *stampReader) open(sp stampSpan) (*segment.Reader, error) {
 	if r.h == nil || r.hSeg != sp.seg.ID {
 		if err := r.closeHandle(); err != nil {
-			return 0, err
+			return nil, err
 		}
 		com, err := r.e.readCommitted(r.clock, sp.seg)
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 		r.h = r.e.budget.Open(
 			r.e.dataFS(sp.seg.File),
@@ -1118,8 +1146,7 @@ func (r *stampReader) at(i int) (telem.TimeStamp, error) {
 		}
 		rd = r.own
 	}
-	stamp, err := r.com.Stamp(rd, r.h, sp.off, int(r.from+uint32(i)-sp.start))
-	return telem.TimeStamp(stamp), err
+	return rd, nil
 }
 
 // close closes the handle of the segment that r reads, and gives back the reader that r

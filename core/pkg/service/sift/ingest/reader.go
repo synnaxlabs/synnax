@@ -49,6 +49,12 @@ type reader struct {
 	// marks holds the channels whose stored values the reader must still send, and
 	// fresh holds the ones that no batch carried yet.
 	marks, fresh marks
+	// holds holds, for each marked channel, the alignment after its last live value.
+	// The reader keeps the mark until storage reaches it, as a writer can commit long
+	// after its frame streams. A zero alignment holds values that streamed before their
+	// stamps, until a later value of the channel streams at its stamp: storage places
+	// or drops the early values before it stores that one.
+	holds map[channel.Key]telem.Alignment
 	// live is set once the reader sends live samples.
 	live bool
 	// idle is the last time a live reader had sent every sample it received.
@@ -68,6 +74,7 @@ func newReader(e *Engine, p *progress, id string, out chan<- batch) *reader {
 		ends:     make(map[channel.Key]telem.Alignment),
 		marks:    make(marks),
 		fresh:    make(marks),
+		holds:    maps.Clone(p.holds),
 		last:     time.Now(),
 	}
 	for index, keys := range p.unindexed {
@@ -121,12 +128,12 @@ func (r *reader) stream(ctx context.Context, l *live) (err error) {
 		return err
 	}
 	var frames <-chan framer.Frame
-	defer func() { r.mark(l.drop(frames)) }()
+	defer func() { r.arrive(l.drop(frames)) }()
 	if err := r.catchUpUntilShort(ctx, l); err != nil {
 		return err
 	}
 	frames, dropped := l.forward()
-	r.mark(dropped)
+	r.arrive(dropped)
 	if err := r.catchUp(ctx, l); err != nil {
 		return err
 	}
@@ -178,7 +185,7 @@ func (r *reader) catchUp(ctx context.Context, l *live) error {
 			f.channels,
 			telem.TimeRange{Start: r.sent[f.index.Key()], End: telem.TimeStampMax},
 			func(fr framer.Frame) error {
-				r.mark(l.take())
+				r.arrive(l.take())
 				k := newKeyed(fr)
 				// A later value of a marked channel would move the reader past its
 				// earlier ones.
@@ -205,10 +212,10 @@ func (r *reader) sendFrame(ctx context.Context, fr framer.Frame) error {
 	// Marking every flow first keeps the marks of a frame that fails to send.
 	var (
 		k = newKeyed(fr)
-		m = make(marks)
+		a = make(arrivals)
 	)
-	m.markUnindexed(r.engine.flows, k)
-	r.mark(m)
+	a.add(r.engine.flows, k)
+	r.arrive(a)
 	for _, f := range r.engine.flows {
 		if err := r.sendLive(ctx, f, k); err != nil {
 			return err
@@ -220,6 +227,39 @@ func (r *reader) sendFrame(ctx context.Context, fr framer.Frame) error {
 		}
 	}
 	return r.maybeCheckpoint(ctx)
+}
+
+// arrive marks the channels of a whose values in a only storage can send, by the
+// positions of r, and holds each mark until storage reaches its values.
+func (r *reader) arrive(a arrivals) {
+	m := a.unsent(r.sent, r.values)
+	for index, channels := range a {
+		for key, v := range channels {
+			if m[index].Contains(key) {
+				r.holds[key] = max(r.holds[key], v.end)
+			} else if end, held := r.holds[key]; held && end == 0 {
+				r.holds[key] = v.end
+			}
+		}
+	}
+	r.mark(m)
+}
+
+// release ends the hold of each channel whose live values storage holds.
+func (r *reader) release(ctx context.Context) error {
+	for key, end := range r.holds {
+		if end == 0 {
+			continue
+		}
+		stored, err := r.engine.storedThrough(ctx, key, end)
+		if err != nil {
+			return err
+		}
+		if stored {
+			delete(r.holds, key)
+		}
+	}
+	return nil
 }
 
 // mark marks the channels in m.
@@ -299,6 +339,10 @@ func (r *reader) maybeCheckpoint(ctx context.Context) error {
 // nothing when nothing changed.
 func (r *reader) checkpoint(ctx context.Context, always bool) error {
 	r.last = time.Now()
+	// A release before the reads lets them send the values that it found stored.
+	if err := r.release(ctx); err != nil {
+		return err
+	}
 	for _, f := range r.engine.flows {
 		if err := r.sendMarked(ctx, f); err != nil {
 			return err
@@ -404,12 +448,15 @@ func (r *reader) sendMarked(ctx context.Context, f flow) error {
 	return nil
 }
 
-// unmark clears and returns the mark of each channel that has no stored value at or
-// after the position of its index. Call it only after sendMarked.
+// unmark clears and returns the mark of each channel that has no hold and no stored
+// value at or after the position of its index. Call it only after sendMarked.
 func (r *reader) unmark(ctx context.Context) (marks, error) {
 	cleared := make(marks)
 	for index, keys := range r.marks {
 		for key := range keys {
+			if _, held := r.holds[key]; held {
+				continue
+			}
 			found, err := r.engine.stored(ctx, key, r.sent[index])
 			if err != nil {
 				return nil, err

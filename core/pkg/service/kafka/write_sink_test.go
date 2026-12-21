@@ -367,16 +367,46 @@ var _ = Describe("Write task with targets", func() {
 			},
 		})
 		stamp := telem.TimeStamp(20 * telem.Second)
-		write(ctx, index.Key(), stamp, telem.NewSeries([]telem.TimeStamp{stamp}))
-		write(ctx, data.Key(), stamp, telem.NewSeriesV(1.5))
+		clock := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+			Keys:           channel.Keys{index.Key()},
+			Start:          stamp,
+			ControlSubject: testSubject,
+			// The stamp must be visible before the commands arrive, or both commands
+			// go past the stamps.
+			Sync: new(true),
+		}))
+		Expect(MustSucceed(clock.Write(frame.NewUnary(
+			index.Key(),
+			telem.NewSeries([]telem.TimeStamp{stamp}),
+		)))).To(BeTrue())
+		// The second command goes past the stamps of the open writer of the index, so
+		// it arrives with no stamp.
+		commands := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+			Keys:           channel.Keys{data.Key()},
+			Start:          stamp,
+			ControlSubject: testSubject,
+		}))
+		Expect(MustSucceed(commands.Write(frame.NewUnary(
+			data.Key(),
+			telem.NewSeriesV(1.5, 2.5),
+		)))).To(BeTrue())
+		recs := consume(ctx, topic, 1)
+		Expect(decode(recs[0])).To(Equal(map[string]any{"value": 1.5}))
+		Expect(recs[0].Timestamp.UnixMilli()).To(Equal(int64(20_000)))
 		Eventually(func(g Gomega) {
 			stat := taskStatus(ctx, t)
 			g.Expect(stat.Variant).To(Equal(status.VariantWarning))
-			g.Expect(stat.Message).To(Equal("Skipped 1 of 1 command"))
+			g.Expect(stat.Message).To(Equal("Skipped 1 of 2 commands"))
 			g.Expect(stat.Description).To(Equal(
 				"Command for target " + topic + ": the command arrived without its time",
 			))
 		}).Should(Succeed())
+		Expect(MustSucceed(clock.Write(frame.NewUnary(
+			index.Key(),
+			telem.NewSeries([]telem.TimeStamp{stamp + telem.SecondTS}),
+		)))).To(BeTrue())
+		Expect(clock.Close()).To(Succeed())
+		Expect(commands.Close()).To(Succeed())
 	})
 
 	It("Should give each of two series of commands in one frame its own time",

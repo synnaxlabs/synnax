@@ -1647,6 +1647,7 @@ var _ = Describe("Claims in a stretch over parts", func() {
 				Should(BeTrue())
 		}
 		openAt := func(start telem.TimeStamp) error {
+			GinkgoHelper()
 			w, err := db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{2},
 				Clock:    1,

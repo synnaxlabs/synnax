@@ -27,5 +27,8 @@ class TestValidateDownsampleFactor:
     @pytest.mark.parametrize("factor", [-1, -2, _MAX_DOWNSAMPLE_FACTOR + 1])
     def test_rejects_out_of_range(self, factor: int) -> None:
         """Should reject a factor the unsigned wire field would reinterpret."""
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError,
+            match="downsample_factor must be between 0 and 4294967295",
+        ):
             validate_downsample_factor(factor)

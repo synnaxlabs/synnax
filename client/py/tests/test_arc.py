@@ -556,7 +556,9 @@ class TestArcTask:
             name=f"test_arc_bind_module_{uuid4().hex}", type="module", mode="text"
         )
         rack = client.racks.create(name=f"test-arc-bind-{uuid4()}")
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError, match="a module cannot be bound to a rack"
+        ):
             client.arcs.update_task(module.key, rack=rack.key)
 
     def test_performance_defaults_to_auto(self) -> None:

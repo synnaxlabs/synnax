@@ -564,7 +564,13 @@ export const retrieveSharedIndex = (
   return (indexes.find((ch) => ch.name === name) ?? indexes.at(0))?.key ?? 0;
 };
 
-const createSharedIndex = async (
+/**
+ * Creates the shared index named name for a form whose mapped channels have no index.
+ *
+ * @throws an error that names the index when a channel holds its name. The form does
+ * not take that channel, since it could be the index of another device.
+ */
+export const createSharedIndex = async (
   client: Client,
   name: string,
 ): Promise<channel.Key> => {

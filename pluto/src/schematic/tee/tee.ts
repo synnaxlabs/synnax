@@ -303,9 +303,9 @@ export const approach = ({
   const [a, b] = [tap.points[tap.part], tap.points[tap.part + 1]];
   const along =
     tap.elbow == null ? axisAt(tap) : direction.swap(location.direction(tap.elbow));
-  const across = along === "x" ? "y" : "x";
+  const across = direction.swap(along);
   const toward = Math.sign(tap.at[across] - from[across]);
-  if (toward === 0 || Math.abs(tap.at[across] - from[across]) < EPS) return null;
+  if (Math.abs(tap.at[across] - from[across]) < EPS) return null;
   const point = (al: number, ac: number): xy.XY =>
     along === "x" ? { x: al, y: ac } : { x: ac, y: al };
   const path: xy.XY[] = [];
@@ -676,7 +676,7 @@ export const axisOf = ({ ports }: Inline): "x" | "y" | null => {
     const [lo, hi] = ACROSS[axis];
     const a = ports.find((p) => p.orientation === lo);
     const b = ports.find((p) => p.orientation === hi);
-    const across = axis === "x" ? "y" : "x";
+    const across = direction.swap(axis);
     if (a != null && b != null && Math.abs(a.position[across] - b.position[across]) < 1)
       return axis;
   }
@@ -699,7 +699,7 @@ export const splice = (
   const [a, b] = [points[part], points[part + 1]];
   const along = axisAt(tap);
   if (axisOf(node) !== along) return null;
-  const across = along === "x" ? "y" : "x";
+  const across = direction.swap(along);
   const [lo, hi] = ACROSS[along].map((o) =>
     node.ports.find((p) => p.orientation === o)!,
   );
@@ -903,7 +903,7 @@ export const convert = ({
         tail: forward ? beyond : toward,
       };
       const pair = rest.splice(0, 2);
-      let free = [...ACROSS[axisAt(t) === "x" ? "y" : "x"]];
+      let free = [...ACROSS[direction.swap(axisAt(t))]];
       const sides = pair.map((pipe) => {
         const heads = fromAt(pipe, at)
           .map((p) => side(t, p))

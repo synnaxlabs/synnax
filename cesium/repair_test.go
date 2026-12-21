@@ -2379,7 +2379,10 @@ var _ = Describe("Repair", func() {
 			func(ctx SpecContext) {
 				parted(ctx, later(ctx))
 				breakCommits(1)
-				part[len(part)-1] ^= 0xFF
+				// The part is one chunk, from byte 4096, so a flip there fails the
+				// chunk against both copies of its checksum, and no record of the part
+				// reads.
+				part[4096+8] ^= 0xFF
 				Expect(xfs.WriteFile(fs, partFile, part)).To(Succeed())
 				before := snapshotFS(fs)
 				rep := MustSucceed(
@@ -7871,6 +7874,7 @@ func snapshotFS(fs xfs.FS) map[string]string {
 	out := make(map[string]string)
 	var walk func(dir string)
 	walk = func(dir string) {
+		GinkgoHelper()
 		for _, info := range MustSucceed(fs.List(dir)) {
 			name := info.Name()
 			if dir != "" {

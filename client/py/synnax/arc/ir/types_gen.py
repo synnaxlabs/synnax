@@ -91,6 +91,19 @@ class Authorities(BaseModel):
     ] = Field(default_factory=dict)
 
 
+class TimeGroup(BaseModel):
+    """Is a set of two or more channels that a program always writes together, so they
+    share one time series.
+
+    Attributes:
+        channels: Are the keys of the channels of the group, in ascending order.
+    """
+
+    channels: list[Annotated[int, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=list
+    )
+
+
 class ExitTarget(BaseModel):
     """Leaves the scope and yields to its parent."""
 
@@ -251,6 +264,9 @@ class IR(BaseModel):
         root: Is the top-level execution context. The root is always a parallel,
             always-live Scope whose strata mix module-scope reactive flow with top-level
             gated scopes.
+        time_groups: Contains the groups of channels that the program always writes
+            together, in ascending order of their first channel. A channel in no group
+            has a group of its own.
     """
 
     functions: Functions = Field(default_factory=list)
@@ -258,6 +274,7 @@ class IR(BaseModel):
     edges: Edges = Field(default_factory=list)
     authorities: Authorities
     root: Scope
+    time_groups: list[TimeGroup] | None = None
 
 
 Members: TypeAlias = list[Member]

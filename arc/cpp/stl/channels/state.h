@@ -51,12 +51,15 @@ struct Group {
 };
 
 /// @brief returns the groups of the outputs among digests. Outputs on one index form
-/// one group, virtual outputs too. A stored output with no index forms a group of its
-/// own with clock zero. An index, and a virtual output with no index, are in no group.
-/// The groups are in the order of their lowest key.
+/// one group, virtual outputs too. The stored outputs with no index in one group of
+/// compiled, the groups that the compiler merged, form one group with clock zero. Any
+/// other stored output with no index forms a group of its own with clock zero. An
+/// index, and a virtual output with no index, are in no group. The groups are in the
+/// order of their lowest key.
 std::vector<Group> create_groups(
     const std::vector<Digest> &digests,
-    const std::set<types::ChannelKey> &outputs
+    const std::set<types::ChannelKey> &outputs,
+    const std::vector<std::vector<types::ChannelKey>> &compiled
 );
 
 /// @brief returns the channels of each group with clock zero, in the order of groups.

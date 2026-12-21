@@ -180,7 +180,7 @@ describe("auth", () => {
     it("should use TLS when insecure is left out", async () => {
       const { host, port } = testClientParams();
       const tls = auth.createTokenlessClient({ host, port });
-      await expect(auth.retrieveMethods(tls)).rejects.toThrow();
+      await expect(auth.retrieveMethods(tls)).rejects.toThrow("does not use TLS");
     });
 
     it.each([

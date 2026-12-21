@@ -132,7 +132,7 @@ func newHarnessOn(
 	})...)
 	channelState := channels.NewProgramState(
 		channelDigests,
-		channels.NewGroups(channelDigests, outputs),
+		channels.NewGroups(channelDigests, outputs, prog.TimeGroups),
 	)
 
 	wasmRT := wazero.NewRuntimeWithConfig(ctx, cfg)
@@ -271,7 +271,7 @@ func newTextHarness(
 	})...)
 	channelState := channels.NewProgramState(
 		channelDigests,
-		channels.NewGroups(channelDigests, outputs),
+		channels.NewGroups(channelDigests, outputs, prog.TimeGroups),
 	)
 
 	wasmRT := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler())
