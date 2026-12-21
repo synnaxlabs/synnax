@@ -37,7 +37,7 @@ var _ = Describe("Of", func() {
 	newChannels := func() *channels.ProgramState {
 		return channels.NewProgramState(
 			digests,
-			channels.NewGroups(digests, set.New[uint32](10, 99)),
+			channels.NewGroups(digests, set.New[uint32](10, 99), nil),
 		)
 	}
 	// write ingests one sample of channel 10 at stamp ts.
