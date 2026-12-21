@@ -532,7 +532,10 @@ func benchClocks(b *testing.B, rate int, twoClocks bool) {
 		Name:       "sum",
 		DataType:   telem.Float32T,
 		Expression: "return fast + slow",
-	}, calculator.Config{Now: func() telem.TimeStamp { return now }})
+	}, calculator.Config{
+		Now:     func() telem.TimeStamp { return now },
+		Elapsed: func() telem.TimeSpan { return telem.TimeSpan(now) },
+	})
 	defer closeBench(b, c)
 	frames := newClockFrames(indexes, bases, rate, twoClocks)
 	var (

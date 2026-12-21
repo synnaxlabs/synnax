@@ -222,7 +222,8 @@ var _ = Describe("Calculator", Ordered, func() {
 				DataType:   telem.Float32T,
 				Expression: fmt.Sprintf(expression, bases[0].Name, bases[1].Name),
 			}, append([]calculator.Config{{
-				Now: func() telem.TimeStamp { return now },
+				Now:     func() telem.TimeStamp { return now },
+				Elapsed: func() telem.TimeSpan { return telem.TimeSpan(now) },
 			}}, cfgs...)...)
 		}
 		// openLive opens a live calculator of fast + slow.
@@ -393,6 +394,27 @@ var _ = Describe("Calculator", Ordered, func() {
 			}))
 		})
 
+		DescribeTable("Should judge arrivals by elapsed time when the wall clock steps",
+			func(ctx SpecContext, step telem.TimeSpan) {
+				var stepped telem.TimeSpan
+				c, calc := openLive(ctx, calculator.Config{
+					Now: func() telem.TimeStamp { return now.Add(stepped) },
+				})
+				g := calculator.Group{c}
+				for at := telem.TimeStamp(1); at <= 6; at++ {
+					Expect(stepGroup(ctx, g, calc, at, true)).To(BeEmpty())
+				}
+				stepped = step
+				for at := telem.TimeStamp(7); at <= 9; at++ {
+					Expect(stepGroup(ctx, g, calc, at, false)).To(BeEmpty())
+				}
+				Expect(stepGroup(ctx, g, calc, 10, false)).
+					To(ConsistOf(staleStatus(calc)))
+			},
+			Entry("forward", telem.Hour),
+			Entry("backward", -telem.Hour),
+		)
+
 		It("Should report a stale input again when it goes stale after a failed step",
 			func(ctx SpecContext) {
 				c, calc := openLiveOf(
@@ -480,7 +502,8 @@ var _ = Describe("Calculator", Ordered, func() {
 				{Name: UniqueChannelName(), DataType: telem.StringT},
 			}
 			cfg := calculator.Config{
-				Now: func() telem.TimeStamp { return 5 * telem.SecondTS },
+				Now:     func() telem.TimeStamp { return 5 * telem.SecondTS },
+				Elapsed: func() telem.TimeSpan { return 5 * telem.Second },
 			}
 			if history {
 				cfg = calculator.Config{

@@ -15,6 +15,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/arc/runtime/node"
@@ -60,7 +61,6 @@ type Calculator struct {
 	scheduler *scheduler.Scheduler
 	cfg       Config
 	deps      runtime.Dependencies
-	start     telem.TimeStamp
 	// clock stamps every cycle. Producers without an upstream timestamp to carry
 	// forward stamp from it; upstream timestamps take precedence over it.
 	clock telem.MonoClock
@@ -104,6 +104,12 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to telem.Now.
 	Now func() telem.TimeStamp
+	// Elapsed returns the time since the calculator opened, from a clock that a step of
+	// the wall clock does not move. The join judges the arrival of each frame by it,
+	// and the nodes judge their deadlines by it.
+	//
+	// [OPTIONAL] - Defaults to the monotonic time since Open.
+	Elapsed func() telem.TimeSpan
 	// Failed opens the calculator with a failure still open, so Group reports a success
 	// on its first clean step with output.
 	//
@@ -134,6 +140,7 @@ var _ config.Config[Config] = Config{}
 func (c Config) Override(other Config) Config {
 	c.Module = override.Zero(c.Module, other.Module)
 	c.Now = override.Nil(c.Now, other.Now)
+	c.Elapsed = override.Nil(c.Elapsed, other.Elapsed)
 	c.Failed = override.If(c.Failed, other.Failed, other.Failed)
 	c.Load = override.Nil(c.Load, other.Load)
 	c.From = override.Zero(c.From, other.From)
@@ -153,7 +160,11 @@ func (c Config) Validate() error {
 // The calculator must be closed by calling Close() after use, or memory leaks will
 // occur.
 func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
-	cfg, err := config.New(Config{Now: telem.Now}, cfgs...)
+	opened := time.Now()
+	cfg, err := config.New(Config{
+		Now:     telem.Now,
+		Elapsed: func() telem.TimeSpan { return telem.TimeSpan(time.Since(opened)) },
+	}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -250,7 +261,6 @@ func newCalculator(
 		state:     cs,
 		deps:      cfg.Module.Dependencies,
 		closers:   closers,
-		start:     telem.Now(),
 		clock:     telem.MonoClock{Source: cfg.Now},
 		timeClock: uint32(cfg.Module.Clock),
 		failed:    cfg.Failed,
@@ -422,9 +432,7 @@ func (c *Calculator) Next(
 	c.followPrimary(input)
 	c.budget.Reset()
 	c.join.stale = c.join.stale[:0]
-	if now := c.cfg.Now(); now > c.join.arrival {
-		c.join.arrival = now
-	}
+	c.join.arrival = telem.TimeStamp(c.cfg.Elapsed())
 	var (
 		ofr         = output.ToStorage()
 		currChanged bool
@@ -433,7 +441,7 @@ func (c *Calculator) Next(
 	for {
 		cycle := node.Cycle{
 			Now:     c.clock.Now(),
-			Elapsed: telem.Since(c.start),
+			Elapsed: c.cfg.Elapsed(),
 			Reason:  node.ReasonChannelInput,
 		}
 		c.clock.Advance(c.scheduler.Next(ctx, cycle))
