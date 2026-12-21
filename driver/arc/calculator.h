@@ -50,9 +50,10 @@ public:
 
     /// @brief where a calculator sends what it cannot compute.
     struct Hooks {
-        /// @brief receives the errors that the nodes of a calculation raise, except a
-        /// join, at most one a second with the warnings of joins, as a failing
-        /// calculation fails on every frame. Required.
+        /// @brief receives the errors that the nodes of a calculation other than its
+        /// join raise. These errors and the errors of joins, which go to warn, share a
+        /// limit of one a second, as a failing calculation fails on every frame.
+        /// Required.
         ::arc::runtime::scheduler::ErrorHandler on_error;
         /// @brief reads the stored samples that a join holds at its first pass.
         /// Optional: with none, a join holds no stored sample.
@@ -194,12 +195,14 @@ private:
     }
 
     /// @brief returns the join module of a calculation named calculated whose join
-    /// reads the given channels, or null when the calculation has no join.
+    /// reads the given channels and adds its stale inputs to found, or null when the
+    /// calculation has no join.
     std::pair<std::shared_ptr<::arc::stl::join::Module>, x::errors::Error> join_module(
         const size_t calc,
         const std::string &calculated,
         const std::vector<::arc::types::ChannelKey> &channels,
         const std::set<::arc::types::ChannelKey> &calculated_keys,
+        const std::shared_ptr<std::vector<std::vector<::arc::stl::join::Stale>>> &found,
         std::vector<std::string> &names
     ) {
         if (channels.empty()) return {nullptr, x::errors::NIL};
@@ -236,8 +239,7 @@ private:
             .load = nullptr,
             .failed = nullptr,
             .stale =
-                [found = this->found,
-                 calc](std::span<const ::arc::stl::join::Stale> s) {
+                [found, calc](std::span<const ::arc::stl::join::Stale> s) {
                     auto &held = (*found)[calc];
                     for (const auto &st: s)
                         if (std::ranges::none_of(held, [&st](const auto &h) {
@@ -295,15 +297,10 @@ private:
             found = std::make_shared<std::vector<std::vector<::arc::stl::join::Stale>>>(
                 this->calculations.size()
             );
-        const auto held = this->found;
-        this->found = found;
         for (size_t i = 0; i < this->calculations.size(); i++) {
             const auto &c = this->calculations[i];
             auto [calculated, calc_err] = this->cfg.retrieve_channels({c.channel});
-            if (calc_err) {
-                this->found = held;
-                return calc_err;
-            }
+            if (calc_err) return calc_err;
             const auto clock = calculated.empty() ? 0 : calculated[0].index;
             auto name = calculated.empty() ? std::to_string(c.channel)
                                            : calculated[0].name;
@@ -313,12 +310,10 @@ private:
                 name,
                 join_channels(c.program),
                 calculated_keys,
+                found,
                 joined
             );
-            if (join_err) {
-                this->found = held;
-                return join_err;
-            }
+            if (join_err) return join_err;
             this->cfg.program = c.program;
             this->cfg.sample_time = true;
             this->cfg.inputs_joined = join != nullptr;
@@ -332,10 +327,7 @@ private:
                     report(name, node, err);
                 }
             );
-            if (err) {
-                this->found = held;
-                return err;
-            }
+            if (err) return err;
             loaded_computed.insert(
                 rt->write_channels.begin(),
                 rt->write_channels.end()
@@ -356,6 +348,7 @@ private:
         this->modules = std::move(loaded);
         this->computed = std::move(loaded_computed);
         this->inputs = std::move(loaded_inputs);
+        this->found = std::move(found);
         this->shown.assign(this->modules.size(), {});
         this->stale_sent = false;
         this->used = false;
