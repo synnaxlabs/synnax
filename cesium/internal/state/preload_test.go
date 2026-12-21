@@ -627,6 +627,30 @@ var _ = Describe("Preloads", func() {
 			),
 		)
 
+		It(
+			"Should keep the data type of a target that lists the key with another one, "+
+				"and leave the open segment with the writer that wrote it",
+			func(ctx SpecContext) {
+				from := moving(ctx)
+				left := MustSucceed(from.NewSegment(6))
+				to := target(ctx, 31, func(cfg *state.WriterConfig) {
+					cfg.Keys[1].DataType = 7
+				}, 6)
+				Expect(from.MoveTo(ctx, to, []uint32{6})).To(BeTrue())
+				_, ok := MustSucceed2(to.Held(6))
+				Expect(ok).To(BeFalse())
+				kept := MustBeOk(MustSucceed2(from.Held(6)))
+				Expect(kept.ID).To(Equal(left))
+				Expect(kept.Clock).To(Equal(uint32(5)))
+				Expect(kept.DataType).To(Equal(uint8(4)))
+				opened := MustSucceed(to.NewSegment(6))
+				seg := MustBeOk(MustSucceed2(to.Held(6)))
+				Expect(seg.ID).To(Equal(opened))
+				Expect(seg.Clock).To(Equal(uint32(9)))
+				Expect(seg.DataType).To(Equal(uint8(7)))
+			},
+		)
+
 		It("Should check the key again when its part records change during the move",
 			func(ctx SpecContext) {
 				from, to := moving(ctx), target(ctx, 20, nil, 6)
