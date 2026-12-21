@@ -139,9 +139,9 @@ public:
     }
 };
 
-/// @brief it should name the data types of its first retrieve on each later open, for
-/// the channels of that open, after the types of the channels change.
-TEST(ClockFactoryTest, NamesTheFirstRetrievedTypesOnEachOpen) {
+/// @brief it should pass the data types of the config to the Core unchanged, after
+/// the types that a retrieve gives change.
+TEST(ClockFactoryTest, PassesTheNamedTypesOfTheConfig) {
     auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
     auto data_type = x::telem::FLOAT32_T;
     ClockFactory factory(
@@ -159,15 +159,34 @@ TEST(ClockFactoryTest, NamesTheFirstRetrievedTypesOnEachOpen) {
             return std::pair{channels, x::errors::NIL};
         }
     );
-    const auto first = ASSERT_NIL_P(factory.open_writer({.channels = {1, 2}}, nullptr));
     using Types = std::unordered_map<synnax::channel::Key, x::telem::DataType>;
-    ASSERT_EQ(
-        server->config.data_types,
-        (Types{{1, x::telem::FLOAT32_T}, {2, x::telem::FLOAT32_T}})
-    );
+    const synnax::framer::WriterConfig cfg{
+        .channels = {1, 2},
+        .data_types = {{1, x::telem::UINT8_T}},
+    };
+    const auto first = ASSERT_NIL_P(factory.open_writer(cfg, nullptr));
+    ASSERT_EQ(server->config.data_types, (Types{{1, x::telem::UINT8_T}}));
     data_type = x::telem::FLOAT64_T;
-    const auto second = ASSERT_NIL_P(factory.open_writer({.channels = {2}}, nullptr));
-    ASSERT_EQ(server->config.data_types, (Types{{2, x::telem::FLOAT32_T}}));
+    const auto second = ASSERT_NIL_P(factory.open_writer(cfg, nullptr));
+    ASSERT_EQ(server->config.data_types, (Types{{1, x::telem::UINT8_T}}));
+}
+
+/// @brief it should give each channel of a segment the type that the writer names,
+/// and give a channel the writer does not name its retrieved type.
+TEST(SegmentHeaderTest, NamesTheTypesOfTheWriter) {
+    std::vector<synnax::channel::Channel> channels(2);
+    channels[0].key = 1;
+    channels[0].is_index = true;
+    channels[0].data_type = x::telem::TIMESTAMP_T;
+    channels[1].key = 2;
+    channels[1].index = 1;
+    channels[1].data_type = x::telem::FLOAT64_T;
+    const auto
+        header = segment_header({}, channels, {}, {}, {{2, x::telem::FLOAT32_T}});
+    ASSERT_EQ(
+        header.data_types,
+        (std::vector{x::telem::TIMESTAMP_T, x::telem::FLOAT32_T})
+    );
 }
 
 /// @brief it should publish each frame to the bus once when the forwarder sends it

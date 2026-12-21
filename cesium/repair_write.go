@@ -76,15 +76,15 @@ func (rp *repairer) write(ctx context.Context) error {
 	if err = rp.writeHead(g, snapshot); err != nil {
 		return err
 	}
-	rp.rep.Repaired = true
+	rp.rep.Repaired, rp.rep.Generation = true, g
 	if err = rp.setAsideDamaged(); err != nil {
-		return errors.Wrapf(
+		return CommittedError{Report: rp.rep, Err: errors.Wrapf(
 			err,
 			"the repair committed and the database opens, but the repair did not set "+
 				"each damaged file aside. A log switch removes a log with a bad frame, so "+
 				"copy %s before the next open to keep its bytes",
 			strings.Join(rp.damagedFiles(), ", "),
-		)
+		)}
 	}
 	return nil
 }
@@ -171,7 +171,7 @@ func (rp *repairer) writeLost(ctx context.Context) error {
 	if err := rp.r.commit(rp.o, &state.Snapshot{}); err != nil {
 		return err
 	}
-	rp.rep.Repaired = true
+	rp.rep.Repaired, rp.rep.Generation = true, 1
 	return nil
 }
 

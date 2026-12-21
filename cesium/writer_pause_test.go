@@ -1275,6 +1275,58 @@ var _ = Describe("Pause moves", func() {
 			Expect(handled.list()).To(BeEmpty())
 		}, SpecTimeout(5*time.Minute))
 
+		DescribeTable("Should hand a moved key to a writer of another type, and read "+
+			"the samples of each clock in the type that wrote them",
+			func(ctx SpecContext, after telem.Series) {
+				w := open(ctx, cesium.WriterConfig{}, d1, d2)
+				step(ctx, w, d1, d2)
+				moved := clockOf(pause(ctx, w, 64, keys(d1), d2), d1)
+				Expect(moved).To(Equal(firstLeased + 1))
+				mustCommit(ctx, w)
+				retyped := maps.Clone(chTypes)
+				retyped[d1], retyped[moved] = after.DataType, telem.TimestampT
+				to := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types:      retyped,
+					Clock:      moved,
+					Channels:   keys(moved, d1),
+					Start:      next * telem.SecondTS,
+					Inheriting: true,
+				}))
+				Expect(db.Handoff(ctx, moved, w, to)).To(Succeed())
+				// w still holds the open segment that d1 left on its first clock.
+				mustWrite(ctx, to, telem.MultiFrame(
+					keys(moved, d1),
+					[]telem.Series{telem.NewSeriesSecondsTSV(next), after},
+				))
+				mustCommit(ctx, to)
+				Expect(to.Close(ctx)).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
+				check := func() {
+					GinkgoHelper()
+					var before []int64
+					series := read(ctx, telem.TimeRangeMax, d1).Series
+					for _, s := range series[:len(series)-1] {
+						Expect(s.DataType).To(Equal(telem.Int64T))
+						before = append(before, s.Unmarshal[int64]()...)
+					}
+					Expect(before).To(HaveLen(1 + 64))
+					Expect(slices.IsSorted(before)).To(BeTrue())
+					last := series[len(series)-1]
+					Expect(last.DataType).To(Equal(after.DataType))
+					Expect(last.Data).To(Equal(after.Data))
+					Expect(last.Clock).To(Equal(moved))
+				}
+				check()
+				shut(ctx)
+				start(ctx)
+				check()
+				Expect(handled.list()).To(BeEmpty())
+			},
+			Entry("of the same density", telem.NewSeriesV(4.25)),
+			Entry("of another density", telem.NewSeriesV[float32](4.25)),
+			Entry("of a variable density", telem.NewSeriesV("ccc")),
+		)
+
 		It("Should refuse a handoff of the clock whose segments a move left to a "+
 			"session on the same keys, since its open picks another clock", func(
 			ctx SpecContext,

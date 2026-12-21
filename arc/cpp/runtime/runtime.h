@@ -13,6 +13,7 @@
 #include <functional>
 #include <memory>
 #include <set>
+#include <unordered_map>
 #include <utility>
 
 #include "absl/log/log.h"
@@ -123,6 +124,9 @@ public:
     /// @brief the channels of each stored output group with no index, in group order.
     /// The writer of the outputs declares them as its time groups.
     std::vector<std::vector<types::ChannelKey>> time_groups;
+    /// @brief the type of each output that is not an index, as the program was compiled
+    /// for it. The writer of the outputs names these types.
+    std::unordered_map<types::ChannelKey, x::telem::DataType> data_types;
     Runtime(
         const Config &cfg,
         std::shared_ptr<wasm::Module> mod,
@@ -369,6 +373,13 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
     keys.insert(keys.end(), writes.begin(), writes.end());
     auto [digests, state_err] = cfg.retrieve_channels(keys);
     if (state_err) return {nullptr, state_err};
+    std::set<types::ChannelKey> indexes;
+    for (const auto &d: digests)
+        if (d.index != 0) indexes.insert(d.index);
+    std::unordered_map<types::ChannelKey, x::telem::DataType> data_types;
+    for (const auto &d: digests)
+        if (outputs.contains(d.key) && !indexes.contains(d.key))
+            data_types.emplace(d.key, d.data_type);
     for (const auto &d: digests) {
         if (reads.contains(d.key) && d.index != 0) reads.insert(d.index);
         if (writes.contains(d.key) && d.index != 0) writes.insert(d.index);
@@ -476,6 +487,7 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
         std::move(error_handler)
     );
     rt->time_groups = std::move(time_groups);
+    rt->data_types = std::move(data_types);
     return {rt, x::errors::NIL};
 }
 }

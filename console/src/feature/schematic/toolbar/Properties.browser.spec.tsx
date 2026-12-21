@@ -158,6 +158,15 @@ const retrieveConfig = async (
   return client.schematics.configsOf(retrieved)[nodeKey];
 };
 
+// readoutHiddenOf returns the stored choice of a symbol to hide its readout.
+const readoutHiddenOf = async (
+  key: string,
+  nodeKey: string,
+): Promise<boolean | undefined> => {
+  const config = await retrieveConfig(key, nodeKey);
+  return (config.readout as schematic.ReadoutConfig | undefined)?.hidden;
+};
+
 const pollBothOrientations = async (key: string, rotated: string): Promise<void> => {
   await expect
     .poll(async () => {
@@ -888,15 +897,35 @@ describe("Schematic toolbar Properties", () => {
         .poll(
           async () =>
             await Promise.all(
-              ["n1", "n2", "n3"].map(
-                async (k) => (await retrieveConfig(key, k)).readout,
-              ),
+              ["n1", "n2", "n3"].map(async (k) => await readoutHiddenOf(key, k)),
             ),
         )
-        .toMatchObject([{ hidden: true }, { hidden: true }, { hidden: false }]);
+        .toEqual([true, true, undefined]);
     });
 
-    it("counts a custom symbol in the readouts only with the state of a valve", async () => {
+    it("shows and hides a selection by the default of each symbol", async () => {
+      const { key, result } = await renderProperties({
+        nodeKeys: ["n1", "n2"],
+        createConfig: (key) =>
+          PSchematic.Node.createConfig({
+            variant: "symbol",
+            spec: { type: "builtin", name: key === "n1" ? "valve" : "switch" },
+          }),
+      });
+      await openTab("Telemetry");
+      await screen.findByText("Show readout");
+      const hidden = async (): Promise<Array<boolean | undefined>> =>
+        await Promise.all(["n1", "n2"].map(async (k) => await readoutHiddenOf(key, k)));
+      const input = getInputByItemLabel(result.container, "Show readout");
+      // The switch shows the first readout, which a valve shows by default.
+      expect(input.checked).toBe(true);
+      fireEvent.click(input);
+      await expect.poll(hidden).toEqual([true, undefined]);
+      fireEvent.click(input);
+      await expect.poll(hidden).toEqual([undefined, false]);
+    });
+
+    it("counts a custom symbol in the readouts only with a state that names entries", async () => {
       const create = async (states: schematic.symbol.State[]) => {
         const payload = createSymbolPayload(uniqueName("custom"));
         return await client.schematics.symbols.create({
@@ -928,12 +957,10 @@ describe("Schematic toolbar Properties", () => {
         .poll(
           async () =>
             await Promise.all(
-              ["n1", "n2", "n3"].map(
-                async (k) => (await retrieveConfig(key, k)).readout,
-              ),
+              ["n1", "n2", "n3"].map(async (k) => await readoutHiddenOf(key, k)),
             ),
         )
-        .toMatchObject([{ hidden: true }, { hidden: false }, { hidden: true }]);
+        .toEqual([true, undefined, true]);
     });
 
     it("hides the Telemetry tab when no selected symbol has staleness", async () => {

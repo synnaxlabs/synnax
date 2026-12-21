@@ -16,6 +16,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strconv"
 	"sync/atomic"
 	"uuid"
 
@@ -243,7 +244,7 @@ func (c Config) Validate() error {
 	return v.Error()
 }
 
-// validateDataTypes checks that each entry of c.DataTypes names a data type for a
+// validateDataTypes checks that each entry of c.DataTypes names a known data type for a
 // channel of c.Keys.
 func (c Config) validateDataTypes() error {
 	for _, key := range slices.Sorted(maps.Keys(c.DataTypes)) {
@@ -256,6 +257,11 @@ func (c Config) validateDataTypes() error {
 			)
 		case c.DataTypes[key] == "":
 			err = channelInvalid(key, "has an empty data type")
+		case telem.CodeOf(c.DataTypes[key]) == telem.DataTypeCodeUnknown:
+			err = channelInvalid(
+				key,
+				"has an unknown data type "+strconv.Quote(string(c.DataTypes[key])),
+			)
 		}
 		if err != nil {
 			return validate.PathedError(err, "data_types")
@@ -611,8 +617,7 @@ func (s *Service) holdLeased(ctx context.Context, leased Config) (func(), error)
 }
 
 // resolve returns the records of the stored keys of keys, the records of the leased
-// virtual keys, and the records of all keys. A key that is not free and has no record
-// fails as not found.
+// virtual keys, and the records of all keys. A key with no record fails as not found.
 func (s *Service) resolve(
 	ctx context.Context,
 	keys channel.Keys,
@@ -632,13 +637,11 @@ func (s *Service) resolve(
 	}
 	stored = make([]channel.Channel, 0, len(keys))
 	for _, k := range keys {
-		if k.Free() {
-			continue
-		}
 		r, ok := records[k]
 		switch {
 		case !ok:
 			return nil, nil, nil, channel.Error{Key: k, Err: cesium.ErrChannelNotFound}
+		case k.Free():
 		case r.Virtual:
 			// A session gates a leased virtual channel as shared and unindexed,
 			// whatever an old record holds.
