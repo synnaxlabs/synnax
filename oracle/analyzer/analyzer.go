@@ -1042,6 +1042,10 @@ func collectStructFull(c *analysisCtx, def *parser.StructFullContext) {
 		return
 	}
 
+	if body := def.StructBody(); body != nil {
+		reportRepeatedNames(c, "struct "+name, "field", body.AllFieldDef())
+		reportRepeatedActions(c, "struct "+name, body.AllActionDef())
+	}
 	decl, ok := collectStructDecl(c, def, fileVersion(c))
 	if !ok {
 		return
@@ -1059,6 +1063,41 @@ func collectStructFull(c *analysisCtx, def *parser.StructFullContext) {
 	}))
 	if len(decl.removed) > 0 {
 		c.removals = append(c.removals, removal{typ: qname, fields: decl.removed})
+	}
+}
+
+// namedEntry is an entry of a declaration body that the generators emit under its name.
+type namedEntry interface {
+	antlr.ParserRuleContext
+	IDENT() antlr.TerminalNode
+}
+
+// reportRepeatedNames reports each entry of kind in the body of decl whose name an
+// earlier entry holds. Generated code would declare the name twice.
+func reportRepeatedNames[E namedEntry](c *analysisCtx, decl, kind string, entries []E) {
+	seen := set.New[string]()
+	for _, e := range entries {
+		name := e.IDENT().GetText()
+		if seen.Contains(name) {
+			c.report(diagnostics.Errorf(e, "%s declares %s %q twice", decl, kind, name))
+		}
+		seen.Add(name)
+	}
+}
+
+// reportRepeatedActions reports a repeated action name in the body of decl, and a
+// repeated field name in the body of each action.
+func reportRepeatedActions(
+	c *analysisCtx,
+	decl string,
+	actions []parser.IActionDefContext,
+) {
+	reportRepeatedNames(c, decl, "action", actions)
+	for _, a := range actions {
+		if body := a.ActionBody(); body != nil {
+			owner := decl + " action " + a.IDENT().GetText()
+			reportRepeatedNames(c, owner, "field", body.AllFieldDef())
+		}
 	}
 }
 
@@ -1819,6 +1858,21 @@ func collectUnion(c *analysisCtx, def parser.IUnionDefContext) {
 		form.Enum = collectTypeRef(c, tr, nil, "discriminator type")
 	}
 
+	if body := def.UnionBody(); body != nil {
+		reportRepeatedActions(c, "union "+name, body.AllActionDef())
+		for _, v := range body.AllUnionVariant() {
+			inline, ok := v.(*parser.InlineVariantContext)
+			if !ok || inline.StructBody() == nil {
+				continue
+			}
+			owner := fmt.Sprintf(
+				"union %s variant %q",
+				name,
+				inline.VariantName().GetText(),
+			)
+			reportRepeatedNames(c, owner, "field", inline.StructBody().AllFieldDef())
+		}
+	}
 	decl, ok := collectUnionDecl(c, name, def, fileVersion(c))
 	if !ok {
 		return
@@ -2128,6 +2182,10 @@ func collectEnum(c *analysisCtx, def parser.IEnumDefContext) {
 
 	if body := def.EnumBody(); body != nil {
 		vals := body.AllEnumValue()
+		// A narrowing enum reports a repeated member when it resolves.
+		if !form.Narrows() {
+			reportRepeatedNames(c, "enum "+name, "member", vals)
+		}
 		if len(vals) > 0 {
 			form.IsIntEnum = vals[0].INT_LIT() != nil
 		}

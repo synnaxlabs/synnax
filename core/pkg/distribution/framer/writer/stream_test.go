@@ -14,11 +14,14 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
@@ -128,6 +131,160 @@ var _ = Describe("Streamed series", func() {
 			Expect(w.Close()).To(Succeed())
 		},
 	)
+	Describe("Stamps of data written without its index", func() {
+		var idx, data channel.Channel
+		BeforeEach(func(ctx SpecContext) {
+			st := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
+				InMemory:          new(true),
+				PointerLogEnabled: new(true),
+			}))
+			DeferCleanup(
+				func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) },
+			)
+			DeferCleanup(StartRun(st.Run))
+			host = testutil.NewNode(ctx, distribution.LayerConfig{Storage: st})
+			idx = MustSucceed(host.CreateChannels(ctx, []channel.Channel{
+				{Name: "curie", IsIndex: true, DataType: telem.TimestampT},
+			}))[0]
+			data = MustSucceed(host.CreateChannels(ctx, []channel.Channel{
+				{Name: "hopper", DataType: telem.Int64T, LocalIndex: idx.LocalKey},
+			}))[0]
+		})
+		// open opens a writer of name on keys from 10 seconds.
+		open := func(ctx SpecContext, name string, keys ...channel.Key) *writer.Writer {
+			GinkgoHelper()
+			return MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+				Keys:           keys,
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
+				ControlSubject: control.Subject{Key: name, Name: name},
+			}))
+		}
+		clockAt := func(seconds ...telem.TimeStamp) frame.Frame {
+			return frame.NewUnary(idx.Key(), telem.NewSeriesSecondsTSV(seconds...))
+		}
+		values := func(key channel.Key, v ...int64) frame.Frame {
+			return frame.NewUnary(key, telem.NewSeriesV(v...))
+		}
+		receive := func(out confluence.Outlet[framer.StreamerResponse]) frame.Frame {
+			GinkgoHelper()
+			var res framer.StreamerResponse
+			Eventually(out.Outlet()).Should(Receive(&res))
+			return res.Frame
+		}
+		secondsAt := func(seconds ...telem.TimeStamp) types.GomegaMatcher {
+			return MatchSeriesData(telem.NewSeriesSecondsTSV(seconds...))
+		}
+
+		It("Should stream the stored stamps that the write takes", func(
+			ctx SpecContext,
+		) {
+			clock := open(ctx, "clock", idx.Key())
+			Expect(clock.Write(clockAt(10, 11, 12))).To(BeTrue())
+			MustCommit(clock)
+			Expect(clock.Close()).To(Succeed())
+			out := stream(ctx, channel.Keys{idx.Key(), data.Key()})
+			w := open(ctx, "data", data.Key())
+			Expect(w.Write(values(data.Key(), 1, 2, 3))).To(BeTrue())
+			fr := receive(out)
+			written := fr.Get(data.Key()).Series
+			Expect(written).To(ConsistOf(MatchSeriesDataV[int64](1, 2, 3)))
+			stamps := fr.Get(idx.Key()).Series
+			Expect(stamps).To(ConsistOf(secondsAt(10, 11, 12)))
+			Expect(stamps[0].Alignment).To(Equal(written[0].Alignment))
+			Expect(w.Close()).To(Succeed())
+		})
+
+		It("Should stream only the stamped prefix of data ahead of a live writer of "+
+			"the index, whose own frame streams the rest", func(ctx SpecContext) {
+			out := stream(ctx, channel.Keys{idx.Key(), data.Key()})
+			clock := open(ctx, "clock", idx.Key())
+			Expect(clock.Write(clockAt(10, 11, 12))).To(BeTrue())
+			first := receive(out).Get(idx.Key()).Series
+			Expect(first).To(ConsistOf(secondsAt(10, 11, 12)))
+			w := open(ctx, "data", data.Key())
+			Expect(w.Write(values(data.Key(), 1, 2, 3, 4, 5))).To(BeTrue())
+			fr := receive(out)
+			written := fr.Get(data.Key()).Series
+			Expect(written).To(ConsistOf(MatchSeriesDataV[int64](1, 2, 3, 4, 5)))
+			Expect(written[0].Alignment).To(Equal(first[0].Alignment))
+			repeat := fr.Get(idx.Key()).Series
+			Expect(repeat).To(ConsistOf(secondsAt(10, 11, 12)))
+			Expect(repeat[0].Alignment).To(Equal(first[0].Alignment))
+			Expect(clock.Write(clockAt(13, 14))).To(BeTrue())
+			rest := receive(out).Get(idx.Key()).Series
+			Expect(rest).To(ConsistOf(secondsAt(13, 14)))
+			Expect(rest[0].Alignment).To(Equal(first[0].Alignment.AddSamples(3)))
+			Expect(w.Close()).To(Succeed())
+			Expect(clock.Close()).To(Succeed())
+		})
+
+		Describe("A streamer of the index", func() {
+			var sensor, derived channel.Channel
+			BeforeEach(func(ctx SpecContext) {
+				sensor = MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
+					Name:       "lovelace",
+					DataType:   telem.Int64T,
+					LocalIndex: idx.LocalKey,
+				}}))[0]
+				derived = data
+			})
+			// write writes the stamps at 10, 11, and 12 seconds with the sensor, then
+			// the derived values on them from another writer.
+			write := func(ctx SpecContext) {
+				GinkgoHelper()
+				clock := open(ctx, "clock", idx.Key(), sensor.Key())
+				DeferCleanup(func() { Expect(clock.Close()).To(Succeed()) })
+				Expect(clock.Write(frame.NewMulti(
+					channel.Keys{idx.Key(), sensor.Key()},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(10, 11, 12),
+						telem.NewSeriesV[int64](7, 8, 9),
+					},
+				))).To(BeTrue())
+				w := open(ctx, "derived", derived.Key())
+				Expect(w.Write(values(derived.Key(), 1, 2, 3))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			}
+
+			It("Should get each stamp once when it streams the index alone", func(
+				ctx SpecContext,
+			) {
+				out := stream(ctx, channel.Keys{idx.Key()})
+				write(ctx)
+				fr := receive(out)
+				Expect(fr.KeysSlice()).To(Equal([]channel.Key{idx.Key()}))
+				Expect(fr.Get(idx.Key()).Series).To(ConsistOf(secondsAt(10, 11, 12)))
+				Consistently(out.Outlet()).ShouldNot(Receive())
+			})
+
+			It("Should get each stamp once beside the data of the writer of the index",
+				func(ctx SpecContext) {
+					out := stream(ctx, channel.Keys{idx.Key(), sensor.Key()})
+					write(ctx)
+					fr := receive(out)
+					Expect(fr.Get(idx.Key()).Series).
+						To(ConsistOf(secondsAt(10, 11, 12)))
+					Expect(fr.Get(sensor.Key()).Series).
+						To(ConsistOf(MatchSeriesDataV[int64](7, 8, 9)))
+					Consistently(out.Outlet()).ShouldNot(Receive())
+				})
+
+			It("Should get the stamps again beside the data written without the index",
+				func(ctx SpecContext) {
+					out := stream(ctx, channel.Keys{idx.Key(), derived.Key()})
+					write(ctx)
+					Expect(receive(out).Get(idx.Key()).Series).
+						To(ConsistOf(secondsAt(10, 11, 12)))
+					fr := receive(out)
+					written := fr.Get(derived.Key()).Series
+					Expect(written).To(ConsistOf(MatchSeriesDataV[int64](1, 2, 3)))
+					repeat := fr.Get(idx.Key()).Series
+					Expect(repeat).To(ConsistOf(secondsAt(10, 11, 12)))
+					Expect(repeat[0].Alignment).To(Equal(written[0].Alignment))
+				})
+		})
+	})
 	It(
 		"Should deliver writes of a virtual channel with its leading alignment",
 		func(ctx SpecContext) {

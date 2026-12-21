@@ -341,6 +341,10 @@ var _ = Describe("Reader", func() {
 						Expect(com.Stamp(rd, h, 0, int(i))).
 							To(Equal(i*10), "stamp %d", i)
 					}
+					// The stamps on each side of the edge of the first block.
+					got := make([]byte, 4*8)
+					Expect(com.Stamps(rd, h, got, 8, int(n-3))).To(Succeed())
+					Expect(got).To(Equal(stream[8*(n-2) : 8*(n+2)]))
 					bad := &flipReader{ReaderAt: h, at: 80, left: -1}
 					if checked {
 						Expect(com.Stamp(rd, bad, 0, 10)).Error().

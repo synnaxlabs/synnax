@@ -345,7 +345,7 @@ export const Node = ({
     if (click != null) partClicks[interaction.part] = click;
   }
   const unmatched = Custom.useUnmatched(bound.spec, value);
-  const entryName = Custom.useEntryName(readout?.state, value);
+  const { name: entryName, names } = Custom.useEntryNames(readout?.state, value);
   const fitted = useFittedCoils().has(nodeKey);
   const scaleResize = Grid.useScaleResize(config, onConfigChange);
   const minimum = NodeForm.minimumScale(config);
@@ -378,6 +378,7 @@ export const Node = ({
           orientation={orientation}
           channel={readout.channel}
           name={readout.state.type === "enumeration" ? entryName : null}
+          names={readout.state.type === "enumeration" ? names : undefined}
           units={readout.units}
           precision={readout.precision}
           notation={readout.notation}

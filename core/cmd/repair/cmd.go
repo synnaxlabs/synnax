@@ -259,6 +259,15 @@ func list(w io.Writer, rep cesium.Report) error {
 			b := rep.BadParts[i]
 			return []any{b.ID, timeRange(b.TimeRange), b.Reason}
 		})
+	t.add("Channels that can lack samples of a bad part",
+		"CHANNEL\tPART\tSEGMENTS\tTIME RANGE", len(rep.Unread), func(i int) []any {
+			u := rep.Unread[i]
+			var segments any = u.Segments
+			if u.Segments == 0 {
+				segments = "unknown"
+			}
+			return []any{u.Key, u.Part, segments, timeRange(u.TimeRange)}
+		})
 	t.add("Heads, logs, and parts that do not load", "FILE\tREASON",
 		len(rep.BadFiles), func(i int) []any {
 			return []any{rep.BadFiles[i].File, rep.BadFiles[i].Reason}

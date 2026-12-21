@@ -435,8 +435,10 @@ var _ = Describe("Repair", func() {
 			Expect(Stamps(ctx, dir)).To(HaveLen(3))
 		})
 
-		It("Should list each channel whose deleted samples can be back, when it loads "+
-			"them from a part older than each log", func(ctx SpecContext) {
+		// writeParts writes one sample of the index at each of 1 to 4 s, each in a
+		// part of the time-series storage of dir.
+		writeParts := func(ctx SpecContext) {
+			GinkgoHelper()
 			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 			cfg := PointerLog(dir)
 			cfg.Clock, cfg.PartSize = clock, telem.Byte
@@ -476,6 +478,11 @@ var _ = Describe("Repair", func() {
 			}
 			Expect(stop()).To(Succeed())
 			Expect(l.Close(ctx)).To(Succeed())
+		}
+
+		It("Should list each channel whose deleted samples can be back, when it loads "+
+			"them from a part older than each log", func(ctx SpecContext) {
+			writeParts(ctx)
 			breakHeads()
 			out := MustSucceed(runRepair(dir, "--yes"))
 			Expect(out).To(MatchRegexp(
@@ -491,6 +498,33 @@ var _ = Describe("Repair", func() {
 				4 * telem.SecondTS,
 			}))
 		})
+
+		It("Should list the channels of a bad part whose records do not read",
+			func(ctx SpecContext) {
+				writeParts(ctx)
+				root := filepath.Join(dir, "cesium")
+				var parts int
+				for _, info := range MustSucceed(os.ReadDir(root)) {
+					if filepath.Ext(info.Name()) != ".part" {
+						continue
+					}
+					// The flip fails both checksums of the one chunk of the part,
+					// which holds its channel records.
+					name := filepath.Join(root, info.Name())
+					b := MustSucceed(os.ReadFile(filepath.Clean(name)))
+					b[4096+8] ^= 0xFF
+					Expect(os.WriteFile(name, b, 0o600)).To(Succeed())
+					parts++
+				}
+				Expect(parts).To(BeNumerically(">", 0))
+				out := MustSucceed(runRepair(dir, "--yes"))
+				Expect(out).To(MatchRegexp(
+					`(?m)^Channels that can lack samples of a bad part\n` +
+						`CHANNEL +PART +SEGMENTS +TIME RANGE\n` +
+						strconv.Itoa(int(IndexKey)) + ` +[1-9][0-9]* +unknown +\S`,
+				))
+				Expect(out).To(ContainSubstring("Repaired. The Core can start."))
+			})
 
 		It("Should list old files that stay in place before and after confirmation",
 			func(ctx SpecContext) {

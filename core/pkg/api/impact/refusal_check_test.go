@@ -79,7 +79,7 @@ var _ = Describe("Check: refusals of plans with tombstone entries", Ordered, fun
 			if err := layer.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
 				return err
 			}
-			var value schematic.ValueNodeConfig
+			var value schematic.ReadoutNodeConfig
 			value.SetDefaults()
 			value.Channel = ch.Key()
 			s := schematic.Schematic{

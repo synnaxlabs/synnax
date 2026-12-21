@@ -262,14 +262,14 @@ class TestSymbol:
 class TestDefaults:
     def test_channel(self) -> None:
         """Should read an omitted channel as 0."""
-        config = NODE.validate_python({"variant": "value"})
-        assert isinstance(config, schematic.ValueNodeConfig)
+        config = NODE.validate_python({"variant": "readout"})
+        assert isinstance(config, schematic.ReadoutNodeConfig)
         assert config.channel == 0
 
     def test_precision(self) -> None:
         """Should leave an omitted precision absent."""
-        config = NODE.validate_python({"variant": "value"})
-        assert isinstance(config, schematic.ValueNodeConfig)
+        config = NODE.validate_python({"variant": "readout"})
+        assert isinstance(config, schematic.ReadoutNodeConfig)
         assert config.precision is None
 
     def test_control_authority(self) -> None:
@@ -311,7 +311,7 @@ class TestDefaults:
     def test_inline_size(self) -> None:
         """Should reject an inline size of 0."""
         with pytest.raises(ValidationError):
-            NODE.validate_python({"variant": "value", "inline_size": 0})
+            NODE.validate_python({"variant": "readout", "inline_size": 0})
 
     def test_page(self) -> None:
         """Should default an omitted page to an unlinked schematic page."""

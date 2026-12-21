@@ -79,12 +79,16 @@ const createSymbolParams = (
 interface StaticItem {
   key: string;
   name: string;
+  /** More words that a search finds the symbol by. */
+  searchTerms?: string;
 }
 
-const createStaticItem = (key: string): StaticItem => ({
-  key,
-  name: Schematic.Node.builtinName(key) ?? Schematic.Node.resolveSpec(key).name,
-});
+const createStaticItem = (key: string): StaticItem => {
+  const name = Schematic.Node.builtinName(key);
+  if (name != null) return { key, name };
+  const spec = Schematic.Node.resolveSpec(key);
+  return { key, name: spec.name, searchTerms: spec.searchTerms };
+};
 
 const itemsOf = (groups: Schematic.Node.Group[]): StaticItem[] =>
   [...new Set(groups.flatMap((g) => g.symbols))].map(createStaticItem);

@@ -369,9 +369,11 @@ func build(err error) status.Status[any] {
 				"in or around the part can fail, whatever its time range. The samples "+
 				"stay on disk. Each log switch tries the part again, and keeps the "+
 				"deletes of its samples until a read passes. Check the disk. If the "+
-				"part stays bad, stop the Core and run `synnax repair`: it sets the "+
-				"part aside, with each segment file that only the part names, and "+
-				"keeps their bytes. This status stays until you delete it. %s",
+				"part stays bad, stop the Core and run `synnax repair`: it keeps each "+
+				"record of the part that reads, sets the part aside with the segment "+
+				"files of the records that do not, keeps their bytes, and lists the "+
+				"channels that can lack samples. This status stays until you delete "+
+				"it. %s",
 			id,
 			partErr.TimeRange.Start,
 			partErr.TimeRange.End,

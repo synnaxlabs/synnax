@@ -645,6 +645,7 @@ func (b *boot) openDistribution(ctx context.Context) (err error) {
 		Instrumentation:  b.cfg.Child("distribution"),
 		AdvertiseAddress: address.Address(advertiseAddress),
 		Storage:          b.storage,
+		ErrorHandler:     b.faults.Handle,
 	})
 	return err
 }

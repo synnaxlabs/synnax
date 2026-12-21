@@ -214,11 +214,11 @@ func (s *Service) openShared(
 		}
 	}
 	w, err := s.cfg.TS.OpenWriter(ctx, cesium.WriterConfig{
-		Groups:           groups,
-		Start:            cfg.Start,
-		Inheriting:       true,
-		EnableAutoCommit: cfg.EnableAutoCommit,
-		Holder:           cfg.ControlSubject,
+		Groups:     groups,
+		Start:      cfg.Start,
+		Inheriting: true,
+		Streamed:   cfg.Mode.stream(),
+		Holder:     cfg.ControlSubject,
 	})
 	for _, c := range ws {
 		c.entry.mu.Lock()
@@ -238,11 +238,11 @@ func (s *Service) openShared(
 func (s *Service) openOwn(ctx context.Context, cfg Config, ws []*clockWriter) error {
 	for _, c := range ws {
 		wCfg := cesium.WriterConfig{
-			Start:            cfg.Start,
-			Bounded:          cfg.Mode == ModePersistOnly,
-			Unstored:         cfg.Mode == ModeStreamOnly,
-			EnableAutoCommit: cfg.EnableAutoCommit,
-			Holder:           cfg.ControlSubject,
+			Start:    cfg.Start,
+			Bounded:  cfg.Mode == ModePersistOnly,
+			Unstored: cfg.Mode == ModeStreamOnly,
+			Streamed: cfg.Mode.stream(),
+			Holder:   cfg.ControlSubject,
 		}
 		if *s.cfg.PointerLogEnabled {
 			group := withTimeOf(

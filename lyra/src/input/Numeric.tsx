@@ -34,15 +34,17 @@ const evaluateExpression = async (
   unit: string | undefined,
 ): Promise<number | null> => {
   const math = await loadMath();
+  let n: unknown;
   try {
     const ev = math.evaluate(raw);
-    if (ev instanceof math.Unit)
-      return unit == null ? null : trimFloatError(ev.toNumber(unit));
-    if (typeof ev === "number" && !isNaN(ev)) return trimFloatError(ev);
+    if (ev instanceof math.Unit) {
+      if (unit == null) return null;
+      n = ev.toNumber(unit);
+    } else n = ev;
   } catch {
     return null;
   }
-  return null;
+  return typeof n === "number" && Number.isFinite(n) ? trimFloatError(n) : null;
 };
 
 /** Props for {@link Numeric}. */

@@ -50,7 +50,6 @@ import {
 } from "@/testutil";
 
 const path = deep.path<schematic.TankNodeConfig>();
-const display = deep.path<schematic.StringDisplayNodeConfig>();
 const element = deep.path<z.infer<typeof schematic.elementConfigZ>>();
 const pipePath = deep.path<schematic.PipeEdgeConfig>();
 
@@ -1191,11 +1190,11 @@ describe("schematic queries", () => {
     it("should replace the config when a whole write changes its variant", async () => {
       const schem = await createTestSchematic(proj.key);
       const { result } = await renderForm(schem.key);
-      const next = schematic.elementConfigZ.parse({ variant: "value" });
+      const next = schematic.elementConfigZ.parse({ variant: "readout" });
       act(() => result.current.form.set(element, next));
       await act(async () => expect(await result.current.flush()).toBe(true));
       expect(await fetchStoredConfig(schem.key, "n1")).toMatchObject({
-        variant: "value",
+        variant: "readout",
       });
     });
 
@@ -1301,23 +1300,12 @@ describe("schematic queries", () => {
     });
 
     it("should set the first entry of an empty list without keys", async () => {
-      const schem = await client.schematics.create({
-        project: proj.key,
-        name: "test_schematic",
-        nodes: [
-          {
-            key: "n1",
-            position: { x: 0, y: 0 },
-            config: { variant: "string_display" },
-          },
-        ],
-      });
-      const { result } = await renderForm(schem.key);
-      act(() => result.current.form.set(display.tooltip[0], "line"));
+      const schem = await createTestSchematic(proj.key);
+      const { result } = await renderForm(schem.key, "e1");
+      const bend = { x: 5, y: 10 };
+      act(() => result.current.form.set(pipePath.bends[0], bend));
       await act(async () => expect(await result.current.flush()).toBe(true));
-      expect(await fetchStoredConfig(schem.key, "n1")).toMatchObject({
-        tooltip: ["line"],
-      });
+      expect(await fetchStoredConfig(schem.key, "e1")).toMatchObject({ bends: [bend] });
     });
 
     it("should throw when the element is not in the schematic", async () => {

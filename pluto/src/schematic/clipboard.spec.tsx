@@ -557,7 +557,7 @@ describe("schematic clipboard", () => {
             version: 1,
             nodes: [{ key: "old", position: { x: 0, y: 0 } }],
             edges: [],
-            configs: { old: { variant: "value" } },
+            configs: { old: { variant: "readout" } },
             anchor: { x: 0, y: 0 },
           }),
         }),

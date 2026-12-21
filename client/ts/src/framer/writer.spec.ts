@@ -27,7 +27,12 @@ import { describe, expect, it, test, vi } from "vitest";
 
 import { channel } from "@/channel";
 import { framer } from "@/framer";
-import { NotFoundError, UnauthorizedError, ValidationError } from "@/index";
+import {
+  NotFoundError,
+  SamplesDroppedError,
+  UnauthorizedError,
+  ValidationError,
+} from "@/index";
 import {
   createTestClient,
   newIndexedPair,
@@ -51,6 +56,66 @@ const writeAndCommit = async (
 };
 
 describe("Writer", () => {
+  describe("dropped samples", () => {
+    test("should throw a SamplesDroppedError on close when nothing stamps the index", async () => {
+      const [, data] = await newIndexedPair(client);
+      const writer = await client.openWriter({
+        start: TimeStamp.seconds(1),
+        channels: [data.key],
+      });
+      await writer.write(data.key, randomSeries(40, data.dataType));
+      await writer.commit();
+      const close = writer.close();
+      await expect(close).rejects.toThrow(SamplesDroppedError);
+      await expect(close).rejects.toSatisfy((e) => ValidationError.matches(e));
+      await expect(close).rejects.toThrow(
+        `channel "${data.name}": count 40: dropped samples`,
+      );
+      const fr = await client.read(TimeRange.MAX, data.key);
+      expect(fr.length).toEqual(0);
+    });
+
+    test("should store each sample of each key written before its stamp at its own time", async () => {
+      const [index, data] = await newIndexedPair(client);
+      const text = await client.channels.create({
+        name: `${data.name}_text`,
+        dataType: DataType.STRING,
+        index: index.key,
+      });
+      const values = Array.from({ length: 10 }, (_, i) => i);
+      const texts = values.map((v) => `s${v}`);
+      const dataWriter = await client.openWriter({
+        start: TimeStamp.seconds(1),
+        channels: [data.key, text.key],
+      });
+      await dataWriter.write({
+        [data.key]: new Series({ data: values, dataType: data.dataType }),
+        [text.key]: new Series({ data: texts, dataType: DataType.STRING }),
+      });
+      {
+        await using indexWriter = await client.openWriter({
+          start: TimeStamp.seconds(1),
+          channels: [index.key],
+        });
+        await indexWriter.write(index.key, secondsLinspace(1, values.length));
+        await indexWriter.commit();
+      }
+      await dataWriter.commit();
+      await dataWriter.close();
+      for (const v of values) {
+        const start = TimeStamp.seconds(1 + v);
+        const fr = await client.read(new TimeRange(start, start.add(TimeSpan.SECOND)), [
+          data.key,
+          text.key,
+        ]);
+        expect(fr.get(data.key).series.flatMap((s) => Array.from(s))).toEqual([v]);
+        expect(fr.get(text.key).series.flatMap((s) => Array.from(s))).toEqual([
+          `s${v}`,
+        ]);
+      }
+    });
+  });
+
   describe("dispose", () => {
     test("should close the writer once at the end of an await using block", async () => {
       const channels = await newIndexedPair(client);
