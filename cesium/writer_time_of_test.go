@@ -950,6 +950,23 @@ var _ = Describe("Writers timed by a source", func() {
 		}, SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("groups.0.time_of")),
+			MatchError(ContainSubstring("the source of a group is a clock")),
+		)),
+		Entry("that is a clock with no sample", func() cesium.Group {
+			clock := GenerateChannelKey()
+			db.SetRecordedClocks([]cesium.ChannelKey{idx, clock})
+			return cesium.Group{TimeOf: clock, Keys: []cesium.ChannelKey{a}}
+		}, SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("groups.0.time_of")),
+			MatchError(ContainSubstring("the source of a group is a clock")),
+		)),
+		Entry("that stores its own stamps", func() cesium.Group {
+			db.SetRecordedClocks(nil)
+			return cesium.Group{TimeOf: idx, Keys: []cesium.ChannelKey{a}}
+		}, SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("groups.0.time_of")),
 			MatchError(ContainSubstring("the source of a group times itself")),
 		)),
 		Entry("that holds no sample", func() cesium.Group {

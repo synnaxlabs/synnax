@@ -12,6 +12,7 @@ package cesium
 import (
 	"sync"
 
+	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/telem"
@@ -77,7 +78,7 @@ func (db *DB) readsAt(key ChannelKey) (*unary.Reads, ChannelKey, error) {
 	if e.reads.m == nil {
 		e.reads.m = make(map[ChannelKey]*unary.Reads)
 	}
-	r := unary.NewReads(e.Instrumentation, Channel{
+	r := unary.NewReads(e.Instrumentation, channel.Channel{
 		Key:      key,
 		DataType: telem.DataTypeCode(seg.DataType).DataType(),
 		IsIndex:  seg.Clock == key,

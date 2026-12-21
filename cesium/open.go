@@ -277,7 +277,7 @@ func (db *DB) finishDrops(dirs set.Set[ChannelKey]) {
 
 func (db *DB) openUnary(
 	ctx context.Context,
-	ch Channel,
+	ch channel.Channel,
 	fs fs.FS,
 ) (err error) {
 	u, err := unary.Open(ctx, unary.Config{
@@ -398,7 +398,7 @@ func (db *DB) loadChannel(ctx context.Context, key ChannelKey, asIndex bool) err
 // asIndex must be an index.
 func (db *DB) openChannel(
 	ctx context.Context,
-	ch Channel,
+	ch channel.Channel,
 	fs fs.FS,
 	asIndex bool,
 ) error {
