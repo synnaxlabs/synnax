@@ -19,7 +19,7 @@ import { StringValue } from "@/vis/stringValue";
 
 /**
  * Text draws the latest sample of a string, JSON, or bytes channel in the middle of the
- * box, on the canvas. Text wider than the box starts at the left and fades at the right.
+ * box, on the canvas. Text wider than the box starts at the left and fades out.
  */
 export const Text = ({ position, ...rest }: KindProps): ReactElement => {
   const {
@@ -51,7 +51,7 @@ export const Text = ({ position, ...rest }: KindProps): ReactElement => {
     <Frame
       {...rest}
       stale={stale}
-      width={inlineSize}
+      width={inlineSize ?? Primitive.DEFAULT_WIDTH}
       strokeColor={resolve(strokeColor)}
       fillColor={resolve(fillColor)}
       contentRef={ref}

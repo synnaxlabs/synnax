@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, TimeSpan, xy } from "@synnaxlabs/x";
+import { box, color, notation, TimeSpan, xy } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { telemTest } from "@/telem/aether/testutil";
@@ -425,6 +425,165 @@ describe("value/aether/Value", () => {
       recorder.clear();
       draw();
       expect(fillStyles(recorder)).toContain(color.hex(high));
+    });
+  });
+
+  describe("group", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    const EDGE = Math.ceil(GLYPH_WIDTH + BASE);
+
+    // Shows a number the way a readout does, and returns where each text draws.
+    const show = (
+      initial: number,
+      group: Record<string, unknown> = { width: 200 },
+      {
+        notation: n = "standard",
+        precision = 2,
+      }: { notation?: notation.Notation; precision?: number } = {},
+    ) => {
+      const text = (v: number): string => notation.stringifyNumber(v, precision, n);
+      const sample = telemTest.source<number>(initial);
+      const s = setup({
+        value: text(initial),
+        state: {
+          notation: n,
+          precision,
+          group: { ...group, sample: telemTest.numberSourceSpec(sample) },
+        },
+      });
+      const frame = () => {
+        s.recorder.clear();
+        s.draw();
+        const texts = fillTexts(s.recorder);
+        const shown = texts.at(-1) ?? "";
+        const x = fillTextAt(s.recorder, shown)?.x ?? NaN;
+        const point = x + shown.search(/[.\u1d07]|$/) * GLYPH_WIDTH;
+        return { texts, shown, x, point, state: s.component.state };
+      };
+      const set = (v: number) => {
+        sample.setValue(v);
+        s.source.setValue(text(v));
+        return frame();
+      };
+      return { frame, set };
+    };
+
+    it("should draw the number in the middle of its host", () => {
+      const { x, state } = show(1.5).frame();
+      expect(x).toBe((200 - 4 * GLYPH_WIDTH) / 2);
+      expect(state.width).toBe(200);
+      expect(state.groupWidth).toBe(200);
+    });
+
+    it("should center the number and its units as one", () => {
+      const units = 3 * GLYPH_WIDTH + BASE;
+      const { x, state } = show(1.5, { width: 200, units: "psi" }).frame();
+      expect(x).toBe((200 - 4 * GLYPH_WIDTH - units) / 2);
+      expect(state.width).toBe(Math.ceil(x + 4 * GLYPH_WIDTH));
+      expect(state.groupWidth).toBe(200);
+    });
+
+    it("should leave the negative sign out of the centering", () => {
+      const plain = show(1.5).frame();
+      const { texts, x } = show(-1.5).frame();
+      expect(texts).toEqual(["-", "1.50"]);
+      expect(x).toBe(plain.x);
+    });
+
+    it("should hold the decimal point still as the number gets shorter", () => {
+      const { frame, set } = show(100);
+      const { point } = frame();
+      expect(set(99.99).point).toBe(point);
+      expect(set(1).point).toBe(point);
+      expect(set(-10).point).toBe(point);
+    });
+
+    it("should center again ten seconds after the last longer number", () => {
+      const { frame, set } = show(100);
+      const { point } = frame();
+      vi.advanceTimersByTime(9_900);
+      expect(set(1.5).point).toBe(point);
+      vi.advanceTimersByTime(200);
+      expect(set(1.5).x).toBe(show(1.5).frame().x);
+    });
+
+    it("should hold the number still as its exponent gets shorter", () => {
+      const { frame, set } = show(0.997, undefined, { notation: "scientific" });
+      const { x, shown } = frame();
+      expect(shown).toBe("9.97\u1d07-1");
+      const next = set(1);
+      expect(next.shown).toBe("1.00\u1d070");
+      expect(next.x).toBe(x);
+    });
+
+    it("should center the placeholder", () => {
+      const { recorder, draw } = setup({
+        value: "",
+        state: { placeholder: "--", group: { width: 200 } },
+      });
+      recorder.clear();
+      draw();
+      expect(fillTextAt(recorder, "--")?.x).toBe(100 - GLYPH_WIDTH);
+    });
+
+    describe("a set width", () => {
+      // Holds five characters.
+      const group = { width: 5 * GLYPH_WIDTH + 2 * EDGE };
+
+      it("should drop the decimals that do not fit", () => {
+        const { frame, set } = show(12.34, group);
+        expect(frame().shown).toBe("12.34");
+        expect(set(123.45).shown).toBe("123.5");
+        const { shown, state } = set(12345.6);
+        expect(shown).toBe("12346");
+        expect(state.groupWidth).toBe(group.width);
+      });
+
+      it("should round the sample, not the text it replaces", () => {
+        // At two decimals the sample shows as 100.25, which rounds to 100.3.
+        expect(show(100.249, group).frame().shown).toBe("100.2");
+      });
+
+      it("should drop the sign of a number that rounds to zero", () => {
+        const narrow = { width: GLYPH_WIDTH + 2 * EDGE };
+        expect(show(-0.04, narrow).frame().texts).toEqual(["0"]);
+      });
+
+      it("should bring the decimals back ten seconds after the long number", () => {
+        const { frame, set } = show(12345.6, group);
+        expect(frame().shown).toBe("12346");
+        expect(set(12.34).shown).toBe("12");
+        vi.advanceTimersByTime(10_100);
+        expect(set(12.34).shown).toBe("12.34");
+      });
+
+      it("should widen its host for whole digits that do not fit", () => {
+        const { shown, state } = show(1234567.8, group).frame();
+        expect(shown).toBe("1234568");
+        expect(state.groupWidth).toBe(7 * GLYPH_WIDTH + 2 * EDGE);
+      });
+    });
+
+    describe("no width", () => {
+      it.each<[notation.Notation, number, number]>([
+        ["standard", 2, 7],
+        ["standard", 0, 4],
+        ["scientific", 2, 8],
+        ["engineering", 1, 9],
+      ])("should fit the format %s with %d decimals", (n, precision, characters) => {
+        const { state } = show(1, {}, { notation: n, precision }).frame();
+        expect(state.groupWidth).toBe(characters * GLYPH_WIDTH + 2 * EDGE);
+      });
+
+      it("should keep the decimals of a longer number and widen its host", () => {
+        const { frame, set } = show(1, {});
+        const { groupWidth = NaN } = frame().state;
+        const { shown, state } = set(1234567.89);
+        expect(shown).toBe("1234567.89");
+        expect(state.groupWidth).toBe(groupWidth + 3 * GLYPH_WIDTH);
+      });
     });
   });
 

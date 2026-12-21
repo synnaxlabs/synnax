@@ -11,15 +11,52 @@
 
 .pluto-readout {
     display: flex;
-    flex-direction: row;
+    flex-direction: column;
     padding: 0;
     flex-grow: 0;
-    align-items: center;
+
+    /* The content and its units. */
+    & .pluto-readout__reading {
+        display: flex;
+        flex: 1 1 0;
+        align-items: center;
+        min-height: 0;
+
+        /* The radius inside the readout's 1px border. "inherit" here would restyle the
+           whole readout on each frame of the box's color transition. */
+        border-radius: calc(var(--pluto-border-radius) - 1px);
+        background: var(--pluto-readout-fill, transparent);
+    }
+
+    &.pluto-readout--stripped .pluto-readout__reading {
+        border-bottom-left-radius: 0;
+        border-bottom-right-radius: 0;
+    }
+
+    /* A 1.5rem track under a 1px line. */
+    & .pluto-readout__strip {
+        flex: none;
+        height: calc(1.5rem + 1px);
+        border-top: 1px solid var(--pluto-gray-l6);
+        border-radius: 0 0 calc(var(--pluto-border-radius) - 1px)
+            calc(var(--pluto-border-radius) - 1px);
+        overflow: hidden;
+    }
+
+    &.pluto--colored .pluto-readout__strip {
+        border-top-color: var(--pluto-symbol-display);
+    }
+
+    & .pluto-readout__state {
+        height: 100%;
+        background: var(--pluto-readout-state, transparent);
+    }
 
     & .pluto-readout__content {
         display: flex;
         flex-grow: 1;
         align-items: center;
+        justify-content: center;
 
         /* The canvas centers text in this box, so it fills the height of the readout. */
         align-self: stretch;
@@ -27,11 +64,6 @@
 
         /* Lets a preview fade its text instead of widening the box. */
         min-width: 0;
-
-        /* The radius inside the readout's 1px border. "inherit" here would restyle the
-           whole readout on each frame of the box's color transition. */
-        border-radius: calc(var(--pluto-border-radius) - 1px);
-        background: var(--pluto-readout-fill, transparent);
 
         /* A word shows in the gray of the canvas number unless it has its own color. */
         --pluto-text-color: var(--pluto-gray-l11);

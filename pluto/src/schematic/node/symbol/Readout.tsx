@@ -23,7 +23,6 @@ import { Value } from "@/vis/value";
 // The level that a new readout stores.
 const LEVEL: text.Level = "h4";
 // The width that a new readout stores, so a new number does not resize its box.
-const NUMBER_WIDTH = 70;
 
 interface NumberProps {
   /** The channel that the readout shows as a number when it has no name to show. */
@@ -55,6 +54,7 @@ const Number = ({
   precision,
   notation,
   layout,
+  units,
   ...rest
 }: Omit<InternalProps, "name">): ReactElement => {
   const x = useNodesStore(
@@ -65,18 +65,29 @@ const Number = ({
   );
   // The box is empty until the first measure, and a value draws nothing in it then.
   const { ref, box } = BasePrimitive.useCanvasBox<HTMLDivElement>({ x, y }, layout);
-  const { width } = Value.use({
+  const { width, groupWidth } = Value.use({
     aetherKey: `${nodeKey}-readout`,
     level: LEVEL,
     box,
-    // A number takes the place of a name, which shows in the middle.
-    location: names == null ? undefined : location.CENTER,
+    // A number with no names has units beside it. Another takes the place of a name.
+    group: names == null ? { width: Primitive.DEFAULT_WIDTH, units } : undefined,
+    location: location.CENTER,
     telem: Value.stringSource({ channel, precision, notation }),
-    minWidth: names == null ? NUMBER_WIDTH : 0,
+    precision,
+    notation,
+    minWidth: 0,
     placeholder: Primitive.PLACEHOLDER,
   });
   return (
-    <Primitive.Box {...rest} ref={ref} level={LEVEL} width={width} names={names} />
+    <Primitive.Box
+      {...rest}
+      ref={ref}
+      level={LEVEL}
+      width={width}
+      minWidth={groupWidth}
+      units={units}
+      names={names}
+    />
   );
 };
 

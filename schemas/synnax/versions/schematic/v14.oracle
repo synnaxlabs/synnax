@@ -667,12 +667,14 @@ NodeConfig union on variant extends v13.NodeConfig {
         }
         fill_color   color.Ref?       {
             @doc value """
-                is the fill behind the content where no redline band paints, a named
-                color or a fixed color. Absent paints no fill.
+                is the fill behind the content, a named color or a fixed color. Absent
+                paints no fill.
             """
         }
         redline      color.Scale = {} {
-            @doc value "is the threshold band mapping applied to the background."
+            @doc value """
+                holds the threshold bands of a number, which a strip under it shows.
+            """
         }
         units        string = "" {
             @doc value "is the unit suffix displayed after a number."

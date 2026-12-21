@@ -12,16 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Component } from "@synnaxlabs/lyra/component";
 import { computed, renderThemed, resolve, treatment } from "@synnaxlabs/lyra/styletest";
 import { theme } from "@synnaxlabs/lyra/theme";
-import {
-  type border,
-  box,
-  color,
-  id,
-  type location,
-  scale,
-  type text,
-  uuid,
-} from "@synnaxlabs/x";
+import { box, color, id, type location, scale, type text, uuid } from "@synnaxlabs/x";
 import { ReactFlow } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -32,6 +23,7 @@ import { Primitive } from "@/schematic/node/common/primitive";
 import { Readout } from "@/schematic/node/general/readout";
 import { createChannelTelem } from "@/schematic/node/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
+import { bandStrip } from "@/vis/bandStrip/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
 import { stringValue } from "@/vis/stringValue/aether";
@@ -77,11 +69,6 @@ interface Data {
   texts?: Record<number, string>;
 }
 
-interface Fill {
-  region: box.Box;
-  radius?: border.CrudeRadius;
-}
-
 // setup renders a readout in a diagram. number and text return what the worker draws on
 // the canvas, and name returns what the page shows.
 const setup = async (initial: Config, { values, texts }: Data = {}) => {
@@ -90,7 +77,6 @@ const setup = async (initial: Config, { values, texts }: Data = {}) => {
   let fontHeight = (): number | undefined => undefined;
   let drawn = (): box.Box | undefined => undefined;
   let region = box.ZERO;
-  let fill = (): Fill | null | undefined => undefined;
   let text = (): string | undefined => undefined;
   let textColor = (): color.Crude | undefined => undefined;
   let textWidth = (): number | undefined => undefined;
@@ -101,7 +87,6 @@ const setup = async (initial: Config, { values, texts }: Data = {}) => {
       numberColor = () => this.layout(LAYOUT)?.color;
       fontHeight = () => this.layout(LAYOUT)?.fontHeight;
       drawn = () => this.layout(LAYOUT)?.box;
-      fill = () => this.layout(LAYOUT)?.background;
       region = this.state.box;
     }
     override afterDelete(): void {
@@ -126,6 +111,7 @@ const setup = async (initial: Config, { values, texts }: Data = {}) => {
     client,
     additionalRegistry: {
       ...stateIndicator.REGISTRY,
+      ...bandStrip.REGISTRY,
       [value.Value.TYPE]: NumberProbe,
       [stringValue.StringValue.TYPE]: TextProbe,
     },
@@ -172,12 +158,14 @@ const setup = async (initial: Config, { values, texts }: Data = {}) => {
     return el;
   };
   const content = (): HTMLElement => find(".pluto-readout__content");
+  const reading = (): HTMLElement => find(".pluto-readout__reading");
   await vi.waitFor(content);
   const onPage = (b: box.Box): box.Box =>
     box.translate(b, box.topLeft(box.construct(find(".react-flow__node"))));
   return {
     find,
     content,
+    reading,
     sources,
     textSources,
     update: async (config: Config) => await rerender(<Diagram config={config} />),
@@ -189,12 +177,6 @@ const setup = async (initial: Config, { values, texts }: Data = {}) => {
     // corner of the node.
     drawn: () => onPage(drawn() ?? box.ZERO),
     region: () => onPage(region),
-    // fill returns where the number paints its fill on the page, and its corners.
-    fill: (): Fill => {
-      const f = fill();
-      if (f == null) throw new Error("expected a fill");
-      return { region: onPage(f.region), radius: f.radius };
-    },
     text: () => text(),
     textColor: () => textColor(),
     textWidth: () => textWidth(),
@@ -252,30 +234,85 @@ describe("Readout", () => {
       expect(getComputedStyle(units).borderLeftWidth).toBe("0px");
     });
 
-    // The fill covers the content as the fill of text does, and meets the units with
-    // square corners.
-    it.each(["", "psi"])("should fill its content with units %j", async (units) => {
+    it("should fill the box behind the number and its units", async () => {
       const channel = await createChannel();
       const fillColor = { type: "fixed" as const, value: color.construct("#0000ff") };
       const s = await setup(
-        { channel, fillColor, units },
+        { channel, fillColor, units: "psi" },
         { values: { [channel]: 1 } },
       );
       await expectShown(s, { number: "1.00" });
-      const inner = parseFloat(getComputedStyle(s.content()).borderTopLeftRadius);
-      expect(inner).toBeGreaterThan(0);
-      const radius =
-        units === ""
-          ? inner
-          : { topLeft: inner, topRight: 0, bottomRight: 0, bottomLeft: inner };
+      expect(getComputedStyle(s.reading()).backgroundColor).toBe("rgb(0, 0, 255)");
+      expect(s.reading().contains(s.find(".pluto-readout__units"))).toBe(true);
+    });
+
+    it("should draw the number in the middle of the box", async () => {
+      const channel = await createChannel();
+      const s = await setup({ channel }, { values: { [channel]: 1 } });
+      await expectShown(s, { number: "1.00" });
+      await vi.waitFor(() =>
+        expect(box.center(s.drawn()).x).toBeCloseTo(
+          box.center(box.construct(s.reading())).x,
+          0,
+        ),
+      );
+    });
+
+    it("should show the units after the number", async () => {
+      const channel = await createChannel();
+      const s = await setup({ channel, units: "psi" }, { values: { [channel]: 1 } });
+      await expectShown(s, { number: "1.00" });
       await vi.waitFor(() => {
-        const { region, radius: drawn } = s.fill();
-        const content = box.construct(s.content());
-        expect(box.left(region)).toBeCloseTo(box.left(content), 1);
-        expect(box.top(region)).toBeCloseTo(box.top(content), 1);
-        expect(box.width(region)).toBeCloseTo(box.width(content), 1);
-        expect(box.height(region)).toBeCloseTo(box.height(content), 1);
-        expect(drawn).toEqual(radius);
+        const units = box.construct(s.find(".pluto-readout__units .lyra-text"));
+        const gap = box.left(units) - box.right(s.drawn());
+        // The box of the drawn number can hold one more pixel than its glyphs.
+        expect(gap).toBeGreaterThanOrEqual(THEME.sizes.base - 1);
+        expect(gap).toBeLessThan(THEME.sizes.base + 2);
+      });
+    });
+
+    it("should hold four whole digits and the units with no width set", async () => {
+      const channel = await createChannel();
+      const s = await setup({ channel, units: "psi" }, { values: { [channel]: 1 } });
+      await expectShown(s, { number: "1.00" });
+      const width = s.reading().offsetWidth;
+      s.sources.get(channel)?.setValue(-9999.99);
+      await expectShown(s, { number: "9999.99" });
+      expect(s.reading().offsetWidth).toBe(width);
+      s.sources.get(channel)?.setValue(1234567.89);
+      await expectShown(s, { number: "1234567.89" });
+      await expect.poll(() => s.reading().offsetWidth).toBeGreaterThan(width);
+    });
+
+    it("should hold a width that is set and drop the decimals that do not fit", async () => {
+      const channel = await createChannel();
+      const s = await setup(
+        { channel, units: "psi", inlineSize: 120 },
+        { values: { [channel]: 1 } },
+      );
+      await expectShown(s, { number: "1.00" });
+      expect(s.reading().offsetWidth).toBe(120);
+      s.sources.get(channel)?.setValue(1234567.89);
+      await expectShown(s, { number: "1234568" });
+      expect(s.reading().offsetWidth).toBe(120);
+    });
+
+    it("should show its redlines in a strip as wide as the box", async () => {
+      const channel = await createChannel();
+      const s = await setup({ channel, units: "psi" }, { values: { [channel]: 1 } });
+      await expectShown(s, { number: "1.00" });
+      const readout = (): HTMLElement => s.find(".pluto-readout");
+      const plain = readout().offsetHeight;
+      const reading = s.reading().offsetHeight;
+      expect(readout().querySelector(".pluto-readout__strip")).toBeNull();
+      const red = color.construct("#ff0000");
+      const bands = [{ key: "a", threshold: 5, color: red, flashing: false }];
+      await s.update({ channel, units: "psi", redline: { bands, smooth: false } });
+      await vi.waitFor(() => {
+        const strip = s.find(".pluto-band-strip");
+        expect(strip.offsetWidth).toBe(s.reading().offsetWidth);
+        expect(readout().offsetHeight).toBe(plain + strip.offsetHeight + 1);
+        expect(s.reading().offsetHeight).toBe(reading);
       });
     });
 
@@ -362,7 +399,7 @@ describe("Readout", () => {
       const fillColor = { type: "fixed" as const, value: color.construct("#0000ff") };
       const s = await setup({ channel, fillColor }, { texts: { [channel]: "ready" } });
       await expectShown(s, { text: "ready" });
-      expect(getComputedStyle(s.content()).backgroundColor).toBe("rgb(0, 0, 255)");
+      expect(getComputedStyle(s.reading()).backgroundColor).toBe("rgb(0, 0, 255)");
     });
 
     it("should leave an enumeration and the units that it stores out", async () => {
@@ -545,7 +582,7 @@ describe("Readout", () => {
       await expect.poll(() => s.width()).toBeGreaterThan(width);
     });
 
-    it("should take the color of the entry over its stroke and its fill", async () => {
+    it("should show the color of the entry in a strip and keep its stroke and fill", async () => {
       const s = await named(1, {
         strokeColor: { type: "fixed", value: GREEN },
         fillColor: { type: "fixed", value: BLUE },
@@ -553,11 +590,20 @@ describe("Readout", () => {
       await expectShown(s, { name: "Open" });
       const stroke = (): string =>
         s.find(".pluto-readout").style.getPropertyValue(Primitive.SYMBOL_COLOR);
-      const fill = (): string => getComputedStyle(s.content()).backgroundColor;
-      expect(stroke()).toBe(color.rgbaString(ORANGE));
-      expect(fill()).toBe("rgba(0, 0, 0, 0)");
+      const fill = (): string => getComputedStyle(s.reading()).backgroundColor;
+      const strip = (): HTMLElement => s.find(".pluto-readout__strip");
+      const state = (): HTMLElement => s.find(".pluto-readout__state");
+      const stateColor = (): string => getComputedStyle(state()).backgroundColor;
+      expect(color.construct(stateColor())).toEqual(ORANGE);
+      expect(state().offsetWidth).toBe(strip().clientWidth);
+      expect(state().offsetHeight).toBe(strip().clientHeight);
+      expect(stroke()).toBe(color.rgbaString(GREEN));
+      expect(fill()).toBe("rgb(0, 0, 255)");
+      const height = s.find(".pluto-readout").offsetHeight;
       setReading(s, 0);
       await expectShown(s, { name: "Closed" });
+      expect(stateColor()).toBe("rgba(0, 0, 0, 0)");
+      expect(s.find(".pluto-readout").offsetHeight).toBe(height);
       expect(stroke()).toBe(color.rgbaString(GREEN));
       expect(fill()).toBe("rgb(0, 0, 255)");
     });

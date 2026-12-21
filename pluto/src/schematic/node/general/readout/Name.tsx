@@ -99,10 +99,15 @@ export const Name = ({
       {...rest}
       stale={stale}
       unknown={ready && entry == null && primitive.isNonZero(channel)}
-      width={inlineSize}
+      minWidth={inlineSize ?? Primitive.DEFAULT_WIDTH}
       names={options.states.map(Options.optionName)}
-      strokeColor={entry?.color ?? resolve(strokeColor)}
-      fillColor={entry?.color == null ? resolve(fillColor) : undefined}
+      strokeColor={resolve(strokeColor)}
+      fillColor={resolve(fillColor)}
+      strip={
+        options.states.some((s) => s.color != null) ? (
+          <Primitive.StateStrip value={entry?.color} />
+        ) : undefined
+      }
     >
       {entry != null && (
         <Text.Text level={level} variant="numeric" color={color}>

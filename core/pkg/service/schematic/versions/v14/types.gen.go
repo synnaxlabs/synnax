@@ -1753,10 +1753,10 @@ type ReadoutNodeConfig struct {
 	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
 	// TextColor is the color of the displayed content, a named color or a fixed color.
 	TextColor *servicecolor.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
-	// FillColor is the fill behind the content where no redline band paints, a named
-	// color or a fixed color. Absent paints no fill.
+	// FillColor is the fill behind the content, a named color or a fixed color. Absent
+	// paints no fill.
 	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
-	// Redline is the threshold band mapping applied to the background.
+	// Redline holds the threshold bands of a number, which a strip under it shows.
 	Redline xcolor.Scale `json:"redline" msgpack:"redline"`
 	// Units is the unit suffix displayed after a number.
 	Units string `json:"units" msgpack:"units"`

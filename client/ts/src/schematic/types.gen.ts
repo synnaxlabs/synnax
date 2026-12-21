@@ -860,11 +860,11 @@ const readoutNodeConfigZSchema = labeledConfigZ
      */
     textColor: zod.nullToUndefined(color.refZ),
     /**
-     * fillColor is the fill behind the content where no redline band paints, a named
-     * color or a fixed color. Absent paints no fill.
+     * fillColor is the fill behind the content, a named color or a fixed color. Absent
+     * paints no fill.
      */
     fillColor: zod.nullToUndefined(color.refZ),
-    /** redline is the threshold band mapping applied to the background. */
+    /** redline holds the threshold bands of a number, which a strip under it shows. */
     redline: xcolor.scaleZ.prefault({}),
     /** units is the unit suffix displayed after a number. */
     units: z.string().default(""),
