@@ -50,10 +50,13 @@ setpoint_cmd = client.channels.create(
     retrieve_if_name_exists=True,
 )
 
-# Create an ICD whose message holds the request body: a number at /value
+# Create an ICD whose message is the request: a PUT to /api/v1/setpoint whose body
+# holds a number at /value
 value = sy.icd.FloatJSONField(name="value", pointer="/value")
 message = sy.icd.Message(
-    name="PUT /api/v1/setpoint", payload=sy.icd.JSONPayload(fields=[value])
+    name="PUT /api/v1/setpoint",
+    payload=sy.icd.JSONPayload(fields=[value]),
+    http=sy.icd.HTTPRequest(method="PUT", path="/api/v1/setpoint"),
 )
 ic = client.icds.create(name="HTTP Server", messages=[message])
 
@@ -63,8 +66,6 @@ tsk = http.WriteTask(
     device=srv.key,
     endpoints=[
         http.WriteEndpoint(
-            method="PUT",
-            path="/api/v1/setpoint",
             icd=ic.key,
             message=sy.icd.WriteMessage(
                 message=message.key,

@@ -129,10 +129,52 @@ server.health_check = sy.http.server.HealthCheck(
 )
 ```
 
+## Read task requests
+
+Each read endpoint sends a request message of an ICD and reads the response as a reply
+message of the same ICD. The `http` part of the request message holds the method, the
+path, and the parameters. The request message names its replies in `replies`. A GET
+request has no body, so its payload is a text payload with no fields:
+
+```python
+request = sy.icd.Message(
+    name="GET /api/v1/data",
+    payload=sy.icd.TextPayload(),
+    http=sy.icd.HTTPRequest(method="GET", path="/api/v1/data"),
+    replies=[data.key],
+)
+```
+
+### Parameters
+
+A parameter is a header, a query parameter, or a path parameter. The ICD holds its name,
+and the endpoint gives its value with a value binding. A parameter with a default sends
+the default when the endpoint gives no value. A path parameter fills the `{name}` part
+of the path:
+
+```python
+unit = sy.icd.HTTPParameter(name="unit", location="path")
+scale = sy.icd.HTTPParameter(name="scale", location="query", default="1")
+request = sy.icd.Message(
+    name="GET /units/{unit}",
+    payload=sy.icd.TextPayload(),
+    http=sy.icd.HTTPRequest(path="/units/{unit}", parameters=[unit, scale]),
+    replies=[data.key],
+)
+endpoint_request = sy.icd.WriteMessage(
+    message=request.key,
+    bindings=[
+        sy.icd.ValueWriteBinding(
+            field=unit.key, value=sy.icd.StringWriteValue(value="7")
+        ),
+    ],
+)
+```
+
 ## Read task fields
 
-The task reads each response as a message of an ICD. Each field of the message names a
-value in the response, and the task binds each field to a channel.
+The task reads each response as a reply message. Each field of the message names a value
+in the response, and the task binds each field to a channel.
 
 ### JSON pointers
 
@@ -143,12 +185,19 @@ extract values from the response body:
 temperature = sy.icd.FloatJSONField(name="temperature", pointer="/temperature")
 sensor = sy.icd.FloatJSONField(name="sensor_0", pointer="/sensors/sensor_0")
 data = sy.icd.Message(
-    name="Data", payload=sy.icd.JSONPayload(fields=[temperature, sensor])
+    name="GET /api/v1/data response",
+    payload=sy.icd.JSONPayload(fields=[temperature, sensor]),
 )
-server = client.icds.create(name="HTTP Server", messages=[data])
+request = sy.icd.Message(
+    name="GET /api/v1/data",
+    payload=sy.icd.TextPayload(),
+    http=sy.icd.HTTPRequest(path="/api/v1/data"),
+    replies=[data.key],
+)
+server = client.icds.create(name="HTTP Server", messages=[request, data])
 endpoint = sy.http.ReadEndpoint(
-    path="/api/v1/data",
     icd=server.key,
+    request=sy.icd.WriteMessage(message=request.key),
     messages=[
         sy.icd.ReadMessage(
             message=data.key,
@@ -212,8 +261,10 @@ status = sy.icd.UnsignedJSONField(
 
 ## Write task messages
 
-Each write endpoint sends a message of an ICD. A binding fills each field of the message
-from a command channel or a fixed value. A field with no binding sends its default.
+Each write endpoint sends a message of an ICD as the body of its request. The `http`
+part of the message holds the method, the path, and the parameters. A binding fills each
+field and parameter of the message from a command channel or a fixed value. A field with
+no binding sends its default. A parameter takes only a fixed string value.
 
 ```python
 value = sy.icd.FloatJSONField(name="value", pointer="/value")
@@ -221,12 +272,11 @@ source = sy.icd.StringJSONField(name="source", pointer="/source")
 message = sy.icd.Message(
     name="PUT /api/v1/setpoint",
     payload=sy.icd.JSONPayload(fields=[value, source]),
+    http=sy.icd.HTTPRequest(method="PUT", path="/api/v1/setpoint"),
 )
 ic = client.icds.create(name="HTTP Server", messages=[message])
 
 sy.http.WriteEndpoint(
-    method="PUT",
-    path="/api/v1/setpoint",
     icd=ic.key,
     message=sy.icd.WriteMessage(
         message=message.key,
@@ -259,7 +309,7 @@ sy.http.WriteEndpoint(
 ### "Task configuration failed"
 
 - Ensure the server was connected successfully first
-- Verify the endpoint paths are correct
+- Verify the paths of the request messages are correct
 - Check that JSON Pointers match the response structure
 - Ensure channel data types are compatible
 

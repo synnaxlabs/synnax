@@ -66,17 +66,25 @@ humidity = client.channels.create(
     retrieve_if_name_exists=True,
 )
 
-# The ICD describes the response. The read task binds its fields to channels.
+# The ICD holds the request and its reply. The request is a GET with no body, and the
+# reply is the JSON document that the server answers with. The read task sends the
+# request and binds the fields of the reply to channels.
 temperature_field = sy.icd.FloatJSONField(name="Temperature", pointer="/temperature")
 pressure_field = sy.icd.FloatJSONField(name="Pressure", pointer="/pressure")
 humidity_field = sy.icd.FloatJSONField(name="Humidity", pointer="/humidity")
 data = sy.icd.Message(
-    name="Data",
+    name="GET /api/v1/data response",
     payload=sy.icd.JSONPayload(
         fields=[temperature_field, pressure_field, humidity_field]
     ),
 )
-server = client.icds.create(name="HTTP Server", messages=[data])
+request = sy.icd.Message(
+    name="GET /api/v1/data",
+    payload=sy.icd.TextPayload(),
+    http=sy.icd.HTTPRequest(method="GET", path="/api/v1/data"),
+    replies=[data.key],
+)
+server = client.icds.create(name="HTTP Server", messages=[request, data])
 
 tsk = http.ReadTask(
     name="HTTP Py - Read Task",
@@ -84,9 +92,8 @@ tsk = http.ReadTask(
     rate=1,  # Poll at 1 Hz
     endpoints=[
         http.ReadEndpoint(
-            method="GET",
-            path="/api/v1/data",
             icd=server.key,
+            request=sy.icd.WriteMessage(message=request.key),
             messages=[
                 sy.icd.ReadMessage(
                     message=data.key,
