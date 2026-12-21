@@ -37,9 +37,9 @@ const (
 // timedTypes returns the data types of timedIdx and the two data channels it times.
 func timedTypes() map[cesium.ChannelKey]telem.DataType {
 	return testutil.Types(
-		cesium.Channel{Key: timedIdx, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: timedData, Index: timedIdx, DataType: telem.Int64T},
-		cesium.Channel{Key: timedOther, Index: timedIdx, DataType: telem.Float64T},
+		testutil.Channel{Key: timedIdx, IsIndex: true, DataType: telem.TimestampT},
+		testutil.Channel{Key: timedData, Index: timedIdx, DataType: telem.Int64T},
+		testutil.Channel{Key: timedOther, Index: timedIdx, DataType: telem.Float64T},
 	)
 }
 

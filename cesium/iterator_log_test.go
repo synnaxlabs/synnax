@@ -288,10 +288,10 @@ var _ = Describe("Reads on the pointer log", func() {
 		)
 		r.idx, r.data = GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{r.idx, r.data}
-		types := testutil.Types(cesium.Channel{
+		types := testutil.Types(testutil.Channel{
 			Key: r.idx, IsIndex: true, DataType: telem.TimestampT,
 		},
-			cesium.Channel{Key: r.data, Index: r.idx, DataType: telem.Int64T})
+			testutil.Channel{Key: r.data, Index: r.idx, DataType: telem.Int64T})
 		for _, start := range []telem.TimeStamp{10, 20} {
 			w := MustSucceed(r.db.OpenWriter(ctx, cesium.WriterConfig{
 				Types:    types,
@@ -374,10 +374,10 @@ var _ = Describe("Reads on the pointer log", func() {
 		fs := newReadGateFS(open)
 		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
 		keys := []cesium.ChannelKey{idx, data}
-		types := testutil.Types(cesium.Channel{
+		types := testutil.Types(testutil.Channel{
 			Key: idx, IsIndex: true, DataType: telem.TimestampT,
 		},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T})
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T})
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Types:    types,
 			Channels: keys,
@@ -411,10 +411,10 @@ var _ = Describe("Reads on the pointer log", func() {
 		db := mustOpenDBOnFS(ctx, rec, cesium.WithPointerLog())
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
-		types := testutil.Types(cesium.Channel{
+		types := testutil.Types(testutil.Channel{
 			Key: idx, IsIndex: true, DataType: telem.TimestampT,
 		},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T})
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T})
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Types:    types,
 			Channels: keys,
@@ -457,8 +457,8 @@ var _ = Describe("Reads on the pointer log", func() {
 		// A database holds at most 1024 segment files open. The index makes one more.
 		const limit = 1024
 		idx := GenerateChannelKey()
-		channels := make([]cesium.Channel, 1, 1+limit)
-		channels[0] = cesium.Channel{
+		channels := make([]testutil.Channel, 1, 1+limit)
+		channels[0] = testutil.Channel{
 			Key: idx, IsIndex: true, DataType: telem.TimestampT,
 		}
 		keys := make([]cesium.ChannelKey, 1, 1+limit)
@@ -467,7 +467,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		series[0] = telem.NewSeriesSecondsTSV(1)
 		for range limit {
 			k := GenerateChannelKey()
-			channels = append(channels, cesium.Channel{
+			channels = append(channels, testutil.Channel{
 				Key: k, Index: idx, DataType: telem.Int64T,
 			})
 			keys = append(keys, k)
@@ -497,10 +497,10 @@ var _ = Describe("Reads on the pointer log", func() {
 		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
-		types := testutil.Types(cesium.Channel{
+		types := testutil.Types(testutil.Channel{
 			Key: idx, IsIndex: true, DataType: telem.TimestampT,
 		},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T})
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T})
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Types:    types,
 			Channels: keys,
@@ -531,10 +531,10 @@ var _ = Describe("Reads on the pointer log", func() {
 		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
-		types := testutil.Types(cesium.Channel{
+		types := testutil.Types(testutil.Channel{
 			Key: idx, IsIndex: true, DataType: telem.TimestampT,
 		},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T})
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T})
 		for _, s := range []telem.TimeStamp{10, 20, 30} {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Types:    types,
@@ -573,8 +573,8 @@ var _ = Describe("Reads on the pointer log", func() {
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
 		types := testutil.Types(
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
 		)
 		write := func(seconds ...telem.TimeStamp) {
 			GinkgoHelper()
@@ -619,7 +619,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
-		channels := []cesium.Channel{
+		channels := []testutil.Channel{
 			{Key: idx, IsIndex: true, DataType: telem.TimestampT},
 			{Key: data, Index: idx, DataType: telem.StringT},
 		}
@@ -663,8 +663,8 @@ var _ = Describe("Reads on the pointer log", func() {
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
 		types := testutil.Types(
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.StringT},
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: data, Index: idx, DataType: telem.StringT},
 		)
 		value := func(s telem.TimeStamp) string {
 			n := int(s / telem.SecondTS)
@@ -736,8 +736,8 @@ var _ = Describe("Reads on the pointer log", func() {
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			keys := []cesium.ChannelKey{idx, data}
 			types := testutil.Types(
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
 			)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Types:    types,
@@ -783,7 +783,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		keys := make([]cesium.ChannelKey, 20)
 		for i := range keys {
 			keys[i] = GenerateChannelKey()
-			types := testutil.Types(cesium.Channel{
+			types := testutil.Types(testutil.Channel{
 				Key: keys[i], IsIndex: true, DataType: telem.TimestampT,
 			})
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -827,7 +827,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
 		idx := GenerateChannelKey()
 		types := testutil.Types(
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
 		)
 		keys := make([]cesium.ChannelKey, 64)
 		series := make([]telem.Series, len(keys)+1)
@@ -872,10 +872,10 @@ var _ = Describe("Reads on the pointer log", func() {
 		idx, other := GenerateChannelKey(), GenerateChannelKey()
 		a, b := GenerateChannelKey(), GenerateChannelKey()
 		types := testutil.Types(
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: other, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: a, Index: idx, DataType: telem.Int64T},
-			cesium.Channel{Key: b, Index: other, DataType: telem.Int64T},
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: other, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: a, Index: idx, DataType: telem.Int64T},
+			testutil.Channel{Key: b, Index: other, DataType: telem.Int64T},
 		)
 		write := func(clock, key cesium.ChannelKey, values ...int64) {
 			GinkgoHelper()
@@ -928,8 +928,12 @@ var _ = Describe("Reads on the pointer log", func() {
 			clocks[i], data[i] = GenerateChannelKey(), GenerateChannelKey()
 			keys := []cesium.ChannelKey{clocks[i], data[i]}
 			types := testutil.Types(
-				cesium.Channel{Key: keys[0], IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: keys[1], Index: keys[0], DataType: telem.Int64T},
+				testutil.Channel{
+					Key:      keys[0],
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				testutil.Channel{Key: keys[1], Index: keys[0], DataType: telem.Int64T},
 			)
 			start := telem.TimeStamp(10 + 2*i)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -1039,10 +1043,10 @@ var _ = Describe("Reads on the pointer log", func() {
 		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
-		types := testutil.Types(cesium.Channel{
+		types := testutil.Types(testutil.Channel{
 			Key: idx, IsIndex: true, DataType: telem.TimestampT,
 		},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T})
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T})
 		for _, start := range []telem.TimeStamp{10 * telem.SecondTS, 20 * telem.SecondTS} {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Types:    types,
