@@ -37,15 +37,6 @@ from x import (
 )
 from x.filter import shorthand
 
-GLOW_OFF: Literal["off"] = "off"
-
-GLOW_FLOWING: Literal["flowing"] = "flowing"
-
-GLOW_CHANGING: Literal["changing"] = "changing"
-
-
-Glow = Literal["off", "flowing", "changing"]
-
 FLEX_ALIGNMENT_START: Literal["start"] = "start"
 
 FLEX_ALIGNMENT_CENTER: Literal["center"] = "center"
@@ -188,21 +179,24 @@ class LabelConfig(BaseModel):
     """Is the text label configuration shared by schematic symbols.
 
     Attributes:
-        label: Is the text content of the label.
         level: Is the typography level of the label text.
         orientation: Is the placement of the label relative to the symbol.
         direction: Is the axis along which the label text flows.
         max_inline_size: Is the maximum inline size of the label in pixels before
             wrapping.
         align: Is the alignment of the label text within its box.
+        text: Is the text that the label draws in place of the node's name. Empty draws
+            the name.
+        hidden: Hides the label.
     """
 
-    label: str = ""
     level: text_.Level = "h5"
     orientation: spatial.Location = "top"
     direction: spatial.Direction = "x"
     max_inline_size: int = Field(default=150, ge=1, le=65535)
     align: FlexAlignment = "center"
+    text: str = ""
+    hidden: bool = False
 
 
 class ControlStateConfig(BaseModel):
@@ -223,6 +217,21 @@ class ControlStateConfig(BaseModel):
     chip_hidden: bool = False
     indicator_hidden: bool = False
     orientation: spatial.Location = "bottom"
+
+
+class ReadoutConfig(BaseModel):
+    """Is the configuration of the readout that shows a symbol's state, beside the
+    symbol. ReadoutNodeConfig is the readout that stands alone.
+
+    Attributes:
+        hidden: Hides the readout. Absent follows the symbol: the readout of a valve
+            state or a rate shows, and every other readout hides.
+        orientation: Is the side of the symbol that the readout sits on. Absent puts it
+            on the side away from the actuator.
+    """
+
+    hidden: bool | None = None
+    orientation: spatial.OuterLocation | None = None
 
 
 class Page(BaseModel):
@@ -281,7 +290,8 @@ class FormatConfig(BaseModel):
     """Is how a node shows a number.
 
     Attributes:
-        units: Is the unit suffix shown after the value. Absent shows none.
+        units: Is the unit suffix shown after the value. Absent shows none, or a percent
+            sign in the readout of a rate from 0 to 100.
         precision: Is the number of decimal places shown, from 0 to 17. Absent shows 2.
         notation: Is the notation of the value. Absent shows standard notation.
     """
@@ -493,13 +503,16 @@ class EdgeLabel(BaseModel):
     """Is the text written along an edge.
 
     Attributes:
-        text: Is the text of the label. Empty shows no label.
+        text: Is the text that the label draws in place of the edge's name. Empty draws
+            the name.
+        hidden: Hides the label.
         level: Is the typography level, and so the size, of the label text.
         positions: Are the copies of the label that a person placed. Empty places one
             copy automatically.
     """
 
     text: str = ""
+    hidden: bool = False
     level: text_.Level = "small"
     positions: list[EdgeLabelPosition] = Field(default_factory=list)
 
@@ -558,7 +571,6 @@ class SegmentedEdgeConfig(StalenessConfig):
             empty too.
         label: Is the text written along the edge.
         states: Binds the states of the line to channels.
-        glow: Sets when the line lights up.
     """
 
     stroke_color: color_.Ref | None = None
@@ -567,7 +579,6 @@ class SegmentedEdgeConfig(StalenessConfig):
     bends: list[spatial.XY] = Field(default_factory=list)
     label: EdgeLabel = Field(default_factory=lambda: EdgeLabel())
     states: list[StateBinding] = Field(default_factory=list)
-    glow: Glow = "changing"
 
 
 class BoxNodeConfig(LabeledConfig):
@@ -611,15 +622,11 @@ class GaugeNodeConfig(LabeledConfig, NumericTelemConfig, StalenessConfig):
     """Is the configuration for gauge symbols."""
 
     variant: Literal["gauge"] = "gauge"
-    position: spatial.XY = Field(default_factory=lambda: spatial.XY(x=0, y=0))
     stroke_color: color_.Ref | None = None
     bounds: spatial.Endpoints = Field(
         default_factory=lambda: spatial.Endpoints(lower=0, upper=100)
     )
     bar_width: int = Field(default=10, ge=1, le=65535)
-    location: spatial.LocationXY = Field(
-        default_factory=lambda: spatial.LocationXY(x="left", y="center")
-    )
     units: str = ""
     level: text_.Level = "h5"
 
@@ -698,7 +705,6 @@ class ScaleNodeConfig(LabeledConfig, ScaleIndicatorConfig):
 
     variant: Literal["scale"] = "scale"
     orientation: spatial.OuterLocation = "top"
-    position: spatial.XY = Field(default_factory=lambda: spatial.XY(x=0, y=0))
     dimensions: spatial.Dimensions = Field(
         default_factory=lambda: spatial.Dimensions(width=34, height=160)
     )
@@ -724,29 +730,6 @@ class SetpointNodeConfig(LabeledConfig, StalenessConfig):
     control: ControlStateConfig = Field(default_factory=lambda: ControlStateConfig())
 
 
-class StateIndicatorNodeConfig(LabeledConfig, StalenessConfig):
-    """Is the configuration for multi-state indicator symbols."""
-
-    variant: Literal["state_indicator"] = "state_indicator"
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    stroke_color: color_.Ref | None = None
-    enumeration: enumeration_.Key | None = None
-    inline_size: int = Field(default=100, ge=1, le=65535)
-    size: ComponentSize = "medium"
-
-
-class StringDisplayNodeConfig(LabeledConfig, StalenessConfig):
-    """Is the configuration for live string display symbols."""
-
-    variant: Literal["string_display"] = "string_display"
-    stroke_color: color_.Ref | None = None
-    text_color: color_.Ref | None = None
-    tooltip: list[str] = Field(default_factory=list)
-    inline_size: int = Field(default=100, ge=1, le=65535)
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    level: text_.Level = "h4"
-
-
 class TextBoxNodeConfig(LabeledConfig):
     """Is the configuration for text box annotation symbols."""
 
@@ -759,22 +742,20 @@ class TextBoxNodeConfig(LabeledConfig):
     value: str = ""
 
 
-class ValueNodeConfig(LabeledConfig, NumericTelemConfig, StalenessConfig):
-    """Is the configuration for live telemetry value symbols."""
+class ReadoutNodeConfig(LabeledConfig, NumericTelemConfig, StalenessConfig):
+    """Is the configuration for a symbol that shows a channel: a number, text, or the
+    name of an enumeration entry. ReadoutConfig is the readout of a symbol node.
+    """
 
-    variant: Literal["value"] = "value"
-    position: spatial.XY = Field(default_factory=lambda: spatial.XY(x=0, y=0))
+    variant: Literal["readout"] = "readout"
+    enumeration: enumeration_.Key | None = None
     stroke_color: color_.Ref | None = None
     text_color: color_.Ref | None = None
     fill_color: color_.Ref | None = None
-    tooltip: list[str] = Field(default_factory=list)
     redline: color__.Scale = Field(default_factory=lambda: color__.Scale())
     units: str = ""
     inline_size: int = Field(default=70, ge=1, le=65535)
     level: text_.Level = "h4"
-    location: spatial.LocationXY = Field(
-        default_factory=lambda: spatial.LocationXY(x="left", y="center")
-    )
 
 
 class CylinderNodeConfig(LabeledConfig, ScaledConfig):
@@ -810,7 +791,6 @@ class TankNodeConfig(LabeledConfig):
     level_hidden: bool = False
     caret_side: spatial.OuterLocation = "right"
     level: text_.Level = "small"
-    position: spatial.XY = Field(default_factory=lambda: spatial.XY(x=0, y=0))
     stroke_color: color_.Ref | None = None
     fill_color: color_.Ref | None = None
     dimensions: spatial.Dimensions = Field(
@@ -837,7 +817,6 @@ class GroupBoxNodeConfig(BaseModel):
 
     variant: Literal["group_box"] = "group_box"
     assembly: bool | None = None
-    name: str = ""
     wall: Wall | None = None
 
 
@@ -888,6 +867,7 @@ class SymbolNodeConfig(LabeledConfig, ScaledConfig, StalenessConfig):
     states: list[StateBinding] = Field(default_factory=list)
     commands: list[CommandBinding] = Field(default_factory=list)
     control: ControlStateConfig | None = None
+    readout: ReadoutConfig = Field(default_factory=lambda: ReadoutConfig())
     mirrored: bool = False
 
 
@@ -905,10 +885,8 @@ NodeConfig = Annotated[
     | SelectNodeConfig
     | ScaleNodeConfig
     | SetpointNodeConfig
-    | StateIndicatorNodeConfig
-    | StringDisplayNodeConfig
     | TextBoxNodeConfig
-    | ValueNodeConfig
+    | ReadoutNodeConfig
     | CylinderNodeConfig
     | TankNodeConfig
     | GroupBoxNodeConfig
@@ -1019,6 +997,8 @@ class Node(BaseModel):
             node is at the top level.
         locked: Is true when the node stays in place. A locked group box also holds its
             members in place.
+        name: Is the name of the node. Its label draws the name unless the label has its
+            own text.
     """
 
     key: str
@@ -1027,6 +1007,7 @@ class Node(BaseModel):
     config: NodeConfig
     parent: str | None = None
     locked: bool = False
+    name: str = ""
 
 
 class Edge(BaseModel):
@@ -1039,6 +1020,8 @@ class Edge(BaseModel):
         z_index: Is the stacking rank of the edge among the other edges. Where two edges
             cross, the edge of higher rank passes over. Between edges of equal rank, the
             wider edge passes over, then the flatter one.
+        name: Is the name of the edge. Its label draws the name unless the label has its
+            own text.
         config: Is the style of the connection and the path it traces.
     """
 
@@ -1046,6 +1029,7 @@ class Edge(BaseModel):
     source: Handle
     target: Handle
     z_index: int = Field(default=0, ge=-32768, le=32767)
+    name: str = ""
     config: EdgeConfig
 
 

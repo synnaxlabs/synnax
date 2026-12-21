@@ -83,7 +83,7 @@ std::pair<std::shared_ptr<State>, x::errors::Error>
 State::open(const Config &cfg, errors::Handler error_handler) {
     return open(
         cfg,
-        std::make_shared<stl::channels::State>(cfg.channels),
+        std::make_shared<stl::channels::State>(cfg.channels, cfg.groups),
         std::make_shared<stl::strings::State>(),
         std::make_shared<stl::series::State>(),
         std::make_shared<stl::stateful::Variables>(),
@@ -339,6 +339,10 @@ std::pair<Node, x::errors::Error> State::node(const std::string &key) {
 
 void State::ingest(const x::telem::Frame &frame) {
     this->channel->ingest(frame);
+}
+
+void State::set_reserved(const x::telem::Timestamp last) {
+    this->channel->set_reserved(last);
 }
 
 x::telem::Timestamp

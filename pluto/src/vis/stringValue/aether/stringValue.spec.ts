@@ -116,12 +116,17 @@ describe("stringValue.StringValue", () => {
       expect(fillTexts(recorder)).toEqual(["ARMED"]);
     });
 
-    it("should start the text at the box's left edge and center it vertically", () => {
+    // The middle baseline centers the em box, which sits below the capitals.
+    it("should start the text at the box's left edge and center its capitals", () => {
       const { recorder } = setup({ value: "IDLE" });
+      const font = theme.fontString(THEME, { level: "p", variant: "numeric" });
       const [call] = calls(recorder, "fillText");
-      expect(call.args.slice(1, 3)).toEqual([box.left(BOX), box.center(BOX).y]);
+      expect(call.args.slice(1, 3)).toEqual([
+        box.left(BOX),
+        box.center(BOX).y + recorder.text.capHeight(font) / 2,
+      ]);
       expect(calls(recorder, "set:textAlign").at(-1)?.args[0]).toBe("left");
-      expect(calls(recorder, "set:textBaseline").at(-1)?.args[0]).toBe("middle");
+      expect(calls(recorder, "set:textBaseline").at(-1)?.args[0]).toBe("alphabetic");
     });
 
     // The glyph atlas holds a fixed set of characters and drops the rest.
@@ -129,7 +134,7 @@ describe("stringValue.StringValue", () => {
       const { recorder } = setup({ value: "état 👍" });
       const [call] = calls(recorder, "fillText");
       expect(call.args[0]).toBe("état 👍");
-      expect(call.args[3]).toEqual({});
+      expect(call.args[3]).toEqual({ useAtlas: false });
     });
 
     it("should draw with tabular digits at the configured level", () => {

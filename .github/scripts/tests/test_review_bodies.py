@@ -8,13 +8,12 @@
 #  included in the file licenses/APL.txt.
 
 import json
-import os
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, stub_env
 
 SCRIPT = Path(__file__).resolve().parents[1] / "review_bodies.sh"
 
@@ -56,11 +55,7 @@ class Harness:
 
     def __init__(self, path: Path) -> None:
         self.gh = FakeGH(path)
-        self.env = {
-            **os.environ,
-            "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
-            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-        }
+        self.env = stub_env(self.gh.bin_dir, GITHUB_REPOSITORY="synnaxlabs/synnax")
         self.reviews()
         self.comments()
 
@@ -71,11 +66,15 @@ class Harness:
     def comments(self, *comments: dict[str, Any]) -> None:
         self.gh.serve("api */comments*", list(comments))
 
-    def run(self) -> list[int]:
+    def records(self) -> list[dict[str, Any]]:
+        """Runs the script and returns the reviews it prints."""
         result = subprocess.run(
             [str(SCRIPT), "7"], env=self.env, capture_output=True, text=True, check=True
         )
-        return [json.loads(line)["id"] for line in result.stdout.splitlines()]
+        return [json.loads(line) for line in result.stdout.splitlines()]
+
+    def run(self) -> list[int]:
+        return [r["id"] for r in self.records()]
 
 
 @pytest.fixture
@@ -93,19 +92,22 @@ class TestReviewBodies:
         gh.reviews(review(1), review(2, state="CHANGES_REQUESTED"))
         assert gh.run() == [1, 2]
 
+    def test_should_print_an_approval_with_a_body(self, gh: Harness) -> None:
+        gh.reviews(review(1, state="APPROVED", body="nit: rename x"))
+        assert gh.run() == [1]
+
     def test_should_print_the_fields_of_the_review(self, gh: Harness) -> None:
         gh.reviews(review(1))
-        result = subprocess.run(
-            [str(SCRIPT), "7"], env=gh.env, capture_output=True, text=True, check=True
-        )
-        assert json.loads(result.stdout) == {
-            "id": 1,
-            "author": "someone",
-            "state": "COMMENTED",
-            "changed": SUBMITTED,
-            "url": "https://github.com/synnaxlabs/synnax/pull/7#review-1",
-            "body": "1. A bug.",
-        }
+        assert gh.records() == [
+            {
+                "id": 1,
+                "author": "someone",
+                "state": "COMMENTED",
+                "changed": SUBMITTED,
+                "url": "https://github.com/synnaxlabs/synnax/pull/7#review-1",
+                "body": "1. A bug.",
+            }
+        ]
 
     @pytest.mark.parametrize(
         "skipped",
@@ -114,7 +116,8 @@ class TestReviewBodies:
             review(1, body=" \n "),
             review(1, kind="Bot", login="sedosaur"),
             review(1, login="agent"),
-            review(1, state="APPROVED"),
+            review(1, state="APPROVED", body=""),
+            review(1, state="APPROVED", body=" \n "),
             review(1, state="DISMISSED"),
         ],
     )

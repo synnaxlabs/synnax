@@ -162,7 +162,7 @@ var _ = Describe("ResolveReadConfig", func() {
 			fields := jsonFields(ic)
 			Expect(fields).To(HaveLen(3))
 			read := cfg.Endpoints[0].Messages[0]
-			Expect(*read.Index).To(Equal(fields[0].Base().Key))
+			Expect(*read.Time).To(Equal(fields[0].Base().Key))
 			Expect(read.Bindings).To(Equal([]icdv1.ReadBinding{
 				{Field: fields[0].Base().Key, Channel: 6},
 				{Field: fields[1].Base().Key, Channel: 7},
@@ -559,7 +559,7 @@ var _ = Describe("ResolveReadConfig", func() {
 				Index:  "t",
 				Fields: []v4.ReadField{t, pressure("p")},
 			})
-			Expect(cfg.Endpoints[0].Messages[0].Index).To(BeNil())
+			Expect(cfg.Endpoints[0].Messages[0].Time).To(BeNil())
 			Expect(notes).To(ContainElement("endpoints.0.index"))
 		})
 
@@ -570,7 +570,7 @@ var _ = Describe("ResolveReadConfig", func() {
 					Index:  "p",
 					Fields: []v4.ReadField{pressure("p")},
 				})
-				Expect(cfg.Endpoints[0].Messages[0].Index).To(BeNil())
+				Expect(cfg.Endpoints[0].Messages[0].Time).To(BeNil())
 				Expect(notes).To(ContainElement("endpoints.0.index"))
 			},
 		)
@@ -581,7 +581,7 @@ var _ = Describe("ResolveReadConfig", func() {
 					Key:    "ep",
 					Fields: []v4.ReadField{timeField("t", 6), pressure("p")},
 				})
-				Expect(cfg.Endpoints[0].Messages[0].Index).
+				Expect(cfg.Endpoints[0].Messages[0].Time).
 					To(HaveValue(Equal(jsonFields(ic)[0].Base().Key)))
 				Expect(notes).To(ContainElement("endpoints.0.index"))
 			},
@@ -593,7 +593,7 @@ var _ = Describe("ResolveReadConfig", func() {
 					Key:    "ep",
 					Fields: []v4.ReadField{timeField("s", 10), timeField("t", 6)},
 				})
-				Expect(cfg.Endpoints[0].Messages[0].Index).
+				Expect(cfg.Endpoints[0].Messages[0].Time).
 					To(HaveValue(Equal(jsonFields(ic)[1].Base().Key)))
 				Expect(cfg.Endpoints[0].Messages[0].Bindings).To(ContainElement(
 					SatisfyAll(
@@ -622,7 +622,7 @@ var _ = Describe("ResolveReadConfig", func() {
 			It("Should prefer the index field that the endpoint names",
 				func(ctx SpecContext) {
 					ic, cfg, _ := twoIndexes(ctx)
-					Expect(cfg.Endpoints[0].Messages[0].Index).
+					Expect(cfg.Endpoints[0].Messages[0].Time).
 						To(HaveValue(Equal(jsonFields(ic)[1].Base().Key)))
 				},
 			)
@@ -636,23 +636,37 @@ var _ = Describe("ResolveReadConfig", func() {
 							HaveField("Channel", channel.Key(6)),
 						),
 					))
-					Expect(notes).To(Equal([]string{"endpoints.0.fields.0"}))
+					Expect(notes).To(BeEmpty())
 				},
 			)
 
-			It("Should lift a read that the read check refuses", func(ctx SpecContext) {
+			It("Should lift a read that the read check accepts", func(ctx SpecContext) {
 				ic, cfg, _ := twoIndexes(ctx)
-				Expect(check(ctx, ic, cfg, found)).To(MatchError(SatisfyAll(
-					ContainSubstring("endpoints.0.messages.0.bindings.0.channel"),
-					ContainSubstring(
-						"field t cannot write to index channel time, because only the "+
-							"index field can. Bind field t to a data channel",
-					),
-				)))
+				Expect(check(ctx, ic, cfg, found)).To(Succeed())
 			})
+
+			It("Should drop the fill value of each field on an index channel",
+				func(ctx SpecContext) {
+					t, u := timeField("t", 6), timeField("u", 9)
+					t.Optional, t.FillValue = true, new(any(3))
+					u.Optional, u.FillValue = true, new(any(4))
+					ic, _, notes := lift(ctx, v4.ReadEndpoint{
+						Key:    "ep",
+						Index:  "u",
+						Fields: []v4.ReadField{t, u},
+					})
+					for _, f := range jsonFields(ic) {
+						Expect(as[icdv1.TimestampJSONField](f.Variant).Default).
+							To(BeNil())
+					}
+					Expect(notes).To(Equal([]string{
+						"endpoints.0.fields.0", "endpoints.0.fields.1",
+					}))
+				},
+			)
 		})
 
-		It("Should drop the fill value of the index field", func(ctx SpecContext) {
+		It("Should drop the fill value of the time field", func(ctx SpecContext) {
 			t := timeField("t", 6)
 			t.Optional, t.FillValue = true, new(any(3))
 			ic, _, notes := lift(ctx, v4.ReadEndpoint{

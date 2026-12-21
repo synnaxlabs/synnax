@@ -36,6 +36,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // Config is the configuration necessary for opening a Writer or StreamWriter.
@@ -123,6 +124,28 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	AutoIndex *bool
+	// TimeGroups splits the stored data channels of Keys into groups that each take one
+	// time, so a frame holds all channels of a group or none of them. Groups whose
+	// channels share an index form one set, which takes its time once, under its clock:
+	// the index of the first channel of its first group. The writer copies that time
+	// under each other index of the set. Each stored data channel of Keys is in exactly
+	// one group, and no group holds an index or a virtual channel. Each index of a set
+	// is a clock outside Keys, unless Keys names it, and ArrivalTimed stamps the sets.
+	//
+	// [OPTIONAL] - Defaults to no groups.
+	TimeGroups []channel.Keys
+	// TimeOf is the stored data channel whose stamps the channels of Keys take, from
+	// its sample at Start. Samples written ahead of the source wait until the source
+	// commits their stamps. Needs Start and the pointer log layout.
+	//
+	// [OPTIONAL] - Defaults to no channel.
+	TimeOf channel.Key
+	// ArrivalTimed causes the writer to stamp the indexes of each frame on arrival, as
+	// AutoIndex does, one stamp series per set of TimeGroups, or per index without
+	// TimeGroups. Unlike AutoIndex, a frame that holds the series of an index fails.
+	//
+	// [OPTIONAL] - Defaults to false.
+	ArrivalTimed *bool
 	// Aligned marks a writer whose caller sets the alignment of each series of a free
 	// channel. The writer keeps those alignments, where it otherwise numbers each
 	// series in a domain of its own.
@@ -146,6 +169,7 @@ func DefaultConfig() Config {
 		AutoIndexPersistInterval: 1 * telem.Second,
 		Sync:                     new(false),
 		AutoIndex:                new(false),
+		ArrivalTimed:             new(false),
 		Aligned:                  new(false),
 	}
 }
@@ -194,6 +218,7 @@ func (c Config) Validate() error {
 	v.NotNil("sync", c.Sync)
 	v.NotNil("err_on_unauthorized", c.ErrOnUnauthorized)
 	v.NotNil("auto_index", c.AutoIndex)
+	v.NotNil("arrival_timed", c.ArrivalTimed)
 	v.NotNil("aligned", c.Aligned)
 	v.Ternaryf(
 		"mode",
@@ -206,6 +231,7 @@ func (c Config) Validate() error {
 		len(c.Authorities) != 1 && len(c.Authorities) != len(c.Keys),
 		"authorities must be a single authority or a slice of authorities with the same length as keys",
 	)
+	v.Exec(c.validateTime)
 	return v.Error()
 }
 
@@ -236,6 +262,9 @@ func (c Config) Override(other Config) Config {
 	)
 	c.Sync = override.Nil(c.Sync, other.Sync)
 	c.AutoIndex = override.Nil(c.AutoIndex, other.AutoIndex)
+	c.TimeGroups = override.Slice(c.TimeGroups, other.TimeGroups)
+	c.TimeOf = override.Numeric(c.TimeOf, other.TimeOf)
+	c.ArrivalTimed = override.Nil(c.ArrivalTimed, other.ArrivalTimed)
 	c.Aligned = override.Nil(c.Aligned, other.Aligned)
 	return c
 }
@@ -257,12 +286,17 @@ type ServiceConfig struct {
 	// PointerLogEnabled is true when TS is on its pointer log layout. The sessions on a
 	// clock then share one writer, and on the old layout each keeps its own.
 	//
-	// [OPTIONAL] - Defaults to false.
+	// [OPTIONAL] - Defaults to true.
 	PointerLogEnabled *bool
 	// Clock times the AutoIndexPersistInterval of each writer. It must be monotonic.
 	//
 	// [OPTIONAL] - Defaults to xtime.Real.
 	Clock xtime.Clock
+	// ErrorHandler gets the cesium.ErrSamplesDropped errors of each writer that closes
+	// after its client is gone, so no caller gets them. It must not block.
+	//
+	// [OPTIONAL] - Defaults to a log of the error at the Error level.
+	ErrorHandler func(error)
 	// Instrumentation is for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -289,6 +323,7 @@ func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	cfg.TS = override.Nil(cfg.TS, other.TS)
 	cfg.PointerLogEnabled = override.Nil(cfg.PointerLogEnabled, other.PointerLogEnabled)
 	cfg.Clock = override.Nil(cfg.Clock, other.Clock)
+	cfg.ErrorHandler = override.Nil(cfg.ErrorHandler, other.ErrorHandler)
 	cfg.Instrumentation = override.Zero(cfg.Instrumentation, other.Instrumentation)
 	return cfg
 }
@@ -326,8 +361,7 @@ func (s *Service) ClaimDelete(keys channel.Keys) (release func(), err error) {
 }
 
 // NameHolder returns err with a refusal of a time range that a writer holds rewritten
-// to name that writer and the part of the time range it holds, as the refusal of a
-// writer open does.
+// to name that writer and the part of the time range it holds.
 func (s *Service) NameHolder(err error) error {
 	return s.controls.nameHolder(err)
 }
@@ -340,11 +374,19 @@ func (s *Service) SetChannelResolver(r channel.Resolver) { s.resolver.Store(&r) 
 // NewService opens the writer service using the given configuration.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	cfg, err := config.New(
-		ServiceConfig{Clock: xtime.Real, PointerLogEnabled: new(false)},
+		ServiceConfig{Clock: xtime.Real, PointerLogEnabled: new(true)},
 		cfgs...,
 	)
 	if err != nil {
 		return nil, err
+	}
+	if cfg.ErrorHandler == nil {
+		cfg.ErrorHandler = func(err error) {
+			cfg.L.Error(
+				"dropped samples of a writer whose client is gone",
+				zap.Error(err),
+			)
+		}
 	}
 	return &Service{
 		cfg:      cfg,
@@ -418,6 +460,9 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 			virtualKeys.Add(channel.Key(ch.Key))
 		}
 	}
+	if err = s.checkTime(ctx, cfg, stored, virtualKeys); err != nil {
+		return nil, err
+	}
 	var (
 		storedCfg, leased, freeKeys = cfg.split(virtualKeys)
 		hasStorage                  = len(storedCfg.Keys) > 0
@@ -473,7 +518,7 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 			if releaseLeased != nil {
 				releaseLeased()
 			}
-			return nil, err
+			return nil, timeOfError(storedCfg.TimeOf, err)
 		}
 		pipe.SetSegment(storageWriterAddr, w)
 		receiverAddresses = append(receiverAddresses, storageWriterAddr)

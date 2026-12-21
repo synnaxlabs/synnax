@@ -118,8 +118,6 @@ export const LIST_FIELDS: readonly string[] = [
   "vendor_id",
   "product_code",
   "master",
-  "read_index",
-  "write_state_index",
 ];
 
 const orderer = /* @__PURE__ */ filter.createOrderer(

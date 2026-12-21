@@ -316,7 +316,7 @@ func (t *impl) newDataRuntime(
 	if drt.state.nodes, err = node.New(t.prog.Program.IR); err != nil {
 		return dataRuntime{}, runtime.Dependencies{}, err
 	}
-	drt.state.channel = channels.NewProgramState(deps.ChannelDigests)
+	drt.state.channel = channels.NewProgramState(deps.ChannelDigests, deps.Groups)
 	drt.state.series = series.NewProgramState()
 	drt.state.strings = strings.NewProgramState()
 	drt.state.authority = &stlcontrol.ProgramState{}
@@ -1033,7 +1033,9 @@ func (d *dataRuntime) next(
 	d.timeMod.SetNow(cycle.Now)
 	d.errorLogs.now = cycle.Now
 	d.budget.Reset()
-	d.clock.Advance(d.scheduler.Next(ctx, cycle))
+	reserved := d.scheduler.Next(ctx, cycle)
+	d.clock.Advance(reserved)
+	d.state.channel.SetReserved(reserved)
 	if err := d.budget.Err(); err != nil {
 		return err
 	}

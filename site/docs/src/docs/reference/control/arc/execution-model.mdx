@@ -159,9 +159,18 @@ code wins. Put safety checks before the other transitions.
 
 An automation sends every value it writes, in the order of the code, not only the last
 value of a cycle. A flow such as `tank_pt -> scale() -> tank_pt_kpa` writes each value
-with the timestamp of the trigger value it came from. Values that a function body writes
-to a channel get the current time, 1 ns apart. A function that reads a channel gets its
-latest value, or 0 before the first value.
+with the timestamp of the trigger value it came from. Two rules apply when timestamps
+meet:
+
+- A trigger timestamp that repeats moves to 1 ns after the one before it.
+- A trigger timestamp at or before a time that the automation itself wrote to the index
+  of the channel moves to 1 ns after the last timestamp on that index.
+
+Neither rule applies to a trigger timestamp before the last trigger timestamp on the
+index: the write fails, and the automation stops.
+
+Values that a function body writes to a channel get the current time, 1 ns apart. A
+function that reads a channel gets its latest value, or 0 before the first value.
 
 <Divider.Divider x />
 

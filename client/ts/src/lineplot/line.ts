@@ -27,28 +27,29 @@ const LINE_NAMESPACE = "a708aa30-81f8-4cf6-82fd-146c35663a6b";
 export interface LineIdentity {
   yAxis: YAxisKey;
   yChannel: channel.Key;
-  xChannel: channel.Key;
 }
 
 /**
- * Returns the key of the plot's line with the given identity: a name-based UUID, so
- * the Core and the client derive the same key for the same line.
+ * Returns the key of the plot's line with the given identity, drawn against the x1
+ * channel xChannel, or against time when xChannel is absent: a name-based UUID, so the
+ * Core and the client derive the same key for the same line.
  */
 export const lineKey = (
   plot: Key,
-  { yAxis, yChannel, xChannel }: LineIdentity,
+  { yAxis, yChannel }: LineIdentity,
+  xChannel?: channel.Key,
 ): string =>
-  uuid.fromName(`${plot}---${yAxis}---${yChannel}---${xChannel}`, LINE_NAMESPACE);
+  uuid.fromName(`${plot}---${yAxis}---${yChannel}---${xChannel ?? 0}`, LINE_NAMESPACE);
 
-const identityOf = ({ yAxis, yChannel, xChannel }: LineIdentity): string =>
-  `${yAxis}---${yChannel}---${xChannel}`;
+const identityOf = ({ yAxis, yChannel }: LineIdentity): string =>
+  `${yAxis}---${yChannel}`;
 
 // reconcileLines rebuilds the plot's line set: one line per y-channel bound to a
-// y-axis, plotted against the x1 channel. A line styles its channel across every
-// range, so the set does not depend on the plot's ranges. An existing line with the
-// same identity keeps its styling and is re-keyed to the plot; missing ones are
-// created with default styling, and lines whose channel is no longer bound are
-// returned in `dropped` (so callers can restore them on undo).
+// y-axis. A line styles its channel across every range and x channel, so the set
+// depends only on the y-axes. An existing line with the same identity keeps its styling
+// and gets the key for the plot and x1 channel; missing ones are created with default
+// styling, and lines whose channel is no longer bound are returned in `dropped` (so
+// callers can restore them on undo).
 export const reconcileLines = (
   plot: Key,
   channels: Channels,
@@ -59,14 +60,13 @@ export const reconcileLines = (
     if (!byIdentity.has(identityOf(l))) byIdentity.set(identityOf(l), l);
   const kept = new Set<string>();
   const lines: Line[] = [];
-  const xChannel = channels.x1;
   for (const yAxis of Y_AXIS_KEYS)
     for (const yChannel of channels[yAxis]) {
-      const identity = { yAxis, yChannel, xChannel };
+      const identity = { yAxis, yChannel };
       const id = identityOf(identity);
       if (kept.has(id)) continue;
       kept.add(id);
-      const key = lineKey(plot, identity);
+      const key = lineKey(plot, identity, channels.x1);
       const prev = byIdentity.get(id);
       // A new line takes Oracle schema defaults (stroke width, aggregation); label
       // and color stay unset so they resolve at render time.

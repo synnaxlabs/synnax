@@ -293,6 +293,9 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
             except TimeoutError:
                 if caller_first:
                     raise
+                # Windows can end a timed wait before its timeout.
+                if self._liveness.grace() > 0:
+                    continue
                 self._held.clear()
                 self._server_closed = self._liveness.unreachable()
                 self._internal.transport.abort()
@@ -359,9 +362,19 @@ def _drop_ping_timeout(
 ) -> None:
     # A server that sends keep-alives sends one before the open ack. The keep-alive
     # then detects stalls, and the ping timeout would fail a caller that pauses its
-    # reads: websockets stops reading pongs while its message queue is full.
-    if liveness.armed:
-        ws.ping_timeout = None
+    # reads: websockets stops reading pongs while its message queue is full. A ping
+    # sent before the ack already waits with the timeout, so it counts as answered.
+    if not liveness.armed:
+        return
+    ws.ping_timeout = None
+    if isinstance(ws, AsyncClientConnection):
+        for future, *_ in ws.pending_pings.values():
+            if not future.done():
+                future.set_result(0.0)
+        return
+    with ws.protocol_mutex:
+        for event, *_ in ws.pending_pings.values():
+            event.set()
 
 
 _DEFAULT_MAX_SIZE = 2**20
@@ -506,6 +519,9 @@ class SyncWebsocketStream(Stream[RQ, RS]):
             except TimeoutError:
                 if caller_first:
                     raise
+                # Windows can end a timed wait before its timeout.
+                if self._liveness.grace() > 0:
+                    continue
                 self._held.clear()
                 self._server_closed = self._liveness.unreachable()
                 self._internal.close_socket()

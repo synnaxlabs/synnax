@@ -35,6 +35,9 @@ var _ = Describe("Skip guard", func() {
 		fr2    cesium.Frame
 		noSkip = func(cesium.ChannelKey) bool { return false }
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { db, w, w2, it = nil, nil, nil, nil })
+	})
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenDBOnFS(ctx, xfs.NewMem())
 		index = GenerateChannelKey()
@@ -135,6 +138,7 @@ var _ = Describe("Skip guard", func() {
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{index},
+				nil,
 				telem.TimeRangeMax,
 			)).To(Succeed())
 		}),

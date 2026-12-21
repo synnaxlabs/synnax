@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstddef>
@@ -15,6 +16,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -65,7 +67,7 @@ std::pair<Reader, std::string> reader(const std::size_t n) {
     t.pointer = "/t";
     t.time_format = "unix_ns";
     payload.fields.emplace_back(t);
-    synnax::icd::ReadMessage rm{.message = m.key, .index = t.key};
+    synnax::icd::ReadMessage rm{.message = m.key, .time = t.key};
     rm.bindings.push_back({.field = t.key, .channel = INDEX});
     std::map<synnax::channel::Key, synnax::channel::Channel> channels{
         {INDEX, channel(INDEX, x::telem::TIMESTAMP_T)},
@@ -87,22 +89,23 @@ std::pair<Reader, std::string> reader(const std::size_t n) {
     return {std::move(r), doc + "}"};
 }
 
-/// @brief returns true when fr holds batch stamps of the document at INDEX and batch
-/// samples of 1234.5678 for each of fields data channels.
+/// @brief returns true when fr holds batch stamps of the document as the time of its
+/// one group and batch samples of 1234.5678 for each of fields data channels.
 bool read_correct(
     const x::telem::Frame &fr,
     const std::size_t fields,
     const std::size_t batch
 ) {
-    if (fr.size() != fields + 1) return false;
+    if (fr.size() != fields || fr.times == nullptr || fr.times->size() != 1)
+        return false;
+    const auto &time = fr.times->front().series;
+    if (time.size() != batch) return false;
+    for (std::size_t i = 0; i < batch; i++)
+        if (time.at<std::int64_t>(static_cast<int>(i)) != STAMP) return false;
     for (const auto &[key, series]: fr) {
         if (series.size() != batch) return false;
-        for (std::size_t i = 0; i < batch; i++) {
-            const auto at = static_cast<int>(i);
-            if (key == INDEX ? series.at<std::int64_t>(at) != STAMP
-                             : series.at<double>(at) != 1234.5678)
-                return false;
-        }
+        for (std::size_t i = 0; i < batch; i++)
+            if (series.at<double>(static_cast<int>(i)) != 1234.5678) return false;
     }
     return true;
 }
@@ -116,7 +119,10 @@ void read(benchmark::State &state, const std::size_t fields, const std::size_t b
     );
     const auto read_batch = [&] {
         x::telem::Frame fr;
-        for (std::size_t i = 0; i < batch; i++)
+        for (std::size_t i = 0; i < batch; i++) {
+            // Each read repeats the timestamp of the document, which the reader drops
+            // unless it forgets the last one.
+            r.reset();
             if (const auto [msg, err] = r.read(
                     payload,
                     x::telem::Timestamp(1),
@@ -125,9 +131,94 @@ void read(benchmark::State &state, const std::size_t fields, const std::size_t b
                 );
                 err || !msg.has_value())
                 state.SkipWithError("read failed");
+        }
         return fr;
     };
     if (!read_correct(read_batch(), fields, batch)) state.SkipWithError("wrong frame");
+    x::bench::run_with_alloc_tracking(state, [&] {
+        benchmark::DoNotOptimize(read_batch());
+    });
+    state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * batch));
+}
+
+/// @brief creates a reader of two JSON messages that a bus sends in turn, matched by
+/// /type, each with fields float fields on its own index channel and no time field,
+/// and returns it with a document of each.
+std::tuple<Reader, std::array<std::string, 2>, x::errors::Error>
+bus_reader(const std::size_t fields) {
+    synnax::icd::ICD ic{.key = x::uuid::create(), .name = "bus"};
+    std::vector<synnax::icd::ReadMessage> reads;
+    std::map<synnax::channel::Key, synnax::channel::Channel> channels;
+    std::array<std::string, 2> docs;
+    synnax::channel::Key next = 1;
+    for (std::size_t m = 0; m < docs.size(); m++) {
+        const auto type = "m" + std::to_string(m);
+        synnax::icd::Message msg{.key = x::uuid::create(), .name = type};
+        synnax::icd::JSONPayload payload;
+        synnax::icd::StringJSONMatch match;
+        match.pointer = "/type";
+        match.value = type;
+        payload.match = match;
+        synnax::icd::ReadMessage rm{.message = msg.key};
+        const auto index = next++;
+        channels.emplace(index, channel(index, x::telem::TIMESTAMP_T));
+        docs[m] = R"({"type":")" + type + R"(")";
+        for (std::size_t i = 0; i < fields; i++) {
+            const auto f = float_field("f" + std::to_string(i));
+            const auto key = next++;
+            payload.fields.emplace_back(f);
+            rm.bindings.push_back({.field = f.key, .channel = key});
+            auto ch = channel(key, x::telem::FLOAT64_T);
+            ch.index = index;
+            channels.emplace(key, ch);
+            docs[m] += ",\"" + f.name + "\":1234.5678";
+        }
+        docs[m] += '}';
+        msg.payload = payload;
+        ic.messages.push_back(msg);
+        reads.push_back(rm);
+    }
+    auto [r, err] = Reader::create({{.ic = ic, .reads = reads}}, channels, {});
+    return {std::move(r), docs, err};
+}
+
+/// @brief reads a batch of documents that alternate between two messages on two index
+/// channels into a new frame, as a bus read task does. Each message writes its own
+/// time group. With a batch of 1, the set of groups changes from frame to frame.
+void read_bus(
+    benchmark::State &state,
+    const std::size_t fields,
+    const std::size_t batch
+) {
+    auto [r, docs, err] = bus_reader(fields);
+    if (err) {
+        state.SkipWithError(err.message());
+        return;
+    }
+    const auto read_batch = [&] {
+        x::telem::Frame fr;
+        for (std::size_t i = 0; i < batch; i++) {
+            const auto &doc = docs[i % docs.size()];
+            const std::span payload(
+                reinterpret_cast<const std::uint8_t *>(doc.data()),
+                doc.size()
+            );
+            if (const auto [msg, err] = r.read(
+                    payload,
+                    x::telem::Timestamp(static_cast<std::int64_t>(i + 1)),
+                    fr,
+                    batch
+                );
+                err || !msg.has_value())
+                state.SkipWithError("read failed");
+        }
+        return fr;
+    };
+    const auto messages = std::min<std::size_t>(batch, docs.size());
+    if (const auto fr = read_batch(); fr.size() != messages * fields ||
+                                      fr.times == nullptr ||
+                                      fr.times->size() != messages)
+        state.SkipWithError("wrong frame");
     x::bench::run_with_alloc_tracking(state, [&] {
         benchmark::DoNotOptimize(read_batch());
     });
@@ -220,8 +311,18 @@ void register_benchmarks() {
                 fields,
                 batch
             );
+    for (const std::size_t fields: {1, 10})
+        for (const std::size_t batch: {1, 1024})
+            benchmark::RegisterBenchmark(
+                "ReadBus/fields/" + std::to_string(fields) + "/batch/" +
+                    std::to_string(batch),
+                read_bus,
+                fields,
+                batch
+            );
     for (const auto &[fields, samples]:
          std::vector<std::pair<std::size_t, std::size_t>>{
+             {10, 1},
              {1, 100},
              {10, 10},
              {100, 10}
@@ -236,6 +337,7 @@ void register_benchmarks() {
 }
 }}
 
+// NOLINTNEXTLINE(bugprone-exception-escape): a bench ends on any exception it throws.
 int main(int argc, char **argv) {
     driver::icd::register_benchmarks();
     benchmark::Initialize(&argc, argv);

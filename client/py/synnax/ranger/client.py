@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import functools
 import warnings
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any, Literal, overload, override
 
 import numpy as np
@@ -46,6 +46,7 @@ from synnax.signals.signals import Registry
 from synnax.state import Latest
 from synnax.telem import (
     CrudeSeries,
+    CrudeTimeRange,
     CrudeTimeSpan,
     CrudeTimestamp,
     DataType,
@@ -285,7 +286,7 @@ class Range(Payload, _Clients):
         self,
         *,
         name: str,
-        time_range: TimeRange,
+        time_range: CrudeTimeRange,
         key: Key = NIL,
         color: color_.Crude | color_.Ref | None = None,
         labels: Sequence[label.Key] = (),
@@ -322,7 +323,7 @@ class Range(Payload, _Clients):
         """
         super().__init__(
             name=name,
-            time_range=time_range,
+            time_range=TimeRange(time_range),
             key=key,
             color=None if color is None else color_.to_ref(color),
             labels=list(labels),
@@ -435,17 +436,38 @@ class Range(Payload, _Clients):
 
     @overload
     def write(
-        self, channels: channel.Params, series: CrudeSeries | list[CrudeSeries]
+        self,
+        channels: channel.Params,
+        series: CrudeSeries | list[CrudeSeries],
+        *,
+        time: CrudeSeries | None = None,
+        arrival_timed: bool = False,
     ) -> None: ...
 
     @overload
-    def write(self, channels: framer.CrudeFrame[K]) -> None: ...
+    def write(
+        self, channels: framer.CrudeFrame[K], *, arrival_timed: bool = False
+    ) -> None: ...
+
+    @overload
+    def write(
+        self,
+        channels: Mapping[channel.Key | str, CrudeSeries],
+        *,
+        arrival_timed: bool = False,
+    ) -> None: ...
 
     def write(
         self,
         channels: channel.Params | framer.CrudeFrame[K],
         series: CrudeSeries | list[CrudeSeries] | None = None,
+        *,
+        time: CrudeSeries | None = None,
+        arrival_timed: bool = False,
     ) -> None:
+        """Writes telemetry to the channels, starting at the start of the range. The
+        parameters are those of Client.write.
+        """
         start = self.time_range.start
         if not isinstance(channels, (int, str, channel.Payload, Sequence)):
             if series is not None:
@@ -453,17 +475,23 @@ class Range(Payload, _Clients):
                     "channels must be a channel key, name, or list when series is "
                     "provided"
                 )
-            self._frame_client.write(start, channels)
+            if time is not None:
+                raise ValidationError(
+                    'time is only for a write of one channel. Put "time" in the data.'
+                )
+            self._frame_client.write(start, channels, arrival_timed=arrival_timed)
             return
         if series is None:
             raise ValidationError(f"No series provided for channels {channels}")
-        self._frame_client.write(start, channels, series)
+        self._frame_client.write(
+            start, channels, series, time=time, arrival_timed=arrival_timed
+        )
 
     def create_child_range(
         self,
         *,
         name: str,
-        time_range: TimeRange,
+        time_range: CrudeTimeRange,
         color: color_.Crude | color_.Ref | None = None,
         key: Key = NIL,
     ) -> Range:
@@ -535,7 +563,7 @@ class Client:
         self,
         *,
         name: str,
-        time_range: TimeRange,
+        time_range: CrudeTimeRange,
         color: color_.Crude | color_.Ref | None = None,
         retrieve_if_name_exists: bool = False,
         labels: Sequence[label.Key] = (),
@@ -594,7 +622,7 @@ class Client:
         *,
         key: Key = NIL,
         name: str = "",
-        time_range: TimeRange | None = None,
+        time_range: CrudeTimeRange | None = None,
         color: color_.Crude | color_.Ref | None = None,
         retrieve_if_name_exists: bool = False,
         labels: Sequence[label.Key] = (),
@@ -653,7 +681,7 @@ class Client:
         *,
         key: Key,
         name: filter.StringInput = ...,
-        overlaps: TimeRange = ...,
+        overlaps: CrudeTimeRange = ...,
         labels: label.Key | list[label.Key] = ...,
         parents: Key | list[Key] = ...,
         ancestors: Key | list[Key] = ...,
@@ -675,7 +703,7 @@ class Client:
         *,
         key: filter.SetInput[Key] = ...,
         name: str,
-        overlaps: TimeRange = ...,
+        overlaps: CrudeTimeRange = ...,
         labels: label.Key | list[label.Key] = ...,
         parents: Key | list[Key] = ...,
         ancestors: Key | list[Key] = ...,
@@ -697,7 +725,7 @@ class Client:
         *,
         key: filter.SetInput[Key] = ...,
         name: filter.StringInput = ...,
-        overlaps: TimeRange = ...,
+        overlaps: CrudeTimeRange = ...,
         labels: label.Key | list[label.Key] = ...,
         parents: Key | list[Key] = ...,
         ancestors: Key | list[Key] = ...,
@@ -711,7 +739,7 @@ class Client:
         where: Where | None = ...,
         names: list[str] | tuple[str, ...] | None = ...,
         keys: list[Key] | tuple[Key, ...] | None = ...,
-        overlaps_with: TimeRange | None = ...,
+        overlaps_with: CrudeTimeRange | None = ...,
         has_labels: list[label.Key] | None = ...,
         search_term: str = ...,
         one: Literal[True],
@@ -723,7 +751,7 @@ class Client:
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
-        overlaps: TimeRange = ...,
+        overlaps: CrudeTimeRange = ...,
         labels: label.Key | list[label.Key] = ...,
         parents: Key | list[Key] = ...,
         ancestors: Key | list[Key] = ...,
@@ -737,7 +765,7 @@ class Client:
         where: Where | None = ...,
         names: list[str] | tuple[str, ...] | None = ...,
         keys: list[Key] | tuple[Key, ...] | None = ...,
-        overlaps_with: TimeRange | None = ...,
+        overlaps_with: CrudeTimeRange | None = ...,
         has_labels: list[label.Key] | None = ...,
         search_term: str = ...,
         limit: int | None = ...,
@@ -753,7 +781,7 @@ class Client:
         where: Where | None = None,
         names: list[str] | tuple[str, ...] | None = None,
         keys: list[Key] | tuple[Key, ...] | None = None,
-        overlaps_with: TimeRange | None = None,
+        overlaps_with: CrudeTimeRange | None = None,
         has_labels: list[label.Key] | None = None,
         search_term: str = "",
         limit: int | None = None,
@@ -806,10 +834,12 @@ class Client:
         single = returns_one(fields, one, limit=limit, after=after)
         if fields.get("recent") is not None:
             fields["recent"] = TimeSpan(fields["recent"])
+        if fields.get("overlaps") is not None:
+            fields["overlaps"] = TimeRange(fields["overlaps"])
         flat = Where(
             key=None if keys is None else filter.Set[Key](in_=list(keys)),
             name=None if names is None else filter.String(in_=list(names)),
-            overlaps=overlaps_with,
+            overlaps=None if overlaps_with is None else TimeRange(overlaps_with),
             labels=has_labels,
         )
         req = RetrieveRequest(
@@ -859,7 +889,7 @@ class Client:
         """
         self.dispatch(key, _set(["time_range", "end"], _nanoseconds(end)))
 
-    def set_time_range(self, key: Key, time_range: TimeRange) -> None:
+    def set_time_range(self, key: Key, time_range: CrudeTimeRange) -> None:
         """Sets the start and end of a range.
 
         :param key: The key of the range.
@@ -867,6 +897,7 @@ class Client:
         :raises NotFoundError: If no range has the given key.
         :raises ValidationError: If the start is after the end.
         """
+        time_range = TimeRange(time_range)
         value: JsonValue = {
             "start": _nanoseconds(time_range.start),
             "end": _nanoseconds(time_range.end),

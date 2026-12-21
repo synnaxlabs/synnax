@@ -7,8 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import queue
 import socket
 import threading
+import time
+from collections.abc import Callable
+
+import synnax as sy
 
 
 def _shutdown(s: socket.socket) -> None:
@@ -25,7 +30,7 @@ def _shutdown(s: socket.socket) -> None:
 class SeverableProxy:
     """TCP proxy in front of a Core so cases can simulate Core downtime without
     touching the Core itself. Point the client at ``port``, then ``sever()`` and
-    ``restore()`` the link, or ``stall()`` and ``resume()`` it."""
+    ``restore()`` the link, ``stall()`` and ``resume()`` it, or ``delay()`` it."""
 
     def __init__(
         self,
@@ -46,7 +51,22 @@ class SeverableProxy:
         self._severed = False
         self._stalled = False
         self._replaced: tuple[bytes, bytes] | None = None
+        self._round_trip = 0.0
+        self._threads: set[threading.Thread] = set()
         self.port = self._listen(0)
+
+    def _spawn(self, target: Callable[..., None], *args: object) -> None:
+        thread = threading.Thread(
+            target=target, args=args, name=target.__name__, daemon=True
+        )
+        with self._lock:
+            # Drop dead threads, so a long-lived proxy does not keep them. Only close
+            # drops a thread it has not seen exit, after it joins it.
+            self._threads = {t for t in self._threads if t.is_alive()}
+            # Start under the lock, so the set never holds a thread that did not
+            # start.
+            thread.start()
+            self._threads.add(thread)
 
     def _listen(self, port: int) -> int:
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -56,9 +76,7 @@ class SeverableProxy:
         with self._lock:
             self._severed = False
         self._listener = listener
-        threading.Thread(
-            target=self._accept_loop, args=(listener,), daemon=True
-        ).start()
+        self._spawn(self._accept_loop, listener)
         return int(listener.getsockname()[1])
 
     def _accept_loop(self, listener: socket.socket) -> None:
@@ -76,11 +94,11 @@ class SeverableProxy:
             if not live:
                 self._drop(downstream)
                 continue
-            threading.Thread(
-                target=self._bridge, args=(downstream,), daemon=True
-            ).start()
+            self._spawn(self._bridge, downstream)
 
     def _bridge(self, downstream: socket.socket) -> None:
+        # A TCP connect costs one round trip before the first byte.
+        time.sleep(self._round_trip)
         # A stalled network carries no connect to the Core either.
         self._hold()
         try:
@@ -100,30 +118,52 @@ class SeverableProxy:
         if not live:
             self._drop(downstream, upstream)
             return
-        threading.Thread(
-            target=self._pump, args=(downstream, upstream), daemon=True
-        ).start()
-        threading.Thread(
-            target=self._pump, args=(upstream, downstream, True), daemon=True
-        ).start()
+        self._spawn(self._pump, downstream, upstream)
+        self._spawn(self._pump, upstream, downstream, True)
 
     def _pump(
         self, src: socket.socket, dst: socket.socket, replies: bool = False
     ) -> None:
-        try:
-            while data := src.recv(65536):
-                self._hold()
-                with self._lock:
-                    replaced = self._replaced
-                if replies and replaced is not None:
-                    data = data.replace(*replaced)
-                dst.sendall(data)
-        except OSError:
-            pass
-        finally:
+        # Each chunk with the time it is due. An empty chunk is the close of src.
+        line: queue.Queue[tuple[float, bytes]] = queue.Queue(maxsize=1024)
+        self._spawn(self._deliver, line, src, dst, replies)
+        while True:
+            try:
+                data = src.recv(65536)
+            except OSError:
+                data = b""
+            one_way = self._round_trip / 2
+            line.put((time.monotonic() + one_way, data))
+            if not data:
+                return
+            # With no delay, a slow dst or a stall must also slow src down.
+            if one_way == 0:
+                line.join()
+
+    def _deliver(
+        self,
+        line: queue.Queue[tuple[float, bytes]],
+        src: socket.socket,
+        dst: socket.socket,
+        replies: bool,
+    ) -> None:
+        while True:
+            due, data = line.get()
+            time.sleep(max(0.0, due - time.monotonic()))
             # A stall passes no close through either.
             self._hold()
-            self._drop(src, dst)
+            if not data:
+                self._drop(src, dst)
+                return
+            with self._lock:
+                replaced = self._replaced
+            if replies and replaced is not None:
+                data = data.replace(*replaced)
+            try:
+                dst.sendall(data)
+            except OSError:
+                self._drop(src, dst)
+            line.task_done()
 
     def _hold(self) -> None:
         with self._resumed:
@@ -135,6 +175,14 @@ class SeverableProxy:
                 self._sockets.discard(s)
         for s in socks:
             _shutdown(s)
+
+    def delay(self, round_trip: sy.CrudeTimeSpan) -> None:
+        """Add latency to every connection, as a distant Core has. Bytes keep their
+        order, and the bandwidth stays the same. A delay of zero ends it.
+
+        :param round_trip: The time to add to one round trip, half in each direction.
+        """
+        self._round_trip = sy.TimeSpan.from_seconds(round_trip).seconds
 
     def stall(self) -> None:
         """Forward no byte and no close on any connection until resume, as a silent
@@ -190,5 +238,17 @@ class SeverableProxy:
         self._listen(self.port)
 
     def close(self) -> None:
-        """Shut the proxy down for good."""
+        """Shut the proxy down for good. Returns once every thread of the proxy has
+        exited."""
         self.sever()
+        # A thread spawns its children before it exits, so the set is empty only
+        # when no thread is left to spawn another.
+        while True:
+            with self._lock:
+                threads = list(self._threads)
+            if not threads:
+                return
+            for t in threads:
+                t.join()
+            with self._lock:
+                self._threads.difference_update(threads)

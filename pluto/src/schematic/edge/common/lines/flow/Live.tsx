@@ -8,17 +8,49 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
+import { Badge } from "@synnaxlabs/lyra/badge";
+import type { xy } from "@synnaxlabs/x";
+import { EdgeLabelRenderer } from "@xyflow/react";
 import { type ReactElement, useLayoutEffect, useRef, useState } from "react";
 
 import { Channel } from "@/channel";
+import { CSS } from "@/css";
 import type { Line } from "@/schematic/edge/common/lines/layout";
+import { Path } from "@/schematic/edge/common/path";
 import { Flow } from "@/schematic/flow";
 import { Custom } from "@/schematic/node/common/custom";
+import { Indicator } from "@/schematic/node/common/indicator";
 import { bind } from "@/schematic/node/symbol/bind";
 import { SymbolNode } from "@/vis/symbolNode";
 
-const TINT = [0, 0.1, 0.3, 0.2];
-const WALL = "var(--pluto-gray-l7)";
+interface LostDataProps {
+  points: xy.XY[];
+  deleted: boolean;
+  stale: boolean;
+  unknown: boolean;
+}
+
+// LostData shows at the middle of a line why its data is lost, or nothing.
+const LostData = ({
+  points,
+  deleted,
+  stale,
+  unknown,
+}: LostDataProps): ReactElement | null => {
+  if (!deleted && !stale && !unknown) return null;
+  const { x, y } = Path.pointAt(points, Path.lengthOf(points) / 2);
+  return (
+    <EdgeLabelRenderer>
+      <div className={CSS.BE("lines", "lost-data")} style={{ left: x, top: y }}>
+        {deleted ? (
+          <Badge.Badge>{Channel.DELETED_TEXT}</Badge.Badge>
+        ) : (
+          <Indicator.Badges stale={stale} unknown={unknown} />
+        )}
+      </div>
+    </EdgeLabelRenderer>
+  );
+};
 
 export interface LiveProps {
   id: string;
@@ -42,7 +74,7 @@ export const Live = ({
   offset,
   parts,
 }: LiveProps): ReactElement => {
-  const { states, stalenessTimeout, glow } = config;
+  const { states, stalenessTimeout } = config;
   const channels = bind.channels(states);
   const { readings } = SymbolNode.use({
     aetherKey: `line-${line.key}`,
@@ -50,33 +82,38 @@ export const Live = ({
     stalenessTimeout,
   });
   const deleted = Channel.useAnyDeleted(channels);
+  const binding = states.find((s) => s.key === Flow.FLOW.key || s.key === "messages");
+  const channel = binding?.source?.type === "channel" ? binding.source.key : undefined;
+  const { data: dataType } = Channel.useResultDataType(
+    channel == null ? null : { key: channel },
+  );
   const values = bind.values(states, readings);
-  const source = states.find((s) => s.key === Flow.RATE.key || s.key === "messages");
-  const upper = source?.bounds?.upper ?? Flow.RATE.bounds.upper;
-  const rate = source == null ? undefined : values.get(source.key);
-  const active = values.get(Flow.ACTIVE.key);
-  const flowing =
-    active == null ? rate != null : Custom.matched(Flow.ACTIVE, active) === 1;
+  const flow = binding == null ? undefined : values.get(binding.key);
   const contents = values.get(Flow.CONTENTS.key) ?? Flow.CONTENTS.default;
   const missing =
     deleted ||
-    (active != null && !Number.isFinite(active)) ||
-    (rate != null && !Number.isFinite(rate)) ||
-    TINT[contents] == null;
+    (channel != null && dataType == null) ||
+    (flow != null && !Number.isFinite(flow)) ||
+    Flow.lineTint(contents, false) == null;
   const stale = bind.stale(states, readings);
   const vacuum = line.variant === "vacuum";
   const empty = contents === 0;
-  const fraction =
-    missing || empty || !flowing || upper <= 0 ? 0 : (rate ?? upper) / upper;
-  const muted =
-    missing || (empty && line.variant === "capillary") || (!line.tubular && rate === 0);
-  const color = muted ? WALL : ink;
+  const hidden = missing || empty;
+  let fraction = 0;
+  if (!hidden && flow != null) {
+    const { upper } = binding?.bounds ?? Flow.FLOW.bounds;
+    if (dataType != null && Flow.showsState(dataType))
+      fraction = Custom.matched(Flow.ACTIVE, flow);
+    else if (upper > 0) fraction = flow / upper;
+  }
+  const tint = missing ? 0 : (Flow.lineTint(contents, Flow.speed(fraction) !== 0) ?? 0);
   const light = `color-mix(in srgb, ${ink} 52%, var(--pluto-gray-l11))`;
   const pattern =
     line.variant === "data" ? Flow.DATA : line.tubular ? Flow.BORE : Flow.WIRE;
   const marks = useRef<SVGGElement>(null);
-  const halo = useRef<SVGPathElement>(null);
+  const tints = useRef<SVGGElement>(null);
   const [motion] = useState(() => new Flow.Motion());
+  const [fade] = useState(() => new Flow.Fade());
   const ctx = Custom.useMotionContext();
   const points = vacuum ? (line.drawn ?? line.points) : undefined;
   const path = useRef<SVGPathElement>(null);
@@ -85,40 +122,36 @@ export const Live = ({
     if (pattern === Flow.DATA && path.current != null)
       length.current = path.current.getTotalLength();
   }, [d, pattern]);
-  useLayoutEffect(() => () => ctx?.loop.delete(motion), [ctx, motion]);
+  useLayoutEffect(
+    () => () => {
+      ctx?.loop.delete(motion);
+      ctx?.loop.delete(fade);
+    },
+    [ctx, motion, fade],
+  );
+  useLayoutEffect(() => {
+    if (tints.current == null) return;
+    if (fade.update(tints.current, tint, ctx?.reduced ?? true)) ctx?.loop.add(fade);
+    else ctx?.loop.delete(fade);
+  }, [ctx, fade, tint, parts]);
   useLayoutEffect(() => {
     if (ctx == null) return;
-    if (marks.current == null || halo.current == null || missing || empty) {
+    if (marks.current == null || hidden) {
       ctx.loop.delete(motion);
       motion.reset();
       return;
     }
     const track = {
       marks: marks.current,
-      glow: halo.current,
       width,
       pattern,
       vacuum: points,
       offset,
       total: length.current,
     };
-    if (motion.update(track, { fraction, stale, glow }, ctx.reduced))
-      ctx.loop.add(motion);
+    if (motion.update(track, { fraction, stale }, ctx.reduced)) ctx.loop.add(motion);
     else ctx.loop.delete(motion);
-  }, [
-    ctx,
-    motion,
-    width,
-    pattern,
-    points,
-    offset,
-    d,
-    fraction,
-    stale,
-    glow,
-    missing,
-    empty,
-  ]);
+  }, [ctx, motion, width, pattern, points, offset, d, fraction, stale, hidden]);
   const count = pattern === Flow.BORE ? 6 : 8;
   const front = pattern.front * (contents === 1 ? 0.7 : 1);
   return (
@@ -129,23 +162,13 @@ export const Live = ({
           .map(([name, children]) => (
             <g
               key={name}
+              ref={name === "tints" ? tints : undefined}
               id={`${id}-${name}`}
-              color={color}
-              opacity={name === "tints" ? (missing ? 0 : TINT[contents]) : undefined}
+              color={ink}
             >
               {children}
             </g>
           ))}
-        <path
-          id={`${id}-glow`}
-          ref={halo}
-          d={d}
-          stroke={light}
-          fill="none"
-          strokeWidth={line.width + 8}
-          opacity={0}
-          visibility={missing || empty ? "hidden" : undefined}
-        />
       </defs>
       <g
         id={`${id}-flow`}
@@ -154,7 +177,7 @@ export const Live = ({
         fill="none"
         strokeWidth={vacuum ? 1.4 : width}
         opacity={0}
-        visibility={missing || empty ? "hidden" : undefined}
+        visibility={hidden ? "hidden" : undefined}
       >
         {vacuum ? (
           <path />
@@ -169,6 +192,12 @@ export const Live = ({
           ))
         )}
       </g>
+      <LostData
+        points={line.points}
+        deleted={deleted}
+        stale={stale}
+        unknown={missing}
+      />
     </>
   );
 };

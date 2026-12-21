@@ -88,13 +88,15 @@ const sorted = (entries: LogEntry[]): boolean =>
     (e, i) => i === 0 || entries[i - 1].timestamp.valueOf() <= e.timestamp.valueOf(),
   );
 
-// Returns the index series that stamps count samples from alignment at time.
-const indexSeries = (alignment: bigint, times: bigint[]): Series =>
+// Returns the series of the Core's index that stamps the samples from alignment at
+// times.
+const indexSeries = (core: SyntheticCore, alignment: bigint, times: bigint[]): Series =>
   new Series({
     data: new BigInt64Array(times),
     dataType: DataType.TIMESTAMP,
     timeRange: new TimeRange(times[0], times[times.length - 1] + 1n),
     alignment,
+    clock: core.index.key,
   });
 
 describe("StreamMultiChannelLog", () => {
@@ -157,18 +159,18 @@ describe("StreamMultiChannelLog", () => {
     expect(stampsOf(live)).toEqual(timesOf(core, 10));
   });
 
-  it("should count the lines that stream in after the first read", async () => {
+  it("should report lines that stream in after the first read", async () => {
     const core = createCore();
     const [a] = core.data.map((c) => c.key);
     const log = open(core, connect(core), { channels: [a] });
     await settle(log, HISTORY);
-    expect(log.streamedLines).toBe(0);
+    expect(log.arrived()).toBe(false);
     core.advance(TimeSpan.seconds(1));
     await settle(log, HISTORY + 10);
-    expect(log.streamedLines).toBe(10);
+    expect(log.arrived()).toBe(true);
   });
 
-  it("should not count history that loads after a failed first read", async () => {
+  it("should not report history that loads after a failed first read", async () => {
     const core = createCore();
     const [a] = core.data.map((c) => c.key);
     let failed = true;
@@ -178,29 +180,29 @@ describe("StreamMultiChannelLog", () => {
           failed = false;
           throw new Unreachable();
         }
-        return core.readLatest(keys, count, tr);
+        return await core.readLatestTimed(keys, count, tr);
       },
     });
     const log = open(core, client, { channels: [a] });
     await settle(log, HISTORY);
-    expect(log.streamedLines).toBe(0);
+    expect(log.arrived()).toBe(false);
   });
 
-  it("should count the lines that stream in after a first read that failed for good", async () => {
+  it("should report lines that stream in after a first read that failed for good", async () => {
     const core = createCore();
     const [a] = core.data.map((c) => c.key);
     const client = connect(core, {
       readLatest: async (keys, count, tr) => {
         if (keys.includes(a)) throw new AccessDeniedError("no access");
-        return core.readLatest(keys, count, tr);
+        return await core.readLatestTimed(keys, count, tr);
       },
     });
     const log = open(core, client, { channels: [a] });
     await expect.poll(() => log.value().status.variant, POLL).toBe("error");
-    await expect.poll(() => core.streams(core.index.key), POLL).toBe(true);
+    await expect.poll(() => core.streams(a), POLL).toBe(true);
     core.advance(TimeSpan.seconds(1));
     await settle(log, 10);
-    expect(log.streamedLines).toBe(10);
+    expect(log.arrived()).toBe(true);
   });
 
   it("should show stored samples of any age", async () => {
@@ -225,16 +227,6 @@ describe("StreamMultiChannelLog", () => {
     expect(sorted(entries)).toBe(true);
     expect(entries.slice(0, 4).map((e) => e.channelKey)).toEqual([a, b, a, b]);
     expect(valuesOf(entries, b)).toEqual(textOf(core, b, HISTORY + 10));
-  });
-
-  it("should time samples at alignments that none of their index samples have", async () => {
-    const core = createCore({ dataMisaligned: true });
-    const [a] = core.data.map((c) => c.key);
-    const log = open(core, connect(core), { channels: [a] });
-    await settle(log, HISTORY);
-    core.advance(TimeSpan.seconds(1));
-    await settle(log, HISTORY + 10);
-    expect(stampsOf(entriesOf(log).slice(HISTORY))).toEqual(timesOf(core, 10));
   });
 
   it("should show samples streamed apart from their index samples", async () => {
@@ -272,6 +264,7 @@ describe("StreamMultiChannelLog", () => {
     const core = createCore();
     const [a] = core.data.map((c) => c.key);
     const statuses: cstatus.Crude[] = [];
+    // The reads bring no time, and a read of the clock brings no samples.
     const client = connect(core, {
       readLatest: async (keys, count, tr) =>
         core.readLatest(
@@ -336,7 +329,7 @@ describe("StreamMultiChannelLog", () => {
           reads++;
           if (failed && !open) throw new Error("history unavailable");
           await released;
-          return core.readLatest(keys, count, tr);
+          return await core.readLatestTimed(keys, count, tr);
         },
       });
       const releaseAll = (): void => {
@@ -379,9 +372,7 @@ describe("StreamMultiChannelLog", () => {
           message: "Failed to read channel data",
           description: "history unavailable",
         });
-      // The first samples open the stream of the index, which times the next ones.
-      core.advance(TimeSpan.seconds(1));
-      await expect.poll(() => core.streams(core.index.key), POLL).toBe(true);
+      await expect.poll(() => core.streams(a), POLL).toBe(true);
       core.advance(TimeSpan.seconds(1));
       await settle(log, 10);
       release();
@@ -391,37 +382,6 @@ describe("StreamMultiChannelLog", () => {
       const values = valuesOf(entriesOf(log), a);
       expect(new Set(values).size).toBe(values.length);
     });
-  });
-
-  it("should time samples streamed while its index history loads", async () => {
-    const core = createCore();
-    const [a] = core.data.map((c) => c.key);
-    const { promise: released, resolve: release } = Promise.withResolvers<void>();
-    let calls = 0;
-    const client = connect(core, {
-      readLatest: async (keys, count, tr) => {
-        calls++;
-        // A read of the samples comes back without the index, so the index reads alone.
-        if (keys.includes(a))
-          return core.readLatest(
-            keys.filter((key) => key !== core.index.key),
-            count,
-            tr,
-          );
-        await released;
-        return core.readLatest(keys, count, tr);
-      },
-    });
-    const log = open(core, client, { channels: [a] });
-    log.value();
-    await expect.poll(() => calls, POLL).toBe(2);
-    await sleep.sleep(TimeSpan.milliseconds(50));
-    const streamed = 1_000;
-    core.advance(TimeSpan.seconds(streamed / 10));
-    release();
-    await settle(log, HISTORY + streamed);
-    expect(valuesOf(entriesOf(log), a)).toEqual(textOf(core, a, HISTORY + streamed));
-    expect(stampsOf(entriesOf(log))).toEqual(timesOf(core, HISTORY + streamed));
   });
 
   it("should show the samples written while its stream was down", async () => {
@@ -446,7 +406,7 @@ describe("StreamMultiChannelLog", () => {
     const client = connect(core, {
       readLatest: async (keys, count, tr) => {
         reads++;
-        return core.readLatest(keys, count, tr);
+        return await core.readLatestTimed(keys, count, tr);
       },
     });
     const log = open(core, client, { channels: [a] });
@@ -466,17 +426,22 @@ describe("StreamMultiChannelLog", () => {
     const [a] = core.data.map((c) => c.key);
     const log = open(core, connect(core), { channels: [a] });
     await settle(log, HISTORY);
-    await expect.poll(() => core.streams(core.index.key), POLL).toBe(true);
+    await expect.poll(() => core.streams(a), POLL).toBe(true);
     const start = core.now().valueOf();
     const times = Array.from({ length: 2 * PAGE }, (_, i) => start + BigInt(i));
     const frame = new framer.Frame();
     [0, 1].forEach((i) => {
       const alignment = LEADING + BigInt(i * PAGE);
-      const index = indexSeries(alignment, times.slice(i * PAGE, (i + 1) * PAGE));
-      const { timeRange } = index;
+      const index = indexSeries(core, alignment, times.slice(i * PAGE, (i + 1) * PAGE));
+      const { timeRange, clock } = index;
       frame.push(
         a,
-        new Series({ data: new Float32Array(PAGE).fill(i), alignment, timeRange }),
+        new Series({
+          data: new Float32Array(PAGE).fill(i),
+          alignment,
+          timeRange,
+          clock,
+        }),
       );
       frame.push(core.index.key, index);
     });
@@ -589,6 +554,7 @@ describe("StreamMultiChannelLog", () => {
     // History reads hand the log series of any data type, stamped by the index.
     const historyOf = (core: SyntheticCore, key: channel.Key, series: Series) => {
       const index = indexSeries(
+        core,
         series.alignment,
         Array.from({ length: series.length }, (_, i) => START.valueOf() + BigInt(i)),
       );
@@ -597,11 +563,15 @@ describe("StreamMultiChannelLog", () => {
         dataType: series.dataType,
         timeRange: index.timeRange,
         alignment: series.alignment,
+        clock: index.clock,
         ...(series.dataType.isVariable && { sampleOffset: series.sampleOffset }),
       });
       return connect(core, {
         readLatest: async () =>
-          new framer.Frame({ [key]: timed, [core.index.key]: index }),
+          await core.adapt(
+            [key],
+            new framer.Frame({ [key]: timed, [core.index.key]: index }),
+          ),
       });
     };
 
@@ -651,22 +621,21 @@ describe("StreamMultiChannelLog", () => {
       const [a] = core.data.map((c) => c.key);
       const client = connect(core, {
         readLatest: async (keys, count, tr) => {
-          const frame = core.readLatest(keys, count, tr);
           const { key } = core.index;
-          const times = frame.get(key).series;
-          if (times.length === 0) return frame;
           const out = new framer.Frame();
-          frame.get(a).series.forEach((s) => out.push(a, s));
-          times.forEach((s) =>
+          core.readLatest([...keys, key], count, tr).forEach((k, s) =>
             out.push(
-              key,
-              indexSeries(
-                s.alignment,
-                Array.from({ length: s.length }, () => START.valueOf()),
-              ),
+              k,
+              k !== key
+                ? s
+                : indexSeries(
+                    core,
+                    s.alignment,
+                    Array.from({ length: s.length }, () => START.valueOf()),
+                  ),
             ),
           );
-          return out;
+          return await core.adapt(keys, out);
         },
       });
       const log = open(core, client, { channels: [a] }, undefined, 100);
@@ -765,14 +734,19 @@ describe("StreamMultiChannelLog", () => {
           if (hi <= lo) return frame;
           const alignment = (1n << 32n) + BigInt(lo);
           const indices = Array.from({ length: hi - lo }, (_, j) => lo + j);
-          const index = indexSeries(alignment, indices.map(time));
-          const { timeRange } = index;
+          const index = indexSeries(core, alignment, indices.map(time));
+          const { timeRange, clock } = index;
           frame.push(
             a,
-            new Series({ data: new Float32Array(indices), alignment, timeRange }),
+            new Series({
+              data: new Float32Array(indices),
+              alignment,
+              timeRange,
+              clock,
+            }),
           );
           frame.push(core.index.key, index);
-          return frame;
+          return await core.adapt([a], frame);
         },
       });
     };
@@ -813,12 +787,12 @@ describe("StreamMultiChannelLog", () => {
         readLatest: async (keys, count, tr) => {
           if (keys.some((k) => calculated.includes(k)))
             throw new UnsupportedError("cannot open iterator on virtual channel");
-          return core.readLatest(keys, count, tr);
+          return await core.readLatestTimed(keys, count, tr);
         },
       });
       const log = open(core, client, { channels: [a, calculated[0]] });
       await settle(log, PAGE);
-      await expect.poll(() => core.streams(calculated[1]), POLL).toBe(true);
+      await expect.poll(() => core.streams(calculated[0]), POLL).toBe(true);
       core.advance(TimeSpan.seconds(1));
       await settle(log, PAGE + 20);
       await page(log, STORED + 20);
@@ -835,7 +809,7 @@ describe("StreamMultiChannelLog", () => {
             failures++;
             throw new Error("page unavailable");
           }
-          return core.readLatest(keys, count, tr);
+          return await core.readLatestTimed(keys, count, tr);
         },
       });
       const log = open(core, client, { channels: [a] });
@@ -864,7 +838,7 @@ describe("StreamMultiChannelLog", () => {
             waiting = true;
             await released;
           }
-          return core.readLatest(keys, count, tr);
+          return await core.readLatestTimed(keys, count, tr);
         },
       });
       const log = open(core, client, { channels: [a] }, undefined, PAGE + 500);
@@ -979,14 +953,14 @@ describe("StreamMultiChannelLog", () => {
       expect(valuesOf(entriesOf(log), a).at(-1)).toBe(textOf(core, a, 1)[0]);
     });
 
-    it("should count each line that streamed past it while not live once", async () => {
+    it("should report lines that streamed past it while not live", async () => {
       const core = deep();
       const [a] = core.data.map((c) => c.key);
       let streaming = false;
       let streamed = 0;
       const client = connect(core, {
         readLatest: async (keys, count, tr) => {
-          const frame = core.readLatest(keys, count, tr);
+          const frame = await core.readLatestTimed(keys, count, tr);
           if (streaming) {
             core.advance(TimeSpan.seconds(1));
             streamed += 10;
@@ -1000,13 +974,15 @@ describe("StreamMultiChannelLog", () => {
         () => log.loadOlder(),
         () => !log.live,
       );
+      log.arrived();
       streaming = true;
       await until(
         () => log.loadNewer(),
         () => log.live,
       );
       streaming = false;
-      await expect.poll(() => log.streamedLines, POLL).toBe(streamed);
+      expect(streamed).toBeGreaterThan(0);
+      await expect.poll(() => log.arrived(), POLL).toBe(true);
     });
 
     it("should find samples that passed in one burst while not live", async () => {
@@ -1050,7 +1026,7 @@ describe("StreamMultiChannelLog", () => {
             failed = false;
             throw new Unreachable();
           }
-          return core.readEarliest(keys, count, tr);
+          return await core.readEarliestTimed(keys, count, tr);
         },
       });
       const log = open(core, client, { channels: [a] });
@@ -1066,7 +1042,7 @@ describe("StreamMultiChannelLog", () => {
       let empty = true;
       const client = connect(core, {
         readEarliest: async (keys, count, tr) =>
-          empty ? new framer.Frame() : core.readEarliest(keys, count, tr),
+          empty ? new framer.Frame() : await core.readEarliestTimed(keys, count, tr),
       });
       const log = open(core, client, { channels: [a] });
       await settle(log, PAGE);
@@ -1091,7 +1067,7 @@ describe("StreamMultiChannelLog", () => {
       const core = deep();
       const [a] = core.data.map((c) => c.key);
       const client = connect(core, {
-        readEarliest: async (keys) => core.readLatest(keys, 1),
+        readEarliest: async (keys) => await core.readLatestTimed(keys, 1),
       });
       const log = open(core, client, { channels: [a] });
       await settle(log, PAGE);
@@ -1150,7 +1126,7 @@ describe("StreamMultiChannelLog", () => {
         readEarliest: async (keys, count, tr) => {
           if (++reads === 1) {
             await released;
-            return core.readEarliest(keys, count, tr);
+            return await core.readEarliestTimed(keys, count, tr);
           }
           throw new AccessDeniedError("no access");
         },
@@ -1172,7 +1148,7 @@ describe("StreamMultiChannelLog", () => {
       const client = connect(core, {
         readEarliest: async (keys, count, tr) => {
           if (denied) throw new AccessDeniedError("no access");
-          return core.readEarliest(keys, count, tr);
+          return await core.readEarliestTimed(keys, count, tr);
         },
       });
       const log = open(core, client, { channels: [a] });
@@ -1214,28 +1190,33 @@ describe("StreamMultiChannelLog", () => {
     it("should not be exhausted while stored samples wait for their times", async () => {
       const core = createCore();
       const [a] = core.data.map((c) => c.key);
-      const { promise: released, resolve: release } = Promise.withResolvers<void>();
+      const statuses: cstatus.Crude[] = [];
       let calls = 0;
+      // The reads bring no time, and a read of the clock brings no samples, so the
+      // samples wait for one until the log drops them.
       const client = connect(core, {
         readLatest: async (keys, count, tr) => {
           calls++;
-          if (keys.includes(a))
-            return core.readLatest(
-              keys.filter((key) => key !== core.index.key),
-              count,
-              tr,
-            );
-          await released;
-          return core.readLatest(keys, count, tr);
+          return core.readLatest(
+            keys.filter((key) => key !== core.index.key),
+            count,
+            tr,
+          );
         },
       });
-      const log = open(core, client, { channels: [a] });
+      const log = open(
+        core,
+        client,
+        { channels: [a] },
+        { onStatusChange: (s) => statuses.push(s) },
+      );
       log.value();
-      await expect.poll(() => calls, POLL).toBe(2);
+      await expect.poll(() => calls, POLL).toBeGreaterThan(0);
       expect(log.exhausted).toBe(false);
-      release();
-      await settle(log, HISTORY);
-      expect(log.exhausted).toBe(true);
+      core.pause([a], PAST_WAIT_LIMIT);
+      await expect.poll(() => statuses.length, POLL).toBe(1);
+      // An older page can still read the dropped samples.
+      expect(log.exhausted).toBe(false);
     });
 
     it("should not be exhausted while older samples are stored", async () => {
@@ -1353,7 +1334,7 @@ describe("StreamMultiChannelLog", () => {
       let streaming = false;
       const client = connect(core, {
         readLatest: async (keys, count, tr) => {
-          const frame = core.readLatest(keys, count, tr);
+          const frame = await core.readLatestTimed(keys, count, tr);
           if (streaming) core.advance(TimeSpan.seconds(1));
           return frame;
         },
@@ -1424,7 +1405,11 @@ describe("StreamMultiChannelLog", () => {
       let hidden = true;
       const client = connect(core, {
         readLatest: async (keys, count, tr) =>
-          core.readLatest(hidden ? keys.filter((key) => key !== b) : keys, count, tr),
+          await core.readLatestTimed(
+            hidden ? keys.filter((key) => key !== b) : keys,
+            count,
+            tr,
+          ),
       });
       const log = open(core, client, { channels: [a, b] }, undefined, 2_000);
       await settle(log, 1_800);
@@ -1456,7 +1441,7 @@ describe("StreamMultiChannelLog", () => {
             waiting = true;
             await released;
           }
-          return core.readLatest(keys, count, tr);
+          return await core.readLatestTimed(keys, count, tr);
         },
       });
       const log = open(core, client, { channels: [a] }, undefined, 2_000);
@@ -1476,11 +1461,9 @@ describe("StreamMultiChannelLog", () => {
       let stamped = true;
       const client = connect(core, {
         readLatest: async (keys, count, tr) =>
-          core.readLatest(
-            stamped ? keys : keys.filter((key) => key !== core.index.key),
-            count,
-            tr,
-          ),
+          stamped
+            ? await core.readLatestTimed(keys, count, tr)
+            : core.readLatest(keys, count, tr),
       });
       const log = open(core, client, { channels: [a] }, undefined, 2_000);
       await settle(log, 1_800);
@@ -1513,11 +1496,9 @@ describe("StreamMultiChannelLog", () => {
       const client = telemTest.createClient(core, {
         ...OPTIONS,
         readLatest: async (keys, count, tr) =>
-          core.readLatest(
-            stamped ? keys : keys.filter((key) => key !== core.index.key),
-            count,
-            tr,
-          ),
+          stamped
+            ? await core.readLatestTimed(keys, count, tr)
+            : core.readLatest(keys, count, tr),
       });
       const log = open(core, client, { channels: [a] });
       await settle(log, PAGE);
@@ -1568,7 +1549,7 @@ describe("StreamMultiChannelLog", () => {
         readLatest: async (keys, count, tr) => {
           if (keys.includes(a) && tr.end.valueOf() !== TimeStamp.MAX.valueOf())
             await released;
-          return core.readLatest(keys, count, tr);
+          return await core.readLatestTimed(keys, count, tr);
         },
       });
       const log = open(core, client, { channels: [a] });
@@ -1591,7 +1572,7 @@ describe("StreamMultiChannelLog", () => {
         readLatest: async (keys, count, tr) => {
           if (keys.includes(a) && tr.end.valueOf() !== TimeStamp.MAX.valueOf())
             throw new Error("page unavailable");
-          return core.readLatest(keys, count, tr);
+          return await core.readLatestTimed(keys, count, tr);
         },
       });
       const log = open(core, client, { channels: [a] });
@@ -1614,7 +1595,7 @@ describe("StreamMultiChannelLog", () => {
         readLatest: async (keys, count, tr) => {
           if (keys.includes(a) && tr.end.valueOf() !== TimeStamp.MAX.valueOf())
             throw new Error("page unavailable");
-          return core.readLatest(keys, count, tr);
+          return await core.readLatestTimed(keys, count, tr);
         },
       });
       const log = open(
@@ -1646,7 +1627,7 @@ describe("StreamMultiChannelLog", () => {
             tr.end.valueOf() !== TimeStamp.MAX.valueOf()
           )
             throw new Error("page unavailable");
-          return core.readLatest(keys, count, tr);
+          return await core.readLatestTimed(keys, count, tr);
         },
       });
       const statuses: cstatus.Crude[] = [];
@@ -1720,10 +1701,14 @@ describe("StreamMultiChannelLog", () => {
   it("should post the error of a channel it cannot retrieve", async () => {
     const core = createCore();
     const statuses: cstatus.Crude[] = [];
+    const client = connect(core);
+    vi.spyOn(client.channels, "retrieve").mockRejectedValue(
+      new AccessDeniedError("no access to the channel"),
+    );
     const log = open(
       core,
-      connect(core),
-      { channels: [999] },
+      client,
+      { channels: [core.data[0].key] },
       { onStatusChange: (s) => statuses.push(s) },
     );
     log.value();
@@ -1731,8 +1716,71 @@ describe("StreamMultiChannelLog", () => {
     expect(statuses[0]).toMatchObject({
       variant: "error",
       message: "Failed to read channel data",
-      description: "channel 999 not found",
+      description: "You do not have permission to do that. no access to the channel",
     });
+  });
+
+  it("should show the channels beside a deleted one and post nothing", async () => {
+    const core = createCore();
+    const [a] = core.data.map((c) => c.key);
+    const statuses: cstatus.Crude[] = [];
+    const client = connect(core);
+    const retrieve = vi.spyOn(client.channels, "retrieve");
+    const log = open(
+      core,
+      client,
+      { channels: [999, a] },
+      { onStatusChange: (s) => statuses.push(s) },
+    );
+    await settle(log, HISTORY);
+    expect(log.value().status).toBe(telem.DELETED_STATUS);
+    expect(statuses).toEqual([]);
+    // A deleted channel never comes back, so the log does not retrieve it again.
+    expect(retrieve).toHaveBeenCalledTimes(2);
+  });
+
+  it("should drop a channel deleted while it streams and go on with the others", async () => {
+    const core = createCore();
+    const [a, b] = core.data.map((c) => c.key);
+    const statuses: cstatus.Crude[] = [];
+    const log = open(
+      core,
+      connect(core),
+      { channels: [a, b] },
+      { onStatusChange: (s) => statuses.push(s) },
+    );
+    await settle(log, 2 * HISTORY);
+    core.delete(a);
+    await settle(log, HISTORY);
+    expect(valuesOf(entriesOf(log), a)).toEqual([]);
+    expect(log.value().status).toBe(telem.DELETED_STATUS);
+    core.advance(TimeSpan.seconds(1));
+    await settle(log, HISTORY + 10);
+    expect(valuesOf(entriesOf(log), b)).toEqual(textOf(core, b, HISTORY + 10));
+    expect(statuses).toEqual([]);
+  });
+
+  it("should drop a channel deleted while another one still resolves", async () => {
+    const core = createCore();
+    const [a, b] = core.data.map((c) => c.key);
+    const client = connect(core);
+    const { promise: released, resolve: release } = Promise.withResolvers<void>();
+    const { retrieve } = client.channels;
+    const resolved = vi.fn();
+    vi.spyOn(client.channels, "retrieve").mockImplementation(async (key) => {
+      if (key === b) await released;
+      const ch = await retrieve(key);
+      resolved(key);
+      return ch;
+    });
+    const log = open(core, client, { channels: [a, b] });
+    log.value();
+    await expect.poll(() => resolved.mock.calls, POLL).toEqual([[a]]);
+    core.delete(a);
+    release();
+    await settle(log, HISTORY);
+    expect(valuesOf(entriesOf(log), b)).toEqual(textOf(core, b, HISTORY));
+    expect(log.value().status).toBe(telem.DELETED_STATUS);
   });
 
   it("should report the worst status of its channels", async () => {
@@ -1740,14 +1788,8 @@ describe("StreamMultiChannelLog", () => {
     const [a, b] = core.data.map((c) => c.key);
     const log = open(core, connect(core), { channels: [a, 999, b] });
     expect(log.value().status.variant).toBe("loading");
-    await expect
-      .poll(() => log.value().status, POLL)
-      .toMatchObject({
-        variant: "error",
-        message: "Failed to read channel data",
-        description: "channel 999 not found",
-      });
     await settle(log, 2 * HISTORY);
+    expect(log.value().status).toBe(telem.DELETED_STATUS);
     log.setChannels([a, b]);
     await expect.poll(() => log.value().status.variant, POLL).toBe("success");
   });

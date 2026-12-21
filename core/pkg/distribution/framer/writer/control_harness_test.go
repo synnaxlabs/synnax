@@ -17,8 +17,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/alamos"
-	alamostestutil "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -34,8 +32,6 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
-	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 )
 
 // The control specs ran against Cesium writers before control moved to the framer.
@@ -104,51 +100,46 @@ func createClock(
 // DB closes when the spec or container that opens it ends.
 func mustOpenDBOnFS(ctx context.Context, fsys fs.FS, opts ...cesium.Option) *testDB {
 	GinkgoHelper()
-	return openTestDB(ctx, fsys, false, alamos.Instrumentation{}, opts...)
+	return openTestDB(ctx, fsys, true, opts...)
 }
 
 // mustOpenLogDBOnFS opens a test DB on the pointer log layout, as mustOpenDBOnFS does.
 func mustOpenLogDBOnFS(ctx context.Context, fsys fs.FS) *testDB {
 	GinkgoHelper()
-	return openTestDB(ctx, fsys, true, alamos.Instrumentation{})
-}
-
-// mustOpenLogDBWithLogs opens a test DB on the pointer log layout in memory, as
-// mustOpenLogDBOnFS does, and returns the warnings that its writers log.
-func mustOpenLogDBWithLogs(ctx context.Context) (*testDB, *observer.ObservedLogs) {
-	GinkgoHelper()
-	ins, logs := alamostestutil.ObservedInstrumentation(zapcore.WarnLevel)
-	return openTestDB(ctx, fs.NewMem(), true, ins), logs
+	return openTestDB(ctx, fsys, true)
 }
 
 func openTestDB(
 	ctx context.Context,
 	fsys fs.FS,
 	pointerLog bool,
-	ins alamos.Instrumentation,
 	extra ...cesium.Option,
 ) *testDB {
 	GinkgoHelper()
-	return openTestDBOn(ctx, fsys, pointerLog, ins, newTestRelay(10_000), extra...)
+	return openTestDBOn(ctx, fsys, pointerLog, newTestRelay(10_000), extra...)
 }
 
 // mustOpenRelayDB opens a test DB in memory whose writes go into a stream of buffer
 // frames through r, which a spec can hook and stop.
 func mustOpenRelayDB(ctx context.Context, pointerLog bool, r *testRelay) *testDB {
 	GinkgoHelper()
-	return openTestDBOn(ctx, fs.NewMem(), pointerLog, alamos.Instrumentation{}, r)
+	return openTestDBOn(ctx, fs.NewMem(), pointerLog, r)
 }
 
 func openTestDBOn(
 	ctx context.Context,
 	fsys fs.FS,
 	pointerLog bool,
-	ins alamos.Instrumentation,
 	r *testRelay,
 	extra ...cesium.Option,
 ) *testDB {
 	GinkgoHelper()
-	opts := append([]cesium.Option{cesium.WithFS(fsys)}, extra...)
+	// The DB takes the identity of the files in fsys, as the Core keeps it.
+	id, _ := MustSucceed2(cesium.RootIdentity(fsys))
+	opts := append(
+		[]cesium.Option{cesium.WithFS(fsys), cesium.WithIdentity(id)},
+		extra...,
+	)
 	if pointerLog {
 		opts = append(
 			opts,
@@ -164,7 +155,6 @@ func openTestDBOn(
 		RelayStopped:      r.stopped,
 		Clock:             xtime.Real,
 		PointerLogEnabled: new(pointerLog),
-		Instrumentation:   ins,
 	}))
 	tdb := &testDB{
 		DB:      db,
@@ -304,6 +294,30 @@ func (db *testDB) OpenWriter(
 		streams: len(cfg.Channels) > 0 && cfg.Mode != writer.ModePersistOnly,
 		virtual: virtual == len(cfg.Channels),
 	}, nil
+}
+
+// openSession opens a writer named name in mode on keys from start at auths. The writer
+// syncs each commit and persists its auto-index each hour.
+func (db *testDB) openSession(
+	ctx context.Context,
+	name string,
+	mode writer.Mode,
+	keys []cesium.ChannelKey,
+	start telem.TimeStamp,
+	autoCommit bool,
+	auths ...xcontrol.Authority,
+) *writer.Writer {
+	GinkgoHelper()
+	return MustSucceed(db.svc.Open(ctx, writer.Config{
+		ControlSubject:           xcontrol.Subject{Key: name, Name: name},
+		Keys:                     channel.KeysFromUint32(keys),
+		Start:                    start,
+		Mode:                     mode,
+		Authorities:              auths,
+		EnableAutoCommit:         new(autoCommit),
+		AutoIndexPersistInterval: telem.Hour,
+		Sync:                     new(true),
+	}))
 }
 
 // mustOpenWriter opens a framer writer on the channels of cfg that closes when the

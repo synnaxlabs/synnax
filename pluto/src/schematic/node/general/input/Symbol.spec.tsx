@@ -9,12 +9,10 @@
 
 import { schematic } from "@synnaxlabs/client";
 import type { Component } from "@synnaxlabs/lyra/component";
-import { Haul } from "@synnaxlabs/lyra/haul";
-import { act, render, type RenderResult } from "@testing-library/react";
-import { ReactFlowProvider } from "@xyflow/react";
+import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { CSS } from "@/css";
+import { readoutTag, renderNode } from "@/schematic/node/fieldtest";
 import { Input } from "@/schematic/node/general/input";
 import { telemTest } from "@/telem/aether/testutil";
 import { createSynnaxWrapper } from "@/testutil";
@@ -32,36 +30,25 @@ const Wrapper = createSynnaxWrapper({
   renderContext: canvasTest.record(),
 });
 
-const readoutTag = async (size: Component.Size): Promise<string | undefined> => {
-  let result: RenderResult | undefined;
-  await act(async () => {
-    result = render(
-      <Wrapper>
-        <ReactFlowProvider>
-          <Haul.Provider>
-            <Input.spec.Node
-              nodeKey={NODE_KEY}
-              selected={false}
-              onConfigChange={vi.fn()}
-              config={schematic.inputNodeConfigZ.parse({
-                variant: "input",
-                stateChannel: 7,
-                size,
-              })}
-            />
-          </Haul.Provider>
-        </ReactFlowProvider>
-      </Wrapper>,
-    );
-  });
-  return result?.container.querySelector(`.${CSS.BE("symbol-field", "readout-value")}`)
-    ?.tagName;
-};
+const createNode = (size?: Component.Size): ReactElement => (
+  <Input.spec.Node
+    nodeKey={NODE_KEY}
+    selected={false}
+    name=""
+    onNameChange={vi.fn()}
+    onConfigChange={vi.fn()}
+    config={schematic.inputNodeConfigZ.parse({
+      variant: "input",
+      stateChannel: 7,
+      size,
+    })}
+  />
+);
 
 describe("Input.Symbol", () => {
   it("should size the readout from the field's size", async () => {
-    expect(await readoutTag("medium")).toBe("P");
-    expect(await readoutTag("large")).toBe("H4");
+    expect(await readoutTag(Wrapper, createNode("medium"))).toBe("P");
+    expect(await readoutTag(Wrapper, createNode("large"))).toBe("H4");
   });
 });
 
@@ -80,23 +67,7 @@ const StaleWrapper = createSynnaxWrapper({
 
 describe("Input.Symbol staleness", () => {
   it("should show the stale indicator on the control chip", async () => {
-    const { findByRole } = render(
-      <StaleWrapper>
-        <ReactFlowProvider>
-          <Haul.Provider>
-            <Input.spec.Node
-              nodeKey={NODE_KEY}
-              selected={false}
-              onConfigChange={vi.fn()}
-              config={schematic.inputNodeConfigZ.parse({
-                variant: "input",
-                stateChannel: 7,
-              })}
-            />
-          </Haul.Provider>
-        </ReactFlowProvider>
-      </StaleWrapper>,
-    );
+    const { findByRole } = renderNode(StaleWrapper, createNode());
     const indicator = await findByRole("img", { name: "Stale" });
     expect(indicator.closest(".pluto-control-state")).not.toBeNull();
   });

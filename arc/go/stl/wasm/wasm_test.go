@@ -19,6 +19,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
@@ -37,6 +38,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -120,12 +122,18 @@ func newHarnessOn(
 	GinkgoHelper()
 	prog := MustSucceed(arc.CompileGraph(ctx, g, NewRoot(nil, chans...)))
 	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil, chans...))
-	Expect(diagnostics.Ok()).To(BeTrue())
+	Expect(diagnostics).To(HaveNoDiagnostics())
 	s := MustSucceed(node.New(analyzed))
 
 	stringsState := stlstrings.NewProgramState()
 	seriesState := series.NewProgramState()
-	channelState := channels.NewProgramState(channelDigests)
+	outputs := set.New(lo.Map(channelDigests, func(d channels.Digest, _ int) uint32 {
+		return d.Key
+	})...)
+	channelState := channels.NewProgramState(
+		channelDigests,
+		channels.NewGroups(channelDigests, outputs, prog.TimeGroups),
+	)
 
 	wasmRT := wazero.NewRuntimeWithConfig(ctx, cfg)
 	statefulMod := MustSucceed(stateful.NewHost(ctx, wasmRT, seriesState, stringsState))
@@ -252,7 +260,13 @@ func newTextHarness(
 
 	stringsState := stlstrings.NewProgramState()
 	seriesState := series.NewProgramState()
-	channelState := channels.NewProgramState(channelDigests)
+	outputs := set.New(lo.Map(channelDigests, func(d channels.Digest, _ int) uint32 {
+		return d.Key
+	})...)
+	channelState := channels.NewProgramState(
+		channelDigests,
+		channels.NewGroups(channelDigests, outputs, prog.TimeGroups),
+	)
 
 	wasmRT := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler())
 	statefulMod := MustSucceed(stateful.NewHost(ctx, wasmRT, seriesState, stringsState))
@@ -3475,7 +3489,7 @@ inline stage {
 			Entry(
 				"strings",
 				&wasm.Module{
-					Channels:      channels.NewProgramState(nil),
+					Channels:      channels.NewProgramState(nil, nil),
 					BatchCapacity: wasm.DefaultBatchCapacity,
 				},
 				"strings: must be non-nil",

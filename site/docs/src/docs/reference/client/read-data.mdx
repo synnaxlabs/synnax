@@ -23,7 +23,11 @@ get samples as they arrive, [stream data](/reference/client/stream-data).
 Give `read` a time range and one or more channels. The time range includes its start and
 excludes its end, as [Time types](/reference/client/time-types#timerange) shows.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -99,7 +103,11 @@ key also finds a channel by its name. To work with the result, see
 
 ## Read the latest samples
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -148,7 +156,11 @@ a plot or a quick check.
 | Stride    | Every `factor`-th sample of each channel.    | `read`, iterators, and exports |
 | Limit     | About `point_limit` points for each channel. | `read` and iterators           |
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -202,7 +214,11 @@ A limit does not reduce string, JSON, UUID, or bytes channels.
 
 The Core writes the CSV file, so your code never holds the whole export in memory:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "To export a CSV file in the Console, see Export data under Ranges.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -254,7 +270,11 @@ fail.
 
 Export samples to an NI TDMS file:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "To export a TDMS file in the Console, see Export data under Ranges.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -294,7 +314,11 @@ channels with no index work as in a [CSV export](#export-to-csv).
 An iterator reads a time range in chunks, so your code holds one chunk in memory at a
 time:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -329,7 +353,11 @@ block.
 Each chunk holds up to 100,000 samples of each channel by default. Set the chunk size
 when you open the iterator:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -371,7 +399,11 @@ a frame.
 With `sy.AUTO_SPAN` as the span, `next` and `prev` read one chunk. In TypeScript, the
 span is optional, and one chunk is the default.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -423,7 +455,11 @@ Another task can close the iterator while a loop reads it. The loop then raises
 
 ### Iterator options
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
 
   <Fragment slot="python">
 

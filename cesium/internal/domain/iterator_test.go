@@ -269,6 +269,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					var forward, backward *domain.Cursor
 					BeforeEach(func(ctx SpecContext) {
 						open := func() *domain.Cursor {
+							GinkgoHelper()
 							c := db.OpenCursor(domain.IterRange(telem.TimeRangeMax))
 							i := DeferClose(&c)
 							Expect(i.SeekGE(ctx, first.Start)).To(BeTrue())

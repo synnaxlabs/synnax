@@ -59,9 +59,10 @@ type, so it also accepts `NS=2;S=Tank1.Pressure`.
 5. Click <Icon.Play /> (**Deploy and start**).
 
 The Console creates a channel for each node, named from the browse name of the node. To
-choose a name, edit the name of the channel before you start. The Console also creates
-an index channel named `<server>_time_for_<task>`, unless one of the channels already
-has an index or you [use server timestamps](#use-server-timestamps).
+choose a name, edit the name of the channel before you start. The new channels use the
+index channel of the first channel that the server already maps. When there is none, the
+Console creates an index channel named `<server>_time_for_<task>`. If another channel
+has that name, the new index channel gets a number, such as `_2`.
 
 <Video id="hardware/opc-ua/read-task" label="Create and start an OPC UA read task" />
 
@@ -179,17 +180,18 @@ add the channels of a CSV file. The Console adds only the nodes that the task do
 have. If one row is not valid, it adds nothing and names the row.
 
 The file starts with a header row. Only `node_id` is required. Commas or tabs can
-separate the cells, and the Console ignores other columns.
+separate the cells, and the Console ignores other columns. Only one row can set `time`.
+The Console also reads the `index` column of a file from Synnax 0.62 as `time`.
 
-| Column      | Default   | Notes                                                        |
-| ----------- | --------- | ------------------------------------------------------------ |
-| `name`      | Empty     | The channel name. Empty uses the node name.                  |
-| `node_name` | Empty     | The node name. Empty uses the end of the node ID.            |
-| `node_id`   |           | See [node IDs](#node-ids).                                   |
-| `field`     | Empty     | See [structure fields](#read-structure-fields).              |
-| `data_type` | `float32` | A Synnax [data type](#data-types).                           |
-| `enabled`   | `true`    | `true` or `false`.                                           |
-| `index`     | `false`   | `true` uses the node as the [index](#use-server-timestamps). |
+| Column      | Default   | Notes                                                                 |
+| ----------- | --------- | --------------------------------------------------------------------- |
+| `name`      | Empty     | The channel name. Empty uses the node name.                           |
+| `node_name` | Empty     | The node name. Empty uses the end of the node ID.                     |
+| `node_id`   |           | See [node IDs](#node-ids).                                            |
+| `field`     | Empty     | See [structure fields](#read-structure-fields).                       |
+| `data_type` | `float32` | A Synnax [data type](#data-types).                                    |
+| `enabled`   | `true`    | `true` or `false`.                                                    |
+| `time`      | `false`   | `true` makes the node the [time](#use-server-timestamps) of the task. |
 
 <Divider.Divider x />
 
@@ -237,10 +239,24 @@ By default, the Driver gives the values of each read the time halfway through th
 request. To use the time from the server instead:
 
 1. Add a node with a DateTime value, such as the source time of the PLC, to the task.
-2. Turn on **Use as index** for that channel.
+2. Click **Use as time** on that channel.
 
-The Driver then uses the value of that node as the timestamp of every channel in the
-task. Only one channel can be the index.
+The node moves from **Channels** to the **Time** field. It is no longer a channel. The
+Driver uses its value as the timestamp of every channel in the task. A task has one time
+node: when you make another node the time, the old one goes back to **Channels**. To use
+the Driver clock again, click <Icon.Close /> (**Move to channels**) in **Time**.
+
+In code, set `time` on the task: `time=opcua.TimeNode(node_id="NS=2;S=PLC.Time")` in
+Python, or `time: { nodeId: "NS=2;S=PLC.Time" }` in the TypeScript config.
+
+Timestamps must increase. When the timestamp from the server is not after the last one
+in the index channel, the task skips the sample for every channel on that index. When
+the timestamps do not increase for 5 seconds, the task shows the warning "Index
+timestamps not increasing".
+
+When you use server time for a task that already has data, check the clock of the
+server. If it is behind the last stored sample, the task stores nothing until the server
+clock passes that sample.
 
 <Divider.Divider x />
 
@@ -258,7 +274,8 @@ keeps running. When the value becomes good again, the task records it.
 By default, a Bad value skips the sample for every channel on the same index. Turn on
 **NaN fill** to write `NaN` for a float channel instead, so that the other channels keep
 their samples. A line plot shows `NaN` as a gap. A Bad value of a channel that is not a
-float still skips its index.
+float still skips its index. A Bad value of the [time node](#use-server-timestamps)
+skips the sample for every channel that it times, with NaN fill on or off.
 
 <Divider.Divider x />
 
@@ -284,16 +301,17 @@ be running.
 
 ## Task options
 
-| Field                  | Default                 | Notes                                                                           |
-| ---------------------- | ----------------------- | ------------------------------------------------------------------------------- |
-| `device`               |                         | **OPC UA server** in the Console. The key of the server.                        |
-| `sampling`             | `{"type": "unary"}`     | `sy.opcua.ArraySampling(size=5)` reads arrays. See [read arrays](#read-arrays). |
-| `sample_rate`          | 50 Hz (10 Hz in Python) | Reads per second. At most 10,000.                                               |
-| `stream_rate`          | 25 Hz (5 Hz in Python)  | Frames per second sent to the Core. At most the sample rate. Not in array mode. |
-| `sampling.size`        | `1`                     | Values in each array node.                                                      |
-| `nan_fill_enabled`     | `false`                 | See [bad values](#bad-values).                                                  |
-| `data_saving_disabled` | `false`                 | See [data saving](/reference/hardware/tasks#data-saving).                       |
-| `auto_start`           | `false`                 | Starts the task each time the Driver starts.                                    |
+| Field                  | Default                 | Notes                                                                                                                         |
+| ---------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `device`               |                         | **OPC UA server** in the Console. The key of the server.                                                                      |
+| `sampling`             | `{"type": "unary"}`     | `sy.opcua.ArraySampling(size=5)` reads arrays. See [read arrays](#read-arrays).                                               |
+| `sample_rate`          | 50 Hz (10 Hz in Python) | Reads per second. At most 10,000.                                                                                             |
+| `stream_rate`          | 25 Hz (5 Hz in Python)  | Frames per second sent to the Core. At most the sample rate. Not in array mode.                                               |
+| `sampling.size`        | `1`                     | Values in each array node.                                                                                                    |
+| `nan_fill_enabled`     | `false`                 | See [bad values](#bad-values).                                                                                                |
+| `time`                 |                         | **Time** in the Console. Unset, the Driver times each read by its own clock. See [server timestamps](#use-server-timestamps). |
+| `data_saving_disabled` | `false`                 | See [data saving](/reference/hardware/tasks#data-saving).                                                                     |
+| `auto_start`           | `false`                 | Starts the task each time the Driver starts.                                                                                  |
 
 See [timing](/reference/hardware/tasks#timing). When a task has more nodes than the
 server accepts in one request, the Driver splits each read into smaller requests.
@@ -302,16 +320,15 @@ server accepts in one request, the Driver splits each read into smaller requests
 
 ## Channel reference
 
-| Field       | Default     | Notes                                                                            |
-| ----------- | ----------- | -------------------------------------------------------------------------------- |
-| `name`      | `""`        | The name of the channel that the Console creates.                                |
-| `channel`   |             | The key of the channel that records the values.                                  |
-| `node_id`   |             | See [node IDs](#node-ids).                                                       |
-| `field`     | `""`        | The field of a structure node. See [structure fields](#read-structure-fields).   |
-| `node_name` | `""`        | The browse name, or the folder path. Names the channel when the name is empty.   |
-| `data_type` | `"float32"` | The data type of the channel that the Console creates.                           |
-| `is_index`  | `false`     | Shows only for a DateTime node. See [server timestamps](#use-server-timestamps). |
-| `disabled`  | `false`     | **Enabled** in the Console. A disabled channel is not read.                      |
+| Field       | Default     | Notes                                                                          |
+| ----------- | ----------- | ------------------------------------------------------------------------------ |
+| `name`      | `""`        | The name of the channel that the Console creates.                              |
+| `channel`   |             | The key of the channel that records the values.                                |
+| `node_id`   |             | See [node IDs](#node-ids).                                                     |
+| `field`     | `""`        | The field of a structure node. See [structure fields](#read-structure-fields). |
+| `node_name` | `""`        | The browse name, or the folder path. Names the channel when the name is empty. |
+| `data_type` | `"float32"` | The data type of the channel that the Console creates.                         |
+| `disabled`  | `false`     | **Enabled** in the Console. A disabled channel is not read.                    |
 
 ### Data types
 
@@ -392,6 +409,23 @@ Check the device that the server reads the node from.
 </Problem.Fix>
 </Problem.Item>
 
+<Problem.Item message={"Index timestamps not increasing"}>
+<Problem.Cause>
+
+The timestamp from the server has not changed, or is before the last one in the index
+channel. The task skips each sample until the timestamp is after the last one. See
+[server timestamps](#use-server-timestamps).
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check that the clock of the device runs and shows the correct time. If the clock was
+ahead, correct it, delete the samples with the wrong timestamps, and start the task
+again.
+
+</Problem.Fix>
+</Problem.Item>
+
 <Problem.Item message={"Failed to read data"}>
 <Problem.Cause>
 
@@ -416,6 +450,20 @@ Another task already reads the node into that channel.
 <Problem.Fix>
 
 Move the channels to one task.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"A channel that you cannot see reads ..."}>
+<Problem.Cause>
+
+The server reads the node into a channel that your account cannot see, such as a channel
+of another task. The deploy does not take the node from that channel.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Ask a user who can see the channel to unbind it from the node or to deploy the task.
 
 </Problem.Fix>
 </Problem.Item>

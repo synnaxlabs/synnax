@@ -77,7 +77,6 @@ var _ = Describe("Config", func() {
 		Entry("a version it does not read", func(c *state.Config) { c.Version = 2 },
 			"versions"),
 		Entry("append", func(c *state.Config) { c.Append = nil }, "append"),
-		Entry("executor", func(c *state.Config) { c.Executor = nil }, "executor"),
 		Entry("on head", func(c *state.Config) { c.OnHead = nil }, "on_head"),
 		Entry(
 			"a negative length bound",
@@ -98,6 +97,21 @@ var _ = Describe("Config", func() {
 			"a negative open pointer count",
 			func(c *state.Config) { c.OpenPointers = -1 },
 			"open_pointers",
+		),
+		Entry(
+			"a negative threshold",
+			func(c *state.Config) { c.Threshold = -0.1 },
+			"threshold",
+		),
+		Entry(
+			"a threshold above one",
+			func(c *state.Config) { c.Threshold = 1.5 },
+			"threshold",
+		),
+		Entry(
+			"a threshold with no entry limit",
+			func(c *state.Config) { c.Threshold = 0.2 },
+			"entry_limit",
 		),
 	)
 
@@ -151,6 +165,15 @@ var _ = Describe("Load", func() {
 		Entry("a version this binary does not read", func(d *draft) {
 			d.six[0].Version = 2
 		}, MatchError(log.ErrUnknown), "segment 3 has format version 2"),
+		Entry("a version 0 segment that is not sealed", func(d *draft) {
+			d.six[0].Version, d.six[0].File = 0, 4
+		}, refused(), "segment 3 of version 0 is not a sealed old file"),
+		Entry("a version 0 segment with no old file", func(d *draft) {
+			d.six[0].Version, d.six[0].Sealed = 0, true
+		}, refused(), "segment 3 of version 0 is not a sealed old file"),
+		Entry("a version 1 segment that names an old file", func(d *draft) {
+			d.six[0].File = 4
+		}, refused(), "segment 3 of version 1 names old file 4"),
 		Entry("a pointer of no samples", func(d *draft) {
 			d.six[0].Pointers = state.NewPointers(pointer(1, 0, 10, 30, 0, 12, 0))
 		}, refused(), "a pointer of 0 samples"),
@@ -334,17 +357,50 @@ var _ = Describe("Replay", func() {
 		Expect(both.Clocks()).To(Equal([]uint32{5, 8}), "a published Channel")
 	})
 
-	It("Should return the replayed state from Replayed while readers see none of it",
+	It("Should return the head at a replay switch before readers see it",
 		func() {
 			Expect(s.Replay(10, []log.Record{
 				create(7, 9, 5),
 				commit(2, 3, 0, 60, 70, slot(7, 8)),
 			})).To(Succeed())
 			var ch *state.Channel
+			Expect(s.ReplaySwitch(2).Channels).
+				To(ContainElement(HaveField("Key", uint32(9)), &ch))
+			Expect(segments(ch)).To(HaveLen(1))
 			Expect(s.Replayed().Channels).
 				To(ContainElement(HaveField("Key", uint32(9)), &ch))
 			Expect(segments(ch)).To(HaveLen(1))
 			Expect(s.Channel(9)).To(BeNil())
+		})
+
+	It("Should keep kills on each side of a replay switch until its head covers them",
+		func() {
+			Expect(replay(
+				&log.Seal{Segment: 3, Length: 12, TailCRC: 3},
+				&log.Tombstone{
+					Key: 6, Start: 15, End: 25, Left: cutOf(1, 10), Right: cutOf(2, 30),
+				},
+			)).To(Succeed())
+			before := state.Kill{Key: 6, Segment: 3, Generation: 1}
+			after := state.Kill{Key: 6, Segment: 3, Generation: 5}
+			head := s.ReplaySwitch(5)
+			Expect(s.Replay(11, []log.Record{&log.Restart{}})).To(Succeed())
+			Expect(s.EndReplay().Sequence).To(Equal(uint64(11)))
+			Expect(head.Sequence).To(Equal(uint64(10)))
+			Expect(head.Kills).To(HaveExactElements(before))
+			run(s)
+			Expect(s.Parted(1, nil, nil, nil, nil, func(uint64) {})).To(Succeed())
+			Expect(s.Durable(12, []log.Record{
+				&log.Tombstone{Key: 6, Start: 30, End: 31},
+			})).To(Succeed())
+			Expect(MustSucceed(s.Snapshot()).Kills).To(HaveExactElements(before, after))
+			Expect(s.Parted(5, nil, nil, nil, nil, func(uint64) {})).To(Succeed())
+			Expect(MustSucceed(s.Snapshot()).Kills).To(HaveExactElements(after))
+			Expect(s.Switch(6)).To(Succeed())
+			Expect(s.Parted(6, nil, nil, nil, nil, func(uint64) {})).To(Succeed())
+			Expect(MustSucceed(s.Snapshot()).Kills).To(BeEmpty())
+			Expect(a.switched()).To(HaveLen(1))
+			Expect(a.switched()[0].Kills).To(HaveExactElements(after))
 		})
 
 	It("Should seal every open segment at a restart", func() {
@@ -445,6 +501,12 @@ var _ = Describe("Replay", func() {
 			MatchError(log.ErrUnknown),
 			"segment 7 has format version 2",
 		),
+		Entry(
+			"a create of version 0",
+			&log.Create{Segment: 7, Key: 9, Clock: 5},
+			refused(),
+			"create of segment 7 of version 0",
+		),
 		Entry("a commit with no slot", commit(1, 3, 0, 60, 60), refused(),
 			"commit with no slot"),
 		Entry("a commit of no samples", commit(0, 3, 0, 60, 60, slot(4, 20)),
@@ -489,9 +551,15 @@ var _ = Describe("Replay", func() {
 			refused(), "drop of key 5, the clock of segment 3 of key 6"),
 		Entry("a clear of a key with no intent", &log.Intent{Key: 9, Cleared: true},
 			refused(), "intent of key 9 cleared, but it has none"),
-		Entry("a replace", &log.Replace{Old: 2, New: 5}, MatchError(log.ErrUnknown),
-			"Replace"),
-		Entry("a check", &log.Check{Segment: 2}, MatchError(log.ErrUnknown), "Check"),
+		Entry("a replace by a segment that no create made",
+			&log.Replace{Old: 2, New: 5}, refused(),
+			"replace of segment 2 by 5, which is not a new segment"),
+		Entry(
+			"a check of a version 1 segment",
+			&log.Check{Segment: 2, Key: 5},
+			refused(),
+			"check of segment 2, which is not a sealed version 0 segment",
+		),
 	)
 
 	It("Should refuse a commit that names segments of two clocks", func() {

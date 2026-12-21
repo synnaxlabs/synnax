@@ -27,6 +27,7 @@ class OPCUAReadTaskCase(SimulatorCase, ReadTaskCase[sy.opcua.ReadTask]):
     sim_classes = [OPCUASim]
     SAMPLE_RATE = 50 * sy.Rate.HZ
     sampling: sy.opcua.Sampling = sy.opcua.UnarySampling()
+    time_node: sy.opcua.TimeNode | None = None
 
     @staticmethod
     @abstractmethod
@@ -48,6 +49,7 @@ class OPCUAReadTaskCase(SimulatorCase, ReadTaskCase[sy.opcua.ReadTask]):
             stream_rate=self.STREAM_RATE,
             sampling=self.sampling,
             channels=self.create_channels(self.client),
+            time=self.time_node,
         )
 
 

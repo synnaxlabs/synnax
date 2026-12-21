@@ -674,15 +674,9 @@ func buildUnionCodec(
 	goName := naming.GetGoName(entry)
 	b.imports["github.com/synnaxlabs/x/errors"] = ""
 
-	var baseEmbeds []string
-	for _, ext := range form.Extends {
-		parent, ok := ext.Resolve(table)
-		if !ok {
-			return concreteCodec{}, errors.Newf(
-				"union %s: unresolved base %s", entry.Name, ext.Name,
-			)
-		}
-		baseEmbeds = append(baseEmbeds, naming.GetGoName(parent))
+	baseEmbeds, err := baseEmbedNames(entry, form, table)
+	if err != nil {
+		return concreteCodec{}, err
 	}
 
 	var enc []string
@@ -727,6 +721,27 @@ func buildUnionCodec(
 		EncodeBody: strings.Join(enc, "\n"),
 		DecodeBody: strings.Join(dec, "\n"),
 	}, nil
+}
+
+// baseEmbedNames returns the Go names of the bases that the union entry extends.
+func baseEmbedNames(
+	entry resolution.Type,
+	form resolution.UnionForm,
+	table *resolution.Table,
+) ([]string, error) {
+	var names []string
+	for _, ext := range form.Extends {
+		parent, ok := ext.Resolve(table)
+		if !ok {
+			return nil, errors.Newf(
+				"union %s: unresolved base %s",
+				entry.Name,
+				ext.Name,
+			)
+		}
+		names = append(names, naming.GetGoName(parent))
+	}
+	return names, nil
 }
 
 // variantCase returns the encode and decode statements of the switch case for the
@@ -846,7 +861,7 @@ func (b *encoderBuilder) processOptional(
 		return errors.Newf("cannot resolve type %q (field=%s)", f.Type.Name, f.Name)
 	}
 
-	actual := b.unwrapType(resolved)
+	actual := typemap.UnwrapType(resolved, b.table)
 
 	// Optional arrays/maps. A fixed-size array is a value, so it takes a pointer.
 	_, fixed := resolution.ArraySize(f.Type, b.table)
@@ -1289,7 +1304,11 @@ func (b *encoderBuilder) jsonLeaf(ind, valPath, setPath string) {
 func (b *encoderBuilder) processLeaf(
 	typ resolution.Type, getPath, setPath string,
 ) error {
-	primName, goTypeCast, err := b.resolveLeaf(typ)
+	primName, goTypeCast, err := typemap.ResolveLeafPrimitive(
+		typ,
+		b.table,
+		b.goTypeName,
+	)
 	if err != nil {
 		return err
 	}
@@ -1399,22 +1418,12 @@ func (b *encoderBuilder) canResolve(ref resolution.TypeRef) bool {
 	return ok
 }
 
-func (b *encoderBuilder) unwrapType(typ resolution.Type) resolution.Type {
-	return typemap.UnwrapType(typ, b.table)
-}
-
 // takeNonNil reports whether the value about to be encoded is known non-nil, and clears
 // the flag so the value's elements write their own presence bits.
 func (b *encoderBuilder) takeNonNil() bool {
 	known := b.skipNilCheck
 	b.skipNilCheck = false
 	return known
-}
-
-func (b *encoderBuilder) resolveLeaf(
-	typ resolution.Type,
-) (primName, goTypeCast string, err error) {
-	return typemap.ResolveLeafPrimitive(typ, b.table, b.goTypeName)
 }
 
 // recordGoType returns the Go type of a `record` nested in a generic container, and

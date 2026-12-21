@@ -18,6 +18,7 @@ import (
 	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -26,8 +27,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -46,6 +50,8 @@ type Services struct {
 	ICD *icd.Service
 	// Group stores the groups that channels and legacy devices sit in.
 	Group *group.Service
+	// Rack stores the racks that devices sit on.
+	Rack *rack.Service
 }
 
 // OpenServices opens Services on node. Each service closes when the spec or suite that
@@ -79,6 +85,17 @@ func OpenServices(ctx context.Context, node disttestutil.Node) Services {
 		DB:          s.DB,
 		ImEx:        imex.NewService(),
 		Enumeration: s.Enumeration,
+	}))
+	roles := testutil.MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: s.DB}))
+	s.Rack = testutil.MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+		DB:      s.DB,
+		HostKey: node.Identity.HostKey,
+		Status:  s.Status,
+		DriverRole: testutil.MustSucceed(
+			racktestutil.CreateDriverRole(ctx, s.DB, roles),
+		),
+		// No Driver reports for the rack, so a check would overwrite task statuses.
+		HealthCheckInterval: telem.Hour,
 	}))
 	return s
 }

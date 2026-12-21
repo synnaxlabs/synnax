@@ -141,75 +141,83 @@ func newDeviceRefs() deviceRefs {
 			Kind:     gorp.Place,
 			Targets:  func(d *refDevice) []uint32 { return []uint32{d.Rack} },
 		}),
-		parent: gorp.NewKeyReference(
-			gorp.KeyReferenceConfig[string, *refDevice, string]{
-				Name:     "parent",
-				Table:    "device",
-				OnDelete: gorp.Cascade,
-				Kind:     gorp.Place,
-				Acyclic:  true,
-				Targets: func(d *refDevice) []string {
-					if d.Parent == "" {
-						return nil
-					}
-					return []string{d.Parent}
-				},
-				Retarget: func(
-					_ context.Context,
-					_ gorp.Tx,
-					d *refDevice,
-					to map[string]string,
-				) error {
-					if t, ok := to[d.Parent]; ok {
-						d.Parent = t
-					}
-					return nil
-				},
-			},
-		),
-		labels: gorp.NewKeyReference(
-			gorp.KeyReferenceConfig[string, *refDevice, string]{
-				Name:     "labels",
-				Table:    "label",
-				OnDelete: gorp.Detach,
-				Kind:     gorp.Use,
-				Targets:  func(d *refDevice) []string { return d.Labels },
-				// Only a device on rack 2 may hold the label "r2".
-				Check: func(_ context.Context, _ gorp.Tx, d *refDevice, l string) error {
-					if l == "r2" && d.Rack != 2 {
-						return errors.Wrapf(
-							validate.ErrValidation,
-							"%s needs rack 2",
-							l,
-						)
-					}
-					return nil
-				},
-				Detach: func(d *refDevice, l string) {
-					d.Labels = slices.DeleteFunc(
-						slices.Clone(d.Labels),
-						func(v string) bool {
-							return v == l
-						},
-					)
-				},
-				Retarget: func(
-					_ context.Context,
-					_ gorp.Tx,
-					d *refDevice,
-					to map[string]string,
-				) error {
-					d.Labels = gorp.RetargetEach(
-						slices.Clone(d.Labels),
-						to,
-						func(v string) string { return v },
-						func(v *string, t string) { *v = t },
-					)
-					return nil
-				},
-			},
-		),
+		parent: newParentRef(),
+		labels: newLabelsRef(),
 	}
+}
+
+func newParentRef() *gorp.KeyReference[string, *refDevice, string] {
+	return gorp.NewKeyReference(
+		gorp.KeyReferenceConfig[string, *refDevice, string]{
+			Name:     "parent",
+			Table:    "device",
+			OnDelete: gorp.Cascade,
+			Kind:     gorp.Place,
+			Acyclic:  true,
+			Targets: func(d *refDevice) []string {
+				if d.Parent == "" {
+					return nil
+				}
+				return []string{d.Parent}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				d *refDevice,
+				to map[string]string,
+			) error {
+				if t, ok := to[d.Parent]; ok {
+					d.Parent = t
+				}
+				return nil
+			},
+		},
+	)
+}
+
+func newLabelsRef() *gorp.KeyReference[string, *refDevice, string] {
+	return gorp.NewKeyReference(
+		gorp.KeyReferenceConfig[string, *refDevice, string]{
+			Name:     "labels",
+			Table:    "label",
+			OnDelete: gorp.Detach,
+			Kind:     gorp.Use,
+			Targets:  func(d *refDevice) []string { return d.Labels },
+			// Only a device on rack 2 may hold the label "r2".
+			Check: func(_ context.Context, _ gorp.Tx, d *refDevice, l string) error {
+				if l == "r2" && d.Rack != 2 {
+					return errors.Wrapf(
+						validate.ErrValidation,
+						"%s needs rack 2",
+						l,
+					)
+				}
+				return nil
+			},
+			Detach: func(d *refDevice, l string) {
+				d.Labels = slices.DeleteFunc(
+					slices.Clone(d.Labels),
+					func(v string) bool {
+						return v == l
+					},
+				)
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				d *refDevice,
+				to map[string]string,
+			) error {
+				d.Labels = gorp.RetargetEach(
+					slices.Clone(d.Labels),
+					to,
+					func(v string) string { return v },
+					func(v *string, t string) { *v = t },
+				)
+				return nil
+			},
+		},
+	)
 }
 
 func (r deviceRefs) all() []gorp.Reference[string, *refDevice] {
@@ -741,6 +749,7 @@ var _ = Describe("Reference", func() {
 					Expect(createDevice(ctx, &refDevice{Key: k, Rack: 1})).To(Succeed())
 				}
 				page := func(after string) []string {
+					GinkgoHelper()
 					q := devices.NewRetrieve().Where(deviceRef.rack.Filter(1)).Limit(2)
 					if after != "" {
 						q = q.After(after)

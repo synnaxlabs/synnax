@@ -40,7 +40,7 @@ const feed = (key: (name: string) => channel.Key): schematic.New => {
     levelHidden: true,
   };
   const value = (text: string, ch: string, units: string, inlineSize = 90): Config => ({
-    variant: "value",
+    variant: "readout",
     label: label(text),
     channel: key(ch),
     units,
@@ -204,7 +204,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
 
     await session.click(change, { text: true });
     const group = drawer
-      .locator(".lyra-tabs__tab")
+      .locator(".console-schematic__symbols-groups-item")
       .filter({ hasText: "Valves" })
       .first();
     await session.waitFor(group);

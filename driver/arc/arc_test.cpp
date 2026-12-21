@@ -38,6 +38,8 @@
 
 #include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/loop/loop.h"
+#include "core/pkg/transport/grpc/arc/arc.pb.h"
+#include "core/pkg/transport/grpc/status/status.pb.h"
 #include "driver/arc/arc.h"
 #include "driver/arc/task.h"
 #include "driver/bypass/bypass.h"
@@ -208,6 +210,23 @@ x::telem::Frame stamped(
     fr.emplace(idx.key, std::move(idx_series));
     fr.emplace(ch.key, std::move(value_series));
     return fr;
+}
+
+/// @brief it should give the Arc runtime the key, type, index, virtual flag, and name
+/// of a channel.
+TEST(DigestOf, TakesEachFieldOfTheChannel) {
+    synnax::channel::Channel ch;
+    ch.key = 5;
+    ch.data_type = x::telem::FLOAT64_T;
+    ch.index = 6;
+    ch.is_virtual = true;
+    ch.name = "pressure";
+    const auto d = arc::digest_of(ch);
+    EXPECT_EQ(d.key, 5);
+    EXPECT_EQ(d.data_type, x::telem::FLOAT64_T);
+    EXPECT_EQ(d.index, 6);
+    EXPECT_TRUE(d.is_virtual);
+    EXPECT_EQ(d.name, "pressure");
 }
 
 TEST(TaskConfigParsing, DefaultLoopConfig) {
@@ -4969,6 +4988,46 @@ public:
     }
 };
 
+/// @brief a streamer factory that counts the streamers that factory opened.
+class OpenCountingStreamerFactory final : public pipeline::StreamerFactory {
+    std::shared_ptr<pipeline::StreamerFactory> factory;
+    mutable std::mutex mu;
+    std::condition_variable cv;
+    std::size_t opens = 0;
+
+public:
+    explicit OpenCountingStreamerFactory(
+        std::shared_ptr<pipeline::StreamerFactory> factory
+    ):
+        factory(std::move(factory)) {}
+
+    /// @returns the number of streamers opened so far.
+    [[nodiscard]] std::size_t opened() const {
+        std::lock_guard lock(this->mu);
+        return this->opens;
+    }
+
+    /// @brief blocks until count streamers opened.
+    void wait_opened(const std::size_t count) {
+        std::unique_lock lock(this->mu);
+        this->cv.wait(lock, [&] { return this->opens >= count; });
+    }
+
+    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
+        auto res = this->factory->open_streamer(std::move(config), canceler);
+        if (res.second) return res;
+        {
+            std::lock_guard lock(this->mu);
+            ++this->opens;
+        }
+        this->cv.notify_all();
+        return res;
+    }
+};
+
 /// @brief runs Arc tasks whose Core streamer is always unreachable, so their input
 /// comes only from the bypass bus.
 class OutageTest : public ::testing::Test {
@@ -4976,20 +5035,35 @@ protected:
     std::shared_ptr<synnax::Synnax> client;
     std::shared_ptr<bypass::Bus> bus;
     std::shared_ptr<pipeline::testutil::WriterFactory> mock_writer;
-    std::shared_ptr<pipeline::testutil::StreamerFactory> unreachable;
+    /// @brief opens control streamers that read the bus.
+    std::shared_ptr<OpenCountingStreamerFactory> streamers;
     std::shared_ptr<task::MockContext> ctx;
 
     void SetUp() override {
         this->client = std::make_shared<synnax::Synnax>(new_test_client());
         this->bus = std::make_shared<bypass::Bus>();
         this->mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
-        this->unreachable = std::make_shared<pipeline::testutil::StreamerFactory>(
+        auto unreachable = std::make_shared<pipeline::testutil::StreamerFactory>(
             std::vector(10000, freighter::UNREACHABLE),
             std::make_shared<std::vector<pipeline::testutil::StreamerConfig>>(
                 std::vector<pipeline::testutil::StreamerConfig>{
                     {std::make_shared<std::vector<x::telem::Frame>>(),
                      {},
                      x::errors::NIL}
+                }
+            )
+        );
+        this->streamers = std::make_shared<OpenCountingStreamerFactory>(
+            std::make_shared<bypass::pipeline::StreamerFactory>(
+                std::move(unreachable),
+                this->bus,
+                x::control::Subject{},
+                x::breaker::Config{
+                    .name = "arc_test",
+                    .base_interval = x::telem::MILLISECOND,
+                    .max_retries = 2,
+                    .scale = 1,
+                    .max_interval = x::telem::MILLISECOND,
                 }
             )
         );
@@ -5044,19 +5118,7 @@ protected:
         this->bus->register_channels(
             ASSERT_NIL_P(this->client->channels.retrieve(inputs))
         );
-        if (control_factory == nullptr)
-            control_factory = std::make_shared<bypass::pipeline::StreamerFactory>(
-                this->unreachable,
-                this->bus,
-                x::control::Subject{},
-                x::breaker::Config{
-                    .name = "arc_test",
-                    .base_interval = x::telem::MILLISECOND,
-                    .max_retries = 2,
-                    .scale = 1,
-                    .max_interval = x::telem::MILLISECOND,
-                }
-            );
+        if (control_factory == nullptr) control_factory = this->streamers;
         return ASSERT_NIL_P(
             arc::Task::create(
                 task_meta,
@@ -5136,11 +5198,12 @@ protected:
         });
     }
 
-    /// @brief starts task and waits until its streamer reads the bus.
+    /// @brief starts task and waits until its streamer reads the bus. The wait has no
+    /// deadline, so that a stall of the test process cannot fail it.
     void start(arc::Task &task) const {
-        const auto opens = this->unreachable->streamer_opens.load();
+        const auto opens = this->streamers->opened();
         task.start("test_start");
-        ASSERT_EVENTUALLY_GE(this->unreachable->streamer_opens.load(), opens + 5);
+        this->streamers->wait_opened(opens + 1);
     }
 
     /// @brief publishes a single sample of key to the bus.
@@ -5360,6 +5423,53 @@ TEST_F(OutageTest, KeepsCalculationsWhenReloadFails) {
     ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 8.0f));
 }
 
+/// @brief it should keep the calculation of a deleted channel that the Arc reads when
+/// the Arc still compiles, as a new channel has the deleted channel's name.
+TEST_F(OutageTest, KeepsCalculationOfDeletedChannelThatArcReads) {
+    const auto a = this->create_channel("a", x::telem::FLOAT32_T);
+    const auto out = this->create_channel("out", x::telem::FLOAT32_T);
+    const auto doubled = this->create_calculated("doubled", a.name + " * 2");
+    const auto task = this->create_task(doubled.name + " -> " + out.name, {a.key});
+    ASSERT_NIL_P(
+        post_api("/channel/delete", {{"keys", nlohmann::json::array({doubled.key})}})
+    );
+    ASSERT_NIL_P(create_calculated_channel(
+        *this->client,
+        doubled.name,
+        "return " + a.name + " * 3"
+    ));
+    this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_EQ(this->warning(), "Failed to reload calculations");
+    this->publish(a.key, 1.0f);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 2.0f));
+}
+
+/// @brief it should keep the calculation of a deleted channel that the Arc reads when
+/// a channel it reads was deleted too.
+TEST_F(OutageTest, KeepsNestedCalculationOfDeletedChannelThatArcReads) {
+    const auto a = this->create_channel("a", x::telem::FLOAT32_T);
+    const auto out = this->create_channel("out", x::telem::FLOAT32_T);
+    const auto inner = this->create_calculated("inner", a.name + " * 2");
+    const auto outer = this->create_calculated("outer", inner.name + " + 1");
+    const auto task = this->create_task(outer.name + " -> " + out.name, {a.key});
+    ASSERT_NIL_P(post_api(
+        "/channel/delete",
+        {{"keys", nlohmann::json::array({inner.key, outer.key})}}
+    ));
+    ASSERT_NIL_P(create_calculated_channel(
+        *this->client,
+        outer.name,
+        "return " + a.name + " * 3"
+    ));
+    this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_EQ(this->warning(), "Failed to reload calculations");
+    this->publish(a.key, 2.0f);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 5.0f));
+    EXPECT_FALSE(this->wrote(out.key, 6.0f));
+}
+
 /// @brief it should drop a nested calculation that an edit leaves unread.
 TEST_F(OutageTest, DropsCalculationNoLongerRead) {
     const auto a = this->create_channel("a", x::telem::FLOAT32_T);
@@ -5420,10 +5530,11 @@ TEST_F(OutageTest, RetriesFailedReloadWhenControlReopens) {
         nullptr,
         control
     );
+    // The edit comes before the watch opens, so only the reload of the open fails.
+    this->set_expression(inner, b.name + " * 3");
     task->start("test_start");
     x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(control->opens.load(), 1);
-    this->set_expression(inner, b.name + " * 3");
     ASSERT_EVENTUALLY_EQ(this->warning(), "Failed to reload calculations");
     // The failed reload keeps the old calculations.
     ASSERT_EVENTUALLY_TRUE([&] {
@@ -5455,13 +5566,14 @@ TEST_F(OutageTest, DoesNotRetryRejectedReloadWhenControlReopens) {
         nullptr,
         control
     );
-    task->start("test_start");
-    x::defer::defer stop([&] { task->stop("test_stop", true); });
-    ASSERT_EVENTUALLY_GE(control->opens.load(), 1);
-    // The Arc names the deleted channel, so it no longer compiles.
+    // The Arc names the deleted channel, so it no longer compiles. The delete comes
+    // before the watch opens, so only the reload of the open fails.
     ASSERT_NIL_P(
         post_api("/channel/delete", {{"keys", nlohmann::json::array({doubled.key})}})
     );
+    task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_GE(control->opens.load(), 1);
     ASSERT_EVENTUALLY_EQ(this->warnings("Failed to reload calculations"), 1);
     control->fail = true;
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(

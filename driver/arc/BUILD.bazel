@@ -68,10 +68,14 @@ cc_test(
 cc_test(
     name = "arc_test",
     srcs = ["arc_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         "//client/cpp/arc/task",
         "//client/cpp/testutil",
+        "//core/pkg/transport/grpc:api_grpc",
         "//driver/arc",
         "//driver/bypass",
         "//driver/bypass/pipeline",
@@ -95,8 +99,12 @@ cc_test(
 cc_test(
     name = "calculator_test",
     srcs = ["calculator_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
+        "//arc/cpp/runtime/testutil:module",
         "//client/cpp/testutil",
         "//driver/arc",
         "//x/cpp/testutil",

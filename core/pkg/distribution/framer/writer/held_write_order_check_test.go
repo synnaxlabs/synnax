@@ -11,6 +11,7 @@ package writer_test
 
 import (
 	"bytes"
+	"fmt"
 	"path"
 	"slices"
 	"strconv"
@@ -27,7 +28,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/confluence"
-	"github.com/synnaxlabs/x/control"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -81,13 +81,23 @@ type heldWriteFile struct {
 }
 
 func (f heldWriteFile) Write(p []byte) (int, error) {
+	f.wait()
+	return f.File.Write(p)
+}
+
+// WriteAt holds as Write does, since the pointer log writes segments at an offset.
+func (f heldWriteFile) WriteAt(p []byte, off int64) (int, error) {
+	f.wait()
+	return f.File.WriteAt(p, off)
+}
+
+func (f heldWriteFile) wait() {
 	h := f.hold
 	if slices.Contains(strings.Split(f.dir, "/"), h.dir) &&
 		h.armed.CompareAndSwap(true, false) {
 		close(h.held)
 		<-h.release
 	}
-	return f.File.Write(p)
 }
 
 var _ = Describe("Check: the stream order of a handoff during a held Cesium write",
@@ -96,20 +106,6 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 			index = channel.NewKey(1, 1)
 			data  = channel.NewKey(1, 2)
 		)
-		config := func(
-			name string,
-			keys channel.Keys,
-			authority control.Authority,
-		) writer.Config {
-			return writer.Config{
-				ControlSubject:   control.Subject{Key: name, Name: name},
-				Keys:             keys,
-				Start:            10 * telem.SecondTS,
-				Authorities:      []control.Authority{authority},
-				Sync:             new(true),
-				EnableAutoCommit: new(false),
-			}
-		}
 
 		It("Should stream no write of a writer that lost a channel after a write of "+
 			"the writer that took it, while Cesium holds the old write", func(
@@ -147,14 +143,14 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 				TS:                db,
 				Writes:            writes,
 				RelayStopped:      make(chan struct{}),
-				PointerLogEnabled: new(false),
+				PointerLogEnabled: new(true),
 				Clock:             xtime.Real,
 			}))
 			lowData, highData := telem.NewSeriesV[int64](1), telem.NewSeriesV[int64](2)
 			// A session that writes only the data channel starts at a stamp that the
 			// index holds.
 			clock := MustSucceed(
-				svc.Open(ctx, config("clock", channel.Keys{index}, 100)),
+				svc.Open(ctx, controlConfig("clock", 100, index)),
 			)
 			Expect(MustSucceed(clock.Write(
 				frame.NewUnary(index, telem.NewSeriesSecondsTSV(10)),
@@ -162,7 +158,7 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 			_, authorized := MustSucceed2(clock.Commit())
 			Expect(authorized).To(BeTrue())
 			Expect(clock.Close()).To(Succeed())
-			lowCfg := config("low", channel.Keys{index, data}, 100)
+			lowCfg := controlConfig("low", 100, index, data)
 			lowCfg.Start = 11 * telem.SecondTS
 			low := MustSucceed(svc.Open(ctx, lowCfg))
 			// The write of low passes its gate, then Cesium holds it at its first file
@@ -186,7 +182,7 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 			highs := make(chan opened, 1)
 			go func() {
 				defer GinkgoRecover()
-				w, err := svc.Open(ctx, config("high", channel.Keys{data}, 200))
+				w, err := svc.Open(ctx, controlConfig("high", 200, data))
 				if err == nil {
 					_, err = w.Write(frame.NewUnary(data, highData))
 				}
@@ -208,8 +204,16 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 			Eventually(ctx, highs).Should(Receive(&high))
 			Expect(high.err).ToNot(HaveOccurred())
 			Expect(low.Close()).To(Succeed())
-			Expect(high.w.Close()).To(Succeed())
-			By("Storing no sample of high, and reporting its write once")
+			// A commit asks to store the write of high, so its close counts the drop.
+			_, authorized = MustSucceed2(high.w.Commit())
+			Expect(authorized).To(BeTrue())
+			Expect(high.w.Close()).To(SatisfyAll(
+				MatchError(cesium.ErrSamplesDropped),
+				MatchError(ContainSubstring(
+					fmt.Sprintf("channel <%d>: count 1:", cesium.ChannelKey(data)),
+				)),
+			))
+			By("Storing no sample of high, and counting its write once")
 			stored := MustSucceed(db.Read(
 				ctx,
 				telem.TimeRangeMax,
@@ -218,9 +222,6 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 			for _, s := range stored.Series {
 				Expect(s.Unmarshal[int64]()).ToNot(ContainElement(int64(2)))
 			}
-			Eventually(ctx, reports).Should(
-				Receive(MatchError(ContainSubstring("discontinuous"))),
-			)
 			Consistently(reports, 250*time.Millisecond).ShouldNot(Receive())
 			var order []string
 			for len(writes.Outlet()) > 0 {

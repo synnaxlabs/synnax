@@ -461,7 +461,6 @@ var _ = Describe("DeviceMigration", func() {
 		var (
 			m       icd.Message
 			ic      icd.ICD
-			idx     channel.Channel
 			data    []channel.Channel
 			cmd     channel.Channel
 			dev     device.Device
@@ -475,7 +474,7 @@ var _ = Describe("DeviceMigration", func() {
 				jsonField("speed", "/speed", icd.FloatJSONField{}),
 			)
 			ic = createICD(ctx, m)
-			idx, data = createIndexed(ctx, telem.Float64T, telem.Float64T)
+			_, data = createIndexed(ctx, telem.Float64T, telem.Float64T)
 			cmd = createVirtual(ctx, telem.Float64T)
 			virtual = createVirtual(ctx, telem.Float64T)
 			dev = create(ctx, "mqtt", map[string]any{})
@@ -531,7 +530,10 @@ var _ = Describe("DeviceMigration", func() {
 						},
 					}},
 					{Variant: mqtt.SparkplugWriteTarget{
-						Group: "g", EdgeNode: "n", Tag: "w", Channel: cmd.Key(),
+						Group: "g", EdgeNode: "n", Tag: "w",
+						Command: mqtt.WriteCommand{
+							Variant: mqtt.ChannelWriteCommand{Channel: cmd.Key()},
+						},
 					}},
 				},
 			}
@@ -543,8 +545,19 @@ var _ = Describe("DeviceMigration", func() {
 				Group:    "g",
 				EdgeNode: "n",
 				Tags: []mqtt.EdgeTag{
-					{Name: "valve", CommandChannel: virtual.Key()},
-					{Name: "off", CommandChannel: virtual.Key(), Disabled: true},
+					{
+						Name: "valve",
+						Command: mqtt.EdgeCommand{
+							Variant: mqtt.ChannelEdgeCommand{Channel: virtual.Key()},
+						},
+					},
+					{
+						Name: "off",
+						Command: mqtt.EdgeCommand{
+							Variant: mqtt.ChannelEdgeCommand{Channel: virtual.Key()},
+						},
+						Disabled: true,
+					},
 				},
 			}
 			Expect(gorp.WrapWriter[uuid.UUID, *mqtt.EdgeConfig](db).Set(ctx, &e)).
@@ -556,12 +569,11 @@ var _ = Describe("DeviceMigration", func() {
 					Topic:   "plant/a",
 					Message: m.Key,
 					Pointer: "/speed",
-					Index:   idx.Key(),
 					Channel: data[0].Key(),
 				}},
 				broker.Read{Variant: broker.SparkplugRead{
 					Group: "g", EdgeNode: "n", Tag: "t",
-					Index: idx.Key(), Channel: data[1].Key(),
+					Channel: data[1].Key(),
 				}},
 			))
 			Expect(b.Writes).To(ConsistOf(
@@ -592,10 +604,12 @@ var _ = Describe("DeviceMigration", func() {
 			}))
 		})
 
-		It("Should drop a read of a channel with no index", func(ctx SpecContext) {
+		It("Should keep a read of a virtual channel", func(ctx SpecContext) {
 			storeRead(ctx, &key, plainEntry("plant/a", virtual))
 			run(ctx)
-			Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(BeEmpty())
+			reads := MustSucceed(retrieve(ctx, dev)).Reads
+			Expect(reads).To(HaveLen(1))
+			Expect(reads[0].Variant).To(HaveField("Channel", virtual.Key()))
 		})
 
 		It("Should drop a read of a channel that does not exist", func(
@@ -645,7 +659,10 @@ var _ = Describe("DeviceMigration", func() {
 		}
 		sparkplugTarget := func(ch channel.Channel) mqtt.WriteTarget {
 			return mqtt.WriteTarget{Variant: mqtt.SparkplugWriteTarget{
-				Group: "g", EdgeNode: "n", Tag: "w", Channel: ch.Key(),
+				Group: "g", EdgeNode: "n", Tag: "w",
+				Command: mqtt.WriteCommand{
+					Variant: mqtt.ChannelWriteCommand{Channel: ch.Key()},
+				},
 			}}
 		}
 
@@ -663,8 +680,24 @@ var _ = Describe("DeviceMigration", func() {
 			ctx SpecContext,
 		) {
 			other := createVirtual(ctx, telem.Float64T)
-			storeEdge(ctx, mqtt.EdgeTag{Name: "valve", CommandChannel: virtual.Key()})
-			storeEdge(ctx, mqtt.EdgeTag{Name: "valve", CommandChannel: other.Key()})
+			storeEdge(
+				ctx,
+				mqtt.EdgeTag{
+					Name: "valve",
+					Command: mqtt.EdgeCommand{
+						Variant: mqtt.ChannelEdgeCommand{Channel: virtual.Key()},
+					},
+				},
+			)
+			storeEdge(
+				ctx,
+				mqtt.EdgeTag{
+					Name: "valve",
+					Command: mqtt.EdgeCommand{
+						Variant: mqtt.ChannelEdgeCommand{Channel: other.Key()},
+					},
+				},
+			)
 			run(ctx)
 			Expect(MustSucceed(retrieve(ctx, dev)).EdgeCommands).To(HaveLen(1))
 		})

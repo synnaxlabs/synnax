@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -42,7 +43,7 @@ var _ = Describe("Literal Type Inference", func() {
 				ast := MustSucceed(parser.Parse("func f() {\n    " + expr + "\n}"))
 				ctx := acontext.NewRoot(specCtx, ast, buildExpressionRoot(nil))
 				analyzer.AnalyzeProgram(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				fn := MustSucceed(ctx.Scope.Resolve(ctx, "f"))
 				a := MustSucceed(fn.Children()[0].Resolve(ctx, "a"))
 				Expect(ctx.Constraints.ApplySubstitutions(a.Type)).To(Equal(expected))
@@ -313,7 +314,7 @@ var _ = Describe("Literal Type Inference", func() {
 			`))
 				aCtx := acontext.NewRoot(ctx, program, root)
 				analyzer.AnalyzeProgram(aCtx)
-				Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+				Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 	})

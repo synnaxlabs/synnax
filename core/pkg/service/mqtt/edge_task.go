@@ -37,16 +37,15 @@ const commandBacklog = 64
 // publishedTag is one tag of an edge node, ready to publish samples and to take
 // commands.
 type publishedTag struct {
-	name string
-	// index is the index channel of channel. Zero for a virtual channel.
-	index   channel.Key
+	name    string
 	channel channel.Key
 	// command is the tag as a target of inbound commands. Nil for a tag that rejects
 	// writes.
 	command *readTag
 }
 
-// newPublishedTag validates cfg against channels, which holds its channels.
+// newPublishedTag validates cfg against channels, which holds its channels. node must
+// be valid.
 func newPublishedTag(
 	node sparkplug.NodeID,
 	cfg EdgeTag,
@@ -63,7 +62,6 @@ func newPublishedTag(
 			"tag %s: channel %d does not exist", cfg.Name, cfg.Channel,
 		)
 	}
-	t.index = ch.Index()
 	sparkplugType, ok := sparkplugTypes[cfg.TagType]
 	if !ok {
 		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
@@ -79,24 +77,33 @@ func newPublishedTag(
 			cfg.Name, ch.Name, ch.DataType, sparkplugType,
 		)
 	}
-	if cfg.CommandChannel == 0 {
+	// The variant set is closed. An unknown variant keeps the zero key, which no
+	// channel has, so the lookup below rejects it.
+	var cmdKey channel.Key
+	switch c := cfg.Command.Variant.(type) {
+	case nil, NoneEdgeCommand:
 		return t, declared, nil
+	case ChannelEdgeCommand:
+		cmdKey = c.Channel
+	case CreateEdgeCommand:
+		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
+			validate.ErrValidation,
+			"tag %s: command channel %s does not exist. Create it, then set its key",
+			cfg.Name, c.Name,
+		)
 	}
-	cmd, ok := channels[cfg.CommandChannel]
+	cmd, ok := channels[cmdKey]
 	if !ok {
 		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
 			validate.ErrValidation,
-			"tag %s: command channel %d does not exist", cfg.Name, cfg.CommandChannel,
+			"tag %s: command channel %d does not exist", cfg.Name, cmdKey,
 		)
 	}
-	command, err := newReadTag(SparkplugReadEntry{
-		Group:    node.Group,
-		EdgeNode: node.EdgeNode,
-		Tag:      cfg.Name,
-		Channel:  cfg.CommandChannel,
-	}, cmd.Index(), cmd.DataType)
-	if err != nil {
-		return publishedTag{}, sparkplug.Tag{}, errors.Wrap(err, "command channel")
+	command := readTag{
+		node: node, name: cfg.Name,
+		channel:  cmdKey,
+		index:    cmd.Index(),
+		dataType: cmd.DataType,
 	}
 	if cmd.IsIndex {
 		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
@@ -674,16 +681,22 @@ func (e *edgeSession) writeCommand(ctx context.Context, cmd sparkplug.Command) e
 }
 
 // Write implements driver.Writer. It publishes the samples of fr in one NDATA message.
-// A sample carries the timestamp of its index when the frame holds it. A sample that
-// does not fit its tag is left out, and the temporary error names it.
+// A sample carries its time when the frame holds a time for each sample of its series.
+// A sample that does not fit its tag is left out, and the temporary error names it.
 func (e *edgeSession) Write(ctx context.Context, fr framer.Frame) error {
 	var (
 		metrics []sparkplug.Metric
 		unfit   error
 	)
-	for key, series := range fr.Entries() {
-		for _, t := range e.tags[key] {
-			stamps := indexOf(fr, t.index, series)
+	for raw, key := range fr.RawKeys() {
+		tags := e.tags[key]
+		if len(tags) == 0 || fr.ShouldExcludeRaw(raw) {
+			continue
+		}
+		series := fr.RawSeriesAt(raw)
+		stamps, timed := fr.Time(raw)
+		timed = timed && stamps.Len() >= series.Len()
+		for _, t := range tags {
 			for i := range int(series.Len()) {
 				v, err := sparkplug.ValueAt(series, i)
 				if err != nil {
@@ -691,7 +704,7 @@ func (e *edgeSession) Write(ctx context.Context, fr framer.Frame) error {
 					continue
 				}
 				m := sparkplug.Metric{Name: t.name, Value: v}
-				if stamps != nil {
+				if timed {
 					m.Timestamp = stamps.ValueAt[telem.TimeStamp](i)
 				}
 				metrics = append(metrics, m)
@@ -702,46 +715,44 @@ func (e *edgeSession) Write(ctx context.Context, fr framer.Frame) error {
 	if len(metrics) == 0 {
 		return unfit
 	}
-	token, err := e.queueData(metrics)
-	err = errors.Join(unfit, err)
+	token, dataUnfit, err := e.queueData(metrics)
+	unfit = errors.Join(unfit, dataUnfit)
+	if err != nil {
+		return errors.Join(unfit, err)
+	}
 	if token == nil {
-		return err
+		return unfit
 	}
 	if wErr := wait(ctx, token, e.operationTimeout); wErr != nil {
 		return errors.Mark(wErr, driver.ErrTemporary)
 	}
-	return err
+	return unfit
 }
 
 // queueData records the metrics that fit their tags as the latest values, and hands an
-// NDATA message that carries them to the client. The error names each metric that does
-// not fit. The token is nil when no message went to the client.
-func (e *edgeSession) queueData(metrics []sparkplug.Metric) (paho.Token, error) {
+// NDATA message that carries them to the client. unfit is the error for the metrics
+// that the message leaves out. The token is nil when no message went to the client.
+// err is errNotConnected when the session has no client.
+func (e *edgeSession) queueData(
+	metrics []sparkplug.Metric,
+) (token paho.Token, unfit, err error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	pub, carried, err := e.mu.seq.Data(metrics, telem.Now())
+	pub, carried, unfit := e.mu.seq.Data(metrics, telem.Now())
 	for _, m := range carried {
 		e.mu.latest[m.Name] = m
 	}
-	err = errors.Mark(err, driver.ErrTemporary)
 	if e.mu.client == nil {
-		return nil, errNotConnected
+		return nil, nil, errNotConnected
 	}
+	unfit = errors.Mark(unfit, driver.ErrTemporary)
 	if pub.Payload == nil {
-		return nil, err
+		return nil, unfit, nil
 	}
-	return e.mu.client.Publish(pub.Topic, pub.QoS, pub.Retained, pub.Payload), err
-}
-
-// indexOf returns the series of index in fr that lines up with series, or nil.
-func indexOf(fr framer.Frame, index channel.Key, series telem.Series) *telem.Series {
-	if index == 0 {
-		return nil
-	}
-	for key, s := range fr.Entries() {
-		if key == index && s.Alignment == series.Alignment && s.Len() == series.Len() {
-			return &s
-		}
-	}
-	return nil
+	return e.mu.client.Publish(
+		pub.Topic,
+		pub.QoS,
+		pub.Retained,
+		pub.Payload,
+	), unfit, nil
 }

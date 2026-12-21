@@ -230,6 +230,44 @@ const TEST_CASES: TestCase[] = [
     precision: 0,
     expected: { standard: "-1000", scientific: "-1ᴇ3", engineering: "-1ᴇ3" },
   },
+  // === Just below a power of ten, at a precision that keeps its last digits. ===
+  {
+    number: 999.9999999999995,
+    precision: 15,
+    expected: {
+      standard: "999.999999999999545",
+      scientific: "9.999999999999995ᴇ2",
+      engineering: "999.999999999999545ᴇ0",
+    },
+  },
+  // === Just below a power of ten that a float holds only approximately. ===
+  {
+    number: 9.999999999999999e-298,
+    precision: 16,
+    expected: {
+      standard: "0.0000000000000000",
+      scientific: "9.9999999999999987ᴇ-298",
+      engineering: "999.9999999999998699ᴇ-300",
+    },
+  },
+  {
+    number: 1e-6,
+    precision: 14,
+    expected: {
+      standard: "0.00000100000000",
+      scientific: "1.00000000000000ᴇ-6",
+      engineering: "999.99999999999995ᴇ-9",
+    },
+  },
+  {
+    number: 1e-7,
+    precision: 14,
+    expected: {
+      standard: "0.00000010000000",
+      scientific: "1.00000000000000ᴇ-7",
+      engineering: "100.00000000000000ᴇ-9",
+    },
+  },
   {
     number: 1n,
     precision: 0,
@@ -381,5 +419,44 @@ describe("stringifyNumber", () => {
           expect(result).toBe(expected[n]);
         }),
       )),
+  );
+});
+
+describe("parseNumber", () => {
+  it("should return NaN for a string that is not a number", () => {
+    expect(notation.parseNumber("cat")).toBeNaN();
+  });
+
+  notation.NOTATIONS.forEach((n) =>
+    [
+      1234.5,
+      0.00012,
+      -1234.5,
+      0.30000000000000004,
+      0,
+      NaN,
+      Infinity,
+      -Infinity,
+    ].forEach((value) =>
+      it(`should read ${value} back from ${n} notation`, () => {
+        const written = notation.stringifyNumber(value, undefined, n);
+        expect(notation.parseNumber(written)).toBe(value);
+      }),
+    ),
+  );
+
+  const CASES: Array<[string, number]> = [
+    ["1234.57", 1234.57],
+    ["1.23ᴇ3", 1230],
+    ["1.2340ᴇ-4", 0.0001234],
+    ["123.4000ᴇ-6", 0.0001234],
+    ["-1.2ᴇ3", -1200],
+    ["∞", Infinity],
+    ["-∞", -Infinity],
+  ];
+  CASES.forEach(([value, expected]) =>
+    it(`should read ${value} as ${expected}`, () => {
+      expect(notation.parseNumber(value)).toBe(expected);
+    }),
   );
 });

@@ -17,6 +17,20 @@ import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { status } from "@/status";
 
+export const STATES = [
+  "error_active",
+  "error_warning",
+  "error_passive",
+  "bus_off",
+  "adapter_missing",
+  "closed",
+] as const;
+const stateZSchema = z.enum(STATES);
+type StateZSchema = typeof stateZSchema;
+export interface StateZ extends StateZSchema {}
+export const stateZ: StateZ = stateZSchema;
+export type State = z.infer<typeof stateZ>;
+
 export const ORDER_FIELDS = ["name"] as const;
 const orderFieldZSchema = z.enum(ORDER_FIELDS);
 type OrderFieldZSchema = typeof orderFieldZSchema;
@@ -40,8 +54,6 @@ export interface FDZ extends FDZSchema {}
 export const fdZ: FDZ = fdZSchema;
 export interface FD extends z.infer<typeof fdZ> {}
 const readChannelsZSchema = z.object({
-  /** index is the index channel of the message's fields. */
-  index: channel.keyZ.default(0),
   /**
    * channels maps the pointer of each JSON field, and the key of each other field, to
    * the channel that holds it.
@@ -104,12 +116,47 @@ const statusDetailsZSchema = z.object({
   rack: rack.keyZ,
   /** bus is the key of the bus. */
   bus: keyZ,
-  /** connected is true when a task on the bus holds its adapter open. */
+  /**
+   * connected is true when a task on the bus holds its adapter open, and false while
+   * the controller is bus-off.
+   */
   connected: z.boolean().default(false),
+  /** state is the state of the bus. */
+  state: stateZ.default("closed"),
+  /**
+   * txErrors is the transmit error counter of the controller. It is unset while the
+   * adapter is closed, and when the adapter does not report it.
+   */
+  txErrors: zod.uint16.optional(),
+  /**
+   * rxErrors is the receive error counter of the controller. It is unset while the
+   * adapter is closed, and when the adapter does not report it.
+   */
+  rxErrors: zod.uint16.optional(),
+  /**
+   * errorFrames is the number of error frames on the bus since the first task on the
+   * bus started. Each protocol error, such as a bad checksum or a frame that no node
+   * acknowledged, puts one error frame on the bus. A change of the state of the
+   * controller is not an error frame.
+   */
+  errorFrames: z.int().nonnegative().default(0),
+  /**
+   * dropped is the number of frames that the host lost since the first task on the bus
+   * started.
+   */
+  dropped: z.int().nonnegative().default(0),
+  /**
+   * overruns is the number of frames that the adapter lost since the first task on the
+   * bus started. An adapter that reports a loss with no count adds 1.
+   */
+  overruns: z.int().nonnegative().default(0),
 });
 type StatusDetailsZSchema = typeof statusDetailsZSchema;
 export interface StatusDetailsZ extends StatusDetailsZSchema {}
-/** StatusDetails identifies the bus and rack that a status pertains to. */
+/**
+ * StatusDetails identifies the bus and rack of a status, and holds the health of the
+ * bus.
+ */
 export const statusDetailsZ: StatusDetailsZ = statusDetailsZSchema;
 export interface StatusDetails extends z.infer<typeof statusDetailsZ> {}
 

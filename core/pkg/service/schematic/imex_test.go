@@ -128,7 +128,7 @@ var _ = Describe("ImEx", func() {
 			sel, ok := res.Nodes[0].Config.Variant.(schematic.SelectNodeConfig)
 			Expect(ok).To(BeTrue())
 			Expect(sel.Enumeration).ToNot(BeNil())
-			lamp, ok := res.Nodes[1].Config.Variant.(schematic.StateIndicatorNodeConfig)
+			lamp, ok := res.Nodes[1].Config.Variant.(schematic.ReadoutNodeConfig)
 			Expect(ok).To(BeTrue())
 			Expect(lamp.Enumeration).To(Equal(sel.Enumeration))
 			var states enumeration.Enumeration
@@ -138,6 +138,22 @@ var _ = Describe("ImEx", func() {
 				Exec(ctx, db)).To(Succeed())
 			Expect(states.Name).To(Equal("Select: Mode"))
 			Expect(states.Entries).To(HaveLen(2))
+		})
+
+		It("Should name each node of an old file by its label", func(ctx SpecContext) {
+			res := importAndRetrieve(
+				ctx,
+				"versions/testdata/import_v13_states.json",
+				imex.ImportOptions{Parent: proj.ResourceID()},
+			)
+			names := lo.Map(res.Nodes, func(n schematic.Node, _ int) string {
+				return n.Name
+			})
+			Expect(names).To(Equal([]string{"Mode", "", "Pump"}))
+			Expect(
+				as[schematic.SymbolNodeConfig](res.Nodes[2].Config.Variant).Label.Text,
+			).
+				To(BeEmpty())
 		})
 
 		It(

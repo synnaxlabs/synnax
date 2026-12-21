@@ -230,6 +230,10 @@ type WriteEndpoint struct {
 	Disabled bool `json:"disabled" msgpack:"disabled"`
 	// Method is the HTTP method used to send the request.
 	Method http.Method `json:"method" msgpack:"method"`
+	// Idempotent is true when a command sent twice has the same effect as one, so the
+	// task may send it again after the device may have run it. A PUT or DELETE endpoint
+	// is idempotent whatever this value is.
+	Idempotent bool `json:"idempotent" msgpack:"idempotent"`
 	// Path is the URL path appended to the device's base URL.
 	Path http.Path `json:"path" msgpack:"path"`
 	// Headers contains additional headers merged into the request.

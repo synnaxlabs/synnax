@@ -217,6 +217,7 @@ var _ = Describe("Paths", func() {
 				pathChannel("a.pt_01", 6),
 			)
 			body := func(name, source string) *symbol.Symbol {
+				GinkgoHelper()
 				item := MustSucceed(parser.Parse(source)).TopLevelItem(0)
 				if stage := item.StageDeclaration(); stage != nil {
 					return &symbol.Symbol{

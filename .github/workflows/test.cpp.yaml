@@ -51,6 +51,13 @@ on:
         required: false
         type: boolean
         default: false
+      native_artifact:
+        description:
+          The prefix of the build.core.cross.yaml artifact names. When set with
+          core_image, Windows starts a native Core from it, or empty to start none
+        required: false
+        type: string
+        default: ""
       sanitizers:
         description: Whether to build with the sanitizer configs
         required: false
@@ -206,12 +213,50 @@ jobs:
         if: runner.os == 'Linux' && inputs.directories != ''
         run: python3 scripts/check_client_includes_cpp.py
 
+      # The Core image is only for Linux, so Windows runs a native Core. A bot hosts
+      # several runners, so each runner's Core takes a port from its name, and the specs
+      # read it from SYNNAX_TEST_PORT. The port stays the same across jobs, which keeps
+      # the cached test results.
+      - name: Choose the native Core port
+        if:
+          &native runner.os == 'Windows' && inputs.core_image != '' &&
+          inputs.native_artifact != ''
+        shell: bash
+        run: |
+          sum=$(printf '%s' "$RUNNER_NAME" | cksum | cut -d ' ' -f 1)
+          echo "SYNNAX_TEST_PORT=$((10000 + sum % 30000))" >> "$GITHUB_ENV"
+
+      # The bot keeps its processes between jobs, so a Core that an earlier job on this
+      # runner left running stops first.
+      - name: Stop the native Core
+        if: *native
+        shell: powershell
+        run: &stop-native |
+          Get-Process synnax -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -like "$env:RUNNER_TEMP\native\*" } |
+            Stop-Process -Force
+
+      - name: Start the native Core
+        if: *native
+        uses: ./.github/actions/start-native
+        env:
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+        with:
+          artifact: ${{ inputs.native_artifact }}
+          core: true
+          port: ${{ env.SYNNAX_TEST_PORT }}
+
+      # A test tagged requires-core needs the external tag, unless its job passes
+      # --nocache_test_results as the C++ client job does. The Core is not in the test's
+      # cache key, so without either Bazel serves a stale result after a Core change.
       - name: Choose the test tags
         id: tags
         shell: bash
         env:
           EXTRA: ${{ inputs.test_tags }}
-          CORE: ${{ runner.os == 'Linux' && inputs.core_image != '' }}
+          CORE:
+            ${{ runner.os == 'Linux' && inputs.core_image != '' || runner.os ==
+            'Windows' && inputs.core_image != '' && inputs.native_artifact != '' }}
         run: |
           tags=()
           if [ "$RUNNER_OS" = macOS ]; then tags+=(-no-asan); fi
@@ -300,6 +345,16 @@ jobs:
           export MSYS_NO_PATHCONV=1
           read -ra args <<< "$BAZEL_REMOTE_CACHE_FLAGS $TARGETS $TAG_FLAG $TEST_FLAGS"
           scripts/run_bazel.sh test --test_output=errors "${args[@]}"
+
+      - name: Show the native Core log
+        if: failure() && runner.os == 'Windows' && inputs.native_artifact != ''
+        shell: bash
+        run: tail -n +1 "$RUNNER_TEMP/core.log" || true
+
+      - name: Stop the native Core after the tests
+        if: always() && runner.os == 'Windows' && inputs.native_artifact != ''
+        shell: powershell
+        run: *stop-native
 
       - name: Clean build caches (Windows)
         if: always() && runner.os == 'Windows'

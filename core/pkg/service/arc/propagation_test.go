@@ -65,25 +65,8 @@ var _ = Describe("Change propagation", Ordered, func() {
 			Where(arc.MatchKeys(key)).
 			Entry(&stored).
 			Exec(ctx, db)).To(Succeed())
-		src, ok := stored.Base().Source.Variant.(arc.TextSource)
-		Expect(ok).To(BeTrue())
-		doc := src.Text.Doc
 		editor++
-		client := crdt.New(editor)
-		client.Load(doc.Inserts, doc.Deletes)
-		deletes := client.Delete(0, client.Len())
-		inserts := client.Insert(0, raw)
-		acts := make([]arc.Action, 0, len(deletes)+len(inserts))
-		for _, op := range deletes {
-			del := arc.DeleteCharPayload{ID: op.ID}
-			acts = append(acts, arc.NewDeleteCharAction(del))
-		}
-		for _, op := range inserts {
-			acts = append(acts, arc.NewInsertCharAction(arc.InsertCharPayload{
-				ID: op.ID, Origin: op.Origin, Side: op.Side, Char: op.Char,
-			}))
-		}
-		Expect(dispatch(ctx, key, "dk", acts)).To(Succeed())
+		replaceText(ctx, stored.Base(), editor, "dk", raw)
 		Expect(svc.NewRetrieve().
 			Where(arc.MatchKeys(key)).
 			Entry(&stored).

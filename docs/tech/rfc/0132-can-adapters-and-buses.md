@@ -55,8 +55,8 @@ in 24 phases over five levels. Phase 1 changes the stored bus shape and must lan
   `interface` into the `adapter` union (§4.0).
 - **No bus health**: the CAN factory sets `connectionless = true`, so the Driver writes
   no bus status (`driver/can/factory.cpp:81` at `11c7a1ef638`,
-  `driver/bus/factory.h:125-133`). Bus-off and a missing interface show only as a task
-  warning that retries.
+  `driver/bus/factory.h:125-133` at `11c7a1ef638`). Bus-off and a missing interface show
+  only as a task warning that retries.
 - **One socket per task**: "Each task opens a socket of its own"
   (`driver/can/can.h:48-50` at `11c7a1ef638`). Phase 2 shares one session per bus
   (§4.1).
@@ -256,31 +256,49 @@ still under review upstream.
 
 The session writes the bus status when its state changes, and at most once per second
 while its counters change. The per-task report of `driver/bus`, which writes a device
-status from each task's connection (`driver/bus/factory.h:125-133`), stays off for CAN,
-so the bus status has one writer.
+status from each task's connection (`driver/bus/factory.h:125-133` at `11c7a1ef638`),
+stays off for CAN, so the bus status has one writer.
 
 | State           | Variant  | Message           | Description gives                                     |
 | --------------- | -------- | ----------------- | ----------------------------------------------------- |
-| Error active    | success  | Connected         | the backend and clock source                          |
-| Error warning   | warning  | Bus errors        | the TX and RX error counters                          |
-| Error passive   | warning  | Error passive     | the counters and likely causes                        |
-| Bus off         | error    | Bus off           | bitrate, termination, or no other node to ACK         |
-| Adapter missing | warning  | Adapter not found | the stored identity and the interfaces found          |
+| Error active    | success  | Connected         | the interface and the clock source                    |
+| Error warning   | warning  | Bus errors        | what to check                                         |
+| Error passive   | warning  | Error passive     | the likely causes                                     |
+| Bus off         | error    | Bus off           | what to check, and who restarts the controller        |
+| Adapter missing | warning  | Adapter not found | the stored identity, and the interfaces from Phase 4  |
+| Closed          | warning  | Adapter not ready | why the adapter does not open, such as a down link    |
 | Closed          | disabled | Bus not connected | that the Driver opens the bus while a task on it runs |
+
+The counters go only in the details, because the Console tells statuses apart by their
+text (`lyra/src/status/core/Aggregator.tsx`, `console/src/app/analytics/status.ts`).
+
+Some kernel drivers change the state only when an error occurs, such as `kvaser_usb` for
+a Leaf v3 (Linux 6.18). On SocketCAN, a warning or passive state is therefore over once
+256 frames pass with no new bus error, when the kernel driver counts bus errors and
+gives no error counters. A driver that gives the counters keeps the state itself.
 
 An adapter that is missing is a warning while the session retries, as a serial or TCP
 device that the Driver cannot reach is (`driver/serial/factory.cpp:75-83`).
 `StatusDetails` keeps `connected`, which the Console reads on every kind of device
-(`console/src/platform/device/integration.ts:58`), and gains the state, `tx_errors`,
-`rx_errors`, `error_frames`, `dropped` (frames the host lost), and `overruns` (frames
-the adapter lost). It gains `bus_load` only where the adapter reports it, as Kvaser
-does. These are the fields that CANalyzer, PCAN-View, CanKing, and Vehicle Spy show.
+(`console/src/platform/device/integration.ts:58`) and which is false while the
+controller is bus-off. It gains the state, `tx_errors`, `rx_errors`, `error_frames`,
+`dropped` (frames the host lost), and `overruns` (frames the adapter lost). `tx_errors`
+and `rx_errors` are unset when the adapter does not report them, as a Leaf v3 does not.
+It gains `bus_load` only where the adapter reports it, as Kvaser does. These are the
+fields that CANalyzer, PCAN-View, CanKing, and Vehicle Spy show.
 
 ### 4.4 Faults and recovery
 
-- **Bus-off**: the session restarts the controller after 100 ms, doubling to 5 s while
-  it stays bus-off. SocketCAN `restart-ms` and PCAN auto-reset are off by default, and
-  NI-XNET waits for a restart. On SocketCAN the restart needs `CAP_NET_ADMIN`; without
+- **Bus-off**: the session restarts the controller after 100 ms, doubling to 5 s until
+  it stays on the bus for 5 s. SocketCAN `restart-ms` and PCAN auto-reset are off by
+  default, and NI-XNET waits for a restart. On SocketCAN the restart takes the interface
+  down and up, only while the kernel says that the controller is bus-off. The restart of
+  the CAN netlink API (`ip link set type can restart`) is not enough: `gs_usb` refuses
+  it, and `kvaser_usb` leaves a Leaf v3 stopped after it (Linux 6.18, on the station).
+  Each other socket on the interface gets one `ENETDOWN`, and the frames that wait to be
+  sent are lost. When the adapter does not start again, the next restart brings the
+  interface up. The restart needs `CAP_NET_ADMIN`, which the Driver service does not
+  have (`driver/daemon/daemon_linux.cpp:60`), so the capability is the switch; without
   it, the status gives the `ip link` command.
 - **Unplug**: the port reports the adapter missing, and the session reopens with
   backoff. Tasks keep their configuration and resume without a redeploy, as the
@@ -295,10 +313,15 @@ does. These are the fields that CANalyzer, PCAN-View, CanKing, and Vehicle Spy s
 
 A frame takes its adapter's hardware time when the adapter has a clock, and host receive
 time otherwise. The session maps hardware time to host time with an offset and a drift
-rate, estimated from pairs of hardware and host times and slewed, never stepped. Linux
-drivers anchor hardware time differently (`gs_usb` to wall time at open, `kvaser_usb` to
-raw ticks), and none corrects drift continuously. The status description names the clock
-source.
+rate, estimated from pairs of hardware and host times and slewed, never stepped. The
+estimate starts again when a clock jumps, when frames stay more than 100 ms late for a
+second, and when the first frame after 1 s of silence is that late. So a clock that
+stops or runs at a wrong rate stays near the host, and never gives a time more than 100
+ms ahead of it or 10 s behind it. Adapters differ widely: on the station, the clock of
+the CANable 2 runs about 2,260 ppm fast and wanders by 100 ppm in 10 s, and that of the
+Kvaser Leaf v3 is 21 ppm off. Linux drivers anchor hardware time differently (`gs_usb`
+to wall time at open, `kvaser_usb` to raw ticks), and none corrects drift continuously.
+The status description names the clock source.
 
 ### 4.6 Finding adapters
 
@@ -313,11 +336,24 @@ has a backend, the Console says that CAN needs a Linux Driver.
 
 ### 4.7 Linux interface setup
 
-When the Driver has `CAP_NET_ADMIN` and the interface is down, it sets the bitrate, CAN
-FD, listen-only mode, and restart through rtnetlink, then brings the interface up. It
-never changes an interface that is up with other settings: `check` reports the mismatch
-as it does now (`driver/can/link.cpp:95-105`). Without the capability, the current check
-and its `ip link` text stay.
+When the Driver has `CAP_NET_ADMIN`, the SocketCAN backend sets up the interface of a
+bus at the open: the bitrate, CAN FD, and listen-only mode through rtnetlink. Without
+the capability, `check` reports the mismatch with its `ip link` text, as before.
+
+The Driver changes an interface only when nobody set it up since it appeared (it is down
+and has no bitrate), or when it still is as this Driver left it. An interface that
+anyone else set up, changed, or took down keeps the text of `check` until it appears
+again, also when its settings come back. So the Driver leaves the interface of an
+administrator alone, and a user can still correct a wrong bitrate in the Console without
+root. The backend keeps how it left each interface in memory, so after a Driver restart,
+an interface that is up counts as set up by someone else until it appears again.
+systemd-networkd follows the same idea: it brings a link up when it configures it, and
+leaves it down when an administrator takes it down later (`ActivationPolicy=up`).
+
+The interface comes up only after the kernel gives back each setting. One message with
+the settings and `IFF_UP` is not safe: Linux 6.18.0 reports no error for a mode that the
+adapter does not support, so a listen-only bus would acknowledge frames. The Driver does
+not set `restart-ms`, because the session restarts the controller (§4.4).
 
 ### 4.8 Multi-frame messages
 
@@ -350,10 +386,39 @@ not part of, and it runs only on Linux. AgIsoStack++ (MIT) is the reference. Not
 the wire marks an NMEA 2000 group as fast packet, so the ICD must say it. Two thirds of
 the 654 groups in the canboat database use it.
 
-DBC import sets `j1939` for a long group in a J1939 file, which it detects today
-(`core/pkg/service/icd/dbc.go:274`), instead of marking it CAN FD. The joined payload
-goes to the ICD reader as one message, so field decoding does not change. The CAN
-identifier shipped in v0.62.0, so a migration sets `frame` on each stored identifier.
+DBC import sets `j1939` for a long group in a J1939 file
+(`core/pkg/service/icd/dbc.go:281`), where it used to mark the group as CAN FD. It sets
+`fast_packet` for a message whose `TransportProtocolType` attribute is `NMEATP`, the one
+marker of a fast packet in a DBC file that we found, which CSS Electronics defines. A
+long group in an NMEA 2000 file with no marker gets `j1939`, and a user changes it in
+the ICD editor. The joined payload goes to the ICD reader as one message, so field
+decoding does not change. A group can be shorter than its ICD length: active faults
+(DM1) has 8 bytes with one fault and 10 with two. A field past the end takes its
+default. With no default, the task skips the channels on its index, and the warning says
+to set one.
+
+The CAN identifier shipped in v0.62.0, so a migration sets `frame` on each stored
+identifier. A long J1939 group that v0.62.0 imported is stored as CAN FD, and stays so:
+the import stored a group on a real CAN FD bus in the same way, and a wrong guess would
+break a write task. A user imports the DBC file again, or changes the transport in the
+ICD editor. A J1939 transfer does not carry the priority of its message, so a `j1939`
+message matches at any priority.
+
+The receive loop joins frames after it aligns their times and before it fills the queues
+of the tasks, so a full queue never breaks a transfer. The joiner treats the frames that
+the Driver sends as any other frame. A joined message takes the time of its last frame,
+after the clock alignment, because the samples of a task must stay in time order. It
+does not take the time of its first frame: at 50 ms between frames, a broadcast of 1,785
+bytes takes 13 s, and other messages arrive in that time.
+
+A lost frame, an abort, a new start, and a wait of 750 ms for a broadcast or a fast
+packet, or of 1,250 ms for a connection, each lose the open message. The receiver of a
+connection can ask for a lost frame again, so the joiner places the frames of a
+connection by their numbers. Only the tasks that read the lost message warn. The port
+reads the J1939 transport groups (`0xEC00` and `0xEB00`) only while a task reads a
+`j1939` message. A session holds at most 1,024 open transfers, about 2 MB, and opens one
+only for a message that a task reads. At the limit it loses the transfer that waited
+longest for a frame.
 
 ### 4.9 Raw frames and the trace
 
@@ -498,7 +563,7 @@ references note and a live option (the `ux-work` skill) before the build.
 | 6     | Add the gs_usb backend and a nightly CAN station test  | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`, `.github/workflows/test.hitl.yaml`                                                                                                                  | 5          |
 | 7     | Add the PCAN-Basic backend on Windows                  | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`                                                                                                                                                      | 6          |
 | 8     | Add the NI-XNET backend on Windows                     | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`                                                                                                                                                      | 6          |
-| 9     | Receive J1939 and NMEA 2000 multi-frame messages       | `schemas/synnax/icd.oracle`, `schemas/synnax/versions/icd`, `core/pkg/service/icd`, `driver/can`, `driver/icd`, `console/src/feature/icd`, `site/docs`                                                                                                                                                                 | 2          |
+| 9     | Receive J1939 and NMEA 2000 multi-frame messages       | `schemas/synnax/icd.oracle`, `schemas/synnax/versions/icd`, `core/pkg/service/icd`, `core/pkg/service/can`, `client/py/synnax/icd`, `driver/can`, `driver/codec`, `console/src/platform/icd`, `site/docs`                                                                                                              | 2          |
 | 10    | Set up Linux CAN interfaces and test SocketCAN nightly | `driver/can`, `integration/tests/hitl`, `site/docs`                                                                                                                                                                                                                                                                    | 3, 6       |
 | 11    | Add the Vector XL backend on Windows                   | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`                                                                                                                                                      | 6          |
 | 12    | Add the Ixxat VCI backend on Windows                   | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`                                                                                                                                                      | 6          |

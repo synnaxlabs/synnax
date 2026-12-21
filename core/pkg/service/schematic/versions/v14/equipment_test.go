@@ -30,9 +30,9 @@ import (
 )
 
 var _ = Describe("SymbolNode", func() {
-	convert := func(v v13.NodeConfigVariant) v14.SymbolNodeConfig {
+	convert := func(ctx SpecContext, v v13.NodeConfigVariant) v14.SymbolNodeConfig {
 		GinkgoHelper()
-		n, ok := MustSucceed2(v14.SymbolNode(v13.NodeConfig{Variant: v}))
+		n, ok := MustSucceed2(v14.SymbolNode(ctx, v13.NodeConfig{Variant: v}))
 		Expect(ok).To(BeTrue())
 		return n
 	}
@@ -55,62 +55,75 @@ var _ = Describe("SymbolNode", func() {
 		return &symbol.Matcher{Variant: symbol.WithinMatcher{Bounds: b}}
 	}
 
-	It("Should draw a static picture as its built-in with no bindings", func() {
-		in := defaults.Fill(v13.FilterNodeConfig{})
-		in.Label.Label, in.Scale, in.StrokeColor = "Inlet filter", 1.5, shade(1)
-		want := expected("filter")
-		want.Label.Label, want.Scale, want.Color = "Inlet filter", 1.5, fixed(1)
-		Expect(convert(in)).To(Equal(want))
-	})
+	It(
+		"Should draw a static picture as its built-in with no bindings",
+		func(ctx SpecContext) {
+			in := defaults.Fill(v13.FilterNodeConfig{})
+			in.Scale, in.StrokeColor = 1.5, shade(1)
+			want := expected("filter")
+			want.Scale, want.Color = 1.5, fixed(1)
+			Expect(convert(ctx, in)).To(Equal(want))
+		},
+	)
 
-	It("Should bind the active state of a toggle to its channels", func() {
-		in := defaults.Fill(v13.PumpNodeConfig{})
-		in.StateChannel, in.CommandChannel = 1, 2
-		in.StalenessTimeout, in.StalenessColor = 10*telem.Second, shade(3)
-		in.OnClickDelay = 500 * telem.Millisecond
-		in.Control.Authority = new(control.Authority(200))
-		in.StrokeColor = shade(2)
-		want := expected("pump")
-		want.StalenessTimeout = 10 * telem.Second
-		want.OnClickDelay = 500 * telem.Millisecond
-		want.Control = &in.Control
-		want.Color = fixed(2)
-		state, command := channel.Key(1), channel.Key(2)
-		want.States = active(v14.ChannelSource{Key: &state, Command: &command})
-		Expect(convert(in)).To(Equal(want))
-	})
+	It(
+		"Should bind the active state of a toggle to its channels",
+		func(ctx SpecContext) {
+			in := defaults.Fill(v13.PumpNodeConfig{})
+			in.StateChannel, in.CommandChannel = 1, 2
+			in.StalenessTimeout, in.StalenessColor = 10*telem.Second, shade(3)
+			in.OnClickDelay = 500 * telem.Millisecond
+			in.Control.Authority = new(control.Authority(200))
+			in.StrokeColor = shade(2)
+			want := expected("pump")
+			want.StalenessTimeout = 10 * telem.Second
+			want.OnClickDelay = 500 * telem.Millisecond
+			want.Control = &in.Control
+			want.Color = fixed(2)
+			state, command := channel.Key(1), channel.Key(2)
+			want.States = active(v14.ChannelSource{Key: &state, Command: &command})
+			Expect(convert(ctx, in)).To(Equal(want))
+		},
+	)
 
-	It("Should give a toggle with no channels a source with no keys", func() {
-		in := defaults.Fill(v13.ValveNodeConfig{})
-		Expect(convert(in).States).To(Equal(active(v14.ChannelSource{})))
-	})
+	It(
+		"Should give a toggle with no channels a source with no keys",
+		func(ctx SpecContext) {
+			in := defaults.Fill(v13.ValveNodeConfig{})
+			Expect(convert(ctx, in).States).To(Equal(active(v14.ChannelSource{})))
+		},
+	)
 
-	DescribeTable("Should draw a solenoid valve as the built-in of its kind", func(
-		normallyOpen bool,
-		name string,
-	) {
-		in := defaults.Fill(v13.SolenoidValveNodeConfig{NormallyOpen: normallyOpen})
-		in.StateChannel = 1
-		n := convert(in)
-		Expect(n.Spec.Variant).To(Equal(symbol.BuiltinRef{Name: name}))
-		state := channel.Key(1)
-		Expect(n.States).To(Equal(active(v14.ChannelSource{Key: &state})))
-	},
+	DescribeTable(
+		"Should draw a solenoid valve as the built-in of its kind",
+		func(ctx SpecContext,
+			normallyOpen bool,
+			name string,
+		) {
+			in := defaults.Fill(v13.SolenoidValveNodeConfig{NormallyOpen: normallyOpen})
+			in.StateChannel = 1
+			n := convert(ctx, in)
+			Expect(n.Spec.Variant).To(Equal(symbol.BuiltinRef{Name: name}))
+			state := channel.Key(1)
+			Expect(n.States).To(Equal(active(v14.ChannelSource{Key: &state})))
+		},
 		Entry("normally closed", false, "solenoid_valve"),
 		Entry("normally open", true, "normally_open_solenoid_valve"),
 	)
 
-	DescribeTable("Should hold the state of a local valve in the node", func(
-		enabled, clickable bool,
-		value float64,
-	) {
-		in := defaults.Fill(v13.ManualValveNodeConfig{})
-		in.Enabled, in.Clickable = enabled, clickable
-		want := expected("manual_valve")
-		want.States = active(v14.LocalSource{Value: value})
-		want.Disabled = !clickable
-		Expect(convert(in)).To(Equal(want))
-	},
+	DescribeTable(
+		"Should hold the state of a local valve in the node",
+		func(ctx SpecContext,
+			enabled, clickable bool,
+			value float64,
+		) {
+			in := defaults.Fill(v13.ManualValveNodeConfig{})
+			in.Enabled, in.Clickable = enabled, clickable
+			want := expected("manual_valve")
+			want.States = active(v14.LocalSource{Value: value})
+			want.Disabled = !clickable
+			Expect(convert(ctx, in)).To(Equal(want))
+		},
 		Entry("off and fixed", false, false, 0.0),
 		Entry("off and clickable", false, true, 0.0),
 		Entry("on and fixed", true, false, 1.0),
@@ -119,7 +132,7 @@ var _ = Describe("SymbolNode", func() {
 
 	DescribeTable(
 		"Should bind a light to its channel with a differing threshold",
-		func(
+		func(ctx SpecContext,
 			threshold *spatial.Bounds,
 			match *symbol.Matcher,
 		) {
@@ -128,7 +141,7 @@ var _ = Describe("SymbolNode", func() {
 			value := channel.Key(1)
 			want.States = active(v14.ChannelSource{Key: &value})
 			want.States[0].Match = match
-			Expect(convert(in)).To(Equal(want))
+			Expect(convert(ctx, in)).To(Equal(want))
 		},
 		Entry("no threshold", nil, nil),
 		Entry("the built-in's threshold", &spatial.Bounds{Lower: 0.9, Upper: 1.1}, nil),
@@ -145,38 +158,50 @@ var _ = Describe("SymbolNode", func() {
 		Entry("an empty threshold", &spatial.Bounds{Lower: 5, Upper: 5}, nil),
 	)
 
-	It("Should draw a custom actuator as its symbol, bound as a toggle", func() {
-		key := uuid.New()
-		in := defaults.Fill(v13.CustomActuatorNodeConfig{SpecKey: key.String()})
-		in.StateChannel, in.CommandChannel = 1, 2
-		n := convert(in)
-		Expect(n.Spec.Variant).To(Equal(symbol.CustomRef{Key: key}))
-		state, command := channel.Key(1), channel.Key(2)
-		Expect(
-			n.States,
-		).To(Equal(active(v14.ChannelSource{Key: &state, Command: &command})))
-		Expect(n.Color).To(BeNil())
-	})
+	It(
+		"Should draw a custom actuator as its symbol, bound as a toggle",
+		func(ctx SpecContext) {
+			key := uuid.New()
+			in := defaults.Fill(v13.CustomActuatorNodeConfig{SpecKey: key.String()})
+			in.StateChannel, in.CommandChannel = 1, 2
+			n := convert(ctx, in)
+			Expect(n.Spec.Variant).To(Equal(symbol.CustomRef{Key: key}))
+			state, command := channel.Key(1), channel.Key(2)
+			Expect(
+				n.States,
+			).To(Equal(active(v14.ChannelSource{Key: &state, Command: &command})))
+			Expect(n.Color).To(BeNil())
+		},
+	)
 
-	It("Should draw a custom static as its symbol, with no source", func() {
-		key := uuid.New()
-		n := convert(defaults.Fill(v13.CustomStaticNodeConfig{SpecKey: key.String()}))
-		Expect(n.Spec.Variant).To(Equal(symbol.CustomRef{Key: key}))
-		Expect(n.States).To(Equal([]v14.StateBinding{{Key: "active"}}))
-	})
+	It(
+		"Should draw a custom static as its symbol, with no source",
+		func(ctx SpecContext) {
+			key := uuid.New()
+			n := convert(
+				ctx,
+				defaults.Fill(v13.CustomStaticNodeConfig{SpecKey: key.String()}),
+			)
+			Expect(n.Spec.Variant).To(Equal(symbol.CustomRef{Key: key}))
+			Expect(n.States).To(Equal([]v14.StateBinding{{Key: "active"}}))
+		},
+	)
 
 	It(
 		"Should give a custom node whose spec key is not a key a missing symbol",
-		func() {
-			n := convert(defaults.Fill(v13.CustomStaticNodeConfig{SpecKey: "tank"}))
+		func(ctx SpecContext) {
+			n := convert(
+				ctx,
+				defaults.Fill(v13.CustomStaticNodeConfig{SpecKey: "tank"}),
+			)
 			Expect(n.Spec.Variant).To(Equal(symbol.MissingRef{Key: "tank"}))
 		},
 	)
 
 	DescribeTable(
 		"Should drop what only the records of a migration draw",
-		func(drawn, plain v13.NodeConfigVariant) {
-			Expect(convert(drawn)).To(Equal(convert(plain)))
+		func(ctx SpecContext, drawn, plain v13.NodeConfigVariant) {
+			Expect(convert(ctx, drawn)).To(Equal(convert(ctx, plain)))
 		},
 		Entry(
 			"the on color of a light",
@@ -197,8 +222,8 @@ var _ = Describe("SymbolNode", func() {
 
 	DescribeTable(
 		"Should leave a node with no symbol",
-		func(v v13.NodeConfigVariant) {
-			_, ok := MustSucceed2(v14.SymbolNode(v13.NodeConfig{Variant: v}))
+		func(ctx SpecContext, v v13.NodeConfigVariant) {
+			_, ok := MustSucceed2(v14.SymbolNode(ctx, v13.NodeConfig{Variant: v}))
 			Expect(ok).To(BeFalse())
 		},
 		Entry("a box", v13.BoxNodeConfig{}),

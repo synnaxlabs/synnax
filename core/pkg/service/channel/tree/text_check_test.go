@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	. "github.com/synnaxlabs/synnax/pkg/service/arc/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -125,7 +126,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			Virtual:  true,
 			Group:    &g.Key,
 		}
-		var value schematic.ValueNodeConfig
+		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
@@ -326,16 +327,11 @@ var _ = Describe("Check: text pass", Ordered, func() {
 		})
 	})
 
-	// readsOf returns the stored read list of the Arc id.
-	readsOf := func(ctx SpecContext, id resource.ID) func(Gomega) []channel.Key {
-		return func(g Gomega) []channel.Key {
-			var stored arc.Arc
-			g.Expect(layer.Arc.NewRetrieve().
-				Where(arc.MatchKeys(arcKey(id))).
-				Entry(&stored).
-				Exec(ctx, db)).To(Succeed())
-			return stored.Base().Reads
-		}
+	// awaitReads waits until the resync after a write stores keys as the read list of
+	// the Arc id.
+	awaitReads := func(ctx SpecContext, id resource.ID, keys ...channel.Key) {
+		GinkgoHelper()
+		AwaitLists(ctx, layer.Arc, db, arcKey(id), HaveField("Reads", Equal(keys)))
 	}
 	// sum returns the text of an Arc function that returns body, a sum of f32 channels.
 	sum := func(body string) string {
@@ -349,7 +345,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 		u := createFolder(ctx, "rig "+UniqueChannelName(), nil)
 		ch := createIn(ctx, nil)
 		a := createArc(ctx, sum(ch.Name+" + "+ch.Name))
-		Eventually(readsOf(ctx, a)).Should(Equal([]channel.Key{ch.Key()}))
+		awaitReads(ctx, a, ch.Key())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			_, err := svc.ApplyMove(
 				ctx,
@@ -373,7 +369,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			// the top.
 			ch := createIn(ctx, nil)
 			a := createArc(ctx, sum(ch.Name+" + "+ch.Name))
-			Eventually(readsOf(ctx, a)).Should(Equal([]channel.Key{ch.Key()}))
+			awaitReads(ctx, a, ch.Key())
 			name := UniqueChannelName()
 			Expect(svc.Refresh(ctx)).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -546,7 +542,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			ch := createIn(ctx, nil)
 			Expect(svc.Refresh(ctx)).To(Succeed())
 			a := createArc(ctx, sum(ch.Name))
-			Eventually(readsOf(ctx, a)).Should(Equal([]channel.Key{ch.Key()}))
+			awaitReads(ctx, a, ch.Key())
 			// The move skips the text pass, so the index never sees the Arc. Arc cannot
 			// read the path of f, so a move through the pass keeps the bare name too.
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

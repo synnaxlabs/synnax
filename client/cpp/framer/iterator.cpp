@@ -7,11 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <utility>
 
 #include "client/cpp/framer/framer.h"
+
+#include "core/pkg/transport/grpc/framer/framer.pb.h"
 
 namespace synnax::framer {
 namespace {
@@ -36,6 +39,7 @@ std::pair<Iterator, x::errors::Error> Client::open_iterator(
     Codec codec(this->channel_client);
     codec.update_decode_only(cfg.channels);
     auto iter = Iterator(std::move(net_stream), std::move(codec), this->versions);
+    iter.channels = cfg.channels;
     auto req = new_request(IteratorCommand::Open);
     req.mutable_keys()->Add(cfg.channels.begin(), cfg.channels.end());
     *req.mutable_bounds() = bounds;
@@ -126,10 +130,21 @@ x::errors::Error Iterator::read_data(const grpc::framer::IteratorResponse &res) 
         if (this->versions == nullptr) return err;
         return this->versions->decode_error(err);
     }
-    if (fr.channels == nullptr) return x::errors::NIL;
-    this->value.reserve(this->value.size() + fr.size());
-    for (std::size_t i = 0; i < fr.size(); i++)
-        this->value.emplace(fr.channels->at(i), std::move(fr.series->at(i)));
+    if (fr.channels != nullptr) {
+        this->value.reserve(this->value.size() + fr.size());
+        for (std::size_t i = 0; i < fr.size(); i++) {
+            const auto key = fr.channels->at(i);
+            // The proto form carries the clocks that the read did not name among its
+            // channels, and add_index_times already holds their time.
+            if (!res.buffer().empty() || std::ranges::contains(this->channels, key))
+                this->value.emplace(key, std::move(fr.series->at(i)));
+        }
+    }
+    if (fr.times == nullptr) return x::errors::NIL;
+    if (this->value.times == nullptr)
+        this->value.times = std::make_unique<std::vector<x::telem::GroupTime>>();
+    for (auto &t: *fr.times)
+        this->value.times->push_back(std::move(t));
     return x::errors::NIL;
 }
 }

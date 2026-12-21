@@ -423,6 +423,7 @@ func (r *headerRun) taken() []headerLogImage {
 
 // crash adds the images of a power loss after call.
 func (r *headerRun) crash(call string) {
+	GinkgoHelper()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	n := uint64(len(r.images))
@@ -568,14 +569,39 @@ var _ = Describe("Check: a full disk at the header of the next log file", func()
 			id   uint64
 			acks []log.Ack
 		)
-		wait := func() {
+		// An entry that does not fit waits for the next log file, so the acks wait
+		// while the run answers each Prepare with ready, and moves the clock on to the
+		// next ask. Only a Prepare answered false refuses the entry.
+		waitAnswering := func(ready func() bool) {
 			GinkgoHelper()
-			for _, a := range acks {
-				if _, err := a.Wait(); err != nil {
+			errs := make(chan error, len(acks))
+			go func(acks []log.Ack) {
+				for _, a := range acks {
+					_, err := a.Wait()
+					errs <- err
+				}
+			}(acks)
+			for range acks {
+				var err error
+				for received := false; !received; {
+					select {
+					case err = <-errs:
+						received = true
+					case <-time.After(10 * time.Millisecond):
+						if !r.answer(ready()) {
+							r.clock.Advance(time.Second)
+						}
+					}
+				}
+				if err != nil {
 					Expect(err).To(MatchError(ContainSubstring("log file is full")))
 				}
 			}
 			acks = nil
+		}
+		wait := func() {
+			GinkgoHelper()
+			waitAnswering(func() bool { return rng.IntN(4) > 0 })
 		}
 		add := func(commit bool, n int) {
 			GinkgoHelper()
@@ -635,7 +661,7 @@ var _ = Describe("Check: a full disk at the header of the next log file", func()
 			r.answer(true)
 			r.l.Switch()
 			add(false, 64)
-			wait()
+			waitAnswering(func() bool { return true })
 			r.answer(true)
 		}
 		Eventually(r.live).Should(BeNumerically(">", live))

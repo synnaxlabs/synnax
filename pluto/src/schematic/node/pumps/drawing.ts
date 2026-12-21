@@ -37,11 +37,9 @@ const CASE = 17;
  * draws over the end of its pipe with no seam.
  */
 const LAP = 1;
-/** CASING_FILL is how strong a running pump's casing fills: 1.35 times the tint of a
- * liquid's bore, so a driven part stands out from the line it sits on. */
+/** CASING_FILL is how strong a running pump's casing fills, so a driven part stands
+ * out from a line at rest. */
 const CASING_FILL = 0.4;
-/** LIQUID_FILL is how strong a liquid ring fills, the tint of a liquid's bore. */
-const LIQUID_FILL = 0.3;
 /** KEPT is how many drawings each pump keeps. */
 const KEPT = 32;
 /** TOLERANCE is how far a drawn outline may stray from its geometry. */
@@ -504,7 +502,7 @@ const liquidRing = (m: Mouths): Pump => {
   return {
     markup:
       `${casing(sh)}<path class="${CASING}" d="${liquid}" fill-rule="evenodd" ` +
-      `fill-opacity="${LIQUID_FILL}" stroke="none" />${ring(
+      `fill-opacity="${Flow.TINT.rest}" stroke="none" />${ring(
         surface,
         1,
       )}<g class="${ROTOR}" transform="translate(0 ${pivot[1]})">` +
@@ -805,11 +803,7 @@ const cycle = ({ attribute, value }: Pump["motion"]): Custom.Cycle => ({
   },
 });
 
-const RUNNING: schematic.symbol.Condition = {
-  type: "equals",
-  state: ACTIVE,
-  values: [1],
-};
+const RUNNING = Custom.whenActive(1);
 
 const CASING_PART: schematic.symbol.Part = {
   key: "casing",
