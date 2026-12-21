@@ -2563,8 +2563,8 @@ var _ = Describe("Reads that a commit races", func() {
 			Start:    telem.TimeStamp(start) * s,
 		}))
 	}
-	// commit writes the stamps of the seconds from first up to end to w, with
-	// each second as the value of data, and commits them.
+	// commit writes the stamps of the seconds from first up to end to w, with each
+	// second as the value of data, and commits them.
 	commit := func(ctx context.Context, w *cesium.Writer, first, end int64) {
 		GinkgoHelper()
 		values := seconds(first, end)
@@ -2581,17 +2581,17 @@ var _ = Describe("Reads that a commit races", func() {
 		))
 		MustSucceed2(w.Commit(ctx, nil))
 	}
-	// write writes and commits the seconds from first up to end with a writer
-	// of its own.
+	// write writes and commits the seconds from first up to end with a writer of its
+	// own.
 	write := func(ctx context.Context, first, end int64) {
 		GinkgoHelper()
 		w := open(ctx, first)
 		commit(ctx, w, first, end)
 		Expect(w.Close(ctx)).To(Succeed())
 	}
-	// read reads the 40 s from the first sample in one call, or back from the
-	// last one when back is true. It runs at after its first chunk, and returns
-	// the values of data that it read in time order.
+	// read reads the 40 s from the first sample in one call, or back from the last one
+	// when back is true. It runs at after its first chunk, and returns the values of
+	// data that it read in time order.
 	read := func(ctx context.Context, back bool, at func()) []int64 {
 		GinkgoHelper()
 		i := MustOpen(db.OpenIterator(cesium.IteratorConfig{

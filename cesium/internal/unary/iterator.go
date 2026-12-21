@@ -1938,8 +1938,7 @@ func pickSampleOffset(approx index.DistanceApproximation) int64 {
 
 // endPosition returns the position in the current domain of the sample after the last
 // one before the end of tr. It is the number of samples in the domain when tr ends at
-// or
-// after it.
+// or after it.
 func (i *Iterator) endPosition(
 	ctx context.Context,
 	tr telem.TimeRange,

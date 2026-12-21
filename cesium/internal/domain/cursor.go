@@ -8,8 +8,7 @@
 // included in the file licenses/APL.txt.
 
 // Package domain defines the cursors that move over the committed ranges of a channel
-// in
-// time order, and the search of the stamps of a range.
+// in time order, and the search of the stamps of a range.
 package domain
 
 import (

@@ -70,8 +70,8 @@ var _ = Describe("Aggregated iteration", func() {
 		return iter.Value().SeriesSlice()
 	}
 
-	// readAuto reads bounds with AutoSpan, returning every series of every
-	// chunk in order and the number of points each chunk held.
+	// readAuto reads bounds with AutoSpan, returning every series of every chunk in
+	// order and the number of points each chunk held.
 	readAuto := func(
 		ctx SpecContext,
 		db *store,

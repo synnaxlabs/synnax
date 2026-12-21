@@ -17,9 +17,8 @@ import (
 	"github.com/synnaxlabs/x/config"
 )
 
-// Reads opens the iterators of one channel, and holds the
-// offset tables that they share. It lives as long as the channel. Reads is safe for
-// concurrent use.
+// Reads opens the iterators of one channel, and holds the offset tables that they
+// share. It lives as long as the channel. Reads is safe for concurrent use.
 type Reads struct {
 	ins      alamos.Instrumentation
 	ch       channel.Channel
