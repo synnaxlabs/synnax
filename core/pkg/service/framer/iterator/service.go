@@ -455,10 +455,11 @@ func timeKey(ch channel.Channel) channel.Key {
 
 // newGroupSizer returns a group sizer for the requested channels. A concrete channel
 // follows its own index, or the clocks of its own segments when it has none. A
-// calculated channel with a clock follows its clock, and so do
-// the stamps under that clock, since the clock times the output. A calculated channel
-// with no clock follows the indexes of the concrete channels the calculation reads.
-// modules holds the calculations of the read.
+// calculated channel follows the concrete channel at the end of its chain of primary
+// inputs, and so do the stamps under the clock of that channel, since they time the
+// output. A calculated channel whose chain ends at inputs that pair by arrival follows
+// every concrete channel that the calculation reads. modules holds the calculations of
+// the read.
 func (s *Service) newGroupSizer(
 	limit telem.LimitReduction,
 	requested []channel.Channel,
@@ -466,9 +467,9 @@ func (s *Service) newGroupSizer(
 	calcGraph *graph.Graph,
 	modules []compiler.Module,
 ) (*groupSizer, error) {
-	clocks := make(map[channel.Key]channel.Key, len(modules))
+	primaries := make(map[channel.Key]channel.Key, len(modules))
 	for _, m := range modules {
-		clocks[m.Channel.Key()] = m.Clock
+		primaries[m.Channel.Key()] = m.Primary
 	}
 	baseIndexes := make(map[channel.Key]channel.Key, len(bases))
 	for _, ch := range bases {
@@ -486,9 +487,13 @@ func (s *Service) newGroupSizer(
 			}
 			continue
 		}
-		if clock := clocks[ch.Key()]; clock != 0 {
-			indexes[ch.Key()] = []channel.Key{clock}
-			indexes[clock] = []channel.Key{clock}
+		source := ch.Key()
+		for primaries[source] != 0 {
+			source = primaries[source]
+		}
+		if idx, ok := baseIndexes[source]; ok {
+			indexes[ch.Key()] = []channel.Key{idx}
+			indexes[idx] = []channel.Key{idx}
 			continue
 		}
 		baseKeys, err := calcGraph.BaseKeys(ch.Key())

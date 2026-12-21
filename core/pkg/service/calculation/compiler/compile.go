@@ -182,8 +182,7 @@ type Module struct {
 	JoinInputs []channel.Channel
 	// Clock is the clock that the time of Channel starts on: the index of the stored
 	// channel at the end of its chain of primary inputs, or zero when its inputs pair
-	// by
-	// arrival or that channel has no index.
+	// by arrival or that channel has no index.
 	Clock channel.Key
 	// Primary is the input whose stamps time Channel, or zero when its inputs pair by
 	// arrival. Each output takes the clock of the series of Primary it came from.
@@ -345,8 +344,7 @@ func inputsOf(
 // stored channel has a clock, even with no index, since the clocks of its segments time
 // it. Another channel has the clock that cfg.Clocks holds for it, or else the clock of
 // its index. It returns an error that names the calculation when the calculation has no
-// primary
-// input among inputs.
+// primary input among inputs.
 func joinOf(cfg Config, inputs []input) (*symbol.Symbol, error) {
 	clocked := func(in input) bool { return clockedInput(cfg, in) }
 	if len(inputs) < 2 || !slices.ContainsFunc(inputs, clocked) {

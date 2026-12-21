@@ -332,19 +332,34 @@ func (s *Service) checkTimeOf(
 				"is an index channel, so it cannot take the time of another channel",
 			)
 		}
-		if ch.Index() != source.Index() {
-			return channel.Error{Key: key, Err: errors.Wrap(
-				channel.Error{Key: ch.Index(), Err: errors.Wrap(
-					channelInvalid(
-						source.Index(),
-						"is the index channel of the time_of source. Both need the "+
-							"same index channel",
-					),
-					"is its index channel",
-				)},
-				"has another index channel than the time_of source",
-			)}
+		if ch.Index() == source.Index() {
+			continue
 		}
+		if ch.Index() == 0 {
+			return channelInvalid(
+				key,
+				"has no index channel, and the time_of source has one. Both need the "+
+					"same index channel, or none",
+			)
+		}
+		if source.Index() == 0 {
+			return channelInvalid(
+				key,
+				"has an index channel, and the time_of source has none. Both need the "+
+					"same index channel, or none",
+			)
+		}
+		return channel.Error{Key: key, Err: errors.Wrap(
+			channel.Error{Key: ch.Index(), Err: errors.Wrap(
+				channelInvalid(
+					source.Index(),
+					"is the index channel of the time_of source. Both need the same "+
+						"index channel",
+				),
+				"is its index channel",
+			)},
+			"has another index channel than the time_of source",
+		)}
 	}
 	return nil
 }

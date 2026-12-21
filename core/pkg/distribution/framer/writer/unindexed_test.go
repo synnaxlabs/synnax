@@ -305,6 +305,86 @@ var _ = Describe("Channels with no index", func() {
 			Expect(aSamples).To(Equal([]int64{6}))
 		})
 
+	Describe("time_of", func() {
+		// indexed creates an index and a data channel on it.
+		indexed := func(ctx SpecContext) (index, key channel.Key) {
+			GinkgoHelper()
+			index = channel.Key(GenerateChannelKey())
+			key = channel.Key(GenerateChannelKey())
+			Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
+				Key:      uint32(index),
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			})).To(Succeed())
+			Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
+				Key:      uint32(key),
+				Index:    uint32(index),
+				DataType: telem.Int64T,
+			})).To(Succeed())
+			return index, key
+		}
+
+		It("Should refuse a write that holds the time of the clock of its source", func(
+			ctx SpecContext,
+		) {
+			src, k := data(ctx), data(ctx)
+			s := MustSucceed(open(ctx, writer.Config{
+				Keys:  channel.Keys{src},
+				Start: telem.SecondTS,
+			}))
+			clock := s.Clocks()[src]
+			Expect(s.Write(timed(clock, src, seconds(1, 2), 10, 20))).To(BeTrue())
+			commit(s)
+			Expect(s.Close()).To(Succeed())
+			w := MustSucceed(open(ctx, writer.Config{
+				Keys:   channel.Keys{k},
+				TimeOf: src,
+				Start:  telem.SecondTS,
+			}))
+			Expect(w.Clocks()).To(Equal(writer.PickedClocks{k: clock}))
+			holdsTime := SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("takes its time from its time_of channel")),
+			)
+			Expect(w.Write(timed(clock, k, seconds(1), 5))).Error().To(holdsTime)
+			Expect(w.Close()).To(holdsTime)
+			samples, _ := read(ctx, k)
+			Expect(samples).To(BeEmpty())
+		})
+
+		It("Should refuse a channel with no index whose source has one", func(
+			ctx SpecContext,
+		) {
+			_, src := indexed(ctx)
+			Expect(open(ctx, writer.Config{
+				Keys:   channel.Keys{data(ctx)},
+				TimeOf: src,
+				Start:  telem.SecondTS,
+			})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"has no index channel, and the time_of source has one",
+				)),
+			))
+		})
+
+		It("Should refuse a channel with an index whose source has none", func(
+			ctx SpecContext,
+		) {
+			_, k := indexed(ctx)
+			Expect(open(ctx, writer.Config{
+				Keys:   channel.Keys{k},
+				TimeOf: data(ctx),
+				Start:  telem.SecondTS,
+			})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"has an index channel, and the time_of source has none",
+				)),
+			))
+		})
+	})
+
 	It("Should refuse a writer of lower authority on a channel with no index", func(
 		ctx SpecContext,
 	) {

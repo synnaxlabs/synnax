@@ -33,8 +33,8 @@ import (
 const rateSamples = 17
 
 // LastSamples returns the last 17 stored samples of ch before end, or fewer when fewer
-// exist, with their stamps: the samples that a join holds for ch at its
-// first stamp, which rate ch by their 16 intervals. A virtual channel stores none.
+// exist, with their stamps: the samples that a join holds for ch at its first stamp,
+// which rate ch by their 16 intervals. A virtual channel stores none.
 func LastSamples(
 	ctx context.Context,
 	frm *framer.Service,
@@ -48,11 +48,8 @@ func LastSamples(
 	if err != nil {
 		return data, time, err
 	}
-	return flatten(
-			fr.Get(ch.Key()),
-		), flatten(
-			telem.MultiSeries{Series: stampsOf(fr, ch)},
-		), nil
+	stamps := telem.MultiSeries{Series: stampsOf(fr, ch)}
+	return flatten(fr.Get(ch.Key())), flatten(stamps), nil
 }
 
 // lastSamples returns the last 17 stored samples of each of keys before end, or fewer
