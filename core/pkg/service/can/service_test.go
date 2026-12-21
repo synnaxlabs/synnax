@@ -68,9 +68,24 @@ func canID(id uint32, fd bool) *icd.Identifier {
 
 // withLength returns m with a payload of n bytes.
 func withLength(m icd.Message, n uint16) icd.Message {
+	GinkgoHelper()
 	p, ok := m.Payload.Variant.(icd.BinaryPayload)
 	p = MustBeOk(p, ok)
 	p.Length = &n
+	m.Payload.Variant = p
+	return m
+}
+
+// withStartBit returns m with its one field at bit, and no payload length, so the end
+// of the field sets the length of the payload.
+func withStartBit(m icd.Message, bit uint16) icd.Message {
+	GinkgoHelper()
+	p, ok := m.Payload.Variant.(icd.BinaryPayload)
+	p = MustBeOk(p, ok)
+	f, ok := p.Fields[0].Variant.(icd.UnsignedBinaryField)
+	f = MustBeOk(f, ok)
+	f.StartBit = bit
+	p.Fields = []icd.BinaryField{{Variant: f}}
 	m.Payload.Variant = p
 	return m
 }
@@ -93,13 +108,14 @@ var _ = Describe("Service", func() {
 		// CAN identifier). body holds Door (0x100) and Window (0x200). vessel holds
 		// Faults (a J1939 message) and Position (an NMEA 2000 fast packet). queries
 		// holds Query (0x7DF), Reply (0x7E8), Wide (0x800, past a standard ID), Long
-		// (9 bytes in a classic frame), and Huge (65 bytes in a CAN FD frame).
-		engine, body, vessel, queries  icd.ICD
-		speed, torque, plain           icd.Message
-		door, window                   icd.Message
-		faults, position               icd.Message
-		query, reply, wide, long, huge icd.Message
-		classic, fd, listener          canbus.Key
+		// (9 bytes in a classic frame), Huge (65 bytes in a CAN FD frame), and Late (a
+		// field that ends at byte 9 of a classic frame).
+		engine, body, vessel, queries        icd.ICD
+		speed, torque, plain                 icd.Message
+		door, window                         icd.Message
+		faults, position                     icd.Message
+		query, reply, wide, long, huge, late icd.Message
+		classic, fd, listener                canbus.Key
 		// commands are the command channels that the targets of a write config bind,
 		// in order.
 		commands []channel.Key
@@ -157,10 +173,11 @@ var _ = Describe("Service", func() {
 		wide = canMessage("Wide", canID(0x800, false))
 		long = withLength(canMessage("Long", canID(0x7E0, false)), 9)
 		huge = withLength(canMessage("Huge", canID(0x7E1, true)), 65)
+		late = withStartBit(canMessage("Late", canID(0x7E2, false)), 64)
 		engine = createICD(ctx, "Engine", speed, torque, plain)
 		body = createICD(ctx, "Body", door, window)
 		vessel = createICD(ctx, "Vessel", faults, position)
-		queries = createICD(ctx, "Queries", query, reply, wide, long, huge)
+		queries = createICD(ctx, "Queries", query, reply, wide, long, huge, late)
 		classic = createBus(ctx, "Bus", canbus.Bus{})
 		fd = createBus(ctx, "FD bus", canbus.Bus{Fd: &canbus.FD{DataBitrate: 2000000}})
 		listener = createBus(ctx, "Listener", canbus.Bus{ListenOnly: true})
@@ -404,6 +421,11 @@ var _ = Describe("Service", func() {
 					return readConfig(classic, starting(entry(queries, reply), long))
 				}, "entries.0.start_request.message: message Long of ICD Queries holds 9 "+
 					"bytes, but a classic CAN frame holds at most 8"),
+			Entry("that sends a request whose last field ends past a classic frame",
+				func() msgpack.EncodedJSON {
+					return readConfig(classic, asking(entry(queries, reply), late))
+				}, "entries.0.requests.0.message.message: message Late of ICD Queries "+
+					"holds 9 bytes, but a classic CAN frame holds at most 8"),
 			Entry("that sends a request longer than a CAN FD frame",
 				func() msgpack.EncodedJSON {
 					return readConfig(fd, asking(entry(queries, reply), huge))

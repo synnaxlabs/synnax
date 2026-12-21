@@ -322,11 +322,11 @@ func pass(keep config.Keep, err error) error {
 
 // checkSent checks msgs, the messages that a task sends on b. Each is one frame that b
 // can send: a single frame message, with a CAN ID and a payload that its frame holds,
-// and a CAN FD frame only on a bus with CAN FD. single says that the task sends only
-// single frames, as in "a CAN write task sends only messages of one frame". checkSent
+// and a CAN FD frame only on a bus with CAN FD. rule ends the error of a message of
+// several frames, as in "a CAN write task sends only messages of one frame". checkSent
 // skips a message with no CAN identifier, and the check against b when b is nil. It
 // goes on past each error that keep, when not nil, keeps.
-func checkSent(keep config.Keep, msgs []bound, b *canbus.Bus, single string) error {
+func checkSent(keep config.Keep, msgs []bound, b *canbus.Bus, rule string) error {
 	for _, m := range msgs {
 		id, ok := identifier(m)
 		if !ok {
@@ -335,7 +335,7 @@ func checkSent(keep config.Keep, msgs []bound, b *canbus.Bus, single string) err
 		if err := pass(keep, checkFD(id, m, b)); err != nil {
 			return err
 		}
-		if err := checkSingleFrame(id, m, single); err != nil {
+		if err := checkSingleFrame(id, m, rule); err != nil {
 			if err = pass(keep, err); err != nil {
 				return err
 			}
@@ -349,8 +349,9 @@ func checkSent(keep config.Keep, msgs []bound, b *canbus.Bus, single string) err
 }
 
 // checkSingleFrame returns a validation error when a message with id can cross the bus
-// in more than one frame. single says that the task sends only single frames.
-func checkSingleFrame(id icd.CANIdentifier, m bound, single string) error {
+// in more than one frame. rule ends the error, and says that the task sends only single
+// frames.
+func checkSingleFrame(id icd.CANIdentifier, m bound, rule string) error {
 	var kind string
 	switch id.Transport.Variant.(type) {
 	case icd.J1939Transport:
@@ -362,7 +363,7 @@ func checkSingleFrame(id icd.CANIdentifier, m bound, single string) error {
 	}
 	return validate.PathedError(validate.Errorf(
 		"message %s of ICD %s is %s, but %s",
-		m.message.Name, m.icd.Name, kind, single,
+		m.message.Name, m.icd.Name, kind, rule,
 	), m.path...)
 }
 
