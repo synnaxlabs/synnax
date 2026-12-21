@@ -114,6 +114,27 @@ var _ = Describe("Channels with no index", func() {
 		Expect(authorized).To(BeTrue())
 	}
 
+	// restarted returns the series of key that a DB opened on a copy of the files
+	// reads,
+	// as a restart does.
+	restarted := func(ctx SpecContext, key channel.Key) []telem.Series {
+		GinkgoHelper()
+		image := fs.NewMem()
+		Expect(fs.CopyDir(fsys, image, "")).To(Succeed())
+		probe := MustSucceed(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(image),
+			cesium.WithIdentity(db.Identity().DB),
+			cesium.WithLogFileSize(logFileSize),
+		))
+		stop := StartRun(probe.Run)
+		fr := MustSucceed(probe.Read(ctx, telem.TimeRangeMax, uint32(key)))
+		stop()
+		Expect(probe.Close(ctx)).To(Succeed())
+		return fr.Get(uint32(key)).Series
+	}
+
 	It("Should write a channel with no index on the clock that storage picks", func(
 		ctx SpecContext,
 	) {
@@ -141,21 +162,7 @@ var _ = Describe("Channels with no index", func() {
 		Expect(w.Write(timed(clock, k, seconds(1, 2), 10, 20))).To(BeTrue())
 		commit(w)
 		Expect(w.Close()).To(Succeed())
-		// A DB opened on a copy of the files reads what a restart reads.
-		image := fs.NewMem()
-		Expect(fs.CopyDir(fsys, image, "")).To(Succeed())
-		probe := MustSucceed(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(image),
-			cesium.WithIdentity(db.Identity().DB),
-			cesium.WithLogFileSize(logFileSize),
-		))
-		stop := StartRun(probe.Run)
-		series := MustSucceed(probe.Read(ctx, telem.TimeRangeMax, uint32(k))).
-			Get(uint32(k)).Series
-		stop()
-		Expect(probe.Close(ctx)).To(Succeed())
+		series := restarted(ctx, k)
 		Expect(series).To(HaveLen(1))
 		Expect(series[0].Unmarshal[int64]()).To(Equal([]int64{10, 20}))
 		Expect(series[0].Clock).To(Equal(uint32(clock)))
@@ -351,6 +358,71 @@ var _ = Describe("Channels with no index", func() {
 			samples, _ := read(ctx, k)
 			Expect(samples).To(BeEmpty())
 		})
+
+		DescribeTable(
+			"Should keep the committed samples of a writer that closes before "+
+				"its live source syncs",
+			func(ctx SpecContext, withIndex bool) {
+				var idx, src, k channel.Key
+				if withIndex {
+					idx, src = indexed(ctx)
+					k = channel.Key(GenerateChannelKey())
+					Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
+						Key:      uint32(k),
+						Index:    uint32(idx),
+						DataType: telem.Int64T,
+					})).To(Succeed())
+				} else {
+					src, k = data(ctx), data(ctx)
+				}
+				// Neither session syncs on its own in the spec.
+				openAuto := func(cfg writer.Config) *writer.Writer {
+					GinkgoHelper()
+					cfg.Start = telem.SecondTS
+					cfg.EnableAutoCommit = new(true)
+					cfg.AutoIndexPersistInterval = telem.Hour
+					cfg.Sync = new(true)
+					return MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
+				}
+				source := writer.Config{
+					ControlSubject: control.Subject{Key: "source", Name: "source"},
+					Keys:           channel.Keys{src},
+				}
+				if withIndex {
+					source.Keys = channel.Keys{idx, src}
+				}
+				s := openAuto(source)
+				clock := idx
+				if !withIndex {
+					clock = s.Clocks()[src]
+				}
+				Expect(
+					s.Write(timed(clock, src, seconds(1, 2, 3), 10, 20, 30)),
+				).To(BeTrue())
+				w := openAuto(writer.Config{
+					ControlSubject: testSubject,
+					Keys:           channel.Keys{k},
+					TimeOf:         src,
+				})
+				Expect(
+					w.Write(frame.NewUnary(k, telem.NewSeriesV[int64](5, 6))),
+				).To(BeTrue())
+				samples, _ := read(ctx, k)
+				Expect(samples).To(Equal([]int64{5, 6}))
+				Expect(w.Close()).To(Succeed())
+				samples, _ = read(ctx, k)
+				Expect(samples).To(Equal([]int64{5, 6}))
+				Expect(s.Close()).To(Succeed())
+				series := restarted(ctx, k)
+				Expect(series).To(HaveLen(1))
+				Expect(series[0]).To(MatchSeriesDataV[int64](5, 6))
+				Expect(
+					series[0].TimeRange,
+				).To(Equal(telem.SecondTS.Range(2*telem.SecondTS + 1)))
+			},
+			Entry("with an index", true),
+			Entry("with no index", false),
+		)
 
 		It("Should refuse a channel with no index whose source has one", func(
 			ctx SpecContext,
