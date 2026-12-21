@@ -504,7 +504,9 @@ class TestMQTTBrokerClient:
         """Should raise a ValidationError when the edit moves the broker to a rack
         that does not run MQTT."""
         plain = client.racks.create(name=f"Plain {uuid4()}")
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError, match="does not run the mqtt integration"
+        ):
             client.mqtt.brokers.dispatch(
                 mqtt_broker.key,
                 sy.mqtt.broker.set(

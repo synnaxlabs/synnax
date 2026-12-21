@@ -100,8 +100,9 @@ func partedNewest(fs xfs.FS) (uint64, int) {
 }
 
 // partedRunKeys are the run keys of each entry. A fault of SyncErrors can fail each
-// write of a workload before its first switch, so one key can name no part.
-var partedRunKeys = []uint64{0, 1, 4, 5}
+// write of a workload before its first switch, so most keys name no part under it; 12
+// and 25 name some.
+var partedRunKeys = []uint64{0, 1, 4, 5, 12, 25}
 
 // partedOptions returns the options of a DB on clock with a part at each switch. It
 // reads each write back under a profile with read faults.
@@ -144,6 +145,7 @@ func runParted(
 		held         crashIdentity
 	)
 	open := func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
+		GinkgoHelper()
 		// The first call opens the workload. Its disk calls open the recoveries of
 		// their images before it returns.
 		first := workload.CompareAndSwap(false, true)

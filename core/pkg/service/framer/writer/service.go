@@ -161,6 +161,7 @@ func (s *Service) NewTimedStream(
 			channelMap,
 			cfg.Clocks,
 			picked,
+			cfg.DataTypes,
 			*s.cfg.PointerLogEnabled,
 			lo.FromPtr(cfg.Aligned),
 		),

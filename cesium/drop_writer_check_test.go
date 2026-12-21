@@ -40,6 +40,28 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 			testutil.Channel{Key: free, IsIndex: true, DataType: telem.TimestampT},
 		)).To(Succeed())
 	}
+	keys := []cesium.ChannelKey{index, data}
+	// createAndOpen creates the channels in db and opens a writer of index and data
+	// from 10 seconds.
+	createAndOpen := func(ctx context.Context, db *cesium.DB) *cesium.Writer {
+		GinkgoHelper()
+		create(ctx, db)
+		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    index,
+			Start:    10 * telem.SecondTS,
+			Types:    types,
+		}))
+	}
+	// commit writes and commits the values v and v+1 of data at second s and s+1.
+	commit := func(ctx context.Context, w *cesium.Writer, s telem.TimeStamp, v int64) {
+		GinkgoHelper()
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(s, s+1),
+			telem.NewSeriesV(v, v+1),
+		}), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+	}
 	// passed returns once a removal has run after each Delete before it: the files of
 	// free, which no writer uses, go in the first removal that sees its delete.
 	passed := func(db *cesium.DB, fs xfs.FS) {
@@ -64,27 +86,12 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 	) {
 		fs := xfs.NewMem()
 		db := mustOpenDBOnFS(ctx, fs, opts...)
-		create(ctx, db)
-		keys := []cesium.ChannelKey{index, data}
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    index,
-			Start:    10 * telem.SecondTS,
-			Types:    types,
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(10, 11),
-			telem.NewSeriesV[int64](1, 2),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
+		w := createAndOpen(ctx, db)
+		commit(ctx, w, 10, 1)
 		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
 		passed(db, fs)
 		Expect(fs.Exists(dir(data))).To(BeTrue(), "the files of a key a writer holds")
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(12, 13),
-			telem.NewSeriesV[int64](3, 4),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
+		commit(ctx, w, 12, 3)
 		Expect(w.Close(ctx)).To(Succeed())
 		Eventually(fs.Exists).WithArguments(dir(data)).Should(BeFalse())
 		// Keys lists a deleted key until its removal ends, after its directory goes.
@@ -104,23 +111,13 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 	) {
 		fs := xfs.NewMem()
 		db := mustOpenDBOnFS(ctx, fs, opts...)
-		create(ctx, db)
-		keys := []cesium.ChannelKey{index, data}
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    index,
-			Start:    10 * telem.SecondTS,
-			Types:    types,
-		}))
+		w := createAndOpen(ctx, db)
 		Expect(db.Delete(keys)).To(Succeed())
 		passed(db, fs)
+		commit(ctx, w, 10, 1)
+		// A key gets its directory at its first write.
 		Expect(fs.Exists(dir(index))).To(BeTrue(), "the files of the writer's clock")
 		Expect(fs.Exists(dir(data))).To(BeTrue(), "the files of a key a writer holds")
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(10, 11),
-			telem.NewSeriesV[int64](1, 2),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
 		Eventually(fs.Exists).WithArguments(dir(data)).Should(BeFalse())
 		Eventually(fs.Exists).WithArguments(dir(index)).Should(BeFalse())
@@ -134,19 +131,8 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 		"while its writer stays open", func(ctx SpecContext, opts ...cesium.Option) {
 		fs := xfs.NewMem()
 		db := mustOpenDBOnFS(ctx, fs, opts...)
-		create(ctx, db)
-		keys := []cesium.ChannelKey{index, data}
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    index,
-			Start:    10 * telem.SecondTS,
-			Types:    types,
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(10, 11),
-			telem.NewSeriesV[int64](1, 2),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
+		w := createAndOpen(ctx, db)
+		commit(ctx, w, 10, 1)
 		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
 		passed(db, fs)
 		Expect(fs.Exists(dir(data))).To(BeTrue(), "the files of a key a writer holds")
@@ -175,19 +161,9 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 		) {
 			disk := MustSucceed(fault.New(fault.Config{}))
 			db := mustOpenDBOnFS(ctx, disk, opts...)
-			create(ctx, db)
-			keys := []cesium.ChannelKey{index, data}
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: keys,
-				Clock:    index,
-				Start:    10 * telem.SecondTS,
-				Types:    types,
-			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-				telem.NewSeriesSecondsTSV(10, 11),
-				telem.NewSeriesV[int64](1, 2),
-			}), nil))
-			MustSucceed2(w.Commit(ctx, nil))
+			w := createAndOpen(ctx, db)
+			commit(ctx, w, 10, 1)
+			Expect(w.Sync(ctx)).To(Succeed())
 			Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
 			passed(db, disk)
 			Expect(
@@ -219,5 +195,39 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 			fault.CrashConfig{EntrySurvivalRate: 1, DataSurvivalRate: 1},
 			cesium.WithPointerLog(),
 		),
+	)
+	DescribeTable("Should keep the committed samples of the index of a deleted "+
+		"channel after a crash before its writer closes", func(
+		ctx SpecContext,
+		opts ...cesium.Option,
+	) {
+		disk := MustSucceed(fault.New(fault.Config{}))
+		db := mustOpenDBOnFS(ctx, disk, opts...)
+		create(ctx, db)
+		keys := []cesium.ChannelKey{index, data}
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    index,
+			Start:    10 * telem.SecondTS,
+			Types:    types,
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(10, 11),
+			telem.NewSeriesV[int64](1, 2),
+		}), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Sync(ctx)).To(Succeed())
+		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
+		passed(db, disk)
+		image := MustSucceed(disk.Crash(
+			fault.CrashConfig{EntrySurvivalRate: 1, DataSurvivalRate: 1},
+		))
+		Expect(w.Close(ctx)).To(Succeed())
+		re := mustOpenDBOnFS(ctx, image, opts...)
+		fr := MustSucceed(re.Read(ctx, telem.TimeRangeMax, index))
+		Expect(fr.Get(index).Len()).To(Equal(int64(2)))
+	},
+		Entry("on the old layout"),
+		Entry("on the pointer log", cesium.WithPointerLog()),
 	)
 })

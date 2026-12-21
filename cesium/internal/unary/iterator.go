@@ -1233,7 +1233,7 @@ func (i *Iterator) readSegment(
 		return segmentRead{}, err
 	}
 	return i.readSamples(r, telem.Series{
-		DataType:  i.Channel.DataType,
+		DataType:  i.dataType(),
 		TimeRange: tr.BoundBy(seg.TimeRange),
 		Alignment: seg.Alignment,
 		Clock:     i.clock(),
@@ -1582,7 +1582,7 @@ type clockGroup struct{ clock, size uint32 }
 // which it computes over the iterator's bounds once per bounds and clock. The count
 // comes from the index of the clock, so every channel on it agrees.
 func (i *Iterator) resolveGroupSize(ctx context.Context) error {
-	if i.pointLimit == 0 || !telem.Reducible(i.Channel.DataType) {
+	if i.pointLimit == 0 || !telem.Reducible(i.dataType()) {
 		i.groupSize = 1
 		return nil
 	}
@@ -1627,6 +1627,15 @@ func (i *Iterator) resolveGroupSize(ctx context.Context) error {
 	}
 	i.groups = append(i.groups, clockGroup{clock: clock, size: i.groupSize})
 	return nil
+}
+
+// dataType returns the data type of the samples of the current range: the type that its
+// segment names, or the type of the channel on a layout that names none.
+func (i *Iterator) dataType() telem.DataType {
+	if dt := i.internal.DataType(); dt != "" {
+		return dt
+	}
+	return i.Channel.DataType
 }
 
 // clock returns the key of the clock of the current range: the clock that its segment

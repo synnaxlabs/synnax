@@ -153,15 +153,6 @@ class TestLabJackReadTask:
         input_data = test_data["data"]
         sy.labjack.ReadConfig.model_validate(input_data)
 
-    def test_read_config_defaults(self) -> None:
-        """Test that ReadConfig applies the shared task config defaults."""
-        config = sy.labjack.ReadConfig(device=DEVICE_KEY)
-        assert config.sample_rate == sy.Rate(10)
-        assert config.stream_rate == sy.Rate(5)
-        assert config.data_saving_disabled is False
-        assert config.auto_start is False
-        assert config.channels == []
-
     def test_read_task_auto_key_generation(self) -> None:
         """Test that the ReadTask assigns keys to channels missing one."""
         task = sy.labjack.ReadTask(

@@ -391,6 +391,7 @@ var _ = Describe("Constant", func() {
 
 		// build wires a constant whose value input references variable node "v".
 		build := func(valueType types.Type, initial any) (node.Config, *node.ProgramState) {
+			GinkgoHelper()
 			v := ir.Node{
 				Key:     "v",
 				Type:    "variable",

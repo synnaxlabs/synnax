@@ -971,6 +971,15 @@ func (c *logCursor) Clock() uint32 {
 	return c.cur.Segment.Clock
 }
 
+// DataType implements domain.Ranges.
+func (c *logCursor) DataType() telem.DataType {
+	c.live()
+	if c.cur.Segment == nil {
+		return ""
+	}
+	return telem.DataTypeCode(c.cur.Segment.DataType).DataType()
+}
+
 // Samples implements domain.Ranges.
 func (c *logCursor) Samples() int64 {
 	c.live()

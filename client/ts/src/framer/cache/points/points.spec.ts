@@ -847,6 +847,49 @@ describe("Points", () => {
         await close();
       }
     });
+
+    it("should draw only min_max tiles as the edge moves when it keeps extremes", async () => {
+      const core = new SyntheticCore({
+        rate: Rate.hz(0.5),
+        start: START,
+        now: START.add(TimeSpan.days(31)),
+      });
+      // The series of each tile read that drops extremes.
+      const averaged = new Set<Series>();
+      let slow = false;
+      const { subscribe, close } = createPoints(core, async (tr, keys, reduction) => {
+        const frame = await core.readTimed(tr, keys, reduction);
+        if (reduction?.variant !== "limit") return frame;
+        if (reduction.aggregation !== "min_max")
+          keys.forEach((k) => frame.get(k).series.forEach((s) => averaged.add(s)));
+        // A slow min_max read leaves time for a stand-in to draw.
+        else if (slow) await sleep.sleep(TimeSpan.milliseconds(50));
+        return frame;
+      });
+      const window = dynamicWindow(TimeSpan.days(30));
+      const points = subscribe(core.data[0].key, window, {
+        ...TILED,
+        aggregation: "average",
+        extremesKept: true,
+      });
+      const block = grid.tileSpan(cacheBlock.RAW_LEVEL);
+      let drawn = 0;
+      try {
+        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
+        slow = true;
+        for (let i = 0; i < 8; i++) {
+          core.advance(block);
+          for (let j = 0; j < 30; j++) {
+            const { series } = points.value().series;
+            drawn += series.filter((s) => averaged.has(s)).length;
+            await sleep.sleep(TimeSpan.milliseconds(5));
+          }
+        }
+        expect(drawn).toBe(0);
+      } finally {
+        await close();
+      }
+    });
   });
 
   describe("calculation", () => {

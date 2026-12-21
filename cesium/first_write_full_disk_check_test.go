@@ -194,7 +194,9 @@ var _ = Describe("Check: a segment whose first write finds a full disk", func() 
 			fs.full.Store(idx)
 			fs.dirs.Store(true)
 			w := open(ctx, db, 10)
-			Expect(commitSeconds(ctx, w, keys, 10, 11)).To(MatchError(syscall.ENOSPC))
+			// The first write of a key makes its directory, so the sync of the root
+			// fails before the segment write finds no room.
+			Expect(commitSeconds(ctx, w, keys, 10, 11)).To(MatchError(errDirFault))
 			Expect(w.Close(ctx)).To(MatchError(errDirFault))
 			fs.full.Store(0)
 			fs.dirs.Store(false)

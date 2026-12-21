@@ -33,11 +33,12 @@ var validateCommand = validate.NewInclusiveBoundsChecker(
 // first invalid request. It sets the clock of each written series to the clock of its
 // group: the index of its channel, the clock that storage picked for a stored channel
 // with no index, or zero for a virtual channel. It takes a series under a picked clock
-// as the time of its group. On the pointer log, it also takes a
-// series of the index of a stored data channel of the writer when the config's Clocks
-// hold that index. In a calculation session, it keeps the clock of each series that
-// the calculator sets, and takes a time series under the key of its clock, which goes
-// to the relay only.
+// as the time of its group. On the pointer log, it also takes a series of the index of
+// a stored data channel of the writer when the config's Clocks hold that index. It
+// checks each series against the data type that the config's DataTypes names for its
+// channel, or else the data type of the channel. In a calculation session, it keeps the
+// clock of each series that the calculator sets, and takes a time series under the key
+// of its clock, which goes to the relay only.
 type validator struct {
 	confluence.LinearTransform[Request, Request]
 	// channels maps each channel key the writer was opened with to its metadata.
@@ -50,6 +51,8 @@ type validator struct {
 	// picked maps each stored channel with no index to the clock that storage picked
 	// for its group.
 	picked writer.PickedClocks
+	// dataTypes holds the data types that the config names, by key.
+	dataTypes map[channel.Key]telem.DataType
 	// calculated is true in a calculation session: a writer opened with Aligned.
 	calculated bool
 }
@@ -58,6 +61,7 @@ func newValidator(
 	channels map[channel.Key]channel.Channel,
 	clocks channel.Keys,
 	picked writer.PickedClocks,
+	dataTypes map[channel.Key]telem.DataType,
 	pointerLogEnabled bool,
 	calculated bool,
 ) *validator {
@@ -66,6 +70,7 @@ func newValidator(
 		clocks:     set.New[channel.Key](),
 		denied:     set.New[channel.Key](),
 		picked:     picked,
+		dataTypes:  dataTypes,
 		calculated: calculated,
 	}
 	for _, clock := range picked {
@@ -128,6 +133,9 @@ func (v *validator) validate(req Request) error {
 					"writer: stored channel %d has no clock in the writer",
 					k,
 				)}
+			}
+			if dt, named := v.dataTypes[k]; named {
+				dataType = dt
 			}
 		} else if v.clocks.Contains(k) ||
 			(v.calculated && channel.Key(s.Clock) == k) {

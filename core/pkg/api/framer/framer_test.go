@@ -575,6 +575,15 @@ var _ = Describe("Framer", func() {
 			),
 		)
 
+		It("Should decode the data types of a JSON writer config", func() {
+			var cfg apiframer.WriterConfig
+			Expect(json.Codec.Decode([]byte(`{"data_types":{"7":"float32"}}`), &cfg)).
+				To(Succeed())
+			Expect(cfg.DataTypes).To(Equal(
+				map[channel.Key]telem.DataType{7: telem.Float32T},
+			))
+		})
+
 		DescribeTable(
 			"Should decode the time ranges of a JSON body",
 			func(body string, expected []telem.TimeRange) {
@@ -1393,14 +1402,9 @@ var _ = Describe("Framer", func() {
 										indexed.Name,
 									),
 								}))
-								Expect(calc.Index()).ToNot(BeZero())
-								var index channel.Channel
-								Expect(l.Channel.NewRetrieve().
-									Where(channel.MatchKeys(calc.Index())).
-									Entry(&index).
-									Exec(ctx, nodeDB)).To(Succeed())
+								Expect(calc.Index()).To(BeZero())
 								keys = channel.Keys{calc.Key()}
-								client, done := open(ctx, 100, calc, index)
+								client, done := open(ctx, 100, calc)
 								Expect(ack.Clocks).To(BeEmpty())
 								closeWriter(client, done)
 							},

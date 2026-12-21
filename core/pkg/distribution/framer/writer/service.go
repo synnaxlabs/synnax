@@ -14,6 +14,7 @@ package writer
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sync/atomic"
 	"uuid"
@@ -128,9 +129,11 @@ type Config struct {
 	// time, so a frame holds all channels of a group or none of them. Groups whose
 	// channels share an index form one set, which takes its time once, under its clock:
 	// the index of the first channel of its first group. The writer copies that time
-	// under each other index of the set. Each stored data channel of Keys is in exactly
-	// one group, and no group holds an index or a virtual channel. Each index of a set
-	// is a clock outside Keys, unless Keys names it, and ArrivalTimed stamps the sets.
+	// under each other index of the set. Each stored data channel of Keys with no index
+	// is in exactly one group, and no group holds an index or a virtual channel. A
+	// stored data channel with an index in no group takes the time of its index. Each
+	// index of a set is a clock outside Keys, unless Keys names it, and ArrivalTimed
+	// stamps the sets.
 	//
 	// [OPTIONAL] - Defaults to no groups.
 	TimeGroups []channel.Keys
@@ -146,6 +149,12 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	ArrivalTimed *bool
+	// DataTypes names the data type that the writer writes for a channel of Keys, by
+	// key. A channel with no entry takes its data type at the open. The data type of an
+	// index channel never changes, so its entry must name the type of the index.
+	//
+	// [OPTIONAL] - Defaults to the data type of each channel at the open.
+	DataTypes map[channel.Key]telem.DataType
 	// Aligned marks a calculation session, a writer whose caller sets the alignment,
 	// the time range, and the clock of each series of a free channel. The writer keeps
 	// them, where it otherwise numbers and stamps each series in a domain of its own.
@@ -235,7 +244,29 @@ func (c Config) Validate() error {
 		"authorities must be a single authority or a slice of authorities with the same length as keys",
 	)
 	v.Exec(c.validateTime)
+	v.Exec(c.validateDataTypes)
 	return v.Error()
+}
+
+// validateDataTypes checks that each entry of c.DataTypes names a data type for a
+// channel of c.Keys.
+func (c Config) validateDataTypes() error {
+	for _, key := range slices.Sorted(maps.Keys(c.DataTypes)) {
+		var err error
+		switch {
+		case !c.Keys.Contains(key):
+			err = channelInvalid(
+				key,
+				"has a data type, but the writer does not open it",
+			)
+		case c.DataTypes[key] == "":
+			err = channelInvalid(key, "has an empty data type")
+		}
+		if err != nil {
+			return validate.PathedError(err, "data_types")
+		}
+	}
+	return nil
 }
 
 // Override implements config.Config.
@@ -269,6 +300,7 @@ func (c Config) Override(other Config) Config {
 	c.TimeOf = override.Numeric(c.TimeOf, other.TimeOf)
 	c.ArrivalTimed = override.Nil(c.ArrivalTimed, other.ArrivalTimed)
 	c.Aligned = override.Nil(c.Aligned, other.Aligned)
+	c.DataTypes = override.If(c.DataTypes, other.DataTypes, len(other.DataTypes) > 0)
 	return c
 }
 
@@ -475,6 +507,9 @@ func (s *Service) NewTimedStream(
 	}
 	virtualKeys := keysOf(virtual)
 	if err = s.checkTime(ctx, cfg, stored, virtualKeys); err != nil {
+		return nil, nil, err
+	}
+	if err = checkIndexTypes(cfg, stored); err != nil {
 		return nil, nil, err
 	}
 	p := streamParts{cfg: cfg, stored: stored, virtual: virtual}
@@ -705,6 +740,32 @@ func (s *Service) openFree(p streamParts, withLeased bool) (StreamWriter, error)
 	a.kept = *p.cfg.Aligned
 	group := p.cfg.ControlSubject.Group
 	return s.newFree(p.cfg.Mode, *p.cfg.Sync, a, group, g, release), nil
+}
+
+// checkIndexTypes checks that cfg.DataTypes names the type of each index channel of
+// stored that it names, since the data type of an index never changes.
+func checkIndexTypes(cfg Config, stored []channel.Channel) error {
+	for _, ch := range stored {
+		if dt, ok := cfg.DataTypes[ch.Key()]; ok && ch.IsIndex && dt != ch.DataType {
+			return validate.PathedError(channel.Error{Key: ch.Key(), Err: errors.Wrapf(
+				validate.ErrValidation,
+				"is an index of type %s, so the writer cannot write it as %s",
+				ch.DataType,
+				dt,
+			)}, "data_types")
+		}
+	}
+	return nil
+}
+
+// withDataTypes sets the type of each channel of stored to the type that cfg.DataTypes
+// names for it, so that storage opens each key with the type that the writer writes.
+func withDataTypes(cfg Config, stored []channel.Channel) {
+	for i, ch := range stored {
+		if dt, ok := cfg.DataTypes[ch.Key()]; ok {
+			stored[i].DataType = dt
+		}
+	}
 }
 
 // freeIndexesOf returns the index of each free channel in keys whose record has one.

@@ -435,17 +435,6 @@ func (db *DB) readLogChannels(
 			code:   telem.CodeOf(ch.DataType),
 			newDir: !db.engine.known(key),
 		}
-		differs, err := db.engine.partFault(db.engine.otherType(key, lk.code))
-		if err != nil {
-			return state.WriterConfig{}, err
-		}
-		if differs {
-			return state.WriterConfig{}, channel.Wrap(key, errors.Wrapf(
-				validate.ErrValidation,
-				"the channel stores samples of another data type than %s",
-				ch.DataType,
-			))
-		}
 		w.byKey[key] = lk
 		w.keys = append(w.keys, lk)
 		keys = append(keys, state.WriterKey{Key: key, DataType: uint8(lk.code)})
@@ -550,45 +539,6 @@ func (e *engine) partFault(found bool, err error) (bool, error) {
 		return false, nil
 	}
 	return found, err
-}
-
-// otherType reports whether a segment of key in the state holds samples of a type other
-// than code, where int64 and timestamp count as one type. When parts hold every record
-// of key, it compares the newest record.
-func (e *engine) otherType(key ChannelKey, code telem.DataTypeCode) (bool, error) {
-	ch := e.state.Channel(key)
-	if ch == nil {
-		return false, nil
-	}
-	found := false
-	for seg := range ch.All() {
-		if !sameCode(telem.DataTypeCode(seg.DataType), code) {
-			return true, nil
-		}
-		found = true
-	}
-	if found || ch.Oldest == 0 {
-		return false, nil
-	}
-	count := e.register()
-	defer e.unregister(count)
-	if ch = e.loadChannel(key); ch == nil || ch.Oldest == 0 {
-		return false, nil
-	}
-	r, ok, err := e.ckpt.Cache().Newest(ch)
-	if err != nil || !ok {
-		return false, err
-	}
-	return !sameCode(telem.DataTypeCode(r.Segment.DataType), code), nil
-}
-
-// sameCode reports whether a and b are one type, where int64 and timestamp count as
-// one.
-func sameCode(a, b telem.DataTypeCode) bool {
-	stamp := func(c telem.DataTypeCode) bool {
-		return c == telem.CodeOf(telem.Int64T) || c == telem.CodeOf(telem.TimestampT)
-	}
-	return a == b || (stamp(a) && stamp(b))
 }
 
 // openState opens the state writer of w on cfg, and takes over the open segments of its

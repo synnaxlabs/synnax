@@ -156,6 +156,26 @@ func holdInDrop(ctx SpecContext, dir string, key channel.Key) {
 	Expect(l.Close(ctx)).To(Succeed())
 }
 
+// recordIndex writes the channel record of the index channel key to the data directory
+// dir.
+func recordIndex(ctx SpecContext, dir string, key channel.Key) {
+	GinkgoHelper()
+	l := MustSucceed(storage.OpenLayer(
+		ctx,
+		storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
+	))
+	Expect(gorp.NewCreate[channel.Key, *channel.Channel]().
+		Entry(&channel.Channel{
+			Name:        "index",
+			Leaseholder: key.Lease(),
+			LocalKey:    key.LocalKey(),
+			DataType:    telem.TimestampT,
+			IsIndex:     true,
+		}).
+		Exec(ctx, l.Gorp)).To(Succeed())
+	Expect(l.Close(ctx)).To(Succeed())
+}
+
 // runPurge runs synnax purge with args on the data directory dir, and returns its
 // output.
 func runPurge(dir string, args ...string) (string, error) {
@@ -337,6 +357,20 @@ var _ = Describe("Purge", func() {
 		}
 	})
 
+	It("Should remove the data of the last channel of an index with a channel "+
+		"record, and keep the index", func(ctx SpecContext) {
+		writeOld(dir, 10, map[cesium.ChannelKey]telem.Series{
+			12: telem.NewSeriesSecondsTSV(10, 11, 12),
+			13: telem.NewSeriesV(1.0, 2.0, 3.0),
+		})
+		recordIndex(ctx, dir, 12)
+		Expect(MustSucceed(run("13"))).To(Equal("Removed the data of channel 13.\n"))
+		Expect(filepath.Join(dir, "cesium", "13")).ToNot(BeAnExistingFile())
+		Expect(filepath.Join(dir, "cesium", "12")).To(BeADirectory())
+		Expect(MustSucceed(run())).
+			To(Equal("No channel holds data without a channel record.\n"))
+	})
+
 	It("Should fail a purge of an index whose deleted data channel storage cannot "+
 		"remove, naming the index and the failure of the data channel, and finish "+
 		"the purge at a rerun", func() {
@@ -374,6 +408,35 @@ var _ = Describe("Purge", func() {
 		Expect(MustSucceed(run("12"))).To(Equal("Channel 12 holds no data.\n"))
 		Expect(index).ToNot(BeAnExistingFile())
 		Expect(data).ToNot(BeAnExistingFile())
+	})
+
+	It("Should remove the data of a channel while storage fails to remove its index "+
+		"purged with it, and name each", func() {
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+			Skip("only a user other than root on Unix cannot remove the files of a " +
+				"directory with no write access")
+		}
+		writeOld(dir, 10, map[cesium.ChannelKey]telem.Series{
+			12: telem.NewSeriesSecondsTSV(10, 11, 12),
+			13: telem.NewSeriesV(1.0, 2.0, 3.0),
+		})
+		// The list converts the root, which writes into the directory of each channel.
+		MustSucceed(run())
+		index := filepath.Join(dir, "cesium", "12")
+		Expect(os.Chmod(index, 0o500)).To(Succeed())
+		DeferCleanup(func() {
+			Expect(os.Chmod(index, 0o700)).To(Or(Succeed(), MatchError(fs.ErrNotExist)))
+		})
+		out, err := run("12", "13")
+		Expect(err).To(SatisfyAll(
+			Satisfy(func(err error) bool {
+				return errors.Is(err, cesium.ErrRemoveFailed)
+			}),
+			MatchError(ContainSubstring("the data of channel 12 is still on disk")),
+		))
+		Expect(out).To(HavePrefix("Removed the data of channel 13.\n"))
+		Expect(filepath.Join(dir, "cesium", "13")).ToNot(BeAnExistingFile())
+		Expect(index).To(BeADirectory())
 	})
 
 	It("Should remove the data of a channel while storage fails to remove another "+

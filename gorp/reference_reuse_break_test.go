@@ -87,6 +87,7 @@ var _ = Describe("Reused links", func() {
 			Expect(tx.Set(ctx, bytes.Clone(keys.Encode("d")), raw)).To(Succeed())
 			// The index finishes its load while the write reads the stored record.
 			hook := func() {
+				GinkgoHelper()
 				kvs.unblock()
 				Expect(refs.rack.Get(ctx, nil, 1)).To(ConsistOf("d"))
 				Expect(refs.parent.Get(ctx, nil, "p")).To(BeEmpty())

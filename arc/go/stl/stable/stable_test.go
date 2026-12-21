@@ -740,6 +740,7 @@ var _ = Describe("Variable duration", func() {
 	// buildUnits wires source -> stable with a var-bound duration: Value holds the
 	// declared initial and setDuration writes the variable's live slot.
 	buildUnits := func(initial telem.TimeSpan, from, to *types.Unit) {
+		GinkgoHelper()
 		elem := types.I64()
 		elem.Unit = from
 		ref := types.VarRef(elem, "v")

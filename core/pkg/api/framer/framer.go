@@ -1035,6 +1035,9 @@ type WriterConfig struct {
 	// that holds time. The subject needs create access to the index of each stored
 	// channel of Keys.
 	ArrivalTimed bool `json:"arrival_timed"`
+	// DataTypes names the data type that the writer writes for a channel of Keys, by
+	// key. A channel with no entry takes its data type at the open.
+	DataTypes map[channel.Key]telem.DataType `json:"data_types"`
 }
 
 // WriterRequest represents a request to write telemetry data for a set of channels.
@@ -1265,6 +1268,7 @@ func (s *Service) openWriter(
 		TimeGroups:               req.Config.TimeGroups,
 		TimeOf:                   req.Config.TimeOf,
 		ArrivalTimed:             new(req.Config.ArrivalTimed),
+		DataTypes:                req.Config.DataTypes,
 	}
 	w, picked, err := s.internal.NewTimedStreamWriter(ctx, cfg)
 	if err != nil {

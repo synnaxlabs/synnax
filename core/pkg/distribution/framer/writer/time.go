@@ -201,11 +201,11 @@ func checkGroupRecords(
 		}
 	}
 	for _, ch := range stored {
-		if key := ch.Key(); !ch.IsIndex && !grouped.Contains(key) {
+		if key := ch.Key(); !ch.IsIndex && ch.Index() == 0 && !grouped.Contains(key) {
 			return validate.PathedError(channelInvalid(
 				key,
-				"is in no time group. Each channel of the writer is in exactly one "+
-					"time group",
+				"has no index channel and is in no time group. Each channel of the "+
+					"writer with no index channel is in exactly one time group",
 			), "time_groups")
 		}
 	}

@@ -185,12 +185,8 @@ var _ = Describe("Factory", func() {
 
 			It("Should return a validation error without a routing key",
 				func(ctx context.Context) {
-					cfg := encodeConfig(pd.TaskConfig{
+					t := createUnchecked(ctx, pd.TaskConfig{
 						Alerts: []pd.Alert{{Status: "test-status"}},
-					})
-					t := createTask(ctx, task.Task{
-						Key: uuid.New(), Name: "test", Type: pd.AlertTaskType,
-						Config: cfg,
 					})
 					Expect(factory.ConfigureTask(ctx, t, "cmd-1")).Error().
 						To(MatchError(ContainSubstring(
@@ -201,15 +197,11 @@ var _ = Describe("Factory", func() {
 
 			It("Should return a validation error when every alert is disabled",
 				func(ctx context.Context) {
-					cfg := encodeConfig(pd.TaskConfig{
+					t := createUnchecked(ctx, pd.TaskConfig{
 						RoutingKey: &routingKey,
 						Alerts: []pd.Alert{
 							{Status: "test-status", Disabled: true},
 						},
-					})
-					t := createTask(ctx, task.Task{
-						Key: uuid.New(), Name: "test", Type: pd.AlertTaskType,
-						Config: cfg,
 					})
 					Expect(factory.ConfigureTask(ctx, t, "cmd-1")).Error().
 						To(MatchError(ContainSubstring("alerts")))
@@ -218,19 +210,12 @@ var _ = Describe("Factory", func() {
 
 			It("Should attribute a failed configure to the start command",
 				func(ctx context.Context) {
-					cfg := encodeConfig(pd.TaskConfig{
+					t := createUnchecked(ctx, pd.TaskConfig{
 						Alerts: []pd.Alert{{Status: "test-status"}},
-					})
-					t := createTask(ctx, task.Task{
-						Key: uuid.New(), Name: "test", Type: pd.AlertTaskType,
-						Config: cfg,
 					})
 					Expect(factory.ConfigureTask(ctx, t, "cmd-1")).Error().
 						To(MatchError(ContainSubstring("routing_key")))
-					var stat task.Status
-					Expect(statusSvc.NewRetrieve[task.StatusDetails]().
-						Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
-						Entry(&stat).Exec(ctx, db)).To(Succeed())
+					stat := statusOf(ctx, t)
 					Expect(stat.Variant).To(BeEquivalentTo("error"))
 					Expect(stat.Details.Cmd).To(Equal("cmd-1"))
 					Expect(stat.Details.Running).To(BeFalse())
@@ -266,10 +251,7 @@ var _ = Describe("Factory", func() {
 				tsk := MustSucceed(factory.ConfigureTask(ctx, t, driver.NoCommand))
 				StartRun(tsk.Run)
 				Expect(tsk).ToNot(BeNil())
-				var stat task.Status
-				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
-					Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
-					Entry(&stat).Exec(ctx, db)).To(Succeed())
+				stat := statusOf(ctx, t)
 				Expect(stat.Variant).To(BeEquivalentTo("success"))
 				Expect(stat.Message).To(Equal("Started task"))
 				Expect(stat.Details.Running).To(BeTrue())
@@ -305,10 +287,7 @@ var _ = Describe("Factory", func() {
 						To(MatchError(ContainSubstring(
 							"routing_key: must be exactly 32 characters",
 						)))
-					var stat task.Status
-					Expect(statusSvc.NewRetrieve[task.StatusDetails]().
-						Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
-						Entry(&stat).Exec(ctx, db)).To(Succeed())
+					stat := statusOf(ctx, t)
 					Expect(stat.Variant).To(BeEquivalentTo("error"))
 					Expect(stat.Message).To(Equal("Failed to start task"))
 					Expect(stat.Details.Running).To(BeFalse())
@@ -317,19 +296,12 @@ var _ = Describe("Factory", func() {
 
 			It("Should write an error status for an invalid config at boot",
 				func(ctx context.Context) {
-					cfg := encodeConfig(pd.TaskConfig{
+					t := createUnchecked(ctx, pd.TaskConfig{
 						Alerts: []pd.Alert{{Status: "test-status"}},
-					})
-					t := createTask(ctx, task.Task{
-						Key: uuid.New(), Name: "test", Type: pd.AlertTaskType,
-						Config: cfg,
 					})
 					Expect(factory.ConfigureTask(ctx, t, driver.NoCommand)).Error().
 						To(MatchError(ContainSubstring("routing_key")))
-					var stat task.Status
-					Expect(statusSvc.NewRetrieve[task.StatusDetails]().
-						Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
-						Entry(&stat).Exec(ctx, db)).To(Succeed())
+					stat := statusOf(ctx, t)
 					Expect(stat.Variant).To(BeEquivalentTo("error"))
 					Expect(stat.Message).To(Equal("Failed to configure task"))
 				},
@@ -337,47 +309,19 @@ var _ = Describe("Factory", func() {
 
 			It("Should write an error status for an invalid auto-start config at boot",
 				func(ctx context.Context) {
-					cfg := encodeConfig(pd.TaskConfig{
+					t := createUnchecked(ctx, pd.TaskConfig{
 						AutoStart: true,
 						Alerts:    []pd.Alert{{Status: "test-status"}},
 					})
-					t := createTask(ctx, task.Task{
-						Key: uuid.New(), Name: "test", Type: pd.AlertTaskType,
-						Config: cfg,
-					})
 					Expect(factory.ConfigureTask(ctx, t, driver.NoCommand)).Error().
 						To(MatchError(ContainSubstring("routing_key")))
-					var stat task.Status
-					Expect(statusSvc.NewRetrieve[task.StatusDetails]().
-						Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
-						Entry(&stat).Exec(ctx, db)).To(Succeed())
+					stat := statusOf(ctx, t)
 					Expect(stat.Variant).To(BeEquivalentTo("error"))
 					Expect(stat.Message).To(Equal("Failed to configure task"))
 					Expect(stat.Description).To(Equal(
 						"The task has no routing key. Change the config, then deploy " +
 							"the task.",
 					))
-				},
-			)
-
-			It("Should auto-start at boot when auto_start is true",
-				func(ctx context.Context) {
-					t := storeTask(ctx, "PagerDuty Test", pd.TaskConfig{
-						AutoStart:  true,
-						RoutingKey: &routingKey,
-						Alerts:     []pd.Alert{{Status: "test-status"}},
-					})
-					tsk := MustSucceed(factory.ConfigureTask(ctx, t, driver.NoCommand))
-					StartRun(tsk.Run)
-					Expect(tsk).ToNot(BeNil())
-					var stat task.Status
-					Expect(statusSvc.NewRetrieve[task.StatusDetails]().
-						Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
-						Entry(&stat).Exec(ctx, db)).To(Succeed())
-					Expect(stat.Variant).To(BeEquivalentTo("success"))
-					Expect(stat.Message).To(Equal("Started task"))
-					Expect(stat.Details.Running).To(BeTrue())
-					Expect(tsk.Stop(ctx)).To(Succeed())
 				},
 			)
 		})

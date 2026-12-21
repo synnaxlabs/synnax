@@ -145,6 +145,7 @@ type journal struct {
 }
 
 func (j *journal) append(e *log.Entry) {
+	GinkgoHelper()
 	defer GinkgoRecover()
 	j.mu.Lock()
 	defer j.mu.Unlock()

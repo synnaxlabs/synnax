@@ -796,10 +796,8 @@ class TestNIResources:
                 "name": "PXI-6255",
                 "resource_name": "Mod1",
                 "model": "PXI-6255",
-                "analog_input": {"index": 1, "channels": {"3": 2}},
-                "digital_output": {
-                    "0": {"state_index": 4, "lines": {"7": {"command": 5, "state": 6}}}
-                },
+                "analog_input": {"channels": {"3": 2}},
+                "digital_output": {"0": {"lines": {"7": {"command": 5, "state": 6}}}},
             }
         )
         assert device.analog_input.channels == {3: 2}

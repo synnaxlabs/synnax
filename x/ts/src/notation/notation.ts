@@ -123,3 +123,13 @@ export const stringifyNumber = (
       : 0;
   return placePoint(decompose(value, precision + extra), notation, precision);
 };
+
+/**
+ * Converts a string that stringifyNumber wrote back to a number. A bigint comes back as
+ * the nearest number.
+ *
+ * @param value - The string to convert.
+ * @returns The number, or `NaN` when the string is not a number.
+ */
+export const parseNumber = (value: string): number =>
+  Number(value.replace("ᴇ", "e").replace("∞", "Infinity"));

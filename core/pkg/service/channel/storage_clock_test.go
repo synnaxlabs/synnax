@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/gorp"
@@ -38,6 +39,9 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("The end of a clock", func() {
@@ -48,6 +52,7 @@ var _ = Describe("The end of a clock", func() {
 		tsFS        *FaultyFS
 		now         *timetestutil.Clock
 		faults      chan error
+		logs        *observer.ObservedLogs
 		index, a, b channel.Key
 	)
 	// The storage writer takes clock for each group with no index, since no channel has
@@ -56,9 +61,15 @@ var _ = Describe("The end of a clock", func() {
 		tsFS = WrapFaultyFS(xfs.NewMem())
 		now = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 		faults = make(chan error, 64)
+		var core zapcore.Core
+		core, logs = observer.New(zapcore.DebugLevel)
+		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+			ZapLogger: zap.New(core),
+		}))
 		store := DeferClose(storagetestutil.OpenLayer(
 			GinkgoT().Context(),
 			storage.LayerConfig{
+				Instrumentation:   alamos.New("storage", alamos.WithLogger(logger)),
 				TSFS:              tsFS,
 				Clock:             now,
 				PointerLogEnabled: new(true),
@@ -342,6 +353,14 @@ var _ = Describe("The end of a clock", func() {
 					return tsFS.Exists(path.Join("cesium", head))
 				}).Should(BeTrue())
 			}
+			// The head is on disk before the state takes its parts, which the read of
+			// the users of the clock needs. The log comes as the state starts to take
+			// them, and a read loads the state only once it has published them.
+			Eventually(func() int {
+				return logs.FilterMessage("the state takes the parts of a head").
+					FilterField(zap.Uint64("generation", 3)).Len()
+			}).Should(Equal(1))
+			MustSucceed(node.Storage.TS.Read(ctx, telem.TimeRangeMax, uint32(a)))
 			Expect(w.Close(ctx)).To(Succeed())
 			tsFS.SetOptions(WithFailReadAt())
 			keys := []cesium.ChannelKey{uint32(a), uint32(b)}

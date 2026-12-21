@@ -777,6 +777,74 @@ var _ = Describe("Writer", func() {
 			},
 		)
 
+		It("Should refuse a series of the channel's data type when the writer "+
+			"names another",
+			func(ctx SpecContext) {
+				idxCh, dataCh := createIndexed(ctx, telem.Int64T)
+				w := MustSucceed(writerSvc.Open(ctx, writer.Config{
+					ControlSubject: testSubject,
+					Keys:           channel.Keys{idxCh.Key(), dataCh.Key()},
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+					DataTypes: map[channel.Key]telem.DataType{
+						dataCh.Key(): telem.Float64T,
+					},
+				}))
+				Expect(w.Write(frame.NewMulti(
+					[]channel.Key{idxCh.Key(), dataCh.Key()},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(10),
+						telem.NewSeriesV[int64](1),
+					},
+				))).Error().To(MatchError(fmt.Sprintf(
+					"channel <%d>: expected data type float64, got int64: "+
+						"validation error",
+					dataCh.Key(),
+				)))
+				Expect(w.Close()).To(MatchError(validate.ErrValidation))
+			},
+		)
+
+		It("Should keep the data type that it opened with after the data type of its "+
+			"channel changes",
+			func(ctx SpecContext) {
+				idxCh, dataCh := createIndexed(ctx, telem.Float32T)
+				keys := channel.Keys{idxCh.Key(), dataCh.Key()}
+				open := func(start telem.TimeStamp) *writer.Writer {
+					GinkgoHelper()
+					return MustSucceed(writerSvc.Open(ctx, writer.Config{
+						ControlSubject: testSubject,
+						Keys:           keys,
+						Start:          start,
+						Sync:           new(true),
+					}))
+				}
+				w := open(10 * telem.SecondTS)
+				Expect(mockNode.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := channelSvc.NewWriter(tx).Apply(
+						ctx,
+						dataCh.Key(),
+						channel.NewSetAction(channel.SetPayload{
+							Path:  []string{"data_type"},
+							Value: telem.Float64T,
+						}),
+					)
+					return err
+				})).To(Succeed())
+				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(10),
+					telem.NewSeriesV[float32](1),
+				}))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+				w = open(20 * telem.SecondTS)
+				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(20),
+					telem.NewSeriesV[float64](2),
+				}))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			},
+		)
+
 		DescribeTable("Should reject series that are invalid for their channel",
 			func(ctx SpecContext, dataType telem.DataType, series telem.Series) {
 				idxCh, dataCh := createIndexed(ctx, dataType)

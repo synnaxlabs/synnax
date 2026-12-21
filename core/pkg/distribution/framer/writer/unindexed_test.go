@@ -258,6 +258,53 @@ var _ = Describe("Channels with no index", func() {
 		Expect(cClocks).To(Equal([]uint32{uint32(clocks[c])}))
 	})
 
+	It("Should refuse a writer that leaves a channel with no index out of its time "+
+		"groups", func(ctx SpecContext) {
+		a, b := data(ctx), data(ctx)
+		Expect(open(ctx, writer.Config{
+			Keys:       channel.Keys{a, b},
+			Start:      telem.SecondTS,
+			TimeGroups: []channel.Keys{{a}},
+		})).Error().To(And(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("time_groups: ")),
+			MatchError(
+				ContainSubstring("has no index channel and is in no time group"),
+			),
+		))
+	})
+
+	It("Should store a channel with an index that is in no time group on its index",
+		func(ctx SpecContext) {
+			idx := channel.Key(GenerateChannelKey())
+			Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
+				Key:      uint32(idx),
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			})).To(Succeed())
+			on := channel.Key(GenerateChannelKey())
+			Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
+				Key:      uint32(on),
+				Index:    uint32(idx),
+				DataType: telem.Int64T,
+			})).To(Succeed())
+			a := data(ctx)
+			w := mustOpen(ctx, writer.Config{
+				Keys:       channel.Keys{a, idx, on},
+				Start:      telem.SecondTS,
+				TimeGroups: []channel.Keys{{a}},
+			})
+			Expect(w.Write(timed(idx, on, seconds(2), 5))).To(BeTrue())
+			Expect(w.Write(timed(w.Clocks()[a], a, seconds(3), 6))).
+				To(BeTrue())
+			commit(w)
+			samples, clocks := read(ctx, on)
+			Expect(samples).To(Equal([]int64{5}))
+			Expect(clocks).To(Equal([]uint32{uint32(idx)}))
+			aSamples, _ := read(ctx, a)
+			Expect(aSamples).To(Equal([]int64{6}))
+		})
+
 	It("Should refuse a writer of lower authority on a channel with no index", func(
 		ctx SpecContext,
 	) {

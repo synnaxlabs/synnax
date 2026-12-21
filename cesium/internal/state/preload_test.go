@@ -448,7 +448,10 @@ var _ = Describe("Preloads", func() {
 			id := MustSucceed(w.NewSegment(6))
 			other := MustSucceed(s.OpenWriter(ctx, bounded(40)))
 			records[5], loads = []state.Segment{five}, nil
-			after = func() { Expect(other.Close()).To(Succeed()) }
+			after = func() {
+				GinkgoHelper()
+				Expect(other.Close()).To(Succeed())
+			}
 			Expect(w.Commit(
 				nil,
 				commit(1, 1, 1, 20, 20, slot(id, 8)),
@@ -570,7 +573,9 @@ var _ = Describe("Preloads", func() {
 			),
 			Entry("to a bounded writer",
 				func(ctx context.Context) (*state.Writer, *state.Writer) {
-					return moving(ctx), target(ctx, 31, bounded, 7)
+					// A bounded writer cannot open on a key that another writer
+					// claims, so the target claims only its clock.
+					return moving(ctx), target(ctx, 31, bounded)
 				},
 				uint32(6),
 			),

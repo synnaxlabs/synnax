@@ -195,14 +195,14 @@ describe("Tooltip.Panel", () => {
 
     it("should stay hidden until the channel names have loaded", async () => {
       const ch = await createChannel();
-      renderTooltip(Node.createConfig({ variant: "value", channel: ch.key }));
+      renderTooltip(Node.createConfig({ variant: "readout", channel: ch.key }));
       const tooltip = await findTooltip();
       expect(within(tooltip).getByText(ch.name)).not.toBeNull();
       expect(within(tooltip).queryByText(String(ch.key))).toBeNull();
     });
 
     it("should show the tooltip when no channel is set", async () => {
-      renderTooltip(Node.createConfig({ variant: "value" }));
+      renderTooltip(Node.createConfig({ variant: "readout" }));
       const tooltip = await findTooltip();
       expect(tooltip.querySelector(".lyra-icon--channel")).toBeNull();
       expect(within(tooltip).getByText("Stale timeout")).not.toBeNull();
@@ -210,7 +210,7 @@ describe("Tooltip.Panel", () => {
 
     it("should show a plain channel without a kind icon", async () => {
       const ch = await createChannel();
-      renderTooltip(Node.createConfig({ variant: "value", channel: ch.key }));
+      renderTooltip(Node.createConfig({ variant: "readout", channel: ch.key }));
       const tooltip = await findTooltip();
       const value = valueOf(labelOf(tooltip, ch.name));
       expect(value.textContent).toEqual("f32");
@@ -219,7 +219,7 @@ describe("Tooltip.Panel", () => {
 
     it("should mark an index channel with the time icon", async () => {
       const index = await createIndex();
-      renderTooltip(Node.createConfig({ variant: "value", channel: index.key }));
+      renderTooltip(Node.createConfig({ variant: "readout", channel: index.key }));
       const tooltip = await findTooltip();
       const value = valueOf(labelOf(tooltip, index.name));
       expect(value.querySelector(".lyra-icon--time")).not.toBeNull();
@@ -227,7 +227,7 @@ describe("Tooltip.Panel", () => {
 
     it("should mark a calculated channel with the calculation icon", async () => {
       const calc = await createCalculated();
-      renderTooltip(Node.createConfig({ variant: "value", channel: calc.key }));
+      renderTooltip(Node.createConfig({ variant: "readout", channel: calc.key }));
       const tooltip = await findTooltip();
       const value = valueOf(labelOf(tooltip, calc.name));
       expect(value.querySelector(".lyra-icon--calculation")).not.toBeNull();
@@ -235,7 +235,7 @@ describe("Tooltip.Panel", () => {
 
     it("should mark a virtual channel with the virtual icon", async () => {
       const virtual = await createVirtual();
-      renderTooltip(Node.createConfig({ variant: "value", channel: virtual.key }));
+      renderTooltip(Node.createConfig({ variant: "readout", channel: virtual.key }));
       const tooltip = await findTooltip();
       const value = valueOf(labelOf(tooltip, virtual.name));
       expect(value.querySelector(".lyra-icon--virtual")).not.toBeNull();
@@ -259,7 +259,7 @@ describe("Tooltip.Panel", () => {
 
     it("should draw channels, data types, and settings in the text font", async () => {
       const ch = await createChannel();
-      renderTooltip(Node.createConfig({ variant: "value", channel: ch.key }));
+      renderTooltip(Node.createConfig({ variant: "readout", channel: ch.key }));
       const tooltip = await findTooltip();
       for (const text of [ch.name, "f32", "5s"])
         expect(treatment(within(tooltip).getByText(text)), text).toBe("prose");
@@ -280,7 +280,7 @@ describe("Tooltip.Panel", () => {
 
     it.each<[Node.Variant, string[]]>([
       ["button", ["Mode"]],
-      ["value", ["Stale timeout"]],
+      ["readout", ["Stale timeout"]],
       ["scale", ["Stale timeout"]],
       ["tank", ["Stale timeout"]],
       ["setpoint", ["Stale timeout"]],
@@ -316,7 +316,7 @@ describe("Tooltip.Panel", () => {
 
     it("should label the row under the time icon", async () => {
       const ch = await createChannel();
-      renderTooltip(Node.createConfig({ variant: "value", channel: ch.key }));
+      renderTooltip(Node.createConfig({ variant: "readout", channel: ch.key }));
       const tooltip = await findTooltip();
       const label = labelOf(tooltip, LABEL);
       expect(label.querySelector(".lyra-icon--time-outline")).not.toBeNull();
@@ -324,7 +324,7 @@ describe("Tooltip.Panel", () => {
 
     it("should close the tooltip in its own section", async () => {
       const ch = await createChannel();
-      renderTooltip(Node.createConfig({ variant: "value", channel: ch.key }));
+      renderTooltip(Node.createConfig({ variant: "readout", channel: ch.key }));
       const tooltip = await findTooltip();
       const last = tooltip.lastElementChild as HTMLElement;
       expect(last.contains(labelOf(tooltip, LABEL))).toBe(true);
@@ -333,7 +333,7 @@ describe("Tooltip.Panel", () => {
 
     it("should leave the value blank until a sample is known", async () => {
       const ch = await createChannel();
-      renderTooltip(Node.createConfig({ variant: "value", channel: ch.key }));
+      renderTooltip(Node.createConfig({ variant: "readout", channel: ch.key }));
       const tooltip = await findTooltip();
       await sleep.sleep(TimeSpan.milliseconds(250));
       expect(valueOf(labelOf(tooltip, LABEL)).textContent).toEqual("");
@@ -342,7 +342,7 @@ describe("Tooltip.Panel", () => {
     it("should show the time since the newest sample", async () => {
       const ch = await createChannel();
       stamps.stamp(ch.key, TimeStamp.now().sub(TimeSpan.hours(2)));
-      renderTooltip(Node.createConfig({ variant: "value", channel: ch.key }));
+      renderTooltip(Node.createConfig({ variant: "readout", channel: ch.key }));
       const tooltip = await findTooltip();
       expect(await findRowValue(tooltip)).toEqual("2h");
     });
@@ -350,7 +350,7 @@ describe("Tooltip.Panel", () => {
     it("should draw the age with tabular digits", async () => {
       const ch = await createChannel();
       stamps.stamp(ch.key, TimeStamp.now().sub(TimeSpan.hours(2)));
-      renderTooltip(Node.createConfig({ variant: "value", channel: ch.key }));
+      renderTooltip(Node.createConfig({ variant: "readout", channel: ch.key }));
       const tooltip = await findTooltip();
       await findRowValue(tooltip);
       expect(treatment(within(tooltip).getByText("2h"))).toBe("numeric");
@@ -375,7 +375,7 @@ describe("Tooltip.Panel", () => {
       render(
         <Tooltip.Panel
           anchor={createAnchor()}
-          config={Node.createConfig({ variant: "value", channel: ch.key })}
+          config={Node.createConfig({ variant: "readout", channel: ch.key })}
         />,
         {
           wrapper: ({ children }) => (
@@ -391,7 +391,7 @@ describe("Tooltip.Panel", () => {
 
     it("should follow a sample that arrives while open", async () => {
       const ch = await createChannel();
-      renderTooltip(Node.createConfig({ variant: "value", channel: ch.key }));
+      renderTooltip(Node.createConfig({ variant: "readout", channel: ch.key }));
       const tooltip = await findTooltip();
       // The row's clock ticks once a second, so the stamp sits past the hour mark.
       stamps.stamp(ch.key, TimeStamp.now().sub(TimeSpan.hours(1).add(TimeSpan.SECOND)));
@@ -444,13 +444,13 @@ describe("Tooltip.Panel", () => {
       ["a calculated", createCalculated],
     ])("should show the row for %s channel", async (_, create) => {
       const ch = await create();
-      renderTooltip(Node.createConfig({ variant: "value", channel: ch.key }));
+      renderTooltip(Node.createConfig({ variant: "readout", channel: ch.key }));
       const tooltip = await findTooltip();
       expect(within(tooltip).queryByText(LABEL)).not.toBeNull();
     });
 
     it("should omit the row when no channel is set", async () => {
-      renderTooltip(Node.createConfig({ variant: "value" }));
+      renderTooltip(Node.createConfig({ variant: "readout" }));
       const tooltip = await findTooltip();
       expect(within(tooltip).queryByText(LABEL)).toBeNull();
     });
@@ -487,9 +487,9 @@ describe("Tooltip.Panel", () => {
       it("should follow a new channel", async () => {
         const [a, b] = await Promise.all([createSampled(), createCached()]);
         const { tooltip, label, swap } = await renderSwappable(
-          Node.createConfig({ variant: "value", channel: a.key }),
+          Node.createConfig({ variant: "readout", channel: a.key }),
         );
-        swap(Node.createConfig({ variant: "value", channel: b.key }));
+        swap(Node.createConfig({ variant: "readout", channel: b.key }));
         expect(labelOf(tooltip, LABEL)).not.toBe(label);
         await sleep.sleep(TimeSpan.milliseconds(250));
         expect(valueOf(labelOf(tooltip, LABEL)).textContent).toEqual("");
@@ -518,11 +518,11 @@ describe("Tooltip.Panel", () => {
       it("should keep the row when only another field changes", async () => {
         const a = await createSampled();
         const { tooltip, label, swap } = await renderSwappable(
-          Node.createConfig({ variant: "value", channel: a.key }),
+          Node.createConfig({ variant: "readout", channel: a.key }),
         );
         swap(
           Node.createConfig({
-            variant: "value",
+            variant: "readout",
             channel: a.key,
             stalenessTimeout: TimeSpan.seconds(10).nanoseconds,
           }),
@@ -534,9 +534,9 @@ describe("Tooltip.Panel", () => {
       it("should drop the row when the channel is cleared", async () => {
         const a = await createSampled();
         const { tooltip, swap } = await renderSwappable(
-          Node.createConfig({ variant: "value", channel: a.key }),
+          Node.createConfig({ variant: "readout", channel: a.key }),
         );
-        swap(Node.createConfig({ variant: "value" }));
+        swap(Node.createConfig({ variant: "readout" }));
         expect(within(tooltip).queryByText(LABEL)).toBeNull();
       });
     });
@@ -545,13 +545,13 @@ describe("Tooltip.Panel", () => {
   describe("dividers", () => {
     it("should divide channel rows, field rows, and the sample age row", async () => {
       const ch = await createChannel();
-      renderTooltip(Node.createConfig({ variant: "value", channel: ch.key }));
+      renderTooltip(Node.createConfig({ variant: "readout", channel: ch.key }));
       const tooltip = await findTooltip();
       expect(dividersOf(tooltip)).toHaveLength(2);
     });
 
     it("should omit the divider when there are no channel rows", async () => {
-      renderTooltip(Node.createConfig({ variant: "value" }));
+      renderTooltip(Node.createConfig({ variant: "readout" }));
       const tooltip = await findTooltip();
       expect(dividersOf(tooltip)).toHaveLength(0);
     });

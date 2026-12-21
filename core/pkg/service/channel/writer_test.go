@@ -2195,6 +2195,30 @@ var _ = Describe("Writer", func() {
 			Expect(seen).To(Equal([]telem.DataType{telem.Float32T, telem.Float32T}))
 		})
 
+		It("Should run after an edit changes the data type", func(ctx SpecContext) {
+			ch := createVirtual(ctx)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.NewWriter(tx).Apply(ctx, ch.Key(), channel.NewSetAction(
+					channel.SetPayload{Path: []string{"data_type"}, Value: "float32"},
+				))
+				return err
+			})).To(Succeed())
+			Expect(seen).To(Equal([]telem.DataType{telem.Float32T, telem.Float32T}))
+		})
+
+		It("Should not run after an edit that keeps the data type", func(
+			ctx SpecContext,
+		) {
+			ch := createVirtual(ctx)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.NewWriter(tx).Apply(ctx, ch.Key(), channel.NewSetAction(
+					channel.SetPayload{Path: []string{"description"}, Value: "d"},
+				))
+				return err
+			})).To(Succeed())
+			Expect(seen).To(BeEmpty())
+		})
+
 		It("Should fail the change when the hook fails", func(ctx SpecContext) {
 			ch := createVirtual(ctx)
 			hookErr = errors.New("hook failed")
@@ -2246,8 +2270,37 @@ var _ = Describe("Writer", func() {
 				Expect(retrieved.DataType).To(Equal(telem.Float32T))
 			},
 		)
+		It("Should change the data type of a channel that stores its samples", func(
+			ctx SpecContext,
+		) {
+			idx := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &idx)
+			})).To(Succeed())
+			ch := channel.Channel{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Float32T,
+				LocalIndex: idx.LocalKey,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).ChangeDataType(ctx, ch.Key(), telem.Float64T)
+			})).To(Succeed())
+			var retrieved channel.Channel
+			Expect(svc.NewRetrieve().
+				Where(channel.MatchKeys(ch.Key())).
+				Entry(&retrieved).
+				Exec(ctx, db)).To(Succeed())
+			Expect(retrieved.DataType).To(Equal(telem.Float64T))
+		})
 		It(
-			"Should return a validation error when changing the data type of a stored channel",
+			"Should return a validation error when changing the data type of an index channel",
 			func(ctx SpecContext) {
 				ch := channel.Channel{
 					Name:     UniqueChannelName(),
@@ -2262,11 +2315,9 @@ var _ = Describe("Writer", func() {
 						ChangeDataType(ctx, ch.Key(), telem.Float32T)
 				})).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(
-						ContainSubstring(
-							"which stores its samples",
-						),
-					),
+					MatchError(ContainSubstring(
+						"cannot change the data type of index channel",
+					)),
 				))
 				var retrieved channel.Channel
 				Expect(

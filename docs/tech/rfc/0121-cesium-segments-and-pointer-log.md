@@ -1204,25 +1204,29 @@ it on a failing log (§4.2), so the first write takes over only durable commits.
   drains a segment while the live writer writes the same index. The state owner keeps
   the writer of each clock and the holder of each open segment
   (`cesium/internal/state/view.go:37-38`).
-- **Pauses**: In an `Adaptive` writer, the keys that reach three quarters of P pauses
-  (48 of 64) in their open segments at one frame, with one last present frame, get one
-  clock from a background step off the frame path. The step reuses a clock that a
-  segment of one of those keys names, with every drop rule of continuation, where the
-  group is the writer and the writer's start is the first stamp of the frame that starts
-  the step. It picks among the rest as continuation does, and in one state owner step
-  takes the clock's claim and takes over the open segments of the keys on that clock, as
-  at open, so no other open takes the clock between three quarters of P and the move,
-  and makes the files of the keys whose segment there is sealed, missing, or of another
-  type. If no clock is left, it leases a key and makes the files. At P pauses the keys
-  move to that clock at the first commit after its files exist. Their open segments on
-  the clock they leave stay open, and the writer still holds them (§5.4, invariant 6),
-  so the switch cannot seal them ahead of their last Commits. A move back or a later
-  open after its `Close` takes them over, and a script that runs again reuses its clocks
-  and files. The writer then stores the group's stamps on that clock for each frame that
-  holds one of its keys: the one copy of stored stamps, at most one per cohort of keys
-  that moved together per frame, until the keys rejoin the group's clock at the next
-  open. A clock stores no stamps for a frame in which no key on it has a sample. A file
-  that the step made and no move used is an unused pause file, which a close removes.
+- **Pauses**: In an `Adaptive` writer, a key pauses at a frame that holds it when its
+  last sample does not end at the next stamp of its group. A key that comes back from
+  its P-th pause (64) in its open segment, once the writer committed each of its
+  samples, is ready. In the first step of the `Write` that holds it, the ready keys
+  whose last samples end at one stamp move to one clock, with each committed key of the
+  frame that ends there and has at least three quarters of P pauses (48). No key moves
+  when every key of its group would, and a `Bounded` or unstored writer moves no key.
+  The move reuses a clock that a segment of one of those keys names, with every drop
+  rule of continuation, where the group is the moving keys and the writer's start is the
+  first stamp of the frame. It picks among the rest as continuation does, and in one
+  state owner step takes the clock's claim and takes over the open segments of the keys
+  on that clock, as at open. If no clock is left, it leases a key. In the same `Write`,
+  as every new segment does, it makes the directory and the files of the keys whose
+  segment there is sealed, missing, or of another type. Their open segments on the clock
+  they leave stay open, and the writer still holds them (§5.4, invariant 6), so the
+  switch cannot seal them ahead of their last Commits. A move back or a later open after
+  its `Close` takes them over, and a script that runs again reuses its clocks and files.
+  The writer then stores the group's stamps on that clock for each frame that holds one
+  of its keys: the one copy of stored stamps, at most one per cohort of keys that moved
+  together per frame, until the keys rejoin the group's clock at the next open. A clock
+  stores no stamps for a frame in which no key on it has a sample. A move that fails
+  before the claims move leaves the keys on their clock, starts their counts again, and
+  sends the error to the error handler.
 - **Segments**: An open segment belongs to one writer, its holder (§5.4, invariant 6).
   At open, a later session with the same key, type, and clock key takes it over only
   after the commits of the earlier writer are durable, and only when the writer's start
@@ -1251,26 +1255,25 @@ it on a failing log (§4.2), so the first write takes over only durable commits.
   and checks nothing, so a handoff does no file I/O on the frame path. Two writers on
   one key at once have two open segments. A background step makes and opens one spare
   file for each held segment past three quarters of a §5.1 limit, by its pointers, its
-  sample bytes, or the span of its stamps, as a pause move makes its files at three
-  quarters of P, and a roll at that limit, or a takeover at it, takes it for the next
-  segment. A spare belongs to its segment, not to a session: a close keeps the spare of
-  each segment that stays open, and the next takeover inherits it. A segment that §5.4
-  step 4 seals keeps its spare for its key's next segment, and the writer's close
-  removes such a spare that no segment took. Else only a seal, the roll or takeover that
-  takes it, or the orphan pass removes a spare, so each segment makes at most one spare.
-  A spare's handle closes with its holder's `Close` and opens again when its roll takes
-  it, as the writer's own handle, outside the budget. A spare takes its identity when
-  the step makes it, since a file name is its identity and no file is renamed. A segment
-  that its holder no longer writes, such as a left segment of a pause move or a kept
-  segment of a cross-clock loser, gets no spare. So a call of a `client.write` loop
-  makes and removes no file. A roll with no spare, such as a burst that crosses the last
-  quarter before the step runs, makes its file in the write. A writer makes at open the
-  files of its new clocks and of each key new to a clock. For a key that another writer
-  holds, the open takes over the key's newest open segment on the writer's clock that no
-  writer holds, with the checks of a takeover, and makes a file only when there is none.
-  So handoffs onto a clock continue one open segment per key until a §5.1 limit, and a
-  move back to the loser continues the segment that it kept. The orphan pass (§5.5
-  step 10) removes a spare that a crash leaves.
+  sample bytes, or the span of its stamps, and a roll at that limit, or a takeover at
+  it, takes it for the next segment. A spare belongs to its segment, not to a session: a
+  close keeps the spare of each segment that stays open, and the next takeover inherits
+  it. A segment that §5.4 step 4 seals keeps its spare for its key's next segment, and
+  the writer's close removes such a spare that no segment took. Else only a seal, the
+  roll or takeover that takes it, or the orphan pass removes a spare, so each segment
+  makes at most one spare. A spare's handle closes with its holder's `Close` and opens
+  again when its roll takes it, as the writer's own handle, outside the budget. A spare
+  takes its identity when the step makes it, since a file name is its identity and no
+  file is renamed. A segment that its holder no longer writes, such as a left segment of
+  a pause move or a kept segment of a cross-clock loser, gets no spare. So a call of a
+  `client.write` loop makes and removes no file. A roll with no spare, such as a burst
+  that crosses the last quarter before the step runs, makes its file in the write. A
+  writer makes at open the files of its new clocks and of each key new to a clock. For a
+  key that another writer holds, the open takes over the key's newest open segment on
+  the writer's clock that no writer holds, with the checks of a takeover, and makes a
+  file only when there is none. So handoffs onto a clock continue one open segment per
+  key until a §5.1 limit, and a move back to the loser continues the segment that it
+  kept. The orphan pass (§5.5 step 10) removes a spare that a crash leaves.
 - **At open**: Cesium refuses a writer whose start lies in stored data of one of its
   keys, a `Bounded` claim that starts inside another claim, and a group whose key of
   stored stamps times itself, naming that key, so no data takes a self-timed key as its
@@ -1414,13 +1417,18 @@ since a lost record can be all that named it.
    only then does it know which segment files no record names. With a bad part, it takes
    every part out of the index and puts the live records of each part that reads back in
    the state as sealed segments that no part holds. The head of step 5 then holds them,
-   or a new part does, as at a switch (§5.3). Repair uses no record of a bad part: it
-   writes the error of the part into the report, renames the part `<P>.part.damaged`,
-   and renames each segment file that only that part names `<S>.seg.unrecovered`. A
-   repair never adopts a set-aside file back. The table copy and the salvage of the
-   records of a bad part are SY-8115. The Core starts with a bad part (§6, row 5c), so a
-   person runs this, unless a Tombstone needs the part (§5.5 step 5) or the log is bad
-   too.
+   or a new part does, as at a switch (§5.3). Repair also keeps each live record of a
+   bad part that reads: its bytes, the record after it, and its pointers lie in chunks
+   that match the chunk table or the copy of the table in the first 4 KiB of the part.
+   It writes the error of the part into the report, and lists each channel whose live
+   records of the part do not read, unless a kill, a later Drop, or a later delete of
+   the whole time range of the part covers them. Before the commit point, it renames the
+   part `<P>.part.damaged`, and renames each segment file that no kept record names
+   `<S>.seg.unrecovered`. When a crash stops a repair before its commit point, the old
+   head stays, and the next repair reads the part from its `.damaged` name. After its
+   commit point, a repair never adopts a set-aside file back. The Core starts with a bad
+   part (§6, row 5c), so a person runs this, unless a Tombstone needs the part (§5.5
+   step 5) or the log is bad too.
 2. Build the base state. Log damage: the head in use, every frame before the bad frame,
    and every valid frame after it. Lost logs in a row (§5.5 step 4), that of the head in
    use included, count as one bad frame: repair lists them and goes on in the next log
@@ -1568,13 +1576,13 @@ since a lost record can be all that named it.
    a Restart. Sync each file and the root. An unused log of zeros can have that name,
    and repair makes it again: above it, a repaired log would make it look lost (§5.5
    step 4). The header sector of the new head is the commit point. Only after it, rename
-   each damaged log, head, and part with the suffix `.damaged`, and sync the root. When
-   such a rename fails, or a crash comes before it, the file keeps its name, and a later
-   switch or orphan pass removes it. That costs no sample: a log, a head, and a part
-   hold none, and each segment file that repair sets aside has its new name before the
-   commit point. The list, which the Core's log already holds, has each record of a bad
-   frame that decodes. A copy of the file before the commit point would close this, but
-   it needs the size of each bad log again on a disk that can be full, and a failed copy
+   each damaged log and head with the suffix `.damaged`, and sync the root. When such a
+   rename fails, or a crash comes before it, the file keeps its name, and a later switch
+   or orphan pass removes it. That costs no sample: a log, a head, and a part hold none,
+   and each segment file that repair sets aside has its new name before the commit
+   point. The list, which the Core's log already holds, has each record of a bad frame
+   that decodes. A copy of the file before the commit point would close this, but it
+   needs the size of each bad log again on a disk that can be full, and a failed copy
    would then stop the start. A rename never replaces a file: when the name is in use,
    as after an undo that started the generations again, it adds the next free `.<k>`. A
    crash before the commit point leaves the old heads and logs, and repair runs again
@@ -2160,12 +2168,21 @@ has its first piece (PR #9423). A landed phase gets no new issue.
     its own. Before RFC 0120 Phase 50 a clock can be an index channel with a record,
     which Cesium cannot see.
 16. **No segment file on the frame path in steady state**: A spare for each held segment
-    past three quarters of a limit costs one empty file, an open takes over the unheld
-    segment of a key that another writer holds, so a handoff opens no file, and a pause
-    move makes its files in a background step at three quarters of P. Keys that pause
-    together move together, and a move reuses a clock that one of their segments names.
-    Rejected: a clock per moved key, which stores the stamps of 20 keys that pause
-    together 20 times. Rejected: a file made at a key's first write after a move.
+    past three quarters of a limit costs one empty file, and an open takes over the
+    unheld segment of a key that another writer holds, so a handoff opens no file. A
+    pause move makes its files in the `Write` that moves, as every new segment does, at
+    most once for each P pauses of a key. A stall check of 24 moves (plain build, load 9
+    to 12 on 12 cores) measured the `Write` that moves at a median of 45.7 µs and a
+    maximum of 154 µs, against 18.4 µs and 104 µs for a session's first `Write`: 27 µs
+    more at the median for each move, 2.5 times at the median and 1.5 times at the
+    maximum (1.47 times at the median on a build with invariants). Every overlapping
+    `Handoff` and `SyncClock` finished, and their longest took 372 µs, under the 649 µs
+    maximum of the same calls while no move ran. Keys that pause together move together,
+    and a move reuses a clock that one of their segments names. Rejected: a clock per
+    moved key, which stores the stamps of 20 keys that pause together 20 times.
+    Rejected: a background step that makes the files at three quarters of P. It costs a
+    second path and a pause file (with a claim held for a move that may never come, and
+    its removal at close) to save tens of microseconds once per move.
 
 17. **The Core starts past a clock with a record and an uncommitted conversion**: Each
     takes the most robust option, which keeps the Core operational. A clock with a

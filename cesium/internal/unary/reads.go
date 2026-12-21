@@ -18,8 +18,9 @@ import (
 )
 
 // Reads opens the iterators of one channel on the pointer log layout, and holds the
-// offset tables that they share. It lives as long as the channel. Reads is safe for
-// concurrent use.
+// offset tables that they share. Each range is read in the type of its segment, so the
+// segments of the channel can hold several types. It lives as long as the channel.
+// Reads is safe for concurrent use.
 type Reads struct {
 	ins      alamos.Instrumentation
 	ch       channel.Channel
@@ -28,7 +29,7 @@ type Reads struct {
 
 // NewReads returns the Reads of ch.
 func NewReads(ins alamos.Instrumentation, ch channel.Channel) *Reads {
-	return &Reads{ins: ins, ch: ch, resolver: newOffsetResolver(ch.DataType, ins, nil)}
+	return &Reads{ins: ins, ch: ch, resolver: newRangeResolver(ch.DataType, ins)}
 }
 
 // CheckIteratorConfig returns the error that OpenIterator returns for cfgs, or nil

@@ -531,7 +531,7 @@ describe("Custom.usePaints", () => {
     });
   });
 
-  describe("useEntryName", () => {
+  describe("useEntryNames", () => {
     const state = (
       extra: Partial<schematic.symbol.EnumerationState> = {},
     ): schematic.symbol.State => ({
@@ -552,20 +552,21 @@ describe("Custom.usePaints", () => {
     ] as const)("should read %s", async (_, value, name) => {
       const { result } = renderHook(
         () => ({
-          name: Custom.useEntryName(state({ default: 2 }), value),
-          loaded: Custom.useEntryName(state(), new Map([["active", 2]])),
+          entry: Custom.useEntryNames(state({ default: 2 }), value),
+          loaded: Custom.useEntryNames(state(), new Map([["active", 2]])),
         }),
         { wrapper },
       );
-      await waitFor(() => expect(result.current.loaded).toBe("Fault"));
-      expect(result.current.name).toBe(name);
+      await waitFor(() => expect(result.current.loaded.name).toBe("Fault"));
+      expect(result.current.entry.name).toBe(name);
+      expect(result.current.entry.names).toContain("Fault");
     });
 
     it("should be blank with no state", () => {
-      const { result } = renderHook(() => Custom.useEntryName(undefined, 1), {
+      const { result } = renderHook(() => Custom.useEntryNames(undefined, 1), {
         wrapper,
       });
-      expect(result.current).toBe("");
+      expect(result.current).toEqual({ name: "", names: [] });
     });
   });
 

@@ -624,9 +624,10 @@ func (in input) flow(
 	return ctx.Err()
 }
 
-// connectWriter adds a writer of writeKeys to pipeline, fed by the runtime, and names
-// in state the clock that the writer picked for each of groups that has none. It adds
-// nothing when writeKeys is empty.
+// connectWriter adds a writer of writeKeys to pipeline, fed by the runtime. It declares
+// each of groups that has no clock as a time group of the writer, and names in state
+// the
+// clock that the writer picked for it. It adds nothing when writeKeys is empty.
 func (t *impl) connectWriter(
 	ctx context.Context,
 	pipeline *plumber.Pipeline,
@@ -645,6 +646,7 @@ func (t *impl) connectWriter(
 		},
 		Keys:        writeKeys,
 		Authorities: authorities,
+		TimeGroups:  unclockedGroups(groups),
 	}
 	wrt, picked, err := t.factoryCfg.Framer.NewTimedStreamWriter(ctx, writerCfg)
 	if err != nil {
@@ -668,6 +670,18 @@ func (t *impl) connectWriter(
 	})
 	pipeline.MustConnect[framer.WriterResponse](writerAddr, writerResponsesAddr, 10)
 	return nil
+}
+
+// unclockedGroups returns the channels of each of groups that has no clock, or nil when
+// every group has one.
+func unclockedGroups(groups []channels.Group) []channel.Keys {
+	var declared []channel.Keys
+	for _, g := range groups {
+		if g.Clock == 0 {
+			declared = append(declared, channel.KeysFromUint32(g.Channels))
+		}
+	}
+	return declared
 }
 
 func (t *impl) handleWriterResponse(

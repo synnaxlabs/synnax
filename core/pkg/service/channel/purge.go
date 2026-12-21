@@ -86,6 +86,10 @@ func splitKeys(
 	if err != nil {
 		return nil, nil, err
 	}
+	pending, err := pendingKeys(ctx, db)
+	if err != nil {
+		return nil, nil, err
+	}
 	removable := set.New(lo.Map(listed, func(k cesium.StoredKey, _ int) Key {
 		return Key(k.Key)
 	})...)
@@ -116,18 +120,17 @@ func splitKeys(
 				k,
 			)
 		}
+		if pending.Contains(k) && held.Contains(k) {
+			return nil, nil, errors.Wrapf(
+				validate.ErrValidation,
+				"channel %d has a delete in progress. Start the Core to finish it",
+				k,
+			)
+		}
 		if clocks.Contains(k) {
 			return nil, nil, errors.Wrapf(
 				validate.ErrValidation,
 				"%d is a clock that holds the stamps of other channels, not a channel",
-				k,
-			)
-		}
-		// Data with no record that unaccounted does not list belongs to a pending drop.
-		if held.Contains(k) {
-			return nil, nil, errors.Wrapf(
-				validate.ErrValidation,
-				"channel %d has a delete in progress. Start the Core to finish it",
 				k,
 			)
 		}
@@ -196,19 +199,29 @@ func unaccounted(
 		Exec(ctx, db); err != nil {
 		return nil, err
 	}
-	var pending []PendingDrop
-	if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *PendingDrop](), &pending).
-		Exec(ctx, db); err != nil {
+	accounted, err := pendingKeys(ctx, db)
+	if err != nil {
 		return nil, err
 	}
-	accounted := set.New(KeysFromChannels(records)...)
-	for _, d := range pending {
-		accounted.Add(d.Keys...)
-	}
+	accounted.Add(KeysFromChannels(records)...)
 	return lo.Filter(stored, func(k cesium.StoredKey, _ int) bool {
 		return !k.Deleted && !accounted.Contains(Key(k.Key)) &&
 			!slices.ContainsFunc(k.Users, func(u cesium.ChannelKey) bool {
 				return accounted.Contains(Key(u))
 			})
 	}), nil
+}
+
+// pendingKeys returns the keys of each pending drop in db.
+func pendingKeys(ctx context.Context, db *gorp.DB) (set.Set[Key], error) {
+	var pending []PendingDrop
+	if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *PendingDrop](), &pending).
+		Exec(ctx, db); err != nil {
+		return nil, err
+	}
+	keys := set.New[Key]()
+	for _, d := range pending {
+		keys.Add(d.Keys...)
+	}
+	return keys, nil
 }

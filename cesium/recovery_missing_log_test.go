@@ -134,6 +134,7 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 		out := make(map[string][]byte)
 		var walk func(dir string)
 		walk = func(dir string) {
+			GinkgoHelper()
 			for _, info := range MustSucceed(fs.List(dir)) {
 				name := path.Join(dir, info.Name())
 				if info.IsDir() {

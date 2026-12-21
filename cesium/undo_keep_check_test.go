@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
@@ -132,6 +133,10 @@ var _ = Describe("Check: a crash at the last rename of an undo that takes the ne
 		// and commits samples from start seconds until the log writes head.
 		convert := func(start telem.TimeStamp, head string) {
 			GinkgoHelper()
+			dirs := lo.Map(
+				MustSucceed(cesium.MetaFiles(fs)),
+				func(file string, _ int) string { return path.Dir(file) },
+			)
 			putBack := takeOldMeta(fs)
 			db := openDBOnFS(
 				ctx, fs, cesium.WithPointerLog(), cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -166,6 +171,10 @@ var _ = Describe("Check: a crash at the last rename of an undo that takes the ne
 			Expect(w.Close(ctx)).To(Succeed())
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
+			// Open removes a key directory that the aside files leave with no data.
+			for _, dir := range dirs {
+				MustSucceed(fs.Sub(dir))
+			}
 			putBack()
 		}
 		var undone func(dir string, into map[string][]byte)

@@ -96,6 +96,12 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Keys channel.Keys
+	// TimeRange holds the stored samples that the engine sends. Each channel goes to
+	// Sift in the one type that holds its declared type and the type of each of its
+	// stored samples in TimeRange.
+	//
+	// [OPTIONAL] - Defaults to every stored sample.
+	TimeRange telem.TimeRange
 	// CheckpointInterval is how long the engine sends before it waits for Sift to
 	// confirm what it sent.
 	//
@@ -150,6 +156,7 @@ var DefaultConfig = Config{
 		Clock:        xtime.Real,
 	},
 	ChunkSize:  100_000,
+	TimeRange:  telem.TimeRangeMax,
 	OnRetry:    func(context.Context, error) {},
 	OnRunRetry: func(context.Context, error) {},
 }
@@ -163,6 +170,7 @@ func (c Config) Override(other Config) Config {
 	c.Conn = override.Nil(c.Conn, other.Conn)
 	c.Asset = override.String(c.Asset, other.Asset)
 	c.Keys = override.Slice(c.Keys, other.Keys)
+	c.TimeRange = override.Zero(c.TimeRange, other.TimeRange)
 	c.CheckpointInterval = override.Numeric(
 		c.CheckpointInterval,
 		other.CheckpointInterval,
@@ -216,6 +224,7 @@ var errStopped = errors.Wrap(context.Canceled, "the engine stopped")
 type Engine struct {
 	cfg     Config
 	flows   []flow
+	dropped []error
 	ingest  ingestv1.IngestServiceClient
 	configs ingestionconfigsv2.IngestionConfigServiceClient
 	runs    runsv2.RunServiceClient
@@ -234,7 +243,9 @@ type Engine struct {
 
 // New returns an Engine for the channels in cfg. It contacts no Sift server. It
 // returns a validation error when a channel is virtual, has no index, or has a data
-// type Sift cannot store, and query.ErrNotFound when a channel does not exist.
+// type Sift cannot store, and query.ErrNotFound when a channel does not exist. It
+// leaves out each channel whose samples have no one type that Sift can take (Dropped),
+// and returns a validation error when it leaves out every channel.
 func New(ctx context.Context, cfgs ...Config) (*Engine, error) {
 	cfg, err := config.New(DefaultConfig, cfgs...)
 	if err != nil {
@@ -244,9 +255,14 @@ func New(ctx context.Context, cfgs ...Config) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
+	flows, dropped, err := widen(ctx, cfg.Channel, flows, cfg.TimeRange)
+	if err != nil {
+		return nil, err
+	}
 	return &Engine{
 		cfg:     cfg,
 		flows:   flows,
+		dropped: dropped,
 		ingest:  ingestv1.NewIngestServiceClient(cfg.Conn),
 		configs: ingestionconfigsv2.NewIngestionConfigServiceClient(cfg.Conn),
 		runs:    runsv2.NewRunServiceClient(cfg.Conn),
@@ -297,6 +313,10 @@ func loadFlows(
 	}
 	return buildFlows(channels, indexes)
 }
+
+// Dropped returns a validation error for each channel that the engine leaves out,
+// because its samples have no one type that Sift can take.
+func (e *Engine) Dropped() []error { return e.dropped }
 
 // Indexes returns the keys of the index channels the engine tracks positions for.
 func (e *Engine) Indexes() channel.Keys {
@@ -516,6 +536,9 @@ func (e *Engine) retry(
 			)
 			continue
 		}
+		if errors.Is(err, errConversion) {
+			return err
+		}
 		permanent, err := classify(err)
 		if permanent {
 			return err
@@ -581,6 +604,7 @@ func (e *Engine) attempt(
 	err = r.run(readCtx, read)
 	wg.Wait()
 	p.holds = r.holds
+	p.dropped = r.dropped
 	p.merge(r.marks)
 	p.merge(r.fresh)
 	for b := range batches {
@@ -666,6 +690,9 @@ type progress struct {
 	unindexed       marks
 	// holds holds the holds of the last reader, so that the next attempt keeps them.
 	holds map[channel.Key]telem.Alignment
+	// dropped holds the dropped frames of the last reader, so that the next attempt
+	// sends them.
+	dropped Positions
 	// reported is the Through of the last checkpoint.
 	reported telem.TimeStamp
 	// unreported is set once a channel is marked, until OnCheckpoint reports it.
@@ -682,6 +709,7 @@ func (e *Engine) newProgress(confirmed Positions, behind ChannelPositions) *prog
 		confirmedValues: make(map[channel.Key]telem.TimeStamp),
 		unindexed:       make(marks),
 		holds:           make(map[channel.Key]telem.Alignment),
+		dropped:         make(Positions),
 	}
 	for _, f := range e.flows {
 		index := f.index.Key()
