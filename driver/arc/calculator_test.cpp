@@ -286,6 +286,22 @@ constexpr ::arc::types::ChannelKey OUTER = 20;
     return p;
 }
 
+std::int64_t secs(const double s) {
+    return static_cast<std::int64_t>(
+        s * static_cast<double>(x::telem::SECOND.nanoseconds())
+    );
+}
+
+/// @brief returns a param named name of kind with value.
+::arc::types::Param
+valued_param(const std::string &name, const ::arc::types::Kind kind, x::json::json v) {
+    ::arc::types::Param p;
+    p.name = name;
+    p.type.kind = kind;
+    p.value = std::move(v);
+    return p;
+}
+
 /// @brief returns the compiled calculation of out from in through a node of type op,
 /// such as `neg` for `return -in` or `avg` for `return avg(in)`.
 synnax::arc::Calculation calculation(
@@ -444,12 +460,54 @@ TEST(CalculatorClockTest, GivesAnAveragedResultTheClockOfItsIndex) {
     EXPECT_EQ(times_of(frame, CALC), std::vector<std::int64_t>{300});
 }
 
+/// @brief it should give each value of a windowed average over two frames the stamp
+/// that the Core gives it: the last sample of the window so far. The input and the
+/// results are those of the Operations spec of the calculator of the Core.
+TEST(CalculatorClockTest, StampsAWindowedAverageAsTheCoreDoes) {
+    auto windowed = calculation(BASE, CALC, "avg");
+    windowed.program.nodes.at(1).inputs.push_back(
+        valued_param("duration", ::arc::types::Kind::I64, secs(6))
+    );
+    auto calculator = load_local({windowed});
+    std::vector<std::pair<double, std::int64_t>> got;
+    for (const std::uint32_t start: {0U, 3U}) {
+        std::vector<double> values;
+        std::vector<std::int64_t> stamps;
+        for (std::uint32_t i = start + 1; i <= start + 3; i++) {
+            values.push_back(10.0 * i);
+            stamps.push_back(secs(i));
+        }
+        x::telem::Series data(values), time(stamps);
+        data.alignment = time.alignment = x::telem::Alignment(1, start);
+        data.clock = time.clock = INDEX;
+        x::telem::Frame frame(2);
+        frame.emplace(BASE, std::move(data));
+        frame.emplace(INDEX, std::move(time));
+        calculator.compute(frame);
+        ASSERT_NE(frame.times, nullptr);
+        for (std::size_t i = 0; i < frame.size(); i++) {
+            if (frame.channels->at(i) != CALC) continue;
+            const auto &result = frame.series->at(i);
+            for (const auto &[_, stamp]: *frame.times)
+                if (stamp.alignment == result.alignment && stamp.size() == 1)
+                    got.emplace_back(result.at<double>(0), stamp.at<std::int64_t>(0));
+        }
+    }
+    const std::vector<std::pair<double, std::int64_t>> expected{
+        {20, secs(3)},
+        {30, secs(5)},
+        {60, secs(6)},
+    };
+    EXPECT_EQ(got, expected);
+}
+
 /// @brief it should give each result the clock and the time of the newest series of the
 /// primary input that names a clock, and keep that clock for a series that names none.
 TEST(CalculatorClockTest, FollowsTheClockOfThePrimary) {
     auto calculator = load_local(
         {calculation(BASE, CALC, "neg"), calculation(CALC, OUTER, "neg")}
     );
+    x::telem::Alignment alignment(1, 0);
     for (const auto &[clock, expected]:
          std::vector<std::pair<std::uint32_t, std::uint32_t>>{
              {INDEX, INDEX},
@@ -458,14 +516,17 @@ TEST(CalculatorClockTest, FollowsTheClockOfThePrimary) {
          }) {
         auto data = x::telem::Series(std::vector<double>{1, 2});
         data.clock = clock;
+        data.alignment = alignment;
         x::telem::Frame frame(BASE, std::move(data));
         if (clock != 0) {
             auto time = x::telem::Series(
                 std::vector{x::telem::Timestamp(clock), x::telem::Timestamp(clock + 1)}
             );
             time.clock = clock;
+            time.alignment = alignment;
             frame.emplace_time(x::telem::NO_GROUP, std::move(time));
         }
+        alignment += x::telem::Alignment(2);
         calculator.compute(frame);
         for (const auto key: {CALC, OUTER}) {
             EXPECT_EQ(clocks_of(frame, key), std::vector{expected});
@@ -568,22 +629,6 @@ constexpr ::arc::types::ChannelKey B = 103;
 constexpr ::arc::types::ChannelKey B_INDEX = 104;
 constexpr ::arc::types::ChannelKey V = 105;
 constexpr ::arc::types::ChannelKey JOINED = 110;
-
-std::int64_t secs(const double s) {
-    return static_cast<std::int64_t>(
-        s * static_cast<double>(x::telem::SECOND.nanoseconds())
-    );
-}
-
-/// @brief returns a param named name of kind with value.
-::arc::types::Param
-valued_param(const std::string &name, const ::arc::types::Kind kind, x::json::json v) {
-    ::arc::types::Param p;
-    p.name = name;
-    p.type.kind = kind;
-    p.value = std::move(v);
-    return p;
-}
 
 /// @brief returns an on node keyed key over ch.
 ::arc::ir::Node on_node(const std::string &key, const ::arc::types::ChannelKey ch) {

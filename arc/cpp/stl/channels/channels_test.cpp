@@ -3507,6 +3507,7 @@ TEST(OnClockTest, PrefersTheTimeWithItsOwnAlignments) {
     bool changed = false;
     const auto [d, t] = on.next(changed);
     ASSERT_TRUE(changed);
+    EXPECT_EQ(d, 1);
     auto checker = ASSERT_NIL_P(on.s->node("source"));
     EXPECT_EQ(checker.output_time(0)->at<int64_t>(0), 250);
     // The channel of the clock keeps its own samples alone.
