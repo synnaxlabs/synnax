@@ -675,16 +675,21 @@ that apply a tree from the last stable release.
     its delete, and the heal of a create looks only at the new path
     (`core/pkg/service/channel/tombstone.go:380`). So the restore follows the channel's
     renames through the commits to that path, as §4.6 does for an old version, and heals
-    the tombstone there onto the new key (RFC 0119 §4.12). The plan shows the heal's
-    entries. As in every heal, a schematic's command fields and a graph-mode Arc's write
-    inputs keep the old key, so the plan lists each holder that keeps one, and it shows
-    a deleted channel until a person picks one. When no tombstone is at the found path,
-    because a rename that no commit holds moved the channel or a later channel took the
-    path and its links, the restore heals nothing, and the plan says so. The delete
-    already dropped the recorded data (`core/pkg/service/channel/writer.go:1183`), so
-    the old key would bring none back. A script that names the old key fails and needs
-    the new one, and a lookup by path keeps working. Reuse of the deleted key was the
-    other option, and the Core has no way to reuse one today.
+    the tombstone there onto the new key (RFC 0119 §4.12). A delete at that path
+    replaces the tombstone there (`core/pkg/service/channel/tombstone.go:128-135`), and
+    the files hold no keys, so the tombstone can be that of a later channel deleted at
+    the same path. So the plan shows this heal as its own entry, with the path and each
+    holder that it moves, and a person can keep any holder or decline the heal, as with
+    any heal entry (RFC 0119 §4.12). As in every heal, a schematic's command fields and
+    a graph-mode Arc's write inputs keep the old key, so the plan lists each holder that
+    keeps one, and it shows a deleted channel until a person picks one. When no
+    tombstone is at the found path, because a rename that no commit holds moved the
+    channel or a later live channel took the path and its links, the restore heals
+    nothing, and the plan says so. The delete already dropped the recorded data
+    (`core/pkg/service/channel/writer.go:1183`), so the old key would bring none back. A
+    script that names the old key fails and needs the new one, and a lookup by path
+    keeps working. Reuse of the deleted key was the other option, and the Core has no
+    way to reuse one today.
 
 ## 7 Open questions
 
