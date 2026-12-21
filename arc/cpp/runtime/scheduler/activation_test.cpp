@@ -588,6 +588,21 @@ TEST_F(ActivationPathTest, StartsEveryMemberOnALaterStart) {
     EXPECT_EQ(flows.next_called, 1);
 }
 
+/// @brief it should not start a stage again that a reset found running one member.
+TEST_F(ActivationPathTest, DoesNotRestartAStageAfterAResetThatEndedAPartialStart) {
+    const auto &v = mock("V");
+    const auto s = stage(
+        {"at", "start"},
+        {activate(fire_on("at", {1}), {"pressure"}), activate(fire_on("start", {2, 3}))}
+    );
+    tick(*s);
+    (*s).reset();
+    tick(*s);
+    const int resets = v.reset_called;
+    tick(*s);
+    EXPECT_EQ(v.reset_called, resets);
+}
+
 /// @brief it should start only the member at the end of a path of two keys.
 TEST_F(ActivationPathTest, StartsOnlyTheMemberAtTheEndOfAPathOfTwoKeys) {
     const auto &idle = mock("idle_node");
