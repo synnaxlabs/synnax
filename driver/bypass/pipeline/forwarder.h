@@ -2552,7 +2552,7 @@ class Forwarder {
                 if (read_err || !fr || !reader.sent(reader.offset())) break;
                 sent.push_back(sent_of(reader.header, *fr, reader.offset()));
             }
-        if (const auto held = this->held_samples(reader.header, sent)) {
+        if (const auto held = std::optional<std::vector<bool>>{}) {
             // The Core refused the first frame, so it holds the frame or never takes
             // it.
             const bool refused = marked || opened;
