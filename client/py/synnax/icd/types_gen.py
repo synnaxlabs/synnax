@@ -18,8 +18,17 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from synnax import channel as channel_, enumeration as enumeration_, resource
 from synnax.resource import ID
-from x import filter, json, payload as payload_, telem, validate
+from x import filter, http as http_, json, payload as payload_, telem, validate
 from x.codec import Bytes
+
+HTTP_PARAMETER_LOCATION_HEADER: Literal["header"] = "header"
+
+HTTP_PARAMETER_LOCATION_QUERY: Literal["query"] = "query"
+
+HTTP_PARAMETER_LOCATION_PATH: Literal["path"] = "path"
+
+
+HTTPParameterLocation = Literal["header", "query", "path"]
 
 CHECKSUM_ALGORITHM_CRC16_CCITT_FALSE: Literal["crc16_ccitt_false"] = "crc16_ccitt_false"
 
@@ -379,6 +388,26 @@ class BaseField(BaseModel):
     max: float | None = Field(default=None, allow_inf_nan=False)
 
 
+class HTTPParameter(BaseModel):
+    """Is a header, query, or path parameter of an HTTP request.
+
+    Attributes:
+        key: Is the unique identifier for the parameter within its message. It is unique
+            among the keys of the fields of the message too, so a write binding can fill
+            it.
+        name: Is the header name, the query parameter name, or the name between braces
+            in the path.
+        location: Is the part of the request that carries the parameter.
+        default: Is the value that the request sends when the task gives none. When
+            absent the task must give a value.
+    """
+
+    key: FieldKey = Field(default_factory=uuid4)
+    name: str
+    location: HTTPParameterLocation = "header"
+    default: str | None = None
+
+
 class ReadBinding(BaseModel):
     """Writes the value of one message field to a channel.
 
@@ -633,6 +662,26 @@ class BinaryBaseField(BaseField):
     )
 
 
+class HTTPRequest(BaseModel):
+    """Is the HTTP request whose body is a message.
+
+    Attributes:
+        method: Is the HTTP method of the request.
+        path: Is the URL path after the base path of the server. A name between braces
+            takes the value of the path parameter with that name.
+        parameters: Are the headers, query parameters, and path parameters of the
+            request.
+        idempotent: Is true when the server takes a request sent twice as one, so a task
+            may send it again after the server may have acted on it. A GET, HEAD, PUT,
+            or DELETE request is idempotent whatever this value is.
+    """
+
+    method: http_.Method = "GET"
+    path: str = ""
+    parameters: list[HTTPParameter] = Field(default_factory=list)
+    idempotent: bool = False
+
+
 class ReadMessage(BaseModel):
     """Reads one message of an ICD.
 
@@ -873,6 +922,8 @@ class Message(BaseModel):
             task sends it as a request. Empty when no message answers it.
         reply_time: Is the longest time that the device takes to answer the message.
             When absent a task waits 100 ms.
+        http: Is the HTTP request that sends the message as its body. Set when an HTTP
+            task sends the message.
     """
 
     key: MessageKey = Field(default_factory=uuid4)
@@ -885,6 +936,7 @@ class Message(BaseModel):
     reply_time: telem.TimeSpan | None = Field(
         default=None, ge=-9223372036854775808, le=9223372036854775807
     )
+    http: HTTPRequest | None = None
 
 
 class ICD(BaseModel):

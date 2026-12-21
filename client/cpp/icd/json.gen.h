@@ -110,6 +110,45 @@ inline x::json::json JSONBaseMatch::to_json() const {
     return j;
 }
 
+inline HTTPParameter HTTPParameter::parse(x::json::Parser parser) {
+    return HTTPParameter{
+        .key = parser.field<FieldKey>("key", x::uuid::create()),
+        .name = parser.field<std::string>("name"),
+        .location = parser.field<std::string>("location", "header"),
+        .default_ = parser.field<std::optional<std::string>>("default"),
+    };
+}
+
+inline x::json::json HTTPParameter::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["key"] = this->key.to_json();
+    j["name"] = this->name;
+    j["location"] = this->location;
+    if (this->default_.has_value()) j["default"] = *this->default_;
+    return j;
+}
+
+inline HTTPRequest HTTPRequest::parse(x::json::Parser parser) {
+    return HTTPRequest{
+        .method = parser.field<std::string>("method", "GET"),
+        .path = parser.field<std::string>("path", ""),
+        .parameters = parser.field<std::vector<HTTPParameter>>(
+            "parameters",
+            std::vector<HTTPParameter>{}
+        ),
+        .idempotent = parser.field<bool>("idempotent", false),
+    };
+}
+
+inline x::json::json HTTPRequest::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["method"] = this->method;
+    j["path"] = this->path;
+    j["parameters"] = x::json::to_array(this->parameters);
+    j["idempotent"] = this->idempotent;
+    return j;
+}
+
 inline Message Message::parse(x::json::Parser parser) {
     Message result{
         .key = parser.field<MessageKey>("key", x::uuid::create()),
@@ -121,6 +160,7 @@ inline Message Message::parse(x::json::Parser parser) {
             std::vector<MessageKey>{}
         ),
         .reply_time = parser.field<std::optional<::x::telem::TimeSpan>>("reply_time"),
+        .http = parser.field<std::optional<HTTPRequest>>("http"),
     };
     if (!parser.field_has_err("name") && result.name.empty())
         parser.field_err("name", "This field is required");
@@ -140,6 +180,7 @@ inline x::json::json Message::to_json() const {
         j["replies"] = arr;
     }
     if (this->reply_time.has_value()) j["reply_time"] = this->reply_time->nanoseconds();
+    if (this->http.has_value()) j["http"] = this->http->to_json();
     return j;
 }
 

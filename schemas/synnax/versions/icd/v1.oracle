@@ -10,6 +10,7 @@
 import "schemas/synnax/versions/channel/v0"
 import "schemas/synnax/versions/enumeration/v0"
 import "schemas/synnax/versions/resource/v0"
+import "schemas/x/versions/http/v0"
 import "schemas/x/versions/payload/v0"
 import "schemas/x/versions/telem/v0"
 
@@ -370,6 +371,76 @@ JSONMatch union on type extends v0.JSONMatch {
 
 Payload union on format payload.Format extends v0.Payload {}
 
+HTTPParameterLocation enum {
+    header = "header" {
+        @doc value "is a header of the request."
+    }
+    query  = "query" {
+        @doc value "is a query parameter of the request URL."
+    }
+    path   = "path" {
+        @doc value """
+            is the text between braces in the request path, which the request sends as
+            one path segment.
+        """
+    }
+
+    @doc value "is the part of an HTTP request that carries a parameter."
+}
+
+HTTPParameter struct {
+    key      FieldKey = create {
+        @doc value """
+            is the unique identifier for the parameter within its message. It is unique
+            among the keys of the fields of the message too, so a write binding can fill
+            it.
+        """
+    }
+    name     string                {
+        @doc value """
+            is the header name, the query parameter name, or the name between braces in
+            the path.
+        """
+    }
+    location HTTPParameterLocation = header {
+        @doc value "is the part of the request that carries the parameter."
+    }
+    default  string?               {
+        @doc value """
+            is the value that the request sends when the task gives none. When absent
+            the task must give a value.
+        """
+    }
+
+    @doc value  "is a header, query, or path parameter of an HTTP request."
+    @go marshal
+}
+
+HTTPRequest struct {
+    method     http.Method = get {
+        @doc value "is the HTTP method of the request."
+    }
+    path       string = "" {
+        @doc value """
+            is the URL path after the base path of the server. A name between braces
+            takes the value of the path parameter with that name.
+        """
+    }
+    parameters HTTPParameter[] = [] {
+        @doc value "are the headers, query parameters, and path parameters of the request."
+    }
+    idempotent bool = false {
+        @doc value """
+            is true when the server takes a request sent twice as one, so a task may send
+            it again after the server may have acted on it. A GET, HEAD, PUT, or DELETE
+            request is idempotent whatever this value is.
+        """
+    }
+
+    @doc value  "is the HTTP request whose body is a message."
+    @go marshal
+}
+
 Message struct extends v0.Message {
     cycle_time telem.TimeSpan? {
         @doc value """
@@ -387,6 +458,12 @@ Message struct extends v0.Message {
         @doc value """
             is the longest time that the device takes to answer the message. When absent
             a task waits 100 ms.
+        """
+    }
+    http       HTTPRequest?    {
+        @doc value """
+            is the HTTP request that sends the message as its body. Set when an HTTP
+            task sends the message.
         """
     }
 }

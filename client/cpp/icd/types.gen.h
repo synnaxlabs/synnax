@@ -24,6 +24,7 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
+#include "x/cpp/http/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/json/types.gen.h"
 #include "x/cpp/mem/indirect.h"
@@ -58,6 +59,8 @@ class FramingDelimitedPayload;
 class FramingFixedPayload;
 class FramingSlipPayload;
 class FramingSyncPayload;
+class HTTPParameter;
+class HTTPRequest;
 class ICD;
 class Identifier;
 class IdentifierCanPayload;
@@ -121,17 +124,23 @@ struct ReadBinding;
 struct WriteBaseBinding;
 struct States;
 struct ShapesResponse;
+struct HTTPParameter;
 struct Checksum;
 struct Order;
 struct TextBaseField;
 struct JSONBaseField;
 struct BinaryBaseField;
 struct ReadMessage;
+struct HTTPRequest;
 struct RetrieveRequest;
 struct WriteMessage;
 struct Message;
 struct ICD;
 struct RetrieveResponse;
+
+constexpr const char *HTTP_PARAMETER_LOCATION_HEADER = "header";
+constexpr const char *HTTP_PARAMETER_LOCATION_QUERY = "query";
+constexpr const char *HTTP_PARAMETER_LOCATION_PATH = "path";
 
 constexpr const char *CHECKSUM_ALGORITHM_CRC_16_CCITT_FALSE = "crc16_ccitt_false";
 constexpr const char *CHECKSUM_ALGORITHM_CRC_16_MODBUS = "crc16_modbus";
@@ -791,6 +800,31 @@ struct ShapesResponse {
     from_proto(const ::api::icd::pb::ShapesResponse &pb);
 };
 
+/// @brief HTTPParameter is a header, query, or path parameter of an HTTP request.
+struct HTTPParameter {
+    /// @brief key is the unique identifier for the parameter within its message. It is
+    /// unique among the keys of the fields of the message too, so a write binding can
+    /// fill it.
+    FieldKey key;
+    /// @brief name is the header name, the query parameter name, or the name between
+    /// braces in the path.
+    std::string name;
+    /// @brief location is the part of the request that carries the parameter.
+    std::string location = HTTP_PARAMETER_LOCATION_HEADER;
+    /// @brief default_ is the value that the request sends when the task gives none.
+    /// When absent the task must give a value.
+    std::optional<std::string> default_;
+
+    static HTTPParameter parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::icd::pb::HTTPParameter;
+    [[nodiscard]] std::pair<::service::icd::pb::HTTPParameter, x::errors::Error>
+    to_proto() const;
+    static std::pair<HTTPParameter, x::errors::Error>
+    from_proto(const ::service::icd::pb::HTTPParameter &pb);
+};
+
 /// @brief Checksum is the CRC that ends a sync frame and covers every byte before it.
 struct Checksum {
     /// @brief algorithm is the CRC that the checksum holds.
@@ -995,6 +1029,31 @@ WriteBinding parse_write_binding(x::json::Parser parser);
         value
     );
 }
+
+/// @brief HTTPRequest is the HTTP request whose body is a message.
+struct HTTPRequest {
+    /// @brief method is the HTTP method of the request.
+    std::string method = ::x::http::METHOD_GET;
+    /// @brief path is the URL path after the base path of the server. A name between
+    /// braces takes the value of the path parameter with that name.
+    std::string path = "";
+    /// @brief parameters are the headers, query parameters, and path parameters of the
+    /// request.
+    std::vector<HTTPParameter> parameters = {};
+    /// @brief idempotent is true when the server takes a request sent twice as one, so
+    /// a task may send it again after the server may have acted on it. A GET, HEAD,
+    /// PUT, or DELETE request is idempotent whatever this value is.
+    bool idempotent = false;
+
+    static HTTPRequest parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::icd::pb::HTTPRequest;
+    [[nodiscard]] std::pair<::service::icd::pb::HTTPRequest, x::errors::Error>
+    to_proto() const;
+    static std::pair<HTTPRequest, x::errors::Error>
+    from_proto(const ::service::icd::pb::HTTPRequest &pb);
+};
 
 /// @brief DelimitedFraming ends each frame with a delimiter.
 struct DelimitedFraming {
@@ -1575,6 +1634,9 @@ struct Message {
     /// @brief reply_time is the longest time that the device takes to answer the
     /// message. When absent a task waits 100 ms.
     std::optional<::x::telem::TimeSpan> reply_time;
+    /// @brief http is the HTTP request that sends the message as its body. Set when an
+    /// HTTP task sends the message.
+    std::optional<HTTPRequest> http;
 
     static Message parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

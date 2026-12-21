@@ -114,6 +114,98 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, *ReadConfig] {
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, channel.Key]{
+			Name:     "endpoints.request.bindings.channel",
+			Table:    "channel",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Tag:      1, // direction read
+			Targets: func(e *ReadConfig) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Endpoints {
+					if v1.Request != nil {
+						for _, v2 := range v1.Request.Bindings {
+							switch v3 := v2.Variant.(type) {
+							case icd.ChannelWriteBinding:
+								if v3.Channel != 0 {
+									if targets == nil {
+										targets = make([]channel.Key, 0, len(e.Endpoints))
+									}
+									targets = append(targets, v3.Channel)
+								}
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *ReadConfig, t channel.Key) []string {
+				for i10, v11 := range e.Endpoints {
+					if v11.Request != nil {
+						for i12, v13 := range v11.Request.Bindings {
+							switch v14 := v13.Variant.(type) {
+							case icd.ChannelWriteBinding:
+								if v14.Channel == t {
+									return []string{"endpoints", strconv.Itoa(i10), "request", "bindings", strconv.Itoa(i12), "channel"}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *ReadConfig, t channel.Key) {
+				for i4 := range e.Endpoints {
+					if e.Endpoints[i4].Request != nil {
+						for i5 := range e.Endpoints[i4].Request.Bindings {
+							switch v6 := e.Endpoints[i4].Request.Bindings[i5].Variant.(type) {
+							case icd.ChannelWriteBinding:
+								if v6.Channel == t {
+									v6.Channel = 0
+								}
+								e.Endpoints[i4].Request.Bindings[i5].Variant = v6
+							}
+						}
+					}
+				}
+			},
+			Drop: func(e *ReadConfig, t channel.Key) {
+				for i15 := range e.Endpoints {
+					if e.Endpoints[i15].Request != nil {
+						e.Endpoints[i15].Request.Bindings = slices.DeleteFunc(e.Endpoints[i15].Request.Bindings, func(v16 icd.WriteBinding) bool {
+							switch v17 := v16.Variant.(type) {
+							case icd.ChannelWriteBinding:
+								if v17.Channel == t {
+									return true
+								}
+							}
+							return false
+						})
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ReadConfig,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i7 := range e.Endpoints {
+					if e.Endpoints[i7].Request != nil {
+						for i8 := range e.Endpoints[i7].Request.Bindings {
+							switch v9 := e.Endpoints[i7].Request.Bindings[i8].Variant.(type) {
+							case icd.ChannelWriteBinding:
+								if t, ok := to[v9.Channel]; ok {
+									v9.Channel = t
+								}
+								e.Endpoints[i7].Request.Bindings[i8].Variant = v9
+							}
+						}
+					}
+				}
+				return nil
+			},
+		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, channel.Key]{
 			Name:     "endpoints.messages.bindings.channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,

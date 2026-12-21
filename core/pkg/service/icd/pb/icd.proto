@@ -14,9 +14,18 @@ syntax = "proto3";
 package service.icd.pb;
 
 import "core/pkg/service/resource/pb/resource.proto";
+import "x/go/http/pb/http.proto";
 import "x/go/payload/pb/payload.proto";
 
 option go_package = "github.com/synnaxlabs/synnax/pkg/service/icd/pb";
+
+// HTTPParameterLocation is the part of an HTTP request that carries a parameter.
+enum HTTPParameterLocation {
+  HTTP_PARAMETER_LOCATION_UNSPECIFIED = 0;
+  HTTP_PARAMETER_LOCATION_HEADER = 1;
+  HTTP_PARAMETER_LOCATION_QUERY = 2;
+  HTTP_PARAMETER_LOCATION_PATH = 3;
+}
 
 // ChecksumAlgorithm is a CRC that ends a sync frame.
 enum ChecksumAlgorithm {
@@ -113,6 +122,36 @@ message JSONBaseMatch {
   string pointer = 1;
 }
 
+// HTTPParameter is a header, query, or path parameter of an HTTP request.
+message HTTPParameter {
+  // key is the unique identifier for the parameter within its message. It is unique
+  // among the keys of the fields of the message too, so a write binding can fill it.
+  string key = 1;
+  // name is the header name, the query parameter name, or the name between braces in
+  // the path.
+  string name = 2;
+  // location is the part of the request that carries the parameter.
+  HTTPParameterLocation location = 3;
+  // default is the value that the request sends when the task gives none. When absent
+  // the task must give a value.
+  optional string default = 4;
+}
+
+// HTTPRequest is the HTTP request whose body is a message.
+message HTTPRequest {
+  // method is the HTTP method of the request.
+  .x.http.pb.Method method = 1;
+  // path is the URL path after the base path of the server. A name between braces takes
+  // the value of the path parameter with that name.
+  string path = 2;
+  // parameters are the headers, query parameters, and path parameters of the request.
+  repeated HTTPParameter parameters = 3;
+  // idempotent is true when the server takes a request sent twice as one, so a task may
+  // send it again after the server may have acted on it. A GET, HEAD, PUT, or DELETE
+  // request is idempotent whatever this value is.
+  bool idempotent = 4;
+}
+
 // Message is the layout of one message a system sends or receives.
 message Message {
   // key is the unique identifier for the message within its ICD.
@@ -130,6 +169,9 @@ message Message {
   // reply_time is the longest time that the device takes to answer the message. When
   // absent a task waits 100 ms.
   optional int64 reply_time = 6;
+  // http is the HTTP request that sends the message as its body. Set when an HTTP task
+  // sends the message.
+  optional HTTPRequest http = 7;
 }
 
 // Checksum is the CRC that ends a sync frame and covers every byte before it.

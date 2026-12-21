@@ -23,6 +23,7 @@ import (
 	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/errors"
+	http "github.com/synnaxlabs/x/http/versions/v0"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
@@ -2257,6 +2258,127 @@ func (u Payload) Validate() error {
 	return v.Error()
 }
 
+// HTTPParameterLocation is the part of an HTTP request that carries a parameter.
+type HTTPParameterLocation string
+
+const (
+	// HTTPParameterLocationHeader is a header of the request.
+	HTTPParameterLocationHeader HTTPParameterLocation = "header"
+	// HTTPParameterLocationQuery is a query parameter of the request URL.
+	HTTPParameterLocationQuery HTTPParameterLocation = "query"
+	// HTTPParameterLocationPath is the text between braces in the request path, which
+	// the request sends as one path segment.
+	HTTPParameterLocationPath HTTPParameterLocation = "path"
+)
+
+// IsValid reports whether h is one of the defined HTTPParameterLocation
+// values.
+func (h HTTPParameterLocation) IsValid() bool {
+	switch h {
+	case HTTPParameterLocationHeader, HTTPParameterLocationQuery, HTTPParameterLocationPath:
+		return true
+	default:
+		return false
+	}
+}
+
+// HTTPParameter is a header, query, or path parameter of an HTTP request.
+type HTTPParameter struct {
+	// Key is the unique identifier for the parameter within its message. It is unique
+	// among the keys of the fields of the message too, so a write binding can fill it.
+	Key FieldKey `json:"key" msgpack:"key"`
+	// Name is the header name, the query parameter name, or the name between braces in
+	// the path.
+	Name string `json:"name" msgpack:"name"`
+	// Location is the part of the request that carries the parameter.
+	Location HTTPParameterLocation `json:"location" msgpack:"location"`
+	// Default is the value that the request sends when the task gives none. When absent
+	// the task must give a value.
+	Default *string `json:"default,omitzero" msgpack:"default,omitempty"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (h *HTTPParameter) SetDefaults() {
+	h.Location = HTTPParameterLocationHeader
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (h *HTTPParameter) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain HTTPParameter
+	if reflect.ValueOf(*h).IsZero() {
+		h.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(h))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (h *HTTPParameter) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain HTTPParameter
+	if reflect.ValueOf(*h).IsZero() {
+		h.SetDefaults()
+	}
+	return dec.Decode((*plain)(h))
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (h HTTPParameter) Validate() error {
+	v := validate.New()
+	v.Ternaryf("location", !h.Location.IsValid(), "invalid location: %v", h.Location)
+	return v.Error()
+}
+
+// HTTPRequest is the HTTP request whose body is a message.
+type HTTPRequest struct {
+	// Method is the HTTP method of the request.
+	Method http.Method `json:"method" msgpack:"method"`
+	// Path is the URL path after the base path of the server. A name between braces
+	// takes the value of the path parameter with that name.
+	Path string `json:"path" msgpack:"path"`
+	// Parameters are the headers, query parameters, and path parameters of the request.
+	Parameters []HTTPParameter `json:"parameters" msgpack:"parameters"`
+	// Idempotent is true when the server takes a request sent twice as one, so a task
+	// may send it again after the server may have acted on it. A GET, HEAD, PUT, or
+	// DELETE request is idempotent whatever this value is.
+	Idempotent bool `json:"idempotent" msgpack:"idempotent"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (h *HTTPRequest) SetDefaults() {
+	h.Method = http.MethodGet
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (h *HTTPRequest) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain HTTPRequest
+	if reflect.ValueOf(*h).IsZero() {
+		h.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(h))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (h *HTTPRequest) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain HTTPRequest
+	if reflect.ValueOf(*h).IsZero() {
+		h.SetDefaults()
+	}
+	return dec.Decode((*plain)(h))
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (h HTTPRequest) Validate() error {
+	v := validate.New()
+	v.Ternaryf("method", !h.Method.IsValid(), "invalid method: %v", h.Method)
+	for i := range h.Parameters {
+		v.Exec(func() error { return validate.PathedError(h.Parameters[i].Validate(), "parameters", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}
+
 // Message is the layout of one message a system sends or receives.
 type Message struct {
 	// Key is the unique identifier for the message within its ICD.
@@ -2274,6 +2396,9 @@ type Message struct {
 	// ReplyTime is the longest time that the device takes to answer the message. When
 	// absent a task waits 100 ms.
 	ReplyTime *telem.TimeSpan `json:"reply_time,omitzero" msgpack:"reply_time,omitempty"`
+	// HTTP is the HTTP request that sends the message as its body. Set when an HTTP
+	// task sends the message.
+	HTTP *HTTPRequest `json:"http,omitzero" msgpack:"http,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -2282,6 +2407,9 @@ func (m Message) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("name", m.Name)
 	v.Exec(func() error { return validate.PathedError(m.Payload.Validate(), "payload") })
+	if m.HTTP != nil {
+		v.Exec(func() error { return validate.PathedError(m.HTTP.Validate(), "http") })
+	}
 	return v.Error()
 }
 
