@@ -830,7 +830,7 @@ var _ = Describe("Check: a step that loads the records of parts", func() {
 			"or a switch lands in its load",
 		func(ctx SpecContext) {
 			landed := map[string]int{}
-			for key := range Sweep(12, 60) {
+			for key := range Sweep(24, 60) {
 				rng := rand.New(rand.NewPCG(uint64(key), 183))
 				p := newPartLoadPair(ctx, telem.Size(1+rng.IntN(300)))
 				// In half the cases, each part covers a separate time span. A step can
