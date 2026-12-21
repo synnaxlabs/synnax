@@ -211,21 +211,27 @@
 - One symbol, the Readout, shows any channel: a number, text, or the name of an entry
   when it has an enumeration. The channel's type picks between them, so the form asks
   for no kind. Never add a symbol for one kind of content.
+- A new readout is level h5: a 24 px box with a 14 px number at weight 450. The units
+  are one level down, 13 px in gray l9, past a 1 px gray l6 divider. A readout keeps the
+  level it stores. A readout beside a symbol stores none, so it is always h5.
+- The number, the word, and the text are gray l11, unless the readout has a text color.
+- With no data a readout shows two dashes in gray l9, never a blank box. A table cell, a
+  setpoint, and an input stay blank.
 - A name takes the color of its entry, then the fill, then the stroke. The box is as
   wide as the longest name, so it stays still when the state changes. Numbers and text
   start at the left, and names sit in the middle.
 - A number that matches no entry shows as the number and the unknown badge, never the
-  word Unknown, so an operator reads what the device sent. With no data the box is blank
-  and has the badge.
+  word Unknown, so an operator reads what the device sent. With no data the box shows
+  the dashes and has the badge.
 - With an enumeration or a text channel, the number's fields and the Redline tab hide.
   Their stored settings stay.
 - A valve that reads a channel shows its state in a readout, such as Open or Closed. A
   pump or compressor that reads a rate shows the rate. The readout is the box and the
   text of the Readout symbol, never a look of its own.
 - The word is the name of the entry that fills the body, from the same reading and the
-  same match, so the two never disagree. With no data the box is blank, never Closed,
-  and the symbol's one badge shows that the data is lost. A reading that matches no
-  entry shows as its number.
+  same match, so the two never disagree. With no data the box shows the dashes, never
+  Closed, and the symbol's one badge shows that the data is lost. A reading that matches
+  no entry shows as its number.
 - A readout starts on the side of the body away from the actuator, and it turns with the
   symbol. A person drags it to another side, as a label, and it then stays on that side.
   A drop on the start side lets it turn with the symbol again.
@@ -746,6 +752,19 @@
   takes a quarter of the panel.
 - With no name, a text box goes by its text, a line by its two ends, and any other item
   by the default name of its type, such as Gate valve.
+- A name takes the type of what its part is, and the group of a part says what it is. An
+  ISO part is what its twin is.
+  - A reading (Sensors, Flowmeters, and the Readout): weight 600.
+  - A valve: weight 600, spaced 0.12 em.
+  - Equipment (Pumps and compressors, Control hardware, and Power): weight 500, spaced
+    0.12 em.
+  - A vessel or another large part (Vessels, Heat exchangers, Propulsion, Test
+    equipment, and Cryogenics): weight 500 in gray l9, spaced 0.12 em.
+  - An off-page reference: weight 500.
+  - Any other part, a custom symbol included, keeps the theme's type.
+- A new part starts its label at the size of what it is: h3 for a vessel or another
+  large part, and small for the other kinds. A part of no kind starts at h5. A placed
+  part keeps the size it stores.
 - A new symbol takes the default name of its type. A text box, a drawn line, and a group
   start with none.
 
