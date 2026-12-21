@@ -275,20 +275,16 @@ func (t *Text) Decode(
 	t.items = t.items[:0]
 	fixed := 0
 	for rest, at := line, 0; ; {
-		end := bytes.Index(rest, m.delimiter)
-		item := rest
-		if end >= 0 {
-			item = rest[:end]
-		}
+		item, after, found := bytes.Cut(rest, m.delimiter)
 		t.items = append(t.items, item)
 		if at+len(item) <= m.prefix {
 			fixed++
 		}
-		if end < 0 {
+		if !found {
 			break
 		}
-		rest = rest[end+len(m.delimiter):]
-		at += end + len(m.delimiter)
+		rest = after
+		at += len(item) + len(m.delimiter)
 	}
 	out := samples[message]
 	t.failures = t.failures[:0]
