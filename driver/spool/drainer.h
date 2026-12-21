@@ -106,15 +106,15 @@ struct DrainerConfig {
 /// a commit succeeds. It removes each segment once the Core has all of it.
 ///
 /// It retries a transient or interrupted Core error, and a refusal for control that an
-/// old live writer holds, with no limit. When the Core refuses a commit for any other
-/// reason, such as data it already stored at those times, it reads which frames the
-/// Core stores, as for frames that a live writer sent before an outage. It skips those
-/// frames without a loss, and sends each set of consecutive other frames through one
-/// writer. When the Core refuses that writer, it sends the frames of the set one at a
-/// time, and drops and counts the ones the Core refuses. When the Core deleted some
-/// channels of a segment, it sends the other channels, and drops and counts the samples
-/// of the deleted ones. It deletes and counts a segment of another cluster, and sets
-/// aside a segment that fails its checks.
+/// old live writer holds, with no limit. When the Core refuses a commit because it
+/// stores data at those times, it skips, with no loss, the frames that the Core stores,
+/// as for frames that a live writer sent before an outage, and sends each set of
+/// consecutive other frames through one writer. When the Core refuses the commit of
+/// such a set, or a commit for another reason, it sends those frames one at a time, and
+/// drops and counts the ones the Core refuses. When the Core deleted some channels of a
+/// segment, it sends the other channels, and drops and counts the samples of the
+/// deleted ones. It deletes and counts a segment of another cluster, and sets aside a
+/// segment that fails its checks.
 class Drainer {
     DrainerConfig cfg;
     const std::shared_ptr<freighter::Canceler>
