@@ -281,7 +281,9 @@ func (c *checker) checkClaims(messages []Message) {
 	}
 	for i, m := range messages {
 		found, ok := cl.add(m.Payload, i)
-		if !ok {
+		// A task only sends a request, so two requests may share a match rule. A
+		// request still clashes with a message that a task reads.
+		if !ok || (len(m.Replies) > 0 && len(messages[found.taken].Replies) > 0) {
 			continue
 		}
 		for _, pair := range [2][2]int{{i, found.taken}, {found.taken, i}} {
