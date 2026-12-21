@@ -1011,8 +1011,8 @@ var _ = Describe("Engine", func() {
 		}
 
 		// put writes data, whose channels share one clock of w, at the given seconds.
-		// It
-		// names the clock on each series, as the framer service does for its callers.
+		// It names the clock on each series, as the framer service does for its
+		// callers.
 		put := func(
 			w *writer.Writer,
 			seconds []int,
@@ -1281,26 +1281,81 @@ var _ = Describe("Engine", func() {
 				})
 			}
 
+			// liveConfig returns a config with which only the live path sends samples
+			// once the engine is live, since no checkpoint reads from storage. The
+			// connection records what the engine sends.
+			liveConfig := func() (ingest.Config, *sentConn) {
+				sent := &sentConn{
+					ClientConnInterface: conn,
+					sent:                make(map[int][]telem.TimeStamp),
+				}
+				return ingest.Config{
+					Conn:               sent,
+					CheckpointInterval: telem.Hour,
+				}, sent
+			}
+
+			// openProbe returns a channel whose samples storage never holds, and a
+			// function that writes it until the engine sends one of its samples, at
+			// place in the flow. The engine is live by then.
+			openProbe := func(ctx context.Context) (
+				channel.Channel,
+				func(sent *sentConn, place int),
+			) {
+				GinkgoHelper()
+				probe := free(ctx)
+				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           channel.Keys{probe.Key()},
+					Mode:           framer.WriterModeStreamOnly,
+					Start:          at(100),
+					ControlSubject: testSubject,
+					Sync:           new(true),
+				}))
+				DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+				second := 100
+				return probe, func(sent *sentConn, place int) {
+					GinkgoHelper()
+					before := len(sent.times(place))
+					Eventually(func() int {
+						put(w, []int{second}, map[channel.Key]telem.Series{
+							probe.Key(): telem.NewSeriesV(0.0),
+						})
+						second++
+						return len(sent.times(place))
+					}).Should(BeNumerically(">", before))
+				}
+			}
+
 			It("Should send live samples, and samples on a new clock", func(
 				ctx SpecContext,
 			) {
 				a, b := free(ctx), free(ctx)
+				probe, waitLive := openProbe(ctx)
 				w := openGroups(ctx, 1, channel.Keys{a.Key(), b.Key()})
 				put(w, []int{1}, map[channel.Key]telem.Series{
 					a.Key(): telem.NewSeriesV(1.0),
 					b.Key(): telem.NewSeriesV(10.0),
 				})
-				stop := stream(ctx, openStream(ctx, a, b), ingest.Positions{
-					a.Key(): at(0),
-					b.Key(): at(0),
+				cfg, sent := liveConfig()
+				e := open(ctx, channel.Keys{a.Key(), b.Key(), probe.Key()}, cfg)
+				stop := stream(ctx, e, ingest.Positions{
+					a.Key():     at(0),
+					b.Key():     at(0),
+					probe.Key(): at(0),
 				})
-				live()
+				waitLive(sent, 2)
+				timesOf := func(place int) func() []telem.TimeStamp {
+					return func() []telem.TimeStamp { return sent.times(place) }
+				}
+				Expect(timesOf(0)()).To(Equal([]telem.TimeStamp{at(1)}))
+				Expect(timesOf(1)()).To(Equal([]telem.TimeStamp{at(1)}))
 				first := w.Clocks()[b.Key()]
 				put(w, []int{2}, map[channel.Key]telem.Series{
 					a.Key(): telem.NewSeriesV(2.0),
 					b.Key(): telem.NewSeriesV(20.0),
 				})
-				Eventually(points(b)).Should(HaveLen(2))
+				Eventually(timesOf(0)).Should(Equal([]telem.TimeStamp{at(1), at(2)}))
+				Eventually(timesOf(1)).Should(Equal([]telem.TimeStamp{at(1), at(2)}))
 				Expect(w.Close()).To(Succeed())
 				w = openGroups(ctx, 3, channel.Keys{a.Key()}, channel.Keys{b.Key()})
 				Expect([]channel.Key{w.Clocks()[a.Key()], w.Clocks()[b.Key()]}).
@@ -1311,20 +1366,25 @@ var _ = Describe("Engine", func() {
 				put(w, []int{4}, map[channel.Key]telem.Series{
 					b.Key(): telem.NewSeriesV(40.0),
 				})
+				Eventually(timesOf(0)).Should(Equal(
+					[]telem.TimeStamp{at(1), at(2), at(3), at(5)},
+				))
+				Eventually(timesOf(1)).Should(Equal(
+					[]telem.TimeStamp{at(1), at(2), at(4)},
+				))
 				Expect(w.Close()).To(Succeed())
-				Eventually(points(a)).Should(Equal([]fake.Point{
+				Expect(stop()).To(Succeed())
+				Expect(points(a)()).To(Equal([]fake.Point{
 					point(at(1), 1.0),
 					point(at(2), 2.0),
 					point(at(3), 3.0),
 					point(at(5), 5.0),
 				}))
-				Eventually(points(b)).Should(Equal([]fake.Point{
+				Expect(points(b)()).To(Equal([]fake.Point{
 					point(at(1), 10.0),
 					point(at(2), 20.0),
 					point(at(4), 40.0),
 				}))
-				Expect(stop()).To(Succeed())
-				Expect(rec.samples()).To(BeEquivalentTo(7))
 				Expect(server.Invalid()).To(BeEmpty())
 			})
 
@@ -1381,7 +1441,8 @@ var _ = Describe("Engine", func() {
 
 			It("Should send a live value that streamed without its clock once, before "+
 				"a later value and across a restart", func(ctx SpecContext) {
-				ch, probe, source := free(ctx), free(ctx), free(ctx)
+				ch, source := free(ctx), free(ctx)
+				probe, waitLive := openProbe(ctx)
 				clock := openGroups(ctx, 1, channel.Keys{source.Key()})
 				DeferCleanup(func() { Expect(clock.Close()).To(Succeed()) })
 				put(clock, []int{1}, map[channel.Key]telem.Series{
@@ -1403,43 +1464,13 @@ var _ = Describe("Engine", func() {
 						telem.NewSeriesV(v),
 					)))).To(BeTrue())
 				}
-				probes := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Keys:           channel.Keys{probe.Key()},
-					Mode:           framer.WriterModeStreamOnly,
-					Start:          at(100),
-					ControlSubject: testSubject,
-					Sync:           new(true),
-				}))
-				DeferCleanup(func() { Expect(probes.Close()).To(Succeed()) })
-
-				// Only the live path can send ch: no checkpoint reads from storage.
-				var (
-					sent = &sentConn{
-						ClientConnInterface: conn,
-						sent:                make(map[int][]telem.TimeStamp),
-					}
-					keys   = channel.Keys{ch.Key(), probe.Key()}
-					cfg    = ingest.Config{Conn: sent, CheckpointInterval: telem.Hour}
-					second = 100
-				)
-				// waitLive returns once the engine sends live samples: storage never
-				// holds a sample of probe.
-				waitLive := func() {
-					GinkgoHelper()
-					before := len(sent.times(1))
-					Eventually(func() int {
-						put(probes, []int{second}, map[channel.Key]telem.Series{
-							probe.Key(): telem.NewSeriesV(0.0),
-						})
-						second++
-						return len(sent.times(1))
-					}).Should(BeNumerically(">", before))
-				}
+				cfg, sent := liveConfig()
+				keys := channel.Keys{ch.Key(), probe.Key()}
 				stop := stream(ctx, open(ctx, keys, cfg), ingest.Positions{
 					ch.Key():    at(0),
 					probe.Key(): at(0),
 				})
-				waitLive()
+				waitLive(sent, 1)
 				// The clock has no stamp for the first value until the source writes.
 				value(2)
 				put(clock, []int{2, 3, 4}, map[channel.Key]telem.Series{
@@ -1457,7 +1488,7 @@ var _ = Describe("Engine", func() {
 				Expect(saved).To(HaveKeyWithValue(ch.Key(), at(4)+1))
 
 				stop = stream(ctx, open(ctx, keys, cfg), saved)
-				waitLive()
+				waitLive(sent, 1)
 				put(clock, []int{5}, map[channel.Key]telem.Series{
 					source.Key(): telem.NewSeriesV(5.0),
 				})
