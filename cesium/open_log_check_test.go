@@ -308,4 +308,47 @@ var _ = Describe("Pointer log open check", func() {
 			Expect(disk.Stat(log.Name(2))).Error().To(MatchError(os.ErrNotExist))
 		},
 	)
+
+	It("MAINPROOF Should open with the stamp that it wrote after one bad read of each "+
+		"block", func(ctx SpecContext) {
+		disk := MustSucceed(fault.New(fault.Config{}))
+		db, closeDB := MustSucceed2(openLog(ctx, disk))
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key: 1, IsIndex: true, DataType: telem.TimestampT,
+		})).To(Succeed())
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{1},
+			Clock:    1,
+			Start:    10 * telem.SecondTS,
+		}))
+		fr0 := telem.UnaryFrame(cesium.ChannelKey(1), telem.NewSeriesSecondsTSV(10))
+		MustSucceed2(w.Write(ctx, fr0, nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(Succeed())
+		Expect(closeDB()).To(Succeed())
+		syncAll(disk, "")
+		var failures []string
+		for runKey := range uint64(8) {
+			image := MustSucceed(disk.Crash(fault.CrashConfig{
+				Image: fault.Config{RunKey: runKey, ReadCorruptionRate: 1},
+			}))
+			db, closeImage, err := openLog(ctx, image)
+			if err != nil {
+				failures = append(failures, fmt.Sprintf("run key %d: %v", runKey, err))
+				continue
+			}
+			fr, err := db.Read(ctx, telem.TimeRangeMax, 1)
+			var got []telem.TimeStamp
+			for _, s := range fr.Get(1).Series {
+				got = append(got, s.Unmarshal[telem.TimeStamp]()...)
+			}
+			if err != nil || len(got) != 1 || got[0] != 10*telem.SecondTS {
+				failures = append(failures, fmt.Sprintf(
+					"run key %d: %v: %v", runKey, got, err,
+				))
+			}
+			Expect(closeImage()).To(Succeed())
+		}
+		Expect(failures).To(BeEmpty())
+	})
 })
