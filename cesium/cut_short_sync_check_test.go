@@ -170,8 +170,10 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 		Expect(MustSucceed(image.Exists(path.Join(dir, "channel")))).To(BeFalse())
 		return image
 	}
-	removeFailed := Satisfy(func(err error) bool {
-		return errors.Is(err, cesium.ErrRemoveFailed)
+	// The directory holds no data, so its failed sync is a failed clean.
+	cleanFailed := Satisfy(func(err error) bool {
+		return errors.Is(err, cesium.ErrCleanFailed) &&
+			!errors.Is(err, cesium.ErrRemoveFailed)
 	})
 
 	DescribeTable("Should remove the directory at the next Open of each crash image, "+
@@ -204,7 +206,7 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 		}
 		stop := StartRun(db.Run)
 		Eventually(failed).Should(ConsistOf(
-			SatisfyAll(MatchError(errCutShortSync), removeFailed),
+			SatisfyAll(MatchError(errCutShortSync), cleanFailed),
 		))
 		Expect(MustSucceed(disk.Exists(dir))).To(BeFalse())
 		Expect(keysOf(db)).To(Equal([]cesium.ChannelKey{breakIdx}))

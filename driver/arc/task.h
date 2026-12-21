@@ -47,6 +47,7 @@
 #include "driver/arc/status/status.h"
 #include "driver/bypass/pipeline/factory.h"
 #include "driver/common/common.h"
+#include "driver/common/last_stored.h"
 #include "driver/common/status.h"
 #include "driver/errors/errors.h"
 #include "driver/pipeline/acquisition.h"
@@ -500,7 +501,7 @@ class Task final : public task::Task {
         std::shared_ptr<synnax::Synnax> client;
         x::uuid::UUID arc_key;
         ::arc::runtime::Config cfg;
-        ::arc::runtime::scheduler::ErrorHandler on_error;
+        Calculator::Hooks hooks;
         x::telem::TimeSpan delay;
         /// @brief guards watched, failed, requested, running, and thread.
         mutable std::mutex mu;
@@ -675,7 +676,7 @@ class Task final : public task::Task {
             auto [calc, load_err] = Calculator::load(
                 compiled.calculations,
                 this->cfg,
-                this->on_error
+                this->hooks
             );
             if (load_err) return load_err;
             if (const auto drop_err = this->check_dropped(calc)) return drop_err;
@@ -713,7 +714,7 @@ class Task final : public task::Task {
             std::shared_ptr<synnax::Synnax> client,
             const x::uuid::UUID &arc_key,
             ::arc::runtime::Config cfg,
-            ::arc::runtime::scheduler::ErrorHandler on_error,
+            Calculator::Hooks hooks,
             const x::telem::TimeSpan delay,
             const std::vector<synnax::arc::Calculation> &calculations
         ):
@@ -721,7 +722,7 @@ class Task final : public task::Task {
             client(std::move(client)),
             arc_key(arc_key),
             cfg(std::move(cfg)),
-            on_error(std::move(on_error)),
+            hooks(std::move(hooks)),
             delay(delay),
             watched(task.calculator.channels()),
             loaded(x::json::to_array(calculations)),
@@ -1049,10 +1050,34 @@ public:
                 "The " + node.type + " node failed: " + err.data()
             );
         };
+        const Calculator::Hooks calc_hooks{
+            .on_error = on_calc_error,
+            .read =
+                [client = ctx->client](const ::arc::runtime::state::ChannelDigest &ch) {
+                    return common::last_samples(
+                        client->telem,
+                        ch.key,
+                        ch.index,
+                        x::telem::Timestamp::now()
+                    );
+                },
+            .warn =
+                [task_ptr = task.get()](const common::Warning &warning) {
+                    std::lock_guard lock(task_ptr->state_mu);
+                    task_ptr->state.send_warning(warning.message, warning.description);
+                },
+            .stale =
+                [task_ptr = task.get()](const common::Warning &warning) {
+                    task_ptr->state.set_background_warning(
+                        common::Background::StaleInput,
+                        warning
+                    );
+                },
+        };
         auto [calculator, calc_err] = Calculator::load(
             cfg.calculations,
             runtime_cfg,
-            on_calc_error
+            calc_hooks
         );
         if (calc_err) return {nullptr, calc_err};
         task->calculator = std::move(calculator);
@@ -1169,7 +1194,7 @@ public:
                 ctx->client,
                 cfg.arc_key,
                 std::move(calc_cfg),
-                on_calc_error,
+                calc_hooks,
                 cfg.reload_delay,
                 cfg.calculations
             );

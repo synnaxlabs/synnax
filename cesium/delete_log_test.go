@@ -1475,7 +1475,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			))
 			Eventually(errs).Should(Receive(SatisfyAll(
 				MatchError(errRemoveRefused),
-				beMarked(cesium.ErrRemoveFailed),
+				beMarked(cesium.ErrCleanFailed),
 			)))
 			Expect(fs.Exists(dir)).To(BeTrue())
 			Expect(refused.Keys()).To(ContainElement(HaveField("Key", data)))
@@ -1496,7 +1496,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			))
 			Eventually(errs).Should(Receive(SatisfyAll(
 				MatchError(errSyncRefused),
-				beMarked(cesium.ErrRemoveFailed),
+				beMarked(cesium.ErrCleanFailed),
 			)))
 			Expect(fs.Exists(dir)).To(BeFalse())
 			Expect(opened.Keys()).To(ConsistOf(HaveField("Key", idx)))

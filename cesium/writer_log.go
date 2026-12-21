@@ -532,11 +532,8 @@ func (e *engine) known(key ChannelKey) bool {
 // timedByOther reports whether key holds segments and none of them hold the stamps of
 // key itself, so that key is a channel that another clock times.
 func (e *engine) timedByOther(key ChannelKey) (bool, error) {
-	if !e.known(key) {
-		return false, nil
-	}
-	own, err := e.storesOwnStamps(key)
-	return !own, err
+	known, own, err := e.stamps(key)
+	return known && !own, err
 }
 
 // partFault returns found, or false with the error handler given err when err is the
