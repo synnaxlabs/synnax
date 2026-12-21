@@ -60,14 +60,14 @@ type pauses struct {
 	segment uint64
 	// end is the alignment after the last sample of the key, or zero before its first.
 	end telem.Alignment
-	// paused is the frame of the group at which the key paused. The pause counts once
-	// that frame lands.
-	paused int
+	// pausedAt is the Write of the writer at which the key paused, or zero for none.
+	// The pause counts once that Write lands.
+	pausedAt int
 }
 
-// count returns the pauses of the key once frame, the checked frame, lands.
-func (p *pauses) count(frame int) int {
-	if p.paused == frame {
+// count returns the pauses of the key once write, the current Write, lands.
+func (p *pauses) count(write int) int {
+	if p.pausedAt == write {
 		return p.n + 1
 	}
 	return p.n
@@ -301,7 +301,7 @@ func (w *Writer) movePauses(ctx context.Context, fr Frame) (Frame, bool, error) 
 		if g.adapt == nil {
 			continue
 		}
-		sets, err := g.countPauses()
+		sets, err := g.countPauses(w.writes)
 		if err != nil {
 			return fr, moved, w.fail(err)
 		}
@@ -340,7 +340,7 @@ func (w *Writer) movePauses(ctx context.Context, fr Frame) (Frame, bool, error) 
 // of its samples. The ready keys whose last samples end at one alignment move together,
 // with each committed key of the frame that ends there and has at least 48 pauses. No
 // key moves when every key of w would.
-func (w *logWriter) countPauses() ([][]*logKey, error) {
+func (w *logWriter) countPauses(write int) ([][]*logKey, error) {
 	a := w.adapt
 	if w.in.n == 0 || w.in.held {
 		return nil, nil
@@ -357,9 +357,9 @@ func (w *logWriter) countPauses() ([][]*logKey, error) {
 		}
 		if lk.w != nil && w.number != 0 && p.end.DomainIndex() == w.number &&
 			p.end != next {
-			p.paused = w.frames
+			p.pausedAt = write
 		}
-		if a.moves && p.count(w.frames) >= pausesToMove && len(lk.ranges) == 0 {
+		if a.moves && p.count(write) >= pausesToMove && len(lk.ranges) == 0 {
 			ready = append(ready, lk)
 		}
 	}
@@ -377,7 +377,7 @@ func (w *logWriter) countPauses() ([][]*logKey, error) {
 		var set []*logKey
 		for _, lk := range w.keys {
 			p, ok := a.pauses[lk.ch.Key]
-			if ok && p.end == end && p.count(w.frames) >= pausesToFollow &&
+			if ok && p.end == end && p.count(write) >= pausesToFollow &&
 				len(lk.ranges) == 0 &&
 				w.lands(lk) {
 				set = append(set, lk)
@@ -423,7 +423,7 @@ func (w *Writer) movePause(
 	}
 	for _, lk := range keys {
 		p := src.adapt.pauses[lk.ch.Key]
-		p.n, p.paused = 0, 0
+		p.n, p.pausedAt = 0, 0
 	}
 	return nil, nil
 }
@@ -589,7 +589,7 @@ func (w *Writer) wrote(fr Frame) Frame {
 				p := a.pauses[lk.ch.Key]
 				if lk.id != p.segment {
 					p.n, p.segment = 0, lk.id
-				} else if p.paused == g.frames {
+				} else if p.pausedAt == w.writes {
 					p.n++
 				}
 				p.end = end

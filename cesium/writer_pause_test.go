@@ -549,6 +549,123 @@ var _ = Describe("Pause moves", func() {
 				Expect(all(ctx, d1)).To(HaveLen(1 + 62 + 1))
 			})
 
+			It("Should count the pause of a key that stays at a frame that moves "+
+				"another key", func(ctx SpecContext) {
+				w := open(ctx, cesium.WriterConfig{}, d1, d2, d3)
+				declared := w.Clocks()[0]
+				step(ctx, w, d1, d2, d3)
+				// d1 and d3 each pause once a cycle, at frames apart, so their last
+				// samples end at other alignments and they move apart.
+				cycle := func(moving cesium.ChannelKey) cesium.Frame {
+					GinkgoHelper()
+					step(ctx, w, d2)
+					mustCommit(ctx, w)
+					return step(ctx, w, moving, d2)
+				}
+				for range 62 {
+					cycle(d1)
+					cycle(d3)
+				}
+				cycle(d3)
+				step(ctx, w, d2)
+				mustCommit(ctx, w)
+				// The frame is the 64th pause of d3 and the 63rd of d1, so only d3
+				// moves.
+				fr := step(ctx, w, d1, d2, d3)
+				Expect(clockOf(fr, d1)).To(Equal(declared))
+				Expect(clockOf(fr, d3)).To(Equal(firstLeased + 1))
+				fr = cycle(d1)
+				Expect(clockOf(fr, d1)).To(Equal(firstLeased + 2))
+				Expect(clockOf(fr, d2)).To(Equal(declared))
+				Expect(lease.count()).To(Equal(3))
+				Expect(handled.list()).To(BeEmpty())
+				mustCommit(ctx, w)
+				Expect(w.Close(ctx)).To(Succeed())
+				Expect(all(ctx, d1)).To(HaveLen(1 + 64))
+			})
+
+			It("Should count the pause of a frame whose plan waits for a sync of the "+
+				"stamps that a group with a source moves from", func(ctx SpecContext) {
+				// d4, the source, has samples at 6 and 7 on idx, at 12 and 13 on a
+				// picked clock, and at 10 and 11 on idx that source keeps not durable.
+				stamps := func(
+					clock cesium.ChannelKey,
+					s ...telem.TimeStamp,
+				) cesium.Frame {
+					v := make([]int64, len(s))
+					for i, x := range s {
+						v[i] = int64(x)
+					}
+					return telem.MultiFrame(
+						[]cesium.ChannelKey{clock, d4},
+						[]telem.Series{
+							telem.NewSeriesSecondsTSV(s...),
+							telem.NewSeriesV(v...),
+						},
+					)
+				}
+				write := func(
+					cfg cesium.WriterConfig,
+					s ...telem.TimeStamp,
+				) *cesium.Writer {
+					GinkgoHelper()
+					cfg.Types, cfg.Start = chTypes, s[0]*telem.SecondTS
+					w := MustSucceed(db.OpenWriter(ctx, cfg))
+					MustSucceed2(w.Write(ctx, stamps(w.Clocks()[0], s...), nil))
+					mustCommit(ctx, w)
+					return w
+				}
+				onIdx := []cesium.Group{{Index: idx, Keys: keys(idx, d4)}}
+				Expect(write(cesium.WriterConfig{Groups: onIdx}, 6, 7).Close(ctx)).
+					To(Succeed())
+				picked := write(
+					cesium.WriterConfig{Groups: []cesium.Group{{Keys: keys(d4)}}},
+					12, 13,
+				)
+				Expect(picked.Clocks()[0]).ToNot(Equal(idx))
+				Expect(picked.Close(ctx)).To(Succeed())
+				source := write(
+					cesium.WriterConfig{Groups: onIdx, Bounded: true},
+					10,
+					11,
+				)
+				var syncs atomic.Int32
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types: chTypes,
+					Groups: []cesium.Group{
+						{Keys: keys(d1, d2), Adaptive: true},
+						{
+							TimeOf: d4,
+							Keys:   keys(d5),
+							SyncClock: func(ctx context.Context) error {
+								syncs.Add(1)
+								return source.SyncClock(ctx, idx)
+							},
+						},
+					},
+					Start: next * telem.SecondTS,
+				}))
+				declared := w.Clocks()[0]
+				step(ctx, w, d1, d2, d5)
+				step(ctx, w, d1, d2, d5)
+				pause(ctx, w, 62, keys(d1), d2)
+				step(ctx, w, d2)
+				mustCommit(ctx, w)
+				// The frame is the 63rd pause of d1. Its sample of d5 moves to the
+				// picked clock, so the plan waits for source to sync the stamps of d5
+				// on idx, and the Write checks the frame again.
+				fr := step(ctx, w, d1, d2, d5)
+				Expect(syncs.Load()).To(BeEquivalentTo(1))
+				Expect(clockOf(fr, d1)).To(Equal(declared))
+				fr = pause(ctx, w, 1, keys(d1), d2)
+				Expect(clockOf(fr, d1)).ToNot(BeElementOf(declared, idx))
+				Expect(clockOf(fr, d2)).To(Equal(declared))
+				Expect(handled.list()).To(BeEmpty())
+				Expect(w.Close(ctx)).To(Succeed())
+				Expect(source.Close(ctx)).To(Succeed())
+				Expect(all(ctx, d5)).To(Equal([]int64{10, 11, 137}))
+			})
+
 			It("Should count only the pauses in the open segment of a key", func(
 				ctx SpecContext,
 			) {

@@ -45,6 +45,9 @@ type Writer struct {
 	// err is the error that broke the writer.
 	err    error
 	closed bool
+	// writes counts the Writes on the pointer log layout. A pause marks the Write that
+	// found it, since a Write can check a frame more than once.
+	writes int
 	// excluded holds the keys that a Write leaves out, kept between calls so that a
 	// write that skips allocates nothing.
 	excluded []ChannelKey
@@ -338,6 +341,7 @@ func (w *Writer) writeGroups(
 	fr Frame,
 	skip func(ChannelKey) bool,
 ) (Frame, bool, error) {
+	w.writes++
 	fr, cut := w.adaptFrame(fr, skip)
 	// A plan that waits releases the lock, and a handoff can then take a key of the
 	// frame, so the checks start again. The next plan waits again only for a sync that
