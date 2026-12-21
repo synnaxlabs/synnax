@@ -222,8 +222,8 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 			cesium.WithPointerLog(),
 		),
 	)
-	DescribeTable("Should keep the committed samples of the index of a deleted channel "+
-		"after a crash before its writer closes", func(
+	DescribeTable("Should keep the committed samples of the index of a deleted "+
+		"channel after a crash before its writer closes", func(
 		ctx SpecContext,
 		opts ...cesium.Option,
 	) {
