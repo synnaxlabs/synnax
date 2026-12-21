@@ -305,39 +305,74 @@ var _ = Describe("Data type changes", func() {
 			write(ctx, after, seconds[before.Len():]...)
 		}
 
+		// readTimed reads the data channel and its stamps over bounds in one call.
+		readTimed := func(
+			ctx context.Context,
+			bounds telem.TimeRange,
+			limit uint32,
+			backward bool,
+		) (got, stamps []telem.Series) {
+			GinkgoHelper()
+			i := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+				Bounds:    bounds,
+				Channels:  []cesium.ChannelKey{data},
+				Timed:     []cesium.ChannelKey{data},
+				Reduction: limitTo(limit, telem.AggregationMinMax),
+			}))
+			if backward {
+				Expect(i.SeekLast(ctx)).To(BeTrue())
+				Expect(i.Prev(ctx, telem.TimeSpanMax)).To(BeTrue())
+			} else {
+				Expect(i.SeekFirst(ctx)).To(BeTrue())
+				Expect(i.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
+			}
+			got = i.Value().Get(data).Series
+			Expect(typesOf(got)).To(
+				Equal([]telem.DataType{telem.Float32T, telem.Float64T}),
+			)
+			return got, i.Value().Get(idx).Series
+		}
+
 		DescribeTable("Should give each series of a timed read its own stamps",
+			func(ctx SpecContext, backward bool) {
+				writeAcross(
+					ctx,
+					telem.NewSeriesV[float32](1, 2, 3, 4, 5, 6),
+					telem.NewSeriesV(7.0, 8, 9, 10, 11, 12),
+				)
+				// Three groups of 4 samples. The change is inside the second.
+				got, stamps := readTimed(ctx, (10 * s).Range(22*s), 6, backward)
+				Expect(stamps).To(HaveLen(2))
+				want := []telem.Series{
+					telem.NewSeriesSecondsTSV(10, 13, 14, 17),
+					telem.NewSeriesSecondsTSV(14, 17, 18, 21),
+				}
+				for j := range got {
+					Expect(stamps[j].AlignmentBounds()).
+						To(Equal(got[j].AlignmentBounds()))
+					Expect(stamps[j].Data).To(Equal(want[j].Data))
+				}
+			},
+			Entry("forward", false),
+			Entry("backward", true),
+		)
+
+		DescribeTable("Should hold the stamps once when one group covers both series",
 			func(ctx SpecContext, bounds telem.TimeRange, backward bool) {
 				writeAcross(
 					ctx,
 					telem.NewSeriesV[float32](1, 2, 3, 4),
 					telem.NewSeriesV(5.0, 6, 7, 8),
 				)
-				i := MustOpen(db.OpenIterator(cesium.IteratorConfig{
-					Bounds:    bounds,
-					Channels:  []cesium.ChannelKey{data},
-					Timed:     []cesium.ChannelKey{data},
-					Reduction: limitTo(1, telem.AggregationMinMax),
-				}))
-				if backward {
-					Expect(i.SeekLast(ctx)).To(BeTrue())
-					Expect(i.Prev(ctx, telem.TimeSpanMax)).To(BeTrue())
-				} else {
-					Expect(i.SeekFirst(ctx)).To(BeTrue())
-					Expect(i.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
+				got, stamps := readTimed(ctx, bounds, 1, backward)
+				Expect(stamps).To(HaveLen(1))
+				for _, sr := range got {
+					Expect(stamps[0].AlignmentBounds()).To(Equal(sr.AlignmentBounds()))
 				}
-				got, stamps := i.Value().Get(data).Series, i.Value().Get(idx).Series
-				Expect(typesOf(got)).To(
-					Equal([]telem.DataType{telem.Float32T, telem.Float64T}),
-				)
-				Expect(stamps).To(HaveLen(2))
-				for j := range got {
-					Expect(stamps[j].AlignmentBounds()).
-						To(Equal(got[j].AlignmentBounds()))
-					Expect(stamps[j].Data).To(Equal(telem.NewSeriesV(
-						bounds.Start,
-						bounds.End-s,
-					).Data))
-				}
+				Expect(stamps[0].Data).To(Equal(telem.NewSeriesV(
+					bounds.Start,
+					bounds.End-s,
+				).Data))
 			},
 			Entry("forward, over the whole group", (10*s).Range(18*s), false),
 			Entry("backward, over the whole group", (10*s).Range(18*s), true),
