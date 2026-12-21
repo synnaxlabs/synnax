@@ -197,70 +197,82 @@ AnalogInputPorts struct {
         @doc value     """
             is the channel that holds the built-in temperature of the device.
         """
+        @pb number     2
         @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
     channels    map<uint16, channel.Key> = {} {
         @doc value     "maps a port number to the channel that holds its samples."
+        @pb number     3
         @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
 
-    @doc value  "holds the channels that a device reads analog input into."
+    @doc value   "holds the channels that a device reads analog input into."
     @go marshal
+    @pb reserved 1
 }
 
 AnalogOutputChannels struct {
     command channel.Key? {
         @doc value     "is the channel that commands the port."
+        @pb number     2
         @ref direction read
         @ref kind      use
         @ref on_delete restrict
     }
     state   channel.Key? {
         @doc value     "is the channel that holds the state of the port."
+        @pb number     3
         @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
 
-    @doc value  "holds the channels of one analog output port."
+    @doc value   "holds the channels of one analog output port."
     @go marshal
+    @pb reserved 1
 }
 
 CounterInputChannels struct {
     channel channel.Key? {
         @doc value     "is the channel that holds the samples of the counter."
+        @pb number     2
         @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
 
-    @doc value  "holds the channels of one counter input."
+    @doc value   "holds the channels of one counter input."
     @go marshal
+    @pb reserved 1
 }
 
 DigitalInputChannels struct {
     lines map<uint8, channel.Key> = {} {
         @doc value     "maps a line number to the channel that holds its samples."
+        @pb number     2
         @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
 
-    @doc value  "holds the channels of one digital input port."
+    @doc value   "holds the channels of one digital input port."
     @go marshal
+    @pb reserved 1
 }
 
 DigitalOutputChannels struct {
     lines map<uint8, channel.CommandStatePair> = {} {
         @doc value "maps a line number to the channels that write to it."
+        @pb number 2
     }
 
-    @doc value  "holds the channels of one digital output port."
+    @doc value   "holds the channels of one digital output port."
     @go marshal
+    @pb reserved 1
 }
 
 StatusDetails struct {

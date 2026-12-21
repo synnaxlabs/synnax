@@ -1008,9 +1008,9 @@ func (x *Where) GetGrouped() bool {
 type AnalogInputPorts struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// temperature is the channel that holds the built-in temperature of the device.
-	Temperature *uint32 `protobuf:"varint,1,opt,name=temperature,proto3,oneof" json:"temperature,omitempty"`
+	Temperature *uint32 `protobuf:"varint,2,opt,name=temperature,proto3,oneof" json:"temperature,omitempty"`
 	// channels maps a port number to the channel that holds its samples.
-	Channels      map[uint32]uint32 `protobuf:"bytes,2,rep,name=channels,proto3" json:"channels,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	Channels      map[uint32]uint32 `protobuf:"bytes,3,rep,name=channels,proto3" json:"channels,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1063,9 +1063,9 @@ func (x *AnalogInputPorts) GetChannels() map[uint32]uint32 {
 type AnalogOutputChannels struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// command is the channel that commands the port.
-	Command *uint32 `protobuf:"varint,1,opt,name=command,proto3,oneof" json:"command,omitempty"`
+	Command *uint32 `protobuf:"varint,2,opt,name=command,proto3,oneof" json:"command,omitempty"`
 	// state is the channel that holds the state of the port.
-	State         *uint32 `protobuf:"varint,2,opt,name=state,proto3,oneof" json:"state,omitempty"`
+	State         *uint32 `protobuf:"varint,3,opt,name=state,proto3,oneof" json:"state,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1118,7 +1118,7 @@ func (x *AnalogOutputChannels) GetState() uint32 {
 type CounterInputChannels struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// channel is the channel that holds the samples of the counter.
-	Channel       *uint32 `protobuf:"varint,1,opt,name=channel,proto3,oneof" json:"channel,omitempty"`
+	Channel       *uint32 `protobuf:"varint,2,opt,name=channel,proto3,oneof" json:"channel,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1164,7 +1164,7 @@ func (x *CounterInputChannels) GetChannel() uint32 {
 type DigitalInputChannels struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// lines maps a line number to the channel that holds its samples.
-	Lines         map[uint32]uint32 `protobuf:"bytes,1,rep,name=lines,proto3" json:"lines,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	Lines         map[uint32]uint32 `protobuf:"bytes,2,rep,name=lines,proto3" json:"lines,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1210,7 +1210,7 @@ func (x *DigitalInputChannels) GetLines() map[uint32]uint32 {
 type DigitalOutputChannels struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// lines maps a line number to the channels that write to it.
-	Lines         map[uint32]*pb2.CommandStatePair `protobuf:"bytes,1,rep,name=lines,proto3" json:"lines,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Lines         map[uint32]*pb2.CommandStatePair `protobuf:"bytes,2,rep,name=lines,proto3" json:"lines,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2055,36 +2055,36 @@ const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"\b_chassisB\t\n" +
 	"\a_nestedB\n" +
 	"\n" +
-	"\b_grouped\"\xd8\x01\n" +
+	"\b_grouped\"\xde\x01\n" +
 	"\x10AnalogInputPorts\x12%\n" +
-	"\vtemperature\x18\x01 \x01(\rH\x00R\vtemperature\x88\x01\x01\x12P\n" +
-	"\bchannels\x18\x02 \x03(\v24.service.ni_device.pb.AnalogInputPorts.ChannelsEntryR\bchannels\x1a;\n" +
+	"\vtemperature\x18\x02 \x01(\rH\x00R\vtemperature\x88\x01\x01\x12P\n" +
+	"\bchannels\x18\x03 \x03(\v24.service.ni_device.pb.AnalogInputPorts.ChannelsEntryR\bchannels\x1a;\n" +
 	"\rChannelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\rR\x05value:\x028\x01B\x0e\n" +
-	"\f_temperature\"f\n" +
+	"\f_temperatureJ\x04\b\x01\x10\x02\"l\n" +
 	"\x14AnalogOutputChannels\x12\x1d\n" +
-	"\acommand\x18\x01 \x01(\rH\x00R\acommand\x88\x01\x01\x12\x19\n" +
-	"\x05state\x18\x02 \x01(\rH\x01R\x05state\x88\x01\x01B\n" +
+	"\acommand\x18\x02 \x01(\rH\x00R\acommand\x88\x01\x01\x12\x19\n" +
+	"\x05state\x18\x03 \x01(\rH\x01R\x05state\x88\x01\x01B\n" +
 	"\n" +
 	"\b_commandB\b\n" +
-	"\x06_state\"A\n" +
+	"\x06_stateJ\x04\b\x01\x10\x02\"G\n" +
 	"\x14CounterInputChannels\x12\x1d\n" +
-	"\achannel\x18\x01 \x01(\rH\x00R\achannel\x88\x01\x01B\n" +
+	"\achannel\x18\x02 \x01(\rH\x00R\achannel\x88\x01\x01B\n" +
 	"\n" +
-	"\b_channel\"\x9d\x01\n" +
+	"\b_channelJ\x04\b\x01\x10\x02\"\xa3\x01\n" +
 	"\x14DigitalInputChannels\x12K\n" +
-	"\x05lines\x18\x01 \x03(\v25.service.ni_device.pb.DigitalInputChannels.LinesEntryR\x05lines\x1a8\n" +
+	"\x05lines\x18\x02 \x03(\v25.service.ni_device.pb.DigitalInputChannels.LinesEntryR\x05lines\x1a8\n" +
 	"\n" +
 	"LinesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\rR\x05value:\x028\x01\"\xc5\x01\n" +
+	"\x05value\x18\x02 \x01(\rR\x05value:\x028\x01J\x04\b\x01\x10\x02\"\xcb\x01\n" +
 	"\x15DigitalOutputChannels\x12L\n" +
-	"\x05lines\x18\x01 \x03(\v26.service.ni_device.pb.DigitalOutputChannels.LinesEntryR\x05lines\x1a^\n" +
+	"\x05lines\x18\x02 \x03(\v26.service.ni_device.pb.DigitalOutputChannels.LinesEntryR\x05lines\x1a^\n" +
 	"\n" +
 	"LinesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12:\n" +
-	"\x05value\x18\x02 \x01(\v2$.service.channel.pb.CommandStatePairR\x05value:\x028\x01\"Y\n" +
+	"\x05value\x18\x02 \x01(\v2$.service.channel.pb.CommandStatePairR\x05value:\x028\x01J\x04\b\x01\x10\x02\"Y\n" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
 	"\x06device\x18\x02 \x01(\tR\x06device\x12\x1c\n" +
