@@ -61,9 +61,10 @@ var _ = Describe("Check: the bounds of a seek and the move after it", func() {
 			seek(iter, ctx, ts)
 			move(iter, ctx, telem.Second)
 			Expect(iter.Error()).To(Succeed())
-			stamps := []telem.TimeStamp{}
-			for _, series := range iter.Value().Get(key).Series {
-				stamps = append(stamps, series.Unmarshal[telem.TimeStamp]()...)
+			series := iter.Value().Get(key).Series
+			stamps := make([]telem.TimeStamp, 0, len(series))
+			for _, held := range series {
+				stamps = append(stamps, held.Unmarshal[telem.TimeStamp]()...)
 			}
 			Expect(stamps).To(Equal(read))
 		},
