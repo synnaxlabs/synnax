@@ -517,7 +517,6 @@ var _ = Describe("References", Ordered, func() {
 					Serial:     470010001,
 					Connection: labjack.ConnectionWifi,
 					Identifier: "lj",
-					ReadIndex:  &b.idx,
 					Model:      labjack.ModelT7,
 					Ports: labjack.Ports{Variant: labjack.T7Ports{
 						AnalogInput: map[labjack.T7AnalogInputPort]channel.Key{
@@ -530,7 +529,7 @@ var _ = Describe("References", Ordered, func() {
 					Entry(&d).
 					Exec(ctx, tx)
 				return gorp.FormatKey(d.Key), err
-			}, true, true),
+			}, false, true),
 			Entry("Modbus server", func(
 				ctx SpecContext,
 				tx gorp.Tx,

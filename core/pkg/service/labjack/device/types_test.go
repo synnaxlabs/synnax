@@ -23,15 +23,13 @@ import (
 
 var _ = Describe("Device", func() {
 	valid := device.Device{
-		Key:             uuid.New(),
-		Rack:            1,
-		Name:            "T7",
-		Serial:          470010001,
-		Connection:      device.ConnectionWifi,
-		Identifier:      "lj",
-		ReadIndex:       new(channel.Key(1)),
-		WriteStateIndex: new(channel.Key(2)),
-		Model:           device.ModelT7,
+		Key:        uuid.New(),
+		Rack:       1,
+		Name:       "T7",
+		Serial:     470010001,
+		Connection: device.ConnectionWifi,
+		Identifier: "lj",
+		Model:      device.ModelT7,
 		Ports: device.Ports{Variant: device.T7Ports{
 			Mux80Attached: true,
 			AnalogInput: map[device.T7AnalogInputPort]channel.Key{

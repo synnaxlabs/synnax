@@ -27,18 +27,6 @@ func (d Device) EncodeOrc(w *orc.Writer) error {
 	w.Uint32(uint32(d.Serial))
 	w.String(string(d.Connection))
 	w.String(d.Identifier)
-	if d.ReadIndex != nil {
-		w.Bool(true)
-		w.Uint32(uint32(*d.ReadIndex))
-	} else {
-		w.Bool(false)
-	}
-	if d.WriteStateIndex != nil {
-		w.Bool(true)
-		w.Uint32(uint32(*d.WriteStateIndex))
-	} else {
-		w.Bool(false)
-	}
 	w.String(string(d.Model))
 	if err := d.Ports.EncodeOrc(w); err != nil {
 		return err
@@ -80,40 +68,6 @@ func (d *Device) DecodeOrc(r *orc.Reader) error {
 	}
 	if d.Identifier, err = r.String(); err != nil {
 		return err
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv channel.Key
-			{
-				rawV, err := r.Uint32()
-				if err != nil {
-					return err
-				}
-				hv = channel.Key(rawV)
-			}
-			d.ReadIndex = &hv
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv channel.Key
-			{
-				rawV, err := r.Uint32()
-				if err != nil {
-					return err
-				}
-				hv = channel.Key(rawV)
-			}
-			d.WriteStateIndex = &hv
-		}
 	}
 	{
 		rawV, err := r.String()
