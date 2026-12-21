@@ -63,11 +63,11 @@ var _ = Describe("Check: a data type that changes and changes back", func() {
 		}))
 		var got []telem.Series
 		if back {
-			for ok := i.SeekLast(ctx); ok && i.Prev(ctx, 5*telem.Second); {
+			for ok := i.SeekLast(ctx); ok && i.Prev(ctx, telem.Minute); {
 				got = slices.Concat(i.Value().Get(data).Series, got)
 			}
 		} else {
-			for ok := i.SeekFirst(ctx); ok && i.Next(ctx, 5*telem.Second); {
+			for ok := i.SeekFirst(ctx); ok && i.Next(ctx, telem.Minute); {
 				got = append(got, i.Value().Get(data).Series...)
 			}
 		}
