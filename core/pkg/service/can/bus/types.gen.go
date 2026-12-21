@@ -23,8 +23,12 @@ type Key = versions.Key
 // Backend is the driver library that the Driver opens a CAN adapter through.
 type Backend = versions.Backend
 
-// BackendSocketcan reaches the bus through a Linux SocketCAN network interface.
-const BackendSocketcan Backend = versions.BackendSocketcan
+const (
+	// BackendSocketcan reaches the bus through a Linux SocketCAN network interface.
+	BackendSocketcan Backend = versions.BackendSocketcan
+	// BackendKvaser reaches the bus through Kvaser's CANlib library on Windows.
+	BackendKvaser Backend = versions.BackendKvaser
+)
 
 // FD configures the CAN FD data phase of a bus.
 type FD = versions.FD
@@ -53,6 +57,9 @@ type AdapterVariant = versions.AdapterVariant
 
 // SocketcanAdapter reaches the bus through a Linux SocketCAN network interface.
 type SocketcanAdapter = versions.SocketcanAdapter
+
+// KvaserAdapter reaches the bus through Kvaser's CANlib library on Windows.
+type KvaserAdapter = versions.KvaserAdapter
 
 // State is the state of a bus, as the Driver that opens it sees it.
 type State = versions.State

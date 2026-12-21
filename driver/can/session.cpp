@@ -25,9 +25,9 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/can/adapter.h"
 #include "driver/can/frame.h"
 #include "driver/can/joiner.h"
-#include "driver/can/link.h"
 #include "driver/can/port.h"
 #include "driver/can/session.h"
 #include "driver/can/status.h"
@@ -185,7 +185,7 @@ void Session::reopen() {
     }
     auto [p, err] = this->cfg.backend->open(this->bus);
     if (err) {
-        this->failed(err);
+        this->fail(err);
         return;
     }
     std::vector<Selector> selectors;
@@ -196,7 +196,7 @@ void Session::reopen() {
     }
     if (const auto set_err = p->set_filters(port_filters(selectors))) {
         p->close();
-        this->failed(set_err);
+        this->fail(set_err);
         return;
     }
     this->state.reset();
@@ -338,6 +338,7 @@ void Session::observe(const Batch &batch) {
         details.tx_errors = errors->tx;
         details.rx_errors = errors->rx;
     }
+    details.bus_load = health.bus_load;
     details.error_frames += batch.error_frames;
     details.dropped += batch.dropped;
     details.overruns += batch.overruns;
@@ -362,17 +363,14 @@ void Session::describe(synnax::can::bus::Status next) {
 }
 
 void Session::fail(const x::errors::Error &err) {
-    // A send that finds no port must find err.
-    std::lock_guard lock(this->send_mu);
-    this->port->close();
-    this->port = nullptr;
-    this->failed(err);
-}
-
-void Session::failed(const x::errors::Error &err) {
-    this->next_open = this->cfg.now() + this->backoff.chrono();
-    this->backoff = std::min(this->backoff * 2, this->cfg.max_backoff);
     {
+        // A send that finds no port must find err.
+        std::lock_guard send_lock(this->send_mu);
+        if (this->port != nullptr) this->port->close();
+        this->port = nullptr;
+        // Set before the readers learn of err, so that the wait starts at the failure.
+        this->next_open = this->cfg.now() + this->backoff.chrono();
+        this->backoff = std::min(this->backoff * 2, this->cfg.max_backoff);
         std::lock_guard lock(this->mu);
         this->err = err;
         this->open = false;
@@ -423,7 +421,7 @@ Sessions::acquire(const synnax::can::bus::Bus &bus, const Report &report) {
                 ),
             };
         if (session == nullptr) {
-            const auto &name = interface_name(bus);
+            const auto name = describe(bus.adapter);
             auto [claim, holder] = bus::Holders::take(
                 this->interfaces,
                 name,

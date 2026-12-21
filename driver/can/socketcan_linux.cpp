@@ -51,6 +51,7 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/can/adapter.h"
 #include "driver/can/error_frame.h"
 #include "driver/can/frame.h"
 #include "driver/can/link.h"
@@ -514,13 +515,7 @@ public:
                 deadline - std::chrono::steady_clock::now()
             );
             if (left <= std::chrono::nanoseconds::zero())
-                return x::errors::Error(
-                    transport::UNREACHABLE_ERROR,
-                    interface_name(this->props) +
-                        " cannot queue more frames. Check that another node on the "
-                        "bus acknowledges frames, and that its bitrate matches the "
-                        "bus."
-                );
+                return queue_full(interface_name(this->props));
             if (code == ENOBUFS) {
                 std::this_thread::sleep_for(
                     std::min<std::chrono::nanoseconds>(
@@ -905,6 +900,8 @@ std::pair<Link, x::errors::Error> Backend::prepare(const synnax::can::bus::Bus &
 
 std::pair<std::unique_ptr<Port>, x::errors::Error>
 Backend::open(const synnax::can::bus::Bus &props) {
+    if (!std::holds_alternative<synnax::can::bus::SocketcanAdapter>(props.adapter))
+        return {nullptr, wrong_backend(props, "SocketCAN interfaces")};
     const auto &port = interface_name(props);
     const auto [l, link_err] = this->prepare(props);
     if (link_err) return {nullptr, link_err};

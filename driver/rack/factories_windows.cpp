@@ -7,12 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include "driver/can/can.h"
+#include "driver/can/canlib/canlib.h"
 #include "driver/ni/ni.h"
 #include "driver/rack/factories.h"
 
 namespace driver::rack {
 std::vector<std::string> platform_integrations() {
-    return {ni::INTEGRATION_NAME};
+    return {ni::INTEGRATION_NAME, can::INTEGRATION_NAME};
 }
 
 void configure_ni(
@@ -30,5 +32,9 @@ void configure_ni(
     );
 }
 
-void configure_can(const Config &, FactoryList &) {}
+void configure_can(const Config &config, FactoryList &factories) {
+    configure_integration(config, factories, can::INTEGRATION_NAME, [] {
+        return can::create_factory(std::make_shared<can::canlib::Backend>());
+    });
+}
 }

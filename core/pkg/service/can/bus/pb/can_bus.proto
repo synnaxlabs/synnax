@@ -33,6 +33,7 @@ enum State {
 enum Backend {
   BACKEND_UNSPECIFIED = 0;
   BACKEND_SOCKETCAN = 1;
+  BACKEND_KVASER = 2;
 }
 
 // FD configures the CAN FD data phase of a bus.
@@ -65,11 +66,15 @@ message StatusDetails {
   // controller is not an error frame.
   uint64 error_frames = 7;
   // dropped is the number of frames that the host lost since the first task on the bus
-  // started.
+  // started. An adapter that reports a loss with no count adds 1.
   uint64 dropped = 8;
   // overruns is the number of frames that the adapter lost since the first task on the
   // bus started. An adapter that reports a loss with no count adds 1.
   uint64 overruns = 9;
+  // bus_load is the part of the bus time that frames use, in percent, as the adapter
+  // last measured it. It is unset while the adapter is closed, and when the adapter
+  // does not report it.
+  optional uint32 bus_load = 10;
 }
 
 // Bus is a CAN bus that a rack's Driver reaches through a CAN adapter.
@@ -140,10 +145,22 @@ message AdapterSocketcanPayload {
   // interface is the name of the network interface that the Driver opens, such as can0.
   string interface = 1;
 }
+message AdapterKvaserPayload {
+  // ean is the product number of the adapter, as its label shows it, such as
+  // 73-30130-01424-4.
+  string ean = 1;
+  // serial is the serial number of the adapter. 0 when the adapter has none, as a
+  // virtual adapter. At most 2^53 - 1, so that TypeScript reads it exactly.
+  uint64 serial = 2;
+  // interface is the number of the CAN interface on the adapter. The first interface is
+  // 0.
+  uint32 interface = 3;
+}
 
 // Adapter is the CAN adapter that the Driver opens to reach a bus.
 message Adapter {
   oneof variant {
     AdapterSocketcanPayload socketcan = 1;
+    AdapterKvaserPayload kvaser = 2;
   }
 }

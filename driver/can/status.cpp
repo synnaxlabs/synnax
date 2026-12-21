@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <cstdlib>
 #include <optional>
 #include <string>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include "client/cpp/can/bus/bus.h"
@@ -19,21 +19,13 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
 
-#include "driver/can/link.h"
+#include "driver/can/adapter.h"
 #include "driver/can/port.h"
 #include "driver/can/status.h"
 #include "driver/transport/errors.h"
 
 namespace driver::can {
 namespace {
-/// @returns the name that the user gives the adapter of a bus that opens iface.
-std::string name_of(const Interface &iface) {
-    return std::visit(
-        [](const synnax::can::bus::SocketcanAdapter &a) { return a.interface; },
-        iface.adapter
-    );
-}
-
 /// @returns the sentence that names the interfaces of found, the result of a list of
 /// the backend.
 std::string
@@ -46,7 +38,7 @@ found_text(const std::pair<std::vector<Interface>, x::errors::Error> &found) {
     std::string names;
     for (const auto &iface: interfaces) {
         if (!names.empty()) names += ", ";
-        names += name_of(iface);
+        names += describe(iface.adapter);
         if (iface.product.has_value()) names += " (" + *iface.product + ")";
     }
     return "The Driver found these CAN interfaces: " + names + ".";
@@ -64,8 +56,8 @@ synnax::can::bus::Status status_of(const synnax::can::bus::Bus &bus) {
 /// @returns the description of a bus with no errors.
 std::string
 connected(const synnax::can::bus::Bus &bus, const std::optional<TimeSource> source) {
-    std::string text = "The Driver reaches the bus through the SocketCAN interface " +
-                       interface_name(bus) + ".";
+    std::string text = "The Driver reaches the bus through interface " +
+                       describe(bus.adapter) + ".";
     if (source == TimeSource::ADAPTER)
         text += " Frame times come from the clock of the adapter.";
     else if (source == TimeSource::HOST)
@@ -85,13 +77,22 @@ bool same_counts(const synnax::can::bus::Status &a, const synnax::can::bus::Stat
            x.error_frames == y.error_frames && x.dropped == y.dropped &&
            x.overruns == y.overruns;
 }
+
+/// @returns true when the bus load of b is close to the one of a, so a status that
+/// changes nothing else is not worth a report.
+bool same_load(const synnax::can::bus::Status &a, const synnax::can::bus::Status &b) {
+    const auto &x = a.details.bus_load;
+    const auto &y = b.details.bus_load;
+    if (!x.has_value() || !y.has_value()) return x == y;
+    return std::abs(*x - *y) < LOAD_STEP;
+}
 }
 
 x::errors::Error
 bus_off(const synnax::can::bus::Bus &bus, const x::errors::Error &restart) {
     return x::errors::Error(
         transport::UNREACHABLE_ERROR,
-        interface_name(bus) +
+        describe(bus.adapter) +
             " is bus-off after too many errors on the bus. Check the wiring, the "
             "termination, and the bitrate, and that another node acknowledges frames. " +
             (restart ? restart.data()
@@ -171,7 +172,7 @@ Reporter::Reporter(Report report, transport::Clock now):
 void Reporter::update(const synnax::can::bus::Status &status) {
     const auto at = this->now();
     if (this->last.has_value() && same_text(*this->last, status) &&
-        (same_counts(*this->last, status) ||
+        ((same_counts(*this->last, status) && same_load(*this->last, status)) ||
          at - this->reported < COUNTS_PERIOD.chrono()))
         return;
     this->last = status;

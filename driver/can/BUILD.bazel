@@ -47,6 +47,31 @@ cc_test(
 )
 
 cc_library(
+    name = "adapter",
+    srcs = ["adapter.cpp"],
+    hdrs = ["adapter.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//client/cpp/can/bus",
+        "//driver/transport",
+        "//x/cpp/errors",
+    ],
+)
+
+cc_test(
+    name = "adapter_test",
+    size = "small",
+    srcs = ["adapter_test.cpp"],
+    deps = [
+        ":adapter",
+        "//client/cpp/can/bus",
+        "//driver/transport",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "port",
     hdrs = ["port.h"],
     visibility = ["//visibility:public"],
@@ -107,7 +132,7 @@ cc_library(
     hdrs = ["status.h"],
     visibility = ["//visibility:public"],
     deps = [
-        ":link",
+        ":adapter",
         ":port",
         "//client/cpp/can/bus",
         "//client/cpp/status",
@@ -168,10 +193,10 @@ cc_library(
     hdrs = ["session.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":adapter",
         ":clock",
         ":frame",
         ":joiner",
-        ":link",
         ":port",
         ":status",
         "//client/cpp/can/bus",
@@ -244,6 +269,7 @@ cc_library(
     target_compatible_with = ["@platforms//os:linux"],
     visibility = ["//visibility:public"],
     deps = [
+        ":adapter",
         ":error_frame",
         ":frame",
         ":link",
@@ -263,6 +289,7 @@ cc_test(
     srcs = ["socketcan_test.cpp"],
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
+        ":contract",
         ":error_frame",
         ":frame",
         ":joiner",
@@ -325,6 +352,25 @@ cc_library(
         "//x/cpp/errors",
         "//x/cpp/json",
         "//x/cpp/telem",
+    ],
+)
+
+cc_library(
+    name = "contract",
+    testonly = True,
+    hdrs = ["contract.h"],
+    visibility = ["//driver/can:__subpackages__"],
+    deps = [
+        ":adapter",
+        ":frame",
+        ":port",
+        ":testutil",
+        "//client/cpp/can/bus",
+        "//client/cpp/icd",
+        "//driver/transport",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "@googletest//:gtest",
     ],
 )
 

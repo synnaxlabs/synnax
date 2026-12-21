@@ -178,6 +178,7 @@ private:
         std::size_t restarts = 0;
         Health health;
         std::function<void()> on_close;
+        std::function<void()> on_list;
         /// @brief err fails each open while it is set.
         x::errors::Error err;
         /// @brief restart_err fails each restart while it is set.
@@ -296,6 +297,12 @@ public:
         this->state->on_close = std::move(fn);
     }
 
+    /// @brief calls fn at each later list, before the list returns.
+    void on_list(std::function<void()> fn) const {
+        const std::lock_guard lock(this->state->mu);
+        this->state->on_list = std::move(fn);
+    }
+
     /// @returns the number of restarts, failed ones included.
     [[nodiscard]] std::size_t restarts() const {
         const std::lock_guard lock(this->state->mu);
@@ -340,6 +347,12 @@ public:
     }
 
     std::pair<std::vector<Interface>, x::errors::Error> list() override {
+        std::function<void()> on_list;
+        {
+            const std::lock_guard lock(this->state->mu);
+            on_list = this->state->on_list;
+        }
+        if (on_list) on_list();
         const std::lock_guard lock(this->state->mu);
         if (this->state->list_err) return {{}, this->state->list_err};
         return {this->state->interfaces, x::errors::NIL};

@@ -28,11 +28,27 @@ class TestBusClient:
         assert bus.fd is None
         assert bus.listen_only is False
 
+    def test_kvaser_adapter(self) -> None:
+        """Should read and write a bus on a Kvaser adapter."""
+        adapter = can.bus.KvaserAdapter(
+            ean="73-30130-01424-4", serial=21728, interface=1
+        )
+        bus = can.bus.Bus(rack=1, name="Engine bus", adapter=adapter)
+        assert can.bus.Bus.model_validate(bus.model_dump()).adapter == adapter
+
     @pytest.mark.parametrize(
         "change",
         [
             {"adapter": {"backend": "socketcan", "interface": ""}},
             {"adapter": {"backend": "pcan", "interface": "can0"}},
+            {
+                "adapter": {
+                    "backend": "kvaser",
+                    "ean": "7330130014244",
+                    "serial": 21728,
+                    "interface": 0,
+                }
+            },
             {"adapter": None},
             {"bitrate": 0},
         ],
@@ -55,6 +71,7 @@ class TestBusClient:
         assert details.state == "closed"
         assert details.connected is False
         assert (details.tx_errors, details.rx_errors) == (None, None)
+        assert details.bus_load is None
         assert (details.error_frames, details.dropped, details.overruns) == (0, 0, 0)
 
     def test_dispatch(self, client: sy.Synnax, rack: sy.Rack) -> None:

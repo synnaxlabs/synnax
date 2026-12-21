@@ -44,6 +44,7 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/can/contract.h"
 #include "driver/can/error_frame.h"
 #include "driver/can/frame.h"
 #include "driver/can/joiner.h"
@@ -58,10 +59,7 @@ namespace driver::can::socketcan {
 namespace {
 /// @brief VCAN is the virtual interface that the specs send and read frames on.
 const std::string VCAN = "vcan0";
-/// @brief TIMEOUT is the longest a spec waits for a frame.
-const auto TIMEOUT = x::telem::SECOND;
-/// @brief QUIET is how long a spec waits to show that no frame arrives.
-const auto QUIET = 100 * x::telem::MILLISECOND;
+const auto TIMEOUT = contract::TIMEOUT;
 
 /// @returns a classic CAN bus on port.
 synnax::can::bus::Bus props(const std::string &port = VCAN) {
@@ -77,29 +75,9 @@ synnax::can::bus::Bus fd_props() {
     return p;
 }
 
-/// @returns the filter of the identifier id, extended when extended is true.
-Filter filter_of(const std::uint32_t id, const bool extended = false) {
-    synnax::icd::CANIdentifier can;
-    can.id = id;
-    can.extended = extended;
-    return filter(can);
-}
-
-/// @returns the frames that port reads within timeout, after the first read that
-/// gives frames.
-std::vector<Frame> read(Port &port, const x::telem::TimeSpan timeout = TIMEOUT) {
-    const auto deadline = std::chrono::steady_clock::now() + timeout.chrono();
-    Batch batch;
-    while (std::chrono::steady_clock::now() < deadline) {
-        EXPECT_NIL(port.read(batch, timeout));
-        if (!batch.frames.empty()) return batch.frames;
-    }
-    return {};
-}
-
 /// @returns the next frame that port reads within TIMEOUT.
 Frame next(Port &port) {
-    const auto frames = read(port);
+    const auto frames = contract::read(port);
     EXPECT_FALSE(frames.empty());
     if (frames.empty()) return {};
     return frames[0];
@@ -134,11 +112,6 @@ TEST(SocketCAN, LinkOfMissingInterfaceIsEmpty) {
     EXPECT_FALSE(ASSERT_NIL_P(link("nocan99")).has_value());
 }
 
-/// @brief it should name the interface when no interface has its name.
-TEST(SocketCAN, OpenRefusesMissingInterface) {
-    ASSERT_OCCURRED_AS_P(Backend().open(props("nocan99")), MISSING_ERROR);
-}
-
 /// @brief it should return the error of the kernel when it restarts an interface that
 /// the host does not have.
 TEST(SocketCAN, RestartOfMissingInterfaceFails) {
@@ -168,37 +141,10 @@ TEST_F(VCANTest, LinkReadsVirtualInterface) {
     EXPECT_TRUE(this->vcan.mtu == CLASSIC_SIZE || this->vcan.mtu == FD_SIZE);
 }
 
-/// @brief it should read a frame that another port on the interface sends.
-TEST_F(VCANTest, ReadsFrameThatAnotherPortSends) {
-    const auto reader = this->open_on(props(), {filter_of(0x123)});
-    const auto writer = this->open_on(props(), {});
-    ASSERT_NIL(writer->write(testutil::data_frame(0x123, {0xAB, 0xCD}), TIMEOUT));
-    const auto f = next(*reader);
-    EXPECT_EQ(f.id, 0x123);
-    EXPECT_FALSE(f.extended);
-    EXPECT_FALSE(f.fd);
-    EXPECT_EQ(
-        std::vector(f.payload().begin(), f.payload().end()),
-        std::vector<std::uint8_t>({0xAB, 0xCD})
-    );
-}
-
-/// @brief it should read the frames that it sends, so a read task records the frames
-/// of a write task that shares its port.
-TEST_F(VCANTest, ReadsFrameThatItSends) {
-    const auto port = this->open_on(props(), {filter_of(0x123)});
-    ASSERT_NIL(port->write(testutil::data_frame(0x124, {1}), TIMEOUT));
-    ASSERT_NIL(port->write(testutil::data_frame(0x123, {2}), TIMEOUT));
-    const auto f = next(*port);
-    EXPECT_EQ(f.id, 0x123);
-    EXPECT_EQ(f.data[0], 2);
-    EXPECT_TRUE(read(*port, QUIET).empty());
-}
-
 /// @brief it should give all the frames that the socket holds in one read, in order.
 TEST_F(VCANTest, ReadsHeldFramesInOneBatch) {
-    const auto reader = this->open_on(props(), {filter_of(0x123)});
-    const auto last = this->open_on(props(), {filter_of(0x124)});
+    const auto reader = this->open_on(props(), {contract::filter_of(0x123)});
+    const auto last = this->open_on(props(), {contract::filter_of(0x124)});
     const auto writer = this->open_on(props(), {});
     for (std::uint8_t i = 0; i < 5; i++)
         ASSERT_NIL(writer->write(testutil::data_frame(0x123, {i}), TIMEOUT));
@@ -212,48 +158,11 @@ TEST_F(VCANTest, ReadsHeldFramesInOneBatch) {
     EXPECT_EQ(batch.dropped, 0U);
 }
 
-/// @brief it should let the kernel drop the frames that match no filter, including an
-/// extended frame with the bits of the standard identifier.
-TEST_F(VCANTest, KernelDropsFramesThatMatchNoFilter) {
-    const auto reader = this->open_on(props(), {filter_of(0x123)});
-    const auto writer = this->open_on(props(), {});
-    ASSERT_NIL(writer->write(testutil::data_frame(0x124, {1}), TIMEOUT));
-    ASSERT_NIL(writer->write(testutil::data_frame(0x123, {2}, {}, true), TIMEOUT));
-    ASSERT_NIL(writer->write(testutil::data_frame(0x123, {3}), TIMEOUT));
-    const auto f = next(*reader);
-    EXPECT_EQ(f.id, 0x123);
-    EXPECT_FALSE(f.extended);
-    EXPECT_EQ(f.data[0], 3);
-    EXPECT_TRUE(read(*reader, QUIET).empty());
-}
-
-/// @brief it should read no frames before its filters are set, or with no filters,
-/// as for a bus with only write tasks.
-TEST_F(VCANTest, ReadsNoFramesWithNoFilters) {
-    const auto unset = ASSERT_NIL_P(Backend().open(props()));
-    const auto silent = this->open_on(props(), {});
-    const auto writer = this->open_on(props(), {});
-    ASSERT_NIL(writer->write(testutil::data_frame(0x123, {1}), TIMEOUT));
-    EXPECT_TRUE(read(*unset, QUIET).empty());
-    EXPECT_TRUE(read(*silent, QUIET).empty());
-}
-
-/// @brief it should read the frames of the filters that it sets on an open port.
-TEST_F(VCANTest, ReadsFramesOfFiltersSetOnOpenPort) {
-    const auto reader = this->open_on(props(), {filter_of(0x123)});
-    const auto writer = this->open_on(props(), {});
-    ASSERT_NIL(reader->set_filters({filter_of(0x124)}));
-    ASSERT_NIL(writer->write(testutil::data_frame(0x123, {1}), TIMEOUT));
-    ASSERT_NIL(writer->write(testutil::data_frame(0x124, {2}), TIMEOUT));
-    const auto f = next(*reader);
-    EXPECT_EQ(f.id, 0x124);
-}
-
 /// @brief it should read every frame when it has more filters than the kernel takes.
 TEST_F(VCANTest, ReadsEveryFrameWithMoreFiltersThanKernelTakes) {
     std::vector<Filter> filters;
     for (std::uint32_t id = 0; id <= CAN_RAW_FILTER_MAX; id++)
-        filters.push_back(filter_of(id));
+        filters.push_back(contract::filter_of(id));
     const auto reader = this->open_on(props(), filters);
     const auto writer = this->open_on(props(), {});
     ASSERT_NIL(writer->write(testutil::data_frame(0x7FF, {1}), TIMEOUT));
@@ -263,7 +172,7 @@ TEST_F(VCANTest, ReadsEveryFrameWithMoreFiltersThanKernelTakes) {
 /// @brief it should stamp a frame with the time the kernel received it, not the time
 /// the read returned.
 TEST_F(VCANTest, StampsFrameWithKernelReceiveTime) {
-    const auto reader = this->open_on(props(), {filter_of(0x7FF)});
+    const auto reader = this->open_on(props(), {contract::filter_of(0x7FF)});
     const auto writer = this->open_on(props(), {});
     const auto before = x::telem::Timestamp::now();
     ASSERT_NIL(writer->write(testutil::data_frame(0x7FF, {1}), TIMEOUT));
@@ -272,16 +181,6 @@ TEST_F(VCANTest, StampsFrameWithKernelReceiveTime) {
     const auto f = next(*reader);
     EXPECT_GE(f.time, before);
     EXPECT_LE(f.time, sent);
-}
-
-/// @brief it should read an extended frame through an extended filter.
-TEST_F(VCANTest, ReadsExtendedFrame) {
-    const auto reader = this->open_on(props(), {filter_of(0x18FEF100, true)});
-    const auto writer = this->open_on(props(), {});
-    ASSERT_NIL(writer->write(testutil::data_frame(0x18FEF100, {9}, {}, true), TIMEOUT));
-    const auto f = next(*reader);
-    EXPECT_EQ(f.id, 0x18FEF100);
-    EXPECT_TRUE(f.extended);
 }
 
 /// @brief it should join a J1939 broadcast and an NMEA 2000 fast packet that another
@@ -323,24 +222,6 @@ TEST_F(VCANTest, SessionJoinsMessagesOfSeveralFrames) {
         EXPECT_GE(m.time, before);
         EXPECT_LE(m.time, after);
     }
-}
-
-/// @brief it should send and read a CAN FD frame on an interface with the CAN FD MTU.
-TEST_F(VCANTest, ReadsFDFrame) {
-    if (this->vcan.mtu != FD_SIZE)
-        GTEST_SKIP() << VCAN << " does not have the CAN FD MTU of " << FD_SIZE;
-    const auto reader = this->open_on(fd_props(), {filter_of(0x200)});
-    const auto writer = this->open_on(fd_props(), {});
-    std::vector<std::uint8_t> data(12);
-    for (std::size_t i = 0; i < data.size(); i++)
-        data[i] = static_cast<std::uint8_t>(i);
-    auto sent = testutil::data_frame(0x200, data);
-    sent.fd = true;
-    ASSERT_NIL(writer->write(sent, TIMEOUT));
-    const auto f = next(*reader);
-    EXPECT_EQ(f.id, 0x200);
-    EXPECT_TRUE(f.fd);
-    EXPECT_EQ(std::vector(f.payload().begin(), f.payload().end()), data);
 }
 
 /// @brief it should refuse a CAN FD bus on an interface with the classic MTU.
@@ -1368,15 +1249,32 @@ TEST_F(SocketCANList, FailsWithNoNetworkInterfaces) {
     ASSERT_EQ(err.data(), "failed to read `/sys/class/net`: No such file or directory");
 }
 
-/// @brief it should list the virtual interface of the host, with no product name and
-/// no serial number.
-TEST_F(VCANTest, ListsVirtualInterface) {
-    const auto interfaces = ASSERT_NIL_P(Backend().list());
-    const auto found = names(interfaces);
-    const auto it = std::ranges::find(found, VCAN);
-    ASSERT_NE(it, found.end());
-    const auto &iface = interfaces[static_cast<std::size_t>(it - found.begin())];
-    EXPECT_FALSE(iface.product.has_value());
-    EXPECT_FALSE(iface.serial.has_value());
+namespace {
+/// @brief VCANRig runs the contract on VCAN, when the host has it.
+class VCANRig {
+    Backend socketcan;
+    std::optional<Link> vcan = ASSERT_NIL_P(link(VCAN));
+
+public:
+    can::Backend &backend() { return this->socketcan; }
+    [[nodiscard]] std::optional<std::string> skip() const {
+        if (this->vcan.has_value() && this->vcan->up) return std::nullopt;
+        return VCAN + " is missing or down on this host";
+    }
+    static synnax::can::bus::Bus bus() { return props(); }
+    static synnax::can::bus::Bus missing() { return props("nocan99"); }
+    static synnax::can::bus::Bus foreign() {
+        auto bus = props();
+        bus.adapter = synnax::can::bus::KvaserAdapter{.ean = "73-30130-01424-4"};
+        return bus;
+    }
+    [[nodiscard]] bool fd() const {
+        return this->vcan.has_value() && this->vcan->mtu == FD_SIZE;
+    }
+};
 }
+}
+
+namespace driver::can::contract {
+INSTANTIATE_TYPED_TEST_SUITE_P(SocketCAN, Contract, socketcan::VCANRig);
 }

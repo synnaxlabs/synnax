@@ -112,6 +112,10 @@ cc_library(
             "//driver/can:socketcan",
             "//driver/can:tasks",
         ],
+        "@platforms//os:windows": [
+            "//driver/can:tasks",
+            "//driver/can/canlib",
+        ],
         "//conditions:default": [],
     }),
 )
@@ -133,6 +137,7 @@ cc_test(
     name = "factories_test",
     srcs = ["factories_test.cpp"],
     deps = [
+        "//driver/can:tasks",
         "//driver/http",
         "//driver/labjack:names",
         "//driver/ni:names",
@@ -144,20 +149,7 @@ cc_test(
         "//driver/udp:tasks",
         "//driver/version",
         "//driver/websocket:tasks",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "factories_linux_test",
-    srcs = ["factories_linux_test.cpp"],
-    target_compatible_with = ["@platforms//os:linux"],
-    deps = [
-        "//driver/can:tasks",
-        "//driver/rack",
-        "//driver/task",
-        "//x/cpp/breaker",
-        "//x/cpp/thread/rt",
+        "//x/cpp/os",
         "@googletest//:gtest_main",
     ],
 )

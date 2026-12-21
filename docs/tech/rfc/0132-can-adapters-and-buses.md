@@ -208,8 +208,10 @@ Each session claims its adapter interface while it is open, as `serial::Ports` c
 port for one device (`driver/serial/ports.h:28-39`). A task on a second bus that names
 the same interface fails with an error that names the bus that holds it. PCAN-Basic
 allows one open per channel: a second open fails with "channel occupied" (PEAK forum,
-t=2988 and t=6607). gs_usb and slcan allow one USB claim or one serial port. On
-SocketCAN, the session sets the union of its tasks' filters on its socket.
+t=2988 and t=6607). gs_usb and slcan allow one USB claim or one serial port. The session
+sets the union of its tasks' filters on its port. CANlib shows a handle the frames of
+other handles only, so the Kvaser port opens the interface twice: one handle reads, and
+one sends.
 
 ### 4.2 Backends
 
@@ -241,7 +243,7 @@ backend from that branch and tests it on a real adapter.
 | Backend       | OS               | Library          | Identity              | CAN FD  | Sharing         |
 | ------------- | ---------------- | ---------------- | --------------------- | ------- | --------------- |
 | SocketCAN     | Linux, NI LRT    | kernel           | interface name        | yes     | many sockets    |
-| Kvaser CANlib | Windows          | `canlib32.dll`   | EAN, serial, channel  | yes     | many handles    |
+| Kvaser CANlib | Windows          | `canlib32.dll`   | EAN, serial, channel  | yes     | one init access |
 | gs_usb        | Windows, macOS   | WinUSB or libusb | USB serial, channel   | adapter | one USB claim   |
 | PCAN-Basic    | Windows          | `PCANBasic.dll`  | device GUID, channel  | yes     | one open        |
 | NI-XNET       | Windows, NI LRT  | `nixnet.dll`     | NI MAX interface name | yes     | many sessions   |
@@ -300,13 +302,16 @@ fields that CANalyzer, PCAN-View, CanKing, and Vehicle Spy show.
   sent are lost. When the adapter does not start again, the next restart brings the
   interface up. The restart needs `CAP_NET_ADMIN`, which the Driver service does not
   have (`driver/daemon/daemon_linux.cpp:60`), so the capability is the switch; without
-  it, the status gives the `ip link` command.
+  it, the status gives the `ip link` command. On CANlib the controller starts again only
+  after every handle goes off the bus, so a restart takes both handles of the port off.
+  It fails while another program is on the interface, and the status says so.
 - **Unplug**: the port reports the adapter missing, and the session reopens with
   backoff. Tasks keep their configuration and resume without a redeploy, as the
   SocketCAN reopen on `ENODEV` already does (`driver/can/socketcan_linux.cpp:158-160` at
   `11c7a1ef638`).
 - **Loss**: the session counts host drops (`SO_RXQ_OVFL` and vendor queue overruns) and
-  adapter overruns (`CAN_ERR_CRTL_RX_OVERFLOW` and vendor counters) apart.
+  adapter overruns (`CAN_ERR_CRTL_RX_OVERFLOW` and vendor counters) apart. CANlib flags
+  a loss with no count, so each flag adds 1.
 - **Full send queue**: a write waits and retries within its deadline. A SocketCAN
   interface queues 10 frames by default, and `write` fails with `ENOBUFS` when full.
 
@@ -332,8 +337,8 @@ command to a CAN scan task that Phase 4 adds, as the OPC UA browser does with
 integration has no scan task today. The form lists each interface with its backend,
 adapter name, and serial number. Picking one fills the adapter. A user can still type a
 SocketCAN interface name. The Driver never creates a bus on its own, because a bus
-opened at the wrong bitrate puts error frames on a live bus. Until a Driver's platform
-has a backend, the Console says that CAN needs a Linux Driver.
+opened at the wrong bitrate puts error frames on a live bus. The Console says that CAN
+needs a Driver on Linux or Windows, the platforms that have a backend.
 
 ### 4.7 Linux interface setup
 
@@ -529,11 +534,13 @@ masters pass `driver/ethercat/master/contract.h`, and on a real adapter in the n
 hardware suite (`integration/tests/hitl`). The station already holds a Kvaser Leaf v3
 and a CANable 2 with candleLight firmware on one bus. Phase 6 tests the Kvaser and
 gs_usb backends against each other in both directions, plus bus-off from a wrong
-bitrate. Each later backend adds its adapter to that bus. The bar for each backend: no
-lost frames at 1 Mbit/s with 8-byte frames (9,009 frames/s) for 60 s where the adapter
-is rated for it, and a status change within 1 s of bus-off. Each protocol phase tests
-against an open-source peer on the station's second adapter: the iso14229 server for
-UDS, and CANopenNode for CANopen.
+bitrate. The CANable refuses CAN FD, so CAN FD between two adapters waits for another
+CAN FD adapter. Until then, two ports on one virtual interface of the Kvaser driver test
+CAN FD through the real CANlib, on a host that has that driver. Each later backend adds
+its adapter to that bus. The bar for each backend: no lost frames at 1 Mbit/s with
+8-byte frames (9,009 frames/s) for 60 s where the adapter is rated for it, and a status
+change within 1 s of bus-off. Each protocol phase tests against an open-source peer on
+the station's second adapter: the iso14229 server for UDS, and CANopenNode for CANopen.
 
 ## 5 Implementation phases
 
