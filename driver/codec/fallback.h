@@ -44,6 +44,10 @@ public:
     /// @returns the message of a payload that no rule claims: reply when it is not
     /// nothing, else the one message with no rule, or nothing.
     [[nodiscard]] std::optional<std::size_t>
-    of(std::optional<std::size_t> reply = std::nullopt) const;
+    of(const std::optional<std::size_t> reply = std::nullopt) const {
+        if (reply.has_value()) return reply;
+        if (this->shared) return std::nullopt;
+        return this->first;
+    }
 };
 }
