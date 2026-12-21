@@ -84,8 +84,10 @@ var _ = Describe("Check: a crash while a call of a read holds a deleted key", fu
 		Expect(iter.NextChunks(ctx, cesium.AutoSpan, func(fr cesium.Frame) error {
 			Expect(fr.Get(breakData).Len()).To(BeEquivalentTo(3))
 			Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
-			Eventually(func() []cesium.ChannelKey { return keysOf(db) }).
-				Should(Equal([]cesium.ChannelKey{breakIdx}))
+			Eventually(db.Keys).Should(ConsistOf(
+				SatisfyAll(HaveField("Key", breakIdx), HaveField("Deleted", false)),
+				cesium.StoredKey{Key: breakData, Deleted: true},
+			))
 			if covered {
 				// Two commits of the index make the log cover the record of the
 				// Delete, and every write reaches the disk.
