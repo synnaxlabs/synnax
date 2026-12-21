@@ -22,7 +22,9 @@ import (
 )
 
 // OpenIterator opens an iterator over the channels of cfg. A channel that holds no
-// segment reads nothing until the first seek or SetBounds after a write of it.
+// segment reads nothing until the first seek or SetBounds after a write of it. It
+// returns ErrChannelNotFound for a channel whose delete has not finished, also while a
+// writer still holds its files.
 func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 	db.guard.check()
 	if db.closed.Load() {
@@ -71,6 +73,11 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 			c.release()
 		}
 	}()
+	for _, key := range cfg.Channels {
+		if db.mu.skippedDirs.Contains(key) || db.deleteRunning(key) {
+			return nil, db.noChannelError(key)
+		}
+	}
 	internal = make([]*unary.Iterator, 0, len(cfg.Channels))
 	var (
 		clockBuf [maxScannedClocks]*logClock
@@ -261,9 +268,6 @@ func (db *DB) logClocks(
 	iter *Iterator,
 ) ([]*logClock, error) {
 	for _, key := range keys {
-		if db.mu.skippedDirs.Contains(key) {
-			return nil, db.noChannelError(key)
-		}
 		r, clock, parted := db.readsAt(key)
 		if r == nil {
 			iter.untaken = iter.untaken || parted
