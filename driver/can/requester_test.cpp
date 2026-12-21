@@ -87,12 +87,12 @@ request(const synnax::icd::Message &msg, const x::telem::Rate rate) {
 /// @returns an entry of ic that reads msgs and sends requests.
 synnax::bus::ReadEntry entry(
     const synnax::icd::ICD &ic,
-    const std::vector<const synnax::icd::Message *> &msgs,
+    const std::vector<synnax::icd::Message> &msgs,
     const std::vector<synnax::bus::Request> &requests = {}
 ) {
     synnax::bus::ReadEntry e{.icd = ic.key, .requests = requests};
-    for (const auto *m: msgs)
-        e.messages.push_back({.message = m->key});
+    for (const auto &m: msgs)
+        e.messages.push_back({.message = m.key});
     return e;
 }
 
@@ -146,33 +146,31 @@ protected:
 };
 
 /// @brief OBD holds an ICD whose two requests, of the bytes 1 and 2, each name Reply
-/// as their reply, and the entry that reads Reply and Other. A spec may add up to four
-/// more messages to the ICD.
+/// as their reply, and the entry that reads Reply and Other.
 struct OBD {
     synnax::icd::ICD ic = icd();
-    const synnax::icd::Message *first;
-    const synnax::icd::Message *second;
-    const synnax::icd::Message *reply;
-    const synnax::icd::Message *other;
 
     OBD() {
-        this->ic.messages.reserve(8);
         add(this->ic, {.id = REQUEST_ID}, {1});
         add(this->ic, {.id = REQUEST_ID}, {2});
         add(this->ic, {.id = REPLY_ID});
         add(this->ic, {.id = 0x100});
         this->ic.messages[0].replies = {this->ic.messages[2].key};
         this->ic.messages[1].replies = {this->ic.messages[2].key};
-        this->first = &this->ic.messages[0];
-        this->second = &this->ic.messages[1];
-        this->reply = &this->ic.messages[2];
-        this->other = &this->ic.messages[3];
+    }
+
+    [[nodiscard]] const synnax::icd::Message &first() const {
+        return this->ic.messages[0];
+    }
+
+    [[nodiscard]] const synnax::icd::Message &second() const {
+        return this->ic.messages[1];
     }
 
     /// @returns the entry that reads Reply and Other, and sends requests.
     [[nodiscard]] synnax::bus::ReadEntry
     reads(const std::vector<synnax::bus::Request> &requests) const {
-        return entry(this->ic, {this->reply, this->other}, requests);
+        return entry(this->ic, {this->ic.messages[2], this->ic.messages[3]}, requests);
     }
 };
 }
@@ -209,7 +207,7 @@ TEST_F(RequesterTest, SendsFrameOfRequestMessage) {
 TEST_F(RequesterTest, SendsRequestsOfEntryInTurn) {
     const OBD obd;
     this->create(
-        {obd.reads({request(*obd.first, 10 * HZ), request(*obd.second, 10 * HZ)})},
+        {obd.reads({request(obd.first(), 10 * HZ), request(obd.second(), 10 * HZ)})},
         {obd.ic}
     );
     ASSERT_EQ(this->send(), bus::READ_TIMEOUT);
@@ -233,7 +231,7 @@ TEST_F(RequesterTest, SendsRequestsOfEntryInTurn) {
 TEST_F(RequesterTest, KeepsWaitingAfterMessageThatIsNotReply) {
     const OBD obd;
     this->create(
-        {obd.reads({request(*obd.first, HZ), request(*obd.second, HZ)})},
+        {obd.reads({request(obd.first(), HZ), request(obd.second(), HZ)})},
         {obd.ic}
     );
     this->send();
@@ -248,7 +246,7 @@ TEST_F(RequesterTest, SendsNextRequestAfterReplyTime) {
     OBD obd;
     obd.ic.messages[0].reply_time = 20 * x::telem::MILLISECOND;
     this->create(
-        {obd.reads({request(*obd.first, HZ), request(*obd.second, HZ)})},
+        {obd.reads({request(obd.first(), HZ), request(obd.second(), HZ)})},
         {obd.ic}
     );
     this->send();
@@ -265,9 +263,12 @@ TEST_F(RequesterTest, SendsNextRequestAfterReplyTime) {
 TEST_F(RequesterTest, KeepsWaitingAfterCopyOfRequest) {
     OBD obd;
     obd.ic.messages[0].replies = {obd.ic.messages[0].key};
-    const synnax::icd::Message *first = &obd.ic.messages[0];
     this->create(
-        {entry(obd.ic, {first}, {request(*first, HZ), request(*obd.second, HZ)})},
+        {entry(
+            obd.ic,
+            {obd.first()},
+            {request(obd.first(), HZ), request(obd.second(), HZ)}
+        )},
         {obd.ic}
     );
     this->send();
@@ -285,8 +286,8 @@ TEST_F(RequesterTest, SendsToLiveEntryAtItsRateBesideDeadOne) {
     const OBD dead;
     const OBD live;
     this->create(
-        {dead.reads({request(*dead.first, 100 * HZ)}),
-         live.reads({request(*live.second, 100 * HZ)})},
+        {dead.reads({request(dead.first(), 100 * HZ)}),
+         live.reads({request(live.second(), 100 * HZ)})},
         {dead.ic, live.ic}
     );
     for (int ms = 0; ms < 100; ms++) {
@@ -308,7 +309,7 @@ TEST_F(RequesterTest, EndsWaitOnlyForReplyOfItsICD) {
     const OBD asked;
     this->create(
         {quiet.reads({}),
-         asked.reads({request(*asked.first, HZ), request(*asked.second, HZ)})},
+         asked.reads({request(asked.first(), HZ), request(asked.second(), HZ)})},
         {quiet.ic, asked.ic}
     );
     this->send();
@@ -325,7 +326,7 @@ TEST_F(RequesterTest, EndsWaitOnlyForReplyOfItsICD) {
 TEST_F(RequesterTest, SendsStartRequestsFirstAfterEachReset) {
     OBD obd;
     const auto start = add(obd.ic, {.id = 0x7E0}, {9});
-    auto e = obd.reads({request(obd.ic.messages[0], HZ)});
+    auto e = obd.reads({request(obd.first(), HZ)});
     e.start_request = {.message = start.key};
     this->create({e}, {obd.ic});
     ASSERT_EQ(this->requester.wait(), x::telem::TimeSpan::ZERO());
@@ -345,7 +346,7 @@ TEST_F(RequesterTest, SendsStartRequestsFirstAfterEachReset) {
 TEST_F(RequesterTest, HoldsRequestsUntilStartRequestGoesOut) {
     OBD obd;
     const auto start = add(obd.ic, {.id = 0x7E0}, {9});
-    auto e = obd.reads({request(obd.ic.messages[0], HZ)});
+    auto e = obd.reads({request(obd.first(), HZ)});
     e.start_request = {.message = start.key};
     this->create({e}, {obd.ic});
     this->backend->fail_writes(
@@ -365,7 +366,8 @@ TEST_F(RequesterTest, WarnsUntilRequestGoesOut) {
     const OBD a;
     const OBD b;
     this->create(
-        {a.reads({request(*a.first, 10 * HZ)}), b.reads({request(*b.second, 10 * HZ)})},
+        {a.reads({request(a.first(), 10 * HZ)}),
+         b.reads({request(b.second(), 10 * HZ)})},
         {a.ic, b.ic}
     );
     this->backend->fail_writes(
@@ -390,7 +392,7 @@ TEST_F(RequesterTest, WarnsUntilRequestGoesOut) {
 /// @brief it should send each request at once after a reset, with no warning left.
 TEST_F(RequesterTest, SendsEachRequestAfterReset) {
     const OBD obd;
-    this->create({obd.reads({request(*obd.first, HZ)})}, {obd.ic});
+    this->create({obd.reads({request(obd.first(), HZ)})}, {obd.ic});
     this->send();
     this->requester.reset();
     this->send();
