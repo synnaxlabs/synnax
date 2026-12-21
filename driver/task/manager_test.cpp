@@ -2011,7 +2011,7 @@ TEST_F(TaskManagerTest, CloseStopsTheTasksOfARunThatLostTheCore) {
     manager->close();
     EXPECT_TRUE(state->stopped.load());
     EXPECT_FALSE(state->stop_will_reconfigure.load());
-    EXPECT_FALSE(manager->worker_detached());
+    EXPECT_FALSE(manager->detached_worker_running());
 }
 
 /// @brief it should build a running task whose config changed during a Core outage
@@ -4389,11 +4389,15 @@ protected:
         manager->stop();
         if (thread.joinable()) thread.join();
         manager->close();
-        // A detached worker still uses the manager, so it lives until the binary exits,
-        // as in Rack::~Rack.
-        if (manager->worker_detached()) {
-            [[maybe_unused]] const auto *const leaked = manager.release();
-        }
+        // A detached worker that is still running uses the manager, so the manager
+        // must outlive it.
+        x::defer::defer keep([this] {
+            if (manager->detached_worker_running()) {
+                [[maybe_unused]] const auto *const leaked = manager.release();
+            }
+        });
+        // Each test releases its stuck task when it ends, so a detached worker returns.
+        ASSERT_EVENTUALLY_FALSE(manager->detached_worker_running());
     }
 };
 
@@ -4467,7 +4471,7 @@ TEST_F(ShutdownTest, WithPendingOps) {
         join.wait_for((5 * x::telem::SECOND).chrono()),
         std::future_status::ready
     );
-    EXPECT_FALSE(manager->worker_detached());
+    EXPECT_FALSE(manager->detached_worker_running());
 }
 
 /// @brief Task that blocks forever on stop() - used to test shutdown timeout.
@@ -4562,7 +4566,7 @@ TEST_F(ShutdownTest, TimeoutDetachesStuckWorkers) {
         join.wait_for((3 * x::telem::SECOND).chrono()),
         std::future_status::ready
     );
-    EXPECT_TRUE(manager->worker_detached());
+    EXPECT_TRUE(manager->detached_worker_running());
 }
 
 /// @brief Task that takes a fixed time to stop - used to test parallel stopping.
