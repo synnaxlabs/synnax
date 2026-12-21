@@ -12,6 +12,7 @@ package channel
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -228,6 +229,33 @@ func (w Writer) deleteMany(ctx context.Context, keys []Key, allowBuiltin bool) e
 		return err
 	}
 	return w.delete(ctx, keys, nil)
+}
+
+// Replace moves each record that holds a channel that moves maps from, through a
+// reference that only accepts, onto the channel that moves maps it to. It then deletes
+// each channel that moves maps from, as Delete does. A record that holds a deleted
+// channel through another reference keeps it or loses it by the delete rule of that
+// reference. An empty moves does nothing. Replace returns an error wrapping
+// validate.ErrValidation when a channel maps to itself, when moves maps from a built-in
+// channel, or when only accepts a reference that cannot move its holders. It returns an
+// error wrapping query.ErrNotFound when a channel in moves does not exist, and it fails
+// as Delete does.
+func (w Writer) Replace(
+	ctx context.Context,
+	moves map[Key]Key,
+	only func(gorp.ReferenceID) bool,
+) error {
+	if len(moves) == 0 {
+		return nil
+	}
+	from := slices.Sorted(maps.Keys(moves))
+	if err := w.svc.checkDeletion(ctx, w.tx, from, false); err != nil {
+		return err
+	}
+	if err := w.retarget(ctx, moves, only); err != nil {
+		return err
+	}
+	return w.delete(ctx, from, nil)
 }
 
 // DeletePlanned deletes the channels with keys and their storage by applying effects,

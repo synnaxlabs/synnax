@@ -355,14 +355,11 @@ func (w Writer) heal(
 	if err != nil || len(moves) == 0 {
 		return err
 	}
-	opts := []gorp.RetargetOption{
-		gorp.RetargetOnly(w.svc.retargets()),
-		gorp.RetargetFromMissing(),
-	}
+	opts := []gorp.RetargetOption{gorp.RetargetFromMissing()}
 	if keep != nil {
 		opts = append(opts, gorp.RetargetKeep(keep))
 	}
-	if err = w.svc.table.Retarget(ctx, w.tx, moves, opts...); err != nil {
+	if err = w.retarget(ctx, moves, w.svc.retargets(), opts...); err != nil {
 		return err
 	}
 	dead := make([]Key, 0, len(moves))
@@ -372,6 +369,18 @@ func (w Writer) heal(
 	return w.svc.tombstones.table.NewDelete().
 		Where(gorp.MatchKeys[Key, *Tombstone](dead...)).
 		Exec(ctx, w.tx)
+}
+
+// retarget moves the holders of each channel in moves, through the references that only
+// accepts, onto the channel that moves maps it to, with opts.
+func (w Writer) retarget(
+	ctx context.Context,
+	moves map[Key]Key,
+	only func(gorp.ReferenceID) bool,
+	opts ...gorp.RetargetOption,
+) error {
+	opts = append(opts, gorp.RetargetOnly(only))
+	return w.svc.table.Retarget(ctx, w.tx, moves, opts...)
 }
 
 // takenTombstones maps the deleted channel of each tombstone at the path of one of
