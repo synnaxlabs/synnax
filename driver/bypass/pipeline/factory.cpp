@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -19,6 +18,7 @@
 #include "client/cpp/synnax.h"
 
 #include "driver/bypass/pipeline/factory.h"
+#include "driver/spool/drainer.h"
 
 namespace driver::bypass::pipeline {
 ReadStored read_stored(const std::shared_ptr<synnax::Synnax> &client) {
@@ -63,31 +63,7 @@ ReadSamples read_samples(const std::shared_ptr<synnax::Synnax> &client) {
                const std::uint32_t index,
                const x::telem::TimeRange bounds,
                const std::shared_ptr<freighter::Canceler> &canceler
-           ) -> std::pair<std::vector<x::telem::Timestamp>, x::errors::Error> {
-        auto [iter, err] = client->telem.open_iterator(
-            {.channels = {index}, .bounds = bounds},
-            canceler
-        );
-        if (err) return {{}, err};
-        std::vector<x::telem::Timestamp> samples;
-        auto [ok, s_err] = iter.seek_ge(bounds.start);
-        while (!s_err && ok) {
-            auto [read, n_err] = iter.next();
-            s_err = n_err;
-            if (!read || s_err) break;
-            for (size_t i = 0; i < iter.value.size(); i++) {
-                if (iter.value.channels->at(i) != index) continue;
-                const auto &series = iter.value.series->at(i);
-                for (size_t j = 0; j < series.size(); j++)
-                    samples.emplace_back(series.at<std::int64_t>(static_cast<int>(j)));
-            }
-        }
-        const auto c_err = iter.close();
-        if (s_err) return {{}, s_err};
-        if (c_err) return {{}, c_err};
-        std::ranges::sort(samples);
-        return {samples, x::errors::NIL};
-    };
+           ) { return spool::read_samples(client->telem, index, bounds, canceler); };
 }
 
 std::shared_ptr<::driver::pipeline::WriterFactory> create_writer_factory(

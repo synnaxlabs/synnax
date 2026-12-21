@@ -93,6 +93,19 @@ struct DrainerConfig {
         [](const Losses &, const std::vector<BadSegment> &) {};
 };
 
+/// @brief reads the samples that the Core stores on an index channel within bounds.
+/// @param client the client that reads the samples.
+/// @param index the key of the index channel.
+/// @param bounds the time range to read.
+/// @param canceler ends the read from another thread with x::errors::CANCELLED.
+/// @returns the samples in order, and the error of the read.
+std::pair<std::vector<x::telem::Timestamp>, x::errors::Error> read_samples(
+    const synnax::framer::Client &client,
+    std::uint32_t index,
+    x::telem::TimeRange bounds,
+    const std::shared_ptr<freighter::Canceler> &canceler = nullptr
+);
+
 /// @brief sends the closed segments of a spool to the Core on its own thread, oldest
 /// first, whenever the Core is reachable. When the channels that the authority filter
 /// dropped from a frame change, it closes its writer and opens one on the channels

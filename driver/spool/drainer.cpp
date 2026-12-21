@@ -89,6 +89,37 @@ keep_channels(const Header &header, const Reader &reader, x::telem::Frame &fr) {
 
 }
 
+std::pair<std::vector<x::telem::Timestamp>, x::errors::Error> read_samples(
+    const synnax::framer::Client &client,
+    const std::uint32_t index,
+    const x::telem::TimeRange bounds,
+    const std::shared_ptr<freighter::Canceler> &canceler
+) {
+    auto [iter, err] = client.open_iterator(
+        {.channels = {index}, .bounds = bounds},
+        canceler
+    );
+    if (err) return {{}, err};
+    std::vector<x::telem::Timestamp> samples;
+    auto [ok, s_err] = iter.seek_ge(bounds.start);
+    while (!s_err && ok) {
+        auto [read, n_err] = iter.next();
+        s_err = n_err;
+        if (!read || s_err) break;
+        for (std::size_t i = 0; i < iter.value.size(); i++) {
+            if (iter.value.channels->at(i) != index) continue;
+            const auto &series = iter.value.series->at(i);
+            for (std::size_t j = 0; j < series.size(); j++)
+                samples.emplace_back(series.at<std::int64_t>(static_cast<int>(j)));
+        }
+    }
+    const auto c_err = iter.close();
+    if (s_err) return {{}, s_err};
+    if (c_err) return {{}, c_err};
+    std::ranges::sort(samples);
+    return {samples, x::errors::NIL};
+}
+
 std::pair<std::vector<std::vector<std::uint32_t>>, x::errors::Error>
 Drainer::group_indexes(const Header &header) const {
     if (header.time_groups.empty()) return {{}, x::errors::NIL};
@@ -403,36 +434,25 @@ std::pair<std::vector<bool>, x::errors::Error> Drainer::stored_frames(
             it->second.end = std::max(it->second.end, span.end);
         }
     }
-    std::map<std::uint32_t, std::vector<std::int64_t>> samples;
+    std::map<std::uint32_t, std::vector<x::telem::Timestamp>> samples;
     for (const auto &[index, range]: bounds) {
-        auto [iter, err] = this->cfg.client->telem.open_iterator(
-            {.channels = {index}, .bounds = range},
+        auto [found, err] = read_samples(
+            this->cfg.client->telem,
+            index,
+            range,
             this->canceler
         );
         if (err) return {{}, err};
-        auto &found = samples[index];
-        auto [ok, s_err] = iter.seek_ge(range.start);
-        while (!s_err && ok) {
-            auto [read, n_err] = iter.next();
-            s_err = n_err;
-            if (!read || s_err) break;
-            for (std::size_t i = 0; i < iter.value.size(); i++) {
-                if (iter.value.channels->at(i) != index) continue;
-                const auto &series = iter.value.series->at(i);
-                for (std::size_t j = 0; j < series.size(); j++)
-                    found.push_back(series.at<std::int64_t>(static_cast<int>(j)));
-            }
-        }
-        const auto c_err = iter.close();
-        if (s_err) return {{}, s_err};
-        if (c_err) return {{}, c_err};
-        std::ranges::sort(found);
+        samples[index] = std::move(found);
     }
     for (std::size_t i = 0; i < times.size(); i++)
         stored[i] = !times[i].empty() &&
                     std::ranges::all_of(times[i], [&](const auto &index_time) {
                         const auto &[index, t] = index_time;
-                        return std::ranges::binary_search(samples[index], t);
+                        return std::ranges::binary_search(
+                            samples[index],
+                            x::telem::Timestamp(t)
+                        );
                     });
     return {stored, x::errors::NIL};
 }

@@ -325,6 +325,32 @@ protected:
     }
 };
 
+/// @brief read_samples should read the samples that the Core stores on an index channel
+/// inside the bounds, in order and across domains, and none between them.
+TEST_F(DrainerTest, ReadSamplesReadsTheIndexSamplesInsideTheBounds) {
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    const auto at = [&](const int seconds) {
+        return start + x::telem::SECOND * seconds;
+    };
+    this->store({at(1), at(2), at(3)});
+    this->store({at(10), at(11)});
+    const auto read = [&](const x::telem::TimeRange bounds) {
+        return read_samples(this->client->telem, this->index.key, bounds);
+    };
+    ASSERT_EQ(ASSERT_NIL_P(read({at(2), at(11)})), (std::vector{at(2), at(3), at(10)}));
+    ASSERT_TRUE(ASSERT_NIL_P(read({at(4), at(10)})).empty());
+}
+
+/// @brief read_samples should return the error of a read that the Core refuses.
+TEST_F(DrainerTest, ReadSamplesReturnsTheErrorOfARefusedRead) {
+    const auto now = x::telem::Timestamp::now();
+    // The Core has no channel with the key 1000.
+    ASSERT_OCCURRED_AS_P(
+        read_samples(this->client->telem, 1000, {now, now + x::telem::SECOND}),
+        x::errors::NOT_FOUND
+    );
+}
+
 /// @brief it should store a segment in the Core and remove it, so the same frames
 /// later reach the frames that the Core stores and lose nothing.
 TEST_F(DrainerTest, DrainsASegmentToTheCore) {
