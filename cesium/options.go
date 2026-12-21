@@ -66,8 +66,6 @@ type options struct {
 	steps func(f func())
 	// clockKeys returns new clock keys. It is nil without WithClockKeys.
 	clockKeys func(ctx context.Context, n int) ([]ChannelKey, error)
-	// pointerLog opens the database on the pointer log layout.
-	pointerLog bool
 	// identity is the database identity that the caller holds, or 0 when it holds none.
 	identity uint64
 	// identityStore has the caller store the identity that Open draws.
@@ -83,7 +81,6 @@ func newOptions(dirname string, opts ...Option) (*options, error) {
 		dirname:         dirname,
 		chunkSize:       defaultChunkSize,
 		restartInterval: time.Second,
-		pointerLog:      true,
 	}
 	for _, opt := range opts {
 		opt(o)
@@ -155,12 +152,6 @@ func mergeAndValidateOptions(o *options) error {
 			least,
 		)
 	}
-	if o.readsChecked && !o.pointerLog {
-		return errors.Wrap(
-			validate.ErrValidation,
-			"read checks need the pointer log layout",
-		)
-	}
 	gcCfg := GCConfig{
 		MaxGoroutine: 10,
 		TryInterval:  30 * time.Second,
@@ -172,7 +163,7 @@ func mergeAndValidateOptions(o *options) error {
 	}
 	o.gcCfg = gcCfg
 	o.fileSize = override.Numeric(1*telem.Gigabyte, o.fileSize)
-	if o.pointerLog && o.fileSize > maxSegmentSize {
+	if o.fileSize > maxSegmentSize {
 		return errors.Wrapf(
 			validate.ErrValidation,
 			"file size cap %d is above the %d-byte limit of the pointer log layout",
@@ -215,7 +206,7 @@ func WithExecutor(exec func(f func())) Option {
 }
 
 // WithPointerLog does nothing. The DB always opens on the pointer log layout.
-func WithPointerLog() Option { return func(o *options) { o.pointerLog = true } }
+func WithPointerLog() Option { return func(*options) {} }
 
 // WithIdentity sets the database identity that the caller holds, which
 // WithIdentityStore or DB.Identity gave it at an earlier Open, or 0 when it holds none.
@@ -261,18 +252,16 @@ func WithInstrumentation(i alamos.Instrumentation) Option {
 }
 
 // WithFileSizeCap sets the size of a file of a channel at which the DB starts another.
-// On the old layout, a writer opens only on a file under the cap, and frequent commits
-// keep a file close to it. On the pointer log layout, a commit seals each segment that
-// reached the cap, and Open refuses a cap above 1 GiB. Defaults to 1 GB.
+// A commit seals each segment that reached the cap, and Open refuses a cap above 1 GiB.
+// Defaults to 1 GB.
 func WithFileSizeCap(size telem.Size) Option {
 	return func(o *options) { o.fileSize = size }
 }
 
 // WithErrorHandler sets the handler of the errors that no call returns, such as a
-// skipped channel directory, a failed removal, a storage fault of the pointer log that
-// the DB survives, or samples that a writer drops on the old layout. Open, writers, and
-// background routines call it, so it must not block or call into the DB. Defaults to
-// logging the error.
+// skipped channel directory, a failed removal, or a storage fault of the pointer log
+// that the DB survives. Open, writers, and background routines call it, so it must not
+// block or call into the DB. Defaults to logging the error.
 func WithErrorHandler(h func(error)) Option {
 	return func(o *options) { o.errorHandler = h }
 }

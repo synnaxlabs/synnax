@@ -37,12 +37,8 @@ const (
 	cleanKey      = "storage_fault/clean"
 	deletesKey    = "storage_fault/deletes"
 	metadataKey   = "storage_fault/metadata"
-	tornKey       = "storage_fault/torn"
 	droppedKey    = "storage_fault/samples_dropped"
 	takenBackKey  = "storage_fault/samples_taken_back"
-	missingKey    = "storage_fault/missing_file"
-	placeKey      = "storage_fault/place"
-	truncateKey   = "storage_fault/truncate"
 	logSyncKey    = "storage_fault/log_sync"
 	checkpointKey = "storage_fault/checkpoint"
 	partKey       = "storage_fault/part"
@@ -64,11 +60,11 @@ type Config struct {
 }
 
 // Reporter raises a Core status for each storage error that the Core survives, with one
-// status for each kind of fault, for each channel of a metadata, torn, dropped samples,
-// taken back samples, missing file, place, or truncate fault, and for each part of a
-// part fault. A repeat updates its status in place. Clear deletes the status of a fault
-// that cleared. A Reporter logs each error and raises the statuses once Bind gives it
-// the status service. It is safe for concurrent use.
+// status for each kind of fault, for each channel of a metadata, dropped samples, or
+// taken back samples fault, and for each part of a part fault. A repeat updates its
+// status in place. Clear deletes the status of a fault that cleared. A Reporter logs
+// each error and raises the statuses once Bind gives it the status service. It is safe
+// for concurrent use.
 type Reporter struct {
 	ins  alamos.Instrumentation
 	wake chan struct{}
@@ -187,13 +183,13 @@ func (r *Reporter) signal() {
 
 // Run raises the status of each queued error and deletes each cleared status once r is
 // bound, until ctx ends. Storage reports a failed removal, a failed clean, damaged
-// deletes, a skipped channel, a failed place, a failed truncation, an undo that loses
-// telemetry, and files that an undo moved aside again at each open while they last, so
-// in its first pass after Bind, Run also deletes each status of those kinds that this
-// start did not report. A status of any other kind stays until Clear, as for a failed
-// checkpoint, or until a person deletes it, as for torn domains, dropped samples, a
-// missing file, or old files that a conversion left unread. A pass whose write fails
-// keeps its work and runs again after retryInterval. It returns nil when ctx ends.
+// deletes, a skipped channel, an undo that loses telemetry, and files that an undo
+// moved aside again at each open while they last, so in its first pass after Bind, Run
+// also deletes each status of those kinds that this start did not report. A status of
+// any other kind stays until Clear, as for a failed checkpoint, or until a person
+// deletes it, as for dropped samples, or old files that a conversion left unread. A
+// pass whose write fails keeps its work and runs again after retryInterval. It returns
+// nil when ctx ends.
 func (r *Reporter) Run(ctx context.Context) error {
 	var (
 		cleared bool
@@ -382,16 +378,6 @@ func build(err error) status.Status[any] {
 			key,
 			err.Error(),
 		)
-	case errors.Is(err, cesium.ErrTornDomains):
-		key := channelKey(err)
-		st.Key = tornKey + "/" + key
-		st.Message = "Dropped data that a crash left incomplete"
-		st.Description = fmt.Sprintf(
-			"Storage opened channel %s without the data of the writes that a crash "+
-				"left incomplete. %s",
-			key,
-			err.Error(),
-		)
 	case errors.Is(err, cesium.ErrSamplesDropped):
 		key := channelKey(err)
 		st.Key = droppedKey + "/" + key
@@ -402,33 +388,6 @@ func build(err error) status.Status[any] {
 				"hands off the channel, or takes the index before the index writes "+
 				"those timestamps drops them. Writes go on. Check the writers of the "+
 				"channel and its index, then delete this status. %s",
-			key,
-			err.Error(),
-		)
-	case errors.Is(err, cesium.ErrFileMissing):
-		key := channelKey(err)
-		st.Key = missingKey + "/" + key
-		st.Message = "Data file missing"
-		st.Description = fmt.Sprintf(
-			"Storage has no file for a part of the data of channel %s, so reads of "+
-				"the time ranges below fail. Stop the Core and put each file back "+
-				"from a backup made after the last delete on this channel, or "+
-				"delete those time ranges. If a file went missing while the Core "+
-				"ran, also restart the Core, as new writes can still need that "+
-				"file. Then delete this status, which does not clear by itself. %s",
-			key,
-			err.Error(),
-		)
-	case errors.Is(err, cesium.ErrPlaceFailed):
-		key := channelKey(err)
-		st.Key = placeKey + "/" + key
-		st.Message = "Failed to recover data that an old delete hid"
-		st.Description = fmt.Sprintf(
-			"Synnax v0.62.0 could lose the time range of data next to the data that "+
-				"a person deleted. Storage failed to read such data of channel %s, "+
-				"or to save its time range, and tries again at each start. Until "+
-				"then, reads can leave that data out. Fix the storage, then restart "+
-				"the Core. %s",
 			key,
 			err.Error(),
 		)
@@ -461,17 +420,6 @@ func build(err error) status.Status[any] {
 				"once they are gone. %s",
 			err.Error(),
 		)
-	case errors.Is(err, cesium.ErrTruncateFailed):
-		key := channelKey(err)
-		st.Key = truncateKey + "/" + key
-		st.Message = "Failed to truncate a channel to its index"
-		st.Description = fmt.Sprintf(
-			"Storage could not cut channel %s to the samples that its index has "+
-				"timestamps for, and tries again at each start. A crash between the "+
-				"saves of a channel and its index can leave such samples. %s",
-			key,
-			err.Error(),
-		)
 	}
 	return st
 }
@@ -484,9 +432,7 @@ func isCondition(key string) bool {
 		key == deletesKey ||
 		key == convertedKey ||
 		key == movedAsideKey ||
-		strings.HasPrefix(key, metadataKey+"/") ||
-		strings.HasPrefix(key, placeKey+"/") ||
-		strings.HasPrefix(key, truncateKey+"/")
+		strings.HasPrefix(key, metadataKey+"/")
 }
 
 // channelKey returns the key of the channel that Cesium names in err.

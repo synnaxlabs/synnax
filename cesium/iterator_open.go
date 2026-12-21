@@ -45,17 +45,16 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 			chunkSize: db.chunkSize,
 			ins:       db.Instrumentation,
 			guard:     &db.guard,
+			db:        db,
+			deletes:   db.deletes.Load(),
+			bounds:    cfg.Bounds,
+			late: unary.IteratorConfig{
+				AutoChunkSize: cfg.AutoChunkSize,
+				Reduction:     cfg.Reduction,
+				Cache:         cache,
+			},
 		}
 	)
-	if db.engine != nil {
-		it.db, it.deletes = db, db.deletes.Load()
-		it.bounds = cfg.Bounds
-		it.late = unary.IteratorConfig{
-			AutoChunkSize: cfg.AutoChunkSize,
-			Reduction:     cfg.Reduction,
-			Cache:         cache,
-		}
-	}
 	it.clocks = it.clockArr[:0]
 	if len(cfg.Timed) > 0 {
 		it.timed = set.New(cfg.Timed...)
@@ -83,12 +82,10 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 		clockBuf [maxScannedClocks]*logClock
 		clocks   = clockBuf[:0]
 	)
-	if db.engine != nil {
-		if len(cfg.Channels) > len(clockBuf) {
-			clocks = make([]*logClock, 0, len(cfg.Channels))
-		}
-		clocks = db.logClocks(clocks, cfg.Channels, it)
+	if len(cfg.Channels) > len(clockBuf) {
+		clocks = make([]*logClock, 0, len(cfg.Channels))
 	}
+	clocks = db.logClocks(clocks, cfg.Channels, it)
 	for i, key := range cfg.Channels {
 		ucfg := unary.IteratorConfig{
 			Bounds:        cfg.Bounds,
@@ -98,27 +95,15 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 			Timed:         it.timed.Contains(key),
 			Stamps:        it.stamps,
 		}
-		if db.engine != nil {
-			if clocks[i] == nil {
-				it.pending = append(it.pending, key)
-				continue
-			}
-			iter, iterErr := db.openLogIterator(key, clocks[i], ucfg)
-			if iterErr != nil {
-				return nil, iterErr
-			}
-			internal = append(internal, iter)
+		if clocks[i] == nil {
+			it.pending = append(it.pending, key)
 			continue
 		}
-		uDB, ok := db.mu.dbs.unary[key]
-		if !ok {
-			return nil, db.noChannelError(key)
+		iter, iterErr := db.openLogIterator(key, clocks[i], ucfg)
+		if iterErr != nil {
+			return nil, iterErr
 		}
-		u, err := uDB.OpenIterator(ucfg)
-		if err != nil {
-			return nil, err
-		}
-		internal = append(internal, u)
+		internal = append(internal, iter)
 	}
 	if len(it.pending) > 0 {
 		if err = unary.CheckIteratorConfig(it.late); err != nil {

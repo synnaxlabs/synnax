@@ -90,8 +90,8 @@ type Iterator struct {
 	// err is the error of the last Next or Prev, which return only a bool. It stops the
 	// iterator until a seek or SetBounds clears it.
 	err error
-	// db is the DB of a read on the pointer log, and nil on the old layout. deletes is
-	// the count of channel deletes of db that the last check saw.
+	// db is the DB of the read. deletes is the count of channel deletes of db that the
+	// last check saw.
 	db      *DB
 	deletes uint64
 	// pending holds the channels of a read on the pointer log that held no segment at
@@ -195,7 +195,7 @@ func (i *Iterator) enterRead() (*appendGate, error) {
 // checks that no Delete took a channel of the read. A Delete during the call takes
 // effect at the next call.
 func (i *Iterator) startCall() (*appendGate, error) {
-	if !i.closed && i.gone == nil && i.db != nil {
+	if !i.closed && i.gone == nil {
 		i.checkChannels()
 	}
 	if i.gone != nil && !i.closed {

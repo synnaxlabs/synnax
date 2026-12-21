@@ -37,10 +37,7 @@ func (db *DB) noChannelError(key ChannelKey) error {
 // deleteRunning reports whether the delete of key has not finished. The caller holds
 // db.mu.
 func (db *DB) deleteRunning(key ChannelKey) bool {
-	if db.engine != nil {
-		return db.mu.deleting.Contains(key) || db.engine.dropping(key)
-	}
-	return db.intents.has(key)
+	return db.mu.deleting.Contains(key) || db.engine.dropping(key)
 }
 
 // StoredKey is a channel key that the DB holds files for.
@@ -76,38 +73,26 @@ func (db *DB) Keys() ([]StoredKey, error) {
 	db.mu.RLock()
 	defer db.mu.RUnlock()
 	var keys []StoredKey
-	if db.engine != nil {
-		users := db.engine.clockUsers()
-		for key := range db.engine.state.Keys() {
-			if db.mu.deleting.Contains(key) || db.mu.skippedDirs.Contains(key) ||
-				db.mu.torn.Contains(key) || !db.engine.known(key) {
-				continue
-			}
-			keys = append(keys, StoredKey{
-				Key:   key,
-				Size:  storedSize(db.engine.state.Channel(key)),
-				Users: slices.Sorted(maps.Keys(users[key])),
-			})
+	users := db.engine.clockUsers()
+	for key := range db.engine.state.Keys() {
+		if db.mu.deleting.Contains(key) || db.mu.skippedDirs.Contains(key) ||
+			db.mu.torn.Contains(key) || !db.engine.known(key) {
+			continue
 		}
-		for key := range db.mu.deleting {
-			keys = append(keys, StoredKey{Key: key, Deleted: true})
-		}
-		// After its Drop, a key leaves deleting while a read can still hold its
-		// directory.
-		for _, key := range db.engine.droppingKeys() {
-			if !db.mu.deleting.Contains(key) && !db.mu.torn.Contains(key) &&
-				!db.engine.known(key) {
-				keys = append(keys, StoredKey{Key: key, Deleted: true})
-			}
-		}
-	} else {
-		for key, u := range db.mu.dbs.unary {
-			keys = append(keys, StoredKey{Key: key, Size: u.Size()})
-		}
-		for key := range db.mu.virtualDirs {
-			keys = append(keys, StoredKey{Key: key})
-		}
-		for _, key := range db.intents.live() {
+		keys = append(keys, StoredKey{
+			Key:   key,
+			Size:  storedSize(db.engine.state.Channel(key)),
+			Users: slices.Sorted(maps.Keys(users[key])),
+		})
+	}
+	for key := range db.mu.deleting {
+		keys = append(keys, StoredKey{Key: key, Deleted: true})
+	}
+	// After its Drop, a key leaves deleting while a read can still hold its
+	// directory.
+	for _, key := range db.engine.droppingKeys() {
+		if !db.mu.deleting.Contains(key) && !db.mu.torn.Contains(key) &&
+			!db.engine.known(key) {
 			keys = append(keys, StoredKey{Key: key, Deleted: true})
 		}
 	}

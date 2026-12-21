@@ -18,6 +18,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/meta"
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
@@ -473,6 +474,24 @@ func keptIndexes(fs xfs.FS, in *intents) (set.Set[ChannelKey], error) {
 		}
 	}
 	return kept, nil
+}
+
+// namedIndex returns the index that the metadata file in dir names, or zero when the
+// file is missing, does not decode, or names no index. It reads the file as stored, so
+// it finds the index of a channel whose metadata does not validate.
+func namedIndex(dir xfs.FS, codec encoding.Codec) (ChannelKey, error) {
+	exists, err := dir.Exists(meta.File)
+	if err != nil || !exists {
+		return 0, err
+	}
+	ch, err := meta.Read(dir, codec)
+	if errors.Is(err, meta.ErrInvalid) {
+		return 0, nil
+	}
+	if err != nil || ch.IsIndex {
+		return 0, err
+	}
+	return ch.Index, nil
 }
 
 // finishIntents removes the directory of each key in keys that fs holds, then syncs the

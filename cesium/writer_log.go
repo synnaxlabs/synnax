@@ -1010,7 +1010,7 @@ func (w *logWriter) validate(fr Frame) (telem.Series, int64, error) {
 			continue
 		}
 		s := fr.RawSeriesAt(i)
-		// The clock takes int64 stamps too, as the index writer of the old layout does.
+		// The clock takes int64 stamps too.
 		if err := lk.ch.ValidateSeries(s); err != nil {
 			return clock, 0, channel.Wrap(k, err)
 		}
@@ -1459,7 +1459,7 @@ func (w *logWriter) commitRanges(ctx context.Context) error {
 			continue
 		}
 		// A commit that goes on in a stretch changes the time from the end of the
-		// commit before it, as the domain of the old layout does.
+		// commit before it.
 		start := telem.TimeStamp(c.First)
 		if w.stamps == nil && w.samples > 0 && start == w.first && w.since != 0 {
 			start = w.since
@@ -2497,4 +2497,60 @@ func (w *logWriter) closeFiles() error {
 		}
 	}
 	return err
+}
+
+// maxListedDataChannels is the most data channels that the error for a missing index
+// lists.
+const maxListedDataChannels = 8
+
+func oneSeriesPerChannelError(ch channel.Channel) error {
+	return channel.Wrap(ch.Key, errors.Wrap(
+		validate.ErrValidation,
+		"frame must have exactly one series per channel, found more than one for "+
+			"the channel",
+	))
+}
+
+func sameLengthForAllSeriesError(
+	ch channel.Channel,
+	lengthOfFrame int64,
+	series telem.Series,
+) error {
+	return channel.Wrap(ch.Key, errors.Wrapf(
+		validate.ErrValidation,
+		"frame must have the same length for all series. The rest of the series in "+
+			"the frame have length %d, while the series for the channel has length "+
+			"%d. See https://docs.synnaxlabs.com/reference/client/write-data#rule-1",
+		lengthOfFrame,
+		series.Len(),
+	))
+}
+
+// missingChannelError returns the error for a frame of the group of index, whose data
+// channels are data, with no series for missing. It sorts data.
+func missingChannelError(index, missing ChannelKey, data []ChannelKey) error {
+	if index == missing {
+		slices.Sort(data)
+		shown := min(len(data), maxListedDataChannels)
+		needs := make([]error, 0, shown+2)
+		needs = append(needs, validate.ErrValidation)
+		for _, k := range data[:shown] {
+			needs = append(needs, channel.Wrap(k, errors.New("needs the index")))
+		}
+		if hidden := len(data) - shown; hidden > 0 {
+			needs = append(needs, errors.Newf("and %d more", hidden))
+		}
+		return channel.Wrap(index, errors.Wrap(
+			errors.Join(needs...),
+			"received no data for index channel, which must be provided when "+
+				"writing to its data channels",
+		))
+	}
+	return channel.Wrap(index, errors.Wrap(
+		channel.Wrap(missing, errors.Wrap(
+			validate.ErrValidation,
+			"frame has no series for the channel",
+		)),
+		"frame must have exactly one series for each data channel of the index",
+	))
 }

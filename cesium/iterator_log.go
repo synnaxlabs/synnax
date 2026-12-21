@@ -685,8 +685,8 @@ type logCursor struct {
 	// then.
 	counted bool
 	from    uint64
-	// cur is the range of the last valid move, which a failed Next or Prev keeps, as on
-	// the old layout. A seek loads again, so one that finds no range leaves none.
+	// cur is the range of the last valid move, which a failed Next or Prev keeps. A
+	// seek loads again, so one that finds no range leaves none.
 	cur state.Range
 	// parked is true from a park of the view that found c valid until its next seek.
 	// The seek reads cur only to set seeked, since the next call places c again by
