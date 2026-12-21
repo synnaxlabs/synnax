@@ -581,6 +581,7 @@ func (e *Engine) attempt(
 	err = r.run(readCtx, read)
 	wg.Wait()
 	p.holds = r.holds
+	p.dropped = r.dropped
 	p.merge(r.marks)
 	p.merge(r.fresh)
 	for b := range batches {
@@ -666,6 +667,9 @@ type progress struct {
 	unindexed       marks
 	// holds holds the holds of the last reader, so that the next attempt keeps them.
 	holds map[channel.Key]telem.Alignment
+	// dropped holds the dropped frames of the last reader, so that the next attempt
+	// sends them.
+	dropped Positions
 	// reported is the Through of the last checkpoint.
 	reported telem.TimeStamp
 	// unreported is set once a channel is marked, until OnCheckpoint reports it.
@@ -682,6 +686,7 @@ func (e *Engine) newProgress(confirmed Positions, behind ChannelPositions) *prog
 		confirmedValues: make(map[channel.Key]telem.TimeStamp),
 		unindexed:       make(marks),
 		holds:           make(map[channel.Key]telem.Alignment),
+		dropped:         make(Positions),
 	}
 	for _, f := range e.flows {
 		index := f.index.Key()
