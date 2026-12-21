@@ -43,8 +43,6 @@ type indexes struct {
 	name                      *gorp.SortedIndex[Key, *Device, string]
 	serial                    *gorp.LookupIndex[Key, *Device, uint32]
 	rack                      *gorp.KeyReference[Key, *Device, rack.Key]
-	readIndex                 *gorp.KeyReference[Key, *Device, channel.Key]
-	writeStateIndex           *gorp.KeyReference[Key, *Device, channel.Key]
 	group                     *gorp.KeyReference[Key, *Device, group.Key]
 	portsAnalogInput          *gorp.KeyReference[Key, *Device, channel.Key]
 	portsAnalogOutputCommand  *gorp.KeyReference[Key, *Device, channel.Key]
@@ -84,58 +82,6 @@ func newIndexes() indexes {
 			) error {
 				if t, ok := to[e.Rack]; ok {
 					e.Rack = t
-				}
-				return nil
-			},
-		}),
-		readIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
-			Name:     "read_index",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *Device) []channel.Key {
-				if e.ReadIndex == nil {
-					return nil
-				}
-				return []channel.Key{*e.ReadIndex}
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Device,
-				to map[channel.Key]channel.Key,
-			) error {
-				if e.ReadIndex != nil {
-					if t, ok := to[*e.ReadIndex]; ok {
-						*e.ReadIndex = t
-					}
-				}
-				return nil
-			},
-		}),
-		writeStateIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
-			Name:     "write_state_index",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *Device) []channel.Key {
-				if e.WriteStateIndex == nil {
-					return nil
-				}
-				return []channel.Key{*e.WriteStateIndex}
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Device,
-				to map[channel.Key]channel.Key,
-			) error {
-				if e.WriteStateIndex != nil {
-					if t, ok := to[*e.WriteStateIndex]; ok {
-						*e.WriteStateIndex = t
-					}
 				}
 				return nil
 			},
@@ -1054,8 +1000,6 @@ func (i indexes) all() []gorp.Index[Key, *Device] {
 func (i indexes) references() []gorp.Reference[Key, *Device] {
 	return []gorp.Reference[Key, *Device]{
 		i.rack,
-		i.readIndex,
-		i.writeStateIndex,
 		i.group,
 		i.portsAnalogInput,
 		i.portsAnalogOutputCommand,
@@ -1191,40 +1135,6 @@ func MatchNames(vals ...string) Filter {
 func MatchSerials(vals ...uint32) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Device] {
 		return r.indexes.serial.Filter(vals...)
-	}
-}
-
-// MatchReadIndexes returns a filter for devices
-// whose ReadIndex matches any of the provided
-// values.
-func MatchReadIndexes(vals ...channel.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, *Device] {
-		return r.indexes.readIndex.Filter(vals...)
-	}
-}
-
-// MatchHasReadIndex returns a filter for devices whose
-// ReadIndex holds a target when has is true, and holds none when has is false.
-func MatchHasReadIndex(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, *Device] {
-		return r.indexes.readIndex.FilterHolding(has)
-	}
-}
-
-// MatchWriteStateIndexes returns a filter for devices
-// whose WriteStateIndex matches any of the provided
-// values.
-func MatchWriteStateIndexes(vals ...channel.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, *Device] {
-		return r.indexes.writeStateIndex.Filter(vals...)
-	}
-}
-
-// MatchHasWriteStateIndex returns a filter for devices whose
-// WriteStateIndex holds a target when has is true, and holds none when has is false.
-func MatchHasWriteStateIndex(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, *Device] {
-		return r.indexes.writeStateIndex.FilterHolding(has)
 	}
 }
 

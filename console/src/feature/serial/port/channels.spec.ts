@@ -44,11 +44,6 @@ describe("Serial.Port.CHANNELS", async () => {
   });
 
   it("should store the channels that a deploy made", async () => {
-    const [index] = (
-      await client.channels.create([
-        { name: id.create(), dataType: "timestamp", isIndex: true },
-      ])
-    ).map(({ key }) => key);
     const [field, command] = await createChannels(2);
     const port = await createPort(client, rack.key);
     const holder = await Serial.Port.CHANNELS.retrieve(client, port.key);
@@ -57,13 +52,12 @@ describe("Serial.Port.CHANNELS", async () => {
       client,
       {
         ...holder,
-        read: { "e#m": { index, channels: { "/a_b": field } } },
+        read: { "e#m": { channels: { "/a_b": field } } },
         write: { "t#f": command },
       },
       before,
     );
     const stored = await client.serial.ports.retrieve({ key: port.key });
-    // The record stores no index: each channel holds its own.
     expect(stored.reads).toEqual({ "e#m": { channels: { "/a_b": field } } });
     expect(stored.writes).toEqual({ "t#f": { channel: command } });
     expect(Serial.Port.CHANNELS.of(stored)).toEqual({

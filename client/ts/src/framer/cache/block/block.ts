@@ -498,19 +498,18 @@ export class Raw implements Block {
   }
 
   /**
-   * @returns the samples of the piece that the block does not hold yet: those after
-   * the samples of the piece's space that the block holds with no gap from the piece's
-   * start, across series. Their time range spans their own stamps.
+   * @returns the alignment after the samples of the piece's space that the block holds
+   * with no gap from the alignment from, across series, or from when it holds none.
    * @param p - The piece.
-   * @param stamps - The stamps of the piece, at its alignment and with its length.
+   * @param from - The alignment the held samples start at or before.
    */
-  unheld(p: Series, stamps: Series): Series {
+  heldTo(p: Series, from: bigint): bigint {
     const spans = this.fetchedOf(p.clock).map((s) => ({ s, span: s.timeRange }));
     const live = this.buffer?.leadingBuffer;
     const range = this.buffer?.dataTimeRange;
     if (live != null && range != null && live.length > 0 && live.clock === p.clock)
       spans.push({ s: live, span: range });
-    let upper = p.alignment;
+    let upper = from;
     // The series of one space are in alignment order, so the held samples chain.
     for (const { s, span } of spans)
       if (
@@ -521,7 +520,18 @@ export class Raw implements Block {
         const { upper: hi } = s.alignmentBounds;
         if (hi > upper) upper = hi;
       }
-    const held = Number(upper - p.alignment);
+    return upper;
+  }
+
+  /**
+   * @returns the samples of the piece that the block does not hold yet: those after
+   * the samples of the piece's space that the block holds with no gap from the piece's
+   * start, across series. Their time range spans their own stamps.
+   * @param p - The piece.
+   * @param stamps - The stamps of the piece, at its alignment and with its length.
+   */
+  unheld(p: Series, stamps: Series): Series {
+    const held = Number(this.heldTo(p, p.alignment) - p.alignment);
     if (held <= 0) return p;
     if (held >= p.length) return p.sub(0, 0);
     return derive(p.sub(held), {

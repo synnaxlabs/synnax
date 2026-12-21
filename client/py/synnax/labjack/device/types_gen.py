@@ -782,9 +782,6 @@ class Device(BaseModel):
         connection: Is the connection the scanner last found the device on.
         identifier: Is the prefix of the device's channel names. The device is
             unconfigured while it is empty.
-        read_index: Is the index channel of the channels that the device reads into.
-        write_state_index: Is the index channel of the state channels of the device's
-            outputs.
         status: Is the current operational status of the device.
         model: Is the model of the device. It selects the ports the device has.
         ports: Holds the channel maps and the accessories of the device's model.
@@ -797,8 +794,6 @@ class Device(BaseModel):
     serial: int = Field(gt=0, le=4294967295)
     connection: Connection
     identifier: str = ""
-    read_index: channel.Key | None = Field(default=None, ge=0, le=4294967295)
-    write_state_index: channel.Key | None = Field(default=None, ge=0, le=4294967295)
     status: Status | None = None
     model: Model
     ports: Ports
