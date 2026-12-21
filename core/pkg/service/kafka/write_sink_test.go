@@ -371,6 +371,9 @@ var _ = Describe("Write task with targets", func() {
 			Keys:           channel.Keys{index.Key()},
 			Start:          stamp,
 			ControlSubject: testSubject,
+			// The stamp must be visible before the commands arrive, or both commands
+			// go past the stamps.
+			Sync: new(true),
 		}))
 		Expect(MustSucceed(clock.Write(frame.NewUnary(
 			index.Key(),
