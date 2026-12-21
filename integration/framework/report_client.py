@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import threading
+from collections import Counter
 
 import synnax as sy
 from framework.models import STATUS, SYMBOLS, Log, Test
@@ -30,23 +31,16 @@ class ReportClient:
     def get_statistics(self) -> dict[str, int]:
         """Calculate and return test execution statistics."""
         with self._tests_lock:
-            passed = sum(1 for r in self._tests if r.status == STATUS.PASSED)
-            flaky = sum(1 for r in self._tests if r.status == STATUS.FLAKY)
-            skipped = sum(1 for r in self._tests if r.status == STATUS.SKIPPED)
-            failed = sum(1 for r in self._tests if r.status == STATUS.FAILED)
-            killed = sum(1 for r in self._tests if r.status == STATUS.KILLED)
-            timeout = sum(1 for r in self._tests if r.status == STATUS.TIMEOUT)
-            total_failed = failed + killed + timeout
-
+            n = Counter(r.status for r in self._tests)
             return {
                 "total": len(self._tests),
-                "passed": passed,
-                "flaky": flaky,
-                "skipped": skipped,
-                "failed": failed,
-                "killed": killed,
-                "timeout": timeout,
-                "total_failed": total_failed,
+                "passed": n[STATUS.PASSED],
+                "flaky": n[STATUS.FLAKY],
+                "skipped": n[STATUS.SKIPPED],
+                "failed": n[STATUS.FAILED],
+                "killed": n[STATUS.KILLED],
+                "timeout": n[STATUS.TIMEOUT],
+                "total_failed": n[STATUS.FAILED] + n[STATUS.KILLED] + n[STATUS.TIMEOUT],
             }
 
     def print_summary(self, conductor_range: sy.Range | None) -> None:
