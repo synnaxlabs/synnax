@@ -309,6 +309,108 @@ var _ = Describe("Writer", func() {
 			),
 		)
 
+		Describe("Channels that two bindings hold", func() {
+			withTwoOutputs := func() slave.Slave {
+				s := newSlave()
+				s.PDOs.Outputs = append(s.PDOs.Outputs, slave.OutputEntry{
+					Name:      "Output 2",
+					Index:     0x7000,
+					SubIndex:  2,
+					BitLength: 1,
+					DataType:  "uint8",
+					PDOIndex:  0x1600,
+				})
+				return s
+			}
+
+			DescribeTable(
+				"Should refuse a read or state channel that another binding holds",
+				func(ctx SpecContext, bind func(s *slave.Slave), message string) {
+					s := withTwoOutputs()
+					bind(&s)
+					Expect(w.Create(ctx, &s)).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(message)),
+					))
+				},
+				Entry(
+					"two reads of one channel",
+					func(s *slave.Slave) {
+						s.ReadBindings = []slave.ReadBinding{
+							{
+								Index:    0x6000,
+								SubIndex: 0x11,
+								Samples:  slave.SamplesRaw,
+								Channel:  chs[1],
+							},
+							{
+								Index:    0x6000,
+								SubIndex: 0x11,
+								Samples:  slave.SamplesScaled,
+								Channel:  chs[1],
+							},
+						}
+					},
+					"read_bindings.1: entry 0x6000:11 holds the channel of "+
+						"read_bindings.0 (entry 0x6000:11)",
+				),
+				Entry(
+					"two states of one channel",
+					func(s *slave.Slave) {
+						s.WriteBindings = []slave.WriteBinding{
+							{
+								Index:    0x7000,
+								SubIndex: 1,
+								Command:  chs[0],
+								State:    new(chs[2]),
+							},
+							{
+								Index:    0x7000,
+								SubIndex: 2,
+								Command:  chs[1],
+								State:    new(chs[2]),
+							},
+						}
+					},
+					"write_bindings.1: entry 0x7000:02 holds the channel of "+
+						"write_bindings.0 (entry 0x7000:01)",
+				),
+				Entry(
+					"one channel as a read and a state",
+					func(s *slave.Slave) {
+						s.ReadBindings = []slave.ReadBinding{{
+							Index:    0x6000,
+							SubIndex: 0x11,
+							Samples:  slave.SamplesRaw,
+							Channel:  chs[1],
+						}}
+						s.WriteBindings = []slave.WriteBinding{
+							{
+								Index:    0x7000,
+								SubIndex: 1,
+								Command:  chs[0],
+								State:    new(chs[1]),
+							},
+						}
+					},
+					"write_bindings.0: entry 0x7000:01 holds the channel of "+
+						"read_bindings.0 (entry 0x6000:11)",
+				),
+			)
+
+			It("Should accept one command channel for two outputs", func(
+				ctx SpecContext,
+			) {
+				s := withTwoOutputs()
+				s.WriteBindings = []slave.WriteBinding{
+					{Index: 0x7000, SubIndex: 1, Command: chs[0], State: new(chs[1])},
+					{Index: 0x7000, SubIndex: 2, Command: chs[0], State: new(chs[2])},
+				}
+				Expect(w.Create(ctx, &s)).To(Succeed())
+				Expect(retrieve(ctx, s.Key).WriteBindings).To(HaveLen(2))
+			})
+		})
+
 		It("Should refuse PDOs that drop a bound entry", func(ctx SpecContext) {
 			s := create(ctx)
 			Expect(w.Apply(ctx, s.Key, set("read_bindings", []slave.ReadBinding{

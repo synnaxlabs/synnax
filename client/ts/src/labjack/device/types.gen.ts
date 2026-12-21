@@ -454,12 +454,6 @@ const deviceZSchema = z.object({
    * while it is empty.
    */
   identifier: z.string().default(""),
-  /** readIndex is the index channel of the channels that the device reads into. */
-  readIndex: zod.nullToUndefined(channel.keyZ),
-  /**
-   * writeStateIndex is the index channel of the state channels of the device's outputs.
-   */
-  writeStateIndex: zod.nullToUndefined(channel.keyZ),
   /** status is the current operational status of the device. */
   status: statusZ.optional(),
   /** model is the model of the device. It selects the ports the device has. */

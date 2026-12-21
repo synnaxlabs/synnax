@@ -640,11 +640,6 @@ type Device struct {
 	// Identifier is the prefix of the device's channel names. The device is
 	// unconfigured while it is empty.
 	Identifier string `json:"identifier" msgpack:"identifier"`
-	// ReadIndex is the index channel of the channels that the device reads into.
-	ReadIndex *channel.Key `json:"read_index,omitzero" msgpack:"read_index,omitempty"`
-	// WriteStateIndex is the index channel of the state channels of the device's
-	// outputs.
-	WriteStateIndex *channel.Key `json:"write_state_index,omitzero" msgpack:"write_state_index,omitempty"`
 	// Status is the current operational status of the device.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Model is the model of the device. It selects the ports the device has.

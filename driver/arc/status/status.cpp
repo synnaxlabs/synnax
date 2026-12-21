@@ -29,13 +29,14 @@ std::pair<std::string, x::errors::Error> queue_set(
     const std::string &key_or_name,
     const std::string &message,
     const std::string &variant,
+    const x::telem::Timestamp time,
     Refusal refusal
 ) {
     ::grpc::status::SetByKeyOrNameRequest req;
     req.set_key_or_name(key_or_name);
     req.set_message(message);
     req.set_variant(variant);
-    req.set_time(x::telem::Timestamp::now().nanoseconds());
+    req.set_time(time.nanoseconds());
     const auto err = outbox.set_status(
         req,
         [weak = std::weak_ptr(sets), key_or_name](
