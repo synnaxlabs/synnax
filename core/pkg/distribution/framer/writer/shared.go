@@ -76,10 +76,10 @@ func (s *session) wrote(st, written cesium.Frame) {
 	for _, c := range s.ws {
 		if holds(written, c.member.keys) {
 			c.member.writes.Add(1)
-			s.markStored(c.member)
 		}
 		// A write of data without its clock also returns the stamps of the data.
 		if holdsSamples(st, c.clock) && holdsSamples(written, c.clock) {
+			s.markStored(c.member)
 			c.entry.stamped(c.member)
 			if c.deferred != nil {
 				c.deferred, c.took = nil, true
