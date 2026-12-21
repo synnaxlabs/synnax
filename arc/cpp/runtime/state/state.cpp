@@ -517,6 +517,8 @@ std::pair<Series, bool> Node::consume_input(const size_t i) {
     this->accumulated[i].time = src.time;
     this->accumulated[i].last_rev = src.rev;
     this->accumulated[i].consumed = true;
+    this->aligned_data[i] = src.data;
+    this->aligned_time[i] = src.time;
     return {src.data, true};
 }
 

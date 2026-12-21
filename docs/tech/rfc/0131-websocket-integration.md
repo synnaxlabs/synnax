@@ -36,9 +36,10 @@ form with no script, across reconnects. The work lands in two phases.
 1. **A WebSocket message is a datagram**: A read gives one message and a write sends
    one, as UDP does with datagrams. An ICD with framing splits each message, and one
    with none reads one ICD message per WebSocket message (RFC 0115 §3.0).
-2. **The task holds what it sends**: `start_request` lives on the read entry beside
-   `poll` (RFC 0115 decision 17). The device holds how the connection opens: address,
-   TLS, login, and headers.
+2. **The task picks what it sends**: The read entry holds its start request beside
+   `poll`. The device holds how the connection opens: address, TLS, login, and headers.
+   RFC 0115 decisions 17 and 25 (2026-12-21) put the request's bytes in an ICD message
+   that the entry names, and RFC 0115 Phase 35 moves `start_request` there.
 3. **One copy of the HTTP pieces**: Login, TLS, headers, and query parameters reuse the
    types that HTTP uses. The login union moves out of `http_server.oracle` into a schema
    of its own, as TLS sits in `tls.oracle`. The Driver code and the Console section that
