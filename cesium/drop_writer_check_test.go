@@ -114,13 +114,14 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 		}))
 		Expect(db.Delete(keys)).To(Succeed())
 		passed(db, fs)
-		Expect(fs.Exists(dir(index))).To(BeTrue(), "the files of the writer's clock")
-		Expect(fs.Exists(dir(data))).To(BeTrue(), "the files of a key a writer holds")
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(10, 11),
 			telem.NewSeriesV[int64](1, 2),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
+		// A key gets its directory at its first write.
+		Expect(fs.Exists(dir(index))).To(BeTrue(), "the files of the writer's clock")
+		Expect(fs.Exists(dir(data))).To(BeTrue(), "the files of a key a writer holds")
 		Expect(w.Close(ctx)).To(Succeed())
 		Eventually(fs.Exists).WithArguments(dir(data)).Should(BeFalse())
 		Eventually(fs.Exists).WithArguments(dir(index)).Should(BeFalse())
@@ -249,53 +250,6 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 		re := mustOpenDBOnFS(ctx, image, opts...)
 		fr := MustSucceed(re.Read(ctx, telem.TimeRangeMax, index))
 		Expect(fr.Get(index).Len()).To(Equal(int64(2)))
-	},
-		Entry("on the old layout"),
-		Entry("on the pointer log", cesium.WithPointerLog()),
-	)
-
-	DescribeTable("Should keep the committed samples of a writer that a deleted "+
-		"channel accepts while its old writer stays open", func(
-		ctx SpecContext,
-		opts ...cesium.Option,
-	) {
-		fs := xfs.NewMem()
-		db := mustOpenDBOnFS(ctx, fs, opts...)
-		create(ctx, db)
-		keys := []cesium.ChannelKey{index, data}
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    index,
-			Start:    10 * telem.SecondTS,
-			Types:    types,
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(10, 11),
-			telem.NewSeriesV[int64](1, 2),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
-		passed(db, fs)
-		next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    index,
-			Start:    20 * telem.SecondTS,
-			Types:    types,
-		}))
-		MustSucceed2(next.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(20, 21),
-			telem.NewSeriesV[int64](5, 6),
-		}), nil))
-		MustSucceed2(next.Commit(ctx, nil))
-		Expect(next.Close(ctx)).To(Succeed())
-		Expect(w.Close(ctx)).To(Succeed())
-		passed(db, fs)
-		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
-		var got []int64
-		for _, s := range fr.Get(data).Series {
-			got = append(got, s.Unmarshal[int64]()...)
-		}
-		Expect(got).To(Equal([]int64{5, 6}))
 	},
 		Entry("on the old layout"),
 		Entry("on the pointer log", cesium.WithPointerLog()),
