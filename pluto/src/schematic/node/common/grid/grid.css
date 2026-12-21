@@ -132,6 +132,31 @@
     }
 }
 
+/* A name takes the weight, spacing, and color of what its part is. */
+.pluto-schematic__node--reading .pluto-symbol__label {
+    font-weight: 600;
+}
+
+.pluto-schematic__node--valve .pluto-symbol__label {
+    font-weight: 600;
+    letter-spacing: 0.12em;
+}
+
+.pluto-schematic__node--equipment .pluto-symbol__label {
+    font-weight: 500;
+    letter-spacing: 0.12em;
+}
+
+.pluto-schematic__node--vessel .pluto-symbol__label {
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    color: var(--pluto-gray-l9);
+}
+
+.pluto-schematic__node--reference .pluto-symbol__label {
+    font-weight: 500;
+}
+
 .react-flow__node {
     .pluto-grid__rotate {
         top: calc(var(--pluto-grid-inset-top, 0px) - 5rem);

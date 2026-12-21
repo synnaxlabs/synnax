@@ -53,6 +53,15 @@ describe("Drop.symbolsOf", () => {
     },
   );
 
+  it("should start the label of a dropped readout and a dropped valve at small", () => {
+    const cmd = createChannel("fuel_vlv_cmd", DataType.UINT8);
+    const state = createChannel("fuel_vlv_state", DataType.UINT8);
+    const dropped = Drop.symbolsOf([createChannel("pressure"), cmd, state]);
+    expect(dropped.map(({ config }) => config.variant)).toEqual(["readout", "symbol"]);
+    for (const { config } of dropped)
+      expect("label" in config && config.label.level).toBe("small");
+  });
+
   it("should make a readout for a lone uint8 channel", () => {
     const [{ config }] = Drop.symbolsOf([createChannel("count", DataType.UINT8)]);
     expect(config.variant).toBe("readout");

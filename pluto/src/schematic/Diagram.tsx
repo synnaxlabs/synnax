@@ -167,11 +167,13 @@ const NodeRenderer = ({
       />
     );
   }
+  const kind = Node.kindOf(config);
   // The marks style the node of React Flow around this element, which shows nothing.
   return (
     <div
       className={CSS.cls(
         CSS.BE("schematic", "node"),
+        kind != null && CSS.BEM("schematic", "node", kind),
         covered && CSS.BEM("schematic", "node", "covered"),
         focused && CSS.BEM("schematic", "node", "focused"),
         highlighted && CSS.BEM("schematic", "node", "highlighted"),

@@ -21,6 +21,18 @@ import { createSynnaxWrapper, renderForm } from "@/testutil";
 const createSetpoint = (input: object = {}): Node.Config =>
   schematic.nodeConfigZ.parse({ variant: "setpoint", ...input });
 
+// createPart makes the config of a new part from the key of its symbol in the toolbar:
+// a built-in name or a node variant.
+const createPart = (key: string, input: object = {}): Node.Config =>
+  Node.createConfig(
+    (Node.BUILTINS.has(key)
+      ? { variant: "symbol", spec: { type: "builtin", name: key }, ...input }
+      : { variant: key, ...input }) as Node.Input<Node.Variant>,
+  );
+
+const levelOf = (config: Node.Config): string | undefined =>
+  "label" in config ? config.label.level : undefined;
+
 describe("Schematic.Node.resolveSpec", () => {
   it("should return the registered spec for a variant", () => {
     expect(Node.resolveSpec("tank")).toBe(Node.REGISTRY.tank);
@@ -227,6 +239,71 @@ describe("Schematic.Node.createConfig", () => {
   it("should reject an unknown variant", () => {
     expect(() => Node.createConfig({ variant: "not-a-symbol" } as never)).toThrow();
   });
+
+  it.each([
+    ["tank", "h3"],
+    ["iso_tank", "h3"],
+    ["heat_exchanger_general", "h3"],
+    ["thruster", "h3"],
+    ["gate_valve", "small"],
+    ["valve", "small"],
+    ["cavity_pump", "small"],
+    ["pressure_transmitter", "small"],
+    ["readout", "small"],
+    ["off_page_reference", "small"],
+    ["t_junction", "h5"],
+    ["box", "h5"],
+  ])("should start the label of a new %s at %s", (key, level) => {
+    expect(levelOf(createPart(key))).toBe(level);
+  });
+
+  it("should keep the label level that the input sets", () => {
+    expect(levelOf(createPart("tank", { label: { level: "small" } }))).toBe("small");
+    expect(levelOf(createPart("gate_valve", { label: { level: "h2" } }))).toBe("h2");
+  });
+});
+
+describe("Schematic.Node.kindOf", () => {
+  it("should give each symbol of a group the kind of the group", () => {
+    const kinded = Node.GROUPS.filter(({ kind }) => kind != null);
+    expect(kinded.length).toBeGreaterThan(0);
+    for (const { key, kind, symbols } of kinded)
+      for (const symbol of symbols)
+        expect(Node.kindOf(createPart(symbol)), `${key}: ${symbol}`).toBe(kind);
+  });
+
+  it("should give an ISO symbol the kind of its twin in the full set", () => {
+    expect(Node.kindOf(createPart("iso_ball_valve"))).toBe("valve");
+    expect(Node.kindOf(createPart("iso_tank"))).toBe("vessel");
+    expect(Node.kindOf(createPart("iso_cavity_pump"))).toBe("equipment");
+    expect(Node.kindOf(createPart("iso_flowmeter_coriolis"))).toBe("reading");
+    expect(Node.kindOf(createPart("iso_heat_exchanger_general"))).toBe("vessel");
+  });
+
+  it("should give an old valve name the kind of the valve that draws it", () => {
+    expect(Node.ALIASES.size).toBeGreaterThan(0);
+    for (const [alias, name] of Node.ALIASES)
+      expect(Node.kindOf(createPart(alias)), alias).toBe(Node.kindOf(createPart(name)));
+    expect(Node.kindOf(createPart("valve"))).toBe("valve");
+  });
+
+  it("should give a readout and an off-page reference their own kinds", () => {
+    expect(Node.kindOf(createPart("readout"))).toBe("reading");
+    expect(Node.kindOf(createPart("off_page_reference"))).toBe("reference");
+  });
+
+  it.each(["t_junction", "burst_disc", "agitator", "text_box", "button", "setpoint"])(
+    "should give no kind to a %s",
+    (key) => expect(Node.kindOf(createPart(key))).toBeUndefined(),
+  );
+
+  it("should give no kind to a custom symbol", () => {
+    const config = Node.createConfig({
+      variant: "symbol",
+      spec: { type: "custom", key: uuid.create() },
+    });
+    expect(Node.kindOf(config)).toBeUndefined();
+  });
 });
 
 describe("Schematic.Node.symbolKey", () => {
@@ -382,6 +459,14 @@ describe("Schematic.Node.changeConfig", () => {
     const tank = Node.createConfig({ variant: "tank", label: { maxInlineSize: 80 } });
     const changed = Node.changeConfig(tank, { variant: "button" });
     expect(changed.label.maxInlineSize).toBe(80);
+  });
+
+  it("should keep the label level of a part that changes to another kind", () => {
+    const changed = Node.changeConfig(createPart("tank"), {
+      variant: "symbol",
+      spec: { type: "builtin", name: "gate_valve" },
+    });
+    expect(levelOf(changed)).toBe("h3");
   });
 
   it("should keep the size of a field that changes", () => {
