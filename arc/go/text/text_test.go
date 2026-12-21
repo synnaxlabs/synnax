@@ -12877,6 +12877,36 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			Expect(started[0].Activations).To(HaveLen(2))
 		})
 
+		const mixed = `
+			sequence mixed() {
+				stage hold {
+					1.0 -> valve
+				}
+				sequence run {
+					stage a {
+						0.0 -> valve
+					}
+				}
+			}
+			stage watch(target stage) {
+				tank_pt > 500 => target
+			}
+			stage follow(seq sequence) {
+				start => seq
+			}
+		`
+
+		It("Should pass on a member that fits the parameter", func(ctx SpecContext) {
+			analyze(ctx, mixed+`
+				stage good(hf sequence) {
+					inline watch(hf.hold)
+					start => follow(hf.run)
+				}
+				x := mixed()
+				abort_cmd => good(x)
+			`)
+		})
+
 		DescribeTable(
 			"Should report what only a call shows, at the argument",
 			func(ctx SpecContext, source, code, message, at string) {
@@ -12943,6 +12973,30 @@ var _ = Describe("Sequences and stages with parameters", func() {
 				abort_cmd => bad(x)
 			`, "E5019", "partial start of a stage: 'x.inner' is inside the stage "+
 				"'top'", "x)"),
+			Entry("a sequence that a parameter passes on to a stage parameter", mixed+`
+				stage bad(hf sequence) {
+					inline watch(hf.run)
+				}
+				x := mixed()
+				abort_cmd => bad(x)
+			`, "E3005", "invalid argument value: argument 'x.run' for parameter "+
+				"'target' of stage 'watch' must be a stage", "x)"),
+			Entry("a sequence that a parameter passes on after an arrow", mixed+`
+				stage bad(hf sequence) {
+					start => watch(hf.run)
+				}
+				x := mixed()
+				abort_cmd => bad(x)
+			`, "E3005", "invalid argument value: argument 'x.run' for parameter "+
+				"'target' of stage 'watch' must be a stage", "x)"),
+			Entry("a stage that a parameter passes on to a sequence parameter", mixed+`
+				stage bad(hf sequence) {
+					inline follow(hf.hold)
+				}
+				x := mixed()
+				abort_cmd => bad(x)
+			`, "E3005", "invalid argument value: argument 'x.hold' for parameter "+
+				"'seq' of stage 'follow' must be a sequence", "x)"),
 			Entry("a member of a step", `
 				stage bad(t stage) {
 					start => t.m

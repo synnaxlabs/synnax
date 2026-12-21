@@ -1428,6 +1428,7 @@ func bindArg[T antlr.ParserRuleContext](
 ) (argument, bool) {
 	if body.FindChild(param.Name).IsBodyInput() {
 		ref, ok := bindBody(ctx, expr, name, inPlace, kg, shell)
+		ok = ok && passedOnFits(ctx, expr, ref, body, name, param)
 		return argument{body: ref}, ok
 	}
 	if param.Type.Kind != types.KindChan && readsChannel(ctx, expr) {
@@ -1464,6 +1465,30 @@ func bindArg[T antlr.ParserRuleContext](
 		return argument{}, false
 	}
 	return argument{value: parsed.Value}, true
+}
+
+// passedOnFits reports a member of a parameter of the caller that param cannot take.
+func passedOnFits[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	expr parser.IExpressionContext,
+	ref *bodyRef,
+	body *symbol.Symbol,
+	name string,
+	param types.Param,
+) bool {
+	n := parser.ExpressionName(expr)
+	// The analyzer checks each other argument, and a declaration has no call.
+	if n.Tail == "" || ref.variable == nil || ctx.Scope.BodyInput(n.Head) == nil {
+		return true
+	}
+	if ref.variable.Target.BodyMember(ref.path).Type.Kind == param.Type.Kind {
+		return true
+	}
+	ctx.Diagnostics.Add(codes.FuncArgValue.Atf(ref.site,
+		"argument '%s' for parameter '%s' of %s '%s' must be a %s",
+		ref.name, param.Name, flow.BodyNoun(body), name, param.Type,
+	))
+	return false
 }
 
 // boundBody returns what the call of this copy of the body passed to param, at tail.
