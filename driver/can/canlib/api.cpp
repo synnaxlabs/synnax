@@ -68,7 +68,8 @@ std::pair<std::shared_ptr<API>, x::errors::Error> load(const std::string &librar
           loaded->take(api.read_error_counters, "canReadErrorCounters") &&
           loaded->take(api.request_statistics, "canRequestBusStatistics") &&
           loaded->take(api.get_statistics, "canGetBusStatistics") &&
-          loaded->take(api.error_text, "canGetErrorText")))
+          loaded->take(api.error_text, "canGetErrorText") &&
+          loaded->take(api.set_notify, "kvSetNotifyCallback")))
         return {
             nullptr,
             x::errors::Error(

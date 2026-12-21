@@ -212,7 +212,9 @@ allows one open per channel: a second open fails with "channel occupied" (PEAK f
 t=2988 and t=6607). gs_usb and slcan allow one USB claim or one serial port. The session
 sets the union of its tasks' filters on its port. CANlib shows a handle the frames of
 other handles only, so the Kvaser port opens the interface twice: one handle reads, and
-one sends.
+one sends. A third handle takes the CANlib callback at each change of the state of the
+controller, because a Kvaser adapter can leave the bus and come back between two
+requests for its state (§4.4).
 
 ### 4.2 Backends
 
@@ -308,11 +310,17 @@ fields that CANalyzer, PCAN-View, CanKing, and Vehicle Spy show.
   sent are lost. When the adapter does not start again, the next restart brings the
   interface up. The restart needs `CAP_NET_ADMIN`, which the Driver service does not
   have (`driver/daemon/daemon_linux.cpp:60`), so the capability is the switch; without
-  it, the status gives the `ip link` command. On CANlib the controller starts again only
-  after every handle goes off the bus, so a restart takes both handles of the port off.
-  It fails while another program is on the interface, and the status says so. On gs_usb
-  the restart resets the controller, sets its bit timing again, and starts it. Some
-  candleLight versions also recover by themselves, and others never do.
+  it, the status gives the `ip link` command. A Kvaser adapter ends a bus-off by itself,
+  about 17 ms later on a Leaf v3 (the station), and CANlib has no setting that stops it:
+  no `canIOCTL_` code in `canlib.h` does, and the Linux driver keeps a controller off
+  only by stopping it after the event (`kvaser_usb_hydra.c`, `CMD_STOP_CHIP_REQ`). So
+  the port takes its handles off the bus when it reads a bus-off, up to 20 ms after the
+  event, and keeps them off until the restart. On CANlib the controller starts again
+  only after every handle goes off the bus, so a restart takes all three handles of the
+  port off. It fails while another program is on the interface, and the status says so;
+  the controller then ends each bus-off by itself. On gs_usb the restart resets the
+  controller, sets its bit timing again, and starts it. Some candleLight versions also
+  recover by themselves, and others never do.
 - **State on gs_usb**: the adapter sends an error frame when the state changes, and can
   lose that frame on a full bus. The backend therefore also asks for the state each
   second, on firmware that answers. Other firmware gives only the error frames.

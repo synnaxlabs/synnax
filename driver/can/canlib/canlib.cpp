@@ -232,7 +232,10 @@ public:
 namespace {
 /// @brief ChannelPort is an open channel of CANlib. One handle reads and another sends,
 /// because CANlib gives the frames that a handle sends to the other handles of the
-/// channel.
+/// channel. A third handle hears each change of the state of the controller, because
+/// an adapter can leave the bus and come back between two requests for its state. A
+/// Kvaser adapter ends a bus-off by itself, so the port takes its handles off the bus
+/// when it reads one, and the restart of the session puts them on again.
 class ChannelPort final : public can::Port {
     const std::shared_ptr<Host> host;
     const API &api;
@@ -247,6 +250,12 @@ class ChannelPort final : public can::Port {
     /// @brief tx_mu keeps a restart apart from a send.
     std::mutex tx_mu;
     Handle tx = CLOSED;
+    /// @brief watch is the handle that the callback of CANlib reads, on a thread of
+    /// CANlib. Other calls use it only while the callback is off.
+    Handle watch = CLOSED;
+    std::mutex seen_mu;
+    /// @brief seen is the worst state that watch read since the last read of the port.
+    ErrorState seen = ErrorState::ACTIVE;
 
     std::vector<Filter> filters;
     /// @brief time is the time of the last frame on the clock of the adapter, in
@@ -257,6 +266,9 @@ class ChannelPort final : public can::Port {
     std::chrono::steady_clock::time_point next_statistics;
     /// @brief measured is true once the adapter was asked for its statistics.
     bool measured = false;
+    /// @brief parked is true while the port keeps the controller off the bus after a
+    /// bus-off, until a restart.
+    bool parked = false;
 
     /// @returns why the channel cannot use bitrate, which it runs at actual.
     [[nodiscard]] x::errors::Error mismatch(
@@ -455,9 +467,63 @@ class ChannelPort final : public can::Port {
         return x::errors::NIL;
     }
 
+    /// @brief keeps the state of the controller when CANlib calls back handle after a
+    /// change of the state.
+    static void changed(const Handle handle, void *context, std::uint32_t) {
+        auto *port = static_cast<ChannelPort *>(context);
+        std::uint32_t flags = 0;
+        if (port->api.read_status(handle, &flags) < 0) return;
+        const std::lock_guard lock(port->seen_mu);
+        port->seen = std::max(port->seen, state_of(flags));
+    }
+
+    /// @brief makes CANlib call changed at each change of the state of the controller.
+    [[nodiscard]] x::errors::Error listen() {
+        const auto status = this->api.set_notify(
+            this->watch,
+            &ChannelPort::changed,
+            this,
+            NOTIFY_STATUS
+        );
+        if (status < 0 && !unsupported(status))
+            return this->failed("watch its state", status);
+        return x::errors::NIL;
+    }
+
+    /// @brief stops the calls of changed, after the one that runs ends, and forgets
+    /// the states that it kept.
+    void unlisten() {
+        if (this->watch >= 0) this->api.set_notify(this->watch, nullptr, nullptr, 0);
+        const std::lock_guard lock(this->seen_mu);
+        this->seen = ErrorState::ACTIVE;
+    }
+
+    /// @brief takes each handle off the bus, so that the controller stays off it until
+    /// a restart. Puts them on again when another program keeps the controller on the
+    /// bus.
+    [[nodiscard]] x::errors::Error park() {
+        this->unlisten();
+        std::lock_guard lock(this->tx_mu);
+        for (const auto handle: {this->tx, this->rx, this->watch})
+            if (const auto status = this->api.bus_off(handle); status < 0)
+                return this->failed("take it off the bus", status);
+        std::uint32_t flags = 0;
+        const auto
+            status = this->api.handle_data(this->rx, ITEM_FLAGS, &flags, sizeof(flags));
+        if (status < 0 || (flags & FLAG_ON_BUS) == 0) {
+            this->parked = true;
+            return x::errors::NIL;
+        }
+        for (const auto handle: {this->rx, this->tx, this->watch})
+            if (const auto on = this->api.bus_on(handle); on < 0)
+                return this->failed("put it on the bus", on);
+        return this->listen();
+    }
+
     /// @brief takes the health of the controller, and asks the adapter for the next
     /// one when it is due.
     x::errors::Error poll() {
+        if (this->parked) return x::errors::NIL;
         const auto at = this->now();
         if (at >= this->next_state) {
             this->next_state = at + STATE_PERIOD.chrono();
@@ -468,7 +534,14 @@ class ChannelPort final : public can::Port {
         std::uint32_t flags = 0;
         if (const auto status = this->api.read_status(this->rx, &flags); status < 0)
             return this->failed("read its state", status);
-        this->health.state = state_of(flags);
+        {
+            const std::lock_guard lock(this->seen_mu);
+            this->health.state = std::max(
+                state_of(flags),
+                std::exchange(this->seen, ErrorState::ACTIVE)
+            );
+        }
+        if (this->health.state == ErrorState::BUS_OFF) return this->park();
         if ((this->capabilities & CAP_ERROR_COUNTERS) != 0) {
             std::uint32_t sent = 0;
             std::uint32_t received = 0;
@@ -536,7 +609,7 @@ public:
         );
     }
 
-    /// @brief opens both handles on channel number of CANlib, for CAN FD when fd is
+    /// @brief opens the handles on channel number of CANlib, for CAN FD when fd is
     /// true.
     /// @returns the Status of the first open that fails.
     Status open(const int number, const bool fd) {
@@ -547,10 +620,12 @@ public:
             this->rx = this->api.open(number, flags | OPEN_NO_INIT_ACCESS);
         if (this->rx < 0) return this->rx;
         this->tx = this->api.open(number, flags | OPEN_NO_INIT_ACCESS);
-        return std::min(this->tx, 0);
+        if (this->tx < 0) return this->tx;
+        this->watch = this->api.open(number, flags | OPEN_NO_INIT_ACCESS);
+        return std::min(this->watch, 0);
     }
 
-    /// @brief puts both handles on the bus with the settings of bus.
+    /// @brief puts the handles on the bus with the settings of bus.
     x::errors::Error start(const synnax::can::bus::Bus &bus) {
         if (this->owner)
             if (const auto err = this->apply(bus)) return err;
@@ -560,15 +635,16 @@ public:
                  std::tuple{this->rx, CONTROL_QUEUE_SIZE, QUEUE_SIZE},
                  std::tuple{this->rx, CONTROL_RESET_CLOCK, 0U},
                  std::tuple{this->tx, CONTROL_RESET_CLOCK, 0U},
+                 std::tuple{this->watch, CONTROL_RESET_CLOCK, 0U},
              })
             if (const auto status = control(this->api, handle, code, value); status < 0)
                 return this->failed("set up", status);
-        for (const auto handle: {this->rx, this->tx}) {
+        for (const auto handle: {this->rx, this->tx, this->watch}) {
             if (const auto err = this->accept(handle, {})) return err;
             if (const auto status = this->api.bus_on(handle); status < 0)
                 return this->failed("go on the bus", status);
         }
-        return x::errors::NIL;
+        return this->listen();
     }
 
     /// @brief makes CANlib give handle only the frames that can match one of filters.
@@ -634,9 +710,18 @@ public:
     }
 
     x::errors::Error restart() override {
+        this->unlisten();
+        auto err = this->restart_controller();
+        if (const auto listen_err = this->listen(); !err) err = listen_err;
+        return err;
+    }
+
+    /// @brief takes each handle off the bus and puts it on again, while the callback
+    /// is off.
+    [[nodiscard]] x::errors::Error restart_controller() {
         std::lock_guard lock(this->tx_mu);
         // The controller starts again when its last handle goes on the bus again.
-        for (const auto handle: {this->tx, this->rx})
+        for (const auto handle: {this->tx, this->rx, this->watch})
             if (const auto status = this->api.bus_off(handle); status < 0)
                 return this->failed("restart", status, transport::CONFIG_ERROR);
         std::uint32_t flags = 0;
@@ -645,8 +730,9 @@ public:
         const bool held = status >= 0 && (flags & FLAG_ON_BUS) != 0;
         if (status >= 0 && !held)
             status = this->api.control(this->tx, CONTROL_FLUSH_SENDS, nullptr, 0);
-        for (const auto handle: {this->rx, this->tx})
+        for (const auto handle: {this->rx, this->tx, this->watch})
             if (const auto on = this->api.bus_on(handle); on < 0) status = on;
+        this->parked = false;
         if (status < 0) return this->failed("restart", status, transport::CONFIG_ERROR);
         if (held)
             return x::errors::Error(
@@ -660,7 +746,8 @@ public:
     }
 
     void close() override {
-        for (auto *handle: {&this->tx, &this->rx}) {
+        this->unlisten();
+        for (auto *handle: {&this->watch, &this->tx, &this->rx}) {
             if (*handle < 0) continue;
             this->api.bus_off(*handle);
             this->api.close(*handle);

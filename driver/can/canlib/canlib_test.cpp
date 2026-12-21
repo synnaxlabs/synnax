@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
@@ -498,17 +499,53 @@ TEST_F(CanlibTest, CutsLongPayload) {
 /// the worst one when it reports several.
 TEST_F(CanlibTest, GivesStateOfController) {
     const auto port = this->open();
+    EXPECT_EQ(read(*port).health.state, ErrorState::ACTIVE);
+    this->fake.edit(this->leaf, [](auto &c) { c.chip = CHIP_ERROR_WARNING; });
+    EXPECT_EQ(read(*port).health.state, ErrorState::ACTIVE);
     for (const auto &[chip, state]: {
              std::pair{CHIP_ERROR_WARNING, ErrorState::WARNING},
              std::pair{CHIP_ERROR_WARNING | CHIP_ERROR_PASSIVE, ErrorState::PASSIVE},
-             std::pair{CHIP_BUS_OFF | CHIP_ERROR_PASSIVE, ErrorState::BUS_OFF},
              std::pair{0U, ErrorState::ACTIVE},
+             std::pair{CHIP_BUS_OFF | CHIP_ERROR_PASSIVE, ErrorState::BUS_OFF},
          }) {
         this->fake.edit(this->leaf, [chip](auto &c) { c.chip = chip; });
         this->time += STATE_PERIOD.chrono();
         EXPECT_EQ(read(*port).health.state, state);
     }
-    this->fake.edit(this->leaf, [](auto &c) { c.chip = CHIP_BUS_OFF; });
+}
+
+/// @brief it should give a bus-off that starts and ends between two reads, before the
+/// port asks for the state again.
+TEST_F(CanlibTest, GivesBusOffThatEndsBetweenReads) {
+    const auto port = this->open();
+    EXPECT_EQ(read(*port).health.state, ErrorState::ACTIVE);
+    this->fake.change(this->leaf, CHIP_ERROR_PASSIVE);
+    this->fake.change(this->leaf, CHIP_BUS_OFF | CHIP_ERROR_PASSIVE);
+    this->fake.change(this->leaf, 0);
+    EXPECT_EQ(read(*port).health.state, ErrorState::BUS_OFF);
+}
+
+/// @brief it should give the worst state since the last read, then the state after it.
+TEST_F(CanlibTest, GivesWorstStateSinceLastRead) {
+    const auto port = this->open();
+    this->fake.change(this->leaf, CHIP_ERROR_PASSIVE);
+    this->fake.change(this->leaf, CHIP_ERROR_WARNING);
+    EXPECT_EQ(read(*port).health.state, ErrorState::PASSIVE);
+    EXPECT_EQ(read(*port).health.state, ErrorState::WARNING);
+}
+
+/// @brief it should keep a controller that ended a bus-off by itself off the bus until
+/// a restart, so that the session owns its recovery.
+TEST_F(CanlibTest, KeepsControllerOffBusUntilRestart) {
+    const auto port = this->open();
+    this->fake.change(this->leaf, CHIP_BUS_OFF);
+    this->fake.change(this->leaf, 0);
+    EXPECT_EQ(read(*port).health.state, ErrorState::BUS_OFF);
+    EXPECT_FALSE(this->fake.on_bus(this->leaf));
+    this->time += STATE_PERIOD.chrono();
+    EXPECT_EQ(read(*port).health.state, ErrorState::BUS_OFF);
+    ASSERT_NIL(port->restart());
+    EXPECT_TRUE(this->fake.on_bus(this->leaf));
     EXPECT_EQ(read(*port).health.state, ErrorState::ACTIVE);
 }
 
@@ -708,6 +745,18 @@ TEST_F(CanlibTest, RestartsController) {
     EXPECT_EQ(contract::read(*port).size(), 1U);
 }
 
+/// @brief it should forget a state that it heard before a restart, so that the restart
+/// does not look failed, and hear each change after it.
+TEST_F(CanlibTest, HearsStateAfterRestart) {
+    const auto port = this->open();
+    this->fake.change(this->leaf, CHIP_BUS_OFF);
+    ASSERT_NIL(port->restart());
+    EXPECT_EQ(read(*port).health.state, ErrorState::ACTIVE);
+    this->fake.change(this->leaf, CHIP_BUS_OFF);
+    this->fake.change(this->leaf, 0);
+    EXPECT_EQ(read(*port).health.state, ErrorState::BUS_OFF);
+}
+
 /// @brief it should say that another program on the bus prevents a restart, and restart
 /// the controller once that program leaves.
 TEST_F(OtherProgramTest, PreventsRestart) {
@@ -748,6 +797,37 @@ TEST_F(CanlibTest, SessionReopensAdapterAfterReplug) {
     const auto back = this->fake.add({});
     ASSERT_EVENTUALLY_NIL(session->send(frame, TIMEOUT));
     EXPECT_GE(this->fake.get(back).sent.size(), 1U);
+}
+
+/// @brief it should report a bus-off that ends between two reads of the session, then
+/// the bus as connected again.
+TEST_F(CanlibTest, SessionReportsBusOffThatEndsBetweenReads) {
+    struct Reports {
+        std::mutex mu;
+        std::string messages;
+    };
+    const auto reports = std::make_shared<Reports>();
+    const auto messages = [&reports] {
+        const std::lock_guard lock(reports->mu);
+        return reports->messages;
+    };
+    Sessions sessions(
+        Session::Config{
+            .backend = std::make_shared<Backend>([this] {
+                return std::pair{this->fake.api(), x::errors::NIL};
+            }),
+        }
+    );
+    const auto session = ASSERT_NIL_P(
+        sessions.acquire(props(), [reports](const synnax::can::bus::Status &s) {
+            const std::lock_guard lock(reports->mu);
+            reports->messages += s.message + ". ";
+        })
+    );
+    ASSERT_EVENTUALLY_EQ(messages(), "Connected. ");
+    this->fake.change(this->leaf, CHIP_BUS_OFF);
+    this->fake.change(this->leaf, 0);
+    ASSERT_EVENTUALLY_EQ(messages(), "Connected. Bus off. Connected. ");
 }
 
 namespace {
