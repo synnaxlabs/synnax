@@ -564,7 +564,11 @@ func (p *pacer) next(
 	span telem.TimeSpan,
 	send func(framer.Frame) error,
 ) (bool, error) {
-	if !p.positioned || p.cursor >= p.bounds.End {
+	if !p.positioned {
+		return false, nil
+	}
+	if p.cursor >= p.bounds.End {
+		p.prevStart = p.bounds.End
 		return false, nil
 	}
 	if !p.onSample && span != AutoSpan {

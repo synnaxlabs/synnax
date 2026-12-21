@@ -618,6 +618,34 @@ var _ = Describe("Pacer", Ordered, func() {
 				Expect(iter.Close()).To(Succeed())
 			},
 		)
+
+		It(
+			"Should read back from the end after a Next past the end, as a stored read does",
+			func(ctx SpecContext) {
+				fast, fastIndex := create(ctx, "end_fast", span(1, 12), seconds)
+				create(ctx, "end_slow", []float64{1, 3, 5, 7, 9, 11}, tens)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "end_back",
+					Expression: "return end_fast + end_slow",
+				}))
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys: []channel.Key{
+						calc.Key(), calc.Index(), fast.Key(), fastIndex.Key(),
+					},
+					Bounds: telem.TimeRange{Start: secs(1), End: secs(9)},
+				}))
+				Expect(iter.SeekFirst()).To(BeTrue())
+				Expect(iter.Next(4 * telem.Second)).To(BeTrue())
+				Expect(iter.Next(4 * telem.Second)).To(BeTrue())
+				Expect(iter.Next(4 * telem.Second)).To(BeFalse())
+				Expect(iter.Prev(4 * telem.Second)).To(BeTrue())
+				Expect(stamps(iter.Value().Get(fastIndex.Key()).Series)).
+					To(Equal(stampsAt(5, 6, 7, 8)))
+				Expect(stamps(iter.Value().Get(calc.Index()).Series)).
+					To(Equal(stampsAt(5, 6, 7, 8)))
+				Expect(iter.Close()).To(Succeed())
+			},
+		)
 	})
 
 	Describe("Operations", func() {
