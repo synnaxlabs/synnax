@@ -56,7 +56,8 @@ var _ = Describe("Readouts", func() {
 		Entry("the widest", uint16(65535), uint16(65533)),
 	)
 
-	DescribeTable("Should keep the width of a resized value and add its units",
+	DescribeTable(
+		"Should keep the width of a resized value and add its units",
 		func(ctx SpecContext, size uint16, units string, level text.Level, want uint16) {
 			old := v13.ValueNodeConfig{InlineSize: size, Units: units, Level: level}
 			Expect(lift(ctx, old).InlineSize).To(HaveValue(Equal(want)))
