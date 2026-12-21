@@ -882,20 +882,6 @@ const KINDS = {
 /** KindName names a kind of power device. */
 export type KindName = keyof typeof KINDS;
 
-const ACTIVE = "active";
-/** VALUE is the key of the number state that holds a battery's state of charge. */
-const VALUE = "value";
-
-const CHARGE_STATES: schematic.symbol.State[] = [
-  { type: "number", key: VALUE, name: "Value", bounds: { lower: 0, upper: 100 } },
-];
-
-const when = (value: number): schematic.symbol.Condition => ({
-  type: "equals",
-  state: ACTIVE,
-  values: [value],
-});
-
 /**
  * looksOf returns the parts and looks of a device whose drawing is shapes, width wide.
  * A conductor takes the node's color, and the marks in a window take the color of the
@@ -929,19 +915,29 @@ const looksOf = (
   }
   if (has(GLOW)) {
     parts.push(part("glow", "Glow", GLOW));
-    looks.push({ key: "glow", part: "glow", when: when(1), fill: Custom.ENTRY });
+    looks.push({
+      key: "glow",
+      part: "glow",
+      when: Custom.whenActive(1),
+      fill: Custom.ENTRY,
+    });
   }
   if (has(FAN)) {
     parts.push(part("fan", "Fan", FAN));
-    looks.push({ key: "fan", part: "fan", when: when(1), stroke: Custom.LIT });
+    looks.push({
+      key: "fan",
+      part: "fan",
+      when: Custom.whenActive(1),
+      stroke: Custom.LIT,
+    });
   }
   if (has(ON)) {
     parts.push(part("on", on, ON));
-    looks.push({ key: "on", part: "on", when: when(0), hidden: true });
+    looks.push({ key: "on", part: "on", when: Custom.whenActive(0), hidden: true });
   }
   if (has(OFF)) {
     parts.push(part("off", off, OFF));
-    looks.push({ key: "off", part: "off", when: when(1), hidden: true });
+    looks.push({ key: "off", part: "off", when: Custom.whenActive(1), hidden: true });
   }
   if (has(CHARGED)) {
     parts.push(part("charge", "Charge", CHARGED), part("front", "Front", FRONT));
@@ -949,14 +945,14 @@ const looksOf = (
       {
         key: "charge",
         part: "charge",
-        motion: { type: "level", state: VALUE, side: "left" },
+        motion: { type: "level", state: Custom.VALUE, side: "left" },
       },
       {
         key: "front",
         part: "front",
         motion: {
           type: "move",
-          state: VALUE,
+          state: Custom.VALUE,
           from: { x: 0, y: 0 },
           to: { x: n((BATTERY.w / width) * 1e4) / 1e4, y: 0 },
         },
@@ -973,7 +969,7 @@ const BEHAVIORS: Record<
 > = {
   report: { family: "contact" },
   switch: { family: "switch" },
-  charge: { states: CHARGE_STATES, interactions: [] },
+  charge: { states: Custom.VALUE_STATES, interactions: [] },
   still: {},
 };
 
