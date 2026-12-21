@@ -147,21 +147,23 @@ interface Binding {
   channel: channel.Key;
 }
 
+const sameLocation = <B extends { location: AnyLocation }>(a: B, b: B): boolean =>
+  locationKey(a.location) === locationKey(b.location);
+
 // Returns the actions that bind each wanted binding in the list at path, in order. A
 // binding that the list already holds gives no action. Each wanted binding needs a key
 // that no other binding ever had. With a reused key, the Core would skip the insert, or
 // a remove from a stale copy would delete a newer binding.
-const stage = <B extends Binding>(
+const stage = <B extends Binding & { location: AnyLocation }>(
   path: "reads" | "writes",
   stored: B[],
   wanted: B[],
-  sameValue: (a: B, b: B) => boolean,
   conflicts: (a: B, b: B) => boolean,
 ): modbus.server.Action[] => {
   const actions: modbus.server.Action[] = [];
   let next = stored;
   for (const w of wanted) {
-    if (next.some((b) => b.channel === w.channel && sameValue(b, w))) continue;
+    if (next.some((b) => b.channel === w.channel && sameLocation(b, w))) continue;
     const replaced = next.filter((b) => b.channel === w.channel || conflicts(b, w));
     actions.push(
       ...replaced.map(({ key }) => modbus.server.remove({ path: [path], key })),
@@ -177,9 +179,6 @@ const stage = <B extends Binding>(
   }
   return actions;
 };
-
-const sameLocation = <B extends { location: AnyLocation }>(a: B, b: B): boolean =>
-  locationKey(a.location) === locationKey(b.location);
 
 // Returns the index of each channel of a wanted read, and of each stored read at the
 // value of a wanted read. A channel that is gone, or that the caller cannot retrieve,
@@ -220,7 +219,6 @@ export const bind = async (
       "reads",
       server.reads,
       reads.map((r) => ({ ...r, key: id.create() })),
-      sameLocation,
       (b, w) =>
         sameLocation(b, w) &&
         (indexes.get(w.channel) ?? 0) !== 0 &&
@@ -230,7 +228,6 @@ export const bind = async (
       "writes",
       server.writes,
       writes.map((w) => ({ ...w, key: id.create() })),
-      sameLocation,
       (a, b) => writesOverlap(a.location, b.location),
     ),
   ];
