@@ -40,7 +40,7 @@ const feed = (key: (name: string) => channel.Key): schematic.New => {
     levelHidden: true,
   };
   const value = (text: string, ch: string, units: string, inlineSize = 90): Config => ({
-    variant: "value",
+    variant: "readout",
     label: label(text),
     channel: key(ch),
     units,

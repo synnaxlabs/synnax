@@ -163,7 +163,8 @@ type LabeledConfig = versions.LabeledConfig
 // actuated symbols.
 type ControlStateConfig = versions.ControlStateConfig
 
-// ReadoutConfig is the configuration of the readout that shows a symbol's state.
+// ReadoutConfig is the configuration of the readout that shows a symbol's state, beside
+// the symbol. ReadoutNodeConfig is the readout that stands alone.
 type ReadoutConfig = versions.ReadoutConfig
 
 // NodeConfig is the configuration of one node. The variant selects the symbol rendered
@@ -200,15 +201,12 @@ const (
 	ScaleNodeConfigType NodeConfigType = versions.ScaleNodeConfigType
 	// SetpointNodeConfigType is the configuration for numeric setpoint symbols.
 	SetpointNodeConfigType NodeConfigType = versions.SetpointNodeConfigType
-	// StateIndicatorNodeConfigType is the configuration for multi-state indicator
-	// symbols.
-	StateIndicatorNodeConfigType NodeConfigType = versions.StateIndicatorNodeConfigType
-	// StringDisplayNodeConfigType is the configuration for live string display symbols.
-	StringDisplayNodeConfigType NodeConfigType = versions.StringDisplayNodeConfigType
 	// TextBoxNodeConfigType is the configuration for text box annotation symbols.
 	TextBoxNodeConfigType NodeConfigType = versions.TextBoxNodeConfigType
-	// ValueNodeConfigType is the configuration for live telemetry value symbols.
-	ValueNodeConfigType NodeConfigType = versions.ValueNodeConfigType
+	// ReadoutNodeConfigType is the configuration for a symbol that shows a channel: a
+	// number, text, or the name of an enumeration entry. ReadoutConfig is the readout
+	// of a symbol node.
+	ReadoutNodeConfigType NodeConfigType = versions.ReadoutNodeConfigType
 	// CylinderNodeConfigType is the configuration for cylinder vessel symbols.
 	CylinderNodeConfigType NodeConfigType = versions.CylinderNodeConfigType
 	// TankNodeConfigType is the configuration for tank vessel symbols.
@@ -253,17 +251,13 @@ type ScaleNodeConfig = versions.ScaleNodeConfig
 // SetpointNodeConfig is the configuration for numeric setpoint symbols.
 type SetpointNodeConfig = versions.SetpointNodeConfig
 
-// StateIndicatorNodeConfig is the configuration for multi-state indicator symbols.
-type StateIndicatorNodeConfig = versions.StateIndicatorNodeConfig
-
-// StringDisplayNodeConfig is the configuration for live string display symbols.
-type StringDisplayNodeConfig = versions.StringDisplayNodeConfig
-
 // TextBoxNodeConfig is the configuration for text box annotation symbols.
 type TextBoxNodeConfig = versions.TextBoxNodeConfig
 
-// ValueNodeConfig is the configuration for live telemetry value symbols.
-type ValueNodeConfig = versions.ValueNodeConfig
+// ReadoutNodeConfig is the configuration for a symbol that shows a channel: a number,
+// text, or the name of an enumeration entry. ReadoutConfig is the readout of a symbol
+// node.
+type ReadoutNodeConfig = versions.ReadoutNodeConfig
 
 // CylinderNodeConfig is the configuration for cylinder vessel symbols.
 type CylinderNodeConfig = versions.CylinderNodeConfig

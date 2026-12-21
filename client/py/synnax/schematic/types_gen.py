@@ -220,7 +220,8 @@ class ControlStateConfig(BaseModel):
 
 
 class ReadoutConfig(BaseModel):
-    """Is the configuration of the readout that shows a symbol's state.
+    """Is the configuration of the readout that shows a symbol's state, beside the
+    symbol. ReadoutNodeConfig is the readout that stands alone.
 
     Attributes:
         hidden: Hides the readout.
@@ -620,15 +621,11 @@ class GaugeNodeConfig(LabeledConfig, NumericTelemConfig, StalenessConfig):
     """Is the configuration for gauge symbols."""
 
     variant: Literal["gauge"] = "gauge"
-    position: spatial.XY = Field(default_factory=lambda: spatial.XY(x=0, y=0))
     stroke_color: color_.Ref | None = None
     bounds: spatial.Endpoints = Field(
         default_factory=lambda: spatial.Endpoints(lower=0, upper=100)
     )
     bar_width: int = Field(default=10, ge=1, le=65535)
-    location: spatial.LocationXY = Field(
-        default_factory=lambda: spatial.LocationXY(x="left", y="center")
-    )
     units: str = ""
     level: text_.Level = "h5"
 
@@ -707,7 +704,6 @@ class ScaleNodeConfig(LabeledConfig, ScaleIndicatorConfig):
 
     variant: Literal["scale"] = "scale"
     orientation: spatial.OuterLocation = "top"
-    position: spatial.XY = Field(default_factory=lambda: spatial.XY(x=0, y=0))
     dimensions: spatial.Dimensions = Field(
         default_factory=lambda: spatial.Dimensions(width=34, height=160)
     )
@@ -733,29 +729,6 @@ class SetpointNodeConfig(LabeledConfig, StalenessConfig):
     control: ControlStateConfig = Field(default_factory=lambda: ControlStateConfig())
 
 
-class StateIndicatorNodeConfig(LabeledConfig, StalenessConfig):
-    """Is the configuration for multi-state indicator symbols."""
-
-    variant: Literal["state_indicator"] = "state_indicator"
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    stroke_color: color_.Ref | None = None
-    enumeration: enumeration_.Key | None = None
-    inline_size: int = Field(default=100, ge=1, le=65535)
-    size: ComponentSize = "medium"
-
-
-class StringDisplayNodeConfig(LabeledConfig, StalenessConfig):
-    """Is the configuration for live string display symbols."""
-
-    variant: Literal["string_display"] = "string_display"
-    stroke_color: color_.Ref | None = None
-    text_color: color_.Ref | None = None
-    tooltip: list[str] = Field(default_factory=list)
-    inline_size: int = Field(default=100, ge=1, le=65535)
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    level: text_.Level = "h4"
-
-
 class TextBoxNodeConfig(LabeledConfig):
     """Is the configuration for text box annotation symbols."""
 
@@ -768,22 +741,20 @@ class TextBoxNodeConfig(LabeledConfig):
     value: str = ""
 
 
-class ValueNodeConfig(LabeledConfig, NumericTelemConfig, StalenessConfig):
-    """Is the configuration for live telemetry value symbols."""
+class ReadoutNodeConfig(LabeledConfig, NumericTelemConfig, StalenessConfig):
+    """Is the configuration for a symbol that shows a channel: a number, text, or the
+    name of an enumeration entry. ReadoutConfig is the readout of a symbol node.
+    """
 
-    variant: Literal["value"] = "value"
-    position: spatial.XY = Field(default_factory=lambda: spatial.XY(x=0, y=0))
+    variant: Literal["readout"] = "readout"
+    enumeration: enumeration_.Key | None = None
     stroke_color: color_.Ref | None = None
     text_color: color_.Ref | None = None
     fill_color: color_.Ref | None = None
-    tooltip: list[str] = Field(default_factory=list)
     redline: color__.Scale = Field(default_factory=lambda: color__.Scale())
     units: str = ""
     inline_size: int = Field(default=70, ge=1, le=65535)
     level: text_.Level = "h4"
-    location: spatial.LocationXY = Field(
-        default_factory=lambda: spatial.LocationXY(x="left", y="center")
-    )
 
 
 class CylinderNodeConfig(LabeledConfig, ScaledConfig):
@@ -819,7 +790,6 @@ class TankNodeConfig(LabeledConfig):
     level_hidden: bool = False
     caret_side: spatial.OuterLocation = "right"
     level: text_.Level = "small"
-    position: spatial.XY = Field(default_factory=lambda: spatial.XY(x=0, y=0))
     stroke_color: color_.Ref | None = None
     fill_color: color_.Ref | None = None
     dimensions: spatial.Dimensions = Field(
@@ -914,10 +884,8 @@ NodeConfig = Annotated[
     | SelectNodeConfig
     | ScaleNodeConfig
     | SetpointNodeConfig
-    | StateIndicatorNodeConfig
-    | StringDisplayNodeConfig
     | TextBoxNodeConfig
-    | ValueNodeConfig
+    | ReadoutNodeConfig
     | CylinderNodeConfig
     | TankNodeConfig
     | GroupBoxNodeConfig

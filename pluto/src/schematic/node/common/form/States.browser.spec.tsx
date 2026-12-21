@@ -20,7 +20,7 @@ import { Form } from "@/schematic/node/common/form";
 import { Label } from "@/schematic/node/common/label";
 import { createAsyncSynnaxWrapper, renderForm } from "@/testutil";
 
-const path = deep.path<schematic.StateIndicatorNodeConfig>();
+const path = deep.path<schematic.ReadoutNodeConfig>();
 
 const client = createTestClient();
 
@@ -50,18 +50,18 @@ describe("Form.EnumerationField", () => {
   });
 
   const renderStates = (
-    config: Partial<z.input<typeof schematic.stateIndicatorNodeConfigZ>> = {},
+    config: Partial<z.input<typeof schematic.readoutNodeConfigZ>> = {},
     name = "",
   ) =>
     renderForm(
       <Label.NameProvider value={{ name, onNameChange: vi.fn() }}>
-        <Form.EnumerationField path={path.enumeration} symbolName="State indicator" />
+        <Form.EnumerationField path={path.enumeration} symbolName="Readout" />
       </Label.NameProvider>,
-      schematic.stateIndicatorNodeConfigZ.parse({
-        variant: "state_indicator",
+      schematic.readoutNodeConfigZ.parse({
+        variant: "readout",
         ...config,
       }),
-      schematic.stateIndicatorNodeConfigZ,
+      schematic.readoutNodeConfigZ,
       wrapper,
     );
 
@@ -112,9 +112,7 @@ describe("Form.EnumerationField", () => {
       const c = renderStates();
       await openCreate(c);
       await created(c.value);
-      expect(prompt).toHaveBeenCalledWith(
-        expect.objectContaining({ name: "State indicator" }),
-      );
+      expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ name: "Readout" }));
     });
 
     it("should name a new enumeration for a node that names one", async () => {

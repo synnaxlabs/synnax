@@ -1394,7 +1394,13 @@ describe("group", () => {
       it("should not convert a container or another node", () => {
         const nodes = [
           container("c"),
-          node("v", 0, 0, undefined, schematic.nodeConfigZ.parse({ variant: "value" })),
+          node(
+            "v",
+            0,
+            0,
+            undefined,
+            schematic.nodeConfigZ.parse({ variant: "readout" }),
+          ),
         ];
         expect(
           Group.convertActions({ nodes, key: "c", size, centerOf: centerOf(nodes) }),

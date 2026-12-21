@@ -16,6 +16,7 @@ import { bounds, color } from "@synnaxlabs/x";
 import { Color } from "@/color";
 import { Enumeration } from "@/enumeration";
 import { AT_REST, isValve } from "@/schematic/node/common/custom/builtin";
+import { Options } from "@/schematic/node/common/options";
 
 /** Paint is the stroke, fill, and visibility that one look gives a set of shapes. */
 export interface Paint {
@@ -370,24 +371,36 @@ export const useUnmatched = (
   });
 };
 
-/**
- * @returns the name of the entry that state selects at value, or null when none
- * matches. It is blank with no state, with no data, and while the enumeration loads.
- */
-export const useEntryName = (
+/** What a readout of a state shows. */
+export interface EntryNames {
+  /**
+   * The name of the entry that the value selects, or null when none matches. Blank with
+   * no state, with no data, and while the enumeration loads.
+   */
+  name: string | null;
+  /** The names of every entry of the enumeration. Empty while it loads. */
+  names: string[];
+}
+
+const NO_NAMES: EntryNames = { name: "", names: [] };
+
+/** Returns the names that the enumeration of state gives a readout. */
+export const useEntryNames = (
   state: schematic.symbol.State | undefined,
   value: StateValues,
-): string | null => {
+): EntryNames => {
   const enumerations = useEnumerations(state == null ? undefined : { states: [state] });
-  if (state?.type !== "enumeration" || enumerations == null) return "";
-  const v = typeof value === "number" ? value : value.get(state.key);
-  if (v == null || Number.isNaN(v)) return "";
+  if (state?.type !== "enumeration" || enumerations == null) return NO_NAMES;
   const entries =
-    state.enumeration == null
+    (state.enumeration == null
       ? undefined
-      : enumerations.get(state.enumeration)?.entries;
+      : enumerations.get(state.enumeration)?.entries) ?? [];
+  const names = entries.map(Options.optionName);
+  const v = typeof value === "number" ? value : value.get(state.key);
+  if (v == null || Number.isNaN(v)) return { name: "", names };
   const selected = matched(state, value);
-  return entries?.find((e) => e.value === selected)?.name ?? null;
+  const entry = entries.find((e) => e.value === selected);
+  return { name: entry == null ? null : Options.optionName(entry), names };
 };
 
 const NO_PAINTS: Paint[] = [];

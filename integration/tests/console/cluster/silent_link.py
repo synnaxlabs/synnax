@@ -9,9 +9,9 @@
 
 import synnax as sy
 from console.case import ConsoleCase
-from console.schematic import Schematic, Select, StateIndicator
+from console.schematic import Readout, Schematic, Select
 from synnax import enumeration
-from tests.console.schematic.select_state_indicator import create_state_channel
+from tests.console.schematic.select_readout import create_state_channel
 
 
 class SilentLink(ConsoleCase):
@@ -40,11 +40,11 @@ class SilentLink(ConsoleCase):
         )
         schematic = self.console.pages.create(Schematic, f"silent_link_{state}")
         self._cleanup_pages.append(schematic.page_name)
-        indicator = StateIndicator(
+        readout = Readout(
             label="State", channel_name=state, enumeration=self.states.name
         )
-        schematic.create_symbol(indicator)
-        indicator.move(delta_x=200, delta_y=0)
+        schematic.create_symbol(readout)
+        readout.move(delta_x=200, delta_y=0)
         select = Select(
             label="Command", channel_name=command, enumeration=self.states.name
         )
@@ -53,7 +53,7 @@ class SilentLink(ConsoleCase):
 
         self.log("Testing live data and a command while the link is up")
         self.write(state, 1)
-        indicator.wait_for_label("Open")
+        readout.wait_for_name("Open")
         select.send("Open")
         self.wait_for_eq(command, 1)
 
@@ -63,13 +63,13 @@ class SilentLink(ConsoleCase):
         self.write(state, 2)
         # An operator must see that the state on the screen is not live. The default
         # stale timeout is 5 s.
-        indicator.stale_indicator.wait_for(state="visible", timeout=10000)
-        assert indicator.get_label() == "Open", "No new state can cross a silent link"
+        readout.stale_indicator.wait_for(state="visible", timeout=10000)
+        assert readout.get_name() == "Open", "No new state can cross a silent link"
 
         self.log("Testing the link after it comes back")
         link.resume()
-        indicator.wait_for_label("Closed")
-        indicator.stale_indicator.wait_for(state="hidden", timeout=5000)
+        readout.wait_for_name("Closed")
+        readout.stale_indicator.wait_for(state="hidden", timeout=5000)
         select.send("Closed")
         self.wait_for_eq(command, 2)
         self.console.cluster.open_badge()
