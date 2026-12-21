@@ -14,8 +14,17 @@ from examples.http_sim import STATS_PATH, HTTPSlowSim
 
 import synnax as sy
 from synnax import http
-from tests.driver.http_task import HTTPReadTaskCase, create_read_endpoint
-from tests.driver.task import create_channel, create_index
+from tests.driver.http_task import (
+    HTTPReadTaskCase,
+    create_read_endpoint,
+    read_channel_keys,
+)
+from tests.driver.task import (
+    assert_streamed_values,
+    create_channel,
+    create_index,
+    create_states,
+)
 
 
 class HTTPReadFloat(HTTPReadTaskCase):
@@ -107,6 +116,119 @@ class HTTPReadMultipleEndpoints(HTTPReadTaskCase):
             ),
         ]
         return endpoints, [temp_key, sensor_key]
+
+
+class HTTPReadParameters(HTTPReadTaskCase):
+    """Sends requests whose parameters change what the simulator answers, and checks
+    each answer.
+
+    The first request fills its path from a path parameter and sends the default of a
+    query parameter, so the simulator scales the temperature to 20. The second sends one
+    query parameter with the endpoint's value and one with its default, so the simulator
+    counts 2. The third sends the default of a header parameter, so the simulator
+    authenticates the API key.
+    """
+
+    task_name = "HTTP Read Parameters"
+    # The value of the channel of each endpoint, in the order of the endpoints.
+    EXPECTED = [20.0, 2.0, 1.0]
+
+    def run(self) -> None:
+        self.test_task_exists()
+        self.test_start_and_stop()
+        self.test_parameters_reach_the_server()
+
+    def test_parameters_reach_the_server(self) -> None:
+        """The simulator answers each request with the value that its parameters
+        select."""
+        assert self.tsk is not None
+        self.log("Testing: Parameters reach the server")
+        keys = read_channel_keys(self.tsk)
+        with self.client.open_streamer(keys) as streamer, self.tsk.run():
+            assert_streamed_values(
+                self.client,
+                streamer,
+                expected=dict(zip(keys, self.EXPECTED, strict=True)),
+                task_name=self.task_name,
+            )
+
+    @staticmethod
+    def create_channels(
+        client: sy.Synnax,
+    ) -> tuple[list[http.ReadEndpoint], list[int]]:
+        idx = create_index(client, "http_parameters_index")
+        f64, i64, u8 = sy.DataType.FLOAT64, sy.DataType.INT64, sy.DataType.UINT8
+        temp_key = create_channel(
+            client, name="http_parameters_temperature", data_type=f64, index=idx.key
+        )
+        count_key = create_channel(
+            client, name="http_parameters_count", data_type=i64, index=idx.key
+        )
+        auth_key = create_channel(
+            client, name="http_parameters_auth", data_type=u8, index=idx.key
+        )
+        endpoints = [
+            create_read_endpoint(
+                client,
+                path="/api/v1/{resource}",
+                bindings=[
+                    (
+                        sy.icd.FloatJSONField(
+                            name="temperature", pointer="/temperature"
+                        ),
+                        temp_key,
+                    )
+                ],
+                parameters=[
+                    (sy.icd.HTTPParameter(name="resource", location="path"), "data"),
+                    (
+                        sy.icd.HTTPParameter(
+                            name="scale", location="query", default="0"
+                        ),
+                        None,
+                    ),
+                ],
+            ),
+            create_read_endpoint(
+                client,
+                path="/api/v1/query",
+                bindings=[
+                    (sy.icd.IntegerJSONField(name="count", pointer="/count"), count_key)
+                ],
+                parameters=[
+                    (sy.icd.HTTPParameter(name="a", location="query"), "1"),
+                    (
+                        sy.icd.HTTPParameter(name="b", location="query", default="2"),
+                        None,
+                    ),
+                ],
+            ),
+            create_read_endpoint(
+                client,
+                path="/auth/api-key",
+                bindings=[
+                    (
+                        sy.icd.UnsignedJSONField(
+                            name="auth",
+                            pointer="/auth",
+                            states=create_states(
+                                client, "http_parameters_auth", ["none", "api_key"]
+                            ),
+                        ),
+                        auth_key,
+                    )
+                ],
+                parameters=[
+                    (
+                        sy.icd.HTTPParameter(
+                            name="X-API-Key", location="header", default="sim-key"
+                        ),
+                        None,
+                    ),
+                ],
+            ),
+        ]
+        return endpoints, [temp_key, count_key, auth_key]
 
 
 class HTTPReadCappedFanOut(HTTPReadTaskCase):

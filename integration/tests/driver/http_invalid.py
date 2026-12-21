@@ -18,7 +18,6 @@ from uuid import UUID, uuid4
 from examples.http_sim import HTTPSim
 
 import synnax as sy
-from synnax import http
 from tests.driver.http_task import create_read_endpoint
 from tests.driver.simulator_case import SimulatorCase
 from tests.driver.task import (
@@ -37,9 +36,10 @@ class HTTPInvalidConfig(SimulatorCase):
     Tests (run sequentially):
         1. Nonexistent server — server key that doesn't exist.
         2. No messages — an endpoint that reads no ICD messages.
-        3. Nonexistent channel key — Synnax channel that doesn't exist.
-        4. Invalid JSON pointer — pointer to a path that doesn't exist (runtime).
-        5. Duplicate channel — two tasks using the same channel.
+        3. Open parameter: a parameter of the request with no value and no default.
+        4. Nonexistent channel key — Synnax channel that doesn't exist.
+        5. Invalid JSON pointer — pointer to a path that doesn't exist (runtime).
+        6. Duplicate channel — two tasks using the same channel.
     """
 
     sim_classes = [HTTPSim]
@@ -51,6 +51,7 @@ class HTTPInvalidConfig(SimulatorCase):
     def run(self) -> None:
         self.test_nonexistent_server()
         self.test_no_messages()
+        self.test_open_parameter()
         self.test_nonexistent_channel_key()
         self.test_invalid_json_pointer()
         self.test_duplicate_channel()
@@ -68,17 +69,31 @@ class HTTPInvalidConfig(SimulatorCase):
     def test_no_messages(self) -> None:
         """Start a read task whose endpoint reads no ICD messages."""
         self.log("Testing: No messages")
-        task = sy.http.ReadTask(
-            name="HTTP No Messages Test",
-            device=self.server.key,
-            rate=10,
-            endpoints=[http.ReadEndpoint(path="/api/v1/data", method="GET")],
+        task = self._read_task(
+            "HTTP No Messages Test",
+            self._float_channel("http_no_msg_idx", "http_no_msg_ch"),
         )
+        task.config.endpoints[0].messages = []
         message = assert_start_rejected(self.client, task, "no messages")
         assert "reads no messages" in message, (
             f"Rejection should say the endpoint reads no messages, got {message!r}"
         )
         self.log(f"  Correctly rejected (no messages): {message}")
+
+    def test_open_parameter(self) -> None:
+        """Save a read task whose request has a query parameter with no value and no
+        default. The Core refuses it with a validation error."""
+        self.log("Testing: Open parameter")
+        task = self._read_task(
+            "HTTP Open Parameter Test",
+            self._float_channel("http_open_param_idx", "http_open_param_ch"),
+            parameters=[(sy.icd.HTTPParameter(name="scale", location="query"), None)],
+        )
+        message = assert_create_refused(self.client, task, "an open parameter")
+        assert "query parameter scale needs a value or a default" in message, (
+            f"Refusal should name the open parameter, got {message!r}"
+        )
+        self.log(f"  Correctly refused (an open parameter): {message}")
 
     def test_nonexistent_channel_key(self) -> None:
         """Save a read task with a Synnax channel key that doesn't exist. The Core
@@ -128,10 +143,11 @@ class HTTPInvalidConfig(SimulatorCase):
         *,
         device: UUID | None = None,
         field: sy.icd.FloatJSONField | None = None,
+        parameters: list[tuple[sy.icd.HTTPParameter, str | None]] | None = None,
     ) -> sy.http.ReadTask:
-        """Return a read task that polls /api/v1/data at 10 Hz and writes field, the
-        temperature by default, to channel. It reads the simulator's server unless
-        device says otherwise."""
+        """Return a read task that polls /api/v1/data at 10 Hz with parameters and
+        writes field, the temperature by default, to channel. It reads the simulator's
+        server unless device says otherwise."""
         if field is None:
             field = sy.icd.FloatJSONField(name="temperature", pointer="/temperature")
         return sy.http.ReadTask(
@@ -140,7 +156,10 @@ class HTTPInvalidConfig(SimulatorCase):
             rate=10,
             endpoints=[
                 create_read_endpoint(
-                    self.client, path="/api/v1/data", bindings=[(field, channel)]
+                    self.client,
+                    path="/api/v1/data",
+                    bindings=[(field, channel)],
+                    parameters=parameters,
                 ),
             ],
         )
