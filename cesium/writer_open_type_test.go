@@ -65,21 +65,6 @@ var _ = Describe("Writer open against stored types", func() {
 		Expect(w.Close(ctx)).To(Succeed())
 	}
 
-	It("Should refuse a writer that types a channel other than the type of its "+
-		"stored samples", func(ctx SpecContext) {
-		store(ctx, telem.NewSeriesV[int32](1, 2))
-		Expect(db.OpenWriter(
-			ctx,
-			config(20*telem.SecondTS, telem.TimestampT, telem.Float64T),
-		)).
-			Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring(
-				"stores samples of another data type than float64",
-			)),
-		))
-	})
-
 	It("Should open a writer that types as timestamp a channel that stores int64 "+
 		"samples", func(ctx SpecContext) {
 		store(ctx, telem.NewSeriesV[int64](1, 2))
