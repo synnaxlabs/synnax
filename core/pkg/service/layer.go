@@ -1651,6 +1651,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			device.PolicyMigration(l.RBAC.Policy, l.Resource, movedDevices),
 			l.Device.DropMigration(l.RBAC.Policy),
 			newPathMigration(storedArcConfig, l.Status),
+			l.Calculation.ClockMigration(
+				l.Status,
+				movable(cfg.Distribution.DB, policies),
+			),
 		),
 	}); !ok(err, nil) {
 		return nil, err
@@ -1943,6 +1947,19 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			return slices.Contains(typedDevices, resource.Type(table))
 		},
 	}
+}
+
+// movable returns whether a migration moves the holders of a reference to a channel
+// onto another channel: a heal moves them, and the reference can retarget. It reads the
+// references of the tables that are open when it is called.
+func movable(db *gorp.DB, p tree.Policies) func(gorp.ReferenceID) bool {
+	can := set.New[gorp.ReferenceID]()
+	for _, r := range db.References(string(resource.TypeChannel)) {
+		if r.Retargets && p.Retargets(r.ID) {
+			can.Add(r.ID)
+		}
+	}
+	return can.Contains
 }
 
 // channelDeleter returns the impact.Deleter of channels, which plans and deletes as
