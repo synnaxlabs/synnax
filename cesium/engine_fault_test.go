@@ -271,7 +271,9 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		Expect(errs()).To(BeEmpty())
 		faults.logHold.Store(nil)
 		open(ctx)
-		Expect(db.Keys()).ToNot(ContainElement(HaveField("Key", idx)))
+		// Run removes the files of the deleted key after the Open.
+		Expect(db.WaitRemoved(ctx, []cesium.ChannelKey{idx})).To(Succeed())
+		Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", idx)))
 	})
 
 	It("Should finish a range delete in progress before Run closes the state, so the "+
@@ -377,7 +379,9 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		Expect(errs()).ToNot(ContainElement(beMarked(cesium.ErrRemoveFailed)))
 		faults.channelHold.Store(nil)
 		open(ctx)
-		Expect(db.Keys()).ToNot(ContainElement(HaveField("Key", idx)))
+		// Run removes the files of the deleted key after the Open.
+		Expect(db.WaitRemoved(ctx, []cesium.ChannelKey{idx})).To(Succeed())
+		Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", idx)))
 	})
 
 	It("Should return ErrDBClosed from a Delete after the stop of Run closes the log, "+
