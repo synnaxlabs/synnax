@@ -1054,6 +1054,8 @@ save.
   message={[
     "field extends past the <n>-byte payload",
     "field extends past the <n> bytes a CAN frame carries",
+    "field extends past the <n> bytes a J1939 message carries",
+    "field extends past the <n> bytes an NMEA 2000 fast packet carries",
   ]}
 >
   <Problem.Cause>The bits of a field go past the end of the payload.</Problem.Cause>
@@ -1119,11 +1121,20 @@ save.
   <Problem.Fix>Turn on **CAN FD**, or turn off **Bitrate switch**.</Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"length <n> exceeds the <max> bytes a CAN frame carries"}>
+<Problem.Item
+  message={[
+    "length <n> exceeds the <max> bytes a CAN frame carries",
+    "length <n> exceeds the <max> bytes a J1939 message carries",
+    "length <n> exceeds the <max> bytes an NMEA 2000 fast packet carries",
+  ]}
+>
   <Problem.Cause>
-    The length is more than 8 bytes, or 64 bytes for a CAN FD frame.
+    The length is more than 8 bytes, 64 bytes for a CAN FD frame, 1,785 bytes for a
+    J1939 message, or 223 bytes for an NMEA 2000 fast packet.
   </Problem.Cause>
-  <Problem.Fix>Enter a shorter length, or turn on **CAN FD**.</Problem.Fix>
+  <Problem.Fix>
+    Enter a shorter length. For a plain CAN frame, you can also turn on **CAN FD**.
+  </Problem.Fix>
 </Problem.Item>
 
 <Problem.Item
