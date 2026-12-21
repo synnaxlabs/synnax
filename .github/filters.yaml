@@ -400,6 +400,8 @@ arc_cpp: &arc_cpp
   - core/**/*.proto
   - core/**/BUILD.bazel
   - vendor/wasmtime/**
+  # The join specs read the hold vectors that pluto shares.
+  - x/testdata/hold/**
 
 client_cpp: &client_cpp
   - *cpp

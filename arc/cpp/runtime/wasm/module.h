@@ -361,6 +361,10 @@ struct ModuleConfig {
     /// in slices that fit. The batch calls of the module share one region that grows to
     /// at most this, rounded up to whole pages.
     std::uint32_t batch_capacity = DEFAULT_BATCH_CAPACITY;
+    /// @brief marks a module whose nodes take inputs that a join pairs by sample time.
+    /// A node's outputs then take the alignment and time range of the input that gives
+    /// their stamps, not the sum of its inputs' alignments.
+    bool inputs_joined = false;
 };
 
 class Module {
@@ -934,6 +938,10 @@ public:
     [[nodiscard]] std::shared_ptr<stl::strings::State> strings() const {
         return this->cfg.strings;
     }
+
+    /// @brief reports whether the nodes of the module take joined inputs. See
+    /// ModuleConfig::inputs_joined.
+    [[nodiscard]] bool inputs_joined() const { return this->cfg.inputs_joined; }
 
     /// @brief makes a running call, and every later call until resume(), return
     /// errors::INTERRUPTED. Safe to call from any thread.

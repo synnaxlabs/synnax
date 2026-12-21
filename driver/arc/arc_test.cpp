@@ -5101,7 +5101,8 @@ protected:
         const std::vector<synnax::channel::Key> &inputs,
         const std::int64_t loop_budget = ::arc::runtime::wasm::DEFAULT_LOOP_BUDGET,
         std::shared_ptr<pipeline::StreamerFactory> watch_factory = nullptr,
-        std::shared_ptr<pipeline::StreamerFactory> control_factory = nullptr
+        std::shared_ptr<pipeline::StreamerFactory> control_factory = nullptr,
+        nlohmann::json config = nlohmann::json::object()
     ) const {
         synnax::arc::AutomationArc arc_prog{
             {.name = make_unique_channel_name("outage_test")}
@@ -5118,7 +5119,8 @@ protected:
             .name = "arc_outage_test",
             .type = "arc_runtime",
         };
-        task_meta.config = nlohmann::json{{"arc_key", arc_prog.key.to_string()}};
+        config["arc_key"] = arc_prog.key.to_string();
+        task_meta.config = std::move(config);
         auto parser = x::json::Parser(task_meta.config);
         auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(this->client, parser));
         task_cfg.loop_budget = loop_budget;
@@ -5278,6 +5280,49 @@ TEST_F(OutageTest, RestartClearsCalculations) {
     this->publish(a.key, 1.0f);
     ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 21.0f));
     ASSERT_FALSE(this->wrote(out.key, 60.0f));
+}
+
+/// @brief it should configure and compute an Arc task in the config shape that
+/// v0.62.1 stores, whose program reads a calculation over an indexed channel and a
+/// virtual one. v0.62.1 ran it, as the Core streamed the calculation, and the Driver
+/// now computes the calculation through a join.
+TEST_F(OutageTest, RunsAV0621TaskOverACalculationOfAnIndexedInput) {
+    const auto a_time = ASSERT_NIL_P(
+        this->client->channels
+            .create(make_unique_channel_name("a_time"), x::telem::TIMESTAMP_T, 0, true)
+    );
+    const auto a = ASSERT_NIL_P(this->client->channels.create(
+        make_unique_channel_name("a"),
+        x::telem::FLOAT32_T,
+        a_time.key
+    ));
+    const auto b = this->create_channel("b", x::telem::FLOAT32_T);
+    const auto out = this->create_channel("out", x::telem::FLOAT32_T);
+    const auto sum = this->create_calculated("sum", a.name + " + " + b.name);
+    // The task config exactly as v0.62.1 stores it (arc task config v4), but for its
+    // arc_key, which create_task sets.
+    const auto task = this->create_task(
+        sum.name + " -> " + out.name,
+        {a.key, a_time.key, b.key},
+        ::arc::runtime::wasm::DEFAULT_LOOP_BUDGET,
+        nullptr,
+        nullptr,
+        nlohmann::json{
+            {"key", "8f8e3c0e-1c1a-4f6e-9a39-6d1f3f6b2a10"},
+            {"auto_start", false},
+            {"data_saving_disabled", false},
+            {"hash", ""},
+            {"performance", "auto"},
+        }
+    );
+    this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    this->publish(b.key, 5.0f);
+    x::telem::Frame frame(a.key, x::telem::Series(40.0f));
+    frame.emplace(a_time.key, x::telem::Series(x::telem::Timestamp::now()));
+    this->bus->publish(frame);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 45.0f));
+    EXPECT_EQ(this->warning(), "");
 }
 
 /// @brief it should warn and keep running when a calculation fails.
