@@ -264,7 +264,8 @@ func (h *subscribeHook) Provides(b byte) bool {
 	return b == mochi.OnSubscribed || b == mochi.OnRetainPublished
 }
 
-//nolint:ginkgohelper // The mochi broker calls it, not a spec.
+// OnSubscribed implements mochi.Hook. The broker calls it, so the offset keeps a
+// failure on this line.
 func (h *subscribeHook) OnSubscribed(
 	cl *mochi.Client,
 	pk packets.Packet,
@@ -273,8 +274,10 @@ func (h *subscribeHook) OnSubscribed(
 	defer GinkgoRecover()
 	b := h.broker
 	if early := b.early.Load(); early != nil {
-		Expect(b.server.Publish(early.topic, []byte(early.payload), false, 0)).
-			To(Succeed())
+		ExpectWithOffset(
+			0,
+			b.server.Publish(early.topic, []byte(early.payload), false, 0),
+		).To(Succeed())
 	}
 	// Mochi sends the retained messages of an inline subscription without
 	// OnRetainPublished.

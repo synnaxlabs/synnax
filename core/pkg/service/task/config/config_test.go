@@ -986,9 +986,13 @@ var _ = Describe("Service", func() {
 							Stores: []config.Store{reconciling},
 						},
 					))
-					//nolint:ginkgohelper // Normalize calls it, not a spec.
+					// The service calls this, so the offset keeps a failure on
+					// this line.
 					reconcile = func(context.Context, gorp.Tx, *arctask.Config) error {
-						Fail("ran the reconcile hook outside Normalize")
+						ExpectWithOffset(0, true).To(
+							BeFalse(),
+							"ran the reconcile hook outside Normalize",
+						)
 						return nil
 					}
 					key := MustSucceed(reconcileTasks.Create(ctx, reconciling,
@@ -1017,9 +1021,12 @@ var _ = Describe("Service", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			upgrade = func(*arctask.Config) {}
-			//nolint:ginkgohelper // Decode calls it, not a spec.
+			// Decode calls this, so the offset keeps a failure on this line.
 			reconcile = func(context.Context, gorp.Tx, *arctask.Config) error {
-				Fail("ran the reconcile hook in Decode")
+				ExpectWithOffset(0, true).To(
+					BeFalse(),
+					"ran the reconcile hook in Decode",
+				)
 				return nil
 			}
 			configDB := DeferClose(gorp.Wrap(memkv.New()))

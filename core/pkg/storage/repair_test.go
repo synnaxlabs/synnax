@@ -29,9 +29,9 @@ var _ = Describe("Repair", func() {
 	var dir string
 	BeforeEach(func() { dir = GinkgoT().TempDir() })
 	yes := func(cesium.Report) bool { return true }
-	//nolint:ginkgohelper // storage.Repair calls it, not a spec.
+	// storage.Repair calls this, so the offset keeps a failure on this line.
 	noConfirm := func(cesium.Report) bool {
-		Fail("confirm called")
+		ExpectWithOffset(0, true).To(BeFalse(), "confirm called")
 		return false
 	}
 

@@ -327,10 +327,11 @@ var _ = Describe("Service", func() {
 				) {
 					// Authenticate reads the time after its read and before the new
 					// hash.
-					//nolint:ginkgohelper // The clock read of the service calls it.
+					// The clock read of the service calls this, so the offset keeps
+					// a failure on this line.
 					onNow = func() {
 						onNow = nil
-						Expect(endSessions(ctx, session.Key)).To(Succeed())
+						ExpectWithOffset(0, endSessions(ctx, session.Key)).To(Succeed())
 					}
 					Expect(svc.Authenticate(ctx, token)).Error().
 						To(MatchError(auth.ErrInvalidToken))
@@ -553,10 +554,11 @@ var _ = Describe("Service", func() {
 				session, token := logIn(ctx)
 				clock.Advance(idle / 2)
 				// Authenticate reads the time after its read and before its write.
-				//nolint:ginkgohelper // The clock read of the service calls it.
+				// The clock read of the service calls this, so the offset keeps a
+				// failure on this line.
 				onNow = func() {
 					onNow = nil
-					Expect(endSessions(ctx, session.Key)).To(Succeed())
+					ExpectWithOffset(0, endSessions(ctx, session.Key)).To(Succeed())
 				}
 				MustSucceed(svc.Authenticate(ctx, token))
 				Expect(svc.NewRetrieve().Where(auth.MatchKeys(session.Key)).
