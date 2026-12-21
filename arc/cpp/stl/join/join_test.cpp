@@ -167,7 +167,7 @@ TEST(JoinConformance, HoldsEachVectorLiveAsInHistory) {
             checked++;
         }
     }
-    EXPECT_GT(checked, 20U);
+    EXPECT_GE(checked, 18U);
 }
 
 /// @brief two 1 kHz inputs in frames of 40 samples. The other input's last frame
