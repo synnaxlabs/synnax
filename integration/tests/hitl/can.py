@@ -258,9 +258,9 @@ class _BusOff(StationCase):
     passive and sends its first frame again and again. Then the other adapter joins at a
     wrong bitrate. Its error flags break each of those frames, so the adapter under test
     goes bus-off within milliseconds, while the other adapter sends nothing and stays on
-    the bus. Checks that the Driver reports the bus-off within LIMIT of the start of the
-    other adapter, and that the adapter works again once the other adapter has the right
-    bitrate."""
+    the bus. Checks that the Driver reports the bus-off within LIMIT of the other adapter
+    joining the bus, and that the adapter works again once the other adapter has the
+    right bitrate."""
 
     UNDER_TEST: can.bus.Backend
     OTHER: can.bus.Backend
@@ -288,18 +288,17 @@ class _BusOff(StationCase):
             self.send([out], np.arange(10, dtype=np.uint32), _RATE)
             if self.REPORTS_STATE:
                 self.wait_for(bus, lambda d: d.state == "error_passive")
-            since = sy.Timestamp.now()
             with self.create_write(back, wrong).run(timeout=TASK_TIMEOUT):
                 self.wait_for(wrong, lambda d: d.connected)
                 self.send([out, back], np.arange(10, 210, dtype=np.uint32), _RATE)
             if self.REPORTS_STATE:
                 after = _bus_off_after(
-                    statuses, bus, since, self.LIMIT + self.STATE_TIMEOUT
+                    statuses, bus, wrong, self.LIMIT + self.STATE_TIMEOUT
                 )
                 if after is None or after > self.LIMIT:
                     self.fail(
                         f"Expected {bus.name} to report a bus-off within {self.LIMIT} "
-                        f"of the start of {wrong.name}, but got {after}"
+                        f"of {wrong.name} joining the bus, but got {after}"
                     )
                 self.metrics["bus_off_ms"] = after.milliseconds
                 self.recover(bus, right, out, back)
@@ -362,13 +361,18 @@ class CANGsUSBBusOff(_BusOff):
 def _bus_off_after(
     statuses: sy.Streamer,
     bus: can.bus.Bus,
-    since: sy.Timestamp,
+    other: can.bus.Bus,
     timeout: sy.TimeSpan,
 ) -> sy.TimeSpan | None:
-    """Returns how long after since the Driver first reported a bus-off of bus, or None
-    when no such report arrives within timeout."""
+    """Returns how long after other joined the bus the Driver first reported a bus-off
+    of bus, or None when either report does not arrive within timeout. Both times come
+    from the clock of the Driver. Other joins when the Driver first reports it
+    connected, which is at most one read (20 ms) after the Driver opens the adapter, so
+    a bus-off within that read counts as zero."""
+    joined: sy.Timestamp | None = None
+    off: sy.Timestamp | None = None
     timer = sy.Timer()
-    while timer.elapsed() < timeout:
+    while (joined is None or off is None) and timer.elapsed() < timeout:
         frame = statuses.read(timeout=0.5)
         if frame is None:
             continue
@@ -377,11 +381,20 @@ def _bus_off_after(
                 status = can.bus.Status.model_validate(raw)
             except ValidationError:
                 continue
+            if status.details is None:
+                continue
             if (
-                status.owner == can.bus.resource_id(bus.key)
-                and status.details is not None
-                and status.details.state == "bus_off"
-                and status.time >= since
+                joined is None
+                and status.owner == can.bus.resource_id(other.key)
+                and status.details.connected
             ):
-                return sy.TimeSpan(int(status.time) - int(since))
-    return None
+                joined = status.time
+            elif (
+                off is None
+                and status.owner == can.bus.resource_id(bus.key)
+                and status.details.state == "bus_off"
+            ):
+                off = status.time
+    if joined is None or off is None:
+        return None
+    return sy.TimeSpan(max(int(off) - int(joined), 0))
