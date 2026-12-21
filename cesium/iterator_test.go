@@ -15,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
-	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -1125,6 +1124,9 @@ var _ = Describe("Iterator Behavior", func() {
 					GinkgoHelper()
 					it := MustSucceed(pdb.OpenIterator(cfg))
 					Expect(seek(it, ctx)).To(BeTrue())
+					// maxChunks ends a read that never moves on. No spec has as many
+					// samples.
+					const maxChunks = 100
 					var chunks [][]int64
 					emit := func(fr cesium.Frame) error {
 						var chunk []int64
@@ -1132,6 +1134,12 @@ var _ = Describe("Iterator Behavior", func() {
 							if slices.Contains(data, key) {
 								chunk = append(chunk, series.Unmarshal[int64]()...)
 							}
+						}
+						if len(chunks) == maxChunks {
+							return xerrors.Newf(
+								"the read sent over %d chunks",
+								maxChunks,
+							)
 						}
 						chunks = append(chunks, chunk)
 						return nil
@@ -1325,13 +1333,11 @@ var _ = Describe("Iterator Behavior", func() {
 						"Next",
 						(*cesium.Iterator).SeekFirst,
 						false,
-						SpecTimeout(10*time.Second),
 					),
 					Entry(
 						"Prev",
 						(*cesium.Iterator).SeekLast,
 						true,
-						SpecTimeout(10*time.Second),
 					),
 				)
 
