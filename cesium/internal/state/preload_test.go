@@ -517,9 +517,7 @@ var _ = Describe("Preloads", func() {
 		// moving claims keys 5 and 6 from 5 on clock 5.
 		moving := func(ctx context.Context) *state.Writer {
 			GinkgoHelper()
-			w := MustSucceed(s.OpenWriter(ctx, clockWriter(5, false, 5, 6)))
-			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-			return w
+			return MustOpen(s.OpenWriter(ctx, clockWriter(5, false, 5, 6)))
 		}
 		// target opens an inheriting writer of keys from start on clock 9, as a pause
 		// move does, after edit changes its config.
@@ -535,16 +533,7 @@ var _ = Describe("Preloads", func() {
 			if edit != nil {
 				edit(&cfg)
 			}
-			w := MustSucceed(s.OpenWriter(ctx, cfg))
-			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-			return w
-		}
-		// opened opens a writer of cfg that closes at the end of the spec.
-		opened := func(ctx context.Context, cfg state.WriterConfig) *state.Writer {
-			GinkgoHelper()
-			w := MustSucceed(s.OpenWriter(ctx, cfg))
-			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-			return w
+			return MustOpen(s.OpenWriter(ctx, cfg))
 		}
 		bounded := func(cfg *state.WriterConfig) { cfg.Bounded = true }
 
@@ -566,7 +555,7 @@ var _ = Describe("Preloads", func() {
 			},
 			Entry("from a bounded writer",
 				func(ctx context.Context) (*state.Writer, *state.Writer) {
-					from := opened(ctx, clockWriter(5, true, 5, 6))
+					from := MustOpen(s.OpenWriter(ctx, clockWriter(5, true, 5, 6)))
 					return from, target(ctx, 31, nil, 6)
 				},
 				uint32(6),
@@ -588,21 +577,22 @@ var _ = Describe("Preloads", func() {
 			),
 			Entry("of a key that the writer does not claim",
 				func(ctx context.Context) (*state.Writer, *state.Writer) {
-					from := opened(ctx, clockWriter(5, false, 5))
+					from := MustOpen(s.OpenWriter(ctx, clockWriter(5, false, 5)))
 					return from, target(ctx, 31, nil, 6)
 				},
 				uint32(6),
 			),
 			Entry("of the clock that the writer pins",
 				func(ctx context.Context) (*state.Writer, *state.Writer) {
-					return opened(ctx, writer(31)), target(ctx, 31, nil, 5)
+					from := MustOpen(s.OpenWriter(ctx, writer(31)))
+					return from, target(ctx, 31, nil, 5)
 				},
 				uint32(5),
 			),
 			Entry("to a writer that pins the key",
 				func(ctx context.Context) (*state.Writer, *state.Writer) {
-					from := opened(ctx, clockWriter(5, false, 5))
-					return from, opened(ctx, writer(31))
+					from := MustOpen(s.OpenWriter(ctx, clockWriter(5, false, 5)))
+					return from, MustOpen(s.OpenWriter(ctx, writer(31)))
 				},
 				uint32(5),
 			),
@@ -637,6 +627,30 @@ var _ = Describe("Preloads", func() {
 			),
 		)
 
+		It(
+			"Should keep the data type of a target that lists the key with another one, "+
+				"and leave the open segment with the writer that wrote it",
+			func(ctx SpecContext) {
+				from := moving(ctx)
+				left := MustSucceed(from.NewSegment(6))
+				to := target(ctx, 31, func(cfg *state.WriterConfig) {
+					cfg.Keys[1].DataType = 7
+				}, 6)
+				Expect(from.MoveTo(ctx, to, []uint32{6})).To(BeTrue())
+				_, ok := MustSucceed2(to.Held(6))
+				Expect(ok).To(BeFalse())
+				kept := MustBeOk(MustSucceed2(from.Held(6)))
+				Expect(kept.ID).To(Equal(left))
+				Expect(kept.Clock).To(Equal(uint32(5)))
+				Expect(kept.DataType).To(Equal(uint8(4)))
+				opened := MustSucceed(to.NewSegment(6))
+				seg := MustBeOk(MustSucceed2(to.Held(6)))
+				Expect(seg.ID).To(Equal(opened))
+				Expect(seg.Clock).To(Equal(uint32(9)))
+				Expect(seg.DataType).To(Equal(uint8(7)))
+			},
+		)
+
 		It("Should check the key again when its part records change during the move",
 			func(ctx SpecContext) {
 				from, to := moving(ctx), target(ctx, 20, nil, 6)
@@ -656,7 +670,7 @@ var _ = Describe("Preloads", func() {
 
 		It("Should wait for a delete that the claim of the target reaches, and move "+
 			"once the delete ends", func(ctx SpecContext) {
-			from := opened(ctx, clockWriter(100, false, 5, 6))
+			from := MustOpen(s.OpenWriter(ctx, clockWriter(100, false, 5, 6)))
 			to := target(ctx, 50, nil, 6)
 			d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 60, 70))
 			moved := make(chan bool, 1)

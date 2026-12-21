@@ -101,7 +101,7 @@ type clockMember struct {
 	// close sets it under the entry's lock to read.
 	closed bool
 	// relaying holds the channel that closes once the running write of the session
-	// relays, while that write stored samples on the clock and did not relay them. The
+	// relays, while that write stored stamps of the clock and did not relay them. The
 	// write sets it under the entry's lock to read, and clears it at its end with no
 	// lock held, so a handoff that reads it late waits on a closed channel.
 	relaying atomic.Pointer[chan struct{}]
@@ -338,7 +338,7 @@ func (e *clockEntry) handOff(
 	return nil, true, nil
 }
 
-// unrelayed returns the channel of a write in flight that stored samples through the
+// unrelayed returns the channel of a write in flight that stored stamps through the
 // writer of a member that a handoff to to commits, and did not relay them yet: each of
 // froms, whose writer the move commits, and for a part move the clock's holder. A
 // commit of those stamps would let to write data on them and relay them before the
@@ -360,6 +360,23 @@ func (e *clockEntry) unrelayed(
 		}
 	}
 	return nil
+}
+
+// othersRelaying returns the channel of the running write of each member other than m
+// that stored stamps of the clock and did not relay them yet.
+func (e *clockEntry) othersRelaying(m *clockMember) []<-chan struct{} {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	var relaying []<-chan struct{}
+	for _, other := range e.members {
+		if other == m {
+			continue
+		}
+		if relayed := other.relaying.Load(); relayed != nil {
+			relaying = append(relaying, *relayed)
+		}
+	}
+	return relaying
 }
 
 // holders returns the members other than to whose claims held names, the clock's

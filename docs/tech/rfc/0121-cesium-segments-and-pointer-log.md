@@ -1355,7 +1355,13 @@ converting update whose metadata store held no identity before the open served n
 from the new layout, so it runs `--convert` (§9.0) in place of the repair. A repair that
 fails fails the start, unless it failed only in a rename after its commit point: the
 Core reports that error and opens. The identity refusal (§9.0) is its own error, and the
-Core never repairs past it. Cesium does not panic.
+Core never repairs past it. The Core also refuses a root whose heads and logs are all
+lost, as that repair sets aside every segment file and opens an empty database: the
+refusal changes no file and names the two ways on, to put the `.head` and `.log` files
+back or to run `synnax repair`. When the refused start is a converting update, its undo
+still sets the files of the conversion aside and puts the old layout back. The one
+exception is a converting update whose metadata store held no identity: it converts
+again, as the old files hold every sample. Cesium does not panic.
 
 | Fault                                                                                         | What the engine sees                                                                                              | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

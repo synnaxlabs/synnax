@@ -53,7 +53,8 @@ type adaptive struct {
 type answers struct{ asked, skipped set.Set[ChannelKey] }
 
 // pauses is the pause count of one key in its open segment. A key pauses at a frame
-// that holds it when its last sample does not end at the next alignment of its group.
+// that holds it when its last sample does not end at the next alignment of its group,
+// in the same stretch. A key starts a new pointer in each stretch, paused or not.
 type pauses struct {
 	n int
 	// segment is the open segment whose pauses n counts, or zero for none.
@@ -243,7 +244,7 @@ func (w *Writer) adaptFrame(fr Frame, skip func(ChannelKey) bool) (Frame, bool) 
 func withStamps(fr Frame, groups []*logWriter) Frame {
 	n := 0
 	for _, g := range groups {
-		if _, ok := stampsOf(fr, g); ok {
+		if _, ok := declaredStamps(fr, g); ok {
 			n++
 		}
 	}
@@ -258,16 +259,16 @@ func withStamps(fr Frame, groups []*logWriter) Frame {
 		}
 	}
 	for _, g := range groups {
-		if s, ok := stampsOf(fr, g); ok {
+		if s, ok := declaredStamps(fr, g); ok {
 			keys, series = append(keys, g.clock), append(series, s)
 		}
 	}
 	return telem.MultiFrame(keys, series)
 }
 
-// stampsOf returns the stamps of the declared group of g, a group that a move made,
-// when fr holds a series of a key of g and none of its clock.
-func stampsOf(fr Frame, g *logWriter) (telem.Series, bool) {
+// declaredStamps returns the stamps of the declared group of g, a group that a move
+// made, when fr holds a series of a key of g and none of its clock.
+func declaredStamps(fr Frame, g *logWriter) (telem.Series, bool) {
 	if !g.moved() {
 		return telem.Series{}, false
 	}
@@ -494,37 +495,19 @@ func (w *logWriter) pauseGroup(keys []*logKey) logGroup {
 	return logGroup{w: p, cfg: cfg}
 }
 
-// openPause opens the state writer of opens[i], a group of a move of keys of src. When
-// another writer takes the clock that the group continues before it opens, it gives the
-// group another clock and tries again. On a new clock, it makes the directory and the
-// files of the group.
+// openPause opens the state writer of opens[i], a group of a move of keys of src, as
+// openGroup does. On a new clock, it then makes the directory and the files of the
+// group.
 func (w *Writer) openPause(
 	ctx context.Context,
 	src *logWriter,
 	opens []logGroup,
 	i int,
 ) error {
-	g := &opens[i]
-	p := g.w
-	for {
-		if !g.cfg.Continuing {
-			if err := p.e.makeKeyDir(p.clock); err != nil {
-				return err
-			}
-			p.byKey[p.clock].newDir = false
-		}
-		err := p.openState(ctx, g.cfg)
-		if !errors.Is(err, state.ErrClockTaken) {
-			if err != nil {
-				return err
-			}
-			break
-		}
-		g.dropClock()
-		if err = w.db.pickClocks(ctx, opens); err != nil {
-			return err
-		}
+	if err := w.db.openGroup(ctx, opens, i); err != nil {
+		return err
 	}
+	p := opens[i].w
 	p.adapt = newAdaptive(
 		p.clock,
 		src.named(),
@@ -532,7 +515,7 @@ func (w *Writer) openPause(
 		src.adapt.holder,
 		src.adapt.answers,
 	)
-	if g.cfg.Continuing {
+	if opens[i].cfg.Continuing {
 		return nil
 	}
 	// The log names no file of a move that fails here.

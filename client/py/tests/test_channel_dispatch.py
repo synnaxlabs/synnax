@@ -58,7 +58,7 @@ class TestChannelDispatch:
         """Should apply no action when the Core refuses one of them."""
         ch = _create(client)
         with pytest.raises(
-            sy.ValidationError, match=r"\[data_type\]: the path names no editable field"
+            sy.ValidationError, match=r"\[name\]: the path names no editable field"
         ):
             client.channels.dispatch(
                 ch.key,

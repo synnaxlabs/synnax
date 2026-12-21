@@ -437,8 +437,7 @@ type Heal struct {
 // Heals returns the heals that Writer.Heal makes after each channel in moves moves to
 // the folder that it maps to, or out of any folder for nil, and each channel in renames
 // takes the name that it maps to, as snap sees them, sorted by tombstone key. A channel
-// that keeps its path heals nothing. Until Service.Heal runs,
-// Heals returns none.
+// that keeps its path heals nothing. Until Service.Heal runs, Heals returns none.
 func (s *Service) Heals(
 	ctx context.Context,
 	snap gorp.Snapshot,
