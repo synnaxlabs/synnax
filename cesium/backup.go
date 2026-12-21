@@ -86,16 +86,6 @@ func HoldsPointerLog(fs xfs.FS) (bool, error) {
 // directories.
 const OrphansDir = "orphaned"
 
-func isOrphansDir(name string) bool {
-	suffix, ok := strings.CutPrefix(name, OrphansDir)
-	if !ok || suffix == "" {
-		return ok
-	}
-	number, ok := strings.CutPrefix(suffix, "-")
-	_, err := strconv.ParseUint(number, 10, 64)
-	return ok && err == nil
-}
-
 // RestoreMeta puts the metadata files in backup, at the paths that MetaFiles returns,
 // back into the database in fs, and keeps the telemetry. It first renames each file of
 // the pointer log layout in fs to <name>.<identity>.undone, with the identity of its
@@ -111,7 +101,7 @@ func RestoreMeta(fs, backup xfs.FS, orphans string) (err error) {
 	if _, err = UndoPointerLog(fs); err != nil {
 		return err
 	}
-	in, _, err := openIntents(fs)
+	in, err := openIntents(fs)
 	if err != nil {
 		return err
 	}
@@ -457,7 +447,7 @@ func ClearDeletes(fs xfs.FS) (err error) {
 	if err != nil || !exists {
 		return err
 	}
-	in, _, err := openIntents(fs)
+	in, err := openIntents(fs)
 	if err != nil {
 		return err
 	}

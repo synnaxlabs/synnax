@@ -239,7 +239,8 @@ func writeBenchData(
 		b.Fatal(err)
 	}
 	serveSyncDue(b, w)
-	series := []telem.Series{telem.NewSeriesV(stamps[late:]...)}
+	series := make([]telem.Series, 0, len(keys))
+	series = append(series, telem.NewSeriesV(stamps[late:]...))
 	data := telem.NewSeriesV(make([]float32, n-late)...)
 	for range keys[1:] {
 		series = append(series, data)

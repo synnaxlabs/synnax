@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package domain defines the cursors that move over the committed ranges of a channel
+// in
+// time order, and the search of the stamps of a range.
 package domain
 
 import (
