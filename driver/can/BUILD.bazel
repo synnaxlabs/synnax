@@ -52,6 +52,7 @@ cc_library(
     hdrs = ["adapter.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":port",
         "//client/cpp/can/bus",
         "//driver/transport",
         "//x/cpp/errors",
@@ -81,6 +82,53 @@ cc_library(
         "//driver/transport",
         "//x/cpp/errors",
         "//x/cpp/telem",
+    ],
+)
+
+cc_library(
+    name = "backends",
+    srcs = ["backends.cpp"],
+    hdrs = ["backends.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":adapter",
+        ":port",
+        "//client/cpp/can/bus",
+        "//x/cpp/errors",
+    ],
+)
+
+cc_test(
+    name = "backends_test",
+    size = "small",
+    srcs = ["backends_test.cpp"],
+    deps = [
+        ":adapter",
+        ":backends",
+        ":port",
+        ":testutil",
+        "//client/cpp/can/bus",
+        "//driver/transport",
+        "//x/cpp/errors",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "timing",
+    srcs = ["timing.cpp"],
+    hdrs = ["timing.h"],
+    visibility = ["//visibility:public"],
+)
+
+cc_test(
+    name = "timing_test",
+    size = "small",
+    srcs = ["timing_test.cpp"],
+    deps = [
+        ":timing",
+        "@googletest//:gtest_main",
     ],
 )
 

@@ -177,7 +177,13 @@ describe("CAN.Bus.useConnectModal", () => {
     expect(await screen.findByText("Interface is required")).toBeTruthy();
   });
 
-  describe("with a Kvaser adapter", () => {
+  describe("with a vendor's adapter", () => {
+    const CANABLE = {
+      adapter: { backend: "gs_usb", serial: "0042002F3033510D35323839", interface: 0 },
+      product: "candleLight USB to CAN adapter",
+      serial: "0042002F3033510D35323839",
+    } as const;
+
     const LEAF = {
       adapter: {
         backend: "kvaser",
@@ -194,12 +200,15 @@ describe("CAN.Bus.useConnectModal", () => {
       fireEvent.click(await screen.findByText(to));
     };
 
-    it("should create a bus on the picked interface", async () => {
+    it.each([
+      { name: "Kvaser", found: LEAF },
+      { name: "gs_usb", found: CANABLE },
+    ])("should create a bus on the picked $name interface", async ({ name, found }) => {
       const rack = await createRunningRack(client, CAN.Bus.INTEGRATION_KEY);
       const driver = await createCANScanDriver(
         client,
         rack,
-        createListInterfacesReply([LEAF]),
+        createListInterfacesReply([found]),
       );
       const { result } = await renderModalOpener(
         CAN.Bus.useConnectModal,
@@ -209,7 +218,7 @@ describe("CAN.Bus.useConnectModal", () => {
       fireEvent.change(await screen.findByPlaceholderText("Bus name"), {
         target: { value: uniqueName("can_bus") },
       });
-      await pickBackend("SocketCAN", "Kvaser");
+      await pickBackend("SocketCAN", name);
       const input =
         await screen.findByPlaceholderText<HTMLInputElement>("Select interface");
       await waitFor(() => expect(input.disabled).toBe(false));
@@ -220,10 +229,10 @@ describe("CAN.Bus.useConnectModal", () => {
       const key = await result();
       if (key == null) throw new Error("the modal closed without a bus");
       const { adapter } = await client.can.buses.retrieve({ key });
-      expect(adapter).toEqual(LEAF.adapter);
+      expect(adapter).toEqual(found.adapter);
     });
 
-    it("should require an interface", async () => {
+    it.each(["Kvaser", "gs_usb"])("should require a %s interface", async (name) => {
       const rack = await createRunningRack(client, CAN.Bus.INTEGRATION_KEY);
       await renderModalOpener(CAN.Bus.useConnectModal, [{ rack: rack.key }], {
         client,
@@ -231,7 +240,7 @@ describe("CAN.Bus.useConnectModal", () => {
       fireEvent.change(await screen.findByPlaceholderText("Bus name"), {
         target: { value: uniqueName("can_bus") },
       });
-      await pickBackend("SocketCAN", "Kvaser");
+      await pickBackend("SocketCAN", name);
       await screen.findByPlaceholderText("Select interface");
       pressSubmit();
       expect(await screen.findByText("Interface is required")).toBeTruthy();

@@ -45,6 +45,15 @@ describe("busZ", () => {
     expect(can.bus.busZ.parse({ ...BUS, adapter }).adapter).toEqual(adapter);
   });
 
+  it("should parse a bus on a gs_usb adapter", () => {
+    const adapter = {
+      backend: "gs_usb",
+      serial: "0042002F3033510D35323839",
+      interface: 1,
+    } as const;
+    expect(can.bus.busZ.parse({ ...BUS, adapter }).adapter).toEqual(adapter);
+  });
+
   const INVALID: [string, Record<string, unknown>][] = [
     ["an empty name", { name: "" }],
     ["no adapter", { adapter: undefined }],
@@ -56,6 +65,10 @@ describe("busZ", () => {
     [
       "a Kvaser adapter with no serial number",
       { adapter: { backend: "kvaser", ean: "73-30130-01424-4", interface: 0 } },
+    ],
+    [
+      "a gs_usb adapter with an empty serial number",
+      { adapter: { backend: "gs_usb", serial: "", interface: 0 } },
     ],
     ["a bitrate of zero", { bitrate: 0 }],
     ["a CAN FD data bitrate of zero", { fd: { dataBitrate: 0 } }],

@@ -51,8 +51,10 @@ BACKEND_SOCKETCAN: Literal["socketcan"] = "socketcan"
 
 BACKEND_KVASER: Literal["kvaser"] = "kvaser"
 
+BACKEND_GS_USB: Literal["gs_usb"] = "gs_usb"
 
-Backend = Literal["socketcan", "kvaser"]
+
+Backend = Literal["socketcan", "kvaser", "gs_usb"]
 
 Key: TypeAlias = UUID
 
@@ -118,9 +120,19 @@ class KvaserAdapter(BaseModel):
     interface: int = Field(ge=0, le=255)
 
 
+class GsUSBAdapter(BaseModel):
+    """Reaches the bus through a USB adapter with candleLight firmware, such as the
+    CANable 2, on Windows.
+    """
+
+    backend: Literal["gs_usb"] = "gs_usb"
+    serial: str = Field(min_length=1)
+    interface: int = Field(ge=0, le=255)
+
+
 # Is the CAN adapter that the Driver opens to reach a bus.
 Adapter = Annotated[
-    SocketcanAdapter | KvaserAdapter,
+    SocketcanAdapter | KvaserAdapter | GsUSBAdapter,
     Field(discriminator="backend"),
 ]
 

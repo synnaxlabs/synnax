@@ -36,6 +36,12 @@ class TestBusClient:
         bus = can.bus.Bus(rack=1, name="Engine bus", adapter=adapter)
         assert can.bus.Bus.model_validate(bus.model_dump()).adapter == adapter
 
+    def test_gs_usb_adapter(self) -> None:
+        """Should read and write a bus on a gs_usb adapter."""
+        adapter = can.bus.GsUSBAdapter(serial="0042002F3033510D35323839", interface=1)
+        bus = can.bus.Bus(rack=1, name="Engine bus", adapter=adapter)
+        assert can.bus.Bus.model_validate(bus.model_dump()).adapter == adapter
+
     @pytest.mark.parametrize(
         "change",
         [
@@ -49,6 +55,7 @@ class TestBusClient:
                     "interface": 0,
                 }
             },
+            {"adapter": {"backend": "gs_usb", "serial": "", "interface": 0}},
             {"adapter": None},
             {"bitrate": 0},
         ],

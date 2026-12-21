@@ -12,8 +12,6 @@
 #include <chrono>
 #include <functional>
 #include <optional>
-#include <utility>
-#include <vector>
 
 #include "client/cpp/can/bus/types.gen.h"
 #include "x/cpp/errors/errors.h"
@@ -51,11 +49,11 @@ synnax::can::bus::Status open_status(
 
 /// @returns the status of bus while its port does not open or failed with err, with no
 /// counts. When err is MISSING_ERROR, the description also names the interfaces of
-/// found, the result of a list of the backend.
+/// found, and why the backend of bus could not list some of its own.
 synnax::can::bus::Status failed_status(
     const synnax::can::bus::Bus &bus,
     const x::errors::Error &err,
-    const std::pair<std::vector<Interface>, x::errors::Error> &found
+    const Listing &found
 );
 
 /// @returns the status of bus once no task holds it, with no counts.

@@ -628,6 +628,56 @@ func KvaserAdaptersFromPB(pbs []*AdapterKvaserPayload) ([]bus.KvaserAdapter, err
 	return result, nil
 }
 
+// GsUSBAdapterToPB converts GsUSBAdapter to AdapterGsUsbPayload.
+func GsUSBAdapterToPB(r bus.GsUSBAdapter) (*AdapterGsUsbPayload, error) {
+	pb := &AdapterGsUsbPayload{
+		Serial:    r.Serial,
+		Interface: uint32(r.Interface),
+	}
+	return pb, nil
+}
+
+// GsUSBAdapterFromPB converts AdapterGsUsbPayload to GsUSBAdapter.
+func GsUSBAdapterFromPB(pb *AdapterGsUsbPayload) (bus.GsUSBAdapter, error) {
+	var r bus.GsUSBAdapter
+	if pb == nil {
+		return r, nil
+	}
+	var err error
+	r.Interface, err = xpb.Narrow[uint8](pb.Interface)
+	if err != nil {
+		return bus.GsUSBAdapter{}, err
+	}
+	r.Serial = pb.Serial
+	return r, nil
+}
+
+// GsUSBAdaptersToPB converts a slice of GsUSBAdapter to AdapterGsUsbPayload.
+func GsUSBAdaptersToPB(rs []bus.GsUSBAdapter) ([]*AdapterGsUsbPayload, error) {
+	result := make([]*AdapterGsUsbPayload, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = GsUSBAdapterToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// GsUSBAdaptersFromPB converts a slice of AdapterGsUsbPayload to GsUSBAdapter.
+func GsUSBAdaptersFromPB(pbs []*AdapterGsUsbPayload) ([]bus.GsUSBAdapter, error) {
+	result := make([]bus.GsUSBAdapter, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = GsUSBAdapterFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
 // AdapterToPB converts Adapter to Adapter.
 func AdapterToPB(r bus.Adapter) (*Adapter, error) {
 	if r.Variant == nil {
@@ -647,6 +697,12 @@ func AdapterToPB(r bus.Adapter) (*Adapter, error) {
 			return nil, err
 		}
 		pb.Variant = &Adapter_Kvaser{Kvaser: inner}
+	case bus.GsUSBAdapter:
+		inner, err := GsUSBAdapterToPB(v)
+		if err != nil {
+			return nil, err
+		}
+		pb.Variant = &Adapter_GsUsb{GsUsb: inner}
 	default:
 		return nil, errors.Newf("Adapter: unknown variant %T", r.Variant)
 	}
@@ -669,6 +725,13 @@ func AdapterFromPB(pb *Adapter) (bus.Adapter, error) {
 		r.Variant = m
 	case *Adapter_Kvaser:
 		inner, err := KvaserAdapterFromPB(v.Kvaser)
+		if err != nil {
+			return r, err
+		}
+		m := inner
+		r.Variant = m
+	case *Adapter_GsUsb:
+		inner, err := GsUSBAdapterFromPB(v.GsUsb)
 		if err != nil {
 			return r, err
 		}
@@ -713,6 +776,8 @@ func BackendToPB(v bus.Backend) (Backend, error) {
 		return Backend_BACKEND_SOCKETCAN, nil
 	case bus.BackendKvaser:
 		return Backend_BACKEND_KVASER, nil
+	case bus.BackendGsUSB:
+		return Backend_BACKEND_GS_USB, nil
 	default:
 		return 0, errors.Newf("unrecognized bus.Backend value: %v", v)
 	}
@@ -725,6 +790,8 @@ func BackendFromPB(v Backend) (bus.Backend, error) {
 		return bus.BackendSocketcan, nil
 	case Backend_BACKEND_KVASER:
 		return bus.BackendKvaser, nil
+	case Backend_BACKEND_GS_USB:
+		return bus.BackendGsUSB, nil
 	default:
 		return bus.Backend(""), errors.Newf("unrecognized Backend value: %v", v)
 	}

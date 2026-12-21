@@ -103,6 +103,7 @@ const (
 	Backend_BACKEND_UNSPECIFIED Backend = 0
 	Backend_BACKEND_SOCKETCAN   Backend = 1
 	Backend_BACKEND_KVASER      Backend = 2
+	Backend_BACKEND_GS_USB      Backend = 3
 )
 
 // Enum value maps for Backend.
@@ -111,11 +112,13 @@ var (
 		0: "BACKEND_UNSPECIFIED",
 		1: "BACKEND_SOCKETCAN",
 		2: "BACKEND_KVASER",
+		3: "BACKEND_GS_USB",
 	}
 	Backend_value = map[string]int32{
 		"BACKEND_UNSPECIFIED": 0,
 		"BACKEND_SOCKETCAN":   1,
 		"BACKEND_KVASER":      2,
+		"BACKEND_GS_USB":      3,
 	}
 )
 
@@ -886,6 +889,61 @@ func (x *AdapterKvaserPayload) GetInterface() uint32 {
 	return 0
 }
 
+type AdapterGsUsbPayload struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// serial is the serial number that the adapter reports over USB.
+	Serial string `protobuf:"bytes,1,opt,name=serial,proto3" json:"serial,omitempty"`
+	// interface is the number of the CAN interface on the adapter. The first interface is
+	// 0.
+	Interface     uint32 `protobuf:"varint,2,opt,name=interface,proto3" json:"interface,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AdapterGsUsbPayload) Reset() {
+	*x = AdapterGsUsbPayload{}
+	mi := &file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AdapterGsUsbPayload) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AdapterGsUsbPayload) ProtoMessage() {}
+
+func (x *AdapterGsUsbPayload) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AdapterGsUsbPayload.ProtoReflect.Descriptor instead.
+func (*AdapterGsUsbPayload) Descriptor() ([]byte, []int) {
+	return file_core_pkg_service_can_bus_pb_can_bus_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *AdapterGsUsbPayload) GetSerial() string {
+	if x != nil {
+		return x.Serial
+	}
+	return ""
+}
+
+func (x *AdapterGsUsbPayload) GetInterface() uint32 {
+	if x != nil {
+		return x.Interface
+	}
+	return 0
+}
+
 // Adapter is the CAN adapter that the Driver opens to reach a bus.
 type Adapter struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -893,6 +951,7 @@ type Adapter struct {
 	//
 	//	*Adapter_Socketcan
 	//	*Adapter_Kvaser
+	//	*Adapter_GsUsb
 	Variant       isAdapter_Variant `protobuf_oneof:"variant"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -900,7 +959,7 @@ type Adapter struct {
 
 func (x *Adapter) Reset() {
 	*x = Adapter{}
-	mi := &file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes[11]
+	mi := &file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -912,7 +971,7 @@ func (x *Adapter) String() string {
 func (*Adapter) ProtoMessage() {}
 
 func (x *Adapter) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes[11]
+	mi := &file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -925,7 +984,7 @@ func (x *Adapter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Adapter.ProtoReflect.Descriptor instead.
 func (*Adapter) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_can_bus_pb_can_bus_proto_rawDescGZIP(), []int{11}
+	return file_core_pkg_service_can_bus_pb_can_bus_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Adapter) GetVariant() isAdapter_Variant {
@@ -953,6 +1012,15 @@ func (x *Adapter) GetKvaser() *AdapterKvaserPayload {
 	return nil
 }
 
+func (x *Adapter) GetGsUsb() *AdapterGsUsbPayload {
+	if x != nil {
+		if x, ok := x.Variant.(*Adapter_GsUsb); ok {
+			return x.GsUsb
+		}
+	}
+	return nil
+}
+
 type isAdapter_Variant interface {
 	isAdapter_Variant()
 }
@@ -965,9 +1033,15 @@ type Adapter_Kvaser struct {
 	Kvaser *AdapterKvaserPayload `protobuf:"bytes,2,opt,name=kvaser,proto3,oneof"`
 }
 
+type Adapter_GsUsb struct {
+	GsUsb *AdapterGsUsbPayload `protobuf:"bytes,3,opt,name=gs_usb,json=gsUsb,proto3,oneof"`
+}
+
 func (*Adapter_Socketcan) isAdapter_Variant() {}
 
 func (*Adapter_Kvaser) isAdapter_Variant() {}
+
+func (*Adapter_GsUsb) isAdapter_Variant() {}
 
 var File_core_pkg_service_can_bus_pb_can_bus_proto protoreflect.FileDescriptor
 
@@ -1038,10 +1112,14 @@ const file_core_pkg_service_can_bus_pb_can_bus_proto_rawDesc = "" +
 	"\x14AdapterKvaserPayload\x12\x10\n" +
 	"\x03ean\x18\x01 \x01(\tR\x03ean\x12\x16\n" +
 	"\x06serial\x18\x02 \x01(\x04R\x06serial\x12\x1c\n" +
-	"\tinterface\x18\x03 \x01(\rR\tinterface\"\xa5\x01\n" +
+	"\tinterface\x18\x03 \x01(\rR\tinterface\"K\n" +
+	"\x13AdapterGsUsbPayload\x12\x16\n" +
+	"\x06serial\x18\x01 \x01(\tR\x06serial\x12\x1c\n" +
+	"\tinterface\x18\x02 \x01(\rR\tinterface\"\xe7\x01\n" +
 	"\aAdapter\x12K\n" +
 	"\tsocketcan\x18\x01 \x01(\v2+.service.can_bus.pb.AdapterSocketcanPayloadH\x00R\tsocketcan\x12B\n" +
-	"\x06kvaser\x18\x02 \x01(\v2(.service.can_bus.pb.AdapterKvaserPayloadH\x00R\x06kvaserB\t\n" +
+	"\x06kvaser\x18\x02 \x01(\v2(.service.can_bus.pb.AdapterKvaserPayloadH\x00R\x06kvaser\x12@\n" +
+	"\x06gs_usb\x18\x03 \x01(\v2'.service.can_bus.pb.AdapterGsUsbPayloadH\x00R\x05gsUsbB\t\n" +
 	"\avariant*\xa8\x01\n" +
 	"\x05State\x12\x15\n" +
 	"\x11STATE_UNSPECIFIED\x10\x00\x12\x16\n" +
@@ -1050,11 +1128,12 @@ const file_core_pkg_service_can_bus_pb_can_bus_proto_rawDesc = "" +
 	"\x13STATE_ERROR_PASSIVE\x10\x03\x12\x11\n" +
 	"\rSTATE_BUS_OFF\x10\x04\x12\x19\n" +
 	"\x15STATE_ADAPTER_MISSING\x10\x05\x12\x10\n" +
-	"\fSTATE_CLOSED\x10\x06*M\n" +
+	"\fSTATE_CLOSED\x10\x06*a\n" +
 	"\aBackend\x12\x17\n" +
 	"\x13BACKEND_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11BACKEND_SOCKETCAN\x10\x01\x12\x12\n" +
-	"\x0eBACKEND_KVASER\x10\x02B\xc0\x01\n" +
+	"\x0eBACKEND_KVASER\x10\x02\x12\x12\n" +
+	"\x0eBACKEND_GS_USB\x10\x03B\xc0\x01\n" +
 	"\x16com.service.can_bus.pbB\vCanBusProtoP\x01Z3github.com/synnaxlabs/synnax/pkg/service/can/bus/pb\xa2\x02\x03SCP\xaa\x02\x11Service.CanBus.Pb\xca\x02\x11Service\\CanBus\\Pb\xe2\x02\x1dService\\CanBus\\Pb\\GPBMetadata\xea\x02\x13Service::CanBus::Pbb\x06proto3"
 
 var (
@@ -1070,7 +1149,7 @@ func file_core_pkg_service_can_bus_pb_can_bus_proto_rawDescGZIP() []byte {
 }
 
 var file_core_pkg_service_can_bus_pb_can_bus_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_core_pkg_service_can_bus_pb_can_bus_proto_goTypes = []any{
 	(State)(0),                      // 0: service.can_bus.pb.State
 	(Backend)(0),                    // 1: service.can_bus.pb.Backend
@@ -1085,15 +1164,16 @@ var file_core_pkg_service_can_bus_pb_can_bus_proto_goTypes = []any{
 	(*Where)(nil),                   // 10: service.can_bus.pb.Where
 	(*AdapterSocketcanPayload)(nil), // 11: service.can_bus.pb.AdapterSocketcanPayload
 	(*AdapterKvaserPayload)(nil),    // 12: service.can_bus.pb.AdapterKvaserPayload
-	(*Adapter)(nil),                 // 13: service.can_bus.pb.Adapter
-	(*pb.Status)(nil),               // 14: service.status.pb.Status
-	(*pb1.String)(nil),              // 15: x.filter.pb.String
+	(*AdapterGsUsbPayload)(nil),     // 13: service.can_bus.pb.AdapterGsUsbPayload
+	(*Adapter)(nil),                 // 14: service.can_bus.pb.Adapter
+	(*pb.Status)(nil),               // 15: service.status.pb.Status
+	(*pb1.String)(nil),              // 16: x.filter.pb.String
 }
 var file_core_pkg_service_can_bus_pb_can_bus_proto_depIdxs = []int32{
 	0,  // 0: service.can_bus.pb.StatusDetails.state:type_name -> service.can_bus.pb.State
-	13, // 1: service.can_bus.pb.Bus.adapter:type_name -> service.can_bus.pb.Adapter
+	14, // 1: service.can_bus.pb.Bus.adapter:type_name -> service.can_bus.pb.Adapter
 	2,  // 2: service.can_bus.pb.Bus.fd:type_name -> service.can_bus.pb.FD
-	14, // 3: service.can_bus.pb.Bus.status:type_name -> service.status.pb.Status
+	15, // 3: service.can_bus.pb.Bus.status:type_name -> service.status.pb.Status
 	10, // 4: service.can_bus.pb.WhereList.values:type_name -> service.can_bus.pb.Where
 	6,  // 5: service.can_bus.pb.UuidSet.in:type_name -> service.can_bus.pb.UuidList
 	8,  // 6: service.can_bus.pb.RackKeySet.in:type_name -> service.can_bus.pb.RackKeyList
@@ -1101,15 +1181,16 @@ var file_core_pkg_service_can_bus_pb_can_bus_proto_depIdxs = []int32{
 	5,  // 8: service.can_bus.pb.Where.or:type_name -> service.can_bus.pb.WhereList
 	10, // 9: service.can_bus.pb.Where.not:type_name -> service.can_bus.pb.Where
 	7,  // 10: service.can_bus.pb.Where.key:type_name -> service.can_bus.pb.UuidSet
-	15, // 11: service.can_bus.pb.Where.name:type_name -> x.filter.pb.String
+	16, // 11: service.can_bus.pb.Where.name:type_name -> x.filter.pb.String
 	9,  // 12: service.can_bus.pb.Where.rack:type_name -> service.can_bus.pb.RackKeySet
 	11, // 13: service.can_bus.pb.Adapter.socketcan:type_name -> service.can_bus.pb.AdapterSocketcanPayload
 	12, // 14: service.can_bus.pb.Adapter.kvaser:type_name -> service.can_bus.pb.AdapterKvaserPayload
-	15, // [15:15] is the sub-list for method output_type
-	15, // [15:15] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	13, // 15: service.can_bus.pb.Adapter.gs_usb:type_name -> service.can_bus.pb.AdapterGsUsbPayload
+	16, // [16:16] is the sub-list for method output_type
+	16, // [16:16] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_can_bus_pb_can_bus_proto_init() }
@@ -1122,9 +1203,10 @@ func file_core_pkg_service_can_bus_pb_can_bus_proto_init() {
 	file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes[5].OneofWrappers = []any{}
 	file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes[7].OneofWrappers = []any{}
 	file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes[8].OneofWrappers = []any{}
-	file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes[11].OneofWrappers = []any{
+	file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes[12].OneofWrappers = []any{
 		(*Adapter_Socketcan)(nil),
 		(*Adapter_Kvaser)(nil),
+		(*Adapter_GsUsb)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -1132,7 +1214,7 @@ func file_core_pkg_service_can_bus_pb_can_bus_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_service_can_bus_pb_can_bus_proto_rawDesc), len(file_core_pkg_service_can_bus_pb_can_bus_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   12,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

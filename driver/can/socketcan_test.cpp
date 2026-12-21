@@ -1262,6 +1262,7 @@ public:
         return VCAN + " is missing or down on this host";
     }
     static synnax::can::bus::Bus bus() { return props(); }
+    static synnax::can::bus::Bus peer() { return bus(); }
     static synnax::can::bus::Bus missing() { return props("nocan99"); }
     static synnax::can::bus::Bus foreign() {
         auto bus = props();

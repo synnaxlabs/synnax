@@ -198,11 +198,13 @@ keeps one engine per network. The first task opens it and the last closes it. On
 receive loop reads each batch and gives each frame to every task whose filters match.
 Each task reads from a bounded queue of its own, so the receive loop never waits on a
 task. A slow task loses only its own frames, and its task status warns of the loss.
-Sends go through one queue in order. A port also reads the frames that it sends, after
-the adapter sends them, so a read task records the frames of a write task on its bus. A
-backend turns this on in its adapter, or adds the frame itself when the adapter cannot.
-The session owns the bus state, the counters, recovery, and the clock alignment, so it
-is the one writer of the bus status.
+Sends go through one queue in order. A port also reads the frames that it sends, so a
+read task records the frames of a write task on its bus. A backend turns this on in its
+adapter, or adds the frame itself when the adapter cannot. candleLight firmware returns
+a frame when the controller takes it, before another node acknowledges it. So on a
+gs_usb adapter, a returned frame does not prove that it was sent. The session owns the
+bus state, the counters, recovery, and the clock alignment, so it is the one writer of
+the bus status.
 
 Each session claims its adapter interface while it is open, as `serial::Ports` claims a
 port for one device (`driver/serial/ports.h:28-39`). A task on a second bus that names
@@ -217,7 +219,7 @@ one sends.
 
 ```cpp
 struct Backend {
-    std::vector<Found> list();                       // interfaces present now
+    Listing list();                                  // interfaces, and failures
     std::pair<std::unique_ptr<Port>, Error> open(const Bus &bus);
 };
 struct Port {
@@ -244,12 +246,17 @@ backend from that branch and tests it on a real adapter.
 | ------------- | ---------------- | ---------------- | --------------------- | ------- | --------------- |
 | SocketCAN     | Linux, NI LRT    | kernel           | interface name        | yes     | many sockets    |
 | Kvaser CANlib | Windows          | `canlib32.dll`   | EAN, serial, channel  | yes     | one init access |
-| gs_usb        | Windows, macOS   | WinUSB or libusb | USB serial, channel   | adapter | one USB claim   |
+| gs_usb        | Windows, macOS   | WinUSB (Windows) | USB serial, channel   | adapter | one USB claim   |
 | PCAN-Basic    | Windows          | `PCANBasic.dll`  | device GUID, channel  | yes     | one open        |
 | NI-XNET       | Windows, NI LRT  | `nixnet.dll`     | NI MAX interface name | yes     | many sessions   |
 | Vector XL     | Windows (64-bit) | `vxlapi64.dll`   | serial, channel       | yes     | one init access |
 | Ixxat VCI     | Windows          | VCI 4            | hardware ID, channel  | yes     | one bus owner   |
 | slcan         | all              | serial port      | port path             | no      | one serial port |
+
+WinUSB is part of Windows, and candleLight firmware asks Windows to load it, so the
+gs_usb backend needs no library and no install. The USB calls sit behind one interface
+(`driver/can/gs_usb/usb.h`), so Phase 23 picks the USB library for macOS and adds only a
+macOS version of it.
 
 On Linux, Kvaser, PEAK, and gs_usb adapters already work through SocketCAN with mainline
 kernel drivers, so a vendor backend there would add nothing. An Ixxat USB driver is
@@ -304,14 +311,21 @@ fields that CANalyzer, PCAN-View, CanKing, and Vehicle Spy show.
   have (`driver/daemon/daemon_linux.cpp:60`), so the capability is the switch; without
   it, the status gives the `ip link` command. On CANlib the controller starts again only
   after every handle goes off the bus, so a restart takes both handles of the port off.
-  It fails while another program is on the interface, and the status says so.
+  It fails while another program is on the interface, and the status says so. On gs_usb
+  the restart resets the controller, sets its bit timing again, and starts it. Some
+  candleLight versions also recover by themselves, and others never do.
+- **State on gs_usb**: the adapter sends an error frame when the state changes, and can
+  lose that frame on a full bus. The backend therefore also asks for the state each
+  second, on firmware that answers. Other firmware gives only the error frames.
 - **Unplug**: the port reports the adapter missing, and the session reopens with
   backoff. Tasks keep their configuration and resume without a redeploy, as the
   SocketCAN reopen on `ENODEV` already does (`driver/can/socketcan_linux.cpp:158-160` at
   `11c7a1ef638`).
 - **Loss**: the session counts host drops (`SO_RXQ_OVFL` and vendor queue overruns) and
   adapter overruns (`CAN_ERR_CRTL_RX_OVERFLOW` and vendor counters) apart. CANlib flags
-  a loss with no count, so each flag adds 1.
+  a loss with no count, so each flagged message adds 1. A full receive queue sets both
+  overrun flags of CANlib, and counts as a host drop. The gs_usb overflow flag has no
+  count either, and older candleLight firmware loses frames with no flag at all.
 - **Full send queue**: a write waits and retries within its deadline. A SocketCAN
   interface queues 10 frames by default, and `write` fails with `ENOBUFS` when full.
 
@@ -327,7 +341,8 @@ ms ahead of it or 10 s behind it. Adapters differ widely: on the station, the cl
 the CANable 2 runs about 2,260 ppm fast and wanders by 100 ppm in 10 s, and that of the
 Kvaser Leaf v3 is 21 ppm off. Linux drivers anchor hardware time differently (`gs_usb`
 to wall time at open, `kvaser_usb` to raw ticks), and none corrects drift continuously.
-The status description names the clock source.
+The clock of a gs_usb adapter counts microseconds in 32 bits, so it wraps every 71.6
+minutes, and the backend extends it. The status description names the clock source.
 
 ### 4.6 Finding adapters
 
@@ -336,9 +351,11 @@ command to a CAN scan task that Phase 4 adds, as the OPC UA browser does with
 `BROWSE_COMMAND_TYPE` (`console/src/feature/opcua/device/scan.ts:130`). The CAN
 integration has no scan task today. The form lists each interface with its backend,
 adapter name, and serial number. Picking one fills the adapter. A user can still type a
-SocketCAN interface name. The Driver never creates a bus on its own, because a bus
-opened at the wrong bitrate puts error frames on a live bus. The Console says that CAN
-needs a Driver on Linux or Windows, the platforms that have a backend.
+SocketCAN interface name. A host can have several backends, so a backend that fails to
+list its interfaces is reported beside the interfaces of the others, and never hides
+them. The Driver never creates a bus on its own, because a bus opened at the wrong
+bitrate puts error frames on a live bus. The Console says that CAN needs a Driver on
+Linux or Windows, the platforms that have a backend.
 
 ### 4.7 Linux interface setup
 
@@ -534,13 +551,15 @@ masters pass `driver/ethercat/master/contract.h`, and on a real adapter in the n
 hardware suite (`integration/tests/hitl`). The station already holds a Kvaser Leaf v3
 and a CANable 2 with candleLight firmware on one bus. Phase 6 tests the Kvaser and
 gs_usb backends against each other in both directions, plus bus-off from a wrong
-bitrate. The CANable refuses CAN FD, so CAN FD between two adapters waits for another
-CAN FD adapter. Until then, two ports on one virtual interface of the Kvaser driver test
-CAN FD through the real CANlib, on a host that has that driver. Each later backend adds
-its adapter to that bus. The bar for each backend: no lost frames at 1 Mbit/s with
-8-byte frames (9,009 frames/s) for 60 s where the adapter is rated for it, and a status
-change within 1 s of bus-off. Each protocol phase tests against an open-source peer on
-the station's second adapter: the iso14229 server for UDS, and CANopenNode for CANopen.
+bitrate. Both adapters must send for that, because a node that only listens at the wrong
+bitrate goes error passive and never bus-off. The CANable refuses CAN FD, so CAN FD
+between two adapters waits for another CAN FD adapter. Until then, two ports on one
+virtual interface of the Kvaser driver test CAN FD through the real CANlib, on a host
+that has that driver. Each later backend adds its adapter to that bus. The bar for each
+backend: no lost frames at 1 Mbit/s with 8-byte frames (9,009 frames/s) for 60 s where
+the adapter is rated for it, and a status change within 1 s of bus-off. Each protocol
+phase tests against an open-source peer on the station's second adapter: the iso14229
+server for UDS, and CANopenNode for CANopen.
 
 ## 5 Implementation phases
 
@@ -576,7 +595,7 @@ references note and a live option (the `ux-work` skill) before the build.
 | 3     | Report CAN bus health and align adapter clocks         | `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `driver/can`, `console/src/feature/can`, `site/docs`                                                                                                                                                                                               | 2          |
 | 4     | List the CAN interfaces that a Driver finds            | `driver/can`, `driver/rack`, `client/ts/src/can`, `console/src/feature/can`, `site/docs`                                                                                                                                                                                                                               | 2          |
 | 5     | Add the Kvaser CANlib backend on Windows               | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `site/docs`                                                                                                                                                                                | 3, 4       |
-| 6     | Add the gs_usb backend and a nightly CAN station test  | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`, `.github/workflows/test.hitl.yaml`                                                                                                                  | 5          |
+| 6     | Add the gs_usb backend and a nightly CAN station test  | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `client/ts/src/can`, `client/py/synnax/can`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`, `.github/workflows/test.hitl.yaml`                                                                     | 5          |
 | 7     | Add the PCAN-Basic backend on Windows                  | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`                                                                                                                                                      | 6          |
 | 8     | Add the NI-XNET backend on Windows                     | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`                                                                                                                                                      | 6          |
 | 9     | Receive J1939 and NMEA 2000 multi-frame messages       | `schemas/synnax/icd.oracle`, `schemas/synnax/versions/icd`, `core/pkg/service/icd`, `core/pkg/service/can`, `client/py/synnax/icd`, `driver/can`, `driver/codec`, `console/src/platform/icd`, `site/docs`                                                                                                              | 2          |

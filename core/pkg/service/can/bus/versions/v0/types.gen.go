@@ -41,13 +41,16 @@ const (
 	BackendSocketcan Backend = "socketcan"
 	// BackendKvaser reaches the bus through Kvaser's CANlib library on Windows.
 	BackendKvaser Backend = "kvaser"
+	// BackendGsUSB reaches the bus through a USB adapter with candleLight firmware,
+	// such as the CANable 2, on Windows.
+	BackendGsUSB Backend = "gs_usb"
 )
 
 // IsValid reports whether b is one of the defined Backend
 // values.
 func (b Backend) IsValid() bool {
 	switch b {
-	case BackendSocketcan, BackendKvaser:
+	case BackendSocketcan, BackendKvaser, BackendGsUSB:
 		return true
 	default:
 		return false
@@ -100,6 +103,26 @@ func (k KvaserAdapter) Validate() error {
 	return v.Error()
 }
 
+// GsUSBAdapter reaches the bus through a USB adapter with candleLight firmware, such as
+// the CANable 2, on Windows.
+type GsUSBAdapter struct {
+	// Serial is the serial number that the adapter reports over USB.
+	Serial string `json:"serial" msgpack:"serial"`
+	// Interface is the number of the CAN interface on the adapter. The first interface
+	// is 0.
+	Interface uint8 `json:"interface" msgpack:"interface"`
+}
+
+func (GsUSBAdapter) isAdapterVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (g GsUSBAdapter) Validate() error {
+	v := validate.New()
+	v.NotEmptyString("serial", g.Serial)
+	return v.Error()
+}
+
 // Adapter is the CAN adapter that the Driver opens to reach a bus.
 type Adapter struct {
 	Variant AdapterVariant
@@ -120,6 +143,11 @@ func (u Adapter) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type Backend `json:"backend"`
 			KvaserAdapter
 		}{Type: BackendKvaser, KvaserAdapter: v})
+	case GsUSBAdapter:
+		return json.MarshalEncode(enc, struct {
+			Type Backend `json:"backend"`
+			GsUSBAdapter
+		}{Type: BackendGsUSB, GsUSBAdapter: v})
 	default:
 		return errors.Newf("Adapter: unknown variant %T", v)
 	}
@@ -163,6 +191,15 @@ func (u *Adapter) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.KvaserAdapter
+	case BackendGsUSB:
+		var v struct {
+			Type Backend `json:"backend"`
+			GsUSBAdapter
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.GsUSBAdapter
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -181,6 +218,8 @@ func (u Adapter) Backend() Backend {
 		return BackendSocketcan
 	case KvaserAdapter:
 		return BackendKvaser
+	case GsUSBAdapter:
+		return BackendGsUSB
 	}
 	return ""
 }
@@ -194,6 +233,8 @@ func (u Adapter) Validate() error {
 	case SocketcanAdapter:
 		v.Exec(variant.Validate)
 	case KvaserAdapter:
+		v.Exec(variant.Validate)
+	case GsUSBAdapter:
 		v.Exec(variant.Validate)
 	}
 	return v.Error()

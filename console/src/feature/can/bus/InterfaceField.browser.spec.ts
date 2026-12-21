@@ -54,6 +54,13 @@ const createHybrid = (index: number): can.Interface => ({
   serial: "10042",
 });
 
+/** One interface of a gs_usb adapter. */
+const createGsUSB = (index: number): can.Interface => ({
+  adapter: { backend: "gs_usb", serial: "0042002F3033510D35323839", interface: index },
+  product: "candleLight USB to CAN adapter",
+  serial: "0042002F3033510D35323839",
+});
+
 interface Driver {
   rack: rack.Rack;
   /** Resolves once the Driver answers. */
@@ -314,20 +321,90 @@ describe("CAN.Bus.useConnectModal interface list", () => {
     ).toBeTruthy();
   });
 
-  it("should show the reason when the Driver fails to list interfaces", async () => {
+  it("should show the reason when the Driver does not answer with a list", async () => {
     const driver = await createDriver({
       variant: "error",
-      message: "Failed to list CAN interfaces",
-      description: "failed to read `/sys/class/net`: Permission denied",
+      message: "Failed to execute command",
+      description: "The task does not accept the command.",
     });
     await openForm(driver.rack.key);
     fireEvent.click(findButton());
     const list = await findList();
     expect(await within(list).findByText("Failed to list CAN interfaces")).toBeTruthy();
-    expect(list.textContent).toContain(
-      "failed to read /sys/class/net: Permission denied",
-    );
+    expect(
+      within(list).getByText(
+        "Failed to execute command. The task does not accept the command.",
+      ),
+    ).toBeTruthy();
     await driver.answered;
+  });
+
+  describe("when a backend fails to list", () => {
+    const KVASER_FAILURE: can.ListFailure = {
+      backend: "kvaser",
+      message: "The host has no CANlib.",
+    };
+    const GS_USB_FAILURE: can.ListFailure = {
+      backend: "gs_usb",
+      message: "The host has no WinUSB driver for an adapter.",
+    };
+
+    it("should show the reason of each backend when no interface is found", async () => {
+      const driver = await createDriver(
+        createListInterfacesReply([], [KVASER_FAILURE, GS_USB_FAILURE]),
+      );
+      await openForm(driver.rack.key);
+      fireEvent.click(findButton());
+      const list = await findList();
+      expect(
+        await within(list).findByText("Failed to list all Kvaser interfaces"),
+      ).toBeTruthy();
+      expect(within(list).getByText(KVASER_FAILURE.message)).toBeTruthy();
+      expect(
+        within(list).getByText("Failed to list all gs_usb interfaces"),
+      ).toBeTruthy();
+      expect(within(list).getByText(GS_USB_FAILURE.message)).toBeTruthy();
+      expect(within(list).queryAllByRole("option")).toEqual([]);
+      await driver.answered;
+    });
+
+    it("should show the same reason once for each adapter that has it", async () => {
+      const failure: can.ListFailure = {
+        backend: "gs_usb",
+        message: "CANable2 has no USB serial number, so a bus cannot use it.",
+      };
+      const driver = await createDriver(
+        createListInterfacesReply([], [failure, failure]),
+      );
+      await openForm(driver.rack.key);
+      fireEvent.click(findButton());
+      const list = await findList();
+      expect(await within(list).findAllByText(failure.message)).toHaveLength(2);
+      await driver.answered;
+    });
+
+    it("should list the interfaces of the other backends without the reason", async () => {
+      const driver = await createDriver(
+        createListInterfacesReply([createGsUSB(0)], [KVASER_FAILURE]),
+      );
+      await openForm(driver.rack.key);
+      fireEvent.click(findButton());
+      expect(await findOptions()).toHaveLength(1);
+      expect(within(await findList()).queryByText(KVASER_FAILURE.message)).toBeNull();
+      await driver.answered;
+    });
+
+    it("should show the reason beside the interfaces when the bus has its backend", async () => {
+      const driver = await createDriver(
+        createListInterfacesReply([createGsUSB(0)], [KVASER_FAILURE]),
+      );
+      const input = await openStored(driver.rack.key, LEAF, "Kvaser · SN 21728 · CH 1");
+      await waitFor(() => expect(input.disabled).toBe(false));
+      fireEvent.click(input);
+      expect(await findOptions()).toHaveLength(1);
+      expect(within(await findList()).getByText(KVASER_FAILURE.message)).toBeTruthy();
+      await driver.answered;
+    });
   });
 
   it("should block the list while the Driver of the form is not running", async () => {
@@ -351,6 +428,50 @@ describe("CAN.Bus.useConnectModal interface list", () => {
     await createRunningRack(client, CAN.Bus.INTEGRATION_KEY);
     await openForm();
     await expectBlocked("Select the Driver to connect from");
+  });
+
+  describe("with a gs_usb adapter", () => {
+    it("should show the product and serial of the picked interface", async () => {
+      const driver = await createDriver(createListInterfacesReply([createGsUSB(0)]));
+      const input = await openForm(driver.rack.key);
+      fireEvent.click(findButton());
+      const [found] = await findOptions();
+      expect(found.textContent).toBe(
+        "candleLight USB to CAN adapterSN 0042002F3033510D35323839",
+      );
+      fireEvent.mouseDown(found);
+      expect(input.value).toBe(
+        "candleLight USB to CAN adapter · SN 0042002F3033510D35323839",
+      );
+      expect(input.readOnly).toBe(true);
+      expect(screen.getByText("gs_usb")).toBeTruthy();
+      await driver.answered;
+    });
+
+    it("should number the interfaces of an adapter that has two, from 1", async () => {
+      const driver = await createDriver(
+        createListInterfacesReply([createGsUSB(0), createGsUSB(1)]),
+      );
+      await openForm(driver.rack.key);
+      fireEvent.click(findButton());
+      await findOptions();
+      const details = [1, 2].map((ch) =>
+        screen.getByText(`SN 0042002F3033510D35323839 · CH ${ch}`),
+      );
+      // The number comes last, so a text that does not fit hides it.
+      details.forEach((d) => expect(d.scrollWidth).toBeLessThanOrEqual(d.clientWidth));
+      await driver.answered;
+    });
+
+    it("should list two adapters that have one serial number", async () => {
+      const driver = await createDriver(
+        createListInterfacesReply([createGsUSB(0), createGsUSB(0)]),
+      );
+      await openForm(driver.rack.key);
+      fireEvent.click(findButton());
+      expect(await findOptions()).toHaveLength(2);
+      await driver.answered;
+    });
   });
 
   describe("with a Kvaser adapter", () => {

@@ -16,8 +16,17 @@
     min-width: 0;
 }
 
-/* A line that tells why the list holds no interfaces. */
+/* A long USB serial shows in full, because it can be all that tells two adapters apart. */
+.console-can-interface__list {
+    width: max-content;
+    min-width: 100%;
+}
+
+/* A line that tells why the list can lack interfaces. It wraps, and does not widen the
+   list. */
 .console-can-interface__note {
+    width: 0;
+    min-width: 100%;
     padding: 0.5rem 1.5rem 0.5rem 1rem;
 }
 

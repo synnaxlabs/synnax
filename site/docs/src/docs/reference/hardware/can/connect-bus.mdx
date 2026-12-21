@@ -1,7 +1,8 @@
 ---
 title: "Connect a CAN bus"
 description:
-  "Connect a CAN or CAN FD bus to Synnax, on Linux or through a Kvaser adapter."
+  "Connect a CAN or CAN FD bus to Synnax, on Linux or through a Kvaser or gs_usb adapter
+  on Windows."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -17,7 +18,8 @@ export const components = mdxOverrides;
 
 The CAN integration reads and writes the frames of a CAN or CAN FD bus. In Synnax, a bus
 is one CAN interface on the computer that runs the Synnax Driver: a network interface
-such as `can0` on Linux, or an interface of a Kvaser adapter on Windows. An
+such as `can0` on Linux, or an interface of a Kvaser or gs_usb adapter on Windows. A
+gs_usb adapter is a USB adapter with candleLight firmware, such as a CANable 2. An
 [interface control document (ICD)](/reference/hardware/icds) says what the frames hold.
 You can [import a DBC file](/reference/hardware/icds/import) into an ICD. The
 [read task](/reference/hardware/can/read-task) and the
@@ -39,9 +41,12 @@ You can [import a DBC file](/reference/hardware/icds/import) into an ICD. The
   sudo ip link set can0 up type can bitrate 500000
   ```
 
-- On Windows, a Kvaser adapter and the
-  [Kvaser driver for Windows](https://kvaser.com/downloads). The Synnax Driver sets the
-  bitrate.
+- On Windows, one of these adapters. The Synnax Driver sets the bitrate.
+  - A Kvaser adapter, and the [Kvaser driver for Windows](https://kvaser.com/downloads).
+  - A gs_usb adapter. Windows uses its own WinUSB driver for it, so there is nothing to
+    install. CANable adapters come with slcan firmware, which the Driver cannot use:
+    [put candleLight firmware on the adapter](https://canable.io/getting-started.html)
+    first.
 
 <Divider.Divider x />
 
@@ -65,9 +70,10 @@ You can [import a DBC file](/reference/hardware/icds/import) into an ICD. The
 8. Click **Connect**.
 
 The list also shows Linux interfaces that are down, and the virtual interfaces of the
-Kvaser driver. A Kvaser adapter shows its serial number (SN), which is on its label. An
-adapter with more than one interface also shows the number of each one, such as CH 1.
-When <Icon.Search /> is off, hover over it for the reason.
+Kvaser driver. A Kvaser or gs_usb adapter shows its serial number (SN). An adapter with
+more than one interface also shows the number of each one, such as CH 1. When the list
+does not show an adapter, select its **Backend**, then click <Icon.Search /> again to
+see why. When <Icon.Search /> is off, hover over it for the reason.
 
 <Video id="hardware/can/connect-bus" label="Connect a CAN bus" />
 
@@ -94,6 +100,12 @@ For a Kvaser adapter, copy the EAN and the serial number from its label:
 adapter = can.bus.KvaserAdapter(ean="73-30130-01424-4", serial=21728, interface=0)
 ```
 
+For a gs_usb adapter, copy the serial number that the Console shows under **Interface**:
+
+```python
+adapter = can.bus.GsUSBAdapter(serial="0042002F3033510D35323839", interface=0)
+```
+
   </Fragment>
   <Fragment slot="typescript">
 
@@ -118,6 +130,13 @@ const adapter = {
 } as const;
 ```
 
+For a gs_usb adapter, or any other, take the adapter from the list of the Driver:
+
+```typescript
+const { interfaces } = await client.can.listInterfaces(rack.key);
+const adapter = interfaces.find((i) => i.adapter.backend === "gs_usb")?.adapter;
+```
+
   </Fragment>
 </Client.Tabs>
 
@@ -130,17 +149,17 @@ running, and the Driver tries again to open the interface.
 
 ## Bus settings
 
-| Field               | Default       | Notes                                                                      |
-| ------------------- | ------------- | -------------------------------------------------------------------------- |
-| `adapter.backend`   | `"socketcan"` | `"kvaser"` for a Kvaser adapter on Windows.                                |
-| `adapter.interface` |               | The name of a Linux interface, or the number of a Kvaser one. CH 1 is `0`. |
-| `adapter.ean`       |               | Kvaser only. The product number on the label.                              |
-| `adapter.serial`    |               | Kvaser only. The serial number on the label.                               |
-| `rack`              |               | **Connect from** in the Console.                                           |
-| `bitrate`           | `500000`      | The nominal bitrate, in bits per second.                                   |
-| `fd`                |               | Unset means classic CAN.                                                   |
-| `fd.data_bitrate`   | `2000000`     | The bitrate of the CAN FD data phase.                                      |
-| `listen_only`       | `false`       | The Driver never sends a frame. Only read tasks can run.                   |
+| Field               | Default       | Notes                                                                                      |
+| ------------------- | ------------- | ------------------------------------------------------------------------------------------ |
+| `adapter.backend`   | `"socketcan"` | `"kvaser"` or `"gs_usb"` on Windows.                                                       |
+| `adapter.interface` |               | The name of a Linux interface, or the number of an interface of an adapter. CH 1 is `0`.   |
+| `adapter.ean`       |               | Kvaser only. The product number on the label.                                              |
+| `adapter.serial`    |               | Not for Linux. The serial number on the label of a Kvaser adapter, or in a gs_usb adapter. |
+| `rack`              |               | **Connect from** in the Console.                                                           |
+| `bitrate`           | `500000`      | The nominal bitrate, in bits per second.                                                   |
+| `fd`                |               | Unset means classic CAN.                                                                   |
+| `fd.data_bitrate`   | `2000000`     | The bitrate of the CAN FD data phase.                                                      |
+| `listen_only`       | `false`       | The Driver never sends a frame. Only read tasks can run.                                   |
 
 **On Linux**, unless the Driver
 [sets up the interface](#let-the-driver-set-up-the-interface), the settings must match
@@ -150,6 +169,10 @@ that fixes the interface. On a virtual `vcan` interface, the Driver checks only 
 **On a Kvaser adapter**, the Driver sets up the interface. If another program has the
 interface open, such as Kvaser CanKing, both can use it at the same time, but the
 settings of the bus must match the settings of that program.
+
+**On a gs_usb adapter**, the Driver sets up the interface, and no other program can use
+the adapter until the last task on it stops. Two buses on one adapter with two
+interfaces work at the same time.
 
 <Divider.Divider x />
 
@@ -212,12 +235,13 @@ the interface lose frames.
 
 A script can ask the Driver which interfaces it finds, as **Find interfaces** does in
 the Console. To connect a bus to one, set its `adapter` as the `adapter` of the new bus.
+When the Driver cannot list some, the `failures` of the result say why.
 
 <Client.Tabs exclude={["console"]}>
   <Fragment slot="python">
 
 ```python
-for interface in client.can.list_interfaces(rack.key):
+for interface in client.can.list_interfaces(rack.key).interfaces:
     print(interface.product, interface.serial, interface.adapter)
 ```
 
@@ -225,7 +249,8 @@ for interface in client.can.list_interfaces(rack.key):
   <Fragment slot="typescript">
 
 ```typescript
-for (const { product, serial, adapter } of await client.can.listInterfaces(rack.key))
+const { interfaces } = await client.can.listInterfaces(rack.key);
+for (const { product, serial, adapter } of interfaces)
   console.log(product, serial, adapter);
 ```
 
@@ -299,6 +324,7 @@ then up to 5 s apart:
   Without it, the status gives the command to run.
 - On a Kvaser adapter, the restart works only when no other program has the interface
   open. Until then, the status asks you to close the other program.
+- On a gs_usb adapter, the Driver restarts only the interface that left the bus.
 
 <Divider.Divider x />
 
@@ -323,7 +349,7 @@ of them. If it found none, plug in the adapter and load its kernel driver.
 <Problem.Item message={"The host has no CAN interface <interface>. Check that the adapter is plugged in."}>
 <Problem.Cause>
 
-The Driver's computer does not have the Kvaser adapter of the bus.
+The Driver's computer does not have the Kvaser or gs_usb adapter of the bus.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -338,7 +364,7 @@ adapter, edit the bus and pick its interface.
 <Problem.Cause>
 
 A Driver on Linux opens only SocketCAN interfaces, and a Driver on Windows opens only
-Kvaser adapters.
+Kvaser and gs_usb adapters.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -357,6 +383,49 @@ The Driver opens a Kvaser adapter through CANlib, which comes with the Kvaser dr
 <Problem.Fix>
 
 Install the Kvaser driver for Windows, then start the task again.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"The host has no WinUSB driver for <adapter>. Install the WinUSB driver for the adapter."}>
+<Problem.Cause>
+
+Windows did not load its WinUSB driver for the gs_usb adapter. The firmware of the
+adapter does not ask for it, or another tool put a different driver on the adapter.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Put current candleLight firmware on the adapter, which makes Windows load WinUSB. To
+keep the firmware, install the WinUSB driver for the adapter with
+[Zadig](https://zadig.akeo.ie).
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"<adapter> has no USB serial number, so a bus cannot use it."}>
+<Problem.Cause>
+
+A bus finds its gs_usb adapter by the USB serial number, and this adapter reports none.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Put current candleLight firmware on the adapter, or use another adapter.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Another program keeps <interface> for itself. Close the other program."}>
+<Problem.Cause>
+
+Another program on the Driver's computer has the adapter open, such as a CAN monitor. A
+gs_usb adapter works with one program at a time.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Close the other program. The Driver then opens the adapter by itself.
 
 </Problem.Fix>
 </Problem.Item>

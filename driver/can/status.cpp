@@ -11,7 +11,6 @@
 #include <optional>
 #include <string>
 #include <utility>
-#include <vector>
 
 #include "client/cpp/can/bus/bus.h"
 #include "client/cpp/can/bus/types.gen.h"
@@ -26,22 +25,25 @@
 
 namespace driver::can {
 namespace {
-/// @returns the sentence that names the interfaces of found, the result of a list of
-/// the backend.
-std::string
-found_text(const std::pair<std::vector<Interface>, x::errors::Error> &found) {
-    const auto &[interfaces, err] = found;
-    if (err)
-        return "The Driver cannot list the CAN interfaces of its host: " + err.data() +
-               ".";
-    if (interfaces.empty()) return "The Driver found no CAN interfaces.";
+/// @returns the sentences that follow the description of a bus on an adapter of backend
+/// that is missing: what backend could not list, and the interfaces of found.
+std::string found_text(const Listing &found, const std::string &backend) {
+    std::string text;
+    for (const auto &f: found.failures) {
+        if (f.backend != backend) continue;
+        text += " The Driver cannot list all the CAN interfaces of its host: " +
+                f.error.data();
+        if (!text.ends_with('.')) text += '.';
+    }
+    if (found.interfaces.empty())
+        return text.empty() ? " The Driver found no CAN interfaces." : text;
     std::string names;
-    for (const auto &iface: interfaces) {
+    for (const auto &iface: found.interfaces) {
         if (!names.empty()) names += ", ";
         names += describe(iface.adapter);
         if (iface.product.has_value()) names += " (" + *iface.product + ")";
     }
-    return "The Driver found these CAN interfaces: " + names + ".";
+    return text + " The Driver found these CAN interfaces: " + names + ".";
 }
 
 /// @returns a status of bus that says it is closed.
@@ -144,7 +146,7 @@ synnax::can::bus::Status open_status(
 synnax::can::bus::Status failed_status(
     const synnax::can::bus::Bus &bus,
     const x::errors::Error &err,
-    const std::pair<std::vector<Interface>, x::errors::Error> &found
+    const Listing &found
 ) {
     auto status = status_of(bus);
     status.variant = synnax::status::VARIANT_WARNING;
@@ -153,7 +155,7 @@ synnax::can::bus::Status failed_status(
     if (err.matches(MISSING_ERROR)) {
         status.details.state = synnax::can::bus::STATE_ADAPTER_MISSING;
         status.message = "Adapter not found";
-        status.description += " " + found_text(found);
+        status.description += found_text(found, backend_of(bus.adapter));
     }
     return status;
 }

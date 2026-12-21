@@ -43,6 +43,7 @@ var _ = Describe("Codec", func() {
 				Serial:    3,
 				Interface: 4,
 			}}),
+			Entry("gs_usb variant", v0.Adapter{Variant: v0.GsUSBAdapter{Serial: "test_1", Interface: 3}}),
 		)
 	})
 	Describe("Bus", func() {
@@ -253,6 +254,14 @@ func FuzzDecodeAdapter(f *testing.F) {
 			Serial:    3,
 			Interface: 4,
 		}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Adapter{Variant: v0.GsUSBAdapter{Serial: "test_1", Interface: 3}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)

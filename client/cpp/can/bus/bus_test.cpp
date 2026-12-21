@@ -58,6 +58,21 @@ TEST(Bus, RejectsMalformedEAN) {
     ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
 }
 
+/// @brief it should round trip a gs_usb adapter through JSON.
+TEST(Bus, RoundTripsGsUSBAdapter) {
+    const GsUSBAdapter adapter{.serial = "0042002F3033510D35323839", .interface = 1};
+    const x::json::Parser parser(adapter.to_json());
+    ASSERT_EQ(GsUSBAdapter::parse(parser).to_json(), adapter.to_json());
+    ASSERT_NIL(parser.error());
+}
+
+/// @brief it should refuse a gs_usb adapter with no serial number.
+TEST(Bus, RejectsGsUSBAdapterWithNoSerial) {
+    const x::json::Parser parser(GsUSBAdapter{}.to_json());
+    GsUSBAdapter::parse(parser);
+    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
+}
+
 /// @brief it should fill the defaults of a bus.
 TEST(Bus, Defaults) {
     x::json::Parser parser(

@@ -80,11 +80,15 @@ export const createCANScanDriver = async (
 /**
  * Creates the reply of a Driver that lists the interfaces.
  * @param interfaces - The interfaces that the Driver finds.
+ * @param failures - Why its backends could not list others.
  */
 export const createListInterfacesReply = (
   interfaces: can.Interface[],
+  failures: can.ListFailure[] = [],
 ): DriverReply => ({
-  variant: "success",
-  message: "Listed CAN interfaces",
-  data: { interfaces },
+  variant: failures.length > 0 ? "warning" : "success",
+  message:
+    failures.length > 0 ? "Failed to list all CAN interfaces" : "Listed CAN interfaces",
+  description: failures.map((f) => f.message).join("\n"),
+  data: { interfaces, failures },
 });

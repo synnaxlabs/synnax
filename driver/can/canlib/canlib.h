@@ -57,7 +57,7 @@ public:
 
     ~Backend() override;
 
-    std::pair<std::vector<Interface>, x::errors::Error> list() override;
+    Listing list() override;
 
     std::pair<std::unique_ptr<Port>, x::errors::Error>
     open(const synnax::can::bus::Bus &bus) override;

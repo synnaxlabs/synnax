@@ -178,7 +178,7 @@ TEST(BusStatus, DescribesMissingAdapter) {
     const auto s = failed_status(
         bus(),
         err,
-        {{socketcan("can1", "PCAN-USB FD"), socketcan("vcan0")}, x::errors::NIL}
+        {.interfaces = {socketcan("can1", "PCAN-USB FD"), socketcan("vcan0")}}
     );
     expect_status(
         s,
@@ -205,14 +205,39 @@ TEST(BusStatus, DescribesMissingAdapterOnHostWithNoInterfaces) {
 /// @brief it should say why the Driver cannot list the interfaces of its host.
 TEST(BusStatus, DescribesMissingAdapterWhenListFails) {
     const x::errors::Error err(MISSING_ERROR, "There is no can0.");
-    const x::errors::Error list_err(
-        transport::CRITICAL_ERROR,
-        "failed to read `/sys/class/net`: Permission denied"
-    );
+    Listing found{
+        .failures = {{
+            .backend = synnax::can::bus::BACKEND_SOCKETCAN,
+            .error = x::errors::Error(
+                transport::CRITICAL_ERROR,
+                "failed to read `/sys/class/net`: Permission denied"
+            ),
+        }},
+    };
+    const std::string text = "There is no can0. The Driver cannot list all the CAN "
+                             "interfaces of its host: failed to read `/sys/class/net`: "
+                             "Permission denied.";
+    EXPECT_EQ(failed_status(bus(), err, found).description, text);
+    found.interfaces = {socketcan("vcan0")};
     EXPECT_EQ(
-        failed_status(bus(), err, {{}, list_err}).description,
-        "There is no can0. The Driver cannot list the CAN interfaces of its host: "
-        "failed to read `/sys/class/net`: Permission denied."
+        failed_status(bus(), err, found).description,
+        text + " The Driver found these CAN interfaces: vcan0."
+    );
+}
+
+/// @brief it should leave out why another backend could not list its interfaces, since
+/// it cannot have the adapter of the bus.
+TEST(BusStatus, LeavesOutListFailureOfAnotherBackend) {
+    const x::errors::Error err(MISSING_ERROR, "There is no can0.");
+    const Listing found{
+        .failures = {{
+            .backend = synnax::can::bus::BACKEND_KVASER,
+            .error = x::errors::Error(transport::CRITICAL_ERROR, "There is no CANlib."),
+        }},
+    };
+    EXPECT_EQ(
+        failed_status(bus(), err, found).description,
+        "There is no can0. The Driver found no CAN interfaces."
     );
 }
 
@@ -224,7 +249,7 @@ TEST(BusStatus, DescribesAdapterThatDoesNotOpen) {
             failed_status(
                 bus(),
                 x::errors::Error(type, "can0 is down."),
-                {{socketcan("can0")}, x::errors::NIL}
+                {.interfaces = {socketcan("can0")}}
             ),
             {
                 .state = synnax::can::bus::STATE_CLOSED,

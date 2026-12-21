@@ -45,6 +45,7 @@ cc_library(
         "//driver/can:adapter",
         "//driver/can:frame",
         "//driver/can:port",
+        "//driver/can:timing",
         "//driver/transport",
         "//x/cpp/errors",
         "//x/cpp/lib",

@@ -294,10 +294,7 @@ void Session::dispatch(const Batch &batch) {
         };
         for (std::size_t at = 0; at < batch.frames.size(); at++) {
             const auto &f = batch.frames[at];
-            if (std::ranges::any_of(sub->filters, [&f](const Filter &flt) {
-                    return flt.matches(f);
-                }))
-                push(f);
+            if (selects(sub->filters, f)) push(f);
             if (end != ended.end()) finish(at);
         }
         finish(batch.frames.size());
@@ -379,7 +376,7 @@ void Session::fail(const x::errors::Error &err) {
             sub->cv.notify_all();
     }
     this->cv.notify_all();
-    std::pair<std::vector<Interface>, x::errors::Error> found;
+    Listing found;
     if (err.matches(MISSING_ERROR)) found = this->cfg.backend->list();
     this->describe(failed_status(this->bus, err, found));
     this->reporter.update(this->status);

@@ -112,7 +112,7 @@ public:
 
     /// @brief lists the CAN network interfaces of the host, up or down, as list does
     /// on /sys.
-    std::pair<std::vector<Interface>, x::errors::Error> list() override;
+    Listing list() override;
 
     /// @brief opens a socket on the interface of bus, after check passes on the
     /// interface. First gives an interface that Setups allows the settings of bus and

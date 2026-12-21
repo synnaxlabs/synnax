@@ -42,19 +42,32 @@ describe("CAN.Bus.Select", async () => {
 
   it.each([
     {
-      kind: "an adapter",
-      identity: { ean: "73-30130-00965-3", serial: 10042, interface: 1 },
+      kind: "a Kvaser adapter",
+      adapter: {
+        backend: "kvaser",
+        ean: "73-30130-00965-3",
+        serial: 10042,
+        interface: 1,
+      },
       name: "Kvaser · SN 10042 · CH 2",
     },
     {
-      kind: "a virtual adapter, which has no serial",
-      identity: { ean: "00-00000-00000-0", serial: 0, interface: 0 },
+      kind: "a virtual Kvaser adapter, which has no serial",
+      adapter: {
+        backend: "kvaser",
+        ean: "00-00000-00000-0",
+        serial: 0,
+        interface: 0,
+      },
       name: "Kvaser · CH 1",
     },
-  ])("should name the Kvaser interface of $kind", async ({ identity, name }) => {
-    const bus = await createBus(client, rack.key, {
-      adapter: { backend: "kvaser", ...identity },
-    });
+    {
+      kind: "a gs_usb adapter",
+      adapter: { backend: "gs_usb", serial: "0042002F3033510D35323839", interface: 1 },
+      name: "gs_usb · SN 0042002F3033510D35323839 · CH 2",
+    },
+  ] as const)("should name the interface of $kind", async ({ adapter, name }) => {
+    const bus = await createBus(client, rack.key, { adapter });
     await renderWithDeviceForm(<CAN.Bus.Select />, { deviceKey: "", client });
     fireEvent.click(await findDialogTrigger());
     // Every spec file shares the Core, so the list may hold more buses than it shows.

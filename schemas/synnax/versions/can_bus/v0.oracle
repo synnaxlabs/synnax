@@ -22,6 +22,12 @@ Backend enum {
     kvaser    = "kvaser" {
         @doc value "reaches the bus through Kvaser's CANlib library on Windows."
     }
+    gs_usb    = "gs_usb" {
+        @doc value """
+            reaches the bus through a USB adapter with candleLight firmware, such as the
+            CANable 2, on Windows.
+        """
+    }
 
     @doc value "is the driver library that the Driver opens a CAN adapter through."
 }
@@ -61,6 +67,25 @@ Adapter union on backend Backend {
         }
 
         @doc value "reaches the bus through Kvaser's CANlib library on Windows."
+    }
+    gs_usb {
+        serial    string {
+            @doc value           """
+                is the serial number that the adapter reports over USB.
+            """
+            @validate min_length 1
+        }
+        interface uint8  {
+            @doc value """
+                is the number of the CAN interface on the adapter. The first interface
+                is 0.
+            """
+        }
+
+        @doc value """
+            reaches the bus through a USB adapter with candleLight firmware, such as the
+            CANable 2, on Windows.
+        """
     }
 
     @doc value  "is the CAN adapter that the Driver opens to reach a bus."

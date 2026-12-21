@@ -38,7 +38,7 @@ export interface OrderFieldZ extends OrderFieldZSchema {}
 export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
 
-export const BACKENDS = ["socketcan", "kvaser"] as const;
+export const BACKENDS = ["socketcan", "kvaser", "gs_usb"] as const;
 const backendZSchema = z.enum(BACKENDS);
 type BackendZSchema = typeof backendZSchema;
 export interface BackendZ extends BackendZSchema {}
@@ -128,21 +128,42 @@ export interface KvaserAdapterZ extends KvaserAdapterZSchema {}
 export const kvaserAdapterZ: KvaserAdapterZ = kvaserAdapterZSchema;
 export interface KvaserAdapter extends z.infer<typeof kvaserAdapterZ> {}
 
+const gsUSBAdapterZSchema = z.object({
+  backend: z.literal("gs_usb"),
+  /** serial is the serial number that the adapter reports over USB. */
+  serial: z.string().min(1, "Serial is required"),
+  /**
+   * interface is the number of the CAN interface on the adapter. The first interface is
+   * 0.
+   */
+  interface: zod.uint8,
+});
+type GsUSBAdapterZSchema = typeof gsUSBAdapterZSchema;
+export interface GsUSBAdapterZ extends GsUSBAdapterZSchema {}
+/**
+ * GsUSBAdapter reaches the bus through a USB adapter with candleLight firmware, such as
+ * the CANable 2, on Windows.
+ */
+export const gsUSBAdapterZ: GsUSBAdapterZ = gsUSBAdapterZSchema;
+export interface GsUSBAdapter extends z.infer<typeof gsUSBAdapterZ> {}
+
 const adapterZSchema = z.discriminatedUnion("backend", [
   socketcanAdapterZ,
   kvaserAdapterZ,
+  gsUSBAdapterZ,
 ]);
 type AdapterZSchema = typeof adapterZSchema;
 export interface AdapterZ extends AdapterZSchema {}
 /** Adapter is the CAN adapter that the Driver opens to reach a bus. */
 export const adapterZ: AdapterZ = adapterZSchema;
-export type Adapter = SocketcanAdapter | KvaserAdapter;
+export type Adapter = SocketcanAdapter | KvaserAdapter | GsUSBAdapter;
 
 export const ADAPTER_SCHEMAS: {
   [K in Backend]: z.ZodType<Extract<Adapter, { backend: K }>>;
 } = {
   socketcan: socketcanAdapterZ,
   kvaser: kvaserAdapterZ,
+  gs_usb: gsUSBAdapterZ,
 };
 const statusDetailsZSchema = z.object({
   /** rack is the key of the rack the bus belongs to. */
