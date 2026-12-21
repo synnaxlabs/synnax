@@ -646,6 +646,67 @@ describe("schematic queries", () => {
       expect(at("n1")?.position).toEqual({ x: 0, y: 0 });
     });
 
+    it("should refit a group box when heal removes a junction in it", async () => {
+      const tank = (
+        key: string,
+        x: number,
+        y: number,
+        parent?: string,
+      ): z.input<typeof schematic.nodeZ> => ({
+        key,
+        position: { x, y },
+        ...(parent == null ? {} : { parent }),
+        config: { variant: "tank" },
+      });
+      const line = (
+        key: string,
+        source: string,
+        target: string,
+      ): z.input<typeof schematic.edgeZ> => ({
+        key,
+        source: { node: source, param: "1" },
+        target: { node: target, param: "1" },
+        config: pipe(),
+      });
+      const schem = await client.schematics.create({
+        project: proj.key,
+        name: "test_schematic",
+        nodes: [
+          { key: "g", position: { x: -20, y: -40 }, config: { variant: "group_box" } },
+          {
+            key: "j",
+            position: { x: 0, y: 0 },
+            parent: "g",
+            config: {
+              variant: "symbol",
+              spec: { type: "builtin", name: "cross_junction" },
+            },
+          },
+          tank("a", -200, 0),
+          tank("b", 100, 100, "g"),
+          tank("c", 0, -200),
+        ],
+        edges: [line("p", "a", "j"), line("q", "j", "b"), line("r", "c", "j")],
+      });
+      await loadSchematic(Wrapper, schem.key);
+      const { result } = renderHook(
+        () => ({
+          nodes: Schematic.useAllNodes({ key: schem.key }),
+          dispatch: Schematic.useDispatch(),
+        }),
+        { wrapper: Wrapper },
+      );
+      await act(async () => {
+        await result.current.dispatch.dispatchAsync({
+          key: schem.key,
+          actions: [schematic.removeEdge({ key: "r" })],
+        });
+      });
+      const at = (key: string) => result.current.nodes.find((n) => n.key === key);
+      await waitFor(() => expect(at("j")).toBeUndefined());
+      expect(at("g")?.position).toEqual({ x: 80, y: 60 });
+    });
+
     it("should land a new symbol over the symbols of its kind and write only it", async () => {
       const schem = await createTestSchematic(proj.key);
       await loadSchematic(Wrapper, schem.key);
