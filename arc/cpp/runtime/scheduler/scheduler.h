@@ -1183,7 +1183,11 @@ inline Scheduler::Scheduler(
             if (at < min.at || (at == min.at && span < min.span)) min = {at, span};
         };
     this->ctx.report_error = std::bind_front(&Scheduler::report_error, this);
-    this->ctx.reserve_stamps = std::bind_front(&Scheduler::reserve_stamps, this);
+    // A lambda that holds only this fits in the local buffer of std::function, so the
+    // copy that each WASM node takes before it calls the program does not allocate.
+    this->ctx.reserve_stamps = [this](const size_t n) {
+        return this->reserve_stamps(n);
+    };
     detail::Builder().build(*this, node_impls);
 }
 
