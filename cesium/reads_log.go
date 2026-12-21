@@ -100,9 +100,8 @@ func (db *DB) readsAt(key ChannelKey) (*unary.Reads, ChannelKey, bool) {
 }
 
 // readsOfSegment returns the Reads of key that the engine holds, else makes them from
-// seg, the newest segment of key: the type of the key is that of its segments, which a
-// writer keeps to one, and the key is an index when the segment names it as its clock.
-// The caller holds db.mu.
+// seg, the newest segment of key: the key is an index when the segment names it as its
+// clock. Each read takes the type of its own segment. The caller holds db.mu.
 func (e *engine) readsOfSegment(key ChannelKey, seg state.Segment) *unary.Reads {
 	e.reads.mu.Lock()
 	defer e.reads.mu.Unlock()
