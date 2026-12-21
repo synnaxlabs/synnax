@@ -468,7 +468,7 @@ func finalizeOwnTypes(c *analysisCtx) {
 		validateActionAliases(c, typ)
 		validateTypeParams(c, typ)
 		validateUnion(c, typ)
-		validateIntEnum(c, typ)
+		validateEnumValues(c, typ)
 		validateRemovedMembers(c, typ)
 		validateUnknownDrop(c, typ)
 		validateUnknownDropFields(c, typ)
@@ -2966,24 +2966,31 @@ func validateUnionEnum(c *analysisCtx, typ resolution.Type, form resolution.Unio
 	}
 }
 
-// validateIntEnum reports two members of an integer enum that share a value.
-func validateIntEnum(c *analysisCtx, typ resolution.Type) {
+// validateEnumValues reports two members of an enum that share a value.
+func validateEnumValues(c *analysisCtx, typ resolution.Type) {
 	form, ok := typ.Form.(resolution.EnumForm)
-	if !ok || !form.IsIntEnum {
+	if !ok {
 		return
 	}
-	byValue := make(map[int64]string, len(form.Values))
+	byValue := make(map[any]string, len(form.Values))
 	for _, v := range form.Values {
-		n := v.IntValue()
-		if other, dup := byValue[n]; dup {
+		// A member with no value is reported where it is collected.
+		if v.Value == nil {
+			continue
+		}
+		if other, dup := byValue[v.Value]; dup {
+			value := strconv.Quote(v.StringValue())
+			if form.IsIntEnum {
+				value = strconv.FormatInt(v.IntValue(), 10)
+			}
 			c.report(diagnostics.Errorf(
 				ruleCtx(typ.AST),
-				"enum %s members %s and %s have the same value %d",
-				typ.Name, other, v.Name, n,
+				"enum %s members %s and %s have the same value %s",
+				typ.Name, other, v.Name, value,
 			))
 			continue
 		}
-		byValue[n] = v.Name
+		byValue[v.Value] = v.Name
 	}
 }
 
