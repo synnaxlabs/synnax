@@ -18,6 +18,7 @@
 #include <variant>
 #include <vector>
 
+#include "absl/strings/match.h"
 #include "gtest/gtest.h"
 #include "nlohmann/json.hpp"
 
@@ -27,6 +28,7 @@
 #include "client/cpp/http/types.gen.h"
 #include "client/cpp/icd/json.gen.h"
 #include "client/cpp/icd/types.gen.h"
+#include "x/cpp/breaker/breaker.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/telem.h"
@@ -35,7 +37,9 @@
 
 #include "driver/codec/testutil/fixture.h"
 #include "driver/errors/errors.h"
+#include "driver/http/device/device.h"
 #include "driver/http/read_task.h"
+#include "driver/http/testutil/server.h"
 #include "driver/icd/retrieve.h"
 
 namespace driver::http {
@@ -141,6 +145,65 @@ void send_to(
     request.http.value().path = path;
     ep.request.value().message = request.key;
     ic.messages.push_back(std::move(request));
+}
+
+/// @returns the request that the read task of the fixture named name sends on its first
+/// poll, as a test server with route receives it.
+testutil::ReceivedRequest
+first_request(const std::string &name, testutil::Route route) {
+    const auto doc = nlohmann::json::parse(
+        codec::testutil::read_fixture(FIXTURES / name)
+    );
+    x::json::Parser parser(doc.at("config"));
+    ReadTaskConfig cfg{::synnax::http::ReadConfig::parse(parser)};
+    EXPECT_TRUE(parser.ok()) << parser.error_json().dump();
+    cfg.rate = x::telem::Rate(1000);
+    std::map<synnax::channel::Key, synnax::channel::Channel> channels;
+    for (auto &ch: parse_all<synnax::channel::Channel>(doc.at("channels")))
+        channels.emplace(ch.key, std::move(ch));
+    auto endpoints = ASSERT_NIL_P(build_endpoints(
+        icd::Resources{
+            .icds = parse_all<synnax::icd::ICD>(doc.at("icds")),
+            .channels = channels,
+        },
+        cfg.endpoints
+    ));
+    route.response_body = R"({"time": 1600000000, "value": 1.5})";
+    testutil::Server server(testutil::ServerConfig{.routes = {std::move(route)}});
+    EXPECT_NIL(server.start());
+    auto requests = device::build_requests(
+        device::ConnectionConfig{.base_url = server.base_url()},
+        request_configs(endpoints)
+    );
+    ReadTaskSource source(
+        std::move(cfg),
+        std::make_shared<Processor>(),
+        [requests = std::move(requests)] {
+            return std::make_pair(requests, x::errors::NIL);
+        },
+        std::move(endpoints)
+    );
+    x::breaker::Breaker cancel;
+    EXPECT_NIL(source.start("", cancel));
+    x::breaker::Breaker breaker(x::breaker::Config{.name = "fixture"});
+    breaker.start();
+    x::telem::Frame fr;
+    const auto res = source.read(breaker, fr);
+    breaker.stop();
+    server.stop();
+    EXPECT_NIL(res.error);
+    auto received = server.received_requests();
+    EXPECT_EQ(received.size(), 1);
+    return received.empty() ? testutil::ReceivedRequest{} : received[0];
+}
+
+/// @returns the value of each header of req named name, in any letter case.
+std::vector<std::string>
+header_values(const testutil::ReceivedRequest &req, const std::string &name) {
+    std::vector<std::string> values;
+    for (const auto &[k, v]: req.headers)
+        if (absl::EqualsIgnoreCase(k, name)) values.push_back(v);
+    return values;
 }
 
 /// @brief returns the times of the time group at position group in fr.
@@ -292,5 +355,48 @@ TEST(ReadTaskFixtures, RejectsIndexOfTwoEndpoints) {
         "endpoint GET /api/status and endpoint GET /api/other write to the same "
         "channel 3"
     );
+}
+
+/// @brief it should send the request of a v0.62.1 endpoint that posts a JSON body with
+/// a header and a query parameter as v0.62.1 sent it: the same method, path, query,
+/// headers, and body, whose members may differ only in order and spacing.
+TEST(ReadTaskFixtures, SendsJSONBodyOfV0621) {
+    const auto req = first_request(
+        "v4_post_json_body.json",
+        {.method = Method::POST, .path = "/api/query"}
+    );
+    EXPECT_EQ(req.method, Method::POST);
+    EXPECT_EQ(req.path, "/api/query");
+    EXPECT_EQ(
+        req.query_params,
+        (std::multimap<std::string, std::string>{{"units", "si"}})
+    );
+    EXPECT_EQ(header_values(req, "X-Unit"), std::vector<std::string>{"bar"});
+    EXPECT_EQ(
+        header_values(req, "Content-Type"),
+        std::vector<std::string>{"application/json"}
+    );
+    EXPECT_EQ(
+        nlohmann::json::parse(req.body),
+        nlohmann::json::parse(R"({"sensor": "pump 1", "window": 5, "raw": false})")
+    );
+}
+
+/// @brief it should send the request of a v0.62.1 endpoint that posts a text body as
+/// v0.62.1 sent it: the same method, path, and Content-Type, and the same body, byte
+/// for byte.
+TEST(ReadTaskFixtures, SendsTextBodyOfV0621) {
+    const auto req = first_request(
+        "v4_post_text_body.json",
+        {.method = Method::POST, .path = "/scpi"}
+    );
+    EXPECT_EQ(req.method, Method::POST);
+    EXPECT_EQ(req.path, "/scpi");
+    EXPECT_TRUE(req.query_params.empty());
+    EXPECT_EQ(
+        header_values(req, "Content-Type"),
+        std::vector<std::string>{"application/json"}
+    );
+    EXPECT_EQ(req.body, "MEAS:VOLT? (@1)");
 }
 }
