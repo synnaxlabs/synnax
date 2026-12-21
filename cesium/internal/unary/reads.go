@@ -18,7 +18,9 @@ import (
 )
 
 // Reads opens the iterators of one channel, and holds the offset tables that they
-// share. It lives as long as the channel. Reads is safe for concurrent use.
+// share. Each range is read in the type of its segment, so the segments of the channel
+// can hold several types. It lives as long as the channel. Reads is safe for concurrent
+// use.
 type Reads struct {
 	ins      alamos.Instrumentation
 	ch       channel.Channel

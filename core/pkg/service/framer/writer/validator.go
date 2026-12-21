@@ -32,7 +32,9 @@ var validateCommand = validate.NewInclusiveBoundsChecker(
 // before forwarding it to the distribution-layer writer, failing the pipeline on the
 // first invalid request. It sets the clock of each written series to the index of its
 // channel, or zero for a channel with no index. It also takes a series of the index of
-// a stored data channel of the writer when the config's Clocks hold that index.
+// a stored data channel of the writer when the config's Clocks hold that index. It
+// checks each series against the data type that the config's DataTypes names for its
+// channel, or else the data type of the channel.
 type validator struct {
 	confluence.LinearTransform[Request, Request]
 	// channels maps each channel key the writer was opened with to its metadata.
@@ -42,16 +44,20 @@ type validator struct {
 	clocks set.Set[channel.Key]
 	// denied holds the other indexes of its stored channels outside channels.
 	denied set.Set[channel.Key]
+	// dataTypes holds the data types that the config names, by key.
+	dataTypes map[channel.Key]telem.DataType
 }
 
 func newValidator(
 	channels map[channel.Key]channel.Channel,
 	clocks channel.Keys,
+	dataTypes map[channel.Key]telem.DataType,
 ) *validator {
 	v := &validator{
-		channels: channels,
-		clocks:   set.New[channel.Key](),
-		denied:   set.New[channel.Key](),
+		channels:  channels,
+		clocks:    set.New[channel.Key](),
+		denied:    set.New[channel.Key](),
+		dataTypes: dataTypes,
 	}
 	for _, ch := range channels {
 		idx := ch.Index()
@@ -99,6 +105,9 @@ func (v *validator) validate(req Request) error {
 		)
 		if ch, ok := v.channels[k]; ok {
 			dataType, clock = ch.DataType, ch.Index()
+			if dt, named := v.dataTypes[k]; named {
+				dataType = dt
+			}
 		} else if v.clocks.Contains(k) {
 			dataType, clock = telem.TimestampT, k
 		} else {

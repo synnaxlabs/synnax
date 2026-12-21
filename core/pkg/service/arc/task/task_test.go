@@ -6313,6 +6313,72 @@ START => main()
 			Expect(got.Data).To(Equal(telem.NewSeriesV(id).Data))
 		})
 
+		DescribeTable(
+			"Should report a read of text from a channel that changed to string",
+			func(ctx SpecContext, source string) {
+				in := createVirtualCh(ctx, "retyped_in", telem.Float32T)
+				out := createVirtualCh(ctx, "retyped_out", telem.Float32T)
+				prog := arc.Text{Raw: strings.ReplaceAll(
+					strings.ReplaceAll(source, "IN", in.Name),
+					"OUT",
+					out.Name,
+				)}
+				svcTask := task.Task{
+					Key:    uuid.New(),
+					Name:   "test-retyped-read",
+					Type:   arctask.Type,
+					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+				}
+				createTask(ctx, svcTask)
+				t := MustSucceed(
+					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
+				)
+				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+				DeferCleanup(
+					func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) },
+				)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := channelSvc.NewWriter(tx).Apply(
+						ctx,
+						in.Key(),
+						channel.NewSetAction(channel.SetPayload{
+							Path:  []string{"data_type"},
+							Value: telem.StringT,
+						}),
+					)
+					return err
+				})).To(Succeed())
+				in.DataType = telem.StringT
+				write(ctx, in, telem.NewSeriesV("hot"))
+				Eventually(func(g Gomega) {
+					var stat task.Status
+					g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+						Where(status.MatchOwners[task.StatusDetails](
+							svcTask.ResourceID(),
+						)).
+						Entry(&stat).Exec(ctx, db)).To(Succeed())
+					g.Expect(stat.Message).To(Equal("Node failed"))
+					g.Expect(stat.Description).To(SatisfyAll(
+						ContainSubstring(in.Name),
+						ContainSubstring("cannot convert a string series to float32"),
+					))
+					g.Expect(stat.Details.Running).To(BeTrue())
+				}).Should(Succeed())
+			},
+			Entry("in a function body", `
+				func double() {
+					OUT = IN * 2.0
+				}
+				interval(period=50ms) -> double()
+			`),
+			Entry("through a flow", `
+				func double() {v f32} f32 {
+					return v * 2.0
+				}
+				IN -> double() -> OUT
+			`),
+		)
+
 		It("Should report a function body write that does not convert and run on",
 			func(ctx SpecContext) {
 				bad := createVirtualCh(ctx, "body_bad_uuid", telem.UUIDT)

@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("MatchCalculated", func() {
@@ -85,6 +86,35 @@ var _ = Describe("MatchCalculated", func() {
 		tx := DeferClose(node.DB.OpenTx())
 		Expect(matched(ctx, svc, tx, true)).To(BeEmpty())
 		Expect(read).To(BeIdenticalTo(gorp.Snapshot(tx)))
+	})
+
+	It("Should refuse an edit of the data type of a calculated channel", func(
+		ctx SpecContext,
+	) {
+		svc := open(ctx, withOutputs)
+		outputs = channel.Keys{a.Key()}
+		setType := func(key channel.Key) error {
+			return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.NewWriter(tx).Apply(ctx, key, channel.NewSetAction(
+					channel.SetPayload{Path: []string{"data_type"}, Value: "float64"},
+				))
+				return err
+			})
+		}
+		Expect(setType(a.Key())).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("which its calculation sets")),
+		))
+		Expect(setType(b.Key())).To(Succeed())
+		var res []channel.Channel
+		Expect(svc.NewRetrieve().
+			Where(channel.MatchKeys(a.Key(), b.Key())).
+			Entries(&res).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(res).To(ConsistOf(
+			SatisfyAll(HaveField("Name", "a"), HaveField("DataType", telem.Float32T)),
+			SatisfyAll(HaveField("Name", "b"), HaveField("DataType", telem.Float64T)),
+		))
 	})
 
 	DescribeTable("Should fail a query on a service with no Outputs", func(

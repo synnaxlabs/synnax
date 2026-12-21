@@ -65,6 +65,16 @@ type Group struct {
 	//
 	// [OPTIONAL]
 	SyncClock func(ctx context.Context) error
+	// Adaptive lets a frame hold some of Keys, with the stamps of the group's clock. A
+	// frame that holds only the stamps stores nothing. A key pauses when a frame of the
+	// group leaves it out after one that held it. A key that pauses often moves to
+	// another clock. The returned frame names the clock of each series of the group in
+	// its Clock, and holds the stamps of each clock of a series. Clocks still names the
+	// clock of the group. A group with an Index or a TimeOf cannot be adaptive, and a
+	// Bounded or Unstored writer moves no key.
+	//
+	// [OPTIONAL]
+	Adaptive bool
 }
 
 // ErrNoSampleAtStart is the error of an open, a Commit, a Sync, or a Close of a writer
@@ -207,6 +217,10 @@ func (c WriterConfig) Validate() error {
 				)
 				v.Ternary(path+"time_of", c.Start.IsZero(), "needs a start")
 			}
+			if g.Adaptive {
+				v.Ternary(path+"adaptive", g.Index != 0, "cannot be set with an index")
+				v.Ternary(path+"adaptive", g.TimeOf != 0, "cannot be set with time_of")
+			}
 			for _, key := range g.Keys {
 				j, ok := grouped[key]
 				v.Ternaryf(
@@ -261,9 +275,13 @@ func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (*Writer, er
 		guard:      &db.guard,
 		groups:     groups,
 		due:        groups[0].due,
+		db:         db,
 	}
 	if invariants.Enabled {
 		w.guarded = w.callSkip
+	}
+	if err = w.adapt(ctx, cfg); err != nil {
+		return nil, err
 	}
 	return w, nil
 }

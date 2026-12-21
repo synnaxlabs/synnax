@@ -103,6 +103,9 @@ func (r *ckRanges) Size() telem.Size { return telem.Size(len(r.in[r.pos].data)) 
 // Samples returns 0, as the fake stores no count of samples.
 func (r *ckRanges) Samples() int64 { return 0 }
 
+// DataType returns the empty type, so the iterator takes the type of its channel.
+func (r *ckRanges) DataType() telem.DataType { return "" }
+
 func (r *ckRanges) Clock() uint32 {
 	if !r.valid {
 		return 0

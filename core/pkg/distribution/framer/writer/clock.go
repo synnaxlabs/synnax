@@ -99,6 +99,9 @@ type clockMember struct {
 	// write sets it under the entry's lock to read, and clears it at its end with no
 	// lock held, so a handoff that reads it late waits on a closed channel.
 	relaying atomic.Pointer[chan struct{}]
+	// stamping is relaying for a write that stored stamps of the clock, and nil for one
+	// that stored only data on it.
+	stamping atomic.Pointer[chan struct{}]
 }
 
 // dirty reports whether m wrote on the clock since a sync covered its writes.
@@ -331,10 +334,10 @@ func (e *clockEntry) handOff(
 
 // unrelayed returns the channel of a write in flight that stored samples through the
 // writer of a member that a handoff to to commits, and did not relay them yet: each of
-// froms, whose writer the move commits, and for a part move the clock's holder. A
-// commit of those stamps would let to write data on them and relay them before the
-// write that stored them does. It returns nil when no such write is in flight. The
-// caller holds mu.
+// froms, whose writer the move commits, and for a part move the clock's holder, whose
+// stamps it commits. After a commit of those samples, to could relay later samples of a
+// key, or data on those stamps, before the write that stored them relays. It returns
+// nil when no such write is in flight. The caller holds mu.
 func (e *clockEntry) unrelayed(
 	froms []*clockMember,
 	to *clockMember,
@@ -346,11 +349,28 @@ func (e *clockEntry) unrelayed(
 		}
 	}
 	if holder := e.holder.Load(); !whole && holder != nil && holder != to {
-		if relayed := holder.relaying.Load(); relayed != nil {
+		if relayed := holder.stamping.Load(); relayed != nil {
 			return *relayed
 		}
 	}
 	return nil
+}
+
+// othersStamping returns the channel of the running write of each member other than m
+// that stored stamps of the clock and did not relay them yet.
+func (e *clockEntry) othersStamping(m *clockMember) []<-chan struct{} {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	var stamping []<-chan struct{}
+	for _, other := range e.members {
+		if other == m {
+			continue
+		}
+		if relayed := other.stamping.Load(); relayed != nil {
+			stamping = append(stamping, *relayed)
+		}
+	}
+	return stamping
 }
 
 // holders returns the members other than to whose claims held names, the clock's

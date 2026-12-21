@@ -143,21 +143,19 @@ func logTruncation(
 	)
 }
 
-// offsetResolver translates sample positions to byte offsets in a range. A channel of a
-// fixed density takes them from the density, and a variable-length channel from offset
-// tables, which the first read of a range fills by a scan of its length prefixes.
+// offsetResolver translates sample positions to byte offsets in a range, by the data
+// type that the range names. A range of a fixed density takes them from the density, and
+// a range of a variable type from offset tables, which the first read of the range fills
+// by a scan of its length prefixes.
 type offsetResolver struct {
-	ins     alamos.Instrumentation
+	ins alamos.Instrumentation
+	// density is that of the type of the channel, for a range that names no type.
 	density telem.Density
-	// cache is nil for a channel of a fixed density.
-	cache *offsetCache
+	cache   *offsetCache
 }
 
 func newOffsetResolver(dt telem.DataType, ins alamos.Instrumentation) *offsetResolver {
-	if dt.IsVariable() {
-		return &offsetResolver{ins: ins, cache: newOffsetCache()}
-	}
-	return &offsetResolver{ins: ins, density: dt.Density()}
+	return &offsetResolver{ins: ins, density: dt.Density(), cache: newOffsetCache()}
 }
 
 // byteOffset returns the byte offset of sampleIdx within iter's current domain. If
@@ -168,12 +166,12 @@ func (r *offsetResolver) byteOffset(
 	iter *domain.Cursor,
 	sampleIdx int64,
 ) (telem.Size, error) {
-	if r.cache == nil {
-		total := r.density.SampleCount(iter.Size())
+	if d := r.densityOf(iter); d != telem.UnknownDensity {
+		total := d.SampleCount(iter.Size())
 		if sampleIdx >= total {
 			return iter.Size(), nil
 		}
-		return r.density.Size(sampleIdx), nil
+		return d.Size(sampleIdx), nil
 	}
 	t, err := r.tableFor(ctx, iter)
 	if err != nil {
@@ -189,14 +187,23 @@ func (r *offsetResolver) domainSampleCount(
 	ctx context.Context,
 	iter *domain.Cursor,
 ) (int64, error) {
-	if r.cache == nil {
-		return r.density.SampleCount(iter.Size()), nil
+	if d := r.densityOf(iter); d != telem.UnknownDensity {
+		return d.SampleCount(iter.Size()), nil
 	}
 	t, err := r.tableFor(ctx, iter)
 	if err != nil {
 		return 0, err
 	}
 	return t.sampleCount, nil
+}
+
+// densityOf returns the density of the samples of the range of iter: that of the type
+// the range names, else that of r. A variable type has UnknownDensity.
+func (r *offsetResolver) densityOf(iter *domain.Cursor) telem.Density {
+	if dt := iter.DataType(); dt != "" {
+		return dt.Density()
+	}
+	return r.density
 }
 
 // tableFor returns the offsets of the samples of the range of iter from the table of

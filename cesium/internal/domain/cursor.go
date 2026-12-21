@@ -62,6 +62,9 @@ type currentRange interface {
 	// Samples returns the count of samples of the current range. The range holds no
 	// sample past this count, whatever its bytes hold.
 	Samples() int64
+	// DataType returns the data type of the samples of the current range, or the empty
+	// type when the cursor is at no range.
+	DataType() telem.DataType
 	// Location returns the location of the current range. The cursor must be at a
 	// range.
 	Location() Location
@@ -169,6 +172,10 @@ func (c *Cursor) Clock() uint32 { return c.ranges.Clock() }
 
 // Samples returns the count of samples of the current range.
 func (c *Cursor) Samples() int64 { return c.ranges.Samples() }
+
+// DataType returns the data type of the samples of the current range, or the empty type
+// when the cursor is at no range.
+func (c *Cursor) DataType() telem.DataType { return c.ranges.DataType() }
 
 // Location returns the location of the current range. The cursor must be at a range.
 func (c *Cursor) Location() Location { return c.ranges.Location() }
