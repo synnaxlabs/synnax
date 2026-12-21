@@ -259,10 +259,9 @@ type Log struct {
 	lastEnd int64
 	markDue bool
 	// idleAtAck is true when no entry was queued as write acked its last frame or
-	// refused
-	// its last entry. An appender that appends again on its answer then still gets the
-	// idle mark, so the layout of the log does not depend on which goroutine runs
-	// first.
+	// refused its last entry. An appender that appends again on its answer then still
+	// gets the idle mark, so the layout of the log does not depend on which goroutine
+	// runs first.
 	idleAtAck bool
 	// written is true once a frame with entries went to the live log.
 	written bool
@@ -552,7 +551,8 @@ func (l *Log) idle() bool {
 }
 
 // markable reports whether the step may write the idle mark: the log was idle as it
-// acked its last frame, holds no entry for the next log, and is not closing.
+// acked its last frame or refused its last entry, holds no entry for the next log, and
+// is not closing.
 func (l *Log) markable() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -644,8 +644,7 @@ func (l *Log) write(queue []pending) {
 				}
 			}
 			// A full log writes no frame after the refusal, so only the idle mark
-			// covers
-			// the frames before it.
+			// covers the frames before it.
 			l.idleAtAck = l.idle()
 			l.refuseFit(p, err, failed)
 			continue

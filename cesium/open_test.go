@@ -755,17 +755,16 @@ func setMeta(s fs.FS, key cesium.ChannelKey, fields map[string]any) {
 	Expect(w.Close()).To(Succeed())
 }
 
-// openReporting opens a DB on s with opts and an error handler that sends each error to
-// the returned channel.
-func openReporting(
-	ctx SpecContext,
-	s fs.FS,
-	opts ...cesium.Option,
-) (*cesium.DB, <-chan error) {
+// openReporting opens a DB on s with an error handler that sends each error to the
+// returned channel.
+func openReporting(ctx SpecContext, s fs.FS) (*cesium.DB, <-chan error) {
 	GinkgoHelper()
 	errs := make(chan error, 4)
-	opts = append(opts, cesium.WithErrorHandler(func(err error) { errs <- err }))
-	return openDBOnFS(ctx, s, opts...), errs
+	return openDBOnFS(
+		ctx,
+		s,
+		cesium.WithErrorHandler(func(err error) { errs <- err }),
+	), errs
 }
 
 // beSkipped matches the error of a call that names a key whose directory Open skipped.
