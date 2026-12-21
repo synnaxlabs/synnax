@@ -223,20 +223,18 @@ protected:
         return stored.status.value_or(srv::Status{});
     }
 
-    /// @returns the status of a command of type with args to the server at endpoint,
-    /// through pool, or through conn_pool when pool is null.
+    /// @returns the status of a command of type with args to the server at endpoint.
     synnax::task::Status run_command(
         const std::string &type,
         const std::string &endpoint,
         x::json::json args,
         const x::telem::TimeSpan read_node_timeout =
-            connection::Config{}.read_node_timeout,
-        const std::shared_ptr<connection::Pool> &pool = nullptr
+            connection::Config{}.read_node_timeout
     ) const {
         Scanner scanner(
             ctx,
             task,
-            pool != nullptr ? pool : conn_pool,
+            conn_pool,
             store,
             std::make_shared<secret::Reader>(ctx->client, secret::Config{})
         );
