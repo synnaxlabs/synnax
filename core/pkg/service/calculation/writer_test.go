@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	acttestutil "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -1253,6 +1254,28 @@ var _ = Describe("Writer", func() {
 				Expect(create(ctx, &c)).To(Succeed())
 				Expect(retrieve(ctx, out.Key())[0].Primary).To(Equal(new(bare.Key())))
 			})
+
+		It("Should keep a named primary that a stored channel with no index times "+
+			"beside an input with an index", func(ctx SpecContext) {
+			stored(ctx, "indexed")
+			createChannel(ctx, channel.Channel{Name: "bare", DataType: telem.Float32T})
+			scaled := calculated(ctx, "scaled", "return bare * 2")
+			out := createVirtual(ctx, "out")
+			c := calculation.Calculation{
+				Output:     out.Key(),
+				Expression: "return indexed + scaled",
+				Primary:    new(scaled.Key()),
+			}
+			Expect(create(ctx, &c)).To(Succeed())
+			Expect(retrieve(ctx, out.Key())[0].Primary).To(Equal(new(scaled.Key())))
+			Expect(MustSucceed(svc.Clocks(ctx, node.DB, channel.Keys{
+				scaled.Key(),
+				out.Key(),
+			}))).To(Equal(map[channel.Key]channel.Key{
+				scaled.Key(): compiler.PickedClock,
+				out.Key():    compiler.PickedClock,
+			}))
+		})
 
 		It("Should pick again, set the primary, and announce it when the text no "+
 			"longer reads the primary", func(ctx SpecContext) {

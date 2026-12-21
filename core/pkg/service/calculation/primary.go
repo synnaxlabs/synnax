@@ -306,9 +306,10 @@ func (s *Service) virtualIndexes(
 
 // Clocks returns the clock of each channel among keys, as snap sees them: the index of
 // a channel that no calculation writes, or zero when it has none. A calculated channel
-// takes the clock of the channel at the end of its chain of primary inputs, or zero
-// when Unclocked holds it, since its stamps then come from arrival. A key with no
-// channel has no entry.
+// takes the clock of the channel at the end of its chain of primary inputs, which is
+// compiler.PickedClock for a stored channel with no index. It takes zero when Unclocked
+// holds it, since its stamps then come from arrival. A key with no channel has no
+// entry.
 func (s *Service) Clocks(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -347,6 +348,9 @@ func (s *Service) Clocks(
 				return nil, err
 			}
 			clocks[ch.Key()] = source.Index()
+			if source.Key() != 0 && !source.Virtual && source.Index() == 0 {
+				clocks[ch.Key()] = compiler.PickedClock
+			}
 		}
 	}
 	return clocks, nil

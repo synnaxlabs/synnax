@@ -14,6 +14,7 @@ package compiler
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 
 	"github.com/samber/lo"
@@ -37,6 +38,10 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// PickedClock stands in Config.Clocks for the clocks that storage picks for the
+// segments of a stored channel with no index. It names no channel.
+const PickedClock channel.Key = math.MaxUint32
+
 // Config configures a calculation compilation.
 type Config struct {
 	// ChannelService builds the symbol resolver used to analyze the expression and
@@ -54,7 +59,8 @@ type Config struct {
 	Calculation calculation.Calculation
 	// Clocks holds the clock of reads of Calculation, as calculation.Service.Clocks
 	// returns them. A read with a clock of zero pairs by arrival, since nothing stores
-	// its stamps. A read with no entry has the clock of its index.
+	// its stamps. A calculation that a stored channel with no index times has
+	// PickedClock. A read with no entry has the clock of its index.
 	//
 	// [OPTIONAL]
 	Clocks map[channel.Key]channel.Key
@@ -512,7 +518,10 @@ func compileAnalyzed(
 	}
 	var clock, primary channel.Key
 	if in, ok := timingInput(cfg, inputs, join); ok {
-		clock, primary = clockOf(cfg, in), in.channel.Key()
+		primary = in.channel.Key()
+		if clock = clockOf(cfg, in); clock == PickedClock {
+			clock = 0
+		}
 		deps = timeOutput(deps, cfg.Channel.Key(), clock)
 	}
 	mod := Module{
