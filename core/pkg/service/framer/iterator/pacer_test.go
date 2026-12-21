@@ -822,6 +822,35 @@ var _ = Describe("Pacer", Ordered, func() {
 		})
 	})
 
+	Describe("Valid", func() {
+		It("Should hold no valid data after a seek, as a stored read does", func(
+			ctx SpecContext,
+		) {
+			fast, fastIndex := create(ctx, "valid_fast", span(1, 12), seconds)
+			create(ctx, "valid_slow", []float64{1, 3, 5, 7, 9, 11}, tens)
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "valid",
+				Expression: "return valid_fast + valid_slow",
+			}))
+			for _, keys := range [][]channel.Key{
+				{fast.Key(), fastIndex.Key()},
+				{calc.Key(), calc.Index()},
+			} {
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:   keys,
+					Bounds: telem.TimeRangeMax,
+				}))
+				Expect(iter.SeekFirst()).To(BeTrue())
+				Expect(iter.Valid()).To(BeFalse())
+				Expect(iter.Next(3 * telem.Second)).To(BeTrue())
+				Expect(iter.Valid()).To(BeTrue())
+				Expect(iter.SeekLE(secs(5))).To(BeTrue())
+				Expect(iter.Valid()).To(BeFalse())
+				Expect(iter.Close()).To(Succeed())
+			}
+		})
+	})
+
 	Describe("Cuts", func() {
 		// cutBounds reads from one to eleven seconds in steps of four seconds, so each
 		// step cuts the one series that a calculation outputs at five and nine seconds.

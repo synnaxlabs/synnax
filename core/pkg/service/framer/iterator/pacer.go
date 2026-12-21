@@ -513,7 +513,9 @@ func (p *pacer) run(
 	default:
 		return false, errors.Newf("unknown iterator command %v", req.Command)
 	}
-	p.valid = ok && err == nil
+	// A seek leaves no data in view, as it does for stored channels.
+	moved := req.Command == CommandNext || req.Command == CommandPrev
+	p.valid = moved && ok && err == nil
 	return ok, err
 }
 
