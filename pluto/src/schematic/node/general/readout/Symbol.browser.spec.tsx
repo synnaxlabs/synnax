@@ -640,7 +640,7 @@ describe("Readout", () => {
           box.top(box.construct(root));
         const plain = root.offsetHeight;
         const before = [level("left"), level("right")];
-        await s.update({ redline: { bands: BANDS, smooth: false } });
+        await s.update({ orientation, redline: { bands: BANDS, smooth: false } });
         await expect.poll(() => root.offsetHeight).toBeGreaterThan(plain);
         expect(level("left")).toBeCloseTo(before[0], 1);
         expect(level("right")).toBeCloseTo(before[1], 1);
