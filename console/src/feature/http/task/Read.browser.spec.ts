@@ -1293,7 +1293,7 @@ describe("Read", () => {
       expect((await retrieveRequest(switched)).payload.fields).toEqual([]),
     );
     expect((await retrieveRequest(kept)).payload.fields).toMatchObject([
-      { pointer: "/query", default: '"kept"' },
+      { pointer: "/query", default: "kept" },
     ]);
   });
 
