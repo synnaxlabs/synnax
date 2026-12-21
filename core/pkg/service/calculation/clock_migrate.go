@@ -43,9 +43,9 @@ var textReferences = set.New(
 // moves no record. Every other record keeps the removed channel or loses it by the
 // delete rule of its reference. An index that a record refuses to lose stays, and times
 // no output. One warning status lists each record that keeps, loses, or is deleted with
-// a removed channel, each record whose text can name one, and each index that stays.
-// ClockMigration reads the tables of every record that holds a channel, so it runs
-// after they open, and after PrimaryMigration.
+// a removed channel, each record whose text can name one, and each index that stays
+// with every record that holds it. ClockMigration reads the tables of every record that
+// holds a channel, so it runs after they open, and after PrimaryMigration.
 func (s *Service) ClockMigration(
 	statuses *status.Service,
 	movable func(gorp.ReferenceID) bool,
@@ -78,6 +78,11 @@ func (s *Service) ClockMigration(
 					report.refused = append(report.refused, refusedIndex{
 						index:    r.index.Name,
 						refusals: refusals,
+						others: slices.Concat(
+							effects.Weak,
+							effects.Detaches,
+							effects.Cascades,
+						),
 					})
 					continue
 				}
@@ -259,6 +264,8 @@ func refusalsOf(
 type refusedIndex struct {
 	index    string
 	refusals []gorp.DeleteEffect
+	// others are the other records that hold the index, which also stay on it.
+	others []gorp.DeleteEffect
 }
 
 // retireReport collects the records that the warning of ClockMigration lists.
@@ -315,6 +322,15 @@ func holderText(e gorp.DeleteEffect, index string) string {
 	)
 }
 
+// holderTexts returns the holderText of each effect in effects.
+func holderTexts(effects []gorp.DeleteEffect, index string) []string {
+	out := make([]string, len(effects))
+	for i, e := range effects {
+		out[i] = holderText(e, index)
+	}
+	return out
+}
+
 // status returns the warning that lists the records of rep, and false when rep lists
 // none.
 func (rep *retireReport) status() (Status, bool) {
@@ -333,14 +349,14 @@ func (rep *retireReport) status() (Status, bool) {
 		rep.text,
 	)
 	for _, r := range rep.refused {
-		holders := make([]string, len(r.refusals))
-		for i, e := range r.refusals {
-			holders[i] = holderText(e, r.index)
-		}
 		sentence(
-			fmt.Sprintf("The upgrade kept `%s`, which gets no new samples, because "+
-				"these records refuse its delete: ", r.index),
-			holders,
+			fmt.Sprintf("The upgrade kept `%s`, but the calculation no longer writes "+
+				"to it. These records refuse its delete: ", r.index),
+			holderTexts(r.refusals, r.index),
+		)
+		sentence(
+			fmt.Sprintf("These records also stay on `%s`: ", r.index),
+			holderTexts(r.others, r.index),
 		)
 	}
 	if len(parts) == 0 {

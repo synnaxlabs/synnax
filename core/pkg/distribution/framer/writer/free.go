@@ -148,6 +148,7 @@ func (w *freeWriter) exec(
 					Frame:   w.aligner.align(fr),
 					Group:   w.group,
 					Repeats: w.aligner.repeats(fr),
+					Aligned: w.aligner.kept,
 				},
 			); err != nil {
 				return 0, false, err

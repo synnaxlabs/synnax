@@ -451,9 +451,10 @@ var _ = Describe("Calculation clock upgrade", func() {
 		ws := warnings(l, ctx)
 		Expect(ws).To(HaveLen(1))
 		Expect(ws[0].Description).To(ContainSubstring(
-			"The upgrade kept `temp_f_time`, which gets no new samples, because these " +
-				"records refuse its delete: ",
+			"The upgrade kept `temp_f_time`, but the calculation no longer writes to " +
+				"it. These records refuse its delete: ",
 		))
+		Expect(ws[0].Description).ToNot(ContainSubstring("also stay on"))
 		table := sift.StreamConfig{}.CustomTypeName()
 		Expect(ws[0].Description).To(ContainSubstring(holder(
 			resource.Type(table),
@@ -496,12 +497,18 @@ var _ = Describe("Calculation clock upgrade", func() {
 		ws := warnings(l, ctx)
 		Expect(ws).To(HaveLen(1))
 		Expect(ws[0].Description).To(ContainSubstring(
-			"The upgrade kept `temp_f_time`, which gets no new samples, because these " +
-				"records refuse its delete: " +
+			"The upgrade kept `temp_f_time`, but the calculation no longer writes to " +
+				"it. These records refuse its delete: " +
 				holder(
 					resource.TypeChannel,
 					gorp.NewTarget(string(resource.TypeChannel), shared.Key()),
 					"index",
+					"temp_f_time",
+				) + ". These records also stay on `temp_f_time`: " +
+				holder(
+					resource.TypeLineplot,
+					gorp.NewTarget(string(resource.TypeLineplot), plot.Key),
+					"channels",
 					"temp_f_time",
 				) + ".",
 		))
