@@ -1,0 +1,112 @@
+{
+  "channels": [
+    {
+      "key": 1,
+      "name": "time",
+      "data_type": "timestamp",
+      "is_index": true
+    },
+    {
+      "key": 2,
+      "name": "value",
+      "data_type": "float64",
+      "index": 1
+    }
+  ],
+  "config": {
+    "auto_start": false,
+    "data_saving_disabled": false,
+    "endpoints": [
+      {
+        "disabled": false,
+        "icd": "00000000-0000-0000-0000-000000000001",
+        "key": "measure",
+        "messages": [
+          {
+            "bindings": [
+              {
+                "channel": 1,
+                "field": "00000000-0000-0000-0000-000000000002"
+              },
+              {
+                "channel": 2,
+                "field": "00000000-0000-0000-0000-000000000003"
+              }
+            ],
+            "message": "00000000-0000-0000-0000-000000000004",
+            "time": "00000000-0000-0000-0000-000000000002"
+          }
+        ],
+        "request": {
+          "bindings": [],
+          "message": "00000000-0000-0000-0000-000000000005"
+        }
+      }
+    ],
+    "key": "00000000-0000-0000-0000-000000000006",
+    "nan_fill_enabled": false,
+    "rate": 1
+  },
+  "description": "An HTTP v4 read task of v0.62.1 that posts a text body, after the migration: the request message holds the body as the prefix of a text payload, with a Content-Type header parameter whose default is application/json, as v0.62.1 sent it.",
+  "icds": [
+    {
+      "key": "00000000-0000-0000-0000-000000000001",
+      "name": "Plant status",
+      "messages": [
+        {
+          "key": "00000000-0000-0000-0000-000000000005",
+          "name": "POST /scpi",
+          "payload": {
+            "format": "text",
+            "delimiter": ",",
+            "prefix": "MEAS:VOLT? (@1)",
+            "fields": []
+          },
+          "replies": ["00000000-0000-0000-0000-000000000004"],
+          "http": {
+            "method": "POST",
+            "path": "/scpi",
+            "parameters": [
+              {
+                "key": "00000000-0000-0000-0000-000000000007",
+                "name": "Content-Type",
+                "location": "header",
+                "default": "application/json"
+              }
+            ],
+            "idempotent": false
+          }
+        },
+        {
+          "key": "00000000-0000-0000-0000-000000000004",
+          "name": "POST /scpi response",
+          "payload": {
+            "format": "json",
+            "fields": [
+              {
+                "type": "timestamp",
+                "key": "00000000-0000-0000-0000-000000000002",
+                "name": "time",
+                "scale": 1,
+                "offset": 0,
+                "units": "",
+                "pointer": "/time",
+                "time_format": "unix_sec"
+              },
+              {
+                "type": "float",
+                "key": "00000000-0000-0000-0000-000000000003",
+                "name": "value",
+                "scale": 1,
+                "offset": 0,
+                "units": "",
+                "pointer": "/value"
+              }
+            ]
+          },
+          "replies": []
+        }
+      ]
+    }
+  ]
+}
