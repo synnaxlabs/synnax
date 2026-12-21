@@ -21,7 +21,9 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
 	"github.com/synnaxlabs/x/telem"
@@ -1422,6 +1424,41 @@ var _ = Describe("TDMS", func() {
 				segments,
 				tdmsPath(tdmsTime, channels[0].Name),
 			))).To(Equal([]float64{1, 2}))
+		})
+
+		It("Should write a calculated channel with the time of its clock", func(
+			ctx SpecContext,
+		) {
+			index, channels := createIndexed(ctx, telem.Float32T)
+			write(
+				ctx,
+				index,
+				telem.NewSeriesSecondsTSV(1, 2, 3, 4),
+				channels,
+				telem.NewSeriesV[float32](1, 2, 3, 4),
+			)
+			calculated := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Float32T,
+				Expression: "return " + channels[0].Name + " * 2",
+			}))
+			res := response(
+				[]svcchannel.Channel{calculated},
+				nil,
+				svcframer.IteratorConfig{},
+			)
+			segments := parseTDMS(MustSucceed(encode(ctx, tdmsEncoder, res)))
+			Expect(
+				tdmsChannelData(segments, tdmsPath(tdmsTime, calculated.Name)).data,
+			).To(Equal(telem.NewSeriesV[float32](2, 4, 6, 8).Data))
+			Expect(decodeTDMSTimeStamps(
+				tdmsChannelData(segments, tdmsPath(tdmsTime, tdmsTime)),
+			)).To(Equal([]telem.TimeStamp{
+				telem.SecondTS,
+				2 * telem.SecondTS,
+				3 * telem.SecondTS,
+				4 * telem.SecondTS,
+			}))
 		})
 
 		It("Should return an error for a data type with no TDMS form", func(

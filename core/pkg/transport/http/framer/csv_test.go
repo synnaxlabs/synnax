@@ -938,6 +938,35 @@ var _ = Describe("CSV", func() {
 			},
 		)
 
+		It(
+			"Should write the newest rows of a latest read of a calculated channel",
+			func(
+				ctx SpecContext,
+			) {
+				index, channels := createIndexed(ctx, telem.Float32T)
+				write(
+					ctx,
+					index,
+					telem.NewSeriesSecondsTSV(1, 2, 3, 4),
+					channels,
+					telem.NewSeriesV[float32](1, 2, 3, 4),
+				)
+				calculated := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Float32T,
+					Expression: "return " + channels[0].Name + " * 2",
+				}))
+				res := response(
+					[]svcchannel.Channel{calculated},
+					nil,
+					svcframer.IteratorConfig{ChunkSize: 2},
+				)
+				res.Latest = 2
+				Expect(csvRows(MustSucceed(encode(ctx, csvEncoder, res)))).
+					To(Equal([]string{"3000000000,6", "4000000000,8"}))
+			},
+		)
+
 		It("Should refuse a calculated channel that the read reads untimed", func(
 			ctx SpecContext,
 		) {
