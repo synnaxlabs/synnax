@@ -60,7 +60,8 @@ var _ = Describe("Repair of a bad part", func() {
 	BeforeEach(func(ctx SpecContext) {
 		fs = xfs.NewMem()
 		clock = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
-		db := MustSucceed(cesium.Open(ctx, "", opts()...))
+		watch, taken := watchHeads()
+		db := MustSucceed(cesium.Open(ctx, "", append(opts(), watch)...))
 		stop := StartRun(db.Run)
 		chs := make([]cesium.Channel, 0, 1+channels)
 		chs = append(
@@ -82,7 +83,7 @@ var _ = Describe("Repair of a bad part", func() {
 			append([]cesium.ChannelKey{idx}, keys...),
 			series,
 		))).To(Succeed())
-		switchTwice(clock, fs)
+		switchTwice(clock, taken)
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
 		b := MustSucceed(xfs.ReadFile(fs, partFile))
