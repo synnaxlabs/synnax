@@ -36,6 +36,7 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 		out := map[string][]byte{}
 		var walk func(dir string)
 		walk = func(dir string) {
+			GinkgoHelper()
 			for _, info := range MustSucceed(fs.List(dir)) {
 				name := path.Join(dir, info.Name())
 				if info.IsDir() {

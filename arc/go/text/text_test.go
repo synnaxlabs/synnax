@@ -11770,6 +11770,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 					start => take(valve_b)
 				`)
 				target := func(key string) (channels []any, written []map[uint32]string) {
+					GinkgoHelper()
 					for _, n := range nodesOf(inter, findTopLevelScope(inter, key)) {
 						if !strings.HasSuffix(n.Type, "set_authority") {
 							continue
@@ -11820,6 +11821,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			`)
 			// bound returns the authority and the channel of each call in the instance.
 			bound := func(key string) (calls [][2]float64) {
+				GinkgoHelper()
 				for _, n := range nodesOf(inter, findTopLevelScope(inter, key)) {
 					if !strings.HasSuffix(n.Type, "set_authority") {
 						continue
