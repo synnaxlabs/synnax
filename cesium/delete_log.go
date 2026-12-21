@@ -104,10 +104,9 @@ func (db *DB) splitDelete(
 
 // logDelete logs the entry of deleteLog for keys and clocks, which splitDelete gave for
 // asked, own and checked, through d, the delete that the engine began for clocks, or
-// nil when
-// clocks is empty. It returns an error that wraps state.ErrStale, and logs nothing,
-// when keys or clocks changed since the split, or when d must begin again. The caller
-// holds db.mu.
+// nil when clocks is empty. It returns an error that wraps state.ErrStale, and logs
+// nothing, when keys or clocks changed since the split, or when d must begin again. The
+// caller holds db.mu.
 func (db *DB) logDelete(
 	asked []ChannelKey,
 	own, checked set.Set[ChannelKey],
