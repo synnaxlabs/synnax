@@ -31,7 +31,7 @@ var _ = Describe("Bus", func() {
 		Fd:         &bus.FD{DataBitrate: 2000000},
 		ListenOnly: true,
 		Reads: map[string]bus.ReadChannels{
-			"entry#message": {Index: 1, Channels: map[string]channel.Key{"/rpm": 2}},
+			"entry#message": {Channels: map[string]channel.Key{"/rpm": 2}},
 		},
 		Writes: map[string]bus.WriteChannel{"target#cmd": {Channel: 3}},
 	}

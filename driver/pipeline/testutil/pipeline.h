@@ -463,12 +463,31 @@ inline double measured_rate(
     const synnax::channel::Key index_key
 ) {
     std::vector<x::telem::Timestamp> stamps;
+    for (const auto &fr: writes.snapshot())
+        for (const auto &[key, series]: fr) {
+            if (key != index_key) continue;
+            for (size_t i = 0; i < series.size(); i++)
+                stamps.push_back(series.at<x::telem::Timestamp>(static_cast<int>(i)));
+        }
+    if (stamps.size() < 2) return 0;
+    const auto span = x::telem::TimeSpan(stamps.back() - stamps.front());
+    return static_cast<double>(stamps.size() - 1) / span.seconds();
+}
+
+/// @returns the sample rate, in Hz, of the time that writes hold for the time group at
+/// the given position, or 0 when they hold fewer than two stamps.
+inline double measured_group_rate(
+    const x::sync::List<x::telem::Frame> &writes,
+    const std::uint32_t group
+) {
+    std::vector<x::telem::Timestamp> stamps;
     for (const auto &fr: writes.snapshot()) {
-        if (!fr.contains(index_key)) continue;
-        for (size_t i = 0; i < fr.length(); i++)
-            stamps.push_back(
-                fr.at<x::telem::Timestamp>(index_key, static_cast<int>(i))
-            );
+        if (fr.times == nullptr) continue;
+        for (const auto &t: *fr.times) {
+            if (t.group != group) continue;
+            for (size_t i = 0; i < t.series.size(); i++)
+                stamps.push_back(t.series.at<x::telem::Timestamp>(static_cast<int>(i)));
+        }
     }
     if (stamps.size() < 2) return 0;
     const auto span = x::telem::TimeSpan(stamps.back() - stamps.front());

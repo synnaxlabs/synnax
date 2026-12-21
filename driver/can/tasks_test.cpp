@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -57,6 +58,11 @@ channel(const synnax::channel::Key key, const x::telem::DataType &dt) {
     ch.index = 1;
     ch.is_index = dt == x::telem::TIMESTAMP_T;
     return ch;
+}
+
+/// @returns the time of sample i of the first time group of fr, in nanoseconds.
+std::int64_t time_at(const x::telem::Frame &fr, const std::size_t i) {
+    return fr.times->at(0).series.at<std::int64_t>(static_cast<int>(i));
 }
 
 /// @returns a classic CAN device on can0.
@@ -192,7 +198,8 @@ TEST_F(SourceTest, StampsFrameWithHostTime) {
     ASSERT_NIL(res.error);
     ASSERT_TRUE(res.warning.empty());
     ASSERT_EQ(fr.at<double>(2, 0), 7.0);
-    ASSERT_EQ(fr.at<std::int64_t>(1, 0), RECEIVED.nanoseconds());
+    ASSERT_EQ(fr.times->at(0).group, 0U);
+    ASSERT_EQ(time_at(fr, 0), RECEIVED.nanoseconds());
 }
 
 /// @brief it should read each frame that the subscription holds in one read.
@@ -204,10 +211,7 @@ TEST_F(SourceTest, ReadsEachFrameThatSubscriptionHolds) {
     x::telem::Frame fr(2);
     ASSERT_NIL(this->read(fr).error);
     ASSERT_EQ(fr.at<double>(2, 1), 8.0);
-    ASSERT_EQ(
-        fr.at<std::int64_t>(1, 1),
-        (RECEIVED + x::telem::MILLISECOND).nanoseconds()
-    );
+    ASSERT_EQ(time_at(fr, 1), (RECEIVED + x::telem::MILLISECOND).nanoseconds());
 }
 
 /// @brief it should stamp a frame 1 ns after the last one when the host time goes
@@ -219,7 +223,7 @@ TEST_F(SourceTest, StampsFrameAfterLastWhenTimeGoesBack) {
     );
     x::telem::Frame fr(2);
     ASSERT_NIL(this->read(fr).error);
-    ASSERT_EQ(fr.at<std::int64_t>(1, 1), RECEIVED.nanoseconds() + 1);
+    ASSERT_EQ(time_at(fr, 1), RECEIVED.nanoseconds() + 1);
 }
 
 /// @brief it should read only the frames of its message: no frame of another
@@ -326,7 +330,7 @@ TEST(Source, ReadsLargestMessagesOfSeveralFrames) {
         ASSERT_TRUE(res.warning.empty()) << res.warning.description;
         ASSERT_EQ(fr.length(), 1U);
         ASSERT_EQ(fr.at<double>(2, 0), static_cast<double>(data.back()));
-        ASSERT_EQ(fr.at<std::int64_t>(1, 0), frames.back().time.nanoseconds());
+        ASSERT_EQ(time_at(fr, 0), frames.back().time.nanoseconds());
     }
 }
 
@@ -475,10 +479,13 @@ TEST(Source, FailsStartWithConfigError) {
     ASSERT_OCCURRED_AS(src->start("", cancel), transport::CONFIG_ERROR);
 }
 
-/// @brief it should write the bound channels and their indexes.
+/// @brief it should write the bound channels, timed by the group of their index, and
+/// open the writer on the index too.
 TEST(Source, WritesBoundChannelsAndIndexes) {
     const auto src = Fixture().source(sessions(std::make_shared<testutil::Backend>()));
-    ASSERT_EQ(src->writer_config().channels, (std::vector<synnax::channel::Key>{2, 1}));
+    const auto cfg = src->writer_config();
+    ASSERT_EQ(cfg.channels, (std::vector<synnax::channel::Key>{2, 1}));
+    ASSERT_EQ(cfg.time_groups, (std::vector<std::vector<synnax::channel::Key>>{{2}}));
     ASSERT_EQ(src->channels().size(), 1U);
     ASSERT_EQ(src->channels()[0].key, 2U);
 }

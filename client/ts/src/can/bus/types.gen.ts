@@ -54,8 +54,6 @@ export interface FDZ extends FDZSchema {}
 export const fdZ: FDZ = fdZSchema;
 export interface FD extends z.infer<typeof fdZ> {}
 const readChannelsZSchema = z.object({
-  /** index is the index channel of the message's fields. */
-  index: channel.keyZ.default(0),
   /**
    * channels maps the pointer of each JSON field, and the key of each other field, to
    * the channel that holds it.

@@ -745,43 +745,36 @@ var _ = Describe("Service", func() {
 				"entries.0.channel",
 				"of data type json cannot take the values of a tag",
 			),
-			Entry("an index field that is not a timestamp",
+			Entry("a time field that is not a timestamp",
 				func(f format) []map[string]any {
 					read := readMessage(f.m, binding(f.m, 1, f.value))
-					read["index"] = fieldKey(f.m, 1)
+					read["time"] = fieldKey(f.m, 1)
 					return []map[string]any{icdEntry("plant/x", f.ic, read)}
 				},
-				"entries.0.messages.0.index",
-				"the index field temp must be a timestamp field",
+				"entries.0.messages.0.time",
+				"the time field temp must be a timestamp field",
 			),
 			Entry(
-				"an index field with a constant default",
+				"a time field with a constant default",
 				func(f format) []map[string]any {
 					read := readMessage(f.stamped, binding(f.stamped, 0, f.idx))
-					read["index"] = fieldKey(f.stamped, 0)
+					read["time"] = fieldKey(f.stamped, 0)
 					return []map[string]any{icdEntry("plant/x", f.ic, read)}
 				},
-				"entries.0.messages.0.index",
-				"the index field ts cannot take a constant default",
+				"entries.0.messages.0.time",
+				"the time field ts cannot take a constant default",
 			),
-			Entry("an index field with no binding", func(f format) []map[string]any {
-				read := readMessage(f.m, binding(f.m, 1, f.value))
-				read["index"] = fieldKey(f.m, 0)
-				return []map[string]any{icdEntry("plant/x", f.ic, read)}
-			}, "entries.0.messages.0.index", "the index field ts has no binding"),
-			Entry("an index field on a data channel", func(f format) []map[string]any {
-				read := readMessage(f.m, map[string]any{
-					"field": fieldKey(f.m, 0), "channel": f.value.Key(),
-				})
-				read["index"] = fieldKey(f.m, 0)
-				return []map[string]any{icdEntry("plant/x", f.ic, read)}
-			}, "entries.0.messages.0.bindings.0.channel",
-				"field ts of kind timestamp cannot read into channel"),
-			Entry("a data field on an index channel", func(f format) []map[string]any {
-				read := readMessage(f.m, binding(f.m, 0, f.idx))
-				return []map[string]any{icdEntry("plant/x", f.ic, read)}
-			}, "entries.0.messages.0.bindings.0.channel",
-				"because only the index field can. Bind field ts to a data channel"),
+			Entry("a time field on a channel that is not a timestamp",
+				func(f format) []map[string]any {
+					read := readMessage(f.m, map[string]any{
+						"field": fieldKey(f.m, 0), "channel": f.value.Key(),
+					})
+					read["time"] = fieldKey(f.m, 0)
+					return []map[string]any{icdEntry("plant/x", f.ic, read)}
+				},
+				"entries.0.messages.0.bindings.0.channel",
+				"field ts of kind timestamp cannot read into channel",
+			),
 			Entry("a channel that two entries write", func(f format) []map[string]any {
 				return []map[string]any{
 					icdEntry(
@@ -938,12 +931,12 @@ var _ = Describe("Service", func() {
 					Expect(kinds).To(Equal([]payload.Kind{
 						payload.KindTimestamp, payload.KindFloat, payload.KindInteger,
 					}))
-					index := fieldKey(m, 0)
+					stamp := fieldKey(m, 0)
 					Expect(entry.Messages).To(Equal([]icd.ReadMessage{{
 						Message: m.Key,
-						Index:   &index,
+						Time:    &stamp,
 						Bindings: []icd.ReadBinding{
-							{Field: index, Channel: idx.Key()},
+							{Field: stamp, Channel: idx.Key()},
 							{Field: fieldKey(m, 1), Channel: value.Key()},
 						},
 					}}))
