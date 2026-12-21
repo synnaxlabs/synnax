@@ -497,10 +497,20 @@ public:
     /// @brief adds to frame the series of each calculated channel that its inputs in
     /// frame let it compute. A calculation reads the series that the ones before it
     /// added. A calculation with no input in frame does not run. A join reads the
-    /// arrival of frame from the clock of the runtime config, once per call.
+    /// arrival of frame from the clock of the runtime config, or from a monotonic
+    /// clock when the config has none, once per call.
     void compute(x::telem::Frame &frame) {
         this->used = true;
-        const auto now = this->cfg.now ? this->cfg.now() : x::telem::Timestamp::now();
+        // A join judges arrivals only by their gaps, so a step of the system clock
+        // must not move them.
+        const auto now = this->cfg.now
+                           ? this->cfg.now()
+                           : x::telem::Timestamp(
+                                 std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                     std::chrono::steady_clock::now().time_since_epoch()
+                                 )
+                                     .count()
+                             );
         if (now > *this->arrival) *this->arrival = now;
         auto stale_changed = false;
         auto any_output = false;
