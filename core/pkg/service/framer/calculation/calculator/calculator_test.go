@@ -55,6 +55,17 @@ var _ = Describe("Calculator", Ordered, func() {
 		return MustSucceed(Clock(GinkgoT().Context(), db, channelSvc, fr))
 	}
 
+	// clockOf returns the clock of the calculated channel calc, under which the
+	// calculator sends the time of its output.
+	clockOf := func(calc channel.Channel) channel.Key {
+		GinkgoHelper()
+		return MustSucceed(creator.Calculation.Clocks(
+			GinkgoT().Context(),
+			db,
+			channel.Keys{calc.Key()},
+		))[calc.Key()]
+	}
+
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
@@ -258,7 +269,7 @@ var _ = Describe("Calculator", Ordered, func() {
 		}
 		stamps := func(fr frame.Frame, calc channel.Channel) []telem.TimeStamp {
 			var out []telem.TimeStamp
-			for _, s := range fr.Get(calc.Index()).Series {
+			for _, s := range fr.Get(clockOf(calc)).Series {
 				for _, st := range s.Unmarshal[telem.TimeStamp]() {
 					out = append(out, st/telem.SecondTS)
 				}
@@ -523,7 +534,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(out).To(HaveLen(1))
 			Expect(out[0]).To(MatchSeriesData(expected))
 			Expect(out[0].Alignment).To(Equal(alignment))
-			Expect(of.Get(calc.Index()).Series).To(HaveExactElements(
+			Expect(of.Get(clockOf(calc)).Series).To(HaveExactElements(
 				MatchSeriesData(stamps),
 			))
 		},
@@ -913,49 +924,38 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(
 				of.Get(calc.Key()).Series[0],
 			).To(MatchSeriesDataV(50.0, 100.0, 150.0))
-			Expect(of.Get(calc.Index()).Series[0]).To(MatchSeriesDataV(
+			Expect(of.Get(clockOf(calc)).Series[0]).To(MatchSeriesDataV(
 				1*telem.SecondTS, 2*telem.SecondTS, 3*telem.SecondTS,
 			))
 			Expect(
-				of.Get(calc.Index()).Series[0].Alignment,
+				of.Get(clockOf(calc)).Series[0].Alignment,
 			).To(Equal(telem.NewAlignment(10, 5)))
-			for _, k := range []channel.Key{calc.Key(), calc.Index()} {
-				Expect(of.Get(k).Series[0].Clock).To(Equal(uint32(calc.Index())))
+			for _, k := range []channel.Key{calc.Key(), clockOf(calc)} {
+				Expect(of.Get(k).Series[0].Clock).To(Equal(uint32(clockOf(calc))))
 			}
 		})
 
-		Specify(
-			"Clock resumes above stamps forwarded into an index",
+		Specify("Should send no stamps for a calculation whose inputs pair by arrival",
 			func(ctx SpecContext) {
 				bases := []channel.Channel{
 					{Name: UniqueChannelName(), DataType: telem.Int64T, Virtual: true},
 				}
-				stepped := 10 * telem.SecondTS
 				c, calc := open(ctx, nil, &bases, calctestutil.Calculation{
 					Name:       UniqueChannelName(),
 					DataType:   telem.Int64T,
 					Expression: fmt.Sprintf("return %s * 2", bases[0].Name),
-				}, calculator.Config{
-					Now: func() telem.TimeStamp { return stepped },
 				})
-				stamps := make([]telem.TimeStamp, 0, 6)
-				for i := range 2 {
-					virtData := telem.NewSeriesV[int64](1, 2, 3)
-					virtData.Alignment = telem.NewAlignment(20, uint32(3*i))
-					fr := frame.NewMulti(
-						[]channel.Key{bases[0].Key()},
-						[]telem.Series{virtData},
-					)
-					of, changed := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
-					Expect(changed).To(BeTrue())
-					for _, s := range of.Get(calc.Index()).Series {
-						stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
-					}
-				}
-				Expect(stamps).To(Equal([]telem.TimeStamp{
-					stepped, stepped + 1, stepped + 2,
-					stepped + 4, stepped + 5, stepped + 6,
-				}))
+				Expect(clockOf(calc)).To(BeZero())
+				virtData := telem.NewSeriesV[int64](1, 2, 3)
+				virtData.Alignment = telem.NewAlignment(20, 0)
+				of, changed := MustSucceed2(c.Next(
+					ctx,
+					clocked(frame.NewUnary(bases[0].Key(), virtData)),
+					frame.Frame{},
+				))
+				Expect(changed).To(BeTrue())
+				Expect(of.KeysSlice()).To(ConsistOf(calc.Key()))
+				Expect(of.Get(calc.Key()).Series[0].Clock).To(BeZero())
 			},
 		)
 
@@ -995,11 +995,11 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(
 				of.Get(calc.Key()).Series[0],
 			).To(MatchSeriesDataV[int64](20, 35, 50))
-			Expect(of.Get(calc.Index()).Series[0]).To(MatchSeriesDataV(
+			Expect(of.Get(clockOf(calc)).Series[0]).To(MatchSeriesDataV(
 				10*telem.SecondTS, 20*telem.SecondTS, 30*telem.SecondTS,
 			))
 			Expect(
-				of.Get(calc.Index()).Series[0].Alignment,
+				of.Get(clockOf(calc)).Series[0].Alignment,
 			).To(Equal(idxData.Alignment))
 		})
 
@@ -1038,7 +1038,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			)), frame.Frame{}))
 			Expect(changed).To(BeTrue())
 			Expect(of.Get(calc.Key()).Series[0]).To(MatchSeriesDataV[int64](60))
-			Expect(of.Get(calc.Index()).Series[0]).To(MatchSeriesDataV(
+			Expect(of.Get(clockOf(calc)).Series[0]).To(MatchSeriesDataV(
 				40 * telem.SecondTS,
 			))
 		})
@@ -1114,7 +1114,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				Expect(of.Get(calc.Key()).Series[0]).To(
 					MatchSeriesDataV[int64](values[0] + 5),
 				)
-				Expect(of.Get(calc.Index()).Series[0]).To(MatchSeriesDataV(
+				Expect(of.Get(clockOf(calc)).Series[0]).To(MatchSeriesDataV(
 					stamp * telem.SecondTS,
 				))
 			}
@@ -1176,9 +1176,9 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(
 				of.Get(calc.Key()).Series[0],
 			).To(MatchSeriesDataV[float32](6.0, 20.0))
-			Expect(of.Get(calc.Index()).Series[0]).To(MatchSeriesData(idx1Data))
+			Expect(of.Get(clockOf(calc)).Series[0]).To(MatchSeriesData(idx1Data))
 			Expect(
-				of.Get(calc.Index()).Series[0].Alignment,
+				of.Get(clockOf(calc)).Series[0].Alignment,
 			).To(Equal(idx1Data.Alignment))
 		})
 
@@ -1221,7 +1221,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				of.Get(calc.Key()).Series[0],
 			).To(MatchSeriesDataV[int64](50, 150))
 			Expect(
-				of.Get(calc.Index()).Series[0].Alignment,
+				of.Get(clockOf(calc)).Series[0].Alignment,
 			).To(Equal(idxData.Alignment))
 		})
 	})
@@ -1359,11 +1359,11 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(
 				of.Get(calc.Key()).Series[0],
 			).To(MatchSeriesDataV[int64](30, 60, 90))
-			Expect(of.Get(calc.Index()).Series[0]).To(MatchSeriesDataV(
+			Expect(of.Get(clockOf(calc)).Series[0]).To(MatchSeriesDataV(
 				1*telem.SecondTS, 2*telem.SecondTS, 3*telem.SecondTS,
 			))
 			Expect(
-				of.Get(calc.Index()).Series[0].Alignment,
+				of.Get(clockOf(calc)).Series[0].Alignment,
 			).To(Equal(telem.NewAlignment(5, 2)))
 		})
 
@@ -1395,11 +1395,11 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(
 				of.Get(calc.Key()).Series[0],
 			).To(MatchSeriesDataV[int64](30, 50, 70))
-			Expect(of.Get(calc.Index()).Series[0]).To(MatchSeriesDataV(
+			Expect(of.Get(clockOf(calc)).Series[0]).To(MatchSeriesDataV(
 				1*telem.SecondTS, 2*telem.SecondTS, 3*telem.SecondTS,
 			))
 			Expect(
-				of.Get(calc.Index()).Series[0].Alignment,
+				of.Get(clockOf(calc)).Series[0].Alignment,
 			).To(Equal(telem.NewAlignment(3, 1)))
 		})
 
@@ -1444,11 +1444,11 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(
 				of.Get(calc.Key()).Series[0],
 			).To(MatchSeriesDataV(11.0, 22.0, 33.0))
-			Expect(of.Get(calc.Index()).Series[0]).To(MatchSeriesDataV(
+			Expect(of.Get(clockOf(calc)).Series[0]).To(MatchSeriesDataV(
 				1*telem.SecondTS, 2*telem.SecondTS, 3*telem.SecondTS,
 			))
 			Expect(
-				of.Get(calc.Index()).Series[0].Alignment,
+				of.Get(clockOf(calc)).Series[0].Alignment,
 			).To(Equal(idx.Alignment))
 		})
 
@@ -1507,7 +1507,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(
 				of.Get(calc.Key()).Series[0],
 			).To(MatchSeriesDataV(11.0, 22.0, 33.0))
-			Expect(of.Get(calc.Index()).Series[0]).To(MatchSeriesData(idx1))
+			Expect(of.Get(clockOf(calc)).Series[0]).To(MatchSeriesData(idx1))
 		})
 	})
 
@@ -1543,7 +1543,7 @@ var _ = Describe("Calculator", Ordered, func() {
 		Expect(changed).To(BeTrue())
 		Expect(o.Len()).To(BeEquivalentTo(1))
 		Expect(
-			o.Get(calc.Index()).Series[0],
+			o.Get(clockOf(calc)).Series[0],
 		).To(MatchSeriesData(telem.NewSeriesSecondsTSV(3)))
 		Expect(o.Get(calc.Key()).Series[0]).To(MatchSeriesDataV[int64](20))
 
@@ -1558,9 +1558,9 @@ var _ = Describe("Calculator", Ordered, func() {
 		o, changed = MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
 		Expect(changed).To(BeTrue())
 		// The window [0s, 6s) ends at 5s, and the window [6s, 12s) starts at 6s.
-		stamps := make([]telem.TimeStamp, 0, o.Get(calc.Index()).Len())
+		stamps := make([]telem.TimeStamp, 0, o.Get(clockOf(calc)).Len())
 		values := make([]int64, 0, o.Get(calc.Key()).Len())
-		for _, s := range o.Get(calc.Index()).Series {
+		for _, s := range o.Get(clockOf(calc)).Series {
 			stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
 		}
 		for _, s := range o.Get(calc.Key()).Series {
@@ -1949,7 +1949,7 @@ var _ = Describe("Calculator", Ordered, func() {
 						saveReport,
 					)
 					Expect(changed).To(BeTrue())
-					Expect(output.Get(base[0].Key()).Series).To(HaveLen(1))
+					Expect(output.Get(base[0].Key()).Series).To(BeEmpty())
 					Expect(output.Get(doubled.Key()).Series[0]).
 						To(MatchSeriesDataV[int64](0))
 				},

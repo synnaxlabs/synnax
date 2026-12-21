@@ -146,9 +146,12 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	ArrivalTimed *bool
-	// Aligned marks a writer whose caller sets the alignment of each series of a free
-	// channel. The writer keeps those alignments, where it otherwise numbers each
-	// series in a domain of its own.
+	// Aligned marks a calculation session, a writer whose caller sets the alignment,
+	// the time range, and the clock of each series of a free channel. The writer keeps
+	// them, where it otherwise numbers and stamps each series in a domain of its own.
+	// The frames of such a writer may also hold the time series of each clock that a
+	// series names, which go to the relay only. Such a writer holds no channel that
+	// Cesium stores.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Aligned *bool

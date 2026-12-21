@@ -464,9 +464,9 @@ func (c *Calculator) Next(
 }
 
 // stampClocks gives the series of fr from index from on, which the calculation wrote,
-// the clock of the calculated channel.
+// the clock of the calculated channel: the clock of its primary input.
 func (c *Calculator) stampClocks(fr telem.Frame[uint32], from int) {
-	clock := uint32(c.cfg.Module.Channel.Index())
+	clock := uint32(c.cfg.Module.Clock)
 	for i := from; i < len(fr.RawKeys()); i++ {
 		s := fr.RawSeriesAt(i)
 		s.Clock = clock

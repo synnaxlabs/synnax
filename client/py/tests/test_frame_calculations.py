@@ -40,6 +40,25 @@ def _create_calculated(
     return client.channels.retrieve(calc.output)
 
 
+def _clock(client: sy.Synnax, calc: sy.Channel) -> int:
+    """Returns the key of the clock of calc: the index of the stored channel at the end
+    of its chain of primary inputs. A read or a stream sends the stamps of calc under
+    this key, in the same frame as calc."""
+    ch = calc
+    while ch.calculated:
+        primary = client.calculations.retrieve(output=ch.key, one=True).primary
+        assert primary is not None
+        ch = client.channels.retrieve(primary)
+    return ch.index
+
+
+def _stamps(res: sy.Frame, clock: int, calc: sy.MultiSeries) -> list[sy.Series]:
+    """Returns the series of clock in res with the alignment of each series of calc, in
+    the order of calc."""
+    by_alignment = {ser.alignment: ser for ser in res[clock].series}
+    return [by_alignment[ser.alignment] for ser in calc.series]
+
+
 # Seconds to wait for a written sample to come back through the calculation pipeline.
 READ_TIMEOUT = 5
 
@@ -86,13 +105,13 @@ def _domain(multi: sy.MultiSeries, i: int) -> int:
 def _read_domains(client: sy.Synnax, calc: sy.Channel, count: int) -> sy.MultiSeries:
     """Reads a calculated channel with its index, checks that both hold count series
     with the same alignments, and returns the calculated series."""
-    res = client.read(sy.TimeRange.MAX, [calc.key, calc.index])
+    res = client.read(sy.TimeRange.MAX, [calc.key])
     calc_multi = res[calc.key]
-    idx_multi = res[calc.index]
     assert len(calc_multi.series) == count
-    assert len(idx_multi.series) == count
-    for calc_ser, idx_ser in zip(calc_multi.series, idx_multi.series, strict=True):
-        assert calc_ser.alignment == idx_ser.alignment
+    for calc_ser, idx_ser in zip(
+        calc_multi.series, _stamps(res, _clock(client, calc), calc_multi), strict=True
+    ):
+        assert len(calc_ser) == len(idx_ser)
     return calc_multi
 
 
@@ -106,10 +125,10 @@ def _write_one_to_five(
         1 * sy.TimeSpan.SECOND,
         {idx.key: idx_data, sensor.key: [1.0, 2.0, 3.0, 4.0, 5.0]},
     )
-    res = client.read(tr=sy.TimeRange.MAX, channels=[calc.key, calc.index])
+    res = client.read(tr=sy.TimeRange.MAX, channels=[calc.key])
     assert calc.key in res.channels
-    assert calc.index in res.channels
-    ts_ser = res[calc.index]
+    assert _clock(client, calc) in res.channels
+    ts_ser = res[_clock(client, calc)]
     assert len(ts_ser) == 5
     assert np.array_equal(ts_ser, np.array(idx_data, dtype=np.int64))
     return res[calc.key]
@@ -155,11 +174,9 @@ def _create_and_read_conditional(
         5 * sy.TimeSpan.SECOND,
         {timestamp_channel.key: idx_data, src_channel.key: [10.0, 20.0, 30.0]},
     )
-    res = client.read(
-        tr=sy.TimeRange.MAX, channels=[calc_channel.key, calc_channel.index]
-    )
+    res = client.read(tr=sy.TimeRange.MAX, channels=[calc_channel.key])
     assert len(res.channels) == 2
-    ts_ser = res[calc_channel.index]
+    ts_ser = res[_clock(client, calc_channel)]
     data_ser = res[calc_channel.key]
     assert len(ts_ser) == 3
     assert ts_ser.alignment == data_ser.alignment
@@ -294,11 +311,10 @@ class TestCalculatedChannelIteration:
             tr=sy.TimeRange.MAX,
             channels=[
                 calc_channel.key,
-                calc_channel.index,
             ],
         )
         assert len(res.channels) == 2
-        ts_ser = res[calc_channel.index]
+        ts_ser = res[_clock(client, calc_channel)]
         data_ser = res[calc_channel.key]
         assert len(ts_ser) == 3
         assert ts_ser.alignment == data_ser.alignment
@@ -318,10 +334,10 @@ class TestCalculatedChannelIteration:
         )
         res = client.read(
             tr=sy.TimeRange.MAX,
-            channels=[calc_channel.key, calc_channel.index],
+            channels=[calc_channel.key],
         )
         assert len(res.channels) == 4
-        ts_ser = res[calc_channel.index]
+        ts_ser = res[_clock(client, calc_channel)]
         data_ser = res[calc_channel.key]
         assert len(ts_ser) == 6
         assert ts_ser.alignment == data_ser.alignment
@@ -341,11 +357,11 @@ class TestCalculatedChannelIteration:
         )
         res = client.read(
             tr=sy.TimeRange.MAX,
-            channels=[calc_channel.key, calc_channel.index],
+            channels=[calc_channel.key],
         )
         assert len(res.channels) == 6
         data_ser = res[calc_channel.key]
-        ts_ser = res[calc_channel.index]
+        ts_ser = res[_clock(client, calc_channel)]
         assert len(ts_ser) == 8
         assert ts_ser.alignment == data_ser.alignment
         assert np.array_equal(
@@ -372,7 +388,6 @@ class TestCalculatedChannelIteration:
                 tr=sy.TimeRange.MAX,
                 channels=[
                     calc_channel.key,
-                    calc_channel.index,
                 ],
             )
 
@@ -529,7 +544,6 @@ class TestCalculatedChannelIteration:
                 sensor_1.key,
                 sensor_2.key,
                 calc_mixed_nested.key,
-                calc_mixed_nested.index,
             ],
         )
 
@@ -1107,13 +1121,15 @@ class TestCalculationsAcrossDomains:
         # Read both concrete and calculated channels together
         res = client.read(
             sy.TimeRange.MAX,
-            [sensor_1.key, sensor_2.key, calc_nested.key, calc_nested.index],
+            [sensor_1.key, sensor_2.key, calc_nested.key],
         )
 
         s1_multi = res[sensor_1.key]
         s2_multi = res[sensor_2.key]
         calc_multi = res[calc_nested.key]
-        idx_multi = res[calc_nested.index]
+        idx_multi = sy.MultiSeries(
+            _stamps(res, _clock(client, calc_nested), calc_multi)
+        )
 
         # All should have 2 series (one per domain)
         assert len(s1_multi.series) == 2
@@ -1215,9 +1231,9 @@ class TestCalculationsAcrossDomains:
                 }
             )
 
-        res = client.read(sy.TimeRange.MAX, [calc.key, calc.index])
+        res = client.read(sy.TimeRange.MAX, [calc.key])
         calc_multi = res[calc.key]
-        idx_multi = res[calc.index]
+        idx_multi = sy.MultiSeries(_stamps(res, _clock(client, calc), calc_multi))
 
         # Should have 3 series (one per domain)
         assert len(calc_multi.series) == 3
@@ -1292,9 +1308,9 @@ class TestCalculationsAcrossDomains:
                 }
             )
 
-        res = client.read(sy.TimeRange.MAX, [calc.key, calc.index])
+        res = client.read(sy.TimeRange.MAX, [calc.key])
         calc_multi = res[calc.key]
-        idx_multi = res[calc.index]
+        idx_multi = sy.MultiSeries(_stamps(res, _clock(client, calc), calc_multi))
 
         # Should have 2 series despite the large gap
         assert len(calc_multi.series) == 2
@@ -1467,9 +1483,9 @@ class TestCalculationsAcrossDomains:
                 }
             )
 
-        res = client.read(sy.TimeRange.MAX, [calc.key, calc.index])
+        res = client.read(sy.TimeRange.MAX, [calc.key])
         calc_multi = res[calc.key]
-        idx_multi = res[calc.index]
+        idx_multi = sy.MultiSeries(_stamps(res, _clock(client, calc), calc_multi))
 
         # Should have 3 series
         assert len(calc_multi.series) == 3
@@ -1553,9 +1569,9 @@ class TestCalculationsAcrossDomains:
                 }
             )
 
-        res = client.read(sy.TimeRange.MAX, [calc.key, calc.index])
+        res = client.read(sy.TimeRange.MAX, [calc.key])
         calc_multi = res[calc.key]
-        idx_multi = res[calc.index]
+        idx_multi = sy.MultiSeries(_stamps(res, _clock(client, calc), calc_multi))
 
         assert len(calc_multi.series) == 2
         assert len(idx_multi.series) == 2
@@ -1652,7 +1668,7 @@ class TestStatOperationsAlignment:
         )
         res = client.read(
             tr=sy.TimeRange.MAX,
-            channels=[calc.key, calc.index],
+            channels=[calc.key],
         )
         assert len(res[calc.key]) == 2
 
@@ -1688,7 +1704,7 @@ class TestStatOperationsAlignment:
         )
         res = client.read(
             tr=sy.TimeRange.MAX,
-            channels=[calc.key, calc.index],
+            channels=[calc.key],
         )
         assert len(res[calc.key]) == 2
 

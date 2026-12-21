@@ -33,7 +33,9 @@ var validateCommand = validate.NewInclusiveBoundsChecker(
 // first invalid request. It sets the clock of each written series to the index of its
 // channel, or zero for a channel with no index. On the pointer log, it also takes a
 // series of the index of a stored data channel of the writer when the config's Clocks
-// hold that index.
+// hold that index. In a calculation session, it keeps the clock of each series that
+// the calculator sets, and takes a time series under the key of its clock, which goes
+// to the relay only.
 type validator struct {
 	confluence.LinearTransform[Request, Request]
 	// channels maps each channel key the writer was opened with to its metadata.
@@ -43,17 +45,21 @@ type validator struct {
 	clocks set.Set[channel.Key]
 	// denied holds the other indexes of its stored channels outside channels.
 	denied set.Set[channel.Key]
+	// calculated is true in a calculation session: a writer opened with Aligned.
+	calculated bool
 }
 
 func newValidator(
 	channels map[channel.Key]channel.Channel,
 	clocks channel.Keys,
 	pointerLogEnabled bool,
+	calculated bool,
 ) *validator {
 	v := &validator{
-		channels: channels,
-		clocks:   set.New[channel.Key](),
-		denied:   set.New[channel.Key](),
+		channels:   channels,
+		clocks:     set.New[channel.Key](),
+		denied:     set.New[channel.Key](),
+		calculated: calculated,
 	}
 	if pointerLogEnabled {
 		for _, ch := range channels {
@@ -100,23 +106,26 @@ func (v *validator) validate(req Request) error {
 		var (
 			dataType telem.DataType
 			clock    channel.Key
+			s        = req.Frame.RawSeriesAt(rawI)
 		)
 		if ch, ok := v.channels[k]; ok {
 			dataType, clock = ch.DataType, ch.Index()
-		} else if v.clocks.Contains(k) {
+		} else if v.clocks.Contains(k) ||
+			(v.calculated && channel.Key(s.Clock) == k) {
 			dataType, clock = telem.TimestampT, k
 		} else {
 			return v.unopenedError(k)
 		}
-		s := req.Frame.RawSeriesAt(rawI)
 		if err := s.Validate(); err != nil {
 			return distchannel.Error{Key: k, Err: err}
 		}
 		if err := validateSeriesDataType(k, dataType, s); err != nil {
 			return err
 		}
-		s.Clock = uint32(clock)
-		req.Frame.SetRawSeriesAt(rawI, s)
+		if !v.calculated {
+			s.Clock = uint32(clock)
+			req.Frame.SetRawSeriesAt(rawI, s)
+		}
 	}
 	return nil
 }
