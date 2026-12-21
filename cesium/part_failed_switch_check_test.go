@@ -583,12 +583,19 @@ func (r *partFailRun) cut(ctx context.Context, first, last int) {
 	})
 }
 
-// drop deletes the channel partFailGone.
+// drop deletes the channel partFailGone, and waits until Run removes its files. The
+// removal starts once a later entry of the log covers the Drop, and it ends with a sync
+// of the root, which the fault of a switch also fails. A commit after the Delete
+// covers the Drop, so that the removal ends before the next switch.
 func (r *partFailRun) drop(ctx context.Context) {
 	GinkgoHelper()
 	r.op(ctx, partFailOp{
 		do: func() {
 			Expect(r.db.Delete([]cesium.ChannelKey{partFailGone})).To(Succeed())
+			r.nudge(ctx)
+			Expect(r.db.WaitRemoved(
+				ctx, []cesium.ChannelKey{partFailGone},
+			)).To(Succeed())
 		},
 		change: func(s *partFailState) { s.gone, s.missing = nil, true },
 	})
