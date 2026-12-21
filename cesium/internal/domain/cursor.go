@@ -15,8 +15,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// Ranges moves over the committed ranges of one channel in time order. The pointer log
-// layout implements it, and a Cursor holds it and is the only caller of SetBounds.
+// Ranges moves over the committed ranges of one channel in time order. A Cursor holds
+// it and is the only caller of SetBounds.
 type Ranges interface {
 	// SetBounds sets the bounds of the cursor and invalidates it.
 	SetBounds(bounds telem.TimeRange)
@@ -99,11 +99,10 @@ type Source interface {
 	OpenCursor(cfg IteratorConfig) Cursor
 }
 
-// Cursor is the cursor of one channel on either layout: an Iterator of the old layout,
-// held by value so that a cursor of a read stays off the heap, or the Ranges of another
-// layout. A Cursor is not safe to copy once it is in use.
+// Cursor is the cursor of one channel over its Ranges. A Cursor is not safe to copy
+// once
+// it is in use.
 type Cursor struct {
-	it     Iterator
 	ranges Ranges
 	// bounds are the bounds of ranges, from which SeekFirst and SeekLast seek.
 	bounds telem.TimeRange
@@ -115,220 +114,80 @@ func NewCursor(r Ranges, bounds telem.TimeRange) Cursor {
 	return Cursor{ranges: r, bounds: bounds}
 }
 
-var (
-	_ Ranges      = (*Iterator)(nil)
-	_ RangeReader = (*reader)(nil)
-	_ Source      = (*DB)(nil)
-)
-
-// OpenCursor implements Source.
-func (db *DB) OpenCursor(cfg IteratorConfig) Cursor {
-	db.resourceCount.Add(1)
-	c := Cursor{it: Iterator{db: db, idx: db.idx}}
-	c.it.SetBounds(cfg.Bounds)
-	return c
-}
-
 // SetBounds sets the bounds of the cursor and invalidates it.
 func (c *Cursor) SetBounds(bounds telem.TimeRange) {
-	if c.ranges == nil {
-		c.it.SetBounds(bounds)
-		return
-	}
 	c.bounds = bounds
 	c.ranges.SetBounds(bounds)
 }
 
 // SeekFirst moves to the first range in the bounds.
 func (c *Cursor) SeekFirst(ctx context.Context) bool {
-	if c.ranges == nil {
-		return c.it.SeekFirst(ctx)
-	}
 	return c.ranges.SeekGE(ctx, c.bounds.Start)
 }
 
 // SeekLast moves to the last range in the bounds.
 func (c *Cursor) SeekLast(ctx context.Context) bool {
-	if c.ranges == nil {
-		return c.it.SeekLE(ctx, c.it.Bounds.End-1)
-	}
 	return c.ranges.SeekLE(ctx, c.bounds.End-1)
 }
 
 // SeekLE moves to the range that holds stamp, or else to the last range before it.
 func (c *Cursor) SeekLE(ctx context.Context, stamp telem.TimeStamp) bool {
-	if c.ranges == nil {
-		return c.it.SeekLE(ctx, stamp)
-	}
 	return c.ranges.SeekLE(ctx, stamp)
 }
 
 // SeekGE moves to the range that holds stamp, or else to the first range after it.
 func (c *Cursor) SeekGE(ctx context.Context, stamp telem.TimeStamp) bool {
-	if c.ranges == nil {
-		return c.it.SeekGE(ctx, stamp)
-	}
 	return c.ranges.SeekGE(ctx, stamp)
 }
 
 // Next moves to the next range.
-func (c *Cursor) Next() bool {
-	if c.ranges == nil {
-		return c.it.Next()
-	}
-	return c.ranges.Next()
-}
+func (c *Cursor) Next() bool { return c.ranges.Next() }
 
 // Prev moves to the previous range.
-func (c *Cursor) Prev() bool {
-	if c.ranges == nil {
-		return c.it.Prev()
-	}
-	return c.ranges.Prev()
-}
-
-// Reload repeats the last move of the cursor, from where that move started, against the
-// DB as it is now. A move that a delete raced then loads the domain that the DB holds
-// now. Reload returns what the move returns, and false after SetBounds or before the
-// first move. It panics on a cursor of other ranges.
-func (c *Cursor) Reload(ctx context.Context) bool {
-	if c.ranges != nil {
-		panic("domain: Reload of a cursor of other ranges")
-	}
-	return c.it.reload(ctx)
-}
+func (c *Cursor) Prev() bool { return c.ranges.Prev() }
 
 // Valid returns true when the cursor is at a range in its bounds.
-func (c *Cursor) Valid() bool {
-	if c.ranges == nil {
-		return c.it.Valid()
-	}
-	return c.ranges.Valid()
-}
+func (c *Cursor) Valid() bool { return c.ranges.Valid() }
 
 // Current returns true when the cursor is valid and steps in the newest state of its
-// channel. A cursor of the old layout steps in the live index.
-func (c *Cursor) Current() bool {
-	if c.ranges == nil {
-		return c.it.Valid()
-	}
-	return c.ranges.Current()
-}
+// channel.
+func (c *Cursor) Current() bool { return c.ranges.Current() }
 
 // TimeRange returns the time range of the current range.
-func (c *Cursor) TimeRange() telem.TimeRange {
-	if c.ranges == nil {
-		return c.it.TimeRange()
-	}
-	return c.ranges.TimeRange()
-}
+func (c *Cursor) TimeRange() telem.TimeRange { return c.ranges.TimeRange() }
 
 // ReadRange returns the part of the current range that a read takes, so that a read
-// gets each instant once. On the old layout it is all of the domain after a seek, and
-// the part that the cursor did not pass after Next or Prev. On the pointer log layout
-// it is all of the range, as the steps of a cursor stay in one load.
-func (c *Cursor) ReadRange() telem.TimeRange {
-	if c.ranges == nil {
-		return c.it.readRange
-	}
-	return c.ranges.TimeRange()
-}
+// gets each instant once. It is all of the range, as the steps of a cursor stay in one
+// load.
+func (c *Cursor) ReadRange() telem.TimeRange { return c.ranges.TimeRange() }
 
-// First returns the stamp of the first sample of the current range, or the start of the
-// range when its layout does not store that stamp.
-func (c *Cursor) First() telem.TimeStamp {
-	if c.ranges == nil {
-		return c.it.First()
-	}
-	return c.ranges.First()
-}
+// First returns the stamp of the first sample of the current range.
+func (c *Cursor) First() telem.TimeStamp { return c.ranges.First() }
 
 // Alignment returns the alignment of the first sample of the current range.
-func (c *Cursor) Alignment() telem.Alignment {
-	if c.ranges == nil {
-		return c.it.Alignment()
-	}
-	return c.ranges.Alignment()
-}
+func (c *Cursor) Alignment() telem.Alignment { return c.ranges.Alignment() }
 
 // Size returns the bytes of the current range.
-func (c *Cursor) Size() telem.Size {
-	if c.ranges == nil {
-		return c.it.Size()
-	}
-	return c.ranges.Size()
-}
+func (c *Cursor) Size() telem.Size { return c.ranges.Size() }
 
-// Clock returns the key of the clock of the current range, or 0 when its layout names
-// no clock per range.
-func (c *Cursor) Clock() uint32 {
-	if c.ranges == nil {
-		return c.it.Clock()
-	}
-	return c.ranges.Clock()
-}
+// Clock returns the key of the clock of the current range, or 0 when it names none.
+func (c *Cursor) Clock() uint32 { return c.ranges.Clock() }
 
-// Samples returns the count of samples of the current range, or 0 when its layout
-// stores no count.
-func (c *Cursor) Samples() int64 {
-	if c.ranges == nil {
-		return c.it.Samples()
-	}
-	return c.ranges.Samples()
-}
+// Samples returns the count of samples of the current range, or 0 when no count is
+// stored.
+func (c *Cursor) Samples() int64 { return c.ranges.Samples() }
 
-// Location returns the location of the current range, and false when its layout gives
-// its ranges none.
-func (c *Cursor) Location() (Location, bool) {
-	if c.ranges == nil {
-		return c.it.Location()
-	}
-	return c.ranges.Location()
-}
+// Location returns the location of the current range, and false when it has none.
+func (c *Cursor) Location() (Location, bool) { return c.ranges.Location() }
 
 // OpenReader returns a reader of the bytes of the current range, which the caller
 // closes before it closes c.
 func (c *Cursor) OpenReader(ctx context.Context) (RangeReader, error) {
-	if c.ranges == nil {
-		return c.it.OpenReader(ctx)
-	}
 	return c.ranges.OpenReader(ctx)
 }
 
 // Error returns the error that stopped a move, until SetBounds clears it.
-func (c *Cursor) Error() error {
-	if c.ranges == nil {
-		return c.it.Error()
-	}
-	return c.ranges.Error()
-}
+func (c *Cursor) Error() error { return c.ranges.Error() }
 
 // Close closes the cursor.
-func (c *Cursor) Close() error {
-	if c.ranges == nil {
-		return c.it.Close()
-	}
-	return c.ranges.Close()
-}
-
-// Error implements Ranges. A move on the old layout does no I/O.
-func (*Iterator) Error() error { return nil }
-
-// First implements Ranges. The layout stores no stamp of the first sample.
-func (i *Iterator) First() telem.TimeStamp { return i.TimeRange().Start }
-
-// Alignment implements Ranges. On the old layout, the position of a domain in the index
-// is its alignment number.
-func (i *Iterator) Alignment() telem.Alignment {
-	return telem.NewAlignment(uint32(i.position), 0)
-}
-
-// Location implements Ranges. A garbage collection of the old layout moves committed
-// bytes, so its ranges have no location.
-func (*Iterator) Location() (Location, bool) { return Location{}, false }
-
-// Clock implements Ranges. The layout names no clock per range.
-func (*Iterator) Clock() uint32 { return 0 }
-
-// Samples implements Ranges. The layout stores no count of samples.
-func (*Iterator) Samples() int64 { return 0 }
+func (c *Cursor) Close() error { return c.ranges.Close() }

@@ -26,8 +26,8 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/claim"
-	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
+	"github.com/synnaxlabs/cesium/internal/state"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
@@ -3453,7 +3453,7 @@ var _ = Describe("Writer Behavior", func() {
 								Start:    12 * telem.SecondTS,
 							})).Error().To(And(
 								MatchError(validate.ErrValidation),
-								MatchError(domain.ErrWriteConflict),
+								MatchError(state.ErrWriteConflict),
 							))
 						},
 					)
@@ -3477,7 +3477,7 @@ var _ = Describe("Writer Behavior", func() {
 							)).To(Succeed())
 							overlap := And(
 								MatchError(validate.ErrValidation),
-								MatchError(domain.ErrWriteConflict),
+								MatchError(state.ErrWriteConflict),
 							)
 							Expect(w.Commit(ctx, nil)).Error().To(overlap)
 							Expect(w.Close(ctx)).To(overlap)
@@ -3816,7 +3816,7 @@ var _ = Describe("Writer Behavior", func() {
 							),
 						)).Error().To(And(
 							MatchError(validate.ErrValidation),
-							MatchError(domain.ErrWriteConflict),
+							MatchError(state.ErrWriteConflict),
 						))
 						Expect(live.Close(ctx)).To(Succeed())
 						Expect(live2.Close(ctx)).To(Succeed())
@@ -4024,7 +4024,7 @@ var _ = Describe("Writer Behavior", func() {
 						mustWrite(ctx, live, frame(11))
 						overlap := And(
 							MatchError(validate.ErrValidation),
-							MatchError(domain.ErrWriteConflict),
+							MatchError(state.ErrWriteConflict),
 						)
 						Expect(live.Commit(ctx, nil)).Error().To(overlap)
 						Expect(live.Close(ctx)).To(overlap)

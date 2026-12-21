@@ -22,9 +22,9 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
-	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
@@ -818,7 +818,7 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 					// The commit at 30 gives key 2 stored data from just after 20, so a
 					// writer at 25 starts inside it.
 					Expect(errs[i]).To(SatisfyAll(
-						MatchError(domain.ErrWriteConflict),
+						MatchError(state.ErrWriteConflict),
 						MatchError(ContainSubstring("inside its stored data")),
 					))
 				}
@@ -863,7 +863,7 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 		)
 		Expect(errs).To(HaveLen(1))
 		Expect(errs[0]).To(SatisfyAll(
-			MatchError(domain.ErrWriteConflict),
+			MatchError(state.ErrWriteConflict),
 			MatchError(ContainSubstring("key 2 holds the sample at alignment")),
 		))
 		Expect(counted(logs, riseCut)()).To(Equal(1))
@@ -883,7 +883,7 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 		)
 		Expect(errs).To(HaveLen(1))
 		Expect(errs[0]).To(SatisfyAll(
-			MatchError(domain.ErrWriteConflict),
+			MatchError(state.ErrWriteConflict),
 			MatchError(ContainSubstring("key 2 holds the sample at alignment")),
 		))
 		Expect(counted(logs, riseCut)()).To(Equal(1))

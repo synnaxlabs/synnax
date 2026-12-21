@@ -40,9 +40,7 @@ const scanBufferSize = 64 * telem.Kilobyte
 // pointer at the time the table was built, used to invalidate the cache when a
 // subsequent write appends more data and extends the pointer's End.
 type offsetTable struct {
-	end telem.TimeStamp
-	// deletes is the count of deletes of the DB at which the DB held the domain.
-	deletes     uint64
+	end         telem.TimeStamp
 	offsets     []uint32
 	sampleCount int64
 	// size is the bytes of the range that the table covers.
@@ -54,23 +52,12 @@ func (t *offsetTable) byteOffsetAt(sampleIdx int64) telem.Size {
 }
 
 // offsetCache memoizes per-domain offset tables for variable-length channels. Tables
-// are keyed by the Start timestamp of the domain pointer they describe, and a hit also
-// matches the count of deletes of the DB at which the domain was in the DB. A delete
-// and a later write can put a domain with the same Start and End in place of one that a
-// reader still reads, so the Start alone does not name the bytes of a domain.
+// are keyed by the Start timestamp of the domain pointer they describe.
 type offsetCache struct {
 	mu     sync.RWMutex
 	tables map[telem.TimeStamp]*offsetTable
 	// located holds the tables of the ranges that have a location.
 	located map[domain.Location]*locatedTable
-}
-
-// deleteCount is the count of deletes of a DB at which a cursor loaded its domain.
-// known is false when a delete changed the count during the load, so no count names the
-// domain.
-type deleteCount struct {
-	n     uint64
-	known bool
 }
 
 // locatedTable is the offset table of the range at one location. Committed bytes never
@@ -107,28 +94,18 @@ func (c *offsetCache) entry(loc domain.Location) *locatedTable {
 	return e
 }
 
-// get returns the table of the domain that the DB held at start when its count of
-// deletes was deletes, and whose end was end.
-func (c *offsetCache) get(
-	start, end telem.TimeStamp,
-	deletes uint64,
-) (*offsetTable, bool) {
+// get returns the table of the domain at start whose end was end.
+func (c *offsetCache) get(start, end telem.TimeStamp) (*offsetTable, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	t, ok := c.tables[start]
-	return t, ok && t.end == end && t.deletes == deletes
+	return t, ok && t.end == end
 }
 
 func (c *offsetCache) set(start telem.TimeStamp, t *offsetTable) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.tables[start] = t
-}
-
-func (c *offsetCache) invalidateAll() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	clear(c.tables)
 }
 
 func buildOffsetTable(
@@ -229,11 +206,7 @@ func logTruncation(
 type offsetResolver struct {
 	// ins is the resolver's instrumentation handle. Used by tableFor's scan
 	// path to surface on-disk truncation warnings; otherwise unused.
-	ins alamos.Instrumentation
-	// data is the DB of the domains, whose count of deletes names the tables that a
-	// writer publishes. It is nil for the ranges of the pointer log layout, which have
-	// a location.
-	data    *domain.DB
+	ins     alamos.Instrumentation
 	density telem.Density
 	cache   *offsetCache // nil for fixed-density channels
 	// rebuilds collapses concurrent rebuilds of the same domain into a single
@@ -241,38 +214,21 @@ type offsetResolver struct {
 	// to finish and share its result rather than each opening their own reader
 	// and walking the same length prefixes. Unused for fixed-density channels.
 	rebuilds singleflight.Group
-	// cuts counts the deletes and truncations of the channel, after which the time
-	// range of a domain can hold other samples.
-	cuts atomic.Uint64
 }
 
-func newOffsetResolver(
-	dt telem.DataType,
-	ins alamos.Instrumentation,
-	data *domain.DB,
-) *offsetResolver {
+func newOffsetResolver(dt telem.DataType, ins alamos.Instrumentation) *offsetResolver {
 	if dt.IsVariable() {
-		return &offsetResolver{ins: ins, data: data, cache: newOffsetCache()}
+		return &offsetResolver{ins: ins, cache: newOffsetCache()}
 	}
-	return &offsetResolver{ins: ins, data: data, density: dt.Density()}
+	return &offsetResolver{ins: ins, density: dt.Density()}
 }
 
-// deletes returns the count of deletes of the DB of the domains, or zero when the
-// resolver has no DB.
-func (r *offsetResolver) deletes() uint64 {
-	if r.data == nil {
-		return 0
-	}
-	return r.data.Deletes()
-}
-
-// byteOffset returns the byte offset of sampleIdx within iter's current domain, which
-// iter loaded at the count of deletes at. If sampleIdx is past the domain's total
-// sample count, returns the end-of-domain byte offset.
+// byteOffset returns the byte offset of sampleIdx within iter's current domain. If
+// sampleIdx is past the domain's total sample count, returns the end-of-domain byte
+// offset.
 func (r *offsetResolver) byteOffset(
 	ctx context.Context,
 	iter *domain.Cursor,
-	at deleteCount,
 	sampleIdx int64,
 ) (telem.Size, error) {
 	if r.cache == nil {
@@ -282,7 +238,7 @@ func (r *offsetResolver) byteOffset(
 		}
 		return r.density.Size(sampleIdx), nil
 	}
-	t, err := r.tableFor(ctx, iter, at)
+	t, err := r.tableFor(ctx, iter)
 	if err != nil {
 		return 0, err
 	}
@@ -295,12 +251,11 @@ func (r *offsetResolver) byteOffset(
 func (r *offsetResolver) domainSampleCount(
 	ctx context.Context,
 	iter *domain.Cursor,
-	at deleteCount,
 ) (int64, error) {
 	if r.cache == nil {
 		return r.density.SampleCount(iter.Size()), nil
 	}
-	t, err := r.tableFor(ctx, iter, at)
+	t, err := r.tableFor(ctx, iter)
 	if err != nil {
 		return 0, err
 	}
@@ -330,22 +285,14 @@ func (r *offsetResolver) count(
 	return t.sampleCount, end == rd.Size(), nil
 }
 
-func (r *offsetResolver) invalidate() {
-	r.cuts.Add(1)
-	if r.cache != nil {
-		r.cache.invalidateAll()
-	}
-}
-
 func (r *offsetResolver) tableFor(
 	ctx context.Context,
 	iter *domain.Cursor,
-	at deleteCount,
 ) (offsetTable, error) {
 	if loc, ok := iter.Location(); ok {
 		return r.tableAt(ctx, iter, loc)
 	}
-	t, err := r.scannedTable(ctx, iter, at)
+	t, err := r.scannedTable(ctx, iter)
 	if err != nil {
 		return offsetTable{}, err
 	}
@@ -358,24 +305,16 @@ func (r *offsetResolver) tableFor(
 func (r *offsetResolver) scannedTable(
 	ctx context.Context,
 	iter *domain.Cursor,
-	at deleteCount,
 ) (offsetTable, error) {
 	tr := iter.TimeRange()
-	if !at.known {
-		t, err := scanTable(ctx, r.ins, iter, tr)
-		if err != nil {
-			return offsetTable{}, err
-		}
-		return *t, nil
-	}
 	// A pointer's Start is immutable; its End advances on commit. Match End
 	// exactly: a stale-behind cache (cached.end < tr.End) misses tail samples,
 	// and a stale-ahead cache (cached.end > tr.End, published by a concurrent
 	// commit) inflates sampleCount and yields offsets past iter.Size().
-	if cached, ok := r.cache.get(tr.Start, tr.End, at.n); ok {
+	if cached, ok := r.cache.get(tr.Start, tr.End); ok {
 		return *cached, nil
 	}
-	// Concurrent callers missing on the same (Start, End, count) collapse into one scan
+	// Concurrent callers missing on the same (Start, End) collapse into one scan
 	// via singleflight; the leader rebuilds and the waiters share its result. End is
 	// part of the key because the leader's closure runs against the leader's iter,
 	// which carries a frozen (Start, End, size) snapshot of the pointer at reload time.
@@ -384,19 +323,17 @@ func (r *offsetResolver) scannedTable(
 	// missing tail samples would silently fall through to the iter.Size() /
 	// zero-sampleCount fallback paths and lose data.
 	flight := strconv.FormatInt(int64(tr.Start), 10) + ":" +
-		strconv.FormatInt(int64(tr.End), 10) + ":" +
-		strconv.FormatUint(at.n, 10)
+		strconv.FormatInt(int64(tr.End), 10)
 	result, err, _ := r.rebuilds.Do(flight, func() (any, error) {
 		// Re-check the cache: the leader of a prior call may have populated it
 		// while this goroutine was waiting on the singleflight entry.
-		if cached, ok := r.cache.get(tr.Start, tr.End, at.n); ok {
+		if cached, ok := r.cache.get(tr.Start, tr.End); ok {
 			return cached, nil
 		}
 		t, err := scanTable(ctx, r.ins, iter, tr)
 		if err != nil {
 			return nil, err
 		}
-		t.deletes = at.n
 		r.cache.set(tr.Start, t)
 		return t, nil
 	})
@@ -486,143 +423,4 @@ func (e *locatedTable) grow(
 	grown.size, grown.sampleCount = size, int64(len(grown.offsets))
 	e.t.Store(grown)
 	return grown, nil
-}
-
-// newTracker returns an offsetTracker bound to this resolver. Fixed-density trackers
-// carry the resolver's density and use it to convert per-write byte counts to sample
-// counts; cache-backed trackers also track per-sample offsets within the current domain
-// so they can publish them to the cache on commit.
-func (r *offsetResolver) newTracker() *offsetTracker {
-	t := &offsetTracker{resolver: r}
-	if r.cache == nil {
-		t.density = r.density
-	}
-	return t
-}
-
-// offsetTracker tracks per-domain offset state for a unary writer chain. The tracker is
-// owned by the sharedWriter, so all Writers of one claim observe the same tracker
-// state. Fixed-density and variable-length channels share the cumulative-count behavior
-// at the alignment math site by deriving it from the underlying domain.Writer for
-// fixed-density and from the tracker's running counter for variable-length, both of
-// which advance monotonically across writers. Variable-length channels additionally
-// track per-domain byte offsets so they can publish them to the offset cache on commit.
-type offsetTracker struct {
-	// resolver is the offsetResolver this tracker was created from. Used by publish to
-	// install committed offsets into the resolver's cache.
-	resolver *offsetResolver
-	// density is the sample density of the channel for fixed-density trackers; zero
-	// for variable-length trackers.
-	density telem.Density
-	// currentStart is the start timestamp of the domain currently being tracked. Set
-	// when the first domain starts, then updated to commitEnd on rollover so subsequent
-	// publishes target the new domain. Unused for fixed-density.
-	currentStart telem.TimeStamp
-	// domainBytes is the byte count written to the current domain. Used as the base
-	// offset for the next write so per-sample offsets are relative to the start of the
-	// current domain. Unused for fixed-density.
-	domainBytes int64
-	// domainOffsets is the running list of per-sample byte offsets within the current
-	// domain for variable-length trackers; nil for fixed-density.
-	domainOffsets []uint32
-	// sessionSamples is the cumulative sample count for variable-length trackers across
-	// every domain in the shared resource's lifetime. Used for alignment math and the
-	// end-timestamp lookup at commit time. The writers of a claim share it through
-	// sharedWriter. Unused for fixed-density (count derives from dw.Len() instead).
-	sessionSamples int64
-}
-
-// count returns the cumulative sample count visible to the current writer. For
-// fixed-density trackers it derives from dw.Len(); for variable-length trackers it
-// returns the tracker's running session count. The writers of a claim share both the
-// underlying domain.Writer and the offsetTracker, so the count carries across them.
-func (t *offsetTracker) count(dw *domain.Writer) int64 {
-	if t.density != 0 {
-		return t.density.SampleCount(telem.Size(dw.Len()))
-	}
-	return t.sessionSamples
-}
-
-// record advances the tracker to reflect a Write of data starting at baseByteOffset
-// within the current domain. No-op for fixed-density trackers (they derive their
-// state from the domain.Writer). For variable-length trackers, it walks length
-// prefixes and appends per-sample offsets, advances domainBytes, and increments
-// sessionSamples.
-func (t *offsetTracker) record(data []byte, baseByteOffset uint32) {
-	if t.density != 0 {
-		return
-	}
-	t.domainBytes += int64(len(data))
-	offset := 0
-	for offset+4 <= len(data) {
-		t.domainOffsets = append(t.domainOffsets, baseByteOffset+uint32(offset))
-		length := int(telem.ByteOrder.Uint32(data[offset:]))
-		offset += 4 + length
-		t.sessionSamples++
-	}
-}
-
-// publish snaps the per-domain offsets of the first k samples of the session into the
-// resolver's cache under currentStart and the DB's count of deletes, gated on the
-// just-committed domain's end timestamp. It is a no-op for fixed-density trackers and
-// when no committed sample is in the current domain. The published offsets are cloned
-// so subsequent appends to the tracker cannot mutate the cache entry.
-func (t *offsetTracker) publish(end telem.TimeStamp, k int64) {
-	if t.density != 0 || t.resolver.cache == nil {
-		return
-	}
-	offsets := t.domainOffsets[:t.inDomain(k)]
-	if len(offsets) == 0 {
-		return
-	}
-	t.resolver.cache.set(t.currentStart, &offsetTable{
-		end:         end,
-		deletes:     t.resolver.deletes(),
-		offsets:     slices.Clone(offsets),
-		sampleCount: int64(len(offsets)),
-	})
-}
-
-// inDomain returns the count of the first k samples of the session that are in the
-// current domain of a variable-length tracker.
-func (t *offsetTracker) inDomain(k int64) int64 {
-	return k - (t.sessionSamples - int64(len(t.domainOffsets)))
-}
-
-// size returns the byte count of the first k samples of the session of dw, counted as
-// domain.Writer.Len counts.
-func (t *offsetTracker) size(dw *domain.Writer, k int64) int64 {
-	if t.density != 0 {
-		return int64(t.density.Size(k))
-	}
-	if k >= t.sessionSamples {
-		return dw.Len()
-	}
-	return dw.Len() - t.domainBytes + int64(t.domainOffsets[t.inDomain(k)])
-}
-
-// reset clears the tracker for a new session of samples.
-func (t *offsetTracker) reset() {
-	t.domainBytes = 0
-	t.domainOffsets = nil
-	t.sessionSamples = 0
-}
-
-// rollover is the OnRollover hook the tracker installs on its underlying domain.Writer.
-// It publishes the offsets of the samples in the first size bytes of the finished
-// domain, and moves the offsets of the samples past them to the new domain, which
-// starts at commitEnd. Cumulative session state (sessionSamples) is preserved.
-func (t *offsetTracker) rollover(commitEnd telem.TimeStamp, size int64) {
-	if t.density != 0 {
-		return
-	}
-	n, _ := slices.BinarySearch(t.domainOffsets, uint32(size))
-	t.publish(commitEnd, t.sessionSamples-int64(len(t.domainOffsets)-n))
-	carried := t.domainOffsets[n:]
-	for i := range carried {
-		carried[i] -= uint32(size)
-	}
-	t.currentStart = commitEnd
-	t.domainBytes -= size
-	t.domainOffsets = carried
 }

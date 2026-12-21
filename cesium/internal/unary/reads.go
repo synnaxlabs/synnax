@@ -28,7 +28,7 @@ type Reads struct {
 
 // NewReads returns the Reads of ch.
 func NewReads(ins alamos.Instrumentation, ch channel.Channel) *Reads {
-	return &Reads{ins: ins, ch: ch, resolver: newOffsetResolver(ch.DataType, ins, nil)}
+	return &Reads{ins: ins, ch: ch, resolver: newOffsetResolver(ch.DataType, ins)}
 }
 
 // CheckIteratorConfig returns the error that OpenIterator returns for cfgs, or nil

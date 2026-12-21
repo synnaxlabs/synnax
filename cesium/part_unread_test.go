@@ -22,7 +22,6 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
-	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/testutil"
@@ -373,7 +372,7 @@ var _ = Describe("Forgotten segments", func() {
 			Expect(r.read(ctx)).To(Equal(left))
 			Expect(r.size()).To(Equal(size))
 			for _, second := range []int64{20, 24} {
-				Expect(r.write(ctx, second)).To(MatchError(domain.ErrWriteConflict))
+				Expect(r.write(ctx, second)).To(MatchError(state.ErrWriteConflict))
 			}
 			Expect(r.write(ctx, 21, 22, 23)).To(Succeed())
 			Expect(r.read(ctx)).To(Equal([]int64{10, 11, 12, 20, 21, 22, 23, 24}))
@@ -387,7 +386,7 @@ var _ = Describe("Forgotten segments", func() {
 			Expect(r.delete(ctx, 11, 12)).To(Succeed())
 			between(ctx)
 			for _, second := range []int64{10, 12} {
-				Expect(r.write(ctx, second)).To(MatchError(domain.ErrWriteConflict))
+				Expect(r.write(ctx, second)).To(MatchError(state.ErrWriteConflict))
 			}
 			Expect(r.write(ctx, 11)).To(Succeed())
 			Expect(r.read(ctx)).To(Equal([]int64{10, 11, 12}))

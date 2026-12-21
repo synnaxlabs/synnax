@@ -337,72 +337,6 @@ func appendSegments(
 	}
 }
 
-// Coverage walks the run of continuous domains that holds tr.Start. When the run
-// reaches tr.End, Coverage stops there. It returns the end of the domain that reaches
-// tr.End and a count of zero, and it does not read the index from disk. Otherwise, it
-// returns the end of the run and the number of samples in the run at or after tr.Start.
-// It returns zero values when no domain holds tr.Start.
-func (i *Domain) Coverage(
-	ctx context.Context,
-	tr telem.TimeRange,
-) (end telem.TimeStamp, count int64, err error) {
-	iter := i.DB.OpenCursor(domain.IterRange(tr.Start.SpanRange(telem.TimeSpanMax)))
-	defer func() {
-		if err = errors.Combine(err, iter.Close()); err != nil {
-			end, count = 0, 0
-		}
-	}()
-	if !iter.SeekFirst(ctx) || !iter.TimeRange().ContainsStamp(tr.Start) {
-		return 0, 0, nil
-	}
-	first := iter.TimeRange().Start
-	for {
-		if end = iter.TimeRange().End; tr.End <= end {
-			return end, 0, nil
-		}
-		count += sampleCount(iter.Size())
-		if !iter.Next() || iter.TimeRange().Start != end {
-			break
-		}
-	}
-	if tr.Start > first && iter.SeekFirst(ctx) {
-		var pos int64
-		if pos, err = i.position(ctx, &iter, tr.Start); err != nil {
-			return 0, 0, err
-		}
-		count -= pos
-	}
-	return end, count, nil
-}
-
-// NextStart returns the start of the first domain after ref that does not continue the
-// domains that hold ref, or telem.TimeStampMax when there is none.
-func (i *Domain) NextStart(
-	ctx context.Context,
-	ref telem.TimeStamp,
-) (start telem.TimeStamp, err error) {
-	iter := i.DB.OpenCursor(domain.IterRange(ref.SpanRange(telem.TimeSpanMax)))
-	defer func() {
-		if err = errors.Combine(err, iter.Close()); err != nil {
-			start = 0
-		}
-	}()
-	if !iter.SeekFirst(ctx) {
-		return telem.TimeStampMax, nil
-	}
-	if !iter.TimeRange().ContainsStamp(ref) {
-		return iter.TimeRange().Start, nil
-	}
-	// A domain that grew since the last move comes back with a read from its old end,
-	// which continues it.
-	for end := iter.TimeRange().End; iter.Next(); end = iter.TimeRange().End {
-		if start = iter.ReadRange().Start; start != end {
-			return start, nil
-		}
-	}
-	return telem.TimeStampMax, nil
-}
-
 // position returns the position in the current domain of iter of the first sample at or
 // after ts.
 func (i *Domain) position(
@@ -417,107 +351,6 @@ func (i *Domain) position(
 	defer func() { err = errors.Combine(err, r.Close()) }()
 	approx, err := i.search(ts, r)
 	return approx.Upper, err
-}
-
-// FirstStamp returns the first timestamp at or after ts in the run of continuous
-// domains that holds ts. It returns false when there is none.
-func (i *Domain) FirstStamp(
-	ctx context.Context,
-	ts telem.TimeStamp,
-) (stamp telem.TimeStamp, ok bool, err error) {
-	iter := i.DB.OpenCursor(domain.IterRange(ts.SpanRange(telem.TimeSpanMax)))
-	defer func() { err = errors.Combine(err, iter.Close()) }()
-	if !iter.SeekFirst(ctx) || !iter.TimeRange().ContainsStamp(ts) {
-		return 0, false, nil
-	}
-	pos, err := i.position(ctx, &iter, ts)
-	if err != nil {
-		return 0, false, err
-	}
-	if pos == sampleCount(iter.Size()) {
-		end := iter.TimeRange().End
-		if !iter.Next() || iter.TimeRange().Start != end {
-			return 0, false, nil
-		}
-		pos = 0
-	}
-	stamp, err = readPosition(ctx, &iter, pos)
-	return stamp, err == nil, err
-}
-
-// StampBefore returns the timestamp of the first of the last n samples before end, n
-// being at least 1. It returns false when the run of continuous domains that reaches
-// end holds fewer than n samples before it. It also returns false when end is none of
-// the ends that a domain of samples on this index can have: a timestamp, 1 ns after a
-// timestamp, or the end of a domain of the index.
-func (i *Domain) StampBefore(
-	ctx context.Context,
-	end telem.TimeStamp,
-	n int64,
-) (stamp telem.TimeStamp, ok bool, err error) {
-	iter := i.DB.OpenCursor(domain.IterRange(telem.TimeRangeMax))
-	defer func() { err = errors.Combine(err, iter.Close()) }()
-	if !iter.SeekLE(ctx, end-1) || iter.TimeRange().End < end {
-		return 0, false, nil
-	}
-	count, ok, err := i.countBefore(ctx, &iter, end)
-	if err != nil || !ok {
-		return 0, false, err
-	}
-	for count < n {
-		n -= count
-		start := iter.TimeRange().Start
-		if !iter.Prev() || iter.TimeRange().End != start {
-			return 0, false, nil
-		}
-		count = sampleCount(iter.Size())
-	}
-	stamp, err = readPosition(ctx, &iter, count-n)
-	return stamp, err == nil, err
-}
-
-// countBefore returns the number of samples before end in the current domain of iter,
-// and false when end is neither a timestamp of the domain, nor 1 ns after one, nor the
-// end of the domain.
-func (i *Domain) countBefore(
-	ctx context.Context,
-	iter *domain.Cursor,
-	end telem.TimeStamp,
-) (count int64, ok bool, err error) {
-	if iter.TimeRange().End == end {
-		return sampleCount(iter.Size()), true, nil
-	}
-	r, err := iter.OpenReader(ctx)
-	if err != nil {
-		return 0, false, err
-	}
-	defer func() { err = errors.Combine(err, r.Close()) }()
-	at, err := i.search(end, r)
-	if err != nil {
-		return 0, false, err
-	}
-	if at.Exact() {
-		return at.Upper, true, nil
-	}
-	last, err := i.search(end-1, r)
-	if err != nil || !last.Exact() {
-		return 0, false, err
-	}
-	return at.Upper, true, nil
-}
-
-// readPosition returns the timestamp at position pos of the current domain of iter.
-func readPosition(
-	ctx context.Context,
-	iter *domain.Cursor,
-	pos int64,
-) (stamp telem.TimeStamp, err error) {
-	r, err := iter.OpenReader(ctx)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { err = errors.Combine(err, r.Close()) }()
-	return newStampReader()(r, byteSize(pos))
 }
 
 // Stamp calculates an approximate ending timestamp for a range given a known distance
@@ -539,22 +372,6 @@ func (i *Domain) Stamp(
 		return TimeStampApproximation{}, err
 	}
 	return approx, nil
-}
-
-// LookupStamp returns the stamp that Stamp returns. Where Stamp returns an error
-// because the index does not stamp the sample, LookupStamp returns false and no error.
-// It returns an error only when it fails to read the index.
-func (i *Domain) LookupStamp(
-	ctx context.Context,
-	ref telem.TimeStamp,
-	offset int64,
-	continuous bool,
-) (TimeStampApproximation, bool, error) {
-	approx, m, err := i.lookupStamp(ctx, ref, offset, continuous)
-	if err != nil || m.reason != missNone {
-		return TimeStampApproximation{}, false, err
-	}
-	return approx, true, nil
 }
 
 func (i *Domain) lookupStamp(

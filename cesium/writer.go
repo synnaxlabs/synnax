@@ -452,15 +452,6 @@ func (w *Writer) EndDomain(
 	return partial, nil
 }
 
-// CommitHeld commits nothing. It returns the error that broke the writer, or
-// ErrWriterClosed after Close.
-func (w *Writer) CommitHeld(context.Context, []ChannelKey) error {
-	w.guard.check()
-	w.lock.Lock()
-	defer w.lock.Unlock()
-	return w.check()
-}
-
 // guardSkip returns skip, called with the goroutine marked in a test build.
 func (w *Writer) guardSkip(skip func(ChannelKey) bool) func(ChannelKey) bool {
 	if !invariants.Enabled || skip == nil {
