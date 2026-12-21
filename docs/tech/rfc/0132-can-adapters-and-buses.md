@@ -368,9 +368,9 @@ Transport union on type {
 }
 ```
 
-Phase 9 ships `frame`, `j1939`, and `fast_packet`. Phase 16 adds `iso_tp`, and the home
-of a poll's request identifier waits for open question 4, before Phase 15. A new variant
-adds to the union and needs no migration.
+Phase 9 ships `frame`, `j1939`, and `fast_packet`. Phase 16 adds `iso_tp`. A request's
+identifier is the transport of its ICD message (decision 15). A new variant adds to the
+union and needs no migration.
 
 | Transport     | Longest payload | The session                                          |
 | ------------- | --------------- | ---------------------------------------------------- |
@@ -431,23 +431,26 @@ and SavvyCAN each have both views.
 
 ### 4.10 Requests and replies
 
-A CAN read entry may carry the existing `bus.Poll` when its message has a request
-identifier, on the ICD transport or on the task as open question 4 settles. The session
-sends the poll's query to that identifier at the poll rate and decodes the reply with
-the ICD. The Core lifts its refusal of a CAN poll for such an entry
-(`core/pkg/service/can/check.go:61`).
+A CAN request is an ICD message with its own identifier that names the messages that
+answer it (RFC 0115 decision 17). A read entry lists the requests it sends, each with a
+rate. The session sends each request at its rate, waits for a message that the request
+names, and decodes it with the ICD. A request message may state the device's reply time;
+with none, the session waits 100 ms. The Core lifts its refusal of a CAN poll for such
+an entry (`core/pkg/service/can/check.go:61`).
 
 - **ISO-TP**: for an `iso_tp` message, the session sends the query in ISO-TP frames,
   sends flow control after the reply's first frame, and joins the consecutive frames. It
   runs in user space, as J1939 does: the kernel `CAN_ISOTP` socket is Linux only.
   isotp-c (MIT) is the reference.
-- **UDS**: a query of `22 F4 0D` reads data identifier `0xF40D`. The session waits
-  through "response pending" replies and names the negative response code of a refusal
-  in the task status. The reply decodes with an ICD that multiplexes on the identifier
-  bytes, as CSS Electronics decodes UDS with a DBC. A write target sends `2E`, the
-  identifier, and the value, and waits for the positive reply.
-- **OBD-II**: a poll of mode `01` and a PID to `0x7DF`, with replies on `0x7E8`. It
-  needs no code beyond ISO-TP. The docs ship an OBD-II ICD as a DBC file to import.
+- **UDS**: a request of `22 F4 0D` reads data identifier `0xF40D`, and names its
+  positive reply and the negative reply. The session waits through "response pending"
+  replies and names the negative response code of a refusal in the task status. The
+  reply decodes with an ICD that multiplexes on the identifier bytes, as CSS Electronics
+  decodes UDS with a DBC. A write target sends `2E`, the identifier, and the value, and
+  waits for the positive reply.
+- **OBD-II**: a request of mode `01` and a PID to `0x7DF`, with replies on `0x7E8`. It
+  needs no code beyond ISO-TP. The docs ship an OBD-II ICD with each request and its
+  reply.
 
 ### 4.11 J1939 as a node
 
@@ -629,6 +632,10 @@ config by the same rule. Phases 19 and 20 add new record types, which need no mi
     description, and a user learns which one a protocol uses.
 14. **J1939 address claim off by default**: a claim can push another ECU off its
     address. A user turns it on per bus.
+15. **A request's identifier lives on the ICD** (2026-12-21): a CAN request is an ICD
+    message with its own identifier, by RFC 0115 decision 17. A request in the task's
+    poll was rejected: it copies the identifier fields of the ICD, and each rig types
+    the same request again. Phase 15 builds on RFC 0115 Phase 35.
 
 ## 7 Open questions
 
@@ -640,17 +647,15 @@ config by the same rule. Phases 19 and 20 add new record types, which need no mi
    LabVIEW, and whether NI Linux Real-Time also shows its CAN ports as SocketCAN
    interfaces. If it does, Phase 13 may only test the SocketCAN backend on a cRIO. Not
    confirmed; settled before Phase 13.
-4. **Where a poll's request identifier lives**: on the `frame` variant of the ICD
-   transport (§4.8), or in the task's poll. Reviewed before Phase 15.
-5. **ISO-TP timing in user space**: whether the session meets a separation time under 1
+4. **ISO-TP timing in user space**: whether the session meets a separation time under 1
    ms. Not confirmed; Phase 16 measures it on the station.
-6. **CANopen identifiers relative to the node ID**: the ICD shape that §4.12 sketches,
+5. **CANopen identifiers relative to the node ID**: the ICD shape that §4.12 sketches,
    and where a task names its nodes. Reviewed before Phase 18.
-7. **The A2L record and the XCP task**: a new record type and a new task model. They
+6. **The A2L record and the XCP task**: a new record type and a new task model. They
    come to you as a finished case before Phase 19.
-8. **An XCP on CAN test peer**: we found no open-source XCP slave on CAN for a PC.
+7. **An XCP on CAN test peer**: we found no open-source XCP slave on CAN for a PC.
    Settled before Phase 20.
-9. **The seed and key library interface**: the calls that vendor libraries export. Not
+8. **The seed and key library interface**: the calls that vendor libraries export. Not
    confirmed; settled before Phase 22.
 
 ## 8 Out of scope

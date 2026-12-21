@@ -36,12 +36,14 @@ place until then.
 
 ## 2 Principles
 
-1. **The ICD says what a message is; the task says how the rig moves it**: The ICD holds
-   a message's layout, how a byte stream splits into messages (framing), how to find it
-   in a shared stream (CAN ID and frame flags, line prefix, JSON match), and what the
-   sender promises (cycle time, min and max). The task holds where the stream is (topic,
-   path, port), the request it sends to get a reply, the poll rate, the send period, and
-   the channels.
+1. **A second unit sorts each fact**: Picture a second unit of the same kind, set up the
+   same way, on another stand (2026-12-21). What stays the same goes in the ICD: a
+   message's layout, how a byte stream splits into messages (framing), how to find it in
+   a shared stream (CAN ID and frame flags, line prefix, JSON match), what the sender
+   promises (cycle time, min and max), and the requests the device answers. What changes
+   with the unit goes on the device: its address, ID, and credentials. What the rig
+   chooses goes in the task: which messages it reads, which requests it sends and how
+   often, the send period, and the channels.
 2. **The ICD holds no value a rig chooses**: Protocol values (the fill for a missing
    field, a constant, a send-time generator) are encoding and live in the ICD. A
    channel, or a constant one site picks, lives on the task.
@@ -95,17 +97,22 @@ A task entry names one ICD and lists messages. Each message lists bindings (`fie
 `type`: the `channel` variant holds these keys, and the `value` variant holds `field`
 and `value`. An unbound field is not read. The ICD key sits on each entry, because one
 entry is one publishing device. The task holds all timing, because the rig chooses it:
-the poll rate of a queried message, and the `period` of a message a bus write task sends
-on a cycle. The form fills `period` from the message's `cycle_time` when a write task
-first binds it. An MQTT write target has no period: it publishes one message for each
-command on any bound channel, with the last value of each other bound channel. Sample i
-of each channel in one frame shares message i. An HTTP write endpoint holds `icd` and
-`message`, and sends requests the same way. A polled serial, TCP, or UDP entry holds its
-`query`, the request the device must receive before it answers, as an HTTP endpoint
-holds its request. A bus read entry also holds an optional `start_request`, the command
-the device must receive once each time the connection opens before it sends, such as a
-subscribe message. The task sends it after each open and each task start, before any
-poll query, in the framing of the ICD (RFC 0131 §3.0).
+the rate of each request, and the `period` of a message a bus write task sends on a
+cycle. The form fills `period` from the message's `cycle_time` when a write task first
+binds it. An MQTT write target has no period: it publishes one message for each command
+on any bound channel, with the last value of each other bound channel. Sample i of each
+channel in one frame shares message i. An HTTP write endpoint holds `icd` and `message`,
+and sends requests the same way.
+
+A request is an ICD message that names the messages that answer it (decision 17). A read
+entry lists the requests it sends, each with an ICD message, a rate, and values for the
+request's open fields, in the shape of a write message. A request message may state the
+device's reply time; with none, the task waits 100 ms. A read entry may also name a
+start request, the message the device must receive once each time the connection opens
+before it sends, such as a subscribe message. The task sends it after each open and each
+task start, before any other request, in the framing of the ICD (RFC 0131 §3.0). Phases
+35 and 36 build this. Until they land, a bus entry holds raw `query` and `start_request`
+bytes, and an HTTP endpoint holds its request.
 
 A write task binds each field to a channel or to a fixed `value` that the task picks,
 such as a unit ID. Two tasks on one ICD can then send different values. A field with no
@@ -238,48 +245,52 @@ Four paths run in parallel. The ICD core and MQTT path (Phases 1 to 5, 10 to 12,
 20, 22, and 33) and the Kafka path (Phases 6 to 9, 13, 14, and 21) come first. The HTTP
 path (Phases 23 to 27) builds the Driver's ICD access and JSON codec. The bus path
 (Phases 28 to 32) reuses them and runs at lower priority. Phase 34 removes the `icds`
-flag after the ICD, MQTT, Kafka, and HTTP phases land.
+flag after the ICD, MQTT, Kafka, and HTTP phases land. Phases 35 and 36 move requests
+onto ICDs (decision 17) before 0.63.0, and RFC 0132 Phase 15 builds CAN requests on
+Phase 35.
 
 Phases 30 and 31 also need #5380 and #5383, which change the status data that the bus
 forms read. Phase 32 shows only the CAN backends whose read and write tasks pass on a
 real adapter (§6.16).
 
-| Phase | Scope                                                        | Touches                                                                                                                                                        | Depends on                                       |
-| ----- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| 1     | Decode placed values in the ICD clients                      | `client/ts/src/icd`, `client/py/synnax/icd`                                                                                                                    | -                                                |
-| 2     | Save ICD edits before the task config                        | `console/src/platform/task`                                                                                                                                    | -                                                |
-| 3     | Edit enum values and defaults in the ICD editor              | `console/src/platform/icd`, `client/ts/src/icd`                                                                                                                | 1                                                |
-| 4     | Rewrite the MQTT read task docs                              | `site/docs/src/pages/reference/hardware/mqtt`                                                                                                                  | 3                                                |
-| 5     | Number clashing read channel names                           | `console/src/platform/task`                                                                                                                                    | -                                                |
-| 6     | Share the ICD read form pieces                               | `console/src/platform/task`, `console/src/feature/mqtt`                                                                                                        | -                                                |
-| 7     | Read Kafka messages through ICDs                             | `core/pkg/service/kafka`, `schemas/synnax/kafka.oracle`                                                                                                        | -                                                |
-| 8     | Move the Kafka read form onto ICDs                           | `console/src/feature/kafka`                                                                                                                                    | 6, 7                                             |
-| 9     | Rename the Kafka device TLS field to secure                  | `schemas/synnax/kafka.oracle`, `core/pkg/service/kafka`, `console/src/feature/kafka`                                                                           | 7                                                |
-| 10    | Pick an existing ICD message for an MQTT topic               | `console/src/feature/mqtt`, `console/src/platform/icd`                                                                                                         | 4                                                |
-| 11    | Infer timestamps and message kinds in MQTT browse            | `x/go/json`, `core/pkg/service/mqtt`                                                                                                                           | -                                                |
-| 12    | Show inferred kinds in the MQTT browse dialog                | `console/src/feature/mqtt`                                                                                                                                     | 10, 11                                           |
-| 13    | Move Add data into the ICD platform                          | `console/src/platform/icd`, `console/src/feature/mqtt`                                                                                                         | 8                                                |
-| 14    | Add data to Kafka read tasks                                 | `console/src/feature/kafka`                                                                                                                                    | 2, 13                                            |
-| 15    | Return ICD check problems as path errors                     | `x/go/validate`, `core/pkg/service/icd`, `core/pkg/api/icd`, `client/ts/src/icd`, `client/py/synnax/icd`, `pluto/src/icd`                                      | -                                                |
-| 16    | Add payload format and import format enums                   | `schemas/x/payload.oracle`, `schemas/synnax/icd.oracle`, `core/pkg/service/icd`, `client/ts/src/icd`, `client/py/synnax/icd`                                   | -                                                |
-| 17    | Remove the unused payload read types                         | `schemas/x/payload.oracle`, `x/py/x/payload`, `x/py/tests`, `x/cpp/payload`                                                                                    | -                                                |
-| 18    | Add cycle times to ICD messages                              | `schemas/synnax/icd.oracle`, `core/pkg/service/icd`, `console/src/platform/icd`                                                                                | -                                                |
-| 19    | Encode ICD messages in the Core                              | `core/pkg/service/icd/codec`                                                                                                                                   | -                                                |
-| 20    | Write MQTT messages through ICDs                             | `core/pkg/service/mqtt`, `schemas/synnax/mqtt.oracle`, `console/src/feature/mqtt`                                                                              | 19                                               |
-| 21    | Write Kafka messages through ICDs                            | `core/pkg/service/kafka`, `schemas/synnax/kafka.oracle`, `console/src/feature/kafka`                                                                           | 7, 19                                            |
-| 22    | Document ICDs, the editor, and import                        | `site/docs/src/pages/reference`                                                                                                                                | 3                                                |
-| 23    | Serve ICDs to the Driver                                     | `schemas/synnax/icd.oracle`, `core/pkg/api/icd`, `client/cpp/icd`                                                                                              | 18                                               |
-| 24    | Decode JSON ICD messages in the Driver                       | `driver/codec`, `x/cpp/json`, `core/pkg/service/icd/testdata`                                                                                                  | 23                                               |
-| 25    | Read HTTP responses through ICDs                             | `driver/http`, `core/pkg/service/http`, `schemas/synnax/http.oracle`, `driver/task`, `core/pkg/service/icd`, `driver/codec`, `x/go/json`, `x/cpp/json`         | 24                                               |
-| 26    | Move the HTTP read form onto ICDs                            | `console/src/feature/http`                                                                                                                                     | 6, 25                                            |
-| 27    | Write HTTP requests through ICDs                             | `driver/http`, `driver/codec`, `core/pkg/service/http`, `console/src/feature/http`                                                                             | 25                                               |
-| 28    | Encode and decode binary and text ICD messages in the Driver | `driver/codec`, `driver/icd`                                                                                                                                   | 24                                               |
-| 29    | Add framing and transports to the Driver                     | `driver/codec/framing`, `driver/transport`, `schemas/synnax/icd.oracle`, `core/pkg/service/icd`                                                                | 28                                               |
-| 30    | Add serial, TCP, and UDP tasks                               | `driver/serial`, `driver/tcp`, `driver/udp`, `core/pkg/service/serial`, `console/src/feature/serial`, `console/src/platform/icd`, `console/src/flags/flags.ts` | 6, 29                                            |
-| 31    | Add CAN tasks                                                | `driver/can`, `core/pkg/service/can`, `console/src/feature/can`                                                                                                | 6, 29                                            |
-| 32    | Document the bus integrations and remove the bus flag        | `site/docs`, `console/src/flags/flags.ts`, `.github/workflows`                                                                                                 | 30, 31                                           |
-| 33    | Drop only a failed field's index group in the Core readers   | `core/pkg/service/icd`, `core/pkg/service/mqtt`, `core/pkg/service/kafka`                                                                                      | 7                                                |
-| 34    | Turn on ICDs and remove the icds flag                        | `console/src/flags/flags.ts`, `console/src/platform/icd`, `console/src/app`                                                                                    | 5, 9, 12, 14, 15, 16, 17, 20, 21, 22, 26, 27, 33 |
+| Phase | Scope                                                        | Touches                                                                                                                                                                         | Depends on                                       |
+| ----- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| 1     | Decode placed values in the ICD clients                      | `client/ts/src/icd`, `client/py/synnax/icd`                                                                                                                                     | -                                                |
+| 2     | Save ICD edits before the task config                        | `console/src/platform/task`                                                                                                                                                     | -                                                |
+| 3     | Edit enum values and defaults in the ICD editor              | `console/src/platform/icd`, `client/ts/src/icd`                                                                                                                                 | 1                                                |
+| 4     | Rewrite the MQTT read task docs                              | `site/docs/src/pages/reference/hardware/mqtt`                                                                                                                                   | 3                                                |
+| 5     | Number clashing read channel names                           | `console/src/platform/task`                                                                                                                                                     | -                                                |
+| 6     | Share the ICD read form pieces                               | `console/src/platform/task`, `console/src/feature/mqtt`                                                                                                                         | -                                                |
+| 7     | Read Kafka messages through ICDs                             | `core/pkg/service/kafka`, `schemas/synnax/kafka.oracle`                                                                                                                         | -                                                |
+| 8     | Move the Kafka read form onto ICDs                           | `console/src/feature/kafka`                                                                                                                                                     | 6, 7                                             |
+| 9     | Rename the Kafka device TLS field to secure                  | `schemas/synnax/kafka.oracle`, `core/pkg/service/kafka`, `console/src/feature/kafka`                                                                                            | 7                                                |
+| 10    | Pick an existing ICD message for an MQTT topic               | `console/src/feature/mqtt`, `console/src/platform/icd`                                                                                                                          | 4                                                |
+| 11    | Infer timestamps and message kinds in MQTT browse            | `x/go/json`, `core/pkg/service/mqtt`                                                                                                                                            | -                                                |
+| 12    | Show inferred kinds in the MQTT browse dialog                | `console/src/feature/mqtt`                                                                                                                                                      | 10, 11                                           |
+| 13    | Move Add data into the ICD platform                          | `console/src/platform/icd`, `console/src/feature/mqtt`                                                                                                                          | 8                                                |
+| 14    | Add data to Kafka read tasks                                 | `console/src/feature/kafka`                                                                                                                                                     | 2, 13                                            |
+| 15    | Return ICD check problems as path errors                     | `x/go/validate`, `core/pkg/service/icd`, `core/pkg/api/icd`, `client/ts/src/icd`, `client/py/synnax/icd`, `pluto/src/icd`                                                       | -                                                |
+| 16    | Add payload format and import format enums                   | `schemas/x/payload.oracle`, `schemas/synnax/icd.oracle`, `core/pkg/service/icd`, `client/ts/src/icd`, `client/py/synnax/icd`                                                    | -                                                |
+| 17    | Remove the unused payload read types                         | `schemas/x/payload.oracle`, `x/py/x/payload`, `x/py/tests`, `x/cpp/payload`                                                                                                     | -                                                |
+| 18    | Add cycle times to ICD messages                              | `schemas/synnax/icd.oracle`, `core/pkg/service/icd`, `console/src/platform/icd`                                                                                                 | -                                                |
+| 19    | Encode ICD messages in the Core                              | `core/pkg/service/icd/codec`                                                                                                                                                    | -                                                |
+| 20    | Write MQTT messages through ICDs                             | `core/pkg/service/mqtt`, `schemas/synnax/mqtt.oracle`, `console/src/feature/mqtt`                                                                                               | 19                                               |
+| 21    | Write Kafka messages through ICDs                            | `core/pkg/service/kafka`, `schemas/synnax/kafka.oracle`, `console/src/feature/kafka`                                                                                            | 7, 19                                            |
+| 22    | Document ICDs, the editor, and import                        | `site/docs/src/pages/reference`                                                                                                                                                 | 3                                                |
+| 23    | Serve ICDs to the Driver                                     | `schemas/synnax/icd.oracle`, `core/pkg/api/icd`, `client/cpp/icd`                                                                                                               | 18                                               |
+| 24    | Decode JSON ICD messages in the Driver                       | `driver/codec`, `x/cpp/json`, `core/pkg/service/icd/testdata`                                                                                                                   | 23                                               |
+| 25    | Read HTTP responses through ICDs                             | `driver/http`, `core/pkg/service/http`, `schemas/synnax/http.oracle`, `driver/task`, `core/pkg/service/icd`, `driver/codec`, `x/go/json`, `x/cpp/json`                          | 24                                               |
+| 26    | Move the HTTP read form onto ICDs                            | `console/src/feature/http`                                                                                                                                                      | 6, 25                                            |
+| 27    | Write HTTP requests through ICDs                             | `driver/http`, `driver/codec`, `core/pkg/service/http`, `console/src/feature/http`                                                                                              | 25                                               |
+| 28    | Encode and decode binary and text ICD messages in the Driver | `driver/codec`, `driver/icd`                                                                                                                                                    | 24                                               |
+| 29    | Add framing and transports to the Driver                     | `driver/codec/framing`, `driver/transport`, `schemas/synnax/icd.oracle`, `core/pkg/service/icd`                                                                                 | 28                                               |
+| 30    | Add serial, TCP, and UDP tasks                               | `driver/serial`, `driver/tcp`, `driver/udp`, `core/pkg/service/serial`, `console/src/feature/serial`, `console/src/platform/icd`, `console/src/flags/flags.ts`                  | 6, 29                                            |
+| 31    | Add CAN tasks                                                | `driver/can`, `core/pkg/service/can`, `console/src/feature/can`                                                                                                                 | 6, 29                                            |
+| 32    | Document the bus integrations and remove the bus flag        | `site/docs`, `console/src/flags/flags.ts`, `.github/workflows`                                                                                                                  | 30, 31                                           |
+| 33    | Drop only a failed field's index group in the Core readers   | `core/pkg/service/icd`, `core/pkg/service/mqtt`, `core/pkg/service/kafka`                                                                                                       | 7                                                |
+| 34    | Turn on ICDs and remove the icds flag                        | `console/src/flags/flags.ts`, `console/src/platform/icd`, `console/src/app`                                                                                                     | 5, 9, 12, 14, 15, 16, 17, 20, 21, 22, 26, 27, 33 |
+| 35    | Store bus task requests as ICD messages                      | `schemas/synnax/icd.oracle`, `schemas/synnax/bus.oracle`, `core/pkg/service/icd`, `core/pkg/service/bus`, `driver/bus`, `driver/codec`, `console/src/platform/icd`, `site/docs` | 30                                               |
+| 36    | Store HTTP requests as ICD messages                          | `schemas/synnax/icd.oracle`, `schemas/synnax/http.oracle`, `schemas/synnax/versions/http`, `core/pkg/service/http`, `driver/http`, `console/src/feature/http`, `site/docs`      | 27, 35                                           |
 
 ## 6 Resolved decisions
 
@@ -342,14 +353,18 @@ real adapter (§6.16).
     migration, and Kafka v1 and HTTP v5 take writes before 0.63.0 freezes them.
 16. **A CAN backend ships visible only after real hardware**: Its read and write tasks
     must pass on a real adapter. A backend with no adapter stays hidden (2026-11-18).
-17. **A query lives on the task, a cycle time on the ICD**: Principle 1 sorts each
-    message fact (2026-11-18). A query is a request the rig sends, like the HTTP request
-    the HTTP task already holds. OpenAPI, gRPC, and AsyncAPI also keep a request apart
-    from the message schema. A cycle time is the sender's promise, so it stays with the
-    message, as in DBC files, ARINC 429 label tables, and AUTOSAR PDUs. A query on the
-    ICD, as SCPI manuals list it, was rejected: it mixes an action of the rig into the
-    message, and the HTTP request already set the precedent. Moving the cycle time to
-    the task was rejected: DBC import would lose it.
+17. **A request lives on the ICD, its rate on the task** (2026-12-21): A request is an
+    ICD message that names the messages that answer it, and a read task picks which
+    requests it sends, how often, and the values of open fields. The maker fixes a
+    request's bytes, as SCPI manuals, OBD-II, UDS, and EPICS protocol files list them,
+    so a second unit takes the same ones. The decision of 2026-11-18 put a query on the
+    task and cited OpenAPI, gRPC, and AsyncAPI, but each of those defines a request
+    beside its reply in the shared description. A separate list of exchanges in the ICD
+    was rejected: a link on the message holds the same fact. The reply link on the task
+    was rejected: each rig would type it again. A cycle time stays on the ICD as the
+    sender's promise, as in DBC files, ARINC 429 label tables, and AUTOSAR PDUs. Moving
+    it to the task was rejected: DBC import would lose it. The trade is real: a rig that
+    sends one request must now have an ICD message for it, which the task form makes.
 18. **An MQTT write publishes on command only**: Each command on a bound channel sends
     one message, as a one-channel target does today (2026-11-18). A field with no
     command yet sends its `default`, and with none the target waits for that channel's
@@ -382,7 +397,8 @@ real adapter (§6.16).
 24. **Stored data migrates; client code does not**: Every stored task and import from a
     shipped release migrates (2026-11-23). A 0.62 client script is not lifted on save,
     because a client and the Core share major.minor.
-25. **A command sent on each open lives on the read entry** (2026-12-12): A device that
-    waits for a start or subscribe command gets `start_request` beside `poll`, by
-    decision 17: the rig chooses what it sends. A message on the device was rejected,
-    because it would go out while no read task runs (RFC 0131 decision 1).
+25. **A command sent on each open is a request that the read entry names** (2026-12-12,
+    revised 2026-12-21): A device that waits for a start or subscribe command gets a
+    start request on the read entry. Its bytes are an ICD message, by decision 17, and
+    the entry chooses to send it. A message on the device was rejected, because it would
+    go out while no read task runs (RFC 0131 decision 1).
