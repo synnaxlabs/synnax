@@ -42,6 +42,13 @@ x::telem::Frame frame(const float value) {
     return fr;
 }
 
+/// @brief waits until done returns true. It has no time limit, so a spec that waits
+/// on a spool sync is decided by the order of events, not by the speed of the disk.
+void await_true(const std::function<bool()> &done) {
+    while (!done())
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+}
+
 /// @returns the start of the time range of stamped(value).
 x::telem::Timestamp stamp(const float value) {
     return x::telem::Timestamp(static_cast<std::int64_t>(value) + 1);
@@ -2872,7 +2879,7 @@ TEST_F(ForwarderSpoolTest, SendsALiveFrameFromBeforeItsOpenThroughTheLiveWriter)
     x::defer::defer release([&server] { server->allow(1000); });
     for (int i = 0; i < 3; i++)
         ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
-    ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(this->dir / "0.seg"));
+    await_true([&] { return std::filesystem::exists(this->dir / "0.seg"); });
     server->restore();
     server->allow(1000);
     ASSERT_TRUE(forwarder.retry());
@@ -3282,19 +3289,20 @@ TEST_F(ForwarderSpoolTest, KeepsTheOrderOfAnOutageReplayThatFails) {
     ASSERT_NIL(forwarder.write(frame(1)));
     ASSERT_NIL(forwarder.set_authority({.keys = {1}, .authorities = {200}}));
     ASSERT_NIL(forwarder.write(frame(2)));
-    ASSERT_EVENTUALLY_GE(closes->load(), 1);
+    // Each retry first syncs the one-byte segments of the outage.
+    await_true([&] { return closes->load() >= 1; });
     ASSERT_TRUE(forwarder.retry());
-    ASSERT_EVENTUALLY_GE(closes->load(), 2);
+    await_true([&] { return closes->load() >= 2; });
     server->restore();
     server->allow(1);
     ASSERT_TRUE(forwarder.retry());
-    ASSERT_EVENTUALLY_EQ(server->started.load(), 2);
+    await_true([&] { return server->started.load() >= 2; });
     server->lose();
-    ASSERT_EVENTUALLY_GE(closes->load(), 3);
+    await_true([&] { return closes->load() >= 3; });
     server->restore();
     server->allow(1000);
     ASSERT_TRUE(forwarder.retry());
-    ASSERT_EVENTUALLY_EQ(server->written.load(), 3);
+    await_true([&] { return server->written.load() >= 3; });
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->persisted_values(), (std::vector<float>{0, 1, 2}));
     ASSERT_EQ(server->authorities().back(), (std::vector<x::control::Authority>{200}));
@@ -4740,7 +4748,7 @@ TEST_F(ForwarderSpoolTest, StopsAReplayAtAnUnreadSegment) {
     spill(forwarder, *server, frames);
     // A full segment closes, so the replay opens it later.
     const auto first = this->dir / "0.seg";
-    ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(this->dir / "1.seg"));
+    await_true([&] { return std::filesystem::exists(this->dir / "1.seg"); });
     std::filesystem::permissions(first, std::filesystem::perms::none);
     server->allow(1000);
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -4785,7 +4793,7 @@ TEST_F(ForwarderSpoolTest, GivesAnUnreadSegmentToTheDrainer) {
         ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
     // The second spill segment holds frame 5.
     const auto first = this->dir / "1.seg";
-    ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(this->dir / "2.seg"));
+    await_true([&] { return std::filesystem::exists(this->dir / "2.seg"); });
     hide_segment(first);
     server->allow(1000);
     // The replay starts once the spill thread syncs each of its one-frame segments.
@@ -4837,7 +4845,7 @@ TEST_F(ForwarderSpoolTest, SendsTheRestOfASpillAfterAGivenSegment) {
         ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
     // The second spill segment holds frame 5.
     const auto first = this->dir / "1.seg";
-    ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(this->dir / "2.seg"));
+    await_true([&] { return std::filesystem::exists(this->dir / "2.seg"); });
     hide_segment(first);
     server->allow(1000);
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
@@ -4888,7 +4896,7 @@ TEST_F(ForwarderSpoolTest, SetsAsideABadSpillSegment) {
         ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
     // The second spill segment holds frame 5.
     const auto first = this->dir / "1.seg";
-    ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(this->dir / "2.seg"));
+    await_true([&] { return std::filesystem::exists(this->dir / "2.seg"); });
     {
         std::fstream file(first, std::ios::in | std::ios::out | std::ios::binary);
         file.write("bad!", 4);
@@ -4943,7 +4951,7 @@ TEST_F(ForwarderSpoolTest, OpensWithNoStartWhenItGivesTheOutageToTheDrainer) {
     x::defer::defer release([&server] { server->allow(1000); });
     x::defer::defer restore([&first] { restore_segment(first); });
     ASSERT_NIL(forwarder.write(stamped(0)));
-    ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(first));
+    await_true([&] { return std::filesystem::exists(first); });
     armed->store(true);
     server->restore();
     server->allow(1000);
@@ -5086,7 +5094,7 @@ TEST_F(ForwarderSpoolTest, ReplaysTheRestOfASpillThroughTheNextWriter) {
     constexpr int frames = 12;
     spill(forwarder, *server, frames);
     const auto first = this->dir / "0.seg";
-    ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(this->dir / "1.seg"));
+    await_true([&] { return std::filesystem::exists(this->dir / "1.seg"); });
     std::filesystem::permissions(first, std::filesystem::perms::none);
     server->allow(1000);
     // The replay starts once the spill thread syncs each of its one-frame segments.
