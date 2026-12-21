@@ -253,18 +253,17 @@ inline void emplace_group_time(
     const x::telem::Timestamp &end,
     const size_t n
 ) {
-    if (f.times != nullptr)
-        for (auto &t: *f.times) {
-            if (t.group != group) continue;
-            if (t.series.cap() < n) {
-                t.series = x::telem::Series::linspace(start, end, n);
-                return;
-            }
-            t.series.clear();
-            t.series.write_linspace(start, end, n);
-            return;
-        }
-    f.emplace_time(group, x::telem::Series::linspace(start, end, n));
+    auto *t = f.time(group);
+    if (t == nullptr) {
+        f.emplace_time(group, x::telem::Series::linspace(start, end, n));
+        return;
+    }
+    if (t->cap() < n) {
+        *t = x::telem::Series::linspace(start, end, n);
+        return;
+    }
+    t->clear();
+    t->write_linspace(start, end, n);
 }
 
 /// @brief makes fr hold a series for each of channels and a time for each of the

@@ -879,8 +879,9 @@ type ControlStateConfig = v13.ControlStateConfig
 // ReadoutConfig is the configuration of the readout that shows a symbol's state, beside
 // the symbol. ReadoutNodeConfig is the readout that stands alone.
 type ReadoutConfig struct {
-	// Hidden hides the readout.
-	Hidden bool `json:"hidden" msgpack:"hidden"`
+	// Hidden hides the readout. Absent follows the symbol: the readout of a valve state
+	// or a rate shows, and every other readout hides.
+	Hidden *bool `json:"hidden,omitzero" msgpack:"hidden,omitempty"`
 	// Orientation is the side of the symbol that the readout sits on. Absent puts it on
 	// the side away from the actuator.
 	Orientation *spatial.OuterLocation `json:"orientation,omitzero" msgpack:"orientation,omitempty"`
