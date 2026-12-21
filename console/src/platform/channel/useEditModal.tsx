@@ -211,5 +211,5 @@ const Edit = ({ payload, close }: Modals.ContentProps<EditModalParams, void>) =>
   );
 };
 
-/** Opens a modal that edits the name, the description, and the data type of a channel. */
+/** Opens a modal that edits the name, description, and data type of a channel. */
 export const useEditModal = Modals.create<EditModalParams>(Edit);
