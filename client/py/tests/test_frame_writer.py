@@ -346,59 +346,6 @@ class TestTimeGroups:
 
 @pytest.mark.framer
 @pytest.mark.writer
-class TestWriterDataTypes:
-    """The data types that a writer names for its channels, against a live Core."""
-
-    @pytest.mark.parametrize("named_by", ["key", "name"])
-    def test_named_data_type(self, client: sy.Synnax, named_by: str) -> None:
-        """Should write a channel in the data type that the open names."""
-        ch = client.channels.create(
-            name=random_name(), data_type=sy.DataType.FLOAT32, virtual=True
-        )
-        ref: int | str = ch.key if named_by == "key" else ch.name
-        with client.open_streamer(ch.key) as s:
-            with client.open_writer(
-                channels=ch.key, data_types={ref: sy.DataType.FLOAT64}
-            ) as w:
-                w.write(ch.key, [1.5, 2.5])
-                frame = s.read(timeout=5)
-        assert frame is not None
-        series = frame[ch.key]
-        assert series.data_type == sy.DataType.FLOAT64
-        assert list(series) == [1.5, 2.5]
-
-    def test_index_data_type(self, client: sy.Synnax) -> None:
-        """Should refuse another data type for an index channel."""
-        idx, data = create_indexed(client, sy.DataType.FLOAT64)
-        with pytest.raises(
-            sy.ValidationError,
-            match="is an index of type timestamp, so the writer cannot write",
-        ):
-            client.open_writer(
-                1 * sy.TimeSpan.SECOND,
-                [idx.key, data.key],
-                data_types={idx.key: sy.DataType.INT64},
-            )
-
-    def test_data_type_of_other_channel(self, client: sy.Synnax) -> None:
-        """Should refuse a data type for a channel that the writer does not open."""
-        ch, other = (
-            client.channels.create(
-                name=random_name(), data_type=sy.DataType.FLOAT32, virtual=True
-            )
-            for _ in range(2)
-        )
-        with pytest.raises(
-            sy.ValidationError,
-            match=f"cannot name the data type of {other.name}, which is not a channel",
-        ):
-            client.open_writer(
-                channels=ch.key, data_types={other.name: sy.DataType.FLOAT64}
-            )
-
-
-@pytest.mark.framer
-@pytest.mark.writer
 class TestWriter:
     def test_basic_write(
         self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax

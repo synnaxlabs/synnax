@@ -47,7 +47,6 @@ from synnax.framer.writer import (
     open_config,
 )
 from synnax.telem import (
-    CrudeDataType,
     CrudeSeries,
     CrudeTimeSpan,
     CrudeTimestamp,
@@ -137,7 +136,6 @@ class Client:
         time_groups: Sequence[channel.Params] | None = None,
         arrival_timed: bool = False,
         time_of: channel.Key | str | channel.Payload | None = None,
-        data_types: Mapping[channel.Key | str, CrudeDataType] | None = None,
         err_on_extra_chans: bool = True,
     ) -> Writer:
         """Opens a new writer on the given channels.
@@ -184,10 +182,6 @@ class Client:
         stamps of a writer always increase.
         :param time_of: A stored channel whose stamps the samples take, in order, from
         start. Use it to add data to times that are already stored.
-        :param data_types: The data type that the writer writes for a channel, by
-        channel key or name. A channel with no entry takes its data type at the open.
-        Each entry names a channel of the writer, and an index channel takes only its
-        own data type.
         """
         if channels is None:
             raise ValidationError("open_writer requires channels")
@@ -201,7 +195,6 @@ class Client:
             channels,
             time_groups=time_groups,
             time_of=time_of,
-            data_types=data_types,
             arrival_timed=arrival_timed,
         )
         return Writer(
@@ -236,7 +229,6 @@ class Client:
         time_groups: Sequence[channel.Params] | None = None,
         arrival_timed: bool = False,
         time_of: channel.Key | str | channel.Payload | None = None,
-        data_types: Mapping[channel.Key | str, CrudeDataType] | None = None,
         err_on_extra_chans: bool = True,
     ) -> AsyncWriter:
         """Opens a new writer for asyncio code on the given channels. The parameters are
@@ -259,7 +251,6 @@ class Client:
             channels,
             time_groups=time_groups,
             time_of=time_of,
-            data_types=data_types,
             arrival_timed=arrival_timed,
         )
         w = AsyncWriter(

@@ -237,75 +237,26 @@ export class WriteAdapter {
   // False when the open named a channel "time". Then "time" in a write is that channel.
   private timeReserved: boolean;
   private readonly retrieveChannels: ChannelRetriever;
-  // The data types that the open named, by channel name or key.
-  private readonly dataTypesIn: Record<string, DataType>;
-  // The data type that the writer writes for each channel that the open named one for.
-  private readonly named: Map<channel.Key, DataType>;
   keys: channel.Key[];
   codec: Codec;
 
-  private constructor(
-    retrieveChannels: ChannelRetriever,
-    dataTypes: Record<string, DataType> = {},
-  ) {
+  private constructor(retrieveChannels: ChannelRetriever) {
     this.retrieveChannels = retrieveChannels;
     this.byLookup = new Map();
     this.byKey = new Map();
     this.clocks = new Map();
     this.timeReserved = true;
-    this.dataTypesIn = dataTypes;
-    this.named = new Map();
     this.keys = [];
     this.codec = new Codec();
   }
 
-  /**
-   * @param dataTypes - The data type that the writer writes for a channel, by channel
-   * name or key. A channel with no entry keeps its own data type.
-   * @throws {ValidationError} if dataTypes names a channel that channels do not hold.
-   */
   static async open(
     retrieveChannels: ChannelRetriever,
     channels: channel.Params,
-    dataTypes?: Record<string, DataType>,
   ): Promise<WriteAdapter> {
-    const adapter = new WriteAdapter(retrieveChannels, dataTypes);
+    const adapter = new WriteAdapter(retrieveChannels);
     await adapter.update(channels);
     return adapter;
-  }
-
-  /** The data types that the open named, by channel key, as the Core takes them. */
-  get dataTypes(): Record<string, string> | undefined {
-    if (this.named.size === 0) return undefined;
-    return Object.fromEntries(
-      [...this.named].map(([key, dt]) => [String(key), dt.toString()]),
-    );
-  }
-
-  // Resolves the data types that the open named to the channels of the writer, and
-  // gives each of those channels its named data type.
-  private async applyDataTypes(): Promise<void> {
-    this.named.clear();
-    for (const [text, dt] of Object.entries(this.dataTypesIn)) {
-      const lookup = channel.lookupOf(text);
-      const key =
-        typeof lookup === "number"
-          ? this.byKey.has(lookup)
-            ? lookup
-            : null
-          : await this.writerKey(lookup);
-      if (key == null)
-        throw new ValidationError(
-          `cannot name the data type of ${text}, which is not a channel of the writer`,
-        );
-      this.named.set(key, dt);
-    }
-    const retyped = (pld: channel.Payload): channel.Payload => {
-      const dt = this.named.get(pld.key);
-      return dt == null ? pld : { ...pld, dataType: dt };
-    };
-    this.byKey = new Map([...this.byKey].map(([k, pld]) => [k, retyped(pld)]));
-    this.byLookup = new Map([...this.byLookup].map(([l, pld]) => [l, retyped(pld)]));
   }
 
   async adaptParams(data: channel.Params): Promise<channel.Key[]> {
@@ -329,10 +280,9 @@ export class WriteAdapter {
       return false;
     this.byKey = new Map(results.map((c) => [c.key, c]));
     this.keys = newKeys;
-    await this.applyDataTypes();
     this.codec.update(
       this.keys,
-      results.map((c) => this.named.get(c.key) ?? c.dataType),
+      results.map((c) => c.dataType),
     );
     return true;
   }
@@ -428,11 +378,8 @@ export class WriteAdapter {
       typeof lookup === "number" ? this.byKey.get(lookup) : this.byLookup.get(lookup);
     if (cached != null) return cached;
     const [res] = await this.retrieveChannels([lookup]);
-    // A channel of the writer keeps the data type that the open named for it.
-    const held = this.byKey.get(res.key);
-    if (held == null) return res;
-    this.byLookup.set(lookup, held);
-    return held;
+    if (this.byKey.has(res.key)) this.byLookup.set(lookup, res);
+    return res;
   }
 
   /**
