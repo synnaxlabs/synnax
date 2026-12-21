@@ -549,13 +549,15 @@ TEST(CalculatorClockTest, GivesEachSampleOfTimeOfItsOwnStamp) {
 
 namespace {
 /// @brief the channels of the join calculations below: A on index A_INDEX, B on index
-/// B_INDEX, the virtual V, and the virtual JOINED on A_INDEX, which the join computes.
+/// B_INDEX, the virtual V, and the virtual JOINED and JOINED_STAMPS on A_INDEX, which
+/// the join computes.
 constexpr ::arc::types::ChannelKey A = 101;
 constexpr ::arc::types::ChannelKey A_INDEX = 102;
 constexpr ::arc::types::ChannelKey B = 103;
 constexpr ::arc::types::ChannelKey B_INDEX = 104;
 constexpr ::arc::types::ChannelKey V = 105;
 constexpr ::arc::types::ChannelKey JOINED = 110;
+constexpr ::arc::types::ChannelKey JOINED_STAMPS = 111;
 
 std::int64_t secs(const double s) {
     return static_cast<std::int64_t>(
@@ -586,42 +588,43 @@ valued_param(const std::string &name, const ::arc::types::Kind kind, x::json::js
 
 /// @brief returns the compiled calculation of JOINED as the samples of second that A
 /// joins at its stamps: A, the primary, feeds input 0 of a join and second input 1,
-/// as the Core compiles a calculation over channels of two clocks.
+/// as the Core compiles a calculation over channels of two clocks. With times, it is
+/// the compiled calculation of JOINED_STAMPS as the stamps of second.
 synnax::arc::Calculation join_calculation(
     const ::arc::types::ChannelKey second,
     const bool arrival = false,
     const bool times = false
 ) {
-    synnax::arc::Calculation c{.channel = JOINED};
+    const auto out = times ? JOINED_STAMPS : JOINED;
+    const auto second_param = times ? timestamp_param : f64_param;
+    synnax::arc::Calculation c{.channel = out};
     c.program.root.mode = ::arc::ir::ScopeMode::Parallel;
     c.program.root.liveness = ::arc::ir::Liveness::Always;
     c.program.nodes.push_back(on_node("read_a", A));
     auto read_b = on_node("read_b", second);
-    if (times) {
-        read_b.type = "time.of";
-        read_b.outputs = {timestamp_param(::arc::ir::default_output_param)};
-    }
+    if (times) read_b.type = "time.of";
+    read_b.outputs = {second_param(::arc::ir::default_output_param)};
     c.program.nodes.push_back(read_b);
     ::arc::ir::Node join;
     join.key = "join";
     join.type = std::string(::arc::stl::join::TYPE);
     join.inputs.push_back(f64_param("in_0"));
-    join.inputs.push_back(f64_param("in_1"));
+    join.inputs.push_back(second_param("in_1"));
     join.inputs.push_back(valued_param("primary", ::arc::types::Kind::I64, 0));
     join.inputs.push_back(valued_param("arrival_0", ::arc::types::Kind::U8, 0));
     join.inputs.push_back(
         valued_param("arrival_1", ::arc::types::Kind::U8, arrival ? 1 : 0)
     );
     join.outputs.push_back(f64_param("out_0"));
-    join.outputs.push_back(f64_param("out_1"));
+    join.outputs.push_back(second_param("out_1"));
     c.program.nodes.push_back(join);
     ::arc::ir::Node write;
     write.key = "write";
     write.type = "write";
-    write.inputs.push_back(f64_param(::arc::ir::default_input_param));
-    write.inputs.push_back(channel_param(JOINED));
-    write.outputs.push_back(f64_param(::arc::ir::default_output_param));
-    write.channels.write[JOINED] = "channel";
+    write.inputs.push_back(second_param(::arc::ir::default_input_param));
+    write.inputs.push_back(channel_param(out));
+    write.outputs.push_back(second_param(::arc::ir::default_output_param));
+    write.channels.write[out] = "channel";
     c.program.nodes.push_back(write);
     c.program.edges.emplace_back(
         ::arc::ir::Handle{"read_a", ::arc::ir::default_output_param},
@@ -704,6 +707,12 @@ Calculator load_joined(
                       .index = A_INDEX,
                       .is_virtual = true,
                       .name = "joined"}},
+                    {JOINED_STAMPS,
+                     {.key = JOINED_STAMPS,
+                      .data_type = x::telem::TIMESTAMP_T,
+                      .index = A_INDEX,
+                      .is_virtual = true,
+                      .name = "joined_stamps"}},
             };
             std::vector<::arc::runtime::state::ChannelDigest> found;
             found.reserve(keys.size());
@@ -1039,7 +1048,7 @@ TEST(CalculatorJoinTest, LoadsTheStoredStampsOfATimeOfInput) {
         auto frame = a_frame({s}, {s}, align++);
         calculator.compute(frame);
         for (const auto &[key, series]: frame)
-            if (key == JOINED) {
+            if (key == JOINED_STAMPS) {
                 EXPECT_EQ(series.data_type(), x::telem::TIMESTAMP_T);
                 stamps = series.values<std::int64_t>();
             }
