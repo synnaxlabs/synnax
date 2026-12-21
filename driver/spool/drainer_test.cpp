@@ -367,6 +367,7 @@ TEST_F(DrainerTest, SkipsOnlyTheFramesThatTheCoreStores) {
 TEST_F(DrainerTest, SendsTheFramesAfterTheStoredFramesThroughOneWriter) {
     const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
     std::vector<x::telem::Timestamp> times;
+    times.reserve(100);
     for (int i = 0; i < 100; i++)
         times.push_back(start + i * x::telem::MILLISECOND);
     this->store(std::vector(times.begin(), times.begin() + 50));
@@ -388,8 +389,9 @@ TEST_F(DrainerTest, SendsTheFramesAfterTheStoredFramesThroughOneWriter) {
 TEST_F(DrainerTest, SendsTheFramesAfterARefusedFrameThroughOneWriter) {
     const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
     std::vector<x::telem::Timestamp> times;
+    times.reserve(50);
     for (int i = 0; i < 50; i++)
-        times.push_back(start + i * 10 * x::telem::MILLISECOND);
+        times.push_back(start + i * (10 * x::telem::MILLISECOND));
     this->store_around(start);
     this->write_segment(times);
     const auto syncs = std::make_shared<std::atomic<std::size_t>>(0);
