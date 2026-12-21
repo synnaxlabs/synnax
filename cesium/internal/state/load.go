@@ -220,6 +220,14 @@ func (c *core) switchHead(generation uint64) *Snapshot {
 	return head
 }
 
+// durable returns s as the durable view holds it.
+func (s *segEntry) durable() Segment {
+	d := s.vis
+	d.Sealed, d.Length, d.TailCRC = s.dur.sealed, s.dur.length, s.dur.tailCRC
+	d.Pointers = s.dur.pointers
+	return d
+}
+
 // snapshot returns the durable state. A segment that a durable Create made is in it,
 // with its durable length and pointers. A key that only parts hold is in it with no
 // segment, for its last stamp in parts.

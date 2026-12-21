@@ -70,7 +70,7 @@ interface Group {
 export interface Props {
   /** Reads data from the Core. */
   readRemote: Remote;
-  /** Looks up the index of each channel a fetch reads. */
+  /** Retrieves each channel a fetch reads, which the store records. */
   retrieveChannels: ChannelRetriever;
   /** Caches fetched blocks, and holds the blocks the stream writes into. */
   store: cacheStore.Store;
@@ -96,9 +96,10 @@ export interface Props {
 
 /**
  * Reads raw telemetry through raw blocks of the store. A read fetches the blocks it
- * needs from the end of their coverage, with the channel's index, in one Core read for
- * each run of adjacent blocks. Fetched series split at block edges and get block
- * alignment. A fetch failure rejects only the reads that wait on it.
+ * needs from the end of their coverage, with the time of each clock its series name,
+ * in one Core read for each run of adjacent blocks. Fetched series split at block
+ * edges and keep the Core's alignment. A fetch failure rejects only the reads that
+ * wait on it.
  */
 export class Reader {
   private readonly props: Required<Omit<Props, "batchDebounce">>;
@@ -299,6 +300,7 @@ export class Reader {
     }
     if (this.closed) return refetch;
     const stale = (k: number): boolean => rewritten.has(null) || rewritten.has(k);
+    const stamps: Array<[number, Series]> = [];
     requested.forEach((reqs, key) => {
       const series = frame.get(key).series;
       const times = series.map((s) =>
@@ -319,10 +321,6 @@ export class Reader {
         TimeStamp.ZERO,
       );
       const rewrote = stale(key) || [...clocks].some((c) => stale(c));
-      if (!rewrote)
-        series.forEach((s, i) => {
-          if (s.clock !== key) store.addStamps(s.clock, times[i]);
-        });
       targets.forEach((r) => {
         const { block } = r;
         if (block.joined) return;
@@ -352,7 +350,15 @@ export class Reader {
         });
         store.set(cacheBlock.rawKey(key, block.tile), block);
       });
+      if (!rewrote)
+        series.forEach((s, i) => {
+          if (s.clock !== key) stamps.push([s.clock, times[i]]);
+        });
     });
+    // The stamps come after every block of the read knows its clocks, so that a held
+    // block keeps the stamp blocks of its clocks past the budget, and a clock's channel
+    // read with them holds them once.
+    stamps.forEach(([clock, t]) => store.addStamps(clock, t));
     return refetch;
   }
 

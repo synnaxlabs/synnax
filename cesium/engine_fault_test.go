@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xerrors "github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -39,6 +40,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		ran     chan error
 		cancel  context.CancelFunc
 		idx     cesium.ChannelKey
+		idxCh   testutil.Channel
 		next    telem.TimeStamp
 		handled struct {
 			sync.Mutex
@@ -99,11 +101,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		open(ctx)
 		DeferCleanup(func(ctx SpecContext) { Expect(shut(ctx)).To(Succeed()) })
 		idx, next = GenerateChannelKey(), telem.SecondTS
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key:      idx,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
+		idxCh = testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT}
 	})
 	// write opens a writer of idx, writes one stamp, commits it when committed is
 	// true, then syncs and closes the writer. It returns the errors of the Sync and
@@ -113,6 +111,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Clock:    idx,
 			Channels: []cesium.ChannelKey{idx},
+			Types:    testutil.Types(idxCh),
 			Start:    next,
 		}))
 		MustSucceed2(w.Write(ctx, telem.UnaryFrame(
@@ -138,6 +137,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Clock:    idx,
 			Channels: []cesium.ChannelKey{idx},
+			Types:    testutil.Types(idxCh),
 			Start:    next,
 		}))
 		Eventually(func() []error {
@@ -202,16 +202,15 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 	tailsMissing := func(ctx context.Context) {
 		GinkgoHelper()
 		data := GenerateChannelKey()
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key:      data,
-			Index:    idx,
-			DataType: telem.Int64T,
-		})).To(Succeed())
 		keys := []cesium.ChannelKey{idx, data}
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Clock:    idx,
 			Channels: keys,
-			Start:    next,
+			Types: testutil.Types(
+				idxCh,
+				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			),
+			Start: next,
 		}))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 			telem.NewSeries([]telem.TimeStamp{next}),
@@ -253,6 +252,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 
 	It("Should hand no refusal of the closed state to the error handler when an entry "+
 		"is durable after the state closes", func(ctx SpecContext) {
+		Expect(write(ctx, true)).To(Succeed())
 		hold := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
 		release := sync.OnceFunc(func() { close(hold.release) })
 		// Cleanups run last first, so a failed spec releases the sync before it shuts
@@ -271,8 +271,9 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		Expect(errs()).To(BeEmpty())
 		faults.logHold.Store(nil)
 		open(ctx)
-		Expect(db.RetrieveChannel(ctx, idx)).Error().
-			To(MatchError(cesium.ErrChannelNotFound))
+		// Run removes the files of the deleted key after the Open.
+		Expect(db.WaitRemoved(ctx, []cesium.ChannelKey{idx})).To(Succeed())
+		Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", idx)))
 	})
 
 	It("Should finish a range delete in progress before Run closes the state, so the "+
@@ -292,6 +293,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 			deleted <- db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{idx},
+				nil,
 				telem.TimeRange{Start: 2 * telem.SecondTS, End: 3 * telem.SecondTS},
 			)
 		}()
@@ -324,6 +326,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Clock:    idx,
 			Channels: []cesium.ChannelKey{idx},
+			Types:    testutil.Types(idxCh),
 			Start:    next,
 		}))
 		MustSucceed2(w.Write(ctx, telem.UnaryFrame(
@@ -357,6 +360,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 
 	It("Should finish a removal of the files of a deleted channel before Run stops "+
 		"the state and the log", func(ctx SpecContext) {
+		Expect(write(ctx, true)).To(Succeed())
 		hold := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
 		release := sync.OnceFunc(func() { close(hold.release) })
 		// Cleanups run last first, so a failed spec releases the removal before it
@@ -375,18 +379,20 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		Expect(errs()).ToNot(ContainElement(beMarked(cesium.ErrRemoveFailed)))
 		faults.channelHold.Store(nil)
 		open(ctx)
-		Expect(db.RetrieveChannel(ctx, idx)).Error().
-			To(MatchError(cesium.ErrChannelNotFound))
+		// Run removes the files of the deleted key after the Open.
+		Expect(db.WaitRemoved(ctx, []cesium.ChannelKey{idx})).To(Succeed())
+		Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", idx)))
 	})
 
 	It("Should return ErrDBClosed from a Delete after the stop of Run closes the log, "+
 		"and delete nothing", func(ctx SpecContext) {
+		Expect(write(ctx, true)).To(Succeed())
 		cancel()
 		Eventually(ran).Should(Receive(Succeed()))
 		Expect(db.Delete([]cesium.ChannelKey{idx})).To(MatchError(cesium.ErrDBClosed))
 		Expect(db.Close(ctx)).To(Succeed())
 		open(ctx)
-		Expect(MustSucceed(db.RetrieveChannel(ctx, idx)).Key).To(Equal(idx))
+		Expect(db.Keys()).To(ContainElement(HaveField("Key", idx)))
 	})
 
 	It("Should keep writes and reads going after a failed head write, and hand the "+
@@ -530,12 +536,11 @@ var _ = Describe("Dead segments on the pointer log, with a failed unlink", func(
 		DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 		DeferCleanup(func() { Expect(stop()).To(Succeed()) })
 		DeferCleanup(cancel)
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: other, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		chTypes := testutil.Types(
+			testutil.Channel{Key: other, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		)
 		write := func(w *cesium.Writer, frame telem.Frame[cesium.ChannelKey]) {
 			GinkgoHelper()
 			MustSucceed2(w.Write(ctx, frame, nil))
@@ -544,6 +549,7 @@ var _ = Describe("Dead segments on the pointer log, with a failed unlink", func(
 		clean := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{other},
 			Clock:    other,
+			Types:    chTypes,
 			Start:    telem.SecondTS,
 		}))
 		for _, s := range []telem.TimeStamp{1, 2} {
@@ -556,6 +562,7 @@ var _ = Describe("Dead segments on the pointer log, with a failed unlink", func(
 		faulted := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Clock:    idx,
+			Types:    chTypes,
 			Start:    telem.SecondTS,
 		}))
 		write(faulted, telem.MultiFrame(keys, []telem.Series{

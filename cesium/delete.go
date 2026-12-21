@@ -12,7 +12,6 @@ package cesium
 import (
 	"cmp"
 	"context"
-	"os"
 	"path"
 	"slices"
 	"strconv"
@@ -111,7 +110,11 @@ func dirNameToKey(name string) (ChannelKey, error) {
 // and the directory of the key goes with its last segment file. Until that removal
 // ends, which is after the root syncs, a channel of the key cannot be created. A
 // removal that an open read still holds when Run ends finishes at the next Open. A
-// Delete of a key whose removal failed also tries the removal again.
+// Delete of a key whose removal failed also tries the removal again. A key of keys can
+// also be a clock with no channel, such as one that Clocks returns. Delete deletes such
+// a clock only when no key outside keys uses it after the delete: a writer that claims
+// it, samples on it that are not durable, or a segment of another key on it keeps it,
+// and Delete then leaves it with no error.
 func (db *DB) Delete(keys []ChannelKey) error {
 	db.guard.check()
 	if db.engine != nil {
@@ -119,14 +122,12 @@ func (db *DB) Delete(keys []ChannelKey) error {
 			return err
 		}
 		<-db.engine.ready
+		return db.deleteLog(keys)
 	}
 	db.mu.Lock()
 	defer db.mu.Unlock()
 	if db.closed.Load() {
 		return ErrDBClosed
-	}
-	if db.engine != nil {
-		return db.deleteLog(keys)
 	}
 	keys = lo.Filter(lo.Uniq(keys), func(key ChannelKey, _ int) bool {
 		_, ok := db.mu.dbs.unary[key]
@@ -269,31 +270,6 @@ func undoneOnly(fs xfs.FS, name string) (bool, error) {
 	return len(entries) > 0, nil
 }
 
-// removeUncreated removes name from fs. When name is a directory that holds files of an
-// undone pointer log layout, it keeps those files, as a delete does.
-func removeUncreated(fs xfs.FS, name string) error {
-	info, err := fs.Stat(name)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() {
-		return fs.Remove(name)
-	}
-	entries, err := fs.List(name)
-	if err != nil {
-		return err
-	}
-	if slices.ContainsFunc(entries, func(e xfs.FileInfo) bool {
-		return undoneFile(e.Name())
-	}) {
-		return removeChannelDir(fs, name)
-	}
-	return fs.Remove(name)
-}
-
 // deletedDirInfix marks a channel directory that a delete of an older Core renamed and
 // that waits for removal.
 const deletedDirInfix = "-DELETE-"
@@ -320,6 +296,31 @@ func (db *DB) removeDirs(names ...string) {
 	})
 }
 
+// Clocks returns, in rising order, the clocks with no channel that the deletes of keys
+// can end. With a zero tr, it returns each clock of a segment of keys, in memory or in
+// parts, that no other key stores a segment on, for a Delete of keys and the clocks. A
+// key with a delete intent counts as gone. With a non-zero tr, it returns each clock of
+// a segment of keys that can reach tr, for a DeleteTimeRange of keys over tr with the
+// clocks. A record of keys in a part that is not packed can make it return each clock
+// of that part, also one that keys do not use in tr; DeleteTimeRange skips such a
+// clock. It never returns a clock with a channel, such as an index. The answer can be
+// old once it returns, and the delete checks it again. A part that it cannot read goes
+// to the error handler, and it leaves out each clock that it could find or prove
+// unused only through that part, so the delete of keys goes on and the clock stays for
+// a later delete. On the old layout, it returns no clock. It returns ErrDBClosed after
+// Close, and the error of ctx when ctx ends first.
+func (db *DB) Clocks(
+	ctx context.Context,
+	keys []ChannelKey,
+	tr telem.TimeRange,
+) ([]ChannelKey, error) {
+	db.guard.check()
+	if db.engine == nil {
+		return nil, nil
+	}
+	return db.clocksLog(ctx, keys, tr)
+}
+
 // DeleteTimeRange deletes a time range of data in the database in the given channels
 // This method return an error if the channel to be deleted is an index channel and
 // there are other channels depending on it in the time range. DeleteTimeRange is
@@ -329,7 +330,7 @@ func (db *DB) removeDirs(names ...string) {
 // when tr reaches only a part of a domain that no read shows, because a delete of
 // v0.62.0 lost its start or end, and that the next Open can show again. The same holds
 // for a delete of an index whose timestamps such a domain of one of its channels needs,
-// unless chs holds that channel.
+// unless keys holds that channel.
 //
 // Writers that open on tr in a channel it deletes, or in a dependent of an index it
 // deletes, wait until it releases tr. So does CreateChannel of a new dependent. It
@@ -342,9 +343,17 @@ func (db *DB) removeDirs(names ...string) {
 // an open writer, or the range of a DeleteTimeRange in flight on one of its channels,
 // reaches tr. Otherwise, it waits until no other DeleteTimeRange is in flight on one of
 // its channels.
+//
+// On the pointer log layout, DeleteTimeRange also deletes, in the same entry, the parts
+// of tr in the stamps of each of clocks, a clock with no channel, that no key outside
+// keys uses. Clocks returns the clocks to pass, and nil passes none. The reach of a
+// writer claim, and samples that are not durable yet, keep their stamps, and never
+// refuse the delete. When no key uses a clock after the delete, DeleteTimeRange deletes
+// the whole clock as Delete does. It skips a key of clocks that has a channel or that
+// is not a clock, and reports no history change for a clock.
 func (db *DB) DeleteTimeRange(
 	ctx context.Context,
-	chs []ChannelKey,
+	keys, clocks []ChannelKey,
 	tr telem.TimeRange,
 ) error {
 	db.guard.check()
@@ -353,9 +362,9 @@ func (db *DB) DeleteTimeRange(
 		err     error
 	)
 	if db.engine != nil {
-		changes, err = db.deleteTimeRangeLog(ctx, chs, tr)
+		changes, err = db.deleteTimeRangeLog(ctx, keys, tr, clocks)
 	} else {
-		changes, err = db.deleteTimeRange(ctx, chs, tr)
+		changes, err = db.deleteTimeRange(ctx, keys, tr)
 	}
 	for _, c := range changes {
 		db.historyChanges.Notify(ctx, c)
@@ -373,11 +382,10 @@ func (db *DB) deleteTimeRange(
 	if err = ctx.Err(); err != nil {
 		return nil, err
 	}
-	targets, end, err := db.startTimeRangeDelete(chs)
+	targets, err := db.startTimeRangeDelete(chs)
 	if err != nil {
 		return nil, err
 	}
-	defer end()
 	dels, releases, err := openTimeRangeDeletes(ctx, targets, tr)
 	if err != nil {
 		return nil, err
@@ -466,19 +474,11 @@ type deleteTarget struct {
 	dependent bool
 }
 
-// indexDelete records the index channels that a DeleteTimeRange deletes from. done
-// closes when the delete returns.
-type indexDelete struct {
-	indexes set.Set[ChannelKey]
-	done    chan struct{}
-}
-
 // startTimeRangeDelete returns the unary channels in chs and the dependents of the
-// index channels in chs, sorted by key. It records the index channels until end runs,
-// so that CreateChannel waits to add a dependent of one of them.
+// index channels in chs, sorted by key.
 func (db *DB) startTimeRangeDelete(
 	chs []ChannelKey,
-) (targets []deleteTarget, end func(), err error) {
+) (targets []deleteTarget, err error) {
 	db.mu.Lock()
 	defer db.mu.Unlock()
 	var (
@@ -488,7 +488,7 @@ func (db *DB) startTimeRangeDelete(
 	for _, ch := range lo.Uniq(chs) {
 		uDB, ok := db.mu.dbs.unary[ch]
 		if !ok {
-			return nil, nil, db.noChannelError(ch)
+			return nil, db.noChannelError(ch)
 		}
 		deleted.Add(ch)
 		targets = append(targets, deleteTarget{db: uDB})
@@ -511,26 +511,7 @@ func (db *DB) startTimeRangeDelete(
 	slices.SortFunc(targets, func(a, b deleteTarget) int {
 		return cmp.Compare(a.db.Channel().Key, b.db.Channel().Key)
 	})
-	return targets, db.recordIndexDelete(indexes), nil
-}
-
-// recordIndexDelete records a DeleteTimeRange on indexes until end runs, so that
-// CreateChannel waits to add a channel on one of them. The caller holds db.mu.
-func (db *DB) recordIndexDelete(indexes set.Set[ChannelKey]) (end func()) {
-	if len(indexes) == 0 {
-		return func() {}
-	}
-	del := &indexDelete{indexes: indexes, done: make(chan struct{})}
-	db.mu.indexDeletes = append(db.mu.indexDeletes, del)
-	return func() {
-		db.mu.Lock()
-		defer db.mu.Unlock()
-		db.mu.indexDeletes = slices.DeleteFunc(
-			db.mu.indexDeletes,
-			func(d *indexDelete) bool { return d == del },
-		)
-		close(del.done)
-	}
+	return targets, nil
 }
 
 // indexInUse returns the refusal of a delete of tr from index while dependent, a
@@ -554,19 +535,6 @@ func uncheckedFall(key ChannelKey, tr telem.TimeRange) error {
 			"those samples",
 		tr,
 	))
-}
-
-// indexDeleteDone returns a channel that closes when a running DeleteTimeRange on the
-// index of a channel in chs returns, or nil if none runs. The caller must hold db.mu.
-func (db *DB) indexDeleteDone(chs []Channel) <-chan struct{} {
-	for _, del := range db.mu.indexDeletes {
-		for _, ch := range chs {
-			if !ch.IsIndex && del.indexes.Contains(ch.Index) {
-				return del.done
-			}
-		}
-	}
-	return nil
 }
 
 func (db *DB) garbageCollect(ctx context.Context, maxGoRoutine uint) error {

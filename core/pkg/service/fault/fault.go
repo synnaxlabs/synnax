@@ -91,15 +91,13 @@ func New(cfg Config) *Reporter {
 	return r
 }
 
-// Handle logs err and queues its status for Run, with one status for each member of a
+// Handle logs err and queues its status for Run, with one status for each channel of a
 // join of channel errors, such as the samples that one drop takes from several
-// channels. It never blocks, so it can be the error handler of the storage layer.
+// channels. The status of a channel that several members name, such as two segments
+// that one failed sync takes back, names each of them. It never blocks, so it can be
+// the error handler of the storage layer.
 func (r *Reporter) Handle(err error) {
-	members := channelMembers(err)
-	statuses := make([]status.Status[any], len(members))
-	for i, member := range members {
-		statuses[i] = build(member)
-	}
+	statuses := buildEach(channelMembers(err))
 	if statuses[0].Variant == status.VariantWarning {
 		r.ins.L.Warn("raised a storage warning", zap.Error(err))
 	} else {
@@ -127,6 +125,27 @@ func channelMembers(err error) []error {
 		}
 	}
 	return members
+}
+
+// buildEach returns one status for each status key of members, in the order of their
+// first member. It builds the status of a key from the join of its members.
+func buildEach(members []error) []status.Status[any] {
+	var (
+		keys   []string
+		groups = make(map[string][]error, len(members))
+	)
+	for _, member := range members {
+		key := build(member).Key
+		if _, ok := groups[key]; !ok {
+			keys = append(keys, key)
+		}
+		groups[key] = append(groups[key], member)
+	}
+	statuses := make([]status.Status[any], len(keys))
+	for i, key := range keys {
+		statuses[i] = build(errors.Join(groups[key]...))
+	}
+	return statuses
 }
 
 // Clear queues for Run the delete of the status of the kind of fault that marker names,
@@ -340,8 +359,10 @@ func build(err error) status.Status[any] {
 				"which holds samples from %s to %s. A read of a channel with samples "+
 				"in or around the part can fail, whatever its time range. The samples "+
 				"stay on disk. Each log switch tries the part again, and keeps the "+
-				"deletes of its samples until a read passes. Check the disk. This "+
-				"status stays until you delete it. %s",
+				"deletes of its samples until a read passes. Check the disk. If the "+
+				"part stays bad, stop the Core and run `synnax repair`: it sets the "+
+				"part aside, with each segment file that only the part names, and "+
+				"keeps their bytes. This status stays until you delete it. %s",
 			id,
 			partErr.TimeRange.Start,
 			partErr.TimeRange.End,

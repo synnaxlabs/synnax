@@ -12,24 +12,7 @@ import * as z from "zod";
 
 import { errors } from "@/errors";
 import { zod } from "@/zod";
-
-const asParseError = (e: unknown): zod.ParseError => {
-  if (!zod.ParseError.matches(e)) throw new Error("expected ParseError");
-  return e as zod.ParseError;
-};
-
-const parseExpectingError = (
-  schema: z.ZodType,
-  value: unknown,
-  opts?: zod.ParseOptions,
-): zod.ParseError => {
-  try {
-    zod.parse(schema, value, opts);
-    throw new Error("expected parse to throw");
-  } catch (e) {
-    return asParseError(e);
-  }
-};
+import { asParseError, parseExpectingError } from "@/zod/testutil";
 
 describe("zod.parse", () => {
   describe("success", () => {

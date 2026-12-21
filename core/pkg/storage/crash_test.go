@@ -87,7 +87,7 @@ func updateOnDisk(ctx context.Context, disk *fault.FS, commit bool) {
 	}
 	stop := GoRun(ctx, l.Run)
 	Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
-	Expect(l.TS.CreateChannel(ctx, addedCh)).To(Succeed())
+	write(ctx, l, 10, indexCh.Key, addedCh.Key)
 	Expect(l.TS.Delete([]cesium.ChannelKey{dataCh.Key})).To(Succeed())
 	Expect(stop()).To(Succeed())
 	Expect(l.Close(ctx)).To(Succeed())
@@ -106,9 +106,8 @@ func expectData(
 	l := MustSucceed(storage.OpenLayer(ctx, diskConfig(disk, version)))
 	Expect(l.Update).To(BeNil())
 	Expect(readValue(l)).To(Equal(value))
-	MustSucceed(l.TS.RetrieveChannel(ctx, kept))
-	Expect(l.TS.RetrieveChannel(ctx, gone)).Error().
-		To(MatchError(cesium.ErrChannelNotFound))
+	Expect(l.TS.Keys()).To(ContainElement(live(kept)))
+	Expect(l.TS.Keys()).ToNot(ContainElement(live(gone)))
 	Expect(l.Close(ctx)).To(Succeed())
 }
 

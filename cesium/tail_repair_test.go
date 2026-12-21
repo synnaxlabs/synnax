@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -40,19 +41,18 @@ var _ = Describe("Repair of damaged segment tails", func() {
 		fs              *xfs.MemFS
 		db              *cesium.DB
 		idx, data, text cesium.ChannelKey
+		types           map[cesium.ChannelKey]telem.DataType
 	)
 	BeforeEach(func() {
-		DeferCleanup(func() { fs, db = nil, nil })
+		DeferCleanup(func() { fs, db, types = nil, nil, nil })
 	})
 	BeforeEach(func(ctx SpecContext) {
 		fs = xfs.NewMem()
 		db = DeferCloseContext(openDBOnFS(ctx, fs, cesium.WithPointerLog()))
 		stop = StartRun(db.Run)
 		idx, data, text = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
-		createWithIndex(ctx, db, idx, data, telem.Int64T)
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key: text, Index: idx, DataType: telem.StringT,
-		})).To(Succeed())
+		types = testutil.Types(withIndex(idx, data, telem.Int64T)...)
+		types[text] = telem.StringT
 	})
 	stamp := func(i int) telem.TimeStamp {
 		return telem.SecondTS + telem.TimeStamp(i)*telem.MillisecondTS
@@ -60,6 +60,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 	open := func(ctx context.Context, first int, keys ...cesium.ChannelKey) *cesium.Writer {
 		GinkgoHelper()
 		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Channels: append([]cesium.ChannelKey{idx}, keys...),
 			Clock:    idx,
 			Start:    stamp(first),
@@ -215,9 +216,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 	DescribeTable("Should cut only the absent sample after a full block",
 		func(ctx SpecContext, size int64) {
 			peer := GenerateChannelKey()
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: peer, Index: idx, DataType: telem.Int64T,
-			})).To(Succeed())
+			types[peer] = telem.Int64T
 			session(ctx, 0, 8193, data, peer)
 			cp := image(fs)
 			f := file(cp, data)
@@ -419,6 +418,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			done := make(chan error, 1)
 			go func() {
 				w, err := re.OpenWriter(ctx, cesium.WriterConfig{
+					Types:    types,
 					Clock:    idx,
 					Channels: []cesium.ChannelKey{data},
 					Start:    stamp(20000),
@@ -430,6 +430,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			}()
 			Eventually(gate.g.entered).Should(BeClosed())
 			Expect(re.DeleteTimeRange(ctx, []cesium.ChannelKey{data, idx},
+				nil,
 				telem.TimeRange{Start: stamp(0), End: stamp(3)})).To(Succeed())
 			release()
 			Eventually(done).Should(Receive(Succeed()))
@@ -498,13 +499,12 @@ var _ = Describe("Repair of damaged segment tails", func() {
 		var late cesium.ChannelKey
 		BeforeEach(func(ctx SpecContext) {
 			late = GenerateChannelKey()
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: late, Index: idx, DataType: telem.Int64T,
-			})).To(Succeed())
+			types[late] = telem.Int64T
 		})
 		backfill := func(ctx context.Context, first, n int) {
 			GinkgoHelper()
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    types,
 				Channels: []cesium.ChannelKey{late},
 				Clock:    idx,
 				Start:    stamp(first),
@@ -565,6 +565,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 				"the second tears",
 			func(ctx SpecContext) {
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types:    types,
 					Channels: []cesium.ChannelKey{idx, late},
 					Clock:    idx,
 					Start:    stamp(0),
@@ -597,11 +598,10 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			"Should keep the other key of a backfill of two keys when one tears",
 			func(ctx SpecContext) {
 				other := GenerateChannelKey()
-				Expect(db.CreateChannel(ctx, cesium.Channel{
-					Key: other, Index: idx, DataType: telem.Int64T,
-				})).To(Succeed())
+				types[other] = telem.Int64T
 				session(ctx, 0, 100, data)
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types:    types,
 					Channels: []cesium.ChannelKey{late, other},
 					Clock:    idx,
 					Start:    stamp(0),
@@ -646,6 +646,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			Expect(db.Close(ctx)).To(Succeed())
 			re := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
 			w := MustSucceed(re.OpenWriter(ctx, cesium.WriterConfig{
+				Types: types,
 				Clock: idx, Channels: []cesium.ChannelKey{data}, Start: stamp(3),
 			}))
 			MustSucceed2(
@@ -686,6 +687,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			tear(fs, data, 24, true)
 			re := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
 			w := MustSucceed(re.OpenWriter(ctx, cesium.WriterConfig{
+				Types: types,
 				Clock: idx, Channels: []cesium.ChannelKey{idx, data}, Start: stamp(5),
 			}))
 			Expect(w.Close(ctx)).To(Succeed())
@@ -700,12 +702,9 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			session(ctx, 3, 2)
 			first := idx
 			idx = GenerateChannelKey()
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: idx, IsIndex: true, DataType: telem.TimestampT,
-			})).To(Succeed())
+			types[idx] = telem.TimestampT
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
-			setIndex(fs, data, idx)
 			db = mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
 			session(ctx, 3, 2, data)
 			cp := image(fs)
@@ -730,11 +729,10 @@ var _ = Describe("Repair of damaged segment tails", func() {
 		"takeover cuts the stamps that the writer wrote data on", func(ctx SpecContext) {
 		session(ctx, 0, 12000, data)
 		other := GenerateChannelKey()
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key: other, Index: idx, DataType: telem.Int64T,
-		})).To(Succeed())
+		types[other] = telem.Int64T
 		tear(fs, idx, 96004, true)
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Clock:    idx,
 			Channels: []cesium.ChannelKey{other},
 			Start:    stamp(9000),
@@ -775,11 +773,10 @@ var _ = Describe("Repair of damaged segment tails", func() {
 		"repair of the takeover cuts", func(ctx SpecContext) {
 		session(ctx, 0, 12000, data)
 		other := GenerateChannelKey()
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key: other, Index: idx, DataType: telem.Int64T,
-		})).To(Succeed())
+		types[other] = telem.Int64T
 		tear(fs, idx, 96004, true)
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Clock:    idx,
 			Channels: []cesium.ChannelKey{other},
 			Start:    stamp(9000),
@@ -814,11 +811,10 @@ var _ = Describe("Repair of damaged segment tails", func() {
 		func(ctx SpecContext) {
 			session(ctx, 0, 12000, data)
 			other := GenerateChannelKey()
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: other, Index: idx, DataType: telem.Int64T,
-			})).To(Succeed())
+			types[other] = telem.Int64T
 			tear(fs, idx, 96004, true)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    types,
 				Clock:    idx,
 				Channels: []cesium.ChannelKey{other},
 				Start:    stamp(0),
@@ -851,6 +847,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 		func(ctx SpecContext) {
 			session(ctx, 0, 9, data)
 			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data},
+				nil,
 				telem.TimeRange{Start: stamp(3), End: stamp(6)})).To(Succeed())
 			tear(fs, idx, 72, true)
 			session(ctx, 10, 2, data)
@@ -894,10 +891,15 @@ var _ = Describe("Repair of damaged segment tails", func() {
 				),
 			)
 			Expect(iter.SeekFirst(ctx)).To(BeTrue())
-			cfg := cesium.WriterConfig{Clock: idx, Channels: keys, Start: stamp(10)}
+			cfg := cesium.WriterConfig{
+				Types:    types,
+				Clock:    idx,
+				Channels: keys,
+				Start:    stamp(10),
+			}
 			Expect(re.OpenWriter(ctx, cfg)).Error().To(MatchError(fault.fault))
 			Expect(
-				re.DeleteTimeRange(ctx, keys, telem.TimeRangeMax),
+				re.DeleteTimeRange(ctx, keys, nil, telem.TimeRangeMax),
 			).To(MatchError(fault.fault))
 			Expect(re.Delete(keys)).To(MatchError(fault.fault))
 			Eventually(clock.Pending).Should(Equal(1))

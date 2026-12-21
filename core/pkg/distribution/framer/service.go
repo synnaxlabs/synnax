@@ -53,6 +53,11 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to true.
 	PointerLogEnabled *bool
+	// ErrorHandler gets the cesium.ErrSamplesDropped errors of each writer that closes
+	// after its client is gone, so no caller gets them. It must not block.
+	//
+	// [OPTIONAL] - Defaults to a log of the error at the Error level.
+	ErrorHandler func(error)
 	// Instrumentation is used for logging, tracing, etc.
 	//
 	// [OPTIONAL]
@@ -73,6 +78,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.TS = override.Nil(c.TS, other.TS)
 	c.PointerLogEnabled = override.Nil(c.PointerLogEnabled, other.PointerLogEnabled)
+	c.ErrorHandler = override.Nil(c.ErrorHandler, other.ErrorHandler)
 	return c
 }
 
@@ -109,6 +115,7 @@ func OpenService(cfgs ...ServiceConfig) (*Service, error) {
 		PointerLogEnabled: cfg.PointerLogEnabled,
 		Writes:            writes,
 		RelayStopped:      s.relay.Stopped(),
+		ErrorHandler:      cfg.ErrorHandler,
 	}); err != nil {
 		return nil, err
 	}
@@ -180,11 +187,11 @@ func (s *Service) NewStreamer(cfg StreamerConfig) (Streamer, error) {
 	return s.relay.NewStreamer(cfg)
 }
 
-// SetChannelResolver injects the resolver that the writer and deleter services use to
-// look up the records of channels that Cesium does not store. It must be called before
-// opening writers on such channels or deleting time ranges of channels that are not
-// free.
+// SetChannelResolver injects the resolver that the iterator, writer, and deleter
+// services use to look up the records of channels. It must be called before opening
+// iterators or writers, or deleting time ranges of channels that are not free.
 func (s *Service) SetChannelResolver(resolver channel.Resolver) {
+	s.iterator.SetChannelResolver(resolver)
 	s.writer.SetChannelResolver(resolver)
 	s.deleter.SetChannelResolver(resolver)
 }

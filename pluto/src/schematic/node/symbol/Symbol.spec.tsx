@@ -28,20 +28,29 @@ import { telemTest } from "@/telem/aether/testutil";
 import { control } from "@/telem/control/aether";
 import { controlTest } from "@/telem/control/aether/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
+import { canvasTest } from "@/vis/render/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
+import { value } from "@/vis/value/aether";
 
-// A node with a command channel mounts the control chip.
-const REGISTRY = { ...symbolNode.REGISTRY, ...controlTest.createRegistry() };
+// A node with a command channel mounts the control chip, and a valve with a state
+// channel mounts its readout.
+const REGISTRY = {
+  ...symbolNode.REGISTRY,
+  ...value.REGISTRY,
+  ...controlTest.createRegistry(),
+};
 
 const LocalWrapper = createSynnaxWrapper({
   client: null,
   additionalRegistry: REGISTRY,
+  renderContext: canvasTest.record(),
 });
 
 const createCoreWrapper = (core: SyntheticCore): FC<PropsWithChildren> =>
   createSynnaxWrapper({
     client: null,
     additionalRegistry: REGISTRY,
+    renderContext: canvasTest.record(),
     telemFactories: [telemTest.createRemoteFactory(core)],
   });
 
@@ -68,12 +77,17 @@ const renderNode = (
   render(
     <Wrapper>
       <ReactFlowProvider>
-        <Node.REGISTRY.symbol.Node
-          nodeKey="s1"
-          selected={false}
-          onConfigChange={onConfigChange}
-          config={schematic.symbolNodeConfigZ.parse({ variant: "symbol", ...config })}
-        />
+        {/* The diagram's node holds each symbol, and a readout measures itself in it. */}
+        <div className="react-flow__node">
+          <Node.REGISTRY.symbol.Node
+            nodeKey="s1"
+            selected={false}
+            name=""
+            onNameChange={() => {}}
+            onConfigChange={onConfigChange}
+            config={schematic.symbolNodeConfigZ.parse({ variant: "symbol", ...config })}
+          />
+        </div>
       </ReactFlowProvider>
     </Wrapper>,
   );
@@ -91,6 +105,7 @@ const createCustomSymbol = async (
   const Wrapper = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: REGISTRY,
+    renderContext: canvasTest.record(),
     telemFactories,
   });
   return { key, client, Wrapper };
@@ -171,6 +186,7 @@ describe("Symbol node", () => {
       createSynnaxWrapper({
         client: null,
         additionalRegistry: REGISTRY,
+        renderContext: canvasTest.record(),
         telemFactories: [factory],
       }),
     );
@@ -839,6 +855,7 @@ describe("Symbol node", () => {
     const Wrapper = await createAsyncSynnaxWrapper({
       client,
       additionalRegistry: REGISTRY,
+      renderContext: canvasTest.record(),
     });
     const { findByRole } = renderNode(
       {
@@ -1004,6 +1021,7 @@ describe("Symbol node", () => {
     const Wrapper = await createAsyncSynnaxWrapper({
       client: denied,
       additionalRegistry: REGISTRY,
+      renderContext: canvasTest.record(),
     });
     const { findByText } = renderNode({ spec: { type: "custom", key } }, Wrapper);
     await findByText("Failed to load symbol");
@@ -1061,6 +1079,7 @@ describe("Symbol node", () => {
       const Wrapper = await createAsyncSynnaxWrapper({
         client,
         additionalRegistry: REGISTRY,
+        renderContext: canvasTest.record(),
         telemFactories: [],
       });
       return renderNode(

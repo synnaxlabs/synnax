@@ -61,16 +61,17 @@ ChangeContext.displayName = "Symbols.ChangeContext";
 
 const createSymbolParams = (
   ref: schematic.symbol.Ref,
-  label: string,
+  name?: string,
 ): Schematic.AddNodeProps<"symbol"> => ({
   key: id.create(),
+  name,
   config: {
     variant: "symbol",
     spec: ref,
     label:
       ref.type === "builtin" && Schematic.Node.labelInside(ref.name)
-        ? { label, orientation: "center" }
-        : { label },
+        ? { orientation: "center" }
+        : undefined,
   },
 });
 
@@ -78,16 +79,12 @@ const createSymbolParams = (
 interface StaticItem {
   key: string;
   name: string;
-  label: string;
 }
 
-const createStaticItem = (key: string): StaticItem => {
-  const name = Schematic.Node.builtinName(key);
-  const label = Schematic.Node.builtinLabel(key);
-  if (name != null && label != null) return { key, name, label };
-  const spec = Schematic.Node.resolveSpec(key);
-  return { key, name: spec.name, label: spec.label ?? spec.name };
-};
+const createStaticItem = (key: string): StaticItem => ({
+  key,
+  name: Schematic.Node.builtinName(key) ?? Schematic.Node.resolveSpec(key).name,
+});
 
 const itemsOf = (groups: Schematic.Node.Group[]): StaticItem[] =>
   [...new Set(groups.flatMap((g) => g.symbols))].map(createStaticItem);
@@ -153,7 +150,7 @@ const StaticListItem = (props: List.ItemProps<string>): ReactElement | null => {
   }
   const createParams = (): Schematic.AddNodeProps<"symbol"> | Schematic.AddNodeProps =>
     builtin != null
-      ? createSymbolParams(ref, item.label)
+      ? createSymbolParams(ref)
       : { key: id.create(), config: { variant } };
   const handleAddNode = () => {
     addNode(createParams());
@@ -426,9 +423,9 @@ const RemoteListItem = (props: RemoteListItemProps): ReactElement | null => {
 const remoteListItem = Component.renderProp(RemoteListItem);
 
 const RemoteSymbolListContextMenu = ({
-  ...rest
+  keys,
 }: Menu.ContextMenuMenuProps): ReactElement => {
-  const firstKey = rest.keys[0];
+  const firstKey = keys[0];
   const item = List.useItem<schematic.symbol.Key, schematic.symbol.Symbol>(firstKey);
   const canRename = Access.useUpdateGranted(schematic.symbol.resourceID(firstKey));
   const canDelete = Access.useDeleteGranted(schematic.symbol.resourceID(firstKey));
@@ -469,14 +466,6 @@ const RemoteSymbolListContextMenu = ({
   );
 };
 
-const useCreateSymbol = (selectedGroup: string) => {
-  const openEdit = Symbol.Edit.useModal();
-  const handleCreateSymbol = () => {
-    openEdit({ group: selectedGroup });
-  };
-  return handleCreateSymbol;
-};
-
 // The key of the cell that ends a custom group's grid and creates a symbol in it.
 const NEW_SYMBOL_KEY = "new-symbol";
 
@@ -485,7 +474,7 @@ interface NewSymbolCellProps {
 }
 
 const NewSymbolCell = ({ groupKey }: NewSymbolCellProps): ReactElement => {
-  const createSymbol = useCreateSymbol(groupKey);
+  const openEdit = Symbol.Edit.useModal();
   return (
     <Button.Button
       variant="text"
@@ -497,7 +486,7 @@ const NewSymbolCell = ({ groupKey }: NewSymbolCellProps): ReactElement => {
         CSS.BE("schematic-symbols", "button"),
         CSS.BE("schematic-symbols", "new"),
       )}
-      onClick={createSymbol}
+      onClick={() => openEdit({ group: groupKey })}
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();

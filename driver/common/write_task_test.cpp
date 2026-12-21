@@ -296,6 +296,69 @@ TEST(TestCommonWriteTask, SharedCommandChannelEchoesEachState) {
     );
 }
 
+/// @brief it should put the stored state channels on two indexes in one time group,
+/// open on both indexes in no group, and give each state frame one time.
+TEST(TestCommonWriteTask, StatesOnTwoIndexesShareOneTime) {
+    auto first = state_channel();
+    auto second = state_channel();
+    second.key = 5;
+    second.index = 6;
+    MockSink sink(
+        x::telem::HERTZ * 10,
+        {{1, first, x::telem::UINT8_T, "one"}, {4, second, x::telem::UINT8_T, "four"}},
+        false
+    );
+    const auto cfg = sink.writer_config();
+    EXPECT_EQ(cfg.channels, (std::vector<synnax::channel::Key>{3, 5, 2, 6}));
+    EXPECT_EQ(
+        cfg.time_groups,
+        (std::vector<std::vector<synnax::channel::Key>>{{3, 5}})
+    );
+    x::breaker::Breaker breaker;
+    x::telem::Frame fr;
+    pipeline::Authorities authorities;
+    const auto before = x::telem::Timestamp::now();
+    ASSERT_NIL(sink.read(breaker, fr, authorities));
+    EXPECT_EQ(fr.size(), 2);
+    EXPECT_FALSE(fr.contains(2));
+    EXPECT_FALSE(fr.contains(6));
+    ASSERT_NE(fr.times, nullptr);
+    ASSERT_EQ(fr.times->size(), 1);
+    EXPECT_EQ(fr.times->at(0).group, 0);
+    ASSERT_EQ(fr.times->at(0).series.size(), 1);
+    EXPECT_GE(fr.times->at(0).series.at<x::telem::Timestamp>(0), before);
+}
+
+/// @brief it should write a virtual state channel with no group and no time, and keep
+/// its index out of the writer.
+TEST(TestCommonWriteTask, VirtualStateHasNoGroup) {
+    auto stored = state_channel();
+    auto live = state_channel();
+    live.key = 5;
+    live.index = 0;
+    live.is_virtual = true;
+    MockSink sink(
+        x::telem::HERTZ * 10,
+        {{1, stored, x::telem::UINT8_T, "one"}, {4, live, x::telem::UINT8_T, "four"}},
+        false
+    );
+    const auto cfg = sink.writer_config();
+    EXPECT_EQ(cfg.channels, (std::vector<synnax::channel::Key>{3, 5, 2}));
+    EXPECT_EQ(cfg.time_groups, (std::vector<std::vector<synnax::channel::Key>>{{3}}));
+    MockSink only_virtual(
+        x::telem::HERTZ * 10,
+        {{4, live, x::telem::UINT8_T, "four"}},
+        false
+    );
+    EXPECT_TRUE(only_virtual.writer_config().time_groups.empty());
+    x::breaker::Breaker breaker;
+    x::telem::Frame fr;
+    pipeline::Authorities authorities;
+    ASSERT_NIL(only_virtual.read(breaker, fr, authorities));
+    EXPECT_TRUE(fr.contains(5));
+    EXPECT_TRUE(fr.times == nullptr || fr.times->empty());
+}
+
 /// @brief it should stream every command channel but report state only for the outputs
 /// that have a state channel.
 TEST(TestCommonWriteTask, OutputWithoutStateChannelReportsNoState) {
@@ -385,7 +448,6 @@ TEST(TestCommonWriteTask, testBasicOperation) {
         const auto fr = mock_writer_factory->writes
                             ->at(mock_writer_factory->writes->size() - 1)
                             .deep_copy();
-        if (fr.size() < 2) return 0;
         if (fr.empty()) return 0;
         if (!fr.contains(3)) return 0;
         return fr.at<uint8_t>(3, 0);
@@ -412,13 +474,16 @@ TEST(TestCommonWriteTask, testBasicOperation) {
     auto state_fr = mock_writer_factory->writes
                         ->at(mock_writer_factory->writes->size() - 1)
                         .deep_copy();
-    ASSERT_EQ(state_fr.size(), 2);
+    ASSERT_EQ(state_fr.size(), 1);
     ASSERT_EQ(state_fr.length(), 1);
     ASSERT_EQ(state_fr.contains(1), false);
-    ASSERT_EQ(state_fr.contains(2), true);
+    ASSERT_EQ(state_fr.contains(2), false);
     ASSERT_EQ(state_fr.contains(3), true);
     ASSERT_EQ(state_fr.at<uint8_t>(3, 0), 1);
-    ASSERT_GE(state_fr.at<x::telem::Timestamp>(2, 0), start_ts);
+    ASSERT_NE(state_fr.times, nullptr);
+    ASSERT_EQ(state_fr.times->size(), 1);
+    EXPECT_EQ(state_fr.times->at(0).group, 0);
+    ASSERT_GE(state_fr.times->at(0).series.at<x::telem::Timestamp>(0), start_ts);
 }
 
 /// @brief a start on a running task should ack the command without reopening

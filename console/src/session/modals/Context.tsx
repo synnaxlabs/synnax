@@ -53,11 +53,8 @@ export type Content<
 export type Guard = () => Promise<boolean>;
 
 /**
- * A single open modal. Its render and dismiss closures already have the modal's params
- * and result type bound (at push time, where they are known), so the entry itself is
- * untyped — letting the store hold a heterogeneous stack without erasing through
- * assertions. The closures cannot live in serializable state, which is why the stack
- * cannot live in Redux.
+ * A single open modal. Its closures bind the modal's params and result type at push
+ * time, so the stack holds modals of every type. Closures cannot live in Redux.
  */
 export interface Entry {
   /** A unique identity for the open modal. */
@@ -165,9 +162,8 @@ const [BaseContext, useStore] = context.create<Store>({
 export { useStore };
 
 /**
- * Provider creates the window-local modal store and makes it available to descendants
- * via context. Mount once near the root of each window; the store lives for the
- * window's lifetime and is never shared across windows or persisted.
+ * Context creates the modal store of a window and provides it to its descendants. Mount
+ * it once near the root of each window.
  */
 export const Context = ({ children }: PropsWithChildren): ReactElement => {
   const [store] = useState(() => new Store());

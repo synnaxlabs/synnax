@@ -531,6 +531,44 @@ describe("Custom.usePaints", () => {
     });
   });
 
+  describe("useEntryName", () => {
+    const state = (
+      extra: Partial<schematic.symbol.EnumerationState> = {},
+    ): schematic.symbol.State => ({
+      ...schematic.symbol.enumerationStateZ.parse({
+        type: "enumeration",
+        key: "active",
+        name: "Active",
+        enumeration: valve,
+      }),
+      ...extra,
+    });
+
+    it.each([
+      ["the name of the entry", new Map([["active", 2]]), "Fault"],
+      ["no name for a value that names no entry", new Map([["active", 5]]), null],
+      ["a blank with no value", new Map<string, number>(), ""],
+      ["a blank with no data", new Map([["active", NaN]]), ""],
+    ] as const)("should read %s", async (_, value, name) => {
+      const { result } = renderHook(
+        () => ({
+          name: Custom.useEntryName(state({ default: 2 }), value),
+          loaded: Custom.useEntryName(state(), new Map([["active", 2]])),
+        }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.loaded).toBe("Fault"));
+      expect(result.current.name).toBe(name);
+    });
+
+    it("should be blank with no state", () => {
+      const { result } = renderHook(() => Custom.useEntryName(undefined, 1), {
+        wrapper,
+      });
+      expect(result.current).toBe("");
+    });
+  });
+
   describe("useUnmatched", () => {
     // The entry fill shows once the enumeration loads.
     const createStateSpec = () =>

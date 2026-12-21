@@ -220,6 +220,28 @@ var _ = Describe("Reporter", func() {
 			)))
 	})
 
+	It("Should name every segment that one failed sync took back from a channel in "+
+		"its status", func(ctx SpecContext) {
+		reporter.Bind(store.db, store.statuses)
+		reporter.Handle(errors.Join(
+			samplesTakenBack(7, errors.New("first segment")),
+			samplesTakenBack(7, errors.New("second segment")),
+			samplesTakenBack(9, errors.New("third segment")),
+		))
+		Eventually(raised).WithArguments(ctx, "storage_fault/samples_taken_back/7").
+			Should(HaveField("Description", SatisfyAll(
+				ContainSubstring("samples of channel 7"),
+				ContainSubstring("first segment"),
+				ContainSubstring("second segment"),
+				Not(ContainSubstring("third segment")),
+			)))
+		Eventually(raised).WithArguments(ctx, "storage_fault/samples_taken_back/9").
+			Should(HaveField("Description", SatisfyAll(
+				ContainSubstring("third segment"),
+				Not(ContainSubstring("first segment")),
+			)))
+	})
+
 	It("Should raise one status for a join with a member that is not a channel error",
 		func(ctx SpecContext) {
 			reporter.Bind(store.db, store.statuses)
@@ -465,7 +487,7 @@ var _ = Describe("Reporter", func() {
 				ContainSubstring("stay on disk"),
 				ContainSubstring("Each log switch tries the part again"),
 				ContainSubstring("Check the disk"),
-				Not(ContainSubstring("repair")),
+				ContainSubstring("stop the Core and run `synnax repair`"),
 				ContainSubstring("chunk at 4096 fails its check"),
 			),
 		),

@@ -38,27 +38,27 @@ func (db *DB) timeOfClock(
 		return 0, err
 	}
 	db.mu.RLock()
-	ch, ok := db.channelOf(source)
-	if !ok {
-		err := db.noChannelError(source)
-		db.mu.RUnlock()
-		return 0, refuse(err)
+	gone := db.mu.skippedDirs.Contains(source) || db.deleteRunning(source)
+	recorded := db.mu.recorded.Contains(source)
+	var err error
+	if gone {
+		err = db.noChannelError(source)
 	}
 	db.mu.RUnlock()
-	timesItself := ch.Index == source
-	if !timesItself && !ch.IsIndex {
-		var err error
-		if timesItself, err = db.engine.storesOwnStamps(source); err != nil {
-			return 0, err
-		}
+	if err != nil {
+		return 0, refuse(err)
 	}
-	switch {
-	case ch.IsIndex:
+	if recorded {
 		return 0, refuse(channel.Wrap(source, errors.Wrap(
 			validate.ErrValidation,
 			"the source of a group is a clock",
 		)))
-	case timesItself:
+	}
+	timesItself, err := db.engine.storesOwnStamps(source)
+	if err != nil {
+		return 0, err
+	}
+	if timesItself {
 		return 0, refuse(channel.Wrap(source, errors.Wrap(
 			validate.ErrValidation,
 			"the source of a group times itself",
@@ -80,14 +80,16 @@ func (db *DB) timeOfClock(
 	return 0, refuse(channel.Wrap(source, ErrNoSampleAtStart))
 }
 
-// sourceDeleted returns ErrSourceDeleted for source when it has no channel.
-func (db *DB) sourceDeleted(source ChannelKey) error {
+// sourceDeleted returns errSourceDeleted for source when its delete has not finished,
+// or when a Drop since drops took every segment of source.
+func (db *DB) sourceDeleted(source ChannelKey, drops uint64) error {
 	db.mu.RLock()
-	defer db.mu.RUnlock()
-	if _, ok := db.channelOf(source); ok {
-		return nil
+	running := db.deleteRunning(source)
+	db.mu.RUnlock()
+	if running || (db.engine.state.Drops() != drops && !db.engine.known(source)) {
+		return channel.Wrap(source, errSourceDeleted)
 	}
-	return channel.Wrap(source, ErrSourceDeleted)
+	return nil
 }
 
 // timeOfPlan is the placement of the checked frame of a writer with a source, which the
@@ -131,6 +133,9 @@ func (w *logWriter) planMoves(ctx context.Context) error {
 	if _, _, err = w.commit(ctx, nil); err != nil {
 		return err
 	}
+	// A take back while a wait releases the lock takes the commits of w, so the move
+	// fails with it.
+	taken := w.takeBacks
 	if err = w.waitStamps(ctx, true); err != nil {
 		return err
 	}
@@ -138,7 +143,9 @@ func (w *logWriter) planMoves(ctx context.Context) error {
 		return err
 	}
 	// The move syncs w with the lock held, so a sync of w in progress lands here.
-	w.awaitFlight()
+	if w.awaitFlight(); w.takeBacks != taken {
+		return w.takeBackErr
+	}
 	return nil
 }
 
@@ -296,12 +303,12 @@ func sharedClock(groups []Group, writers []*logWriter) error {
 	return nil
 }
 
-// timeOfHandoff returns ErrTimeOfHandoff for key when old or next has a source.
+// timeOfHandoff returns errTimeOfHandoff for key when old or next has a source.
 func timeOfHandoff(old, next *logWriter, key ChannelKey) error {
 	for _, g := range []*logWriter{old, next} {
 		if g.stamps != nil && g.stamps.source != 0 {
 			return channel.Wrap(key, errors.Wrapf(
-				ErrTimeOfHandoff,
+				errTimeOfHandoff,
 				"source <%d>",
 				g.stamps.source,
 			))

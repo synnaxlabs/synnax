@@ -37,6 +37,9 @@ func (s *session) serveSyncs(ctx context.Context) (stop func()) {
 		}
 	}
 	return func() {
+		if s.syncTimer != nil {
+			s.syncTimer.Stop()
+		}
 		cancel()
 		wg.Wait()
 	}
@@ -58,8 +61,9 @@ func (s *session) writers() []*cesium.Writer {
 
 // syncOn syncs w at each receive from due or wake until ctx ends. A wake of the shared
 // writer also runs the bookkeeping of syncShared. It keeps the first error that the
-// session did not return yet, and drops the error of a closed writer, which the session
-// already returned.
+// session did not return yet. It keeps a loss even after ctx ended, since the sync took
+// the loss from its member. It drops the end of ctx, and the error of a closed writer,
+// which the session already returned.
 func (s *session) syncOn(
 	ctx context.Context,
 	w *cesium.Writer,
@@ -74,12 +78,14 @@ func (s *session) syncOn(
 			err = w.Sync(ctx)
 		case <-wake:
 			if s.w != nil {
-				err = s.syncShared(ctx, false)
+				err = s.syncShared(ctx)
 			} else {
 				err = w.Sync(ctx)
 			}
 		}
-		if err != nil && ctx.Err() == nil && !errors.Is(err, cesium.ErrWriterClosed) {
+		ended := ctx.Err() != nil && errors.Is(err, ctx.Err())
+		if errors.Is(err, errLost) ||
+			(err != nil && !ended && !errors.Is(err, cesium.ErrWriterClosed)) {
 			s.syncErr.CompareAndSwap(nil, &err)
 		}
 	}

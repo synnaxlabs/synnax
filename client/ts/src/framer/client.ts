@@ -13,6 +13,7 @@ import type {
   WebSocketClient,
 } from "@synnaxlabs/freighter";
 import {
+  type CrudeSeries,
   type CrudeTimeRange,
   type CrudeTimeStamp,
   errors,
@@ -20,9 +21,15 @@ import {
   TimeRange,
   TimeSpan,
 } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { channel } from "@/channel";
-import type { ChannelRetriever, CrudeSamples } from "@/framer/adapter";
+import { ValidationError } from "@/errors";
+import {
+  type ChannelRetriever,
+  channelsOfWrite,
+  type CrudeSamples,
+} from "@/framer/adapter";
 import { Deleter } from "@/framer/deleter";
 import { Feed, type FeedOptions } from "@/framer/feed";
 import { Frame } from "@/framer/frame";
@@ -34,6 +41,22 @@ import { resource } from "@/resource";
 
 export const resourceID = resource.createIDFactory<string>("framer");
 export const TYPE_RESOURCE_ID = resourceID("");
+
+/** Options for a write that opens, commits, and closes its own writer. */
+export interface WriteOptions {
+  /**
+   * When true, the Core stamps the samples when they arrive, so the write holds no
+   * time. The start is then where the time range that the write claims begins, so pass
+   * the current time.
+   */
+  arrivalTimed?: boolean;
+}
+
+/** Options for a write of one channel. */
+export interface WriteChannelOptions extends WriteOptions {
+  /** The time of each sample. A write of several channels holds "time" in its data. */
+  time?: CrudeSeries;
+}
 
 /** Config for {@link Client}. */
 export interface ClientConfig {
@@ -127,48 +150,74 @@ export class Client {
     start: CrudeTimeStamp,
     channel: channel.Key | channel.Name,
     data: CrudeSamples,
+    opts?: WriteChannelOptions,
   ): Promise<void>;
 
   async write(
     start: CrudeTimeStamp,
     channels: channel.Key[] | channel.Name[],
     data: CrudeSamples[],
+    opts?: WriteOptions,
   ): Promise<void>;
 
   async write(
     start: CrudeTimeStamp,
     data: Record<channel.Key | channel.Name, CrudeSamples>,
+    opts?: WriteOptions,
+  ): Promise<void>;
+
+  async write(
+    start: CrudeTimeStamp,
+    channels: channel.Params | Record<channel.Key | channel.Name, CrudeSamples>,
+    dataOrOpts?: CrudeSamples | CrudeSamples[] | WriteOptions,
+    opts?: WriteChannelOptions,
   ): Promise<void>;
 
   /**
    * Writes telemetry to the given channels, starting at the given timestamp. It commits
    * and closes before it returns, so the samples land on disk. The data takes the same
-   * forms as in {@link Writer.write}.
+   * forms as in {@link Writer.write}. `time` in the data holds the time of the samples,
+   * never a channel of that name.
    *
    * @param start - The timestamp of the first sample.
+   * @param channels - A channel or a list of channels, with the data after it, or a
+   * record of channels to data.
+   * @param dataOrOpts - The data of the channels. After a record, the options.
+   * @param opts - see {@link WriteChannelOptions}.
    * @throws {NotFoundError} if a channel does not exist.
    * @throws {UnauthorizedError} if another writer holds control of a channel.
-   * @throws {ValidationError} if the data type does not match the channel's.
+   * @throws {ValidationError} if the data type does not match the channel's, or if
+   * the `time` option is given for a write of more than one channel, or if `time` in
+   * the data is the time of no channel in the write.
    */
   async write(
     start: CrudeTimeStamp,
     channels: channel.Params | Record<channel.Key | channel.Name, CrudeSamples>,
-    data?: CrudeSamples | CrudeSamples[],
+    dataOrOpts?: CrudeSamples | CrudeSamples[] | WriteOptions,
+    opts?: WriteChannelOptions,
   ): Promise<void> {
-    const isRecord = data == null;
+    const isRecord = !z.validate(channel.paramsZ, channels);
+    const { time, arrivalTimed }: WriteChannelOptions =
+      (isRecord ? (dataOrOpts as WriteChannelOptions | undefined) : opts) ?? {};
+    const data = dataOrOpts as CrudeSamples | CrudeSamples[] | undefined;
+    if (time != null && (isRecord || Array.isArray(channels)))
+      throw new ValidationError(
+        'time is only for a write of one channel. Put "time" in the data.',
+      );
     const w = await this.openWriter({
       start,
-      channels: isRecord
-        ? Object.keys(channels as Record<channel.Key | channel.Name, CrudeSamples>)
-        : (channels as channel.Params),
+      channels: channelsOfWrite(isRecord ? Object.keys(channels) : channels),
+      arrivalTimed,
       mode: WriterMode.Persist,
       errOnUnauthorized: true,
       autoIndexPersistInterval: TimeSpan.MAX,
     });
     try {
-      if (isRecord)
-        await w.write(channels as Record<channel.Key | channel.Name, CrudeSamples>);
-      else await w.write(channels as channel.Params, data);
+      if (isRecord) await w.write(channels);
+      else if (time != null) {
+        const [lookup] = channel.lookups(channels);
+        await w.write({ time, [lookup]: data as CrudeSamples });
+      } else await w.write(channels, data);
     } catch (err) {
       // The write error is the cause; a close error would only hide it.
       await w.close().catch(() => {});

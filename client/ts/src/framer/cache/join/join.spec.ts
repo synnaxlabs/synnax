@@ -161,6 +161,14 @@ describe("Joins", () => {
       expect(joins.bounced(DATA)).toBe(false);
     });
 
+    it("should start the span of placed samples at the first one the read lacks", () => {
+      const { store, joins } = createJoins();
+      fillRead(store, [0, 1, 2, 3]);
+      write(joins, dataAt([2, 3, 4, 5], 2));
+      joins.landed(INDEX, joins.waiting(INDEX));
+      expect(leadingOf(store, DATA)?.timeRange.start).toEqual(at(4));
+    });
+
     it("should place streamed samples that a read's coverage claimed", () => {
       const { store, joins } = createJoins();
       // A read claims coverage past its newest sample when a writer lags.
@@ -192,6 +200,25 @@ describe("Joins", () => {
       expect(store.open(DATA)).toBe(store.raw(DATA, BLOCK + 1));
     });
 
+    it("should open a newer block whose held samples the read holds, and seal the older one", () => {
+      const { store, joins } = createJoins();
+      // A read covered the block before the stream sent anything.
+      store.raw(DATA, BLOCK).fill([], RANGE.end, [INDEX]);
+      store.set(block.rawKey(DATA, BLOCK), store.raw(DATA, BLOCK));
+      write(joins, dataAt([1, 2], 0));
+      write(joins, dataAt([70, 71], 2));
+      // The catch-up read ran after the second series, so it holds those samples.
+      const next = store.raw(DATA, BLOCK + 1);
+      next.fill([createData([700, 710], coreAlignment(2))], at(72), [INDEX]);
+      store.set(block.rawKey(DATA, BLOCK + 1), next);
+      store.addStamps(INDEX, createStamps([70, 71], coreAlignment(2)));
+      joins.landed(INDEX, joins.waiting(INDEX));
+      const first = store.raw(DATA, BLOCK);
+      expect(first.joined).toBe(false);
+      expect(first.coveredEnd).toEqual(RANGE.end);
+      expect(store.open(DATA)).toBe(next);
+    });
+
     it("should mark a member historyless when its join lands with no history", () => {
       const { store, joins } = createJoins();
       joins.landed(INDEX, joins.waiting(INDEX), true);
@@ -221,10 +248,48 @@ describe("Joins", () => {
       );
     });
 
-    it("should leave out a series the stream sent with no stamps", () => {
+    it("should send a member back to wait for a series the stream sent with no stamps", () => {
       const { store, joins } = createJoined();
+      // Another writer wrote the clock, so the frame holds no stamps for second 3.
+      expect(write(joins, [DATA, createData([30], coreAlignment(2))])).toEqual(
+        new Set([INDEX]),
+      );
+      write(joins, dataAt([4], 3));
+      expect(keysOf(joins)).toEqual([DATA]);
+      const b = store.raw(DATA, BLOCK);
+      expect(b.covers(new TimeRange(at(3), at(4)))).toBe(false);
+      expect(
+        b.seriesIn(TimeRange.MAX).flatMap((x) => Array.from(x).map(Number)),
+      ).toEqual([10, 20]);
+    });
+
+    it("should land a member whose read began after a series with no stamps", () => {
+      const { joins } = createJoined();
       write(joins, [DATA, createData([30], coreAlignment(2))]);
-      expect(streamed(store, DATA)).toEqual([10, 20]);
+      joins.landed(INDEX, joins.waiting(INDEX));
+      expect(joins.joined(DATA)).toBe(true);
+    });
+
+    it("should wait again after a landing that held a series with no stamps", () => {
+      const { joins } = createJoins();
+      const waits = joins.waiting(INDEX);
+      // The read can begin before the stream sends the series.
+      write(joins, [DATA, createData([30], coreAlignment(2))]);
+      expect(joins.landed(INDEX, waits)).toEqual(new Set([INDEX]));
+      expect(keysOf(joins)).toEqual([DATA]);
+      expect(joins.bounced(DATA)).toBe(true);
+    });
+
+    it("should not cover the span of a held series with no stamps", () => {
+      const { store, joins } = createJoins();
+      const waits = joins.waiting(INDEX);
+      write(joins, dataAt([1], 0));
+      write(joins, [DATA, createData([20], coreAlignment(1))]);
+      write(joins, dataAt([3], 2));
+      expect(joins.landed(INDEX, waits)).toEqual(new Set([INDEX]));
+      expect(store.raw(DATA, BLOCK).coveredEnd.before(at(2))).toBe(true);
+      // The member holds the stamped series after it for the next landing.
+      expect(joins.catchUpFrom(DATA, RANGE.end.add(TimeSpan.days(1)))).toBe(BLOCK);
     });
 
     it("should place the samples of the clock's own channel by themselves", () => {
@@ -236,6 +301,19 @@ describe("Joins", () => {
       expect(Array.from(leadingOf(store, INDEX) ?? [])).toEqual(
         [1, 2].map((s) => at(s).valueOf()),
       );
+    });
+
+    it("should keep the stamps of a joined clock channel once, in any frame order", () => {
+      const bytesOf = (...entries: Entry[]): number => {
+        const { store, joins } = createJoins();
+        joins.join(INDEX, INDEX);
+        joins.landed(INDEX, joins.waiting(INDEX));
+        write(joins, ...entries);
+        return store.raw(INDEX, BLOCK).bytes;
+      };
+      const own: Entry = [INDEX, createStamps([1, 2], coreAlignment(0))];
+      expect(bytesOf(own, dataAt([1, 2], 0))).toBe(bytesOf(own));
+      expect(bytesOf(dataAt([1, 2], 0), own)).toBe(bytesOf(own));
     });
 
     it("should split a series at a block edge and keep its alignments", () => {
@@ -364,6 +442,16 @@ describe("Joins", () => {
       joins.flush(DATA);
       expect(joins.bounced(DATA)).toBe(false);
     });
+
+    it("should be true after a landing that placed a held sample and waited again", () => {
+      const { joins } = createJoins();
+      const waits = joins.waiting(INDEX);
+      write(joins, dataAt([1], 0));
+      write(joins, [DATA, createData([20], coreAlignment(1))]);
+      expect(joins.landed(INDEX, waits)).toEqual(new Set([INDEX]));
+      expect(keysOf(joins)).toEqual([DATA]);
+      expect(joins.bounced(DATA)).toBe(true);
+    });
   });
 
   describe("catchUpFrom", () => {
@@ -391,6 +479,19 @@ describe("Joins", () => {
       expect(joins.has(DATA)).toBe(false);
       expect(store.open(DATA)).toBeNull();
       expect(keysOf(joins)).toEqual([]);
+    });
+
+    it("should keep a member in its join when it joins again on another clock", () => {
+      const { store, joins } = createJoined();
+      joins.join(DATA, 9);
+      expect(joins.clockOf(DATA)).toBe(INDEX);
+      joins.leave(DATA, INDEX);
+      expect(joins.has(DATA)).toBe(true);
+      expect(store.open(DATA)).not.toBeNull();
+      write(joins, dataAt([3], 2));
+      expect(streamed(store, DATA)).toEqual([10, 20, 30]);
+      joins.leave(DATA, INDEX);
+      expect(joins.has(DATA)).toBe(false);
     });
   });
 

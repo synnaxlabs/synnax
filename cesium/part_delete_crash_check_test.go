@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -37,6 +38,13 @@ const (
 	partDelNudge cesium.ChannelKey = 3
 	// partDelCommits is the number of commits of the workload, of ten samples each.
 	partDelCommits = 6
+)
+
+// partDelTypes holds the data type of each channel of the workload and of partDelNudge.
+var partDelTypes = testutil.Types(
+	testutil.Channel{Key: partDelIndex, IsIndex: true, DataType: telem.TimestampT},
+	testutil.Channel{Key: partDelData, Index: partDelIndex, DataType: telem.Float64T},
+	testutil.Channel{Key: partDelNudge, IsIndex: true, DataType: telem.TimestampT},
 )
 
 // partDelValues returns the values of the workload, less the ones in deleted. Commit i
@@ -106,6 +114,7 @@ func partDelRecover(
 		Channels: []cesium.ChannelKey{partDelIndex, partDelData},
 		Clock:    partDelIndex,
 		Start:    10_000 * telem.SecondTS,
+		Types:    partDelTypes,
 	})
 	if err != nil {
 		return nil, errors.Wrap(err, "open writer")
@@ -267,24 +276,6 @@ var _ = Describe("Check: a crash from a delete over parted segments to the next 
 				db := MustSucceed(partDelOpen(ctx, fs, clock, sizeCap))
 				stop := StartRun(db.Run)
 				keys := []cesium.ChannelKey{partDelIndex, partDelData}
-				Expect(db.CreateChannel(
-					ctx,
-					cesium.Channel{
-						Key:      partDelIndex,
-						IsIndex:  true,
-						DataType: telem.TimestampT,
-					},
-					cesium.Channel{
-						Key:      partDelData,
-						Index:    partDelIndex,
-						DataType: telem.Float64T,
-					},
-					cesium.Channel{
-						Key:      partDelNudge,
-						IsIndex:  true,
-						DataType: telem.TimestampT,
-					},
-				)).To(Succeed())
 				nudges := 0
 				nudge := func() {
 					GinkgoHelper()
@@ -294,6 +285,7 @@ var _ = Describe("Check: a crash from a delete over parted segments to the next 
 						Channels: []cesium.ChannelKey{partDelNudge},
 						Clock:    partDelNudge,
 						Start:    stamp,
+						Types:    partDelTypes,
 					}))
 					MustSucceed2(w.Write(ctx, telem.MultiFrame(
 						[]cesium.ChannelKey{partDelNudge},
@@ -306,6 +298,7 @@ var _ = Describe("Check: a crash from a delete over parted segments to the next 
 					Channels: keys,
 					Clock:    partDelIndex,
 					Start:    100 * telem.SecondTS,
+					Types:    partDelTypes,
 				}))
 				for i := range partDelCommits {
 					stamps := make([]telem.TimeStamp, 10)
@@ -334,7 +327,7 @@ var _ = Describe("Check: a crash from a delete over parted segments to the next 
 				cut := telem.NewRangeSeconds(205, 505)
 				rest := partDelValues(cut)
 				im.set(true, false)
-				Expect(db.DeleteTimeRange(ctx, keys, cut)).To(Succeed())
+				Expect(db.DeleteTimeRange(ctx, keys, nil, cut)).To(Succeed())
 				im.set(true, true)
 				Expect(partDelRead(ctx, db)).To(Equal(rest), "a read after the delete")
 				partDelSwitch(disk, clock, nudge)

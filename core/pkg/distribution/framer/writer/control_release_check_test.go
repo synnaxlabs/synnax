@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	xcontrol "github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -70,7 +71,7 @@ var _ = Describe("Control updates and release", func() {
 		keys := make([]cesium.ChannelKey, n)
 		for i := range keys {
 			keys[i] = GenerateChannelKey()
-			Expect(db.CreateChannel(ctx, cesium.Channel{
+			Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
 				Key:      keys[i],
 				IsIndex:  true,
 				DataType: telem.TimestampT,
@@ -195,6 +196,7 @@ var _ = Describe("Control updates and release", func() {
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{keys[0]},
+				nil,
 				(2 * telem.SecondTS).Range(3*telem.SecondTS),
 			)).To(Succeed())
 			Expect(db.Delete([]cesium.ChannelKey{keys[1]})).To(Succeed())

@@ -19,7 +19,6 @@ import (
 	"strings"
 	"sync"
 	"text/tabwriter"
-	"time"
 
 	"github.com/samber/lo"
 	"github.com/spf13/cobra"
@@ -107,7 +106,7 @@ func run(
 		return err
 	}
 	if len(keys) > 0 {
-		return purge(ctx, w, layer, &faults, keys, runLayer(ctx, layer, &faults, keys))
+		return purge(ctx, w, layer, &faults, keys, runLayer(ctx, layer))
 	}
 	kept, err := channel.KeptData(ctx, layer.Gorp, layer.TS)
 	if err = errors.Join(err, layer.Close(ctx)); err != nil {
@@ -120,47 +119,23 @@ func run(
 }
 
 // runLayer runs layer, as a delete waits for the run and the run removes the deleted
-// files. The returned stop waits until the files of keys are gone or a removal fails,
-// then stops the run and waits for it.
+// files. The returned stop waits until the files of keys are gone or a removal that
+// holds them fails, then stops the run and waits for it. stop returns no failed
+// removal, which faults holds for each key.
 func runLayer(
 	ctx context.Context,
 	layer *storage.Layer,
-	faults *faultLog,
-	keys []channel.Key,
-) (stop func() error) {
+) (stop func(keys []channel.Key) error) {
 	runCtx, cancel := context.WithCancel(ctx)
 	ran := make(chan error, 1)
 	go func() { ran <- layer.Run(runCtx) }()
-	purged := set.New(keys...)
-	return func() error {
-		defer cancel()
-		ticker := time.NewTicker(10 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			stored, err := layer.TS.Keys()
-			if err != nil {
-				cancel()
-				return errors.Join(err, errors.Skip(<-ran, context.Canceled))
-			}
-			deleting := slices.ContainsFunc(stored, func(k cesium.StoredKey) bool {
-				return k.Deleted && purged.Contains(channel.Key(k.Key))
-			})
-			failed := slices.ContainsFunc(faults.all(), func(err error) bool {
-				return errors.Is(err, cesium.ErrRemoveFailed)
-			})
-			if !deleting || failed {
-				cancel()
-				return errors.Skip(<-ran, context.Canceled)
-			}
-			select {
-			case err = <-ran:
-				return err
-			case <-ctx.Done():
-				cancel()
-				return errors.Join(ctx.Err(), errors.Skip(<-ran, context.Canceled))
-			case <-ticker.C:
-			}
-		}
+	return func(keys []channel.Key) error {
+		err := layer.TS.WaitRemoved(ctx, channel.Keys(keys).Uint32())
+		cancel()
+		return errors.Join(
+			errors.Skip(err, cesium.ErrRemoveFailed),
+			errors.Skip(<-ran, context.Canceled),
+		)
 	}
 }
 
@@ -221,40 +196,126 @@ func (f *faultLog) all() []error {
 }
 
 // purge removes the data of keys from layer, closes layer, and writes the result and
-// the reports of faults to w. A failed removal of the data of a key of keys fails it.
+// the reports of faults to w. A failed removal of the data of a key of keys fails it,
+// and so does a failed removal of a clock that the purge ends with its last key.
 func purge(
 	ctx context.Context,
 	w io.Writer,
 	layer *storage.Layer,
 	faults *faultLog,
 	keys []channel.Key,
-	stop func() error,
+	stop func(keys []channel.Key) error,
 ) error {
-	empty, err := channel.Purge(ctx, layer.Gorp, layer.TS, keys)
+	empty, ended, err := purgeKeys(ctx, layer, faults, keys)
+	purged := set.New(slices.Concat(keys, ended)...)
 	// stop waits for the removals, so a removal that fails reaches faults first.
-	if err = errors.Join(err, stop(), layer.Close(ctx)); err != nil {
+	var stored []cesium.StoredKey
+	if err = errors.Join(err, stop(purged.Slice())); err == nil {
+		stored, err = layer.TS.Keys()
+	}
+	if err = errors.Join(err, layer.Close(ctx)); err != nil {
 		return errors.Join(report(w, faults.all()), err)
 	}
-	purged := set.New(keys...)
-	failed, other := lo.FilterReject(faults.all(), func(err error, _ int) bool {
-		chErr, ok := errors.AsType[cesium.ChannelError](err)
-		return ok && purged.Contains(channel.Key(chErr.Key)) &&
-			errors.Is(err, cesium.ErrRemoveFailed)
+	removals, other := lo.FilterReject(faults.all(), func(err error, _ int) bool {
+		return errors.Is(err, cesium.ErrRemoveFailed)
 	})
-	if err = errors.Join(failed...); err != nil {
-		return errors.Join(report(w, other), err)
+	kept := set.New(
+		lo.FilterMap(stored, func(k cesium.StoredKey, _ int) (channel.Key, bool) {
+			return channel.Key(k.Key), purged.Contains(channel.Key(k.Key))
+		})...,
+	)
+	// A purged key whose removal failed after its files went, such as at the sync of
+	// the root, also fails the purge, so that a rerun makes the removal durable.
+	failed := set.New(kept.Slice()...)
+	for _, err := range removals {
+		if chErr, ok := errors.AsType[cesium.ChannelError](err); ok &&
+			purged.Contains(channel.Key(chErr.Key)) {
+			failed.Add(channel.Key(chErr.Key))
+		}
+	}
+	gone := lo.Reject(
+		keys,
+		func(k channel.Key, _ int) bool { return failed.Contains(k) },
+	)
+	// The purge does not know which of its keys ended a clock, so a clock whose
+	// removal failed holds back the success line of every key.
+	if lo.SomeBy(ended, failed.Contains) {
+		gone = nil
 	}
 	var result strings.Builder
-	if removed, _ := lo.Difference(keys, empty); len(removed) > 0 {
+	if removed, _ := lo.Difference(gone, empty); len(removed) > 0 {
 		result.WriteString("Removed the data of " + channels(removed) + ".\n")
 	}
-	if len(empty) > 0 {
-		result.WriteString(noData(empty))
+	if emptyGone := lo.Intersect(gone, empty); len(emptyGone) > 0 {
+		result.WriteString(noData(emptyGone))
 	}
 	if _, err = io.WriteString(w, result.String()); err != nil {
 		return err
 	}
-	return report(w, other)
+	if len(failed) == 0 {
+		return report(w, faults.all())
+	}
+	if err = report(w, other); err != nil {
+		return err
+	}
+	if len(kept) > 0 {
+		removals = append([]error{stillOnDisk(kept)}, removals...)
+	}
+	return errors.Join(removals...)
+}
+
+// stillOnDisk returns the refusal of the purge of keys, whose files storage still
+// holds. It matches cesium.ErrRemoveFailed. A removal failure of another key, such as
+// a deleted data channel of an index, can keep the files.
+func stillOnDisk(keys set.Set[channel.Key]) error {
+	sorted := keys.Slice()
+	slices.Sort(sorted)
+	return errors.Mark(errors.Newf(
+		"the data of %s is still on disk. Fix the cause of each failed removal, "+
+			"then run this command again",
+		channels(sorted),
+	), cesium.ErrRemoveFailed)
+}
+
+// purgeKeys purges keys from layer as channel.Purge does, and also returns each clock
+// that the purge ends with its last key. It removes nothing when storage sends faults
+// the error of a part that it cannot read, as that part can name a user of a clock.
+func purgeKeys(
+	ctx context.Context,
+	layer *storage.Layer,
+	faults *faultLog,
+	keys []channel.Key,
+) (empty, ended channel.Keys, err error) {
+	clocks := func() (set.Set[channel.Key], error) {
+		stored, err := layer.TS.Keys()
+		return set.New(lo.FilterMap(stored, func(k cesium.StoredKey, _ int) (
+			channel.Key,
+			bool,
+		) {
+			return channel.Key(k.Key), len(k.Users) > 0
+		})...), err
+	}
+	read := len(faults.all())
+	before, err := clocks()
+	if err != nil {
+		return nil, nil, err
+	}
+	if slices.ContainsFunc(faults.all()[read:], func(err error) bool {
+		return errors.Is(err, cesium.ErrPartReadFailed)
+	}) {
+		return nil, nil, errors.Wrap(
+			cesium.ErrPartReadFailed,
+			"failed to read the users of each clock, so the purge removes nothing",
+		)
+	}
+	if empty, err = channel.Purge(ctx, layer.Gorp, layer.TS, keys); err != nil {
+		return nil, nil, err
+	}
+	after, err := clocks()
+	if err != nil {
+		return nil, nil, err
+	}
+	return empty, before.Difference(after).Slice(), nil
 }
 
 // channels names keys as prose: "channel 12", "channels 12 and 13", or "channels 12,

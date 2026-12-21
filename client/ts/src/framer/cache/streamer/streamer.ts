@@ -497,10 +497,10 @@ export class Multiplexed {
     const missed = this.missed;
     this.missed = new Map();
     // The joins wake once every span is applied, so no catch-up round takes its waits
-    // between the spans of one index's channels.
-    const waiting = new Set<channel.Key>();
+    // between the spans of one clock's channels.
+    const waiting = new Set<number>();
     for (const [key, tr] of missed)
-      joins.invalidate(key, tr, true).forEach((index) => waiting.add(index));
+      joins.invalidate(key, tr, true).forEach((clock) => waiting.add(clock));
     onWait(waiting);
     // A latest reader reads the samples after its newest one again on a drop, which
     // also reaches a stored channel that has no open block.

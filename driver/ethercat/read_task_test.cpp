@@ -431,8 +431,9 @@ TEST_F(EtherCATReadTest, ParseConfigRejectsAScaledIntegerChannel) {
     );
 }
 
-/// @brief it should write the data channels and their index channel.
-TEST_F(EtherCATReadTest, WriterConfigIncludesAllChannels) {
+/// @brief it should open the writer on the data channels and their index, and put
+/// the data channels in one time group.
+TEST_F(EtherCATReadTest, WriterConfigGroupsTheDataChannels) {
     auto ch1 = this->create_data_channel("ch1", x::telem::INT16_T);
 
     auto cfg = this->create_base_config();
@@ -442,8 +443,113 @@ TEST_F(EtherCATReadTest, WriterConfigIncludesAllChannels) {
     ReadTaskConfig task_cfg(client, parser);
     ASSERT_NIL(parser.error());
 
-    auto writer_cfg = task_cfg.writer_config();
-    EXPECT_EQ(writer_cfg.channels.size(), 2);
+    const auto writer_cfg = task_cfg.writer_config();
+    EXPECT_EQ(
+        writer_cfg.channels,
+        (std::vector<synnax::channel::Key>{ch1.key, this->index_channel.key})
+    );
+    ASSERT_EQ(writer_cfg.time_groups.size(), 1);
+    EXPECT_EQ(writer_cfg.time_groups[0], std::vector<synnax::channel::Key>{ch1.key});
+}
+
+/// @brief it should put the channels of two indexes in one time group, open on the
+/// indexes in no group, and give each read one time.
+TEST_F(EtherCATReadTest, ChannelsOfTwoIndexesShareOneGroup) {
+    const auto other_index = ASSERT_NIL_P(
+        this->client->channels
+            .create(make_unique_channel_name("time"), x::telem::TIMESTAMP_T, 0, true)
+    );
+    const auto ch1 = this->create_data_channel("status", x::telem::INT16_T);
+    const auto ch2 = ASSERT_NIL_P(this->client->channels.create(
+        make_unique_channel_name("sensor"),
+        x::telem::INT32_T,
+        other_index.key
+    ));
+    auto cfg = this->create_base_config();
+    cfg["channels"].push_back(create_input_channel_config(ch1, 0x6000, 1, "int16"));
+    cfg["channels"].push_back(create_input_channel_config(ch2, 0x6000, 2, "int32"));
+    auto parser = x::json::Parser(cfg);
+    ReadTaskConfig task_cfg(this->client, parser);
+    ASSERT_NIL(parser.error());
+
+    const auto writer_cfg = task_cfg.writer_config();
+    std::vector<synnax::channel::Key> keys{
+        ch1.key,
+        ch2.key,
+        this->index_channel.key,
+        other_index.key
+    };
+    std::ranges::sort(keys.begin() + 2, keys.end());
+    EXPECT_EQ(writer_cfg.channels, keys);
+    ASSERT_EQ(writer_cfg.time_groups.size(), 1);
+    EXPECT_EQ(
+        writer_cfg.time_groups[0],
+        (std::vector<synnax::channel::Key>{ch1.key, ch2.key})
+    );
+
+    auto source = ReadTaskSource(this->engine, std::move(task_cfg));
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    x::breaker::Breaker brk;
+    brk.start();
+    x::telem::Frame frame;
+    ASSERT_NIL(source.read(brk, frame).error);
+    ASSERT_EQ(frame.size(), 2);
+    EXPECT_FALSE(frame.contains(this->index_channel.key));
+    EXPECT_FALSE(frame.contains(other_index.key));
+    ASSERT_NE(frame.times, nullptr);
+    ASSERT_EQ(frame.times->size(), 1);
+    EXPECT_EQ(frame.times->at(0).group, 0);
+    EXPECT_EQ(frame.times->at(0).series.size(), frame.series->at(0).size());
+    brk.stop();
+    ASSERT_NIL(source.stop());
+}
+
+/// @brief it should leave a virtual channel out of the time group, and declare no
+/// group for a task with only virtual channels.
+TEST_F(EtherCATReadTest, VirtualChannelHasNoGroup) {
+    const auto stored = this->create_data_channel("status", x::telem::INT16_T);
+    const auto virt = ASSERT_NIL_P(this->client->channels.create(
+        make_unique_channel_name("virtual"),
+        x::telem::INT32_T,
+        true
+    ));
+    auto cfg = this->create_base_config();
+    cfg["channels"].push_back(create_input_channel_config(stored, 0x6000, 1, "int16"));
+    cfg["channels"].push_back(create_input_channel_config(virt, 0x6000, 2, "int32"));
+    auto parser = x::json::Parser(cfg);
+    ReadTaskConfig task_cfg(this->client, parser);
+    ASSERT_NIL(parser.error());
+    const auto writer_cfg = task_cfg.writer_config();
+    EXPECT_EQ(
+        writer_cfg.channels,
+        (std::vector<synnax::channel::Key>{
+            stored.key,
+            virt.key,
+            this->index_channel.key
+        })
+    );
+    ASSERT_EQ(writer_cfg.time_groups.size(), 1);
+    EXPECT_EQ(writer_cfg.time_groups[0], std::vector<synnax::channel::Key>{stored.key});
+
+    auto only_cfg = this->create_base_config();
+    only_cfg["channels"].push_back(
+        create_input_channel_config(virt, 0x6000, 2, "int32")
+    );
+    auto only_parser = x::json::Parser(only_cfg);
+    ReadTaskConfig only(this->client, only_parser);
+    ASSERT_NIL(only_parser.error());
+    EXPECT_EQ(only.writer_config().channels, std::vector{virt.key});
+    EXPECT_TRUE(only.writer_config().time_groups.empty());
+    auto source = ReadTaskSource(this->engine, std::move(only));
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    x::breaker::Breaker brk;
+    brk.start();
+    x::telem::Frame frame;
+    ASSERT_NIL(source.read(brk, frame).error);
+    ASSERT_EQ(frame.size(), 1);
+    EXPECT_EQ(frame.times, nullptr);
+    brk.stop();
+    ASSERT_NIL(source.stop());
 }
 
 /// @brief it should report a read channel on a slave device that does not exist.
@@ -618,9 +724,9 @@ TEST_F(EtherCATReadTest, ParseConfigBoundsTheReadSizeAcrossEnabledChannels) {
     ASSERT_NIL(under.error());
 }
 
-/// @brief it should write the cycle time of each sample to the index channel of the
-/// frame.
-TEST_F(EtherCATReadTest, SourceWritesTheSampleTimesToTheIndexChannel) {
+/// @brief it should write the cycle time of each sample as the time of the group, and
+/// leave the index channel out of the frame.
+TEST_F(EtherCATReadTest, SourceWritesTheSampleTimesAsTheGroupTime) {
     auto cfg = this->create_int16_config();
     auto parser = x::json::Parser(cfg);
     ReadTaskConfig task_cfg(this->client, parser);
@@ -631,9 +737,11 @@ TEST_F(EtherCATReadTest, SourceWritesTheSampleTimesToTheIndexChannel) {
     brk.start();
     x::telem::Frame frame;
     ASSERT_NIL(source.read(brk, frame).error);
-    const auto index = std::ranges::find(*frame.channels, this->index_channel.key);
-    ASSERT_NE(index, frame.channels->end());
-    const auto &times = frame.series->at(index - frame.channels->begin());
+    ASSERT_EQ(frame.size(), 1);
+    EXPECT_FALSE(frame.contains(this->index_channel.key));
+    ASSERT_NE(frame.times, nullptr);
+    ASSERT_EQ(frame.times->size(), 1);
+    const auto &times = frame.times->at(0).series;
     ASSERT_EQ(times.size(), 10);
     EXPECT_EQ(frame.series->at(0).size(), 10);
     for (size_t i = 1; i < times.size(); ++i)

@@ -49,7 +49,8 @@ class Member {
   joined = false;
   held: Timed[] = [];
   refs = 0;
-  // fresh is true from a landing until the member places a streamed sample.
+  // fresh is true from a landing until the member places a streamed sample. A landing
+  // that sends the member back to wait leaves it true.
   fresh = false;
 
   constructor(
@@ -108,15 +109,13 @@ export class Joins {
   /**
    * Adds the channel to the join of its clock, which must be the clock of a series of
    * the channel. A channel with no known clock passes null, and joins the clock of its
-   * first streamed series. A new member waits for a catch-up.
+   * first streamed series. A channel in a join stays in it, whatever the clock, so it
+   * leaves by the clock that clockOf returns. A new member waits for a catch-up.
    */
   join(ch: channel.Key, clock: number | null): void {
-    if (clock != null) {
-      this.enlist(ch, clock).refs++;
-      return;
-    }
     const m = this.members.get(ch);
     if (m != null) m.refs++;
+    else if (clock != null) this.enlist(ch, clock).refs++;
     else this.unclocked.set(ch, (this.unclocked.get(ch) ?? 0) + 1);
   }
 
@@ -176,8 +175,8 @@ export class Joins {
   }
 
   /**
-   * @returns true when the channel's last landing placed no streamed sample before the
-   * channel waited again, which means the landing failed to join it.
+   * @returns true when the channel's last landing failed to join it: the landing sent
+   * it back to wait, or it waited again before it placed a streamed sample.
    */
   bounced(ch: channel.Key): boolean {
     const m = this.members.get(ch);
@@ -218,30 +217,53 @@ export class Joins {
       m.joined = true;
       this.store.setHistoryless(key, historyless);
       m.fresh = true;
-      m.take().forEach((t) => this.place(m, t));
+      const held = m.take();
+      // The read can miss a series the stream sent with no stamps while it was in
+      // flight. The series after the first one it missed stay held, so the open
+      // block's coverage stops before it and the next catch-up read fetches it.
+      const missed = (t: Timed): boolean =>
+        isUnstamped(t) && !this.store.holds(key, t.series);
+      const gap = held.findIndex(missed);
+      const placed = gap === -1 ? held : held.slice(0, gap);
+      placed.forEach((t) => {
+        if (!isUnstamped(t)) this.place(m, t);
+      });
       // The stream owns the newest block the catch-up read filled, and closes it as
       // complete once it moves past.
       const newest = this.store.newestBlock(key);
       if (this.store.open(key) == null && Number.isFinite(newest))
         this.store.join(this.store.raw(key, newest));
+      if (gap !== -1) {
+        this.waitMember(m);
+        m.fresh = true;
+        held.slice(gap + 1).forEach((t) => m.hold(t));
+      }
     });
     return this.drain();
   }
 
   /**
    * Writes the series of joined channels in a streamed frame, holding those of members
-   * that wait. Other channels' series stay out of the store.
+   * that wait. A joined member with a series the frame holds no stamps for waits
+   * again. Other channels' series stay out of the store.
    * @param timeOf - Returns the stamps the frame holds for a series.
    * @returns the clocks of the joins that wait.
    */
   write(frame: Map<channel.Key, Series[]>, timeOf: TimeOf): Set<number> {
     const stamped = new Stamped();
+    // A joined clock channel places its own stamps, in any frame order.
+    frame.forEach((series, ch) => {
+      if (this.members.get(ch)?.joined !== true) return;
+      for (const s of series) if (s.clock === ch) stamped.add(ch, s);
+    });
     frame.forEach((series, ch) => {
       const m = this.members.get(ch) ?? this.joinFirst(ch, series);
       if (m == null) return;
       for (const s of series) {
         const t: Timed = { series: s, time: s.clock === ch ? s : timeOf(s) };
-        if (m.joined) this.place(m, t, stamped);
+        // The member's open block claims none of the span of a series with no stamps.
+        if (m.joined && isUnstamped(t)) this.waitMember(m);
+        else if (m.joined) this.place(m, t, stamped);
         else m.hold(t);
       }
     });
@@ -334,16 +356,21 @@ export class Joins {
 
   // Writes the samples of a streamed series into the raw blocks of their stamps, and
   // the stamps into the blocks of the series' clock. Samples a block holds stay out.
-  // A series the stream sent with no stamps has no place.
   private place(m: Member, { series: s, time }: Timed, stamped = new Stamped()): void {
     if (time == null || s.length === 0) return;
     const parts = [...cacheBlock.split([s], [time])].sort(([a], [b]) => a - b);
     parts.forEach(([tile, part], i) => {
       const block = this.store.raw(m.key, tile);
-      const p = block.unheld(withStamps(part.series[0], part.timestamps[0]));
-      if (p.length === 0) return;
+      const stamps = part.timestamps[0];
+      const p = block.unheld(withStamps(part.series[0], stamps), stamps);
+      if (p.length === 0) {
+        // The stream moved past the open block even when a read holds every sample.
+        const open = this.store.open(m.key);
+        if (open != null && open.tile < tile) this.store.join(block);
+        return;
+      }
       const skipped = part.series[0].length - p.length;
-      const t = part.timestamps[0].sub(skipped);
+      const t = stamps.sub(skipped);
       this.store.append(block, p, i === 0 && skipped === 0 && startsRun(s));
       if (s.clock !== m.key && stamped.add(s.clock, t))
         this.store.addStamps(s.clock, t);
@@ -352,7 +379,12 @@ export class Joins {
   }
 }
 
-// Stamped records the stamps that one frame added to the blocks of each clock, so that
+// Returns true when the stream sent the samples of the series with no stamps, as for
+// data written apart from its clock.
+const isUnstamped = ({ series, time }: Timed): boolean =>
+  time == null && series.length > 0;
+
+// Stamped records the stamps that one frame puts in the blocks of each clock, so that
 // the channels on one clock add them once.
 class Stamped {
   private readonly added = new Map<number, Series[]>();

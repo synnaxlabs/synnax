@@ -23,6 +23,7 @@ interface RenderProps extends Diagram.CommandsProps {
 
 const renderCommands = ({ focused = false, ...props }: RenderProps): void => {
   const value: Diagram.ContextValue = {
+    container: null,
     editable: true,
     visible: true,
     onEditableChange: noop,

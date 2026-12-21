@@ -19,8 +19,7 @@ const selectSliceState = (state: State): SliceState => state[SLICE_NAME];
 const selectFavorites = (state: State): status.Key[] =>
   selectSliceState(state).favorites;
 
-export const useSelectFavorites = (): status.Key[] =>
-  useSelector((state: State) => selectFavorites(state));
+export const useSelectFavorites = (): status.Key[] => useSelector(selectFavorites);
 
 const selectFavoriteSet = createSelector(
   [selectFavorites],

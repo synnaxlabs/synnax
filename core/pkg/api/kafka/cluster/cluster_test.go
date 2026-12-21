@@ -381,14 +381,13 @@ var _ = Describe("Service", func() {
 		It("Should reject a read of a channel the user cannot retrieve", func(
 			ctx SpecContext,
 		) {
-			chs := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 2))
+			chs := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 1))
 			s := createCluster(ctx)
 			grantWrites(ctx, s.Rack)
 			reads := []cluster.Read{{
 				Topic:   "plant",
 				Message: uuid.New(),
-				Index:   chs[0],
-				Channel: chs[1],
+				Channel: chs[0],
 			}}
 			Expect(dispatch(
 				testutil.AuthedCtx(ctx, u),

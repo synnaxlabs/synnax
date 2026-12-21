@@ -168,6 +168,9 @@ var _ = Describe("Progressions", func() {
 						Expect(got).To(Equal(stampBytes(stamps[at[0] : at[0]+at[1]])))
 					}
 					Expect(s.Stamp(rd, h, 8*3, 2)).To(Equal(stamps[5]))
+					got = make([]byte, 8*4)
+					Expect(s.Stamps(rd, h, got, 8*3, 2)).To(Succeed())
+					Expect(got).To(Equal(stampBytes(stamps[5:9])))
 					search := func(x int64) (int64, bool) {
 						lower, upper := MustSucceed2(
 							rd.Search(h, s, x, 0, int64(len(stamps))),

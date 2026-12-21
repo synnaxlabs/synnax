@@ -43,9 +43,9 @@ export interface Props extends Partial<
    */
   staleThreshold?: TimeSpan;
   /**
-   * About the most raw samples the store keeps of each streamed channel with a known
-   * index. A channel keeps more while its samples since the commit point outnumber a
-   * quarter of the limit.
+   * About the most raw samples the store keeps of each streamed channel on a clock. A
+   * channel keeps more while its samples since the commit point outnumber a quarter of
+   * the limit.
    * @default 2 ** 17
    */
   liveSamples?: number;
@@ -84,7 +84,7 @@ interface Live {
   block: cacheBlock.Raw | null;
 }
 
-// A sample of an index channel.
+// A sample of a clock: its stamp and its Core alignment.
 interface Mark {
   time: TimeStamp;
   alignment: bigint;
@@ -156,8 +156,7 @@ export class Store {
   private readonly floors = new Map<number, { start: Mark; kept?: Mark }>();
   // trimmed holds the end alignment of the newest append that trimmed each clock.
   private readonly trimmed = new Map<number, bigint>();
-  // channelsOf holds the channels whose raw blocks hold a series or a stamp count of
-  // each clock.
+  // channelsOf holds the channels whose raw blocks hold series or stamps of each clock.
   private readonly channelsOf = new Map<number, Set<channel.Key>>();
   // calculations holds the clocks of calculated channels, once a block holds a series
   // of each.
@@ -269,15 +268,17 @@ export class Store {
     let stamps: Set<string> | null = null;
     const draws = (k: string, block: cacheBlock.Block): boolean => {
       if (!(block instanceof cacheBlock.Raw)) return false;
-      stamps ??= this.heldStamps();
+      stamps ??= this.heldStamps(kept);
       return stamps.has(k);
     };
     let visits = this.entries.size;
     for (const [k, entry] of this.entries) {
       if (this.bytes <= this.budget || visits-- === 0) break;
       if (k === kept) continue;
-      if (!entry.block.held && !draws(k, entry.block)) this.delete(k);
-      else {
+      if (!entry.block.held && !draws(k, entry.block)) {
+        this.delete(k);
+        if (entry.block instanceof cacheBlock.Raw) this.dropUntimed(entry.block);
+      } else {
         // A held block is in use, so it moves to the back as the most recently used.
         this.entries.delete(k);
         this.entries.set(k, entry);
@@ -285,12 +286,26 @@ export class Store {
     }
   }
 
-  // Returns the keys of the stamp blocks that held raw blocks draw on. It reads each
-  // held block's clocks now, since a block learns a clock before the store sets it.
-  private heldStamps(): Set<string> {
+  // Drops the blocks that are not held, at the tile of the evicted stamp block, whose
+  // fetched series are on its clock. Their coverage would keep a read from fetching
+  // their stamps again. A held block keeps the stamp block cached.
+  private dropUntimed(stamps: cacheBlock.Raw): void {
+    const clock = stamps.channel;
+    this.channelsOf.get(clock)?.forEach((ch) => {
+      if (ch === clock) return;
+      const block = this.peekRaw(ch, stamps.tile);
+      if (block != null && !block.held && block.fetchedOf(clock).length > 0)
+        this.delete(cacheBlock.rawKey(ch, stamps.tile));
+    });
+  }
+
+  // Returns the keys of the stamp blocks that held raw blocks and the kept block draw
+  // on. It reads each block's clocks now, since a block learns a clock before the store
+  // sets it.
+  private heldStamps(kept: string | null): Set<string> {
     const stamps = new Set<string>();
-    for (const { block } of this.entries.values())
-      if (block instanceof cacheBlock.Raw && block.held)
+    for (const [k, { block }] of this.entries)
+      if (block instanceof cacheBlock.Raw && (block.held || k === kept))
         for (const clock of block.clocks)
           if (clock !== 0 && clock !== block.channel)
             stamps.add(cacheBlock.rawKey(clock, block.tile));
@@ -480,8 +495,12 @@ export class Store {
    */
   addStamps(clock: number, stamps: Series): void {
     if (clock === 0 || stamps.length === 0) return;
+    map.getOrInsert(this.channelsOf, clock, () => new Set()).add(clock);
     cacheBlock.split([stamps], [stamps]).forEach(({ series }, tile) => {
-      const block = this.raw(clock, tile);
+      // The block keeps its fetched samples past the stale threshold, since other
+      // channels' cached samples take their stamps from them.
+      const block =
+        this.findRaw(clock, tile) ?? new cacheBlock.Raw(clock, tile, this.now);
       series.forEach((p) => block.addStamps(p));
       this.set(cacheBlock.rawKey(clock, tile), block);
     });
@@ -524,6 +543,23 @@ export class Store {
     if (!(cached instanceof cacheBlock.Raw))
       throw new UnexpectedError(`block ${key} is not a raw block`);
     return cached;
+  }
+
+  /**
+   * @returns true when the channel's raw blocks hold every sample of the series, by its
+   * alignment. A series with no time range is never held, since no block is known.
+   */
+  holds(ch: channel.Key, s: Series): boolean {
+    if (s.timeRange.isZero || s.length === 0) return false;
+    const first = cacheBlock.rawTile(s.timeRange.start);
+    const last = cacheBlock.rawTile(s.timeRange.end.sub(TimeSpan.NANOSECOND));
+    let upper = s.alignment;
+    for (let tile = first; tile <= last; tile++) {
+      const block = this.findRaw(ch, tile);
+      if (block == null) return false;
+      upper = block.heldTo(s, upper);
+    }
+    return upper >= s.alignmentBounds.upper;
   }
 
   /**
@@ -735,7 +771,8 @@ export class Store {
   }
 
   // Drops the samples of each clock of the block before the clock's kept floor, and
-  // splits them at both floors, so that every channel on the clock draws from them.
+  // splits them at both floors, so that every channel on the clock draws from them. The
+  // block of a clock's channel also drops the stamps of the clock before it.
   private applyFloor(block: cacheBlock.Raw): void {
     for (const clock of block.clocks) {
       const floor = this.floors.get(clock);
@@ -748,6 +785,9 @@ export class Store {
         block.trim(clock, kept.time);
       }
     }
+    const kept = this.floors.get(block.channel)?.kept;
+    if (kept != null && cacheBlock.rawTile(kept.time) === block.tile)
+      block.trimStamps(kept.time);
   }
 
   // Returns the cached raw block, leaving its recency alone.

@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -127,6 +128,13 @@ func (w *waitDB) errors() []error {
 	return append([]error(nil), w.errs...)
 }
 
+// waitChannels are the channels that the writers of a waitDB write.
+var waitChannels = []testutil.Channel{
+	{Key: waitIndex, IsIndex: true, DataType: telem.TimestampT},
+	{Key: waitData, Index: waitIndex, DataType: telem.Float64T},
+	{Key: waitNudge, IsIndex: true, DataType: telem.TimestampT},
+}
+
 // write writes commits to the index and the data channel with one writer.
 func (w *waitDB) write(ctx context.Context, commits ...int) {
 	GinkgoHelper()
@@ -135,6 +143,7 @@ func (w *waitDB) write(ctx context.Context, commits ...int) {
 		Channels: keys,
 		Clock:    waitIndex,
 		Start:    waitStamp(commits[0], 0),
+		Types:    testutil.Types(waitChannels...),
 	}))
 	samples := cmp.Or(w.samples, waitSamples)
 	for _, i := range commits {
@@ -172,6 +181,7 @@ func (w *waitDB) nudge(ctx context.Context) {
 		Channels: []cesium.ChannelKey{waitNudge},
 		Clock:    waitNudge,
 		Start:    stamp,
+		Types:    testutil.Types(waitChannels...),
 	}))
 	MustSucceed2(wr.Write(ctx, telem.MultiFrame(
 		[]cesium.ChannelKey{waitNudge},
@@ -295,12 +305,6 @@ func openWaiting(ctx context.Context) (*waitDB, map[string]int64) {
 		clock: timetestutil.NewClock(time.Unix(1_000_000, 0)),
 	}
 	w.open(ctx)
-	Expect(w.db.CreateChannel(
-		ctx,
-		cesium.Channel{Key: waitIndex, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: waitData, Index: waitIndex, DataType: telem.Float64T},
-		cesium.Channel{Key: waitNudge, IsIndex: true, DataType: telem.TimestampT},
-	)).To(Succeed())
 	w.write(ctx, 0, 1, 2)
 	w.drain(ctx)
 	w.close(ctx)
@@ -313,6 +317,7 @@ func openWaiting(ctx context.Context) (*waitDB, map[string]int64) {
 	Expect(w.db.DeleteTimeRange(
 		ctx,
 		[]cesium.ChannelKey{waitData},
+		nil,
 		waitCut1,
 	)).To(Succeed())
 	Eventually(w.clock.Pending).Should(Equal(pending + 1))
@@ -338,6 +343,7 @@ var _ = Describe("Check: a delete, a Drop, and a close while a rewrite waits on 
 		Expect(w.db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{waitData},
+			nil,
 			waitCut2,
 		)).To(Succeed())
 		want := waitValues(all, waitCut1, waitCut2)
@@ -370,11 +376,6 @@ var _ = Describe("Check: a delete, a Drop, and a close while a rewrite waits on 
 		w.drain(ctx)
 		Expect(w.disk.Exists("2")).To(BeFalse())
 		Expect(w.errors()).To(BeEmpty())
-		Expect(w.db.CreateChannel(ctx, cesium.Channel{
-			Key:      waitData,
-			Index:    waitIndex,
-			DataType: telem.Float64T,
-		})).To(Succeed())
 		w.write(ctx, 3)
 		Expect(w.read(ctx)).To(Equal(waitValues([]int{3})))
 		Expect(w.errors()).To(BeEmpty())

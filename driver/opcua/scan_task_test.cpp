@@ -1313,7 +1313,6 @@ TEST_F(TestScanTask, testHealthCheckResolvesParkedBindings) {
     srv::ReadUnresolved read;
     read.key = std::to_string(read_ch.key);
     read.node = "ns=1;s=TestDouble";
-    read.index = index.key;
     read.channel = read_ch.key;
     srv::WriteUnresolved write;
     write.key = std::to_string(write_ch.key);
@@ -1322,7 +1321,6 @@ TEST_F(TestScanTask, testHealthCheckResolvesParkedBindings) {
     srv::ReadUnresolved missing;
     missing.key = std::to_string(missing_ch.key);
     missing.node = "ns=9;s=Gone";
-    missing.index = index.key;
     missing.channel = missing_ch.key;
     server.unresolved = {read, write, missing};
     ASSERT_NIL(client->opcua.servers.create(server));
@@ -1380,13 +1378,11 @@ TEST_F(TestScanTask, testHealthCheckKeepsRefusedResolveParked) {
     srv::Read read;
     read.key = std::to_string(read_ch.key);
     read.node = "nsu=urn:open62541.server.application;s=TestDouble";
-    read.index = index.key;
     read.channel = read_ch.key;
     server.reads = {read};
     srv::ReadUnresolved parked;
     parked.key = std::to_string(parked_ch.key);
     parked.node = "ns=1;s=TestDouble";
-    parked.index = index.key;
     parked.channel = parked_ch.key;
     server.unresolved = {parked};
     ASSERT_NIL(client->opcua.servers.create(server));

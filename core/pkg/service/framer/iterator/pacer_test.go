@@ -821,4 +821,107 @@ var _ = Describe("Pacer", Ordered, func() {
 			Expect(stamps(out[calc.Index()])).To(Equal(stampsAt(1, 2, 3)))
 		})
 	})
+
+	Describe("Cuts", func() {
+		// cutBounds reads from one to eleven seconds in steps of four seconds, so each
+		// step cuts the one series that a calculation outputs at five and nine seconds.
+		cutBounds := telem.TimeRange{Start: secs(1), End: secs(11)}
+
+		// expectCut expects series to be one series cut at five and nine seconds into
+		// the samples of one to four, five to eight, and nine and ten seconds.
+		expectCut := func(series []telem.Series) {
+			GinkgoHelper()
+			Expect(series).To(HaveLen(3))
+			Expect(series[0].Len()).To(BeEquivalentTo(4))
+			Expect(series[1].Len()).To(BeEquivalentTo(4))
+			Expect(series[2].Len()).To(BeEquivalentTo(2))
+			Expect(series[0].TimeRange.End).To(Equal(secs(5)))
+			Expect(series[1].TimeRange).
+				To(Equal(telem.TimeRange{Start: secs(5), End: secs(9)}))
+			Expect(series[2].TimeRange.Start).To(Equal(secs(9)))
+			Expect(series[1].Alignment).To(Equal(series[0].Alignment.AddSamples(4)))
+			Expect(series[2].Alignment).To(Equal(series[1].Alignment.AddSamples(4)))
+		}
+
+		It("Should cut a series of a fixed type inside it at the end of each step",
+			func(ctx SpecContext) {
+				create(ctx, "cut_fixed_in", span(1, 10), seconds)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "cut_fixed",
+					Expression: "return cut_fixed_in * 2",
+				}))
+				out := read(
+					ctx,
+					iterator.Config{
+						Keys:   []channel.Key{calc.Key(), calc.Index()},
+						Bounds: cutBounds,
+					},
+					4*telem.Second,
+				)
+				expectCut(out[calc.Key()])
+				expectCut(out[calc.Index()])
+				Expect(out[calc.Key()][0].Unmarshal[float32]()).
+					To(Equal([]float32{2, 4, 6, 8}))
+				Expect(out[calc.Key()][1].Unmarshal[float32]()).
+					To(Equal([]float32{10, 12, 14, 16}))
+				Expect(out[calc.Key()][2].Unmarshal[float32]()).
+					To(Equal([]float32{18, 20}))
+			},
+		)
+
+		It("Should cut a series of a variable type inside it at the end of each step",
+			func(ctx SpecContext) {
+				index := &channel.Channel{
+					Name:     "cut_text_in_time",
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				}
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, index)
+				})).To(Succeed())
+				data := &channel.Channel{
+					Name:       "cut_text_in",
+					DataType:   telem.StringT,
+					LocalIndex: index.LocalKey,
+				}
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, data)
+				})).To(Succeed())
+				// Samples grow in length, so a cut counts bytes sample by sample.
+				words := []string{
+					"a", "bb", "ccc", "dddd", "eeeee",
+					"f", "gg", "hhh", "iiii", "jjjjj",
+				}
+				keys := []channel.Key{index.Key(), data.Key()}
+				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Start:            secs(1),
+					Keys:             keys,
+					EnableAutoCommit: new(true),
+					ControlSubject:   testSubject,
+				}))
+				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+					telem.NewSeries(stampsAt(span(1, 10)...)),
+					telem.NewSeries(words),
+				}))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "cut_text",
+					Expression: "return cut_text_in",
+				}))
+				out := read(
+					ctx,
+					iterator.Config{
+						Keys:   []channel.Key{calc.Key(), calc.Index()},
+						Bounds: cutBounds,
+					},
+					4*telem.Second,
+				)
+				expectCut(out[calc.Key()])
+				expectCut(out[calc.Index()])
+				Expect(out[calc.Key()][0].Unmarshal[string]()).To(Equal(words[:4]))
+				Expect(out[calc.Key()][1].Unmarshal[string]()).To(Equal(words[4:8]))
+				Expect(out[calc.Key()][2].Unmarshal[string]()).To(Equal(words[8:]))
+			},
+		)
+	})
 })

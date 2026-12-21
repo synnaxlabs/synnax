@@ -218,7 +218,7 @@ func (p *latePair) delete(ctx context.Context, start, n int) {
 	}[p.rng.IntN(5)]
 	GinkgoWriter.Println("delete", keys, "from", start, "of", n)
 	p.both("delete", func(_ int, r *partLoadRun) error {
-		return r.db.DeleteTimeRange(ctx, keys, partLoadSpan(start, n))
+		return r.db.DeleteTimeRange(ctx, keys, nil, partLoadSpan(start, n))
 	})
 }
 

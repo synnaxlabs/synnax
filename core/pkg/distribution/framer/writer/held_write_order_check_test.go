@@ -125,19 +125,6 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 				cesium.WithErrorHandler(func(err error) { reports <- err }),
 			))
 			DeferCleanup(StartRun(db.Run))
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key:      cesium.ChannelKey(index),
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key:      cesium.ChannelKey(data),
-					Index:    cesium.ChannelKey(index),
-					DataType: telem.Int64T,
-				},
-			)).To(Succeed())
 			writes := confluence.NewStream[relay.Response](10)
 			svc := MustSucceed(writer.NewService(writer.ServiceConfig{
 				TS:                db,
@@ -146,6 +133,13 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 				PointerLogEnabled: new(true),
 				Clock:             xtime.Real,
 			}))
+			tdb := &testDB{DB: db}
+			Expect(tdb.CreateChannel(
+				ctx,
+				indexChannel(index),
+				dataChannel(data, index),
+			)).To(Succeed())
+			svc.SetChannelResolver(tdb)
 			lowData, highData := telem.NewSeriesV[int64](1), telem.NewSeriesV[int64](2)
 			// A session that writes only the data channel starts at a stamp that the
 			// index holds.
@@ -204,11 +198,16 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 			Eventually(ctx, highs).Should(Receive(&high))
 			Expect(high.err).ToNot(HaveOccurred())
 			Expect(low.Close()).To(Succeed())
-			// A commit asks to store the write of high, so its drop reports.
+			// A commit asks to store the write of high, so its close counts the drop.
 			_, authorized = MustSucceed2(high.w.Commit())
 			Expect(authorized).To(BeTrue())
-			Expect(high.w.Close()).To(Succeed())
-			By("Storing no sample of high, and reporting its write once")
+			Expect(high.w.Close()).To(SatisfyAll(
+				MatchError(cesium.ErrSamplesDropped),
+				MatchError(ContainSubstring(
+					fmt.Sprintf("channel <%d>: count 1:", cesium.ChannelKey(data)),
+				)),
+			))
+			By("Storing no sample of high, and counting its write once")
 			stored := MustSucceed(db.Read(
 				ctx,
 				telem.TimeRangeMax,
@@ -217,16 +216,6 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 			for _, s := range stored.Series {
 				Expect(s.Unmarshal[int64]()).ToNot(ContainElement(int64(2)))
 			}
-			Eventually(
-				ctx,
-				reports,
-			).WithTimeout(5 * time.Second).
-				Should(Receive(SatisfyAll(
-					MatchError(cesium.ErrSamplesDropped),
-					MatchError(ContainSubstring(
-						fmt.Sprintf("channel <%d>: count 1:", cesium.ChannelKey(data)),
-					)),
-				)))
 			Consistently(reports, 250*time.Millisecond).ShouldNot(Receive())
 			var order []string
 			for len(writes.Outlet()) > 0 {

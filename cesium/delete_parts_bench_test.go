@@ -45,13 +45,6 @@ func benchmarkDeleteParts(b *testing.B, parted bool) {
 	}
 	keys := []cesium.ChannelKey{1, 2}
 	db, stop := runPartsDB(b, ctx, fs, clock, size)
-	if err := db.CreateChannel(
-		ctx,
-		cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
-	); err != nil {
-		b.Fatal(err)
-	}
 	for s := range stretches {
 		writePartsStretch(b, ctx, db, keys, s*samples, samples)
 	}
@@ -72,7 +65,12 @@ func benchmarkDeleteParts(b *testing.B, parted bool) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		if err := db.DeleteTimeRange(ctx, []cesium.ChannelKey{2}, gap); err != nil {
+		if err := db.DeleteTimeRange(
+			ctx,
+			[]cesium.ChannelKey{2},
+			nil,
+			gap,
+		); err != nil {
 			b.Fatal(err)
 		}
 	}

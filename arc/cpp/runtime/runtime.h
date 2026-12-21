@@ -120,6 +120,9 @@ class Runtime {
 public:
     std::vector<types::ChannelKey> read_channels;
     std::vector<types::ChannelKey> write_channels;
+    /// @brief the channels of each stored output group with no index, in group order.
+    /// The writer of the outputs declares them as its time groups.
+    std::vector<std::vector<types::ChannelKey>> time_groups;
     Runtime(
         const Config &cfg,
         std::shared_ptr<wasm::Module> mod,
@@ -358,6 +361,7 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
     }
     for (const auto &[key, val]: cfg.program.authorities.channels)
         writes.insert(key);
+    const auto outputs = writes;
 
     std::vector<types::ChannelKey> keys;
     keys.reserve(reads.size() + writes.size());
@@ -370,7 +374,9 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
         if (writes.contains(d.key) && d.index != 0) writes.insert(d.index);
     }
 
-    auto channel_st = std::make_shared<stl::channels::State>(digests);
+    auto groups = stl::channels::create_groups(digests, outputs);
+    auto time_groups = stl::channels::time_groups(groups);
+    auto channel_st = std::make_shared<stl::channels::State>(digests, groups);
     auto str_st = std::make_shared<stl::strings::State>();
     auto series_st = std::make_shared<stl::series::State>();
 
@@ -378,7 +384,8 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
 
     state::Config state_cfg{
         .ir = static_cast<const ir::IR &>(cfg.program),
-        .channels = digests
+        .channels = digests,
+        .groups = std::move(groups),
     };
     auto [state, open_err] = state::State::open(
         state_cfg,
@@ -453,19 +460,18 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
         cfg.on_scopes
     );
     auto loop = loop::create(loop_cfg, cfg.rt_handle);
-    return {
-        std::make_shared<Runtime>(
-            cfg,
-            std::move(mod),
-            state,
-            std::move(sched),
-            std::move(loop),
-            time_module,
-            std::vector(reads.begin(), reads.end()),
-            std::vector(writes.begin(), writes.end()),
-            std::move(error_handler)
-        ),
-        x::errors::NIL
-    };
+    auto rt = std::make_shared<Runtime>(
+        cfg,
+        std::move(mod),
+        state,
+        std::move(sched),
+        std::move(loop),
+        time_module,
+        std::vector(reads.begin(), reads.end()),
+        std::vector(writes.begin(), writes.end()),
+        std::move(error_handler)
+    );
+    rt->time_groups = std::move(time_groups);
+    return {rt, x::errors::NIL};
 }
 }

@@ -241,6 +241,24 @@ func openEngineHeld(
 	return e, nil
 }
 
+// crashLogDeleteReserve is the smallest log delete reserve that Cesium accepts.
+const crashLogDeleteReserve telem.Size = 64 << 10
+
+// openCrashCesium opens Cesium on the image fs with the smallest log that Cesium
+// accepts, which keeps the check of each crash image short. Every open of an image
+// uses it: Cesium does not open a log under 8 times its delete reserve.
+func openCrashCesium(
+	ctx context.Context,
+	fs xfs.FS,
+	opts ...cesium.Option,
+) (*cesium.DB, error) {
+	return cesium.Open(ctx, "", append([]cesium.Option{
+		cesium.WithFS(fs),
+		cesium.WithLogDeleteReserve(crashLogDeleteReserve),
+		cesium.WithLogFileSize(8 * crashLogDeleteReserve),
+	}, opts...)...)
+}
+
 // openCesium opens Cesium on the identity of the store, or puts held into the store
 // first when held is not 0.
 func (e *crashEngine) openCesium(ctx context.Context, held uint64) (err error) {
@@ -252,10 +270,9 @@ func (e *crashEngine) openCesium(ctx context.Context, held uint64) (err error) {
 	if err != nil {
 		return err
 	}
-	if e.cesium, err = cesium.Open(
+	if e.cesium, err = openCrashCesium(
 		ctx,
-		"",
-		cesium.WithFS(e.ts),
+		e.ts,
 		cesium.WithIdentity(held),
 		cesium.WithIdentityStore(func(id uint64) error {
 			return e.store.Set(
@@ -660,47 +677,21 @@ func orphans(locals ...distchannel.LocalKey) []string {
 	return out
 }
 
-// Each entry lists every violation that the harness finds in the channel services
-// today, under Strict, where no draw decides what a crash keeps. A delete saves a
-// pending drop with its record delete, and each start drops the storage of each pending
-// drop, so no crash keeps the Cesium channel of a deleted record. The Core creates a
-// Cesium channel, which CreateChannel makes durable, before it commits the record, so a
-// crash between them keeps a Cesium channel with no record. Cesium syncs each of its
-// directory changes, so the plain mode finds what the durable mode finds.
+// Under Strict, where no draw decides what a crash keeps, the harness finds no
+// violation in the channel services. A create makes no Cesium call, and a channel gets
+// Cesium data only from a write after its record commits, so no crash keeps Cesium data
+// with no record. A delete saves a pending drop with its record delete, and each start
+// drops the storage of each pending drop, so no crash keeps the Cesium data of a
+// deleted record. Cesium syncs each of its directory changes, so the plain mode finds
+// what the durable mode finds.
 var _ = DescribeTable("Crash harness on the channel services",
-	func(
-		ctx SpecContext,
-		dirsDurable bool,
-		wrap func(*crashEngine) crash.Engine,
-		want []string,
-	) {
-		result, err := runOnCore(ctx, dirsDurable, wrap)
-		if len(want) == 0 {
-			Expect(err).ToNot(HaveOccurred())
-			return
-		}
-		var first *crash.Violation
-		Expect(errors.As(err, &first)).To(BeTrue(), "no violation: %v", err)
-		Expect(result.Violations[0]).To(Equal(*first))
-		found := set.Set[string]{}
-		for _, v := range result.Violations {
-			found.Add(string(v.Rule) + ": " + v.Detail)
-		}
-		Expect(found.Slice()).To(ConsistOf(want))
+	func(ctx SpecContext, dirsDurable bool, wrap func(*crashEngine) crash.Engine) {
+		Expect(MustSucceed(runOnCore(ctx, dirsDurable, wrap)).Violations).
+			To(BeEmpty())
 	},
-	Entry("plain", false, asEngine, orphans(1, 2, 3, 4, 5, 6, 7, 8, 9)),
-	Entry(
-		"plain, with a refused delete of the index",
-		false,
-		withRefusedDelete,
-		orphans(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13),
-	),
-	Entry(
-		"with durable Cesium directories",
-		true,
-		asEngine,
-		orphans(1, 2, 3, 4, 5, 6, 7, 8, 9),
-	),
+	Entry("plain", false, asEngine),
+	Entry("plain, with a refused delete of the index", false, withRefusedDelete),
+	Entry("with durable Cesium directories", true, asEngine),
 )
 
 func asEngine(e *crashEngine) crash.Engine { return e }
@@ -786,11 +777,6 @@ var _ = Describe("Crash adapter on the channel services", func() {
 		func(ctx SpecContext) {
 			Expect(e.Close(ctx)).To(Succeed())
 			e = MustSucceed(openEngine(ctx, disk, true))
-			Expect(e.cesium.CreateChannel(ctx, cesium.Channel{
-				Key:      99,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			})).To(Succeed())
 			Expect(commitFrame(ctx, e.cesium, 99, telem.SecondTS, telem.MultiFrame(
 				[]cesium.ChannelKey{99},
 				[]telem.Series{stamps(1, 1)},
@@ -807,11 +793,10 @@ var _ = Describe("Crash adapter on the channel services", func() {
 	)
 
 	It("Should report a Cesium channel with no record", func(ctx SpecContext) {
-		Expect(e.cesium.CreateChannel(ctx, cesium.Channel{
-			Key:      99,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
+		Expect(commitFrame(ctx, e.cesium, 99, telem.SecondTS, telem.MultiFrame(
+			[]cesium.ChannelKey{99},
+			[]telem.Series{stamps(1, 1)},
+		))).To(Succeed())
 		MustSucceed(e.Recovered(ctx))
 		Expect(e.Audit(ctx)).To(MatchError("cesium channel 99 has no record"))
 	})
@@ -833,7 +818,7 @@ var _ = Describe("Crash adapter on the channel services", func() {
 })
 
 // commitFrame writes fr from start with one writer on clock, commits it, and closes the
-// writer.
+// writer. Each key of fr gets the data type of its series.
 func commitFrame(
 	ctx context.Context,
 	db *cesium.DB,
@@ -841,10 +826,15 @@ func commitFrame(
 	start telem.TimeStamp,
 	fr cesium.Frame,
 ) error {
+	types := map[cesium.ChannelKey]telem.DataType{clock: telem.TimestampT}
+	for key, s := range fr.Entries() {
+		types[key] = s.DataType
+	}
 	w, err := db.OpenWriter(ctx, cesium.WriterConfig{
 		Channels: fr.KeysSlice(),
 		Clock:    clock,
 		Start:    start,
+		Types:    types,
 	})
 	if err != nil {
 		return err

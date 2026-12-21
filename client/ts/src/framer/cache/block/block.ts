@@ -165,6 +165,12 @@ const meets = (a: TimeRange, b: TimeRange): boolean =>
 const sameSpace = (a: Series, b: Series): boolean =>
   domainOf(a.alignment) === domainOf(b.alignment) && meets(a.timeRange, b.timeRange);
 
+// Returns true when s holds a sample at each alignment of t, in the space of t.
+const holds = (s: Series, t: Series): boolean =>
+  sameSpace(s, t) &&
+  s.alignment <= t.alignment &&
+  t.alignmentBounds.upper <= s.alignmentBounds.upper;
+
 // Returns true when the series goes at the end of the list: it starts after the last
 // series of the list, in its number, at a later alignment.
 const follows = (list: Series[], series: Series): boolean => {
@@ -344,6 +350,20 @@ export class Raw implements Block {
   }
 
   /**
+   * Drops the stamps that came with other channels' samples, from the oldest, while
+   * they end before start.
+   */
+  trimStamps(start: TimeStamp): void {
+    const at = start.valueOf();
+    const { stamps } = this;
+    let n = 0;
+    while (n < stamps.length && BigInt(stamps[n].data[stamps[n].length - 1]) < at) n++;
+    if (n === 0) return;
+    this.stampBytes -= sumBytes(stamps.slice(0, n));
+    this.stamps = stamps.slice(n);
+  }
+
+  /**
    * Splits the fetched series of the clock that holds the alignment, in a span that
    * holds at, in two views of its samples, so that the second starts at the alignment.
    * @param clock - The clock whose series the alignment is in.
@@ -439,6 +459,8 @@ export class Raw implements Block {
 
   /**
    * Adds the series of a fetch from coveredEnd. Samples the block already holds win.
+   * The fetch's series of the block's own channel replace the stamps that came with
+   * other channels' samples and that they hold.
    * @param series - The fetch's series, in Core alignment.
    * @param coveredEnd - The end of the span the fetch answers for.
    * @param clocks - The clocks the fetch covered, with samples or without.
@@ -448,6 +470,12 @@ export class Raw implements Block {
     series.forEach((s) => this.insert(s));
     for (const clock of clocks) this.known.add(clock);
     this.coveredEnd = coveredEnd;
+    const own = series.filter((s) => s.clock === this.channel);
+    if (own.length === 0 || this.stamps.length === 0) return;
+    const kept = this.stamps.filter((t) => !own.some((s) => holds(s, t)));
+    if (kept.length === this.stamps.length) return;
+    this.stamps = kept;
+    this.stampBytes = sumBytes(kept);
   }
 
   /**
@@ -458,10 +486,7 @@ export class Raw implements Block {
     if (stamps.length === 0) return;
     const own = this.fetchedOf(this.channel);
     const live = this.buffer?.leadingBuffer;
-    const held = (s: Series): boolean =>
-      sameSpace(s, stamps) &&
-      s.alignment <= stamps.alignment &&
-      stamps.alignmentBounds.upper <= s.alignmentBounds.upper;
+    const held = (s: Series): boolean => holds(s, stamps);
     if (own.some(held) || (live != null && held(live))) return;
     if (follows(this.stamps, stamps)) {
       this.stamps.push(stamps);
@@ -473,29 +498,48 @@ export class Raw implements Block {
   }
 
   /**
-   * @returns the samples of the piece that the block does not hold yet: those after
-   * the newest sample of the piece's space that the block holds before it.
+   * @returns the alignment after the samples of the piece's space that the block holds
+   * with no gap from the alignment from, across series, or from when it holds none.
+   * @param p - The piece.
+   * @param from - The alignment the held samples start at or before.
    */
-  unheld(p: Series): Series {
+  heldTo(p: Series, from: bigint): bigint {
     const spans = this.fetchedOf(p.clock).map((s) => ({ s, span: s.timeRange }));
     const live = this.buffer?.leadingBuffer;
     const range = this.buffer?.dataTimeRange;
     if (live != null && range != null && live.length > 0 && live.clock === p.clock)
       spans.push({ s: live, span: range });
-    let upper = p.alignment;
+    let upper = from;
+    // The series of one space are in alignment order, so the held samples chain.
     for (const { s, span } of spans)
       if (
         domainOf(s.alignment) === domainOf(p.alignment) &&
-        s.alignment <= p.alignment &&
+        s.alignment <= upper &&
         (p.timeRange.isZero || span.isZero || span.end.after(p.timeRange.start))
       ) {
         const { upper: hi } = s.alignmentBounds;
         if (hi > upper) upper = hi;
       }
-    const held = Number(upper - p.alignment);
+    return upper;
+  }
+
+  /**
+   * @returns the samples of the piece that the block does not hold yet: those after
+   * the samples of the piece's space that the block holds with no gap from the piece's
+   * start, across series. Their time range spans their own stamps.
+   * @param p - The piece.
+   * @param stamps - The stamps of the piece, at its alignment and with its length.
+   */
+  unheld(p: Series, stamps: Series): Series {
+    const held = Number(this.heldTo(p, p.alignment) - p.alignment);
     if (held <= 0) return p;
     if (held >= p.length) return p.sub(0, 0);
-    return p.sub(held);
+    return derive(p.sub(held), {
+      timeRange: new TimeRange(
+        BigInt(stamps.data[held]),
+        BigInt(stamps.data[stamps.length - 1]) + 1n,
+      ),
+    });
   }
 
   /**

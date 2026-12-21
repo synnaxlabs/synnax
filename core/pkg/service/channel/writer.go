@@ -943,6 +943,9 @@ func (w Writer) allocateAndWrite(
 			externalCreatedKeys = append(externalCreatedKeys, ch.Key())
 		}
 	}
+	if err := w.validateStored(ctx, toCreate); err != nil {
+		return err
+	}
 	// A data channel's index must exist before the data channel is written.
 	slices.SortStableFunc(toCreate, indexesFirst)
 	if err := w.svc.table.NewCreate().
@@ -953,26 +956,87 @@ func (w Writer) allocateAndWrite(
 		// sits at one position.
 		return nameTaken(err, siblings(channels), requested)
 	}
-	stored := channel.ToStorage(allocated)
-	gorp.BeforeCommit(w.tx, func(ctx context.Context) error {
-		if err := w.svc.cfg.TS.CreateChannel(ctx, stored...); err != nil {
-			return err
-		}
+	gorp.BeforeCommit(w.tx, func(context.Context) error {
 		w.svc.mu.Lock()
 		w.svc.mu.externalNonVirtualSet.Insert(externalCreatedKeys...)
 		w.svc.mu.Unlock()
 		return nil
 	})
+	madeIndex := slices.ContainsFunc(toCreate, recordsClock)
 	gorp.AfterEnd(w.tx, func(committed bool) {
 		if committed {
+			if madeIndex {
+				w.svc.syncRecordedClocks(context.Background())
+			}
 			return
 		}
 		w.svc.mu.Lock()
 		w.svc.mu.externalNonVirtualSet.Remove(externalCreatedKeys...)
 		w.svc.mu.Unlock()
-		w.svc.dropRolledBack(stored)
 	})
 	return nil
+}
+
+// validateStored refuses a channel of toCreate that has storage and the wrong shape for
+// it: no data type, an index that does not store timestamps, a data channel with no
+// index, or an index that is not an index channel. The table refuses an index that does
+// not exist.
+func (w Writer) validateStored(ctx context.Context, toCreate []Channel) error {
+	byKey := make(map[Key]Channel, len(toCreate))
+	for _, ch := range toCreate {
+		byKey[ch.Key()] = ch
+	}
+	var outside Keys
+	for _, ch := range toCreate {
+		if ch.Free() || ch.Virtual {
+			continue
+		}
+		if err := validateStoredShape(ch); err != nil {
+			return err
+		}
+		if _, ok := byKey[ch.Index()]; !ch.IsIndex && !ok {
+			outside = append(outside, ch.Index())
+		}
+	}
+	var indexes []Channel
+	if err := gorp.BindValues(w.svc.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Channel](outside...)).
+		SkipMissingKeys(), &indexes).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	for _, index := range indexes {
+		byKey[index.Key()] = index
+	}
+	for _, ch := range toCreate {
+		if ch.Free() || ch.Virtual || ch.IsIndex {
+			continue
+		}
+		if index, ok := byKey[ch.Index()]; ok && !index.IsIndex {
+			return validate.PathedError(channel.Error{
+				Key: index.Key(),
+				Err: errors.Wrap(validate.ErrValidation, "not an index"),
+			}, "index")
+		}
+	}
+	return nil
+}
+
+// validateStoredShape refuses a channel with storage that has no data type, that is an
+// index with a type other than timestamp, or that is a data channel with no index.
+func validateStoredShape(ch Channel) error {
+	v := validate.New()
+	v.NotEmptyString("data_type", ch.DataType)
+	if ch.IsIndex {
+		v.Ternary(
+			"data_type",
+			ch.DataType != telem.TimestampT,
+			"index channel must be of type timestamp",
+		)
+	} else {
+		v.Ternary("index", ch.LocalIndex == 0, "non-indexed channel must have an index")
+	}
+	return v.Error()
 }
 
 // refuseTakenNames refuses a channel at newIndices in channels whose name a channel or
@@ -1165,13 +1229,17 @@ func (w Writer) delete(
 	if planned != nil {
 		del = del.Planned(*planned)
 	}
-	var claimed Keys
+	var (
+		claimed      Keys
+		droppedIndex bool
+	)
 	if err := del.
 		Where(gorp.MatchKeys[Key, *Channel](keys...)).
 		Guard(func(_ gorp.Context, c *Channel) error {
 			if !c.Key().Free() {
 				claimed = append(claimed, c.Key())
 			}
+			droppedIndex = droppedIndex || recordsClock(*c)
 			return nil
 		}).
 		Exec(ctx, w.tx); err != nil {
@@ -1206,6 +1274,9 @@ func (w Writer) delete(
 		w.svc.mu.Lock()
 		w.svc.mu.externalNonVirtualSet.Remove(keys...)
 		w.svc.mu.Unlock()
+		if droppedIndex {
+			w.svc.syncRecordedClocks(context.Background())
+		}
 		if release != nil {
 			// A hook must not commit, so the storage delete runs on the drops worker.
 			w.svc.drops.push(pending, release)

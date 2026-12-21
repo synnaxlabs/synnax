@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
@@ -58,6 +59,10 @@ func breakWrite(ctx context.Context, db *cesium.DB, seconds ...telem.TimeStamp) 
 		Channels: keys,
 		Clock:    breakIdx,
 		Start:    seconds[0] * telem.SecondTS,
+		Types: testutil.Types(
+			testutil.Channel{Key: breakIdx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: breakData, Index: breakIdx, DataType: telem.Int64T},
+		),
 	}))
 	MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 		telem.NewSeriesSecondsTSV(seconds...),
@@ -104,12 +109,12 @@ var _ = Describe("Delete on the pointer log, broken by a crash", func() {
 		for runKey := range uint64(48) {
 			disk := MustSucceed(fault.New(fault.Config{}))
 			db, closeDB := breakOpen(ctx, disk)
-			createWithIndex(ctx, db, breakIdx, breakData, telem.Int64T)
 			breakWrite(ctx, db, 10, 11)
 			breakWrite(ctx, db, 20, 21, 22)
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{breakData},
+				nil,
 				(0 * telem.SecondTS).Range(15*telem.SecondTS),
 			)).To(Succeed())
 			// The unlink waits for the log to cover the Tombstone, after its ack.

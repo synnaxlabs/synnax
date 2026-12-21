@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	xcontrol "github.com/synnaxlabs/x/control"
@@ -70,12 +71,12 @@ var _ = Describe("Control moved from Cesium", func() {
 					keys = []cesium.ChannelKey{idxCh, dataCh}
 					Expect(db.CreateChannel(
 						ctx,
-						cesium.Channel{
+						cesiumtestutil.Channel{
 							Key:      idxCh,
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						},
-						cesium.Channel{
+						cesiumtestutil.Channel{
 							Key:      dataCh,
 							DataType: telem.Int16T,
 							Index:    idxCh,
@@ -150,8 +151,7 @@ var _ = Describe("Control moved from Cesium", func() {
 							Error().To(And(
 							MatchError(xcontrol.ErrUnauthorized),
 							MatchError(ContainSubstring(
-								"[Backfill]<backfill> has no control authority - "+
-									"it is currently held by [Live]<live>",
+								"because writer [Live]<live> holds it",
 							)),
 						))
 						MustSucceed(live.Write(ctx, frame(10)))
@@ -324,7 +324,7 @@ var _ = Describe("Control moved from Cesium", func() {
 				createIndex := func(ctx SpecContext) cesium.ChannelKey {
 					GinkgoHelper()
 					key := GenerateChannelKey()
-					Expect(db.CreateChannel(ctx, cesium.Channel{
+					Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
 						Key:      key,
 						DataType: telem.TimestampT,
 						IsIndex:  true,
@@ -543,13 +543,21 @@ var _ = Describe("Control moved from Cesium", func() {
 						GenerateChannelKey()
 					Expect(db.CreateChannel(
 						ctx,
-						cesium.Channel{
+						cesiumtestutil.Channel{
 							Key:      idx,
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						},
-						cesium.Channel{Key: d1, DataType: telem.Int64T, Index: idx},
-						cesium.Channel{Key: d2, DataType: telem.Int64T, Index: idx},
+						cesiumtestutil.Channel{
+							Key:      d1,
+							DataType: telem.Int64T,
+							Index:    idx,
+						},
+						cesiumtestutil.Channel{
+							Key:      d2,
+							DataType: telem.Int64T,
+							Index:    idx,
+						},
 					)).To(Succeed())
 				})
 
@@ -714,12 +722,12 @@ var _ = Describe("Control moved from Cesium", func() {
 							)
 							Expect(db.CreateChannel(
 								ctx,
-								cesium.Channel{
+								cesiumtestutil.Channel{
 									Key:      indexChKey,
 									DataType: telem.TimestampT,
 									IsIndex:  true,
 								},
-								cesium.Channel{
+								cesiumtestutil.Channel{
 									Key:      dataChKey,
 									DataType: telem.Int16T,
 									Index:    indexChKey,
@@ -822,12 +830,12 @@ var _ = Describe("Control moved from Cesium", func() {
 							)
 							Expect(db.CreateChannel(
 								ctx,
-								cesium.Channel{
+								cesiumtestutil.Channel{
 									Key:      freeKey,
 									DataType: telem.Uint8T,
 									Virtual:  true,
 								},
-								cesium.Channel{
+								cesiumtestutil.Channel{
 									Key:      heldKey,
 									DataType: telem.Uint8T,
 									Virtual:  true,
@@ -881,12 +889,12 @@ var _ = Describe("Control moved from Cesium", func() {
 							)
 							Expect(db.CreateChannel(
 								ctx,
-								cesium.Channel{
+								cesiumtestutil.Channel{
 									Key:      idx,
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
-								cesium.Channel{
+								cesiumtestutil.Channel{
 									Key:      cmd,
 									Index:    idx,
 									DataType: telem.Uint8T,
@@ -959,17 +967,17 @@ var _ = Describe("Control moved from Cesium", func() {
 							)
 							Expect(db.CreateChannel(
 								ctx,
-								cesium.Channel{
+								cesiumtestutil.Channel{
 									Key:      idx,
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
-								cesium.Channel{
+								cesiumtestutil.Channel{
 									Key:      cmdA,
 									Index:    idx,
 									DataType: telem.Uint8T,
 								},
-								cesium.Channel{
+								cesiumtestutil.Channel{
 									Key:      cmdB,
 									Index:    idx,
 									DataType: telem.Uint8T,
@@ -1044,27 +1052,27 @@ var _ = Describe("Control moved from Cesium", func() {
 							)
 							Expect(db.CreateChannel(
 								ctx,
-								cesium.Channel{
+								cesiumtestutil.Channel{
 									Key:      sharedIdx,
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
-								cesium.Channel{
+								cesiumtestutil.Channel{
 									Key:      cmdA,
 									Index:    sharedIdx,
 									DataType: telem.Uint8T,
 								},
-								cesium.Channel{
+								cesiumtestutil.Channel{
 									Key:      cmdB,
 									Index:    sharedIdx,
 									DataType: telem.Uint8T,
 								},
-								cesium.Channel{
+								cesiumtestutil.Channel{
 									Key:      ownIdx,
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
-								cesium.Channel{
+								cesiumtestutil.Channel{
 									Key:      cmdC,
 									Index:    ownIdx,
 									DataType: telem.Uint8T,
@@ -1159,12 +1167,12 @@ var _ = Describe("Control moved from Cesium", func() {
 							)
 							Expect(db.CreateChannel(
 								ctx,
-								cesium.Channel{
+								cesiumtestutil.Channel{
 									Key:      idx,
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
-								cesium.Channel{
+								cesiumtestutil.Channel{
 									Key:      cmd,
 									Index:    idx,
 									DataType: telem.Uint8T,
@@ -1226,22 +1234,22 @@ var _ = Describe("Control moved from Cesium", func() {
 							)
 							Expect(db.CreateChannel(
 								ctx,
-								cesium.Channel{
+								cesiumtestutil.Channel{
 									Key:      idxA,
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
-								cesium.Channel{
+								cesiumtestutil.Channel{
 									Key:      cmdA,
 									Index:    idxA,
 									DataType: telem.Uint8T,
 								},
-								cesium.Channel{
+								cesiumtestutil.Channel{
 									Key:      idxB,
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
-								cesium.Channel{
+								cesiumtestutil.Channel{
 									Key:      cmdB,
 									Index:    idxB,
 									DataType: telem.Uint8T,
@@ -1318,17 +1326,17 @@ var _ = Describe("Control moved from Cesium", func() {
 						virtualChKey = GenerateChannelKey()
 						Expect(db.CreateChannel(
 							ctx,
-							cesium.Channel{
+							cesiumtestutil.Channel{
 								Key:      indexChKey,
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
-							cesium.Channel{
+							cesiumtestutil.Channel{
 								Key:      dataChKey,
 								DataType: telem.Int16T,
 								Index:    indexChKey,
 							},
-							cesium.Channel{
+							cesiumtestutil.Channel{
 								Key:      virtualChKey,
 								DataType: telem.Uint8T,
 								Virtual:  true,
@@ -1441,17 +1449,17 @@ var _ = Describe("Control moved from Cesium", func() {
 							k1, k2, k3 := GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
 							Expect(db.CreateChannel(
 								ctx,
-								cesium.Channel{
+								cesiumtestutil.Channel{
 									Key:      k1,
 									Virtual:  true,
 									DataType: telem.StringT,
 								},
-								cesium.Channel{
+								cesiumtestutil.Channel{
 									Key:      k2,
 									DataType: telem.TimestampT,
 									IsIndex:  true,
 								},
-								cesium.Channel{
+								cesiumtestutil.Channel{
 									Key:      k3,
 									DataType: telem.Int64T,
 									Index:    k2,
@@ -1504,7 +1512,7 @@ var _ = Describe("Control moved from Cesium", func() {
 						ctx SpecContext,
 					) {
 						k := GenerateChannelKey()
-						Expect(db.CreateChannel(ctx, cesium.Channel{
+						Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
 							Key:      k,
 							Virtual:  true,
 							DataType: telem.StringT,

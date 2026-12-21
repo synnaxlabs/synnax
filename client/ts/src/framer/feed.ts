@@ -164,7 +164,7 @@ export class Feed {
     this.streamer = new cacheStreamer.Multiplexed({
       store: this.store,
       joins: this.joins,
-      onWait: (indexes) => this.joiner.wake(indexes),
+      onWait: (clocks) => this.joiner.wake(clocks),
       openStreamer: async (config, { onReopen, onDrop, onMissed, signal }) => {
         const streamer = new HardenedStreamer(
           openStreamer,

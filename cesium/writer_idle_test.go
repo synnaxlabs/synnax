@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -81,7 +82,6 @@ func newIdleFixture(opts ...cesium.Option) *idleFixture {
 			dir:    strconv.Itoa(int(f.data)),
 			before: &f.beforeWrite,
 		}, opts...)
-		createWithIndex(ctx, f.db, f.idx, f.data, telem.Int64T)
 	})
 	return f
 }
@@ -105,6 +105,7 @@ func (f *idleFixture) open(
 		cfg.Channels = f.keys()
 	}
 	cfg.Clock = f.idx
+	cfg.Types = testutil.Types(withIndex(f.idx, f.data, telem.Int64T)...)
 	return MustSucceed(f.db.OpenWriter(ctx, cfg))
 }
 
@@ -173,10 +174,10 @@ var _ = DescribeTableSubtree("Writer with no start", func(opts ...cesium.Option)
 	It("Should let a delete run until its first write", func(ctx SpecContext) {
 		f.fill(ctx, 1, f.at(1))
 		live := f.open(ctx, cesium.WriterConfig{})
-		Expect(f.db.DeleteTimeRange(ctx, f.keys(), f.at(0).Range(f.at(20)))).
+		Expect(f.db.DeleteTimeRange(ctx, f.keys(), nil, f.at(0).Range(f.at(20)))).
 			To(Succeed())
 		Expect(f.write(ctx, live, 2, f.at(10))).To(Succeed())
-		Expect(f.db.DeleteTimeRange(ctx, f.keys(), f.at(0).Range(f.at(20)))).
+		Expect(f.db.DeleteTimeRange(ctx, f.keys(), nil, f.at(0).Range(f.at(20)))).
 			To(MatchError(ContainSubstring("held by another writer")))
 		Expect(mustCommit(ctx, live)).To(Equal(f.at(10) + 1))
 		Expect(live.Close(ctx)).To(Succeed())
@@ -247,7 +248,7 @@ var _ = Describe("Writer with no start on the pointer log", func() {
 		f.gate.after(0)
 		deleted := make(chan error, 1)
 		go func() {
-			deleted <- f.db.DeleteTimeRange(ctx, f.keys(), f.at(0).Range(f.at(20)))
+			deleted <- f.db.DeleteTimeRange(ctx, f.keys(), nil, f.at(0).Range(f.at(20)))
 		}()
 		Eventually(f.gate.reached.Load).Should(BeNumerically(">", 0))
 		writeCtx, cancel := context.WithCancel(ctx)
@@ -269,7 +270,9 @@ var _ = Describe("Writer with no start on the pointer log", func() {
 	It("Should refuse a second live writer of its channels", func(ctx SpecContext) {
 		live := f.open(ctx, cesium.WriterConfig{})
 		Expect(f.db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: f.keys(), Clock: f.idx,
+			Channels: f.keys(),
+			Clock:    f.idx,
+			Types:    testutil.Types(withIndex(f.idx, f.data, telem.Int64T)...),
 		})).Error().To(MatchError(ContainSubstring("held by another writer")))
 		Expect(live.Close(ctx)).To(Succeed())
 	})

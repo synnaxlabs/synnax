@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/control"
@@ -43,8 +44,8 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 		keys = []cesium.ChannelKey{idx, data}
 		Expect(db.CreateChannel(
 			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			cesiumtestutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			cesiumtestutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
 		)).To(Succeed())
 	})
 	frame := func(seconds ...telem.TimeStamp) cesium.Frame {
@@ -88,26 +89,25 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 	}
 	// deleteRange deletes tr from idx and names the holder in a refusal.
 	deleteRange := func(ctx SpecContext, tr telem.TimeRange) error {
-		return db.svc.NameHolder(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, tr))
+		return db.svc.NameHolder(
+			db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, tr),
+		)
 	}
 
 	Describe("Open", func() {
-		It("Should refuse a persist only writer open that a live writer holds in the "+
-			"words of a control region, with no time range", func(ctx SpecContext) {
+		It("Should refuse a persist only writer open that a live writer holds, naming "+
+			"the time range at its start and the live writer", func(ctx SpecContext) {
 			DeferClose(open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream))
+			start := 15 * telem.SecondTS
 			Expect(db.OpenWriter(ctx, storageConfig{
 				ControlSubject: backfill,
 				Channels:       keys,
-				Start:          15 * telem.SecondTS,
+				Start:          start,
 				Mode:           writer.ModePersistOnly,
 			})).Error().To(SatisfyAll(
-				MatchError(control.ErrUnauthorized),
 				MatchError(control.ErrHeld),
-				MatchError(fmt.Sprintf(
-					"channel <%d>: [Backfill]<backfill> has no control authority - "+
-						"it is currently held by [Live]<live>: held: unauthorized: control",
-					idx,
-				)),
+				refusal(start.SpanRange(telem.Nanosecond), "writer "+live.String()),
+				Not(MatchError(ContainSubstring("control authority"))),
 				ofChannel(idx),
 			))
 		})
@@ -214,7 +214,19 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 			w := MustSucceed(db.DB.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    idx,
-				Start:    10 * telem.SecondTS,
+				Types: cesiumtestutil.Types(
+					cesiumtestutil.Channel{
+						Key:      idx,
+						IsIndex:  true,
+						DataType: telem.TimestampT,
+					},
+					cesiumtestutil.Channel{
+						Key:      data,
+						Index:    idx,
+						DataType: telem.Int64T,
+					},
+				),
+				Start: 10 * telem.SecondTS,
 			}))
 			tr := (10 * telem.SecondTS).Range(20 * telem.SecondTS)
 			Expect(deleteRange(ctx, tr)).To(refusal(tr, "a writer"))
@@ -228,8 +240,20 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 				w := MustSucceed(db.DB.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: keys,
 					Clock:    idx,
-					Start:    1 * telem.SecondTS,
-					Bounded:  true,
+					Types: cesiumtestutil.Types(
+						cesiumtestutil.Channel{
+							Key:      idx,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						cesiumtestutil.Channel{
+							Key:      data,
+							Index:    idx,
+							DataType: telem.Int64T,
+						},
+					),
+					Start:   1 * telem.SecondTS,
+					Bounded: true,
 				}))
 				MustSucceed2(w.Write(ctx, frame(1, 30), nil))
 				named := func(err error) error { return db.svc.NameHolder(err) }
@@ -263,7 +287,7 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 			d := GenerateChannelKey()
 			Expect(db.CreateChannel(
 				ctx,
-				cesium.Channel{Key: d, Index: idx, DataType: telem.Int64T},
+				cesiumtestutil.Channel{Key: d, Index: idx, DataType: telem.Int64T},
 			)).To(Succeed())
 			start := telem.TimeStamp(10*(i+1)) * telem.SecondTS
 			w := MustSucceed(db.OpenWriter(ctx, storageConfig{
@@ -322,7 +346,7 @@ var _ = Describe("Service on a skipped directory", func() {
 	}
 
 	It("Should open a writer on a leased virtual channel", func(ctx SpecContext) {
-		Expect(db.CreateChannel(ctx, cesium.Channel{
+		Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
 			Key:      key,
 			Virtual:  true,
 			DataType: telem.Int64T,
@@ -333,6 +357,11 @@ var _ = Describe("Service on a skipped directory", func() {
 	It("Should refuse a writer on a stored channel that storage skipped", func(
 		ctx SpecContext,
 	) {
+		Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
+			Key:      key,
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+		})).To(Succeed())
 		Expect(open(ctx)).Error().To(SatisfyAll(
 			MatchError(cesium.ErrMetaInvalid),
 			Not(MatchError(cesium.ErrChannelNotFound)),

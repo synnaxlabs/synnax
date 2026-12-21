@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
@@ -98,12 +99,12 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 				),
 			)
 			stop := StartRun(db.Run)
-			Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
 			keys := []cesium.ChannelKey{metaIndexCh.Key, metaDataCh.Key}
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    metaIndexCh.Key,
 				Start:    u.start * telem.SecondTS,
+				Types:    testutil.Types(metaIndexCh, metaDataCh),
 			}))
 			nextLog := awaitNextLog(fs, 1)
 			for i := 0; i == 0 || !MustSucceed(fs.Exists(u.head)); i++ {

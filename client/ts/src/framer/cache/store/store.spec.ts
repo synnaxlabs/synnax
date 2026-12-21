@@ -72,6 +72,24 @@ const createPiece = (
   });
 };
 
+// Returns the stamps of the clock at the block offset of raw block 100, one second
+// apart from the start of the block.
+const createStampsOf = (clock: number, offset: number, count: number): Series => {
+  const seconds = Array.from({ length: count }, (_, i) => offset + i);
+  return new Series({
+    data: new BigInt64Array(
+      seconds.map((s) => BLOCK.start.add(TimeSpan.seconds(s)).valueOf()),
+    ),
+    dataType: DataType.TIMESTAMP,
+    alignment: alignmentOf(100, offset),
+    timeRange: new TimeRange(
+      BLOCK.start.add(TimeSpan.seconds(offset)),
+      BLOCK.start.add(TimeSpan.seconds(offset + count)),
+    ),
+    clock,
+  });
+};
+
 describe("Store", () => {
   it("should return the block set under a key", () => {
     const store = new cacheStore.Store();
@@ -176,6 +194,33 @@ describe("Store", () => {
       expect(store.get(cacheBlock.rawKey(1, 100))).toBe(held);
       expect(store.get(cacheBlock.rawKey(9, 100))).toBe(stamps);
       expect(store.get(cacheBlock.rawKey(8, 100))).toBeUndefined();
+    });
+
+    it("should drop a data block whose stamp block it evicts", () => {
+      const store = new cacheStore.Store({ budget: Size.bytes(1.5 * BYTES) });
+      const data = store.raw(8, 100);
+      data.fill([createPiece(0, [1, 2], 9)], BLOCK.end);
+      store.set(cacheBlock.rawKey(8, 100), data);
+      const stamps = store.raw(9, 100);
+      stamps.fill([createStampsOf(9, 0, 2)], BLOCK.end);
+      store.set(cacheBlock.rawKey(9, 100), stamps);
+      store.set("a", createBlock());
+      expect(store.get(cacheBlock.rawKey(8, 100))).toBe(data);
+      store.set("b", createBlock());
+      expect(store.get(cacheBlock.rawKey(9, 100))).toBeUndefined();
+      expect(store.get(cacheBlock.rawKey(8, 100))).toBeUndefined();
+    });
+
+    it("should keep the stamp block of the block it sets", () => {
+      const store = new cacheStore.Store({ budget: Size.bytes(1) });
+      const stamps = store.raw(9, 100);
+      stamps.fill([createStampsOf(9, 0, 2)], BLOCK.end);
+      store.set(cacheBlock.rawKey(9, 100), stamps);
+      const data = new cacheBlock.Raw(8, 100);
+      data.fill([createPiece(0, [1, 2], 9)], BLOCK.end);
+      store.set(cacheBlock.rawKey(8, 100), data);
+      expect(store.get(cacheBlock.rawKey(8, 100))).toBe(data);
+      expect(store.get(cacheBlock.rawKey(9, 100))).toBe(stamps);
     });
 
     it("should evict a block past the budget once its fetch settles", async () => {
@@ -441,6 +486,21 @@ describe("Store", () => {
       expect(store.raw(1, 100)).toBe(block);
       expect(block.fetched).toEqual([]);
       expect(block.coveredEnd).toEqual(BLOCK.start);
+    });
+
+    it("should keep the stamps of a stale clock block that the stream adds to", () => {
+      const clock = new ManualClock();
+      const store = new cacheStore.Store({
+        staleThreshold: TimeSpan.milliseconds(20),
+        now: clock.now,
+      });
+      store.raw(9, 100).fill([createStampsOf(9, 0, 2)], BLOCK.end);
+      clock.advance(TimeSpan.milliseconds(20));
+      store.addStamps(9, createStampsOf(9, 5, 1));
+      const stamps = store.findRaw(9, 100)?.stampsOf(createPiece(0, [1, 2], 9));
+      expect(Array.from(stamps ?? [])).toEqual(
+        [0, 1].map((s) => BLOCK.start.add(TimeSpan.seconds(s)).valueOf()),
+      );
     });
 
     it("should keep the fetched samples of a pinned block past the stale threshold", () => {
@@ -1034,6 +1094,39 @@ describe("Store", () => {
       const block = store.raw(data.key, 100);
       expect(block.covers(new TimeRange(block.coveredStart, TimeStamp.MAX))).toBe(true);
       expect(block.covers(BLOCK)).toBe(false);
+    });
+
+    it("should keep the stamps that the stream adds to a clock's block from its floor", () => {
+      const store = createStore(BLOCK.end);
+      let first: Series | undefined;
+      for (let offset = 0; offset < 10_000; offset += 4) {
+        const start = BLOCK.start.add(TimeSpan.milliseconds(offset));
+        const range = start.range(start.add(TimeSpan.milliseconds(4)));
+        const alignment = alignmentOf(100, offset);
+        const piece = new Series({
+          clock: index.key,
+          data: new Float32Array(4),
+          alignment,
+          timeRange: range,
+        });
+        first ??= piece;
+        store.append(store.raw(data.key, 100), piece);
+        store.addStamps(
+          index.key,
+          new Series({
+            data: new BigInt64Array(4).map((_, i) =>
+              start.add(TimeSpan.milliseconds(i)).valueOf(),
+            ),
+            dataType: DataType.TIMESTAMP,
+            alignment,
+            timeRange: range,
+            clock: index.key,
+          }),
+        );
+      }
+      const stamps = store.raw(index.key, 100);
+      expect(stamps.stampsOf(first!)).toBeUndefined();
+      expect(stamps.bytes).toBeLessThanOrEqual(64 * 8);
     });
 
     // backfill appends count index samples at the next alignment after the stream,

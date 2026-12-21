@@ -68,10 +68,8 @@ message Read {
   // field is the path to a member of the node's structure value. Names join with '.',
   // and '&' escapes the next character. Empty binds the whole value.
   string field = 3;
-  // index is the index channel of the channel.
-  uint32 index = 4;
   // channel is the channel that holds the samples of the node.
-  uint32 channel = 5;
+  uint32 channel = 4;
 }
 
 // Write binds a node to the channel that commands it.
@@ -212,10 +210,8 @@ message UnresolvedReadPayload {
   // field is the path to a member of the node's structure value. Names join with '.',
   // and '&' escapes the next character. Empty binds the whole value.
   string field = 3;
-  // index is the index channel of the channel.
-  uint32 index = 4;
   // channel is the channel that holds the samples of the node.
-  uint32 channel = 5;
+  uint32 channel = 4;
 }
 message UnresolvedWritePayload {
   // key is the channel key as a string, which keys the binding in the list.

@@ -163,6 +163,9 @@ type LabeledConfig = versions.LabeledConfig
 // actuated symbols.
 type ControlStateConfig = versions.ControlStateConfig
 
+// ReadoutConfig is the configuration of the readout that shows a symbol's state.
+type ReadoutConfig = versions.ReadoutConfig
+
 // NodeConfig is the configuration of one node. The variant selects the symbol rendered
 // for the node and the fields that accompany it.
 type NodeConfig = versions.NodeConfig

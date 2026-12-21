@@ -26,6 +26,7 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -49,6 +50,8 @@ var _ = Describe("Compaction on the pointer log", func() {
 		idx    cesium.ChannelKey
 		data   cesium.ChannelKey
 		text   cesium.ChannelKey
+		// chTypes holds the data types of idx, data, and text.
+		chTypes map[cesium.ChannelKey]telem.DataType
 		// fake is the clock of the Rate specs, or nil.
 		fake *timetestutil.Clock
 		// partSize is the part size of the DB, or 0 for the default.
@@ -103,12 +106,11 @@ var _ = Describe("Compaction on the pointer log", func() {
 	JustBeforeEach(func(ctx SpecContext) {
 		open(ctx)
 		idx, data, text = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-			cesium.Channel{Key: text, Index: idx, DataType: telem.StringT},
-		)).To(Succeed())
+		chTypes = testutil.Types(
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			testutil.Channel{Key: text, Index: idx, DataType: telem.StringT},
+		)
 	})
 	stamp := func(i int) telem.TimeStamp { return telem.TimeStamp(i+1) * telem.SecondTS }
 	// write writes s to key from sample first on, with the stamps of its samples.
@@ -121,7 +123,12 @@ var _ = Describe("Compaction on the pointer log", func() {
 		keys := []cesium.ChannelKey{idx, key}
 		w := MustSucceed(db.OpenWriter(
 			ctx,
-			cesium.WriterConfig{Channels: keys, Clock: idx, Start: stamp(first)},
+			cesium.WriterConfig{
+				Channels: keys,
+				Types:    chTypes,
+				Clock:    idx,
+				Start:    stamp(first),
+			},
 		))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(
 			keys,
@@ -181,7 +188,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 	deleteRange := func(ctx context.Context, key cesium.ChannelKey, start, end int) {
 		GinkgoHelper()
 		tr := stamp(start).Range(stamp(end))
-		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{key}, tr)).To(Succeed())
+		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{key}, nil, tr)).To(Succeed())
 	}
 	samples := func(ctx context.Context, key cesium.ChannelKey) [][]byte {
 		GinkgoHelper()
@@ -241,6 +248,40 @@ var _ = Describe("Compaction on the pointer log", func() {
 		closeDB(ctx)
 		open(ctx)
 		Expect(values(ctx)).To(Equal(want))
+		Expect(reported()).To(BeEmpty())
+	})
+
+	It("Should rewrite a segment under a read that is idle between its calls, and "+
+		"give the read the rewritten segment at its next call", func(ctx SpecContext) {
+		old := sealed(ctx, data, telem.NewSeries(count(blocks)), last)
+		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Channels:      []cesium.ChannelKey{data},
+			Bounds:        telem.TimeRangeMax,
+			AutoChunkSize: 1 << 12,
+		}))
+		DeferCleanup(func() { Expect(iter.Close()).To(Succeed()) })
+		var got []int64
+		next := func() bool {
+			GinkgoHelper()
+			if !iter.Next(ctx, cesium.AutoSpan) {
+				return false
+			}
+			for _, s := range iter.Value().Get(data).Series {
+				got = append(got, s.Unmarshal[int64]()...)
+			}
+			return true
+		}
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(next()).To(BeTrue())
+		Expect(next()).To(BeTrue())
+		Expect(got).To(Equal(count(2 << 12)))
+		done := replaced(data, old)
+		deleteRange(ctx, data, 2<<12, blocks)
+		Eventually(done).Should(BeTrue())
+		for next() {
+		}
+		Expect(iter.Error()).To(Succeed())
+		Expect(got).To(Equal(kept([2]int{2 << 12, blocks})))
 		Expect(reported()).To(BeEmpty())
 	})
 
@@ -306,10 +347,6 @@ var _ = Describe("Compaction on the pointer log", func() {
 		It("Should write the head after a Replace and a Kept, and keep the Kept "+
 			"mark across an open", func(ctx SpecContext) {
 			jdx := GenerateChannelKey()
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: jdx, IsIndex: true, DataType: telem.TimestampT},
-			)).To(Succeed())
 			// Stamps with no two equal steps encode to no progression, so the try of
 			// their sealed segment ends in a Kept.
 			stamps := make([]telem.TimeStamp, 2<<13)
@@ -319,7 +356,14 @@ var _ = Describe("Compaction on the pointer log", func() {
 			}
 			for _, s := range [][]telem.TimeStamp{stamps, {stamp(1 << 22)}} {
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: []cesium.ChannelKey{jdx}, Clock: jdx, Start: s[0],
+					Channels: []cesium.ChannelKey{jdx},
+					Types: testutil.Types(testutil.Channel{
+						Key:      jdx,
+						IsIndex:  true,
+						DataType: telem.TimestampT,
+					}),
+					Clock: jdx,
+					Start: s[0],
 				}))
 				MustSucceed2(
 					w.Write(ctx, telem.UnaryFrame(jdx, telem.NewSeries(s)), nil),
@@ -641,6 +685,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{idx, data},
+				nil,
 				stamp(2).Range(stamp(2+1<<13)),
 			)).To(Succeed())
 			closeDB(ctx)
@@ -693,6 +738,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 				Expect(db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{idx, data},
+					nil,
 					stamp(next).Range(stamp(next+1)),
 				)).To(Succeed())
 				next++

@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -192,8 +193,8 @@ var _ = Describe("Purge on Linux", func() {
 		Expect(owners(lostFound)).To(HaveEach(BeEquivalentTo(0)))
 	})
 
-	It("Should return a removal that fails with no success line, and print what else "+
-		"storage reported", func(ctx SpecContext) {
+	It("Should return a removal that fails once, with no success line, and print what "+
+		"else storage reported", func(ctx SpecContext) {
 		if os.Geteuid() == 0 {
 			Skip("root removes the files of a directory that gives it no write access")
 		}
@@ -212,6 +213,29 @@ var _ = Describe("Purge on Linux", func() {
 		Expect(out).To(SatisfyAll(
 			Not(ContainSubstring("Removed")),
 			ContainSubstring("Storage reported: channel <77>"),
+			Not(ContainSubstring("permission denied")),
 		))
+		Expect(strings.Count(err.Error(), "permission denied")).To(Equal(1))
+	})
+
+	It("Should fail a purge whose removal of the clock that it ends fails, with no "+
+		"success line", func(ctx SpecContext) {
+		if os.Geteuid() == 0 {
+			Skip("root removes the files of a directory that gives it no write access")
+		}
+		dir := createClocked(ctx)
+		clockDir := filepath.Join(dir, "cesium", "50")
+		Expect(os.Chmod(clockDir, 0o500)).To(Succeed())
+		DeferCleanup(func() { Expect(os.Chmod(clockDir, 0o700)).To(Succeed()) })
+		out, err := runPurge(dir, "13")
+		Expect(err).To(SatisfyAll(
+			Satisfy(func(err error) bool {
+				chErr, ok := errors.AsType[cesium.ChannelError](err)
+				return ok && chErr.Key == endedClock &&
+					errors.Is(err, cesium.ErrRemoveFailed)
+			}),
+			MatchError(ContainSubstring("permission denied")),
+		))
+		Expect(out).ToNot(ContainSubstring("Removed"))
 	})
 })

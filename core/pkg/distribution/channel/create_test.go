@@ -46,8 +46,9 @@ var _ = Describe("Allocate", Ordered, func() {
 			}))
 			Expect(out[0].LocalKey).ToNot(BeZero())
 			Expect(out[0].Key().Lease()).To(Equal(host))
-			Expect(n.Storage.TS.RetrieveChannel(ctx, uint32(out[0].Key()))).
-				Error().To(MatchError(query.ErrNotFound))
+			Expect(MustSucceed(n.Storage.TS.Keys())).ToNot(
+				ContainElement(HaveField("Key", uint32(out[0].Key()))),
+			)
 		},
 	)
 	It(

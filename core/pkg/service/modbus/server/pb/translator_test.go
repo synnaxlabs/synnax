@@ -58,7 +58,6 @@ var _ = Describe("Translator", func() {
 							},
 						}},
 					}},
-					Index:   1,
 					Channel: 2,
 				},
 				{
@@ -68,7 +67,6 @@ var _ = Describe("Translator", func() {
 							Variant: server.StringValue{Length: 8},
 						},
 					}},
-					Index:   1,
 					Channel: 3,
 				},
 				{
@@ -76,7 +74,6 @@ var _ = Describe("Translator", func() {
 					Location: server.Location{Variant: server.DiscreteInputLocation{
 						BaseLocation: server.BaseLocation{Address: 7},
 					}},
-					Index:   1,
 					Channel: 4,
 				},
 			},

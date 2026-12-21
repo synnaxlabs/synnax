@@ -381,25 +381,15 @@ var _ = Describe("TruncateToIndex", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			disk = MustSucceed(fault.New(fault.Config{}))
-			indexDB := MustOpen(unary.Open(ctx, unary.Config{
-				FS: MustSucceed(disk.Sub("index")),
-				Channel: channel.Channel{
-					Key:      GenerateChannelKey(),
-					DataType: telem.TimestampT,
-					IsIndex:  true,
-				},
-				Instrumentation: PanicLogger(),
-			}))
-			dataDB = MustOpen(unary.Open(ctx, unary.Config{
-				FS: MustSucceed(disk.Sub("data")),
+			var indexDB *unary.DB
+			indexDB, dataDB = openIndexed(ctx, disk, unary.Config{
 				Channel: channel.Channel{
 					Key:      GenerateChannelKey(),
 					DataType: telem.Int64T,
-					Index:    indexDB.Channel().Key,
+					Index:    GenerateChannelKey(),
 				},
 				Instrumentation: PanicLogger(),
-			}))
-			dataDB.SetIndex(indexDB.Index())
+			})
 			Expect(WriteUnary(
 				ctx,
 				indexDB,

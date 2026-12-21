@@ -282,7 +282,7 @@ var _ = Describe("Check pass of random clocks, on the pointer log", func() {
 			from := telem.TimeStamp(r.Int64N(2*lastSecond+2)) * half
 			to := from + telem.TimeStamp(1+r.Int64N(2*lastSecond+2))*half
 			tr := telem.TimeRange{Start: from, End: to}
-			Expect(db.DeleteTimeRange(ctx, c.keys[:], tr)).
+			Expect(db.DeleteTimeRange(ctx, c.keys[:], nil, tr)).
 				To(Succeed(), "%s of %+v", tr, c)
 			kept, _, _ := c.cut()
 			for i, key := range c.keys {

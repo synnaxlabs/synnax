@@ -24,6 +24,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/domain"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -166,15 +167,6 @@ func newPartLoadRun(ctx context.Context, sizeCap telem.Size) *partLoadRun {
 		changes: &partLoadChanges{},
 	}
 	r.open(ctx)
-	Expect(r.db.CreateChannel(
-		ctx,
-		cesium.Channel{Key: partDelIndex, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: partDelData, Index: partDelIndex, DataType: telem.Float64T},
-		cesium.Channel{
-			Key: partLoadOther, Index: partDelIndex, DataType: telem.Float64T,
-		},
-		cesium.Channel{Key: partDelNudge, IsIndex: true, DataType: telem.TimestampT},
-	)).To(Succeed())
 	return r
 }
 
@@ -287,6 +279,17 @@ func (p *partLoadWriter) config(start int) cesium.WriterConfig {
 		Channels: keys,
 		Clock:    partDelIndex,
 		Start:    telem.TimeStamp(start) * telem.SecondTS,
+		Types: testutil.Types(
+			testutil.Channel{
+				Key: partDelIndex, IsIndex: true, DataType: telem.TimestampT,
+			},
+			testutil.Channel{
+				Key: partDelData, Index: partDelIndex, DataType: telem.Float64T,
+			},
+			testutil.Channel{
+				Key: partLoadOther, Index: partDelIndex, DataType: telem.Float64T,
+			},
+		),
 	}
 }
 
@@ -388,6 +391,7 @@ func partLoadCommit(start, n, cut int, value float64, stored bool) partLoadPlan 
 			err = errors.Join(err, r.db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{partDelData},
+				nil,
 				partLoadSpan(start-cut, cut),
 			))
 			r.switchHead(ctx)
@@ -454,7 +458,7 @@ func partLoadDelete(start, n int, keys ...cesium.ChannelKey) partLoadPlan {
 			var err error
 			return partLoadSteps{
 				load: func() error {
-					err = r.db.DeleteTimeRange(ctx, keys, partLoadSpan(start, n))
+					err = r.db.DeleteTimeRange(ctx, keys, nil, partLoadSpan(start, n))
 					return err
 				},
 				rest: func() error {
@@ -506,6 +510,14 @@ func partLoadTake(start, next, beside, n int, value float64) partLoadPlan {
 		at:   next,
 		ready: func(ctx context.Context, r *partLoadRun) partLoadSteps {
 			p := &partLoadWriter{r: r, start: start, n: n, value: value, stored: true}
+			// The take of the clock drops the samples that the stored stamps do not
+			// reach, and the Close counts them. This check does not count them.
+			closeTaken := func() error {
+				if err := p.close(ctx); !errors.Is(err, cesium.ErrSamplesDropped) {
+					return err
+				}
+				return nil
+			}
 			err := p.open(ctx)
 			if err == nil {
 				if err = p.write(ctx, start); err == nil {
@@ -537,11 +549,11 @@ func partLoadTake(start, next, beside, n int, value float64) partLoadPlan {
 				},
 				rest: func() error {
 					if err != nil {
-						return p.close(ctx)
+						return closeTaken()
 					}
-					return errors.Join(p.commit(ctx), p.close(ctx))
+					return errors.Join(p.commit(ctx), closeTaken())
 				},
-				drop: func() error { return p.close(ctx) },
+				drop: closeTaken,
 			}
 		},
 	}

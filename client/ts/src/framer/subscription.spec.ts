@@ -195,7 +195,6 @@ describe("Feed.subscribe", () => {
   describe("join", () => {
     const cases: Array<[string, Partial<SyntheticCoreProps>]> = [
       ["untimed data series", { dataUntimed: true }],
-      ["data framed apart from its index", { dataFramedApart: true }],
       ["acks that lag their keys", { ackDelay: TimeSpan.milliseconds(30) }],
     ];
 
@@ -207,6 +206,26 @@ describe("Feed.subscribe", () => {
       const sub = feed.subscribe(raw([key], span));
       const stop = tick(core);
       try {
+        await settledData(core, sub, key, span);
+      } finally {
+        stop();
+        sub.close();
+        await feed.close();
+      }
+    });
+
+    it("should hold each sample of a channel streamed apart from its index", async () => {
+      const core = createCore({ dataFramedApart: true });
+      const feed = core.openFeed(OPTIONS);
+      const span = TimeSpan.seconds(30);
+      const key = core.data[0].key;
+      const sub = feed.subscribe(raw([key], span));
+      const stop = tick(core);
+      try {
+        await sleep.sleep(TimeSpan.milliseconds(200));
+        // The stream sends no stamps for the channel's samples, so only reads fetch
+        // them, and the newest samples wait for the read after the last frame.
+        stop();
         await settledData(core, sub, key, span);
       } finally {
         stop();

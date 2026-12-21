@@ -337,6 +337,16 @@ describe("Reader", () => {
       const stamps = new MultiSeries([store.raw(1, 100).stampsOf(data)!]);
       expect(timestamps(stamps)).toEqual(expectedTimestamps(0, 66));
     });
+
+    it("should keep the stamps of a clock read with its own channel once", async () => {
+      const tr = new TimeRange(at(10), at(20));
+      const alone = createReader();
+      await alone.read(tr, 1);
+      const { fetches, store, read } = createReader();
+      await Promise.all([read(tr, 2), read(tr, 1)]);
+      expect(fetches.map((f) => f.keys)).toEqual([[2, 1]]);
+      expect(store.raw(1, 100).bytes).toBe(alone.store.raw(1, 100).bytes);
+    });
   });
 
   describe("back-fill", () => {
@@ -429,6 +439,21 @@ describe("Reader", () => {
       grid.tiles(tr, cacheBlock.RAW_LEVEL).forEach((i) => store.raw(1, i).pins++);
       const res = await read(tr, 1);
       expect(timestamps(res)).toEqual(expectedTimestamps(0, 132));
+    });
+
+    it("should keep the stamps of each pinned block it fills past the budget", async () => {
+      const { store, read } = createReader({
+        store: new cacheStore.Store({ budget: Size.bytes(1) }),
+      });
+      const tr = new TimeRange(at(60), at(70));
+      const tiles = grid.tiles(tr, cacheBlock.RAW_LEVEL);
+      tiles.forEach((i) => store.raw(2, i).pins++);
+      await read(tr, 2);
+      tiles.forEach((i) => {
+        const [data] = store.findRaw(2, i)?.fetched ?? [];
+        expect(data).toBeDefined();
+        expect(store.findRaw(1, i)?.stampsOf(data)).toBeDefined();
+      });
     });
 
     it("should evict the blocks of a back-fill past the budget once it lands", async () => {

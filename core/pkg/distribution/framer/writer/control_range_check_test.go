@@ -40,13 +40,15 @@ var _ = Describe("Check: refusals name their time range as core/v0.62.0", func()
 	BeforeEach(func(ctx SpecContext) {
 		db := MustOpenContext(cesium.Open(ctx, "db", cesium.WithFS(xfs.NewMem())))
 		StartRun(db.Run)
-		Expect(db.CreateChannel(ctx, indexChannel(idx))).To(Succeed())
 		svc = MustSucceed(writer.NewService(writer.ServiceConfig{
 			TS:           db,
 			Writes:       confluence.NewStream[relay.Response](100),
 			RelayStopped: make(chan struct{}),
 			Clock:        xtime.Real,
 		}))
+		tdb := &testDB{DB: db}
+		Expect(tdb.CreateChannel(ctx, indexChannel(idx))).To(Succeed())
+		svc.SetChannelResolver(tdb)
 	})
 	config := func(name string, start telem.TimeStamp, mode writer.Mode) writer.Config {
 		return writer.Config{
@@ -67,15 +69,16 @@ var _ = Describe("Check: refusals name their time range as core/v0.62.0", func()
 	}
 
 	It("Should refuse a persist only open in the time range of a live writer, "+
-		"naming the writer that holds control", func(ctx SpecContext) {
+		"naming 1ns at the start of the open and the writer", func(ctx SpecContext) {
 		open(ctx, config("l", 10*telem.SecondTS, writer.ModePersistStream))
 		cfg := config("p", 15*telem.SecondTS, writer.ModePersistOnly)
 		Expect(svc.Open(context.WithoutCancel(ctx), cfg)).Error().To(SatisfyAll(
 			MatchError(control.ErrUnauthorized),
 			MatchError(ContainSubstring(fmt.Sprintf(
-				"channel <%d>: [p]<p> has no control authority - it is currently "+
-					"held by [l]<l>",
+				"channel <%d>: cannot access time range %v because writer [l]<l> "+
+					"holds it",
 				uint32(idx),
+				cfg.Start.SpanRange(telem.Nanosecond),
 			))),
 		))
 	})

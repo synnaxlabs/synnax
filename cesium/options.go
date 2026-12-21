@@ -270,9 +270,9 @@ func WithFileSizeCap(size telem.Size) Option {
 
 // WithErrorHandler sets the handler of the errors that no call returns, such as a
 // skipped channel directory, a failed removal, a storage fault of the pointer log that
-// the DB survives, or samples that a writer drops. Open, writers, and background
-// routines call it, so it must not block or call into the DB. Defaults to logging the
-// error.
+// the DB survives, or samples that a writer drops on the old layout. Open, writers, and
+// background routines call it, so it must not block or call into the DB. Defaults to
+// logging the error.
 func WithErrorHandler(h func(error)) Option {
 	return func(o *options) { o.errorHandler = h }
 }
@@ -295,11 +295,11 @@ func WithLogFileSize(size telem.Size) Option {
 
 // WithLogDeleteReserve sets the space at the end of each log file of the pointer log
 // layout that only deletes, Restarts, and take-back Seals may use, a whole number of 4
-// KiB blocks from 64 KiB to 1 GiB. The smallest log file is 8 times it, and the SyncDue
-// channel of a writer fires once its records pass 4 times it, up to 4 MiB. A live log
-// smaller than 8 times the reserve does not open. Reserves under 1 MiB are for tests:
-// the take-back of a writer of about 2,000 or more channels may not fit in 64 KiB.
-// Defaults to 1 MiB.
+// KiB blocks from 64 KiB to 1 GiB. The smallest log file is 8 times it, and a writer
+// signals SyncDue once its records pass 4 times it, up to 4 MiB. A live log smaller
+// than 8 times the reserve does not open. Reserves under 1 MiB are for tests: the
+// take-back of a writer of about 2,000 or more channels may not fit in 64 KiB. Defaults
+// to 1 MiB.
 func WithLogDeleteReserve(size telem.Size) Option {
 	return func(o *options) { o.logDeleteReserve = int64(size) }
 }

@@ -112,7 +112,6 @@ var _ = Describe("Service", func() {
 			RecordKey: recordKey,
 			Message:   message,
 			Pointer:   pointer,
-			Index:     1,
 			Channel:   2,
 		}
 	}

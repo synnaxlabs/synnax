@@ -241,15 +241,17 @@ func (w *idxWriter) persist() error {
 // data channels without their clock first commits each channel through the samples that
 // its last commit asked to store, as far as the clock stamps them. A commit asks for
 // each channel that it does not skip, and on the old layout so does a commit that holds
-// for the clock. The asked samples that the clock does not stamp go to the error
-// handler of the DB in errors that wrap index.ErrDiscontinuous, and Close returns no
-// error for them. A broken writer stores none of them. On the pointer log layout, a
-// sample that Close drops streamed with an alignment that a later stamp of the clock
-// can take, and Close does not wait for the stamps of its commits against the stored
-// stamps of the clock. When they are still not durable after SyncClock, it takes back
-// the commits that no sync made durable, and returns an error. Close returns the error
-// that broke the writer, if any, joined with any error from the release. A second Close
-// returns the same error. Close calls SyncClock and reports its history changes on ctx.
+// for the clock. On the pointer log layout, Close returns an error that wraps
+// ErrSamplesDropped for the asked samples that the clock does not stamp, and for those
+// that a handoff or a take of the clock dropped. On the old layout they go to the error
+// handler of the DB in errors that wrap index.ErrDiscontinuous. A broken writer stores
+// none of them. On the pointer log layout, a sample that Close drops streamed with an
+// alignment that a later stamp of the clock can take, and Close does not wait for the
+// stamps of its commits against the stored stamps of the clock. When they are still not
+// durable after SyncClock, it takes back the commits that no sync made durable, and
+// returns an error. Close returns the error that broke the writer, if any, joined with
+// any error from the release. A second Close returns the same error. Close calls
+// SyncClock and reports its history changes on ctx.
 func (w *Writer) Close(ctx context.Context) error {
 	w.guard.check()
 	w.lock.Lock()
@@ -290,11 +292,14 @@ func (w *Writer) Close(ctx context.Context) error {
 // before, of every channel and with no skip, then claims the clock. It fails where that
 // commit fails, or where an open of the clock at the write's first stamp fails. The
 // writer took its clock when Write returns no error and a frame that holds a series of
-// the clock. Skip refused the take when Write returns true and a frame that holds no
-// series of the channels of the writer. A call to skip with no lock held that returns
-// true skips at once. Otherwise, Write calls skip again under the lock of the channel's
-// claim. A nil skip skips nothing. A frame that one group refuses stores no sample in
-// any group.
+// the clock, except for a Streamed writer that has not taken it: its frame holds the
+// stored stamps of its samples as series of the clock. Write fails with
+// ErrSamplesDropped, and keeps no sample of the frame, when the writer keeps samples
+// with no stamps and the frame would pass the limit of such samples. Skip refused the
+// take when Write returns true and a frame that holds no series of the channels of the
+// writer. A call to skip with no lock held that returns true skips at once. Otherwise,
+// Write calls skip again under the lock of the channel's claim. A nil skip skips
+// nothing. A frame that one group refuses stores no sample in any group.
 func (w *Writer) Write(
 	ctx context.Context,
 	fr Frame,
@@ -408,6 +413,13 @@ func (w *Writer) prepareGroups(
 		}
 	}
 	for _, g := range w.groups {
+		if err := g.refuseEarly(ctx, fr); errors.Is(err, ErrSamplesDropped) {
+			return err
+		} else if err != nil {
+			return w.fail(err)
+		}
+	}
+	for _, g := range w.groups {
 		if err := g.planMoves(ctx); waitEnded(err) {
 			return err
 		} else if err != nil {
@@ -484,8 +496,10 @@ func (w *Writer) commitGroups(
 // commit, or else the next alignment of that writer, and a commit stores no sample
 // until the clock stamps the start there. With no such writer, the samples of each
 // write until one finds the stamp of the start or such a writer stream with an
-// alignment that is never stored, and never store. The commit fails when the start lies
-// inside the stamps of the clock and is not a stamp.
+// alignment that is never stored. The writer keeps them and stores them once the clock
+// stores their stamps. Close drops the samples that are still not stamped, and returns
+// ErrSamplesDropped for them. The commit fails when the start lies inside the stamps of
+// the clock and is not a stamp.
 func (w *Writer) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,

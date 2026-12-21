@@ -35,8 +35,8 @@ import (
 // Otherwise only the keys move that from claims and that to writes: those of keys, or
 // all of them with no keys. from keeps the rest, and its stretch. Handoff first syncs
 // from on clock, and waits for the stamps of its commits as Sync does. The samples of a
-// moved key that clock has not stamped are dropped, and go to the error handler of the
-// DB in one error that wraps index.ErrDiscontinuous. With no such key, Handoff moves
+// moved key that clock has not stamped are dropped, and the Close of from returns an
+// error that wraps ErrSamplesDropped with their count. With no such key, Handoff moves
 // nothing and returns nil.
 //
 // to claims each moved key from its start, from the end of the last commit of the key
@@ -50,7 +50,8 @@ import (
 // An error that is marked with ErrHandoffRefused is one of from, which then gives no
 // key, or of a from that is to. The caller closes from, and the next write of to claims
 // the keys. Handoff fails with a validation error when one of the writers does not
-// write on clock or stores no samples, and with ErrTimeOfHandoff when a group of either
+// write on clock or stores no samples, and with an error that wraps
+// errors.ErrUnsupported when a group of either
 // writer on clock has TimeOf. It moves nothing on an error, and closes neither writer.
 // Other sessions may use from during Handoff, and to may not be in use.
 func (db *DB) Handoff(
