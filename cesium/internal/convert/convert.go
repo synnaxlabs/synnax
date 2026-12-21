@@ -610,6 +610,9 @@ func (r *reader) pointers(
 		ptrs = make([]pointer, 0, len(b)/pointerSize)
 		f    = keyFiles{key: key, density: density, sizes: make(map[uint16]int64)}
 	)
+	if err = r.findCompacted(h, &f, b); err != nil {
+		return nil, nil, err
+	}
 	for i := 0; i+pointerSize <= len(b); i += pointerSize {
 		p := decodePointer(b[i:])
 		p.tear, p.final = tearAt(i), i+2*pointerSize > len(b)
@@ -628,8 +631,17 @@ func (r *reader) pointers(
 				p.size,
 			)
 		}
-		if p, err = r.fit(h, &f, p); err != nil {
-			return nil, nil, err
+		if at, ok := f.packed[p.file]; ok {
+			f.packed[p.file] = at + int64(p.size)
+			if int64(p.offset) != at {
+				h.tornWarn(key, compacted, p)
+				p.size, p.cut = 0, true
+			}
+		}
+		if !p.cut {
+			if p, err = r.fit(h, &f, p); err != nil {
+				return nil, nil, err
+			}
 		}
 		// A pointer of an unread file, or of no file, has no size to win back.
 		if p.size > 0 || ch.IsIndex || p.sizeTorn() && p.file != 0 &&
@@ -641,12 +653,80 @@ func (r *reader) pointers(
 }
 
 // keyFiles holds what pointers learns of the old data files of one key: the length of
-// each file, and the time range of the pointers of each file that Read leaves unread.
+// each file, the time range of the pointers of each file that Read leaves unread, and
+// where the next pointer of each compacted file starts in that file.
 type keyFiles struct {
 	key     uint32
 	density telem.Density
 	sizes   map[uint16]int64
 	ranges  map[fileKey]telem.TimeRange
+	packed  map[uint16]int64
+}
+
+// compacted is the warning for a pointer that findCompacted shows the bytes of moved.
+const compacted = "dropped a pointer whose bytes an old compaction moved after its " +
+	"index.domain was stored"
+
+// findCompacted finds each data file of f.key that an old compaction rewrote after the
+// last store of index.domain b, and adds it to f.packed. The old layout compacts a file
+// by copying the bytes of its pointers back to back in index order, then moves their
+// offsets in memory only, so a crash before the next store keeps the old offsets. Such
+// a
+// file has a pointer that ends past it, while the bytes of all its pointers fit in it.
+// The pointers before the first compacted gap kept their offsets, and each other one
+// reads the bytes of a later pointer.
+func (r *reader) findCompacted(h *handle, f *keyFiles, b []byte) error {
+	var (
+		held = make(map[uint16]int64)
+		past = make(map[uint16]bool)
+		torn = make(map[uint16]bool)
+	)
+	for i := 0; i+pointerSize <= len(b); i += pointerSize {
+		p := decodePointer(b[i:])
+		p.tear = tearAt(i)
+		if p.file == 0 || r.unread.Contains(fileKey{key: f.key, file: p.file}) {
+			continue
+		}
+		if p.sizeTorn() {
+			torn[p.file] = true
+			continue
+		}
+		size, err := f.length(h, p.file)
+		if err != nil {
+			return err
+		}
+		held[p.file] += int64(p.size)
+		if int64(p.offset)+int64(p.size) > size {
+			past[p.file] = true
+		}
+	}
+	for n := range past {
+		if torn[n] || held[n] > f.sizes[n] {
+			continue
+		}
+		if f.packed == nil {
+			f.packed = make(map[uint16]int64)
+		}
+		f.packed[n] = 0
+	}
+	return nil
+}
+
+// length returns the length of old data file n of f.key, and warns once when an old
+// compaction left both copies of it.
+func (f *keyFiles) length(h *handle, n uint16) (int64, error) {
+	if size, ok := f.sizes[n]; ok {
+		return size, nil
+	}
+	size, err := h.size(f.key, n)
+	if err != nil {
+		return 0, err
+	}
+	if err = h.warnBoth(f.key, n); err != nil {
+		return 0, err
+	}
+	f.sizes[n] = size
+	return size, nil
 }
 
 // fit returns pointer p of f.key as Read keeps it. A pointer of data file 0, which the
@@ -676,16 +756,9 @@ func (r *reader) fit(h *handle, f *keyFiles, p pointer) (pointer, error) {
 		p.size = 0
 		return p, nil
 	}
-	size, ok := f.sizes[p.file]
-	if !ok {
-		var err error
-		if size, err = h.size(f.key, p.file); err != nil {
-			return pointer{}, err
-		}
-		if err = h.warnBoth(f.key, p.file); err != nil {
-			return pointer{}, err
-		}
-		f.sizes[p.file] = size
+	size, err := f.length(h, p.file)
+	if err != nil {
+		return pointer{}, err
 	}
 	if int64(p.offset)+int64(p.size) <= size {
 		return p, nil
