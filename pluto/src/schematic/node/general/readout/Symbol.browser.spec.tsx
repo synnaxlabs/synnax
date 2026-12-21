@@ -10,7 +10,7 @@
 import { type channel, DataType, enumeration, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { renderThemed, treatment } from "@synnaxlabs/lyra/styletest";
-import { box, color, id, type location, scale, uuid } from "@synnaxlabs/x";
+import { type border, box, color, id, type location, scale, uuid } from "@synnaxlabs/x";
 import { ReactFlow } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -63,12 +63,18 @@ interface Data {
   texts?: Record<number, string>;
 }
 
+interface Fill {
+  region: box.Box;
+  radius?: border.CrudeRadius;
+}
+
 // setup renders a readout in a diagram. number and text return what the worker draws on
 // the canvas, and name returns what the page shows.
 const setup = async (initial: Config, { values, texts }: Data = {}) => {
   let number = (): string | undefined => undefined;
   let drawn = (): box.Box | undefined => undefined;
   let region = box.ZERO;
+  let fill = (): Fill | null | undefined => undefined;
   let text = (): string | undefined => undefined;
   let textWidth = (): number | undefined => undefined;
   class NumberProbe extends value.Value {
@@ -76,6 +82,7 @@ const setup = async (initial: Config, { values, texts }: Data = {}) => {
       super.afterUpdate(ctx);
       number = () => this.layout(LAYOUT)?.text;
       drawn = () => this.layout(LAYOUT)?.box;
+      fill = () => this.layout(LAYOUT)?.background;
       region = this.state.box;
     }
     override afterDelete(): void {
@@ -160,6 +167,12 @@ const setup = async (initial: Config, { values, texts }: Data = {}) => {
     // corner of the node.
     drawn: () => onPage(drawn() ?? box.ZERO),
     region: () => onPage(region),
+    // fill returns where the number paints its fill on the page, and its corners.
+    fill: (): Fill => {
+      const f = fill();
+      if (f == null) throw new Error("expected a fill");
+      return { region: onPage(f.region), radius: f.radius };
+    },
     text: () => text(),
     textWidth: () => textWidth(),
     name: () => content().textContent,
@@ -207,6 +220,33 @@ describe("Readout", () => {
         await expectShown(s, { number: "7.0" });
       },
     );
+
+    // The fill covers the content as the fill of text does, and meets the units with
+    // square corners.
+    it.each(["", "psi"])("should fill its content with units %j", async (units) => {
+      const channel = await createChannel();
+      const fillColor = { type: "fixed" as const, value: color.construct("#0000ff") };
+      const s = await setup(
+        { channel, fillColor, units },
+        { values: { [channel]: 1 } },
+      );
+      await expectShown(s, { number: "1.00" });
+      const inner = parseFloat(getComputedStyle(s.content()).borderTopLeftRadius);
+      expect(inner).toBeGreaterThan(0);
+      const radius =
+        units === ""
+          ? inner
+          : { topLeft: inner, topRight: 0, bottomRight: 0, bottomLeft: inner };
+      await vi.waitFor(() => {
+        const { region, radius: drawn } = s.fill();
+        const content = box.construct(s.content());
+        expect(box.left(region)).toBeCloseTo(box.left(content), 1);
+        expect(box.top(region)).toBeCloseTo(box.top(content), 1);
+        expect(box.width(region)).toBeCloseTo(box.width(content), 1);
+        expect(box.height(region)).toBeCloseTo(box.height(content), 1);
+        expect(drawn).toEqual(radius);
+      });
+    });
 
     it("should show no badge for a channel with no data", async () => {
       const s = await setup({ channel: await createChannel() });
