@@ -6437,7 +6437,7 @@ TEST_F(ForwarderSpoolTest, SendsAHandOffOfAnOutageInTimeOrder) {
             high.write(at(static_cast<float>(i), base + x::telem::MILLISECOND * i))
         );
     ASSERT_NIL(high.set_authority({.keys = {}, .authorities = {0}}));
-    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    await_true([&] { return marked(*this->spool, 1); });
     const auto later = x::telem::Timestamp::now();
     for (int i = 6; i <= 10; i++)
         ASSERT_NIL(
@@ -6488,7 +6488,7 @@ TEST_F(ForwarderSpoolTest, SendsLiveFramesWhileItsOutageWaitsForAnother) {
         ASSERT_NIL(
             high.write(at(static_cast<float>(i), base + x::telem::MILLISECOND * i))
         );
-    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    await_true([&] { return marked(*this->spool, 1); });
     const auto later = base + x::telem::SECOND;
     for (int i = 6; i <= 8; i++)
         ASSERT_NIL(
@@ -6723,7 +6723,7 @@ TEST_F(ForwarderSpoolTest, SkipsTheFrameOfAReplayThatTheCoreRefuses) {
         ASSERT_NIL(
             forwarder.write(at(static_cast<float>(i), base + x::telem::MILLISECOND * i))
         );
-    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    await_true([&] { return marked(*this->spool, 1); });
     core->hold(base + x::telem::MILLISECOND * 2);
     core->down = false;
     ASSERT_TRUE(forwarder.retry());
@@ -6769,7 +6769,7 @@ TEST_F(ForwarderSpoolTest, SkipsTheRefusedFramesOfAStoredRangeWithOneReopen) {
         ASSERT_NIL(
             forwarder.write(at(static_cast<float>(i), base + x::telem::MILLISECOND * i))
         );
-    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    await_true([&] { return marked(*this->spool, 1); });
     core->hold(held);
     core->down = false;
     ASSERT_TRUE(forwarder.retry());
@@ -6811,7 +6811,7 @@ TEST_F(ForwarderSpoolTest, SkipsARefusedGroupOfAStoredRangeWithFewReopens) {
         ASSERT_NIL(forwarder.write(
             at(static_cast<float>(i), base + x::telem::MILLISECOND * i, 2)
         ));
-    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    await_true([&] { return marked(*this->spool, 1); });
     core->hold(held);
     core->down = false;
     ASSERT_TRUE(forwarder.retry());
@@ -6855,7 +6855,7 @@ TEST_F(ForwarderSpoolTest, SendsARefusedGroupPastItsStoredRange) {
         fr.emplace(2, std::move(other));
         ASSERT_NIL(forwarder.write(std::move(fr)));
     }
-    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    await_true([&] { return marked(*this->spool, 1); });
     core->hold(held);
     core->down = false;
     ASSERT_TRUE(forwarder.retry());
@@ -6888,7 +6888,7 @@ TEST_F(ForwarderSpoolTest, SkipsRefusedFramesOneByOneWhenTheStoredReadFails) {
         ASSERT_NIL(
             forwarder.write(at(static_cast<float>(i), base + x::telem::MILLISECOND * i))
         );
-    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    await_true([&] { return marked(*this->spool, 1); });
     core->hold(base + x::telem::MILLISECOND * 3);
     core->down = false;
     ASSERT_TRUE(forwarder.retry());
@@ -6915,7 +6915,7 @@ TEST_F(ForwarderSpoolTest, KeepsTheValidIndexGroupsOfARefusedFrame) {
         ASSERT_NIL(forwarder.write(
             at(static_cast<float>(i), base + x::telem::MILLISECOND * i, 2)
         ));
-    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    await_true([&] { return marked(*this->spool, 1); });
     core->hold(base + x::telem::MILLISECOND * 2);
     core->down = false;
     ASSERT_TRUE(forwarder.retry());
@@ -7024,7 +7024,7 @@ TEST_F(ForwarderSpoolTest, SendsInterleavedOutagesInTimeOrder) {
         else
             ASSERT_NIL(forwarder.write(at(static_cast<float>(i), time)));
     }
-    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 2) && marked(*this->spool, 3));
+    await_true([&] { return marked(*this->spool, 2) && marked(*this->spool, 3); });
     core->down = false;
     a.retry();
     b.retry();
@@ -7048,7 +7048,7 @@ TEST_F(ForwarderSpoolTest, OpensWithAQueuedFrameBeforeTheMarksOfAnother) {
     );
     const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
     ASSERT_NIL(b.write(at(2, base + x::telem::MILLISECOND * 2)));
-    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    await_true([&] { return marked(*this->spool, 1); });
     // The claim of A waits for its frame, so the frame is in its queue at the open.
     auto written = std::make_shared<std::atomic<bool>>(false);
     Forwarder a(
@@ -7064,7 +7064,7 @@ TEST_F(ForwarderSpoolTest, OpensWithAQueuedFrameBeforeTheMarksOfAnother) {
     ASSERT_NIL(a.write(at(1, base + x::telem::MILLISECOND, 2)));
     written->store(true);
     written->notify_all();
-    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 2));
+    await_true([&] { return marked(*this->spool, 2); });
     core->down = false;
     a.retry();
     b.retry();
@@ -7087,7 +7087,7 @@ TEST_F(ForwarderSpoolTest, EndsTheFirstOpenWhileItWaitsForTheMarksOfAnother) {
     );
     const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
     ASSERT_NIL(a.write(at(1, base)));
-    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    await_true([&] { return marked(*this->spool, 1); });
     // A stays in its backoff, so its mark blocks B on channel 1.
     core->down = false;
     Forwarder b(
@@ -7138,7 +7138,7 @@ TEST_F(ForwarderSpoolTest, OpensBeforeLaterMarksOnAnUnwrittenChannel) {
     // B writes only channel 1. The spool gives the owners in order, so A is the
     // first, and only B's mark blocks A on channel 1 before A's second frame.
     ASSERT_NIL(b.write(at(2, base + x::telem::MILLISECOND * 2)));
-    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 2));
+    await_true([&] { return marked(*this->spool, 2); });
     constexpr spool::Order::Owner first_owner = 1;
     ASSERT_EVENTUALLY_TRUE(
         this->spool->order().blocked(first_owner, {1}, base + x::telem::MILLISECOND * 3)
@@ -7455,7 +7455,7 @@ TEST_F(ForwarderSpoolTest, SendsALiveFrameWithoutWaitingForMarksOfAChannelItLack
          .segment_header = header_of({1})}
     );
     ASSERT_NIL(a.write(at(1, base)));
-    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    await_true([&] { return marked(*this->spool, 1); });
     const auto now = x::telem::Timestamp::now();
     // The task holds channel 2 but not channel 1.
     x::telem::Frame kept;
@@ -7508,7 +7508,7 @@ TEST_F(ForwarderSpoolTest, DeliversTheFramesOfATakerAfterAnOutage) {
     for (int i = 2; i <= 4; i++)
         ASSERT_NIL(high.write(at(1, base + x::telem::MILLISECOND * i)));
     ASSERT_NIL(low.write(at(0, base + x::telem::MILLISECOND * 5)));
-    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    await_true([&] { return marked(*this->spool, 1); });
     core->up();
     low.retry();
     high.retry();
@@ -7554,7 +7554,7 @@ TEST_F(ForwarderSpoolTest, DeliversTheFramesOfATakerAfterASecondOutage) {
     ASSERT_NIL(low.write(at(0, base)));
     // Once low spools a frame, it knows that the Core is gone, so its next write keeps
     // the frame for the outage before high takes the channel.
-    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    await_true([&] { return marked(*this->spool, 1); });
     ASSERT_NIL(low.write(at(0, base + x::telem::MILLISECOND)));
     ASSERT_NIL(high.set_authority({.keys = {}, .authorities = {200}}));
     *high_holds = true;
@@ -7786,7 +7786,7 @@ TEST_F(ForwarderSpoolTest, KeepsAFrameWrittenBeforeAHandOffDuringAnOutage) {
     ASSERT_EVENTUALLY_EQ(core->taken().size(), 1);
     core->lose();
     ASSERT_NIL(forwarder.write(at(1, base + x::telem::MILLISECOND)));
-    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    await_true([&] { return marked(*this->spool, 1); });
     // The spool takes frame 0 at the live error, before frame 1 leaves the queue. The
     // test hands off only once the spool holds frame 1, as a real hand-off queues
     // behind it.
