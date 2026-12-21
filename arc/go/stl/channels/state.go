@@ -84,9 +84,8 @@ func NewGroups(digests []Digest, outputs set.Set[uint32]) []Group {
 type buffer struct {
 	telem.MultiSeries
 	// arrival holds the arrival stamps of each series with no clock, at the index of
-	// the
-	// series, or an empty series until a read asks for them. It is nil, or as long as
-	// Series.
+	// the series, or an empty series until a read asks for them. It is nil, or as long
+	// as Series.
 	arrival []telem.Series
 	// ingested counts every series ingested for the channel.
 	ingested uint64
@@ -148,8 +147,7 @@ type ProgramState struct {
 	// reserved is the last timestamp that the clock of this cycle gave to a node.
 	reserved telem.TimeStamp
 	// reserve takes timestamps from the clock of the cycle for the arrival stamps that
-	// a
-	// function body reads.
+	// a function body reads.
 	reserve func(n int) telem.TimeStamp
 	// writeErr is the first body write error since the last TakeWriteError.
 	writeErr error
@@ -207,9 +205,10 @@ func (ps *ProgramState) Ingest(fr telem.Frame[uint32]) {
 	}
 }
 
-// SetReserve sets the function that takes timestamps from the clock of the cycle for
-// the arrival stamps that ReadStamp makes. Call it before each call of a function body.
-func (ps *ProgramState) SetReserve(reserve func(n int) telem.TimeStamp) {
+// SetReserveStamps sets the function that takes timestamps from the clock of the cycle
+// for the arrival stamps that ReadStamp makes. Call it before each call of a function
+// body.
+func (ps *ProgramState) SetReserveStamps(reserve func(n int) telem.TimeStamp) {
 	ps.reserve = reserve
 }
 
@@ -232,7 +231,7 @@ func (ps *ProgramState) ReadStamp(key uint32) telem.TimeStamp {
 	)
 	if ser.Clock == 0 {
 		if ps.reserve == nil {
-			panic("arc: a stamp read of a channel with no clock needs SetReserve")
+			panic("arc: a stamp read of a channel with no clock needs SetReserveStamps")
 		}
 		times = ps.arrivalStamps(b, i, ps.reserve)
 	} else {

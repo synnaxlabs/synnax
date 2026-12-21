@@ -318,8 +318,7 @@ var _ = Describe("Calculator", Ordered, func() {
 
 		Describe("time.of", func() {
 			// openStamps opens a live calculator of expression, as openLiveOf does,
-			// whose
-			// output takes stamps.
+			// whose output takes stamps.
 			openStamps := func(
 				ctx context.Context,
 				expression string,

@@ -117,25 +117,25 @@ var _ = Describe("Stamps", func() {
 			Expect(cs.ReadStamp(10)).To(Equal(7 * telem.SecondTS))
 		})
 
-		It("Should panic on a channel with no clock before SetReserve", func() {
+		It("Should panic on a channel with no clock before SetReserveStamps", func() {
 			cs.Ingest(telem.UnaryFrame[uint32](40, telem.NewSeriesV[float32](1)))
 			Expect(func() { cs.ReadStamp(40) }).To(PanicWith(ContainSubstring(
-				"SetReserve",
+				"SetReserveStamps",
 			)))
 		})
 	})
 
-	Describe("SetReserve", func() {
+	Describe("SetReserveStamps", func() {
 		It("Should give the arrival stamps of a series once", func() {
-			cs.SetReserve(testutil.ReserveStamps(100))
+			cs.SetReserveStamps(testutil.ReserveStamps(100))
 			cs.Ingest(telem.UnaryFrame[uint32](40, telem.NewSeriesV[float32](1, 2)))
 			Expect(cs.ReadStamp(40)).To(Equal(telem.TimeStamp(101)))
-			cs.SetReserve(testutil.ReserveStamps(500))
+			cs.SetReserveStamps(testutil.ReserveStamps(500))
 			Expect(cs.ReadStamp(40)).To(Equal(telem.TimeStamp(101)))
 		})
 
 		It("Should keep the stamps of a series that a clear keeps", func() {
-			cs.SetReserve(testutil.ReserveStamps(100))
+			cs.SetReserveStamps(testutil.ReserveStamps(100))
 			cs.Ingest(telem.UnaryFrame[uint32](40, telem.NewSeriesV[float32](1)))
 			Expect(cs.ReadStamp(40)).To(Equal(telem.TimeStamp(100)))
 			cs.Ingest(telem.UnaryFrame[uint32](40, telem.NewSeriesV[float32](2)))
@@ -275,7 +275,7 @@ var _ = Describe("Stamps", func() {
 			on := MustSucceed(factory.Create(config("on", "on", types.F32(), 40)))
 			cs.Ingest(telem.UnaryFrame[uint32](40, telem.NewSeriesV[float32](1, 2)))
 			Expect(next(ctx, on, 100)).To(BeTrue())
-			cs.SetReserve(testutil.ReserveStamps(500))
+			cs.SetReserveStamps(testutil.ReserveStamps(500))
 			Expect(cs.ReadStamp(40)).To(Equal(telem.TimeStamp(101)))
 			Expect(progState.Node("on").OutputTime(0).ValueAt[telem.TimeStamp](-1)).
 				To(Equal(telem.TimeStamp(101)))
@@ -286,7 +286,7 @@ var _ = Describe("Stamps", func() {
 		) {
 			on := MustSucceed(factory.Create(config("on", "on", types.F32(), 40)))
 			cs.Ingest(telem.UnaryFrame[uint32](40, telem.NewSeriesV[float32](1, 2)))
-			cs.SetReserve(testutil.ReserveStamps(300))
+			cs.SetReserveStamps(testutil.ReserveStamps(300))
 			Expect(cs.ReadStamp(40)).To(Equal(telem.TimeStamp(301)))
 			Expect(next(ctx, on, 100)).To(BeTrue())
 			Expect(*progState.Node("on").OutputTime(0)).

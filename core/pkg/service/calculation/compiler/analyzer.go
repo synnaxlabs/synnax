@@ -175,8 +175,7 @@ func (a *Analyzer) analysisRoot() *symbol.Symbol {
 // channels that symbols gives, the standard library with no module that a program can
 // import, since a calculation imports none, the time module of timeModule, and extra.
 // cfg is how the expression is lexed. Its diagnostics name no channel that the
-// expression does not, since no reader
-// filters symbols.
+// expression does not, since no reader filters symbols.
 func newRoot(
 	symbols arc.SymbolResolver,
 	cfg parser.Config,
