@@ -18,11 +18,16 @@ export interface FormProps extends Properties.SelectionProps {
   schematicKey?: string;
   nodeKey?: string;
   accessories?: ReactElement;
+  /** Changes a symbol node to the built-in symbol with the name. */
+  onBuiltinChange?: (name: string) => void;
 }
 
 export type NodeProps<Config extends object = object> = {
   nodeKey: string;
   selected: boolean;
+  /** name is the name of the node, which its label draws unless it has its own text. */
+  name: string;
+  onNameChange: (name: string) => void;
   onConfigChange: (data: Partial<Config>) => void;
   config: Config;
   position?: xy.XY;
@@ -61,8 +66,11 @@ export interface Spec<
 > {
   key: Variant;
   name: string;
-  /** The text written into the symbol's label on creation. Defaults to name. */
-  label?: string;
+  /** Other words that a search finds the symbol by, such as the names it had before. */
+  searchTerms?: string;
+  /** The name that a new node takes. Defaults to name. Empty for a part that draws no
+   * label, which its own text or its kind tells better. */
+  defaultName?: string;
   /** The text written into the symbol's value field on creation, if it has one. */
   value?: string;
   Form: FC<FormProps>;

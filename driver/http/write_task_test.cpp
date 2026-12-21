@@ -25,6 +25,7 @@
 #include <variant>
 #include <vector>
 
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/http/json.gen.h"
@@ -32,6 +33,7 @@
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/defer/defer.h"
+#include "x/cpp/fs/fs.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -44,6 +46,7 @@
 #include "driver/http/write_task.h"
 #include "driver/icd/writer.h"
 #include "driver/pipeline/testutil/pipeline.h"
+#include "driver/secret/testutil/testutil.h"
 
 namespace driver::http {
 using ::synnax::http::WriteEndpoint;
@@ -113,8 +116,24 @@ const RetryConfig NO_RETRY{.initial_wait = 3600 * x::telem::SECOND};
 /// @brief the note that a dropped command was not sent again because of its method.
 const std::string NOT_RESENT = "the endpoint is not idempotent.";
 
-/// @brief builds a WriteTaskSink that sends the enabled endpoints of cfg, each made by
-/// endpoint with ic, to the server at base_url.
+/// @brief sends v on channel ch.
+void send(WriteTaskSink &sink, const synnax::channel::Key ch, const double v) {
+    x::telem::Frame fr(ch, x::telem::Series(v));
+    ASSERT_NIL(sink.write(fr));
+}
+
+/// @brief waits until the held warning of sink has message.
+void wait_for_warning(WriteTaskSink &sink, const std::string &message) {
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        [&] { return sink.held_warning().message; },
+        message,
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(1)
+    );
+}
+
+/// @brief builds and starts a WriteTaskSink that sends the enabled endpoints of cfg,
+/// each made by endpoint with ic, to the server at base_url.
 std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>> make_sink(
     WriteTaskConfig &cfg,
     const std::string &base_url,
@@ -132,6 +151,7 @@ std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>> make_sink(
 
     std::vector<synnax::channel::Channel> commands;
     std::vector<driver::icd::Writer> writers;
+    std::vector<std::string> formats;
     for (const auto &ep: cfg.endpoints) {
         if (ep.disabled) continue;
         const auto &wm = ep.message.value();
@@ -148,21 +168,23 @@ std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>> make_sink(
         writers.push_back(
             ASSERT_NIL_P(driver::icd::Writer::create(wm, ic, channels, {}))
         );
+        formats.push_back(writers.back().format());
     }
-    auto requests = build_requests(conn, cfg.endpoints, writers);
 
     auto processor = std::make_shared<Processor>();
-    return {
-        std::make_unique<WriteTaskSink>(
-            commands,
-            processor,
-            std::move(requests),
-            std::move(writers),
-            idempotent_endpoints(cfg.endpoints),
-            retry
-        ),
-        std::move(processor),
-    };
+    auto sink = std::make_unique<WriteTaskSink>(
+        commands,
+        processor,
+        [requests = build_requests(conn, cfg.endpoints, formats)] {
+            return std::make_pair(requests, x::errors::NIL);
+        },
+        std::move(writers),
+        idempotent_endpoints(cfg.endpoints),
+        retry
+    );
+    x::breaker::Breaker cancel;
+    EXPECT_NIL(sink->start("", cancel));
+    return {std::move(sink), std::move(processor)};
 }
 
 /// @brief counts the requests that match a given path.
@@ -1337,14 +1359,10 @@ TEST(HTTPWriteTask, NewerCommandReplacesRetry) {
     auto cfg = single_endpoint_cfg();
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
-    x::telem::Frame first;
-    first.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
-    ASSERT_NIL(sink->write(first));
+    send(*sink, 1, 1.0);
     EXPECT_EQ(sink->held_warning().message, "Retrying command");
 
-    x::telem::Frame second;
-    second.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{2.0}));
-    ASSERT_NIL(sink->write(second));
+    send(*sink, 1, 2.0);
     EXPECT_TRUE(sink->held_warning().empty());
     EXPECT_EQ(
         bodies_for_path(server.received_requests(), "/api/control"),
@@ -1365,9 +1383,7 @@ TEST(HTTPWriteTask, StopDropsWaitingRetry) {
     auto cfg = single_endpoint_cfg();
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
-    x::telem::Frame frame;
-    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
-    ASSERT_NIL(sink->write(frame));
+    send(*sink, 1, 1.0);
     EXPECT_EQ(sink->held_warning().message, "Retrying command");
     ASSERT_NIL(sink->stop());
     EXPECT_TRUE(sink->held_warning().empty());
@@ -1431,15 +1447,8 @@ TEST(HTTPWriteTask, RetryClientErrorFailsNextWrite) {
         RetryConfig{.initial_wait = x::telem::MILLISECOND}
     );
 
-    x::telem::Frame first;
-    first.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
-    ASSERT_NIL(sink->write(first));
-    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
-        [&] { return sink->held_warning().message; },
-        std::string("Failed to write commands"),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(1)
-    );
+    send(*sink, 1, 1.0);
+    ASSERT_NO_FATAL_FAILURE(wait_for_warning(*sink, "Failed to write commands"));
 
     x::telem::Frame second;
     second.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{2.0}));
@@ -1503,9 +1512,7 @@ TEST(HTTPWriteTask, FlushReturnsRetryClientError) {
         RetryConfig{.initial_wait = x::telem::MILLISECOND}
     );
 
-    x::telem::Frame frame;
-    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
-    ASSERT_NIL(sink->write(frame));
+    send(*sink, 1, 1.0);
     ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
         [&] { return server.received_requests().size(); },
         size_t(2),
@@ -1590,18 +1597,9 @@ TEST(HTTPWriteTask, AcceptedCommandClearsDroppedCommand) {
         SHORT_WINDOW
     );
 
-    x::telem::Frame first;
-    first.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
-    ASSERT_NIL(sink->write(first));
-    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
-        [&] { return sink->held_warning().message; },
-        std::string("Dropped command"),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(1)
-    );
-    x::telem::Frame second;
-    second.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{2.0}));
-    ASSERT_NIL(sink->write(second));
+    send(*sink, 1, 1.0);
+    ASSERT_NO_FATAL_FAILURE(wait_for_warning(*sink, "Dropped command"));
+    send(*sink, 1, 2.0);
     EXPECT_TRUE(sink->held_warning().empty());
 }
 
@@ -1637,12 +1635,6 @@ WriteTaskConfig heater_pump() {
     pump.channel = 2;
     ep.message.value().bindings.emplace_back(pump);
     return write_config({ep});
-}
-
-/// @brief sends v on channel ch.
-void send(WriteTaskSink &sink, const synnax::channel::Key ch, const double v) {
-    x::telem::Frame fr(ch, x::telem::Series(v));
-    ASSERT_NIL(sink.write(fr));
 }
 
 /// @brief a sink with the endpoint of heater_pump, on a device whose answer a test
@@ -1683,16 +1675,6 @@ struct HeaterPump {
     [[nodiscard]] std::string warning() const {
         return this->sink->held_warning().message;
     }
-
-    /// @brief waits until the sink holds a warning with message.
-    void await_warning(const std::string &message) const {
-        ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
-            [&] { return this->warning(); },
-            message,
-            std::chrono::seconds(5),
-            std::chrono::milliseconds(1)
-        );
-    }
 };
 
 /// @brief a later message of an endpoint should not hold a command that the task
@@ -1702,7 +1684,7 @@ TEST(HTTPWriteTask, DroppedCommandStaysOutOfLaterMessages) {
     const HeaterPump t(SHORT_WINDOW);
     *t.answer = 503;
     t.heater(1);
-    t.await_warning("Dropped command");
+    ASSERT_NO_FATAL_FAILURE(wait_for_warning(*t.sink, "Dropped command"));
     *t.answer = 200;
     t.pump(5);
     EXPECT_EQ(t.bodies().back(), R"({"heater":0,"pump":5})");
@@ -1740,14 +1722,14 @@ TEST(HTTPWriteTask, RetryThroughEachOrderOfCommands) {
     EXPECT_EQ(t.bodies().back(), R"({"heater":1,"pump":5})");
     EXPECT_EQ(t.warning(), "Retrying command");
     *t.answer = 200;
-    t.await_warning("");
+    ASSERT_NO_FATAL_FAILURE(wait_for_warning(*t.sink, ""));
     EXPECT_EQ(t.bodies().back(), R"({"heater":1,"pump":5})");
 
     *t.answer = 503;
     t.heater(2);
     EXPECT_EQ(t.bodies().back(), R"({"heater":2,"pump":5})");
     *t.answer = 404;
-    t.await_warning("Failed to write commands");
+    ASSERT_NO_FATAL_FAILURE(wait_for_warning(*t.sink, "Failed to write commands"));
     x::telem::Frame refused(2, x::telem::Series(6.0));
     ASSERT_OCCURRED_AS(t.sink->write(refused), errors::CRITICAL_ERROR);
     *t.answer = 200;
@@ -1810,7 +1792,7 @@ TEST(HTTPWriteTask, DropsEachCommandOfFirstMessage) {
     EXPECT_EQ(t.warning(), "");
     t.pump(5);
     EXPECT_EQ(t.bodies().back(), R"({"heater":1,"pump":5})");
-    t.await_warning("Dropped commands");
+    ASSERT_NO_FATAL_FAILURE(wait_for_warning(*t.sink, "Dropped commands"));
     EXPECT_TRUE(t.sink->held_warning().description.ends_with(
         " The task stopped sending the last commands on setpoint_1, setpoint_2. Check "
         "the device and whether it ran the commands, then send the commands again if "
@@ -1937,15 +1919,8 @@ TEST(HTTPWriteTask, StartClearsDroppedCommand) {
         SHORT_WINDOW
     );
 
-    x::telem::Frame frame;
-    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
-    ASSERT_NIL(sink->write(frame));
-    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
-        [&] { return sink->held_warning().message; },
-        std::string("Dropped command"),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(1)
-    );
+    send(*sink, 1, 1.0);
+    ASSERT_NO_FATAL_FAILURE(wait_for_warning(*sink, "Dropped command"));
     ASSERT_NIL(sink->stop());
     x::breaker::Breaker cancel;
     ASSERT_NIL(sink->start("start", cancel));
@@ -1968,18 +1943,9 @@ TEST(HTTPWriteTask, NewFailureReplacesDroppedCommand) {
         SHORT_WINDOW
     );
 
-    x::telem::Frame first;
-    first.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
-    ASSERT_NIL(sink->write(first));
-    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
-        [&] { return sink->held_warning().message; },
-        std::string("Dropped command"),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(1)
-    );
-    x::telem::Frame second;
-    second.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{2.0}));
-    ASSERT_NIL(sink->write(second));
+    send(*sink, 1, 1.0);
+    ASSERT_NO_FATAL_FAILURE(wait_for_warning(*sink, "Dropped command"));
+    send(*sink, 1, 2.0);
     EXPECT_EQ(sink->held_warning().message, "Retrying command");
 }
 
@@ -2015,15 +1981,8 @@ TEST(HTTPWriteTask, DroppedCommandShowsRetryOfOtherEndpoint) {
         SHORT_WINDOW
     );
 
-    x::telem::Frame a;
-    a.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
-    ASSERT_NIL(sink->write(a));
-    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
-        [&] { return sink->held_warning().message; },
-        std::string("Dropped command"),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(1)
-    );
+    send(*sink, 1, 1.0);
+    ASSERT_NO_FATAL_FAILURE(wait_for_warning(*sink, "Dropped command"));
     x::telem::Frame b;
     b.emplace(synnax::channel::Key(2), x::telem::Series(std::vector{2.0}));
     ASSERT_NIL(sink->write(b));
@@ -2065,9 +2024,7 @@ TEST(HTTPWriteTask, WriteWaitsOnlyForRetryOfSameEndpoint) {
         RetryConfig{.initial_wait = x::telem::MILLISECOND}
     );
 
-    x::telem::Frame first;
-    first.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
-    ASSERT_NIL(sink->write(first));
+    send(*sink, 1, 1.0);
     ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
         [&] { return count_requests_for_path(server.received_requests(), "/api/a"); },
         size_t(2),
@@ -2241,9 +2198,7 @@ TEST(HTTPWriteTask, POSTTimeoutAfterSendIsNotResent) {
         20 * x::telem::MILLISECOND
     );
 
-    x::telem::Frame frame;
-    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
-    ASSERT_NIL(sink->write(frame));
+    send(*sink, 1, 1.0);
     const auto held = sink->held_warning();
     EXPECT_EQ(held.message, "Dropped command");
     EXPECT_NE(held.description.find(NOT_RESENT), std::string::npos) << held.description;
@@ -2256,9 +2211,7 @@ TEST(HTTPWriteTask, POST500IsNotResent) {
     auto cfg = single_endpoint_cfg();
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
-    x::telem::Frame frame;
-    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
-    ASSERT_NIL(sink->write(frame));
+    send(*sink, 1, 1.0);
     const auto held = sink->held_warning();
     EXPECT_EQ(held.message, "Dropped command");
     EXPECT_NE(held.description.find(NOT_RESENT), std::string::npos) << held.description;
@@ -2287,9 +2240,7 @@ TEST(HTTPWriteTask, PUTTimeoutIsResent) {
         20 * x::telem::MILLISECOND
     );
 
-    x::telem::Frame frame;
-    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
-    ASSERT_NIL(sink->write(frame));
+    send(*sink, 1, 1.0);
     EXPECT_EQ(sink->held_warning().message, "Retrying command");
 }
 
@@ -2303,9 +2254,7 @@ TEST(HTTPWriteTask, IdempotentPOSTIsResent) {
     auto cfg = write_config({ep});
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
-    x::telem::Frame frame;
-    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
-    ASSERT_NIL(sink->write(frame));
+    send(*sink, 1, 1.0);
     EXPECT_EQ(sink->held_warning().message, "Retrying command");
 }
 
@@ -2331,9 +2280,7 @@ TEST(HTTPWriteTask, IdempotentPOSTFollowsMovedEndpoint) {
     auto cfg = write_config({ep});
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
-    x::telem::Frame frame;
-    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
-    ASSERT_NIL(sink->write(frame));
+    send(*sink, 1, 1.0);
     const auto reqs = server.received_requests();
     ASSERT_EQ(reqs.size(), 2);
     EXPECT_EQ(reqs[1].path, "/new");
@@ -2402,9 +2349,7 @@ TEST(HTTPWriteTask, POST408And429AreResent) {
         auto cfg = single_endpoint_cfg();
         auto [sink, processor] = make_sink(cfg, server.base_url());
 
-        x::telem::Frame frame;
-        frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
-        ASSERT_NIL(sink->write(frame));
+        send(*sink, 1, 1.0);
         EXPECT_EQ(sink->held_warning().message, "Retrying command") << code;
     }
 }
@@ -2417,9 +2362,7 @@ TEST(HTTPWriteTask, POST425IsResent) {
     auto cfg = single_endpoint_cfg();
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
-    x::telem::Frame frame;
-    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
-    ASSERT_NIL(sink->write(frame));
+    send(*sink, 1, 1.0);
     const auto held = sink->held_warning();
     EXPECT_EQ(held.message, "Retrying command");
     EXPECT_EQ(held.description.find(NOT_RESENT), std::string::npos) << held.description;
@@ -2436,9 +2379,7 @@ TEST(HTTPWriteTask, UnsentPOSTIsResent) {
         50 * x::telem::MILLISECOND
     );
 
-    x::telem::Frame frame;
-    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
-    ASSERT_NIL(sink->write(frame));
+    send(*sink, 1, 1.0);
     EXPECT_EQ(sink->held_warning().message, "Retrying command");
 }
 
@@ -2450,9 +2391,7 @@ TEST(HTTPWriteTask, POSTResetAfterSendIsNotResent) {
     auto cfg = single_endpoint_cfg();
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
-    x::telem::Frame frame;
-    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
-    ASSERT_NIL(sink->write(frame));
+    send(*sink, 1, 1.0);
     const auto held = sink->held_warning();
     EXPECT_EQ(held.message, "Dropped command");
     EXPECT_NE(held.description.find(NOT_RESENT), std::string::npos) << held.description;
@@ -2467,9 +2406,7 @@ TEST(HTTPWriteTask, PUTEmptyReplyIsResent) {
     auto cfg = write_config({endpoint("PUT", "/api/control", 1)});
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
-    x::telem::Frame frame;
-    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
-    ASSERT_NIL(sink->write(frame));
+    send(*sink, 1, 1.0);
     EXPECT_EQ(sink->held_warning().message, "Retrying command");
 }
 
@@ -2493,15 +2430,8 @@ TEST(HTTPWriteTask, POSTRetryThat500sIsDropped) {
         }
     );
 
-    x::telem::Frame frame;
-    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
-    ASSERT_NIL(sink->write(frame));
-    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
-        [&] { return sink->held_warning().message; },
-        std::string("Dropped command"),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(1)
-    );
+    send(*sink, 1, 1.0);
+    ASSERT_NO_FATAL_FAILURE(wait_for_warning(*sink, "Dropped command"));
     EXPECT_NE(sink->held_warning().description.find(NOT_RESENT), std::string::npos);
     EXPECT_EQ(server.received_requests().size(), 2);
 }
@@ -2815,7 +2745,7 @@ TEST(HTTPWriteTask, NamesItsCommandChannels) {
     const WriteTaskSink sink(
         {{.key = 7, .name = "heater_cmd"}},
         std::make_shared<Processor>(),
-        {},
+        nullptr,
         {},
         {}
     );
@@ -2851,5 +2781,104 @@ TEST(HTTPWriteTask, ConfigureResolvesServer) {
     ASSERT_NIL(err);
     EXPECT_NE(res.task, nullptr);
     ASSERT_OCCURRED_AS_P(configure(x::uuid::create()), x::errors::NOT_FOUND);
+}
+
+/// @brief it should send the login in a file that changed while the task was stopped.
+TEST(HTTPWriteTask, StartReadsLoginFileAgain) {
+    testutil::Server peer({.routes = {{.method = Method::POST, .path = "/a"}}});
+    ASSERT_NIL(peer.start());
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("http_write_test_rack"))
+    );
+    const secret::testutil::FileSecret token(rack.key, "old");
+    const auto server = ASSERT_NIL_P(
+        testutil::create_server(
+            *client,
+            rack.key,
+            peer.base_url(),
+            ::synnax::http::auth::BearerAuth{.token = token.key}
+        )
+    );
+    const auto cmd = create_command_channel(*client);
+    synnax::task::Task task;
+    task.config = {
+        {"device", server.key.to_string()},
+        {"endpoints",
+         x::json::json::array({create_icd_endpoint(*client, "/a", cmd).to_json()})},
+    };
+    const auto ctx = std::make_shared<task::MockContext>(client);
+    const auto res = ASSERT_NIL_P(
+        configure_write(ctx, task, std::make_shared<Processor>(), token.reader(*client))
+    );
+    auto commands = ASSERT_NIL_P(client->telem.open_writer(
+        synnax::framer::WriterConfig{
+            .channels = {cmd.key},
+            .start = x::telem::Timestamp::now(),
+            .mode = synnax::framer::WriterMode::StreamOnly,
+        }
+    ));
+    x::breaker::Breaker cancel;
+    synnax::task::Command start{.type = synnax::task::START_CMD_TYPE, .key = "start"};
+    for (const std::string value: {"old", "new"}) {
+        token.write(value);
+        ctx->clear();
+        res.task->exec(start, cancel);
+        ASSERT_EVENTUALLY_EQ(
+            ctx->last_status().variant,
+            synnax::status::VARIANT_SUCCESS
+        );
+        ASSERT_NIL(commands.write(x::telem::Frame(cmd.key, x::telem::Series(1.0))));
+        ASSERT_EVENTUALLY_FALSE(peer.received_requests().empty());
+        res.task->stop(false);
+        const auto headers = peer.received_requests().front().headers;
+        EXPECT_EQ(headers.find("Authorization")->second, "Bearer " + value);
+        peer.clear_requests();
+    }
+    ASSERT_NIL(commands.close());
+}
+
+/// @brief it should fail a deploy and a start while the login file is missing.
+TEST(HTTPWriteTask, FailsOnMissingLoginFile) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("http_write_test_rack"))
+    );
+    const secret::testutil::FileSecret token(rack.key, "old");
+    const auto server = ASSERT_NIL_P(
+        testutil::create_server(
+            *client,
+            rack.key,
+            "http://localhost:1",
+            ::synnax::http::auth::BearerAuth{.token = token.key}
+        )
+    );
+    const auto cmd = create_command_channel(*client);
+    synnax::task::Task task;
+    task.config = {
+        {"device", server.key.to_string()},
+        {"endpoints",
+         x::json::json::array({create_icd_endpoint(*client, "/a", cmd).to_json()})},
+    };
+    const auto ctx = std::make_shared<task::MockContext>(client);
+    const auto configure = [&] {
+        return configure_write(
+            ctx,
+            task,
+            std::make_shared<Processor>(),
+            token.reader(*client)
+        );
+    };
+    const auto res = ASSERT_NIL_P(configure());
+    token.remove();
+    ASSERT_OCCURRED_AS_P(configure(), x::fs::NOT_FOUND);
+    x::breaker::Breaker cancel;
+    synnax::task::Command start{.type = synnax::task::START_CMD_TYPE, .key = "start"};
+    res.task->exec(start, cancel);
+    const auto status = ctx->last_status();
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to start task");
+    EXPECT_THAT(status.description, ::testing::StartsWith("Failed to read secret \""));
+    EXPECT_FALSE(status.details.running);
 }
 }

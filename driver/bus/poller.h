@@ -17,17 +17,29 @@
 #include "x/cpp/telem/telem.h"
 
 namespace driver::bus {
-/// @brief REPLY_TIMEOUT is the longest that the next request waits for the reply to the
-/// last one.
-const x::telem::TimeSpan REPLY_TIMEOUT = 100 * x::telem::MILLISECOND;
+/// @brief REPLY_TIME is the reply time of a request whose message states none.
+const x::telem::TimeSpan REPLY_TIME = 100 * x::telem::MILLISECOND;
 
 /// @brief Poller is the schedule of the requests that take turns on one line. Each
 /// request is due at once and then once per period. One request at a time waits for its
 /// reply, so replies do not collide: the next one is due after the reply arrives, or
-/// after REPLY_TIMEOUT. It sends nothing itself. It is not safe for concurrent use.
+/// after the reply time of the request that waits. It sends nothing itself. It is not
+/// safe for concurrent use.
 class Poller {
-    struct Request {
+public:
+    /// @brief Timing is when a request goes out, and how long the next one waits for
+    /// its reply.
+    struct Timing {
+        /// @brief period is the time between two sends of the request.
         x::telem::TimeSpan period;
+        /// @brief reply_time is the longest that the device takes to answer the
+        /// request.
+        x::telem::TimeSpan reply_time = REPLY_TIME;
+    };
+
+private:
+    struct Request {
+        Timing timing;
         /// @brief next is the time at which the request goes out next.
         std::chrono::steady_clock::time_point next;
     };
@@ -47,11 +59,11 @@ public:
     /// @brief creates a Poller with no requests.
     Poller() = default;
 
-    /// @param periods the period of each request, in the order that requests due at one
+    /// @param timings the timing of each request, in the order that requests due at one
     /// time go out.
-    explicit Poller(const std::vector<x::telem::TimeSpan> &periods);
+    explicit Poller(const std::vector<Timing> &timings);
 
-    /// @returns the index in periods of the request that has been due the longest at
+    /// @returns the index in timings of the request that has been due the longest at
     /// now, or nothing when none is due or the last one still waits for its reply.
     [[nodiscard]] std::optional<std::size_t>
     due(std::chrono::steady_clock::time_point now) const;
@@ -60,13 +72,6 @@ public:
     /// once, not once for each period it missed.
     void sent(std::size_t request, std::chrono::steady_clock::time_point now);
 
-    /// @brief puts request off to its next period, because it could not go out at now.
-    /// No reply is due for it.
-    void skip(std::size_t request, std::chrono::steady_clock::time_point now);
-
-    /// @brief makes each request due at once, with no reply due.
-    void reset();
-
     /// @returns the request that went out last, until replied ends its wait.
     [[nodiscard]] std::optional<std::size_t> waiting() const;
 
@@ -74,7 +79,7 @@ public:
     void replied();
 
     /// @returns the time from now until a request is due, or zero when one is due. It
-    /// counts on no reply before REPLY_TIMEOUT. TimeSpan::max() with no requests.
+    /// counts on no reply before the reply time. TimeSpan::max() with no requests.
     [[nodiscard]] x::telem::TimeSpan
     wait(std::chrono::steady_clock::time_point now) const;
 };

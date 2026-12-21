@@ -132,6 +132,14 @@ describe("Curl.parseCommand", () => {
     expect(req.headers).toHaveLength(2);
   });
 
+  it("should join the data of --json to the data before it with no &", () => {
+    expect(Curl.parseCommand(`curl --json '{"on":' --json 'true}' http://a`).body).toBe(
+      '{"on":true}',
+    );
+    expect(Curl.parseCommand("curl -d a --json b http://a").body).toBe("ab");
+    expect(Curl.parseCommand("curl --json a -d b http://a").body).toBe("a&b");
+  });
+
   it("should read the credentials of -u and --user", () => {
     expect(Curl.parseCommand("curl -u admin:secret http://a").user).toBe(
       "admin:secret",

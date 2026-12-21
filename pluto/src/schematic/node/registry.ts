@@ -63,17 +63,14 @@ export const isConfig = (config: schematic.ElementConfig): config is Config =>
 
 /**
  * Builds a fresh config from the schema input. Every unset value comes from the
- * schema, except the label, which names the symbol unless the input sets it, and the
- * value field, which takes the spec's value unless the input sets it.
+ * schema, except the value field, which takes the spec's value unless the input sets
+ * it.
  * @param input - The variant plus any fields to set on top of the schema defaults.
  * @throws {NotFoundError} if no spec is registered for the variant.
  */
 export const createConfig = <V extends Variant>(input: Input<V>): ConfigOf<V> => {
   const config = configZ.parse(input) as ConfigOf<V>;
   const spec = resolveSpec(input.variant);
-  const labeled = input as { label?: { label?: string } };
-  if ("label" in config && labeled.label?.label == null)
-    config.label.label = spec.label ?? spec.name;
   if ("value" in config && spec.value != null && !("value" in input))
     config.value = spec.value;
   return config;
@@ -114,8 +111,31 @@ const commandChannelsOf = (config: Config): channel.Key[] => {
 };
 
 /**
- * @returns the label that a node of the built-in symbol takes on creation, or undefined
- * if no built-in has the name.
+ * @returns the name that a new node with the config takes, or undefined for a custom
+ * symbol whose name is not given.
+ * @param customName - The name of the custom symbol that the config draws.
+ */
+export const defaultName = (
+  config: Config,
+  customName?: string,
+): string | undefined => {
+  if (config.variant !== SYMBOL_VARIANT) {
+    const spec = resolveSpec(config.variant);
+    return spec.defaultName ?? spec.name;
+  }
+  return config.spec.type === "builtin" ? builtinLabel(config.spec.name) : customName;
+};
+
+/**
+ * @returns the name of a node once it draws another symbol. A name that is still the
+ * default of the old symbol becomes the default of the new one.
+ */
+export const followName = (name: string, from?: string, to?: string): string =>
+  name === from && to != null ? to : name;
+
+/**
+ * @returns the name that a new node of the built-in symbol takes, or undefined if no
+ * built-in has the name.
  */
 export const builtinLabel = (name: string): string | undefined =>
   NAMES.get(name)?.label;

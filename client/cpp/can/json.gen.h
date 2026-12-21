@@ -11,9 +11,6 @@
 
 #pragma once
 
-#include <cstdint>
-#include <string>
-#include <variant>
 #include <vector>
 
 #include "client/cpp/bus/json.gen.h"
@@ -21,58 +18,8 @@
 #include "client/cpp/can/types.gen.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/rate.h"
-#include "x/cpp/uuid/uuid.h"
 
 namespace synnax::can {
-
-inline BaseRequest BaseRequest::parse(x::json::Parser parser) {
-    BaseRequest result{
-        .key = parser.field<std::string>("key", x::uuid::create().to_string()),
-        .rate = parser.field<::x::telem::Rate>("rate", ::x::telem::Rate(1)),
-    };
-    if (!parser.field_has_err("rate") && result.rate.hz() <= 0)
-        parser.field_err("rate", "must be greater than 0");
-    if (!parser.field_has_err("rate") && result.rate.hz() > 1000000000)
-        parser.field_err("rate", "must be less than or equal to 1e+09");
-    return result;
-}
-
-inline x::json::json BaseRequest::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["key"] = this->key;
-    j["rate"] = this->rate;
-    return j;
-}
-
-inline ReadEntry ReadEntry::parse(x::json::Parser parser) {
-    ReadEntry result;
-    static_cast<::synnax::bus::BaseReadEntry &>(
-        result
-    ) = ::synnax::bus::BaseReadEntry::parse(parser);
-    result.requests = [&] {
-        std::vector<Request> result;
-        if (parser.has("requests"))
-            parser.iter("requests", [&result](x::json::Parser &p) {
-                result.push_back(parse_request(p));
-            });
-        return result;
-    }();
-    return result;
-}
-
-inline x::json::json ReadEntry::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = ::synnax::bus::BaseReadEntry::to_json(); parent.is_object())
-        j.update(parent);
-    {
-        auto arr = x::json::json::array();
-        for (const auto &item: this->requests)
-            arr.push_back(::synnax::can::to_json(item));
-        j["requests"] = arr;
-    }
-    return j;
-}
 
 inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
     ReadConfig result;
@@ -80,9 +27,9 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
         result
     ) = ::synnax::task::PersistConfig::parse(parser);
     result.device = parser.field<std::optional<::synnax::can::bus::Key>>("device");
-    result.entries = parser.field<std::vector<ReadEntry>>(
+    result.entries = parser.field<std::vector<::synnax::bus::ReadEntry>>(
         "entries",
-        std::vector<ReadEntry>{}
+        std::vector<::synnax::bus::ReadEntry>{}
     );
     return result;
 }
@@ -132,44 +79,6 @@ inline x::json::json ScanConfig::to_json() const {
     if (const auto parent = ::synnax::task::KeyedConfig::to_json(); parent.is_object())
         j.update(parent);
     return j;
-}
-
-inline FrameRequest FrameRequest::parse(x::json::Parser parser) {
-    FrameRequest result;
-    static_cast<BaseRequest &>(result) = BaseRequest::parse(parser);
-    result.id = parser.field<std::uint32_t>("id");
-    result.extended = parser.field<bool>("extended", false);
-    result.fd = parser.field<bool>("fd", false);
-    result.bitrate_switched = parser.field<bool>("bitrate_switched", false);
-    result.data = parser.field<std::vector<std::uint8_t>>("data");
-    result.type = parser.field<std::string>("type");
-    if (!parser.field_has_err("data") && result.data.size() < 1)
-        parser.field_err("data", "must be at least 1 bytes long");
-    return result;
-}
-
-inline x::json::json FrameRequest::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = BaseRequest::to_json(); parent.is_object())
-        j.update(parent);
-    j["id"] = this->id;
-    j["extended"] = this->extended;
-    j["fd"] = this->fd;
-    j["bitrate_switched"] = this->bitrate_switched;
-    j["data"] = x::json::to_json(this->data);
-    j["type"] = this->type;
-    return j;
-}
-
-inline Request parse_request(x::json::Parser parser) {
-    const auto discriminator = parser.field<std::string>("type");
-    if (discriminator == "frame") return FrameRequest::parse(parser);
-    parser.field_err("type", "unknown Request type: " + discriminator);
-    return {};
-}
-
-inline x::json::json to_json(const Request &value) {
-    return std::visit([](const auto &v) { return v.to_json(); }, value);
 }
 
 }

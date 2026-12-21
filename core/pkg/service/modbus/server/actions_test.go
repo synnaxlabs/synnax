@@ -146,12 +146,12 @@ var _ = Describe("Actions", func() {
 			})
 		}
 		BeforeEach(func() {
-			base.Reads = []server.Read{read(5, 1, 2), read(7, 1, 3)}
+			base.Reads = []server.Read{read(5, 2), read(7, 3)}
 			base.Writes = []server.Write{write(1, 4), write(2, 5)}
 		})
 
 		It("Should insert a read last and keep the others", func() {
-			added := read(9, 1, 6)
+			added := read(9, 6)
 			res := MustSucceed(server.Reduce(base, insert("reads", added)))
 			Expect(res.Reads).To(Equal(append(slices.Clone(base.Reads), added)))
 			Expect(res.Writes).To(Equal(base.Writes))
@@ -181,7 +181,7 @@ var _ = Describe("Actions", func() {
 				Expect(server.Reduce(base, insert(list, binding))).Error().
 					To(MatchError(validate.ErrValidation))
 			},
-			Entry("a read", "reads", map[string]any{"index": 1, "channel": 6}),
+			Entry("a read", "reads", map[string]any{"channel": 6}),
 			Entry("a write", "writes", map[string]any{"channel": 6}),
 		)
 	})

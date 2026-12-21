@@ -1736,3 +1736,21 @@ var _ = Describe("Tombstone", func() {
 		Expect(s.Err()).To(Succeed())
 	})
 })
+
+var _ = Describe("HoldsCut", func() {
+	// p holds the samples at indices 2 to 5 of domain 1, in bytes 8 to 24.
+	p := pointer(1, 2, 20, 50, 8, 16, 4)
+	DescribeTable("Should hold a cut past its first sample and inside its bytes",
+		func(a telem.Alignment, offset uint32, want bool) {
+			Expect(p.HoldsCut(&log.Cut{Offset: offset, Alignment: uint64(a)})).
+				To(Equal(want))
+		},
+		Entry("past its first sample", telem.NewAlignment(1, 3), uint32(12), true),
+		Entry("at its last sample", telem.NewAlignment(1, 5), uint32(20), true),
+		Entry("at its first sample", telem.NewAlignment(1, 2), uint32(12), false),
+		Entry("past its last sample", telem.NewAlignment(1, 6), uint32(20), false),
+		Entry("in another domain", telem.NewAlignment(2, 3), uint32(12), false),
+		Entry("at the first byte", telem.NewAlignment(1, 3), uint32(8), false),
+		Entry("past its bytes", telem.NewAlignment(1, 3), uint32(24), false),
+	)
+})

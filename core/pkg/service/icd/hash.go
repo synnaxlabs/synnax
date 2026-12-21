@@ -56,6 +56,25 @@ func HashMessage(
 	return nil
 }
 
+// HashReplies writes to h the replies and the reply time of the message of ic with key,
+// which a task that sends the message as a request waits for, so an edit to either
+// changes the hash. It writes only that the message is absent when ic lacks it.
+func HashReplies(h *content.Hash, ic ICD, key MessageKey) {
+	m, ok := ic.Message(key)
+	h.Bool(ok)
+	if !ok {
+		return
+	}
+	h.Len(len(m.Replies))
+	for _, r := range m.Replies {
+		h.String(r.String())
+	}
+	h.Bool(m.ReplyTime != nil)
+	if m.ReplyTime != nil {
+		h.Uint(uint64(*m.ReplyTime))
+	}
+}
+
 // HashedTables returns the tables of the records that the hash of an ICD message
 // depends on: ICDs, and the enumerations that their fields link.
 func HashedTables() []string { return []string{tableName, "enumeration"} }

@@ -80,10 +80,10 @@ protected:
 
 /// @brief it should fail to configure an entry whose ICD does not exist, and name it.
 TEST_F(SerialConfigure, NamesMissingICD) {
-    const synnax::bus::ReadEntry entry{{
+    const synnax::bus::ReadEntry entry{
         .icd = x::uuid::create(),
         .messages = {{.message = x::uuid::create()}},
-    }};
+    };
     const auto status = this->configure({entry});
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to configure task");
@@ -131,14 +131,14 @@ TEST_F(SerialConfigure, RefusesTaskWithNoEnabledEntry) {
 /// @brief it should configure a task whose disabled entry names an ICD and a channel
 /// that do not exist.
 TEST_F(SerialConfigure, SkipsDisabledEntry) {
-    const synnax::bus::ReadEntry off{{
+    const synnax::bus::ReadEntry off{
         .disabled = true,
         .icd = x::uuid::create(),
         .messages = {{
             .message = x::uuid::create(),
             .bindings = {{.field = x::uuid::create(), .channel = 4000000}},
         }},
-    }};
+    };
     EXPECT_NE(
         this->configure_task({off, create_lines(*this->client, this->channel().key)}),
         nullptr

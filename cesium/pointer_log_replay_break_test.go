@@ -142,6 +142,7 @@ var _ = Describe("Pointer log replay breaker", func() {
 		fs := xfs.NewMem()
 		serial := newBrkSerial()
 		open := func() *cesium.DB {
+			GinkgoHelper()
 			return MustSucceed(cesium.Open(
 				ctx,
 				"",

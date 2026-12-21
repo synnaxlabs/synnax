@@ -47,6 +47,9 @@ export class ReadAdapter {
   keys: Set<channel.Key>;
   codec: Codec;
   private fetched: channel.Payload[] = [];
+  // clocks holds the clock of each requested channel: its index, or its own key for an
+  // index.
+  private clocks = new Set<number>();
 
   private constructor(retrieveChannels: ChannelRetriever) {
     this.retrieveChannels = retrieveChannels;
@@ -84,6 +87,8 @@ export class ReadAdapter {
             }),
           )
         : null;
+    this.clocks = new Set(fetched.map((c) => (c.isIndex ? c.key : c.index)));
+    this.clocks.delete(0);
     if (newKeys.size === this.keys.size && newKeys.isSubsetOf(this.keys)) return false;
     this.fetched = distinct(fetched);
     this.keys = newKeys;
@@ -107,21 +112,22 @@ export class ReadAdapter {
 
   /**
    * Keeps the series of the requested channels, and adds the time series of each clock
-   * that a kept series names. The first lookup picks how every column is keyed. A key,
-   * or the text of a key, keys every column by key. Other text keys each column by the
-   * text that names it, and a key lookup by its channel's path.
+   * of a requested channel, so a frame that holds only time still times the samples of
+   * an earlier frame. The first lookup picks how every column is keyed. A key, or the
+   * text of a key, keys every column by key. Other text keys each column by the text
+   * that names it, and a key lookup by its channel's path.
    */
   adapt(frm: Frame): Frame {
     const out = this.keep(frm);
-    let named: number[] | undefined;
-    for (const s of out.series)
-      if (s.clock !== 0 && !(named ??= []).includes(s.clock)) named.push(s.clock);
-    if (named == null) return out;
-    const clocks = named;
     frm.forEach((k, s) => {
-      if (s.clock === k && clocks.includes(s.clock)) addTime(out, s);
+      if (s.clock === k && this.requestsClock(out, k)) addTime(out, s);
     });
     return out;
+  }
+
+  // A channel read across a change of its index holds series on its old clock too.
+  private requestsClock(out: Frame, clock: number): boolean {
+    return this.clocks.has(clock) || out.series.some((s) => s.clock === clock);
   }
 
   private keep(frm: Frame): Frame {
@@ -145,6 +151,44 @@ export class ReadAdapter {
   }
 }
 
+/** The key that holds the time of the channels of a write. No write looks it up. */
+const TIME = "time";
+
+/** A column of a write: the key of a channel, or the time of the write. */
+type Column = channel.Key | typeof TIME;
+
+const noClockError = (): ValidationError =>
+  new ValidationError(
+    `"${TIME}" sets the time of no channel in this write. To write to a channel named "${TIME}", use its key.`,
+  );
+
+const notInWriterError = (col: channel.Lookup): ValidationError =>
+  new ValidationError(`
+          Channel ${col} was not provided in the list of channels when opening the writer
+        `);
+
+/**
+ * @returns the channels that a writer opens on for one write of columns.
+ * @throws {ValidationError} if columns holds only "time".
+ */
+export const channelsOfWrite = (columns: channel.Params): channel.Params => {
+  const lookups = channel.lookups(columns);
+  const channels = lookups.filter((l) => l !== TIME);
+  if (channels.length === 0 && lookups.length > 0) throw noClockError();
+  return channels as channel.Params;
+};
+
+/** @returns time as timestamps that name clock, whatever clock time named before. */
+const timeOn = (clock: channel.Key, time: Series): Series => {
+  if (!time.dataType.isNumeric)
+    throw new ValidationError(
+      `the time of a write cannot hold ${time.dataType.toString()} samples`,
+    );
+  if (time.clock === clock && time.dataType.equals(DataType.TIMESTAMP)) return time;
+  const { data, dataType } = time.convert(DataType.TIMESTAMP);
+  return new Series({ data, dataType, clock });
+};
+
 /**
  * The samples that a write takes for one channel: anything a Series can be built from,
  * or one object for a json channel. A bare array holds many samples, so wrap a json
@@ -167,7 +211,7 @@ const isBareObject = (data: unknown): boolean =>
 // or a json channel means one sample.
 const seriesOf = (
   data: CrudeSamples | null,
-  { name, dataType }: channel.Payload,
+  { name, dataType }: Pick<channel.Payload, "name" | "dataType">,
 ): Series => {
   // Most data is numbers and arrays, so the shape is checked before the data type.
   let single = false;
@@ -188,6 +232,10 @@ const seriesOf = (
 export class WriteAdapter {
   private byLookup: Map<channel.Lookup, channel.Payload>;
   private byKey: Map<channel.Key, channel.Payload>;
+  // The clock of each stored channel: the key that its time is under.
+  private clocks: Map<channel.Key, channel.Key>;
+  // False when the open named a channel "time". Then "time" in a write is that channel.
+  private timeReserved: boolean;
   private readonly retrieveChannels: ChannelRetriever;
   keys: channel.Key[];
   codec: Codec;
@@ -196,6 +244,8 @@ export class WriteAdapter {
     this.retrieveChannels = retrieveChannels;
     this.byLookup = new Map();
     this.byKey = new Map();
+    this.clocks = new Map();
+    this.timeReserved = true;
     this.keys = [];
     this.codec = new Codec();
   }
@@ -223,6 +273,7 @@ export class WriteAdapter {
     const results = distinct(fetched);
     const newKeys = results.map((c) => c.key);
     this.byLookup = new Map(fetched.map((c, i) => [lookups[i], c]));
+    this.timeReserved = !lookups.includes(TIME);
     const previousKeySet = new Set(this.keys);
     const newKeySet = new Set(newKeys);
     if (newKeySet.size === previousKeySet.size && newKeySet.isSubsetOf(previousKeySet))
@@ -234,6 +285,88 @@ export class WriteAdapter {
       results.map((c) => c.dataType),
     );
     return true;
+  }
+
+  /**
+   * Sets the clock of each channel from the clocks that the Core returned for the open
+   * of the writer. The clock of a channel is its index channel. A channel with no index
+   * channel takes the clock that is the index of no channel.
+   *
+   * @param groups - The time groups that the open declared. Then clocks holds the clock
+   * of each group, in their order, and an index channel in no group is its own clock.
+   */
+  setClocks(clocks: channel.Key[], groups?: channel.Key[][]): void {
+    const stored = [...this.byKey.values()].filter((c) => !c.virtual);
+    if (groups != null) {
+      const grouped = new Map(groups.flatMap((g, i) => g.map((k) => [k, clocks[i]])));
+      this.clocks = new Map();
+      stored.forEach((c) => {
+        const clock = grouped.get(c.key) ?? (c.isIndex ? c.key : undefined);
+        if (clock != null) this.clocks.set(c.key, clock);
+      });
+      return;
+    }
+    const indexOf = (c: channel.Payload): channel.Key => (c.isIndex ? c.key : c.index);
+    const indexes = new Set(stored.map(indexOf));
+    const unnamed = clocks.find((c) => !indexes.has(c)) ?? 0;
+    this.clocks = new Map();
+    stored.forEach((c) => {
+      const clock = indexOf(c) || unnamed;
+      if (clock !== 0) this.clocks.set(c.key, clock);
+    });
+  }
+
+  private isTime(col: channel.Lookup): col is typeof TIME {
+    return this.timeReserved && col === TIME;
+  }
+
+  /**
+   * @returns a frame of cols and series, with the time of the write under each clock of
+   * its channels. A channel whose index channel is in the frame has its time already.
+   * @throws {ValidationError} if the time is the time of no channel.
+   */
+  private expandTime(cols: Column[], series: Series[]): Frame {
+    if (!cols.includes(TIME)) return new Frame(cols as channel.Key[], series);
+    const keys: channel.Key[] = [];
+    const data: Series[] = [];
+    const times: Series[] = [];
+    cols.forEach((col, i) => {
+      if (col === TIME) {
+        times.push(series[i]);
+        return;
+      }
+      if (!this.byKey.has(col)) throw notInWriterError(col);
+      keys.push(col);
+      data.push(series[i]);
+    });
+    const held = new Set(keys);
+    const clocks = new Set<channel.Key>();
+    keys.forEach((key) => {
+      const clock = this.clocks.get(key);
+      if (clock != null && !held.has(clock)) clocks.add(clock);
+    });
+    if (clocks.size === 0) throw noClockError();
+    clocks.forEach((clock) => {
+      // The codec takes a key that is no channel of the writer only from a series that
+      // names it as its clock.
+      const named = this.byKey.has(clock) ? 0 : clock;
+      times.forEach((time) => {
+        keys.push(clock);
+        data.push(timeOn(named, time));
+      });
+    });
+    return new Frame(keys, data);
+  }
+
+  /** Builds the series of a column, and returns it with the key of its channel. */
+  private async adaptColumn(
+    col: channel.Lookup | channel.Payload,
+    data: CrudeSamples | null,
+  ): Promise<[Column, Series]> {
+    if (typeof col !== "object" && this.isTime(col))
+      return [TIME, seriesOf(data, { name: TIME, dataType: DataType.TIMESTAMP })];
+    const pld = await this.fetchChannel(col);
+    return [pld.key, seriesOf(data, pld)];
   }
 
   private async fetchChannel(
@@ -283,17 +416,19 @@ export class WriteAdapter {
         throw new ValidationError(`
         Received a single channel name or key but no series.
         `);
-      const pld = await this.fetchChannel(columnsOrData);
+      const col = this.isTime(columnsOrData)
+        ? columnsOrData
+        : await this.fetchChannel(columnsOrData);
       // A json sample can be an array.
-      const json = pld.dataType.equals(DataType.JSON);
+      const json = typeof col === "object" && col.dataType.equals(DataType.JSON);
       if (Array.isArray(series))
         if (series.some((s) => s instanceof Series || (!json && Array.isArray(s))))
           throw new ValidationError(`
           Received a single channel name or key but multiple series.
           `);
 
-      const s = seriesOf(series, pld);
-      return new Frame(pld.key, s);
+      const [key, s] = await this.adaptColumn(col, series);
+      return this.expandTime([key], [s]);
     }
 
     if (Array.isArray(columnsOrData)) {
@@ -309,46 +444,40 @@ export class WriteAdapter {
         throw new ValidationError(
           `Received ${columnsOrData.length} channels but ${series.length} series.`,
         );
-      const cols = [];
-      const data = [];
+      const cols: Column[] = [];
+      const data: Series[] = [];
       for (let i = 0; i < columnsOrData.length; i++) {
-        const pld = await this.fetchChannel(columnsOrData[i]);
-
-        const s = seriesOf(series[i] as CrudeSamples, pld);
-        cols.push(pld.key);
+        const [col, s] = await this.adaptColumn(
+          columnsOrData[i],
+          series[i] as CrudeSamples,
+        );
+        cols.push(col);
         data.push(s);
       }
-      return new Frame(cols, data);
+      return this.expandTime(cols, data);
     }
 
     if (columnsOrData instanceof Frame || columnsOrData instanceof Map) {
       const fr = new Frame(columnsOrData);
       if (fr.columns.every((col) => typeof col === "number")) return fr;
       const cols = await Promise.all(
-        fr.columns.map(async (col) => {
-          if (typeof col === "number") return col;
+        fr.columns.map(async (col): Promise<Column> => {
+          if (typeof col === "number" || this.isTime(col)) return col;
           const key = await this.writerKey(col);
-          if (key == null)
-            throw new ValidationError(`
-          Channel ${col} was not provided in the list of channels when opening the writer
-        `);
+          if (key == null) throw notInWriterError(col);
           return key;
         }),
       );
-      return new Frame(cols, fr.series);
+      return this.expandTime(cols, fr.series);
     }
 
-    const cols = [];
-    const data = [];
-    const kvs = Object.entries(columnsOrData);
-    for (let i = 0; i < kvs.length; i++) {
-      const [k, v] = kvs[i];
-      const pld = await this.fetchChannel(channel.lookupOf(k));
-      const s = seriesOf(v, pld);
-      cols.push(pld.key);
+    const cols: Column[] = [];
+    const data: Series[] = [];
+    for (const [k, v] of Object.entries(columnsOrData)) {
+      const [col, s] = await this.adaptColumn(channel.lookupOf(k), v);
+      cols.push(col);
       data.push(s);
     }
-
-    return new Frame(cols, data);
+    return this.expandTime(cols, data);
   }
 }

@@ -116,6 +116,11 @@ inline Message Message::parse(x::json::Parser parser) {
         .name = parser.field<std::string>("name"),
         .payload = parse_payload(parser.child("payload")),
         .cycle_time = parser.field<std::optional<::x::telem::TimeSpan>>("cycle_time"),
+        .replies = parser.field<std::vector<MessageKey>>(
+            "replies",
+            std::vector<MessageKey>{}
+        ),
+        .reply_time = parser.field<std::optional<::x::telem::TimeSpan>>("reply_time"),
     };
     if (!parser.field_has_err("name") && result.name.empty())
         parser.field_err("name", "This field is required");
@@ -128,6 +133,13 @@ inline x::json::json Message::to_json() const {
     j["name"] = this->name;
     j["payload"] = ::synnax::icd::to_json(this->payload);
     if (this->cycle_time.has_value()) j["cycle_time"] = this->cycle_time->nanoseconds();
+    {
+        auto arr = x::json::json::array();
+        for (const auto &item: this->replies)
+            arr.push_back(item.to_json());
+        j["replies"] = arr;
+    }
+    if (this->reply_time.has_value()) j["reply_time"] = this->reply_time->nanoseconds();
     return j;
 }
 
@@ -216,7 +228,7 @@ inline x::json::json ReadBinding::to_json() const {
 inline ReadMessage ReadMessage::parse(x::json::Parser parser) {
     return ReadMessage{
         .message = parser.field<MessageKey>("message"),
-        .index = parser.field<std::optional<FieldKey>>("index"),
+        .time = parser.field<std::optional<FieldKey>>("time"),
         .bindings = parser.field<std::vector<ReadBinding>>(
             "bindings",
             std::vector<ReadBinding>{}
@@ -227,7 +239,7 @@ inline ReadMessage ReadMessage::parse(x::json::Parser parser) {
 inline x::json::json ReadMessage::to_json() const {
     x::json::json j = x::json::json::object();
     j["message"] = this->message.to_json();
-    if (this->index.has_value()) j["index"] = this->index->to_json();
+    if (this->time.has_value()) j["time"] = this->time->to_json();
     j["bindings"] = x::json::to_array(this->bindings);
     return j;
 }

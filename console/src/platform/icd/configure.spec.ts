@@ -21,43 +21,43 @@ const client = createTestClient();
 /**
  * @returns a message of fields of one type, as a source reads it. Each field is named
  * by a key of channels and bound to its value.
- * @param index - The name of a timestamp field to read as the index.
- * @param field - The settings of each field but the index, such as its type.
+ * @param index - The name of a timestamp field to read as the time field.
+ * @param field - The settings of each other field, such as its type.
+ * @param timestamps - The names of the other timestamp fields.
  */
 const createBound = (
   channels: Record<string, number>,
   index?: string,
   field: Record<string, unknown> = { type: "float" },
+  timestamps: string[] = [],
 ) => {
   const fields = Object.keys(channels).map((name) =>
     icd.jsonFieldZ.parse({
       key: uuid.create(),
       name,
       pointer: `/${name}`,
-      ...(name === index ? { type: "timestamp", timeFormat: "unix_ms" } : field),
+      ...(name === index || timestamps.includes(name)
+        ? { type: "timestamp", timeFormat: "unix_ms" }
+        : field),
     }),
   );
   const message: icd.Message = {
     key: uuid.create(),
     name: "Status",
     payload: { format: "json", fields },
+    replies: [],
   };
   const bindings: icd.ReadBinding[] = fields.map(({ key, name }) => ({
     field: key,
     channel: channels[name],
   }));
+  const read: icd.ReadMessage = {
+    message: message.key,
+    time: fields.find(({ name }) => name === index)?.key,
+    bindings,
+  };
   return {
-    source: {
-      icd: uuid.create(),
-      disabled: false,
-      messages: [
-        {
-          message: message.key,
-          index: fields.find(({ name }) => name === index)?.key,
-          bindings,
-        },
-      ],
-    },
+    source: { icd: uuid.create(), disabled: false, messages: [read] },
     read: 0,
     message,
     fields,
@@ -127,10 +127,11 @@ const createKinds = (kinds: Kind[]) => {
         match: { type: "present", pointer: `/${names[0]}` },
         fields,
       },
+      replies: [],
     };
     source.messages.push({
       message: message.key,
-      index: indexField?.key,
+      time: indexField?.key,
       bindings: fields.map(({ key, name }) => ({
         field: key,
         channel: channels[name] ?? 0,
@@ -225,6 +226,7 @@ describe("boundMessage", () => {
       key: uuid.create(),
       name: "Status",
       payload: { format: "json", fields: [] },
+      replies: [],
     };
     const source = createSource(message);
     expect(() => ICD.boundMessage(new Map(), source, 0, "plant/temp")).toThrow(
@@ -247,6 +249,7 @@ describe("boundMessage", () => {
           }),
         ),
       }),
+      replies: [],
     });
 
     it("should give each field a new float64 channel", async () => {
@@ -299,6 +302,7 @@ describe("boundMessage", () => {
             }),
           ],
         }),
+        replies: [],
       };
       const channels = await deployMessage(message, prefix);
       expect(channels.map(describeChannel)).toEqual([
@@ -349,7 +353,7 @@ describe("planMessage", () => {
         () => undefined,
       ),
     );
-    expect(first.channels.props?.index).toBe(index.key);
+    expect(first.channels.index).toBe(index.key);
   });
 
   it("should name a new index after its index field", async () => {
@@ -514,7 +518,7 @@ describe("planMessage", () => {
     const plan = await planMessage(
       bound,
       prefix,
-      { index: 0, channels: { "/state": shared.key } },
+      { channels: { "/state": shared.key } },
       new Set([shared.key]),
     );
     await ICD.applyMessage(client, bound, plan);
@@ -526,7 +530,7 @@ describe("planMessage", () => {
     expect(state).not.toBe(shared.key);
   });
 
-  it("should leave a stored index that another message writes", async () => {
+  it("should leave the index of a stored channel that another message writes", async () => {
     const prefix = uniqueName("src");
     const index = await createIndex(`${prefix}_time`);
     const temp = await client.channels.create({
@@ -538,7 +542,7 @@ describe("planMessage", () => {
     const plan = await planMessage(
       bound,
       prefix,
-      { index: index.key, channels: {} },
+      { channels: { "/flow": temp.key } },
       new Set([temp.key]),
     );
     await ICD.applyMessage(client, bound, plan);
@@ -546,6 +550,283 @@ describe("planMessage", () => {
     const flow = await client.channels.retrieve(channel);
     expect(flow.index).not.toBe(0);
     expect(flow.index).not.toBe(index.key);
+  });
+
+  describe("a time field", () => {
+    const createTimestamp = async (name: string, index: channel.Channel) =>
+      await client.channels.create({ name, dataType: "timestamp", index: index.key });
+
+    /** @returns the message that bound reads, with the fields that its read binds. */
+    const rebind = (bound: ReturnType<typeof createBound>) =>
+      ICD.boundMessage(
+        new Map([[bound.source.icd, [bound.message]]]),
+        bound.source,
+        0,
+        "src",
+      );
+
+    /** Plans and applies the message, and returns its read and its plan. */
+    const deploy = async (
+      bound: ICD.BoundMessage<ICD.ReadSource>,
+      prefix: string,
+      props?: Task.ReadChannelProps,
+    ) => {
+      const plan = await planMessage(bound, prefix, props);
+      await ICD.applyMessage(client, bound, plan);
+      return { read: bound.source.messages[0], plan };
+    };
+
+    it("should keep the data channel of a time field that a script wrote", async () => {
+      const prefix = uniqueName("src");
+      const index = await createIndex(`${prefix}_time`);
+      const stamp = await createTimestamp(`${prefix}_ts`, index);
+      const temp = await createStoredOn(index, prefix)("temp");
+      const bound = createBound({ ts: stamp.key, temp: temp.key }, "ts");
+      const { read, plan } = await deploy(bound, prefix);
+      expect(read.time).toBe(bound.fields[0].key);
+      expect(read.bindings.map(({ channel }) => channel)).toEqual([
+        stamp.key,
+        temp.key,
+      ]);
+      expect(plan.channels.newIndex).toBeUndefined();
+      expect(plan.channels.creates).toEqual([]);
+    });
+
+    it("should keep the data channel of a field picked as the time field through a deploy", async () => {
+      const prefix = uniqueName("src");
+      const index = await createIndex(`${prefix}_time`);
+      const stamp = await createTimestamp(`${prefix}_t2`, index);
+      const temp = await createStoredOn(index, prefix)("temp");
+      const bound = createBound(
+        { t1: index.key, t2: stamp.key, temp: temp.key },
+        "t1",
+        undefined,
+        ["t2"],
+      );
+      const [t1, t2] = bound.fields;
+      bound.source.messages[0] = ICD.withTime(
+        bound.source.messages[0],
+        t2.key,
+        index.key,
+      );
+      const { read, plan } = await deploy(rebind(bound), prefix, {
+        channels: { "/temp": temp.key },
+      });
+      expect(read.time).toBe(t2.key);
+      expect(read.bindings.map(({ field }) => field)).not.toContain(t1.key);
+      expect(read.bindings.map(({ channel }) => channel)).toEqual([
+        stamp.key,
+        temp.key,
+      ]);
+      expect(plan.channels.newIndex).toBeUndefined();
+    });
+
+    it("should keep the index of a message that moves from arrival time to a time field", async () => {
+      const prefix = uniqueName("src");
+      const index = await createIndex(`${prefix}_time`);
+      const temp = await createStoredOn(index, prefix)("temp");
+      const bound = createBound({ ts: 0, temp: temp.key }, undefined, undefined, [
+        "ts",
+      ]);
+      const [ts] = bound.fields;
+      bound.source.messages[0] = ICD.withTime(bound.source.messages[0], ts.key, 0);
+      const { read, plan } = await deploy(rebind(bound), prefix, {
+        channels: { "/temp": temp.key },
+      });
+      expect(read.time).toBe(ts.key);
+      expect(read.bindings.map(({ channel }) => channel)).toEqual([
+        index.key,
+        temp.key,
+      ]);
+      expect(plan.channels.newIndex).toBeUndefined();
+    });
+
+    it("should give no channel to a time field with no binding", async () => {
+      const prefix = uniqueName("src");
+      const index = await createIndex(`${prefix}_time`);
+      const temp = await createStoredOn(index, prefix)("temp");
+      const bound = createBound({ ts: 0, temp: temp.key }, "ts");
+      const [ts] = bound.fields;
+      const [, tempBinding] = bound.source.messages[0].bindings;
+      bound.source.messages[0].bindings = [tempBinding];
+      const { read, plan } = await deploy(rebind(bound), prefix);
+      expect(read.time).toBe(ts.key);
+      expect(read.bindings).toEqual([{ field: tempBinding.field, channel: temp.key }]);
+      expect(plan.channels.newIndex).toBeUndefined();
+    });
+
+    it("should keep the index channels of two time fields", async () => {
+      const prefix = uniqueName("src");
+      const first = await createIndex(`${prefix}_t1`);
+      const second = await createIndex(`${prefix}_t2`);
+      const temp = await createStoredOn(first, prefix)("temp");
+      const bound = createBound(
+        { t1: first.key, t2: second.key, temp: temp.key },
+        "t1",
+        undefined,
+        ["t2"],
+      );
+      const { read, plan } = await deploy(bound, prefix);
+      expect(read.bindings.map(({ channel }) => channel)).toEqual([
+        first.key,
+        second.key,
+        temp.key,
+      ]);
+      expect(plan.fields.map(({ replaces }) => replaces)).toEqual([0, 0, 0]);
+    });
+
+    it("should keep the index channel of a field when the message has no time field", async () => {
+      const prefix = uniqueName("src");
+      const index = await createIndex(`${prefix}_t1`);
+      const temp = await createStoredOn(index, prefix)("temp");
+      const bound = createBound(
+        { t1: index.key, temp: temp.key },
+        undefined,
+        undefined,
+        ["t1"],
+      );
+      const { read, plan } = await deploy(bound, prefix, {
+        channels: { "/temp": temp.key },
+      });
+      expect(read.time).toBeUndefined();
+      expect(read.bindings.map(({ channel }) => channel)).toEqual([
+        index.key,
+        temp.key,
+      ]);
+      expect(plan.fields.map(({ replaces }) => replaces)).toEqual([0, 0]);
+      expect(plan.channels.creates).toEqual([]);
+    });
+
+    it("should keep the index channel of a field beside a time field on a data channel", async () => {
+      const prefix = uniqueName("src");
+      const index = await createIndex(`${prefix}_t1`);
+      const stamp = await createTimestamp(`${prefix}_ts`, index);
+      const temp = await createStoredOn(index, prefix)("temp");
+      const bound = createBound(
+        { ts: stamp.key, t1: index.key, temp: temp.key },
+        "ts",
+        undefined,
+        ["t1"],
+      );
+      const { read, plan } = await deploy(bound, prefix, {
+        channels: { "/ts": stamp.key, "/temp": temp.key },
+      });
+      expect(read.bindings.map(({ channel }) => channel)).toEqual([
+        stamp.key,
+        index.key,
+        temp.key,
+      ]);
+      expect(plan.fields.map(({ replaces }) => replaces)).toEqual([0, 0, 0]);
+      expect(plan.channels.creates).toEqual([]);
+    });
+
+    it("should replace the index channel of a field that takes a constant default", async () => {
+      const prefix = uniqueName("src");
+      const first = await createIndex(`${prefix}_t1`);
+      const second = await createIndex(`${prefix}_t2`);
+      const temp = await createStoredOn(first, prefix)("temp");
+      const bound = createBound(
+        { t1: first.key, t2: second.key, temp: temp.key },
+        "t1",
+        undefined,
+        ["t2"],
+      );
+      bound.fields[1] = ICD.parseDefault(bound.fields[1], "2026-01-02T03:04:05Z");
+      bound.message.payload.fields = bound.fields;
+      const plan = await planMessage(rebind(bound), prefix);
+      expect(plan.fields.map(({ replaces }) => replaces)).toEqual([0, second.key, 0]);
+    });
+
+    it("should give a data channel to a former time field read again after the time moved", async () => {
+      const prefix = uniqueName("src");
+      const index = await createIndex(`${prefix}_sent_at`);
+      const temp = await createStoredOn(index, prefix)("temp");
+      const bound = createBound(
+        { temp: temp.key, sent_at: 0, logged_at: index.key },
+        "logged_at",
+        undefined,
+        ["sent_at"],
+      );
+      const sentAt = bound.fields[1];
+      const { read, plan } = await deploy(rebind(bound), prefix, {
+        channels: { "/temp": temp.key, "/sent_at": index.key },
+      });
+      expect(read.time).toBe(bound.fields[2].key);
+      const channels = await retrieveBindings(read);
+      const sent =
+        channels[read.bindings.findIndex(({ field }) => field === sentAt.key)];
+      expect(sent.key).not.toBe(index.key);
+      expect(sent.isIndex).toBe(false);
+      expect(sent.index).toBe(index.key);
+      expect(plan.channels.newIndex).toBeUndefined();
+    });
+
+    it("should give the new time field the index stored only for the former one", async () => {
+      const prefix = uniqueName("src");
+      const index = await createIndex(`${prefix}_sent_at`);
+      const bound = createBound(
+        { temp: 0, sent_at: 0, logged_at: 0 },
+        "logged_at",
+        undefined,
+        ["sent_at"],
+      );
+      const [, sentAt, loggedAt] = bound.fields;
+      const { read, plan } = await deploy(rebind(bound), prefix, {
+        channels: { "/sent_at": index.key },
+      });
+      const channels = await retrieveBindings(read);
+      const bindingOf = (key: string) =>
+        channels[read.bindings.findIndex(({ field }) => field === key)];
+      expect(bindingOf(loggedAt.key).key).toBe(index.key);
+      expect(bindingOf(sentAt.key).isIndex).toBe(false);
+      expect(bindingOf(sentAt.key).index).toBe(index.key);
+      expect(plan.channels.newIndex).toBeUndefined();
+    });
+
+    it("should give a data channel to a former time field when the message takes poll time", async () => {
+      const prefix = uniqueName("src");
+      const index = await createIndex(`${prefix}_sent_at`);
+      const temp = await createStoredOn(index, prefix)("temp");
+      const bound = createBound({ temp: temp.key, sent_at: 0 }, undefined, undefined, [
+        "sent_at",
+      ]);
+      const sentAt = bound.fields[1];
+      const { read } = await deploy(rebind(bound), prefix, {
+        channels: { "/temp": temp.key, "/sent_at": index.key },
+      });
+      expect(read.time).toBeUndefined();
+      const channels = await retrieveBindings(read);
+      expect(channels.filter(({ isIndex }) => isIndex)).toEqual([]);
+      const sent =
+        channels[read.bindings.findIndex(({ field }) => field === sentAt.key)];
+      expect(sent.key).not.toBe(index.key);
+      expect(sent.index).toBe(index.key);
+    });
+
+    it("should give one index when the time field changes from one field to another", async () => {
+      const prefix = uniqueName("src");
+      const index = await createIndex(`${prefix}_time`);
+      const temp = await createStoredOn(index, prefix)("temp");
+      const bound = createBound(
+        { t1: index.key, t2: 0, temp: temp.key },
+        "t1",
+        undefined,
+        ["t2"],
+      );
+      const [t1, t2] = bound.fields;
+      const read = bound.source.messages[0];
+      read.bindings = read.bindings.filter(({ field }) => field !== t2.key);
+      bound.source.messages[0] = ICD.withTime(read, t2.key, index.key);
+      const { read: deployed, plan } = await deploy(rebind(bound), prefix, {
+        channels: { "/temp": temp.key },
+      });
+      expect(deployed.time).toBe(t2.key);
+      expect(deployed.bindings.map(({ field }) => field)).not.toContain(t1.key);
+      const channels = await retrieveBindings(deployed);
+      expect(channels.map(({ key }) => key)).toEqual([index.key, temp.key]);
+      expect(plan.channels.newIndex).toBeUndefined();
+      expect(plan.channels.creates).toEqual([]);
+    });
   });
 
   describe("a source with a message for each kind", () => {
@@ -622,6 +903,7 @@ describe("planMessage", () => {
               }),
             ],
           }),
+          replies: [],
         },
         {
           key: uuid.create(),
@@ -637,6 +919,7 @@ describe("planMessage", () => {
               }),
             ],
           }),
+          replies: [],
         },
       ];
       const source = createSource(messages[0]);

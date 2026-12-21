@@ -96,7 +96,7 @@ var _ = Describe("ClearUnissuedChannelLinks after a start that did not finish", 
 		Expect(old.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return old.layer.Project.NewWriter(tx).Create(ctx, &proj)
 		})).To(Succeed())
-		var value schematic.ValueNodeConfig
+		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
 		value.Channel = never
 		sch := schematic.Schematic{
@@ -134,7 +134,7 @@ var _ = Describe("ClearUnissuedChannelLinks after a start that did not finish", 
 			Where(schematic.MatchKeys(sch.Key)).
 			Entry(&stored).
 			Exec(ctx, next.node.DB)).To(Succeed())
-		held, ok := stored.Nodes[0].Config.Variant.(schematic.ValueNodeConfig)
+		held, ok := stored.Nodes[0].Config.Variant.(schematic.ReadoutNodeConfig)
 		Expect(ok).To(BeTrue())
 		// The imported symbol never named the channel that the start created.
 		Expect(held.Channel).To(BeZero())

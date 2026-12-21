@@ -11,7 +11,6 @@ package can_test
 
 import (
 	"context"
-	"strconv"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -170,23 +169,10 @@ var _ = Describe("Service", func() {
 		}
 	}
 
-	// polled returns an entry of Speed that sends a request of each of frames, which
-	// hold the fields of a frame request that are not their defaults.
-	polled := func(frames ...map[string]any) map[string]any {
-		e := entry(engine, speed)
-		e["key"] = "polled"
-		e["requests"] = lo.Map(frames, func(f map[string]any, i int) any {
-			return lo.Assign(
-				map[string]any{
-					"key":  strconv.Itoa(i),
-					"type": "frame",
-					"id":   0x7DF,
-					"data": []byte{2, 1, 12},
-				},
-				f,
-			)
-		})
-		return e
+	// sends returns the write message of m with no bindings, which sends the default
+	// of its field.
+	sends := func(m icd.Message) map[string]any {
+		return map[string]any{"message": m.Key, "bindings": []any{}}
 	}
 
 	// readConfig returns a read config of dev with entries.
@@ -239,16 +225,6 @@ var _ = Describe("Service", func() {
 		return []patch.Cursor{MustSucceed(patch.Begin(patch.Set{
 			Path: []string{"config", path}, Value: value,
 		})).Next()}
-	}
-
-	// setBus edits the bus of key so that the value at path is value.
-	setBus := func(ctx context.Context, key canbus.Key, value any, path ...string) {
-		GinkgoHelper()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Buses.NewWriter(tx).Apply(ctx, key, canbus.NewSetAction(
-				canbus.SetPayload{Path: path, Value: value},
-			))
-		})).To(Succeed())
 	}
 
 	// makeSpeedFD edits the ICD Engine so that Speed is a CAN FD frame.
@@ -309,6 +285,10 @@ var _ = Describe("Service", func() {
 		It("Should skip a disabled entry", func(ctx SpecContext) {
 			disabled := entry(engine, plain)
 			disabled["disabled"] = true
+			disabled["requests"] = []any{map[string]any{
+				"key": "query", "message": sends(speed), "rate": 5,
+			}}
+			disabled["start_request"] = sends(speed)
 			MustSucceed(tasks.Create(ctx, svc.Read, readConfig(
 				classic, entry(engine, speed), disabled,
 			)))
@@ -325,6 +305,20 @@ var _ = Describe("Service", func() {
 				MatchError(expected),
 			))
 		},
+			Entry("that sends the device requests", func() msgpack.EncodedJSON {
+				e := entry(engine, speed)
+				e["requests"] = []any{map[string]any{
+					"key": "query", "message": sends(speed), "rate": 5,
+				}}
+				return readConfig(classic, e)
+			}, "entries.0.requests: a CAN device sends frames on its own, so remove "+
+				"the requests"),
+			Entry("that sends the device a start request", func() msgpack.EncodedJSON {
+				e := entry(engine, speed)
+				e["start_request"] = sends(speed)
+				return readConfig(classic, e)
+			}, "entries.0.start_request: a CAN device sends frames on its own, so "+
+				"remove the start request"),
 			Entry("that reads a CAN FD message on a device with no CAN FD",
 				func() msgpack.EncodedJSON {
 					return readConfig(classic, entry(engine, torque))
@@ -336,118 +330,7 @@ var _ = Describe("Service", func() {
 				}, "entries.1.messages.0.message: message Door of ICD Body matches "+
 					"the same CAN ID 0x100 as message Speed of ICD Engine, so the task "+
 					"cannot tell their frames apart"),
-			Entry("that sends a request on a listen-only bus",
-				func() msgpack.EncodedJSON {
-					return readConfig(listener, polled(nil))
-				}, "device: CAN bus Listener is listen-only, so a read task cannot "+
-					"send requests on it"),
-			Entry("with a request whose ID is past 11 bits",
-				func() msgpack.EncodedJSON {
-					return readConfig(classic, polled(map[string]any{"id": 0x800}))
-				}, "entries.0.requests.0.id: CAN ID 0x800 exceeds 0x7FF, the maximum "+
-					"standard ID"),
-			Entry("with a request whose ID is past 29 bits",
-				func() msgpack.EncodedJSON {
-					return readConfig(classic, polled(nil, map[string]any{
-						"id": 0x20000000, "extended": true,
-					}))
-				}, "entries.0.requests.1.id: CAN ID 0x20000000 exceeds 0x1FFFFFFF, "+
-					"the maximum extended ID"),
-			Entry("with a request that switches bitrates without CAN FD",
-				func() msgpack.EncodedJSON {
-					return readConfig(fd, polled(map[string]any{
-						"bitrate_switched": true,
-					}))
-				}, "entries.0.requests.0.bitrate_switched: only a CAN FD frame can "+
-					"switch bitrates"),
-			Entry("with a CAN FD request on a bus with no CAN FD",
-				func() msgpack.EncodedJSON {
-					return readConfig(classic, polled(map[string]any{"fd": true}))
-				}, "entries.0.requests.0.fd: the request is a CAN FD frame, but CAN "+
-					"bus Bus has no CAN FD"),
-			Entry("with a request of more bytes than a classic frame holds",
-				func() msgpack.EncodedJSON {
-					return readConfig(fd, polled(map[string]any{
-						"data": make([]byte, 9),
-					}))
-				}, "entries.0.requests.0.data: a classic CAN frame holds at most 8 "+
-					"bytes, not 9"),
-			Entry("with a CAN FD request of a length between two of CAN FD",
-				func() msgpack.EncodedJSON {
-					return readConfig(fd, polled(map[string]any{
-						"fd": true, "data": make([]byte, 33),
-					}))
-				}, "entries.0.requests.0.data: no CAN FD frame holds exactly 33 bytes, "+
-					"so send 48"),
-			Entry("with a CAN FD request of more bytes than a CAN FD frame holds",
-				func() msgpack.EncodedJSON {
-					return readConfig(fd, polled(map[string]any{
-						"fd": true, "data": make([]byte, 65),
-					}))
-				}, "entries.0.requests.0.data: a CAN FD frame holds at most 64 bytes, "+
-					"not 65"),
 		)
-
-		It("Should save requests with the largest ID and data of each kind of frame",
-			func(ctx SpecContext) {
-				key := MustSucceed(tasks.Create(ctx, svc.Read, readConfig(fd, polled(
-					map[string]any{"id": 0x7FF, "data": make([]byte, 8)},
-					map[string]any{"id": 0x1FFFFFFF, "extended": true},
-					map[string]any{
-						"fd": true, "bitrate_switched": true, "data": make([]byte, 64),
-					},
-				))))
-				Expect(MustSucceed(svc.Read.Read(ctx, db, key))["entries"]).
-					To(HaveExactElements(HaveKeyWithValue("requests", HaveLen(3))))
-			})
-
-		It("Should skip the requests of a disabled entry", func(ctx SpecContext) {
-			disabled := polled(map[string]any{"id": 0x800})
-			disabled["disabled"] = true
-			MustSucceed(tasks.Create(ctx, svc.Read, readConfig(listener, disabled)))
-		})
-
-		Describe("After an edit keeps the bus from sending a request", func() {
-			It("Should report the problem on the task status, and accept a save that "+
-				"keeps it", func(ctx SpecContext) {
-				key := MustSucceed(tasks.Create(
-					ctx, svc.Read, readConfig(classic, polled(nil)),
-				))
-				setBus(ctx, classic, true, "listen_only")
-				st := taskStatus(ctx, key)
-				Expect(st.Variant).To(Equal(status.VariantError))
-				Expect(st.Description).To(ContainSubstring(
-					"CAN bus Bus is listen-only, so a read task cannot send requests " +
-						"on it",
-				))
-				MustSucceed2(svc.Read.Edit(ctx, db, key, "", setList(
-					"entries", polled(nil), entry(body, window),
-				)))
-			})
-
-			It("Should refuse a save that adds another CAN FD request to a bus that "+
-				"lost CAN FD", func(ctx SpecContext) {
-				request := map[string]any{"fd": true}
-				key := MustSucceed(tasks.Create(
-					ctx, svc.Read, readConfig(fd, polled(request)),
-				))
-				setBus(ctx, fd, nil, "fd")
-				Expect(taskStatus(ctx, key).Description).To(ContainSubstring(
-					"The request is a CAN FD frame, but CAN bus FD bus has no CAN FD",
-				))
-				MustSucceed2(svc.Read.Edit(ctx, db, key, "", setList(
-					"entries", polled(request, nil),
-				)))
-				Expect(svc.Read.Edit(ctx, db, key, "", setList(
-					"entries", polled(request, nil, request),
-				))).Error().To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(
-						"entries.0.requests.2.fd: the request is a CAN FD frame",
-					)),
-				))
-			})
-		})
 
 		It("Should save a message with no CAN identifier and report on the task "+
 			"status that the task cannot start", func(ctx SpecContext) {
@@ -474,38 +357,6 @@ var _ = Describe("Service", func() {
 				"Message Plain of ICD Engine has no CAN identifier. Change the config, " +
 					"then deploy the task.",
 			))
-		})
-
-		It("Should drop the binding of a field that an ICD edit removes", func(
-			ctx SpecContext,
-		) {
-			payload, ok := speed.Payload.Variant.(icd.BinaryPayload)
-			value := MustBeOk(payload, ok).Fields[0].Base().Key
-			bound := entry(engine)
-			bound["messages"] = []any{
-				map[string]any{
-					"message": speed.Key,
-					"bindings": []any{
-						map[string]any{"field": value, "channel": commands[0]},
-					},
-				},
-			}
-			key := MustSucceed(tasks.Create(ctx, svc.Read, readConfig(classic, bound)))
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return icdSvc.NewWriter(tx).Apply(ctx, engine.Key, icd.NewRemoveAction(
-					icd.RemovePayload{
-						Path: []string{
-							"messages", speed.Key.String(), "payload", "fields",
-						},
-						Key: value.String(),
-					},
-				))
-			})).To(Succeed())
-			Expect(MustSucceed(svc.Read.Read(ctx, db, key))["entries"]).
-				To(HaveExactElements(HaveKeyWithValue(
-					"messages",
-					HaveExactElements(HaveKeyWithValue("bindings", BeEmpty())),
-				)))
 		})
 
 		// keyedEntry returns the entry of the messages msgs of ic under key, so that a
@@ -658,12 +509,24 @@ var _ = Describe("Service", func() {
 			key := MustSucceed(tasks.Create(
 				ctx, svc.Write, writeConfig(classic, engine, speed),
 			))
-			setBus(ctx, classic, true, "listen_only")
+			setListenOnly := func(on bool) {
+				GinkgoHelper()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Buses.NewWriter(tx).Apply(
+						ctx,
+						classic,
+						canbus.NewSetAction(canbus.SetPayload{
+							Path: []string{"listen_only"}, Value: on,
+						}),
+					)
+				})).To(Succeed())
+			}
+			setListenOnly(true)
 			st := taskStatus(ctx, key)
 			Expect(st.Variant).To(Equal(status.VariantError))
 			Expect(st.Message).To(Equal("Task cannot start"))
 			Expect(st.Description).To(ContainSubstring("CAN bus Bus is listen-only"))
-			setBus(ctx, classic, false, "listen_only")
+			setListenOnly(false)
 			Expect(taskStatus(ctx, key).Variant).ToNot(Equal(status.VariantError))
 		},
 	)

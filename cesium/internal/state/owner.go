@@ -62,9 +62,10 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Append func(e *log.Entry)
-	// Executor runs each step of the owner. It must run every function it gets.
+	// Executor runs each step of the owner. It must run every function it gets. When it
+	// is nil, the owner runs each step on its own goroutine.
 	//
-	// [REQUIRED]
+	// [OPTIONAL]
 	Executor func(f func())
 	// OnHead gets the durable snapshot that the head of the log of generation holds, on
 	// a step of the owner. It must return at once.
@@ -163,7 +164,6 @@ func (c Config) validate() error {
 	v := validate.New()
 	v.Ternary("versions", !c.Versions.Contains(c.Version), "must hold version")
 	v.NotNil("append", c.Append)
-	v.NotNil("executor", c.Executor)
 	v.NotNil("on_head", c.OnHead)
 	v.Ternary(
 		"bounds",
@@ -208,6 +208,8 @@ type State struct {
 	stepped chan bool
 	// replayed is true once replay mode ends.
 	replayed bool
+	// whole is true when PutBack put every live part record back, so replay needs none.
+	whole bool
 	// pre holds the part records that the Tombstones of Replay cut.
 	pre preloads
 	// The fields below belong to the owner.
@@ -280,10 +282,10 @@ func (s *State) Bounds() Bounds { return s.cfg.Bounds }
 // Replay applies the records of the durable entry of sequence, in replay mode, before
 // Run. For a Tombstone, it first gets the part records that the Tombstone cuts from
 // Config.Preload, and for a Check, the record of its key at its stamp when only a part
-// holds its segment. It returns the error of Config.Preload. It returns an error that
-// wraps ErrRefused for a record that breaks a rule, or log.ErrUnknown for one this
-// binary does not apply. It reads no part for a Commit, whose writer checked the parts
-// before it logged it.
+// holds its segment, unless PutBack put them back. It returns the error of
+// Config.Preload. It returns an error that wraps ErrRefused for a record that breaks a
+// rule, or log.ErrUnknown for one this binary does not apply. It reads no part for a
+// Commit, whose writer checked the parts before it logged it.
 func (s *State) Replay(sequence uint64, records []log.Record) error {
 	defer s.pushDead()
 	defer s.core.count.end()
@@ -291,11 +293,13 @@ func (s *State) Replay(sequence uint64, records []log.Record) error {
 }
 
 func (s *State) replay(sequence uint64, records []log.Record) error {
-	if err := s.preloaded(
-		&s.pre,
-		func() error { return s.restore(records) },
-	); err != nil {
-		return err
+	if !s.whole {
+		if err := s.preloaded(
+			&s.pre,
+			func() error { return s.restore(records) },
+		); err != nil {
+			return err
+		}
 	}
 	return s.core.apply(sequence, records)
 }
@@ -373,7 +377,7 @@ func (s *State) endReplay() {
 }
 
 // Run ends replay mode unless EndReplay did, publishes the visible state of every key,
-// and runs one step of the owner on the executor each time requests are queued. Once
+// and runs one step of the owner each time requests are queued. Once
 // ctx is done, it goes on until After closes, then refuses new requests, runs the
 // queued ones, and returns nil. A step that fails the state stops Run at once: Run
 // returns the error, and each request that it leaves queued gets it.
@@ -397,7 +401,11 @@ func (s *State) Run(ctx context.Context) error {
 			s.mu.Unlock()
 		case <-s.wake:
 		}
-		s.cfg.Executor(s.step)
+		if s.cfg.Executor == nil {
+			s.step()
+		} else {
+			s.cfg.Executor(s.step)
+		}
 		closed := <-s.stepped
 		if err := s.Err(); err != nil {
 			s.drain()

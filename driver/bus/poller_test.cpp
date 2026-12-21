@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <initializer_list>
 #include <optional>
 #include <vector>
 
@@ -22,7 +23,7 @@ namespace driver::bus {
 namespace {
 using Due = std::optional<std::size_t>;
 
-/// @returns the time ms milliseconds after the first poll.
+/// @returns the time ms milliseconds after the first request.
 std::chrono::steady_clock::time_point at(const int ms) {
     return std::chrono::steady_clock::time_point(std::chrono::hours(1)) +
            std::chrono::milliseconds(ms);
@@ -30,6 +31,14 @@ std::chrono::steady_clock::time_point at(const int ms) {
 
 x::telem::TimeSpan millis(const int ms) {
     return ms * x::telem::MILLISECOND;
+}
+
+/// @returns a Poller of requests with periods in milliseconds and REPLY_TIME.
+Poller periods(const std::initializer_list<int> ms) {
+    std::vector<Poller::Timing> timings;
+    for (const auto p: ms)
+        timings.push_back({.period = millis(p)});
+    return Poller(timings);
 }
 }
 
@@ -43,7 +52,7 @@ TEST(Poller, WaitsForeverWithNoRequests) {
 
 /// @brief it should have a request due at once, and then once per period.
 TEST(Poller, HasRequestDueOncePerPeriod) {
-    Poller p({millis(250)});
+    auto p = periods({250});
     ASSERT_EQ(p.due(at(0)), Due(0));
     ASSERT_EQ(p.wait(at(0)), x::telem::TimeSpan::ZERO());
     p.sent(0, at(0));
@@ -55,7 +64,7 @@ TEST(Poller, HasRequestDueOncePerPeriod) {
 
 /// @brief it should keep the period of a request that goes out late.
 TEST(Poller, KeepsPeriodOfLateRequest) {
-    Poller p({millis(200)});
+    auto p = periods({200});
     p.sent(0, at(0));
     p.sent(0, at(230));
     ASSERT_EQ(p.due(at(399)), std::nullopt);
@@ -65,7 +74,7 @@ TEST(Poller, KeepsPeriodOfLateRequest) {
 /// @brief it should have a request due once after a stall, not once for each period it
 /// missed.
 TEST(Poller, SkipsMissedPeriods) {
-    Poller p({millis(200)});
+    auto p = periods({200});
     p.sent(0, at(0));
     p.sent(0, at(950));
     ASSERT_EQ(p.due(at(1149)), std::nullopt);
@@ -75,7 +84,7 @@ TEST(Poller, SkipsMissedPeriods) {
 /// @brief it should have the request that has been due the longest go first, and the
 /// earlier one of two that are due at one time.
 TEST(Poller, HasLongestDueRequestGoFirst) {
-    Poller p({millis(300), millis(200)});
+    auto p = periods({300, 200});
     ASSERT_EQ(p.due(at(0)), Due(0));
     p.sent(0, at(0));
     p.replied();
@@ -87,7 +96,7 @@ TEST(Poller, HasLongestDueRequestGoFirst) {
 
 /// @brief it should have nothing due until the reply to the last request ends its wait.
 TEST(Poller, HoldsNextRequestUntilReply) {
-    Poller p({millis(200), millis(200)});
+    auto p = periods({200, 200});
     p.sent(0, at(0));
     ASSERT_EQ(p.waiting(), Due(0));
     ASSERT_EQ(p.due(at(10)), std::nullopt);
@@ -98,44 +107,37 @@ TEST(Poller, HoldsNextRequestUntilReply) {
     ASSERT_EQ(p.wait(at(10)), x::telem::TimeSpan::ZERO());
 }
 
-/// @brief it should stop holding the next request after REPLY_TIMEOUT.
-TEST(Poller, StopsHoldingNextRequestAfterReplyTimeout) {
-    Poller p({millis(200), millis(200)});
+/// @brief it should stop holding the next request after REPLY_TIME when the request
+/// states no reply time.
+TEST(Poller, StopsHoldingNextRequestAfterReplyTime) {
+    auto p = periods({200, 200});
     p.sent(0, at(0));
     ASSERT_EQ(p.due(at(99)), std::nullopt);
     ASSERT_EQ(p.due(at(100)), Due(1));
     ASSERT_EQ(p.wait(at(100)), x::telem::TimeSpan::ZERO());
 }
 
+/// @brief it should hold the next request for the reply time of the request that went
+/// out, not for the reply time of the next one.
+TEST(Poller, HoldsNextRequestForReplyTimeOfLastRequest) {
+    Poller p({
+        {.period = millis(200), .reply_time = millis(30)},
+        {.period = millis(200), .reply_time = millis(500)},
+    });
+    p.sent(0, at(0));
+    ASSERT_EQ(p.due(at(29)), std::nullopt);
+    ASSERT_EQ(p.wait(at(10)), millis(20));
+    ASSERT_EQ(p.due(at(30)), Due(1));
+    p.sent(1, at(30));
+    ASSERT_EQ(p.due(at(529)), std::nullopt);
+    ASSERT_EQ(p.due(at(530)), Due(0));
+}
+
 /// @brief it should wait for the next period, not for the reply, when the period is
 /// longer.
-TEST(Poller, WaitsForNextPeriodAfterReplyTimeout) {
-    Poller p({millis(500)});
+TEST(Poller, WaitsForNextPeriodAfterReplyTime) {
+    auto p = periods({500});
     p.sent(0, at(0));
     ASSERT_EQ(p.wait(at(0)), millis(500));
-}
-
-/// @brief it should put a request that could not go out off to its next period, and
-/// hold no other request back for it.
-TEST(Poller, PutsSkippedRequestOffToNextPeriod) {
-    Poller p({millis(200), millis(300)});
-    p.skip(0, at(0));
-    ASSERT_EQ(p.waiting(), std::nullopt);
-    ASSERT_EQ(p.due(at(0)), Due(1));
-    p.skip(1, at(0));
-    ASSERT_EQ(p.due(at(199)), std::nullopt);
-    ASSERT_EQ(p.wait(at(199)), millis(1));
-    ASSERT_EQ(p.due(at(200)), Due(0));
-}
-
-/// @brief it should have each request due at once after a reset, with no reply due.
-TEST(Poller, HasEachRequestDueAfterReset) {
-    Poller p({millis(200), millis(300)});
-    p.sent(0, at(0));
-    p.reset();
-    ASSERT_EQ(p.waiting(), std::nullopt);
-    ASSERT_EQ(p.due(at(1)), Due(0));
-    p.skip(0, at(1));
-    ASSERT_EQ(p.due(at(1)), Due(1));
 }
 }

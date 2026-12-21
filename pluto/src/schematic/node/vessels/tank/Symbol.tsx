@@ -54,6 +54,8 @@ interface BodyProps extends VesselProps {
 
 const Body = ({
   nodeKey,
+  name,
+  onNameChange,
   onConfigChange,
   selected,
   config,
@@ -106,7 +108,12 @@ const Body = ({
         return { width: size.width, height: size.height + below };
       }}
     >
-      <Label.Label config={label} onChange={onConfigChange} />
+      <Label.Label
+        config={label}
+        name={name}
+        onChange={onConfigChange}
+        onNameChange={onNameChange}
+      />
       <Indicator.Slot stale={staleIndicated} />
       {deleted && <Deleted.Item />}
       <Drawing

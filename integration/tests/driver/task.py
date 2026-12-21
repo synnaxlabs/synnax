@@ -123,22 +123,22 @@ def create_json_read(
     client: sy.Synnax,
     name: str,
     bindings: list[tuple[sy.icd.JSONField, int]],
-    index: sy.icd.JSONField | None = None,
+    time: sy.icd.JSONField | None = None,
 ) -> tuple[sy.icd.Key, sy.icd.ReadMessage]:
     """Create an ICD named name with one JSON message that holds the fields of
     bindings. Return its key and a read message that writes each field to its channels.
 
     :param bindings: Each field of the message, with the channel it writes to. A field
         can write to several channels.
-    :param index: The field of bindings whose channel indexes the others. None stamps
-        each sample with the time it arrives.
+    :param time: The field of bindings that times the others. None stamps each sample
+        with the time it arrives.
     """
     fields = list({f.key: f for f, _ in bindings}.values())
     message = sy.icd.Message(name=name, payload=sy.icd.JSONPayload(fields=fields))
     ic = client.icds.create(name=name, messages=[message])
     return ic.key, sy.icd.ReadMessage(
         message=message.key,
-        index=None if index is None else index.key,
+        time=None if time is None else time.key,
         bindings=[sy.icd.ReadBinding(field=f.key, channel=ch) for f, ch in bindings],
     )
 
@@ -443,31 +443,41 @@ def assert_duplicate_channel_rejected(
     case: TestCase,
     task_a: DriverTask[sy.task.StartConfig],
     task_b: DriverTask[sy.task.StartConfig],
+    channel: int,
+    *,
+    reason: str | None = None,
 ) -> None:
-    """Run task A, then fail the case unless the Driver rejects starting task B, which
-    uses a channel that task A already holds. Both tasks are cleaned up."""
+    """Start task A, wait until it writes to channel, then fail the case unless the
+    Driver rejects starting task B, which writes to the same channel while task A runs.
+    Both tasks are cleaned up.
+
+    :param reason: Text that the rejection must contain. By default, the text that
+        names task A as the holder of the channel.
+    """
     case.client.tasks.configure(task_a)
     case.log("  Task A configured")
 
-    rejected = False
+    message: str | None = None
     try:
-        with task_a.run():
+        with case.client.open_streamer([channel]) as streamer, task_a.run():
             case.log("  Task A running")
+            # A started task takes the channel only when its writer opens. Wait for a
+            # sample, or Task B can take the channel first.
+            if streamer.read(timeout=5) is None:
+                case.fail("Task A should write to the shared channel")
+            case.log("  Task A writing")
             case.client.tasks.configure(task_b)
             case.log("  Task B configured (attempting run)")
             message = run_and_expect_rejection(case.client, task_b)
-            if message is not None:
-                case.log(f"  Correctly rejected on run: {message}")
-                rejected = True
     finally:
         cleanup_task(case.client, task_a)
         cleanup_task(case.client, task_b)
 
-    if not rejected:
-        case.fail(
-            "Driver did not reject second task using the "
-            "same channel — both tasks ran simultaneously"
-        )
+    if reason is None:
+        reason = f"currently held by [{task_a.name}]"
+    if message is None or reason not in message:
+        case.fail(f"Task B should fail with {reason!r}, got {message!r}")
+    case.log(f"  Correctly rejected on run: {message}")
 
 
 def assert_configure_rejected(

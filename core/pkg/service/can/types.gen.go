@@ -13,28 +13,6 @@ package can
 
 import "github.com/synnaxlabs/synnax/pkg/service/can/versions"
 
-// BaseRequest holds the fields that every request shares.
-type BaseRequest = versions.BaseRequest
-
-// Request is a request that a CAN read task sends at a fixed rate, and that the device
-// of its entry answers.
-type Request = versions.Request
-
-// RequestVariant is implemented by every Request variant.
-type RequestVariant = versions.RequestVariant
-
-// RequestType is the "type" value that selects a variant of Request.
-type RequestType = versions.RequestType
-
-// FrameRequestType is a request of one frame.
-const FrameRequestType RequestType = versions.FrameRequestType
-
-// FrameRequest is a request of one frame.
-type FrameRequest = versions.FrameRequest
-
-// ReadEntry reads the messages of one device on a CAN bus.
-type ReadEntry = versions.ReadEntry
-
 // ReadConfig configures a CAN read task, which reads the frames of a CAN bus as ICD
 // messages and writes their fields to channels.
 type ReadConfig = versions.ReadConfig

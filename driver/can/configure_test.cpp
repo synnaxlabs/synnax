@@ -150,15 +150,16 @@ protected:
         const auto &f = std::get<synnax::icd::BinaryPayload>(m.payload);
         synnax::can::ReadConfig cfg;
         cfg.device = this->dev.key;
-        cfg.entries = {{{
+        cfg.entries = {{
             .icd = ic.key,
             .messages = {{
                 .message = m.key,
-                .bindings =
-                    {{.field = synnax::icd::base(f.fields[0]).key,
-                      .channel = this->create_channel()}},
+                .bindings = {
+                    {.field = synnax::icd::base(f.fields[0]).key,
+                     .channel = this->create_channel()}
+                },
             }},
-        }}};
+        }};
         return cfg;
     }
 
@@ -212,7 +213,7 @@ TEST_F(CANConfigure, OpensReadSocketWithFilterOfEachMessage) {
     }
     synnax::can::ReadConfig cfg;
     cfg.device = this->dev.key;
-    cfg.entries = {{{.icd = ic.key, .messages = reads}}};
+    cfg.entries = {{.icd = ic.key, .messages = reads}};
     const auto tsk = this->configure(READ_TASK_TYPE, cfg.to_json());
     ASSERT_NE(tsk, nullptr);
     synnax::task::Command start{.type = "start", .key = "start"};
@@ -379,67 +380,6 @@ TEST_F(CANConfigure, RefusesWriteOnListenOnlyBus) {
         "The CAN bus '" + this->dev.name +
             "' is listen-only, so it cannot send frames. Turn off listen-only on the "
             "bus."
-    );
-}
-
-/// @brief it should send the requests of the enabled entries, and none of a disabled
-/// one.
-TEST_F(CANConfigure, SendsRequestsOfEnabledEntries) {
-    const auto ic = this->create_icd({
-        synnax::icd::CANIdentifier{.id = 0x7E8},
-        synnax::icd::CANIdentifier{.id = 0x7E9},
-    });
-    auto cfg = this->read(ic, ic.messages[0]);
-    cfg.entries.push_back(this->read(ic, ic.messages[1]).entries[0]);
-    const auto engine = testutil::request(0x7E0, {1}, x::telem::Rate(100));
-    cfg.entries[0].requests = {engine};
-    cfg.entries[1].requests = {testutil::request(0x7E1, {2}, x::telem::Rate(100))};
-    cfg.entries[1].disabled = true;
-    const auto tsk = this->configure(READ_TASK_TYPE, cfg.to_json());
-    ASSERT_NE(tsk, nullptr);
-    synnax::task::Command start{.type = "start", .key = "start"};
-    tsk->exec(start, this->cancel);
-    ASSERT_EVENTUALLY_GE(this->backend->sent().size(), 2U);
-    tsk->stop(false);
-    for (const auto &f: this->backend->sent())
-        ASSERT_EQ(f, testutil::data_frame(0x7E0, {1}));
-}
-
-/// @brief it should refuse a read task with a request on a listen-only bus, and accept
-/// one with none.
-TEST_F(CANConfigure, RefusesRequestOnListenOnlyBus) {
-    this->set(
-        synnax::can::bus::Bus{
-            .adapter = synnax::can::bus::SocketcanAdapter{.interface = "can0"},
-            .listen_only = true,
-        }
-    );
-    const auto ic = this->create_icd({synnax::icd::CANIdentifier{.id = 0x7E8}});
-    auto cfg = this->read(ic, ic.messages[0]);
-    ASSERT_NE(this->configure(READ_TASK_TYPE, cfg.to_json()), nullptr);
-    cfg.entries[0].requests = {testutil::request(0x7E0, {1}, x::telem::Rate(1))};
-    ASSERT_EQ(this->configure(READ_TASK_TYPE, cfg.to_json()), nullptr);
-    ASSERT_EQ(
-        this->failure(),
-        "The CAN bus '" + this->dev.name +
-            "' is listen-only, so it cannot send frames. Turn off listen-only on the "
-            "bus."
-    );
-}
-
-/// @brief it should refuse a read task with a CAN FD request on a bus with no CAN FD,
-/// as when CAN FD is turned off on the bus after the task was saved.
-TEST_F(CANConfigure, RefusesFDRequestOnBusWithNoFD) {
-    const auto ic = this->create_icd({synnax::icd::CANIdentifier{.id = 0x7E8}});
-    auto cfg = this->read(ic, ic.messages[0]);
-    auto request = testutil::request(0x7E0, {1}, x::telem::Rate(1));
-    request.fd = true;
-    cfg.entries[0].requests = {request};
-    ASSERT_EQ(this->configure(READ_TASK_TYPE, cfg.to_json()), nullptr);
-    ASSERT_EQ(
-        this->failure(),
-        "the request with CAN ID 0x7E0 is a CAN FD frame, but CAN bus " +
-            this->dev.name + " has no CAN FD"
     );
 }
 

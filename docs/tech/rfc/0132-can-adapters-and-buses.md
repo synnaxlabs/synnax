@@ -132,7 +132,7 @@ and development protocol, which is our market.
    (`driver/transport/connection.h:52-57`), but every CAN task must see each frame that
    matches it.
 3. **Health lives in the bus status**: never in health channels
-   (`docs/agents/domain-model.md:23-24`).
+   (`docs/agents/domain-model.md:31-32`).
 4. **The Driver owns recovery and time**: every backend restarts after bus-off and
    aligns clocks the same way, because vendor defaults differ (§4.4, §4.5).
 5. **A backend ships with its adapter test**: it is visible only after its tasks pass on
@@ -143,8 +143,9 @@ and development protocol, which is our market.
    (`driver/labjack/ljm/api.h:31`), so a vendor driver installed after the Driver starts
    works with no restart.
 7. **Transports move bytes and the ICD parses**: reassembly and ISO-TP are transport;
-   the ICD declares which transport a message uses, and the task holds the query that
-   asks for a reply (`docs/agents/domain-model.md:15-22`).
+   the ICD declares which transport a message uses and holds each request with the
+   messages that answer it, and the task picks which requests it sends
+   (`docs/agents/domain-model.md:15-30`).
 8. **The Driver never sends unasked**: a bus sends only what a task asks for. Address
    claim, node start, and ECU setup are opt-in, because each can disturb a live machine.
 
@@ -336,11 +337,24 @@ has a backend, the Console says that CAN needs a Linux Driver.
 
 ### 4.7 Linux interface setup
 
-When the Driver has `CAP_NET_ADMIN` and the interface is down, it sets the bitrate, CAN
-FD, listen-only mode, and restart through rtnetlink, then brings the interface up. It
-never changes an interface that is up with other settings: `check` reports the mismatch
-as it does now (`driver/can/link.cpp:95-105` at `11c7a1ef638`). Without the capability,
-the current check and its `ip link` text stay.
+When the Driver has `CAP_NET_ADMIN`, the SocketCAN backend sets up the interface of a
+bus at the open: the bitrate, CAN FD, and listen-only mode through rtnetlink. Without
+the capability, `check` reports the mismatch with its `ip link` text, as before.
+
+The Driver changes an interface only when nobody set it up since it appeared (it is down
+and has no bitrate), or when it still is as this Driver left it. An interface that
+anyone else set up, changed, or took down keeps the text of `check` until it appears
+again, also when its settings come back. So the Driver leaves the interface of an
+administrator alone, and a user can still correct a wrong bitrate in the Console without
+root. The backend keeps how it left each interface in memory, so after a Driver restart,
+an interface that is up counts as set up by someone else until it appears again.
+systemd-networkd follows the same idea: it brings a link up when it configures it, and
+leaves it down when an administrator takes it down later (`ActivationPolicy=up`).
+
+The interface comes up only after the kernel gives back each setting. One message with
+the settings and `IFF_UP` is not safe: Linux 6.18.0 reports no error for a mode that the
+adapter does not support, so a listen-only bus would acknowledge frames. The Driver does
+not set `restart-ms`, because the session restarts the controller (§4.4).
 
 ### 4.8 Multi-frame messages
 
@@ -355,9 +369,9 @@ Transport union on type {
 }
 ```
 
-Phase 9 ships `frame`, `j1939`, and `fast_packet`. Phase 16 adds `iso_tp`. The
-identifier of a request is in the task, not here (§4.10). A new variant adds to the
-union and needs no migration.
+Phase 9 ships `frame`, `j1939`, and `fast_packet`. Phase 16 adds `iso_tp`. A request is
+an ICD message of its own, so its identifier is the CAN identifier of that message
+(decision 15). A new variant adds to the union and needs no migration.
 
 | Transport     | Longest payload | The session                                          |
 | ------------- | --------------- | ---------------------------------------------------- |
@@ -418,45 +432,30 @@ and SavvyCAN each have both views.
 
 ### 4.10 Requests and replies
 
-An entry of a CAN read task reads one device, and holds the requests that the device
-answers:
+A CAN request is an ICD message with its own identifier that names the messages that
+answer it (RFC 0115 decision 17). A read entry lists the requests it sends, each with a
+rate. The session sends each request at its rate, waits for a message that the request
+names, and decodes it with the ICD. A request message may state the device's reply time;
+with none, the session waits 100 ms. The wait ends when the session has joined the whole
+reply, so a request whose reply comes by ISO-TP or a J1939 transfer states a reply time
+that covers the transfer (§4.8). A reply that comes after the wait still decodes by its
+identifier. RFC 0115 Phase 35 moves the Core's refusals of a CAN poll and a CAN start
+request (`core/pkg/service/can/check.go:60-83`) onto requests, and Phase 15 lifts both
+for a request message that has a CAN identifier.
 
-```
-ReadEntry extends bus.BaseReadEntry {
-    requests Request[]
-}
-
-Request union on type {                             // each with a key and a rate
-    frame  { id, extended, fd, bitrate_switched, data }     // one frame, Phase 15
-    iso_tp { ... }                                          // ISO 15765-2, Phase 16
-    pgn    { ... }                                          // J1939 request, Phase 17
-    sdo    { ... }                                          // SDO upload, Phase 18
-}
-```
-
-`bus.ReadEntry` keeps the start request and the poll for the other four transports, and
-both entries extend `bus.BaseReadEntry`. The task sends each request at its rate, one at
-a time in each entry. The next one waits for a message of the entry, or for 100 ms. The
-ICD decodes the reply. CAN arbitration keeps two requests from colliding, so entries do
-not wait for each other, and a dead device does not slow a live one. The echo of a
-request is not a reply.
-
-The session does not order two tasks that poll one device, so the device can miss a
-request. Phase 16 settles this for ISO-TP, where a transfer holds its pair of
-identifiers.
-
-- **ISO-TP**: for an `iso_tp` request, the session sends the data in ISO-TP frames,
+- **ISO-TP**: for an `iso_tp` message, the session sends the request in ISO-TP frames,
   sends flow control after the reply's first frame, and joins the consecutive frames. It
   runs in user space, as J1939 does: the kernel `CAN_ISOTP` socket is Linux only.
   isotp-c (MIT) is the reference.
-- **UDS**: a request of `22 F4 0D` reads data identifier `0xF40D`. The session waits
-  through "response pending" replies and names the negative response code of a refusal
-  in the task status. The reply decodes with an ICD that multiplexes on the identifier
-  bytes, as CSS Electronics decodes UDS with a DBC. A write target sends `2E`, the
-  identifier, and the value, and waits for the positive reply.
-- **OBD-II**: a request of mode `01` and a PID to `0x7DF`, with replies on `0x7E8`. A
-  `frame` request reads each value whose reply fits one frame. A longer reply needs
-  ISO-TP, and no more code. The docs ship an OBD-II ICD as a DBC file to import.
+- **UDS**: a request of `22 F4 0D` reads data identifier `0xF40D`, and names its
+  positive reply and the negative reply. The session waits through "response pending"
+  replies and names the negative response code of a refusal in the task status. The
+  reply decodes with an ICD that multiplexes on the identifier bytes, as CSS Electronics
+  decodes UDS with a DBC. A write target sends `2E`, the identifier, and the value, and
+  waits for the positive reply.
+- **OBD-II**: a request of mode `01` and a PID to `0x7DF`, with replies on `0x7E8`. It
+  needs no code beyond ISO-TP. The docs ship an OBD-II ICD with each request and its
+  reply.
 
 ### 4.11 J1939 as a node
 
@@ -464,17 +463,17 @@ A bus may join a J1939 network as a node: `can.Bus` gains an optional
 `j1939 { name uint64, address uint8 }`. At open, the session claims the address with the
 J1939-81 address claim, defends it, and reports a lost claim in the bus status. With an
 address, the session answers RTS with CTS for transfers sent to it, sends long messages
-by BAM or RTS/CTS, and a `pgn` request asks (PGN 59904) for a group that a device sends
-only on request. A claim on a live machine can push another ECU off its address, so the
-field is off by default (principle 8).
+by BAM or RTS/CTS, and a read entry can send a request (PGN 59904) for a group that a
+device sends only on request. A claim on a live machine can push another ECU off its
+address, so the field is off by default (principle 8).
 
 ### 4.12 CANopen
 
 - **EDS import**: `ImportFormat` gains `eds`. An EDS or DCF file becomes one ICD for the
   device type: its PDO messages from the PDO mappings, its heartbeat and emergency
   messages, and an SDO message for each object a user picks.
-- **SDO**: `Transport` gains `sdo { index uint16, subindex uint8 }`. An `sdo` request
-  reads the object by SDO upload, expedited or segmented. A write target sets it by SDO
+- **SDO**: `Transport` gains `sdo { index uint16, subindex uint8 }`. A read entry polls
+  the object by SDO upload, expedited or segmented. A write target sets it by SDO
   download.
 - **Node start**: a read task names its CANopen nodes. A node that the task also marks
   to start is opt-in (principle 8), since another master may already run the network. At
@@ -482,9 +481,10 @@ field is off by default (principle 8).
   start. A heartbeat that stops sets the task status to a warning that names the node.
 - **SYNC**: a write target with a period sends SYNC, with no new code.
 
-The node ID is a rig choice, and an ICD holds no value that a rig chooses. So the ICD
-stores PDO and SDO identifiers relative to the node ID, and the task names the node ID.
-We build a small master: the matching parts of python-canopen (MIT) are about 2,000
+The node ID changes with the unit, and a CAN bus is a shared connection, so the task
+entry that stands for the node holds it (`docs/agents/domain-model.md:15-30`). So the
+ICD stores PDO and SDO identifiers relative to the node ID, and the task names the node
+ID. We build a small master: the matching parts of python-canopen (MIT) are about 2,000
 lines, while Lely CANopen is 140,623 lines with its own I/O loop. The EtherCAT CoE code
 already holds the CiA 301 SDO abort codes (`driver/ethercat/errors/sdo.cpp`) and the SDO
 read errors (`driver/ethercat/coe/coe.h`). CoE is CANopen over EtherCAT, so Phase 18
@@ -498,7 +498,7 @@ values: names, addresses, data types, conversions, and the settings of the link.
 
 - **The A2L record**: an A2L file is a copy of another system's data, so it gets its own
   record and table (`a2l`), as an OPC UA node index does
-  (`docs/agents/domain-model.md:30`). It does not fit in an ICD. XCP chooses the frame
+  (`docs/agents/domain-model.md:38`). It does not fit in an ICD. XCP chooses the frame
   layout when a task starts, from the values the task reads, and A2L conversions include
   formulas and tables that ICD fields cannot hold.
 - **Reads**: an XCP read task names an A2L record, the values, and a rate for each. At
@@ -578,9 +578,9 @@ references note and a live option (the `ux-work` skill) before the build.
 | 12    | Add the Ixxat VCI backend on Windows                   | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`                                                                                                                                                      | 6          |
 | 13    | Add the NI-XNET backend on NI Linux Real-Time          | `driver/can`, `driver/rack`, `integration/tests/hitl`, `site/docs`                                                                                                                                                                                                                                                     | 8          |
 | 14    | Capture raw CAN frames and show them in a trace        | `schemas/synnax/can.oracle`, `schemas/synnax/versions/can`, `core/pkg/service/can`, `driver/can`, `client/ts/src/can`, `client/py/synnax/can`, `console/src/feature/can`, `site/docs`                                                                                                                                  | 2          |
-| 15    | Poll CAN devices with single-frame requests            | `schemas/synnax/bus.oracle`, `schemas/synnax/can.oracle`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions`, `core/pkg/service/bus`, `core/pkg/service/can`, `core/pkg/service/icd`, `driver/bus`, `driver/can`, `client/py`, `console/src/feature/can`, `console/src/platform`, `integration`, `site/docs`   | 9          |
-| 16    | Read and write UDS and OBD-II data over ISO-TP         | `schemas/synnax/can.oracle`, `schemas/synnax/versions/can`, `schemas/synnax/icd.oracle`, `schemas/synnax/versions/icd`, `core/pkg/service/icd`, `core/pkg/service/can`, `driver/can`, `console/src/feature/can`, `console/src/feature/icd`, `integration/tests/hitl`, `site/docs`                                      | 15         |
-| 17    | Claim a J1939 address and send J1939 requests          | `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `schemas/synnax/can.oracle`, `schemas/synnax/versions/can`, `core/pkg/service/can`, `driver/can`, `console/src/feature/can`, `site/docs`                                                                                                           | 9, 15      |
+| 15    | Poll CAN devices with single-frame requests            | `schemas/synnax/icd.oracle`, `schemas/synnax/versions/icd`, `core/pkg/service/can`, `core/pkg/service/icd`, `driver/can`, `console/src/feature/can`, `console/src/feature/icd`, `site/docs`                                                                                                                            | 9          |
+| 16    | Read and write UDS and OBD-II data over ISO-TP         | `schemas/synnax/icd.oracle`, `schemas/synnax/versions/icd`, `core/pkg/service/icd`, `driver/can`, `console/src/feature/can`, `console/src/feature/icd`, `integration/tests/hitl`, `site/docs`                                                                                                                          | 15         |
+| 17    | Claim a J1939 address and send J1939 requests          | `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `core/pkg/service/can`, `driver/can`, `console/src/feature/can`, `site/docs`                                                                                                                                                                       | 9, 15      |
 | 18    | Import CANopen EDS files and start CANopen nodes       | `schemas/synnax/icd.oracle`, `schemas/synnax/versions/icd`, `schemas/synnax/can.oracle`, `schemas/synnax/versions/can`, `core/pkg/service/icd`, `core/pkg/service/can`, `driver/can`, `driver/canopen`, `driver/ethercat`, `console/src/feature/icd`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs` | 9, 15      |
 | 19    | Import A2L files as ECU descriptions                   | `schemas/synnax/a2l.oracle`, `schemas/synnax/versions/a2l`, `core/pkg/service/a2l`, `client/ts/src/a2l`, `client/py/synnax/a2l`, `console/src/feature/a2l`, `site/docs`                                                                                                                                                | -          |
 | 20    | Read and write XCP values on CAN with DAQ lists        | `schemas/synnax/xcp.oracle`, `schemas/synnax/versions/xcp`, `core/pkg/service/xcp`, `driver/xcp`, `driver/rack`, `client/ts/src/xcp`, `client/py/synnax/xcp`, `console/src/feature/xcp`, `site/docs`                                                                                                                   | 3, 19      |
@@ -638,22 +638,10 @@ config by the same rule. Phases 19 and 20 add new record types, which need no mi
     description, and a user learns which one a protocol uses.
 14. **J1939 address claim off by default**: a claim can push another ECU off its
     address. A user turns it on per bus.
-15. **Requests as a list on the CAN entry**: an entry reads one device, so the list says
-    which device must answer, and a disabled entry sends nothing. CANedge loggers and
-    python-can also store an ID and raw bytes. This does not reuse `bus.Poll`, as an
-    earlier draft of §4.10 planned. The cost is `bus.BaseReadEntry` in the code that
-    five transports share. The rejected options:
-    - **A list on the task, beside the entries**: the smallest change, but a disabled
-      entry leaves its requests on, a request has no device to wait for, and the CAN
-      entry keeps a poll and a start request that the Core must refuse.
-    - **An optional identifier on `bus.Poll`**: four transports get a field that they
-      must refuse, and one poll for each entry cannot read a second OBD-II value.
-    - **A list of polls on the shared entry**: no other transport asked for it, and the
-      identifier is still for CAN only.
-    - **The identifier on the ICD's `frame` transport**: RFC 0115 decision 17 keeps
-      requests out of the ICD.
-    - **A request as an ICD message**: the user must define a request message first. It
-      can come later as another variant of `Request`.
+15. **A request's identifier lives on the ICD** (2026-12-21): a CAN request is an ICD
+    message with its own identifier, by RFC 0115 decision 17. A request in the task's
+    poll was rejected: it copies the identifier fields of the ICD, and each rig types
+    the same request again. Phase 15 builds on RFC 0115 Phase 35.
 
 ## 7 Open questions
 

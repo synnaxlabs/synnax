@@ -17,71 +17,82 @@ import (
 )
 
 // Patch applies the path action at c, which is not done, to the value.
-func (p *Poll) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "query":
-		return patch.Value(&p.Query, c.Next())
-	case "rate":
-		return patch.Defaulted(&p.Rate, c.Next(), func(def *Poll) {
-			p.Rate = def.Rate
-		})
-	default:
-		return c.UnknownField()
-	}
-}
-
-// HashContent writes the content of the value to h, without its keys.
-func (p *Poll) HashContent(h *content.Hash) {
-	h.Bytes(p.Query)
-	h.Float(float64(p.Rate))
-}
-
-// Patch applies the path action at c, which is not done, to the value.
 func (re *ReadEntry) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "key":
-		return patch.Value(&re.BaseReadEntry.Key, c.Next())
+		return patch.Value(&re.Key, c.Next())
 	case "disabled":
-		return patch.Value(&re.BaseReadEntry.Disabled, c.Next())
+		return patch.Value(&re.Disabled, c.Next())
 	case "icd":
-		return patch.Value(&re.BaseReadEntry.ICD, c.Next())
+		return patch.Value(&re.ICD, c.Next())
 	case "messages":
-		return patch.Value(&re.BaseReadEntry.Messages, c.Next())
+		return patch.Value(&re.Messages, c.Next())
 	case "start_request":
-		return patch.Value(&re.StartRequest, c.Next())
-	case "poll":
-		if c = c.Next(); c.Done() || re.Poll == nil {
-			return patch.OptionalValue(&re.Poll, c)
+		if c = c.Next(); c.Done() || re.StartRequest == nil {
+			return patch.OptionalValue(&re.StartRequest, c)
 		}
-		next := *re.Poll
+		next := *re.StartRequest
 		if err := next.Patch(c); err != nil {
 			return err
 		}
-		re.Poll = &next
+		re.StartRequest = &next
 		return nil
+	case "requests":
+		return patch.List(&re.Requests, c.Next())
 	default:
 		return c.UnknownField()
 	}
 }
 
 // PatchKey returns the key that paths name the value by in a list.
-func (re *ReadEntry) PatchKey() string { return re.BaseReadEntry.Key }
+func (re *ReadEntry) PatchKey() string { return re.Key }
 
 // HashContent writes the content of the value to h, without its keys.
 func (re *ReadEntry) HashContent(h *content.Hash) {
-	h.Bool(re.BaseReadEntry.Disabled)
-	h.Bytes(re.BaseReadEntry.ICD[:])
-	h.Len(len(re.BaseReadEntry.Messages))
-	for i0 := range re.BaseReadEntry.Messages {
-		re.BaseReadEntry.Messages[i0].HashContent(h)
+	h.Bool(re.Disabled)
+	h.Bytes(re.ICD[:])
+	h.Len(len(re.Messages))
+	for i0 := range re.Messages {
+		re.Messages[i0].HashContent(h)
 	}
-	h.Bytes(re.StartRequest)
-	if re.Poll == nil {
+	if re.StartRequest == nil {
 		h.Bool(false)
 	} else {
 		h.Bool(true)
-		re.Poll.HashContent(h)
+		re.StartRequest.HashContent(h)
 	}
+	h.Len(len(re.Requests))
+	for i0 := range re.Requests {
+		re.Requests[i0].HashContent(h)
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (r *Request) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "key":
+		return patch.Value(&r.Key, c.Next())
+	case "message":
+		if c = c.Next(); c.Done() {
+			return patch.Value(&r.Message, c)
+		}
+		return r.Message.Patch(c)
+	case "rate":
+		return patch.Defaulted(&r.Rate, c.Next(), func(def *Request) {
+			r.Rate = def.Rate
+		})
+	default:
+		return c.UnknownField()
+	}
+}
+
+// PatchKey returns the key that paths name the value by in a list.
+func (r *Request) PatchKey() string { return r.Key }
+
+// HashContent writes the content of the value to h, without its keys.
+func (r *Request) HashContent(h *content.Hash) {
+	r.Message.HashContent(h)
+	h.Float(float64(r.Rate))
 }
 
 // Patch applies the path action at c, which is not done, to the value.

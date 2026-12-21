@@ -69,7 +69,7 @@ void expect_shared_across_read(x::json::json stored) {
     auto devices = idle_devices<Properties>();
     const auto conn = ASSERT_NIL_P(devices.acquire(device<Properties>(stored)));
     stored["read"] = {
-        {"entry#message", {{"index", 7}, {"channels", {{"/flow", 8}}}}},
+        {"entry#message", {{"channels", {{"/flow", 8}}}}},
     };
     stored["write"] = {{"target#field", 9}};
     const auto shared = ASSERT_NIL_P(devices.acquire(device<Properties>(stored)));

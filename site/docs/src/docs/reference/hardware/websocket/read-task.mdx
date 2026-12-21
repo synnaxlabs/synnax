@@ -69,8 +69,7 @@ A task holds entries. An entry reads the messages of one ICD.
 4. Click **Add field** for each value of the message. Select a field to set where it is
    in the message, such as its **Pointer** in a JSON message.
 5. Under **Channel**, set the **Data type** of the field's channel.
-6. If the server waits for a subscribe message, set a
-   [start request](#send-a-start-request).
+6. If the server waits for a subscribe message, set a [start request](#send-requests).
 7. Click the dot of a field to turn it on or off. The task does not read a field that is
    crossed out.
 8. Click <Icon.Play /> (**Deploy and start**).
@@ -102,7 +101,19 @@ temp = client.channels.create(
 # The server sends objects such as {"topic": "temps", "value": 21.5}.
 temp_field = sy.icd.FloatJSONField(name="temp", pointer="/value")
 reading = sy.icd.Message(name="reading", payload=sy.icd.JSONPayload(fields=[temp_field]))
-ic = client.icds.create(sy.icd.ICD(name="Telemetry feed", messages=[reading]))
+# The server waits for {"op": "subscribe", "topic": "temps"}.
+subscribe = sy.icd.Message(
+    name="subscribe",
+    payload=sy.icd.JSONPayload(
+        fields=[
+            sy.icd.StringJSONField(name="op", pointer="/op", default="subscribe"),
+            sy.icd.StringJSONField(name="topic", pointer="/topic", default="temps"),
+        ]
+    ),
+)
+ic = client.icds.create(
+    sy.icd.ICD(name="Telemetry feed", messages=[reading, subscribe])
+)
 
 task = websocket.ReadTask(
     name="Telemetry feed",
@@ -110,7 +121,7 @@ task = websocket.ReadTask(
     entries=[
         sy.bus.ReadEntry(
             icd=ic.key,
-            start_request=b'{"op":"subscribe","topic":"temps"}',
+            start_request=sy.icd.WriteMessage(message=subscribe.key),
             messages=[
                 sy.icd.ReadMessage(
                     message=reading.key,
@@ -156,9 +167,30 @@ const reading = icd.messageZ.parse({
   name: "reading",
   payload: { format: "json", fields: [tempField] },
 });
+// The server waits for {"op": "subscribe", "topic": "temps"}.
+const subscribe = icd.messageZ.parse({
+  name: "subscribe",
+  payload: {
+    format: "json",
+    fields: [
+      icd.stringJSONFieldZ.parse({
+        type: "string",
+        name: "op",
+        pointer: "/op",
+        default: "subscribe",
+      }),
+      icd.stringJSONFieldZ.parse({
+        type: "string",
+        name: "topic",
+        pointer: "/topic",
+        default: "temps",
+      }),
+    ],
+  },
+});
 const ic = await client.icds.create({
   name: "Telemetry feed",
-  messages: [reading],
+  messages: [reading, subscribe],
 });
 
 const task = await client.tasks.create({
@@ -170,7 +202,7 @@ const task = await client.tasks.create({
     entries: [
       {
         icd: ic.key,
-        startRequest: new TextEncoder().encode('{"op":"subscribe","topic":"temps"}'),
+        startRequest: { message: subscribe.key },
         messages: [
           {
             message: reading.key,
@@ -189,59 +221,68 @@ await task.start();
 
 <Divider.Divider x />
 
-## Send a start request
+## Send requests
 
 Many servers send nothing until they receive a subscribe message, and a new connection
-starts with no subscriptions. Give the entry of such a server a start request:
+starts with no subscriptions. Some servers send a message only after they receive a
+request. A request is a message of the ICD that the task sends to the server. Give the
+entry of such a server its requests in the **Requests** section of the entry:
+
+- **Start request** -> the task sends it once each time the connection opens, and each
+  time the task starts, before any other request. It does not wait for a reply.
+- **Request** -> the task sends it at its rate, such as 2 Hz. The default is 1 Hz.
 
 1. Select the entry.
-2. In **Start request**, enter the message. For an entry of text or JSON messages, enter
-   text, such as `{"op":"subscribe","topic":"temps"}`. For an entry of binary messages,
-   enter pairs of hex digits, such as `01 03`.
+2. In **Add request** or **Start request**, select a message of the ICD, or type the
+   bytes to send. For an entry of text messages, type text with escapes such as `\r\n`
+   for a carriage return and a new line. For an entry of binary messages, type pairs of
+   hex digits, such as `01 03`. For an entry of JSON messages, type a document, such as
+   `{"op":"read"}`.
+3. For a request, enter how many times a second the task sends it next to **Hz**.
 
-The task sends the start request of each entry once each time the connection opens, and
-each time the task starts, before it sends any query. Entries send in the order of the
-task. The task sends each start request in one WebSocket message: a text message for an
-entry of text or JSON messages, and a binary message for an entry of binary messages.
-When the ICD has a framing, the task puts the start request in it first. A **COBS**,
-**SLIP**, or **Sync and length** framing adds bytes that are not text, so with one the
-task sends the start request as a binary message.
+Typed bytes make a message in the ICD that sends those bytes, named **Request** or
+**Start request**. To change the bytes, type over them. To remove a request, clear its
+bytes, or click <Icon.Close /> next to it. When a message that you select has a field
+with no default, give the field a value under the request.
 
-The task does not wait for a reply. A reply that is not data, such as an acknowledgment,
-is read like any other message, so give each message a match rule that the reply does
-not meet. To stop sending the start request, clear **Start request**.
+The task sends each request in one WebSocket message: a text message for a text or JSON
+message of the ICD, and a binary message for a binary message. When the ICD has a
+framing, the task puts the request in it first. A **COBS**, **SLIP**, or **Sync and
+length** framing adds bytes that are not text, so with one the task sends the request as
+a binary message. A write task on the same server can send its message before the start
+request after the connection opens again. Requests of all entries on one connection take
+turns.
 
-A write task on the same server can send its message before the start request after the
-connection opens again.
+A request must fit the framing. With a **Delimited** framing, the request does not hold
+the delimiter, which the task adds. With a **Fixed length** framing, the request has
+exactly **Length** bytes. With a **Sync and length** framing, the request starts with
+room for the header, which the task fills in, and has no checksum, which the task adds.
 
-In Python, set `start_request=b'{"op":"subscribe","topic":"temps"}'` on the entry. In
-TypeScript, set `startRequest` to the bytes of the message, as in the example above.
+### Replies
 
-<Divider.Divider x />
+**Replies** under a request names the messages that answer it. When the entry reads one
+message, a request that you type names that message. After the task sends a request, it
+waits until it reads one of the replies, or until the reply time of the request ends,
+before it sends the next request. With no reply time, the task waits 100 ms. A request
+with no replies waits its full reply time.
 
-## Poll a server
+The replies and the reply time belong to the message in the ICD, so a change applies to
+each task that sends the message. Set the **Reply time** of a message in the
+[ICD editor](/reference/hardware/icds), next to its **Cycle time**.
 
-Some servers send a message only after they receive a request. Give the entry of such a
-server a query:
+Two messages with no prefix, identifier, or match rule look the same to the task. The
+task can read both only when each one is the reply of a request and no request names
+both. The task then reads a message that no rule claims as the reply of the request that
+waits. Otherwise, the task does not start.
 
-1. Select the entry.
-2. In **Query**, enter the bytes of the request as pairs of hex digits, such as `50` for
-   the text `P`.
-3. In **Rate**, enter how many times a second the task sends the query. The default is 1
-   Hz.
+A reply that is not data, such as an acknowledgment of a start request, is read like any
+other message, so give each message a match rule that the reply does not meet.
 
-The task sends the query in one WebSocket message, of the same kind as the start
-request, in the framing of the ICD when it has one. After each query, the task waits up
-to 100 ms for the reply before it sends the next query. Entries on one connection take
-turns. To stop the poll, clear **Query**.
-
-The query must fit the framing. With a **Delimited** framing, the query does not hold
-the delimiter, which the task adds. With a **Fixed length** framing, the query has
-exactly **Length** bytes. With a **Sync and length** framing, the query starts with room
-for the header, which the task fills in, and has no checksum, which the task adds.
-
-In Python, set `poll=sy.bus.Poll(query=b"P", rate=2 * sy.Rate.HZ)` on the entry. In
-TypeScript, set `poll: { query: new TextEncoder().encode("P"), rate: 2 }`.
+In Python and TypeScript, create the request message in the ICD, then name it in the
+entry, as the example above does with `start_request` and `startRequest`. For a request
+that the task sends at a rate, set
+`requests=[sy.bus.Request(message=sy.icd.WriteMessage(message=query.key), rate=2 * sy.Rate.HZ)]`
+in Python, or `requests: [{ message: { message: query.key }, rate: 2 }]` in TypeScript.
 
 <Divider.Divider x />
 
@@ -255,14 +296,13 @@ TypeScript, set `poll: { query: new TextEncoder().encode("P"), rate: 2 }`.
 
 An entry has these settings:
 
-| Field           | Default | Notes                                                                                             |
-| --------------- | ------- | ------------------------------------------------------------------------------------------------- |
-| `icd`           |         | The ICD that holds the messages. **Message format** in the Console.                               |
-| `messages`      | `[]`    | The messages that the entry reads, and the channel of each field.                                 |
-| `start_request` | `""`    | The message that the task sends each time the connection opens. Empty when the server needs none. |
-| `poll.query`    |         | The request that the task sends. Empty when the server sends on its own.                          |
-| `poll.rate`     | `1`     | How often the task sends the query, in Hz.                                                        |
-| `disabled`      | `false` | The task does not read a disabled entry.                                                          |
+| Field           | Default | Notes                                                                                              |
+| --------------- | ------- | -------------------------------------------------------------------------------------------------- |
+| `icd`           |         | The ICD that holds the messages. **Message format** in the Console.                                |
+| `messages`      | `[]`    | The messages that the entry reads, and the channel of each field.                                  |
+| `start_request` |         | The message that the task sends each time the connection opens. Absent when the server needs none. |
+| `requests`      | `[]`    | The messages that the task sends, each with the values of its open fields and its `rate` in Hz.    |
+| `disabled`      | `false` | The task does not read a disabled entry.                                                           |
 
 <Divider.Divider x />
 
@@ -328,22 +368,63 @@ that is not the fixed length.
 </Problem.Cause>
 <Problem.Fix>
 
-Change the start request so that it [fits the framing](#poll-a-server), or remove the
+Change the start request so that it [fits the framing](#send-requests), or remove the
 framing.
 
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"the framing of ICD <name> cannot hold the poll query of the entry that reads message \"<message>\": <reason>"}>
+<Problem.Item message={"the framing of ICD <name> cannot hold the request of the entry that reads message \"<message>\": <reason>"}>
 <Problem.Cause>
 
-The query of an entry does not fit the framing of its ICD, such as a query that is not
+A request of an entry does not fit the framing of its ICD, such as a request that is not
 the fixed length.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Change the query so that it [fits the framing](#poll-a-server).
+Change the bytes of the request so that they [fit the framing](#send-requests).
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "messages <a> and <b> both have no <rule>, and no request names <a> as its reply",
+    "replies <a> and <b> of message <name> both have no <rule>, so the task cannot tell them apart",
+  ]}
+>
+<Problem.Cause>
+
+The task reads two messages that have no prefix, identifier, or match rule, so it cannot
+tell them apart. It tells them apart only by the request that waits for a
+[reply](#replies). The task does not start.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Give one of the messages a prefix, an identifier, or a match rule. Or make each one the
+reply of its own request.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "message <name>: field <field> needs a value or a default",
+    "field <field> of a request takes a value, not a channel",
+  ]}
+>
+<Problem.Cause>
+
+A field of a request message has no default, and the request gives it no value. Or the
+request binds the field to a channel: a read task sends a request with fixed values
+only.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Give the field a value under the request, or give the field a default in the ICD.
 
 </Problem.Fix>
 </Problem.Item>
@@ -401,9 +482,9 @@ message of the ICD matches what the server sends.
 </Problem.Cause>
 <Problem.Fix>
 
-Set a [start request](#send-a-start-request) with the subscribe message from the
-documentation of the server. Check that the prefix, identifier, or match rule of each
-message meets the messages that the server sends.
+Set a [start request](#send-requests) with the subscribe message from the documentation
+of the server. Check that the prefix, identifier, or match rule of each message meets
+the messages that the server sends.
 
 </Problem.Fix>
 </Problem.Item>

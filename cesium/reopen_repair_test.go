@@ -67,7 +67,7 @@ var _ = Describe("Repair of a short data segment", func() {
 	// segmentOf returns the path of the one segment file of key.
 	segmentOf := func(key cesium.ChannelKey) string {
 		GinkgoHelper()
-		names := filesEnding(dir, key, ".seg")
+		names := segFiles(dir, key)
 		Expect(names).To(HaveLen(1))
 		return strconv.Itoa(int(key)) + "/" + names[0]
 	}
@@ -284,7 +284,7 @@ var _ = Describe("Repair of a short data segment", func() {
 			closeDB := run(ctx, db)
 			defer closeDB()
 			gap := telem.TimeRange{Start: 4096, End: 4097}
-			Expect(db.DeleteTimeRange(ctx, keys, gap)).To(Succeed())
+			Expect(db.DeleteTimeRange(ctx, keys, nil, gap)).To(Succeed())
 			shorten(0)
 			cfg := cesium.WriterConfig{Start: 9000, Clock: 1, Channels: keys}
 			Expect(db.OpenWriter(ctx, cfg)).Error().To(MatchError(syscall.ENOSPC))

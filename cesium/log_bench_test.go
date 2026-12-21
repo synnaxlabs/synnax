@@ -116,7 +116,7 @@ func benchmarkCommitData(b *testing.B, channels, samples, sealed int, early bool
 	if err != nil {
 		b.Fatal(err)
 	}
-	stop := serveSyncDue(b, []*cesium.Writer{clock, data})
+	stop := serveSyncDue(b, clock, data)
 	values := telem.NewSeries(make([]float32, samples))
 	stamps := make([]telem.TimeStamp, samples)
 	stamp := func() {
@@ -199,6 +199,7 @@ func openBenchClock(
 	if err != nil {
 		b.Fatal(err)
 	}
+	serveSyncDue(b, w)
 	return w
 }
 
@@ -330,6 +331,7 @@ func openClockWriters(
 		if err != nil {
 			b.Fatal(err)
 		}
+		serveSyncDue(b, w)
 		writers[i] = w
 	}
 	return writers
@@ -349,7 +351,7 @@ func benchmarkCommit(
 	data := telem.NewSeries(make([]float32, samples))
 	stamps := make([]telem.TimeStamp, samples)
 	start := telem.SecondTS
-	stop := serveSyncDue(b, writers)
+	stop := serveSyncDue(b, writers...)
 	b.ReportAllocs()
 	for b.Loop() {
 		for i := range stamps {
@@ -388,33 +390,6 @@ func benchmarkCommit(
 		if err := w.Close(b.Context()); err != nil {
 			b.Error(err)
 		}
-	}
-}
-
-// serveSyncDue syncs each of writers in its own goroutine when its SyncDue fires, as
-// the Core does, so a write never waits for a sync. The returned func stops the
-// goroutines and waits for them.
-func serveSyncDue(b *testing.B, writers []*cesium.Writer) func() {
-	b.Helper()
-	done := make(chan struct{})
-	var wg sync.WaitGroup
-	for _, w := range writers {
-		wg.Go(func() {
-			for {
-				select {
-				case <-done:
-					return
-				case <-w.SyncDue():
-					if err := w.Sync(b.Context()); err != nil {
-						b.Error(err)
-					}
-				}
-			}
-		})
-	}
-	return func() {
-		close(done)
-		wg.Wait()
 	}
 }
 
@@ -537,6 +512,7 @@ func commitInLoop(
 	if err != nil {
 		b.Fatal(err)
 	}
+	serveSyncDue(b, w)
 	done, written := make(chan struct{}), make(chan error, 1)
 	go func() {
 		for stamp := from; ; stamp++ {
@@ -585,6 +561,7 @@ func BenchmarkCutPointerLog(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
+	serveSyncDue(b, w)
 	stamps := make([]telem.TimeStamp, chunk)
 	values := make([]float32, chunk)
 	for c := range n / chunk {
@@ -611,6 +588,7 @@ func BenchmarkCutPointerLog(b *testing.B) {
 		if err = db.DeleteTimeRange(
 			b.Context(),
 			keys[1:],
+			nil,
 			start.Range(telem.TimeStampMax),
 		); err != nil {
 			b.Fatal(err)
@@ -642,6 +620,7 @@ func BenchmarkCutVariablePointerLog(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
+	serveSyncDue(b, w)
 	stamps := make([]telem.TimeStamp, chunk)
 	strs := make([]string, chunk)
 	for c := range n / chunk {
@@ -669,6 +648,7 @@ func BenchmarkCutVariablePointerLog(b *testing.B) {
 		if err = db.DeleteTimeRange(
 			b.Context(),
 			keys[1:],
+			nil,
 			start.Range(telem.TimeStampMax),
 		); err != nil {
 			b.Fatal(err)

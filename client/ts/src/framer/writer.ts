@@ -97,18 +97,18 @@ const baseWriterConfigZ = z.object({
    * disk. */
   autoIndexPersistInterval: TimeSpan.z.default(TimeSpan.SECOND),
   /**
-   * autoIndex causes Synnax to automatically generate timestamps for any index channel
-   * that is not included in a write call. The first sample in each write is stamped at
-   * the time the write is received, and subsequent samples are spaced 1 nanosecond
-   * apart. Generated timestamps are guaranteed to be strictly monotonic across all
-   * writes on the writer. If the writer is opened with data channels whose index
-   * channels are not included, those index channels are added implicitly.
+   * arrivalTimed causes the Core to stamp the samples when a write arrives, so a write
+   * holds no time. The first sample of a write gets the time of its arrival, and each
+   * later sample is 1 nanosecond after the one before it. The stamps of a writer always
+   * increase.
    */
-  autoIndex: z.boolean().default(false),
+  arrivalTimed: z.boolean().default(false),
 });
 
 const netWriterConfigZ = baseWriterConfigZ.extend({
   keys: channel.keyZ.array().optional(),
+  timeGroups: channel.keyZ.array().array().optional(),
+  timeOf: channel.keyZ.optional(),
 });
 
 export type NetWriterConfig = z.input<typeof netWriterConfigZ>;
@@ -116,6 +116,18 @@ export type NetWriterConfig = z.input<typeof netWriterConfigZ>;
 // The writer config schema, with channels given as params.
 const intermediateWriterConfigZ = baseWriterConfigZ.extend({
   channels: channel.paramsZ,
+  /**
+   * timeGroups sets the channels that share their times. Each item is one group, and
+   * each stored data channel is in exactly one group. A write holds all or none of the
+   * channels of a group. Without it, the channels that have one index channel share
+   * their times.
+   */
+  timeGroups: channel.paramsZ.array().optional(),
+  /**
+   * timeOf names a stored channel whose stamps the samples take, in order, from start.
+   * Use it to add data to times that are already stored.
+   */
+  timeOf: channel.keyZ.or(channel.nameZ).optional(),
 });
 
 /** Zod schema for {@link WriterConfig}. A bare channel list parses as a config. */
@@ -142,6 +154,8 @@ const resZ = z.object({
   end: TimeStamp.z,
   err: errors.payloadZ.optional(),
   authorized: z.boolean(),
+  // The keys that the time of the channels is under, in the reply to an open.
+  clocks: channel.keyZ.array().nullish(),
 });
 
 /** The result of a commit. */
@@ -228,12 +242,19 @@ export class Writer {
     const cfg = zod.parse(writerConfigZ, config);
     const adapter = await WriteAdapter.open(retrieveChannels, cfg.channels);
     client = client.withCodec(new WSWriterCodec(adapter.codec));
+    const [timeGroups, timeOf] = await Promise.all([
+      cfg.timeGroups == null
+        ? undefined
+        : Promise.all(cfg.timeGroups.map(async (g) => await adapter.adaptParams(g))),
+      cfg.timeOf == null ? [] : adapter.adaptParams(cfg.timeOf),
+    ]);
     const stream = await client.stream("/frame/write", reqZ, resZ);
     const writer = new Writer(stream, adapter);
-    await writer.execute({
+    const { clocks } = await writer.execute({
       command: WriterCommand.Open,
-      config: { ...cfg, keys: adapter.keys },
+      config: { ...cfg, keys: adapter.keys, timeGroups, timeOf: timeOf[0] },
     });
+    adapter.setClocks(clocks ?? [], timeGroups);
     return writer;
   }
 
@@ -255,14 +276,17 @@ export class Writer {
    * Writes data to the channels of the writer.
    *
    * @param channelsOrData - A channel key or name, or a list of them, with their data
-   * in `series`. Otherwise, a frame or a record of channel keys or names to series. The
-   * data must follow these rules:
+   * in `series`. Otherwise, a frame or a record of channel keys or names to series.
+   * `time` holds the time of the samples. It goes to the index channel of each channel
+   * in the write, except an index channel that the write holds. When the writer opened
+   * on a channel named `time`, `time` is that channel. The data must follow these
+   * rules:
    *
    *    1. An index channel and each of its data channels have the same number of
    *       samples, and each channel of the writer that shares the index is in the
    *       write.
    *    2. The writer writes an index channel before or together with its data
-   *       channels, unless autoIndex is on.
+   *       channels, unless arrivalTimed is on. Then no write holds an index channel.
    *    3. The values of an index channel increase monotonically.
    *
    * An array holds many samples, one for each item. A Uint8Array for a bytes channel
@@ -271,6 +295,7 @@ export class Writer {
    * returns can be an array, so write it back as `[value]`.
    *
    * @param series - The data of the channels in channelsOrData, when it holds channels.
+   * @throws {ValidationError} if `time` is the time of no channel in the write.
    * @throws {ValidationError} if the data of a channel is a frame, or an object for a
    * channel that is not json.
    * @throws {WriterClosedError} if the writer was closed, by the caller or the Core,

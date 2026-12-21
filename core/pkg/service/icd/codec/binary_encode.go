@@ -230,11 +230,7 @@ func (e *BinaryEncoder) checkSelection(report Report) error {
 				never.name,
 			)
 		case never == nil && f.binding < 0 && !f.defaulted:
-			err = errors.Wrapf(
-				validate.ErrValidation,
-				"field %s: needs a channel or a default",
-				f.base.Name,
-			)
+			err = errors.Wrapf(ErrUnfilled, "field %s", f.base.Name)
 		default:
 			continue
 		}

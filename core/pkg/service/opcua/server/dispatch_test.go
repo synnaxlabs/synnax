@@ -69,7 +69,7 @@ var _ = Describe("Dispatch", func() {
 			Name:       "Boiler PLC",
 			Connection: newConnection("opc.tcp://boiler:4840"),
 			Reads: []server.Read{
-				{Key: "2", Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 2},
+				{Key: "2", Node: "nsu=urn:plc;s=Temp", Channel: 2},
 			},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

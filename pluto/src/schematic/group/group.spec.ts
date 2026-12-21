@@ -18,7 +18,6 @@ const box = schematic.nodeConfigZ.parse({ variant: "box" });
 
 const groupConfig = (): Node.GroupBox.Config => ({
   variant: Node.GroupBox.VARIANT,
-  name: "",
 });
 
 const node = (
@@ -29,6 +28,7 @@ const node = (
   config: schematic.NodeConfig = box,
 ): schematic.Node => ({
   key,
+  name: "",
   position: { x, y },
   zIndex: 0,
   locked: false,
@@ -959,8 +959,8 @@ describe("group", () => {
       expect(Group.refitBoxes(doc(forestNodes), input)).toEqual(input);
     });
 
-    it("should return batches without position changes unchanged", () => {
-      const input = [schematic.removeNode({ key: "s2" })];
+    it("should return batches that touch no group unchanged", () => {
+      const input = [schematic.removeNode({ key: "l1" })];
       expect(Group.refitBoxes(doc(forestNodes), input)).toBe(input);
     });
 
@@ -1019,6 +1019,36 @@ describe("group", () => {
       expect(refitPositions(Group.refitBoxes(doc(forestNodes), input))).toEqual([
         { key: "mid1", position: { x: 2 - PADDING, y: 2 - TOP_PADDING } },
         { key: "outer", position: { x: 2 - 2 * PADDING, y: 2 - 2 * TOP_PADDING } },
+      ]);
+    });
+
+    it("should refit a box whose member the batch removes", () => {
+      const nodes = [
+        group("g", -PADDING, -TOP_PADDING),
+        node("a", 0, 0, "g"),
+        node("b", 100, 100, "g"),
+      ];
+      const input = [schematic.removeNode({ key: "a" })];
+      expect(refitPositions(Group.refitBoxes(doc(nodes), input))).toEqual([
+        { key: "g", position: { x: 100 - PADDING, y: 100 - TOP_PADDING } },
+      ]);
+    });
+
+    it("should refit the box that takes the members of a removed box", () => {
+      // Removing inner puts a and b in outer, which then fits b and c.
+      const nodes = [
+        group("outer", -2 * PADDING, -2 * TOP_PADDING),
+        group("inner", -PADDING, -TOP_PADDING, "outer"),
+        node("a", 0, 0, "inner"),
+        node("b", 50, 50, "inner"),
+        node("c", 20, 20, "outer"),
+      ];
+      const input = [
+        schematic.removeNode({ key: "inner" }),
+        schematic.removeNode({ key: "a" }),
+      ];
+      expect(refitPositions(Group.refitBoxes(doc(nodes), input))).toEqual([
+        { key: "outer", position: { x: 20 - PADDING, y: 20 - TOP_PADDING } },
       ]);
     });
 
@@ -1164,7 +1194,7 @@ describe("group", () => {
       parent?: string,
       wall: schematic.Wall = WALL,
     ): schematic.Node =>
-      node(key, x, y, parent, { variant: Node.GroupBox.VARIANT, name: "", wall });
+      node(key, x, y, parent, { variant: Node.GroupBox.VARIANT, wall });
     // A part 20 by 20 pixels, so its center sits 10 past its position.
     const centerOf =
       (nodes: readonly schematic.Node[]) =>
@@ -1353,12 +1383,8 @@ describe("group", () => {
         ]);
       });
 
-      it("should turn a box into a container named by its label", () => {
-        const labeled = schematic.boxNodeConfigZ.parse({
-          variant: "box",
-          label: { label: "Skid" },
-        });
-        const nodes = [node("b", 10, 10, undefined, labeled)];
+      it("should turn a box into a container that keeps its name", () => {
+        const nodes = [{ ...node("b", 10, 10), name: "Skid" }];
         const actions = Group.convertActions({
           nodes,
           key: "b",
@@ -1369,9 +1395,10 @@ describe("group", () => {
         expect(actions).toHaveLength(1);
         expect(actions[0].setNode.node).toMatchObject({
           key: "b",
+          name: "Skid",
           position: { x: 10, y: 10 },
           zIndex: -1,
-          config: { variant: "group_box", name: "Skid", wall: { dimensions: size } },
+          config: { variant: "group_box", wall: { dimensions: size } },
         });
       });
 
@@ -1397,7 +1424,13 @@ describe("group", () => {
       it("should not convert a container or another node", () => {
         const nodes = [
           container("c"),
-          node("v", 0, 0, undefined, schematic.nodeConfigZ.parse({ variant: "value" })),
+          node(
+            "v",
+            0,
+            0,
+            undefined,
+            schematic.nodeConfigZ.parse({ variant: "readout" }),
+          ),
         ];
         expect(
           Group.convertActions({ nodes, key: "c", size, centerOf: centerOf(nodes) }),

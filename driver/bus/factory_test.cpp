@@ -17,8 +17,6 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/bus/types.gen.h"
-#include "client/cpp/can/json.gen.h"
-#include "client/cpp/can/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "client/cpp/udp/json.gen.h"
 #include "client/cpp/udp/types.gen.h"
@@ -106,7 +104,7 @@ TEST_F(BusFactory, ReadTaskRetrievesThroughConfig) {
     const auto socket = x::uuid::create();
     synnax::udp::ReadConfig cfg;
     cfg.device = socket;
-    cfg.entries = {synnax::bus::ReadEntry{{.key = "entry", .icd = x::uuid::create()}}};
+    cfg.entries = {synnax::bus::ReadEntry{.key = "entry", .icd = x::uuid::create()}};
     const auto status = this->configure("udp_read", cfg.to_json());
     EXPECT_EQ(*this->retrieved, std::vector<std::string>{socket.to_string()});
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
@@ -152,29 +150,6 @@ TEST(BusFactoryConfig, RequiresReportStatusWithConnections) {
             .connectionless = true
         }
     ));
-}
-
-/// @brief it should refuse a config with no read when the entries are not those of
-/// configure_entries.
-TEST(BusFactoryConfig, RequiresReadForEntriesOfAnotherType) {
-    using CANFactory = Factory<
-        synnax::can::ReadConfig,
-        synnax::can::WriteConfig,
-        Props>;
-    EXPECT_THROW(
-        CANFactory(
-            FactoryConfig<Props, synnax::can::ReadEntry>{
-                .name = "can",
-                .retrieve =
-                    [](const synnax::Synnax &, const std::string &) {
-                        return std::pair{Device<Props>{}, MISSING};
-                    },
-                .connectionless = true,
-                .sends = [](const synnax::can::ReadEntry &) { return false; },
-            }
-        ),
-        std::invalid_argument
-    );
 }
 
 /// @brief it should return the string form of a typed device key.

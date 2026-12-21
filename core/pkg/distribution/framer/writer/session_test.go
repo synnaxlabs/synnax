@@ -44,7 +44,14 @@ var _ = Describe("Session", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		fs = xfs.NewMem()
-		db = MustOpenContext(cesium.Open(ctx, "db", cesium.WithFS(fs)))
+		db = MustOpenContext(
+			cesium.Open(
+				ctx,
+				"db",
+				cesium.WithFS(fs),
+				cesium.WithLogFileSize(logFileSize),
+			),
+		)
 		StartRun(db.Run)
 		Expect(db.CreateChannel(
 			ctx,
@@ -83,12 +90,22 @@ var _ = Describe("Session", func() {
 		return MustSucceed(db.Read(ctx, telem.TimeRangeMax, uint32(key))).
 			Get(uint32(key)).Len()
 	}
-	// durable returns the number of samples of key that a DB opened on the same files
-	// sees, as a restart after a crash would.
+	// durable returns the number of samples of key that a DB opened on a copy of the
+	// files sees, as a restart after a crash would.
 	durable := func(ctx SpecContext, key channel.Key) int64 {
 		GinkgoHelper()
-		probe := MustSucceed(cesium.Open(ctx, "db", cesium.WithFS(fs)))
+		image := xfs.NewMem()
+		Expect(xfs.CopyDir(fs, image, "")).To(Succeed())
+		probe := MustSucceed(cesium.Open(
+			ctx,
+			"db",
+			cesium.WithFS(image),
+			cesium.WithIdentity(db.Identity().DB),
+			cesium.WithLogFileSize(logFileSize),
+		))
 		defer func() { Expect(probe.Close(ctx)).To(Succeed()) }()
+		stop := StartRun(probe.Run)
+		defer stop()
 		return MustSucceed(probe.Read(ctx, telem.TimeRangeMax, uint32(key))).
 			Get(uint32(key)).Len()
 	}
@@ -139,9 +156,15 @@ var _ = Describe("Session", func() {
 				clock.Advance(199 * time.Millisecond)
 				write(w, 11)
 				Expect(durable(ctx, dataA)).To(BeZero())
+				// The idle sync wakes at the interval, with no write to race it.
 				clock.Advance(time.Millisecond)
+				Eventually(ctx, func() int64 { return durable(ctx, dataA) }).
+					Should(Equal(int64(2)))
 				write(w, 12)
-				Expect(durable(ctx, dataA)).To(Equal(int64(3)))
+				Expect(durable(ctx, dataA)).To(Equal(int64(2)))
+				clock.Advance(200 * time.Millisecond)
+				Eventually(ctx, func() int64 { return durable(ctx, dataA) }).
+					Should(Equal(int64(3)))
 				write(w, 13)
 				Expect(visible(ctx, dataA)).To(Equal(int64(4)))
 				Expect(durable(ctx, dataA)).To(Equal(int64(3)))
@@ -175,9 +198,15 @@ var _ = Describe("Session", func() {
 				clock.Advance(999 * time.Millisecond)
 				write(w, 11)
 				Expect(durable(ctx, dataA)).To(BeZero())
+				// The idle sync wakes at one second, with no write to race it.
 				clock.Advance(time.Millisecond)
+				Eventually(ctx, func() int64 { return durable(ctx, dataA) }).
+					Should(Equal(int64(2)))
 				write(w, 12)
-				Expect(durable(ctx, dataA)).To(Equal(int64(3)))
+				Expect(durable(ctx, dataA)).To(Equal(int64(2)))
+				clock.Advance(time.Second)
+				Eventually(ctx, func() int64 { return durable(ctx, dataA) }).
+					Should(Equal(int64(3)))
 				Expect(w.Close()).To(Succeed())
 			},
 		)
@@ -194,7 +223,7 @@ var _ = Describe("Session", func() {
 		)
 
 		It(
-			"Should commit the earlier index groups when an auto commit meets a "+
+			"Should commit no index group of a frame when an auto commit meets a "+
 				"failure in a later group",
 			func(ctx SpecContext) {
 				all := channel.Keys{idxA, dataA, idxB, dataB}
@@ -211,7 +240,7 @@ var _ = Describe("Session", func() {
 					telem.NewSeriesSecondsTSV(10),
 					telem.NewSeriesV[int64](3, 4),
 				}))).Error().To(MatchError(validate.ErrValidation))
-				Expect(visible(ctx, dataA)).To(Equal(int64(2)))
+				Expect(visible(ctx, dataA)).To(BeZero())
 				Expect(visible(ctx, dataB)).To(BeZero())
 				Expect(w.Close()).To(MatchError(validate.ErrValidation))
 			},
@@ -303,7 +332,8 @@ var _ = Describe("Session", func() {
 				Expect(stored(ctx)).To(BeZero())
 				clock.Advance(200 * time.Millisecond)
 				Expect(write(holder, 14)).To(BeFalse())
-				Expect(stored(ctx)).To(Equal(int64(4)))
+				Eventually(ctx, func() int64 { return stored(ctx) }).
+					Should(Equal(int64(4)))
 				Expect(taker.Close()).To(Succeed())
 				Expect(holder.Close()).To(Succeed())
 			},

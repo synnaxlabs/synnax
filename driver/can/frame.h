@@ -17,7 +17,6 @@
 #include <utility>
 
 #include "client/cpp/can/bus/types.gen.h"
-#include "client/cpp/can/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
@@ -118,14 +117,6 @@ x::errors::Error check_fd(
     const bus::Device<synnax::can::bus::Bus> &dev,
     const synnax::icd::ICD &ic,
     const synnax::icd::Message &msg
-);
-
-/// @brief returns the frame of request, which holds exactly its data.
-/// @returns CONFIGURATION_ERROR when request is a CAN FD frame and dev has no CAN FD,
-/// or when no frame of its kind holds as many bytes as its data.
-std::pair<Frame, x::errors::Error> request_frame(
-    const bus::Device<synnax::can::bus::Bus> &dev,
-    const synnax::can::FrameRequest &request
 );
 
 /// @brief header is the bus::Header of a CAN bus: it puts each payload of message msg

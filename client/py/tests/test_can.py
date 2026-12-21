@@ -15,6 +15,7 @@ from pydantic import JsonValue
 import synnax as sy
 from tests.driver import Driver, read_command, set_reply
 from tests.task_targets import TaskTargets
+from x import payload
 from x.strings import random_name
 
 
@@ -51,15 +52,29 @@ def _read_task(
     bus: sy.can.bus.Bus,
     *,
     identifier: sy.icd.CANIdentifier | None = None,
+    requested: bool = False,
 ) -> sy.can.ReadTask:
-    """Returns a read task on bus that reads one message into a new channel."""
+    """Returns a read task on bus that reads one message into a new channel, and sends
+    that message as a request when requested is true."""
     ic, message, level = _create_message(
         client, identifier if identifier is not None else sy.icd.CANIdentifier(id=0x123)
     )
+    requests: list[sy.bus.Request] = []
+    if requested:
+        value = sy.icd.UnsignedWriteValue(value=payload.Unsigned(1))
+        requests.append(
+            sy.bus.Request(
+                message=sy.icd.WriteMessage(
+                    message=message.key,
+                    bindings=[sy.icd.ValueWriteBinding(field=level.key, value=value)],
+                ),
+                rate=sy.Rate(5),
+            )
+        )
     task = sy.can.ReadTask(
         name="Read",
         entries=[
-            sy.can.ReadEntry(
+            sy.bus.ReadEntry(
                 icd=ic.key,
                 messages=[
                     sy.icd.ReadMessage(
@@ -67,6 +82,7 @@ def _read_task(
                         bindings=[sy.icd.ReadBinding(field=level.key, channel=1234)],
                     )
                 ],
+                requests=requests,
             )
         ],
     )
@@ -131,41 +147,6 @@ class TestCANTask:
         assert parsed.config.device == bus.key
         assert parsed.config.entries == task.config.entries
 
-    def test_configure_and_retrieve_requests(
-        self, client: sy.Synnax, task_targets: TaskTargets
-    ) -> None:
-        """Should store the requests of an entry, and send one request per second by
-        default."""
-        bus = _create_bus(client, task_targets.rack)
-        task = _read_task(
-            client, task_targets, bus, identifier=sy.icd.CANIdentifier(id=0x7E8)
-        )
-        task.config.entries[0].requests = [
-            sy.can.FrameRequest(id=0x7DF, data=b"\x02\x01\x0c\0\0\0\0\0"),
-            sy.can.FrameRequest(
-                id=0x18DB33F1,
-                extended=True,
-                data=b"\x02\x01\x05\0\0\0\0\0",
-                rate=5 * sy.Rate.HZ,
-            ),
-        ]
-        client.tasks.configure(task)
-        parsed = sy.can.ReadTask(client.tasks.retrieve(key=task.key))
-        requests = parsed.config.entries[0].requests
-        assert requests == task.config.entries[0].requests
-        assert [r.rate for r in requests] == [1 * sy.Rate.HZ, 5 * sy.Rate.HZ]
-
-    def test_reject_request_on_listen_only_bus(
-        self, client: sy.Synnax, task_targets: TaskTargets
-    ) -> None:
-        """Should refuse a read task that sends requests on a listen-only bus."""
-        bus = _create_bus(client, task_targets.rack, listen_only=True)
-        task = _read_task(client, task_targets, bus)
-        client.tasks.configure(task)
-        task.config.entries[0].requests = [sy.can.FrameRequest(id=0x7DF, data=b"\x01")]
-        with pytest.raises(sy.ValidationError, match="is listen-only"):
-            client.tasks.configure(task)
-
     def test_configure_and_retrieve_write_task(
         self, client: sy.Synnax, task_targets: TaskTargets
     ) -> None:
@@ -176,6 +157,16 @@ class TestCANTask:
         parsed = sy.can.WriteTask(client.tasks.retrieve(key=task.key))
         assert parsed.config.targets[0].period == 100 * sy.TimeSpan.MILLISECOND
         assert parsed.config.targets == task.config.targets
+
+    def test_reject_requests(
+        self, client: sy.Synnax, task_targets: TaskTargets
+    ) -> None:
+        """Should refuse a read entry that sends requests, since a CAN bus sends frames
+        on its own."""
+        bus = _create_bus(client, task_targets.rack)
+        task = _read_task(client, task_targets, bus, requested=True)
+        with pytest.raises(sy.ValidationError, match="remove the requests"):
+            client.tasks.configure(task)
 
     def test_save_message_with_no_identifier(
         self, client: sy.Synnax, task_targets: TaskTargets

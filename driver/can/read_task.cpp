@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
-#include <chrono>
 #include <cstddef>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <set>
@@ -53,24 +53,23 @@ common::Warning dropped(const Drops &drops) {
 }
 
 Source::Source(
-    Acquire acquire,
-    std::vector<Selector> selected,
+    Subscribe subscribe,
     icd::Reader reader,
-    Requester requester,
     std::vector<synnax::channel::Channel> bound,
     const bool data_saving_disabled
 ):
-    acquire(std::move(acquire)),
-    selected(std::move(selected)),
+    subscribe(std::move(subscribe)),
     reader(std::move(reader)),
-    requester(std::move(requester)),
     bound(std::move(bound)),
     data_saving_disabled(data_saving_disabled) {}
 
 synnax::framer::WriterConfig Source::writer_config() const {
+    auto keys = this->reader.channels();
+    std::ranges::copy(this->reader.indexes(), std::back_inserter(keys));
     return {
-        .channels = this->reader.channels(),
+        .channels = std::move(keys),
         .mode = common::data_saving_writer_mode(this->data_saving_disabled),
+        .time_groups = this->reader.time_groups(),
     };
 }
 
@@ -79,44 +78,27 @@ std::vector<synnax::channel::Channel> Source::channels() const {
 }
 
 x::errors::Error Source::start(const std::string &, x::breaker::Breaker &) {
-    auto [session, err] = this->acquire();
+    auto [sub, err] = this->subscribe();
     if (err) return err;
-    this->sub = session->subscribe(this->selected);
-    this->session = std::move(session);
-    this->requester.reset();
+    this->sub = std::move(sub);
     return x::errors::NIL;
 }
 
 x::errors::Error Source::stop() {
     this->sub = nullptr;
-    this->session = nullptr;
     return x::errors::NIL;
 }
 
 common::ReadResult Source::read(x::breaker::Breaker &, x::telem::Frame &fr) {
-    const auto [drops, err] = this->sub->read(
-        this->messages,
-        this->requester.wait(),
-        bus::BATCH
-    );
-    if (err) {
-        // The requests go out again as soon as the bus is back.
-        this->requester.reset();
-        return {.error = err};
-    }
+    const auto [drops, err] = this->sub
+                                  ->read(this->messages, bus::READ_TIMEOUT, bus::BATCH);
+    if (err) return {.error = err};
     common::ReadResult res{.warning = dropped(drops)};
     const auto parse = [this, &fr](const auto &m) {
         this->stamp = std::max(m.time, this->stamp + x::telem::NANOSECOND);
-        const auto [i, parse_err] = this->reader.read(
-            m.id,
-            m.extended,
-            m.payload(),
-            this->stamp,
-            fr,
-            bus::BATCH
-        );
-        if (i.has_value()) this->requester.received(*i, m.id, m.extended);
-        return parse_err;
+        return this->reader
+            .read(m.id, m.extended, m.payload(), this->stamp, fr, bus::BATCH)
+            .second;
     };
     for (const auto &m: this->messages) {
         auto parse_err = std::visit(parse, m);
@@ -137,8 +119,6 @@ common::ReadResult Source::read(x::breaker::Breaker &, x::telem::Frame &fr) {
                                        "message this short, set a default in the ICD "
                                        "for each field past its end.";
     }
-    this->requester.send(*this->session);
-    if (res.warning.empty()) res.warning = this->requester.warning();
     return res;
 }
 
@@ -146,7 +126,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task,
     const synnax::task::PersistConfig &cfg,
-    const std::vector<synnax::can::ReadEntry> &entries,
+    const std::vector<synnax::bus::ReadEntry> &entries,
     const bus::Device<synnax::can::bus::Bus> &dev,
     const std::shared_ptr<Sessions> &sessions
 ) {
@@ -198,12 +178,6 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
         resources.enumerations
     );
     if (reader_err) return {common::ConfigureResult{}, reader_err};
-    auto [requester, requester_err] = Requester::create(
-        dev,
-        entries,
-        std::chrono::steady_clock::now
-    );
-    if (requester_err) return {common::ConfigureResult{}, requester_err};
     std::vector<synnax::channel::Channel> bound;
     bound.reserve(resources.channels.size());
     for (const auto &[_, ch]: resources.channels)
@@ -215,12 +189,16 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
                 ctx,
                 common::unlimited_retry_config(task.name),
                 std::make_unique<Source>(
-                    [sessions, props = dev.props, report = report_status(ctx)] {
-                        return sessions->acquire(props, report);
+                    [sessions,
+                     props = dev.props,
+                     report = report_status(ctx),
+                     selected = std::move(selected)]()
+                        -> std::pair<std::unique_ptr<Subscription>, x::errors::Error> {
+                        auto [session, err] = sessions->acquire(props, report);
+                        if (err) return {nullptr, err};
+                        return {session->subscribe(selected), x::errors::NIL};
                     },
-                    std::move(selected),
                     std::move(reader),
-                    std::move(requester),
                     std::move(bound),
                     cfg.data_saving_disabled
                 )

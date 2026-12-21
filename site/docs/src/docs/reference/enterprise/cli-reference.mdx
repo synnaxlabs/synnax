@@ -311,6 +311,16 @@ update. The Core still refuses data that a newer Core opened. See
 
 </Field.Item>
 
+<Field.Item name="--check-reads" env="SYNNAX_CHECK_READS">
+
+Checks each block of stored samples that a read reads against the checksum that the Core
+stored when it wrote the block. A read of a damaged block then fails with an error, and
+other reads go on. Without it, a read of a damaged block returns wrong data with no
+error. The Core always stores checksums, so you can turn the check on or off at any
+start. It makes reads slower.
+
+</Field.Item>
+
 <Field.Item name="--stop-on-stdin-close" env="SYNNAX_STOP_ON_STDIN_CLOSE">
 
 Stops the Core when its standard input closes. A line `stop` on standard input always
@@ -800,7 +810,9 @@ synnax purge 12 13
 The command removes nothing when a key has a channel record or a delete in progress,
 when a key is the index of a channel that keeps its data, or when a key is a clock that
 holds the timestamps of other channels. Purge an index channel together with the
-channels that use it. A key with no data stays as it is, and the command names it.
+channels that use it. A key with no data stays as it is, and the command names it. The
+command also removes each clock with no channel record when the channels that it removes
+were the last channels to use the clock.
 
 For the Linux service, run it with `sudo`. The command works as the owner of the data
 folder, so that user owns the files that it writes.
@@ -811,12 +823,33 @@ folder, so that user owns the files that it writes.
 
 ## Repair
 
-The `repair` command settles a Core that refuses its data because the telemetry files
-belong to a database other than the one that the metadata store records. Stop the Core
+The `repair` command repairs the stored data that a Core refuses to open. Stop the Core
 first. Without `--data`, the command uses the data folder of the
-[Core service](#service), or `synnax-data` when there is no service. Give one of two
-flags. The command says what it keeps and asks before it writes. It changes nothing when
-the metadata store and the telemetry files agree.
+[Core service](#service), or `synnax-data` when there is no service. The command says
+what it keeps and asks before it writes.
+
+With no flag, the command finds the damage of the telemetry files, such as a bad frame
+of the storage log or a part of a checkpoint that does not read:
+
+```bash
+synnax repair
+```
+
+It lists the data that it rebuilds, the data that it cannot place, the files that it
+sets aside, and the channels that can lack samples of a bad part, then asks. It deletes
+no file: it adds `.unrecovered` to the name of each segment file that it cannot use, and
+`.damaged` to the name of each bad log or part. The next start of the Core can delete
+the data that the repair cannot place. To keep it, copy the files that the list names
+before you answer. It also repairs a part that does not read when the Core can start,
+and it changes nothing when it finds no damage.
+
+The command refuses while an update of the data has not finished. Start the Core to undo
+the update, then run the command again. When damaged data fails an update to a new
+version, run the command with the new version, then run
+[`synnax update retry`](#update-retry).
+
+Give `--adopt` or `--convert` when the telemetry files belong to a database other than
+the one that the metadata store records. Each changes nothing when the two agree.
 
 After an undo of an update, use `--convert`. It moves the files of the new storage
 layout aside, with names that end in `.undone`, and the next start converts the old

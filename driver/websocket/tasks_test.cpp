@@ -23,7 +23,6 @@
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
-#include "client/cpp/rack/types.gen.h"
 #include "client/cpp/status/status.h"
 #include "client/cpp/task/types.gen.h"
 #include "client/cpp/tls/types.gen.h"
@@ -56,9 +55,6 @@ using Received = std::vector<std::pair<ReadResult, std::string>>;
 
 /// @brief the key of the WebSocket server in the task specs.
 const synnax::websocket::server::Key SERVER_KEY = x::uuid::create();
-
-/// @brief the rack of the Driver in the task specs.
-constexpr synnax::rack::Key RACK = 1;
 
 /// @returns a reader that no read reaches the Core through.
 secret::Reader offline_reader() {
@@ -150,7 +146,8 @@ protected:
         nullptr
     );
     Feed dev;
-    std::shared_ptr<Devices> devices = std::make_shared<Devices>(open);
+    std::shared_ptr<transport::Connections>
+        connections = std::make_shared<transport::Connections>();
     bus::ReadClaims claims{"WebSocket"};
     std::shared_ptr<pipeline::testutil::WriterFactory>
         writes = std::make_shared<pipeline::testutil::WriterFactory>();
@@ -168,29 +165,23 @@ protected:
         if (this->writer != nullptr) this->writer->stop("", false);
     }
 
-    /// @returns the WebSocket server that dev plays.
-    [[nodiscard]] websocket::Device device() const {
-        const auto url = this->url.empty() ? this->dev.server.url("/feed") : this->url;
-        return websocket::Device{
-            .key = SERVER_KEY.to_string(),
-            .name = "server",
-            .props =
-                Config{
-                    .url = url,
-                    .address = url,
-                    .max_message_size = this->max_message_size,
-                    .connect_timeout = this->connect_timeout,
-                    .ping_interval = PING_INTERVAL,
-                    .pong_timeout = PONG_TIMEOUT,
-                },
-            .rack = RACK,
-        };
-    }
-
-    /// @returns the bus::Acquire of the device.
+    /// @returns the bus::Acquire of the WebSocket server that dev plays.
     [[nodiscard]] bus::Acquire acquire() const {
-        return [devices = this->devices, d = this->device()] {
-            return devices->acquire(d);
+        const auto url = this->url.empty() ? this->dev.server.url("/feed") : this->url;
+        const Config cfg{
+            .url = url,
+            .address = url,
+            .max_message_size = this->max_message_size,
+            .connect_timeout = this->connect_timeout,
+            .ping_interval = PING_INTERVAL,
+            .pong_timeout = PONG_TIMEOUT,
+        };
+        return [connections = this->connections, cfg] {
+            return connections->acquire(
+                SERVER_KEY.to_string(),
+                cfg.url,
+                {.open = [cfg] { return open(cfg); }}
+            );
         };
     }
 
@@ -202,7 +193,7 @@ protected:
             "websocket read",
             this->acquire(),
             this->claims,
-            this->device().key,
+            SERVER_KEY.to_string(),
             entry,
             ic,
             true,
@@ -214,9 +205,10 @@ protected:
     /// start_request each time it connects.
     void create_text_read(const std::string &start_request = "") {
         const auto v = bus::testutil::text_field("v", 1);
-        const auto ic = text_icd(v);
+        auto ic = text_icd(v);
         auto entry = bus::testutil::read_entry(ic, v, 2);
-        entry.start_request.assign(start_request.begin(), start_request.end());
+        if (!start_request.empty())
+            entry.start_request = bus::testutil::add_line(ic, start_request);
         this->create_read(entry, ic);
     }
 };
@@ -257,15 +249,15 @@ TEST_F(WebSocketTasks, SendsStartRequestAgainAfterReconnect) {
 /// @brief it should send the start request of a binary entry as a binary frame.
 TEST_F(WebSocketTasks, SendsStartRequestOfBinaryEntryAsBinary) {
     synnax::icd::UnsignedBinaryField v;
-    const auto ic = binary_icd(v);
-    synnax::bus::ReadEntry entry{{
+    auto ic = binary_icd(v);
+    synnax::bus::ReadEntry entry{
         .icd = ic.key,
         .messages = {{
             .message = ic.messages[0].key,
             .bindings = {{.field = v.key, .channel = 2}},
         }},
-    }};
-    entry.start_request = {0x01, 0x02};
+    };
+    entry.start_request = bus::testutil::add_bytes(ic, {0x01, 0x02});
     this->create_read(entry, ic);
     ASSERT_TRUE(this->reader->start("start", this->cancel));
     ASSERT_EVENTUALLY_EQ(this->dev.messages().size(), 1);
@@ -330,23 +322,22 @@ TEST_F(RawTasks, AnswersPingsOnIdleWriteConnection) {
     }
 }
 
-/// @brief it should acquire a device whose server does not answer, and fail on a
-/// device with a URL that curl cannot parse.
-TEST(Devices, FailsOnlyOnDeviceThatCannotConnect) {
-    Devices devices(open);
+/// @brief it should fail with an error that a reopen can fix when the server does not
+/// answer, and with one that it cannot fix when curl cannot parse the URL.
+TEST(Open, TellsUnreachableServerFromInvalidURL) {
     std::string closed_url;
     {
         testutil::RawServer server;
         closed_url = server.url();
     }
-    websocket::Device closed{.key = "closed", .name = "closed"};
-    closed.props.url = closed_url;
-    closed.props.connect_timeout = CONNECT_TIMEOUT;
-    ASSERT_NIL_P(devices.acquire(closed));
-    websocket::Device malformed{.key = "malformed", .name = "malformed"};
-    malformed.props.url = "ws://[::1/";
-    malformed.props.connect_timeout = CONNECT_TIMEOUT;
-    ASSERT_OCCURRED_AS_P(devices.acquire(malformed), transport::CONFIG_ERROR);
+    ASSERT_OCCURRED_AS_P(
+        open({.url = closed_url, .connect_timeout = CONNECT_TIMEOUT}),
+        transport::UNREACHABLE_ERROR
+    );
+    ASSERT_OCCURRED_AS_P(
+        open({.url = "ws://[::1/", .connect_timeout = CONNECT_TIMEOUT}),
+        transport::CONFIG_ERROR
+    );
 }
 
 /// @brief it should fail to configure a task with no device and no entry or target,

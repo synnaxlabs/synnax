@@ -346,55 +346,46 @@ var _ = Describe("ICDMigration", func() {
 		Expect(MustBeOk(f, ok).Default).To(HaveValue(BeEquivalentTo(2)))
 	})
 
-	It("Should lift two index fields, note them, and refuse a later save", func(
-		ctx SpecContext,
-	) {
-		sent := createChannel(ctx, telem.TimestampT, channel.Channel{})
-		received := createChannel(ctx, telem.TimestampT, channel.Channel{})
-		key := stageEndpoint(
-			ctx,
-			"Tank farm",
-			"sent",
-			http.ReadField{
-				Key:      "sent",
-				Name:     "sent",
-				Channel:  sent.Key(),
-				Pointer:  "/sent",
-				DataType: telem.TimestampT,
-			},
-			http.ReadField{
-				Key:      "received",
-				Name:     "received",
-				Channel:  received.Key(),
-				Pointer:  "/received",
-				DataType: telem.TimestampT,
-			},
-		)
-		Expect(run(ctx)).To(Succeed())
-		ep := read(ctx, key).Endpoints[0]
-		Expect(ep.Messages).To(HaveLen(1))
-		Expect(ep.Messages[0].Bindings).To(HaveExactElements(
-			HaveField("Channel", sent.Key()),
-			HaveField("Channel", received.Key()),
-		))
-		Expect(logs.FilterMessage("changed an HTTP read field to v5").All()).To(
-			HaveExactElements(WithTransform(
-				func(e observer.LoggedEntry) map[string]any { return e.ContextMap() },
+	It("Should lift two time fields on two index channels and accept a later save",
+		func(ctx SpecContext) {
+			sent := createChannel(ctx, telem.TimestampT, channel.Channel{})
+			received := createChannel(ctx, telem.TimestampT, channel.Channel{})
+			key := stageEndpoint(
+				ctx,
+				"Tank farm",
+				"sent",
+				http.ReadField{
+					Key:      "sent",
+					Name:     "sent",
+					Channel:  sent.Key(),
+					Pointer:  "/sent",
+					DataType: telem.TimestampT,
+				},
+				http.ReadField{
+					Key:      "received",
+					Name:     "received",
+					Channel:  received.Key(),
+					Pointer:  "/received",
+					DataType: telem.TimestampT,
+				},
+			)
+			Expect(run(ctx)).To(Succeed())
+			ep := read(ctx, key).Endpoints[0]
+			Expect(ep.Messages).To(HaveLen(1))
+			Expect(ep.Messages[0].Time).ToNot(BeNil())
+			Expect(ep.Messages[0].Bindings).To(HaveExactElements(
 				SatisfyAll(
-					HaveKeyWithValue("field", "endpoints.0.fields.1"),
-					HaveKeyWithValue("change", "field received and index field sent "+
-						"both write index channels. Split the endpoint into two, "+
-						"each with one index field"),
+					HaveField("Field", *ep.Messages[0].Time),
+					HaveField("Channel", sent.Key()),
 				),
-			)),
-		)
-		data := MustSucceed(svc.Read.Read(ctx, db, key))
-		Expect(svc.Read.Prepare(ctx, db, key, "Tank farm", data)).Error().To(MatchError(
-			"endpoints.0.messages.0.bindings.1.channel: field received cannot write " +
-				"to index channel " + received.Name + ", because only the index " +
-				"field can. Bind field received to a data channel",
-		))
-	})
+				HaveField("Channel", received.Key()),
+			))
+			Expect(logs.FilterMessage("changed an HTTP read field to v5").All()).
+				To(BeEmpty())
+			data := MustSucceed(svc.Read.Read(ctx, db, key))
+			MustSucceed(svc.Read.Prepare(ctx, db, key, "Tank farm", data))
+		},
+	)
 })
 
 var _ = Describe("WriteICDMigration", func() {

@@ -15,7 +15,6 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -70,9 +69,7 @@ using ReportStatus = std::function<transport::Report(
     const Device<Properties> &dev
 )>;
 
-/// @brief FactoryConfig configures a Factory of tasks on devices whose properties are
-/// Properties, and whose read entries are Entry.
-template<typename Properties, typename Entry = synnax::bus::ReadEntry>
+template<typename Properties>
 struct FactoryConfig {
     /// @brief name is the name of the integration.
     std::string name;
@@ -96,12 +93,9 @@ struct FactoryConfig {
     /// device: an open transport says nothing about whether the device answers, as for
     /// UDP, or another part sets the status, as the session of a CAN bus does.
     bool connectionless = false;
-    /// @brief sends returns whether the task sends to the device of entry.
-    std::function<bool(const Entry &entry)> sends = [](const Entry &entry) {
-        return entry.poll.has_value() || !entry.start_request.empty();
-    };
     /// @brief check_send returns the error that keeps a task from sending to a device.
-    /// A write task sends, and a read task sends when sends is true for an entry.
+    /// A write task sends, and a read task sends when an entry has requests or a start
+    /// request.
     std::function<x::errors::Error(const Device<Properties> &dev)> check_send =
         [](const Device<Properties> &) { return x::errors::NIL; };
     /// @brief header gives the header of each message that a write task sends to dev,
@@ -115,13 +109,12 @@ struct FactoryConfig {
         header;
     /// @brief read configures a read task on dev from its enabled entries, in place of
     /// configure_entries, for a transport whose reads do not split a stream. Empty
-    /// uses configure_entries, which reads only a synnax::bus::ReadEntry. Required for
-    /// any other Entry.
+    /// uses configure_entries.
     std::function<std::pair<common::ConfigureResult, x::errors::Error>(
         const std::shared_ptr<task::Context> &ctx,
         const synnax::task::Task &task,
         const synnax::task::PersistConfig &cfg,
-        const std::vector<Entry> &entries,
+        const std::vector<synnax::bus::ReadEntry> &entries,
         const Device<Properties> &dev
     )>
         read;
@@ -131,12 +124,7 @@ struct FactoryConfig {
 /// tasks whose config is a WriteConfig, on devices whose properties are Properties.
 template<typename ReadConfig, typename WriteConfig, typename Properties>
 class Factory final : public task::Factory {
-    /// @brief Entry is the type of the read entries of ReadConfig.
-    using Entry = decltype(ReadConfig::entries)::value_type;
-    /// @brief SPLITS_STREAM is true when configure_entries can read the entries.
-    static constexpr bool SPLITS_STREAM = std::is_same_v<Entry, synnax::bus::ReadEntry>;
-
-    FactoryConfig<Properties, Entry> cfg;
+    FactoryConfig<Properties> cfg;
     ReadClaims claims;
 
     [[nodiscard]] Acquire acquire(
@@ -158,7 +146,7 @@ class Factory final : public task::Factory {
         const auto cfg = ReadConfig::parse(parser);
         const auto key = device_key(cfg.device);
         if (key.empty()) parser.field_err("device", "this field is required");
-        std::vector<Entry> entries;
+        std::vector<synnax::bus::ReadEntry> entries;
         for (const auto &e: cfg.entries)
             if (!e.disabled) entries.push_back(e);
         if (entries.empty())
@@ -166,22 +154,22 @@ class Factory final : public task::Factory {
         if (!parser.ok()) return {common::ConfigureResult{}, parser.error()};
         auto [dev, err] = this->cfg.retrieve(*ctx->client, key);
         if (err) return {common::ConfigureResult{}, err};
-        if (std::ranges::any_of(entries, this->cfg.sends))
+        if (std::ranges::any_of(entries, [](const auto &e) {
+                return !e.requests.empty() || e.start_request.has_value();
+            }))
             if (const auto check_err = this->cfg.check_send(dev))
                 return {common::ConfigureResult{}, check_err};
-        if constexpr (SPLITS_STREAM)
-            if (!this->cfg.read)
-                return configure_entries(
-                    ctx,
-                    task,
-                    cfg,
-                    entries,
-                    dev.key,
-                    this->acquire(ctx, dev),
-                    this->cfg.datagram,
-                    this->claims
-                );
-        return this->cfg.read(ctx, task, cfg, entries, dev);
+        if (this->cfg.read) return this->cfg.read(ctx, task, cfg, entries, dev);
+        return configure_entries(
+            ctx,
+            task,
+            cfg,
+            entries,
+            dev.key,
+            this->acquire(ctx, dev),
+            this->cfg.datagram,
+            this->claims
+        );
     }
 
     [[nodiscard]] std::pair<common::ConfigureResult, x::errors::Error> configure_write(
@@ -220,9 +208,9 @@ class Factory final : public task::Factory {
     }
 
 public:
-    /// @throws std::invalid_argument when cfg has no retrieve, no report_status and is
-    /// not connectionless, or no read and Entry is not a synnax::bus::ReadEntry.
-    explicit Factory(FactoryConfig<Properties, Entry> cfg):
+    /// @throws std::invalid_argument when cfg has no retrieve, or no report_status
+    /// and is not connectionless.
+    explicit Factory(FactoryConfig<Properties> cfg):
         cfg(std::move(cfg)), claims(this->cfg.kind) {
         if (!this->cfg.retrieve)
             throw std::invalid_argument(
@@ -231,10 +219,6 @@ public:
         if (!this->cfg.connectionless && !this->cfg.report_status)
             throw std::invalid_argument(
                 "the " + this->cfg.name + " bus factory has no report_status"
-            );
-        if (!SPLITS_STREAM && !this->cfg.read)
-            throw std::invalid_argument(
-                "the " + this->cfg.name + " bus factory has no read"
             );
     }
 

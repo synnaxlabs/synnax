@@ -317,6 +317,10 @@ Message::to_proto() const {
         *pb.mutable_payload() = v;
     }
     if (this->cycle_time.has_value()) pb.set_cycle_time(this->cycle_time->to_proto());
+    for (const auto &item: this->replies) {
+        pb.add_replies(item.to_string());
+    }
+    if (this->reply_time.has_value()) pb.set_reply_time(this->reply_time->to_proto());
     return {pb, x::errors::NIL};
 }
 
@@ -336,6 +340,13 @@ Message::from_proto(const ::service::icd::pb::Message &pb) {
     }
     if (pb.has_cycle_time())
         cpp.cycle_time = ::x::telem::TimeSpan::from_proto(pb.cycle_time());
+    for (const auto &item: pb.replies()) {
+        auto [v, err] = x::uuid::UUID::parse(item);
+        if (err) return {{}, err};
+        cpp.replies.push_back(v);
+    }
+    if (pb.has_reply_time())
+        cpp.reply_time = ::x::telem::TimeSpan::from_proto(pb.reply_time());
     return {cpp, x::errors::NIL};
 }
 

@@ -21,6 +21,7 @@
 
 #include "client/cpp/status/status.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/telem/mono_clock.h"
 #include "x/cpp/telem/telem.h"
 
 #include "arc/cpp/program/program.h"
@@ -150,9 +151,9 @@ public:
     }
 };
 
-/// @brief queues a status set stamped with the current time, and reports a failure
-/// through sets. Reports a set the outbox refuses from the send thread of the outbox.
-/// Never waits for the Core.
+/// @brief queues a status set stamped with time, and reports a failure through sets.
+/// Reports a set the outbox refuses from the send thread of the outbox. Never waits for
+/// the Core.
 /// @param refusal what to count when the outbox refuses the set. A set too large for
 /// the outbox always counts as dropped.
 /// @returns the key of the last resolved set of key_or_name, or "" when none has
@@ -163,6 +164,7 @@ std::pair<std::string, x::errors::Error> queue_set(
     const std::string &key_or_name,
     const std::string &message,
     const std::string &variant,
+    x::telem::Timestamp time,
     Refusal refusal = Refusal::Drop
 );
 
@@ -195,6 +197,7 @@ class SetStatus : public ::arc::runtime::node::Node {
     ::arc::runtime::state::Node state;
     std::shared_ptr<::driver::outbox::Outbox> outbox;
     std::shared_ptr<Sets> sets;
+    x::telem::NowFunc now;
     bool queued = false;
     /// @brief the elapsed time of the next try of a refused set.
     std::optional<x::telem::TimeSpan> retry_at;
@@ -203,9 +206,13 @@ public:
     SetStatus(
         ::arc::runtime::state::Node &&state,
         std::shared_ptr<::driver::outbox::Outbox> outbox,
-        std::shared_ptr<Sets> sets
+        std::shared_ptr<Sets> sets,
+        x::telem::NowFunc now
     ):
-        state(std::move(state)), outbox(std::move(outbox)), sets(std::move(sets)) {}
+        state(std::move(state)),
+        outbox(std::move(outbox)),
+        sets(std::move(sets)),
+        now(std::move(now)) {}
 
     x::errors::Error next(::arc::runtime::node::Context &ctx) override {
         // A refused set tries again only at its deadline. An early wake re-arms it.
@@ -226,6 +233,7 @@ public:
             this->state.string_input("key_or_name"),
             this->state.string_input("message"),
             this->state.string_input("variant"),
+            this->now(),
             refusal
         );
         *this->state.output(0) = x::telem::Series(resolved_key);
@@ -286,17 +294,21 @@ class Module : public ::arc::stl::Module, public ::arc::stl::strings::StateConsu
     std::shared_ptr<::driver::outbox::Outbox> outbox;
     std::shared_ptr<Sets> sets;
     std::shared_ptr<::arc::stl::strings::State> str_state;
+    x::telem::NowFunc now;
 
 public:
     /// @param keys the keys of resolved sets, shared by every task of the Driver.
     /// @param report called from the outbox thread too, until the module ends.
+    /// @param now the clock that stamps each set.
     Module(
         std::shared_ptr<::driver::outbox::Outbox> outbox,
         std::shared_ptr<Keys> keys,
-        Reporter report
+        Reporter report,
+        x::telem::NowFunc now = x::telem::Timestamp::now
     ):
         outbox(std::move(outbox)),
-        sets(std::make_shared<Sets>(std::move(keys), std::move(report))) {}
+        sets(std::make_shared<Sets>(std::move(keys), std::move(report))),
+        now(std::move(now)) {}
 
     Module(const Module &) = delete;
     Module &operator=(const Module &) = delete;
@@ -317,11 +329,12 @@ public:
         auto outbox = this->outbox;
         auto sets = this->sets;
         auto str_state = this->str_state;
+        auto now = this->now;
         linker
             .func_wrap(
                 "status",
                 "set",
-                [outbox, sets, str_state](
+                [outbox, sets, str_state, now](
                     uint32_t key_or_name_h,
                     uint32_t msg_h,
                     uint32_t variant_h
@@ -331,7 +344,8 @@ public:
                                                  sets,
                                                  str_state->get(key_or_name_h),
                                                  str_state->get(msg_h),
-                                                 str_state->get(variant_h)
+                                                 str_state->get(variant_h),
+                                                 now()
                     )
                                                  .first);
                 }
@@ -346,7 +360,12 @@ public:
             if (const auto err = validate_string(cfg.node.inputs, name); err)
                 return {nullptr, err};
         return {
-            std::make_unique<SetStatus>(std::move(cfg.state), this->outbox, this->sets),
+            std::make_unique<SetStatus>(
+                std::move(cfg.state),
+                this->outbox,
+                this->sets,
+                this->now
+            ),
             x::errors::NIL
         };
     }

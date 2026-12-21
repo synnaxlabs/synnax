@@ -29,6 +29,7 @@ const createMessage = (payload: icd.Message["payload"]): icd.Message => ({
   key: uuid.create(),
   name: "command",
   payload,
+  replies: [],
 });
 
 const createJSONMessage = (fields: icd.JSONField[]): icd.Message =>
@@ -374,6 +375,9 @@ describe("ICD.Write.configureChannels", () => {
       })
     ).key;
 
+  /** @returns the name of the channel at key. */
+  const nameOf = async (key: channel.Key) => (await client.channels.retrieve(key)).name;
+
   it("should give a field the channel of a removed field of its name at its address", async () => {
     const prefix = uniqueName("pump");
     const { x, write } = await createWrite(prefix, "PUT /a");
@@ -398,6 +402,9 @@ describe("ICD.Write.configureChannels", () => {
       const [binding] = write.message.bindings;
       if (binding.type !== "channel") throw new Error("expected a channel binding");
       expect(binding.channel).not.toBe(former);
+      expect(await nameOf(binding.channel)).toBe(
+        `${ICD.Write.commandName(prefix, x)}_2`,
+      );
       expect(record[`PUT /a#${x.key}`]).toBe(binding.channel);
     },
   );
@@ -414,6 +421,9 @@ describe("ICD.Write.configureChannels", () => {
     const [binding] = pump.write.message.bindings;
     if (binding.type !== "channel") throw new Error("expected a channel binding");
     expect(binding.channel).not.toBe(held);
+    expect(await nameOf(binding.channel)).toBe(
+      `${ICD.Write.commandName(prefix, pump.x)}_2`,
+    );
     expect(record).toEqual({
       [`T#${valve.x.key}`]: held,
       [`T#${pump.x.key}`]: binding.channel,
@@ -432,7 +442,7 @@ describe("ICD.Write.configureChannels", () => {
     ).rejects.toThrow();
     const [binding] = valve.write.message.bindings;
     if (binding.type !== "channel") throw new Error("expected a channel binding");
-    expect(binding.channel).not.toBe(0);
+    expect(await nameOf(binding.channel)).toBe(ICD.Write.commandName(prefix, valve.x));
     expect(record).toEqual({ [`T#${valve.x.key}`]: binding.channel });
     expect(pump.write.message.bindings).toEqual([onChannel(pump.x)]);
   });
@@ -448,6 +458,9 @@ describe("ICD.Write.configureChannels", () => {
     const [binding] = pump.write.message.bindings;
     if (binding.type !== "channel") throw new Error("expected a channel binding");
     expect(binding.channel).not.toBe(former);
+    expect(await nameOf(binding.channel)).toBe(
+      `${ICD.Write.commandName(prefix, pump.x)}_2`,
+    );
   });
 
   it.each([
@@ -466,6 +479,9 @@ describe("ICD.Write.configureChannels", () => {
       const [binding] = pump.write.message.bindings;
       if (binding.type !== "channel") throw new Error("expected a channel binding");
       expect(binding.channel).not.toBe(held);
+      expect(await nameOf(binding.channel)).toBe(
+        `${ICD.Write.commandName(prefix, pump.x)}_2`,
+      );
       expect(record).toEqual({
         [`T#${valve.x.key}`]: held,
         [`T#${pump.x.key}`]: binding.channel,

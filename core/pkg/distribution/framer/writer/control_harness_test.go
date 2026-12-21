@@ -100,7 +100,7 @@ func createClock(
 // DB closes when the spec or container that opens it ends.
 func mustOpenDBOnFS(ctx context.Context, fsys fs.FS, opts ...cesium.Option) *testDB {
 	GinkgoHelper()
-	return openTestDB(ctx, fsys, false, opts...)
+	return openTestDB(ctx, fsys, true, opts...)
 }
 
 // mustOpenLogDBOnFS opens a test DB on the pointer log layout, as mustOpenDBOnFS does.
@@ -294,6 +294,30 @@ func (db *testDB) OpenWriter(
 		streams: len(cfg.Channels) > 0 && cfg.Mode != writer.ModePersistOnly,
 		virtual: virtual == len(cfg.Channels),
 	}, nil
+}
+
+// openSession opens a writer named name in mode on keys from start at auths. The writer
+// syncs each commit and persists its auto-index each hour.
+func (db *testDB) openSession(
+	ctx context.Context,
+	name string,
+	mode writer.Mode,
+	keys []cesium.ChannelKey,
+	start telem.TimeStamp,
+	autoCommit bool,
+	auths ...xcontrol.Authority,
+) *writer.Writer {
+	GinkgoHelper()
+	return MustSucceed(db.svc.Open(ctx, writer.Config{
+		ControlSubject:           xcontrol.Subject{Key: name, Name: name},
+		Keys:                     channel.KeysFromUint32(keys),
+		Start:                    start,
+		Mode:                     mode,
+		Authorities:              auths,
+		EnableAutoCommit:         new(autoCommit),
+		AutoIndexPersistInterval: telem.Hour,
+		Sync:                     new(true),
+	}))
 }
 
 // mustOpenWriter opens a framer writer on the channels of cfg that closes when the

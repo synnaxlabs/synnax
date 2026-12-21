@@ -167,7 +167,7 @@ export const Messages = ({
   savable,
 }: MessagesProps): ReactElement => {
   const messages = Form.useFieldList(PICD.formPath.messages);
-  const { mode, get, batch, insert } = Form.useContext();
+  const { mode, get, set, batch, insert } = Form.useContext();
   const menuProps = Menu.useContextMenu();
   const { key: icdKey } = Panel.useTabResource();
   const uses = useUses(icdKey);
@@ -191,7 +191,12 @@ export const Messages = ({
       });
       if (confirmed !== true) return;
     }
-    onSelect(messages.remove(keys).slice(0, 1));
+    let next: string[] = [];
+    batch(() => {
+      ICD.removeReplies({ get, set }, keys);
+      next = messages.remove(keys);
+    });
+    onSelect(next.slice(0, 1));
   };
   const handleDuplicate = (keys: string[]) => {
     const current = savable().messages;

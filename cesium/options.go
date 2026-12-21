@@ -61,6 +61,9 @@ type options struct {
 	clock    xtime.Clock
 	random   rand.Source
 	executor func(f func())
+	// steps runs each step of the owners of the DB. It is nil without WithExecutor, so
+	// that each owner runs its steps on its own goroutine.
+	steps func(f func())
 	// clockKeys returns new clock keys. It is nil without WithClockKeys.
 	clockKeys func(ctx context.Context, n int) ([]ChannelKey, error)
 	// pointerLog opens the database on the pointer log layout.
@@ -80,6 +83,7 @@ func newOptions(dirname string, opts ...Option) (*options, error) {
 		dirname:         dirname,
 		chunkSize:       defaultChunkSize,
 		restartInterval: time.Second,
+		pointerLog:      true,
 	}
 	for _, opt := range opts {
 		opt(o)
@@ -115,6 +119,7 @@ func mergeAndValidateOptions(o *options) error {
 			binary.LittleEndian.Uint64(entropy[8:]),
 		)
 	}
+	o.steps = o.executor
 	if o.executor == nil {
 		o.executor = func(f func()) { go f() }
 	}
@@ -203,13 +208,13 @@ func WithRandom(src rand.Source) Option { return func(o *options) { o.random = s
 
 // WithExecutor sets the executor that runs each step of the owners of the DB and each
 // sync of its segment files. It must run every function it gets, and no function may
-// wait for another that it runs. This defaults to one goroutine per function.
+// wait for another that it runs. Without it, each owner runs its steps on its own
+// goroutine, and each other function runs on a new goroutine.
 func WithExecutor(exec func(f func())) Option {
 	return func(o *options) { o.executor = exec }
 }
 
-// WithPointerLog opens the DB on the pointer log layout, which commits writes through
-// one log and syncs them, in place of the old layout.
+// WithPointerLog does nothing. The DB always opens on the pointer log layout.
 func WithPointerLog() Option { return func(o *options) { o.pointerLog = true } }
 
 // WithIdentity sets the database identity that the caller holds, which
@@ -242,8 +247,7 @@ func WithClockKeys(
 // reads against the checksum that the write stored, and refuse a block that fails two
 // reads. The readers of the DB share a cache of up to 64 MiB of checked blocks, so a
 // point read in a cached block reads and checks nothing again. Without it, a data read
-// reads only the bytes it needs, checks nothing, and uses no cache. Open refuses it
-// without WithPointerLog.
+// reads only the bytes it needs, checks nothing, and uses no cache.
 func WithReadsChecked() Option { return func(o *options) { o.readsChecked = true } }
 
 // WithGCConfig sets the garbage collection configuration for the DB. See the GCConfig
@@ -266,9 +270,9 @@ func WithFileSizeCap(size telem.Size) Option {
 
 // WithErrorHandler sets the handler of the errors that no call returns, such as a
 // skipped channel directory, a failed removal, a storage fault of the pointer log that
-// the DB survives, or samples that a writer drops. Open, writers, and background
-// routines call it, so it must not block or call into the DB. Defaults to logging the
-// error.
+// the DB survives, or samples that a writer drops on the old layout. Open, writers, and
+// background routines call it, so it must not block or call into the DB. Defaults to
+// logging the error.
 func WithErrorHandler(h func(error)) Option {
 	return func(o *options) { o.errorHandler = h }
 }

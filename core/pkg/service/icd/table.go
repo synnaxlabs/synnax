@@ -180,7 +180,7 @@ func parseTable(rows [][]string) ([]Message, error) {
 	messages := make([]Message, 0, len(t.messages))
 	for _, m := range t.messages {
 		if m.id.set {
-			extended := m.id.value > MaxStandardCANID
+			extended := m.id.value > maxStandardCANID
 			if m.extended.set {
 				extended = m.extended.value
 			}

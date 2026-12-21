@@ -23,7 +23,8 @@ measured flow, and lenses fade what an operator does not need.
 Joints come first, because every existing schematic gets better with no stored change.
 Each stage that changes only Pluto ships before the stored change it leads to. Five
 stored changes are locked, all additive, and the sparkline adds one optional flag: a
-part with no new field draws as it does today, and no stored value converts. Three
+part with no new field draws as it does today, and no stored value converts. One later
+change does convert: three display variants become one `readout` (decision 14). Three
 decisions stay open (§9).
 
 ## 1 Motivation
@@ -204,7 +205,6 @@ Chromium and WebKit pin each look.
 
 ```
 group_box {
-  name   string
   wall?  { kind: sealed | shield | enclosure | scope,
            outline: symbol.Ref, dimensions: spatial.Dimensions }
 }
@@ -212,18 +212,19 @@ Paint = entry | contrast | node | color | theme { role }
 role  = ground | box | wall | quiet | line | rest | text | key
 ```
 
-A group with a wall is a container. Adding a wall fixes its size, and a part joins by a
-drop inside the outline and leaves by a drag out, setting `parent`. The nearest
-container wins when containers nest. The outline is a built-in box, can, or cabinet, or
-a custom symbol, so deleting that symbol is refused while a container uses it. The three
-outlines join the Core's built-in list. The Core checks an outline's name and turns an
-imported outline that it does not have into `missing`, as it does for a symbol node's
-`spec` (`core/pkg/service/schematic`, `binding.go` and `imex.go`). The wall kind sets
-the mark where a line crosses it: a port or feedthrough, a gland, or nothing. A scope
-draws no mark until lines carry a flow direction (§4.8), because its flag points along
-the flow; SY-7706 adds the flag after phases 33 and 34. Crossings are computed, as in
-§4.1. `theme { role }` paints by the guide's gray roles (Ground, Box, Wall, Quiet, Line,
-Rest, Text, Key), so a custom outline follows the theme. `box` stays a shape and gains
+A group with a wall is a container. Its name is the name that every node has (decision
+13). Adding a wall fixes its size, and a part joins by a drop inside the outline and
+leaves by a drag out, setting `parent`. The nearest container wins when containers nest.
+The outline is a built-in box, can, or cabinet, or a custom symbol, so deleting that
+symbol is refused while a container uses it. The three outlines join the Core's built-in
+list. The Core checks an outline's name and turns an imported outline that it does not
+have into `missing`, as it does for a symbol node's `spec`
+(`core/pkg/service/schematic`, `binding.go` and `imex.go`). The wall kind sets the mark
+where a line crosses it: a port or feedthrough, a gland, or nothing. A scope draws no
+mark until lines carry a flow direction (§4.8), because its flag points along the flow;
+SY-7706 adds the flag after phases 33 and 34. Crossings are computed, as in §4.1.
+`theme { role }` paints by the guide's gray roles (Ground, Box, Wall, Quiet, Line, Rest,
+Text, Key), so a custom outline follows the theme. `box` stays a shape and gains
 "Convert to container". Three examples (a dilution refrigerator, an engine stand, and a
 vehicle) ship as schematics a customer copies.
 
@@ -243,10 +244,10 @@ a valve they took in the middle of a sequence. The stored flags keep their jobs:
 `hidden` hides the square, `orientation` places it, `chip_hidden` turns off the click,
 `indicator_hidden` turns off the holder color, and with both of those set no square
 draws. A square with no click never blinks, since nothing could stop it; its holder
-color still fades to the new holder. The value element of RFC 0130 phase 12
-(`pluto/src/vis/value`) draws the state word. A controller's readout adds a setpoint
-cell and a mode cell behind 1 px dividers (guide chapter 05). They read their own
-channels, so phase 30 stores more bindings on `value`; §9 holds the shape.
+color still fades to the new holder. One readout shows a number, text, or the name of a
+state, as its own symbol or beside a valve (decision 14). A controller's readout adds a
+setpoint cell and a mode cell behind 1 px dividers (guide chapter 05). They read their
+own channels, so phase 30 stores more bindings on `readout`; §9 holds the shape.
 
 ### 4.8 Live lines
 
@@ -332,12 +333,13 @@ to 9, stage 4 is 10 to 13, stage 5 is 14 to 16, stage 6 is 17 to 25, stage 7 is 
 
 Stages 1 and 2 (phases 1 to 5) change only Pluto. Phases 8, 14, 15, 16, 26, 30, 33, 36,
 and 40 change stored shapes, each with optional fields or new variants, so no stored
-value converts. Each edits the current version file
-(`schemas/synnax/versions/schematic`, and `symbol` for phase 26), or mints the next
-version once the current one has shipped in a stable release, and regenerates the Oracle
-output in every language. Phases 38 and 39 wait on §9 and may change stored shapes too.
-Each phase that changes a look is shown live in the dev Console, in both themes, before
-code review, and adds its locked rule to `docs/agents/ux/symbols.md`.
+value converts. Decision 14 is the one change that converts stored nodes. Each edits the
+current version file (`schemas/synnax/versions/schematic`, and `symbol` for phase 26),
+or mints the next version once the current one has shipped in a stable release, and
+regenerates the Oracle output in every language. Phases 38 and 39 wait on §9 and may
+change stored shapes too. Each phase that changes a look is shown live in the dev
+Console, in both themes, before code review, and adds its locked rule to
+`docs/agents/ux/symbols.md`.
 
 | Phase | Scope                                                  | Touches                                                                                                                                                                                                                                                                                                                                         | Depends on     |
 | ----- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
@@ -370,7 +372,7 @@ code review, and adds its locked rule to `docs/agents/ux/symbols.md`.
 | 27    | Draw wall crossings where lines cross a container      | `pluto/src/schematic/node/groupBox`, `pluto/src/schematic/edge/common/lines`                                                                                                                                                                                                                                                                    | 1, 26          |
 | 28    | Ship the refrigerator, engine stand, and vehicle       | `console/src/feature/schematic`                                                                                                                                                                                                                                                                                                                 | 14, 18, 19, 27 |
 | 29    | Restyle the value box and set name type by kind        | `pluto/src/vis/value`, `pluto/src/schematic/node/general/value`, `pluto/src/schematic/node/common/label`                                                                                                                                                                                                                                        | -              |
-| 30    | Add setpoint and mode cells to readouts                | `schemas/synnax/schematic.oracle`, `schemas/synnax/versions/schematic`, `pluto/src/vis/value`, `pluto/src/schematic/node/general/value`, `console/src/feature/schematic`                                                                                                                                                                        | 29             |
+| 30    | Add setpoint and mode cells to readouts                | `schemas/synnax/schematic.oracle`, `schemas/synnax/versions/schematic`, `pluto/src/vis/value`, `pluto/src/schematic/node/general/readout`, `console/src/feature/schematic`                                                                                                                                                                      | 29             |
 | 31    | Show a readout beside valves and pumps                 | `schemas/synnax/schematic.oracle`, `schemas/synnax/versions/schematic`, `pluto/src/schematic/node/symbol`, `console/src/feature/schematic`                                                                                                                                                                                                      | 11, 29         |
 | 32    | Restyle problem indicators and the control square      | `pluto/src/schematic/node/common/indicator`, `pluto/src/schematic/node/common/control`, `pluto/src/telem/control`                                                                                                                                                                                                                               | 29             |
 | 33    | Store line states, glow, and staleness                 | `schemas/synnax/schematic.oracle`, `schemas/synnax/versions/schematic`, `pluto/src/schematic/edge`, `core/pkg/service/schematic`, `core/pkg/service/enumeration`, `console/src/feature/schematic`                                                                                                                                               | 1              |
@@ -379,8 +381,8 @@ code review, and adds its locked rule to `docs/agents/ux/symbols.md`.
 | 36    | Add vacuum and power lines and every line mark         | `schemas/synnax/schematic.oracle`, `schemas/synnax/versions/schematic`, `pluto/src/schematic/edge`, `core/pkg/service/schematic`                                                                                                                                                                                                                | 34             |
 | 37    | Add the lens picker and the fade                       | `pluto/src/schematic`, `console/src/feature/schematic`                                                                                                                                                                                                                                                                                          | 32, 34         |
 | 38    | Show valve command against position                    | `pluto/src/schematic/node/symbol`, `schemas/synnax/symbol.oracle`, `schemas/synnax/versions/symbol`                                                                                                                                                                                                                                             | 11             |
-| 39    | Add the limits chamber and the off-nominal lens        | `pluto/src/vis/value`, `pluto/src/schematic/node/general/value`, `schemas/synnax/schematic.oracle`, `schemas/synnax/versions/schematic`                                                                                                                                                                                                         | 29, 37         |
-| 40    | Add the sparkline to readouts                          | `pluto/src/vis/value`, `pluto/src/schematic/node/general/value`, `schemas/synnax/schematic.oracle`, `schemas/synnax/versions/schematic`                                                                                                                                                                                                         | 29             |
+| 39    | Add the limits chamber and the off-nominal lens        | `pluto/src/vis/value`, `pluto/src/schematic/node/general/readout`, `schemas/synnax/schematic.oracle`, `schemas/synnax/versions/schematic`                                                                                                                                                                                                       | 29, 37         |
+| 40    | Add the sparkline to readouts                          | `pluto/src/vis/value`, `pluto/src/schematic/node/general/readout`, `schemas/synnax/schematic.oracle`, `schemas/synnax/versions/schematic`                                                                                                                                                                                                       | 29             |
 | 41    | Show send feedback on inputs                           | `pluto/src/schematic/node/general`                                                                                                                                                                                                                                                                                                              | -              |
 
 ## 8 Resolved decisions
@@ -423,9 +425,10 @@ code review, and adds its locked rule to `docs/agents/ux/symbols.md`.
     picked. Filled and empty show the state. Lost data draws at rest, and a stale,
     unknown, or deleted badge shows it, at the middle of a line. Line gray replaced the
     user's color and gave gray two meanings, at rest and lost. A part that never takes
-    the user's color, such as a lamp, may rest in gray, and the ISO set keeps its own
-    rule, a gray fill while on. A badge on each line of a lost channel adds marks to a
-    busy schematic, and that trade is real.
+    the user's color, such as a lamp, may rest in gray. The ISO set follows the same
+    rule (locked 2026-12-20): its gray fill while on came from drawings in plain ink,
+    and it clashed once the outline took the user's color. A badge on each line of a
+    lost channel adds marks to a busy schematic, and that trade is real.
 11. **One channel drives a line's flow** (locked 2026-12-17). Its data type alone says
     whether it is a state or a rate, so the form asks for one channel and no kind. Two
     bindings, `active` and `rate`, let a state gate a measured rate on one line. They
@@ -439,6 +442,20 @@ code review, and adds its locked rule to `docs/agents/ux/symbols.md`.
     jumps when a person adds a line. A box at the bottom port of an angle, three way, or
     four way valve covers the start of the pipe there until a person moves it, and that
     trade is real. An on/off pump shows no word, because its motion shows its state.
+13. **Each node and line has one name** (locked 2026-12-17). The layers panel called a
+    symbol by its label, a group by its own `name`, and a line by its two ends, so a
+    part with a hidden or shared label had no name of its own. `name` now sits beside
+    the config on every node and line, and the label draws it. `label.text` replaces the
+    name on the canvas, and `label.hidden` hides the label. A separate name and label,
+    with no link, would make a person type most names twice.
+14. **One readout shows any channel** (locked 2026-12-20). A value, a text display, and
+    a state indicator drew three boxes for one job, and a valve's readout drew a fourth
+    way, so a person had to know the kind of a channel before they picked a symbol. One
+    `readout` takes any channel and an optional enumeration, and a valve draws with the
+    same part. The channel's type picks a number, text, or a name. Stored nodes of the
+    three variants convert in the v13 to v14 step of the schematic table. A number that
+    matches no entry now shows as the number with the unknown badge, where a state
+    indicator showed "Unknown", and that trade is real.
 
 ## 9 Open questions
 
@@ -450,6 +467,6 @@ code review, and adds its locked rule to `docs/agents/ux/symbols.md`.
   the conversion needs real examples and the limit record design. Open until stage 10.
   Phase 39 waits on it.
 - **The stored shape of the controller cells**: The setpoint and mode cells of §4.7 read
-  their own channels. The recommended shape is two optional channel bindings on `value`,
-  with the mode cell naming its values through an enumeration. The shape is reviewed
-  with stage 8, before phase 30 builds.
+  their own channels. The recommended shape is two optional channel bindings on
+  `readout`, with the mode cell naming its values through an enumeration. The shape is
+  reviewed with stage 8, before phase 30 builds.

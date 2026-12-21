@@ -573,7 +573,13 @@ type Message struct {
 	Payload *Payload `protobuf:"bytes,3,opt,name=payload,proto3" json:"payload,omitempty"`
 	// cycle_time is the send cycle that the protocol states for the message. When absent
 	// the protocol states none.
-	CycleTime     *int64 `protobuf:"varint,4,opt,name=cycle_time,json=cycleTime,proto3,oneof" json:"cycle_time,omitempty"`
+	CycleTime *int64 `protobuf:"varint,4,opt,name=cycle_time,json=cycleTime,proto3,oneof" json:"cycle_time,omitempty"`
+	// replies are the keys of the messages of the ICD that answer the message when a task
+	// sends it as a request. Empty when no message answers it.
+	Replies []string `protobuf:"bytes,5,rep,name=replies,proto3" json:"replies,omitempty"`
+	// reply_time is the longest time that the device takes to answer the message. When
+	// absent a task waits 100 ms.
+	ReplyTime     *int64 `protobuf:"varint,6,opt,name=reply_time,json=replyTime,proto3,oneof" json:"reply_time,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -632,6 +638,20 @@ func (x *Message) GetPayload() *Payload {
 func (x *Message) GetCycleTime() int64 {
 	if x != nil && x.CycleTime != nil {
 		return *x.CycleTime
+	}
+	return 0
+}
+
+func (x *Message) GetReplies() []string {
+	if x != nil {
+		return x.Replies
+	}
+	return nil
+}
+
+func (x *Message) GetReplyTime() int64 {
+	if x != nil && x.ReplyTime != nil {
+		return *x.ReplyTime
 	}
 	return 0
 }
@@ -4466,14 +4486,18 @@ const file_core_pkg_service_icd_pb_icd_proto_rawDesc = "" +
 	"\x04_minB\x06\n" +
 	"\x04_max\")\n" +
 	"\rJSONBaseMatch\x12\x18\n" +
-	"\apointer\x18\x01 \x01(\tR\apointer\"\x95\x01\n" +
+	"\apointer\x18\x01 \x01(\tR\apointer\"\xe2\x01\n" +
 	"\aMessage\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x121\n" +
 	"\apayload\x18\x03 \x01(\v2\x17.service.icd.pb.PayloadR\apayload\x12\"\n" +
 	"\n" +
-	"cycle_time\x18\x04 \x01(\x03H\x00R\tcycleTime\x88\x01\x01B\r\n" +
-	"\v_cycle_time\"\x85\x01\n" +
+	"cycle_time\x18\x04 \x01(\x03H\x00R\tcycleTime\x88\x01\x01\x12\x18\n" +
+	"\areplies\x18\x05 \x03(\tR\areplies\x12\"\n" +
+	"\n" +
+	"reply_time\x18\x06 \x01(\x03H\x01R\treplyTime\x88\x01\x01B\r\n" +
+	"\v_cycle_timeB\r\n" +
+	"\v_reply_time\"\x85\x01\n" +
 	"\bChecksum\x12?\n" +
 	"\talgorithm\x18\x01 \x01(\x0e2!.service.icd.pb.ChecksumAlgorithmR\talgorithm\x128\n" +
 	"\n" +

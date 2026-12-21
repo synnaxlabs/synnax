@@ -666,11 +666,19 @@ void Manager::stop_workers() {
             // worker keeps using this Manager, which must outlive it.
             LOG(WARNING) << "worker thread did not finish in time, detaching";
             w.thread.detach();
-            this->detached = true;
+            std::lock_guard lock(this->detached_mu);
+            this->detached.push_back(w.done);
         }
     }
     this->workers.clear();
     if (this->monitor_thread.joinable()) this->monitor_thread.join();
+}
+
+bool Manager::detached_worker_running() const {
+    std::lock_guard lock(this->detached_mu);
+    return std::ranges::any_of(this->detached, [](const auto &done) {
+        return !done->load();
+    });
 }
 
 void Manager::worker_loop() {

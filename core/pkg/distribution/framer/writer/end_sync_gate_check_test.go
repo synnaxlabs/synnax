@@ -11,6 +11,7 @@ package writer_test
 
 import (
 	"context"
+	"fmt"
 	"path"
 	"slices"
 	"strings"
@@ -212,16 +213,8 @@ func openEndGateWriter(
 	keys ...cesium.ChannelKey,
 ) *writer.Writer {
 	GinkgoHelper()
-	return MustSucceed(db.svc.Open(ctx, writer.Config{
-		ControlSubject:           control.Subject{Key: name, Name: name},
-		Keys:                     channel.KeysFromUint32(keys),
-		Start:                    telem.TimeStamp(second) * telem.SecondTS,
-		Mode:                     mode,
-		Authorities:              []control.Authority{authority},
-		EnableAutoCommit:         new(autoCommit),
-		AutoIndexPersistInterval: telem.Hour,
-		Sync:                     new(true),
-	}))
+	start := telem.TimeStamp(second) * telem.SecondTS
+	return db.openSession(ctx, name, mode, keys, start, autoCommit, authority)
 }
 
 // openEndGate opens the two sessions of a stretch from first on, that of data in mode,
@@ -258,9 +251,12 @@ func openEndGate(
 		[]telem.Series{stamps, values},
 	))).To(BeFalse())
 	Expect(leader.Close()).To(Succeed())
-	// The first commit after a refused write reports the refusal.
+	// The first commit after a refused write reports the refusal and commits nothing.
+	// The next commit stores the first batch.
 	_, authorized := MustSucceed2(g.data.Commit())
 	Expect(authorized).To(BeFalse())
+	_, authorized = MustSucceed2(g.data.Commit())
+	Expect(authorized).To(BeTrue())
 	return g
 }
 
@@ -287,24 +283,56 @@ func endGateReads(
 	return out
 }
 
-// endGateReports holds the reports of a DB on samples that it dropped.
+// endGateReports holds the reports of a DB on samples that it dropped, each as the
+// counts that endGateDrops returns.
 type endGateReports struct {
 	mu      sync.Mutex
-	reports []string
+	reports []map[cesium.ChannelKey]int
 }
 
 // option returns the option of a DB that reports to r.
 func (r *endGateReports) option() cesium.Option {
 	return cesium.WithErrorHandler(func(err error) {
+		if !errors.Is(err, cesium.ErrSamplesDropped) {
+			return
+		}
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		if strings.Contains(err.Error(), "of the samples that a commit asked") {
-			r.reports = append(r.reports, err.Error())
-		}
+		r.reports = append(r.reports, endGateDrops(err))
 	})
 }
 
-func (r *endGateReports) all() []string {
+// endGateDrops returns the count of dropped samples of each channel that err names. A
+// member that names no channel or count, or a channel twice, counts -1. It returns nil
+// for an error that drops no samples.
+func endGateDrops(err error) map[cesium.ChannelKey]int {
+	if !errors.Is(err, cesium.ErrSamplesDropped) {
+		return nil
+	}
+	members := errors.UnwrapMulti(err)
+	if members == nil {
+		members = []error{err}
+	}
+	counts := make(map[cesium.ChannelKey]int, len(members))
+	for _, member := range members {
+		var chErr cesium.ChannelError
+		n := -1
+		if errors.As(member, &chErr) {
+			if _, scanErr := fmt.Sscanf(
+				chErr.Err.Error(), "count %d:", &n,
+			); scanErr != nil {
+				n = -1
+			}
+		}
+		if _, twice := counts[chErr.Key]; twice {
+			n = -1
+		}
+		counts[chErr.Key] = n
+	}
+	return counts
+}
+
+func (r *endGateReports) all() []map[cesium.ChannelKey]int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return slices.Clone(r.reports)
@@ -316,8 +344,10 @@ var errEndGateFault = errors.New("the disk refused the sync")
 // syncHold holds the first sync of a segment of its FS once armed, until free. The sync
 // then fails with fault when it is not nil.
 type syncHold struct {
-	armed         atomic.Bool
-	fault         error
+	armed atomic.Bool
+	fault error
+	// dir, when set, limits the hold to the segments in dir.
+	dir           string
 	held, release chan struct{}
 	free          func()
 }
@@ -343,7 +373,8 @@ func (f syncHoldFS) Sub(name string) (xfs.FS, error) {
 
 func (f syncHoldFS) Open(name string, flag int) (xfs.File, error) {
 	file, err := f.FS.Open(name, flag)
-	if err != nil || path.Ext(name) != ".seg" {
+	if err != nil || path.Ext(name) != ".seg" ||
+		(f.hold.dir != "" && path.Dir(name) != f.hold.dir) {
 		return file, err
 	}
 	return syncHoldFile{File: file, hold: f.hold}, nil
@@ -398,6 +429,7 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 				if err := db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{idx, data},
+					nil,
 					start.SpanRange(telem.Second),
 				); err != nil {
 					return err
@@ -561,16 +593,16 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 		Expect(g.data.Commit()).Error().To(MatchError(errEndGateFault))
 		Expect(g.data.Close()).To(MatchError(errEndGateFault))
 	}
-	// expectDrops expects that the session of data goes on, and that reports holds one
-	// report of dropped samples.
+	// expectDrops expects that the session of data goes on, and that its close gives
+	// the count of dropped samples, which the DB does not report again.
 	expectDrops := func(g *endGate, reports *endGateReports, dropped int) {
 		GinkgoHelper()
 		_, authorized := MustSucceed2(g.data.Commit())
 		Expect(authorized).To(BeTrue())
-		Expect(g.data.Close()).To(Succeed())
-		Expect(reports.all()).To(ConsistOf(
-			ContainSubstring("dropped %d of the samples", dropped),
+		Expect(endGateDrops(g.data.Close())).To(Equal(
+			map[cesium.ChannelKey]int{cesium.ChannelKey(g.key): dropped},
 		))
+		Expect(reports.all()).To(BeEmpty())
 	}
 	// expectStored expects that db and an image of fs read want from both channels.
 	expectStored := func(
@@ -878,10 +910,10 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 				ctx, fs, hold, xtime.Real, mode, false, true, reports.option(),
 			)
 			hold.free()
-			Expect(finish(g, call)).To(Succeed())
-			Expect(reports.all()).To(ConsistOf(
-				ContainSubstring("dropped %d of the samples", 2*endGateBatch),
+			Expect(endGateDrops(finish(g, call))).To(Equal(
+				map[cesium.ChannelKey]int{cesium.ChannelKey(g.key): 2 * endGateBatch},
 			))
+			Expect(reports.all()).To(BeEmpty())
 			if commits {
 				Expect(endGateWithin("the commit of the clock", func() error {
 					_, authorized, err := g.clock.Commit()
@@ -981,6 +1013,7 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 						cesium.ChannelKey(g.idx),
 						cesium.ChannelKey(g.key),
 					},
+					nil,
 					telem.TimeRange{
 						Start: endGateOld * telem.SecondTS,
 						End:   (endGateOld + endGateBatch) * telem.SecondTS,

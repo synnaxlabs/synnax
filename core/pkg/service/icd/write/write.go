@@ -107,7 +107,7 @@ func check(
 	enumerations map[enumeration.Key]enumeration.Enumeration,
 	keep func(err error) bool,
 ) error {
-	path := slices.Concat(w.Path, []string{"message"})
+	path := w.Path
 	pass := func(at []string, err error) error {
 		err = validate.PathError{Err: err, Path: slices.Concat(path, at)}
 		if keep != nil && keep(err) {
@@ -125,7 +125,11 @@ func check(
 	if !ok {
 		return pass([]string{"message"}, noMessage(ic, w.Name))
 	}
-	if err := bindsChannels(w.Message, msg); err != nil {
+	if w.Request {
+		if err := refuseChannels(w.Message, msg, pass); err != nil {
+			return err
+		}
+	} else if err := bindsChannels(w.Message, msg); err != nil {
 		if err = pass([]string{"message"}, err); err != nil {
 			return err
 		}
@@ -137,6 +141,9 @@ func check(
 	report := func(field icd.FieldKey, err error) error {
 		if field == (icd.FieldKey{}) {
 			return pass([]string{"message"}, err)
+		}
+		if w.Request && errors.Is(err, codec.ErrUnfilled) {
+			err = unvalued(msg, field)
 		}
 		return pass(bindingPath(w.Message, field), err)
 	}
@@ -192,6 +199,48 @@ func bindsChannels(wm icd.WriteMessage, msg icd.Message) error {
 		return nil
 	}
 	return unsent(msg)
+}
+
+// unvalued returns the validation error of a request of msg that leaves the field with
+// key with no value and no default.
+func unvalued(msg icd.Message, key icd.FieldKey) error {
+	name := key.String()
+	for _, f := range fieldsOf(msg.Payload) {
+		if f.key == key {
+			name = f.name
+			break
+		}
+	}
+	return validate.Errorf(
+		"message %s: field %s needs a value or a default",
+		msg.Name,
+		name,
+	)
+}
+
+// refuseChannels passes to report, at the binding, a validation error for each channel
+// binding of wm, a request of msg, which a read task sends with no command channels.
+func refuseChannels(wm icd.WriteMessage, msg icd.Message, report report) error {
+	names := lo.SliceToMap(fieldsOf(msg.Payload), func(f field) (icd.FieldKey, string) {
+		return f.key, f.name
+	})
+	for j, b := range wm.Bindings {
+		if b.Type() != icd.ChannelWriteBindingType {
+			continue
+		}
+		name, ok := names[b.Base().Field]
+		if !ok {
+			name = b.Base().Field.String()
+		}
+		err := report([]string{"bindings", strconv.Itoa(j)}, validate.Errorf(
+			"field %s of a request takes a value, not a channel",
+			name,
+		))
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // bindingPath returns the path, under its message, of the binding of the field with key

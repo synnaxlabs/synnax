@@ -193,54 +193,83 @@ await task.start();
 
 <Divider.Divider x />
 
-## Send a start request
+## Send requests
 
-Some devices send nothing until they receive one command, such as a start or subscribe
-command, and send again only after they receive it on each new connection. Give the
-entry of such a device a start request:
+Some devices send a message only after they receive a request, such as a query, or send
+nothing until they receive one command each time the connection opens, such as a
+subscribe command. A request is a message of the ICD that the task sends to the device.
+Give the entry of such a device its requests in the **Requests** section of the entry:
 
-1. Select the entry.
-2. In **Start request**, enter the command. For an entry of text or JSON messages, enter
-   text, such as `START`, with escapes such as `\r\n` for a carriage return and a new
-   line. For an entry of binary messages, enter pairs of hex digits, such as `01 03`.
-
-The task sends the start request of each entry once each time the connection opens, and
-each time the task starts, before it sends any query. The task puts the start request in
-the framing of the ICD before it sends it, so a delimited framing adds the delimiter.
-The task does not wait for a reply. A reply that is not data, such as an acknowledgment,
-is read like any other message, so give each message a match rule that the reply does
-not meet. To stop sending the start request, clear **Start request**.
-
-The start request must fit the framing, as a [query](#poll-a-device) must.
-
-In Python, set `start_request=b"SUB temps"` on the entry. In TypeScript, set
-`startRequest: new TextEncoder().encode("SUB temps")`.
-
-<Divider.Divider x />
-
-## Poll a device
-
-Some devices send a message only after they receive a request. Give the entry of such a
-device a query:
+- **Start request** -> the task sends it once each time the connection opens, and each
+  time the task starts, before any other request. It does not wait for a reply.
+- **Request** -> the task sends it at its rate, such as 2 Hz. The default is 1 Hz.
 
 1. Select the entry.
-2. In **Query**, enter the bytes of the request as pairs of hex digits, such as `50` for
-   the text `P`.
-3. In **Rate**, enter how many times a second the task sends the query. The default is 1
-   Hz.
+2. In **Add request** or **Start request**, select a message of the ICD, or type the
+   bytes to send. For an entry of text messages, type text with escapes such as `\r\n`
+   for a carriage return and a new line. For an entry of binary messages, type pairs of
+   hex digits, such as `01 03`. For an entry of JSON messages, type a document, such as
+   `{"op":"read"}`.
+3. For a request, enter how many times a second the task sends it next to **Hz**.
 
-The task puts the query in the framing of the ICD before it sends it, so a delimited
-framing adds the delimiter. After each query, the task waits up to 100 ms for the reply
-before it sends the next query. Entries on one connection take turns. To stop the poll,
-clear **Query**.
+Typed bytes make a message in the ICD that sends those bytes, named **Request** or
+**Start request**. To change the bytes, type over them. To remove a request, clear its
+bytes, or click <Icon.Close /> next to it. When a message that you select has a field
+with no default, give the field a value under the request.
 
-The query must fit the framing. With a **Delimited** framing, the query does not hold
-the delimiter, which the task adds. With a **Fixed length** framing, the query has
-exactly **Length** bytes. With a **Sync and length** framing, the query starts with room
-for the header, which the task fills in, and has no checksum, which the task adds.
+The task puts each request in the framing of the ICD before it sends it, so a delimited
+framing adds the delimiter. Requests of all entries on one connection take turns.
 
-In Python, set `poll=sy.bus.Poll(query=b"P", rate=2 * sy.Rate.HZ)` on the entry. In
-TypeScript, set `poll: { query: new TextEncoder().encode("P"), rate: 2 }`.
+A request must fit the framing. With a **Delimited** framing, the request does not hold
+the delimiter, which the task adds. With a **Fixed length** framing, the request has
+exactly **Length** bytes. With a **Sync and length** framing, the request starts with
+room for the header, which the task fills in, and has no checksum, which the task adds.
+
+### Replies
+
+**Replies** under a request names the messages that answer it. When the entry reads one
+message, a request that you type names that message. After the task sends a request, it
+waits until it reads one of the replies, or until the reply time of the request ends,
+before it sends the next request. With no reply time, the task waits 100 ms. A request
+with no replies waits its full reply time.
+
+The replies and the reply time belong to the message in the ICD, so a change applies to
+each task that sends the message. Set the **Reply time** of a message in the
+[ICD editor](/reference/hardware/icds), next to its **Cycle time**.
+
+Two messages with no prefix, identifier, or match rule look the same to the task. The
+task can read both only when each one is the reply of a request and no request names
+both. The task then reads a message that no rule claims as the reply of the request that
+waits. Otherwise, the task does not start.
+
+A reply that is not data, such as an acknowledgment of a start request, is read like any
+other message, so give each message a match rule that the reply does not meet.
+
+In Python, create the request message in the ICD, then name it in the entry:
+
+```python
+query = sy.icd.Message(
+    name="query",
+    payload=sy.icd.TextPayload(prefix="READ?"),
+    replies=[reading.key],
+)
+# Add query to the messages of the ICD, then:
+sy.bus.ReadEntry(
+    icd=ic.key,
+    messages=[...],
+    requests=[
+        sy.bus.Request(
+            message=sy.icd.WriteMessage(message=query.key), rate=2 * sy.Rate.HZ
+        )
+    ],
+)
+```
+
+In TypeScript, set `requests: [{ message: { message: query.key }, rate: 2 }]` on the
+entry. Name a start request the same way:
+`start_request=sy.icd.WriteMessage(message=start.key)` in Python, or
+`startRequest: { message: start.key }` in TypeScript, where `start` is a message of the
+ICD.
 
 <Divider.Divider x />
 
@@ -254,14 +283,13 @@ TypeScript, set `poll: { query: new TextEncoder().encode("P"), rate: 2 }`.
 
 An entry has these settings:
 
-| Field           | Default | Notes                                                                                             |
-| --------------- | ------- | ------------------------------------------------------------------------------------------------- |
-| `icd`           |         | The ICD that holds the messages. **Message format** in the Console.                               |
-| `messages`      | `[]`    | The messages that the entry reads, and the channel of each field.                                 |
-| `start_request` | `""`    | The command that the task sends each time the connection opens. Empty when the device needs none. |
-| `poll.query`    |         | The request that the task sends. Empty when the device sends on its own.                          |
-| `poll.rate`     | `1`     | How often the task sends the query, in Hz.                                                        |
-| `disabled`      | `false` | The task does not read a disabled entry.                                                          |
+| Field           | Default | Notes                                                                                              |
+| --------------- | ------- | -------------------------------------------------------------------------------------------------- |
+| `icd`           |         | The ICD that holds the messages. **Message format** in the Console.                                |
+| `messages`      | `[]`    | The messages that the entry reads, and the channel of each field.                                  |
+| `start_request` |         | The message that the task sends each time the connection opens. Absent when the device needs none. |
+| `requests`      | `[]`    | The messages that the task sends, each with the values of its open fields and its `rate` in Hz.    |
+| `disabled`      | `false` | The task does not read a disabled entry.                                                           |
 
 <Divider.Divider x />
 
@@ -341,21 +369,62 @@ that is not the fixed length.
 </Problem.Cause>
 <Problem.Fix>
 
-Change the start request so that it [fits the framing](#poll-a-device).
+Change the start request so that it [fits the framing](#send-requests).
 
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"the framing of ICD <name> cannot hold the poll query of the entry that reads message \"<message>\": <reason>"}>
+<Problem.Item message={"the framing of ICD <name> cannot hold the request of the entry that reads message \"<message>\": <reason>"}>
 <Problem.Cause>
 
-The query of an entry does not fit the framing of its ICD, such as a query that is not
+A request of an entry does not fit the framing of its ICD, such as a request that is not
 the fixed length.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Change the query so that it [fits the framing](#poll-a-device).
+Change the bytes of the request so that they [fit the framing](#send-requests).
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "messages <a> and <b> both have no <rule>, and no request names <a> as its reply",
+    "replies <a> and <b> of message <name> both have no <rule>, so the task cannot tell them apart",
+  ]}
+>
+<Problem.Cause>
+
+The task reads two messages that have no prefix, identifier, or match rule, so it cannot
+tell them apart. It tells them apart only by the request that waits for a
+[reply](#replies). The task does not start.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Give one of the messages a prefix, an identifier, or a match rule. Or make each one the
+reply of its own request.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "message <name>: field <field> needs a value or a default",
+    "field <field> of a request takes a value, not a channel",
+  ]}
+>
+<Problem.Cause>
+
+A field of a request message has no default, and the request gives it no value. Or the
+request binds the field to a channel: a read task sends a request with fixed values
+only.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Give the field a value under the request, or give the field a default in the ICD.
 
 </Problem.Fix>
 </Problem.Item>

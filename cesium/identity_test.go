@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
-	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -203,6 +202,7 @@ var _ = Describe("Database identity", func() {
 				disk := root()
 				var stored []uint64
 				store := func(id uint64) error {
+					GinkgoHelper()
 					Expect(disk.Exists(head)).To(BeFalse())
 					stored = append(stored, id)
 					return nil
@@ -250,12 +250,6 @@ var _ = Describe("Database identity", func() {
 				closeDB()
 			},
 		)
-	})
-
-	It("Should report no identity on the old layout", func(ctx SpecContext) {
-		db := openDBOnFS(ctx, xfs.NewMem())
-		Expect(db.Identity()).To(Equal(cesium.Identity{}))
-		Expect(db.Close(ctx)).To(Succeed())
 	})
 
 	It("Should report each old file that the conversion left unread, with the time "+
@@ -345,34 +339,6 @@ var _ = Describe("Database identity", func() {
 		}
 	})
 
-	It("Should not report the directory of a deleted channel that the conversion "+
-		"skipped", func(ctx SpecContext) {
-		disk := WrapFaultyFS(xfs.NewMem(), WithFailRemove())
-		errs := make(chan error, 1)
-		db := openDBOnFS(
-			ctx,
-			disk,
-			cesium.WithErrorHandler(func(err error) { errs <- err }),
-		)
-		for _, key := range []cesium.ChannelKey{1, 2} {
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: key, IsIndex: true, DataType: telem.TimestampT,
-			})).To(Succeed())
-			writeSamples(ctx, db, 1, key)
-		}
-		Expect(db.Delete([]cesium.ChannelKey{1})).To(Succeed())
-		Expect(db.Close(ctx)).To(Succeed())
-		Expect(errs).To(Receive(beMarked(cesium.ErrRemoveFailed)))
-		disk.SetOptions()
-		// A stop can cut a removal short with part of the directory gone.
-		Expect(disk.Remove("1/meta.json")).To(Succeed())
-		Expect(disk.Exists("1/1.domain")).To(BeTrue())
-		db, closeDB := openConverted(ctx, disk)
-		Expect(db.Identity().Converted).To(BeTrue())
-		Expect(db.Identity().Unread).To(BeEmpty())
-		closeDB()
-	})
-
 	It("Should convert the old layout again after an undo, with the samples that the "+
 		"old layout wrote since and none that the pointer log wrote", func(
 		ctx SpecContext,
@@ -395,10 +361,29 @@ var _ = Describe("Database identity", func() {
 				To(BeTrue(), file)
 		}
 
-		old := openDBOnFS(ctx, disk)
-		writeSamples(ctx, old, 20, 1, 2)
-		held := bytesOf(ctx, old, keysOf(root))
-		Expect(old.Close(ctx)).To(Succeed())
+		// v0.62 appends a commit of the stamps 20, 21, and 22 seconds and the values 1,
+		// 2, and 3 to the data file of each key.
+		appended := map[cesium.ChannelKey]telem.Series{
+			1: telem.NewSeriesSecondsTSV(20, 21, 22),
+			2: telem.NewSeriesV(1.0, 2.0, 3.0),
+		}
+		undone := MustSucceed(oldlayout.Read(disk))
+		for _, k := range undone {
+			data := appended[k.Channel.Key].Data
+			n := k.Pointers[0].File
+			k.Pointers = append(k.Pointers, oldlayout.Pointer{
+				TimeRange: (20 * telem.SecondTS).Range(22*telem.SecondTS + 1),
+				File:      n,
+				Offset:    uint32(len(k.Files[n])),
+				Size:      uint32(len(data)),
+			})
+			k.Files[n] = append(k.Files[n], data...)
+			Expect(oldlayout.Write(disk, k)).To(Succeed())
+		}
+		held := map[cesium.ChannelKey][]byte{
+			1: telem.NewSeriesSecondsTSV(1, 2, 3, 20, 21, 22).Data,
+			2: telem.NewSeriesV(1.0, 2.0, 3.0, 1.0, 2.0, 3.0).Data,
+		}
 
 		db, closeDB = openConverted(ctx, disk)
 		id := db.Identity()
@@ -414,14 +399,10 @@ var _ = Describe("Database identity", func() {
 			"same identity",
 		func(ctx SpecContext) {
 			disk := xfs.NewMem()
-			// Small files give each key several old files, and so a converted head
-			// whose sealed segment records the first switch moves to a part.
-			old := openDBOnFS(ctx, disk, cesium.WithFileSizeCap(48*telem.Byte))
-			Expect(old.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
-			for i := range telem.TimeStamp(10) {
-				writeSamples(ctx, old, 1+3*i, metaIndexCh.Key, metaDataCh.Key)
-			}
-			Expect(old.Close(ctx)).To(Succeed())
+			// The files of 48 bytes give each key several old files, and so a
+			// converted head whose sealed segment records the first switch moves to a
+			// part.
+			Expect(oldlayout.Write(disk, oldRootOf("one-writer")...)).To(Succeed())
 			db := openDBOnFS(ctx, disk, cesium.WithPointerLog(), cesium.WithPartSize(1))
 			stop := StartRun(db.Run)
 			Eventually(func() []string { return layoutFiles(disk) }).

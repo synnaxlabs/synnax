@@ -41,12 +41,18 @@ var _ = Describe("Apply", func() {
 			b.MultiplexValues = []int32{}
 		})
 	}
+	// message returns a CAN message in the form a JSON round trip leaves it.
+	message := func(name string, id uint32, fields ...icd.BinaryField) icd.Message {
+		m := canMessage(name, id, fields...)
+		m.Replies = []icd.MessageKey{}
+		return m
+	}
 	BeforeEach(func(ctx SpecContext) {
 		editDB = openDB()
 		editSvc, _ = openService(ctx, editDB, imex.NewService())
 		bus = icd.ICD{Name: "Bus", Messages: []icd.Message{
-			canMessage("Engine", 0x100, field("rpm", 0), field("temp", 8)),
-			canMessage("Brakes", 0x101, field("pressure", 0)),
+			message("Engine", 0x100, field("rpm", 0), field("temp", 8)),
+			message("Brakes", 0x101, field("pressure", 0)),
 		}}
 		Expect(editDB.WithTx(ctx, func(tx gorp.Tx) error {
 			return editSvc.NewWriter(tx).Create(ctx, &bus)
@@ -117,7 +123,7 @@ var _ = Describe("Apply", func() {
 	})
 
 	It("Should insert a message after another", func(ctx SpecContext) {
-		doors := canMessage("Doors", 0x102, field("open", 0))
+		doors := message("Doors", 0x102, field("open", 0))
 		doors.Key = uuid.New()
 		after := bus.Messages[0].Key.String()
 		Expect(dispatch(ctx, icd.NewInsertAction(icd.InsertPayload{

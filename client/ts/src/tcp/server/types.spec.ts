@@ -28,7 +28,7 @@ describe("serverZ", () => {
   });
 
   it("should keep the keys of the reads and writes as they are", () => {
-    const reads = { "a#m": { index: 3, channels: { "/y": 4 } } };
+    const reads = { "a#m": { channels: { "/y": 4 } } };
     const writes = { "t#f": { channel: 9 } };
     expect(tcp.server.serverZ.parse({ ...SERVER, reads, writes })).toMatchObject({
       reads,

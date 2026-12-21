@@ -2633,6 +2633,7 @@ var _ = Describe("ProgramState", func() {
 		// build wires consumer c with a var-bound "tag" (variable node v) and a
 		// literal "plain".
 		build := func() *node.ProgramState {
+			GinkgoHelper()
 			v := ir.Node{Key: "v", Type: "variable", Outputs: types.Params{
 				{Name: ir.DefaultOutputParam, Type: types.String()},
 			}}
@@ -2666,6 +2667,7 @@ var _ = Describe("ProgramState", func() {
 		// build wires consumer c with a var-bound "gain" (variable node v) and a
 		// literal "offset".
 		build := func() *node.ProgramState {
+			GinkgoHelper()
 			v := ir.Node{Key: "v", Type: "variable", Outputs: types.Params{
 				{Name: ir.DefaultOutputParam, Type: types.U8()},
 			}}
@@ -2698,6 +2700,7 @@ var _ = Describe("ProgramState", func() {
 			}
 			// build binds "span" of c to variable v, in the units from and to.
 			build := func(elem types.Type, from, to *types.Unit, initial any) *node.ProgramState {
+				GinkgoHelper()
 				elem.Unit = from
 				ref := types.VarRef(elem, "v")
 				ref.Unit = to

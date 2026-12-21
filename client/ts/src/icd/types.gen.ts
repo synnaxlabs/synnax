@@ -910,10 +910,10 @@ const readMessageZSchema = z.object({
   /** message is the key of the ICD message to read. */
   message: messageKeyZ,
   /**
-   * index is the key of the field whose channel indexes the others. Absent when the
+   * time is the key of the field that gives the time of the message. Absent when the
    * task stamps samples on arrival, or with the timestamp of the Kafka record.
    */
-  index: zod.nullToUndefined(fieldKeyZ),
+  time: zod.nullToUndefined(fieldKeyZ),
   /** bindings are the fields the task reads. A field with no binding is not read. */
   bindings: readBindingZ.array().default(() => []),
 });
@@ -1367,6 +1367,16 @@ const messageZSchema = z.object({
    * the protocol states none.
    */
   cycleTime: telem.timeSpanZ.optional(),
+  /**
+   * replies are the keys of the messages of the ICD that answer the message when a task
+   * sends it as a request. Empty when no message answers it.
+   */
+  replies: messageKeyZ.array().default(() => []),
+  /**
+   * replyTime is the longest time that the device takes to answer the message. When
+   * absent a task waits 100 ms.
+   */
+  replyTime: telem.timeSpanZ.optional(),
 });
 type MessageZSchema = typeof messageZSchema;
 export interface MessageZ extends MessageZSchema {}

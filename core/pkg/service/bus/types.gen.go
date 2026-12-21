@@ -11,28 +11,13 @@
 
 package bus
 
-import (
-	"github.com/synnaxlabs/synnax/pkg/service/bus/versions"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
-)
+import "github.com/synnaxlabs/synnax/pkg/service/bus/versions"
 
-// Poll is a query that a read task sends at a fixed rate.
-type Poll = versions.Poll
-
-// BaseReadEntry holds the fields that the read entries of every transport share.
-type BaseReadEntry = versions.BaseReadEntry
+// Request is an ICD message that a read task sends to a device at a fixed rate.
+type Request = versions.Request
 
 // ReadEntry reads the messages of one device on a serial port or a socket.
 type ReadEntry = versions.ReadEntry
 
 // WriteTarget sends one message to one device on a serial port or a socket.
 type WriteTarget = versions.WriteTarget
-
-// ReadChannels holds the channels that a deploy made for one message.
-type ReadChannels struct {
-	// Index is the index channel of the message's fields.
-	Index channel.Key `json:"index" msgpack:"index"`
-	// Channels maps the pointer of each JSON field, and the key of each other field, to
-	// the channel that holds it.
-	Channels map[string]channel.Key `json:"channels" msgpack:"channels"`
-}

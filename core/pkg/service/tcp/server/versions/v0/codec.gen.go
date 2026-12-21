@@ -20,7 +20,6 @@ import (
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (rc ReadChannels) EncodeOrc(w *orc.Writer) error {
-	w.Uint32(uint32(rc.Index))
 	w.Bool(rc.Channels != nil)
 	if rc.Channels != nil {
 		w.Uint32(uint32(len(rc.Channels)))
@@ -34,13 +33,6 @@ func (rc ReadChannels) EncodeOrc(w *orc.Writer) error {
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (rc *ReadChannels) DecodeOrc(r *orc.Reader) error {
-	{
-		rawV, err := r.Uint32()
-		if err != nil {
-			return err
-		}
-		rc.Index = channel.Key(rawV)
-	}
 	{
 		present, err := r.Bool()
 		if err != nil {

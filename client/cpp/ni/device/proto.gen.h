@@ -672,7 +672,6 @@ Where::from_proto(const ::service::ni_device::pb::Where &pb) {
 inline std::pair<::service::ni_device::pb::AnalogInputPorts, x::errors::Error>
 AnalogInputPorts::to_proto() const {
     ::service::ni_device::pb::AnalogInputPorts pb;
-    if (this->index.has_value()) pb.set_index(*this->index);
     if (this->temperature.has_value()) pb.set_temperature(*this->temperature);
     for (const auto &[k, v]: this->channels)
         (*pb.mutable_channels())[k] = v;
@@ -682,7 +681,6 @@ AnalogInputPorts::to_proto() const {
 inline std::pair<AnalogInputPorts, x::errors::Error>
 AnalogInputPorts::from_proto(const ::service::ni_device::pb::AnalogInputPorts &pb) {
     AnalogInputPorts cpp;
-    if (pb.has_index()) cpp.index = pb.index();
     if (pb.has_temperature()) cpp.temperature = pb.temperature();
     for (const auto &[k, v]: pb.channels()) {
         auto [key, key_err] = x::pb::narrow<std::uint16_t>(k);
@@ -695,7 +693,6 @@ AnalogInputPorts::from_proto(const ::service::ni_device::pb::AnalogInputPorts &p
 inline std::pair<::service::ni_device::pb::AnalogOutputChannels, x::errors::Error>
 AnalogOutputChannels::to_proto() const {
     ::service::ni_device::pb::AnalogOutputChannels pb;
-    if (this->state_index.has_value()) pb.set_state_index(*this->state_index);
     if (this->command.has_value()) pb.set_command(*this->command);
     if (this->state.has_value()) pb.set_state(*this->state);
     return {pb, x::errors::NIL};
@@ -706,7 +703,6 @@ AnalogOutputChannels::from_proto(
     const ::service::ni_device::pb::AnalogOutputChannels &pb
 ) {
     AnalogOutputChannels cpp;
-    if (pb.has_state_index()) cpp.state_index = pb.state_index();
     if (pb.has_command()) cpp.command = pb.command();
     if (pb.has_state()) cpp.state = pb.state();
     return {cpp, x::errors::NIL};
@@ -715,7 +711,6 @@ AnalogOutputChannels::from_proto(
 inline std::pair<::service::ni_device::pb::CounterInputChannels, x::errors::Error>
 CounterInputChannels::to_proto() const {
     ::service::ni_device::pb::CounterInputChannels pb;
-    if (this->index.has_value()) pb.set_index(*this->index);
     if (this->channel.has_value()) pb.set_channel(*this->channel);
     return {pb, x::errors::NIL};
 }
@@ -725,7 +720,6 @@ CounterInputChannels::from_proto(
     const ::service::ni_device::pb::CounterInputChannels &pb
 ) {
     CounterInputChannels cpp;
-    if (pb.has_index()) cpp.index = pb.index();
     if (pb.has_channel()) cpp.channel = pb.channel();
     return {cpp, x::errors::NIL};
 }
@@ -733,7 +727,6 @@ CounterInputChannels::from_proto(
 inline std::pair<::service::ni_device::pb::DigitalInputChannels, x::errors::Error>
 DigitalInputChannels::to_proto() const {
     ::service::ni_device::pb::DigitalInputChannels pb;
-    if (this->index.has_value()) pb.set_index(*this->index);
     for (const auto &[k, v]: this->lines)
         (*pb.mutable_lines())[k] = v;
     return {pb, x::errors::NIL};
@@ -744,7 +737,6 @@ DigitalInputChannels::from_proto(
     const ::service::ni_device::pb::DigitalInputChannels &pb
 ) {
     DigitalInputChannels cpp;
-    if (pb.has_index()) cpp.index = pb.index();
     for (const auto &[k, v]: pb.lines()) {
         auto [key, key_err] = x::pb::narrow<std::uint8_t>(k);
         if (key_err) return {{}, key_err};
@@ -756,7 +748,6 @@ DigitalInputChannels::from_proto(
 inline std::pair<::service::ni_device::pb::DigitalOutputChannels, x::errors::Error>
 DigitalOutputChannels::to_proto() const {
     ::service::ni_device::pb::DigitalOutputChannels pb;
-    if (this->state_index.has_value()) pb.set_state_index(*this->state_index);
     for (const auto &[k, v]: this->lines) {
         auto [pb_v, err] = v.to_proto();
         if (err) return {{}, err};
@@ -770,7 +761,6 @@ DigitalOutputChannels::from_proto(
     const ::service::ni_device::pb::DigitalOutputChannels &pb
 ) {
     DigitalOutputChannels cpp;
-    if (pb.has_state_index()) cpp.state_index = pb.state_index();
     for (const auto &[k, v]: pb.lines()) {
         auto [key, key_err] = x::pb::narrow<std::uint8_t>(k);
         if (key_err) return {{}, key_err};

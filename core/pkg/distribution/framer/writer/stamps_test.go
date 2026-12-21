@@ -49,20 +49,15 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		autoCommit bool,
 	) *writer.Writer {
 		GinkgoHelper()
-		chs := make(channel.Keys, len(keys))
-		for i, k := range keys {
-			chs[i] = channel.Key(k)
-		}
-		return MustSucceed(db.svc.Open(ctx, writer.Config{
-			ControlSubject:           control.Subject{Key: name, Name: name},
-			Keys:                     chs,
-			Start:                    start,
-			Mode:                     mode,
-			Authorities:              []control.Authority{control.AuthorityAbsolute},
-			EnableAutoCommit:         new(autoCommit),
-			AutoIndexPersistInterval: telem.Hour,
-			Sync:                     new(true),
-		}))
+		return db.openSession(
+			ctx,
+			name,
+			mode,
+			keys,
+			start,
+			autoCommit,
+			control.AuthorityAbsolute,
+		)
 	}
 	// open opens a session of name that persists and streams.
 	open := func(
@@ -447,20 +442,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			autoCommit bool,
 		) *writer.Writer {
 			GinkgoHelper()
-			chs := make(channel.Keys, len(keys))
-			for i, k := range keys {
-				chs[i] = channel.Key(k)
-			}
-			return MustSucceed(db.svc.Open(ctx, writer.Config{
-				ControlSubject:           control.Subject{Key: name, Name: name},
-				Keys:                     chs,
-				Start:                    start,
-				Mode:                     mode,
-				Authorities:              []control.Authority{auth},
-				EnableAutoCommit:         new(autoCommit),
-				AutoIndexPersistInterval: telem.Hour,
-				Sync:                     new(true),
-			}))
+			return db.openSession(ctx, name, mode, keys, start, autoCommit, auth)
 		}
 		openClock := func(ctx context.Context, auth control.Authority) *writer.Writer {
 			GinkgoHelper()
@@ -730,10 +712,10 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(d.Write(values(1, 2, 3))).To(BeTrue())
 			Expect(d.Write(stamped([]telem.TimeStamp{20}, 4))).To(BeTrue())
 			free := (14 * telem.SecondTS).Range(15 * telem.SecondTS)
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, free)).
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, free)).
 				To(MatchError(ContainSubstring("held by another writer")))
 			Eventually(commit(d)).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, free)).
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, free)).
 				To(Succeed())
 			Expect(d.Close()).To(Succeed())
 			Expect(clock.Close()).To(Succeed())

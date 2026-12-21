@@ -638,13 +638,14 @@ class ReadMessage(BaseModel):
 
     Attributes:
         message: Is the key of the ICD message to read.
-        index: Is the key of the field whose channel indexes the others. Absent when the
-            task stamps samples on arrival, or with the timestamp of the Kafka record.
+        time: Is the key of the field that gives the time of the message. Absent when
+            the task stamps samples on arrival, or with the timestamp of the Kafka
+            record.
         bindings: Are the fields the task reads. A field with no binding is not read.
     """
 
     message: MessageKey
-    index: FieldKey | None = None
+    time: FieldKey | None = None
     bindings: list[ReadBinding] = Field(default_factory=list)
 
 
@@ -868,12 +869,20 @@ class Message(BaseModel):
         payload: Is the layout of the message's payload.
         cycle_time: Is the send cycle that the protocol states for the message. When
             absent the protocol states none.
+        replies: Are the keys of the messages of the ICD that answer the message when a
+            task sends it as a request. Empty when no message answers it.
+        reply_time: Is the longest time that the device takes to answer the message.
+            When absent a task waits 100 ms.
     """
 
     key: MessageKey = Field(default_factory=uuid4)
     name: str = Field(min_length=1)
     payload: Payload
     cycle_time: telem.TimeSpan | None = Field(
+        default=None, ge=-9223372036854775808, le=9223372036854775807
+    )
+    replies: list[MessageKey] = Field(default_factory=list)
+    reply_time: telem.TimeSpan | None = Field(
         default=None, ge=-9223372036854775808, le=9223372036854775807
     )
 

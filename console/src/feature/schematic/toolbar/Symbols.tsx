@@ -61,16 +61,17 @@ ChangeContext.displayName = "Symbols.ChangeContext";
 
 const createSymbolParams = (
   ref: schematic.symbol.Ref,
-  label: string,
+  name?: string,
 ): Schematic.AddNodeProps<"symbol"> => ({
   key: id.create(),
+  name,
   config: {
     variant: "symbol",
     spec: ref,
     label:
       ref.type === "builtin" && Schematic.Node.labelInside(ref.name)
-        ? { label, orientation: "center" }
-        : { label },
+        ? { orientation: "center" }
+        : undefined,
   },
 });
 
@@ -78,15 +79,15 @@ const createSymbolParams = (
 interface StaticItem {
   key: string;
   name: string;
-  label: string;
+  /** More words that a search finds the symbol by. */
+  searchTerms?: string;
 }
 
 const createStaticItem = (key: string): StaticItem => {
   const name = Schematic.Node.builtinName(key);
-  const label = Schematic.Node.builtinLabel(key);
-  if (name != null && label != null) return { key, name, label };
+  if (name != null) return { key, name };
   const spec = Schematic.Node.resolveSpec(key);
-  return { key, name: spec.name, label: spec.label ?? spec.name };
+  return { key, name: spec.name, searchTerms: spec.searchTerms };
 };
 
 const itemsOf = (groups: Schematic.Node.Group[]): StaticItem[] =>
@@ -153,7 +154,7 @@ const StaticListItem = (props: List.ItemProps<string>): ReactElement | null => {
   }
   const createParams = (): Schematic.AddNodeProps<"symbol"> | Schematic.AddNodeProps =>
     builtin != null
-      ? createSymbolParams(ref, item.label)
+      ? createSymbolParams(ref)
       : { key: id.create(), config: { variant } };
   const handleAddNode = () => {
     addNode(createParams());

@@ -23,7 +23,7 @@ import { Stored } from "@/platform/icd/stored";
 import { Task } from "@/platform/task";
 
 /** @returns the key under which a device stores the channels of a message. */
-const storedKeyOf = ({ source, read }: BoundMessage<bus.BaseReadEntry>): string =>
+const storedKeyOf = ({ source, read }: BoundMessage<bus.ReadEntry>): string =>
   Stored.key(source.key, source.messages[read].message);
 
 /**
@@ -35,8 +35,8 @@ const storedKeyOf = ({ source, read }: BoundMessage<bus.BaseReadEntry>): string 
 export const planEntries = (
   planner: Task.Planner,
   device: string,
-  entries: bus.BaseReadEntry[],
-  bound: BoundMessage<bus.BaseReadEntry>[],
+  entries: bus.ReadEntry[],
+  bound: BoundMessage<bus.ReadEntry>[],
   stored: Task.StoredChannels["read"],
 ): MessagePlan[] =>
   planMessages(
@@ -57,7 +57,7 @@ export const planEntries = (
  */
 export const configureEntries = async (
   client: Synnax,
-  entries: bus.BaseReadEntry[],
+  entries: bus.ReadEntry[],
   dev: { name: string },
   stored: Task.StoredChannels["read"],
 ): Promise<void> => {
@@ -66,7 +66,7 @@ export const configureEntries = async (
     client,
     enabled.map(({ icd }) => icd),
   );
-  const position = (entry: bus.BaseReadEntry): number => entries.indexOf(entry) + 1;
+  const position = (entry: bus.ReadEntry): number => entries.indexOf(entry) + 1;
   // Every message is checked before any channel is created.
   const bound = enabled.flatMap((entry) =>
     entry.messages.map((_, read) =>

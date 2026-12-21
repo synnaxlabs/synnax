@@ -1,0 +1,128 @@
+{
+  "description": "An HTTP v4 read task of v0.62.1 whose endpoint has two time fields on two index channels, after the migration to a time field: sent writes its index channel and is the time field, and received writes the other index channel.",
+  "config": {
+    "auto_start": false,
+    "data_saving_disabled": false,
+    "endpoints": [
+      {
+        "body": "",
+        "disabled": false,
+        "headers": [],
+        "icd": "00000000-0000-0000-0000-000000000001",
+        "key": "status",
+        "messages": [
+          {
+            "bindings": [
+              {
+                "channel": 1,
+                "field": "00000000-0000-0000-0000-000000000002"
+              },
+              {
+                "channel": 2,
+                "field": "00000000-0000-0000-0000-000000000003"
+              },
+              {
+                "channel": 3,
+                "field": "00000000-0000-0000-0000-000000000004"
+              },
+              {
+                "channel": 4,
+                "field": "00000000-0000-0000-0000-000000000005"
+              }
+            ],
+            "message": "00000000-0000-0000-0000-000000000006",
+            "time": "00000000-0000-0000-0000-000000000002"
+          }
+        ],
+        "method": "GET",
+        "path": "/api/status",
+        "query_params": []
+      }
+    ],
+    "key": "00000000-0000-0000-0000-000000000007",
+    "nan_fill_enabled": false,
+    "rate": 1
+  },
+  "icds": [
+    {
+      "key": "00000000-0000-0000-0000-000000000001",
+      "name": "Plant status",
+      "messages": [
+        {
+          "key": "00000000-0000-0000-0000-000000000006",
+          "name": "GET /api/status",
+          "payload": {
+            "format": "json",
+            "fields": [
+              {
+                "type": "timestamp",
+                "key": "00000000-0000-0000-0000-000000000002",
+                "name": "sent",
+                "scale": 1,
+                "offset": 0,
+                "units": "",
+                "pointer": "/sent",
+                "time_format": "unix_sec"
+              },
+              {
+                "type": "float",
+                "key": "00000000-0000-0000-0000-000000000003",
+                "name": "pressure",
+                "scale": 1,
+                "offset": 0,
+                "units": "",
+                "pointer": "/pressure"
+              },
+              {
+                "type": "timestamp",
+                "key": "00000000-0000-0000-0000-000000000004",
+                "name": "received",
+                "scale": 1,
+                "offset": 0,
+                "units": "",
+                "pointer": "/received",
+                "time_format": "iso8601"
+              },
+              {
+                "type": "float",
+                "key": "00000000-0000-0000-0000-000000000005",
+                "name": "temperature",
+                "scale": 1,
+                "offset": 0,
+                "units": "",
+                "pointer": "/temperature"
+              }
+            ]
+          },
+          "replies": null
+        }
+      ]
+    }
+  ],
+  "channels": [
+    {
+      "key": 1,
+      "name": "sent_time",
+      "data_type": "timestamp",
+      "is_index": true
+    },
+    {
+      "key": 2,
+      "name": "pressure",
+      "data_type": "float64",
+      "index": 1
+    },
+    {
+      "key": 3,
+      "name": "received_time",
+      "data_type": "timestamp",
+      "is_index": true
+    },
+    {
+      "key": 4,
+      "name": "temperature",
+      "data_type": "float64",
+      "index": 3
+    }
+  ]
+}

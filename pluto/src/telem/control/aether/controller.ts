@@ -243,11 +243,16 @@ export class Controller
           description: "No symbols control any channels.",
         });
 
+      // Each command arrives alone, so each channel has times of its own. The Core
+      // refuses a kind of time on a writer with no stored data channel.
+      const timeGroups = (await client.channels.retrieve(needsControlOf))
+        .filter((c) => !c.virtual && !c.isIndex)
+        .map((c) => [c.key]);
       this.writer = await this.openWriter(client, {
         channels: needsControlOf,
         controlSubject: { key: this.key, name: this.state.name },
         authorities: this.state.authority,
-        autoIndex: true,
+        ...(timeGroups.length > 0 && { timeGroups, arrivalTimed: true }),
       });
       // disabled can turn on while the writer opens. afterUpdate cannot catch that,
       // because the status is not acquired yet.

@@ -58,6 +58,18 @@ message WriterConfig {
   int64 auto_index_persist_interval = 7;
   bool err_on_unauthorized = 8;
   bool auto_index = 9;
+  // arrival_timed makes the Core stamp each frame on arrival. A frame that holds time
+  // fails.
+  bool arrival_timed = 10;
+  // time_of is the channel whose stored stamps the channels of the writer take.
+  uint32 time_of = 11;
+  // time_groups splits the channels of the writer into groups that each take one time.
+  repeated TimeGroup time_groups = 12;
+}
+
+// TimeGroup is a group of channels that take one time.
+message TimeGroup {
+  repeated uint32 keys = 1;
 }
 
 message WriterRequest {
@@ -76,6 +88,11 @@ message WriterResponse {
   // since the last reported commit was refused. Each refusal is reported once. A Core
   // without this field sends no value, which reads as authorized.
   bool unauthorized = 6;
+  // clocks holds, in the reply to the open command only, each distinct index of the
+  // writer's stored channels that the writer may write, in no set order. For a writer
+  // with time_groups, clocks holds the clock of each group instead, in the order of the
+  // groups. Groups that share an index share a clock.
+  repeated uint32 clocks = 7;
 }
 
 message StreamerRequest {

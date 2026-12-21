@@ -28,7 +28,7 @@ import (
 
 // Write is a write of one ICD message, at a path of a task config.
 type Write struct {
-	// Path is the path of the write in its config.
+	// Path is the path of the write message in its config, such as targets.0.message.
 	Path []string
 	// Name names the write in an error, such as target plant/x, or is empty for a write
 	// with no name.
@@ -40,6 +40,10 @@ type Write struct {
 	// Framed is true when the task frames the message on a byte stream with the framing
 	// of the ICD, so an edit to the framing changes the hash.
 	Framed bool
+	// Request is true when a read task sends the message as a request, which has no
+	// command channels. A request takes no channel binding, and a request with no
+	// bindings sends the defaults of its fields.
+	Request bool
 }
 
 // Resolver checks and hashes writes against the ICDs and the channels that they name.
@@ -119,13 +123,13 @@ func (r Resolver) NewChecker(
 // enumerations holds the enumerations that a write has yet to create, as in NewChecker.
 // It skips a write whose ICD does not exist, which the reference check of the write
 // reports. It also saves a write with no bindings of a message that its ICD holds as a
-// draft, while a user builds the message, and CheckBound reports it. It passes the
-// error of a draft to keep but goes on past it, so a later save can keep that break. It
-// checks each write fully, and returns the first validation error that keep, when not
-// nil, does not go on past. Each error is at the path of the value that the user
-// changes to fix it: the binding of a field, the key of a field under the bindings when
-// no binding names it, or the message key for an error of the ICD alone. The error of a
-// message that its ICD lacks names the write.
+// draft, while a user builds the message, and CheckBound reports it. A request is never
+// a draft. It passes the error of a draft to keep but goes on past it, so a later save
+// can keep that break. It checks each write fully, and returns the first validation
+// error that keep, when not nil, does not go on past. Each error is at the path of the
+// value that the user changes to fix it: the binding of a field, the key of a field
+// under the bindings when no binding names it, or the message key for an error of the
+// ICD alone. The error of a message that its ICD lacks names the write.
 func (r Resolver) Check(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -147,12 +151,12 @@ func (r Resolver) Check(
 		if !ok {
 			continue
 		}
-		if unfilled(ic, w.Message) {
+		if !w.Request && unfilled(ic, w.Message) {
 			if keep != nil {
 				msg, _ := ic.Message(w.Message.Message)
 				keep(validate.PathError{
 					Err:  unsent(msg),
-					Path: slices.Concat(w.Path, []string{"message", "message"}),
+					Path: slices.Concat(w.Path, []string{"message"}),
 				})
 			}
 			continue
@@ -167,14 +171,14 @@ func (r Resolver) Check(
 // CheckBound returns a validation error at the path of the message of the first of
 // writes that Check skips: a write with no bindings, which a task cannot start with. It
 // reads each ICD through snap, and skips a write of an ICD or a message that does not
-// exist, which Check reports.
+// exist, which Check reports, and a request.
 func (r Resolver) CheckBound(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	writes []Write,
 ) error {
 	keys := lo.FilterMap(writes, func(w Write, _ int) (icd.Key, bool) {
-		return w.ICD, len(w.Message.Bindings) == 0
+		return w.ICD, !w.Request && len(w.Message.Bindings) == 0
 	})
 	if len(keys) == 0 {
 		return nil
@@ -188,14 +192,11 @@ func (r Resolver) CheckBound(
 	}
 	for _, w := range writes {
 		ic, ok := icds[w.ICD]
-		if !ok || !unfilled(ic, w.Message) {
+		if w.Request || !ok || !unfilled(ic, w.Message) {
 			continue
 		}
 		msg, _ := ic.Message(w.Message.Message)
-		return validate.PathedError(
-			unsent(msg),
-			slices.Concat(w.Path, []string{"message"})...,
-		)
+		return validate.PathedError(unsent(msg), w.Path...)
 	}
 	return nil
 }
@@ -239,9 +240,10 @@ func unfilled(ic icd.ICD, wm icd.WriteMessage) bool {
 }
 
 // Hash writes to h the payload of each ICD message that writes send, retrieved through
-// snap, so an edit to the format of one changes the hash. A write of a message that its
-// ICD lacks writes only that the message is absent. Hash returns query.ErrNotFound when
-// an ICD of writes does not exist.
+// snap, and the replies and the reply time of each request, so an edit to the format of
+// one changes the hash. A write of a message that its ICD lacks writes only that the
+// message is absent. Hash returns query.ErrNotFound when an ICD of writes does not
+// exist.
 func (r Resolver) Hash(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -271,6 +273,9 @@ func (r Resolver) Hash(
 		err = icd.HashMessage(h, icds[w.ICD], w.Message.Message, enumerations)
 		if err != nil {
 			return err
+		}
+		if w.Request {
+			icd.HashReplies(h, icds[w.ICD], w.Message.Message)
 		}
 	}
 	return nil

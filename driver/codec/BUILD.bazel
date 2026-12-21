@@ -16,6 +16,7 @@ cc_library(
     srcs = [
         "binary.cpp",
         "bits.cpp",
+        "fallback.cpp",
         "field.cpp",
         "json.cpp",
         "match.cpp",
@@ -27,6 +28,7 @@ cc_library(
         "binding.h",
         "bits.h",
         "errors.h",
+        "fallback.h",
         "field.h",
         "json.h",
         "mux.h",

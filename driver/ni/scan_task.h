@@ -59,6 +59,9 @@ class Scanner final : public common::Scanner {
     /// @brief keys of devices whose last hardware read failed or was incomplete, so the
     /// warning logs once per run of failures.
     std::unordered_set<std::string> unread_keys;
+    /// @brief keys of devices whose last alias read was empty, so the warning logs once
+    /// until the alias reads again.
+    std::unordered_set<std::string> unaliased_keys;
 
     /// @brief parses the device located at the specified resource handle.
     /// @returns the parsed device and x::errors::NIL error if successful.

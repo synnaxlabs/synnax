@@ -184,7 +184,7 @@ func createUsedChannels(b *testing.B, db *gorp.DB, layer *service.Layer) channel
 	for i := range 30 {
 		sch := schematic.Schematic{Name: fmt.Sprintf("bench_%d", i), Project: &proj.Key}
 		for j := range 10 {
-			var value schematic.ValueNodeConfig
+			var value schematic.ReadoutNodeConfig
 			value.SetDefaults()
 			value.Channel = keys[(i*10+j)%len(keys)]
 			sch.Nodes = append(sch.Nodes, schematic.Node{

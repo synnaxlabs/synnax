@@ -21,8 +21,6 @@ cc_library(
         "//client/cpp/can/bus",
         "//client/cpp/task",
         "//x/cpp/json",
-        "//x/cpp/telem",
-        "//x/cpp/uuid",
     ],
 )
 

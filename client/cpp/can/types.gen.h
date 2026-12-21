@@ -11,34 +11,29 @@
 
 #pragma once
 
-#include <cstdint>
 #include <optional>
-#include <string>
-#include <variant>
 #include <vector>
 
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/rate.h"
 
 namespace synnax::can {
 
-struct BaseRequest;
+struct ReadConfig;
 struct WriteConfig;
 struct ScanConfig;
-struct ReadEntry;
-struct ReadConfig;
 
-/// @brief BaseRequest holds the fields that every request shares.
-struct BaseRequest {
-    /// @brief key uniquely identifies the request within its entry.
-    std::string key;
-    /// @brief rate is how often the task sends the request, in Hertz.
-    ::x::telem::Rate rate = ::x::telem::Rate(1);
+/// @brief ReadConfig configures a CAN read task, which reads the frames of a CAN bus as
+/// ICD messages and writes their fields to channels.
+struct ReadConfig : public ::synnax::task::PersistConfig {
+    /// @brief device is the key of the CAN bus to read from, if any.
+    std::optional<::synnax::can::bus::Key> device;
+    /// @brief entries contains the devices on the bus and the messages each one sends.
+    std::vector<::synnax::bus::ReadEntry> entries;
 
-    static BaseRequest parse(x::json::Parser parser);
+    static ReadConfig parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -58,61 +53,6 @@ struct WriteConfig : public ::synnax::task::StartConfig {
 struct ScanConfig : public ::synnax::task::KeyedConfig {
 
     static ScanConfig parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief FrameRequest is a request of one frame.
-struct FrameRequest : public BaseRequest {
-    std::string type = "frame";
-    /// @brief id is the CAN identifier of the frame.
-    std::uint32_t id = 0;
-    /// @brief extended is true when the identifier is a 29-bit extended identifier.
-    bool extended = false;
-    /// @brief fd is true when the request is sent as a CAN FD frame.
-    bool fd = false;
-    /// @brief bitrate_switched is true when a CAN FD frame switches to the data
-    /// bitrate.
-    bool bitrate_switched = false;
-    /// @brief data is the data of the frame. The task sends these bytes and no more, so
-    /// a device that expects 8 bytes needs all 8.
-    std::vector<std::uint8_t> data;
-
-    static FrameRequest parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief Request is a request that a CAN read task sends at a fixed rate, and that the
-/// device of its entry answers.
-using Request = std::variant<FrameRequest>;
-
-Request parse_request(x::json::Parser parser);
-[[nodiscard]] x::json::json to_json(const Request &value);
-
-/// @brief returns the fields every variant of the union shares.
-[[nodiscard]] inline const BaseRequest &base(const Request &value) {
-    return std::visit([](const auto &v) -> const BaseRequest & { return v; }, value);
-}
-
-/// @brief ReadEntry reads the messages of one device on a CAN bus.
-struct ReadEntry : public ::synnax::bus::BaseReadEntry {
-    /// @brief requests are the requests that ask the device to send. The task sends one
-    /// at a time, and waits for a message of the entry, or for 100 ms, before it sends
-    /// the next. Empty when the device sends on its own.
-    std::vector<Request> requests = {};
-
-    static ReadEntry parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief ReadConfig configures a CAN read task, which reads the frames of a CAN bus as
-/// ICD messages and writes their fields to channels.
-struct ReadConfig : public ::synnax::task::PersistConfig {
-    /// @brief device is the key of the CAN bus to read from, if any.
-    std::optional<::synnax::can::bus::Key> device;
-    /// @brief entries contains the devices on the bus and the messages each one sends.
-    std::vector<ReadEntry> entries;
-
-    static ReadConfig parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 }

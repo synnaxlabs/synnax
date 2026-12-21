@@ -11,9 +11,13 @@
 #include <cstddef>
 #include <map>
 #include <memory>
+#include <optional>
+#include <set>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "client/cpp/bus/types.gen.h"
@@ -32,6 +36,7 @@
 #include "driver/common/read_task.h"
 #include "driver/errors/errors.h"
 #include "driver/icd/reader.h"
+#include "driver/icd/writer.h"
 #include "driver/transport/transport.h"
 
 namespace driver::bus {
@@ -95,20 +100,49 @@ std::string reads_of(const synnax::icd::ICD &ic, const synnax::bus::ReadEntry &e
     return (count == 1 ? "message " : "messages ") + names;
 }
 
-/// @returns the frame kind of the first message of ic that entry reads, or of a text
-/// message when it reads none.
-transport::FrameKind
-kind_of(const synnax::icd::ICD &ic, const synnax::bus::ReadEntry &entry) {
-    const auto fallback = keeps_text(ic.framing) ? transport::FrameKind::TEXT
-                                                 : transport::FrameKind::BINARY;
-    if (entry.messages.empty()) return fallback;
-    const auto msg = std::ranges::find(
-        ic.messages,
-        entry.messages.front().message,
-        &synnax::icd::Message::key
+/// @returns true when p has no identifier, prefix, or match rule, so a decoder takes
+/// its message for a payload that no other message claims.
+bool unclaimed(const synnax::icd::Payload &p) {
+    return std::visit(
+        []<typename P>(const P &v) {
+            if constexpr (std::is_same_v<P, synnax::icd::BinaryPayload>)
+                return !v.identifier.has_value();
+            else if constexpr (std::is_same_v<P, synnax::icd::TextPayload>)
+                return v.prefix.empty();
+            else
+                return !v.match.has_value();
+        },
+        p
     );
-    if (msg == ic.messages.end()) return fallback;
-    return frame_kind(ic, *msg);
+}
+
+/// @returns the name of the rule that tells the messages of p apart.
+std::string rule_of(const synnax::icd::Payload &p) {
+    if (std::holds_alternative<synnax::icd::TextPayload>(p)) return "prefix";
+    if (std::holds_alternative<synnax::icd::JSONPayload>(p)) return "match rule";
+    return "identifier";
+}
+
+/// @brief Read is a message that the reader of a receiver reads.
+struct Read {
+    synnax::icd::Key icd;
+    synnax::icd::MessageKey message;
+    /// @brief position is the position of the message in the reader.
+    std::size_t position = 0;
+    /// @brief name names the message, and its ICD when the receiver reads several.
+    std::string name;
+    /// @brief rule names the rule that tells the message apart from the others.
+    std::string rule;
+    /// @brief unclaimed is true when the message has no identifier, prefix, or match
+    /// rule.
+    bool unclaimed = false;
+};
+
+/// @returns the message of ic with key, or null.
+const synnax::icd::Message *
+message_of(const synnax::icd::ICD &ic, const synnax::icd::MessageKey &key) {
+    const auto msg = std::ranges::find(ic.messages, key, &synnax::icd::Message::key);
+    return msg == ic.messages.end() ? nullptr : &*msg;
 }
 
 /// @returns the error that the framing of ic cannot hold the request of entry, named
@@ -139,12 +173,12 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
     r.now = std::move(now);
     std::vector<icd::Reader::Source> sources;
     sources.reserve(entries.size());
-    for (std::size_t i = 0; i < entries.size(); i++) {
-        const auto ic = std::ranges::find(icds, entries[i].icd, &synnax::icd::ICD::key);
+    for (const auto &entry: entries) {
+        const auto ic = std::ranges::find(icds, entry.icd, &synnax::icd::ICD::key);
         if (ic == icds.end())
             return {
                 Receiver{},
-                refuse("ICD " + entries[i].icd.to_string() + " does not exist"),
+                refuse("ICD " + entry.icd.to_string() + " does not exist"),
             };
         if (!datagram && !ic->framing.has_value())
             return {
@@ -159,10 +193,97 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
                     " frame the stream differently"
                 ),
             };
-        sources.push_back({.ic = *ic, .reads = entries[i].messages});
-        r.owners.insert(r.owners.end(), entries[i].messages.size(), i);
+        sources.push_back({.ic = *ic, .reads = entry.messages});
     }
-    auto [reader, reader_err] = icd::Reader::create(sources, channels, enumerations);
+    const bool several = std::ranges::any_of(sources, [&](const auto &src) {
+        return src.ic.key != sources.front().ic.key;
+    });
+    const auto name_of =
+        [several](const synnax::icd::ICD &ic, const synnax::icd::Message &msg) {
+            return several ? msg.name + " of ICD " + ic.name : msg.name;
+        };
+    std::vector<Read> reads;
+    std::set<std::size_t> formats;
+    std::size_t positions = 0;
+    for (const auto &[ic, entry_reads]: sources)
+        for (const auto &rm: entry_reads) {
+            const auto position = positions++;
+            const auto *msg = message_of(ic, rm.message);
+            if (msg != nullptr) formats.insert(msg->payload.index());
+            if (msg == nullptr || std::ranges::any_of(reads, [&](const Read &rd) {
+                    return rd.icd == ic.key && rd.message == rm.message;
+                }))
+                continue;
+            reads.push_back({
+                .icd = ic.key,
+                .message = rm.message,
+                .position = position,
+                .name = name_of(ic, *msg),
+                .rule = rule_of(msg->payload),
+                .unclaimed = unclaimed(msg->payload),
+            });
+        }
+    std::set<std::size_t> named;
+    for (std::size_t i = 0; i < entries.size(); i++) {
+        const auto &ic = sources[i].ic;
+        for (const auto &rq: entries[i].requests) {
+            Request req{.replies = std::vector<bool>(positions, false)};
+            const auto *msg = message_of(ic, rq.message.message);
+            std::vector<const Read *> unclaimed_replies;
+            if (msg != nullptr)
+                for (const auto &key: msg->replies) {
+                    const auto rd = std::ranges::find_if(reads, [&](const Read &rd) {
+                        return rd.icd == ic.key && rd.message == key;
+                    });
+                    if (rd == reads.end()) continue;
+                    req.replies[rd->position] = true;
+                    if (rd->unclaimed &&
+                        !std::ranges::contains(unclaimed_replies, &*rd))
+                        unclaimed_replies.push_back(&*rd);
+                }
+            if (unclaimed_replies.size() > 1 && formats.size() == 1)
+                return {
+                    Receiver{},
+                    refuse(
+                        "replies " + unclaimed_replies[0]->name + " and " +
+                        unclaimed_replies[1]->name + " of message " +
+                        name_of(ic, *msg) + " both have no " +
+                        unclaimed_replies[0]->rule +
+                        ", so the task cannot tell them apart"
+                    ),
+                };
+            if (!unclaimed_replies.empty()) {
+                req.unclaimed = unclaimed_replies.front()->position;
+                named.insert(*req.unclaimed);
+            }
+            r.requests.push_back(std::move(req));
+        }
+    }
+    std::vector<const Read *> unclaimed_reads;
+    for (const auto &rd: reads)
+        if (rd.unclaimed) unclaimed_reads.push_back(&rd);
+    if (unclaimed_reads.size() > 1 && formats.size() == 1)
+        for (std::size_t k = 0; k < unclaimed_reads.size(); k++) {
+            const auto *rd = unclaimed_reads[k];
+            if (named.contains(rd->position)) continue;
+            const auto *first = k == 0 ? rd : unclaimed_reads[0];
+            const auto *second = k == 0 ? unclaimed_reads[1] : rd;
+            return {
+                Receiver{},
+                refuse(
+                    "messages " + first->name + " and " + second->name +
+                    " both have no " + first->rule + ", and no request names " +
+                    rd->name + " as its reply"
+                ),
+            };
+        }
+    auto [reader, reader_err] = icd::Reader::create(
+        sources,
+        channels,
+        enumerations,
+        0,
+        named
+    );
     if (reader_err) return {Receiver{}, reader_err};
     r.reader = std::move(reader);
     if (!sources.empty())
@@ -171,36 +292,44 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
             if (err) return {Receiver{}, err};
             r.framer = std::move(framer);
         }
-    for (std::size_t i = 0; i < entries.size(); i++) {
-        const auto &request = entries[i].start_request;
-        if (request.empty()) continue;
-        Request start{.kind = kind_of(sources[i].ic, entries[i])};
-        if (r.framer == nullptr)
-            start.bytes = request;
-        else if (const auto err = r.framer->encode(request, start.bytes))
-            return {
-                Receiver{},
-                unframed(sources[i].ic, entries[i], "start request", err)
-            };
-        r.starts.push_back(std::move(start));
-    }
-    std::vector<x::telem::TimeSpan> periods;
-    for (std::size_t i = 0; i < entries.size(); i++) {
-        const auto &entry_poll = entries[i].poll;
-        if (!entry_poll.has_value()) continue;
-        const auto &poll = *entry_poll;
-        Poll p{
-            .entry = i,
-            .query = {.kind = kind_of(sources[i].ic, entries[i])},
+    // outgoing returns the Outgoing of wm, the request of entry i that kind names,
+    // after one encode checks that the framing holds it.
+    const auto outgoing =
+        [&](const std::size_t i,
+            const synnax::icd::WriteMessage &wm,
+            const std::string &kind) -> std::pair<Outgoing, x::errors::Error> {
+        const auto &ic = sources[i].ic;
+        auto [request, err] = icd::Request::create(wm, ic, enumerations);
+        if (err) return {Outgoing{}, err};
+        Outgoing out{
+            .request = std::move(request),
+            .kind = frame_kind(ic, *message_of(ic, wm.message)),
         };
-        if (r.framer == nullptr)
-            p.query.bytes = poll.query;
-        else if (const auto err = r.framer->encode(poll.query, p.query.bytes))
-            return {Receiver{}, unframed(sources[i].ic, entries[i], "poll query", err)};
-        r.polls.push_back(std::move(p));
-        periods.push_back(poll.rate.period());
-    }
-    r.poller = Poller(periods);
+        if (const auto encode_err = r.encode(out).second)
+            return {Outgoing{}, unframed(ic, entries[i], kind, encode_err)};
+        return {std::move(out), x::errors::NIL};
+    };
+    for (std::size_t i = 0; i < entries.size(); i++)
+        if (const auto &wm = entries[i].start_request; wm.has_value()) {
+            auto [start, err] = outgoing(i, *wm, "start request");
+            if (err) return {Receiver{}, err};
+            r.starts.push_back(std::move(start));
+        }
+    std::vector<Poller::Timing> timings;
+    timings.reserve(r.requests.size());
+    std::size_t next = 0;
+    for (std::size_t i = 0; i < entries.size(); i++)
+        for (const auto &rq: entries[i].requests) {
+            auto [out, err] = outgoing(i, rq.message, "request");
+            if (err) return {Receiver{}, err};
+            r.requests[next++].outgoing = std::move(out);
+            timings.push_back({
+                .period = rq.rate.period(),
+                .reply_time = message_of(sources[i].ic, rq.message.message)
+                                  ->reply_time.value_or(REPLY_TIME),
+            });
+        }
+    r.poller = Poller(timings);
     return {std::move(r), x::errors::NIL};
 }
 
@@ -210,10 +339,13 @@ void Receiver::parse(
     common::Warning &warning
 ) {
     this->stamp = std::max(this->received, this->stamp + x::telem::NANOSECOND);
-    auto [message, err] = this->reader.read(payload, this->stamp, fr, BATCH);
-    if (const auto poll = this->poller.waiting();
-        message.has_value() && poll.has_value() &&
-        this->polls[*poll].entry == this->owners[*message])
+    const auto waiting = this->poller.waiting();
+    std::optional<std::size_t> reply;
+    if (waiting.has_value()) reply = this->requests[*waiting].unclaimed;
+    auto [message, err] = this->reader
+                              .read(payload, this->stamp, fr, BATCH, false, reply);
+    if (message.has_value() && waiting.has_value() &&
+        this->requests[*waiting].replies[*message])
         this->poller.replied();
     if (!err && !this->reader.failures().empty())
         err = this->reader.failures().front().error;
@@ -263,22 +395,36 @@ std::size_t Receiver::decode(x::telem::Frame &fr, common::Warning &warning) {
     return n;
 }
 
+std::pair<std::span<const std::uint8_t>, x::errors::Error>
+Receiver::encode(Outgoing &out) {
+    if (auto err = out.request.encode(this->payload)) return {{}, err};
+    if (this->framer == nullptr) return {this->payload, x::errors::NIL};
+    this->framed.clear();
+    if (auto err = this->framer->encode(this->payload, this->framed)) return {{}, err};
+    return {this->framed, x::errors::NIL};
+}
+
 x::errors::Error Receiver::start(transport::Transport &t) {
     for (; this->started < this->starts.size(); this->started++) {
-        const auto &[bytes, kind] = this->starts[this->started];
-        if (auto err = t.write(bytes, kind, transport::WRITE_TIMEOUT)) return err;
+        auto &out = this->starts[this->started];
+        const auto [bytes, err] = this->encode(out);
+        if (err) return err;
+        if (auto write_err = t.write(bytes, out.kind, transport::WRITE_TIMEOUT))
+            return write_err;
     }
     return x::errors::NIL;
 }
 
 std::pair<x::telem::TimeSpan, x::errors::Error>
 Receiver::send(transport::Transport &t) {
-    if (this->polls.empty()) return {READ_TIMEOUT, x::errors::NIL};
+    if (this->requests.empty()) return {READ_TIMEOUT, x::errors::NIL};
     const auto now = this->now();
     if (const auto due = this->poller.due(now); due.has_value()) {
-        const auto &[bytes, kind] = this->polls[*due].query;
-        if (auto err = t.write(bytes, kind, transport::WRITE_TIMEOUT))
-            return {READ_TIMEOUT, err};
+        auto &out = this->requests[*due].outgoing;
+        const auto [bytes, err] = this->encode(out);
+        if (err) return {READ_TIMEOUT, err};
+        if (auto write_err = t.write(bytes, out.kind, transport::WRITE_TIMEOUT))
+            return {READ_TIMEOUT, write_err};
         this->poller.sent(*due, now);
     }
     return {std::min(READ_TIMEOUT, this->poller.wait(now)), x::errors::NIL};
@@ -286,6 +432,14 @@ Receiver::send(transport::Transport &t) {
 
 std::vector<synnax::channel::Key> Receiver::channels() const {
     return this->reader.channels();
+}
+
+std::vector<std::vector<synnax::channel::Key>> Receiver::time_groups() const {
+    return this->reader.time_groups();
+}
+
+std::vector<synnax::channel::Key> Receiver::indexes() const {
+    return this->reader.indexes();
 }
 
 void Receiver::drop() {

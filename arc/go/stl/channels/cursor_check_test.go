@@ -46,7 +46,7 @@ var _ = Describe("On source mark checks", func() {
 		}
 		inter, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 		Expect(diagnostics).To(HaveNoDiagnostics())
-		channelState = channels.NewProgramState([]channels.Digest{
+		channelState = newState([]channels.Digest{
 			{Key: 10, DataType: telem.Float32T, Index: 99},
 		})
 		progState = MustSucceed(rnode.New(inter))
@@ -73,7 +73,7 @@ var _ = Describe("On source mark checks", func() {
 		fr := telem.Frame[uint32]{}
 		fr = fr.Append(99, t)
 		fr = fr.Append(10, d)
-		channelState.Ingest(fr)
+		channelState.Ingest(clocked([]channels.Digest{{Key: 10, Index: 99}}, fr))
 	}
 	fires := func(ctx SpecContext) bool {
 		f := false

@@ -7,12 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from synnax.bus.types_gen import (
-    BaseReadEntry,
-    Poll,
-    ReadChannels,
-    ReadEntry,
-    WriteTarget,
-)
+from synnax.bus.types_gen import ReadEntry, Request, WriteTarget
 
-__all__ = ["BaseReadEntry", "Poll", "ReadChannels", "ReadEntry", "WriteTarget"]
+__all__ = ["ReadEntry", "Request", "WriteTarget"]

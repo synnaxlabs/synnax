@@ -10,55 +10,55 @@
 import "schemas/synnax/versions/icd/v1"
 import "schemas/x/versions/telem/v0"
 
-Poll struct {
-    query bytes      {
+Request struct {
+    key     string = create {
+        @doc value "uniquely identifies the request within its entry."
+        @key
+    }
+    message icd.WriteMessage {
         @doc value """
-            is the request that the device must receive before it answers. The task
-            frames it with the framing of the ICD.
+            is the ICD message that the task sends, and the value of each open field.
+            The messages that the ICD names as its replies answer it.
         """
     }
-    rate  telem.Rate = 1Hz {
-        @doc value "is how often the task sends the query, in Hertz."
+    rate    telem.Rate = 1Hz {
+        @doc value    "is how often the task sends the request, in Hertz."
+        @validate gt  0Hz
+        @validate max 1000MHz
     }
 
-    @doc value  "is a query that a read task sends at a fixed rate."
+    @doc value  "is an ICD message that a read task sends to a device at a fixed rate."
     @go marshal
 }
 
-BaseReadEntry struct {
-    key      string = create {
+ReadEntry struct {
+    key           string = create {
         @doc value "uniquely identifies the entry within the task."
         @key
     }
-    disabled bool = false {
+    disabled      bool = false {
         @doc value "is true when the entry is excluded from the task."
     }
-    icd      icd.Key           {
+    icd           icd.Key           {
         @doc value "is the key of the ICD that holds the messages of the entry."
     }
-    messages icd.ReadMessage[] = [] {
+    messages      icd.ReadMessage[] = [] {
         @doc value """
             are the messages the device sends. Each frame is read as the message whose
             match rule it meets.
         """
     }
-
-    @doc value  "holds the fields that the read entries of every transport share."
-    @go marshal
-}
-
-ReadEntry struct extends BaseReadEntry {
-    start_request bytes = "" {
+    start_request icd.WriteMessage? {
         @doc value """
-            is the request that the device must receive once each time the connection
-            opens, before it sends, such as a subscribe message. The task frames it with
-            the framing of the ICD. Empty when the device needs none.
+            is the ICD message that the device must receive once each time the
+            connection opens, before it sends, such as a subscribe message. The task
+            frames it with the framing of the ICD. Absent when the device needs none.
         """
     }
-    poll          Poll? {
+    requests      Request[] = [] {
         @doc value """
-            is the query that asks the device to send. Absent when the device sends on
-            its own.
+            are the requests that ask the device to send. The task sends one at a time.
+            Empty when the device sends on its own.
         """
     }
 

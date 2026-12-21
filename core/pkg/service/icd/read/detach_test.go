@@ -49,9 +49,9 @@ var _ = Describe("Detach", func() {
 			return icdSvc.NewWriter(tx).Create(ctx, &ic)
 		})).To(Succeed())
 	}
-	// reading returns a read of status that binds each of fields, indexed by ts.
+	// reading returns a read of status that binds each of fields, timed by ts.
 	reading := func(fields ...icd.FieldKey) icd.ReadMessage {
-		rm := icd.ReadMessage{Message: status.Key, Index: new(ts)}
+		rm := icd.ReadMessage{Message: status.Key, Time: new(ts)}
 		for i, f := range fields {
 			rm.Bindings = append(rm.Bindings, icd.ReadBinding{
 				Field:   f,
@@ -121,7 +121,7 @@ var _ = Describe("Detach", func() {
 			))
 		})
 
-		It("Should clear an index that names a field that the message lacks", func(
+		It("Should clear a time field that the message lacks", func(
 			ctx SpecContext,
 		) {
 			withFields(temp)
@@ -129,7 +129,7 @@ var _ = Describe("Detach", func() {
 			items := []item{{reads: []icd.ReadMessage{reading(temp)}}}
 			Expect(read.DetachEach(ctx, db, resolver, items, of, with)).To(BeTrue())
 			Expect(items[0].reads).To(HaveExactElements(SatisfyAll(
-				HaveField("Index", BeNil()),
+				HaveField("Time", BeNil()),
 				HaveField("Bindings", HaveLen(1)),
 			)))
 		})
@@ -150,16 +150,16 @@ var _ = Describe("Detach", func() {
 			))
 		})
 
-		It("Should keep a binding and an index that name no field, for the check "+
+		It("Should keep a binding and a time field that name no field, for the check "+
 			"to report", func(ctx SpecContext) {
 			withFields(temp)
 			store(ctx)
 			rm := reading(uuid.Nil(), temp, state)
-			rm.Index = new(uuid.Nil())
+			rm.Time = new(uuid.Nil())
 			items := []item{{reads: []icd.ReadMessage{rm}}}
 			Expect(read.DetachEach(ctx, db, resolver, items, of, with)).To(BeTrue())
 			Expect(items[0].reads).To(HaveExactElements(SatisfyAll(
-				HaveField("Index", HaveValue(Equal(uuid.Nil()))),
+				HaveField("Time", HaveValue(Equal(uuid.Nil()))),
 				HaveField("Bindings", HaveExactElements(
 					HaveField("Field", uuid.Nil()),
 					HaveField("Field", temp),

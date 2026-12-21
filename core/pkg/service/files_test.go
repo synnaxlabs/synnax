@@ -114,7 +114,7 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 				return err
 			}
 			key = ch.Key()
-			var value schematic.ValueNodeConfig
+			var value schematic.ReadoutNodeConfig
 			value.SetDefaults()
 			value.Channel = key
 			sch := schematic.Schematic{
@@ -269,7 +269,7 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 		sch := inProject(schs, func(s schematic.Schematic) *project.Key {
 			return s.Project
 		}, imported)
-		value, ok := sch.Nodes[0].Config.Variant.(schematic.ValueNodeConfig)
+		value, ok := sch.Nodes[0].Config.Variant.(schematic.ReadoutNodeConfig)
 		Expect(ok).To(BeTrue())
 		Expect(value.Channel).To(Equal(key))
 

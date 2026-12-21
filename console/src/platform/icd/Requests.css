@@ -1,0 +1,21 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* A rate keeps one width, whether or not bytes fill the rest of its row. */
+.console-request__rate {
+    flex: none;
+    width: 16rem;
+}
+
+/* A rate ends its row, so the rates of all requests line up. */
+.lyra-input__container:has(> .console-request__rate) {
+    margin-left: auto;
+}

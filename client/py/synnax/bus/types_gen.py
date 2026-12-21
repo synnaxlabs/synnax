@@ -11,61 +11,30 @@
 
 from __future__ import annotations
 
-from typing import Annotated, override as _override
+from typing import override as _override
 from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
-from synnax import channel, icd as icd_
+from synnax import icd as icd_
 from x import telem
-from x.codec import Bytes
 
 
-class ReadChannels(BaseModel):
-    """Holds the channels that a deploy made for one message.
-
-    Attributes:
-        index: Is the index channel of the message's fields.
-        channels: Maps the pointer of each JSON field, and the key of each other field,
-            to the channel that holds it.
-    """
-
-    index: channel.Key = Field(default=channel.Key(0), ge=0, le=4294967295)
-    channels: dict[str, Annotated[channel.Key, Field(ge=0, le=4294967295)]] = Field(
-        default_factory=dict
-    )
-
-
-class Poll(BaseModel):
-    """Is a query that a read task sends at a fixed rate.
+class Request(BaseModel):
+    """Is an ICD message that a read task sends to a device at a fixed rate.
 
     Attributes:
-        query: Is the request that the device must receive before it answers. The task
-            frames it with the framing of the ICD.
-        rate: Is how often the task sends the query, in Hertz.
-    """
-
-    query: Bytes = Field(min_length=1)
-    rate: telem.Rate = Field(
-        default=telem.Rate(1), gt=0, le=1000000000, allow_inf_nan=False
-    )
-
-
-class BaseReadEntry(BaseModel):
-    """Holds the fields that the read entries of every transport share.
-
-    Attributes:
-        key: Uniquely identifies the entry within the task.
-        disabled: Is true when the entry is excluded from the task.
-        icd: Is the key of the ICD that holds the messages of the entry.
-        messages: Are the messages the device sends. Each frame is read as the message
-            whose match rule it meets.
+        key: Uniquely identifies the request within its entry.
+        message: Is the ICD message that the task sends, and the value of each open
+            field. The messages that the ICD names as its replies answer it.
+        rate: Is how often the task sends the request, in Hertz.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
-    disabled: bool = False
-    icd: icd_.Key
-    messages: list[icd_.ReadMessage] = Field(default_factory=list)
+    message: icd_.WriteMessage
+    rate: telem.Rate = Field(
+        default=telem.Rate(1), gt=0, le=1000000000, allow_inf_nan=False
+    )
 
     @_override
     def __hash__(self) -> int:
@@ -95,19 +64,28 @@ class WriteTarget(BaseModel):
         return hash(self.key)
 
 
-class ReadEntry(BaseReadEntry):
+class ReadEntry(BaseModel):
     """Reads the messages of one device on a serial port or a socket.
 
     Attributes:
-        start_request: Is the request that the device must receive once each time the
-            connection opens, before it sends, such as a subscribe message. The task
-            frames it with the framing of the ICD. Empty when the device needs none.
-        poll: Is the query that asks the device to send. Absent when the device sends on
-            its own.
+        key: Uniquely identifies the entry within the task.
+        disabled: Is true when the entry is excluded from the task.
+        icd: Is the key of the ICD that holds the messages of the entry.
+        messages: Are the messages the device sends. Each frame is read as the message
+            whose match rule it meets.
+        start_request: Is the ICD message that the device must receive once each time
+            the connection opens, before it sends, such as a subscribe message. The task
+            frames it with the framing of the ICD. Absent when the device needs none.
+        requests: Are the requests that ask the device to send. The task sends one at a
+            time. Empty when the device sends on its own.
     """
 
-    start_request: Bytes = b""
-    poll: Poll | None = None
+    key: str = Field(default_factory=lambda: str(uuid4()))
+    disabled: bool = False
+    icd: icd_.Key
+    messages: list[icd_.ReadMessage] = Field(default_factory=list)
+    start_request: icd_.WriteMessage | None = None
+    requests: list[Request] = Field(default_factory=list)
 
     @_override
     def __hash__(self) -> int:

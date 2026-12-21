@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
+	"uuid"
 )
 
 // EncodeOrc writes the value to w in the Orc binary format.
@@ -1128,6 +1129,19 @@ func (mv Message) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	w.Bool(mv.Replies != nil)
+	if mv.Replies != nil {
+		w.Uint32(uint32(len(mv.Replies)))
+		for i := range mv.Replies {
+			w.Write(mv.Replies[i][:])
+		}
+	}
+	if mv.ReplyTime != nil {
+		w.Bool(true)
+		w.Int64(int64(*mv.ReplyTime))
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -1158,6 +1172,41 @@ func (mv *Message) DecodeOrc(r *orc.Reader) error {
 				hv = telem.TimeSpan(rawV)
 			}
 			mv.CycleTime = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			mv.Replies = make([]uuid.UUID, n)
+			for i := range mv.Replies {
+				if _, err := r.Read(mv.Replies[i][:]); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv telem.TimeSpan
+			{
+				rawV, err := r.Int64()
+				if err != nil {
+					return err
+				}
+				hv = telem.TimeSpan(rawV)
+			}
+			mv.ReplyTime = &hv
 		}
 	}
 	return nil
@@ -1446,9 +1495,9 @@ func (rb *ReadBinding) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (rm ReadMessage) EncodeOrc(w *orc.Writer) error {
 	w.Write(rm.Message[:])
-	if rm.Index != nil {
+	if rm.Time != nil {
 		w.Bool(true)
-		w.Write((*rm.Index)[:])
+		w.Write((*rm.Time)[:])
 	} else {
 		w.Bool(false)
 	}
@@ -1479,7 +1528,7 @@ func (rm *ReadMessage) DecodeOrc(r *orc.Reader) error {
 			if _, err := r.Read(hv[:]); err != nil {
 				return err
 			}
-			rm.Index = &hv
+			rm.Time = &hv
 		}
 	}
 	{

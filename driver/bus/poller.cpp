@@ -18,10 +18,10 @@
 #include "driver/bus/poller.h"
 
 namespace driver::bus {
-Poller::Poller(const std::vector<x::telem::TimeSpan> &periods) {
-    this->requests.reserve(periods.size());
-    for (const auto &period: periods)
-        this->requests.push_back({.period = period, .next = {}});
+Poller::Poller(const std::vector<Timing> &timings) {
+    this->requests.reserve(timings.size());
+    for (const auto &timing: timings)
+        this->requests.push_back({.timing = timing, .next = {}});
 }
 
 std::optional<std::size_t>
@@ -36,27 +36,14 @@ void Poller::sent(
     const std::size_t request,
     const std::chrono::steady_clock::time_point now
 ) {
-    this->skip(request, now);
+    auto &r = this->requests[request];
+    const auto period = r.timing.period.chrono();
+    r.next += period;
+    if (r.next <= now) r.next = now + period;
     this->reply = Reply{
         .request = request,
-        .deadline = now + REPLY_TIMEOUT.chrono(),
+        .deadline = now + r.timing.reply_time.chrono(),
     };
-}
-
-void Poller::skip(
-    const std::size_t request,
-    const std::chrono::steady_clock::time_point now
-) {
-    this->reply.reset();
-    auto &r = this->requests[request];
-    r.next += r.period.chrono();
-    if (r.next <= now) r.next = now + r.period.chrono();
-}
-
-void Poller::reset() {
-    this->reply.reset();
-    for (auto &r: this->requests)
-        r.next = {};
 }
 
 std::optional<std::size_t> Poller::waiting() const {

@@ -182,6 +182,12 @@ TEST(ReadTaskConfigTest, testReadSizeCountsEnabledChannels) {
     auto second = j["channels"][0];
     second["key"] = "second";
     second["port"] = 1;
+    second["channel"] = ASSERT_NIL_P(client->channels.create(
+                                         make_unique_channel_name("virtual"),
+                                         x::telem::FLOAT64_T,
+                                         true
+                                     ))
+                            .key;
     j["channels"].push_back(second);
 
     auto over = x::json::Parser(j);
@@ -372,12 +378,14 @@ TEST_F(AnalogReadTest, testBasicAnalogRead) {
     EXPECT_EQ(second_state.message, "Stopped task");
     ASSERT_GE(mock_factory->writes->size(), 1);
     const auto &fr = mock_factory->writes->at(0);
-    ASSERT_EQ(fr.size(), 2);
+    ASSERT_EQ(fr.size(), 1);
     ASSERT_EQ(fr.length(), 1);
     ASSERT_EQ(fr.contains(data_channel.key), true);
-    ASSERT_EQ(fr.contains(index_channel.key), true);
+    ASSERT_FALSE(fr.contains(index_channel.key));
+    ASSERT_EQ(fr.times->size(), 1);
+    EXPECT_EQ(fr.times->at(0).group, 0);
+    EXPECT_EQ(fr.times->at(0).series.size(), 1);
     ASSERT_EQ(fr.at<double>(data_channel.key, 0), 0.5);
-    ASSERT_GE(fr.at<uint64_t>(index_channel.key, 0), 0);
 }
 
 /// @brief it should communicate an error when the hardware fails to start.
@@ -525,7 +533,7 @@ TEST_F(AnalogReadTest, testDataTypeCoersion) {
     ASSERT_GE(mock_factory->writes->size(), 1);
 
     const auto &fr = mock_factory->writes->at(0);
-    ASSERT_EQ(fr.size(), 2);
+    ASSERT_EQ(fr.size(), 1);
     ASSERT_EQ(fr.length(), 1);
     ASSERT_EQ(fr.contains(data_channel.key), true);
 
@@ -752,6 +760,39 @@ TEST_F(AnalogReadTest, testTemporaryReadErrorWritesNoFrame) {
     EXPECT_GT(first.series->at(0).size(), 0);
 }
 
+/// @brief it should write nothing for the read after a temporary error that keeps the
+/// hardware, since the clock restarts and that read has no reliable times.
+TEST_F(AnalogReadTest, testReadAfterErrorWritesNoFrame) {
+    parse_config();
+    const auto rt = create_task(
+        std::make_unique<hardware::mock::Reader<double>>(
+            std::vector{x::errors::NIL},
+            std::vector{x::errors::NIL},
+            std::vector<hardware::mock::Reader<double>::ReadResponse>{
+                {.error = x::errors::Error(errors::TEMPORARY_HARDWARE_ERROR, "glitch")},
+                {.data = {0.5}},
+                {.data = {0.7}}
+            }
+        )
+    );
+    rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
+        mock_factory->writes->size(),
+        1,
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(10)
+    );
+    rt->stop("stop_cmd", true);
+    EXPECT_EQ(make_hw_calls, 1);
+    const auto &first = mock_factory->writes->at(0);
+    ASSERT_EQ(first.size(), 1);
+    ASSERT_EQ(first.length(), 1);
+    EXPECT_EQ(first.at<double>(data_channel.key, 0), 0.7);
+    ASSERT_EQ(first.times->size(), 1);
+    EXPECT_EQ(first.times->at(0).series.size(), 1);
+}
+
 /// @brief it should show a read error that a restart does not fix, instead of
 /// restarting the hardware again and again with no warning.
 TEST_F(AnalogReadTest, testRestartReportsReadError) {
@@ -957,12 +998,14 @@ TEST_F(DigitalReadTest, testBasicDigitalRead) {
 
     ASSERT_GE(mock_factory->writes->size(), 1);
     const auto &fr = mock_factory->writes->at(0);
-    ASSERT_EQ(fr.size(), 2);
+    ASSERT_EQ(fr.size(), 1);
     ASSERT_EQ(fr.length(), 1);
     ASSERT_TRUE(fr.contains(data_channel.key));
-    ASSERT_TRUE(fr.contains(index_channel.key));
+    ASSERT_FALSE(fr.contains(index_channel.key));
+    ASSERT_EQ(fr.times->size(), 1);
+    EXPECT_EQ(fr.times->at(0).group, 0);
+    EXPECT_EQ(fr.times->at(0).series.size(), 1);
     ASSERT_EQ(fr.at<uint8_t>(data_channel.key, 0), 1); // Verify digital high
-    ASSERT_GE(fr.at<uint64_t>(index_channel.key, 0), 0);
 }
 
 /// @brief digital read tasks without a timing source are software-timed. On real
@@ -1092,15 +1135,17 @@ TEST_F(CounterReadTest, testBasicCounterFrequencyRead) {
 
     ASSERT_GE(mock_factory->writes->size(), 1);
     const auto &fr = mock_factory->writes->at(0);
-    ASSERT_EQ(fr.size(), 2);
+    ASSERT_EQ(fr.size(), 1);
     ASSERT_EQ(fr.length(), 1);
     ASSERT_TRUE(fr.contains(data_channel.key));
-    ASSERT_TRUE(fr.contains(index_channel.key));
+    ASSERT_FALSE(fr.contains(index_channel.key));
+    ASSERT_EQ(fr.times->size(), 1);
+    EXPECT_EQ(fr.times->at(0).group, 0);
+    EXPECT_EQ(fr.times->at(0).series.size(), 1);
     ASSERT_DOUBLE_EQ(
         fr.at<double>(data_channel.key, 0),
         100.5
     ); // Verify frequency value
-    ASSERT_GE(fr.at<uint64_t>(index_channel.key, 0), 0);
 }
 
 /// @brief it should communicate an error when the counter hardware fails to start.
@@ -1219,10 +1264,13 @@ TEST_F(CounterReadTest, testMultipleCounterReadings) {
     // Verify all three readings
     for (size_t i = 0; i < 3; i++) {
         const auto &fr = mock_factory->writes->at(i);
-        ASSERT_EQ(fr.size(), 2);
+        ASSERT_EQ(fr.size(), 1);
         ASSERT_EQ(fr.length(), 1);
         ASSERT_TRUE(fr.contains(data_channel.key));
-        ASSERT_TRUE(fr.contains(index_channel.key));
+        ASSERT_FALSE(fr.contains(index_channel.key));
+        ASSERT_EQ(fr.times->size(), 1);
+        EXPECT_EQ(fr.times->at(0).group, 0);
+        EXPECT_EQ(fr.times->at(0).series.size(), 1);
     }
 
     EXPECT_DOUBLE_EQ(
@@ -1693,6 +1741,90 @@ TEST(ReadTaskConfigTest, testNIDriverSetsAutoCommitTrue) {
     // Verify that writer_config has enable_auto_commit set to true
     auto writer_cfg = cfg->writer();
     ASSERT_TRUE(writer_cfg.enable_auto_commit);
+}
+
+/// @brief returns the analog config of create_analog_config with one channel for each
+/// of keys, on ports 0 to n - 1.
+x::json::json analog_config_reading(
+    const std::shared_ptr<synnax::Synnax> &client,
+    const std::vector<synnax::channel::Key> &keys
+) {
+    auto j = create_analog_config(client);
+    const auto base = j["channels"][0];
+    j["channels"] = x::json::json::array();
+    for (size_t i = 0; i < keys.size(); i++) {
+        auto ch = base;
+        ch["key"] = "ch" + std::to_string(i);
+        ch["port"] = i;
+        ch["channel"] = keys[i];
+        j["channels"].push_back(ch);
+    }
+    return j;
+}
+
+/// @brief it should open the writer on the data channels and the index, with the
+/// stored channels in one time group and the virtual channel in none.
+TEST(ReadTaskConfigTest, testWriterGroupsStoredChannels) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto idx = ASSERT_NIL_P(
+        client->channels
+            .create(make_unique_channel_name("index"), x::telem::TIMESTAMP_T, 0, true)
+    );
+    const auto a = ASSERT_NIL_P(
+        client->channels
+            .create(make_unique_channel_name("a"), x::telem::FLOAT64_T, idx.key, false)
+    );
+    const auto virt = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("virtual"),
+        x::telem::FLOAT64_T,
+        true
+    ));
+    const auto b = ASSERT_NIL_P(
+        client->channels
+            .create(make_unique_channel_name("b"), x::telem::FLOAT64_T, idx.key, false)
+    );
+    auto p = x::json::Parser(analog_config_reading(client, {a.key, virt.key, b.key}));
+    const ni::ReadTaskConfig cfg(client, p, "ni_analog_read");
+    ASSERT_NIL(p.error());
+    const auto writer = cfg.writer();
+    EXPECT_EQ(
+        writer.channels,
+        (std::vector<synnax::channel::Key>{a.key, virt.key, b.key, idx.key})
+    );
+    ASSERT_EQ(writer.time_groups.size(), 1);
+    EXPECT_EQ(writer.time_groups[0], (std::vector<synnax::channel::Key>{a.key, b.key}));
+}
+
+/// @brief it should declare no time group for a task of only virtual channels.
+TEST(ReadTaskConfigTest, testWriterOfVirtualChannelsHasNoGroup) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto p = x::json::Parser(create_analog_config(client));
+    const ni::ReadTaskConfig cfg(client, p, "ni_analog_read");
+    ASSERT_NIL(p.error());
+    const auto writer = cfg.writer();
+    ASSERT_EQ(writer.channels.size(), 1);
+    EXPECT_TRUE(writer.time_groups.empty());
+}
+
+/// @brief it should refuse a channel on two enabled ports, since one time group holds
+/// each channel once, and accept it when one of the ports is disabled.
+TEST(ReadTaskConfigTest, testRejectsChannelOnTwoPorts) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto j = create_analog_config(client);
+    const auto key = j["channels"][0]["channel"].get<synnax::channel::Key>();
+    j = analog_config_reading(client, {key, key});
+    auto p = x::json::Parser(j);
+    const ni::ReadTaskConfig cfg(client, p, "ni_analog_read");
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    const auto errors = p.error_json()["errors"];
+    ASSERT_EQ(errors.size(), 1);
+    EXPECT_EQ(errors[0]["path"], "channels.1.channel");
+    EXPECT_EQ(errors[0]["message"], "another channel in the task reads into it");
+
+    j["channels"][1]["disabled"] = true;
+    auto disabled = x::json::Parser(j);
+    const ni::ReadTaskConfig disabled_cfg(client, disabled, "ni_analog_read");
+    ASSERT_NIL(disabled.error());
 }
 
 /// @brief a reader that blocks for one sample period, as DAQmx does. A reader that

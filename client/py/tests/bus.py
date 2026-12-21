@@ -30,14 +30,23 @@ def create_channels(client: sy.Synnax) -> tuple[sy.Channel, sy.Channel, sy.Chann
 def create_read_entry(
     client: sy.Synnax, framing: sy.icd.Framing | None = None
 ) -> sy.bus.ReadEntry:
-    """Creates an ICD with one message and returns a read entry that binds its field to
-    a channel and polls for it."""
+    """Creates an ICD with a message to read and a request that it answers, and returns
+    a read entry that binds the field of the message to a channel and sends the
+    request."""
     level = sy.icd.UnsignedBinaryField(name="level", start_bit=0, bit_length=8)
     message = sy.icd.Message(
         name="Reading", payload=sy.icd.BinaryPayload(fields=[level])
     )
+    code = sy.icd.UnsignedBinaryField(
+        name="code", start_bit=0, bit_length=8, default=payload.Unsigned(1)
+    )
+    query = sy.icd.Message(
+        name="Query",
+        payload=sy.icd.BinaryPayload(fields=[code]),
+        replies=[message.key],
+    )
     ic = client.icds.create(
-        sy.ICD(name=random_name(), messages=[message], framing=framing)
+        sy.ICD(name=random_name(), messages=[message, query], framing=framing)
     )
     return sy.bus.ReadEntry(
         icd=ic.key,
@@ -47,7 +56,11 @@ def create_read_entry(
                 bindings=[sy.icd.ReadBinding(field=level.key, channel=1234)],
             )
         ],
-        poll=sy.bus.Poll(query=b"\x01", rate=sy.Rate(5)),
+        requests=[
+            sy.bus.Request(
+                message=sy.icd.WriteMessage(message=query.key), rate=sy.Rate(5)
+            )
+        ],
     )
 
 

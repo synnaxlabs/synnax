@@ -245,6 +245,7 @@ func (cs *controls) openGates(
 			g.group(key).written = true
 		}
 	}
+	g.shareSets(cfg.TimeGroups, byKey)
 	for i, key := range cfg.Keys {
 		ch := byKey[key]
 		if ch.Virtual || ch.IsIndex || ch.Index == 0 {
@@ -295,6 +296,28 @@ func (g *gates) open(
 	}
 	g.byKey[key] = gt
 	return append(transfers, t), nil
+}
+
+// shareSets gives the indexes of each set of groups one map of data authorities, so
+// that each index of a set takes the highest authority of the data channels of the
+// set, and a change of authority of one of them moves every index of the set.
+func (g *gates) shareSets(
+	groups []channel.Keys,
+	byKey map[channel.Key]cesium.Channel,
+) {
+	if len(groups) == 0 {
+		return
+	}
+	indexOf := func(k channel.Key) channel.Key { return channel.Key(byKey[k].Index) }
+	for _, ts := range newTimeSets(groups, indexOf) {
+		if len(ts.indexes) < 2 {
+			continue
+		}
+		auths := make(map[channel.Key]control.Authority)
+		for _, index := range ts.indexes {
+			g.group(index).dataAuth = auths
+		}
+	}
 }
 
 func (g *gates) group(index channel.Key) *group {
@@ -359,11 +382,10 @@ func (g *gates) exclude(fr frame.Frame) (frame.Frame, bool) {
 
 // drain waits until the writes that lost control to the running write end. The caller
 // holds no lock. Before each wait, drain drops the channels that the running write lost
-// and has not sent to Cesium, and keeps the others until the write ends. When a dropped
-// channel is in unwritten, the keys of the clock that the write calls Cesium for next,
-// drain returns true at once, and the caller reads control of that clock again. drain
-// adds each other dropped channel, which is leased, to dropped. When drain returns
-// false, the write begins the call of unwritten.
+// and has not sent, as drop does. When drop returns true, drain returns true at once,
+// and the caller reads control of unwritten, the keys of the clock that the write calls
+// Cesium for next, again. When drain returns false, the write begins the call of
+// unwritten.
 func (g *gates) drain(
 	ctx context.Context,
 	unwritten []cesium.ChannelKey,
@@ -376,14 +398,7 @@ func (g *gates) drain(
 			}
 			return false, nil
 		}
-		start := len(g.dropped)
-		g.dropped = g.flight.Drop(g.dropped, g.isSent)
-		others := slices.DeleteFunc(g.dropped[start:], func(key channel.Key) bool {
-			return slices.Contains(unwritten, uint32(key))
-		})
-		reread := start+len(others) < len(g.dropped)
-		g.dropped = g.dropped[:start+len(others)]
-		if reread {
+		if g.drop(unwritten) {
 			return true, nil
 		}
 		select {
@@ -393,6 +408,25 @@ func (g *gates) drain(
 			return false, ctx.Err()
 		}
 	}
+}
+
+// drop drops the channels that the running write lost and has not sent to Cesium, so
+// that no write waits for them, and keeps the others until the write ends. The keys of
+// unwritten, the clock that the write calls Cesium for next, count as not sent. drop
+// returns true when it dropped one of them, and the caller then reads control of that
+// clock again. It adds each other dropped channel, which is leased, to dropped. A write
+// calls drop before each wait, so a write that waits for it does not wait in turn.
+func (g *gates) drop(unwritten []cesium.ChannelKey) bool {
+	start := len(g.dropped)
+	g.dropped = g.flight.Drop(g.dropped, func(key channel.Key) bool {
+		return !slices.Contains(unwritten, uint32(key)) && g.isSent(key)
+	})
+	others := slices.DeleteFunc(g.dropped[start:], func(key channel.Key) bool {
+		return slices.Contains(unwritten, uint32(key))
+	})
+	reread := start+len(others) < len(g.dropped)
+	g.dropped = g.dropped[:start+len(others)]
+	return reread
 }
 
 // discard returns fr without the channels that the running write dropped.
@@ -519,9 +553,9 @@ func (g *gates) release() []transfer {
 }
 
 // nameHolder names, in a cesium.HeldError refusal, the writer that holds the part of
-// the refused time range that the call reached, and that part. An open reaches the
-// nanosecond at its start when it persists only, and otherwise its start to the end of
-// time. It names the holder that controls the channel, or else the only holder, and
+// the refused time range that the call reached, and that part, or the held time range
+// when the call reached none of it. A refused open reaches the nanosecond at its
+// start. It names the holder that controls the channel, or else the only holder, and
 // otherwise "a writer". The refusal matches control.ErrHeld and keeps the storage
 // refusal as its cause. A refused write or commit stays a validation error, and a
 // refused open or delete wraps control.ErrUnauthorized. It returns any other error
@@ -531,7 +565,11 @@ func (cs *controls) nameHolder(err error) error {
 	if !ok {
 		return err
 	}
-	return cs.name(err, held, held.Reached)
+	reached := held.Reached
+	if reached.IsZero() {
+		reached = held.TimeRange
+	}
+	return cs.name(err, held, reached)
 }
 
 // name names the holder of held, the refusal in err, as the holder of tr.
@@ -544,7 +582,7 @@ func (cs *controls) name(err error, held cesium.HeldError, tr telem.TimeRange) e
 	if subject, ok := cs.holder(channel.Key(chErr.Key), held.Holders); ok {
 		holder = "writer " + subject.String()
 	}
-	// A refused commit stays a validation error, and a refused open or delete an
+	// A refused write or commit stays a validation error, and a refused delete an
 	// unauthorized one. Both carry control.ErrHeld, which the codec sends as their
 	// type, and keep the storage refusal as a secondary cause.
 	refusal := errors.Wrapf(

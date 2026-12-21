@@ -307,7 +307,12 @@ export const parseCommand = (command: string): Command => {
   const imply = (name: string, value: string) =>
     implied.set(name.toLowerCase(), { name, value });
   let form = false;
-  const data: string[] = [];
+  // The body that the data options send. Absent when the command gives none.
+  let data: string | undefined;
+  // curl joins the data of each option with &, but appends that of --json with none.
+  const send = (value: string, separator = "&") => {
+    data = data == null ? value : `${data}${separator}${value}`;
+  };
   let user: string | undefined;
   const apply = (option: ValueOption, value: string) => {
     switch (option) {
@@ -335,19 +340,19 @@ export const parseCommand = (command: string): Command => {
         break;
       }
       case "data":
-        data.push(fromFile(value));
+        send(fromFile(value));
         form = true;
         break;
       case "data-raw":
-        data.push(value);
+        send(value);
         form = true;
         break;
       case "data-urlencode":
-        data.push(urlEncoded(value));
+        send(urlEncoded(value));
         form = true;
         break;
       case "json":
-        data.push(fromFile(value));
+        send(fromFile(value), "");
         imply("Content-Type", "application/json");
         imply("Accept", "application/json");
         break;
@@ -427,7 +432,7 @@ export const parseCommand = (command: string): Command => {
   if (target == null) throw new Error("The command has no URL");
   if (urls.length > 1) throw new Error("The command has more than one URL");
   let url = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(target) ? target : `http://${target}`;
-  let body = data.join("&");
+  let body = data ?? "";
   if (get && body !== "") {
     url += `${url.includes("?") ? "&" : "?"}${body}`;
     body = "";
@@ -437,7 +442,7 @@ export const parseCommand = (command: string): Command => {
   // curl sends POST when the command gives any data option, even an empty one.
   if (method == null)
     if (head) method = "HEAD";
-    else method = get || data.length === 0 ? "GET" : "POST";
+    else method = get || data == null ? "GET" : "POST";
 
   if (!isMethod(method))
     throw new Error(`The command sends the method ${method}, which is not supported`);

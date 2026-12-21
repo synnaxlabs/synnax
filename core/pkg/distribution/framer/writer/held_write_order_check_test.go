@@ -11,6 +11,7 @@ package writer_test
 
 import (
 	"bytes"
+	"fmt"
 	"path"
 	"slices"
 	"strconv"
@@ -80,13 +81,23 @@ type heldWriteFile struct {
 }
 
 func (f heldWriteFile) Write(p []byte) (int, error) {
+	f.wait()
+	return f.File.Write(p)
+}
+
+// WriteAt holds as Write does, since the pointer log writes segments at an offset.
+func (f heldWriteFile) WriteAt(p []byte, off int64) (int, error) {
+	f.wait()
+	return f.File.WriteAt(p, off)
+}
+
+func (f heldWriteFile) wait() {
 	h := f.hold
 	if slices.Contains(strings.Split(f.dir, "/"), h.dir) &&
 		h.armed.CompareAndSwap(true, false) {
 		close(h.held)
 		<-h.release
 	}
-	return f.File.Write(p)
 }
 
 var _ = Describe("Check: the stream order of a handoff during a held Cesium write",
@@ -132,7 +143,7 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 				TS:                db,
 				Writes:            writes,
 				RelayStopped:      make(chan struct{}),
-				PointerLogEnabled: new(false),
+				PointerLogEnabled: new(true),
 				Clock:             xtime.Real,
 			}))
 			lowData, highData := telem.NewSeriesV[int64](1), telem.NewSeriesV[int64](2)
@@ -193,8 +204,16 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 			Eventually(ctx, highs).Should(Receive(&high))
 			Expect(high.err).ToNot(HaveOccurred())
 			Expect(low.Close()).To(Succeed())
-			Expect(high.w.Close()).To(Succeed())
-			By("Storing no sample of high, and reporting its write once")
+			// A commit asks to store the write of high, so its close counts the drop.
+			_, authorized = MustSucceed2(high.w.Commit())
+			Expect(authorized).To(BeTrue())
+			Expect(high.w.Close()).To(SatisfyAll(
+				MatchError(cesium.ErrSamplesDropped),
+				MatchError(ContainSubstring(
+					fmt.Sprintf("channel <%d>: count 1:", cesium.ChannelKey(data)),
+				)),
+			))
+			By("Storing no sample of high, and counting its write once")
 			stored := MustSucceed(db.Read(
 				ctx,
 				telem.TimeRangeMax,
@@ -203,9 +222,6 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 			for _, s := range stored.Series {
 				Expect(s.Unmarshal[int64]()).ToNot(ContainElement(int64(2)))
 			}
-			Eventually(ctx, reports).Should(
-				Receive(MatchError(ContainSubstring("discontinuous"))),
-			)
 			Consistently(reports, 250*time.Millisecond).ShouldNot(Receive())
 			var order []string
 			for len(writes.Outlet()) > 0 {

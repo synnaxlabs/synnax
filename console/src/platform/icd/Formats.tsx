@@ -164,6 +164,23 @@ export const heldMessage = (
     ?.value()
     .messages.find(({ key }) => key === message);
 
+/**
+ * Removes each of keys from the replies of the messages of an ICD, through its form, so
+ * that no message names a reply that a removal of the messages of keys takes out.
+ */
+export const removeReplies = (
+  form: Pick<FormatForm, "get" | "set">,
+  keys: icd.MessageKey[],
+): void => {
+  const removed = new Set(keys);
+  for (const { key, replies } of form.get<icd.Message[]>(PICD.formPath.messages).value)
+    if (replies.some((reply) => removed.has(reply)))
+      form.set(
+        PICD.formPath.messages[key].replies,
+        replies.filter((reply) => !removed.has(reply)),
+      );
+};
+
 /** Inserts entries into the lists of one ICD. */
 export type Inserter = Pick<FormatForm, "insert">;
 
@@ -201,18 +218,18 @@ export const appendFields = (
 /**
  * @returns the key that a read binds in place of key once appendFields appends planned
  * to a message, or undefined for none. A planned field that it skips is not bound, but
- * the index binds the held field of its pointer, as a read binds its index.
+ * the time field binds the held field of its pointer, as a read binds its time field.
  * @param fields - The fields of the message after the append.
  */
 export const boundKey = (
   fields: icd.JSONField[],
   planned: icd.JSONField[],
-  index: icd.FieldKey | undefined,
+  time: icd.FieldKey | undefined,
   key: icd.FieldKey,
 ): icd.FieldKey | undefined => {
   const field = planned.find((f) => f.key === key);
   if (field == null || fields.some((f) => f.key === key)) return key;
-  if (key !== index) return undefined;
+  if (key !== time) return undefined;
   return fields.find((f) => f.pointer === field.pointer)?.key;
 };
 

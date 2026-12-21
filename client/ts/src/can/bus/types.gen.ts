@@ -54,8 +54,6 @@ export interface FDZ extends FDZSchema {}
 export const fdZ: FDZ = fdZSchema;
 export interface FD extends z.infer<typeof fdZ> {}
 const readChannelsZSchema = z.object({
-  /** index is the index channel of the message's fields. */
-  index: channel.keyZ.default(0),
   /**
    * channels maps the pointer of each JSON field, and the key of each other field, to
    * the channel that holds it.
@@ -226,7 +224,7 @@ const busZSchema = z.object({
   fd: zod.nullToUndefined(fdZ),
   /**
    * listenOnly is true when the Driver never sends or acknowledges a frame on the bus.
-   * Only read tasks with no requests can use the bus.
+   * Only read tasks can use the bus.
    */
   listenOnly: z.boolean().default(false),
   /**

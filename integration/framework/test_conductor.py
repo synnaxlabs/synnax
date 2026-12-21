@@ -273,9 +273,6 @@ class _TestConductor:
         self.should_stop = True
         self.telemetry_client.stop()
 
-    def _get_test_statistics(self) -> dict[str, int]:
-        return self.report_client.get_statistics()
-
     def _print_summary(self) -> None:
         self.report_client.print_summary(self.range)
 
@@ -382,6 +379,7 @@ The layout and inspection workflow are identical between local dev and CI.
    A test that ran again has one bundle for each attempt: `tests/<case>/`, then
    `tests/<case> (attempt 2)/`. `bundle_dir` names the last attempt.
    - `trace.zip` -> full Playwright trace (only on FAILED/TIMEOUT/KILLED)
+   - `trace_console_<n>.zip` -> the trace of Console n, when the test opens several
    - `server.log` -> server log sliced to this test's wall-clock window
    - `*.png`, `*.json`, `*.csv` -> screenshots and exports the test produced
 4. **Open the trace shell-first** when `all-failures.md` doesn't pinpoint it:
@@ -614,8 +612,8 @@ def main() -> None:
         conductor.finalize_bundle()
 
         conductor.log("Fin.")
-        if hasattr(conductor, "tests") and conductor.tests:
-            stats = conductor._get_test_statistics()
+        if conductor.tests:
+            stats = conductor.report_client.get_statistics()
 
             if stats["total_failed"] > 0:
                 conductor.log(

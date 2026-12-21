@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <utility>
 
 #include "client/cpp/channel/channel.h"
@@ -237,27 +238,55 @@ public:
     }
 };
 
-inline void generate_index_data(
-    const x::telem::Frame &f,
-    const std::set<synnax::channel::Key> &index_keys,
+/// @brief writes n timestamps spaced evenly from start to end as the time of the
+/// group at the given position of f. Reuses the buffer of the time that f holds for
+/// the group when it has room.
+/// @param f the frame to write the time to.
+/// @param group the position of the group in the time groups of the writer.
+/// @param start the timestamp of the first sample.
+/// @param end the timestamp after the last sample.
+/// @param n the number of samples.
+inline void emplace_group_time(
+    x::telem::Frame &f,
+    const std::uint32_t group,
     const x::telem::Timestamp &start,
     const x::telem::Timestamp &end,
-    const size_t n_read,
-    const size_t offset
+    const size_t n
 ) {
-    if (index_keys.empty()) return;
-    // One index is the usual case, and it needs no deep copy.
-    if (index_keys.size() == 1) {
-        auto &s = f.series->at(offset);
-        s.clear();
-        s.write_linspace(start, end, n_read);
-        return;
-    }
-    const auto index_data = x::telem::Series::linspace(start, end, n_read);
-    for (size_t i = offset; i < index_keys.size() + offset; i++) {
-        auto &s = f.series->at(i);
-        s.clear();
-        s.write(index_data);
-    }
+    if (f.times != nullptr)
+        for (auto &t: *f.times) {
+            if (t.group != group) continue;
+            if (t.series.cap() < n) {
+                t.series = x::telem::Series::linspace(start, end, n);
+                return;
+            }
+            t.series.clear();
+            t.series.write_linspace(start, end, n);
+            return;
+        }
+    f.emplace_time(group, x::telem::Series::linspace(start, end, n));
+}
+
+/// @brief makes fr hold a series for each of channels and a time for each of the
+/// given number of time groups, by position, each with room for samples_per_chan
+/// samples. Does nothing when fr already holds them, so a read reuses the buffers.
+template<typename ChannelContainer>
+void initialize_frame(
+    x::telem::Frame &fr,
+    const ChannelContainer &channels,
+    const size_t groups,
+    const size_t samples_per_chan
+) {
+    const auto timed = fr.times != nullptr ? fr.times->size() : 0;
+    if (fr.size() == channels.size() && timed == groups) return;
+    fr.clear();
+    fr.reserve(channels.size());
+    for (const auto &ch: channels)
+        fr.emplace(
+            ch->synnax_key,
+            x::telem::Series(ch->ch.data_type, samples_per_chan)
+        );
+    for (std::uint32_t g = 0; g < groups; g++)
+        fr.emplace_time(g, x::telem::Series(x::telem::TIMESTAMP_T, samples_per_chan));
 }
 }

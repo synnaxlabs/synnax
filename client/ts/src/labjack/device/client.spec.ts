@@ -326,38 +326,6 @@ describe("LabJack device", async () => {
       expect(retrieved.ports).toMatchObject({ digitalInput: { DIO2: ch.key } });
     });
 
-    it.each([
-      ["read index", "read_index", "readIndex"],
-      ["write state index", "write_state_index", "writeStateIndex"],
-    ] as const)(
-      "should set and clear the %s in both sessions",
-      async (_, wireName, field) => {
-        const d = await create();
-        const index = await client.channels.create({
-          name: `lj_index_${Math.random().toString(36).slice(2)}`,
-          dataType: "timestamp",
-          isIndex: true,
-        });
-        await other.labjack.devices.retrieve({ key: d.key });
-        await waitForStreamLive(other.connection);
-        const local = client.labjack.devices.watch(d.key);
-        const remote = other.labjack.devices.watch(d.key);
-        const setIndex = async (value: number | null | undefined): Promise<void> => {
-          await client.labjack.devices.dispatch(
-            d.key,
-            labjack.device.set({ path: [wireName], value }),
-          );
-          const expected = value ?? undefined;
-          expect(expectLive(local.getCached())[field]).toBe(expected);
-          await expect.poll(() => expectLive(remote.getCached())[field]).toBe(expected);
-        };
-        await setIndex(index.key);
-        await setIndex(undefined);
-        await setIndex(index.key);
-        await setIndex(null);
-      },
-    );
-
     it("should throw a NotFoundError for a missing device", async () => {
       await expect(
         client.labjack.devices.dispatch(uuid.create(), rename("Missing")),

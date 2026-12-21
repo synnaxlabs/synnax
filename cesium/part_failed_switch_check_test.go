@@ -566,7 +566,7 @@ func (r *partFailRun) cut(ctx context.Context, first, last int) {
 	GinkgoHelper()
 	r.op(ctx, partFailOp{
 		do: func() {
-			Expect(r.db.DeleteTimeRange(ctx, partFailKeys, telem.TimeRange{
+			Expect(r.db.DeleteTimeRange(ctx, partFailKeys, nil, telem.TimeRange{
 				Start: telem.TimeStamp(first) * telem.SecondTS,
 				End:   telem.TimeStamp(last) * telem.SecondTS,
 			})).To(Succeed())

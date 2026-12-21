@@ -176,7 +176,9 @@ var _ = Describe("Deletes on a full disk", func() {
 		// them until the delete logs them in the delete reserve.
 		Expect(write(held, last+1)).To(MatchError(syscall.ENOSPC))
 		Expect(held.Close(ctx)).To(MatchError(syscall.ENOSPC))
-		Expect(db.DeleteTimeRange(ctx, keys[1:2], telem.TimeRangeMax)).To(Succeed())
+		Expect(
+			db.DeleteTimeRange(ctx, keys[1:2], nil, telem.TimeRangeMax),
+		).To(Succeed())
 		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys[1])).Len()).
 			To(BeZero())
 		Eventually(func() int {
@@ -227,6 +229,7 @@ var _ = Describe("Deletes on a full disk", func() {
 			return w.Sync(ctx)
 		}
 		open := func(keys []cesium.ChannelKey, i int) *cesium.Writer {
+			GinkgoHelper()
 			return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    keys[0],
@@ -253,7 +256,7 @@ var _ = Describe("Deletes on a full disk", func() {
 		next := open(keys, 2)
 		Expect(write(keys, 2, next)).To(failure)
 		Expect(next.Close(ctx)).To(failure)
-		Expect(db.DeleteTimeRange(ctx, keys[1:], telem.TimeRangeMax)).To(Succeed())
+		Expect(db.DeleteTimeRange(ctx, keys[1:], nil, telem.TimeRangeMax)).To(Succeed())
 		Eventually(func() int {
 			segments := 0
 			for _, info := range MustSucceed(mem.List(channelKeyToPath(data))) {
@@ -357,6 +360,7 @@ var _ = Describe("Deletes on a full disk", func() {
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{idx},
+				nil,
 				telem.SecondTS.Range(2*telem.SecondTS),
 			)).To(Succeed())
 			if written {
@@ -423,7 +427,7 @@ var _ = Describe("Deletes on a full disk", func() {
 			Expect(writeSynced(ctx, w, keys[i], 2)).To(full)
 			Expect(w.Close(ctx)).To(full)
 		}
-		Expect(db.DeleteTimeRange(ctx, keys[:1], telem.TimeRangeMax)).To(Succeed())
+		Expect(db.DeleteTimeRange(ctx, keys[:1], nil, telem.TimeRangeMax)).To(Succeed())
 		Eventually(func() []string {
 			var segments []string
 			for _, info := range MustSucceed(mem.List(channelKeyToPath(keys[0]))) {

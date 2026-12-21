@@ -194,6 +194,7 @@ var _ = Describe(
 							deleted <- db.DeleteTimeRange(
 								ctx,
 								[]cesium.ChannelKey{data},
+								nil,
 								(11 * telem.SecondTS).Range(13*telem.SecondTS),
 							)
 						}()

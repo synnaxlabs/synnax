@@ -152,7 +152,7 @@ func bindDefaultModules(
 	GinkgoHelper()
 	stringsState := stlstrings.NewProgramState()
 	seriesState := series.NewProgramState()
-	channelState := stlchannels.NewProgramState(nil)
+	channelState := stlchannels.NewProgramState(nil, nil)
 	MustSucceed(stateful.NewHost(ctx, r, seriesState, stringsState))
 	MustSucceed(series.NewHost(ctx, r, seriesState))
 	stringsMod := MustSucceed(stlstrings.NewHost(ctx, r, stringsState, nil))
@@ -1942,6 +1942,7 @@ var _ = Describe("Compiler", func() {
 				f := mod.ExportedFunction("f")
 				// The bits above an i32 result are undefined.
 				call := func(x float64) uint32 {
+					GinkgoHelper()
 					return uint32(MustSucceed(f.Call(ctx, encode[typ](x)))[0])
 				}
 				Expect(call(0)).To(Equal(uint32(0)))

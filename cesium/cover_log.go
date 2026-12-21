@@ -30,6 +30,7 @@ func (e *engine) pushDead(dead []state.Dead) {
 	free := e.free()
 	e.cover.Unlock()
 	e.unlinkLater(free)
+	e.askDelete()
 }
 
 // covered unlinks, off the step of the log, the file of each dead segment whose record

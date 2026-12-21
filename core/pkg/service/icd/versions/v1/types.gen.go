@@ -2268,6 +2268,12 @@ type Message struct {
 	// CycleTime is the send cycle that the protocol states for the message. When absent
 	// the protocol states none.
 	CycleTime *telem.TimeSpan `json:"cycle_time,omitzero" msgpack:"cycle_time,omitempty"`
+	// Replies are the keys of the messages of the ICD that answer the message when a
+	// task sends it as a request. Empty when no message answers it.
+	Replies []MessageKey `json:"replies" msgpack:"replies"`
+	// ReplyTime is the longest time that the device takes to answer the message. When
+	// absent a task waits 100 ms.
+	ReplyTime *telem.TimeSpan `json:"reply_time,omitzero" msgpack:"reply_time,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -2694,9 +2700,9 @@ type ReadBinding struct {
 type ReadMessage struct {
 	// Message is the key of the ICD message to read.
 	Message MessageKey `json:"message" msgpack:"message"`
-	// Index is the key of the field whose channel indexes the others. Absent when the
+	// Time is the key of the field that gives the time of the message. Absent when the
 	// task stamps samples on arrival, or with the timestamp of the Kafka record.
-	Index *FieldKey `json:"index,omitzero" msgpack:"index,omitempty"`
+	Time *FieldKey `json:"time,omitzero" msgpack:"time,omitempty"`
 	// Bindings are the fields the task reads. A field with no binding is not read.
 	Bindings []ReadBinding `json:"bindings" msgpack:"bindings"`
 }

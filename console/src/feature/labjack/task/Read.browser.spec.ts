@@ -366,10 +366,10 @@ describe("Read", () => {
     expect(diChannel.dataType.toString()).toBe("uint8");
 
     const updated = await LabJack.Device.retrieveTarget(client, dev.key);
-    expect(updated.properties.readIndex).not.toBe(0);
     expect(updated.properties.AI.channels.AIN0).toBe(ai.channel);
     expect(updated.properties.DI.channels.DIO8).toBe(di.channel);
-    const index = await client.channels.retrieve(updated.properties.readIndex);
+    expect(diChannel.index).toBe(aiChannel.index);
+    const index = await client.channels.retrieve(aiChannel.index);
     expect(index.name).toBe(`${identifier}_time`);
     expect(index.isIndex).toBe(true);
   });

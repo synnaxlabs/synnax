@@ -145,6 +145,79 @@ TEST(RuntimeTest, LoadRejectsAConfigWithoutAReporter) {
     EXPECT_EQ(result.first, nullptr);
 }
 
+/// @brief returns a config that loads a program with no nodes, whose authorities name
+/// the channels of digests.
+Config authority_config(const std::vector<state::ChannelDigest> &digests) {
+    Config cfg{
+        .program = {},
+        .retrieve_channels = [digests](const std::vector<types::ChannelKey> &keys)
+            -> std::pair<std::vector<state::ChannelDigest>, x::errors::Error> {
+            std::vector<state::ChannelDigest> found;
+            for (const auto key: keys)
+                for (const auto &d: digests)
+                    if (d.key == key) found.push_back(d);
+            return {found, x::errors::NIL};
+        },
+        .report = [](const std::string &, const std::string &) {},
+    };
+    cfg.program.wasm = testutil::empty_wasm();
+    for (const auto &d: digests)
+        cfg.program.authorities.channels[d.key] = 100;
+    return cfg;
+}
+
+/// @brief it should load a channel that only an authority names as an output, with its
+/// index among the channels it writes.
+TEST(RuntimeTest, LoadWritesAChannelThatOnlyAnAuthorityNames) {
+    const auto rt = ASSERT_NIL_P(load(authority_config({
+        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 6},
+    })));
+    EXPECT_EQ(rt->write_channels, std::vector<types::ChannelKey>({5, 6}));
+}
+
+/// @brief it should load an output with no index.
+TEST(RuntimeTest, LoadWritesAChannelWithNoIndex) {
+    const auto rt = ASSERT_NIL_P(load(authority_config({
+        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 0},
+        {.key = 7, .data_type = x::telem::FLOAT64_T, .index = 0, .is_virtual = true},
+    })));
+    EXPECT_EQ(rt->write_channels, std::vector<types::ChannelKey>({5, 7}));
+}
+
+/// @brief it should declare a time group for a stored output with no index, and none
+/// for outputs on an index.
+TEST(RuntimeTest, LoadDeclaresATimeGroupForAStoredOutputWithNoIndex) {
+    const auto rt = ASSERT_NIL_P(load(authority_config({
+        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 6},
+        {.key = 8, .data_type = x::telem::FLOAT64_T, .index = 0},
+    })));
+    EXPECT_EQ(rt->time_groups, std::vector<std::vector<types::ChannelKey>>({{8}}));
+}
+
+/// @brief it should declare one time group for the stored outputs with no index that a
+/// compiled time group holds, and a group of its own for any other.
+TEST(RuntimeTest, LoadMergesTheOutputsOfACompiledTimeGroup) {
+    auto cfg = authority_config({
+        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 0},
+        {.key = 8, .data_type = x::telem::FLOAT64_T, .index = 0},
+        {.key = 9, .data_type = x::telem::FLOAT64_T, .index = 0},
+    });
+    cfg.program.time_groups = std::vector<arc::ir::TimeGroup>{{.channels = {5, 8}}};
+    const auto rt = ASSERT_NIL_P(load(cfg));
+    EXPECT_EQ(
+        rt->time_groups,
+        std::vector<std::vector<types::ChannelKey>>({{5, 8}, {9}})
+    );
+}
+
+/// @brief it should declare no time group when every output has an index.
+TEST(RuntimeTest, LoadDeclaresNoTimeGroupForOutputsOnAnIndex) {
+    const auto rt = ASSERT_NIL_P(load(authority_config({
+        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 6},
+    })));
+    EXPECT_TRUE(rt->time_groups.empty());
+}
+
 /// @brief Test that write() calls error handler with QUEUE_FULL_INPUT when queue is
 /// full.
 TEST(RuntimeTest, WriteCallsErrorHandlerOnQueueFull) {
@@ -753,10 +826,12 @@ TEST(RuntimeClockTest, MovesALateStampPastReservedStamps) {
         state::State::open(
             state::Config{
                 .ir = prog,
-                .channels = {
-                    {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
-                    {.key = 2, .data_type = x::telem::TIMESTAMP_T, .index = 2},
-                },
+                .channels =
+                    {
+                        {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
+                        {.key = 2, .data_type = x::telem::TIMESTAMP_T, .index = 2},
+                    },
+                .groups = {{.channels = {1}, .clock = 2}},
             }
         )
     );

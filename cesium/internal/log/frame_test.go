@@ -130,6 +130,38 @@ var _ = Describe("Frame", func() {
 		Expect(size).To(Equal(f.Size()))
 	})
 
+	It("Should decode the entries of a frame that fails its check", func() {
+		f := log.Frame{Count: 1, Sequence: 9, Entries: entries}
+		b := f.Append(nil, db, generation, 8_192)
+		b[4] ^= 0xFF
+		count, decoded, ok := log.DecodeUnchecked(append(b, 1, 2))
+		Expect(ok).To(BeTrue())
+		Expect(count).To(Equal(uint32(1)))
+		Expect(decoded).To(Equal(entries))
+	})
+
+	It("Should bound the count of a damaged frame by its bytes", func() {
+		f := log.Frame{Count: 1_000, Sequence: 9, Entries: entries}
+		b := f.Append(nil, db, generation, 8_192)
+		count, _, ok := log.DecodeUnchecked(b)
+		Expect(ok).To(BeTrue())
+		// An entry header is 8 bytes.
+		Expect(count).To(Equal(uint32(len(entries) / 8)))
+	})
+
+	DescribeTable(
+		"Should decode no damaged frame whose bytes do not hold it",
+		func(b []byte) {
+			count, decoded, ok := log.DecodeUnchecked(b)
+			Expect(ok).To(BeFalse())
+			Expect(count).To(BeZero())
+			Expect(decoded).To(BeNil())
+		},
+		Entry("no magic", concat(le32(0x464C5044, 0, 0, 0), make([]byte, 16))),
+		Entry("entries past its bytes", concat(le32(0x464C5043, 0, 64, 1),
+			make([]byte, 16))),
+	)
+
 	DescribeTable(
 		"Should give no size for a header that breaks the format",
 		func(b []byte) {

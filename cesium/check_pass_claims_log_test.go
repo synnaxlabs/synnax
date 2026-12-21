@@ -128,6 +128,7 @@ var _ = Describe("Claims beside the check pass, on the pointer log", func() {
 					return db.DeleteTimeRange(
 						ctx,
 						[]cesium.ChannelKey{root.index, root.data},
+						nil,
 						telem.TimeRange{
 							Start: 3 * telem.SecondTS,
 							End:   4 * telem.SecondTS,
@@ -335,7 +336,7 @@ var _ = Describe("Claims beside the check pass, on the pointer log", func() {
 		deleted := make(chan error, 1)
 		go func() {
 			deleted <- db.DeleteTimeRange(
-				ctx, []cesium.ChannelKey{root.index, root.data}, tr,
+				ctx, []cesium.ChannelKey{root.index, root.data}, nil, tr,
 			)
 		}()
 		Eventually(disk.waiting).Should(Receive())
@@ -360,7 +361,7 @@ var _ = Describe("Claims beside the check pass, on the pointer log", func() {
 			ctx SpecContext,
 		) {
 			disk := MustSucceed(fault.New(fault.Config{}))
-			old := writePassRoot(ctx, disk)
+			old := writePassRoot(disk)
 			// Pointer 1 of the index holds the stamps 11 to 20. The lost one is 15.
 			p := indexPointers(disk, passIdx)[1]
 			zero(disk, oldFileName(passIdx, p), p.offset+4*8, 8)

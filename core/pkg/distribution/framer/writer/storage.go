@@ -42,15 +42,11 @@ func (s *Service) newStorage(
 	leased leasedChannels,
 ) (StreamWriter, error) {
 	indexes := channel.StampedIndexes(channels)
-	var (
-		autoIndex *indexStamper
-		err       error
-	)
-	if *cfg.AutoIndex {
+	if *cfg.AutoIndex || cfg.arrivalTimed() {
 		cfg = withIndexes(cfg, indexes)
 		gated = withIndexes(gated, indexes)
-		autoIndex = newIndexStamper(cfg.Keys.Uint32(), indexes, cfg.Start)
 	}
+	autoIndex := newIndexStamper(cfg, indexes)
 	releaseStored, err := s.claims.hold(ctx, cfg.Keys)
 	if err != nil {
 		return nil, err
@@ -209,17 +205,20 @@ func (s *Service) openShared(
 	for i, c := range ws {
 		c.member.ready = make(chan struct{})
 		c.entry.join(c.member)
-		groups[i] = cesium.Group{Index: c.clock, Keys: c.member.keys}
+		groups[i] = withTimeOf(
+			cesium.Group{Index: c.clock, Keys: c.member.keys},
+			cfg.TimeOf,
+		)
 		if c.deferred != nil {
 			groups[i].SyncClock = c.entry.syncClock
 		}
 	}
 	w, err := s.cfg.TS.OpenWriter(ctx, cesium.WriterConfig{
-		Groups:           groups,
-		Start:            cfg.Start,
-		Inheriting:       true,
-		EnableAutoCommit: cfg.EnableAutoCommit,
-		Holder:           cfg.ControlSubject,
+		Groups:     groups,
+		Start:      cfg.Start,
+		Inheriting: true,
+		Streamed:   cfg.Mode.stream(),
+		Holder:     cfg.ControlSubject,
 	})
 	for _, c := range ws {
 		c.entry.mu.Lock()
@@ -239,15 +238,18 @@ func (s *Service) openShared(
 func (s *Service) openOwn(ctx context.Context, cfg Config, ws []*clockWriter) error {
 	for _, c := range ws {
 		wCfg := cesium.WriterConfig{
-			Start:            cfg.Start,
-			Bounded:          cfg.Mode == ModePersistOnly,
-			Unstored:         cfg.Mode == ModeStreamOnly,
-			EnableAutoCommit: cfg.EnableAutoCommit,
-			Holder:           cfg.ControlSubject,
+			Start:    cfg.Start,
+			Bounded:  cfg.Mode == ModePersistOnly,
+			Unstored: cfg.Mode == ModeStreamOnly,
+			Streamed: cfg.Mode.stream(),
+			Holder:   cfg.ControlSubject,
 		}
 		if *s.cfg.PointerLogEnabled {
-			group := cesium.Group{Index: c.clock, Keys: c.member.keys}
-			if c.deferred != nil && c.entry != nil {
+			group := withTimeOf(
+				cesium.Group{Index: c.clock, Keys: c.member.keys},
+				cfg.TimeOf,
+			)
+			if c.deferred != nil {
 				group.SyncClock = c.entry.syncClock
 			}
 			wCfg.Groups = []cesium.Group{group}
