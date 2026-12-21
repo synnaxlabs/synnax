@@ -138,14 +138,18 @@ var _ = Describe("CompileCall", func() {
 	)
 
 	DescribeTable("should dispatch the len builtins without resolving a symbol",
-		func(head, tail, source string) {
+		func(head, tail, source string, expected ...any) {
 			Expect(expression.CompileCall(ctx, head, tail, args(source))).
 				To(Equal(types.I64()))
-			Expect(FinalizeContext(ctx)).ToNot(BeEmpty())
+			Expect(FinalizeContext(ctx)).To(MatchOpcodes(expected...))
 		},
-		Entry("len", "len", "", `"hello"`),
-		Entry("string.len", "string", "len", `"hello"`),
-		Entry("series.len", "series", "len", "s"),
+		Entry("len", "len", "", `"hello"`,
+			OpI32Const, int32(0), OpI32Const, int32(5), OpCall, uint32(0),
+			OpCall, uint32(1)),
+		Entry("string.len", "string", "len", `"hello"`,
+			OpI32Const, int32(0), OpI32Const, int32(5), OpCall, uint32(0),
+			OpCall, uint32(1)),
+		Entry("series.len", "series", "len", "s", OpLocalGet, 1, OpCall, uint32(0)),
 	)
 
 	DescribeTable("should reject a call that cannot bind",

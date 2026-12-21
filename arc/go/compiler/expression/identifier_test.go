@@ -299,7 +299,7 @@ var _ = Describe("Identifier Compilation", func() {
 				}))
 				byteCode, exprType := compileWithCtx(ctx, "r")
 				Expect(exprType).To(Equal(types.I32()))
-				Expect(byteCode).ToNot(BeEmpty())
+				Expect(byteCode).To(MatchOpcodes(OpLocalGet, 0, OpCall, uint32(0)))
 			},
 		)
 
@@ -499,7 +499,11 @@ var _ = Describe("Identifier Compilation", func() {
 				}))
 				byteCode, exprType := compileWithCtx(ctx, "greeting")
 				Expect(exprType).To(Equal(types.String()))
-				Expect(byteCode).ToNot(BeEmpty())
+				Expect(byteCode).To(MatchOpcodes(
+					OpI32Const, int32(0),
+					OpI32Const, int32(2),
+					OpCall, uint32(0),
+				))
 			},
 		)
 
