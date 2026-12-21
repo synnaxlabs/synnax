@@ -16,6 +16,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strconv"
 	"sync/atomic"
 	"uuid"
 
@@ -243,7 +244,7 @@ func (c Config) Validate() error {
 	return v.Error()
 }
 
-// validateDataTypes checks that each entry of c.DataTypes names a data type for a
+// validateDataTypes checks that each entry of c.DataTypes names a known data type for a
 // channel of c.Keys.
 func (c Config) validateDataTypes() error {
 	for _, key := range slices.Sorted(maps.Keys(c.DataTypes)) {
@@ -256,6 +257,11 @@ func (c Config) validateDataTypes() error {
 			)
 		case c.DataTypes[key] == "":
 			err = channelInvalid(key, "has an empty data type")
+		case telem.CodeOf(c.DataTypes[key]) == telem.DataTypeCodeUnknown:
+			err = channelInvalid(
+				key,
+				"has an unknown data type "+strconv.Quote(string(c.DataTypes[key])),
+			)
 		}
 		if err != nil {
 			return validate.PathedError(err, "data_types")
