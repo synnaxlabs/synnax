@@ -669,6 +669,17 @@ TEST(TestSeries, testOstreamOperatorUUID) {
     );
 }
 
+/// @brief it should print the samples of a bytes series as hex.
+TEST(TestSeries, testOstreamOperatorBytes) {
+    const Series s(
+        std::vector<std::string>{std::string("\x00\xff\x10", 3), ""},
+        BYTES_T
+    );
+    std::ostringstream oss;
+    oss << s;
+    ASSERT_EQ(oss.str(), "Series(type: bytes, size: 2, cap: 2, data: [00ff10  ])");
+}
+
 class SeriesAtTest : public ::testing::Test {
 protected:
     template<typename T>
