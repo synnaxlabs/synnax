@@ -72,8 +72,8 @@ var _ = Describe("Late keys of a read", func() {
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 	}
-	// write commits two samples from start with a writer of its own.
-	write := func(
+	// writeLate commits two samples from start with a writer of its own.
+	writeLate := func(
 		ctx context.Context,
 		start telem.TimeStamp,
 		clock cesium.ChannelKey,
@@ -128,21 +128,21 @@ var _ = Describe("Late keys of a read", func() {
 			"when both come late together",
 			func(ctx context.Context) *cesium.Iterator {
 				iter := read(idx, data)
-				write(ctx, 10, idx, data)
+				writeLate(ctx, 10, idx, data)
 				return iter
 			},
 		),
 		Entry("when the index was there at the open", func(
 			ctx context.Context,
 		) *cesium.Iterator {
-			write(ctx, 10, idx)
+			writeLate(ctx, 10, idx)
 			return read(idx, data)
 		}),
 		Entry("when the index came late before it", func(
 			ctx context.Context,
 		) *cesium.Iterator {
 			iter := read(idx, data)
-			write(ctx, 10, idx)
+			writeLate(ctx, 10, idx)
 			Expect(iter.SeekFirst(ctx)).To(BeTrue())
 			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 			return iter
@@ -154,12 +154,12 @@ var _ = Describe("Late keys of a read", func() {
 			"its newest clock",
 		func(ctx SpecContext) {
 			old, late := GenerateChannelKey(), GenerateChannelKey()
-			write(ctx, 10, old, data)
-			write(ctx, 20, idx, data)
+			writeLate(ctx, 10, old, data)
+			writeLate(ctx, 20, idx, data)
 			iter := read(data, late)
 			Expect(iter.SeekFirst(ctx)).To(BeTrue())
 			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
-			write(ctx, 30, idx, late)
+			writeLate(ctx, 30, idx, late)
 			// The edges of the spans cut the samples of each clock, so each step looks
 			// stamps up on it.
 			Expect(iter.SeekGE(ctx, 11*telem.SecondTS)).To(BeTrue())
@@ -177,15 +177,16 @@ var _ = Describe("Late keys of a read", func() {
 		clocks := make([]cesium.ChannelKey, 10)
 		for i := range clocks {
 			clocks[i] = GenerateChannelKey()
-			write(ctx, 10, clocks[i])
+			writeLate(ctx, 10, clocks[i])
 		}
 		first, second := GenerateChannelKey(), GenerateChannelKey()
 		iter := read(
-			append([]cesium.ChannelKey{data, idx, first, second}, clocks...)...)
-		write(ctx, 20, clocks[9], data)
-		write(ctx, 20, idx, first)
+			append([]cesium.ChannelKey{data, idx, first, second}, clocks...)...,
+		)
+		writeLate(ctx, 20, clocks[9], data)
+		writeLate(ctx, 20, idx, first)
 		Expect(iter.SeekFirst(ctx)).To(BeTrue())
-		write(ctx, 30, idx, second)
+		writeLate(ctx, 30, idx, second)
 		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
 		Expect(valuesOf(iter, data)).To(Equal([]int64{20, 21}))
