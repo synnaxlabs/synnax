@@ -242,12 +242,15 @@ version carries a migration from the version that shipped:
   one ICD per task. A v4 write sent only the last sample of a frame. The v5 write sends
   one request for each sample, as §3.1 says.
 - Phase 36 moves the request of each HTTP endpoint into an ICD message, so the HTTP v5
-  migration also makes that message from each v4 endpoint. The migration cannot tell a
-  credential or a value of one unit from a value that every unit shares, so it puts no
-  v4 value in the ICD. The message holds the method, the path, and an open field for
-  each header, query parameter, and the body. The task holds the v4 value of each field.
-  A user can then make a shared value a field default in the ICD, and move a credential
-  into the server's `auth`.
+  migration also makes that message from each v4 endpoint. The message holds the method
+  and the path. A read endpoint's fixed body, and each static field of a write body,
+  becomes a field default, as the write lift does today
+  (`core/pkg/service/icd/versions/v1/lift.go:249-261`). Headers and query parameters are
+  where a token or a unit's ID most often lives, and the migration cannot tell those
+  values from values that every unit shares. So the message holds an open field for each
+  header and query parameter, and the task holds its v4 value. A user can then make a
+  shared value a field default, and move a credential into the server's `auth`. A
+  credential written in a body still lands in the ICD. The trade is real.
 
 The MQTT v1 to v2 migration writes ICDs when a Core upgrades.
 
