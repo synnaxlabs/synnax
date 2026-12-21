@@ -1,0 +1,98 @@
+{
+  "description": "A header has an empty default, another header has a default with a line break, a path parameter has an empty default, and a parameter has the key of a field.",
+  "codec_rejects": false,
+  "problems": [
+    {
+      "path": "messages.0.http.parameters.0.default",
+      "message": "default of a header must not be empty"
+    },
+    {
+      "path": "messages.0.http.parameters.1.default",
+      "message": "header value must not hold a control character other than a space or a tab"
+    },
+    {
+      "path": "messages.0.http.parameters.2.default",
+      "message": "default of a path parameter must not be empty"
+    },
+    {
+      "path": "messages.0.http.parameters.3.key",
+      "message": "duplicate field key 00000000-0000-4000-8000-00000000000a"
+    }
+  ],
+  "icd": {
+    "key": "00000000-0000-4000-8000-000000000fff",
+    "name": "Fixture",
+    "messages": [
+      {
+        "key": "00000000-0000-4000-8000-000000000001",
+        "name": "POST /units/{unit}",
+        "payload": {
+          "format": "json",
+          "fields": [
+            {
+              "type": "string",
+              "key": "00000000-0000-4000-8000-00000000000a",
+              "name": "mode",
+              "scale": 1,
+              "offset": 0,
+              "units": "",
+              "pointer": "/mode",
+              "default": "fast"
+            }
+          ]
+        },
+        "http": {
+          "method": "POST",
+          "path": "/units/{unit}",
+          "parameters": [
+            {
+              "key": "00000000-0000-4000-8000-000000000010",
+              "name": "X-A",
+              "location": "header",
+              "default": ""
+            },
+            {
+              "key": "00000000-0000-4000-8000-000000000011",
+              "name": "X-B",
+              "location": "header",
+              "default": "a\nb"
+            },
+            {
+              "key": "00000000-0000-4000-8000-000000000012",
+              "name": "unit",
+              "location": "path",
+              "default": ""
+            },
+            {
+              "key": "00000000-0000-4000-8000-00000000000a",
+              "name": "q",
+              "location": "query"
+            }
+          ],
+          "idempotent": false
+        },
+        "replies": ["00000000-0000-4000-8000-000000000002"]
+      },
+      {
+        "key": "00000000-0000-4000-8000-000000000002",
+        "name": "GET /units/{unit} response",
+        "payload": {
+          "format": "text",
+          "delimiter": ",",
+          "prefix": "R",
+          "fields": [
+            {
+              "key": "00000000-0000-4000-8000-00000000000b",
+              "name": "value",
+              "scale": 1,
+              "offset": 0,
+              "units": "",
+              "encoding": "delimited",
+              "position": 1
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

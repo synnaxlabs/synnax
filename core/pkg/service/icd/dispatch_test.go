@@ -20,6 +20,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/query"
@@ -233,6 +234,16 @@ var _ = Describe("Apply", func() {
 				Value: f,
 			})
 		}, "messages.0.payload.fields.0.key: required"),
+		Entry("an HTTP parameter with no key", func() icd.Action {
+			return set(messagePath(0, "http"), icd.HTTPRequest{
+				Method: xhttp.MethodGet,
+				Path:   "/status",
+				Parameters: []icd.HTTPParameter{{
+					Name:     "units",
+					Location: icd.HTTPParameterLocationQuery,
+				}},
+			})
+		}, "messages.0.http.parameters.0.key: required"),
 	)
 
 	It("Should reject a value the ICD cannot hold", func(ctx SpecContext) {

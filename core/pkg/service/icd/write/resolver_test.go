@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/errors"
+	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -366,6 +367,201 @@ var _ = Describe("Resolver", func() {
 				).
 					To(MatchError(`entries.0.requests.0.message.message: the ICD ` +
 						given.Name + ` does not have the message`))
+			})
+		})
+
+		Describe("An HTTP write", func() {
+			unit := icd.HTTPParameter{
+				Key:      uuid.New(),
+				Name:     "unit",
+				Location: icd.HTTPParameterLocationPath,
+			}
+			token := icd.HTTPParameter{
+				Key:      uuid.New(),
+				Name:     "X-Key",
+				Location: icd.HTTPParameterLocationHeader,
+				Default:  new("abc"),
+			}
+			// command returns a message that sends temp in a PUT request to path with
+			// params.
+			command := func(path string, params ...icd.HTTPParameter) icd.Message {
+				m := jsonMessage("Command", temp)
+				m.HTTP = &icd.HTTPRequest{
+					Method:     xhttp.MethodPut,
+					Path:       path,
+					Parameters: params,
+				}
+				return m
+			}
+			// checkHTTP checks the write of wm, a write of m, in an HTTP task when
+			// http is true.
+			checkHTTP := func(
+				ctx context.Context,
+				m icd.Message,
+				wm icd.WriteMessage,
+				http bool,
+			) error {
+				ic := icd.ICD{Key: uuid.New(), Name: "API", Messages: []icd.Message{m}}
+				return resolver.Check(
+					ctx,
+					db,
+					[]write.Write{{
+						Path:    []string{"endpoints", "0", "message"},
+						ICD:     ic.Key,
+						Message: wm,
+						HTTP:    http,
+					}},
+					map[icd.Key]icd.ICD{ic.Key: ic},
+					nil,
+					nil,
+				)
+			}
+			str := func(v string) icd.WriteValueVariant {
+				return icd.StringWriteValue{Value: v}
+			}
+			cmd := command("/units/{unit}", unit, token)
+
+			It("Should accept a value for each open parameter", func(ctx SpecContext) {
+				Expect(checkHTTP(
+					ctx,
+					cmd,
+					writeOf(cmd, bind(temp), valueOf(unit.Key, str("pump 1"))),
+					true,
+				)).To(Succeed())
+			})
+
+			DescribeTable("Should refuse a request or a parameter value at its path",
+				func(
+					ctx SpecContext,
+					m icd.Message,
+					bindings []icd.WriteBinding,
+					expected string,
+				) {
+					Expect(checkHTTP(ctx, m, writeOf(m, bindings...), true)).
+						To(SatisfyAll(
+							MatchError(validate.ErrValidation),
+							MatchError("endpoints.0.message."+expected),
+						))
+				},
+				Entry("a message with no HTTP request",
+					jsonMessage("Command", temp),
+					[]icd.WriteBinding{bind(temp)},
+					"message: message Command has no HTTP request",
+				),
+				Entry("a path with a query",
+					command("/units?all=1"),
+					[]icd.WriteBinding{bind(temp)},
+					"message: message Command: path must not hold a query, a "+
+						"fragment, or whitespace",
+				),
+				Entry("a parameter with no name",
+					command("/units", icd.HTTPParameter{
+						Key:      uuid.New(),
+						Location: icd.HTTPParameterLocationQuery,
+						Default:  new("1"),
+					}),
+					[]icd.WriteBinding{bind(temp)},
+					"message: message Command: a parameter has no name",
+				),
+				Entry("a header name that is not a token",
+					command("/units", icd.HTTPParameter{
+						Key:      uuid.New(),
+						Name:     "X Key",
+						Location: icd.HTTPParameterLocationHeader,
+						Default:  new("1"),
+					}),
+					[]icd.WriteBinding{bind(temp)},
+					`message: message Command: header name "X Key" must be a `+
+						"token, with no spaces or separators",
+				),
+				Entry("an empty default of a header",
+					command("/units", icd.HTTPParameter{
+						Key:      uuid.New(),
+						Name:     "X-A",
+						Location: icd.HTTPParameterLocationHeader,
+						Default:  new(""),
+					}),
+					[]icd.WriteBinding{bind(temp)},
+					"message: message Command: default: header X-A needs a value "+
+						"that is not empty",
+				),
+				Entry("a parameter with no value and no default",
+					cmd,
+					[]icd.WriteBinding{bind(temp)},
+					"bindings."+unit.Key.String()+": message Command: path "+
+						"parameter unit needs a value or a default",
+				),
+				Entry("a channel on a parameter",
+					cmd,
+					[]icd.WriteBinding{bind(temp), channelOf(unit.Key, valueKey, nil)},
+					"bindings.1: path parameter unit takes a value, not a channel",
+				),
+				Entry("two values of a parameter",
+					cmd,
+					[]icd.WriteBinding{
+						bind(temp),
+						valueOf(unit.Key, str("a")),
+						valueOf(unit.Key, str("b")),
+					},
+					"bindings.1.field: path parameter unit has more than one binding",
+				),
+				Entry("a value that is not a string",
+					cmd,
+					[]icd.WriteBinding{
+						bind(temp),
+						valueOf(unit.Key, icd.FloatWriteValue{Value: 1}),
+					},
+					"bindings.1.value: path parameter unit needs a string value",
+				),
+				Entry("an empty value of a path parameter",
+					cmd,
+					[]icd.WriteBinding{bind(temp), valueOf(unit.Key, str(""))},
+					"bindings.1.value: path parameter unit needs a value that is "+
+						"not empty",
+				),
+				Entry("a header value with a line break",
+					cmd,
+					[]icd.WriteBinding{
+						bind(temp),
+						valueOf(unit.Key, str("a")),
+						valueOf(token.Key, str("a\nb")),
+					},
+					"bindings.2.value: header value must not hold a control "+
+						"character other than a space or a tab",
+				),
+			)
+
+			It("Should refuse a value of a parameter in a write that is not HTTP",
+				func(ctx SpecContext) {
+					Expect(checkHTTP(
+						ctx,
+						cmd,
+						writeOf(cmd, bind(temp), valueOf(unit.Key, str("a"))),
+						false,
+					)).To(MatchError("endpoints.0.message.bindings.1.field: path " +
+						"parameter unit of message Command takes a value only in an " +
+						"HTTP task"))
+				},
+			)
+
+			It("Should give the index of each binding of the payload in its error, "+
+				"after a binding of a parameter", func(ctx SpecContext) {
+				m := cmd
+				m.Payload = icd.Payload{Variant: icd.JSONPayload{
+					Fields: []icd.JSONField{temp, limit},
+				}}
+				Expect(checkHTTP(
+					ctx,
+					m,
+					writeOf(
+						m,
+						valueOf(unit.Key, str("a")),
+						bind(temp),
+						valueOf(limit.Base().Key, str("high")),
+					),
+					true,
+				)).To(MatchError("endpoints.0.message.bindings.2.value: field limit " +
+					"of kind float needs a value of its kind"))
 			})
 		})
 
@@ -1140,6 +1336,22 @@ var _ = Describe("Resolver", func() {
 					setReply(ctx, setpoint, int64(50*telem.Millisecond), "reply_time")
 					Expect(sum(ctx, w)).ToNot(Equal(before))
 				},
+			)
+
+			DescribeTable("Should change when the HTTP request of the message of an "+
+				"HTTP write changes, and only then",
+				func(ctx SpecContext, http bool) {
+					w := writeAt(0, stored.Key, writeOf(setpoint, bind(temp)))
+					w.HTTP = http
+					before := sum(ctx, w)
+					setReply(ctx, setpoint, icd.HTTPRequest{
+						Method: xhttp.MethodPut,
+						Path:   "/setpoint",
+					}, "http")
+					Expect(sum(ctx, w) != before).To(Equal(http))
+				},
+				Entry("an HTTP write", true),
+				Entry("a write that is not HTTP", false),
 			)
 
 			It("Should not change when the reply time of a message that a write "+

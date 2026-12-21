@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/x/content"
+	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -161,6 +162,57 @@ var _ = Describe("HashFraming", func() {
 	It("Should mark an ICD with no framing", func() {
 		unwritten := content.NewHash()
 		Expect(sum(nil)).ToNot(Equal(unwritten.Sum()))
+	})
+})
+
+var _ = Describe("HashHTTP", func() {
+	var key icd.MessageKey
+	BeforeEach(func() { key = uuid.New() })
+	unit := uuid.New()
+	// sent returns an ICD whose message with key sends r.
+	sent := func(r *icd.HTTPRequest) icd.ICD {
+		m := jsonMessage()
+		m.Key = key
+		m.HTTP = r
+		return icd.ICD{Messages: []icd.Message{m}}
+	}
+	request := func(method xhttp.Method, path string, d *string) *icd.HTTPRequest {
+		return &icd.HTTPRequest{
+			Method: method,
+			Path:   path,
+			Parameters: []icd.HTTPParameter{{
+				Key:      unit,
+				Name:     "unit",
+				Location: icd.HTTPParameterLocationPath,
+				Default:  d,
+			}},
+		}
+	}
+	sum := func(ic icd.ICD) string {
+		GinkgoHelper()
+		h := content.NewHash()
+		Expect(icd.HashHTTP(&h, ic, key)).To(Succeed())
+		return h.Sum()
+	}
+	base := request(xhttp.MethodGet, "/units/{unit}", nil)
+
+	It("Should give the same sum for the same request", func() {
+		Expect(sum(sent(base))).
+			To(Equal(sum(sent(request(xhttp.MethodGet, "/units/{unit}", nil)))))
+	})
+
+	DescribeTable("Should change when the request changes",
+		func(r *icd.HTTPRequest) {
+			Expect(sum(sent(base))).ToNot(Equal(sum(sent(r))))
+		},
+		Entry("its method", request(xhttp.MethodPost, "/units/{unit}", nil)),
+		Entry("its path", request(xhttp.MethodGet, "/v2/units/{unit}", nil)),
+		Entry("a default", request(xhttp.MethodGet, "/units/{unit}", new("p1"))),
+		Entry("no request", nil),
+	)
+
+	It("Should mark a message that the ICD lacks", func() {
+		Expect(sum(icd.ICD{})).ToNot(Equal(sum(sent(nil))))
 	})
 })
 
