@@ -14,11 +14,13 @@ from synnax import can
 from tests.driver.bus_task import READING
 from tests.driver.can_read import CANRead
 from tests.driver.task import create_index
+from x import payload
 
 
 class CANPoll(CANRead):
-    """Polls the CAN simulator for two OBD-II values with one request each, on a virtual
-    SocketCAN interface. Both replies have one CAN ID, and their third byte names the
+    """Polls the CAN simulator for two OBD-II values on a virtual SocketCAN interface.
+    Each request is a message of the ICD with the CAN ID of the requests, and names the
+    reply as its answer. Both replies have one CAN ID, and their third byte names the
     value."""
 
     task_name = "CAN Poll"
@@ -49,19 +51,42 @@ class CANPoll(CANRead):
                 multiplex_values=[INTAKE_PRESSURE],
             ),
         ]
-        payload = sy.icd.BinaryPayload(
-            identifier=sy.icd.CANIdentifier(id=CANSim.reply_id), fields=fields
+        reply = sy.icd.Message(
+            name="reply",
+            payload=sy.icd.BinaryPayload(
+                identifier=sy.icd.CANIdentifier(id=CANSim.reply_id), fields=fields
+            ),
         )
-        return sy.ICD(
-            name=name, messages=[sy.icd.Message(name="reply", payload=payload)]
-        )
+        requests = [
+            sy.icd.Message(
+                name=f"request {p:#04x}",
+                payload=sy.icd.BinaryPayload(
+                    identifier=sy.icd.CANIdentifier(id=CANSim.request_id),
+                    fields=[
+                        sy.icd.UnsignedBinaryField(
+                            name=f"byte {i + 1}",
+                            start_bit=i * 8,
+                            default=payload.Unsigned(b),
+                        )
+                        for i, b in enumerate(obd_request(p))
+                    ],
+                ),
+                replies=[reply.key],
+            )
+            for p in (COOLANT_TEMPERATURE, INTAKE_PRESSURE)
+        ]
+        return sy.ICD(name=name, messages=[reply, *requests])
 
     def task(self, *, name: str, entries: list[sy.bus.ReadEntry]) -> can.ReadTask:
         task = super().task(name=name, entries=entries)
+        ic = self.client.icds.retrieve(key=entries[0].icd)
         task.config.entries[0].requests = [
-            can.FrameRequest(
-                id=CANSim.request_id, data=obd_request(p), rate=self.SAMPLE_RATE
+            sy.bus.Request(
+                key=m.name,
+                message=sy.icd.WriteMessage(message=m.key),
+                rate=self.SAMPLE_RATE,
             )
-            for p in (COOLANT_TEMPERATURE, INTAKE_PRESSURE)
+            for m in ic.messages
+            if m.name.startswith("request")
         ]
         return task

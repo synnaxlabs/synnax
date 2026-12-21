@@ -48,7 +48,7 @@ class CANRead(BusReadCase[can.ReadTask]):
         return can.ReadTask(
             name=name,
             device=self.client.can.buses.retrieve(name=self.device_name).key,
-            entries=[can.ReadEntry(icd=e.icd, messages=e.messages) for e in entries],
+            entries=entries,
         )
 
     def set_connection(self, *, simulated: bool) -> None:
