@@ -41,12 +41,14 @@ var _ = Describe("Formatting", func() {
 				}),
 			)
 
-			Expect(edits).ToNot(BeNil())
 			Expect(edits).To(HaveLen(1))
-			Expect(
-				edits[0].NewText,
-			).To(ContainSubstring("func add() {x i32, y i32} i32"))
-			Expect(edits[0].NewText).To(ContainSubstring("return x + y"))
+			Expect(edits[0]).To(Equal(protocol.TextEdit{
+				Range: protocol.Range{
+					Start: protocol.Position{Line: 0, Character: 0},
+					End:   protocol.Position{Line: 0, Character: 39},
+				},
+				NewText: "func add() {x i32, y i32} i32 {\n    return x + y\n}\n",
+			}))
 		})
 
 		It("should return nil for already-formatted code", func(ctx SpecContext) {
@@ -79,8 +81,14 @@ var _ = Describe("Formatting", func() {
 				}),
 			)
 
-			Expect(edits).ToNot(BeNil())
-			Expect(edits[0].NewText).To(ContainSubstring("x := a + b * c"))
+			Expect(edits).To(HaveLen(1))
+			Expect(edits[0]).To(Equal(protocol.TextEdit{
+				Range: protocol.Range{
+					Start: protocol.Position{Line: 0, Character: 0},
+					End:   protocol.Position{Line: 0, Character: 8},
+				},
+				NewText: "x := a + b * c\n",
+			}))
 		})
 
 		It("should respect tab size option", func(ctx SpecContext) {
@@ -111,9 +119,14 @@ var _ = Describe("Formatting", func() {
 				}),
 			)
 
-			Expect(edits).ToNot(BeNil())
-			Expect(edits[0].NewText).To(ContainSubstring("100ms"))
-			Expect(edits[0].NewText).ToNot(ContainSubstring("100 ms"))
+			Expect(edits).To(HaveLen(1))
+			Expect(edits[0]).To(Equal(protocol.TextEdit{
+				Range: protocol.Range{
+					Start: protocol.Position{Line: 0, Character: 0},
+					End:   protocol.Position{Line: 0, Character: 12},
+				},
+				NewText: "delay := 100ms\n",
+			}))
 		})
 	})
 
@@ -159,8 +172,14 @@ var _ = Describe("Formatting", func() {
 				}),
 			)
 
-			Expect(edits).ToNot(BeNil())
-			Expect(edits[0].NewText).To(ContainSubstring("x := 1"))
+			Expect(edits).To(HaveLen(1))
+			Expect(edits[0]).To(Equal(protocol.TextEdit{
+				Range: protocol.Range{
+					Start: protocol.Position{Line: 0, Character: 0},
+					End:   protocol.Position{Line: 2, Character: 4},
+				},
+				NewText: "x := 1\ny:=2\nz:=3",
+			}))
 		})
 
 		It(
@@ -179,8 +198,13 @@ var _ = Describe("Formatting", func() {
 					}),
 				)
 				Expect(edits).To(HaveLen(1))
-				Expect(edits[0].NewText).To(ContainSubstring("x := 1"))
-				Expect(edits[0].NewText).To(ContainSubstring("y:=2"))
+				Expect(edits[0]).To(Equal(protocol.TextEdit{
+					Range: protocol.Range{
+						Start: protocol.Position{Line: 0, Character: 0},
+						End:   protocol.Position{Line: 6, Character: 0},
+					},
+					NewText: "func f() {\n    x := 1\n}\nfunc g() {\ny:=2\n}\n",
+				}))
 			},
 		)
 
