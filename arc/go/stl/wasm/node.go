@@ -166,6 +166,7 @@ func (n *nodeImpl) Next(ctx node.Context) {
 	if n.nodeKeySetter != nil {
 		n.nodeKeySetter.SetNodeKey(n.ir.Key)
 	}
+	n.channels.SetReserve(ctx.ReserveStamps)
 	batched := n.batch != nil && maxLength > 1 && n.runBatch(ctx, maxLength, stamps)
 	trapped := !batched && n.runSamples(ctx, maxLength, stamps, stringResults)
 	n.emitOutputs(ctx, stringResults)

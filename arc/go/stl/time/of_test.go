@@ -1,0 +1,143 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package time_test
+
+import (
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/graph"
+	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/runtime/node"
+	"github.com/synnaxlabs/arc/stl/channels"
+	"github.com/synnaxlabs/arc/stl/strings"
+	stltestutil "github.com/synnaxlabs/arc/stl/testutil"
+	"github.com/synnaxlabs/arc/stl/time"
+	"github.com/synnaxlabs/arc/symbol"
+	. "github.com/synnaxlabs/arc/symbol/testutil"
+	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Of", func() {
+	digests := []channels.Digest{
+		{Key: 10, DataType: telem.Float32T, Index: 99},
+		{Key: 99, DataType: telem.TimestampT, Index: 99},
+	}
+	newChannels := func() *channels.ProgramState {
+		return channels.NewProgramState(
+			digests,
+			channels.NewGroups(digests, set.New[uint32](10, 99)),
+		)
+	}
+	// write ingests one sample of channel 10 at stamp ts.
+	write := func(cs *channels.ProgramState, value float32, ts telem.TimeStamp) {
+		data, stamps := telem.NewSeriesV(value), telem.NewSeriesV(ts)
+		data.Clock, stamps.Clock = 99, 99
+		fr := telem.Frame[uint32]{}
+		fr = fr.Append(99, stamps)
+		fr = fr.Append(10, data)
+		cs.Ingest(fr)
+	}
+
+	Describe("OfSymbol", func() {
+		It("Should take a channel and return a stamp in a body and a flow", func() {
+			sym := time.OfSymbol()
+			Expect(sym.Name).To(Equal("of"))
+			Expect(sym.Exec).To(Equal(symbol.ExecBoth))
+			Expect(sym.Trigger).To(Equal(symbol.TriggerOnly))
+			Expect(sym.Type.Inputs).To(HaveLen(1))
+			Expect(sym.Type.Inputs[0].Name).To(Equal("channel"))
+			Expect(sym.Type.Inputs[0].Type.Kind).To(Equal(types.KindChan))
+			Expect(sym.Type.Outputs).To(Equal(types.Params{
+				{Name: ir.DefaultOutputParam, Type: types.TimeStamp()},
+			}))
+		})
+
+		It("Should be a member of the time module", func(ctx SpecContext) {
+			root := symbol.NewRoot(nil, time.NewSymbols())
+			mod := MustSucceed(root.Resolve(ctx, "time", symbol.IncludeInternal))
+			Expect(MustSucceed(mod.Resolve(ctx, "of")).Exec).To(Equal(symbol.ExecBoth))
+		})
+	})
+
+	Describe("Host", func() {
+		It("Should reject a host with no channel state", func(ctx SpecContext) {
+			Expect(time.NewHost(ctx, nil, nil, nil, nil)).Error().
+				To(MatchError(ContainSubstring("channels")))
+		})
+
+		It("Should give a body the stamp of the last sample of a channel", func(
+			ctx SpecContext,
+		) {
+			rt := stltestutil.NewRuntime(ctx)
+			DeferCleanup(rt.Close)
+			cs := newChannels()
+			MustSucceed(time.NewHost(
+				ctx,
+				rt.Underlying(),
+				strings.NewProgramState(),
+				cs,
+				discard,
+			))
+			rt.Passthrough(ctx, "time")
+			call := func() telem.TimeStamp {
+				return telem.TimeStamp(
+					rt.Call(ctx, "time", "of", stltestutil.U32(10))[0],
+				)
+			}
+			Expect(call()).To(BeZero())
+			write(cs, 1, 5*telem.SecondTS)
+			Expect(call()).To(Equal(5 * telem.SecondTS))
+		})
+
+		It("Should create a node that emits the stamps of a channel", func(
+			ctx SpecContext,
+		) {
+			cs := newChannels()
+			factory := MustSucceed(time.NewHost(ctx, nil, nil, cs, nil))
+			g := graph.Graph{
+				Nodes:  []graph.Node{{Key: "of_1"}},
+				Inputs: map[string]msgpack.EncodedJSON{"of_1": {"type": "of"}},
+				Functions: []ir.Function{{
+					Key: "of",
+					Outputs: types.Params{
+						{Name: ir.DefaultOutputParam, Type: types.TimeStamp()},
+					},
+				}},
+			}
+			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
+			Expect(diagnostics).To(HaveNoDiagnostics())
+			s := MustSucceed(node.New(analyzed))
+			n := MustSucceed(factory.Create(node.Config{
+				Node: ir.Node{
+					Key:  "of_1",
+					Type: "of",
+					Outputs: types.Params{
+						{Name: ir.DefaultOutputParam, Type: types.TimeStamp()},
+					},
+					Inputs: types.Params{
+						{Name: "channel", Type: types.U32(), Value: uint32(10)},
+					},
+				},
+				State: s.Node("of_1"),
+			}))
+			write(cs, 1, 5*telem.SecondTS)
+			var changed []int
+			next(ctx, n, 0, node.ReasonChannelInput, &changed)
+			Expect(changed).To(Equal([]int{0}))
+			Expect(s.Node("of_1").Output(0).ValueAt[telem.TimeStamp](-1)).
+				To(Equal(5 * telem.SecondTS))
+		})
+	})
+})

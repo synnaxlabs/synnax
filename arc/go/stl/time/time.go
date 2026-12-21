@@ -13,6 +13,7 @@ package time
 
 import (
 	"context"
+	"strings"
 	stdtime "time"
 
 	acodes "github.com/synnaxlabs/arc/analyzer/codes"
@@ -20,7 +21,8 @@ import (
 	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/runtime/node"
-	"github.com/synnaxlabs/arc/stl/strings"
+	"github.com/synnaxlabs/arc/stl/channels"
+	stlstrings "github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
@@ -37,6 +39,8 @@ const (
 	intervalSymbolName = "interval"
 	waitSymbolName     = "wait"
 	nowSymbolName      = "now"
+	ofSymbolName       = "of"
+	channelInputParam  = "channel"
 	formatSymbolName   = "format"
 	formatInputParam   = "format"
 	tzInputParam       = "tz"
@@ -67,6 +71,18 @@ var (
 		doc.Divider(),
 		doc.Code("arc", "t := time.now()"),
 	)
+	ofDoc = doc.New(
+		doc.Paragraph(
+			"Returns the timestamp of the sample that a read of a channel gives. "+
+				"As a flow source, emits the timestamps of each new series of the "+
+				"channel.",
+		),
+		doc.Divider(),
+		doc.Code(
+			"arc",
+			"alarm_at = time.of(pressure)\ntime.of(pressure) -> pressure_time",
+		),
+	)
 	formatDoc = doc.New(
 		doc.Paragraph(
 			"Formats a timestamp with strftime codes, in UTC or IANA time zone. "+
@@ -79,8 +95,9 @@ var (
 	)
 	moduleDoc = doc.New(
 		doc.Paragraph(
-			"Time-related primitives: reading the current timestamp, string " +
-				"formatting, firing periodic intervals, and waiting fixed durations.",
+			"Time-related primitives: reading the current timestamp and the " +
+				"timestamp of a channel's sample, string formatting, firing periodic " +
+				"intervals, and waiting fixed durations.",
 		),
 	)
 )
@@ -122,7 +139,7 @@ func NewSymbols() []*symbol.Symbol {
 		Doc:     formatDoc,
 	}
 	mod := &symbol.Symbol{Name: name, Kind: symbol.KindModule, Doc: moduleDoc}
-	mod.AddChild(interval, wait, now, format)
+	mod.AddChild(interval, wait, now, format, OfSymbol())
 	intervalBare := *interval
 	intervalBare.Deprecated = interval
 	waitBare := *wait
@@ -130,6 +147,43 @@ func NewSymbols() []*symbol.Symbol {
 	nowBare := *now
 	nowBare.Deprecated = now
 	return []*symbol.Symbol{mod, &intervalBare, &waitBare, &nowBare}
+}
+
+// OfSymbol returns a new symbol of time.of, which takes a channel and returns the
+// timestamp of its sample.
+func OfSymbol() *symbol.Symbol {
+	return &symbol.Symbol{
+		Name: ofSymbolName,
+		Kind: symbol.KindFunction,
+		Exec: symbol.ExecBoth,
+		Type: types.Function(types.FunctionProperties{
+			Inputs: types.Params{{
+				Name: channelInputParam,
+				Type: types.ReadChan(types.Variable("T", nil)),
+			}},
+			Outputs: types.Params{
+				{Name: ir.DefaultOutputParam, Type: types.TimeStamp()},
+			},
+		}),
+		Trigger:          symbol.TriggerOnly,
+		Doc:              ofDoc,
+		AnalyzeArguments: nameChannelMismatch,
+	}
+}
+
+// nameChannelMismatch rewords the type mismatch of an argument that is not a channel,
+// which names the channel type of any value as "chan unknown", to "a channel".
+func nameChannelMismatch(diags *diagnostics.Diagnostics, args []symbol.Argument) {
+	for _, arg := range args {
+		if arg.AST == nil {
+			continue
+		}
+		for _, i := range diags.AtLocation(diagnostics.TokenStart(arg.AST.GetStart())) {
+			if d := &(*diags)[i]; d.Code == acodes.TypeMismatch.Code {
+				d.Message = strings.Replace(d.Message, "chan unknown", "a channel", 1)
+			}
+		}
+	}
 }
 
 // triggerSymbol returns a flow function that takes one positive span input and
@@ -198,9 +252,10 @@ type Host struct {
 	// now is the current cycle's stamp, set by the runtime loop before each pass.
 	// The `now` WASM binding is called from guest code, which has no node Context
 	// to read, so the value is pushed here instead.
-	now     telem.TimeStamp
-	strings *strings.ProgramState
-	report  Reporter
+	now      telem.TimeStamp
+	strings  *stlstrings.ProgramState
+	channels *channels.ProgramState
+	report   Reporter
 	// zones resolves the zone names passed to `format`.
 	zones *tz.Database
 }
@@ -212,25 +267,30 @@ type Reporter func(ctx context.Context, message, description string)
 // The runtime loop calls it before every Scheduler.Next.
 func (h *Host) SetNow(now telem.TimeStamp) { h.now = now }
 
-// NewHost registers the time module's `now` and `format` WASM host bindings with
-// rt and returns a Host handle that acts as the node factory for interval / wait /
-// now. stringState backs the `format` return value, and report receives the warnings
+// NewHost registers the time module's `now`, `of`, and `format` WASM host bindings
+// with rt and returns a Host handle that acts as the node factory for interval, wait,
+// now, and of. channelState gives the timestamps of channel samples, and is required.
+// stringState backs the `format` return value, and report receives the warnings
 // `format` raises. Both are required when rt is set.
 func NewHost(
 	ctx context.Context,
 	rt wazero.Runtime,
-	stringState *strings.ProgramState,
+	stringState *stlstrings.ProgramState,
+	channelState *channels.ProgramState,
 	report Reporter,
 ) (*Host, error) {
-	h := &Host{strings: stringState, report: report}
-	if rt == nil {
-		return h, nil
-	}
 	v := validate.New()
-	v.NotNil("strings", stringState)
-	v.NotNil("report", report)
+	v.NotNil("channels", channelState)
+	if rt != nil {
+		v.NotNil("strings", stringState)
+		v.NotNil("report", report)
+	}
 	if err := v.Error(); err != nil {
 		return nil, err
+	}
+	h := &Host{strings: stringState, channels: channelState, report: report}
+	if rt == nil {
+		return h, nil
 	}
 	h.zones = tz.Open()
 	builder := rt.NewHostModuleBuilder(name)
@@ -238,6 +298,10 @@ func NewHost(
 		WithFunc(func(_ context.Context) uint64 {
 			return uint64(h.now)
 		}).Export(nowSymbolName)
+	builder = builder.NewFunctionBuilder().
+		WithFunc(func(_ context.Context, key uint32) uint64 {
+			return uint64(h.channels.ReadStamp(key))
+		}).Export(ofSymbolName)
 	builder = builder.NewFunctionBuilder().
 		WithFunc(func(ctx context.Context, v int64, format, zone uint32) uint32 {
 			f, fOK := h.strings.Get(format)
@@ -294,6 +358,9 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 
 	case nowSymbolName:
 		return &now{State: cfg.State}, nil
+
+	case ofSymbolName:
+		return channels.NewTimeSource(cfg, h.channels)
 
 	default:
 		return nil, query.ErrNotFound

@@ -171,7 +171,13 @@ func newProgramHarness(
 	authorityState := &control.ProgramState{}
 	wasmRT := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler())
 
-	timeMod := MustSucceed(time.NewHost(ctx, wasmRT, stringsState, discardReport))
+	timeMod := MustSucceed(time.NewHost(
+		ctx,
+		wasmRT,
+		stringsState,
+		channelState,
+		discardReport,
+	))
 	channelMod := MustSucceed(channels.NewHost(ctx, wasmRT, channelState, stringsState))
 	statefulMod := MustSucceed(stateful.NewHost(ctx, wasmRT, seriesState, stringsState))
 	MustSucceed(series.NewHost(ctx, wasmRT, seriesState))
