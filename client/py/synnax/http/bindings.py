@@ -9,6 +9,7 @@
 
 import re
 from collections.abc import Iterable, Sequence
+from urllib.parse import quote
 
 from freighter import UnaryClient
 from synnax import icd
@@ -26,7 +27,11 @@ def _request(
     return method, path, sorted((q.parameter, q.value) for q in query)
 
 
-_TEMPLATE = re.compile(r"\{([^{}]*)\}")
+_TEMPLATE = re.compile(r"\{([^}]*)\}")
+
+# The bytes other than letters and digits that one path segment holds as they are, as
+# the Driver encodes a path parameter.
+_SEGMENT_MARKS = "-._~!$&'()*+,;=:@"
 
 
 def _sent(
@@ -35,7 +40,8 @@ def _sent(
     """Returns the method, path, and query parameters that msg sends with bindings, or
     None when msg is not an HTTP request. A parameter takes the string value that a
     binding gives it, else its default. A path parameter fills each {name} that names
-    it, and a parameter with no value is left out."""
+    it as one path segment, encoded as the Driver encodes it, and a parameter with no
+    value is left out."""
     if msg.http is None:
         return None
     given = {
@@ -51,7 +57,10 @@ def _sent(
             values[(p.location, p.name)] = value
 
     def fill(m: re.Match[str]) -> str:
-        return values.get(("path", m.group(1)), m.group(0))
+        value = values.get(("path", m.group(1)))
+        if value is None:
+            return m.group(0)
+        return quote(value, safe=_SEGMENT_MARKS)
 
     path = _TEMPLATE.sub(fill, msg.http.path)
     query = [

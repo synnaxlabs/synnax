@@ -737,7 +737,10 @@ class TestHTTPServerBindings:
             icd=ic.key,
             request=sy.icd.WriteMessage(
                 message=request.key,
-                bindings=[string_value(unit.key, "7"), string_value(given.key, "2")],
+                bindings=[
+                    string_value(unit.key, "pump 7/a%"),
+                    string_value(given.key, "2"),
+                ],
             ),
             messages=[
                 sy.icd.ReadMessage(
@@ -751,7 +754,7 @@ class TestHTTPServerBindings:
                 key="5",
                 request=sy.http.server.ReadRequest(
                     method="POST",
-                    path="/units/7/{other}",
+                    path="/units/pump%207%2Fa%25/{other}",
                     query=[
                         http.QueryParam(parameter="scale", value="2"),
                         http.QueryParam(parameter="units", value="SI"),
