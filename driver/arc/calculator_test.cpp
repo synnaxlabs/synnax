@@ -14,6 +14,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -154,10 +155,20 @@ TEST_F(CalculatorTest, JoinsIndexedInputsBySampleTime) {
     const auto calc = this->create_calculated("calc_sum", a.name + " + " + b.name);
     auto calculator = this->load(calc);
     const auto stamp = x::telem::Timestamp::now();
-    x::telem::Frame frame(a.key, x::telem::Series(static_cast<int64_t>(3)));
-    frame.emplace(a_index.key, x::telem::Series(stamp));
-    frame.emplace(b.key, x::telem::Series(static_cast<int64_t>(4)));
-    frame.emplace(b_index.key, x::telem::Series(stamp));
+    // The streamer and the bus give each series of an indexed channel the clock of its
+    // index, and a series with no clock has no index.
+    x::telem::Frame frame(4);
+    for (const auto &[key, index, value]: {
+             std::tuple{a.key, a_index.key, std::int64_t{3}},
+             std::tuple{b.key, b_index.key, std::int64_t{4}},
+         }) {
+        x::telem::Series data(value);
+        data.clock = index;
+        x::telem::Series time(stamp);
+        time.clock = index;
+        frame.emplace(key, std::move(data));
+        frame.emplace(index, std::move(time));
+    }
     calculator.compute(frame);
     ASSERT_EQ(frame.at<int64_t>(calc.key, 0), 7);
 }
