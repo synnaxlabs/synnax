@@ -120,7 +120,6 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 		db := openDBOnFS(
 			ctx,
 			fs,
-			cesium.WithPointerLog(),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			cesium.WithErrorHandler(func(err error) {
 				mu.Lock()

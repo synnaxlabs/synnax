@@ -33,7 +33,6 @@ var _ = Describe("Check: the read handles of a deleted key", func() {
 				ctx,
 				"",
 				cesium.WithFS(faulty),
-				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithFileSizeCap(1),

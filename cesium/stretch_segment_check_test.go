@@ -38,7 +38,6 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 		GinkgoHelper()
 		db = MustSucceed(cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 		}, opts...)...))
 		stop = StartRun(db.Run)

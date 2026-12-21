@@ -76,7 +76,6 @@ func openEndGateDB(
 		opts,
 		cesium.WithIdentity(id),
 		cesium.WithFS(fsys),
-		cesium.WithPointerLog(),
 		cesium.WithLogFileSize(logFileSize),
 	)...))
 	DeferCleanup(func(ctx SpecContext) {

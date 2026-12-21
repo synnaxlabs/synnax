@@ -79,7 +79,6 @@ var _ = Describe("Clock step sync", func() {
 				ctx,
 				"cesium",
 				cesium.WithFS(image),
-				cesium.WithPointerLog(),
 				cesium.WithIdentity(st.TS.Identity().DB),
 			))
 			stop := StartRun(db.Run)
