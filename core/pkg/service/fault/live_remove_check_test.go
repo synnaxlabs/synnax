@@ -89,8 +89,8 @@ var _ = Describe("Check: a failed removal of the files of a channel whose sample
 			}
 			return raised
 		}
-		// deleted returns the text of each fault status that calls a channel deleted. The
-		// spec deletes no channel.
+		// deleted returns the text of each fault status that calls a channel deleted.
+		// The spec deletes no channel.
 		deleted := func() []string {
 			GinkgoHelper()
 			var texts []string
