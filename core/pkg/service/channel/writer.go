@@ -714,9 +714,8 @@ func (w Writer) allocateAndWrite(
 }
 
 // validateStored refuses a channel of toCreate that has storage and the wrong shape for
-// it: no data type, an index that does not store timestamps, a data channel with no
-// index, or an index that is not an index channel. The table refuses an index that does
-// not exist.
+// it: no data type, an index that does not store timestamps, or an index that is not an
+// index channel. The table refuses an index that does not exist.
 func (w Writer) validateStored(ctx context.Context, toCreate []Channel) error {
 	byKey := make(map[Key]Channel, len(toCreate))
 	for _, ch := range toCreate {
@@ -730,7 +729,7 @@ func (w Writer) validateStored(ctx context.Context, toCreate []Channel) error {
 		if err := validateStoredShape(ch); err != nil {
 			return err
 		}
-		if _, ok := byKey[ch.Index()]; !ch.IsIndex && !ok {
+		if _, ok := byKey[ch.Index()]; !ch.IsIndex && ch.LocalIndex != 0 && !ok {
 			outside = append(outside, ch.Index())
 		}
 	}
@@ -758,8 +757,8 @@ func (w Writer) validateStored(ctx context.Context, toCreate []Channel) error {
 	return nil
 }
 
-// validateStoredShape refuses a channel with storage that has no data type, that is an
-// index with a type other than timestamp, or that is a data channel with no index.
+// validateStoredShape refuses a channel with storage that has no data type, or that is
+// an index with a type other than timestamp.
 func validateStoredShape(ch Channel) error {
 	v := validate.New()
 	v.NotEmptyString("data_type", ch.DataType)
@@ -769,8 +768,6 @@ func validateStoredShape(ch Channel) error {
 			ch.DataType != telem.TimestampT,
 			"index channel must be of type timestamp",
 		)
-	} else {
-		v.Ternary("index", ch.LocalIndex == 0, "non-indexed channel must have an index")
 	}
 	return v.Error()
 }

@@ -1846,11 +1846,18 @@ var _ = Describe("Writer", func() {
 				Consistently(dist.Storage.TS.Keys).Should(stored(ch))
 			},
 		)
-		It("Should refuse a data channel with no index", func(ctx SpecContext) {
+		It("Should create a stored data channel with no index", func(ctx SpecContext) {
 			ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &ch)
-			})).To(MatchError(ContainSubstring("non-indexed channel must have an index")))
+			})).To(Succeed())
+			var got channel.Channel
+			Expect(svc.NewRetrieve().
+				Where(channel.MatchKeys(ch.Key())).
+				Entry(&got).
+				Exec(ctx, db)).To(Succeed())
+			Expect(got.Virtual).To(BeFalse())
+			Expect(got.Index()).To(BeZero())
 		})
 		It(
 			"Should delete a free channel with no storage delete",
