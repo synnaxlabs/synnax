@@ -156,16 +156,26 @@ class HTTPReadParameters(HTTPReadTaskCase):
     def create_channels(
         client: sy.Synnax,
     ) -> tuple[list[http.ReadEndpoint], list[int]]:
-        idx = create_index(client, "http_parameters_index")
+        # Each endpoint writes its own index, because two endpoints that stamp their
+        # samples on arrival cannot write one index.
         f64, i64, u8 = sy.DataType.FLOAT64, sy.DataType.INT64, sy.DataType.UINT8
         temp_key = create_channel(
-            client, name="http_parameters_temperature", data_type=f64, index=idx.key
+            client,
+            name="http_parameters_temperature",
+            data_type=f64,
+            index=create_index(client, "http_parameters_temperature_index").key,
         )
         count_key = create_channel(
-            client, name="http_parameters_count", data_type=i64, index=idx.key
+            client,
+            name="http_parameters_count",
+            data_type=i64,
+            index=create_index(client, "http_parameters_count_index").key,
         )
         auth_key = create_channel(
-            client, name="http_parameters_auth", data_type=u8, index=idx.key
+            client,
+            name="http_parameters_auth",
+            data_type=u8,
+            index=create_index(client, "http_parameters_auth_index").key,
         )
         endpoints = [
             create_read_endpoint(
