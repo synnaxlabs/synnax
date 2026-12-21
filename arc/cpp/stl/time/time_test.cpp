@@ -2576,7 +2576,7 @@ TEST(OfTest, VirtualSeriesGivesTheBodyTheStampsOfOn) {
         runtime::testutil::reserve_stamps(x::telem::Timestamp(500))
     );
     ASSERT_TRUE(fired.has_value());
-    EXPECT_EQ(fired->time, (std::vector<int64_t>{500, 501, 502}));
+    EXPECT_EQ(fired.value().time, (std::vector<int64_t>{500, 501, 502}));
     const auto stamp = f.read_and_of(
         1,
         runtime::testutil::reserve_stamps(x::telem::Timestamp(900))
@@ -2606,7 +2606,7 @@ TEST(OfTest, VirtualSeriesGivesOnTheStampsOfTheBody) {
         runtime::testutil::reserve_stamps(x::telem::Timestamp(900))
     );
     ASSERT_TRUE(fired.has_value());
-    EXPECT_EQ(fired->time, (std::vector<int64_t>{700, 701, 702}));
+    EXPECT_EQ(fired.value().time, (std::vector<int64_t>{700, 701, 702}));
 }
 
 /// @brief it should emit the time series of each new series as data and as time.
@@ -2621,8 +2621,8 @@ TEST(OfTest, FlowEmitsTheTimeOfEachNewSeries) {
     f.state->ingest(first);
     const auto a = f.next("of");
     ASSERT_TRUE(a.has_value());
-    EXPECT_EQ(a->data, (std::vector<int64_t>{100, 200}));
-    EXPECT_EQ(a->time, (std::vector<int64_t>{100, 200}));
+    EXPECT_EQ(a.value().data, (std::vector<int64_t>{100, 200}));
+    EXPECT_EQ(a.value().time, (std::vector<int64_t>{100, 200}));
     EXPECT_FALSE(f.next("of").has_value()) << "a series fires once";
     x::telem::Frame second(2);
     second.emplace(1, on_clock(x::telem::Series(3.0), 2, 2));
@@ -2630,8 +2630,8 @@ TEST(OfTest, FlowEmitsTheTimeOfEachNewSeries) {
     f.state->ingest(second);
     const auto b = f.next("of");
     ASSERT_TRUE(b.has_value());
-    EXPECT_EQ(b->data, (std::vector<int64_t>{300}));
-    EXPECT_EQ(b->time, (std::vector<int64_t>{300}));
+    EXPECT_EQ(b.value().data, (std::vector<int64_t>{300}));
+    EXPECT_EQ(b.value().time, (std::vector<int64_t>{300}));
 }
 
 /// @brief it should give each of two channels on two clocks in one frame the time of
@@ -2655,8 +2655,8 @@ TEST(OfTest, FlowKeepsTwoClocksInOneFrameApart) {
     const auto two = f.next("of_2");
     ASSERT_TRUE(one.has_value());
     ASSERT_TRUE(two.has_value());
-    EXPECT_EQ(one->data, std::vector<int64_t>{100});
-    EXPECT_EQ(two->data, std::vector<int64_t>{900});
+    EXPECT_EQ(one.value().data, std::vector<int64_t>{100});
+    EXPECT_EQ(two.value().data, std::vector<int64_t>{900});
 }
 
 /// @brief it should give a stored channel with no index on the bus the time that its
@@ -2678,6 +2678,6 @@ TEST(OfTest, StoredChannelWithNoIndexOnTheBusTakesTheTimeOfItsGroup) {
     EXPECT_EQ(stamp, 200);
     const auto fired = f.next("of");
     ASSERT_TRUE(fired.has_value());
-    EXPECT_EQ(fired->data, (std::vector<int64_t>{100, 200}));
+    EXPECT_EQ(fired.value().data, (std::vector<int64_t>{100, 200}));
 }
 }

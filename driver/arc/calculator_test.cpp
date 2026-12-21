@@ -302,7 +302,7 @@ synnax::arc::Calculation time_of_calculation(
     write.outputs.push_back(timestamp_param(::arc::ir::default_output_param));
     write.channels.write[out] = "channel";
     prog.functions.push_back(fn);
-    for (auto &n: {on, of, calc, write})
+    for (const auto &n: {on, of, calc, write})
         prog.nodes.push_back(n);
     prog.edges.emplace_back(
         ::arc::ir::Handle{"on", ::arc::ir::default_output_param},

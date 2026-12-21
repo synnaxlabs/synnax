@@ -1021,10 +1021,10 @@ TEST(ChannelStateTest, ReadSeries_ReturnsDataAndTimeForIndexedChannel) {
     EXPECT_EQ(result_data.series[0].at<float>(1), 2.0f);
     const auto stamps = channel_state.time_of(1, 0, {});
     ASSERT_TRUE(stamps.has_value());
-    EXPECT_FALSE(stamps->arrival);
-    ASSERT_EQ(stamps->series.size(), 2);
-    EXPECT_EQ(stamps->series.at<int64_t>(0), 100);
-    EXPECT_EQ(stamps->series.at<int64_t>(1), 200);
+    EXPECT_FALSE(stamps.value().arrival);
+    ASSERT_EQ(stamps.value().series.size(), 2);
+    EXPECT_EQ(stamps.value().series.at<int64_t>(0), 100);
+    EXPECT_EQ(stamps.value().series.at<int64_t>(1), 200);
 }
 
 TEST(ChannelStateTest, ReadSeries_ReturnsDataOnlyForNonIndexedChannel) {
@@ -1113,8 +1113,8 @@ TEST(ChannelStateTest, TimeOf_SlicesTheTimeSeriesThatHoldsTheSeries) {
     );
     const auto time = channel_state.time_of(1, 0, {});
     ASSERT_TRUE(time.has_value());
-    EXPECT_EQ(time->series.values<int64_t>(), (std::vector<int64_t>{20, 30}));
-    EXPECT_EQ(time->series.alignment, ::x::telem::Alignment(1));
+    EXPECT_EQ(time.value().series.values<int64_t>(), (std::vector<int64_t>{20, 30}));
+    EXPECT_EQ(time.value().series.alignment, ::x::telem::Alignment(1));
 }
 
 /// @brief it should make the arrival stamps of a series once and give the same ones on
@@ -1134,15 +1134,15 @@ TEST(ChannelStateTest, TimeOf_MakesArrivalStampsOnce) {
         runtime::testutil::reserve_stamps(::x::telem::Timestamp(50))
     );
     ASSERT_TRUE(first.has_value());
-    EXPECT_TRUE(first->arrival);
-    EXPECT_EQ(first->series.values<int64_t>(), (std::vector<int64_t>{50, 51}));
+    EXPECT_TRUE(first.value().arrival);
+    EXPECT_EQ(first.value().series.values<int64_t>(), (std::vector<int64_t>{50, 51}));
     const auto again = channel_state.time_of(
         1,
         0,
         runtime::testutil::reserve_stamps(::x::telem::Timestamp(90))
     );
     ASSERT_TRUE(again.has_value());
-    EXPECT_EQ(again->series.values<int64_t>(), (std::vector<int64_t>{50, 51}));
+    EXPECT_EQ(again.value().series.values<int64_t>(), (std::vector<int64_t>{50, 51}));
     channel_state.set_reserve_stamps(
         runtime::testutil::reserve_stamps(::x::telem::Timestamp(90))
     );
