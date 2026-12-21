@@ -986,14 +986,8 @@ var _ = Describe("Service", func() {
 							Stores: []config.Store{reconciling},
 						},
 					))
-					// The service calls this, so the offset keeps a failure on
-					// this line.
 					reconcile = func(context.Context, gorp.Tx, *arctask.Config) error {
-						ExpectWithOffset(0, true).To(
-							BeFalse(),
-							"ran the reconcile hook outside Normalize",
-						)
-						return nil
+						return errors.New("ran the reconcile hook outside Normalize")
 					}
 					key := MustSucceed(reconcileTasks.Create(ctx, reconciling,
 						msgpack.EncodedJSON{"arc_key": uuid.New().String()},
@@ -1021,13 +1015,8 @@ var _ = Describe("Service", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			upgrade = func(*arctask.Config) {}
-			// Decode calls this, so the offset keeps a failure on this line.
 			reconcile = func(context.Context, gorp.Tx, *arctask.Config) error {
-				ExpectWithOffset(0, true).To(
-					BeFalse(),
-					"ran the reconcile hook in Decode",
-				)
-				return nil
+				return errors.New("ran the reconcile hook in Decode")
 			}
 			configDB := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(configDB.Run)
