@@ -113,7 +113,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 					}
 				})
 			})
-			create := func(ctx context.Context) (idx, data cesium.ChannelKey) {
+			create := func() (idx, data cesium.ChannelKey) {
 				GinkgoHelper()
 				idx, data = GenerateChannelKey(), GenerateChannelKey()
 				types[idx], types[data] = telem.TimestampT, telem.Int64T
@@ -233,7 +233,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 				"Should end a wait for stamps at the stop, and keep no sample "+
 					"that the next open cannot stamp",
 				func(ctx SpecContext, stamped, committed []int) {
-					idx, data := create(ctx)
+					idx, data := create()
 					c := openWriter(ctx, idx, 10, idx)
 					stamp := func(seconds []int) {
 						stamps, _ := stampsAt(seconds...)
@@ -288,9 +288,9 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 
 			It("Should finish a held sync before the log closes, and refuse the "+
 				"syncs and closes that start during the stop", func(ctx SpecContext) {
-				idx1, data1 := create(ctx)
-				idx2, data2 := create(ctx)
-				idx3, data3 := create(ctx)
+				idx1, data1 := create()
+				idx2, data2 := create()
+				idx3, data3 := create()
 				w1 := openWriter(ctx, idx1, 10, idx1, data1)
 				w2 := openWriter(ctx, idx2, 10, idx2, data2)
 				w3 := openWriter(ctx, idx3, 10, idx3, data3)
@@ -368,7 +368,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 				)
 				ws := make([]*cesium.Writer, n)
 				for k := range n {
-					idxs[k], datas[k] = create(ctx)
+					idxs[k], datas[k] = create()
 					ws[k] = openWriter(ctx, idxs[k], 10, idxs[k], datas[k])
 					Expect(writeBoth(ctx, ws[k], idxs[k], datas[k], 10, 11, 12)).
 						To(Succeed())
@@ -437,7 +437,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 				"Should keep the synced samples of a writer whose Seal a full log "+
 					"refuses at the stop",
 				func(ctx SpecContext, closeFirst, freeFirst bool) {
-					idx, data := create(ctx)
+					idx, data := create()
 					w := openWriter(ctx, idx, 10, idx, data)
 					Expect(writeBoth(ctx, w, idx, data, 10, 11, 12)).To(Succeed())
 					Expect(w.Sync(ctx)).To(Succeed())
@@ -483,7 +483,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 
 			It("Should either keep a channel whole or remove it, when its Delete "+
 				"races the stop", func(ctx SpecContext) {
-				idx, data := create(ctx)
+				idx, data := create()
 				w := openWriter(ctx, idx, 10, idx, data)
 				Expect(writeBoth(ctx, w, idx, data, 10, 11, 12)).To(Succeed())
 				Expect(w.Close(ctx)).To(Succeed())
@@ -537,7 +537,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 					"full log refused its Seal and its Delete comes just before the "+
 					"stop",
 				func(ctx SpecContext, fullAtDelete bool) {
-					idx, data := create(ctx)
+					idx, data := create()
 					w := openWriter(ctx, idx, 10, idx, data)
 					Expect(writeBoth(ctx, w, idx, data, 10, 11, 12)).To(Succeed())
 					Expect(w.Sync(ctx)).To(Succeed())
