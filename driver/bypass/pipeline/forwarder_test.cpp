@@ -6143,6 +6143,56 @@ TEST_F(ForwarderSpoolTest, CountsBacklogFramesInsideStoredDataAfterAFailedRead) 
     ASSERT_EQ(forwarder.dropped().total(), 2);
 }
 
+/// @brief it should keep the backlog frames inside data that the Core stores, skip
+/// none, and count none as dropped while each read of the stored samples fails, and
+/// leave them in the spool at a close.
+TEST_F(ForwarderSpoolTest, KeepsBacklogFramesWhileEachStoredSampleReadFails) {
+    const auto header = indexed_header();
+    {
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+        for (int i = 0; i < 4; i++)
+            ASSERT_NIL(writer->write(indexed(static_cast<float>(i))));
+        ASSERT_NIL(writer->close());
+    }
+    const auto server = std::make_shared<GatedFactory>();
+    // One stored domain from stamp(0) to stamp(3), with samples only at its ends.
+    server->hold({0, 3}, stamp(3));
+    server->allow(1000);
+    auto reads = std::make_shared<std::atomic<size_t>>(0);
+    {
+        Forwarder forwarder(
+            server,
+            {.channels = {1, 2}},
+            {.drain_timeout = SHORT_DRAIN,
+             .breaker = {.base_interval = x::telem::MILLISECOND},
+             .spool = this->spool,
+             .segment_header = fixed_header(header),
+             .read_samples =
+                 [reads](
+                     const std::uint32_t,
+                     const x::telem::TimeRange,
+                     const std::shared_ptr<freighter::Canceler> &
+                 ) -> std::pair<std::vector<x::telem::Timestamp>, x::errors::Error> {
+                 reads->fetch_add(1);
+                 return {{}, freighter::UNREACHABLE};
+             }}
+        );
+        ASSERT_NIL(forwarder.write(indexed(4)));
+        ASSERT_TRUE(awaited(
+            [&] { return at_least(reads->load(), 3); },
+            "reads->load() >= 3"
+        ));
+        ASSERT_EQ(forwarder.dropped().total(), 0);
+        static_cast<void>(forwarder.close());
+        ASSERT_EQ(forwarder.dropped().total(), 0);
+    }
+    for (const auto v: server->written_values()) {
+        ASSERT_NE(v, 1);
+        ASSERT_NE(v, 2);
+    }
+    ASSERT_FALSE(this->spool->segments().empty());
+}
+
 /// @brief it should count as dropped the backlog frames of a time group that it skips
 /// because their times fall inside data that the Core stores, when the index of the
 /// group holds no sample at those times.
