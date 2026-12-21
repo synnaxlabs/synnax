@@ -43,8 +43,8 @@ type bound struct {
 	icd     icd.ICD
 }
 
-// read checks cfg. A CAN device sends frames on its own, so an entry cannot poll it or
-// send it a start request. A CAN FD message needs a bus with CAN FD, and no two
+// read checks cfg. A CAN device sends frames on its own, so an entry cannot send it
+// requests or a start request. A CAN FD message needs a bus with CAN FD, and no two
 // messages can match the same frame. A message with no CAN identifier passes, and
 // readStart refuses it. read goes on past each error that keep, when not nil, keeps.
 func (c checker) read(
@@ -57,19 +57,19 @@ func (c checker) read(
 		if e.Disabled {
 			continue
 		}
-		if e.Poll != nil {
+		if len(e.Requests) > 0 {
 			if err := pass(keep, validate.PathedError(
 				validate.Errorf(
-					"a CAN device sends frames on its own, so remove the poll",
+					"a CAN device sends frames on its own, so remove the requests",
 				),
 				"entries",
 				strconv.Itoa(i),
-				"poll",
+				"requests",
 			)); err != nil {
 				return err
 			}
 		}
-		if len(e.StartRequest) > 0 {
+		if e.StartRequest != nil {
 			if err := pass(keep, validate.PathedError(
 				validate.Errorf(
 					"a CAN device sends frames on its own, so remove the start request",

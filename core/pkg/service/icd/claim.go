@@ -16,6 +16,20 @@ import (
 	xjson "github.com/synnaxlabs/x/json"
 )
 
+// Unclaimed reports whether p has no identifier, prefix, or match rule, so a reader
+// takes its message for each payload that no other message claims.
+func Unclaimed(p Payload) bool {
+	switch p := p.Variant.(type) {
+	case BinaryPayload:
+		return p.Identifier == nil
+	case TextPayload:
+		return p.Prefix == ""
+	case JSONPayload:
+		return p.Match == nil
+	}
+	return false
+}
+
 // JSONClaims maps the values that the value rules of JSON matches meet to their
 // messages. An integer rule also meets the float that it rounds to.
 type JSONClaims struct {

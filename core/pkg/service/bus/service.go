@@ -214,6 +214,7 @@ type Service[R, W any, PR TaskConfig[R], PW TaskConfig[W]] struct {
 	Read *config.Service[R, PR]
 	// Write stores <make>_write task configs.
 	Write       *config.Service[W, PW]
+	icds        *icd.Service
 	reads       read.Resolver
 	writes      write.Resolver
 	entries     func(cfg PR) []ReadEntry
@@ -245,6 +246,7 @@ func OpenService[
 		return nil, err
 	}
 	s = &Service[R, W, PR, PW]{
+		icds:        cfg.ICD,
 		reads:       read.NewResolver(cfg.ICD, cfg.Channels),
 		writes:      write.NewResolver(cfg.ICD, cfg.Channels),
 		entries:     cfg.Entries,
@@ -322,10 +324,17 @@ func (s *Service[R, W, PR, PW]) detachRead(
 	snap gorp.Snapshot,
 	cfg PR,
 ) (bool, error) {
-	return detachEntries(ctx, snap, s.reads, s.entries(cfg))
+	entries := s.entries(cfg)
+	read, err := detachEntries(ctx, snap, s.reads, entries)
+	if err != nil {
+		return false, err
+	}
+	requests, err := detachRequests(ctx, snap, s.writes, entries)
+	return read || requests, err
 }
 
-// checkRead checks cfg against its ICDs and channels, then against CheckRead.
+// checkRead checks cfg against its ICDs and channels, checks that the task can tell
+// apart the messages that it reads, and then checks cfg against CheckRead.
 func (s *Service[R, W, PR, PW]) checkRead(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -333,6 +342,19 @@ func (s *Service[R, W, PR, PW]) checkRead(
 	keep config.Keep,
 ) error {
 	if err := s.reads.Check(ctx, snap, s.readsOf(cfg), nil, nil, keep); err != nil {
+		return err
+	}
+	if err := s.writes.Check(
+		ctx,
+		snap,
+		s.requestsOf(cfg),
+		nil,
+		nil,
+		keep,
+	); err != nil {
+		return err
+	}
+	if err := s.checkRoutes(ctx, snap, cfg, keep); err != nil {
 		return err
 	}
 	if s.readCheck == nil {
@@ -359,8 +381,9 @@ func (s *Service[R, W, PR, PW]) checkReadStart(
 }
 
 // hashRead writes to h the connection of the device of cfg, the payload of each ICD
-// message that an entry of cfg reads, and the framing of its ICD unless the make is
-// unframed, so an edit to any of them changes the config hash of the task.
+// message that an entry of cfg reads or sends as a request, the replies and reply time
+// of each request, and the framing of its ICD unless the make is unframed, so an edit
+// to any of them changes the config hash of the task.
 func (s *Service[R, W, PR, PW]) hashRead(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -370,7 +393,10 @@ func (s *Service[R, W, PR, PW]) hashRead(
 	if err := s.hashDevice(ctx, snap, h, s.readDevice(cfg)); err != nil {
 		return err
 	}
-	return s.reads.Hash(ctx, snap, h, s.readsOf(cfg))
+	if err := s.reads.Hash(ctx, snap, h, s.readsOf(cfg)); err != nil {
+		return err
+	}
+	return s.writes.Hash(ctx, snap, h, s.requestsOf(cfg))
 }
 
 func (s *Service[R, W, PR, PW]) resolveWrite(

@@ -169,6 +169,12 @@ var _ = Describe("Service", func() {
 		}
 	}
 
+	// sends returns the write message of m with no bindings, which sends the default
+	// of its field.
+	sends := func(m icd.Message) map[string]any {
+		return map[string]any{"message": m.Key, "bindings": []any{}}
+	}
+
 	// readConfig returns a read config of dev with entries.
 	readConfig := func(dev canbus.Key, entries ...any) msgpack.EncodedJSON {
 		return msgpack.EncodedJSON{"device": dev, "entries": entries}
@@ -279,8 +285,10 @@ var _ = Describe("Service", func() {
 		It("Should skip a disabled entry", func(ctx SpecContext) {
 			disabled := entry(engine, plain)
 			disabled["disabled"] = true
-			disabled["poll"] = map[string]any{"query": "AQ==", "rate": 5}
-			disabled["start_request"] = "AQ=="
+			disabled["requests"] = []any{map[string]any{
+				"key": "query", "message": sends(speed), "rate": 5,
+			}}
+			disabled["start_request"] = sends(speed)
 			MustSucceed(tasks.Create(ctx, svc.Read, readConfig(
 				classic, entry(engine, speed), disabled,
 			)))
@@ -297,15 +305,17 @@ var _ = Describe("Service", func() {
 				MatchError(expected),
 			))
 		},
-			Entry("that polls the device", func() msgpack.EncodedJSON {
+			Entry("that sends the device requests", func() msgpack.EncodedJSON {
 				e := entry(engine, speed)
-				e["poll"] = map[string]any{"query": "AQ==", "rate": 5}
+				e["requests"] = []any{map[string]any{
+					"key": "query", "message": sends(speed), "rate": 5,
+				}}
 				return readConfig(classic, e)
-			}, "entries.0.poll: a CAN device sends frames on its own, so remove the "+
-				"poll"),
+			}, "entries.0.requests: a CAN device sends frames on its own, so remove "+
+				"the requests"),
 			Entry("that sends the device a start request", func() msgpack.EncodedJSON {
 				e := entry(engine, speed)
-				e["start_request"] = "AQ=="
+				e["start_request"] = sends(speed)
 				return readConfig(classic, e)
 			}, "entries.0.start_request: a CAN device sends frames on its own, so "+
 				"remove the start request"),

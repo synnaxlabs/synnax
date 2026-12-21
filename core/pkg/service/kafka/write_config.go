@@ -132,7 +132,7 @@ func writesOf(cfg *WriteConfig) []write.Write {
 	for i, t := range cfg.Targets {
 		if !t.Disabled {
 			w := write.Write{
-				Path:    []string{"targets", strconv.Itoa(i)},
+				Path:    []string{"targets", strconv.Itoa(i), "message"},
 				ICD:     t.ICD,
 				Message: t.Message,
 			}

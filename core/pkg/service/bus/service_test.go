@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"maps"
 	"strconv"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -354,8 +355,8 @@ var _ = Describe("Service", func() {
 
 	Describe("Read", func() {
 		// entry returns an entry that reads the level of reading into the level
-		// channel, with poll when it is not nil.
-		entry := func(poll map[string]any) map[string]any {
+		// channel, and sends each of requests.
+		entry := func(requests ...any) map[string]any {
 			e := map[string]any{
 				"icd": ic.Key,
 				"messages": []any{map[string]any{
@@ -365,33 +366,222 @@ var _ = Describe("Service", func() {
 					}},
 				}},
 			}
-			if poll != nil {
-				e["poll"] = poll
+			if len(requests) > 0 {
+				e["requests"] = requests
 			}
 			return e
 		}
+		// valued returns the binding that gives field f the unsigned value v.
+		valued := func(f icd.BinaryField, v uint64) map[string]any {
+			return map[string]any{
+				"type":  "value",
+				"field": f.Base().Key,
+				"value": map[string]any{"type": "unsigned", "value": v},
+			}
+		}
+		// sends returns the write message of m with bindings.
+		sends := func(m icd.Message, bindings ...any) map[string]any {
+			return map[string]any{"message": m.Key, "bindings": bindings}
+		}
+		// request returns a request that sends wm at rate.
+		request := func(wm map[string]any, rate any) map[string]any {
+			return map[string]any{"key": "query", "message": wm, "rate": rate}
+		}
 
-		It("Should save an entry that polls a binary message of its ICD", func(
+		It("Should save an entry that sends a request of a message of its ICD", func(
 			ctx SpecContext,
 		) {
 			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
-				"entries": []any{entry(map[string]any{"query": "AQ==", "rate": 5})},
+				"entries": []any{entry(
+					request(sends(command, valued(valveField, 2)), 5),
+				)},
 			}))
 			data := MustSucceed(svc.Read.Read(ctx, db, key))
 			Expect(data["entries"]).To(HaveExactElements(SatisfyAll(
 				HaveKeyWithValue("icd", ic.Key.String()),
-				HaveKeyWithValue("poll", SatisfyAll(
-					HaveKeyWithValue("query", "AQ=="),
+				HaveKeyWithValue("requests", HaveExactElements(SatisfyAll(
 					HaveKeyWithValue("rate", BeEquivalentTo(5)),
-				)),
+					HaveKeyWithValue("message", HaveKeyWithValue(
+						"message",
+						command.Key.String(),
+					)),
+				))),
 			)))
+		})
+
+		It("Should save an entry that sends a start request", func(ctx SpecContext) {
+			e := entry()
+			e["start_request"] = sends(command, valued(valveField, 2))
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"entries": []any{e},
+			}))
+			Expect(MustSucceed(svc.Read.Read(ctx, db, key))["entries"]).To(
+				HaveExactElements(HaveKeyWithValue("start_request", HaveKeyWithValue(
+					"message",
+					command.Key.String(),
+				))),
+			)
+		})
+
+		Describe("A request", func() {
+			var key task.Key
+			BeforeEach(func(ctx SpecContext) {
+				key = MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"entries": []any{entry(request(sends(
+						command,
+						valued(valveField, 2),
+						valued(unitField, 3),
+					), 5))},
+				}))
+			})
+
+			It("Should change the hash when the message that it sends changes", func(
+				ctx SpecContext,
+			) {
+				before := MustSucceed(svc.Read.Hash(ctx, db, key))
+				set(ctx, []string{
+					"messages", command.Key.String(),
+					"payload", "fields", unitField.Base().Key.String(),
+					"start_bit",
+				}, 16)
+				Expect(svc.Read.Hash(ctx, db, key)).ToNot(Equal(before))
+			})
+
+			It("Should change the hash when the replies of its message change", func(
+				ctx SpecContext,
+			) {
+				before := MustSucceed(svc.Read.Hash(ctx, db, key))
+				set(ctx, []string{"messages", command.Key.String(), "replies"},
+					[]string{reading.Key.String()})
+				Expect(svc.Read.Hash(ctx, db, key)).ToNot(Equal(before))
+			})
+
+			It("Should change the hash when the reply time of its message changes",
+				func(ctx SpecContext) {
+					before := MustSucceed(svc.Read.Hash(ctx, db, key))
+					set(ctx, []string{"messages", command.Key.String(), "reply_time"},
+						int64(50*telem.Millisecond))
+					Expect(svc.Read.Hash(ctx, db, key)).ToNot(Equal(before))
+				},
+			)
+
+			It("Should drop the value of a field that an ICD edit removes", func(
+				ctx SpecContext,
+			) {
+				Expect(apply(ctx, remove(
+					unitField.Base().Key.String(),
+					"messages", command.Key.String(), "payload", "fields",
+				))).To(Succeed())
+				Expect(MustSucceed(svc.Read.Read(ctx, db, key))["entries"]).To(
+					HaveExactElements(HaveKeyWithValue("requests", HaveExactElements(
+						HaveKeyWithValue("message", HaveKeyWithValue(
+							"bindings",
+							HaveExactElements(HaveKeyWithValue(
+								"field",
+								valveField.Base().Key.String(),
+							)),
+						)),
+					))),
+				)
+			})
+		})
+
+		Describe("Messages with no identifier", func() {
+			var (
+				status icd.Message
+				code   channel.Key
+			)
+			BeforeEach(func(ctx SpecContext) {
+				code = chs.add(telem.Uint8T, chs.add(telem.TimestampT, 0))
+				status = icd.Message{
+					Key:  uuid.New(),
+					Name: "Status",
+					Payload: icd.Payload{Variant: icd.BinaryPayload{
+						Fields: []icd.BinaryField{binaryField("code", 0, nil)},
+					}},
+				}
+				set(ctx, []string{"messages"}, []icd.Message{reading, command, status})
+			})
+			// reads returns an entry that reads reading and status, and sends each
+			// of requests.
+			reads := func(requests ...any) map[string]any {
+				e := entry(requests...)
+				e["messages"] = append(e["messages"].([]any), map[string]any{
+					"message": status.Key,
+					"bindings": []any{map[string]any{
+						"field":   status.Payload.FieldBases()[0].Key,
+						"channel": code,
+					}},
+				})
+				return e
+			}
+			// answers sets the replies of command to replies.
+			answers := func(ctx context.Context, replies ...icd.Message) {
+				GinkgoHelper()
+				set(
+					ctx,
+					[]string{"messages", command.Key.String(), "replies"},
+					lo.Map(replies, func(m icd.Message, _ int) string {
+						return m.Key.String()
+					}),
+				)
+			}
+			prepare := func(ctx context.Context, e map[string]any) error {
+				_, err := svc.Read.Prepare(ctx, db, uuid.New(), "Pump",
+					msgpack.EncodedJSON{"entries": []any{e}})
+				return err
+			}
+			query := func() map[string]any {
+				return request(sends(command, valued(valveField, 1)), 1)
+			}
+
+			It("Should refuse two that no request names as its reply", func(
+				ctx SpecContext,
+			) {
+				Expect(prepare(ctx, reads())).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError("entries.0.messages.0.message: messages Reading and "+
+						"Status both have no identifier, and no request names Reading "+
+						"as its reply"),
+				))
+			})
+
+			It("Should refuse one that no request names as its reply", func(
+				ctx SpecContext,
+			) {
+				answers(ctx, reading)
+				Expect(prepare(ctx, reads(query()))).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError("entries.0.messages.1.message: messages Reading and "+
+						"Status both have no identifier, and no request names Status "+
+						"as its reply"),
+				))
+			})
+
+			It("Should refuse a request that names two as its replies", func(
+				ctx SpecContext,
+			) {
+				answers(ctx, reading, status)
+				Expect(prepare(ctx, reads(query()))).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError("entries.0.requests.0.message.message: replies Reading "+
+						"and Status of message Command both have no identifier, so the "+
+						"task cannot tell them apart"),
+				))
+			})
+
+			It("Should accept one that no request names when it is the only one",
+				func(ctx SpecContext) {
+					Expect(prepare(ctx, entry())).To(Succeed())
+				},
+			)
 		})
 
 		It("Should change the hash when a message that an entry reads changes", func(
 			ctx SpecContext,
 		) {
 			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
-				"entries": []any{entry(nil)},
+				"entries": []any{entry()},
 			}))
 			before := MustSucceed(svc.Read.Hash(ctx, db, key))
 			set(ctx, []string{
@@ -407,7 +597,7 @@ var _ = Describe("Service", func() {
 				"status",
 			func(ctx SpecContext, act func() icd.Action, expected string) {
 				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
-					"entries": []any{entry(nil)},
+					"entries": []any{entry()},
 				}))
 				Expect(apply(ctx, act())).To(Succeed())
 				Expect(MustSucceed(svc.Read.Read(ctx, db, key))["entries"]).
@@ -434,7 +624,7 @@ var _ = Describe("Service", func() {
 				stored map[string]any
 			)
 			BeforeEach(func(ctx SpecContext) {
-				stored = entry(nil)
+				stored = entry()
 				stored["key"] = "pump"
 				key = MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
 					"entries": []any{stored},
@@ -444,14 +634,16 @@ var _ = Describe("Service", func() {
 			})
 
 			It("Should accept the entry that the edit broke", func(ctx SpecContext) {
-				stored["poll"] = map[string]any{"query": "AQ==", "rate": 5}
+				stored["requests"] = []any{
+					request(sends(command, valued(valveField, 2)), 5),
+				}
 				MustSucceed2(
 					svc.Read.Edit(ctx, db, key, "", setList("entries", stored)),
 				)
 			})
 
 			It("Should refuse a new entry with the same break", func(ctx SpecContext) {
-				added := entry(nil)
+				added := entry()
 				added["key"] = "tank"
 				Expect(svc.Read.Edit(
 					ctx, db, key, "", setList("entries", stored, added),
@@ -490,7 +682,7 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should decode an entry that a save refuses", func(ctx SpecContext) {
-			e := entry(nil)
+			e := entry()
 			gone := uuid.New()
 			e["messages"] = []any{map[string]any{"message": gone}}
 			data := MustSucceed(MustSucceed(svc.Read.Decode(
@@ -510,7 +702,7 @@ var _ = Describe("Service", func() {
 		It("Should refuse two entries that write one index channel", func(
 			ctx SpecContext,
 		) {
-			other := entry(nil)
+			other := entry()
 			other["messages"] = []any{map[string]any{
 				"message": reading.Key,
 				"bindings": []any{map[string]any{
@@ -518,7 +710,7 @@ var _ = Describe("Service", func() {
 				}},
 			}}
 			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "Pump", msgpack.EncodedJSON{
-				"entries": []any{entry(nil), other},
+				"entries": []any{entry(), other},
 			})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(fmt.Sprintf(
@@ -557,7 +749,7 @@ var _ = Describe("Service", func() {
 			value := chs.add(telem.Float64T, chs.add(telem.TimestampT, 0))
 			config := func(disabled bool) msgpack.EncodedJSON {
 				return msgpack.EncodedJSON{
-					"entries": []any{entry(nil), map[string]any{
+					"entries": []any{entry(), map[string]any{
 						"icd":      lines.Key,
 						"disabled": disabled,
 						"messages": []any{map[string]any{
@@ -583,7 +775,7 @@ var _ = Describe("Service", func() {
 		// unbound returns an entry that binds the level channel to a field that reading
 		// lacks.
 		unbound := func(disabled bool) map[string]any {
-			e := entry(nil)
+			e := entry()
 			e["disabled"] = disabled
 			e["messages"] = []any{map[string]any{
 				"message": reading.Key,
@@ -610,6 +802,9 @@ var _ = Describe("Service", func() {
 
 		DescribeTable("Should refuse an entry at the path of the problem",
 			func(ctx SpecContext, e func() map[string]any, expected string) {
+				if strings.Contains(expected, "%s") {
+					expected = fmt.Sprintf(expected, valveField.Base().Key)
+				}
 				Expect(svc.Read.Prepare(
 					ctx, db, uuid.New(), "Pump", msgpack.EncodedJSON{
 						"entries": []any{e()},
@@ -619,23 +814,44 @@ var _ = Describe("Service", func() {
 					MatchError(expected),
 				))
 			},
-			Entry("a poll with an empty query",
+			Entry("a request with no rate",
 				func() map[string]any {
-					return entry(map[string]any{"query": "", "rate": 1})
+					return entry(request(sends(command, valued(valveField, 1)), 0))
 				},
-				"entries.0.poll.query: must be at least 1 bytes long",
+				"entries.0.requests.0.rate: must be greater than 0",
 			),
-			Entry("a poll with no rate",
+			Entry("a request above 1 GHz",
 				func() map[string]any {
-					return entry(map[string]any{"query": "AQ==", "rate": 0})
+					return entry(request(sends(command, valued(valveField, 1)), 2e9))
 				},
-				"entries.0.poll.rate: must be greater than 0",
+				"entries.0.requests.0.rate: must be less than or equal to 1e+09",
 			),
-			Entry("a poll above 1 GHz",
+			Entry("a request of a message that the ICD lacks",
 				func() map[string]any {
-					return entry(map[string]any{"query": "AQ==", "rate": 2e9})
+					return entry(request(map[string]any{"message": missing}, 1))
 				},
-				"entries.0.poll.rate: must be less than or equal to 1e+09",
+				"entries.0.requests.0.message.message: the ICD Pump does not have "+
+					"the message",
+			),
+			Entry("a request that puts a field on a channel",
+				func() map[string]any {
+					return entry(request(sends(command, map[string]any{
+						"type":    "channel",
+						"field":   valveField.Base().Key,
+						"channel": valve,
+					}), 1))
+				},
+				"entries.0.requests.0.message.bindings.0: field valve of a request "+
+					"takes a value, not a channel",
+			),
+			Entry("a start request that leaves a field with no value",
+				func() map[string]any {
+					e := entry()
+					e["start_request"] = sends(command)
+					return e
+				},
+				"entries.0.start_request.bindings.%s: message Command: field valve "+
+					"needs a value or a default",
 			),
 			Entry("a binding to a field that the message lacks",
 				func() map[string]any { return unbound(false) },

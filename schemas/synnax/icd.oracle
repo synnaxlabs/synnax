@@ -498,6 +498,18 @@ Message struct {
             protocol states none.
         """
     }
+    replies    MessageKey[] = [] {
+        @doc value """
+            are the keys of the messages of the ICD that answer the message when a task
+            sends it as a request. Empty when no message answers it.
+        """
+    }
+    reply_time telem.TimeSpan? {
+        @doc value """
+            is the longest time that the device takes to answer the message. When absent
+            a task waits 100 ms.
+        """
+    }
 
     @doc value  "is the layout of one message a system sends or receives."
     @go marshal

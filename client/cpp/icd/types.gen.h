@@ -1569,6 +1569,12 @@ struct Message {
     /// @brief cycle_time is the send cycle that the protocol states for the message.
     /// When absent the protocol states none.
     std::optional<::x::telem::TimeSpan> cycle_time;
+    /// @brief replies are the keys of the messages of the ICD that answer the message
+    /// when a task sends it as a request. Empty when no message answers it.
+    std::vector<MessageKey> replies = {};
+    /// @brief reply_time is the longest time that the device takes to answer the
+    /// message. When absent a task waits 100 ms.
+    std::optional<::x::telem::TimeSpan> reply_time;
 
     static Message parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
