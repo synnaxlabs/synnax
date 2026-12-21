@@ -132,10 +132,23 @@ var _ = Describe("time.of", func() {
 				"}\n"+
 				"return t",
 		))
-		Expect(nodesOf(mod, "time.of")).To(HaveLen(1))
-		Expect(nodesOf(mod, "on")).To(HaveLen(1))
+		of, on := nodesOf(mod, "time.of"), nodesOf(mod, "on")
+		Expect(of).To(HaveLen(1))
+		Expect(on).To(HaveLen(1))
 		Expect(nodesOf(mod, stljoin.Type)).To(BeEmpty())
 		Expect(mod.JoinInputs).To(BeEmpty())
+		// The C++ scheduler runs a source only from the first stratum.
+		Expect(mod.Root.Strata).ToNot(BeEmpty())
+		first := lo.FilterMap(
+			mod.Root.Strata[0],
+			func(m ir.Member, _ int) (string, bool) {
+				if m.NodeKey == nil {
+					return "", false
+				}
+				return *m.NodeKey, true
+			},
+		)
+		Expect(first).To(ContainElements(of[0].Key, on[0].Key))
 	})
 
 	It("Should join the stamps of one channel with the samples of another", func(
