@@ -520,11 +520,11 @@ var _ = Describe("Forgotten segments", func() {
 		Expect(write(ctx, r.db, 11*telem.SecondTS, late)).To(Succeed())
 		fr := MustSucceed(r.db.Read(ctx, telem.TimeRangeMax, 1, 4))
 		Expect(fr.Get(4).Series).To(ConsistOf(MatchSeriesDataV[int64](1, 2)))
-		Expect(write(ctx, r.db, 13*telem.SecondTS, late)).To(Succeed())
-		Expect(r.failures()).To(ConsistOf(SatisfyAll(
+		Expect(write(ctx, r.db, 13*telem.SecondTS, late)).To(SatisfyAll(
 			MatchError(cesium.ErrSamplesDropped),
 			MatchError(ContainSubstring("channel <4>: count 2:")),
-		)))
+		))
+		Expect(r.failures()).To(BeEmpty())
 		after := MustSucceed(r.db.Read(ctx, telem.TimeRangeMax, 1, 4))
 		Expect(after.Get(4).Series).To(Equal(fr.Get(4).Series))
 	})

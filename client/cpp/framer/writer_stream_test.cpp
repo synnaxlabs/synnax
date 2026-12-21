@@ -145,12 +145,14 @@ public:
 /// @brief a writer stream that answers the open, and then, like the Core, answers each
 /// request but a write with a response of its command. It refuses the request at
 /// position refused with a VALIDATION error, and holds back the responses until
-/// release. It ends once the writer closes its sending end.
+/// release. After hold_sends, a send that queues a response waits for release_sends
+/// before it returns. It ends once the writer closes its sending end.
 class AnsweringStream final : public WriterStream {
     mutable std::mutex mu;
     mutable std::condition_variable cv;
     mutable std::deque<grpc::framer::WriterResponse> responses;
     bool held = true;
+    bool sends_held = false;
     bool closed = false;
     bool answered = false;
     std::size_t reads = 0;
@@ -174,6 +176,19 @@ public:
         {
             std::lock_guard lock(this->mu);
             this->held = false;
+        }
+        this->cv.notify_all();
+    }
+
+    void hold_sends() {
+        std::lock_guard lock(this->mu);
+        this->sends_held = true;
+    }
+
+    void release_sends() {
+        {
+            std::lock_guard lock(this->mu);
+            this->sends_held = false;
         }
         this->cv.notify_all();
     }
@@ -223,6 +238,8 @@ public:
             this->responses.push_back(res);
         }
         this->cv.notify_all();
+        std::unique_lock lock(this->mu);
+        this->cv.wait(lock, [this] { return !this->sends_held; });
         return x::errors::NIL;
     }
 
@@ -375,6 +392,28 @@ TEST(WriterStream, WaitSkipsResponseOfUnackedSetAuthority) {
     stream->release();
     ASSERT_OCCURRED_AS(acked.get(), x::errors::VALIDATION);
     waiter.join();
+    ASSERT_OCCURRED_AS(writer.close(), x::errors::VALIDATION);
+}
+
+/// @brief it should hand an acked set_authority the end of the stream when wait()
+/// reads the response and stops before the set_authority takes the read lock.
+TEST(WriterStream, AckedSetAuthorityTakesEndOfStreamThatWaitRead) {
+    auto transport = std::make_unique<AnsweringStreamClient>(1);
+    auto *answering = transport.get();
+    const Client client{nullptr, std::move(transport), nullptr, channel::Client()};
+    auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{}));
+    auto *stream = answering->opened;
+    std::thread waiter([&writer] { writer.wait(); });
+    ASSERT_EVENTUALLY_GE(stream->read_count(), 1);
+    stream->hold_sends();
+    auto acked = std::async(std::launch::async, [&writer] {
+        return writer.set_authority({}, {50}, true);
+    });
+    ASSERT_EVENTUALLY_EQ(stream->sent_count(), 1);
+    stream->release();
+    waiter.join();
+    stream->release_sends();
+    ASSERT_OCCURRED_AS(acked.get(), x::errors::VALIDATION);
     ASSERT_OCCURRED_AS(writer.close(), x::errors::VALIDATION);
 }
 

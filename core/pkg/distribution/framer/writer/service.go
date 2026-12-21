@@ -36,6 +36,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // Config is the configuration necessary for opening a Writer or StreamWriter.
@@ -291,6 +292,11 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to xtime.Real.
 	Clock xtime.Clock
+	// ErrorHandler gets the cesium.ErrSamplesDropped errors of each writer that closes
+	// after its client is gone, so no caller gets them. It must not block.
+	//
+	// [OPTIONAL] - Defaults to a log of the error at the Error level.
+	ErrorHandler func(error)
 	// Instrumentation is for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -317,6 +323,7 @@ func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	cfg.TS = override.Nil(cfg.TS, other.TS)
 	cfg.PointerLogEnabled = override.Nil(cfg.PointerLogEnabled, other.PointerLogEnabled)
 	cfg.Clock = override.Nil(cfg.Clock, other.Clock)
+	cfg.ErrorHandler = override.Nil(cfg.ErrorHandler, other.ErrorHandler)
 	cfg.Instrumentation = override.Zero(cfg.Instrumentation, other.Instrumentation)
 	return cfg
 }
@@ -372,6 +379,14 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	)
 	if err != nil {
 		return nil, err
+	}
+	if cfg.ErrorHandler == nil {
+		cfg.ErrorHandler = func(err error) {
+			cfg.L.Error(
+				"dropped samples of a writer whose client is gone",
+				zap.Error(err),
+			)
+		}
 	}
 	return &Service{
 		cfg:      cfg,

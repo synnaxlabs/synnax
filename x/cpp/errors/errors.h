@@ -188,6 +188,10 @@ inline const Error OVERLAP = VALIDATION.sub("overlap");
 /// @brief the Core refused a commit, because another writer holds a time range that it
 /// reaches.
 inline const Error HELD_WRITE = VALIDATION.sub("held");
+/// @brief the Core dropped or refused samples that their index has no timestamps for.
+/// A writer's close returns it, or a write once the writer keeps too many such samples.
+/// Its message names each channel and the number of samples.
+inline const Error SAMPLES_DROPPED = VALIDATION.sub("unstamped");
 inline const Error QUERY = SY.sub("query");
 inline const Error MULTIPLE_RESULTS = QUERY.sub("multiple_results");
 inline const Error NOT_FOUND = QUERY.sub("not_found");

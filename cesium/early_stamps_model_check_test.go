@@ -46,8 +46,9 @@ type earlyWriter struct {
 	// broken is true once a call failed, so the caller knows that samples are lost.
 	broken bool
 	// places holds the place of each sample once the first one has a place, and
-	// unplaced counts those written before that, which never store. ahead is true while
-	// the last sample has no visible stamp.
+	// unplaced counts those written before that. A write, a commit, or the Close places
+	// them first, and they store as the later ones do. ahead is true while the last
+	// sample has no visible stamp.
 	places   []earlyPlace
 	unplaced int
 	ahead    bool
@@ -203,7 +204,7 @@ func (m *earlyModel) place(w *earlyWriter, n int) {
 // stores returns true when sample n of w has to store: the clock stamped it where the
 // writer placed it, and stamped start at the place of the first sample.
 func (m *earlyModel) stores(w *earlyWriter, n int) bool {
-	if n < max(w.unplaced, w.late) || len(w.places) == 0 {
+	if n < w.late || len(w.places) == 0 {
 		return false
 	}
 	first, p := w.places[0], w.places[n]
@@ -403,10 +404,19 @@ func (m *earlyModel) commit(ctx context.Context, w *earlyWriter) {
 	if w.fail(err); w.broken {
 		return
 	}
+	m.placeEarly(w)
 	for i := range w.keys {
 		if i != skipped {
 			w.asked[i] = w.written
 		}
+	}
+}
+
+// placeEarly places the samples that w wrote before the first one had a place, as a
+// commit and a Close do.
+func (m *earlyModel) placeEarly(w *earlyWriter) {
+	if len(w.places) == 0 && w.unplaced > 0 {
+		m.place(w, 0)
 	}
 }
 
@@ -507,7 +517,7 @@ func (m *earlyModel) stored(
 }
 
 // close closes the writer of data at position at, and expects that each sample that a
-// commit asked for reads at its stamp, or that the DB reports it. A sample that the
+// commit asked for reads at its stamp, or that the Close counts it. A sample that the
 // clock stamped at its place has to read.
 func (m *earlyModel) close(ctx context.Context, at int) {
 	GinkgoHelper()
@@ -518,13 +528,15 @@ func (m *earlyModel) close(ctx context.Context, at int) {
 	m.reports = nil
 	m.mu.Unlock()
 	err := w.w.Close(ctx)
+	if !w.broken {
+		m.placeEarly(w)
+	}
 	sayf("writer %d closes, asked %v: %v", w.base/earlyValues, w.asked, err)
 	stored := m.stored(ctx, m.db, w)
 	if w.broken {
 		Expect(err).To(MatchError(index.ErrDiscontinuous))
 		return
 	}
-	Expect(err).ToNot(HaveOccurred())
 	var lost [2]int
 	for i := range w.keys {
 		for n := range w.asked[i] {
@@ -539,18 +551,18 @@ func (m *earlyModel) close(ctx context.Context, at int) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	Expect(m.reports).To(BeEmpty())
 	if max(lost[0], lost[1]) == 0 {
-		Expect(m.reports).To(BeEmpty())
+		Expect(err).ToNot(HaveOccurred())
 		return
 	}
-	Expect(m.reports).To(HaveLen(1), "the report of %v lost samples", lost)
 	want := map[cesium.ChannelKey]int{}
 	for i, key := range w.keys {
 		if lost[i] > 0 {
 			want[key] = lost[i]
 		}
 	}
-	Expect(droppedCounts(m.reports[0])).To(Equal(want))
+	Expect(droppedCounts(err)).To(Equal(want))
 }
 
 // droppedCounts returns the count of dropped samples that report names for each

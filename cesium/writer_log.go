@@ -46,6 +46,9 @@ type logWriter struct {
 	byKey map[ChannelKey]*logKey
 	// unstored is true for a writer that stamps and commits no bytes.
 	unstored bool
+	// streamed is true when Write returns the stamps of the samples that the writer
+	// places on the stored stamps of its clock.
+	streamed bool
 	// unclaimed counts the keys of w that another writer claims.
 	unclaimed int
 	// skip is the predicate of the running Write, which skipHeldKeys calls.
@@ -60,6 +63,13 @@ type logWriter struct {
 	// stopped with an error, which every later Commit and Close return.
 	stamps *placer
 	failed error
+	// early holds the bytes of the writes of a stored writer that came before its first
+	// sample had a place, until the clock stamps start. lost holds an ErrSamplesDropped
+	// for each key whose samples a commit asked to store and w dropped, which Close
+	// returns.
+	early     []earlyWrite
+	earlySize int64
+	lost      []error
 	// plan is the placement of the checked frame of a writer with a source.
 	plan timeOfPlan
 	// clockKey is the key of the clock while w does not write it. It joins keys at the
@@ -324,6 +334,7 @@ func (db *DB) newLogGroup(
 		history:    db.historyChanges.Notify,
 		byKey:      make(map[ChannelKey]*logKey, len(cfg.Channels)),
 		unstored:   cfg.Unstored,
+		streamed:   cfg.Streamed,
 		lastCommit: cfg.Start,
 		start:      cfg.Start,
 		fresh:      true,
@@ -730,7 +741,7 @@ func (w *logWriter) writeKeys(ctx context.Context, fr Frame) (Frame, bool, error
 // until a sync makes the commits before first durable, and that sync waits for their
 // stamps. With no such commit pending, the pin goes at once.
 func (w *logWriter) takeClock(ctx context.Context, first telem.TimeStamp) error {
-	w.dropHeld()
+	w.dropHeld(droppedAtTake)
 	lk := w.clockKey
 	if !w.unstored {
 		if err := w.st.TakeClock(ctx, first, uint8(lk.code)); err != nil {
@@ -1096,6 +1107,11 @@ func (w *logWriter) commitVisible(
 			w.putBack()
 		}
 		return false, w.failed
+	}
+	if w.stamps != nil {
+		if err := w.placeEarly(ctx); err != nil {
+			return false, err
+		}
 	}
 	// clock is nil for a writer that does not write its clock.
 	var clock *logKey
@@ -1623,7 +1639,7 @@ func (w *logWriter) handTo(
 // it sends on the channel of SyncDue of to, as a commit does.
 func (w *logWriter) giveClock(to *logWriter) {
 	if lk := to.clockKey; lk != nil {
-		to.dropHeld()
+		to.dropHeld(droppedAtTake)
 		to.keys = slices.Insert(to.keys, 0, lk)
 		to.byKey[to.clock] = lk
 		to.stamps, to.clockKey = nil, nil
@@ -1667,15 +1683,15 @@ func (w *logWriter) syncStored(ctx context.Context) error {
 func (w *logWriter) dropUnstamped(moved []*logKey) {
 	var dropped []error
 	for _, lk := range moved {
-		n := lk.dropped
+		n := lk.dropped + w.takeEarly(lk)
 		for _, r := range lk.ranges {
 			n += r.samples
 		}
 		if lk.w != nil {
 			lk.w.PutBack()
 		}
-		lk.ranges, lk.asked, lk.dropped = lk.ranges[:0], 0, 0
-		dropped = appendDropped(dropped, lk.ch.Key, n)
+		lk.ranges, lk.asked, lk.dropped, lk.unplaced = lk.ranges[:0], 0, 0, 0
+		dropped = appendDropped(dropped, lk, n, droppedAtMove)
 	}
 	w.samples = 0
 	for _, lk := range w.keys {
@@ -1685,7 +1701,7 @@ func (w *logWriter) dropUnstamped(moved []*logKey) {
 		}
 		w.samples = max(w.samples, n)
 	}
-	w.reportDropped(dropped)
+	w.keepDropped(dropped)
 }
 
 // readUnclaimed reads the refusal of a write of each key of w that another writer
@@ -2066,7 +2082,7 @@ func (w *logWriter) land(ctx context.Context, f *flight) (err error) {
 		w.resetEntry()
 		taken, takeErr := w.st.TakeBackUnknown()
 		w.reportTaken(ctx, taken, f.logErr, true)
-		err = errors.Join(f.logErr, takeErr)
+		err = errors.Join(markTaken(f.logErr, taken, true), takeErr)
 		w.takeBacks, w.takeBackErr = w.takeBacks+1, err
 	case f.logErr != nil:
 		// The log took none of the entries from the refused one on.
@@ -2096,7 +2112,7 @@ func syncHandles(e *engine, hs []keyedHandle) error {
 // takeBackAll drops every record that w has not logged, takes back the samples that no
 // durable record covers, and logs the Seals of their segments. It reports the samples
 // that it took as caused by cause, to the error handler too when lost is true, and
-// returns cause with the errors of the take back.
+// returns cause, marked as markTaken marks it, with the errors of the take back.
 func (w *logWriter) takeBackAll(ctx context.Context, cause error, lost bool) error {
 	w.resetEntry()
 	seals, taken, err := w.st.TakeBack()
@@ -2104,9 +2120,19 @@ func (w *logWriter) takeBackAll(ctx context.Context, cause error, lost bool) err
 	for i := range seals {
 		w.entry.Add(&seals[i])
 	}
-	err = errors.Join(cause, err, w.flush())
+	err = errors.Join(markTaken(cause, taken, lost), err, w.flush())
 	w.takeBacks, w.takeBackErr = w.takeBacks+1, err
 	return err
+}
+
+// markTaken marks cause with ErrSamplesTakenBack when lost is true and a take back took
+// committed samples out of view, so a caller can tell the loss apart from a commit
+// refusal that a Close joins to it.
+func markTaken(cause error, taken []state.Taken, lost bool) error {
+	if !lost || len(taken) == 0 {
+		return cause
+	}
+	return errors.Mark(cause, ErrSamplesTakenBack)
 }
 
 // reportTaken reports to history each time range that a take back took out of view.
@@ -2177,13 +2203,16 @@ func (w *logWriter) close(ctx context.Context, broken bool) error {
 	err = errors.Join(err, w.st.CloseKeeping(kept), w.closeFiles())
 	// A Delete of a key that w claims waits for this close.
 	w.e.askDelete()
-	return err
+	return errors.Join(err, errors.Join(w.lost...))
 }
 
 // commitAsked commits the samples of each key that its last commit asked to store, as
 // far as the clock stamps them, for a writer that does not write its clock. It then
 // drops every other sample, and reports the asked samples that it drops.
 func (w *logWriter) commitAsked(ctx context.Context) error {
+	if err := w.placeEarly(ctx); err != nil {
+		return err
+	}
 	asks := false
 	for _, lk := range w.keys {
 		lk.ranges = lk.ranges[:lk.asked]
@@ -2193,7 +2222,7 @@ func (w *logWriter) commitAsked(ctx context.Context) error {
 	if asks {
 		_, _, err = w.commit(ctx, nil)
 	}
-	w.dropHeld()
+	w.dropHeld(droppedAtClose)
 	return err
 }
 
@@ -2242,36 +2271,46 @@ func (w *logWriter) askedSamples(lk *logKey) uint32 {
 }
 
 // dropHeld drops the samples that a writer that does not write its clock holds, and
-// reports to the error handler the samples that a commit asked to store.
-func (w *logWriter) dropHeld() {
+// keeps an ErrSamplesDropped for the samples that a commit asked to store, for Close to
+// return.
+func (w *logWriter) dropHeld(when string) {
 	var dropped []error
 	for _, lk := range w.keys {
-		dropped = appendDropped(dropped, lk.ch.Key, w.askedSamples(lk))
+		dropped = appendDropped(dropped, lk, w.askedSamples(lk), when)
 		lk.dropped, lk.unplaced = 0, 0
 	}
 	w.putBack()
 	w.stamps.unplaced = 0
-	w.reportDropped(dropped)
+	w.keepDropped(dropped)
 }
 
-// appendDropped appends to dropped an ErrSamplesDropped for the n samples of key that a
-// commit asked to store, when n is not zero.
-func appendDropped(dropped []error, key ChannelKey, n uint32) []error {
+// Each drop says what the caller must do before the event that dropped the samples.
+const (
+	droppedAtClose = "write and commit those timestamps before you close this writer"
+	droppedAtMove  = "the channel moved to another writer first; write and commit " +
+		"those timestamps before the channel moves"
+	droppedAtTake = "this writer took the index first; write and commit those " +
+		"timestamps before this writer writes the index"
+)
+
+// appendDropped appends to dropped an ErrSamplesDropped for the n samples of lk that a
+// commit asked to store, when n is not zero. when is one of the dropped constants.
+func appendDropped(dropped []error, lk *logKey, n uint32, when string) []error {
 	if n == 0 {
 		return dropped
 	}
-	return append(
-		dropped,
-		channel.Wrap(key, errors.Wrapf(ErrSamplesDropped, "count %d", n)),
-	)
+	return append(dropped, newUnstamped(
+		lk.ch.Key,
+		lk.ch.Index,
+		"dropped samples with no timestamps",
+		n,
+		when,
+	))
 }
 
-// reportDropped reports to the error handler, in one error, the samples that w dropped,
-// one error of dropped for each key.
-func (w *logWriter) reportDropped(dropped []error) {
-	if len(dropped) > 0 {
-		w.e.errorHandler(errors.Join(dropped...))
-	}
+// keepDropped keeps the errors of dropped, one for each key, for Close to return.
+func (w *logWriter) keepDropped(dropped []error) {
+	w.lost = append(w.lost, dropped...)
 }
 
 // sealEmpty seals each open segment that w holds and a delete emptied, so its file goes
