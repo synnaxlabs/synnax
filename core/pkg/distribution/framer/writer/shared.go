@@ -74,12 +74,13 @@ func (s *session) lackedAtRead(key cesium.ChannelKey) bool {
 // returned. The caller holds the entries' locks to read.
 func (s *session) wrote(st, written cesium.Frame) {
 	for _, c := range s.ws {
+		// A write of data without its clock also returns the stamps of the data.
+		stamps := holdsSamples(st, c.clock) && holdsSamples(written, c.clock)
 		if holds(written, c.member.keys) {
 			c.member.writes.Add(1)
+			s.markStored(c.member, stamps)
 		}
-		// A write of data without its clock also returns the stamps of the data.
-		if holdsSamples(st, c.clock) && holdsSamples(written, c.clock) {
-			s.markStored(c.member)
+		if stamps {
 			c.entry.stamped(c.member)
 			if c.deferred != nil {
 				c.deferred, c.took = nil, true

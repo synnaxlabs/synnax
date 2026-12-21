@@ -626,7 +626,7 @@ var _ = Describe("Service", func() {
 				func(ctx SpecContext) {
 					before := hash(ctx)
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						_, err := channelSvc.NewWriter(tx).Apply(
+						_, err := channels.NewWriter(tx).Apply(
 							ctx,
 							f.value.Key(),
 							channel.NewSetAction(channel.SetPayload{
@@ -644,7 +644,7 @@ var _ = Describe("Service", func() {
 				func(ctx SpecContext) {
 					before := hash(ctx)
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return channelSvc.NewWriter(tx).Rename(
+						return channels.NewWriter(tx).Rename(
 							ctx,
 							f.value.Key(),
 							UniqueChannelName(),
@@ -1294,7 +1294,7 @@ var _ = Describe("Service", func() {
 				func(ctx SpecContext) {
 					before := hash(ctx)
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						_, err := channelSvc.NewWriter(tx).Apply(
+						_, err := channels.NewWriter(tx).Apply(
 							ctx,
 							value.Key(),
 							channel.NewSetAction(channel.SetPayload{

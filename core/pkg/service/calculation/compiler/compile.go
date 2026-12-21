@@ -404,7 +404,8 @@ func primaryOf(cfg Config, inputs []input) int {
 
 // timingInput returns the input whose stamps time the output of the calculation of cfg,
 // which reads inputs and pairs them with join: its one input, or its primary input when
-// join is not nil. It returns false when the inputs pair by arrival.
+// join is not nil. It returns false when the inputs pair by arrival, or when that input
+// has no stamps of its own.
 func timingInput(cfg Config, inputs []input, join *symbol.Symbol) (input, bool) {
 	var in input
 	switch {

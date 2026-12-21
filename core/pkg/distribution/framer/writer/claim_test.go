@@ -190,6 +190,7 @@ var _ = Describe("Delete claim on a stored channel", func() {
 			}()
 			Consistently(opened).ShouldNot(Receive())
 			Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
+			db.dropRecord(key)
 			release()
 			Eventually(
 				ctx,

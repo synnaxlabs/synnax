@@ -22,6 +22,7 @@
 #include <set>
 #include <stdexcept>
 #include <thread>
+#include <unordered_map>
 #include <variant>
 #include <vector>
 
@@ -414,6 +415,12 @@ TEST(ArcTests, testCalcDoubling) {
     ASSERT_TRUE(output_fr.contains(io.output_ch.key));
     auto output_val = output_fr.at<float>(io.output_ch.key, 0);
     EXPECT_FLOAT_EQ(output_val, 10.0f);
+    EXPECT_EQ(
+        mock_writer->config.data_types,
+        (std::unordered_map<synnax::channel::Key, x::telem::DataType>{
+            {io.output_ch.key, x::telem::FLOAT32_T},
+        })
+    );
 }
 
 /// @brief it should take the RT core at start and return it at stop, so a task built
@@ -5263,13 +5270,109 @@ protected:
         ));
     }
 
+    /// @brief creates a data channel, and the index that it is on.
+    [[nodiscard]] std::pair<synnax::channel::Channel, synnax::channel::Channel>
+    create_indexed(const std::string &name) const {
+        const auto index = ASSERT_NIL_P(this->client->channels.create(
+            make_unique_channel_name(name + "_time"),
+            x::telem::TIMESTAMP_T,
+            0,
+            true
+        ));
+        return {
+            ASSERT_NIL_P(this->client->channels.create(
+                make_unique_channel_name(name),
+                x::telem::FLOAT64_T,
+                index.key
+            )),
+            index,
+        };
+    }
+
+    /// @brief creates a calculated channel that applies operation to expression, with
+    /// primary as the channel whose samples time it.
+    [[nodiscard]] synnax::channel::Channel create_reduced(
+        const std::string &operation,
+        const std::string &expression,
+        const synnax::channel::Channel &primary
+    ) const {
+        const auto res = ASSERT_NIL_P(post_api(
+            "/calculation/create",
+            {{"calculations",
+              nlohmann::json::array(
+                  {{{"name", make_unique_channel_name(operation)},
+                    {"calculation",
+                     {{"expression", "return " + expression},
+                      {"primary", primary.key},
+                      {"operations", nlohmann::json::array({{{"type", operation}}})}}}}}
+              )}}
+        ));
+        return ASSERT_NIL_P(this->client->channels.retrieve(
+            res.at("calculations").at(0).at("output").get<synnax::channel::Key>()
+        ));
+    }
+
+    /// @brief publishes values of ch stamped at stamps under index, as the Core streams
+    /// them: both on the clock of index and at one alignment.
+    void publish_timed(
+        const synnax::channel::Channel &ch,
+        const synnax::channel::Channel &index,
+        const std::vector<double> &values,
+        const std::vector<x::telem::Timestamp> &stamps,
+        const std::uint32_t alignment = 0
+    ) const {
+        x::telem::Series data(values), time(stamps);
+        data.alignment = time.alignment = x::telem::Alignment(1, alignment);
+        data.clock = time.clock = index.key;
+        x::telem::Frame frame(2);
+        frame.emplace(ch.key, std::move(data));
+        frame.emplace(index.key, std::move(time));
+        this->bus->publish(frame);
+    }
+
+    /// @brief a value that the task wrote, with its stamp in nanoseconds.
+    using Written = std::pair<double, std::int64_t>;
+
+    /// @brief returns each sample that the task wrote to ch, with its stamp of index.
+    [[nodiscard]] std::vector<Written> written(
+        const synnax::channel::Channel &ch,
+        const synnax::channel::Channel &index
+    ) const {
+        std::vector<Written> samples;
+        for (const auto &fr: this->mock_writer->writes->snapshot()) {
+            const x::telem::Series *data = nullptr, *time = nullptr;
+            for (const auto &[key, series]: fr) {
+                if (key == ch.key) data = &series;
+                if (key == index.key) time = &series;
+            }
+            if (data == nullptr || time == nullptr) continue;
+            EXPECT_EQ(data->size(), time->size());
+            const auto values = data->values<double>();
+            const auto stamps = time->values<std::int64_t>();
+            for (std::size_t i = 0; i < std::min(values.size(), stamps.size()); i++)
+                samples.emplace_back(values[i], stamps[i]);
+        }
+        return samples;
+    }
+
+    /// @brief returns three stamps a millisecond apart, from now.
+    [[nodiscard]] static std::vector<x::telem::Timestamp> three_stamps() {
+        const auto now = x::telem::Timestamp::now();
+        return {
+            now,
+            now + x::telem::MILLISECOND,
+            now + x::telem::MILLISECOND * 2,
+        };
+    }
+
     /// @brief creates a task that runs source and reads inputs from the bus.
     [[nodiscard]] std::unique_ptr<arc::Task> create_task(
         const std::string &source,
         const std::vector<synnax::channel::Key> &inputs,
         const std::int64_t loop_budget = ::arc::runtime::wasm::DEFAULT_LOOP_BUDGET,
         std::shared_ptr<pipeline::StreamerFactory> watch_factory = nullptr,
-        std::shared_ptr<pipeline::StreamerFactory> control_factory = nullptr
+        std::shared_ptr<pipeline::StreamerFactory> control_factory = nullptr,
+        nlohmann::json config = nlohmann::json::object()
     ) const {
         synnax::arc::AutomationArc arc_prog{
             {.name = make_unique_channel_name("outage_test")}
@@ -5286,7 +5389,8 @@ protected:
             .name = "arc_outage_test",
             .type = "arc_runtime",
         };
-        task_meta.config = nlohmann::json{{"arc_key", arc_prog.key.to_string()}};
+        config["arc_key"] = arc_prog.key.to_string();
+        task_meta.config = std::move(config);
         auto parser = x::json::Parser(task_meta.config);
         auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(this->client, parser));
         task_cfg.loop_budget = loop_budget;
@@ -5448,6 +5552,210 @@ TEST_F(OutageTest, RestartClearsCalculations) {
     ASSERT_FALSE(this->wrote(out.key, 60.0f));
 }
 
+/// @brief it should configure and compute an Arc task in the config shape that
+/// v0.62.1 stores, whose program reads a calculation over an indexed channel and a
+/// virtual one. v0.62.1 ran it, as the Core streamed the calculation, and the Driver
+/// now computes the calculation through a join.
+TEST_F(OutageTest, RunsAV0621TaskOverACalculationOfAnIndexedInput) {
+    const auto a_time = ASSERT_NIL_P(
+        this->client->channels
+            .create(make_unique_channel_name("a_time"), x::telem::TIMESTAMP_T, 0, true)
+    );
+    const auto a = ASSERT_NIL_P(this->client->channels.create(
+        make_unique_channel_name("a"),
+        x::telem::FLOAT32_T,
+        a_time.key
+    ));
+    const auto b = this->create_channel("b", x::telem::FLOAT32_T);
+    const auto out = this->create_channel("out", x::telem::FLOAT32_T);
+    const auto sum = this->create_calculated("sum", a.name + " + " + b.name);
+    // The task config exactly as v0.62.1 stores it (arc task config v4), but for its
+    // arc_key, which create_task sets.
+    const auto task = this->create_task(
+        sum.name + " -> " + out.name,
+        {a.key, a_time.key, b.key},
+        ::arc::runtime::wasm::DEFAULT_LOOP_BUDGET,
+        nullptr,
+        nullptr,
+        nlohmann::json{
+            {"key", "8f8e3c0e-1c1a-4f6e-9a39-6d1f3f6b2a10"},
+            {"auto_start", false},
+            {"data_saving_disabled", false},
+            {"hash", ""},
+            {"performance", "auto"},
+        }
+    );
+    this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    this->publish(b.key, 5.0f);
+    x::telem::Frame frame(a.key, x::telem::Series(40.0f));
+    frame.emplace(a_time.key, x::telem::Series(x::telem::Timestamp::now()));
+    this->bus->publish(frame);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 45.0f));
+    EXPECT_EQ(this->warning(), "");
+}
+
+/// @brief it should give each reduced result one sample a frame, stamped at the last
+/// sample that it reduced.
+TEST_F(OutageTest, StampsReducedCalculations) {
+    const auto [a, a_time] = this->create_indexed("a");
+    const std::vector<std::pair<std::string, double>> cases{
+        {"avg", 3},
+        {"min", 1},
+        {"max", 6},
+    };
+    std::string source;
+    std::vector<std::pair<synnax::channel::Channel, synnax::channel::Channel>> outs;
+    for (const auto &[operation, _]: cases) {
+        const auto calculated = this->create_reduced(operation, a.name, a);
+        outs.push_back(this->create_indexed("out_" + operation));
+        source += calculated.name + " -> " + outs.back().first.name + "\n";
+    }
+    const auto task = this->create_task(source, {a.key, a_time.key});
+    this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    const auto stamps = three_stamps();
+    this->publish_timed(a, a_time, {1, 2, 6}, stamps);
+    for (std::size_t i = 0; i < cases.size(); i++) {
+        const auto &[out, out_time] = outs[i];
+        ASSERT_EVENTUALLY_EQ(
+            this->written(out, out_time),
+            std::vector<Written>({{cases[i].second, stamps[2].nanoseconds()}})
+        );
+    }
+}
+
+/// @brief it should give a calculation of an averaged one the stamp of the average.
+TEST_F(OutageTest, StampsACalculationOfAnAveragedOne) {
+    const auto [a, a_time] = this->create_indexed("a");
+    const auto [out, out_time] = this->create_indexed("out");
+    const auto average = this->create_reduced("avg", a.name, a);
+    const auto outer = this->create_calculated("outer", average.name + " + 1");
+    const auto task = this->create_task(
+        outer.name + " -> " + out.name,
+        {a.key, a_time.key}
+    );
+    this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    const auto stamps = three_stamps();
+    this->publish_timed(a, a_time, {1, 2, 6}, stamps);
+    ASSERT_EVENTUALLY_EQ(
+        this->written(out, out_time),
+        std::vector<Written>({{4, stamps[2].nanoseconds()}})
+    );
+}
+
+/// @brief it should stamp the average of inputs on two clocks by the primary input.
+TEST_F(OutageTest, StampsAnAverageOfTwoClocksByThePrimary) {
+    const auto [a, a_time] = this->create_indexed("a");
+    const auto [b, b_time] = this->create_indexed("b");
+    const auto [out, out_time] = this->create_indexed("out");
+    const auto average = this->create_reduced("avg", a.name + " + " + b.name, a);
+    const auto task = this->create_task(
+        average.name + " -> " + out.name,
+        {a.key, a_time.key, b.key, b_time.key}
+    );
+    this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    const auto stamps = three_stamps();
+    this->publish_timed(b, b_time, {10}, {stamps[0] - x::telem::MILLISECOND});
+    this->publish_timed(a, a_time, {1, 2, 6}, stamps);
+    ASSERT_EVENTUALLY_EQ(
+        this->written(out, out_time),
+        std::vector<Written>({{13, stamps[2].nanoseconds()}})
+    );
+}
+
+/// @brief it should give an Arc each sample of the primary input once, beside a plain
+/// and an averaged calculation of it, each with its own stamps.
+TEST_F(OutageTest, StampsTwoCalculationsBesideThePrimary) {
+    const auto [a, a_time] = this->create_indexed("a");
+    const auto [direct_out, direct_time] = this->create_indexed("direct_out");
+    const auto [average_out, average_time] = this->create_indexed("average_out");
+    const auto [plain_out, plain_time] = this->create_indexed("plain_out");
+    const auto [index_out, index_time] = this->create_indexed("index_out");
+    const auto direct = this->create_calculated("direct", a.name + " * 2");
+    const auto average = this->create_reduced("avg", a.name, a);
+    // The last line counts the samples of the index.
+    const auto task = this->create_task(
+        "func count_stamps(t i64 ns) f64 {\n"
+        "    n f64 $= 0.0\n"
+        "    n = n + 1.0\n"
+        "    return n\n"
+        "}\n" +
+            a.name + " -> " + plain_out.name + "\n" + direct.name + " -> " +
+            direct_out.name + "\n" + average.name + " -> " + average_out.name + "\n" +
+            a_time.name + " -> count_stamps{} -> " + index_out.name,
+        {a.key, a_time.key}
+    );
+    this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    const auto stamps = three_stamps();
+    const auto t0 = stamps[0].nanoseconds(), t1 = stamps[1].nanoseconds(),
+               t2 = stamps[2].nanoseconds();
+    this->publish_timed(a, a_time, {1, 2, 6}, stamps);
+    ASSERT_EVENTUALLY_EQ(
+        this->written(plain_out, plain_time),
+        std::vector<Written>({{1, t0}, {2, t1}, {6, t2}})
+    );
+    ASSERT_EVENTUALLY_EQ(
+        this->written(direct_out, direct_time),
+        std::vector<Written>({{2, t0}, {4, t1}, {12, t2}})
+    );
+    ASSERT_EVENTUALLY_EQ(
+        this->written(average_out, average_time),
+        std::vector<Written>({{3, t2}})
+    );
+    ASSERT_EVENTUALLY_EQ(
+        this->written(index_out, index_time),
+        std::vector<Written>({{1, t0}, {2, t1}, {3, t2}})
+    );
+}
+
+/// @brief it should stamp the average of a channel with no index at its arrival.
+TEST_F(OutageTest, StampsAnAverageOfAVirtualChannelAtArrival) {
+    const auto a = this->create_channel("a", x::telem::FLOAT64_T);
+    const auto [out, out_time] = this->create_indexed("out");
+    const auto average = this->create_reduced("avg", a.name, a);
+    const auto task = this->create_task(average.name + " -> " + out.name, {a.key});
+    this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    const auto start = x::telem::Timestamp::now().nanoseconds();
+    this->bus->publish(
+        x::telem::Frame(a.key, x::telem::Series(std::vector<double>{1, 2, 6}))
+    );
+    ASSERT_EVENTUALLY_EQ(this->written(out, out_time).size(), 1);
+    const auto [value, stamp] = this->written(out, out_time)[0];
+    EXPECT_EQ(value, 3);
+    EXPECT_GE(stamp, start);
+}
+
+/// @brief it should use no value or stamp from before a restart in an averaged result.
+TEST_F(OutageTest, RestartClearsTheStampsOfAnAverage) {
+    const auto [a, a_time] = this->create_indexed("a");
+    const auto [out, out_time] = this->create_indexed("out");
+    const auto average = this->create_reduced("avg", a.name, a);
+    const auto task = this->create_task(
+        average.name + " -> " + out.name,
+        {a.key, a_time.key}
+    );
+    this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    const auto before = three_stamps();
+    this->publish_timed(a, a_time, {1, 2, 6}, before);
+    ASSERT_EVENTUALLY_EQ(this->written(out, out_time).size(), 1);
+    task->stop("test_stop", true);
+    this->start(*task);
+    const auto after = three_stamps();
+    this->publish_timed(a, a_time, {10, 20, 60}, after, 3);
+    ASSERT_EVENTUALLY_EQ(
+        this->written(out, out_time),
+        std::vector<Written>(
+            {{3, before[2].nanoseconds()}, {30, after[2].nanoseconds()}}
+        )
+    );
+}
+
 /// @brief it should warn and keep running when a calculation fails.
 TEST_F(OutageTest, WarnsOnFailedCalculation) {
     const auto a = this->create_channel("a", x::telem::FLOAT32_T);
@@ -5555,7 +5863,7 @@ TEST_F(OutageTest, StreamsCalculationOfDeletedChannel) {
     const auto outer = this->create_calculated("outer", middle.name + " + 1");
     const auto task = this->create_task(
         outer.name + " -> " + out.name,
-        {a.key, outer.key, outer.index}
+        {a.key, outer.key}
     );
     this->start(*task);
     x::defer::defer stop([&] { task->stop("test_stop", true); });
@@ -5565,10 +5873,7 @@ TEST_F(OutageTest, StreamsCalculationOfDeletedChannel) {
         post_api("/channel/delete", {{"keys", nlohmann::json::array({inner.key})}})
     );
     ASSERT_EVENTUALLY_TRUE([&] {
-        x::telem::Frame frame(2);
-        frame.emplace(outer.index, x::telem::Series(x::telem::Timestamp::now()));
-        frame.emplace(outer.key, x::telem::Series(42.0f));
-        this->bus->publish(frame);
+        this->publish(outer.key, 42.0f);
         return this->wrote(out.key, 42.0f);
     }());
     this->set_expression(middle, a.name + " * 5");

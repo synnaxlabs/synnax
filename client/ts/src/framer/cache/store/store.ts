@@ -110,8 +110,8 @@ export type InvalidateHandler = (
 ) => void;
 
 /**
- * @returns true when a calculation writes the channel's samples. It writes a calculated
- * channel and the virtual index of one.
+ * @returns true when a calculation can write the channel's samples: for a calculated
+ * channel, and for a virtual index, which times the outputs of an older release.
  */
 export const calculated = (p: channel.Payload): boolean =>
   p.calculated || (p.virtual && p.isIndex);
@@ -701,11 +701,13 @@ export class Store {
   }
 
   /**
-   * Drops the streamed samples of the raw blocks of a calculation at the tile once the
-   * stream has left each of them and the commit point has passed the tile, so a read
-   * fetches them again from history. A calculation with no history keeps them, and so
-   * does a block that history already replaced.
-   * @param ch - The calculated channel, or its index.
+   * Drops the streamed samples of the raw blocks of each calculation on the clock of ch,
+   * and of the clock, at the tile once the stream has left each of them and the commit
+   * point has passed the tile, so a read fetches them again from history. The stream of
+   * a calculation brings only the stamps of its own samples, so the block of the clock
+   * can miss others. A calculation with no history keeps its samples, and so does a
+   * block that history already replaced. The blocks of stored channels stay.
+   * @param ch - The calculated channel, or its clock.
    * @param tile - The raw tile of the blocks.
    */
   yieldToHistory(ch: channel.Key, tile: number): void {
@@ -717,6 +719,7 @@ export class Store {
     if (end.after(this.now().sub(reader.COMMIT_MARGIN))) return;
     const blocks: cacheBlock.Raw[] = [];
     for (const key of this.channelsOf.get(clock) ?? []) {
+      if (key !== clock && !this.calculated.has(key)) continue;
       const b = this.peekRaw(key, tile);
       if (b == null) continue;
       if (b.joined || this.historyless.has(key)) return;

@@ -121,7 +121,7 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 			db.errorHandler(errors.Mark(errors.Wrap(
 				err,
 				"failed to sync the removal of cut-short channel directories",
-			), ErrRemoveFailed))
+			), ErrCleanFailed))
 		}
 	}
 	return nil
@@ -158,9 +158,11 @@ func (db *DB) holdsOldFile(dir string) (bool, error) {
 
 // removeCutShort removes the directory of key as removeLogDir does, when key has no
 // segment or intent in the state, and the directory holds nothing but segment, check,
-// undone, and leftover channel files. It reports whether it did. A failed removal
-// goes to the error handler, and so does a failed sync after the files went, which
-// counts as done.
+// undone, and leftover channel files. Such a directory holds no data: it is that of a
+// delete that a crash cut short, or of a channel whose every sample a failed sync took
+// back. It reports whether it did. A failed removal goes to the error handler as
+// ErrCleanFailed, and so does a failed sync after the files went, which counts as
+// done.
 func (db *DB) removeCutShort(key ChannelKey) (bool, error) {
 	dir := keyToDirName(key)
 	infos, err := db.fs.List(dir)
@@ -175,7 +177,10 @@ func (db *DB) removeCutShort(key ChannelKey) (bool, error) {
 		}
 	}
 	if _, err = removeLogDir(db.fs, dir); err != nil {
-		db.errorHandler(removeFailedError(key, err))
+		db.errorHandler(channel.Wrap(key, errors.Mark(errors.Wrap(
+			err,
+			"failed to remove a cut-short channel directory, which holds no data",
+		), ErrCleanFailed)))
 		return errors.Is(err, errUnsynced), nil
 	}
 	return true, nil

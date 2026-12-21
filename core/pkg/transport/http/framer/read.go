@@ -236,9 +236,10 @@ func readResponse(value any) (ReadResponse, error) {
 
 // groupByIndex groups the channels of res by the index channel that timestamps them,
 // ordered by the first channel each group timestamps. Each group starts with its index.
-// A stored channel with no index has a group of its own, which starts with the channel,
-// since the clocks of its segments time it. It returns a validation error when res
-// leaves out the index of a channel or carries a limit reduction.
+// A channel with no index, such as the output of a calculation, has a group of its own,
+// which starts with the channel, since the clocks of its series time it. It returns a
+// validation error when res leaves out the index of a channel, reads a channel with no
+// index untimed, or carries a limit reduction.
 func groupByIndex(res ReadResponse) ([][]channel.Channel, error) {
 	if _, ok := res.Reduction.Variant.(telem.LimitReduction); ok {
 		// A limit leaves non-numeric channels raw beside their reduced index, so their
@@ -257,7 +258,7 @@ func groupByIndex(res ReadResponse) ([][]channel.Channel, error) {
 	groups := make([][]channel.Channel, 0, len(all))
 	for _, ch := range res.Channels {
 		lead := ch.Index()
-		if lead == 0 && !ch.Virtual {
+		if lead == 0 && !slices.Contains(res.UntimedKeys, ch.Key()) {
 			lead = ch.Key()
 		}
 		index, ok := records[lead]
