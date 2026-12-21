@@ -139,18 +139,6 @@ var _ = Describe("Delete of a held channel", Ordered, ContinueOnFailure, func() 
 		defer func() { Expect(tx.Close()).To(Succeed()) }()
 		return Delete(ctx, layer.Channel, tx, keys...)
 	}
-	entry := func(id resource.ID, effect impact.Effect) impact.Entry {
-		e := impact.Entry{Record: id, Effect: effect}
-		if effect == impact.EffectRestrict {
-			e.Choices = []impact.Effect{impact.EffectCancel}
-			if id.Type == resource.TypeTask {
-				e.Choices = append(e.Choices, impact.EffectDrop)
-			}
-			e.Choices = append(e.Choices, impact.EffectDelete)
-			e.Default = new(impact.EffectCancel)
-		}
-		return e
-	}
 
 	Describe("Built-in channel", func() {
 		It("Should refuse a built-in channel that a task holds as DeleteMany does",
