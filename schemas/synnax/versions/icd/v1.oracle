@@ -427,13 +427,15 @@ HTTPRequest struct {
         """
     }
     parameters HTTPParameter[] = [] {
-        @doc value "are the headers, query parameters, and path parameters of the request."
+        @doc value """
+            are the headers, query parameters, and path parameters of the request.
+        """
     }
     idempotent bool = false {
         @doc value """
-            is true when the server takes a request sent twice as one, so a task may send
-            it again after the server may have acted on it. A GET, HEAD, PUT, or DELETE
-            request is idempotent whatever this value is.
+            is true when the server takes a request sent twice as one, so a task may
+            send it again after the server may have acted on it. A GET, HEAD, PUT, or
+            DELETE request is idempotent whatever this value is.
         """
     }
 

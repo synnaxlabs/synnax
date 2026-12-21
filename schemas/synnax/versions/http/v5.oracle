@@ -47,10 +47,10 @@ ReadEndpoint struct {
 }
 
 InlineEndpoint struct {
-    key    string = "" {
+    key          string = "" {
         @doc value "is the key of the endpoint that held the fields."
     }
-    index  string = "" {
+    index        string = "" {
         @doc value """
             is the key of the field whose channel indexes the others. Empty when the
             task stamps samples on arrival.
@@ -78,7 +78,9 @@ InlineEndpoint struct {
         @doc value "is the body that the endpoint sent. Empty sent no body."
     }
 
-    @doc value "is an endpoint from before ICDs, which held its request and fields inline."
+    @doc value """
+        is an endpoint from before ICDs, which held its request and fields inline.
+    """
 }
 
 InlineRead struct {
@@ -135,10 +137,10 @@ WriteEndpoint struct {
 }
 
 InlineWriteEndpoint struct {
-    key     string = "" {
+    key          string = "" {
         @doc value "is the key of the endpoint that held the body."
     }
-    channel ChannelField = {} {
+    channel      ChannelField = {} {
         @doc value "is the command channel of the endpoint."
     }
     fields       WriteField[] = [] {
@@ -160,7 +162,9 @@ InlineWriteEndpoint struct {
         @doc value "are the query parameters that the endpoint sent."
     }
 
-    @doc value "is a write endpoint from before ICDs, which held its request and body inline."
+    @doc value """
+        is a write endpoint from before ICDs, which held its request and body inline.
+    """
 }
 
 InlineWrite struct {
