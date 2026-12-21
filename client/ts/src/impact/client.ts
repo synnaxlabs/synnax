@@ -247,10 +247,12 @@ export const moveChannels = (
 });
 
 /** The edits that a rename of a channel can make to it in the same write. */
-export interface RenameChannelEdits extends Pick<
-  RenameChannelChange,
-  "description" | "dataType"
-> {}
+export interface RenameChannelEdits {
+  /** description is the new description of the channel. An empty one removes it. */
+  description?: RenameChannelChange["description"];
+  /** dataType is the new data type of the channel. */
+  dataType?: RenameChannelChange["dataType"];
+}
 
 /**
  * Returns the change that renames the channel with key to name, and heals the tombstone

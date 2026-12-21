@@ -249,12 +249,14 @@ describe("useEditModal", () => {
       const refused: unknown = await client.channels
         .create({ name: taken.name, dataType: DataType.FLOAT32, virtual: true })
         .catch((e: unknown) => e);
-      if (!PathError.matches(refused)) throw new Error("the create passed");
+      if (!PathError.matchExact(refused)) throw new Error("the create passed");
       const input = await openName(ch);
+      findButton("Save").focus();
       await save(taken.name);
       expect(await screen.findByText(`Name ${refused.error.message}`)).toBeTruthy();
       expect(screen.queryByText("Failed to rename channel")).toBeNull();
       expect(input.value).toBe(taken.name);
+      await waitFor(() => expect(document.activeElement).toBe(input));
       expect(await readName(ch.key)).toBe(ch.name);
     });
 

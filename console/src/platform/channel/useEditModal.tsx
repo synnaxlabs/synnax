@@ -18,6 +18,7 @@ import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Channel, Telem } from "@synnaxlabs/pluto";
+import { DataType } from "@synnaxlabs/x";
 import { useRef, useState } from "react";
 
 import { DescriptionInput } from "@/platform/channel/DescriptionField";
@@ -62,7 +63,7 @@ const FIELD_LABELS: Record<Field, string> = {
  * form of a new channel shows there, or null when error names no field.
  */
 const refusedField = (error: unknown): [Field, string] | null => {
-  if (!PathError.matches(error)) return null;
+  if (!PathError.matchExact(error)) return null;
   // The path of a rename starts with the place of the channel in the request.
   const field = FIELDS[error.path.at(-1) ?? ""];
   return field == null
@@ -91,14 +92,6 @@ const Edit = ({ payload, close }: Modals.ContentProps<EditModalParams, void>) =>
   const retyped = dataType !== initialDataType;
   const clearError = (field: Field) =>
     setErrors((prev) => ({ ...prev, [field]: undefined }));
-  const handleRefused = (error: unknown): boolean => {
-    const refused = refusedField(error);
-    if (refused == null) return false;
-    const [field, message] = refused;
-    setErrors({ [field]: message });
-    if (field === "name") nameRef.current?.focus();
-    return true;
-  };
   const handleSave = () => {
     const parsedName = channel.nameZ.safeParse(name);
     const parsed = Channel.descriptionZ.safeParse(description);
@@ -112,16 +105,26 @@ const Edit = ({ payload, close }: Modals.ContentProps<EditModalParams, void>) =>
     }
     const edits = {
       description: parsed.data !== initialDescription ? parsed.data : undefined,
-      dataType: retyped ? dataType : undefined,
+      dataType: retyped ? new DataType(dataType) : undefined,
     };
     if (name !== payload.name) {
       handleError(async () => {
+        let nameRefused = false;
         const applied = await planRename({
           change: impact.renameChannel(key, name, edits),
           names: [payload.name],
-          onRefused: handleRefused,
+          onRefused: (error) => {
+            const refused = refusedField(error);
+            if (refused == null) return false;
+            const [field, message] = refused;
+            setErrors({ [field]: message });
+            nameRefused = field === "name";
+            return true;
+          },
         });
         if (applied != null) close();
+        // The plan dialog keeps focus off this one until it closes.
+        else if (nameRefused) nameRef.current?.focus();
       }, `Failed to update ${payload.name}`);
       return;
     }
@@ -129,7 +132,7 @@ const Edit = ({ payload, close }: Modals.ContentProps<EditModalParams, void>) =>
       close();
       return;
     }
-    update({ key, ...edits });
+    update({ key, ...edits, dataType: edits.dataType?.toString() });
   };
   return (
     <Modal.Frame className={CSS.BE("channel", "edit-modal")}>
@@ -177,7 +180,7 @@ const Edit = ({ payload, close }: Modals.ContentProps<EditModalParams, void>) =>
         >
           <Telem.SelectDataType
             value={dataType}
-            onChange={(next) => {
+            onChange={(next: string) => {
               setDataType(next);
               clearError("dataType");
             }}

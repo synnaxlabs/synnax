@@ -1745,13 +1745,12 @@ const Dialog = ({
       setDone(applied);
       return;
     }
-    const changedPlan = failure instanceof PlanChangedError;
-    if (!changedPlan && onRefused?.(failure) === true) {
+    if (!(failure instanceof PlanChangedError) && onRefused?.(failure) === true) {
       close();
       return;
     }
     setUnseen(false);
-    if (!changedPlan) {
+    if (!(failure instanceof PlanChangedError)) {
       setFooter({
         variant: "error",
         message: AccessDeniedError.matches(failure)
