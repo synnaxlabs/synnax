@@ -316,6 +316,81 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(stamps(of, calc)).To(Equal(append(seconds(1, 6), seconds(8, 10)...)))
 		})
 
+		Describe("time.of", func() {
+			// openStamps opens a live calculator of expression, as openLiveOf does,
+			// whose
+			// output takes stamps.
+			openStamps := func(
+				ctx context.Context,
+				expression string,
+			) (*calculator.Calculator, channel.Channel) {
+				GinkgoHelper()
+				indexes = []channel.Channel{
+					{
+						Name:     UniqueChannelName(),
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					},
+					{
+						Name:     UniqueChannelName(),
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					},
+				}
+				bases = []channel.Channel{
+					{Name: UniqueChannelName(), DataType: telem.Float32T},
+					{Name: UniqueChannelName(), DataType: telem.Float32T},
+				}
+				next = [2]uint32{}
+				return open(ctx, &indexes, &bases, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.TimestampT,
+					Expression: fmt.Sprintf(expression, bases[0].Name, bases[1].Name),
+				}, calculator.Config{Now: func() telem.TimeStamp { return now }})
+			}
+			values := func(fr frame.Frame, calc channel.Channel) []telem.TimeStamp {
+				var out []telem.TimeStamp
+				for _, s := range fr.Get(calc.Key()).Series {
+					for _, st := range s.Unmarshal[telem.TimeStamp]() {
+						out = append(out, st/telem.SecondTS)
+					}
+				}
+				return out
+			}
+
+			It("Should give each sample the stamp of its input", func(ctx SpecContext) {
+				c, calc := openStamps(ctx, "return time.of(%[1]s)")
+				of, changed := MustSucceed2(c.Next(
+					ctx,
+					clocked(frameAt(3, seconds(1, 3), nil)),
+					frame.Frame{},
+				))
+				Expect(changed).To(BeTrue())
+				Expect(values(of, calc)).To(Equal(seconds(1, 3)))
+				Expect(stamps(of, calc)).To(Equal(seconds(1, 3)))
+			})
+
+			It(
+				"Should keep each stamp with its sample in a join",
+				func(ctx SpecContext) {
+					c, calc := openStamps(
+						ctx,
+						"if %[1]s > 0.0 and %[2]s > 20.0 {\n"+
+							"\treturn time.of(%[2]s)\n"+
+							"}\n"+
+							"return time.of(%[1]s)",
+					)
+					of, _ := MustSucceed2(c.Next(
+						ctx,
+						clocked(frameAt(5, seconds(1, 5), []telem.TimeStamp{1, 3, 5})),
+						frame.Frame{},
+					))
+					Expect(values(of, calc)).To(Equal([]telem.TimeStamp{1, 2, 3, 3, 5}))
+					Expect(stamps(of, calc)).To(Equal(seconds(1, 5)))
+				},
+			)
+		})
+
 		// stepGroup runs g on a frame that arrives at the second at, with a fast sample
 		// at that second and a slow sample when slow is true. It returns the statuses
 		// that g reports for calc.

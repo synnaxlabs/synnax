@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/arc/stl/stable"
 	"github.com/synnaxlabs/arc/stl/stateful"
 	stlstrings "github.com/synnaxlabs/arc/stl/strings"
+	stltime "github.com/synnaxlabs/arc/stl/time"
 	"github.com/synnaxlabs/arc/stl/variable"
 	"github.com/synnaxlabs/arc/stl/wasm"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
@@ -224,9 +225,13 @@ func newJoinHost(cfg Config, js *joinState) (*stljoin.Host, error) {
 		jc.Now = func() telem.TimeStamp { return js.arrival }
 	}
 	if cfg.Load != nil {
-		inputs := cfg.Module.JoinInputs
+		inputs, times := cfg.Module.JoinInputs, cfg.Module.JoinTimes
 		jc.Load = func(ctx context.Context, i int) (telem.Series, telem.Series, error) {
-			return cfg.Load(ctx, inputs[i])
+			data, stamps, err := cfg.Load(ctx, inputs[i])
+			if times.Contains(i) {
+				data = stamps
+			}
+			return data, stamps, err
 		}
 	}
 	return stljoin.NewHost(jc)
@@ -288,8 +293,13 @@ func newHostFactory(ctx context.Context, cs calcState) (node.CompoundFactory, er
 	if err != nil {
 		return nil, err
 	}
+	timeMod, err := stltime.NewHost(ctx, nil, nil, cs.channel, nil)
+	if err != nil {
+		return nil, err
+	}
 	return node.CompoundFactory{
 		channelMod,
+		timeMod,
 		selector.NewHost(),
 		constant.NewHost(),
 		variable.NewHost(),

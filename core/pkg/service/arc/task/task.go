@@ -344,6 +344,7 @@ func (t *impl) newHosts(
 		ctx,
 		wasmRT,
 		drt.state.strings,
+		drt.state.channel,
 		func(ctx context.Context, message, description string) {
 			report(ctx, status.VariantWarning, message, description)
 		},
