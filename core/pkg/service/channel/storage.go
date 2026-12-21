@@ -73,6 +73,16 @@ func (s *Service) deleteStorage(ctx context.Context, d PendingDrop) {
 	}
 }
 
+// DataTypes returns the data types of the stored samples of the channel key in tr,
+// with no repeats. It returns no types for a channel with no stored samples in tr.
+func (s *Service) DataTypes(
+	ctx context.Context,
+	key Key,
+	tr telem.TimeRange,
+) ([]telem.DataType, error) {
+	return s.cfg.TS.Types(ctx, cesium.ChannelKey(key), tr)
+}
+
 // deleteKeys deletes keys from ts in one call, with each clock that they leave with no
 // user and that has no channel record. A clock with a record stays, also when ts holds
 // no channel for it. It deletes nothing when the lookup of the clocks or of their
