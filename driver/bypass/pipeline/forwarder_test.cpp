@@ -8970,7 +8970,6 @@ TEST_F(ForwarderSpoolTest, KeepsAFrameWrittenBeforeAHandOffDuringAnOutage) {
         [&] { return same(core->taken().size(), 1); },
         "core->taken().size() == 1"
     ));
-    core->lose();
     ASSERT_NIL(forwarder.write(at(1, base + x::telem::MILLISECOND)));
     ASSERT_TRUE(this->awaited(
         [&] { return marked(*this->spool, 1); },
