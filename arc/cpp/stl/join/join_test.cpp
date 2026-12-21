@@ -392,7 +392,9 @@ TEST(Join, RefusesEachPushThatPushDocumentsAsInvalid) {
          stamps(0, {1})}
     );
     cases.push_back({"more samples than stamps", 1, values({1, 2}), stamps(0, {1})});
-    cases.push_back({"a primary whose alignment steps by 2", 0, values({1}), stepped});
+    cases.push_back(
+        {"a primary whose alignment steps by 2", 0, values({1}), std::move(stepped)}
+    );
     for (const auto &c: cases) {
         SCOPED_TRACE(c.name);
         Clock clock;

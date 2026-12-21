@@ -312,8 +312,9 @@ public:
     /// so only writes after this call re-fire the node.
     void absorb_inputs();
 
-    /// @brief returns input i's unconsumed data, marking it consumed. ok is
-    /// false when input i is a reference or has no new data.
+    /// @brief returns input i's unconsumed data, marking it consumed, and makes it
+    /// input i and its time input_time i. ok is false when input i is a reference or
+    /// has no new data.
     [[nodiscard]] std::pair<Series, bool> consume_input(size_t i);
 
     /// @brief reports whether input i has unconsumed data, without consuming it.
