@@ -16,7 +16,7 @@ import (
 	v2 "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
 )
 
-func key(k channel.Key) *channel.Key { return &k }
+func key(k channel.Key) *channel.Key { return new(k) }
 
 // fullDevice holds one channel in every kind of port, with keys 1 to 7.
 func fullDevice() v2.Device {

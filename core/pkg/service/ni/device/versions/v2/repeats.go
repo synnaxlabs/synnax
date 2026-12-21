@@ -46,6 +46,14 @@ func PortChannels(d *Device) []PortChannel {
 			)
 		}
 	}
+	addInputs(d, add)
+	addOutputStates(d, add)
+	return out
+}
+
+type addPortChannel = func(field, port string, ch channel.Key, drop func())
+
+func addInputs(d *Device, add addPortChannel) {
 	ai := d.AnalogInput.Channels
 	for _, p := range sortedKeys(ai) {
 		add("analog_input.channels", "ai"+itoa(p), ai[p], func() { delete(ai, p) })
@@ -76,6 +84,9 @@ func PortChannels(d *Device) []PortChannel {
 			})
 		}
 	}
+}
+
+func addOutputStates(d *Device, add addPortChannel) {
 	for _, p := range sortedKeys(d.AnalogOutput) {
 		if s := d.AnalogOutput[p].State; s != nil {
 			add("analog_output", "ao"+itoa(p), *s, func() {
@@ -97,7 +108,6 @@ func PortChannels(d *Device) []PortChannel {
 			}
 		}
 	}
-	return out
 }
 
 // DropRepeats keeps the first port of each channel that several ports of d write into,

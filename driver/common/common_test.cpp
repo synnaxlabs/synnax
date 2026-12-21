@@ -71,6 +71,12 @@ INSTANTIATE_TEST_SUITE_P(
             .groups = {{1, 2}},
         },
         OneGroupCase{
+            .name = "StoredWithNoIndex",
+            .channels = {{.key = 1}, {.key = 2, .index = 10}},
+            .keys = {1, 2, 10},
+            .groups = {{1, 2}},
+        },
+        OneGroupCase{
             .name = "AllVirtual",
             .channels =
                 {{.key = 1, .is_virtual = true}, {.key = 2, .is_virtual = true}},
