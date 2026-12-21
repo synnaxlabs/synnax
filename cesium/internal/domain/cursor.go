@@ -46,25 +46,23 @@ type Ranges interface {
 type currentRange interface {
 	// TimeRange returns the time range of the current range.
 	TimeRange() telem.TimeRange
-	// First returns the stamp of the first sample of the current range, or the start of
-	// the range when the layout does not store that stamp. With a clock, it is the
-	// stamp of the sample of that clock at Alignment.
+	// First returns the stamp of the first sample of the current range, which is the
+	// stamp of the sample of the clock at Alignment.
 	First() telem.TimeStamp
-	// Alignment returns the alignment of the first sample of the current range.
+	// Alignment returns the alignment of the sample of the clock that times the first
+	// sample of the current range.
 	Alignment() telem.Alignment
 	// Size returns the bytes of the current range.
 	Size() telem.Size
-	// Clock returns the key of the clock that the segment of the current range names,
-	// or 0 when the layout names no clock per range. With a clock, the Alignment of the
-	// range is that of the sample of the clock that times its first sample.
+	// Clock returns the key of the clock that times the current range, or 0 when the
+	// cursor is at no range.
 	Clock() uint32
-	// Samples returns the count of samples of the current range, or 0 when the layout
-	// stores no count. The range holds no sample past this count, whatever its bytes
-	// hold.
+	// Samples returns the count of samples of the current range. The range holds no
+	// sample past this count, whatever its bytes hold.
 	Samples() int64
-	// Location returns the location of the current range, and false when the layout
-	// gives its ranges no location.
-	Location() (Location, bool)
+	// Location returns the location of the current range. The cursor must be at a
+	// range.
+	Location() Location
 	// OpenReader returns a reader of the bytes of the current range, which the caller
 	// closes before it closes the cursor.
 	OpenReader(ctx context.Context) (RangeReader, error)
@@ -155,11 +153,6 @@ func (c *Cursor) Current() bool { return c.ranges.Current() }
 // TimeRange returns the time range of the current range.
 func (c *Cursor) TimeRange() telem.TimeRange { return c.ranges.TimeRange() }
 
-// ReadRange returns the part of the current range that a read takes, so that a read
-// gets each instant once. It is all of the range, as the steps of a cursor stay in one
-// load.
-func (c *Cursor) ReadRange() telem.TimeRange { return c.ranges.TimeRange() }
-
 // First returns the stamp of the first sample of the current range.
 func (c *Cursor) First() telem.TimeStamp { return c.ranges.First() }
 
@@ -169,15 +162,14 @@ func (c *Cursor) Alignment() telem.Alignment { return c.ranges.Alignment() }
 // Size returns the bytes of the current range.
 func (c *Cursor) Size() telem.Size { return c.ranges.Size() }
 
-// Clock returns the key of the clock of the current range, or 0 when it names none.
+// Clock returns the key of the clock of the current range, or 0 at no range.
 func (c *Cursor) Clock() uint32 { return c.ranges.Clock() }
 
-// Samples returns the count of samples of the current range, or 0 when no count is
-// stored.
+// Samples returns the count of samples of the current range.
 func (c *Cursor) Samples() int64 { return c.ranges.Samples() }
 
-// Location returns the location of the current range, and false when it has none.
-func (c *Cursor) Location() (Location, bool) { return c.ranges.Location() }
+// Location returns the location of the current range. The cursor must be at a range.
+func (c *Cursor) Location() Location { return c.ranges.Location() }
 
 // OpenReader returns a reader of the bytes of the current range, which the caller
 // closes before it closes c.

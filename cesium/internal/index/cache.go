@@ -21,41 +21,41 @@ import (
 // index. A Cache is not safe for concurrent use.
 type Cache struct {
 	distances map[distanceKey]DistanceApproximation
-	stamps    map[stampKey]TimeStampApproximation
+	counts    map[countKey]int64
+	stamps    map[stampKey]telem.TimeStamp
 	segments  map[segmentsKey][]Segment
 }
 
-// The from of each key below is the alignment that a lookup from a Sample starts at. It
-// is zero for a lookup by time. Alignments are numbered from 1, so no Sample has the
-// alignment zero.
-
 type distanceKey struct {
-	idx        *Domain
-	from       telem.Alignment
-	tr         telem.TimeRange
-	continuous bool
+	idx *Domain
+	tr  telem.TimeRange
+}
+
+// The from of each key below is the alignment of the Sample that the lookup starts at.
+
+type countKey struct {
+	idx  *Domain
+	from telem.Alignment
+	end  telem.TimeStamp
 }
 
 type stampKey struct {
-	idx        *Domain
-	from       telem.Alignment
-	ref        telem.TimeStamp
-	offset     int64
-	continuous bool
+	idx  *Domain
+	from telem.Alignment
 }
 
 type segmentsKey struct {
-	idx        *Domain
-	from       telem.Alignment
-	ts         telem.TimeStamp
-	start, end int64
+	idx  *Domain
+	from telem.Alignment
+	n    int64
 }
 
 // NewCache returns an empty Cache.
 func NewCache() *Cache {
 	return &Cache{
 		distances: make(map[distanceKey]DistanceApproximation),
-		stamps:    make(map[stampKey]TimeStampApproximation),
+		counts:    make(map[countKey]int64),
+		stamps:    make(map[stampKey]telem.TimeStamp),
 		segments:  make(map[segmentsKey][]Segment),
 	}
 }
@@ -63,101 +63,51 @@ func NewCache() *Cache {
 // Reset removes every cached result.
 func (c *Cache) Reset() {
 	clear(c.distances)
+	clear(c.counts)
 	clear(c.stamps)
 	clear(c.segments)
 }
 
-// Distance returns idx.Distance(ctx, tr, continuous), from the Cache when it holds the
-// result.
+// Distance returns idx.Distance(ctx, tr), from the Cache when it holds the result.
 func (c *Cache) Distance(
 	ctx context.Context,
 	idx *Domain,
 	tr telem.TimeRange,
-	continuous continuousPolicy,
 ) (DistanceApproximation, error) {
-	key := distanceKey{idx: idx, tr: tr, continuous: continuous}
+	key := distanceKey{idx: idx, tr: tr}
 	if c != nil {
 		if approx, ok := c.distances[key]; ok {
 			return approx, nil
 		}
 	}
-	approx, err := idx.Distance(ctx, tr, continuous)
+	approx, err := idx.Distance(ctx, tr)
 	if c != nil && err == nil {
 		c.distances[key] = approx
 	}
 	return approx, err
 }
 
-// Stamp returns idx.Stamp(ctx, ref, offset, continuous), as Distance does.
-func (c *Cache) Stamp(
-	ctx context.Context,
-	idx *Domain,
-	ref telem.TimeStamp,
-	offset int64,
-	continuous continuousPolicy,
-) (TimeStampApproximation, error) {
-	key := stampKey{
-		idx:        idx,
-		ref:        ref,
-		offset:     offset,
-		continuous: continuous,
-	}
-	if c != nil {
-		if approx, ok := c.stamps[key]; ok {
-			return approx, nil
-		}
-	}
-	approx, err := idx.Stamp(ctx, ref, offset, continuous)
-	if c != nil && err == nil {
-		c.stamps[key] = approx
-	}
-	return approx, err
-}
-
-// AppendSegments returns idx.AppendSegments(ctx, dst, ts, start, end), as Distance
-// does.
-func (c *Cache) AppendSegments(
-	ctx context.Context,
-	idx *Domain,
-	dst []Segment,
-	ts telem.TimeStamp,
-	start, end int64,
-) ([]Segment, error) {
-	key := segmentsKey{idx: idx, ts: ts, start: start, end: end}
-	if c != nil {
-		if segments, ok := c.segments[key]; ok {
-			return append(dst, segments...), nil
-		}
-	}
-	n := len(dst)
-	dst, err := idx.AppendSegments(ctx, dst, ts, start, end)
-	if c != nil && err == nil {
-		c.segments[key] = append([]Segment(nil), dst[n:]...)
-	}
-	return dst, err
-}
-
-// CountTo returns idx.countTo(ctx, s, end), from the Cache when it holds the result.
+// CountTo returns idx.countTo(ctx, s, end), as Distance does.
 func (c *Cache) CountTo(
 	ctx context.Context,
 	idx *Domain,
 	s Sample,
 	end telem.TimeStamp,
 ) (int64, error) {
-	key := distanceKey{idx: idx, from: s.Alignment, tr: telem.TimeRange{End: end}}
+	key := countKey{idx: idx, from: s.Alignment, end: end}
 	if c != nil {
-		if approx, ok := c.distances[key]; ok {
-			return approx.Upper, nil
+		if count, ok := c.counts[key]; ok {
+			return count, nil
 		}
 	}
 	count, err := idx.countTo(ctx, s, end)
 	if c != nil && err == nil {
-		c.distances[key] = DistanceApproximation{Approximation: Exactly(count)}
+		c.counts[key] = count
 	}
 	return count, err
 }
 
-// StampOf returns idx.stampOf(ctx, s), as CountTo does.
+// StampOf returns idx.stampOf(ctx, s), as Distance does.
 func (c *Cache) StampOf(
 	ctx context.Context,
 	idx *Domain,
@@ -165,18 +115,18 @@ func (c *Cache) StampOf(
 ) (telem.TimeStamp, error) {
 	key := stampKey{idx: idx, from: s.Alignment}
 	if c != nil {
-		if approx, ok := c.stamps[key]; ok {
-			return approx.Upper, nil
+		if stamp, ok := c.stamps[key]; ok {
+			return stamp, nil
 		}
 	}
 	stamp, err := idx.stampOf(ctx, s)
 	if c != nil && err == nil {
-		c.stamps[key] = Exactly(stamp)
+		c.stamps[key] = stamp
 	}
 	return stamp, err
 }
 
-// AppendSegmentsFrom returns idx.appendSegmentsFrom(ctx, dst, s, n), as CountTo does.
+// AppendSegmentsFrom returns idx.appendSegmentsFrom(ctx, dst, s, n), as Distance does.
 func (c *Cache) AppendSegmentsFrom(
 	ctx context.Context,
 	idx *Domain,
@@ -184,7 +134,7 @@ func (c *Cache) AppendSegmentsFrom(
 	s Sample,
 	n int64,
 ) ([]Segment, error) {
-	key := segmentsKey{idx: idx, from: s.Alignment, end: n}
+	key := segmentsKey{idx: idx, from: s.Alignment, n: n}
 	if c != nil {
 		if segments, ok := c.segments[key]; ok {
 			return append(dst, segments...), nil

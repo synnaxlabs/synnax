@@ -143,8 +143,9 @@ func repairAndOpen(
 	return openTS(ctx, cfg, fs, db)
 }
 
-// oldLayoutMsg says why a Core on the old storage layout has nothing to repair.
-const oldLayoutMsg = "nothing to repair: this Core uses the old storage layout"
+// oldLayoutMsg says why a data directory on the old storage layout has nothing to
+// repair.
+const oldLayoutMsg = "nothing to repair: the data directory uses the old storage layout"
 
 // Repair repairs the time-series data of the data directory of cfgs, as cesium.Repair
 // does, and returns the report. It calls confirm with the report before it writes, and
@@ -156,8 +157,7 @@ const oldLayoutMsg = "nothing to repair: this Core uses the old storage layout"
 // an update of the data has not committed, one that wraps ErrLocked while another
 // process holds the directory, one that wraps cesium.ErrIdentity when the telemetry
 // files belong to a database other than the one that the metadata store records, and
-// one that wraps errors.ErrUnsupported when the Core or the directory uses the old
-// storage layout.
+// one that wraps errors.ErrUnsupported when the directory uses the old storage layout.
 func Repair(
 	ctx context.Context,
 	confirm func(cesium.Report) bool,

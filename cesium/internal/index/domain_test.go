@@ -53,7 +53,7 @@ var _ = Describe("Domain", func() {
 				tr telem.TimeRange,
 				expected index.Approximation[int64],
 			) {
-				approx := MustSucceed(idx.Distance(ctx, tr, index.AllowDiscontinuous))
+				approx := MustSucceed(idx.Distance(ctx, tr))
 				Expect(approx.Approximation).To(Equal(expected))
 			},
 			Entry("Exact, start and end equal",
@@ -125,7 +125,7 @@ var _ = Describe("Domain", func() {
 		)
 
 		It("Should fail when no domain overlaps the range", func(ctx SpecContext) {
-			Expect(idx.Distance(ctx, telem.TimeRangeZero, index.AllowDiscontinuous)).
+			Expect(idx.Distance(ctx, telem.TimeRangeZero)).
 				Error().To(MatchError(index.ErrDiscontinuous))
 		})
 	})
@@ -236,10 +236,10 @@ var _ = Describe("Domain", func() {
 			)
 			idx := &index.Domain{DB: src}
 			tr := telem.SecondTS.Range(5 * telem.SecondTS)
-			MustSucceed(idx.Distance(ctx, tr, index.AllowDiscontinuous))
+			MustSucceed(idx.Distance(ctx, tr))
 			src.Reset()
 			fail(src)
-			Expect(idx.Distance(ctx, tr, index.AllowDiscontinuous)).Error().
+			Expect(idx.Distance(ctx, tr)).Error().
 				To(MatchError(ErrFault))
 			src.Reset()
 			fail(src)

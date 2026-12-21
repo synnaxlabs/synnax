@@ -11,11 +11,8 @@ package index
 
 import (
 	"github.com/synnaxlabs/x/bounds"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/types"
 )
-
-type TimeStampApproximation = Approximation[telem.TimeStamp]
 
 type DistanceApproximation struct {
 	Approximation[int64]

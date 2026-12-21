@@ -148,8 +148,11 @@ func (r *ranges) Clock() uint32 { return r.at.Clock }
 
 func (r *ranges) Samples() int64 { return r.at.Samples }
 
-func (r *ranges) Location() (domain.Location, bool) {
-	return r.at.Location, r.at.TimeRange != telem.TimeRange{}
+func (r *ranges) Location() domain.Location {
+	if r.at.TimeRange.IsZero() {
+		panic("testutil: a Location of a cursor at no range")
+	}
+	return r.at.Location
 }
 
 func (r *ranges) OpenReader(context.Context) (domain.RangeReader, error) {

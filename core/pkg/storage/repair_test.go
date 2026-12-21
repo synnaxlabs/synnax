@@ -156,6 +156,25 @@ var _ = Describe("Repair", func() {
 		}))
 	})
 
+	It("Should say that a directory on the old storage layout has nothing to repair",
+		func(ctx SpecContext) {
+			createOld(ctx, dir, "0.63.0")
+			writeOld(dir, 1, indexCh.Key, dataCh.Key)
+			Expect(storage.Repair(
+				ctx,
+				noConfirm,
+				storage.LayerConfig{Dirname: dir, Version: "0.63.0"},
+			)).Error().To(And(
+				MatchError(func(err error) bool {
+					return errors.Is(err, errors.ErrUnsupported)
+				}, "errors.ErrUnsupported"),
+				MatchError(ContainSubstring(
+					"nothing to repair: the data directory uses the old storage layout",
+				)),
+			))
+		},
+	)
+
 	It("Should return ErrLocked when another process holds the data", func(
 		ctx SpecContext,
 	) {

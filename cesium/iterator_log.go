@@ -984,15 +984,12 @@ func (c *logCursor) Size() telem.Size {
 }
 
 // Location implements domain.Ranges.
-func (c *logCursor) Location() (domain.Location, bool) {
+func (c *logCursor) Location() domain.Location {
 	c.live()
-	if c.cur.Segment == nil {
-		return domain.Location{}, false
-	}
 	return domain.Location{
 		Segment: c.cur.Segment.ID,
 		Offset:  c.cur.Pointer.Offset,
-	}, true
+	}
 }
 
 // OpenReader implements domain.Ranges.

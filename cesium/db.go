@@ -77,9 +77,8 @@ var (
 	ErrDeletesDamaged = errors.New("damaged channel deletes")
 	// ErrMetaInvalid marks an error of the error handler: Open skipped a channel
 	// directory whose metadata is missing or invalid. It also marks the error of a
-	// retrieve, read, write, or time range delete that names the key of a skipped
-	// directory, and of a create of a channel with that key as its index. The samples
-	// of a data channel whose index Open skipped stay readable and deletable.
+	// read, write, or time range delete that names the key of a skipped directory. The
+	// samples of a data channel whose index Open skipped stay readable and deletable.
 	ErrMetaInvalid = meta.ErrInvalid
 	// ErrCorrupt marks the error of an Open on the pointer log, or of a read from it,
 	// that found bytes which fail their checks. Repair can repair the root after such
@@ -132,31 +131,27 @@ type Metrics struct {
 type DB struct {
 	*options
 	historyChanges observe.Observer[HistoryChange]
-	// writers counts the writers that opened on the pointer log layout.
+	// writers counts the writers that opened.
 	writers atomic.Uint64
 	closed  *atomic.Bool
 	// guard catches a skip predicate of a writer that calls into the DB.
 	guard skipGuard
-	// engine is the pointer log layout of the DB.
+	// engine holds the state and the files of the DB.
 	engine *engine
-	// deletes counts the channel deletes of the pointer log layout. It grows after the
-	// delete takes the channels out of mu, so a read can skip its check of mu while it
-	// holds.
+	// deletes counts the channel deletes. It grows after the delete takes the channels
+	// out of mu, so a read can skip its check of mu while it holds.
 	deletes atomic.Uint64
 	// run orders the start of Run against Close, and started is true once Run began.
 	run     lifetime.Guard
 	started atomic.Bool
 	mu      struct {
-		// torn holds the keys of the pointer log layout whose directory holds no
-		// segment that the state names and no channel file that passes its check: a
-		// directory that Open finds with a file other than a segment or check file,
-		// such as the channel file of a create that a crash cut short, or one that a
-		// removal left when it failed or stopped after its Drop. A Delete removes its
-		// files. A create writes over them, but a failed removal of the directory
-		// refuses a create until a Delete or the next Open removes the directory.
+		// torn holds the keys whose directory holds no segment that the state names and
+		// no channel file that passes its check: a directory that Open finds with a
+		// file other than a segment or check file, such as the channel file of a create
+		// that a crash cut short, or one that a removal left when it failed or stopped
+		// after its Drop. A Delete removes its files.
 		torn set.Set[ChannelKey]
-		// deleting holds the keys of the pointer log layout whose delete Run has not
-		// finished.
+		// deleting holds the keys whose delete Run has not finished.
 		deleting set.Set[ChannelKey]
 		// removeFailed holds the failed removal of each deleted key until a later
 		// delete of the key asks for its removal again.
@@ -274,8 +269,8 @@ func (db *DB) Run(ctx context.Context) error {
 	return db.runEngine(ctx)
 }
 
-// runEngine runs the engine of the pointer log layout until ctx ends, and then wakes
-// each WaitRemoved, as no removal follows.
+// runEngine runs the engine until ctx ends, and then wakes each WaitRemoved, as no
+// removal follows.
 func (db *DB) runEngine(ctx context.Context) error {
 	err := db.engine.run(ctx, db.removeDeleted)
 	db.mu.Lock()
@@ -286,10 +281,8 @@ func (db *DB) runEngine(ctx context.Context) error {
 }
 
 // Close closes the database. Call it only after Run returns: while Run runs, Close
-// returns an error wrapping ErrOpen and closes nothing. Close waits for each
-// CreateChannel in progress. A create that has not yet opened its channels returns
-// ErrDBClosed and creates nothing. Close is not safe to call concurrently with any
-// other DB method.
+// returns an error wrapping ErrOpen and closes nothing. Close is not safe to call
+// concurrently with any other DB method.
 //
 // Close marks the database closed, so that it refuses new operations. Run's return
 // waits for each writer Sync or Close and each DeleteTimeRange in progress, but neither

@@ -61,10 +61,9 @@ type StoredKey struct {
 // with segments or part records, each deleted key whose files have not gone, each
 // directory that an older Core wrote for a virtual channel, and each channel directory
 // that Open skipped or found torn. It leaves out a directory that holds only the files
-// of an undone pointer log layout. On the pointer log layout, a deleted key leaves the
-// list once Run takes it out of the state, while a read may still hold its segment
-// files. A part that it cannot read goes to the error handler, and the Users that only
-// that part names stay out.
+// of an undone pointer log layout. A deleted key leaves the list once Run takes it out
+// of the state, while a read may still hold its segment files. A part that it cannot
+// read goes to the error handler, and the Users that only that part names stay out.
 func (db *DB) Keys() ([]StoredKey, error) {
 	db.guard.check()
 	if db.closed.Load() {
