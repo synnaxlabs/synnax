@@ -78,48 +78,50 @@ const OpenValues = ({ path, message }: OpenValuesProps): ReactElement | null => 
   );
   if (valued.length === 0 && missing.length === 0) return null;
   return (
-    <Flex.Box x wrap>
-      {valued.map(({ field, i }) => {
-        const valuePath = deep.variant(path.bindings[i], "type", "value").value;
-        const json = "pointer" in field ? field : null;
-        return json != null && hasWords(json) ? (
-          <WordValue
-            key={field.key}
-            path={deep.variant(valuePath, "type", json.type).value}
-            field={json}
-            label={field.name}
-          />
-        ) : (
-          <ValueField
-            key={field.key}
-            type={valueKind(field)}
-            path={valuePath.value}
-            label={field.name}
-          />
-        );
-      })}
-      {missing.map((field) => (
-        <Flex.Box key={field.key} x align="center">
-          <Text.Text status="error">
-            {field.name} has no default, so it needs a value.
-          </Text.Text>
-          {!isPreview && (
-            <Button.Button
-              variant="text"
-              size="small"
-              onClick={() =>
-                set(path.bindings, [
-                  ...bindings,
-                  { type: "value", field: field.key, value: initialValue(field) },
-                ])
-              }
-            >
-              Give {field.name} a value
-            </Button.Button>
-          )}
-        </Flex.Box>
-      ))}
-    </Flex.Box>
+    <PForm.Aligned>
+      <Flex.Box x wrap>
+        {valued.map(({ field, i }) => {
+          const valuePath = deep.variant(path.bindings[i], "type", "value").value;
+          const json = "pointer" in field ? field : null;
+          return json != null && hasWords(json) ? (
+            <WordValue
+              key={field.key}
+              path={deep.variant(valuePath, "type", json.type).value}
+              field={json}
+              label={field.name}
+            />
+          ) : (
+            <ValueField
+              key={field.key}
+              type={valueKind(field)}
+              path={valuePath.value}
+              label={field.name}
+            />
+          );
+        })}
+        {missing.map((field) => (
+          <Flex.Box key={field.key} x align="center">
+            <Text.Text status="error">
+              {field.name} has no default, so it needs a value.
+            </Text.Text>
+            {!isPreview && (
+              <Button.Button
+                variant="text"
+                size="small"
+                onClick={() =>
+                  set(path.bindings, [
+                    ...bindings,
+                    { type: "value", field: field.key, value: initialValue(field) },
+                  ])
+                }
+              >
+                Give {field.name} a value
+              </Button.Button>
+            )}
+          </Flex.Box>
+        ))}
+      </Flex.Box>
+    </PForm.Aligned>
   );
 };
 
@@ -216,7 +218,7 @@ const RequestRow = ({
     set(request(created));
   };
   return (
-    <Flex.Box y gap="small">
+    <>
       <Input.Item label={label} padHelpText={false}>
         <Flex.Box x align="center">
           <Select.Simple<icd.MessageKey>
@@ -271,7 +273,7 @@ const RequestRow = ({
       {message != null && kind === "request" && (
         <RepliesField message={message.key} ctx={form} />
       )}
-    </Flex.Box>
+    </>
   );
 };
 
