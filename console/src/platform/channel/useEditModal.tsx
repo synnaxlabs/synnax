@@ -81,18 +81,6 @@ const Edit = ({ payload, close }: Modals.ContentProps<EditModalParams, void>) =>
       <Modal.Header icon={<Icon.Channel />}>{`${name}.Edit`}</Modal.Header>
       <Modal.Body>
         <Input.Item
-          label="Data type"
-          helpText={lock ?? (retyped ? retypeNote(payload) : undefined)}
-          padHelpText
-        >
-          <Telem.SelectDataType
-            value={dataType}
-            onChange={setDataType}
-            disabled={lock != null}
-            full="x"
-          />
-        </Input.Item>
-        <Input.Item
           label="Description"
           helpText={error}
           status={error != null ? "error" : "success"}
@@ -105,6 +93,18 @@ const Edit = ({ payload, close }: Modals.ContentProps<EditModalParams, void>) =>
               setDescription(next);
               setError(undefined);
             }}
+          />
+        </Input.Item>
+        <Input.Item
+          label="Data type"
+          helpText={lock ?? (retyped ? retypeNote(payload) : undefined)}
+          padHelpText
+        >
+          <Telem.SelectDataType
+            value={dataType}
+            onChange={setDataType}
+            disabled={lock != null}
+            full="x"
           />
         </Input.Item>
       </Modal.Body>

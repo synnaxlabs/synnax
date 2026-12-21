@@ -161,6 +161,20 @@ describe("useEditModal", () => {
     );
   });
 
+  it("should keep the data type note in view in the smallest window", async () => {
+    await resizePage(625, 425);
+    const ch = await client.channels.create({
+      name: uniqueName("ch"),
+      dataType: DataType.TIMESTAMP,
+      isIndex: true,
+    });
+    type(await openModal(ch), "Line\n".repeat(100));
+    const note = screen.getByText("An index channel always holds timestamps.");
+    expect(note.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      findButton("Save").getBoundingClientRect().top,
+    );
+  });
+
   it("should keep the typed text and show the failure when the save fails", async () => {
     const ch = await createChannel();
     const input = await openModal(ch);
