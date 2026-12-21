@@ -456,61 +456,8 @@ INSTANTIATE_TEST_SUITE_P(
     )
 );
 
-/// @brief it should generate evenly spaced timestamps for single index channel.
-TEST(TestCommonReadTask, testGenerateIndexDataSingleIndex) {
-    x::telem::Frame fr;
-    fr.reserve(2); // 1 data channel + 1 index
-    fr.emplace(1, x::telem::Series(x::telem::FLOAT64_T, 3)); // Data channel
-    fr.emplace(2, x::telem::Series(x::telem::TIMESTAMP_T, 3)); // Index channel
-
-    const std::set<synnax::channel::Key> index_keys = {2};
-    const auto start = x::telem::Timestamp(1000);
-    const auto end = x::telem::Timestamp(4000);
-    constexpr size_t n_read = 3;
-    constexpr size_t offset = 1; // Index starts after data channel
-
-    generate_index_data(fr, index_keys, start, end, n_read, offset);
-
-    // Check index values are evenly spaced
-    EXPECT_EQ(fr.series->at(1).at<x::telem::Timestamp>(0), x::telem::Timestamp(1000));
-    EXPECT_EQ(fr.series->at(1).at<x::telem::Timestamp>(1), x::telem::Timestamp(2000));
-    EXPECT_EQ(fr.series->at(1).at<x::telem::Timestamp>(2), x::telem::Timestamp(3000));
-}
-
-/// @brief it should generate identical timestamps for multiple index channels.
-TEST(TestCommonReadTask, testGenerateIndexDataMultipleIndices) {
-    x::telem::Frame fr;
-    fr.reserve(3);
-    fr.emplace(1, x::telem::Series(x::telem::FLOAT64_T, 3));
-    fr.emplace(2, x::telem::Series(x::telem::TIMESTAMP_T, 3));
-    fr.emplace(3, x::telem::Series(x::telem::TIMESTAMP_T, 3));
-
-    const std::set<synnax::channel::Key> index_keys = {2, 3};
-    const auto start = x::telem::Timestamp(1000);
-    const auto end = x::telem::Timestamp(4000);
-    constexpr size_t n_read = 3;
-    constexpr size_t offset = 1;
-
-    generate_index_data(fr, index_keys, start, end, n_read, offset);
-
-    for (size_t i = 1; i <= 2; i++) {
-        EXPECT_EQ(
-            fr.series->at(i).at<x::telem::Timestamp>(0),
-            x::telem::Timestamp(1000)
-        );
-        EXPECT_EQ(
-            fr.series->at(i).at<x::telem::Timestamp>(1),
-            x::telem::Timestamp(2000)
-        );
-        EXPECT_EQ(
-            fr.series->at(i).at<x::telem::Timestamp>(2),
-            x::telem::Timestamp(3000)
-        );
-    }
-}
-
-/// @brief it should time each task that shares a frame at its own rate, and write the
-/// same stamps to each index channel of a task.
+/// @brief it should time each task that shares a frame at its own rate, each as the
+/// time of its own group.
 TEST(TestSampleClock, testTimesEachTaskAtItsOwnRate) {
     const auto slow_now = x::telem::SECOND * 3;
     const auto fast_now = x::telem::SECOND * 8;
@@ -522,53 +469,36 @@ TEST(TestSampleClock, testTimesEachTaskAtItsOwnRate) {
 
     x::telem::Frame fr;
     fr.emplace(1, x::telem::Series(std::vector{11, 12}));
-    fr.emplace(2, x::telem::Series(std::vector{21, 22}));
-    fr.emplace(3, x::telem::Series(std::vector{31, 32, 33, 34}));
-    for (const auto key: {4, 5, 6}) {
-        x::telem::Series index(x::telem::TIMESTAMP_T, 4);
-        index.write(x::telem::Timestamp(1));
-        fr.emplace(key, std::move(index));
-    }
+    fr.emplace(2, x::telem::Series(std::vector{31, 32, 33, 34}));
 
     const auto fast_start = fast.wait(cancel);
-    generate_index_data(fr, {6}, fast_start, fast.end(), 4, 5);
+    emplace_group_time(fr, 1, fast_start, fast.end(), 4);
     const auto slow_start = slow.wait(cancel);
-    generate_index_data(fr, {4, 5}, slow_start, slow.end(), 2, 3);
+    emplace_group_time(fr, 0, slow_start, slow.end(), 2);
 
-    ASSERT_EQ(fr.size(), 6);
-    for (const auto key: {4, 5}) {
-        ASSERT_EQ(fr.series->at(key - 1).size(), 2);
-        EXPECT_EQ(fr.at<x::telem::Timestamp>(key, 0), x::telem::Timestamp(slow_now));
-        EXPECT_EQ(
-            fr.at<x::telem::Timestamp>(key, 1),
-            x::telem::Timestamp(slow_now + x::telem::MILLISECOND * 500)
-        );
-    }
-    ASSERT_EQ(fr.series->at(5).size(), 4);
+    ASSERT_EQ(fr.size(), 2);
+    ASSERT_EQ(fr.times->size(), 2);
+    const auto &fast_time = fr.times->at(0);
+    const auto &slow_time = fr.times->at(1);
+    EXPECT_EQ(fast_time.group, 1);
+    EXPECT_EQ(slow_time.group, 0);
+    ASSERT_EQ(slow_time.series.size(), 2);
+    EXPECT_EQ(
+        slow_time.series.at<x::telem::Timestamp>(0),
+        x::telem::Timestamp(slow_now)
+    );
+    EXPECT_EQ(
+        slow_time.series.at<x::telem::Timestamp>(1),
+        x::telem::Timestamp(slow_now + x::telem::MILLISECOND * 500)
+    );
+    ASSERT_EQ(fast_time.series.size(), 4);
     for (int i = 0; i < 4; i++)
         EXPECT_EQ(
-            fr.at<x::telem::Timestamp>(6, i),
+            fast_time.series.at<x::telem::Timestamp>(i),
             x::telem::Timestamp(fast_now + x::telem::MILLISECOND * (250 * i))
         );
     EXPECT_EQ(fr.at<int>(1, 1), 12);
-    EXPECT_EQ(fr.at<int>(2, 1), 22);
-    EXPECT_EQ(fr.at<int>(3, 3), 34);
-}
-
-/// @brief it should handle empty index keys without modification.
-TEST(TestCommonReadTask, testGenerateIndexDataEmptyIndices) {
-    x::telem::Frame fr;
-    fr.reserve(1);
-    fr.emplace(1, x::telem::Series(x::telem::FLOAT64_T, 3));
-
-    const std::set<synnax::channel::Key> index_keys;
-    const auto start = x::telem::Timestamp(1000);
-    const auto end = x::telem::Timestamp(4000);
-    constexpr size_t n_read = 3;
-    constexpr size_t offset = 0;
-
-    generate_index_data(fr, index_keys, start, end, n_read, offset);
-    EXPECT_EQ(fr.size(), 1);
+    EXPECT_EQ(fr.at<int>(2, 3), 34);
 }
 
 namespace {

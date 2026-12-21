@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <string>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -28,6 +29,58 @@ TEST(DataSavingWriterMode, testDataSavingEnabled) {
     const auto mode = data_saving_writer_mode(false);
     EXPECT_EQ(mode, synnax::framer::WriterMode::PersistStream);
 }
+
+struct OneGroupCase {
+    std::string name;
+    std::vector<synnax::channel::Channel> channels;
+    std::vector<synnax::channel::Key> keys;
+    std::vector<std::vector<synnax::channel::Key>> groups;
+};
+
+class OneGroupWriterConfigTest : public testing::TestWithParam<OneGroupCase> {};
+
+/// @brief it should group the stored channels and open the writer on their indexes.
+TEST_P(OneGroupWriterConfigTest, testGroupsStoredChannels) {
+    const auto &c = GetParam();
+    const auto cfg = one_group_writer_config(
+        c.channels,
+        synnax::framer::WriterMode::PersistStream
+    );
+    EXPECT_EQ(cfg.channels, c.keys);
+    EXPECT_EQ(cfg.time_groups, c.groups);
+    EXPECT_EQ(cfg.mode, synnax::framer::WriterMode::PersistStream);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Cases,
+    OneGroupWriterConfigTest,
+    testing::Values(
+        OneGroupCase{
+            .name = "MixOfVirtualAndStored",
+            .channels =
+                {{.key = 1, .index = 10},
+                 {.key = 2, .is_virtual = true},
+                 {.key = 3, .index = 10}},
+            .keys = {1, 2, 3, 10},
+            .groups = {{1, 3}},
+        },
+        OneGroupCase{
+            .name = "TwoIndexes",
+            .channels = {{.key = 1, .index = 20}, {.key = 2, .index = 10}},
+            .keys = {1, 2, 10, 20},
+            .groups = {{1, 2}},
+        },
+        OneGroupCase{
+            .name = "AllVirtual",
+            .channels =
+                {{.key = 1, .is_virtual = true}, {.key = 2, .is_virtual = true}},
+            .keys = {1, 2},
+            .groups = {},
+        },
+        OneGroupCase{.name = "Empty", .channels = {}, .keys = {}, .groups = {}}
+    ),
+    [](const testing::TestParamInfo<OneGroupCase> &info) { return info.param.name; }
+);
 
 /// @brief it should retry without a limit, at most 5 s apart.
 TEST(UnlimitedRetryConfig, testRetriesWithoutLimit) {
