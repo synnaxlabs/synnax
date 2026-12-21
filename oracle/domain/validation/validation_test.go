@@ -456,6 +456,7 @@ func parse(name string, values ...resolution.ExpressionValue) *validation.Rules 
 // newChainTable returns a table holding Rate (distinct over float64, min 0), Hz (alias
 // of Rate, max 100), and a cycle between Loop and Back.
 func newChainTable() *resolution.Table {
+	GinkgoHelper()
 	table := resolution.NewTable()
 	types := []resolution.Type{
 		{

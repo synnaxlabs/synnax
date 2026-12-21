@@ -104,6 +104,7 @@ var _ = Describe("UniqueIndex", func() {
 		items   *gorp.Table[uint32, *uniqueItem]
 		folders *gorp.Table[string, *uniqueFolder]
 		openDB  = func() {
+			GinkgoHelper()
 			db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 			StartRun(db.Run)
 		}
@@ -447,6 +448,7 @@ var _ = Describe("UniqueIndex", func() {
 					To(Succeed())
 			}
 			openShared := func(ctx SpecContext, store kv.DB) {
+				GinkgoHelper()
 				db = gorp.Wrap(store, gorp.WithCodec(msgpack.Codec))
 				StartRun(db.Run)
 				itemIndex = newItemIndex()

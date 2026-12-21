@@ -102,6 +102,7 @@ var _ = Describe("Fields", func() {
 		}},
 	}}}
 	names := func(t *resolution.Table) []string {
+		GinkgoHelper()
 		form, ok := t.MustGet("auth.Session").Form.(resolution.StructForm)
 		Expect(ok).To(BeTrue())
 		names := make([]string, len(form.Fields))
