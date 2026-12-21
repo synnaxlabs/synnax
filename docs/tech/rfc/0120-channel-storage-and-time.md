@@ -109,8 +109,8 @@ writer opens. No channel record, task config, or client library keeps it.
   no new number, and a task stop still breaks the line, as it does today
   (`pluto/src/vis/line/aether/draw.ts:117-123`).
 - **Pauses**: A pause costs one pointer on the clock. In an adaptive group, the keys
-  that reach P pauses (64) together, with one last present frame, move to one clock at
-  the first commit after storage made its files off the frame path, and move back at the
+  that reach P pauses (64) together, with one last present frame, move to one clock in
+  the `Write` that holds them, which makes the files of the move, and move back at the
   next open (§4.8). A move reuses a clock that a segment of one of those keys names,
   with the drop rules of continuation, and takes over its open segments. The session
   keeps the segments that the keys leave until it closes (RFC 0121 §5.4).

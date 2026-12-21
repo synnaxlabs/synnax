@@ -129,7 +129,7 @@ func (a *adaptive) load(w *logWriter, keys []*logKey) error {
 			p.segment = seg.ID
 		}
 		if last, ok := seg.Pointers.Last(); held && ok {
-			p.n, p.end = seg.Pointers.Len()-1, last.Alignment.AddSamples(last.Samples)
+			p.n, p.end = pausesIn(seg.Pointers), last.Alignment.AddSamples(last.Samples)
 		}
 	}
 	return nil
@@ -153,9 +153,27 @@ func (a *adaptive) recount(w *logWriter, lk *logKey, p *pauses) error {
 		return err
 	}
 	if held && seg.ID == lk.id {
-		p.n = max(seg.Pointers.Len()-1, 0)
+		p.n = pausesIn(seg.Pointers)
 	}
 	return nil
+}
+
+// pausesIn returns the number of pauses that pointers, those of one segment, hold: each
+// gap between two pointers of one domain. A key that goes on in a new domain starts a
+// pointer with no pause.
+func pausesIn(pointers state.Pointers) int {
+	var (
+		n   int
+		end telem.Alignment
+	)
+	for i, p := range pointers.All() {
+		if i > 0 && p.Alignment.DomainIndex() == end.DomainIndex() &&
+			p.Alignment != end {
+			n++
+		}
+		end = p.Alignment.AddSamples(p.Samples)
+	}
+	return n
 }
 
 // present applies the presence rule of an adaptive group w to a frame that holds count
