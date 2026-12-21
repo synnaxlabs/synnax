@@ -135,7 +135,7 @@ func (r *reader) stream(ctx context.Context, l *live) (err error) {
 	}
 	frames, dropped := l.forward()
 	r.arrive(dropped)
-	if err := r.catchUp(ctx, l); err != nil {
+	if err := r.catchUp(ctx, l, true); err != nil {
 		return err
 	}
 	r.live = true
@@ -151,7 +151,7 @@ func (r *reader) stream(ctx context.Context, l *live) (err error) {
 			}
 			// A writer streams a frame before it stores it, so a frame that streamed
 			// before the live stream opened can reach storage after every catch-up.
-			if err := r.catchUp(ctx, l); err != nil {
+			if err := r.catchUp(ctx, l, true); err != nil {
 				return err
 			}
 			if err := r.checkpoint(ctx, false); err != nil {
@@ -173,7 +173,7 @@ func (r *reader) stream(ctx context.Context, l *live) (err error) {
 func (r *reader) catchUpUntilShort(ctx context.Context, l *live) error {
 	for {
 		start := time.Now()
-		if err := r.catchUp(ctx, l); err != nil {
+		if err := r.catchUp(ctx, l, false); err != nil {
 			return err
 		}
 		if time.Since(start) < handoffWindow {
@@ -182,8 +182,9 @@ func (r *reader) catchUpUntilShort(ctx context.Context, l *live) error {
 	}
 }
 
-// catchUp sends the stored samples of every flow from its sent position.
-func (r *reader) catchUp(ctx context.Context, l *live) error {
+// catchUp sends the stored samples of every flow from its sent position. forwarded
+// tells whether l sends its frames on the forwarded channel.
+func (r *reader) catchUp(ctx context.Context, l *live, forwarded bool) error {
 	for _, f := range r.engine.flows {
 		if err := r.engine.read(
 			ctx,
@@ -194,9 +195,11 @@ func (r *reader) catchUp(ctx context.Context, l *live) error {
 				r.arrive(l.take())
 				k := newKeyed(fr)
 				// A later value of a marked channel would move the reader past its
-				// earlier ones. While live, the reader can take the frame that marks a
-				// channel after storage holds it, so every channel of fr counts.
-				if r.live {
+				// earlier ones. Once l forwards its frames, the reader can take the
+				// frame
+				// that marks a channel after storage holds it, so every channel of fr
+				// counts.
+				if forwarded {
 					if err := r.sendBehind(ctx, f, carried(f, k)); err != nil {
 						return err
 					}
