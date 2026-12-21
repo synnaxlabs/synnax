@@ -43,15 +43,11 @@ func (s *Service) newStorage(
 	leased leasedChannels,
 ) (StreamWriter, error) {
 	indexes := channel.StampedIndexes(channels)
-	var (
-		autoIndex *indexStamper
-		err       error
-	)
-	if *cfg.AutoIndex {
+	if *cfg.AutoIndex || cfg.arrivalTimed() {
 		cfg = withIndexes(cfg, indexes)
 		gated = withIndexes(gated, indexes)
-		autoIndex = newIndexStamper(cfg.Keys.Uint32(), indexes, cfg.Start)
 	}
+	autoIndex := newIndexStamper(cfg, indexes)
 	releaseStored, err := s.claims.hold(ctx, cfg.Keys)
 	if err != nil {
 		return nil, err
@@ -260,7 +256,10 @@ func (s *Service) openShared(
 	for i, c := range ws {
 		c.member.ready = make(chan struct{})
 		c.entry.join(c.member)
-		groups[i] = cesium.Group{Index: c.clock, Keys: c.member.keys}
+		groups[i] = withTimeOf(
+			cesium.Group{Index: c.clock, Keys: c.member.keys},
+			cfg.TimeOf,
+		)
 		if c.deferred != nil {
 			groups[i].SyncClock = c.entry.syncClock
 		}
@@ -300,7 +299,10 @@ func (s *Service) openOwn(ctx context.Context, cfg Config, ws []*clockWriter) er
 			Types:    c.types,
 		}
 		if *s.cfg.PointerLogEnabled {
-			group := cesium.Group{Index: c.clock, Keys: c.member.keys}
+			group := withTimeOf(
+				cesium.Group{Index: c.clock, Keys: c.member.keys},
+				cfg.TimeOf,
+			)
 			if c.deferred != nil {
 				group.SyncClock = c.entry.syncClock
 			}

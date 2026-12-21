@@ -63,7 +63,8 @@ describe("Serial.Port.CHANNELS", async () => {
       before,
     );
     const stored = await client.serial.ports.retrieve({ key: port.key });
-    expect(stored.reads).toEqual({ "e#m": { index, channels: { "/a_b": field } } });
+    // The record stores no index: each channel holds its own.
+    expect(stored.reads).toEqual({ "e#m": { channels: { "/a_b": field } } });
     expect(stored.writes).toEqual({ "t#f": { channel: command } });
     expect(Serial.Port.CHANNELS.of(stored)).toEqual({
       read: stored.reads,

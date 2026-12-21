@@ -73,14 +73,14 @@ func (db *DB) timeOfClock(
 	return 0, refuse(channel.Wrap(source, ErrNoSampleAtStart))
 }
 
-// sourceDeleted returns ErrSourceDeleted for source when its delete has not finished,
+// sourceDeleted returns errSourceDeleted for source when its delete has not finished,
 // or when a Drop since drops took every segment of source.
 func (db *DB) sourceDeleted(source ChannelKey, drops uint64) error {
 	db.mu.RLock()
 	running := db.deleteRunning(source)
 	db.mu.RUnlock()
 	if running || (db.engine.state.Drops() != drops && !db.engine.known(source)) {
-		return channel.Wrap(source, ErrSourceDeleted)
+		return channel.Wrap(source, errSourceDeleted)
 	}
 	return nil
 }
@@ -292,12 +292,12 @@ func sharedClock(groups []Group, writers []*logWriter) error {
 	return nil
 }
 
-// timeOfHandoff returns ErrTimeOfHandoff for key when old or next has a source.
+// timeOfHandoff returns errTimeOfHandoff for key when old or next has a source.
 func timeOfHandoff(old, next *logWriter, key ChannelKey) error {
 	for _, g := range []*logWriter{old, next} {
 		if g.stamps != nil && g.stamps.source != 0 {
 			return channel.Wrap(key, errors.Wrapf(
-				ErrTimeOfHandoff,
+				errTimeOfHandoff,
 				"source <%d>",
 				g.stamps.source,
 			))

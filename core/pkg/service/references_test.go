@@ -289,7 +289,7 @@ var _ = Describe("References", Ordered, func() {
 
 		It("Should give an unresolved OPC UA read binding a write use and a write "+
 			"binding a read use", func(ctx SpecContext) {
-			idx, state, cmd := createBindingChannels(ctx)
+			_, state, cmd := createBindingChannels(ctx)
 			var conn server.Connection
 			conn.SetDefaults()
 			conn.Endpoint = "opc.tcp://boiler:4840"
@@ -301,7 +301,6 @@ var _ = Describe("References", Ordered, func() {
 					{Variant: server.ReadUnresolved{Read: server.Read{
 						Key:     state.Key().String(),
 						Node:    "ns=2;s=Temp",
-						Index:   idx.Key(),
 						Channel: state.Key(),
 					}}},
 					{Variant: server.WriteUnresolved{Write: server.Write{
@@ -331,15 +330,46 @@ var _ = Describe("References", Ordered, func() {
 			))
 		})
 
+		It("Should refuse deleting a channel that an OPC UA server read binds and "+
+			"keep it", func(ctx SpecContext) {
+			_, state, _ := createBindingChannels(ctx)
+			var conn server.Connection
+			conn.SetDefaults()
+			conn.Endpoint = "opc.tcp://boiler:4840"
+			s := server.Server{
+				Rack:       layer.Rack.EmbeddedKey,
+				Name:       "Boiler PLC",
+				Connection: conn,
+				Reads: []server.Read{{
+					Key:     state.Key().String(),
+					Node:    "nsu=urn:plc;s=Temp",
+					Channel: state.Key(),
+				}},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.OPCUA.Servers.NewWriter(tx).Create(ctx, &s)
+			})).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).Delete(ctx, state.Key(), false)
+			})).To(MatchError(gorp.RestrictError{
+				Target:    gorp.NewTarget("channel", state.Key()),
+				Holder:    gorp.NewTarget("opcua_server", s.Key),
+				Reference: "reads.channel",
+			}))
+			Expect(layer.Channel.NewRetrieve().
+				Where(channel.MatchKeys(state.Key())).
+				Exists(ctx, db)).To(BeTrue())
+		})
+
 		// bindings is the index, read, and command channel of a record.
 		type bindings struct{ idx, state, cmd channel.Key }
 
-		DescribeTable("Should give a record's index and read channels a write use and "+
-			"its command channel a read use",
+		DescribeTable("Should give a record's read channels and any index it holds a "+
+			"write use and its command channel a read use",
 			func(
 				ctx SpecContext,
 				create func(ctx SpecContext, tx gorp.Tx, b bindings) (string, error),
-				commands bool,
+				holdsIndex, commands bool,
 			) {
 				idx, state, cmd := createBindingChannels(ctx)
 				b := bindings{idx: idx.Key(), state: state.Key(), cmd: cmd.Key()}
@@ -355,11 +385,15 @@ var _ = Describe("References", Ordered, func() {
 					)
 				}
 				keys := []channel.Key{b.idx, b.state}
+				idxUses := []any{channel.Use{
+					Holder:    gorp.NewTarget("channel", b.state),
+					Direction: channel.DirectionRead,
+				}}
+				if holdsIndex {
+					idxUses = append(idxUses, use(channel.DirectionWrite))
+				}
 				expected := []any{
-					ConsistOf(use(channel.DirectionWrite), channel.Use{
-						Holder:    gorp.NewTarget("channel", b.state),
-						Direction: channel.DirectionRead,
-					}),
+					ConsistOf(idxUses...),
 					HaveExactElements(use(channel.DirectionWrite)),
 				}
 				if commands {
@@ -409,7 +443,7 @@ var _ = Describe("References", Ordered, func() {
 					Entry(&s).
 					Exec(ctx, tx)
 				return gorp.FormatKey(s.Key), err
-			}, true),
+			}, true, true),
 			Entry("HTTP server", func(
 				ctx SpecContext,
 				tx gorp.Tx,
@@ -429,7 +463,6 @@ var _ = Describe("References", Ordered, func() {
 						Query:  []xhttp.QueryParam{},
 					},
 					Pointer: "/value",
-					Index:   b.idx,
 					Channel: b.state,
 				}}
 				s.Writes = []httpserver.Write{{
@@ -445,7 +478,7 @@ var _ = Describe("References", Ordered, func() {
 					Entry(&s).
 					Exec(ctx, tx)
 				return gorp.FormatKey(s.Key), err
-			}, true),
+			}, false, true),
 			Entry("Kafka cluster", func(
 				ctx SpecContext,
 				tx gorp.Tx,
@@ -469,7 +502,7 @@ var _ = Describe("References", Ordered, func() {
 					Entry(&c).
 					Exec(ctx, tx)
 				return gorp.FormatKey(c.Key), err
-			}, false),
+			}, true, false),
 			Entry("LabJack device", func(
 				ctx SpecContext,
 				tx gorp.Tx,
@@ -498,7 +531,7 @@ var _ = Describe("References", Ordered, func() {
 					Entry(&d).
 					Exec(ctx, tx)
 				return gorp.FormatKey(d.Key), err
-			}, true),
+			}, true, true),
 			Entry("Modbus server", func(
 				ctx SpecContext,
 				tx gorp.Tx,
@@ -523,7 +556,6 @@ var _ = Describe("References", Ordered, func() {
 								}},
 							},
 						},
-						Index:   b.idx,
 						Channel: b.state,
 					}},
 					Writes: []modbus.Write{{
@@ -537,7 +569,7 @@ var _ = Describe("References", Ordered, func() {
 					Entry(&s).
 					Exec(ctx, tx)
 				return gorp.FormatKey(s.Key), err
-			}, true),
+			}, false, true),
 			Entry("MQTT broker", func(
 				ctx SpecContext,
 				tx gorp.Tx,
@@ -573,7 +605,7 @@ var _ = Describe("References", Ordered, func() {
 					Entry(&br).
 					Exec(ctx, tx)
 				return gorp.FormatKey(br.Key), err
-			}, true),
+			}, true, true),
 		)
 	})
 

@@ -239,7 +239,7 @@ var _ = Describe("The relay of an auto commit session", func() {
 			Key:         shared,
 			IsIndex:     true,
 			DataType:    telem.TimestampT,
-			Concurrency: cesium.Concurrency(control.ConcurrencyShared),
+			Concurrency: cesiumtestutil.Concurrency(control.ConcurrencyShared),
 		})).To(Succeed())
 		at := func(seconds ...telem.TimeStamp) frame.Frame {
 			return frame.NewUnary(

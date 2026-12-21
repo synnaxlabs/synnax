@@ -36,9 +36,10 @@ import (
 // each endpoint from its message. It returns the ICD, which the caller must create, and
 // false when cfg holds no inline fields. A field takes the kind of its channel, read
 // through snap with channels. A field binds no channel when it is disabled, when its
-// channel does not exist, or when an earlier field writes that channel. The index of a
-// read is the field that writes an index channel, and it takes no fill value. Any other
-// fill value becomes the default of its field, and an optional float field with no fill
+// channel does not exist, or when an earlier field writes that channel. The time field
+// of a read is a field that writes an index channel, preferring the index of the
+// endpoint. A field that writes an index channel takes no fill value. Any other fill
+// value becomes the default of its field, and an optional float field with no fill
 // value takes the default NaN. A number or boolean field with enum values then gets
 // states through intern, as icdv1.InternStates gives them. An endpoint whose fields are
 // all disabled becomes disabled. note receives the path and each change.
@@ -72,7 +73,7 @@ func ResolveReadConfig(
 		Messages: make([]icdv0.Message, len(staged)),
 	}
 	paths := make([]string, len(staged))
-	indexes := make([]string, len(staged))
+	timed := make([]set.Set[string], len(staged))
 	inline := make([][]icdv0.InlineField, len(staged))
 	names := make(set.Set[string])
 	claimed := make(map[channel.Key]string)
@@ -88,8 +89,8 @@ func ResolveReadConfig(
 		}
 		ep := &cfg.Endpoints[at]
 		paths[i] = "endpoints." + strconv.Itoa(at)
-		fields, index := readFields(e, found, claimed, paths[i], note)
-		indexes[i] = index
+		fields, index, onIndexes := readFields(e, found, claimed, paths[i], note)
+		timed[i] = onIndexes
 		inline[i] = fields
 		msg, read := icdv0.LiftMessage(fields, index, found, paths[i], note)
 		msg.Name = icdv0.UniqueName(
@@ -113,7 +114,7 @@ func ResolveReadConfig(
 	if err != nil {
 		return icdv1.ICD{}, false, err
 	}
-	liftFills(ic, lifted, staged, inline, paths, indexes, note)
+	liftFills(ic, lifted, staged, inline, paths, timed, note)
 	if err = icdv1.InternStates(ctx, &ic, lifted, paths, intern, note); err != nil {
 		return icdv1.ICD{}, false, err
 	}
@@ -121,21 +122,21 @@ func ResolveReadConfig(
 	return ic, true, nil
 }
 
-// readFields returns the fields of e to lift and the key of its index field: the field
-// that writes an index channel in found, preferring the field that e names. A field
-// binds no channel when claimed holds an earlier field that writes it. readFields adds
-// each field it binds to claimed, and note receives each change at path and each other
-// field that writes an index channel.
+// readFields returns the fields of e to lift, the key of its index field, and the keys
+// of each field that writes an index channel in found. The index field is one of them,
+// preferring the field that e names. A field binds no channel when claimed holds an
+// earlier field that writes it. readFields adds each field it binds to claimed, and
+// note receives each change at path.
 func readFields(
 	e InlineEndpoint,
 	found map[channel.Key]icdv0.Channel,
 	claimed map[channel.Key]string,
 	path string,
 	note func(path, change string),
-) ([]icdv0.InlineField, string) {
+) ([]icdv0.InlineField, string, set.Set[string]) {
 	fields := lo.Map(e.Fields, toInline)
 	index := ""
-	var indexFields []int
+	onIndexes := make(set.Set[string])
 	for j := range fields {
 		f := &fields[j]
 		ch, exists := found[f.Channel]
@@ -153,16 +154,9 @@ func readFields(
 		if !ch.Index {
 			continue
 		}
-		indexFields = append(indexFields, j)
+		onIndexes.Add(f.Key)
 		if index == "" || f.Key == e.Index {
 			index = f.Key
-		}
-	}
-	for _, j := range indexFields {
-		if key := fields[j].Key; key != index {
-			note(path+".fields."+strconv.Itoa(j), "field "+key+" and index field "+
-				index+" both write index channels. Split the endpoint into two, each "+
-				"with one index field")
 		}
 	}
 	switch index {
@@ -174,13 +168,13 @@ func readFields(
 		note(path+".index", "field "+index+
 			" became the index, because it writes an index channel")
 	}
-	return fields, index
+	return fields, index, onIndexes
 }
 
 // liftFills turns the fill value of each field of staged into the default of its field
 // in ic, whose messages hold the endpoints of staged in order, at paths. ic is old
 // lifted to v1, and a fill value reads through the enum labels of its field in old. It
-// drops the fill value of the field that indexes names for each endpoint, and lifts
+// drops the fill value of each field that timed names for each endpoint, and lifts
 // each optional field with no fill value through liftOptional. inline holds the fields
 // that readFields returns for each endpoint. note receives the path of each fill value
 // that it drops, and of each field that a read decodes but liftOptional gives no
@@ -191,7 +185,7 @@ func liftFills(
 	staged []InlineEndpoint,
 	inline [][]icdv0.InlineField,
 	paths []string,
-	indexes []string,
+	timed []set.Set[string],
 	note func(path, change string),
 ) {
 	for i, e := range staged {
@@ -212,8 +206,9 @@ func liftFills(
 							"value for it",
 					)
 				}
-			case indexes[i] != "" && f.Key == indexes[i]:
-				note(at, "fill value was dropped, because the index takes no default")
+			case timed[i].Contains(f.Key):
+				note(at, "fill value was dropped, because a field that writes an "+
+					"index channel takes no default")
 			default:
 				err := liftFill(&p.Fields[j], oldPayload.Fields[j], *f.FillValue)
 				if err != nil {

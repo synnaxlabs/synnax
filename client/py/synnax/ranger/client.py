@@ -436,20 +436,38 @@ class Range(Payload, _Clients):
 
     @overload
     def write(
-        self, channels: channel.Params, series: CrudeSeries | list[CrudeSeries]
+        self,
+        channels: channel.Params,
+        series: CrudeSeries | list[CrudeSeries],
+        *,
+        time: CrudeSeries | None = None,
+        arrival_timed: bool = False,
     ) -> None: ...
 
     @overload
-    def write(self, channels: framer.CrudeFrame[K]) -> None: ...
+    def write(
+        self, channels: framer.CrudeFrame[K], *, arrival_timed: bool = False
+    ) -> None: ...
 
     @overload
-    def write(self, channels: Mapping[channel.Key | str, CrudeSeries]) -> None: ...
+    def write(
+        self,
+        channels: Mapping[channel.Key | str, CrudeSeries],
+        *,
+        arrival_timed: bool = False,
+    ) -> None: ...
 
     def write(
         self,
         channels: channel.Params | framer.CrudeFrame[K],
         series: CrudeSeries | list[CrudeSeries] | None = None,
+        *,
+        time: CrudeSeries | None = None,
+        arrival_timed: bool = False,
     ) -> None:
+        """Writes telemetry to the channels, starting at the start of the range. The
+        parameters are those of Client.write.
+        """
         start = self.time_range.start
         if not isinstance(channels, (int, str, channel.Payload, Sequence)):
             if series is not None:
@@ -457,11 +475,17 @@ class Range(Payload, _Clients):
                     "channels must be a channel key, name, or list when series is "
                     "provided"
                 )
-            self._frame_client.write(start, channels)
+            if time is not None:
+                raise ValidationError(
+                    'time is only for a write of one channel. Put "time" in the data.'
+                )
+            self._frame_client.write(start, channels, arrival_timed=arrival_timed)
             return
         if series is None:
             raise ValidationError(f"No series provided for channels {channels}")
-        self._frame_client.write(start, channels, series)
+        self._frame_client.write(
+            start, channels, series, time=time, arrival_timed=arrival_timed
+        )
 
     def create_child_range(
         self,

@@ -40,12 +40,12 @@ import { usePlan } from "@/platform/icd/Plans";
 import {
   type Field,
   fieldsPath,
+  givesTime,
   hiddenDataTypes,
-  isIndexable,
   jsonFields,
   type ReadSource,
-  reindex,
   type TreeField,
+  withTime,
   writeFields,
 } from "@/platform/icd/read";
 import { Task } from "@/platform/task";
@@ -96,7 +96,7 @@ interface TimestampFieldsProps {
   fields: icd.JSONField[];
   /** The prefix of the names of the channels that deploying creates. */
   prefix: string;
-  /** The channel that a new index field reads into. */
+  /** The index channel that a new time field with no channel reads into. */
   indexChannel: channel.Key;
   /** Names the time that the source stamps each sample with, such as "Arrival time". */
   sourceLabel: string;
@@ -118,21 +118,33 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
 }) => {
   const { get, set } = PForm.useContext();
   const readPath = path.messages[read];
-  const held = PForm.useFieldValue(readPath.index, { optional: true });
+  const held = PForm.useFieldValue(readPath.time, { optional: true });
   const bindings = PForm.useFieldValue(readPath.bindings);
   const sourceDisabled = PForm.useFieldValue(path.disabled);
-  const indexBinding = bindings.find(({ field }) => field === held);
+  const timeBinding = bindings.find(({ field }) => field === held);
   const timestamps = fields.filter(({ type }) => type === "timestamp");
-  const indexable = timestamps.filter(isIndexable);
-  const index = timestamps.find(({ key }) => key === held);
-  // An edit of the ICD can give the index field another type.
+  const timeable = timestamps.filter(givesTime);
+  const time = timestamps.find(({ key }) => key === held);
+  // An edit of the ICD can give the time field another type.
   const lost =
-    held != null && index == null ? fields.find(({ key }) => key === held) : undefined;
-  const setIndex = (next: string | undefined) =>
-    set(readPath, reindex(get(readPath).value, next, indexChannel));
+    held != null && time == null ? fields.find(({ key }) => key === held) : undefined;
+  // Only an index channel moves to the next time field. The old time field keeps a
+  // data channel. A source that is off has no plan, so the kind of the channel decides.
+  const kind = Channel.useResultIsIndex(
+    plan != null || indexChannel === 0 ? null : { key: indexChannel },
+  );
+  const moves =
+    plan != null
+      ? plan.channels.indexField === held
+      : kind.variant === "success" && kind.data;
+  const into = moves ? indexChannel : 0;
+  // The choice waits for the kind of the channel, or it could move a data channel.
+  const pending = plan == null && kind.variant === "loading";
+  const setTime = (next: string | undefined) =>
+    set(readPath, withTime(get(readPath).value, next, into));
   const handleMode = (mode: TimingMode) =>
-    setIndex(mode === "payload" ? indexable.at(0)?.key : undefined);
-  const invalid = index != null && !isIndexable(index);
+    setTime(mode === "payload" ? timeable.at(0)?.key : undefined);
+  const invalid = time != null && !givesTime(time);
   return (
     <>
       <Input.Item
@@ -140,12 +152,12 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
         status={lost != null ? "error" : undefined}
         helpText={
           lost != null
-            ? `The field ${lost.name} is no longer a timestamp, so it cannot be the index.`
+            ? `The field ${lost.name} is no longer a timestamp, so it cannot be the time field.`
             : encoding !== "json"
               ? `A ${encoding} message has no timestamp field to read the time from.`
               : timestamps.length === 0
                 ? "Give a field a timestamp type to read the time from the payload."
-                : indexable.length === 0
+                : timeable.length === 0
                   ? "Remove the default of a timestamp field to read the time from the payload."
                   : undefined
         }
@@ -153,29 +165,31 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
         <Select.Buttons<TimingMode>
           value={held == null ? "source" : "payload"}
           onChange={handleMode}
+          disabled={pending}
         >
           <Select.Item<TimingMode> itemKey="source">{sourceLabel}</Select.Item>
-          <Select.Item<TimingMode> itemKey="payload" disabled={indexable.length === 0}>
+          <Select.Item<TimingMode> itemKey="payload" disabled={timeable.length === 0}>
             Payload value
           </Select.Item>
         </Select.Buttons>
       </Input.Item>
-      {index != null && (
+      {time != null && (
         <Input.Item
           label="Field"
           padHelpText={false}
           helpText={
             invalid
-              ? `${index.name} has a constant default, so it cannot be the index. Remove its default in the message format.`
+              ? `${time.name} has a constant default, so it cannot be the time field. Remove its default in the message format.`
               : undefined
           }
           status={invalid ? "error" : undefined}
         >
           <Select.Simple<string>
-            value={index.key}
-            onChange={setIndex}
+            value={time.key}
+            onChange={setTime}
             resourceName="field"
             allowNone={false}
+            disabled={pending}
           >
             {timestamps.map((field) => (
               <Select.Item<string>
@@ -183,13 +197,13 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
                 itemKey={field.key}
                 label={field.name}
                 textValue={field.name}
-                disabled={!isIndexable(field)}
+                disabled={!givesTime(field)}
               >
                 <Icon.Time />
                 {field.name}
-                {!isIndexable(field) && (
+                {!givesTime(field) && (
                   <Select.ItemDescription>
-                    It has a constant default, so it cannot be the index.
+                    It has a constant default, so it cannot be the time field.
                   </Select.ItemDescription>
                 )}
               </Select.Item>
@@ -197,13 +211,13 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
           </Select.Simple>
         </Input.Item>
       )}
-      {indexBinding != null && (
+      {timeBinding != null && (
         <Task.ChannelNameField
           {...previewOf(
             plan,
-            indexBinding.field,
-            indexBinding.channel,
-            `${prefix}_${index == null ? "time" : channel.escapeInvalidName(index.name)}`,
+            timeBinding.field,
+            timeBinding.channel,
+            `${prefix}_${time == null ? "time" : channel.escapeInvalidName(time.name)}`,
           )}
           skipped={sourceDisabled}
         />

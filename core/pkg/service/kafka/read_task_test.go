@@ -1647,7 +1647,7 @@ var _ = Describe("Read task", func() {
 				topic = newTopic()
 				rec := record("", createICD(ctx, m), icd.ReadMessage{
 					Message: m.Key,
-					Index:   &ts,
+					Time:    &ts,
 					Bindings: []icd.ReadBinding{
 						bind(m, 0, stamped), bind(m, 1, temp), bind(m, 2, level),
 					},
@@ -1851,41 +1851,6 @@ var _ = Describe("Read task", func() {
 						},
 					)}
 				}, "field s of kind string cannot read into channel"),
-			Entry("an index field with no binding",
-				func(ctx context.Context, _, data channel.Channel) []kafka.ReadRecord {
-					m := stampedMessage("Reading", nil)
-					ts := fieldKey(m, 0)
-					return []kafka.ReadRecord{record("", createICD(ctx, m),
-						icd.ReadMessage{
-							Message:  m.Key,
-							Index:    &ts,
-							Bindings: []icd.ReadBinding{bind(m, 1, data)},
-						},
-					)}
-				}, "the index field ts has no binding"),
-			Entry("an index field on a data channel",
-				func(ctx context.Context, _, _ channel.Channel) []kafka.ReadRecord {
-					_, stamps := createIndexed(ctx, telem.TimestampT)
-					m := stampedMessage("Reading", nil)
-					ts := fieldKey(m, 0)
-					return []kafka.ReadRecord{record("", createICD(ctx, m),
-						icd.ReadMessage{
-							Message:  m.Key,
-							Index:    &ts,
-							Bindings: []icd.ReadBinding{bind(m, 0, stamps)},
-						},
-					)}
-				}, "the index field ts must write to an index channel"),
-			Entry("a data field on an index channel",
-				func(ctx context.Context, index, _ channel.Channel) []kafka.ReadRecord {
-					m := stampedMessage("Reading", nil)
-					return []kafka.ReadRecord{record("", createICD(ctx, m),
-						icd.ReadMessage{
-							Message:  m.Key,
-							Bindings: []icd.ReadBinding{bind(m, 0, index)},
-						},
-					)}
-				}, "field ts cannot write to index channel"),
 			Entry(
 				"two messages with no match rule",
 				func(ctx context.Context, index, data channel.Channel) []kafka.ReadRecord {

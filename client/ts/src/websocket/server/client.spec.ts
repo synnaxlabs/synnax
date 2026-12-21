@@ -308,13 +308,13 @@ describe("WebSocket server", async () => {
     });
 
     it("should replace the reads and writes that deploys made", async () => {
-      const [index, y, cmd] = await client.channels.create([
+      const [, y, cmd] = await client.channels.create([
         { name: `websocket_time_${id.create()}`, dataType: "timestamp", isIndex: true },
         { name: `websocket_y_${id.create()}`, dataType: "float64", virtual: true },
         { name: `websocket_cmd_${id.create()}`, dataType: "float64", virtual: true },
       ]);
       const s = await create();
-      const reads = { "a#m": { index: index.key, channels: { "/y": y.key } } };
+      const reads = { "a#m": { channels: { "/y": y.key } } };
       const writes = { "t#f": { channel: cmd.key } };
       await client.websocket.servers.dispatch(s.key, [
         websocket.server.set({ path: ["reads"], value: reads }),
