@@ -40,7 +40,9 @@ export const readoutState = (
   return (
     spec.states.find(Custom.isValve) ??
     rate ??
-    spec.states.find(({ type }) => type === "enumeration")
+    spec.states.find(
+      ({ type, enumeration }) => type === "enumeration" && enumeration != null,
+    )
   );
 };
 

@@ -101,6 +101,15 @@ describe("readoutState", () => {
     expect(readoutState(CUSTOM, false, [])?.key).toBe("mode");
   });
 
+  it("should pass over a state of a custom symbol that names no entries", () => {
+    const [level, mode, fault] = CUSTOM.states;
+    expect(readoutState({ states: [level, fault, mode] }, false, [])).toBe(mode);
+  });
+
+  it("should give nothing for a custom symbol whose states name no entries", () => {
+    expect(readoutState({ states: [CUSTOM.states[2]] }, false, [])).toBeUndefined();
+  });
+
   it("should give no rate to a custom symbol, which reads a rate as a number", () => {
     expect(readoutState(PUMP, false, [readsChannel("rate")])).toBe(RUNNING);
   });
