@@ -592,7 +592,7 @@ that apply a tree from the last stable release.
 | 25    | Pull a unit through the plan in the Console               | `console/src`, `core/pkg/api/imex`                                                                                                                                                             | 24                           |
 | 26    | Commit and push changed records from the Console          | `core/pkg/service/git`, `console/src`                                                                                                                                                          | 23                           |
 | 27    | Attach the commit of every unit to a range                | `schemas/synnax/ranger.oracle`, `core/pkg/service/ranger`, `console/src`                                                                                                                       | 17, 23                       |
-| 28    | Open and restore an old version                           | `core/pkg/service/git`, `core/pkg/service/imex`, `console/src`                                                                                                                                 | 25, 26, 27                   |
+| 28    | Open and restore an old version                           | `core/pkg/service/git`, `core/pkg/service/imex`, `core/pkg/service/channel`, `console/src`                                                                                                     | 25, 26, 27                   |
 
 ## 6 Resolved decisions
 
@@ -671,13 +671,20 @@ that apply a tree from the last stable release.
     tab stores a view's ID with no tracked link (`schemas/synnax/panel.oracle:54`), so a
     tab that showed a deleted view stays empty after a restore. A tombstone for every
     type was the other option. It adds a stored record to every delete. A restored
-    channel gets a new key too. Its create at the old path moves the display links that
-    its tombstone holds onto the new key (`core/pkg/service/channel/writer.go:521`, RFC
-    0119 §4.12). The delete already dropped the recorded data
-    (`core/pkg/service/channel/writer.go:1183`), so the old key would bring none back. A
-    script that names the old key fails and needs the new one, and a lookup by path
-    keeps working. Reuse of the deleted key was the other option, and the Core has no
-    way to reuse one today.
+    channel gets a new key too. Its tombstone sits at the path that the channel had at
+    its delete, and the heal of a create looks only at the new path
+    (`core/pkg/service/channel/tombstone.go:380`). So the restore follows the channel's
+    renames through the commits to that path, as §4.6 does for an old version, and heals
+    the tombstone there onto the new key (RFC 0119 §4.12). The plan shows the heal's
+    entries. As in every heal, a schematic's command fields and a graph-mode Arc's write
+    inputs keep the old key, so the plan lists each holder that keeps one, and it shows
+    a deleted channel until a person picks one. When no tombstone is at the found path,
+    because a rename that no commit holds moved the channel or a later channel took the
+    path and its links, the restore heals nothing, and the plan says so. The delete
+    already dropped the recorded data (`core/pkg/service/channel/writer.go:1183`), so
+    the old key would bring none back. A script that names the old key fails and needs
+    the new one, and a lookup by path keeps working. Reuse of the deleted key was the
+    other option, and the Core has no way to reuse one today.
 
 ## 7 Open questions
 
