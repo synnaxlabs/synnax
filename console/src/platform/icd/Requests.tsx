@@ -23,6 +23,7 @@ import type { ReactElement, RefObject } from "react";
 
 import { CSS } from "@/platform/css";
 import { valueKind } from "@/platform/icd/dataType";
+import { useRequiredIdentifier } from "@/platform/icd/Details";
 import { type FormatForm, useFormats } from "@/platform/icd/Formats";
 import { FormattedInput } from "@/platform/icd/FormattedField";
 import { availableName } from "@/platform/icd/inferred";
@@ -178,8 +179,9 @@ const RequestRow = ({
   const ctx = PForm.useContext();
   const isPreview = Task.useIsPreview();
   const messages = PForm.useFieldValue(PICD.formPath.messages, { ctx: form });
+  const identifier = useRequiredIdentifier();
   const message = messages.find(({ key }) => key === value?.message);
-  const typed = message == null ? null : formatTyped(message.payload);
+  const typed = message == null ? null : formatTyped(message.payload, identifier);
   const set = (next: icd.WriteMessage | undefined) => {
     const left = value?.message;
     onChange(next);
@@ -201,9 +203,11 @@ const RequestRow = ({
       );
       return;
     }
-    const text = formatTyped(bytes);
+    const text = formatTyped(bytes, identifier);
     const same = messages.find(
-      (m) => m.payload.format === bytes.format && formatTyped(m.payload) === text,
+      (m) =>
+        m.payload.format === bytes.format &&
+        formatTyped(m.payload, identifier) === text,
     );
     if (same != null) return set(request(same));
     const reads = ctx.get(ENTRIES[entry].messages).value;
@@ -248,11 +252,13 @@ const RequestRow = ({
               showLabel={false}
               value={message?.payload}
               onChange={handleType}
-              placeholder="None"
+              placeholder={identifier === "can" ? "ID#bytes" : "None"}
               optional
               preview={isPreview}
-              format={(p) => formatTyped(p) ?? ""}
-              parse={(text) => parseTyped(message?.payload.format ?? format, text)}
+              format={(p) => formatTyped(p, identifier) ?? ""}
+              parse={(text) =>
+                parseTyped(message?.payload.format ?? format, text, identifier)
+              }
             />
           )}
           {rate}

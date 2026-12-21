@@ -25,6 +25,100 @@ const ERRORS: Record<payload.Format, string> = {
   json: 'JSON must be an object, such as {"op":"read"}',
 };
 
+const CAN_ERROR = "A CAN frame must be an ID and bytes, such as 7DF#02 01 0D";
+
+/** The largest 11-bit and 29-bit CAN identifiers. */
+const MAX_STANDARD_ID = 0x7ff;
+const MAX_EXTENDED_ID = 0x1fffffff;
+
+/** The most bytes that a classic CAN frame and a CAN FD frame hold. */
+const MAX_CLASSIC_LENGTH = 8;
+const MAX_FD_LENGTH = 64;
+
+/**
+ * @returns the bytes of the fields of p, or null when a field is not one unsigned byte
+ * after the last, with a default.
+ */
+const fixedBytes = (fields: icd.BinaryField[]): Uint8Array | null => {
+  if (fields.length === 0) return null;
+  const bytes: number[] = [];
+  for (const [i, f] of fields.entries()) {
+    const fixed =
+      f.kind === "unsigned" &&
+      f.startBit === i * 8 &&
+      f.bitLength === 8 &&
+      f.multiplexor == null &&
+      f.default != null;
+    if (!fixed) return null;
+    bytes.push(Number(f.default));
+  }
+  return Uint8Array.from(bytes);
+};
+
+/** @returns the binary fields of bytes, one unsigned byte field each. */
+const byteFields = (bytes: Uint8Array): icd.BinaryField[] =>
+  Array.from(bytes, (b, i) =>
+    icd.binaryFieldZ.parse({
+      kind: "unsigned",
+      name: `byte ${i + 1}`,
+      startBit: i * 8,
+      bitLength: 8,
+      default: String(b),
+    }),
+  );
+
+/**
+ * @returns the frame of a CAN identifier as the can-utils tools write it: 3 hex digits
+ * of a standard ID or 8 of an extended one, then # and the bytes, or ## and a digit of
+ * flags for a CAN FD frame.
+ */
+const formatCAN = (id: icd.CANIdentifier, bytes: Uint8Array): string => {
+  const digits = id.id
+    .toString(16)
+    .toUpperCase()
+    .padStart(id.extended ? 8 : 3, "0");
+  const flags = id.fd ? `#${id.bitrateSwitched ? 1 : 0}` : "";
+  return `${digits}#${flags}${formatHexBytes(bytes)}`;
+};
+
+const CAN_FRAME = /^\s*([0-9a-f]+)#(#([0-9a-f]))?(.*)$/i;
+
+const parseCAN = (text: string): Parsed<icd.Payload> => {
+  const match = CAN_FRAME.exec(text);
+  if (match == null) return { error: CAN_ERROR };
+  const [, digits, fd, flags, data] = match;
+  if (digits.length !== 3 && digits.length !== 8)
+    return { error: "A CAN ID must be 3 hex digits, or 8 for an extended ID" };
+  const id = parseInt(digits, 16);
+  const extended = digits.length === 8;
+  const max = extended ? MAX_EXTENDED_ID : MAX_STANDARD_ID;
+  if (id > max)
+    return {
+      error: `${extended ? "A 29-bit" : "An 11-bit"} CAN ID is at most ${max.toString(16).toUpperCase()}`,
+    };
+  const bytes = parseHexBytes(data.replaceAll(".", ""));
+  if (bytes == null) return { error: CAN_ERROR };
+  const most = fd == null ? MAX_CLASSIC_LENGTH : MAX_FD_LENGTH;
+  if (bytes.length > most)
+    return {
+      error: `A ${fd == null ? "classic CAN" : "CAN FD"} frame holds at most ${most} bytes`,
+    };
+  const identifier = icd.canIdentifierZ.parse({
+    type: "can",
+    id,
+    extended,
+    fd: fd != null,
+    bitrateSwitched: fd != null && (parseInt(flags, 16) & 1) === 1,
+  });
+  return {
+    value: icd.payloadZ.parse({
+      format: "binary",
+      identifier,
+      fields: byteFields(bytes),
+    }),
+  };
+};
+
 /** The kinds of a JSON field whose default the text of a document can hold. */
 const TYPED_KINDS = new Set<string>([
   "string",
@@ -103,26 +197,28 @@ const documentOf = (fields: icd.JSONField[]): string | null => {
  * @returns the text that a user types for the bytes of payload, or null when payload
  * holds more than fixed bytes. A text payload with no fields sends its prefix. A
  * binary payload sends fixed bytes when each field is one unsigned byte after the last,
- * with a default, and it has no identifier and no length. A JSON payload sends a fixed
- * document when each field has a default that the text of a document holds.
+ * with a default, and it has no length. Where identifier is "can", the bytes follow the
+ * CAN ID of the payload, as in 7DF#02 01 0D, and a payload with no CAN ID, a mask, or a
+ * transport of several frames holds more than fixed bytes. Elsewhere, a payload with an
+ * identifier does. A JSON payload sends a fixed document when each field has a default
+ * that the text of a document holds.
  */
-export const formatTyped = (p: icd.Payload): string | null => {
+export const formatTyped = (
+  p: icd.Payload,
+  identifier?: icd.IdentifierType,
+): string | null => {
   if (p.format === "text")
     return p.fields.length === 0 ? formatEscaped(p.prefix) : null;
   if (p.format === "binary") {
-    if (p.identifier != null || p.length != null || p.fields.length === 0) return null;
-    const bytes: number[] = [];
-    for (const [i, f] of p.fields.entries()) {
-      const fixed =
-        f.kind === "unsigned" &&
-        f.startBit === i * 8 &&
-        f.bitLength === 8 &&
-        f.multiplexor == null &&
-        f.default != null;
-      if (!fixed) return null;
-      bytes.push(Number(f.default));
-    }
-    return formatHexBytes(Uint8Array.from(bytes));
+    if (p.length != null) return null;
+    const bytes = fixedBytes(p.fields);
+    if (bytes == null) return null;
+    if (identifier !== "can")
+      return p.identifier == null ? formatHexBytes(bytes) : null;
+    const id = p.identifier;
+    if (id?.type !== "can" || id.mask != null || id.transport.type !== "frame")
+      return null;
+    return formatCAN(id, bytes);
   }
   if (p.fields.length === 0) return null;
   return documentOf(p.fields);
@@ -140,11 +236,15 @@ const parseDocument = (text: string): unknown => {
  * @returns the payload of format that sends the bytes of text, or why text holds none:
  * a text payload with text as its prefix, a binary payload with an unsigned byte field
  * for each byte with the byte as its default, or a JSON payload with a field for each
- * value of a document with the value as its default.
+ * value of a document with the value as its default. Where identifier is "can", text
+ * starts with a CAN ID as the can-utils tools write it: 7DF#02 01 0D for a standard ID,
+ * 18DB33F1#02 01 0D for an extended one, and 7DF##1 02 01 0D for a CAN FD frame that
+ * switches its bitrate.
  */
 export const parseTyped = (
   format: payload.Format,
   text: string,
+  identifier?: icd.IdentifierType,
 ): Parsed<icd.Payload> => {
   const error = { error: ERRORS[format] };
   if (format === "text") {
@@ -152,18 +252,10 @@ export const parseTyped = (
     return prefix == null ? error : { value: icd.payloadZ.parse({ format, prefix }) };
   }
   if (format === "binary") {
+    if (identifier === "can") return parseCAN(text);
     const bytes = parseHexBytes(text);
     if (bytes == null) return error;
-    const fields = Array.from(bytes, (b, i) =>
-      icd.binaryFieldZ.parse({
-        kind: "unsigned",
-        name: `byte ${i + 1}`,
-        startBit: i * 8,
-        bitLength: 8,
-        default: String(b),
-      }),
-    );
-    return { value: icd.payloadZ.parse({ format, fields }) };
+    return { value: icd.payloadZ.parse({ format, fields: byteFields(bytes) }) };
   }
   const document = parseDocument(text);
   if (typeof document !== "object" || document == null || Array.isArray(document))
@@ -186,6 +278,7 @@ export const mergeTyped = (held: icd.Payload, typed: icd.Payload): icd.Payload =
   if (held.format === "binary" && typed.format === "binary")
     return {
       ...held,
+      identifier: typed.identifier,
       fields: typed.fields.map((f, i) => {
         const kept = held.fields.at(i);
         return kept == null ? f : { ...f, key: kept.key, name: kept.name };
