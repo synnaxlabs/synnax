@@ -89,10 +89,120 @@ These properties are the same for each message format.
 
 <Field.Item label="Replies" field="replies" type="list of message keys" default="[]">
   The messages of the same ICD that answer the message when a read task sends it as a
-  request. The task stops its wait for a reply when it reads one of them.
+  request. The task stops its wait for a reply when it reads one of them. An HTTP read
+  task reads only the replies of its request.
+</Field.Item>
+
+<Field.Item label="HTTP request" field="http" type="HTTP request">
+  The request that an HTTP task sends with the payload of the message as its body. Empty
+  means that an HTTP task cannot send the message. See [HTTP requests](#http-requests).
 </Field.Item>
 
 </Field.List>
+
+### HTTP requests
+
+The HTTP request of a message holds what stays the same for each server of the same
+kind: the method, the path, the names of the headers, query parameters, and path
+parameters, and whether the request is idempotent. The
+[read task](/reference/hardware/http/read-task#requests) or the
+[write task](/reference/hardware/http/write-task#request-body) that sends the message
+gives the value of each parameter, because a value such as a unit ID can change for each
+server.
+
+<Field.List>
+
+<Field.Item
+  id="http-method"
+  label="Method"
+  field="method"
+  type="string"
+  default='"GET"'
+>
+  `GET`, `HEAD`, `POST`, `PUT`, `DELETE`, `PATCH`, `OPTIONS`, or `QUERY`. A `GET`,
+  `HEAD`, or `DELETE` request sends no body, so its message must have no body: a text
+  payload with no prefix and no fields.
+</Field.Item>
+
+<Field.Item id="http-path" label="Path" field="path" type="string" default='""'>
+  The path after the base path of the server, such as `/api/data`. A name between
+  braces, such as `{unit}` in `/units/{unit}`, takes the value of the path parameter
+  with that name, encoded as one segment of the path. A name between braces that names
+  no path parameter goes out as text. The path cannot hold a query, a fragment, or
+  whitespace: use query parameters.
+</Field.Item>
+
+<Field.Item
+  id="http-parameters"
+  label="Parameters"
+  field="parameters"
+  type="list of parameters"
+  default="[]"
+>
+  The headers, query parameters, and path parameters of the request.
+</Field.Item>
+
+<Field.Item
+  id="http-idempotent"
+  label="Idempotent"
+  field="idempotent"
+  type="boolean"
+  default="false"
+>
+  Whether the server takes a request sent twice as one. A write task sends a command
+  again after a failure only when its request is idempotent. See
+  [retries](/reference/hardware/http/write-task#retries). A `GET`, `HEAD`, `PUT`, or
+  `DELETE` request is idempotent whatever this value is.
+</Field.Item>
+
+</Field.List>
+
+The `Content-Type` header comes from the format of the payload: `application/json`,
+`text/plain`, or `application/octet-stream`. A header parameter named `Content-Type`, in
+any letter case, replaces it. A request with an empty body sends no `Content-Type`.
+
+A parameter has these properties:
+
+<Field.List>
+
+<Field.Item id="parameter-name" label="Name" field="name" type="string" required>
+  The header name, the query parameter name, or the name between braces in the path. A
+  header name is a token, with no spaces or separators. Two parameters of the same
+  location cannot have the same name.
+</Field.Item>
+
+<Field.Item
+  id="parameter-location"
+  label="Location"
+  field="location"
+  type="string"
+  default='"header"'
+>
+  The part of the request that carries the parameter: `header`, `query`, or `path`.
+</Field.Item>
+
+<Field.Item id="parameter-default" label="Default" field="default" type="string">
+  The value that the request sends when the task gives none. Empty means that the task
+  must give a value. A header or a path parameter cannot send an empty value, and a
+  header value cannot hold a control character other than a space or a tab.
+</Field.Item>
+
+</Field.List>
+
+In code, each parameter also has a `key`, which no field of the message can hold. A task
+gives the value of a parameter with a value binding of a string to its key:
+
+```python
+unit = sy.icd.HTTPParameter(name="unit", location="path")
+request = sy.icd.Message(
+    name="GET /units/{unit}",
+    payload=sy.icd.TextPayload(),
+    http=sy.icd.HTTPRequest(path="/units/{unit}", parameters=[unit]),
+)
+value = sy.icd.ValueWriteBinding(
+    field=unit.key, value=sy.icd.StringWriteValue(value="7")
+)
+```
 
 ### Fields
 
@@ -820,7 +930,8 @@ code, `client.icds.check` returns the problems of an ICD.
 
 <Problem.Item message={["duplicate message key <key>", "duplicate field key <key>"]}>
   <Problem.Cause>
-    Code gave two messages of the ICD, or two fields of a message, the same key.
+    Code gave two messages of the ICD, two fields of a message, or a field and a
+    parameter of its HTTP request, the same key.
   </Problem.Cause>
   <Problem.Fix>
     Give each its own key. A new message or field with no key gets one when Synnax saves
@@ -842,6 +953,85 @@ code, `client.icds.check` returns the problems of an ICD.
   <Problem.Cause>The reply time of a message is 0 or less.</Problem.Cause>
   <Problem.Fix>
     Set a reply time greater than 0, or clear it to wait 100 ms.
+  </Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+### HTTP requests
+
+These problems come from the [HTTP request](#http-requests) of a message. The Core also
+refuses to save an HTTP task that sends a message whose path holds a query, a fragment,
+or whitespace, whose header name is not a token, or whose parameter has a default that
+it cannot send. A task that had the same problem before the edit still saves.
+
+<Problem.List>
+
+<Problem.Item message={"path must not hold a query, a fragment, or whitespace"}>
+  <Problem.Cause>The path holds `?`, `#`, or a space.</Problem.Cause>
+  <Problem.Fix>
+    Move each part of the query into a query parameter, and remove the fragment and the
+    spaces.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    'duplicate header "<name>"',
+    'duplicate query parameter "<name>"',
+    'duplicate path parameter "<name>"',
+  ]}
+>
+  <Problem.Cause>Two parameters of the same location have the same name.</Problem.Cause>
+  <Problem.Fix>Rename one of them, or remove it.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={'header name "<name>" must be a token, with no spaces or separators'}
+>
+  <Problem.Cause>
+    A header name holds a space, or a character such as `:`, `(`, or `"`.
+  </Problem.Cause>
+  <Problem.Fix>Use the header name that the server expects.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "the path does not hold {<name>}",
+    "the path holds {<name>} more than once",
+    "{<name>} names no path parameter",
+  ]}
+>
+  <Problem.Cause>
+    A path parameter and the names between braces in the path do not agree. A name
+    between braces that names no path parameter goes out as text.
+  </Problem.Cause>
+  <Problem.Fix>
+    Put each path parameter in the path once, as `{name}`, and add a path parameter for
+    each name between braces.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "default of a header must not be empty",
+    "default of a path parameter must not be empty",
+    "header value must not hold a control character other than a space or a tab",
+  ]}
+>
+  <Problem.Cause>
+    A default is a value that a header or a path parameter cannot send.
+  </Problem.Cause>
+  <Problem.Fix>Enter a value, or clear the default.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"a GET request sends no body, so its message must have no body"}>
+  <Problem.Cause>
+    A `GET`, `HEAD`, or `DELETE` request has a message with fields or a prefix. The
+    request sends no body.
+  </Problem.Cause>
+  <Problem.Fix>
+    Change the method, or use a text payload with no prefix and no fields.
   </Problem.Fix>
 </Problem.Item>
 

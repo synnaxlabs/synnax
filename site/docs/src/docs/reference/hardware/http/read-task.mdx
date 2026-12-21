@@ -21,24 +21,24 @@ in channels. Before you start,
 ## Message formats
 
 An [interface control document (ICD)](/reference/hardware/icds) holds the messages that
-a system sends, and the format of each one. For an HTTP endpoint, a message is the
-format of a response: a list of fields. A message can be
-[JSON](/reference/hardware/icds/reference#json-messages),
+a system sends, and the format of each one. An HTTP endpoint sends one message of an ICD
+as its [request](#requests), and reads each response as a reply of that request. A
+message can be [JSON](/reference/hardware/icds/reference#json-messages),
 [text](/reference/hardware/icds/reference#text-messages), or
 [binary](/reference/hardware/icds/reference#binary-messages). A JSON field finds one
 value by a [JSON pointer](https://datatracker.ietf.org/doc/html/rfc6901), such as
 `/temperature`, and gives its type.
 
-The task reads each response of an endpoint as a message of an ICD. You choose the
-fields that the task reads and the channel that records each one. The task does not read
-a field with no channel.
+The task reads each response of an endpoint as a reply message. You choose the fields
+that the task reads and the channel that records each one. The task does not read a
+field with no channel.
 
 - **Strings** -> a numeric field reads a number in a string, such as `"23.5"`. A number
   or boolean field reads a [word](/reference/hardware/icds/reference#words), such as
   `"OPEN"`, as the value of an entry of its enumeration. An
   [enum mapping](#set-a-default-or-an-enum-mapping) maps a text label to the value of a
   string field.
-- **Several messages** -> an endpoint can read more than one message. Each message has a
+- **Several messages** -> an endpoint can read more than one reply. Each reply has a
   match rule under **Responses** that selects the responses it reads.
 - **Multiplexed fields** -> binary fields with no default whose channels share an index
   channel must have the same multiplexor values. The Console gives the fields of each
@@ -46,9 +46,9 @@ a field with no channel.
   a field, the task writes the default of the field, or nothing when it has none.
 - **Shared formats** -> an ICD is not part of a task, so more than one task can read it.
   You cannot delete an ICD while a task reads it.
-- **New endpoints** -> the message of a new endpoint goes into the ICD that most
-  endpoints of the task read. A task with no endpoints creates an ICD named after the
-  task.
+- **New endpoints** -> the request and the reply of a new endpoint go into the ICD that
+  most endpoints of the task read. A task with no endpoints creates an ICD named after
+  the task.
 
 The **Source** under **Timestamp** of a message sets its timestamps:
 
@@ -57,8 +57,36 @@ The **Source** under **Timestamp** of a message sets its timestamps:
   of that field: ISO 8601, or Unix time in seconds, milliseconds, microseconds, or
   nanoseconds. A field with a constant default cannot give the timestamps.
 
-When you upgrade the Core, it moves the fields of each read task from an earlier version
-into a new ICD named after the task, with one message for each endpoint.
+<Divider.Divider x />
+
+## Requests
+
+The request message holds the
+[HTTP request](/reference/hardware/icds/reference#http-requests) of an endpoint: the
+method, the path, and the names of its headers, query parameters, and path parameters.
+Its payload is the body of the request, and its replies are the messages that the
+endpoint reads. These stay the same for each server of the same kind, so more than one
+task can send one request. The endpoint gives the value of each parameter, such as a
+unit ID that changes for each server.
+
+- **Parameter values** -> a parameter sends the value that the endpoint gives it, else
+  its default. A task with a parameter that has no value and no default does not save.
+- **Path parameters** -> a name between braces in the path, such as `{unit}` in
+  `/units/{unit}`, takes the value of the path parameter with that name.
+- **Body** -> a `GET`, `HEAD`, or `DELETE` request sends no body. For other methods, the
+  task encodes the body again for each request, so a current time or random default
+  changes each time. The `Content-Type` header comes from the format of the message:
+  `application/json`, `text/plain`, or `application/octet-stream`. A header parameter
+  named `Content-Type` replaces it. An empty body sends no `Content-Type`.
+- **Rate** -> each endpoint sends its request once in each period of the task's rate.
+
+When you upgrade the Core, it moves each endpoint of a read task from an earlier version
+into a new ICD named after the task. Each endpoint gets a request message, named after
+its method and path, and a reply message for its fields, named after the request with
+`response` added. Each header and query parameter of the endpoint becomes a parameter of
+the request with the value of the endpoint. A JSON body becomes a JSON message. Other
+text becomes a text message with a `Content-Type` header parameter whose default is
+`application/json`, the type that the endpoint sent before.
 
 <Divider.Divider x />
 
@@ -70,16 +98,18 @@ into a new ICD named after the task, with one message for each endpoint.
 1. In the devices toolbar, right-click the server and select **Create read task**.
 2. Set **Rate**, the number of requests per second to each endpoint.
 3. Click **Add endpoint**, then set **Method** and **Path**, such as `/api/data`, under
-   **Request**.
+   **Request**. To send a header or a query parameter, add it under **Headers** or
+   **Query parameters**.
 4. Click **Add field**. Select the field, and under **Field**, set its **Pointer** and
    **Type**.
 5. Under **Channel**, set the **Data type** of the field's channel.
 6. Select the endpoint, and under **Timestamp**, set the **Source**.
 7. Click <Icon.Play /> (**Deploy and start**).
 
-The Console creates a channel for each field that the task reads, and an index channel
-for each message. It names them after the server, the path, and the field. To change the
-name of a new channel, rename its field.
+The Console keeps the request in a message of the ICD, and the value of each header and
+query parameter on the endpoint. It creates a channel for each field that the task
+reads, and an index channel for each message. It names them after the server, the path,
+and the field. To change the name of a new channel, rename its field.
 
 <Video id="hardware/http/read-task" label="Create and start an HTTP read task" />
 
@@ -100,15 +130,21 @@ temperature = client.channels.create(
     name="weather_temperature", index=time.key, data_type=sy.DataType.FLOAT64
 )
 
-# The response of GET /api/data is {"temperature": 23.5}
+# The request is GET /api/data with no body, and its reply is {"temperature": 23.5}
 temperature_field = sy.icd.FloatJSONField(
     name="temperature", pointer="/temperature"
 )
 data = sy.icd.Message(
-    name="GET /api/data",
+    name="GET /api/data response",
     payload=sy.icd.JSONPayload(fields=[temperature_field]),
 )
-station = client.icds.create(name="Weather station", messages=[data])
+request = sy.icd.Message(
+    name="GET /api/data",
+    payload=sy.icd.TextPayload(),
+    http=sy.icd.HTTPRequest(method="GET", path="/api/data"),
+    replies=[data.key],
+)
+station = client.icds.create(name="Weather station", messages=[request, data])
 
 task = http.ReadTask(
     name="Weather station read",
@@ -116,9 +152,8 @@ task = http.ReadTask(
     rate=1,
     endpoints=[
         http.ReadEndpoint(
-            method="GET",
-            path="/api/data",
             icd=station.key,
+            request=sy.icd.WriteMessage(message=request.key),
             messages=[
                 sy.icd.ReadMessage(
                     message=data.key,
@@ -156,17 +191,26 @@ const temperature = await client.channels.create({
   dataType: "float64",
 });
 
-// The response of GET /api/data is {"temperature": 23.5}
+// The request is GET /api/data with no body, and its reply is {"temperature": 23.5}
 const temperatureField = icd.floatJSONFieldZ.parse({
   type: "float",
   name: "temperature",
   pointer: "/temperature",
 });
 const data = icd.messageZ.parse({
-  name: "GET /api/data",
+  name: "GET /api/data response",
   payload: { format: "json", fields: [temperatureField] },
 });
-const station = await client.icds.create({ name: "Weather station", messages: [data] });
+const request = icd.messageZ.parse({
+  name: "GET /api/data",
+  payload: { format: "text" },
+  http: { method: "GET", path: "/api/data" },
+  replies: [data.key],
+});
+const station = await client.icds.create({
+  name: "Weather station",
+  messages: [request, data],
+});
 
 const task = await client.tasks.create({
   name: "Weather station read",
@@ -177,9 +221,8 @@ const task = await client.tasks.create({
     rate: 1,
     endpoints: [
       {
-        method: "GET",
-        path: "/api/data",
         icd: station.key,
+        request: { message: request.key },
         messages: [
           {
             message: data.key,
@@ -196,9 +239,45 @@ await task.start();
   </Fragment>
 </Client.Tabs>
 
-To take the timestamps from the response in code, add a timestamp field to the message,
+To take the timestamps from the response in code, add a timestamp field to the reply,
 bind it to the index channel, and set `time` of the read message to the `key` of that
 field.
+
+<Divider.Divider x />
+
+## Send parameters
+
+A parameter of the request sends a header, a query parameter, or a part of the path. In
+the Console, add it under **Headers** or **Query parameters**. In code, add it to the
+`parameters` of the request, and give its value with a value binding of a string in the
+`request` of the endpoint. This request reads `/units/7?scale=2` with the header
+`Accept: application/json`:
+
+```python
+unit = sy.icd.HTTPParameter(name="unit", location="path")
+scale = sy.icd.HTTPParameter(name="scale", location="query", default="2")
+accept = sy.icd.HTTPParameter(
+    name="Accept", location="header", default="application/json"
+)
+request = sy.icd.Message(
+    name="GET /units/{unit}",
+    payload=sy.icd.TextPayload(),
+    http=sy.icd.HTTPRequest(path="/units/{unit}", parameters=[unit, scale, accept]),
+    replies=[data.key],
+)
+# Set this as the request of the endpoint.
+values = sy.icd.WriteMessage(
+    message=request.key,
+    bindings=[
+        sy.icd.ValueWriteBinding(
+            field=unit.key, value=sy.icd.StringWriteValue(value="7")
+        )
+    ],
+)
+```
+
+A parameter with a default can leave out its binding, so another task can send the same
+request with other values. A header or path parameter cannot have an empty value.
 
 <Divider.Divider x />
 
@@ -263,17 +342,19 @@ to the Core at once.
 
 ## Endpoint reference
 
-| Field             | Default | Notes                                                                                                             |
-| ----------------- | ------- | ----------------------------------------------------------------------------------------------------------------- |
-| `method`          | `"GET"` | `GET` or `POST` in the Console. Code also takes `HEAD`, `PUT`, `DELETE`, `PATCH`, `OPTIONS`, or `QUERY`.          |
-| `path`            |         | Added to the base address of the server.                                                                          |
-| `query_params`    | `[]`    | A list of `{parameter, value}`.                                                                                   |
-| `headers`         | `[]`    | A list of `{name, value}`.                                                                                        |
-| `body`            | `""`    | Sent only with methods that take a body, as `application/json`, unless a `Content-Type` header sets another type. |
-| `icd`, `messages` |         | The ICD of the endpoint, the messages of it that the endpoint reads, and the channel of each field.               |
+| Field      | Default | Notes                                                                                |
+| ---------- | ------- | ------------------------------------------------------------------------------------ |
+| `disabled` | `false` | Leaves the endpoint out of the task.                                                 |
+| `icd`      |         | The ICD that holds the request and its replies.                                      |
+| `request`  |         | The request message, and a value binding for each parameter that the endpoint fills. |
+| `messages` |         | The replies that the endpoint reads, and the channel of each field.                  |
+
+The method, the path, the parameters, and the body sit in the request message. See
+[HTTP requests](/reference/hardware/icds/reference#http-requests). In code, a reply that
+an endpoint reads must be one of the `replies` of its request.
 
 The [ICD reference](/reference/hardware/icds/reference) describes the settings of a
-field.
+message and a field.
 
 <Divider.Divider x />
 
@@ -297,14 +378,44 @@ Give each endpoint its own channels and its own index channel.
 <Problem.Item message={"endpoint ... reads no messages. Open the task and pick a message for it."}>
 <Problem.Cause>
 
-The endpoint reads no ICD message. Code for an earlier version of Synnax sets `fields`
-on an endpoint instead, and Synnax ignores those fields.
+The endpoint reads no ICD message. Code for an earlier version of Synnax sets `fields`,
+`method`, or `path` on an endpoint instead, and Synnax ignores those fields.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Create an ICD with a message for the response, then set `icd` and `messages` of the
-endpoint, as the [examples](#create-an-http-read-task) do.
+Create an ICD with a request and a reply, then set `icd`, `request`, and `messages` of
+the endpoint, as the [examples](#create-an-http-read-task) do.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"message ... has no HTTP request"}>
+<Problem.Cause>
+
+The request of an endpoint is a message with no HTTP request part. The Core does not
+save the task.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Set `http` on the request message, as the [examples](#create-an-http-read-task) do, or
+pick a request message that has one.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"message ...: query parameter ... needs a value or a default"}>
+<Problem.Cause>
+
+A parameter of the request has no default, and the endpoint gives it no value. The Core
+does not save the task.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Enter a value for the parameter on the endpoint, or give the parameter a default in the
+ICD.
 
 </Problem.Fix>
 </Problem.Item>

@@ -24,15 +24,20 @@ The task has no state channels. To see the value on the server, read it back wit
 
 ## Request body
 
-The body of each endpoint is the payload of one message of an
-[interface control document (ICD)](/reference/hardware/icds). A message can be
+Each endpoint sends one message of an
+[interface control document (ICD)](/reference/hardware/icds) as its request. The
+[HTTP request](/reference/hardware/icds/reference#http-requests) of the message holds
+the method, the path, the names of the headers, query parameters, and path parameters,
+and whether the request is idempotent. These stay the same for each server of the same
+kind. The payload of the message is the body. A message can be
 [JSON](/reference/hardware/icds/reference#json-messages),
 [text](/reference/hardware/icds/reference#text-messages), or
 [binary](/reference/hardware/icds/reference#binary-messages), sent as
-`application/json`, `text/plain`, or `application/octet-stream`. A `Content-Type` header
-that you set on the endpoint replaces this type. Each field of the message sends a
-command from a command channel, a fixed value, or its
-[default](/reference/hardware/icds/reference#defaults).
+`application/json`, `text/plain`, or `application/octet-stream`. A header parameter
+named `Content-Type` replaces this type. Each field of the message sends a command from
+a command channel, a fixed value, or its
+[default](/reference/hardware/icds/reference#defaults). Each parameter sends the fixed
+value that the endpoint gives it, else its default.
 
 - **Commands** -> request 1 holds the first new command of each channel of the message,
   request 2 holds the second, and so on, in order. So commands to two fields in one
@@ -54,11 +59,14 @@ For a message where `/setpoint` has a command channel, `/unit` has the fixed val
 { "setpoint": 42, "unit": "psi", "id": "6f1c2e3a-..." }
 ```
 
-When you upgrade the Core, it moves the body of each endpoint of a write task from an
+When you upgrade the Core, it moves the request of each endpoint of a write task from an
 earlier version into a new ICD named after the task. Each endpoint gets one message,
-named after its method and path. A static field becomes a fixed default, and a generated
-field becomes a current time or random UUID default. A channel with an empty pointer
-becomes the one field of its message, so the body is still the value alone.
+named after its method and path, that holds its method, path, and idempotent setting. A
+static field becomes a fixed default, and a generated field becomes a current time or
+random UUID default. A channel with an empty pointer becomes the one field of its
+message, so the body is still the value alone. Each header and query parameter becomes a
+parameter of the message with the value of the endpoint. The Core drops a `Content-Type`
+header, because the JSON message sends `application/json`.
 
 <Divider.Divider x />
 
@@ -69,14 +77,17 @@ becomes the one field of its message, so the body is still the value alone.
 
 1. In the devices toolbar, right-click the server and select **Create write task**. You
    can also run the "Create HTTP write task" command.
-2. Click **Add endpoint**, then set **Method** (POST, PUT, or PATCH) and **Path**.
+2. Click **Add endpoint**, then set **Method** (POST, PUT, or PATCH) and **Path**. To
+   send a header or a query parameter, add it under **Headers** or **Query parameters**.
 3. Click **Add field** for each value in the body, then set its **Name**, **Pointer**,
    and **Type**.
 4. A new field sends the commands of a channel. To send a fixed value, select **Value**.
 5. Click <Icon.Play /> (**Deploy and start**).
 
 The first endpoint creates an ICD named after the task, and each new endpoint adds a
-message to it. To send a message of another ICD, select it in **Message format**.
+message to it. The message holds the method, the path, and the names of the headers and
+query parameters, and the endpoint holds their values. To send a message of another ICD,
+select it in **Message format**.
 
 When you start the task, the Console creates a command channel for each field that sends
 commands. For a server named "Pump controller", the path `/api/control`, and the field
@@ -110,6 +121,7 @@ unit = sy.icd.StringJSONField(name="unit", pointer="/unit")
 control = sy.icd.Message(
     name="POST /api/control",
     payload=sy.icd.JSONPayload(fields=[setpoint, unit]),
+    http=sy.icd.HTTPRequest(method="POST", path="/api/control"),
 )
 pump = client.icds.create(name="Pump controller", messages=[control])
 
@@ -118,8 +130,6 @@ task = http.WriteTask(
     device=server.key,
     endpoints=[
         http.WriteEndpoint(
-            method="POST",
-            path="/api/control",
             icd=pump.key,
             message=sy.icd.WriteMessage(
                 message=control.key,
@@ -171,6 +181,7 @@ const unit = icd.stringJSONFieldZ.parse({
 const control = icd.messageZ.parse({
   name: "POST /api/control",
   payload: { format: "json", fields: [setpoint, unit] },
+  http: { method: "POST", path: "/api/control" },
 });
 const pump = await client.icds.create({
   name: "Pump controller",
@@ -185,8 +196,6 @@ const task = await client.tasks.create({
     device: server.key,
     endpoints: [
       {
-        method: "POST",
-        path: "/api/control",
         icd: pump.key,
         message: {
           message: control.key,
@@ -218,19 +227,18 @@ each time the Driver starts.
 
 An endpoint has these settings:
 
-| Field          | Default  | Notes                                                |
-| -------------- | -------- | ---------------------------------------------------- |
-| `method`       | `"POST"` | `POST`, `PUT`, or `PATCH` in the Console.            |
-| `idempotent`   | `false`  | See [Retries](#retries). Always on for `PUT`.        |
-| `path`         |          | Added to the base address of the server.             |
-| `query_params` | `[]`     | A list of `{parameter, value}`.                      |
-| `headers`      | `[]`     | A list of `{name, value}`.                           |
-| `disabled`     | `false`  | Leaves the endpoint out of the task.                 |
-| `icd`          |          | The ICD that holds the message.                      |
-| `message`      |          | The message to send, and the bindings of its fields. |
+| Field      | Default | Notes                                                               |
+| ---------- | ------- | ------------------------------------------------------------------- |
+| `disabled` | `false` | Leaves the endpoint out of the task.                                |
+| `icd`      |         | The ICD that holds the message.                                     |
+| `message`  |         | The message to send, and the bindings of its fields and parameters. |
 
-A binding fills one field of the message from a command channel or a fixed value. A
-field with no binding sends its default.
+The method, the path, the parameters, and `idempotent` sit in the message. See
+[HTTP requests](/reference/hardware/icds/reference#http-requests). The Console sends
+`POST`, `PUT`, or `PATCH`.
+
+A binding fills one field of the message from a command channel or a fixed value, or one
+parameter from a fixed string. A field or a parameter with no binding sends its default.
 
 | Field     | Default | Notes                                                               |
 | --------- | ------- | ------------------------------------------------------------------- |
@@ -238,6 +246,22 @@ field with no binding sends its default.
 | `field`   |         | The field to fill.                                                  |
 | `channel` |         | Channel bindings only. The command channel whose commands it sends. |
 | `value`   |         | Value bindings only. The fixed value that it sends.                 |
+
+This message sends `PUT /valves/{valve}` with the path parameter `valve` from the
+endpoint:
+
+```python
+valve = sy.icd.HTTPParameter(name="valve", location="path")
+message = sy.icd.Message(
+    name="PUT /valves/{valve}",
+    payload=sy.icd.JSONPayload(fields=[setpoint]),
+    http=sy.icd.HTTPRequest(method="PUT", path="/valves/{valve}", parameters=[valve]),
+)
+bindings = [
+    sy.icd.ChannelWriteBinding(field=setpoint.key, channel=cmd.key),
+    sy.icd.ValueWriteBinding(field=valve.key, value=sy.icd.StringWriteValue(value="3")),
+]
+```
 
 In code, a binding to a command channel is `icd.ChannelWriteBinding`, and a binding to a
 fixed value is `icd.ValueWriteBinding`.
@@ -249,7 +273,8 @@ may then have run the command. The task sends such a command again only when the
 endpoint is idempotent: a command sent twice has the same effect as one, such as "set
 the valve to open". A `PUT` endpoint is always idempotent. Turn on **Idempotent** for a
 `POST` or `PATCH` endpoint only when a repeat is harmless. Leave it off for a command
-such as "toggle", "pulse", or "start".
+such as "toggle", "pulse", or "start". In code, `idempotent` sits on the HTTP request of
+the message, so each task that sends the message retries it the same way.
 
 The task always sends a command again when it did not reach the device, such as when the
 connection is refused, or when the device answers 408, 425, 429, or 503.
@@ -348,6 +373,34 @@ An endpoint has no ICD message, such as an endpoint made in code without `icd` a
 
 Open the task, select the endpoint, and select a message in **Message format**. In code,
 set `icd` and `message` on the endpoint.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"message ... has no HTTP request"}>
+<Problem.Cause>
+
+The message of an endpoint has no HTTP request part. The Core does not save the task.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Set `http` on the message, as the [examples](#create-an-http-write-task) do.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"message ...: header ... needs a value or a default"}>
+<Problem.Cause>
+
+A parameter of the message has no default, and the endpoint gives it no value. The Core
+does not save the task.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Enter a value for the parameter on the endpoint, or give the parameter a default in the
+ICD.
 
 </Problem.Fix>
 </Problem.Item>

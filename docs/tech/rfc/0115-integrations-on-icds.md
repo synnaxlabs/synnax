@@ -93,6 +93,21 @@ This RFC changes the ICD in these ways:
   NaN default too, because JSON cannot hold it.
 - A message can name the messages that answer it, which makes it a request (decision
   17), and can state the device's reply time. Phases 35 and 36 add these.
+- A message can hold an `http` part, which makes it an HTTP request: a `method`, a
+  `path`, `parameters`, and `idempotent`. A parameter is a header, a query parameter, or
+  a path parameter, with a `name`, a `location`, and an optional string `default`. Its
+  key shares the key space of the fields of the message, so a write binding gives its
+  value. A `{name}` in the path that names a path parameter takes its value as one
+  encoded path segment, as a path template does in OpenAPI 3.1. A gateway or cloud API
+  names each unit in the path, and that server is one connection for many units, so the
+  unit's ID belongs on the task entry. With a fixed path, each unit would need its own
+  message. A `{name}` that names no path parameter goes out as text. `idempotent` states
+  how the server takes a request sent twice, so it sits on the message, not the task.
+  The payload of the message is the body, and its format sets the `Content-Type`.
+  `Check` reports a path with a query, a fragment, or whitespace, a header name that is
+  not a token, two parameters of one location with one name, a path parameter that the
+  path does not hold once, a `{name}` that names no path parameter, and a body on a
+  `GET`, `HEAD`, or `DELETE` request. Phase 36 adds these.
 
 ### 3.1 Tasks
 
@@ -106,7 +121,8 @@ form fills `period` from the message's `cycle_time` when a write task first bind
 MQTT write target has no period: it publishes one message for each command on any bound
 channel, with the last value of each other bound channel. Sample i of each channel in
 one frame shares message i. An HTTP write endpoint holds `icd` and `message`, and sends
-requests the same way.
+requests the same way. Its message holds the `http` part, so the method, the path, and
+`idempotent` come from the ICD, and the bindings give the values of its parameters.
 
 A request is an ICD message that names the messages that answer it (decision 17). A read
 entry lists the requests it sends, each with an ICD message, a rate, and values for the
@@ -121,8 +137,17 @@ waits the server's `timeout` instead. A read entry may also name a start request
 message the device must receive once each time the connection opens before it sends,
 such as a subscribe message. The task sends it after each open and each task start,
 before any other request, in the framing of the ICD (RFC 0131 §3.0). Phase 35 builds
-this for bus tasks, and Phase 36 for HTTP. Until Phase 36 lands, an HTTP endpoint holds
-its request.
+this for bus tasks.
+
+Phase 36 builds requests for HTTP. An HTTP read endpoint sends one request at the rate
+of its task, where a bus entry gives each request a rate. Its `request` is a write
+message of its ICD whose message has an `http` part, and each message that it reads must
+be a reply of that request, which the Core checks at save. A value binding of a string
+gives the value of each open parameter, and a parameter with no binding sends its
+default. The Core refuses to save a task that leaves a parameter with no value and no
+default. The task encodes the body again for each request, so a current time or random
+default changes each time. HTTP opens no lasting connection, so an HTTP endpoint has no
+start request.
 
 A bus task tells two read messages that have no identifier, prefix, or match rule apart
 only by the request that waits for a reply. The Core and the Driver refuse to start a
@@ -248,11 +273,12 @@ version carries a migration from the version that shipped:
   one ICD per task. A v4 write sent only the last sample of a frame. The v5 write sends
   one request for each sample, as §3.1 says.
 - Phase 36 moves the request of each HTTP endpoint into an ICD message, so the HTTP v5
-  migration also makes that message from each v4 endpoint. The message holds the method
-  and the path. Each static field of a write body becomes a field default, as the write
-  lift does today (`core/pkg/service/icd/versions/v1/lift.go:249-261`). A read endpoint
-  sends its fixed body only when its method takes one (`driver/http/read_task.cpp:307`),
-  and the Driver sends that free text unchanged (`schemas/synnax/http.oracle:93`,
+  migration also makes that message from each v4 endpoint. The `http` part of the
+  message holds the method and the path. Each static field of a write body becomes a
+  field default, as the write lift does today
+  (`core/pkg/service/icd/versions/v1/lift.go:249-261`). A read endpoint sends its fixed
+  body only when its method takes one (`driver/http/read_task.cpp:307`), and the Driver
+  sends that free text unchanged (`schemas/synnax/http.oracle:93`,
   `driver/http/processor/processor.cpp:238-240`):
 
   - A read whose method takes no body, or whose body is empty, becomes a message with no
@@ -280,19 +306,24 @@ version carries a migration from the version that shipped:
     that sends a body, the ones in other letter cases too. A JSON message sends
     `application/json`. A text message would send `text/plain`
     (`driver/http/write_task.cpp:43-44`), so the migration gives it a `Content-Type`
-    header field whose default is `application/json`, the same for each unit. The server
-    gets the type it got before. The one change is a header in another letter case
-    beside a body: v0.62.1 sent two types, and the migrated message sends one.
+    header parameter whose default is `application/json`, the same for each unit. The
+    server gets the type it got before. The one change is a header in another letter
+    case beside a body: v0.62.1 sent two types, and the migrated message sends one.
+  - v0.62.1 sent each write as `application/json`, which replaced a `Content-Type`
+    header of that spelling (`driver/http/write_task.cpp:600` and
+    `driver/http/device/device.cpp:88` at `core/v0.62.1`). A write message is JSON and
+    sends `application/json`, so the migration drops each `Content-Type` header of a
+    write in any letter case.
   - When two read endpoints of one task send the same text body, their messages have one
     prefix, which `Check` reports (`core/pkg/service/icd/check.go:315-327`). As with two
     index fields above, the migration keeps both, and a lift note names them.
 
   Headers and query parameters are where a token or a unit's ID most often lives, and
   the migration cannot tell those values from values that every unit shares. So the
-  message holds an open field for each header and query parameter, and the task holds
-  its v4 value. A user can then make a shared value a field default, and move a
-  credential into the server's `auth`. A credential written in a body still lands in the
-  ICD. The trade is real.
+  `http` part holds an open parameter for each header and query parameter, and the task
+  holds its v4 value in a value binding. A user can then make a shared value a parameter
+  default, and move a credential into the server's `auth`. A credential written in a
+  body still lands in the ICD. The trade is real.
 
 The MQTT v1 to v2 migration writes ICDs when a Core upgrades.
 
