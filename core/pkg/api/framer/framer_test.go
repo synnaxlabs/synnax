@@ -1360,14 +1360,9 @@ var _ = Describe("Framer", func() {
 										indexed.Name,
 									),
 								}))
-								Expect(calc.Index()).ToNot(BeZero())
-								var index channel.Channel
-								Expect(l.Channel.NewRetrieve().
-									Where(channel.MatchKeys(calc.Index())).
-									Entry(&index).
-									Exec(ctx, nodeDB)).To(Succeed())
+								Expect(calc.Index()).To(BeZero())
 								keys = channel.Keys{calc.Key()}
-								client, done := open(ctx, 100, calc, index)
+								client, done := open(ctx, 100, calc)
 								Expect(ack.Clocks).To(BeEmpty())
 								closeWriter(client, done)
 							},
