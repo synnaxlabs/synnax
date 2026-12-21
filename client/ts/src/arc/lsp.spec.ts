@@ -539,10 +539,22 @@ describe("Arc LSP", () => {
         }),
       });
 
-      const changeDiagMsg = await receiveNotification(
+      // A channel change in another spec can republish the opened text first, so drain
+      // until the diagnostics of the changed text arrive.
+      let changeDiagMsg = await receiveNotification(
         stream,
         "textDocument/publishDiagnostics",
       );
+      for (
+        let i = 0;
+        i < MAX_DRAIN &&
+        (changeDiagMsg.params as { diagnostics: unknown[] }).diagnostics.length !== 2;
+        i++
+      )
+        changeDiagMsg = await receiveNotification(
+          stream,
+          "textDocument/publishDiagnostics",
+        );
       expect(changeDiagMsg).toMatchObject({
         params: {
           uri: blockURI,
