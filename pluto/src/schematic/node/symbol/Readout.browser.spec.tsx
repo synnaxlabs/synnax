@@ -395,6 +395,20 @@ describe("Readout", () => {
       expect(renders()).toBe(before);
     });
 
+    it("should keep its width over the range of a percent", async () => {
+      const s = await setup(pump(), { [READING]: 1 });
+      await expectNumber(s, "1.00");
+      await expectInside(s);
+      const width = s.readout()!.offsetWidth;
+      // The box takes a new width a frame after the number that needs it.
+      for (const v of [100, 99.99, 100]) {
+        s.sources.get(READING)?.setValue(v);
+        await expectNumber(s, v.toFixed(2));
+        await new Promise(requestAnimationFrame);
+      }
+      expect(s.readout()!.offsetWidth).toBe(width);
+    });
+
     it("should show no unit for a range that is not a percent", async () => {
       const s = await setup(pump({ bounds: { lower: 0, upper: 3600 } }), {
         [READING]: 1800,

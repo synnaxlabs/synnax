@@ -22,7 +22,6 @@ import { Value } from "@/vis/value";
 
 // The level that a new readout stores.
 const LEVEL: text.Level = "h4";
-// The width that a new readout stores, so a new number does not resize its box.
 
 interface NumberProps {
   /** The channel that the readout shows as a number when it has no name to show. */
@@ -70,7 +69,7 @@ const Number = ({
     level: LEVEL,
     box,
     // A number with no names has units beside it. Another takes the place of a name.
-    group: names == null ? { width: Primitive.DEFAULT_WIDTH, units } : undefined,
+    group: names == null ? { units } : undefined,
     location: location.CENTER,
     telem: Value.stringSource({ channel, precision, notation }),
     precision,
