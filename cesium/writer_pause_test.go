@@ -1408,13 +1408,19 @@ var _ = Describe("Pause moves", func() {
 
 		It("Should keep after a crash the samples of each clock that a sync covered "+
 			"while a key moved", func(ctx SpecContext) {
-			hold := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
+			fs = disk
+			start(ctx)
+			create()
+			shut(ctx)
+			hold := &syncHold{
+				dirs:    []string{channelKeyToPath(d4)},
+				held:    make(chan struct{}),
+				release: make(chan struct{}),
+			}
 			release := sync.OnceFunc(func() { close(hold.release) })
 			DeferCleanup(release)
 			fs = holdSyncFS{FS: disk, h: hold}
 			start(ctx)
-			create()
-			hold.dirs = []string{channelKeyToPath(d4)}
 			w := open(ctx, cesium.WriterConfig{}, d1, d2, d3, d4)
 			step(ctx, w, d1, d2, d3, d4)
 			fr := pause(ctx, w, 64, keys(d1), d2, d3, d4)

@@ -161,13 +161,13 @@ var _ = Describe("Late keys of a read", func() {
 			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 			store(ctx, 30, idx, late)
 			// The edges of the spans cut the samples of each clock, so each step looks
-			// stamps up on it.
+			// stamps up on it. The seek puts the view of late at its first sample.
 			Expect(iter.SeekGE(ctx, 11*telem.SecondTS)).To(BeTrue())
 			Expect(iter.Next(ctx, 9*telem.Second+1)).To(BeTrue())
 			Expect(valuesOf(iter, data)).To(Equal([]int64{11, 20}))
+			Expect(valuesOf(iter, late)).To(Equal([]int64{30, 31}))
 			Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
 			Expect(valuesOf(iter, data)).To(Equal([]int64{21}))
-			Expect(valuesOf(iter, late)).To(Equal([]int64{30, 31}))
 		},
 	)
 
@@ -215,9 +215,10 @@ var _ = Describe("Late keys of a read", func() {
 			Channels: []cesium.ChannelKey{held, 2},
 			Bounds:   telem.TimeRangeMax,
 		})))
-		r.failReads(partFile, 1)
+		r.fail(partFile)
 		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		Expect(iter.Error()).To(MatchError(errPartRead))
+		r.fail("")
 		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		Expect(iter.Error()).To(Succeed())
 		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
