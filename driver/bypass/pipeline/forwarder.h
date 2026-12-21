@@ -3499,7 +3499,6 @@ class Forwarder {
                              this->refusals.within(this->subject_wait);
         if (refused || transient) {
             this->settle();
-            if (live) this->keep_unconfirmed();
             if (this->back_off(err, spooled)) return true;
             this->stop_queue(spooled);
             return false;
