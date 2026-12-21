@@ -148,6 +148,11 @@ func (r *reader) stream(ctx context.Context, l *live) (err error) {
 			if len(frames) == 0 {
 				r.idle = telem.Now()
 			}
+			// A writer streams a frame before it stores it, so a frame that streamed
+			// before the live stream opened can reach storage after every catch-up.
+			if err := r.catchUp(ctx, l); err != nil {
+				return err
+			}
 			if err := r.checkpoint(ctx, false); err != nil {
 				return err
 			}
