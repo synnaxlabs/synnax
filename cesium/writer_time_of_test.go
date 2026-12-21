@@ -44,7 +44,6 @@ var _ = Describe("Writers timed by a source", func() {
 	openDB := func(ctx context.Context, root xfs.FS, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = mustOpenDBOnFS(ctx, root, append([]cesium.Option{
-			cesium.WithPointerLog(),
 			cesium.WithClockKeys(lease.take),
 			cesium.WithErrorHandler(func(err error) { reports <- err }),
 		}, opts...)...)

@@ -128,7 +128,6 @@ var _ = Describe("Picked clocks", func() {
 	start := func(ctx SpecContext, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = DeferCloseContext(openDBOnFS(ctx, fs, append([]cesium.Option{
-			cesium.WithPointerLog(),
 			cesium.WithClockKeys(lease.take),
 		}, opts...)...))
 		db.SetRecordedClocks([]cesium.ChannelKey{idx, other})
@@ -806,7 +805,7 @@ var _ = Describe("Picked clocks", func() {
 	It("Should fail an open that needs a new clock on a DB with no clock keys", func(
 		ctx SpecContext,
 	) {
-		bare := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		bare := mustOpenDBOnFS(ctx, xfs.NewMem())
 		index, data := GenerateChannelKey(), GenerateChannelKey()
 		bare.SetRecordedClocks([]cesium.ChannelKey{index})
 		Expect(bare.OpenWriter(ctx, cesium.WriterConfig{
@@ -822,7 +821,6 @@ var _ = Describe("Picked clocks", func() {
 		bare := mustOpenDBOnFS(
 			ctx,
 			xfs.NewMem(),
-			cesium.WithPointerLog(),
 			cesium.WithClockKeys(fresh.take),
 		)
 		index, data := GenerateChannelKey(), GenerateChannelKey()

@@ -1109,7 +1109,6 @@ var _ = Describe("Writer", func() {
 					ctx,
 					"cesium",
 					cesium.WithFS(image),
-					cesium.WithPointerLog(),
 					cesium.WithIdentity(host.Storage.TS.Identity().DB),
 				))
 				stop := StartRun(db.Run)

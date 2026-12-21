@@ -47,7 +47,6 @@ var _ = Describe("Recovery", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		)
@@ -307,7 +306,6 @@ var _ = Describe("Recovery", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 		))
 		stop := StartRun(db.Run)
@@ -336,7 +334,6 @@ var _ = Describe("Recovery", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 		))
 		StartRun(db.Run)()
@@ -357,7 +354,6 @@ var _ = Describe("Recovery", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(size),
 		)).Error().To(MatchError(validate.ErrValidation))
 		Expect(fs.List("")).To(BeEmpty())
@@ -373,7 +369,6 @@ var _ = Describe("Recovery", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithFileSizeCap(1<<30+1),
 		)).Error().To(MatchError(validate.ErrValidation))
@@ -382,7 +377,6 @@ var _ = Describe("Recovery", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithFileSizeCap(1<<30),
 		))
@@ -523,7 +517,6 @@ var _ = Describe("Recovery", func() {
 				"",
 				func(cesium.Report) bool { return true },
 				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 			))
@@ -558,7 +551,6 @@ var _ = Describe("Recovery", func() {
 				ctx,
 				"",
 				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithPointerLog(),
 				cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 				cesium.WithLogFileSize(logSize),
 				cesium.WithFileSizeCap(16*telem.Byte),

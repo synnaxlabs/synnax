@@ -144,7 +144,6 @@ func openConverted(
 	opts ...cesium.Option,
 ) (db *cesium.DB, closeDB func()) {
 	GinkgoHelper()
-	opts = append([]cesium.Option{cesium.WithPointerLog()}, opts...)
 	db = openDBOnFS(ctx, fs, opts...)
 	stop := StartRun(db.Run)
 	closeOnce := sync.OnceValue(func() error {
@@ -666,7 +665,6 @@ var _ = Describe("Conversion on the pointer log", func() {
 					"",
 					cesium.WithFS(fs),
 					heldIdentity(fs),
-					cesium.WithPointerLog(),
 				),
 			).
 				Error().

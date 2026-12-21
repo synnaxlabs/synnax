@@ -952,7 +952,6 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 		db := DeferCloseContext(openDBOnFS(
 			ctx,
 			disk,
-			cesium.WithPointerLog(),
 			cesium.WithInstrumentation(ins),
 		))
 		changes := observeHistory(db)

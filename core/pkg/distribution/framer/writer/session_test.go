@@ -257,7 +257,6 @@ var _ = Describe("Session", func() {
 				ctx,
 				"db",
 				cesium.WithFS(tsFS),
-				cesium.WithPointerLog(),
 			))}
 			StartRun(db.Run)
 			Expect(db.CreateChannel(
@@ -291,7 +290,6 @@ var _ = Describe("Session", func() {
 				ctx,
 				"db",
 				cesium.WithFS(image),
-				cesium.WithPointerLog(),
 				cesium.WithIdentity(db.Identity().DB),
 			))
 			stop := StartRun(probe.Run)

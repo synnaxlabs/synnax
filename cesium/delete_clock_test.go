@@ -43,7 +43,6 @@ var _ = Describe("The end of a clock with no channel", func() {
 	start := func(ctx SpecContext, extra ...cesium.Option) {
 		GinkgoHelper()
 		db = DeferCloseContext(openDBOnFS(ctx, fs, append([]cesium.Option{
-			cesium.WithPointerLog(),
 			cesium.WithClockKeys(lease.take),
 		}, append(opts, extra...)...)...))
 		db.SetRecordedClocks([]cesium.ChannelKey{idx})
@@ -726,7 +725,7 @@ var _ = Describe("The end of a clock with no channel", func() {
 var _ = Describe("Clocks", func() {
 	var db *cesium.DB
 	BeforeEach(func(ctx SpecContext) {
-		db = openDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		db = openDBOnFS(ctx, xfs.NewMem())
 	})
 	It("Should return no index channel, with or without a time range",
 		func(ctx SpecContext) {

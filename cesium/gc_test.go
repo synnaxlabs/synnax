@@ -56,7 +56,6 @@ var _ = Describe("GCConfig", func() {
 			ctx,
 			"",
 			cesium.WithFS(xfs.NewMem()),
-			cesium.WithPointerLog(),
 			cesium.WithGCConfig(cesium.GCConfig{Rate: -1}),
 		)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),

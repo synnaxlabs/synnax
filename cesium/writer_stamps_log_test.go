@@ -60,7 +60,6 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 				opts,
 				cesium.WithFS(syncFaultFS{FS: fs, faults: &faults}),
 				heldIdentity(fs),
-				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithErrorHandler(func(err error) { reports <- err }),
 			)...,
@@ -2567,7 +2566,6 @@ var _ = Describe("A switch to the clock while skip holds a channel of data", fun
 				db = mustOpenDBOnFS(
 					ctx,
 					openFS(),
-					cesium.WithPointerLog(),
 					cesium.WithErrorHandler(func(err error) { reports <- err }),
 				)
 				idx = GenerateChannelKey()
@@ -2916,7 +2914,6 @@ var _ = Describe("A Sync of a writer of data against an idle clock", func() {
 		db = mustOpenDBOnFS(
 			ctx,
 			xfs.NewMem(),
-			cesium.WithPointerLog(),
 			cesium.WithLogDeleteReserve(64<<10),
 		)
 		idx = GenerateChannelKey()

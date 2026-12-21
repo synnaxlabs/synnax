@@ -205,9 +205,6 @@ func WithExecutor(exec func(f func())) Option {
 	return func(o *options) { o.executor = exec }
 }
 
-// WithPointerLog does nothing. The DB always opens on the pointer log layout.
-func WithPointerLog() Option { return func(*options) {} }
-
 // WithIdentity sets the database identity that the caller holds, which
 // WithIdentityStore or DB.Identity gave it at an earlier Open, or 0 when it holds none.
 // On the pointer log, Open refuses with ErrIdentity a root whose newest head names

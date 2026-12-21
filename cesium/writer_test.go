@@ -1136,7 +1136,6 @@ var _ = Describe("Writer Behavior", func() {
 									cesium.WithErrorHandler(
 										func(err error) { reports <- err },
 									),
-									cesium.WithPointerLog(),
 								}
 								dir := "advanced-pointer-log"
 								adb := mustOpenDBOnFS(

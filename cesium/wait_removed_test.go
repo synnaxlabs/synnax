@@ -38,7 +38,6 @@ var _ = Describe("WaitRemoved", func() {
 		db = DeferCloseContext(openDBOnFS(
 			ctx,
 			fs,
-			cesium.WithPointerLog(),
 			cesium.WithErrorHandler(func(err error) { errs <- err }),
 		))
 		stop = StartRun(db.Run)
