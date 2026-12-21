@@ -257,9 +257,11 @@ The toolbar has buttons to [create a channel](/reference/channels/create) and to
 
 ### Can I change the data type of a channel?
 
-For a stored channel, create a new channel with the data type you need. The old channel
-keeps its data. For a calculated channel, Synnax sets the type from the expression and
-operations. An edit can change that type.
+Yes, for a data channel or a virtual channel. In the Console, right-click the channel
+and select **Edit channel**. Samples that are already stored keep their data type, and a
+running task writes the new type after its next deploy. The data type of an index
+channel never changes. For a calculated channel, Synnax sets the type from the
+expression and operations. An edit of the calculation can change that type.
 
 ### What happens when I rename a channel?
 

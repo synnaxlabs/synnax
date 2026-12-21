@@ -10,11 +10,9 @@
  */
 
 .console-channel__edit-modal {
-    width: 110rem;
-}
+    /* The data type field takes height, so the text area scrolls sooner in a short
+       window, and an error under it stays in view. */
+    --pluto-description-window-cap: 30vh;
 
-/* The data type field takes height, so the text area scrolls sooner in a short window,
-   and an error under it stays in view. */
-.console-channel__edit-modal .console-channel__description textarea {
-    max-height: min(40rem, 30vh);
+    width: 110rem;
 }

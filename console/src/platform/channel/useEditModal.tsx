@@ -9,7 +9,7 @@
 
 import "@/platform/channel/EditModal.css";
 
-import { channel, DataType, status } from "@synnaxlabs/client";
+import { channel, status } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -35,6 +35,13 @@ const dataTypeLock = (payload: channel.Payload): string | null => {
   if (channel.isCalculationReadable(payload))
     return "The calculation sets the data type.";
   return null;
+};
+
+/** @returns what the user must know about a change of the data type of the channel. */
+const retypeNote = ({ dataType, virtual }: channel.Payload): string => {
+  const running = "A running task writes the new type after its next deploy.";
+  if (virtual) return running;
+  return `Stored samples stay ${Telem.resolveDataTypeName(dataType)}. ${running}`;
 };
 
 const Edit = ({ payload, close }: Modals.ContentProps<EditModalParams, void>) => {
@@ -69,19 +76,13 @@ const Edit = ({ payload, close }: Modals.ContentProps<EditModalParams, void>) =>
       dataType: retyped ? dataType : undefined,
     });
   };
-  const stored = Telem.resolveDataTypeName(new DataType(initialDataType));
   return (
     <Modal.Frame className={CSS.BE("channel", "edit-modal")}>
       <Modal.Header icon={<Icon.Channel />}>{`${name}.Edit`}</Modal.Header>
       <Modal.Body>
         <Input.Item
           label="Data type"
-          helpText={
-            lock ??
-            (retyped
-              ? `Stored samples stay ${stored}. A running task writes the new type after its next deploy.`
-              : undefined)
-          }
+          helpText={lock ?? (retyped ? retypeNote(payload) : undefined)}
           padHelpText
         >
           <Telem.SelectDataType

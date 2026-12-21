@@ -14,7 +14,10 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Channel } from "@/platform/channel";
-import { createTestCalculatedChannel } from "@/platform/channel/testutil";
+import {
+  createTestCalculatedChannel,
+  createTestIndexedPair,
+} from "@/platform/channel/testutil";
 import {
   findButton,
   pressEscape,
@@ -175,12 +178,27 @@ describe("useEditModal", () => {
     const trigger = (name: string) =>
       screen.getByRole("button", { name: `Data type ${name}` });
 
+    it("should say that a stored channel keeps the type of its samples", async () => {
+      const { data } = await createTestIndexedPair(client);
+      await openModal(data);
+      fireEvent.click(trigger("float64"));
+      fireEvent.click(await screen.findByText("float32"));
+      expect(
+        await screen.findByText(
+          "Stored samples stay float64. A running task writes the new type after its next deploy.",
+        ),
+      ).toBeTruthy();
+    });
+
     it("should save a new data type and leave the description", async () => {
       const ch = await createChannel("Kept");
       await openModal(ch);
       fireEvent.click(trigger("float32"));
       fireEvent.click(await screen.findByText("float64"));
-      await screen.findByText(/Stored samples stay float32/);
+      // A virtual channel stores no samples, so the note names none.
+      await screen.findByText(
+        "A running task writes the new type after its next deploy.",
+      );
       await act(async () => {
         fireEvent.click(findButton("Save"));
       });
