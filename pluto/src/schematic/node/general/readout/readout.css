@@ -15,6 +15,9 @@
     padding: 0;
     flex-grow: 0;
 
+    /* A 1.5rem track under a 1px line. */
+    --pluto-readout-strip-height: calc(1.5rem + 1px);
+
     /* The content and its units. */
     & .pluto-readout__reading {
         display: flex;
@@ -33,10 +36,9 @@
         border-bottom-right-radius: 0;
     }
 
-    /* A 1.5rem track under a 1px line. */
     & .pluto-readout__strip {
         flex: none;
-        height: calc(1.5rem + 1px);
+        height: var(--pluto-readout-strip-height);
         border-top: 1px solid var(--pluto-gray-l6);
         border-radius: 0 0 calc(var(--pluto-border-radius) - 1px)
             calc(var(--pluto-border-radius) - 1px);

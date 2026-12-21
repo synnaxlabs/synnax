@@ -28,14 +28,12 @@ import { size } from "@/schematic/node/common/size";
 
 const FILL = CSS.variable("readout-fill");
 const STATE = CSS.variable("readout-state");
+const STRIP_HEIGHT = CSS.variable("readout-strip-height");
 
 const heightOf = (level: text.Level): number => Component.HEIGHTS[size.BY_LEVEL[level]];
 
 /** The width of the border of a readout. */
 const BORDER = 1;
-
-/** The height that a strip and the line above it add to a readout. */
-const STRIP_HEIGHT = "1.5rem + 1px";
 
 /** The width inside the border of a readout whose content sets none. */
 export const DEFAULT_WIDTH = 70;
@@ -132,7 +130,7 @@ export const Box = ({
       )}
       style={{
         [Primitive.SYMBOL_COLOR]: symbolColor,
-        height: strip == null ? height : `calc(${height}px + ${STRIP_HEIGHT})`,
+        height: strip == null ? height : `calc(${height}px + var(${STRIP_HEIGHT}))`,
         ...style,
       }}
       {...rest}
