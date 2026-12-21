@@ -569,7 +569,11 @@ func (p *pacer) next(
 	span telem.TimeSpan,
 	send func(framer.Frame) error,
 ) (bool, error) {
-	if !p.positioned || p.cursor >= p.bounds.End {
+	if !p.positioned {
+		return false, nil
+	}
+	if p.cursor >= p.bounds.End {
+		p.prevStart = p.bounds.End
 		return false, nil
 	}
 	if !p.onSample && span != AutoSpan {
@@ -582,7 +586,7 @@ func (p *pacer) next(
 		}
 		p.cursor = first.Start
 	}
-	p.onSample = true
+	p.onSample, p.prevStart = true, p.cursor
 	if !p.pass.open {
 		if err := p.openPass(ctx, p.cursor, p.bounds.End); err != nil {
 			return false, err
