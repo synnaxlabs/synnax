@@ -73,6 +73,7 @@ cc_test(
         "check_fixture_test.cpp",
         "decode_fixture_test.cpp",
         "encode_fixture_test.cpp",
+        "fallback_test.cpp",
         "json_test.cpp",
         "round_check_test.cpp",
         "text_test.cpp",
