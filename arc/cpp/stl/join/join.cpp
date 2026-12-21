@@ -413,13 +413,15 @@ void Join::next_stamp(Output &out) {
     const auto stamp = p.stamps[p.first];
     this->pass(stamp);
     p.hold(p.first);
-    if (p.loaded && stamp <= p.loaded_to) {
-    } else if (!this->all_valid(stamp)) {
-        out.dropped++;
-        this->add_stale(stamp, out);
-        this->joined = false;
-    } else
-        this->emit(p.first, out);
+    if (!p.loaded || stamp > p.loaded_to) {
+        if (this->all_valid(stamp))
+            this->emit(p.first, out);
+        else {
+            out.dropped++;
+            this->add_stale(stamp, out);
+            this->joined = false;
+        }
+    }
     p.first++;
 }
 
