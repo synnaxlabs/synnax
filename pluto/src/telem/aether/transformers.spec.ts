@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color, notation, TimeStamp } from "@synnaxlabs/x";
+import { color, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 
 import { telem } from "@/telem/aether";
@@ -188,8 +188,8 @@ describe("BandColor", () => {
 
   const create = (
     props: telem.BandColorProps,
-    value: number | string,
-  ): [telem.BandColor, telemTest.TestSource<number | string>] => {
+    value: number | bigint,
+  ): [telem.BandColor, telemTest.TestSource<number | bigint>] => {
     const t = new telem.BandColor(props);
     const source = new telemTest.TestSource(value);
     t.setSources({ source });
@@ -216,31 +216,18 @@ describe("BandColor", () => {
       expect(create({ bands: BANDS }, 10)[0].value().data).toEqual(color.TRANSPARENT);
     });
 
-    it("should paint the background for a value that is not a number", () => {
-      const bands = [{ key: "c", threshold: 0, color: red }];
-      expect(create({ bands, background: green }, "abc")[0].value().data).toEqual(
-        green,
-      );
-    });
-
-    // The display stringifier renders a missing sample as an empty string.
+    // A channel with no sample reads as NaN.
     it("should paint the background for a missing value", () => {
       const bands = [{ key: "d", threshold: 0, color: red }];
-      expect(create({ bands, background: green }, "")[0].value().data).toEqual(green);
+      expect(create({ bands, background: green }, NaN)[0].value().data).toEqual(green);
     });
 
-    it("should read a stringified value", () => {
-      expect(create({ bands: BANDS }, "1.2e2")[0].value().data).toEqual(red);
+    it("should paint the color of the band owning a bigint", () => {
+      expect(create({ bands: BANDS }, 120n)[0].value().data).toEqual(red);
     });
 
-    it.each([
-      [120, "scientific", red],
-      [120, "engineering", red],
-      [75, "scientific", yellow],
-      [Infinity, "standard", red],
-    ] as const)("should read %d in %s notation", (value, n, expected) => {
-      const shown = notation.stringifyNumber(value, 2, n);
-      expect(create({ bands: BANDS }, shown)[0].value().data).toEqual(expected);
+    it("should paint the color of the highest band for infinity", () => {
+      expect(create({ bands: BANDS }, Infinity)[0].value().data).toEqual(red);
     });
 
     it("should paint the background with no bands", () => {

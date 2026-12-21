@@ -235,7 +235,7 @@ export type BandColorProps = z.input<typeof bandColorProps>;
  * Listeners hear only changes of color.
  */
 export class BandColor extends MultiSourceTransformer<
-  numeric.Value | string,
+  numeric.Value,
   color.Color,
   typeof bandColorProps
 > {
@@ -253,8 +253,8 @@ export class BandColor extends MultiSourceTransformer<
   protected transform({
     source,
     phase = 0,
-  }: Record<string, numeric.Value | string>): color.Color {
-    const value = source === "" ? NaN : notation.parseNumber(String(source));
+  }: Record<string, numeric.Value>): color.Color {
+    const value = Number(source);
     const background = this.props.background ?? color.TRANSPARENT;
     const i = this.bands.findLastIndex(({ threshold }) => threshold <= value);
     if (i === -1) return background;
