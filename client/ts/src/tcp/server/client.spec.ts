@@ -212,7 +212,7 @@ describe("TCP server", async () => {
           s.key,
           tcp.server.set({ path: ["key"], value: uuid.create() }),
         ),
-      ).rejects.toThrow();
+      ).rejects.toThrow(`no editable field at "key"`);
       expect((await client.tcp.servers.retrieve({ key: s.key })).key).toBe(s.key);
     });
 
@@ -264,7 +264,7 @@ describe("TCP server", async () => {
             value: { "a#m": { channels: { "/y": "x" } } },
           }),
         ),
-      ).rejects.toThrow();
+      ).rejects.toThrow("at a#m.channels");
       expect(expectLive(client.tcp.servers.watch(s.key).getCached()).reads).toEqual({});
     });
 
