@@ -53,9 +53,6 @@ const valueState = staleness.stateZ.extend({
   width: z.number().optional(),
   notation: notation.notationZ.default("standard"),
   location: location.xy.default({ x: "left", y: "center" }),
-  useWidthForBackground: z.boolean().default(false),
-  valueBackgroundShift: xy.xyZ.default(xy.ZERO),
-  valueBackgroundOverScan: xy.xyZ.default(xy.ZERO),
   // clip restricts canvas drawing to the configured box. Use when the
   // host can't grow to fit the natural text width (e.g. a table cell);
   // overflow gets truncated at the cell edge instead of bleeding past.
@@ -357,20 +354,12 @@ export class Value
     else if (location.x === "center") offset.x = box.width(b) / 2 - dims.width / 2;
     if (location.y === "center") offset.y = box.height(b) / 2 + dims.height / 2;
     let background: Layout["background"] = null;
-    if (this.state.backgroundTelem.type != NOOP_COLOR_SOURCE_TYPE) {
-      const { valueBackgroundShift: shift, valueBackgroundOverScan: overScan } =
-        this.state;
-      const bgWidth = this.state.useWidthForBackground ? width : box.width(b);
+    if (this.state.backgroundTelem.type != NOOP_COLOR_SOURCE_TYPE)
       background = {
-        region: box.construct(
-          xy.translate(topLeft, shift),
-          bgWidth + overScan.x,
-          box.height(b) + overScan.y,
-        ),
+        region: b,
         color: backgroundTelem.value().data,
         radius: this.state.borderRadius,
       };
-    }
     const position = xy.translate(topLeft, offset);
     const clip = this.state.clip
       ? { region: b, radius: this.state.borderRadius }

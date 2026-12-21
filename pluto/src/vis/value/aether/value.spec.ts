@@ -110,7 +110,6 @@ describe("value/aether/Value", () => {
       expect(parsed.level).toBe("p");
       expect(parsed.location).toEqual({ x: "left", y: "center" });
       expect(parsed.clip).toBe(false);
-      expect(parsed.useWidthForBackground).toBe(false);
     });
 
     it("should accept explicit overrides", () => {
@@ -739,33 +738,6 @@ describe("value/aether/Value", () => {
       expect(h).toBe(box.height(BOX));
     });
 
-    it("should size the background to the component width when useWidthForBackground is set", () => {
-      const { component, recorder, draw } = setup({
-        value: "1",
-        background: color.construct("#00ff00"),
-        state: { useWidthForBackground: true },
-      });
-      draw();
-      recorder.clear();
-      draw();
-      const [, , w] = fillRectArgs(recorder);
-      expect(w).toBe(component.state.width);
-      expect(w).not.toBe(box.width(BOX));
-    });
-
-    it("should shift the background by valueBackgroundShift", () => {
-      const { recorder, draw } = setup({
-        value: "1",
-        background: color.construct("#00ff00"),
-        state: { valueBackgroundShift: { x: 5, y: 3 } },
-      });
-      recorder.clear();
-      draw();
-      const [x, y] = fillRectArgs(recorder);
-      expect(x).toBe(5);
-      expect(y).toBe(3);
-    });
-
     it("should leave the background square by default", () => {
       const { recorder, draw } = setup({
         value: "1",
@@ -788,19 +760,6 @@ describe("value/aether/Value", () => {
       expect(drawCalls(recorder, "scissor").map((c) => c.args)).toEqual([
         [BOX, xy.ZERO, radius],
       ]);
-    });
-
-    it("should expand the background by valueBackgroundOverScan", () => {
-      const { recorder, draw } = setup({
-        value: "1",
-        background: color.construct("#00ff00"),
-        state: { valueBackgroundOverScan: { x: 10, y: 20 } },
-      });
-      recorder.clear();
-      draw();
-      const [, , w, h] = fillRectArgs(recorder);
-      expect(w).toBe(box.width(BOX) + 10);
-      expect(h).toBe(box.height(BOX) + 20);
     });
   });
 
