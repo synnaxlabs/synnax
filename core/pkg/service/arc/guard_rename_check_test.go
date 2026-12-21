@@ -41,26 +41,7 @@ var _ = Describe("Check: a kept bare name after its folder is renamed", func() {
 				Leaseholder: node.KeyFree,
 				Group:       &stand.Key,
 			})
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				w := channelSvc.NewWriter(tx)
-				for i := range chs {
-					if err := w.Create(ctx, &chs[i]); err != nil {
-						return err
-					}
-				}
-				return nil
-			})).To(Succeed())
-			DeferCleanup(func(ctx SpecContext) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					w := channelSvc.NewWriter(tx)
-					for _, k := range channel.KeysFromChannels(chs) {
-						if err := w.Delete(ctx, k, false); err != nil {
-							return err
-						}
-					}
-					return nil
-				})).To(Succeed())
-			})
+			createChannels(ctx, chs)
 			raw := "func f() f32 { return " + name + " }"
 			key := importOlderArc(ctx, "arc", "paths", raw)
 			Expect(storedText(ctx, key)).To(Equal(raw))
