@@ -682,12 +682,15 @@ that apply a tree from the last stable release.
     restored path, is planned as `channel/tree` plans the heals of a move
     (`core/pkg/service/channel/tree/move.go:304`, RFC 0119 §4.12). The plan lists each
     tombstone and each holder that the heal would move, with `retarget` by default or
-    `keep`, and the tombstone goes whatever the picks. Phase 28 hands those picks to the
-    create, whose own heal takes the defaults today
-    (`core/pkg/service/channel/writer.go:521`). As in every heal, a schematic's command
-    fields and a graph-mode Arc's write inputs keep the old key, so the plan lists each
-    holder that keeps one, and it shows a deleted channel until a person picks one. When
-    no tombstone is at the found path, because a rename that no commit holds moved the
+    `keep`, and the tombstone goes whatever the picks. `Service.Heals` plans only for
+    live channels at their own paths (`core/pkg/service/channel/tombstone.go:597`), and
+    the create's own heal takes the defaults (`core/pkg/service/channel/writer.go:521`).
+    So Phase 28 adds a plan of the heals of a channel not yet created, a create option
+    that hands the heal the plan's picks, and a heal from the found path when it differs
+    from the restored one. As in every heal, a schematic's command fields and a
+    graph-mode Arc's write inputs keep the old key, so the plan lists each holder that
+    keeps one, and it shows a deleted channel until a person picks one. When no
+    tombstone is at the found path, because a rename that no commit holds moved the
     channel or a later live channel took the path and its links, the restore heals
     nothing from that path, and the plan says so. The delete already dropped the
     recorded data (`core/pkg/service/channel/writer.go:1183`), so the old key would
