@@ -677,9 +677,10 @@ NodeConfig union on variant extends v13.NodeConfig {
         units        string = "" {
             @doc value "is the unit suffix displayed after a number."
         }
-        inline_size  uint16 = 70 {
+        inline_size  uint16?          {
             @doc value    """
-                is the width of the content in pixels, not counting the border.
+                is the width inside the border in pixels, units included. Absent takes
+                the width from the content and its format.
             """
             @validate min 1
         }

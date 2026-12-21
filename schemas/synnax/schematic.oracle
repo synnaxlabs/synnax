@@ -759,8 +759,11 @@ NodeConfig union on variant {
         units        string = "" {
             @doc value "is the unit suffix displayed after a number."
         }
-        inline_size  uint16 = 70 {
-            @doc value "is the width of the content in pixels, not counting the border."
+        inline_size  uint16?          {
+            @doc value """
+                is the width inside the border in pixels, units included. Absent takes
+                the width from the content and its format.
+            """
         }
         level        text.Level = text.LevelH4 {
             @doc value "is the typography level of the displayed content."
