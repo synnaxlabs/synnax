@@ -252,7 +252,7 @@ const RequestRow = ({
               showLabel={false}
               value={message?.payload}
               onChange={handleType}
-              placeholder={identifier === "can" ? "ID#bytes" : "None"}
+              placeholder="None"
               optional
               preview={isPreview}
               format={(p) => formatTyped(p, identifier) ?? ""}

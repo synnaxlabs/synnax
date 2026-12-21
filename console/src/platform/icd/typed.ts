@@ -36,8 +36,8 @@ const MAX_CLASSIC_LENGTH = 8;
 const MAX_FD_LENGTH = 64;
 
 /**
- * @returns the bytes of the fields of p, or null when a field is not one unsigned byte
- * after the last, with a default.
+ * @returns the bytes of fields, or null when a field is not one unsigned byte after the
+ * last, with a default.
  */
 const fixedBytes = (fields: icd.BinaryField[]): Uint8Array | null => {
   if (fields.length === 0) return null;
@@ -290,7 +290,8 @@ export const parseTyped = (
 /**
  * @returns typed, with the key and name of each field of held that it keeps: the field
  * at the same position of a binary payload, or at the same pointer of a JSON payload. A
- * text payload keeps each property of held but its prefix.
+ * binary payload takes the identifier of typed, such as the CAN ID of a typed CAN
+ * frame. A text payload keeps each property of held but its prefix.
  */
 export const mergeTyped = (held: icd.Payload, typed: icd.Payload): icd.Payload => {
   if (held.format === "text" && typed.format === "text")

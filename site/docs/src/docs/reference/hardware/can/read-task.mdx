@@ -242,7 +242,8 @@ default, give the field a value under the request.
 
 The Console puts the fields of a message on one index channel, and a reply holds only
 one of the values. So in the Console, make one task for each value of a device that
-answers this way. In Python and TypeScript, one task can read them all.
+answers this way. The tasks do not take turns, so a device can miss a request that comes
+while it answers another. In Python and TypeScript, one task can read them all.
 
   </Fragment>
   <Fragment slot="python">
@@ -281,9 +282,9 @@ reply = sy.icd.Message(
 )
 
 
-def query(name: str, value: int) -> sy.icd.Message:
-    """Returns the OBD-II request for the current value of parameter value."""
-    data = [0x02, 0x01, value, 0, 0, 0, 0, 0]
+def query(name: str, pid: int) -> sy.icd.Message:
+    """Returns the OBD-II request for the current value of the parameter pid."""
+    data = [0x02, 0x01, pid, 0, 0, 0, 0, 0]
     return sy.icd.Message(
         name=name,
         payload=sy.icd.BinaryPayload(
@@ -354,13 +355,13 @@ const bus = await client.can.buses.retrieve({ name: "Vehicle" });
 const parameter = uuid.create();
 const value = { kind: "unsigned" as const, startBit: 24, multiplexor: parameter };
 const reply = uuid.create();
-const query = (name: string, id: number) => ({
+const query = (name: string, pid: number) => ({
   name,
   replies: [reply],
   payload: {
     format: "binary" as const,
     identifier: { type: "can" as const, id: 0x7df },
-    fields: [0x02, 0x01, id, 0, 0, 0, 0, 0].map((b, i) => ({
+    fields: [0x02, 0x01, pid, 0, 0, 0, 0, 0].map((b, i) => ({
       name: `byte ${i + 1}`,
       kind: "unsigned" as const,
       startBit: 8 * i,
@@ -441,8 +442,8 @@ await task.start();
 </Client.Tabs>
 
 A request must fit in one frame. Its message has a CAN identifier with the **Frame**
-transport and no mask, and holds at most 8 bytes, or 64 bytes as a CAN FD frame on a bus
-with CAN FD. A listen-only bus sends no requests.
+transport, and holds at most 8 bytes, or 64 bytes as a CAN FD frame on a bus with CAN
+FD. A listen-only bus sends no requests.
 
 The replies and the reply time belong to the message in the ICD, so a change applies to
 each task that sends the message. Set the **Reply time** of a message in the

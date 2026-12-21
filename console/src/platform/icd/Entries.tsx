@@ -470,12 +470,12 @@ const EntryPlans = ({ prefix, stored, children }: EntryPlansProps): ReactElement
 };
 
 /**
- * The entries of a task that reads ICD messages from a port or a socket, at
- * `config.entries` of its form. Each entry reads messages of one ICD. It can send
- * the device a start request each time the connection opens, and requests at their
- * rates. A new entry with no ICD to join reads
- * a new ICD named after the device. The channels that deploying creates start with the
- * name of the device and the position of the entry, such as `port_2_pressure`.
+ * The entries of a task that reads ICD messages from a port, a socket, or a CAN bus, at
+ * `config.entries` of its form. Each entry reads messages of one ICD. It can send the
+ * device a start request each time the connection opens, and requests at their rates.
+ * A new entry with no ICD to join reads a new ICD named after the device. The channels
+ * that deploying creates start with the name of the device and the position of the
+ * entry, such as `port_2_pressure`.
  */
 export const Entries = ({ device }: EntriesProps): ReactElement => {
   const entries = PForm.useFieldValue(ENTRIES);
