@@ -1201,7 +1201,7 @@ class TestChannelUses:
                     schematic.Node(
                         key="value",
                         position=spatial.XY(x=0, y=0),
-                        config=schematic.ValueNodeConfig(channel=ch.key),
+                        config=schematic.ReadoutNodeConfig(channel=ch.key),
                     )
                 ],
             )
@@ -1243,7 +1243,7 @@ class TestChannelUses:
                     schematic.Node(
                         key="value",
                         position=spatial.XY(x=0, y=0),
-                        config=schematic.ValueNodeConfig(channel=used.key),
+                        config=schematic.ReadoutNodeConfig(channel=used.key),
                     )
                 ],
             )

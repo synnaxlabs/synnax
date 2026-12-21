@@ -33,8 +33,8 @@ import (
 // Otherwise only the keys move that from claims and that to writes: those of keys, or
 // all of them with no keys. from keeps the rest, and its stretch. Handoff first syncs
 // from on clock, and waits for the stamps of its commits as Sync does. The samples of a
-// moved key that clock has not stamped are dropped, and go to the error handler of the
-// DB in one error that wraps index.ErrDiscontinuous. With no such key, Handoff moves
+// moved key that clock has not stamped are dropped, and the Close of from returns an
+// error that wraps ErrSamplesDropped with their count. With no such key, Handoff moves
 // nothing and returns nil.
 //
 // to claims each moved key from its start, from the end of the last commit of the key

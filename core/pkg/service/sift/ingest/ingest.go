@@ -381,7 +381,7 @@ func (e *Engine) Stream(
 	err := e.follow(ctx, p, l)
 	wg.Wait()
 	err = errors.Combine(errors.Skip(err, errStopped), closeErr)
-	p.merge(l.take())
+	p.merge(l.take().unsent(p.confirmed, p.confirmedValues))
 	// An attempt that failed, or a stop between attempts, leaves marks unreported.
 	return errors.Combine(err, e.report(ctx, p))
 }
@@ -580,6 +580,7 @@ func (e *Engine) attempt(
 	defer wg.Wait()
 	err = r.run(readCtx, read)
 	wg.Wait()
+	p.holds = r.holds
 	p.merge(r.marks)
 	p.merge(r.fresh)
 	for b := range batches {
@@ -663,6 +664,8 @@ type progress struct {
 	// confirmed.
 	confirmedValues map[channel.Key]telem.TimeStamp
 	unindexed       marks
+	// holds holds the holds of the last reader, so that the next attempt keeps them.
+	holds map[channel.Key]telem.Alignment
 	// reported is the Through of the last checkpoint.
 	reported telem.TimeStamp
 	// unreported is set once a channel is marked, until OnCheckpoint reports it.
@@ -678,6 +681,7 @@ func (e *Engine) newProgress(confirmed Positions, behind ChannelPositions) *prog
 		confirmed:       confirmed,
 		confirmedValues: make(map[channel.Key]telem.TimeStamp),
 		unindexed:       make(marks),
+		holds:           make(map[channel.Key]telem.Alignment),
 	}
 	for _, f := range e.flows {
 		index := f.index.Key()
@@ -736,7 +740,8 @@ func (e *Engine) report(ctx context.Context, p *progress) error {
 	return nil
 }
 
-// marks holds, for each index, the data channels that arrived live without it.
+// marks holds, for each index, the data channels whose live values only storage can
+// send.
 type marks map[channel.Key]set.Set[channel.Key]
 
 // mark marks ch for index, and reports whether it was not marked.
@@ -751,19 +756,95 @@ func (m marks) mark(index, ch channel.Key) bool {
 	return true
 }
 
-// markUnindexed marks the channels of each flow that fr holds without the index of the
-// flow. Their timestamps are only in storage.
-func (m marks) markUnindexed(flows []flow, fr keyed) {
+// arrivals holds, for each index, the stamps of the values of each data channel that
+// live frames carried.
+type arrivals map[channel.Key]map[channel.Key]arrival
+
+// arrival is the stamps of the values of a data channel in live frames.
+type arrival struct {
+	// first and last are the earliest and latest stamps of the values.
+	first, last telem.TimeStamp
+	// end is the alignment after the last value, or zero when every value streamed in
+	// the leading domain, before storage held its stamp.
+	end telem.Alignment
+	// unstamped is set when a frame held a value with no stamp of its index.
+	unstamped bool
+}
+
+// add adds the values of the channels of each flow that fr holds. A value written
+// without its index can arrive with no stamp, or with the stamps that the writer of
+// the index streamed before, which the engine may have sent past.
+func (a arrivals) add(flows []flow, fr keyed) {
 	for _, f := range flows {
-		if len(fr[f.index.Key()]) > 0 {
-			continue
-		}
+		stamps := fr[f.index.Key()]
 		for _, ch := range f.channels {
-			if len(fr[ch.Key()]) > 0 {
-				m.mark(f.index.Key(), ch.Key())
+			for _, s := range fr[ch.Key()] {
+				if s.Len() == 0 {
+					continue
+				}
+				upper := s.AlignmentBounds().Upper
+				first, ok := stampAt(stamps, s.Alignment)
+				last, lastOK := stampAt(stamps, upper-1)
+				var end telem.Alignment
+				if s.Alignment.DomainIndex() < telem.LeadingDomain {
+					end = upper
+				}
+				a.record(f.index.Key(), ch.Key(), arrival{
+					first:     first,
+					last:      last,
+					end:       end,
+					unstamped: !ok || !lastOK,
+				})
 			}
 		}
 	}
+}
+
+// record adds next to the values of ch.
+func (a arrivals) record(index, ch channel.Key, next arrival) {
+	if a[index] == nil {
+		a[index] = make(map[channel.Key]arrival)
+	}
+	if prev, ok := a[index][ch]; ok {
+		next = arrival{
+			first:     min(prev.first, next.first),
+			last:      max(prev.last, next.last),
+			end:       max(prev.end, next.end),
+			unstamped: prev.unstamped || next.unstamped,
+		}
+	}
+	a[index][ch] = next
+}
+
+// unsent returns the channels whose values only storage can send: those with a value
+// with no stamp, and those with a value at or after the time in values after the last
+// value of the channel sent and before the position in sent of its index.
+func (a arrivals) unsent(
+	sent Positions,
+	values map[channel.Key]telem.TimeStamp,
+) marks {
+	m := make(marks)
+	for index, channels := range a {
+		for ch, v := range channels {
+			from := max(v.first, values[ch])
+			if v.unstamped || (from < sent[index] && from <= v.last) {
+				m.mark(index, ch)
+			}
+		}
+	}
+	return m
+}
+
+// stampAt returns the stamp at alignment al in stamps, and false when no series of
+// stamps holds al.
+func stampAt(stamps []telem.Series, al telem.Alignment) (telem.TimeStamp, bool) {
+	for _, s := range stamps {
+		if s.AlignmentBounds().Contains(al) {
+			i := int(al.SampleIndex() - s.Alignment.SampleIndex())
+			return s.ValueAt[telem.TimeStamp](i), true
+		}
+	}
+	return 0, false
 }
 
 // stored reports whether storage holds a value of ch at or after ts.
@@ -785,10 +866,34 @@ func (e *Engine) stored(
 	return found, it.Error()
 }
 
+// storedThrough reports whether the last series of ch in storage reaches the alignment
+// end.
+func (e *Engine) storedThrough(
+	ctx context.Context,
+	ch channel.Key,
+	end telem.Alignment,
+) (found bool, err error) {
+	it, err := e.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
+		Keys:        channel.Keys{ch},
+		UntimedKeys: channel.Keys{ch},
+		Bounds:      telem.TimeRangeMax,
+		ChunkSize:   1,
+	})
+	if err != nil {
+		return false, err
+	}
+	defer func() { err = errors.Combine(err, it.Close()) }()
+	if it.SeekLast() && it.Prev(framer.IteratorAutoSpan) {
+		for _, s := range it.Value().Get(ch).Series {
+			found = found || s.AlignmentBounds().Upper >= end
+		}
+	}
+	return found, it.Error()
+}
+
 // live holds the frames a streamer receives until the engine sends them. It never
 // blocks the streamer. While no attempt forwards frames, and once one falls behind, it
-// drops each frame and keeps the marks of its channels that arrived without their
-// index. run owns the streamer.
+// drops each frame and keeps the arrivals of its channels. run owns the streamer.
 type live struct {
 	engine *Engine
 	// opens carries the requests of ready to run.
@@ -802,7 +907,7 @@ type live struct {
 	behind bool
 	// closed is set once the streamer closes.
 	closed  bool
-	dropped marks
+	dropped arrivals
 }
 
 func newLive(e *Engine) *live {
@@ -810,7 +915,7 @@ func newLive(e *Engine) *live {
 		engine:   e,
 		opens:    make(chan chan opening),
 		stopping: make(chan struct{}),
-		dropped:  make(marks),
+		dropped:  make(arrivals),
 	}
 }
 
@@ -824,13 +929,13 @@ func (l *live) err() error {
 	return errors.New("the live stream closed unexpectedly")
 }
 
-// forward returns the marks of the dropped frames, and a channel that receives each
+// forward returns the arrivals of the dropped frames, and a channel that receives each
 // later frame until drop.
-func (l *live) forward() (<-chan framer.Frame, marks) {
+func (l *live) forward() (<-chan framer.Frame, arrivals) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	dropped := l.dropped
-	l.dropped = make(marks)
+	l.dropped = make(arrivals)
 	frames := make(chan framer.Frame, liveBuffer)
 	l.behind = false
 	if l.closed {
@@ -842,30 +947,30 @@ func (l *live) forward() (<-chan framer.Frame, marks) {
 }
 
 // drop stops sending frames to the channel that forward returned, which may be nil. It
-// returns the marks of the frames left in it and of the dropped frames.
-func (l *live) drop(frames <-chan framer.Frame) marks {
+// returns the arrivals of the frames left in it and of the dropped frames.
+func (l *live) drop(frames <-chan framer.Frame) arrivals {
 	l.mu.Lock()
 	if l.frames != nil {
 		close(l.frames)
 		l.frames = nil
 	}
 	l.mu.Unlock()
-	m := l.take()
+	a := l.take()
 	if frames != nil {
 		for fr := range frames {
-			m.markUnindexed(l.engine.flows, newKeyed(fr))
+			a.add(l.engine.flows, newKeyed(fr))
 		}
 	}
-	return m
+	return a
 }
 
-// take returns the marks of the dropped frames and forgets them.
-func (l *live) take() marks {
+// take returns the arrivals of the dropped frames and forgets them.
+func (l *live) take() arrivals {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	m := l.dropped
-	l.dropped = make(marks)
-	return m
+	a := l.dropped
+	l.dropped = make(arrivals)
+	return a
 }
 
 func (l *live) receive(fr framer.Frame) {
@@ -881,7 +986,7 @@ func (l *live) receive(fr framer.Frame) {
 			l.frames = nil
 		}
 	}
-	l.dropped.markUnindexed(l.engine.flows, newKeyed(fr))
+	l.dropped.add(l.engine.flows, newKeyed(fr))
 }
 
 func (l *live) end() {

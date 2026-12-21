@@ -168,7 +168,11 @@ var _ = Describe("Writer of data that starts on uncommitted stamps", func() {
 		stamp(ctx, clock, 12, 13)
 		mustCommit(ctx, clock)
 		mustCommit(ctx, w)
-		closeAll(ctx, clock, w)
+		closeAll(ctx, clock)
+		Expect(w.Close(ctx)).To(SatisfyAll(
+			MatchError(cesium.ErrSamplesDropped),
+			MatchError(ContainSubstring("count 2")),
+		))
 		series := MustSucceed(db.Read(ctx, telem.NewRangeSeconds(10, 14), d)).Get(d)
 		Expect(series.Series).To(BeEmpty())
 	})

@@ -111,6 +111,40 @@ describe("Frame.time", () => {
     expect(Array.from(first.concat(second).time(3))).toEqual([5n, 6n, 7n]);
   });
 
+  it("should time samples that went ahead with the stamps of a later frame", async () => {
+    // The Core streams samples that go ahead of their clock with no stamps, and owes
+    // the stamps to a later frame that can hold no series of a requested channel.
+    const ahead = await read([3], new Frame([3], [values([1, 2], 0n, 1)]));
+    const owed = await read([3], new Frame([1], [stamps([5n, 6n], 0n, 1)]));
+    const pushed = new Frame();
+    pushed.push(ahead);
+    pushed.push(owed);
+    expect(Array.from(pushed.time(3))).toEqual([5n, 6n]);
+  });
+
+  it("should drop the stamps of a clock that no requested channel uses", async () => {
+    const fr = await read([3], new Frame([2], [stamps([5n, 6n], 0n, 2)]));
+    expect(fr.series).toHaveLength(0);
+    expect(() => fr.time(values([1, 2], 0n, 2))).toThrow(NotFoundError);
+  });
+
+  it("should give each series of a channel on two clocks its own time", async () => {
+    // A read across a change of index holds series of the channel on its old clock.
+    const fr = await read(
+      [3],
+      new Frame(
+        [3, 3, 1, 2],
+        [
+          values([1], 0n, 1),
+          values([2], 1n, 2),
+          stamps([100n], 0n, 1),
+          stamps([500n, 600n], 0n, 2),
+        ],
+      ),
+    );
+    expect(Array.from(fr.time(3))).toEqual([100n, 600n]);
+  });
+
   it("should give a channel the time of its clock, which is not a channel", async () => {
     const fr = await read(
       [3],

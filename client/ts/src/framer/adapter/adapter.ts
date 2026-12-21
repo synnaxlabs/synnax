@@ -47,6 +47,9 @@ export class ReadAdapter {
   keys: Set<channel.Key>;
   codec: Codec;
   private fetched: channel.Payload[] = [];
+  // clocks holds the clock of each requested channel: its index, or its own key for an
+  // index.
+  private clocks = new Set<number>();
 
   private constructor(retrieveChannels: ChannelRetriever) {
     this.retrieveChannels = retrieveChannels;
@@ -84,6 +87,8 @@ export class ReadAdapter {
             }),
           )
         : null;
+    this.clocks = new Set(fetched.map((c) => (c.isIndex ? c.key : c.index)));
+    this.clocks.delete(0);
     if (newKeys.size === this.keys.size && newKeys.isSubsetOf(this.keys)) return false;
     this.fetched = distinct(fetched);
     this.keys = newKeys;
@@ -107,21 +112,22 @@ export class ReadAdapter {
 
   /**
    * Keeps the series of the requested channels, and adds the time series of each clock
-   * that a kept series names. The first lookup picks how every column is keyed. A key,
-   * or the text of a key, keys every column by key. Other text keys each column by the
-   * text that names it, and a key lookup by its channel's path.
+   * of a requested channel, so a frame that holds only time still times the samples of
+   * an earlier frame. The first lookup picks how every column is keyed. A key, or the
+   * text of a key, keys every column by key. Other text keys each column by the text
+   * that names it, and a key lookup by its channel's path.
    */
   adapt(frm: Frame): Frame {
     const out = this.keep(frm);
-    let named: number[] | undefined;
-    for (const s of out.series)
-      if (s.clock !== 0 && !(named ??= []).includes(s.clock)) named.push(s.clock);
-    if (named == null) return out;
-    const clocks = named;
     frm.forEach((k, s) => {
-      if (s.clock === k && clocks.includes(s.clock)) addTime(out, s);
+      if (s.clock === k && this.requestsClock(out, k)) addTime(out, s);
     });
     return out;
+  }
+
+  // A channel read across a change of its index holds series on its old clock too.
+  private requestsClock(out: Frame, clock: number): boolean {
+    return this.clocks.has(clock) || out.series.some((s) => s.clock === clock);
   }
 
   private keep(frm: Frame): Frame {

@@ -55,7 +55,7 @@ var _ = Describe("Files", func() {
 						b := fileBytes(fs, name)
 						Expect(fs.Ops()).To(Equal([]string{
 							"truncate " + name + " " + itoa(len(b)),
-							"write " + name + " 4096 " + itoa(len(b)-4096),
+							"write " + name + " 512 " + itoa(len(b)-512),
 							"sync " + name,
 							`syncdir ""`,
 							"write " + name + " 0 512",

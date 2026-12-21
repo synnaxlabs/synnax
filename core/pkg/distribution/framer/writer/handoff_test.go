@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -811,8 +812,8 @@ var _ = Describe("Writes across a handoff", func() {
 	)
 
 	DescribeTable(
-		"Should drop and report once the data-only write of a writer that takes the "+
-			"data channel while Cesium holds the write of the clock's writer",
+		"Should hold the open of a writer on the data channel until Cesium ends the "+
+			"held write of the clock's writer, then drop and report its data-only write",
 		func(ctx SpecContext, autoCommit bool) {
 			keys := clockKeys()
 			reports := make(chan error, 16)
@@ -862,28 +863,33 @@ var _ = Describe("Writes across a handoff", func() {
 			fs.armed.Store(true)
 			lowWrites := goWrite(low, frameOf(keys, 11, 1))
 			Eventually(ctx, fs.entered).Should(BeClosed())
-			high := MustSucceed(db.svc.Open(ctx, cfg("high", 200, 11*telem.SecondTS,
-				keys[1:], autoCommit)))
-			highWrites := goWrite(
-				high,
-				frame.NewUnary(keys[1], telem.NewSeriesV[int64](2)),
-			)
+			opened := make(chan *writer.Writer, 1)
+			go func() {
+				defer GinkgoRecover()
+				opened <- MustSucceed(db.svc.Open(ctx, cfg("high", 200,
+					11*telem.SecondTS, keys[1:], autoCommit)))
+			}()
+			Consistently(opened, 100*time.Millisecond).ShouldNot(Receive())
 			fs.free()
 			Expect(receive(ctx, lowWrites)).To(Succeed())
-			Expect(receive(ctx, highWrites)).To(Succeed())
+			high := receive(ctx, opened)
+			Expect(high.Write(frame.NewUnary(keys[1], telem.NewSeriesV[int64](2)))).
+				To(BeTrue())
 			if !autoCommit {
 				MustSucceed2(high.Commit())
 			}
-			Expect(high.Close()).To(Succeed())
+			Expect(high.Close()).To(SatisfyAll(
+				MatchError(cesium.ErrSamplesDropped),
+				MatchError(ContainSubstring("count 1")),
+				WithTransform(func(err error) cesium.ChannelKey {
+					chErr, _ := errors.AsType[cesium.ChannelError](err)
+					return chErr.Key
+				}, Equal(cesium.ChannelKey(keys[1]))),
+			))
 			Expect(low.Close()).To(Succeed())
 			Expect(storedValues(ctx, db, keys[1])).To(Equal([]int64{1}))
-			Eventually(ctx, reports).Should(Receive(SatisfyAll(
-				MatchError(cesium.ErrSamplesDropped),
-				MatchError(ContainSubstring(
-					"channel <"+strconv.Itoa(int(keys[1]))+">: count 1:",
-				)),
-			)))
-			Expect(reports).ToNot(Receive())
+			// Close returns the drop, so Cesium reports it to no other place.
+			Expect(reports).To(BeEmpty())
 		},
 		Entry("that commits each write", true),
 		Entry("that commits once", false),

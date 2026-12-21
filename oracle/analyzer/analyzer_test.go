@@ -4023,6 +4023,63 @@ Node union on variant {
 	})
 
 	Describe("Error Handling", func() {
+		DescribeTable("Should reject a name that a declaration body repeats",
+			func(source, msg string) {
+				table, diag := Analyze(source, "test", loader)
+				Expect(diag).To(MatchError(ContainSubstring(msg)))
+				Expect(table).To(BeNil())
+			},
+			Entry("a struct field", `
+				Entry struct {
+					value int32
+					value string
+				}
+			`, `struct Entry declares field "value" twice`),
+			Entry("a struct action", `
+				Entry struct {
+					value int32
+					action Set { value int32 }
+					action Set { other int32 }
+				}
+			`, `struct Entry declares action "Set" twice`),
+			Entry("an action field", `
+				Entry struct {
+					value int32
+					action Set {
+						value int32
+						value string
+					}
+				}
+			`, `struct Entry action Set declares field "value" twice`),
+			Entry("a union action", `
+				Shape union on type {
+					circle { radius float64 }
+					action Grow { by float64 }
+					action Grow { to float64 }
+				}
+			`, `union Shape declares action "Grow" twice`),
+			Entry("an inline variant field", `
+				Shape union on type {
+					circle {
+						radius float64
+						radius int32
+					}
+				}
+			`, `union Shape variant "circle" declares field "radius" twice`),
+			Entry("an integer enum member", `
+				State enum {
+					a = 0
+					a = 1
+				}
+			`, `enum State declares member "a" twice`),
+			Entry("a string enum member", `
+				State enum {
+					a = "x"
+					a = "y"
+				}
+			`, `enum State declares member "a" twice`),
+		)
+
 		It("Should report duplicate struct definitions", func() {
 			source := `
 				Range struct {}

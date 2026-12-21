@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -390,10 +391,14 @@ var _ = Describe("Relayed frames of several clocks", func() {
 			Expect(w.Write(fr)).To(BeTrue())
 			out := relayed(ctx)
 			Expect(out.KeysSlice()).To(Equal([]channel.Key{
-				clockA[1], clockB[0], clockB[1], clockB[2], clockA[1],
+				clockA[1], clockB[0], clockB[1], clockB[2],
+				clockA[0], clockA[1], clockA[0],
 			}))
-			Expect(out.SeriesSlice()[0].Len()).To(Equal(int64(2)))
-			Expect(out.SeriesSlice()[4].Len()).To(Equal(int64(2)))
+			series := out.SeriesSlice()
+			Expect(series[0]).To(MatchSeriesDataV[int64](1, 2))
+			Expect(series[4]).To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11)))
+			Expect(series[5]).To(MatchSeriesDataV[int64](3, 4))
+			Expect(series[6]).To(MatchSeriesData(telem.NewSeriesSecondsTSV(20, 21)))
 		})
 
 		It("Should relay a write without a large clock that another session "+
