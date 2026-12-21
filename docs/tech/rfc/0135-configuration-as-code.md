@@ -678,12 +678,18 @@ that apply a tree from the last stable release.
     the tombstone there onto the new key (RFC 0119 §4.12). A delete at that path
     replaces the tombstone there (`core/pkg/service/channel/tombstone.go:128-135`), and
     the files hold no keys, so the tombstone can be that of a later channel deleted at
-    the same path. So the plan shows this heal as its own entry, with the path and each
-    holder that it moves, and a person can keep any holder or decline the heal, as with
-    any heal entry (RFC 0119 §4.12). As in every heal, a schematic's command fields and
-    a graph-mode Arc's write inputs keep the old key, so the plan lists each holder that
-    keeps one, and it shows a deleted channel until a person picks one. When no
-    tombstone is at the found path, because a rename that no commit holds moved the
+    the same path. So the restore plans its heal as `channel/tree` plans one for a move
+    onto a tombstone's path (`core/pkg/service/channel/tree/move.go:398`, RFC 0119
+    §4.12). The plan lists each holder that the heal would move, with `retarget` by
+    default or `keep`. A person who wants none of the moves keeps every holder, and the
+    tombstone goes whatever the picks, as in every heal. A create heals its own path
+    with the defaults (`core/pkg/service/channel/writer.go:521`), so Phase 28 adds a
+    create option that hands that heal the plan's picks, and a heal from the found path
+    when it differs from the restored one. This covers the common case, where no rename
+    happened and the two paths are the same. As in every heal, a schematic's command
+    fields and a graph-mode Arc's write inputs keep the old key, so the plan lists each
+    holder that keeps one, and it shows a deleted channel until a person picks one. When
+    no tombstone is at the found path, because a rename that no commit holds moved the
     channel or a later live channel took the path and its links, the restore heals
     nothing, and the plan says so. The delete already dropped the recorded data
     (`core/pkg/service/channel/writer.go:1183`), so the old key would bring none back. A
