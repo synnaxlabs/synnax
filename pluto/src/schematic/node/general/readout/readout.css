@@ -76,8 +76,4 @@
         padding: 0 1rem;
         text-align: center;
     }
-
-    &.pluto--colored .pluto-readout__units {
-        border-left-color: var(--pluto-symbol-display);
-    }
 }
