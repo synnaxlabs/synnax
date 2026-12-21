@@ -330,10 +330,9 @@ export class WriteAdapter {
     this.byKey = new Map(results.map((c) => [c.key, c]));
     this.keys = newKeys;
     await this.applyDataTypes();
-    // The codec takes one update per change of keys, as the Core does.
     this.codec.update(
       this.keys,
-      this.keys.map((k) => (this.byKey.get(k) as channel.Payload).dataType),
+      results.map((c) => this.named.get(c.key) ?? c.dataType),
     );
     return true;
   }
