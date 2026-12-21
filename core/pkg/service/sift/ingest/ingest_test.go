@@ -478,6 +478,36 @@ var _ = Describe("Engine", func() {
 				Expect(rec.retryErrors()).To(BeEmpty())
 			},
 		)
+
+		It("Should end an upload with no retry on a sample that converts with loss",
+			func(ctx SpecContext) {
+				idx := createIndex(ctx)
+				ch := createData(ctx, idx, telem.Int32T)
+				writeAs(ctx, idx, ch, 1, telem.NewSeriesV[int32](1))
+				e := open(ctx, channel.Keys{ch.Key()})
+				writeAs(ctx, idx, ch, 2, telem.NewSeriesV[float32](1.5))
+				Expect(e.Upload(ctx, all, nil)).To(MatchError(ContainSubstring(
+					"channel %s: value 1.5 of a float32 series is not a whole number",
+					ch.Name,
+				)))
+				Expect(rec.retryErrors()).To(BeEmpty())
+			},
+		)
+
+		It("Should send a sample of a new type that converts exactly",
+			func(ctx SpecContext) {
+				idx := createIndex(ctx)
+				ch := createData(ctx, idx, telem.Int32T)
+				writeAs(ctx, idx, ch, 1, telem.NewSeriesV[int32](1))
+				e := open(ctx, channel.Keys{ch.Key()})
+				writeAs(ctx, idx, ch, 2, telem.NewSeriesV[float32](2))
+				Expect(e.Upload(ctx, all, nil)).To(Succeed())
+				Expect(server.Points("stand", ch.Name)).To(Equal([]fake.Point{
+					point(at(1), int32(1)),
+					point(at(2), int32(2)),
+				}))
+			},
+		)
 	})
 
 	Describe("Validate", func() {
