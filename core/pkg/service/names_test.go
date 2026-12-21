@@ -11,7 +11,6 @@ package service_test
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"time"
 	"uuid"
@@ -25,7 +24,6 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	symboltestutil "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/text"
-	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
@@ -33,6 +31,8 @@ import (
 	svcarc "github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
+	arcversions "github.com/synnaxlabs/synnax/pkg/service/arc/versions"
+	arcv4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
@@ -177,6 +177,29 @@ func storeArcs(
 	return keys
 }
 
+// storeArcV062 makes n hold an Arc with the text source raw in the shape that a v0.62
+// Core stored, with each v0.63 step of the Arc table still to run. It returns the key
+// of the Arc.
+func storeArcV062(ctx context.Context, n testutil.Node, raw string) svcarc.Key {
+	GinkgoHelper()
+	markAppliedBefore(
+		ctx,
+		n.DB,
+		"Arc",
+		arcversions.NewMigrations(uuid.Nil(), parser.Config{}),
+		"v61_arcs_root_directory",
+	)
+	a := arcv4.Arc{Variant: arcv4.AutomationArc{Base: arcv4.Base{
+		Key:  uuid.New(),
+		Name: "text",
+		Source: arcv4.Source{Variant: arcv4.TextSource{
+			Text: text.Text{Doc: text.Create(raw)},
+		}},
+	}}}
+	Expect(gorp.WrapWriter[arcv4.Key, *arcv4.Arc](n.DB).Set(ctx, &a)).To(Succeed())
+	return a.Base().Key
+}
+
 // storeModule opens the Arc table of n once, as v0.62 did, and stores a module with
 // the text raw in its root directory. It returns the key of the module.
 func storeModule(ctx context.Context, n testutil.Node, raw string) svcarc.Key {
@@ -191,47 +214,6 @@ func storeModule(ctx context.Context, n testutil.Node, raw string) svcarc.Key {
 	Expect(gorp.WrapWriter[svcarc.Key, *svcarc.Arc](n.DB).
 		Set(ctx, &svcarc.Arc{Variant: svcarc.ModuleArc{Base: b}})).To(Succeed())
 	return b.Key
-}
-
-// storeGraph opens the Arc table of n once, as v0.62 did, and stores an Arc whose graph
-// holds a function of each body, which returns a float32. It returns the key of the
-// Arc.
-func storeGraph(ctx context.Context, n testutil.Node, bodies ...string) svcarc.Key {
-	GinkgoHelper()
-	keys := storeArcs(ctx, n, nil, []string{""})
-	var a svcarc.Arc
-	Expect(gorp.BindValue(gorp.NewRetrieve[svcarc.Key, *svcarc.Arc]().
-		Where(gorp.MatchKeys[svcarc.Key, *svcarc.Arc](keys[0])), &a).
-		Exec(ctx, n.DB)).To(Succeed())
-	fns := make(ir.Functions, len(bodies))
-	for i, body := range bodies {
-		fns[i] = ir.Function{
-			Key:     fmt.Sprintf("f%d", i),
-			Body:    ir.Body{Raw: body},
-			Outputs: types.Params{{Name: "output", Type: types.F32()}},
-		}
-	}
-	b := a.Base()
-	b.Source = svcarc.Source{Variant: svcarc.GraphSource{
-		Graph: graph.Graph{Functions: fns},
-	}}
-	a.SetBase(b)
-	Expect(gorp.WrapWriter[svcarc.Key, *svcarc.Arc](n.DB).Set(ctx, &a)).To(Succeed())
-	return b.Key
-}
-
-// bodiesOf returns the body of each graph function of the Arc with key.
-func bodiesOf(ctx context.Context, n testutil.Node, key svcarc.Key) []string {
-	GinkgoHelper()
-	var a svcarc.Arc
-	Expect(gorp.BindValue(gorp.NewRetrieve[svcarc.Key, *svcarc.Arc]().
-		Where(gorp.MatchKeys[svcarc.Key, *svcarc.Arc](key)), &a).
-		Exec(ctx, n.DB)).To(Succeed())
-	src, ok := a.Base().Source.Variant.(svcarc.GraphSource)
-	Expect(ok).To(BeTrue())
-	return lo.Map(src.Graph.Functions, func(f ir.Function, _ int) string {
-		return f.Body.Raw
-	})
 }
 
 // sourceOf returns the text of the Arc with key, or the body of its graph function.

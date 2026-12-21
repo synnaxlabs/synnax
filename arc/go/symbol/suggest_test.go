@@ -342,13 +342,13 @@ var _ = Describe("Symbol Suggestions", func() {
 			)).GetHint()).To(Equal("did you mean: temperature?"))
 		})
 
-		It("Should drop a channel that needs quotes and is not the closest",
+		It("Should suggest a channel that needs quotes after a closer channel",
 			func(bCtx SpecContext) {
 				Expect(hint(
 					bCtx,
 					"stand.pressur",
 					[]string{"stand.pressure", "stand.pressure x"},
-				)).To(Equal("did you mean: stand.pressure?"))
+				)).To(Equal("did you mean: stand.pressure, 'stand.pressure x'?"))
 			})
 	})
 

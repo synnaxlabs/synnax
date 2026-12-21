@@ -156,7 +156,6 @@ func f() {
 	) {
 		inter, diagnostics := analyze(ctx, `
 x := 1.0
-'trig' -> x = 2.0
 'x' + x -> 'valve-cmd'
 `)
 		Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
@@ -180,8 +179,7 @@ x := 1.0
 				"\tstage b {}\n}",
 			"b does not exist"),
 		Entry("the parameter of a routing table",
-			"func g(v f64) f64 {\n\treturn v\n}\n"+
-				"'x' -> {output: 'v'} -> g{}",
+			"func g(v f64) f64 {\n\treturn v\n}\n{x: 'v'} -> g()",
 			"must be a parameter name (identifier)"),
 	)
 

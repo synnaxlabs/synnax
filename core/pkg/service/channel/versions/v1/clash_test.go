@@ -383,18 +383,16 @@ var _ = Describe("TextRename", func() {
 		ctx SpecContext,
 	) {
 		stage(ctx, v1.StagedRename{ID: id(3), From: "Metrics"})
-		rename := MustSucceed(v1.TextRename(
+		Expect(v1.TextRename(
 			db,
 			named(map[v1.Key]string{3: "Metrics_2", 7: "Metrics"}),
-		))
-		_, ok := rename.Rename("Metrics")
-		Expect(ok).To(BeFalse())
+		)).To(BeNil())
 	})
 
 	It("Should map a name by the bytes that each channel held before the upgrade",
 		func(ctx SpecContext) {
 			// v0.62 bound the NFD form to the channel that held it, which the upgrade
-			// renamed. The NFC form reads the channel that keeps it.
+			// renamed. The NFC form reads the channel that keeps it, in quotes.
 			stage(ctx, v1.StagedRename{ID: id(3), From: "cafe\u0301"})
 			rename := MustSucceed(v1.TextRename(
 				db,
@@ -403,8 +401,9 @@ var _ = Describe("TextRename", func() {
 			to, ok := rename.Rename("cafe\u0301")
 			Expect(ok).To(BeTrue())
 			Expect(to).To(Equal("cafe_2"))
-			_, ok = rename.Rename("café")
-			Expect(ok).To(BeFalse())
+			to, ok = rename.Rename("café")
+			Expect(ok).To(BeTrue())
+			Expect(to).To(Equal("café"))
 		})
 
 	It("Should map no name that only a folder held", func(ctx SpecContext) {
@@ -412,9 +411,7 @@ var _ = Describe("TextRename", func() {
 			ID:   resource.ID{Type: resource.TypeGroup, Key: uuid.New().String()},
 			From: "Rigs",
 		})
-		rename := MustSucceed(v1.TextRename(db, named(map[v1.Key]string{3: "pt"})))
-		_, ok := rename.Rename("Rigs")
-		Expect(ok).To(BeFalse())
+		Expect(v1.TextRename(db, named(map[v1.Key]string{3: "pt"}))).To(BeNil())
 	})
 
 	It("Should find no channel by key", func(ctx SpecContext) {

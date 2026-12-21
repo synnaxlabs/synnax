@@ -609,7 +609,7 @@ var _ = Describe("ImEx paths", func() {
 			)
 			Expect(MustSucceed(server.Rename(ctx, &protocol.RenameParams{
 				TextDocument: protocol.TextDocumentIdentifier{URI: doc},
-				Position:     protocol.Position{Line: 0, Character: 23},
+				Position:     at(24+len(place), 0).Start,
 				NewName:      name + "_b",
 			})).Changes).To(BeEmpty())
 			Expect(renamed).To(Equal([]channel.Key{ch.Key()}))

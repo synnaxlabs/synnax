@@ -269,16 +269,16 @@ func (p *pathPass) reportKept(
 				"The text of %s %q reads channel %q by a bare name at line %d, "+
 					"column %d. A bare name now reads only a channel that is not in a "+
 					"folder. The upgrade did not write the path of the channel in a "+
-					"folder that the text read before, because %s. %s %q does not "+
-					"compile until its text reads that path. %s Open the text in the "+
-					"editor to see the path.",
+					"folder that the text read before, because %s. Until its text "+
+					"reads that path, %s %q does not compile, or it runs without that "+
+					"channel. %s Open the text in the editor to see the path.",
 				text,
 				holder,
 				r.Name,
 				r.Line,
 				r.Column+1,
 				why,
-				strings.ToUpper(noun[:1])+noun[1:],
+				noun,
 				holder,
 				fix,
 			),

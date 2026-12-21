@@ -11,9 +11,12 @@ package service_test
 
 import (
 	"context"
+	"fmt"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -31,6 +34,10 @@ const (
 	// in a folder before, beside a top-level "pt".
 	storedMovedGuard = `"pt" now reads a channel that is not in a folder, but it ` +
 		`read a channel in a folder before`
+	// keptArcName is what the warning status of a name that the upgrade kept bare in an
+	// Arc says the Arc does until its text reads the path.
+	keptArcName = `Until its text reads that path, Arc "text" does not compile, or it ` +
+		"runs without that channel."
 )
 
 // statusDescriptions returns the description of each stored status with message.
@@ -256,9 +263,9 @@ var _ = Describe("Path upgrade", func() {
 				Expect(c.Reads).To(Equal([]channel.Key{stored[1].Key()}))
 				Expect(statusDescriptions(ctx, n, kept)).To(ConsistOf(
 					ContainSubstring(
-						`Calculated channel "sum" does not compile until its text ` +
-							`reads that path. Rename the symbol or the folder that ` +
-							`takes the name, then write the path in the text.`,
+						`Until its text reads that path, calculated channel "sum" ` +
+							`does not compile, or it runs without that channel. ` +
+							`Rename the symbol, then write the path in the text.`,
 					),
 				))
 				Expect(statusDescriptions(ctx, n, repeated)).To(BeEmpty())
@@ -403,7 +410,11 @@ var _ = Describe("Path upgrade", func() {
 				func(cs []channelv1.Channel) { cs[1].Group = &f.Key },
 				f,
 			)
-			key := storeGraph(ctx, n, keeps, "{ return pt }")
+			output := types.Params{{Name: ir.DefaultOutputParam, Type: types.F32()}}
+			key := storeGraph(ctx, n, ir.Functions{
+				{Key: "f", Body: ir.Body{Raw: keeps}, Outputs: output},
+				{Key: "g", Body: ir.Body{Raw: "{ return pt }"}, Outputs: output},
+			})
 			l := MustOpenContext(layer.Open(ctx, n))
 			Expect(bodiesOf(ctx, n, key)).To(Equal([]string{keeps, "{ return pt }"}))
 			Expect(listsOf(ctx, n, key)).
@@ -418,6 +429,123 @@ var _ = Describe("Path upgrade", func() {
 		),
 		Entry("where a later local takes the name", "plant",
 			"{\n\ty := pt\n\tpt := 2.0\n\treturn y\n}"),
+	)
+
+	DescribeTable(
+		"Should keep the channel of an alias whose name a later variable takes",
+		func(ctx SpecContext, names []string, src, want string) {
+			n := testutil.NewNode(ctx)
+			plant := folder("plant")
+			last := len(names) - 1
+			stored := storeV062(
+				ctx,
+				n,
+				names,
+				func(cs []channelv1.Channel) { cs[last].Group = &plant.Key },
+				plant,
+			)
+			key := storeArcs(ctx, n, []string{src}, nil)[0]
+			l := MustOpenContext(layer.Open(ctx, n))
+			Expect(sourceOf(ctx, n, key)).To(Equal(want))
+			compiled := MustSucceed(l.Arc.CompileProgram(ctx, key))
+			Expect(compiled.Program.Nodes).To(ContainElement(
+				HaveField("Channels.Read", HaveKey(uint32(stored[last].Key()))),
+			))
+		},
+		Entry("at the top level", []string{"out", "pt"},
+			"y := pt\npt := 2.0\ny -> out", "y := plant.pt\npt := 2.0\ny -> out"),
+		Entry("at the top level, beside a top-level channel of the name",
+			[]string{"out", "pt", "pt"},
+			"y := pt\npt := 2.0\ny -> out", "y := plant.pt\npt := 2.0\ny -> out"),
+	)
+
+	It("Should keep the channel of an alias in a stage that v0.62 stored", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		plant := folder("plant")
+		stored := storeV062(
+			ctx,
+			n,
+			[]string{"out", "trig", "pt"},
+			func(cs []channelv1.Channel) { cs[2].Group = &plant.Key },
+			plant,
+		)
+		body := " {\n\tstage a {\n\t\ty := %s\n\t\tpt := 2.0\n\t\ty -> out\n\t}\n}\n" +
+			"trig => main"
+		key := storeArcV062(ctx, n, "sequence main"+fmt.Sprintf(body, "pt"))
+		l := MustOpenContext(layer.Open(ctx, n))
+		Expect(sourceOf(ctx, n, key)).
+			To(Equal("main := sequence" + fmt.Sprintf(body, "plant.pt")))
+		compiled := MustSucceed(l.Arc.CompileProgram(ctx, key))
+		Expect(compiled.Program.Nodes).To(ContainElement(
+			HaveField("Channels.Read", HaveKey(uint32(stored[2].Key()))),
+		))
+	})
+
+	// v0.62 compiled these texts and never read or wrote the channel either.
+	DescribeTable(
+		"Should compile a flow on a name that a later variable takes, beside "+
+			"a top-level channel of the name, with neither channel",
+		func(ctx SpecContext, src, node string) {
+			n := testutil.NewNode(ctx)
+			plant := folder("plant")
+			stored := storeV062(
+				ctx,
+				n,
+				[]string{"out", "pt", "pt"},
+				func(cs []channelv1.Channel) { cs[2].Group = &plant.Key },
+				plant,
+			)
+			key := storeArcs(ctx, n, []string{src}, nil)[0]
+			l := MustOpenContext(layer.Open(ctx, n))
+			Expect(sourceOf(ctx, n, key)).To(Equal(src))
+			compiled := MustSucceed(l.Arc.CompileProgram(ctx, key))
+			Expect(statusDescriptions(ctx, n, kept)).
+				To(ConsistOf(ContainSubstring(keptArcName)))
+			Expect(compiled.Program.Nodes).To(ContainElement(HaveField("Key", node)))
+			for _, c := range stored[1:] {
+				Expect(compiled.Program.Nodes).To(HaveEach(SatisfyAll(
+					HaveField("Channels.Read", Not(HaveKey(uint32(c.Key())))),
+					HaveField("Channels.Write", Not(HaveKey(uint32(c.Key())))),
+				)))
+			}
+		},
+		Entry("a read", "pt -> out\npt := 2.0", "const_pt_0"),
+		Entry("a write", "1.0 -> pt\npt := 2.0", "write_pt_0"),
+	)
+
+	DescribeTable(
+		"Should warn for a name that a later local keeps bare, and refuse the "+
+			"program to the Driver that starts the Arc",
+		func(ctx SpecContext, names []string, message string) {
+			n := testutil.NewNode(ctx)
+			plant := folder("plant")
+			last := len(names) - 1
+			stored := storeV062(
+				ctx,
+				n,
+				names,
+				func(cs []channelv1.Channel) { cs[last].Group = &plant.Key },
+				plant,
+			)
+			src := "func f() f32 {\n\ty := pt * 2\n\tpt := 2.0\n\treturn y\n}"
+			key := storeArcs(ctx, n, []string{src}, nil)[0]
+			l := MustOpenContext(layer.Open(ctx, n))
+			Expect(sourceOf(ctx, n, key)).To(Equal(src))
+			Expect(listsOf(ctx, n, key)).
+				To(Equal([2][]channel.Key{{stored[last].Key()}, nil}))
+			Expect(statusDescriptions(ctx, n, kept)).
+				To(ConsistOf(ContainSubstring(keptArcName)))
+			// A Driver that starts the task of the Arc takes the program this way.
+			rck := MustSucceed(l.Rack.RetrieveOrCreateEmbedded(ctx, "driver"))
+			Expect(l.Arc.DeployProgram(ctx, key, rck.Key)).Error().
+				To(MatchError(ContainSubstring(message)))
+		},
+		Entry("with no other channel of the name", []string{"pt"},
+			"undefined symbol: pt"),
+		Entry("beside a top-level channel of the name", []string{"pt", "pt"},
+			storedMovedGuard),
 	)
 
 	It("Should warn for a name that channels in other folders also hold", func(
@@ -452,8 +580,8 @@ var _ = Describe("Path upgrade", func() {
 		))
 	})
 
-	It("Should keep a name whose path an imported module names as a member, list its "+
-		"channel, and write each other path of the text", func(ctx SpecContext) {
+	It("Should write in quotes a path that an imported module names as a member, and "+
+		"compile the text", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		math, plant := folder("math"), folder("plant")
 		stored := storeV062(
@@ -472,22 +600,17 @@ var _ = Describe("Path upgrade", func() {
 			[]string{"import math\nfunc f() f32 { return inf + pt }"},
 			nil,
 		)
-		MustOpenContext(layer.Open(ctx, n))
+		l := MustOpenContext(layer.Open(ctx, n))
 		Expect(sourceOf(ctx, n, arcs[0])).
-			To(Equal("import math\nfunc f() f32 { return inf + plant.pt }"))
-		Expect(listsOf(ctx, n, arcs[0])).
-			To(Equal([2][]channel.Key{{stored[0].Key()}, nil}))
+			To(Equal("import math\nfunc f() f32 { return 'math.inf' + plant.pt }"))
 		Expect(folderName(ctx, n, math.Key)).To(Equal("math"))
-		Expect(statusDescriptions(ctx, n, kept)).To(ConsistOf(
-			`The text of Arc "text" reads channel "inf" by a bare name at line 2, ` +
-				`column 23. A bare name now reads only a channel that is not in a ` +
-				`folder. The upgrade did not write the path of the channel in a ` +
-				`folder that the text read before, because a symbol that the text ` +
-				`declares holds the name there, or the path names a member of an ` +
-				`imported module. Arc "text" does not compile until its text reads ` +
-				`that path. Rename the symbol or the folder that takes the name, ` +
-				`then write the path in the text. Open the text in the editor to ` +
-				`see the path.`,
+		Expect(statusDescriptions(ctx, n, kept)).To(BeEmpty())
+		compiled := MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
+		Expect(compiled.Program.Functions).To(ContainElement(
+			HaveField("Channels.Read", SatisfyAll(
+				HaveKey(uint32(stored[0].Key())),
+				HaveKey(uint32(stored[1].Key())),
+			)),
 		))
 	})
 

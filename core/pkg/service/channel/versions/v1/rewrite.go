@@ -159,7 +159,9 @@ type Reference struct {
 	Bound   bool
 	// Captured is true when the reference reads the channel, but a symbol that the text
 	// declares takes the old name there: in the scopes that the analyzer has bound when
-	// it reads the reference, or in the finished scopes.
+	// it reads the reference, or in the finished scopes. The channel of an alias
+	// outside
+	// a function is not captured.
 	Captured bool
 	// Kept is true when the rewrite left the reference on the old name although it may
 	// read the channel: the text does not parse or bind, a reference of it is captured,
@@ -632,8 +634,8 @@ func declares(scope *symbol.Symbol, name string) bool {
 // bind returns r with how the channel reads it, given reads, each read of r by the
 // analyzer, and base, the analyzed text. r reads the channel when the channel takes the
 // old name in each read and in the finished scope at r. It is captured when the channel
-// takes the old name in only some of them. It is quoted when a symbol other than the
-// channel takes the new name in any of them.
+// takes the old name in only some of them, unless r names the channel of an alias. It
+// is quoted when a symbol other than the channel takes the new name in any of them.
 func bind(
 	ctx context.Context,
 	base parsed,
@@ -658,8 +660,25 @@ func bind(
 		}
 		return r, nil
 	}
-	r.Binding, r.Bound, r.Captured = symbol.KindChannel, true, !all
+	r.Binding, r.Bound = symbol.KindChannel, true
+	r.Captured = !all && !aliased(at, r.Line, base.column(r))
 	return r, nil
+}
+
+// aliased reports whether the name at line and column is the channel of an alias that
+// text outside a function declares, given at, the deepest scope there. The analyzer
+// binds such an alias to the channel, so a later symbol of the name does not take it,
+// as it does in a function.
+func aliased(at *symbol.Symbol, line, column int) bool {
+	decl, ok := at.AST.(parser.ILocalVariableContext)
+	if !ok || at.SourceID == nil || decl.Expression() == nil {
+		return false
+	}
+	if _, err := at.ClosestAncestorOfKind(symbol.KindFunction); err == nil {
+		return false
+	}
+	start := decl.Expression().GetStart()
+	return start.GetLine() == line && start.GetColumn() == column
 }
 
 func isChannel(sym *symbol.Symbol) bool {
