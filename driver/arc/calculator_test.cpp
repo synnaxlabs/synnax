@@ -132,6 +132,35 @@ TEST_F(CalculatorTest, ComputesNestedInDependencyOrder) {
     ASSERT_EQ(frame.at<int64_t>(outer.key, 0), 8);
 }
 
+/// @brief it should stream the index of an indexed input, and give the results of
+/// calculations over the input, one nested in the other, the times of the input.
+TEST_F(CalculatorTest, TimesNestedResultsByTheIndexOfTheInput) {
+    const auto [base, index] = this->create_indexed("calc_timed");
+    const auto inner = this->create_calculated("calc_timed_inner", base.name + " + 1");
+    const auto outer = this->create_calculated("calc_timed_outer", inner.name + " * 2");
+    auto calculator = this->load(outer);
+    EXPECT_EQ(
+        calculator.streamed({outer.key}),
+        std::vector<::arc::types::ChannelKey>(
+            {std::min(base.key, index.key), std::max(base.key, index.key)}
+        )
+    );
+    x::telem::Series data(std::vector<std::int64_t>{3, 4});
+    x::telem::Series time(std::vector<std::int64_t>{100, 200});
+    data.alignment = time.alignment = x::telem::Alignment(1, 0);
+    data.clock = time.clock = index.key;
+    x::telem::Frame frame(base.key, std::move(data));
+    frame.emplace(index.key, std::move(time));
+    calculator.compute(frame);
+    ASSERT_EQ(frame.at<int64_t>(outer.key, 1), 10);
+    ASSERT_NE(frame.times, nullptr);
+    ASSERT_EQ(frame.times->size(), 2);
+    for (const auto &[_, series]: *frame.times) {
+        EXPECT_EQ(series.clock, index.key);
+        EXPECT_EQ(series.values<std::int64_t>(), std::vector<std::int64_t>({100, 200}));
+    }
+}
+
 /// @brief it should compute nothing until a frame holds every input of the
 /// calculation.
 TEST_F(CalculatorTest, WaitsForMissingInputs) {
@@ -361,8 +390,8 @@ x::telem::Frame base_frame() {
     return frame;
 }
 
-/// @brief returns the times that frame holds for key at the alignment of its last
-/// series, from the last INDEX series with the same bounds.
+/// @brief returns the times that frame holds beside its channels for the last series of
+/// key: the last time on the clock of that series with the same bounds.
 std::vector<std::int64_t>
 times_of(const x::telem::Frame &frame, const ::arc::types::ChannelKey key) {
     const x::telem::Series *data = nullptr;
@@ -370,13 +399,11 @@ times_of(const x::telem::Frame &frame, const ::arc::types::ChannelKey key) {
         if (frame.channels->at(i) == key) data = &frame.series->at(i);
     if (data == nullptr) return {};
     std::vector<std::int64_t> times;
-    for (size_t i = 0; i < frame.size(); i++) {
-        const auto &s = frame.series->at(i);
-        if (frame.channels->at(i) != INDEX || s.alignment != data->alignment ||
-            s.size() != data->size())
-            continue;
-        times = s.values<std::int64_t>();
-    }
+    if (frame.times == nullptr) return times;
+    for (const auto &[_, s]: *frame.times)
+        if (s.clock == data->clock && s.alignment == data->alignment &&
+            s.size() == data->size())
+            times = s.values<std::int64_t>();
     return times;
 }
 
@@ -398,7 +425,7 @@ TEST(CalculatorClockTest, GivesAPlainResultTheClockOfItsIndex) {
     calculator.compute(frame);
     ASSERT_EQ(frame.at<double>(CALC, 2), -3.0);
     EXPECT_EQ(clocks_of(frame, CALC), std::vector<std::uint32_t>{INDEX});
-    EXPECT_EQ(clocks_of(frame, INDEX), std::vector<std::uint32_t>({INDEX, INDEX}));
+    EXPECT_EQ(clocks_of(frame, INDEX), std::vector<std::uint32_t>{INDEX});
     EXPECT_EQ(times_of(frame, CALC), std::vector<std::int64_t>({100, 200, 300}));
 }
 
@@ -410,12 +437,12 @@ TEST(CalculatorClockTest, GivesAnAveragedResultTheClockOfItsIndex) {
     calculator.compute(frame);
     ASSERT_EQ(frame.at<double>(CALC, 0), 2.0);
     EXPECT_EQ(clocks_of(frame, CALC), std::vector<std::uint32_t>{INDEX});
-    EXPECT_EQ(clocks_of(frame, INDEX), std::vector<std::uint32_t>({INDEX, INDEX}));
+    EXPECT_EQ(clocks_of(frame, INDEX), std::vector<std::uint32_t>{INDEX});
     EXPECT_EQ(times_of(frame, CALC), std::vector<std::int64_t>{300});
 }
 
-/// @brief it should give each result the clock of the newest series of the primary
-/// input that names one, and keep that clock for a series that names none.
+/// @brief it should give each result the clock and the time of the newest series of the
+/// primary input that names a clock, and keep that clock for a series that names none.
 TEST(CalculatorClockTest, FollowsTheClockOfThePrimary) {
     auto calculator = load_local(
         {calculation(BASE, CALC, "neg"), calculation(CALC, OUTER, "neg")}
@@ -429,9 +456,19 @@ TEST(CalculatorClockTest, FollowsTheClockOfThePrimary) {
         auto data = x::telem::Series(std::vector<double>{1, 2});
         data.clock = clock;
         x::telem::Frame frame(BASE, std::move(data));
+        if (clock != 0) {
+            auto time = x::telem::Series(std::vector<std::int64_t>{clock, clock + 1});
+            time.clock = clock;
+            frame.emplace_time(x::telem::NO_GROUP, std::move(time));
+        }
         calculator.compute(frame);
-        EXPECT_EQ(clocks_of(frame, CALC), std::vector{expected});
-        EXPECT_EQ(clocks_of(frame, OUTER), std::vector{expected});
+        for (const auto key: {CALC, OUTER}) {
+            EXPECT_EQ(clocks_of(frame, key), std::vector{expected});
+            const auto times = times_of(frame, key);
+            ASSERT_EQ(times.size(), 2);
+            if (clock != 0)
+                EXPECT_EQ(times, std::vector<std::int64_t>({clock, clock + 1}));
+        }
     }
 }
 
@@ -446,10 +483,7 @@ TEST(CalculatorClockTest, GivesANestedResultTheClockOfItsIndex) {
     ASSERT_EQ(frame.at<double>(OUTER, 2), 3.0);
     EXPECT_EQ(clocks_of(frame, CALC), std::vector<std::uint32_t>{INDEX});
     EXPECT_EQ(clocks_of(frame, OUTER), std::vector<std::uint32_t>{INDEX});
-    EXPECT_EQ(
-        clocks_of(frame, INDEX),
-        std::vector<std::uint32_t>({INDEX, INDEX, INDEX})
-    );
+    EXPECT_EQ(clocks_of(frame, INDEX), std::vector<std::uint32_t>{INDEX});
     EXPECT_EQ(times_of(frame, OUTER), std::vector<std::int64_t>({100, 200, 300}));
 }
 

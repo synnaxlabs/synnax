@@ -83,10 +83,12 @@ private:
     struct Module {
         std::shared_ptr<::arc::runtime::Runtime> runtime;
         std::unordered_set<::arc::types::ChannelKey> reads;
+        /// @brief the calculated channel.
+        ::arc::types::ChannelKey channel = 0;
         /// @brief the primary input of the calculation, whose clock times its results.
         ::arc::types::ChannelKey primary = 0;
-        /// @brief the clock of the newest series of primary that named one, or 0 before
-        /// the first.
+        /// @brief the clock of the newest series of primary that named one. Before the
+        /// first, the index of primary, or 0 for none.
         ::arc::types::ChannelKey clock = 0;
         /// @brief the name of the calculated channel.
         std::string name;
@@ -300,6 +302,21 @@ private:
             found = std::make_shared<std::vector<std::vector<::arc::stl::join::Stale>>>(
                 this->calculations.size()
             );
+        // A calculated channel has no index, so the runtimes take the index of its
+        // primary input for it. A runtime then sends the time of its result, and one
+        // that reads the result reads that time.
+        std::unordered_map<::arc::types::ChannelKey, ::arc::types::ChannelKey> clocks;
+        auto runtime_cfg = this->cfg;
+        runtime_cfg.retrieve_channels =
+            [&clocks, retrieve = this->cfg.retrieve_channels](
+                const std::vector<::arc::types::ChannelKey> &keys
+            ) {
+                auto digests = retrieve(keys);
+                for (auto &d: digests.first)
+                    if (const auto it = clocks.find(d.key); it != clocks.end())
+                        d.index = it->second;
+                return digests;
+            };
         for (size_t i = 0; i < this->calculations.size(); i++) {
             const auto &c = this->calculations[i];
             auto [calculated, calc_err] = this->cfg.retrieve_channels({c.channel});
@@ -316,13 +333,20 @@ private:
                 joined
             );
             if (join_err) return join_err;
-            this->cfg.program = c.program;
-            this->cfg.sample_time = true;
-            this->cfg.inputs_joined = join != nullptr;
-            this->cfg.factories.clear();
-            if (join != nullptr) this->cfg.factories.push_back(join);
+            if (c.primary != 0) {
+                auto [primary, primary_err] = runtime_cfg.retrieve_channels(
+                    {c.primary}
+                );
+                if (primary_err) return primary_err;
+                if (!primary.empty()) clocks[c.channel] = primary[0].index;
+            }
+            runtime_cfg.program = c.program;
+            runtime_cfg.sample_time = true;
+            runtime_cfg.inputs_joined = join != nullptr;
+            runtime_cfg.factories.clear();
+            if (join != nullptr) runtime_cfg.factories.push_back(join);
             auto [rt, err] = ::arc::runtime::load(
-                this->cfg,
+                runtime_cfg,
                 ::arc::runtime::errors::noop_handler,
                 [report = this->report_error,
                  name](const ::arc::ir::Node &node, const x::errors::Error &err) {
@@ -330,10 +354,7 @@ private:
                 }
             );
             if (err) return err;
-            loaded_computed.insert(
-                rt->write_channels.begin(),
-                rt->write_channels.end()
-            );
+            loaded_computed.insert(c.channel);
             loaded_inputs.insert(rt->read_channels.begin(), rt->read_channels.end());
             std::unordered_set reads(
                 rt->read_channels.begin(),
@@ -342,8 +363,9 @@ private:
             loaded.push_back(
                 {std::move(rt),
                  std::move(reads),
+                 c.channel,
                  c.primary,
-                 0,
+                 clocks[c.channel],
                  std::move(name),
                  std::move(joined)}
             );
@@ -497,10 +519,11 @@ public:
     }
 
     /// @brief adds to frame the series of each calculated channel that its inputs in
-    /// frame let it compute. A calculation reads the series that the ones before it
-    /// added. A calculation with no input in frame does not run. A join reads the
-    /// arrival of frame from the clock of the runtime config, or from a monotonic
-    /// clock when the config has none, once per call.
+    /// frame let it compute, and the time of each to the times of frame. A calculation
+    /// reads the series that the ones before it added. A calculation with no input in
+    /// frame does not run. A join reads the arrival of frame from the clock of the
+    /// runtime config, or from a monotonic clock when the config has none, once per
+    /// call.
     void compute(x::telem::Frame &frame) {
         this->used = true;
         // A join judges arrivals only by their gaps, so a step of the system clock
@@ -536,8 +559,14 @@ public:
             found.clear();
             auto output = false;
             for (auto [key, series]: m.runtime->compute(in)) {
-                output = output || !series.empty();
                 series.clock = m.clock;
+                // The stamps repeat stamps of the index, so they stay out of the
+                // channels, where an Arc would read them as new samples of the index.
+                if (key != m.channel) {
+                    frame.emplace_time(x::telem::NO_GROUP, std::move(series));
+                    continue;
+                }
+                output = output || !series.empty();
                 frame.emplace(key, std::move(series));
             }
             if (m.joined.empty()) continue;
