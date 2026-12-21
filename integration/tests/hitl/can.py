@@ -13,6 +13,7 @@ The bus joins a Kvaser Leaf v3 and a CANable 2 with candleLight firmware. Each a
 acknowledges the frames of the other, so every case needs both.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
@@ -33,6 +34,7 @@ _LIST_TIMEOUT = 30 * sy.TimeSpan.SECOND
 _READ_TIMEOUT = 30 * sy.TimeSpan.SECOND
 _BITRATE = 500_000
 _SLOW_BITRATE = 250_000
+_RATE = 100 * sy.Rate.HZ
 _STATUSES = "sy_status_set"
 
 
@@ -251,14 +253,22 @@ class CANBothWays(StationCase):
 
 
 class _BusOff(StationCase):
-    """Puts the other adapter on the bus at a wrong bitrate, and lets both send. Checks
-    that the Driver reports the bus-off of the adapter under test within LIMIT, and that
-    the adapter works again by itself once the other one has the right bitrate."""
+    """Makes the adapter under test go bus-off before the other adapter. The adapter
+    under test first sends alone: no node acknowledges its frames, so it goes error
+    passive and stays there. Then the other adapter sends at a wrong bitrate, and the
+    adapter under test, which needs half as many errors as the other one, goes bus-off
+    first. Checks that the Driver reports the bus-off within LIMIT, and that the adapter
+    works again once the other adapter has the right bitrate."""
 
     UNDER_TEST: can.bus.Backend
     OTHER: can.bus.Backend
+    REPORTS_STATE = True
+    """False for an adapter whose firmware reports no state, such as a CANable 2 with
+    the candleLight firmware of canable.io. Its bus stays connected through a bus-off,
+    and it stays off the bus until its tasks start again."""
     LIMIT = 1 * sy.TimeSpan.SECOND
-    """The controller leaves the bus some milliseconds after the first frames."""
+    STATE_TIMEOUT = 5 * sy.TimeSpan.SECOND
+    """The Driver writes the status of a bus to the Core about once per second."""
     RECOVERY = 10 * sy.TimeSpan.SECOND
     """The Driver waits up to 5 s between two restarts of a controller."""
 
@@ -267,59 +277,99 @@ class _BusOff(StationCase):
         wrong = self.create_bus(self.OTHER, _SLOW_BITRATE)
         right = self.create_bus(self.OTHER, _BITRATE)
         out, back = self.create_counter(0x212), self.create_counter(0x213)
-        rate = 100 * sy.Rate.HZ
+        read, write = self.create_read(back, bus), self.create_write(out, bus)
         with (
             self.client.open_streamer(_STATUSES) as statuses,
-            self.create_read(back, bus).run(timeout=TASK_TIMEOUT),
-            self.create_write(out, bus).run(timeout=TASK_TIMEOUT),
+            read.run(timeout=TASK_TIMEOUT),
+            write.run(timeout=TASK_TIMEOUT),
         ):
+            self.send([out], np.arange(10, dtype=np.uint32), _RATE)
+            if self.REPORTS_STATE:
+                self.wait_for(bus, lambda d: d.state == "error_passive")
             with self.create_write(back, wrong).run(timeout=TASK_TIMEOUT):
+                self.wait_for(wrong, lambda d: d.connected)
                 since = sy.Timestamp.now()
-                self.send([out, back], np.arange(200, dtype=np.uint32), rate)
-                after = _bus_off_after(statuses, bus, since)
-            if after is None or after > self.LIMIT:
-                self.fail(
-                    f"Expected {bus.name} to report a bus-off within {self.LIMIT} of "
-                    f"the first frames, but got {after}"
+                self.send([out, back], np.arange(10, 210, dtype=np.uint32), _RATE)
+            if self.REPORTS_STATE:
+                after = _bus_off_after(
+                    statuses, bus, since, self.LIMIT + self.STATE_TIMEOUT
                 )
-            self.metrics["bus_off_ms"] = after.milliseconds
-            with (
-                self.create_read(out, right).run(timeout=TASK_TIMEOUT),
-                self.create_write(back, right).run(timeout=TASK_TIMEOUT),
+                if after is None or after > self.LIMIT:
+                    self.fail(
+                        f"Expected {bus.name} to report a bus-off within {self.LIMIT} "
+                        f"of the first frames of {wrong.name}, but got {after}"
+                    )
+                self.metrics["bus_off_ms"] = after.milliseconds
+                self.recover(bus, right, out, back)
+        if not self.REPORTS_STATE:
+            with read.run(timeout=TASK_TIMEOUT), write.run(timeout=TASK_TIMEOUT):
+                self.recover(bus, right, out, back)
+
+    def wait_for(
+        self, bus: can.bus.Bus, healthy: Callable[[can.bus.StatusDetails], bool]
+    ) -> None:
+        """Waits until the health that the Driver reported for bus passes healthy."""
+        if not sy.poll(
+            lambda: healthy(self.details(bus)) or None,
+            timeout=self.STATE_TIMEOUT,
+            interval=0.1,
+        ):
+            self.fail(
+                f"Expected the health of {bus.name} to change in {self.STATE_TIMEOUT}, "
+                f"but it is {self.details(bus)}"
+            )
+
+    def recover(
+        self, bus: can.bus.Bus, right: can.bus.Bus, out: Counter, back: Counter
+    ) -> None:
+        """Checks that bus works again, and sends and reads each frame, once the other
+        adapter has the right bitrate."""
+        with (
+            self.create_read(out, right).run(timeout=TASK_TIMEOUT),
+            self.create_write(back, right).run(timeout=TASK_TIMEOUT),
+        ):
+            if not sy.poll(
+                lambda: self.details(bus).connected or None,
+                timeout=self.RECOVERY,
+                interval=0.1,
             ):
-                if not sy.poll(
-                    lambda: self.details(bus).connected or None,
-                    timeout=self.RECOVERY,
-                    interval=0.1,
-                ):
-                    self.fail(f"Expected {bus.name} to work again in {self.RECOVERY}")
-                since = sy.Timestamp.now()
-                values = np.arange(1_000, 1_100, dtype=np.uint32)
-                self.send([out, back], values, rate)
-                self.expect(out, values, since)
-                self.expect(back, values, since)
+                self.fail(f"Expected {bus.name} to work again in {self.RECOVERY}")
+            since = sy.Timestamp.now()
+            values = np.arange(1_000, 1_100, dtype=np.uint32)
+            self.send([out, back], values, _RATE)
+            self.expect(out, values, since)
+            self.expect(back, values, since)
 
 
 class CANKvaserBusOff(_BusOff):
-    """Checks the bus-off of the Kvaser adapter."""
+    """Checks the bus-off of the Kvaser adapter, and that the Driver restarts it."""
 
     UNDER_TEST: can.bus.Backend = "kvaser"
     OTHER: can.bus.Backend = "gs_usb"
 
 
 class CANGsUSBBusOff(_BusOff):
-    """Checks the bus-off of the gs_usb adapter."""
+    """Checks that the gs_usb adapter works again after a bus-off once its tasks start
+    again. Its firmware reports no state, so the Driver reports no bus-off."""
 
     UNDER_TEST: can.bus.Backend = "gs_usb"
     OTHER: can.bus.Backend = "kvaser"
+    REPORTS_STATE = False
 
 
 def _bus_off_after(
-    statuses: sy.Streamer, bus: can.bus.Bus, since: sy.Timestamp
+    statuses: sy.Streamer,
+    bus: can.bus.Bus,
+    since: sy.Timestamp,
+    timeout: sy.TimeSpan,
 ) -> sy.TimeSpan | None:
     """Returns how long after since the Driver first reported a bus-off of bus, or None
-    when the statuses that arrived hold no such report."""
-    while (frame := statuses.read(timeout=0.5)) is not None:
+    when no such report arrives within timeout."""
+    timer = sy.Timer()
+    while timer.elapsed() < timeout:
+        frame = statuses.read(timeout=0.5)
+        if frame is None:
+            continue
         for raw in frame[_STATUSES]:
             try:
                 status = can.bus.Status.model_validate(raw)
@@ -329,6 +379,7 @@ def _bus_off_after(
                 status.owner == can.bus.resource_id(bus.key)
                 and status.details is not None
                 and status.details.state == "bus_off"
+                and status.time >= since
             ):
                 return sy.TimeSpan(int(status.time) - int(since))
     return None
