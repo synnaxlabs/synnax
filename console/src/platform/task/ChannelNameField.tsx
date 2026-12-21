@@ -68,16 +68,12 @@ export const ChannelNameField = ({
     <Bound {...rest} channel={key} defaultName={defaultName} skipped={skipped} />
   );
 
-interface StoredProps extends Required<
-  Omit<
-    ChannelNameFieldProps,
-    "channel" | "namePath" | "name" | "onNameChange" | "plannedName"
-  >
+interface StoredProps extends Omit<
+  ChannelNameFieldProps,
+  "channel" | "defaultName" | "skipped"
 > {
-  namePath?: deep.Target<string | undefined>;
-  name?: string;
-  onNameChange?: (name: string) => void;
-  plannedName?: string;
+  defaultName: string;
+  skipped: boolean;
   startContent?: ReactNode;
   helpText?: string;
 }
