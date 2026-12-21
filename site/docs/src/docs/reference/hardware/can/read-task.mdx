@@ -188,6 +188,271 @@ await task.start();
 
 <Divider.Divider x />
 
+## Poll a device
+
+Some devices send a value only after they receive a request. A request is a message of
+the ICD that the task sends on the bus, in one frame with the CAN ID of the message.
+Give the entry of such a device its requests in the **Requests** section of the entry:
+
+- **Start request** -> the task sends it once each time the task starts, and each time
+  the bus comes back after it went down, before any other request. It does not wait for
+  a reply.
+- **Request** -> the task sends it at its rate, such as 2 Hz. The default is 1 Hz.
+
+The task sends the requests of one entry one at a time. After it sends a request, it
+waits until it reads one of the **Replies** of the request, or until the reply time of
+the request ends, before it sends the next request of the entry. With no reply time, the
+task waits 100 ms. Each entry waits only for its own device, so a device that does not
+answer does not slow the others. A frame with the CAN ID of the request is not a reply,
+because the task also reads the frames that it sends.
+
+This example polls a vehicle with OBD-II. The request and its reply are one frame each:
+
+| Frame   | CAN ID  | Data                      | Meaning                                   |
+| ------- | ------- | ------------------------- | ----------------------------------------- |
+| Request | `0x7DF` | `02 01 05 00 00 00 00 00` | 2 bytes follow: read parameter `0x05` now |
+| Reply   | `0x7E8` | `03 41 05 7B ...`         | Parameter `0x05` is `0x7B`                |
+
+Parameter `0x05` is the coolant temperature plus 40, so `0x7B` is 83 °C. Write all 8
+bytes of the request: many devices ignore a shorter frame.
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. Create a CAN read task with an entry for the reply. Set its **ID** to `0x7E8`.
+2. Click **Open in editor**, and add two fields to the message:
+   - `parameter`, with start bit `16` and length `8`.
+   - `coolant_temperature`, with start bit `24`, length `8`, and offset `-40`. Set its
+     **Multiplexor** to `parameter` and its **Multiplex values** to `5`, so the task
+     reads it only from a reply that holds it.
+3. In the task, turn on `coolant_temperature`.
+4. Select the entry. In **Add request**, type `7DF#02 01 05 00 00 00 00 00`.
+5. Next to **Hz**, enter `2`.
+6. Click <Icon.Play /> (**Deploy and start**).
+
+Type a request as the `cansend` tool of can-utils does: the CAN ID, `#`, and the bytes.
+Write 3 hex digits for a standard ID, such as `7DF`, or 8 for an extended ID, such as
+`18DB33F1`. For a CAN FD frame, write `##`, a flag digit, and the bytes, such as
+`7DF##1 02 01 05`. Flag `1` switches to the data bitrate, and flag `0` does not.
+
+Typed bytes make a message in the ICD with that CAN ID, named **Request**, whose reply
+is the message that the entry reads. To change the request, type over it. You can also
+select a message of the ICD that has a CAN identifier. When it has a field with no
+default, give the field a value under the request.
+
+The Console puts the fields of a message on one index channel, and a reply holds only
+one of the values. So in the Console, make one task for each value of a device that
+answers this way. In Python and TypeScript, one task can read them all.
+
+  </Fragment>
+  <Fragment slot="python">
+
+This task reads the coolant temperature and the intake manifold pressure. Each reply
+holds only one of them, so give each value its own index channel.
+
+```python
+import synnax as sy
+from synnax import can
+
+bus = client.can.buses.retrieve(name="Vehicle")
+
+parameter = sy.icd.UnsignedBinaryField(name="parameter", start_bit=16)
+temperature = sy.icd.UnsignedBinaryField(
+    name="coolant_temperature",
+    start_bit=24,
+    offset=-40,
+    units="°C",
+    multiplexor=parameter.key,
+    multiplex_values=[0x05],
+)
+pressure = sy.icd.UnsignedBinaryField(
+    name="intake_pressure",
+    start_bit=24,
+    units="kPa",
+    multiplexor=parameter.key,
+    multiplex_values=[0x0B],
+)
+reply = sy.icd.Message(
+    name="Reply",
+    payload=sy.icd.BinaryPayload(
+        identifier=sy.icd.CANIdentifier(id=0x7E8),
+        fields=[parameter, temperature, pressure],
+    ),
+)
+
+
+def query(name: str, value: int) -> sy.icd.Message:
+    """Returns the OBD-II request for the current value of parameter value."""
+    data = [0x02, 0x01, value, 0, 0, 0, 0, 0]
+    return sy.icd.Message(
+        name=name,
+        payload=sy.icd.BinaryPayload(
+            identifier=sy.icd.CANIdentifier(id=0x7DF),
+            fields=[
+                sy.icd.UnsignedBinaryField(
+                    name=f"byte {i + 1}", start_bit=8 * i, default=b
+                )
+                for i, b in enumerate(data)
+            ],
+        ),
+        replies=[reply.key],
+    )
+
+
+temperature_query = query("Temperature query", 0x05)
+pressure_query = query("Pressure query", 0x0B)
+ic = client.icds.create(
+    sy.ICD(name="OBD-II", messages=[reply, temperature_query, pressure_query])
+)
+
+bindings = []
+for field in (temperature, pressure):
+    time = client.channels.create(
+        name=f"{field.name}_time", is_index=True, data_type=sy.DataType.TIMESTAMP
+    )
+    value = client.channels.create(
+        name=field.name, index=time.key, data_type=sy.DataType.FLOAT64
+    )
+    bindings.append(sy.icd.ReadBinding(field=field.key, channel=value.key))
+
+task = can.ReadTask(
+    name="OBD-II",
+    device=bus.key,
+    entries=[
+        sy.bus.ReadEntry(
+            icd=ic.key,
+            messages=[sy.icd.ReadMessage(message=reply.key, bindings=bindings)],
+            requests=[
+                sy.bus.Request(
+                    message=sy.icd.WriteMessage(message=temperature_query.key),
+                    rate=2 * sy.Rate.HZ,
+                ),
+                sy.bus.Request(
+                    message=sy.icd.WriteMessage(message=pressure_query.key),
+                    rate=10 * sy.Rate.HZ,
+                ),
+            ],
+        )
+    ],
+)
+client.tasks.configure(task)
+task.start()
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+This task reads the coolant temperature and the intake manifold pressure. Each reply
+holds only one of them, so give each value its own index channel.
+
+```typescript
+import { can } from "@synnaxlabs/client";
+import { uuid } from "@synnaxlabs/x";
+
+const bus = await client.can.buses.retrieve({ name: "Vehicle" });
+
+const parameter = uuid.create();
+const value = { kind: "unsigned" as const, startBit: 24, multiplexor: parameter };
+const reply = uuid.create();
+const query = (name: string, id: number) => ({
+  name,
+  replies: [reply],
+  payload: {
+    format: "binary" as const,
+    identifier: { type: "can" as const, id: 0x7df },
+    fields: [0x02, 0x01, id, 0, 0, 0, 0, 0].map((b, i) => ({
+      name: `byte ${i + 1}`,
+      kind: "unsigned" as const,
+      startBit: 8 * i,
+      default: String(b),
+    })),
+  },
+});
+const ic = await client.icds.create({
+  name: "OBD-II",
+  messages: [
+    {
+      key: reply,
+      name: "Reply",
+      payload: {
+        format: "binary",
+        identifier: { type: "can", id: 0x7e8 },
+        fields: [
+          { key: parameter, name: "parameter", kind: "unsigned", startBit: 16 },
+          {
+            ...value,
+            name: "coolant_temperature",
+            offset: -40,
+            units: "°C",
+            multiplexValues: [0x05],
+          },
+          {
+            ...value,
+            name: "intake_pressure",
+            units: "kPa",
+            multiplexValues: [0x0b],
+          },
+        ],
+      },
+    },
+    query("Temperature query", 0x05),
+    query("Pressure query", 0x0b),
+  ],
+});
+const [replyMessage, temperatureQuery, pressureQuery] = ic.messages;
+
+const bindings = [];
+for (const { key: field, name } of replyMessage.payload.fields.slice(1)) {
+  const time = await client.channels.create({
+    name: `${name}_time`,
+    isIndex: true,
+    dataType: "timestamp",
+  });
+  const channel = await client.channels.create({
+    name,
+    index: time.key,
+    dataType: "float64",
+  });
+  bindings.push({ field, channel: channel.key });
+}
+
+const task = await client.tasks.create({
+  name: "OBD-II",
+  rack: bus.rack,
+  type: "can_read",
+  config: can.readConfigZ.parse({
+    device: bus.key,
+    entries: [
+      {
+        icd: ic.key,
+        messages: [{ message: replyMessage.key, bindings }],
+        requests: [
+          { message: { message: temperatureQuery.key }, rate: 2 },
+          { message: { message: pressureQuery.key }, rate: 10 },
+        ],
+      },
+    ],
+  }),
+});
+await task.start();
+```
+
+  </Fragment>
+</Client.Tabs>
+
+A request must fit in one frame. Its message has a CAN identifier with the **Frame**
+transport and no mask, and holds at most 8 bytes, or 64 bytes as a CAN FD frame on a bus
+with CAN FD. A listen-only bus sends no requests.
+
+The replies and the reply time belong to the message in the ICD, so a change applies to
+each task that sends the message. Set the **Reply time** of a message in the
+[ICD editor](/reference/hardware/icds), next to its **Cycle time**.
+
+- **Two tasks that poll one device** -> the tasks do not take turns. A device can miss a
+  request that comes while it answers another, so you can lose a sample.
+
+<Divider.Divider x />
+
 ## Task options
 
 | Field                  | Default | Notes                                                     |
@@ -198,11 +463,13 @@ await task.start();
 
 Entry settings:
 
-| Field      | Default | Notes                                                |
-| ---------- | ------- | ---------------------------------------------------- |
-| `icd`      |         | The ICD that holds the messages.                     |
-| `messages` |         | The messages to read, and the channel of each field. |
-| `disabled` | `false` | The task skips a disabled entry.                     |
+| Field           | Default | Notes                                                                                           |
+| --------------- | ------- | ----------------------------------------------------------------------------------------------- |
+| `icd`           |         | The ICD that holds the messages.                                                                |
+| `messages`      |         | The messages to read, and the channel of each field.                                            |
+| `start_request` |         | The [message](#poll-a-device) that the task sends each time it starts. Absent when none.        |
+| `requests`      | `[]`    | The messages that the task sends, each with the values of its open fields and its `rate` in Hz. |
+| `disabled`      | `false` | The task skips a disabled entry.                                                                |
 
 <Divider.Divider x />
 
@@ -247,7 +514,7 @@ Disable one of the entries, or change the ID or mask of one message.
 >
 <Problem.Cause>
 
-The bus has CAN FD off.
+The bus has CAN FD off, and the task reads the message or sends it as a request.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -258,28 +525,55 @@ identifier of the message.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"a CAN device sends frames on its own, so remove the requests"}>
+<Problem.Item
+  message={[
+    "CAN bus <bus> is listen-only, so a read task cannot send requests on it",
+    "The CAN bus '<bus>' is listen-only, so it cannot send frames. Turn off listen-only on the bus.",
+  ]}
+>
 <Problem.Cause>
 
-An entry has requests, which a CAN read task does not send.
+An entry has requests or a start request, and the bus is listen-only.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Remove `requests` from the entry.
+Turn off **Listen-only** on the bus, or remove the requests of the entry.
 
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"a CAN device sends frames on its own, so remove the start request"}>
+<Problem.Item
+  message={[
+    "message <name> of ICD <icd> is a J1939 message, but a CAN read task sends only requests of one frame",
+    "message <name> of ICD <icd> holds <n> bytes, but a classic CAN frame holds at most 8",
+    "message <name> of ICD <icd> has CAN ID 0x<id>, but a standard ID is at most 0x7FF",
+  ]}
+>
 <Problem.Cause>
 
-An entry has a start request, which a CAN read task does not send.
+A request does not [fit in one frame](#poll-a-device).
 
 </Problem.Cause>
 <Problem.Fix>
 
-Remove `start_request` from the entry.
+Change the message of the request in the ICD: set its transport to **Frame**, shorten
+it, or fix its CAN ID.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Failed to send request"}>
+<Problem.Cause>
+
+The interface did not take a request, such as when its send queue stays full. The task
+tries the request again at its next period, and keeps reading.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check the bus status for errors, and check that another node acknowledges frames on the
+bus.
 
 </Problem.Fix>
 </Problem.Item>
