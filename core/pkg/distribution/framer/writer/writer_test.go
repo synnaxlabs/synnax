@@ -3045,6 +3045,12 @@ func (r indexResolver) Resolve(
 				LocalKey:    k.LocalKey(),
 				LocalIndex:  idx.LocalKey(),
 			}
+		} else if k.Free() {
+			records[k] = channel.Channel{
+				Leaseholder: k.Lease(),
+				LocalKey:    k.LocalKey(),
+				Virtual:     true,
+			}
 		}
 	}
 	return records, nil
