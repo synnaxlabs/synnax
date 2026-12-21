@@ -11,6 +11,7 @@ import numpy as np
 
 import synnax as sy
 from console.case import ConsoleCase
+from framework.utils import create_time_index
 from x import random_name
 from x.telem import to_float
 
@@ -31,11 +32,7 @@ class RenameChangeDialog(ConsoleCase):
         super().setup()
         suffix = random_name()
         self.new_name = f"renamed_source_{suffix}"
-        self.index = self.client.channels.create(
-            name=f"source_time_{suffix}",
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
+        self.index = create_time_index(self.client, f"source_time_{suffix}")
         self.source = self.client.channels.create(
             name=f"source_{suffix}",
             data_type=sy.DataType.FLOAT32,

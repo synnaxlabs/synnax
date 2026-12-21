@@ -17,6 +17,7 @@ from console.schematic import (
     Setpoint,
     Symbol,
 )
+from framework.utils import create_time_index
 from synnax import enumeration
 from x import random_name
 
@@ -43,9 +44,7 @@ class StaleIndicator(ConsoleCase):
     def run(self) -> None:
         client = self.client
         suffix = random_name()
-        index = client.channels.create(
-            name=f"stale_idx_{suffix}", is_index=True, data_type=sy.DataType.TIMESTAMP
-        )
+        index = create_time_index(client, f"stale_idx_{suffix}")
         light_ch = client.channels.create(
             name=f"stale_light_{suffix}", data_type=sy.DataType.UINT8, index=index.key
         )
