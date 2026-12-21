@@ -38,6 +38,7 @@ export * from "@/platform/icd/stored";
 export { configureTargets } from "@/platform/icd/targetChannels";
 export * from "@/platform/icd/Targets";
 export * from "@/platform/icd/tree";
+export * from "@/platform/icd/typed";
 export * from "@/platform/icd/ValueField";
 export * from "@/platform/icd/words";
 export * from "@/platform/icd/write";
