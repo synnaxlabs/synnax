@@ -1149,12 +1149,35 @@ std::unique_ptr<WriteTask> create_state_write_task(
         )
     );
 }
+
+/// @brief starts write_task, lets its state writer open after the start answer, and
+/// expects the next status to be an error with message, caused by OPEN_ERR.
+void expect_error_once_writer_opens(
+    driver::task::MockContext &ctx,
+    WriteTask &write_task,
+    Gate &open,
+    const std::string &message
+) {
+    x::breaker::Breaker cancel;
+    ASSERT_TRUE(write_task.start("start_cmd", cancel));
+    x::defer::defer stop([&] {
+        open.release();
+        write_task.stop("stop_cmd", true);
+    });
+    ASSERT_EVENTUALLY_EQ(ctx.snapshot().size(), 1);
+    EXPECT_EQ(ctx.snapshot()[0].message, "Started task");
+    open.release();
+    ASSERT_EVENTUALLY_GE(ctx.snapshot().size(), 2);
+    const auto status = ctx.snapshot()[1];
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, message);
+    EXPECT_EQ(status.description, OPEN_ERR.data());
+}
 }
 
 /// @brief it should report a failed start when the state writer fails to open after
 /// the command streamer opens.
 TEST(TestCommonWriteTask, StateWriterOpenErrorFailsStart) {
-    x::breaker::Breaker cancel;
     auto ctx = create_context();
     Gate open;
     const auto writer_factory = std::make_shared<pipeline::testutil::WriterFactory>(
@@ -1168,19 +1191,9 @@ TEST(TestCommonWriteTask, StateWriterOpenErrorFailsStart) {
         std::make_shared<std::vector<x::telem::Frame>>()
     );
 
-    ASSERT_TRUE(write_task->start("start_cmd", cancel));
-    x::defer::defer stop([&] {
-        open.release();
-        write_task->stop("stop_cmd", true);
-    });
-    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
-    EXPECT_EQ(ctx->snapshot()[0].message, "Started task");
-    open.release();
-    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
-    const auto status = ctx->snapshot()[1];
-    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(status.message, "Failed to start task");
-    EXPECT_EQ(status.description, "no control authority");
+    ASSERT_NO_FATAL_FAILURE(
+        expect_error_once_writer_opens(*ctx, *write_task, open, "Failed to start task")
+    );
 }
 
 /// @brief it should report a failed command while the state writer is still opening.
@@ -1221,7 +1234,6 @@ TEST(TestCommonWriteTask, CommandErrorWhileStateWriterOpens) {
 /// @brief it should report a failed write when the state writer fails to reopen
 /// after it opened.
 TEST(TestCommonWriteTask, StateWriterReopenErrorFailsWrite) {
-    x::breaker::Breaker cancel;
     auto ctx = create_context();
     // The second state write fails, the writer closes as unreachable, and the reopen
     // fails.
@@ -1241,19 +1253,12 @@ TEST(TestCommonWriteTask, StateWriterReopenErrorFailsWrite) {
         std::make_shared<std::vector<x::telem::Frame>>()
     );
 
-    ASSERT_TRUE(write_task->start("start_cmd", cancel));
-    x::defer::defer stop([&] {
-        open.release();
-        write_task->stop("stop_cmd", true);
-    });
-    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
-    EXPECT_EQ(ctx->snapshot()[0].message, "Started task");
-    open.release();
-    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
-    const auto status = ctx->snapshot()[1];
-    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(status.message, "Failed to write commands");
-    EXPECT_EQ(status.description, "no control authority");
+    ASSERT_NO_FATAL_FAILURE(expect_error_once_writer_opens(
+        *ctx,
+        *write_task,
+        open,
+        "Failed to write commands"
+    ));
 }
 
 /// @brief it should stop when both pipelines run out of retries while the Core is
@@ -1969,6 +1974,40 @@ TEST(TestCommonWriteTask, StoppedSinkGivesNoHeldWarning) {
     ASSERT_TRUE(w.task->stop("stop", true));
 }
 
+namespace {
+/// @brief a breaker that retries a wait for a license each millisecond.
+const x::breaker::Config LICENSE_BREAKER{
+    .name = "license",
+    .base_interval = x::telem::MILLISECOND,
+    .max_retries = x::breaker::RETRY_INFINITELY,
+    .scale = 1,
+};
+
+/// @brief expects ctx to show a wait for a license, then a later status that clears
+/// it. A status that answers no command goes out at most once per second.
+void expect_license_wait_shown_then_cleared(driver::task::MockContext &ctx) {
+    const auto showed = [&] {
+        return std::ranges::any_of(ctx.snapshot(), [](const auto &s) {
+            return s.message == "Waiting for a license";
+        });
+    };
+    const auto shows = [&] {
+        const auto statuses = ctx.snapshot();
+        return !statuses.empty() && statuses.back().message == "Waiting for a license";
+    };
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        showed(),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    ASSERT_EVENTUALLY_FALSE_WITH_TIMEOUT(
+        shows(),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+}
+}
+
 /// @brief it should show a license warning while its state writer waits for a license,
 /// and clear it once the writer has stayed open for the warning delay.
 TEST(TestCommonWriteTask, WarnsWhileStateWriterWaitsForALicense) {
@@ -1992,38 +2031,14 @@ TEST(TestCommonWriteTask, WarnsWhileStateWriterWaitsForALicense) {
     WriteTask write_task(
         task,
         ctx,
-        x::breaker::Config{
-            .name = "license",
-            .base_interval = x::telem::MILLISECOND,
-            .max_retries = x::breaker::RETRY_INFINITELY,
-            .scale = 1,
-        },
+        LICENSE_BREAKER,
         std::move(sink),
         writer_factory,
         streamer_factory
     );
     ASSERT_TRUE(write_task.start("cmd", cancel));
     x::defer::defer stop([&] { write_task.stop("stop", true); });
-    const auto showed = [&] {
-        return std::ranges::any_of(ctx->snapshot(), [](const auto &s) {
-            return s.message == "Waiting for a license";
-        });
-    };
-    const auto shows = [&] {
-        const auto statuses = ctx->snapshot();
-        return !statuses.empty() && statuses.back().message == "Waiting for a license";
-    };
-    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-        showed(),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(10)
-    );
-    // A status that answers no command goes out at most once per second.
-    ASSERT_EVENTUALLY_FALSE_WITH_TIMEOUT(
-        shows(),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(10)
-    );
+    ASSERT_NO_FATAL_FAILURE(expect_license_wait_shown_then_cleared(*ctx));
 }
 
 /// @brief it should show a license warning while its command streamer reopens into a
@@ -2072,37 +2087,14 @@ TEST(TestCommonWriteTask, WarnsWhileCommandStreamerWaitsForALicense) {
     WriteTask write_task(
         task,
         ctx,
-        x::breaker::Config{
-            .name = "license",
-            .base_interval = x::telem::MILLISECOND,
-            .max_retries = x::breaker::RETRY_INFINITELY,
-            .scale = 1,
-        },
+        LICENSE_BREAKER,
         std::move(sink),
         std::make_shared<pipeline::testutil::WriterFactory>(),
         streamer_factory
     );
     ASSERT_TRUE(write_task.start("cmd", cancel));
     x::defer::defer stop([&] { write_task.stop("stop", true); });
-    const auto showed = [&] {
-        return std::ranges::any_of(ctx->snapshot(), [](const auto &s) {
-            return s.message == "Waiting for a license";
-        });
-    };
-    const auto shows = [&] {
-        const auto statuses = ctx->snapshot();
-        return !statuses.empty() && statuses.back().message == "Waiting for a license";
-    };
-    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-        showed(),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(10)
-    );
-    ASSERT_EVENTUALLY_FALSE_WITH_TIMEOUT(
-        shows(),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(10)
-    );
+    ASSERT_NO_FATAL_FAILURE(expect_license_wait_shown_then_cleared(*ctx));
 }
 
 /// @brief it should keep the Core warning of a task with no state channels while its
