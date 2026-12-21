@@ -63,8 +63,11 @@ type Calculator struct {
 	start     telem.TimeStamp
 	// clock stamps every cycle. Producers without an upstream timestamp to carry
 	// forward stamp from it; upstream timestamps take precedence over it.
-	clock   telem.MonoClock
-	closers closers
+	clock telem.MonoClock
+	// timeClock is the clock that the time of the output goes under: the clock of the
+	// newest series of the primary input that has one.
+	timeClock uint32
+	closers   closers
 	// err is the first node error of the running Next call.
 	err error
 	// failed is true from a failed step until the next clean step with output.
@@ -249,6 +252,7 @@ func newCalculator(
 		closers:   closers,
 		start:     telem.Now(),
 		clock:     telem.MonoClock{Source: cfg.Now},
+		timeClock: uint32(cfg.Module.Clock),
 		failed:    cfg.Failed,
 		budget:    budget,
 	}
@@ -415,6 +419,7 @@ func (c *Calculator) Next(
 	output framer.Frame,
 ) (framer.Frame, bool, error) {
 	c.state.channel.Ingest(input.ToStorage())
+	c.followPrimary(input)
 	c.budget.Reset()
 	c.join.stale = c.join.stale[:0]
 	if now := c.cfg.Now(); now > c.join.arrival {
@@ -463,13 +468,32 @@ func (c *Calculator) Next(
 	return frame.NewFromStorage(ofr), true, nil
 }
 
+// followPrimary moves the time of the output to the clock of the newest series of the
+// primary input in fr that has one. A channel with no index can change clocks between
+// series, as when another writer takes it over.
+func (c *Calculator) followPrimary(fr framer.Frame) {
+	if c.cfg.Module.Primary == 0 {
+		return
+	}
+	series := fr.Get(c.cfg.Module.Primary).Series
+	for _, s := range slices.Backward(series) {
+		if s.Clock == 0 {
+			continue
+		}
+		if s.Clock != c.timeClock {
+			c.timeClock = s.Clock
+			c.state.channel.SetClock(uint32(c.cfg.Module.Channel.Key()), s.Clock)
+		}
+		return
+	}
+}
+
 // stampClocks gives the series of fr from index from on, which the calculation wrote,
-// the clock of the calculated channel: the clock of its primary input.
+// the clock of the primary input series that they came from.
 func (c *Calculator) stampClocks(fr telem.Frame[uint32], from int) {
-	clock := uint32(c.cfg.Module.Clock)
 	for i := from; i < len(fr.RawKeys()); i++ {
 		s := fr.RawSeriesAt(i)
-		s.Clock = clock
+		s.Clock = c.timeClock
 		fr.SetRawSeriesAt(i, s)
 	}
 }

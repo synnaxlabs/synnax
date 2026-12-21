@@ -959,6 +959,67 @@ var _ = Describe("Calculator", Ordered, func() {
 			},
 		)
 
+		Specify(
+			"Should time the output of a stored channel with no index by the clock "+
+				"of each series it came from",
+			func(ctx SpecContext) {
+				base := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float64T,
+				}
+				Create(ctx, db, channelSvc, &base)
+				c, calc := open(ctx, nil, nil, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Float64T,
+					Expression: fmt.Sprintf("return %s * 2", base.Name),
+				})
+				Expect(clockOf(calc)).To(BeZero())
+				// next sends the samples of base at seconds on clock, as a writer that
+				// storage gave clock sends them, and returns the output.
+				next := func(
+					clock channel.Key,
+					alignment telem.Alignment,
+					seconds ...telem.TimeStamp,
+				) frame.Frame {
+					GinkgoHelper()
+					stamps := telem.NewSeriesSecondsTSV(slices.Clone(seconds)...)
+					values := make([]float64, len(seconds))
+					for i, sec := range seconds {
+						values[i] = float64(sec)
+					}
+					data := telem.NewSeries(values)
+					stamps.Alignment, data.Alignment = alignment, alignment
+					stamps.Clock, data.Clock = uint32(clock), uint32(clock)
+					of, changed := MustSucceed2(c.Next(
+						ctx,
+						frame.NewMulti(
+							[]channel.Key{clock, base.Key()},
+							[]telem.Series{stamps, data},
+						),
+						frame.Frame{},
+					))
+					Expect(changed).To(BeTrue())
+					Expect(of.Get(calc.Key()).Series).To(HaveLen(1))
+					out := of.Get(calc.Key()).Series[0]
+					Expect(out.Clock).To(Equal(uint32(clock)))
+					Expect(out.Alignment).To(Equal(alignment))
+					times := of.TimeOf(calc.Key()).Series
+					Expect(times).To(HaveLen(1))
+					Expect(times[0].Clock).To(Equal(uint32(clock)))
+					Expect(
+						times[0],
+					).To(MatchSeriesData(telem.NewSeriesSecondsTSV(slices.Clone(seconds)...)))
+					return of
+				}
+				first, second := channel.Key(9001), channel.Key(9002)
+				of := next(first, telem.NewAlignment(1, 0), 1, 2, 3)
+				Expect(of.Get(calc.Key()).Series[0]).To(MatchSeriesDataV(2.0, 4.0, 6.0))
+				of = next(second, telem.NewAlignment(4, 0), 4, 5)
+				Expect(of.Get(calc.Key()).Series[0]).To(MatchSeriesDataV(8.0, 10.0))
+				Expect(of.Get(first).Series).To(BeEmpty())
+			},
+		)
+
 		Specify("Two persisted channels shared index", func(ctx SpecContext) {
 			indexes := []channel.Channel{{
 				Name:     UniqueChannelName(),

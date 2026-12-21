@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/ir"
+	stlchannels "github.com/synnaxlabs/arc/stl/channels"
 	stljoin "github.com/synnaxlabs/arc/stl/join"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -521,6 +522,59 @@ var _ = Describe("Join", func() {
 				unclocked(ctx, name+"_u")
 				return "return " + name + "_a + " + name + "_u"
 			}),
+	)
+
+	DescribeTable("Should time the output by the input that times it", func(
+		ctx SpecContext,
+		name string,
+		makeInputs func(SpecContext, string) (string, channel.Channel, channel.Key),
+	) {
+		expression, primary, clock := makeInputs(ctx, name)
+		mod := MustSucceed(compileCalc(ctx, name, expression))
+		Expect(mod.Primary).To(Equal(primary.Key()))
+		Expect(mod.Clock).To(Equal(clock))
+		if primary.Key() == 0 {
+			Expect(mod.Dependencies.Groups).To(BeEmpty())
+			return
+		}
+		Expect(mod.Dependencies.Groups).To(Equal([]stlchannels.Group{{
+			Channels: []uint32{uint32(mod.Channel.Key())},
+			Clock:    uint32(clock),
+		}}))
+	},
+		Entry("an input with an index", "time_index", func(
+			ctx SpecContext,
+			name string,
+		) (string, channel.Channel, channel.Key) {
+			a := timed(ctx, name+"_a")
+			return "return " + name + "_a * 2", a, a.Index()
+		}),
+		Entry("a stored input with no index", "time_no_index", func(
+			ctx SpecContext,
+			name string,
+		) (string, channel.Channel, channel.Key) {
+			s := create(
+				ctx,
+				channel.Channel{Name: name + "_s", DataType: telem.Float32T},
+			)
+			return "return " + name + "_s * 2", s, 0
+		}),
+		Entry("the primary of joined inputs", "time_joined", func(
+			ctx SpecContext,
+			name string,
+		) (string, channel.Channel, channel.Key) {
+			a := timed(ctx, name+"_a")
+			create(ctx, channel.Channel{Name: name + "_s", DataType: telem.Float32T})
+			return "return " + name + "_a + " + name + "_s", a, a.Index()
+		}),
+		Entry("inputs that pair by arrival", "time_arrival", func(
+			ctx SpecContext,
+			name string,
+		) (string, channel.Channel, channel.Key) {
+			virtual(ctx, name+"_a")
+			virtual(ctx, name+"_b")
+			return "return " + name + "_a + " + name + "_b", channel.Channel{}, 0
+		}),
 	)
 
 	DescribeTable("Should fail a joined calculation with no primary input among its "+

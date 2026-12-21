@@ -141,6 +141,10 @@ var _ = Describe("A channel with no index", func() {
 		Expect(
 			merged(fr.Get(calc.Key()).Series).Unmarshal[float32](),
 		).To(Equal(twice()))
+		stamps := fr.TimeOf(calc.Key())
+		Expect(stamps.Len()).To(Equal(int64(count)))
+		Expect(stamps.Series[0].Clock).To(Equal(uint32(clock)))
+		Expect(stamps.Series[0].ValueAt[telem.TimeStamp](0)).To(Equal(telem.SecondTS))
 	})
 
 	It("Should pace a calculation on its history in chunks", func(ctx SpecContext) {

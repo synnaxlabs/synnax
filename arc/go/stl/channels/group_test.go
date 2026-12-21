@@ -241,6 +241,57 @@ var _ = Describe("Group time", func() {
 		fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
 		Expect(fr.KeysSlice()).To(Equal([]uint32{3}))
 	})
+
+	Describe("SetClock", func() {
+		It(
+			"Should flush the time of a group with no clock under the clock set",
+			func() {
+				s := newState([]channels.Digest{{Key: 3, DataType: telem.Float32T}})
+				s.SetClock(3, 8)
+				writeValue(s, 3, telem.NewSeriesV[float32](1))
+				fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
+				Expect(fr.KeysSlice()).To(Equal([]uint32{3, 8}))
+				Expect(data(8, fr)).To(MatchSeriesDataV(flushNow))
+			},
+		)
+
+		It("Should flush the time under each clock set, in turn", func() {
+			s := newState([]channels.Digest{
+				{Key: 1, DataType: telem.Float32T, Index: 2},
+				{Key: 2, DataType: telem.TimestampT, Index: 2},
+			})
+			s.SetClock(1, 8)
+			writeValue(s, 1, telem.NewSeriesV[float32](1))
+			fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
+			Expect(fr.KeysSlice()).To(Equal([]uint32{1, 8}))
+			s.SetClock(1, 9)
+			writeValue(s, 1, telem.NewSeriesV[float32](2))
+			fr, _, _ = s.Flush(telem.Frame[uint32]{}, flushNow+telem.SecondTS)
+			Expect(fr.KeysSlice()).To(Equal([]uint32{1, 9}))
+			Expect(data(9, fr)).To(MatchSeriesDataV(flushNow + telem.SecondTS))
+		})
+
+		It("Should flush no time after the clock is set to zero", func() {
+			s := newState([]channels.Digest{
+				{Key: 1, DataType: telem.Float32T, Index: 2},
+				{Key: 2, DataType: telem.TimestampT, Index: 2},
+			})
+			s.SetClock(1, 0)
+			writeValue(s, 1, telem.NewSeriesV[float32](1))
+			fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
+			Expect(fr.KeysSlice()).To(Equal([]uint32{1}))
+		})
+
+		It("Should change nothing for an output in no group", func() {
+			s := newState(
+				[]channels.Digest{{Key: 3, DataType: telem.Float32T, Virtual: true}},
+			)
+			s.SetClock(3, 8)
+			writeValue(s, 3, telem.NewSeriesV[float32](1))
+			fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
+			Expect(fr.KeysSlice()).To(Equal([]uint32{3}))
+		})
+	})
 })
 
 var _ = Describe("Reads by clock", func() {
