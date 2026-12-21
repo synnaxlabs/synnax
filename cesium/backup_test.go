@@ -252,7 +252,7 @@ var _ = Describe("Meta backup", func() {
 					),
 				)).To(Succeed())
 				changed := metaDataCh
-				changed.Concurrency = cesium.Concurrency(control.ConcurrencyShared)
+				changed.Concurrency = testutil.Concurrency(control.ConcurrencyShared)
 				Expect(xfs.WriteFile(
 					MustSucceed(fs.Sub(channelKeyToPath(metaDataCh.Key))),
 					meta.File,
@@ -271,7 +271,7 @@ var _ = Describe("Meta backup", func() {
 					meta.File,
 				)), &restored)).To(Succeed())
 				Expect(restored.Concurrency).
-					To(Equal(cesium.Concurrency(control.ConcurrencyExclusive)))
+					To(Equal(testutil.Concurrency(control.ConcurrencyExclusive)))
 
 				db := mustOpenDBOnFS(ctx, fs)
 				frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))
@@ -549,8 +549,6 @@ var _ = Describe("Meta backup", func() {
 			Expect(files).To(ContainElements(
 				"0000000000000001.head",
 				"0000000000000001.log",
-				"1/channel",
-				"2/channel",
 			))
 			Expect(files).To(ContainElement(MatchRegexp(`^2/[0-9a-f]{16}\.seg$`)))
 

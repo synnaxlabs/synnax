@@ -19,6 +19,9 @@ import (
 // Channel describes a channel that a spec writes: its key, data type, and index.
 type Channel = channel.Channel
 
+// Concurrency is the concurrency of a channel's writers.
+type Concurrency = channel.Concurrency
+
 // Types returns the data type of each of chs by key, for WriterConfig.Types.
 func Types(chs ...Channel) map[channel.Key]telem.DataType {
 	types := make(map[channel.Key]telem.DataType, len(chs))

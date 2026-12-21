@@ -10,7 +10,6 @@
 package cesium_test
 
 import (
-	jsonv2 "encoding/json/v2"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -18,8 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/meta"
-	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -46,11 +44,9 @@ var _ = Describe("Orphan pass", func() {
 		Expect(db.Close(ctx)).To(Succeed())
 		// The directory of a virtual channel of the old layout leaves key 1, with no
 		// segment, torn.
-		Expect(meta.Write(
-			MustSucceed(disk.Sub("1")),
-			cesium.Channel{Key: 1, Virtual: true, DataType: telem.StringT},
-			json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true)),
-		)).To(Succeed())
+		Expect(oldlayout.Write(disk, oldlayout.Key{Channel: oldlayout.Channel{
+			Key: 1, Virtual: true, DataType: telem.StringT,
+		}})).To(Succeed())
 		gate := rootListGateFS{
 			FS:      disk,
 			armed:   &atomic.Bool{},

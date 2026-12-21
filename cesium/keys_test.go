@@ -10,15 +10,12 @@
 package cesium_test
 
 import (
-	jsonv2 "encoding/json/v2"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/meta"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
-	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -29,11 +26,9 @@ var _ = Describe("Keys", func() {
 		"stay, and each virtual channel directory, in key order", func(ctx SpecContext) {
 		mem := xfs.NewMem()
 		virtual := GenerateChannelKey()
-		Expect(meta.Write(
-			MustSucceed(mem.Sub(channelKeyToPath(virtual))),
-			cesium.Channel{Key: virtual, Virtual: true, DataType: telem.StringT},
-			json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true)),
-		)).To(Succeed())
+		Expect(oldlayout.Write(mem, oldlayout.Key{Channel: oldlayout.Channel{
+			Key: virtual, Virtual: true, DataType: telem.StringT,
+		}})).To(Succeed())
 		db := mustOpenDBOnFS(ctx, mem)
 		index, data, deleted := GenerateChannelKey(), GenerateChannelKey(),
 			GenerateChannelKey()
