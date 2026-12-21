@@ -68,9 +68,10 @@ class Text {
         [[nodiscard]] x::errors::Error
         append_float(double v, x::telem::Series &dst) const;
         /// @brief returns the value of the field in items, the items of one line, or
-        /// an empty view when the line has none.
+        /// an empty view when the line has none. A tagged field skips the first fixed
+        /// items, which the prefix fills.
         [[nodiscard]] std::string_view
-        value(const std::vector<std::string_view> &items) const;
+        value(const std::vector<std::string_view> &items, std::size_t fixed) const;
         /// @brief appends the sample of value, or the field's default when value is
         /// empty, to dst.
         [[nodiscard]] x::errors::Error
@@ -80,6 +81,9 @@ class Text {
     struct Message {
         std::string name;
         std::string delimiter;
+        /// @brief fixed is the number of items that the prefix fills, which hold no
+        /// tagged value.
+        std::size_t fixed = 0;
         std::vector<Field> fields;
         std::vector<x::telem::Series> samples;
         std::vector<Failure> failures;

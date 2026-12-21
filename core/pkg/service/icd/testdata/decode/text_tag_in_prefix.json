@@ -1,0 +1,37 @@
+{
+  "description": "A tagged field reads no item that the prefix fills, even when the prefix starts with its tag.",
+  "messages": [
+    {
+      "name": "temp",
+      "payload": {
+        "format": "text",
+        "delimiter": ",",
+        "prefix": "TEMP",
+        "fields": [
+          {
+            "key": "00000000-0000-4000-8000-000000000001",
+            "name": "t",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "encoding": "tagged",
+            "tag": "T"
+          }
+        ]
+      },
+      "bindings": [
+        {
+          "field": "00000000-0000-4000-8000-000000000001",
+          "data_type": "float64"
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "text": "TEMP,T21.5",
+      "message": "temp",
+      "samples": [21.5]
+    }
+  ]
+}

@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -55,6 +56,17 @@ x::errors::Error check_tag(const std::string &tag, const std::string_view delimi
     if (x::strings::TRIMMED.contains(tag.front()))
         return x::errors::Error(CONFIG_ERROR, "the tag starts with whitespace");
     return x::errors::NIL;
+}
+
+/// @brief returns the number of items that prefix fills in a line split on delimiter.
+std::size_t
+prefix_items(const std::string_view prefix, const std::string_view delimiter) {
+    if (prefix.empty() || delimiter.empty()) return 0;
+    std::size_t n = 1;
+    for (auto at = prefix.find(delimiter); at != std::string_view::npos;
+         at = prefix.find(delimiter, at + delimiter.size()))
+        n++;
+    return prefix.ends_with(delimiter) ? n - 1 : n;
 }
 
 /// @brief returns the double of the shortest decimal text of v, so that a float32
@@ -117,11 +129,14 @@ x::errors::Error Text::Field::append_float(double v, x::telem::Series &dst) cons
     return write_float(v, this->narrow, dst);
 }
 
-std::string_view Text::Field::value(const std::vector<std::string_view> &items) const {
+std::string_view Text::Field::value(
+    const std::vector<std::string_view> &items,
+    const std::size_t fixed
+) const {
     if (!this->tagged)
         return this->position < items.size() ? x::strings::trim(items[this->position])
                                              : std::string_view{};
-    for (const auto item: items) {
+    for (const auto item: items | std::views::drop(fixed)) {
         const auto t = x::strings::trim(item);
         const auto claimed = [&t](const std::string &l) { return t.starts_with(l); };
         if (t.starts_with(this->tag) && !std::ranges::any_of(this->longer, claimed))
@@ -154,7 +169,11 @@ Text::create(const std::vector<TextMessage> &messages) {
     t.messages.reserve(messages.size());
     for (std::size_t i = 0; i < messages.size(); i++) {
         const auto &m = messages[i];
-        Message msg{.name = m.name, .delimiter = m.payload.delimiter};
+        Message msg{
+            .name = m.name,
+            .delimiter = m.payload.delimiter,
+            .fixed = prefix_items(m.payload.prefix, m.payload.delimiter),
+        };
         std::map<icd::FieldKey, const icd::TextField *> by_key;
         for (const auto &f: m.payload.fields)
             by_key[icd::base(f).key] = &f;
@@ -243,7 +262,7 @@ std::optional<std::size_t> Text::decode(const std::string_view line) {
         const auto &f = m.fields[i];
         auto &dst = m.samples[i];
         dst.clear();
-        const auto value = f.value(this->items);
+        const auto value = f.value(this->items, m.fixed);
         auto err = f.decode(value, dst);
         if (!err) continue;
         dst.clear();
