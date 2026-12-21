@@ -274,6 +274,17 @@ var _ = Describe("Writer", func() {
 				))
 			},
 		)
+		It("Should return an error if a free key has no record", func(ctx SpecContext) {
+			free := channel.NewKey(node.KeyFree, 22)
+			Expect(s.dist.Framer.OpenWriter(ctx, writer.Config{
+				Keys:           []channel.Key{free},
+				Start:          10 * telem.SecondTS,
+				ControlSubject: testSubject,
+			})).Error().To(SatisfyAll(
+				MatchError(query.ErrNotFound),
+				MatchError(HavePrefix(fmt.Sprintf("channel <%d>: ", free))),
+			))
+		})
 		DescribeTable(
 			"Should open a session that writes a data channel that the writer of another "+
 				"session holds",
@@ -2704,7 +2715,7 @@ var _ = Describe("Writer", func() {
 				streamer.Flow(sCtx)
 				var res framer.StreamerResponse
 				Eventually(ctx, out.Outlet()).Should(Receive(&res))
-				s.dist.Framer.SetChannelResolver(indexResolver{})
+				s.dist.Framer.SetChannelResolver(indexResolver{ch.Key(): 0})
 				writer := MustOpen(s.dist.Framer.OpenWriter(ctx, writer.Config{
 					Keys:           keys,
 					Start:          10 * telem.SecondTS,
@@ -2750,7 +2761,7 @@ var _ = Describe("Writer", func() {
 				streamer.Flow(sCtx)
 				var res framer.StreamerResponse
 				Eventually(ctx, out.Outlet()).Should(Receive(&res))
-				s.dist.Framer.SetChannelResolver(indexResolver{})
+				s.dist.Framer.SetChannelResolver(indexResolver{ch.Key(): 0})
 				writer := MustOpen(s.dist.Framer.OpenWriter(ctx, writer.Config{
 					Keys:           keys,
 					Start:          10 * telem.SecondTS,
@@ -2995,8 +3006,9 @@ var _ = Describe("Writer", func() {
 				}))
 				data, unindexed := created[0], created[1]
 				s.dist.Framer.SetChannelResolver(indexResolver{
-					idx.Key():  idx.Key(),
-					data.Key(): idx.Key(),
+					idx.Key():       idx.Key(),
+					data.Key():      idx.Key(),
+					unindexed.Key(): 0,
 				})
 				received, _, _ := writeAndReceive(
 					ctx,
@@ -3031,6 +3043,8 @@ var _ = Describe("Writer", func() {
 })
 
 // indexResolver resolves the records of free channels from a fixed key-to-index map.
+// indexResolver resolves each key in it to a record that the mapped key indexes, or to
+// a record with no index when the mapped key is zero.
 type indexResolver map[channel.Key]channel.Key
 
 func (r indexResolver) Resolve(
