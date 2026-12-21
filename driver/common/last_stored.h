@@ -64,22 +64,18 @@ inline std::pair<std::optional<x::telem::Timestamp>, x::errors::Error> last_stor
 constexpr std::int64_t RATE_SAMPLES = 17;
 
 /// @brief reads the newest RATE_SAMPLES stored samples of a channel before end, or
-/// fewer when fewer exist, with the stamps of its index for the same alignments. A read
-/// can take more samples to keep the samples of one stamp together.
+/// fewer when fewer exist. A read can take more samples to keep the samples of one
+/// stamp together.
 /// @param channel the key of the channel.
-/// @param index the key of the index of the channel, which may be the channel.
-/// @returns a frame of the samples of channel and index, empty when the channel holds
-/// none, and the error of the read.
+/// @returns a frame of the samples of channel, whose times hold their stamps by clock,
+/// empty when the channel holds none, and the error of the read.
 inline std::pair<x::telem::Frame, x::errors::Error> last_samples(
     const synnax::framer::Client &client,
     const synnax::channel::Key channel,
-    const synnax::channel::Key index,
     const x::telem::Timestamp end
 ) {
-    std::vector<synnax::channel::Key> keys{channel};
-    if (index != channel) keys.push_back(index);
     auto [it, open_err] = client.open_iterator({
-        .channels = keys,
+        .channels = {channel},
         .bounds = {x::telem::Timestamp(0), end},
         .chunk_size = RATE_SAMPLES,
     });

@@ -98,18 +98,19 @@ TEST(LastSamples, ReadsTheLast17SamplesAndTheirStamps) {
         ASSERT_NIL_P(writer.commit());
         ASSERT_NIL(writer.close());
     }
-    const auto fr = ASSERT_NIL_P(
-        last_samples(client.telem, data.key, index.key, at(1000))
-    );
+    const auto fr = ASSERT_NIL_P(last_samples(client.telem, data.key, at(1000)));
     std::vector<float> values;
     std::vector<x::telem::Timestamp> stamps;
     for (const auto &[key, series]: fr) {
-        if (key == data.key)
-            for (const auto v: series.values<float>())
-                values.push_back(v);
-        if (key == index.key)
-            for (const auto t: series.values<std::int64_t>())
-                stamps.emplace_back(t);
+        EXPECT_EQ(key, data.key);
+        for (const auto v: series.values<float>())
+            values.push_back(v);
+    }
+    ASSERT_NE(fr.times, nullptr);
+    for (const auto &[group, time]: *fr.times) {
+        EXPECT_EQ(time.clock, index.key);
+        for (const auto t: time.values<std::int64_t>())
+            stamps.emplace_back(t);
     }
     std::vector<float> want_values;
     std::vector<x::telem::Timestamp> want_stamps;
@@ -137,9 +138,7 @@ TEST(LastSamples, ReadsOnlyBeforeEnd) {
     ASSERT_NIL(writer.write(fr));
     ASSERT_NIL_P(writer.commit());
     ASSERT_NIL(writer.close());
-    const auto read = ASSERT_NIL_P(
-        last_samples(client.telem, data.key, index.key, at(12))
-    );
+    const auto read = ASSERT_NIL_P(last_samples(client.telem, data.key, at(12)));
     std::vector<float> values;
     for (const auto &[key, series]: read)
         if (key == data.key)
@@ -148,12 +147,48 @@ TEST(LastSamples, ReadsOnlyBeforeEnd) {
     EXPECT_EQ(values, (std::vector<float>{1, 2}));
 }
 
+/// @brief it should read the last samples of a channel with no index and their stamps,
+/// on the clock that storage picked for them.
+TEST(LastSamples, ReadsAChannelWithNoIndexAndItsStamps) {
+    auto client = new_test_client();
+    synnax::channel::Channel data{
+        .name = make_unique_channel_name("no_index"),
+        .data_type = x::telem::FLOAT32_T,
+    };
+    ASSERT_NIL(client.channels.create(data));
+    const auto at = [](const int seconds) {
+        return x::telem::Timestamp(seconds * x::telem::SECOND.nanoseconds());
+    };
+    auto cfg = absolute_writer_config({data.key}, at(10));
+    cfg.time_groups = {{data.key}};
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(cfg));
+    x::telem::Frame fr(1);
+    fr.emplace(data.key, x::telem::Series(std::vector<float>{1, 2, 3}));
+    fr.emplace_time(0, x::telem::Series(std::vector{at(10), at(11), at(12)}));
+    ASSERT_NIL(writer.write(fr));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+    const auto read = ASSERT_NIL_P(last_samples(client.telem, data.key, at(12)));
+    ASSERT_EQ(read.size(), 1);
+    EXPECT_EQ(read.channels->at(0), data.key);
+    EXPECT_EQ(read.series->at(0).values<float>(), (std::vector<float>{1, 2}));
+    ASSERT_NE(read.times, nullptr);
+    ASSERT_EQ(read.times->size(), 1);
+    const auto &time = read.times->at(0).series;
+    EXPECT_NE(time.clock, 0);
+    EXPECT_EQ(time.clock, read.series->at(0).clock);
+    EXPECT_EQ(
+        time.values<std::int64_t>(),
+        (std::vector{at(10).nanoseconds(), at(11).nanoseconds()})
+    );
+}
+
 /// @brief it should read nothing from a channel with no data.
 TEST(LastSamples, ReadsNothingFromAnEmptyChannel) {
     auto client = new_test_client();
     const auto [index, data] = create_indexed_pair(client);
     const auto fr = ASSERT_NIL_P(
-        last_samples(client.telem, data.key, index.key, x::telem::Timestamp::now())
+        last_samples(client.telem, data.key, x::telem::Timestamp::now())
     );
     EXPECT_TRUE(fr.empty());
 }

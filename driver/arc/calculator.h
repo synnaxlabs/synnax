@@ -148,26 +148,66 @@ private:
         return inputs;
     }
 
-    /// @brief returns the samples of key in frame as one series, with the alignment of
-    /// the first, or nothing when frame holds none. Only the newest series of one
-    /// data type are kept.
-    static std::optional<x::telem::Series>
-    flatten(const x::telem::Frame &frame, const ::arc::types::ChannelKey key) {
+    /// @brief returns the newest series of key in frame that have one data type, or
+    /// none when frame holds no series of key.
+    static std::vector<const x::telem::Series *>
+    newest(const x::telem::Frame &frame, const ::arc::types::ChannelKey key) {
         std::vector<const x::telem::Series *> parts;
-        for (const auto &[k, s]: frame)
-            if (k == key) parts.push_back(&s);
-        if (parts.empty()) return std::nullopt;
-        const auto type = parts.back()->data_type();
-        auto first = parts.size();
-        while (first > 0 && parts[first - 1]->data_type() == type)
-            first--;
+        for (const auto &[k, s]: frame) {
+            if (k != key) continue;
+            if (!parts.empty() && parts.back()->data_type() != s.data_type())
+                parts.clear();
+            parts.push_back(&s);
+        }
+        return parts;
+    }
+
+    /// @brief returns the samples of parts, which holds at least one series, as one
+    /// series with the alignment of the first.
+    static x::telem::Series
+    flatten(const std::vector<const x::telem::Series *> &parts) {
+        const auto type = parts.front()->data_type();
         size_t cap = 0;
-        for (auto i = first; i < parts.size(); i++)
-            cap += type.is_variable() ? parts[i]->byte_size() : parts[i]->size();
-        std::optional<x::telem::Series> out(std::in_place, type, cap);
-        for (auto i = first; i < parts.size(); i++)
-            out->write(*parts[i]);
-        out->alignment = parts[first]->alignment;
+        for (const auto *part: parts)
+            cap += type.is_variable() ? part->byte_size() : part->size();
+        x::telem::Series out(type, cap);
+        for (const auto *part: parts)
+            out.write(*part);
+        out.alignment = parts.front()->alignment;
+        return out;
+    }
+
+    /// @brief returns the stamps of the samples of parts, the series of key in frame,
+    /// or nothing when frame holds no stamp for one of them. The stamps of a series
+    /// are in the time of its clock that holds its alignments. A series of an index
+    /// channel holds its own stamps.
+    static std::optional<x::telem::Series> stamps_of(
+        const x::telem::Frame &frame,
+        const ::arc::types::ChannelKey key,
+        const std::vector<const x::telem::Series *> &parts
+    ) {
+        size_t cap = 0;
+        for (const auto *part: parts)
+            cap += part->size();
+        std::optional<x::telem::Series> out(std::in_place, x::telem::TIMESTAMP_T, cap);
+        for (const auto *part: parts) {
+            const auto lower = part->alignment.uint64();
+            const x::telem::Series *time = part->clock == key ? part : nullptr;
+            if (time == nullptr && frame.times != nullptr)
+                for (const auto &[group, t]: *frame.times) {
+                    const auto t_lower = t.alignment.uint64();
+                    if (t.clock != part->clock || t_lower > lower ||
+                        lower + part->size() > t_lower + t.size())
+                        continue;
+                    time = &t;
+                    break;
+                }
+            if (time == nullptr) return std::nullopt;
+            const auto from = lower - time->alignment.uint64();
+            for (size_t i = 0; i < part->size(); i++)
+                out->write(time->at<x::telem::Timestamp>(from + i));
+        }
+        out->alignment = parts.front()->alignment;
         return out;
     }
 
@@ -189,18 +229,18 @@ private:
                     s.err = err;
                     continue;
                 }
-                s.data = flatten(frame, in.times ? ch.index : ch.key);
-                s.time = flatten(frame, ch.index);
-                if (s.data.has_value() != s.time.has_value() ||
-                    (s.data.has_value() && s.data->size() != s.time->size())) {
+                const auto parts = newest(frame, ch.key);
+                if (parts.empty()) continue;
+                s.time = stamps_of(frame, ch.key, parts);
+                if (!s.time.has_value()) {
                     s.err = x::errors::Error(
                         x::errors::VALIDATION,
-                        "the stored samples of " + ch.name +
-                            " do not match the stamps of its index"
+                        "The Core sent stored samples of " + ch.name +
+                            " without their time."
                     );
-                    s.data.reset();
-                    s.time.reset();
+                    continue;
                 }
+                s.data = in.times ? stamps_of(frame, ch.key, parts) : flatten(parts);
             } catch (const std::exception &e) {
                 s.err = x::errors::Error(x::errors::INTERNAL, e.what());
             }
@@ -232,7 +272,7 @@ private:
         for (auto &d: digests)
             by_key.emplace(d.key, std::move(d));
         // The digest of each input to read, or none for an input that stores no
-        // sample: a virtual or calculated channel, or one with no index.
+        // sample: a virtual or calculated channel.
         std::vector<std::optional<StoredInput>> stored(inputs.size());
         names.assign(inputs.size(), "");
         for (size_t i = 0; i < inputs.size(); i++) {
@@ -242,8 +282,7 @@ private:
                 continue;
             }
             names[i] = it->second.name;
-            if (!it->second.is_virtual && it->second.index != 0 &&
-                !calculated_keys.contains(it->second.key))
+            if (!it->second.is_virtual && !calculated_keys.contains(it->second.key))
                 stored[i] = StoredInput{it->second, inputs[i].times};
         }
         ::arc::stl::join::ModuleConfig join_cfg{
