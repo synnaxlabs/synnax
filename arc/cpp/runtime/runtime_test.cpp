@@ -194,6 +194,18 @@ TEST(RuntimeTest, LoadDeclaresATimeGroupForAStoredOutputWithNoIndex) {
     EXPECT_EQ(rt->time_groups, std::vector<std::vector<types::ChannelKey>>({{8}}));
 }
 
+/// @brief it should declare a time group for each stored output with no index, and none
+/// for an output on an index beside them.
+TEST(RuntimeTest, LoadDeclaresATimeGroupForEachStoredOutputWithNoIndex) {
+    const auto rt = ASSERT_NIL_P(load(authority_config({
+        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 6},
+        {.key = 8, .data_type = x::telem::FLOAT64_T, .index = 0},
+        {.key = 9, .data_type = x::telem::FLOAT64_T, .index = 0},
+    })));
+    EXPECT_EQ(rt->write_channels, std::vector<types::ChannelKey>({5, 6, 8, 9}));
+    EXPECT_EQ(rt->time_groups, std::vector<std::vector<types::ChannelKey>>({{8}, {9}}));
+}
+
 /// @brief it should declare one time group for the stored outputs with no index that a
 /// compiled time group holds, and a group of its own for any other.
 TEST(RuntimeTest, LoadMergesTheOutputsOfACompiledTimeGroup) {
