@@ -87,8 +87,8 @@ private:
         ::arc::types::ChannelKey channel = 0;
         /// @brief the primary input of the calculation, whose clock times its results.
         ::arc::types::ChannelKey primary = 0;
-        /// @brief the clock of the newest series of primary that named one. Before the
-        /// first, the index of primary, or 0 for none.
+        /// @brief the clock of the newest series of primary that named one, or 0 before
+        /// the first and after a series that has the time of its group instead.
         ::arc::types::ChannelKey clock = 0;
         /// @brief the name of the calculated channel.
         std::string name;
@@ -302,19 +302,17 @@ private:
             found = std::make_shared<std::vector<std::vector<::arc::stl::join::Stale>>>(
                 this->calculations.size()
             );
-        // A calculated channel has no index, so the runtimes take the index of its
-        // primary input for it. A runtime then sends the time of its result, and one
-        // that reads the result reads that time.
-        std::unordered_map<::arc::types::ChannelKey, ::arc::types::ChannelKey> clocks;
+        // A runtime sends the time of an output with no index beside its channels only
+        // when the output is stored, so a result that has a primary input loads as one.
+        std::unordered_set<::arc::types::ChannelKey> timed;
         auto runtime_cfg = this->cfg;
         runtime_cfg.retrieve_channels =
-            [&clocks, retrieve = this->cfg.retrieve_channels](
+            [&timed, retrieve = this->cfg.retrieve_channels](
                 const std::vector<::arc::types::ChannelKey> &keys
             ) {
                 auto digests = retrieve(keys);
                 for (auto &d: digests.first)
-                    if (const auto it = clocks.find(d.key); it != clocks.end())
-                        d.index = it->second;
+                    if (timed.contains(d.key)) d.is_virtual = false;
                 return digests;
             };
         for (size_t i = 0; i < this->calculations.size(); i++) {
@@ -333,13 +331,7 @@ private:
                 joined
             );
             if (join_err) return join_err;
-            if (c.primary != 0) {
-                auto [primary, primary_err] = runtime_cfg.retrieve_channels(
-                    {c.primary}
-                );
-                if (primary_err) return primary_err;
-                if (!primary.empty()) clocks[c.channel] = primary[0].index;
-            }
+            if (c.primary != 0) timed.insert(c.channel);
             runtime_cfg.program = c.program;
             runtime_cfg.sample_time = true;
             runtime_cfg.inputs_joined = join != nullptr;
@@ -365,7 +357,7 @@ private:
                  std::move(reads),
                  c.channel,
                  c.primary,
-                 clocks[c.channel],
+                 0,
                  std::move(name),
                  std::move(joined)}
             );
@@ -410,6 +402,61 @@ private:
                        return other.input == st.input;
                    });
                });
+    }
+
+    /// @brief moves the clock of m to that of the newest series of its primary input in
+    /// frame.
+    /// @returns whether that series has the time of its group instead of a clock, as a
+    /// frame that a local writer published.
+    static bool follow_primary(Module &m, const x::telem::Frame &frame) {
+        auto grouped = false;
+        for (size_t i = 0; i < frame.size(); i++) {
+            if (frame.channels->at(i) != m.primary) continue;
+            if (const auto clock = frame.series->at(i).clock; clock != 0) {
+                m.clock = clock;
+                grouped = false;
+            } else if (
+                frame.groups != nullptr && frame.groups->at(i) != x::telem::NO_GROUP
+            ) {
+                m.clock = 0;
+                grouped = true;
+            }
+        }
+        return grouped;
+    }
+
+    /// @brief adds to frame the result that the runtime of m wrote to out, with its
+    /// time beside the channels: on the clock of m, or as a group of its own when
+    /// grouped. The stamps repeat stamps of the primary input, so an Arc must not read
+    /// them as samples of a channel. A result with neither has no time.
+    /// @returns whether out holds samples of the result.
+    static bool add_result(
+        const Module &m,
+        x::telem::Frame &frame,
+        x::telem::Frame &&out,
+        const bool grouped
+    ) {
+        auto output = false;
+        for (auto [key, series]: out) {
+            if (key != m.channel) continue;
+            series.clock = m.clock;
+            output = output || !series.empty();
+            frame.emplace(key, std::move(series));
+        }
+        if (!output || out.times == nullptr || (m.clock == 0 && !grouped))
+            return output;
+        auto group = x::telem::NO_GROUP;
+        if (grouped) {
+            group = 0;
+            for (const auto g: *frame.groups)
+                if (g != x::telem::NO_GROUP) group = std::max(group, g + 1);
+            frame.groups->back() = group;
+        }
+        for (auto &t: *out.times) {
+            t.series.clock = m.clock;
+            frame.emplace_time(group, std::move(t.series));
+        }
+        return output;
     }
 
 public:
@@ -550,25 +597,13 @@ public:
                     break;
                 }
             if (!read) continue;
-            for (const auto [key, series]: frame)
-                if (key == m.primary && series.clock != 0) m.clock = series.clock;
+            const auto grouped = follow_primary(m, frame);
             const auto in = frame.keep([&reads](const ::arc::types::ChannelKey key) {
                 return reads.contains(key);
             });
             auto &found = (*this->found)[i];
             found.clear();
-            auto output = false;
-            for (auto [key, series]: m.runtime->compute(in)) {
-                series.clock = m.clock;
-                // The stamps repeat stamps of the index, so they stay out of the
-                // channels, where an Arc would read them as new samples of the index.
-                if (key != m.channel) {
-                    frame.emplace_time(x::telem::NO_GROUP, std::move(series));
-                    continue;
-                }
-                output = output || !series.empty();
-                frame.emplace(key, std::move(series));
-            }
+            const auto output = add_result(m, frame, m.runtime->compute(in), grouped);
             if (m.joined.empty()) continue;
             any_output = any_output || output;
             any_stale = any_stale || !found.empty();

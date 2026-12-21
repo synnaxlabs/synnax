@@ -262,6 +262,8 @@ namespace {
 constexpr ::arc::types::ChannelKey BASE = 1;
 /// @brief the index of BASE, and the clock of every channel below.
 constexpr ::arc::types::ChannelKey INDEX = 2;
+/// @brief a stored channel with no index.
+constexpr ::arc::types::ChannelKey PLAIN = 3;
 /// @brief a calculated channel that reads BASE.
 constexpr ::arc::types::ChannelKey CALC = 10;
 /// @brief a calculated channel that reads CALC.
@@ -349,6 +351,7 @@ Calculator load_local(const std::vector<synnax::arc::Calculation> &calculations)
                      {.key = INDEX,
                       .data_type = x::telem::TIMESTAMP_T,
                       .index = INDEX}},
+                    {PLAIN, {.key = PLAIN, .data_type = x::telem::FLOAT64_T}},
                     {CALC,
                      {.key = CALC,
                       .data_type = x::telem::FLOAT64_T,
@@ -472,6 +475,73 @@ TEST(CalculatorClockTest, FollowsTheClockOfThePrimary) {
                 EXPECT_EQ(times, std::vector<std::int64_t>({clock, clock + 1}));
         }
     }
+}
+
+/// @brief it should time the averaged result of an input with no index, and a result
+/// that reads it, by the clock of the input, and follow the input to another clock.
+TEST(CalculatorClockTest, TimesTheResultsOfAnInputWithNoIndex) {
+    auto calculator = load_local(
+        {calculation(PLAIN, CALC, "avg"), calculation(CALC, OUTER, "neg")}
+    );
+    for (const std::uint32_t clock: {900, 901}) {
+        auto data = x::telem::Series(std::vector<double>{1, 2, 6});
+        data.clock = clock;
+        x::telem::Frame frame(PLAIN, std::move(data));
+        auto time = x::telem::Series(
+            std::vector{
+                x::telem::Timestamp(clock),
+                x::telem::Timestamp(clock + 1),
+                x::telem::Timestamp(clock + 2),
+            }
+        );
+        time.clock = clock;
+        frame.emplace_time(x::telem::NO_GROUP, std::move(time));
+        calculator.compute(frame);
+        ASSERT_EQ(frame.at<double>(CALC, 0), 3.0);
+        ASSERT_EQ(frame.at<double>(OUTER, 0), -3.0);
+        for (const auto key: {CALC, OUTER}) {
+            EXPECT_EQ(clocks_of(frame, key), std::vector{clock});
+            EXPECT_EQ(times_of(frame, key), std::vector<std::int64_t>{clock + 2});
+        }
+    }
+}
+
+/// @brief it should give the results of an input that a local writer timed by its group
+/// groups of their own, with the time of the last input that each averaged.
+TEST(CalculatorClockTest, GroupsTheResultsOfAGroupedInput) {
+    auto calculator = load_local(
+        {calculation(PLAIN, CALC, "avg"), calculation(CALC, OUTER, "neg")}
+    );
+    x::telem::Frame frame(PLAIN, x::telem::Series(std::vector<double>{1, 2, 6}));
+    frame.groups = std::make_unique<std::vector<std::uint32_t>>(1, 4);
+    frame.emplace_time(
+        4,
+        x::telem::Series(
+            std::vector{
+                x::telem::Timestamp(100),
+                x::telem::Timestamp(200),
+                x::telem::Timestamp(300),
+            }
+        )
+    );
+    calculator.compute(frame);
+    EXPECT_EQ(*frame.channels, std::vector<std::uint32_t>({PLAIN, CALC, OUTER}));
+    EXPECT_EQ(*frame.groups, std::vector<std::uint32_t>({4, 5, 6}));
+    for (const std::uint32_t group: {5, 6}) {
+        const auto *time = frame.time(group);
+        ASSERT_NE(time, nullptr);
+        EXPECT_EQ(time->values<std::int64_t>(), std::vector<std::int64_t>{300});
+    }
+}
+
+/// @brief it should send no time for the result of an input that has neither a clock
+/// nor a group.
+TEST(CalculatorClockTest, SendsNoTimeForAnInputWithNoTime) {
+    auto calculator = load_local({calculation(PLAIN, CALC, "avg")});
+    x::telem::Frame frame(PLAIN, x::telem::Series(std::vector<double>{1, 2, 6}));
+    calculator.compute(frame);
+    ASSERT_EQ(frame.at<double>(CALC, 0), 3.0);
+    EXPECT_EQ(frame.times, nullptr);
 }
 
 /// @brief it should give the result of a calculation that reads another calculated
