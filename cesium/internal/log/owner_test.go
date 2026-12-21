@@ -255,7 +255,6 @@ var _ = Describe("Log", func() {
 			))
 		},
 		Entry("file system", func(c *log.Config) { c.FS = nil }, "fs"),
-		Entry("executor", func(c *log.Config) { c.Executor = nil }, "executor"),
 		Entry("durable hook", func(c *log.Config) { c.OnDurable = nil }, "on_durable"),
 		Entry("refused hook", func(c *log.Config) { c.OnRefused = nil }, "on_refused"),
 		Entry("prepare hook", func(c *log.Config) { c.Prepare = nil }, "prepare"),
@@ -580,6 +579,30 @@ var _ = Describe("Log", func() {
 				Consistently(steps).ShouldNot(Receive())
 			})
 
+			It("Should run each step of the owner on the goroutine of Run without an "+
+				"executor", func() {
+				Expect(log.Prepare(fs, generation, logSize)).To(Succeed())
+				hook = &durables{}
+				l = MustSucceed(log.Start(log.Config{
+					FS:            fs,
+					OnDurable:     hook.on,
+					OnRefused:     hook.onRefused,
+					Prepare:       func(next uint64) { prepare(next) },
+					OnSwitched:    func(uint64) {},
+					DB:            db,
+					Generation:    generation,
+					Sequence:      5,
+					DeleteReserve: reserve,
+				}))
+				ran = make(chan error, 1)
+				ctx, cancel := context.WithCancel(context.Background())
+				stop = cancel
+				go func() { ran <- l.Run(ctx) }()
+				DeferCleanup(closeLog)
+				Expect(l.Append(of(&log.Drop{Key: 3})).Wait()).To(Equal(uint64(5)))
+				Expect(l.Append(of(&log.Drop{Key: 4})).Wait()).To(Equal(uint64(6)))
+			})
+
 			It("Should keep a copy of an entry that the caller resets", func() {
 				open(logSize)
 				DeferCleanup(closeLog)
@@ -611,6 +634,22 @@ var _ = Describe("Log", func() {
 				Expect(frames).To(HaveLen(4))
 				Expect(frames[1].Count).To(BeZero())
 				Expect(frames[1].Sequence).To(Equal(uint64(6)))
+			})
+
+			It("Should mark each frame of an appender that appends again as each "+
+				"frame is acked", func() {
+				open(logSize)
+				DeferCleanup(closeLog)
+				const n = 40
+				for i := range n {
+					Expect(l.Append(of(&log.Drop{Key: 3})).Wait()).
+						To(Equal(uint64(5 + i)))
+				}
+				Eventually(func() []log.Frame { return walk(fileBytes(fs)) }).
+					Should(HaveLen(2 * n))
+				for i, f := range walk(fileBytes(fs)) {
+					Expect(f.Count).To(Equal(uint32(1-i%2)), "frame %d", i)
+				}
 			})
 
 			It("Should write every entry queued during a sync as one frame", func() {

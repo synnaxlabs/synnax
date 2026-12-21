@@ -24,11 +24,10 @@ from tests.driver.task import (
     assert_configure_not_found,
     assert_create_refused,
     assert_deploy_fails,
+    assert_duplicate_channel_rejected,
     assert_start_rejected,
-    cleanup_task,
     create_channel,
     create_index,
-    run_and_expect_rejection,
 )
 
 
@@ -162,29 +161,7 @@ class ModbusInvalidConfig(SimulatorCase):
         shared_ch_key = self._uint8_channel("modbus_dup_ch_idx", "modbus_dup_ch")
         task_a = self._read_task("Modbus Dup Channel Task A", shared_ch_key)
         task_b = self._read_task("Modbus Dup Channel Task B", shared_ch_key)
-        self.client.tasks.configure(task_a)
-        self.log("  Task A configured")
-
-        message: str | None = None
-        try:
-            with self.client.open_streamer([shared_ch_key]) as streamer, task_a.run():
-                self.log("  Task A running")
-                # A task takes the channel when its first sample arrives, not when it
-                # starts. Wait for that, or Task B can take the channel first.
-                if streamer.read(timeout=5) is None:
-                    self.fail("Task A should write to the shared channel")
-                self.log("  Task A writing")
-                self.client.tasks.configure(task_b)
-                self.log("  Task B configured (attempting run)")
-                message = run_and_expect_rejection(self.client, task_b)
-        finally:
-            cleanup_task(self.client, task_a)
-            cleanup_task(self.client, task_b)
-
-        held = f"currently held by [{task_a.name}]"
-        if message is None or held not in message:
-            self.fail(f"Task B should fail as the channel is {held}, got {message!r}")
-        self.log(f"  Correctly rejected on run: {message}")
+        assert_duplicate_channel_rejected(self, task_a, task_b, shared_ch_key)
 
     def _uint8_channel(self, index_name: str, name: str) -> int:
         """Create a uint8 channel on a new index and return its key."""

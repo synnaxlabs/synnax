@@ -53,6 +53,10 @@ func Name(generation uint64) string { return fmt.Sprintf("%016x.log", generation
 // entry in fs synced. When a write or the sync fails, it removes the file, so a full
 // disk keeps no part of it.
 func Prepare(fs xfs.FS, generation uint64, size int64) error {
+	return errors.Wrap(prepare(fs, generation, size), "log create failed")
+}
+
+func prepare(fs xfs.FS, generation uint64, size int64) error {
 	name := Name(generation)
 	f, err := fs.Open(name, os.O_CREATE|os.O_RDWR|os.O_TRUNC)
 	if err != nil {
@@ -88,9 +92,10 @@ type Config struct {
 	// [REQUIRED]
 	FS xfs.FS
 	// Executor runs each step of the log owner: one batch of entries, or a mark. It
-	// must run every function it gets.
+	// must run every function it gets. When it is nil, the owner runs each step on its
+	// own goroutine.
 	//
-	// [REQUIRED]
+	// [OPTIONAL]
 	Executor func(f func())
 	// OnDurable gets the sequence and the records of each entry once its frame is
 	// synced, in log order and before the entry's ack, on the step of the owner. It
@@ -187,7 +192,6 @@ func (c Config) withDefaults() Config {
 func (c Config) validate() error {
 	v := validate.New()
 	v.NotNil("fs", c.FS)
-	v.NotNil("executor", c.Executor)
 	v.NotNil("on_durable", c.OnDurable)
 	v.NotNil("on_refused", c.OnRefused)
 	v.NotNil("prepare", c.Prepare)
@@ -254,6 +258,10 @@ type Log struct {
 	prevEnd int64
 	lastEnd int64
 	markDue bool
+	// idleAtAck is true when no entry was queued as write acked its last frame. An
+	// appender that appends again on its ack then still gets the idle mark, so the
+	// layout of the log does not depend on which goroutine runs first.
+	idleAtAck bool
 	// written is true once a frame with entries went to the live log.
 	written bool
 	// fencedFull is true once a fenced entry did not fit in this log file. The log then
@@ -470,8 +478,8 @@ func (l *Log) signal() {
 	}
 }
 
-// Run asks for the file of the next log, then runs one step of the owner on the
-// executor of the log each time entries are queued. Once ctx is done, it goes on until
+// Run asks for the file of the next log, then runs one step of the owner each time
+// entries are queued. Once ctx is done, it goes on until
 // After closes, then refuses new entries, writes the queued ones and a last mark, and
 // closes the file. The mark is clean unless the log refused an entry that holds a Seal:
 // the caller then holds that Seal in memory, so the next start's Restart must seal the
@@ -493,7 +501,11 @@ func (l *Log) Run(ctx context.Context) error {
 			l.mu.Unlock()
 		case <-l.wake:
 		}
-		l.cfg.Executor(l.step)
+		if l.cfg.Executor == nil {
+			l.step()
+		} else {
+			l.cfg.Executor(l.step)
+		}
 		if closing := <-l.stepped; closing {
 			return errors.Join(l.failure(), l.file.Close())
 		}
@@ -509,7 +521,7 @@ func (l *Log) run() {
 		l.mark(l.clean())
 	} else {
 		l.switchIfAsked()
-		if l.markDue && l.idle() {
+		if l.markDue && l.markable() {
 			l.mark(false)
 		}
 	}
@@ -535,6 +547,14 @@ func (l *Log) idle() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return len(l.mu.queue) == 0 && !l.mu.closing
+}
+
+// markable reports whether the step may write the idle mark: the log was idle as it
+// acked its last frame, holds no entry for the next log, and is not closing.
+func (l *Log) markable() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.idleAtAck && !l.mu.held && !l.mu.closing
 }
 
 // write writes queue as frames of at most MaxFrame bytes, one sync each, and acks each
@@ -566,6 +586,7 @@ func (l *Log) write(queue []pending) {
 			for i, p := range batch {
 				l.cfg.OnDurable(l.frame.Sequence+uint64(i), p.records)
 			}
+			l.idleAtAck = l.idle()
 			for i, p := range batch {
 				p.done <- result{sequence: l.frame.Sequence + uint64(i)}
 			}
@@ -683,7 +704,7 @@ func (l *Log) writeFrame(start int64) error {
 	l.wbuf = l.frame.Append(l.wbuf[:0], l.cfg.DB, l.gen, uint64(start))
 	b := l.wbuf
 	if _, err := l.file.WriteAt(b, start); err != nil {
-		return err
+		return errors.Wrap(err, "log append failed")
 	}
 	if err := l.file.Sync(); err != nil {
 		l.fail(errors.Join(ErrSyncFailed, err))

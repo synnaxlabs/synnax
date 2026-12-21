@@ -39,8 +39,8 @@ const PARENT_FIELD = "parent";
 
 // The fields of a node or an edge that a path may name besides its config.
 const OWN_FIELDS: Record<ElementField, readonly string[]> = {
-  nodes: [PARENT_FIELD, "locked", "zIndex"],
-  edges: ["zIndex"],
+  nodes: [PARENT_FIELD, "locked", "name", "zIndex"],
+  edges: ["name", "zIndex"],
 };
 
 const hasNode = (state: Draft<Schematic>, key: string): boolean =>

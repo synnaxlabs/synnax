@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/domain"
+	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/resource"
@@ -118,6 +119,16 @@ var (
 	// record of the identity causes it, and so does an undo that left the files of the
 	// pointer log in place.
 	ErrIdentity = errors.New("the root holds the files of another database")
+	// ErrSamplesDropped marks an error of the error handler: a writer of a channel
+	// dropped samples that a commit asked to store, because the index of the channel
+	// has no stamps for them: at a close of the writer, at a handoff of the channel, or
+	// when the writer takes the index. Each drop reports once, with one error for each
+	// channel that names the channel and the count of samples. The calls of the writer
+	// do not fail.
+	ErrSamplesDropped = errors.Wrap(
+		index.ErrDiscontinuous,
+		"dropped samples that the index has no stamps for",
+	)
 )
 
 // HeldError is the refusal of a writer open, a write, a commit, or a delete that
@@ -185,6 +196,17 @@ type DB struct {
 		// deleting holds the keys of the pointer log layout whose delete Run has not
 		// finished.
 		deleting set.Set[ChannelKey]
+		// removeFailed holds the failed removal of each deleted key until a later
+		// delete of the key asks for its removal again.
+		removeFailed map[ChannelKey]error
+		// held holds each deleted key that the last removal pass left for other keys to
+		// go first, such as a clock that the segments of deleted channels still use.
+		held set.Set[ChannelKey]
+		// removed closes, and a new one replaces it, when a removal ends or fails and
+		// when Run returns, so that WaitRemoved looks again.
+		removed chan struct{}
+		// runEnded is true once the engine stopped, after which no removal runs.
+		runEnded bool
 		// indexRetains holds the release of the retain that each open data channel
 		// takes on its index, so that the files of an index go only after the files of
 		// each channel that names it.
@@ -314,10 +336,21 @@ func (db *DB) Run(ctx context.Context) error {
 	)
 	defer cancel()
 	if db.engine != nil {
-		return db.engine.run(ctx, db.removeDeleted)
+		return db.runEngine(ctx)
 	}
 	db.startGC(sCtx, db.options)
 	return errors.Skip(sCtx.Wait(), context.Canceled)
+}
+
+// runEngine runs the engine of the pointer log layout until ctx ends, and then wakes
+// each WaitRemoved, as no removal follows.
+func (db *DB) runEngine(ctx context.Context) error {
+	err := db.engine.run(ctx, db.removeDeleted)
+	db.mu.Lock()
+	db.mu.runEnded = true
+	db.signalRemoved()
+	db.mu.Unlock()
+	return err
 }
 
 // Close closes the database. Call it only after Run returns: while Run runs, Close
@@ -364,7 +397,7 @@ func (db *DB) Close(ctx context.Context) error {
 		// done context, which stops them in order.
 		done, cancel := context.WithCancel(ctx)
 		cancel()
-		return db.engine.run(done, db.removeDeleted)
+		return db.runEngine(done)
 	}
 	// A running removal can free its index and start that index's removal, which this
 	// wait covers too. closeChannels then finds no removal running, so each release

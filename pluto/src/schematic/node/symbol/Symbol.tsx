@@ -269,6 +269,8 @@ const resolveClick = (
 
 export const Node = ({
   nodeKey,
+  name,
+  onNameChange,
   config,
   selected,
   onConfigChange,
@@ -363,7 +365,12 @@ export const Node = ({
       allowCenter={inside}
       {...(scalable(config, fitted) ? scaleResize : {})}
     >
-      <Label.Label config={label} onChange={onConfigChange} />
+      <Label.Label
+        config={label}
+        name={name}
+        onChange={onConfigChange}
+        onNameChange={onNameChange}
+      />
       {readout != null && (
         <Readout
           nodeKey={nodeKey}

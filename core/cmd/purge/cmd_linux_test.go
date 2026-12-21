@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -44,6 +45,16 @@ func owners(dir string) map[string]uint32 {
 	return found
 }
 
+// createConverted returns the data directory of createKept once a purge that lists the
+// data converted its root to the pointer log, as the conversion writes into the
+// directory of each channel.
+func createConverted(ctx SpecContext) string {
+	GinkgoHelper()
+	dir := createKept(ctx)
+	MustSucceed(runPurge(dir))
+	return dir
+}
+
 var _ = Describe("Purge on Linux", func() {
 	It("Should finish a purge whose removal failed when the operator runs it again",
 		func(ctx SpecContext) {
@@ -52,7 +63,7 @@ var _ = Describe("Purge on Linux", func() {
 					"root removes the files of a directory that gives it no write access",
 				)
 			}
-			dir := createKept(ctx)
+			dir := createConverted(ctx)
 			channelDir := filepath.Join(dir, "cesium", "12")
 			Expect(os.Chmod(channelDir, 0o500)).To(Succeed())
 			Expect(runPurge(dir, "12")).Error().To(Satisfy(func(err error) bool {
@@ -72,7 +83,7 @@ var _ = Describe("Purge on Linux", func() {
 					"root removes the files of a directory that gives it no write access",
 				)
 			}
-			dir := createKept(ctx)
+			dir := createConverted(ctx)
 			channelDir := filepath.Join(dir, "cesium", "12")
 			Expect(os.Chmod(channelDir, 0o500)).To(Succeed())
 			DeferCleanup(func() { Expect(os.Chmod(channelDir, 0o700)).To(Succeed()) })
@@ -182,16 +193,16 @@ var _ = Describe("Purge on Linux", func() {
 		Expect(owners(lostFound)).To(HaveEach(BeEquivalentTo(0)))
 	})
 
-	It("Should return a removal that fails with no success line, and print what else "+
-		"storage reported", func(ctx SpecContext) {
+	It("Should return a removal that fails once, with no success line, and print what "+
+		"else storage reported", func(ctx SpecContext) {
 		if os.Geteuid() == 0 {
 			Skip("root removes the files of a directory that gives it no write access")
 		}
-		dir := createKept(ctx)
+		dir := createConverted(ctx)
 		channelDir := filepath.Join(dir, "cesium", "12")
 		Expect(os.Chmod(channelDir, 0o500)).To(Succeed())
 		DeferCleanup(func() { Expect(os.Chmod(channelDir, 0o700)).To(Succeed()) })
-		Expect(os.Mkdir(filepath.Join(dir, "cesium", "77"), 0o700)).To(Succeed())
+		skipped(dir)
 		out, err := runPurge(dir, "12")
 		Expect(err).To(SatisfyAll(
 			Satisfy(func(err error) bool {
@@ -202,6 +213,8 @@ var _ = Describe("Purge on Linux", func() {
 		Expect(out).To(SatisfyAll(
 			Not(ContainSubstring("Removed")),
 			ContainSubstring("Storage reported: channel <77>"),
+			Not(ContainSubstring("permission denied")),
 		))
+		Expect(strings.Count(err.Error(), "permission denied")).To(Equal(1))
 	})
 })

@@ -56,6 +56,8 @@ describe("StateIndicator.Symbol", () => {
               <StateIndicator.spec.Node
                 nodeKey="s1"
                 selected
+                name=""
+                onNameChange={() => {}}
                 onConfigChange={onConfigChange}
                 config={schematic.stateIndicatorNodeConfigZ.parse({
                   variant: "state_indicator",
@@ -89,6 +91,8 @@ describe("StateIndicator.Symbol staleness", () => {
           <StateIndicator.spec.Node
             nodeKey="s1"
             selected={false}
+            name=""
+            onNameChange={vi.fn()}
             onConfigChange={vi.fn()}
             config={schematic.stateIndicatorNodeConfigZ.parse({
               variant: "state_indicator",
@@ -113,6 +117,8 @@ describe("StateIndicator.Symbol states", () => {
           <StateIndicator.spec.Node
             nodeKey="s1"
             selected={false}
+            name=""
+            onNameChange={vi.fn()}
             onConfigChange={vi.fn()}
             config={schematic.stateIndicatorNodeConfigZ.parse({
               variant: "state_indicator",

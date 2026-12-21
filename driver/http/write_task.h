@@ -78,7 +78,7 @@ class WriteTaskSink final : public common::Sink {
     };
 
     struct Endpoint {
-        /// @brief the request of each message, with no body.
+        /// @brief the request of each message, with no body, from the last start.
         Request request;
         /// @brief holds only commands that the endpoint accepted, or that wait for the
         /// first command of another field. So a message that fails leaves nothing
@@ -102,6 +102,7 @@ class WriteTaskSink final : public common::Sink {
     };
 
     std::shared_ptr<Processor> processor;
+    device::RequestBuilder builder;
     RetryConfig retry_cfg;
     /// @brief guards the members below.
     std::mutex mu;
@@ -126,7 +127,8 @@ class WriteTaskSink final : public common::Sink {
 public:
     /// @param commands the command channels of the enabled endpoints.
     /// @param processor the shared HTTP processor for executing requests.
-    /// @param requests the request of each enabled endpoint, parallel to writers.
+    /// @param builder builds the request of each enabled endpoint on each start,
+    /// parallel to writers.
     /// @param writers the message writer of each enabled endpoint.
     /// @param idempotent true for each enabled endpoint that may get a command again
     /// after the device may have run it, as idempotent_endpoints returns them.
@@ -134,7 +136,7 @@ public:
     WriteTaskSink(
         const std::vector<synnax::channel::Channel> &commands,
         std::shared_ptr<Processor> processor,
-        std::vector<Request> requests,
+        device::RequestBuilder builder,
         std::vector<driver::icd::Writer> writers,
         std::vector<bool> idempotent,
         RetryConfig retry_cfg = {}
@@ -175,7 +177,9 @@ public:
     /// dropped and the commands that wait for a retry.
     [[nodiscard]] common::Warning held_warning() override;
 
-    /// @brief implements common::Sink to forget the retries of the last run.
+    /// @brief implements common::Sink to build the requests with the credentials that
+    /// the server has now, and to forget the retries before this start.
+    /// @returns the error of the build.
     x::errors::Error start(const std::string &cmd_key, x::breaker::Breaker &) override;
 
     /// @brief implements common::Sink to drop the commands that wait for a retry, and
@@ -187,7 +191,8 @@ public:
 /// @param ctx the task context providing access to the Synnax client.
 /// @param task the Synnax task definition containing the configuration JSON.
 /// @param processor the shared HTTP processor for executing requests.
-/// @param reader reads the secrets and certificates of the server of the task.
+/// @param reader reads the secrets and certificates of the server of the task, here and
+/// on each start.
 /// @returns the configured result paired with an error, which is the error of
 /// build_writers when an endpoint cannot send its message.
 std::pair<common::ConfigureResult, x::errors::Error> configure_write(
@@ -225,15 +230,15 @@ struct Writers {
 idempotent_endpoints(const std::vector<::synnax::http::WriteEndpoint> &endpoints);
 
 /// @brief builds the request of each enabled write endpoint. A request carries the
-/// content type of the message format of its writer.
+/// content type of the format of its message.
 /// @param conn the resolved server connection.
 /// @param endpoints the endpoints to build requests for.
-/// @param writers the writer of each enabled endpoint, in order, as build_writers
-/// returns them.
+/// @param formats the message format of each enabled endpoint, in order, as the format
+/// of its writer returns it.
 /// @returns one request per enabled endpoint, in order.
 [[nodiscard]] std::vector<Request> build_requests(
     const device::ConnectionConfig &conn,
     const std::vector<::synnax::http::WriteEndpoint> &endpoints,
-    const std::vector<driver::icd::Writer> &writers
+    const std::vector<std::string> &formats
 );
 }

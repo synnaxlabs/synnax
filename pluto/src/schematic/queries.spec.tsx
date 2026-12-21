@@ -15,6 +15,7 @@ import {
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
+import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { color, deep, uuid } from "@synnaxlabs/x";
 import {
   act,
@@ -426,6 +427,66 @@ describe("schematic queries", () => {
     });
   });
 
+  describe("useElementName", () => {
+    it("should return the name of a node or a line and follow a rename", async () => {
+      const schem = await createTestSchematic(proj.key);
+      await loadSchematic(Wrapper, schem.key);
+      const { result } = renderHook(
+        () => ({
+          node: Schematic.useElementName({ key: schem.key, elKey: "n1" }),
+          line: Schematic.useElementName({ key: schem.key, elKey: "e1" }),
+          gone: Schematic.useElementName({ key: schem.key, elKey: "nope" }),
+          dispatch: Schematic.useDispatch(),
+        }),
+        { wrapper: Wrapper },
+      );
+      expect(result.current.gone).toBe("");
+      await act(async () => {
+        await result.current.dispatch.dispatchAsync({
+          key: schem.key,
+          actions: [
+            Schematic.renameElement("nodes", "n1", "TK-1"),
+            Schematic.renameElement("edges", "e1", "FUEL-1"),
+          ],
+        });
+      });
+      await waitFor(() => {
+        const { node, line } = result.current;
+        expect({ node, line }).toEqual({ node: "TK-1", line: "FUEL-1" });
+      });
+    });
+
+    it("should render only the element that a rename changes", async () => {
+      const schem = await createTestSchematic(proj.key);
+      await loadSchematic(Wrapper, schem.key);
+      const Name = ({ elKey }: { elKey: string }): ReactElement => (
+        <span>{Schematic.useElementName({ key: schem.key, elKey })}</span>
+      );
+      const { Counted, counts } = createRenderCounter();
+      const names = render(
+        <>
+          {["n1", "n2", "e1"].map((k) => (
+            <Counted key={k} id={k}>
+              <Name elKey={k} />
+            </Counted>
+          ))}
+        </>,
+        { wrapper: Wrapper },
+      );
+      const { result } = renderHook(() => Schematic.useDispatch(), {
+        wrapper: Wrapper,
+      });
+      await act(async () => {
+        await result.current.dispatchAsync({
+          key: schem.key,
+          actions: [Schematic.renameElement("nodes", "n1", "TK-1")],
+        });
+      });
+      await within(names.container).findByText("TK-1");
+      expect([...counts.keys()]).toEqual(["n1"]);
+    });
+  });
+
   describe("useCreate", () => {
     it("creates a schematic and caches it", async () => {
       const { result } = renderHook(() => Schematic.useCreate(), {
@@ -571,7 +632,7 @@ describe("schematic queries", () => {
             key: "g",
             position: { x: -20, y: -40 },
             zIndex: -1,
-            config: { variant: "group_box", name: "" },
+            config: { variant: "group_box" },
           },
         }),
         schematic.set({ path: ["nodes", "n1", "parent"], value: "g" }),
@@ -624,6 +685,7 @@ describe("schematic queries", () => {
       source: { node: "n1", param: "out" },
       target: { node: "n2", param: "in" },
       zIndex: 0,
+      name: "",
       config,
     });
     const greenTank = schematic.setNode({

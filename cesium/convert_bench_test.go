@@ -155,6 +155,7 @@ func writeFixtureGroup(
 	if err != nil {
 		b.Fatal(err)
 	}
+	serveSyncDue(b, w)
 	stamps, values := make([]telem.TimeStamp, samples), make([]float64, samples)
 	for c := range commits {
 		for i := range samples {

@@ -11,6 +11,8 @@ import type { icd } from "@synnaxlabs/client";
 import { ICD as PICD } from "@synnaxlabs/pluto";
 import { strings } from "@synnaxlabs/x";
 
+import { Task } from "@/platform/task";
+
 const CHANGED = "changed since deploy. Redeploy to apply.";
 
 interface RedeployTooltipOptions {
@@ -28,10 +30,10 @@ export const useRedeployTooltip = (
   keys: icd.Key[],
   { deploysDevice = false }: RedeployTooltipOptions = {},
 ): string | undefined => {
+  const deviceTooltip = Task.useDeviceRedeployTooltip();
   // The client returns the ICDs in the order of keys, each once.
   const { data } = PICD.useResultMultiple(keys.length === 0 ? null : { keys });
-  if (keys.length === 0)
-    return deploysDevice ? `This task or its device ${CHANGED}` : undefined;
+  if (keys.length === 0) return deploysDevice ? deviceTooltip : undefined;
   if (data == null || data.length === 0) return undefined;
   const names = strings.naturalLanguageJoin(data.map(({ name }) => name));
   const noun = data.length === 1 ? "ICD" : "ICDs";
