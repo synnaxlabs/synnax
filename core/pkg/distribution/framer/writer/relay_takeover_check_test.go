@@ -104,13 +104,8 @@ var _ = Describe("Check: the relay order of a data channel that a session takes 
 						)
 					}()
 					// The write of a may go on only after the relay of b, which this
-					// hook holds. The wait gives a write that goes on too early its
-					// time.
-					select {
-					case ok := <-aDone:
-						aDone <- ok
-					case <-time.After(500 * time.Millisecond):
-					}
+					// hook holds.
+					Consistently(aDone, 500*time.Millisecond).ShouldNot(Receive())
 				})
 				MustSucceed(b.Write(frame.NewUnary(key, telem.NewSeriesV[int64](2))))
 				Eventually(ctx, aDone).Should(Receive(BeTrue()))
