@@ -95,7 +95,7 @@ message StatusDetails {
   uint32 rack = 1;
   // server is the key of the server.
   string server = 2;
-  // connected is true when the server passed the last health check.
+  // connected is true when the server answered the last health check.
   bool connected = 3;
 }
 

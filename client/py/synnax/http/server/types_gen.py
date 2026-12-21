@@ -93,7 +93,7 @@ class StatusDetails(BaseModel):
     Attributes:
         rack: Is the key of the rack the server belongs to.
         server: Is the key of the server.
-        connected: Is true when the server passed the last health check.
+        connected: Is true when the server answered the last health check.
     """
 
     rack: rack_.Key = Field(ge=0, le=4294967295)
