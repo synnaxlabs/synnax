@@ -335,6 +335,79 @@ describe("Feed", () => {
     }
   });
 
+  it("should read a streamed sample back at its alignment after a delete and a write into the past", async () => {
+    const { time, data } = await createChannels();
+    // Returns the Core alignment of each value the series hold.
+    const alignmentsOf = (sub: framer.Subscription): Map<number, bigint> =>
+      new Map(
+        sub
+          .value(data.key)
+          .series.series.flatMap((s) =>
+            Array.from(s, (v, i) => [
+              Number(v),
+              s.alignment + BigInt(i) * s.alignmentMultiple,
+            ]),
+          ),
+      );
+    const start = TimeStamp.now();
+    const past = start.sub(TimeSpan.seconds(30));
+    // Samples before the stream, so the delete has a span to remove.
+    await client.write(past, {
+      [time.key]: [past, past.add(TimeSpan.milliseconds(1))],
+      [data.key]: [-1, -2],
+    });
+    const live = feed.subscribe(latest([data.key], 100));
+    const next = createClock();
+    const writer = await client.openWriter({ start, channels: [time.key, data.key] });
+    let value = 0;
+    try {
+      await expect
+        .poll(
+          async () => {
+            await writer.write({ [time.key]: [next()], [data.key]: [value++] });
+            return valuesOf(live, data.key).length > 0;
+          },
+          { timeout: 10000, interval: 250 },
+        )
+        .toBe(true);
+      for (let i = 0; i < 5; i++)
+        await writer.write({ [time.key]: [next()], [data.key]: [value++] });
+      await writer.commit();
+      await expect.poll(() => valuesOf(live, data.key).at(-1), POLL).toBe(value - 1);
+    } finally {
+      await writer.close();
+    }
+    const streamed = alignmentsOf(live);
+    live.close();
+    await client.delete(
+      [data.key, time.key],
+      new TimeRange(past, past.add(TimeSpan.milliseconds(2))),
+    );
+    const earlier = past.sub(TimeSpan.seconds(10));
+    await client.write(earlier, {
+      [time.key]: [earlier, earlier.add(TimeSpan.milliseconds(1))],
+      [data.key]: [-3, -4],
+    });
+    const fresh = client.openFeed({ removalDelay: TimeSpan.ZERO });
+    try {
+      const sub = fresh.subscribe(
+        raw([data.key], staticWindow(new TimeRange(start, next()))),
+      );
+      try {
+        expect(holdsWritten(await loaded(sub, data.key), value)).toBe(true);
+        const read = alignmentsOf(sub);
+        // The samples before start hold negative values, and the delete removed them.
+        const written = [...streamed].filter(([v]) => v >= 0);
+        expect(written).toHaveLength(value);
+        written.forEach(([v, a]) => expect(read.get(v)).toBe(a));
+      } finally {
+        sub.close();
+      }
+    } finally {
+      await fresh.close();
+    }
+  });
+
   it("should give a calculated channel and its index one block alignment", async () => {
     const time = await client.channels.create({
       name: id.create(),

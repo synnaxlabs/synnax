@@ -53,10 +53,13 @@ type logView struct {
 	keys []ChannelKey
 	chs  []viewKey
 	// want counts the data keys that the open of the read has yet to add, until grow.
-	want   int
-	next   []*state.Channel
-	live   int
-	cur    uint64
+	want int
+	next []*state.Channel
+	live int
+	cur  uint64
+	// at is the publish count that the load of cur returned. It passes cur when the
+	// load registered while the owner published.
+	at     uint64
 	loaded bool
 	fresh  bool
 	// kept is true from a park that kept the Channels of the load of cur until the next
@@ -189,7 +192,7 @@ func (v *logView) load() {
 		return
 	}
 	v.fresh = true
-	if v.loaded && !v.moved && v.e.state.Count() == v.cur {
+	if v.loaded && !v.moved && v.e.state.Count() == v.at {
 		return
 	}
 	v.moved = false
@@ -198,9 +201,10 @@ func (v *logView) load() {
 		return
 	}
 	original := len(v.keys)
+	var loaded uint64
 	for {
 		v.next = slices.Grow(v.next[:0], len(v.keys))[:len(v.keys)]
-		loaded := v.e.state.Load(v.keys, v.next)
+		loaded = v.e.state.Load(v.keys, v.next)
 		if invariants.Enabled && count > loaded {
 			panic(errors.Newf("cesium: a read registered %d, above its load at %d",
 				count, loaded))
@@ -235,23 +239,22 @@ func (v *logView) load() {
 	if previous > 0 {
 		v.release(v.cur, previous)
 	}
-	v.cur, v.loaded = count, true
+	v.cur, v.at, v.loaded = count, loaded, true
 }
 
 // takeKept takes back the load that the last park kept when count, which the load
-// registered, is its count, and reports whether it did. The count only grows, and a
-// load returns a count at or past the one it registered, so an equal count means that
-// the load of cur returned cur and the state published nothing since. Otherwise it
-// drops the kept load.
+// registered, is the count that the kept load returned, and reports whether it did. The
+// count only grows, so an equal count means that the state published nothing since the
+// kept load. Otherwise it drops the kept load.
 func (v *logView) takeKept(count uint64) bool {
 	if !v.kept {
 		return false
 	}
-	if count != v.cur {
+	if count != v.at {
 		v.unkeep()
 		return false
 	}
-	v.kept, v.loaded = false, true
+	v.kept, v.loaded, v.cur = false, true, count
 	v.use(count, v.live)
 	v.ins.L.Debug("a read takes back the load of its last call")
 	return true
@@ -941,6 +944,12 @@ func (c *logCursor) TimeRange() telem.TimeRange {
 	return c.cur.TimeRange()
 }
 
+// First implements domain.Ranges.
+func (c *logCursor) First() telem.TimeStamp {
+	c.live()
+	return c.cur.Pointer.First
+}
+
 // Alignment implements domain.Ranges.
 func (c *logCursor) Alignment() telem.Alignment {
 	c.live()
@@ -954,6 +963,12 @@ func (c *logCursor) Clock() uint32 {
 		return 0
 	}
 	return c.cur.Segment.Clock
+}
+
+// Samples implements domain.Ranges.
+func (c *logCursor) Samples() int64 {
+	c.live()
+	return int64(c.cur.Pointer.Samples)
 }
 
 // Size implements domain.Ranges.

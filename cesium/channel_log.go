@@ -226,21 +226,32 @@ func (db *DB) removeCutShort(key ChannelKey) (bool, error) {
 // check. It returns false when the file fails both reads. A missing file is a channel
 // directory with no channel, and readChannel skips it.
 func (db *DB) readChannel(key ChannelKey) (Channel, bool, error) {
+	return readChannel(db.fs, db.metaCodec, db.engine.db, key)
+}
+
+// readChannel reads the channel file of key in the root fs of database id with codec,
+// as DB.readChannel does.
+func readChannel(
+	fs xfs.FS,
+	codec encoding.Codec,
+	id uint64,
+	key ChannelKey,
+) (Channel, bool, error) {
 	name := path.Join(keyToDirName(key), channelFile)
-	exists, err := db.fs.Exists(name)
+	exists, err := fs.Exists(name)
 	if err != nil || !exists {
 		return Channel{}, false, err
 	}
 	for range 2 {
-		b, err := db.readFile(name)
+		b, err := readFile(fs, name)
 		if err != nil {
 			return Channel{}, false, err
 		}
-		if !channelPasses(db.engine.db, key, b) {
+		if !channelPasses(id, key, b) {
 			continue
 		}
 		var ch Channel
-		if err = db.metaCodec.Decode(b[channelHeaderSize:], &ch); err != nil {
+		if err = codec.Decode(b[channelHeaderSize:], &ch); err != nil {
 			return Channel{}, false, errors.Wrapf(
 				place.ErrCorrupt,
 				"the channel file of key %d passes its check but does not decode: %v",
@@ -265,8 +276,8 @@ func channelPasses(db uint64, key ChannelKey, b []byte) bool {
 	return binary.LittleEndian.Uint32(b[4:]) == channelSum(db, key, b)
 }
 
-func (db *DB) readFile(name string) (b []byte, err error) {
-	f, err := db.fs.Open(name, os.O_RDONLY)
+func readFile(fs xfs.FS, name string) (b []byte, err error) {
+	f, err := fs.Open(name, os.O_RDONLY)
 	if err != nil {
 		return nil, err
 	}

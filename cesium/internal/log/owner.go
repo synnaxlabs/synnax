@@ -258,6 +258,10 @@ type Log struct {
 	prevEnd int64
 	lastEnd int64
 	markDue bool
+	// idleAtAck is true when no entry was queued as write acked its last frame. An
+	// appender that appends again on its ack then still gets the idle mark, so the
+	// layout of the log does not depend on which goroutine runs first.
+	idleAtAck bool
 	// written is true once a frame with entries went to the live log.
 	written bool
 	// fencedFull is true once a fenced entry did not fit in this log file. The log then
@@ -517,7 +521,7 @@ func (l *Log) run() {
 		l.mark(l.clean())
 	} else {
 		l.switchIfAsked()
-		if l.markDue && l.idle() {
+		if l.markDue && l.markable() {
 			l.mark(false)
 		}
 	}
@@ -543,6 +547,14 @@ func (l *Log) idle() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return len(l.mu.queue) == 0 && !l.mu.closing
+}
+
+// markable reports whether the step may write the idle mark: the log was idle as it
+// acked its last frame, holds no entry for the next log, and is not closing.
+func (l *Log) markable() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.idleAtAck && !l.mu.held && !l.mu.closing
 }
 
 // write writes queue as frames of at most MaxFrame bytes, one sync each, and acks each
@@ -574,6 +586,7 @@ func (l *Log) write(queue []pending) {
 			for i, p := range batch {
 				l.cfg.OnDurable(l.frame.Sequence+uint64(i), p.records)
 			}
+			l.idleAtAck = l.idle()
 			for i, p := range batch {
 				p.done <- result{sequence: l.frame.Sequence + uint64(i)}
 			}

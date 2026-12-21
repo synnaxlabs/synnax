@@ -228,7 +228,7 @@ describe("Frame.time", () => {
   it("should say that a virtual channel has no time", async () => {
     const fr = await read([4], new Frame([4], [values([1], 0n, 0)]));
     expect(() => fr.time(4)).toThrow(
-      "The frame holds no time for 4, which has no index",
+      "The frame holds no time for 4, which has no clock",
     );
   });
 

@@ -11,6 +11,7 @@ package checkpoint_test
 
 import (
 	"encoding/binary"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -650,6 +651,49 @@ var _ = Describe("Parts", func() {
 			MatchError(place.ErrCorrupt),
 			MatchError(ContainSubstring("not the part that its head names")),
 		))
+	})
+
+	Describe("ReadPart", func() {
+		It("Should read a part with no head", func() {
+			switchTo(2, withSealed(sealed(1, 10), sealed(2, 20)), partFile)
+			p := MustSucceed(checkpoint.ReadPart(fs, 1))
+			Expect(p.DB).To(BeEquivalentTo(db))
+			Expect(p.Switch).To(BeEquivalentTo(2))
+			Expect(p.Channels()).To(HaveLen(1))
+			Expect(p.Channels()[0].Key).To(BeEquivalentTo(5))
+			Expect(
+				ids(&state.Snapshot{Channels: p.Channels()}),
+			).To(Equal([]uint64{1, 2}))
+		})
+
+		It("Should refuse a part that the root lacks", func() {
+			Expect(checkpoint.ReadPart(fs, 1)).Error().To(MatchError(os.ErrNotExist))
+		})
+
+		DescribeTable(
+			"Should refuse a part that fails a check",
+			func(id uint64, mutate func(b []byte), msg string) {
+				switchTo(2, withSealed(sealed(1, 10)), partFile)
+				b := fileBytes(fs, partFile)
+				mutate(b)
+				name := fmt.Sprintf("%016x.part", id)
+				f := MustSucceed(fs.Open(name, os.O_RDWR|os.O_CREATE))
+				MustSucceed(f.WriteAt(b, 0))
+				Expect(f.Close()).To(Succeed())
+				Expect(checkpoint.ReadPart(fs, id)).Error().To(And(
+					MatchError(place.ErrCorrupt),
+					MatchError(ContainSubstring(msg)),
+				))
+			},
+			Entry("a zero header sector", uint64(1), func(b []byte) { clear(b[:512]) },
+				"header sector fails its check"),
+			Entry("a header sector whose checksum fails", uint64(1),
+				func(b []byte) { b[40]++ }, "header sector fails its check"),
+			Entry("a chunk whose checksum fails", uint64(1),
+				func(b []byte) { b[bodyStart]++ }, "chunk at 4096 fails its check"),
+			Entry("the sector of another part", uint64(2), func([]byte) {},
+				"header sector fails its check"),
+		)
 	})
 
 	DescribeTable(
