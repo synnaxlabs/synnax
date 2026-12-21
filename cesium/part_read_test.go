@@ -212,11 +212,11 @@ var _ = Describe("Part reads", func() {
 	It("Should reject a reverse seek before a failed part can give a prefix", func(
 		ctx SpecContext,
 	) {
+		failPart(ctx)
 		last := 3 * telem.SecondTS
 		Expect(write(ctx, db, last, telem.UnaryFrame(
 			cesium.ChannelKey(1), telem.NewSeriesV(last),
 		), index)).To(Succeed())
-		failPart(ctx)
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds: telem.TimeRangeMax, Channels: []cesium.ChannelKey{1},
 		}))
