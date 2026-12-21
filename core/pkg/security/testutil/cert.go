@@ -12,6 +12,7 @@
 package testutil
 
 import (
+	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -22,6 +23,7 @@ import (
 const SmallKeySize = 1024
 
 func GenerateCerts(fs xfs.FS) {
+	ginkgo.GinkgoHelper()
 	f := testutil.MustSucceed(cert.NewFactory(cert.FactoryConfig{
 		FS:      fs,
 		KeySize: 1024,

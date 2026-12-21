@@ -860,6 +860,7 @@ var _ = Describe("Move", func() {
 		It("Should give each name a token of its own", func(ctx SpecContext) {
 			live := create(ctx, UniqueChannelName(), nil)
 			tokenOf := func(name string) string {
+				GinkgoHelper()
 				return MustSucceed(
 					svc.PlanRename(
 						ctx,

@@ -170,6 +170,7 @@ var _ = Describe("Writer", func() {
 			Expect(w.Create(ctx, &sym)).To(Succeed())
 			Expect(w.SetGroup(ctx, &g.Key, sym.Key)).To(Succeed())
 			retrieve := func() symbol.Symbol {
+				GinkgoHelper()
 				var res symbol.Symbol
 				Expect(svc.NewRetrieve().
 					Where(symbol.MatchKeys(sym.Key)).

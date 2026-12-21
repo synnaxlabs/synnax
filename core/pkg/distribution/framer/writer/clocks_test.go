@@ -38,6 +38,7 @@ var _ = Describe("Clocks of many channels", func() {
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenLogDBOnFS(ctx, fs.NewMem())
 		newClock := func(data int) channel.Keys {
+			GinkgoHelper()
 			idx := channel.Key(GenerateChannelKey())
 			Expect(db.CreateChannel(ctx, indexChannel(idx))).To(Succeed())
 			keys := make(channel.Keys, 0, 1+data)
@@ -195,6 +196,7 @@ var _ = Describe("Relayed frames of several clocks", func() {
 		BeforeEach(func(ctx SpecContext) {
 			db = openTestDB(ctx, fs.NewMem(), true)
 			newClock := func(data int) channel.Keys {
+				GinkgoHelper()
 				idx := channel.Key(GenerateChannelKey())
 				Expect(db.CreateChannel(ctx, indexChannel(idx))).To(Succeed())
 				keys := make(channel.Keys, 0, 1+data)

@@ -2910,6 +2910,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
 			}
 			write := func(key channel.Key, start int, s telem.Series) {
+				GinkgoHelper()
 				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 					Start:            stamps[start],
 					Keys:             []channel.Key{key},

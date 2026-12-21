@@ -37,6 +37,7 @@ var _ = Describe("Folder after a user change", func() {
 		groups, channels, db = cfg.Group, cfg.Channel, cfg.DB
 	})
 	folder := func(ctx context.Context) group.Group {
+		GinkgoHelper()
 		var members []channel.Channel
 		Expect(channels.NewRetrieve().
 			Where(channel.MatchNames("sy_node_1_metrics_time")).

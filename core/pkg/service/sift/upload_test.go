@@ -129,6 +129,7 @@ var _ = Describe("Upload", func() {
 	}
 
 	statusOf := func(ctx context.Context, key status.Key) AsyncAssertion {
+		GinkgoHelper()
 		return Eventually(func() (sift.UploadStatus, error) {
 			return uploadStatus(ctx, key)
 		}).WithTimeout(10 * time.Second)

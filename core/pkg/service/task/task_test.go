@@ -2233,6 +2233,7 @@ var _ = Describe("Task", Ordered, func() {
 					return svc.NewWriter(tx).Create(ctx, t)
 				})).To(Succeed())
 				setRunning := func(at telem.TimeStamp, hash string) {
+					GinkgoHelper()
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return stat.NewWriter(tx).Set(ctx, &task.Status{
 							Owner:   new(t.ResourceID()),

@@ -97,6 +97,7 @@ var _ = Describe(
 			}
 			// stored returns the samples of x that storage holds, in seconds.
 			stored := func() []int64 {
+				GinkgoHelper()
 				fr := MustSucceed(
 					db.Read(ctx, telem.TimeRangeMax, cesium.ChannelKey(x)),
 				)

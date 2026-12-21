@@ -1589,6 +1589,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			Operations: []calculation.Operation{{Variant: calculation.AvgOperation{}}},
 		})
 		next := func(start uint32, stamps, data telem.Series) []int64 {
+			GinkgoHelper()
 			data.Alignment = telem.NewAlignment(1, start)
 			stamps.Alignment = data.Alignment
 			fr := frame.NewMulti(

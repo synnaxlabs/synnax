@@ -50,6 +50,7 @@ var _ = Describe("Sibling channels and folders", Ordered, ContinueOnFailure, fun
 		}
 	}
 	folder := func(ctx SpecContext, name string, parent *group.Key) group.Group {
+		GinkgoHelper()
 		g := group.Group{Name: name, Scope: resource.TypeChannel}
 		if parent != nil {
 			g.Parent = new(group.ResourceID(*parent))

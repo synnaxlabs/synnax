@@ -30,6 +30,7 @@ var _ = Describe("Repair", func() {
 	BeforeEach(func() { dir = GinkgoT().TempDir() })
 	yes := func(cesium.Report) bool { return true }
 	noConfirm := func(cesium.Report) bool {
+		GinkgoHelper()
 		Fail("confirm called")
 		return false
 	}

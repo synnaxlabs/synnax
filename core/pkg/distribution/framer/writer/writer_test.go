@@ -1149,6 +1149,7 @@ var _ = Describe("Writer", func() {
 					// the stamps of the two writers rise in the order they reach the
 					// clock.
 					writeNext := func(w *writer.Writer) {
+						GinkgoHelper()
 						mu.Lock()
 						defer mu.Unlock()
 						stamp += telem.SecondTS

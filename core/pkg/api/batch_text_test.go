@@ -143,6 +143,7 @@ var _ = Describe(
 					}),
 				)
 				grant := func(action access.Action, object resource.ID) {
+					GinkgoHelper()
 					MustSucceed(rbactestutil.Grant(
 						ctx,
 						db,

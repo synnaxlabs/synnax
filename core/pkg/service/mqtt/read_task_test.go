@@ -202,6 +202,7 @@ func (c *burstClient) Subscribe(
 	qos byte,
 	callback paho.MessageHandler,
 ) paho.Token {
+	GinkgoHelper()
 	token := c.Client.Subscribe(topic, qos, callback)
 	if topic != c.topic {
 		return token

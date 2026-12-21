@@ -2514,6 +2514,7 @@ var _ = Describe("Driver", func() {
 				createTask(ctx, ran)
 				createTask(ctx, moved)
 				storeRunning := func(t task.Task, on rack.Key) {
+					GinkgoHelper()
 					details := task.NewStatusDetails(t, true)
 					details.Rack = on
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

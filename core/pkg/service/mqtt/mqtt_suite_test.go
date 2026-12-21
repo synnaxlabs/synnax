@@ -269,6 +269,7 @@ func (h *subscribeHook) OnSubscribed(
 	pk packets.Packet,
 	codes []byte,
 ) {
+	GinkgoHelper()
 	defer GinkgoRecover()
 	b := h.broker
 	if early := b.early.Load(); early != nil {

@@ -50,6 +50,7 @@ var _ = Describe("Legacy device drop", func() {
 	var (
 		node    testutil.Node
 		rackKey = func(ctx context.Context) rack.Key {
+			GinkgoHelper()
 			probe := testutil.NewNode(ctx)
 			return MustOpenContext(svclayer.Open(ctx, probe)).Rack.EmbeddedKey
 		}

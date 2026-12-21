@@ -153,6 +153,7 @@ var _ = Describe("Imports", Ordered, func() {
 			user.User{Name: uuid.New().String()},
 		))
 		grant := func(action access.Action, objects ...resource.ID) {
+			GinkgoHelper()
 			MustSucceed(rbactestutil.Grant(
 				ctx,
 				db,

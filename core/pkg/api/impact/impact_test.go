@@ -292,6 +292,7 @@ var _ = Describe("Routes", Ordered, func() {
 		) error,
 		) {
 			create := func(dt telem.DataType) channel.Channel {
+				GinkgoHelper()
 				ch := channel.Channel{
 					Name:     UniqueChannelName(),
 					DataType: dt,

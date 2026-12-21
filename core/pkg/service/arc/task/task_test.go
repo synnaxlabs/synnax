@@ -3086,6 +3086,7 @@ var _ = Describe("Task", func() {
 				heldCh, below := holdIndexed(ctx, "Schematic 2", 100)
 				key, t, fail := startFailing(ctx, blockedCh, heldCh)
 				message := func() string {
+					GinkgoHelper()
 					return MustSucceed(retrieveStatus(ctx, key)).Message
 				}
 				Eventually(message).Should(Equal("Writes blocked"))
@@ -6041,6 +6042,7 @@ START => main()
 				defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
 				time.Sleep(20 * time.Millisecond)
 				write := func(keys []channel.Key) {
+					GinkgoHelper()
 					series := make([]telem.Series, len(keys))
 					for i := range series {
 						series[i] = telem.NewSeriesV[uint8](1)

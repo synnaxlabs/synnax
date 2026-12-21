@@ -40,6 +40,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 	// resynced waits for actual to reach a state that a debounced resync writes. A
 	// loaded CI runner can take over a second to compile.
 	resynced := func(actual any) AsyncAssertion {
+		GinkgoHelper()
 		return Eventually(actual).WithTimeout(5 * time.Second)
 	}
 	textSource := func(raw string) arc.Source {

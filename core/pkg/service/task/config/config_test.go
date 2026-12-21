@@ -987,6 +987,7 @@ var _ = Describe("Service", func() {
 						},
 					))
 					reconcile = func(context.Context, gorp.Tx, *arctask.Config) error {
+						GinkgoHelper()
 						Fail("ran the reconcile hook outside Normalize")
 						return nil
 					}
@@ -1017,6 +1018,7 @@ var _ = Describe("Service", func() {
 		BeforeEach(func(ctx SpecContext) {
 			upgrade = func(*arctask.Config) {}
 			reconcile = func(context.Context, gorp.Tx, *arctask.Config) error {
+				GinkgoHelper()
 				Fail("ran the reconcile hook in Decode")
 				return nil
 			}

@@ -108,6 +108,7 @@ var _ = Describe("Path reads", func() {
 		})).To(Succeed())
 		corruptChannel(ctx, fresh.DB, ch.Key())
 		retrieve := func(w channel.Where) error {
+			GinkgoHelper()
 			var chs []channel.Channel
 			return svc.NewRetrieve().
 				Where(MustSucceed(channel.MatchWhere(w))).

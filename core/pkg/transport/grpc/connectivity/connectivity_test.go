@@ -30,6 +30,7 @@ import (
 // oldCheckResponse returns an empty CheckResponse of the schema from before the
 // Core listed its replayable routes.
 func oldCheckResponse() *dynamicpb.Message {
+	GinkgoHelper()
 	file := protodesc.ToFileDescriptorProto(
 		connectivity.File_core_pkg_transport_grpc_connectivity_connectivity_proto,
 	)

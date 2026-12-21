@@ -528,6 +528,7 @@ func createFixtureTargets(
 	}
 	testdata := os.DirFS("testdata")
 	glob := func(pattern string) []string {
+		GinkgoHelper()
 		return MustSucceed(fs.Glob(testdata, pattern))
 	}
 	paths := slices.Concat(

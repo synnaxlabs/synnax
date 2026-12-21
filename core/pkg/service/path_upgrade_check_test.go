@@ -148,6 +148,7 @@ var _ = Describe("Check: a bare name that the path upgrade keeps", func() {
 			Expect(c.Expression).To(Equal("return pt"))
 			owner := calculation.ResourceID(c.Key)
 			statusText := func() string {
+				GinkgoHelper()
 				var statuses []status.Status[any]
 				Expect(
 					gorp.BindValues(gorp.NewRetrieve[status.Key, *status.Status[any]](), &statuses).

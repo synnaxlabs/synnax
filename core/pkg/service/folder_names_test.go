@@ -23,6 +23,7 @@ import (
 
 var _ = Describe("Folder names", func() {
 	create := func(ctx SpecContext, scope resource.Type, name string) error {
+		GinkgoHelper()
 		n := testutil.NewNode(ctx)
 		l := MustOpenContext(layer.Open(ctx, n))
 		g := group.Group{Name: name, Scope: scope}

@@ -264,6 +264,7 @@ var _ = Describe("Check: refusals of plans with tombstone entries", Ordered, fun
 			return top, g, dead, res, err
 		}
 		entriesOf := func(res apiimpact.Response) []impact.Entry {
+			GinkgoHelper()
 			switch v := res.Variant.(type) {
 			case apiimpact.DeleteGroupsResponse:
 				return v.Plan.Entries

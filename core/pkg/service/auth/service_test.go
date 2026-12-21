@@ -328,6 +328,7 @@ var _ = Describe("Service", func() {
 					// Authenticate reads the time after its read and before the new
 					// hash.
 					onNow = func() {
+						GinkgoHelper()
 						onNow = nil
 						Expect(endSessions(ctx, session.Key)).To(Succeed())
 					}
@@ -553,6 +554,7 @@ var _ = Describe("Service", func() {
 				clock.Advance(idle / 2)
 				// Authenticate reads the time after its read and before its write.
 				onNow = func() {
+					GinkgoHelper()
 					onNow = nil
 					Expect(endSessions(ctx, session.Key)).To(Succeed())
 				}

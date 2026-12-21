@@ -243,6 +243,7 @@ var _ = Describe("Check: control answers as core/v0.62.0", func() {
 			func(ctx SpecContext) {
 				open(ctx, "a", channel.Keys{idxA, v}, 5)
 				refuse := func(keys channel.Keys, auth control.Authority) error {
+					GinkgoHelper()
 					cfg := config("b", keys, auth)
 					cfg.ErrOnUnauthorized = new(true)
 					w, err := svc.Open(context.WithoutCancel(ctx), cfg)

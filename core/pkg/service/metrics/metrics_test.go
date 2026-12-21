@@ -382,6 +382,7 @@ var _ = Describe("Metrics", func() {
 				Exec(ctx, dist.DB)).To(Succeed())
 			tr := telem.TimeRange{Start: telem.Now(), End: telem.TimeStampMax}
 			read := func() int64 {
+				GinkgoHelper()
 				return MustSucceed(
 					dist.Storage.TS.Read(ctx, tr, uint32(idx.Key())),
 				).Len()

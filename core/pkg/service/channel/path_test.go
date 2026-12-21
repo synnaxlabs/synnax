@@ -237,6 +237,7 @@ var _ = Describe("Paths", Ordered, func() {
 	) {
 		hidden := func(id resource.ID) bool { return id != group.ResourceID(standKey) }
 		at := func(allowed func(resource.ID) bool, path string) []channel.Key {
+			GinkgoHelper()
 			var chs []channel.Channel
 			Expect(svc.NewRetrieve().
 				AllowFolders(allowed).
@@ -374,6 +375,7 @@ var _ = Describe("Paths over stored duplicates", func() {
 		createStored(ctx, fresh.DB, atTop, inFolder)
 		svc := MustOpen(channel.OpenService(ctx, cfg))
 		at := func(path string) []channel.Key {
+			GinkgoHelper()
 			var chs []channel.Channel
 			Expect(svc.NewRetrieve().
 				Where(channel.MatchPaths(path)).

@@ -203,6 +203,7 @@ var _ = Describe("Groups", func() {
 			}).Should(Succeed())
 			// writes reports whether a writer at a can write the index alone.
 			writes := func(a control.Authority) bool {
+				GinkgoHelper()
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 					Keys:           []channel.Key{idx.Key()},
 					Start:          telem.Now(),

@@ -46,6 +46,7 @@ var _ = Describe("SetReads checks", func() {
 		}))
 		DeferCleanup(func() { Expect(svc.Close()).To(Succeed()) })
 		virtual := func(name string) channel.Channel {
+			GinkgoHelper()
 			ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return channels.NewWriter(tx).Create(ctx, &ch)
@@ -66,6 +67,7 @@ var _ = Describe("SetReads checks", func() {
 		rec := &Recorder[calculation.Key, calculation.Action]{}
 		DeferCleanup(svc.Actions().OnChange(rec.Record))
 		readsSets := func() [][]channel.Key {
+			GinkgoHelper()
 			var sets [][]channel.Key
 			for _, s := range rec.Snapshot() {
 				for _, act := range s.Actions {

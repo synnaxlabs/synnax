@@ -443,6 +443,7 @@ var _ = Describe("Ranger", func() {
 				created[i] = r.Key
 			}
 			page := func(q ranger.Retrieve) []ranger.Key {
+				GinkgoHelper()
 				var res []ranger.Range
 				Expect(q.Where(ranger.MatchNames(names...)).Limit(2).Entries(&res).
 					Exec(ctx, tx)).To(Succeed())

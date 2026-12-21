@@ -55,6 +55,7 @@ var _ = Describe("Read time", func() {
 		// d1 holds samples at 1 to 3 seconds, and d2 at 10 to 12 seconds. The index
 		// holds all six stamps.
 		write := func(data channel.Key, start telem.TimeStamp) {
+			GinkgoHelper()
 			keys := channel.Keys{idx.Key(), data}
 			w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:          start,
@@ -314,6 +315,7 @@ var _ = Describe("Read time", func() {
 				start telem.TimeStamp,
 				ts, values telem.Series,
 			) {
+				GinkgoHelper()
 				keys := channel.Keys{idx.Key(), data}
 				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 					Start:          start,

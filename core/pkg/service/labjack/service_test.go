@@ -521,6 +521,7 @@ var _ = Describe("Service", func() {
 					Status: freshStatus,
 				}))
 				retrieve := func(key uuid.UUID) labjack.ReadConfig {
+					GinkgoHelper()
 					var got labjack.ReadConfig
 					Expect(
 						gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *labjack.ReadConfig]().
@@ -539,6 +540,7 @@ var _ = Describe("Service", func() {
 				Expect(retrieve(orphan.Key).Device).To(BeNil())
 				By("Keying and clearing the devices of write configs the same way")
 				retrieveWrite := func(key uuid.UUID) labjack.WriteConfig {
+					GinkgoHelper()
 					var got labjack.WriteConfig
 					Expect(
 						gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *labjack.WriteConfig]().

@@ -723,6 +723,7 @@ var _ = Describe("Cutover", func() {
 		Expect(stored.Close()).To(Succeed())
 		svc := openNI(ctx)
 		channelOf := func(key uuid.UUID) map[string]any {
+			GinkgoHelper()
 			cfg := MustSucceed(svc.DigitalWrite.Read(ctx, node.DB, key))
 			chs, ok := cfg["channels"].([]any)
 			Expect(ok).To(BeTrue())
