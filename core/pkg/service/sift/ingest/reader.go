@@ -32,6 +32,8 @@ type checkpoint struct {
 	idle telem.TimeStamp
 	// always reports the checkpoint though nothing changed.
 	always bool
+	// filled holds, by the id of each fill, the time before which all of it is sent.
+	filled map[uint64]telem.TimeStamp
 }
 
 // reader reads samples for one attempt and hands them to the sender of the attempt. It
@@ -66,6 +68,10 @@ type reader struct {
 	idle telem.TimeStamp
 	// last is the time of the last checkpoint.
 	last time.Time
+	// fills holds the queued fills, in the order the reader took them.
+	fills []queuedFill
+	// filled is the filled of the next checkpoint.
+	filled map[uint64]telem.TimeStamp
 }
 
 // timedEnd is the alignment after a sample of a channel with no index, on its clock.
@@ -91,10 +97,12 @@ func newReader(e *Engine, p *progress, id string, out chan<- batch) *reader {
 		fresh:     make(marks),
 		holds:     maps.Clone(p.holds),
 		last:      time.Now(),
+		filled:    make(map[uint64]telem.TimeStamp),
 	}
 	for index, keys := range p.unindexed {
 		r.marks[index] = maps.Clone(keys)
 	}
+	e.cfg.Fills.restart()
 	return r
 }
 
@@ -285,8 +293,10 @@ func (r *reader) catchUpUntilShort(ctx context.Context, l *live) error {
 	}
 }
 
-// catchUp sends the stored samples of every flow from its sent position.
+// catchUp sends the stored samples of every flow from its sent position, and queues the
+// fills that precede those positions for the next checkpoint.
 func (r *reader) catchUp(ctx context.Context, l *live) error {
+	ahead := r.takeFills()
 	for _, f := range r.engine.flows {
 		if f.timed() {
 			if err := r.sendStored(ctx, f, telem.TimeStampMax, l); err != nil {
@@ -317,6 +327,12 @@ func (r *reader) catchUp(ctx context.Context, l *live) error {
 		); err != nil {
 			return err
 		}
+	}
+	// Only now is every sample ahead of the positions sent. Until then, a failed
+	// attempt
+	// must find the fills again.
+	for _, t := range ahead {
+		r.filled[t.id] = t.TimeRange.End
 	}
 	return nil
 }
@@ -451,9 +467,9 @@ func (r *reader) maybeCheckpoint(ctx context.Context) error {
 	return r.checkpoint(ctx, false)
 }
 
-// checkpoint sends the stored values of the marked channels, then asks the sender to
-// wait for Sift to confirm every batch so far. Unless always is set, the sender reports
-// nothing when nothing changed.
+// checkpoint sends the stored values of the marked channels and the queued fills, then
+// asks the sender to wait for Sift to confirm every batch so far. Unless always is set,
+// the sender reports nothing when nothing changed.
 func (r *reader) checkpoint(ctx context.Context, always bool) error {
 	r.last = time.Now()
 	// A release before the reads lets them send the values that it found stored.
@@ -469,8 +485,13 @@ func (r *reader) checkpoint(ctx context.Context, always bool) error {
 	if err != nil {
 		return err
 	}
+	filled, err := r.sendFills(ctx)
+	if err != nil {
+		return err
+	}
 	return r.emit(ctx, batch{checkpoint: &checkpoint{
 		cleared: cleared,
+		filled:  filled,
 		idle:    r.idle,
 		always:  always,
 	}})

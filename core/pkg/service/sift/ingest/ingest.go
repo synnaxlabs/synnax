@@ -107,6 +107,11 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to every stored sample.
 	TimeRange telem.TimeRange
+	// Fills holds the stored samples that Stream sends though they precede their
+	// position. Stream drops the ones Sift confirms before it calls OnCheckpoint.
+	//
+	// [OPTIONAL] - Defaults to none.
+	Fills *Fills
 	// CheckpointInterval is how long the engine sends before it waits for Sift to
 	// confirm what it sent.
 	//
@@ -177,6 +182,7 @@ func (c Config) Override(other Config) Config {
 	c.Keys = override.Slice(c.Keys, other.Keys)
 	c.Flow = override.String(c.Flow, other.Flow)
 	c.TimeRange = override.Zero(c.TimeRange, other.TimeRange)
+	c.Fills = override.Nil(c.Fills, other.Fills)
 	c.CheckpointInterval = override.Numeric(
 		c.CheckpointInterval,
 		other.CheckpointInterval,
@@ -258,6 +264,9 @@ func New(ctx context.Context, cfgs ...Config) (*Engine, error) {
 	cfg, err := config.New(DefaultConfig, cfgs...)
 	if err != nil {
 		return nil, err
+	}
+	if cfg.Fills == nil {
+		cfg.Fills = NewFills()
 	}
 	flows, err := loadFlows(ctx, cfg.DB, cfg.Channel, cfg.Keys, cfg.Flow)
 	if err != nil {
@@ -393,8 +402,8 @@ func (e *Engine) Upload(ctx context.Context, tr telem.TimeRange, from Positions)
 // Stream sends the stored samples from the positions in from, then each sample as it
 // is written, until Stop. A key of PositionKeys with no position starts at the current
 // time. Stream also sends the stored values of each channel in behind, from its
-// position to the position of its index. Stream retries temporary failures from the
-// last confirmed positions.
+// position to the position of its index, and the samples of Config.Fills. Stream
+// retries temporary failures from the last confirmed positions.
 //
 // After Stop, Stream waits for Sift to confirm what it sent, and returns nil, or the
 // error that kept Sift from confirming. When ctx ends, Stream ends at once and returns

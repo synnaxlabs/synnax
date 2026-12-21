@@ -11,11 +11,15 @@ package ingest
 
 import (
 	"cmp"
+	"context"
 	"maps"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -181,18 +185,30 @@ func (f *Fills) restart() {
 	clear(f.taken)
 }
 
-// take returns the pending fills, which a later take does not return again.
-func (f *Fills) take() []takenFill {
+// take returns the pending fills, which a later take does not return again. It cuts
+// each one at the time that position returns for it, into the part behind and the part
+// ahead.
+func (f *Fills) take(
+	position func(Fill) telem.TimeStamp,
+) (behind, ahead []takenFill) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	taken := make([]takenFill, len(f.pending))
-	for i, p := range f.pending {
+	add := func(to []takenFill, fill Fill) []takenFill {
+		if fill.TimeRange.Start >= fill.TimeRange.End {
+			return to
+		}
 		f.nextID++
-		taken[i] = takenFill{Fill: p, id: f.nextID}
-		f.taken[f.nextID] = p
+		f.taken[f.nextID] = fill
+		return append(to, takenFill{Fill: fill, id: f.nextID})
+	}
+	for _, p := range f.pending {
+		pos, b, a := position(p), p, p
+		b.TimeRange.End = min(b.TimeRange.End, pos)
+		a.TimeRange.Start = max(a.TimeRange.Start, pos)
+		behind, ahead = add(behind, b), add(ahead, a)
 	}
 	f.pending = nil
-	return taken
+	return behind, ahead
 }
 
 // confirm drops the part before through of each fill in through, by id.
@@ -210,4 +226,180 @@ func (f *Fills) confirm(through map[uint64]telem.TimeStamp) {
 		}
 		f.taken[id] = t
 	}
+}
+
+// maxFillWindow is the longest that a reader sends fills at one checkpoint, so that a
+// long fill does not hold back the live samples. It sends the rest at later
+// checkpoints.
+const maxFillWindow = time.Second
+
+// errFillWindow ends the read of a fill once the time to send fills is over.
+var errFillWindow = errors.New("the time to send fills is over")
+
+// queuedFill is a fill that a reader still sends.
+type queuedFill struct {
+	takenFill
+	flow     flow
+	channels []channel.Channel
+	// next is the time before which the reader sent the fill.
+	next telem.TimeStamp
+}
+
+// takeFills queues the part of each pending fill behind the position of the reader, and
+// returns the part ahead of it. The caller must read storage from the positions on
+// right
+// after, which sends the part ahead. A live sample can move a position past stored data
+// that no read has sent, so nothing else is sure to send it.
+func (r *reader) takeFills() (ahead []takenFill) {
+	behind, ahead := r.engine.cfg.Fills.take(func(f Fill) telem.TimeStamp {
+		flow, channels := r.engine.fillSource(f.Channel)
+		if len(channels) == 0 {
+			// The engine left the channel out, so nothing of the fill is behind.
+			return 0
+		}
+		if flow.timed() {
+			return r.sent[f.Channel]
+		}
+		return r.sent[flow.index.Key()]
+	})
+	for _, t := range behind {
+		f, channels := r.engine.fillSource(t.Channel)
+		r.fills = append(r.fills, queuedFill{
+			takenFill: t,
+			flow:      f,
+			channels:  channels,
+			next:      t.TimeRange.Start,
+		})
+	}
+	return ahead
+}
+
+// fillSource returns the flow and the channels that a fill of key sends. It returns no
+// channel when the engine left the channel out.
+func (e *Engine) fillSource(key channel.Key) (flow, []channel.Channel) {
+	for _, f := range e.flows {
+		if !f.timed() && f.index.Key() == key {
+			return f, f.channels
+		}
+		for i, ch := range f.channels {
+			if ch.Key() == key {
+				return f, f.channels[i : i+1]
+			}
+		}
+	}
+	return flow{}, nil
+}
+
+// sendFills sends the stored samples of the queued fills for up to one checkpoint
+// interval and maxFillWindow, but always at least one read of them. It returns, by the
+// id
+// of each fill, the time before which the reader sent it since the last sendFills. It
+// moves no position.
+func (r *reader) sendFills(
+	ctx context.Context,
+) (map[uint64]telem.TimeStamp, error) {
+	end := time.Now().Add(
+		min(maxFillWindow, r.engine.cfg.CheckpointInterval.Duration()),
+	)
+	for len(r.fills) > 0 {
+		q := &r.fills[0]
+		err := r.sendFill(ctx, q, end)
+		paused := errors.Is(err, errFillWindow)
+		if err != nil && !paused {
+			return nil, err
+		}
+		if paused && q.next < q.TimeRange.End {
+			r.filled[q.id] = q.next
+			break
+		}
+		r.filled[q.id] = q.TimeRange.End
+		r.fills = r.fills[1:]
+		if paused || time.Now().After(end) {
+			break
+		}
+	}
+	filled := r.filled
+	r.filled = make(map[uint64]telem.TimeStamp)
+	return filled, nil
+}
+
+// sendFill sends the stored samples of q from q.next on, and moves q.next past them. It
+// returns errFillWindow after the first read that ends after end.
+func (r *reader) sendFill(ctx context.Context, q *queuedFill, end time.Time) error {
+	tr := telem.TimeRange{Start: q.next, End: q.TimeRange.End}
+	moved := func(next telem.TimeStamp) error {
+		q.next = next
+		if time.Now().After(end) {
+			return errFillWindow
+		}
+		return nil
+	}
+	if q.flow.timed() {
+		from := map[channel.Key]telem.TimeStamp{q.Channel: q.next}
+		return r.engine.readTimed(
+			ctx,
+			q.channels,
+			tr,
+			func(fr keyed, through telem.TimeStamp) error {
+				if err := encodeTimed(
+					r.configID,
+					q.flow,
+					fr.without(q.channels, func(clock channel.Key) bool {
+						return clock == 0 || r.engine.keys.Contains(clock)
+					}),
+					from,
+					through,
+					r.engine.keys,
+					func(b batch) error {
+						b.advance(from)
+						return r.emitFill(ctx, b)
+					},
+				); err != nil {
+					return err
+				}
+				return moved(through)
+			},
+		)
+	}
+	index := q.flow.index.Key()
+	return r.engine.read(ctx, q.flow, q.channels, tr, func(fr framer.Frame) error {
+		if err := encode(
+			r.configID,
+			q.flow,
+			newKeyed(fr).without(q.channels, func(clock channel.Key) bool {
+				return clock != 0 && clock != index
+			}),
+			q.next,
+			func(b batch) error { return r.emitFill(ctx, b) },
+		); err != nil {
+			return err
+		}
+		return moved(timeRange(fr.Get(index).Series).End)
+	})
+}
+
+// emitFill hands the requests of b to the sender. It moves no position and no time of a
+// last value, because the values of a fill can precede values that are still to send.
+func (r *reader) emitFill(ctx context.Context, b batch) error {
+	if len(b.requests) == 0 {
+		return nil
+	}
+	return r.emit(ctx, batch{requests: b.requests, samples: b.samples})
+}
+
+// without returns k without the series of channels whose clock drop reports. A channel
+// that moved to another clock holds such series from before the move, and a fill on its
+// clock of today does not stand for them.
+func (k keyed) without(
+	channels []channel.Channel,
+	drop func(clock channel.Key) bool,
+) keyed {
+	rest := maps.Clone(k)
+	for _, ch := range channels {
+		rest[ch.Key()] = slices.DeleteFunc(
+			slices.Clone(k[ch.Key()]),
+			func(s telem.Series) bool { return drop(channel.Key(s.Clock)) },
+		)
+	}
+	return rest
 }

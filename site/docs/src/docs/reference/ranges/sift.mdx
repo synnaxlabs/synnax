@@ -16,7 +16,8 @@ Synnax sends channel data to [Sift](https://www.siftstack.com) in two ways:
 - **Upload** -> sends the stored data of a [range](/reference/ranges) or of a time span
   once, for example after a test.
 - **Stream** -> a stream task sends live data while it runs. After a stop, it sends the
-  data that Synnax stored while the task was stopped.
+  data that Synnax stored while the task was stopped. It also sends data that arrives
+  late, for example after a network outage.
 
 The Synnax Core sends the data, so the computer that runs the Core needs network access
 to the Sift gRPC API. Synnax keeps the data. Sift gets a copy on the Sift asset that you
@@ -261,6 +262,10 @@ How the stream task sends data:
   After a stop, a restart of the Core, or a lost connection, it sends the data from that
   point. Sift can get a short span of data a second time. The task starts again with the
   Core only when **Auto start** is on.
+- **Late data** -> when Synnax stores data behind data that it already has, the task
+  sends it to Sift within about 10 seconds, or at its next start. For example, a Driver
+  that loses its connection to the Core stores the samples of the outage once it
+  connects again. The task sends no late data from before its first start.
 - **Runs** -> when a range with one of the task labels ends and Sift has its data, the
   task makes a Sift run for it. A change to the name, span, or labels of the range
   updates the run. When a range loses its last task label while the task is stopped, the
@@ -269,6 +274,16 @@ How the stream task sends data:
 - **Errors** -> when Sift rejects the API key, the task stops with an error. When Sift
   rejects the run of one range, the task shows a warning and keeps sending data. Change
   the range to make the run again.
+
+The stream task does not send this late data. Upload the range to send it:
+
+- Values of a channel that you write without its index, at old timestamps, when the
+  channel has no later value and the task is stopped or the writer does not stream.
+- Data that you write again after you delete the newest data of a channel.
+- Data that Synnax stores less than about one second before the Core crashes.
+- Data that Synnax stores behind a client writer that streams with auto-commit off and
+  has not committed yet.
+- Data of a channel that another Core of a cluster stores.
 
 The task follows the standard
 [task lifecycle](/reference/hardware/tasks#task-lifecycle). It saves its progress in a
@@ -290,10 +305,9 @@ select index channels.
 - **Data types** -> Sift stores floats, integers, booleans, strings, and bytes. Synnax
   sends `timestamp` values as `int64`, and `json` and `uuid` values as `string`.
 - **Channels written later than their index** -> when a channel is written alone, at
-  timestamps that its index channel already has, the stream task sends the values that
-  are later than the last value of the channel that Sift has. It does not send earlier
-  values, or values written this way while the task is stopped or the Core is off.
-  Upload the range again to send them.
+  timestamps that its index channel already has, the stream task sends its values while
+  the task runs. For the values that it does not send, see the list of late data under
+  [Stream live data](#stream-live-data).
 
 <Divider.Divider x />
 

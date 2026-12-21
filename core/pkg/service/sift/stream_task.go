@@ -10,7 +10,6 @@
 package sift
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -18,7 +17,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -27,7 +25,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -133,7 +130,8 @@ func (t *streamTask) open(
 		rejected: make(map[ranger.Key]string),
 	}
 	saved, behind := p.from()
-	e, err := t.newEngine(ctx, conn, runs, earliest(start, saved, behind))
+	fills := p.fills.All()
+	e, err := t.newEngine(ctx, conn, runs, earliest(start, saved, behind, fills))
 	if err != nil {
 		closeConn()
 		return nil, err
@@ -156,12 +154,14 @@ func (t *streamTask) open(
 	}, nil
 }
 
-// earliest returns the time range from the earliest of start and each position in
-// saved and behind, to the end of time.
+// earliest returns the time range from the earliest of start, each position in saved
+// and
+// behind, and each of fills, to the end of time.
 func earliest(
 	start telem.TimeStamp,
 	saved ingest.Positions,
 	behind ingest.ChannelPositions,
+	fills []ingest.Fill,
 ) telem.TimeRange {
 	tr := telem.TimeRange{Start: start, End: telem.TimeStampMax}
 	for _, pos := range saved {
@@ -169,6 +169,9 @@ func earliest(
 	}
 	for _, pos := range behind {
 		tr.Start = min(tr.Start, pos)
+	}
+	for _, f := range fills {
+		tr.Start = min(tr.Start, f.TimeRange.Start)
 	}
 	return tr
 }
@@ -201,6 +204,7 @@ func (t *streamTask) newEngine(
 		Keys:               t.cfg.Channels,
 		Flow:               t.task.Name,
 		TimeRange:          tr,
+		Fills:              t.progress.fills,
 		CheckpointInterval: t.factoryCfg.CheckpointInterval,
 		Retry:              t.factoryCfg.Retry,
 		OnCheckpoint: func(ctx context.Context, cp ingest.Checkpoint) error {
