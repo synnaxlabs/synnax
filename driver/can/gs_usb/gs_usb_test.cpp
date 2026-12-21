@@ -751,7 +751,7 @@ TEST_F(GsUSBTest, EndsBlockedWriteOnUnplug) {
 }
 
 /// @brief it should stop each channel and read what the adapter holds before the host
-/// removes the adapter, and then fail each read and write with no transfer.
+/// removes the adapter, and then fail each read, write, and restart with no transfer.
 TEST_F(GsUSBTest, StopsAdapterBeforeHostRemovesIt) {
     this->edit([](Adapter &a) {
         a.channels.resize(2);
