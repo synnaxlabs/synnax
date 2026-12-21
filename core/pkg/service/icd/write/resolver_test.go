@@ -205,11 +205,11 @@ func writeAt(i int, key icd.Key, wm icd.WriteMessage) write.Write {
 	}
 }
 
-// requestAt returns wm of the ICD with key as a request at entries.0.requests.i.message
+// requestOf returns wm of the ICD with key as a request at entries.0.requests.0.message
 // of a config.
-func requestAt(i int, key icd.Key, wm icd.WriteMessage) write.Write {
+func requestOf(key icd.Key, wm icd.WriteMessage) write.Write {
 	return write.Write{
-		Path:    []string{"entries", "0", "requests", strconv.Itoa(i), "message"},
+		Path:    []string{"entries", "0", "requests", "0", "message"},
 		ICD:     key,
 		Message: wm,
 		Request: true,
@@ -309,9 +309,7 @@ var _ = Describe("Resolver", func() {
 		Describe("A request", func() {
 			It("Should accept a request that gives each field with no default a value",
 				func(ctx SpecContext) {
-					Expect(check(ctx, requestAt(
-						0,
-						given.Key,
+					Expect(check(ctx, requestOf(given.Key,
 						writeOf(setpoint, fixed(temp, icd.FloatWriteValue{Value: 5})),
 					))).To(Succeed())
 				},
@@ -319,7 +317,7 @@ var _ = Describe("Resolver", func() {
 
 			It("Should accept a request with no bindings of a message that needs none",
 				func(ctx SpecContext) {
-					Expect(check(ctx, requestAt(0, given.Key, writeOf(ping)))).
+					Expect(check(ctx, requestOf(given.Key, writeOf(ping)))).
 						To(Succeed())
 				},
 			)
@@ -327,9 +325,7 @@ var _ = Describe("Resolver", func() {
 			It("Should refuse a request that puts a field on a channel", func(
 				ctx SpecContext,
 			) {
-				Expect(check(ctx, requestAt(
-					0,
-					given.Key,
+				Expect(check(ctx, requestOf(given.Key,
 					writeOf(setpoint, bind(temp)),
 				))).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
@@ -342,7 +338,7 @@ var _ = Describe("Resolver", func() {
 
 			It("Should refuse a request that leaves a field with no value and no "+
 				"default", func(ctx SpecContext) {
-				Expect(check(ctx, requestAt(0, given.Key, writeOf(setpoint)))).
+				Expect(check(ctx, requestOf(given.Key, writeOf(setpoint)))).
 					To(SatisfyAll(
 						MatchError(validate.ErrValidation),
 						MatchError("entries.0.requests.0.message.bindings."+
@@ -354,9 +350,7 @@ var _ = Describe("Resolver", func() {
 			It("Should refuse a value that does not fit its field", func(
 				ctx SpecContext,
 			) {
-				Expect(check(ctx, requestAt(
-					0,
-					given.Key,
+				Expect(check(ctx, requestOf(given.Key,
 					writeOf(
 						setpoint,
 						fixed(temp, icd.FloatWriteValue{Value: 5}),
@@ -368,7 +362,7 @@ var _ = Describe("Resolver", func() {
 
 			It("Should refuse a message that the ICD lacks", func(ctx SpecContext) {
 				Expect(
-					check(ctx, requestAt(0, given.Key, writeOf(jsonMessage("Gone")))),
+					check(ctx, requestOf(given.Key, writeOf(jsonMessage("Gone")))),
 				).
 					To(MatchError(`entries.0.requests.0.message.message: the ICD ` +
 						given.Name + ` does not have the message`))
@@ -913,7 +907,7 @@ var _ = Describe("Resolver", func() {
 				return writeAt(0, stored.Key, writeOf(jsonMessage("Gone")))
 			}),
 			Entry("a request with no bindings", func() write.Write {
-				return requestAt(0, stored.Key, writeOf(tagged))
+				return requestOf(stored.Key, writeOf(tagged))
 			}),
 		)
 	})
@@ -1133,7 +1127,7 @@ var _ = Describe("Resolver", func() {
 			It("Should change when the replies of the request message change", func(
 				ctx SpecContext,
 			) {
-				w := requestAt(0, stored.Key, writeOf(setpoint))
+				w := requestOf(stored.Key, writeOf(setpoint))
 				before := sum(ctx, w)
 				setReply(ctx, setpoint, []string{tagged.Key.String()}, "replies")
 				Expect(sum(ctx, w)).ToNot(Equal(before))
@@ -1141,7 +1135,7 @@ var _ = Describe("Resolver", func() {
 
 			It("Should change when the reply time of the request message changes",
 				func(ctx SpecContext) {
-					w := requestAt(0, stored.Key, writeOf(setpoint))
+					w := requestOf(stored.Key, writeOf(setpoint))
 					before := sum(ctx, w)
 					setReply(ctx, setpoint, int64(50*telem.Millisecond), "reply_time")
 					Expect(sum(ctx, w)).ToNot(Equal(before))

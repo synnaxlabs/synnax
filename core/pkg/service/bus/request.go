@@ -95,11 +95,16 @@ func detachRequests(
 // unrouted is a message that an entry reads and that has no identifier, prefix, or
 // match rule, so a reader takes it for each payload that no other message claims.
 type unrouted struct {
-	icd  icd.Key
-	key  icd.MessageKey
+	key  route
 	name string
 	rule string
 	path []string
+}
+
+// route is a message of an ICD.
+type route struct {
+	icd icd.Key
+	key icd.MessageKey
 }
 
 // ruleOf names the rule that tells the messages of p apart.
@@ -111,6 +116,117 @@ func ruleOf(p icd.Payload) string {
 		return "match rule"
 	}
 	return "identifier"
+}
+
+// routes holds the messages that the enabled entries of a task read with no rule.
+type routes struct {
+	icds    map[icd.Key]icd.ICD
+	reads   []unrouted
+	byKey   map[route]unrouted
+	named   set.Set[route]
+	formats set.Set[string]
+}
+
+// nameOf names m of ic, with the name of ic when the task reads more than one ICD.
+func (r *routes) nameOf(ic icd.ICD, m icd.Message) string {
+	if len(r.icds) > 1 {
+		return m.Name + " of ICD " + ic.Name
+	}
+	return m.Name
+}
+
+// addReads adds each message that the enabled entries read with no rule, and the
+// format of each message that they read.
+func (r *routes) addReads(entries []ReadEntry) {
+	for i, e := range entries {
+		ic, ok := r.icds[e.ICD]
+		if e.Disabled || !ok {
+			continue
+		}
+		for k, rm := range e.Messages {
+			m, ok := ic.Message(rm.Message)
+			if !ok {
+				continue
+			}
+			r.formats.Add(ruleOf(m.Payload))
+			key := route{icd: ic.Key, key: rm.Message}
+			if _, seen := r.byKey[key]; seen || !icd.Unclaimed(m.Payload) {
+				continue
+			}
+			u := unrouted{
+				key:  key,
+				name: r.nameOf(ic, m),
+				rule: ruleOf(m.Payload),
+				path: []string{
+					"entries", strconv.Itoa(i), "messages", strconv.Itoa(k), "message",
+				},
+			}
+			r.reads = append(r.reads, u)
+			r.byKey[key] = u
+		}
+	}
+}
+
+// checkReplies marks each read with no rule that a request names as its reply, and
+// returns a validation error for a request that names two of them.
+func (r *routes) checkReplies(entries []ReadEntry) error {
+	for i, e := range entries {
+		ic, ok := r.icds[e.ICD]
+		if e.Disabled || !ok {
+			continue
+		}
+		for j, rq := range e.Requests {
+			m, ok := ic.Message(rq.Message.Message)
+			if !ok {
+				continue
+			}
+			var replies []unrouted
+			for _, reply := range lo.Uniq(m.Replies) {
+				if u, read := r.byKey[route{icd: ic.Key, key: reply}]; read {
+					replies = append(replies, u)
+					r.named.Add(u.key)
+				}
+			}
+			if len(replies) < 2 {
+				continue
+			}
+			return validate.PathedError(validate.Errorf(
+				"replies %s and %s of message %s both have no %s, so the task cannot "+
+					"tell them apart",
+				replies[0].name,
+				replies[1].name,
+				r.nameOf(ic, m),
+				replies[0].rule,
+			), "entries", strconv.Itoa(i), "requests", strconv.Itoa(j), "message",
+				"message")
+		}
+	}
+	return nil
+}
+
+// checkNamed returns a validation error when two or more reads have no rule, and a
+// request does not name one of them as its reply.
+func (r *routes) checkNamed() error {
+	if len(r.reads) < 2 {
+		return nil
+	}
+	for k, u := range r.reads {
+		if r.named.Contains(u.key) {
+			continue
+		}
+		first, second := r.reads[0], r.reads[k]
+		if k == 0 {
+			second = r.reads[1]
+		}
+		return validate.PathedError(validate.Errorf(
+			"messages %s and %s both have no %s, and no request names %s as its reply",
+			first.name,
+			second.name,
+			first.rule,
+			u.name,
+		), u.path...)
+	}
+	return nil
 }
 
 // checkRoutes returns a validation error when the task cannot tell apart the messages
@@ -138,102 +254,18 @@ func (s *Service[R, W, PR, PW]) checkRoutes(
 	if err != nil {
 		return err
 	}
-	several := len(icds) > 1
-	nameOf := func(ic icd.ICD, m icd.Message) string {
-		if several {
-			return m.Name + " of ICD " + ic.Name
-		}
-		return m.Name
+	r := routes{
+		icds:    icds,
+		byKey:   make(map[route]unrouted),
+		named:   make(set.Set[route]),
+		formats: make(set.Set[string]),
 	}
-	type message struct {
-		icd icd.Key
-		key icd.MessageKey
-	}
-	var (
-		reads   []unrouted
-		byKey   = make(map[message]unrouted)
-		named   = make(set.Set[message])
-		formats = make(set.Set[string])
-	)
-	for i, e := range entries {
-		ic, ok := icds[e.ICD]
-		if e.Disabled || !ok {
-			continue
-		}
-		for k, rm := range e.Messages {
-			m, ok := ic.Message(rm.Message)
-			if ok {
-				formats.Add(ruleOf(m.Payload))
-			}
-			key := message{icd: ic.Key, key: rm.Message}
-			if _, seen := byKey[key]; !ok || seen || !icd.Unclaimed(m.Payload) {
-				continue
-			}
-			u := unrouted{
-				icd:  ic.Key,
-				key:  rm.Message,
-				name: nameOf(ic, m),
-				rule: ruleOf(m.Payload),
-				path: []string{
-					"entries", strconv.Itoa(i), "messages", strconv.Itoa(k), "message",
-				},
-			}
-			reads = append(reads, u)
-			byKey[key] = u
-		}
-	}
-	if len(reads) == 0 || len(formats) > 1 {
+	r.addReads(entries)
+	if len(r.reads) == 0 || len(r.formats) > 1 {
 		return nil
 	}
-	for i, e := range entries {
-		ic, ok := icds[e.ICD]
-		if e.Disabled || !ok {
-			continue
-		}
-		for j, r := range e.Requests {
-			m, ok := ic.Message(r.Message.Message)
-			if !ok {
-				continue
-			}
-			var replies []unrouted
-			for _, reply := range lo.Uniq(m.Replies) {
-				if u, read := byKey[message{icd: ic.Key, key: reply}]; read {
-					replies = append(replies, u)
-					named.Add(message{icd: u.icd, key: u.key})
-				}
-			}
-			if len(replies) < 2 {
-				continue
-			}
-			return validate.PathedError(validate.Errorf(
-				"replies %s and %s of message %s both have no %s, so the task cannot "+
-					"tell them apart",
-				replies[0].name,
-				replies[1].name,
-				nameOf(ic, m),
-				replies[0].rule,
-			), "entries", strconv.Itoa(i), "requests", strconv.Itoa(j), "message",
-				"message")
-		}
+	if err := r.checkReplies(entries); err != nil {
+		return err
 	}
-	if len(reads) < 2 {
-		return nil
-	}
-	for k, u := range reads {
-		if named.Contains(message{icd: u.icd, key: u.key}) {
-			continue
-		}
-		first, second := reads[0], u
-		if k == 0 {
-			first, second = u, reads[1]
-		}
-		return validate.PathedError(validate.Errorf(
-			"messages %s and %s both have no %s, and no request names %s as its reply",
-			first.name,
-			second.name,
-			first.rule,
-			u.name,
-		), u.path...)
-	}
-	return nil
+	return r.checkNamed()
 }

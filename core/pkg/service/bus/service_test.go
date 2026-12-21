@@ -506,7 +506,9 @@ var _ = Describe("Service", func() {
 			// of requests.
 			reads := func(requests ...any) map[string]any {
 				e := entry(requests...)
-				e["messages"] = append(e["messages"].([]any), map[string]any{
+				messages, ok := e["messages"].([]any)
+				Expect(ok).To(BeTrue())
+				e["messages"] = append(messages, map[string]any{
 					"message": status.Key,
 					"bindings": []any{map[string]any{
 						"field":   status.Payload.FieldBases()[0].Key,
