@@ -95,12 +95,12 @@ type Program struct {
 	// time_groups contains the groups of channels that the program always writes
 	// together, in ascending order of their first channel. A channel in no group has a
 	// group of its own.
-	TimeGroups *IrTimeGroupList `protobuf:"bytes,6,opt,name=time_groups,json=timeGroups,proto3" json:"time_groups,omitempty"`
+	TimeGroups *IrTimeGroupList `protobuf:"bytes,8,opt,name=time_groups,json=timeGroups,proto3" json:"time_groups,omitempty"`
 	// wasm is compiled WebAssembly bytecode for sandboxed execution.
-	Wasm []byte `protobuf:"bytes,7,opt,name=wasm,proto3" json:"wasm,omitempty"`
+	Wasm []byte `protobuf:"bytes,6,opt,name=wasm,proto3" json:"wasm,omitempty"`
 	// output_memory_bases contains memory base addresses for multi-output functions,
 	// mapping function keys to their base addresses.
-	OutputMemoryBases map[string]uint32 `protobuf:"bytes,8,rep,name=output_memory_bases,json=outputMemoryBases,proto3" json:"output_memory_bases,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	OutputMemoryBases map[string]uint32 `protobuf:"bytes,7,rep,name=output_memory_bases,json=outputMemoryBases,proto3" json:"output_memory_bases,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -204,10 +204,10 @@ const file_arc_go_program_pb_program_proto_rawDesc = "" +
 	"\x05edges\x18\x03 \x03(\v2\x0f.arc.ir.pb.EdgeR\x05edges\x128\n" +
 	"\vauthorities\x18\x04 \x01(\v2\x16.arc.ir.pb.AuthoritiesR\vauthorities\x12$\n" +
 	"\x04root\x18\x05 \x01(\v2\x10.arc.ir.pb.ScopeR\x04root\x12@\n" +
-	"\vtime_groups\x18\x06 \x01(\v2\x1f.arc.program.pb.IrTimeGroupListR\n" +
+	"\vtime_groups\x18\b \x01(\v2\x1f.arc.program.pb.IrTimeGroupListR\n" +
 	"timeGroups\x12\x12\n" +
-	"\x04wasm\x18\a \x01(\fR\x04wasm\x12^\n" +
-	"\x13output_memory_bases\x18\b \x03(\v2..arc.program.pb.Program.OutputMemoryBasesEntryR\x11outputMemoryBases\x1aD\n" +
+	"\x04wasm\x18\x06 \x01(\fR\x04wasm\x12^\n" +
+	"\x13output_memory_bases\x18\a \x03(\v2..arc.program.pb.Program.OutputMemoryBasesEntryR\x11outputMemoryBases\x1aD\n" +
 	"\x16OutputMemoryBasesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\rR\x05value:\x028\x01B\xa2\x01\n" +

@@ -1036,7 +1036,7 @@ type IR struct {
 	// time_groups contains the groups of channels that the program always writes
 	// together, in ascending order of their first channel. A channel in no group has a
 	// group of its own.
-	TimeGroups    *TimeGroupList `protobuf:"bytes,6,opt,name=time_groups,json=timeGroups,proto3" json:"time_groups,omitempty"`
+	TimeGroups    *TimeGroupList `protobuf:"bytes,8,opt,name=time_groups,json=timeGroups,proto3" json:"time_groups,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1409,7 +1409,7 @@ const file_arc_go_ir_pb_ir_proto_rawDesc = "" +
 	"\x05edges\x18\x03 \x03(\v2\x0f.arc.ir.pb.EdgeR\x05edges\x128\n" +
 	"\vauthorities\x18\x04 \x01(\v2\x16.arc.ir.pb.AuthoritiesR\vauthorities\x12$\n" +
 	"\x04root\x18\x05 \x01(\v2\x10.arc.ir.pb.ScopeR\x04root\x129\n" +
-	"\vtime_groups\x18\x06 \x01(\v2\x18.arc.ir.pb.TimeGroupListR\n" +
+	"\vtime_groups\x18\b \x01(\v2\x18.arc.ir.pb.TimeGroupListR\n" +
 	"timeGroups\"\x13\n" +
 	"\x11TargetExitPayload\"%\n" +
 	"\x11TargetStepPayload\x12\x10\n" +

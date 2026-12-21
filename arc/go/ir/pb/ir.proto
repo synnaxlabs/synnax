@@ -193,7 +193,7 @@ message IR {
   // time_groups contains the groups of channels that the program always writes
   // together, in ascending order of their first channel. A channel in no group has a
   // group of its own.
-  TimeGroupList time_groups = 6;
+  TimeGroupList time_groups = 8;
 }
 message TargetExitPayload {}
 message TargetStepPayload {
