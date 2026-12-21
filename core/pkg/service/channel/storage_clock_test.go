@@ -11,6 +11,7 @@ package channel_test
 
 import (
 	"context"
+	"fmt"
 	"path"
 	"slices"
 	"sync"
@@ -31,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -362,6 +364,18 @@ var _ = Describe("The end of a clock", func() {
 			Expect(drops(ctx)).To(BeEmpty())
 			Expect(failed(ctx)).To(BeEmpty())
 			removed(a, b)
+			// The drop of a ended at the first start, so storage tries the removal of a
+			// again only at its next delete or its next Open. The clock waits for a.
+			Expect(
+				node.Storage.TS.WaitRemoved(ctx, []cesium.ChannelKey{uint32(clock)}),
+			).
+				To(SatisfyAll(
+					Satisfy(func(err error) bool {
+						return errors.Is(err, cesium.ErrRemoveFailed)
+					}),
+					MatchError(ContainSubstring(fmt.Sprintf("channel <%d>", a))),
+				))
+			Expect(node.Storage.TS.Delete([]cesium.ChannelKey{uint32(a)})).To(Succeed())
 			ended()
 		})
 
