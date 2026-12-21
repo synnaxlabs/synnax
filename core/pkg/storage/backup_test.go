@@ -23,6 +23,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
@@ -32,13 +33,13 @@ import (
 )
 
 var (
-	indexCh = cesium.Channel{
+	indexCh = cesiumtestutil.Channel{
 		Key:      1,
 		IsIndex:  true,
 		DataType: telem.TimestampT,
 	}
-	dataCh  = cesium.Channel{Key: 2, Index: 1, DataType: telem.Float64T}
-	addedCh = cesium.Channel{
+	dataCh  = cesiumtestutil.Channel{Key: 2, Index: 1, DataType: telem.Float64T}
+	addedCh = cesiumtestutil.Channel{
 		Key:      3,
 		Index:    1,
 		DataType: telem.Float64T,
@@ -141,7 +142,7 @@ func writeOldOn(fs xfs.FS, start int, keys ...cesium.ChannelKey) {
 	for i, key := range keys {
 		k, ok := held[key]
 		if !ok {
-			ch := map[cesium.ChannelKey]cesium.Channel{
+			ch := map[cesium.ChannelKey]cesiumtestutil.Channel{
 				indexCh.Key: indexCh,
 				dataCh.Key:  dataCh,
 				addedCh.Key: addedCh,
