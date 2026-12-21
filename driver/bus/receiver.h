@@ -32,6 +32,7 @@
 #include "driver/common/common.h"
 #include "driver/common/read_task.h"
 #include "driver/icd/reader.h"
+#include "driver/icd/writer.h"
 #include "driver/transport/connection.h"
 #include "driver/transport/transport.h"
 
@@ -55,16 +56,16 @@ const x::telem::TimeSpan READ_TIMEOUT = 50 * x::telem::MILLISECOND;
 /// no identifier, prefix, or match rule claims reads as the reply with no rule of the
 /// request that waits. It is not safe for concurrent use.
 class Receiver {
-    /// @brief Encoded is the transport bytes of a request message, encoded and framed
-    /// once, and the frame kind that carries them.
-    struct Encoded {
-        std::vector<std::uint8_t> bytes;
+    /// @brief Outgoing is a request message, encoded and framed again at each send,
+    /// and the frame kind that carries it.
+    struct Outgoing {
+        icd::Request request;
         transport::FrameKind kind = transport::FrameKind::TEXT;
     };
 
     /// @brief Request is a request that the poller sends at its rate.
     struct Request {
-        Encoded encoded;
+        Outgoing outgoing;
         /// @brief replies holds, for each message of reader by position, whether it
         /// answers the request.
         std::vector<bool> replies;
@@ -84,7 +85,7 @@ class Receiver {
     Poller poller;
     /// @brief starts holds the start request of each entry that has one, in task
     /// order.
-    std::vector<Encoded> starts;
+    std::vector<Outgoing> starts;
     /// @brief started is the number of start requests that went out since the receiver
     /// was created or the transport reopened.
     std::size_t started = 0;
@@ -96,6 +97,15 @@ class Receiver {
     /// the last drop of a partial frame.
     x::telem::TimeSpan quiet;
     transport::Clock now;
+    /// @brief payload is scratch space for the encoded request.
+    std::vector<std::uint8_t> payload;
+    /// @brief framed is scratch space for the framed request.
+    std::vector<std::uint8_t> framed;
+
+    /// @brief encodes out, and puts it in the framing when the receiver has one.
+    /// @returns the bytes to send, which stay valid until the next encode, and the
+    /// error of the encoder or the framer.
+    std::pair<std::span<const std::uint8_t>, x::errors::Error> encode(Outgoing &out);
 
     /// @brief reads payload, one frame, into fr, and sets warning to its decoding error
     /// when warning is empty.

@@ -851,9 +851,7 @@ JSONEncoder::create(const JSONMessage &message) {
             if (fallback.err)
                 return fail(fallback.err.wrap("field " + b.name + ": default"));
             if (!fallback.defined())
-                return fail(
-                    invalid("field " + b.name + ": needs a channel or a default")
-                );
+                return {JSONEncoder{}, unfilled(message.name, b.name)};
             tf.literal = fallback.text;
             fields.push_back(std::move(tf));
             e.slots.push_back({.fallback = std::move(fallback)});

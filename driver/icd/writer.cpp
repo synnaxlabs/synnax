@@ -29,6 +29,7 @@
 #include "x/cpp/telem/telem.h"
 
 #include "driver/codec/binding.h"
+#include "driver/codec/errors.h"
 #include "driver/codec/field.h"
 #include "driver/codec/json.h"
 #include "driver/codec/text.h"
@@ -250,6 +251,41 @@ message_of(const icd::WriteMessage &wm, const icd::ICD &ic) {
             ),
         };
     return {&*msg, x::errors::NIL};
+}
+
+/// @returns the name of the field of msg with key, or the key when msg has no such
+/// field.
+std::string name_of(const icd::Message &msg, const icd::FieldKey &key) {
+    std::string name = key.to_string();
+    std::visit(
+        [&](const auto &p) {
+            for (const auto &f: p.fields)
+                if (icd::base(f).key == key) name = icd::base(f).name;
+        },
+        msg.payload
+    );
+    return name;
+}
+
+/// @returns err, or, when err is the codec::UNFILLED error of a field of msg, the
+/// error that a request of msg gives that field: a request fills a field with a value,
+/// not a channel.
+x::errors::Error unvalued(const icd::Message &msg, const x::errors::Error &err) {
+    if (!err.matches(codec::UNFILLED)) return err;
+    std::optional<std::string> name;
+    std::visit(
+        [&](const auto &p) {
+            for (const auto &f: p.fields)
+                if (codec::unfilled(msg.name, icd::base(f).name).data() == err.data())
+                    name = icd::base(f).name;
+        },
+        msg.payload
+    );
+    if (!name.has_value()) return err;
+    return {
+        driver::errors::CONFIGURATION_ERROR,
+        "message " + msg.name + ": field " + *name + " needs a value or a default",
+    };
 }
 
 /// @brief replaces the sample of last with sample i of s, in the data type of s.
@@ -499,45 +535,39 @@ std::string Writer::format() const {
     );
 }
 
-std::pair<std::vector<std::uint8_t>, x::errors::Error> encode_request(
+std::pair<Request, x::errors::Error> Request::create(
     const icd::WriteMessage &wm,
     const icd::ICD &ic,
     const codec::Enumerations &enumerations
 ) {
     const auto [msg, msg_err] = message_of(wm, ic);
-    if (msg_err) return {{}, msg_err};
+    if (msg_err) return {Request{}, msg_err};
     for (const auto &b: wm.bindings) {
         const auto *cb = std::get_if<icd::ChannelWriteBinding>(&b);
         if (cb == nullptr) continue;
-        std::string name = cb->field.to_string();
-        std::visit(
-            [&](const auto &p) {
-                for (const auto &f: p.fields)
-                    if (icd::base(f).key == cb->field) name = icd::base(f).name;
-            },
-            msg->payload
-        );
         return {
-            {},
+            Request{},
             x::errors::Error(
                 driver::errors::CONFIGURATION_ERROR,
-                "message " + msg->name + ": field " + name +
+                "message " + msg->name + ": field " + name_of(*msg, cb->field) +
                     " of a request takes a value, not a channel"
             ),
         };
     }
+    Request r;
     auto [encoder, err] = encoder_of(*msg, wm, {}, enumerations);
-    if (err) return {{}, err};
+    if (err) return {Request{}, unvalued(*msg, err)};
+    r.encoder = std::move(encoder);
     std::vector<std::uint8_t> payload;
-    const auto encode_err = std::visit(
-        [&](auto &e) { return e.encode({}, payload); },
-        encoder
-    );
-    if (encode_err)
+    if (const auto encode_err = r.encode(payload))
         return {
-            {},
+            Request{},
             x::errors::Error(driver::errors::CONFIGURATION_ERROR, encode_err.data()),
         };
-    return {std::move(payload), x::errors::NIL};
+    return {std::move(r), x::errors::NIL};
+}
+
+x::errors::Error Request::encode(std::vector<std::uint8_t> &payload) {
+    return std::visit([&](auto &e) { return e.encode({}, payload); }, this->encoder);
 }
 }

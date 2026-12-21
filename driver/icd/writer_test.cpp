@@ -1290,20 +1290,22 @@ TEST(Writer, ReportFormat) {
 
 /// @returns the payload of the request that c sends, and expects no error.
 std::string requested(const Config &c) {
-    const auto payload = ASSERT_NIL_P(encode_request(c.wm, c.ic, c.enumerations));
+    auto request = ASSERT_NIL_P(Request::create(c.wm, c.ic, c.enumerations));
+    std::vector<std::uint8_t> payload;
+    EXPECT_NIL(request.encode(payload));
     return {payload.begin(), payload.end()};
 }
 
-/// @brief expects encoding the request of c to fail with text.
+/// @brief expects creating the request of c to fail with text.
 void assert_refuses_request(const Config &c, const std::string &text) {
-    const auto err = encode_request(c.wm, c.ic, c.enumerations).second;
+    const auto err = Request::create(c.wm, c.ic, c.enumerations).second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     EXPECT_EQ(err.data(), text);
 }
 
 /// @brief it should encode a request from the values of its value bindings and the
 /// defaults of its other fields.
-TEST(EncodeRequest, EncodeValuesAndDefaults) {
+TEST(Request, EncodeValuesAndDefaults) {
     auto c = message();
     std::get<synnax::icd::TextPayload>(c.ic.messages[0].payload).prefix = "READ";
     const auto ch = at("channel", 1);
@@ -1316,7 +1318,7 @@ TEST(EncodeRequest, EncodeValuesAndDefaults) {
 }
 
 /// @brief it should encode a binary request from the defaults of its fields.
-TEST(EncodeRequest, EncodeBinaryDefaults) {
+TEST(Request, EncodeBinaryDefaults) {
     auto c = binary_message();
     auto a = byte<synnax::icd::UnsignedBinaryField>("a", 0);
     a.default_ = 0xAA;
@@ -1328,7 +1330,7 @@ TEST(EncodeRequest, EncodeBinaryDefaults) {
 }
 
 /// @brief it should refuse a request that puts a field on a channel.
-TEST(EncodeRequest, RefuseChannelBinding) {
+TEST(Request, RefuseChannelBinding) {
     auto c = message();
     c.bind(at("a", 0), 2);
     assert_refuses_request(
@@ -1338,21 +1340,52 @@ TEST(EncodeRequest, RefuseChannelBinding) {
 }
 
 /// @brief it should refuse a request of a message that the ICD does not have.
-TEST(EncodeRequest, RefuseMissingMessage) {
+TEST(Request, RefuseMissingMessage) {
     auto c = message();
     c.wm.message = x::uuid::create();
     assert_refuses_request(c, "the ICD valves does not have the message");
 }
 
-/// @brief it should refuse a request with a field that has no value and no default.
-TEST(EncodeRequest, RefuseFieldWithNoValue) {
+/// @brief it should refuse a request with a text field that has no value and no
+/// default, in the words of the Core.
+TEST(Request, RefuseTextFieldWithNoValue) {
     auto c = message();
     c.add(at("a", 0));
-    assert_refuses_request(c, "message cmd: field a: needs a channel or a default");
+    assert_refuses_request(c, "message cmd: field a needs a value or a default");
+}
+
+/// @brief it should refuse a request with a binary field that has no value and no
+/// default, in the words of the Core.
+TEST(Request, RefuseBinaryFieldWithNoValue) {
+    auto c = binary_message();
+    auto a = byte<synnax::icd::UnsignedBinaryField>("a", 0);
+    a.default_ = 1;
+    c.add(a);
+    c.add(byte<synnax::icd::UnsignedBinaryField>("b", 1));
+    assert_refuses_request(c, "message cmd: field b needs a value or a default");
+}
+
+/// @brief it should refuse a request with a JSON field that has no value and no
+/// default, in the words of the Core.
+TEST(Request, RefuseJSONFieldWithNoValue) {
+    auto c = json_message();
+    c.add(field<synnax::icd::FloatJSONField>("a"));
+    assert_refuses_request(c, "message cmd: field a needs a value or a default");
+}
+
+/// @brief it should keep the words of a write for a field with no channel and no
+/// default, since a write task fills a field with a channel.
+TEST(Writer, KeepChannelWordsForUnfilledField) {
+    auto c = json_message();
+    c.bind(field<synnax::icd::FloatJSONField>("a"), 2);
+    c.add(field<synnax::icd::FloatJSONField>("b"));
+    const auto err = c.create().second;
+    ASSERT_OCCURRED_AS(err, codec::UNFILLED);
+    EXPECT_EQ(err.data(), "message cmd: field b: needs a channel or a default");
 }
 
 /// @brief it should refuse a value that a field cannot hold.
-TEST(EncodeRequest, RefuseValueOutsideBounds) {
+TEST(Request, RefuseValueOutsideBounds) {
     auto c = message();
     auto low = at("l", 0);
     low.min = 0;

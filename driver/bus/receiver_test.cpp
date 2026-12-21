@@ -843,6 +843,74 @@ TEST(Receiver, SendsValueOfRequestField) {
     ASSERT_EQ(t.writes, (Writes{{'R', 'E', 'A', 'D', ',', '3', '\n'}}));
 }
 
+/// @returns the JSON payload of one field f, at the pointer /v.
+template<typename Field>
+synnax::icd::JSONPayload one_field(Field f) {
+    f.key = x::uuid::create();
+    f.name = "v";
+    f.pointer = "/v";
+    return synnax::icd::JSONPayload{.fields = {f}};
+}
+
+/// @returns the text of each write of t, with no newline delimiter.
+std::vector<std::string> documents_of(const Memory &t) {
+    std::vector<std::string> out;
+    for (const auto &w: t.writes)
+        out.emplace_back(w.begin(), w.end() - 1);
+    return out;
+}
+
+/// @brief it should send a new time in a field with a now default at each send.
+TEST(Receiver, SendsNewTimeAtEachRequest) {
+    Steady clock;
+    auto cfg = documents(std::nullopt, 2, 1, "doc");
+    synnax::icd::TimestampJSONField f;
+    f.time_format = "unix_ns";
+    f.default_ = synnax::icd::NowTimestampDefault{};
+    const auto rq = cfg.request(one_field(f));
+    auto r = create(cfg, {rq}, clock.clock());
+    Memory t;
+    x::telem::Frame fr;
+    const auto before = x::telem::Timestamp::now();
+    ASSERT_NIL(r.read(t, fr).error);
+    const auto first = x::telem::Timestamp(
+        std::stoll(documents_of(t).at(0).substr(std::string(R"({"v":)").size()))
+    );
+    ASSERT_GE(first, before);
+    while (x::telem::Timestamp::now() <= first) {}
+    clock.time += std::chrono::milliseconds(100);
+    ASSERT_NIL(r.read(t, fr).error);
+    const auto sent = documents_of(t);
+    ASSERT_EQ(sent.size(), 2U);
+    const auto second = x::telem::Timestamp(
+        std::stoll(sent[1].substr(std::string(R"({"v":)").size()))
+    );
+    ASSERT_GT(second, first);
+}
+
+/// @brief it should send a new UUID in a field with a random default at each send.
+TEST(Receiver, SendsNewUUIDAtEachRequest) {
+    Steady clock;
+    auto cfg = documents(std::nullopt, 2, 1, "doc");
+    synnax::icd::UUIDJSONField f;
+    f.default_ = synnax::icd::RandomUUIDDefault{};
+    const auto rq = cfg.request(one_field(f));
+    auto r = create(cfg, {rq}, clock.clock());
+    Memory t;
+    x::telem::Frame fr;
+    ASSERT_NIL(r.read(t, fr).error);
+    clock.time += std::chrono::milliseconds(100);
+    ASSERT_NIL(r.read(t, fr).error);
+    const auto sent = documents_of(t);
+    ASSERT_EQ(sent.size(), 2U);
+    const std::string open = R"({"v":")";
+    for (const auto &doc: sent) {
+        ASSERT_EQ(doc.substr(0, open.size()), open);
+        ASSERT_NIL(x::uuid::UUID::parse(doc.substr(open.size(), 36)).second);
+    }
+    ASSERT_NE(sent[0], sent[1]);
+}
+
 /// @brief it should reject a request whose message the ICD does not have.
 TEST(Receiver, RejectsRequestOfMissingMessage) {
     const auto cfg = pairs();
@@ -942,6 +1010,23 @@ TEST(Receiver, SendsStartRequestAgainAfterReopen) {
     ASSERT_NIL(r.read(t, fr).error);
     ASSERT_NIL(r.read(t, fr).error);
     ASSERT_EQ(t.writes, (Writes{{'g', 'o', '\n'}, {'g', 'o', '\n'}}));
+}
+
+/// @brief it should send a new UUID in the start request at each connection.
+TEST(Receiver, SendsNewUUIDInStartRequestAfterReopen) {
+    auto cfg = documents(std::nullopt, 2, 1, "doc");
+    synnax::icd::UUIDJSONField f;
+    f.default_ = synnax::icd::RandomUUIDDefault{};
+    const auto entry = starting(cfg, one_field(f));
+    auto r = ASSERT_NIL_P(receiver({entry}, {cfg.ic}, cfg.channels, false));
+    Memory t;
+    x::telem::Frame fr;
+    ASSERT_NIL(r.read(t, fr).error);
+    r.reopen();
+    ASSERT_NIL(r.read(t, fr).error);
+    const auto sent = documents_of(t);
+    ASSERT_EQ(sent.size(), 2U);
+    ASSERT_NE(sent[0], sent[1]);
 }
 
 /// @brief it should send the start request of each entry in task order, before the

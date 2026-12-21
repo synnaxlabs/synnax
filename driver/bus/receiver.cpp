@@ -292,25 +292,26 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
             if (err) return {Receiver{}, err};
             r.framer = std::move(framer);
         }
-    // encode returns the bytes of wm, the request of entry i that kind names, framed
-    // once.
-    const auto encode =
+    // outgoing returns the Outgoing of wm, the request of entry i that kind names,
+    // after one encode checks that the framing holds it.
+    const auto outgoing =
         [&](const std::size_t i,
             const synnax::icd::WriteMessage &wm,
-            const std::string &kind) -> std::pair<Encoded, x::errors::Error> {
+            const std::string &kind) -> std::pair<Outgoing, x::errors::Error> {
         const auto &ic = sources[i].ic;
-        auto [bytes, err] = icd::encode_request(wm, ic, enumerations);
-        if (err) return {Encoded{}, err};
-        Encoded encoded{.kind = frame_kind(ic, *message_of(ic, wm.message))};
-        if (r.framer == nullptr)
-            encoded.bytes = std::move(bytes);
-        else if (const auto frame_err = r.framer->encode(bytes, encoded.bytes))
-            return {Encoded{}, unframed(ic, entries[i], kind, frame_err)};
-        return {std::move(encoded), x::errors::NIL};
+        auto [request, err] = icd::Request::create(wm, ic, enumerations);
+        if (err) return {Outgoing{}, err};
+        Outgoing out{
+            .request = std::move(request),
+            .kind = frame_kind(ic, *message_of(ic, wm.message)),
+        };
+        if (const auto encode_err = r.encode(out).second)
+            return {Outgoing{}, unframed(ic, entries[i], kind, encode_err)};
+        return {std::move(out), x::errors::NIL};
     };
     for (std::size_t i = 0; i < entries.size(); i++)
         if (const auto &wm = entries[i].start_request; wm.has_value()) {
-            auto [start, err] = encode(i, *wm, "start request");
+            auto [start, err] = outgoing(i, *wm, "start request");
             if (err) return {Receiver{}, err};
             r.starts.push_back(std::move(start));
         }
@@ -319,9 +320,9 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
     std::size_t next = 0;
     for (std::size_t i = 0; i < entries.size(); i++)
         for (const auto &rq: entries[i].requests) {
-            auto [encoded, err] = encode(i, rq.message, "request");
+            auto [out, err] = outgoing(i, rq.message, "request");
             if (err) return {Receiver{}, err};
-            r.requests[next++].encoded = std::move(encoded);
+            r.requests[next++].outgoing = std::move(out);
             timings.push_back({
                 .period = rq.rate.period(),
                 .reply_time = message_of(sources[i].ic, rq.message.message)
@@ -394,10 +395,22 @@ std::size_t Receiver::decode(x::telem::Frame &fr, common::Warning &warning) {
     return n;
 }
 
+std::pair<std::span<const std::uint8_t>, x::errors::Error>
+Receiver::encode(Outgoing &out) {
+    if (auto err = out.request.encode(this->payload)) return {{}, err};
+    if (this->framer == nullptr) return {this->payload, x::errors::NIL};
+    this->framed.clear();
+    if (auto err = this->framer->encode(this->payload, this->framed)) return {{}, err};
+    return {this->framed, x::errors::NIL};
+}
+
 x::errors::Error Receiver::start(transport::Transport &t) {
     for (; this->started < this->starts.size(); this->started++) {
-        const auto &[bytes, kind] = this->starts[this->started];
-        if (auto err = t.write(bytes, kind, transport::WRITE_TIMEOUT)) return err;
+        auto &out = this->starts[this->started];
+        const auto [bytes, err] = this->encode(out);
+        if (err) return err;
+        if (auto write_err = t.write(bytes, out.kind, transport::WRITE_TIMEOUT))
+            return write_err;
     }
     return x::errors::NIL;
 }
@@ -407,9 +420,11 @@ Receiver::send(transport::Transport &t) {
     if (this->requests.empty()) return {READ_TIMEOUT, x::errors::NIL};
     const auto now = this->now();
     if (const auto due = this->poller.due(now); due.has_value()) {
-        const auto &[bytes, kind] = this->requests[*due].encoded;
-        if (auto err = t.write(bytes, kind, transport::WRITE_TIMEOUT))
-            return {READ_TIMEOUT, err};
+        auto &out = this->requests[*due].outgoing;
+        const auto [bytes, err] = this->encode(out);
+        if (err) return {READ_TIMEOUT, err};
+        if (auto write_err = t.write(bytes, out.kind, transport::WRITE_TIMEOUT))
+            return {READ_TIMEOUT, write_err};
         this->poller.sent(*due, now);
     }
     return {std::min(READ_TIMEOUT, this->poller.wait(now)), x::errors::NIL};

@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <string>
+
 #include "x/cpp/errors/errors.h"
 
 #include "driver/errors/errors.h"
@@ -18,4 +20,15 @@ namespace driver::codec {
 inline const x::errors::Error CONFIG_ERROR = driver::errors::CONFIGURATION_ERROR.sub(
     "codec"
 );
+
+/// @brief a field that an encoder sends with no channel and no default.
+inline const x::errors::Error UNFILLED = CONFIG_ERROR.sub("unfilled");
+
+/// @returns the UNFILLED error of the field named field of the message named message.
+inline x::errors::Error unfilled(const std::string &message, const std::string &field) {
+    return {
+        UNFILLED,
+        "message " + message + ": field " + field + ": needs a channel or a default",
+    };
+}
 }
