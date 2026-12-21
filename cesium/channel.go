@@ -92,6 +92,14 @@ func (db *DB) Keys() ([]StoredKey, error) {
 		for key := range db.mu.deleting {
 			keys = append(keys, StoredKey{Key: key, Deleted: true})
 		}
+		// After its Drop, a key leaves deleting while a read can still hold its
+		// directory.
+		for _, key := range db.engine.droppingKeys() {
+			if !db.mu.deleting.Contains(key) && !db.mu.torn.Contains(key) &&
+				!db.engine.known(key) {
+				keys = append(keys, StoredKey{Key: key, Deleted: true})
+			}
+		}
 	} else {
 		for key, u := range db.mu.dbs.unary {
 			keys = append(keys, StoredKey{Key: key, Size: u.Size()})

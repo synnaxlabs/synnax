@@ -44,7 +44,9 @@ import (
 func deleteKeys(db *cesium.DB, keys ...cesium.ChannelKey) {
 	GinkgoHelper()
 	Expect(db.Delete(keys)).To(Succeed())
-	Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", BeElementOf(keys))))
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	Expect(db.WaitRemoved(ctx, keys)).To(Succeed())
 }
 
 // holdFS holds the write of a log frame that holds marker, until unhold.
@@ -452,6 +454,23 @@ var _ = Describe("Delete on the pointer log", func() {
 		iter.Next(ctx, cesium.AutoSpan)
 		Expect(iter.Value().Get(data).Series).To(BeEmpty())
 		Expect(iter.Error()).To(Succeed())
+	})
+
+	It("Should list a deleted key as deleted while a read holds its directory", func(
+		ctx SpecContext,
+	) {
+		write(ctx, 10, 11)
+		holder := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{data},
+		}))
+		Expect(holder.SeekFirst(ctx)).To(BeTrue())
+		Expect(holder.Next(ctx, cesium.AutoSpan)).To(BeTrue())
+		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
+		Expect(db.WaitRemoved(ctx, []cesium.ChannelKey{data})).To(Succeed())
+		Expect(db.Keys()).To(ContainElement(cesium.StoredKey{Key: data, Deleted: true}))
+		Expect(holder.Close()).To(Succeed())
+		Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", data)))
 	})
 
 	It("Should delete a range from the middle of the data of a key", func(
