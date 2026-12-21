@@ -77,7 +77,8 @@ unit ID that changes for each server.
   task encodes the body again for each request, so a current time or random default
   changes each time. The `Content-Type` header comes from the format of the message:
   `application/json`, `text/plain`, or `application/octet-stream`. A header parameter
-  named `Content-Type` replaces it. An empty body sends no `Content-Type`.
+  named `Content-Type` replaces it. An empty body takes no type from the format, and a
+  `POST` with an empty body sends `application/x-www-form-urlencoded`.
 - **Rate** -> each endpoint sends its request once in each period of the task's rate.
 
 When you upgrade the Core, it moves each endpoint of a read task from an earlier version

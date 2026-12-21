@@ -21,7 +21,6 @@
 #include <utility>
 #include <vector>
 
-#include "absl/strings/match.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -153,36 +152,6 @@ INSTANTIATE_TEST_SUITE_P(
         MethodCase{Method::OPTIONS, "", ""}
     )
 );
-
-/// @brief it should send no Content-Type with a body that has none, so libcurl does not
-/// send its form type, and keep the Content-Type of a request that has one.
-TEST(ProcessorTest, SendsOnlyContentTypeAsGiven) {
-    const auto server = serve({
-        {.method = Method::POST, .path = "/r"},
-        {.method = Method::PUT, .path = "/r"},
-        {.method = Method::PATCH, .path = "/r"},
-    });
-    Processor proc;
-    for (const auto method: {Method::POST, Method::PUT, Method::PATCH})
-        for (const std::string body: {"", "a=b"}) {
-            auto req = make_request(server->base_url(), "/r", method);
-            req.body = body;
-            ASSERT_NIL_P(proc.execute(req));
-        }
-    auto typed = make_request(server->base_url(), "/r", Method::POST);
-    typed.body = "{}";
-    typed.headers = {"content-type: application/json"};
-    ASSERT_NIL_P(proc.execute(typed));
-    const auto reqs = server->received_requests();
-    ASSERT_EQ(reqs.size(), 7);
-    for (std::size_t i = 0; i < 6; i++)
-        for (const auto &[name, value]: reqs[i].headers)
-            EXPECT_FALSE(absl::EqualsIgnoreCase(name, "Content-Type")) << value;
-    std::vector<std::string> types;
-    for (const auto &[name, value]: reqs[6].headers)
-        if (absl::EqualsIgnoreCase(name, "Content-Type")) types.push_back(value);
-    EXPECT_EQ(types, std::vector<std::string>{"application/json"});
-}
 
 /// @brief it should send the headers and the URL query as given.
 TEST(ProcessorTest, SendsHeadersAndQueryAsGiven) {

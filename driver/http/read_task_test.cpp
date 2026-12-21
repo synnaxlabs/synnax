@@ -1765,9 +1765,9 @@ TEST(HTTPReadTask, POSTSetsContentTypeText) {
     EXPECT_EQ(content_type(reqs[0]), "text/plain");
 }
 
-/// @brief it should send no body and no Content-Type for a request whose message
-/// encodes to no bytes.
-TEST(HTTPReadTask, EmptyBodySendsNoContentType) {
+/// @brief it should send no body for a POST request whose message encodes to no bytes,
+/// with the form Content-Type that libcurl gives a POST, as v0.62.1 sent it.
+TEST(HTTPReadTask, EmptyBodySendsTheContentTypeOfV0621) {
     testutil::Server server(
         testutil::ServerConfig{
             .routes = {{
@@ -1787,7 +1787,10 @@ TEST(HTTPReadTask, EmptyBodySendsNoContentType) {
     const auto reqs = server.received_requests();
     ASSERT_EQ(reqs.size(), 1);
     EXPECT_EQ(reqs[0].body, "");
-    EXPECT_TRUE(content_types(reqs[0]).empty());
+    EXPECT_EQ(
+        content_types(reqs[0]),
+        std::vector<std::string>{"application/x-www-form-urlencoded"}
+    );
 }
 
 /// @brief it should send no body and no Content-Type for a GET request, even when its

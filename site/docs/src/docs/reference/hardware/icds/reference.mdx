@@ -159,7 +159,8 @@ server.
 
 The `Content-Type` header comes from the format of the payload: `application/json`,
 `text/plain`, or `application/octet-stream`. A header parameter named `Content-Type`, in
-any letter case, replaces it. A request with an empty body sends no `Content-Type`.
+any letter case, replaces it. An empty body takes no type from the format, and a `POST`
+with an empty body sends `application/x-www-form-urlencoded`.
 
 A parameter has these properties:
 
