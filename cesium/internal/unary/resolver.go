@@ -30,7 +30,7 @@ import (
 const scanBufferSize = 64 * telem.Kilobyte
 
 // offsetTable holds the byte offset of each sample of a range of a variable-length
-// channel. An offset is a uint32, as the storage holds no range above 4 GB.
+// type. An offset is a uint32, as the storage holds no range above 4 GB.
 type offsetTable struct {
 	offsets     []uint32
 	sampleCount int64
@@ -42,8 +42,8 @@ func (t *offsetTable) byteOffsetAt(sampleIdx int64) telem.Size {
 	return telem.Size(t.offsets[sampleIdx])
 }
 
-// offsetCache holds the offset tables of the ranges of a variable-length channel by
-// their locations.
+// offsetCache holds the offset tables of the ranges of variable-length types by their
+// locations.
 type offsetCache struct {
 	mu     sync.RWMutex
 	tables map[domain.Location]*locatedTable
