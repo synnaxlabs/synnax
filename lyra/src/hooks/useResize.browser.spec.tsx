@@ -113,8 +113,8 @@ const byTestId = (id: string): Element => page.getByTestId(id).element();
 
 /**
  * Resolves after the next rendering update delivers resize observations to the
- * observers of el. WebKit can run no animation frame for seconds, or one per 10 s in a
- * frame outside the viewport, but it still delivers observations.
+ * observers of el. In a frame outside the viewport, WebKit runs at most one animation
+ * frame per 10 s, but it still delivers observations.
  */
 const observed = (el: Element): Promise<void> =>
   new Promise((resolve) => {
