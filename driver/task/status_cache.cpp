@@ -218,8 +218,9 @@ void DeviceStatusCache::set(synnax::status::Status<x::json::json> status) {
     if (!status.details.is_null() && !status.details.is_object())
         throw std::invalid_argument("the details of a device status must be an object");
     std::lock_guard lock{this->mu};
-    auto &entry = this->entries[std::move(owner)];
-    if (entry.pending && entry.version != 0 &&
+    auto [it, inserted] = this->entries.try_emplace(std::move(owner));
+    auto &entry = it->second;
+    if (!inserted && entry.pending &&
         (entry.status.variant != status.variant ||
          entry.status.message != status.message))
         entry.earlier.push_back(std::move(entry.status));
