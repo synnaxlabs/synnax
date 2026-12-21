@@ -752,19 +752,6 @@
   takes a quarter of the panel.
 - With no name, a text box goes by its text, a line by its two ends, and any other item
   by the default name of its type, such as Gate valve.
-- A name takes the type of what its part is, and the group of a part says what it is. An
-  ISO part is what its twin is.
-  - A reading (Sensors, Flowmeters, and the Readout): weight 600.
-  - A valve: weight 600, spaced 0.12 em.
-  - Equipment (Pumps and compressors, Control hardware, and Power): weight 500, spaced
-    0.12 em.
-  - A vessel or another large part (Vessels, Heat exchangers, Propulsion, Test
-    equipment, and Cryogenics): weight 500 in gray l9, spaced 0.12 em.
-  - An off-page reference: weight 500.
-  - Any other part, a custom symbol included, keeps the theme's type.
-- A new part starts its label at the size of what it is: h3 for a vessel or another
-  large part, and small for the other kinds. A part of no kind starts at h5. A placed
-  part keeps the size it stores.
 - A new symbol takes the default name of its type. A text box, a drawn line, and a group
   start with none.
 

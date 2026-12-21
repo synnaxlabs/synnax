@@ -16,26 +16,16 @@ import { Iso } from "@/schematic/node/iso";
 import { Power } from "@/schematic/node/power";
 import { Valves } from "@/schematic/node/valves";
 
-/**
- * Kind is what a part is, which sets the type of its name: a reading, a valve, a piece
- * of equipment such as a pump or a switch, a vessel or another large part, or a
- * reference to another page.
- */
-export type Kind = "reading" | "valve" | "equipment" | "vessel" | "reference";
-
 export interface Group extends group.Group {
   Icon: Icon.FC;
   /** The keys of the toolbar symbols in the group: built-in names and node variants. */
   symbols: string[];
-  /** The kind of each part in the group. Absent for a group of mixed parts. */
-  kind?: Kind;
 }
 
 const createGroup = (
   key: string,
   name: string,
   Icon: Icon.FC,
-  kind: Kind | undefined,
   symbols: string[],
 ): Group => ({
   key,
@@ -43,10 +33,9 @@ const createGroup = (
   name,
   Icon,
   symbols,
-  kind,
 });
 
-const GENERAL = createGroup("general", "General", Icon.Widgets, undefined, [
+const GENERAL = createGroup("general", "General", Icon.Widgets, [
   "box",
   "button",
   "circle",
@@ -70,7 +59,7 @@ const GENERAL = createGroup("general", "General", Icon.Widgets, undefined, [
  */
 const FULL: Group[] = [
   GENERAL,
-  createGroup("vessels", "Vessels", Icon.Tank, "vessel", [
+  createGroup("vessels", "Vessels", Icon.Tank, [
     "tank",
     "cylinder",
     "composite_bottle",
@@ -81,10 +70,9 @@ const FULL: Group[] = [
     "valves",
     "Valves",
     Icon.Valve,
-    "valve",
     Object.keys(Valves.BUILTINS).filter((name) => !Object.hasOwn(Valves.ALIASES, name)),
   ),
-  createGroup("pumps", "Pumps and compressors", Icon.Pump, "equipment", [
+  createGroup("pumps", "Pumps and compressors", Icon.Pump, [
     "cavity_pump",
     "centrifugal_compressor",
     "compressor",
@@ -102,7 +90,7 @@ const FULL: Group[] = [
     "ion_pump",
     "axial_fan",
   ]),
-  createGroup("fittings", "Fittings", Icon.Fitting, undefined, [
+  createGroup("fittings", "Fittings", Icon.Fitting, [
     "t_junction",
     "cross_junction",
     "olet_tee",
@@ -131,7 +119,7 @@ const FULL: Group[] = [
     "strainer_cone",
     "vent",
   ]),
-  createGroup("meters", "Flowmeters", Icon.Flowmeter, "reading", [
+  createGroup("meters", "Flowmeters", Icon.Flowmeter, [
     "flowmeter_general",
     "flowmeter_coriolis",
     "flowmeter_electromagnetic",
@@ -147,7 +135,7 @@ const FULL: Group[] = [
     "flowmeter_nozzle",
     "flowmeter_venturi",
   ]),
-  createGroup("sensors", "Sensors", Icon.Waveform, "reading", [
+  createGroup("sensors", "Sensors", Icon.Waveform, [
     "instrument_bubble",
     "instrument_bubble_panel",
     "instrument_bubble_dcs",
@@ -175,7 +163,7 @@ const FULL: Group[] = [
     "current_sensor",
     "voltage_sensor",
   ]),
-  createGroup("safety", "Safety", Icon.Safety, undefined, [
+  createGroup("safety", "Safety", Icon.Safety, [
     "burst_disc",
     "flame_arrestor",
     "flame_arrestor_detonation",
@@ -185,7 +173,7 @@ const FULL: Group[] = [
     "vent_stack",
     "flare_stack",
   ]),
-  createGroup("exchangers", "Heat exchangers", Icon.HeatExchanger, "vessel", [
+  createGroup("exchangers", "Heat exchangers", Icon.HeatExchanger, [
     "heat_exchanger_general",
     "heat_exchanger_m",
     "heat_exchanger_straight_tube",
@@ -203,7 +191,7 @@ const FULL: Group[] = [
     "heater_element",
     "bake_out_heater",
   ]),
-  createGroup("agitators", "Mixers and agitators", Icon.Agitator, undefined, [
+  createGroup("agitators", "Mixers and agitators", Icon.Agitator, [
     "agitator",
     "propeller_agitator",
     "flat_blade_agitator",
@@ -221,14 +209,13 @@ const FULL: Group[] = [
     "control",
     "Control hardware",
     Icon.Device,
-    "equipment",
     Object.keys(Controls.BUILTINS),
   ),
-  createGroup("power", "Power", Icon.Bolt, "equipment", [
+  createGroup("power", "Power", Icon.Bolt, [
     ...Object.keys(Power.BUILTINS),
     "electric_machine",
   ]),
-  createGroup("propulsion", "Propulsion", Icon.Rocket, "vessel", [
+  createGroup("propulsion", "Propulsion", Icon.Rocket, [
     "thruster",
     "injector",
     "igniter",
@@ -237,14 +224,14 @@ const FULL: Group[] = [
     "solid_rocket_motor",
     "hybrid_rocket_motor",
   ]),
-  createGroup("test_equipment", "Test equipment", Icon.Flask, "vessel", [
+  createGroup("test_equipment", "Test equipment", Icon.Flask, [
     "environmental_chamber",
     "temperature_bath",
     "chiller",
     "dynamometer",
     "linear_actuator",
   ]),
-  createGroup("cryogenics", "Cryogenics", Icon.Snowflake, "vessel", [
+  createGroup("cryogenics", "Cryogenics", Icon.Snowflake, [
     "cold_trap",
     "cold_head",
     "temperature_stage",
@@ -256,12 +243,6 @@ const FULL: Group[] = [
     "phase_separator",
   ]),
 ];
-
-/** ISO are the groups of the ISO set, each of the kind of its twin in the full set. */
-const ISO: Group[] = Iso.GROUPS.map((g) => ({
-  ...g,
-  kind: FULL.find(({ key }) => `${Iso.PREFIX}${key}` === g.key)?.kind,
-}));
 
 /**
  * symbolSetZ names a set of built-in symbols. The library holds two: the full design,
@@ -279,24 +260,11 @@ export const SET_NAMES: Record<SymbolSet, string> = { full: "Full", iso: "ISO" }
  */
 export const SET_GROUPS: Record<SymbolSet, Group[]> = {
   full: FULL,
-  iso: [GENERAL, ...ISO],
+  iso: [GENERAL, ...Iso.GROUPS],
 };
 
 /** GROUPS are the groups of every set. */
-export const GROUPS: Group[] = [...FULL, ...ISO];
-
-/**
- * KINDS maps the key of each toolbar symbol that has a kind to its kind. The general
- * group holds widgets of many kinds, so only its readout and off-page reference have
- * one.
- */
-export const KINDS: ReadonlyMap<string, Kind> = new Map<string, Kind>([
-  ...GROUPS.flatMap(({ symbols, kind }) =>
-    kind == null ? [] : symbols.map((key) => [key, kind] as const),
-  ),
-  ["readout", "reading"],
-  ["off_page_reference", "reference"],
-]);
+export const GROUPS: Group[] = [...FULL, ...Iso.GROUPS];
 
 const STATIC_KEYS: ReadonlySet<string> = new Set(GROUPS.map(({ key }) => key));
 

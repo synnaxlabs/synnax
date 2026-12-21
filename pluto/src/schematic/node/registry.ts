@@ -8,11 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, NotFoundError, schematic } from "@synnaxlabs/client";
-import { deep, record, type text, unique } from "@synnaxlabs/x";
+import { deep, record, unique } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 import {
-  ALIASES,
   BUILTINS,
   dropUnusedDimensions,
   fixedEnds,
@@ -23,7 +22,6 @@ import {
 } from "@/schematic/node/builtins";
 import { withCommand } from "@/schematic/node/command";
 import { General } from "@/schematic/node/general";
-import { type Kind, KINDS } from "@/schematic/node/group";
 import { GroupBox } from "@/schematic/node/groupBox";
 import type { Routing, Spec } from "@/schematic/node/spec";
 import { readoutState } from "@/schematic/node/symbol/readoutState";
@@ -64,29 +62,9 @@ export const isConfig = (config: schematic.ElementConfig): config is Config =>
   config.variant in REGISTRY;
 
 /**
- * kindOf returns the kind of the part that the config draws, which sets the type of its
- * name, or undefined for a part of no kind, such as a custom symbol.
- */
-export const kindOf = (config: Config): Kind | undefined => {
-  if (config.variant !== SYMBOL_VARIANT) return KINDS.get(config.variant);
-  const { spec } = config;
-  if (spec.type !== "builtin") return undefined;
-  return KINDS.get(ALIASES.get(spec.name) ?? spec.name);
-};
-
-// The level of the label of a new part of each kind.
-const LABEL_LEVELS: Record<Kind, text.Level> = {
-  reading: "small",
-  valve: "small",
-  equipment: "small",
-  vessel: "h3",
-  reference: "small",
-};
-
-/**
  * Builds a fresh config from the schema input. Every unset value comes from the
- * schema, except the value field, which takes the spec's value, and the label level
- * of a part of a kind, which takes the kind's level, unless the input sets them.
+ * schema, except the value field, which takes the spec's value unless the input sets
+ * it.
  * @param input - The variant plus any fields to set on top of the schema defaults.
  * @throws {NotFoundError} if no spec is registered for the variant.
  */
@@ -95,10 +73,6 @@ export const createConfig = <V extends Variant>(input: Input<V>): ConfigOf<V> =>
   const spec = resolveSpec(input.variant);
   if ("value" in config && spec.value != null && !("value" in input))
     config.value = spec.value;
-  const kind = kindOf(config);
-  const { label } = input as z.input<typeof schematic.labeledConfigZ>;
-  if (kind != null && "label" in config && label?.level == null)
-    config.label.level = LABEL_LEVELS[kind];
   return config;
 };
 

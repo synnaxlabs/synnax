@@ -9,12 +9,9 @@
 
 import { DataType, schematic } from "@synnaxlabs/client";
 import { createTestClient, dispatchesTo, spyOnSend } from "@synnaxlabs/client/testutil";
-import { CSS as LyraCSS } from "@synnaxlabs/lyra/css";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import { resolve } from "@synnaxlabs/lyra/styletest";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
-import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { id, TimeSpan, uuid, xy } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
@@ -1161,64 +1158,6 @@ describe("Schematic", () => {
       { registry: symbolNode.REGISTRY },
     );
     expect(await utils.findByText("Heater")).toBeDefined();
-  });
-
-  it("should set the type of each name by what its part is", async () => {
-    // The gray tokens resolve on the document root, so the theme goes there.
-    const root = document.documentElement;
-    onTestFinished(() => LyraCSS.removeVars(root, "--pluto"));
-    LyraCSS.applyVars(
-      root,
-      Theming.toCSSVars(Theming.themeZ.parse(Theming.SYNNAX_LIGHT)),
-    );
-    type Part = NonNullable<schematic.New["nodes"]>[number];
-    const part = (key: string, name: string, config: Part["config"]): Part => ({
-      key,
-      name,
-      position: xy.ZERO,
-      config,
-    });
-    const builtin = (name: string) => ({
-      variant: "symbol" as const,
-      spec: { type: "builtin" as const, name },
-    });
-    const { utils } = await renderSchematic(
-      [
-        part("t1", "TK-1", { variant: "tank" }),
-        part("v1", "Fuel valve", builtin("gate_valve")),
-        part("p1", "Feed pump", builtin("cavity_pump")),
-        part("f1", "Fuel flow", builtin("flowmeter_general")),
-        part("o1", "Page two", { variant: "off_page_reference" }),
-        part("b1", "Panel", { variant: "box" }),
-      ],
-      { registry: symbolNode.REGISTRY },
-    );
-    const label = async (name: string): Promise<Element> => {
-      const el = (await utils.findByText(name)).closest(".pluto-symbol__label");
-      if (el == null) throw new Error(`${name} is not in a label`);
-      return el;
-    };
-    const typeOf = async (name: string) => {
-      const style = getComputedStyle(await label(name));
-      const spacing = parseFloat(style.letterSpacing);
-      return {
-        weight: style.fontWeight,
-        spacing: Number.isNaN(spacing)
-          ? 0
-          : Math.round((spacing / parseFloat(style.fontSize)) * 100) / 100,
-        color: style.color,
-      };
-    };
-    const rest = resolve("var(--pluto-gray-l9)");
-    const other = await typeOf("Panel");
-    expect(other.spacing).toBe(0);
-    expect(other.color).not.toBe(rest);
-    const { color } = other;
-    expect(await typeOf("TK-1")).toEqual({ weight: "500", spacing: 0.12, color: rest });
-    expect(await typeOf("Fuel valve")).toEqual({ weight: "600", spacing: 0.12, color });
-    expect(await typeOf("Feed pump")).toEqual({ weight: "500", spacing: 0.12, color });
-    expect(await typeOf("Fuel flow")).toEqual({ weight: "600", spacing: 0, color });
-    expect(await typeOf("Page two")).toEqual({ weight: "500", spacing: 0, color });
   });
 
   it("should keep the tooltip over the stale badge and close it over the chip", async () => {
