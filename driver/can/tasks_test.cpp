@@ -272,6 +272,51 @@ TEST(Source, SendsNextRequestAfterReply) {
     ASSERT_NIL(src->stop());
 }
 
+/// @brief it should send the start request again, before any request, once the bus is
+/// back after an error of the port.
+TEST(Source, SendsStartRequestAgainAfterErrorOfPort) {
+    Fixture f;
+    const auto start = f.add_request(1);
+    const auto first = f.add_request(2);
+    synnax::bus::ReadEntry e{
+        .icd = f.ic.key,
+        .messages = f.reads,
+        .start_request = start,
+        .requests = {{.key = "first", .message = first}},
+    };
+    const auto backend = std::make_shared<testutil::Backend>();
+    const auto src = f.source(
+        std::make_shared<Sessions>(Session::Config{
+            .backend = backend,
+            .min_backoff = x::telem::TimeSpan::ZERO(),
+        }),
+        ASSERT_NIL_P(
+            Requester::create(
+                {.key = "bus", .name = "Bus", .props = props()},
+                {e},
+                {f.ic},
+                {},
+                std::chrono::steady_clock::now
+            )
+        )
+    );
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(src->start("", cancel));
+    x::telem::Frame fr(2);
+    ASSERT_NIL(src->read(cancel, fr).error);
+    ASSERT_EQ(backend->sent().size(), 2);
+    backend->push(
+        {.err = x::errors::Error(transport::UNREACHABLE_ERROR, "can0 went down.")}
+    );
+    ASSERT_OCCURRED_AS(read(*src, fr).error, transport::UNREACHABLE_ERROR);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (backend->sent().size() < 3 && std::chrono::steady_clock::now() < deadline)
+        src->read(cancel, fr);
+    ASSERT_GE(backend->sent().size(), 3);
+    ASSERT_EQ(backend->sent()[2], testutil::data_frame(0x7DF, {1}));
+    ASSERT_NIL(src->stop());
+}
+
 /// @brief it should read each frame that the subscription holds in one read.
 TEST_F(SourceTest, ReadsEachFrameThatSubscriptionHolds) {
     this->backend->push(
