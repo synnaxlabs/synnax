@@ -1236,12 +1236,19 @@ var _ = Describe("Engine", func() {
 			stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
 			Eventually(func() telem.TimeStamp { return rec.last().Through }).
 				Should(BeNumerically(">", start))
+			Expect(MustSucceed(w.Write(frame.NewMulti(
+				channel.Keys{idx.Key(), ch.Key()},
+				[]telem.Series{telem.NewSeriesV(at(2)), telem.NewSeriesV(2.0)},
+			)))).To(BeTrue())
+			written := telem.Now()
+			Eventually(func() telem.TimeStamp { return rec.last().Through }).
+				Should(BeNumerically(">", written))
 			_, authorized := MustSucceed2(w.Commit())
 			Expect(authorized).To(BeTrue())
 			Expect(w.Close()).To(Succeed())
 			Eventually(func() []fake.Point {
 				return server.Points("stand", ch.Name)
-			}).Should(Equal([]fake.Point{point(at(1), 1.0)}))
+			}).Should(Equal([]fake.Point{point(at(1), 1.0), point(at(2), 2.0)}))
 			Expect(stop()).To(Succeed())
 		})
 

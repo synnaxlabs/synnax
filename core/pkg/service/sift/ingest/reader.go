@@ -383,18 +383,37 @@ func (r *reader) sendLive(ctx context.Context, f flow, fr keyed) error {
 	if len(series) == 0 {
 		return nil
 	}
-	var gap telem.TimeStamp
+	var (
+		gap telem.TimeStamp
+		// after is the alignment of the last series that follows a gap.
+		after telem.Alignment
+	)
 	for _, s := range series {
 		end, ok := r.ends[key]
 		sameDomain := ok && s.Alignment.DomainIndex() == end.DomainIndex()
 		if !sameDomain || s.Alignment.SampleIndex() > end.SampleIndex() {
 			gap = max(gap, s.ValueAt[telem.TimeStamp](0))
+			after = max(after, s.Alignment)
 		}
 		if next := s.Alignment.AddSamples(uint32(s.Len())); !sameDomain || next > end {
 			r.ends[key] = next
 		}
 	}
 	gapped := gap > r.sent[key]
+	if gapped && after.SampleIndex() > 0 {
+		stored, err := r.engine.storedThrough(ctx, key, after)
+		if err != nil {
+			return err
+		}
+		// A writer streams a frame before it stores it, so storage can lack the
+		// samples of the gap. Sending this frame would move the position past them.
+		// The next live frame, or the catch-up at a checkpoint, sends them and this
+		// frame once storage holds them.
+		if !stored {
+			delete(r.ends, key)
+			return nil
+		}
+	}
 	// A later value of a marked channel would move the reader past its earlier ones.
 	if gapped || r.carriesMarked(f, fr) {
 		if err := r.sendMarked(ctx, f); err != nil {
