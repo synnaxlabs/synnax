@@ -33,7 +33,6 @@ import (
 	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -52,11 +51,12 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Calculation calculation.Calculation
-	// Unclocked holds the calculations among the reads of Calculation whose reads reach
-	// no stored channel. Such a read pairs by arrival, since nothing stores its stamps.
+	// Clocks holds the clock of reads of Calculation, as calculation.Service.Clocks
+	// returns them. A read with a clock of zero pairs by arrival, since nothing stores
+	// its stamps. A read with no entry has the clock of its index.
 	//
 	// [OPTIONAL]
-	Unclocked set.Set[channel.Key]
+	Clocks map[channel.Key]channel.Key
 }
 
 var _ config.Config[Config] = Config{}
@@ -65,7 +65,7 @@ func (c Config) Override(other Config) Config {
 	c.Channel = other.Channel
 	c.Calculation = other.Calculation
 	c.ChannelService = override.Nil(c.ChannelService, other.ChannelService)
-	c.Unclocked = override.Nil(c.Unclocked, other.Unclocked)
+	c.Clocks = override.Nil(c.Clocks, other.Clocks)
 	return c
 }
 
@@ -333,12 +333,15 @@ func inputsOf(
 // joinOf returns the symbol of the join node that pairs inputs by sample time, or nil
 // when the calculation of cfg pairs them with no join node: when it reads one channel,
 // or none of its channels has a clock, so its inputs pair by arrival, live only. A
-// channel has a clock when it has an index and cfg.Unclocked does not hold it. It
-// returns an error that names the calculation when the calculation has no primary input
-// among inputs.
+// channel has the clock that cfg.Clocks holds for it, or else the clock of its index.
+// It returns an error that names the calculation when the calculation has no primary
+// input among inputs.
 func joinOf(cfg Config, inputs []input) (*symbol.Symbol, error) {
 	clocked := func(in input) bool {
-		return in.channel.Index() != 0 && !cfg.Unclocked.Contains(in.channel.Key())
+		if clock, ok := cfg.Clocks[in.channel.Key()]; ok {
+			return clock != 0
+		}
+		return in.channel.Index() != 0
 	}
 	if len(inputs) < 2 || !slices.ContainsFunc(inputs, clocked) {
 		return nil, nil

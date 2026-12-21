@@ -32,13 +32,11 @@ import (
 // entry with the effect retarget, or keep when picked, and the choices retarget and
 // keep. The tombstone is an entry with the effect delete and its path, and offers no
 // choice. A record that holds the deleted channel only through links that a heal leaves
-// counts in Plan.Kept when opts.Allowed accepts it. A free index that the move deletes,
-// as channel.Service.Displaced reports, is an entry with the effect delete, and offers
-// no choice. Each Arc and calculation whose text names a moved channel by its path, or
-// by a bare name when the move puts the channel in a folder, is an entry, as
-// PlanRenameGroup lists it. A pick that no entry of its record offers, or a folder that
-// is not a channel folder, fails with a validation error. pass is what PrepareMove
-// prepared, or nil.
+// counts in Plan.Kept when opts.Allowed accepts it. Each Arc and calculation whose text
+// names a moved channel by its path, or by a bare name when the move puts the channel
+// in a folder, is an entry, as PlanRenameGroup lists it. A pick that no entry of its
+// record offers, or a folder that is not a channel folder, fails with a validation
+// error. pass is what PrepareMove prepared, or nil.
 func (s *Service) PlanMove(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -63,12 +61,12 @@ func (s *Service) PlanMove(
 
 // ApplyMove moves the channels keys to the channel folder to in tx, or out of any
 // folder for nil, edits the text that names their paths, heals each tombstone at a new
-// path, with the picks of opts, and deletes each free index, as PlanMove plans. It
-// plans the move in tx, as PlanMove does, and fails with an impact.PlanChangedError
-// before any write when opts.Token names another plan. An empty token skips the check.
-// With no picks and no token, the plan it returns holds no entries; otherwise it holds
-// the entries that it applied. A channel whose new path holds a channel that the plan
-// does not delete fails the move, as channel.Writer.SetGroup does.
+// path, with the picks of opts, as PlanMove plans. It plans the move in tx, as PlanMove
+// does, and fails with an impact.PlanChangedError before any write when opts.Token
+// names another plan. An empty token skips the check. With no picks and no token, the
+// plan it returns holds no entries; otherwise it holds the entries that it applied. A
+// channel whose new path holds a channel that the plan does not delete fails the move,
+// as channel.Writer.SetGroup does.
 func (s *Service) ApplyMove(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -118,7 +116,7 @@ func (s *Service) PrepareMove(
 
 // Dispatch applies acts to the channel with key in tx, as channel.Writer.Apply does,
 // with dispatchKey on their broadcast. When the actions change the path of the channel,
-// or of the index that it takes along, it edits the text that names the old path, and
+// it edits the text that names the old path, and
 // heals the tombstone at each new path with the defaults, as an apply of the rename or
 // move with no picks does. pass is what PrepareDispatch prepared, or nil.
 func (s *Service) Dispatch(
@@ -175,8 +173,8 @@ func (s *Service) PrepareDispatch(
 	return p, err
 }
 
-// dispatchChannelPaths returns the change of the apply of acts to the channel key, with
-// the index that a move takes along, as snap sees it.
+// dispatchChannelPaths returns the change of the apply of acts to the channel key, as
+// snap sees it.
 func (s *Service) dispatchChannelPaths(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -285,8 +283,7 @@ type healing struct {
 	// heals are the heals that the move makes.
 	heals []channel.Heal
 	// entries are the entries of the records that hold a healed tombstone's deleted
-	// channel, of the healed tombstones, and of the free indexes that the move deletes,
-	// sorted by record.
+	// channel, and of the healed tombstones, sorted by record.
 	entries []impact.Entry
 	// kept is the number of records that hold a deleted channel only through links that
 	// a heal leaves, and that the caller can retrieve.
@@ -297,10 +294,9 @@ type healing struct {
 
 // planHeals returns the heals that moving each channel of moves to the folder that it
 // maps to, and renaming each channel of renames to the name that it maps to, make, as
-// snap sees them, with their entries and an entry with the effect delete for each free
-// index that the move deletes. A holder's entry takes the pick of chosen, or offers no
-// choice when chosen is nil. kept counts only the records that allowed accepts, or each
-// record when allowed is nil.
+// snap sees them, with their entries. A holder's entry takes the pick of chosen, or
+// offers no choice when chosen is nil. kept counts only the records that allowed
+// accepts, or each record when allowed is nil.
 func (s *Service) planHeals(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -309,17 +305,10 @@ func (s *Service) planHeals(
 	chosen *impact.Picks,
 	allowed func(resource.ID) (bool, error),
 ) (healing, error) {
-	displaced, err := s.cfg.Channel.Displaced(ctx, snap, moves)
-	if err != nil {
-		return healing{}, err
-	}
-	var h healing
-	for _, k := range displaced {
-		h.entries = append(h.entries, impact.Entry{
-			Record: channel.ResourceID(k),
-			Effect: impact.EffectDelete,
-		})
-	}
+	var (
+		h   healing
+		err error
+	)
 	if h.heals, err = s.cfg.Channel.Heals(ctx, snap, moves, renames); err != nil {
 		return healing{}, err
 	}

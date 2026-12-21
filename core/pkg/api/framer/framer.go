@@ -513,8 +513,7 @@ func (s *Service) untimed(
 }
 
 // replyClocks returns each distinct index of the stored channels in channels that
-// channels or writable holds. A virtual channel has no clock, even when the Core gives
-// it a free index.
+// channels or writable holds. A virtual channel has no clock.
 func replyClocks(channels []channel.Channel, writable channel.Keys) channel.Keys {
 	var (
 		keys    = set.New(channel.KeysFromChannels(channels)...)

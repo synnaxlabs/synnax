@@ -697,16 +697,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Retargets:       policies.Retargets,
 		Status:          l.Status,
 		Group:           l.Group,
-		// The calculation service opens after this one, so an announce reads it as it
-		// runs.
-		AnnounceLinked: func(
-			ctx context.Context,
-			tx gorp.Tx,
-			w channel.Writer,
-			keys ...channel.Key,
-		) error {
-			return l.Calculation.AnnounceOutputs(ctx, tx, w, keys...)
-		},
 		Computes: func(u channel.Use) bool {
 			return u.Holder.Table == string(resource.TypeCalculation) &&
 				u.Direction == channel.DirectionWrite
