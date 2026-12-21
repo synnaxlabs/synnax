@@ -15,6 +15,7 @@ from pydantic import JsonValue
 import synnax as sy
 from tests.driver import Driver, read_command, set_reply
 from tests.task_targets import TaskTargets
+from x import payload
 from x.strings import random_name
 
 
@@ -51,12 +52,25 @@ def _read_task(
     bus: sy.can.bus.Bus,
     *,
     identifier: sy.icd.CANIdentifier | None = None,
-    poll: sy.bus.Poll | None = None,
+    requested: bool = False,
 ) -> sy.can.ReadTask:
-    """Returns a read task on bus that reads one message into a new channel."""
+    """Returns a read task on bus that reads one message into a new channel, and sends
+    that message as a request when requested is true."""
     ic, message, level = _create_message(
         client, identifier if identifier is not None else sy.icd.CANIdentifier(id=0x123)
     )
+    requests: list[sy.bus.Request] = []
+    if requested:
+        value = sy.icd.UnsignedWriteValue(value=payload.Unsigned(1))
+        requests.append(
+            sy.bus.Request(
+                message=sy.icd.WriteMessage(
+                    message=message.key,
+                    bindings=[sy.icd.ValueWriteBinding(field=level.key, value=value)],
+                ),
+                rate=sy.Rate(5),
+            )
+        )
     task = sy.can.ReadTask(
         name="Read",
         entries=[
@@ -68,7 +82,7 @@ def _read_task(
                         bindings=[sy.icd.ReadBinding(field=level.key, channel=1234)],
                     )
                 ],
-                poll=poll,
+                requests=requests,
             )
         ],
     )
@@ -144,17 +158,14 @@ class TestCANTask:
         assert parsed.config.targets[0].period == 100 * sy.TimeSpan.MILLISECOND
         assert parsed.config.targets == task.config.targets
 
-    def test_reject_poll(self, client: sy.Synnax, task_targets: TaskTargets) -> None:
-        """Should refuse a read entry that polls, since a CAN bus sends frames on its
-        own."""
+    def test_reject_requests(
+        self, client: sy.Synnax, task_targets: TaskTargets
+    ) -> None:
+        """Should refuse a read entry that sends requests, since a CAN bus sends frames
+        on its own."""
         bus = _create_bus(client, task_targets.rack)
-        task = _read_task(
-            client,
-            task_targets,
-            bus,
-            poll=sy.bus.Poll(query=b"\x01", rate=sy.Rate(5)),
-        )
-        with pytest.raises(sy.ValidationError, match="remove the poll"):
+        task = _read_task(client, task_targets, bus, requested=True)
+        with pytest.raises(sy.ValidationError, match="remove the requests"):
             client.tasks.configure(task)
 
     def test_save_message_with_no_identifier(
