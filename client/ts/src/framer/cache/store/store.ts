@@ -546,6 +546,23 @@ export class Store {
   }
 
   /**
+   * @returns true when the channel's raw blocks hold every sample of the series, by its
+   * alignment. A series with no time range is never held, since no block is known.
+   */
+  holds(ch: channel.Key, s: Series): boolean {
+    if (s.timeRange.isZero || s.length === 0) return false;
+    const first = cacheBlock.rawTile(s.timeRange.start);
+    const last = cacheBlock.rawTile(s.timeRange.end.sub(TimeSpan.NANOSECOND));
+    let upper = s.alignment;
+    for (let tile = first; tile <= last; tile++) {
+      const block = this.findRaw(ch, tile);
+      if (block == null) return false;
+      upper = block.heldTo(s, upper);
+    }
+    return upper >= s.alignmentBounds.upper;
+  }
+
+  /**
    * @returns the tile of the newest raw block of the channel that a read or the stream
    * filled with samples, or -Infinity when none did.
    */

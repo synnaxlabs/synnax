@@ -494,7 +494,6 @@ var _ = Describe("References", Ordered, func() {
 					Reads: []cluster.Read{{
 						Topic:   "plant/temp",
 						Message: uuid.New(),
-						Index:   b.idx,
 						Channel: b.state,
 					}},
 				}
@@ -502,7 +501,7 @@ var _ = Describe("References", Ordered, func() {
 					Entry(&c).
 					Exec(ctx, tx)
 				return gorp.FormatKey(c.Key), err
-			}, true, false),
+			}, false, false),
 			Entry("LabJack device", func(
 				ctx SpecContext,
 				tx gorp.Tx,
@@ -607,6 +606,44 @@ var _ = Describe("References", Ordered, func() {
 				return gorp.FormatKey(br.Key), err
 			}, true, true),
 		)
+
+		It("Should refuse deleting the channel of a Kafka cluster read, and its index "+
+			"by the channel's own index link", func(ctx SpecContext) {
+			idx, state, _ := createBindingChannels(ctx)
+			c := cluster.Cluster{
+				Key:       uuid.New(),
+				Rack:      layer.Rack.EmbeddedKey,
+				Name:      "Plant Cluster",
+				Transport: cluster.Transport{Variant: cluster.PlaintextTransport{}},
+				Brokers:   []net.Address{{Host: "kafka.example.com"}},
+				Auth:      cluster.Auth{Variant: cluster.NoneAuth{}},
+				Reads: []cluster.Read{{
+					Topic:   "plant/temp",
+					Message: uuid.New(),
+					Channel: state.Key(),
+				}},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return gorp.NewCreate[cluster.Key, *cluster.Cluster]().
+					Entry(&c).
+					Exec(ctx, tx)
+			})).To(Succeed())
+			deleteChannel := func(k channel.Key) error {
+				return db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Channel.NewWriter(tx).Delete(ctx, k, false)
+				})
+			}
+			Expect(deleteChannel(idx.Key())).To(MatchError(gorp.RestrictError{
+				Target:    gorp.NewTarget("channel", idx.Key()),
+				Holder:    gorp.NewTarget("channel", state.Key()),
+				Reference: "index",
+			}))
+			Expect(deleteChannel(state.Key())).To(MatchError(gorp.RestrictError{
+				Target:    gorp.NewTarget("channel", state.Key()),
+				Holder:    gorp.NewTarget("kafka_cluster", c.Key),
+				Reference: "reads.channel",
+			}))
+		})
 	})
 
 	Describe("Schematic and table channels", func() {
