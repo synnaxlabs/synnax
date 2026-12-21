@@ -182,6 +182,12 @@ TEST(ReadTaskConfigTest, testReadSizeCountsEnabledChannels) {
     auto second = j["channels"][0];
     second["key"] = "second";
     second["port"] = 1;
+    second["channel"] = ASSERT_NIL_P(client->channels.create(
+                                         make_unique_channel_name("virtual"),
+                                         x::telem::FLOAT64_T,
+                                         true
+                                     ))
+                            .key;
     j["channels"].push_back(second);
 
     auto over = x::json::Parser(j);
@@ -992,7 +998,7 @@ TEST_F(DigitalReadTest, testBasicDigitalRead) {
 
     ASSERT_GE(mock_factory->writes->size(), 1);
     const auto &fr = mock_factory->writes->at(0);
-    ASSERT_EQ(fr.size(), 2);
+    ASSERT_EQ(fr.size(), 1);
     ASSERT_EQ(fr.length(), 1);
     ASSERT_TRUE(fr.contains(data_channel.key));
     ASSERT_FALSE(fr.contains(index_channel.key));

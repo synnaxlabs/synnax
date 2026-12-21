@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -24,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	legacyversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
 	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
@@ -69,6 +71,11 @@ var _ = Describe("Cutover", func() {
 		}))
 		rackKey = rackSvc.EmbeddedKey
 		channels = channeltestutil.OpenService(ctx, node, stat, groups)
+	})
+
+	// Opening the legacy service runs the legacy device migrations, so a spec can store
+	// a record as a v0.62.1 Core left it in a BeforeEach first.
+	JustBeforeEach(func(ctx SpecContext) {
 		devices = MustOpen(legacy.OpenService(ctx, legacy.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
@@ -487,6 +494,97 @@ var _ = Describe("Cutover", func() {
 			Expect(d.AnalogInput.Temperature).To(HaveValue(Equal(keys[0])))
 			Expect(d.DigitalInput).To(BeEmpty())
 			Expect(droppedPorts()).To(ConsistOf("port0/line1"))
+		})
+
+		Describe("A device that a v0.62.1 Core stored", func() {
+			var index, a, b channel.Key
+			BeforeEach(func(ctx SpecContext) {
+				var released []gorp.Migration
+				for _, m := range legacyversions.NewMigrations(
+					legacyversions.MigrationsConfig{},
+				) {
+					released = append(released, migrate.New(
+						m.Key(),
+						func(context.Context, gorp.Tx, alamos.Instrumentation) error {
+							return nil
+						},
+					))
+					if m.Key() == legacydevicev2.MakeModelMigration.Key() {
+						break
+					}
+				}
+				Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+					DB:         node.DB,
+					Namespace:  "Device",
+					Migrations: released,
+				})).To(Succeed())
+				idx := channel.Channel{
+					Name:     channeltestutil.UniqueChannelName(),
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				}
+				inTx(ctx, func(tx gorp.Tx) error {
+					return channels.NewWriter(tx).Create(ctx, &idx)
+				})
+				data := []channel.Channel{
+					{
+						Name:       channeltestutil.UniqueChannelName(),
+						DataType:   telem.Float32T,
+						LocalIndex: idx.LocalKey,
+					},
+					{
+						Name:       channeltestutil.UniqueChannelName(),
+						DataType:   telem.Float32T,
+						LocalIndex: idx.LocalKey,
+					},
+				}
+				inTx(ctx, func(tx gorp.Tx) error {
+					return channels.NewWriter(tx).CreateMany(ctx, &data)
+				})
+				index, a, b = idx.Key(), data[0].Key(), data[1].Key()
+				stored := legacydevicev2.Device{
+					Key:      "01BB4F2A",
+					Rack:     rackKey,
+					Location: "Dev1",
+					Name:     "Module",
+					Make:     "NI",
+					Model:    "NI 9205",
+					Properties: msgpack.EncodedJSON{
+						"resource_name": "Dev1",
+						"identifier":    "dev1",
+						"hardware":      map[string]any{"ai_min_rate": 10},
+						"analogInput": map[string]any{
+							"index":    index,
+							"channels": map[string]any{"10": a, "2": a, "3": b},
+						},
+					},
+				}
+				Expect(gorp.NewCreate[legacydevicev2.Key, *legacydevicev2.Device]().
+					Entry(&stored).
+					Exec(ctx, node.DB)).To(Succeed())
+			})
+
+			It("Should run the newer legacy migrations, then move it to a typed "+
+				"device that keeps the first port and logs the repeat", func(
+				ctx SpecContext,
+			) {
+				d := retrieveDevice(ctx, openObserved(ctx), "01BB4F2A")
+				Expect(d.Identifier).To(HaveValue(Equal("dev1")))
+				Expect(d.Hardware).To(BeNil())
+				Expect(d.AnalogInput.Channels).
+					To(Equal(map[uint16]channel.Key{2: a, 3: b}))
+				Expect(droppedPorts()).To(ConsistOf("ai10"))
+				var got []channel.Channel
+				Expect(channels.NewRetrieve().
+					Where(channel.MatchKeys(a, b)).
+					Entries(&got).
+					Exec(ctx, node.DB)).To(Succeed())
+				Expect(got).To(HaveLen(2))
+				for _, ch := range got {
+					Expect(ch.Index()).To(Equal(index))
+				}
+				Expect(devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
+			})
 		})
 	})
 
