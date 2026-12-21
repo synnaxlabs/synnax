@@ -22,7 +22,7 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
-	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -32,7 +32,7 @@ import (
 
 var _ = Describe("Session sync and errors", func() {
 	var (
-		fs    *xfs.MemFS
+		fs    *fault.FS
 		db    *cesium.DB
 		svc   *writer.Service
 		idxA  = channel.NewKey(1, 1)
@@ -42,8 +42,8 @@ var _ = Describe("Session sync and errors", func() {
 		keysA = channel.Keys{idxA, dataA}
 	)
 	BeforeEach(func(ctx SpecContext) {
-		fs = xfs.NewMem()
-		db = MustOpenContext(cesium.Open(ctx, "db", cesium.WithFS(fs)))
+		fs = MustSucceed(fault.New(fault.Config{}))
+		db = MustOpenContext(cesium.Open(ctx, "", cesium.WithFS(fs)))
 		StartRun(db.Run)
 		Expect(db.CreateChannel(
 			ctx,
@@ -59,14 +59,14 @@ var _ = Describe("Session sync and errors", func() {
 			Clock:        timetestutil.NewClock(time.Unix(0, 0)),
 		}))
 	})
-	// durable returns the number of samples of key that a DB opened on the same files
-	// sees, as a restart after a crash would.
+	// durable returns the number of samples of key that a DB opened on a crash image of
+	// the files sees, as a restart after a crash would.
 	durable := func(ctx SpecContext, key channel.Key) int64 {
 		GinkgoHelper()
 		probe := MustSucceed(cesium.Open(
 			ctx,
-			"db",
-			cesium.WithFS(fs),
+			"",
+			cesium.WithFS(MustSucceed(fs.Crash(fault.CrashConfig{}))),
 			cesium.WithIdentity(db.Identity().DB),
 		))
 		defer func() { Expect(probe.Close(ctx)).To(Succeed()) }()
