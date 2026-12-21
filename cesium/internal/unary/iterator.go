@@ -44,7 +44,7 @@ type IteratorConfig struct {
 	// lookup on a shared index once. The caller resets it before each read.
 	Cache *index.Cache
 	// Index gives the index of the clock that each range of the channel names. When it
-	// is nil, or a range names no clock, the range takes the index of the channel.
+	// is nil, each range takes the index of the channel.
 	Index Indexes
 	// Timed makes the iterator read the stamps of each series it reads. See Time.
 	Timed bool
