@@ -14,6 +14,8 @@ package ginkgohelper
 import (
 	"go/ast"
 	"go/types"
+	"strconv"
+	"strings"
 
 	"github.com/synnaxlabs/x/set"
 	"golang.org/x/tools/go/analysis"
@@ -31,7 +33,8 @@ line for every caller. With it, the report points at the spec that called the he
 
 The analyzer checks each function declaration and each func literal assigned to a
 variable. It skips a function that takes a value of the testing package, such as a
-benchmark, and the func literals inside it. It reports one when its body calls Expect, Ω, Eventually, Consistently, or
+benchmark, and the func literals inside it. It also skips a _test.go file that does not
+import Ginkgo, such as a file of benchmarks. It reports one when its body calls Expect, Ω, Eventually, Consistently, or
 Fail, or an assertion of x/testutil such as MustSucceed or MustOpen, outside a nested
 func literal, and its first statement is not a GinkgoHelper() call. It skips a function
 that is passed to a Ginkgo node, such as the body of a DescribeTable, because Ginkgo
@@ -67,9 +70,25 @@ var assertions = map[string]set.Set[string]{
 func run(pass *analysis.Pass) (any, error) {
 	nodeFuncs := collectNodeFuncs(pass)
 	for _, file := range pass.Files {
+		if isTestFile(pass, file) && !importsGinkgo(file) {
+			continue
+		}
 		ast.Inspect(file, func(n ast.Node) bool { return visit(pass, nodeFuncs, n) })
 	}
 	return nil, nil
+}
+
+func isTestFile(pass *analysis.Pass, file *ast.File) bool {
+	return strings.HasSuffix(pass.Fset.File(file.Pos()).Name(), "_test.go")
+}
+
+func importsGinkgo(file *ast.File) bool {
+	for _, imp := range file.Imports {
+		if imp.Path.Value == strconv.Quote(ginkgoPath) {
+			return true
+		}
+	}
+	return false
 }
 
 // visit checks n when it declares a function, and reports whether to check the nodes
