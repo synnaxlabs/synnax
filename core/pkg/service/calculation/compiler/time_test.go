@@ -175,6 +175,20 @@ var _ = Describe("time.of", func() {
 		Expect(n.Inputs.ValueMap()["primary"]).To(BeEquivalentTo(0))
 	})
 
+	It("Should rewrite a call inside parentheses with a comment in its argument", func(
+		ctx SpecContext,
+	) {
+		a := timed(ctx, "time_of_nest_a")
+		mod := MustSucceed(compileCalc(
+			ctx,
+			"time_of_nest",
+			"x := ((time.of(\n\ttime_of_nest_a // the stamps\n)))\nreturn x",
+		))
+		Expect(nodesOf(mod, "time.of")).To(HaveLen(1))
+		Expect(body(mod)).ToNot(ContainSubstring("time.of"))
+		Expect(body(mod)).To(ContainSubstring(fmt.Sprintf("((time_of_%d))", a.Key())))
+	})
+
 	It("Should fail on a local with a type error that names a channel", func(
 		ctx SpecContext,
 	) {

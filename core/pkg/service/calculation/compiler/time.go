@@ -56,41 +56,46 @@ func timeOfInput(key channel.Key) string { return fmt.Sprintf("time_of_%d", key)
 // span is a range of runes of a text.
 type span struct{ start, end int }
 
-// timeOfCalls returns the span of each call of time.of in src, lexed with cfg, by the
+// timeOfCalls returns the span of each call of time.of in src, parsed with cfg, by the
 // span of its argument. An argument that is not one name is a span of no runes.
 func timeOfCalls(src string, cfg parser.Config) map[span]span {
-	lexer := parser.NewLexer(src, cfg)
-	lexer.RemoveErrorListeners()
-	code := slices.DeleteFunc(lexer.GetAllTokens(), func(t antlr.Token) bool {
-		return t.GetChannel() != antlr.TokenDefaultChannel
-	})
-	is := func(i, tokenType int, txt string) bool {
-		return i >= 0 && i < len(code) && code[i].GetTokenType() == tokenType &&
-			(txt == "" || code[i].GetText() == txt)
-	}
 	calls := make(map[span]span)
-	for i := range code {
-		if !is(i, parser.ArcLexerIDENTIFIER, timeModuleName) ||
-			is(i-1, parser.ArcLexerDOT, "") || !is(i+1, parser.ArcLexerDOT, "") ||
-			!is(i+2, parser.ArcLexerIDENTIFIER, timeOfName) ||
-			!is(i+3, parser.ArcLexerLPAREN, "") || i+4 >= len(code) {
-			continue
+	block, diag := parser.ParseBody(src, cfg)
+	if diag != nil {
+		return calls
+	}
+	// The "{" of parser.WrapBlock shifts each position one rune right.
+	at := func(tok antlr.Token) int { return tok.GetStart() - 1 }
+	end := func(tok antlr.Token) int { return tok.GetStop() }
+	var walk func(t antlr.Tree)
+	walk = func(t antlr.Tree) {
+		for i := range t.GetChildCount() {
+			walk(t.GetChild(i))
 		}
-		arg := i + 4
-		last := arg
-		for is(last+1, parser.ArcLexerDOT, "") &&
-			is(last+2, parser.ArcLexerIDENTIFIER, "") {
-			last += 2
+		postfix, ok := t.(parser.IPostfixExpressionContext)
+		if !ok || postfix.GetChildCount() < 2 {
+			return
 		}
-		call := span{start: code[i].GetStart()}
-		argSpan := span{start: code[arg].GetStart(), end: code[arg].GetStart()}
-		if is(arg, parser.ArcLexerIDENTIFIER, "") &&
-			is(last+1, parser.ArcLexerRPAREN, "") {
-			argSpan.end = code[last].GetStop() + 1
-			call.end = code[last+1].GetStop() + 1
+		primary := postfix.PrimaryExpression()
+		suffix, ok := postfix.GetChild(1).(parser.IFunctionCallSuffixContext)
+		if primary == nil || !ok {
+			return
+		}
+		name := parser.PrimaryName(primary)
+		if name.Head != timeModuleName || name.Tail != timeOfName {
+			return
+		}
+		call := span{start: at(primary.GetStart()), end: end(suffix.GetStop())}
+		argSpan := span{start: call.end, end: call.end}
+		if args := suffix.ArgumentList(); args != nil &&
+			len(args.AllExpression()) == 1 &&
+			parser.ExpressionName(args.Expression(0)).Head != "" {
+			arg := args.Expression(0)
+			argSpan = span{start: at(arg.GetStart()), end: end(arg.GetStop())}
 		}
 		calls[argSpan] = call
 	}
+	walk(block)
 	return calls
 }
 
