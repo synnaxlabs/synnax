@@ -414,8 +414,8 @@ func (w Writer) RenameMany(
 }
 
 // create orchestrates channel creation: it validates names, resolves existing channels,
-// allocates keys through the distribution allocator, and writes the
-// rich channel records to the table.
+// allocates keys through the distribution allocator, and writes the rich channel
+// records to the table.
 func (w Writer) create(
 	ctx context.Context,
 	_channels *[]Channel,

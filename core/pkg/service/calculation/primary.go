@@ -333,8 +333,8 @@ func (s *Service) Clocks(
 
 // primaryClock returns the index of the channel at the end of the chain of primary
 // inputs of c, the first channel of the chain that no calculation writes, as snap sees
-// it. It returns zero when the chain ends at no channel or comes back to a calculation
-// it passed.
+// it. It returns zero when the chain ends at no channel, at a virtual channel, or comes
+// back to a calculation it passed.
 func (s *Service) primaryClock(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -359,6 +359,9 @@ func (s *Service) primaryClock(
 			Entries(&chs).
 			Exec(ctx, snap); err != nil || len(chs) == 0 {
 			return 0, err
+		}
+		if chs[0].Virtual {
+			return 0, nil
 		}
 		return chs[0].Index(), nil
 	}

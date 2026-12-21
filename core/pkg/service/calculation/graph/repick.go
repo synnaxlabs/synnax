@@ -94,8 +94,8 @@ func (g *Graph) announceRepick(
 }
 
 // hasClock returns true when ch, a read of c, has a clock that
-// calculation.Service.Clocks returns. A failed read of ch's inputs logs a
-// warning and returns true, so no status names ch.
+// calculation.Service.Clocks returns. A failed read of ch's inputs logs a warning and
+// returns true, so no status names ch.
 func (g *Graph) hasClock(
 	ctx context.Context,
 	tx gorp.Tx,

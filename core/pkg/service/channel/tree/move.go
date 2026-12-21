@@ -116,9 +116,9 @@ func (s *Service) PrepareMove(
 
 // Dispatch applies acts to the channel with key in tx, as channel.Writer.Apply does,
 // with dispatchKey on their broadcast. When the actions change the path of the channel,
-// it edits the text that names the old path, and
-// heals the tombstone at each new path with the defaults, as an apply of the rename or
-// move with no picks does. pass is what PrepareDispatch prepared, or nil.
+// it edits the text that names the old path, and heals the tombstone at each new path
+// with the defaults, as an apply of the rename or move with no picks does. pass is what
+// PrepareDispatch prepared, or nil.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,

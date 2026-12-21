@@ -123,14 +123,9 @@ func (s *Service) retiredIndexes(
 	if len(calcs) == 0 {
 		return nil, nil
 	}
-	byOutput := make(map[channel.Key]Calculation, len(calcs))
-	var keys channel.Keys
-	for _, c := range calcs {
-		byOutput[c.Output] = c
-		keys = append(keys, c.Output)
-		if c.Primary != nil {
-			keys = append(keys, *c.Primary)
-		}
+	keys := make(channel.Keys, len(calcs))
+	for i, c := range calcs {
+		keys[i] = c.Output
 	}
 	chs, err := s.channelsByKey(ctx, tx, keys)
 	if err != nil {
@@ -156,7 +151,10 @@ func (s *Service) retiredIndexes(
 		if !ok || !idx.Virtual || !idx.IsIndex {
 			continue
 		}
-		clock := chainClock(c, byOutput, chs)
+		clock, err := s.primaryClock(ctx, tx, c)
+		if err != nil {
+			return nil, err
+		}
 		if prev, seen := clocks[idx.Key()]; seen && prev != clock {
 			clock = 0
 		}
@@ -170,32 +168,6 @@ func (s *Service) retiredIndexes(
 		return cmp.Compare(a.index.Key(), b.index.Key())
 	})
 	return out, nil
-}
-
-// chainClock returns the index of the channel at the end of the chain of primary inputs
-// of c, the first channel of the chain that no calculation in byOutput writes, from the
-// channels in chs. It returns zero when the chain ends at no channel, at a virtual
-// channel, or comes back to a calculation it passed.
-func chainClock(
-	c Calculation,
-	byOutput map[channel.Key]Calculation,
-	chs map[channel.Key]channel.Channel,
-) channel.Key {
-	passed := set.New(c.Output)
-	for c.Primary != nil && !passed.Contains(*c.Primary) {
-		p := *c.Primary
-		passed.Add(p)
-		if next, ok := byOutput[p]; ok {
-			c = next
-			continue
-		}
-		ch, ok := chs[p]
-		if !ok || ch.Virtual {
-			return 0
-		}
-		return ch.Index()
-	}
-	return 0
 }
 
 // channelsByKey returns the channels with keys that tx holds, by key.
