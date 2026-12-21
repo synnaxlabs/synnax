@@ -133,10 +133,11 @@ class DeviceStatusCache {
         /// flush, oldest first, so that a short state of the device still reaches the
         /// Core.
         std::vector<synnax::status::Status<x::json::json>> earlier;
-        /// @brief true until a flush writes the status.
+        /// @brief true while the entry holds statuses that no flush took. A flush
+        /// clears it when it takes them, and a failed write sets it again.
         bool pending = true;
-        /// @brief changes with each new status, so a write of an older one leaves it
-        /// pending.
+        /// @brief changes with each new status, so that a flush can tell whether the
+        /// status it took is still the latest.
         std::uint64_t version = 0;
     };
     /// @brief bounds the writes of a device whose status changes many times between

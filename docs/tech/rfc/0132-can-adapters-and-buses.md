@@ -211,8 +211,8 @@ the same interface fails with an error that names the bus that holds it. PCAN-Ba
 allows one open per channel: a second open fails with "channel occupied" (PEAK forum,
 t=2988 and t=6607). gs_usb and slcan allow one USB claim or one serial port. The session
 sets the union of its tasks' filters on its port. CANlib shows a handle the frames of
-other handles only, so the Kvaser port opens the interface twice: one handle reads, and
-one sends. A third handle takes the CANlib callback at each change of the state of the
+other handles only, so the Kvaser port opens the interface three times: one handle
+reads, one sends, and one takes the CANlib callback at each change of the state of the
 controller, because a Kvaser adapter can leave the bus and come back between two
 requests for its state (§4.4).
 

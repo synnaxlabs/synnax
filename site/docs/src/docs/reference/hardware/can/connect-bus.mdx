@@ -323,7 +323,8 @@ then up to 5 s apart:
   [Linux capability](#let-the-driver-set-up-the-interface) as the setup of an interface.
   Without it, the status gives the command to run.
 - On a Kvaser adapter, the restart works only when no other program has the interface
-  open. Until then, the status asks you to close the other program.
+  open. While one does, the bus-off status asks you to close it, and the adapter goes
+  back on the bus by itself soon after each bus-off.
 - On a gs_usb adapter, the Driver restarts only the interface that left the bus.
 
 **Some gs_usb firmware does not report the health of the bus**, such as the candleLight

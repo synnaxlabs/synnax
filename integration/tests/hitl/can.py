@@ -255,10 +255,12 @@ class CANBothWays(StationCase):
 class _BusOff(StationCase):
     """Makes the adapter under test go bus-off before the other adapter. The adapter
     under test first sends alone: no node acknowledges its frames, so it goes error
-    passive and stays there. Then the other adapter sends at a wrong bitrate, and the
-    adapter under test, which needs half as many errors as the other one, goes bus-off
-    first. Checks that the Driver reports the bus-off within LIMIT, and that the adapter
-    works again once the other adapter has the right bitrate."""
+    passive and sends its first frame again and again. Then the other adapter joins at a
+    wrong bitrate. Its error flags break each of those frames, so the adapter under test
+    goes bus-off within milliseconds, while the other adapter sends nothing and stays on
+    the bus. Checks that the Driver reports the bus-off within LIMIT of the start of the
+    other adapter, and that the adapter works again once the other adapter has the right
+    bitrate."""
 
     UNDER_TEST: can.bus.Backend
     OTHER: can.bus.Backend
@@ -286,9 +288,9 @@ class _BusOff(StationCase):
             self.send([out], np.arange(10, dtype=np.uint32), _RATE)
             if self.REPORTS_STATE:
                 self.wait_for(bus, lambda d: d.state == "error_passive")
+            since = sy.Timestamp.now()
             with self.create_write(back, wrong).run(timeout=TASK_TIMEOUT):
                 self.wait_for(wrong, lambda d: d.connected)
-                since = sy.Timestamp.now()
                 self.send([out, back], np.arange(10, 210, dtype=np.uint32), _RATE)
             if self.REPORTS_STATE:
                 after = _bus_off_after(
@@ -297,7 +299,7 @@ class _BusOff(StationCase):
                 if after is None or after > self.LIMIT:
                     self.fail(
                         f"Expected {bus.name} to report a bus-off within {self.LIMIT} "
-                        f"of the first frames of {wrong.name}, but got {after}"
+                        f"of the start of {wrong.name}, but got {after}"
                     )
                 self.metrics["bus_off_ms"] = after.milliseconds
                 self.recover(bus, right, out, back)
