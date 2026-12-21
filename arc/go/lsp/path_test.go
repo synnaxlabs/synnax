@@ -120,6 +120,22 @@ var _ = Describe("Bare channel paths in the LSP", func() {
 		},
 	)
 
+	It("Should not color a dotted name in a placeholder that names no channel", func(
+		ctx SpecContext,
+	) {
+		OpenArcDocument(
+			server,
+			ctx,
+			docURI,
+			"func f() {\n    y := f\"v={stand.nope}\"\n}\nstand.trig -> f()\n",
+		)
+		all := decodeSemanticTokens(SemanticTokens(server, ctx, docURI).Data)
+		Expect(filterByType(all, tokenTypeChannel)).To(Equal([]decodedToken{
+			{Line: 3, StartChar: 0, Length: 5, TokenType: tokenTypeChannel},
+			{Line: 3, StartChar: 6, Length: 4, TokenType: tokenTypeChannel},
+		}))
+	})
+
 	It("Should read a dotted name that a call follows as a module member", func(
 		ctx SpecContext,
 	) {
@@ -227,6 +243,15 @@ vent_cmd == 1 => lib.tank_a.vent
 		Entry("after inline", local, uint32(12), uint32(18)),
 		Entry("of a variable that a module exports", imported, uint32(2), uint32(28)),
 	)
+
+	It("Should color the member in a placeholder as a stage", func(ctx SpecContext) {
+		content := body + declaration + "func f() {\n    y := f\"{tank_a.vent}\"\n}\n"
+		OpenArcDocument(server, ctx, docURI, content)
+		tokens := decodeSemanticTokens(SemanticTokens(server, ctx, docURI).Data)
+		Expect(tokens).To(ContainElement(decodedToken{
+			Line: 10, StartChar: 19, Length: 4, TokenType: tokenTypeStage,
+		}))
+	})
 
 	DescribeTable("Should hover the stage",
 		func(ctx SpecContext, content string, line, char uint32, title string) {
