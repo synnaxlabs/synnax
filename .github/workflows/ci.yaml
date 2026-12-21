@@ -695,9 +695,10 @@ jobs:
         ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest'
         }}
 
-  # Pull requests only: a merge group's change already passed it, and a full run has no
-  # base to compare against. The bench/accepted label turns a regression into a warning.
-  # It runs without a Core when the PR builds no Core image.
+  # Pull requests only: a merge group's change already ran it, and a full run has no
+  # base to compare against. OK does not wait for it, so a regression shows red and
+  # blocks no merge. The bench/accepted label turns a regression into a warning. It runs
+  # without a Core when the PR builds no Core image.
   cpp-bench:
     name: C++ benchmarks
     needs: [changes, core-image]
@@ -717,8 +718,8 @@ jobs:
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
-  # Pull requests only, as for the C++ benchmarks. The bench/accepted label turns a
-  # regression into a warning.
+  # Pull requests only, and OK does not wait for it, as for the C++ benchmarks. The
+  # bench/accepted label turns a regression into a warning.
   go-bench:
     name: Go benchmarks
     needs: changes
@@ -2036,7 +2037,6 @@ jobs:
       - core
       - core-cross
       - core-image
-      - cpp-bench
       - dead-code-go
       - dead-code-py
       - dependency-review
@@ -2060,7 +2060,6 @@ jobs:
       - freighter-py
       - freighter-py-lowest
       - freighter-ts
-      - go-bench
       - gorp
       - integration
       - knip
@@ -2125,9 +2124,9 @@ jobs:
           retention-days: 30
 
   # codecov.yaml holds the Codecov statuses until this job, so they count every upload.
-  # OK ends after every other job. A cancelled run sends none, because its next run will.
-  # The send needs a token, so a fork gets no Codecov status. A failed send, or a run
-  # with no upload, leaves a warning and does not fail the run.
+  # OK ends after every job that uploads. A cancelled run sends none, because its next
+  # run will. The send needs a token, so a fork gets no Codecov status. A failed send,
+  # or a run with no upload, leaves a warning and does not fail the run.
   coverage:
     name: Coverage
     needs: ok

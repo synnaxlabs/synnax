@@ -2534,7 +2534,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				}))
 				// The 8 stamps give 2 groups of 4. The change is inside the second
 				// group.
-				iter := MustOpen(iteratorSvc.Open(ctx, iterator.Config{
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
 					Keys:   []channel.Key{retyped.Key(), calc.Key()},
 					Bounds: telem.SecondTS.Range(9 * telem.SecondTS),
 					Reduction: telem.Reduction{Variant: telem.LimitReduction{
@@ -2549,6 +2549,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				Expect(got).To(HaveLen(2))
 				Expect(got[0]).To(MatchSeriesDataV[float32](2.5, 6))
 				Expect(got[1]).To(MatchSeriesData(want))
+				Expect(iter.Close()).To(Succeed())
 			},
 			Entry("to a type of another density",
 				"retyped_wide",
