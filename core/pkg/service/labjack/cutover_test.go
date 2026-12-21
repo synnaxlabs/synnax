@@ -408,8 +408,8 @@ var _ = Describe("Cutover", func() {
 		}
 
 		// createSharedState creates three channels and a legacy device whose outputs
-		// DIO0
-		// and DIO1 command the second and third, and share the first as their state.
+		// DIO0 and DIO1 command the second and third, and share the first as their
+		// state.
 		createSharedState := func(ctx context.Context) channel.Keys {
 			GinkgoHelper()
 			keys := createChannels(ctx, 3)
