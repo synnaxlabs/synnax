@@ -362,17 +362,14 @@ var _ = Describe("Delete", Ordered, func() {
 	It("Should offer only cancel on an NI device that uses the channel", func(
 		ctx SpecContext,
 	) {
-		index := createChannel(ctx, channel.Channel{
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-		})
+		temp := createChannel(ctx, channel.Channel{})
 		dev := nidevice.Device{
 			Rack:         layer.Rack.EmbeddedKey,
 			Name:         "PXI-6255",
 			Serial:       new(uuid.New().String()),
 			ResourceName: uuid.New().String(),
 			Model:        "PXI-6255",
-			AnalogInput:  nidevice.AnalogInputPorts{Index: new(index.Key())},
+			AnalogInput:  nidevice.AnalogInputPorts{Temperature: new(temp.Key())},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.NI.Devices.NewWriter(tx).Create(ctx, &dev)
@@ -381,7 +378,7 @@ var _ = Describe("Delete", Ordered, func() {
 		p := MustSucceed(layer.Impact.Plan(
 			ctx,
 			db,
-			deleteOf(index.Key()),
+			deleteOf(temp.Key()),
 			impact.PlanOptions{},
 		))
 		Expect(p.Entries).To(Equal([]impact.Entry{{
@@ -390,15 +387,15 @@ var _ = Describe("Delete", Ordered, func() {
 			Choices: []impact.Effect{impact.EffectCancel},
 			Default: new(impact.EffectCancel),
 		}}))
-		Expect(apply(ctx, impact.ApplyOptions{}, index.Key())).
+		Expect(apply(ctx, impact.ApplyOptions{}, temp.Key())).
 			Error().To(BeAssignableToTypeOf(gorp.RestrictError{}))
 		Expect(apply(ctx, impact.ApplyOptions{
 			Picks: map[resource.ID]impact.Effect{id: impact.EffectDelete},
-		}, index.Key())).Error().To(And(
+		}, temp.Key())).Error().To(And(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("entry "+id.String()+" cannot take delete")),
 		))
-		Expect(exists(ctx, index.Key())).To(BeTrue())
+		Expect(exists(ctx, temp.Key())).To(BeTrue())
 		Expect(layer.NI.Devices.NewRetrieve().
 			Where(nidevice.MatchKeys(dev.Key)).
 			Exists(ctx, db)).To(BeTrue())

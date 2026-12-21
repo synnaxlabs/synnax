@@ -7903,6 +7903,7 @@ func snapshotFS(fs xfs.FS) map[string]string {
 	out := make(map[string]string)
 	var walk func(dir string)
 	walk = func(dir string) {
+		GinkgoHelper()
 		for _, info := range MustSucceed(fs.List(dir)) {
 			name := info.Name()
 			if dir != "" {

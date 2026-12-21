@@ -470,6 +470,7 @@ func (m *earlyModel) stored(
 		stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
 	}
 	samples := func(tr telem.TimeRange, i int) []int {
+		GinkgoHelper()
 		var out []int
 		fr := MustSucceed(db.Read(ctx, tr, w.keys[i]))
 		for _, s := range fr.Get(w.keys[i]).Series {

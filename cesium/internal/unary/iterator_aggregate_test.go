@@ -568,6 +568,7 @@ var _ = Describe("Aggregated Iteration", func() {
 				BeforeEach(func(ctx SpecContext) {
 					fs := openFS()
 					open := func(name string) *unary.DB {
+						GinkgoHelper()
 						db := MustOpen(unary.Open(ctx, unary.Config{
 							FS: MustSucceed(fs.Sub(name)),
 							Channel: channel.Channel{

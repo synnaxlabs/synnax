@@ -72,6 +72,44 @@ func createTimed(
 	}
 }
 
+// timedFrame returns a frame of the timed channels with one sample at each of seconds.
+func timedFrame(seconds ...telem.TimeStamp) cesium.Frame {
+	ints := make([]int64, len(seconds))
+	for j, s := range seconds {
+		ints[j] = int64(s)
+	}
+	return telem.MultiFrame(
+		[]cesium.ChannelKey{timedIdx, timedData, timedOther},
+		[]telem.Series{
+			telem.NewSeriesSecondsTSV(seconds...),
+			telem.NewSeries(ints),
+			telem.NewSeries(make([]float64, len(seconds))),
+		},
+	)
+}
+
+// openTimedRead creates the timed channels in db, and commits samples at 10 and 11
+// seconds through a writer that it returns open. It also returns a timed read of
+// timedData that sought its first sample.
+func openTimedRead(ctx SpecContext, db *cesium.DB) (*cesium.Writer, *cesium.Iterator) {
+	GinkgoHelper()
+	createTimed(ctx, db, 0)
+	w := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
+		Channels: []cesium.ChannelKey{timedIdx, timedData, timedOther},
+		Clock:    timedIdx,
+		Start:    10 * telem.SecondTS,
+	}))
+	MustSucceed2(w.Write(ctx, timedFrame(10, 11), nil))
+	MustSucceed2(w.Commit(ctx, nil))
+	iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+		Bounds:   telem.TimeRangeMax,
+		Channels: []cesium.ChannelKey{timedData},
+		Timed:    []cesium.ChannelKey{timedData},
+	}))
+	Expect(iter.SeekFirst(ctx)).To(BeTrue())
+	return w, iter
+}
+
 // readSpan reads cfg in one Next from the first sample, or in one Prev from the last
 // when backward is set.
 func readSpan(
@@ -334,37 +372,12 @@ var _ = Describe("Timed read", func() {
 		"at the next seek", func(ctx SpecContext) {
 		fs := newReadGateFS(xfs.NewMem())
 		db := mustOpenDBOnFS(ctx, fs)
-		createTimed(ctx, db, 0)
-		keys := []cesium.ChannelKey{timedIdx, timedData, timedOther}
-		frame := func(seconds ...telem.TimeStamp) cesium.Frame {
-			ints := make([]int64, len(seconds))
-			for j, s := range seconds {
-				ints[j] = int64(s)
-			}
-			return telem.MultiFrame(keys, []telem.Series{
-				telem.NewSeriesSecondsTSV(seconds...),
-				telem.NewSeries(ints),
-				telem.NewSeries(make([]float64, len(seconds))),
-			})
-		}
-		w := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    timedIdx,
-			Start:    10 * telem.SecondTS,
-		}))
-		MustSucceed2(w.Write(ctx, frame(10, 11), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
-			Bounds:   telem.TimeRangeMax,
-			Channels: []cesium.ChannelKey{timedData},
-			Timed:    []cesium.ChannelKey{timedData},
-		}))
-		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		w, iter := openTimedRead(ctx, db)
 		fs.arm(strconv.Itoa(int(timedData)) + "/")
 		next := make(chan bool, 1)
 		go func() { next <- iter.Next(ctx, wholeSpan) }()
 		Eventually(fs.g.entered).Should(BeClosed())
-		MustSucceed2(w.Write(ctx, frame(12, 13), nil))
+		MustSucceed2(w.Write(ctx, timedFrame(12, 13), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		close(fs.g.release)
 		var ok bool
@@ -391,33 +404,8 @@ var _ = Describe("Timed read", func() {
 	It("Should give the samples that a commit stored between the seek and the first "+
 		"Next of a timed read", func(ctx SpecContext) {
 		db := mustOpenDBOnFS(ctx, xfs.NewMem())
-		createTimed(ctx, db, 0)
-		keys := []cesium.ChannelKey{timedIdx, timedData, timedOther}
-		frame := func(seconds ...telem.TimeStamp) cesium.Frame {
-			ints := make([]int64, len(seconds))
-			for j, s := range seconds {
-				ints[j] = int64(s)
-			}
-			return telem.MultiFrame(keys, []telem.Series{
-				telem.NewSeriesSecondsTSV(seconds...),
-				telem.NewSeries(ints),
-				telem.NewSeries(make([]float64, len(seconds))),
-			})
-		}
-		w := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    timedIdx,
-			Start:    10 * telem.SecondTS,
-		}))
-		MustSucceed2(w.Write(ctx, frame(10, 11), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
-			Bounds:   telem.TimeRangeMax,
-			Channels: []cesium.ChannelKey{timedData},
-			Timed:    []cesium.ChannelKey{timedData},
-		}))
-		Expect(iter.SeekFirst(ctx)).To(BeTrue())
-		MustSucceed2(w.Write(ctx, frame(12, 13), nil))
+		w, iter := openTimedRead(ctx, db)
+		MustSucceed2(w.Write(ctx, timedFrame(12, 13), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(iter.Next(ctx, wholeSpan)).To(BeTrue())
 		Expect(iter.Error()).To(Succeed())

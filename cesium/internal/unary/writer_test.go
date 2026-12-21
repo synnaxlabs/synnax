@@ -2959,6 +2959,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							nil,
 						))
 						read := func() []int64 {
+							GinkgoHelper()
 							f := MustSucceed(ReadUnary(ctx, dataDB, telem.TimeRangeMax))
 							var values []int64
 							for s := range f.Series() {

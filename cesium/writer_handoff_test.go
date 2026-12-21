@@ -687,6 +687,7 @@ var _ = Describe("Handoff", func() {
 				Expect(w.Close(ctx)).To(Succeed())
 				Expect(holder.Close(ctx)).To(Succeed())
 				read := func(tr telem.TimeRange) []telem.Series {
+					GinkgoHelper()
 					return MustSucceed(db.Read(ctx, tr, data)).Get(data).Series
 				}
 				Expect(read((10 * telem.SecondTS).Range(at))).
@@ -804,6 +805,7 @@ var _ = Describe("Handoff", func() {
 				MustSucceed2(first.Commit(ctx, nil))
 				Expect(first.Close(ctx)).To(Succeed())
 				read := func(tr telem.TimeRange) []telem.Series {
+					GinkgoHelper()
 					return MustSucceed(db.Read(ctx, tr, data)).Get(data).Series
 				}
 				Expect(read((10 * telem.SecondTS).Range(12 * telem.SecondTS))).

@@ -296,6 +296,30 @@ func (db *testDB) OpenWriter(
 	}, nil
 }
 
+// openSession opens a writer named name in mode on keys from start at auths. The writer
+// syncs each commit and persists its auto-index each hour.
+func (db *testDB) openSession(
+	ctx context.Context,
+	name string,
+	mode writer.Mode,
+	keys []cesium.ChannelKey,
+	start telem.TimeStamp,
+	autoCommit bool,
+	auths ...xcontrol.Authority,
+) *writer.Writer {
+	GinkgoHelper()
+	return MustSucceed(db.svc.Open(ctx, writer.Config{
+		ControlSubject:           xcontrol.Subject{Key: name, Name: name},
+		Keys:                     channel.KeysFromUint32(keys),
+		Start:                    start,
+		Mode:                     mode,
+		Authorities:              auths,
+		EnableAutoCommit:         new(autoCommit),
+		AutoIndexPersistInterval: telem.Hour,
+		Sync:                     new(true),
+	}))
+}
+
 // mustOpenWriter opens a framer writer on the channels of cfg that closes when the
 // spec ends. A writer that a spec fails closes with its validation error.
 func (db *testDB) mustOpenWriter(

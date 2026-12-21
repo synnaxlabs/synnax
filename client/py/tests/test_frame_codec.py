@@ -589,7 +589,7 @@ class TestCodec:
 
         # Encoder updates - old frame should now fail
         encoder.update(keys=[2], data_types=[sy.DataType.INT64])
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="not in the codec state"):
             encoder.encode(frame)
 
         # New frame with updated channel should work
