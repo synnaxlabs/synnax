@@ -278,30 +278,25 @@ func encode(
 	return flush()
 }
 
-// stamped is one request of the flow of the channels with no index: one stamp of one
-// clock.
+// stamped is one stamp of one clock.
 type stamped struct {
-	req *ingestv1.IngestWithConfigDataStreamRequest
-	ts  telem.TimeStamp
-	// values is the number of values in req.
-	values uint64
-	// has holds, for each channel of the flow, whether req holds a value of it.
-	has []bool
+	ts        telem.TimeStamp
+	alignment telem.Alignment
+	// clock is the position of the columns of the clock.
+	clock int
 }
 
 // encodeTimed calls emit with the requests for the stamps before through of each clock
 // of the channels of f, the flow of the channels with no index, in time order and in
 // batches of at most batchSize. A request is one stamp of one clock, and holds the
 // value of each channel on that clock at the stamp that is at or after the channel's
-// time in from. keys holds every key the engine reads, which no clock may share. It
-// returns an error that wraps errOffClock for a series with no clock.
+// time in from. It returns an error that wraps errOffClock for a series with no clock.
 func encodeTimed(
 	configID string,
 	f flow,
 	fr keyed,
 	from map[channel.Key]telem.TimeStamp,
 	through telem.TimeStamp,
-	keys set.Set[channel.Key],
 	emit func(batch) error,
 ) error {
 	byClock := make(map[uint32][][]telem.Series)
@@ -310,23 +305,27 @@ func encodeTimed(
 			if s.Clock == 0 {
 				return offClock(ch, f.index)
 			}
-			if keys.Contains(channel.Key(s.Clock)) {
-				return errors.Wrapf(
-					errOffClock,
-					"channel %s has samples on a clock that shares the key of a channel",
-					ch.Name,
-				)
-			}
 			if byClock[s.Clock] == nil {
 				byClock[s.Clock] = make([][]telem.Series, len(f.channels))
 			}
 			byClock[s.Clock][i] = append(byClock[s.Clock][i], s)
 		}
 	}
-	var requests []stamped
+	var (
+		all    []stamped
+		clocks [][]*column
+		// starts holds the times in from before the first emit, which can move them.
+		starts = make([]telem.TimeStamp, len(f.channels))
+	)
+	for i, ch := range f.channels {
+		starts[i] = from[ch.Key()]
+	}
 	for clock, series := range byClock {
 		columns := make([]*column, len(f.channels))
 		for i, ch := range f.channels {
+			if len(series[i]) == 0 {
+				continue
+			}
 			c, err := newColumn(ch, series[i])
 			if err != nil {
 				return err
@@ -348,58 +347,63 @@ func encodeTimed(
 					continue
 				}
 				next = a + 1
-				r := stamped{ts: ts, has: make([]bool, len(columns))}
-				values := make(
-					[]*ingestv1.IngestWithConfigDataChannelValue,
-					len(columns),
-				)
-				for i, c := range columns {
-					values[i] = empty
-					if ts < from[f.channels[i].Key()] {
-						continue
-					}
-					if v := c.value(a); v != empty {
-						values[i], r.has[i] = v, true
-						r.values++
-					}
-				}
-				if r.values == 0 {
-					continue
-				}
-				r.req = &ingestv1.IngestWithConfigDataStreamRequest{
-					IngestionConfigId: configID,
-					Flow:              f.name,
-					Timestamp:         timestamppb.New(time.Unix(0, int64(ts))),
-					ChannelValues:     values,
-				}
-				requests = append(requests, r)
+				all = append(all, stamped{ts: ts, alignment: a, clock: len(clocks)})
 			}
 		}
+		clocks = append(clocks, columns)
 	}
-	slices.SortStableFunc(requests, func(a, b stamped) int {
-		return cmp.Compare(a.ts, b.ts)
+	slices.SortFunc(all, func(a, b stamped) int {
+		return cmp.Or(cmp.Compare(a.ts, b.ts), cmp.Compare(a.alignment, b.alignment))
 	})
-	for chunk := range slices.Chunk(requests, batchSize) {
-		b := batch{
+	newBatch := func() batch {
+		return batch{
 			timed:    true,
 			channels: f.channels,
 			last:     make([]telem.TimeStamp, len(f.channels)),
-			requests: make([]*ingestv1.IngestWithConfigDataStreamRequest, len(chunk)),
 		}
-		for i, r := range chunk {
-			b.requests[i] = r.req
-			b.samples += r.values
-			for j, has := range r.has {
-				if has {
-					b.last[j] = max(b.last[j], r.ts+1)
-				}
+	}
+	b := newBatch()
+	for _, s := range all {
+		var values []*ingestv1.IngestWithConfigDataChannelValue
+		for i, c := range clocks[s.clock] {
+			if c == nil || s.ts < starts[i] {
+				continue
 			}
+			v := c.value(s.alignment)
+			if v == empty {
+				continue
+			}
+			if values == nil {
+				values = slices.Repeat(
+					[]*ingestv1.IngestWithConfigDataChannelValue{empty},
+					len(f.channels),
+				)
+			}
+			values[i] = v
+			b.last[i] = max(b.last[i], s.ts+1)
+			b.samples++
+		}
+		if values == nil {
+			continue
+		}
+		b.requests = append(b.requests, &ingestv1.IngestWithConfigDataStreamRequest{
+			IngestionConfigId: configID,
+			Flow:              f.name,
+			Timestamp:         timestamppb.New(time.Unix(0, int64(s.ts))),
+			ChannelValues:     values,
+		})
+		if len(b.requests) < batchSize {
+			continue
 		}
 		if err := emit(b); err != nil {
 			return err
 		}
+		b = newBatch()
 	}
-	return nil
+	if len(b.requests) == 0 {
+		return nil
+	}
+	return emit(b)
 }
 
 var empty = &ingestv1.IngestWithConfigDataChannelValue{

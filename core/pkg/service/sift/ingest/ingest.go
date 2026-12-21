@@ -231,8 +231,6 @@ type Engine struct {
 	cfg     Config
 	flows   []flow
 	dropped []error
-	// keys holds every key that the engine reads.
-	keys    set.Set[channel.Key]
 	ingest  ingestv1.IngestServiceClient
 	configs ingestionconfigsv2.IngestionConfigServiceClient
 	runs    runsv2.RunServiceClient
@@ -267,15 +265,10 @@ func New(ctx context.Context, cfgs ...Config) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	keys := make(set.Set[channel.Key])
-	for _, f := range flows {
-		keys.Add(f.keys()...)
-	}
 	return &Engine{
 		cfg:     cfg,
 		flows:   flows,
 		dropped: dropped,
-		keys:    keys,
 		ingest:  ingestv1.NewIngestServiceClient(cfg.Conn),
 		configs: ingestionconfigsv2.NewIngestionConfigServiceClient(cfg.Conn),
 		runs:    runsv2.NewRunServiceClient(cfg.Conn),

@@ -101,15 +101,15 @@ func (f flow) config() *ingestionconfigsv2.FlowConfig {
 
 // buildFlows groups the data channels in channels into one flow per index, ordered by
 // index key, then one flow for the channels with no index, named name or, when name is
-// empty, after its first channel. Each flow's channels are ordered by key. indexes
-// holds the index channels of the data channels. It returns a validation error when
-// Sift cannot take a channel or a flow name.
+// empty or the name of another flow, after its first channel. Each flow's channels are
+// ordered by key. indexes holds the index channels of the data channels. It returns a
+// validation error when Sift cannot take a channel or a flow name.
 func buildFlows(channels, indexes []channel.Channel, name string) ([]flow, error) {
 	byIndex := make(map[channel.Key]*flow)
 	for _, idx := range indexes {
 		byIndex[idx.Key()] = &flow{index: idx, name: idx.Name}
 	}
-	free := &flow{}
+	noIndex := &flow{}
 	for _, ch := range channels {
 		if ch.IsIndex {
 			continue
@@ -117,7 +117,7 @@ func buildFlows(channels, indexes []channel.Channel, name string) ([]flow, error
 		if err := validateChannel(ch); err != nil {
 			return nil, err
 		}
-		f := free
+		f := noIndex
 		if ch.Index() != 0 {
 			f = byIndex[ch.Index()]
 		}
@@ -138,20 +138,23 @@ func buildFlows(channels, indexes []channel.Channel, name string) ([]flow, error
 	slices.SortFunc(flows, func(a, b flow) int {
 		return cmp.Compare(a.index.Key(), b.index.Key())
 	})
-	if len(free.channels) > 0 {
-		sortChannels(free.channels)
-		free.name = name
-		if free.name == "" {
-			free.name = free.channels[0].Name
+	if len(noIndex.channels) > 0 {
+		sortChannels(noIndex.channels)
+		noIndex.name = name
+		taken := slices.ContainsFunc(flows, func(f flow) bool {
+			return f.name == name
+		})
+		if name == "" || taken {
+			noIndex.name = noIndex.channels[0].Name
 		}
-		if len(free.name) > maxNameLength {
+		if len(noIndex.name) > maxNameLength {
 			return nil, validate.Errorf(
 				"flow %s has a name longer than the %d characters Sift allows",
-				free.name,
+				noIndex.name,
 				maxNameLength,
 			)
 		}
-		flows = append(flows, *free)
+		flows = append(flows, *noIndex)
 	}
 	if len(flows) == 0 {
 		return nil, validate.Errorf("select at least one channel that is not an index")

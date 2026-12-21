@@ -80,10 +80,11 @@ start position for each index, and an optional end.
 - **Flows**: One flow per index channel, named after it, holds the channels it indexes,
   ordered by key. Index samples become message timestamps and are not sent as Sift
   channels. A channel missing from a frame gets an `Empty` value, and a timestamp with
-  no values sends nothing. The engine rejects a virtual channel, a calculated channel, a
-  channel with no index, and a data type Sift cannot store: the Core stores none of the
-  first three, so a restart could not send them again. Sift publishes no maximum number
-  of channels per flow, and each index sends as one flow.
+  no values sends nothing. The channels with no index share one flow, named after the
+  task (RFC 0120 Phase 42). The engine rejects a virtual channel, a calculated channel,
+  and a data type Sift cannot store: the Core stores neither of the first two, so a
+  restart could not send them again. Sift publishes no maximum number of channels per
+  flow, and each index sends as one flow.
 - **Ingestion config**: `client_key` is `synnax-` and 32 hex characters of a SHA-256 of
   the asset and the ordered flow schemas. The engine lists by key, then creates, and an
   `AlreadyExists` from a create at the same time resolves by a second list. A changed
