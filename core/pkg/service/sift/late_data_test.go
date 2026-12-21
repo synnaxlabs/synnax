@@ -11,6 +11,7 @@ package sift_test
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -125,12 +126,14 @@ var _ = Describe("Late data", func() {
 		return vs
 	}
 
-	// expectOnce asserts that Sift gets each value, and none of them twice.
+	// expectOnce asserts that Sift gets each value, and none of them twice. The server
+	// keeps one value for each time, so only the count of requests shows a repeat.
 	expectOnce := func(want ...any) {
 		GinkgoHelper()
 		Eventually(values).WithTimeout(5 * time.Second).Should(ConsistOf(want...))
-		Consistently(values).WithTimeout(200 * time.Millisecond).
-			Should(ConsistOf(want...))
+		Consistently(server.Received).WithTimeout(200 * time.Millisecond).
+			Should(Equal(len(want)))
+		Expect(values()).To(ConsistOf(want...))
 	}
 
 	progressOf := func(ctx context.Context) (sift.ProgressStatus, error) {
@@ -145,6 +148,18 @@ var _ = Describe("Late data", func() {
 	fillsOf := func(ctx context.Context) ([]sift.Fill, error) {
 		s, err := progressOf(ctx)
 		return s.Details.Fills, err
+	}
+
+	// expectSent asserts that Sift confirms n samples, and no more, of the last start.
+	expectSent := func(ctx context.Context, n int) {
+		GinkgoHelper()
+		description := func() (string, error) {
+			s, err := progressOf(ctx)
+			return s.Description, err
+		}
+		want := HavePrefix(fmt.Sprintf("Sent %d samples ", n))
+		Eventually(description).Should(want)
+		Consistently(description).WithTimeout(200 * time.Millisecond).Should(want)
 	}
 
 	fill := func(key channel.Key, first, last int) sift.Fill {
@@ -279,8 +294,12 @@ var _ = Describe("Late data", func() {
 			Eventually(fillsOf).WithArguments(ctx).WithTimeout(5 * time.Second).
 				Should(HaveExactElements(fill(idx.Key(), 5, 7)))
 			start(ctx)
-			expectOnce(5.0, 6.0, 7.0, 10.0, 11.0)
+			Eventually(values).WithTimeout(5 * time.Second).
+				Should(ConsistOf(5.0, 6.0, 7.0, 10.0, 11.0))
 			Eventually(fillsOf).WithArguments(ctx).Should(BeEmpty())
+			// The server also counts the requests of the failed attempt, so this counts
+			// the confirmed samples of the second start.
+			expectSent(ctx, 3)
 		})
 
 	It("Should send only the channel that is written alone on old times",
@@ -302,14 +321,15 @@ var _ = Describe("Late data", func() {
 			}
 			alone(10, 100, 110)
 			alone(5, 50, 60)
-			Eventually(func() []any {
-				var vs []any
-				for _, p := range server.Points("stand", other.Name) {
-					vs = append(vs, p.Value)
-				}
-				return vs
-			}).Should(ContainElements(50.0, 60.0))
-			expectOnce(5.0, 6.0, 10.0, 11.0)
+			otherPoints := func() []fake.Point {
+				return server.Points("stand", other.Name)
+			}
+			Eventually(otherPoints).Should(ContainElements(
+				HaveField("Value", 50.0), HaveField("Value", 60.0),
+			))
+			Expect(values()).To(ConsistOf(5.0, 6.0, 10.0, 11.0))
+			// A value of ch that goes out again would add to the count.
+			expectSent(ctx, 4+len(otherPoints()))
 		})
 
 	It("Should send nothing for a delete behind its position", func(ctx SpecContext) {

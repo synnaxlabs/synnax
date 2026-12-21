@@ -211,6 +211,8 @@ var _ = Describe("Fills", func() {
 				},
 			}))
 			done := make(chan error, 1)
+			// The cleanup stops the stream after the ctx of the spec has ended.
+			ctx = context.WithoutCancel(ctx)
 			go func() { done <- e.Stream(ctx, from, nil) }()
 			DeferCleanup(func() {
 				e.Stop()
@@ -220,6 +222,16 @@ var _ = Describe("Fills", func() {
 
 		points := func(ch channel.Channel) func() []fake.Point {
 			return func() []fake.Point { return server.Points("stand", ch.Name) }
+		}
+
+		// expectSamples asserts that Sift confirms n values and no more. The server
+		// keeps
+		// one value for each time, so its points do not show a value sent twice.
+		expectSamples := func(n uint64) {
+			GinkgoHelper()
+			Eventually(rec.samples).Should(Equal(n))
+			Consistently(rec.samples).WithTimeout(200 * time.Millisecond).
+				Should(Equal(n))
 		}
 
 		It("Should send a long fill in steps, each value once", func(ctx SpecContext) {
@@ -250,7 +262,9 @@ var _ = Describe("Fills", func() {
 				map[channel.Key]telem.Series{ch.Key(): telem.NewSeries(values)})
 			end := stamps[count-1] + 1
 			Eventually(fills.All).WithTimeout(10 * time.Second).Should(BeEmpty())
-			Expect(points(ch)()).To(ConsistOf(append(want, point(at(100), 100.0))))
+			// ConsistOf compares each pair, which is slow for this many points.
+			Expect(points(ch)()).To(Equal(append(want, point(at(100), 100.0))))
+			expectSamples(count + 1)
 			mu.Lock()
 			defer mu.Unlock()
 			Expect(owed).To(ContainElement(HaveExactElements(SatisfyAll(
@@ -294,6 +308,7 @@ var _ = Describe("Fills", func() {
 				Eventually(points(ch)).WithTimeout(10 * time.Second).
 					Should(ConsistOf(want))
 				Eventually(fills.All).Should(BeEmpty())
+				expectSamples(2 * count)
 			})
 
 		It("Should keep a fill that Sift did not confirm", func(ctx SpecContext) {
@@ -313,6 +328,7 @@ var _ = Describe("Fills", func() {
 				MatchError(ContainSubstring("down")),
 			))
 			Eventually(fills.All).Should(BeEmpty())
+			expectSamples(3)
 		})
 
 		It("Should send once a fill that its position still covers",
@@ -334,11 +350,10 @@ var _ = Describe("Fills", func() {
 				Expect(fills.All()).To(HaveLen(2))
 				stream(ctx, ingest.Positions{idx.Key(): at(20)}, ch)
 				Eventually(fills.All).Should(BeEmpty())
-				Eventually(points(ch)).Should(HaveLen(3))
-				Consistently(points(ch)).WithTimeout(200 * time.Millisecond).
-					Should(ConsistOf(
-						point(at(5), 5.0), point(at(50), 50.0), point(at(100), 100.0),
-					))
+				Eventually(points(ch)).Should(ConsistOf(
+					point(at(5), 5.0), point(at(50), 50.0), point(at(100), 100.0),
+				))
+				expectSamples(3)
 			})
 
 		It("Should keep a fill ahead of its position when the read of it fails",
@@ -380,6 +395,7 @@ var _ = Describe("Fills", func() {
 				Expect(points(ch)()).To(ContainElements(
 					point(at(5), 5.0), point(at(50), 50.0),
 				))
+				expectSamples(count + 2)
 				mu.Lock()
 				defer mu.Unlock()
 				Expect(kept).To(HaveExactElements(Equal(late), Equal(late)))
@@ -418,8 +434,7 @@ var _ = Describe("Fills", func() {
 					point(at(5), 5.0), point(at(100), 100.0),
 				))
 				Eventually(fills.All).Should(BeEmpty())
-				Consistently(points(ch)).WithTimeout(200 * time.Millisecond).
-					Should(HaveLen(2))
+				expectSamples(2)
 				Expect(rec.last().Positions).To(Equal(
 					ingest.Positions{ch.Key(): at(100) + 1},
 				))
