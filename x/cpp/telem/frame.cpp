@@ -49,6 +49,43 @@ void Frame::emplace(const std::uint32_t &chan, Series &&ser) {
     this->ensure_reserved(1);
     this->channels->push_back(chan);
     this->series->push_back(std::move(ser));
+    if (this->groups != nullptr) this->groups->push_back(NO_GROUP);
+}
+
+void Frame::add_index_times() {
+    const auto n = this->size();
+    if (n < 2) return;
+    // A frame holds few clocks, so a scan per index beats a set.
+    for (size_t i = 0; i < n; i++) {
+        const auto key = this->channels->at(i);
+        const auto &ser = this->series->at(i);
+        if (ser.clock != key) continue;
+        bool named = false;
+        for (size_t j = 0; j < n && !named; j++)
+            named = j != i && this->series->at(j).clock == key &&
+                    this->channels->at(j) != key;
+        if (!named) continue;
+        if (this->times == nullptr)
+            this->times = std::make_unique<std::vector<GroupTime>>();
+        this->times->push_back(GroupTime{.series = ser.shallow_copy()});
+    }
+}
+
+bool Frame::timed_by(const GroupTime &t) const {
+    const auto n = this->size();
+    if (t.group != NO_GROUP) {
+        if (this->groups == nullptr) return n > 0;
+        return std::ranges::find(*this->groups, t.group) != this->groups->end();
+    }
+    for (size_t i = 0; i < n; i++)
+        if (this->series->at(i).clock == t.series.clock) return true;
+    return false;
+}
+
+void Frame::emplace_time(const std::uint32_t group, Series &&series) {
+    if (this->times == nullptr)
+        this->times = std::make_unique<std::vector<GroupTime>>();
+    this->times->push_back(GroupTime{.group = group, .series = std::move(series)});
 }
 
 bool Frame::empty() const {
@@ -65,6 +102,8 @@ SampleValue Frame::at(const std::uint32_t &key, const int &index) const {
 void Frame::clear() const {
     if (this->channels != nullptr) this->channels->clear();
     if (this->series != nullptr) this->series->clear();
+    if (this->times != nullptr) this->times->clear();
+    if (this->groups != nullptr) this->groups->clear();
 }
 
 void Frame::reserve(const size_t &size) {
@@ -79,43 +118,72 @@ Frame Frame::deep_copy() const {
     return Frame(*this);
 }
 
-Frame Frame::shallow_copy() const {
+Frame Frame::shallow_copy(const std::size_t room) const {
     Frame f;
+    f.writer = this->writer;
+    if (this->groups != nullptr) {
+        f.groups = std::make_unique<std::vector<std::uint32_t>>();
+        f.groups->reserve(this->groups->size() + room);
+        f.groups->assign(this->groups->begin(), this->groups->end());
+    }
     if (this->channels != nullptr) {
-        f.channels = std::make_unique<std::vector<std::uint32_t>>(*this->channels);
+        f.channels = std::make_unique<std::vector<std::uint32_t>>();
+        f.channels->reserve(this->channels->size() + room);
+        f.channels->assign(this->channels->begin(), this->channels->end());
     }
     if (this->series != nullptr) {
         f.series = std::make_unique<std::vector<Series>>();
-        f.series->reserve(this->series->size());
+        f.series->reserve(this->series->size() + room);
         for (const auto &ser: *this->series)
             f.series->emplace_back(ser.shallow_copy());
+    }
+    if (this->times != nullptr) {
+        f.times = std::make_unique<std::vector<GroupTime>>();
+        f.times->reserve(this->times->size());
+        for (const auto &t: *this->times)
+            f.times->push_back(
+                GroupTime{.group = t.group, .series = t.series.shallow_copy()}
+            );
     }
     return f;
 }
 
 Frame::Frame(const Frame &other):
     channels(std::make_unique<std::vector<std::uint32_t>>()),
-    series(std::make_unique<std::vector<Series>>()) {
+    series(std::make_unique<std::vector<Series>>()),
+    writer(other.writer) {
+    if (other.groups != nullptr)
+        this->groups = std::make_unique<std::vector<std::uint32_t>>(*other.groups);
     if (other.channels != nullptr) *this->channels = *other.channels;
     if (other.series != nullptr) {
         this->series->reserve(other.series->size());
         for (const auto &ser: *other.series)
             this->series->emplace_back(ser.deep_copy());
     }
+    if (other.times != nullptr) {
+        this->times = std::make_unique<std::vector<GroupTime>>();
+        this->times->reserve(other.times->size());
+        for (const auto &t: *other.times)
+            this->times->push_back(
+                GroupTime{.group = t.group, .series = t.series.deep_copy()}
+            );
+    }
 }
 
 Frame::Frame(Frame &&other) noexcept:
-    channels(std::move(other.channels)), series(std::move(other.series)) {
-    other.channels = nullptr;
-    other.series = nullptr;
-}
+    channels(std::move(other.channels)),
+    series(std::move(other.series)),
+    times(std::move(other.times)),
+    writer(other.writer),
+    groups(std::move(other.groups)) {}
 
 Frame &Frame::operator=(Frame &&other) noexcept {
     if (this != &other) {
         channels = std::move(other.channels);
         series = std::move(other.series);
-        other.channels = nullptr;
-        other.series = nullptr;
+        times = std::move(other.times);
+        writer = other.writer;
+        groups = std::move(other.groups);
     }
     return *this;
 }
@@ -126,6 +194,9 @@ std::ostream &operator<<(std::ostream &os, const Frame &f) {
         for (size_t i = 0; i < f.channels->size(); i++)
             os << " " << f.channels->at(i) << ": " << f.series->at(i) << ", "
                << std::endl;
+    if (f.times != nullptr)
+        for (const auto &t: *f.times)
+            os << " time " << t.group << ": " << t.series << ", " << std::endl;
     os << "}";
     return os;
 }

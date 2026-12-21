@@ -152,14 +152,28 @@ class Channel(Payload):
         tr = TimeRange(start_or_range, end)
         return self._frame_client.read(tr, self.key)
 
-    def write(self, start: CrudeTimestamp, data: CrudeSeries) -> None:
+    def write(
+        self,
+        start: CrudeTimestamp,
+        data: CrudeSeries,
+        *,
+        time: CrudeSeries | None = None,
+        arrival_timed: bool = False,
+    ) -> None:
         """Writes telemetry to the channel starting at the given timestamp.
 
-        :param start: The starting timestamp of the first sample in data.
+        :param start: The starting timestamp of the first sample in data. With
+        arrival_timed, where the time range that the write claims begins, so pass the
+        current time.
         :param data: The telemetry to write to the channel.
+        :param time: The time of each sample in data.
+        :param arrival_timed: When True, the Core stamps the samples when they arrive,
+        so the write holds no time.
         :returns: None.
         """
-        self._frame_client.write(start, self.key, data)
+        self._frame_client.write(
+            start, self.key, data, time=time, arrival_timed=arrival_timed
+        )
 
     def rename(self, name: str) -> None:
         """Renames the channel.

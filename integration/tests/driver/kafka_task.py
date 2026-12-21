@@ -46,7 +46,7 @@ def create_topic(
     *,
     topic: str,
     bindings: list[tuple[sy.icd.JSONField, int]],
-    index: sy.icd.JSONField | None = None,
+    time: sy.icd.JSONField | None = None,
     record_key: str = "",
 ) -> kafka.ReadTopic:
     """Create an ICD with one JSON message, named after topic, that holds the fields of
@@ -54,11 +54,11 @@ def create_topic(
 
     :param bindings: Each field of the message, with the channel it writes to. A field
         can write to several channels.
-    :param index: The field of bindings whose channel indexes the others. None stamps
-        each sample with the timestamp of its record.
+    :param time: The field of bindings that times the others. None stamps each sample
+        with the timestamp of its record.
     :param record_key: The Kafka key of the records. Empty reads every record.
     """
-    icd, message = create_json_read(client, topic, bindings, index)
+    icd, message = create_json_read(client, topic, bindings, time)
     return kafka.ReadTopic(
         name=topic,
         records=[kafka.ReadRecord(record_key=record_key, icd=icd, messages=[message])],
@@ -253,7 +253,7 @@ class KafkaCase(SimulatorCase):
             reads = []
         self.client.kafka.clusters.delete(key)
         self.cluster = None
-        delete_channels(self.client, [k for r in reads for k in (r.channel, r.index)])
+        delete_channels(self.client, [r.channel for r in reads])
 
     def release_channels(self) -> None:
         """Delete the cluster, whose reads keep the task channels from deletion."""

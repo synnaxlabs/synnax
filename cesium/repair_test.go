@@ -3654,6 +3654,9 @@ var _ = Describe("Repair", func() {
 					commitEach(ctx, db, append(keys, other), stretch(10, 2),
 						stretch(12, 2))
 					Expect(db.Delete([]cesium.ChannelKey{other})).To(Succeed())
+					Expect(
+						db.WaitRemoved(ctx, []cesium.ChannelKey{other}),
+					).To(Succeed())
 				}, other)
 				within(ctx, func(*cesium.DB) {})
 				Expect(fs.Exists(strconv.FormatUint(uint64(other), 10))).To(BeFalse())

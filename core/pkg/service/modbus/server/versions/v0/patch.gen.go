@@ -23,8 +23,6 @@ func (r *Read) Patch(c patch.Cursor) error {
 			return patch.Value(&r.Location, c)
 		}
 		return r.Location.Patch(c)
-	case "index":
-		return patch.Value(&r.Index, c.Next())
 	case "channel":
 		return patch.Value(&r.Channel, c.Next())
 	default:

@@ -70,11 +70,15 @@ permissions, so its embedded Driver cannot run EtherCAT tasks.
 
 <Edition.Enterprise>
 
-To start the Driver on Linux by hand, run it as root or give it the access that the
-service has. Without IgH, the Driver needs the raw Ethernet capability:
+To start the Driver on Linux by hand, run it as root or give capabilities to its binary.
+Without IgH, the Driver needs the raw Ethernet capability (`cap_net_raw`). The command
+replaces the capabilities of the binary, so it also names the ones for real-time
+priority (`cap_sys_nice`) and locked memory (`cap_ipc_lock`). If the Driver also sets up
+CAN interfaces, add `cap_net_admin`, as
+[Connect a CAN bus](/reference/hardware/can/connect-bus) shows:
 
 ```bash
-sudo setcap cap_net_raw+ep /usr/local/bin/synnax-driver
+sudo setcap cap_net_raw,cap_sys_nice,cap_ipc_lock+ep /usr/local/bin/synnax-driver
 ```
 
 With IgH, the Driver needs access to the master device (`/dev/EtherCAT0`) instead.

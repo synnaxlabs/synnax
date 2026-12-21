@@ -85,8 +85,8 @@ const createChannel = async (overrides: Partial<channelClient.New> = {}) =>
     ...overrides,
   });
 
-/** Creates a LabJack T7 whose reads use index, so it blocks a delete of index. */
-const createLabJack = async (index: channelClient.Channel) => {
+/** Creates a LabJack T7 that reads ch on a port, so it blocks a delete of ch. */
+const createLabJack = async (ch: channelClient.Channel) => {
   const rack = await client.racks.create({ name: uniqueName("rack") });
   return await client.labjack.devices.create({
     rack: rack.key,
@@ -94,8 +94,7 @@ const createLabJack = async (index: channelClient.Channel) => {
     serial: Math.floor(Math.random() * 0xfffffffe) + 1,
     connection: "LJM_ctUSB",
     model: "t7",
-    ports: { model: "t7" },
-    readIndex: index.key,
+    ports: { model: "t7", analogInput: { AIN0: ch.key } },
   });
 };
 

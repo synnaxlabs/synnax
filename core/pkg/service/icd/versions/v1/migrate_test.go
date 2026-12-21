@@ -461,7 +461,7 @@ var _ = Describe("MigrateReadMessage", func() {
 			}
 			m := MustSucceed(v1.MigrateReadMessage(ctx, old))
 			Expect(m.Message).To(Equal(old.Message))
-			Expect(m.Index).To(Equal(old.Index))
+			Expect(m.Time).To(Equal(old.Index))
 			Expect(m.Bindings).To(Equal([]v1.ReadBinding{
 				{Field: index, Channel: 3},
 				{Field: old.Bindings[1].Field, Channel: 4, DataType: new(telem.Int32T)},

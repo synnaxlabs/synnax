@@ -55,6 +55,16 @@ F field(const std::string &pointer) {
     return f;
 }
 
+/// @brief returns sample i of the time of the time group at position group in fr, in
+/// nanoseconds, or 0 when fr has no time for it.
+std::int64_t
+group_time(const x::telem::Frame &fr, const std::uint32_t group, const int i = 0) {
+    if (fr.times == nullptr) return 0;
+    for (const auto &t: *fr.times)
+        if (t.group == group) return t.series.at<std::int64_t>(i);
+    return 0;
+}
+
 /// @brief Endpoint is a read endpoint and the channel of each field of its message.
 struct Endpoint {
     ReadEndpoint endpoint;
@@ -155,7 +165,7 @@ Endpoint create_timed_endpoint(const synnax::Synnax &client, const std::string &
     );
     auto &rm = ep.endpoint.messages[0];
     rm.bindings[1].channel = ep.index.key;
-    rm.index = time.key;
+    rm.time = time.key;
     ep.channels.pop_back();
     return ep;
 }
@@ -414,7 +424,7 @@ TEST(HTTPReadTask, SingleEndpointGETNumericField) {
     const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
     ASSERT_NIL(res.error);
     EXPECT_TRUE(res.warning.empty());
-    EXPECT_EQ(fr.size(), 3);
+    EXPECT_EQ(fr.size(), 2);
     EXPECT_NEAR(fr.at<double>(ep.channels[0].key, 0), 23.5, 0.001);
     EXPECT_NEAR(fr.at<double>(ep.channels[1].key, 0), 80.0, 0.001);
 }
@@ -446,7 +456,7 @@ TEST(HTTPReadTask, TextMessage) {
     const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
     ASSERT_NIL(res.error);
     EXPECT_TRUE(res.warning.empty());
-    EXPECT_EQ(fr.size(), 2);
+    EXPECT_EQ(fr.size(), 1);
     EXPECT_EQ(fr.at<double>(ep.channels[0].key, 0), 21.5);
 }
 
@@ -477,7 +487,7 @@ TEST(HTTPReadTask, BinaryMessage) {
     const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
     ASSERT_NIL(res.error);
     EXPECT_TRUE(res.warning.empty());
-    EXPECT_EQ(fr.size(), 2);
+    EXPECT_EQ(fr.size(), 1);
     EXPECT_EQ(fr.at<double>(ep.channels[0].key, 0), 42.5);
 }
 
@@ -579,8 +589,8 @@ TEST(HTTPReadTask, SoftwareTimingIndex) {
     const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
     const auto after = x::telem::Timestamp::now();
     ASSERT_NIL(res.error);
-    EXPECT_EQ(fr.size(), 2);
-    const auto ts = fr.at<std::int64_t>(ep.index.key, 0);
+    EXPECT_EQ(fr.size(), 1);
+    const auto ts = group_time(fr, 0);
     EXPECT_GE(ts, before.nanoseconds());
     EXPECT_LE(ts, after.nanoseconds());
 }
@@ -606,7 +616,7 @@ TEST(HTTPReadTask, MultipleEndpoints) {
         server.base_url()
     );
     ASSERT_NIL(res.error);
-    EXPECT_EQ(fr.size(), 4);
+    EXPECT_EQ(fr.size(), 2);
     EXPECT_NEAR(fr.at<double>(temp.channels[0].key, 0), 25.0, 0.001);
     EXPECT_NEAR(fr.at<double>(pressure.channels[0].key, 0), 1013.25, 0.001);
 }
@@ -694,7 +704,7 @@ TEST(HTTPReadTask, RepeatedReads) {
         x::telem::Frame fr;
         auto res = source->read(breaker, fr);
         ASSERT_NIL(res.error);
-        EXPECT_EQ(fr.size(), 2);
+        EXPECT_EQ(fr.size(), 1);
         EXPECT_NEAR(fr.at<double>(ep.channels[0].key, 0), 42.0, 0.001);
     }
     breaker.stop();
@@ -723,8 +733,8 @@ TEST(HTTPReadTask, DropsRepeatedIndexTimestamp) {
     x::telem::Frame first;
     const auto first_res = source->read(breaker, first);
     ASSERT_NIL(first_res.error);
-    ASSERT_EQ(first.size(), 2);
-    EXPECT_EQ(first.at<std::int64_t>(ep.index.key, 0), 1700000000000000000LL);
+    ASSERT_EQ(first.size(), 1);
+    EXPECT_EQ(group_time(first, 0), 1700000000000000000LL);
     EXPECT_EQ(first.at<double>(ep.channels[0].key, 0), 1.5);
     x::telem::Frame fr;
     const auto res = source->read(breaker, fr);
@@ -791,7 +801,7 @@ TEST(HTTPReadTask, KeepsLastIndexTimestampAcrossRestart) {
     x::defer::defer stop_breaker([&breaker] { breaker.stop(); });
     x::telem::Frame first;
     ASSERT_NIL(source->read(breaker, first).error);
-    ASSERT_EQ(first.size(), 2);
+    ASSERT_EQ(first.size(), 1);
     ASSERT_NIL(source->stop());
     ASSERT_NIL(source->start("", breaker));
     x::telem::Frame fr;
@@ -799,8 +809,45 @@ TEST(HTTPReadTask, KeepsLastIndexTimestampAcrossRestart) {
     EXPECT_EQ(fr.size(), 0);
 }
 
-/// @brief it should write each channel of each endpoint, index channels included,
-/// and tare only the channels of the bindings.
+/// @brief it should name a time field that writes no channel when the response lacks
+/// it or it fails to convert, and write nothing for the group that it times.
+TEST(HTTPReadTask, UnboundTimeFieldFailures) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {
+                route("/api/bad", R"({"value": 1.5, "time": "soon"})"),
+                route("/api/gone", R"({"value": 1.5})"),
+            },
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    const auto client = new_test_client();
+    const auto unbound = [&client](const std::string &path) {
+        auto ep = create_timed_endpoint(client, path);
+        ep.endpoint.messages[0].bindings.pop_back();
+        return ep;
+    };
+    const auto bad = unbound("/api/bad");
+    const auto gone = unbound("/api/gone");
+    const auto [fr, res] = read_once(
+        client,
+        create_config({bad, gone}),
+        server.base_url()
+    );
+    ASSERT_NIL(res.error);
+    EXPECT_EQ(res.warning.message, "Failed to read some data");
+    EXPECT_EQ(
+        res.warning.description,
+        "Failed to convert /time: field time: invalid number \"soon\"; "
+        "Field /time not found in response from /api/gone"
+    );
+    EXPECT_EQ(fr.size(), 0);
+}
+
+/// @brief it should write each channel of each endpoint, time each endpoint in its own
+/// group from the first group on, open the writer on each index channel, and tare
+/// only the channels of the bindings.
 TEST(HTTPReadTask, WriterConfigHoldsEachChannelOfEachEndpoint) {
     const auto client = new_test_client();
     const auto a = create_float_endpoint(client, "/a");
@@ -813,8 +860,15 @@ TEST(HTTPReadTask, WriterConfigHoldsEachChannelOfEachEndpoint) {
     EXPECT_EQ(
         source->writer_config().channels,
         std::vector<synnax::channel::Key>(
-            {a.channels[0].key, a.index.key, b.channels[0].key, b.index.key}
+            {a.channels[0].key, b.channels[0].key, a.index.key, b.index.key}
         )
+    );
+    EXPECT_EQ(
+        source->writer_config().time_groups,
+        (std::vector<std::vector<synnax::channel::Key>>{
+            {a.channels[0].key},
+            {b.channels[0].key},
+        })
     );
     std::vector<synnax::channel::Key> tared;
     for (const auto &ch: source->channels())
@@ -1027,7 +1081,7 @@ TEST(HTTPReadTask, PartialStatusFailureWarnsWithOneLineBody) {
     const auto eps = create_value_endpoints(client, {"/a", "/b"});
     const auto [fr, res] = read_once(client, create_config(eps), server.base_url());
     ASSERT_NIL(res.error);
-    EXPECT_EQ(fr.size(), 2);
+    EXPECT_EQ(fr.size(), 1);
     EXPECT_NEAR(fr.at<double>(eps[1].channels[0].key, 0), 1.0, 0.001);
     EXPECT_NE(
         res.warning.description.find(
@@ -1095,7 +1149,7 @@ TEST(HTTPReadTask, CapWarningWhenPollOverrunsPeriod) {
         Options{.max_concurrent_requests = 1}
     );
     ASSERT_NIL(res.error);
-    EXPECT_EQ(fr.size(), 6);
+    EXPECT_EQ(fr.size(), 3);
     EXPECT_EQ(res.warning.message, "Falling behind poll rate");
     EXPECT_EQ(
         res.warning.description,
@@ -1129,7 +1183,7 @@ TEST(HTTPReadTask, NoCapWarningWithinPeriod) {
         Options{.max_concurrent_requests = 1}
     );
     ASSERT_NIL(res.error);
-    EXPECT_EQ(fr.size(), 6);
+    EXPECT_EQ(fr.size(), 3);
     EXPECT_TRUE(res.warning.empty());
 }
 
@@ -1154,7 +1208,7 @@ TEST(HTTPReadTask, HTTPSReadSingleEndpoint) {
     const auto ep = create_float_endpoint(client, "/api/data");
     const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
     ASSERT_NIL(res.error);
-    EXPECT_EQ(fr.size(), 2);
+    EXPECT_EQ(fr.size(), 1);
     EXPECT_NEAR(fr.at<double>(ep.channels[0].key, 0), 77.7, 0.001);
 }
 
@@ -1175,7 +1229,7 @@ TEST(HTTPReadTask, HTTPSMultipleEndpoints) {
         server.base_url()
     );
     ASSERT_NIL(res.error);
-    EXPECT_EQ(fr.size(), 4);
+    EXPECT_EQ(fr.size(), 2);
     EXPECT_NEAR(fr.at<double>(temp.channels[0].key, 0), 22.5, 0.001);
     EXPECT_NEAR(fr.at<double>(pressure.channels[0].key, 0), 1015.0, 0.001);
 }
@@ -1198,7 +1252,7 @@ TEST(HTTPReadTask, HTTPSRepeatedReads) {
         x::telem::Frame fr;
         auto res = source->read(breaker, fr);
         ASSERT_NIL(res.error);
-        EXPECT_EQ(fr.size(), 2);
+        EXPECT_EQ(fr.size(), 1);
         EXPECT_NEAR(fr.at<double>(ep.channels[0].key, 0), 55.5, 0.001);
     }
     breaker.stop();
@@ -1220,7 +1274,7 @@ TEST(HTTPReadTask, HTTPSPOSTWithBody) {
     ep.endpoint.body = R"({"query": "latest"})";
     const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
     ASSERT_NIL(res.error);
-    EXPECT_EQ(fr.size(), 2);
+    EXPECT_EQ(fr.size(), 1);
     EXPECT_NEAR(fr.at<double>(ep.channels[0].key, 0), 88.8, 0.001);
 }
 
@@ -1272,7 +1326,7 @@ TEST(HTTPReadTask, TransportErrorPartialTimeout) {
     ASSERT_NIL(res.error);
     EXPECT_NE(res.warning.description.find("/api/slow"), std::string::npos);
     EXPECT_NE(res.warning.description.find("failed"), std::string::npos);
-    EXPECT_EQ(fr.size(), 2);
+    EXPECT_EQ(fr.size(), 1);
     EXPECT_NEAR(fr.at<double>(eps[0].channels[0].key, 0), 42.0, 0.001);
 }
 
@@ -1310,7 +1364,7 @@ TEST(HTTPReadTask, PartialFailureFirstEndpoint5xx) {
         res.warning.description.find(R"({"error":"internal"})"),
         std::string::npos
     );
-    EXPECT_EQ(fr.size(), 2);
+    EXPECT_EQ(fr.size(), 1);
     EXPECT_NEAR(fr.at<double>(ok.channels[0].key, 0), 42.0, 0.001);
 }
 
@@ -1347,7 +1401,7 @@ TEST(HTTPReadTask, PartialFailureSecondEndpointCritical4xx) {
         res.warning.description.find(R"({"error":"bad request"})"),
         std::string::npos
     );
-    EXPECT_EQ(fr.size(), 2);
+    EXPECT_EQ(fr.size(), 1);
     EXPECT_NEAR(fr.at<double>(ok.channels[0].key, 0), 42.0, 0.001);
 }
 
@@ -1378,7 +1432,7 @@ TEST(HTTPReadTask, PartialFailureMissingFieldInSecondEndpoint) {
         res.warning.description,
         "Field /pressure not found in response from /api/pressure"
     );
-    EXPECT_EQ(fr.size(), 2);
+    EXPECT_EQ(fr.size(), 1);
     EXPECT_NEAR(fr.at<double>(temp.channels[0].key, 0), 25.0, 0.001);
 }
 
@@ -1407,7 +1461,7 @@ TEST(HTTPReadTask, PartialFailureInvalidJSONInOneEndpoint) {
     EXPECT_TRUE(res.warning.description.starts_with(
         "Failed to read the response from /api/broken: "
     )) << res.warning.description;
-    EXPECT_EQ(fr.size(), 2);
+    EXPECT_EQ(fr.size(), 1);
     EXPECT_NEAR(fr.at<double>(ok.channels[0].key, 0), 42.0, 0.001);
 }
 
@@ -1442,7 +1496,7 @@ TEST(HTTPReadTask, PartialFailureTypeConversionError) {
         "Failed to convert /count for channel " + bad.channels[0].name +
             ": field count: 3.7 is not an integer"
     );
-    EXPECT_EQ(fr.size(), 2);
+    EXPECT_EQ(fr.size(), 1);
     EXPECT_NEAR(fr.at<double>(good.channels[0].key, 0), 42.0, 0.001);
 }
 
@@ -1492,7 +1546,7 @@ TEST(HTTPReadTask, SampleClockDoesNotAffectData) {
     for (int i = 0; i < 3; i++) {
         x::telem::Frame fr;
         ASSERT_NIL(source->read(breaker, fr).error);
-        EXPECT_EQ(fr.size(), 2);
+        EXPECT_EQ(fr.size(), 1);
         EXPECT_NEAR(fr.at<double>(ep.channels[0].key, 0), 99.9, 0.001);
     }
     breaker.stop();
@@ -1660,10 +1714,10 @@ TEST(HTTPReadTask, MissingFloatFilledWithNaN) {
         "Field /p2 not found in response from /api/pressures"
     );
     const auto &chs = p.endpoint.channels;
-    ASSERT_EQ(p.frame.size(), 3);
+    ASSERT_EQ(p.frame.size(), 2);
     EXPECT_TRUE(std::isnan(p.frame.at<float>(chs[0].key, 0)));
     EXPECT_EQ(p.frame.at<double>(chs[1].key, 0), 1.5);
-    EXPECT_GT(p.frame.at<std::int64_t>(p.endpoint.index.key, 0), 0);
+    EXPECT_GT(group_time(p.frame, 0), 0);
 }
 
 /// @brief it should write NaN for a float field that fails to convert when NaN fill
@@ -1677,7 +1731,7 @@ TEST(HTTPReadTask, UnconvertibleFloatFilledWithNaN) {
         "Failed to convert /p2 for channel " + chs[0].name +
             R"(: field p2: invalid number "INVALID")"
     );
-    ASSERT_EQ(p.frame.size(), 3);
+    ASSERT_EQ(p.frame.size(), 2);
     EXPECT_TRUE(std::isnan(p.frame.at<double>(chs[0].key, 0)));
     EXPECT_EQ(p.frame.at<double>(chs[1].key, 0), 1.5);
 }
@@ -1736,7 +1790,8 @@ TEST(HTTPReadTask, FailedRequestWritesNothingWhenFilled) {
         EXPECT_EQ(res.warning.message, "Failed to read some data");
         EXPECT_THAT(res.warning.description, ::testing::HasSubstr("/api/down"));
         EXPECT_FALSE(fr.contains(down.channels[0].key));
-        EXPECT_FALSE(fr.contains(down.index.key));
+        ASSERT_EQ(fr.times->size(), 1U);
+        EXPECT_EQ(fr.times->at(0).group, 1U);
         EXPECT_EQ(fr.at<double>(up.channels[0].key, 0), 1.5);
     }
 }
@@ -1777,7 +1832,6 @@ TEST(HTTPReadTask, BuildReadersReadsEachEndpoint) {
     const auto b = create_float_endpoint(client, "/b", "/v");
     auto readers = ASSERT_NIL_P(build_readers(client, {a.endpoint, b.endpoint}));
     ASSERT_EQ(readers.endpoints.size(), 2);
-    EXPECT_EQ(readers.fields.at(b.channels[0].key), "/v");
     EXPECT_EQ(readers.channels.at(b.channels[0].key).name, b.channels[0].name);
     const x::telem::Timestamp received(1000);
     x::telem::Frame fr;
@@ -1786,7 +1840,7 @@ TEST(HTTPReadTask, BuildReadersReadsEachEndpoint) {
         0U
     );
     EXPECT_EQ(fr.at<double>(b.channels[0].key, 0), 2.5);
-    EXPECT_EQ(fr.at<std::int64_t>(b.index.key, 0), received.nanoseconds());
+    EXPECT_EQ(group_time(fr, 1), received.nanoseconds());
     EXPECT_FALSE(fr.contains(a.channels[0].key));
 }
 
