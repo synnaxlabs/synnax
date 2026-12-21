@@ -189,15 +189,6 @@ var _ = Describe("Check: a delete over parted segments that a switch meets", fun
 				r.switchHead(ctx)
 			}
 			r.switchHead(ctx)
-			if fresh {
-				// A write reads the newest part record of the clock to tell that it
-				// stores its own stamps, so it comes before the reopen that empties
-				// the part cache. The log keeps its records out of every part.
-				partSwitchCommit(
-					ctx, r.db, partLoadSpan(500, 10), partSwitchClock, keys[1:]...,
-				)
-			}
-			r.reopen(ctx)
 			parts := func() []string {
 				GinkgoHelper()
 				return slices.DeleteFunc(
@@ -206,6 +197,16 @@ var _ = Describe("Check: a delete over parted segments that a switch meets", fun
 				)
 			}
 			before := parts()
+			if fresh {
+				// A write reads the newest part record of the clock to tell that it
+				// stores its own stamps, so it comes before the reopen that empties
+				// the part cache.
+				partSwitchCommit(
+					ctx, r.db, partLoadSpan(500, 10), partSwitchClock, keys[1:]...,
+				)
+			}
+			r.reopen(ctx)
+			Expect(parts()).To(Equal(before), "the records of the write stay in memory")
 
 			landed := make(chan struct{})
 			r.hook.set(at, func() {

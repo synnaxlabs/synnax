@@ -267,9 +267,8 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 		// Drop, and Keys lists the key once, as deleted, until then.
 		Expect(iter.NextChunks(ctx, cesium.AutoSpan, func(cesium.Frame) error {
 			Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
-			Eventually(ofKey).Should(
-				Equal([]cesium.StoredKey{{Key: data, Deleted: true}}),
-			)
+			Expect(db.WaitRemoved(ctx, []cesium.ChannelKey{data})).To(Succeed())
+			Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: data, Deleted: true}}))
 			Expect(mem.Exists(dir)).To(BeTrue())
 			return nil
 		})).To(BeTrue())
