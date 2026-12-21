@@ -39,7 +39,7 @@ var errConversion = errors.New("failed to convert a sample for Sift")
 // newColumn returns the column of the series of ch, each converted to the data type of
 // ch.
 func newColumn(ch channel.Channel, series []telem.Series) (*column, error) {
-	converted := series
+	var converted []telem.Series
 	for i, s := range series {
 		if s.DataType == ch.DataType {
 			continue
@@ -51,10 +51,13 @@ func newColumn(ch channel.Channel, series []telem.Series) (*column, error) {
 				errConversion,
 			)
 		}
-		if &converted[0] == &series[0] {
+		if converted == nil {
 			converted = slices.Clone(series)
 		}
 		converted[i] = c
+	}
+	if converted == nil {
+		converted = series
 	}
 	return &column{series: converted, cur: -1}, nil
 }
