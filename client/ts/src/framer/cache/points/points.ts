@@ -331,8 +331,8 @@ export class Points {
     const view = this.view(home);
     // advance finds where tiles end from the raw samples, so they update first.
     const fillingBlocks = this.refreshRaw(home);
-    const next = this.advance(view, home);
     const extremesKept = this.limit.extremesKept === true;
+    const next = this.advance(view, home, extremesKept);
     const targets = this.targets(view, home, extremesKept);
     targets.forEach((spec) => this.request(spec));
     const near = this.near(targets, home);
@@ -490,9 +490,10 @@ export class Points {
     const targets = this.targets(view, home, extremesKept);
     const near = this.near(targets, home);
     return [
-      ...[...targets, ...this.targets(view, home, false, this.rawFrom(home))].map(
-        (spec) => cacheTile.requestKey(spec),
-      ),
+      ...[
+        ...targets,
+        ...this.targets(view, home, extremesKept, this.rawFrom(home)),
+      ].map((spec) => cacheTile.requestKey(spec)),
       keyOf(near.before),
       keyOf(near.after),
       inBound(this.before.sampleIn(near.before), limit.bound),
@@ -784,13 +785,13 @@ export class Points {
   // Moves the boundary to the newest rawFrom it reached whose tiles arrived, so a
   // floor that moves faster than its tiles land still moves it. Returns the keys of the
   // tiles of each newer rawFrom.
-  private advance(view: TimeRange, home: TimeRange): string[] {
+  private advance(view: TimeRange, home: TimeRange, extremesKept: boolean): string[] {
     const rawFrom = this.rawFrom(home);
     if (rawFrom.after(this.steps.at(-1) ?? this.boundary)) this.steps.push(rawFrom);
     this.steps = this.steps.filter((step) => step.after(this.boundary));
     const keys: string[] = [];
     for (let i = this.steps.length - 1; i >= 0; i--) {
-      const next = this.targets(view, home, false, this.steps[i]);
+      const next = this.targets(view, home, extremesKept, this.steps[i]);
       const stepKeys = next.map((spec) => cacheTile.requestKey(spec));
       if (stepKeys.every((k) => this.held.has(k))) {
         this.boundary = this.steps[i];
