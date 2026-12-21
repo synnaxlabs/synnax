@@ -254,10 +254,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}
 	}
 	s.mu.externalNonVirtualSet.Insert(nonVirtual...)
+	// The pending drops that checkStorage runs end their clocks only once storage knows
+	// the recorded ones.
+	cfg.TS.SetRecordedClocks(recordedClocks(channels))
 	if err = s.checkStorage(ctx, keys); !ok(err, nil) {
 		return nil, err
 	}
-	cfg.TS.SetRecordedClocks(recordedClocks(channels))
 	s.drops = newDrops(s.deleteStorage)
 	ok(nil, s.drops)
 	if s.tombstones, err = openTombstones(

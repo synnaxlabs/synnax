@@ -314,6 +314,7 @@ type cutImages struct {
 }
 
 func (im *cutImages) take() {
+	GinkgoHelper()
 	im.mu.Lock()
 	defer im.mu.Unlock()
 	n := uint64(len(im.list))

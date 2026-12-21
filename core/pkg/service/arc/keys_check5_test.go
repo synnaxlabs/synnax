@@ -47,15 +47,7 @@ var _ = Describe("Compile keys check 5", Ordered, ContinueOnFailure, func() {
 				},
 			}}},
 		})
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &a)
-		})).To(Succeed())
-		key := a.Base().Key
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, key)
-			})).To(Succeed())
-		})
+		key := createScoped(ctx, &a)
 		return key
 	}
 	// createText creates a text Arc named name with raw, and waits until its lists hold
@@ -69,15 +61,7 @@ var _ = Describe("Compile keys check 5", Ordered, ContinueOnFailure, func() {
 		b := textArc(raw)
 		b.Name = name
 		a := newAutomation(b)
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &a)
-		})).To(Succeed())
-		key := a.Base().Key
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, key)
-			})).To(Succeed())
-		})
+		key := createScoped(ctx, &a)
 		Eventually(func(g Gomega) {
 			var stored arc.Arc
 			g.Expect(svc.NewRetrieve().

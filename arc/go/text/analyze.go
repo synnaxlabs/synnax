@@ -3786,7 +3786,7 @@ func (p *inputParser) parseVariable(
 ) (any, types.Type, bool) {
 	t, value := sym.Type.UnwrapChan(), varValue(sym)
 	convertible := types.WriteConverts(t.Unit, paramType.Unit)
-	check := convertible && rn != nil
+	check, truncated := convertible && rn != nil, false
 	_, nonFinite := sym.DefaultValue.(string)
 	if convertible && sym.DefaultValue != nil && !nonFinite {
 		parsed, err := literal.Convert(
@@ -3796,11 +3796,11 @@ func (p *inputParser) parseVariable(
 			p.ctx.Diagnostics.Add(diagnostics.Error(err, expr))
 			return nil, paramType, false
 		}
-		value, check = parsed.Value, check || parsed.Truncated
+		value, truncated = parsed.Value, parsed.Truncated
 	}
-	if check {
+	if check || truncated {
 		expression.CheckUnits(p.ctx, expression.Write{
-			AST: expr, Source: sym.Type, Target: paramType,
+			AST: expr, Source: sym.Type, Target: paramType, RoundsToZero: truncated,
 		})
 	}
 	if rn == nil {
@@ -3832,7 +3832,7 @@ func (p *inputParser) convertArgument(
 	// A value that is not finite is text, the same in each unit.
 	_, nonFinite := value.(string)
 	if value == nil || nonFinite ||
-		!types.UnitsConvertible(sym.Type.Unit, paramType.Unit) {
+		!types.WriteConverts(sym.Type.Unit, paramType.Unit) {
 		return value, true
 	}
 	parsed, err := literal.Convert(
@@ -3841,6 +3841,12 @@ func (p *inputParser) convertArgument(
 	if err != nil {
 		p.ctx.Diagnostics.Add(diagnostics.Error(err, expr))
 		return nil, false
+	}
+	// The stage body warns about an integer that the parameter truncates.
+	if parsed.Truncated && types.UnitsReciprocal(sym.Type.Unit, paramType.Unit) {
+		expression.CheckUnits(p.ctx, expression.Write{
+			AST: expr, Source: sym.Type, Target: paramType, RoundsToZero: true,
+		})
 	}
 	return parsed.Value, true
 }
