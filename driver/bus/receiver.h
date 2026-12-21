@@ -16,6 +16,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -54,7 +55,10 @@ const x::telem::TimeSpan READ_TIMEOUT = 50 * x::telem::MILLISECOND;
 /// reply of the last one arrives, or until the reply time of its message passes, or
 /// REPLY_TIME when the message states none. A start request does not wait. A frame that
 /// no identifier, prefix, or match rule claims reads as the reply with no rule of the
-/// request that waits. It is not safe for concurrent use.
+/// request that waits. A frame whose bytes began to arrive before the request that
+/// waits went out does not answer it: it ends no wait, and with no rule it reads as the
+/// one message with no rule, or else as no message, with a warning when it is a late
+/// reply. It is not safe for concurrent use.
 class Receiver {
     /// @brief Outgoing is a request message, encoded and framed again at each send,
     /// and the frame kind that carries it.
@@ -66,6 +70,8 @@ class Receiver {
     /// @brief Request is a request that the poller sends at its rate.
     struct Request {
         Outgoing outgoing;
+        /// @brief name names the message of the request in warnings.
+        std::string name;
         /// @brief replies holds, for each message of reader by position, whether it
         /// answers the request.
         std::vector<bool> replies;
@@ -89,6 +95,14 @@ class Receiver {
     /// @brief started is the number of start requests that went out since the receiver
     /// was created or the transport reopened.
     std::size_t started = 0;
+    /// @brief arrived is the number of bytes written to the framer.
+    std::uint64_t arrived = 0;
+    /// @brief before is the value of arrived when the last request went out. A frame
+    /// that starts in those bytes began before the request, so it does not answer it.
+    std::uint64_t before = 0;
+    /// @brief late is the request that still waited for its reply when the last
+    /// request went out, or nothing.
+    std::optional<std::size_t> late;
     /// @brief received is the time at which the bytes in the framer arrived.
     x::telem::Timestamp received;
     /// @brief stamp is the arrival time given to the last frame.
@@ -108,11 +122,13 @@ class Receiver {
     std::pair<std::span<const std::uint8_t>, x::errors::Error> encode(Outgoing &out);
 
     /// @brief reads payload, one frame, into fr, and sets warning to its decoding error
-    /// when warning is empty.
+    /// when warning is empty. early is true when payload began to arrive before the
+    /// request that waits went out, so it does not answer that request.
     void parse(
         std::span<const std::uint8_t> payload,
         x::telem::Frame &fr,
-        common::Warning &warning
+        common::Warning &warning,
+        bool early = false
     );
 
     /// @brief decodes the frames of the framer into fr until n reaches BATCH, and sets

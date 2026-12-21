@@ -422,23 +422,28 @@ var _ = Describe("Service", func() {
 					"cannot tell their frames apart"),
 		)
 
+		// boundEntry returns a read entry of the messages msgs of ic, each of which
+		// reads its field into the command channel of its position.
+		boundEntry := func(ic icd.ICD, msgs ...icd.Message) map[string]any {
+			bound := entry(ic)
+			bound["messages"] = lo.Map(msgs, func(m icd.Message, i int) any {
+				payload, ok := m.Payload.Variant.(icd.BinaryPayload)
+				return map[string]any{
+					"message": m.Key,
+					"bindings": []any{map[string]any{
+						"field":   MustBeOk(payload, ok).Fields[0].Base().Key,
+						"channel": commands[i],
+					}},
+				}
+			})
+			return bound
+		}
+
 		It("Should save a message with no CAN identifier and report on the task "+
 			"status that the task cannot start", func(ctx SpecContext) {
-			bound := entry(engine)
-			bound["messages"] = lo.Map(
-				[]icd.Message{speed, plain},
-				func(m icd.Message, i int) any {
-					payload, ok := m.Payload.Variant.(icd.BinaryPayload)
-					return map[string]any{
-						"message": m.Key,
-						"bindings": []any{map[string]any{
-							"field":   MustBeOk(payload, ok).Fields[0].Base().Key,
-							"channel": commands[i],
-						}},
-					}
-				},
-			)
-			key := MustSucceed(tasks.Create(ctx, svc.Read, readConfig(classic, bound)))
+			key := MustSucceed(tasks.Create(ctx, svc.Read, readConfig(
+				classic, boundEntry(engine, speed, plain),
+			)))
 			Expect(MustSucceed(svc.Read.Read(ctx, db, key))["entries"]).To(HaveLen(1))
 			st := taskStatus(ctx, key)
 			Expect(st.Variant).To(Equal(status.VariantError))
@@ -447,6 +452,23 @@ var _ = Describe("Service", func() {
 				"Message Plain of ICD Engine has no CAN identifier. Change the config, " +
 					"then deploy the task.",
 			))
+		})
+
+		It("Should report that a message has no CAN identifier, not that it needs a "+
+			"request, when two messages have none", func(ctx SpecContext) {
+			lamp, fan := canMessage("Lamp", nil), canMessage("Fan", nil)
+			cabin := createICD(ctx, "Cabin", lamp, fan)
+			key := MustSucceed(tasks.Create(ctx, svc.Read, readConfig(
+				classic, boundEntry(cabin, lamp, fan),
+			)))
+			st := taskStatus(ctx, key)
+			Expect(st.Variant).To(Equal(status.VariantError))
+			Expect(st.Message).To(Equal("Task cannot start"))
+			Expect(st.Description).To(ContainSubstring(
+				"Message Lamp of ICD Cabin has no CAN identifier. Change the config, " +
+					"then deploy the task.",
+			))
+			Expect(st.Description).ToNot(ContainSubstring("request"))
 		})
 
 		// keyedEntry returns the entry of the messages msgs of ic under key, so that a

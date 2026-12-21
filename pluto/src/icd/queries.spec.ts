@@ -292,6 +292,7 @@ describe("ICD queries", () => {
         key: uuid.create(),
         name: "Status",
         payload: { format: "text", delimiter: ",", prefix: "$", fields: [] },
+        replies: [],
       };
       act(() =>
         result.current.form.insert(ICD.formPath.messages, status, ic.messages[0].key),

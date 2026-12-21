@@ -330,7 +330,10 @@ func (s *Service[R, W, PR, PW]) detachRead(
 		return false, err
 	}
 	requests, err := detachRequests(ctx, snap, s.writes, entries)
-	return read || requests, err
+	if err != nil {
+		return false, err
+	}
+	return read || requests, nil
 }
 
 // checkRead checks cfg against its ICDs and channels, and then against CheckRead.
@@ -359,9 +362,10 @@ func (s *Service[R, W, PR, PW]) checkRead(
 	return s.readCheck(ctx, snap, cfg, keep)
 }
 
-// checkReadStart checks cfg as checkRead does, then that the task can tell apart the
-// messages that it reads and that each message of an entry binds a field, which the
-// task needs to start, and then checks cfg against CheckReadStart.
+// checkReadStart checks cfg as checkRead does, that each message of an entry binds a
+// field, which the task needs to start, then against CheckReadStart, and then that the
+// task can tell apart the messages that it reads. CheckReadStart goes first, so that a
+// make that refuses a message with no rule, as CAN does, gives its own error.
 func (s *Service[R, W, PR, PW]) checkReadStart(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -370,14 +374,15 @@ func (s *Service[R, W, PR, PW]) checkReadStart(
 	if err := s.checkRead(ctx, snap, cfg, nil); err != nil {
 		return err
 	}
-	if err := s.checkRoutes(ctx, snap, cfg); err != nil {
+	if err := s.reads.CheckBound(ctx, snap, s.readsOf(cfg)); err != nil {
 		return err
 	}
-	if err := s.reads.CheckBound(ctx, snap, s.readsOf(cfg)); err != nil ||
-		s.readStart == nil {
-		return err
+	if s.readStart != nil {
+		if err := s.readStart(ctx, snap, cfg); err != nil {
+			return err
+		}
 	}
-	return s.readStart(ctx, snap, cfg)
+	return s.checkRoutes(ctx, snap, cfg)
 }
 
 // hashRead writes to h the connection of the device of cfg, the payload of each ICD

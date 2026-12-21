@@ -339,17 +339,19 @@ export const Requests = ({
               else ctx.set(path.requests[key].message, write);
             }}
             rate={
-              <PForm.NumericField
-                path={path.requests[key].rate}
-                label="Rate"
-                showLabel={false}
-                showHelpText={false}
-                inputProps={{
-                  endContent: "Hz",
-                  "aria-label": `${label} rate`,
-                  className: CSS.BE("request", "rate"),
-                }}
-              />
+              <div className={CSS.BE("request", "rate")}>
+                <PForm.NumericField
+                  path={path.requests[key].rate}
+                  label="Rate"
+                  showLabel={false}
+                  showHelpText={false}
+                  inputProps={{
+                    endContent: "Hz",
+                    "aria-label": `${label} rate`,
+                    className: CSS.BE("request", "rate-input"),
+                  }}
+                />
+              </div>
             }
           />
         );

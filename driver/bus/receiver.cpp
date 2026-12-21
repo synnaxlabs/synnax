@@ -60,6 +60,19 @@ common::Warning line_errors(const transport::Chunk &chunk) {
     };
 }
 
+/// @returns the warning about a reply to the request named name, which arrived after
+/// its reply time and which no rule claims, so the task dropped it.
+common::Warning late_reply(const std::string &name) {
+    return {
+        .message = "Dropped late reply",
+        .description = "A reply to message " + name +
+                       " arrived after its reply time. It has no identifier, prefix, "
+                       "or match rule, so it could be the reply to the next request. "
+                       "Raise the reply time of message " +
+                       name + ".",
+    };
+}
+
 /// @returns the warning about the messages that a transport dropped.
 common::Warning dropped_messages() {
     return {
@@ -230,7 +243,8 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
             Request req{.replies = std::vector<bool>(positions, false)};
             const auto *msg = message_of(ic, rq.message.message);
             std::vector<const Read *> unclaimed_replies;
-            if (msg != nullptr)
+            if (msg != nullptr) {
+                req.name = name_of(ic, *msg);
                 for (const auto &key: msg->replies) {
                     const auto rd = std::ranges::find_if(reads, [&](const Read &rd) {
                         return rd.icd == ic.key && rd.message == key;
@@ -241,6 +255,7 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
                         !std::ranges::contains(unclaimed_replies, &*rd))
                         unclaimed_replies.push_back(&*rd);
                 }
+            }
             if (unclaimed_replies.size() > 1 && formats.size() == 1)
                 return {
                     Receiver{},
@@ -336,10 +351,12 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
 void Receiver::parse(
     const std::span<const std::uint8_t> payload,
     x::telem::Frame &fr,
-    common::Warning &warning
+    common::Warning &warning,
+    const bool early
 ) {
     this->stamp = std::max(this->received, this->stamp + x::telem::NANOSECOND);
-    const auto waiting = this->poller.waiting();
+    std::optional<std::size_t> waiting;
+    if (!early) waiting = this->poller.waiting();
     std::optional<std::size_t> reply;
     if (waiting.has_value()) reply = this->requests[*waiting].unclaimed;
     auto [message, err] = this->reader
@@ -347,6 +364,9 @@ void Receiver::parse(
     if (message.has_value() && waiting.has_value() &&
         this->requests[*waiting].replies[*message])
         this->poller.replied();
+    if (early && !message.has_value() && !err && this->late.has_value() &&
+        this->requests[*this->late].unclaimed.has_value() && warning.empty())
+        warning = late_reply(this->requests[*this->late].name);
     if (!err && !this->reader.failures().empty())
         err = this->reader.failures().front().error;
     if (err && warning.empty())
@@ -361,6 +381,9 @@ void Receiver::parse(
 std::size_t
 Receiver::drain(std::size_t n, x::telem::Frame &fr, common::Warning &warning) {
     while (n < BATCH) {
+        // Frames read the bytes of the framer in order, so the next frame starts in
+        // the bytes that arrived before the last request while some of them are left.
+        const bool early = this->arrived - this->framer->pending() < this->before;
         const auto [frame, err] = this->framer->next();
         if (err) {
             if (warning.empty()) warning = dropped(err);
@@ -368,7 +391,7 @@ Receiver::drain(std::size_t n, x::telem::Frame &fr, common::Warning &warning) {
         }
         if (!frame.has_value()) break;
         n++;
-        this->parse(*frame, fr, warning);
+        this->parse(*frame, fr, warning, early);
     }
     return n;
 }
@@ -425,6 +448,8 @@ Receiver::send(transport::Transport &t) {
         if (err) return {READ_TIMEOUT, err};
         if (auto write_err = t.write(bytes, out.kind, transport::WRITE_TIMEOUT))
             return {READ_TIMEOUT, write_err};
+        this->late = this->poller.waiting();
+        this->before = this->arrived;
         this->poller.sent(*due, now);
     }
     return {std::min(READ_TIMEOUT, this->poller.wait(now)), x::errors::NIL};
@@ -475,6 +500,7 @@ common::ReadResult Receiver::read(transport::Transport &t, x::telem::Frame &fr) 
     if (!chunk.data.empty()) {
         this->quiet = x::telem::TimeSpan::ZERO();
         this->framer->write(chunk.data);
+        this->arrived += chunk.data.size();
         this->received = chunk.time;
     } else if (!this->datagram) {
         this->quiet += timeout;

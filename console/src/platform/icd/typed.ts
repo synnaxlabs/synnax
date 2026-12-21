@@ -119,6 +119,25 @@ const parseCAN = (text: string): Parsed<icd.Payload> => {
   };
 };
 
+const UNSAFE_INTEGER_ERROR =
+  "Integers must be from -9007199254740991 to 9007199254740991. Set a larger one " +
+  "in the ICD editor";
+
+/** A string, or a number, in the text of a JSON document. */
+const TOKEN = /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+
+/**
+ * @returns whether the text of a JSON document holds an integer that a number cannot
+ * hold, which JSON.parse rounds to another integer.
+ */
+const holdsUnsafeInteger = (text: string): boolean =>
+  Array.from(text.matchAll(TOKEN), ([token]) => token).some(
+    (token) =>
+      !token.startsWith('"') &&
+      !/[.eE]/.test(token) &&
+      !Number.isSafeInteger(Number(token)),
+  );
+
 /** The kinds of a JSON field whose default the text of a document can hold. */
 const TYPED_KINDS = new Set<string>([
   "string",
@@ -260,6 +279,7 @@ export const parseTyped = (
   const document = parseDocument(text);
   if (typeof document !== "object" || document == null || Array.isArray(document))
     return error;
+  if (holdsUnsafeInteger(text)) return { error: UNSAFE_INTEGER_ERROR };
   const found = leaves(document, "");
   if (found.length === 0 || found[0].pointer === "") return error;
   const names = fieldNames(found.map(({ pointer }) => pointer));
