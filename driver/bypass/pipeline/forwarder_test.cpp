@@ -2617,10 +2617,12 @@ protected:
     static void
     spill(Forwarder &forwarder, const GatedFactory &server, const int count) {
         ASSERT_NIL(forwarder.write(frame(0)));
-        ASSERT_TRUE(awaited(
-            [&] { return same(server.started.load(), 1); },
-            "server.started.load() == 1"
-        ));
+        ASSERT_TRUE(
+            pipeline::awaited(
+                [&] { return same(server.started.load(), 1); },
+                "server.started.load() == 1"
+            )
+        );
         for (int i = 1; i < count; i++)
             ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
     }
