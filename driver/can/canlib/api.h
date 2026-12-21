@@ -261,8 +261,8 @@ struct API {
     std::function<Status(Handle, Statistics *, std::size_t)> get_statistics;
     /// @brief canGetErrorText
     std::function<Status(Status, char *, std::uint32_t)> error_text;
-    /// @brief kvSetNotifyCallback. A null Notify stops the calls, after the call that
-    /// runs ends.
+    /// @brief kvSetNotifyCallback. A null Notify stops the calls, but CANlib on Windows
+    /// does not say that it waits for a call that runs.
     std::function<Status(Handle, Notify, void *, std::uint32_t)> set_notify;
 };
 

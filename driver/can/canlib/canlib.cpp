@@ -143,6 +143,63 @@ Status control(
 ) {
     return api.control(handle, code, &value, sizeof(value));
 }
+
+/// @brief Watches keeps the worst state of the controller that CANlib reports to each
+/// watched handle between two takes. CANlib calls back on a thread of its own, and on
+/// Windows it does not say that it waits for a call that runs when the callback stops.
+/// So the context of each call is the Watches, which lives as long as the library, and
+/// a call for a handle that is no longer watched does nothing.
+class Watches {
+    const API &api;
+    std::mutex mu;
+    std::map<Handle, ErrorState> seen;
+
+    static void changed(const Handle handle, void *context, std::uint32_t) {
+        static_cast<Watches *>(context)->hear(handle);
+    }
+
+    /// @brief keeps the state of the controller of handle while it is watched. Holds
+    /// mu through the read, so that stop returns only after it.
+    void hear(const Handle handle) {
+        const std::lock_guard lock(this->mu);
+        const auto it = this->seen.find(handle);
+        if (it == this->seen.end()) return;
+        std::uint32_t flags = 0;
+        if (this->api.read_status(handle, &flags) < 0) return;
+        it->second = std::max(it->second, state_of(flags));
+    }
+
+public:
+    explicit Watches(const API &api): api(api) {}
+
+    /// @brief makes CANlib call back at each change of the state of the controller of
+    /// handle.
+    /// @returns the Status of CANlib.
+    Status start(const Handle handle) {
+        {
+            const std::lock_guard lock(this->mu);
+            this->seen[handle] = ErrorState::ACTIVE;
+        }
+        return this->api.set_notify(handle, &Watches::changed, this, NOTIFY_STATUS);
+    }
+
+    /// @brief stops the calls for handle and forgets its state. A later call does not
+    /// use handle, so the caller can close it.
+    void stop(const Handle handle) {
+        // Not under mu, which a call that runs holds: CANlib on Linux waits for it.
+        this->api.set_notify(handle, nullptr, nullptr, 0);
+        const std::lock_guard lock(this->mu);
+        this->seen.erase(handle);
+    }
+
+    /// @returns the worst state that handle heard since the last take.
+    ErrorState take(const Handle handle) {
+        const std::lock_guard lock(this->mu);
+        const auto it = this->seen.find(handle);
+        if (it == this->seen.end()) return ErrorState::ACTIVE;
+        return std::exchange(it->second, ErrorState::ACTIVE);
+    }
+};
 }
 
 /// @brief Host finds the channels of the Kvaser adapters on the host.
@@ -182,8 +239,10 @@ public:
     /// @brief mu keeps the channel numbers while a caller uses them, because each
     /// enumeration can change them.
     std::mutex mu;
+    /// @brief watches keeps the states that CANlib reports to the ports.
+    Watches watches;
 
-    explicit Host(std::shared_ptr<API> api): api(std::move(api)) {}
+    explicit Host(std::shared_ptr<API> api): api(std::move(api)), watches(*this->api) {}
 
     /// @returns the text of CANlib for status.
     [[nodiscard]] std::string text(const Status status) const {
@@ -253,9 +312,6 @@ class ChannelPort final : public can::Port {
     /// @brief watch is the handle that the callback of CANlib reads, on a thread of
     /// CANlib. Other calls use it only while the callback is off.
     Handle watch = CLOSED;
-    std::mutex seen_mu;
-    /// @brief seen is the worst state that watch read since the last read of the port.
-    ErrorState seen = ErrorState::ACTIVE;
 
     std::vector<Filter> filters;
     /// @brief time is the time of the last frame on the clock of the adapter, in
@@ -467,35 +523,18 @@ class ChannelPort final : public can::Port {
         return x::errors::NIL;
     }
 
-    /// @brief keeps the state of the controller when CANlib calls back handle after a
-    /// change of the state.
-    static void changed(const Handle handle, void *context, std::uint32_t) {
-        auto *port = static_cast<ChannelPort *>(context);
-        std::uint32_t flags = 0;
-        if (port->api.read_status(handle, &flags) < 0) return;
-        const std::lock_guard lock(port->seen_mu);
-        port->seen = std::max(port->seen, state_of(flags));
-    }
-
-    /// @brief makes CANlib call changed at each change of the state of the controller.
+    /// @brief makes the port hear each change of the state of the controller.
     [[nodiscard]] x::errors::Error listen() {
-        const auto status = this->api.set_notify(
-            this->watch,
-            &ChannelPort::changed,
-            this,
-            NOTIFY_STATUS
-        );
+        const auto status = this->host->watches.start(this->watch);
         if (status < 0 && !unsupported(status))
             return this->failed("watch its state", status);
         return x::errors::NIL;
     }
 
-    /// @brief stops the calls of changed, after the one that runs ends, and forgets
-    /// the states that it kept.
+    /// @brief stops the port from hearing the state of the controller, and forgets the
+    /// states that it heard.
     void unlisten() {
-        if (this->watch >= 0) this->api.set_notify(this->watch, nullptr, nullptr, 0);
-        const std::lock_guard lock(this->seen_mu);
-        this->seen = ErrorState::ACTIVE;
+        if (this->watch >= 0) this->host->watches.stop(this->watch);
     }
 
     /// @brief takes each handle off the bus, so that the controller stays off it until
@@ -534,13 +573,10 @@ class ChannelPort final : public can::Port {
         std::uint32_t flags = 0;
         if (const auto status = this->api.read_status(this->rx, &flags); status < 0)
             return this->failed("read its state", status);
-        {
-            const std::lock_guard lock(this->seen_mu);
-            this->health.state = std::max(
-                state_of(flags),
-                std::exchange(this->seen, ErrorState::ACTIVE)
-            );
-        }
+        this->health.state = std::max(
+            state_of(flags),
+            this->host->watches.take(this->watch)
+        );
         if (this->health.state == ErrorState::BUS_OFF) return this->park();
         if ((this->capabilities & CAP_ERROR_COUNTERS) != 0) {
             std::uint32_t sent = 0;

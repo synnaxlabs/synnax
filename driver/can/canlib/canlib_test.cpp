@@ -757,6 +757,19 @@ TEST_F(CanlibTest, HearsStateAfterRestart) {
     EXPECT_EQ(read(*port).health.state, ErrorState::BUS_OFF);
 }
 
+/// @brief it should not use a closed port or its handles when CANlib calls back after
+/// the port stopped its callback, which CANlib on Windows does not rule out.
+TEST_F(CanlibTest, IgnoresCallAfterClose) {
+    auto port = this->open();
+    const auto calls = this->fake.late_change(this->leaf, CHIP_BUS_OFF);
+    ASSERT_EQ(calls.size(), 1U);
+    port.reset();
+    const auto before = this->fake.calls_on_closed();
+    for (const auto &call: calls)
+        call();
+    EXPECT_EQ(this->fake.calls_on_closed(), before);
+}
+
 /// @brief it should say that another program on the bus prevents a restart, and restart
 /// the controller once that program leaves.
 TEST_F(OtherProgramTest, PreventsRestart) {
