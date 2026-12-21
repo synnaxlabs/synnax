@@ -301,37 +301,54 @@ func (e *engine) makeKeyDir(key ChannelKey) error {
 // holds a live sample, it reports whether a segment or a part names key as its clock.
 // It returns the error of a part that it cannot read.
 func (e *engine) storesOwnStamps(key ChannelKey) (bool, error) {
-	ch := e.state.Channel(key)
-	if clock, ok := ch.NewestClock(); ok {
-		return clock == key, nil
-	}
-	if ch == nil {
-		return false, nil
-	}
-	if slices.Contains(ch.Clocks(), key) {
-		return true, nil
-	}
-	if ch.Oldest == 0 {
-		return false, nil
+	_, own, err := e.stamps(key)
+	return own, err
+}
+
+// stamps reports, from one view of the state, whether the state holds a segment or a
+// live part record of key, and whether key stores its own stamps as storesOwnStamps
+// reports. Run can take the segments of key between two views, so no answer joins
+// facts of two views. It returns the error of a part that it cannot read.
+func (e *engine) stamps(key ChannelKey) (known, own bool, err error) {
+	if known, own, ok := stampsOf(e.state.Channel(key), key); ok {
+		return known, own, nil
 	}
 	count := e.register()
 	defer e.unregister(count)
 	loaded := e.loadChannel(key)
-	if loaded == nil || loaded.Oldest == 0 {
-		return false, nil
+	if known, own, ok := stampsOf(loaded, key); ok {
+		return known, own, nil
 	}
 	r, found, err := e.ckpt.Cache().Newest(loaded)
 	if err != nil {
-		return false, err
+		return true, false, err
 	}
 	if found {
-		return r.Segment.Clock == key, nil
+		return true, r.Segment.Clock == key, nil
 	}
 	clocks, err := e.ckpt.Cache().Clocks(loaded)
 	if err != nil {
-		return false, err
+		return true, false, err
 	}
-	return slices.Contains(clocks, key), nil
+	return true, slices.Contains(clocks, key), nil
+}
+
+// stampsOf reports what stamps reports from the segments of ch, the state of key, and
+// ok false when only the parts of ch can tell whether key stores its own stamps.
+func stampsOf(ch *state.Channel, key ChannelKey) (known, own, ok bool) {
+	if clock, found := ch.NewestClock(); found {
+		return true, clock == key, true
+	}
+	if ch == nil {
+		return false, false, true
+	}
+	if slices.Contains(ch.Clocks(), key) {
+		return true, true, true
+	}
+	if ch.Oldest == 0 {
+		return ch.Len() > 0, false, true
+	}
+	return true, false, false
 }
 
 // isClock reports whether key stores its own stamps. A part that it cannot read goes
