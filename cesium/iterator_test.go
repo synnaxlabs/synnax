@@ -1971,6 +1971,11 @@ var _ = Describe("Iterator Behavior", func() {
 						key,
 						10*telem.SecondTS,
 						telem.NewSeriesSecondsTSV(10, 11, 12),
+						testutil.Channel{
+							Key:      key,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
 					)).To(Succeed())
 					i := MustSucceed(countedDB.OpenIterator(cesium.IteratorConfig{
 						Bounds:   telem.TimeRangeMax,

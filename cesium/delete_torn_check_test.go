@@ -62,6 +62,7 @@ var _ = Describe("Check: a removal that fails after its Drop", func() {
 			errDir = errors.New("the removal of the directory failed")
 			failed = make(chan error, 8)
 			db     *cesium.DB
+			stop   func()
 			ch     = testutil.Channel{
 				Key:      key,
 				IsIndex:  true,
@@ -97,6 +98,7 @@ var _ = Describe("Check: a removal that fails after its Drop", func() {
 		}
 		reopen := func() {
 			GinkgoHelper()
+			stop()
 			Expect(db.Close(ctx)).To(Succeed())
 			db = MustSucceed(
 				cesium.Open(
@@ -107,6 +109,7 @@ var _ = Describe("Check: a removal that fails after its Drop", func() {
 					cesium.WithLogFileSize(minLogFileSize),
 				),
 			)
+			stop = StartRun(db.Run)
 		}
 		DeferCleanup(func(ctx SpecContext) {
 			if db != nil {
@@ -126,7 +129,7 @@ var _ = Describe("Check: a removal that fails after its Drop", func() {
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithErrorHandler(func(err error) { failed <- err }),
 		))
-		stop := StartRun(db.Run)
+		stop = StartRun(db.Run)
 		Expect(write(1)).To(Succeed())
 		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 		Eventually(failed).Should(Receive(MatchError(errDir)))
@@ -142,16 +145,15 @@ var _ = Describe("Check: a removal that fails after its Drop", func() {
 		}
 		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: key}}))
 		Expect(write(2)).To(MatchError(cesium.ErrChannelNotFound))
-		stop()
 		reopen()
 		Expect(mem.Exists(dir)).To(BeFalse())
 		Expect(ofKey()).To(BeEmpty())
 		Expect(write(3)).To(Succeed())
 		Expect(stamps()).To(Equal([]telem.TimeStamp{3 * telem.SecondTS}))
-		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: key}}))
+		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: key, Size: 8}}))
 		reopen()
 		Expect(stamps()).To(Equal([]telem.TimeStamp{3 * telem.SecondTS}))
-		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: key}}))
+		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: key, Size: 8}}))
 	})
 })
 
@@ -190,8 +192,9 @@ func (f rootSyncRefuseFS) SyncDir(name string) error {
 }
 
 var _ = Describe("Check: a late removal of a directory whose root sync fails", func() {
-	It("Should leave the key out of Keys and free to create, and keep the channel "+
-		"that the create makes", func(ctx SpecContext) {
+	It("Should list the key as deleted in Keys until its directory goes, then leave "+
+		"it out of Keys and free to create, and keep the channel that the create "+
+		"makes", func(ctx SpecContext) {
 		var (
 			mem       = xfs.NewMem()
 			idx, data = GenerateChannelKey(), GenerateChannelKey()
@@ -201,8 +204,8 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
 				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
 			)
-			errs      = make(chan error, 8)
-			db        *cesium.DB
+			errs = make(chan error, 8)
+			db   *cesium.DB
 		)
 		DeferCleanup(func(ctx SpecContext) {
 			if db != nil {
@@ -244,17 +247,29 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 			}
 			return out
 		}
+		ofKey := func() []cesium.StoredKey {
+			GinkgoHelper()
+			var stored []cesium.StoredKey
+			for _, k := range MustSucceed(db.Keys()) {
+				if k.Key == data {
+					stored = append(stored, k)
+				}
+			}
+			return stored
+		}
 		write(10, 1, 2)
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{data},
 		}))
 		Expect(iter.SeekFirst(ctx)).To(BeTrue())
-		// The call holds the files of the key, so their removal comes after the key
-		// leaves Keys.
+		// The call holds the files of the key, so their removal comes after the
+		// Drop, and Keys lists the key once, as deleted, until then.
 		Expect(iter.NextChunks(ctx, cesium.AutoSpan, func(cesium.Frame) error {
 			Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
-			Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", data)))
+			Eventually(ofKey).Should(
+				Equal([]cesium.StoredKey{{Key: data, Deleted: true}}),
+			)
 			Expect(mem.Exists(dir)).To(BeTrue())
 			return nil
 		})).To(BeTrue())
@@ -270,17 +285,7 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 			ShouldNot(ContainElement(HaveField("Key", data)))
 		write(20, 3, 4)
 		Expect(values()).To(Equal([]int64{3, 4}))
-		ofKey := func() []cesium.StoredKey {
-			GinkgoHelper()
-			var stored []cesium.StoredKey
-			for _, k := range MustSucceed(db.Keys()) {
-				if k.Key == data {
-					stored = append(stored, k)
-				}
-			}
-			return stored
-		}
-		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: data}}))
+		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: data, Size: 16}}))
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
 		db = MustSucceed(
@@ -292,7 +297,8 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 				cesium.WithLogFileSize(minLogFileSize),
 			),
 		)
+		StartRun(db.Run)
 		Expect(values()).To(Equal([]int64{3, 4}))
-		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: data}}))
+		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: data, Size: 16}}))
 	})
 })

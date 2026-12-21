@@ -98,6 +98,11 @@ type Iterator struct {
 	// the open or at the last take. late is the configuration that take opens them
 	// with, bounds the bounds of the read, and timed the timed channels of the read.
 	pending []ChannelKey
+	// untaken is true from an open that left a key whose newest segment only a part
+	// holds to the first take, so the first Next or Prev takes it too. taken holds the
+	// errors of the parts of the last take.
+	untaken bool
+	taken   error
 	late    unary.IteratorConfig
 	bounds  telem.TimeRange
 	timed   set.Set[ChannelKey]
@@ -127,6 +132,9 @@ func (i *Iterator) move(ctx context.Context, span telem.TimeSpan, prev bool) boo
 	i.guard.check()
 	if i.err != nil {
 		return false
+	}
+	if i.untaken {
+		i.taken = i.take()
 	}
 	g, err := i.startCall()
 	if err != nil {
@@ -220,6 +228,9 @@ func (i *Iterator) chunks(
 	prev bool,
 	emit func(Frame) error,
 ) (bool, error) {
+	if i.untaken {
+		i.taken = i.take()
+	}
 	g, err := i.startCall()
 	if err != nil {
 		return false, err
@@ -288,7 +299,9 @@ func (i *Iterator) Valid() bool {
 }
 
 // Error returns the error of the last Next or Prev, or else the ErrChannelNotFound of a
-// deleted channel, or else the first error of a channel's iterator. On the pointer log,
+// deleted channel, or else the errors of the parts of channels that the last seek or
+// SetBounds could not read, or else the first error of a channel's iterator. On the
+// pointer log,
 // if shutdown refuses a seek, Next or Prev, the call returns false and Error and Close
 // report ErrDBClosed. NextChunks and PrevChunks return that error directly. After
 // Close, Error returns ErrIteratorClosed.
@@ -301,6 +314,9 @@ func (i *Iterator) Error() error {
 	}
 	if i.gone != nil {
 		return i.gone
+	}
+	if i.taken != nil {
+		return i.taken
 	}
 	for _, u := range i.internal {
 		if err := u.Error(); err != nil {
@@ -321,9 +337,7 @@ func (i *Iterator) SetBounds(bounds telem.TimeRange) {
 	i.err = nil
 	i.frame = Frame{}
 	i.bounds = bounds
-	if err := i.take(); err != nil {
-		i.err = err
-	}
+	i.taken = i.take()
 	i.reset()
 	for _, u := range i.internal {
 		u.SetBounds(bounds)
@@ -347,6 +361,7 @@ func (i *Iterator) Close() error {
 	if err == nil {
 		err = i.gone
 	}
+	err = errors.Join(err, i.taken)
 	for _, u := range i.internal {
 		err = errors.Join(err, u.Close())
 	}
@@ -380,9 +395,7 @@ func (i *Iterator) park() {
 // any of them, or false once the iterator is closed. It empties the frame, clears the
 // error of the last Next or Prev, and logs the error of each channel whose seek failed.
 func (i *Iterator) seek(f func(*unary.Iterator) bool) (ok bool) {
-	if i.err = i.take(); i.err != nil {
-		return false
-	}
+	i.taken = i.take()
 	g, err := i.startCall()
 	i.err = err
 	if err != nil {
