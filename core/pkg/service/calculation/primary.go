@@ -323,30 +323,32 @@ func (s *Service) Clocks(
 		case unclocked.Contains(ch.Key()):
 			clocks[ch.Key()] = 0
 		default:
-			if clocks[ch.Key()], err = s.primaryClock(ctx, snap, c); err != nil {
+			source, err := s.primarySource(ctx, snap, c)
+			if err != nil {
 				return nil, err
 			}
+			clocks[ch.Key()] = source.Index()
 		}
 	}
 	return clocks, nil
 }
 
-// primaryClock returns the index of the channel at the end of the chain of primary
-// inputs of c, the first channel of the chain that no calculation writes, as snap sees
-// it. It returns zero when the chain ends at no channel, at a virtual channel, or comes
-// back to a calculation it passed.
-func (s *Service) primaryClock(
+// primarySource returns the channel at the end of the chain of primary inputs of c, the
+// first channel of the chain that no calculation writes, as snap sees it. It returns
+// the zero channel, which has no index, when the chain ends at no channel or comes back
+// to a calculation it passed.
+func (s *Service) primarySource(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	c Calculation,
-) (channel.Key, error) {
+) (channel.Channel, error) {
 	passed := set.New(c.Output)
 	for c.Primary != nil && !passed.Contains(*c.Primary) {
 		p := *c.Primary
 		passed.Add(p)
 		calcs, err := s.Outputs(ctx, snap, p)
 		if err != nil {
-			return 0, err
+			return channel.Channel{}, err
 		}
 		if next, ok := calcs[p]; ok {
 			c = next
@@ -358,14 +360,11 @@ func (s *Service) primaryClock(
 			SkipMissingKeys().
 			Entries(&chs).
 			Exec(ctx, snap); err != nil || len(chs) == 0 {
-			return 0, err
+			return channel.Channel{}, err
 		}
-		if chs[0].Virtual {
-			return 0, nil
-		}
-		return chs[0].Index(), nil
+		return chs[0], nil
 	}
-	return 0, nil
+	return channel.Channel{}, nil
 }
 
 // clocked returns true when ch has a clock that can time a calculation: the clock that
