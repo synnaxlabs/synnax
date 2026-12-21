@@ -394,7 +394,7 @@ NodeConfig union on variant {
             @doc value "is the rendered size preset of the button."
         }
         on_click_delay  telem.TimeSpan = 0s {
-            @doc value "is the debounce delay applied to clicks."
+            @doc value "is how long a press lasts before its click runs."
             @ts type   telem.NumericTimeSpan
         }
         command_channel channel.Key = 0 {
@@ -503,7 +503,7 @@ NodeConfig union on variant {
             """
         }
         on_click_delay  telem.TimeSpan = 0s {
-            @doc value "is the debounce delay applied to clicks."
+            @doc value "is how long a press lasts before its click runs."
             @ts type   telem.NumericTimeSpan
         }
         control         ControlStateConfig = {} {
@@ -622,7 +622,7 @@ NodeConfig union on variant {
             @doc value "indicates whether the select rejects interaction."
         }
         on_click_delay  telem.TimeSpan = 0s {
-            @doc value "is the debounce delay applied to clicks."
+            @doc value "is how long a press lasts before its click runs."
             @ts type   telem.NumericTimeSpan
         }
         control         ControlStateConfig = {} {
@@ -693,7 +693,7 @@ NodeConfig union on variant {
             """
         }
         on_click_delay  telem.TimeSpan = 0s {
-            @doc value "is the debounce delay applied to clicks."
+            @doc value "is how long a press lasts before its click runs."
             @ts type   telem.NumericTimeSpan
         }
         control         ControlStateConfig = {} {
@@ -926,7 +926,7 @@ NodeConfig union on variant {
             @doc value "is true when the node draws no motion."
         }
         on_click_delay    telem.TimeSpan = 0s {
-            @doc value "is the debounce delay applied to clicks."
+            @doc value "is how long a press lasts before its click runs."
             @ts type   telem.NumericTimeSpan
         }
         states            StateBinding[] = [] {

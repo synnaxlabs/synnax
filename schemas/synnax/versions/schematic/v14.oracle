@@ -509,7 +509,7 @@ NodeConfig union on variant extends v13.NodeConfig {
             @doc value "is true when the node draws no motion."
         }
         on_click_delay    telem.TimeSpan = 0s {
-            @doc value    "is the debounce delay applied to clicks."
+            @doc value    "is how long a press lasts before its click runs."
             @validate max 2147483647ms
             @validate min 0s
         }

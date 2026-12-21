@@ -1260,7 +1260,7 @@ type ButtonNodeConfig struct {
 	LabeledConfig
 	// Size is the rendered size preset of the button.
 	Size ComponentSize `json:"size" msgpack:"size"`
-	// OnClickDelay is the debounce delay applied to clicks.
+	// OnClickDelay is how long a press lasts before its click runs.
 	OnClickDelay telem.TimeSpan `json:"on_click_delay" msgpack:"on_click_delay"`
 	// CommandChannel is the channel button presses are written to, or 0 when the symbol
 	// writes to none.
@@ -1405,7 +1405,7 @@ type InputNodeConfig struct {
 	Disabled bool `json:"disabled" msgpack:"disabled"`
 	// InlineSize is the width of the field in pixels, not counting the Set button.
 	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
-	// OnClickDelay is the debounce delay applied to clicks.
+	// OnClickDelay is how long a press lasts before its click runs.
 	OnClickDelay telem.TimeSpan `json:"on_click_delay" msgpack:"on_click_delay"`
 	// Control is the control state display configuration.
 	Control ControlStateConfig `json:"control" msgpack:"control"`
@@ -1574,7 +1574,7 @@ type SelectNodeConfig struct {
 	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
 	// Disabled indicates whether the select rejects interaction.
 	Disabled bool `json:"disabled" msgpack:"disabled"`
-	// OnClickDelay is the debounce delay applied to clicks.
+	// OnClickDelay is how long a press lasts before its click runs.
 	OnClickDelay telem.TimeSpan `json:"on_click_delay" msgpack:"on_click_delay"`
 	// Control is the control state display configuration.
 	Control ControlStateConfig `json:"control" msgpack:"control"`
@@ -1662,7 +1662,7 @@ type SetpointNodeConfig struct {
 	Disabled bool `json:"disabled" msgpack:"disabled"`
 	// InlineSize is the width of the field in pixels, not counting the Set button.
 	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
-	// OnClickDelay is the debounce delay applied to clicks.
+	// OnClickDelay is how long a press lasts before its click runs.
 	OnClickDelay telem.TimeSpan `json:"on_click_delay" msgpack:"on_click_delay"`
 	// Control is the control state display configuration.
 	Control ControlStateConfig `json:"control" msgpack:"control"`
@@ -2029,7 +2029,7 @@ type SymbolNodeConfig struct {
 	Disabled bool `json:"disabled" msgpack:"disabled"`
 	// MotionDisabled is true when the node draws no motion.
 	MotionDisabled bool `json:"motion_disabled" msgpack:"motion_disabled"`
-	// OnClickDelay is the debounce delay applied to clicks.
+	// OnClickDelay is how long a press lasts before its click runs.
 	OnClickDelay telem.TimeSpan `json:"on_click_delay" msgpack:"on_click_delay"`
 	// States are how the node reads the states of its symbol.
 	States []StateBinding `json:"states" msgpack:"states"`
