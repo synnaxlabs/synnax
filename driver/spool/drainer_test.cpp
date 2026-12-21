@@ -397,7 +397,10 @@ TEST_F(DrainerTest, SendsTheFramesAfterARefusedFrameThroughOneWriter) {
     const auto drainer = this->drainer();
     ASSERT_TRUE(this->drained(drainer.get()));
     ASSERT_EQ(drainer->lost().frames, 1);
-    const x::telem::TimeRange bounds{start, start + x::telem::SECOND};
+    const x::telem::TimeRange bounds{
+        start - x::telem::SECOND,
+        start + x::telem::SECOND
+    };
     // The two samples around start, and every frame but the first.
     ASSERT_EQ(this->stored(this->data, bounds).size(), times.size() + 1);
     ASSERT_LE(syncs->load(), 5);
