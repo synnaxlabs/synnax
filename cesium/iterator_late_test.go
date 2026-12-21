@@ -96,7 +96,7 @@ var _ = Describe("Late keys of a read", func() {
 		GinkgoHelper()
 		var values []int64
 		for _, s := range iter.Value().Get(key).Series {
-			values = append(values, telem.UnmarshalSeries[int64](s)...)
+			values = append(values, s.Unmarshal[int64]()...)
 		}
 		return values
 	}
@@ -170,4 +170,57 @@ var _ = Describe("Late keys of a read", func() {
 			Expect(valuesOf(iter, late)).To(Equal([]int64{30, 31}))
 		},
 	)
+
+	It("Should read each late key in a read on more clocks than its open scans", func(
+		ctx SpecContext,
+	) {
+		clocks := make([]cesium.ChannelKey, 10)
+		for i := range clocks {
+			clocks[i] = GenerateChannelKey()
+			write(ctx, 10, clocks[i])
+		}
+		first, second := GenerateChannelKey(), GenerateChannelKey()
+		iter := read(
+			append([]cesium.ChannelKey{data, idx, first, second}, clocks...)...)
+		write(ctx, 20, clocks[9], data)
+		write(ctx, 20, idx, first)
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		write(ctx, 30, idx, second)
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
+		Expect(valuesOf(iter, data)).To(Equal([]int64{20, 21}))
+		Expect(valuesOf(iter, first)).To(Equal([]int64{20, 21}))
+		Expect(valuesOf(iter, second)).To(Equal([]int64{30, 31}))
+		Expect(iter.Value().Get(idx).Len()).To(BeEquivalentTo(4))
+		for _, clock := range clocks[:9] {
+			Expect(iter.Value().Get(clock).Len()).To(BeEquivalentTo(2))
+		}
+	})
+
+	It("Should read a key of a part that the first seek could not read from the next "+
+		"seek, with no write between them", func(ctx SpecContext) {
+		r := createPartRoot(ctx)
+		held := cesium.ChannelKey(4)
+		Expect(write(ctx, r.db, 20*telem.SecondTS, telem.MultiFrame(
+			[]cesium.ChannelKey{1, held},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(20, 21),
+				telem.NewSeriesV[int64](20, 21),
+			},
+		), withIndex(1, held, telem.Int64T)...)).To(Succeed())
+		// The reopen drops the Reads of channel 2, whose samples only the part holds.
+		r.reopen(ctx)
+		iter := DeferClose(MustSucceed(r.db.OpenIterator(cesium.IteratorConfig{
+			Channels: []cesium.ChannelKey{held, 2},
+			Bounds:   telem.TimeRangeMax,
+		})))
+		r.failReads(partFile, 1)
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(iter.Error()).To(MatchError(errPartRead))
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(iter.Error()).To(Succeed())
+		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
+		Expect(valuesOf(iter, held)).To(Equal([]int64{20, 21}))
+		Expect(valuesOf(iter, 2)).To(Equal([]int64{10, 11, 12}))
+	})
 })
