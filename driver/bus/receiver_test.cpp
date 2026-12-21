@@ -855,6 +855,7 @@ synnax::icd::JSONPayload one_field(Field f) {
 /// @returns the text of each write of t, with no newline delimiter.
 std::vector<std::string> documents_of(const Memory &t) {
     std::vector<std::string> out;
+    out.reserve(t.writes.size());
     for (const auto &w: t.writes)
         out.emplace_back(w.begin(), w.end() - 1);
     return out;
@@ -906,7 +907,7 @@ TEST(Receiver, SendsNewUUIDAtEachRequest) {
     const std::string open = R"({"v":")";
     for (const auto &doc: sent) {
         ASSERT_EQ(doc.substr(0, open.size()), open);
-        ASSERT_NIL(x::uuid::UUID::parse(doc.substr(open.size(), 36)).second);
+        ASSERT_NIL_P(x::uuid::UUID::parse(doc.substr(open.size(), 36)));
     }
     ASSERT_NE(sent[0], sent[1]);
 }
