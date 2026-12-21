@@ -70,7 +70,7 @@ const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
 
 const grantKeyZ = z.uuid();
-/** GrantKey is the key of a grant that lets a subject read secrets once. */
+/** GrantKey is the key of a grant that lets a subject run one command once. */
 export type GrantKey = z.infer<typeof grantKeyZ>;
 const grantCreateReqZ = z.object({
   subject: resource.idZ,
