@@ -90,6 +90,13 @@ func (r *recorder) positions(index channel.Key) []telem.TimeStamp {
 	return positions
 }
 
+// count returns how many checkpoints the engine reported.
+func (r *recorder) count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.checkpoints)
+}
+
 func (r *recorder) samples() uint64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -1749,6 +1756,107 @@ var _ = Describe("Engine", func() {
 					Expect(stop()).To(Succeed())
 					Expect(server.Invalid()).To(BeEmpty())
 				})
+
+			DescribeTable(
+				"Should send samples stored behind the last sample sent, once "+
+					"each, within two checkpoints",
+				func(
+					ctx SpecContext,
+					mode framer.WriterMode,
+					liveOpen bool,
+				) {
+					idx := createIndex(ctx)
+					ch := createData(ctx, idx, telem.Float64T)
+					keys := channel.Keys{idx.Key(), ch.Key()}
+					e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
+						CheckpointInterval: 10 * telem.Millisecond,
+					})
+					stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
+					live()
+					sent := func() []fake.Point { return server.Points("stand", ch.Name) }
+					if liveOpen {
+						openWriter(ctx, keys, framer.WriterConfig{
+							Start:          at(100),
+							ControlSubject: testSubject,
+						})(
+							telem.NewSeries([]telem.TimeStamp{at(100)}),
+							telem.NewSeriesV(100.0),
+						)
+					} else {
+						write(
+							ctx,
+							idx,
+							[]telem.TimeStamp{at(100)},
+							map[channel.Key]telem.Series{
+								ch.Key(): telem.NewSeriesV(100.0),
+							},
+						)
+					}
+					Eventually(func() telem.TimeStamp {
+						return rec.last().Positions[idx.Key()]
+					}).Should(Equal(at(100) + 1))
+					Expect(sent()).To(Equal([]fake.Point{point(at(100), 100.0)}))
+
+					var (
+						stamps []telem.TimeStamp
+						values []float64
+						want   []fake.Point
+					)
+					for s := 50; s <= 60; s++ {
+						stamps = append(stamps, at(s))
+						values = append(values, float64(s))
+						want = append(want, point(at(s), float64(s)))
+					}
+					w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+						Keys:             keys,
+						Start:            at(50),
+						Mode:             mode,
+						ControlSubject:   testSubject,
+						EnableAutoCommit: new(false),
+					}))
+					Expect(MustSucceed(w.Write(frame.NewMulti(keys, []telem.Series{
+						telem.NewSeries(stamps),
+						telem.NewSeries(values),
+					})))).To(BeTrue())
+					_, authorized := MustSucceed2(w.Commit())
+					Expect(authorized).To(BeTrue())
+					committed := rec.count()
+					Expect(w.Close()).To(Succeed())
+
+					// Storage holds every value, so only Sift can miss one.
+					it := MustSucceed(framerSvc.OpenIterator(ctx, framer.IteratorConfig{
+						Keys:   channel.Keys{ch.Key()},
+						Bounds: telem.TimeRangeMax,
+					}))
+					var stored []float64
+					next := it.SeekFirst() && it.Next(framer.IteratorAutoSpan)
+					for next {
+						for _, s := range it.Value().Get(ch.Key()).Series {
+							stored = append(stored, s.Unmarshal[float64]()...)
+						}
+						next = it.Next(framer.IteratorAutoSpan)
+					}
+					Expect(it.Close()).To(Succeed())
+					Expect(stored).To(Equal(append(values, 100)))
+
+					// The checkpoint in progress at the commit can miss it.
+					Eventually(rec.count).Should(BeNumerically(">=", committed+2))
+					early := sent()
+					// Many checkpoints later, a value that Sift lacks is missing, not
+					// late.
+					Eventually(rec.count).WithTimeout(10 * time.Second).
+						Should(BeNumerically(">=", committed+50))
+					want = append(want, point(at(100), 100.0))
+					Expect(sent()).To(ConsistOf(want))
+					Expect(early).To(ConsistOf(want))
+					Expect(stop()).To(Succeed())
+					Expect(server.Invalid()).To(BeEmpty())
+				},
+				Entry("by a persist only writer behind an open live writer",
+					framer.WriterModePersistOnly, true),
+				Entry("by a writer that also streams them",
+					framer.WriterModePersistStream, false),
+			)
 
 			It("Should send the values of a channel written without its index",
 				func(ctx SpecContext) {
