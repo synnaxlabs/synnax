@@ -46,13 +46,17 @@ var _ = Describe("Backlog check", func() {
 		autoCommit bool,
 	) *framer.Writer {
 		GinkgoHelper()
-		return MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-			Keys:             channel.Keys{idx.Key(), ch.Key()},
-			Start:            at(s),
-			Mode:             mode,
-			ControlSubject:   testSubject,
-			EnableAutoCommit: new(autoCommit),
-		}))
+		// The context of a BeforeEach ends with it, and would close the live writer.
+		return MustSucceed(framerSvc.OpenWriter(
+			context.WithoutCancel(ctx),
+			framer.WriterConfig{
+				Keys:             channel.Keys{idx.Key(), ch.Key()},
+				Start:            at(s),
+				Mode:             mode,
+				ControlSubject:   testSubject,
+				EnableAutoCommit: new(autoCommit),
+			},
+		))
 	}
 
 	points := func(seconds ...int) []fake.Point {
