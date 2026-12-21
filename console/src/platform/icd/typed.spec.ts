@@ -141,6 +141,48 @@ describe("ICD.parseTyped", () => {
   });
 });
 
+describe("ICD.parseTyped with a CAN identifier", () => {
+  const can = (text: string): icd.Payload => {
+    const result = ICD.parseTyped("binary", text, "can");
+    if ("error" in result) throw new Error(result.error);
+    return result.value;
+  };
+
+  it("should make a payload with the CAN ID of the text and a field for each byte", () => {
+    expect(can("7df#02 01 0D")).toMatchObject({
+      format: "binary",
+      identifier: { type: "can", id: 0x7df, extended: false, fd: false },
+      fields: [{ default: "2" }, { default: "1" }, { default: "13" }],
+    });
+  });
+
+  it("should read 8 hex digits as an extended ID", () => {
+    expect(can("18DB33F1#02")).toMatchObject({
+      identifier: { id: 0x18db33f1, extended: true },
+    });
+  });
+
+  it.each<[string, boolean]>([
+    ["7DF##1 02", true],
+    ["7DF##0 02", false],
+  ])("should read %j as a CAN FD frame", (text, bitrateSwitched) => {
+    expect(can(text)).toMatchObject({ identifier: { fd: true, bitrateSwitched } });
+  });
+
+  it.each<[string, string]>([
+    ["02 01 0D", "A CAN frame must be an ID and bytes, such as 7DF#02 01 0D"],
+    ["7DF#", "A CAN frame must be an ID and bytes, such as 7DF#02 01 0D"],
+    ["7DF0#01", "A CAN ID must be 3 hex digits, or 8 for an extended ID"],
+    ["800#01", "An 11-bit CAN ID is at most 7FF"],
+    ["20000000#01", "A 29-bit CAN ID is at most 1FFFFFFF"],
+    ["7DF#00 00 00 00 00 00 00 00 00", "A classic CAN frame holds at most 8 bytes"],
+    [`7DF##0 ${"00 ".repeat(65)}`, "A CAN FD frame holds at most 64 bytes"],
+  ])("should refuse %j", (text, error) => {
+    const result = ICD.parseTyped("binary", text, "can");
+    expect(result).toEqual({ error });
+  });
+});
+
 describe("ICD.formatTyped", () => {
   it.each<[payload.Format, string]>([
     ["text", "READ?\\r\\n"],
@@ -150,6 +192,26 @@ describe("ICD.formatTyped", () => {
     ["json", '{"ids":[1,2],"none":null}'],
   ])("should give back the %s text that parseTyped reads", (format, text) => {
     expect(ICD.formatTyped(parsed(format, text))).toBe(text);
+  });
+
+  it.each(["7DF#02 01 0D", "18DB33F1#02 01 0D", "7DF##1 02 01 0D", "7DF##0 02"])(
+    "should give back the CAN frame %j that parseTyped reads",
+    (text) => {
+      const result = ICD.parseTyped("binary", text, "can");
+      if ("error" in result) throw new Error(result.error);
+      expect(ICD.formatTyped(result.value, "can")).toBe(text);
+    },
+  );
+
+  it("should give null on a CAN entry for a payload with no CAN ID, or with a mask", () => {
+    expect(ICD.formatTyped(parsed("binary", "01"), "can")).toBeNull();
+    const result = ICD.parseTyped("binary", "7DF#01", "can");
+    if ("error" in result || result.value.format !== "binary")
+      throw new Error("not binary");
+    const { identifier } = result.value;
+    if (identifier?.type !== "can") throw new Error("no CAN ID");
+    identifier.mask = 0x7f0;
+    expect(ICD.formatTyped(result.value, "can")).toBeNull();
   });
 
   it("should write the digits of an integer default that a number cannot hold", () => {
@@ -213,6 +275,15 @@ describe("ICD.mergeTyped", () => {
     expect(merged.fields[0].key).toBe(held.fields[0].key);
     expect(merged.fields[1].key).toBe(held.fields[1].key);
     expect(merged.fields.map(({ default: d }) => d)).toEqual(["5", "6", "7"]);
+  });
+
+  it("should take the CAN ID of the typed payload", () => {
+    const held = ICD.parseTyped("binary", "7DF#01", "can");
+    const typed = ICD.parseTyped("binary", "7E0#02", "can");
+    if ("error" in held || "error" in typed) throw new Error("refused");
+    expect(ICD.mergeTyped(held.value, typed.value)).toMatchObject({
+      identifier: { type: "can", id: 0x7e0 },
+    });
   });
 
   it("should keep the key and name of the JSON field at each pointer", () => {

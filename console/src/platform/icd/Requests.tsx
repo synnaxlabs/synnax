@@ -21,6 +21,7 @@ import { deep, type payload } from "@synnaxlabs/x";
 import type { ReactElement, RefObject } from "react";
 
 import { CSS } from "@/platform/css";
+import { useRequiredIdentifier } from "@/platform/icd/Details";
 import { type FormatForm, useFormats } from "@/platform/icd/Formats";
 import { FormattedInput } from "@/platform/icd/FormattedField";
 import { availableName } from "@/platform/icd/inferred";
@@ -34,19 +35,25 @@ import { Task } from "@/platform/task";
 
 const ENTRIES = deep.path<{ config: { entries: bus.ReadEntry[] } }>().config.entries;
 
-/** @returns whether an entry of entries uses the message of an ICD. */
-const used = (
+/**
+ * @returns how many reads, start requests, and requests of entries use the message of
+ * an ICD.
+ */
+const uses = (
   entries: bus.ReadEntry[],
   icdKey: icd.Key,
   message: icd.MessageKey,
-): boolean =>
-  entries.some(
-    (e) =>
-      e.icd === icdKey &&
-      (e.messages.some((r) => r.message === message) ||
-        e.startRequest?.message === message ||
-        e.requests.some((r) => r.message.message === message)),
-  );
+): number =>
+  entries
+    .filter((e) => e.icd === icdKey)
+    .reduce(
+      (n, e) =>
+        n +
+        e.messages.filter((r) => r.message === message).length +
+        (e.startRequest?.message === message ? 1 : 0) +
+        e.requests.filter((r) => r.message.message === message).length,
+      0,
+    );
 
 type RowKind = "start" | "request" | "new";
 
@@ -81,9 +88,10 @@ interface RequestRowProps {
 
 /**
  * A request of an entry: an ICD message to pick, and the bytes that it sends. Typed
- * bytes change the bytes of the message, or make a message when the request has no
- * message of fixed bytes. A message that the task made leaves its ICD once no entry
- * uses it.
+ * bytes change the bytes of the request's message, for every task that sends it, when
+ * no other read or request of the task uses the message. Otherwise they give the
+ * request a message that sends them. A message that the task made leaves its ICD once
+ * no entry uses it.
  */
 const RequestRow = ({
   label,
@@ -101,13 +109,14 @@ const RequestRow = ({
   const ctx = PForm.useContext();
   const isPreview = Task.useIsPreview();
   const messages = PForm.useFieldValue(PICD.formPath.messages, { ctx: form });
+  const identifier = useRequiredIdentifier();
   const message = messages.find(({ key }) => key === value?.message);
-  const typed = message == null ? null : formatTyped(message.payload);
+  const typed = message == null ? null : formatTyped(message.payload, identifier);
   const set = (next: icd.WriteMessage | undefined) => {
     const left = value?.message;
     onChange(next);
     if (left == null || left === next?.message || !made.current.has(left)) return;
-    if (used(ctx.get(ENTRIES).value, icdKey, left)) return;
+    if (uses(ctx.get(ENTRIES).value, icdKey, left) > 0) return;
     made.current.delete(left);
     removeMessage(form, left);
   };
@@ -117,16 +126,24 @@ const RequestRow = ({
   };
   const handleType = (bytes: icd.Payload | undefined) => {
     if (bytes == null) return set(undefined);
-    if (message != null && typed != null) {
+    // Typed bytes change a message in place only when no other read or request of the
+    // task uses it, so they never change what another part of the task sends.
+    if (
+      message != null &&
+      typed != null &&
+      uses(ctx.get(ENTRIES).value, icdKey, message.key) === 1
+    ) {
       form.set(
         PICD.formPath.messages[message.key].payload,
         mergeTyped(message.payload, bytes),
       );
       return;
     }
-    const text = formatTyped(bytes);
+    const text = formatTyped(bytes, identifier);
     const same = messages.find(
-      (m) => m.payload.format === bytes.format && formatTyped(m.payload) === text,
+      (m) =>
+        m.payload.format === bytes.format &&
+        formatTyped(m.payload, identifier) === text,
     );
     if (same != null) return set(request(same));
     const reads = ctx.get(ENTRIES[entry].messages).value;
@@ -134,7 +151,10 @@ const RequestRow = ({
       name: availableName(kind === "start" ? "Start request" : "Request", messages),
       payload: bytes,
       // No request waits for the answer to a start request.
-      replies: kind !== "start" && reads.length === 1 ? [reads[0].message] : [],
+      replies:
+        message?.replies ??
+        (kind !== "start" && reads.length === 1 ? [reads[0].message] : []),
+      replyTime: message?.replyTime,
     });
     form.insert(PICD.formPath.messages, created, messages.at(-1)?.key);
     made.current.add(created.key);
@@ -174,8 +194,10 @@ const RequestRow = ({
               placeholder="None"
               optional
               preview={isPreview}
-              format={(p) => formatTyped(p) ?? ""}
-              parse={(text) => parseTyped(message?.payload.format ?? format, text)}
+              format={(p) => formatTyped(p, identifier) ?? ""}
+              parse={(text) =>
+                parseTyped(message?.payload.format ?? format, text, identifier)
+              }
             />
           )}
           {rate}

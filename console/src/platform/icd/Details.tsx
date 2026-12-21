@@ -441,6 +441,10 @@ export const RequireIdentifier = ({
   <IdentifierContext value={type}>{children}</IdentifierContext>
 );
 
+/** @returns the type of identifier that an enclosing RequireIdentifier needs. */
+export const useRequiredIdentifier = (): icd.IdentifierType | undefined =>
+  useContext(IdentifierContext);
+
 interface ProblemArgs extends MessageErrorProps {
   /** The type of identifier that the message needs. */
   identifier?: icd.IdentifierType;

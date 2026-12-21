@@ -167,8 +167,6 @@ const messageProps = (
 interface EntryDetailsProps {
   /** The key of the entry. */
   entry: string;
-  /** Hides the requests, for a device that sends on its own. */
-  requestsUnsupported?: boolean;
   /** The key of each message that the task made. */
   made: RefObject<Set<string>>;
   /** The open form of the ICD of the entry. */
@@ -192,7 +190,6 @@ interface EntryDetailsProps {
  */
 const EntryDetails = ({
   entry,
-  requestsUnsupported = false,
   made,
   format,
   message,
@@ -243,13 +240,11 @@ const EntryDetails = ({
             />
           )}
         </PForm.Section>
-        {!requestsUnsupported && (
-          <Requests
-            entry={entry}
-            format={entryFormat ?? streamPayload(entries, messages).format}
-            made={made}
-          />
-        )}
+        <Requests
+          entry={entry}
+          format={entryFormat ?? streamPayload(entries, messages).format}
+          made={made}
+        />
         {format != null && message != null && (
           <MessageSections {...message} format={format} />
         )}
@@ -266,12 +261,10 @@ interface PanesProps extends EntriesProps {
 export interface EntriesProps {
   /** The device of the entries, with the channels that deploys stored for it. */
   device: { name: string; read: Task.StoredChannels["read"] };
-  /** Hides the requests of each entry, for a device that sends on its own. */
-  requestsUnsupported?: boolean;
 }
 
 /** The entries as a tree, beside the details of the selected item. */
-const Panes = ({ device, requestsUnsupported, prefix }: PanesProps): ReactElement => {
+const Panes = ({ device, prefix }: PanesProps): ReactElement => {
   const client = PSynnax.use();
   const ctx = PForm.useContext();
   const handleError = Status.useErrorHandler();
@@ -388,7 +381,6 @@ const Panes = ({ device, requestsUnsupported, prefix }: PanesProps): ReactElemen
       <EntryDetails
         key={entry.key}
         entry={entry.key}
-        requestsUnsupported={requestsUnsupported}
         made={made}
         format={format}
         message={
@@ -478,27 +470,20 @@ const EntryPlans = ({ prefix, stored, children }: EntryPlansProps): ReactElement
 };
 
 /**
- * The entries of a task that reads ICD messages from a port or a socket, at
- * `config.entries` of its form. Each entry reads messages of one ICD. Unless
- * requestsUnsupported is set, it can send the device a start request each time the
- * connection opens, and requests at their rates. A new entry with no ICD to join reads
- * a new ICD named after the device. The channels that deploying creates start with the
- * name of the device and the position of the entry, such as `port_2_pressure`.
+ * The entries of a task that reads ICD messages from a port, a socket, or a CAN bus, at
+ * `config.entries` of its form. Each entry reads messages of one ICD. It can send the
+ * device a start request each time the connection opens, and requests at their rates.
+ * A new entry with no ICD to join reads a new ICD named after the device. The channels
+ * that deploying creates start with the name of the device and the position of the
+ * entry, such as `port_2_pressure`.
  */
-export const Entries = ({
-  device,
-  requestsUnsupported,
-}: EntriesProps): ReactElement => {
+export const Entries = ({ device }: EntriesProps): ReactElement => {
   const entries = PForm.useFieldValue(ENTRIES);
   const prefix = channel.escapeInvalidName(device.name);
   return (
     <WithFormats icdKeys={entries.map((e) => e.icd)}>
       <EntryPlans prefix={prefix} stored={device.read}>
-        <Panes
-          device={device}
-          requestsUnsupported={requestsUnsupported}
-          prefix={prefix}
-        />
+        <Panes device={device} prefix={prefix} />
       </EntryPlans>
     </WithFormats>
   );

@@ -88,7 +88,7 @@ message Bus {
   // fd configures CAN FD. Absent when the bus carries only classic frames.
   optional FD fd = 6;
   // listen_only is true when the Driver never sends or acknowledges a frame on the bus.
-  // Only read tasks can use the bus.
+  // Only read tasks that send no requests can use the bus.
   bool listen_only = 7;
   // status is the current status of the bus.
   optional .service.status.pb.Status status = 10;

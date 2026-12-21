@@ -121,44 +121,56 @@ x::errors::Error check_fd(
     );
 }
 
-std::pair<bus::Encode, x::errors::Error>
-header(const synnax::icd::ICD &ic, const synnax::icd::Message &msg) {
+std::pair<Frame, x::errors::Error>
+carrier(const synnax::icd::ICD &ic, const synnax::icd::Message &msg) {
     const auto *can = identifier(msg);
-    if (can == nullptr) return {nullptr, no_identifier(ic, msg)};
+    if (can == nullptr) return {Frame{}, no_identifier(ic, msg)};
     if (!std::holds_alternative<synnax::icd::FrameTransport>(can->transport))
         return {
-            nullptr,
+            Frame{},
             x::errors::Error(
                 driver::errors::CONFIGURATION_ERROR,
                 "message " + msg.name + " of ICD " + ic.name +
-                    " can take several frames, but a CAN write task sends only "
-                    "messages of one frame"
+                    " can take several frames, but a CAN task sends only messages "
+                    "of one frame"
             ),
         };
-    Frame tmpl;
-    tmpl.id = can->id & (can->extended ? EXTENDED_MASK : STANDARD_MASK);
-    tmpl.extended = can->extended;
-    tmpl.fd = can->fd;
-    tmpl.bitrate_switched = can->fd && can->bitrate_switched;
+    Frame f;
+    f.id = can->id & (can->extended ? EXTENDED_MASK : STANDARD_MASK);
+    f.extended = can->extended;
+    f.fd = can->fd;
+    f.bitrate_switched = can->fd && can->bitrate_switched;
+    return {f, x::errors::NIL};
+}
+
+x::errors::Error fill(Frame &f, const std::span<const std::uint8_t> payload) {
+    const auto max = f.fd ? MAX_FD_LENGTH : MAX_CLASSIC_LENGTH;
+    if (payload.size() > max)
+        return x::errors::Error(
+            x::errors::VALIDATION,
+            "a payload of " + std::to_string(payload.size()) +
+                " bytes does not fit in a " + (f.fd ? "CAN FD" : "classic CAN") +
+                " frame, which holds at most " + std::to_string(max)
+        );
+    f.length = static_cast<std::uint8_t>(
+        f.fd ? fd_length(payload.size()) : payload.size()
+    );
+    std::ranges::fill(f.data, 0);
+    std::ranges::copy(payload, f.data.begin());
+    return x::errors::NIL;
+}
+
+std::pair<bus::Encode, x::errors::Error>
+header(const synnax::icd::ICD &ic, const synnax::icd::Message &msg) {
+    auto [tmpl, err] = carrier(ic, msg);
+    if (err) return {nullptr, err};
     return {
         [tmpl](
             const std::span<const std::uint8_t> payload,
             std::vector<std::uint8_t> &out
         ) {
-            const auto max = tmpl.fd ? MAX_FD_LENGTH : MAX_CLASSIC_LENGTH;
-            if (payload.size() > max)
-                return x::errors::Error(
-                    x::errors::VALIDATION,
-                    "a payload of " + std::to_string(payload.size()) +
-                        " bytes does not fit in a " +
-                        (tmpl.fd ? "CAN FD" : "classic CAN") +
-                        " frame, which holds at most " + std::to_string(max)
-                );
             Frame f = tmpl;
-            f.length = static_cast<std::uint8_t>(
-                tmpl.fd ? fd_length(payload.size()) : payload.size()
-            );
-            std::ranges::copy(payload, f.data.begin());
+            if (auto fill_err = fill(f, payload)) return fill_err;
             std::array<std::uint8_t, FD_SIZE> buf{};
             const auto size = encode(f, buf);
             out.insert(

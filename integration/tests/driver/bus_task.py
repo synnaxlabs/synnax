@@ -25,6 +25,8 @@ from tests.driver.task import (
     create_index,
 )
 
+READING = ("temperature", "pressure")
+"""The names of the fields that a read case reads."""
 SETPOINTS: list[list[float]] = [[12.5], [37.25]]
 """The setpoint of each round of commands of a write case."""
 SETPOINT_LINES = ["SET,12.5", "SET,37.25"]
@@ -80,8 +82,8 @@ class BusReadCase[ReadTaskT: ReadTask](SimulatorCase, ConnectionEditCase[ReadTas
         simulator."""
 
     def icd(self, name: str) -> sy.ICD:
-        """Return the ICD named name of the reading: one message whose fields are the
-        temperature and the pressure, in that order."""
+        """Return the ICD named name of the reading: one message with the fields of
+        READING."""
         fields: list[sy.icd.TextField] = [
             sy.icd.DelimitedTextField(name="temperature", position=0),
             sy.icd.DelimitedTextField(name="pressure", position=1),
@@ -91,24 +93,29 @@ class BusReadCase[ReadTaskT: ReadTask](SimulatorCase, ConnectionEditCase[ReadTas
         )
         return sy.ICD(name=name, messages=[message], framing=sy.icd.DelimitedFraming())
 
+    def create_indexes(self) -> list[int]:
+        """Return the index of the temperature channel and the index of the pressure
+        channel. By default they share one."""
+        return [create_index(self.client, f"{self.channel_prefix}_time").key] * 2
+
     @override
     def create_task(self) -> ReadTaskT:
-        idx = create_index(self.client, f"{self.channel_prefix}_time")
         self._channels = [
             create_channel(
                 self.client,
                 name=f"{self.channel_prefix}_{name}",
                 data_type=sy.DataType.FLOAT64,
-                index=idx.key,
+                index=index,
             )
-            for name in ("temperature", "pressure")
+            for name, index in zip(READING, self.create_indexes(), strict=True)
         ]
         ic = self.client.icds.create(self.icd(self.device_name))
         self.track_test_icds([ic])
         message = ic.messages[0]
+        fields = {f.name: f.key for f in message.payload.fields}
         bindings = [
-            sy.icd.ReadBinding(field=f.key, channel=ch)
-            for f, ch in zip(message.payload.fields, self._channels, strict=True)
+            sy.icd.ReadBinding(field=fields[name], channel=ch)
+            for name, ch in zip(READING, self._channels, strict=True)
         ]
         return self.task(
             name=self.task_name,

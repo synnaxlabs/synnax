@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <iterator>
 #include <map>
@@ -53,13 +54,17 @@ common::Warning dropped(const Drops &drops) {
 }
 
 Source::Source(
-    Subscribe subscribe,
+    Acquire acquire,
+    std::vector<Selector> selected,
     icd::Reader reader,
+    Requester requester,
     std::vector<synnax::channel::Channel> bound,
     const bool data_saving_disabled
 ):
-    subscribe(std::move(subscribe)),
+    acquire(std::move(acquire)),
+    selected(std::move(selected)),
     reader(std::move(reader)),
+    requester(std::move(requester)),
     bound(std::move(bound)),
     data_saving_disabled(data_saving_disabled) {}
 
@@ -78,27 +83,45 @@ std::vector<synnax::channel::Channel> Source::channels() const {
 }
 
 x::errors::Error Source::start(const std::string &, x::breaker::Breaker &) {
-    auto [sub, err] = this->subscribe();
+    auto [session, err] = this->acquire();
     if (err) return err;
-    this->sub = std::move(sub);
+    this->sub = session->subscribe(this->selected);
+    this->session = std::move(session);
+    this->requester.reset();
     return x::errors::NIL;
 }
 
 x::errors::Error Source::stop() {
     this->sub = nullptr;
+    this->session = nullptr;
     return x::errors::NIL;
 }
 
 common::ReadResult Source::read(x::breaker::Breaker &, x::telem::Frame &fr) {
-    const auto [drops, err] = this->sub
-                                  ->read(this->messages, bus::READ_TIMEOUT, bus::BATCH);
-    if (err) return {.error = err};
+    const auto [drops, err] = this->sub->read(
+        this->messages,
+        this->requester.wait(),
+        bus::BATCH
+    );
+    if (err) {
+        // The device may have reset while the bus was down, so the start requests and
+        // the requests go out again as soon as the bus is back.
+        this->requester.reset();
+        return {.error = err};
+    }
     common::ReadResult res{.warning = dropped(drops)};
     const auto parse = [this, &fr](const auto &m) {
         this->stamp = std::max(m.time, this->stamp + x::telem::NANOSECOND);
-        return this->reader
-            .read(m.id, m.extended, m.payload(), this->stamp, fr, bus::BATCH)
-            .second;
+        const auto [i, parse_err] = this->reader.read(
+            m.id,
+            m.extended,
+            m.payload(),
+            this->stamp,
+            fr,
+            bus::BATCH
+        );
+        if (i.has_value()) this->requester.received(*i, m.id, m.extended);
+        return parse_err;
     };
     for (const auto &m: this->messages) {
         auto parse_err = std::visit(parse, m);
@@ -119,6 +142,8 @@ common::ReadResult Source::read(x::breaker::Breaker &, x::telem::Frame &fr) {
                                        "message this short, set a default in the ICD "
                                        "for each field past its end.";
     }
+    this->requester.send(*this->session);
+    if (res.warning.empty()) res.warning = this->requester.warning();
     return res;
 }
 
@@ -178,6 +203,14 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
         resources.enumerations
     );
     if (reader_err) return {common::ConfigureResult{}, reader_err};
+    auto [requester, requester_err] = Requester::create(
+        dev,
+        entries,
+        resources.icds,
+        resources.enumerations,
+        std::chrono::steady_clock::now
+    );
+    if (requester_err) return {common::ConfigureResult{}, requester_err};
     std::vector<synnax::channel::Channel> bound;
     bound.reserve(resources.channels.size());
     for (const auto &[_, ch]: resources.channels)
@@ -189,16 +222,12 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
                 ctx,
                 common::unlimited_retry_config(task.name),
                 std::make_unique<Source>(
-                    [sessions,
-                     props = dev.props,
-                     report = report_status(ctx),
-                     selected = std::move(selected)]()
-                        -> std::pair<std::unique_ptr<Subscription>, x::errors::Error> {
-                        auto [session, err] = sessions->acquire(props, report);
-                        if (err) return {nullptr, err};
-                        return {session->subscribe(selected), x::errors::NIL};
+                    [sessions, props = dev.props, report = report_status(ctx)] {
+                        return sessions->acquire(props, report);
                     },
+                    std::move(selected),
                     std::move(reader),
+                    std::move(requester),
                     std::move(bound),
                     cfg.data_saving_disabled
                 )

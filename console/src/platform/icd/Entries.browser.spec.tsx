@@ -743,6 +743,74 @@ describe("ICD.Entries", () => {
       expect(messages.map(({ name }) => name)).toEqual(["Message 1", "Request"]);
     });
 
+    it("should give a request its own message when its bytes change and another request sends the same message", async () => {
+      const key = await renderEntry();
+      await typeText(/^Add request bytes/, "01");
+      await screen.findByLabelText(/^Request 1 bytes/);
+      await typeText(/^Add request bytes/, "01");
+      const [entry] = await waitFor(async () => {
+        const entries = await retrieveEntries(key);
+        expect(entries[0].requests).toHaveLength(2);
+        return entries;
+      });
+      const shared = await awaitMessage(entry, "Request");
+      await typeText(/^Request 1 bytes/, "02");
+      const [first, second] = await waitFor(async () => {
+        const { requests } = (await retrieveEntries(key))[0];
+        expect(requests[0].message.message).not.toBe(shared.key);
+        return requests;
+      });
+      expect(second.message.message).toBe(shared.key);
+      const { messages } = await client.icds.retrieve(entry.icd);
+      const own = messages.find((m) => m.key === first.message.message);
+      expect(own?.payload.fields.map((f) => f.default)).toEqual(["2"]);
+      expect(own?.replies).toEqual(shared.replies);
+      const kept = messages.find((m) => m.key === shared.key);
+      expect(kept?.payload.fields.map((f) => f.default)).toEqual(["1"]);
+    });
+
+    it("should change the bytes of a stored request's message in place when the form opens again", async () => {
+      const level = icd.binaryFieldZ.parse({ name: "level", kind: "unsigned" });
+      const read = icd.messageZ.parse({
+        name: "Message 1",
+        payload: icd.binaryPayloadZ.parse({ format: "binary", fields: [level] }),
+      });
+      const query = icd.messageZ.parse({
+        name: "Query",
+        payload: icd.binaryPayloadZ.parse({
+          format: "binary",
+          fields: [
+            icd.binaryFieldZ.parse({ name: "byte 1", kind: "unsigned", default: "1" }),
+          ],
+        }),
+        replies: [read.key],
+      });
+      const format = await client.icds.create({
+        name: uniqueName("icd"),
+        messages: [read, query],
+      });
+      const entry = bus.readEntryZ.parse({
+        icd: format.key,
+        messages: [{ message: read.key }],
+        requests: [{ message: { message: query.key } }],
+      });
+      const { key } = await renderEntries({ entries: [entry] });
+      fireEvent.click(
+        await screen.findByRole("treeitem", { name: new RegExp(format.name) }),
+      );
+      await screen.findByLabelText(/^Request 1 bytes/);
+      await typeText(/^Request 1 bytes/, "02");
+      await waitFor(async () => {
+        const { messages } = await client.icds.retrieve(format.key);
+        expect(messages.map(({ key }) => key)).toEqual([read.key, query.key]);
+        const changed = messages.find((m) => m.key === query.key);
+        expect(changed?.payload.fields.map((f) => f.default)).toEqual(["2"]);
+      });
+      expect((await retrieveEntries(key))[0].requests[0].message.message).toBe(
+        query.key,
+      );
+    });
+
     it("should remove a request, and the message that its bytes made, when the bytes are cleared", async () => {
       const key = await renderEntry();
       await typeText(/^Add request bytes/, "01");

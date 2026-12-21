@@ -625,9 +625,9 @@ func (f dbcFile) identifier(m *dbc.MessageDef) CANIdentifier {
 	case strings.HasSuffix(format, formatFDSuffix),
 		format == "" && f.networkString(attrBusType) == busTypeFD:
 		id.Fd = true
-	case m.Size > maxCANLength && f.isJ1939(m.MessageID):
+	case m.Size > MaxCANLength && f.isJ1939(m.MessageID):
 		id.Transport.Variant = J1939Transport{}
-	case m.Size > maxCANLength:
+	case m.Size > MaxCANLength:
 		id.Fd = true
 	}
 	if v, ok := f.attr(attrBRS, m.MessageID); ok && id.Fd {

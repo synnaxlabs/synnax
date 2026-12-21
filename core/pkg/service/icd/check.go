@@ -27,10 +27,14 @@ import (
 )
 
 const (
-	maxStandardCANID = 0x7FF
-	maxExtendedCANID = 0x1FFFFFFF
-	maxCANLength     = 8
-	maxCANFDLength   = 64
+	// MaxStandardCANID is the largest 11-bit CAN identifier.
+	MaxStandardCANID = 0x7FF
+	// MaxExtendedCANID is the largest 29-bit CAN identifier.
+	MaxExtendedCANID = 0x1FFFFFFF
+	// MaxCANLength is the most bytes that a classic CAN frame holds.
+	MaxCANLength = 8
+	// MaxCANFDLength is the most bytes that a CAN FD frame holds.
+	MaxCANFDLength = 64
 	// maxJ1939Length is the most bytes the J1939-21 transport protocol joins: 255
 	// frames of 7 bytes.
 	maxJ1939Length = 1785
@@ -278,7 +282,9 @@ func (c *checker) checkClaims(messages []Message) {
 	}
 	for i, m := range messages {
 		found, ok := cl.add(m.Payload, i)
-		if !ok {
+		// A task only sends a request, so two requests may share a match rule. A
+		// request still clashes with a message that a task reads.
+		if !ok || (len(m.Replies) > 0 && len(messages[found.taken].Replies) > 0) {
 			continue
 		}
 		for _, pair := range [2][2]int{{i, found.taken}, {found.taken, i}} {
@@ -851,9 +857,9 @@ func (c *checker) checkIdentifier(
 	idPath := pathOf(path, "identifier")
 	switch id := p.Identifier.Variant.(type) {
 	case CANIdentifier:
-		limit := uint32(maxStandardCANID)
+		limit := uint32(MaxStandardCANID)
 		if id.Extended {
-			limit = maxExtendedCANID
+			limit = MaxExtendedCANID
 		}
 		if id.ID > limit {
 			c.addf(
@@ -1095,9 +1101,9 @@ func canLength(id CANIdentifier) (maxLength uint16, carrier string) {
 		return maxFastPacketLength, "an NMEA 2000 fast packet"
 	}
 	if id.Fd {
-		return maxCANFDLength, "a CAN frame"
+		return MaxCANFDLength, "a CAN frame"
 	}
-	return maxCANLength, "a CAN frame"
+	return MaxCANLength, "a CAN frame"
 }
 
 // multiFrame reports whether a message with the given identifier can cross the bus in
