@@ -436,8 +436,12 @@ A CAN request is an ICD message with its own identifier that names the messages 
 answer it (RFC 0115 decision 17). A read entry lists the requests it sends, each with a
 rate. The session sends each request at its rate, waits for a message that the request
 names, and decodes it with the ICD. A request message may state the device's reply time;
-with none, the session waits 100 ms. The Core lifts its refusal of a CAN poll for such
-an entry (`core/pkg/service/can/check.go:61`).
+with none, the session waits 100 ms. The wait ends when the session has joined the whole
+reply, so a request whose reply comes by ISO-TP or a J1939 transfer states a reply time
+that covers the transfer (§4.8). A reply that comes after the wait still decodes by its
+identifier. RFC 0115 Phase 35 moves the Core's refusals of a CAN poll and a CAN start
+request (`core/pkg/service/can/check.go:60-83`) onto requests, and Phase 15 lifts both
+for a request message that has a CAN identifier.
 
 - **ISO-TP**: for an `iso_tp` message, the session sends the request in ISO-TP frames,
   sends flow control after the reply's first frame, and joins the consecutive frames. It
@@ -477,9 +481,10 @@ address, so the field is off by default (principle 8).
   start. A heartbeat that stops sets the task status to a warning that names the node.
 - **SYNC**: a write target with a period sends SYNC, with no new code.
 
-The node ID is a rig choice, and an ICD holds no value that a rig chooses. So the ICD
-stores PDO and SDO identifiers relative to the node ID, and the task names the node ID.
-We build a small master: the matching parts of python-canopen (MIT) are about 2,000
+The node ID changes with the unit, and a CAN bus is a shared connection, so the task
+entry that stands for the node holds it (`docs/agents/domain-model.md:15-30`). So the
+ICD stores PDO and SDO identifiers relative to the node ID, and the task names the node
+ID. We build a small master: the matching parts of python-canopen (MIT) are about 2,000
 lines, while Lely CANopen is 140,623 lines with its own I/O loop. The EtherCAT CoE code
 already holds the CiA 301 SDO abort codes (`driver/ethercat/errors/sdo.cpp`) and the SDO
 read errors (`driver/ethercat/coe/coe.h`). CoE is CANopen over EtherCAT, so Phase 18
