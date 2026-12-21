@@ -74,7 +74,6 @@
         align-items: center;
         height: 100%;
         padding: 0 1rem;
-        border-left: 1px solid var(--pluto-gray-l6);
         text-align: center;
     }
 

@@ -244,6 +244,14 @@ describe("Readout", () => {
       },
     );
 
+    it("should show the units with no divider before them", async () => {
+      const channel = await createChannel();
+      const s = await setup({ channel, units: "psi" }, { values: { [channel]: 1 } });
+      await expectShown(s, { number: "1.00" });
+      const units = s.find(".pluto-readout__units");
+      expect(getComputedStyle(units).borderLeftWidth).toBe("0px");
+    });
+
     // The fill covers the content as the fill of text does, and meets the units with
     // square corners.
     it.each(["", "psi"])("should fill its content with units %j", async (units) => {
