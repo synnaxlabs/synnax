@@ -557,11 +557,7 @@ const Endpoints: FC<EndpointsProps> = ({
     const ep = ctx.get(root.config.endpoints[key]).value;
     if (ep.icd == null || ep.request == null) return;
     const form = formats.get(ep.icd);
-    const request = heldOf(
-      new Map([[ep.icd, form?.value().messages ?? []]]),
-      ep.icd,
-      ep.request,
-    );
+    const request = form?.value().messages.find((m) => m.key === ep.request?.message);
     if (form == null || request == null) return;
     const missing = ep.messages
       .map(({ message }) => message)

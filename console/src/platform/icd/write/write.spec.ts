@@ -260,6 +260,24 @@ describe("ICD.Write.addMessages", () => {
     const [stored] = (await client.icds.retrieve({ key })).messages;
     expect(stored.payload).toEqual(payload);
   });
+
+  it("should give a message the HTTP request that it names", async () => {
+    const http = icd.httpRequestZ.parse({ method: "PUT", path: "/valves" });
+    const { icd: key, messages } = await ICD.Write.addMessages({
+      client,
+      formats: new Map(),
+      targets: [],
+      name: uniqueName("valves"),
+      messages: [
+        { name: "PUT /valves", fields: [], http },
+        { name: "command", fields: [] },
+      ],
+    });
+    onTestFinished(async () => await client.icds.delete(key));
+    expect(messages.map((m) => m.http)).toEqual([http, undefined]);
+    const stored = (await client.icds.retrieve({ key })).messages;
+    expect(stored.map((m) => m.http)).toEqual([http, undefined]);
+  });
 });
 
 describe("ICD.Write.create", () => {

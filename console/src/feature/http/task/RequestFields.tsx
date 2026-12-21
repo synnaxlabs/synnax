@@ -20,8 +20,8 @@ import { type ReactElement, type ReactNode, useState } from "react";
 import {
   bodyText,
   type Edit,
-  type Entry,
   entriesOf,
+  type Entry,
   httpOf,
   type Line,
   parseBody,
@@ -235,7 +235,7 @@ export const RequestFields = ({
     : [...methods, request.method];
   return (
     <>
-      <Input.Item label="Method">
+      <Input.Item label="Method" padHelpText={false}>
         <Select.Buttons<http.Method>
           value={request.method}
           onChange={(method: http.Method) => setLine({ ...request, method })}

@@ -77,11 +77,20 @@ const createField = (name: string, type: icd.JSONField["type"]): icd.JSONField =
 
 const NO_FIELDS = "Message has no fields";
 
-/** Creates an ICD that holds one JSON message of the fields, with unique names. */
-const createFormat = async (fields: icd.JSONField[]) => {
+const PUT_SETPOINT: Partial<icd.HTTPRequest> = { method: "PUT", path: "/setpoint" };
+
+/**
+ * Creates an ICD that holds one JSON message of the fields, with unique names, which an
+ * endpoint sends as the HTTP request request.
+ */
+const createFormat = async (
+  fields: icd.JSONField[],
+  request: Partial<icd.HTTPRequest> = PUT_SETPOINT,
+) => {
   const message = icd.messageZ.parse({
     name: uniqueName("setpoint"),
     payload: { format: "json", fields },
+    http: icd.httpRequestZ.parse(request),
   });
   const ic = await client.icds.create({
     name: uniqueName("valve"),
@@ -93,15 +102,12 @@ const createFormat = async (fields: icd.JSONField[]) => {
 /** @returns an endpoint that sends message of ic, with each field on a new channel. */
 const createEndpoint = (
   key: string,
-  path: string,
   ic: icd.ICD,
   message: icd.Message,
   fields: icd.JSONField[],
 ): HTTP.Task.WriteEndpoint => ({
   ...http.writeEndpointZ.parse({}),
   key,
-  method: "PUT",
-  path,
   icd: ic.key,
   message: {
     message: message.key,
@@ -164,6 +170,14 @@ const addEndpoint = async (): Promise<void> => {
   await screen.findByText("Request");
 };
 
+/** Types value into the table cell named name, and commits it. */
+const commitCell = (name: string, value: string) => {
+  const input = screen.getByRole<HTMLInputElement>("textbox", { name });
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value } });
+  fireEvent.blur(input);
+};
+
 /** Selects a field in the tree, and returns the section that fills it. */
 const selectField = async (name: string) => {
   fireEvent.click(
@@ -187,6 +201,12 @@ describe("Write", () => {
     const ic = await client.icds.retrieve(endpoints[0].icd as icd.Key);
     expect(ic.name).toBe(ZERO_DRAFT.name);
     expect(ic.messages.map(({ name }) => name)).toEqual(["POST"]);
+    expect(ic.messages[0].http).toEqual({
+      method: "POST",
+      path: "",
+      parameters: [],
+      idempotent: false,
+    });
     expect(endpoints[0].message).toEqual({ message: ic.messages[0].key, bindings: [] });
   }, 30_000);
 
@@ -212,9 +232,9 @@ describe("Write", () => {
       [0, 1].map(async () => await createFormat([field])),
     );
     const { draft } = await renderWrite([
-      createEndpoint("a", "/a", first.ic, first.message, [field]),
-      { ...http.writeEndpointZ.parse({}), key: "b", path: "/b" },
-      createEndpoint("c", "/c", second.ic, second.message, [field]),
+      createEndpoint("a", first.ic, first.message, [field]),
+      { ...http.writeEndpointZ.parse({}), key: "b" },
+      createEndpoint("c", second.ic, second.message, [field]),
     ]);
     await reportTaskRunning(client, draft, "stale");
     await expectRedeployTooltip(
@@ -239,7 +259,7 @@ describe("Write", () => {
     const field = createField("value", "float");
     const { ic, message } = await createFormat([field]);
     const { draft } = await renderWrite(
-      [createEndpoint("e1", "/valve", ic, message, [field])],
+      [createEndpoint("e1", ic, message, [field])],
       undefined,
       await createICDReaderClient(client),
     );
@@ -287,32 +307,52 @@ describe("Write", () => {
     });
   });
 
-  it("should keep the name of a message that the form did not create, though its request names it", async () => {
+  it("should rename a message named after its request when the request changes", async () => {
     const value = createField("value", "float");
     const message = icd.messageZ.parse({
       name: "PUT /setpoint",
       payload: { format: "json", fields: [value] },
+      http: icd.httpRequestZ.parse(PUT_SETPOINT),
     });
     const ic = await client.icds.create({
       name: uniqueName("valve"),
       messages: [message],
     });
-    await renderWrite([createEndpoint("ep1", "/setpoint", ic, message, [value])]);
+    await renderWrite([createEndpoint("ep1", ic, message, [value])]);
     fireEvent.click(await screen.findByRole("treeitem", { name: /\/setpoint/ }));
     fireEvent.change(await screen.findByDisplayValue("/setpoint"), {
       target: { value: "/speed" },
     });
-    await screen.findByDisplayValue("/speed");
-    expect(screen.getByText("PUT /setpoint")).toBeTruthy();
+    await waitFor(async () => {
+      const [saved] = (await client.icds.retrieve(ic.key)).messages;
+      expect(saved.name).toBe("PUT /speed");
+      expect(saved.http?.path).toBe("/speed");
+    });
+  });
+
+  it("should keep the name that a user gave a message when its request changes", async () => {
+    const value = createField("value", "float");
+    const { ic, message } = await createFormat([value]);
+    await renderWrite([createEndpoint("ep1", ic, message, [value])]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /\/setpoint/ }));
+    fireEvent.change(await screen.findByDisplayValue("/setpoint"), {
+      target: { value: "/speed" },
+    });
+    await waitFor(async () => {
+      const [saved] = (await client.icds.retrieve(ic.key)).messages;
+      expect(saved.http?.path).toBe("/speed");
+    });
+    expect((await client.icds.retrieve(ic.key)).messages[0].name).toBe(message.name);
   });
 
   it("should select the next endpoint when a user who cannot update the ICD removes the selected one", async () => {
     const field = createField("value", "float");
-    const { ic, message } = await createFormat([field]);
+    const valve = await createFormat([field], { method: "PUT", path: "/valve" });
+    const pump = await createFormat([field], { method: "PUT", path: "/pump" });
     const { draft } = await renderWrite(
       [
-        createEndpoint("e1", "/valve", ic, message, [field]),
-        createEndpoint("e2", "/pump", ic, message, [field]),
+        createEndpoint("e1", valve.ic, valve.message, [field]),
+        createEndpoint("e2", pump.ic, pump.message, [field]),
       ],
       undefined,
       await createICDReaderClient(client),
@@ -326,7 +366,7 @@ describe("Write", () => {
     expect(screen.queryByText("No endpoint selected")).toBeNull();
   });
 
-  it("should keep the name of a message that two endpoints send", async () => {
+  it("should change the request of each endpoint that sends one message", async () => {
     await renderWrite();
     await addEndpoint();
     fireEvent.contextMenu(
@@ -339,14 +379,15 @@ describe("Write", () => {
     fireEvent.change(screen.getByLabelText(/^Path/), {
       target: { value: "/speed" },
     });
-    await screen.findByDisplayValue("/speed");
-    expect(screen.queryByText("POST /speed")).toBeNull();
+    await waitFor(() =>
+      expect(screen.getAllByRole("treeitem", { name: /\/speed/ })).toHaveLength(2),
+    );
   });
 
   it("should show the request and the message of an endpoint", async () => {
     const value = createField("value", "float");
     const { ic, message } = await createFormat([value]);
-    await renderWrite([createEndpoint("ep1", "/setpoint", ic, message, [value])]);
+    await renderWrite([createEndpoint("ep1", ic, message, [value])]);
     fireEvent.click(await screen.findByRole("treeitem", { name: /\/setpoint/ }));
     await screen.findByText("Request");
     expect(screen.getByDisplayValue("/setpoint")).toBeTruthy();
@@ -355,31 +396,83 @@ describe("Write", () => {
 
   it("should mark a POST endpoint idempotent through its checkbox", async () => {
     const value = createField("value", "float");
-    const { ic, message } = await createFormat([value]);
-    const { draft } = await renderWrite([
-      { ...createEndpoint("ep1", "/setpoint", ic, message, [value]), method: "POST" },
-    ]);
+    const { ic, message } = await createFormat([value], {
+      method: "POST",
+      path: "/setpoint",
+    });
+    await renderWrite([createEndpoint("ep1", ic, message, [value])]);
     fireEvent.click(await screen.findByRole("treeitem", { name: /\/setpoint/ }));
     fireEvent.click(await screen.findByRole("checkbox", { name: "Idempotent" }));
     await waitFor(async () => {
-      expect((await retrieveEndpoints(draft.key))[0].idempotent).toBe(true);
+      const [saved] = (await client.icds.retrieve(ic.key)).messages;
+      expect(saved.http?.idempotent).toBe(true);
     });
   });
 
   it("should offer no idempotent checkbox for a PUT endpoint", async () => {
     const value = createField("value", "float");
     const { ic, message } = await createFormat([value]);
-    await renderWrite([createEndpoint("ep1", "/setpoint", ic, message, [value])]);
+    await renderWrite([createEndpoint("ep1", ic, message, [value])]);
     fireEvent.click(await screen.findByRole("treeitem", { name: /\/setpoint/ }));
     await screen.findByText("Request");
     expect(screen.queryByRole("checkbox", { name: "Idempotent" })).toBeNull();
+  });
+
+  it("should make a typed header an open parameter of the message and bind its value", async () => {
+    const value = createField("value", "float");
+    const { ic, message } = await createFormat([value]);
+    const { draft } = await renderWrite([createEndpoint("ep1", ic, message, [value])]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /\/setpoint/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add header" }));
+    commitCell("Name 1", "X-Key");
+    commitCell("Value 1", "abc");
+    await waitFor(async () => {
+      const [saved] = (await client.icds.retrieve(ic.key)).messages;
+      const [parameter] = saved.http?.parameters ?? [];
+      expect(parameter).toMatchObject({ name: "X-Key", location: "header" });
+      expect(parameter.default).toBeUndefined();
+      const [ep] = await retrieveEndpoints(draft.key);
+      expect(ep.message?.bindings).toContainEqual({
+        type: "value",
+        field: parameter.key,
+        value: { type: "string", value: "abc" },
+      });
+    });
+  });
+
+  it("should name the command channels of an endpoint after the value of its path parameter", async () => {
+    const value = createField("value", "float");
+    const id = icd.httpParameterZ.parse({ name: "id", location: "path" });
+    const { ic, message } = await createFormat([value], {
+      method: "PUT",
+      path: "/valves/{id}",
+      parameters: [id],
+    });
+    const { draft, httpServer } = await renderWrite([
+      createEndpoint("ep1", ic, message, [value]),
+    ]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /\/valves/ }));
+    fireEvent.change(await screen.findByLabelText(/^id/), { target: { value: "3" } });
+    await waitFor(async () =>
+      expect((await retrieveEndpoints(draft.key))[0].message?.bindings).toContainEqual({
+        type: "value",
+        field: id.key,
+        value: { type: "string", value: "3" },
+      }),
+    );
+    await selectField("value");
+    expect(
+      screen.getByDisplayValue(
+        `${channel.escapeInvalidName(httpServer.name)}_valves_3_value_cmd`,
+      ),
+    ).toBeTruthy();
   });
 
   it("should open a field under its endpoint with the name of its new command channel", async () => {
     const value = createField("value", "float");
     const { ic, message } = await createFormat([value]);
     const { httpServer } = await renderWrite([
-      createEndpoint("ep1", "/setpoint", ic, message, [value]),
+      createEndpoint("ep1", ic, message, [value]),
     ]);
     const source = await selectField("value");
     expect(
@@ -394,7 +487,7 @@ describe("Write", () => {
     const value = createField("value", "float");
     const { ic, message } = await createFormat([value]);
     const { httpServer } = await renderWrite([
-      { ...createEndpoint("ep1", "/setpoint", ic, message, [value]), disabled: true },
+      { ...createEndpoint("ep1", ic, message, [value]), disabled: true },
     ]);
     const source = await selectField("value");
     screen.getByDisplayValue(
@@ -405,10 +498,11 @@ describe("Write", () => {
 
   it("should show the numbered name that deploying gives a field channel whose name another endpoint takes", async () => {
     const value = createField("value", "float");
-    const { ic, message } = await createFormat([value]);
+    const dash = await createFormat([value], { method: "PUT", path: "/valve-1" });
+    const under = await createFormat([value], { method: "PUT", path: "/valve_1" });
     const { httpServer } = await renderWrite([
-      createEndpoint("ep1", "/valve-1", ic, message, [value]),
-      createEndpoint("ep2", "/valve_1", ic, message, [value]),
+      createEndpoint("ep1", dash.ic, dash.message, [value]),
+      createEndpoint("ep2", under.ic, under.message, [value]),
     ]);
     const name = `${channel.escapeInvalidName(httpServer.name)}_valve_1_value_cmd`;
     const fields = await screen.findAllByRole("treeitem", { name: /^value/ });
@@ -420,8 +514,8 @@ describe("Write", () => {
     const value = createField("value", "float");
     const { ic, message } = await createFormat([value]);
     const { container, draft } = await renderWrite([
-      createEndpoint("ep1", "/setpoint", ic, message, [value]),
-      createEndpoint("ep2", "/setpoint", ic, message, [value]),
+      createEndpoint("ep1", ic, message, [value]),
+      createEndpoint("ep2", ic, message, [value]),
     ]);
     const created = await deployAndAwaitTask(
       client,
@@ -437,18 +531,16 @@ describe("Write", () => {
   it("should reuse the command channel that the server stores for a method, path, and field in a recreated task and a second task", async () => {
     const value = createField("value", "float");
     const { ic, message } = await createFormat([value]);
-    const first = await deployEndpoint(
-      createEndpoint("ep1", "/setpoint", ic, message, [value]),
-    );
+    const first = await deployEndpoint(createEndpoint("ep1", ic, message, [value]));
     expect(first.channel).not.toBe(0);
     await client.tasks.delete(first.task.key);
     const recreated = await deployEndpoint(
-      createEndpoint("ep2", "/setpoint", ic, message, [value]),
+      createEndpoint("ep2", ic, message, [value]),
       first.httpServer,
     );
     expect(recreated.channel).toBe(first.channel);
     const second = await deployEndpoint(
-      createEndpoint("ep3", "/setpoint", ic, message, [value]),
+      createEndpoint("ep3", ic, message, [value]),
       first.httpServer,
     );
     expect(second.channel).toBe(first.channel);
@@ -457,9 +549,7 @@ describe("Write", () => {
   it("should give a deployed endpoint new command channels when its path changes, and leave the old ones to the old path", async () => {
     const value = createField("value", "float");
     const { ic, message } = await createFormat([value]);
-    const first = await deployEndpoint(
-      createEndpoint("ep1", "/setpoint", ic, message, [value]),
-    );
+    const first = await deployEndpoint(createEndpoint("ep1", ic, message, [value]));
     const { container } = await renderTaskFormTab(
       HTTP.Task.FORMS[HTTP.Task.WRITE_TYPE],
       { client, taskKey: first.task.key },
@@ -485,12 +575,16 @@ describe("Write", () => {
 
   it("should give an endpoint a new command channel when its method changes", async () => {
     const value = createField("value", "float");
-    const { ic, message } = await createFormat([value]);
+    const putFormat = await createFormat([value]);
+    const postFormat = await createFormat([value], {
+      method: "POST",
+      path: "/setpoint",
+    });
     const put = await deployEndpoint(
-      createEndpoint("ep1", "/setpoint", ic, message, [value]),
+      createEndpoint("ep1", putFormat.ic, putFormat.message, [value]),
     );
     const post = await deployEndpoint(
-      { ...createEndpoint("ep1", "/setpoint", ic, message, [value]), method: "POST" },
+      createEndpoint("ep1", postFormat.ic, postFormat.message, [value]),
       put.httpServer,
     );
     expect(post.channel).not.toBe(0);
@@ -506,7 +600,7 @@ describe("Write", () => {
     const mode = createField("mode", "string");
     const { ic, message } = await createFormat([value, mode]);
     const { draft } = await renderWrite([
-      createEndpoint("ep1", "/setpoint", ic, message, [value, mode]),
+      createEndpoint("ep1", ic, message, [value, mode]),
     ]);
     const source = await selectField("mode");
     fireEvent.click(source.getByRole("button", { name: "Value" }));
@@ -524,7 +618,7 @@ describe("Write", () => {
   it("should add a field to the message of an endpoint from its pane, and open it", async () => {
     const value = createField("value", "float");
     const { ic, message } = await createFormat([value]);
-    await renderWrite([createEndpoint("ep1", "/setpoint", ic, message, [value])]);
+    await renderWrite([createEndpoint("ep1", ic, message, [value])]);
     fireEvent.click(await screen.findByRole("treeitem", { name: /\/setpoint/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Add field" }));
     const name = await screen.findByDisplayValue("Field 2");
@@ -538,7 +632,7 @@ describe("Write", () => {
 
   it("should mark an endpoint until its message has a field", async () => {
     const { ic, message } = await createFormat([]);
-    await renderWrite([createEndpoint("ep1", "/setpoint", ic, message, [])]);
+    await renderWrite([createEndpoint("ep1", ic, message, [])]);
     const item = await screen.findByRole("treeitem", { name: /\/setpoint/ });
     await within(item).findByRole("img", { name: NO_FIELDS });
     fireEvent.click(item);
@@ -551,7 +645,7 @@ describe("Write", () => {
   it("should duplicate an endpoint with its message, but no command channels", async () => {
     const value = createField("value", "float");
     const { ic, message } = await createFormat([value]);
-    const ep = createEndpoint("ep1", "/setpoint", ic, message, [value]);
+    const ep = createEndpoint("ep1", ic, message, [value]);
     const cmd = await client.channels.create({
       name: uniqueName("http_cmd"),
       dataType: "float64",
@@ -569,7 +663,6 @@ describe("Write", () => {
       expect(endpoints).toMatchObject([
         { key: "ep1", message: ep.message },
         {
-          path: "/setpoint",
           icd: ic.key,
           message: {
             message: message.key,
@@ -584,9 +677,7 @@ describe("Write", () => {
   it("should switch an endpoint off through its checkbox", async () => {
     const value = createField("value", "float");
     const { ic, message } = await createFormat([value]);
-    const { draft } = await renderWrite([
-      createEndpoint("ep1", "/setpoint", ic, message, [value]),
-    ]);
+    const { draft } = await renderWrite([createEndpoint("ep1", ic, message, [value])]);
     const item = await screen.findByRole("treeitem", { name: /\/setpoint/ });
     fireEvent.click(within(item).getByRole("checkbox", { name: "Enabled" }));
     await waitFor(async () => {
@@ -598,9 +689,9 @@ describe("Write", () => {
     const value = createField("value", "float");
     const { ic, message } = await createFormat([value]);
     const { draft } = await renderWrite([
-      { ...http.writeEndpointZ.parse({}), key: "ep1", path: "/setpoint" },
+      { ...http.writeEndpointZ.parse({}), key: "ep1" },
     ]);
-    fireEvent.click(await screen.findByRole("treeitem", { name: /\/setpoint/ }));
+    fireEvent.click(await screen.findByRole("treeitem", { name: /New endpoint/ }));
     await pickMessageFormat("Select message format", message.name, ic.name);
     await waitFor(async () => {
       const [ep] = await retrieveEndpoints(draft.key);
@@ -610,6 +701,32 @@ describe("Write", () => {
           message: message.key,
           bindings: [{ type: "channel", field: value.key, channel: 0 }],
         },
+      });
+    });
+    const [saved] = (await client.icds.retrieve(ic.key)).messages;
+    expect(saved.http).toEqual(message.http);
+  });
+
+  it("should give a picked message with no HTTP request the request of a new endpoint", async () => {
+    const value = createField("value", "float");
+    const message = icd.messageZ.parse({
+      name: uniqueName("setpoint"),
+      payload: { format: "json", fields: [value] },
+    });
+    const ic = await client.icds.create({
+      name: uniqueName("valve"),
+      messages: [message],
+    });
+    await renderWrite([{ ...http.writeEndpointZ.parse({}), key: "ep1" }]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /New endpoint/ }));
+    await pickMessageFormat("Select message format", message.name, ic.name);
+    await waitFor(async () => {
+      const [saved] = (await client.icds.retrieve(ic.key)).messages;
+      expect(saved.http).toEqual({
+        method: "POST",
+        path: "",
+        parameters: [],
+        idempotent: false,
       });
     });
   });
@@ -624,9 +741,9 @@ describe("Write", () => {
     });
     const { ic, message } = await createFormat([value, time]);
     const { draft } = await renderWrite([
-      { ...http.writeEndpointZ.parse({}), key: "ep1", path: "/setpoint" },
+      { ...http.writeEndpointZ.parse({}), key: "ep1" },
     ]);
-    fireEvent.click(await screen.findByRole("treeitem", { name: /\/setpoint/ }));
+    fireEvent.click(await screen.findByRole("treeitem", { name: /New endpoint/ }));
     await pickMessageFormat("Select message format", message.name, ic.name);
     await waitFor(async () => {
       const [ep] = await retrieveEndpoints(draft.key);
@@ -646,9 +763,7 @@ describe("Write", () => {
     const value = createField("value", "float");
     const { ic, message } = await createFormat([value]);
     const { level, message: text, ic: textICD } = await createTextFormat(client);
-    const { draft } = await renderWrite([
-      createEndpoint("ep1", "/setpoint", ic, message, [value]),
-    ]);
+    const { draft } = await renderWrite([createEndpoint("ep1", ic, message, [value])]);
     fireEvent.click(await screen.findByRole("treeitem", { name: /\/setpoint/ }));
     await pickMessageFormat(message.name, text.name, textICD.name);
     await waitFor(async () => {
@@ -666,9 +781,9 @@ describe("Write", () => {
   it("should send a text message picked for an endpoint that sends none", async () => {
     const { message: text, ic: textICD } = await createTextFormat(client);
     const { draft } = await renderWrite([
-      { ...http.writeEndpointZ.parse({}), key: "ep1", path: "/setpoint" },
+      { ...http.writeEndpointZ.parse({}), key: "ep1" },
     ]);
-    fireEvent.click(await screen.findByRole("treeitem", { name: /\/setpoint/ }));
+    fireEvent.click(await screen.findByRole("treeitem", { name: /New endpoint/ }));
     await pickMessageFormat("Select message format", text.name, textICD.name);
     await waitFor(async () => {
       const [ep] = await retrieveEndpoints(draft.key);
@@ -681,8 +796,8 @@ describe("Write", () => {
     const open = createField("open", "boolean");
     const { ic, message } = await createFormat([value, open]);
     const { container, httpServer, draft } = await renderWrite([
-      createEndpoint("ep1", "/setpoint", ic, message, [value, open]),
-      { ...createEndpoint("ep2", "/off", ic, message, [value, open]), disabled: true },
+      createEndpoint("ep1", ic, message, [value, open]),
+      { ...createEndpoint("ep2", ic, message, [value, open]), disabled: true },
     ]);
     const created = await deployAndAwaitTask(
       client,

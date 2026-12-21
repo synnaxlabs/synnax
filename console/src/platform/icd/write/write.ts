@@ -244,21 +244,17 @@ export const channelField = (
 };
 
 /**
- * @returns bindings, without the binding of a field that message lacks. The binding of
- * a parameter of the HTTP request of message stays. A field that a fixed multiplexor
- * never selects takes no channel. Each other field with no default and no binding
- * takes a channel. When no field takes one, the field of channelField does, because
- * the Core refuses a message that binds no channels.
+ * @returns bindings, without the binding of a field that message lacks. A field that a
+ * fixed multiplexor never selects takes no channel. Each other field with no default
+ * and no binding takes a channel. When no field takes one, the field of channelField
+ * does, because the Core refuses a message that binds no channels.
  */
 const suit = (
   bindings: icd.WriteBinding[],
   message: icd.Message,
 ): icd.WriteBinding[] => {
   const fields = writeFields(message);
-  const keys = new Set([
-    ...fields.map(({ key }) => key),
-    ...(message.http?.parameters ?? []).map(({ key }) => key),
-  ]);
+  const keys = new Set(fields.map(({ key }) => key));
   const kept = bindings.filter(({ field }) => keys.has(field));
   const suited = complete(kept, fields, unsentOf(message, kept));
   const first = channelField(message, kept);
