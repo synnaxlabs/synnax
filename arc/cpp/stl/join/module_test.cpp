@@ -42,20 +42,20 @@ std::int64_t secs(const double s) {
 
 /// @brief a program of two float64 sources that feed the inputs of a join, with input
 /// 0 the primary.
-struct Setup {
+struct Program {
     ir::IR ir;
     std::shared_ptr<runtime::state::State> state;
     std::int64_t now = 0;
 
-    explicit Setup(const bool arrival = false): ir(build(arrival)) {
+    explicit Program(const bool arrival = false): ir(build(arrival)) {
         this->state = testutil::open_state(this->ir);
     }
 
-    [[nodiscard]] Config config() {
+    [[nodiscard]] ModuleConfig config() {
         return {.now = [this] { return x::telem::Timestamp(this->now); }};
     }
 
-    std::unique_ptr<runtime::node::Node> create(Config cfg) {
+    std::unique_ptr<runtime::node::Node> create(ModuleConfig cfg) {
         Module module(std::move(cfg));
         return ASSERT_NIL_P(module.create(
             runtime::node::Config(
@@ -168,7 +168,7 @@ struct Counts {
 }
 
 TEST(JoinModule, ReturnsNotFoundForAnotherType) {
-    Setup setup;
+    Program setup;
     auto ir_node = setup.ir.nodes[2];
     ir_node.type = "not_join";
     Module module(setup.config());
@@ -185,8 +185,12 @@ TEST(JoinModule, ReturnsNotFoundForAnotherType) {
 }
 
 TEST(JoinModule, CreatesAJoinThroughAMultiFactory) {
-    Setup setup;
-    runtime::node::MultiFactory multi({std::make_shared<Module>(setup.config())});
+    Program setup;
+    runtime::node::MultiFactory multi(
+        std::vector<std::shared_ptr<runtime::node::Factory>>{
+            std::make_shared<Module>(setup.config())
+        }
+    );
     const auto node = ASSERT_NIL_P(multi.create(
         runtime::node::Config(
             setup.ir,
@@ -198,7 +202,7 @@ TEST(JoinModule, CreatesAJoinThroughAMultiFactory) {
 }
 
 TEST(JoinModule, RefusesAJoinWithAnArrivalTimedPrimary) {
-    Setup setup;
+    Program setup;
     auto ir_node = setup.ir.nodes[2];
     for (auto &p: ir_node.inputs)
         if (p.name == "arrival_0") p.value = 1;
@@ -218,7 +222,7 @@ TEST(JoinModule, RefusesAJoinWithAnArrivalTimedPrimary) {
 /// @brief the outputs take the primary's stamps, alignment, and clock, and each input
 /// holds its sample at or before each stamp.
 TEST(JoinNode, EmitsTheJoinedSamplesWithThePrimarysStampsAndClock) {
-    Setup setup;
+    Program setup;
     auto node = setup.create(setup.config());
     setup.write(1, {10, 20}, {1, 2});
     setup.write(0, {1, 2, 3}, {1, 1.5, 2}, 5, 7);
@@ -241,18 +245,18 @@ TEST(JoinNode, EmitsTheJoinedSamplesWithThePrimarysStampsAndClock) {
     EXPECT_EQ(out_1->time_range.end.nanoseconds(), secs(2) + 1);
 }
 
-/// @brief input 1 stops past its hold limit at 25 s, so the stamp there drops and the
-/// primary's stamps split into two runs in one pass. The node emits the first, wakes
-/// itself, and emits the second on its next pass with no new input.
+/// @brief input 1 has no sample within its hold limit of 25 s, so the stamp there drops
+/// and the primary's stamps split into two runs in one pass. The node emits the first,
+/// wakes itself, and emits the second on its next pass with no new input.
 TEST(JoinNode, EmitsOneRunPerPassAndWakesItselfWhileRunsRemain) {
-    Setup setup;
+    Program setup;
     auto node = setup.create(setup.config());
     std::vector<double> held;
     for (size_t i = 0; i <= 16; i++)
         held.push_back(static_cast<double>(i));
-    held.push_back(30);
+    held.insert(held.end(), {30, 31, 32});
     setup.write(1, held, held);
-    setup.write(0, {1, 2, 3, 4}, {1, 2, 25, 31}, 0);
+    setup.write(0, {1, 2, 3, 4}, {1, 2, 25, 30.5}, 0);
     Counts counts;
     auto ctx = counts.context();
     ASSERT_NIL(node->next(ctx));
@@ -269,7 +273,7 @@ TEST(JoinNode, EmitsOneRunPerPassAndWakesItselfWhileRunsRemain) {
 }
 
 TEST(JoinNode, HoldsTheNewestSampleOfAnArrivalTimedInput) {
-    Setup setup(true);
+    Program setup(true);
     auto node = setup.create(setup.config());
     setup.write(1, {10, 20}, {100, 200});
     setup.write(0, {1, 2}, {1, 2});
@@ -282,7 +286,7 @@ TEST(JoinNode, HoldsTheNewestSampleOfAnArrivalTimedInput) {
 /// @brief the stale hook hears of an input only once the primary settles, and of each
 /// input once.
 TEST(JoinNode, ReportsStaleInputsOnlyAfterTheJoinSettles) {
-    Setup setup;
+    Program setup;
     std::vector<Stale> heard;
     auto cfg = setup.config();
     cfg.stale = [&](const std::span<const Stale> s) {
@@ -312,7 +316,7 @@ TEST(JoinNode, ReportsStaleInputsOnlyAfterTheJoinSettles) {
 /// @brief the node starts the read of stored samples at its first pass, for each input
 /// other than the primary with a clock, and loads them once the read lands.
 TEST(JoinNode, LoadsStoredSamplesOnceTheReadLands) {
-    Setup setup;
+    Program setup;
     std::vector<std::vector<size_t>> asked;
     std::promise<std::vector<Stored>> promise;
     auto cfg = setup.config();
@@ -355,7 +359,7 @@ TEST(JoinNode, LoadsStoredSamplesOnceTheReadLands) {
 /// @brief an input pushed before the read lands keeps its live samples, and a failed
 /// read reaches the failed hook.
 TEST(JoinNode, KeepsLiveSamplesOfAnInputPushedBeforeTheReadLands) {
-    Setup setup;
+    Program setup;
     std::promise<std::vector<Stored>> promise;
     std::vector<size_t> failed;
     auto cfg = setup.config();
@@ -385,7 +389,7 @@ TEST(JoinNode, KeepsLiveSamplesOfAnInputPushedBeforeTheReadLands) {
 }
 
 TEST(JoinNode, GivesAFailedReadToTheFailedHook) {
-    Setup setup;
+    Program setup;
     std::promise<std::vector<Stored>> promise;
     std::vector<size_t> failed;
     auto cfg = setup.config();

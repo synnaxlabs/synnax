@@ -54,7 +54,7 @@ struct Stored {
 };
 
 /// @brief configures the joins that a Module creates.
-struct Config {
+struct ModuleConfig {
     /// @brief returns the arrival of the frame that the runtime computes. It must be
     /// monotonic. Required.
     x::telem::NowFunc now;
@@ -78,7 +78,7 @@ struct Config {
 /// clock. While runs remain, it wakes itself.
 class Node : public runtime::node::Node {
     runtime::state::Node state;
-    Config cfg;
+    ModuleConfig cfg;
     std::unique_ptr<Join> join;
     Output out;
     /// @brief the index of the run of out that the node emits next, and the entries of
@@ -174,7 +174,7 @@ class Node : public runtime::node::Node {
 public:
     Node(
         runtime::state::Node &&state,
-        Config cfg,
+        ModuleConfig cfg,
         std::unique_ptr<Join> join,
         std::vector<size_t> inputs,
         std::vector<x::telem::DataType> types,
@@ -240,10 +240,10 @@ public:
 /// @brief creates the join nodes of a calculation. Build one for each runtime, so each
 /// open of the runtime starts fresh joins.
 class Module : public stl::Module {
-    Config cfg;
+    ModuleConfig cfg;
 
 public:
-    explicit Module(Config cfg): cfg(std::move(cfg)) {}
+    explicit Module(ModuleConfig cfg): cfg(std::move(cfg)) {}
 
     [[nodiscard]] bool handles(const std::string &node_type) const override {
         return node_type == TYPE;
