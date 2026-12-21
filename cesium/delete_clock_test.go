@@ -409,8 +409,9 @@ var _ = Describe("The end of a clock with no channel", func() {
 					disk.SetOptions(WithFailReadAt(parts...))
 				}
 
-				It("Should report it, and leave out the clock that only the part "+
-					"shows unused, so the delete of the keys goes on",
+				It("Should report it, leave out the clock that only the part shows "+
+					"unused, and refuse a delete of a key whose kind only the part "+
+					"shows until the part reads again",
 					func(ctx SpecContext) {
 						stamps := wrote(ctx, seconds(10, 11), d1, d2)
 						// The open segment of w keeps the clock in memory, while the
@@ -427,6 +428,16 @@ var _ = Describe("The end of a clock with no channel", func() {
 							MatchError(ErrFault),
 							MatchError(ContainSubstring("users of clock")),
 						)))
+						// A clock that only the part names keys of could lose their
+						// stamps in a delete as a data key.
+						Expect(db.Delete(keys)).To(MatchError(ErrFault))
+						for _, key := range keys {
+							Expect(db.Keys()).To(ContainElement(SatisfyAll(
+								HaveField("Key", key),
+								HaveField("Deleted", false),
+							)))
+						}
+						disk.SetOptions()
 						Expect(db.Delete(keys)).To(Succeed())
 						for _, key := range keys {
 							Expect(db.Keys()).ToNot(ContainElement(SatisfyAll(
