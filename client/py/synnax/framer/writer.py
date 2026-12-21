@@ -89,6 +89,7 @@ class WriterConfig(BaseModel):
     time_groups: list[list[channel.Key]] | None = None
     arrival_timed: bool = False
     time_of: channel.Key | None = None
+    data_types: dict[channel.Key, str] | None = None
 
 
 class WriterRequest(BaseModel):
@@ -191,6 +192,11 @@ def open_config(
         time_groups=adapter.time_groups,
         arrival_timed=arrival_timed,
         time_of=adapter.time_of,
+        data_types=(
+            None
+            if adapter.data_types is None
+            else {k: str(dt) for k, dt in adapter.data_types.items()}
+        ),
     )
 
 

@@ -8,7 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import { EOF, type Stream, type WebSocketClient } from "@synnaxlabs/freighter";
-import { control, disposable, errors, TimeSpan, TimeStamp, zod } from "@synnaxlabs/x";
+import {
+  control,
+  DataType,
+  disposable,
+  errors,
+  TimeSpan,
+  TimeStamp,
+  zod,
+} from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { channel } from "@/channel";
@@ -109,6 +117,7 @@ const netWriterConfigZ = baseWriterConfigZ.extend({
   keys: channel.keyZ.array().optional(),
   timeGroups: channel.keyZ.array().array().optional(),
   timeOf: channel.keyZ.optional(),
+  dataTypes: z.record(z.string(), z.string()).optional(),
 });
 
 export type NetWriterConfig = z.input<typeof netWriterConfigZ>;
@@ -128,6 +137,12 @@ const intermediateWriterConfigZ = baseWriterConfigZ.extend({
    * Use it to add data to times that are already stored.
    */
   timeOf: channel.keyZ.or(channel.nameZ).optional(),
+  /**
+   * dataTypes sets the data type that the writer writes for a channel, by channel name
+   * or key. A channel with no entry takes its data type at the open. Each entry names a
+   * channel of the writer, and an index channel takes only its own data type.
+   */
+  dataTypes: z.record(z.string(), DataType.z).optional(),
 });
 
 /** Zod schema for {@link WriterConfig}. A bare channel list parses as a config. */
@@ -240,7 +255,11 @@ export class Writer {
     config: WriterConfig,
   ): Promise<Writer> {
     const cfg = zod.parse(writerConfigZ, config);
-    const adapter = await WriteAdapter.open(retrieveChannels, cfg.channels);
+    const adapter = await WriteAdapter.open(
+      retrieveChannels,
+      cfg.channels,
+      cfg.dataTypes,
+    );
     client = client.withCodec(new WSWriterCodec(adapter.codec));
     const [timeGroups, timeOf] = await Promise.all([
       cfg.timeGroups == null
@@ -252,7 +271,13 @@ export class Writer {
     const writer = new Writer(stream, adapter);
     const { clocks } = await writer.execute({
       command: WriterCommand.Open,
-      config: { ...cfg, keys: adapter.keys, timeGroups, timeOf: timeOf[0] },
+      config: {
+        ...cfg,
+        keys: adapter.keys,
+        timeGroups,
+        timeOf: timeOf[0],
+        dataTypes: adapter.dataTypes,
+      },
     });
     adapter.setClocks(clocks ?? [], timeGroups);
     return writer;

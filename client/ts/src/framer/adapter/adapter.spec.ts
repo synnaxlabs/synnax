@@ -347,6 +347,56 @@ describe("writes to a bytes channel", () => {
   });
 });
 
+describe("writes with a named data type", () => {
+  const KEY = 1;
+  const OTHER_KEY = 2;
+  const create = (key: channel.Key, name: channel.Name): channel.Payload =>
+    channel.payloadZ.parse({
+      key,
+      name,
+      dataType: DataType.FLOAT32,
+      leaseholder: 1,
+      virtual: true,
+    });
+  const channels = new Map([
+    [KEY, create(KEY, "pressure")],
+    [OTHER_KEY, create(OTHER_KEY, "temperature")],
+  ]);
+  const retrieve: ChannelRetriever = async (lookups) =>
+    lookups.map((l) =>
+      [...channels.values()].find((c) => c.key === l || c.name === l)!,
+    );
+
+  it.each([
+    ["key", String(KEY)],
+    ["name", "pressure"],
+  ])("should write the samples in the data type named by %s", async (_, lookup) => {
+    const adapter = await WriteAdapter.open(retrieve, [KEY, OTHER_KEY], {
+      [lookup]: DataType.FLOAT64,
+    });
+    expect(adapter.dataTypes).toEqual({ [KEY]: "float64" });
+    const frame = await adapter.adapt({ [KEY]: [1.5], [OTHER_KEY]: [2.5] });
+    expect(frame.get(KEY).dataType).toEqual(DataType.FLOAT64);
+    expect(frame.get(OTHER_KEY).dataType).toEqual(DataType.FLOAT32);
+    const decoded = new Frame(adapter.codec.decode(adapter.encode(frame)));
+    expect(decoded.get(KEY).dataType).toEqual(DataType.FLOAT64);
+    expect([...decoded.get(KEY)]).toEqual([1.5]);
+  });
+
+  it("should name no data types when the open names none", async () => {
+    const adapter = await WriteAdapter.open(retrieve, [KEY]);
+    expect(adapter.dataTypes).toBeUndefined();
+  });
+
+  it("should refuse a data type for a channel that the writer does not open", async () => {
+    await expect(
+      WriteAdapter.open(retrieve, [KEY], { temperature: DataType.FLOAT64 }),
+    ).rejects.toThrow(
+      "cannot name the data type of temperature, which is not a channel of the writer",
+    );
+  });
+});
+
 describe("writes to a json channel", () => {
   const KEY = 1;
   const FLOAT_KEY = 2;

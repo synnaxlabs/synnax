@@ -263,6 +263,52 @@ describe("Writer", () => {
     });
   });
 
+  describe("data types", () => {
+    const createVirtual = async (): Promise<channel.Channel> =>
+      await client.channels.create({
+        name: id.create(),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+
+    test.each(["key", "name"])(
+      "should write a channel in the data type named by %s",
+      async (namedBy) => {
+        const ch = await createVirtual();
+        await using streamer = await client.openStreamer(ch.key);
+        await using writer = await client.openWriter({
+          channels: ch.key,
+          dataTypes: { [namedBy === "key" ? ch.key : ch.name]: DataType.FLOAT64 },
+        });
+        await writer.write(ch.key, [1.5, 2.5]);
+        const series = (await streamer.read()).get(ch.key);
+        expect(series.dataType).toEqual(DataType.FLOAT64);
+        expect(Array.from(series)).toEqual([1.5, 2.5]);
+      },
+    );
+
+    test("should refuse another data type for an index channel", async () => {
+      const [index, data] = await newIndexedPair(client);
+      await expect(
+        client.openWriter({
+          start: TimeStamp.seconds(1),
+          channels: [index, data],
+          dataTypes: { [index.key]: DataType.INT64 },
+        }),
+      ).rejects.toThrow("is an index of type timestamp, so the writer cannot write");
+    });
+
+    test("should refuse a data type for a channel that the writer does not open", async () => {
+      const [ch, other] = [await createVirtual(), await createVirtual()];
+      await expect(
+        client.openWriter({
+          channels: ch.key,
+          dataTypes: { [other.name]: DataType.FLOAT64 },
+        }),
+      ).rejects.toThrow(ValidationError);
+    });
+  });
+
   describe("Writer", () => {
     test("basic write", async () => {
       const channels = await newIndexedPair(client);

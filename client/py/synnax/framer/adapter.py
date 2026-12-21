@@ -31,6 +31,7 @@ from synnax.framer.frame import (
     is_dataframe,
 )
 from synnax.telem import (
+    CrudeDataType,
     CrudeSeries,
     DataType,
     LimitReduction,
@@ -257,6 +258,9 @@ class WriteFrameAdapter:
     codec: Codec
     time_groups: list[list[channel.Key]] | None
     time_of: channel.Key | None
+    # The data type that the writer writes for each channel that the open named one
+    # for.
+    data_types: dict[channel.Key, DataType] | None
     arrival_timed: bool
 
     def __init__(
@@ -280,6 +284,7 @@ class WriteFrameAdapter:
         self.codec = Codec()
         self.time_groups = None
         self.time_of = None
+        self.data_types = None
         self.arrival_timed = False
 
     def update(
@@ -288,14 +293,35 @@ class WriteFrameAdapter:
         *,
         time_groups: Sequence[channel.Params] | None = None,
         time_of: channel.Key | str | channel.Payload | None = None,
+        data_types: Mapping[channel.Key | str, CrudeDataType] | None = None,
         arrival_timed: bool = False,
     ) -> None:
         lookups = channel.lookups(channels)
         groups = [channel.lookups(g) for g in time_groups or []]
         sources = [] if time_of is None else channel.lookups(time_of)
-        refs = list(dict.fromkeys(chain(lookups, *groups, sources)))
+        typed = list((data_types or {}).keys())
+        refs = list(dict.fromkeys(chain(lookups, *groups, sources, typed)))
         by_ref = dict(zip(refs, self.retriever.look_up(refs), strict=True))
         found = [by_ref[ref] for ref in lookups]
+        held = {ch.key for ch in found}
+        for ref in typed:
+            if by_ref[ref].key not in held:
+                raise ValidationError(
+                    f"cannot name the data type of {ref}, which is not a channel of "
+                    "the writer"
+                )
+        self.data_types = (
+            None
+            if data_types is None or len(data_types) == 0
+            else {by_ref[r].key: DataType(dt) for r, dt in data_types.items()}
+        )
+        named = self.data_types or {}
+        found = [
+            ch
+            if ch.key not in named
+            else ch.model_copy(update={"data_type": named[ch.key]})
+            for ch in found
+        ]
         self.time_groups = (
             None
             if time_groups is None
