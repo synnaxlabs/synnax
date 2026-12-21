@@ -49,12 +49,11 @@ const addEntry = async (): Promise<HTMLElement> => {
 };
 
 describe("CAN read task form", () => {
-  it("should offer no start request or poll on an entry, since a CAN device sends on its own", async () => {
+  it("should offer no requests on an entry, since a CAN device sends on its own", async () => {
     await addEntry();
     await findDetailsButton("Add message");
     expect(screen.queryByLabelText(/^Start request/)).toBeNull();
-    expect(screen.queryByLabelText(/^Query/)).toBeNull();
-    expect(screen.queryByLabelText(/^Rate/)).toBeNull();
+    expect(screen.queryByLabelText(/^New request/)).toBeNull();
   });
 
   it("should mark a new entry until its message has a CAN identifier", async () => {

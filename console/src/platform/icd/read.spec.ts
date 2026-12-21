@@ -45,6 +45,7 @@ describe("ICD", () => {
       key: uuid.create(),
       name: "command",
       payload,
+      replies: [],
     });
 
     it("should give each field of a text message", () => {

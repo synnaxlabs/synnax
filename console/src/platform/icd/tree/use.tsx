@@ -422,6 +422,7 @@ export const use = <
         siblings.length > 0
           ? createSiblingPayload(siblings, "json")
           : fallbackPayload(),
+      replies: [],
     };
     form.insert(PICD.formPath.messages, message, held.at(-1)?.key);
     made.current.add(message.key);
@@ -482,6 +483,7 @@ export const use = <
       key: uuid.create(),
       name: messageName(sourceKey, held),
       payload: createPayload(format),
+      replies: [],
     };
     form.insert(PICD.formPath.messages, message, held.at(-1)?.key);
     made.current.add(message.key);

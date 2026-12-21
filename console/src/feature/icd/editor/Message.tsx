@@ -47,9 +47,10 @@ const formatChangeDescription = (fields: number, used: boolean): string => {
 };
 
 /**
- * Edits a message: its format, its cycle time, how frames match it, and its fields. A
- * format switch replaces the payload with an empty one of the new format. When the
- * message has fields or tasks use the ICD, the switch asks first.
+ * Edits a message: its format, its cycle and reply times, the messages that answer it,
+ * how frames match it, and its fields. A format switch replaces the payload with an
+ * empty one of the new format. When the message has fields or tasks use the ICD, the
+ * switch asks first.
  */
 export const Message = ({ path, autoFocus = false }: MessageProps): ReactElement => {
   const payloadPath = path.payload;
@@ -58,10 +59,11 @@ export const Message = ({ path, autoFocus = false }: MessageProps): ReactElement
   const json = deep.variant(payloadPath, "format", "json");
   const { get, set, mode } = Form.useContext();
   const format = Form.useFieldValue(payloadPath.format);
-  const { key } = Panel.useTabResource();
+  const key = Form.useFieldValue(path.key);
+  const { key: icdKey } = Panel.useTabResource();
   const confirm = ICD.useConfirm();
   // Uses that did not load can hold tasks, so the switch asks then too.
-  const used = useUses(key)?.length !== 0;
+  const used = useUses(icdKey)?.length !== 0;
   const handleFormatChange = async (next: payload.Format): Promise<void> => {
     const current = get<icd.Payload>(payloadPath, { optional: true })?.value;
     if (current == null || current.format === next) return;
@@ -70,7 +72,7 @@ export const Message = ({ path, autoFocus = false }: MessageProps): ReactElement
       const name = get<string>(path.name).value;
       const shown = name.trim() === "" ? "this message" : name;
       const confirmed = await confirm({
-        icd: { key, name: get<string>(PICD.formPath.name).value },
+        icd: { key: icdKey, name: get<string>(PICD.formPath.name).value },
         title: "ICD.Change format",
         message: `Change ${shown} to ${FORMAT_NAMES[next]}?`,
         description: formatChangeDescription(fields.length, used),
@@ -106,12 +108,21 @@ export const Message = ({ path, autoFocus = false }: MessageProps): ReactElement
             </Select.Buttons>
           </Input.Item>
         </Flex.Box>
-        <ICD.CycleField
-          path={path.cycleTime}
-          label="Cycle time"
-          placeholder="None"
-          toValue={(span) => span}
-        />
+        <Flex.Box x>
+          <ICD.CycleField
+            path={path.cycleTime}
+            label="Cycle time"
+            placeholder="None"
+            toValue={(span) => span}
+          />
+          <ICD.CycleField
+            path={path.replyTime}
+            label="Reply time"
+            placeholder="100 ms"
+            toValue={(span) => span}
+          />
+        </Flex.Box>
+        <ICD.RepliesField message={key} />
       </Form.Section>
       {format === "binary" && (
         <>

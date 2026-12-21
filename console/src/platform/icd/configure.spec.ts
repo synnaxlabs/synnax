@@ -45,6 +45,7 @@ const createBound = (
     key: uuid.create(),
     name: "Status",
     payload: { format: "json", fields },
+    replies: [],
   };
   const bindings: icd.ReadBinding[] = fields.map(({ key, name }) => ({
     field: key,
@@ -126,6 +127,7 @@ const createKinds = (kinds: Kind[]) => {
         match: { type: "present", pointer: `/${names[0]}` },
         fields,
       },
+      replies: [],
     };
     source.messages.push({
       message: message.key,
@@ -224,6 +226,7 @@ describe("boundMessage", () => {
       key: uuid.create(),
       name: "Status",
       payload: { format: "json", fields: [] },
+      replies: [],
     };
     const source = createSource(message);
     expect(() => ICD.boundMessage(new Map(), source, 0, "plant/temp")).toThrow(
@@ -246,6 +249,7 @@ describe("boundMessage", () => {
           }),
         ),
       }),
+      replies: [],
     });
 
     it("should give each field a new float64 channel", async () => {
@@ -298,6 +302,7 @@ describe("boundMessage", () => {
             }),
           ],
         }),
+        replies: [],
       };
       const channels = await deployMessage(message, prefix);
       expect(channels.map(describeChannel)).toEqual([
@@ -898,6 +903,7 @@ describe("planMessage", () => {
               }),
             ],
           }),
+          replies: [],
         },
         {
           key: uuid.create(),
@@ -913,6 +919,7 @@ describe("planMessage", () => {
               }),
             ],
           }),
+          replies: [],
         },
       ];
       const source = createSource(messages[0]);

@@ -109,6 +109,7 @@ const createEndpoint = async ({
     key: uuid.create(),
     name: `${ep.method} ${ep.path}`.trim(),
     payload: { format: "json", fields: messageFields },
+    replies: [],
   };
   const format = await client.icds.create({
     name: uniqueName("format"),
@@ -141,6 +142,7 @@ const addMessage = async (
       match,
       fields,
     },
+    replies: [],
   };
   await client.icds.dispatch(
     icdKey,
@@ -482,6 +484,7 @@ describe("Read", () => {
       key: uuid.create(),
       name: uniqueName("status"),
       payload: { format: "json", fields: [pressure, mode] },
+      replies: [],
     };
     const shared = await client.icds.create({
       name: uniqueName("pump"),
@@ -699,6 +702,7 @@ describe("Read", () => {
       key: uuid.create(),
       name: uniqueName("status"),
       payload: { format: "json", fields: [next] },
+      replies: [],
     };
     const shared = await client.icds.create({
       name: uniqueName("pump"),

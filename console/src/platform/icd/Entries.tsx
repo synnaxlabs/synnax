@@ -18,7 +18,13 @@ import { Text } from "@synnaxlabs/lyra/text";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
 import { deep, payload } from "@synnaxlabs/x";
-import { type PropsWithChildren, type ReactElement, useRef, useState } from "react";
+import {
+  type PropsWithChildren,
+  type ReactElement,
+  type RefObject,
+  useRef,
+  useState,
+} from "react";
 
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
@@ -44,15 +50,14 @@ import {
 import { MessageFormatField } from "@/platform/icd/MessageFormatField";
 import { createSiblingPayload, FORMAT_KINDS } from "@/platform/icd/payload";
 import { type PlannedRead, Plans } from "@/platform/icd/Plans";
-import { PollFields } from "@/platform/icd/Poll";
 import { type Field, type Messages, readFields } from "@/platform/icd/read";
+import { Requests } from "@/platform/icd/Requests";
 import {
   addHomeMessages,
   createNumbered,
   numberedName,
   sourcePrefix,
 } from "@/platform/icd/sources";
-import { StartRequestField } from "@/platform/icd/StartRequest";
 import { Stored } from "@/platform/icd/stored";
 import { initialExpanded } from "@/platform/icd/tree/nodes";
 import { use as useTree } from "@/platform/icd/tree/use";
@@ -162,8 +167,10 @@ const messageProps = (
 interface EntryDetailsProps {
   /** The key of the entry. */
   entry: string;
-  /** Hides the start request and the poll, for a device that sends on its own. */
+  /** Hides the requests, for a device that sends on its own. */
   requestsUnsupported?: boolean;
+  /** The key of each message that the task made. */
+  made: RefObject<Set<string>>;
   /** The open form of the ICD of the entry. */
   format?: FormatForm;
   /** The props of the message of an entry that reads one. */
@@ -179,13 +186,14 @@ interface EntryDetailsProps {
 }
 
 /**
- * The details of an entry, its start request, and its poll. An entry that reads one
- * message also shows its format and timestamp, which each message of an entry that
- * reads several shows on its own.
+ * The details of an entry and its requests. An entry that reads one message also shows
+ * its format and timestamp, which each message of an entry that reads several shows on
+ * its own.
  */
 const EntryDetails = ({
   entry,
   requestsUnsupported = false,
+  made,
   format,
   message,
   onAddField,
@@ -234,13 +242,14 @@ const EntryDetails = ({
               preview={isPreview}
             />
           )}
-          {!requestsUnsupported && (
-            <>
-              <StartRequestField path={path} hex={entryFormat === "binary"} />
-              <PollFields path={path} />
-            </>
-          )}
         </PForm.Section>
+        {!requestsUnsupported && (
+          <Requests
+            entry={entry}
+            format={entryFormat ?? streamPayload(entries, messages).format}
+            made={made}
+          />
+        )}
         {format != null && message != null && (
           <MessageSections {...message} format={format} />
         )}
@@ -257,10 +266,7 @@ interface PanesProps extends EntriesProps {
 export interface EntriesProps {
   /** The device of the entries, with the channels that deploys stored for it. */
   device: { name: string; read: Task.StoredChannels["read"] };
-  /**
-   * Hides the start request and the poll of each entry, for a device that sends on its
-   * own.
-   */
+  /** Hides the requests of each entry, for a device that sends on its own. */
   requestsUnsupported?: boolean;
 }
 
@@ -383,6 +389,7 @@ const Panes = ({ device, requestsUnsupported, prefix }: PanesProps): ReactElemen
         key={entry.key}
         entry={entry.key}
         requestsUnsupported={requestsUnsupported}
+        made={made}
         format={format}
         message={
           entry.messages.length === 1
@@ -474,8 +481,8 @@ const EntryPlans = ({ prefix, stored, children }: EntryPlansProps): ReactElement
  * The entries of a task that reads ICD messages from a port or a socket, at
  * `config.entries` of its form. Each entry reads messages of one ICD. Unless
  * requestsUnsupported is set, it can send the device a start request each time the
- * connection opens, and poll it with a query. A new entry with no ICD to join reads a
- * new ICD named after the device. The channels that deploying creates start with the
+ * connection opens, and requests at their rates. A new entry with no ICD to join reads
+ * a new ICD named after the device. The channels that deploying creates start with the
  * name of the device and the position of the entry, such as `port_2_pressure`.
  */
 export const Entries = ({

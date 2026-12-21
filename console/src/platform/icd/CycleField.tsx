@@ -27,9 +27,9 @@ const spanOf = (value: CrudeTimeSpan | string): TimeSpan =>
   new TimeSpan(typeof value === "string" ? BigInt(value) : value);
 
 /**
- * How often a message is sent, at path. A number typed alone is in milliseconds, and
- * clearing the input removes the span. It refuses a span under 1ns or past the largest
- * time span.
+ * A span of time of a message at path, such as how often it is sent. A number typed
+ * alone is in milliseconds, and clearing the input removes the span. It refuses a span
+ * under 1ns or past the largest time span.
  */
 export const CycleField = <V extends CrudeTimeSpan>({
   path,

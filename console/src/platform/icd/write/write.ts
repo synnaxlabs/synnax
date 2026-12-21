@@ -17,10 +17,18 @@ import {
 import { Form } from "@synnaxlabs/lyra/form";
 import { Status } from "@synnaxlabs/lyra/status";
 import { ICD as PICD, Synnax as PSynnax, Task as PTask } from "@synnaxlabs/pluto";
-import { DataType, deep } from "@synnaxlabs/x";
+import {
+  bounds,
+  DataType,
+  deep,
+  type payload,
+  TimeSpan,
+  TimeStamp,
+  uuid,
+} from "@synnaxlabs/x";
 import type { z } from "zod";
 
-import { bindingDataType, encodes } from "@/platform/icd/dataType";
+import { bindingDataType, encodes, valueKind } from "@/platform/icd/dataType";
 import { ZERO_DEFAULTS } from "@/platform/icd/default";
 import {
   appendFields,
@@ -33,6 +41,7 @@ import {
   useMessages,
 } from "@/platform/icd/Formats";
 import { createMessage } from "@/platform/icd/inferred";
+import { rawBounds } from "@/platform/icd/range";
 import {
   type Field,
   jsonFields,
@@ -105,6 +114,67 @@ const unsentOf = (
   message.payload.format === "binary"
     ? unselected(message.payload, bindings)
     : new Set<icd.FieldKey>();
+
+/** @returns the number in b nearest zero, or zero when b holds none. */
+const nearZero = (b: bounds.Bounds): number =>
+  b.lower > b.upper ? 0 : bounds.clamp(b, 0);
+
+/** @returns the whole numbers of b, at or above floor. */
+const whole = ({ lower, upper }: bounds.Bounds, floor = -Infinity): bounds.Bounds => ({
+  lower: Math.max(Math.ceil(lower), floor),
+  upper: Math.floor(upper),
+});
+
+const INITIAL_VALUES: {
+  [K in payload.Kind]: (
+    field: Field,
+    start?: number,
+  ) => Extract<icd.WriteValue, { type: K }>;
+} = {
+  float: (f, start) => ({ type: "float", value: start ?? nearZero(rawBounds(f)) }),
+  integer: (f, start) => ({
+    type: "integer",
+    value: String(start ?? nearZero(whole(rawBounds(f)))),
+  }),
+  unsigned: (f, start) => ({
+    type: "unsigned",
+    value: String(start ?? nearZero(whole(rawBounds(f), 0))),
+  }),
+  string: () => ({ type: "string", value: "" }),
+  boolean: (_, start) => ({ type: "boolean", value: start != null && start !== 0 }),
+  timestamp: () => ({
+    type: "timestamp",
+    value: TimeStamp.now().truncate(TimeSpan.SECOND),
+  }),
+  json: () => ({ type: "json", value: "null" }),
+  uuid: () => ({ type: "uuid", value: uuid.create() }),
+  bytes: () => ({ type: "bytes", value: "" }),
+};
+
+/**
+ * @returns the fixed value that field starts with: start, the value of the first entry
+ * of a field with words, or else one the Core accepts when one fits.
+ */
+export const initialValue = (field: Field, start?: number): icd.WriteValue =>
+  INITIAL_VALUES[valueKind(field)](field, start);
+
+/**
+ * @returns the write of message as a request, which takes no channels: a fixed value
+ * for each field that it sends with no default.
+ */
+export const request = (message: icd.Message): icd.WriteMessage => {
+  const never = unsentOf(message, []);
+  return {
+    message: message.key,
+    bindings: writeFields(message)
+      .filter(({ key, default: fallback }) => fallback == null && !never.has(key))
+      .map((field) => ({
+        type: "value",
+        field: field.key,
+        value: initialValue(field),
+      })),
+  };
+};
 
 /**
  * @returns bindings with no channel on a field in never, and a new channel on each

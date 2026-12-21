@@ -24,6 +24,7 @@ import {
   createModeEntry,
   createModeField,
   expectRefused,
+  pickMessage,
   pickNewMessage,
   setField,
   typeText,
@@ -158,12 +159,9 @@ const TEMPERATURE = icd.textPayloadZ.parse({
   ],
 });
 
-const QUERY_ERROR = "Query must be pairs of hex digits, such as 01 03";
+const BYTES_ERROR = "Bytes must be pairs of hex digits, such as 01 03";
 
-const START_HEX_ERROR = "Start request must be pairs of hex digits, such as 01 03";
-
-const START_TEXT_ERROR =
-  "Start request must be text, with escapes such as \\n or \\x1F";
+const TEXT_ERROR = "Text must use escapes such as \\n or \\x1F";
 
 const RATE_ERROR = "Rate must be greater than 0";
 
@@ -290,6 +288,7 @@ describe("ICD.Entries", () => {
         format: "json",
         match: { type: "string", pointer: "/kind", value },
       }),
+      replies: [],
     });
     const reads = [message("Reading", "reading"), message("Alarm", "alarm")];
     const format = await client.icds.create({
@@ -628,8 +627,8 @@ describe("ICD.Entries", () => {
     await screen.findByDisplayValue(renamed);
   });
 
-  describe("poll", () => {
-    /** Renders a task with one entry, selected. */
+  describe("requests", () => {
+    /** Renders a task with one new entry of a binary message, selected. */
     const renderEntry = async (): Promise<task.Key> => {
       const { key, device } = await renderEntries();
       await addEntry(device);
@@ -637,168 +636,281 @@ describe("ICD.Entries", () => {
       return key;
     };
 
-    const retrievePoll = async (key: task.Key): Promise<bus.Poll | undefined> =>
-      (await retrieveEntries(key))[0].poll;
+    /** Renders a task with one stored entry of payload, selected. */
+    const renderStored = async (
+      payload: icd.Payload,
+      rest: Partial<bus.ReadEntry> = {},
+    ): Promise<{ key: task.Key; entry: bus.ReadEntry }> => {
+      const entry = await createEntry(client, payload, rest);
+      const { key } = await renderEntries({ entries: [entry] });
+      const { name } = await client.icds.retrieve(entry.icd);
+      fireEvent.click(await screen.findByRole("treeitem", { name: new RegExp(name) }));
+      return { key, entry };
+    };
 
-    it("should poll with a query written in hexadecimal, at the default rate", async () => {
+    const TEXT = icd.textPayloadZ.parse({ format: "text", fields: [] });
+
+    /** @returns the message of the ICD of entry with name, once it holds one. */
+    const awaitMessage = async (
+      entry: bus.ReadEntry,
+      name: string,
+    ): Promise<icd.Message> =>
+      await waitFor(async () => {
+        const { messages } = await client.icds.retrieve(entry.icd);
+        const found = messages.find((m) => m.name === name);
+        if (found == null) throw new Error(`no message named ${name}`);
+        return found;
+      });
+
+    it("should make a binary request from typed bytes, answered by the message the entry reads", async () => {
       const key = await renderEntry();
-      expect(screen.queryByLabelText(/^Rate/)).toBeNull();
-      const query = await typeText(/^Query/, "0x01 0302");
-      await waitFor(async () =>
-        expect(await retrievePoll(key)).toEqual({
-          query: new Uint8Array([0x01, 0x03, 0x02]),
-          rate: 1,
-        }),
-      );
-      expect(query.value).toBe("01 03 02");
+      const bytes = await typeText(/^New request bytes/, "0x01 0302");
+      const [entry] = await waitFor(async () => {
+        const entries = await retrieveEntries(key);
+        expect(entries[0].requests).toHaveLength(1);
+        return entries;
+      });
+      const message = await awaitMessage(entry, "Request");
+      expect(entry.requests[0]).toMatchObject({
+        rate: 1,
+        message: { message: message.key, bindings: [] },
+      });
+      expect(message.replies).toEqual([entry.messages[0].message]);
+      expect(message.payload).toMatchObject({
+        format: "binary",
+        fields: [
+          { name: "byte 1", kind: "unsigned", startBit: 0, bitLength: 8, default: "1" },
+          { name: "byte 2", kind: "unsigned", startBit: 8, bitLength: 8, default: "3" },
+          {
+            name: "byte 3",
+            kind: "unsigned",
+            startBit: 16,
+            bitLength: 8,
+            default: "2",
+          },
+        ],
+      });
+      expect(
+        await screen.findByLabelText<HTMLInputElement>(/^Request 1 bytes/),
+      ).toHaveValue("01 03 02");
+      expect(bytes.value).toBe("");
     });
 
-    it("should keep the rate of a poll whose query changes", async () => {
+    it("should keep bytes that do not parse, with their error, and add no request", async () => {
       const key = await renderEntry();
-      await typeText(/^Query/, "01");
-      await typeText(/^Rate/, "4");
-      await waitFor(async () => expect((await retrievePoll(key))?.rate).toBe(4));
-      await typeText(/^Query/, "02");
-      await waitFor(async () =>
-        expect(await retrievePoll(key)).toEqual({
-          query: new Uint8Array([0x02]),
-          rate: 4,
-        }),
+      await expectRefused(
+        await typeText(/^New request bytes/, "01 0"),
+        "01 0",
+        BYTES_ERROR,
+      );
+      expect((await retrieveEntries(key))[0].requests).toEqual([]);
+    });
+
+    it("should change the bytes of a request message in place", async () => {
+      const key = await renderEntry();
+      await typeText(/^New request bytes/, "01");
+      const [entry] = await waitFor(async () => {
+        const entries = await retrieveEntries(key);
+        expect(entries[0].requests).toHaveLength(1);
+        return entries;
+      });
+      const made = await awaitMessage(entry, "Request");
+      await typeText(/^Request 1 bytes/, "02 04");
+      await waitFor(async () => {
+        const changed = await awaitMessage(entry, "Request");
+        expect(changed.key).toBe(made.key);
+        expect(changed.payload.fields.map((f) => f.default)).toEqual(["2", "4"]);
+        expect(changed.payload.fields[0].key).toBe(made.payload.fields[0].key);
+      });
+      expect((await retrieveEntries(key))[0].requests[0].message.message).toBe(
+        made.key,
       );
     });
 
-    it("should save a new query while the rate is invalid, and keep the rate error", async () => {
+    it("should send one message for two requests of the same bytes", async () => {
       const key = await renderEntry();
-      await typeText(/^Query/, "01");
-      await waitFor(async () => expect(await retrievePoll(key)).toBeDefined());
-      const rate = await typeText(/^Rate/, "0");
-      await waitFor(() => expect(rate.getAttribute("aria-invalid")).toBe("true"));
-      await typeText(/^Query/, "02");
-      await waitFor(async () =>
-        expect(await retrievePoll(key)).toEqual({
-          query: new Uint8Array([0x02]),
-          rate: 1,
-        }),
-      );
-      expect(rate.getAttribute("aria-invalid")).toBe("true");
+      await typeText(/^New request bytes/, "01");
+      await screen.findByLabelText(/^Request 1 bytes/);
+      await typeText(/^New request bytes/, "01");
+      const [entry] = await waitFor(async () => {
+        const entries = await retrieveEntries(key);
+        expect(entries[0].requests).toHaveLength(2);
+        return entries;
+      });
+      const [first, second] = entry.requests;
+      expect(second.message.message).toBe(first.message.message);
+      const { messages } = await client.icds.retrieve(entry.icd);
+      expect(messages.map(({ name }) => name)).toEqual(["Message 1", "Request"]);
     });
 
-    it("should show the error of a rate beside the query only on hover", async () => {
+    it("should remove a request, and the message that its bytes made, when the bytes are cleared", async () => {
       const key = await renderEntry();
-      await typeText(/^Query/, "01");
-      await waitFor(async () => expect(await retrievePoll(key)).toBeDefined());
-      const rate = await typeText(/^Rate/, "0");
+      await typeText(/^New request bytes/, "01");
+      const [entry] = await waitFor(async () => {
+        const entries = await retrieveEntries(key);
+        expect(entries[0].requests).toHaveLength(1);
+        return entries;
+      });
+      await awaitMessage(entry, "Request");
+      await typeText(/^Request 1 bytes/, "");
+      await waitFor(async () => {
+        expect((await retrieveEntries(key))[0].requests).toEqual([]);
+        const { messages } = await client.icds.retrieve(entry.icd);
+        expect(messages.map(({ name }) => name)).toEqual(["Message 1"]);
+      });
+    });
+
+    it("should keep a picked message in the ICD when its request is removed", async () => {
+      const read = icd.messageZ.parse({ name: "Message 1", payload: TEXT });
+      const query = icd.messageZ.parse({
+        name: "Query",
+        payload: icd.payloadZ.parse({ format: "text", prefix: "READ?\n" }),
+      });
+      const format = await client.icds.create({
+        name: uniqueName("icd"),
+        messages: [read, query],
+      });
+      const entry = bus.readEntryZ.parse({
+        icd: format.key,
+        messages: [{ message: read.key }],
+      });
+      const { key } = await renderEntries({ entries: [entry] });
+      fireEvent.click(
+        await screen.findByRole("treeitem", { name: new RegExp(format.name) }),
+      );
+      await pickMessage(/^New request message/, "Query");
+      await waitFor(async () =>
+        expect((await retrieveEntries(key))[0].requests).toHaveLength(1),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Remove request 1" }));
+      await waitFor(async () =>
+        expect((await retrieveEntries(key))[0].requests).toEqual([]),
+      );
+      const { messages } = await client.icds.retrieve(entry.icd);
+      expect(messages.map(({ name }) => name)).toEqual(["Message 1", "Query"]);
+    });
+
+    it("should give a value to each field that a picked message sends with no default", async () => {
+      const level = icd.binaryFieldZ.parse({ name: "level", kind: "unsigned" });
+      const payload = icd.binaryPayloadZ.parse({ format: "binary", fields: [level] });
+      const { key } = await renderStored(payload);
+      await pickMessage(/^New request message/, "Message 1");
+      const [entry] = await waitFor(async () => {
+        const entries = await retrieveEntries(key);
+        expect(entries[0].requests).toHaveLength(1);
+        return entries;
+      });
+      expect(entry.requests[0].message.bindings).toEqual([
+        { type: "value", field: level.key, value: expect.anything() },
+      ]);
+      expect(await screen.findByLabelText(/^level/)).toBeTruthy();
+      expect(screen.queryByLabelText(/^Request 1 bytes/)).toBeNull();
+    });
+
+    it("should set the rate of a request", async () => {
+      const key = await renderEntry();
+      await typeText(/^New request bytes/, "01");
+      await typeText(/^Request 1 rate/, "4");
+      await waitFor(async () =>
+        expect((await retrieveEntries(key))[0].requests[0]?.rate).toBe(4),
+      );
+    });
+
+    it("should show the error of a rate only on hover", async () => {
+      await renderEntry();
+      await typeText(/^New request bytes/, "01");
+      const rate = await typeText(/^Request 1 rate/, "0");
       await waitFor(() => expect(rate.getAttribute("aria-invalid")).toBe("true"));
       expect(screen.queryByText(RATE_ERROR)).toBeNull();
       await expectRefused(rate, "0", RATE_ERROR);
     });
 
-    it("should keep query text that does not parse, with its error", async () => {
-      const key = await renderEntry();
-      await expectRefused(await typeText(/^Query/, "01 0"), "01 0", QUERY_ERROR);
-      expect(await retrievePoll(key)).toBeUndefined();
-    });
-
-    it("should show the query and rate of a stored poll", async () => {
-      const payload = icd.textPayloadZ.parse({ format: "text", fields: [] });
-      const entry = await createEntry(client, payload, {
-        poll: { query: new Uint8Array([0x01, 0x03]), rate: 4 },
+    it("should make a text start request with escapes, which names no reply", async () => {
+      const { key, entry } = await renderStored(TEXT);
+      const start = await typeText(/^Start request bytes/, "SUB temps\\r\\n");
+      const message = await awaitMessage(entry, "Start request");
+      expect(message.payload).toMatchObject({
+        format: "text",
+        prefix: "SUB temps\r\n",
+        fields: [],
       });
-      await renderEntries({ entries: [entry] });
-      const { name } = await client.icds.retrieve(entry.icd);
-      fireEvent.click(await screen.findByRole("treeitem", { name: new RegExp(name) }));
-      expect(await screen.findByLabelText<HTMLInputElement>(/^Query/)).toHaveValue(
-        "01 03",
-      );
-      expect(screen.getByLabelText<HTMLInputElement>(/^Rate/)).toHaveValue("4");
-    });
-
-    it("should stop polling when the query is cleared", async () => {
-      const key = await renderEntry();
-      await typeText(/^Query/, "01");
-      await waitFor(async () => expect(await retrievePoll(key)).toBeDefined());
-      await typeText(/^Query/, "");
-      await waitFor(async () => expect(await retrievePoll(key)).toBeUndefined());
-      expect(screen.queryByLabelText(/^Rate/)).toBeNull();
-    });
-  });
-
-  describe("start request", () => {
-    const retrieveStart = async (key: task.Key): Promise<Uint8Array> =>
-      (await retrieveEntries(key))[0].startRequest;
-
-    /** Renders a task with one stored entry of a new text message, selected. */
-    const renderTextEntry = async (
-      rest: Partial<bus.ReadEntry> = {},
-    ): Promise<task.Key> => {
-      const payload = icd.textPayloadZ.parse({ format: "text", fields: [] });
-      const entry = await createEntry(client, payload, rest);
-      const { key } = await renderEntries({ entries: [entry] });
-      const { name } = await client.icds.retrieve(entry.icd);
-      fireEvent.click(await screen.findByRole("treeitem", { name: new RegExp(name) }));
-      return key;
-    };
-
-    it("should save a start request written in hexadecimal for an entry of binary messages", async () => {
-      const { key, device } = await renderEntries();
-      await addEntry(device);
-      await awaitEntries(key, 1);
-      const start = await typeText(/^Start request/, "0x01 0302");
+      expect(message.replies).toEqual([]);
       await waitFor(async () =>
-        expect(await retrieveStart(key)).toEqual(new Uint8Array([0x01, 0x03, 0x02])),
-      );
-      expect(start.value).toBe("01 03 02");
-    });
-
-    it("should keep hexadecimal text that does not parse, with its error", async () => {
-      const { key, device } = await renderEntries();
-      await addEntry(device);
-      await awaitEntries(key, 1);
-      await expectRefused(
-        await typeText(/^Start request/, "01 0"),
-        "01 0",
-        START_HEX_ERROR,
-      );
-      expect(await retrieveStart(key)).toEqual(new Uint8Array());
-    });
-
-    it("should save a start request written as text with escapes for an entry of text messages", async () => {
-      const key = await renderTextEntry();
-      const start = await typeText(/^Start request/, "SUB temps\\r\\n");
-      await waitFor(async () =>
-        expect(await retrieveStart(key)).toEqual(
-          new TextEncoder().encode("SUB temps\r\n"),
-        ),
+        expect((await retrieveEntries(key))[0].startRequest).toEqual({
+          message: message.key,
+          bindings: [],
+        }),
       );
       expect(start.value).toBe("SUB temps\\r\\n");
     });
 
     it("should keep text with an unknown escape, with its error", async () => {
-      const key = await renderTextEntry();
+      const { key } = await renderStored(TEXT);
       await expectRefused(
-        await typeText(/^Start request/, "a\\q"),
+        await typeText(/^Start request bytes/, "a\\q"),
         "a\\q",
-        START_TEXT_ERROR,
+        TEXT_ERROR,
       );
-      expect(await retrieveStart(key)).toEqual(new Uint8Array());
+      expect((await retrieveEntries(key))[0].startRequest).toBeUndefined();
     });
 
-    it("should show a stored start request as text for an entry of text messages", async () => {
-      await renderTextEntry({
-        startRequest: new TextEncoder().encode('{"op":"sub"}\n'),
+    it("should make a JSON request with a field for each value of a typed document", async () => {
+      const json = icd.jsonPayloadZ.parse({ format: "json" });
+      const { key, entry } = await renderStored(json);
+      await typeText(/^New request bytes/, '{"op":"read","args":{"n":2,"fast":true}}');
+      const message = await awaitMessage(entry, "Request");
+      expect(message.payload).toMatchObject({
+        format: "json",
+        fields: [
+          { pointer: "/op", type: "string", default: "read" },
+          { pointer: "/args/n", type: "integer", default: "2" },
+          { pointer: "/args/fast", type: "boolean", default: true },
+        ],
       });
-      expect(
-        await screen.findByLabelText<HTMLInputElement>(/^Start request/),
-      ).toHaveValue('{"op":"sub"}\\n');
-    });
-
-    it("should leave the entry with no start request when the text is cleared", async () => {
-      const key = await renderTextEntry({
-        startRequest: new TextEncoder().encode("go"),
-      });
-      await typeText(/^Start request/, "");
       await waitFor(async () =>
-        expect(await retrieveStart(key)).toEqual(new Uint8Array()),
+        expect((await retrieveEntries(key))[0].requests).toHaveLength(1),
+      );
+      expect(
+        await screen.findByLabelText<HTMLInputElement>(/^Request 1 bytes/),
+      ).toHaveValue('{"op":"read","args":{"n":2,"fast":true}}');
+    });
+
+    it("should show the requests of a stored entry", async () => {
+      const read = icd.messageZ.parse({ name: "Reading", payload: TEXT });
+      const query = icd.messageZ.parse({
+        name: "Query",
+        payload: icd.payloadZ.parse({ format: "text", prefix: "READ?\r\n" }),
+        replies: [read.key],
+      });
+      const hello = icd.messageZ.parse({
+        name: "Hello",
+        payload: icd.payloadZ.parse({ format: "text", prefix: "HI\n" }),
+      });
+      const format = await client.icds.create({
+        name: uniqueName("icd"),
+        messages: [read, query, hello],
+      });
+      const entry = bus.readEntryZ.parse({
+        icd: format.key,
+        messages: [{ message: read.key }],
+        startRequest: { message: hello.key },
+        requests: [{ message: { message: query.key }, rate: 4 }],
+      });
+      await renderEntries({ entries: [entry] });
+      fireEvent.click(
+        await screen.findByRole("treeitem", { name: new RegExp(format.name) }),
+      );
+      expect(
+        await screen.findByLabelText<HTMLInputElement>(/^Request 1 bytes/),
+      ).toHaveValue("READ?\\r\\n");
+      expect(screen.getByLabelText<HTMLInputElement>(/^Request 1 rate/)).toHaveValue(
+        "4",
+      );
+      expect(
+        screen.getByLabelText<HTMLInputElement>(/^Start request bytes/),
+      ).toHaveValue("HI\\n");
+      expect(screen.getByRole("button", { name: /^Replies/ })).toHaveTextContent(
+        "Reading",
       );
     });
   });
