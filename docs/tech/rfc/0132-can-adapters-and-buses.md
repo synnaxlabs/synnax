@@ -132,7 +132,7 @@ and development protocol, which is our market.
    (`driver/transport/connection.h:52-57`), but every CAN task must see each frame that
    matches it.
 3. **Health lives in the bus status**: never in health channels
-   (`docs/agents/domain-model.md:23-24`).
+   (`docs/agents/domain-model.md:28-29`).
 4. **The Driver owns recovery and time**: every backend restarts after bus-off and
    aligns clocks the same way, because vendor defaults differ (§4.4, §4.5).
 5. **A backend ships with its adapter test**: it is visible only after its tasks pass on
@@ -143,8 +143,9 @@ and development protocol, which is our market.
    (`driver/labjack/ljm/api.h:31`), so a vendor driver installed after the Driver starts
    works with no restart.
 7. **Transports move bytes and the ICD parses**: reassembly and ISO-TP are transport;
-   the ICD declares which transport a message uses, and the task holds the query that
-   asks for a reply (`docs/agents/domain-model.md:15-22`).
+   the ICD declares which transport a message uses and holds each request with the
+   messages that answer it, and the task picks which requests it sends
+   (`docs/agents/domain-model.md:15-27`).
 8. **The Driver never sends unasked**: a bus sends only what a task asks for. Address
    claim, node start, and ECU setup are opt-in, because each can disturb a live machine.
 
@@ -368,9 +369,9 @@ Transport union on type {
 }
 ```
 
-Phase 9 ships `frame`, `j1939`, and `fast_packet`. Phase 16 adds `iso_tp`. A request's
-identifier is the transport of its ICD message (decision 15). A new variant adds to the
-union and needs no migration.
+Phase 9 ships `frame`, `j1939`, and `fast_packet`. Phase 16 adds `iso_tp`. A request is
+an ICD message of its own, so its identifier is the CAN identifier of that message
+(decision 15). A new variant adds to the union and needs no migration.
 
 | Transport     | Longest payload | The session                                          |
 | ------------- | --------------- | ---------------------------------------------------- |
@@ -438,7 +439,7 @@ names, and decodes it with the ICD. A request message may state the device's rep
 with none, the session waits 100 ms. The Core lifts its refusal of a CAN poll for such
 an entry (`core/pkg/service/can/check.go:61`).
 
-- **ISO-TP**: for an `iso_tp` message, the session sends the query in ISO-TP frames,
+- **ISO-TP**: for an `iso_tp` message, the session sends the request in ISO-TP frames,
   sends flow control after the reply's first frame, and joins the consecutive frames. It
   runs in user space, as J1939 does: the kernel `CAN_ISOTP` socket is Linux only.
   isotp-c (MIT) is the reference.
@@ -458,9 +459,9 @@ A bus may join a J1939 network as a node: `can.Bus` gains an optional
 `j1939 { name uint64, address uint8 }`. At open, the session claims the address with the
 J1939-81 address claim, defends it, and reports a lost claim in the bus status. With an
 address, the session answers RTS with CTS for transfers sent to it, sends long messages
-by BAM or RTS/CTS, and a poll can send a request (PGN 59904) for a group that a device
-sends only on request. A claim on a live machine can push another ECU off its address,
-so the field is off by default (principle 8).
+by BAM or RTS/CTS, and a read entry can send a request (PGN 59904) for a group that a
+device sends only on request. A claim on a live machine can push another ECU off its
+address, so the field is off by default (principle 8).
 
 ### 4.12 CANopen
 
@@ -492,7 +493,7 @@ values: names, addresses, data types, conversions, and the settings of the link.
 
 - **The A2L record**: an A2L file is a copy of another system's data, so it gets its own
   record and table (`a2l`), as an OPC UA node index does
-  (`docs/agents/domain-model.md:30`). It does not fit in an ICD. XCP chooses the frame
+  (`docs/agents/domain-model.md:35`). It does not fit in an ICD. XCP chooses the frame
   layout when a task starts, from the values the task reads, and A2L conversions include
   formulas and tables that ICD fields cannot hold.
 - **Reads**: an XCP read task names an A2L record, the values, and a rate for each. At

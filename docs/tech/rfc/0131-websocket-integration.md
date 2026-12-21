@@ -38,8 +38,8 @@ form with no script, across reconnects. The work lands in two phases.
    with none reads one ICD message per WebSocket message (RFC 0115 §3.0).
 2. **The task picks what it sends**: The read entry holds its start request beside
    `poll`. The device holds how the connection opens: address, TLS, login, and headers.
-   Since 2026-12-21 the request's bytes are an ICD message that the entry names (RFC
-   0115 decisions 17 and 25), and RFC 0115 Phase 35 moves `start_request` there.
+   RFC 0115 decisions 17 and 25 (2026-12-21) put the request's bytes in an ICD message
+   that the entry names, and RFC 0115 Phase 35 moves `start_request` there.
 3. **One copy of the HTTP pieces**: Login, TLS, headers, and query parameters reuse the
    types that HTTP uses. The login union moves out of `http_server.oracle` into a schema
    of its own, as TLS sits in `tls.oracle`. The Driver code and the Console section that
