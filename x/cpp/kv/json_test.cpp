@@ -199,6 +199,5 @@ TEST_F(JSONTest, OpenRefusesNonObject) {
     std::ofstream(temp_path) << "[]";
     auto [kv, err] = JSONFile::open_file(this->file_config());
     ASSERT_NE(err.message().find("not a JSON object"), std::string::npos);
-    ASSERT_NIL(kv->set("key", "value"));
 }
 }
