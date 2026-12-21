@@ -531,27 +531,27 @@ The example value is 86 B, or 81 B without `primary`. The Pebble key is
   compiles, then the API.
 - **The flip**: Phase 31 ships one migration step with a durable done marker. Before the
   Core-wide index goes, it rewrites bare names to paths by the Core-wide rule, and sets
-  the marker after the last record. A bare name whose channel's path holds a segment
-  that Arc cannot read bare stays as it is (§4.2). For each such token, the step writes
-  the key that `core/v0.62.0` bound into the Arc's lists or the calculation's `reads`,
-  so the guard of §4.2 holds from the first start. A bare name that matches channels in
-  several folders takes the path of the channel that `core/v0.62.0` resolved, the last
-  match in Gorp's key order, so a stored program keeps its channel. A warning status
-  gives the count of channels that hold the name and names no path, since the text holds
-  the path it took. The same PR makes a bare name the root channel and rewrites to paths
-  the text that the Core itself writes, such as its metrics
-  (`core/pkg/service/metrics/metrics.go:80-93`).
+  the marker after the last record. A path with a segment that Arc cannot read bare gets
+  the quoted form. A bare name stays as it is only when the text cannot take the path
+  (§4.2). For each such token, the step writes the key that `core/v0.62.0` bound into
+  the Arc's lists or the calculation's `reads`, so the guard of §4.2 holds from the
+  first start. A bare name that matches channels in several folders takes the path of
+  the channel that `core/v0.62.0` resolved, the last match in Gorp's key order, so a
+  stored program keeps its channel. A warning status gives the count of channels that
+  hold the name and names no path, since the text holds the path it took. The same PR
+  makes a bare name the root channel and rewrites to paths the text that the Core itself
+  writes, such as its metrics (`core/pkg/service/metrics/metrics.go:80-93`).
 - **Text pass**: A plan that changes a path (§4.11) lexes the text of every text-mode
   Arc and calculation outside the write lock, so a holder whose last compile failed is
   still found. The function bodies of a graph keep their paths, since no action edits
   them, and fail at the next compile. A token whose path no channel holds after the
   action gets an edit. A holder with an edit gets `update_text`, and a holder with only
-  notes, such as an edit that waits for the quotes or text that does not parse, gets
-  `keep` with its notes. Neither offers a choice. A tombstone's path counts as held: a
-  token that names it follows the tombstone when the action changes that path, so the
-  text binds at the heal. All edits of one holder come from one lex. The helper is a
-  pure function in `arc/go` (precedent: `arc/go/lsp/rename.go:114`). The Arc service
-  writes text actions, as the Core already does (`core/pkg/service/arc/actions.go:106`).
+  notes, such as an edit that a raw format string cannot hold, gets `keep` with its
+  notes. Neither offers a choice. A tombstone's path counts as held: a token that names
+  it follows the tombstone when the action changes that path, so the text binds at the
+  heal. All edits of one holder come from one lex. The helper is a pure function in
+  `arc/go` (precedent: `arc/go/lsp/rename.go:114`). The Arc service writes text actions,
+  as the Core already does (`core/pkg/service/arc/actions.go:106`).
 - **Form**: An edit writes the bare form only when every segment is an identifier and
   none is an Arc keyword, literal, or type name, and the name does not clash with a
   variable or a module member. Any other path gets the quoted form, with `\`, `'`, and

@@ -93,9 +93,8 @@ func (s *Service) ReadText(
 // Arc does, against a root that reads snap and records each lookup in lookups. It
 // returns the scope at a line, counted from 1, and a column in runes, counted from 0,
 // and whether src parses. For src that does not parse, each position gets a root that
-// holds only the channels, and reads a bare name as resolver.BareGuard does with the
-// lists of the Arc. A src that does not compile is not an error. AnalyzeText returns
-// query.ErrNotFound when snap holds no Arc with key.
+// holds only the channels. A src that does not compile is not an error. AnalyzeText
+// returns query.ErrNotFound when snap holds no Arc with key.
 func (s *Service) AnalyzeText(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -110,26 +109,16 @@ func (s *Service) AnalyzeText(
 		return nil, false, err
 	}
 	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
-	base := a.Base()
-	kept := slices.Concat(base.Reads, base.Writes)
 	parsed, diag := arctext.Parse(arctext.Text{Raw: src}, cfg)
 	if parses := diag == nil || diag.Ok(); !parses {
-		guard, err := resolver.NewBareGuard(
-			ctx,
-			s.cfg.Channel,
-			snap,
-			lookups,
+		channels := symbol.NewRoot(
 			resolver.NewChecked(s.cfg.Channel, snap, lookups),
-			kept,
 			nil,
 		)
-		if err != nil {
-			return nil, false, err
-		}
-		channels := symbol.NewRoot(guard, nil)
-		guard.Bind(channels)
 		return func(int, int) *symbol.Symbol { return channels }, false, nil
 	}
+	base := a.Base()
+	kept := slices.Concat(base.Reads, base.Writes)
 	root, _, err := s.checkedRoot(ctx, snap, lookups, kept)
 	if err != nil {
 		return nil, false, err

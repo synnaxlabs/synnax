@@ -1071,8 +1071,7 @@ func (s *Symbol) member(name string, opts resolveOpts) (*Symbol, bool) {
 }
 
 // ChannelText returns the text that names the channel at path at s: path as it is, or
-// in
-// single quotes when Arc does not read it there as the channel. The path must not be
+// in single quotes when Arc does not read it there as the channel. The path must not be
 // empty.
 func (s *Symbol) ChannelText(path string) string {
 	return parser.ChannelText(path, s.Captures)

@@ -105,8 +105,7 @@ func (c *tokenCache) of(content string) contentTokens {
 }
 
 // pathAt returns the dotted or quoted name whose text holds pos, in code or in a
-// placeholder of a
-// format string.
+// placeholder of a format string.
 func (d *document) pathAt(pos protocol.Position) (pathToken, bool) {
 	lexed := d.tokens.of(d.displayContent())
 	if p, ok := pathTokenAt(lexed.paths, pos); ok {

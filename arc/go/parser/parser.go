@@ -451,8 +451,8 @@ func (e *errorListener) SyntaxError(
 }
 
 // pathHint returns the hint to quote the dotted name around the offending token when
-// Arc
-// does not lex one of its segments as an identifier, such as a folder named a keyword.
+// Arc does not lex one of its segments as an identifier, such as a folder named a
+// keyword.
 func (e *errorListener) pathHint(recognizer antlr.Recognizer, offending any) string {
 	p, isParser := recognizer.(antlr.Parser)
 	t, isToken := offending.(antlr.Token)

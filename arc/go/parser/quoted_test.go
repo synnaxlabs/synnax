@@ -174,4 +174,14 @@ var _ = Describe("Quoted paths", func() {
 		Entry("quoted", "'pt_01'", false, false),
 		Entry("quoted with folders", "'stand.pt_01'", false, false),
 	)
+
+	DescribeTable("Text should give the text that reads as the name",
+		func(src string) {
+			Expect(primaryName(src).Text()).To(Equal(src))
+		},
+		Entry("bare", "pt_01"),
+		Entry("dotted", "stand.pt_01"),
+		Entry("quoted", "'pt_01'"),
+		Entry("quoted with an escape", `'Stand A.it\'s'`),
+	)
 })

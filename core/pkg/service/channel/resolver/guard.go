@@ -56,9 +56,9 @@ type heldChannel struct {
 // as snap holds them. It records their paths in lookups. A key that no channel holds is
 // left out. allowed returns whether the reader of the diagnostics of the guard may
 // retrieve a record, or is nil when any reader may retrieve each. A diagnostic names
-// the path of a kept channel only when the root of
-// the guard shows channel names (symbol.WithChannelNamesHidden) and allowed accepts the
-// channel and its folders. Call Bind before the compile.
+// the path of a kept channel only when the root of the guard shows channel names
+// (symbol.WithChannelNamesHidden) and allowed accepts the channel and its folders. Call
+// Bind before the compile.
 func NewBareGuard(
 	ctx context.Context,
 	channels *channel.Service,
@@ -143,11 +143,11 @@ func (g *BareGuard) Bind(root *symbol.Symbol) { g.root = root }
 // by name through the root of g (symbol.Symbol.ResolvedChannels). A module that the
 // text imports reads through its own root, so its channels do not count. The
 // diagnostics name each kept channel in a folder that the text no longer reads while it
-// reads the channel of its bare name, which is not kept. Each names the path
-// of its channel only as NewBareGuard describes. locate returns the range of each read
-// of a bare name in the text. Check places a diagnostic on each range of its name, and
-// gives it no position when locate is nil or gives no range. Check returns nil when
-// there is no diagnostic.
+// reads the channel of its bare name, which is not kept. Each names the path of its
+// channel only as NewBareGuard describes. locate returns the range of each read of a
+// bare name in the text. Check places a diagnostic on each range of its name, and gives
+// it no position when locate is nil or gives no range. Check returns nil when there is
+// no diagnostic.
 func (g *BareGuard) Check(
 	ctx context.Context,
 	locate func(name string) []protocol.Range,
@@ -242,8 +242,7 @@ func (g *BareGuard) moved(
 		return false, err
 	}
 	bound := channel.Key(sym.ID)
-	return !g.kept.Contains(bound) &&
-		uses(used, bound), nil
+	return !g.kept.Contains(bound) && uses(used, bound), nil
 }
 
 // uses reports whether used yields the channel with key.

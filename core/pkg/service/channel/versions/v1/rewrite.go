@@ -175,7 +175,7 @@ type Reference struct {
 
 // Result is what a rewrite made of a stored text.
 type Result struct {
-	// Text is the rewritten text. It is the stored text when a reference is kept.
+	// Text is the rewritten text. A kept reference keeps its stored text.
 	Text string
 	// Parsed is false when the text does not parse, or a v0.62 Core could not bind it.
 	Parsed bool
@@ -194,8 +194,6 @@ type Rewriter struct {
 	Config parser.Config
 	// Ambient holds the global symbols beside the channels.
 	Ambient []*symbol.Symbol
-	// held holds each name that Rewrite keeps at every reference.
-	held set.Set[string]
 }
 
 // RewriteAll rewrites the text of each of srcs, the texts of one holder, as Rewrite
@@ -217,14 +215,13 @@ func (w Rewriter) RewriteAll(ctx context.Context, srcs []Source) ([]Result, erro
 	if !w.Renames.independent || len(kept) == 0 {
 		return results, nil
 	}
-	w.held = kept
 	for i, src := range srcs {
 		if !slices.ContainsFunc(results[i].References, func(r Reference) bool {
 			return !r.Kept && kept.Contains(r.Name)
 		}) {
 			continue
 		}
-		res, err := w.Rewrite(ctx, src)
+		res, err := w.rewrite(ctx, src, kept)
 		if err != nil {
 			return nil, err
 		}
@@ -245,6 +242,16 @@ func (w Rewriter) RewriteAll(ctx context.Context, srcs []Source) ([]Result, erro
 // reference and writes the others. It also keeps each reference whose new text the raw
 // format string around it cannot hold. It keeps all references of a name, or none.
 func (w Rewriter) Rewrite(ctx context.Context, src Source) (Result, error) {
+	return w.rewrite(ctx, src, nil)
+}
+
+// rewrite rewrites the text of src as Rewrite does, and for a PathRename keeps each
+// reference with a name in held.
+func (w Rewriter) rewrite(
+	ctx context.Context,
+	src Source,
+	held set.Set[string],
+) (Result, error) {
 	candidates, spans := w.find(src.Text, w.Renames.Rename)
 	base, parsed, err := w.parse(ctx, src, src.Text, names{renames: w.Renames})
 	if err != nil {
@@ -300,7 +307,7 @@ func (w Rewriter) Rewrite(ctx context.Context, src Source) (Result, error) {
 		}
 		return res, nil
 	}
-	res.Text = write(src.Text, res.References, written, w.held)
+	res.Text = write(src.Text, res.References, written, held)
 	return res, nil
 }
 

@@ -82,8 +82,7 @@ func (s *Service) ReadText(
 // analyzer that a compile of the calculation runs, against channels that snap holds,
 // and records each lookup in lookups. It returns the scope at a line of src, counted
 // from 1, and a column in runes, counted from 0, and whether src parses. For src that
-// does not parse, each position gets a root that holds only the channels, and reads a
-// bare name as resolver.BareGuard does with the reads of the calculation. A src that
+// does not parse, each position gets a root that holds only the channels. A src that
 // does not compile is not an error. AnalyzeText returns query.ErrNotFound when snap
 // holds no calculation with key.
 func (s *Service) AnalyzeText(
@@ -117,20 +116,7 @@ func (s *Service) AnalyzeText(
 		return nil, false, err
 	}
 	if !result.Scoped() {
-		guard, err := resolver.NewBareGuard(
-			ctx,
-			s.channels,
-			snap,
-			lookups,
-			symbols,
-			c.Reads,
-			nil,
-		)
-		if err != nil {
-			return nil, false, err
-		}
-		channels := symbol.NewRoot(guard, nil)
-		guard.Bind(channels)
+		channels := symbol.NewRoot(symbols, nil)
 		return func(int, int) *symbol.Symbol { return channels }, false, nil
 	}
 	return result.ScopeAt, true, nil

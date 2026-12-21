@@ -38,10 +38,9 @@ import (
 // read any one of them, in no fixed order. When that channel is in a folder, the name
 // becomes its path, in quotes where Arc needs them. The name stays when the text cannot
 // take the path, and then an Arc adds the channel to its lists, and a calculation to
-// its
-// reads, which their compiles check. A warning status reports each name kept. It also
-// reports each name in a folder whose path the upgrade wrote, when channels in other
-// folders also hold the name. The pass lexes text with cfg. It runs after
+// its reads, which their compiles check. A warning status reports each name kept. It
+// also reports each name in a folder whose path the upgrade wrote, when channels in
+// other folders also hold the name. The pass lexes text with cfg. It runs after
 // newRenameReport, so text holds the new names.
 func newPathMigration(cfg parser.Config, statuses *status.Service) gorp.Migration {
 	return migrate.New(
