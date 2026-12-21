@@ -422,6 +422,16 @@ TEST(WritePdoFromValue, TwentyFourBitWithBitOffsetPreservesOtherBits) {
     EXPECT_EQ(buffer[3], 0xFC);
 }
 
+/// @brief it should write the low 24 bits of a negative float as an integer.
+TEST(WritePdoFromValue, TwentyFourBitNegativeFloat) {
+    uint8_t buffer[] = {0x00, 0x00, 0x00, 0xA5};
+    write_pdo_from_value(buffer, 0, 24, x::telem::FLOAT32_T, -5.0f);
+    EXPECT_EQ(buffer[0], 0xFB);
+    EXPECT_EQ(buffer[1], 0xFF);
+    EXPECT_EQ(buffer[2], 0xFF);
+    EXPECT_EQ(buffer[3], 0xA5);
+}
+
 /// @brief it should leave the bits after a 12-bit entry to the next entry.
 TEST(WritePdoFromValue, TwelveBitKeepsTheNextEntry) {
     uint8_t buffer[] = {0x00, 0xF0};

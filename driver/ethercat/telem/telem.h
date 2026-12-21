@@ -318,7 +318,8 @@ inline void write_pdo_from_value(
     }
 
     if (bit_length == 24) {
-        const auto src_val = x::telem::cast<uint32_t>(casted);
+        // A float converts to an unsigned type only when it is not negative.
+        const auto src_val = static_cast<uint32_t>(x::telem::cast<int64_t>(casted));
         const uint32_t masked_val = src_val & 0x00FFFFFF;
 
         if (bit_offset > 0) {
