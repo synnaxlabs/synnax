@@ -45,13 +45,20 @@ func (db *DB) timeOfClock(
 		return 0, refuse(err)
 	}
 	db.mu.RUnlock()
+	timesItself := ch.Index == source
+	if !timesItself && !ch.IsIndex {
+		var err error
+		if timesItself, err = db.engine.storesOwnStamps(source); err != nil {
+			return 0, err
+		}
+	}
 	switch {
 	case ch.IsIndex:
 		return 0, refuse(channel.Wrap(source, errors.Wrap(
 			validate.ErrValidation,
 			"the source of a group is a clock",
 		)))
-	case ch.Index == source || db.engine.storesOwnStamps(source):
+	case timesItself:
 		return 0, refuse(channel.Wrap(source, errors.Wrap(
 			validate.ErrValidation,
 			"the source of a group times itself",
@@ -73,14 +80,14 @@ func (db *DB) timeOfClock(
 	return 0, refuse(channel.Wrap(source, ErrNoSampleAtStart))
 }
 
-// sourceDeleted returns ErrSourceDeleted for source when it has no channel.
+// sourceDeleted returns errSourceDeleted for source when it has no channel.
 func (db *DB) sourceDeleted(source ChannelKey) error {
 	db.mu.RLock()
 	defer db.mu.RUnlock()
 	if _, ok := db.channelOf(source); ok {
 		return nil
 	}
-	return channel.Wrap(source, ErrSourceDeleted)
+	return channel.Wrap(source, errSourceDeleted)
 }
 
 // timeOfPlan is the placement of the checked frame of a writer with a source, which the
@@ -96,10 +103,10 @@ type timeOfPlan struct {
 }
 
 // planMoves places the checked frame of w, a writer with a source, before any writer
-// of the frame writes. When the frame moves to another clock, it commits w, and waits
-// for the stamps of its commits and of the pieces on each clock that the frame leaves.
-// The write then moves only onto clocks whose stamps are durable. A wait releases the
-// lock, so the caller then prepares the write again.
+// of the frame writes. When the frame moves to another clock, it commits w, waits for
+// the stamps of its commits and of the pieces on each clock that the frame leaves, and
+// then for a sync of w in progress. The write then moves only onto clocks whose stamps
+// are durable. A wait releases the lock, so the caller then prepares the write again.
 func (w *logWriter) planMoves(ctx context.Context) error {
 	if w.stamps == nil || w.stamps.source == 0 || w.in.n == 0 || w.in.held {
 		return nil
@@ -124,10 +131,20 @@ func (w *logWriter) planMoves(ctx context.Context) error {
 	if _, _, err = w.commit(ctx, nil); err != nil {
 		return err
 	}
+	// A take back while a wait releases the lock takes the commits of w, so the move
+	// fails with it.
+	taken := w.takeBacks
 	if err = w.waitStamps(ctx, true); err != nil {
 		return err
 	}
-	return w.waitPieces(ctx, pieces[:left])
+	if err = w.waitPieces(ctx, pieces[:left]); err != nil {
+		return err
+	}
+	// The move syncs w with the lock held, so a sync of w in progress lands here.
+	if w.awaitFlight(); w.takeBacks != taken {
+		return w.takeBackErr
+	}
+	return nil
 }
 
 // waitPieces waits with the lock released until the stamps of pieces are durable on
@@ -228,7 +245,7 @@ func (w *logWriter) moveClock(
 			clock,
 		)
 	}
-	if err := w.syncIn(ctx, false); err != nil {
+	if err := w.syncIn(ctx, false, false); err != nil {
 		return err
 	}
 	var err error
@@ -280,12 +297,12 @@ func sharedClock(groups []Group, writers []*logWriter) error {
 	return nil
 }
 
-// timeOfHandoff returns ErrTimeOfHandoff for key when old or next has a source.
+// timeOfHandoff returns errTimeOfHandoff for key when old or next has a source.
 func timeOfHandoff(old, next *logWriter, key ChannelKey) error {
 	for _, g := range []*logWriter{old, next} {
 		if g.stamps != nil && g.stamps.source != 0 {
 			return channel.Wrap(key, errors.Wrapf(
-				ErrTimeOfHandoff,
+				errTimeOfHandoff,
 				"source <%d>",
 				g.stamps.source,
 			))

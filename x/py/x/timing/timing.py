@@ -225,5 +225,7 @@ def poll[T](
         result = func()
         if result is not None:
             return result
-        sleep(interval, clock=clock)
+        _sleep_until(
+            clock, min(clock.now() + interval.nanoseconds, deadline), precise=False
+        )
     return None

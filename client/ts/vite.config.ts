@@ -59,13 +59,6 @@ for (const spec of NODE_SPECS)
   if (globSync(spec, { cwd: import.meta.dirname }).length === 0)
     throw new Error(`${spec} in NODE_SPECS matches no file`);
 
-// On macOS, Firefox moves the main thread of a page that is not in front to the
-// background QoS class. Each worker has its own page, so on a busy runner the page in
-// back can stall for seconds and time out a spec.
-const FIREFOX_PREFS = {
-  "threads.lower_mainthread_priority_in_background.enabled": false,
-};
-
 /**
  * @returns a project that runs the specs in one browser. Browsers run one after
  * another, after the Node projects, so two runs of a spec never share the Core at once.
@@ -85,7 +78,7 @@ const browserProject = (
     browser: {
       enabled: true,
       headless: true,
-      provider: playwright({ launchOptions: { firefoxUserPrefs: FIREFOX_PREFS } }),
+      provider: playwright(),
       instances: [{ browser }],
     },
   },

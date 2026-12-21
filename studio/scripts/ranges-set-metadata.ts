@@ -44,10 +44,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     .filter({ has: page.locator(".lyra-header", { hasText: "Metadata" }) })
     .first();
 
-  await session.moveTo({ x: 800, y: 450 });
-
-  session.startRecording();
-  await session.hold(1500);
+  await capture.startShot(session);
 
   const pairs: [string, string][] = [
     ["test_configuration", "Test 1"],

@@ -450,6 +450,97 @@ var _ = Describe("Edge task", func() {
 			},
 		)
 
+		It("Should stamp a tag whose series is shorter than its index series with the "+
+			"first times of the index", func(ctx SpecContext) {
+			idx, data := createFree(ctx, telem.Float64T, telem.Float64T)
+			start(ctx, edgeConfig(
+				dev,
+				edgeTag("long", data[0], "double"),
+				edgeTag("short", data[1], "double"),
+			))
+			keys := []channel.Key{idx.Key(), data[0].Key(), data[1].Key()}
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           keys,
+				Start:          nextStamp(1),
+				ControlSubject: testSubject,
+			}))
+			defer func() { Expect(w.Close()).To(Succeed()) }()
+			var written []telem.TimeStamp
+			seen := func() (hostMessage, telem.TimeStamp, bool) {
+				for _, stamp := range written {
+					if m := host.dataAt(stamp); len(m) > 0 {
+						return m[0], stamp, true
+					}
+				}
+				return hostMessage{}, 0, false
+			}
+			Eventually(func(g Gomega) {
+				stamp := nextStamp(3)
+				fr := frame.NewMulti(keys, []telem.Series{
+					telem.NewSeriesV(
+						stamp,
+						stamp+telem.MillisecondTS,
+						stamp+2*telem.MillisecondTS,
+					),
+					telem.NewSeriesV(1.5, 2.5, 3.5),
+					telem.NewSeriesV(4.5, 5.5),
+				})
+				g.Expect(w.Write(fr)).To(BeTrue())
+				written = append(written, stamp)
+				_, _, ok := seen()
+				g.Expect(ok).To(BeTrue())
+			}).Should(Succeed())
+			m, stamp, _ := seen()
+			type sample struct {
+				value float64
+				time  uint64
+			}
+			samples := make([]sample, len(m.payload.Metrics))
+			for i, pm := range m.payload.Metrics {
+				samples[i] = sample{value: pm.GetDoubleValue(), time: pm.GetTimestamp()}
+			}
+			first := millis(stamp)
+			Expect(samples).To(ConsistOf(
+				sample{1.5, first},
+				sample{2.5, first + 1},
+				sample{3.5, first + 2},
+				sample{4.5, first},
+				sample{5.5, first + 1},
+			))
+		})
+
+		It("Should stamp each sample of a tag whose series is longer than its index "+
+			"series with the publish time", func(ctx SpecContext) {
+			idx, data := createFree(ctx, telem.Float64T)
+			start(ctx, edgeConfig(dev, edgeTag("temp", data[0], "double")))
+			keys := []channel.Key{idx.Key(), data[0].Key()}
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           keys,
+				Start:          telem.SecondTS,
+				ControlSubject: testSubject,
+			}))
+			defer func() { Expect(w.Close()).To(Succeed()) }()
+			before := millis(telem.Now())
+			Eventually(func(g Gomega) {
+				fr := frame.NewMulti(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(50, 51),
+					telem.NewSeriesV(1.5, 2.5, 3.5),
+				})
+				g.Expect(w.Write(fr)).To(BeTrue())
+				g.Expect(host.data()).ToNot(BeEmpty())
+			}).Should(Succeed())
+			m := host.data()[0]
+			Expect(m.payload.Metrics).To(HaveLen(3))
+			for i, expected := range []float64{1.5, 2.5, 3.5} {
+				pm := m.payload.Metrics[i]
+				Expect(pm.GetDoubleValue()).To(Equal(expected))
+				Expect(pm.GetTimestamp()).To(SatisfyAll(
+					BeNumerically(">=", before),
+					Equal(m.payload.GetTimestamp()),
+				))
+			}
+		})
+
 		It("Should count the sequence up across NDATA messages", func(ctx SpecContext) {
 			idx, data := createIndexed(ctx, telem.Float64T)
 			start(ctx, edgeConfig(dev, edgeTag("temp", data[0], "double")))

@@ -47,7 +47,6 @@ describe("OPC UA Read Task Config Validation", () => {
       nodeName: `n${i}`,
       channel: 0,
       disabled: false,
-      isIndex: false,
       dataType: "float32",
       name: "",
       ...overrides,
@@ -103,21 +102,6 @@ describe("OPC UA Read Task Config Validation", () => {
     );
   });
 
-  it("should reject each channel marked as index when there are several", () => {
-    const result = OPCUA.Task.deployReadConfigZ.safeParse(
-      createConfig([{ isIndex: true }, { isIndex: true }]),
-    );
-    expect(result.success).toBe(false);
-    expect(result.error?.issues).toEqual(
-      [0, 1].map((i) =>
-        expect.objectContaining({
-          path: ["channels", i, "isIndex"],
-          message: "Only one channel can be marked as an index channel",
-        }),
-      ),
-    );
-  });
-
   it("should reject an array size larger than the sample rate", () => {
     const config = {
       ...createConfig([{}]),
@@ -144,6 +128,33 @@ describe("OPC UA Read Task Config Validation", () => {
         message: "Array sampling cannot read structure fields",
       }),
     ]);
+  });
+
+  it("should reject a time node in a structure field in array mode", () => {
+    const time = { nodeId: "ns=1;s=clock", nodeName: "clock.Now", field: "Now" };
+    const array = { type: "array", size: 5 };
+    const refused = OPCUA.Task.deployReadConfigZ.safeParse({
+      ...createConfig([{}]),
+      time,
+      sampling: array,
+    });
+    expect(refused.error?.issues).toEqual([
+      expect.objectContaining({
+        path: ["time"],
+        message: "Array sampling cannot read structure fields",
+      }),
+    ]);
+    const node = OPCUA.Task.deployReadConfigZ.safeParse({
+      ...createConfig([{}]),
+      time: { ...time, field: "" },
+      sampling: array,
+    });
+    expect(node.success).toBe(true);
+    const unary = OPCUA.Task.deployReadConfigZ.safeParse({
+      ...createConfig([{}]),
+      time,
+    });
+    expect(unary.success).toBe(true);
   });
 
   it.each([0, 1.5])("should reject an array size of %d", (size) => {

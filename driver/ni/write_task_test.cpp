@@ -296,11 +296,13 @@ TEST_F(SingleChannelAnalogWriteTest, testBasicAnalogWrite) {
     auto first = mock_writer_factory->writes
                      ->at(mock_writer_factory->writes->size() - 1)
                      .deep_copy();
-    ASSERT_EQ(first.size(), 3);
+    ASSERT_EQ(first.size(), 2);
     ASSERT_EQ(first.length(), 1);
     ASSERT_TRUE(first.contains(state_ch_1.key));
     ASSERT_TRUE(first.contains(state_ch_2.key));
-    ASSERT_TRUE(first.contains(state_idx_ch.key));
+    ASSERT_FALSE(first.contains(state_idx_ch.key));
+    ASSERT_NE(first.times, nullptr);
+    ASSERT_EQ(first.times->size(), 1);
     ASSERT_EQ(first.at<double>(state_ch_1.key, 0), 0);
     ASSERT_EQ(first.at<double>(state_ch_2.key, 0), 1);
 
@@ -1448,6 +1450,53 @@ TEST(WriteTaskSinkTest, testClockedLateWriteAfterIdleIsNotMissed) {
     EXPECT_TRUE(s.held_warning().empty());
     ASSERT_EQ(written->size(), 1);
     EXPECT_EQ(written->at(0), (std::vector<double>{0, 7}));
+}
+
+/// @brief it should wait once per clocked write when DAQmx flags each wait as late,
+/// since a late wait still returns at the tick that applies the write.
+TEST(WriteTaskSinkTest, testClockedLateWaitWaitsOncePerWrite) {
+    const auto hw = std::make_shared<hardware::mock::Writer<double>>();
+    hw->wait_responses = {{.late = true}};
+    const auto sink = clocked_sink(hw);
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    for (std::size_t i = 1; i <= 3; i++) {
+        auto fr = command(1, static_cast<double>(i));
+        ASSERT_NIL(s.write(fr));
+        ASSERT_EVENTUALLY_EQ(hw->write_call_count.load(), i);
+    }
+    ASSERT_NIL(s.stop());
+    EXPECT_EQ(hw->wait_call_count.load(), 3);
+}
+
+/// @brief it should keep the values of a clocked write that DAQmx reports as a second
+/// write in one tick after a wait that reported it, since DAQmx still applies them.
+TEST(WriteTaskSinkTest, testClockedWriteReportedAsMultipleWritesIsKept) {
+    const auto written = std::make_shared<std::vector<std::vector<double>>>();
+    const auto hw = std::make_shared<hardware::mock::Writer<double>>(
+        written,
+        std::vector{x::errors::NIL},
+        std::vector{x::errors::NIL},
+        std::vector{daqmx::MULTIPLE_WRITES_PER_CLOCK, x::errors::NIL}
+    );
+    const auto sink = clocked_sink(hw);
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    auto first = command(1, 1);
+    ASSERT_NIL(s.write(first));
+    ASSERT_EVENTUALLY_EQ(hw->wait_call_count.load(), 1);
+    EXPECT_TRUE(s.held_warning().empty());
+    EXPECT_EQ(state_of(s, 11), 1);
+    auto next = command(1, 2);
+    ASSERT_NIL(s.write(next));
+    ASSERT_EVENTUALLY_EQ(hw->wait_call_count.load(), 2);
+    ASSERT_NIL(s.stop());
+    EXPECT_TRUE(s.held_warning().empty());
+    ASSERT_EQ(written->size(), 2);
+    EXPECT_EQ(written->at(0), (std::vector<double>{1, 0}));
+    EXPECT_EQ(written->at(1), (std::vector<double>{2, 0}));
 }
 
 /// @brief it should write the pending command of a clocked sink before it stops, and

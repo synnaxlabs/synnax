@@ -40,7 +40,7 @@ var _ = Describe("Check: a stored channel whose channel file fails its check", f
 			return MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
 				cesium.WithClock(clock),
 				cesium.WithErrorHandler(func(err error) {

@@ -56,6 +56,8 @@ using ChannelDigest = stl::channels::Digest;
 struct Config {
     ir::IR ir;
     std::vector<ChannelDigest> channels;
+    /// @brief the groups of the outputs of the program.
+    std::vector<stl::channels::Group> groups;
 };
 
 class State;

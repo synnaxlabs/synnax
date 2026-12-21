@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -543,15 +544,37 @@ func (m *earlyModel) close(ctx context.Context, at int) {
 		return
 	}
 	Expect(m.reports).To(HaveLen(1), "the report of %v lost samples", lost)
-	Expect(m.reports[0]).To(MatchError(index.ErrDiscontinuous))
-	var reported int
-	MustSucceed(
-		fmt.Sscanf(m.reports[0].Error(), "dropped %d of the samples", &reported),
-	)
-	Expect(reported).To(And(
-		BeNumerically(">=", max(lost[0], lost[1])),
-		BeNumerically("<=", lost[0]+lost[1]),
-	))
+	want := map[cesium.ChannelKey]int{}
+	for i, key := range w.keys {
+		if lost[i] > 0 {
+			want[key] = lost[i]
+		}
+	}
+	Expect(droppedCounts(m.reports[0])).To(Equal(want))
+}
+
+// droppedCounts returns the count of dropped samples that report names for each
+// channel.
+func droppedCounts(report error) map[cesium.ChannelKey]int {
+	GinkgoHelper()
+	Expect(report).To(MatchError(cesium.ErrSamplesDropped))
+	// The report holds one error for each channel that lost samples, or that error
+	// alone when one channel lost samples.
+	members := errors.UnwrapMulti(report)
+	if members == nil {
+		members = []error{report}
+	}
+	counts := make(map[cesium.ChannelKey]int, len(members))
+	for _, member := range members {
+		var chErr cesium.ChannelError
+		Expect(errors.As(member, &chErr)).To(BeTrue(), "%v names no channel", member)
+		Expect(chErr.Err).To(MatchError(cesium.ErrSamplesDropped))
+		Expect(counts).ToNot(HaveKey(chErr.Key), "channel %d twice", chErr.Key)
+		var n int
+		MustSucceed(fmt.Sscanf(chErr.Err.Error(), "count %d:", &n))
+		counts[chErr.Key] = n
+	}
+	return counts
 }
 
 // step takes one step of the model.
@@ -612,7 +635,7 @@ var _ = Describe("Check: writers of data that write before their clock does", fu
 				db := MustSucceed(cesium.Open(
 					ctx,
 					"",
-					cesium.WithFS(fs),
+					cesium.WithFS(fs), heldIdentity(fs),
 					cesium.WithPointerLog(),
 					cesium.WithLogFileSize(minLogFileSize),
 					cesium.WithFileSizeCap([]telem.Size{16, 48, 200}[sequence%3]),

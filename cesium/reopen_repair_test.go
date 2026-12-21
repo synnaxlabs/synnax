@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/place"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
-	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
 )
@@ -39,6 +38,9 @@ var _ = Describe("Repair of a short data segment", func() {
 		tr        = telem.TimeRange{Start: 1, End: 10000}
 		notices   chan error
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { root, dir, notices = nil, nil, nil })
+	})
 	run := func(ctx context.Context, db *cesium.DB) func() {
 		GinkgoHelper()
 		work, stop := context.WithCancel(ctx)
@@ -65,7 +67,7 @@ var _ = Describe("Repair of a short data segment", func() {
 	// segmentOf returns the path of the one segment file of key.
 	segmentOf := func(key cesium.ChannelKey) string {
 		GinkgoHelper()
-		names := filesEnding(dir, key, ".seg")
+		names := segFiles(dir, key)
 		Expect(names).To(HaveLen(1))
 		return strconv.Itoa(int(key)) + "/" + names[0]
 	}
@@ -86,7 +88,7 @@ var _ = Describe("Repair of a short data segment", func() {
 		root = xfs.NewMem()
 		notices = make(chan error, 12)
 		opts = []cesium.Option{
-			cesium.WithFS(root),
+			cesium.WithFS(root), heldIdentity(MustSucceed(root.Sub("db"))),
 			cesium.WithPointerLog(),
 			cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 			cesium.WithLogFileSize(telem.Size(log.MinFileSizeAt(log.MinDeleteReserve))),
@@ -138,9 +140,13 @@ var _ = Describe("Repair of a short data segment", func() {
 		start := (at + log.BlockSize - 1) &^ (log.BlockSize - 1)
 		fault.offset, fault.refusals = start, 1
 		timers = make(chan *time.Timer, 8)
-		config := append(opts,
+		config := append(
+			opts,
 			cesium.WithClock(retryClock{Clock: xtime.Real, timers: timers}),
-			cesium.WithFS(reopenFS{FS: root, fault: fault}),
+			cesium.WithFS(
+				reopenFS{FS: root, fault: fault},
+			),
+			heldIdentity(MustSucceed(root.Sub("db"))),
 		)
 		db = MustSucceed(cesium.Open(ctx, "db", config...))
 		var cause, pending error
@@ -265,7 +271,15 @@ var _ = Describe("Repair of a short data segment", func() {
 			}
 			fs := reopenFS{FS: root, fault: fault}
 			db := MustSucceed(
-				cesium.Open(ctx, "db", append(opts, cesium.WithFS(fs))...),
+				cesium.Open(
+					ctx,
+					"db",
+					append(
+						opts,
+						cesium.WithFS(fs),
+						heldIdentity(MustSucceed(fs.Sub("db"))),
+					)...,
+				),
 			)
 			closeDB := run(ctx, db)
 			defer closeDB()
@@ -353,7 +367,7 @@ var _ = Describe("Repair of a short data segment", func() {
 			Expect(notices).To(BeEmpty())
 		})
 
-	It("keeps the samples after the damage of a key that stops before its clock",
+	It("keeps the samples of the clock when a key written on its stored stamps tears",
 		func(ctx SpecContext) {
 			const stopped = 100
 			db := MustSucceed(cesium.Open(ctx, "db", opts...))
@@ -384,17 +398,13 @@ var _ = Describe("Repair of a short data segment", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 			closeDB()
 			next := MustOpenContext(cesium.Open(ctx, "db", opts...))
-			read(ctx, next, kept+1-stopped)
+			read(ctx, next, kept+1)
 			Expect(MustSucceed(next.Read(ctx, tr, 3)).Get(3).Len()).To(BeZero())
-			first := MustSucceed(next.Read(ctx, telem.TimeRange{
-				Start: stopped + 1, End: stopped + 2,
-			}, 1)).Get(1)
-			Expect(first.Series).To(HaveLen(1))
-			Expect(first.Series[0]).
-				To(MatchSeriesDataV(telem.TimeStamp(stopped + 1)))
 			var report error
 			Eventually(notices).Should(Receive(&report))
 			Expect(report.Error()).To(ContainSubstring("of channel 3"))
-			Expect(report.Error()).To(ContainSubstring("key 1 from 1 to 101"))
+			Expect(report.Error()).To(ContainSubstring("key 3 from 1 to 101"))
+			Expect(report.Error()).NotTo(ContainSubstring("key 1 from"))
+			Expect(report.Error()).NotTo(ContainSubstring("key 2 from"))
 		})
 })

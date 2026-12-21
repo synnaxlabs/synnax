@@ -8,7 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 from collections.abc import Callable
-from typing import Concatenate, ParamSpec, TypeVar
+from typing import Concatenate
 
 from playwright.sync_api import Locator
 
@@ -20,12 +20,10 @@ from console.task.channels.counter import Counter
 from console.task_page import TaskPage
 
 NIChannel = Analog | Counter
-_NIChannelT = TypeVar("_NIChannelT", bound=NIChannel)
-_P = ParamSpec("_P")
 
 
-class NITask(TaskPage):
-    """NI Task automation interface for managing channels."""
+class NITask[C: NIChannel](TaskPage):
+    """NI Task automation interface for managing channels of type C."""
 
     channels: list[NIChannel]
     channels_by_name: list[str]
@@ -64,19 +62,19 @@ class NITask(TaskPage):
             state="visible", timeout=5000
         )
 
-    def _add_channel(
+    def add_channel[**P](
         self,
         name: str,
-        chan_type: Callable[Concatenate[LayoutClient, str, str, _P], _NIChannelT],
+        chan_type: Callable[Concatenate[LayoutClient, str, str, P], C],
         device: str,
-        dev_name: str | None,
-        *args: _P.args,
-        **kwargs: _P.kwargs,
-    ) -> _NIChannelT:
+        dev_name: str | None = None,
+        *args: P.args,
+        **kwargs: P.kwargs,
+    ) -> C:
         """Add a channel row to the task and configure it.
 
         :param name: The channel name.
-        :param chan_type: The channel class to instantiate.
+        :param chan_type: The channel class. It must be valid for the task type.
         :param device: The device identifier.
         :param dev_name: The device name. Defaults to the first 12 characters of name.
         :param args: Channel-specific configuration.

@@ -15,7 +15,6 @@ import {
   type CrudeTimeStamp,
   DataType,
   deep,
-  filter,
   type MultiSeries,
   scheduler,
   TimeSpan,
@@ -252,9 +251,14 @@ export class Channel {
    * Writes telemetry to the channel starting at the given timestamp. A Uint8Array for a
    * bytes channel is one sample.
    * @param start - The starting timestamp of the first sample in data.
+   * @param opts - see {@link framer.WriteChannelOptions}.
    */
-  async write(start: CrudeTimeStamp, data: TypedArray): Promise<void> {
-    return await this.framer.write(start, this.key, data);
+  async write(
+    start: CrudeTimeStamp,
+    data: TypedArray,
+    opts?: framer.WriteChannelOptions,
+  ): Promise<void> {
+    return await this.framer.write(start, this.key, data, opts);
   }
 
   /**
@@ -272,10 +276,7 @@ export class Channel {
 /** Selects the channels to retrieve. */
 export type RetrieveMultipleParams = RetrieveRequest;
 
-const retrieveParamsZ = filter.requestInputZ(
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const retrieveParamsZ = util.requestInputZ(retrieveRequestZ, retrieveInputZ);
 
 const retrieveResZ = retrieveResponseZ.extend({
   channels: payloadZ.array().default(() => []),

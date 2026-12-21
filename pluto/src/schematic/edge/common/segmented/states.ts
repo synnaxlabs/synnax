@@ -10,13 +10,14 @@
 import type { schematic } from "@synnaxlabs/client";
 
 import { Flow } from "@/schematic/flow";
+
 const MESSAGES: schematic.symbol.NumberState = {
-  ...Flow.RATE,
+  ...Flow.FLOW,
   key: "messages",
   name: "Messages",
 };
 
-const TUBE = [Flow.ACTIVE, Flow.RATE, Flow.CONTENTS];
+const TUBE = [Flow.FLOW, Flow.CONTENTS];
 const STATES = {
   pipe: TUBE,
   hose: TUBE,
@@ -25,15 +26,18 @@ const STATES = {
   pneumatic: TUBE,
   capillary: [Flow.CONTENTS],
   data: [MESSAGES],
-  electric: [Flow.RATE],
-  connection: [Flow.RATE],
-  vacuum: [Flow.RATE],
-  power: [Flow.RATE],
+  electric: [Flow.FLOW],
+  connection: [Flow.FLOW],
+  vacuum: [Flow.FLOW],
+  power: [Flow.FLOW],
 } satisfies Record<schematic.EdgeConfigType, schematic.symbol.State[]>;
 
 /** @returns the states a line can read, in the order its properties show them. */
 export const states = (variant: schematic.EdgeConfigType): schematic.symbol.State[] =>
   STATES[variant];
+
+/** @returns whether a line shows a channel of the data type as on or off. */
+export const showsState = Flow.showsState;
 
 /** Keeps only the sources and overrides the new line type understands. */
 export const changeVariant = (

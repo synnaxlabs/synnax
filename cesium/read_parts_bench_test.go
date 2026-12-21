@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -239,8 +240,15 @@ func readBounds(
 // waitFor waits until fs holds the file name.
 func waitFor(b *testing.B, fs xfs.FS, name string) {
 	b.Helper()
+	waitUntil(b, name, func() (bool, error) { return fs.Exists(name) })
+}
+
+// waitUntil waits until done returns true. It fails b with the name of what it waits
+// for after 10 s.
+func waitUntil(b *testing.B, name string, done func() (bool, error)) {
+	b.Helper()
 	for deadline := time.Now().Add(10 * time.Second); ; {
-		ok, err := fs.Exists(name)
+		ok, err := done()
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -254,7 +262,8 @@ func waitFor(b *testing.B, fs xfs.FS, name string) {
 	}
 }
 
-// runPartsDB opens the pointer log on fs and returns a function to stop it.
+// runPartsDB opens the pointer log on fs with the identity that fs holds, waits until
+// its switch timer is on clock, and returns a function to stop it.
 func runPartsDB(
 	b *testing.B,
 	ctx context.Context,
@@ -263,10 +272,15 @@ func runPartsDB(
 	partSize telem.Size,
 ) (*cesium.DB, func()) {
 	b.Helper()
+	id, _, err := cesium.RootIdentity(fs)
+	if err != nil {
+		b.Fatal(err)
+	}
 	db, err := cesium.Open(
 		ctx,
 		"",
 		cesium.WithFS(fs),
+		cesium.WithIdentity(id),
 		cesium.WithPointerLog(),
 		cesium.WithClock(clock),
 		cesium.WithPartSize(partSize),
@@ -276,7 +290,11 @@ func runPartsDB(
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	ran := make(chan error, 1)
-	go func() { ran <- db.Run(runCtx) }()
+	go func() { defer close(ran); ran <- db.Run(runCtx) }()
+	armed := clock.Now().Add(24 * time.Hour)
+	waitUntil(b, "switch timer", func() (bool, error) {
+		return slices.ContainsFunc(clock.Deadlines(), armed.Equal), nil
+	})
 	return db, func() {
 		cancel()
 		if err := <-ran; err != nil && !errors.Is(err, context.Canceled) {
@@ -288,7 +306,22 @@ func runPartsDB(
 	}
 }
 
-// writePartsStretch writes the same stretch to an index and a data channel.
+// partsFrame returns a frame of stamps for the first of keys and values for each other.
+func partsFrame(
+	keys []cesium.ChannelKey,
+	stamps []telem.TimeStamp,
+	values []int64,
+) cesium.Frame {
+	series := make([]telem.Series, len(keys))
+	series[0] = telem.NewSeries(stamps)
+	for i := range series[1:] {
+		series[i+1] = telem.NewSeries(values)
+	}
+	return telem.MultiFrame(keys, series)
+}
+
+// writePartsStretch writes samples samples from sample first to keys, an index and its
+// data channels, with one writer.
 func writePartsStretch(
 	b *testing.B,
 	ctx context.Context,
@@ -310,11 +343,8 @@ func writePartsStretch(
 	if err != nil {
 		b.Fatal(err)
 	}
-	fr := telem.MultiFrame(keys, []telem.Series{
-		telem.NewSeries(stamps),
-		telem.NewSeries(values),
-	})
-	if _, _, err = w.Write(ctx, fr, nil); err == nil {
+	serveSyncDue(b, w)
+	if _, _, err = w.Write(ctx, partsFrame(keys, stamps, values), nil); err == nil {
 		_, _, err = w.Commit(ctx, nil)
 	}
 	if err = errors.Join(err, w.Close(ctx)); err != nil {

@@ -39,12 +39,12 @@ import { usePlan } from "@/platform/icd/Plans";
 import {
   type Field,
   fieldsPath,
-  isIndexable,
+  givesTime,
   isReadable,
   type ReadSource,
-  reindex,
   type TreeField,
   treeFieldOf,
+  withTime,
 } from "@/platform/icd/read";
 import { removeMade } from "@/platform/icd/sources";
 import {
@@ -111,7 +111,7 @@ type Structure = [string | null, Sources][];
 /**
  * The sources of the task as tree nodes, under the node of their group when they have
  * one. A source holds the fields of its message, or a node for each message when it
- * reads several. A source that reads no messages stands alone. The index field stays
+ * reads several. A source that reads no messages stands alone. The time field stays
  * hidden, as the timestamp section edits it.
  */
 const useIndex = <S extends Source>(
@@ -129,10 +129,10 @@ const useIndex = <S extends Source>(
           s.key,
           source == null
             ? null
-            : source.messages.map(({ message, index }) => [
+            : source.messages.map(({ message, time }) => [
                 message,
                 fieldsOf(formats, source.icd, message)
-                  .filter(({ key }) => key !== index)
+                  .filter(({ key }) => key !== time)
                   .map(treeFieldOf),
               ]),
         ];
@@ -449,8 +449,8 @@ export const use = <
     const fields = message.payload.fields;
     const readable = fields.filter(isReadable);
     const timestamps = fields.filter((f) => "type" in f && f.type === "timestamp");
-    const index =
-      timestamps.length === 1 && isIndexable(timestamps[0]) ? timestamps[0] : undefined;
+    const time =
+      timestamps.length === 1 && givesTime(timestamps[0]) ? timestamps[0] : undefined;
     removeMade({
       formats,
       made: made.current,
@@ -466,10 +466,10 @@ export const use = <
       ctx.set(path.icd, icdKey);
       ctx.set(path.messages, [{ message: message.key, bindings: [] }]);
       for (const field of readable) read(sourceKey, 0, treeFieldOf(field), true, field);
-      if (index != null)
+      if (time != null)
         ctx.set(
           path.messages[0],
-          reindex(ctx.get(path.messages[0]).value, index.key, 0),
+          withTime(ctx.get(path.messages[0]).value, time.key, 0),
         );
     });
   };
@@ -518,7 +518,7 @@ export const use = <
 
   /**
    * Removes each chosen field from its message in the ICD and from each read of it. A
-   * read whose index is the field gets no index.
+   * read whose time field is the field takes its time on arrival.
    */
   const removeFields = (chosen: FieldNode[]) => {
     ctx.batch(() => {
@@ -529,8 +529,11 @@ export const use = <
         for (const s of all())
           sourceOf(s)?.messages.forEach((m, i) => {
             if (m.message !== message) return;
-            if (m.index === field.key)
-              ctx.set(pathOf(s.key).messages[i], reindex(m, undefined, 0));
+            if (m.time === field.key)
+              ctx.set(pathOf(s.key).messages[i], {
+                message: m.message,
+                bindings: m.bindings.filter((b) => b.field !== field.key),
+              });
             else read(s.key, i, field, false);
           });
       }

@@ -172,7 +172,7 @@ var _ = Describe("Check: a crash in an open that logs its Restart in the next lo
 			return cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithLogFileSize(telem.Size(size)),
@@ -183,7 +183,7 @@ var _ = Describe("Check: a crash in an open that logs its Restart in the next lo
 		shorten := func(fs xfs.FS) {
 			GinkgoHelper()
 			dir := MustSucceed(fs.Sub(strconv.Itoa(int(clock))))
-			names := filesEnding(fs, clock, ".seg")
+			names := segFiles(fs, clock)
 			Expect(names).To(HaveLen(1))
 			f := MustSucceed(dir.Open(names[0], os.O_RDWR))
 			Expect(f.Truncate(MustSucceed(f.Stat()).Size() / 2)).To(Succeed())

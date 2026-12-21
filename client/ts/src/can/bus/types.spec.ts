@@ -48,6 +48,26 @@ describe("busZ", () => {
   });
 });
 
+describe("statusDetailsZ", () => {
+  const DETAILS = { rack: 1, bus: BUS.key };
+
+  it("should parse details with no health as a closed bus", () => {
+    expect(can.bus.statusDetailsZ.parse(DETAILS)).toEqual({
+      ...DETAILS,
+      connected: false,
+      state: "closed",
+      errorFrames: 0,
+      dropped: 0,
+      overruns: 0,
+    });
+  });
+
+  it("should reject an unknown state", () => {
+    const details = { ...DETAILS, state: "sleeping" };
+    expect(can.bus.statusDetailsZ.safeParse(details).success).toBe(false);
+  });
+});
+
 describe("actionZ", () => {
   it("should parse a set on the bitrate of a bus", () => {
     const action = can.bus.actionZ.parse({

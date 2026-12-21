@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/domain"
+	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/resource"
@@ -42,6 +43,10 @@ type (
 	// ChannelError is an error of one channel. It carries the key of the channel, so a
 	// caller that holds channel records can name it.
 	ChannelError = channel.Error
+	// PartError is the error of a failed read of a part, which holds old records. It
+	// carries the identity of the part and the time range of its samples, and wraps
+	// ErrPartReadFailed.
+	PartError = checkpoint.PartError
 )
 
 var (
@@ -58,6 +63,16 @@ var (
 	// live data or an old log. The next Open tries again, and so does each later log
 	// switch for an old log.
 	ErrCleanFailed = checkpoint.ErrCleanFailed
+	// ErrCheckpointFailed marks an error of the error handler: a log switch failed to
+	// write the checkpoint of the log. Writes go on, and the logs grow until a later
+	// switch writes one, when the clear handler gets ErrCheckpointFailed. Once the root
+	// holds 16 logs, the log stops switching, and writes fail when it fills.
+	ErrCheckpointFailed = checkpoint.ErrWriteFailed
+	// ErrPartReadFailed marks an error of the error handler: the start or a log switch
+	// could not read the records of a part, which a PartError names. Its file stays,
+	// and each later switch tries the read again. It also marks the error of a call
+	// that needs those records.
+	ErrPartReadFailed = checkpoint.ErrPartReadFailed
 	// ErrHandoffRefused marks an error of Handoff because the first writer cannot give
 	// its keys: on the old layout, or when it failed, closed, or is bounded, or when
 	// the commit or the sync of the handoff breaks it. Handoff moved nothing. Once that
@@ -90,10 +105,30 @@ var (
 	// those files fail, and the error names both. It comes once for each Open, and
 	// again when the files change. Open sends it when it writes the whole index.
 	ErrFileMissing = domain.ErrFileMissing
-	// ErrLogSyncFailed marks an error of the error handler, and of each later Sync,
-	// Close, or Commit of a writer that syncs: a sync of the pointer log failed, and no
-	// write is durable until the next Open.
+	// ErrLogSyncFailed marks an error of the error handler, and of each later Sync or
+	// Close of a writer: a sync of the pointer log failed, and no write is durable
+	// until the next Open.
 	ErrLogSyncFailed = log.ErrSyncFailed
+	// ErrSamplesTakenBack marks each error of the error handler for committed samples
+	// that a failed Sync took out of view, which readers may have seen. The error names
+	// the channel and the time range, and wraps the error of the Sync.
+	ErrSamplesTakenBack = errors.New("took back committed samples that a sync lost")
+	// ErrIdentity is the refusal of an Open on the pointer log of a root whose newest
+	// head names a database other than the one that WithIdentity states, or names one
+	// when WithIdentity states none. The Open changed no file. A lost or restored
+	// record of the identity causes it, and so does an undo that left the files of the
+	// pointer log in place.
+	ErrIdentity = errors.New("the root holds the files of another database")
+	// ErrSamplesDropped marks an error of the error handler: a writer of a channel
+	// dropped samples that a commit asked to store, because the index of the channel
+	// has no stamps for them: at a close of the writer, at a handoff of the channel, or
+	// when the writer takes the index. Each drop reports once, with one error for each
+	// channel that names the channel and the count of samples. The calls of the writer
+	// do not fail.
+	ErrSamplesDropped = errors.Wrap(
+		index.ErrDiscontinuous,
+		"dropped samples that the index has no stamps for",
+	)
 )
 
 // HeldError is the refusal of a writer open, a write, a commit, or a delete that
@@ -128,6 +163,10 @@ type DB struct {
 	guard skipGuard
 	// engine is the pointer log layout of the DB, and nil on the old layout.
 	engine *engine
+	// deletes counts the channel deletes of the pointer log layout. It grows after the
+	// delete takes the channels out of mu, so a read can skip its check of mu while it
+	// holds.
+	deletes atomic.Uint64
 	// run orders the start of Run against Close, and started is true once Run began.
 	run     lifetime.Guard
 	started atomic.Bool
@@ -157,6 +196,17 @@ type DB struct {
 		// deleting holds the keys of the pointer log layout whose delete Run has not
 		// finished.
 		deleting set.Set[ChannelKey]
+		// removeFailed holds the failed removal of each deleted key until a later
+		// delete of the key asks for its removal again.
+		removeFailed map[ChannelKey]error
+		// held holds each deleted key that the last removal pass left for other keys to
+		// go first, such as a clock that the segments of deleted channels still use.
+		held set.Set[ChannelKey]
+		// removed closes, and a new one replaces it, when a removal ends or fails and
+		// when Run returns, so that WaitRemoved looks again.
+		removed chan struct{}
+		// runEnded is true once the engine stopped, after which no removal runs.
+		runEnded bool
 		// indexRetains holds the release of the retain that each open data channel
 		// takes on its index, so that the files of an index go only after the files of
 		// each channel that names it.
@@ -179,6 +229,48 @@ type DB struct {
 
 type channelDBs struct {
 	unary map[ChannelKey]unary.DB
+}
+
+// Identity is the identity of a database, and what the Open that returned it did.
+type Identity struct {
+	// DB is the database identity, which the caller keeps and passes to WithIdentity at
+	// each later Open. It is 0 on the old layout.
+	DB uint64
+	// Converted is true when the Open converted the old layout.
+	Converted bool
+	// Unread holds the old files and channel directories that the conversion left
+	// unread, in rising order of channel key, then of file number, with the index file
+	// of a key first.
+	Unread []UnreadFile
+}
+
+// UnreadFile is a file of the old layout with no two agreeing reads in three, or the
+// directory of a channel that does not convert. A conversion leaves it unread in place,
+// where an undo still finds it. It converts the channel of a file without the samples
+// of that file, and no sample of a directory.
+type UnreadFile struct {
+	// Channel is the key of the channel of the file.
+	Channel ChannelKey
+	// Name is the path of the file or directory from the root of the DB.
+	Name string
+	// Cause is why the channel of a directory does not convert. It is nil for a file.
+	Cause error
+	// TimeRange is the time range of the samples of the file. It is zero for the index
+	// file of a channel, whose time ranges are unread, so its channel converts with no
+	// samples, and for a directory.
+	TimeRange telem.TimeRange
+}
+
+// Identity returns the identity of the database, and what its Open did.
+func (db *DB) Identity() Identity {
+	if db.engine == nil {
+		return Identity{}
+	}
+	return Identity{
+		DB:        db.engine.db,
+		Converted: db.engine.converted,
+		Unread:    db.engine.unread,
+	}
 }
 
 // Read reads from the database at the specified time range and outputs a frame.
@@ -244,10 +336,21 @@ func (db *DB) Run(ctx context.Context) error {
 	)
 	defer cancel()
 	if db.engine != nil {
-		return db.engine.run(ctx, db.removeDeleted)
+		return db.runEngine(ctx)
 	}
 	db.startGC(sCtx, db.options)
 	return errors.Skip(sCtx.Wait(), context.Canceled)
+}
+
+// runEngine runs the engine of the pointer log layout until ctx ends, and then wakes
+// each WaitRemoved, as no removal follows.
+func (db *DB) runEngine(ctx context.Context) error {
+	err := db.engine.run(ctx, db.removeDeleted)
+	db.mu.Lock()
+	db.mu.runEnded = true
+	db.signalRemoved()
+	db.mu.Unlock()
+	return err
 }
 
 // Close closes the database. Call it only after Run returns: while Run runs, Close
@@ -294,7 +397,7 @@ func (db *DB) Close(ctx context.Context) error {
 		// done context, which stops them in order.
 		done, cancel := context.WithCancel(ctx)
 		cancel()
-		return db.engine.run(done, db.removeDeleted)
+		return db.runEngine(done)
 	}
 	// A running removal can free its index and start that index's removal, which this
 	// wait covers too. closeChannels then finds no removal running, so each release

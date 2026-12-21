@@ -44,14 +44,9 @@ var _ = Describe("One Cesium claim per key", func() {
 				keys channel.Keys,
 			) *writer.Writer {
 				GinkgoHelper()
-				return DeferClose(MustSucceed(db.svc.Open(ctx, writer.Config{
-					ControlSubject:   control.Subject{Key: name, Name: name},
-					Keys:             keys,
-					Start:            10 * telem.SecondTS,
-					Authorities:      []control.Authority{auth},
-					EnableAutoCommit: new(false),
-					Sync:             new(true),
-				})))
+				return DeferClose(
+					MustSucceed(db.svc.Open(ctx, controlConfig(name, auth, keys...))),
+				)
 			}
 			dataKeys := channel.Keys{channel.Key(data)}
 			keys := channel.Keys{channel.Key(idx), channel.Key(data)}
@@ -72,7 +67,6 @@ var _ = Describe("One Cesium claim per key", func() {
 			Expect(fr.Get(data).Series).
 				To(ConsistOf(MatchSeriesDataV[int64](1, 2, 3)))
 		},
-		Entry("on the old layout", false),
 		Entry("on the pointer log", true),
 	)
 	DescribeTable(
@@ -131,10 +125,6 @@ var _ = Describe("One Cesium claim per key", func() {
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
 			Expect(fr.Get(data).Series).To(stored)
 		},
-		Entry("on the old layout", false, ConsistOf(
-			MatchSeriesDataV[int64](1, 2, 3),
-			MatchSeriesDataV[int64](7, 8, 9),
-		)),
 		Entry(
 			"on the pointer log, in one series",
 			true,

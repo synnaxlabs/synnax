@@ -27,8 +27,8 @@ const CHANNEL_VALUE_TYPE = telem.streamChannelValue({ channel: 0 }).type;
 /**
  * @returns a telem factory that stands in for the Core and the schematic controller. It
  * replaces the remote factory. Each channel reads its value in values, or no data, from
- * a test source kept in sources. Each command sink is a test sink kept in sinks. Both
- * are by channel.
+ * one test source kept in sources, which every reader of the channel shares. Each
+ * command sink is a test sink kept in sinks. Both are by channel.
  */
 export const createChannelTelem = (values: Record<number, number> = {}) => {
   const sources = new Map<number, telemTest.TestSource<number>>();
@@ -43,8 +43,11 @@ export const createChannelTelem = (values: Record<number, number> = {}) => {
         return sink;
       }
       if (spec.type !== CHANNEL_VALUE_TYPE) return null;
-      const source = telemTest.source(channel in values ? values[channel] : NaN);
-      sources.set(channel, source);
+      let source = sources.get(channel);
+      if (source == null) {
+        source = telemTest.source(channel in values ? values[channel] : NaN);
+        sources.set(channel, source);
+      }
       return source;
     },
   };

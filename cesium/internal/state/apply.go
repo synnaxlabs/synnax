@@ -58,6 +58,8 @@ type core struct {
 	// a file left to unlink.
 	dead []Dead
 	keys set.Set[uint32]
+	// gone holds the segments whose files a repair found gone.
+	gone set.Set[uint64]
 	// drops counts the Drop records applied, and dropped holds the count at the Drop of
 	// each key.
 	drops   atomic.Uint64
@@ -65,7 +67,20 @@ type core struct {
 	// stretches holds the stretch that the clean close of the last writer session of
 	// each clock kept, in memory only. A Drop of the clock clears it.
 	stretches map[uint32]Stretch
+	// generation is the generation of the log that holds the records that the core
+	// applies, or of the head that Open loaded for replayed records. It stamps each
+	// kill.
+	generation uint64
+	// dropKills holds the kills of the keys that a Drop took out of the state.
+	dropKills []Kill
+	// parted is the generation of the head of the last Parted, or 0 before the first.
+	parted uint64
+	// parts holds the parts of the last head that Open or Parted gave.
+	parts atomic.Pointer[[]Part]
 }
+
+// headParts returns the parts of the last head that Open or Parted gave.
+func (c *core) headParts() []Part { return *c.parts.Load() }
 
 func newCore(cfg Config) *core {
 	return &core{
@@ -81,6 +96,7 @@ func newCore(cfg Config) *core {
 		clocks:     map[uint32]set.Set[*segEntry]{},
 		intents:    set.Set[uint32]{},
 		keys:       set.Set[uint32]{},
+		gone:       set.Set[uint64]{},
 		dropped:    map[uint32]uint64{},
 		stretches:  map[uint32]Stretch{},
 	}
@@ -90,10 +106,11 @@ func (c *core) channel(key uint32) *keyEntry {
 	ch, ok := c.channels[key]
 	if !ok {
 		ch = &keyEntry{
-			key:     key,
-			count:   c.count,
-			visSpan: noSpan(),
-			durSpan: noSpan(),
+			key:        key,
+			count:      c.count,
+			visSpan:    noSpan(),
+			durSpan:    noSpan(),
+			partedLast: telem.TimeStampMin,
 		}
 		c.channels[key] = ch
 		c.keysChanged = true
@@ -130,10 +147,20 @@ func (c *core) apply(sequence uint64, records []log.Record) error {
 	if sequence != c.sequence+1 {
 		return refuse("entry %d follows entry %d", sequence, c.sequence)
 	}
-	for _, r := range records {
-		if err := c.record(r); err != nil {
+	for len(records) > 0 {
+		var (
+			n   = 1
+			err error
+		)
+		if ts := tombstonesOf(records); len(ts) > 0 {
+			n, err = len(ts), c.tombstones(ts)
+		} else {
+			err = c.record(records[0])
+		}
+		if err != nil {
 			return errors.Wrapf(err, "entry %d", sequence)
 		}
+		records = records[n:]
 	}
 	c.sequence = sequence
 	return nil
@@ -157,7 +184,10 @@ func (c *core) record(r log.Record) error {
 	case *log.Intent:
 		return c.intent(r)
 	case *log.Tombstone:
-		return c.tombstone(r)
+		// ReplayEach applies each Tombstone alone, where apply takes a run of them.
+		return c.tombstones([]*log.Tombstone{r})
+	case *log.Check:
+		return c.check(r)
 	case *log.Replace:
 		return c.replace(r)
 	case *log.Kept:
@@ -165,6 +195,41 @@ func (c *core) record(r log.Record) error {
 	default:
 		return errors.Wrapf(log.ErrUnknown, "the state does not apply a %T record", r)
 	}
+}
+
+// check turns on the checks of a sealed version 0 segment that now has its check file.
+func (c *core) check(r *log.Check) error {
+	if err := c.checkCheck(r); err != nil {
+		return err
+	}
+	s := c.segments[r.Segment]
+	ch := c.channels[s.key]
+	// A part, or a switch in flight that writes one, may hold the record before the
+	// check.
+	ch.kill(Kill{Key: s.key, Segment: s.vis.ID, Generation: c.generation})
+	ch.tag(s, 0)
+	s.vis.Checked = true
+	ch.reseal(s)
+	ch.publish()
+	return nil
+}
+
+// checkCheck returns an error that wraps ErrRefused when r breaks a rule of a Check.
+func (c *core) checkCheck(r *log.Check) error {
+	s := c.segments[r.Segment]
+	switch {
+	case s == nil || !s.dur.created:
+		return refuse("check of segment %d, which no create made", r.Segment)
+	case s.key != r.Key:
+		return refuse("check of segment %d of key %d, which holds key %d", r.Segment,
+			r.Key, s.key)
+	case s.vis.Version != 0:
+		return refuse("check of segment %d, which is not a sealed version 0 segment",
+			r.Segment)
+	case s.vis.Checked:
+		return refuse("check of segment %d, which has its checks", r.Segment)
+	}
+	return nil
 }
 
 func (c *core) reserve(r *log.Reserve) error {
@@ -192,6 +257,9 @@ func (c *core) create(r *log.Create) error {
 	case !c.versions.Contains(r.Version):
 		return errors.Wrapf(log.ErrUnknown, "segment %d has format version %d",
 			r.Segment, r.Version)
+	case r.Version == 0:
+		return refuse("create of segment %d of version 0, which only a conversion "+
+			"makes", r.Segment)
 	case s != nil && (s.key != r.Key || s.vis.Clock != r.Clock ||
 		s.vis.Version != r.Version || s.vis.DataType != r.DataType):
 		return refuse("create of segment %d differs from the segment it names",
@@ -233,54 +301,76 @@ func (c *core) commit(r *log.Commit) error {
 	if err := c.checkCommit(r); err != nil {
 		return err
 	}
-	last := telem.TimeStamp(r.Last)
 	clear(c.keys)
-	var clock uint32
+	var first *segEntry
 	for i, slot := range r.Slots {
 		if err := checkOrder(r, i); err != nil {
 			return err
 		}
-		s := c.segments[slot.Segment]
-		switch {
-		case s == nil || !s.dur.created:
-			return refuse("commit names segment %d, which no create made", slot.Segment)
-		case s.dur.sealed:
-			return refuse("commit names segment %d, which is sealed", slot.Segment)
-		case i > 0 && s.vis.Clock != clock:
-			return refuse("commit names segments of clocks %d and %d", clock,
-				s.vis.Clock)
-		case c.keys.Contains(s.key):
-			return refuse("commit names two segments of key %d", s.key)
-		}
-		first, err := checkGrow(r, slot, s.key, s.dur.pointers, s.dur.length)
+		s, err := c.checkSlot(r, slot, first)
 		if err != nil {
 			return err
 		}
-		if p, ok := c.channels[s.key].overlaps(first, last, true); ok {
-			return refuse(
-				"commit of key %d from %d to %d overlaps its pointer from %d "+
-					"to %d",
-				s.key,
-				first,
-				last,
-				p.First,
-				p.Last,
-			)
+		if first == nil {
+			first = s
 		}
-		clock = s.vis.Clock
 		c.keys.Add(s.key)
 	}
 	for _, slot := range r.Slots {
-		s := c.segments[slot.Segment]
-		var p Pointer
-		s.dur.pointers, s.dur.span, p = growView(s.dur.pointers, s.dur.span,
-			s.dur.length, r, slot)
-		ch := c.channels[s.key]
-		ch.durSpan = ch.durSpan.cover(p)
-		s.dur.length, s.dur.tailCRC = slot.Length, slot.TailCRC
-		s.trimCommits(telem.Alignment(r.Alignment).AddSamples(r.Samples))
+		c.growSlot(r, slot)
 	}
 	return nil
+}
+
+// checkSlot checks the rules of slot of r in the durable view, and returns its segment.
+// The slot must have the clock of other, a segment of another slot, when that is not
+// nil, and a key that c.keys lacks.
+func (c *core) checkSlot(
+	r *log.Commit,
+	slot log.Slot,
+	other *segEntry,
+) (*segEntry, error) {
+	s := c.segments[slot.Segment]
+	switch {
+	case s == nil || !s.dur.created:
+		return nil, refuse("commit names segment %d, which no create made",
+			slot.Segment)
+	case s.dur.sealed:
+		return nil, refuse("commit names segment %d, which is sealed", slot.Segment)
+	case other != nil && s.vis.Clock != other.vis.Clock:
+		return nil, refuse("commit names segments of clocks %d and %d",
+			other.vis.Clock, s.vis.Clock)
+	case c.keys.Contains(s.key):
+		return nil, refuse("commit names two segments of key %d", s.key)
+	}
+	first, err := checkGrow(r, slot, s.key, s.dur.pointers, s.dur.length)
+	if err != nil {
+		return nil, err
+	}
+	last := telem.TimeStamp(r.Last)
+	if p, ok := c.channels[s.key].overlaps(first, last, true, nil); ok {
+		return nil, refuse(
+			"commit of key %d from %d to %d overlaps its pointer from %d to %d",
+			s.key,
+			first,
+			last,
+			p.First,
+			p.Last,
+		)
+	}
+	return s, nil
+}
+
+// growSlot applies slot of r, which passes checkSlot, to the durable view.
+func (c *core) growSlot(r *log.Commit, slot log.Slot) {
+	s := c.segments[slot.Segment]
+	var p Pointer
+	s.dur.pointers, s.dur.span, p = growView(s.dur.pointers, s.dur.span, s.dur.length,
+		r, slot)
+	ch := c.channels[s.key]
+	ch.durSpan = ch.durSpan.cover(p)
+	s.dur.length, s.dur.tailCRC = slot.Length, slot.TailCRC
+	s.trimCommits(telem.Alignment(r.Alignment).AddSamples(r.Samples))
 }
 
 func (c *core) seal(r *log.Seal) error {
@@ -321,7 +411,13 @@ func (c *core) bury(s *segEntry) {
 	ch := c.channels[s.key]
 	ch.remove(s)
 	c.removeSegment(s)
-	c.addDead(Dead{Segment: s.vis.ID, Key: s.key, Sequence: c.sequence + 1})
+	c.addDead(Dead{
+		Segment:  s.vis.ID,
+		Key:      s.key,
+		File:     s.vis.File,
+		Checked:  s.vis.Checked,
+		Sequence: c.sequence + 1,
+	})
 	ch.publish()
 }
 
@@ -349,11 +445,21 @@ func (c *core) drop(key uint32) error {
 	c.dropped[key] = c.drops.Add(1)
 	delete(c.stretches, key)
 	if ch, ok := c.channels[key]; ok {
+		c.dropKills = append(
+			c.dropKills,
+			Kill{Key: key, All: true, Generation: c.generation},
+		)
 		// The database unlinks the file of each segment once the log covers the Drop
 		// and no read may use it.
 		for _, s := range ch.segs {
 			c.removeSegment(s)
-			c.addDead(Dead{Segment: s.vis.ID, Key: key, Sequence: c.sequence + 1})
+			c.addDead(Dead{
+				Segment:  s.vis.ID,
+				Key:      key,
+				File:     s.vis.File,
+				Checked:  s.vis.Checked,
+				Sequence: c.sequence + 1,
+			})
 		}
 		delete(c.channels, key)
 		c.count.begin()

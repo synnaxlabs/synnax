@@ -1682,6 +1682,54 @@ TEST_P(HybridFireTest, FiresOnTheDeadline) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Policies, HybridFireTest, testing::Bool());
+
+/// @brief Linux calls on a thread that is not real-time. Each arm signals notifier and
+/// sets the timerfd to fire at once, so that one epoll wait returns the timer and the
+/// input.
+struct InputWithTimerApi {
+    x::notify::Notifier *notifier;
+
+    static int
+    wait(const int epfd, epoll_event *events, const int max, const timespec &timeout) {
+        return EpollApi::wait(epfd, events, max, timeout);
+    }
+
+    [[nodiscard]] int set(const int fd, const itimerspec &ts) const {
+        if (ts.it_value.tv_sec == 0 && ts.it_value.tv_nsec == 0)
+            return EpollApi::set(fd, ts);
+        this->notifier->signal();
+        auto now = ts;
+        now.it_value.tv_sec = 0;
+        now.it_value.tv_nsec = 1;
+        const int result = EpollApi::set(fd, now);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        return result;
+    }
+
+    [[nodiscard]] static bool realtime() { return false; }
+
+    [[nodiscard]] static int hold_latency() { return -1; }
+};
+
+/// @brief HYBRID should return an input that comes with the timer it blocks on ahead
+/// of the deadline.
+TEST(DeadlineSpinTest, HybridReturnsAnInputThatComesWithTheBlockTimer) {
+    const auto notifier = x::notify::create();
+    Config config;
+    config.mode = ExecutionMode::HYBRID;
+    config.cpu_affinity = CPU_AFFINITY_NONE;
+    Linux<InputWithTimerApi> loop(
+        config,
+        nullptr,
+        InputWithTimerApi{.notifier = notifier.get()}
+    );
+    ASSERT_NIL(loop.start());
+    ASSERT_TRUE(loop.watch(*notifier));
+    x::breaker::Breaker breaker;
+    breaker.start();
+    EXPECT_EQ(loop.wait(breaker, test_timing::DEADLINE_DURATION), WakeReason::Input);
+    breaker.stop();
+}
 #endif
 
 #if defined(_WIN32)

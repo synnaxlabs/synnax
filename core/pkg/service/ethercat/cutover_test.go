@@ -579,12 +579,13 @@ var _ = Describe("Cutover", func() {
 			Expect(p.Value).To(Equal(uint8(7)))
 		})
 
-		It("Should move the indexes and the bindings", func(ctx SpecContext) {
-			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, cdb, channels, 3))
+		It("Should move the bindings and leave the indexes out", func(ctx SpecContext) {
+			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, cdb, channels, 4))
 			d := create(ctx, "ethercat", map[string]any{
-				"network":    "eth0",
-				"pdos":       pdos,
-				"read_index": keys[0],
+				"network":           "eth0",
+				"pdos":              pdos,
+				"read_index":        keys[0],
+				"write_state_index": keys[0],
 				"read": map[string]any{"channels": map[string]any{
 					"scaled_24576_1": keys[1],
 					"28672_1":        keys[2],
@@ -595,13 +596,11 @@ var _ = Describe("Cutover", func() {
 						"index":     0x7000,
 						"sub_index": 1,
 						"command":   keys[2],
-						"state":     keys[1],
+						"state":     keys[3],
 					},
 				}},
 			})
 			s := slaveOf(ctx, open(ctx), d)
-			Expect(s.ReadIndex).To(Equal(new(keys[0])))
-			Expect(s.WriteStateIndex).To(BeNil())
 			Expect(s.ReadBindings).To(Equal([]slave.ReadBinding{{
 				Index:    0x6000,
 				SubIndex: 1,
@@ -612,9 +611,56 @@ var _ = Describe("Cutover", func() {
 				Index:    0x7000,
 				SubIndex: 1,
 				Command:  keys[2],
-				State:    new(keys[1]),
+				State:    new(keys[3]),
 			}}))
 		})
+
+		It(
+			"Should keep the command of a binding whose state channel a read holds",
+			func(ctx SpecContext) {
+				keys := MustSucceed(
+					channeltestutil.CreateVirtual(ctx, cdb, channels, 2),
+				)
+				d := create(ctx, "ethercat", map[string]any{
+					"network": "eth0",
+					"pdos":    pdos,
+					"read": map[string]any{"channels": map[string]any{
+						"scaled_24576_1": keys[0],
+					}},
+					"write": map[string]any{"channels": []any{
+						map[string]any{
+							"index":     0x7000,
+							"sub_index": 1,
+							"command":   keys[1],
+							"state":     keys[0],
+						},
+					}},
+				})
+				core, logs := observer.New(zapcore.WarnLevel)
+				logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+					ZapLogger: zap.New(core),
+				}))
+				svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
+					Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+					DB:              cdb,
+					Status:          statuses,
+					Legacy:          devices,
+				}))
+				s := slaveOf(ctx, svc, d)
+				Expect(s.ReadBindings).To(HaveLen(1))
+				Expect(s.WriteBindings).To(Equal([]slave.WriteBinding{
+					{Index: 0x7000, SubIndex: 1, Command: keys[1]},
+				}))
+				warned := logs.FilterMessage(
+					"dropped write_bindings of an EtherCAT slave",
+				).All()
+				Expect(warned).To(HaveLen(1))
+				Expect(warned[0].ContextMap()["error"]).To(ContainSubstring(
+					"write_bindings.0: entry 0x7000:01 holds the channel of " +
+						"read_bindings.0 (entry 0x6000:01)",
+				))
+			},
+		)
 
 		It("Should drop a binding to a missing channel", func(ctx SpecContext) {
 			d := create(ctx, "ethercat", map[string]any{
@@ -625,18 +671,6 @@ var _ = Describe("Cutover", func() {
 				}}},
 			})
 			Expect(slaveOf(ctx, open(ctx), d).ReadBindings).To(BeEmpty())
-		})
-
-		It("Should drop an index to a deleted channel", func(ctx SpecContext) {
-			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, cdb, channels, 1))
-			d := create(ctx, "ethercat", map[string]any{
-				"network":           "eth0",
-				"read_index":        999999,
-				"write_state_index": keys[0],
-			})
-			s := slaveOf(ctx, open(ctx), d)
-			Expect(s.ReadIndex).To(BeNil())
-			Expect(s.WriteStateIndex).To(Equal(new(keys[0])))
 		})
 
 		It("Should convert each startup parameter by its data type", func(

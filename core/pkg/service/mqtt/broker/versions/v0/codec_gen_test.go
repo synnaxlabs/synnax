@@ -78,26 +78,25 @@ var _ = Describe("Codec", func() {
 						Topic:   "test_15",
 						Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"),
 						Pointer: "test_17",
-						Index:   channel.Key(19),
-						Channel: channel.Key(20),
+						Channel: channel.Key(19),
 					}},
 				},
 				Writes: []v0.Write{
 					{Variant: v0.PlainWrite{
-						Topic:   "test_21",
-						Field:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816"),
-						Channel: channel.Key(24),
+						Topic:   "test_20",
+						Field:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"),
+						Channel: channel.Key(23),
 					}},
 				},
 				EdgeCommands: []v0.EdgeCommand{
 					{
-						Group:    "test_25",
-						EdgeNode: "test_26",
-						Tag:      "test_27",
-						Channel:  channel.Key(29),
+						Group:    "test_24",
+						EdgeNode: "test_25",
+						Tag:      "test_26",
+						Channel:  channel.Key(28),
 					},
 				},
-				Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781d"))),
+				Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781c"))),
 			}),
 			Entry("zero values", v0.Broker{
 				Key:       uuid.Nil(),
@@ -181,16 +180,14 @@ var _ = Describe("Codec", func() {
 				Topic:   "test_1",
 				Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
 				Pointer: "test_3",
-				Index:   channel.Key(5),
-				Channel: channel.Key(6),
+				Channel: channel.Key(5),
 			}}),
 			Entry("sparkplug variant", v0.Read{Variant: v0.SparkplugRead{
 				Group:    "test_1",
 				EdgeNode: "test_2",
 				Device:   "test_3",
 				Tag:      "test_4",
-				Index:    channel.Key(6),
-				Channel:  channel.Key(7),
+				Channel:  channel.Key(6),
 			}}),
 		)
 	})
@@ -297,26 +294,25 @@ func BenchmarkEncodeDecodeBroker(b *testing.B) {
 				Topic:   "test_15",
 				Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"),
 				Pointer: "test_17",
-				Index:   channel.Key(19),
-				Channel: channel.Key(20),
+				Channel: channel.Key(19),
 			}},
 		},
 		Writes: []v0.Write{
 			{Variant: v0.PlainWrite{
-				Topic:   "test_21",
-				Field:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816"),
-				Channel: channel.Key(24),
+				Topic:   "test_20",
+				Field:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"),
+				Channel: channel.Key(23),
 			}},
 		},
 		EdgeCommands: []v0.EdgeCommand{
 			{
-				Group:    "test_25",
-				EdgeNode: "test_26",
-				Tag:      "test_27",
-				Channel:  channel.Key(29),
+				Group:    "test_24",
+				EdgeNode: "test_25",
+				Tag:      "test_26",
+				Channel:  channel.Key(28),
 			},
 		},
-		Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781d"))),
+		Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781c"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -360,8 +356,7 @@ func BenchmarkEncodeDecodeRead(b *testing.B) {
 		Topic:   "test_1",
 		Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
 		Pointer: "test_3",
-		Index:   channel.Key(5),
-		Channel: channel.Key(6),
+		Channel: channel.Key(5),
 	}}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -498,26 +493,25 @@ func FuzzDecodeBroker(f *testing.F) {
 					Topic:   "test_15",
 					Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"),
 					Pointer: "test_17",
-					Index:   channel.Key(19),
-					Channel: channel.Key(20),
+					Channel: channel.Key(19),
 				}},
 			},
 			Writes: []v0.Write{
 				{Variant: v0.PlainWrite{
-					Topic:   "test_21",
-					Field:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816"),
-					Channel: channel.Key(24),
+					Topic:   "test_20",
+					Field:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"),
+					Channel: channel.Key(23),
 				}},
 			},
 			EdgeCommands: []v0.EdgeCommand{
 				{
-					Group:    "test_25",
-					EdgeNode: "test_26",
-					Tag:      "test_27",
-					Channel:  channel.Key(29),
+					Group:    "test_24",
+					EdgeNode: "test_25",
+					Tag:      "test_26",
+					Channel:  channel.Key(28),
 				},
 			},
-			Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781d"))),
+			Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781c"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -652,8 +646,7 @@ func FuzzDecodeRead(f *testing.F) {
 			Topic:   "test_1",
 			Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
 			Pointer: "test_3",
-			Index:   channel.Key(5),
-			Channel: channel.Key(6),
+			Channel: channel.Key(5),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -667,8 +660,7 @@ func FuzzDecodeRead(f *testing.F) {
 			EdgeNode: "test_2",
 			Device:   "test_3",
 			Tag:      "test_4",
-			Index:    channel.Key(6),
-			Channel:  channel.Key(7),
+			Channel:  channel.Key(6),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

@@ -28,11 +28,7 @@ export const SelectForm = (props: FormProps): ReactElement => (
     {...props}
     stateSection={
       <Form.StateSection>
-        <Form.EnumerationField
-          path={path.enumeration}
-          label={path.label.label}
-          symbolName={NAME}
-        />
+        <Form.EnumerationField path={path.enumeration} symbolName={NAME} />
       </Form.StateSection>
     }
   />

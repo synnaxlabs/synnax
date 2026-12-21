@@ -43,8 +43,8 @@ func CheckOldLayout(root fs.FS) error {
 
 func checkOldLayout(info []fs.FileInfo) error {
 	for _, i := range info {
-		_, head := generationOf(i.Name(), ".head")
-		_, log := generationOf(i.Name(), ".log")
+		_, head := numberOf(i.Name(), ".head")
+		_, log := numberOf(i.Name(), ".log")
 		if !i.IsDir() && (head || log) {
 			return errors.Mark(errors.New(
 				"a newer version of Synnax wrote this data, and this version cannot "+
@@ -60,12 +60,14 @@ func checkOldLayout(info []fs.FileInfo) error {
 // channel directory whose metadata is missing or invalid, reports it to the error
 // handler, and continues. It does not report a directory that holds only files that
 // RestoreMeta renamed. Open finishes each delete that a crash or a Close cut short.
-// Open refuses a root of the other layout with errors.ErrUnsupported, and writes
-// nothing to it. After an unclean stop on the pointer log layout, Open drops the
-// samples that a short segment file lost, from each channel on their index, and reports
-// them. When the log refuses the entry of that recovery, as on a full disk, Open
-// reports the cause and serves reads, and Run writes the entry again. ctx covers only
-// the open.
+// The old layout refuses a root of the pointer log with errors.ErrUnsupported, and
+// writes nothing to it. The pointer log converts a root of the old layout, and the
+// conversion changes no file of the old layout. A later delete removes an old data file
+// once no segment names it. After an unclean stop on the pointer log layout, Open drops
+// the samples that a short segment file lost, from each channel on their index, and
+// reports them. When the log refuses the entry of that recovery, as on a full disk,
+// Open reports the cause and serves reads, and Run writes the entry again. ctx covers
+// only the open.
 func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error) {
 	o, err := newOptions(dirname, opts...)
 	if err != nil {
@@ -92,12 +94,7 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 		return nil, err
 	}
 	if corrupt > 0 {
-		o.errorHandler(errors.Wrapf(
-			ErrDeletesDamaged,
-			"%d damaged batches of the delete intents come before an intact one, so "+
-				"the channels that they deleted keep their data",
-			corrupt,
-		))
+		o.errorHandler(damagedIntentsError(corrupt))
 	}
 	db := &DB{
 		options:        o,
@@ -119,18 +116,21 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 
 // openLog opens the database of o on its pointer log layout.
 func openLog(ctx context.Context, o *options) (*DB, error) {
-	e, recovered, err := openEngine(o)
+	changes := observe.New[HistoryChange]()
+	e, recovered, err := openEngine(o, changes.Notify)
 	if err != nil {
 		return nil, err
 	}
 	db := &DB{
 		options:        o,
 		closed:         &atomic.Bool{},
-		historyChanges: observe.New[HistoryChange](),
+		historyChanges: changes,
 		engine:         e,
 	}
 	db.mu.creating = make(set.Set[channel.Key])
 	db.mu.skippedDirs = set.New[channel.Key]()
+	db.mu.removeFailed = make(map[channel.Key]error)
+	db.mu.removed = make(chan struct{})
 	if err = db.loadChannels(recovered); err != nil {
 		return nil, errors.Join(err, db.Close(ctx))
 	}

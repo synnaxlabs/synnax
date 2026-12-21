@@ -197,7 +197,7 @@ var _ = Describe("Check: the samples of a writer of data against a clock that an
 			db := MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithFileSizeCap([]telem.Size{16, 48, 200}[sequence%3]),
@@ -247,21 +247,22 @@ var _ = Describe("Check: the samples of a writer of data against a clock that an
 			m.step(ctx)
 		}
 		Expect(m.data.Close(ctx)).To(Succeed())
-		lost := 0
+		lost := map[cesium.ChannelKey]int{}
 		for _, key := range []cesium.ChannelKey{m.fixed, m.str} {
 			m.stored[key] = max(m.stored[key], min(m.asked[key], m.visible))
-			lost = max(lost, m.asked[key]-m.stored[key])
+			if n := m.asked[key] - m.stored[key]; n > 0 {
+				lost[key] = n
+			}
 		}
 		m.check(ctx, db)
 		Expect(m.clock.Close(ctx)).To(Succeed())
 		closeDB()
-		if lost == 0 {
+		if len(lost) == 0 {
 			Expect(reports).To(BeEmpty())
 		} else {
-			Expect(reports).To(ConsistOf(SatisfyAll(
-				MatchError(index.ErrDiscontinuous),
-				MatchError(ContainSubstring("dropped %d of the samples", lost)),
-			)))
+			Expect(reports).To(HaveLen(1))
+			Expect(reports[0]).To(MatchError(index.ErrDiscontinuous))
+			Expect(droppedCounts(reports[0])).To(Equal(lost))
 		}
 		db, closeDB = open()
 		m.check(ctx, db)

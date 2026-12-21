@@ -10,12 +10,7 @@
 package server_test
 
 import (
-	"uuid"
-
 	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -37,60 +32,29 @@ var _ = Describe("Signals", Ordered, func() {
 		env.Run()
 	})
 
-	It("Should publish server sets and deletes", func(ctx SpecContext) {
-		sets := env.OpenStreamer(ctx, "sy_modbus_server_set")
-		deletes := env.OpenStreamer(ctx, "sy_modbus_server_delete")
-		s := server.Server{
-			Key:        uuid.New(),
-			Rack:       env.Rack.EmbeddedKey,
-			Name:       "Boiler PLC",
-			Connection: tcp("boiler"),
-		}
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[server.Key, *server.Server]().Entry(&s).Exec(ctx, tx)
-		})).To(Succeed())
-		Expect(svctestutil.ReceiveSetKey(sets)).To(Equal(s.Key))
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewDelete[server.Key, *server.Server]().
-				Where(gorp.MatchKeys[server.Key, *server.Server](s.Key)).
-				Exec(ctx, tx)
-		})).To(Succeed())
-		Expect(svctestutil.ReceiveDeletedKeys(deletes)).
-			To(ContainElement(s.Key))
-	})
-
-	It("Should broadcast the create action and each dispatch", func(ctx SpecContext) {
-		acts := env.OpenStreamer(ctx, "sy_modbus_server_action_set")
-		s := server.Server{
+	newServer := func() server.Server {
+		return server.Server{
 			Rack:          env.Rack.EmbeddedKey,
 			Name:          "Boiler PLC",
 			Connection:    tcp("boiler"),
 			RequestPolicy: requestPolicy(),
 		}
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &s)
-		})).To(Succeed())
-		next := func() actions.Scoped[server.Key, server.Action] {
-			GinkgoHelper()
-			return svctestutil.ReceiveJSON[actions.Scoped[server.Key, server.Action]](
-				acts,
-			)
-		}
-		created := next()
-		Expect(created.Key).To(Equal(s.Key))
-		Expect(created.Actions).To(HaveLen(1))
-		Expect(created.Actions[0].Create.Server.Name).To(Equal("Boiler PLC"))
-		rename := server.NewSetAction(server.SetPayload{
-			Path:  []string{"name"},
-			Value: "Mixer PLC",
-		})
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).WithDispatchKey("dk").Apply(ctx, s.Key, rename)
-		})).To(Succeed())
-		dispatched := next()
-		Expect(dispatched.Key).To(Equal(s.Key))
-		Expect(dispatched.DispatchKey).To(Equal("dk"))
-		Expect(dispatched.Actions).To(HaveLen(1))
-		Expect(dispatched.Actions[0].Set.Path).To(Equal([]string{"name"}))
-	})
+	}
+
+	svctestutil.ItPublishesEntries(
+		"server",
+		func() svctestutil.Entries[server.Server, server.Action, server.Writer] {
+			return svctestutil.Entries[server.Server, server.Action, server.Writer]{
+				Signals:   env,
+				Channel:   "sy_modbus_server",
+				NewWriter: svc.NewWriter,
+				New:       newServer,
+				SetName: func(name string) server.Action {
+					return server.NewSetAction(
+						server.SetPayload{Path: []string{"name"}, Value: name},
+					)
+				},
+			}
+		},
+	)
 })

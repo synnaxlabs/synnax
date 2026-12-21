@@ -172,8 +172,8 @@ TEST(Frame, RefusesHeaderOfMessageWithNoCANIdentifier) {
 /// @brief it should give the filter of the CAN identifier of a message.
 TEST(Frame, FiltersMessageByItsCANIdentifier) {
     const synnax::icd::CANIdentifier can{.id = 0x18FF0000, .extended = true};
-    const auto f = ASSERT_NIL_P(filter(valves(), message(can)));
-    ASSERT_EQ(f, filter(can));
+    const auto s = ASSERT_NIL_P(selector(valves(), message(can)));
+    ASSERT_EQ(s, (Selector{.filter = filter(can), .transport = Transport::FRAME}));
 }
 
 /// @brief it should refuse the filter of a message with no CAN identifier, with the
@@ -182,10 +182,10 @@ TEST(Frame, RefusesFilterOfMessageWithNoCANIdentifier) {
     synnax::icd::Message m;
     m.name = "cmd";
     m.payload = synnax::icd::BinaryPayload{};
-    const auto [f, err] = filter(valves(), m);
+    const auto [s, err] = selector(valves(), m);
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     ASSERT_EQ(err.data(), header(valves(), m).second.data());
-    ASSERT_EQ(f, Filter{});
+    ASSERT_EQ(s, Selector{});
 }
 
 /// @brief it should refuse a CAN FD message on a bus with no CAN FD, and name the
@@ -313,6 +313,48 @@ TEST(Frame, MatchesBitsOfMask) {
     const auto f = filter({.id = 0x18FF5000, .extended = true, .mask = 0x00FFFF00});
     ASSERT_TRUE(f.matches(testutil::data_frame(0x00FF50E5, {}, {}, true)));
     ASSERT_FALSE(f.matches(testutil::data_frame(0x18FF51E5, {}, {}, true)));
+}
+
+/// @brief it should match a J1939 message at any priority, and a fast packet only at
+/// the priority of its identifier.
+TEST(Frame, IgnoresPriorityOfJ1939Message) {
+    synnax::icd::CANIdentifier can{
+        .id = 0x18FECA21,
+        .extended = true,
+        .transport = synnax::icd::J1939Transport{},
+    };
+    const auto low = testutil::data_frame(0x1CFECA21, {}, {}, true);
+    const auto other = testutil::data_frame(0x1CFECA22, {}, {}, true);
+    ASSERT_EQ(selector(can).transport, Transport::J1939);
+    ASSERT_TRUE(filter(can).matches(low));
+    ASSERT_TRUE(filter(can).matches(0x00FECA21U));
+    ASSERT_FALSE(filter(can).matches(other));
+    ASSERT_FALSE(filter(can).matches(0x00FECA22U));
+    can.transport = synnax::icd::FastPacketTransport{};
+    ASSERT_EQ(selector(can).transport, Transport::FAST_PACKET);
+    ASSERT_FALSE(filter(can).matches(low));
+    ASSERT_TRUE(filter(can).matches(0x18FECA21U));
+}
+
+/// @brief it should refuse to put a message that can take several frames in one frame.
+TEST(Frame, RefusesHeaderOfMessageOfSeveralFrames) {
+    for (const synnax::icd::Transport &transport: {
+             synnax::icd::Transport{synnax::icd::J1939Transport{}},
+             synnax::icd::Transport{synnax::icd::FastPacketTransport{}},
+         }) {
+        const auto m = message(
+            {.id = 0x18FECA21, .extended = true, .transport = transport}
+        );
+        const auto [encode, err] = header(valves(), m);
+        ASSERT_EQ(encode, nullptr);
+        ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+        ASSERT_EQ(
+            err.data(),
+            "message " + m.name + " of ICD " + valves().name +
+                " can take several frames, but a CAN write task sends only messages of "
+                "one frame"
+        );
+    }
 }
 
 /// @brief it should select every frame with an empty mask.

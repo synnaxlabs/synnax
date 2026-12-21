@@ -232,9 +232,7 @@ class TestKafkaClusterResource:
                     "username": "admin",
                     "password": password,
                 },
-                "reads": [
-                    {"topic": "plant", "message": message, "index": 1, "channel": 2}
-                ],
+                "reads": [{"topic": "plant", "message": message, "channel": 2}],
             }
         )
         assert isinstance(cluster.transport, sy.kafka.cluster.TLSTransport)
@@ -255,14 +253,13 @@ class TestKafkaClusterResource:
             {"transport": {"type": "ssl"}},
             {"auth": {"mechanism": "plain", "username": "a", "password": "plain"}},
             {"auth": {"mechanism": "scram_sha_256", "username": "a"}},
-            {"reads": [{"topic": "plant", "index": 1, "channel": 2}]},
+            {"reads": [{"topic": "plant", "channel": 2}]},
             {
                 "reads": [
                     {
                         "topic": "plant",
                         "record_key": "",
                         "message": uuid4(),
-                        "index": 1,
                         "channel": 2,
                     }
                 ]
@@ -286,7 +283,6 @@ class TestKafkaClusterResource:
                         "topic": "plant",
                         "record_key": "pump",
                         "message": uuid4(),
-                        "index": 1,
                         "channel": 2,
                     }
                 ],

@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"maps"
+	"math/rand/v2"
 	"os"
 	"slices"
 	"strconv"
@@ -50,6 +51,8 @@ var _ = Describe("Compaction on the pointer log", func() {
 		text   cesium.ChannelKey
 		// fake is the clock of the Rate specs, or nil.
 		fake *timetestutil.Clock
+		// partSize is the part size of the DB, or 0 for the default.
+		partSize telem.Size
 	)
 	BeforeEach(func() {
 		DeferCleanup(func() { fs, db, stop, fake = nil, nil, nil, nil })
@@ -61,9 +64,11 @@ var _ = Describe("Compaction on the pointer log", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
+			heldIdentity(fs),
 			cesium.WithClock(clock),
 			cesium.WithGCConfig(gc),
 			cesium.WithLogFileSize(minLogFileSize),
+			cesium.WithPartSize(partSize),
 			cesium.WithErrorHandler(func(err error) {
 				errsMu.Lock()
 				defer errsMu.Unlock()
@@ -76,6 +81,9 @@ var _ = Describe("Compaction on the pointer log", func() {
 			Expect(run()).To(ended)
 		})
 		DeferCleanup(stop)
+		if fake != nil {
+			awaitSwitchArmed(fake)
+		}
 	}
 	closeDB := func(ctx context.Context) {
 		GinkgoHelper()
@@ -89,6 +97,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 	}
 	BeforeEach(func() {
 		fs, clock, gc, errs, fake = xfs.NewMem(), xtime.Real, cesium.GCConfig{}, nil, nil
+		partSize = 0
 		ended = Succeed()
 	})
 	JustBeforeEach(func(ctx SpecContext) {
@@ -235,6 +244,40 @@ var _ = Describe("Compaction on the pointer log", func() {
 		Expect(reported()).To(BeEmpty())
 	})
 
+	It("Should rewrite a segment under a read that is idle between its calls, and "+
+		"give the read the rewritten segment at its next call", func(ctx SpecContext) {
+		old := sealed(ctx, data, telem.NewSeries(count(blocks)), last)
+		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Channels:      []cesium.ChannelKey{data},
+			Bounds:        telem.TimeRangeMax,
+			AutoChunkSize: 1 << 12,
+		}))
+		DeferCleanup(func() { Expect(iter.Close()).To(Succeed()) })
+		var got []int64
+		next := func() bool {
+			GinkgoHelper()
+			if !iter.Next(ctx, cesium.AutoSpan) {
+				return false
+			}
+			for _, s := range iter.Value().Get(data).Series {
+				got = append(got, s.Unmarshal[int64]()...)
+			}
+			return true
+		}
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(next()).To(BeTrue())
+		Expect(next()).To(BeTrue())
+		Expect(got).To(Equal(count(2 << 12)))
+		done := replaced(data, old)
+		deleteRange(ctx, data, 2<<12, blocks)
+		Eventually(done).Should(BeTrue())
+		for next() {
+		}
+		Expect(iter.Error()).To(Succeed())
+		Expect(got).To(Equal(kept([2]int{2 << 12, blocks})))
+		Expect(reported()).To(BeEmpty())
+	})
+
 	It("Should keep a segment whose dead share is under the threshold", func(
 		ctx SpecContext,
 	) {
@@ -277,6 +320,89 @@ var _ = Describe("Compaction on the pointer log", func() {
 					Should(SatisfyAll(Not(HaveKey(old)), HaveLen(2)))
 				Expect(values(ctx)).To(Equal(kept([2]int{2, cut})))
 			})
+	})
+
+	Context("Segments that a part holds", func() {
+		BeforeEach(func() {
+			fake = timetestutil.NewClock(time.Unix(1, 0))
+			clock, partSize = fake, telem.Byte
+		})
+		// switchHead moves the clock past the switch interval and waits for the next
+		// head, which writes each sealed record that no part holds to a new part.
+		switchHead := func() {
+			GinkgoHelper()
+			before := waitNewest(fs)
+			fake.Advance(25 * time.Hour)
+			Eventually(func() uint64 { return waitNewest(fs) }).
+				Should(BeNumerically(">", before))
+		}
+
+		It("Should write the head after a Replace and a Kept, and keep the Kept "+
+			"mark across an open", func(ctx SpecContext) {
+			jdx := GenerateChannelKey()
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: jdx, IsIndex: true, DataType: telem.TimestampT},
+			)).To(Succeed())
+			// Stamps with no two equal steps encode to no progression, so the try of
+			// their sealed segment ends in a Kept.
+			stamps := make([]telem.TimeStamp, 2<<13)
+			jitter := rand.New(rand.NewPCG(1, 2))
+			for i := range stamps {
+				stamps[i] = stamp(i) + telem.TimeStamp(jitter.IntN(1e8))
+			}
+			for _, s := range [][]telem.TimeStamp{stamps, {stamp(1 << 22)}} {
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{jdx}, Clock: jdx, Start: s[0],
+				}))
+				MustSucceed2(
+					w.Write(ctx, telem.UnaryFrame(jdx, telem.NewSeries(s)), nil),
+				)
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
+			}
+			old := sealed(ctx, data, telem.NewSeries(count(blocks)), last)
+			done := replaced(data, old)
+			deleteRange(ctx, data, 2, cut)
+			Eventually(func() bool {
+				if fake.Pending() > 0 {
+					fake.Advance(time.Second)
+				}
+				return done()
+			}).Should(BeTrue())
+			switchHead()
+			switchHead()
+			Expect(reported()).To(BeEmpty())
+			want := kept([2]int{2, cut})
+			// A try that ends in a Kept writes a new file of the clock and removes it,
+			// so the files are read once the close stops the compactor.
+			closeDB(ctx)
+			clockFiles := files(jdx)
+			open(ctx)
+			Expect(values(ctx)).To(Equal(want))
+			Consistently(func() map[string]int64 { return files(jdx) }).
+				Should(Equal(clockFiles))
+			Expect(reported()).To(BeEmpty())
+		})
+
+		It("Should make no candidate of a segment that a part holds at an open with "+
+			"a lower threshold", func(ctx SpecContext) {
+			closeDB(ctx)
+			gc = cesium.GCConfig{Threshold: 0.9}
+			open(ctx)
+			old := sealed(ctx, data, telem.NewSeries(count(blocks)), last)
+			deleteRange(ctx, data, 2, cut)
+			switchHead()
+			switchHead()
+			Expect(files(data)).To(HaveKey(old))
+			closeDB(ctx)
+			gc = cesium.GCConfig{}
+			open(ctx)
+			Consistently(func() map[string]int64 { return files(data) }).
+				Should(HaveKey(old))
+			Expect(values(ctx)).To(Equal(kept([2]int{2, cut})))
+			Expect(reported()).To(BeEmpty())
+		})
 	})
 
 	It("Should copy a fixed-density segment over many jobs", func(ctx SpecContext) {

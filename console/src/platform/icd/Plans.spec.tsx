@@ -19,7 +19,14 @@ const root = deep.path<{ sources: Record<string, ICD.ReadSource> }>();
 
 const createPlan = (newIndex: string): ICD.MessagePlan => ({
   fields: [],
-  channels: { props: null, newIndex, channels: {}, creates: [], renames: [] },
+  channels: {
+    props: null,
+    index: 0,
+    newIndex,
+    channels: {},
+    creates: [],
+    renames: [],
+  },
 });
 
 const Reader = ({ source }: { source: string }): ReactElement => {

@@ -527,12 +527,6 @@ struct Device {
     /// @brief identifier is the prefix of the device's channel names. The device is
     /// unconfigured while it is empty.
     std::string identifier = "";
-    /// @brief read_index is the index channel of the channels that the device reads
-    /// into.
-    std::optional<::synnax::channel::Key> read_index;
-    /// @brief write_state_index is the index channel of the state channels of the
-    /// device's outputs.
-    std::optional<::synnax::channel::Key> write_state_index;
     /// @brief status is the current operational status of the device.
     std::optional<Status> status;
     /// @brief model is the model of the device. It selects the ports the device has.

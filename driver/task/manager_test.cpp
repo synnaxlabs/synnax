@@ -26,6 +26,8 @@
 #include "gtest/gtest.h"
 #include "nlohmann/json.hpp"
 
+#include "client/cpp/can/bus/bus.h"
+#include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/status/status.h"
 #include "client/cpp/tcp/server/types.gen.h"
@@ -2009,7 +2011,7 @@ TEST_F(TaskManagerTest, CloseStopsTheTasksOfARunThatLostTheCore) {
     manager->close();
     EXPECT_TRUE(state->stopped.load());
     EXPECT_FALSE(state->stop_will_reconfigure.load());
-    EXPECT_FALSE(manager->worker_detached());
+    EXPECT_FALSE(manager->detached_worker_running());
 }
 
 /// @brief it should build a running task whose config changed during a Core outage
@@ -4387,11 +4389,15 @@ protected:
         manager->stop();
         if (thread.joinable()) thread.join();
         manager->close();
-        // A detached worker still uses the manager, so it lives until the binary exits,
-        // as in Rack::~Rack.
-        if (manager->worker_detached()) {
-            [[maybe_unused]] const auto *const leaked = manager.release();
-        }
+        // A detached worker that is still running uses the manager, so the manager
+        // must outlive it.
+        x::defer::defer keep([this] {
+            if (manager->detached_worker_running()) {
+                [[maybe_unused]] const auto *const leaked = manager.release();
+            }
+        });
+        // Each test releases its stuck task when it ends, so a detached worker returns.
+        ASSERT_EVENTUALLY_FALSE(manager->detached_worker_running());
     }
 };
 
@@ -4465,7 +4471,7 @@ TEST_F(ShutdownTest, WithPendingOps) {
         join.wait_for((5 * x::telem::SECOND).chrono()),
         std::future_status::ready
     );
-    EXPECT_FALSE(manager->worker_detached());
+    EXPECT_FALSE(manager->detached_worker_running());
 }
 
 /// @brief Task that blocks forever on stop() - used to test shutdown timeout.
@@ -4560,7 +4566,7 @@ TEST_F(ShutdownTest, TimeoutDetachesStuckWorkers) {
         join.wait_for((3 * x::telem::SECOND).chrono()),
         std::future_status::ready
     );
-    EXPECT_TRUE(manager->worker_detached());
+    EXPECT_TRUE(manager->detached_worker_running());
 }
 
 /// @brief Task that takes a fixed time to stop - used to test parallel stopping.
@@ -5426,6 +5432,51 @@ TEST_F(SynnaxContextTest, WritesADeviceStatusWithItsNameAndRack) {
     EXPECT_EQ(stored.status.value().message, "Device connected");
     EXPECT_EQ(stored.status.value().name, "typed");
     EXPECT_EQ(stored.status.value().details.rack, rack.key);
+}
+
+/// @brief it should write the status of a CAN bus with the name and rack of the bus.
+TEST_F(SynnaxContextTest, WritesTheStatusOfACANBus) {
+    const auto ctx = std::make_shared<SynnaxContext>(
+        client,
+        std::make_shared<StatusCache>(client->statuses),
+        std::make_shared<DeviceStatusCache>(client, rack.key),
+        std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL},
+        nullptr,
+        nullptr,
+        rack.key
+    );
+    synnax::can::bus::Bus bus{
+        .rack = rack.key,
+        .name = "engine",
+        .adapter = synnax::can::bus::SocketcanAdapter{.interface = "can0"},
+    };
+    ASSERT_NIL(client->can.buses.create(bus));
+    const synnax::can::bus::Status status{
+        .variant = synnax::status::VARIANT_ERROR,
+        .message = "Bus off",
+        .time = x::telem::Timestamp::now(),
+        .details =
+            {
+                .bus = bus.key,
+                .connected = true,
+                .state = synnax::can::bus::STATE_BUS_OFF,
+                .error_frames = 5,
+            },
+        .owner = synnax::can::bus::resource_id(bus.key),
+    };
+    ctx->set_device_status(
+        synnax::status::Status<x::json::json>::parse(x::json::Parser(status.to_json()))
+    );
+    ASSERT_NIL(ctx->flush_device_statuses());
+    const auto stored = ASSERT_NIL_P(
+        client->can.buses.retrieve(bus.key, {.include_status = true})
+    );
+    ASSERT_TRUE(stored.status.has_value());
+    EXPECT_EQ(stored.status.value().message, "Bus off");
+    EXPECT_EQ(stored.status.value().name, "engine");
+    EXPECT_EQ(stored.status.value().details.rack, rack.key);
+    EXPECT_EQ(stored.status.value().details.state, synnax::can::bus::STATE_BUS_OFF);
+    EXPECT_EQ(stored.status.value().details.error_frames, 5);
 }
 
 /// @brief it should keep each device status that a task reports until cleared.

@@ -277,7 +277,9 @@ class Synnax(framer.Client):
             number is seconds.
         :param max_retries: How many times to retry a request that fails to reach the
             Core, such as the login of a new client. When the connection does not open,
-            the client waits one second before each retry. Zero turns retries off.
+            the client waits one second before each retry. It also limits the retries
+            of a request that the Core can have received, when the Core lists the call
+            as safe to send again. Zero turns retries off.
         :param clock_skew_threshold: The maximum allowable clock skew between this
             host and Synnax Core before a warning is issued. Defaults to 1 second. A
             slow connection raises it by half the round trip.
@@ -557,7 +559,7 @@ class Synnax(framer.Client):
     @_Lazy
     def can(self) -> can_.Client:
         """The clients of the CAN resources in the Core."""
-        return can_.Client(client=self._transport.unary)
+        return can_.Client(client=self._transport.unary, tasks=self.tasks)
 
     @_Lazy
     def serial(self) -> serial_.Client:

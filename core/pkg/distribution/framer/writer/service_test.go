@@ -12,6 +12,7 @@ package writer_test
 import (
 	"context"
 	"fmt"
+	"os"
 	"strconv"
 	"sync/atomic"
 
@@ -91,24 +92,22 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 	}
 
 	Describe("Open", func() {
-		It(
-			"Should name the live writer that holds the nanosecond at the start of a "+
-				"refused persist only open",
-			func(ctx SpecContext) {
-				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
-				start := 15 * telem.SecondTS
-				Expect(db.OpenWriter(ctx, storageConfig{
-					ControlSubject: backfill,
-					Channels:       keys,
-					Start:          start,
-					Mode:           writer.ModePersistOnly,
-				})).Error().To(SatisfyAll(
-					refusal(start.SpanRange(telem.Nanosecond), "writer "+live.String()),
-					ofChannel(idx),
-				))
-				Expect(l.Close()).To(Succeed())
-			},
-		)
+		It("Should refuse a persist only writer open that a live writer holds, naming "+
+			"the time range at its start and the live writer", func(ctx SpecContext) {
+			DeferClose(open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream))
+			start := 15 * telem.SecondTS
+			Expect(db.OpenWriter(ctx, storageConfig{
+				ControlSubject: backfill,
+				Channels:       keys,
+				Start:          start,
+				Mode:           writer.ModePersistOnly,
+			})).Error().To(SatisfyAll(
+				MatchError(control.ErrHeld),
+				refusal(start.SpanRange(telem.Nanosecond), "writer "+live.String()),
+				Not(MatchError(ContainSubstring("control authority"))),
+				ofChannel(idx),
+			))
+		})
 
 		It(
 			"Should name the live writer that refuses a persist only writer with no "+
@@ -181,41 +180,19 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 			},
 		)
 
-		if pointerLog {
-			It(
-				"Should delete under the samples that a live writer has not committed "+
-					"before its open, and name it once it commits them",
-				func(ctx SpecContext) {
-					l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
-					MustSucceed(l.Write(ctx, frame(5, 6)))
-					tr := (5 * telem.SecondTS).Range(6 * telem.SecondTS)
-					Expect(deleteRange(ctx, tr)).To(Succeed())
-					MustSucceed(l.Commit(ctx))
-					Expect(deleteRange(ctx, tr)).To(SatisfyAll(
-						refusal(tr, "writer "+live.String()),
-						ofChannel(idx),
-					))
-					f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx))
-					Expect(f.Get(idx).Series[0].Data).
-						To(Equal(telem.NewSeriesSecondsTSV(5, 6).Data))
-					Expect(l.Close()).To(Succeed())
-				},
-			)
-		} else {
-			It(
-				"Should name a live writer whose domain starts before its open",
-				func(ctx SpecContext) {
-					l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
-					MustSucceed(l.Write(ctx, frame(5, 6)))
-					tr := (5 * telem.SecondTS).Range(6 * telem.SecondTS)
-					Expect(deleteRange(ctx, tr)).To(SatisfyAll(
-						refusal(tr, "writer "+live.String()),
-						ofChannel(idx),
-					))
-					Expect(l.Close()).To(Succeed())
-				},
-			)
-		}
+		It(
+			"Should name a live writer whose domain starts before its open",
+			func(ctx SpecContext) {
+				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
+				MustSucceed(l.Write(ctx, frame(5, 6)))
+				tr := (5 * telem.SecondTS).Range(6 * telem.SecondTS)
+				Expect(deleteRange(ctx, tr)).To(SatisfyAll(
+					refusal(tr, "writer "+live.String()),
+					ofChannel(idx),
+				))
+				Expect(l.Close()).To(Succeed())
+			},
+		)
 
 		It(
 			"Should name the part of the time range that the holder holds",
@@ -316,7 +293,6 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 		}
 	})
 },
-	Entry("on the old layout", false),
 	Entry("on the pointer log layout", true),
 )
 
@@ -328,7 +304,10 @@ var _ = Describe("Service on a skipped directory", func() {
 	BeforeEach(func(ctx SpecContext) {
 		key = GenerateChannelKey()
 		fsys := xfs.NewMem()
-		MustSucceed(fsys.Sub(strconv.Itoa(int(key))))
+		dir := MustSucceed(fsys.Sub(strconv.Itoa(int(key))))
+		meta := MustSucceed(dir.Open("meta.json", os.O_CREATE|os.O_WRONLY))
+		MustSucceed(meta.Write([]byte("{")))
+		Expect(meta.Close()).To(Succeed())
 		db = mustOpenDBOnFS(ctx, fsys)
 	})
 	open := func(ctx SpecContext) (*writer.Writer, error) {

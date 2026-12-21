@@ -134,6 +134,18 @@ three times, then reports an error status.
 A serial, TCP, or UDP task also hashes the `framing` of each ICD it uses, because
 framing changes how the task splits its stream.
 
+A bus, HTTP, or Modbus task also hashes which Driver connects to its device, and how,
+because the Driver reads the device only when it configures the task. A rename of the
+device does not change the hash. A secret adds only the time its value last changed,
+never the value. MQTT and Kafka tasks do not hash the broker or cluster: they read it
+each time they open.
+
+An NI or EtherCAT task hashes what the Driver reads from each device that its enabled
+channels use when it configures the task. For NI, that is the NI MAX alias. For
+EtherCAT, it is the identity, PDO entries, and calibrations of the module, and the
+network interface of its master. The bus position counts only for a module with no
+serial number, because the Driver finds any other module by its serial number.
+
 ### 3.2 Codecs
 
 The Go codec (`core/pkg/service/icd/codec`) decodes and encodes JSON for MQTT and Kafka.

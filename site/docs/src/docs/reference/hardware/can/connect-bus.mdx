@@ -7,6 +7,7 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
+import { Edition } from "@/components/edition";
 import Platforms from "@/components/hardware/Platforms.astro";
 import { Video } from "@/components/media/Media";
 import { Problem } from "@/components/problem";
@@ -28,8 +29,9 @@ hold. You can [import a DBC file](/reference/hardware/icds/import) into an ICD. 
 
 - A running Driver on the Linux computer that has the CAN adapter. The adapter needs a
   SocketCAN kernel driver.
-- An interface that is up at the bitrate of the bus. The Driver does not set the
-  bitrate. For example:
+- An interface that is up at the bitrate of the bus, or a Driver that
+  [sets up the interface](#let-the-driver-set-up-the-interface) itself. To set it up by
+  hand, for example:
 
 ```bash
 sudo ip link set can0 up type can bitrate 500000
@@ -46,12 +48,17 @@ sudo ip link set can0 up type can bitrate 500000
    <Icon.Add /> (**Connect device**), then select **CAN bus**. You can also run the
    "Connect CAN bus" command.
 2. Enter a name.
-3. In **Interface**, enter the network interface, such as `can0`.
-4. In **Connect from**, select the Driver on the computer that has the interface.
+3. In **Connect from**, select the Driver on the computer that has the interface. If
+   only one running Driver has CAN enabled, the Console selects it for you.
+4. In **Interface**, click <Icon.Search /> (**Find interfaces**), then select an
+   interface that the Driver found. You can also type the name, such as `can0`.
 5. Set the **Bitrate** of the bus.
 6. For a CAN FD bus, select **CAN FD**, then set the **Data bitrate**.
 7. Select **Listen only** if the Driver must never send or acknowledge a frame.
 8. Click **Connect**.
+
+Only a Driver on Linux can find interfaces. The list also shows interfaces that are
+down. When <Icon.Search /> is off, hover over it for the reason.
 
 <Video id="hardware/can/connect-bus" label="Connect a CAN bus" />
 
@@ -88,10 +95,10 @@ const bus = await client.can.buses.create({
   </Fragment>
 </Client.Tabs>
 
-The Driver opens the interface when the first task on the bus starts. All tasks on the
-bus share this connection, so many tasks can run on one bus. The Driver closes the
-interface when the last task on the bus stops. When the interface is down or fails, the
-tasks keep running, and the Driver tries again to open the interface.
+The Driver opens the interface when the first task on the bus starts, and closes it when
+the last one stops. All tasks on the bus share it, so many tasks can run on one bus. Two
+buses cannot use one interface. When the interface is down or fails, the tasks keep
+running, and the Driver tries again to open the interface.
 
 <Divider.Divider x />
 
@@ -107,9 +114,90 @@ tasks keep running, and the Driver tries again to open the interface.
 | `fd.data_bitrate`   | `2000000`     | The bitrate of the CAN FD data phase.                    |
 | `listen_only`       | `false`       | The Driver never sends a frame. Only read tasks can run. |
 
-The settings must match the interface. If they do not, a task fails to start, and its
-message gives the `ip link` command that fixes the interface. On a virtual `vcan`
-interface, the Driver checks only CAN FD.
+Unless the Driver [sets up the interface](#let-the-driver-set-up-the-interface), the
+settings must match it. If they do not, a task fails to start, and its message gives the
+`ip link` command that fixes the interface. On a virtual `vcan` interface, the Driver
+checks only CAN FD.
+
+<Divider.Divider x />
+
+## Let the Driver set up the interface
+
+With the Linux capability `CAP_NET_ADMIN`, the Driver gives the interface the bitrate,
+CAN FD, and listen-only mode of the bus, and brings it up. It does this when the first
+task on the bus starts, and again after a reboot or after you plug the adapter back in.
+A change to the bus applies when its tasks start again.
+
+The capability lets a program change every network setting of the computer, so the
+Driver does not have it by default:
+
+| Platform                    | What to do                                                   |
+| --------------------------- | ------------------------------------------------------------ |
+| Linux service               | Run `sudo systemctl edit synnax-driver` and add these lines. |
+| Linux, embedded in the Core | Run `sudo systemctl edit synnax` and add these lines.        |
+| NI Linux Real-Time          | Nothing. The service runs as root.                           |
+
+```ini
+[Service]
+AmbientCapabilities=CAP_NET_ADMIN
+```
+
+Then restart the service. systemd adds the capability to the ones that the service has.
+A Driver or a Core that runs as root needs nothing.
+
+<Edition.Enterprise>
+
+To start the Driver by hand without root, give the capability to its binary. The command
+replaces the capabilities of the binary, so it also names the ones for EtherCAT
+(`cap_net_raw`), real-time priority (`cap_sys_nice`), and locked memory
+(`cap_ipc_lock`):
+
+```bash
+sudo setcap cap_net_admin,cap_net_raw,cap_sys_nice,cap_ipc_lock+ep \
+  /usr/local/bin/synnax-driver
+```
+
+</Edition.Enterprise>
+
+The Driver sets up an interface only when nobody else did. When you or another program
+sets up the interface, changes it, or takes it down, the Driver leaves it alone, and the
+status gives the `ip link` command. The Driver can set up the interface again after the
+computer restarts, or after you unplug the adapter and plug it in again. So let the
+Driver or your own tool, such as systemd-networkd, set up an interface, not both. The
+Driver never sets up a virtual `vcan` interface.
+
+The Driver does not remember its interfaces after it restarts. If you then change the
+bus, run the command in the status, or unplug the adapter and plug it in again.
+
+The interface stays up after the last task on the bus stops. When the Driver applies a
+change to the bus, it takes the interface down for a moment, so other programs that use
+the interface lose frames.
+
+<Divider.Divider x />
+
+## List interfaces from a script
+
+A script can ask the Driver which interfaces it finds, as **Find interfaces** does in
+the Console. To connect a bus to one, set its `adapter` as the `adapter` of the new bus.
+
+<Client.Tabs exclude={["console"]}>
+  <Fragment slot="python">
+
+```python
+for interface in client.can.list_interfaces(rack.key):
+    print(interface.product, interface.serial, interface.adapter)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+for (const { product, serial, adapter } of await client.can.listInterfaces(rack.key))
+  console.log(product, serial, adapter);
+```
+
+  </Fragment>
+</Client.Tabs>
 
 <Divider.Divider x />
 
@@ -145,7 +233,33 @@ await client.can.buses.delete(bus.key);
   </Fragment>
 </Client.Tabs>
 
-For the status of a bus, pass `include_status=True`.
+<Divider.Divider x />
+
+## Bus status
+
+While a task on the bus runs, the Driver reports the health of the bus. The Console
+shows it as a dot in the list of buses, and as a badge on the selected bus. Hover over
+either one for the details.
+
+| Message                | Meaning                                                                     |
+| ---------------------- | --------------------------------------------------------------------------- |
+| Connected              | The bus works.                                                              |
+| Bus errors             | The controller counts many errors.                                          |
+| Error passive          | The controller counted too many errors to signal new ones.                  |
+| Bus off                | The controller left the bus after too many errors. No frame goes in or out. |
+| Adapter not found      | The computer has no interface with the name in **Interface**.               |
+| Adapter not ready      | The interface is down, or its settings do not match the bus.                |
+| Bus not connected      | The last task on the bus stopped.                                           |
+| Waiting for the Driver | No task opened the bus since you created it.                                |
+
+In a client, pass `include_status=True`. The status details also count the error frames
+on the bus, the frames that the computer dropped, and the frames that the adapter lost.
+
+**After a bus-off**, the Driver restarts the controller by itself: it takes the
+interface down and up, first after 100 ms, then up to 5 s apart. Other programs that use
+the interface see it go down for a moment. The restart needs the same
+[Linux capability](#let-the-driver-set-up-the-interface) as the setup of an interface.
+Without it, the status gives the command to run.
 
 <Divider.Divider x />
 
@@ -153,7 +267,7 @@ For the status of a bus, pass `include_status=True`.
 
 <Problem.List>
 
-<Problem.Item message={"there is no network interface named <interface>. Check that the CAN adapter is plugged in and its kernel driver is loaded."}>
+<Problem.Item message={"There is no network interface named <interface>. Check that the CAN adapter is plugged in and its kernel driver is loaded."}>
 <Problem.Cause>
 
 The Driver's computer has no interface with this name.
@@ -161,25 +275,58 @@ The Driver's computer has no interface with this name.
 </Problem.Cause>
 <Problem.Fix>
 
-Check the name with `ip link show`.
+The message also names the interfaces that the Driver found. Change **Interface** to one
+of them. If it found none, plug in the adapter and load its kernel driver.
 
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"<interface> is down. Bring it up with: <command>"}>
+<Problem.Item message={"<interface> is down. To bring it up, run `<command>` as root."}>
 <Problem.Cause>
 
-The interface exists, but it is not up.
+The interface exists, but it is not up. The Driver has no permission to set it up, or
+someone else set it up or took it down.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Run the command in the message.
+Run the command in the message. To have the Driver do it after each reboot, see
+[Let the Driver set up the interface](#let-the-driver-set-up-the-interface).
 
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"<interface> runs at <rate> bit/s, but the device sets <rate> bit/s. Change the bitrate of the device, or run: <command>"}>
+<Problem.Item message={"<interface> cannot run at <rate> bit/s. Change the bitrate of the bus."}>
+<Problem.Cause>
+
+The Driver gave the interface the settings of the bus, and the adapter does not support
+one of them. CAN FD, the data bitrate, and listen-only mode give the same kind of
+message.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the setting on the bus to one that the adapter supports, then start the task
+again.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"<interface> did not start: <reason>"}>
+<Problem.Cause>
+
+The adapter took the settings of the bus, but did not go on the bus. The Driver tries
+again until it does.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Unplug the adapter and plug it in again.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"<interface> runs at <rate> bit/s, but the bus sets <rate> bit/s. Change the bitrate of the bus, or run `<command>` as root."}>
 <Problem.Cause>
 
 A bus setting does not match the interface. CAN FD, the data bitrate, and listen-only
@@ -195,7 +342,7 @@ Change the bus in Synnax, or run the command in the message.
 
 <Problem.Item
   message={
-    "<interface> is bus-off after too many errors on the bus. Check the wiring, the termination, and the bitrate, then restart it with: ip link set <interface> type can restart"
+    "<interface> is bus-off after too many errors on the bus. Check the wiring, the termination, and the bitrate, and that another node acknowledges frames."
   }
 >
 <Problem.Cause>
@@ -205,12 +352,13 @@ The CAN controller stopped after too many bus errors.
 </Problem.Cause>
 <Problem.Fix>
 
-Fix the wiring, termination, or bitrate. Then run the command in the message.
+Fix the wiring, termination, or bitrate. The Driver then restarts the controller. If the
+message says that the Driver cannot, run the command in the message.
 
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"the kernel of this host has no CAN support. Load it with: modprobe can_raw"}>
+<Problem.Item message={"The kernel of this host has no CAN support. Run `modprobe can_raw` as root."}>
 <Problem.Cause>
 
 The kernel has no CAN modules loaded.

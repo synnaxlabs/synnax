@@ -167,8 +167,17 @@ public:
         transport::Clock now = std::chrono::steady_clock::now
     );
 
-    /// @brief returns each channel that the receiver writes, index channels included.
+    /// @brief returns each channel that the receiver writes as a series, as
+    /// icd::Reader::channels does.
     [[nodiscard]] std::vector<synnax::channel::Key> channels() const;
+
+    /// @brief returns the data channels of each time group of the receiver, as
+    /// icd::Reader::time_groups does.
+    [[nodiscard]] std::vector<std::vector<synnax::channel::Key>> time_groups() const;
+
+    /// @brief returns the index channel of each time group, as icd::Reader::indexes
+    /// does.
+    [[nodiscard]] std::vector<synnax::channel::Key> indexes() const;
 
     /// @brief tells the receiver that the transport reopened. It drops the bytes that
     /// it holds, including frames that no read has decoded yet, and sends each start

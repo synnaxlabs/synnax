@@ -10,7 +10,10 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
+#include <cstdint>
+#include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -19,6 +22,7 @@
 #include "client/cpp/channel/channel.h"
 #include "client/cpp/framer/framer.h"
 #include "x/cpp/sync/list.h"
+#include "x/cpp/telem/telem.h"
 
 #include "driver/pipeline/acquisition.h"
 #include "driver/pipeline/control.h"
@@ -28,6 +32,30 @@ class Synnax;
 }
 
 namespace driver::pipeline::testutil {
+/// @brief the steady clock plus an offset that a spec moves ahead, so that a command
+/// gets old when the spec chooses and not when the machine is slow. It is safe for
+/// concurrent use.
+struct Clock {
+    std::shared_ptr<std::atomic<std::int64_t>>
+        offset = std::make_shared<std::atomic<std::int64_t>>(0);
+
+    /// @returns a function that reads the clock, which outlives this Clock.
+    [[nodiscard]] std::function<std::chrono::steady_clock::time_point()> now() const {
+        return [offset = this->offset] {
+            return std::chrono::steady_clock::now() +
+                   std::chrono::nanoseconds(offset->load());
+        };
+    }
+
+    /// @brief moves the clock ahead by span.
+    void advance(const x::telem::TimeSpan span) const {
+        this->offset->fetch_add(span.nanoseconds());
+    }
+
+    /// @brief sets the clock back to the steady clock.
+    void reset() const { this->offset->store(0); }
+};
+
 /// @brief the channels of each set_channels() call on a mock Streamer.
 class ChannelSets {
     std::mutex mu;
@@ -435,12 +463,31 @@ inline double measured_rate(
     const synnax::channel::Key index_key
 ) {
     std::vector<x::telem::Timestamp> stamps;
+    for (const auto &fr: writes.snapshot())
+        for (const auto &[key, series]: fr) {
+            if (key != index_key) continue;
+            for (size_t i = 0; i < series.size(); i++)
+                stamps.push_back(series.at<x::telem::Timestamp>(static_cast<int>(i)));
+        }
+    if (stamps.size() < 2) return 0;
+    const auto span = x::telem::TimeSpan(stamps.back() - stamps.front());
+    return static_cast<double>(stamps.size() - 1) / span.seconds();
+}
+
+/// @returns the sample rate, in Hz, of the time that writes hold for the time group at
+/// the given position, or 0 when they hold fewer than two stamps.
+inline double measured_group_rate(
+    const x::sync::List<x::telem::Frame> &writes,
+    const std::uint32_t group
+) {
+    std::vector<x::telem::Timestamp> stamps;
     for (const auto &fr: writes.snapshot()) {
-        if (!fr.contains(index_key)) continue;
-        for (size_t i = 0; i < fr.length(); i++)
-            stamps.push_back(
-                fr.at<x::telem::Timestamp>(index_key, static_cast<int>(i))
-            );
+        if (fr.times == nullptr) continue;
+        for (const auto &t: *fr.times) {
+            if (t.group != group) continue;
+            for (size_t i = 0; i < t.series.size(); i++)
+                stamps.push_back(t.series.at<x::telem::Timestamp>(static_cast<int>(i)));
+        }
     }
     if (stamps.size() < 2) return 0;
     const auto span = x::telem::TimeSpan(stamps.back() - stamps.front());
@@ -466,11 +513,25 @@ public:
     // Counts how many times the pipeline reported missed commands.
     std::atomic<int> misses{0};
 
+    // Stores the channels of each drop that the pipeline reported.
+    x::sync::List<std::vector<synnax::channel::Key>> drops;
+
+    // Stores the channels of each skip that the pipeline reported.
+    x::sync::List<std::vector<synnax::channel::Key>> skips;
+
     // Counts how many times the pipeline reported a wait for the Core.
     std::atomic<int> core_waits{0};
 
     // Counts how many times the pipeline reported a reopened Core half.
     std::atomic<int> core_reopens{0};
+
+    /// @brief the clock of the pipeline, which each failed write moves ahead by
+    /// failure_time.
+    Clock clock;
+
+    /// @brief how far each failed write moves clock, so that a spec makes a command
+    /// old with no wait. Set it before the command whose write fails.
+    x::telem::TimeSpan failure_time = x::telem::TimeSpan::ZERO();
 
     Sink():
         writes(std::make_shared<x::sync::List<x::telem::Frame>>()),
@@ -484,6 +545,14 @@ public:
 
     void missed() override { ++this->misses; }
 
+    void dropped(const std::vector<synnax::channel::Key> &channels) override {
+        this->drops.push_back(channels);
+    }
+
+    void skipped(const std::vector<synnax::channel::Key> &channels) override {
+        this->skips.push_back(channels);
+    }
+
     x::errors::Error write(x::telem::Frame &frame) override {
         if (frame.empty()) return x::errors::NIL;
         this->writes->push_back(frame.deep_copy());
@@ -491,6 +560,7 @@ public:
         if (this->write_errors->empty()) return x::errors::NIL;
         auto err = this->write_errors->front();
         this->write_errors->erase(this->write_errors->begin());
+        if (err) this->clock.advance(this->failure_time);
         return err;
     }
 

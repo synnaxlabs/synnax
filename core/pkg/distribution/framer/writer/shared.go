@@ -71,7 +71,7 @@ func (s *session) lackedAtRead(key cesium.ChannelKey) bool {
 func (s *session) wrote(written cesium.Frame) {
 	for _, c := range s.ws {
 		if holds(written, c.member.keys) {
-			c.member.dirty.Store(true)
+			c.member.writes.Add(1)
 		}
 		if holdsSamples(written, c.clock) {
 			c.entry.stamped(c.member)
@@ -110,6 +110,9 @@ func (s *session) handOff(
 	if !ok {
 		return false, err
 	}
+	// One hold of the lock covers the reads of the leads and the move, so no transfer
+	// lands between the reads of two keys to move the index without its data.
+	c.entry.mu.Lock()
 	keys := make([]cesium.ChannelKey, 0, len(c.member.keys))
 	var led bool
 	for _, k := range c.member.keys {
@@ -125,9 +128,9 @@ func (s *session) handOff(
 		keys = append(keys, k)
 	}
 	if len(keys) == 0 && led {
+		c.entry.mu.Unlock()
 		return true, nil
 	}
-	c.entry.mu.Lock()
 	wait, members, hErr := c.entry.handOff(ctx, s.ts, c.member, held, keys)
 	c.entry.mu.Unlock()
 	switch {
@@ -165,7 +168,7 @@ func (s *session) commitShared(ctx context.Context) (telem.TimeStamp, bool, erro
 		if end, refused, err = s.w.Commit(ctx, s.skipLacked); err != nil {
 			err = s.fail(err)
 		}
-		s.kept = refused
+		s.kept.Store(refused)
 	}
 	s.readUnlockEntries()
 	if err != nil {
@@ -183,17 +186,19 @@ func (s *session) commitShared(ctx context.Context) (telem.TimeStamp, bool, erro
 // syncShared syncs the shared writer of the session. It then syncs the writer of the
 // holder of each clock whose handoff took records of the session that no sync covered
 // since. It returns the loss of samples of the session that a failed sync of another
-// writer recorded.
+// writer recorded. A sync covers only the writes that it counted before it started, so
+// a write beside a background sync keeps its clock dirty.
 func (s *session) syncShared(ctx context.Context) error {
-	moves := make([]uint64, len(s.ws))
+	moves, writes := make([]uint64, len(s.ws)), make([]uint64, len(s.ws))
 	for i, c := range s.ws {
-		moves[i] = c.entry.moves.Load()
+		moves[i], writes[i] = c.entry.moves.Load(), c.member.writes.Load()
 	}
 	err := s.w.Sync(ctx)
 	if ended := err != nil && ctx.Err() != nil && errors.Is(err, ctx.Err()); !ended {
+		kept := s.kept.Load()
 		for i, c := range s.ws {
-			if err == nil && !s.kept {
-				c.member.dirty.Store(false)
+			if err == nil && !kept {
+				c.member.coverWrites(writes[i])
 			}
 			c.entry.syncedBy(c.member, moves[i], err)
 		}

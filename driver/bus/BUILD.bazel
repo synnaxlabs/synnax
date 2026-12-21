@@ -187,15 +187,41 @@ cc_library(
 )
 
 cc_test(
+    name = "write_task_test",
+    size = "small",
+    srcs = ["write_task_test.cpp"],
+    deps = [
+        ":sender",
+        ":tasks",
+        "//client/cpp/channel",
+        "//client/cpp/icd",
+        "//client/cpp/task",
+        "//driver/bus/testutil",
+        "//driver/common",
+        "//driver/pipeline/testutil",
+        "//driver/task",
+        "//driver/transport",
+        "//x/cpp/breaker",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "receiver_test",
     srcs = ["receiver_test.cpp"],
     deps = [
         ":receiver",
+        ":tasks",
         "//client/cpp/bus",
         "//client/cpp/channel",
         "//client/cpp/enumeration",
         "//client/cpp/icd",
         "//driver/codec/framing",
+        "//driver/common",
         "//driver/errors",
         "//driver/icd",
         "//driver/transport",

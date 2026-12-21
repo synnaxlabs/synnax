@@ -29,11 +29,6 @@ func holds(p state.Pointer, a telem.Alignment) bool {
 		a.SampleIndex()-p.Alignment.SampleIndex() < p.Samples
 }
 
-// refOf returns the pointer of r with its segment.
-func refOf(r state.Range) state.Ref {
-	return state.Ref{Segment: *r.Segment, Pointer: r.Pointer}
-}
-
 // placer places the samples of a writer that does not write its clock on the stored
 // stamps of the clock, one per sample, from the stamp that equals start on. Samples
 // that reach the end of a run of stamps go on in the next run in time. Those of a
@@ -71,9 +66,8 @@ type placer struct {
 	anchor    telem.Alignment
 	misplaced bool
 	// unplaced counts the samples of a stored writer that it wrote before its first
-	// sample had an alignment. They stream on a number that is never stored. asked
-	// counts those of them that a commit asked to store.
-	unplaced, asked uint32
+	// sample had an alignment. They stream on a number that is never stored.
+	unplaced uint32
 	// stored is true for a writer that stores its samples.
 	stored bool
 	// stopped is true once a sample can have no place on the stamps of the clock, and
@@ -138,22 +132,19 @@ func (p *placer) rejoin() error {
 	if !p.ahead {
 		return nil
 	}
-	ch := p.e.state.Channel(p.walked())
-	if ch == nil {
-		return nil
-	}
-	for i := ch.SearchGE(p.from); ; i++ {
-		r, ok := ch.At(i)
-		if !ok || !p.onClock(r) ||
+	for from := p.from; ; {
+		r, ok, err := p.e.nextPointer(p.walked(), from)
+		if err != nil || !ok || !p.onClock(r) ||
 			r.Pointer.Alignment.DomainIndex() != p.next.DomainIndex() {
-			return nil
+			return err
 		}
-		p.cur, p.from = refOf(r), r.Pointer.First
+		p.cur, p.from = r, r.Pointer.First
 		if holds(r.Pointer, p.next-1) {
 			anchored, err := p.anchored()
 			p.ahead = !anchored
 			return err
 		}
+		from = r.Pointer.Last + 1
 	}
 }
 
@@ -217,7 +208,10 @@ func (p *placer) advance() error {
 		p.stop(index.NewDiscontinuousOffsetError(p.placed, p.placed))
 		return nil
 	}
-	r, ok := p.following()
+	r, ok, err := p.following()
+	if err != nil {
+		return err
+	}
 	// The source of the samples cannot go back to a clock that it left.
 	if ok && p.stored && p.onClock(r) &&
 		r.Pointer.Alignment.DomainIndex() != p.next.DomainIndex() {
@@ -235,11 +229,14 @@ func (p *placer) advance() error {
 		// The clock can stamp next and end the stretch between the read of r and the
 		// answer of Ended. Without this second read, the sample at next would go to a
 		// later stamp, with no error.
-		r, ok = p.following()
+		r, ok, err = p.following()
+		if err != nil {
+			return err
+		}
 	}
 	switch {
 	case ok:
-		p.cur, p.from = refOf(r), r.Pointer.First
+		p.cur, p.from = r, r.Pointer.First
 		if !p.onClock(r) || !holds(r.Pointer, p.next) {
 			p.clock, p.next = r.Segment.Clock, r.Pointer.Alignment
 		}
@@ -253,17 +250,14 @@ func (p *placer) advance() error {
 
 // following returns the visible pointer of the clock that holds next, and otherwise the
 // first one after cur in time.
-func (p *placer) following() (state.Range, bool) {
-	ch := p.e.state.Channel(p.walked())
-	if ch == nil {
-		return state.Range{}, false
-	}
-	for i := ch.SearchGE(p.cur.Pointer.Last); ; i++ {
-		r, ok := ch.At(i)
-		if !ok || (p.onClock(r) && holds(r.Pointer, p.next)) ||
+func (p *placer) following() (state.Ref, bool, error) {
+	for from := p.cur.Pointer.Last; ; {
+		r, ok, err := p.e.nextPointer(p.walked(), from)
+		if err != nil || !ok || (p.onClock(r) && holds(r.Pointer, p.next)) ||
 			r.Pointer.First > p.cur.Pointer.Last {
-			return r, ok
+			return r, ok, err
 		}
+		from = r.Pointer.Last + 1
 	}
 }
 
@@ -274,6 +268,49 @@ func (p *placer) stop(err error) {
 	if p.stored {
 		p.err = err
 	}
+}
+
+// clockAt returns the pointer whose stretch holds at, including the time before its
+// first stamp when it continues the preceding pointer.
+func (e *engine) clockAt(key ChannelKey, at telem.TimeStamp) (state.Ref, bool, error) {
+	ch := e.state.Channel(key)
+	if ch == nil || ch.Last() < at {
+		return state.Ref{}, false, nil
+	}
+	if ch.Oldest == 0 || ch.PartedLast < at {
+		r, ok := ch.At(ch.SearchGE(at))
+		if !ok {
+			return state.Ref{}, false, nil
+		}
+		if ch.Oldest == 0 || r.Pointer.First <= at ||
+			r.Pointer.Alignment.SampleIndex() == 0 {
+			return state.Ref{
+				Segment: *r.Segment,
+				Pointer: r.Pointer,
+			}, r.Start <= at, nil
+		}
+	}
+	count := e.register()
+	defer e.unregister(count)
+	ch, next, found, err := e.loadNext(key, at)
+	if err != nil {
+		return state.Ref{}, false, err
+	}
+	if !found || next.Pointer.First <= at {
+		return next, found, nil
+	}
+	if next.Pointer.Alignment.SampleIndex() == 0 {
+		return state.Ref{}, false, nil
+	}
+	prev, _ := ch.At(ch.SearchGE(at) - 1)
+	p := state.Preload{Neighbors: true, Before: prev.Pointer, After: next.Pointer}
+	if ch.Oldest != 0 &&
+		(prev.Pointer.Samples == 0 || prev.Pointer.Last < ch.PartedLast) {
+		if _, err := e.ckpt.Cache().Reaching(&p, ch, at, at, false); err != nil {
+			return state.Ref{}, false, err
+		}
+	}
+	return next, p.Before.Samples != 0 && next.Pointer.Follows(p.Before), nil
 }
 
 // locate places the first sample on the stored stamp of the clock that equals start. It
@@ -345,7 +382,7 @@ func (p *placer) walked() ChannelKey {
 }
 
 // onClock reports whether the segment of r is on the clock of the next sample.
-func (p *placer) onClock(r state.Range) bool {
+func (p *placer) onClock(r state.Ref) bool {
 	return r.Segment.Clock == p.clock
 }
 
@@ -402,34 +439,21 @@ func (p *placer) visible(ctx context.Context) (placed, spans bool, err error) {
 			return false, spans, err
 		}
 		p.clock = r.Segment.Clock
-		p.cur, p.started, p.from = refOf(r), true, r.Pointer.First
+		p.cur, p.started, p.from = r, true, r.Pointer.First
 		p.next = r.Pointer.Alignment.AddSamples(uint32(k))
 		return true, false, nil
 	}
-	ch := p.e.state.Channel(p.clock)
-	if ch == nil {
-		return false, false, nil
+	ref, spans, err := p.e.clockAt(p.clock, p.start)
+	if err != nil || !spans || ref.Pointer.First > p.start {
+		return false, spans, err
 	}
-	for i := ch.SearchGE(p.start); ; i++ {
-		r, ok := ch.At(i)
-		if !ok || r.Start > p.start {
-			return false, spans, nil
-		}
-		spans = true
-		if r.Pointer.First > p.start {
-			return false, spans, nil
-		}
-		ref := refOf(r)
-		k, stamp, err := p.e.searchStamps(ctx, p.clock, ref, p.start)
-		if err != nil {
-			return false, false, err
-		}
-		if stamp == p.start {
-			p.cur, p.started, p.from = ref, true, r.Pointer.First
-			p.next = r.Pointer.Alignment.AddSamples(uint32(k))
-			return true, false, nil
-		}
+	k, stamp, err := p.e.searchStamps(ctx, p.clock, ref, p.start)
+	if err != nil || stamp != p.start {
+		return false, err == nil, err
 	}
+	p.cur, p.started, p.from = ref, true, ref.Pointer.First
+	p.next = ref.Pointer.Alignment.AddSamples(uint32(k))
+	return true, false, nil
 }
 
 // ended returns true when the samples are ahead on a stretch that no writer of the
@@ -509,28 +533,28 @@ func (e *engine) uncommittedStamp(
 func (e *engine) sourceSample(
 	source ChannelKey,
 	at telem.TimeStamp,
-) (r state.Range, k int, found, spans bool, err error) {
-	ch := e.state.Channel(source)
-	if ch == nil {
-		return state.Range{}, 0, false, false, nil
+) (r state.Ref, k int, found, spans bool, err error) {
+	r, spans, err = e.clockAt(source, at)
+	if err != nil || !spans {
+		return state.Ref{}, 0, false, false, err
 	}
-	for i := ch.SearchGE(at); ; i++ {
-		r, ok := ch.At(i)
-		if !ok || r.Start > at {
-			return state.Range{}, 0, false, spans, nil
-		}
-		spans = true
-		if r.Pointer.First > at {
-			return state.Range{}, 0, false, spans, nil
-		}
-		k, stamp, err := e.searchDataStamps(r.Segment.Clock, r.Pointer, at)
-		if err != nil {
-			return state.Range{}, 0, false, false, err
+	for ok := true; ok && r.Pointer.First <= at; {
+		var stamp telem.TimeStamp
+		if k, stamp, err = e.searchDataStamps(
+			r.Segment.Clock,
+			r.Pointer,
+			at,
+		); err != nil {
+			return state.Ref{}, 0, false, false, err
 		}
 		if stamp == at {
 			return r, k, true, false, nil
 		}
+		if r, ok, err = e.nextPointer(source, r.Pointer.Last+1); err != nil {
+			return state.Ref{}, 0, false, false, err
+		}
 	}
+	return state.Ref{}, 0, false, true, nil
 }
 
 // searchDataStamps returns the index in p, a pointer of data on clock, of the first
@@ -591,23 +615,25 @@ func (e *engine) stampedPrefix(
 	// need is the alignment of the first sample that no pointer in edge holds yet. The
 	// pointers must touch, from a to the last sample.
 	need, end := a, a.AddSamples(n)
-	if ch := e.state.Channel(clock); ch != nil {
-		for i := ch.SearchGE(from); need < end; i++ {
-			r, ok := ch.At(i)
-			if !ok {
-				break
-			}
-			p := r.Pointer
-			if p.Alignment.DomainIndex() != a.DomainIndex() ||
-				p.Alignment.AddSamples(p.Samples) <= need {
-				continue
-			}
-			if !holds(p, need) {
-				break
-			}
-			edge.Stamps = append(edge.Stamps, refOf(r))
-			need = p.Alignment.AddSamples(p.Samples)
+	for need < end {
+		ref, ok, err := e.nextPointer(clock, from)
+		if err != nil {
+			return 0, 0, 0, err
 		}
+		if !ok {
+			break
+		}
+		p := ref.Pointer
+		from = p.Last + 1
+		if p.Alignment.DomainIndex() != a.DomainIndex() ||
+			p.Alignment.AddSamples(p.Samples) <= need {
+			continue
+		}
+		if !holds(p, need) {
+			break
+		}
+		edge.Stamps = append(edge.Stamps, ref)
+		need = p.Alignment.AddSamples(p.Samples)
 	}
 	k = min(need.SampleIndex(), end.SampleIndex()) - a.SampleIndex()
 	if k == 0 {

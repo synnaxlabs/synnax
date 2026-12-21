@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/exit"
 	"github.com/synnaxlabs/synnax/cmd/purge"
+	"github.com/synnaxlabs/synnax/cmd/repair"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/cmd/update"
 	"github.com/synnaxlabs/synnax/cmd/version"
@@ -62,6 +63,7 @@ func NewCmd(opts start.Options) *cobra.Command {
 		start.NewCmd(opts),
 		update.NewCmd(release.DefaultConfig),
 		purge.NewCmd(),
+		repair.NewCmd(),
 	)
 	root.AddCommand(serviceCmds()...)
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {

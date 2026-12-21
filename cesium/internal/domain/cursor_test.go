@@ -44,13 +44,16 @@ var _ = Describe("Cursor", func() {
 					Expect(db.Holds()).To(Equal(int64(1)))
 					Expect(c.SeekFirst(ctx)).To(BeTrue())
 					Expect(c.Valid()).To(BeTrue())
+					Expect(c.Current()).To(BeTrue())
 					Expect(c.TimeRange()).To(Equal(first))
 					Expect(c.ReadRange()).To(Equal(first))
+					Expect(c.First()).To(Equal(first.Start))
 					Expect(c.Size()).To(Equal(telem.Size(2)))
 					Expect(c.Alignment()).To(Equal(telem.NewAlignment(0, 0)))
 					Expect(c.Location()).To(BeZero())
 					Expect(c.Clock()).To(BeZero())
 					Expect(c.Error()).To(Succeed())
+					Expect(c.Samples()).To(BeZero())
 					r := MustSucceed(c.OpenReader(ctx))
 					b := make([]byte, 2)
 					Expect(r.ReadAt(b, 0)).To(Equal(2))
@@ -61,6 +64,7 @@ var _ = Describe("Cursor", func() {
 					Expect(c.ReadRange()).To(Equal(second))
 					Expect(c.Alignment()).To(Equal(telem.NewAlignment(1, 0)))
 					Expect(c.Next()).To(BeFalse())
+					Expect(c.Current()).To(BeFalse())
 					Expect(c.SeekLast(ctx)).To(BeTrue())
 					Expect(c.Prev()).To(BeTrue())
 					Expect(c.TimeRange()).To(Equal(first))
@@ -230,12 +234,14 @@ var _ = Describe("Cursor", func() {
 				})
 			})
 
-			It("Should give the clock that the current range of its ranges names",
+			It("Should give the clock, first stamp, and samples that its ranges name",
 				func(ctx SpecContext) {
 					it := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
 					c := domain.NewCursor(clockedRanges{it}, telem.TimeRangeMax)
 					Expect(c.SeekFirst(ctx)).To(BeTrue())
 					Expect(c.Clock()).To(Equal(uint32(7)))
+					Expect(c.First()).To(Equal(25 * telem.SecondTS))
+					Expect(c.Samples()).To(Equal(int64(3)))
 					Expect(c.Close()).To(Succeed())
 				})
 
@@ -249,7 +255,8 @@ var _ = Describe("Cursor", func() {
 	}
 })
 
-// clockedRanges is ranges whose segments all name clock 7.
+// clockedRanges is ranges whose segments all name clock 7, and whose ranges all start
+// with a sample at 25 s and hold 3 samples.
 type clockedRanges struct{ *domain.Iterator }
 
 func (clockedRanges) Clock() uint32 { return 7 }
@@ -258,3 +265,7 @@ func (clockedRanges) Clock() uint32 { return 7 }
 type failedRanges struct{ *domain.Iterator }
 
 func (failedRanges) Error() error { return ErrFault }
+
+func (clockedRanges) First() telem.TimeStamp { return 25 * telem.SecondTS }
+
+func (clockedRanges) Samples() int64 { return 3 }

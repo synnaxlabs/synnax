@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 #include <cstddef>
-#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -62,9 +61,9 @@ spec_of(const std::string &type, const std::vector<std::string> &inputs) {
     return spec_of("end", {"key"});
 }
 
-/// @brief the byte cap of an outbox that holds one range create and no more, with or
-/// without the header of its spare segment.
-constexpr std::uint64_t ONE_CREATE_BYTES = 180;
+/// @brief the call cap of an outbox that holds one range create and no more. A byte cap
+/// would depend on whether the outbox has opened its spare segment yet.
+constexpr std::size_t ONE_CALL = 1;
 
 std::string output_of(const ::arc::stl::testutil::Fixture &f) {
     return std::get<std::string>((*f.make_node().output(0)).at(0));
@@ -92,13 +91,13 @@ protected:
 
     [[nodiscard]] std::shared_ptr<::driver::outbox::Outbox> open_outbox(
         const std::shared_ptr<synnax::Synnax> &c,
-        const std::uint64_t max_bytes = ::driver::outbox::Config{}.max_bytes
+        const std::size_t max_calls = ::driver::outbox::Config{}.max_calls
     ) const {
         ::driver::outbox::Config cfg{
             .dir = this->dir,
             .statuses = c->statuses,
             .ranges = c->ranges,
-            .max_bytes = max_bytes,
+            .max_calls = max_calls,
         };
         cfg.retry.base_interval = 10 * x::telem::MILLISECOND;
         cfg.retry.max_interval = 10 * x::telem::MILLISECOND;
@@ -106,7 +105,7 @@ protected:
     }
 
     void open_unreachable(
-        const std::uint64_t max_bytes = ::driver::outbox::Config{}.max_bytes
+        const std::size_t max_calls = ::driver::outbox::Config{}.max_calls
     ) {
         this->outbox.reset();
         // A closed port is not enough: Windows tries a refused connect again for
@@ -118,16 +117,19 @@ protected:
         cfg.port = this->refusing->port;
         this->outbox = this->open_outbox(
             std::make_shared<synnax::Synnax>(cfg),
-            max_bytes
+            max_calls
         );
     }
 
-    void wait_sent() const { ASSERT_EVENTUALLY_EQ(this->outbox->size(), 0); }
+    void wait_sent() const { testutil::wait_sent(*this->outbox); }
 
     /// @brief runs the node that f describes once in a module that reports through
-    /// report.
-    void run(const ::arc::stl::testutil::Fixture &f, Reporter report = noopReporter()) {
-        Module module(this->outbox, std::move(report));
+    /// report and stamps ranges with now.
+    void
+    run(const ::arc::stl::testutil::Fixture &f,
+        Reporter report = noopReporter(),
+        x::telem::NowFunc now = x::telem::Timestamp::now) {
+        Module module(this->outbox, std::move(report), std::move(now));
         auto node = ASSERT_NIL_P(module.create(f.make_config()));
         auto ctx = make_context();
         ASSERT_NIL(node->next(ctx));
@@ -199,16 +201,19 @@ TEST_F(RangesTest, ReturnsNotFoundForUnknownType) {
     EXPECT_EQ(created, nullptr);
 }
 
-/// @brief it should emit the key of an open range at once, and create the range.
+/// @brief it should emit the key of an open range at once, and create the range from
+/// the time of the clock of its module.
 TEST_F(RangesTest, CreatesOpenRange) {
     const auto name = unique_name("cpp_create_");
     const auto f = create_spec().config({name, "", ""});
-    this->run(f);
+    const x::telem::Timestamp start(x::telem::SECOND);
+    this->run(f, noopReporter(), [start] { return start; });
     const auto key = output_of(f);
     ASSERT_FALSE(key.empty());
     this->wait_sent();
     const auto r = this->retrieve(key);
     EXPECT_EQ(r.name, name);
+    EXPECT_EQ(r.time_range.start, start);
     EXPECT_EQ(r.time_range.end, x::telem::TIMESTAMP_MAX);
 }
 
@@ -326,24 +331,22 @@ TEST_F(RangesTest, CountsAnExistingRangeAsCreated) {
     EXPECT_EQ(this->outbox->dropped(), 0);
 }
 
-/// @brief it should set the end of the range to the time the node runs.
+/// @brief it should set the end of the range to the time of the clock of its module
+/// when the node runs.
 TEST_F(RangesTest, EndsRangeAtTimeOfRun) {
     synnax::ranger::Range r;
     r.name = unique_name("cpp_end_");
     r.time_range = x::telem::TimeRange{
-        x::telem::Timestamp::now(),
+        x::telem::Timestamp(x::telem::SECOND),
         x::telem::TIMESTAMP_MAX
     };
     ASSERT_NIL(this->client->ranges.create(r));
     const auto f = end_spec().config({r.key.to_string()});
-    const auto before = x::telem::Timestamp::now();
-    this->run(f);
-    const auto after = x::telem::Timestamp::now();
+    const x::telem::Timestamp end(x::telem::MINUTE);
+    this->run(f, noopReporter(), [end] { return end; });
     EXPECT_EQ(output_of(f), r.key.to_string());
     this->wait_sent();
-    const auto updated = this->retrieve(r.key.to_string());
-    EXPECT_GE(updated.time_range.end, before);
-    EXPECT_LE(updated.time_range.end, after);
+    EXPECT_EQ(this->retrieve(r.key.to_string()).time_range.end, end);
 }
 
 /// @brief it should warn and drop the end of a range that does not exist.
@@ -383,7 +386,7 @@ TEST_F(RangesTest, WarnsOnInvalidEndKey) {
 /// @brief it should refuse and count a create when the outbox is full, and still
 /// take an end.
 TEST_F(RangesTest, RefusesCreateButNotEndWhenFull) {
-    this->open_unreachable(ONE_CREATE_BYTES);
+    this->open_unreachable(ONE_CALL);
     const auto reports = std::make_shared<Reports>();
     Module module(this->outbox, recordingReporter(reports));
     const auto first = create_spec().config({unique_name("cpp_full_"), "", ""});
@@ -407,7 +410,7 @@ TEST_F(RangesTest, RefusesCreateButNotEndWhenFull) {
 /// @brief it should warn from the outbox thread when the full outbox refuses an end,
 /// while the Core stays unreachable.
 TEST_F(RangesTest, WarnsOnRefusedEndWhileCoreUnreachable) {
-    this->open_unreachable(ONE_CREATE_BYTES);
+    this->open_unreachable(ONE_CALL);
     const auto reports = std::make_shared<Reports>();
     Module module(this->outbox, recordingReporter(reports));
     auto ctx = make_context();
@@ -471,25 +474,26 @@ TEST_F(RangesTest, CreatesAndEndsRangeWhileCoreUnreachable) {
     cfg.port = pipe.port;
     this->outbox.reset();
     this->outbox = this->open_outbox(std::make_shared<synnax::Synnax>(cfg));
-    Module module(this->outbox, noopReporter());
+    const x::telem::Timestamp started(x::telem::SECOND);
+    const x::telem::Timestamp ended(x::telem::MINUTE);
+    auto stamp = started;
+    Module module(this->outbox, noopReporter(), [&stamp] { return stamp; });
     auto ctx = make_context();
 
     const auto name = unique_name("cpp_outage_");
     const auto create = create_spec().config({name, "", ""});
     auto create_node = ASSERT_NIL_P(module.create(create.make_config()));
-    const auto created_from = x::telem::Timestamp::now();
+    const x::telem::Stopwatch sw;
     ASSERT_NIL(create_node->next(ctx));
-    const auto created_to = x::telem::Timestamp::now();
     const auto key = output_of(create);
     ASSERT_FALSE(key.empty());
 
     const auto end = end_spec().config({key});
     auto end_node = ASSERT_NIL_P(module.create(end.make_config()));
-    const auto ended_from = x::telem::Timestamp::now();
+    stamp = ended;
     ASSERT_NIL(end_node->next(ctx));
-    const auto ended_to = x::telem::Timestamp::now();
     EXPECT_EQ(output_of(end), key);
-    EXPECT_LT(ended_to - created_from, x::telem::SECOND);
+    EXPECT_LT(sw.elapsed(), x::telem::SECOND);
     EXPECT_EQ(this->outbox->size(), 2);
 
     pipe.resume();
@@ -497,10 +501,8 @@ TEST_F(RangesTest, CreatesAndEndsRangeWhileCoreUnreachable) {
     EXPECT_EQ(this->outbox->dropped(), 0);
     const auto r = this->retrieve(key);
     EXPECT_EQ(r.name, name);
-    EXPECT_GE(r.time_range.start, created_from);
-    EXPECT_LE(r.time_range.start, created_to);
-    EXPECT_GE(r.time_range.end, ended_from);
-    EXPECT_LE(r.time_range.end, ended_to);
+    EXPECT_EQ(r.time_range.start, started);
+    EXPECT_EQ(r.time_range.end, ended);
     this->outbox.reset();
 }
 
@@ -512,10 +514,7 @@ TEST_F(RangesTest, ReportsRefusedCreatesOnceSent) {
     cfg.host = "127.0.0.1";
     cfg.port = pipe.port;
     this->outbox.reset();
-    this->outbox = this->open_outbox(
-        std::make_shared<synnax::Synnax>(cfg),
-        ONE_CREATE_BYTES
-    );
+    this->outbox = this->open_outbox(std::make_shared<synnax::Synnax>(cfg), ONE_CALL);
     const auto reports = std::make_shared<Reports>();
     Module module(this->outbox, recordingReporter(reports));
     auto ctx = make_context();

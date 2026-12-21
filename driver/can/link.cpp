@@ -8,15 +8,24 @@
 // included in the file licenses/APL.txt.
 
 #include <cstdint>
+#include <mutex>
+#include <optional>
 #include <string>
+#include <tuple>
 #include <variant>
 
 #include "driver/can/frame.h"
 #include "driver/can/link.h"
+#include "driver/can/port.h"
 #include "driver/transport/errors.h"
 
 namespace driver::can {
 namespace {
+/// @returns the end of a sentence that tells the user to run cmd.
+std::string run(const std::string &cmd) {
+    return "run `" + cmd + "` as root.";
+}
+
 /// @returns the command that brings the interface of props up with its settings.
 std::string up(const synnax::can::bus::Bus &props) {
     std::string cmd = "ip link set " + interface_name(props) + " up type can bitrate " +
@@ -48,6 +57,25 @@ bool reaches(const std::uint32_t actual, const std::uint32_t wanted) {
     const std::uint64_t diff = actual > wanted ? actual - wanted : wanted - actual;
     return diff * 1000 / wanted <= CALC_MAX_ERROR;
 }
+
+/// @returns the settings of l that the Driver or an administrator gives an interface.
+auto settings(const Link &l) {
+    return std::tuple(
+        l.up,
+        l.mtu,
+        l.bitrate,
+        l.data_bitrate,
+        l.listen_only,
+        l.restarts
+    );
+}
+
+/// @returns the settings of props that the Driver gives an interface.
+auto settings(const synnax::can::bus::Bus &props) {
+    std::optional<std::uint32_t> data_bitrate;
+    if (props.fd.has_value()) data_bitrate = props.fd->data_bitrate;
+    return std::tuple(props.bitrate, data_bitrate, props.listen_only);
+}
 }
 
 const std::string &interface_name(const synnax::can::bus::Bus &props) {
@@ -58,14 +86,12 @@ bool Link::is_virtual() const {
     return this->kind == "vcan" || this->kind == "vxcan";
 }
 
-x::errors::Error bus_off(const synnax::can::bus::Bus &props) {
-    return x::errors::Error(
-        transport::UNREACHABLE_ERROR,
-        interface_name(props) +
-            " is bus-off after too many errors on the bus. Check the wiring, "
-            "the termination, and the bitrate, then restart it with: ip link "
-            "set " +
-            interface_name(props) + " type can restart"
+x::errors::Error restart_refused(const synnax::can::bus::Bus &props) {
+    const auto &port = interface_name(props);
+    return refuse(
+        "The Driver cannot restart it without the `CAP_NET_ADMIN` capability. To "
+        "restart it, " +
+        run("ip link set " + port + " down && ip link set " + port + " up")
     );
 }
 
@@ -74,8 +100,8 @@ check(const std::optional<Link> &link, const synnax::can::bus::Bus &props) {
     const auto &port = interface_name(props);
     if (!link.has_value())
         return x::errors::Error(
-            transport::UNREACHABLE_ERROR,
-            "there is no network interface named " + port +
+            MISSING_ERROR,
+            "There is no network interface named " + port +
                 ". Check that the CAN adapter is plugged in and its kernel driver is "
                 "loaded."
         );
@@ -83,48 +109,121 @@ check(const std::optional<Link> &link, const synnax::can::bus::Bus &props) {
     if (!link->up)
         return x::errors::Error(
             transport::UNREACHABLE_ERROR,
-            port + " is down. Bring it up with: " +
-                (link->is_virtual() ? "ip link set " + port + " up" : up(props))
+            port + " is down. To bring it up, " +
+                run(link->is_virtual() ? "ip link set " + port + " up" : up(props))
         );
-    if (link->bus_off) return bus_off(props);
     if (props.fd.has_value() && link->mtu != FD_SIZE)
         return refuse(
             port +
-            " does not run CAN FD, but the device uses CAN FD. Turn off CAN FD "
-            "on the device, or run: " +
-            (link->is_virtual() ? "ip link set " + port + " down && ip link set " +
-                                      port + " mtu " + std::to_string(FD_SIZE) + " up"
-                                : reset(props))
+            " does not run CAN FD, but the bus uses CAN FD. Turn off CAN FD on the "
+            "bus, or " +
+            run(link->is_virtual()
+                    ? "ip link set " + port + " down && ip link set " + port + " mtu " +
+                          std::to_string(FD_SIZE) + " up"
+                    : reset(props))
         );
     if (link->is_virtual()) return x::errors::NIL;
     if (link->bitrate.has_value() && !reaches(*link->bitrate, props.bitrate))
         return refuse(
             port + " runs at " + std::to_string(*link->bitrate) +
-            " bit/s, but the device sets " + std::to_string(props.bitrate) +
-            " bit/s. Change the bitrate of the device, or run: " + reset(props)
+            " bit/s, but the bus sets " + std::to_string(props.bitrate) +
+            " bit/s. Change the bitrate of the bus, or " + run(reset(props))
         );
     if (props.fd.has_value() && link->data_bitrate.has_value() &&
         !reaches(*link->data_bitrate, props.fd->data_bitrate))
         return refuse(
             port + " runs its CAN FD data phase at " +
-            std::to_string(*link->data_bitrate) + " bit/s, but the device sets " +
+            std::to_string(*link->data_bitrate) + " bit/s, but the bus sets " +
             std::to_string(props.fd->data_bitrate) +
-            " bit/s. Change the data bitrate of the device, or run: " + reset(props)
+            " bit/s. Change the data bitrate of the bus, or " + run(reset(props))
         );
     if (props.listen_only && !link->listen_only)
         return refuse(
             port +
             " is not in listen-only mode, so it acknowledges frames, but the "
-            "device is listen-only. Turn off listen-only on the device, or run: " +
-            reset(props)
+            "bus is listen-only. Turn off listen-only on the bus, or " +
+            run(reset(props))
         );
     if (!props.listen_only && link->listen_only)
         return refuse(
             port +
             " is in listen-only mode, so it cannot send or acknowledge frames. "
-            "Make the device listen-only, or run: " +
-            reset(props) + " listen-only off"
+            "Make the bus listen-only, or " +
+            run(reset(props) + " listen-only off")
         );
     return x::errors::NIL;
+}
+
+x::errors::Error
+refused(const Link &link, const synnax::can::bus::Bus &props, const bool unsupported) {
+    const auto &port = interface_name(props);
+    const bool no_fd = props.fd.has_value() && link.mtu != FD_SIZE;
+    const bool no_listen_only = props.listen_only && !link.listen_only;
+    const bool no_bitrate = !link.bitrate.has_value() ||
+                            !reaches(*link.bitrate, props.bitrate);
+    if (no_bitrate && !(unsupported && (no_fd || no_listen_only)))
+        return refuse(
+            port + " cannot run at " + std::to_string(props.bitrate) +
+            " bit/s. Change the bitrate of the bus."
+        );
+    if (no_fd && no_listen_only)
+        return refuse(
+            port +
+            " does not support CAN FD with listen-only mode. Turn off one of them on "
+            "the bus."
+        );
+    if (no_fd)
+        return refuse(port + " does not support CAN FD. Turn off CAN FD on the bus.");
+    if (no_listen_only)
+        return refuse(
+            port +
+            " does not support listen-only mode. Turn off listen-only on the bus, or "
+            "use another adapter."
+        );
+    if (!props.fd.has_value()) return x::errors::NIL;
+    // The kernel takes this setting, and then does not bring the interface up.
+    if (props.fd->data_bitrate < props.bitrate)
+        return refuse(
+            "The data bitrate of the bus is below its bitrate. Set it to " +
+            std::to_string(props.bitrate) + " bit/s or more."
+        );
+    if (!link.data_bitrate.has_value() ||
+        !reaches(*link.data_bitrate, props.fd->data_bitrate))
+        return refuse(
+            port + " cannot run its CAN FD data phase at " +
+            std::to_string(props.fd->data_bitrate) +
+            " bit/s. Change the data bitrate of the bus."
+        );
+    return x::errors::NIL;
+}
+
+std::unique_lock<std::mutex> Setups::lock() {
+    return std::unique_lock(this->mu);
+}
+
+bool Setups::allows(const Link &link) {
+    // A virtual interface has no bitrate, so it always looks as if nobody set it up.
+    if (link.kind != "can") return false;
+    const bool untouched = !link.up && !link.bitrate.has_value();
+    auto &last = this->left
+                     .try_emplace(
+                         link.index,
+                         untouched ? std::optional(Left{.link = link}) : std::nullopt
+                     )
+                     .first->second;
+    if (last.has_value() && settings(last->link) != settings(link)) last.reset();
+    return last.has_value();
+}
+
+bool Setups::gave(const Link &link, const synnax::can::bus::Bus &props) const {
+    const auto it = this->left.find(link.index);
+    if (it == this->left.end()) return false;
+    const auto &last = it->second;
+    if (!last.has_value() || !last->bus.has_value()) return false;
+    return settings(*last->bus) == settings(props);
+}
+
+void Setups::leave(const Link &link, const synnax::can::bus::Bus &props) {
+    this->left.insert_or_assign(link.index, Left{.link = link, .bus = props});
 }
 }

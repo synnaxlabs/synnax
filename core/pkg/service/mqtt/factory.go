@@ -897,9 +897,6 @@ func (n *edgeNode) addTags(
 		n.tags[et.channel] = append(n.tags[et.channel], et)
 		declared = append(declared, tag)
 		streamKeys = append(streamKeys, et.channel)
-		if et.index != 0 {
-			streamKeys = append(streamKeys, et.index)
-		}
 	}
 	return declared, streamKeys, nil
 }
