@@ -243,7 +243,9 @@ each task that sends the message. Set the **Reply time** of a message in the
 Two messages with no prefix, identifier, or match rule look the same to the task. The
 task can read both only when each one is the reply of a request and no request names
 both. The task then reads a message that no rule claims as the reply of the request that
-waits. Otherwise, the task does not start.
+waits. Otherwise, the task does not start. Such a reply must arrive whole within the
+reply time of its request: the task drops one that is still arriving when the next
+request goes out.
 
 A reply that is not data, such as an acknowledgment of a start request, is read like any
 other message, so give each message a match rule that the reply does not meet.
@@ -443,6 +445,22 @@ partial frame.
 
 Check the framing of the ICD against the manual of the device. Then check the
 [line settings](/reference/hardware/serial/connect-port#line-settings).
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Dropped late reply"}>
+<Problem.Cause>
+
+A reply with no prefix, identifier, or match rule was still arriving when the reply time
+of its request ended and the next request went out. The task cannot tell which request
+the reply answers.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Raise the reply time of the message that the warning names, in the ICD, to the longest
+time that the device takes to send its whole reply.
 
 </Problem.Fix>
 </Problem.Item>

@@ -1714,6 +1714,48 @@ TEST(Receiver, DropsLineWithNoPrefixWhenNoRequestWaits) {
     ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{5.0}));
 }
 
+/// @brief it should drop, with a warning, a line with no prefix that began to arrive
+/// before the next request went out, and read the reply to that request as its own.
+TEST(Receiver, DropsLateReplyThatBeganBeforeNextRequest) {
+    Steady clock;
+    Unruled u;
+    const auto qx = u.x.request(text("?X"));
+    const auto qy = u.x.request(text("?Y"), Replies{u.y.read.message});
+    auto second = u.second;
+    second.requests = {qy};
+    auto r = ASSERT_NIL_P(receiver(
+        {u.x.entry({qx}), second},
+        {u.x.ic},
+        merged(u.x.channels, u.y.channels),
+        false,
+        clock.clock()
+    ));
+    Memory t;
+    t.push(",5");
+    t.push("\n");
+    t.push(",6\n");
+    x::telem::Frame first;
+    ASSERT_NIL(r.read(t, first).error);
+    ASSERT_TRUE(first.empty());
+    clock.time += std::chrono::milliseconds(100);
+    x::telem::Frame late;
+    const auto res = r.read(t, late);
+    ASSERT_NIL(res.error);
+    ASSERT_EQ(t.writes, (Writes{{'?', 'X', '\n'}, {'?', 'Y', '\n'}}));
+    ASSERT_TRUE(late.empty());
+    ASSERT_EQ(res.warning.message, "Dropped late reply");
+    ASSERT_EQ(
+        res.warning.description,
+        "A reply to message request 2 arrived after its reply time. It has no "
+        "identifier, prefix, or match rule, so it could be the reply to the next "
+        "request. Raise the reply time of message request 2."
+    );
+    x::telem::Frame reply;
+    ASSERT_NIL(r.read(t, reply).error);
+    ASSERT_EQ(*reply.channels, (std::vector<std::uint32_t>{3}));
+    ASSERT_EQ(reply.series->at(0).values<double>(), (std::vector{6.0}));
+}
+
 /// @brief it should refuse a request that names two replies with no prefix, because
 /// the task cannot tell them apart.
 TEST(Receiver, RejectsRequestThatNamesTwoRepliesWithNoPrefix) {
