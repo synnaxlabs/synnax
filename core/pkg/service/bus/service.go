@@ -330,7 +330,10 @@ func (s *Service[R, W, PR, PW]) detachRead(
 		return false, err
 	}
 	requests, err := detachRequests(ctx, snap, s.writes, entries)
-	return read || requests, err
+	if err != nil {
+		return false, err
+	}
+	return read || requests, nil
 }
 
 // checkRead checks cfg against its ICDs and channels, and then against CheckRead.
