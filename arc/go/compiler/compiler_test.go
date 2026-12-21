@@ -3218,7 +3218,6 @@ var _ = Describe("Compiler", func() {
 		)
 
 		castLiteralFirst := func(ctx SpecContext, operand, target string) {
-			GinkgoHelper()
 			output := MustSucceed(compileWithHostImports(ctx, fmt.Sprintf(`
 			func test() %s {
 				n %s := 7

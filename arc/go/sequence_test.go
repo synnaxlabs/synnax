@@ -149,7 +149,6 @@ var _ = Describe("Sequence", func() {
 		})
 
 		advancesPast := func(ctx SpecContext, call string) {
-			GinkgoHelper()
 			resolver := channelSymbols(
 				map[string]channelDef{"log": {types.String(), 101}},
 			)
