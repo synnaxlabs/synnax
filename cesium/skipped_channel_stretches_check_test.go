@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -30,16 +31,16 @@ var _ = Describe("Check: a frame over two stretches of the clock after a commit 
 			)
 			DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 			DeferCleanup(StartRun(db.Run))
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: keys[0], Index: idx, DataType: telem.Int64T},
-				cesium.Channel{Key: keys[1], Index: idx, DataType: telem.Int64T},
-			)).To(Succeed())
+			types := testutil.Types(
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: keys[0], Index: idx, DataType: telem.Int64T},
+				testutil.Channel{Key: keys[1], Index: idx, DataType: telem.Int64T},
+			)
 			clock := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Clock:    idx,
 				Channels: []cesium.ChannelKey{idx},
 				Start:    10 * telem.SecondTS,
+				Types:    types,
 			}))
 			stamp := func(seconds ...telem.TimeStamp) {
 				GinkgoHelper()
@@ -60,6 +61,7 @@ var _ = Describe("Check: a frame over two stretches of the clock after a commit 
 					SyncClock: clock.Sync,
 				}},
 				Start: 10 * telem.SecondTS,
+				Types: types,
 			}))
 			write := func(values ...int64) {
 				GinkgoHelper()

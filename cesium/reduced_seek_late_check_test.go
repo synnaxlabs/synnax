@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -41,29 +42,32 @@ var _ = Describe("Reduced read after a failed seek", func() {
 		"Should keep a channel that starts after a failed SeekLE in a reduced read",
 		func(ctx SpecContext, opts []cesium.Option, reused bool) {
 			db := mustOpenDBOnFS(ctx, xfs.NewMem(), opts...)
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-				cesium.Channel{Key: late, Index: idx, DataType: telem.Int64T},
-			)).To(Succeed())
 			stamps := make([]telem.TimeStamp, 12)
 			values := make([]int64, 12)
 			for i := range 12 {
 				stamps[i] = telem.TimeStamp(10+i) * telem.SecondTS
 				values[i] = int64(i)
 			}
-			Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
-				[]cesium.ChannelKey{idx, data, late},
-				[]telem.Series{
-					telem.NewSeries(stamps),
-					telem.NewSeries(values),
-					telem.NewSeries(values),
-				},
-			))).To(Succeed())
+			Expect(write(
+				ctx,
+				db,
+				10*telem.SecondTS,
+				telem.MultiFrame(
+					[]cesium.ChannelKey{idx, data, late},
+					[]telem.Series{
+						telem.NewSeries(stamps),
+						telem.NewSeries(values),
+						telem.NewSeries(values),
+					},
+				),
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+				testutil.Channel{Key: late, Index: idx, DataType: telem.Int64T},
+			)).To(Succeed())
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{late},
+				nil,
 				(10 * telem.SecondTS).Range(16*telem.SecondTS),
 			)).To(Succeed())
 			span := telem.TimeSpan(1e6) * telem.Second

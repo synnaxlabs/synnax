@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -62,11 +63,15 @@ var _ = Describe("Check: a synced entry whose state step runs after the stop of 
 		stop := StartRun(db.Run)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
-		createWithIndex(ctx, db, idx, data, telem.Int64T)
+		types := testutil.Types(
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		)
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Clock:    idx,
 			Start:    10 * telem.SecondTS,
+			Types:    types,
 		}))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(10, 11, 12),

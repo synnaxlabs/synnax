@@ -96,8 +96,8 @@ var errTimeOfHandoff = errors.Wrap(
 type WriterConfig struct {
 	// Groups sets the groups of the writer on the pointer log layout, each with a clock
 	// of its own. A channel is in at most one group. Start, Bounded, Inheriting,
-	// Unstored, and Holder apply to every group. Leave Clock and Channels unset when
-	// you supply groups.
+	// Unstored, Streamed, and Holder apply to every group. Leave Clock and Channels
+	// unset when you supply groups.
 	//
 	// [OPTIONAL]
 	Groups []Group
@@ -154,6 +154,23 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	Unstored bool
+	// Streamed is for a caller that streams the frames that Write returns. A writer of
+	// channels without their clock then also returns, after the series of each run of
+	// samples that it places on the stored stamps of the clock, the stamps of that run
+	// as a series of the clock at the same alignment. The series holds the stamps of
+	// the samples of the run before the first one that the clock has not committed, and
+	// Write returns none when that is the first sample. Each data series of the run
+	// then names the clock.
+	//
+	// [OPTIONAL] - Defaults to false.
+	Streamed bool
+	// Types sets the data type of each key that the writer writes, its clock and
+	// the index of each group included. A key missing from Types is a validation
+	// error that names the key, and keys that the writer does not write are ignored.
+	// A key that holds segments of another type refuses the open.
+	//
+	// [REQUIRED]
+	Types map[channel.Key]telem.DataType
 	// Holder names the writer in the HeldError of a refusal that reaches its time
 	// range. Cesium copies it into the refusal and never reads it.
 	//
@@ -221,10 +238,12 @@ func (c WriterConfig) Override(other WriterConfig) WriterConfig {
 	c.Start = override.Zero(c.Start, other.Start)
 	c.Groups = override.Slice(c.Groups, other.Groups)
 	c.Channels = override.Slice(c.Channels, other.Channels)
+	c.Types = override.If(c.Types, other.Types, len(other.Types) > 0)
 	c.Clock = override.Numeric(c.Clock, other.Clock)
 	c.Bounded = c.Bounded || other.Bounded
 	c.Inheriting = c.Inheriting || other.Inheriting
 	c.Unstored = c.Unstored || other.Unstored
+	c.Streamed = c.Streamed || other.Streamed
 	c.EnableAutoCommit = override.Nil(c.EnableAutoCommit, other.EnableAutoCommit)
 	c.Holder = override.Nil(c.Holder, other.Holder)
 	return c
@@ -289,12 +308,6 @@ func (db *DB) OpenWriter(
 // either layout, since it writes against stamps that its clock already stores.
 func (db *DB) checkStart(cfg WriterConfig) error {
 	if !cfg.Start.IsZero() || slices.Contains(cfg.Channels, cfg.Clock) {
-		return nil
-	}
-	db.mu.RLock()
-	_, ok := db.channelOf(cfg.Clock)
-	db.mu.RUnlock()
-	if !ok {
 		return nil
 	}
 	return channel.Wrap(cfg.Channels[0], errors.Wrap(

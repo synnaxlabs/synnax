@@ -20,6 +20,7 @@ import (
 	"testing"
 
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
@@ -108,25 +109,22 @@ func convertFixture(b *testing.B, keys, files int) xfs.FS {
 		b.Fatal(err)
 	}
 	for g := range keys / group {
-		chans := make([]cesium.Channel, group)
+		chans := make([]testutil.Channel, group)
 		chKeys := make([]cesium.ChannelKey, group)
 		for i := range chans {
 			chKeys[i] = cesium.ChannelKey(g*group + i + 1)
-			chans[i] = cesium.Channel{
+			chans[i] = testutil.Channel{
 				Key:      chKeys[i],
 				DataType: telem.Float64T,
 				Index:    chKeys[0],
 			}
 		}
-		chans[0] = cesium.Channel{
+		chans[0] = testutil.Channel{
 			Key:      chKeys[0],
 			DataType: telem.TimestampT,
 			IsIndex:  true,
 		}
-		if err = db.CreateChannel(b.Context(), chans...); err != nil {
-			b.Fatal(err)
-		}
-		writeFixtureGroup(b, db, chKeys, files*8, samples)
+		writeFixtureGroup(b, db, chKeys, testutil.Types(chans...), files*8, samples)
 	}
 	if err = db.Close(b.Context()); err != nil {
 		b.Fatal(err)
@@ -139,16 +137,18 @@ func convertFixture(b *testing.B, keys, files int) xfs.FS {
 }
 
 // writeFixtureGroup writes commits commits of samples samples to keys, whose first key
-// is the index of the others.
+// is the index of the others. types gives the data type of each key.
 func writeFixtureGroup(
 	b *testing.B,
 	db *cesium.DB,
 	keys []cesium.ChannelKey,
+	types map[cesium.ChannelKey]telem.DataType,
 	commits, samples int,
 ) {
 	b.Helper()
 	w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
 		Channels: keys,
+		Types:    types,
 		Clock:    keys[0],
 		Start:    telem.SecondTS,
 	})

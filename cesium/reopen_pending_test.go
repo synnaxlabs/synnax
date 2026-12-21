@@ -162,8 +162,12 @@ var _ = Describe("Pending pointer log recovery", func() {
 		timers  chan *time.Timer
 		notices chan error
 		keys    = []cesium.ChannelKey{1}
-		cfg     = cesium.WriterConfig{Clock: 1, Channels: keys}
-		tr      = telem.TimeRange{Start: 1, End: 100}
+		cfg     = cesium.WriterConfig{
+			Clock:    1,
+			Channels: keys,
+			Types:    map[cesium.ChannelKey]telem.DataType{1: telem.TimestampT},
+		}
+		tr = telem.TimeRange{Start: 1, End: 100}
 	)
 	BeforeEach(func() {
 		DeferCleanup(
@@ -207,9 +211,6 @@ var _ = Describe("Pending pointer log recovery", func() {
 		work, stop := context.WithCancel(ctx)
 		defer stop()
 		done := run(work, first)
-		Expect(first.CreateChannel(ctx, cesium.Channel{
-			Key: 1, IsIndex: true, DataType: telem.TimestampT,
-		})).To(Succeed())
 		writer := MustSucceed(first.OpenWriter(ctx, cfg))
 		frame := telem.UnaryFrame(
 			keys[0],
@@ -450,11 +451,10 @@ var _ = Describe("Pending pointer log recovery", func() {
 				append(opts, cesium.WithClockKeys(lease.take))...,
 			))
 			Eventually(notices).Should(Receive(MatchError(syscall.ENOSPC)))
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: 2, Index: 1, DataType: telem.Int64T,
-			})).To(Succeed())
+			db.SetRecordedClocks([]cesium.ChannelKey{1})
 			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
 				Groups: []cesium.Group{{Keys: []cesium.ChannelKey{2}}},
+				Types:  map[cesium.ChannelKey]telem.DataType{2: telem.Int64T},
 				Start:  telem.SecondTS,
 			})).Error().To(MatchError(syscall.ENOSPC))
 			Expect(lease.count()).To(BeZero())
@@ -468,14 +468,13 @@ var _ = Describe("Pending pointer log recovery", func() {
 		func(ctx SpecContext, unstored bool) {
 			db := MustSucceed(cesium.Open(ctx, "db", opts...))
 			Eventually(notices).Should(Receive(MatchError(syscall.ENOSPC)))
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: 2, Index: 1, DataType: telem.Int64T,
-			})).To(Succeed())
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: 3, Index: 1, DataType: telem.Int64T,
-			})).To(Succeed())
+			db.SetRecordedClocks([]cesium.ChannelKey{1})
 			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
-				Groups:   []cesium.Group{{TimeOf: 2, Keys: []cesium.ChannelKey{3}}},
+				Groups: []cesium.Group{{TimeOf: 2, Keys: []cesium.ChannelKey{3}}},
+				Types: map[cesium.ChannelKey]telem.DataType{
+					2: telem.Int64T,
+					3: telem.Int64T,
+				},
 				Start:    telem.SecondTS,
 				Unstored: unstored,
 			})).Error().To(MatchError(syscall.ENOSPC))
@@ -494,17 +493,21 @@ var _ = Describe("Pending pointer log recovery", func() {
 			read(ctx, db)
 			Expect(db.OpenWriter(ctx, cfg)).Error().To(MatchError(syscall.ENOSPC))
 			Expect(db.Delete(keys)).To(MatchError(syscall.ENOSPC))
-			Expect(db.DeleteTimeRange(ctx, keys, tr)).To(MatchError(syscall.ENOSPC))
+			Expect(
+				db.DeleteTimeRange(ctx, keys, nil, tr),
+			).To(MatchError(syscall.ENOSPC))
 			invalid := telem.TimeRange{Start: 20, End: 10}
 			Expect(
-				db.DeleteTimeRange(ctx, keys, invalid),
+				db.DeleteTimeRange(ctx, keys, nil, invalid),
 			).To(MatchError(validate.ErrValidation))
 			stream := cfg
 			stream.Unstored = true
 			Expect(MustSucceed(db.OpenWriter(ctx, stream)).Close(ctx)).To(Succeed())
 			Expect(db.Close(ctx)).To(Succeed())
 			Expect(db.Delete(keys)).To(MatchError(cesium.ErrDBClosed))
-			Expect(db.DeleteTimeRange(ctx, keys, tr)).To(MatchError(cesium.ErrDBClosed))
+			Expect(
+				db.DeleteTimeRange(ctx, keys, nil, tr),
+			).To(MatchError(cesium.ErrDBClosed))
 			Expect(fault.writes.Load()).To(Equal(int32(1)))
 			Expect(MustSucceed(xfs.ReadFile(dir, log.Name(1)))).To(Equal(before))
 		},
@@ -529,7 +532,12 @@ var _ = Describe("Pending pointer log recovery", func() {
 			tick()
 			Expect(notices).To(BeEmpty())
 			Eventually(func() error {
-				return db.DeleteTimeRange(ctx, keys, telem.TimeRange{Start: 1, End: 1})
+				return db.DeleteTimeRange(
+					ctx,
+					keys,
+					nil,
+					telem.TimeRange{Start: 1, End: 1},
+				)
 			}).Should(Succeed())
 			Expect(fault.synced.Load()).To(BeTrue())
 			Expect(it.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
@@ -610,7 +618,7 @@ var _ = Describe("Pending pointer log recovery", func() {
 		Eventually(timers).Should(Receive(&waiting))
 		Expect(notices).To(BeEmpty())
 		Expect(db.Delete(keys)).To(MatchError(syscall.EIO))
-		Expect(db.DeleteTimeRange(ctx, keys, tr)).To(MatchError(syscall.EIO))
+		Expect(db.DeleteTimeRange(ctx, keys, nil, tr)).To(MatchError(syscall.EIO))
 		Expect(db.OpenWriter(ctx, cfg)).Error().To(MatchError(syscall.EIO))
 		read(ctx, db)
 		stop()

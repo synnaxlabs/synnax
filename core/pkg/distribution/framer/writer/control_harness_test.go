@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
@@ -39,12 +40,16 @@ import (
 // assertions run unchanged.
 
 // testDB is a Cesium DB whose writers are framer writers. It holds the records of the
-// virtual channels, which Cesium does not store, and resolves them for the framer.
+// channels that a spec creates, as the channel table of the Core does, and resolves
+// them for the framer.
 type testDB struct {
 	*cesium.DB
-	svc     *writer.Service
-	writes  *confluence.Stream[relay.Response]
+	svc    *writer.Service
+	writes *confluence.Stream[relay.Response]
+	// virtual holds the records of the virtual channels, and stored the records of the
+	// others. CreateChannel makes each map when it is nil.
 	virtual map[channel.Key]channel.Channel
+	stored  map[channel.Key]channel.Channel
 	mu      sync.Mutex
 }
 
@@ -198,29 +203,57 @@ func (r *testRelay) onSend(hook func()) {
 	r.armed.Store(true)
 }
 
-// CreateChannel creates the stored channels of chs in Cesium and keeps the records of
-// the virtual ones.
-func (db *testDB) CreateChannel(ctx context.Context, chs ...cesium.Channel) error {
-	var stored []cesium.Channel
+// CreateChannel records chs. It fails on a key that is already recorded, as Cesium
+// did.
+func (db *testDB) CreateChannel(
+	_ context.Context,
+	chs ...cesiumtestutil.Channel,
+) error {
 	db.mu.Lock()
+	defer db.mu.Unlock()
+	if db.virtual == nil {
+		db.virtual = make(map[channel.Key]channel.Channel)
+	}
+	if db.stored == nil {
+		db.stored = make(map[channel.Key]channel.Channel)
+	}
 	for _, ch := range chs {
-		if !ch.Virtual {
-			stored = append(stored, ch)
-			continue
-		}
 		key := channel.Key(ch.Key)
-		db.virtual[key] = channel.Channel{
+		if _, ok := db.record(key); ok {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"channel %v already exists",
+				key,
+			)
+		}
+		index := channel.Key(ch.Index)
+		if ch.IsIndex {
+			index = key
+		}
+		records := db.stored
+		if ch.Virtual {
+			records = db.virtual
+		}
+		records[key] = channel.Channel{
 			Leaseholder: key.Lease(),
 			LocalKey:    key.LocalKey(),
+			LocalIndex:  index.LocalKey(),
+			IsIndex:     ch.IsIndex,
+			Virtual:     ch.Virtual,
 			DataType:    ch.DataType,
-			Virtual:     true,
+			Concurrency: xcontrol.Concurrency(ch.Concurrency),
 		}
 	}
-	db.mu.Unlock()
-	if len(stored) == 0 {
-		return nil
+	return nil
+}
+
+// record returns the record of key. The caller holds db.mu.
+func (db *testDB) record(key channel.Key) (channel.Channel, bool) {
+	if ch, ok := db.virtual[key]; ok {
+		return ch, true
 	}
-	return db.DB.CreateChannel(ctx, stored...)
+	ch, ok := db.stored[key]
+	return ch, ok
 }
 
 // createIndexed creates an index channel and a data channel of dataType on it, and
@@ -233,17 +266,18 @@ func (db *testDB) createIndexed(
 	index, data = GenerateChannelKey(), GenerateChannelKey()
 	Expect(db.CreateChannel(
 		ctx,
-		cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: data, Index: index, DataType: dataType},
+		cesiumtestutil.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
+		cesiumtestutil.Channel{Key: data, Index: index, DataType: dataType},
 	)).To(Succeed())
 	return index, data
 }
 
-// dropRecord removes the record of the virtual channel key, as a committed delete does.
+// dropRecord removes the record of the channel key, as a committed delete does.
 func (db *testDB) dropRecord(key cesium.ChannelKey) {
 	db.mu.Lock()
 	defer db.mu.Unlock()
 	delete(db.virtual, channel.Key(key))
+	delete(db.stored, channel.Key(key))
 }
 
 // Resolve implements channel.Resolver.
@@ -255,7 +289,7 @@ func (db *testDB) Resolve(
 	defer db.mu.Unlock()
 	records := make(map[channel.Key]channel.Channel, len(keys))
 	for _, k := range keys {
-		if r, ok := db.virtual[k]; ok {
+		if r, ok := db.record(k); ok {
 			records[k] = r
 		}
 	}
@@ -454,6 +488,6 @@ func expectUnauthorized(_ cesium.Frame, err error) {
 }
 
 // virtualChannel returns a virtual channel with the given key.
-func virtualChannel(key cesium.ChannelKey) cesium.Channel {
-	return cesium.Channel{Key: key, DataType: telem.Int64T, Virtual: true}
+func virtualChannel(key cesium.ChannelKey) cesiumtestutil.Channel {
+	return cesiumtestutil.Channel{Key: key, DataType: telem.Int64T, Virtual: true}
 }

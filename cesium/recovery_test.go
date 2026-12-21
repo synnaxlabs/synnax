@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xerrors "github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -141,10 +142,6 @@ var _ = Describe("Recovery", func() {
 				Expect(xfs.WriteFile(fs, name, nil)).To(Succeed())
 			}
 			db := MustSucceed(open(ctx))
-			Expect(db.RetrieveChannel(ctx, 1)).To(And(
-				HaveField("IsIndex", true),
-				HaveField("DataType", telem.TimestampT),
-			))
 			Expect(db.Close(ctx)).To(Succeed())
 			Expect(fs.Exists(checkpoint.Name(1))).To(BeTrue())
 		},
@@ -233,12 +230,8 @@ var _ = Describe("Recovery", func() {
 		func(ctx SpecContext, at int64) {
 			db := MustSucceed(open(ctx))
 			stop := StartRun(db.Run)
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key:      1,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			})).To(Succeed())
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    map[cesium.ChannelKey]telem.DataType{1: telem.TimestampT},
 				Channels: []cesium.ChannelKey{1},
 				Start:    telem.SecondTS,
 				Clock:    1,
@@ -278,12 +271,8 @@ var _ = Describe("Recovery", func() {
 		func(ctx SpecContext) {
 			db := MustSucceed(open(ctx))
 			stop := StartRun(db.Run)
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key:      1,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			})).To(Succeed())
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    map[cesium.ChannelKey]telem.DataType{1: telem.TimestampT},
 				Channels: []cesium.ChannelKey{1},
 				Start:    telem.SecondTS,
 				Clock:    1,
@@ -339,12 +328,8 @@ var _ = Describe("Recovery", func() {
 			cesium.WithLogFileSize(minLogFileSize),
 		))
 		stop := StartRun(db.Run)
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key:      1,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    map[cesium.ChannelKey]telem.DataType{1: telem.TimestampT},
 			Channels: []cesium.ChannelKey{1},
 			Clock:    1,
 			Start:    telem.SecondTS,
@@ -583,6 +568,7 @@ var _ = Describe("Recovery", func() {
 
 	It("Should open a head that names parts, keep them at the next switch, and remove "+
 		"a part that no head names", func(ctx SpecContext) {
+		const logSize = 8 * log.MinDeleteReserve
 		open := func() *cesium.DB {
 			GinkgoHelper()
 			return MustSucceed(cesium.Open(
@@ -590,7 +576,8 @@ var _ = Describe("Recovery", func() {
 				"",
 				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
-				cesium.WithLogFileSize(minLogFileSize),
+				cesium.WithLogDeleteReserve(log.MinDeleteReserve),
+				cesium.WithLogFileSize(logSize),
 				cesium.WithFileSizeCap(16*telem.Byte),
 			))
 		}
@@ -599,6 +586,7 @@ var _ = Describe("Recovery", func() {
 		fill := func(db *cesium.DB, first telem.TimeStamp, generation uint64) telem.TimeStamp {
 			GinkgoHelper()
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    map[cesium.ChannelKey]telem.DataType{1: telem.TimestampT},
 				Channels: []cesium.ChannelKey{1},
 				Clock:    1,
 				Start:    first * telem.SecondTS,
@@ -646,11 +634,6 @@ var _ = Describe("Recovery", func() {
 		}
 		db := open()
 		stop := StartRun(db.Run)
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key:      1,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
 		end := fill(db, 1, 2)
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
@@ -660,7 +643,7 @@ var _ = Describe("Recovery", func() {
 		c := MustSucceed(checkpoint.New(checkpoint.Config{
 			FS:         fs,
 			DB:         h.DB,
-			LogSize:    minLogFileSize,
+			LogSize:    logSize,
 			OnPrepared: func(uint64, error) {},
 			OnFailed:   func(_ uint64, err error) { failed <- err },
 			Executor:   func(f func()) { go f() },
@@ -715,21 +698,21 @@ var _ = Describe("Recovery", func() {
 			db := MustSucceed(open(ctx))
 			stop := StartRun(db.Run)
 			keys := make([]cesium.ChannelKey, 64)
-			channels := make([]cesium.Channel, len(keys))
+			channels := make([]testutil.Channel, len(keys))
 			for i := range keys {
 				keys[i] = cesium.ChannelKey(i + 1)
-				channels[i] = cesium.Channel{
+				channels[i] = testutil.Channel{
 					Key:      keys[i],
 					Index:    keys[0],
 					DataType: telem.Int64T,
 				}
 			}
-			channels[0] = cesium.Channel{
+			channels[0] = testutil.Channel{
 				Key: keys[0], IsIndex: true, DataType: telem.TimestampT,
 			}
-			Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
+				Types:    testutil.Types(channels...),
 				Clock:    keys[0],
 				Start:    telem.SecondTS,
 			}))

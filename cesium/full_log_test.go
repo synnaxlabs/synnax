@@ -172,6 +172,7 @@ var _ = Describe("A full log", func() {
 			Channels: []cesium.ChannelKey{key},
 			Clock:    key,
 			Start:    telem.TimeStamp(i) * telem.SecondTS,
+			Types:    map[cesium.ChannelKey]telem.DataType{key: telem.TimestampT},
 		})
 	}
 	// write writes, commits, and syncs the sample of key at i seconds.
@@ -232,10 +233,6 @@ var _ = Describe("A full log", func() {
 			cesium.WithPointerLog(),
 		)
 		key := GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT},
-		)).To(Succeed())
 		refused := fill(ctx, db, key)
 		full.Store(false)
 		heals(ctx, db, key, refused)
@@ -250,24 +247,23 @@ var _ = Describe("A full log", func() {
 			cesium.WithPointerLog(),
 		)
 		key := GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT},
-		)).To(Succeed())
 		w := MustSucceed(open(ctx, db, key, 1))
 		Expect(write(ctx, w, key, 1)).To(Succeed())
 		Expect(w.Close(ctx)).To(Succeed())
 		full.Store(true)
 		Expect(db.Delete([]cesium.ChannelKey{key})).To(MatchError(syscall.ENOSPC))
-		Expect(MustSucceed(db.RetrieveChannel(ctx, key)).Key).To(Equal(key))
+		Expect(db.Keys()).To(ContainElement(
+			SatisfyAll(HaveField("Key", key), HaveField("Deleted", false)),
+		))
 		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Series).
 			To(ConsistOf(MatchSeriesDataV(telem.SecondTS)))
 		full.Store(false)
 		Eventually(func() error {
 			return db.Delete([]cesium.ChannelKey{key})
 		}).WithTimeout(10 * time.Second).Should(Succeed())
-		Expect(db.RetrieveChannel(ctx, key)).Error().
-			To(MatchError(cesium.ErrChannelNotFound))
+		Expect(db.Keys()).ToNot(ContainElement(
+			SatisfyAll(HaveField("Key", key), HaveField("Deleted", false)),
+		))
 	})
 
 	It("Should take writes in the live log when the disk fills at the header of the "+
@@ -280,10 +276,6 @@ var _ = Describe("A full log", func() {
 			cesium.WithPointerLog(),
 		)
 		key := GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT},
-		)).To(Succeed())
 		live := MustSucceed(mem.Stat(log.Name(1)))
 		Eventually(func(g Gomega) {
 			next, err := mem.Stat(log.Name(2))
@@ -321,10 +313,6 @@ var _ = Describe("A full log", func() {
 			cesium.WithPointerLog(),
 		)
 		key := GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT},
-		)).To(Succeed())
 		live := MustSucceed(mem.Stat(log.Name(1)))
 		Eventually(func(g Gomega) {
 			info, err := mem.Stat(next)
@@ -394,11 +382,6 @@ var _ = Describe("A full log", func() {
 			cesium.WithPointerLog(),
 		)
 		idx, filler := GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: filler, IsIndex: true, DataType: telem.TimestampT},
-		)).To(Succeed())
 		first := MustSucceed(open(ctx, db, idx, 1))
 		Expect(write(ctx, first, idx, 1)).To(Succeed())
 		Expect(first.Close(ctx)).To(Succeed())
@@ -416,6 +399,7 @@ var _ = Describe("A full log", func() {
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{idx},
+			nil,
 			telem.SecondTS.Range(2*telem.SecondTS),
 		)).To(Succeed())
 		Expect(next.Close(ctx)).To(MatchError(ContainSubstring("log file is full")))

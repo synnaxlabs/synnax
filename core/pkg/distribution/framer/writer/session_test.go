@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
@@ -33,7 +34,7 @@ import (
 var _ = Describe("Session", func() {
 	var (
 		fs    *xfs.MemFS
-		db    *cesium.DB
+		db    *testDB
 		clock *timetestutil.Clock
 		svc   *writer.Service
 		idxA  = channel.NewKey(1, 1)
@@ -44,26 +45,33 @@ var _ = Describe("Session", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		fs = xfs.NewMem()
-		db = MustOpenContext(cesium.Open(ctx, "db", cesium.WithFS(fs)))
+		db = &testDB{DB: MustOpenContext(
+			cesium.Open(
+				ctx,
+				"db",
+				cesium.WithFS(fs),
+				cesium.WithLogFileSize(logFileSize),
+			),
+		)}
 		StartRun(db.Run)
 		Expect(db.CreateChannel(
 			ctx,
-			cesium.Channel{
+			cesiumtestutil.Channel{
 				Key:      uint32(idxA),
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			},
-			cesium.Channel{
+			cesiumtestutil.Channel{
 				Key:      uint32(dataA),
 				Index:    uint32(idxA),
 				DataType: telem.Int64T,
 			},
-			cesium.Channel{
+			cesiumtestutil.Channel{
 				Key:      uint32(idxB),
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			},
-			cesium.Channel{
+			cesiumtestutil.Channel{
 				Key:      uint32(dataB),
 				Index:    uint32(idxB),
 				DataType: telem.Int64T,
@@ -71,11 +79,12 @@ var _ = Describe("Session", func() {
 		)).To(Succeed())
 		clock = timetestutil.NewClock(time.Unix(0, 0))
 		svc = MustSucceed(writer.NewService(writer.ServiceConfig{
-			TS:           db,
+			TS:           db.DB,
 			Writes:       confluence.NewStream[relay.Response](100),
 			RelayStopped: make(chan struct{}),
 			Clock:        clock,
 		}))
+		svc.SetChannelResolver(db)
 	})
 	// visible returns the number of samples of key that reads see.
 	visible := func(ctx SpecContext, key channel.Key) int64 {
@@ -94,6 +103,7 @@ var _ = Describe("Session", func() {
 			"db",
 			cesium.WithFS(image),
 			cesium.WithIdentity(db.Identity().DB),
+			cesium.WithLogFileSize(logFileSize),
 		))
 		defer func() { Expect(probe.Close(ctx)).To(Succeed()) }()
 		stop := StartRun(probe.Run)
@@ -215,7 +225,7 @@ var _ = Describe("Session", func() {
 		)
 
 		It(
-			"Should commit the earlier index groups when an auto commit meets a "+
+			"Should commit no index group of a frame when an auto commit meets a "+
 				"failure in a later group",
 			func(ctx SpecContext) {
 				all := channel.Keys{idxA, dataA, idxB, dataB}
@@ -232,7 +242,7 @@ var _ = Describe("Session", func() {
 					telem.NewSeriesSecondsTSV(10),
 					telem.NewSeriesV[int64](3, 4),
 				}))).Error().To(MatchError(validate.ErrValidation))
-				Expect(visible(ctx, dataA)).To(Equal(int64(2)))
+				Expect(visible(ctx, dataA)).To(BeZero())
 				Expect(visible(ctx, dataB)).To(BeZero())
 				Expect(w.Close()).To(MatchError(validate.ErrValidation))
 			},
@@ -243,33 +253,34 @@ var _ = Describe("Session", func() {
 		var tsFS *xfs.MemFS
 		BeforeEach(func(ctx SpecContext) {
 			tsFS = xfs.NewMem()
-			db = MustOpenContext(cesium.Open(
+			db = &testDB{DB: MustOpenContext(cesium.Open(
 				ctx,
 				"db",
 				cesium.WithFS(tsFS),
 				cesium.WithPointerLog(),
-			))
+			))}
 			StartRun(db.Run)
 			Expect(db.CreateChannel(
 				ctx,
-				cesium.Channel{
+				cesiumtestutil.Channel{
 					Key:      uint32(idxA),
 					IsIndex:  true,
 					DataType: telem.TimestampT,
 				},
-				cesium.Channel{
+				cesiumtestutil.Channel{
 					Key:      uint32(dataA),
 					Index:    uint32(idxA),
 					DataType: telem.Int64T,
 				},
 			)).To(Succeed())
 			svc = MustSucceed(writer.NewService(writer.ServiceConfig{
-				TS:                db,
+				TS:                db.DB,
 				Writes:            confluence.NewStream[relay.Response](100),
 				RelayStopped:      make(chan struct{}),
 				Clock:             clock,
 				PointerLogEnabled: new(true),
 			}))
+			svc.SetChannelResolver(db)
 		})
 		// stored returns the number of samples of dataA that Cesium reads after a crash
 		// at this step.

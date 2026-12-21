@@ -1620,11 +1620,29 @@ var _ = Describe("Task", func() {
 		It(
 			"Should name the channel of a storage error that fails a start",
 			func(ctx SpecContext) {
-				_, out := createIndexed(ctx, "lost_out")
+				idx, out := createIndexed(ctx, "lost_out")
 				src := createVirtualCh(ctx, "lost_src", telem.Uint8T)
-				Expect(storageTS.Delete([]cesium.ChannelKey{
-					uint32(out.Key()),
-				})).To(Succeed())
+				ix, key := uint32(idx.Key()), uint32(out.Key())
+				w := MustSucceed(storageTS.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{ix, key},
+					Types: map[cesium.ChannelKey]telem.DataType{
+						ix:  telem.TimestampT,
+						key: telem.Uint8T,
+					},
+					Clock: ix,
+					Start: telem.SecondTS,
+				}))
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(
+					[]cesium.ChannelKey{ix, key},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(1),
+						telem.NewSeriesV[uint8](1),
+					},
+				), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				// The open writer claims out, so the delete of out runs through the
+				// start.
+				Expect(storageTS.Delete([]cesium.ChannelKey{key})).To(Succeed())
 				svcTask := task.Task{
 					Key:    uuid.New(),
 					Name:   "test-start-storage-fail",
@@ -1649,6 +1667,7 @@ var _ = Describe("Task", func() {
 					out.Name,
 					cesium.ErrChannelNotFound,
 				)))
+				Expect(w.Close(ctx)).To(Succeed())
 			},
 		)
 

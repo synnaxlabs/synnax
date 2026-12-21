@@ -187,7 +187,9 @@ type Service struct {
 	healing atomic.Bool
 	// overLimit is true while the status of ReportLimit is raised.
 	overLimit atomic.Bool
-	mu        struct {
+	// recordedMu orders the calls of syncRecordedClocks.
+	recordedMu sync.Mutex
+	mu         struct {
 		sync.RWMutex
 		// externalNonVirtualSet holds the keys of the non-virtual channels that are not
 		// built-in, which count toward the channel limit. It never holds fewer keys
@@ -256,6 +258,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if err = s.checkStorage(ctx, keys); !ok(err, nil) {
 		return nil, err
 	}
+	cfg.TS.SetRecordedClocks(recordedClocks(channels))
 	s.drops = newDrops(s.deleteStorage)
 	ok(nil, s.drops)
 	if s.tombstones, err = openTombstones(

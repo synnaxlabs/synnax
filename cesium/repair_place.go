@@ -294,7 +294,10 @@ func (rp *repairer) orphans(segs map[uint64]held) ([]orphan, error) {
 // last block at the length of the first later record, among every type code and these
 // clocks: the key of each orphan of keys, the clocks of the segments of its key, the
 // clock of each segment of the first later Commit that names o, and the index in the
-// channel file of its key. It returns why it places nothing, or an empty reason.
+// channel file of a converted key. When it places nothing, it searches again among
+// the other clocks of segs, since a key that a writer wrote without its index and that
+// lost every segment names its clock nowhere else. It returns why it places nothing,
+// or an empty reason.
 func (rp *repairer) search(
 	o orphan,
 	keys set.Set[ChannelKey],
@@ -323,6 +326,32 @@ func (rp *repairer) search(
 	if ok && ch.Index != 0 {
 		clocks.Add(ch.Index)
 	}
+	p, reason, err := rp.searchClocks(o, clocks)
+	if err != nil || reason == "" {
+		return p, reason, err
+	}
+	others := set.New[uint32]()
+	for _, h := range segs {
+		if !clocks.Contains(h.seg.Clock) {
+			others.Add(h.seg.Clock)
+		}
+	}
+	if len(others) == 0 {
+		return p, reason, nil
+	}
+	wide, wideReason, err := rp.searchClocks(o, others)
+	if err != nil || wideReason == "" {
+		return wide, wideReason, err
+	}
+	return p, reason, nil
+}
+
+// searchClocks searches the type and clock of o among every type code and clocks, as
+// search does.
+func (rp *repairer) searchClocks(
+	o orphan,
+	clocks set.Set[uint32],
+) (placement, string, error) {
 	var candidates []segment.Config
 	for code := range telem.DataTypeCode(math.MaxUint8) {
 		dt := code.DataType()

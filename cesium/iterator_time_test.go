@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -33,6 +34,15 @@ const (
 	timedOther cesium.ChannelKey = 3
 )
 
+// timedTypes returns the data types of timedIdx and the two data channels it times.
+func timedTypes() map[cesium.ChannelKey]telem.DataType {
+	return testutil.Types(
+		testutil.Channel{Key: timedIdx, IsIndex: true, DataType: telem.TimestampT},
+		testutil.Channel{Key: timedData, Index: timedIdx, DataType: telem.Int64T},
+		testutil.Channel{Key: timedOther, Index: timedIdx, DataType: telem.Float64T},
+	)
+}
+
 // createTimed creates timedIdx and the two data channels it times in db, and writes
 // count samples to each, one second apart, from each start in seconds.
 func createTimed(
@@ -42,12 +52,7 @@ func createTimed(
 	starts ...telem.TimeStamp,
 ) {
 	GinkgoHelper()
-	Expect(db.CreateChannel(
-		ctx,
-		cesium.Channel{Key: timedIdx, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: timedData, Index: timedIdx, DataType: telem.Int64T},
-		cesium.Channel{Key: timedOther, Index: timedIdx, DataType: telem.Float64T},
-	)).To(Succeed())
+	types := timedTypes()
 	keys := []cesium.ChannelKey{timedIdx, timedData, timedOther}
 	for _, start := range starts {
 		stamps := make([]telem.TimeStamp, count)
@@ -58,6 +63,7 @@ func createTimed(
 			ints[i], floats[i] = int64(i), float64(i)/2
 		}
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Channels: keys,
 			Clock:    timedIdx,
 			Start:    stamps[0],
@@ -202,6 +208,7 @@ var _ = Describe("Timed read", func() {
 				Expect(db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{timedIdx, timedData, timedOther},
+					nil,
 					(10 * telem.SecondTS).Range(13*telem.SecondTS),
 				)).To(Succeed())
 				timed := readSpan(ctx, db, cesium.IteratorConfig{
@@ -274,19 +281,6 @@ var _ = Describe("Timed read", func() {
 						timedOther,
 					),
 				),
-				Entry("of an index", cesium.IteratorConfig{
-					Channels: []cesium.ChannelKey{timedIdx},
-					Timed:    []cesium.ChannelKey{timedIdx},
-				}, fmt.Sprintf("channel <%d>: timed channel is an index", timedIdx)),
-				Entry("of a channel whose index the read reads", cesium.IteratorConfig{
-					Channels: []cesium.ChannelKey{timedIdx, timedData},
-					Timed:    []cesium.ChannelKey{timedData},
-				}, fmt.Sprintf(
-					"channel <%d>: index <%d> of the timed channel is a channel of "+
-						"the read",
-					timedData,
-					timedIdx,
-				)),
 			)
 		})
 	}
@@ -309,6 +303,7 @@ var _ = Describe("Timed read", func() {
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{timedIdx, timedData, timedOther},
+			nil,
 			telem.TimeRangeMax,
 		)).To(Succeed())
 		close(fs.g.release)
@@ -346,6 +341,7 @@ var _ = Describe("Timed read", func() {
 			})
 		}
 		w := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    timedTypes(),
 			Channels: keys,
 			Clock:    timedIdx,
 			Start:    10 * telem.SecondTS,
@@ -403,6 +399,7 @@ var _ = Describe("Timed read", func() {
 			})
 		}
 		w := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    timedTypes(),
 			Channels: keys,
 			Clock:    timedIdx,
 			Start:    10 * telem.SecondTS,
@@ -448,6 +445,7 @@ var _ = Describe("Timed read", func() {
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{timedIdx, timedData, timedOther},
+			nil,
 			(10 * telem.SecondTS).Range(11*telem.SecondTS),
 		)).To(Succeed())
 		close(fs.g.release)
@@ -492,6 +490,7 @@ var _ = Describe("Timed read", func() {
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{timedIdx, timedData, timedOther},
+			nil,
 			telem.TimeRangeMax,
 		)).To(Succeed())
 		// The rewritten domain covers the old one, so only its count of stamps differs.
@@ -500,6 +499,7 @@ var _ = Describe("Timed read", func() {
 			stamps[i] = (10 * telem.SecondTS).Add(telem.TimeSpan(i) * step)
 		}
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    timedTypes(),
 			Channels: []cesium.ChannelKey{timedIdx},
 			Clock:    timedIdx,
 			Start:    stamps[0],
@@ -542,6 +542,7 @@ func cutTimed(
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{key},
+			nil,
 			(tr[0] * telem.SecondTS).Range(tr[1]*telem.SecondTS),
 		)).To(Succeed())
 	}
@@ -785,6 +786,7 @@ var _ = Describe("Timed read of a group that two channels hold in part", func() 
 					Expect(db.DeleteTimeRange(
 						ctx,
 						[]cesium.ChannelKey{timedIdx, timedData, timedOther},
+						nil,
 						(15 * telem.SecondTS).Range(17*telem.SecondTS),
 					)).To(Succeed())
 					reduction := limitTo(3, telem.AggregationAverage)
@@ -818,6 +820,7 @@ func openSealed(ctx SpecContext, size telem.Size) *cesium.DB {
 	createTimed(ctx, db, 0)
 	all := []cesium.ChannelKey{timedIdx, timedData, timedOther}
 	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+		Types:    timedTypes(),
 		Channels: all,
 		Clock:    timedIdx,
 		Start:    10 * telem.SecondTS,

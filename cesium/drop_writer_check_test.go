@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
@@ -25,13 +26,18 @@ import (
 var _ = Describe("Check: a Delete of a channel that an open writer uses", func() {
 	const index, data, free cesium.ChannelKey = 1, 2, 5
 	dir := func(key cesium.ChannelKey) string { return strconv.Itoa(int(key)) }
+	types := testutil.Types(
+		testutil.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
+		testutil.Channel{Key: data, Index: index, DataType: telem.Int64T},
+	)
 	create := func(ctx context.Context, db *cesium.DB) {
 		GinkgoHelper()
-		Expect(db.CreateChannel(
+		Expect(write(
 			ctx,
-			cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: index, DataType: telem.Int64T},
-			cesium.Channel{Key: free, IsIndex: true, DataType: telem.TimestampT},
+			db,
+			telem.SecondTS,
+			telem.UnaryFrame(free, telem.NewSeriesSecondsTSV(1)),
+			testutil.Channel{Key: free, IsIndex: true, DataType: telem.TimestampT},
 		)).To(Succeed())
 	}
 	// passed returns once a removal has run after each Delete before it: the files of
@@ -64,6 +70,7 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 			Channels: keys,
 			Clock:    index,
 			Start:    10 * telem.SecondTS,
+			Types:    types,
 		}))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(10, 11),
@@ -103,6 +110,7 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 			Channels: keys,
 			Clock:    index,
 			Start:    10 * telem.SecondTS,
+			Types:    types,
 		}))
 		Expect(db.Delete(keys)).To(Succeed())
 		passed(db, fs)
@@ -132,6 +140,7 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 			Channels: keys,
 			Clock:    index,
 			Start:    10 * telem.SecondTS,
+			Types:    types,
 		}))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(10, 11),
@@ -145,6 +154,7 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 			Channels: []cesium.ChannelKey{data},
 			Clock:    index,
 			Start:    20 * telem.SecondTS,
+			Types:    types,
 		})).Error().To(MatchError(cesium.ErrChannelNotFound))
 		Expect(db.Read(ctx, telem.TimeRangeMax, data)).Error().
 			To(MatchError(cesium.ErrChannelNotFound))
@@ -171,6 +181,7 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 				Channels: keys,
 				Clock:    index,
 				Start:    10 * telem.SecondTS,
+				Types:    types,
 			}))
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 				telem.NewSeriesSecondsTSV(10, 11),
@@ -185,8 +196,10 @@ var _ = Describe("Check: a Delete of a channel that an open writer uses", func()
 			image := MustSucceed(disk.Crash(crash))
 			Expect(w.Close(ctx)).To(Succeed())
 			re := mustOpenDBOnFS(ctx, image, opts...)
-			Expect(re.RetrieveChannel(ctx, data)).Error().
-				To(MatchError(cesium.ErrChannelNotFound))
+			Expect(re.Keys()).ToNot(ContainElement(SatisfyAll(
+				HaveField("Key", data),
+				HaveField("Deleted", false),
+			)))
 			Eventually(image.Exists).WithArguments(dir(data)).Should(BeFalse())
 			Eventually(func() []cesium.ChannelKey { return stored(re) }).
 				Should(Equal([]cesium.ChannelKey{index}))

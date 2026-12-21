@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -143,10 +144,12 @@ var _ = Describe("Empty iterator bounds", func() {
 				opts := append(layout.opts, cesium.WithFileSizeCap(16))
 				db := mustOpenDBOnFS(ctx, fs.NewMem(), opts...)
 				index, data := GenerateChannelKey(), GenerateChannelKey()
-				createWithIndex(ctx, db, index, data, telem.Float64T)
 				keys := []cesium.ChannelKey{index, data}
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: keys, Clock: index, Start: s,
+					Channels: keys,
+					Clock:    index,
+					Start:    s,
+					Types:    testutil.Types(withIndex(index, data, telem.Float64T)...),
 				}))
 				for _, first := range []telem.TimeStamp{1, 5} {
 					if first == 5 && !linked {

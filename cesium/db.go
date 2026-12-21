@@ -111,7 +111,8 @@ var (
 	ErrLogSyncFailed = log.ErrSyncFailed
 	// ErrSamplesTakenBack marks each error of the error handler for committed samples
 	// that a failed Sync took out of view, which readers may have seen. The error names
-	// the channel and the time range, and wraps the error of the Sync.
+	// the channel and the time range, and wraps the error of the Sync. It also marks
+	// the error of that Sync where the call that ran it returns the error.
 	ErrSamplesTakenBack = errors.New("took back committed samples that a sync lost")
 	// ErrIdentity is the refusal of an Open on the pointer log of a root whose newest
 	// head names a database other than the one that WithIdentity states, or names one
@@ -119,12 +120,14 @@ var (
 	// record of the identity causes it, and so does an undo that left the files of the
 	// pointer log in place.
 	ErrIdentity = errors.New("the root holds the files of another database")
-	// ErrSamplesDropped marks an error of the error handler: a writer of a channel
-	// dropped samples that a commit asked to store, because the index of the channel
-	// has no stamps for them: at a close of the writer, at a handoff of the channel, or
-	// when the writer takes the index. Each drop reports once, with one error for each
-	// channel that names the channel and the count of samples. The calls of the writer
-	// do not fail.
+	// ErrSamplesDropped marks the samples of a channel that a writer on the pointer log
+	// layout did not store, because the index of the channel has no stamps for them.
+	// Close returns it for the samples that a commit asked to store and that the
+	// writer dropped: at the close, at a handoff of the channel, or when the writer
+	// takes the index. Write returns it when it refuses samples that would pass the
+	// bytes that a writer keeps before the index has a stamp at its start. Each error
+	// names the channel, the count of samples, and the index channel as a ChannelError,
+	// and says what the caller must do first.
 	ErrSamplesDropped = errors.Wrap(
 		index.ErrDiscontinuous,
 		"dropped samples that the index has no stamps for",
@@ -148,9 +151,6 @@ type DB struct {
 	// releasing counts the removals that are releasing their retain on an index, so
 	// that the free of that index starts its removal also after Close starts.
 	releasing atomic.Int32
-	// creates tracks the CreateChannel calls that started before Close, which Close
-	// waits for, since they write files with no lock held.
-	creates sync.WaitGroup
 	*options
 	// intents makes each delete durable until the files of its channels are gone. It is
 	// nil on the pointer log layout, whose log keeps the intents.
@@ -183,8 +183,6 @@ type DB struct {
 	}
 	mu struct {
 		dbs channelDBs
-		// channels is the channel list of the pointer log layout.
-		channels map[ChannelKey]logChannel
 		// torn holds the keys of the pointer log layout whose directory holds no
 		// segment that the state names and no channel file that passes its check: a
 		// directory that Open finds with a file other than a segment or check file,
@@ -215,14 +213,12 @@ type DB struct {
 		// channel. A Core older than this Cesium wrote them, and an undo to it reads
 		// them, so Open leaves them in place.
 		virtualDirs set.Set[ChannelKey]
+		// recorded holds the clocks that SetRecordedClocks named last, or nil before
+		// its first call.
+		recorded set.Set[ChannelKey]
 		// skippedDirs holds the keys of the channel directories that Open skipped.
 		// Their files stay until a Delete of their key.
 		skippedDirs set.Set[ChannelKey]
-		// indexDeletes holds a record for each DeleteTimeRange running on an index.
-		indexDeletes []*indexDelete
-		// creating holds the keys of the channels that a CreateChannel writes with no
-		// lock held, so no other call creates them meanwhile.
-		creating set.Set[ChannelKey]
 		sync.RWMutex
 	}
 }
@@ -306,8 +302,10 @@ func (db *DB) Metrics() Metrics {
 	defer db.mu.RUnlock()
 	var size telem.Size
 	if db.engine != nil {
-		for key := range db.mu.channels {
-			size += storedSize(db.engine.state.Channel(key))
+		for key := range db.engine.state.Keys() {
+			if !db.mu.deleting.Contains(key) {
+				size += storedSize(db.engine.state.Channel(key))
+			}
 		}
 		return Metrics{DiskSize: size}
 	}
@@ -385,7 +383,6 @@ func (db *DB) Close(ctx context.Context) error {
 	db.mu.Lock()
 	db.closed.Store(true)
 	db.mu.Unlock()
-	db.creates.Wait()
 	if db.engine != nil {
 		if !first {
 			return nil

@@ -20,6 +20,7 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -85,11 +86,16 @@ var _ = Describe(
 			fake *timetestutil.Clock
 			// extra are the options of the DB past those of every spec.
 			extra []cesium.Option
+			// chs are the channels of the writers of the specs.
+			chs []testutil.Channel
 		)
 		BeforeEach(func() {
 			fake, extra = nil, nil
 			DeferCleanup(
-				func() { db, logs, iter, memFS, fake, extra = nil, nil, nil, nil, nil, nil },
+				func() {
+					db, logs, iter, memFS = nil, nil, nil, nil
+					fake, extra, chs = nil, nil, nil
+				},
 			)
 		})
 		JustBeforeEach(func(ctx SpecContext) {
@@ -108,20 +114,17 @@ var _ = Describe(
 			}
 			idx, data = GenerateChannelKey(), GenerateChannelKey()
 			oIdx, other = GenerateChannelKey(), GenerateChannelKey()
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-				cesium.Channel{Key: oIdx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: other, Index: oIdx, DataType: telem.Int64T},
-			)).To(Succeed())
+			chs = append(
+				withIndex(idx, data, telem.Int64T),
+				withIndex(oIdx, other, telem.Int64T)...,
+			)
 			Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
 				[]cesium.ChannelKey{idx, data},
 				[]telem.Series{
 					stamps(10*telem.SecondTS, 20),
 					telem.NewSeries(counting(0, 20)),
 				},
-			))).To(Succeed())
+			), chs...)).To(Succeed())
 			iter = MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 				Channels:      []cesium.ChannelKey{data},
 				Bounds:        telem.TimeStamp(0).Range(1000 * telem.SecondTS),
@@ -155,6 +158,7 @@ var _ = Describe(
 		It("Should keep the place of a read across calls while a writer commits to "+
 			"another channel", func(ctx SpecContext) {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    testutil.Types(chs...),
 				Channels: []cesium.ChannelKey{oIdx, other},
 				Clock:    oIdx,
 				Start:    10 * telem.SecondTS,
@@ -204,13 +208,14 @@ var _ = Describe(
 						stamps(100*telem.SecondTS, 1),
 						telem.NewSeriesV[int64](99),
 					},
-				))).To(Succeed())
+				), chs...)).To(Succeed())
 			}, counting(15, 5)),
 			Entry("a delete of a time range", func(ctx context.Context) {
 				GinkgoHelper()
 				Expect(db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{data},
+					nil,
 					(27 * telem.SecondTS).Range(30*telem.SecondTS),
 				)).To(Succeed())
 			}, counting(15, 2)),
@@ -234,7 +239,7 @@ var _ = Describe(
 				Expect(write(ctx, db, start, telem.MultiFrame(
 					[]cesium.ChannelKey{idx, data},
 					[]telem.Series{stamps(start, 1), telem.NewSeriesV[int64](-1)},
-				))).To(Succeed())
+				), chs...)).To(Succeed())
 			}
 			It("Should seek a read again at the call after a checkpoint of its channel",
 				func(ctx SpecContext) {
@@ -257,15 +262,7 @@ var _ = Describe(
 					// blocks of samples and the delete frees more than one.
 					const n = 3 << 13
 					bigIdx, big := GenerateChannelKey(), GenerateChannelKey()
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      bigIdx,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{Key: big, Index: bigIdx, DataType: telem.Int64T},
-					)).To(Succeed())
+					bigChs := withIndex(bigIdx, big, telem.Int64T)
 					keys := []cesium.ChannelKey{bigIdx, big}
 					Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
 						keys,
@@ -273,12 +270,12 @@ var _ = Describe(
 							stamps(10*telem.SecondTS, n),
 							telem.NewSeries(counting(0, n)),
 						},
-					))).To(Succeed())
+					), bigChs...)).To(Succeed())
 					far := 1 << 22 * telem.SecondTS
 					Expect(write(ctx, db, far, telem.MultiFrame(
 						keys,
 						[]telem.Series{stamps(far, 1), telem.NewSeriesV[int64](-1)},
-					))).To(Succeed())
+					), bigChs...)).To(Succeed())
 					segments := func() []string {
 						GinkgoHelper()
 						var out []string
@@ -309,6 +306,7 @@ var _ = Describe(
 					Expect(db.DeleteTimeRange(
 						ctx,
 						[]cesium.ChannelKey{big},
+						nil,
 						(30 * telem.SecondTS).Range(9030*telem.SecondTS),
 					)).To(Succeed())
 					read(counting(5, 5)...)

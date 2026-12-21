@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 )
@@ -38,7 +39,7 @@ const dropStatusPrefix = "channel_drop_failed/"
 // so it never runs in a commit hook.
 func (s *Service) deleteStorage(ctx context.Context, d PendingDrop) {
 	statusKey := dropStatusPrefix + d.Key.String()
-	if err := s.cfg.TS.Delete(Keys(d.Keys).Uint32()); err != nil {
+	if err := deleteKeys(ctx, s.db, s.cfg.TS, d.Keys); err != nil {
 		s.cfg.L.Error(
 			"failed to delete the storage of deleted channels",
 			zap.Error(err),
@@ -72,20 +73,80 @@ func (s *Service) deleteStorage(ctx context.Context, d PendingDrop) {
 	}
 }
 
-// dropRolledBack deletes the storage channels of a create whose commit failed. Their
-// keys are fresh, so no other channel holds them, and a key with no storage channel is
-// skipped. A failed delete logs its error, and the next start reports the channels as
-// kept data.
-func (s *Service) dropRolledBack(stored []cesium.Channel) {
-	keys := lo.Map(stored, func(c cesium.Channel, _ int) cesium.ChannelKey {
-		return c.Key
-	})
-	if err := s.cfg.TS.Delete(keys); err != nil {
-		s.cfg.L.Error(
-			"failed to delete the storage of channels whose create rolled back",
-			zap.Error(err),
-		)
+// deleteKeys deletes keys from ts in one call, with each clock that they leave with no
+// user and that has no channel record. A clock with a record stays, also when ts holds
+// no channel for it. It deletes nothing when the lookup of the clocks or of their
+// records fails.
+func deleteKeys(ctx context.Context, db *gorp.DB, ts *cesium.DB, keys Keys) error {
+	clocks, err := ts.Clocks(ctx, keys.Uint32(), telem.TimeRange{})
+	if err != nil {
+		return err
 	}
+	if clocks, err = unrecorded(ctx, db, clocks); err != nil {
+		return err
+	}
+	return ts.Delete(slices.Concat(keys.Uint32(), clocks))
+}
+
+// unrecorded returns the keys of keys that have no channel record in db.
+func unrecorded(
+	ctx context.Context,
+	db *gorp.DB,
+	keys []cesium.ChannelKey,
+) ([]cesium.ChannelKey, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	var records []Channel
+	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Channel]().
+		Where(gorp.MatchKeys[Key, *Channel](KeysFromUint32(keys)...)).
+		SkipMissingKeys(), &records).
+		Exec(ctx, db); err != nil {
+		return nil, err
+	}
+	recorded := set.New(KeysFromChannels(records)...)
+	return lo.Reject(keys, func(k cesium.ChannelKey, _ int) bool {
+		return recorded.Contains(Key(k))
+	}), nil
+}
+
+// syncRecordedClocks gives storage the key of each index channel in the table, so no
+// writer takes one as the clock of a group with no index. recordedMu orders the calls,
+// so the last read of the table wins. A failed read logs its error and leaves the set
+// as
+// it was.
+func (s *Service) syncRecordedClocks(ctx context.Context) {
+	s.recordedMu.Lock()
+	defer s.recordedMu.Unlock()
+	if err := setRecordedClocks(ctx, s.db, s.cfg.TS); err != nil {
+		s.cfg.L.Error("failed to read the index channels for storage", zap.Error(err))
+	}
+}
+
+// setRecordedClocks gives ts the storage key of each index channel in the table of db.
+// A failed read leaves the set of ts as it was.
+func setRecordedClocks(ctx context.Context, db *gorp.DB, ts *cesium.DB) error {
+	var indexes []Channel
+	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Channel]().
+		Where(gorp.Match(func(_ gorp.Context, c *Channel) (bool, error) {
+			return c.IsIndex, nil
+		})), &indexes).
+		Exec(ctx, db); err != nil {
+		return err
+	}
+	ts.SetRecordedClocks(recordedClocks(indexes))
+	return nil
+}
+
+// recordedClocks returns the storage key of each index channel of channels.
+func recordedClocks(channels []Channel) []cesium.ChannelKey {
+	keys := make([]cesium.ChannelKey, 0, len(channels))
+	for _, c := range channels {
+		if c.IsIndex && !c.Virtual && !c.Key().Free() {
+			keys = append(keys, cesium.ChannelKey(c.Key()))
+		}
+	}
+	return keys
 }
 
 // checkStorage drops the storage of each pending drop left, then raises the key

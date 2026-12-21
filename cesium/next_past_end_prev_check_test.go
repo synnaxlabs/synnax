@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -39,7 +40,18 @@ var _ = Describe("Check: a Prev after a Next that reads to the end of the last d
 					GinkgoHelper()
 					db := mustOpenDBOnFS(ctx, openFS(), opts...)
 					index, data := GenerateChannelKey(), GenerateChannelKey()
-					createWithIndex(ctx, db, index, data, telem.Float64T)
+					types := testutil.Types(
+						testutil.Channel{
+							Key:      index,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						testutil.Channel{
+							Key:      data,
+							Index:    index,
+							DataType: telem.Float64T,
+						},
+					)
 					for _, start := range []telem.TimeStamp{10, 20} {
 						values := []float64{1, 2, 3}
 						if start == 20 {
@@ -53,6 +65,7 @@ var _ = Describe("Check: a Prev after a Next that reads to the end of the last d
 							Channels: []cesium.ChannelKey{index, data},
 							Clock:    index,
 							Start:    start * telem.SecondTS,
+							Types:    types,
 						}))
 						MustSucceed2(w.Write(ctx, telem.MultiFrame(
 							[]cesium.ChannelKey{index, data},

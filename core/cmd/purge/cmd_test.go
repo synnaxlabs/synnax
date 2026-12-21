@@ -11,6 +11,7 @@ package purge_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"io/fs"
@@ -98,6 +99,49 @@ func writeOld(
 	Expect(oldlayout.Write(fs, written...)).To(Succeed())
 }
 
+// endedClock is the clock of channel 13 in the data directory that createClocked makes.
+const endedClock cesium.ChannelKey = 50
+
+// createClocked makes a data directory in a new temporary directory, on the pointer
+// log, that holds channel 13 with data stamped by endedClock, and no channel records,
+// and returns it. A purge of 13 ends endedClock.
+func createClocked(ctx SpecContext) string {
+	GinkgoHelper()
+	dir := MustSucceed(os.MkdirTemp("", "synnax-purge"))
+	DeferCleanup(func() { Expect(os.RemoveAll(dir)).To(Succeed()) })
+	l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
+		Dirname: dir,
+		Version: "0.0.0",
+		ClockKeys: func(context.Context, int) ([]cesium.ChannelKey, error) {
+			return []cesium.ChannelKey{endedClock}, nil
+		},
+	}))
+	stop := StartRun(l.Run)
+	// No channel records, so no key is a recorded index.
+	l.TS.SetRecordedClocks(nil)
+	w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
+		Groups: []cesium.Group{{Keys: []cesium.ChannelKey{13}}},
+		Types: map[cesium.ChannelKey]telem.DataType{
+			endedClock: telem.TimestampT,
+			13:         telem.Float64T,
+		},
+		Start: telem.SecondTS,
+	}))
+	Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{endedClock}))
+	MustSucceed2(w.Write(ctx, telem.MultiFrame(
+		[]cesium.ChannelKey{endedClock, 13},
+		[]telem.Series{
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesV(1.0, 2.0, 3.0),
+		},
+	), nil))
+	MustSucceed2(w.Commit(ctx, nil))
+	Expect(w.Close(ctx)).To(Succeed())
+	stop()
+	Expect(l.Close(ctx)).To(Succeed())
+	return dir
+}
+
 // holdInDrop writes a pending drop of key to the data directory dir, as a channel
 // delete whose storage delete has not finished leaves it.
 func holdInDrop(ctx SpecContext, dir string, key channel.Key) {
@@ -182,14 +226,10 @@ var _ = Describe("Purge", func() {
 			ctx,
 			storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
 		))
-		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
-			Key:      12,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
 		stop := StartRun(l.Run)
 		w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{12},
+			Types:    map[cesium.ChannelKey]telem.DataType{12: telem.TimestampT},
 			Clock:    12,
 			Start:    telem.SecondTS,
 		}))
@@ -211,6 +251,17 @@ var _ = Describe("Purge", func() {
 		Expect(filepath.Join(dir, "cesium", "12")).ToNot(BeAnExistingFile())
 		Expect(MustSucceed(runPurge(dir))).
 			To(Equal("No channel holds data without a channel record.\n"))
+	})
+
+	It("Should remove the files of the clock that a purge ends with its last key "+
+		"before it returns", func(ctx SpecContext) {
+		dir := createClocked(ctx)
+		clockDir := filepath.Join(dir, "cesium", "50")
+		Expect(clockDir).To(BeADirectory())
+		Expect(MustSucceed(runPurge(dir, "13"))).
+			To(Equal("Removed the data of channel 13.\n"))
+		Expect(filepath.Join(dir, "cesium", "13")).ToNot(BeAnExistingFile())
+		Expect(clockDir).ToNot(BeAnExistingFile())
 	})
 
 	It("Should leave a key with no data as it is, and name it", func() {
@@ -348,13 +399,17 @@ var _ = Describe("Purge", func() {
 			Satisfy(
 				func(err error) bool { return errors.Is(err, cesium.ErrRemoveFailed) },
 			),
-			MatchError(ContainSubstring("the data of channel 13 is still on disk")),
+			MatchError(
+				ContainSubstring("the data of channels 12 and 13 is still on disk"),
+			),
 		))
 		out := MustSucceed(run("15"))
 		Expect(out).To(HavePrefix("Removed the data of channel 15.\n"))
 		Expect(out).To(ContainSubstring("Storage reported:"))
 		Expect(out).To(ContainSubstring("channel <13>"))
 		Expect(filepath.Join(dir, "cesium", "15")).ToNot(BeAnExistingFile())
+		// The purge of 15 ends 14, a clock with no record that 15 leaves with no user.
+		Expect(filepath.Join(dir, "cesium", "14")).ToNot(BeAnExistingFile())
 	})
 
 	It("Should remove a channel whose index ends in a torn pointer", func() {

@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -24,7 +25,10 @@ var _ = Describe("Check: a write of channels that another writer holds", func() 
 		"its first call", func(ctx SpecContext) {
 		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
 		clock, data := GenerateChannelKey(), GenerateChannelKey()
-		createWithIndex(ctx, db, clock, data, telem.Int64T)
+		types := testutil.Types(
+			testutil.Channel{Key: clock, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: data, Index: clock, DataType: telem.Int64T},
+		)
 		keys := []cesium.ChannelKey{clock, data}
 		frame := func(seconds ...telem.TimeStamp) cesium.Frame {
 			values := make([]int64, len(seconds))
@@ -40,6 +44,7 @@ var _ = Describe("Check: a write of channels that another writer holds", func() 
 			Channels: keys,
 			Clock:    clock,
 			Start:    10 * telem.SecondTS,
+			Types:    types,
 		}))
 		MustSucceed2(holder.Write(ctx, frame(10, 11), nil))
 		MustSucceed2(holder.Commit(ctx, nil))
@@ -48,6 +53,7 @@ var _ = Describe("Check: a write of channels that another writer holds", func() 
 			Clock:      clock,
 			Start:      20 * telem.SecondTS,
 			Inheriting: true,
+			Types:      types,
 		}))
 		// Control of each channel comes back to the session after the first call of
 		// skip for it.
@@ -90,11 +96,15 @@ var _ = Describe("Check: a write of channels that another writer holds", func() 
 		func(ctx SpecContext) {
 			db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
 			clock, data := GenerateChannelKey(), GenerateChannelKey()
-			createWithIndex(ctx, db, clock, data, telem.Int64T)
+			types := testutil.Types(
+				testutil.Channel{Key: clock, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: clock, DataType: telem.Int64T},
+			)
 			stamper := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{clock},
 				Clock:    clock,
 				Start:    10 * telem.SecondTS,
+				Types:    types,
 			}))
 			MustSucceed2(stamper.Write(ctx, telem.UnaryFrame(
 				clock,
@@ -108,6 +118,7 @@ var _ = Describe("Check: a write of channels that another writer holds", func() 
 				Channels: []cesium.ChannelKey{data},
 				Clock:    clock,
 				Start:    10 * telem.SecondTS,
+				Types:    types,
 			}))
 			MustSucceed2(holder.Write(ctx, telem.UnaryFrame(
 				data,
@@ -119,6 +130,7 @@ var _ = Describe("Check: a write of channels that another writer holds", func() 
 				Clock:      clock,
 				Start:      20 * telem.SecondTS,
 				Inheriting: true,
+				Types:      types,
 			}))
 			// Control of the data comes back to the session after the first call of
 			// skip for it.

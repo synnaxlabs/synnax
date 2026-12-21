@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -36,11 +37,6 @@ var _ = Describe("Purge", func() {
 	key := func(local distchannel.LocalKey) channel.Key {
 		return distchannel.NewKey(node.Identity.HostKey, local)
 	}
-	// store creates the channel ch in storage alone.
-	store := func(ctx SpecContext, ch cesium.Channel) {
-		GinkgoHelper()
-		Expect(node.Storage.TS.CreateChannel(ctx, ch)).To(Succeed())
-	}
 	keptKeys := func(ctx SpecContext) []channel.Key {
 		GinkgoHelper()
 		kept := MustSucceed(channel.KeptData(ctx, node.DB, node.Storage.TS))
@@ -51,20 +47,22 @@ var _ = Describe("Purge", func() {
 	BeforeEach(func(ctx SpecContext) {
 		node = testutil.NewNode(ctx)
 		index, data = key(900), key(901)
-		store(ctx, cesium.Channel{
-			Key:      uint32(index),
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})
-		store(ctx, cesium.Channel{
-			Key:      uint32(data),
-			Index:    uint32(index),
-			DataType: telem.Float64T,
-		})
 		w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{uint32(index), uint32(data)},
-			Clock:    uint32(index),
-			Start:    telem.SecondTS,
+			Types: cesiumtestutil.Types(
+				cesiumtestutil.Channel{
+					Key:      uint32(index),
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				cesiumtestutil.Channel{
+					Key:      uint32(data),
+					Index:    uint32(index),
+					DataType: telem.Float64T,
+				},
+			),
+			Clock: uint32(index),
+			Start: telem.SecondTS,
 		}))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(
 			[]cesium.ChannelKey{uint32(index), uint32(data)},
@@ -87,16 +85,13 @@ var _ = Describe("Purge", func() {
 		})).To(Succeed())
 		recorded = ch.Key()
 		Expect(svc.Close()).To(Succeed())
+		writeIndex(ctx, node.Storage.TS, recorded)
 	})
 
 	It("Should list the data that no channel record or pending drop names, with "+
 		"its bytes", func(ctx SpecContext) {
 		pending := key(920)
-		store(ctx, cesium.Channel{
-			Key:      uint32(pending),
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})
+		writeIndex(ctx, node.Storage.TS, pending)
 		Expect(gorp.WrapWriter[uuid.UUID, *channel.PendingDrop](node.DB).Set(
 			ctx,
 			&channel.PendingDrop{Key: uuid.New(), Keys: []channel.Key{pending}},
@@ -115,9 +110,8 @@ var _ = Describe("Purge", func() {
 				index,
 			})).To(BeEmpty())
 			Expect(keptKeys(ctx)).To(BeEmpty())
-			Expect(node.Storage.TS.RetrieveChannel(ctx, uint32(index))).Error().
-				To(MatchError(cesium.ErrChannelNotFound))
-			MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(recorded)))
+			Expect(node.Storage.TS.Keys()).ToNot(ContainElement(liveKey(index)))
+			Expect(node.Storage.TS.Keys()).To(ContainElement(liveKey(recorded)))
 		})
 
 	It("Should pass over a directory that storage skipped when it checks indexes",
@@ -139,14 +133,9 @@ var _ = Describe("Purge", func() {
 			))
 			StartRun(ts.Run)
 			Expect(errs).To(Receive(MatchError(cesium.ErrMetaInvalid)))
-			Expect(ts.CreateChannel(ctx, cesium.Channel{
-				Key:      uint32(index),
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			})).To(Succeed())
+			writeIndex(ctx, ts, index)
 			Expect(channel.Purge(ctx, node.DB, ts, []channel.Key{index})).To(BeEmpty())
-			Expect(ts.RetrieveChannel(ctx, uint32(index))).Error().
-				To(MatchError(cesium.ErrChannelNotFound))
+			Expect(ts.Keys()).ToNot(ContainElement(liveKey(index)))
 			Expect(fs.Exists(strconv.Itoa(int(skipped)))).To(BeTrue())
 		})
 
@@ -173,7 +162,7 @@ var _ = Describe("Purge", func() {
 					"has a delete in progress. Start the Core to finish it",
 				)),
 			))
-			MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(data)))
+			Expect(node.Storage.TS.Keys()).To(ContainElement(liveKey(data)))
 		})
 
 	It("Should leave a clock with no channel out of the list, and refuse to purge it",
@@ -207,7 +196,7 @@ var _ = Describe("Purge", func() {
 				MatchError(ContainSubstring(message)),
 			))
 		Expect(keptKeys(ctx)).To(Equal([]channel.Key{index, data}))
-		MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(recorded)))
+		Expect(node.Storage.TS.Keys()).To(ContainElement(liveKey(recorded)))
 	},
 		Entry(
 			"of a channel with a record",

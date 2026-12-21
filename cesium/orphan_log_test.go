@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -39,15 +40,13 @@ var _ = Describe("Orphan pass", func() {
 		disk := xfs.NewMem()
 		db := open(disk)
 		stop := GoRun(ctx, db.Run)
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key:      1,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
 		Expect(stop()).To(Succeed())
 		Expect(db.Close(ctx)).To(Succeed())
-		// A channel file that fails its check leaves key 1, with no segment, torn.
-		damageChannelFile(disk, 1)
+		// The directory of a virtual channel of the old layout leaves key 1, with no
+		// segment, torn.
+		Expect(oldlayout.Write(disk, oldlayout.Key{Channel: oldlayout.Channel{
+			Key: 1, Virtual: true, DataType: telem.StringT,
+		}})).To(Succeed())
 		gate := rootListGateFS{
 			FS:      disk,
 			armed:   &atomic.Bool{},

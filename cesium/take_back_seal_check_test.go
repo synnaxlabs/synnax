@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -81,25 +82,26 @@ func commitSeconds(
 func fillToCommitLimit(ctx context.Context, db *cesium.DB) cesium.ChannelKey {
 	GinkgoHelper()
 	keys := make([]cesium.ChannelKey, 8)
-	channels := make([]cesium.Channel, len(keys))
+	channels := make([]testutil.Channel, len(keys))
 	for i := range keys {
 		keys[i] = GenerateChannelKey()
-		channels[i] = cesium.Channel{
+		channels[i] = testutil.Channel{
 			Key:      keys[i],
 			Index:    keys[0],
 			DataType: telem.Int64T,
 		}
 	}
-	channels[0] = cesium.Channel{
+	channels[0] = testutil.Channel{
 		Key:      keys[0],
 		IsIndex:  true,
 		DataType: telem.TimestampT,
 	}
-	Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
+	types := testutil.Types(channels...)
 	filler := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 		Channels: keys,
 		Clock:    keys[0],
 		Start:    1_000 * telem.SecondTS,
+		Types:    types,
 	}))
 	var err error
 	for s := telem.TimeStamp(1_000); err == nil; s++ {
@@ -134,19 +136,20 @@ var _ = Describe("Check: take-back Seals past the commit limit", func() {
 		// take back of its refused commit seals it. An entry by itself takes at least
 		// one 4 KiB block of the log, and 320 of them pass the 1 MiB reserve.
 		const count = 320
-		clocks := make([]cesium.Channel, count)
+		clocks := make([]testutil.Channel, count)
 		for i := range clocks {
-			clocks[i] = cesium.Channel{
+			clocks[i] = testutil.Channel{
 				Key: GenerateChannelKey(), IsIndex: true, DataType: telem.TimestampT,
 			}
 		}
-		Expect(db.CreateChannel(ctx, clocks...)).To(Succeed())
+		types := testutil.Types(clocks...)
 		writers := make([]*cesium.Writer, count)
 		for i, ch := range clocks {
 			writers[i] = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{ch.Key},
 				Clock:    ch.Key,
 				Start:    telem.SecondTS,
+				Types:    types,
 			}))
 			Expect(commitSeconds(ctx, writers[i], []cesium.ChannelKey{ch.Key}, 1)).
 				To(Succeed())
@@ -157,7 +160,9 @@ var _ = Describe("Check: take-back Seals past the commit limit", func() {
 				To(isLogFull, "writer %d", i)
 			Expect(writers[i].Close(ctx)).To(Or(Succeed(), isLogFull), "writer %d", i)
 		}
-		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, telem.TimeRangeMax)).
+		Expect(
+			db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, nil, telem.TimeRangeMax),
+		).
 			To(Succeed())
 		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Len()).To(BeZero())
 		for _, ch := range clocks[:4] {
@@ -174,11 +179,15 @@ var _ = Describe("Check: take-back Seals past the commit limit", func() {
 			stop := StartRun(db.Run)
 			clock, data := GenerateChannelKey(), GenerateChannelKey()
 			keys := []cesium.ChannelKey{clock, data}
-			createWithIndex(ctx, db, clock, data, telem.Int64T)
+			types := testutil.Types(
+				testutil.Channel{Key: clock, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: clock, DataType: telem.Int64T},
+			)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    clock,
 				Start:    telem.SecondTS,
+				Types:    types,
 			}))
 			Expect(commitSeconds(ctx, w, keys, 1, 2, 3)).To(Succeed())
 			fillToCommitLimit(ctx, db)
@@ -228,6 +237,7 @@ var _ = Describe("Check: take-back Seals past the commit limit", func() {
 				Channels: keys,
 				Clock:    clock,
 				Start:    10 * telem.SecondTS,
+				Types:    types,
 			}))
 			Expect(commitSeconds(ctx, later, keys, 10)).To(Succeed())
 			Expect(later.Close(ctx)).To(Succeed())

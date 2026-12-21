@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -48,13 +49,10 @@ var _ = Describe("Pointer log read shutdown", func() {
 				Expect(runErr).NotTo(HaveOccurred())
 				Expect(db.Close(ctx)).To(Succeed())
 			})
-			Expect(db.CreateChannel(ctx,
-				cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
-			)).To(Succeed())
 			keys := []cesium.ChannelKey{1, 2}
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Clock: 1, Channels: keys, Start: 10 * telem.SecondTS,
+				Types: testutil.Types(withIndex(1, 2, telem.Int64T)...),
 			}))
 			frame := telem.MultiFrame(keys, []telem.Series{
 				telem.NewSeriesSecondsTSV(10, 11, 12, 13),
@@ -378,15 +376,13 @@ func writeShutdownPair(t *testing.T, db *cesium.DB) {
 	t.Helper()
 	g := NewWithT(t)
 	ctx := t.Context()
-	g.Expect(db.CreateChannel(ctx,
-		cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
-	)).To(Succeed())
 	keys := []cesium.ChannelKey{1, 2}
-	w, err := db.OpenWriter(
-		ctx,
-		cesium.WriterConfig{Clock: 1, Channels: keys, Start: 10 * telem.SecondTS},
-	)
+	w, err := db.OpenWriter(ctx, cesium.WriterConfig{
+		Clock:    1,
+		Channels: keys,
+		Start:    10 * telem.SecondTS,
+		Types:    testutil.Types(withIndex(1, 2, telem.Int64T)...),
+	})
 	g.Expect(err).NotTo(HaveOccurred())
 	stamps := telem.NewSeriesSecondsTSV(10, 11, 12, 13)
 	values := telem.NewSeriesV[int64](101, 202, 303, 404)

@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xerrors "github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
@@ -88,12 +90,23 @@ var _ = Describe(
 						}
 					})
 					idx, data = GenerateChannelKey(), GenerateChannelKey()
-					createWithIndex(ctx, db, idx, data, telem.Int64T)
 					keys := []cesium.ChannelKey{idx, data}
 					w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 						Channels: keys,
 						Clock:    idx,
 						Start:    10 * telem.SecondTS,
+						Types: testutil.Types(
+							testutil.Channel{
+								Key:      idx,
+								IsIndex:  true,
+								DataType: telem.TimestampT,
+							},
+							testutil.Channel{
+								Key:      data,
+								Index:    idx,
+								DataType: telem.Int64T,
+							},
+						),
 					}))
 					MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 						telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
@@ -116,19 +129,38 @@ var _ = Describe(
 					"the stop with an error that agrees with what the next open stores",
 					func(ctx SpecContext) {
 						first, other := GenerateChannelKey(), GenerateChannelKey()
-						Expect(db.CreateChannel(
-							ctx,
-							cesium.Channel{
-								Key:      first,
-								Index:    idx,
-								DataType: telem.Int64T,
-							},
-							cesium.Channel{
-								Key:      other,
-								Index:    idx,
-								DataType: telem.Int64T,
-							},
-						)).To(Succeed())
+						keys := []cesium.ChannelKey{idx, first, other}
+						cfg := cesium.WriterConfig{
+							Channels: keys,
+							Clock:    idx,
+							Start:    20 * telem.SecondTS,
+							Types: testutil.Types(
+								testutil.Channel{
+									Key:      idx,
+									IsIndex:  true,
+									DataType: telem.TimestampT,
+								},
+								testutil.Channel{
+									Key:      first,
+									Index:    idx,
+									DataType: telem.Int64T,
+								},
+								testutil.Channel{
+									Key:      other,
+									Index:    idx,
+									DataType: telem.Int64T,
+								},
+							),
+						}
+						w := MustSucceed(db.OpenWriter(ctx, cfg))
+						fr := telem.MultiFrame(keys, []telem.Series{
+							telem.NewSeriesSecondsTSV(20, 21),
+							telem.NewSeriesV[int64](20, 21),
+							telem.NewSeriesV[int64](20, 21),
+						})
+						MustSucceed2(w.Write(ctx, fr, nil))
+						MustSucceed2(w.Commit(ctx, nil))
+						Expect(w.Close(ctx)).To(Succeed())
 						hold := &syncHold{
 							held:    make(chan struct{}),
 							release: make(chan struct{}),
@@ -158,23 +190,31 @@ var _ = Describe(
 						live = false
 						Expect(db.Close(ctx)).To(Succeed())
 						open(ctx)
-						_, firstFind := db.RetrieveChannel(ctx, first)
-						_, findErr := db.RetrieveChannel(ctx, other)
+						kept := func(key cesium.ChannelKey) bool {
+							GinkgoHelper()
+							return slices.ContainsFunc(
+								MustSucceed(db.Keys()),
+								func(k cesium.StoredKey) bool {
+									return k.Key == key && !k.Deleted
+								},
+							)
+						}
+						firstKept, otherKept := kept(first), kept(other)
 						GinkgoWriter.Printf(
-							"probe delete behind a held delete: first %v, channel %v; "+
-								"second %v, channel %v\n",
+							"probe delete behind a held delete: first %v, kept %v; "+
+								"second %v, kept %v\n",
 							firstErr,
-							firstFind,
+							firstKept,
 							delErr,
-							findErr,
+							otherKept,
 						)
 						// The log writes the entries queued before its last step, so
 						// the second Delete can end before the stop refuses it.
 						if delErr == nil {
-							Expect(findErr).To(MatchError(cesium.ErrChannelNotFound))
+							Expect(otherKept).To(BeFalse())
 						} else {
 							Expect(delErr).To(MatchError(cesium.ErrDBClosed))
-							Expect(findErr).ToNot(HaveOccurred())
+							Expect(otherKept).To(BeTrue())
 						}
 					})
 
@@ -194,6 +234,7 @@ var _ = Describe(
 							deleted <- db.DeleteTimeRange(
 								ctx,
 								[]cesium.ChannelKey{data},
+								nil,
 								(11 * telem.SecondTS).Range(13*telem.SecondTS),
 							)
 						}()

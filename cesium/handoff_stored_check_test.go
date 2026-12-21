@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -35,7 +36,10 @@ var _ = It(
 			cesium.WithLogFileSize(minLogFileSize),
 		))
 		stop := StartRun(db.Run)
-		createWithIndex(ctx, db, idx, data, telem.Int64T)
+		types := testutil.Types(
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		)
 		write := func(w *cesium.Writer, seconds ...telem.TimeStamp) {
 			GinkgoHelper()
 			stamps := make([]telem.TimeStamp, len(seconds))
@@ -54,6 +58,7 @@ var _ = It(
 				Channels: keys,
 				Clock:    idx,
 				Start:    start * telem.SecondTS,
+				Types:    types,
 			}
 		}
 		other := MustSucceed(db.OpenWriter(ctx, open(30)))

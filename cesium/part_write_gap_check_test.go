@@ -50,6 +50,7 @@ func partGapWrite(ctx context.Context, db *cesium.DB, start int) error {
 		Channels: keys,
 		Clock:    partDelIndex,
 		Start:    telem.TimeStamp(start) * telem.SecondTS,
+		Types:    partDelTypes,
 	})
 	if err != nil {
 		return err
@@ -114,7 +115,7 @@ var _ = Describe("Check: writes around parted segments that a delete cut", func(
 			// The delete trims the tail of commit 1 and the head of commit 4, and takes
 			// out commits 2 and 3.
 			cut := telem.NewRangeSeconds(205, 505)
-			Expect(wl.db.DeleteTimeRange(ctx, keys, cut)).To(Succeed())
+			Expect(wl.db.DeleteTimeRange(ctx, keys, nil, cut)).To(Succeed())
 			check := func(want []float64) {
 				GinkgoHelper()
 				Expect(partDelRead(ctx, wl.db)).To(Equal(want), "a read")

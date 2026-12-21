@@ -16,11 +16,13 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
@@ -59,17 +61,17 @@ var _ = Describe("Writes across a handoff", func() {
 		index, data := cesium.ChannelKey(keys[0]), cesium.ChannelKey(keys[1])
 		Expect(db.CreateChannel(
 			ctx,
-			cesium.Channel{
+			cesiumtestutil.Channel{
 				Key:         index,
 				IsIndex:     true,
 				DataType:    telem.TimestampT,
-				Concurrency: cesium.Concurrency(concurrency),
+				Concurrency: cesiumtestutil.Concurrency(concurrency),
 			},
-			cesium.Channel{
+			cesiumtestutil.Channel{
 				Key:         data,
 				Index:       index,
 				DataType:    telem.Int64T,
-				Concurrency: cesium.Concurrency(concurrency),
+				Concurrency: cesiumtestutil.Concurrency(concurrency),
 			},
 		)).To(Succeed())
 	}
@@ -260,7 +262,7 @@ var _ = Describe("Writes across a handoff", func() {
 			firstKeys := channel.Keys{channel.Key(idx), channel.Key(data)}
 			secondKeys := channel.Keys{channel.Key(idx), channel.Key(other)}
 			createClock(ctx, db, firstKeys, control.ConcurrencyExclusive)
-			Expect(db.CreateChannel(ctx, cesium.Channel{
+			Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
 				Key:      other,
 				Index:    idx,
 				DataType: telem.Int64T,
@@ -705,19 +707,23 @@ var _ = Describe("Writes across a handoff", func() {
 			fs := newWriteHoldFS(strconv.Itoa(int(xData)))
 			DeferCleanup(fs.free)
 			db := mustOpenDBOnFS(ctx, fs)
-			shared := cesium.Concurrency(control.ConcurrencyShared)
+			shared := cesiumtestutil.Concurrency(control.ConcurrencyShared)
 			Expect(db.CreateChannel(
 				ctx,
 				virtualChannel(v),
-				cesium.Channel{Key: xIdx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: xData, Index: xIdx, DataType: telem.Int64T},
-				cesium.Channel{
+				cesiumtestutil.Channel{
+					Key:      xIdx,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				cesiumtestutil.Channel{Key: xData, Index: xIdx, DataType: telem.Int64T},
+				cesiumtestutil.Channel{
 					Key:         idx,
 					IsIndex:     true,
 					DataType:    telem.TimestampT,
 					Concurrency: shared,
 				},
-				cesium.Channel{
+				cesiumtestutil.Channel{
 					Key:         data,
 					Index:       idx,
 					DataType:    telem.Int64T,
@@ -771,6 +777,18 @@ var _ = Describe("Writes across a handoff", func() {
 				Channels: []cesium.ChannelKey{idx, data},
 				Clock:    idx,
 				Start:    100 * telem.SecondTS,
+				Types: cesiumtestutil.Types(
+					cesiumtestutil.Channel{
+						Key:      idx,
+						IsIndex:  true,
+						DataType: telem.TimestampT,
+					},
+					cesiumtestutil.Channel{
+						Key:      data,
+						Index:    idx,
+						DataType: telem.Int64T,
+					},
+				),
 			}))
 			MustSucceed2(stored.Write(ctx, telem.MultiFrame(
 				[]cesium.ChannelKey{idx, data},
@@ -811,8 +829,8 @@ var _ = Describe("Writes across a handoff", func() {
 	)
 
 	DescribeTable(
-		"Should drop and report once the data-only write of a writer that takes the "+
-			"data channel while Cesium holds the write of the clock's writer",
+		"Should hold the open of a writer on the data channel until Cesium ends the "+
+			"held write of the clock's writer, then drop and report its data-only write",
 		func(ctx SpecContext, autoCommit bool) {
 			keys := clockKeys()
 			reports := make(chan error, 16)
@@ -862,28 +880,33 @@ var _ = Describe("Writes across a handoff", func() {
 			fs.armed.Store(true)
 			lowWrites := goWrite(low, frameOf(keys, 11, 1))
 			Eventually(ctx, fs.entered).Should(BeClosed())
-			high := MustSucceed(db.svc.Open(ctx, cfg("high", 200, 11*telem.SecondTS,
-				keys[1:], autoCommit)))
-			highWrites := goWrite(
-				high,
-				frame.NewUnary(keys[1], telem.NewSeriesV[int64](2)),
-			)
+			opened := make(chan *writer.Writer, 1)
+			go func() {
+				defer GinkgoRecover()
+				opened <- MustSucceed(db.svc.Open(ctx, cfg("high", 200,
+					11*telem.SecondTS, keys[1:], autoCommit)))
+			}()
+			Consistently(opened, 100*time.Millisecond).ShouldNot(Receive())
 			fs.free()
 			Expect(receive(ctx, lowWrites)).To(Succeed())
-			Expect(receive(ctx, highWrites)).To(Succeed())
+			high := receive(ctx, opened)
+			Expect(high.Write(frame.NewUnary(keys[1], telem.NewSeriesV[int64](2)))).
+				To(BeTrue())
 			if !autoCommit {
 				MustSucceed2(high.Commit())
 			}
-			Expect(high.Close()).To(Succeed())
+			Expect(high.Close()).To(SatisfyAll(
+				MatchError(cesium.ErrSamplesDropped),
+				MatchError(ContainSubstring("count 1")),
+				WithTransform(func(err error) cesium.ChannelKey {
+					chErr, _ := errors.AsType[cesium.ChannelError](err)
+					return chErr.Key
+				}, Equal(cesium.ChannelKey(keys[1]))),
+			))
 			Expect(low.Close()).To(Succeed())
 			Expect(storedValues(ctx, db, keys[1])).To(Equal([]int64{1}))
-			Eventually(ctx, reports).Should(Receive(SatisfyAll(
-				MatchError(cesium.ErrSamplesDropped),
-				MatchError(ContainSubstring(
-					"channel <"+strconv.Itoa(int(keys[1]))+">: count 1:",
-				)),
-			)))
-			Expect(reports).ToNot(Receive())
+			// Close returns the drop, so Cesium reports it to no other place.
+			Expect(reports).To(BeEmpty())
 		},
 		Entry("that commits each write", true),
 		Entry("that commits once", false),

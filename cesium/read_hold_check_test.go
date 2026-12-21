@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -56,7 +57,14 @@ var _ = Describe("Check: chunk reads that hold the index across deletes and garb
 					)
 					idx, a := GenerateChannelKey(), GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, a}
-					createWithIndex(ctx, db, idx, a, telem.Int64T)
+					types := testutil.Types(
+						testutil.Channel{
+							Key:      idx,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						testutil.Channel{Key: a, Index: idx, DataType: telem.Int64T},
+					)
 					write := func(first, last int64) {
 						GinkgoHelper()
 						var (
@@ -71,6 +79,7 @@ var _ = Describe("Check: chunk reads that hold the index across deletes and garb
 							Channels: keys,
 							Clock:    idx,
 							Start:    stamps[0],
+							Types:    types,
 						}))
 						MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 							telem.NewSeries(stamps),
@@ -130,6 +139,7 @@ var _ = Describe("Check: chunk reads that hold the index across deletes and garb
 							Expect(db.DeleteTimeRange(
 								ctx,
 								keys,
+								nil,
 								(telem.TimeStamp(s.first) * telem.SecondTS).Range(
 									telem.TimeStamp(s.last+1)*telem.SecondTS,
 								),

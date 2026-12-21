@@ -292,8 +292,7 @@ func endGateReads(
 }
 
 // endGateReports holds the reports of a DB on samples that it dropped, each as the
-// count of each channel that it names. A member that names no channel or count, or a
-// channel twice, counts -1.
+// counts that endGateDrops returns.
 type endGateReports struct {
 	mu      sync.Mutex
 	reports []map[cesium.ChannelKey]int
@@ -305,30 +304,40 @@ func (r *endGateReports) option() cesium.Option {
 		if !errors.Is(err, cesium.ErrSamplesDropped) {
 			return
 		}
-		members := errors.UnwrapMulti(err)
-		if members == nil {
-			members = []error{err}
-		}
-		counts := make(map[cesium.ChannelKey]int, len(members))
-		for _, member := range members {
-			var chErr cesium.ChannelError
-			n := -1
-			if errors.As(member, &chErr) {
-				if _, scanErr := fmt.Sscanf(
-					chErr.Err.Error(), "count %d:", &n,
-				); scanErr != nil {
-					n = -1
-				}
-			}
-			if _, twice := counts[chErr.Key]; twice {
-				n = -1
-			}
-			counts[chErr.Key] = n
-		}
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		r.reports = append(r.reports, counts)
+		r.reports = append(r.reports, endGateDrops(err))
 	})
+}
+
+// endGateDrops returns the count of dropped samples of each channel that err names. A
+// member that names no channel or count, or a channel twice, counts -1. It returns nil
+// for an error that drops no samples.
+func endGateDrops(err error) map[cesium.ChannelKey]int {
+	if !errors.Is(err, cesium.ErrSamplesDropped) {
+		return nil
+	}
+	members := errors.UnwrapMulti(err)
+	if members == nil {
+		members = []error{err}
+	}
+	counts := make(map[cesium.ChannelKey]int, len(members))
+	for _, member := range members {
+		var chErr cesium.ChannelError
+		n := -1
+		if errors.As(member, &chErr) {
+			if _, scanErr := fmt.Sscanf(
+				chErr.Err.Error(), "count %d:", &n,
+			); scanErr != nil {
+				n = -1
+			}
+		}
+		if _, twice := counts[chErr.Key]; twice {
+			n = -1
+		}
+		counts[chErr.Key] = n
+	}
+	return counts
 }
 
 func (r *endGateReports) all() []map[cesium.ChannelKey]int {
@@ -428,6 +437,7 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 				if err := db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{idx, data},
+					nil,
 					start.SpanRange(telem.Second),
 				); err != nil {
 					return err
@@ -591,16 +601,16 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 		Expect(g.data.Commit()).Error().To(MatchError(errEndGateFault))
 		Expect(g.data.Close()).To(MatchError(errEndGateFault))
 	}
-	// expectDrops expects that the session of data goes on, and that reports holds one
-	// report of dropped samples.
+	// expectDrops expects that the session of data goes on, and that its close gives
+	// the count of dropped samples, which the DB does not report again.
 	expectDrops := func(g *endGate, reports *endGateReports, dropped int) {
 		GinkgoHelper()
 		_, authorized := MustSucceed2(g.data.Commit())
 		Expect(authorized).To(BeTrue())
-		Expect(g.data.Close()).To(Succeed())
-		Expect(reports.all()).To(ConsistOf(
-			Equal(map[cesium.ChannelKey]int{cesium.ChannelKey(g.key): dropped}),
+		Expect(endGateDrops(g.data.Close())).To(Equal(
+			map[cesium.ChannelKey]int{cesium.ChannelKey(g.key): dropped},
 		))
+		Expect(reports.all()).To(BeEmpty())
 	}
 	// expectStored expects that db and an image of fs read want from both channels.
 	expectStored := func(
@@ -908,10 +918,10 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 				ctx, fs, hold, xtime.Real, mode, false, true, reports.option(),
 			)
 			hold.free()
-			Expect(finish(g, call)).To(Succeed())
-			Expect(reports.all()).To(ConsistOf(Equal(
+			Expect(endGateDrops(finish(g, call))).To(Equal(
 				map[cesium.ChannelKey]int{cesium.ChannelKey(g.key): 2 * endGateBatch},
-			)))
+			))
+			Expect(reports.all()).To(BeEmpty())
 			if commits {
 				Expect(endGateWithin("the commit of the clock", func() error {
 					_, authorized, err := g.clock.Commit()
@@ -1011,6 +1021,7 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 						cesium.ChannelKey(g.idx),
 						cesium.ChannelKey(g.key),
 					},
+					nil,
 					telem.TimeRange{
 						Start: endGateOld * telem.SecondTS,
 						End:   (endGateOld + endGateBatch) * telem.SecondTS,

@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -197,7 +198,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			held = GenerateChannelKey()
 			Expect(db.CreateChannel(
 				ctx,
-				cesium.Channel{Key: held, Index: idx, DataType: telem.Int64T},
+				cesiumtestutil.Channel{Key: held, Index: idx, DataType: telem.Int64T},
 			)).To(Succeed())
 			for _, seconds := range [][]telem.TimeStamp{{10, 11}, {20, 21}} {
 				clock := open(
@@ -433,7 +434,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			data2 = GenerateChannelKey()
 			Expect(db.CreateChannel(
 				ctx,
-				cesium.Channel{Key: data2, Index: idx, DataType: telem.Int64T},
+				cesiumtestutil.Channel{Key: data2, Index: idx, DataType: telem.Int64T},
 			)).To(Succeed())
 		})
 		// openAt opens a session of name in mode on keys from start, at auth.
@@ -566,9 +567,21 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 				db = mustOpenLogDBOnFS(ctx, openFS())
 				Expect(db.CreateChannel(
 					ctx,
-					cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-					cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-					cesium.Channel{Key: data2, Index: idx, DataType: telem.Int64T},
+					cesiumtestutil.Channel{
+						Key:      idx,
+						IsIndex:  true,
+						DataType: telem.TimestampT,
+					},
+					cesiumtestutil.Channel{
+						Key:      data,
+						Index:    idx,
+						DataType: telem.Int64T,
+					},
+					cesiumtestutil.Channel{
+						Key:      data2,
+						Index:    idx,
+						DataType: telem.Int64T,
+					},
 				)).To(Succeed())
 				withData2 := func(fr frame.Frame, v ...int64) frame.Frame {
 					return fr.Append(channel.Key(data2), telem.NewSeriesV(v...))
@@ -730,10 +743,10 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(d.Write(values(1, 2, 3))).To(BeTrue())
 			Expect(d.Write(stamped([]telem.TimeStamp{20}, 4))).To(BeTrue())
 			free := (14 * telem.SecondTS).Range(15 * telem.SecondTS)
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, free)).
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, free)).
 				To(MatchError(ContainSubstring("held by another writer")))
 			Eventually(commit(d)).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, free)).
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, free)).
 				To(Succeed())
 			Expect(d.Close()).To(Succeed())
 			Expect(clock.Close()).To(Succeed())
@@ -827,8 +840,12 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			db = mustOpenLogDBOnFS(ctx, tsFS)
 			Expect(db.CreateChannel(
 				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+				cesiumtestutil.Channel{
+					Key:      idx,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				cesiumtestutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
 			)).To(Succeed())
 			clock := idleClockIn(ctx, writer.ModePersistOnly)
 			leader := openAt(

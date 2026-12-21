@@ -38,9 +38,9 @@ type logGroup struct {
 // true, and which is new otherwise.
 func (g *logGroup) setClock(key ChannelKey, continuing bool) {
 	lk := &logKey{
-		ch:       clockChannel(key),
-		code:     telem.CodeOf(telem.TimestampT),
-		newClock: !continuing,
+		ch:     clockChannel(key),
+		code:   telem.CodeOf(telem.TimestampT),
+		newDir: !continuing,
 	}
 	g.w.clock, g.w.byKey[key] = key, lk
 	g.w.keys = slices.Insert(g.w.keys, 0, lk)
@@ -98,6 +98,14 @@ func (db *DB) pickClocks(ctx context.Context, groups []logGroup) error {
 	}
 	if len(pick) == 0 {
 		return nil
+	}
+	db.mu.RLock()
+	recorded := db.mu.recorded != nil
+	db.mu.RUnlock()
+	if !recorded {
+		return errors.New(
+			"a group with no index needs a clock, and SetRecordedClocks was not called",
+		)
 	}
 	clocks := make([]ChannelKey, len(pick))
 	var offers []state.Offer
@@ -159,7 +167,7 @@ func (db *DB) continuedClocks(
 		}
 		// A key can gain a segment on an index channel after takenClocks read its
 		// clocks.
-		if !db.anyChannel(clocks) {
+		if !db.anyRecorded(clocks...) {
 			return clocks, offers, nil
 		}
 	}
@@ -206,6 +214,17 @@ func (e *engine) offer(key ChannelKey) (state.Offer, bool) {
 	}, found
 }
 
+// SetRecordedClocks replaces the set of keys that the caller records as index
+// channels. A writer open never picks one of them as the clock of a group with no
+// index, and an open that must pick a clock fails until the first call. Make each call
+// with the whole set, and make no two calls at once.
+func (db *DB) SetRecordedClocks(keys []ChannelKey) {
+	db.guard.check()
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	db.mu.recorded = set.New(keys...)
+}
+
 // takenClocks returns the clocks that no group with the channels of keys may continue
 // in an open of groups.
 func (db *DB) takenClocks(
@@ -222,8 +241,7 @@ func (db *DB) takenClocks(
 	db.mu.RLock()
 	defer db.mu.RUnlock()
 	take := func(clock ChannelKey) {
-		_, named := db.mu.channels[clock]
-		if named || db.mu.skippedDirs.Contains(clock) {
+		if db.mu.recorded.Contains(clock) || db.mu.skippedDirs.Contains(clock) {
 			taken.Add(clock)
 		}
 	}
@@ -242,27 +260,27 @@ func (db *DB) takenClocks(
 	return lo.Keys(taken)
 }
 
-// anyChannel reports whether one of keys has a channel.
-func (db *DB) anyChannel(keys []ChannelKey) bool {
+// anyRecorded reports whether SetRecordedClocks named one of keys.
+func (db *DB) anyRecorded(keys ...ChannelKey) bool {
 	db.mu.RLock()
 	defer db.mu.RUnlock()
-	return slices.ContainsFunc(keys, func(key ChannelKey) bool {
-		_, ok := db.mu.channels[key]
-		return ok
-	})
+	return slices.ContainsFunc(keys, db.mu.recorded.Contains)
 }
 
-// hiddenClock reports whether key is a clock that has no channel. The caller holds
-// db.mu.
+// hiddenClock reports whether key is a clock that SetRecordedClocks did not name: a key
+// that an open picked for a group with no index, which holds the stamps of other keys.
+// Before the first call of SetRecordedClocks, no key is a hidden clock. The caller
+// holds db.mu.
 func (db *DB) hiddenClock(key ChannelKey) bool {
-	_, named := db.mu.channels[key]
-	return !named && !db.mu.deleting.Contains(key) &&
-		!db.mu.skippedDirs.Contains(key) && db.engine.isClock(key)
+	return db.mu.recorded != nil && !db.mu.recorded.Contains(key) &&
+		!db.mu.deleting.Contains(key) && !db.mu.skippedDirs.Contains(key) &&
+		db.engine.isClock(key)
 }
 
-// makeClockDir makes the directory of key, a new clock with no channel, and syncs the
+// makeKeyDir makes the directory of key, which has no segment and no part, and syncs
+// the
 // root, so that the directory is durable before the log names a segment in it.
-func (e *engine) makeClockDir(key ChannelKey) error {
+func (e *engine) makeKeyDir(key ChannelKey) error {
 	if _, err := e.fs.Sub(keyToDirName(key)); err != nil {
 		return err
 	}
@@ -270,20 +288,37 @@ func (e *engine) makeClockDir(key ChannelKey) error {
 }
 
 // storesOwnStamps reports whether key is a clock by its newest segment, which then
-// holds the stamps of key itself. When parts hold every record of key, it reports
-// whether one of them names key as its clock, and returns the error of a part that it
-// cannot read.
+// holds the stamps of key itself, in the state or else in parts. When no segment of key
+// holds a live sample, it reports whether a segment or a part names key as its clock.
+// It returns the error of a part that it cannot read.
 func (e *engine) storesOwnStamps(key ChannelKey) (bool, error) {
 	ch := e.state.Channel(key)
 	if clock, ok := ch.NewestClock(); ok {
 		return clock == key, nil
 	}
-	if ch == nil || ch.Oldest == 0 {
+	if ch == nil {
+		return false, nil
+	}
+	if slices.Contains(ch.Clocks(), key) {
+		return true, nil
+	}
+	if ch.Oldest == 0 {
 		return false, nil
 	}
 	count := e.register()
 	defer e.unregister(count)
-	clocks, err := e.ckpt.Cache().Clocks(e.loadChannel(key))
+	loaded := e.loadChannel(key)
+	if loaded == nil || loaded.Oldest == 0 {
+		return false, nil
+	}
+	r, found, err := e.ckpt.Cache().Newest(loaded)
+	if err != nil {
+		return false, err
+	}
+	if found {
+		return r.Segment.Clock == key, nil
+	}
+	clocks, err := e.ckpt.Cache().Clocks(loaded)
 	if err != nil {
 		return false, err
 	}

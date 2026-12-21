@@ -239,11 +239,9 @@ var _ = Describe("Restart frame limits", func() {
 			}).Should(Succeed())
 		}
 		key := cesium.ChannelKey(100)
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key: key, IsIndex: true, DataType: telem.TimestampT,
-		})).To(Succeed())
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{key}, Clock: key, Start: telem.SecondTS,
+			Types: map[cesium.ChannelKey]telem.DataType{key: telem.TimestampT},
 		}))
 		MustSucceed2(
 			w.Write(ctx, telem.UnaryFrame(key, telem.NewSeriesV(telem.SecondTS)), nil),
