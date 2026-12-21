@@ -506,7 +506,11 @@ join_calculation(const ::arc::types::ChannelKey second, const bool arrival = fal
         ::arc::ir::Handle{"write", ::arc::ir::default_input_param},
         ::arc::ir::EdgeKind::Continuous
     );
-    for (const auto &key: {"read_a", "read_b", "join", "write"})
+    // Only the first stratum runs with no changed input, so both reads share it.
+    c.program.root.strata.push_back(
+        {::arc::ir::node_member("read_a"), ::arc::ir::node_member("read_b")}
+    );
+    for (const auto &key: {"join", "write"})
         c.program.root.strata.push_back({::arc::ir::node_member(key)});
     c.program.wasm = ::arc::runtime::testutil::empty_wasm();
     return c;
