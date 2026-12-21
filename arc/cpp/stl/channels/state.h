@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -57,6 +58,13 @@ std::vector<Group> create_groups(
     const std::set<types::ChannelKey> &outputs
 );
 
+/// @brief returns the channels of each group with clock zero, in the order of groups.
+/// The Driver's writer declares them as its time groups, and flush_into gives the time
+/// of each by its position here. A group with a clock is not declared: its time goes
+/// under its clock.
+std::vector<std::vector<types::ChannelKey>>
+time_groups(const std::vector<Group> &groups);
+
 /// @brief the buffered reads of a channel.
 struct Read {
     /// @brief the buffered series of the channel, in the order the program ingested
@@ -70,12 +78,29 @@ struct Read {
     std::uint64_t first = 0;
     /// @brief whether data holds a series.
     bool ok = false;
+    /// @brief the time of each series of data that came from the bus with clock zero
+    /// and a time group, in the order of data: the time that its writer gave the
+    /// group in the same frame. Nullopt for every other series.
+    std::vector<std::optional<x::telem::Series>> group_times;
+    /// @brief the writer of each series of data that has a group time, in the order
+    /// of data. Zero for every other series.
+    std::vector<std::uint64_t> writers;
 };
 
 class State {
+    /// @brief a series that the program read, and the time that came with it.
+    struct Buffered {
+        Series data;
+        /// @brief the time that the writer of data gave its time group in the same
+        /// frame, or null when data has a clock or no group.
+        Series time;
+        /// @brief the writer of data when time is not null, else zero.
+        std::uint64_t writer = 0;
+    };
+
     /// @brief holds the series of a channel that the program read and has not cleared.
     struct Buffer {
-        std::vector<Series> series;
+        std::vector<Buffered> series;
         /// @brief counts every series the program ingested for the channel. A reset
         /// keeps it, so an ingest number never repeats.
         std::uint64_t ingested = 0;
@@ -103,6 +128,9 @@ class State {
     };
 
     std::vector<Group> groups;
+    /// @brief the position of each group among time_groups(groups), or
+    /// x::telem::NO_GROUP for a group with a clock.
+    std::vector<std::uint32_t> declared;
     /// @brief maps each output in a group to the number of its group.
     std::unordered_map<types::ChannelKey, size_t> group_of;
     /// @brief maps the clock of each group that has one to the number of the group.
@@ -256,6 +284,9 @@ public:
 
     State() = default;
 
+    /// @brief buffers each series of frame for reading, and moves it out of frame. A
+    /// series with clock zero and a time group keeps the time that the writer of frame
+    /// gave the group in frame.
     void ingest(const x::telem::Frame &frame);
 
     std::pair<x::telem::MultiSeries, bool> read_value(types::ChannelKey key);
@@ -294,7 +325,7 @@ public:
     void write_channel_bool(types::ChannelKey key, bool value);
 
     /// @brief returns the buffered reads of key, with the buffered time of each clock
-    /// that its data carries.
+    /// that its data carries, and the group time and writer of each series.
     Read read_series(types::ChannelKey key);
 
     /// @brief buffers data and time as write_value does, and returns its error.
@@ -307,8 +338,9 @@ public:
     void set_reserved(const x::telem::Timestamp last) { this->reserved = last; }
 
     /// @brief flushes read and write state directly into the provided frame, avoiding
-    /// intermediate allocations. The time of each written group goes under its clock,
-    /// and a group with clock zero writes no time. An output alone in its group gets
+    /// intermediate allocations. The time of each written group goes under its clock.
+    /// The time of a group with clock zero goes into the times of the frame, by the
+    /// position of the group in time_groups. An output alone in its group gets
     /// its samples in time order, and samples with equal timestamps keep the order the
     /// program wrote them in. Its body writes take the later of now and 1ns after the
     /// last timestamp of the group. Outputs that share a group are stamped from that

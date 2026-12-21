@@ -291,9 +291,21 @@ export class WriteAdapter {
    * Sets the clock of each channel from the clocks that the Core returned for the open
    * of the writer. The clock of a channel is its index channel. A channel with no index
    * channel takes the clock that is the index of no channel.
+   *
+   * @param groups - The time groups that the open declared. Then clocks holds the clock
+   * of each group, in their order, and an index channel in no group is its own clock.
    */
-  setClocks(clocks: channel.Key[]): void {
+  setClocks(clocks: channel.Key[], groups?: channel.Key[][]): void {
     const stored = [...this.byKey.values()].filter((c) => !c.virtual);
+    if (groups != null) {
+      const grouped = new Map(groups.flatMap((g, i) => g.map((k) => [k, clocks[i]])));
+      this.clocks = new Map();
+      stored.forEach((c) => {
+        const clock = grouped.get(c.key) ?? (c.isIndex ? c.key : undefined);
+        if (clock != null) this.clocks.set(c.key, clock);
+      });
+      return;
+    }
     const indexOf = (c: channel.Payload): channel.Key => (c.isIndex ? c.key : c.index);
     const indexes = new Set(stored.map(indexOf));
     const unnamed = clocks.find((c) => !indexes.has(c)) ?? 0;

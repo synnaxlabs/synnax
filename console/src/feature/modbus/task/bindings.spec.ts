@@ -7,8 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, modbus } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { channel, DataType, modbus } from "@synnaxlabs/client";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+} from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
@@ -121,7 +124,6 @@ describe("Modbus task bindings", () => {
         reads: [
           {
             location: Modbus.Task.readLocation(ch),
-            index: fast.index,
             channel: fast.channels[0],
           },
         ],
@@ -133,7 +135,6 @@ describe("Modbus task bindings", () => {
           reads: [
             {
               location: Modbus.Task.readLocation(ch),
-              index: slow.index,
               channel: slow.channels[0],
             },
           ],
@@ -144,18 +145,68 @@ describe("Modbus task bindings", () => {
         fast.channels[0],
         slow.channels[0],
       ]);
-      expect(Modbus.Task.readChannel(stored, ch, fast.index)).toBe(fast.channels[0]);
-      expect(Modbus.Task.readChannel(stored, ch, slow.index)).toBe(slow.channels[0]);
+      expect(Modbus.Task.readChannels(stored, ch)).toEqual([
+        fast.channels[0],
+        slow.channels[0],
+      ]);
+    });
+
+    it("should keep a read of the same index whose channel the caller cannot retrieve", async () => {
+      const server = await createModbusServer(client);
+      const {
+        channels: [hidden, own],
+      } = await createChannels(2);
+      const location = Modbus.Task.readLocation(holdingRead(3));
+      await Modbus.Task.bind(client, server, {
+        reads: [{ location, channel: hidden }],
+      });
+      const restricted = await createTestClientWithPolicy(client, [
+        { name: "own", objects: [channel.resourceID(own)], actions: ["retrieve"] },
+        {
+          name: "server",
+          objects: [modbus.server.resourceID(server.key)],
+          actions: ["retrieve", "update"],
+        },
+      ]);
+      try {
+        await Modbus.Task.bind(
+          restricted,
+          await client.modbus.servers.retrieve({ key: server.key }),
+          { reads: [{ location, channel: own }] },
+        );
+      } finally {
+        await restricted.close();
+      }
+      const stored = await client.modbus.servers.retrieve({ key: server.key });
+      expect(stored.reads.map((r) => r.channel)).toEqual([hidden, own]);
+    });
+
+    it("should keep the read of another virtual channel at the same value", async () => {
+      const server = await createModbusServer(client);
+      const [first, second] = await client.channels.create([
+        { name: uniqueName("modbus"), dataType: DataType.UINT16, virtual: true },
+        { name: uniqueName("modbus"), dataType: DataType.UINT16, virtual: true },
+      ]);
+      const location = Modbus.Task.readLocation(holdingRead(3));
+      await Modbus.Task.bind(client, server, {
+        reads: [{ location, channel: first.key }],
+      });
+      await Modbus.Task.bind(
+        client,
+        await client.modbus.servers.retrieve({ key: server.key }),
+        { reads: [{ location, channel: second.key }] },
+      );
+      const stored = await client.modbus.servers.retrieve({ key: server.key });
+      expect(stored.reads.map((r) => r.channel)).toEqual([first.key, second.key]);
     });
 
     it("should keep the bindings of two deploys that hold stale copies", async () => {
       const server = await createModbusServer(client);
-      const { index, channels } = await createChannels(4);
+      const { channels } = await createChannels(4);
       const bindings = (address: number, read: number, write: number) => ({
         reads: [
           {
             location: Modbus.Task.readLocation(holdingRead(address)),
-            index,
             channel: read,
           },
         ],

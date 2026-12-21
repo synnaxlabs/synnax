@@ -910,10 +910,10 @@ const readMessageZSchema = z.object({
   /** message is the key of the ICD message to read. */
   message: messageKeyZ,
   /**
-   * index is the key of the field whose channel indexes the others. Absent when the
+   * time is the key of the field that gives the time of the message. Absent when the
    * task stamps samples on arrival, or with the timestamp of the Kafka record.
    */
-  index: zod.nullToUndefined(fieldKeyZ),
+  time: zod.nullToUndefined(fieldKeyZ),
   /** bindings are the fields the task reads. A field with no binding is not read. */
   bindings: readBindingZ.array().default(() => []),
 });

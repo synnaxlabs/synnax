@@ -167,141 +167,6 @@ TEST(WriterTests, testWaitEndsOnACoreError) {
     ASSERT_OCCURRED_AS(writer.close(), x::errors::VALIDATION);
 }
 
-/// @brief it should generate server-side timestamps for an auto-index writer opened
-/// with only a data channel.
-TEST(WriterTests, testAutoIndexDataOnly) {
-    auto client = new_test_client();
-    auto [time, data] = create_indexed_pair(client);
-    synnax::framer::WriterConfig cfg{
-        std::vector{data.key},
-        x::telem::Timestamp(0),
-        std::vector{x::control::AUTHORITY_ABSOLUTE},
-        x::control::Subject{"auto_index_writer"},
-    };
-    cfg.auto_index = true;
-    auto writer = ASSERT_NIL_P(client.telem.open_writer(cfg));
-    auto frame = x::telem::Frame(1);
-    frame.emplace(data.key, x::telem::Series(std::vector<float>{1, 2, 3, 4}));
-    ASSERT_NIL(writer.write(frame));
-    ASSERT_NIL_P(writer.commit());
-    ASSERT_NIL(writer.close());
-}
-
-/// @brief an auto-index writer should accept a frame that omits the index series for an
-/// index channel that is part of the writer's keys.
-TEST(WriterTests, testAutoIndexMixedOmitIndex) {
-    auto client = new_test_client();
-    auto [time, data] = create_indexed_pair(client);
-    synnax::framer::WriterConfig cfg{
-        std::vector{time.key, data.key},
-        x::telem::Timestamp(0),
-        std::vector{x::control::AUTHORITY_ABSOLUTE, x::control::AUTHORITY_ABSOLUTE},
-        x::control::Subject{"auto_index_writer_mixed"},
-    };
-    cfg.auto_index = true;
-    auto writer = ASSERT_NIL_P(client.telem.open_writer(cfg));
-    auto frame = x::telem::Frame(1);
-    frame.emplace(data.key, x::telem::Series(std::vector<float>{10, 20, 30}));
-    ASSERT_NIL(writer.write(frame));
-    ASSERT_NIL_P(writer.commit());
-    ASSERT_NIL(writer.close());
-}
-
-/// @brief an auto-index writer should leave user-provided index timestamps untouched,
-/// persisting the exact values the caller supplied.
-TEST(WriterTests, testAutoIndexUserProvidedIndexUntouched) {
-    auto client = new_test_client();
-    auto [time, data] = create_indexed_pair(client);
-
-    auto streamer = ASSERT_NIL_P(client.telem.open_streamer(
-        synnax::framer::StreamerConfig{
-            std::vector{time.key},
-        }
-    ));
-
-    synnax::framer::WriterConfig cfg{
-        std::vector{time.key, data.key},
-        x::telem::Timestamp(200 * x::telem::SECOND),
-        std::vector{x::control::AUTHORITY_ABSOLUTE, x::control::AUTHORITY_ABSOLUTE},
-        x::control::Subject{"auto_index_writer_user_provided"},
-    };
-    cfg.auto_index = true;
-    auto writer = ASSERT_NIL_P(client.telem.open_writer(cfg));
-
-    const std::vector<x::telem::Timestamp> expected{
-        x::telem::Timestamp(200 * x::telem::SECOND),
-        x::telem::Timestamp(201 * x::telem::SECOND),
-        x::telem::Timestamp(202 * x::telem::SECOND),
-    };
-    auto frame = x::telem::Frame(2);
-    frame.emplace(time.key, x::telem::Series(expected));
-    frame.emplace(data.key, x::telem::Series(std::vector<float>{1, 2, 3}));
-    ASSERT_NIL(writer.write(frame));
-    ASSERT_NIL_P(writer.commit());
-
-    auto res_frame = ASSERT_NIL_P(streamer.read());
-    ASSERT_EQ(res_frame.size(), 1);
-    const auto values = res_frame.series->at(0).values<int64_t>();
-    ASSERT_EQ(values.size(), expected.size());
-    for (size_t i = 0; i < expected.size(); i++)
-        ASSERT_EQ(values[i], expected[i].nanoseconds());
-
-    ASSERT_NIL(writer.close());
-    ASSERT_NIL(streamer.close());
-}
-
-/// @brief an auto-index writer should accept both user-provided and omitted index
-/// series across separate write calls in the same session.
-TEST(WriterTests, testAutoIndexMixedUserProvidedAndGenerated) {
-    auto client = new_test_client();
-    auto [time, data] = create_indexed_pair(client);
-
-    auto streamer = ASSERT_NIL_P(client.telem.open_streamer(
-        synnax::framer::StreamerConfig{
-            std::vector{time.key},
-        }
-    ));
-
-    synnax::framer::WriterConfig cfg{
-        std::vector{time.key, data.key},
-        x::telem::Timestamp(200 * x::telem::SECOND),
-        std::vector{x::control::AUTHORITY_ABSOLUTE, x::control::AUTHORITY_ABSOLUTE},
-        x::control::Subject{"auto_index_writer_mixed_modes"},
-    };
-    cfg.auto_index = true;
-    auto writer = ASSERT_NIL_P(client.telem.open_writer(cfg));
-
-    const std::vector<x::telem::Timestamp> user_stamps{
-        x::telem::Timestamp(200 * x::telem::SECOND),
-        x::telem::Timestamp(201 * x::telem::SECOND),
-    };
-
-    auto user_frame = x::telem::Frame(2);
-    user_frame.emplace(time.key, x::telem::Series(user_stamps));
-    user_frame.emplace(data.key, x::telem::Series(std::vector<float>{1, 2}));
-    ASSERT_NIL(writer.write(user_frame));
-
-    auto auto_frame = x::telem::Frame(1);
-    auto_frame.emplace(data.key, x::telem::Series(std::vector<float>{3, 4, 5}));
-    ASSERT_NIL(writer.write(auto_frame));
-    ASSERT_NIL_P(writer.commit());
-
-    std::vector<x::telem::Timestamp> received;
-    while (received.size() < user_stamps.size() + 3) {
-        auto res_frame = ASSERT_NIL_P(streamer.read());
-        for (const auto &ns: res_frame.series->at(0).values<int64_t>())
-            received.emplace_back(ns);
-    }
-    ASSERT_EQ(received.size(), user_stamps.size() + 3);
-    for (size_t i = 0; i < user_stamps.size(); i++)
-        ASSERT_EQ(received[i].nanoseconds(), user_stamps[i].nanoseconds());
-    for (size_t i = user_stamps.size(); i < received.size(); i++)
-        ASSERT_GT(received[i].nanoseconds(), user_stamps.back().nanoseconds());
-
-    ASSERT_NIL(writer.close());
-    ASSERT_NIL(streamer.close());
-}
-
 /// @brief it should return a validation error when attempting to write a frame with
 /// a series that does not match the data type of the channel. The Core judges the data
 /// type, so the error arrives at the next commit.
@@ -822,5 +687,384 @@ TEST(WriterTests, CancelsOpenWriter) {
     canceler->cancel();
     ASSERT_OCCURRED_AS_P(writer.commit(), x::errors::CANCELLED);
     ASSERT_OCCURRED_AS(writer.close(), x::errors::CANCELLED);
+}
+
+namespace {
+/// @brief returns a timestamp series of start plus each offset in seconds.
+x::telem::Series
+seconds_after(const x::telem::Timestamp start, const std::vector<int> &offsets) {
+    std::vector<x::telem::Timestamp> out;
+    out.reserve(offsets.size());
+    for (const auto o: offsets)
+        out.push_back(start + x::telem::SECOND * o);
+    return x::telem::Series(out);
+}
+
+/// @brief returns the nanoseconds of start plus each offset in seconds.
+std::vector<std::int64_t>
+nanos_after(const x::telem::Timestamp start, const std::vector<int> &offsets) {
+    std::vector<std::int64_t> out;
+    out.reserve(offsets.size());
+    for (const auto o: offsets)
+        out.push_back((start + x::telem::SECOND * o).nanoseconds());
+    return out;
+}
+
+/// @brief reads every stored sample of the timestamp channel key from start on.
+std::vector<std::int64_t> read_stamps(
+    const synnax::Synnax &client,
+    const channel::Key key,
+    const x::telem::Timestamp start
+) {
+    auto iter = ASSERT_NIL_P(client.telem.open_iterator(
+        IteratorConfig{
+            .channels = {key},
+            .bounds = {start, start + x::telem::HOUR},
+        }
+    ));
+    std::vector<std::int64_t> out;
+    if (!ASSERT_NIL_P(iter.seek_ge(start))) return out;
+    while (ASSERT_NIL_P(iter.next(AUTO_SPAN))) {
+        for (std::size_t i = 0; i < iter.value.size(); i++) {
+            if (iter.value.channels->at(i) != key) continue;
+            const auto vals = iter.value.series->at(i).values<std::int64_t>();
+            out.insert(out.end(), vals.begin(), vals.end());
+        }
+    }
+    EXPECT_NIL(iter.close());
+    return out;
+}
+
+/// @brief returns a writer config for keys, split into groups.
+WriterConfig grouped_config(
+    const std::vector<channel::Key> &keys,
+    const x::telem::Timestamp start,
+    std::vector<std::vector<channel::Key>> groups
+) {
+    auto cfg = absolute_writer_config(keys, start, "time_groups_writer");
+    cfg.time_groups = std::move(groups);
+    return cfg;
+}
+}
+
+/// @brief it should store the time of each group under the index of its channels.
+TEST(WriterTests, TimeGroupsWriteEachGroupTime) {
+    auto client = new_test_client();
+    auto [time_a, data_a] = create_indexed_pair(client);
+    auto [time_b, data_b] = create_indexed_pair(client);
+    const auto start = x::telem::Timestamp::now();
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(
+        grouped_config({data_a.key, data_b.key}, start, {{data_a.key}, {data_b.key}})
+    ));
+    x::telem::Frame fr(2);
+    fr.emplace(data_a.key, x::telem::Series(std::vector<float>{1, 2}));
+    fr.emplace(data_b.key, x::telem::Series(std::vector<float>{3}));
+    fr.emplace_time(0, seconds_after(start, {1, 2}));
+    fr.emplace_time(1, seconds_after(start, {5}));
+    ASSERT_NIL(writer.write(fr));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+    EXPECT_EQ(read_stamps(client, time_a.key, start), nanos_after(start, {1, 2}));
+    EXPECT_EQ(read_stamps(client, time_b.key, start), nanos_after(start, {5}));
+}
+
+/// @brief it should store the time of groups that arrive in separate frames.
+TEST(WriterTests, TimeGroupsInSeparateFrames) {
+    auto client = new_test_client();
+    auto [time_a, data_a] = create_indexed_pair(client);
+    auto [time_b, data_b] = create_indexed_pair(client);
+    const auto start = x::telem::Timestamp::now();
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(
+        grouped_config({data_a.key, data_b.key}, start, {{data_a.key}, {data_b.key}})
+    ));
+    for (int i = 0; i < 3; i++) {
+        x::telem::Frame a(1);
+        a.emplace(data_a.key, x::telem::Series(std::vector<float>{1}));
+        a.emplace_time(0, seconds_after(start, {1 + 2 * i}));
+        ASSERT_NIL(writer.write(a));
+        x::telem::Frame b(1);
+        b.emplace(data_b.key, x::telem::Series(std::vector<float>{2}));
+        b.emplace_time(1, seconds_after(start, {2 + 2 * i}));
+        ASSERT_NIL(writer.write(b));
+    }
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+    EXPECT_EQ(read_stamps(client, time_a.key, start), nanos_after(start, {1, 3, 5}));
+    EXPECT_EQ(read_stamps(client, time_b.key, start), nanos_after(start, {2, 4, 6}));
+}
+
+/// @brief it should store equal times of groups that share an index once, and refuse
+/// times that differ.
+TEST(WriterTests, TimeGroupsThatShareAnIndex) {
+    auto client = new_test_client();
+    auto [time, data_a] = create_indexed_pair(client);
+    auto data_b = ASSERT_NIL_P(client.channels.create(
+        make_unique_channel_name("data"),
+        x::telem::FLOAT32_T,
+        time.key,
+        false
+    ));
+    const auto start = x::telem::Timestamp::now();
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(
+        grouped_config({data_a.key, data_b.key}, start, {{data_a.key}, {data_b.key}})
+    ));
+    x::telem::Frame fr(2);
+    fr.emplace(data_a.key, x::telem::Series(std::vector<float>{1}));
+    fr.emplace(data_b.key, x::telem::Series(std::vector<float>{2}));
+    fr.emplace_time(0, seconds_after(start, {1}));
+    fr.emplace_time(1, seconds_after(start, {1}));
+    ASSERT_NIL(writer.write(fr));
+    ASSERT_NIL_P(writer.commit());
+    fr.clear();
+    fr.emplace(data_a.key, x::telem::Series(std::vector<float>{1}));
+    fr.emplace(data_b.key, x::telem::Series(std::vector<float>{2}));
+    fr.emplace_time(0, seconds_after(start, {2}));
+    fr.emplace_time(1, seconds_after(start, {3}));
+    const auto err = writer.write(fr);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_EQ(
+        err.data(),
+        "time group 0 and time group 1 share a clock, so their times must be equal"
+    );
+    EXPECT_EQ(read_stamps(client, time.key, start), nanos_after(start, {1}));
+}
+
+/// @brief it should refuse a frame that holds time on a writer with no time groups.
+TEST(WriterTests, TimeWithoutTimeGroupsFails) {
+    auto client = new_test_client();
+    auto [time, data] = create_indexed_pair(client);
+    const auto start = x::telem::Timestamp::now();
+    auto writer = ASSERT_NIL_P(
+        client.telem.open_writer(absolute_writer_config({time.key, data.key}, start))
+    );
+    x::telem::Frame fr(2);
+    fr.emplace(data.key, x::telem::Series(std::vector<float>{1}));
+    fr.emplace(time.key, seconds_after(start, {1}));
+    fr.emplace_time(0, seconds_after(start, {1}));
+    const auto err = writer.write(fr);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_EQ(
+        err.data(),
+        "the writer declares no time_groups, so a frame cannot hold time by group"
+    );
+}
+
+/// @brief it should copy the time of a group under each index of its channels.
+TEST(WriterTests, TimeGroupOverTwoIndexes) {
+    auto client = new_test_client();
+    auto [time_a, data_a] = create_indexed_pair(client);
+    auto [time_b, data_b] = create_indexed_pair(client);
+    const auto start = x::telem::Timestamp::now();
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(
+        grouped_config({data_a.key, data_b.key}, start, {{data_a.key, data_b.key}})
+    ));
+    x::telem::Frame fr(2);
+    fr.emplace(data_a.key, x::telem::Series(std::vector<float>{1, 2}));
+    fr.emplace(data_b.key, x::telem::Series(std::vector<float>{3, 4}));
+    fr.emplace_time(0, seconds_after(start, {1, 2}));
+    ASSERT_NIL(writer.write(fr));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+    EXPECT_EQ(read_stamps(client, time_a.key, start), nanos_after(start, {1, 2}));
+    EXPECT_EQ(read_stamps(client, time_b.key, start), nanos_after(start, {1, 2}));
+}
+
+/// @brief it should map each group to its own clock when the index channels of the
+/// groups were created in the reverse order of the groups.
+TEST(WriterTests, TimeGroupsWithIndexesCreatedInReverse) {
+    auto client = new_test_client();
+    auto [time_b, data_b] = create_indexed_pair(client);
+    auto [time_a, data_a] = create_indexed_pair(client);
+    ASSERT_LT(time_b.key, time_a.key);
+    const auto start = x::telem::Timestamp::now();
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(
+        grouped_config({data_a.key, data_b.key}, start, {{data_a.key}, {data_b.key}})
+    ));
+    x::telem::Frame fr(2);
+    fr.emplace(data_a.key, x::telem::Series(std::vector<float>{1}));
+    fr.emplace(data_b.key, x::telem::Series(std::vector<float>{2, 3}));
+    fr.emplace_time(0, seconds_after(start, {1}));
+    fr.emplace_time(1, seconds_after(start, {2, 3}));
+    ASSERT_NIL(writer.write(fr));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+    EXPECT_EQ(read_stamps(client, time_a.key, start), nanos_after(start, {1}));
+    EXPECT_EQ(read_stamps(client, time_b.key, start), nanos_after(start, {2, 3}));
+}
+
+/// @brief it should write a frame that holds only one group of two.
+TEST(WriterTests, FrameWithOneOfTwoTimeGroups) {
+    auto client = new_test_client();
+    auto [time_a, data_a] = create_indexed_pair(client);
+    auto [time_b, data_b] = create_indexed_pair(client);
+    const auto start = x::telem::Timestamp::now();
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(
+        grouped_config({data_a.key, data_b.key}, start, {{data_a.key}, {data_b.key}})
+    ));
+    x::telem::Frame fr(1);
+    fr.emplace(data_b.key, x::telem::Series(std::vector<float>{1}));
+    fr.emplace_time(1, seconds_after(start, {4}));
+    ASSERT_NIL(writer.write(fr));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+    EXPECT_TRUE(read_stamps(client, time_a.key, start).empty());
+    EXPECT_EQ(read_stamps(client, time_b.key, start), nanos_after(start, {4}));
+}
+
+/// @brief it should store the time of a group under an index channel that the writer
+/// also opens by key.
+TEST(WriterTests, TimeGroupBesideItsIndexInTheOpen) {
+    auto client = new_test_client();
+    auto [time, data] = create_indexed_pair(client);
+    const auto start = x::telem::Timestamp::now();
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(
+        grouped_config({time.key, data.key}, start, {{data.key}})
+    ));
+    x::telem::Frame fr(1);
+    fr.emplace(data.key, x::telem::Series(std::vector<float>{1, 2}));
+    fr.emplace_time(0, seconds_after(start, {1, 2}));
+    ASSERT_NIL(writer.write(fr));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+    EXPECT_EQ(read_stamps(client, time.key, start), nanos_after(start, {1, 2}));
+}
+
+/// @brief it should keep writing time by group after a change of authority.
+TEST(WriterTests, TimeGroupsAcrossSetAuthority) {
+    auto client = new_test_client();
+    auto [time_a, data_a] = create_indexed_pair(client);
+    auto [time_b, data_b] = create_indexed_pair(client);
+    const auto start = x::telem::Timestamp::now();
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(
+        grouped_config({data_a.key, data_b.key}, start, {{data_a.key}, {data_b.key}})
+    ));
+    x::telem::Frame a(1);
+    a.emplace(data_a.key, x::telem::Series(std::vector<float>{1}));
+    a.emplace_time(0, seconds_after(start, {1}));
+    ASSERT_NIL(writer.write(a));
+    ASSERT_NIL(writer.set_authority(x::control::Authority(100)));
+    x::telem::Frame b(1);
+    b.emplace(data_b.key, x::telem::Series(std::vector<float>{2}));
+    b.emplace_time(1, seconds_after(start, {2}));
+    ASSERT_NIL(writer.write(b));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+    EXPECT_EQ(read_stamps(client, time_a.key, start), nanos_after(start, {1}));
+    EXPECT_EQ(read_stamps(client, time_b.key, start), nanos_after(start, {2}));
+}
+
+/// @brief it should let the Core stamp each frame on arrival.
+TEST(WriterTests, ArrivalTimed) {
+    auto client = new_test_client();
+    auto [time, data] = create_indexed_pair(client);
+    const auto start = x::telem::Timestamp::now();
+    auto cfg = absolute_writer_config({data.key}, start, "arrival_timed_writer");
+    cfg.arrival_timed = true;
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(cfg));
+    x::telem::Frame fr(1);
+    fr.emplace(data.key, x::telem::Series(std::vector<float>{1, 2, 3}));
+    ASSERT_NIL(writer.write(fr));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+    const auto got = read_stamps(client, time.key, start);
+    ASSERT_EQ(got.size(), 3);
+    EXPECT_GE(got[0], start.nanoseconds());
+    EXPECT_LT(got[0], got[1]);
+    EXPECT_LT(got[1], got[2]);
+}
+
+/// @returns the float samples of key in bounds, in time order.
+std::vector<float> read_floats(
+    const synnax::Synnax &client,
+    const channel::Key key,
+    const x::telem::TimeRange bounds
+) {
+    auto iter = ASSERT_NIL_P(
+        client.telem.open_iterator(IteratorConfig{.channels = {key}, .bounds = bounds})
+    );
+    std::vector<float> out;
+    if (!ASSERT_NIL_P(iter.seek_ge(bounds.start))) return out;
+    while (ASSERT_NIL_P(iter.next(AUTO_SPAN))) {
+        for (std::size_t i = 0; i < iter.value.size(); i++) {
+            if (iter.value.channels->at(i) != key) continue;
+            const auto vals = iter.value.series->at(i).values<float>();
+            out.insert(out.end(), vals.begin(), vals.end());
+        }
+    }
+    EXPECT_NIL(iter.close());
+    return out;
+}
+
+/// @returns a data channel on time, and its source, which holds three samples a second
+/// apart from start.
+std::pair<channel::Channel, channel::Channel>
+create_time_of_pair(synnax::Synnax &client, const x::telem::Timestamp start) {
+    auto [time, source] = create_indexed_pair(client);
+    auto data = ASSERT_NIL_P(client.channels.create(
+        make_unique_channel_name("data"),
+        x::telem::FLOAT32_T,
+        time.key,
+        false
+    ));
+    auto writer = ASSERT_NIL_P(
+        client.telem.open_writer(absolute_writer_config({time.key, source.key}, start))
+    );
+    x::telem::Frame fr(2);
+    fr.emplace(
+        time.key,
+        x::telem::Series(
+            std::vector{start, start + x::telem::SECOND, start + x::telem::SECOND * 2}
+        )
+    );
+    fr.emplace(source.key, x::telem::Series(std::vector<float>{1, 2, 3}));
+    EXPECT_NIL(writer.write(fr));
+    ASSERT_NIL_P(writer.commit());
+    EXPECT_NIL(writer.close());
+    return {data, source};
+}
+
+/// @brief it should store each sample of a time_of writer at the time of the next
+/// sample of its source, from the sample at its start.
+TEST(WriterTests, TimeOfStoresSamplesAtTheTimesOfItsSource) {
+    auto client = new_test_client();
+    const auto start = x::telem::Timestamp::now();
+    auto [data, source] = create_time_of_pair(client, start);
+    auto cfg = absolute_writer_config({data.key}, start, "time_of_writer");
+    cfg.time_of = source.key;
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(cfg));
+    ASSERT_NIL(writer.write(
+        x::telem::Frame(data.key, x::telem::Series(std::vector<float>{10, 20}))
+    ));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+    EXPECT_EQ(
+        read_floats(client, data.key, {start, start + x::telem::HOUR}),
+        (std::vector<float>{10, 20})
+    );
+    EXPECT_EQ(
+        read_floats(
+            client,
+            data.key,
+            {start + x::telem::SECOND, start + x::telem::SECOND * 2}
+        ),
+        (std::vector<float>{20})
+    );
+}
+
+/// @brief it should refuse a time_of writer whose start is not a sample of its source,
+/// with a validation error on time_of.
+TEST(WriterTests, TimeOfRefusesAStartBetweenTheSamplesOfItsSource) {
+    auto client = new_test_client();
+    const auto start = x::telem::Timestamp::now();
+    auto [data, source] = create_time_of_pair(client, start);
+    auto cfg = absolute_writer_config(
+        {data.key},
+        start + x::telem::MILLISECOND * 500,
+        "time_of_writer"
+    );
+    cfg.time_of = source.key;
+    const auto err = client.telem.open_writer(cfg).second;
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_NE(err.data().find("time_of"), std::string::npos) << err;
 }
 }

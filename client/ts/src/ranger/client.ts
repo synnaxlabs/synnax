@@ -199,36 +199,36 @@ export class Range {
     return await this.frameClient.read(this.timeRange, channels);
   }
 
-  async write(channel: channel.Key | channel.Name, data: CrudeSeries): Promise<void>;
+  async write(
+    channel: channel.Key | channel.Name,
+    data: CrudeSeries,
+    opts?: framer.WriteChannelOptions,
+  ): Promise<void>;
   async write(
     channels: channel.Key[] | channel.Name[],
     data: CrudeSeries[],
+    opts?: framer.WriteOptions,
   ): Promise<void>;
-  async write(data: Record<channel.Key | channel.Name, CrudeSeries>): Promise<void>;
+  async write(
+    data: Record<channel.Key | channel.Name, CrudeSeries>,
+    opts?: framer.WriteOptions,
+  ): Promise<void>;
 
   /**
    * Writes telemetry to the channels, starting at the start of the range. It commits
-   * before it returns. `time` in the data holds the time of the samples, never a
-   * channel of that name.
+   * before it returns. The arguments are those of `client.write`, with no start.
+   * `time` in the data holds the time of the samples, never a channel of that name.
    * @throws {NotFoundError} if a channel does not exist.
-   * @throws {ValidationError} if the data type does not match the channel's, or if
-   * `time` is the time of no channel in the write.
+   * @throws {ValidationError} if the data type does not match the channel's, if the
+   * `time` option is given for a write of more than one channel, or if `time` in the
+   * data is the time of no channel in the write.
    */
   async write(
     channels: channel.Params | Record<channel.Key | channel.Name, CrudeSeries>,
-    data?: CrudeSeries | CrudeSeries[],
+    dataOrOpts?: CrudeSeries | CrudeSeries[] | framer.WriteOptions,
+    opts?: framer.WriteChannelOptions,
   ): Promise<void> {
-    const start = this.timeRange.start;
-    if (data == null)
-      return await this.frameClient.write(
-        start,
-        channels as Record<channel.Key | channel.Name, CrudeSeries>,
-      );
-    await this.frameClient.write(
-      start,
-      channels as channel.Key[],
-      data as CrudeSeries[],
-    );
+    await this.frameClient.write(this.timeRange.start, channels, dataOrOpts, opts);
   }
 
   /** Creates a range nested in this range. */

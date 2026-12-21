@@ -11,6 +11,7 @@ import { type channel, modbus, type Synnax } from "@synnaxlabs/client";
 import { caseconv, DataType, id, map } from "@synnaxlabs/x";
 
 import type { Channel, ReadChannel, WriteChannel } from "@/feature/modbus/task/types";
+import { Task } from "@/platform/task";
 
 const TABLES: Record<ReadChannel["type"], modbus.server.LocationType> = {
   coil: "coil",
@@ -69,20 +70,15 @@ const locationKey = (loc: AnyLocation): string => {
 };
 
 /**
- * @returns the channel that the server binds to the value a read task channel reads,
- * with the index if one is given, or zero for none.
+ * @returns the channels that the server binds to the value a read task channel reads,
+ * in the order of the reads. Each index has its own read of a value.
  */
-export const readChannel = (
+export const readChannels = (
   { reads }: modbus.server.Server,
   ch: ReadChannel,
-  index?: channel.Key,
-): channel.Key => {
+): channel.Key[] => {
   const key = locationKey(readLocation(ch));
-  return (
-    reads.find(
-      (b) => locationKey(b.location) === key && (index == null || b.index === index),
-    )?.channel ?? 0
-  );
+  return reads.filter((b) => locationKey(b.location) === key).map((b) => b.channel);
 };
 
 /**
@@ -182,34 +178,59 @@ const stage = <B extends Binding>(
   return actions;
 };
 
-const sameRead = (a: modbus.server.Read, b: modbus.server.Read): boolean =>
-  a.index === b.index && locationKey(a.location) === locationKey(b.location);
+const sameLocation = <B extends { location: AnyLocation }>(a: B, b: B): boolean =>
+  locationKey(a.location) === locationKey(b.location);
+
+// Returns the index of each channel of a wanted read, and of each stored read at the
+// value of a wanted read. A channel that is gone, or that the caller cannot retrieve,
+// has no entry.
+const readIndexes = async (
+  client: Synnax,
+  stored: modbus.server.Read[],
+  wanted: Omit<modbus.server.Read, "key">[],
+): Promise<Map<channel.Key, channel.Key>> => {
+  if (wanted.length === 0) return new Map();
+  const values = new Set(wanted.map((r) => locationKey(r.location)));
+  const keys = [
+    ...wanted.map((r) => r.channel),
+    ...stored.filter((b) => values.has(locationKey(b.location))).map((b) => b.channel),
+  ];
+  const channels = await Task.retrieveVisible(client, [...new Set(keys)]);
+  return new Map(channels.map((ch) => [ch.key, ch.isIndex ? ch.key : ch.index]));
+};
 
 /**
  * Binds channels to their values on the server. A binding replaces the binding of the
- * same channel, a read binding of the same value and index, and a write binding that
- * sets one of its addresses. Sends nothing when the server already holds each binding.
- * @throws {ValidationError} if another deploy bound the channel, or the value, of a
- * binding since the server was read.
+ * same channel, a read binding of the same value whose channel has the same index, and
+ * a write binding that sets one of its addresses. A virtual channel has no index, so
+ * its read replaces no read of another channel. A read binding whose channel the caller
+ * cannot retrieve stays. Sends nothing when the server already holds each
+ * binding.
+ * @throws {ValidationError} if another deploy bound the channel of a binding, or an
+ * address of a write binding, since the server was read.
  */
 export const bind = async (
   client: Synnax,
   server: modbus.server.Server,
   { reads = [], writes = [] }: Bindings,
 ): Promise<void> => {
+  const indexes = await readIndexes(client, server.reads, reads);
   const actions = [
     ...stage(
       "reads",
       server.reads,
       reads.map((r) => ({ ...r, key: id.create() })),
-      sameRead,
-      sameRead,
+      sameLocation,
+      (b, w) =>
+        sameLocation(b, w) &&
+        (indexes.get(w.channel) ?? 0) !== 0 &&
+        indexes.get(b.channel) === indexes.get(w.channel),
     ),
     ...stage(
       "writes",
       server.writes,
       writes.map((w) => ({ ...w, key: id.create() })),
-      (a, b) => locationKey(a.location) === locationKey(b.location),
+      sameLocation,
       (a, b) => writesOverlap(a.location, b.location),
     ),
   ];

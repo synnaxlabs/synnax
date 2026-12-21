@@ -45,6 +45,22 @@ grpc::framer::IteratorResponse data(const std::string &buffer) {
     return res;
 }
 
+/// @returns a data response whose proto frame holds channel 1, timed by clock 9, and
+/// the series of clock 9 at at.
+grpc::framer::IteratorResponse clocked(const std::int64_t at) {
+    x::telem::Frame fr(2);
+    auto data = x::telem::Series(1.5f);
+    data.clock = 9;
+    auto time = x::telem::Series(x::telem::Timestamp(at));
+    time.clock = 9;
+    fr.emplace(1, std::move(data));
+    fr.emplace(9, std::move(time));
+    grpc::framer::IteratorResponse res;
+    res.set_variant(static_cast<std::int32_t>(IteratorResponseVariant::Data));
+    *res.mutable_frame() = fr.to_proto();
+    return res;
+}
+
 class ScriptedStream final : public IteratorStream {
     std::shared_ptr<Script> script;
 
@@ -140,5 +156,23 @@ TEST(IteratorStream, StopsAfterFrameThatDoesNotDecode) {
     EXPECT_EQ(script->sent, sent);
     EXPECT_TRUE(iter.value.empty());
     ASSERT_OCCURRED_AS(iter.close(), x::errors::DECODE);
+}
+
+/// @brief it should keep only the channels that the read names from proto frames, and
+/// keep the time of the clock that it does not name from each response.
+TEST(IteratorStream, KeepsTheTimesOfAClockThatItDoesNotName) {
+    const auto script = std::make_shared<Script>();
+    script->responses.push_back(ack(true));
+    script->responses.push_back(clocked(5));
+    script->responses.push_back(clocked(6));
+    script->responses.push_back(ack(true));
+    const auto client = scripted_client(script);
+    auto iter = ASSERT_NIL_P(client.open_iterator(CONFIG));
+    ASSERT_TRUE(ASSERT_NIL_P(iter.next()));
+    EXPECT_EQ(*iter.value.channels, (std::vector<std::uint32_t>{1, 1}));
+    ASSERT_NE(iter.value.times, nullptr);
+    ASSERT_EQ(iter.value.times->size(), 2);
+    EXPECT_EQ(iter.value.times->at(0).series.at<std::int64_t>(0), 5);
+    EXPECT_EQ(iter.value.times->at(1).series.at<std::int64_t>(0), 6);
 }
 }

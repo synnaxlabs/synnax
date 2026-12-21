@@ -294,6 +294,14 @@ std::vector<synnax::channel::Key> Receiver::channels() const {
     return this->reader.channels();
 }
 
+std::vector<std::vector<synnax::channel::Key>> Receiver::time_groups() const {
+    return this->reader.time_groups();
+}
+
+std::vector<synnax::channel::Key> Receiver::indexes() const {
+    return this->reader.indexes();
+}
+
 void Receiver::drop() {
     if (this->framer != nullptr) this->framer->clear();
 }

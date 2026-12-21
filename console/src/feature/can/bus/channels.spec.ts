@@ -63,7 +63,8 @@ describe("CAN.Bus.CHANNELS", async () => {
       before,
     );
     const stored = await client.can.buses.retrieve({ key: bus.key });
-    expect(stored.reads).toEqual({ "e#m": { index, channels: { "/a_b": field } } });
+    // The record stores no index: each channel holds its own.
+    expect(stored.reads).toEqual({ "e#m": { channels: { "/a_b": field } } });
     expect(stored.writes).toEqual({ "t#f": { channel: command } });
     expect(CAN.Bus.CHANNELS.of(stored)).toEqual({
       read: stored.reads,
@@ -117,7 +118,7 @@ describe("CAN.Bus.CHANNELS", async () => {
       CAN.Bus.CHANNELS.store(client, { ...holder, write: { "t#f": command } }, before),
     ]);
     const stored = await client.can.buses.retrieve({ key: bus.key });
-    expect(stored.reads).toEqual(read);
+    expect(stored.reads).toEqual({ "e#m": { channels: { "/a": field } } });
     expect(stored.writes).toEqual({ "t#f": { channel: command } });
   });
 

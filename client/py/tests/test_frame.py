@@ -1904,6 +1904,7 @@ def _writer(
     found: list[ChannelPayload],
     *,
     clocks: list[int] | None = None,
+    groups: list[Any] | None = None,
     strict: bool = False,
 ) -> WriteFrameAdapter:
     """Returns the adapter of a writer open on channels. Any later lookup fails."""
@@ -1911,7 +1912,7 @@ def _writer(
     adapter = WriteFrameAdapter(
         retriever=Retriever(client=client), strict_data_types=strict
     )
-    adapter.update(channels)
+    adapter.update(channels, time_groups=groups)
     adapter.set_clocks(clocks or [])
     return adapter
 
@@ -2045,6 +2046,82 @@ class TestWriteTime:
             4: [1.0],
             9: [5],
         }
+
+    @pytest.mark.parametrize(
+        ("data", "want"),
+        [
+            ({"time": [5], 3: [1.0]}, {3: [1.0], 1: [5]}),
+            ({"time": [5], 4: [1.0]}, {4: [1.0], 2: [5]}),
+            (
+                {"time": [5], 3: [1.0], 4: [2.0], 5: [3.0]},
+                {3: [1.0], 4: [2.0], 5: [3.0], 1: [5], 2: [5]},
+            ),
+            ({"time": [5], 8: [1.0]}, {8: [1.0], 1: [5]}),
+            ({"time": [5], 3: [1.0], 6: [9]}, {3: [1.0], 6: [9], 1: [5]}),
+        ],
+    )
+    def test_groups(self, data: Any, want: dict[int, list[Any]]) -> None:
+        """Should send the time once under each clock that the Core returned for the
+        groups of the write. Groups 1 and 3 share an index, so they share a clock, and
+        channel 8 is of group 1 but has another index."""
+        adapter = _writer(
+            [3, 4, 5, 8, 6],
+            [_data(3, 1), _data(4, 2), _data(5, 1), _data(8, 7), _index(6, "stamps")],
+            clocks=[1, 2, 1],
+            groups=[[3, 8], [4], [5]],
+        )
+        assert _columns(adapter.adapt(data)) == want
+
+    def test_virtual_channel_in_a_group(self) -> None:
+        """Should refuse a time for a virtual channel, also when a group holds it."""
+        adapter = _writer([4, 3], [_CALC, _data(3, 1)], clocks=[1], groups=[[4, 3]])
+        with pytest.raises(sy.ValidationError, match="use its key"):
+            adapter.adapt(_data_of({"time": [5], 4: [1.0]}))
+
+    @pytest.mark.parametrize(
+        "index",
+        [
+            pd.DatetimeIndex([5000, 6000]),
+            pd.DatetimeIndex([5000, 6000], name="stamps"),
+            pd.DatetimeIndex([5000, 6000]).as_unit("us"),
+            pd.DatetimeIndex([5000, 6000], tz="UTC"),
+            pd.DatetimeIndex([5000, 6000], tz="UTC").tz_convert("America/Denver"),
+        ],
+    )
+    @pytest.mark.parametrize("strict", [False, True])
+    def test_datetime_index(self, index: pd.DatetimeIndex, strict: bool) -> None:
+        """Should send the DatetimeIndex of a DataFrame as the time, in nanoseconds
+        since the epoch in UTC."""
+        adapter = _writer(["d3"], [_data(3, 1)], clocks=[1], strict=strict)
+        frame = adapter.adapt(pd.DataFrame({"d3": [1.0, 2.0]}, index=index))
+        assert _columns(frame) == {3: [1.0, 2.0], 1: [5000, 6000]}
+        adapter.codec.encode(frame)
+
+    @pytest.mark.parametrize("column", ["time", "stamps"])
+    def test_datetime_index_beside_a_time_column(self, column: str) -> None:
+        """Should send the time column or the index channel column of a DataFrame, not
+        its DatetimeIndex."""
+        adapter = _writer(
+            ["stamps", "d3"], [_index(1, "stamps"), _data(3, 1)], clocks=[1]
+        )
+        df = pd.DataFrame(
+            {column: [7, 8], "d3": [1.0, 2.0]}, index=pd.DatetimeIndex([5, 6])
+        )
+        assert _columns(adapter.adapt(df)) == {1: [7, 8], 3: [1.0, 2.0]}
+
+    def test_datetime_index_of_no_clock(self) -> None:
+        """Should ignore a DatetimeIndex, a blank in it too, that is the time of no
+        channel in the DataFrame."""
+        adapter = _writer(["calc"], [_CALC])
+        df = pd.DataFrame({"calc": [1.0]}, index=pd.DatetimeIndex([pd.NaT]))
+        assert _columns(adapter.adapt(df)) == {4: [1.0]}
+
+    def test_datetime_index_with_blank(self) -> None:
+        """Should refuse a DatetimeIndex that holds a blank."""
+        adapter = _writer(["d3"], [_data(3, 1)], clocks=[1])
+        df = pd.DataFrame({"d3": [1.0]}, index=pd.DatetimeIndex([pd.NaT]))
+        with pytest.raises(ValueError, match="'index' has missing values"):
+            adapter.adapt(df)
 
     @pytest.mark.parametrize("name", ["index", "data"])
     def test_open_names_a_channel_time(self, name: str) -> None:

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -1012,7 +1013,10 @@ TEST(ChannelStateTest, ReadSeries_ReturnsDataAndTimeForIndexedChannel) {
     channel_state.ingest(::x::telem::Frame(1, clocked(std::move(data), 2)));
     channel_state.ingest(::x::telem::Frame(2, clocked(std::move(time), 2)));
 
-    auto [result_data, result_time, first, ok] = channel_state.read_series(1);
+    auto [result_data, result_time, first, ok, group_times, writers] = channel_state
+                                                                           .read_series(
+                                                                               1
+                                                                           );
     ASSERT_TRUE(ok);
     EXPECT_EQ(first, 0);
     ASSERT_EQ(result_data.series.size(), 1);
@@ -1031,18 +1035,27 @@ TEST(ChannelStateTest, ReadSeries_ReturnsDataOnlyForNonIndexedChannel) {
     auto data = ::x::telem::Series(std::vector<float>{3.0f, 4.0f});
     channel_state.ingest(::x::telem::Frame(1, std::move(data)));
 
-    auto [result_data, result_time, first, ok] = channel_state.read_series(1);
+    auto [result_data, result_time, first, ok, group_times, writers] = channel_state
+                                                                           .read_series(
+                                                                               1
+                                                                           );
     ASSERT_TRUE(ok);
     EXPECT_EQ(first, 0);
     ASSERT_EQ(result_data.series.size(), 1);
     EXPECT_EQ(result_data.series[0].at<float>(0), 3.0f);
     EXPECT_EQ(result_data.series[0].at<float>(1), 4.0f);
     EXPECT_TRUE(result_time.series.empty());
+    ASSERT_EQ(group_times.size(), 1);
+    EXPECT_FALSE(group_times[0].has_value()) << "a frame with no groups gives no time";
+    EXPECT_EQ(writers, std::vector<std::uint64_t>{0});
 }
 
 TEST(ChannelStateTest, ReadSeries_ReturnsFalseForUnknownChannel) {
     State channel_state;
-    auto [result_data, result_time, first, ok] = channel_state.read_series(99);
+    auto [result_data, result_time, first, ok, group_times, writers] = channel_state
+                                                                           .read_series(
+                                                                               99
+                                                                           );
     ASSERT_FALSE(ok);
     EXPECT_EQ(first, 0);
     EXPECT_TRUE(result_data.series.empty());
@@ -1059,7 +1072,10 @@ TEST(ChannelStateTest, ReadSeries_GivesNoTimeWhenTheClockHasNone) {
     auto data = ::x::telem::Series(std::vector<float>{1.0f});
     channel_state.ingest(::x::telem::Frame(1, clocked(std::move(data), 2)));
 
-    auto [result_data, result_time, first, ok] = channel_state.read_series(1);
+    auto [result_data, result_time, first, ok, group_times, writers] = channel_state
+                                                                           .read_series(
+                                                                               1
+                                                                           );
     ASSERT_TRUE(ok);
     EXPECT_EQ(first, 0);
     ASSERT_EQ(result_data.series.size(), 1) << "data stays readable without its time";
@@ -3290,7 +3306,12 @@ TEST(GroupFlush, OrdersAStoredOutputWithNoIndexByTime) {
     ASSERT_EQ(series_of(out, 1).size(), 2);
     EXPECT_EQ(out.at<double>(1, 0), 2.0);
     EXPECT_EQ(out.at<double>(1, 1), 1.0);
-    EXPECT_EQ(out.size(), 1) << "a group with no clock sends no time yet";
+    EXPECT_EQ(out.size(), 1) << "a group with no clock sends its time by position";
+    ASSERT_NE(out.times, nullptr);
+    ASSERT_EQ(out.times->size(), 1);
+    EXPECT_EQ(out.times->at(0).group, 0);
+    EXPECT_EQ(out.times->at(0).series.at<int64_t>(0), SUPPLIED);
+    EXPECT_EQ(out.times->at(0).series.at<int64_t>(1), LATER);
 }
 
 /// @brief it should give the time written to an index by name to the outputs on it,
@@ -3456,5 +3477,213 @@ TEST(OnClockTest, ReadsAnIndexByName) {
     auto checker = ASSERT_NIL_P(on.s->node("source"));
     EXPECT_EQ(checker.output(0)->at<int64_t>(1), 200);
     EXPECT_EQ(checker.output_time(0)->at<int64_t>(1), 200);
+}
+
+/// @brief it should list the channels of each group with no clock, in the order of
+/// the groups, and no group with a clock.
+TEST(TimeGroups, ListsOnlyTheGroupsWithNoClock) {
+    const std::vector<Group> groups{
+        {.channels = {1}, .clock = 0},
+        {.channels = {3, 5}, .clock = 4},
+        {.channels = {6}, .clock = 0},
+    };
+    EXPECT_EQ(
+        time_groups(groups),
+        (std::vector<std::vector<types::ChannelKey>>{{1}, {6}})
+    );
+}
+
+/// @brief it should list no group for outputs on one index.
+TEST(TimeGroups, ListsNoGroupForOutputsOnOneIndex) {
+    const std::vector<Digest> digests{
+        {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
+        {.key = 3, .data_type = x::telem::FLOAT64_T, .index = 2},
+    };
+    EXPECT_TRUE(time_groups(create_groups(digests, {1, 3})).empty());
+}
+
+/// @brief it should give the time of a group with no clock by its position among the
+/// groups with no clock, and the time of an index group under its index.
+TEST(GroupFlush, GivesAGroupWithNoClockItsTimeByPosition) {
+    auto s = state_of({
+        {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
+        {.key = 3, .data_type = x::telem::FLOAT64_T, .index = 0},
+        {.key = 4, .data_type = x::telem::FLOAT64_T, .index = 0},
+    });
+    write_flow(s, 1, {1.0}, {SUPPLIED});
+    write_flow(s, 4, {4.0}, {LATER});
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED);
+    EXPECT_EQ(out.at<double>(4, 0), 4.0);
+    ASSERT_NE(out.times, nullptr);
+    ASSERT_EQ(out.times->size(), 1);
+    EXPECT_EQ(out.times->at(0).group, 1) << "4 is in the second group with no clock";
+    EXPECT_EQ(out.times->at(0).series.at<int64_t>(0), LATER);
+}
+
+/// @brief it should give outputs on one index no time by position, so that a cycle that
+/// writes one of them sends the frame that it sends on main.
+TEST(GroupFlush, GivesOutputsOnOneIndexNoTimeByPosition) {
+    auto s = two_on_index();
+    write_flow(s, 1, {1.0}, {SUPPLIED});
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.times, nullptr);
+    EXPECT_EQ(out.size(), 2);
+    EXPECT_EQ(out.at<double>(1, 0), 1.0);
+    EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED);
+}
+
+namespace {
+/// @brief returns a frame that writer published on the bus, with data on ch in time
+/// group group, and time as the time of that group.
+::x::telem::Frame bus_frame(
+    const std::uint64_t writer,
+    const types::ChannelKey ch,
+    ::x::telem::Series data,
+    const std::uint32_t group,
+    ::x::telem::Series time
+) {
+    ::x::telem::Frame frame(2);
+    frame.writer = writer;
+    frame.groups = std::make_unique<std::vector<std::uint32_t>>();
+    frame.emplace(ch, std::move(data));
+    frame.groups->back() = group;
+    frame.emplace_time(group, std::move(time));
+    return frame;
+}
+
+/// @brief returns a series of one stamp at alignment a.
+::x::telem::Series stamp_at(const int64_t stamp, const uint64_t a) {
+    return aligned_at(::x::telem::Series(stamp), a);
+}
+}
+
+/// @brief it should pair a series with no clock from the bus with the time that its
+/// writer gave its group in the same frame.
+TEST(OnGroupTimeTest, PairsASeriesWithNoClockWithTheTimeOfItsGroup) {
+    OnUnderTest on(10, {{10, ::x::telem::FLOAT32_T, 0}});
+    on.s->ingest(bus_frame(
+        7,
+        10,
+        aligned_at(::x::telem::Series(std::vector<float>{1, 2}), 0),
+        0,
+        aligned_at(::x::telem::Series(std::vector<int64_t>{100, 200}), 0)
+    ));
+    bool changed = false;
+    const auto [d, t] = on.next(changed);
+    ASSERT_TRUE(changed);
+    EXPECT_EQ(d, 2);
+    EXPECT_EQ(t, 2);
+    auto checker = ASSERT_NIL_P(on.s->node("source"));
+    EXPECT_EQ(checker.output_time(0)->at<int64_t>(0), 100);
+    EXPECT_EQ(checker.output_time(0)->at<int64_t>(1), 200);
+}
+
+/// @brief it should start the mark again when another writer sends the channel, since
+/// each writer aligns its groups with no clock on its own.
+TEST(OnGroupTimeTest, StartsTheMarkAgainForANewWriter) {
+    const Stretches t(10, {{10, ::x::telem::FLOAT32_T, 0}});
+    t.on.s->ingest(
+        bus_frame(7, 10, aligned_at(::x::telem::Series(1.0f), 5), 0, stamp_at(100, 5))
+    );
+    t.expect_fire(1);
+    t.clear_reads();
+    t.on.s->ingest(
+        bus_frame(8, 10, aligned_at(::x::telem::Series(2.0f), 0), 0, stamp_at(200, 0))
+    );
+    const auto fired = t.fire();
+    ASSERT_TRUE(fired.has_value()) << "the new writer's series is not behind the mark";
+    EXPECT_FLOAT_EQ(fired.value().first, 2);
+    EXPECT_EQ(fired.value().second, 200);
+}
+
+/// @brief it should keep the mark for one writer, so that a series behind it does not
+/// fire again.
+TEST(OnGroupTimeTest, KeepsTheMarkForOneWriter) {
+    const Stretches t(10, {{10, ::x::telem::FLOAT32_T, 0}});
+    t.on.s->ingest(
+        bus_frame(7, 10, aligned_at(::x::telem::Series(1.0f), 5), 0, stamp_at(100, 5))
+    );
+    t.expect_fire(1);
+    t.clear_reads();
+    t.on.s->ingest(
+        bus_frame(7, 10, aligned_at(::x::telem::Series(2.0f), 0), 0, stamp_at(200, 0))
+    );
+    EXPECT_FALSE(t.fire().has_value()) << "the series is behind the mark";
+}
+
+/// @brief it should stamp a series with no clock and no group on its arrival, though
+/// the frame holds the time of a group.
+TEST(OnGroupTimeTest, StampsASeriesWithNoGroupOnArrival) {
+    const Stretches t(10, {{10, ::x::telem::FLOAT32_T, 0}});
+    auto frame = bus_frame(
+        7,
+        20,
+        aligned_at(::x::telem::Series(9.0f), 0),
+        0,
+        stamp_at(100, 0)
+    );
+    frame.emplace(10, aligned_at(::x::telem::Series(1.0f), 0));
+    t.on.s->ingest(frame);
+    const auto fired = t.fire();
+    ASSERT_TRUE(fired.has_value());
+    EXPECT_FLOAT_EQ(fired.value().first, 1);
+    EXPECT_EQ(fired.value().second, 0) << "the first stamp that the cycle reserves";
+}
+
+/// @brief it should pair a series with a clock with the time under its index, and not
+/// with the time of its group.
+TEST(OnGroupTimeTest, PairsASeriesWithAClockByItsIndex) {
+    const Stretches t(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    auto frame = bus_frame(
+        7,
+        10,
+        clocked(aligned_at(::x::telem::Series(1.0f), 0), 11),
+        0,
+        stamp_at(999, 0)
+    );
+    frame.emplace(11, clocked(stamp_at(100, 0), 11));
+    t.on.s->ingest(frame);
+    const auto fired = t.fire();
+    ASSERT_TRUE(fired.has_value());
+    EXPECT_EQ(fired.value().second, 100);
+}
+
+/// @brief it should keep the group time of a series that a flush keeps.
+TEST(OnGroupTimeTest, KeepsTheGroupTimeOfAKeptSeriesThroughAFlush) {
+    const Stretches t(10, {{10, ::x::telem::FLOAT32_T, 0}});
+    t.on.s->ingest(
+        bus_frame(7, 10, aligned_at(::x::telem::Series(1.0f), 0), 0, stamp_at(100, 0))
+    );
+    t.on.s->ingest(
+        bus_frame(7, 10, aligned_at(::x::telem::Series(2.0f), 1), 0, stamp_at(200, 1))
+    );
+    t.clear_reads();
+    const auto fired = t.fire();
+    ASSERT_TRUE(fired.has_value());
+    EXPECT_FLOAT_EQ(fired.value().first, 2);
+    EXPECT_EQ(fired.value().second, 200);
+}
+
+/// @brief it should not fire on a series whose group time holds another number of
+/// samples, and fire on the next series.
+TEST(OnGroupTimeTest, SkipsAGroupTimeOfAnotherLength) {
+    const Stretches t(10, {{10, ::x::telem::FLOAT32_T, 0}});
+    t.on.s->ingest(bus_frame(
+        7,
+        10,
+        aligned_at(::x::telem::Series(std::vector<float>{1, 2}), 0),
+        0,
+        stamp_at(100, 0)
+    ));
+    t.on.s->ingest(
+        bus_frame(7, 10, aligned_at(::x::telem::Series(3.0f), 2), 0, stamp_at(300, 2))
+    );
+    const auto fired = t.fire();
+    ASSERT_TRUE(fired.has_value());
+    EXPECT_FLOAT_EQ(fired.value().first, 3);
+    EXPECT_EQ(fired.value().second, 300);
 }
 }
