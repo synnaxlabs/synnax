@@ -144,9 +144,9 @@ func logTruncation(
 }
 
 // offsetResolver translates sample positions to byte offsets in a range, by the data
-// type that the range names. A range of a fixed density takes them from the density, and
-// a range of a variable type from offset tables, which the first read of the range fills
-// by a scan of its length prefixes.
+// type that the range names. A range of a fixed density takes them from the density,
+// and a range of a variable type from offset tables, which the first read of the range
+// fills by a scan of its length prefixes.
 type offsetResolver struct {
 	ins alamos.Instrumentation
 	// density is that of the type of the channel, for a range that names no type.

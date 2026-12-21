@@ -43,8 +43,8 @@ type Writer struct {
 	// err is the error that broke the writer.
 	err    error
 	closed bool
-	// writes counts the Writes. A pause marks the Write that found it, since a Write can
-	// check a frame more than once.
+	// writes counts the Writes. A pause marks the Write that found it, since a Write
+	// can check a frame more than once.
 	writes int
 	// excluded holds the keys that a Write leaves out, kept between calls so that a
 	// write that skips allocates nothing.
