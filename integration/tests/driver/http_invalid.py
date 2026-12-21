@@ -34,12 +34,12 @@ class HTTPInvalidConfig(SimulatorCase):
     """Verify the driver rejects invalid HTTP task configurations.
 
     Tests (run sequentially):
-        1. Nonexistent server — server key that doesn't exist.
-        2. No messages — an endpoint that reads no ICD messages.
+        1. Nonexistent server: a server key that doesn't exist.
+        2. No messages: an endpoint that reads no ICD messages.
         3. Open parameter: a parameter of the request with no value and no default.
-        4. Nonexistent channel key — Synnax channel that doesn't exist.
-        5. Invalid JSON pointer — pointer to a path that doesn't exist (runtime).
-        6. Duplicate channel — two tasks using the same channel.
+        4. Nonexistent channel key: a Synnax channel that doesn't exist.
+        5. Invalid JSON pointer: a pointer to a path that doesn't exist (runtime).
+        6. Duplicate channel: two tasks using the same channel.
     """
 
     sim_classes = [HTTPSim]
