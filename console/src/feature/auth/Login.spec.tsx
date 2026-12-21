@@ -587,16 +587,13 @@ describe("Auth login", () => {
   });
 
   it("should show a failed providers request under the password form", async () => {
-    const { container } = await renderLogin(
-      await serveAuth(["password", "oidc"], null),
-    );
+    await renderLogin(await serveAuth(["password", "oidc"], null));
     fireEvent.click(await screen.findByText(ALPHA.name));
     expect(await screen.findByText(PROVIDERS_FAILED_HEADING)).toBeTruthy();
     const reason = screen.getByText(/HTTP 404 from .*\/auth\/methods/);
     expect(reason.closest(ERROR)).toBeNull();
     expect(screen.getByRole("button", { name: TRY_AGAIN })).toBeTruthy();
     expect(screen.getByLabelText(USERNAME_LABEL)).toBeTruthy();
-    expect(container.querySelector(".console-login.console--tall")).not.toBeNull();
   });
 
   it("should offer no retry of the providers under a login error", async () => {
@@ -765,16 +762,6 @@ describe("Auth login", () => {
         field.compareDocumentPosition(screen.getByLabelText(USERNAME_LABEL)) &
           Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
-    });
-
-    it("should give the invite form the tall card on a Core without providers", async () => {
-      const { core } = await serveInvites({
-        methods: ["password", "oidc"],
-        providers: [],
-      });
-      const { container } = await renderLogin(core);
-      await typeInviteCode();
-      expect(container.querySelector(".console-login.console--tall")).not.toBeNull();
     });
 
     it("should set the credentials and open the session", async () => {

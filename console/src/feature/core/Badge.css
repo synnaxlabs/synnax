@@ -9,42 +9,53 @@
  * included in the file licenses/APL.txt.
  */
 
-.console-core-badge__user {
-    min-width: 0;
-    color: var(--pluto-text-color);
+/* The pack squares the inner corners of each menu frame, and the button takes them. */
+:is(.console-core-badge__account, .console-core-badge__status) {
+    justify-content: center;
+    border-radius: inherit;
+    width: var(--pluto-height-medium);
+    height: var(--pluto-height-medium);
+    padding: 0;
 }
 
-.console-core-badge__dialog {
-    width: 300px;
+/* The avatar sits inside its half as the status icon does, with no ring of its own. */
+.console-core-badge__avatar {
+    --pluto-avatar-size: 18px;
+    --pluto-avatar-ring: 0px;
+    --pluto-avatar-radius: 3px;
+
+    box-shadow: none;
+}
+
+.console-core-badge__menu {
+    width: 260px;
 
     .console-core-badge__body {
-        padding: 1.5rem 2rem;
+        padding: 1rem 1.5rem;
     }
 
-    .console-core-badge__name,
-    .console-core-badge__address {
-        .lyra-btn {
-            opacity: 0;
-        }
-
-        &:is(:hover, :focus-within) .lyra-btn {
-            opacity: 1;
-        }
-    }
-
-    .console-core-badge__address > p {
-        cursor: pointer;
+    .console-core-badge__person {
+        min-width: 0;
     }
 
     .console-core-badge__state {
         margin-left: auto;
     }
 
-    .console-core-badge__actions {
-        padding: 1rem;
+    .console-core-badge__address > p {
+        cursor: pointer;
+    }
 
-        > * {
-            flex: 1 1 0;
-        }
+    /* The copy button shows on hover, or when the keyboard reaches it. */
+    .console-core-badge__address .lyra-btn {
+        opacity: 0;
+    }
+
+    .console-core-badge__address:is(:hover, :has(:focus-visible)) .lyra-btn {
+        opacity: 1;
+    }
+
+    .console-core-badge__actions {
+        padding: 0.5rem 1rem 1rem;
     }
 }

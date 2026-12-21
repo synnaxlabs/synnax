@@ -52,19 +52,15 @@ class AccessClient(ResourceClient):
         )
 
     def log_out_via_badge(self) -> None:
-        """Log out via the Core badge dropdown.
+        """Log out via the account menu.
 
-        Clicks the Core badge, then clicks "Log out" in the dropdown.
+        Clicks the avatar in the top bar, then clicks "Log out" in the menu.
         After logout, the login screen will be displayed.
         """
-        user_badge = self.layout.page.get_by_role(
-            "button", name="Core menu", exact=True
-        )
-        user_badge.click()
+        self.layout.page.get_by_role("button", name="Account menu", exact=True).click()
         sy.sleep(0.3)
 
-        # The Profile settings page has its own Log out button.
-        self.layout.dialog.get_by_role("button", name="Log out").click()
+        self.layout.page.get_by_role("menuitem", name="Log out", exact=True).click()
         sy.sleep(0.5)
 
         self.layout.page.get_by_label("Username", exact=True).wait_for(
@@ -142,17 +138,17 @@ class AccessClient(ResourceClient):
         )
 
     def get_current_role(self) -> str | None:
-        """Get the role name shown in the Core badge dialog.
+        """Get the role name shown in the account menu.
 
-        Opens the badge dialog, reads the role, and closes it again.
+        Opens the account menu, reads the role, and closes it again.
 
-        :returns: The role name, or None if the badge shows none.
+        :returns: The role name, or None if the menu shows none.
         """
-        badge = self.layout.page.locator(".lyra-dialog__trigger:has(.lyra-icon--user)")
+        badge = self.layout.page.get_by_role("button", name="Account menu", exact=True)
         if badge.count() == 0 or not badge.is_visible():
             return None
         badge.click()
-        role = self.layout.page.locator(".console-user-info__role")
+        role = self.layout.page.locator(".console-core-badge__role")
         try:
             role.wait_for(state="visible", timeout=5000)
             return role.inner_text().strip()
