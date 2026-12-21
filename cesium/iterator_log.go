@@ -146,13 +146,32 @@ func (v *logView) grow() {
 	v.want = 0
 }
 
-// add adds key to the keys of v, and returns its index. A data key must come before the
-// first load, since the clocks that a load adds follow the data keys.
-func (v *logView) add(key ChannelKey) int {
-	v.keys = append(v.keys, key)
+// add adds clock to the keys of v, and returns its index.
+func (v *logView) add(clock ChannelKey) int {
+	v.keys = append(v.keys, clock)
 	v.chs = append(v.chs, viewKey{})
 	v.live++
 	return len(v.keys) - 1
+}
+
+// join adds the data key to the keys of v, before the clocks of extra, and returns its
+// index. No call of the read may run, so v holds no load and no clock has a cursor. The
+// next seek loads v anew, since a load that the last park kept lacks key.
+func (v *logView) join(key ChannelKey) int {
+	if invariants.Enabled && v.loaded {
+		panic("cesium: a key joins a pointer log view that holds a load")
+	}
+	if v.kept {
+		v.unkeep()
+	}
+	i := len(v.keys) - len(v.extra)
+	v.keys = slices.Insert(v.keys, i, key)
+	v.chs = slices.Insert(v.chs, i, viewKey{})
+	v.live++
+	for _, x := range v.extra {
+		x.src.nth++
+	}
+	return i
 }
 
 // isClock reports whether key i of v is its home clock or a clock of extra.
