@@ -39,4 +39,48 @@ TEST(ProgramTest, testProgramProtobufRoundTrip) {
     ASSERT_EQ(reconstructed.output_memory_bases.at("output1"), 1024);
     ASSERT_EQ(reconstructed.output_memory_bases.at("output2"), 2048);
 }
+
+/// @brief it should round-trip the time groups of a Program through protobuf and JSON.
+TEST(ProgramTest, testTimeGroupsRoundTrip) {
+    Program original;
+    original.time_groups = std::vector<ir::TimeGroup>{{.channels = {3, 5}}};
+    original.wasm = {0x00, 0x61};
+
+    const auto pb = ASSERT_NIL_P(original.to_proto());
+    ASSERT_EQ(pb.time_groups().values_size(), 1);
+    EXPECT_EQ(pb.wasm().size(), 2);
+    const auto from_pb = ASSERT_NIL_P(Program::from_proto(pb));
+    ASSERT_TRUE(from_pb.time_groups.has_value());
+    ASSERT_EQ(from_pb.time_groups->size(), 1);
+    EXPECT_EQ(from_pb.time_groups->at(0).channels, std::vector<std::uint32_t>({3, 5}));
+    EXPECT_EQ(from_pb.wasm.size(), 2);
+
+    x::json::Parser parser(original.to_json());
+    const auto from_json = Program::parse(parser);
+    ASSERT_NIL(parser.error());
+    ASSERT_TRUE(from_json.time_groups.has_value());
+    ASSERT_EQ(from_json.time_groups->size(), 1);
+    EXPECT_EQ(
+        from_json.time_groups->at(0).channels,
+        std::vector<std::uint32_t>({3, 5})
+    );
+}
+
+/// @brief it should leave the time groups of a Program with none unset through
+/// protobuf and JSON.
+TEST(ProgramTest, testNoTimeGroupsRoundTrip) {
+    Program original;
+
+    const auto pb = ASSERT_NIL_P(original.to_proto());
+    EXPECT_FALSE(pb.has_time_groups());
+    const auto from_pb = ASSERT_NIL_P(Program::from_proto(pb));
+    EXPECT_FALSE(from_pb.time_groups.has_value());
+
+    const auto j = original.to_json();
+    EXPECT_FALSE(j.contains("time_groups"));
+    x::json::Parser parser(j);
+    const auto from_json = Program::parse(parser);
+    ASSERT_NIL(parser.error());
+    EXPECT_FALSE(from_json.time_groups.has_value());
+}
 }
