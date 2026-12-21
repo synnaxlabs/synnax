@@ -149,7 +149,7 @@ class ChannelsAndClipboard(ConsoleCase):
             lambda s: len(_added(s, before)) == 1, what="the symbol the drop made"
         )
         made = _added(stored, before)[0].config
-        assert made.variant == "value", f"Expected a value, got {made.variant}"
+        assert made.variant == "readout", f"Expected a readout, got {made.variant}"
         assert getattr(made, "channel", None) == state, "Expected the state bound"
 
     def test_paste_properties(

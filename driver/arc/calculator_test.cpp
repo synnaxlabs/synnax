@@ -20,6 +20,7 @@
 #include "arc/cpp/runtime/testutil/module.h"
 #include "driver/arc/calculator.h"
 #include "driver/arc/task.h"
+#include "wasmtime/wat.hh"
 
 namespace driver::arc {
 class CalculatorTest : public ::testing::Test {
@@ -182,6 +183,8 @@ constexpr ::arc::types::ChannelKey INDEX = 2;
 constexpr ::arc::types::ChannelKey CALC = 10;
 /// @brief a calculated channel that reads CALC.
 constexpr ::arc::types::ChannelKey OUTER = 20;
+/// @brief a calculated timestamp channel that holds the time of BASE.
+constexpr ::arc::types::ChannelKey STAMPS = 30;
 
 /// @brief returns a FLOAT64 param named name.
 ::arc::types::Param f64_param(const std::string &name) {
@@ -247,9 +250,96 @@ synnax::arc::Calculation calculation(
     return c;
 }
 
+/// @brief returns the param named name of the Arc timestamp type.
+::arc::types::Param timestamp_param(const std::string &name) {
+    ::arc::types::Param p;
+    p.name = name;
+    p.type.kind = ::arc::types::Kind::I64;
+    ::arc::types::Unit unit;
+    unit.dimensions.time = 1;
+    unit.scale = 1;
+    unit.name = "ns";
+    p.type.unit = unit;
+    return p;
+}
+
+/// @brief returns the compiled calculation `return time.of(in)` into out: a time.of
+/// node on in feeds the hidden timestamp input of the function beside the value of in.
+synnax::arc::Calculation time_of_calculation(
+    const ::arc::types::ChannelKey in,
+    const ::arc::types::ChannelKey out
+) {
+    synnax::arc::Calculation c{.channel = out};
+    auto &prog = c.program;
+    prog.root.mode = ::arc::ir::ScopeMode::Parallel;
+    prog.root.liveness = ::arc::ir::Liveness::Always;
+    ::arc::ir::Node on;
+    on.key = "on";
+    on.type = "on";
+    on.inputs.push_back(channel_param(in));
+    on.outputs.push_back(f64_param(::arc::ir::default_output_param));
+    on.channels.read[in] = "channel";
+    ::arc::ir::Node of;
+    of.key = "of";
+    of.type = "time.of";
+    of.inputs.push_back(channel_param(in));
+    of.outputs.push_back(timestamp_param(::arc::ir::default_output_param));
+    of.channels.read[in] = "channel";
+    ::arc::ir::Function fn{.key = "calculation"};
+    fn.inputs.push_back(f64_param("in"));
+    fn.inputs.push_back(timestamp_param("in_time"));
+    fn.outputs.push_back(timestamp_param(::arc::ir::default_output_param));
+    ::arc::ir::Node calc;
+    calc.key = "calculation";
+    calc.type = "calculation";
+    calc.inputs = fn.inputs;
+    calc.outputs = fn.outputs;
+    ::arc::ir::Node write;
+    write.key = "write";
+    write.type = "write";
+    write.inputs.push_back(timestamp_param(::arc::ir::default_input_param));
+    write.inputs.push_back(channel_param(out));
+    write.outputs.push_back(timestamp_param(::arc::ir::default_output_param));
+    write.channels.write[out] = "channel";
+    prog.functions.push_back(fn);
+    for (const auto &n: {on, of, calc, write})
+        prog.nodes.push_back(n);
+    prog.edges.emplace_back(
+        ::arc::ir::Handle{"on", ::arc::ir::default_output_param},
+        ::arc::ir::Handle{"calculation", "in"},
+        ::arc::ir::EdgeKind::Continuous
+    );
+    prog.edges.emplace_back(
+        ::arc::ir::Handle{"of", ::arc::ir::default_output_param},
+        ::arc::ir::Handle{"calculation", "in_time"},
+        ::arc::ir::EdgeKind::Continuous
+    );
+    prog.edges.emplace_back(
+        ::arc::ir::Handle{"calculation", ::arc::ir::default_output_param},
+        ::arc::ir::Handle{"write", ::arc::ir::default_input_param},
+        ::arc::ir::EdgeKind::Continuous
+    );
+    prog.root.strata.push_back(
+        {::arc::ir::node_member("on"), ::arc::ir::node_member("of")}
+    );
+    for (const auto &key: {"calculation", "write"})
+        prog.root.strata.push_back({::arc::ir::node_member(key)});
+    prog.wasm = wasmtime::wat2wasm(R"((module
+        (memory (export "memory") 1)
+        (global (export "$loop_budget") (mut i64) (i64.const 0))
+        (func (export "calculation") (param f64 i64) (result i64) (local.get 1))
+    ))")
+                    .unwrap();
+    return c;
+}
+
 /// @brief loads a calculator for calculations with no Core. BASE, CALC, and OUTER
 /// share INDEX, and CALC and OUTER are virtual, as calculated channels are.
-Calculator load_local(const std::vector<synnax::arc::Calculation> &calculations) {
+Calculator load_local(
+    const std::vector<synnax::arc::Calculation> &calculations,
+    ::arc::runtime::scheduler::ErrorHandler on_error =
+        ::arc::runtime::scheduler::noop_handler
+) {
     const ::arc::runtime::Config cfg{
         .retrieve_channels = [](const std::vector<::arc::types::ChannelKey> &keys)
             -> std::pair<
@@ -275,6 +365,11 @@ Calculator load_local(const std::vector<synnax::arc::Calculation> &calculations)
                       .data_type = x::telem::FLOAT64_T,
                       .index = INDEX,
                       .is_virtual = true}},
+                    {STAMPS,
+                     {.key = STAMPS,
+                      .data_type = x::telem::TIMESTAMP_T,
+                      .index = INDEX,
+                      .is_virtual = true}},
             };
             std::vector<::arc::runtime::state::ChannelDigest> found;
             found.reserve(keys.size());
@@ -284,9 +379,7 @@ Calculator load_local(const std::vector<synnax::arc::Calculation> &calculations)
         },
         .report = [](const std::string &, const std::string &) {},
     };
-    return ASSERT_NIL_P(
-        Calculator::load(calculations, cfg, ::arc::runtime::scheduler::noop_handler)
-    );
+    return ASSERT_NIL_P(Calculator::load(calculations, cfg, std::move(on_error)));
 }
 
 /// @brief returns a frame of BASE values and their INDEX times, both at alignment 0 of
@@ -373,5 +466,27 @@ TEST(CalculatorClockTest, GivesANestedResultTheClockOfItsIndex) {
         std::vector<std::uint32_t>({INDEX, INDEX, INDEX})
     );
     EXPECT_EQ(times_of(frame, OUTER), std::vector<std::int64_t>({100, 200, 300}));
+}
+
+/// @brief it should give each sample of a calculation that uses time.of its own stamp,
+/// the stamp of the input sample.
+TEST(CalculatorClockTest, GivesEachSampleOfTimeOfItsOwnStamp) {
+    std::vector<std::string> errors;
+    auto calculator = load_local(
+        {time_of_calculation(BASE, STAMPS)},
+        [&errors](const ::arc::ir::Node &node, const x::errors::Error &err) {
+            errors.push_back(node.key + ": " + err.message());
+        }
+    );
+    auto frame = base_frame();
+    calculator.compute(frame);
+    std::vector<std::int64_t> stamps;
+    for (size_t i = 0; i < frame.size(); i++)
+        if (frame.channels->at(i) == STAMPS)
+            stamps = frame.series->at(i).values<std::int64_t>();
+    EXPECT_TRUE(errors.empty()) << errors.front();
+    EXPECT_EQ(stamps, std::vector<std::int64_t>({100, 200, 300}));
+    EXPECT_EQ(clocks_of(frame, STAMPS), std::vector<std::uint32_t>{INDEX});
+    EXPECT_EQ(times_of(frame, STAMPS), std::vector<std::int64_t>({100, 200, 300}));
 }
 }

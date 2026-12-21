@@ -126,6 +126,7 @@ public:
 
         auto time_mod = std::make_shared<stl::time::Module>(
             str_st,
+            this->channel_state,
             [](const std::string &, const std::string &) {}
         );
         this->time_mod = time_mod;

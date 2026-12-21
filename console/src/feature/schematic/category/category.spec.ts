@@ -41,8 +41,8 @@ const createPipe = (): Schematic.ElementConfig =>
     label: { text: "N2", level: "small", positions: [] },
   });
 
-const createValue = (precision: number): Schematic.ElementConfig => ({
-  ...Schematic.Node.createConfig({ variant: "value" }),
+const createReadout = (precision: number): Schematic.ElementConfig => ({
+  ...Schematic.Node.createConfig({ variant: "readout" }),
   channel: 7,
   precision,
 });
@@ -197,7 +197,7 @@ describe("Category", () => {
         scale: 1.5,
       });
       expect(
-        Category.paste(createValve(), createValue(2), ["style"]),
+        Category.paste(createValve(), createReadout(2), ["style"]),
       ).not.toHaveProperty("scale");
     });
 
@@ -543,8 +543,8 @@ describe("Category", () => {
     });
 
     it("should paste the number format and keep the channel", () => {
-      const target = { ...createValue(2), channel: 9 };
-      expect(Category.paste(createValue(5), target, ["telemetry"])).toMatchObject({
+      const target = { ...createReadout(2), channel: 9 };
+      expect(Category.paste(createReadout(5), target, ["telemetry"])).toMatchObject({
         precision: 5,
         channel: 9,
       });

@@ -740,7 +740,8 @@ var _ = Describe("Payload decoding", func() {
 			MatchError(ContainSubstring("on_click_delay"))),
 	)
 
-	DescribeTable("Should validate a count against its lower bound",
+	DescribeTable(
+		"Should validate a count against its lower bound",
 		func(variant, field string, count int, matcher OmegaMatcher) {
 			cfg := decodeConfig(
 				fmt.Sprintf(`{"variant": %q, %q: %d}`, variant, field, count),
@@ -750,15 +751,21 @@ var _ = Describe("Payload decoding", func() {
 		Entry("polygon sides below 3", "polygon", "num_sides", 2,
 			MatchError(ContainSubstring("num_sides"))),
 		Entry("polygon sides at 3", "polygon", "num_sides", 3, Succeed()),
-		Entry("value rolling average at 0", "value", "rolling_average", 0,
+		Entry("readout rolling average at 0", "readout", "rolling_average", 0,
 			MatchError(ContainSubstring("rolling_average"))),
-		Entry("value rolling average at 1", "value", "rolling_average", 1, Succeed()),
+		Entry(
+			"readout rolling average at 1",
+			"readout",
+			"rolling_average",
+			1,
+			Succeed(),
+		),
 		Entry("tank rolling average at 0", "tank", "rolling_average", 0,
 			MatchError(ContainSubstring("rolling_average"))),
 		Entry("tank rolling average at 1", "tank", "rolling_average", 1, Succeed()),
-		Entry("value inline size at 0", "value", "inline_size", 0,
+		Entry("readout inline size at 0", "readout", "inline_size", 0,
 			MatchError(ContainSubstring("inline_size"))),
-		Entry("value inline size at 1", "value", "inline_size", 1, Succeed()),
+		Entry("readout inline size at 1", "readout", "inline_size", 1, Succeed()),
 		Entry("input inline size at 0", "input", "inline_size", 0,
 			MatchError(ContainSubstring("inline_size"))),
 		Entry("text box inline size at 0", "text_box", "inline_size", 0,
@@ -820,15 +827,15 @@ var _ = Describe("Payload decoding", func() {
 	)
 
 	It("Should keep an empty string the payload carries", func() {
-		cfg, ok := decodeConfig(`{"variant": "value", "units": ""}`).
-			Variant.(schematic.ValueNodeConfig)
+		cfg, ok := decodeConfig(`{"variant": "readout", "units": ""}`).
+			Variant.(schematic.ReadoutNodeConfig)
 		Expect(ok).To(BeTrue())
 		Expect(cfg.Units).To(Equal(""))
 	})
 
 	It("Should keep a zero precision", func() {
-		cfg, ok := decodeConfig(`{"variant": "value", "precision": 0}`).
-			Variant.(schematic.ValueNodeConfig)
+		cfg, ok := decodeConfig(`{"variant": "readout", "precision": 0}`).
+			Variant.(schematic.ReadoutNodeConfig)
 		Expect(ok).To(BeTrue())
 		Expect(cfg.Precision).To(HaveValue(BeZero()))
 	})
@@ -848,7 +855,7 @@ var _ = Describe("Payload decoding", func() {
 	})
 
 	It("Should leave an omitted precision absent", func() {
-		cfg, ok := decodeConfig(`{"variant": "value"}`).Variant.(schematic.ValueNodeConfig)
+		cfg, ok := decodeConfig(`{"variant": "readout"}`).Variant.(schematic.ReadoutNodeConfig)
 		Expect(ok).To(BeTrue())
 		Expect(cfg.Precision).To(BeNil())
 	})
@@ -864,7 +871,7 @@ var _ = Describe("Payload decoding", func() {
 	DescribeTable("Should reject a precision that is not a byte", func(p string) {
 		var a schematic.Action
 		Expect(json.Unmarshal([]byte(`{"type": "set_node", "set_node": {"node":
-			{"key": "v1", "config": {"variant": "value", "precision": `+p+`}}}}`), &a)).
+			{"key": "v1", "config": {"variant": "readout", "precision": `+p+`}}}}`), &a)).
 			To(MatchError(ContainSubstring("precision")))
 	},
 		Entry("fraction", "2.6"),
@@ -873,7 +880,7 @@ var _ = Describe("Payload decoding", func() {
 	)
 
 	It("Should reject a precision above 17", func() {
-		cfg := decodeConfig(`{"variant": "value", "precision": 18}`)
+		cfg := decodeConfig(`{"variant": "readout", "precision": 18}`)
 		Expect(cfg.Validate()).To(MatchError(ContainSubstring("precision")))
 	})
 
@@ -1286,9 +1293,9 @@ var _ = Describe("Path actions on defaulted fields", func() {
 			next := MustSucceed(schematic.Reduce(state, clearAction))
 			Expect(next.Nodes[0].Config.Variant).To(HaveField(field, BeNil()))
 		},
-		Entry("a removed precision", "value", "precision", 5, remove("precision"),
+		Entry("a removed precision", "readout", "precision", 5, remove("precision"),
 			"Precision"),
-		Entry("a precision set to no value", "value", "precision", 5,
+		Entry("a precision set to no value", "readout", "precision", 5,
 			set([]string{"precision"}, nil), "Precision"),
 		Entry("a removed symbol color", "symbol", "color",
 			map[string]any{"type": "fixed", "value": "#ff0000"}, remove("color"),
@@ -1328,10 +1335,10 @@ var _ = Describe("Path actions on defaulted fields", func() {
 				HaveField("Control.Hidden", BeTrue()),
 				HaveField("Control.Authority", BeNil()),
 			)),
-		Entry("a position field", "value", []string{"position", "x"}, 3,
+		Entry("a dimensions field", "scale", []string{"dimensions", "width"}, 3,
 			SatisfyAll(
-				HaveField("Position.X", BeEquivalentTo(3)),
-				HaveField("Position.Y", BeEquivalentTo(0)),
+				HaveField("Dimensions.Width", BeEquivalentTo(3)),
+				HaveField("Dimensions.Height", BeEquivalentTo(160)),
 			)),
 	)
 })

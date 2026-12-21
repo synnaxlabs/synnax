@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { GroupBox } from "@/schematic/node/groupBox";
+import { CreatePromptStub } from "@/schematic/node/testutil";
 import { createSynnaxWrapper, renderForm } from "@/testutil";
 
 const createSetpoint = (input: object = {}): Node.Config =>
@@ -199,8 +200,8 @@ describe("Schematic.Node.takesEnds", () => {
 
 describe("Schematic.Node.createConfig", () => {
   it("should fill the schema defaults for the variant", () => {
-    const config = Node.createConfig({ variant: "value" });
-    expect(config.variant).toBe("value");
+    const config = Node.createConfig({ variant: "readout" });
+    expect(config.variant).toBe("readout");
     expect(config.inlineSize).toBe(70);
     expect(config.stalenessTimeout).toBe(TimeSpan.seconds(5).nanoseconds);
   });
@@ -210,7 +211,7 @@ describe("Schematic.Node.createConfig", () => {
   });
 
   it("should keep the input's fields over the defaults", () => {
-    const config = Node.createConfig({ variant: "value", channel: 42, units: "bar" });
+    const config = Node.createConfig({ variant: "readout", channel: 42, units: "bar" });
     expect(config.channel).toBe(42);
     expect(config.units).toBe("bar");
   });
@@ -262,7 +263,7 @@ describe("Schematic.Node.symbolKey", () => {
 describe("Schematic.Node.channelsOf", () => {
   it("should return the channel that a value reads", () => {
     expect(
-      Node.channelsOf(Node.createConfig({ variant: "value", channel: 12 })),
+      Node.channelsOf(Node.createConfig({ variant: "readout", channel: 12 })),
     ).toEqual([12]);
   });
 
@@ -286,7 +287,7 @@ describe("Schematic.Node.channelsOf", () => {
   });
 
   it("should return no channels for a symbol with none set", () => {
-    expect(Node.channelsOf(Node.createConfig({ variant: "value" }))).toEqual([]);
+    expect(Node.channelsOf(Node.createConfig({ variant: "readout" }))).toEqual([]);
     expect(Node.channelsOf(Node.createConfig({ variant: "tank" }))).toEqual([]);
   });
 });
@@ -415,7 +416,7 @@ describe("Schematic.Node.changeConfig", () => {
 
   it("should fill the new variant's defaults", () => {
     const changed = Node.changeConfig(Node.createConfig({ variant: "box" }), {
-      variant: "value",
+      variant: "readout",
     });
     expect(changed.inlineSize).toBe(70);
   });
@@ -495,7 +496,7 @@ const channelBinding = (
 describe("Schematic.Node.slotChannelsOf", () => {
   it("should read the channel of a value as its state", () => {
     expect(
-      Node.slotChannelsOf(Node.createConfig({ variant: "value", channel: 4 })),
+      Node.slotChannelsOf(Node.createConfig({ variant: "readout", channel: 4 })),
     ).toEqual({
       state: 4,
       command: undefined,
@@ -537,7 +538,7 @@ describe("Schematic.Node.slotChannelsOf", () => {
 
 describe("Schematic.Node.slotsIn", () => {
   it("should give a value a state slot only", () => {
-    expect(Node.slotsIn(Node.createConfig({ variant: "value" }))).toEqual(["state"]);
+    expect(Node.slotsIn(Node.createConfig({ variant: "readout" }))).toEqual(["state"]);
   });
 
   it("should give a button a command slot only", () => {
@@ -562,8 +563,8 @@ describe("Schematic.Node.slotsIn", () => {
 
 describe("Schematic.Node.bind", () => {
   it("should bind the channel of a value", () => {
-    const config = Node.bind(Node.createConfig({ variant: "value" }), { state: 4 });
-    expect(config).toMatchObject({ variant: "value", channel: 4 });
+    const config = Node.bind(Node.createConfig({ variant: "readout" }), { state: 4 });
+    expect(config).toMatchObject({ variant: "readout", channel: 4 });
   });
 
   it("should bind the state and command channels of a setpoint", () => {
@@ -574,7 +575,7 @@ describe("Schematic.Node.bind", () => {
   });
 
   it("should leave out a slot the config lacks", () => {
-    const config = Node.bind(Node.createConfig({ variant: "value" }), { command: 5 });
+    const config = Node.bind(Node.createConfig({ variant: "readout" }), { command: 5 });
     expect(config).not.toHaveProperty("commandChannel");
   });
 
@@ -634,10 +635,10 @@ describe("Schematic.Node.bind", () => {
 });
 
 describe("Schematic.Node.changeConfig slots", () => {
-  it("should keep the channel of a value that changes to a valve", () => {
-    const value = Node.createConfig({ variant: "value", channel: 4 });
+  it("should keep the channel of a readout that changes to a valve", () => {
+    const readout = Node.createConfig({ variant: "readout", channel: 4 });
     const changed = Node.changeConfig(
-      value,
+      readout,
       { variant: "symbol", spec: { type: "builtin", name: "valve" } },
       builtin("valve"),
     );
@@ -653,12 +654,12 @@ describe("Schematic.Node.changeConfig slots", () => {
     expect(changed.states).toEqual([channelBinding("active", { key: 4, command: 5 })]);
   });
 
-  it("should keep the state channel of a valve that changes to a value", () => {
+  it("should keep the state channel of a valve that changes to a readout", () => {
     const valve = createSymbol("valve", [
       channelBinding("active", { key: 4, command: 5 }),
     ]);
-    expect(Node.changeConfig(valve, { variant: "value" })).toMatchObject({
-      variant: "value",
+    expect(Node.changeConfig(valve, { variant: "readout" })).toMatchObject({
+      variant: "readout",
       channel: 4,
     });
   });
@@ -701,7 +702,7 @@ describe("Schematic.Node.changeConfig slots", () => {
 
   it("should keep the channel that a slot of the new config already holds", () => {
     const changed = Node.changeConfig(
-      Node.createConfig({ variant: "value", channel: 4 }),
+      Node.createConfig({ variant: "readout", channel: 4 }),
       { variant: "setpoint", stateChannel: 9 },
     );
     expect(changed).toMatchObject({ stateChannel: 9 });
@@ -745,7 +746,7 @@ describe("Schematic.Node.REGISTRY forms", () => {
       expected: 81,
     },
     {
-      variant: "value",
+      variant: "readout",
       tab: "style",
       label: "Width",
       field: "inlineSize",
@@ -753,7 +754,7 @@ describe("Schematic.Node.REGISTRY forms", () => {
       expected: 81,
     },
     {
-      variant: "value",
+      variant: "readout",
       tab: "telemetry",
       label: "Averaging window",
       field: "rollingAverage",
@@ -773,7 +774,9 @@ describe("Schematic.Node.REGISTRY forms", () => {
     ({ variant, tab, label, field, typed, expected }) => {
       const { Form } = Node.REGISTRY[variant];
       const { container, value } = renderForm(
-        <Form tab={tab} />,
+        <CreatePromptStub>
+          <Form tab={tab} />
+        </CreatePromptStub>,
         Node.createConfig({ variant }),
         schematic.nodeConfigZ,
         createSynnaxWrapper({ client: null }),
