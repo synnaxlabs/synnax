@@ -573,6 +573,27 @@ TEST_F(CanlibTest, ConfirmsBetterStateWithEachAnswer) {
     EXPECT_FALSE(this->fake.on_bus(this->leaf));
 }
 
+/// @brief it should wait CONFIRM_WAIT again for a better state when an answer gives the
+/// state that the port has.
+TEST_F(CanlibTest, WaitsAgainAfterAnswerOfCurrentState) {
+    const auto port = this->open();
+    this->fake.change(this->leaf, CHIP_ERROR_PASSIVE);
+    EXPECT_EQ(read(*port).health.state, ErrorState::PASSIVE);
+    this->fake.edit(this->leaf, [](auto &c) { c.chip = 0; });
+    this->time += STATE_PERIOD.chrono();
+    EXPECT_EQ(read(*port).health.state, ErrorState::PASSIVE);
+    this->fake.edit(this->leaf, [](auto &c) { c.chip = CHIP_ERROR_PASSIVE; });
+    this->time += CONFIRM_PERIOD.chrono();
+    EXPECT_EQ(read(*port).health.state, ErrorState::PASSIVE);
+    this->fake.edit(this->leaf, [](auto &c) { c.chip = 0; });
+    this->time += CONFIRM_PERIOD.chrono();
+    EXPECT_EQ(read(*port).health.state, ErrorState::PASSIVE);
+    this->time += (CONFIRM_WAIT - 2 * CONFIRM_PERIOD).chrono();
+    EXPECT_EQ(read(*port).health.state, ErrorState::PASSIVE);
+    this->time += (2 * CONFIRM_PERIOD).chrono();
+    EXPECT_EQ(read(*port).health.state, ErrorState::ACTIVE);
+}
+
 /// @brief it should keep a controller that ended a bus-off by itself off the bus until
 /// a restart, so that the session owns its recovery.
 TEST_F(CanlibTest, KeepsControllerOffBusUntilRestart) {
