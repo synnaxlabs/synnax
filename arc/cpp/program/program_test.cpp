@@ -51,17 +51,20 @@ TEST(ProgramTest, testTimeGroupsRoundTrip) {
     EXPECT_EQ(pb.wasm().size(), 2);
     const auto from_pb = ASSERT_NIL_P(Program::from_proto(pb));
     ASSERT_TRUE(from_pb.time_groups.has_value());
-    ASSERT_EQ(from_pb.time_groups->size(), 1);
-    EXPECT_EQ(from_pb.time_groups->at(0).channels, std::vector<std::uint32_t>({3, 5}));
+    ASSERT_EQ(from_pb.time_groups.value().size(), 1);
+    EXPECT_EQ(
+        from_pb.time_groups.value().at(0).channels,
+        std::vector<std::uint32_t>({3, 5})
+    );
     EXPECT_EQ(from_pb.wasm.size(), 2);
 
     x::json::Parser parser(original.to_json());
     const auto from_json = Program::parse(parser);
     ASSERT_NIL(parser.error());
     ASSERT_TRUE(from_json.time_groups.has_value());
-    ASSERT_EQ(from_json.time_groups->size(), 1);
+    ASSERT_EQ(from_json.time_groups.value().size(), 1);
     EXPECT_EQ(
-        from_json.time_groups->at(0).channels,
+        from_json.time_groups.value().at(0).channels,
         std::vector<std::uint32_t>({3, 5})
     );
 }
