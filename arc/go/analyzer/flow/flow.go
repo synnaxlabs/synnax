@@ -494,6 +494,10 @@ func analyzeIdentifier(
 		return
 	}
 	if sym.IsTemplate() {
+		if holder := enclosingBody(ctx.Scope); holder != nil && prevNode != nil {
+			ctx.Diagnostics.Add(goToNeedsCall(ctx.AST, name, holder, sym))
+			return
+		}
 		ctx.Diagnostics.Add(needsCall(ctx.AST, name))
 		return
 	}

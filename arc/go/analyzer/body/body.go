@@ -673,6 +673,9 @@ func reportHandler[T antlr.ParserRuleContext](
 			continue
 		}
 		nodes := stmt.AllFlowNode()
+		if len(nodes) == 0 {
+			continue
+		}
 		id := nodes[len(nodes)-1].Identifier()
 		if id == nil {
 			continue
