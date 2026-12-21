@@ -148,19 +148,26 @@ const EnumerationFields = ({
   const client = Synnax.use();
   const { name } = Label.useNamed();
   // A within match reads each value as 0 or 1, so an enumeration with other values
-  // would show the name of entry 0 for them. A pick of one stores an exact match once,
-  // as does a pick whose entries are not cached.
-  const pick = (next?: enumeration.Key): void => {
-    const picked =
-      next == null ? undefined : client?.enumerations.watch({ key: next }).getCached();
-    const binary =
-      query.isLive(picked) &&
-      picked.entries.every(({ value: v }) => v === 0 || v === 1);
-    onChange(
-      next == null || match.type !== "within" || binary
-        ? { enumeration: next }
-        : { enumeration: next, match: EXACT },
+  // would show the name of entry 0 for them. A pick of one stores an exact match, as
+  // does a pick whose entries are not cached. A pick of the drawing's own enumeration,
+  // or of one with only 0 and 1, drops that match again.
+  const wide = (next?: enumeration.Key): boolean => {
+    if (next == null || next === state.enumeration) return false;
+    const picked = client?.enumerations.watch({ key: next }).getCached();
+    return (
+      !query.isLive(picked) || picked.entries.some(({ value: v }) => v !== 0 && v !== 1)
     );
+  };
+  const pick = (next?: enumeration.Key): void => {
+    if (wide(next))
+      onChange(
+        match.type === "within"
+          ? { enumeration: next, match: EXACT }
+          : { enumeration: next },
+      );
+    else if (state.match.type === "within" && binding.match?.type === "exact")
+      onChange({ enumeration: next, match: undefined });
+    else onChange({ enumeration: next });
   };
   // A new enumeration starts as a copy of the one that the state shows.
   const draft = (): Enumeration.CreatePromptParams => {
