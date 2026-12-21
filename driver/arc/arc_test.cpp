@@ -5180,6 +5180,17 @@ protected:
         return samples;
     }
 
+    /// @brief expects the task to write samples to ch, with their stamps of index, and
+    /// no others.
+    void expect_written(
+        const synnax::channel::Channel &ch,
+        const synnax::channel::Channel &index,
+        const std::vector<Written> &samples
+    ) const {
+        EXPECT_EVENTUALLY_GE(this->written(ch, index).size(), samples.size());
+        EXPECT_EQ(this->written(ch, index), samples);
+    }
+
     /// @brief returns three stamps a millisecond apart, from now.
     [[nodiscard]] static std::vector<x::telem::Timestamp> three_stamps() {
         const auto now = x::telem::Timestamp::now();
@@ -5443,9 +5454,10 @@ TEST_F(OutageTest, StampsReducedCalculations) {
     this->publish_timed(a, a_time, {1, 2, 6}, stamps);
     for (std::size_t i = 0; i < cases.size(); i++) {
         const auto &[out, out_time] = outs[i];
-        ASSERT_EVENTUALLY_EQ(
-            this->written(out, out_time),
-            std::vector<Written>({{cases[i].second, stamps[2].nanoseconds()}})
+        this->expect_written(
+            out,
+            out_time,
+            {{cases[i].second, stamps[2].nanoseconds()}}
         );
     }
 }
@@ -5464,10 +5476,7 @@ TEST_F(OutageTest, StampsACalculationOfAnAveragedOne) {
     x::defer::defer stop([&] { task->stop("test_stop", true); });
     const auto stamps = three_stamps();
     this->publish_timed(a, a_time, {1, 2, 6}, stamps);
-    ASSERT_EVENTUALLY_EQ(
-        this->written(out, out_time),
-        std::vector<Written>({{4, stamps[2].nanoseconds()}})
-    );
+    this->expect_written(out, out_time, {{4, stamps[2].nanoseconds()}});
 }
 
 /// @brief it should stamp the average of inputs on two clocks by the primary input.
@@ -5485,10 +5494,7 @@ TEST_F(OutageTest, StampsAnAverageOfTwoClocksByThePrimary) {
     const auto stamps = three_stamps();
     this->publish_timed(b, b_time, {10}, {stamps[0] - x::telem::MILLISECOND});
     this->publish_timed(a, a_time, {1, 2, 6}, stamps);
-    ASSERT_EVENTUALLY_EQ(
-        this->written(out, out_time),
-        std::vector<Written>({{13, stamps[2].nanoseconds()}})
-    );
+    this->expect_written(out, out_time, {{13, stamps[2].nanoseconds()}});
 }
 
 /// @brief it should give an Arc each sample of the primary input once, beside a plain
@@ -5519,22 +5525,10 @@ TEST_F(OutageTest, StampsTwoCalculationsBesideThePrimary) {
     const auto t0 = stamps[0].nanoseconds(), t1 = stamps[1].nanoseconds(),
                t2 = stamps[2].nanoseconds();
     this->publish_timed(a, a_time, {1, 2, 6}, stamps);
-    ASSERT_EVENTUALLY_EQ(
-        this->written(plain_out, plain_time),
-        std::vector<Written>({{1, t0}, {2, t1}, {6, t2}})
-    );
-    ASSERT_EVENTUALLY_EQ(
-        this->written(direct_out, direct_time),
-        std::vector<Written>({{2, t0}, {4, t1}, {12, t2}})
-    );
-    ASSERT_EVENTUALLY_EQ(
-        this->written(average_out, average_time),
-        std::vector<Written>({{3, t2}})
-    );
-    ASSERT_EVENTUALLY_EQ(
-        this->written(index_out, index_time),
-        std::vector<Written>({{1, t0}, {2, t1}, {3, t2}})
-    );
+    this->expect_written(plain_out, plain_time, {{1, t0}, {2, t1}, {6, t2}});
+    this->expect_written(direct_out, direct_time, {{2, t0}, {4, t1}, {12, t2}});
+    this->expect_written(average_out, average_time, {{3, t2}});
+    this->expect_written(index_out, index_time, {{1, t0}, {2, t1}, {3, t2}});
 }
 
 /// @brief it should stamp the average of a channel with no index at its arrival.
@@ -5573,11 +5567,10 @@ TEST_F(OutageTest, RestartClearsTheStampsOfAnAverage) {
     this->start(*task);
     const auto after = three_stamps();
     this->publish_timed(a, a_time, {10, 20, 60}, after, 3);
-    ASSERT_EVENTUALLY_EQ(
-        this->written(out, out_time),
-        std::vector<Written>(
-            {{3, before[2].nanoseconds()}, {30, after[2].nanoseconds()}}
-        )
+    this->expect_written(
+        out,
+        out_time,
+        {{3, before[2].nanoseconds()}, {30, after[2].nanoseconds()}}
     );
 }
 
