@@ -586,6 +586,9 @@ x::errors::Error Drainer::flush_refused(
         x::errors::Error write_err;
         if (start) {
             auto [writer, open_err] = this->open(header, *start);
+            // A refused open is a refusal of frame i alone, so only frame i goes
+            // through its own writer, and the next frames try one writer again.
+            if (open_err && !retries(open_err)) j = i + 1;
             write_err = open_err;
             if (!write_err) {
                 write_err = this->write_frames(
@@ -600,7 +603,8 @@ x::errors::Error Drainer::flush_refused(
                 if (const auto close_err = writer.close(); !write_err)
                     write_err = close_err;
             }
-        }
+        } else
+            j = i + 1;
         if (start && !write_err) {
             if (const auto commit_err = reader.commit(ends[j - 1])) return commit_err;
             Removed done;

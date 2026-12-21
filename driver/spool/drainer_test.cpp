@@ -195,6 +195,24 @@ protected:
         this->store({t - x::telem::MILLISECOND, t + x::telem::MILLISECOND});
     }
 
+    /// @brief opens the spool again with a disk that counts each sync of a file in
+    /// syncs, from zero.
+    void count_syncs(const std::shared_ptr<std::atomic<std::size_t>> &syncs) {
+        this->spool = nullptr;
+        this->spool = ASSERT_NIL_P(
+            Spool::open({
+                .dir = this->dir,
+                .disk = {
+                    .sync = [syncs](const x::fs::File &file) {
+                        syncs->fetch_add(1);
+                        return file.sync();
+                    },
+                },
+            })
+        );
+        syncs->store(0);
+    }
+
     /// @brief opens the spool again with a hook that calls fn on the drain thread when
     /// the first commit of the segment creates its read offset file.
     void on_first_commit(const std::uint64_t key, std::function<void()> fn) {
@@ -354,19 +372,7 @@ TEST_F(DrainerTest, SendsTheFramesAfterTheStoredFramesThroughOneWriter) {
     this->store(std::vector(times.begin(), times.begin() + 50));
     this->write_segment(times);
     const auto syncs = std::make_shared<std::atomic<std::size_t>>(0);
-    this->spool = nullptr;
-    this->spool = ASSERT_NIL_P(
-        Spool::open({
-            .dir = this->dir,
-            .disk = {
-                .sync = [syncs](const x::fs::File &file) {
-                    syncs->fetch_add(1);
-                    return file.sync();
-                },
-            },
-        })
-    );
-    syncs->store(0);
+    this->count_syncs(syncs);
     const auto drainer = this->drainer();
     ASSERT_TRUE(this->drained(drainer.get()));
     ASSERT_EQ(drainer->lost().frames, 0);
@@ -374,6 +380,26 @@ TEST_F(DrainerTest, SendsTheFramesAfterTheStoredFramesThroughOneWriter) {
     ASSERT_EQ(this->stored(this->data, bounds).size(), times.size());
     // A frame sent through its own writer commits its own read offset, so one
     // frame at a time syncs the offset file once per frame.
+    ASSERT_LE(syncs->load(), 5);
+}
+
+/// @brief it should send alone only the frame whose writer the Core refuses to open,
+/// and send the frames after it through one writer.
+TEST_F(DrainerTest, SendsTheFramesAfterARefusedFrameThroughOneWriter) {
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    std::vector<x::telem::Timestamp> times;
+    for (int i = 0; i < 50; i++)
+        times.push_back(start + i * 10 * x::telem::MILLISECOND);
+    this->store_around(start);
+    this->write_segment(times);
+    const auto syncs = std::make_shared<std::atomic<std::size_t>>(0);
+    this->count_syncs(syncs);
+    const auto drainer = this->drainer();
+    ASSERT_TRUE(this->drained(drainer.get()));
+    ASSERT_EQ(drainer->lost().frames, 1);
+    const x::telem::TimeRange bounds{start, start + x::telem::SECOND};
+    // The two samples around start, and every frame but the first.
+    ASSERT_EQ(this->stored(this->data, bounds).size(), times.size() + 1);
     ASSERT_LE(syncs->load(), 5);
 }
 
