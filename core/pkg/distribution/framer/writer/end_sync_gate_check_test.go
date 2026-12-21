@@ -213,16 +213,8 @@ func openEndGateWriter(
 	keys ...cesium.ChannelKey,
 ) *writer.Writer {
 	GinkgoHelper()
-	return MustSucceed(db.svc.Open(ctx, writer.Config{
-		ControlSubject:           control.Subject{Key: name, Name: name},
-		Keys:                     channel.KeysFromUint32(keys),
-		Start:                    telem.TimeStamp(second) * telem.SecondTS,
-		Mode:                     mode,
-		Authorities:              []control.Authority{authority},
-		EnableAutoCommit:         new(autoCommit),
-		AutoIndexPersistInterval: telem.Hour,
-		Sync:                     new(true),
-	}))
+	start := telem.TimeStamp(second) * telem.SecondTS
+	return db.openSession(ctx, name, mode, keys, start, autoCommit, authority)
 }
 
 // openEndGate opens the two sessions of a stretch from first on, that of data in mode,
