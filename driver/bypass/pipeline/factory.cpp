@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -17,6 +18,7 @@
 #include "client/cpp/synnax.h"
 
 #include "driver/bypass/pipeline/factory.h"
+#include "driver/spool/drainer.h"
 
 namespace driver::bypass::pipeline {
 ReadStored read_stored(const std::shared_ptr<synnax::Synnax> &client) {
@@ -54,6 +56,14 @@ ReadStored read_stored(const std::shared_ptr<synnax::Synnax> &client) {
         if (c_err) return {std::nullopt, c_err};
         return {range, x::errors::NIL};
     };
+}
+
+ReadSamples read_samples(const std::shared_ptr<synnax::Synnax> &client) {
+    return [client](
+               const std::uint32_t index,
+               const x::telem::TimeRange bounds,
+               const std::shared_ptr<freighter::Canceler> &canceler
+           ) { return spool::read_samples(client->telem, index, bounds, canceler); };
 }
 
 std::shared_ptr<::driver::pipeline::WriterFactory> create_writer_factory(
@@ -95,6 +105,7 @@ std::shared_ptr<::driver::pipeline::WriterFactory> create_writer_factory(
                 },
             .spill_size = outage.spill_size,
             .read_stored = read_stored(ctx->client),
+            .read_samples = read_samples(ctx->client),
         },
         SpoolConfig{.spool = ctx->spool(), .header = std::move(header)}
     );

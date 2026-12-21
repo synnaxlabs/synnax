@@ -186,8 +186,11 @@ export interface ControlStateConfigZ extends ControlStateConfigZSchema {}
 export const controlStateConfigZ: ControlStateConfigZ = controlStateConfigZSchema;
 export interface ControlStateConfig extends z.infer<typeof controlStateConfigZ> {}
 const readoutConfigZSchema = z.object({
-  /** hidden hides the readout. */
-  hidden: z.boolean().default(false),
+  /**
+   * hidden hides the readout. Absent follows the symbol: the readout of a valve state
+   * or a rate shows, and every other readout hides.
+   */
+  hidden: zod.nullToUndefined(z.boolean()),
   /**
    * orientation is the side of the symbol that the readout sits on. Absent puts it on
    * the side away from the actuator.

@@ -44,7 +44,8 @@ const longText = "" +
 	"the data that it rebuilds and the data that is lost, then asks. It also " +
 	"repairs a part that does not read when the Core can start. It sets aside each " +
 	"file that it cannot use, and deletes none. It refuses while an update of the " +
-	"data did not commit.\n\n" +
+	"data did not commit. A start of the Core makes the same repair without a " +
+	"question, unless the heads and logs of the storage log are all lost.\n\n" +
 	"Pass --adopt or --convert when the telemetry files belong to a database other " +
 	"than the one that the metadata store records. Each changes nothing when the " +
 	"two agree.\n\n" +

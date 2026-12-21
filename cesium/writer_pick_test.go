@@ -631,9 +631,10 @@ var _ = Describe("Picked clocks", func() {
 				now := timetestutil.NewClock(
 					time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
 				)
-				start(ctx, cesium.WithClock(now), cesium.WithPartSize(1))
+				watch, taken := watchHeads()
+				start(ctx, cesium.WithClock(now), watch, cesium.WithPartSize(1))
 				Expect(wrote(ctx, seconds(20, 21), d1, d2)).To(Equal(clock))
-				switchTwice(now, fs)
+				switchTwice(now, taken)
 				Expect(fs.Exists(partFile)).To(BeTrue())
 				shut(ctx)
 				errs := make(chan error, 4)
@@ -659,10 +660,15 @@ var _ = Describe("Picked clocks", func() {
 				now := timetestutil.NewClock(
 					time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
 				)
-				opts := []cesium.Option{cesium.WithClock(now), cesium.WithPartSize(1)}
+				watch, taken := watchHeads()
+				opts := []cesium.Option{
+					cesium.WithClock(now),
+					watch,
+					cesium.WithPartSize(1),
+				}
 				start(ctx, opts...)
 				Expect(wrote(ctx, seconds(20, 21), d1, d2)).To(Equal(clock))
-				switchTwice(now, fs)
+				switchTwice(now, taken)
 				Expect(fs.Exists(partFile)).To(BeTrue())
 				if reopened {
 					shut(ctx)
@@ -694,9 +700,10 @@ var _ = Describe("Picked clocks", func() {
 				now := timetestutil.NewClock(
 					time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
 				)
-				start(ctx, cesium.WithClock(now), cesium.WithPartSize(1))
+				watch, taken := watchHeads()
+				start(ctx, cesium.WithClock(now), watch, cesium.WithPartSize(1))
 				wroteOn(ctx, idx, seconds(20, 21), d1)
-				switchTwice(now, fs)
+				switchTwice(now, taken)
 				Expect(fs.Exists(partFile)).To(BeTrue())
 				opening, cancel := context.WithTimeout(ctx, 5*time.Second)
 				defer cancel()
