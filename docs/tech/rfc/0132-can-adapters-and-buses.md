@@ -434,14 +434,28 @@ and SavvyCAN each have both views.
 
 A CAN request is an ICD message with its own identifier that names the messages that
 answer it (RFC 0115 decision 17). A read entry lists the requests it sends, each with a
-rate. The session sends each request at its rate, waits for a message that the request
-names, and decodes it with the ICD. A request message may state the device's reply time;
-with none, the session waits 100 ms. The wait ends when the session has joined the whole
-reply, so a request whose reply comes by ISO-TP or a J1939 transfer states a reply time
-that covers the transfer (§4.8). A reply that comes after the wait still decodes by its
-identifier. RFC 0115 Phase 35 moves the Core's refusals of a CAN poll and a CAN start
-request (`core/pkg/service/can/check.go:60-83`) onto requests, and Phase 15 lifts both
-for a request message that has a CAN identifier.
+rate, and may name a start request. The read task sends each request through the session
+at its rate, waits for a message that the request names, and decodes it with the ICD. A
+request message may state the device's reply time; with none, the task waits 100 ms. The
+wait ends when the session has joined the whole reply, so a request whose reply comes by
+ISO-TP or a J1939 transfer states a reply time that covers the transfer (§4.8). A reply
+that comes after the wait still decodes by its identifier.
+
+Phase 15 sends requests of one frame:
+
+- **Core**: `checker.read` (`core/pkg/service/can/check.go`) refuses on save a request
+  or a start request on a listen-only bus, a CAN FD request on a bus with no CAN FD, a
+  request of a J1939 or NMEA 2000 transport, a CAN ID past its width, and a payload
+  longer than its frame. Write targets get the same frame checks. The check at start
+  refuses a request message with no CAN identifier.
+- **Driver**: `can::Requester` (`driver/can/requester.h`) keeps one `bus::Poller` per
+  entry, so a device that does not answer holds back only its own entry. Each send
+  encodes the message again with `icd::Request`, and `can::fill` puts it in the frame
+  that `can::carrier` makes from its CAN identifier. A frame with the CAN ID of the
+  request never ends the wait, since the session gives a task each frame that it sends.
+  A start request goes out each time the task starts and each time the bus comes back.
+- **Console**: a request is typed as the can-utils `cansend` tool writes a frame, such
+  as `7DF#02 01 0D`, so a typed request makes a message with its CAN ID.
 
 - **ISO-TP**: for an `iso_tp` message, the session sends the request in ISO-TP frames,
   sends flow control after the reply's first frame, and joins the consecutive frames. It
@@ -578,7 +592,7 @@ references note and a live option (the `ux-work` skill) before the build.
 | 12    | Add the Ixxat VCI backend on Windows                   | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`                                                                                                                                                      | 6          |
 | 13    | Add the NI-XNET backend on NI Linux Real-Time          | `driver/can`, `driver/rack`, `integration/tests/hitl`, `site/docs`                                                                                                                                                                                                                                                     | 8          |
 | 14    | Capture raw CAN frames and show them in a trace        | `schemas/synnax/can.oracle`, `schemas/synnax/versions/can`, `core/pkg/service/can`, `driver/can`, `client/ts/src/can`, `client/py/synnax/can`, `console/src/feature/can`, `site/docs`                                                                                                                                  | 2          |
-| 15    | Poll CAN devices with single-frame requests            | `schemas/synnax/icd.oracle`, `schemas/synnax/versions/icd`, `core/pkg/service/can`, `core/pkg/service/icd`, `driver/can`, `console/src/feature/can`, `console/src/feature/icd`, `site/docs`                                                                                                                            | 9          |
+| 15    | Poll CAN devices with single-frame requests            | `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `core/pkg/service/can`, `core/pkg/service/icd`, `driver/can`, `console/src/platform/icd`, `console/src/platform/bus`, `console/src/feature/can`, `client/py/tests`, `integration/tests/driver`, `site/docs`                                        | 9          |
 | 16    | Read and write UDS and OBD-II data over ISO-TP         | `schemas/synnax/icd.oracle`, `schemas/synnax/versions/icd`, `core/pkg/service/icd`, `driver/can`, `console/src/feature/can`, `console/src/feature/icd`, `integration/tests/hitl`, `site/docs`                                                                                                                          | 15         |
 | 17    | Claim a J1939 address and send J1939 requests          | `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `core/pkg/service/can`, `driver/can`, `console/src/feature/can`, `site/docs`                                                                                                                                                                       | 9, 15      |
 | 18    | Import CANopen EDS files and start CANopen nodes       | `schemas/synnax/icd.oracle`, `schemas/synnax/versions/icd`, `schemas/synnax/can.oracle`, `schemas/synnax/versions/can`, `core/pkg/service/icd`, `core/pkg/service/can`, `driver/can`, `driver/canopen`, `driver/ethercat`, `console/src/feature/icd`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs` | 9, 15      |
@@ -641,7 +655,10 @@ config by the same rule. Phases 19 and 20 add new record types, which need no mi
 15. **A request's identifier lives on the ICD** (2026-12-21): a CAN request is an ICD
     message with its own identifier, by RFC 0115 decision 17. A request in the task's
     poll was rejected: it copies the identifier fields of the ICD, and each rig types
-    the same request again. Phase 15 builds on RFC 0115 Phase 35.
+    the same request again. Phase 15 builds on RFC 0115 Phase 35, with one poller per
+    entry where RFC 0115 has one per task: CAN arbitrates each frame, so the replies of
+    two devices cannot collide, and a device that does not answer holds back only its
+    own requests.
 
 ## 7 Open questions
 
