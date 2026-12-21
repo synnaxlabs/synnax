@@ -39,8 +39,8 @@ var _ = Describe("Check: delete notes", Ordered, func() {
 		layer = MustOpenContext(svclayer.Open(ctx, node))
 	})
 
-	It("Should give one entry to a calculation whose bare name a delete notes, apart "+
-		"from the entry of its output", func(ctx SpecContext) {
+	It("Should give no entry to a calculation whose text names a deleted channel, and "+
+		"restrict its output with no note", func(ctx SpecContext) {
 		f := group.Group{
 			Name:  "rig " + UniqueChannelName(),
 			Scope: resource.TypeChannel,
@@ -74,8 +74,7 @@ var _ = Describe("Check: delete notes", Ordered, func() {
 			)
 			return err
 		})).To(Succeed())
-		// Arc cannot read the path of f, so the move keeps the bare name, which reads x
-		// through the reads of the calculation.
+		// The move writes the path of x, in quotes, in the text of the calculation.
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			_, err := layer.Tree.ApplyMove(
 				ctx,
@@ -89,8 +88,8 @@ var _ = Describe("Check: delete notes", Ordered, func() {
 		})).To(Succeed())
 		Expect(created).To(HaveLen(2))
 		output, index := created[0], created[1]
-		// The delete of the output's index restricts the output, and the delete of x
-		// notes the bare name of the calculation.
+		// The delete of the output's index restricts the output. The path that names x
+		// fails at the next compile, so the delete of x gives the calculation no entry.
 		planned := MustSucceed(layer.Impact.Plan(
 			ctx,
 			db,
@@ -105,9 +104,7 @@ var _ = Describe("Check: delete notes", Ordered, func() {
 				return e.Record == id
 			})
 		}
-		noted := of(calculation.ResourceID(calc.Key))
-		Expect(noted).To(HaveLen(1))
-		Expect(noted[0].Notes).To(Equal([]impact.Note{impact.NoteBareRebind}))
+		Expect(of(calculation.ResourceID(calc.Key))).To(BeEmpty())
 		restricted := of(channel.ResourceID(output.Key()))
 		Expect(restricted).To(HaveLen(1))
 		Expect(restricted[0].Effect).To(Equal(impact.EffectRestrict))
