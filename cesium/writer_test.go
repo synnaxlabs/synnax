@@ -1173,6 +1173,7 @@ var _ = Describe("Writer Behavior", func() {
 									key cesium.ChannelKey,
 									start telem.TimeStamp,
 								) *cesium.Writer {
+									GinkgoHelper()
 									return MustSucceed(
 										db.OpenWriter(ctx, cesium.WriterConfig{
 											Channels: []cesium.ChannelKey{key},
@@ -1255,6 +1256,7 @@ var _ = Describe("Writer Behavior", func() {
 						)).To(Succeed())
 
 						open := func(idx, data cesium.ChannelKey) *cesium.Writer {
+							GinkgoHelper()
 							return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 								Channels: []cesium.ChannelKey{data, idx},
 								Clock:    idx,
@@ -3265,6 +3267,7 @@ var _ = Describe("Writer Behavior", func() {
 						idx1, data1 := createPair(ctx)
 						idx2, data2 := createPair(ctx)
 						open := func(idx, data cesium.ChannelKey) *cesium.Writer {
+							GinkgoHelper()
 							return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 								Channels: []cesium.ChannelKey{idx, data},
 								Clock:    idx,
@@ -3574,6 +3577,7 @@ var _ = Describe("Writer Behavior", func() {
 					channels []cesium.ChannelKey,
 					start telem.TimeStamp,
 				) cesium.WriterConfig {
+					GinkgoHelper()
 					// Every key of a writer shares the clock of its first key.
 					first := MustSucceed(
 						db.RetrieveChannel(context.Background(), channels[0]),

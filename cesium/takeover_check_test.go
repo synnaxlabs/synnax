@@ -795,6 +795,7 @@ var _ = Describe("Takeover check", func() {
 				).To(ContainSubstring(fmt.Sprintf("channel <%d>", key)))
 			}
 			read := func() ([]telem.TimeStamp, []string) {
+				GinkgoHelper()
 				stamps, _, text := columns(MustSucceed(e.db.Read(
 					ctx,
 					telem.TimeRangeMax,
