@@ -5833,7 +5833,9 @@ TEST_F(TaskManagerTest, MissedTaskChangesSyncTasksInPlace) {
     auto factory = std::make_unique<RunningTaskFactory>();
     auto *f = factory.get();
     const auto stream = std::make_shared<ScriptedStream>();
-    start_manager(std::move(factory), {}, scripted_client(stream));
+    ASSERT_NO_FATAL_FAILURE(
+        start_manager(std::move(factory), {}, scripted_client(stream))
+    );
     ASSERT_EVENTUALLY_EQ(built(*f).size(), 2);
     // The stream never delivers this delete.
     ASSERT_NIL(rack.tasks.del(deleted.key));
@@ -5890,7 +5892,9 @@ TEST_F(TaskManagerTest, MissedChangesReadControlStateAndRackNameAgain) {
     auto factory = std::make_unique<ContextCaptureFactory>();
     auto *f = factory.get();
     const auto stream = std::make_shared<ScriptedStream>();
-    start_manager(std::move(factory), {}, scripted_client(stream));
+    ASSERT_NO_FATAL_FAILURE(
+        start_manager(std::move(factory), {}, scripted_client(stream))
+    );
     ASSERT_NE(f->captured_ctx, nullptr);
     const auto states = f->captured_ctx->control_states();
     // The scripted stream never delivers this transfer or this rename.
