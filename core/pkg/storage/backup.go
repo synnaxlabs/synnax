@@ -178,7 +178,7 @@ func (b *Backups) create(v string) (Backup, error) {
 	if err != nil {
 		return Backup{}, err
 	}
-	pointerLog, err := cesium.HoldsHead(ts)
+	pointerLog, err := cesium.HoldsPointerLog(ts)
 	if err != nil {
 		return Backup{}, err
 	}
