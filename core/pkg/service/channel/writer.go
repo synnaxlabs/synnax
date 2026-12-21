@@ -160,6 +160,12 @@ func (w Writer) apply(
 	if err != nil {
 		return nil, err
 	}
+	typed := next.DataType != prev.DataType
+	if typed {
+		if err = w.checkDataType(ctx, prev); err != nil {
+			return nil, err
+		}
+	}
 	if err = w.checkGroup(ctx, prev, next); err != nil {
 		return nil, err
 	}
@@ -199,11 +205,72 @@ func (w Writer) apply(
 		}
 	}
 	var computed []Action
-	if next.DataType != prev.DataType {
+	if typed && !setsDataType(acts) {
 		computed = append(computed, dataTypeAction(next.DataType))
 	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, computed)...)
+	if typed {
+		if err = w.dataTypeChanged(ctx, key, next.DataType); err != nil {
+			return nil, err
+		}
+	}
 	return computed, nil
+}
+
+// checkDataType checks that the data type of prev may change. The data type of an
+// index channel never changes, and that of a calculated channel follows its
+// calculation.
+func (w Writer) checkDataType(ctx context.Context, prev Channel) error {
+	if err := checkIndexType(prev); err != nil {
+		return err
+	}
+	if w.svc.cfg.Outputs == nil {
+		return nil
+	}
+	outputs, err := w.svc.cfg.Outputs(ctx, w.tx)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(outputs, prev.Key()) {
+		return validate.PathedError(errors.Wrapf(
+			validate.ErrValidation,
+			"cannot change the data type of calculated channel %q, which its "+
+				"calculation sets",
+			prev.Name,
+		), "data_type")
+	}
+	return nil
+}
+
+// checkIndexType returns an error wrapping validate.ErrValidation when c is an index
+// channel, whose data type never changes.
+func checkIndexType(c Channel) error {
+	if !c.IsIndex {
+		return nil
+	}
+	return validate.PathedError(errors.Wrapf(
+		validate.ErrValidation,
+		"cannot change the data type of index channel %q",
+		c.Name,
+	), "data_type")
+}
+
+// setsDataType reports whether acts hold a set of the data type path.
+func setsDataType(acts []Action) bool {
+	return slices.ContainsFunc(acts, func(a Action) bool {
+		return a.Set != nil && slices.Equal(a.Set.Path, []string{"data_type"})
+	})
+}
+
+// dataTypeChanged runs the DataTypeChanged hook of the Service for the channel with
+// key, which now has the data type dt.
+func (w Writer) dataTypeChanged(
+	ctx context.Context, key Key, dt telem.DataType,
+) error {
+	if f := w.svc.cfg.DataTypeChanged; f != nil {
+		return f(ctx, w.tx, key, dt)
+	}
+	return nil
 }
 
 // checkGroup checks that next, an edit of prev, sits in a group that holds channels,
@@ -271,23 +338,19 @@ func (w Writer) CreateMany(
 	return w.create(ctx, channels, o)
 }
 
-// ChangeDataType persists dataType to the existing virtual channel with the given key
-// and attaches a set of the data type. It is the write path of the calculation graph,
-// which derives the data type of each calculation output. It returns an error wrapping
-// validate.ErrValidation when the channel stores its samples, since its storage fixes
-// its data type.
+// ChangeDataType persists dataType to the existing channel with the given key and
+// attaches a set of the data type. It is the write path of the calculation graph, which
+// derives the data type of each calculation output, so unlike Apply it does not refuse
+// a calculated channel. It returns an error wrapping validate.ErrValidation for an
+// index channel.
 func (w Writer) ChangeDataType(
 	ctx context.Context, key Key, dataType telem.DataType,
 ) error {
 	if err := w.svc.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Channel](key)).
 		ChangeErr(func(_ gorp.Context, c *Channel) (*Channel, error) {
-			if !c.Virtual {
-				return nil, errors.Wrapf(
-					validate.ErrValidation,
-					"cannot change the data type of channel %q, which stores its samples",
-					c.Name,
-				)
+			if err := checkIndexType(*c); err != nil {
+				return nil, err
 			}
 			c.DataType = dataType
 			if err := c.Validate(); err != nil {
@@ -299,10 +362,7 @@ func (w Writer) ChangeDataType(
 		return err
 	}
 	w.dispatcher.Attach(w.tx, key, dataTypeAction(dataType))
-	if f := w.svc.cfg.DataTypeChanged; f != nil {
-		return f(ctx, w.tx, key, dataType)
-	}
-	return nil
+	return w.dataTypeChanged(ctx, key, dataType)
 }
 
 // Delete deletes the channel with the given key, along with its storage. Unless

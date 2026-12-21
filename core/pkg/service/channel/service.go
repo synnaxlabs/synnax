@@ -105,9 +105,9 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to moving no link.
 	Retargets func(gorp.ReferenceID) bool
-	// DataTypeChanged runs in tx after ChangeDataType sets the data type of the channel
-	// with the given key to dt, so the records that depend on the data type change
-	// with it.
+	// DataTypeChanged runs in tx after Apply or ChangeDataType sets the data type of
+	// the channel with the given key to dt, so the records that depend on the data type
+	// change with it.
 	//
 	// [OPTIONAL] - Defaults to doing nothing.
 	DataTypeChanged func(ctx context.Context, tx gorp.Tx, key Key, dt telem.DataType) error
@@ -254,10 +254,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}
 	}
 	s.mu.externalNonVirtualSet.Insert(nonVirtual...)
+	// The pending drops that checkStorage runs end their clocks only once storage knows
+	// the recorded ones.
+	cfg.TS.SetRecordedClocks(recordedClocks(channels))
 	if err = s.checkStorage(ctx, keys); !ok(err, nil) {
 		return nil, err
 	}
-	cfg.TS.SetRecordedClocks(recordedClocks(channels))
 	s.drops = newDrops(s.deleteStorage)
 	ok(nil, s.drops)
 	if s.tombstones, err = openTombstones(

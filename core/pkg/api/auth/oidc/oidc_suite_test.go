@@ -18,13 +18,11 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	apioidc "github.com/synnaxlabs/synnax/pkg/api/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	authtestutil "github.com/synnaxlabs/synnax/pkg/api/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
@@ -48,6 +46,7 @@ func TestOIDC(t *testing.T) {
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
+	services    authtestutil.Services
 	db          *gorp.DB
 	authSvc     *auth.Service
 	passwordSvc *password.Service
@@ -76,13 +75,14 @@ var (
 		apioidc.RetrieveInvitesResponse,
 	]
 	deleteInvites freighter.UnaryHandler[apioidc.DeleteInvitesRequest, struct{}]
+	createKey     func(context.Context, resource.ID) string
 	root          user.User
 	creds         = auth.Credentials{Username: "api-oidc-suite-root", Password: "p"}
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
-	services := authtestutil.Open(ctx, creds)
+	services = authtestutil.Open(ctx, creds)
 	db, root = services.DB, services.Root
 	passwordSvc, userSvc = services.Password, services.User
 	apiKeySvc, rbacSvc, rackSvc = services.APIKey, services.RBAC, services.Rack
@@ -109,6 +109,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	StartRun(oidcSvc.Run)
 	authSvc = services.OpenAuth(ctx, oidcSvc)
+	createKey = services.CreateKey
 	apiSvc = newService(authSvc)
 	binder := services.NewBinder()
 	linkOIDC = bind.WritePrepared(binder, apiSvc.PrepareLink, apiSvc.Link)
@@ -163,45 +164,12 @@ func requestCtx(ctx context.Context) freighter.Context {
 
 func authed(ctx context.Context, token string) freighter.Context {
 	GinkgoHelper()
-	fctx := requestCtx(ctx)
-	fctx.Variant = freighter.VariantUnary
-	fctx.Set("Authorization", "Bearer "+token)
-	var seen freighter.Context
-	MustSucceed(apiauth.Middleware(authSvc).Exec(fctx, freighter.FinalizerFunc(
-		func(c freighter.Context) (freighter.Context, error) {
-			seen = c
-			return c, nil
-		},
-	)))
-	return seen
+	return authtestutil.Authed(ctx, authSvc, token)
 }
 
 func createUser(ctx context.Context, username string) user.User {
 	GinkgoHelper()
-	u := MustSucceed(
-		rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc, user.User{Name: username}),
-	)
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return passwordSvc.NewWriter(tx).Set(
-			ctx,
-			u.ResourceID(),
-			username,
-			MustSucceed(passwordSvc.Hash("p")),
-		)
-	})).To(Succeed())
-	return u
-}
-
-// createKey creates an API key for subject and returns its token.
-func createKey(ctx context.Context, subject resource.ID) string {
-	GinkgoHelper()
-	var token string
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-		_, token, err = apiKeySvc.NewWriter(tx).
-			Create(ctx, subject, "spec", apikey.Expiry{})
-		return err
-	})).To(Succeed())
-	return token
+	return services.CreateUser(ctx, username, "p")
 }
 
 func passwordProof(username, pwd string) auth.Proof {

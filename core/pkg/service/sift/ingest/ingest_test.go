@@ -371,6 +371,126 @@ var _ = Describe("Engine", func() {
 			})
 	})
 
+	Describe("Data types", func() {
+		// writeAs writes one sample of s to ch at the given second, in the type of s.
+		writeAs := func(
+			ctx context.Context,
+			idx, ch channel.Channel,
+			second int,
+			s telem.Series,
+		) {
+			GinkgoHelper()
+			keys := channel.Keys{idx.Key(), ch.Key()}
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           keys,
+				Start:          at(second),
+				ControlSubject: testSubject,
+				DataTypes:      map[channel.Key]telem.DataType{ch.Key(): s.DataType},
+			}))
+			Expect(MustSucceed(w.Write(frame.NewMulti(
+				keys,
+				[]telem.Series{telem.NewSeriesV(at(second)), s},
+			)))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+		}
+		all := telem.TimeRange{Start: at(0), End: at(10)}
+
+		It("Should send a channel in the one type that holds each of its stored "+
+			"types", func(ctx SpecContext) {
+			idx := createIndex(ctx)
+			ch := createData(ctx, idx, telem.Float32T)
+			writeAs(ctx, idx, ch, 1, telem.NewSeriesV[float32](1.5))
+			writeAs(ctx, idx, ch, 2, telem.NewSeriesV[int32](7))
+			e := open(ctx, channel.Keys{ch.Key()})
+			Expect(e.Dropped()).To(BeEmpty())
+			Expect(e.Upload(ctx, all, nil)).To(Succeed())
+			Expect(server.Points("stand", ch.Name)).To(Equal([]fake.Point{
+				point(at(1), 1.5),
+				point(at(2), 7.0),
+			}))
+		})
+
+		It("Should take only the stored types in its time range", func(
+			ctx SpecContext,
+		) {
+			idx := createIndex(ctx)
+			ch := createData(ctx, idx, telem.Float32T)
+			writeAs(ctx, idx, ch, 1, telem.NewSeriesV[int32](7))
+			writeAs(ctx, idx, ch, 2, telem.NewSeriesV[float32](2.5))
+			e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
+				TimeRange: telem.TimeRange{Start: at(2), End: at(10)},
+			})
+			Expect(e.Upload(ctx, telem.TimeRange{Start: at(2), End: at(10)}, nil)).
+				To(Succeed())
+			Expect(server.Points("stand", ch.Name)).To(Equal([]fake.Point{
+				point(at(2), float32(2.5)),
+			}))
+		})
+
+		It("Should leave out a channel with text and numbers, and send the others",
+			func(ctx SpecContext) {
+				idx := createIndex(ctx)
+				mixed := createData(ctx, idx, telem.Float32T)
+				kept := createData(ctx, idx, telem.Float64T)
+				writeAs(ctx, idx, mixed, 1, telem.NewSeriesV[float32](1.5))
+				writeAs(ctx, idx, mixed, 2, telem.NewSeriesV("open"))
+				write(ctx, idx, []telem.TimeStamp{at(3)},
+					map[channel.Key]telem.Series{kept.Key(): telem.NewSeriesV(3.0)})
+				e := open(ctx, channel.Keys{mixed.Key(), kept.Key()})
+				Expect(e.Dropped()).To(HaveExactElements(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"channel %s holds samples of the data types float32, string",
+						mixed.Name,
+					)),
+				)))
+				Expect(e.Upload(ctx, all, nil)).To(Succeed())
+				Expect(server.Points("stand", kept.Name)).To(Equal([]fake.Point{
+					point(at(3), 3.0),
+				}))
+				Expect(server.Points("stand", mixed.Name)).To(BeEmpty())
+			},
+		)
+
+		It("Should fail a new engine that leaves out every channel", func(
+			ctx SpecContext,
+		) {
+			idx := createIndex(ctx)
+			ch := createData(ctx, idx, telem.Float32T)
+			writeAs(ctx, idx, ch, 1, telem.NewSeriesV("open"))
+			Expect(ingest.New(ctx, ingest.Config{
+				DB:           db,
+				Framer:       framerSvc,
+				Channel:      channelSvc,
+				Conn:         conn,
+				Asset:        "stand",
+				Keys:         channel.Keys{ch.Key()},
+				OnCheckpoint: rec.onCheckpoint,
+			})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"channel %s holds samples of the data types float32, string",
+					ch.Name,
+				)),
+			))
+		})
+
+		It("Should end an upload with no retry on a sample that does not convert",
+			func(ctx SpecContext) {
+				idx := createIndex(ctx)
+				ch := createData(ctx, idx, telem.Float32T)
+				writeAs(ctx, idx, ch, 1, telem.NewSeriesV[float32](1.5))
+				e := open(ctx, channel.Keys{ch.Key()})
+				writeAs(ctx, idx, ch, 2, telem.NewSeriesV("open"))
+				Expect(e.Upload(ctx, all, nil)).To(MatchError(ContainSubstring(
+					"channel %s: cannot convert a string series to float32",
+					ch.Name,
+				)))
+				Expect(rec.retryErrors()).To(BeEmpty())
+			},
+		)
+	})
+
 	Describe("Validate", func() {
 		It("Should accept stored channels", func(ctx SpecContext) {
 			ch := createData(ctx, createIndex(ctx), telem.Float64T)

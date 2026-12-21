@@ -61,6 +61,7 @@ type deprecatedFactory struct{ mockFactory }
 func (d *deprecatedFactory) BareNames() []string { return []string{"interval"} }
 
 func newTestConfig(ctx context.Context, nodeType string) node.Config {
+	GinkgoHelper()
 	g := graph.Graph{
 		Nodes:     []graph.Node{{Key: "n1"}},
 		Inputs:    map[string]msgpack.EncodedJSON{"n1": {"type": nodeType}},

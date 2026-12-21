@@ -66,12 +66,38 @@ class TestChannelDispatch:
                     sy.channel.set(
                         sy.channel.SetPayload(path=["description"], value="Inlet")
                     ),
-                    sy.channel.set(
-                        sy.channel.SetPayload(path=["data_type"], value="int64")
-                    ),
+                    sy.channel.set(sy.channel.SetPayload(path=["name"], value="b")),
                 ],
             )
         assert client.channels.retrieve(ch.key).description == ""
+
+    def test_dispatch_data_type(self, client: sy.Synnax) -> None:
+        """Should change the data type of a channel through a set."""
+        ch = _create(client)
+        client.channels.dispatch(
+            ch.key,
+            sy.channel.set(sy.channel.SetPayload(path=["data_type"], value="float64")),
+        )
+        assert client.channels.retrieve(ch.key).data_type == sy.DataType.FLOAT64
+
+    def test_dispatch_data_type_of_index(self, client: sy.Synnax) -> None:
+        """Should refuse a change of the data type of an index channel."""
+        index = client.channels.create(
+            name=f"dispatch_{random_name()}",
+            data_type=sy.DataType.TIMESTAMP,
+            is_index=True,
+        )
+        with pytest.raises(
+            sy.ValidationError,
+            match=f'cannot change the data type of index channel "{index.name}"',
+        ):
+            client.channels.dispatch(
+                index.key,
+                sy.channel.set(
+                    sy.channel.SetPayload(path=["data_type"], value="int64")
+                ),
+            )
+        assert client.channels.retrieve(index.key).data_type == sy.DataType.TIMESTAMP
 
     def test_dispatch_missing(self, client: sy.Synnax) -> None:
         """Should raise NotFoundError when no channel has the key."""

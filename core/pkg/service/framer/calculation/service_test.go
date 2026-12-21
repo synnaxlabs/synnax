@@ -508,6 +508,66 @@ var _ = Describe("Calculation", Ordered, func() {
 		})
 	})
 
+	Describe("Data type changes", func() {
+		It("Should recompile a calculation when a channel it reads changes type", func(
+			ctx SpecContext,
+		) {
+			bases := []channel.Channel{{
+				Name:     UniqueChannelName(),
+				DataType: telem.Int64T,
+				Virtual:  true,
+			}}
+			w, sOutlet, calcs, cancel := open(
+				ctx,
+				nil,
+				&bases,
+				[]calctestutil.Calculation{{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: fmt.Sprintf("return %s * 2", bases[0].Name),
+				}},
+				channel.KeysFromChannels,
+			)
+			defer cancel()
+			calcCh := calcs[0]
+			Expect(w.Write(clocked(frame.NewUnary(
+				bases[0].Key(),
+				telem.NewSeriesV[int64](1, 2),
+			)))).To(BeTrue())
+			var res framer.StreamerResponse
+			Eventually(sOutlet.Outlet()).Should(Receive(&res))
+			Expect(res.Frame.Get(calcCh.Key()).Series[0]).
+				To(MatchSeriesDataV[int64](2, 4))
+			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := channelSvc.NewWriter(tx).Apply(
+					ctx,
+					bases[0].Key(),
+					channel.NewSetAction(channel.SetPayload{
+						Path:  []string{"data_type"},
+						Value: telem.Float32T,
+					}),
+				)
+				return err
+			})).To(Succeed())
+			Eventually(func(g Gomega) {
+				var stored channel.Channel
+				g.Expect(channelSvc.NewRetrieve().
+					Where(channel.MatchKeys(calcCh.Key())).
+					Entry(&stored).
+					Exec(ctx, dist.DB)).To(Succeed())
+				g.Expect(stored.DataType).To(Equal(telem.Float32T))
+			}).Should(Succeed())
+			flushChanges(ctx)
+			Expect(w.Write(clocked(frame.NewUnary(
+				bases[0].Key(),
+				telem.NewSeriesV[float32](1.5, 2.5),
+			)))).To(BeTrue())
+			Eventually(sOutlet.Outlet()).Should(Receive(&res))
+			Expect(res.Frame.Get(calcCh.Key()).Series[0]).
+				To(MatchSeriesDataV[float32](3, 5))
+		})
+	})
+
 	Describe("Requests", func() {
 		It("Should start a requested channel once a calculation writes it", func(
 			ctx SpecContext,

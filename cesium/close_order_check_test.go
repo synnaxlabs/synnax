@@ -236,6 +236,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 					idx, data := create()
 					c := openWriter(ctx, idx, 10, idx)
 					stamp := func(seconds []int) {
+						GinkgoHelper()
 						stamps, _ := stampsAt(seconds...)
 						MustSucceed2(c.Write(ctx, telem.UnaryFrame(
 							idx,

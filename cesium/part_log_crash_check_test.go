@@ -145,6 +145,7 @@ func runParted(
 		held         crashIdentity
 	)
 	open := func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
+		GinkgoHelper()
 		// The first call opens the workload. Its disk calls open the recoveries of
 		// their images before it returns.
 		first := workload.CompareAndSwap(false, true)

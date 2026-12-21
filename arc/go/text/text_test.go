@@ -602,6 +602,26 @@ var _ = Describe("Text", func() {
 			Entry("a typed variable", `r i64 khz := 2`, "r", 500*telem.Microsecond),
 		)
 
+		DescribeTable(
+			"Should give the period of an interval the period of a rate parameter",
+			func(ctx SpecContext, argument string, expected telem.TimeSpan) {
+				source := "import time\nv := 10hz\n" +
+					"stage s(r i64 hz) {\n" +
+					"count_ch -> time.interval(period=r) -> flag_ch\n}\n" +
+					"inline s(r=" + argument + ")"
+				inter, diagnostics := analyzeText(ctx, source)
+				Expect(diagnostics).To(HaveNoDiagnostics())
+				period := MustBeOk(
+					findNodeByKey(inter.Nodes, "time.interval_0").Inputs.Get("period"),
+				)
+				Expect(period.Type).To(Equal(types.TimeSpan()))
+				Expect(period.Value).To(Equal(expected))
+			},
+			Entry("a literal", "10hz", 100*telem.Millisecond),
+			Entry("a literal in kilohertz", "1khz", telem.Millisecond),
+			Entry("a variable", "v", 100*telem.Millisecond),
+		)
+
 		DescribeTable("Should reject a rate as an argument of another function",
 			func(ctx SpecContext, source, message string) {
 				_, diagnostics := analyzeText(ctx, source)
@@ -878,6 +898,23 @@ var _ = Describe("Text", func() {
 				"func f(r i64 hz) i64 s {\nreturn r\n}", 0),
 			Entry("a rate with a period that rounds to 0 at the top level",
 				"d i64 s := 10hz", 1),
+			Entry("a rate parameter with a period that rounds to 0",
+				"import time\nstage s(r i64 hz) {\n"+
+					"count_ch -> time.interval(period=r) -> flag_ch\n}\n"+
+					"inline s(r=3000mhz)", 1),
+			Entry(
+				"a rate variable with a period that rounds to 0",
+				"import time\nv := 3000mhz\ncount_ch -> time.interval(period=v) -> flag_ch",
+				1,
+			),
+			Entry("a rate variable bound to a parameter with a period that rounds to 0",
+				"import time\nv := 3000mhz\nstage s(r i64 hz) {\n"+
+					"count_ch -> time.interval(period=r) -> flag_ch\n}\n"+
+					"inline s(r=v)", 1),
+			Entry("a parameter that truncates an integer",
+				"func hold(x i64 s) i64 s {\nreturn x\n}\n"+
+					"stage s(d i64 ms) {\ncount_ch -> hold(x=d) -> sink_ch\n}\n"+
+					"inline s(d=1500ms)", 1),
 			Entry("a smaller unit by a factor that is not whole",
 				"func f(x i64 psi) i64 Pa {\nreturn x\n}", 1),
 			Entry("a literal by a factor that is not whole",
@@ -11733,6 +11770,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 					start => take(valve_b)
 				`)
 				target := func(key string) (channels []any, written []map[uint32]string) {
+					GinkgoHelper()
 					for _, n := range nodesOf(inter, findTopLevelScope(inter, key)) {
 						if !strings.HasSuffix(n.Type, "set_authority") {
 							continue
@@ -11783,6 +11821,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			`)
 			// bound returns the authority and the channel of each call in the instance.
 			bound := func(key string) (calls [][2]float64) {
+				GinkgoHelper()
 				for _, n := range nodesOf(inter, findTopLevelScope(inter, key)) {
 					if !strings.HasSuffix(n.Type, "set_authority") {
 						continue

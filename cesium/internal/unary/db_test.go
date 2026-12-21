@@ -248,18 +248,22 @@ var _ = Describe("DB Metadata Operations", func() {
 		})
 	})
 
+	// openIndex opens an index DB in memory.
+	openIndex := func(ctx SpecContext) *unary.DB {
+		GinkgoHelper()
+		return MustSucceed(unary.Open(ctx, unary.Config{
+			FS: xfs.NewMem(),
+			Channel: channel.Channel{
+				Key:      GenerateChannelKey(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			},
+		}))
+	}
+
 	Describe("Retain", func() {
 		var db *unary.DB
-		BeforeEach(func(ctx SpecContext) {
-			db = MustSucceed(unary.Open(ctx, unary.Config{
-				FS: xfs.NewMem(),
-				Channel: channel.Channel{
-					Key:      GenerateChannelKey(),
-					DataType: telem.TimestampT,
-					IsIndex:  true,
-				},
-			}))
-		})
+		BeforeEach(func(ctx SpecContext) { db = openIndex(ctx) })
 
 		It("Should keep the DB open until the release", func() {
 			release := MustSucceed(db.Retain())
@@ -276,16 +280,7 @@ var _ = Describe("DB Metadata Operations", func() {
 
 	Describe("Holds and Drop", func() {
 		var db *unary.DB
-		BeforeEach(func(ctx SpecContext) {
-			db = MustSucceed(unary.Open(ctx, unary.Config{
-				FS: xfs.NewMem(),
-				Channel: channel.Channel{
-					Key:      GenerateChannelKey(),
-					DataType: telem.TimestampT,
-					IsIndex:  true,
-				},
-			}))
-		})
+		BeforeEach(func(ctx SpecContext) { db = openIndex(ctx) })
 
 		It("Should count writers and iterators, not retains", func(ctx SpecContext) {
 			release := MustSucceed(db.Retain())

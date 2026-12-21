@@ -149,21 +149,36 @@ var _ = Describe("Purge", func() {
 			Expect(keptKeys(ctx)).To(BeEmpty())
 		})
 
-	It("Should refuse a channel whose data a pending drop holds, and remove nothing",
-		func(ctx SpecContext) {
-			Expect(gorp.NewCreate[uuid.UUID, *channel.PendingDrop]().
-				Entry(&channel.PendingDrop{Key: uuid.New(), Keys: channel.Keys{data}}).
-				Exec(ctx, node.DB)).To(Succeed())
-			Expect(channel.Purge(ctx, node.DB, node.Storage.TS, []channel.Key{
-				data,
-			})).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					"has a delete in progress. Start the Core to finish it",
-				)),
-			))
-			Expect(node.Storage.TS.Keys()).To(ContainElement(liveKey(data)))
-		})
+	DescribeTable("Should refuse a channel whose data a pending drop holds, and "+
+		"remove nothing", func(
+		ctx SpecContext,
+		keys func() (purged channel.Key, dropped channel.Keys),
+	) {
+		purged, dropped := keys()
+		Expect(gorp.NewCreate[uuid.UUID, *channel.PendingDrop]().
+			Entry(&channel.PendingDrop{Key: uuid.New(), Keys: dropped}).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(channel.Purge(ctx, node.DB, node.Storage.TS, []channel.Key{
+			purged,
+		})).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(
+				"channel "+purged.String()+" has a delete in progress. Start the "+
+					"Core to finish it",
+			)),
+		))
+		Expect(node.Storage.TS.Keys()).To(ContainElement(liveKey(purged)))
+	},
+		Entry("of a data channel", func() (channel.Key, channel.Keys) {
+			return data, channel.Keys{data}
+		}),
+		Entry("of an index whose data channel the drop also holds", func() (
+			channel.Key,
+			channel.Keys,
+		) {
+			return index, channel.Keys{index, data}
+		}),
+	)
 
 	It("Should leave a clock with no channel out of the list, and refuse to purge it",
 		func(ctx SpecContext) {

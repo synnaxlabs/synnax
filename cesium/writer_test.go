@@ -1203,6 +1203,7 @@ var _ = Describe("Writer Behavior", func() {
 									key cesium.ChannelKey,
 									start telem.TimeStamp,
 								) *cesium.Writer {
+									GinkgoHelper()
 									return MustSucceed(
 										db.OpenWriter(ctx, cesium.WriterConfig{
 											Types:    testutil.Types(chs...),
@@ -1285,6 +1286,7 @@ var _ = Describe("Writer Behavior", func() {
 						}
 
 						open := func(idx, data cesium.ChannelKey) *cesium.Writer {
+							GinkgoHelper()
 							return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 								Types:    testutil.Types(chs...),
 								Channels: []cesium.ChannelKey{data, idx},
@@ -3316,6 +3318,7 @@ var _ = Describe("Writer Behavior", func() {
 						idx1, data1 := createPair()
 						idx2, data2 := createPair()
 						open := func(idx, data cesium.ChannelKey) *cesium.Writer {
+							GinkgoHelper()
 							return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 								Types:    testutil.Types(chs...),
 								Channels: []cesium.ChannelKey{idx, data},
@@ -5069,6 +5072,7 @@ var _ = Describe("Writer alignments with a stream-only writer", func() {
 		ctx context.Context,
 		stored, unstored func() *cesium.Writer,
 	) {
+		GinkgoHelper()
 		s, u := stored(), unstored()
 		write(ctx, u, 10, 11, 12)
 		mustCommit(ctx, u)

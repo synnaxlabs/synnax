@@ -177,6 +177,7 @@ func (im *images) check(ctx context.Context) (stop func() (int, []string)) {
 }
 
 func (im *images) take() {
+	GinkgoHelper()
 	im.mu.Lock()
 	defer im.mu.Unlock()
 	if !im.taking {
