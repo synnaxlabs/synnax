@@ -314,25 +314,44 @@ Authorities struct {
     @doc value "holds the static authority declarations from an Arc program."
 }
 
+TimeGroup struct {
+    channels uint32[] {
+        @doc value "are the keys of the channels of the group, in ascending order."
+    }
+
+    @doc value """
+        is a set of two or more channels that a program always writes together, so they
+        share one time series.
+    """
+}
+
 IR struct {
-    functions   Functions   {
+    functions   Functions    {
         @doc value "contains function template definitions."
     }
-    nodes       Nodes       {
+    nodes       Nodes        {
         @doc value "contains node instantiations."
     }
-    edges       Edges       {
+    edges       Edges        {
         @doc value "contains dataflow connections."
     }
-    authorities Authorities {
+    authorities Authorities  {
         @doc value "contains the static authority declarations for this program."
     }
-    root        Scope       {
+    root        Scope        {
         @doc value """
             is the top-level execution context. The root is always a parallel,
             always-live Scope whose strata mix module-scope reactive flow with top-level
             gated scopes.
         """
+    }
+    time_groups TimeGroup[]? {
+        @doc value """
+            contains the groups of channels that the program always writes together, in
+            ascending order of their first channel. A channel in no group has a group of
+            its own.
+        """
+        @pb number 8
     }
 
     @cpp methods         "[[nodiscard]] const Node& node(const std::string& key) const" "[[nodiscard]] const Function& function(const std::string& key) const" "[[nodiscard]] std::optional<Edge> edge_to(const Handle& target) const" "[[nodiscard]] std::unordered_map<std::string, std::vector<Edge>> edges_from(const std::string& node_key) const" "[[nodiscard]] std::vector<Edge> edges_to(const std::string& node_key) const" "[[nodiscard]] std::string to_string() const" "[[nodiscard]] std::string to_string_with_prefix(const std::string& prefix) const" "friend std::ostream& operator<<(std::ostream& os, const IR& ir)"

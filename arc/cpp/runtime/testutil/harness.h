@@ -103,7 +103,11 @@ public:
         for (const auto &ch: channels)
             digests.push_back({ch.key, ch.data_type, ch.index, ch.is_virtual, ch.name});
 
-        auto groups = stl::channels::create_groups(digests, writes);
+        auto groups = stl::channels::create_groups(
+            digests,
+            writes,
+            state::merged_groups(this->program)
+        );
         this->channel_state = std::make_shared<stl::channels::State>(digests, groups);
         auto str_st = std::make_shared<stl::strings::State>();
         auto series_st = std::make_shared<stl::series::State>();
