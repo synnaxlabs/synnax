@@ -173,7 +173,7 @@ describe("HTTP.Task.Request", () => {
         name: "GET 2",
         replies: [reply.key],
         http: { method: "GET", path: "", parameters: [], idempotent: false },
-        payload: { format: "json", fields: [] },
+        payload: { format: "text", prefix: "", fields: [] },
       });
     });
   });
@@ -224,8 +224,10 @@ describe("HTTP.Task.Request", () => {
   });
 
   describe("body", () => {
+    const none = icd.payloadZ.parse({ format: "text" });
+
     it("should give the text of a body and parse a typed body", () => {
-      const held = icd.payloadZ.parse({ format: "json" });
+      const held = none;
       expect(Request.bodyText(held)).toBe("");
       const parsed = Request.parseBody(held, '{"query": "latest"}');
       if (!("value" in parsed)) throw new Error(parsed.error);
@@ -236,10 +238,7 @@ describe("HTTP.Task.Request", () => {
     });
 
     it("should keep the key of a field that a new body keeps", () => {
-      const held = Request.parseBody(
-        icd.payloadZ.parse({ format: "json" }),
-        '{"a": 1}',
-      );
+      const held = Request.parseBody(none, '{"a": 1}');
       if (!("value" in held)) throw new Error(held.error);
       const next = Request.parseBody(held.value, '{"a": 2, "b": 3}');
       if (!("value" in next)) throw new Error(next.error);
@@ -248,19 +247,23 @@ describe("HTTP.Task.Request", () => {
     });
 
     it("should send no body for empty text", () => {
-      const held = Request.parseBody(
-        icd.payloadZ.parse({ format: "json" }),
-        '{"a": 1}',
-      );
+      const held = Request.parseBody(none, '{"a": 1}');
       if (!("value" in held)) throw new Error(held.error);
       const cleared = Request.parseBody(held.value, "");
       if (!("value" in cleared)) throw new Error(cleared.error);
-      expect(cleared.value.fields).toEqual([]);
+      expect(cleared.value).toMatchObject({ format: "text", prefix: "", fields: [] });
     });
 
-    it("should refuse text that is not a document of the format", () => {
-      const held = icd.payloadZ.parse({ format: "json" });
-      expect(Request.parseBody(held, "not json")).toHaveProperty("error");
+    it("should send text that is not one JSON document as text", () => {
+      const parsed = Request.parseBody(none, "MEAS:VOLT? (@1)");
+      if (!("value" in parsed)) throw new Error(parsed.error);
+      expect(parsed.value).toMatchObject({ format: "text", prefix: "MEAS:VOLT? (@1)" });
+    });
+
+    it("should refuse text that is not a document of the format of a body", () => {
+      const held = Request.parseBody(none, '{"a": 1}');
+      if (!("value" in held)) throw new Error(held.error);
+      expect(Request.parseBody(held.value, "not json")).toHaveProperty("error");
     });
 
     it("should give no text for a body that a user cannot type", () => {

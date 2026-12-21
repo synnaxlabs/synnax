@@ -194,7 +194,7 @@ export const createRequest = (
 ): icd.Message => ({
   key: uuid.create(),
   name: ICD.availableName(messageName(line), taken),
-  payload: ICD.createPayload("json"),
+  payload: ICD.createPayload("text"),
   replies,
   http: icd.httpRequestZ.parse(line),
 });
@@ -237,12 +237,18 @@ export const bodyText = (payload: icd.Payload): string | null =>
     : ICD.formatTyped(payload);
 
 /**
- * @returns the payload that sends the bytes of text in the format of held, keeping the
- * fields of held that it keeps, or why text holds none. Empty text sends no body.
+ * @returns the payload that sends the bytes of text, keeping the fields of held that it
+ * keeps, or why text holds none. Empty text sends no body: a text payload with no
+ * prefix and no fields. When held sends no body, text that is one JSON document becomes
+ * a JSON payload, and other text the prefix of a text payload. Else text takes the
+ * format of held.
  */
 export const parseBody = (held: icd.Payload, text: string): ICD.Parsed<icd.Payload> => {
-  if (text === "")
-    return { value: ICD.mergeTyped(held, ICD.createPayload(held.format)) };
-  const parsed = ICD.parseTyped(held.format, text);
+  if (text === "") return { value: ICD.mergeTyped(held, ICD.createPayload("text")) };
+  let parsed = ICD.parseTyped(held.format, text);
+  if (bodyText(held) === "" && held.format !== "binary") {
+    const document = ICD.parseTyped("json", text);
+    parsed = "value" in document ? document : ICD.parseTyped("text", text);
+  }
   return "error" in parsed ? parsed : { value: ICD.mergeTyped(held, parsed.value) };
 };

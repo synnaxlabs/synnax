@@ -112,9 +112,9 @@ interface EndpointParams extends Partial<
   body?: string;
 }
 
-/** @returns the JSON payload that sends text, or an empty one for no text. */
+/** @returns the JSON payload that sends text, or a payload that sends no body. */
 const createBody = (text: string | undefined): icd.Payload => {
-  if (text == null) return { format: "json", fields: [] };
+  if (text == null) return icd.payloadZ.parse({ format: "text" });
   const parsed = ICD.parseTyped("json", text);
   if ("error" in parsed) throw new Error(parsed.error);
   return parsed.value;
@@ -237,7 +237,7 @@ const createSibling = async (
   const request: icd.Message = {
     key: uuid.create(),
     name: `GET ${path}`,
-    payload: { format: "json", fields: [] },
+    payload: icd.payloadZ.parse({ format: "text" }),
     replies: ep.messages.map(({ message }) => message),
     http: icd.httpRequestZ.parse({ path }),
   };
@@ -441,8 +441,10 @@ describe("Read", () => {
       idempotent: false,
     });
     expect(request.replies).toEqual([response.key]);
+    expect(request.payload).toEqual(icd.payloadZ.parse({ format: "text" }));
     expect(ep.request).toEqual({ message: request.key, bindings: [] });
     expect(ep.messages).toEqual([{ message: response.key, bindings: [] }]);
+    expect(await client.icds.check(format)).toEqual([]);
   });
 
   it("should rename the request and its reply after a new method and path", async () => {
