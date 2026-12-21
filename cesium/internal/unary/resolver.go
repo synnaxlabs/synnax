@@ -24,10 +24,9 @@ import (
 	"go.uber.org/zap"
 )
 
-// scanBufferSize is the size of the buffer that a scan of length prefixes reads
-// through.
-// One buffered read covers thousands of samples of a typical event channel, and
-// concurrent scans hold little memory.
+// scanBufferSize is the buffer size of a scan of length prefixes. One buffered read
+// covers thousands of samples of a typical event channel, and concurrent scans hold
+// little memory.
 const scanBufferSize = 64 * telem.Kilobyte
 
 // offsetTable holds the byte offset of each sample of a range of a variable-length

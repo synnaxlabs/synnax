@@ -118,7 +118,32 @@ var _ = Describe("Reads", func() {
 		})
 	})
 
+	It("Should read a range whose samples two ranges of its clock hold", func(
+		ctx SpecContext,
+	) {
+		late := seconds(13*telem.SecondTS, 3)
+		clock.write(late, telem.NewSeries(late))
+		clock.src.Ranges[1].Alignment = clock.src.Ranges[0].Alignment.AddSamples(3)
+		both := newData(4, telem.Int64T, clock)
+		both.write(slices.Concat(stamps, late), counted(1, 6))
+		i := MustOpen(both.OpenIterator(unary.IteratorConfig{
+			Bounds:        telem.TimeRangeMax,
+			AutoChunkSize: 2,
+		}))
+		Expect(i.SeekFirst(ctx)).To(BeTrue())
+		var values []int64
+		for i.Next(ctx, unary.AutoSpan) {
+			for series := range i.Value().Series() {
+				values = append(values, series.Unmarshal[int64]()...)
+			}
+		}
+		Expect(i.Error()).To(Succeed())
+		Expect(values).To(Equal([]int64{1, 2, 3, 4, 5, 6}))
+	})
+
 	Describe("Ranges that name two clocks", func() {
+		// start is the alignment of the first range of each clock.
+		start := telem.NewAlignment(1, 0)
 		var (
 			indexes clockIndexes
 			open    func(reduction telem.Reduction) *unary.Iterator
@@ -193,17 +218,17 @@ var _ = Describe("Reads", func() {
 				Expect(got).To(Equal(want))
 			},
 			Entry("forward, in one span", false, 20*telem.Second, []movedSeries{
-				{0, averageOf(2), 1, 0, 4}, {0, averageOf(5), 3, 0, 5},
+				{0, averageOf(2), 1, start, 4}, {0, averageOf(5), 3, start, 5},
 			}),
 			Entry("backward, in one span", true, 20*telem.Second, []movedSeries{
-				{0, averageOf(2), 1, 0, 4}, {0, averageOf(5), 3, 0, 5},
+				{0, averageOf(2), 1, start, 4}, {0, averageOf(5), 3, start, 5},
 			}),
 			Entry(
 				"forward, in chunks of one point",
 				false,
 				unary.AutoSpan,
 				[]movedSeries{
-					{0, averageOf(2), 1, 0, 4}, {1, averageOf(5), 3, 0, 5},
+					{0, averageOf(2), 1, start, 4}, {1, averageOf(5), 3, start, 5},
 				},
 			),
 			Entry(
@@ -211,7 +236,7 @@ var _ = Describe("Reads", func() {
 				true,
 				unary.AutoSpan,
 				[]movedSeries{
-					{0, averageOf(5), 3, 0, 5}, {1, averageOf(2), 1, 0, 4},
+					{0, averageOf(5), 3, start, 5}, {1, averageOf(2), 1, start, 4},
 				},
 			),
 		)

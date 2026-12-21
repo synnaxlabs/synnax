@@ -395,12 +395,13 @@ var _ = Describe("Aggregated iteration", func() {
 			To(Equal([]int64{21, 40, 41, 60}))
 	})
 
-	Describe("A data domain that spans two index domains", func() {
+	Describe("Data on two index domains", func() {
 		BeforeEach(func() {
 			stamps := seconds(telem.SecondTS, 20)
 			indexDB.write(stamps[:10], telem.NewSeries(stamps[:10]))
 			indexDB.writeFrom(stamps[9]+1, stamps[10:], telem.NewSeries(stamps[10:]))
-			dataDB.write(stamps, counted(1, 20))
+			dataDB.write(stamps[:10], counted(1, 10))
+			dataDB.write(stamps[10:], counted(11, 10))
 		})
 
 		config := func() unary.IteratorConfig {
