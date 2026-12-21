@@ -32,16 +32,16 @@ def create_read_endpoint(
     path: str,
     bindings: list[tuple[sy.icd.JSONField, int]],
     method: http.Method = "GET",
-    index: sy.icd.JSONField | None = None,
+    time: sy.icd.JSONField | None = None,
 ) -> sy.http.ReadEndpoint:
     """Create an ICD with one JSON message, named after path, that holds the fields of
     bindings. Return an endpoint at path that reads its response as that message.
 
     :param bindings: Each field of the message, with the channel it writes to.
-    :param index: The field of bindings whose channel indexes the others. None stamps
-        each sample with the time of the request.
+    :param time: The field of bindings that times the others. None stamps each sample
+        with the time of the request.
     """
-    icd, message = create_json_read(client, path, bindings, index)
+    icd, message = create_json_read(client, path, bindings, time)
     return sy.http.ReadEndpoint(path=path, method=method, icd=icd, messages=[message])
 
 

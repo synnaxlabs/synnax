@@ -42,7 +42,6 @@ type indexes struct {
 	name          *gorp.SortedIndex[Key, *Socket, string]
 	rack          *gorp.KeyReference[Key, *Socket, rack.Key]
 	group         *gorp.KeyReference[Key, *Socket, group.Key]
-	readsIndex    *gorp.KeyReference[Key, *Socket, channel.Key]
 	readsChannels *gorp.KeyReference[Key, *Socket, channel.Key]
 	writesChannel *gorp.KeyReference[Key, *Socket, channel.Key]
 	search        *gorp.SearchIndex[Key, *Socket]
@@ -99,52 +98,6 @@ func newIndexes() indexes {
 					if t, ok := to[*e.Group]; ok {
 						*e.Group = t
 					}
-				}
-				return nil
-			},
-		}),
-		readsIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Socket, channel.Key]{
-			Name:     "reads.index",
-			Table:    "channel",
-			OnDelete: gorp.Detach,
-			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *Socket) []channel.Key {
-				var targets []channel.Key
-				for _, v1 := range e.Reads {
-					if v1.Index != 0 {
-						targets = append(targets, v1.Index)
-					}
-				}
-				return targets
-			},
-			Locate: func(e *Socket, t channel.Key) []string {
-				for k6, v7 := range e.Reads {
-					if v7.Index == t {
-						return []string{"reads", fmt.Sprint(k6), "index"}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Socket, t channel.Key) {
-				for k3, v2 := range e.Reads {
-					if v2.Index == t {
-						v2.Index = 0
-					}
-					e.Reads[k3] = v2
-				}
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Socket,
-				to map[channel.Key]channel.Key,
-			) error {
-				for k5, v4 := range e.Reads {
-					if t, ok := to[v4.Index]; ok {
-						v4.Index = t
-					}
-					e.Reads[k5] = v4
 				}
 				return nil
 			},
@@ -272,7 +225,6 @@ func (i indexes) references() []gorp.Reference[Key, *Socket] {
 	return []gorp.Reference[Key, *Socket]{
 		i.rack,
 		i.group,
-		i.readsIndex,
 		i.readsChannels,
 		i.writesChannel,
 	}

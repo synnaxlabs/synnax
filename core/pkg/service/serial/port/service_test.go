@@ -488,7 +488,6 @@ var _ = Describe("Channels", func() {
 			},
 			Reads: map[string]port.ReadChannels{
 				"entry#message": {
-					Index:    ch[0],
 					Channels: map[string]channel.Key{"/lat": ch[1], "/lon": ch[2]},
 				},
 			},
@@ -548,14 +547,6 @@ var _ = Describe("Channels", func() {
 			To(Equal(map[string]channel.Key{"/lon": ch[2]}))
 	})
 
-	It("Should clear a deleted index channel", func(ctx SpecContext) {
-		p := createWithChannels(ctx)
-		deleteChannel(ctx, ch[0])
-		read := retrieve(ctx, p.Key).Reads["entry#message"]
-		Expect(read.Index).To(BeZero())
-		Expect(read.Channels).To(HaveLen(2))
-	})
-
 	It("Should clear a deleted command channel", func(ctx SpecContext) {
 		p := createWithChannels(ctx)
 		deleteChannel(ctx, ch[3])
@@ -566,7 +557,6 @@ var _ = Describe("Channels", func() {
 		p := createWithChannels(ctx)
 		reads := map[string]port.ReadChannels{
 			"entry#other": {
-				Index:    ch[0],
 				Channels: map[string]channel.Key{"/alt": ch[2]},
 			},
 		}
@@ -592,7 +582,6 @@ var _ = Describe("Channels", func() {
 	It("Should set one entry of the reads and keep the others", func(ctx SpecContext) {
 		p := createWithChannels(ctx)
 		read := port.ReadChannels{
-			Index:    ch[0],
 			Channels: map[string]channel.Key{"/alt": ch[2]},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

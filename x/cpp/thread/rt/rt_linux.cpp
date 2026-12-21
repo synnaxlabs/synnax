@@ -199,6 +199,9 @@ std::string Capabilities::permissions_guidance() const {
     }
     if (!guidance.empty()) {
         guidance = "To enable real-time features:\n" + guidance;
+        guidance +=
+            "  setcap replaces the capabilities of the binary, so name in one\n";
+        guidance += "  command every capability that `getcap <binary>` lists.\n";
         guidance += "  After editing limits.conf, log out and back in.";
     }
     return guidance;

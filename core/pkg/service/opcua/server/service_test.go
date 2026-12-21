@@ -213,7 +213,7 @@ var _ = Describe("Service", func() {
 			}),
 			Entry("a node named by its namespace index", func(s *server.Server) {
 				s.Reads = []server.Read{
-					{Key: "2", Node: "ns=2;s=Temp", Index: 1, Channel: 2},
+					{Key: "2", Node: "ns=2;s=Temp", Channel: 2},
 				}
 			}),
 			Entry("a malformed node", func(s *server.Server) {
@@ -236,8 +236,8 @@ var _ = Describe("Service", func() {
 			),
 			Entry("two reads of one node, field, and index", func(s *server.Server) {
 				s.Reads = []server.Read{
-					{Key: "2", Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 2},
-					{Key: "3", Node: "NSU=urn:plc;S=Temp", Index: 1, Channel: 3},
+					{Key: "2", Node: "nsu=urn:plc;s=Temp", Channel: 2},
+					{Key: "3", Node: "NSU=urn:plc;S=Temp", Channel: 3},
 				}
 			}),
 			Entry("an IPv6 host that is not an address", func(s *server.Server) {
@@ -252,7 +252,6 @@ var _ = Describe("Service", func() {
 						Key:     "2",
 						Node:    "nsu=urn:plc;s=Temp",
 						Field:   "a..b",
-						Index:   1,
 						Channel: 2,
 					},
 				}
@@ -263,15 +262,14 @@ var _ = Describe("Service", func() {
 						Key:     "2",
 						Node:    "nsu=urn:plc;s=Temp",
 						Field:   "a&",
-						Index:   1,
 						Channel: 2,
 					},
 				}
 			}),
 			Entry("two reads into one channel", func(s *server.Server) {
 				s.Reads = []server.Read{
-					{Key: "2", Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 2},
-					{Key: "2", Node: "nsu=urn:plc;s=Flow", Index: 1, Channel: 2},
+					{Key: "2", Node: "nsu=urn:plc;s=Temp", Channel: 2},
+					{Key: "2", Node: "nsu=urn:plc;s=Flow", Channel: 2},
 				}
 			}),
 			Entry("two writes from one channel", func(s *server.Server) {
@@ -291,7 +289,7 @@ var _ = Describe("Service", func() {
 			}),
 			Entry("a read whose key is not its channel", func(s *server.Server) {
 				s.Reads = []server.Read{
-					{Key: "3", Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 2},
+					{Key: "3", Node: "nsu=urn:plc;s=Temp", Channel: 2},
 				}
 			}),
 			Entry("a write whose key is not its channel", func(s *server.Server) {
@@ -310,16 +308,15 @@ var _ = Describe("Service", func() {
 		) {
 			s := newServer()
 			s.Reads = []server.Read{
-				{Key: "2", Node: "NSU=urn:plc%3Bline;S=Temp", Index: 1, Channel: 2},
+				{Key: "2", Node: "NSU=urn:plc%3Bline;S=Temp", Channel: 2},
 				{
 					Key:     "3",
 					Node:    "nsu=urn:plc;s=Temp",
 					Field:   "a.b",
-					Index:   1,
 					Channel: 3,
 				},
-				{Key: "4", Node: "ns=0;I=0085", Index: 1, Channel: 4},
-				{Key: "6", Node: "nsu=urn:plc;B=AQID", Index: 1, Channel: 6},
+				{Key: "4", Node: "ns=0;I=0085", Channel: 4},
+				{Key: "6", Node: "nsu=urn:plc;B=AQID", Channel: 6},
 			}
 			s.Writes = []server.Write{
 				{
@@ -331,16 +328,15 @@ var _ = Describe("Service", func() {
 			Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 			got := retrieve(ctx, s.Key)
 			Expect(got.Reads).To(Equal([]server.Read{
-				{Key: "2", Node: "nsu=urn:plc%3Bline;s=Temp", Index: 1, Channel: 2},
+				{Key: "2", Node: "nsu=urn:plc%3Bline;s=Temp", Channel: 2},
 				{
 					Key:     "3",
 					Node:    "nsu=urn:plc;s=Temp",
 					Field:   "a.b",
-					Index:   1,
 					Channel: 3,
 				},
-				{Key: "4", Node: "i=85", Index: 1, Channel: 4},
-				{Key: "6", Node: "nsu=urn:plc;b=AQID", Index: 1, Channel: 6},
+				{Key: "4", Node: "i=85", Channel: 4},
+				{Key: "6", Node: "nsu=urn:plc;b=AQID", Channel: 6},
 			}))
 			Expect(got.Writes[0].Node).
 				To(Equal("g=0e4b8f4c-6d2e-4b5a-9a63-2f9d8c7b1a00"))
@@ -357,20 +353,17 @@ var _ = Describe("Service", func() {
 					{
 						Key:     "4",
 						Node:    "nsu=urn:HOST:CODESYS Control;s=Time",
-						Index:   4,
 						Channel: 4,
 					},
 					{
 						Key:     "2",
 						Node:    "nsu=urn:plc;s=Temp",
 						Field:   "a&.b.c&&",
-						Index:   1,
 						Channel: 2,
 					},
 					{
 						Key:     "3",
 						Node:    "nsu=urn:plc;s=" + strings.Repeat("a", 4082),
-						Index:   1,
 						Channel: 3,
 					},
 				}
@@ -495,7 +488,7 @@ var _ = Describe("Service", func() {
 			s := newServer()
 			s.Connection.Security = sec
 			s.Reads = []server.Read{
-				{Key: "5", Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 5},
+				{Key: "5", Node: "nsu=urn:plc;s=Temp", Channel: 5},
 			}
 			Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 			return s

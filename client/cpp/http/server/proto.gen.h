@@ -281,7 +281,6 @@ Read::to_proto() const {
         *pb.mutable_request() = v;
     }
     pb.set_pointer(this->pointer);
-    pb.set_index(this->index);
     pb.set_channel(this->channel);
     return {pb, x::errors::NIL};
 }
@@ -296,7 +295,6 @@ Read::from_proto(const ::service::http_server::pb::Read &pb) {
         cpp.request = v;
     }
     cpp.pointer = pb.pointer();
-    cpp.index = pb.index();
     cpp.channel = pb.channel();
     return {cpp, x::errors::NIL};
 }

@@ -333,8 +333,6 @@ struct Read {
     ReadRequest request;
     /// @brief pointer is the JSON Pointer to the value in the response body.
     ::x::payload::Pointer pointer = "";
-    /// @brief index is the index channel of the channel.
-    ::synnax::channel::Key index = 0;
     /// @brief channel is the channel that holds the samples of the value.
     ::synnax::channel::Key channel = 0;
 

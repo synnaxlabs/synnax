@@ -491,6 +491,10 @@ func (e *engine) parted(
 ) {
 	e.checkpointed()
 	retire := func(count uint64) {
+		e.L.Debug(
+			"the state takes the parts of a head",
+			zap.Uint64("generation", generation),
+		)
 		e.cover.Lock()
 		for _, id := range dropped {
 			e.cover.parts = append(e.cover.parts, retired{id: id, count: count})

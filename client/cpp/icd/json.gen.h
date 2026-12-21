@@ -216,7 +216,7 @@ inline x::json::json ReadBinding::to_json() const {
 inline ReadMessage ReadMessage::parse(x::json::Parser parser) {
     return ReadMessage{
         .message = parser.field<MessageKey>("message"),
-        .index = parser.field<std::optional<FieldKey>>("index"),
+        .time = parser.field<std::optional<FieldKey>>("time"),
         .bindings = parser.field<std::vector<ReadBinding>>(
             "bindings",
             std::vector<ReadBinding>{}
@@ -227,7 +227,7 @@ inline ReadMessage ReadMessage::parse(x::json::Parser parser) {
 inline x::json::json ReadMessage::to_json() const {
     x::json::json j = x::json::json::object();
     j["message"] = this->message.to_json();
-    if (this->index.has_value()) j["index"] = this->index->to_json();
+    if (this->time.has_value()) j["time"] = this->time->to_json();
     j["bindings"] = x::json::to_array(this->bindings);
     return j;
 }
