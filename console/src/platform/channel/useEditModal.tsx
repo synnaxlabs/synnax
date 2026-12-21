@@ -37,10 +37,9 @@ const dataTypeLock = (payload: channel.Payload): string | null => {
 };
 
 /** @returns what the user must know about a change of the data type of the channel. */
-const retypeNote = ({ dataType, virtual }: channel.Payload): string => {
+const retypeNote = ({ virtual }: channel.Payload): string => {
   const running = "A running task writes the new type after its next deploy.";
-  if (virtual) return running;
-  return `Stored samples stay ${Telem.resolveDataTypeName(dataType)}. ${running}`;
+  return virtual ? running : `Stored samples keep their data type. ${running}`;
 };
 
 const Edit = ({ payload, close }: Modals.ContentProps<EditModalParams, void>) => {

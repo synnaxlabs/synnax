@@ -202,7 +202,7 @@ describe("useEditModal", () => {
       fireEvent.click(await screen.findByText("float32"));
       expect(
         await screen.findByText(
-          "Stored samples stay float64. A running task writes the new type after its next deploy.",
+          "Stored samples keep their data type. A running task writes the new type after its next deploy.",
         ),
       ).toBeTruthy();
     });
