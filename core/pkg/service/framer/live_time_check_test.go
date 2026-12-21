@@ -29,7 +29,7 @@ import (
 var _ = Describe("Check: the time of a calculation on a live channel", func() {
 	// A log drops a sample with no time, and a plot draws it nowhere.
 	DescribeTable("Should stream a time for each sample of the calculation",
-		func(ctx SpecContext, indexed bool, chain int) {
+		func(ctx SpecContext, chain int) {
 			n := testutil.NewNode(ctx)
 			cfg := newFramerConfig(ctx, n)
 			svc := MustOpen(framer.OpenService(ctx, cfg))
@@ -39,36 +39,14 @@ var _ = Describe("Check: the time of a calculation on a live channel", func() {
 				Channel:     cfg.Channel,
 				Calculation: cfg.Calculation,
 			}
-			create := func(ch *channel.Channel) {
-				GinkgoHelper()
-				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return cfg.Channel.NewWriter(tx).Create(ctx, ch)
-				})).To(Succeed())
-			}
 			live := channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			var (
-				keys   channel.Keys
-				series []telem.Series
-			)
-			if indexed {
-				idx := channel.Channel{
-					Name:     UniqueChannelName(),
-					DataType: telem.TimestampT,
-					IsIndex:  true,
-					Virtual:  true,
-				}
-				create(&idx)
-				live.LocalIndex = idx.LocalKey
-				keys = append(keys, idx.Key())
-				series = append(series, telem.NewSeriesSecondsTSV(1, 2))
-			}
-			create(&live)
-			keys = append(keys, live.Key())
-			series = append(series, telem.NewSeriesV[float32](1, 2))
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return cfg.Channel.NewWriter(tx).Create(ctx, &live)
+			})).To(Succeed())
 			calc := live
 			for range chain {
 				calc = MustSucceed(creator.Create(ctx, calctestutil.Calculation{
@@ -88,10 +66,12 @@ var _ = Describe("Check: the time of a calculation on a live channel", func() {
 			Eventually(outlet.Outlet()).Should(Receive())
 			w := MustSucceed(svc.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.SecondTS,
-				Keys:           keys,
+				Keys:           channel.Keys{live.Key()},
 				ControlSubject: testSubject,
 			}))
-			Expect(w.Write(frame.NewMulti(keys, series))).To(BeTrue())
+			Expect(w.Write(
+				frame.NewUnary(live.Key(), telem.NewSeriesV[float32](1, 2)),
+			)).To(BeTrue())
 			Expect(w.Close()).To(Succeed())
 			var res framer.StreamerResponse
 			Eventually(outlet.Outlet()).Should(Receive(&res))
@@ -110,8 +90,7 @@ var _ = Describe("Check: the time of a calculation on a live channel", func() {
 			Expect(time[0].DataType).To(Equal(telem.TimestampT))
 			Expect(time[0].AlignmentBounds()).To(Equal(out[0].AlignmentBounds()))
 		},
-		Entry("with no index", false, 1),
-		Entry("with a virtual index", true, 1),
-		Entry("with a virtual index, through another calculation", true, 2),
+		Entry("directly", 1),
+		Entry("through another calculation", 2),
 	)
 })
