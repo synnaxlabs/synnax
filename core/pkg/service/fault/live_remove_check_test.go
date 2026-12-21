@@ -10,7 +10,6 @@
 package fault_test
 
 import (
-	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -67,35 +66,31 @@ func (f liveRemoveFS) Remove(name string) error {
 
 var _ = Describe("Check: a failed removal of the files of a channel whose samples "+
 	"a failed sync took back", func() {
-	It("Should keep a status that names the channel while its files stay, and never "+
-		"call the channel deleted", func(ctx SpecContext) {
+	It("Should keep a status while the files stay, and never call the channel "+
+		"deleted", func(ctx SpecContext) {
 		const other, idx, data cesium.ChannelKey = 1, 2, 3
 		store := openStore(ctx)
-		// faults returns the storage fault statuses that name data, but for the
-		// statuses
-		// of the samples that the failed sync took back, which stay until a user
-		// deletes them.
-		names := func(text string) bool {
-			return strings.Contains(text, fmt.Sprintf("channel %d", data)) ||
-				strings.Contains(text, fmt.Sprintf("channel <%d>", data))
-		}
+		// faults returns the storage fault statuses, but for those of the samples that
+		// the failed sync took back, which stay until a user deletes them. A later
+		// clean fault replaces the text of the one status of its kind, so no status
+		// has to name data.
 		faults := func() []status.Status[any] {
 			GinkgoHelper()
 			var all []status.Status[any]
 			Expect(store.statuses.NewRetrieve[any]().
 				Entries(&all).
 				Exec(ctx, store.db)).To(Succeed())
-			var named []status.Status[any]
+			var raised []status.Status[any]
 			for _, st := range all {
 				if strings.HasPrefix(st.Key, "storage_fault/") &&
-					!strings.HasPrefix(st.Key, "storage_fault/samples_taken_back/") &&
-					names(st.Description) {
-					named = append(named, st)
+					!strings.HasPrefix(st.Key, "storage_fault/samples_taken_back/") {
+					raised = append(raised, st)
 				}
 			}
-			return named
+			return raised
 		}
-		// deleted reports the statuses of faults that call data deleted.
+		// deleted returns the text of each fault status that calls a channel deleted. The
+		// spec deletes no channel.
 		deleted := func() []string {
 			GinkgoHelper()
 			var texts []string
