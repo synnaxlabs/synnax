@@ -8156,7 +8156,7 @@ var _ = Describe("Analyze", func() {
 	})
 })
 
-var _ = Describe("Integer enum values", func() {
+var _ = Describe("Enum values", func() {
 	var loader *MockFileLoader
 	BeforeEach(func() { loader = NewMockFileLoader() })
 	It("Should refuse two members with one value", func() {
@@ -8165,6 +8165,25 @@ var _ = Describe("Integer enum values", func() {
 			"enum Size members one and uno have the same value 1",
 		))
 	})
+
+	DescribeTable("Should refuse two string members with one value",
+		func(source, message string) {
+			table, diag := Analyze(source, "test", loader)
+			Expect(diag).To(MatchError(ContainSubstring(message)))
+			Expect(table).To(BeNil())
+		},
+		Entry("in one enum", `
+			Mode enum {
+				read = "r"
+				view = "r"
+			}
+		`, `enum Mode members read and view have the same value "r"`),
+		Entry("from two extended enums", `
+			Read enum { read = "r" }
+			View enum { view = "r" }
+			Mode enum extends Read, View {}
+		`, `enum Mode members read and view have the same value "r"`),
+	)
 
 	DescribeTable("Should accept values of any width and sign",
 		func(members string) {
