@@ -251,7 +251,7 @@ describe("Serial port", async () => {
           s.key,
           serial.port.set({ path: ["key"], value: uuid.create() }),
         ),
-      ).rejects.toThrow();
+      ).rejects.toThrow(`no editable field at "key"`);
       expect((await client.serial.ports.retrieve({ key: s.key })).key).toBe(s.key);
     });
 

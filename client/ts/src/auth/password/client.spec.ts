@@ -82,7 +82,9 @@ describe("password", () => {
         { credentials: { username, password: "old" } },
         { onSuccess: (key) => successes.push(key) },
       );
-      await expect(self.passwords.set({ password: "new" })).rejects.toThrow();
+      await expect(self.passwords.set({ password: "new" })).rejects.toThrow(
+        "password: required",
+      );
       await self.sessions.retrieve();
       const old = self.session?.key;
       const before = successes.length;
