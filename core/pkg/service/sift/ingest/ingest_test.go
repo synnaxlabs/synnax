@@ -1240,25 +1240,32 @@ var _ = Describe("Engine", func() {
 		It("Should fail once on a channel with samples that its index does not time",
 			func(ctx SpecContext) {
 				idxA, idxB := createIndex(ctx), createIndex(ctx)
-				a := createData(ctx, idxA, telem.Float64T)
-				b := createData(ctx, idxB, telem.Float64T)
-				w := openGroups(ctx, 1, channel.Keys{a.Key(), b.Key()})
-				// The group takes its time from idxA, the index of its first channel.
-				Expect(MustSucceed(w.Write(frame.NewMulti(
-					channel.Keys{idxA.Key(), a.Key(), b.Key()},
-					[]telem.Series{
-						telem.NewSeriesV(at(1)),
-						telem.NewSeriesV(1.0),
-						telem.NewSeriesV(2.0),
+				ch := createData(ctx, idxB, telem.Float64T)
+				write(ctx, idxB, []telem.TimeStamp{at(1)}, nil)
+				// The framer times each channel by its index, so only storage can put
+				// ch on the clock of idxA.
+				clock, key := uint32(idxA.Key()), uint32(ch.Key())
+				w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+					Clock:    clock,
+					Channels: []cesium.ChannelKey{clock, key},
+					Types: map[cesium.ChannelKey]telem.DataType{
+						clock: telem.TimestampT,
+						key:   telem.Float64T,
 					},
-				)))).To(BeTrue())
-				Expect(w.Close()).To(Succeed())
-				e := open(ctx, channel.Keys{b.Key()})
+					Start: at(1),
+				}))
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(
+					[]cesium.ChannelKey{clock, key},
+					[]telem.Series{telem.NewSeriesV(at(1)), telem.NewSeriesV(2.0)},
+				), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
+				e := open(ctx, channel.Keys{ch.Key()})
 				Expect(e.Upload(ctx, telem.TimeRangeMax, nil)).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
 						"channel %s has samples that its index channel %s does not time",
-						b.Name,
+						ch.Name,
 						idxB.Name,
 					)),
 				))
