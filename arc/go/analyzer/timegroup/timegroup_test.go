@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc"
+	"github.com/synnaxlabs/arc/analyzer/timegroup"
 	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
@@ -124,6 +125,13 @@ func f() {v f32} {
 }
 x -> f()
 `, []ir.TimeGroup{group(1, 2, 6)}),
+		Entry("an input set where the function is instantiated", `
+func f(k f32) {v f32} {
+    a = 1
+    b = k
+}
+x -> f(k=2.0)
+`, []ir.TimeGroup{group(1, 2)}),
 		Entry("a division before the first write", `
 func f() {v f32} {
     a = v / 2.0
@@ -209,6 +217,20 @@ func f() {v i32} {
     b = f32(5 % v)
 }
 i32(x) -> f()
+`),
+		Entry("rule 2: an exponent", `
+func f() {v f32} {
+    a = 1
+    b = v ^ 2.0
+}
+x -> f()
+`),
+		Entry("rule 2: a logical not", `
+func f() {v f32} {
+    a = 1
+    e = u8(not (v > 1.0))
+}
+x -> f()
 `),
 		Entry("rule 2: a channel read", `
 func f() {
@@ -346,6 +368,42 @@ v -> c2
 v -> b
 `),
 	)
+
+	Describe("The place of the sinks of a port", func() {
+		// The text lowers each flow step into a scope of its own and puts a source
+		// after its sinks, so these specs move the members of a compiled program.
+		var prog ir.IR
+		JustBeforeEach(func(ctx SpecContext) {
+			prog = analyze(ctx, "v := x * 2.0\nv -> a\nv -> b")
+			Expect(prog.TimeGroups).To(Equal([]ir.TimeGroup{group(1, 2)}))
+		})
+
+		member := func(key string) ir.Member { return ir.Member{NodeKey: &key} }
+
+		It("Should keep apart sinks that are steps", func(ctx SpecContext) {
+			prog.Root.Steps = ir.Members{member("write_a_0"), member("write_b_0")}
+			prog.Root.Strata = []ir.Members{
+				{member("var_v_0"), member("on_x_0")},
+				{member("expression_1_0")},
+			}
+			Expect(timegroup.Analyze(ctx, prog, nil)).To(BeNil())
+		})
+
+		It("Should keep apart sinks with their source between them", func(
+			ctx SpecContext,
+		) {
+			prog.Root.Strata = []ir.Members{
+				{
+					member("write_a_0"),
+					member("var_v_0"),
+					member("write_b_0"),
+					member("on_x_0"),
+				},
+				{member("expression_1_0")},
+			}
+			Expect(timegroup.Analyze(ctx, prog, nil)).To(BeNil())
+		})
+	})
 
 	It("Should give a graph no groups", func(ctx SpecContext) {
 		g := graph.Graph{
