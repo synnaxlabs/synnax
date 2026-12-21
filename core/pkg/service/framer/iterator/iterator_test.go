@@ -2479,6 +2479,94 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			Entry("factor is 1", uint32(1)),
 		)
 
+		DescribeTable(
+			"Should reduce each side of a data type change in its own type, in time "+
+				"order, when the read also runs a calculation",
+			func(ctx SpecContext, name string, after, want telem.Series) {
+				index := &channel.Channel{
+					Name:     name + "_time",
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				}
+				channeltestutil.Create(ctx, node.DB, channelSvc, index)
+				retyped := &channel.Channel{
+					Name:       name + "_retyped",
+					DataType:   telem.Float32T,
+					LocalIndex: index.LocalKey,
+				}
+				channeltestutil.Create(ctx, node.DB, channelSvc, retyped)
+				other := &channel.Channel{
+					Name:       name + "_other",
+					DataType:   telem.Float32T,
+					LocalIndex: index.LocalKey,
+				}
+				channeltestutil.Create(ctx, node.DB, channelSvc, other)
+				keys := []channel.Key{index.Key(), retyped.Key(), other.Key()}
+				write := func(start telem.TimeStamp, series ...telem.Series) {
+					GinkgoHelper()
+					w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+						Start:          start,
+						Keys:           keys,
+						ControlSubject: testSubject,
+						DataTypes: map[channel.Key]telem.DataType{
+							retyped.Key(): series[1].DataType,
+						},
+					}))
+					MustSucceed(w.Write(frame.NewMulti(keys, series)))
+					Expect(w.Close()).To(Succeed())
+				}
+				write(
+					telem.SecondTS,
+					telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6),
+					telem.NewSeriesV[float32](1, 2, 3, 4, 5, 7),
+					telem.NewSeriesV[float32](1, 2, 3, 4, 5, 6),
+				)
+				write(
+					7*telem.SecondTS,
+					telem.NewSeriesSecondsTSV(7, 8),
+					after,
+					telem.NewSeriesV[float32](7, 8),
+				)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       name + "_output",
+					DataType:   telem.Float32T,
+					Expression: "return " + name + "_other",
+				}))
+				// The 8 stamps give 2 groups of 4. The change is inside the second
+				// group.
+				iter := MustOpen(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:   []channel.Key{retyped.Key(), calc.Key()},
+					Bounds: telem.SecondTS.Range(9 * telem.SecondTS),
+					Reduction: telem.Reduction{Variant: telem.LimitReduction{
+						Aggregation: telem.AggregationAverage,
+						PointLimit:  2,
+					}},
+				}))
+				Expect(iter.SeekFirst()).To(BeTrue())
+				Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+				got := iter.Value().Get(retyped.Key()).Series
+				Expect(iter.Error()).To(Succeed())
+				Expect(got).To(HaveLen(2))
+				Expect(got[0]).To(MatchSeriesDataV[float32](2.5, 6))
+				Expect(got[1]).To(MatchSeriesData(want))
+			},
+			Entry("to a type of another density",
+				"retyped_wide",
+				telem.NewSeriesV(10.0, 20),
+				telem.NewSeriesV(15.0),
+			),
+			Entry("to a type of the same density",
+				"retyped_same",
+				telem.NewSeriesV[int32](10, 20),
+				telem.NewSeriesV[int32](15),
+			),
+			Entry("to text",
+				"retyped_text",
+				telem.NewSeriesV("a", "bb"),
+				telem.NewSeriesV("a", "bb"),
+			),
+		)
+
 		It(
 			"Should correctly combine downsampling with calculations",
 			func(ctx SpecContext) {
