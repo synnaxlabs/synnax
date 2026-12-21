@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, icd } from "@synnaxlabs/client";
+import { type channel, http, icd } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -506,4 +506,57 @@ describe("ICD.Write.configureChannels", () => {
       });
     },
   );
+});
+
+describe("ICD.Write.retrieveOthers", () => {
+  const client = createTestClient();
+
+  it("should read the messages of each ICD that icdsOf names for another task", async () => {
+    const { key: rack } = await client.racks.create({ name: uniqueName("http_rack") });
+    const server = await client.http.servers.create({
+      rack,
+      name: uniqueName("http_server"),
+      address: { host: "api.example.com" },
+    });
+    const message = icd.messageZ.parse({
+      name: "PUT /valves",
+      payload: { format: "json", fields: [createField("setpoint", "float")] },
+      http: icd.httpRequestZ.parse({ method: "PUT", path: "/valves" }),
+    });
+    const { key } = await client.icds.create({
+      name: uniqueName("valves"),
+      messages: [message],
+    });
+    const config = http.writeConfigZ.parse({
+      device: server.key,
+      endpoints: [
+        { key: "e1", disabled: true, icd: key, message: { message: message.key } },
+      ],
+    });
+    const written = await client.tasks.create({
+      name: "write",
+      type: "http_write",
+      rack,
+      config,
+    });
+    onTestFinished(async () => {
+      await client.tasks.delete(written.key);
+      await client.icds.delete(key);
+    });
+    const read: ICD.Messages[] = [];
+    await ICD.Write.retrieveOthers(
+      client,
+      { type: "http_write", task: null, device: server.key },
+      {
+        config: http.writeConfigZ,
+        icdsOf: ({ endpoints }) => endpoints.flatMap(({ icd }) => icd ?? []),
+        targetsOf: (_, messages) => {
+          read.push(messages);
+          return [];
+        },
+      },
+    );
+    expect(read).toHaveLength(1);
+    expect(read[0].get(key)?.map(({ key }) => key)).toEqual([message.key]);
+  });
 });
