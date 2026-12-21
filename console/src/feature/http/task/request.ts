@@ -60,7 +60,7 @@ export const heldOf = (
     : messages.get(icdKey)?.find(({ key }) => key === write.message);
 
 /** @returns the string value that bindings give field, or undefined for none. */
-export const valueOf = (
+const valueOf = (
   bindings: icd.WriteBinding[],
   field: icd.FieldKey,
 ): string | undefined => {
@@ -72,7 +72,7 @@ export const valueOf = (
  * @returns bindings with the string value of field set to value, in the place of the
  * binding of field, or with no binding of field when value is undefined.
  */
-export const setValue = (
+const setValue = (
   bindings: icd.WriteBinding[],
   field: icd.FieldKey,
   value: string | undefined,
