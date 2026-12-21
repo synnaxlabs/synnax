@@ -41,9 +41,11 @@ place until then.
    message's layout, how a byte stream splits into messages (framing), how to find it in
    a shared stream (CAN ID and frame flags, line prefix, JSON match), what the sender
    promises (cycle time, min and max), and the requests the device answers. What changes
-   with the unit goes on the device: its address, ID, and credentials. What the rig
-   chooses goes in the task: which messages it reads, which requests it sends and how
-   often, the send period, and the channels.
+   with the unit goes on the device: its address, ID, and credentials. Where the device
+   record is a shared connection, such as an MQTT broker, a Kafka cluster, or a CAN bus,
+   the task entry stands for the unit and holds its facts, such as its topic or node ID.
+   What the rig chooses goes in the task: which messages it reads, which requests it
+   sends and how often, the send period, and the channels.
 2. **The ICD holds no value a rig chooses**: Protocol values (the fill for a missing
    field, a constant, a send-time generator) are encoding and live in the ICD. A
    channel, or a constant one site picks, lives on the task.

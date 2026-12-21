@@ -132,7 +132,7 @@ and development protocol, which is our market.
    (`driver/transport/connection.h:52-57`), but every CAN task must see each frame that
    matches it.
 3. **Health lives in the bus status**: never in health channels
-   (`docs/agents/domain-model.md:28-29`).
+   (`docs/agents/domain-model.md:31-32`).
 4. **The Driver owns recovery and time**: every backend restarts after bus-off and
    aligns clocks the same way, because vendor defaults differ (§4.4, §4.5).
 5. **A backend ships with its adapter test**: it is visible only after its tasks pass on
@@ -145,7 +145,7 @@ and development protocol, which is our market.
 7. **Transports move bytes and the ICD parses**: reassembly and ISO-TP are transport;
    the ICD declares which transport a message uses and holds each request with the
    messages that answer it, and the task picks which requests it sends
-   (`docs/agents/domain-model.md:15-27`).
+   (`docs/agents/domain-model.md:15-30`).
 8. **The Driver never sends unasked**: a bus sends only what a task asks for. Address
    claim, node start, and ECU setup are opt-in, because each can disturb a live machine.
 
@@ -493,7 +493,7 @@ values: names, addresses, data types, conversions, and the settings of the link.
 
 - **The A2L record**: an A2L file is a copy of another system's data, so it gets its own
   record and table (`a2l`), as an OPC UA node index does
-  (`docs/agents/domain-model.md:35`). It does not fit in an ICD. XCP chooses the frame
+  (`docs/agents/domain-model.md:38`). It does not fit in an ICD. XCP chooses the frame
   layout when a task starts, from the values the task reads, and A2L conversions include
   formulas and tables that ICD fields cannot hold.
 - **Reads**: an XCP read task names an A2L record, the values, and a rate for each. At

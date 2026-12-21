@@ -4,7 +4,7 @@ Where each domain keeps its facts. Read this file before you design a stored sha
 place a new fact, or review such a design. The principles behind it are in
 `stored-data.md`.
 
-<!-- R-7587bc ruled Q0601 Q1094 Q1603 Q1492 Q2166 Q2167 Q2168 -->
+<!-- R-7587bc ruled Q0601 Q1094 Q1603 Q1492 Q2166 Q2167 Q2168 Q2169 -->
 
 **A design SHOULD keep each fact where these decisions put it**
 
@@ -19,12 +19,15 @@ place a new fact, or review such a design. The principles behind it are in
       the wire: its layout, framing, how to find it in a shared stream (CAN ID and FD
       flags, line prefix, JSON match), what the sender promises (cycle time, min and
       max), and each request the device answers, which names the messages that answer
-      it. The device holds the unit's address, ID, and credentials. The task holds which
-      messages it reads or sends, which requests it sends and how often, values for open
-      fields, the send period, and the channels. Transports move bytes, and the shared
-      ICD engine parses JSON, text, or binary. The ICD holds no channel facts, and a
-      task never changes how a field is parsed. Modbus keeps its register map on the
-      task for now. Its direction is ICD messages located by register table and address.
+      it. The device holds the unit's address, ID, and credentials. Where the device
+      record is a shared connection, such as an MQTT broker, a Kafka cluster, or a CAN
+      bus, the task entry stands for the unit and holds its facts, such as its topic or
+      node ID. The task holds which messages it reads or sends, which requests it sends
+      and how often, values for open fields, the send period, and the channels.
+      Transports move bytes, and the shared ICD engine parses JSON, text, or binary. The
+      ICD holds no channel facts, and a task never changes how a field is parsed. Modbus
+      keeps its register map on the task for now. Its direction is ICD messages located
+      by register table and address.
     - Device and integration health lives in statuses, never in a second model such as
       health channels. A status belongs to the process tied to a channel (a calculation,
       a task, a device), not to the channel.
