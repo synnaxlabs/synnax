@@ -150,10 +150,10 @@ var _ = Describe("Check: a removal that fails after its Drop", func() {
 		Expect(ofKey()).To(BeEmpty())
 		Expect(write(3)).To(Succeed())
 		Expect(stamps()).To(Equal([]telem.TimeStamp{3 * telem.SecondTS}))
-		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: key}}))
+		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: key, Size: 8}}))
 		reopen()
 		Expect(stamps()).To(Equal([]telem.TimeStamp{3 * telem.SecondTS}))
-		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: key}}))
+		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: key, Size: 8}}))
 	})
 })
 
@@ -203,8 +203,8 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
 				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
 			)
-			errs      = make(chan error, 8)
-			db        *cesium.DB
+			errs = make(chan error, 8)
+			db   *cesium.DB
 		)
 		DeferCleanup(func(ctx SpecContext) {
 			if db != nil {
@@ -282,7 +282,7 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 			}
 			return stored
 		}
-		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: data}}))
+		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: data, Size: 16}}))
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
 		db = MustSucceed(
@@ -296,6 +296,6 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 		)
 		StartRun(db.Run)
 		Expect(values()).To(Equal([]int64{3, 4}))
-		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: data}}))
+		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: data, Size: 16}}))
 	})
 })
