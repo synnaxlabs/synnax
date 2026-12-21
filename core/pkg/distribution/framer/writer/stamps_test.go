@@ -50,20 +50,15 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		autoCommit bool,
 	) *writer.Writer {
 		GinkgoHelper()
-		chs := make(channel.Keys, len(keys))
-		for i, k := range keys {
-			chs[i] = channel.Key(k)
-		}
-		return MustSucceed(db.svc.Open(ctx, writer.Config{
-			ControlSubject:           control.Subject{Key: name, Name: name},
-			Keys:                     chs,
-			Start:                    start,
-			Mode:                     mode,
-			Authorities:              []control.Authority{control.AuthorityAbsolute},
-			EnableAutoCommit:         new(autoCommit),
-			AutoIndexPersistInterval: telem.Hour,
-			Sync:                     new(true),
-		}))
+		return db.openSession(
+			ctx,
+			name,
+			mode,
+			keys,
+			start,
+			autoCommit,
+			control.AuthorityAbsolute,
+		)
 	}
 	// open opens a session of name that persists and streams.
 	open := func(
@@ -448,20 +443,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			autoCommit bool,
 		) *writer.Writer {
 			GinkgoHelper()
-			chs := make(channel.Keys, len(keys))
-			for i, k := range keys {
-				chs[i] = channel.Key(k)
-			}
-			return MustSucceed(db.svc.Open(ctx, writer.Config{
-				ControlSubject:           control.Subject{Key: name, Name: name},
-				Keys:                     chs,
-				Start:                    start,
-				Mode:                     mode,
-				Authorities:              []control.Authority{auth},
-				EnableAutoCommit:         new(autoCommit),
-				AutoIndexPersistInterval: telem.Hour,
-				Sync:                     new(true),
-			}))
+			return db.openSession(ctx, name, mode, keys, start, autoCommit, auth)
 		}
 		openClock := func(ctx context.Context, auth control.Authority) *writer.Writer {
 			GinkgoHelper()

@@ -36,15 +36,7 @@ import (
 var _ = Describe("Text holder", func() {
 	create := func(ctx SpecContext, a arc.Arc) arc.Key {
 		GinkgoHelper()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &a)
-		})).To(Succeed())
-		key := a.Base().Key
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, key)
-			})).To(Succeed())
-		})
+		key := createScoped(ctx, &a)
 		return key
 	}
 	named := func(raw string) arc.Arc {

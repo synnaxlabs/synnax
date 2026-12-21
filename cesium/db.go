@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/meta"
+	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/lifetime"
@@ -80,6 +81,14 @@ var (
 	// directory, and of a create of a channel with that key as its index. The samples
 	// of a data channel whose index Open skipped stay readable and deletable.
 	ErrMetaInvalid = meta.ErrInvalid
+	// ErrCorrupt marks the error of an Open on the pointer log, or of a read from it,
+	// that found bytes which fail their checks. Repair can repair the root after such
+	// an Open.
+	ErrCorrupt = place.ErrCorrupt
+	// ErrHeadsLost marks the ErrCorrupt of an Open on the pointer log of a root that
+	// holds a part or a segment file and no head or log of its database. Repair makes a
+	// new database in such a root and sets aside each segment file.
+	ErrHeadsLost = errors.New("the heads and logs of the database are lost")
 	// ErrLogSyncFailed marks an error of the error handler, and of each later Sync or
 	// Close of a writer: a sync of the pointer log failed, and no write is durable
 	// until the next Open.

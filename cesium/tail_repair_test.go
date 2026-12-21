@@ -725,8 +725,14 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			expectSamples(ctx, db, data, 0, 8192)
 		},
 	)
-	It("Should keep the samples of each commit that succeeds when the repair of a "+
-		"takeover cuts the stamps that the writer wrote data on", func(ctx SpecContext) {
+	// takeOverTorn writes a session of data, creates a channel on idx, and tears the
+	// tail of idx. It returns the channel, and a writer of it from start that wrote
+	// three samples.
+	takeOverTorn := func(
+		ctx SpecContext,
+		start int,
+	) (cesium.ChannelKey, *cesium.Writer) {
+		GinkgoHelper()
 		session(ctx, 0, 12000, data)
 		other := GenerateChannelKey()
 		types[other] = telem.Int64T
@@ -735,22 +741,32 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			Types:    types,
 			Clock:    idx,
 			Channels: []cesium.ChannelKey{other},
-			Start:    stamp(9000),
+			Start:    stamp(start),
 		}))
 		MustSucceed2(w.Write(
 			ctx,
 			telem.UnaryFrame(other, telem.NewSeriesV[int64](1, 2, 3)),
 			nil,
 		))
+		return other, w
+	}
+	// lateFrame returns a frame of two samples of other on stamps past the torn tail.
+	lateFrame := func(other cesium.ChannelKey) cesium.Frame {
+		return telem.MultiFrame(
+			[]cesium.ChannelKey{idx, other},
+			[]telem.Series{
+				telem.NewSeriesV(stamp(20000), stamp(20001)),
+				telem.NewSeriesV[int64](4, 5),
+			},
+		)
+	}
+
+	It("Should keep the samples of each commit that succeeds when the repair of a "+
+		"takeover cuts the stamps that the writer wrote data on", func(ctx SpecContext) {
+		other, w := takeOverTorn(ctx, 9000)
 		_, _, writeErr := w.Write(
 			ctx,
-			telem.MultiFrame(
-				[]cesium.ChannelKey{idx, other},
-				[]telem.Series{
-					telem.NewSeriesV(stamp(20000), stamp(20001)),
-					telem.NewSeriesV[int64](4, 5),
-				},
-			),
+			lateFrame(other),
 			nil,
 		)
 		_, _, commitErr := w.Commit(ctx, nil)
@@ -771,21 +787,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 
 	It("Should refuse the clock to a writer whose commits lie on the stamps that the "+
 		"repair of the takeover cuts", func(ctx SpecContext) {
-		session(ctx, 0, 12000, data)
-		other := GenerateChannelKey()
-		types[other] = telem.Int64T
-		tear(fs, idx, 96004, true)
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Types:    types,
-			Clock:    idx,
-			Channels: []cesium.ChannelKey{other},
-			Start:    stamp(9000),
-		}))
-		MustSucceed2(w.Write(
-			ctx,
-			telem.UnaryFrame(other, telem.NewSeriesV[int64](1, 2, 3)),
-			nil,
-		))
+		other, w := takeOverTorn(ctx, 9000)
 		refused := SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring(
@@ -794,13 +796,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 		)
 		Expect(w.Write(
 			ctx,
-			telem.MultiFrame(
-				[]cesium.ChannelKey{idx, other},
-				[]telem.Series{
-					telem.NewSeriesV(stamp(20000), stamp(20001)),
-					telem.NewSeriesV[int64](4, 5),
-				},
-			),
+			lateFrame(other),
 			nil,
 		)).Error().To(refused)
 		Expect(w.Close(ctx)).To(refused)
@@ -809,30 +805,10 @@ var _ = Describe("Repair of damaged segment tails", func() {
 
 	It("Should cut the clock when a writer of data against its stamps takes it",
 		func(ctx SpecContext) {
-			session(ctx, 0, 12000, data)
-			other := GenerateChannelKey()
-			types[other] = telem.Int64T
-			tear(fs, idx, 96004, true)
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Types:    types,
-				Clock:    idx,
-				Channels: []cesium.ChannelKey{other},
-				Start:    stamp(0),
-			}))
+			other, w := takeOverTorn(ctx, 0)
 			MustSucceed2(w.Write(
 				ctx,
-				telem.UnaryFrame(other, telem.NewSeriesV[int64](1, 2, 3)),
-				nil,
-			))
-			MustSucceed2(w.Write(
-				ctx,
-				telem.MultiFrame(
-					[]cesium.ChannelKey{idx, other},
-					[]telem.Series{
-						telem.NewSeriesV(stamp(20000), stamp(20001)),
-						telem.NewSeriesV[int64](4, 5),
-					},
-				),
+				lateFrame(other),
 				nil,
 			))
 			MustSucceed2(w.Commit(ctx, nil))

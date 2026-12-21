@@ -14,16 +14,20 @@ import (
 	"context"
 
 	"github.com/onsi/ginkgo/v2"
+	"github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -100,4 +104,68 @@ func (s Services) NewBinder() *bind.Service {
 		RBAC:              s.RBAC,
 		Held:              apiauth.HeldTables(),
 	}))
+}
+
+// CreateUser creates a user that logs in with username and pwd.
+func (s Services) CreateUser(ctx context.Context, username, pwd string) user.User {
+	ginkgo.GinkgoHelper()
+	u := testutil.MustSucceed(rbactestutil.CreateUser(
+		ctx,
+		s.DB,
+		s.RBAC,
+		s.User,
+		user.User{Name: username},
+	))
+	gomega.Expect(s.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return s.Password.NewWriter(tx).Set(
+			ctx,
+			u.ResourceID(),
+			username,
+			testutil.MustSucceed(s.Password.Hash(pwd)),
+		)
+	})).To(gomega.Succeed())
+	return u
+}
+
+// CreateKey creates an API key for subject and returns its token.
+func (s Services) CreateKey(ctx context.Context, subject resource.ID) string {
+	ginkgo.GinkgoHelper()
+	var token string
+	gomega.Expect(s.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+		_, token, err = s.APIKey.NewWriter(tx).
+			Create(ctx, subject, "spec", apikey.Expiry{})
+		return err
+	})).To(gomega.Succeed())
+	return token
+}
+
+// Grant grants the action on the object to the subject.
+func (s Services) Grant(
+	ctx context.Context,
+	subject user.Key,
+	action access.Action,
+	object resource.ID,
+) {
+	ginkgo.GinkgoHelper()
+	actions := []access.Action{action}
+	testutil.MustSucceed(
+		rbactestutil.Grant(ctx, s.DB, s.RBAC, s.User, subject, actions, object),
+	)
+}
+
+// Authed returns the context that the auth middleware of svc passes to a unary route
+// for a request that carries token.
+func Authed(ctx context.Context, svc *auth.Service, token string) freighter.Context {
+	ginkgo.GinkgoHelper()
+	fctx := freighter.Context{Context: ctx, Params: freighter.Params{}}
+	fctx.Variant = freighter.VariantUnary
+	fctx.Set("Authorization", "Bearer "+token)
+	var seen freighter.Context
+	testutil.MustSucceed(apiauth.Middleware(svc).Exec(fctx, freighter.FinalizerFunc(
+		func(c freighter.Context) (freighter.Context, error) {
+			seen = c
+			return c, nil
+		},
+	)))
+	return seen
 }

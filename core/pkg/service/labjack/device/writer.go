@@ -317,7 +317,7 @@ func (w Writer) Create(ctx context.Context, d *Device) error {
 }
 
 // update applies change to the device stored under key and stores the result. A rename
-// or rack move updates the status, or writes it as unknown when it is missing.
+// or rack move updates the status, or writes a pending one when it is missing.
 func (w Writer) update(
 	ctx context.Context,
 	key Key,

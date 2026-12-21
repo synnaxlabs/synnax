@@ -82,6 +82,24 @@ TEST(StateTest, CreateStateAndGetNode) {
     auto state = ASSERT_NIL_P(s->node("test"));
 }
 
+/// @brief it should return no merged groups for a program with no time groups.
+TEST(MergedGroups, ReturnsNoGroupsForAProgramWithNone) {
+    EXPECT_TRUE(merged_groups(ir::IR{}).empty());
+}
+
+/// @brief it should return the channels of each time group of a program, in order.
+TEST(MergedGroups, ReturnsTheChannelsOfEachTimeGroup) {
+    ir::IR prog;
+    prog.time_groups = std::vector<ir::TimeGroup>{
+        {.channels = {1, 3}},
+        {.channels = {2, 4, 5}},
+    };
+    const auto merged = merged_groups(prog);
+    ASSERT_EQ(merged.size(), 2);
+    EXPECT_EQ(merged[0], std::vector<types::ChannelKey>({1, 3}));
+    EXPECT_EQ(merged[1], std::vector<types::ChannelKey>({2, 4, 5}));
+}
+
 /// @brief it should fail to open the state of a program whose node output has a type
 /// that holds no data type, such as the output of a flow over a bytes channel.
 TEST(StateTest, OpenRejectsAnOutputWithNoDataType) {

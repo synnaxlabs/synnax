@@ -50,7 +50,9 @@ var _ = Describe("Repair", func() {
 		WriteSynced(ctx, dir, []telem.TimeStamp{1, 2}, []telem.TimeStamp{3, 4},
 			[]telem.TimeStamp{5})
 		BreakCommit(dir, 3*telem.SecondTS)
-		Expect(storage.OpenLayer(ctx, PointerLog(dir))).Error().
+		Expect(storage.OpenLayer(ctx, PointerLog(dir), storage.LayerConfig{
+			UpdateDisabled: new(true),
+		})).Error().
 			To(MatchError(ContainSubstring("corrupt")))
 		rep := MustSucceed(storage.Repair(ctx, yes, PointerLog(dir)))
 		Expect(rep.BadFrames).To(HaveLen(1))
@@ -122,7 +124,6 @@ var _ = Describe("Repair", func() {
 			[]telem.TimeStamp{5})
 		Expect(os.WriteFile(filepath.Join(dir, "VERSION"), []byte("0.63.0"), 0o600)).
 			To(Succeed())
-		BreakCommit(dir, 3*telem.SecondTS)
 		older := storage.LayerConfig{Dirname: dir, Version: "0.63.0"}
 		newer := storage.LayerConfig{Dirname: dir, Version: "0.64.0"}
 		Expect(storage.Repair(ctx, noConfirm, newer)).Error().To(And(
@@ -131,12 +132,17 @@ var _ = Describe("Repair", func() {
 			}, "storage.ErrRefused"),
 			MatchError(ContainSubstring("Start Core 0.64.0 on the data")),
 		))
+		l := MustSucceed(storage.OpenLayer(ctx, newer))
+		Expect(l.Close(ctx)).To(Succeed())
+		Expect(l.Update.Undo(ctx, errors.New("crashed"))).
+			To(MatchError(HavePrefix("Update to Core 0.64.0 failed: crashed.")))
 		Expect(storage.OpenLayer(ctx, newer)).Error().
 			To(MatchError(ContainSubstring("Update to Core 0.64.0 failed")))
+		BreakCommit(dir, 3*telem.SecondTS)
 		rep := MustSucceed(storage.Repair(ctx, yes, newer))
 		Expect(rep.Repaired).To(BeTrue())
 		Expect(rep.Rebuilt).To(HaveLen(1))
-		l := MustSucceed(storage.OpenLayer(ctx, older))
+		l = MustSucceed(storage.OpenLayer(ctx, older))
 		Expect(l.Close(ctx)).To(Succeed())
 		Expect(newBackups(dir).Retry()).To(Equal("0.64.0"))
 		l = MustSucceed(storage.OpenLayer(ctx, newer))

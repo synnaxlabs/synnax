@@ -31,7 +31,7 @@ import type { NodeProps, PreviewProps } from "@/schematic/node/spec";
 import { bind } from "@/schematic/node/symbol/bind";
 import { Prompt, type Request, type Sendable } from "@/schematic/node/symbol/Prompt";
 import { Readout } from "@/schematic/node/symbol/Readout";
-import { readoutState } from "@/schematic/node/symbol/readoutState";
+import { readoutShown, readoutState } from "@/schematic/node/symbol/readoutState";
 import {
   resolveBuiltin,
   type Resolved,
@@ -187,10 +187,12 @@ const readoutOf = (
   resolved: Resolved,
   { readout, states }: Pick<Config, "readout" | "states">,
 ): ReadoutOf | undefined => {
-  if (readout.hidden) return undefined;
-  const key = readoutState(resolved.spec, resolved.builtin)?.key;
-  const state = bindStates(resolved, states).spec?.states.find((s) => s.key === key);
-  const binding = states.find((b) => b.key === key);
+  const own = readoutState(resolved.spec, resolved.builtin, states);
+  if (own == null || !readoutShown(own, readout)) return undefined;
+  const state = bindStates(resolved, states).spec?.states.find(
+    (s) => s.key === own.key,
+  );
+  const binding = states.find((b) => b.key === own.key);
   if (state == null || binding?.source?.type !== "channel") return undefined;
   const { source, units, precision, notation } = binding;
   if (source.key == null) return undefined;

@@ -2482,7 +2482,12 @@ func (nv *Nozzle) DecodeOrc(r *orc.Reader) error {
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (rc ReadoutConfig) EncodeOrc(w *orc.Writer) error {
-	w.Bool(rc.Hidden)
+	if rc.Hidden != nil {
+		w.Bool(true)
+		w.Bool(*rc.Hidden)
+	} else {
+		w.Bool(false)
+	}
 	if rc.Orientation != nil {
 		w.Bool(true)
 		w.String(string(*rc.Orientation))
@@ -2494,9 +2499,18 @@ func (rc ReadoutConfig) EncodeOrc(w *orc.Writer) error {
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (rc *ReadoutConfig) DecodeOrc(r *orc.Reader) error {
-	var err error
-	if rc.Hidden, err = r.Bool(); err != nil {
-		return err
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv bool
+			if hv, err = r.Bool(); err != nil {
+				return err
+			}
+			rc.Hidden = &hv
+		}
 	}
 	{
 		present, err := r.Bool()

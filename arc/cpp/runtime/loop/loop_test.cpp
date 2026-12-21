@@ -41,6 +41,17 @@ std::pair<std::unique_ptr<Loop>, x::errors::Error> create_and_start(Config cfg) 
     return {std::move(loop), x::errors::NIL};
 }
 
+/// @returns a loop config of mode that ticks at interval.
+Config create_config(
+    const ExecutionMode mode,
+    const x::telem::TimeSpan interval = x::telem::TimeSpan(0)
+) {
+    Config cfg;
+    cfg.mode = mode;
+    cfg.interval = interval;
+    return cfg;
+}
+
 /// @brief Test timing constants.
 namespace test_timing {
 /// @brief Time to wait for a thread to start waiting before signaling.
@@ -73,9 +84,7 @@ const auto STALE_DEADLINE = 5 * x::telem::MILLISECOND;
 
 /// @brief Test that Loop can be created.
 TEST(LoopTest, Create) {
-    Config config;
-    config.mode = ExecutionMode::EVENT_DRIVEN;
-    config.interval = x::telem::MILLISECOND;
+    auto config = create_config(ExecutionMode::EVENT_DRIVEN, x::telem::MILLISECOND);
 
     const auto loop = create(config);
     ASSERT_NE(loop, nullptr);
@@ -92,9 +101,7 @@ TEST(LoopTest, StartAppliesRTConfigOnEachThread) {
         core++;
     x::thread::rt::Config rt_cfg;
     rt_cfg.cpu_affinity = core;
-    Config config;
-    config.mode = ExecutionMode::EVENT_DRIVEN;
-    config.interval = x::telem::MILLISECOND;
+    auto config = create_config(ExecutionMode::EVENT_DRIVEN, x::telem::MILLISECOND);
     const auto loop = create(
         config,
         std::make_shared<x::thread::rt::Handle>(core, rt_cfg, nullptr)
@@ -116,19 +123,15 @@ TEST(LoopTest, StartAppliesRTConfigOnEachThread) {
 
 /// @brief Test that Loop can be created and destroyed.
 TEST(LoopTest, CreateAndDestroy) {
-    Config config;
-    config.mode = ExecutionMode::EVENT_DRIVEN;
-    config.interval = x::telem::MILLISECOND;
+    auto config = create_config(ExecutionMode::EVENT_DRIVEN, x::telem::MILLISECOND);
     const auto loop = create(config);
 }
 
 /// @brief Test that Loop wakes up on wake() call (EVENT_DRIVEN mode).
 TEST(LoopTest, Wake_EventDriven) {
-    Config config;
-    config.mode = ExecutionMode::EVENT_DRIVEN;
-    config.interval = x::telem::TimeSpan(0);
-
-    const auto loop = ASSERT_NIL_P(create_and_start(config));
+    const auto loop = ASSERT_NIL_P(
+        create_and_start(create_config(ExecutionMode::EVENT_DRIVEN))
+    );
 
     std::atomic<bool> woke_up{false};
     x::breaker::Breaker breaker;
@@ -165,11 +168,9 @@ TEST(LoopTest, TimerExpiration) {
 
 /// @brief Test BUSY_WAIT mode responds quickly to wake().
 TEST(LoopTest, BusyWaitMode) {
-    Config config;
-    config.mode = ExecutionMode::BUSY_WAIT;
-    config.interval = x::telem::TimeSpan(0);
-
-    const auto loop = ASSERT_NIL_P(create_and_start(config));
+    const auto loop = ASSERT_NIL_P(
+        create_and_start(create_config(ExecutionMode::BUSY_WAIT))
+    );
 
     // Both threads read the same stopwatch to time the wake, so the window covers
     // wake() to wait() returning and leaves out thread startup and join scheduling.
@@ -204,11 +205,9 @@ TEST(LoopTest, BusyWaitMode) {
 
 /// @brief Test HIGH_RATE mode with timer.
 TEST(LoopTest, HighRateMode) {
-    Config config;
-    config.mode = ExecutionMode::HIGH_RATE;
-    config.interval = 10 * x::telem::MILLISECOND;
-
-    const auto loop = ASSERT_NIL_P(create_and_start(config));
+    const auto loop = ASSERT_NIL_P(create_and_start(
+        create_config(ExecutionMode::HIGH_RATE, 10 * x::telem::MILLISECOND)
+    ));
 
     x::breaker::Breaker breaker;
     breaker.start();
@@ -254,9 +253,7 @@ TEST(LoopTest, BusyWaitMode_WakesOnDeadline) {
 
 /// @brief Test HYBRID mode behavior.
 TEST(LoopTest, HybridMode) {
-    Config config;
-    config.mode = ExecutionMode::HYBRID;
-    config.interval = x::telem::TimeSpan(0);
+    auto config = create_config(ExecutionMode::HYBRID);
     config.spin_duration = 50 * x::telem::MICROSECOND;
 
     const auto loop = ASSERT_NIL_P(create_and_start(config));
@@ -278,9 +275,7 @@ TEST(LoopTest, HybridMode) {
 
 /// @brief Test multiple create/destroy cycles.
 TEST(LoopTest, MultipleCreateDestroy) {
-    Config config;
-    config.mode = ExecutionMode::EVENT_DRIVEN;
-    config.interval = x::telem::MILLISECOND;
+    auto config = create_config(ExecutionMode::EVENT_DRIVEN, x::telem::MILLISECOND);
 
     for (int i = 0; i < 3; i++) {
         const auto loop = ASSERT_NIL_P(create_and_start(config));
@@ -498,11 +493,9 @@ TEST(ConfigOutputTest, OutputOmitsCpuAffinityWhenAuto) {
 
 /// @brief watch() should return true when given a valid notifier.
 TEST(WatchTest, WatchReturnsTrue_ValidNotifier) {
-    Config config;
-    config.mode = ExecutionMode::EVENT_DRIVEN;
-    config.interval = x::telem::TimeSpan(0);
-
-    const auto loop = ASSERT_NIL_P(create_and_start(config));
+    const auto loop = ASSERT_NIL_P(
+        create_and_start(create_config(ExecutionMode::EVENT_DRIVEN))
+    );
 
     auto notifier = x::notify::create();
     EXPECT_TRUE(loop->watch(*notifier));
@@ -510,11 +503,9 @@ TEST(WatchTest, WatchReturnsTrue_ValidNotifier) {
 
 /// @brief wait() should return when a watched notifier is signaled.
 TEST(WatchTest, WatchWakesWait_NotifierSignaled) {
-    Config config;
-    config.mode = ExecutionMode::EVENT_DRIVEN;
-    config.interval = x::telem::TimeSpan(0);
-
-    const auto loop = ASSERT_NIL_P(create_and_start(config));
+    const auto loop = ASSERT_NIL_P(
+        create_and_start(create_config(ExecutionMode::EVENT_DRIVEN))
+    );
 
     auto notifier = x::notify::create();
     ASSERT_TRUE(loop->watch(*notifier));
@@ -538,11 +529,9 @@ TEST(WatchTest, WatchWakesWait_NotifierSignaled) {
 
 /// @brief Both wake() and watched notifier should wake wait().
 TEST(WatchTest, WatchAndWake_BothWork) {
-    Config config;
-    config.mode = ExecutionMode::EVENT_DRIVEN;
-    config.interval = x::telem::TimeSpan(0);
-
-    const auto loop = ASSERT_NIL_P(create_and_start(config));
+    const auto loop = ASSERT_NIL_P(
+        create_and_start(create_config(ExecutionMode::EVENT_DRIVEN))
+    );
 
     auto notifier = x::notify::create();
     ASSERT_TRUE(loop->watch(*notifier));
@@ -606,11 +595,9 @@ TEST(WatchTest, WatchAndTimer_BothWork) {
 
 /// @brief Multiple notifiers should be watchable simultaneously (Linux/macOS only).
 TEST(WatchTest, WatchMultipleNotifiers) {
-    Config config;
-    config.mode = ExecutionMode::EVENT_DRIVEN;
-    config.interval = x::telem::TimeSpan(0);
-
-    const auto loop = ASSERT_NIL_P(create_and_start(config));
+    const auto loop = ASSERT_NIL_P(
+        create_and_start(create_config(ExecutionMode::EVENT_DRIVEN))
+    );
 
     auto notifier1 = x::notify::create();
     auto notifier2 = x::notify::create();
@@ -648,11 +635,9 @@ TEST(WatchTest, WatchMultipleNotifiers) {
 
 /// @brief watch() should fail for a second notifier on Windows (only one supported).
 TEST(WatchTest, WatchSecondNotifierFails_Windows) {
-    Config config;
-    config.mode = ExecutionMode::EVENT_DRIVEN;
-    config.interval = x::telem::TimeSpan(0);
-
-    const auto loop = ASSERT_NIL_P(create_and_start(config));
+    const auto loop = ASSERT_NIL_P(
+        create_and_start(create_config(ExecutionMode::EVENT_DRIVEN))
+    );
 
     auto notifier1 = x::notify::create();
     auto notifier2 = x::notify::create();
@@ -664,11 +649,9 @@ TEST(WatchTest, WatchSecondNotifierFails_Windows) {
 
 /// @brief watch() should be idempotent - calling twice with same notifier succeeds.
 TEST(WatchTest, WatchSameNotifierTwice_Succeeds) {
-    Config config;
-    config.mode = ExecutionMode::EVENT_DRIVEN;
-    config.interval = x::telem::TimeSpan(0);
-
-    const auto loop = ASSERT_NIL_P(create_and_start(config));
+    const auto loop = ASSERT_NIL_P(
+        create_and_start(create_config(ExecutionMode::EVENT_DRIVEN))
+    );
 
     auto notifier = x::notify::create();
     EXPECT_TRUE(loop->watch(*notifier));
@@ -677,11 +660,9 @@ TEST(WatchTest, WatchSameNotifierTwice_Succeeds) {
 
 /// @brief watch() called twice should still allow notifier to wake wait().
 TEST(WatchTest, WatchSameNotifierTwice_StillWakes) {
-    Config config;
-    config.mode = ExecutionMode::EVENT_DRIVEN;
-    config.interval = x::telem::TimeSpan(0);
-
-    const auto loop = ASSERT_NIL_P(create_and_start(config));
+    const auto loop = ASSERT_NIL_P(
+        create_and_start(create_config(ExecutionMode::EVENT_DRIVEN))
+    );
 
     auto notifier = x::notify::create();
     ASSERT_TRUE(loop->watch(*notifier));
@@ -704,11 +685,9 @@ TEST(WatchTest, WatchSameNotifierTwice_StillWakes) {
 
 /// @brief Simulates runtime restart: watch, use, then watch again on same notifier.
 TEST(WatchTest, WatchAfterSimulatedRestart_Works) {
-    Config config;
-    config.mode = ExecutionMode::EVENT_DRIVEN;
-    config.interval = x::telem::TimeSpan(0);
-
-    const auto loop = ASSERT_NIL_P(create_and_start(config));
+    const auto loop = ASSERT_NIL_P(
+        create_and_start(create_config(ExecutionMode::EVENT_DRIVEN))
+    );
 
     auto notifier = x::notify::create();
 
@@ -735,11 +714,9 @@ TEST(WatchTest, WatchAfterSimulatedRestart_Works) {
 
 /// @brief BUSY_WAIT mode should exit quickly when breaker stops.
 TEST(BreakerCancellationTest, BreakerStop_BusyWaitExits) {
-    Config config;
-    config.mode = ExecutionMode::BUSY_WAIT;
-    config.interval = x::telem::TimeSpan(0);
-
-    const auto loop = ASSERT_NIL_P(create_and_start(config));
+    const auto loop = ASSERT_NIL_P(
+        create_and_start(create_config(ExecutionMode::BUSY_WAIT))
+    );
 
     std::atomic<bool> woke_up{false};
     x::breaker::Breaker breaker;
@@ -762,11 +739,9 @@ TEST(BreakerCancellationTest, BreakerStop_BusyWaitExits) {
 
 /// @brief HIGH_RATE should exit when the breaker stops during a long sleep.
 TEST(BreakerCancellationTest, BreakerStop_HighRateModeExits) {
-    Config config;
-    config.mode = ExecutionMode::HIGH_RATE;
-    config.interval = 10 * x::telem::SECOND;
-
-    const auto loop = ASSERT_NIL_P(create_and_start(config));
+    const auto loop = ASSERT_NIL_P(
+        create_and_start(create_config(ExecutionMode::HIGH_RATE, 10 * x::telem::SECOND))
+    );
 
     WakeReason reason = WakeReason::Timer;
     x::breaker::Breaker breaker;
@@ -786,9 +761,7 @@ TEST(BreakerCancellationTest, BreakerStop_HighRateModeExits) {
 
 /// @brief HYBRID mode should exit when breaker stops during spin or block phase.
 TEST(BreakerCancellationTest, BreakerStop_HybridModeExits) {
-    Config config;
-    config.mode = ExecutionMode::HYBRID;
-    config.interval = x::telem::TimeSpan(0);
+    auto config = create_config(ExecutionMode::HYBRID);
     config.spin_duration = 50 * x::telem::MICROSECOND;
 
     const auto loop = ASSERT_NIL_P(create_and_start(config));
@@ -814,11 +787,9 @@ TEST(BreakerCancellationTest, BreakerStop_HybridModeExits) {
 
 /// @brief EVENT_DRIVEN mode uses 100ms timeout; wait() returns within that window.
 TEST(BreakerCancellationTest, EventDriven_ReturnsWithinTimeout) {
-    Config config;
-    config.mode = ExecutionMode::EVENT_DRIVEN;
-    config.interval = x::telem::TimeSpan(0);
-
-    const auto loop = ASSERT_NIL_P(create_and_start(config));
+    const auto loop = ASSERT_NIL_P(
+        create_and_start(create_config(ExecutionMode::EVENT_DRIVEN))
+    );
 
     x::breaker::Breaker breaker;
 
@@ -830,11 +801,9 @@ TEST(BreakerCancellationTest, EventDriven_ReturnsWithinTimeout) {
 
 /// @brief wake() should immediately unblock a waiting thread.
 TEST(WakeTest, Wake_UnblocksWait) {
-    Config config;
-    config.mode = ExecutionMode::EVENT_DRIVEN;
-    config.interval = x::telem::TimeSpan(0);
-
-    const auto loop = ASSERT_NIL_P(create_and_start(config));
+    const auto loop = ASSERT_NIL_P(
+        create_and_start(create_config(ExecutionMode::EVENT_DRIVEN))
+    );
 
     std::atomic<bool> woke_up{false};
     x::breaker::Breaker breaker;
@@ -871,11 +840,9 @@ TEST(WakeReasonTest, ReturnsTimerOnTimerFire) {
 }
 
 TEST(WakeReasonTest, ReturnsInputOnNotifierSignal) {
-    Config config;
-    config.mode = ExecutionMode::EVENT_DRIVEN;
-    config.interval = x::telem::TimeSpan(0);
-
-    const auto loop = ASSERT_NIL_P(create_and_start(config));
+    const auto loop = ASSERT_NIL_P(
+        create_and_start(create_config(ExecutionMode::EVENT_DRIVEN))
+    );
 
     auto notifier = x::notify::create();
     ASSERT_TRUE(loop->watch(*notifier));
@@ -926,11 +893,9 @@ TEST(WakeReasonTest, DistinguishesTimerFromInputWhenBothConfigured) {
 
 /// @brief EVENT_DRIVEN with max_timeout should wake after max_timeout.
 TEST(MaxTimeoutTest, EventDriven_WakesAfterMaxTimeout) {
-    Config config;
-    config.mode = ExecutionMode::EVENT_DRIVEN;
-    config.interval = x::telem::TimeSpan(0);
-
-    const auto loop = ASSERT_NIL_P(create_and_start(config));
+    const auto loop = ASSERT_NIL_P(
+        create_and_start(create_config(ExecutionMode::EVENT_DRIVEN))
+    );
 
     x::breaker::Breaker breaker;
 
@@ -945,11 +910,9 @@ TEST(MaxTimeoutTest, EventDriven_WakesAfterMaxTimeout) {
 
 /// @brief Input arriving before max_timeout should wake immediately.
 TEST(MaxTimeoutTest, EventDriven_InputWakesBeforeMaxTimeout) {
-    Config config;
-    config.mode = ExecutionMode::EVENT_DRIVEN;
-    config.interval = x::telem::TimeSpan(0);
-
-    const auto loop = ASSERT_NIL_P(create_and_start(config));
+    const auto loop = ASSERT_NIL_P(
+        create_and_start(create_config(ExecutionMode::EVENT_DRIVEN))
+    );
 
     auto notifier = x::notify::create();
     ASSERT_TRUE(loop->watch(*notifier));
@@ -970,9 +933,7 @@ TEST(MaxTimeoutTest, EventDriven_InputWakesBeforeMaxTimeout) {
 
 /// @brief HYBRID mode with max_timeout should use it for the blocking phase.
 TEST(MaxTimeoutTest, Hybrid_MaxTimeoutConstrainsBlockPhase) {
-    Config config;
-    config.mode = ExecutionMode::HYBRID;
-    config.interval = x::telem::TimeSpan(0);
+    auto config = create_config(ExecutionMode::HYBRID);
     config.spin_duration = 50 * x::telem::MICROSECOND;
 
     const auto loop = ASSERT_NIL_P(create_and_start(config));
@@ -1061,10 +1022,9 @@ TEST(DeadlineTest, EventDriven_FiresOnDeadline) {
 
 /// @brief HIGH_RATE should sleep to a deadline before its interval and fire on it.
 TEST(DeadlineTest, HighRate_FiresOnDeadline) {
-    Config config;
-    config.mode = ExecutionMode::HIGH_RATE;
-    config.interval = 100 * x::telem::MILLISECOND;
-    const auto loop = ASSERT_NIL_P(create_and_start(config));
+    const auto loop = ASSERT_NIL_P(create_and_start(
+        create_config(ExecutionMode::HIGH_RATE, 100 * x::telem::MILLISECOND)
+    ));
     x::breaker::Breaker breaker;
     breaker.start();
 
@@ -1076,10 +1036,9 @@ TEST(DeadlineTest, HighRate_FiresOnDeadline) {
 
 /// @brief HIGH_RATE should fire a 10 ms wait on its deadline with a 100 us interval.
 TEST(DeadlineTest, HighRate_ShortIntervalFiresOnDeadline) {
-    Config config;
-    config.mode = ExecutionMode::HIGH_RATE;
-    config.interval = timing::HIGH_RATE_POLL_INTERVAL;
-    const auto loop = ASSERT_NIL_P(create_and_start(config));
+    const auto loop = ASSERT_NIL_P(create_and_start(
+        create_config(ExecutionMode::HIGH_RATE, timing::HIGH_RATE_POLL_INTERVAL)
+    ));
     x::breaker::Breaker breaker;
     breaker.start();
 

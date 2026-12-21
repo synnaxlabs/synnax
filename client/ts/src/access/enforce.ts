@@ -37,12 +37,12 @@ const retrievesOwn = (
   sameID(obj, subject) ||
   policies.some(({ key }) => sameID(obj, policy.resourceID(key)));
 
+const allows = (p: policy.Policy, action: access.Action, obj: resource.ID): boolean =>
+  p.actions.includes(action) &&
+  p.objects.some((o) => o.type === obj.type && (o.key === "" || o.key === obj.key));
+
 /**
  * Checks if a request is allowed based on the provided policies, as the Core does.
- *
- * @param req - The access request to check
- * @param policies - The policies of the subject's role
- * @returns true if the request is allowed, false otherwise
  *
  * @remarks
  * A request is allowed only when a policy allows the action on each requested object. A
@@ -51,38 +51,12 @@ const retrievesOwn = (
  * A subject can always retrieve its own record and the policies of its role.
  */
 export const allowRequest = (req: Request, policies: policy.Policy[]): boolean => {
-  const objs = array.toArray(req.objects);
   const { action } = req;
-  for (const requestedObj of objs) {
-    if (action === "retrieve" && retrievesOwn(req.subject, requestedObj, policies))
-      continue;
-    let allowed = false;
-
-    for (const policy of policies) {
-      const actionAllowed = policy.actions.includes(action);
-      if (!actionAllowed) continue;
-
-      // Type-level match: empty key means the policy applies to all instances of this
-      // type.
-      for (const policyObj of policy.objects)
-        if (policyObj.key === "") {
-          if (policyObj.type === requestedObj.type) {
-            allowed = true;
-            break;
-          }
-        } else if (
-          policyObj.type === requestedObj.type &&
-          policyObj.key === requestedObj.key
-        ) {
-          allowed = true;
-          break;
-        }
-
-      if (allowed) break;
-    }
-
-    if (!allowed) return false;
-  }
-
-  return true;
+  return array
+    .toArray(req.objects)
+    .every(
+      (obj) =>
+        (action === "retrieve" && retrievesOwn(req.subject, obj, policies)) ||
+        policies.some((p) => allows(p, action, obj)),
+    );
 };

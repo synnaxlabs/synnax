@@ -37,6 +37,7 @@ var _ = Describe("Check: salvage of a bad part after a delete", func() {
 		func(ctx SpecContext) {
 			fs := xfs.NewMem()
 			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			watch, taken := watchHeads()
 			opts := []cesium.Option{
 				cesium.WithFS(fs),
 				heldIdentity(fs),
@@ -44,6 +45,7 @@ var _ = Describe("Check: salvage of a bad part after a delete", func() {
 				cesium.WithClock(clock),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithPartSize(telem.Byte),
+				watch,
 			}
 			db := MustSucceed(cesium.Open(ctx, "", opts...))
 			stop := StartRun(db.Run)
@@ -66,7 +68,7 @@ var _ = Describe("Check: salvage of a bad part after a delete", func() {
 				append([]cesium.ChannelKey{idx}, keys...),
 				series,
 			), chs...)).To(Succeed())
-			switchTwice(clock, fs)
+			switchTwice(clock, taken)
 			// The part holds every record. A delete of every second data channel then
 			// kills its record, with no switch after it.
 			deleted := make(set.Set[cesium.ChannelKey], channels/2)

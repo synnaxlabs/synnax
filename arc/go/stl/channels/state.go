@@ -15,6 +15,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -43,15 +44,27 @@ type Group struct {
 
 // NewGroups returns the groups of the channels of digests that outputs holds, by these
 // rules in order: an index is in no group; the outputs on one index form one group,
-// with the index as its clock; a virtual output with no index is in no group; any other
-// output has a group of its own, with no clock. The groups are in the order of their
-// first channel.
-func NewGroups(digests []Digest, outputs set.Set[uint32]) []Group {
+// with the index as its clock; a virtual output with no index is in no group; the
+// outputs with no index in one group of compiled, the groups that the compiler merged,
+// form one group with no clock; any other output has a group of its own, with no
+// clock. The groups are in the order of their first channel.
+func NewGroups(
+	digests []Digest,
+	outputs set.Set[uint32],
+	compiled []ir.TimeGroup,
+) []Group {
 	var (
-		groups  []Group
-		byIndex = make(map[uint32]int)
-		seen    = make(set.Set[uint32], len(digests))
+		groups     []Group
+		byIndex    = make(map[uint32]int)
+		byCompiled = make(map[int]int)
+		merged     = make(map[uint32]int)
+		seen       = make(set.Set[uint32], len(digests))
 	)
+	for i, g := range compiled {
+		for _, key := range g.Channels {
+			merged[key] = i
+		}
+	}
 	for _, d := range digests {
 		if !outputs.Contains(d.Key) || seen.Contains(d.Key) {
 			continue
@@ -68,6 +81,16 @@ func NewGroups(digests []Digest, outputs set.Set[uint32]) []Group {
 			groups = append(groups, Group{Channels: []uint32{d.Key}, Clock: d.Index})
 		case d.Virtual:
 		default:
+			c, ok := merged[d.Key]
+			if !ok {
+				groups = append(groups, Group{Channels: []uint32{d.Key}})
+				continue
+			}
+			if i, ok := byCompiled[c]; ok {
+				groups[i].Channels = append(groups[i].Channels, d.Key)
+				continue
+			}
+			byCompiled[c] = len(groups)
 			groups = append(groups, Group{Channels: []uint32{d.Key}})
 		}
 	}

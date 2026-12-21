@@ -18,6 +18,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -101,15 +102,11 @@ private:
     std::unordered_map<synnax::channel::Key, std::string> names;
     /// @brief the commands of the current write.
     Commands commands;
-    /// @brief the keys of the state channels.
-    std::set<synnax::channel::Key> state_channels;
-    /// @brief the keys of the state channels that the Core stores, which share one
-    /// time group.
-    std::set<synnax::channel::Key> stored_states;
-    /// @brief the index of each stored state channel. The writer opens on them in no
-    /// group: the Core stores the time of the group under each, and refuses a writer
-    /// with no start that does not hold them.
-    std::set<synnax::channel::Key> state_indexes;
+    /// @brief the state channels, by key.
+    std::map<synnax::channel::Key, synnax::channel::Channel> states;
+    /// @brief whether the Core stores a state channel, so each state frame holds the
+    /// time of the group of stored states.
+    bool timed = false;
     /// @brief whether data saving is disabled for the task.
     bool data_saving_disabled;
     /// @brief the warning reported during the current write.
@@ -265,11 +262,9 @@ public:
             this->outputs.push_back(out);
             if (!out.state) continue;
             this->chan_state[out.state->key] = out.state->data_type.cast(0);
-            this->state_channels.insert(out.state->key);
-            if (out.state->is_virtual) continue;
-            this->stored_states.insert(out.state->key);
-            if (out.state->index != 0) this->state_indexes.insert(out.state->index);
+            this->states.emplace(out.state->key, *out.state);
         }
+        this->timed = !this->writer_config().time_groups.empty();
     }
 
     /// @brief an optional function called to start the sink.
@@ -326,21 +321,14 @@ public:
     }
 
     [[nodiscard]] synnax::framer::WriterConfig writer_config() const {
-        std::vector<synnax::channel::Key> keys(
-            this->state_channels.begin(),
-            this->state_channels.end()
+        std::vector<synnax::channel::Channel> chs;
+        chs.reserve(this->states.size());
+        for (const auto &ch: this->states | std::views::values)
+            chs.push_back(ch);
+        return one_group_writer_config(
+            chs,
+            data_saving_writer_mode(this->data_saving_disabled)
         );
-        keys.insert(keys.end(), this->state_indexes.begin(), this->state_indexes.end());
-        synnax::framer::WriterConfig cfg{
-            .channels = std::move(keys),
-            .mode = data_saving_writer_mode(this->data_saving_disabled),
-        };
-        if (!this->stored_states.empty())
-            cfg.time_groups.emplace_back(
-                this->stored_states.begin(),
-                this->stored_states.end()
-            );
-        return cfg;
     }
 
     /// @brief echoes the command that the last convert() gave each output to the state
@@ -370,7 +358,7 @@ public:
         fr.reserve(this->chan_state.size());
         for (const auto &[key, value]: this->chan_state)
             fr.emplace(key, x::telem::Series(value));
-        if (!this->stored_states.empty())
+        if (this->timed)
             fr.emplace_time(0, x::telem::Series(x::telem::Timestamp::now()));
         return x::errors::NIL;
     }

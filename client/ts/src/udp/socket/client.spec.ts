@@ -249,7 +249,7 @@ describe("UDP socket", async () => {
           s.key,
           udp.socket.set({ path: ["key"], value: uuid.create() }),
         ),
-      ).rejects.toThrow();
+      ).rejects.toThrow(`no editable field at "key"`);
       expect((await client.udp.sockets.retrieve({ key: s.key })).key).toBe(s.key);
     });
 

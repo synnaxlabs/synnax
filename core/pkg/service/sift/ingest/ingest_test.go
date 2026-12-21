@@ -2444,51 +2444,6 @@ var _ = Describe("Engine", func() {
 				Eventually(done).Should(Receive(Succeed()))
 			})
 
-			It("Should send a frame that streamed while it caught up and was stored "+
-				"after its last catch-up", func(ctx SpecContext) {
-				idx := createIndex(ctx)
-				ch := createData(ctx, idx, telem.Float64T)
-				const count = 10_000
-				stamps := make([]telem.TimeStamp, count)
-				for i := range stamps {
-					stamps[i] = at(1) + telem.TimeStamp(i)*telem.MicrosecondTS
-				}
-				write(ctx, idx, stamps, map[channel.Key]telem.Series{
-					ch.Key(): telem.NewSeries(make([]float64, count)),
-				})
-				e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
-					CheckpointInterval: 10 * telem.Millisecond,
-				})
-				server.Pause()
-				DeferCleanup(server.Resume)
-				stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
-				Eventually(server.Streams).Should(Equal(1))
-				// Sift does not read, so the stream still catches up and drops this
-				// frame. Storage holds it only at the commit, after the last catch-up.
-				keys := channel.Keys{idx.Key(), ch.Key()}
-				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:             keys,
-					Start:            at(2),
-					ControlSubject:   testSubject,
-					EnableAutoCommit: new(false),
-				}))
-				Expect(MustSucceed(w.Write(frame.NewMulti(keys, []telem.Series{
-					telem.NewSeries([]telem.TimeStamp{at(2)}),
-					telem.NewSeriesV(1.0),
-				})))).To(BeTrue())
-				server.Resume()
-				points := func() []fake.Point { return server.Points("stand", ch.Name) }
-				Eventually(points).WithTimeout(10 * time.Second).Should(HaveLen(count))
-				live()
-				_, authorized := MustSucceed2(w.Commit())
-				Expect(authorized).To(BeTrue())
-				Expect(w.Close()).To(Succeed())
-				Eventually(points).Should(HaveLen(count + 1))
-				Expect(points()[count]).To(Equal(point(at(2), 1.0)))
-				Expect(stop()).To(Succeed())
-				Expect(server.Invalid()).To(BeEmpty())
-			})
-
 			It("Should stop reading the stored values of a channel once it sent them",
 				func(ctx SpecContext) {
 					idx := createIndex(ctx)

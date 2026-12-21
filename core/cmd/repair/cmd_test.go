@@ -320,6 +320,8 @@ var _ = Describe("Repair", func() {
 		Expect(out.String()).To(And(
 			ContainSubstring("With no flag, the command finds the damage of the "+
 				"telemetry files"),
+			ContainSubstring("A start of the Core makes the same repair without a "+
+				"question"),
 			ContainSubstring("--adopt keeps every telemetry file. Use it after a lost "+
 				"or restored metadata store"),
 			ContainSubstring("--convert goes back to the old files. Use it after an "+
@@ -336,8 +338,9 @@ var _ = Describe("Repair", func() {
 		}
 		expectCorrupt := func(ctx SpecContext) {
 			GinkgoHelper()
-			Expect(storage.OpenLayer(ctx, PointerLog(dir))).Error().
-				To(MatchError(ContainSubstring("corrupt")))
+			Expect(storage.OpenLayer(ctx, PointerLog(dir), storage.LayerConfig{
+				UpdateDisabled: new(true),
+			})).Error().To(MatchError(ContainSubstring("corrupt")))
 		}
 		// breakHeads changes a byte of the header sector of each head of the
 		// time-series storage of dir.

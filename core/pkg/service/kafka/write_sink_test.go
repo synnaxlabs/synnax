@@ -367,13 +367,13 @@ var _ = Describe("Write task with targets", func() {
 			},
 		})
 		stamp := telem.TimeStamp(20 * telem.Second)
-		// Write returns once the stamp is stored, so the first command finds it. A
-		// command that comes before the stamp arrives with no time.
 		clock := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 			Keys:           channel.Keys{index.Key()},
 			Start:          stamp,
 			ControlSubject: testSubject,
-			Sync:           new(true),
+			// The stamp must be visible before the commands arrive, or both commands
+			// go past the stamps.
+			Sync: new(true),
 		}))
 		Expect(MustSucceed(clock.Write(frame.NewUnary(
 			index.Key(),

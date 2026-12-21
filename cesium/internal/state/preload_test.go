@@ -447,7 +447,10 @@ var _ = Describe("Preloads", func() {
 			id := MustSucceed(w.NewSegment(6))
 			other := MustSucceed(s.OpenWriter(ctx, bounded(40)))
 			records[5], loads = []state.Segment{five}, nil
-			after = func() { Expect(other.Close()).To(Succeed()) }
+			after = func() {
+				GinkgoHelper()
+				Expect(other.Close()).To(Succeed())
+			}
 			Expect(w.Commit(
 				nil,
 				commit(1, 1, 1, 20, 20, slot(id, 8)),

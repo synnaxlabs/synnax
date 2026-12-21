@@ -52,20 +52,7 @@ var _ = Describe("The relay of an auto commit session", func() {
 		auths ...control.Authority,
 	) *writer.Writer {
 		GinkgoHelper()
-		chs := make(channel.Keys, len(keys))
-		for i, k := range keys {
-			chs[i] = channel.Key(k)
-		}
-		return MustSucceed(db.svc.Open(ctx, writer.Config{
-			ControlSubject:           control.Subject{Key: name, Name: name},
-			Keys:                     chs,
-			Start:                    start,
-			Mode:                     mode,
-			Authorities:              auths,
-			EnableAutoCommit:         new(true),
-			AutoIndexPersistInterval: telem.Hour,
-			Sync:                     new(true),
-		}))
+		return db.openSession(ctx, name, mode, keys, start, true, auths...)
 	}
 	// open opens a session of name in mode on keys at the absolute authority.
 	open := func(
