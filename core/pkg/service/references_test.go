@@ -423,12 +423,11 @@ var _ = Describe("References", Ordered, func() {
 					return "", err
 				}
 				s := slave.Slave{
-					Key:       uuid.New(),
-					Rack:      layer.Rack.EmbeddedKey,
-					Name:      "Valve",
-					Serial:    1,
-					Master:    bus.Key,
-					ReadIndex: &b.idx,
+					Key:    uuid.New(),
+					Rack:   layer.Rack.EmbeddedKey,
+					Name:   "Valve",
+					Serial: 1,
+					Master: bus.Key,
 					ReadBindings: []slave.ReadBinding{{
 						Index:    0x6000,
 						SubIndex: 1,
@@ -443,7 +442,7 @@ var _ = Describe("References", Ordered, func() {
 					Entry(&s).
 					Exec(ctx, tx)
 				return gorp.FormatKey(s.Key), err
-			}, true, true),
+			}, false, true),
 			Entry("HTTP server", func(
 				ctx SpecContext,
 				tx gorp.Tx,

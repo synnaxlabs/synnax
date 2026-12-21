@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -37,9 +38,6 @@ namespace driver::ethercat {
 struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// @brief the slaves that the channels name.
     Slaves slaves;
-    /// @brief index channel keys for timestamp generation.
-    /// Dynamically populated by querying the Core.
-    std::set<synnax::channel::Key> indexes;
     /// @brief configured input channels.
     std::vector<std::unique_ptr<channel::Input>> channels;
     /// @brief number of samples per channel per batch.
@@ -52,7 +50,6 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     ReadTaskConfig(ReadTaskConfig &&other) noexcept:
         BaseReadTaskConfig(std::move(other)),
         slaves(std::move(other.slaves)),
-        indexes(std::move(other.indexes)),
         channels(std::move(other.channels)),
         samples_per_chan(other.samples_per_chan),
         scales(std::move(other.scales)),
@@ -148,8 +145,6 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         for (size_t i = 0; i < this->channels.size(); i++) {
             auto &ch = *this->channels[i];
             ch.ch = synnax_channels[i];
-            if (synnax_channels[i].index != 0)
-                this->indexes.insert(synnax_channels[i].index);
             if (!ch.scaled() && !ch.calibration) continue;
             if (!ch.ch.data_type.matches(FLOAT_TYPES)) {
                 cfg.field_err(
@@ -181,17 +176,36 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         return result;
     }
 
+    /// @brief the number of time groups that the writer declares: one when the task
+    /// holds a stored channel, since one bus cycle times all of them, else none.
+    [[nodiscard]] size_t groups() const {
+        return std::ranges::any_of(
+                   this->channels,
+                   [](const auto &ch) { return !ch->ch.is_virtual; }
+               )
+                 ? 1
+                 : 0;
+    }
+
+    /// @brief configuration for opening a synnax writer for the task. Every stored
+    /// channel shares one time group, since one bus cycle times all of them. The writer
+    /// also opens on the index of each stored channel, in no group: the Core then
+    /// stores the time of the group under it.
     [[nodiscard]] synnax::framer::WriterConfig writer_config() const {
-        std::vector<synnax::channel::Key> keys;
-        keys.reserve(channels.size() + indexes.size());
-        for (const auto &ch: channels)
-            keys.push_back(ch->ch.key);
-        for (const auto &idx: indexes)
-            keys.push_back(idx);
-        return synnax::framer::WriterConfig{
-            .channels = keys,
-            .mode = common::data_saving_writer_mode(data_saving_disabled),
+        synnax::framer::WriterConfig cfg{
+            .mode = common::data_saving_writer_mode(this->data_saving_disabled),
         };
+        std::vector<synnax::channel::Key> stored;
+        std::set<synnax::channel::Key> indexes;
+        for (const auto &ch: this->channels) {
+            cfg.channels.push_back(ch->ch.key);
+            if (ch->ch.is_virtual) continue;
+            stored.push_back(ch->ch.key);
+            if (ch->ch.index != 0) indexes.insert(ch->ch.index);
+        }
+        cfg.channels.insert(cfg.channels.end(), indexes.begin(), indexes.end());
+        if (!stored.empty()) cfg.time_groups.push_back(std::move(stored));
+        return cfg;
     }
 };
 
@@ -304,11 +318,14 @@ public:
         common::initialize_frame(
             fr,
             this->cfg.channels,
-            this->cfg.indexes,
+            this->cfg.groups(),
             this->cfg.samples_per_chan
         );
         for (auto &ser: *fr.series)
             ser.clear();
+        if (fr.times != nullptr)
+            for (auto &t: *fr.times)
+                t.series.clear();
         this->times.clear();
         if (res.error = this->reader->read(breaker, fr, this->times); res.error) {
             fr.clear();
@@ -335,8 +352,9 @@ public:
             fr.clear();
             return res;
         }
-        for (size_t i = this->cfg.channels.size(); i < fr.series->size(); ++i)
-            fr.series->at(i).write(this->times);
+        if (fr.times != nullptr)
+            for (auto &t: *fr.times)
+                t.series.write(this->times);
         return res;
     }
 
