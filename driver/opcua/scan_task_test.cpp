@@ -224,7 +224,7 @@ protected:
     }
 
     /// @returns the status of a command of type with args to the server at endpoint.
-    synnax::task::Status run_command(
+    [[nodiscard]] synnax::task::Status run_command(
         const std::string &type,
         const std::string &endpoint,
         x::json::json args,
