@@ -254,7 +254,7 @@ export class BandColor extends MultiSourceTransformer<
     source,
     phase = 0,
   }: Record<string, numeric.Value | string>): color.Color {
-    const value = source === "" ? NaN : Number(source);
+    const value = source === "" ? NaN : notation.parseNumber(String(source));
     const background = this.props.background ?? color.TRANSPARENT;
     const i = this.bands.findLastIndex(({ threshold }) => threshold <= value);
     if (i === -1) return background;

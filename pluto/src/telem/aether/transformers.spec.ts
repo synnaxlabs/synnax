@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color, TimeStamp } from "@synnaxlabs/x";
+import { color, notation, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 
 import { telem } from "@/telem/aether";
@@ -231,6 +231,16 @@ describe("BandColor", () => {
 
     it("should read a stringified value", () => {
       expect(create({ bands: BANDS }, "1.2e2")[0].value().data).toEqual(red);
+    });
+
+    it.each([
+      [120, "scientific", red],
+      [120, "engineering", red],
+      [75, "scientific", yellow],
+      [Infinity, "standard", red],
+    ] as const)("should read %d in %s notation", (value, n, expected) => {
+      const shown = notation.stringifyNumber(value, 2, n);
+      expect(create({ bands: BANDS }, shown)[0].value().data).toEqual(expected);
     });
 
     it("should paint the background with no bands", () => {
