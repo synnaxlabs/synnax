@@ -222,15 +222,16 @@ var _ = Describe("Data type changes", func() {
 				), func(k cesium.ChannelKey) bool { return k == data }))
 			}
 			MustSucceed2(first.Commit(ctx, nil))
-			keys := []cesium.ChannelKey{data}
+			// Without the clock, next starts at the stamp of its first sample.
+			keys, start := []cesium.ChannelKey{data}, 20*s
 			if whole {
-				keys = []cesium.ChannelKey{idx, data}
+				keys, start = []cesium.ChannelKey{idx, data}, 11*s+1
 			}
 			next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Types:      testutil.Types(withIndex(idx, data, after.DataType)...),
 				Clock:      idx,
 				Channels:   keys,
-				Start:      11*s + 1,
+				Start:      start,
 				Inheriting: true,
 			}))
 			Expect(db.Handoff(ctx, idx, first, next)).To(Succeed())
