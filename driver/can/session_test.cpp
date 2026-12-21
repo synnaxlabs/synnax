@@ -325,6 +325,24 @@ TEST_F(SessionsTest, SetsUnionOfFiltersOnPort) {
     );
 }
 
+/// @brief it should open the port of a new session with the filters of its first
+/// subscription, so that the subscription gets each frame from the moment that the
+/// port joins the bus.
+TEST_F(SessionsTest, OpensPortWithFiltersOfFirstSubscription) {
+    const auto sub = ASSERT_NIL_P(
+        this->sessions.subscribe(this->bus, this->statuses.report(), {standard(0x100)})
+    );
+    ASSERT_EQ(this->backend->opens(), 1U);
+    EXPECT_EQ(
+        this->backend->filters(),
+        (std::vector<std::vector<Filter>>{{standard(0x100).filter}})
+    );
+    this->backend->push({testutil::data_frame(0x100, {1})});
+    std::vector<Frame> got;
+    ASSERT_NIL_P(read(*sub, got));
+    EXPECT_EQ(got, std::vector{testutil::data_frame(0x100, {1})});
+}
+
 /// @brief it should close the port when the last task releases the session, and open
 /// a new port for the next task.
 TEST_F(SessionsTest, ClosesPortWhenLastTaskReleases) {

@@ -9,15 +9,18 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cwchar>
 #include <filesystem>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <shared_mutex>
 #include <span>
 #include <string>
 #include <system_error>
@@ -66,6 +69,14 @@ failed(const DWORD code, const x::errors::Error &type = transport::UNREACHABLE_E
     return x::errors::Error(
         type,
         std::system_category().message(static_cast<int>(code))
+    );
+}
+
+/// @returns the error of each call on a device that Windows removes.
+x::errors::Error removed() {
+    return x::errors::Error(
+        transport::UNREACHABLE_ERROR,
+        "Windows is removing the adapter."
     );
 }
 
@@ -273,9 +284,10 @@ public:
     }
 };
 
-/// @brief WinUSBDevice is a device that the WinUSB driver has.
+/// @brief WinUSBDevice is a device that the WinUSB driver has. It closes itself when
+/// Windows asks to remove it, since an open handle stops the removal.
 class WinUSBDevice final : public Device {
-    const Handle file;
+    Handle file;
     WINUSB_INTERFACE_HANDLE usb = nullptr;
     UCHAR in = 0;
     UCHAR out = 0;
@@ -283,6 +295,64 @@ class WinUSBDevice final : public Device {
     /// @brief writes_mu guards writes, since the ports of several channels write.
     std::mutex writes_mu;
     Ring<WRITES> writes;
+    HCMNOTIFICATION notification = nullptr;
+    /// @brief mu keeps the calls on the device apart from its close. Each call holds it
+    /// shared, and the close holds it alone.
+    std::shared_mutex mu;
+    /// @brief closing is true once the device starts to close, so that each later call
+    /// fails at once.
+    std::atomic<bool> closing = false;
+    /// @brief close_mu keeps a start and the closes apart, since Windows can ask for a
+    /// removal at any time.
+    std::mutex close_mu;
+    /// @brief release_mu guards release, and each call of release holds it.
+    std::mutex release_mu;
+    std::function<void(const x::errors::Error &)> release;
+
+    /// @brief closes the device when Windows asks to remove it, or removes it. The
+    /// device works until Windows removes it, so the owner releases it first.
+    static DWORD CALLBACK changed(
+        HCMNOTIFICATION,
+        PVOID context,
+        const CM_NOTIFY_ACTION action,
+        PCM_NOTIFY_EVENT_DATA,
+        DWORD
+    ) {
+        auto *device = static_cast<WinUSBDevice *>(context);
+        if (action == CM_NOTIFY_ACTION_DEVICEQUERYREMOVE ||
+            action == CM_NOTIFY_ACTION_DEVICEREMOVEPENDING)
+            device->let_go();
+        if (action == CM_NOTIFY_ACTION_DEVICEQUERYREMOVE ||
+            action == CM_NOTIFY_ACTION_DEVICEREMOVEPENDING ||
+            action == CM_NOTIFY_ACTION_DEVICEREMOVECOMPLETE)
+            device->shut();
+        return ERROR_SUCCESS;
+    }
+
+    /// @brief calls release, unless the device is closing.
+    void let_go() {
+        std::lock_guard lock(this->release_mu);
+        if (this->release != nullptr && !this->closing) this->release(removed());
+    }
+
+    /// @brief ends the transfers in progress and closes the device. Each later call
+    /// fails.
+    void shut() {
+        std::lock_guard closes(this->close_mu);
+        this->closing = true;
+        // Ends the waits of the calls in progress, so that they let go of mu.
+        if (this->usb != nullptr)
+            for (const auto pipe: {this->in, this->out})
+                if (pipe != 0) WinUsb_AbortPipe(this->usb, pipe);
+        std::unique_lock lock(this->mu);
+        if (this->usb != nullptr) {
+            this->reads.cancel(this->usb, this->in);
+            this->writes.cancel(this->usb, this->out);
+            WinUsb_Free(this->usb);
+            this->usb = nullptr;
+        }
+        this->file.reset();
+    }
 
     /// @brief does the control request of type with data.
     std::pair<std::size_t, x::errors::Error> control(
@@ -315,14 +385,30 @@ public:
     explicit WinUSBDevice(Handle file): file(std::move(file)) {}
 
     ~WinUSBDevice() override {
-        if (this->usb == nullptr) return;
-        this->reads.cancel(this->usb, this->in);
-        this->writes.cancel(this->usb, this->out);
-        WinUsb_Free(this->usb);
+        // Waits for the callback that runs.
+        if (this->notification != nullptr)
+            CM_Unregister_Notification(this->notification);
+        this->shut();
     }
+
+    WinUSBDevice(const WinUSBDevice &) = delete;
+    WinUSBDevice &operator=(const WinUSBDevice &) = delete;
 
     /// @brief finds the pipes of the device, and starts to read from it.
     x::errors::Error start() {
+        std::lock_guard closes(this->close_mu);
+        CM_NOTIFY_FILTER filter{};
+        filter.cbSize = sizeof(filter);
+        filter.FilterType = CM_NOTIFY_FILTER_TYPE_DEVICEHANDLE;
+        filter.u.DeviceHandle.hTarget = this->file.get();
+        if (const auto code = CM_Register_Notification(
+                &filter,
+                this,
+                &WinUSBDevice::changed,
+                &this->notification
+            );
+            code != CR_SUCCESS)
+            return failed(CM_MapCrToWin32Err(code, ERROR_GEN_FAILURE));
         if (WinUsb_Initialize(this->file.get(), &this->usb) == FALSE)
             return failed(GetLastError());
         USB_INTERFACE_DESCRIPTOR descriptor{};
@@ -372,6 +458,8 @@ public:
     ) override {
         constexpr UCHAR TO_INTERFACE = 0x41;
         std::vector copy(data.begin(), data.end());
+        std::shared_lock lock(this->mu);
+        if (this->closing) return removed();
         return this->control(TO_INTERFACE, request, value, copy).second;
     }
 
@@ -381,13 +469,18 @@ public:
         const std::span<std::uint8_t> out
     ) override {
         constexpr UCHAR FROM_INTERFACE = 0xC1;
+        std::shared_lock lock(this->mu);
+        if (this->closing) return {0, removed()};
         return this->control(FROM_INTERFACE, request, value, out);
     }
 
     std::pair<std::size_t, x::errors::Error>
     read(const std::span<std::uint8_t> out, const x::telem::TimeSpan timeout) override {
+        std::shared_lock lock(this->mu);
+        if (this->closing) return {0, removed()};
         const auto &op = this->reads.front();
         const auto [size, err] = this->reads.finish(this->usb, timeout);
+        if (this->closing) return {0, removed()};
         if (err || !size.has_value()) return {0, err};
         std::copy_n(op.buffer.begin(), *size, out.begin());
         const auto start_err = this->reads.start(
@@ -399,14 +492,23 @@ public:
         return {*size, start_err};
     }
 
+    void
+    on_remove_request(std::function<void(const x::errors::Error &)> release) override {
+        std::lock_guard lock(this->release_mu);
+        this->release = std::move(release);
+    }
+
     x::errors::Error write(
         const std::span<const std::uint8_t> transfer,
         const x::telem::TimeSpan timeout
     ) override {
         std::lock_guard lock(this->writes_mu);
+        std::shared_lock device(this->mu);
+        if (this->closing) return removed();
         auto &op = this->writes.front();
         if (op.pending) {
             const auto [size, err] = this->writes.finish(this->usb, timeout);
+            if (this->closing) return removed();
             if (err) return err;
             if (!size.has_value()) return failed(WAIT_TIMEOUT);
         }
@@ -445,6 +547,12 @@ public:
             DEVINST node = 0;
             if (CM_Locate_DevNodeW(&node, id.data(), CM_LOCATE_DEVNODE_NORMAL) !=
                 CR_SUCCESS)
+                continue;
+            ULONG status = 0;
+            ULONG problem = 0;
+            // A disabled adapter cannot open, as one that left the host.
+            if (CM_Get_DevNode_Status(&status, &problem, node, 0) == CR_SUCCESS &&
+                (status & DN_HAS_PROBLEM) != 0 && problem == CM_PROB_DISABLED)
                 continue;
             auto serial = instance->serial;
             auto device = node;

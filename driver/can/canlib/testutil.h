@@ -110,14 +110,25 @@ class Fake {
         /// @brief chip is the flags that the adapter answered with.
         std::uint32_t chip = 0;
         std::optional<std::uint32_t> bus_load;
+        /// @brief notify is the callback of the handle, with its context and its
+        /// NOTIFY_ flags.
+        Notify notify = nullptr;
+        void *context = nullptr;
+        std::uint32_t events = 0;
     };
 
     struct State {
+        /// @brief notifying is held while change runs callbacks, so that a handle that
+        /// stops its callback waits for the call that runs, as CANlib on Linux does.
+        /// Take it before mu.
+        std::mutex notifying;
         std::mutex mu;
         std::condition_variable cv;
         std::vector<std::shared_ptr<Channel>> channels;
         std::map<Handle, Open> handles;
         Handle next = 0;
+        /// @brief closed counts the calls on a handle that is not open.
+        std::size_t closed = 0;
         Status enumerate = 0;
         std::map<std::uint32_t, Status> controls;
 
@@ -164,7 +175,10 @@ class Fake {
         return [state = this->state, fn](const Handle handle, Args... args) -> Status {
             const std::lock_guard lock(state->mu);
             const auto it = state->handles.find(handle);
-            if (it == state->handles.end()) return STATUS_PARAM;
+            if (it == state->handles.end()) {
+                state->closed++;
+                return STATUS_PARAM;
+            }
             if (!state->present(it->second.channel)) return STATUS_NO_CARD;
             return fn(it->second, args...);
         };
@@ -271,12 +285,14 @@ class Fake {
             const std::lock_guard lock(state->mu);
             return state->handles.erase(handle) == 1 ? 0 : STATUS_PARAM;
         };
+        // A handle reads an active controller after it goes on the bus.
         api.bus_on = this->on_handle<>([state = this->state.get()](Open &h) {
             if (!state->on_bus(h.channel)) {
                 h.channel->chip = 0;
                 h.channel->starts++;
             }
             h.on_bus = true;
+            h.chip = 0;
             return 0;
         });
         api.bus_off = this->on_handle<>([](Open &h) {
@@ -464,6 +480,23 @@ class Fake {
                 return 0;
             }
         );
+        const auto notify = this->on_handle<Notify, void *, U>(
+            [](Open &h, const Notify fn, void *context, const U events) {
+                h.notify = fn;
+                h.context = context;
+                h.events = fn == nullptr ? 0 : events;
+                return 0;
+            }
+        );
+        api.set_notify = [state = this->state, notify](
+                             const Handle handle,
+                             const Notify fn,
+                             void *context,
+                             const U events
+                         ) {
+            const std::lock_guard lock(state->notifying);
+            return notify(handle, fn, context, events);
+        };
         api.error_text = [](const Status status, char *out, const U size) {
             const auto text = "CANlib text " + std::to_string(status);
             if (text.size() >= size) return STATUS_PARAM;
@@ -515,6 +548,79 @@ public:
     ) const {
         const std::lock_guard lock(this->state->mu);
         fn(*c);
+    }
+
+    /// @brief Call is a call of CANlib to the callback of a handle.
+    struct Call {
+        Handle handle = -1;
+        Notify fn = nullptr;
+        void *context = nullptr;
+
+        void operator()() const {
+            this->fn(this->handle, this->context, NOTIFY_STATUS);
+        }
+    };
+
+private:
+    /// @brief gives chip to each handle of c on the bus. Requires the mu of state.
+    /// @returns the call to each handle that asked for NOTIFY_STATUS.
+    [[nodiscard]] std::vector<Call>
+    tell(const std::shared_ptr<Channel> &c, const std::uint32_t chip) const {
+        std::vector<Call> calls;
+        for (auto &[handle, h]: this->state->handles) {
+            if (h.channel != c || !h.on_bus) continue;
+            h.chip = chip;
+            if ((h.events & NOTIFY_STATUS) != 0)
+                calls.push_back(
+                    {.handle = handle, .fn = h.notify, .context = h.context}
+                );
+        }
+        return calls;
+    }
+
+public:
+    /// @brief puts the controller of c in the state of the CHIP_ flags chip, as the
+    /// adapter reports it on its own: each handle of c on the bus reads chip.
+    /// @returns the call to each handle that asked for NOTIFY_STATUS, for the spec to
+    /// make later, as CANlib on Windows can after the handle stops its callback.
+    [[nodiscard]] std::vector<Call>
+    late_change(const std::shared_ptr<Channel> &c, const std::uint32_t chip) const {
+        const std::lock_guard lock(this->state->mu);
+        c->chip = chip;
+        return this->tell(c, chip);
+    }
+
+    /// @brief does late_change, then makes its calls on this thread.
+    void change(const std::shared_ptr<Channel> &c, const std::uint32_t chip) const {
+        const std::lock_guard calling(this->state->notifying);
+        for (const auto &call: this->late_change(c, chip))
+            call();
+    }
+
+    /// @brief makes the adapter report chip to each handle of c on the bus, and calls
+    /// back, while the controller keeps its state, as a Leaf can after a bus-off. The
+    /// next request for the state gives the state of the controller.
+    void report(const std::shared_ptr<Channel> &c, const std::uint32_t chip) const {
+        const std::lock_guard calling(this->state->notifying);
+        std::vector<Call> calls;
+        {
+            const std::lock_guard lock(this->state->mu);
+            calls = this->tell(c, chip);
+        }
+        for (const auto &call: calls)
+            call();
+    }
+
+    /// @returns the number of calls on a handle that was not open.
+    [[nodiscard]] std::size_t calls_on_closed() const {
+        const std::lock_guard lock(this->state->mu);
+        return this->state->closed;
+    }
+
+    /// @returns whether a handle of c is on the bus.
+    [[nodiscard]] bool on_bus(const std::shared_ptr<Channel> &c) const {
+        const std::lock_guard lock(this->state->mu);
+        return this->state->on_bus(c);
     }
 
     /// @returns c now.

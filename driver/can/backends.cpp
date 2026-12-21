@@ -38,10 +38,10 @@ Listing Backends::list() {
 }
 
 std::pair<std::unique_ptr<Port>, x::errors::Error>
-Backends::open(const synnax::can::bus::Bus &bus) {
+Backends::open(const synnax::can::bus::Bus &bus, const std::vector<Filter> &filters) {
     const auto backend = this->backends.find(backend_of(bus.adapter));
     if (backend == this->backends.end())
         return {nullptr, wrong_backend(bus, this->opens)};
-    return backend->second->open(bus);
+    return backend->second->open(bus, filters);
 }
 }

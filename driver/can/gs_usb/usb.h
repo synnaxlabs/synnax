@@ -11,6 +11,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -59,6 +60,13 @@ public:
     /// is full. A later call gives the error of a transfer that fails in the queue.
     virtual x::errors::Error
     write(std::span<const std::uint8_t> transfer, x::telem::TimeSpan timeout) = 0;
+
+    /// @brief makes the device call release when the host asks to remove it, while the
+    /// device still works and before it closes. Release runs on a thread of the host,
+    /// and gets the error that each later call gives. A call with nullptr returns after
+    /// a release that runs.
+    virtual void
+    on_remove_request(std::function<void(const x::errors::Error &)> release) = 0;
 };
 
 /// @brief Listed is a USB device of the host that speaks the gs_usb protocol.

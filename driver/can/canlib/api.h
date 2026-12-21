@@ -138,6 +138,15 @@ constexpr std::uint32_t CHIP_BUS_OFF = 0x2;
 /// @brief CHIP_ERROR_WARNING is a controller with many errors (canSTAT_ERROR_WARNING).
 constexpr std::uint32_t CHIP_ERROR_WARNING = 0x4;
 
+/// @brief NOTIFY_STATUS asks CANlib to call back at each change of the state of the
+/// controller (canNOTIFY_STATUS).
+constexpr std::uint32_t NOTIFY_STATUS = 0x8;
+
+/// @brief Notify is a function that CANlib calls on a thread of its own when an event
+/// of the NOTIFY_ flags happens on handle, with the context of its caller
+/// (kvCallback_t).
+using Notify = void (*)(Handle handle, void *context, std::uint32_t event);
+
 /// @brief Statistics are the counts of a channel since it went on the bus, in the
 /// layout of canBusStatistics on Windows.
 struct Statistics {
@@ -252,6 +261,9 @@ struct API {
     std::function<Status(Handle, Statistics *, std::size_t)> get_statistics;
     /// @brief canGetErrorText
     std::function<Status(Status, char *, std::uint32_t)> error_text;
+    /// @brief kvSetNotifyCallback. A null Notify stops the calls, but CANlib on Windows
+    /// does not say that it waits for a call that runs.
+    std::function<Status(Handle, Notify, void *, std::uint32_t)> set_notify;
 };
 
 /// @brief LIBRARY_NAME is the library that the Kvaser driver installs on 32-bit and

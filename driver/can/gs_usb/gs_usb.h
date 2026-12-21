@@ -12,6 +12,7 @@
 #include <chrono>
 #include <memory>
 #include <utility>
+#include <vector>
 
 #include "client/cpp/can/bus/types.gen.h"
 #include "x/cpp/errors/errors.h"
@@ -46,6 +47,6 @@ public:
     Listing list() override;
 
     std::pair<std::unique_ptr<Port>, x::errors::Error>
-    open(const synnax::can::bus::Bus &bus) override;
+    open(const synnax::can::bus::Bus &bus, const std::vector<Filter> &filters) override;
 };
 }

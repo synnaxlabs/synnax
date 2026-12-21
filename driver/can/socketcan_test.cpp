@@ -101,9 +101,7 @@ protected:
     /// filters.
     std::unique_ptr<Port>
     open_on(const synnax::can::bus::Bus &p, const std::vector<Filter> &filters) {
-        auto port = ASSERT_NIL_P(Backend().open(p));
-        EXPECT_NIL(port->set_filters(filters));
-        return port;
+        return ASSERT_NIL_P(Backend().open(p, filters));
     }
 };
 
@@ -121,7 +119,7 @@ TEST(SocketCAN, RestartOfMissingInterfaceFails) {
 
 /// @brief it should refuse an interface that the kernel does not report as CAN.
 TEST(SocketCAN, OpenRefusesInterfaceThatIsNotCAN) {
-    const auto [port, err] = Backend().open(props("lo"));
+    const auto [port, err] = Backend().open(props("lo"), {});
     EXPECT_EQ(port, nullptr);
     ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
     EXPECT_EQ(err.data(), "lo is not a CAN interface.");
@@ -227,7 +225,7 @@ TEST_F(VCANTest, SessionJoinsMessagesOfSeveralFrames) {
 /// @brief it should refuse a CAN FD bus on an interface with the classic MTU.
 TEST_F(VCANTest, RefusesFDBusOnClassicInterface) {
     if (this->vcan.mtu != CLASSIC_SIZE) GTEST_SKIP() << VCAN << " has the CAN FD MTU";
-    ASSERT_OCCURRED_AS_P(Backend().open(fd_props()), transport::CONFIG_ERROR);
+    ASSERT_OCCURRED_AS_P(Backend().open(fd_props(), {}), transport::CONFIG_ERROR);
 }
 
 /// @brief it should report filters that the kernel refuses as a config error.
@@ -238,7 +236,7 @@ TEST_F(VCANTest, ReportsFiltersThatTheKernelRefuses) {
         errno = EINVAL;
         return -1;
     };
-    const auto [port, err] = Backend(calls).open(props());
+    const auto [port, err] = Backend(calls).open(props(), {});
     EXPECT_EQ(port, nullptr);
     ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
     EXPECT_NE(err.data().find(VCAN + ": failed to set the filters"), std::string::npos);
@@ -252,7 +250,7 @@ TEST_F(VCANTest, ReportsErrorFilterThatTheKernelRefuses) {
         errno = EINVAL;
         return -1;
     };
-    const auto [port, err] = Backend(calls).open(props());
+    const auto [port, err] = Backend(calls).open(props(), {});
     EXPECT_EQ(port, nullptr);
     ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
     EXPECT_NE(
@@ -269,7 +267,7 @@ TEST_F(VCANTest, ReportsFailedBindAsCritical) {
         errno = EADDRINUSE;
         return -1;
     };
-    const auto [port, err] = Backend(calls).open(props());
+    const auto [port, err] = Backend(calls).open(props(), {});
     EXPECT_EQ(port, nullptr);
     ASSERT_OCCURRED_AS(err, transport::CRITICAL_ERROR);
     EXPECT_NE(err.data().find(VCAN + ": failed to bind"), std::string::npos);
@@ -282,7 +280,7 @@ TEST_F(VCANTest, ReportsFullSendQueueAsUnreachable) {
         errno = EAGAIN;
         return -1;
     };
-    const auto port = ASSERT_NIL_P(Backend(calls).open(props()));
+    const auto port = ASSERT_NIL_P(Backend(calls).open(props(), {}));
     const auto err = port->write(
         testutil::data_frame(0x123, {1}),
         x::telem::TimeSpan(0)
@@ -299,7 +297,7 @@ TEST_F(VCANTest, ReportsInterfaceThatGoesDownOnWrite) {
         errno = ENETDOWN;
         return -1;
     };
-    const auto port = ASSERT_NIL_P(Backend(calls).open(props()));
+    const auto port = ASSERT_NIL_P(Backend(calls).open(props(), {}));
     const auto err = port->write(testutil::data_frame(0x123, {1}), TIMEOUT);
     ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
     EXPECT_EQ(err.data(), VCAN + " went down.");
@@ -415,7 +413,7 @@ protected:
 
     /// @returns the port of can0.
     std::unique_ptr<Port> open() {
-        return ASSERT_NIL_P(Backend(this->kernel()).open(props("can0")));
+        return ASSERT_NIL_P(Backend(this->kernel()).open(props("can0"), {}));
     }
 
     /// @brief puts a frame with id and data on the bus.
@@ -863,7 +861,7 @@ protected:
 
     /// @returns the error of an open of can0 with the settings of bus.
     [[nodiscard]] x::errors::Error open_bus(const synnax::can::bus::Bus &bus) const {
-        const auto [port, err] = this->backend->open(bus);
+        const auto [port, err] = this->backend->open(bus, {});
         EXPECT_EQ(port == nullptr, static_cast<bool>(err));
         return err;
     }
@@ -1103,7 +1101,7 @@ TEST_F(SetupTest, LeavesInterfaceThatSomeoneChangedAfterSetup) {
 /// @brief it should still apply a changed bus after it restarted the controller,
 /// because the restart left the interface as it was.
 TEST_F(SetupTest, AppliesChangedBusAfterRestart) {
-    const auto port = ASSERT_NIL_P(this->backend->open(bus_at(250000)));
+    const auto port = ASSERT_NIL_P(this->backend->open(bus_at(250000), {}));
     this->link.state = ErrorState::BUS_OFF;
     ASSERT_NIL(port->restart());
     this->link.state = ErrorState::ACTIVE;
@@ -1117,7 +1115,7 @@ TEST_F(SetupTest, AppliesChangedBusAfterRestart) {
 /// only when it set up the interface itself.
 TEST_F(SetupTest, BringsInterfaceUpThatRestartLeftDown) {
     const auto fail_restart = [this] {
-        const auto port = ASSERT_NIL_P(this->backend->open(bus_at(500000)));
+        const auto port = ASSERT_NIL_P(this->backend->open(bus_at(500000), {}));
         this->link.state = ErrorState::BUS_OFF;
         this->restart_code = ETIMEDOUT;
         ASSERT_OCCURRED_AS(port->restart(), transport::CONFIG_ERROR);

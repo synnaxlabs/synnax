@@ -96,6 +96,12 @@ struct Adapter {
     x::errors::Error error;
     /// @brief refused fails each control request in it.
     std::map<std::uint8_t, x::errors::Error> refused;
+    /// @brief trailing is the number of frames that a controller gives the host after
+    /// it stops, as the firmware sends the frames in its queue.
+    std::size_t trailing = 0;
+    /// @brief backlog is the transfers that the bus gives the next controller that
+    /// starts, as a node sends the frames that no node acknowledged before.
+    std::vector<Bytes> backlog;
 
     /// @brief queue is the transfers that the host did not read yet.
     std::deque<Bytes> queue;
@@ -121,11 +127,16 @@ inline Bytes received(
 /// @brief FakeHost has adapters with gs_usb firmware whose channels are all on one CAN
 /// bus. It is safe for concurrent use.
 class FakeHost final : public Host {
+    using Release = std::function<void(const x::errors::Error &)>;
+
     std::mutex mu;
     std::condition_variable changed;
     std::vector<std::shared_ptr<Adapter>> adapters;
     x::errors::Error list_error;
     std::function<void()> on_state;
+    /// @brief release_mu guards releases, and each call of a release holds it.
+    std::mutex release_mu;
+    std::map<const Adapter *, Release> releases;
 
     static x::errors::Error gone() {
         return x::errors::Error(
@@ -182,6 +193,7 @@ class FakeHost final : public Host {
             host(host), adapter(std::move(adapter)) {}
 
         ~FakeDevice() override {
+            this->on_remove_request(nullptr);
             const std::lock_guard lock(this->host.mu);
             this->adapter->held = false;
         }
@@ -191,18 +203,31 @@ class FakeHost final : public Host {
             const std::uint16_t value,
             const std::span<const std::uint8_t> data
         ) override {
-            const std::lock_guard lock(this->host.mu);
-            if (auto err = this->check(request)) return err;
-            const Bytes bytes(data.begin(), data.end());
-            this->adapter->controls.push_back({request, value, bytes});
-            if (request == 0) return x::errors::NIL;
-            auto &c = this->adapter->channels.at(value);
-            if (request == 1) c.timing = bytes;
-            if (request == 10) c.data_timing = bytes;
-            if (request == 2) {
+            {
+                const std::lock_guard lock(this->host.mu);
+                if (auto err = this->check(request)) return err;
+                const Bytes bytes(data.begin(), data.end());
+                auto &a = *this->adapter;
+                a.controls.push_back({request, value, bytes});
+                if (request == 0) return x::errors::NIL;
+                auto &c = a.channels.at(value);
+                if (request == 1) c.timing = bytes;
+                if (request == 10) c.data_timing = bytes;
+                if (request != 2) return x::errors::NIL;
+                const bool was_started = c.started;
                 c.started = bytes.at(0) == 1;
                 c.flags = bytes.at(4) | bytes.at(5) << 8;
+                const auto channel = static_cast<std::uint8_t>(value);
+                if (was_started && !c.started)
+                    for (std::size_t i = 0; i < a.trailing; i++)
+                        give(a, c, received(0x7FF, {0xEE}, channel));
+                if (c.started)
+                    for (auto transfer: std::exchange(a.backlog, {})) {
+                        transfer[9] = channel;
+                        give(a, c, std::move(transfer));
+                    }
             }
+            this->host.changed.notify_all();
             return x::errors::NIL;
         }
 
@@ -299,6 +324,14 @@ class FakeHost final : public Host {
             this->host.changed.notify_all();
             return x::errors::NIL;
         }
+
+        void on_remove_request(Release release) override {
+            const std::lock_guard lock(this->host.release_mu);
+            if (release == nullptr)
+                this->host.releases.erase(this->adapter.get());
+            else
+                this->host.releases[this->adapter.get()] = std::move(release);
+        }
     };
 
 public:
@@ -335,9 +368,33 @@ public:
 
     /// @brief unplugs adapter.
     void remove(const std::shared_ptr<Adapter> &adapter) {
-        this->edit(adapter, [](Adapter &a) { a.plugged = false; });
-        const std::lock_guard lock(this->mu);
-        std::erase(this->adapters, adapter);
+        {
+            const std::lock_guard lock(this->mu);
+            adapter->plugged = false;
+            std::erase(this->adapters, adapter);
+        }
+        this->changed.notify_all();
+    }
+
+    /// @brief asks the program that has adapter open to let go of it, as Windows does
+    /// before it disables an adapter, and then unplugs it.
+    /// @returns adapter as it was when the program let go of it.
+    Adapter eject(const std::shared_ptr<Adapter> &adapter) {
+        Adapter released;
+        {
+            const std::lock_guard lock(this->release_mu);
+            if (const auto it = this->releases.find(adapter.get());
+                it != this->releases.end())
+                it->second(
+                    x::errors::Error(
+                        transport::UNREACHABLE_ERROR,
+                        "The host is removing the adapter."
+                    )
+                );
+            released = this->get(adapter);
+        }
+        this->remove(adapter);
+        return released;
     }
 
     /// @brief makes each later list fail with err, or succeed when err is NIL.

@@ -86,9 +86,7 @@ protected:
     };
 
     std::unique_ptr<Port> open(const synnax::can::bus::Bus &bus = props()) {
-        auto port = ASSERT_NIL_P(this->backend.open(bus));
-        EXPECT_NIL(port->set_filters({filter_of(0x123)}));
-        return port;
+        return ASSERT_NIL_P(this->backend.open(bus, {filter_of(0x123)}));
     }
 
     void edit(const std::function<void(Adapter &)> &change) const {
@@ -106,7 +104,7 @@ protected:
         const x::errors::Error &err,
         const std::string &text
     ) {
-        const auto [port, open_err] = this->backend.open(bus);
+        const auto [port, open_err] = this->backend.open(bus, {});
         EXPECT_EQ(port, nullptr);
         ASSERT_OCCURRED_AS(open_err, err);
         EXPECT_EQ(open_err.data(), text);
@@ -383,6 +381,19 @@ TEST_F(GsUSBTest, LeavesOutFramesFromBeforeOpen) {
     EXPECT_EQ(
         contract::payloads(this->drained(*port).frames),
         (std::vector<std::vector<std::uint8_t>>{{2}})
+    );
+}
+
+/// @brief it should read the frames of its filters that come as its channel starts, as
+/// from a node that sent them while no node acknowledged them.
+TEST_F(GsUSBTest, ReadsFramesThatComeAsChannelStarts) {
+    this->edit([](Adapter &a) {
+        a.backlog = {received(0x123, {1}), received(0x124, {2}), received(0x123, {3})};
+    });
+    const auto port = this->open();
+    EXPECT_EQ(
+        contract::payloads(this->drained(*port).frames),
+        (std::vector<std::vector<std::uint8_t>>{{1}, {3}})
     );
 }
 
@@ -737,6 +748,37 @@ TEST_F(GsUSBTest, EndsBlockedWriteOnUnplug) {
     this->host->remove(this->canable);
     ASSERT_EQ(blocked.wait_for(TIMEOUT.chrono()), std::future_status::ready);
     ASSERT_OCCURRED_AS(blocked.get(), MISSING_ERROR);
+}
+
+/// @brief it should stop each channel and read what the adapter holds before the host
+/// removes the adapter, and then fail each read, write, and restart with no transfer.
+TEST_F(GsUSBTest, StopsAdapterBeforeHostRemovesIt) {
+    this->edit([](Adapter &a) {
+        a.channels.resize(2);
+        a.trailing = 3;
+    });
+    const auto first = this->open(props(0));
+    const auto second = this->open(props(1));
+    const auto released = this->host->eject(this->canable);
+    EXPECT_FALSE(released.channels[0].started);
+    EXPECT_FALSE(released.channels[1].started);
+    EXPECT_TRUE(released.queue.empty());
+    const Bytes reset(8, 0);
+    ASSERT_GE(released.controls.size(), 2U);
+    EXPECT_EQ(
+        std::vector(released.controls.end() - 2, released.controls.end()),
+        (std::vector<Control>{{2, 0, reset}, {2, 1, reset}})
+    );
+    Batch batch;
+    ASSERT_OCCURRED_AS(first->read(batch, TIMEOUT), MISSING_ERROR);
+    ASSERT_OCCURRED_AS(
+        second->write(can::testutil::data_frame(0x123, {1}), TIMEOUT),
+        MISSING_ERROR
+    );
+    ASSERT_OCCURRED_AS(first->restart(), MISSING_ERROR);
+    const auto after = this->host->get(this->canable);
+    EXPECT_TRUE(after.written.empty());
+    EXPECT_EQ(after.controls.size(), released.controls.size());
 }
 
 /// @brief it should give the error of an adapter that fails while it is plugged in, and
