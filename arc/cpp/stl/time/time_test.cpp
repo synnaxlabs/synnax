@@ -2450,8 +2450,9 @@ public:
                     : static_cast<int64_t>(data.at<double>(static_cast<int>(i)))
             );
         e.time = out.output_time(0)->values<int64_t>();
-        if (data.data_type() == x::telem::TIMESTAMP_T)
+        if (data.data_type() == x::telem::TIMESTAMP_T) {
             EXPECT_EQ(out.output_time(0)->data_type(), x::telem::TIMESTAMP_T);
+        }
         return e;
     }
 
