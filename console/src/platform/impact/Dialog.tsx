@@ -39,7 +39,7 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Synnax } from "@synnaxlabs/pluto";
-import { compare, type record } from "@synnaxlabs/x";
+import { compare, map, type record } from "@synnaxlabs/x";
 import {
   type ReactElement,
   type ReactNode,
@@ -678,16 +678,16 @@ const kindOf = (e: impact.Entry): PickKind => {
   return "stuck";
 };
 
-const deletable = (e: impact.Entry): boolean => e.choices.includes("delete");
-
 /** Returns the choices that the entries of each record of plan offer, by record. */
 const choicesOf = (plan: impact.Plan): Map<string, Set<impact.Effect>> => {
   const choices = new Map<string, Set<impact.Effect>>();
   for (const e of plan.entries) {
-    const key = recordKey(e);
-    const offered = choices.get(key) ?? new Set<impact.Effect>();
+    const offered = map.getOrInsert(
+      choices,
+      recordKey(e),
+      () => new Set<impact.Effect>(),
+    );
     for (const c of e.choices) offered.add(c);
-    choices.set(key, offered);
   }
   return choices;
 };
@@ -1319,7 +1319,9 @@ const Group = ({
   const { data, getItem } = List.useStaticData<string, record.Keyed<string>>({
     data: entries,
   });
-  const checkable = pickable ? entries.filter((e) => deletable(e.entry)) : [];
+  const checkable = pickable
+    ? entries.filter((e) => e.entry.choices.includes("delete"))
+    : [];
   const pickCount = checkable.length;
   const pickedCount = checkable.filter((e) => picks[e.key] === "delete").length;
   const scrolls = entries.length > DISPLAY_ITEMS;

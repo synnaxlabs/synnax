@@ -406,10 +406,6 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     const std::optional<synnax::labjack::device::Key> device;
     /// @brief the serial number that the task opens the device by.
     std::string serial;
-    /// @brief the indexes of the stored channels in the task, retrieved from the Core.
-    std::set<synnax::channel::Key> indexes;
-    /// @brief the stored channels in the task, which share one time group.
-    std::vector<synnax::channel::Key> stored;
     /// @brief the number of samples per channel to connect on each call to read.
     const std::size_t samples_per_chan;
     /// @brief the configurations for each channel in the task.
@@ -433,8 +429,6 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         common::BaseReadTaskConfig(std::move(other)),
         device(other.device),
         serial(std::move(other.serial)),
-        indexes(std::move(other.indexes)),
-        stored(std::move(other.stored)),
         samples_per_chan(other.samples_per_chan),
         channels(std::move(other.channels)),
         registers(std::move(other.registers)),
@@ -513,12 +507,8 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             return;
         }
         size_t i = 0;
-        for (const auto &ch: sy_channels) {
+        for (const auto &ch: sy_channels)
             this->channels[i++]->ch = ch;
-            if (ch.is_virtual) continue;
-            this->stored.push_back(ch.key);
-            if (ch.index != 0) this->indexes.insert(ch.index);
-        }
         for (const auto &ch: this->channels)
             this->registers.push_back(ch->port);
         for (size_t j = 0; j < this->channels.size(); ++j) {
@@ -566,25 +556,13 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         return chs;
     }
 
-    /// @brief the number of time groups that the writer declares: one when the task
-    /// holds a stored channel, since one read times all of them, else none.
-    [[nodiscard]] size_t groups() const { return this->stored.empty() ? 0 : 1; }
-
-    /// @brief returns configuration for opening a writer to write data to Synnax.
-    /// The writer also opens on the index of each stored channel, in no group: the
-    /// Core then stores the time of the group under it.
+    /// @brief returns configuration for opening a writer to write data to Synnax. One
+    /// read times every channel, so the stored channels share one time group.
     [[nodiscard]] synnax::framer::WriterConfig writer() const {
-        std::vector<synnax::channel::Key> keys;
-        keys.reserve(this->channels.size() + this->indexes.size());
-        for (const auto &ch: this->channels)
-            keys.push_back(ch->ch.key);
-        keys.insert(keys.end(), this->indexes.begin(), this->indexes.end());
-        synnax::framer::WriterConfig cfg{
-            .channels = std::move(keys),
-            .mode = common::data_saving_writer_mode(this->data_saving_disabled),
-        };
-        if (!this->stored.empty()) cfg.time_groups.push_back(this->stored);
-        return cfg;
+        return common::one_group_writer_config(
+            this->sy_channels(),
+            common::data_saving_writer_mode(this->data_saving_disabled)
+        );
     }
 
     /// @brief parses the configuration from the provided Synnax task.
@@ -702,6 +680,9 @@ class UnarySource final : public common::Source {
     std::vector<const char *> registers;
     /// @brief the values of one request, in the order of registers.
     std::vector<double> values;
+    /// @brief the number of time groups of the writer: 1, or 0 when every channel is
+    /// virtual.
+    const size_t groups;
 
     /// @brief acquires the device and applies the channel settings. A device that lost
     /// power also lost its settings, so every connect applies them.
@@ -716,7 +697,10 @@ class UnarySource final : public common::Source {
 
 public:
     UnarySource(const std::shared_ptr<device::Manager> &devs, ReadTaskConfig cfg):
-        cfg(std::move(cfg)), devs(devs), values(this->cfg.registers.size()) {
+        cfg(std::move(cfg)),
+        devs(devs),
+        values(this->cfg.registers.size()),
+        groups(this->cfg.writer().time_groups.size()) {
         this->registers.reserve(this->cfg.registers.size());
         for (const auto &reg: this->cfg.registers)
             this->registers.push_back(reg.c_str());
@@ -747,7 +731,7 @@ public:
         common::initialize_frame(
             fr,
             this->cfg.channels,
-            this->cfg.groups(),
+            this->groups,
             this->cfg.samples_per_chan
         );
         for (auto &s: *fr.series)
@@ -816,6 +800,9 @@ class StreamSource final : public common::Source {
     std::vector<double> channel_grouped_buf;
     /// @brief the indices of the scans that the last read kept.
     std::vector<size_t> kept_scans;
+    /// @brief the number of time groups of the writer: 1, or 0 when every channel is
+    /// virtual.
+    const size_t groups;
 
     /// @brief moves the scans that LJM filled with LJM_DUMMY_VALUE out of
     /// interleaved_buf, keeping the order of the rest. The device skips scans when its
@@ -933,7 +920,8 @@ public:
             )
         ),
         interleaved_buf(this->cfg.samples_per_chan * this->cfg.registers.size()),
-        channel_grouped_buf(this->cfg.samples_per_chan * this->cfg.channels.size()) {
+        channel_grouped_buf(this->cfg.samples_per_chan * this->cfg.channels.size()),
+        groups(this->cfg.writer().time_groups.size()) {
         this->kept_scans.reserve(this->cfg.samples_per_chan);
     }
 
@@ -977,7 +965,7 @@ public:
         common::initialize_frame(
             fr,
             this->cfg.channels,
-            this->cfg.groups(),
+            this->groups,
             this->cfg.samples_per_chan
         );
         const auto start = this->sample_clock.wait(breaker);

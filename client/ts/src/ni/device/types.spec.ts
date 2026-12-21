@@ -15,9 +15,9 @@ describe("Configuration", () => {
   it("should parse the integer keys of the port maps", () => {
     const config = ni.device.configurationZ.parse({
       name: "Module",
-      analogInput: { index: 1, channels: { "3": 2 } },
+      analogInput: { channels: { "3": 2 } },
       digitalOutput: {
-        "0": { stateIndex: 4, lines: { "7": { command: 5, state: 6 } } },
+        "0": { lines: { "7": { command: 5, state: 6 } } },
       },
     });
     expect(config.analogInput.channels[3]).toEqual(2);

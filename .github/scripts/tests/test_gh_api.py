@@ -23,9 +23,12 @@ def gh(tmp_path: Path) -> FakeGH:
     return FakeGH(tmp_path)
 
 
-def run(gh: FakeGH, *args: str) -> subprocess.CompletedProcess[str]:
-    env = stub_env(gh.bin_dir, GH_API_RETRY_DELAY="0")
+def execute(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run([str(SCRIPT), *args], env=env, capture_output=True, text=True)
+
+
+def run(gh: FakeGH, *args: str) -> subprocess.CompletedProcess[str]:
+    return execute(stub_env(gh.bin_dir, GH_API_RETRY_DELAY="0"), *args)
 
 
 class TestGhAPI:
@@ -84,9 +87,7 @@ class TestGhAPI:
         gh = f"#!/bin/sh\necho '{body}'\necho 'gh: limit' >&2\nexit 1\n"
         write_stubs(tmp_path, {"gh": gh})
         env = stub_env(tmp_path)
-        result = subprocess.run(
-            [str(SCRIPT), "repos/a/b/pulls/7"], env=env, capture_output=True, text=True
-        )
+        result = execute(env, "repos/a/b/pulls/7")
         assert result.returncode == 1
         assert result.stdout == ""
         assert result.stderr == f"{body}\ngh: limit\n"
@@ -161,24 +162,14 @@ class TestCount:
         body = "a\\nHTTP/1.1 502 Bad Gateway\\nb\\n\\nc"
         env = self.fake(tmp_path, self.page(900, body))
         (tmp_path / "gh_rest_calls").write_text("5\n")
-        result = subprocess.run(
-            [str(SCRIPT), "repos/a/b/pulls/7", "--jq", ".body"],
-            env=env,
-            capture_output=True,
-            text=True,
-        )
+        result = execute(env, "repos/a/b/pulls/7", "--jq", ".body")
         assert result.returncode == 0
         assert result.stdout == "a\nHTTP/1.1 502 Bad Gateway\nb\n\nc\n"
         assert result.stderr == "gh-rest: job=6 remaining=900 used=14100\n"
 
     def test_skips_a_graphql_call(self, tmp_path: Path) -> None:
         """Should not count a GraphQL call, which has its own budget."""
-        result = subprocess.run(
-            [str(SCRIPT), "graphql", "-f", "query={}"],
-            env=self.fake(tmp_path, 'echo "$@"'),
-            capture_output=True,
-            text=True,
-        )
+        result = execute(self.fake(tmp_path, 'echo "$@"'), "graphql", "-f", "query={}")
         assert result.returncode == 0
         assert result.stdout == "api graphql -f query={}\n"
         assert result.stderr == ""
@@ -192,12 +183,7 @@ class TestCount:
             "echo 'gh: Server Error (HTTP 502)' >&2; exit 1; fi\n"
             f"{self.page(800, 'ok')}"
         )
-        result = subprocess.run(
-            [str(SCRIPT), "repos/a/b/pulls/7"],
-            env=self.fake(tmp_path, script),
-            capture_output=True,
-            text=True,
-        )
+        result = execute(self.fake(tmp_path, script), "repos/a/b/pulls/7")
         assert result.returncode == 0
         assert result.stdout == "ok\n"
         assert "gh-rest: job=2 remaining=800 used=14200\n" in result.stderr
@@ -211,12 +197,7 @@ class TestCount:
         self, tmp_path: Path, args: list[str]
     ) -> None:
         """Should leave out --include where gh prints headers among the body lines."""
-        result = subprocess.run(
-            [str(SCRIPT), "repos/a/b/pulls", *args],
-            env=self.fake(tmp_path, 'echo "$@"'),
-            capture_output=True,
-            text=True,
-        )
+        result = execute(self.fake(tmp_path, 'echo "$@"'), "repos/a/b/pulls", *args)
         assert result.returncode == 0
         assert result.stdout == f"api repos/a/b/pulls {' '.join(args)}\n"
         assert result.stderr == "gh-rest: job=1 remaining= used=\n"
@@ -232,12 +213,7 @@ class TestCount:
             f"printf 'HTTP/2.0 {status} Error\\n\\r\\n'; "
             "echo 'unexpected end of JSON input' >&2; exit 1"
         )
-        result = subprocess.run(
-            [str(SCRIPT), "repos/a/b/pulls/7"],
-            env=self.fake(tmp_path, script),
-            capture_output=True,
-            text=True,
-        )
+        result = execute(self.fake(tmp_path, script), "repos/a/b/pulls/7")
         assert result.returncode == code
         assert result.stderr.endswith(f"gh: (HTTP {status})\n")
         assert f"gh-rest: job={calls} " in result.stderr
