@@ -30,6 +30,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // minLogFileSize is log.MinFileSizeAt of the default delete reserve, as a constant.
@@ -84,16 +86,40 @@ func awaitSwitchArmed(clock *timetestutil.Clock) {
 		Should(ContainElement(BeTemporally("==", clock.Now().Add(24*time.Hour))))
 }
 
-// switchTwice moves clock a day on before each of two switches of the pointer log on
-// root, and waits for the head of each. The first switch seals a segment that no writer
-// holds past its bound, and the second moves its record to a part when the sealed
-// records pass the part size.
-func switchTwice(clock *timetestutil.Clock, root fs.FS) {
+// headTaken is the debug log of the engine as the state takes the parts of a head. The
+// publish count has moved by then, so the next call of a parked read loads again.
+const headTaken = "the state takes the parts of a head"
+
+// switchHead moves fake past the switch interval of the DB that logs to logs, and waits
+// until the state takes the parts of the next head. The file of the head reads whole
+// before the state takes its parts, so a wait on the file ends too early.
+func switchHead(fake *timetestutil.Clock, logs *observer.ObservedLogs) {
 	GinkgoHelper()
-	awaitSwitchArmed(clock)
-	for _, head := range []string{"0000000000000002.head", "0000000000000003.head"} {
-		clock.Advance(25 * time.Hour)
-		Eventually(func() (bool, error) { return root.Exists(head) }).Should(BeTrue())
+	taken := func() int { return logs.FilterMessage(headTaken).Len() }
+	before := taken()
+	fake.Advance(25 * time.Hour)
+	Eventually(taken).Should(BeNumerically(">", before))
+}
+
+// heads sees each head whose parts the state of a DB takes, from the debug log of its
+// engine.
+type heads struct{ logs *observer.ObservedLogs }
+
+// watchHeads returns the option that makes a DB log to the returned heads.
+func watchHeads() (cesium.Option, *heads) {
+	ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
+	return cesium.WithInstrumentation(ins), &heads{logs: logs}
+}
+
+// switchTwice moves clock a day on before each of two switches of the pointer log of
+// the DB that logs to h, and waits until the state takes the parts of each head. The
+// first switch seals a segment that no writer holds past its bound, and the second
+// moves its record to a part when the sealed records pass the part size.
+func switchTwice(clock *timetestutil.Clock, h *heads) {
+	GinkgoHelper()
+	for range 2 {
+		awaitSwitchArmed(clock)
+		switchHead(clock, h.logs)
 	}
 }
 

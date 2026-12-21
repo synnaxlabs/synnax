@@ -133,6 +133,9 @@ func (f *unreadFile) ReadAt(p []byte, off int64) (int, error) {
 type partRoot struct {
 	*unreadFS
 	clock *timetestutil.Clock
+	// watch makes each open of the database log to taken.
+	watch cesium.Option
+	taken *heads
 	db    *cesium.DB
 	stop  func()
 	// filled counts the samples that switchLog wrote to channel 100.
@@ -160,6 +163,7 @@ func createPartRoot(ctx context.Context) *partRoot {
 			time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
 		),
 	}
+	r.watch, r.taken = watchHeads()
 	r.open(ctx)
 	DeferCleanup(func(ctx SpecContext) { r.close(ctx) })
 	Expect(r.write(ctx, 10, 11, 12)).To(Succeed())
@@ -167,7 +171,7 @@ func createPartRoot(ctx context.Context) *partRoot {
 		cesium.ChannelKey(3),
 		telem.NewSeriesSecondsTSV(1_000_000),
 	), partChannels...)).To(Succeed())
-	switchTwice(r.clock, r)
+	switchTwice(r.clock, r.taken)
 	Expect(r.Exists(partFile)).To(BeTrue())
 	return r
 }
@@ -180,6 +184,7 @@ func (r *partRoot) tryOpen(ctx context.Context) (*cesium.DB, error) {
 		cesium.WithFS(r.unreadFS), heldIdentity(r.unreadFS),
 		cesium.WithPointerLog(),
 		cesium.WithClock(r.clock),
+		r.watch,
 		cesium.WithLogFileSize(minLogFileSize),
 		cesium.WithPartSize(telem.Byte),
 		cesium.WithErrorHandler(func(err error) {

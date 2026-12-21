@@ -32,19 +32,20 @@ type column struct {
 	variable [][]byte
 }
 
-// errConversion marks the error of a sample that does not convert to the data type of
-// its Sift channel. Each attempt fails on it again, so it ends Upload or Stream.
+// errConversion marks the error of a sample that does not convert exactly to the data
+// type of its Sift channel. Each attempt fails on it again, so it ends Upload or
+// Stream.
 var errConversion = errors.New("failed to convert a sample for Sift")
 
 // newColumn returns the column of the series of ch, each converted to the data type of
-// ch.
+// ch by telem.ConvertExact.
 func newColumn(ch channel.Channel, series []telem.Series) (*column, error) {
 	var converted []telem.Series
 	for i, s := range series {
 		if s.DataType == ch.DataType {
 			continue
 		}
-		c, err := telem.Convert(s, ch.DataType)
+		c, err := telem.ConvertExact(s, ch.DataType)
 		if err != nil {
 			return nil, errors.Mark(
 				errors.Wrapf(err, "channel %s", ch.Name),

@@ -350,8 +350,11 @@ ControlStateConfig struct {
 }
 
 ReadoutConfig struct {
-    hidden      bool = false {
-        @doc value "hides the readout."
+    hidden      bool?                  {
+        @doc value """
+            hides the readout. Absent follows the symbol: the readout of a valve state
+            or a rate shows, and every other readout hides.
+        """
     }
     orientation spatial.OuterLocation? {
         @doc value """
