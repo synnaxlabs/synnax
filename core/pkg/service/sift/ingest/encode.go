@@ -10,6 +10,7 @@
 package ingest
 
 import (
+	"cmp"
 	"slices"
 	"time"
 	"uuid"
@@ -18,7 +19,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -74,6 +77,41 @@ func newKeyed(fr framer.Frame) keyed {
 	return k
 }
 
+// from returns the series of k that can hold a sample at or after ts. data holds the
+// keys of k that are channels with no index. The others are their clocks.
+func (k keyed) from(ts telem.TimeStamp, data set.Set[channel.Key]) keyed {
+	rest := make(keyed)
+	for key, all := range k {
+		for _, s := range all {
+			if data.Contains(key) && s.TimeRange.End <= ts {
+				continue
+			}
+			if !data.Contains(key) &&
+				(s.Len() == 0 || s.ValueAt[telem.TimeStamp](-1) < ts) {
+				continue
+			}
+			rest[key] = append(rest[key], s)
+		}
+	}
+	return rest
+}
+
+// covering returns the series of stamps in k that times every sample of s, a series of
+// a channel with no index, and false when k holds none.
+func (k keyed) covering(s telem.Series) (telem.Series, bool) {
+	if s.Clock == 0 {
+		return telem.Series{}, false
+	}
+	bounds := s.AlignmentBounds()
+	for _, stamps := range k[channel.Key(s.Clock)] {
+		held := stamps.AlignmentBounds()
+		if held.Lower <= bounds.Lower && held.Upper >= bounds.Upper {
+			return stamps, true
+		}
+	}
+	return telem.Series{}, false
+}
+
 // batchSize is the most requests that one batch holds.
 const batchSize = 256
 
@@ -84,9 +122,12 @@ type batch struct {
 	// samples is the number of values in requests.
 	samples uint64
 	// index is the index whose position moves to next once requests are sent. It is 0
-	// when no position moves.
+	// when no index position moves.
 	index channel.Key
 	next  telem.TimeStamp
+	// timed is set when the batch holds the channels with no index, so the position of
+	// each of channels moves past its last value in requests.
+	timed bool
 	// last holds, for each of channels, the time after its last value in requests, or 0
 	// when it has none.
 	channels []channel.Channel
@@ -106,6 +147,39 @@ func (b batch) advance(values map[channel.Key]telem.TimeStamp) {
 			values[key] = ts
 		}
 	}
+}
+
+// move moves the positions in sent that b moves.
+func (b batch) move(sent Positions) {
+	if b.index != 0 {
+		sent[b.index] = b.next
+	}
+	if b.timed {
+		b.advance(sent)
+	}
+}
+
+// errOffClock marks the error of a series that its channel's index does not time, or
+// of a stored series of a channel with no index that no clock times. Each attempt
+// fails on it again, so it ends Upload or Stream.
+var errOffClock = errors.Wrap(validate.ErrValidation, "samples are off their clock")
+
+// offClock returns the errOffClock error for a series of ch, whose index is index or
+// the zero channel.
+func offClock(ch, index channel.Channel) error {
+	if index.Key() == 0 {
+		return errors.Wrapf(
+			errOffClock,
+			"channel %s has stored samples with no timestamps",
+			ch.Name,
+		)
+	}
+	return errors.Wrapf(
+		errOffClock,
+		"channel %s has samples that its index channel %s does not time",
+		ch.Name,
+		index.Name,
+	)
 }
 
 // encode calls emit with the requests for the timestamps of f in fr at or after from
@@ -141,6 +215,11 @@ func encode(
 	}
 	begin()
 	for i, ch := range f.channels {
+		for _, s := range fr[ch.Key()] {
+			if s.Clock != 0 && channel.Key(s.Clock) != f.index.Key() {
+				return offClock(ch, f.index)
+			}
+		}
 		c, err := newColumn(ch, fr[ch.Key()])
 		if err != nil {
 			return err
@@ -156,7 +235,7 @@ func encode(
 			a := idx.Alignment.AddSamples(uint32(j))
 			req := &ingestv1.IngestWithConfigDataStreamRequest{
 				IngestionConfigId: configID,
-				Flow:              f.index.Name,
+				Flow:              f.name,
 				Timestamp:         timestamppb.New(time.Unix(0, int64(ts))),
 				ChannelValues: make(
 					[]*ingestv1.IngestWithConfigDataChannelValue,
@@ -197,6 +276,130 @@ func encode(
 		return nil
 	}
 	return flush()
+}
+
+// stamped is one request of the flow of the channels with no index: one stamp of one
+// clock.
+type stamped struct {
+	req *ingestv1.IngestWithConfigDataStreamRequest
+	ts  telem.TimeStamp
+	// values is the number of values in req.
+	values uint64
+	// has holds, for each channel of the flow, whether req holds a value of it.
+	has []bool
+}
+
+// encodeTimed calls emit with the requests for the stamps before through of each clock
+// of the channels of f, the flow of the channels with no index, in time order and in
+// batches of at most batchSize. A request is one stamp of one clock, and holds the
+// value of each channel on that clock at the stamp that is at or after the channel's
+// time in from. keys holds every key the engine reads, which no clock may share. It
+// returns an error that wraps errOffClock for a series with no clock.
+func encodeTimed(
+	configID string,
+	f flow,
+	fr keyed,
+	from map[channel.Key]telem.TimeStamp,
+	through telem.TimeStamp,
+	keys set.Set[channel.Key],
+	emit func(batch) error,
+) error {
+	byClock := make(map[uint32][][]telem.Series)
+	for i, ch := range f.channels {
+		for _, s := range fr[ch.Key()] {
+			if s.Clock == 0 {
+				return offClock(ch, f.index)
+			}
+			if keys.Contains(channel.Key(s.Clock)) {
+				return errors.Wrapf(
+					errOffClock,
+					"channel %s has samples on a clock that shares the key of a channel",
+					ch.Name,
+				)
+			}
+			if byClock[s.Clock] == nil {
+				byClock[s.Clock] = make([][]telem.Series, len(f.channels))
+			}
+			byClock[s.Clock][i] = append(byClock[s.Clock][i], s)
+		}
+	}
+	var requests []stamped
+	for clock, series := range byClock {
+		columns := make([]*column, len(f.channels))
+		for i, ch := range f.channels {
+			c, err := newColumn(ch, series[i])
+			if err != nil {
+				return err
+			}
+			columns[i] = c
+		}
+		stamps := slices.Clone(fr[channel.Key(clock)])
+		slices.SortFunc(stamps, func(a, b telem.Series) int {
+			return cmp.Compare(a.Alignment, b.Alignment)
+		})
+		// A frame can hold a stamp twice, in a series carried from an earlier step and
+		// in a later one.
+		var next telem.Alignment
+		for _, idx := range stamps {
+			for j := range int(idx.Len()) {
+				a := idx.Alignment.AddSamples(uint32(j))
+				ts := idx.ValueAt[telem.TimeStamp](j)
+				if a < next || ts >= through {
+					continue
+				}
+				next = a + 1
+				r := stamped{ts: ts, has: make([]bool, len(columns))}
+				values := make(
+					[]*ingestv1.IngestWithConfigDataChannelValue,
+					len(columns),
+				)
+				for i, c := range columns {
+					values[i] = empty
+					if ts < from[f.channels[i].Key()] {
+						continue
+					}
+					if v := c.value(a); v != empty {
+						values[i], r.has[i] = v, true
+						r.values++
+					}
+				}
+				if r.values == 0 {
+					continue
+				}
+				r.req = &ingestv1.IngestWithConfigDataStreamRequest{
+					IngestionConfigId: configID,
+					Flow:              f.name,
+					Timestamp:         timestamppb.New(time.Unix(0, int64(ts))),
+					ChannelValues:     values,
+				}
+				requests = append(requests, r)
+			}
+		}
+	}
+	slices.SortStableFunc(requests, func(a, b stamped) int {
+		return cmp.Compare(a.ts, b.ts)
+	})
+	for chunk := range slices.Chunk(requests, batchSize) {
+		b := batch{
+			timed:    true,
+			channels: f.channels,
+			last:     make([]telem.TimeStamp, len(f.channels)),
+			requests: make([]*ingestv1.IngestWithConfigDataStreamRequest, len(chunk)),
+		}
+		for i, r := range chunk {
+			b.requests[i] = r.req
+			b.samples += r.values
+			for j, has := range r.has {
+				if has {
+					b.last[j] = max(b.last[j], r.ts+1)
+				}
+			}
+		}
+		if err := emit(b); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 var empty = &ingestv1.IngestWithConfigDataChannelValue{

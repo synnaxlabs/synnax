@@ -42,7 +42,7 @@ func (g Group) ReadFrom() channel.Keys {
 	calcKeys := make(set.Set[channel.Key])
 	for _, c := range g {
 		keys.Add(c.ReadFrom()...)
-		calcKeys.Add(c.Channel().Key(), c.Channel().Index())
+		calcKeys.Add(c.Channel().Key())
 	}
 	return keys.Difference(calcKeys).Slice()
 }
@@ -55,11 +55,12 @@ func (g Group) WriteTo() channel.Keys {
 	return keys.Slice()
 }
 
-// Next runs every calculator in the group on input. It reports an error status for each
-// calculator whose step fails, and a warning status for each calculator whose step
-// finds a set of stale inputs other than the one it last reported. After a failed step
-// or a stale input, it reports a success status on each clean step with output until
-// report saves the success.
+// Next runs every calculator in the group on input, and returns the series that the
+// calculators wrote: their outputs and the time of each output under its clock. It
+// reports an error status for each calculator whose step fails, and a warning status
+// for each calculator whose step finds a set of stale inputs other than the one it
+// last reported. After a failed step or a stale input, it reports a success status on
+// each clean step with output until report saves the success.
 func (g Group) Next(
 	ctx context.Context,
 	input framer.Frame,
@@ -105,7 +106,18 @@ func (g Group) Next(
 			c.failed, c.stale = false, nil
 		}
 	}
-	return output, changed
+	return written(output, len(input.RawKeys())), changed
+}
+
+// written returns the series of fr from raw position from on.
+func written(fr framer.Frame, from int) framer.Frame {
+	out := framer.Frame{}
+	for i := from; i < len(fr.RawKeys()); i++ {
+		if !fr.ShouldExcludeRaw(i) {
+			out = out.Append(fr.RawKeyAt(i), fr.RawSeriesAt(i))
+		}
+	}
+	return out
 }
 
 func sameInputs(a, b []join.Stale) bool {

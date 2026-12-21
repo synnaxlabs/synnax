@@ -17,6 +17,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/synnaxlabs/alamos"
@@ -513,9 +514,14 @@ func (s *Service) untimed(
 }
 
 // replyClocks returns each distinct index of the stored channels in channels that
-// channels or writable holds. A virtual channel has no clock, even when the Core gives
-// it a free index.
-func replyClocks(channels []channel.Channel, writable channel.Keys) channel.Keys {
+// channels or writable holds, then each distinct clock of picked, which maps each
+// stored channel with no index to the clock that storage picked for it. A virtual
+// channel has no clock.
+func replyClocks(
+	channels []channel.Channel,
+	writable channel.Keys,
+	picked framer.PickedClocks,
+) channel.Keys {
 	var (
 		keys    = set.New(channel.KeysFromChannels(channels)...)
 		allowed = set.New(writable...)
@@ -530,6 +536,12 @@ func replyClocks(channels []channel.Channel, writable channel.Keys) channel.Keys
 		}
 		seen.Add(index)
 		clocks = append(clocks, index)
+	}
+	for _, ch := range channels {
+		if clock, ok := picked[ch.Key()]; ok && !seen.Contains(clock) {
+			seen.Add(clock)
+			clocks = append(clocks, clock)
+		}
 	}
 	return clocks
 }
@@ -1041,10 +1053,11 @@ type WriterResponse struct {
 	Command    WriterCommand   `json:"command"`
 	Authorized bool            `json:"authorized"`
 	// Clocks holds, in the reply to the open command only, each distinct index of the
-	// writer's stored channels that the writer may write, in no set order. A client
-	// takes a channel's clock from its index, not from Clocks. For a writer with
-	// TimeGroups, Clocks holds the clock of each group instead, in the order of the
-	// groups. Groups that share an index share a clock.
+	// writer's stored channels that the writer may write, in no set order, then the
+	// clock that storage picked for the stored channels with no index, which a write
+	// holds their time under. A client takes a channel's clock from its index, not from
+	// Clocks. For a writer with TimeGroups, Clocks holds the clock of each group
+	// instead, in the order of the groups. Groups that share an index share a clock.
 	Clocks channel.Keys `json:"clocks"`
 }
 
@@ -1257,7 +1270,7 @@ func (s *Service) openWriter(
 		ArrivalTimed:             new(req.Config.ArrivalTimed),
 		DataTypes:                req.Config.DataTypes,
 	}
-	w, err := s.internal.NewStreamWriter(ctx, cfg)
+	w, picked, err := s.internal.NewTimedStreamWriter(ctx, cfg)
 	if err != nil {
 		// The errors of the time that an open declares name channels as frame errors
 		// do. The errors of other opens keep their keys.
@@ -1266,12 +1279,13 @@ func (s *Service) openWriter(
 		}
 		return nil, err
 	}
-	replied := replyClocks(channels, clocks)
+	replied := replyClocks(channels, clocks, picked)
 	if len(cfg.TimeGroups) > 0 {
 		indexes := make(map[channel.Key]channel.Key, len(channels))
 		for _, ch := range channels {
 			indexes[ch.Key()] = ch.Index()
 		}
+		maps.Copy(indexes, picked)
 		replied = cfg.GroupClocks(func(k channel.Key) channel.Key { return indexes[k] })
 	}
 

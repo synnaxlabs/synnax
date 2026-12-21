@@ -1,0 +1,598 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package service_test
+
+import (
+	"encoding/json"
+	"slices"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/graph"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
+	"github.com/synnaxlabs/synnax/pkg/distribution/node"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/drift"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
+	"github.com/synnaxlabs/synnax/pkg/service/log"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/sift"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+// Each spec writes the v0.62 shape on a Core of this version, marks the migration as
+// not applied, and starts a Core again on the same store, as the first start after an
+// upgrade does.
+var _ = Describe("Calculation clock upgrade", func() {
+	type core struct {
+		node  testutil.Node
+		layer *service.Layer
+	}
+	var (
+		store storagetestutil.Layer
+		old   core
+		proj  project.Project
+	)
+	start := func(ctx SpecContext) core {
+		GinkgoHelper()
+		n := testutil.OpenNode(
+			GinkgoT().Context(),
+			distribution.LayerConfig{Storage: store.Layer},
+		)
+		return core{node: n, layer: MustSucceed(svclayer.Open(ctx, n))}
+	}
+	stop := func(ctx SpecContext, c core) {
+		GinkgoHelper()
+		Expect(c.layer.Close(ctx)).To(Succeed())
+		Expect(c.node.Close()).To(Succeed())
+	}
+	// upgrade stops the old Core, marks the migration as not applied, and starts the
+	// Core again.
+	upgrade := func(ctx SpecContext) core {
+		GinkgoHelper()
+		stop(ctx, old)
+		record := []byte("gorp.migration.Composition")
+		b, closer := MustSucceed2(store.KV.Get(record))
+		var applied []string
+		Expect(json.Unmarshal(b, &applied)).To(Succeed())
+		Expect(closer.Close()).To(Succeed())
+		Expect(applied).To(ContainElement("v63_retire_calculation_indexes"))
+		applied = slices.DeleteFunc(applied, func(k string) bool {
+			return k == "v63_retire_calculation_indexes"
+		})
+		Expect(store.KV.Set(ctx, record, MustSucceed(json.Marshal(applied)))).
+			To(Succeed())
+		c := start(ctx)
+		DeferCleanup(func(ctx SpecContext) { stop(ctx, c) })
+		return c
+	}
+	write := func(ctx SpecContext, f func(gorp.Tx) error) {
+		GinkgoHelper()
+		Expect(old.node.DB.WithTx(ctx, f)).To(Succeed())
+	}
+	BeforeEach(func(ctx SpecContext) {
+		// The store and each Core run until the spec's cleanup closes them.
+		store = DeferClose(storagetestutil.OpenLayer(GinkgoT().Context()))
+		old = start(ctx)
+		proj = project.Project{Name: "Upgraded"}
+		write(ctx, func(tx gorp.Tx) error {
+			return old.layer.Project.NewWriter(tx).Create(ctx, &proj)
+		})
+	})
+
+	// stored creates a stored channel and its index.
+	stored := func(ctx SpecContext, name string) channel.Channel {
+		GinkgoHelper()
+		idx := channel.Channel{
+			Name:     name + "_time",
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}
+		data := channel.Channel{Name: name, DataType: telem.Float32T}
+		write(ctx, func(tx gorp.Tx) error {
+			w := old.layer.Channel.NewWriter(tx)
+			if err := w.Create(ctx, &idx); err != nil {
+				return err
+			}
+			data.LocalIndex = idx.LocalKey
+			return w.Create(ctx, &data)
+		})
+		return data
+	}
+	// virtual creates a free virtual channel and its index.
+	virtual := func(ctx SpecContext, name string) channel.Channel {
+		GinkgoHelper()
+		idx := channel.Channel{
+			Name:        name + "_time",
+			DataType:    telem.TimestampT,
+			IsIndex:     true,
+			Virtual:     true,
+			Leaseholder: node.KeyFree,
+		}
+		ch := channel.Channel{
+			Name:        name,
+			DataType:    telem.Float32T,
+			Virtual:     true,
+			Leaseholder: node.KeyFree,
+		}
+		write(ctx, func(tx gorp.Tx) error {
+			w := old.layer.Channel.NewWriter(tx)
+			if err := w.Create(ctx, &idx); err != nil {
+				return err
+			}
+			ch.LocalIndex = idx.LocalKey
+			return w.Create(ctx, &ch)
+		})
+		return ch
+	}
+	// calculated creates a calculation of expression that writes a new output named
+	// name, with the primary input primary, and gives the output an index as a v0.62
+	// Core did: a free virtual channel named <name>_time. It returns the output and
+	// its index.
+	calculated := func(
+		ctx SpecContext,
+		name, expression string,
+		primary *channel.Key,
+	) (channel.Channel, channel.Channel) {
+		GinkgoHelper()
+		var out channel.Channel
+		idx := channel.Channel{
+			Name:        name + "_time",
+			DataType:    telem.Float32T,
+			Virtual:     true,
+			Leaseholder: node.KeyFree,
+		}
+		write(ctx, func(tx gorp.Tx) error {
+			c := calculation.Calculation{Expression: expression, Primary: primary}
+			outs, err := old.layer.Calculation.NewWriter(tx).CreateOutput(
+				ctx,
+				&c,
+				channel.Channel{Name: name},
+			)
+			if err != nil {
+				return err
+			}
+			out = outs[0]
+			if err = old.layer.Channel.NewWriter(tx).Create(ctx, &idx); err != nil {
+				return err
+			}
+			idx.DataType = telem.TimestampT
+			idx.IsIndex = true
+			idx.LocalIndex = idx.LocalKey
+			out.LocalIndex = idx.LocalKey
+			return gorp.WrapWriter[channel.Key, *channel.Channel](tx).
+				Set(ctx, &idx, &out)
+		})
+		Expect(out.Index()).To(Equal(idx.Key()))
+		return out, idx
+	}
+	createPlot := func(ctx SpecContext, y1 ...channel.Key) lineplot.LinePlot {
+		GinkgoHelper()
+		plot := defaults.Fill(lineplot.LinePlot{Name: "plot", Project: &proj.Key})
+		plot.Channels.Y1 = y1
+		write(ctx, func(tx gorp.Tx) error {
+			return old.layer.LinePlot.NewWriter(tx).Create(ctx, &plot)
+		})
+		return plot
+	}
+	retrievePlot := func(c core, ctx SpecContext, k lineplot.Key) lineplot.LinePlot {
+		GinkgoHelper()
+		var p lineplot.LinePlot
+		Expect(c.layer.LinePlot.NewRetrieve().
+			Where(lineplot.MatchKeys(k)).
+			Entry(&p).
+			Exec(ctx, c.node.DB)).To(Succeed())
+		return p
+	}
+	exists := func(c core, ctx SpecContext, k channel.Key) bool {
+		GinkgoHelper()
+		return MustSucceed(c.layer.Channel.NewRetrieve().
+			Where(channel.MatchKeys(k)).
+			Exists(ctx, c.node.DB))
+	}
+	retrieveChannel := func(c core, ctx SpecContext, k channel.Key) channel.Channel {
+		GinkgoHelper()
+		var ch channel.Channel
+		Expect(c.layer.Channel.NewRetrieve().
+			Where(channel.MatchKeys(k)).
+			Entry(&ch).
+			Exec(ctx, c.node.DB)).To(Succeed())
+		return ch
+	}
+	// holder returns the text by which the warning names the record with key in table,
+	// which holds the channel named name through ref.
+	holder := func(table resource.Type, key gorp.Target, ref, name string) string {
+		return string(table) + " " + key.Key + " (" + ref + ", `" + name + "`)"
+	}
+	warnings := func(c core, ctx SpecContext) []status.Status[any] {
+		GinkgoHelper()
+		var statuses []status.Status[any]
+		Expect(c.layer.Status.NewRetrieve[any]().
+			Entries(&statuses).
+			Exec(ctx, c.node.DB)).To(Succeed())
+		return lo.Filter(statuses, func(s status.Status[any], _ int) bool {
+			return s.Name == "Calculated channels"
+		})
+	}
+
+	It("Should move the holders of a time channel onto the index of the primary "+
+		"input and list each holder that keeps the deleted channel", func(
+		ctx SpecContext,
+	) {
+		temperature := stored(ctx, "temperature")
+		primary := temperature.Key()
+		tempF, tempFTime := calculated(
+			ctx,
+			"temp_f",
+			"return temperature * 1.8 + 32",
+			&primary,
+		)
+		plot := createPlot(ctx, tempF.Key(), tempFTime.Key())
+		lg := defaults.Fill(log.Log{
+			Name:     "log",
+			Project:  &proj.Key,
+			Channels: []log.ChannelEntry{{Channel: tempFTime.Key(), Alias: "time"}},
+		})
+		// An Arc keeps a channel that a node can write in each node that holds it, so
+		// one Arc reads the time channel and another writes it.
+		graphArc := func(node string, input msgpack.EncodedJSON) arc.Arc {
+			return arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+				Name: node,
+				Source: arc.Source{Variant: arc.GraphSource{Graph: graph.Graph{
+					Nodes:  graph.Nodes{{Key: node}},
+					Inputs: map[string]msgpack.EncodedJSON{node: input},
+				}}},
+			}}}
+		}
+		readArc := graphArc(
+			"source",
+			msgpack.EncodedJSON{"type": "on", "channel": float64(tempFTime.Key())},
+		)
+		writeArc := graphArc(
+			"sink",
+			msgpack.EncodedJSON{"type": "write", "channel": float64(tempFTime.Key())},
+		)
+		var tsk task.Task
+		var value schematic.ReadoutNodeConfig
+		value.SetDefaults()
+		value.Channel = tempFTime.Key()
+		var button schematic.ButtonNodeConfig
+		button.SetDefaults()
+		button.CommandChannel = tempFTime.Key()
+		sch := schematic.Schematic{
+			Key:     uuid.New(),
+			Name:    "pid",
+			Project: &proj.Key,
+			Nodes: []schematic.Node{
+				{Key: "value", Config: schematic.NodeConfig{Variant: value}},
+				{Key: "button", Config: schematic.NodeConfig{Variant: button}},
+			},
+		}
+		write(ctx, func(tx gorp.Tx) error {
+			if err := old.layer.Log.NewWriter(tx).Create(ctx, &lg); err != nil {
+				return err
+			}
+			for _, a := range []*arc.Arc{&readArc, &writeArc} {
+				if err := old.layer.Arc.NewWriter(tx).Create(ctx, a); err != nil {
+					return err
+				}
+			}
+			tsk = task.Task{
+				Name:   "deployed",
+				Type:   "arc",
+				Config: msgpack.EncodedJSON{"arc_key": writeArc.Base().Key.String()},
+			}
+			if err := old.layer.Task.NewWriter(tx).Create(ctx, &tsk); err != nil {
+				return err
+			}
+			if err := gorp.WrapWriter[drift.Key, *drift.Record](tx).Set(
+				ctx,
+				&drift.Record{
+					Task:   tsk.Key,
+					Reads:  []channel.Key{tempFTime.Key()},
+					Writes: []channel.Key{tempFTime.Key()},
+				},
+			); err != nil {
+				return err
+			}
+			return gorp.WrapWriter[schematic.Key, *schematic.Schematic](tx).
+				Set(ctx, &sch)
+		})
+
+		l := upgrade(ctx)
+
+		clock := temperature.Index()
+		Expect(exists(l, ctx, tempFTime.Key())).To(BeFalse())
+		Expect(retrieveChannel(l, ctx, tempF.Key()).LocalIndex).To(BeZero())
+		Expect(retrievePlot(l, ctx, plot.Key).Channels.Y1).
+			To(Equal([]channel.Key{tempF.Key(), clock}))
+		var gotLog log.Log
+		Expect(l.layer.Log.NewRetrieve().
+			Where(log.MatchKeys(lg.Key)).
+			Entry(&gotLog).
+			Exec(ctx, l.node.DB)).To(Succeed())
+		Expect(gotLog.Channels).To(HaveExactElements(
+			HaveField("Channel", clock),
+		))
+		input := func(a arc.Arc, node string) msgpack.EncodedJSON {
+			GinkgoHelper()
+			var got arc.Arc
+			Expect(l.layer.Arc.NewRetrieve().
+				Where(arc.MatchKeys(a.Base().Key)).
+				Entry(&got).
+				Exec(ctx, l.node.DB)).To(Succeed())
+			src, ok := got.Base().Source.Variant.(arc.GraphSource)
+			Expect(ok).To(BeTrue())
+			return src.Graph.Inputs[node]
+		}
+		Expect(input(readArc, "source")).
+			To(HaveKeyWithValue("channel", BeNumerically("==", clock)))
+		Expect(input(writeArc, "sink")).
+			To(HaveKeyWithValue("channel", BeNumerically("==", tempFTime.Key())))
+		var rec drift.Record
+		Expect(gorp.BindValue(gorp.NewRetrieve[drift.Key, *drift.Record]().
+			Where(gorp.MatchKeys[drift.Key, *drift.Record](tsk.Key)), &rec).
+			Exec(ctx, l.node.DB)).To(Succeed())
+		Expect(rec.Reads).To(Equal([]channel.Key{tempFTime.Key()}))
+		Expect(rec.Writes).To(Equal([]channel.Key{tempFTime.Key()}))
+		var gotSch schematic.Schematic
+		Expect(l.layer.Schematic.NewRetrieve().
+			Where(schematic.MatchKeys(sch.Key)).
+			Entry(&gotSch).
+			Exec(ctx, l.node.DB)).To(Succeed())
+		Expect(gotSch.Nodes).To(HaveExactElements(
+			HaveField(
+				"Config.Variant",
+				HaveField("Channel", clock),
+			),
+			HaveField(
+				"Config.Variant",
+				HaveField("CommandChannel", tempFTime.Key()),
+			),
+		))
+
+		ws := warnings(l, ctx)
+		Expect(ws).To(HaveLen(1))
+		Expect(ws[0].Variant).To(Equal(status.VariantWarning))
+		Expect(ws[0].Message).
+			To(Equal("Deleted the time channels of calculated channels"))
+		kept := ws[0].Description
+		Expect(kept).To(ContainSubstring("These records keep the deleted channel: "))
+		arcKey := gorp.NewTarget(string(resource.TypeArc), writeArc.Base().Key)
+		Expect(kept).To(ContainSubstring(
+			holder(resource.TypeArc, arcKey, "write_inputs", "temp_f_time"),
+		))
+		driftKey := gorp.NewTarget(arc.DriftTable, tsk.Key)
+		for _, ref := range []string{"reads", "writes"} {
+			Expect(kept).To(ContainSubstring(
+				holder(arc.DriftTable, driftKey, ref, "temp_f_time"),
+			))
+		}
+		// No retarget changes text, so each moved Arc read is listed for a check.
+		Expect(kept).To(ContainSubstring(holder(
+			resource.TypeArc,
+			gorp.NewTarget(string(resource.TypeArc), readArc.Base().Key),
+			"reads",
+			"temp_f_time",
+		)))
+		schKey := gorp.NewTarget(string(resource.TypeSchematic), sch.Key)
+		Expect(kept).To(ContainSubstring(
+			string(resource.TypeSchematic) + " " + schKey.Key + " (",
+		))
+		Expect(kept).ToNot(ContainSubstring(
+			gorp.NewTarget(string(resource.TypeLineplot), plot.Key).Key,
+		))
+		Expect(kept).ToNot(ContainSubstring(
+			gorp.NewTarget(string(resource.TypeLog), lg.Key).Key,
+		))
+	})
+
+	It("Should keep a time channel that a record refuses to lose and retire the "+
+		"others", func(ctx SpecContext) {
+		temperature := stored(ctx, "temperature")
+		primary := temperature.Key()
+		tempF, tempFTime := calculated(
+			ctx,
+			"temp_f",
+			"return temperature * 1.8 + 32",
+			&primary,
+		)
+		doubled, doubledTime := calculated(
+			ctx,
+			"doubled",
+			"return temperature * 2",
+			&primary,
+		)
+		plot := createPlot(ctx, doubledTime.Key())
+		// A Sift stream refuses the delete of each channel it streams.
+		stream := task.Task{
+			Name: "stream",
+			Type: sift.StreamTaskType,
+			Config: msgpack.EncodedJSON{
+				"asset":    "rig",
+				"channels": []any{float64(tempFTime.Key())},
+			},
+		}
+		write(ctx, func(tx gorp.Tx) error {
+			return old.layer.Task.NewWriter(tx).Create(ctx, &stream)
+		})
+
+		l := upgrade(ctx)
+
+		Expect(retrieveChannel(l, ctx, tempFTime.Key()).IsIndex).To(BeTrue())
+		Expect(retrieveChannel(l, ctx, tempF.Key()).Index()).
+			To(Equal(tempFTime.Key()))
+		Expect(exists(l, ctx, doubledTime.Key())).To(BeFalse())
+		Expect(retrieveChannel(l, ctx, doubled.Key()).LocalIndex).To(BeZero())
+		Expect(retrievePlot(l, ctx, plot.Key).Channels.Y1).
+			To(Equal([]channel.Key{temperature.Index()}))
+		ws := warnings(l, ctx)
+		Expect(ws).To(HaveLen(1))
+		Expect(ws[0].Description).To(ContainSubstring(
+			"The upgrade kept `temp_f_time` because these records refuse its delete: ",
+		))
+		table := sift.StreamConfig{}.CustomTypeName()
+		Expect(ws[0].Description).To(ContainSubstring(holder(
+			resource.Type(table),
+			gorp.NewTarget(table, stream.Key),
+			"channels",
+			"temp_f_time",
+		)))
+	})
+
+	It("Should keep a time channel that also times a channel that no calculation "+
+		"writes", func(ctx SpecContext) {
+		temperature := stored(ctx, "temperature")
+		primary := temperature.Key()
+		tempF, tempFTime := calculated(
+			ctx,
+			"temp_f",
+			"return temperature * 1.8 + 32",
+			&primary,
+		)
+		shared := channel.Channel{
+			Name:        "shared",
+			DataType:    telem.Float32T,
+			Virtual:     true,
+			Leaseholder: node.KeyFree,
+			LocalIndex:  tempFTime.LocalKey,
+		}
+		write(ctx, func(tx gorp.Tx) error {
+			return old.layer.Channel.NewWriter(tx).Create(ctx, &shared)
+		})
+		plot := createPlot(ctx, tempFTime.Key())
+
+		l := upgrade(ctx)
+
+		Expect(exists(l, ctx, tempFTime.Key())).To(BeTrue())
+		for _, ch := range []channel.Channel{shared, tempF} {
+			Expect(retrieveChannel(l, ctx, ch.Key()).Index()).
+				To(Equal(tempFTime.Key()))
+		}
+		Expect(retrievePlot(l, ctx, plot.Key).Channels.Y1).
+			To(Equal([]channel.Key{tempFTime.Key()}))
+		ws := warnings(l, ctx)
+		Expect(ws).To(HaveLen(1))
+		Expect(ws[0].Description).To(ContainSubstring(
+			"The upgrade kept `temp_f_time` because these records refuse its delete: " +
+				holder(
+					resource.TypeChannel,
+					gorp.NewTarget(string(resource.TypeChannel), shared.Key()),
+					"index",
+					"temp_f_time",
+				) + ".",
+		))
+	})
+
+	It("Should take the clock of the stored channel at the end of a chain of "+
+		"calculations", func(ctx SpecContext) {
+		temperature := stored(ctx, "temperature")
+		first := temperature.Key()
+		tempF, _ := calculated(ctx, "temp_f", "return temperature * 1.8 + 32", &first)
+		second := tempF.Key()
+		doubled, doubledTime := calculated(ctx, "doubled", "return temp_f * 2", &second)
+		plot := createPlot(ctx, doubledTime.Key())
+
+		l := upgrade(ctx)
+
+		Expect(retrievePlot(l, ctx, plot.Key).Channels.Y1).
+			To(Equal([]channel.Key{temperature.Index()}))
+		Expect(exists(l, ctx, doubledTime.Key())).To(BeFalse())
+		Expect(retrieveChannel(l, ctx, doubled.Key()).LocalIndex).To(BeZero())
+		Expect(retrieveChannel(l, ctx, tempF.Key()).LocalIndex).To(BeZero())
+		Expect(warnings(l, ctx)).To(BeEmpty())
+	})
+
+	It("Should move no holder of the time channel of a calculation with no "+
+		"stored clock and list each holder", func(ctx SpecContext) {
+		source := virtual(ctx, "source")
+		primary := source.Key()
+		fromVirtual, fromVirtualTime := calculated(
+			ctx,
+			"from_virtual",
+			"return source * 2",
+			&primary,
+		)
+		constant, constantTime := calculated(ctx, "constant", "return 2.0", nil)
+		Expect(calculationOf(
+			ctx,
+			old.node,
+			old.layer.Calculation,
+			constant.Key(),
+		).Primary).To(BeNil())
+		plot := createPlot(ctx, fromVirtualTime.Key(), constantTime.Key())
+
+		l := upgrade(ctx)
+
+		Expect(exists(l, ctx, fromVirtualTime.Key())).To(BeFalse())
+		Expect(exists(l, ctx, constantTime.Key())).To(BeFalse())
+		Expect(retrieveChannel(l, ctx, fromVirtual.Key()).LocalIndex).To(BeZero())
+		Expect(retrieveChannel(l, ctx, constant.Key()).LocalIndex).To(BeZero())
+		Expect(retrievePlot(l, ctx, plot.Key).Channels.Y1).
+			To(Equal([]channel.Key{fromVirtualTime.Key(), constantTime.Key()}))
+		ws := warnings(l, ctx)
+		Expect(ws).To(HaveLen(1))
+		plotKey := gorp.NewTarget(string(resource.TypeLineplot), plot.Key)
+		for _, name := range []string{"from_virtual_time", "constant_time"} {
+			Expect(ws[0].Description).To(ContainSubstring(
+				holder(resource.TypeLineplot, plotKey, "channels", name),
+			))
+		}
+	})
+
+	It("Should change nothing on a store with no time channels", func(
+		ctx SpecContext,
+	) {
+		temperature := stored(ctx, "temperature")
+		primary := temperature.Key()
+		var out channel.Channel
+		write(ctx, func(tx gorp.Tx) error {
+			c := calculation.Calculation{
+				Expression: "return temperature * 1.8 + 32",
+				Primary:    &primary,
+			}
+			outs, err := old.layer.Calculation.NewWriter(tx).CreateOutput(
+				ctx,
+				&c,
+				channel.Channel{Name: "temp_f"},
+			)
+			if err != nil {
+				return err
+			}
+			out = outs[0]
+			return nil
+		})
+		plot := createPlot(ctx, out.Key())
+		before := retrieveChannel(old, ctx, out.Key())
+
+		l := upgrade(ctx)
+
+		Expect(retrieveChannel(l, ctx, out.Key())).To(Equal(before))
+		Expect(retrievePlot(l, ctx, plot.Key).Channels.Y1).
+			To(Equal([]channel.Key{out.Key()}))
+		Expect(warnings(l, ctx)).To(BeEmpty())
+	})
+})

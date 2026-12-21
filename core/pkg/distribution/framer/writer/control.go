@@ -55,8 +55,9 @@ type controlled struct {
 	clock *clockEntry
 }
 
-// clockEntry returns the entry of the clock ch, creating it with the controller of ch.
-// It holds the controller as a gate does, until releaseClocks.
+// clockEntry returns the entry of the clock ch, or of the group with no index whose
+// first channel is ch, creating it with the controller of ch. It holds the controller
+// as a gate does, until releaseClocks.
 func (cs *controls) clockEntry(ch channel.Channel) (*clockEntry, error) {
 	ctl, err := cs.acquire(ch)
 	if err != nil {
@@ -67,6 +68,7 @@ func (cs *controls) clockEntry(ch channel.Channel) (*clockEntry, error) {
 	if ctl.clock == nil {
 		ctl.clock = &clockEntry{
 			clock:   cesium.ChannelKey(ch.Key()),
+			data:    !ch.IsIndex,
 			ctl:     ctl,
 			members: make(map[string]*clockMember),
 			own:     make(map[*clockMember]*cesium.Writer),
@@ -82,7 +84,7 @@ func (cs *controls) clockEntry(ch channel.Channel) (*clockEntry, error) {
 func (cs *controls) releaseClocks(ws []*clockWriter) {
 	for _, c := range ws {
 		if c.entry != nil {
-			cs.release(channel.Key(c.clock))
+			cs.release(channel.Key(c.entry.clock))
 		}
 	}
 }
@@ -248,7 +250,7 @@ func (cs *controls) openGates(
 	g.shareSets(cfg.TimeGroups, byKey)
 	for i, key := range cfg.Keys {
 		ch := byKey[key]
-		if ch.Virtual || ch.IsIndex || ch.Index() == 0 {
+		if ch.Virtual || ch.IsIndex {
 			continue
 		}
 		if transfers, err = g.open(
@@ -259,7 +261,11 @@ func (cs *controls) openGates(
 		); err != nil {
 			return g, transfers, err
 		}
-		g.group(ch.Index()).dataAuth[key] = cfg.Authorities[i]
+		// A channel with no index channel keeps its gate by its own key, since storage
+		// can move it to another clock.
+		if ch.Index() != 0 {
+			g.group(ch.Index()).dataAuth[key] = cfg.Authorities[i]
+		}
 	}
 	return g, transfers, nil
 }

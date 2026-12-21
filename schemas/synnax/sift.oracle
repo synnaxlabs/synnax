@@ -77,16 +77,22 @@ StreamConfig struct extends task.StartConfig {
 
 Position struct {
     index channel.Key     {
-        @doc value "is the index channel the position belongs to."
+        @doc value """
+            is the channel the position belongs to: an index, or a data channel with no
+            index.
+        """
     }
     time  telem.TimeStamp {
         @doc value """
             is the time before which Sift confirmed every sample of the channels on the
-            index.
+            index, or of the channel with no index.
         """
     }
 
-    @doc value "is how far a transfer to Sift has reached on one index."
+    @doc value """
+        is how far a transfer to Sift has reached on one index, or on one channel with
+        no index.
+    """
 }
 
 ChannelPosition struct {
@@ -120,7 +126,10 @@ UploadDetails struct {
         @doc value "is the name of the Sift asset that receives the data."
     }
     positions  Position[]           {
-        @doc value "holds, for each index, how far Sift has confirmed the upload."
+        @doc value """
+            holds, for each index and each channel with no index, how far Sift has
+            confirmed the upload.
+        """
     }
     samples    uint64 = 0 {
         @doc value "is the number of values Sift has confirmed."
@@ -155,7 +164,10 @@ StreamDetails struct {
         """
     }
     positions    Position[]        {
-        @doc value "holds, for each index, how far Sift has confirmed the stream."
+        @doc value """
+            holds, for each index and each channel with no index, how far Sift has
+            confirmed the stream.
+        """
     }
     runs_through telem.TimeStamp   {
         @doc value "is the time before which every labeled range that ended has a run."

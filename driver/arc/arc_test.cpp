@@ -17,6 +17,7 @@
 #include <future>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -3551,6 +3552,180 @@ TEST(ArcTests, ForwardsStampFromBeforeStart) {
         nullptr
     );
     ASSERT_NIL(streamer.close());
+}
+
+/// @brief opens writers on the Core, and keeps the config of the last open.
+class RecordingWriterFactory final : public pipeline::WriterFactory {
+    pipeline::SynnaxWriterFactory internal;
+    std::mutex mu;
+    synnax::framer::WriterConfig last;
+
+public:
+    /// @brief counts the opens that the Core accepted.
+    std::atomic<size_t> opens{0};
+
+    explicit RecordingWriterFactory(std::shared_ptr<synnax::Synnax> client):
+        internal(std::move(client)) {}
+
+    std::pair<std::unique_ptr<pipeline::Writer>, x::errors::Error> open_writer(
+        const synnax::framer::WriterConfig &config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
+        {
+            std::lock_guard lock(this->mu);
+            this->last = config;
+        }
+        auto res = this->internal.open_writer(config, canceler);
+        if (!res.second) this->opens.fetch_add(1);
+        return res;
+    }
+
+    /// @returns the config of the last open.
+    [[nodiscard]] synnax::framer::WriterConfig config() {
+        std::lock_guard lock(this->mu);
+        return this->last;
+    }
+};
+
+/// @returns a frame that holds stamp for idx and value for ch, both on the clock of
+/// idx, as the Core streams them.
+x::telem::Frame clocked_input(
+    const synnax::channel::Channel &idx,
+    const synnax::channel::Channel &ch,
+    const x::telem::Timestamp stamp,
+    const float value
+) {
+    auto fr = stamped(idx, ch, stamp, value);
+    for (auto &s: *fr.series)
+        s.clock = idx.key;
+    return fr;
+}
+
+/// @returns the samples of type T of ch that the Core stored in bounds.
+template<typename T>
+std::vector<T> stored_samples(
+    const std::shared_ptr<synnax::Synnax> &client,
+    const synnax::channel::Channel &ch,
+    const x::telem::TimeRange &bounds
+) {
+    std::vector<T> samples;
+    auto iter = ASSERT_NIL_P(
+        client->telem.open_iterator({.channels = {ch.key}, .bounds = bounds})
+    );
+    auto ok = ASSERT_NIL_P(iter.seek_ge(bounds.start));
+    while (ok) {
+        ok = ASSERT_NIL_P(iter.next());
+        for (size_t i = 0; i < iter.value.size(); i++) {
+            // The iterator also reads the index of ch.
+            if (iter.value.channels->at(i) != ch.key) continue;
+            const auto &series = iter.value.series->at(i);
+            for (size_t j = 0; j < series.size(); j++)
+                samples.push_back(series.at<T>(static_cast<int>(j)));
+        }
+    }
+    EXPECT_NIL(iter.close());
+    return samples;
+}
+
+/// @brief it should open the writer of a program that writes an output on an index and
+/// a stored output with no index with only the group with no index declared, and store
+/// a cycle that writes only one of the two outputs, for each of them.
+TEST(ArcTimeGroups, StoresAnIndexedOutputAndAnOutputWithNoIndexWrittenApart) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto indexed = create_io_channels(
+        client,
+        "tg_indexed_in",
+        "tg_indexed_out",
+        x::telem::FLOAT32_T
+    );
+    const auto feed_idx = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("tg_apart_in_idx"),
+        x::telem::TIMESTAMP_T,
+        0,
+        true
+    ));
+    const auto feed = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("tg_apart_in"),
+        x::telem::FLOAT32_T,
+        feed_idx.key
+    ));
+    // Only a Core that stores channels with no index creates this channel.
+    auto apart = synnax::channel::Channel{
+        .name = make_unique_channel_name("tg_apart_out"),
+        .data_type = x::telem::FLOAT32_T,
+        .index = 0,
+    };
+    ASSERT_NIL(client->channels.create(apart));
+
+    synnax::arc::AutomationArc arc_prog{
+        {.name = make_unique_channel_name("time_groups_test")}
+    };
+    arc_prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = "func pass() {val f32} f32 { return val }\n" +
+                   indexed.input_ch.name + " -> pass() -> " + indexed.output_ch.name +
+                   "\n" + feed.name + " -> pass() -> " + apart.name + "\n"
+        }
+    };
+    ASSERT_NIL(create_automation(client, arc_prog));
+    auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("arc_time_groups_rack"))
+    );
+    synnax::task::Task task_meta{
+        .rack = rack.key,
+        .name = "arc_time_groups_test",
+        .type = "arc_runtime",
+    };
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
+
+    const auto now = x::telem::Timestamp::now();
+    const auto indexed_stamp = now - 2 * x::telem::MINUTE;
+    const auto apart_stamp = now - x::telem::MINUTE;
+    // Each input frame is one cycle, so each cycle writes one of the two outputs.
+    auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
+    input_frames->push_back(
+        clocked_input(indexed.input_idx, indexed.input_ch, indexed_stamp, 5.0f)
+    );
+    input_frames->push_back(clocked_input(feed_idx, feed, apart_stamp, 7.0f));
+    auto streamer = pipeline::testutil::simple_streamer_factory(
+        {indexed.input_idx.key, indexed.input_ch.key, feed_idx.key, feed.key},
+        input_frames
+    );
+    auto writers = std::make_shared<RecordingWriterFactory>(client);
+    auto ctx = create_context(client);
+    auto task = create_task(task_meta, ctx, task_cfg, writers, streamer);
+
+    task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_GE(writers->opens.load(), 1);
+    const auto config = writers->config();
+    EXPECT_EQ(
+        config.time_groups,
+        std::vector<std::vector<synnax::channel::Key>>{{apart.key}}
+    ) << "an output on an index is in no declared group";
+    EXPECT_TRUE(std::ranges::contains(config.channels, indexed.output_ch.key));
+    EXPECT_TRUE(std::ranges::contains(config.channels, indexed.output_idx.key));
+    EXPECT_TRUE(std::ranges::contains(config.channels, apart.key));
+
+    const x::telem::TimeRange bounds(now - x::telem::HOUR, now + x::telem::HOUR);
+    ASSERT_EVENTUALLY_EQ(
+        stored_samples<float>(client, indexed.output_ch, bounds).size(),
+        1
+    );
+    EXPECT_EQ(
+        stored_samples<float>(client, indexed.output_ch, bounds),
+        std::vector{5.0f}
+    );
+    EXPECT_EQ(
+        stored_samples<x::telem::Timestamp>(client, indexed.output_idx, bounds),
+        std::vector{indexed_stamp}
+    ) << "an output on an index keeps the time of its index";
+    ASSERT_EVENTUALLY_EQ(stored_samples<float>(client, apart, bounds).size(), 1);
+    EXPECT_EQ(stored_samples<float>(client, apart, bounds), std::vector{7.0f});
+    EXPECT_EQ(
+        find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
+        nullptr
+    );
 }
 
 TEST(ArcTests, testReadOnlyNoWriteChannels) {

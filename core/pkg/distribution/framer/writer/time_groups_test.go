@@ -986,12 +986,6 @@ var _ = Describe("Time groups", func() {
 					TimeGroups: []channel.Keys{{i1, a}},
 				}
 			}, "time_groups.0", "is an index channel. It times its group"),
-			Entry("a stored channel in no group", func() writer.Config {
-				return writer.Config{
-					Keys:       channel.Keys{a, b},
-					TimeGroups: []channel.Keys{{a}},
-				}
-			}, "time_groups", "is in no time group"),
 			Entry("arrival_timed with no stored channel", func() writer.Config {
 				return writer.Config{Keys: channel.Keys{v}, ArrivalTimed: new(true)}
 			}, "arrival_timed", "no channel of the writer has stored time"),

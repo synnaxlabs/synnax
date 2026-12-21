@@ -33,7 +33,7 @@ import (
 const rateSamples = 17
 
 // LastSamples returns the last 17 stored samples of ch before end, or fewer when fewer
-// exist, with the stamps of its index: the samples that a join holds for ch at its
+// exist, with their stamps: the samples that a join holds for ch at its
 // first stamp, which rate ch by their 16 intervals. A virtual channel stores none.
 func LastSamples(
 	ctx context.Context,
@@ -48,7 +48,11 @@ func LastSamples(
 	if err != nil {
 		return data, time, err
 	}
-	return flatten(fr.Get(ch.Key())), flatten(fr.Get(ch.Index())), nil
+	return flatten(
+			fr.Get(ch.Key()),
+		), flatten(
+			telem.MultiSeries{Series: stampsOf(fr, ch)},
+		), nil
 }
 
 // lastSamples returns the last 17 stored samples of each of keys before end, or fewer
@@ -127,18 +131,36 @@ func medianInterval(series []telem.Series) (telem.TimeSpan, bool) {
 	return low + (high-low)/2, true
 }
 
+// timeKey returns the key whose read gives the stamps of ch, a stored channel: its
+// index, or ch itself when it has none.
+func timeKey(ch channel.Channel) channel.Key {
+	if idx := ch.Index(); idx != 0 {
+		return idx
+	}
+	return ch.Key()
+}
+
+// stampsOf returns the stamps of ch, a stored channel, in fr, a read of timeKey(ch).
+// The clocks of its segments give the stamps of a channel with no index.
+func stampsOf(fr framer.Frame, ch channel.Channel) []telem.Series {
+	if ch.Index() == 0 {
+		return fr.TimeOf(ch.Key()).Series
+	}
+	return fr.Get(ch.Index()).Series
+}
+
 // pick returns the primary of a calculation whose reads, in the order of their first
 // use in its text, are inputs: the input with the smallest median interval in its
 // newest stored stretch, the first on a tie. When no input has stored data, it is the
 // first input that is not virtual, or else the first with a clock, or else the first.
-// unclocked holds the inputs that Unclocked returns. It returns nil for no inputs. An
-// input whose read finds no stored channel has no stored data, and so does one whose
+// clocks holds the clocks that Clocks returns for inputs. It returns nil for no inputs.
+// An input whose read finds no stored channel has no stored data, and so does one whose
 // read fails for another reason, which pick gives to the error handler. It returns the
 // error of ctx when a read fails after ctx ends.
 func (s *Service) pick(
 	ctx context.Context,
 	inputs []channel.Channel,
-	unclocked set.Set[channel.Key],
+	clocks map[channel.Key]channel.Key,
 ) (*channel.Key, error) {
 	var (
 		best     *channel.Key
@@ -151,7 +173,7 @@ func (s *Service) pick(
 		fr, err := lastSamples(
 			ctx,
 			s.framer,
-			channel.Keys{in.Index()},
+			channel.Keys{timeKey(in)},
 			telem.TimeStampMax,
 		)
 		if err != nil {
@@ -168,7 +190,7 @@ func (s *Service) pick(
 			}
 			continue
 		}
-		span, ok := medianInterval(fr.Get(in.Index()).Series)
+		span, ok := medianInterval(stampsOf(fr, in))
 		if ok && (best == nil || span < bestSpan) {
 			best, bestSpan = new(in.Key()), span
 		}
@@ -182,7 +204,7 @@ func (s *Service) pick(
 		return new(in.Key()), nil
 	}
 	if in, ok := lo.Find(inputs, func(ch channel.Channel) bool {
-		return clocked(ch, unclocked)
+		return clocked(ch, clocks)
 	}); ok {
 		return new(in.Key()), nil
 	}
@@ -285,10 +307,98 @@ func (s *Service) virtualIndexes(
 	return indexes, timed, nil
 }
 
-// clocked returns true when ch has a clock that can time a calculation: it has an
-// index, and unclocked does not hold it.
-func clocked(ch channel.Channel, unclocked set.Set[channel.Key]) bool {
-	return ch.Index() != 0 && !unclocked.Contains(ch.Key())
+// Clocks returns the clock of each channel among keys, as snap sees them: the index of
+// a channel that no calculation writes, or zero when it has none. A calculated channel
+// takes the clock of the channel at the end of its chain of primary inputs, or zero
+// when Unclocked holds it, since its stamps then come from arrival. A key with no
+// channel has no entry.
+func (s *Service) Clocks(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys channel.Keys,
+) (map[channel.Key]channel.Key, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	var chs []channel.Channel
+	if err := s.channels.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
+		SkipMissingKeys().
+		Entries(&chs).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	calcs, err := s.Outputs(ctx, snap, keys...)
+	if err != nil {
+		return nil, err
+	}
+	unclocked, err := s.Unclocked(ctx, snap, keys)
+	if err != nil {
+		return nil, err
+	}
+	clocks := make(map[channel.Key]channel.Key, len(chs))
+	for _, ch := range chs {
+		c, calculated := calcs[ch.Key()]
+		switch {
+		case !calculated:
+			clocks[ch.Key()] = ch.Index()
+		case unclocked.Contains(ch.Key()):
+			clocks[ch.Key()] = 0
+		default:
+			source, err := s.primarySource(ctx, snap, c)
+			if err != nil {
+				return nil, err
+			}
+			clocks[ch.Key()] = source.Index()
+		}
+	}
+	return clocks, nil
+}
+
+// primarySource returns the channel at the end of the chain of primary inputs of c, the
+// first channel of the chain that no calculation writes, as snap sees it. It returns
+// the zero channel, which has no index, when the chain ends at no channel or comes back
+// to a calculation it passed.
+func (s *Service) primarySource(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	c Calculation,
+) (channel.Channel, error) {
+	passed := set.New(c.Output)
+	for c.Primary != nil && !passed.Contains(*c.Primary) {
+		p := *c.Primary
+		passed.Add(p)
+		calcs, err := s.Outputs(ctx, snap, p)
+		if err != nil {
+			return channel.Channel{}, err
+		}
+		if next, ok := calcs[p]; ok {
+			c = next
+			continue
+		}
+		var chs []channel.Channel
+		if err = s.channels.NewRetrieve().
+			Where(channel.MatchKeys(p)).
+			SkipMissingKeys().
+			Entries(&chs).
+			Exec(ctx, snap); err != nil || len(chs) == 0 {
+			return channel.Channel{}, err
+		}
+		return chs[0], nil
+	}
+	return channel.Channel{}, nil
+}
+
+// clocked returns true when ch has stamps that can time a calculation: it is stored, or
+// clocks holds a clock for it, or it has an index when clocks holds none.
+func clocked(ch channel.Channel, clocks map[channel.Key]channel.Key) bool {
+	if !ch.Virtual {
+		return true
+	}
+	if clock, ok := clocks[ch.Key()]; ok {
+		return clock != 0
+	}
+	return ch.Index() != 0
 }
 
 // inputs returns the channels with keys, in the order of keys.
@@ -315,14 +425,14 @@ func (w Writer) inputs(
 // setPrimary keeps the primary of c, which result analyzes, or picks one. A primary
 // that named marks as the user's must be a read of c, and it must have a clock when
 // another read has one. A primary that c no longer reads, or a kept one with no clock
-// beside a read with one, gives way to a pick, as does none. unclocked holds the
-// calculations among the reads of c that have no clock.
+// beside a read with one, gives way to a pick, as does none. clocks holds the clocks
+// that Clocks returns for the reads of c.
 func (w Writer) setPrimary(
 	ctx context.Context,
 	c *Calculation,
 	result compiler.AnalysisResult,
 	named bool,
-	unclocked set.Set[channel.Key],
+	clocks map[channel.Key]channel.Key,
 ) error {
 	read := c.Primary != nil && slices.Contains(result.Deps, *c.Primary)
 	if named && !read {
@@ -337,32 +447,32 @@ func (w Writer) setPrimary(
 		return err
 	}
 	if read {
-		if err = checkClock(*c.Primary, inputs, unclocked); named || err == nil {
+		if err = checkClock(*c.Primary, inputs, clocks); named || err == nil {
 			return err
 		}
 	}
-	c.Primary, err = w.svc.pick(ctx, inputs, unclocked)
+	c.Primary, err = w.svc.pick(ctx, inputs, clocks)
 	return err
 }
 
 // checkClock returns an error wrapping validate.ErrValidation when primary, one of
-// inputs, has no clock and another input has one. unclocked holds the inputs that
-// Unclocked returns.
+// inputs, has no clock and another input has one. clocks holds the clocks that Clocks
+// returns for inputs.
 func checkClock(
 	primary channel.Key,
 	inputs []channel.Channel,
-	unclocked set.Set[channel.Key],
+	clocks map[channel.Key]channel.Key,
 ) error {
 	p, _ := lo.Find(
 		inputs,
 		func(ch channel.Channel) bool { return ch.Key() == primary },
 	)
-	if clocked(p, unclocked) {
+	if clocked(p, clocks) {
 		return nil
 	}
 	timed, ok := lo.Find(
 		inputs,
-		func(ch channel.Channel) bool { return clocked(ch, unclocked) },
+		func(ch channel.Channel) bool { return clocked(ch, clocks) },
 	)
 	if !ok {
 		return nil
@@ -452,11 +562,11 @@ func (w Writer) migratePrimary(ctx context.Context, c Calculation) error {
 	if err != nil {
 		return err
 	}
-	unclocked, err := w.svc.Unclocked(ctx, w.tx, result.TextOrder)
+	clocks, err := w.svc.Clocks(ctx, w.tx, result.TextOrder)
 	if err != nil {
 		return err
 	}
-	primary, err := w.svc.pick(ctx, inputs, unclocked)
+	primary, err := w.svc.pick(ctx, inputs, clocks)
 	if err != nil || primary == nil {
 		return err
 	}

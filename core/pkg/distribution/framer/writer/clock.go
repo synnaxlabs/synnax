@@ -43,9 +43,15 @@ import (
 // can sync under mu. A write waits for the writes that lost control to it, and for the
 // open of a member, only while it holds none of these locks.
 type clockEntry struct {
-	mu    sync.RWMutex
+	mu sync.RWMutex
+	// clock is the key of the entry: the clock, or for a group with no index the first
+	// channel of the group.
 	clock cesium.ChannelKey
-	ctl   *controlled
+	// data is true for the entry of a group with no index. Storage picks the clock of
+	// each member at its open, and never one that another writer holds, so no two
+	// members share a clock and no handoff moves a key between them.
+	data bool
+	ctl  *controlled
 	// members holds the sessions with a shared writer on the clock, by the key of their
 	// control subject. A member joins before its writer opens, so a write that the open
 	// of the member refuses finds it.
@@ -273,12 +279,12 @@ func (e *clockEntry) movedTo(m *clockMember) (*clockMember, bool) {
 // member that holds them, the clock's holder first. A part move first commits the
 // stamps of the clock's holder, so that the commit of the move stores the data against
 // them. It returns false when a holder is no member, such as a writer that only
-// persists, and the write keeps its refusal. It returns the ready channel of a member
-// whose writer did not open yet, and the channel of a write that stored samples
-// through a writer that the handoff commits and did not relay them, so the caller
-// waits for it with no lock held and writes again. A handoff that the writer from
-// refuses closes from, whose session then fails, and the next write of to claims the
-// keys. The caller holds mu.
+// persists, or when e is the entry of a group with no index, and the write keeps its
+// refusal. It returns the ready channel of a member whose writer did not open yet, and
+// the channel of a write that stored samples through a writer that the handoff commits
+// and did not relay them, so the caller waits for it with no lock held and writes
+// again. A handoff that the writer from refuses closes from, whose session then fails,
+// and the next write of to claims the keys. The caller holds mu.
 func (e *clockEntry) handOff(
 	ctx context.Context,
 	ts *cesium.DB,
@@ -286,6 +292,9 @@ func (e *clockEntry) handOff(
 	held cesium.HeldError,
 	keys []cesium.ChannelKey,
 ) (<-chan struct{}, bool, error) {
+	if e.data {
+		return nil, false, nil
+	}
 	froms, wait, members := e.holders(held, to)
 	if wait != nil || !members {
 		return wait, members, nil
@@ -740,7 +749,7 @@ func (c *clockWriter) EndDomain(
 }
 
 // lockEntries locks the entries of ws, which clockWriters returns in rising order of
-// clock, and returns the function that unlocks them.
+// the key of their entries, and returns the function that unlocks them.
 func lockEntries(ws []*clockWriter) func() {
 	entries := make([]*clockEntry, 0, len(ws))
 	for _, c := range ws {

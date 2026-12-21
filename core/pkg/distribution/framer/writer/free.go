@@ -180,7 +180,8 @@ type aligner struct {
 	// index.
 	alignments map[channel.Key]telem.Alignment
 	stamper    *unindexedStamper[channel.Key]
-	// kept is true when the aligner keeps the alignment of each series.
+	// kept is true when the aligner keeps the alignment and the time range of each
+	// series.
 	kept bool
 }
 
@@ -210,10 +211,10 @@ func newAligner(
 }
 
 func (a *aligner) align(fr frame.Frame) frame.Frame {
-	a.stamper.stamp(fr.Frame)
 	if a.kept {
 		return fr
 	}
+	a.stamper.stamp(fr.Frame)
 	var (
 		idx channel.Key
 		ok  bool

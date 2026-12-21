@@ -66,6 +66,12 @@ var _ = Describe("Groups", func() {
 		create(ctx, &ch)
 		return ch
 	}
+	newUnindexed := func(ctx context.Context) channel.Channel {
+		GinkgoHelper()
+		ch := channel.Channel{Name: "group_free", DataType: telem.Uint8T}
+		create(ctx, &ch)
+		return ch
+	}
 	newVirtual := func(ctx context.Context) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{Name: "group_src", Virtual: true, DataType: telem.Uint8T}
@@ -176,6 +182,76 @@ var _ = Describe("Groups", func() {
 			g.Expect(counts[b.Key()]).To(Equal(counts[a.Key()]))
 			g.Expect(counts[idx.Key()]).To(Equal(counts[a.Key()]))
 		}).Should(Succeed())
+	})
+
+	It("Should store outputs with no index channel that the program always writes "+
+		"together on one clock that the writer picks", func(ctx SpecContext) {
+		a, b, src := newUnindexed(ctx), newUnindexed(ctx), newVirtual(ctx)
+		start(ctx, "v := SRC * 2\nv -> A\nv -> B\n", map[string]channel.Channel{
+			"SRC": src, "A": a, "B": b,
+		})
+		Eventually(func(g Gomega) {
+			write(ctx, src, 7)
+			fr := MustSucceed(storageTS.Read(
+				ctx,
+				telem.TimeRangeMax,
+				uint32(a.Key()),
+				uint32(b.Key()),
+			))
+			aSeries, bSeries := fr.Get(uint32(a.Key())), fr.Get(uint32(b.Key()))
+			g.Expect(aSeries.Len()).To(BeNumerically(">", 0))
+			g.Expect(bSeries.Len()).To(Equal(aSeries.Len()))
+			clock := aSeries.Series[0].Clock
+			g.Expect(clock).ToNot(BeZero())
+			g.Expect(clock).ToNot(Equal(uint32(a.Key())))
+			g.Expect(bSeries.Series[0].Clock).To(Equal(clock))
+		}).Should(Succeed())
+	})
+
+	It("Should give outputs with no index channel that are written apart their own "+
+		"clocks", func(ctx SpecContext) {
+		a, b := newUnindexed(ctx), newUnindexed(ctx)
+		srcA, srcB := newVirtual(ctx), newVirtual(ctx)
+		start(ctx, "SRC_A -> A\nSRC_B -> B\n", map[string]channel.Channel{
+			"SRC_A": srcA, "SRC_B": srcB, "A": a, "B": b,
+		})
+		var clockA uint32
+		Eventually(func(g Gomega) {
+			write(ctx, srcA, 7)
+			fr := MustSucceed(storageTS.Read(ctx, telem.TimeRangeMax, uint32(a.Key())))
+			series := fr.Get(uint32(a.Key()))
+			g.Expect(series.Len()).To(BeNumerically(">", 0))
+			clockA = series.Series[0].Clock
+		}).Should(Succeed())
+		fr := MustSucceed(storageTS.Read(ctx, telem.TimeRangeMax, uint32(b.Key())))
+		Expect(fr.Get(uint32(b.Key())).Len()).To(BeZero())
+		Eventually(func(g Gomega) {
+			write(ctx, srcB, 8)
+			fr := MustSucceed(storageTS.Read(ctx, telem.TimeRangeMax, uint32(b.Key())))
+			series := fr.Get(uint32(b.Key()))
+			g.Expect(series.Len()).To(BeNumerically(">", 0))
+			g.Expect(series.Series[0].Clock).ToNot(BeZero())
+			g.Expect(series.Series[0].Clock).ToNot(Equal(clockA))
+		}).Should(Succeed())
+	})
+
+	It("Should store an output on an index beside outputs with no index channel", func(
+		ctx SpecContext,
+	) {
+		idx := newIndex(ctx)
+		out, a := newData(ctx, idx), newUnindexed(ctx)
+		srcOut, srcA := newVirtual(ctx), newVirtual(ctx)
+		start(ctx, "SRC_OUT -> OUT\nSRC_A -> A\n", map[string]channel.Channel{
+			"SRC_OUT": srcOut, "SRC_A": srcA, "OUT": out, "A": a,
+		})
+		Eventually(func(g Gomega) {
+			write(ctx, srcOut, 7)
+			counts := stored(ctx, idx.Key(), out.Key())
+			g.Expect(counts[out.Key()]).To(BeNumerically(">", 0))
+			g.Expect(counts[idx.Key()]).To(Equal(counts[out.Key()]))
+		}).Should(Succeed())
+		fr := MustSucceed(storageTS.Read(ctx, telem.TimeRangeMax, uint32(a.Key())))
+		Expect(fr.Get(uint32(a.Key())).Len()).To(BeZero())
 	})
 
 	It("Should store a stored output beside a virtual output", func(ctx SpecContext) {

@@ -48,26 +48,46 @@ var dataTypes = map[telem.DataType]typev1.ChannelDataType{
 	telem.BytesT:     typev1.ChannelDataType_CHANNEL_DATA_TYPE_BYTES,
 }
 
-// flow is the Sift flow for the channels that share one index. Sift maps each value
-// of a request to a channel by its position in channels.
+// flow is the Sift flow for the channels that share one index, or for every channel
+// with no index. Sift maps each value of a request to a channel by its position in
+// channels.
 type flow struct {
-	index    channel.Channel
+	// index is the index of channels, or the zero channel for the channels with no
+	// index.
+	index channel.Channel
+	// name is the name of the flow in Sift.
+	name     string
 	channels []channel.Channel
 }
+
+// timed reports whether f holds the channels with no index. Each series of such a
+// channel takes its stamps from the series of its clock, and each channel has its own
+// position.
+func (f flow) timed() bool { return f.index.Key() == 0 }
 
 // keys returns the keys the engine reads for the flow: the index first.
 func (f flow) keys() channel.Keys {
 	keys := make(channel.Keys, 0, len(f.channels)+1)
-	keys = append(keys, f.index.Key())
+	if !f.timed() {
+		keys = append(keys, f.index.Key())
+	}
 	for _, ch := range f.channels {
 		keys = append(keys, ch.Key())
 	}
 	return keys
 }
 
+// positionKeys returns the keys that hold the positions of the flow.
+func (f flow) positionKeys() channel.Keys {
+	if f.timed() {
+		return f.keys()
+	}
+	return channel.Keys{f.index.Key()}
+}
+
 func (f flow) config() *ingestionconfigsv2.FlowConfig {
 	cfg := &ingestionconfigsv2.FlowConfig{
-		Name:     f.index.Name,
+		Name:     f.name,
 		Channels: make([]*ingestionconfigsv2.ChannelConfig, len(f.channels)),
 	}
 	for i, ch := range f.channels {
@@ -80,14 +100,16 @@ func (f flow) config() *ingestionconfigsv2.FlowConfig {
 }
 
 // buildFlows groups the data channels in channels into one flow per index, ordered by
-// index key, with each flow's channels ordered by key. indexes holds the index
-// channels of the data channels. It returns a validation error when Sift cannot take a
-// channel.
-func buildFlows(channels, indexes []channel.Channel) ([]flow, error) {
+// index key, then one flow for the channels with no index, named name or, when name is
+// empty, after its first channel. Each flow's channels are ordered by key. indexes
+// holds the index channels of the data channels. It returns a validation error when
+// Sift cannot take a channel or a flow name.
+func buildFlows(channels, indexes []channel.Channel, name string) ([]flow, error) {
 	byIndex := make(map[channel.Key]*flow)
 	for _, idx := range indexes {
-		byIndex[idx.Key()] = &flow{index: idx}
+		byIndex[idx.Key()] = &flow{index: idx, name: idx.Name}
 	}
+	free := &flow{}
 	for _, ch := range channels {
 		if ch.IsIndex {
 			continue
@@ -95,10 +117,13 @@ func buildFlows(channels, indexes []channel.Channel) ([]flow, error) {
 		if err := validateChannel(ch); err != nil {
 			return nil, err
 		}
-		f := byIndex[ch.Index()]
+		f := free
+		if ch.Index() != 0 {
+			f = byIndex[ch.Index()]
+		}
 		f.channels = append(f.channels, ch)
 	}
-	flows := make([]flow, 0, len(byIndex))
+	flows := make([]flow, 0, len(byIndex)+1)
 	for _, f := range byIndex {
 		if len(f.channels) == 0 {
 			continue
@@ -107,18 +132,37 @@ func buildFlows(channels, indexes []channel.Channel) ([]flow, error) {
 		if err := validateName(f.index); err != nil {
 			return nil, err
 		}
-		slices.SortFunc(f.channels, func(a, b channel.Channel) int {
-			return cmp.Compare(a.Key(), b.Key())
-		})
+		sortChannels(f.channels)
 		flows = append(flows, *f)
-	}
-	if len(flows) == 0 {
-		return nil, validate.Errorf("select at least one channel that is not an index")
 	}
 	slices.SortFunc(flows, func(a, b flow) int {
 		return cmp.Compare(a.index.Key(), b.index.Key())
 	})
+	if len(free.channels) > 0 {
+		sortChannels(free.channels)
+		free.name = name
+		if free.name == "" {
+			free.name = free.channels[0].Name
+		}
+		if len(free.name) > maxNameLength {
+			return nil, validate.Errorf(
+				"flow %s has a name longer than the %d characters Sift allows",
+				free.name,
+				maxNameLength,
+			)
+		}
+		flows = append(flows, *free)
+	}
+	if len(flows) == 0 {
+		return nil, validate.Errorf("select at least one channel that is not an index")
+	}
 	return flows, nil
+}
+
+func sortChannels(channels []channel.Channel) {
+	slices.SortFunc(channels, func(a, b channel.Channel) int {
+		return cmp.Compare(a.Key(), b.Key())
+	})
 }
 
 // widen sets the data type of each channel of flows to the one type that holds its
@@ -188,8 +232,6 @@ func validateChannel(ch channel.Channel) error {
 	switch {
 	case ch.Virtual:
 		reason = "is virtual, and the Core stores no data for virtual channels"
-	case ch.Index() == 0:
-		reason = "has no index, so its samples have no timestamps"
 	case !storable:
 		reason = fmt.Sprintf("has data type %s, which Sift cannot store", ch.DataType)
 	default:
@@ -210,7 +252,8 @@ func validateName(ch channel.Channel) error {
 }
 
 // clientKey returns the ingestion config key for flows on asset. Equal flows on the
-// same asset give the same key, so the engine finds the config it made before.
+// same asset give the same key, so the engine finds the config it made before. The flow
+// of the channels with no index comes last, so flows without it keep their key.
 func clientKey(asset string, flows []flow) string {
 	h := sha256.New()
 	write := func(s string) {
@@ -219,7 +262,7 @@ func clientKey(asset string, flows []flow) string {
 	}
 	write(asset)
 	for _, f := range flows {
-		write(f.index.Name)
+		write(f.name)
 		for _, ch := range f.channels {
 			write(ch.Name)
 			write(string(ch.DataType))

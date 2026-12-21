@@ -463,7 +463,7 @@ describe("Feed", () => {
     }
   });
 
-  it("should give a calculated channel and its index one block alignment", async () => {
+  it("should give a calculated channel and the index of its primary one block alignment", async () => {
     const time = await client.channels.create({
       name: id.create(),
       dataType: "timestamp",
@@ -479,13 +479,13 @@ describe("Feed", () => {
     const stamps = [0, 1, 2].map((i) => start.add(TimeSpan.milliseconds(i)));
     await client.write(start, { [time.key]: stamps, [data.key]: [1, 2, 3] });
     const tr = new TimeRange(start, start.add(TimeSpan.seconds(1)));
-    const sub = feed.subscribe(raw([calc.key, calc.index], staticWindow(tr)));
+    const sub = feed.subscribe(raw([calc.key, time.key], staticWindow(tr)));
     try {
       expect(await loaded(sub, calc.key)).toEqual([2, 4, 6]);
-      expect(await loaded(sub, calc.index)).toEqual(stamps.map((t) => t.valueOf()));
+      expect(await loaded(sub, time.key)).toEqual(stamps.map((t) => t.valueOf()));
       const bounds = (key: channel.Key) =>
         sub.value(key).series.series.map((s) => s.alignmentBounds);
-      expect(bounds(calc.key)).toEqual(bounds(calc.index));
+      expect(bounds(calc.key)).toEqual(bounds(time.key));
     } finally {
       sub.close();
     }

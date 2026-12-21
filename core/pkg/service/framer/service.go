@@ -48,6 +48,7 @@ type (
 	WriterRequest           = writer.Request
 	WriterResponse          = writer.Response
 	StreamWriter            = writer.StreamWriter
+	PickedClocks            = writer.PickedClocks
 	IteratorConfig          = iterator.Config
 	StreamerConfig          = streamer.Config
 	StreamerRequest         = streamer.Request
@@ -227,6 +228,15 @@ func (s *Service) NewStreamWriter(
 	ctx context.Context, cfg WriterConfig,
 ) (StreamWriter, error) {
 	return s.writer.NewStream(ctx, cfg)
+}
+
+// NewTimedStreamWriter opens a StreamWriter as NewStreamWriter does, and also returns
+// the clock that storage picked for each stored channel in cfg.Keys with no index
+// channel.
+func (s *Service) NewTimedStreamWriter(
+	ctx context.Context, cfg WriterConfig,
+) (StreamWriter, PickedClocks, error) {
+	return s.writer.NewTimedStream(ctx, cfg)
 }
 
 // OpenIterator opens a buffered Iterator that reads telemetry from the channels in cfg

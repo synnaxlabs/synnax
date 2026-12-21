@@ -133,7 +133,7 @@ func createBenchChannels(
 		}
 	}
 	if err := db.WithTx(b.Context(), func(tx gorp.Tx) error {
-		return svc.NewWriter(tx).CreateMany(b.Context(), &calcs, channel.FreeIndex())
+		return svc.NewWriter(tx).CreateMany(b.Context(), &calcs)
 	}); err != nil {
 		b.Fatalf("failed to create calculated channels: %v", err)
 	}
