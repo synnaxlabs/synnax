@@ -1348,7 +1348,11 @@ var _ = Describe("Resolver", func() {
 						Method: xhttp.MethodPut,
 						Path:   "/setpoint",
 					}, "http")
-					Expect(sum(ctx, w) != before).To(Equal(http))
+					if http {
+						Expect(sum(ctx, w)).ToNot(Equal(before))
+					} else {
+						Expect(sum(ctx, w)).To(Equal(before))
+					}
 				},
 				Entry("an HTTP write", true),
 				Entry("a write that is not HTTP", false),

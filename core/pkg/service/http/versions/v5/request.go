@@ -41,7 +41,7 @@ type stagedRequest struct {
 }
 
 // requestName returns the name of the message of r: its method and path.
-func (r stagedRequest) requestName() string {
+func (r *stagedRequest) requestName() string {
 	return strings.TrimSpace(string(r.method) + " " + r.path)
 }
 
@@ -92,7 +92,7 @@ func (r *stagedRequest) repair(
 
 // parameters returns an open parameter of the HTTP request for each header and query
 // parameter of r, and a value binding of each, which holds its value.
-func (r stagedRequest) parameters() ([]icd.HTTPParameter, []icd.WriteBinding) {
+func (r *stagedRequest) parameters() ([]icd.HTTPParameter, []icd.WriteBinding) {
 	params := make([]icd.HTTPParameter, 0, len(r.headers)+len(r.queryParams))
 	bindings := make([]icd.WriteBinding, 0, cap(params))
 	add := func(name, value string, location icd.HTTPParameterLocation) {
@@ -250,11 +250,9 @@ func jsonFields(body string) ([]icd.JSONField, bool) {
 // taken.
 func newBase(taken set.Set[string], pointer string) icd.JSONBaseField {
 	return icd.JSONBaseField{
-		BaseField: icd.BaseField{
-			Key:   uuid.New(),
-			Name:  icdv0.FieldName(taken, "", pointer),
-			Scale: 1,
-		},
+		Key:     uuid.New(),
+		Name:    icdv0.FieldName(taken, "", pointer),
+		Scale:   1,
 		Pointer: pointer,
 	}
 }

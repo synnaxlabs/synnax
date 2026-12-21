@@ -134,6 +134,8 @@ func requestOf(
 			segments[p.Name] = value
 		case icd.HTTPParameterLocationQuery:
 			r.query = append(r.query, xhttp.QueryParam{Parameter: p.Name, Value: value})
+		case icd.HTTPParameterLocationHeader:
+		default:
 		}
 	}
 	r.path = fillPath(r.path, segments)

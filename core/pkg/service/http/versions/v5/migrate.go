@@ -41,7 +41,7 @@ func MigrateReadConfig(ctx context.Context, old v4.ReadConfig) (ReadConfig, erro
 			Index:       ep.Index,
 			Fields:      ep.Fields,
 			Method:      http.Method(ep.Method),
-			Path:        string(ep.Path),
+			Path:        ep.Path,
 			Headers:     headersOf(ep.Headers),
 			QueryParams: queryParamsOf(ep.QueryParams),
 			Body:        ep.Body,
@@ -74,7 +74,7 @@ func MigrateWriteConfig(ctx context.Context, old v4.WriteConfig) (WriteConfig, e
 			Channel:     ep.Channel,
 			Fields:      ep.Fields,
 			Method:      http.Method(ep.Method),
-			Path:        string(ep.Path),
+			Path:        ep.Path,
 			Headers:     headersOf(ep.Headers),
 			QueryParams: queryParamsOf(ep.QueryParams),
 		}

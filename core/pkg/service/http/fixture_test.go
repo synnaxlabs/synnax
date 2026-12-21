@@ -14,6 +14,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -251,7 +252,9 @@ var _ = Describe("Fixture", func() {
 				Expect(os.WriteFile(path, out, 0o644)).To(Succeed())
 				return
 			}
-			Expect(out).To(MatchJSON(MustSucceed(os.ReadFile(path))))
+			Expect(
+				out,
+			).To(MatchJSON(MustSucceed(fs.ReadFile(os.DirFS(fixtures), file))))
 		},
 		Entry("whose endpoint has two time fields on two index channels",
 			"v4_two_time_fields.json",

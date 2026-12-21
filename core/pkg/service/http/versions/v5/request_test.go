@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
@@ -409,10 +410,10 @@ var _ = Describe("Request lift", func() {
 				Body:    body,
 				Headers: []v4.Header{{Name: header, Value: "text/plain"}},
 			})
-			var names []string
-			for _, p := range parametersOf(request, wm) {
-				names = append(names, p.name)
-			}
+			names := lo.Map(
+				parametersOf(request, wm),
+				func(p parameter, _ int) string { return p.name },
+			)
 			if kept {
 				Expect(names).To(ContainElement(header))
 				Expect(notes).To(BeEmpty())

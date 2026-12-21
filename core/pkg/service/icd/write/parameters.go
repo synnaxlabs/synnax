@@ -19,8 +19,7 @@ import (
 )
 
 // parametersOf returns each parameter of the HTTP request of msg by key, or nil when
-// msg
-// has no HTTP request.
+// msg has no HTTP request.
 func parametersOf(msg icd.Message) map[icd.FieldKey]icd.HTTPParameter {
 	if msg.HTTP == nil {
 		return nil
@@ -51,28 +50,53 @@ var parameterNouns = map[icd.HTTPParameterLocation]string{
 func checkParameters(w Write, msg icd.Message, report report) error {
 	params := parametersOf(msg)
 	if !w.HTTP {
-		for j, b := range w.Message.Bindings {
-			p, ok := params[b.Base().Field]
-			if !ok {
-				continue
-			}
-			if err := report(
-				[]string{"bindings", strconv.Itoa(j), "field"},
-				validate.Errorf(
-					"%s %s of message %s takes a value only in an HTTP task",
-					parameterNouns[p.Location], p.Name, msg.Name,
-				),
-			); err != nil {
-				return err
-			}
-		}
-		return nil
+		return refuseParameters(w.Message, msg, params, report)
 	}
 	if msg.HTTP == nil {
 		return report([]string{"message"}, validate.Errorf(
 			"message %s has no HTTP request", msg.Name,
 		))
 	}
+	if err := checkRequest(msg, report); err != nil {
+		return err
+	}
+	valued, err := checkValues(w.Message, params, report)
+	if err != nil {
+		return err
+	}
+	return checkDefaults(msg, valued, report)
+}
+
+// refuseParameters passes to report each binding of wm, a write of msg in a task that
+// is not HTTP, to a parameter of params.
+func refuseParameters(
+	wm icd.WriteMessage,
+	msg icd.Message,
+	params map[icd.FieldKey]icd.HTTPParameter,
+	report report,
+) error {
+	for j, b := range wm.Bindings {
+		p, ok := params[b.Base().Field]
+		if !ok {
+			continue
+		}
+		if err := report(
+			[]string{"bindings", strconv.Itoa(j), "field"},
+			validate.Errorf(
+				"%s %s of message %s takes a value only in an HTTP task",
+				parameterNouns[p.Location], p.Name, msg.Name,
+			),
+		); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkRequest passes to report, at the message key, an error for a path of the HTTP
+// request of msg that holds a query, a fragment, or whitespace, for a parameter with
+// no name, and for a header name that is not a token.
+func checkRequest(msg icd.Message, report report) error {
 	request := []string{"message"}
 	if err := icd.CheckHTTPPath(msg.HTTP.Path); err != nil {
 		if err = report(
@@ -92,62 +116,79 @@ func checkParameters(w Write, msg icd.Message, report report) error {
 				err = errors.Wrapf(err, "message %s", msg.Name)
 			}
 		}
-		if err != nil {
-			if err = report(request, err); err != nil {
-				return err
-			}
+		if err == nil {
+			continue
+		}
+		if err = report(request, err); err != nil {
+			return err
 		}
 	}
-	counts := make(map[icd.FieldKey]int, len(w.Message.Bindings))
-	for _, b := range w.Message.Bindings {
+	return nil
+}
+
+// checkValues passes to report, at its binding, an error for each binding of wm to a
+// parameter of params that is not one value binding of a string that the parameter
+// can hold. It returns the keys of the parameters that wm binds.
+func checkValues(
+	wm icd.WriteMessage,
+	params map[icd.FieldKey]icd.HTTPParameter,
+	report report,
+) (set.Set[icd.FieldKey], error) {
+	counts := make(map[icd.FieldKey]int, len(wm.Bindings))
+	for _, b := range wm.Bindings {
 		counts[b.Base().Field]++
 	}
 	valued := make(set.Set[icd.FieldKey], len(params))
-	for j, b := range w.Message.Bindings {
+	for j, b := range wm.Bindings {
 		p, ok := params[b.Base().Field]
 		if !ok {
 			continue
 		}
 		valued.Add(p.Key)
-		at := []string{"bindings", strconv.Itoa(j)}
-		noun := parameterNouns[p.Location]
-		v, isValue := b.Variant.(icd.ValueWriteBinding)
-		var (
-			err     error
-			segment string
-		)
-		switch {
-		case !isValue:
-			err = validate.Errorf("%s %s takes a value, not a channel", noun, p.Name)
-		case counts[p.Key] > 1:
-			segment = "field"
-			err = validate.Errorf("%s %s has more than one binding", noun, p.Name)
-		default:
-			s, isString := v.Value.Variant.(icd.StringWriteValue)
-			segment = "value"
-			if !isString {
-				err = validate.Errorf("%s %s needs a string value", noun, p.Name)
-			} else {
-				err = checkParameterValue(p, s.Value)
-			}
-		}
+		segment, err := checkValue(p, b, counts[p.Key])
 		if err == nil {
 			continue
 		}
+		at := []string{"bindings", strconv.Itoa(j)}
 		if segment != "" {
 			at = append(at, segment)
 		}
 		if err = report(at, err); err != nil {
-			return err
+			return nil, err
 		}
 	}
+	return valued, nil
+}
+
+// checkValue returns the error of b, one of count bindings of p, and the segment of
+// the binding that the error is at, or an empty segment for the binding itself.
+func checkValue(p icd.HTTPParameter, b icd.WriteBinding, count int) (string, error) {
+	noun := parameterNouns[p.Location]
+	v, isValue := b.Variant.(icd.ValueWriteBinding)
+	if !isValue {
+		return "", validate.Errorf("%s %s takes a value, not a channel", noun, p.Name)
+	}
+	if count > 1 {
+		return "field", validate.Errorf("%s %s has more than one binding", noun, p.Name)
+	}
+	s, isString := v.Value.Variant.(icd.StringWriteValue)
+	if !isString {
+		return "value", validate.Errorf("%s %s needs a string value", noun, p.Name)
+	}
+	return "value", checkParameterValue(p, s.Value)
+}
+
+// checkDefaults passes to report an error for each parameter of the HTTP request of msg
+// that valued does not hold: at its key under the bindings when it has no default, and
+// at the message key when its default is a value that the parameter cannot hold.
+func checkDefaults(msg icd.Message, valued set.Set[icd.FieldKey], report report) error {
 	for _, p := range msg.HTTP.Parameters {
 		if valued.Contains(p.Key) {
 			continue
 		}
 		var (
 			err error
-			at  = request
+			at  = []string{"message"}
 		)
 		if p.Default == nil {
 			at = []string{"bindings", p.Key.String()}

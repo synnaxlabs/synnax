@@ -39,10 +39,10 @@ type writeResolver struct {
 
 // resolve moves the staged request, channel, and fields of cfg, which a config from
 // before ICDs holds, into a new ICD named name, and returns the write that creates it
-// and the
-// enumerations of its fields. A stored or imported config always converts, so only a
-// config that stages nothing is checked: each enabled endpoint against its ICD and its
-// channels, read through snap, with the Keep that config.Ratchet returns for stored.
+// and the enumerations of its fields. A stored or imported config always converts, so
+// only a config that stages nothing is checked: each enabled endpoint against its ICD
+// and its channels, read through snap, with the Keep that config.Ratchet returns for
+// stored.
 func (r writeResolver) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
