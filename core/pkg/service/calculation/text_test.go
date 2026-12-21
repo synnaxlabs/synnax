@@ -357,8 +357,8 @@ var _ = Describe("Text holder", func() {
 			Expect(lookups.Unchanged(ctx, db)).To(BeFalse())
 		})
 
-		It("Should bind a bare name to the channel that the reads of the calculation "+
-			"keep in a folder Arc cannot read, for an expression that does not parse",
+		It("Should bind a quoted path to the channel in its folder, for an expression "+
+			"that does not parse",
 			func(ctx SpecContext) {
 				data := createData(ctx)
 				c := create(ctx, "return "+data.Name)
@@ -377,40 +377,42 @@ var _ = Describe("Text holder", func() {
 					svc.AnalyzeText(ctx, db, &resolver.Lookups{}, c.Key, "return ("),
 				)
 				Expect(parsed).To(BeFalse())
-				Expect(MustSucceed(scopeAt(1, 0).Resolve(ctx, data.Name)).ID).
+				path := folder.Name + "." + data.Name
+				Expect(MustSucceed(scopeAt(1, 0).Resolve(ctx, path)).ID).
 					To(Equal(int(data.Key())))
 			},
 		)
 
-		It("Should record the path of a kept channel in a folder Arc cannot read, for "+
-			"an expression that parses", func(ctx SpecContext) {
-			data := createData(ctx)
-			c := create(ctx, "return "+data.Name)
-			Expect(c.Reads).To(Equal([]channel.Key{data.Key()}))
-			folder := group.Group{
-				Name:  "rig " + UniqueChannelName(),
-				Scope: resource.TypeChannel,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := groups.NewWriter(tx).Create(ctx, &folder); err != nil {
-					return err
+		It("Should record the path of a quoted name, for an expression that parses",
+			func(ctx SpecContext) {
+				data := createData(ctx)
+				c := create(ctx, "return "+data.Name)
+				Expect(c.Reads).To(Equal([]channel.Key{data.Key()}))
+				folder := group.Group{
+					Name:  "rig " + UniqueChannelName(),
+					Scope: resource.TypeChannel,
 				}
-				return channels.NewWriter(tx).SetGroup(ctx, &folder.Key, data.Key())
-			})).To(Succeed())
-			lookups := &resolver.Lookups{}
-			scopeAt, parsed := MustSucceed2(
-				svc.AnalyzeText(ctx, db, lookups, c.Key, "return "+data.Name),
-			)
-			Expect(parsed).To(BeTrue())
-			Expect(MustSucceed(scopeAt(1, 7).Resolve(ctx, data.Name)).ID).
-				To(Equal(int(data.Key())))
-			Expect(lookups.Unchanged(ctx, db)).To(BeTrue())
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return groups.NewWriter(tx).
-					Rename(ctx, folder.Key, "rig "+UniqueChannelName())
-			})).To(Succeed())
-			Expect(lookups.Unchanged(ctx, db)).To(BeFalse())
-		})
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					if err := groups.NewWriter(tx).Create(ctx, &folder); err != nil {
+						return err
+					}
+					return channels.NewWriter(tx).SetGroup(ctx, &folder.Key, data.Key())
+				})).To(Succeed())
+				path := folder.Name + "." + data.Name
+				lookups := &resolver.Lookups{}
+				scopeAt, parsed := MustSucceed2(
+					svc.AnalyzeText(ctx, db, lookups, c.Key, "return '"+path+"'"),
+				)
+				Expect(parsed).To(BeTrue())
+				Expect(MustSucceed(scopeAt(1, 7).Resolve(ctx, path)).ID).
+					To(Equal(int(data.Key())))
+				Expect(lookups.Unchanged(ctx, db)).To(BeTrue())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return groups.NewWriter(tx).
+						Rename(ctx, folder.Key, "rig "+UniqueChannelName())
+				})).To(Succeed())
+				Expect(lookups.Unchanged(ctx, db)).To(BeFalse())
+			})
 
 		It("Should fail for a calculation that does not exist", func(
 			ctx SpecContext,

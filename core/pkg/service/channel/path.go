@@ -16,7 +16,6 @@ import (
 	"strings"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -240,13 +239,12 @@ func Paths(
 }
 
 // PathRename returns how text that a Core wrote while a bare name read a channel in any
-// folder reads each channel name, read with cfg (channelv1.PathRename). channels holds
-// each channel that snap holds.
+// folder reads each channel name (channelv1.PathRename). channels holds each channel
+// that snap holds.
 func PathRename(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	channels []Channel,
-	cfg parser.Config,
 ) (*channelv1.Renames, error) {
 	texts := make(map[Key]channelv1.TextChannel, len(channels))
 	var folded []Channel
@@ -264,12 +262,13 @@ func PathRename(
 	for i, path := range PathTexts(paths) {
 		byKey[folded[i].Key()] = path
 	}
-	return channelv1.PathRename(texts, byKey, cfg), nil
+	return channelv1.PathRename(texts, byKey), nil
 }
 
 // ImportRename returns how text in a file from a Core that read a bare name as a
-// channel in any folder reads each channel name of channels, read with cfg. channels
-// holds each channel that snap holds, in key order. The keys of such a file are another
+// channel in any folder reads each channel name of channels. channels holds each
+// channel
+// that snap holds, in key order. The keys of such a file are another
 // Core's, so they cannot pick between channels of one name. A name that one channel
 // holds reads it, and a rewrite writes its path as PathRename does. A name that several
 // channels hold keeps its text: it binds the top-level channel of the name, or else
@@ -278,7 +277,6 @@ func ImportRename(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	channels []Channel,
-	cfg parser.Config,
 ) (*channelv1.Renames, error) {
 	holders := make(map[string][]Channel)
 	for _, c := range channels {
@@ -304,7 +302,7 @@ func ImportRename(
 	for i, path := range PathTexts(paths) {
 		byKey[folded[i].Key()] = path
 	}
-	return channelv1.PathRename(texts, byKey, cfg), nil
+	return channelv1.PathRename(texts, byKey), nil
 }
 
 // Visible reports whether a subject that allowed accepts can see each folder of p.

@@ -38,11 +38,11 @@ func RejectReactiveAssignment(
 	target *symbol.Symbol,
 ) {
 	assign := ctx.AST
-	name := parser.AssignmentName(assign).String()
+	name := parser.AssignmentName(assign)
 	diag := codes.AssignmentTarget.Atf(
 		assign,
 		"use '<value> -> %s' to write to '%s'",
-		name,
+		name.Text(),
 		name,
 	)
 	ctx.Diagnostics.Add(withFlowWrite(ctx, target, diag))
@@ -60,7 +60,7 @@ func withFlowWrite(
 	if ctx.Module || assign.IndexOrSlice() != nil {
 		return diag
 	}
-	name := parser.AssignmentName(assign).String()
+	name := parser.AssignmentName(assign).Text()
 	value := parser.GetExpressionText(assign.Expression())
 	if compound := assign.CompoundOp(); compound != nil {
 		op := strings.TrimSuffix(compound.GetText(), "=")

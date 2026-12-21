@@ -110,7 +110,8 @@ var _ = Describe("Paths", func() {
 		Expect(d.Code).To(Equal(codes.PathClash.Code))
 		Expect(d.Notes).To(ContainElement(HaveField(
 			"Message",
-			Equal("import the module with `as`, or rename the channel"),
+			Equal("to name a channel, write 'valves.open', or import the module "+
+				"with `as`"),
 		)))
 		Expect(alias.Used).To(BeFalse())
 	})
@@ -231,16 +232,11 @@ var _ = Describe("Paths", func() {
 				Expect(d.Code).To(Equal(codes.PathClash.Code))
 				Expect(d.Notes).To(ContainElement(HaveField(
 					"Message",
-					Equal("rename the variable, or rename the channel"),
+					Equal("to name a channel, write 'a.shared', or rename the "+
+						"variable"),
 				)))
 			},
 		)
-
-		It("Should name the variable in the hint for that name", func(ctx SpecContext) {
-			Expect(root.PathHint(ctx, "a.shared")).To(Equal(
-				`a variable holds a member at the path. rename the variable "a"`,
-			))
-		})
 
 		It("Should resolve a path that names no member as a channel", func(
 			ctx SpecContext,
@@ -496,101 +492,60 @@ var _ = Describe("Paths", func() {
 			To(HaveField("ID", 4))
 	})
 
-	Describe("ReadsPath", func() {
-		DescribeTable(
-			"Should report whether a dotted name reads the channel at its path",
-			func(ctx SpecContext, path string, expected bool) {
-				Expect(root.ReadsPath(ctx, path)).To(Equal(expected))
+	Describe("A quoted name", func() {
+		quoted := func(path string) parser.Name {
+			return parser.Name{Head: path, Quoted: true}
+		}
+
+		DescribeTable("Should resolve to the channel at its path",
+			func(ctx SpecContext, path string, id int) {
+				Expect(resolve(ctx, quoted(path))).To(HaveField("ID", id))
 				Expect(alias.Used).To(BeFalse())
 			},
-			Entry("a path that only a channel holds", "stand.pt_01", true),
-			Entry("three segments under a module", "valves.open.cmd", true),
-			Entry("a path that a module member also holds", "valves.open", false),
-			Entry("a module member that no channel holds", "valves.limit", false),
-			Entry("a path that no channel holds", "stand.pt_02", false),
-			Entry("a path with a segment that Arc cannot lex", "Stand A.pt", false),
-			Entry("a dashed segment that the root does not allow", "stand-b.pt", false),
+			Entry("a bare name", "other", 2024),
+			Entry("a path", "stand.pt_01", 1),
+			Entry("a folder with a space", "Stand A.pt", 5),
+			Entry("a folder with a dash", "stand-b.pt", 6),
+			Entry("a path that a module member also holds", "valves.open", 2),
+			Entry("only digits", "2024", 4),
 		)
 
-		DescribeTable(
-			"Should read the channel at a path whose folder a declared symbol "+
-				"names",
-			func(ctx SpecContext, kind symbol.Kind) {
-				declared := symbol.NewRoot(
-					StaticResolver{pathChannel("pump.pt", 7)},
-					stl.NewSymbols(),
-				)
-				MustSucceed(declared.Add(ctx, symbol.Symbol{
-					Name: "pump",
-					Kind: kind,
-					Type: types.F64(),
-				}))
-				Expect(declared.ReadsPath(ctx, "pump.pt")).To(BeTrue())
-			},
-			Entry("a variable", symbol.KindVariable),
-			Entry("a constant", symbol.KindConstant),
-			Entry("a function", symbol.KindFunction),
-		)
-
-		It("Should lex the path with the parser config of the root", func(
+		It("Should read the channel past a declaration of the same name", func(
 			ctx SpecContext,
 		) {
-			dashed := symbol.NewRoot(
-				channels,
-				stl.NewSymbols(),
-				symbol.WithParserConfig(parser.Config{AllowDashedNames: true}),
-			)
-			Expect(dashed.ReadsPath(ctx, "stand-b.pt")).To(BeTrue())
+			fn := MustSucceed(root.Add(ctx, symbol.Symbol{
+				Name: "f",
+				Kind: symbol.KindFunction,
+				Type: types.Function(types.FunctionProperties{}),
+			}))
+			MustSucceed(fn.Add(ctx, symbol.Symbol{
+				Name: "other",
+				Kind: symbol.KindVariable,
+				Type: types.F64(),
+			}))
+			Expect(fn.ResolveName(ctx, quoted("other"))).To(HaveField("ID", 2024))
+			Expect(fn.ResolveName(ctx, parser.Name{Head: "other"})).
+				To(HaveField("Kind", symbol.KindVariable))
+		})
+
+		DescribeTable("Should fail when no channel is at its path",
+			func(ctx SpecContext, path string) {
+				_, err := resolve(ctx, quoted(path))
+				Expect(err).To(MatchError(path + " does not exist"))
+				Expect(diagnostics.Error(err, nil).Code).
+					To(Equal(codes.ChannelUndefined.Code))
+			},
+			Entry("a path that nothing holds", "Stand A.tc"),
+			Entry("a module member", "valves.limit"),
+			Entry("a module", "valves"),
+		)
+
+		It("Should record the key of the channel by its path", func(ctx SpecContext) {
+			MustSucceed(resolve(ctx, quoted("Stand A.pt")))
+			Expect(root.ResolvedChannels()).
+				To(Equal(map[string]uint32{"Stand A.pt": 5}))
 		})
 	})
-
-	Describe("ReadsPathIn", func() {
-		DescribeTable(
-			"Should report whether a dotted name reads the channel that the given "+
-				"resolver holds at its path",
-			func(ctx SpecContext, path string, expected bool) {
-				stored := StaticResolver{
-					pathChannel("plant.x", 8),
-					pathChannel("valves.open", 9),
-					pathChannel("Stand B.pt", 10),
-				}
-				Expect(root.ReadsPathIn(ctx, path, stored)).To(Equal(expected))
-				Expect(alias.Used).To(BeFalse())
-				Expect(channels.names).To(BeZero())
-				Expect(root.ResolvedChannels()).To(BeEmpty())
-			},
-			Entry("a path that only the given resolver holds", "plant.x", true),
-			Entry(
-				"a path that only the resolver of the root holds",
-				"stand.pt_01",
-				false,
-			),
-			Entry("a path that a module member also holds", "valves.open", false),
-			Entry("a path with a segment that Arc cannot lex", "Stand B.pt", false),
-		)
-	})
-
-	DescribeTable(
-		"PathHint should say why the root cannot read a dotted name",
-		func(ctx SpecContext, path, hint string) {
-			Expect(root.PathHint(ctx, path)).To(Equal(hint))
-		},
-		Entry(
-			"a folder that Arc cannot lex",
-			"Stand A.pt",
-			`folder "Stand A" cannot be read in Arc yet. rename the folder`,
-		),
-		Entry(
-			"a channel name that Arc cannot lex",
-			"stand.pt 01",
-			`channel name "pt 01" cannot be read in Arc yet. rename the channel`,
-		),
-		Entry(
-			"a path that a module member also holds",
-			"valves.open",
-			`an imported module holds a member at the path. rename the folder "valves"`,
-		),
-	)
 
 	It("Should find a channel by key through the key lookup only", func(
 		ctx SpecContext,
@@ -626,7 +581,11 @@ var _ = Describe("Paths", func() {
 			ctx SpecContext,
 		) {
 			MustSucceed(root.Resolve(ctx, "other", symbol.WithoutUsageTracking))
-			Expect(root.ReadsPath(ctx, "stand.pt_01")).To(BeTrue())
+			MustSucceed(root.ResolveName(
+				ctx,
+				parser.Name{Head: "stand", Tail: "pt_01"},
+				symbol.WithoutUsageTracking,
+			))
 			Expect(channels.names).To(Equal(2))
 			Expect(root.ResolvedChannels()).To(BeEmpty())
 		})

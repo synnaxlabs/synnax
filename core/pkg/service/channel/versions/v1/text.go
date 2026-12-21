@@ -70,13 +70,15 @@ func NewCalculationTextMigration(cfg parser.Config) gorp.Migration {
 }
 
 // TextRename returns how text that a v0.62 Core stored reads each channel name, or nil
-// when the upgrade staged no rename. channels holds each channel as it is now, by key.
+// when the upgrade staged no rename and Arc reads each name with no quotes. A name that
+// needs quotes, such as pt-01, counts as renamed, so that a rewrite quotes it. channels
+// holds each channel as it is now, by key.
 // A name in text reads, of the channels that held it before the upgrade (each staged
 // rename put back), the one with the highest key, since a v0.62 Core read any one of
 // them, in no fixed order.
 func TextRename(r kv.Reader, channels map[Key]TextChannel) (*Renames, error) {
 	renames, err := StagedRenames(r)
-	if err != nil || len(renames) == 0 {
+	if err != nil {
 		return nil, err
 	}
 	from := make(map[Key]string, len(renames))
@@ -107,11 +109,24 @@ func TextRename(r kv.Reader, channels map[Key]TextChannel) (*Renames, error) {
 			t.after[ch.Name] = key
 		}
 		if b, ok := t.bound[before]; !ok || key > b.key {
-			t.bound[before] = binding{key: key, renamed: renamed}
+			t.bound[before] = binding{key: key, renamed: renamed || needsQuotes(before)}
 		}
 	}
-	return t, nil
+	for _, b := range t.bound {
+		if b.renamed {
+			return t, nil
+		}
+	}
+	return nil, nil
 }
+
+// needsQuotes reports whether Arc reads the channel at path only in quotes.
+func needsQuotes(path string) bool {
+	return parser.ChannelText(path, free) != path
+}
+
+// free reports that no symbol takes a name.
+func free(string) bool { return false }
 
 // textChannels returns each of channels as the text passes read it, by key.
 func textChannels(channels []Channel) map[Key]TextChannel {

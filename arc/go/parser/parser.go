@@ -279,7 +279,7 @@ func parseWithContext[T any](
 	var (
 		lexer              = newLexer(source, cfg, bodyStart)
 		tokens antlr.Lexer = lexer
-		errLis             = &errorListener{Diagnostics: diag, cfg: cfg}
+		errLis             = &errorListener{Diagnostics: diag}
 		lexLis             = errLis
 	)
 	if position != nil {
@@ -389,7 +389,6 @@ type errorListener struct {
 	// position, when set, maps a line and column the lexer counts to the enclosing
 	// source.
 	position func(line, column int) (int, int)
-	cfg      Config
 }
 
 // positionedTokens gives each token the position of its first rune in an enclosing
@@ -451,8 +450,9 @@ func (e *errorListener) SyntaxError(
 	e.Add(d)
 }
 
-// pathHint returns the rename hint for the dotted name around the offending token when
-// Arc cannot read one of its segments, such as a folder named a keyword.
+// pathHint returns the hint to quote the dotted name around the offending token when
+// Arc
+// does not lex one of its segments as an identifier, such as a folder named a keyword.
 func (e *errorListener) pathHint(recognizer antlr.Recognizer, offending any) string {
 	p, isParser := recognizer.(antlr.Parser)
 	t, isToken := offending.(antlr.Token)
@@ -475,8 +475,10 @@ func (e *errorListener) pathHint(recognizer antlr.Recognizer, offending any) str
 	if !strings.Contains(path, ".") {
 		return ""
 	}
-	hint, _ := UnreadableHint(path, e.cfg)
-	return hint
+	if ChannelText(path, func(string) bool { return false }) == path {
+		return ""
+	}
+	return QuoteHint(path)
 }
 
 // continuesPath reports whether next continues a dotted name at prev: a word and a dot
@@ -627,7 +629,7 @@ func endsOperand(back [2]int) bool {
 		return back[0] == ArcLexerDOT
 	case ArcLexerRPAREN, ArcLexerRBRACKET, ArcLexerINTEGER_LITERAL,
 		ArcLexerFLOAT_LITERAL, ArcLexerSTR_LITERAL, ArcLexerSTR_LITERAL_MULTI,
-		ArcLexerTRUE, ArcLexerFALSE:
+		ArcLexerCHANNEL_PATH, ArcLexerTRUE, ArcLexerFALSE:
 		return true
 	}
 	return false

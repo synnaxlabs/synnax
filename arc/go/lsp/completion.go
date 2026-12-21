@@ -771,6 +771,9 @@ func scopeCompletions(
 			continue
 		}
 		item := symbolCompletionItem(sym)
+		if sym.Kind == symbol.KindChannel {
+			insertChannelText(&item, scope)
+		}
 		if sym.Kind == symbol.KindModule {
 			name, importEdit := importBinding(doc, sym.Name, cfg)
 			if name != sym.Name {
@@ -782,6 +785,14 @@ func scopeCompletions(
 		items = append(items, item)
 	}
 	return items
+}
+
+// insertChannelText makes item, whose label is the path of a channel, insert the text
+// that names the channel at scope.
+func insertChannelText(item *protocol.CompletionItem, scope *symbol.Symbol) {
+	if text := scope.ChannelText(item.Label); text != item.Label {
+		item.InsertText = protocol.NewOptional(text)
+	}
 }
 
 func qualifiedMemberItem(
@@ -1180,16 +1191,20 @@ func (s *Server) getAuthorityEntryCompletions(
 	)
 	existingSet := set.New(existing...)
 	var items []protocol.CompletionItem
-	appendChanCompletions := func(name string, t types.Type) {
-		if t.Kind != types.KindChan || existingSet.Contains(name) {
+	appendChanCompletions := func(scope, sym *symbol.Symbol) {
+		if sym.Type.Kind != types.KindChan || existingSet.Contains(sym.Name) {
 			return
 		}
-		existingSet.Add(name)
-		items = append(items, protocol.CompletionItem{
-			Label:  name,
+		existingSet.Add(sym.Name)
+		item := protocol.CompletionItem{
+			Label:  sym.Name,
 			Kind:   protocol.CompletionItemKindVariable,
-			Detail: protocol.NewOptional(t.String()),
-		})
+			Detail: protocol.NewOptional(sym.Type.String()),
+		}
+		if sym.Kind == symbol.KindChannel {
+			insertChannelText(&item, scope)
+		}
+		items = append(items, item)
 	}
 	if root != nil {
 		symbols, err := root.Search(ctx, prefix)
@@ -1200,7 +1215,7 @@ func (s *Server) getAuthorityEntryCompletions(
 			)
 		}
 		for _, sym := range symbols {
-			appendChanCompletions(sym.Name, sym.Type)
+			appendChanCompletions(root, sym)
 		}
 	}
 	if doc.IR.Symbols != nil {
@@ -1212,7 +1227,7 @@ func (s *Server) getAuthorityEntryCompletions(
 			)
 		}
 		for _, scope := range scopes {
-			appendChanCompletions(scope.Name, scope.Type)
+			appendChanCompletions(doc.IR.Symbols, scope)
 		}
 	}
 	return items
@@ -1246,22 +1261,26 @@ func (s *Server) collectSymbols(
 ) []protocol.CompletionItem {
 	seen := make(set.Set[string])
 	var items []protocol.CompletionItem
-	addItem := func(name string, t types.Type) {
-		if seen.Contains(name) || !filter(t) {
+	addItem := func(scope, sym *symbol.Symbol) {
+		if seen.Contains(sym.Name) || !filter(sym.Type) {
 			return
 		}
-		seen.Add(name)
-		items = append(items, protocol.CompletionItem{
-			Label:  name,
+		seen.Add(sym.Name)
+		item := protocol.CompletionItem{
+			Label:  sym.Name,
 			Kind:   protocol.CompletionItemKindVariable,
-			Detail: protocol.NewOptional(t.String()),
-		})
+			Detail: protocol.NewOptional(sym.Type.String()),
+		}
+		if sym.Kind == symbol.KindChannel {
+			insertChannelText(&item, scope)
+		}
+		items = append(items, item)
 	}
 	if root != nil {
 		symbols, err := root.Search(ctx, prefix)
 		if err == nil {
 			for _, sym := range symbols {
-				addItem(sym.Name, sym.Type)
+				addItem(root, sym)
 			}
 		}
 	}
@@ -1269,7 +1288,7 @@ func (s *Server) collectSymbols(
 		scopes, err := doc.IR.Symbols.Search(ctx, prefix)
 		if err == nil {
 			for _, scope := range scopes {
-				addItem(scope.Name, scope.Type)
+				addItem(doc.IR.Symbols, scope)
 			}
 		}
 	}

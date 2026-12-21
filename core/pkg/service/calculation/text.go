@@ -12,7 +12,6 @@ package calculation
 import (
 	"context"
 
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
@@ -124,16 +123,13 @@ func (s *Service) AnalyzeText(
 			snap,
 			lookups,
 			symbols,
-			nil,
 			c.Reads,
 			nil,
 		)
 		if err != nil {
 			return nil, false, err
 		}
-		channels := symbol.NewRoot(guard, nil, symbol.WithParserConfig(parser.Config{
-			AllowDashedNames: resolver.AllowDashedNames(s.channels),
-		}))
+		channels := symbol.NewRoot(guard, nil)
 		guard.Bind(channels)
 		return func(int, int) *symbol.Symbol { return channels }, false, nil
 	}

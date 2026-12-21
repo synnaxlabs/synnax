@@ -39,8 +39,8 @@ var _ = Describe("Folder text upgrade", func() {
 				func(cs []channelv1.Channel) {
 					cs[0].Internal, cs[0].Group = true, &stand.Key
 					cs[1].Group = &stand.Key
-					cs[3].Expression = "Metrics_2 f32 := 2.0\n" +
-						"return Metrics * Metrics_2 + pt"
+					cs[3].Expression = "y := Metrics * 1.0\nMetrics := 2.0\n" +
+						"return y + Metrics + pt"
 				},
 				stand,
 				folder(channelv1.MetricsFolder),
@@ -59,14 +59,14 @@ var _ = Describe("Folder text upgrade", func() {
 			Expect(descriptions).To(ContainElement(
 				`The upgrade renamed channel "pt" to "pt_2", but the text of ` +
 					`calculated channel "doubled" still reads the old name at line ` +
-					`2, column 30, because the upgrade keeps a whole text when a ` +
+					`3, column 22, because the upgrade keeps a whole text when a ` +
 					`symbol that it declares holds the name of one of its reads. ` +
 					`Edit the text so that it reads the channel.`,
 			))
 		})
 
-	It("Should write the new name of a channel under a folder that Arc cannot read "+
-		"bare", func(ctx SpecContext) {
+	It("Should write in quotes the path of a renamed channel under a folder with a "+
+		"space", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		stand, plant := folder("Stand A"), folder("plant")
 		plant.Parent = &resource.ID{Type: resource.TypeGroup, Key: stand.Key.String()}
@@ -85,9 +85,11 @@ var _ = Describe("Folder text upgrade", func() {
 		arcs := storeArcs(ctx, n, []string{"x := pt"}, []string{"{ return pt }"})
 		MustOpenContext(layer.Open(ctx, n))
 		Expect(namesOf(ctx, n, stored)[stored[1].Key()]).To(Equal("pt_2"))
-		Expect(expressionOf(ctx, n, stored[2].Key())).To(Equal("return pt_2 * 2"))
-		Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := pt_2"))
-		Expect(sourceOf(ctx, n, arcs[1])).To(Equal("{ return pt_2 }"))
+		Expect(
+			expressionOf(ctx, n, stored[2].Key()),
+		).To(Equal("return 'Stand A.plant.pt_2' * 2"))
+		Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := 'Stand A.plant.pt_2'"))
+		Expect(sourceOf(ctx, n, arcs[1])).To(Equal("{ return 'Stand A.plant.pt_2' }"))
 		Expect(keptStatuses(ctx, n)).To(BeEmpty())
 	})
 

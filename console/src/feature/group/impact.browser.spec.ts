@@ -673,28 +673,46 @@ describe("folder impact dialog", () => {
       );
     });
 
-    it("should rename a folder whose new path a program cannot read", async () => {
+    it("should quote the path of a program when the new folder name has a space", async () => {
       const top = await createFolder();
       const folder = await createFolder(top);
       const ch = await createChannel(folder);
-      const text = programText(pathOf(top.name, folder.name, ch.name));
       const program = await createProgram(pathOf(top.name, folder.name, ch.name));
       await renderChannelTree(top);
       const name = `rig ${uniqueName("folder")}`;
       await renameRow(folder.name, name);
+      const edits = await findGroupOf("Text edited to the new paths");
+      await within(edits).findByText(program.name);
+      fireEvent.click(await findLastEnabledButton("Rename"));
+      await waitFor(async () => expect(await nameOf(folder)).toBe(name));
+      await waitFor(async () =>
+        expect(await textOf(program)).toBe(
+          programText(`'${pathOf(top.name, name, ch.name)}'`),
+        ),
+      );
+    });
+
+    it("should keep a program whose raw format string cannot hold the new path", async () => {
+      const top = await createFolder();
+      const folder = await createFolder(top);
+      const ch = await createChannel(folder);
+      const raw = `func a() str {\n    return rf"{${pathOf(top.name, folder.name, ch.name)}}"\n}`;
+      const program = await createProgramFrom(raw);
+      await renderChannelTree(top);
+      const name = `rig "${uniqueName("folder")}"`;
+      await renameRow(folder.name, name);
       const kept = await findGroupOf("Text that cannot be edited");
       await within(kept).findByText(program.name);
-      expect(within(kept).getByText("Unreadable name")).toBeTruthy();
+      expect(within(kept).getByText("In a raw format string")).toBeTruthy();
       const rename = await findLastEnabledButton("Rename");
       expect(rename.className).not.toContain(WARNS);
       fireEvent.click(rename);
       await waitFor(async () => expect(await nameOf(folder)).toBe(name));
-      expect(await textOf(program, createTestClient())).toBe(text);
+      expect(await textOf(program, createTestClient())).toBe(raw);
     });
 
-    it("should edit a program that names a channel of a folder without its group", async () => {
+    it("should edit a quoted path and keep its quotes", async () => {
       const top = await createFolder();
-      // Arc cannot read a path with a space, so the move keeps the bare name.
       const folder = await client.groups.create({
         parent: group.resourceID(top.key),
         name: `rig ${uniqueName("folder")}`,
@@ -711,7 +729,9 @@ describe("folder impact dialog", () => {
       const move = impact.moveChannels([ch.key], folder.key);
       const { token } = await client.impact.plan(move);
       await client.impact.apply(move, { token });
-      expect(await textOf(program)).toBe(programText(ch.name));
+      expect(await textOf(program)).toBe(
+        programText(`'${pathOf(top.name, folder.name, ch.name)}'`),
+      );
       await renderChannelTree(top);
       const name = uniqueName("folder");
       await renameRow(folder.name, name);
@@ -721,7 +741,7 @@ describe("folder impact dialog", () => {
       await waitFor(async () => expect(await nameOf(folder)).toBe(name));
       await waitFor(async () =>
         expect(await textOf(program)).toBe(
-          programText(pathOf(top.name, name, ch.name)),
+          programText(`'${pathOf(top.name, name, ch.name)}'`),
         ),
       );
     });

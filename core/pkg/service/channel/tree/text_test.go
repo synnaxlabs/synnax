@@ -12,7 +12,6 @@ package tree_test
 import (
 	"context"
 	"time"
-	"unicode/utf8"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -69,7 +68,7 @@ var _ = Describe("Text pass", Ordered, func() {
 		})).To(Succeed())
 		return g
 	}
-	// spaced returns a folder name with a space, which Arc cannot read in a path.
+	// spaced returns a folder name with a space, whose path Arc reads only in quotes.
 	spaced := func() string { return "rig " + UniqueChannelName() }
 	// createData creates an indexed data channel named name in the folder g, or at the
 	// top for nil.
@@ -196,15 +195,6 @@ var _ = Describe("Text pass", Ordered, func() {
 		})
 	}
 
-	planDelete := func(ctx SpecContext, ch channel.Channel) impact.Plan {
-		GinkgoHelper()
-		return MustSucceed(layer.Impact.Plan(
-			ctx,
-			db,
-			[]resource.ID{channel.ResourceID(ch.Key())},
-			impact.PlanOptions{},
-		))
-	}
 	move := func(ctx SpecContext, keys []channel.Key, to *group.Group) impact.Plan {
 		GinkgoHelper()
 		pass := MustSucceed(svc.PrepareMove(ctx, keys, &to.Key))
@@ -224,23 +214,16 @@ var _ = Describe("Text pass", Ordered, func() {
 		GinkgoHelper()
 		AwaitLists(ctx, layer.Arc, db, arcKey(id), HaveField("Reads", Equal(keys)))
 	}
-	// keep creates a channel at the top and an Arc that reads it bare, then moves the
-	// channel into f. When Arc cannot read the path of f, the move keeps the bare name,
-	// and the Arc's lists keep the channel for it.
-	keep := func(ctx SpecContext, f group.Group) (channel.Channel, resource.ID) {
+	// quoted creates a channel at the top and an Arc that reads it bare, then moves the
+	// channel into f, whose name holds a space, so the text takes the path in quotes.
+	quoted := func(ctx SpecContext, f group.Group) (channel.Channel, resource.ID) {
 		GinkgoHelper()
 		ch := createIn(ctx, nil)
 		a := createArc(ctx, fn32(ch.Name))
 		awaitReads(ctx, a, ch.Key())
 		move(ctx, []channel.Key{ch.Key()}, &f)
+		Expect(arcText(ctx, a)).To(HaveSuffix("." + ch.Name + "'\n}"))
 		return ch, a
-	}
-	// setText replaces the text of the Arc id with raw in tx.
-	setText := func(ctx SpecContext, tx gorp.Tx, id resource.ID, raw string) error {
-		return layer.Arc.NewWriter(tx).EditText(ctx, arcKey(id), []text.Edit{{
-			End:  utf8.RuneCountInString(arcText(ctx, id)),
-			Text: raw,
-		}})
 	}
 	// scoped returns Arc text that holds name as a local variable in one function and
 	// as a parameter in another, and with read, a bare read of the channel in a third.
@@ -374,17 +357,28 @@ var _ = Describe("Text pass", Ordered, func() {
 				To(Equal("func a() f64 {\n    return " + f.Name + "." + name + " +\n"))
 		})
 
-		It("Should note, and keep, a bare name that a rename in a folder whose path "+
-			"Arc cannot read takes from the guard, with a top channel of the name",
+		It("Should keep the quotes of a path, and never bind a top channel of the name",
 			func(ctx SpecContext) {
-				ch, a := keep(ctx, createFolder(ctx, spaced(), nil))
+				f := createFolder(ctx, spaced(), nil)
+				ch, a := quoted(ctx, f)
 				createData(ctx, ch.Name, nil)
-				planned := rename(ctx, ch.Key(), UniqueChannelName())
-				Expect(planned.Entries).To(ConsistOf(
-					noted(a, impact.NoteBareRebind, impact.NoteUnreadablePath),
-				))
-				Expect(arcText(ctx, a)).To(Equal(fn32(ch.Name)))
+				name := UniqueChannelName()
+				planned := rename(ctx, ch.Key(), name)
+				Expect(planned.Entries).To(ConsistOf(updateText(a)))
+				Expect(arcText(ctx, a)).To(Equal(fn32("'" + f.Name + "." + name + "'")))
 			})
+
+		It("Should quote a name that a local takes", func(ctx SpecContext) {
+			ch := createIn(ctx, nil)
+			name := UniqueChannelName()
+			src := func(ref string) string {
+				return "func a() f32 {\n    " + name + " := 1.0\n    return " + ref + "\n}"
+			}
+			a := createArc(ctx, src(ch.Name))
+			planned := rename(ctx, ch.Key(), name)
+			Expect(planned.Entries).To(ConsistOf(updateText(a)))
+			Expect(arcText(ctx, a)).To(Equal(src("'" + name + "'")))
+		})
 	})
 
 	Describe("Channel move", func() {
@@ -449,52 +443,62 @@ var _ = Describe("Text pass", Ordered, func() {
 			Expect(arcText(ctx, a)).To(Equal(fn(g.Name + "." + idx.Name)))
 		})
 
-		It("Should note, and keep, a bare name that a move into a folder whose path "+
-			"Arc cannot read would edit, and refuse its next compile", func(
-			ctx SpecContext,
-		) {
-			g := createFolder(ctx, spaced(), nil)
-			ch := createIn(ctx, nil)
-			a := createArc(ctx, fn32(ch.Name))
-			awaitReads(ctx, a, ch.Key())
-			planned := move(ctx, []channel.Key{ch.Key()}, &g)
-			Expect(planned.Entries).To(ConsistOf(noted(a, impact.NoteUnreadablePath)))
-			Expect(arcText(ctx, a)).To(Equal(fn32(ch.Name)))
-			Expect(layer.Arc.CompileProgram(ctx, arcKey(a))).Error().To(MatchError(
-				ContainSubstring(`"` + ch.Name + `" read a channel in a folder that ` +
-					`Arc cannot read by its path`),
-			))
-		})
+		It("Should quote the path of a folder whose name holds a space, and compile",
+			func(ctx SpecContext) {
+				g := createFolder(ctx, spaced(), nil)
+				ch := createIn(ctx, nil)
+				a := createArc(ctx, fn32(ch.Name))
+				planned := move(ctx, []channel.Key{ch.Key()}, &g)
+				Expect(planned.Entries).To(ConsistOf(updateText(a)))
+				Expect(arcText(ctx, a)).
+					To(Equal(fn32("'" + g.Name + "." + ch.Name + "'")))
+				compiled := MustSucceed(layer.Arc.CompileProgram(ctx, arcKey(a)))
+				Expect(compiled.Program.Functions).To(ContainElement(
+					HaveField("Channels.Read", HaveKey(uint32(ch.Key()))),
+				))
+			})
 
-		It("Should edit a bare name that a folder Arc cannot read kept to the path "+
-			"that a move gives it, and never bind a top channel of the name", func(
-			ctx SpecContext,
-		) {
-			unreadable := createFolder(ctx, spaced(), nil)
-			g := createFolder(ctx, UniqueChannelName(), nil)
+		It(
+			"Should keep the quotes of a path whose new form needs none, and never bind "+
+				"a top channel of the name",
+			func(ctx SpecContext) {
+				g := createFolder(ctx, UniqueChannelName(), nil)
+				ch, a := quoted(ctx, createFolder(ctx, spaced(), nil))
+				namesake := createData(ctx, ch.Name, nil)
+				planned := move(ctx, []channel.Key{ch.Key()}, &g)
+				Expect(planned.Entries).To(ConsistOf(updateText(a)))
+				Expect(
+					arcText(ctx, a),
+				).To(Equal(fn32("'" + g.Name + "." + ch.Name + "'")))
+				compiled := MustSucceed(layer.Arc.CompileProgram(ctx, arcKey(a)))
+				Expect(compiled.Program.Functions).To(SatisfyAll(
+					ContainElement(
+						HaveField("Channels.Read", HaveKey(uint32(ch.Key()))),
+					),
+					Not(ContainElement(
+						HaveField("Channels.Read", HaveKey(uint32(namesake.Key()))),
+					)),
+				))
+			},
+		)
+
+		It("Should note, and keep, a name in a raw format string that cannot hold the "+
+			"new path", func(ctx SpecContext) {
+			g := createFolder(ctx, `rig "`+UniqueChannelName()+`"`, nil)
 			ch := createIn(ctx, nil)
-			a := createArc(ctx, fn32(ch.Name))
-			awaitReads(ctx, a, ch.Key())
-			move(ctx, []channel.Key{ch.Key()}, &unreadable)
-			namesake := createData(ctx, ch.Name, nil)
+			src := "func a() str {\n    return rf\"{" + ch.Name + "}\"\n}"
+			a := createArc(ctx, src)
 			planned := move(ctx, []channel.Key{ch.Key()}, &g)
-			Expect(planned.Entries).To(ConsistOf(updateText(a)))
-			Expect(arcText(ctx, a)).To(Equal(fn32(g.Name + "." + ch.Name)))
-			compiled := MustSucceed(layer.Arc.CompileProgram(ctx, arcKey(a)))
-			Expect(compiled.Program.Functions).To(SatisfyAll(
-				ContainElement(HaveField("Channels.Read", HaveKey(uint32(ch.Key())))),
-				Not(ContainElement(
-					HaveField("Channels.Read", HaveKey(uint32(namesake.Key()))),
-				)),
-			))
+			Expect(planned.Entries).To(ConsistOf(noted(a, impact.NoteFormatSplit)))
+			Expect(arcText(ctx, a)).To(Equal(src))
 		})
 
 		It("Should refuse a pick on a holder whose text it only notes", func(
 			ctx SpecContext,
 		) {
-			g := createFolder(ctx, spaced(), nil)
+			g := createFolder(ctx, `rig "`+UniqueChannelName()+`"`, nil)
 			ch := createIn(ctx, nil)
-			a := createArc(ctx, fn(ch.Name))
+			a := createArc(ctx, "func a() str {\n    return rf\"{"+ch.Name+"}\"\n}")
 			Expect(svc.PlanMove(
 				ctx,
 				db,
@@ -510,21 +514,23 @@ var _ = Describe("Text pass", Ordered, func() {
 			))
 		})
 
-		DescribeTable("Should note a bare name on a move only where Arc binds it to "+
+		DescribeTable("Should edit a bare name on a move only where Arc binds it to "+
 			"the moved channel", func(
 			ctx SpecContext,
 			src func(string) string,
-			notes bool,
+			edits bool,
 		) {
 			g := createFolder(ctx, spaced(), nil)
 			ch := createIn(ctx, nil)
 			a := createArc(ctx, src(ch.Name))
 			planned := move(ctx, []channel.Key{ch.Key()}, &g)
-			if notes {
+			if edits {
 				Expect(planned.Entries).To(ContainElement(SatisfyAll(
 					HaveField("Record", a),
-					HaveField("Notes", ContainElement(impact.NoteUnreadablePath)),
+					HaveField("Effect", impact.EffectUpdateText),
 				)))
+				Expect(arcText(ctx, a)).
+					To(ContainSubstring("'" + g.Name + "." + ch.Name + "'"))
 			} else {
 				Expect(planned.Entries).ToNot(ContainElement(HaveField("Record", a)))
 			}
@@ -691,30 +697,27 @@ var _ = Describe("Text pass", Ordered, func() {
 			},
 		)
 
-		It("Should note, and keep, a path that Arc cannot read after the rename",
-			func(ctx SpecContext) {
-				f := createFolder(ctx, UniqueChannelName(), nil)
-				ch := createIn(ctx, &f)
-				body := f.Name + "." + ch.Name
-				a := createArc(ctx, fn(body))
-				planned := renameFolder(ctx, f, spaced())
-				Expect(planned.Entries).To(ConsistOf(
-					noted(a, impact.NoteUnreadablePath),
-				))
-				Expect(arcText(ctx, a)).To(Equal(fn(body)))
-			},
-		)
+		It("Should quote a path that needs quotes after the rename", func(
+			ctx SpecContext,
+		) {
+			f := createFolder(ctx, UniqueChannelName(), nil)
+			ch := createIn(ctx, &f)
+			a := createArc(ctx, fn(f.Name+"."+ch.Name))
+			name := spaced()
+			planned := renameFolder(ctx, f, name)
+			Expect(planned.Entries).To(ConsistOf(updateText(a)))
+			Expect(arcText(ctx, a)).To(Equal(fn("'" + name + "." + ch.Name + "'")))
+		})
 
-		It("Should edit a bare name that a folder Arc cannot read kept to the path "+
-			"that a rename of the folder gives it, and never bind a top channel of "+
-			"the name", func(ctx SpecContext) {
+		It("Should edit a quoted path below a renamed folder, and never bind a top "+
+			"channel of the name", func(ctx SpecContext) {
 			u := createFolder(ctx, spaced(), nil)
-			ch, a := keep(ctx, u)
+			ch, a := quoted(ctx, u)
 			namesake := createData(ctx, ch.Name, nil)
 			name := UniqueChannelName()
 			planned := renameFolder(ctx, u, name)
 			Expect(planned.Entries).To(ConsistOf(updateText(a)))
-			Expect(arcText(ctx, a)).To(Equal(fn32(name + "." + ch.Name)))
+			Expect(arcText(ctx, a)).To(Equal(fn32("'" + name + "." + ch.Name + "'")))
 			compiled := MustSucceed(layer.Arc.CompileProgram(ctx, arcKey(a)))
 			Expect(compiled.Program.Functions).To(SatisfyAll(
 				ContainElement(HaveField("Channels.Read", HaveKey(uint32(ch.Key())))),
@@ -724,32 +727,25 @@ var _ = Describe("Text pass", Ordered, func() {
 			))
 		})
 
-		It("Should note, and keep, a bare name that a rename of its folder to "+
-			"another name Arc cannot read would edit", func(ctx SpecContext) {
-			u := createFolder(ctx, spaced(), nil)
-			ch, a := keep(ctx, u)
-			planned := renameFolder(ctx, u, spaced())
-			Expect(planned.Entries).To(ConsistOf(noted(a, impact.NoteUnreadablePath)))
-			Expect(arcText(ctx, a)).To(Equal(fn32(ch.Name)))
-		})
+		It(
+			"Should edit a quoted path when a folder above its folder takes another name",
+			func(ctx SpecContext) {
+				f := createFolder(ctx, UniqueChannelName(), nil)
+				u := createFolder(ctx, spaced(), &f)
+				ch, a := quoted(ctx, u)
+				name := UniqueChannelName()
+				planned := renameFolder(ctx, f, name)
+				Expect(planned.Entries).To(ConsistOf(updateText(a)))
+				Expect(arcText(ctx, a)).
+					To(Equal(fn32("'" + name + "." + u.Name + "." + ch.Name + "'")))
+			},
+		)
 
-		It("Should note, and keep, a bare name that a folder Arc cannot read kept "+
-			"below a folder that a rename gives another path", func(ctx SpecContext) {
-			f := createFolder(ctx, UniqueChannelName(), nil)
-			ch, a := keep(ctx, createFolder(ctx, spaced(), &f))
-			planned := renameFolder(ctx, f, UniqueChannelName())
-			Expect(planned.Entries).To(ConsistOf(noted(a, impact.NoteUnreadablePath)))
-			Expect(arcText(ctx, a)).To(Equal(fn32(ch.Name)))
-		})
-
-		It("Should edit a bare name that a folder Arc cannot read kept to the path "+
-			"that a move of a folder below it gives it, and never bind a top "+
-			"channel of the name", func(ctx SpecContext) {
+		It("Should edit a quoted path below a moved folder", func(ctx SpecContext) {
 			u := createFolder(ctx, spaced(), nil)
 			f := createFolder(ctx, UniqueChannelName(), &u)
 			to := createFolder(ctx, UniqueChannelName(), nil)
-			ch, a := keep(ctx, f)
-			namesake := createData(ctx, ch.Name, nil)
+			ch, a := quoted(ctx, f)
 			keys := []group.Key{f.Key}
 			pass := MustSucceed(svc.PrepareMoveGroups(ctx, keys, &to.Key))
 			planned := MustSucceed(svc.PlanMoveGroups(
@@ -767,34 +763,40 @@ var _ = Describe("Text pass", Ordered, func() {
 				)
 			})).To(Succeed())
 			Expect(arcText(ctx, a)).
-				To(Equal(fn32(to.Name + "." + f.Name + "." + ch.Name)))
-			compiled := MustSucceed(layer.Arc.CompileProgram(ctx, arcKey(a)))
-			Expect(compiled.Program.Functions).To(SatisfyAll(
-				ContainElement(HaveField("Channels.Read", HaveKey(uint32(ch.Key())))),
-				Not(ContainElement(
-					HaveField("Channels.Read", HaveKey(uint32(namesake.Key()))),
-				)),
-			))
+				To(Equal(fn32("'" + to.Name + "." + f.Name + "." + ch.Name + "'")))
 		})
 
-		It("Should leave a bare name that a folder Arc cannot read kept, with no "+
-			"entry, when an ungroup puts its channel at the top", func(
+		It("Should edit the quoted path of a tombstone below a renamed folder", func(
 			ctx SpecContext,
 		) {
-			u := createFolder(ctx, spaced(), nil)
-			ch, a := keep(ctx, u)
-			groups := []group.Key{u.Key}
-			planned := MustSucceed(svc.PlanUngroup(ctx, db, groups, nil, nil))
-			Expect(planned.Entries).ToNot(ContainElement(HaveField("Record", a)))
-			Expect(inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
-				return svc.ApplyUngroup(ctx, tx, groups, nil, nil, planned.Token)
-			})).To(Succeed())
-			Expect(arcText(ctx, a)).To(Equal(fn32(ch.Name)))
-			compiled := MustSucceed(layer.Arc.CompileProgram(ctx, arcKey(a)))
-			Expect(compiled.Program.Functions).To(ContainElement(
-				HaveField("Channels.Read", HaveKey(uint32(ch.Key()))),
-			))
+			f := createFolder(ctx, spaced(), nil)
+			dead := deleteShown(ctx, f)
+			a := createArc(ctx, fn("'"+f.Name+"."+dead.Name+"'"))
+			name := spaced()
+			planned := renameFolder(ctx, f, name)
+			Expect(planned.Entries).To(ContainElement(updateText(a)))
+			Expect(arcText(ctx, a)).To(Equal(fn("'" + name + "." + dead.Name + "'")))
 		})
+
+		It(
+			"Should drop the folder from a quoted path when an ungroup puts its channel "+
+				"at the top",
+			func(ctx SpecContext) {
+				u := createFolder(ctx, spaced(), nil)
+				ch, a := quoted(ctx, u)
+				groups := []group.Key{u.Key}
+				planned := MustSucceed(svc.PlanUngroup(ctx, db, groups, nil, nil))
+				Expect(planned.Entries).To(ContainElement(updateText(a)))
+				Expect(inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
+					return svc.ApplyUngroup(ctx, tx, groups, nil, nil, planned.Token)
+				})).To(Succeed())
+				Expect(arcText(ctx, a)).To(Equal(fn32("'" + ch.Name + "'")))
+				compiled := MustSucceed(layer.Arc.CompileProgram(ctx, arcKey(a)))
+				Expect(compiled.Program.Functions).To(ContainElement(
+					HaveField("Channels.Read", HaveKey(uint32(ch.Key()))),
+				))
+			},
+		)
 
 		It("Should edit the text below a folder that a dispatch renames", func(
 			ctx SpecContext,
@@ -814,7 +816,7 @@ var _ = Describe("Text pass", Ordered, func() {
 			Expect(arcText(ctx, a)).To(Equal(fn(name + "." + ch.Name)))
 		})
 
-		// The Kelvin sign is not ASCII, so Arc cannot read it, but its NFC is "K".
+		// The Kelvin sign is not ASCII, but its NFC form is "K".
 		It("Should edit the text below a renamed folder to the name it stores in NFC",
 			func(ctx SpecContext) {
 				f := createFolder(ctx, UniqueChannelName(), nil)
@@ -879,138 +881,17 @@ var _ = Describe("Text pass", Ordered, func() {
 		).To(Equal(fn(ch.Name + " + " + f.Name + "." + dead.Name)))
 	})
 
-	DescribeTable("Should note a bare name of a deleted channel only when Arc cannot "+
-		"read its path", func(ctx SpecContext, unreadable bool) {
-		name := UniqueChannelName()
-		if unreadable {
-			name = spaced()
-		}
-		ch, a := keep(ctx, createFolder(ctx, name, nil))
+	It("Should list no text entry for the delete of a channel that text names", func(
+		ctx SpecContext,
+	) {
+		ch, a := quoted(ctx, createFolder(ctx, spaced(), nil))
 		planned := MustSucceed(layer.Impact.Plan(
 			ctx,
 			db,
 			[]resource.ID{channel.ResourceID(ch.Key())},
 			impact.PlanOptions{},
 		))
-		if unreadable {
-			Expect(planned.Entries).
-				To(ContainElement(noted(a, impact.NoteBareRebind)))
-		} else {
-			Expect(planned.Entries).ToNot(ContainElement(HaveField("Record", a)))
-		}
-	},
-		Entry("in a folder that Arc reads", false),
-		Entry("in a folder whose name holds a space", true),
-	)
-
-	DescribeTable("Should note a bare name of a deleted channel only where Arc binds "+
-		"it to the channel", func(
-		ctx SpecContext,
-		src func(string) string,
-		notes bool,
-	) {
-		ch, a := keep(ctx, createFolder(ctx, spaced(), nil))
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return setText(ctx, tx, a, src(ch.Name))
-		})).To(Succeed())
-		entries := planDelete(ctx, ch).Entries
-		if notes {
-			Expect(entries).To(ContainElement(noted(a, impact.NoteBareRebind)))
-		} else {
-			Expect(entries).ToNot(ContainElement(HaveField("Record", a)))
-		}
-	},
-		Entry("a local, a parameter, and a bare read",
-			func(name string) string { return scoped(name, true) }, true),
-		Entry("only a local and a parameter",
-			func(name string) string { return scoped(name, false) }, false),
-		Entry("text that does not parse",
-			func(name string) string { return "x := := " + name + " +" }, true),
-	)
-
-	It("Should note a calculation whose expression holds a bare name of a deleted "+
-		"channel", func(ctx SpecContext) {
-		f := createFolder(ctx, spaced(), nil)
-		ch := createIn(ctx, nil)
-		calc := createCalculation(ctx, "return "+ch.Name+" * 2")
-		Expect(calc.Reads).To(Equal([]channel.Key{ch.Key()}))
-		Expect(move(ctx, []channel.Key{ch.Key()}, &f).Entries).To(ContainElement(
-			noted(calculation.ResourceID(calc.Key), impact.NoteUnreadablePath),
-		))
-		Expect(expression(ctx, calc.Key)).To(Equal("return " + ch.Name + " * 2"))
-		Expect(planDelete(ctx, ch).Entries).To(ContainElement(
-			noted(calculation.ResourceID(calc.Key), impact.NoteBareRebind),
-		))
-	})
-
-	It("Should not note a calculation that the delete of its output removes", func(
-		ctx SpecContext,
-	) {
-		f := createFolder(ctx, spaced(), nil)
-		ch := createIn(ctx, nil)
-		calc := createCalculation(ctx, "return "+ch.Name+" * 2")
-		Expect(calc.Reads).To(Equal([]channel.Key{ch.Key()}))
-		Expect(move(ctx, []channel.Key{ch.Key()}, &f).Entries).To(ContainElement(
-			noted(calculation.ResourceID(calc.Key), impact.NoteUnreadablePath),
-		))
-		Expect(expression(ctx, calc.Key)).To(Equal("return " + ch.Name + " * 2"))
-		planned := MustSucceed(layer.Impact.Plan(
-			ctx,
-			db,
-			[]resource.ID{
-				channel.ResourceID(ch.Key()),
-				channel.ResourceID(calc.Output),
-			},
-			impact.PlanOptions{},
-		))
-		Expect(planned.Entries).ToNot(ContainElement(
-			HaveField("Notes", ContainElement(impact.NoteBareRebind)),
-		))
-	})
-
-	It("Should note a bare name of two deleted channels that share it", func(
-		ctx SpecContext,
-	) {
-		lower, a := keep(ctx, createFolder(ctx, spaced(), nil))
-		g := createFolder(ctx, spaced(), nil)
-		higher := createIn(ctx, &g)
-		// A v0.62 Core can store one name twice.
-		higher.Name = lower.Name
-		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &higher)).
-			To(Succeed())
-		Expect(MustSucceed(layer.Impact.Plan(
-			ctx,
-			db,
-			[]resource.ID{
-				channel.ResourceID(lower.Key()),
-				channel.ResourceID(higher.Key()),
-			},
-			impact.PlanOptions{},
-		)).Entries).To(ContainElement(noted(a, impact.NoteBareRebind)))
-	})
-
-	It("Should note a bare name that the delete's own transaction wrote", func(
-		ctx SpecContext,
-	) {
-		ch, a := keep(ctx, createFolder(ctx, spaced(), nil))
-		// Text that does not parse keeps the lists and no longer names the channel.
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return setText(ctx, tx, a, "x := :=")
-		})).To(Succeed())
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := setText(ctx, tx, a, fn32(ch.Name)); err != nil {
-				return err
-			}
-			planned := MustSucceed(layer.Impact.Plan(
-				ctx,
-				tx,
-				[]resource.ID{channel.ResourceID(ch.Key())},
-				impact.PlanOptions{},
-			))
-			Expect(planned.Entries).
-				To(ContainElement(noted(a, impact.NoteBareRebind)))
-			return nil
-		})).To(Succeed())
+		Expect(planned.Entries).ToNot(ContainElement(HaveField("Record", a)))
 	})
 
 	Describe("Check at apply", func() {

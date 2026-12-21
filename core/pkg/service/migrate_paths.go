@@ -36,13 +36,13 @@ import (
 // graph function body, and the expression of each calculation, a bare name reads the
 // channel of that name with the highest key (channelv1.PathRename), since an older Core
 // read any one of them, in no fixed order. When that channel is in a folder, the name
-// becomes its path, read with cfg. The name stays bare when Arc cannot read the path,
-// or when the text cannot take it, and then an Arc adds the channel to its lists, and a
-// calculation to its reads, which their compiles check. A warning status reports each
-// name kept bare, except an Arc name whose path Arc cannot read, which the lists of the
-// Arc keep. It also reports each name in a folder whose path the upgrade wrote, when
-// channels in other folders also hold the name. It runs after newRenameReport, so text
-// holds the new names.
+// becomes its path, in quotes where Arc needs them. The name stays when the text cannot
+// take the path, and then an Arc adds the channel to its lists, and a calculation to
+// its
+// reads, which their compiles check. A warning status reports each name kept. It also
+// reports each name in a folder whose path the upgrade wrote, when channels in other
+// folders also hold the name. The pass lexes text with cfg. It runs after
+// newRenameReport, so text holds the new names.
 func newPathMigration(cfg parser.Config, statuses *status.Service) gorp.Migration {
 	return migrate.New(
 		"v63_channel_paths",
@@ -91,7 +91,7 @@ func newPathPass(
 		return nil, nil
 	}
 	var err error
-	p.renames, err = channel.PathRename(ctx, tx, p.channels, cfg)
+	p.renames, err = channel.PathRename(ctx, tx, p.channels)
 	return p, err
 }
 
@@ -192,15 +192,9 @@ func (p *pathPass) calculations(
 		if err != nil {
 			return err
 		}
-		unreadable, err := rw.Unreadable(ctx, src)
-		if err != nil {
-			return err
-		}
 		const noun = "calculated channel"
 		name := names[c.Output]
-		kept := res
-		kept.References = slices.Concat(res.References, unreadable)
-		if err := p.reportKept(ctx, w, noun, name, "", kept); err != nil {
+		if err := p.reportKept(ctx, w, noun, name, "", res); err != nil {
 			return err
 		}
 		written := p.rewritten(res)
@@ -233,8 +227,9 @@ func (p *pathPass) rewritten(res channelv1.Result) []channel.Key {
 	return keys
 }
 
-// reportKept writes a warning status for each reference that res kept bare in the text
-// of the noun named holder, or of its graph function named function.
+// reportKept writes a warning status for each reference of a channel in a folder that
+// res kept on its name in the text of the noun named holder, or of its graph function
+// named function.
 func (p *pathPass) reportKept(
 	ctx context.Context,
 	w status.Writer,
@@ -249,17 +244,23 @@ func (p *pathPass) reportKept(
 		if !r.Kept {
 			continue
 		}
+		key, _ := p.renames.Bound(r.Name)
+		if _, folded := p.renames.Path(key); !folded {
+			continue
+		}
 		why := "the text does not parse, or its names do not bind"
 		fix := "Fix the text, then write the path in it."
-		if _, unreadable := parser.UnreadableHint(r.NewName, p.cfg); unreadable {
-			why = "Arc cannot read a folder name of the path"
-			fix = "Rename the folder whose name Arc cannot read, then write the new " +
-				"path in the text."
-		} else if r.Captured {
-			why = "a symbol that the text declares holds the name there, or the " +
-				"path names a member of an imported module"
-			fix = "Rename the symbol or the folder that takes the name, then write " +
-				"the path in the text."
+		switch {
+		case r.Captured:
+			why = "a symbol that the text declares also holds the name there"
+			fix = "Rename the symbol, then write the path in the text."
+		case r.Beside:
+			why = "the upgrade could not write the path at another place that reads " +
+				"the name"
+			fix = "Fix the other place, then write the path at both."
+		case r.Bound:
+			why = "the raw format string around the name cannot hold the path"
+			fix = "Remove the r before the string, then write the path in it."
 		}
 		s := status.Status[any]{
 			Name:    holder,

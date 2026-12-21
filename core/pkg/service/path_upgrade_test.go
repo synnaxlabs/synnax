@@ -27,12 +27,10 @@ import (
 )
 
 const (
-	// storedStandGuard is the stored compile error of a bare "pt" that read
-	// "Stand A.pt" before, beside a top-level "pt".
-	storedStandGuard = `"pt" read a channel in a folder that Arc cannot read by ` +
-		`its path, but a bare name now reads only a channel that is not in a folder`
-	// storedGuardHint is the hint of a stored compile error that names no path.
-	storedGuardHint = "open it in the editor to see the channel and how to fix it"
+	// storedMovedGuard is the stored compile error of a bare "pt" that read a channel
+	// in a folder before, beside a top-level "pt".
+	storedMovedGuard = `"pt" now reads a channel that is not in a folder, but it ` +
+		`read a channel in a folder before`
 )
 
 // statusDescriptions returns the description of each stored status with message.
@@ -124,10 +122,10 @@ var _ = Describe("Path upgrade", func() {
 		})
 
 	DescribeTable("Should upgrade the text of a module under the module rules",
-		func(ctx SpecContext, place, upgraded string, listed bool) {
+		func(ctx SpecContext, place, upgraded string) {
 			n := testutil.NewNode(ctx)
 			f := folder(place)
-			stored := storeV062(
+			storeV062(
 				ctx,
 				n,
 				[]string{"pt"},
@@ -137,32 +135,27 @@ var _ = Describe("Path upgrade", func() {
 			m := storeModule(ctx, n, "export func f() f32 { return pt }")
 			MustOpenContext(layer.Open(ctx, n))
 			Expect(sourceOf(ctx, n, m)).To(Equal(upgraded))
-			var reads []channel.Key
-			if listed {
-				reads = []channel.Key{stored[0].Key()}
-			}
-			Expect(listsOf(ctx, n, m)).To(Equal([2][]channel.Key{reads, nil}))
+			Expect(listsOf(ctx, n, m)).To(Equal([2][]channel.Key{}))
 			Expect(statusDescriptions(ctx, n, kept)).To(BeEmpty())
 		},
 		Entry(
 			"a bare name of a channel in a folder, as its path",
 			"plant",
 			"export func f() f32 { return plant.pt }",
-			false,
 		),
 		Entry(
-			"a channel in a folder that Arc cannot read, kept and listed",
+			"a bare name of a channel in a folder with a space, as its path in quotes",
 			"Stand A",
-			"export func f() f32 { return pt }",
-			true,
+			"export func f() f32 { return 'Stand A.pt' }",
 		),
 	)
 
-	It("Should keep a bare name of a channel in a folder that Arc cannot read, and "+
-		"list the channel in its Arc", func(ctx SpecContext) {
+	It("Should write in quotes the path of a channel in a folder with a space", func(
+		ctx SpecContext,
+	) {
 		n := testutil.NewNode(ctx)
 		stand := folder("Stand A")
-		stored := storeV062(
+		storeV062(
 			ctx,
 			n,
 			[]string{"pt", "out"},
@@ -171,19 +164,20 @@ var _ = Describe("Path upgrade", func() {
 			},
 			stand,
 		)
-		text := "func pass() {v f32} f32 { return v }\npt -> pass() -> out"
-		arcs := storeArcs(ctx, n, []string{text}, []string{"{ return pt }"})
+		arcs := storeArcs(
+			ctx,
+			n,
+			[]string{"func pass() {v f32} f32 { return v }\npt -> pass() -> out"},
+			[]string{"{ return pt }"},
+		)
 		MustOpenContext(layer.Open(ctx, n))
-		Expect(sourceOf(ctx, n, arcs[0])).To(Equal(text))
-		Expect(sourceOf(ctx, n, arcs[1])).To(Equal("{ return pt }"))
-		Expect(listsOf(ctx, n, arcs[0])).To(Equal([2][]channel.Key{
-			{stored[0].Key()},
-			{stored[1].Key()},
-		}))
-		Expect(listsOf(ctx, n, arcs[1])).To(Equal([2][]channel.Key{
-			{stored[0].Key()},
-			nil,
-		}))
+		Expect(sourceOf(ctx, n, arcs[0])).To(Equal(
+			"func pass() {v f32} f32 { return v }\n" +
+				"'Stand A.pt' -> pass() -> 'Stand A.out'",
+		))
+		Expect(sourceOf(ctx, n, arcs[1])).To(Equal("{ return 'Stand A.pt' }"))
+		Expect(listsOf(ctx, n, arcs[0])).To(Equal([2][]channel.Key{}))
+		Expect(listsOf(ctx, n, arcs[1])).To(Equal([2][]channel.Key{}))
 		Expect(statusDescriptions(ctx, n, kept)).To(BeEmpty())
 	})
 
@@ -207,74 +201,27 @@ var _ = Describe("Path upgrade", func() {
 		Expect(statusDescriptions(ctx, n, kept)).To(HaveLen(1))
 	})
 
-	Describe(
-		"A calculation that reads a channel in a folder that Arc cannot read",
-		func() {
-			var (
-				n      testutil.Node
-				l      *service.Layer
-				stored []channelv1.Channel
-			)
-			BeforeEach(func(ctx SpecContext) {
-				n = testutil.NewNode(ctx)
-				stand := folder("Stand A")
-				stored = storeV062(
-					ctx,
-					n,
-					[]string{"pt", "pt", "doubled"},
-					func(cs []channelv1.Channel) {
-						cs[1].Group = &stand.Key
-						cs[2].Expression = "return pt * 2"
-					},
-					stand,
-				)
-				l = MustOpenContext(layer.Open(ctx, n))
-			})
-
-			It("Should keep its bare name, add the channel to its reads, and fail its "+
-				"compile", func(ctx SpecContext) {
-				c := calculationOf(ctx, n, l.Calculation, stored[2].Key())
-				Expect(c.Expression).To(Equal("return pt * 2"))
-				Expect(c.Reads).To(Equal([]channel.Key{stored[1].Key()}))
-				Expect(statusDescriptions(ctx, n, kept)).To(ConsistOf(
-					`The text of calculated channel "doubled" reads channel "pt" by ` +
-						`a bare name at line 1, column 8. A bare name now reads only ` +
-						`a channel that is not in a folder. The upgrade did not ` +
-						`write the path of the channel in a folder that the text ` +
-						`read before, because Arc cannot read a folder name of the ` +
-						`path. Calculated channel "doubled" does not compile until ` +
-						`its text reads that path. Rename the folder whose name Arc ` +
-						`cannot read, then write the new path in the text. Open the ` +
-						`text in the editor to see the path.`,
-				))
-				Expect(statusDescriptions(ctx, n, failed)).To(ConsistOf(SatisfyAll(
-					ContainSubstring(storedStandGuard),
-					ContainSubstring(storedGuardHint),
-					Not(ContainSubstring("Stand A")),
-				)))
-			})
-
-			DescribeTable("Should refuse an edit that leaves the name bare",
-				func(ctx SpecContext, act calculation.Action) {
-					Expect(apply(ctx, n, l, stored[2].Key(), act)).To(MatchError(
-						SatisfyAll(
-							ContainSubstring(storedStandGuard),
-							Not(ContainSubstring("Stand A")),
-						),
-					))
-					Expect(calculationOf(ctx, n, l.Calculation, stored[2].Key()).Reads).
-						To(Equal([]channel.Key{stored[1].Key()}))
+	It("Should write in quotes the path that a calculation reads, and compile it",
+		func(ctx SpecContext) {
+			n := testutil.NewNode(ctx)
+			stand := folder("Stand A")
+			stored := storeV062(
+				ctx,
+				n,
+				[]string{"pt", "pt", "doubled"},
+				func(cs []channelv1.Channel) {
+					cs[1].Group = &stand.Key
+					cs[2].Expression = "return pt * 2"
 				},
-				Entry("an expression edit", setExpression("return pt * 3")),
-				Entry("an edit of the operations alone", calculation.NewSetAction(
-					calculation.SetPayload{
-						Path:  []string{"operations"},
-						Value: []calculation.Operation{},
-					},
-				)),
+				stand,
 			)
-		},
-	)
+			l := MustOpenContext(layer.Open(ctx, n))
+			c := calculationOf(ctx, n, l.Calculation, stored[2].Key())
+			Expect(c.Expression).To(Equal("return 'Stand A.pt' * 2"))
+			Expect(c.Reads).To(Equal([]channel.Key{stored[1].Key()}))
+			Expect(statusDescriptions(ctx, n, kept)).To(BeEmpty())
+			Expect(statusDescriptions(ctx, n, failed)).To(BeEmpty())
+		})
 
 	Describe(
 		"A calculation whose text holds a local of the name that it reads",
@@ -408,30 +355,70 @@ var _ = Describe("Path upgrade", func() {
 		),
 	)
 
-	It("Should list a kept channel of an Arc that imports a module, and fail its "+
-		"compile", func(ctx SpecContext) {
+	It("Should keep a name in a raw format string that cannot hold its path, and "+
+		"refuse a compile that would read the top-level channel of the name", func(
+		ctx SpecContext,
+	) {
 		n := testutil.NewNode(ctx)
-		stand := folder("Stand A")
+		rig := folder(`rig "A"`)
 		stored := storeV062(
 			ctx,
 			n,
 			[]string{"pt", "pt"},
-			func(cs []channelv1.Channel) { cs[1].Group = &stand.Key },
-			stand,
+			func(cs []channelv1.Channel) { cs[1].Group = &rig.Key },
+			rig,
 		)
 		storeModule(ctx, n, "export func f() f32 { return 1.0 }")
-		text := "import m\nfunc g() f32 { return pt + m.f() }"
+		text := "import m\nfunc g() str { return rf\"{pt} {m.f()}\" }\n" +
+			"func h() f32 { return pt }"
 		arcs := storeArcs(ctx, n, []string{text}, nil)
 		l := MustOpenContext(layer.Open(ctx, n))
 		Expect(sourceOf(ctx, n, arcs[0])).To(Equal(text))
 		Expect(listsOf(ctx, n, arcs[0])).
 			To(Equal([2][]channel.Key{{stored[1].Key()}, nil}))
+		Expect(statusDescriptions(ctx, n, kept)).To(ConsistOf(
+			ContainSubstring("the raw format string around the name cannot hold the "+
+				"path"),
+			ContainSubstring("the upgrade could not write the path at another place "+
+				"that reads the name"),
+		))
 		Expect(l.Arc.CompileProgram(ctx, arcs[0])).Error().
 			To(MatchError(SatisfyAll(
-				ContainSubstring(storedStandGuard),
-				Not(ContainSubstring("Stand A")),
+				ContainSubstring(storedMovedGuard),
+				Not(ContainSubstring(rig.Name)),
 			)))
 	})
+
+	DescribeTable(
+		"Should keep a name in each function of a graph when one function "+
+			"cannot take its path, and refuse the compile beside a top-level channel of "+
+			"the name",
+		func(ctx SpecContext, place, keeps string) {
+			n := testutil.NewNode(ctx)
+			f := folder(place)
+			stored := storeV062(
+				ctx,
+				n,
+				[]string{"pt", "pt"},
+				func(cs []channelv1.Channel) { cs[1].Group = &f.Key },
+				f,
+			)
+			key := storeGraph(ctx, n, keeps, "{ return pt }")
+			l := MustOpenContext(layer.Open(ctx, n))
+			Expect(bodiesOf(ctx, n, key)).To(Equal([]string{keeps, "{ return pt }"}))
+			Expect(listsOf(ctx, n, key)).
+				To(Equal([2][]channel.Key{{stored[1].Key()}, nil}))
+			Expect(l.Arc.CompileProgram(ctx, key)).Error().
+				To(MatchError(ContainSubstring(storedMovedGuard)))
+		},
+		Entry(
+			"in a raw format string",
+			`rig "A"`,
+			"{\n\tx := rf\"{pt}\"\n\treturn 1.0\n}",
+		),
+		Entry("where a later local takes the name", "plant",
+			"{\n\ty := pt\n\tpt := 2.0\n\treturn y\n}"),
+	)
 
 	It("Should warn for a name that channels in other folders also hold", func(
 		ctx SpecContext,

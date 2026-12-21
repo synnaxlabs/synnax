@@ -584,7 +584,7 @@ func expandStringToken(
 			textStart+e.bodyOff,
 			semanticTokenTypeStringPlaceholder,
 		)
-		e.emitInner(ctx, seg, placed[0])
+		e.emitInner(ctx, seg, placed[0].Tokens)
 		placed = placed[1:]
 		e.emit(textEnd+e.bodyOff, seg.End+e.bodyOff, semanticTokenTypeStringPlaceholder)
 	}

@@ -137,35 +137,6 @@ describe("impact dialog", () => {
       await waitForDelete();
     });
 
-    it("notes a program whose bare name followed the channel into a folder", async () => {
-      // Arc cannot read a path with a space, so the move keeps the bare name.
-      const folder = await client.groups.create({
-        scope: "channel",
-        name: `rig ${uniqueName("folder")}`,
-      });
-      const ch = await createVirtualChannel(client);
-      const program = await client.arcs.create({
-        name: uniqueName("program"),
-        type: "automation",
-        source: {
-          mode: "text",
-          text: { raw: `func a() f32 {\n    return ${ch.name}\n}` },
-        },
-      });
-      await expect
-        .poll(async () => (await client.arcs.retrieve(program.key)).reads)
-        .toEqual([ch.key]);
-      const move = impact.moveChannels([ch.key], folder.key);
-      const { token } = await client.impact.plan(move);
-      await client.impact.apply(move, { token });
-      await openDelete(client, [ch]);
-      const kept = await screen.findByRole("region", {
-        name: "Text that still names it",
-      });
-      await within(kept).findByText(program.name);
-      expect(within(kept).getByText("Bare name")).toBeTruthy();
-    });
-
     it("counts a table that keeps a link to the channel", async () => {
       const ch = await createVirtualChannel(client);
       const proj = await client.projects.create({ name: uniqueName("proj") });

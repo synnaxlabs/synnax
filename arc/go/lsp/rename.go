@@ -72,6 +72,12 @@ func (s *Server) PrepareRename(
 		return nil, nil
 	}
 	s.logUnexpectedSymbolError(sym, err)
+	if p, ok := doc.pathAt(params.Position); ok && p.name.Quoted {
+		return &protocol.PrepareRenamePlaceholder{
+			Range:       p.last,
+			Placeholder: lastSegment(p.name),
+		}, nil
+	}
 	if r := doc.getWordRangeAtPosition(params.Position); r != nil {
 		return r, nil
 	}
@@ -135,17 +141,25 @@ func (s *Server) Rename(
 	}, nil
 }
 
-// channelRenameEdits returns an edit of the last segment of each name in doc that names
-// the channel target, to newName. It follows the rule that the host edits stored text
-// by: a name whose new text Arc would not read as the channel there gets no edit. It
-// returns the error of a lookup that fails.
+// lastSegment returns the segment of n after its last dot.
+func lastSegment(n parser.Name) string {
+	path := n.String()
+	return path[strings.LastIndexByte(path, '.')+1:]
+}
+
+// channelRenameEdits returns an edit of each name in doc that names the channel target,
+// to newName: of the last segment, or of the whole name when its old or its new text
+// has quotes. It follows the rule that the host edits stored text by: a name in a raw
+// format string that cannot hold the new text gets no edit. It returns the error of a
+// lookup that fails.
 func (s *Server) channelRenameEdits(
 	ctx context.Context,
 	doc *document,
 	target *symbol.Symbol,
 	newName string,
 ) ([]protocol.TextEdit, error) {
-	// lasts holds the length in runes of the last segment of each name, by its end.
+	// lasts holds the length in runes of the last segment of each name with no quotes,
+	// by its end.
 	lasts := make(map[int]int)
 	edits, _, err := text.EditPaths(
 		ctx,
@@ -162,17 +176,20 @@ func (s *Server) channelRenameEdits(
 			if ch == nil || ch.ID != target.ID {
 				return "", false
 			}
-			name := ref.Name.String()
-			folder := strings.LastIndexByte(name, '.') + 1
-			lasts[ref.End] = utf8.RuneCountInString(name[folder:])
-			return name[:folder] + newName, true
+			last := lastSegment(ref.Name)
+			if !ref.Name.Quoted {
+				lasts[ref.End] = utf8.RuneCountInString(last)
+			}
+			return strings.TrimSuffix(ref.Name.String(), last) + newName, true
 		},
 	)
 	if err != nil {
 		return nil, err
 	}
 	for i, e := range edits {
-		edits[i].Start, edits[i].Text = e.End-lasts[e.End], newName
+		if last, ok := lasts[e.End]; ok && !strings.HasPrefix(e.Text, "'") {
+			edits[i].Start, edits[i].Text = e.End-last, newName
+		}
 	}
 	return positionEdits(doc.Content, edits), nil
 }
@@ -300,12 +317,8 @@ func (d *document) renameTarget(
 		return sym, err
 	}
 	p, ok := d.pathAt(pos)
-	if !ok {
-		return sym, nil
-	}
-	path := p.name.String()
-	last := uint32(utf8.RuneCountInString(path[strings.LastIndexByte(path, '.')+1:]))
-	if pos.Character < p.rng.End.Character-last {
+	if ok && pos.Character < p.last.Start.Character &&
+		lastSegment(p.name) != p.name.String() {
 		return nil, nil
 	}
 	return sym, nil

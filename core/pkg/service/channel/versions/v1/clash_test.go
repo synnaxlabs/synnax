@@ -307,11 +307,10 @@ var _ = Describe("NewClashMigration", func() {
 				}))
 			})
 
-		It("Should write the new name of a renamed channel in a folder that Arc "+
-			"cannot read bare yet", func(ctx SpecContext) {
+		It("Should write the new name of a renamed channel in a folder with a space, "+
+			"whose path a later pass writes", func(ctx SpecContext) {
 			// "pt" reads the user's channel, the higher key, and the built-in of the
-			// name in its folder takes the name from it. Until a bare name reads the
-			// top level, Arc reaches pt_2 in any folder.
+			// name in its folder takes the name from it.
 			builtin := channel(1, "pt", &first)
 			builtin.Internal = true
 			calc := channel(3, "doubled", nil)

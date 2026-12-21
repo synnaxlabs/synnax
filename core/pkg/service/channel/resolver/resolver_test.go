@@ -312,32 +312,6 @@ var _ = Describe("New", func() {
 			Expect(resolver.New(svc, db).Resolve(ctx, name)).
 				To(HaveField("ID", int(top.Key())))
 		})
-
-		It("Should give a name, through a subject, the paths of the channels of that "+
-			"name in folders that the subject can see", func(ctx SpecContext) {
-			hidden := MustSucceed(
-				groups.CreateOrRetrieve(ctx, "Stand B", resource.TypeChannel),
-			)
-			name := UniqueChannelName()
-			top := create(ctx, name, nil)
-			create(ctx, name, &folder.Key)
-			create(ctx, name, &hidden.Key)
-			r := resolver.NewSubject(svc, db, func(
-				context.Context,
-			) (func(resource.ID) bool, error) {
-				return func(id resource.ID) bool {
-					return id != hidden.ResourceID()
-				}, nil
-			})
-			Expect(r.Resolve(ctx, name)).To(SatisfyAll(
-				HaveField("ID", int(top.Key())),
-				HaveField("Namesakes", ConsistOf(folder.Name+"."+name)),
-			))
-			Expect(r.Resolve(ctx, folder.Name+"."+name)).
-				To(HaveField("Namesakes", BeEmpty()))
-			Expect(resolver.New(svc, db).Resolve(ctx, name)).
-				To(HaveField("Namesakes", BeEmpty()))
-		})
 	})
 	It("Should resolve a channel created through the service by name", func(
 		ctx SpecContext,

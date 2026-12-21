@@ -75,7 +75,7 @@ func (s *Server) Hover(
 				},
 			}, nil
 		}
-		if !importsModule(ctx, scope, p.name.Head) {
+		if p.name.Quoted || !importsModule(ctx, scope, p.name.Head) {
 			return nil, nil
 		}
 	}

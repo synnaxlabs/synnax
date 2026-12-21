@@ -120,14 +120,13 @@ func (s *Service) AnalyzeText(
 			snap,
 			lookups,
 			resolver.NewChecked(s.cfg.Channel, snap, lookups),
-			nil,
 			kept,
 			nil,
 		)
 		if err != nil {
 			return nil, false, err
 		}
-		channels := symbol.NewRoot(guard, nil, symbol.WithParserConfig(cfg))
+		channels := symbol.NewRoot(guard, nil)
 		guard.Bind(channels)
 		return func(int, int) *symbol.Symbol { return channels }, false, nil
 	}

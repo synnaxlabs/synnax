@@ -11,7 +11,6 @@ package arc_test
 
 import (
 	"context"
-	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -275,8 +274,8 @@ var _ = Describe("Text holder", func() {
 		})
 
 		It(
-			"Should bind a bare name to the channel that the lists of the Arc keep in a "+
-				"folder Arc cannot read, for text that does not parse",
+			"Should bind a quoted path to the channel in its folder, for text that does "+
+				"not parse",
 			func(
 				ctx SpecContext,
 			) {
@@ -289,14 +288,6 @@ var _ = Describe("Text holder", func() {
 					return channelSvc.NewWriter(tx).Create(ctx, &ch)
 				})).To(Succeed())
 				t := createText(ctx, "func f() f32 {\n    return "+ch.Name+"\n}")
-				Eventually(ctx, func(g Gomega) []channel.Key {
-					var a arc.Arc
-					g.Expect(svc.NewRetrieve().
-						Where(arc.MatchKeys(t)).
-						Entry(&a).
-						Exec(ctx, db)).To(Succeed())
-					return a.Base().Reads
-				}).Should(Equal([]channel.Key{ch.Key()}))
 				folder := group.Group{
 					Name:  "rig " + channeltestutil.UniqueChannelName(),
 					Scope: resource.TypeChannel,
@@ -311,10 +302,10 @@ var _ = Describe("Text holder", func() {
 					svc.AnalyzeText(ctx, db, &resolver.Lookups{}, t, "func f( {"),
 				)
 				Expect(parsed).To(BeFalse())
-				Expect(MustSucceed(scopeAt(1, 0).Resolve(ctx, ch.Name)).ID).
+				path := folder.Name + "." + ch.Name
+				Expect(MustSucceed(scopeAt(1, 0).Resolve(ctx, path)).ID).
 					To(Equal(int(ch.Key())))
 			},
-			SpecTimeout(time.Minute),
 		)
 
 		It("Should return query.ErrNotFound for an Arc that does not exist", func(

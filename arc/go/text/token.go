@@ -20,27 +20,29 @@ import (
 )
 
 // Path is a dotted name in a token stream: an identifier, then one or more pairs of a
-// dot and an identifier.
+// dot and an identifier. A quoted channel path is one too, in one token.
 type Path struct {
-	// Idents holds the index of each identifier of the path in the token stream.
+	// Idents holds the index of each identifier of the path in the token stream, or the
+	// index of the token of a quoted path.
 	Idents []int
 	// Name is the name that the path holds.
 	Name parser.Name
 }
 
-// Paths returns the dotted names of tokens in order, skipping the identifiers in skip.
+// Paths returns the dotted and the quoted names of tokens in order, skipping the
+// identifiers in skip.
 func Paths(tokens []antlr.Token, skip set.Set[int]) []Path {
 	var paths []Path
 	for _, n := range names(tokens, skip) {
-		if len(n.Idents) > 1 {
+		if n.Name.Quoted || len(n.Idents) > 1 {
 			paths = append(paths, n)
 		}
 	}
 	return paths
 }
 
-// names returns the bare and dotted names of tokens in order, skipping the identifiers
-// in skip.
+// names returns the bare, dotted, and quoted names of tokens in order, skipping the
+// identifiers in skip.
 func names(tokens []antlr.Token, skip set.Set[int]) []Path {
 	var (
 		out []Path
@@ -66,8 +68,13 @@ func names(tokens []antlr.Token, skip set.Set[int]) []Path {
 			// A dot that no identifier follows ends the name before it.
 			end()
 			expectDot = false
-			if tt == parser.ArcLexerIDENTIFIER && !skip.Contains(i) {
+			switch {
+			case tt == parser.ArcLexerIDENTIFIER && !skip.Contains(i):
 				cur, expectDot = []int{i}, true
+			case tt == parser.ArcLexerCHANNEL_PATH:
+				n := parser.QuotedName(t.GetText())
+				n.Callee = callFollows(tokens, i)
+				out = append(out, Path{Idents: []int{i}, Name: n})
 			}
 		}
 	}
@@ -221,12 +228,20 @@ func addBareImportNames(shown []indexedToken, vi int, out set.Set[int]) int {
 	return vi
 }
 
-// Placeholders returns the tokens of each placeholder of the format strings in tokens,
-// lexed with cfg. Each token holds its line, its column, and its offsets in runes in
+// Placeholder is a placeholder of a format string.
+type Placeholder struct {
+	// Tokens holds the tokens of the expression.
+	Tokens []antlr.Token
+	// Literal holds the flags of the format string.
+	Literal literal.StringFlags
+}
+
+// Placeholders returns each placeholder of the format strings in tokens, lexed with
+// cfg. Each token holds its line, its column, and its offsets in runes in
 // the text that tokens come from, so that a token of a placeholder never shares an
 // offset with a token of code.
-func Placeholders(tokens []antlr.Token, cfg parser.Config) [][]antlr.Token {
-	var out [][]antlr.Token
+func Placeholders(tokens []antlr.Token, cfg parser.Config) []Placeholder {
+	var out []Placeholder
 	for _, t := range tokens {
 		tt := t.GetTokenType()
 		if tt != parser.ArcLexerSTR_LITERAL && tt != parser.ArcLexerSTR_LITERAL_MULTI {
@@ -247,7 +262,10 @@ func Placeholders(tokens []antlr.Token, cfg parser.Config) [][]antlr.Token {
 		bodyOff := len(lit) - len(body) - 1
 		for _, seg := range segs {
 			if seg.IsPlaceholder {
-				out = append(out, placed(seg, at, bodyOff, cfg))
+				out = append(out, Placeholder{
+					Tokens:  placed(seg, at, bodyOff, cfg),
+					Literal: flags,
+				})
 			}
 		}
 	}

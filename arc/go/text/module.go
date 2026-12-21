@@ -122,7 +122,6 @@ func (l *Loader) load(ctx context.Context, path string) (*unit, error) {
 		l.cfg.Channels,
 		ambient,
 		symbol.WithModules(l),
-		symbol.WithParserConfig(l.cfg.Config),
 		symbol.WithChannelNamesHidden(l.cfg.ChannelNamesHidden),
 	)
 	root.Name, root.UserDefined = path, true

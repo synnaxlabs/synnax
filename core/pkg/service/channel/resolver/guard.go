@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"iter"
 	"slices"
-	"strings"
 
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/symbol"
@@ -32,20 +31,15 @@ import (
 
 // BareGuard is the channel resolver of a compile of text whose holder keeps the
 // channels that the text reads, as an Arc keeps its lists. A bare name reads only a
-// channel that is not in a folder, so text that reads a kept channel in a folder by its
-// name would read another channel. Where the stored compile cannot read the path of
-// such a channel, BareGuard reads its name as that channel, and Check refuses the read.
-// Check also refuses a bare name that reads a channel that is not kept, in place of a
-// kept channel of the name that the text no longer reads.
+// channel that is not in a folder, so text that names a kept channel in a folder by its
+// name would read another channel. Check refuses a bare name that reads a channel that
+// is not kept, in place of a kept channel of the name that the text no longer reads.
 type BareGuard struct {
 	arc.SymbolResolver
 	kept set.Set[channel.Key]
 	// held holds each kept channel in a folder, by descending key.
 	held []heldChannel
-	// paths answers only whether the stored compile reads the path of a kept channel.
-	// It is nil when the resolver of g answers as the stored compile does.
-	paths arc.SymbolResolver
-	root  *symbol.Symbol
+	root *symbol.Symbol
 }
 
 // heldChannel is a kept channel in a folder.
@@ -60,10 +54,9 @@ type heldChannel struct {
 
 // NewBareGuard returns a BareGuard over r for the kept channels of channels with keys,
 // as snap holds them. It records their paths in lookups. A key that no channel holds is
-// left out. paths answers only whether the stored compile reads the path of a kept
-// channel, or is nil when r sees every folder. allowed returns whether the reader of
-// the diagnostics of the guard may retrieve a record, or is nil when any reader may
-// retrieve each. A diagnostic names the path of a kept channel only when the root of
+// left out. allowed returns whether the reader of the diagnostics of the guard may
+// retrieve a record, or is nil when any reader may retrieve each. A diagnostic names
+// the path of a kept channel only when the root of
 // the guard shows channel names (symbol.WithChannelNamesHidden) and allowed accepts the
 // channel and its folders. Call Bind before the compile.
 func NewBareGuard(
@@ -72,7 +65,6 @@ func NewBareGuard(
 	snap gorp.Snapshot,
 	lookups *Lookups,
 	r arc.SymbolResolver,
-	paths arc.SymbolResolver,
 	keys []channel.Key,
 	allowed func(resource.ID) bool,
 ) (*BareGuard, error) {
@@ -90,7 +82,6 @@ func NewBareGuard(
 		SymbolResolver: r,
 		kept:           set.New(keys...),
 		held:           held,
-		paths:          paths,
 	}, nil
 }
 
@@ -144,34 +135,15 @@ func heldChannels(
 	return held, nil
 }
 
-// Bind makes root the root whose scope g reads paths in. Call it once, with the root
-// that g resolves names for, before the compile.
+// Bind makes root the root whose reads g checks. Call it once, with the root that g
+// resolves names for, before the compile.
 func (g *BareGuard) Bind(root *symbol.Symbol) { g.root = root }
-
-// Resolve reads name as the kept channel of that name with the highest key whose path
-// the stored compile cannot read, and otherwise as the resolver of g reads it.
-func (g *BareGuard) Resolve(ctx context.Context, name string) (*symbol.Symbol, error) {
-	for _, h := range g.held {
-		if h.name != name {
-			continue
-		}
-		readable, err := g.readsPath(ctx, h)
-		if err != nil {
-			return nil, err
-		}
-		if !readable {
-			return g.ResolveKey(ctx, uint32(h.key))
-		}
-	}
-	return g.SymbolResolver.Resolve(ctx, name)
-}
 
 // Check returns diagnostics for the channels that the text of the compile read or wrote
 // by name through the root of g (symbol.Symbol.ResolvedChannels). A module that the
 // text imports reads through its own root, so its channels do not count. The
-// diagnostics name each kept channel in a folder that the text reads by a bare name
-// where the stored compile cannot read its path, and each that the text no longer reads
-// while it reads the channel of its bare name, which is not kept. Each names the path
+// diagnostics name each kept channel in a folder that the text no longer reads while it
+// reads the channel of its bare name, which is not kept. Each names the path
 // of its channel only as NewBareGuard describes. locate returns the range of each read
 // of a bare name in the text. Check places a diagnostic on each range of its name, and
 // gives it no position when locate is nil or gives no range. Check returns nil when
@@ -233,34 +205,19 @@ func (g *BareGuard) check(
 	}
 	hidden := g.root.ChannelNamesHidden()
 	for _, h := range g.held {
-		shown := !hidden && h.visible
-		if !uses(used, func(key channel.Key, _ string) bool { return key == h.key }) {
-			moved, err := g.moved(ctx, used, h)
-			if err != nil {
-				return err
-			}
-			if moved {
-				add(&movedReadError{held: h, shown: shown}, h.name)
-			}
+		if uses(used, h.key) {
 			continue
 		}
-		if !uses(used, func(key channel.Key, name string) bool {
-			return key == h.key && strings.IndexByte(name, channel.PathSeparator) < 0
-		}) {
-			continue
-		}
-		readable, err := g.readsPath(ctx, h)
+		moved, err := g.moved(ctx, used, h)
 		if err != nil {
 			return err
 		}
-		if readable {
+		if !moved {
 			continue
 		}
-		e := &bareReadError{held: h, shown: shown}
-		if shown {
-			e.hint = g.root.PathHint(ctx, h.path)
-		} else if e.topLevel, err = g.topLevel(ctx, h.name); err != nil {
-			return err
+		e := &movedReadError{name: h.name}
+		if !hidden && h.visible {
+			e.path, e.text = h.path, g.root.ChannelText(h.path)
 		}
 		add(e, h.name)
 	}
@@ -268,24 +225,6 @@ func (g *BareGuard) check(
 		return nil
 	}
 	return &diag
-}
-
-// readsPath reports whether the stored compile of the text reads the path of h.
-func (g *BareGuard) readsPath(ctx context.Context, h heldChannel) (bool, error) {
-	if g.paths == nil {
-		return g.root.ReadsPath(ctx, h.path)
-	}
-	return g.root.ReadsPathIn(ctx, h.path, g.paths)
-}
-
-// topLevel reports whether a channel that is not in a folder has name, as the resolver
-// of g gave the compile.
-func (g *BareGuard) topLevel(ctx context.Context, name string) (bool, error) {
-	_, err := g.SymbolResolver.Resolve(ctx, name)
-	if errors.Is(err, query.ErrNotFound) {
-		return false, nil
-	}
-	return err == nil, err
 }
 
 // moved reports whether used reads or writes the channel that the bare name of h reads,
@@ -304,101 +243,54 @@ func (g *BareGuard) moved(
 	}
 	bound := channel.Key(sym.ID)
 	return !g.kept.Contains(bound) &&
-		uses(used, func(key channel.Key, _ string) bool { return key == bound }), nil
+		uses(used, bound), nil
 }
 
-// uses reports whether used yields a channel whose key, and the name that the text
-// reads it by, match accepts.
-func uses(
-	used iter.Seq2[channel.Key, string],
-	match func(key channel.Key, name string) bool,
-) bool {
-	for key, name := range used {
-		if match(key, name) {
+// uses reports whether used yields the channel with key.
+func uses(used iter.Seq2[channel.Key, string], key channel.Key) bool {
+	for k := range used {
+		if k == key {
 			return true
 		}
 	}
 	return false
 }
 
-// editorHint is the hint of a guard diagnostic that names no path.
-const editorHint = "open it in the editor to see the channel and how to fix it"
-
-// bareReadError is a read of a kept channel in a folder by its bare name, where the
-// text cannot read its path. When shown is false, it names only the bare name.
-type bareReadError struct {
-	held  heldChannel
-	shown bool
-	// hint is how to make the path readable, when shown.
-	hint string
-	// topLevel is true when a channel that is not in a folder has the name.
-	topLevel bool
-}
-
-// Error implements the error interface.
-func (e *bareReadError) Error() string {
-	if e.shown {
-		return fmt.Sprintf(
-			"%q reads channel %q, but a bare name now reads only a channel that is "+
-				"not in a folder",
-			e.held.name,
-			e.held.path,
-		)
-	}
-	msg := fmt.Sprintf(
-		"%q read a channel in a folder that Arc cannot read by its path, but a bare "+
-			"name now reads only a channel that is not in a folder",
-		e.held.name,
-	)
-	if !e.topLevel {
-		msg += ", and no such channel has the name"
-	}
-	return msg
-}
-
-// GetHint implements the hint interface of diagnostics.
-func (e *bareReadError) GetHint() string {
-	if !e.shown {
-		return editorHint
-	}
-	return e.hint + ", then write the path of the channel"
-}
-
 // movedReadError is a read of the channel of a bare name, which is not kept, in place
-// of the kept channel of the name in a folder, which the text no longer reads. When
-// shown is false, it names only the bare name.
+// of the kept channel of the name in a folder, which the text no longer reads.
 type movedReadError struct {
-	held  heldChannel
-	shown bool
+	name string
+	// path is the path of the kept channel, and text the Arc text that names it. Both
+	// are "" when the reader of the diagnostic may not see it.
+	path, text string
 }
 
 // Error implements the error interface.
 func (e *movedReadError) Error() string {
-	if !e.shown {
+	if e.path == "" {
 		return fmt.Sprintf(
 			"%q now reads a channel that is not in a folder, but it read a channel in "+
 				"a folder before",
-			e.held.name,
+			e.name,
 		)
 	}
 	return fmt.Sprintf(
 		"%q now reads a channel that is not in a folder, but it read channel %q before",
-		e.held.name,
-		e.held.path,
+		e.name,
+		e.path,
 	)
 }
 
 // GetHint implements the hint interface of diagnostics.
 func (e *movedReadError) GetHint() string {
-	if !e.shown {
-		return editorHint
+	if e.path == "" {
+		return "open it in the editor to see the channel and how to fix it"
 	}
 	return fmt.Sprintf(
-		"write the path %q to read that channel. to read the channel that is not in a "+
-			"folder, remove %q and save a text that builds with no errors. then add "+
-			"%q again",
-		e.held.path,
-		e.held.name,
-		e.held.name,
+		"write %s to read that channel. to read the channel that is not in a folder, "+
+			"remove %q and save a text that builds with no errors. then add %q again",
+		e.text,
+		e.name,
+		e.name,
 	)
 }

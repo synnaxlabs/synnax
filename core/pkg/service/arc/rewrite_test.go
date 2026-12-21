@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
@@ -32,7 +31,6 @@ var _ = Describe("RewriteSource", func() {
 				1: {Name: "pt", DataType: telem.Float32T},
 			},
 			map[channelv1.Key]string{1: "plant.pt"},
-			parser.Config{},
 		),
 		Ambient: stl.NewSymbols(),
 	}

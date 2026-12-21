@@ -11,6 +11,7 @@ package service_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"time"
 	"uuid"
@@ -24,6 +25,7 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	symboltestutil "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/text"
+	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
@@ -31,7 +33,6 @@ import (
 	svcarc "github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
-	arctestutil "github.com/synnaxlabs/synnax/pkg/service/arc/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
@@ -190,6 +191,47 @@ func storeModule(ctx context.Context, n testutil.Node, raw string) svcarc.Key {
 	Expect(gorp.WrapWriter[svcarc.Key, *svcarc.Arc](n.DB).
 		Set(ctx, &svcarc.Arc{Variant: svcarc.ModuleArc{Base: b}})).To(Succeed())
 	return b.Key
+}
+
+// storeGraph opens the Arc table of n once, as v0.62 did, and stores an Arc whose graph
+// holds a function of each body, which returns a float32. It returns the key of the
+// Arc.
+func storeGraph(ctx context.Context, n testutil.Node, bodies ...string) svcarc.Key {
+	GinkgoHelper()
+	keys := storeArcs(ctx, n, nil, []string{""})
+	var a svcarc.Arc
+	Expect(gorp.BindValue(gorp.NewRetrieve[svcarc.Key, *svcarc.Arc]().
+		Where(gorp.MatchKeys[svcarc.Key, *svcarc.Arc](keys[0])), &a).
+		Exec(ctx, n.DB)).To(Succeed())
+	fns := make(ir.Functions, len(bodies))
+	for i, body := range bodies {
+		fns[i] = ir.Function{
+			Key:     fmt.Sprintf("f%d", i),
+			Body:    ir.Body{Raw: body},
+			Outputs: types.Params{{Name: "output", Type: types.F32()}},
+		}
+	}
+	b := a.Base()
+	b.Source = svcarc.Source{Variant: svcarc.GraphSource{
+		Graph: graph.Graph{Functions: fns},
+	}}
+	a.SetBase(b)
+	Expect(gorp.WrapWriter[svcarc.Key, *svcarc.Arc](n.DB).Set(ctx, &a)).To(Succeed())
+	return b.Key
+}
+
+// bodiesOf returns the body of each graph function of the Arc with key.
+func bodiesOf(ctx context.Context, n testutil.Node, key svcarc.Key) []string {
+	GinkgoHelper()
+	var a svcarc.Arc
+	Expect(gorp.BindValue(gorp.NewRetrieve[svcarc.Key, *svcarc.Arc]().
+		Where(gorp.MatchKeys[svcarc.Key, *svcarc.Arc](key)), &a).
+		Exec(ctx, n.DB)).To(Succeed())
+	src, ok := a.Base().Source.Variant.(svcarc.GraphSource)
+	Expect(ok).To(BeTrue())
+	return lo.Map(src.Graph.Functions, func(f ir.Function, _ int) string {
+		return f.Body.Raw
+	})
 }
 
 // sourceOf returns the text of the Arc with key, or the body of its graph function.
@@ -443,7 +485,7 @@ var _ = Describe("Name upgrade", func() {
 		check()
 	})
 
-	It("Should index the text that the upgrade rewrites, so a delete plan notes it",
+	It("Should index the text that the upgrade rewrites, so a rename plan edits it",
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
 			stored := storeV062(
@@ -455,34 +497,19 @@ var _ = Describe("Name upgrade", func() {
 			)
 			arcs := storeArcs(ctx, n, []string{"x := Metrics * 2"}, nil)
 			l := MustOpenContext(layer.Open(ctx, n))
-			StartRun(l.Arc.Run)
 			Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := Metrics_2 * 2"))
 			key := stored[0].Key()
-			// The bare name keeps the channel through the lists of a compile that read
-			// it at the top.
-			arctestutil.AwaitLists(ctx, l.Arc, n.DB, arcs[0],
-				HaveField("Reads", Equal([]channel.Key{key})))
-			// A folder whose name holds a space makes the bare name rebind.
-			rig := group.Group{
-				Name:  "rig " + uuid.New().String(),
-				Scope: resource.TypeChannel,
-			}
-			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := l.Group.NewWriter(tx).Create(ctx, &rig); err != nil {
-					return err
-				}
-				return l.Channel.NewWriter(tx).SetGroup(ctx, &rig.Key, key)
-			})).To(Succeed())
-			planned := MustSucceed(l.Impact.Plan(
+			planned := MustSucceed(l.Tree.PlanRename(
 				ctx,
 				n.DB,
-				[]resource.ID{channel.ResourceID(key)},
+				key,
+				"cpu",
+				nil,
 				impact.PlanOptions{},
 			))
 			Expect(planned.Entries).To(ContainElement(impact.Entry{
 				Record: svcarc.ResourceID(arcs[0]),
-				Effect: impact.EffectKeep,
-				Notes:  []impact.Note{impact.NoteBareRebind},
+				Effect: impact.EffectUpdateText,
 			}))
 		}, SpecTimeout(time.Minute))
 

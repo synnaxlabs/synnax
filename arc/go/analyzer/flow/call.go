@@ -82,7 +82,8 @@ func CopiedBody[T antlr.ParserRuleContext](
 	if call == nil {
 		name = parser.ExpressionName(expr)
 	}
-	if name.Head == "" {
+	// A quoted name is a channel.
+	if name.Head == "" || name.Quoted {
 		return nil, name, nil
 	}
 	// ResolveQualified would warn about a deprecated name a second time.
@@ -126,7 +127,8 @@ func UsedBody[T antlr.ParserRuleContext](
 	case parser.IExpressionContext:
 		name = parser.ExpressionName(n)
 	}
-	if name.Head == "" {
+	// A quoted name is a channel.
+	if name.Head == "" || name.Quoted {
 		return nil
 	}
 	// ResolveQualified would warn about a deprecated name a second time.
@@ -140,7 +142,8 @@ func UsedBody[T antlr.ParserRuleContext](
 // AnalyzeBodyName reports an item that is the name of a stage or sequence.
 func AnalyzeBodyName(ctx context.Context[parser.IExpressionContext]) bool {
 	n := parser.ExpressionName(ctx.AST)
-	if n.Head == "" {
+	// A quoted name is a channel.
+	if n.Head == "" || n.Quoted {
 		return false
 	}
 	name := parser.GetExpressionText(ctx.AST)
@@ -220,6 +223,9 @@ func AnalyzeInline(ctx context.Context[parser.IInlineBodyContext]) {
 	}
 }
 
+// notInlinable is the message for a name after inline that is not a body.
+const notInlinable = "cannot inline '%s', which is not a stage or sequence"
+
 // inlineTarget returns the external stage or sequence that node names after inline, or
 // reports why it names none.
 func inlineTarget(
@@ -233,6 +239,14 @@ func inlineTarget(
 		target = parser.IdentifierName(n)
 	case parser.IFunctionContext:
 		target.Head, target.Tail = parser.FunctionNameParts(n)
+	}
+	if target.Quoted {
+		if _, err := ctx.ResolveName(target); err != nil {
+			ctx.Diagnostics.Add(diagnostics.Error(err, node))
+			return nil
+		}
+		ctx.Diagnostics.Add(codes.TransitionTarget.Atf(node, notInlinable, name))
+		return nil
 	}
 	variable, path, err := ctx.Scope.CopyVariable(ctx, target)
 	if err != nil {
@@ -252,7 +266,7 @@ func inlineTarget(
 	if sym.IsTemplate() {
 		return sym
 	}
-	detail := "cannot inline '%s', which is not a stage or sequence"
+	detail := notInlinable
 	if sym.Kind == symbol.KindSequence || sym.Kind == symbol.KindStage {
 		detail = "cannot inline '%s', which is not declared at the top level or in a " +
 			"module"
@@ -284,7 +298,7 @@ func checkInlineCopy(
 	}
 	if member.Kind != symbol.KindSequence && member.Kind != symbol.KindStage {
 		ctx.Diagnostics.Add(codes.TransitionTarget.Atf(
-			node, "cannot inline '%s', which is not a stage or sequence", name,
+			node, notInlinable, name,
 		))
 		return
 	}

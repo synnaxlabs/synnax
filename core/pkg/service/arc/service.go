@@ -246,8 +246,8 @@ type Service struct {
 // the Core channel resolver, and the user modules below Arcs. The root looks up
 // channels and modules in snap and records each lookup in lookups. A root resolves each
 // channel name and module the same way for its lifetime, so build one per compile. The
-// returned guard reads a bare name for the kept channels with keys, the lists of the
-// Arc that the root compiles (resolver.BareGuard).
+// returned guard checks the bare names of the text for the kept channels with keys, the
+// lists of the Arc that the root compiles (resolver.BareGuard).
 func (s *Service) checkedRoot(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -261,7 +261,6 @@ func (s *Service) checkedRoot(
 		snap,
 		lookups,
 		channels,
-		nil,
 		keys,
 		nil,
 	)
@@ -296,7 +295,6 @@ func (s *Service) newRoot(
 		channels,
 		standardSymbols(),
 		symbol.WithModules(loader),
-		symbol.WithParserConfig(cfg),
 		symbol.WithLocalChannelLimit(s.cfg.LocalChannelLimit),
 		symbol.WithChannelNamesHidden(hidden),
 	)
@@ -460,7 +458,6 @@ func (s *Service) newDocumentRoot(
 		s.cfg.DB,
 		new(resolver.Lookups),
 		access.channels,
-		resolver.NewConsistent(resolver.New(s.cfg.Channel, s.cfg.DB)),
 		kept,
 		predicate,
 	)

@@ -71,28 +71,34 @@ var _ = Describe("Rewriter of a folder rename", func() {
 		return v1.Source{Text: text, Form: v1.FormProgram}
 	}
 
-	Describe("A text that a capture keeps", func() {
-		It("Should keep a read beside a captured read of another channel", func(
+	Describe("A text with a symbol that takes a name", func() {
+		It("Should quote the new name that a local takes, and write each other read",
+			func(ctx SpecContext) {
+				w := rewriter(ctx, parser.Config{}, "pt", "Metrics")
+				res := MustSucceed(w.Rewrite(ctx, calculation(
+					"pt_2 f64 := 2.0\nreturn pt * pt_2 + Metrics",
+				)))
+				Expect(res.Text).To(Equal(
+					"pt_2 f64 := 2.0\nreturn 'pt_2' * pt_2 + Metrics_2",
+				))
+				Expect(res.References).To(HaveEach(HaveField("Kept", false)))
+			})
+
+		It("Should keep the whole text when a later local takes an old name", func(
 			ctx SpecContext,
 		) {
 			w := rewriter(ctx, parser.Config{}, "pt", "Metrics")
-			text := "pt_2 f64 := 2.0\nreturn pt * pt_2 + Metrics"
+			text := "y := Metrics * 1.0\nMetrics := 2.0\nreturn y + Metrics + pt"
 			res := MustSucceed(w.Rewrite(ctx, calculation(text)))
 			Expect(res.Text).To(Equal(text))
-			Expect(byName(res, "Metrics")).To(ConsistOf(SatisfyAll(
-				HaveField("Line", 2),
-				HaveField("Column", 19),
+			Expect(byName(res, "pt")).To(ConsistOf(SatisfyAll(
+				HaveField("Line", 3),
+				HaveField("Column", 21),
 				HaveField("Kept", true),
 				HaveField("Captured", false),
 			)))
-		})
-
-		It("Should keep a captured read", func(ctx SpecContext) {
-			w := rewriter(ctx, parser.Config{}, "Metrics")
-			text := "Metrics_2 f64 := 2.0\nreturn Metrics * Metrics_2"
-			res := MustSucceed(w.Rewrite(ctx, calculation(text)))
-			Expect(res.Text).To(Equal(text))
-			Expect(byName(res, "Metrics")).To(ConsistOf(SatisfyAll(
+			Expect(byName(res, "Metrics")).To(ContainElement(SatisfyAll(
+				HaveField("Line", 1),
 				HaveField("Kept", true),
 				HaveField("Captured", true),
 			)))

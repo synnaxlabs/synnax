@@ -1306,6 +1306,7 @@ func (p *printer) isLiteral(tokType int) bool {
 
 func (p *printer) isWordToken(tokType int) bool {
 	return tokType == parser.ArcLexerIDENTIFIER ||
+		tokType == parser.ArcLexerCHANNEL_PATH ||
 		p.isKeyword(tokType) || p.isType(tokType) || p.isLiteral(tokType)
 }
 
