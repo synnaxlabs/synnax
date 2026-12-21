@@ -339,11 +339,15 @@ func inputsOf(
 // joinOf returns the symbol of the join node that pairs inputs by sample time, or nil
 // when the calculation of cfg pairs them with no join node: when it reads one channel,
 // or none of its channels has a clock, so its inputs pair by arrival, live only. A
-// channel has the clock that cfg.Clocks holds for it, or else the clock of its index.
-// It returns an error that names the calculation when the calculation has no primary
+// stored channel has a clock, even with no index, since the clocks of its segments time
+// it. Another channel has the clock that cfg.Clocks holds for it, or else the clock of
+// its index. It returns an error that names the calculation when the calculation has no
+// primary
 // input among inputs.
 func joinOf(cfg Config, inputs []input) (*symbol.Symbol, error) {
-	clocked := func(in input) bool { return clockOf(cfg, in) != 0 }
+	clocked := func(in input) bool {
+		return !in.channel.Virtual || clockOf(cfg, in) != 0
+	}
 	if len(inputs) < 2 || !slices.ContainsFunc(inputs, clocked) {
 		return nil, nil
 	}

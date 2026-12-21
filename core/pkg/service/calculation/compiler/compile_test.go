@@ -445,6 +445,19 @@ var _ = Describe("Join", func() {
 		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(1))
 	})
 
+	It("Should pair a stored input with no index by its stamps", func(ctx SpecContext) {
+		timed(ctx, "join_no_index_a")
+		create(ctx, channel.Channel{Name: "join_no_index_s", DataType: telem.Float32T})
+		mod := MustSucceed(compileCalc(
+			ctx,
+			"join_no_index",
+			"return join_no_index_a + join_no_index_s",
+		))
+		n := MustBeOk(joinNode(mod))
+		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
+		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(0))
+	})
+
 	It("Should pair a calculation with no clock by arrival", func(ctx SpecContext) {
 		timed(ctx, "join_unclocked_a")
 		u := unclocked(ctx, "join_unclocked_u")
