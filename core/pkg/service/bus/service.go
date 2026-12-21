@@ -333,8 +333,7 @@ func (s *Service[R, W, PR, PW]) detachRead(
 	return read || requests, err
 }
 
-// checkRead checks cfg against its ICDs and channels, checks that the task can tell
-// apart the messages that it reads, and then checks cfg against CheckRead.
+// checkRead checks cfg against its ICDs and channels, and then against CheckRead.
 func (s *Service[R, W, PR, PW]) checkRead(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -354,23 +353,24 @@ func (s *Service[R, W, PR, PW]) checkRead(
 	); err != nil {
 		return err
 	}
-	if err := s.checkRoutes(ctx, snap, cfg, keep); err != nil {
-		return err
-	}
 	if s.readCheck == nil {
 		return nil
 	}
 	return s.readCheck(ctx, snap, cfg, keep)
 }
 
-// checkReadStart checks cfg as checkRead does, that each message of an entry binds a
-// field, which the task needs to start, and then against CheckReadStart.
+// checkReadStart checks cfg as checkRead does, then that the task can tell apart the
+// messages that it reads and that each message of an entry binds a field, which the
+// task needs to start, and then checks cfg against CheckReadStart.
 func (s *Service[R, W, PR, PW]) checkReadStart(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg PR,
 ) error {
 	if err := s.checkRead(ctx, snap, cfg, nil); err != nil {
+		return err
+	}
+	if err := s.checkRoutes(ctx, snap, cfg); err != nil {
 		return err
 	}
 	if err := s.reads.CheckBound(ctx, snap, s.readsOf(cfg)); err != nil ||

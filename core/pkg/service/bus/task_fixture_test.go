@@ -25,7 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
-	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -74,9 +74,9 @@ func loadTask(path string) taskFixture {
 	return f
 }
 
-// prepareTask stores the ICDs of f, and prepares the entries of f as the config of a
-// read task that binds the channels of f.
-func prepareTask(ctx context.Context, f taskFixture) (config.Record, error) {
+// startTask stores the ICDs of f, saves the entries of f as the config of a read task
+// that binds the channels of f, and checks the task as it does before the task starts.
+func startTask(ctx context.Context, f taskFixture) error {
 	GinkgoHelper()
 	for _, ic := range f.ICDs {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -95,13 +95,15 @@ func prepareTask(ctx context.Context, f taskFixture) (config.Record, error) {
 		},
 	))
 	svc := MustOpen(bus.OpenService(ctx, newTestConfig(chs)))
-	return svc.Read.Prepare(
-		ctx,
-		db,
-		uuid.New(),
-		"Task",
-		msgpack.EncodedJSON{"entries": f.Entries},
-	)
+	data := msgpack.EncodedJSON{"entries": f.Entries}
+	if _, err := svc.Read.Prepare(ctx, db, uuid.New(), "Task", data); err != nil {
+		return err
+	}
+	tasks := MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
+		DB:     db,
+		Stores: svc.Stores(),
+	}))
+	return svc.Read.Check(ctx, db, MustSucceed(tasks.Create(ctx, svc.Read, data)))
 }
 
 var _ = Describe("Task fixtures", func() {
@@ -111,13 +113,13 @@ var _ = Describe("Task fixtures", func() {
 	) {
 		f := loadTask(path)
 		Expect(f.Error).To(BeEmpty())
-		MustSucceed(prepareTask(ctx, f))
+		Expect(startTask(ctx, f)).To(Succeed())
 	}, taskFixtureEntries("valid"))
 
 	DescribeTable("Should refuse an invalid bus read task with its error at its path",
 		func(ctx SpecContext, path string) {
 			f := loadTask(path)
-			Expect(prepareTask(ctx, f)).Error().To(SatisfyAll(
+			Expect(startTask(ctx, f)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(f.Path+": "+f.Error),
 			))

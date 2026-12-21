@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
-	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -114,17 +113,16 @@ func ruleOf(p icd.Payload) string {
 	return "identifier"
 }
 
-// checkRoutes returns a validation error, unless keep goes on past it, when the task
-// cannot tell apart the messages that the enabled entries of cfg read. When two or more
-// messages have no identifier, prefix, or match rule, a request must name each as its
-// reply, and no request may name two of them, so the task decodes a payload that no
-// rule claims as the reply of the request that waits. It checks nothing when the
-// messages have different formats, which the read check refuses.
+// checkRoutes returns a validation error when the task cannot tell apart the messages
+// that the enabled entries of cfg read. When two or more messages have no identifier,
+// prefix, or match rule, a request must name each as its reply, and no request may
+// name two of them, so the task decodes a payload that no rule claims as the reply of
+// the request that waits. It checks nothing when the messages have different formats,
+// which the read check refuses.
 func (s *Service[R, W, PR, PW]) checkRoutes(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg PR,
-	keep config.Keep,
 ) error {
 	entries := s.entries(cfg)
 	keys := lo.Uniq(lo.FilterMap(entries, func(e ReadEntry, _ int) (icd.Key, bool) {
@@ -156,13 +154,6 @@ func (s *Service[R, W, PR, PW]) checkRoutes(
 		byKey   = make(map[message]unrouted)
 		named   = make(set.Set[message])
 		formats = make(set.Set[string])
-		failed  = func(err error, path []string) error {
-			err = validate.PathedError(err, path...)
-			if keep != nil && keep(err) {
-				return nil
-			}
-			return err
-		}
 	)
 	for i, e := range entries {
 		ic, ok := icds[e.ICD]
@@ -214,19 +205,15 @@ func (s *Service[R, W, PR, PW]) checkRoutes(
 			if len(replies) < 2 {
 				continue
 			}
-			if err = failed(validate.Errorf(
+			return validate.PathedError(validate.Errorf(
 				"replies %s and %s of message %s both have no %s, so the task cannot "+
 					"tell them apart",
 				replies[0].name,
 				replies[1].name,
 				nameOf(ic, m),
 				replies[0].rule,
-			), []string{
-				"entries", strconv.Itoa(i), "requests", strconv.Itoa(j), "message",
-				"message",
-			}); err != nil {
-				return err
-			}
+			), "entries", strconv.Itoa(i), "requests", strconv.Itoa(j), "message",
+				"message")
 		}
 	}
 	if len(reads) < 2 {
@@ -240,15 +227,13 @@ func (s *Service[R, W, PR, PW]) checkRoutes(
 		if k == 0 {
 			first, second = u, reads[1]
 		}
-		if err = failed(validate.Errorf(
+		return validate.PathedError(validate.Errorf(
 			"messages %s and %s both have no %s, and no request names %s as its reply",
 			first.name,
 			second.name,
 			first.rule,
 			u.name,
-		), u.path); err != nil {
-			return err
-		}
+		), u.path...)
 	}
 	return nil
 }

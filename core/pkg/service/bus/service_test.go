@@ -526,19 +526,23 @@ var _ = Describe("Service", func() {
 					}),
 				)
 			}
-			prepare := func(ctx context.Context, e map[string]any) error {
-				_, err := svc.Read.Prepare(ctx, db, uuid.New(), "Pump",
-					msgpack.EncodedJSON{"entries": []any{e}})
-				return err
+			// start saves e as the entry of a task, and checks the task as it does
+			// before the task starts.
+			start := func(ctx context.Context, e map[string]any) error {
+				GinkgoHelper()
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"entries": []any{e},
+				}))
+				return svc.Read.Check(ctx, db, key)
 			}
 			query := func() map[string]any {
 				return request(sends(command, valued(valveField, 1)), 1)
 			}
 
-			It("Should refuse two that no request names as its reply", func(
+			It("Should refuse to start two that no request names as its reply", func(
 				ctx SpecContext,
 			) {
-				Expect(prepare(ctx, reads())).To(SatisfyAll(
+				Expect(start(ctx, reads())).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError("entries.0.messages.0.message: messages Reading and "+
 						"Status both have no identifier, and no request names Reading "+
@@ -546,11 +550,11 @@ var _ = Describe("Service", func() {
 				))
 			})
 
-			It("Should refuse one that no request names as its reply", func(
+			It("Should refuse to start one that no request names as its reply", func(
 				ctx SpecContext,
 			) {
 				answers(ctx, reading)
-				Expect(prepare(ctx, reads(query()))).To(SatisfyAll(
+				Expect(start(ctx, reads(query()))).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError("entries.0.messages.1.message: messages Reading and "+
 						"Status both have no identifier, and no request names Status "+
@@ -558,11 +562,11 @@ var _ = Describe("Service", func() {
 				))
 			})
 
-			It("Should refuse a request that names two as its replies", func(
+			It("Should refuse to start a request that names two as its replies", func(
 				ctx SpecContext,
 			) {
 				answers(ctx, reading, status)
-				Expect(prepare(ctx, reads(query()))).To(SatisfyAll(
+				Expect(start(ctx, reads(query()))).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError("entries.0.requests.0.message.message: replies Reading "+
 						"and Status of message Command both have no identifier, so the "+
@@ -572,7 +576,7 @@ var _ = Describe("Service", func() {
 
 			It("Should accept one that no request names when it is the only one",
 				func(ctx SpecContext) {
-					Expect(prepare(ctx, entry())).To(Succeed())
+					Expect(start(ctx, entry())).To(Succeed())
 				},
 			)
 		})
