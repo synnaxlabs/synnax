@@ -42,7 +42,7 @@ func byteSize(sampleCount int64) telem.Size {
 	return sampleDensity.Size(sampleCount)
 }
 
-// Distance calculates an approximate distance (arithmetic difference in offset)
+// distance calculates an approximate distance (arithmetic difference in offset)
 // between the start and end timestamps of the given time range. Gaps between domains do
 // not count. It returns ErrDiscontinuous when no domain overlaps the time range.
 //
@@ -56,7 +56,7 @@ func byteSize(sampleCount int64) telem.Size {
 // timestamp less than or equal to the start timestamp). Naturally, a time range
 // whose start timestamp and end timestamps are both known will have an equal lower
 // and upper bound.
-func (i *Domain) Distance(
+func (i *Domain) distance(
 	ctx context.Context,
 	tr telem.TimeRange,
 ) (approx DistanceApproximation, err error) {
@@ -296,7 +296,7 @@ func (i *Domain) search(
 ) (Approximation[int64], error) {
 	lower, upper, err := r.Search(ts)
 	if err != nil {
-		return Exactly[int64](0), err
+		return exactly[int64](0), err
 	}
 	return Between(lower, upper), nil
 }

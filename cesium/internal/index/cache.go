@@ -68,7 +68,7 @@ func (c *Cache) Reset() {
 	clear(c.segments)
 }
 
-// Distance returns idx.Distance(ctx, tr), from the Cache when it holds the result.
+// Distance returns idx.distance(ctx, tr), from the Cache when it holds the result.
 func (c *Cache) Distance(
 	ctx context.Context,
 	idx *Domain,
@@ -80,7 +80,7 @@ func (c *Cache) Distance(
 			return approx, nil
 		}
 	}
-	approx, err := idx.Distance(ctx, tr)
+	approx, err := idx.distance(ctx, tr)
 	if c != nil && err == nil {
 		c.distances[key] = approx
 	}

@@ -21,6 +21,9 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// uncached passes each lookup to the index.
+var uncached *index.Cache
+
 // secondsSource returns an index with one domain for each list of stamps in seconds.
 func secondsSource(domains ...[]telem.TimeStamp) *Source {
 	src := &Source{Lowest: math.MaxInt64}
@@ -53,16 +56,16 @@ var _ = Describe("Domain", func() {
 				tr telem.TimeRange,
 				expected index.Approximation[int64],
 			) {
-				approx := MustSucceed(idx.Distance(ctx, tr))
+				approx := MustSucceed(uncached.Distance(ctx, idx, tr))
 				Expect(approx.Approximation).To(Equal(expected))
 			},
 			Entry("Exact, start and end equal",
 				(27*telem.SecondTS).SpanRange(0),
-				index.Exactly[int64](0),
+				index.Between[int64](0, 0),
 			),
 			Entry("Exact, start in domain, end not in domain",
 				(15*telem.SecondTS).Range(22*telem.SecondTS),
-				index.Exactly[int64](3),
+				index.Between[int64](3, 3),
 			),
 			Entry("Inexact, start in domain, end not in domain",
 				(14*telem.SecondTS).Range(22*telem.SecondTS),
@@ -71,7 +74,7 @@ var _ = Describe("Domain", func() {
 			Entry(
 				"Exact, start in domain, end not in domain (after a domain)",
 				(15*telem.SecondTS).Range(35*telem.SecondTS),
-				index.Exactly[int64](7),
+				index.Between[int64](7, 7),
 			),
 			Entry(
 				"Inexact, start in domain end not in domain (after a domain)",
@@ -80,7 +83,7 @@ var _ = Describe("Domain", func() {
 			),
 			Entry("Exact, start in domain, end in domain",
 				(15*telem.SecondTS).Range(42*telem.SecondTS),
-				index.Exactly[int64](8),
+				index.Between[int64](8, 8),
 			),
 			Entry(
 				"End inexact, start in domain, end in domain",
@@ -125,7 +128,7 @@ var _ = Describe("Domain", func() {
 		)
 
 		It("Should fail when no domain overlaps the range", func(ctx SpecContext) {
-			Expect(idx.Distance(ctx, telem.TimeRangeZero)).
+			Expect(uncached.Distance(ctx, idx, telem.TimeRangeZero)).
 				Error().To(MatchError(index.ErrDiscontinuous))
 		})
 	})
@@ -236,10 +239,10 @@ var _ = Describe("Domain", func() {
 			)
 			idx := &index.Domain{DB: src}
 			tr := telem.SecondTS.Range(5 * telem.SecondTS)
-			MustSucceed(idx.Distance(ctx, tr))
+			MustSucceed(uncached.Distance(ctx, idx, tr))
 			src.Reset()
 			fail(src)
-			Expect(idx.Distance(ctx, tr)).Error().
+			Expect(uncached.Distance(ctx, idx, tr)).Error().
 				To(MatchError(ErrFault))
 			src.Reset()
 			fail(src)
