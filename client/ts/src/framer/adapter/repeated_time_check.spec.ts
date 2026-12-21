@@ -44,21 +44,42 @@ const stamps = (...data: bigint[]): Series =>
     clock: TIME.key,
   });
 
-describe("Check: the time column of a stream beside a calculation", () => {
-  it("should hold each stamp once and still time the calculation", async () => {
-    const adapter = await ReadAdapter.open(
-      async () => [TIME, DATA, CALC],
-      [TIME.key, DATA.key, CALC.key],
-    );
+const open = async (...channels: channel.Payload[]): Promise<ReadAdapter> =>
+  await ReadAdapter.open(
+    async () => channels,
+    channels.map(({ key }) => key),
+  );
+
+describe("Check: the time column of a read beside a calculation", () => {
+  it("should hold each stamp of a stream once and still time the calculation", async () => {
+    const adapter = await open(TIME, DATA, CALC);
     // The writer's frame, then the calculation's frame with the time of its output.
     const written = adapter.adapt(
       new Frame([TIME.key, DATA.key], [stamps(5n, 6n), values(1, 2)]),
+      true,
     );
     const calculated = adapter.adapt(
       new Frame([CALC.key, TIME.key], [values(33, 35), stamps(5n, 6n)]),
+      true,
     );
     expect(Array.from(calculated.time(CALC.key))).toEqual([5n, 6n]);
     const column = [written, calculated].flatMap((f) => Array.from(f.get(TIME.key)));
     expect(column).toEqual([5n, 6n]);
+  });
+
+  it("should hold the stamps of a streamed frame with no data", async () => {
+    const adapter = await open(TIME, DATA, CALC);
+    const frame = adapter.adapt(new Frame([TIME.key], [stamps(5n, 6n)]), true);
+    expect(Array.from(frame.get(TIME.key))).toEqual([5n, 6n]);
+  });
+
+  it("should hold the stamps of a history read of the index and the calculation", async () => {
+    const adapter = await open(TIME, CALC);
+    const frame = adapter.adapt(
+      new Frame([CALC.key, TIME.key], [values(33, 35), stamps(5n, 6n)]),
+      false,
+    );
+    expect(Array.from(frame.get(TIME.key))).toEqual([5n, 6n]);
+    expect(Array.from(frame.time(CALC.key))).toEqual([5n, 6n]);
   });
 });
