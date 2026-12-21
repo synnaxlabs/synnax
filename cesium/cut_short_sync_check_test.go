@@ -150,7 +150,8 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 		var image *fault.FS
 		Expect(iter.NextChunks(ctx, cesium.AutoSpan, func(cesium.Frame) error {
 			Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
-			Eventually(db.Keys).Should(ConsistOf(
+			Expect(db.WaitRemoved(ctx, []cesium.ChannelKey{breakData})).To(Succeed())
+			Expect(db.Keys()).To(ConsistOf(
 				SatisfyAll(HaveField("Key", breakIdx), HaveField("Deleted", false)),
 				cesium.StoredKey{Key: breakData, Deleted: true},
 			))

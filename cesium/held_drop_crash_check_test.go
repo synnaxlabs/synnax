@@ -84,7 +84,8 @@ var _ = Describe("Check: a crash while a call of a read holds a deleted key", fu
 		Expect(iter.NextChunks(ctx, cesium.AutoSpan, func(fr cesium.Frame) error {
 			Expect(fr.Get(breakData).Len()).To(BeEquivalentTo(3))
 			Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
-			Eventually(db.Keys).Should(ConsistOf(
+			Expect(db.WaitRemoved(ctx, []cesium.ChannelKey{breakData})).To(Succeed())
+			Expect(db.Keys()).To(ConsistOf(
 				SatisfyAll(HaveField("Key", breakIdx), HaveField("Deleted", false)),
 				cesium.StoredKey{Key: breakData, Deleted: true},
 			))
