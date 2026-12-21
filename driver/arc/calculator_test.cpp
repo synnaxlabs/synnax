@@ -853,6 +853,30 @@ TEST(CalculatorJoinTest, SetsAndClearsTheStaleWarning) {
     EXPECT_TRUE(heard->stale[2].empty());
 }
 
+/// @brief it should clear the stale warning at the first compute of a reloaded
+/// calculator that has no join.
+TEST(CalculatorJoinTest, ClearsTheStaleWarningWhenAReloadDropsTheJoin) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined({join_calculation(B)}, heard, nullptr);
+    std::uint64_t align = 0;
+    for (int s = 0; s < 12; s++) {
+        const auto sec = static_cast<double>(s);
+        heard->now = secs(sec);
+        auto frame = a_frame({sec}, {sec}, align);
+        if (s < 6) add(frame, B, B_INDEX, {sec}, {sec}, align);
+        align++;
+        calculator.compute(frame);
+    }
+    ASSERT_EQ(heard->stale.size(), 2U);
+    EXPECT_EQ(heard->stale[1].message, "Input stale");
+    auto reloaded = load_joined({calculation(A, JOINED, "neg")}, heard, nullptr);
+    auto frame = a_frame({12}, {12}, align);
+    reloaded.compute(frame);
+    EXPECT_EQ(joined_of(frame), std::vector<double>{-12});
+    ASSERT_EQ(heard->stale.size(), 3U);
+    EXPECT_TRUE(heard->stale[2].empty());
+}
+
 /// @brief it should join an arrival-timed input by its newest sample, and read no
 /// stored sample of it.
 TEST(CalculatorJoinTest, JoinsAnArrivalTimedInputWithNoRead) {
@@ -891,6 +915,7 @@ TEST(CalculatorJoinTest, ReadsNothingWithoutAJoin) {
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
     std::lock_guard lock(heard->mu);
     EXPECT_TRUE(heard->reads.empty());
-    EXPECT_TRUE(heard->stale.empty());
+    ASSERT_EQ(heard->stale.size(), 1U);
+    EXPECT_TRUE(heard->stale[0].empty());
 }
 }

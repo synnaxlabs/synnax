@@ -539,8 +539,13 @@ public:
             }
         }
         // A new open sends its state once, so that it replaces the warning of the
-        // calculator it replaced.
-        const auto first = !this->stale_sent && (any_output || any_stale);
+        // calculator it replaced. With no join, no input can go stale, so that state
+        // is known at the first compute.
+        const auto first = !this->stale_sent &&
+                           (any_output || any_stale ||
+                            std::ranges::all_of(this->modules, [](const Module &m) {
+                                return m.joined.empty();
+                            }));
         if (!this->hooks.stale || (!stale_changed && !first)) return;
         this->stale_sent = true;
         this->hooks.stale(this->stale_warning());
