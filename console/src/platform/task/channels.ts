@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, NotFoundError, type Synnax as Client } from "@synnaxlabs/client";
+import {
+  channel,
+  NotFoundError,
+  PathError,
+  type Synnax as Client,
+} from "@synnaxlabs/client";
 import { DataType, deep, errors, primitive } from "@synnaxlabs/x";
 
 /** @returns the channel with the given key, or null when it does not exist or is 0. */
@@ -45,11 +50,6 @@ const createChannelWithIndex = async (
 
 /** The channels of one read source, as the properties of a device store them. */
 export interface ReadChannelProps {
-  /**
-   * The index of the source. Planning sets it, but only some devices store it. With
-   * none, planning finds the index from the channels.
-   */
-  index?: channel.Key;
   channels: Record<string, channel.Key>;
 }
 
@@ -79,6 +79,11 @@ export interface PlanReadChannelsArgs<F extends ReadChannelField> {
   planner: Planner;
   /** What the device stores for the source. Absent when it stores nothing. */
   props?: ReadChannelProps;
+  /**
+   * The index that the source keeps, when the caller found it from channels that the
+   * source no longer binds. With none, planning finds the index from the channels.
+   */
+  index?: channel.Key;
   /** The fields of the source. */
   fields: F[];
   /**
@@ -348,19 +353,19 @@ export const planChannels = async <P>(
 /**
  * Plans the channel of every enabled field of a read source: the one it has, if it
  * exists, the one the device stores for its pointer, or a new one. A stored channel on
- * another index than the source's is not reused. The index of the source is the stored
- * index, if it exists. Else it is the channel of the index field when that is an index,
- * the index of a live channel of the source, or the index of a stored channel. The
- * index field and each new indexed channel get it, or a new index when none
- * exists. A new channel whose name is taken gets a number, such as `_2`, and fields
- * claim their names before a new index. A replaced channel that holds the name of its
- * replacement moves to a numbered name first, so the replacement keeps the plain one.
- * The device stores the channel of the index field under its pointer. Changes neither
- * the fields nor props.
+ * another index than the source's is not reused. The index of the source is index, if
+ * it exists. Else it is the channel of the index field when that is an index, the index
+ * of a live channel of the source, or the index of a stored channel. The index field
+ * and each new indexed channel get it, or a new index when none exists. A new channel
+ * whose name is taken gets a number, such as `_2`, and fields claim their names before
+ * a new index. A replaced channel that holds the name of its replacement moves to a
+ * numbered name first, so the replacement keeps the plain one. The device stores the
+ * channel of the index field under its pointer. Changes neither the fields nor props.
  */
 export const planReadChannels = <F extends ReadChannelField>({
   planner,
   props: stored,
+  index: keptKey = 0,
   fields,
   namePrefix,
   indexKey,
@@ -376,7 +381,7 @@ export const planReadChannels = <F extends ReadChannelField>({
       : `${namePrefix}${channel.escapeInvalidName(field.pointer)}`;
   const indexName =
     indexField == null ? `${namePrefix}_${ARRIVAL_NAME}` : nameOf(indexField);
-  const storedIndex = planner.retrieve(stored?.index ?? 0);
+  const keptIndex = planner.retrieve(keptKey);
   const current = new Map(enabled.map((f) => [f.key, planner.retrieve(f.channel)]));
   const held = new Map(
     enabled.map((f) => [f.key, planner.retrieve(props.channels[f.pointer])]),
@@ -391,7 +396,7 @@ export const planReadChannels = <F extends ReadChannelField>({
       ? null
       : (current.get(indexField.key) ?? held.get(indexField.key) ?? null);
   const live = enabled.filter(indexed).map((f) => current.get(f.key) ?? null);
-  const index = storedIndex?.key ?? recoverIndex(own, [...live, ...everyStored]);
+  const index = keptIndex?.key ?? recoverIndex(own, [...live, ...everyStored]);
   const channels: Record<string, channel.Key> = {};
   const bind = (field: F): boolean => {
     const kept = held.get(field.key);
@@ -407,16 +412,13 @@ export const planReadChannels = <F extends ReadChannelField>({
     if (field !== indexField && !bind(field)) unbound.push(field);
   const needsIndex =
     enabled.some(indexed) && (indexField != null || unbound.some(indexed));
-  const takesIndex = needsIndex || storedIndex != null;
+  const takesIndex = needsIndex || keptIndex != null;
   const createsIndex = takesIndex && !primitive.isNonZero(index);
   if (indexField != null && !takesIndex && !bind(indexField)) unbound.push(indexField);
-  if (takesIndex && !createsIndex) {
-    const at = indexField?.pointer;
-    if (props.index !== index || (at != null && props.channels[at] !== index)) {
-      props.index = index;
-      if (at != null) props.channels[at] = index;
-      saves = true;
-    }
+  const at = indexField?.pointer;
+  if (takesIndex && !createsIndex && at != null && props.channels[at] !== index) {
+    props.channels[at] = index;
+    saves = true;
   }
   const planned = unbound.map(nameOf);
   const named = unbound.map((field, i): [F, string] => [field, planned[i]]);
@@ -471,7 +473,6 @@ export const applyReadChannels = async (
       dataType: "timestamp",
       isIndex: true,
     }));
-    props.index = index;
     const indexField = fields.find(({ key }) => key === plan.indexField);
     if (indexField != null) props.channels[indexField.pointer] = index;
     save();
@@ -537,6 +538,112 @@ const recoverIndex = (
   for (const ch of channels)
     if (ch != null && primitive.isNonZero(indexOf(ch))) return indexOf(ch);
   return 0;
+};
+
+/**
+ * @returns the index that the new channels of a form join: the index of channels, the
+ * existing channels that the form already maps for one kind of port, in port order. A
+ * channel that is null or virtual has none. When they sit on several indexes, the one
+ * named name wins, then the first that exists. 0 when none has an index. Read each
+ * channel through planner first, so that its index loads with it.
+ */
+export const retrieveSharedIndex = (
+  planner: Planner,
+  channels: (channel.Channel | null)[],
+  name: string,
+): channel.Key => {
+  const indexes = [
+    ...new Set(
+      channels
+        .flatMap((ch) => (ch == null ? [] : [indexOf(ch)]))
+        .filter(primitive.isNonZero),
+    ),
+  ]
+    .map((key) => planner.retrieveVisible(key))
+    .filter((ch) => ch != null);
+  return (indexes.find((ch) => ch.name === name) ?? indexes.at(0))?.key ?? 0;
+};
+
+const createSharedIndex = async (
+  client: Client,
+  name: string,
+): Promise<channel.Key> => {
+  try {
+    const created = await client.channels.create({
+      name,
+      dataType: "timestamp",
+      isIndex: true,
+    });
+    return created.key;
+  } catch (e) {
+    if (!PathError.matches(e)) throw errors.fromUnknown(e);
+    const taken = await client.channels.retrieve({ name: [name] });
+    if (taken.length === 0) throw errors.fromUnknown(e);
+    throw new Error(
+      `A channel named ${name} already exists. Rename or delete it, or give the ` +
+        "task a channel that it indexes, then deploy again.",
+      { cause: e },
+    );
+  }
+};
+
+/**
+ * Deletes the new index with each channel of names on it, in one delete: the Core
+ * refuses to delete an index that a channel it keeps still uses.
+ */
+const deleteSharedIndex = async (
+  client: Client,
+  index: channel.Key,
+  names: string[],
+): Promise<void> => {
+  const named =
+    names.length === 0 ? [] : await client.channels.retrieve({ name: names });
+  const on = named
+    .filter((ch) => !ch.isIndex && ch.index === index)
+    .map((ch) => ch.key);
+  await client.channels.delete([...on, index]);
+};
+
+/** Where the new channels of a form find their index. */
+export interface SharedIndexSpec {
+  /** The index that retrieveSharedIndex found, or 0. */
+  found: channel.Key;
+  /** The name of the index to create when found is 0. */
+  name: string;
+  /** The names of the channels that the deploy can create on the index. */
+  names: string[];
+}
+
+/**
+ * Runs deploy, which creates the new channels of a form and binds them to the device.
+ * deploy calls index for the key of the shared index. When found is 0, the first call
+ * creates the index named name. If deploy then fails, the new index is deleted with
+ * each channel of names that sits on it, so that a retry can take the name again.
+ *
+ * @throws an error that names the index when a channel holds its name. The form does
+ * not take that channel, since it could be the index of another device.
+ * @throws the error of deploy.
+ */
+export const withSharedIndex = async <T>(
+  client: Client,
+  { found, name, names }: SharedIndexSpec,
+  deploy: (index: () => Promise<channel.Key>) => Promise<T>,
+): Promise<T> => {
+  let created: channel.Key = 0;
+  const index = async (): Promise<channel.Key> => {
+    if (primitive.isNonZero(found)) return found;
+    if (primitive.isZero(created)) created = await createSharedIndex(client, name);
+    return created;
+  };
+  try {
+    return await deploy(index);
+  } catch (e) {
+    if (primitive.isNonZero(created))
+      await deleteSharedIndex(client, created, names).catch((cleanup: unknown) =>
+        console.error("failed to delete the new index", cleanup),
+      );
+    throw errors.fromUnknown(e);
+  }
 };
 
 /** What a write target needs from its command channel. */

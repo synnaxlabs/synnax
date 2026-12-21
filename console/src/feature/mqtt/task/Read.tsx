@@ -766,15 +766,14 @@ const useMessageProps = (
   read: number,
 ): Omit<ICD.MessageSectionsProps, "format"> => {
   const topic = PForm.useFieldValue(path.topic);
-  const messages = PForm.useFieldValue(path.messages);
+  const { time, bindings } = PForm.useFieldValue(path.messages[read]);
   const prefix = namePrefix(device.name, topic);
   return {
     path,
     read,
     prefix,
-    indexChannel:
-      ICD.Stored.of(device.properties.read, storedSource({ topic, messages }), read)
-        ?.index ?? 0,
+    // A new time field keeps the index channel of the old one.
+    indexChannel: bindings.find(({ field }) => field === time)?.channel ?? 0,
     sourceLabel: "Arrival time",
   };
 };

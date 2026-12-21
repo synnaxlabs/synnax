@@ -11,10 +11,12 @@ package slave
 
 import (
 	"context"
+	"fmt"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -77,8 +79,38 @@ func bindingErr(field string, i int, b address, problem string) error {
 	)
 }
 
-// validateSlave checks s and checks that each binding addresses one entry of the
-// slave's PDOs, once.
+// binding names the binding that holds a read or state channel.
+type binding struct {
+	address
+	field string
+	i     int
+}
+
+// holders records which binding holds each read and state channel of a slave.
+type holders map[channel.Key]binding
+
+// claim records that b holds key. It returns a validation error when another binding
+// holds key already. A zero key holds nothing.
+func (h holders) claim(key channel.Key, b binding) error {
+	if key == 0 {
+		return nil
+	}
+	if prev, ok := h[key]; ok {
+		return bindingErr(b.field, b.i, b.address, fmt.Sprintf(
+			"holds the channel of %s.%d (entry 0x%04X:%02X)",
+			prev.field,
+			prev.i,
+			prev.index,
+			prev.subIndex,
+		))
+	}
+	h[key] = b
+	return nil
+}
+
+// validateSlave checks s, checks that each binding addresses one entry of the slave's
+// PDOs, once, and checks that no two bindings hold the same read or state channel. Two
+// outputs may share a command channel.
 func validateSlave(s Slave) error {
 	if err := s.Validate(); err != nil {
 		return err
@@ -88,6 +120,7 @@ func validateSlave(s Slave) error {
 		inputs.Add(address{index: e.Index, subIndex: e.SubIndex})
 	}
 	reads := make(set.Set[readKind], len(s.ReadBindings))
+	held := make(holders, len(s.ReadBindings)+len(s.WriteBindings))
 	for i, b := range s.ReadBindings {
 		a := address{index: b.Index, subIndex: b.SubIndex}
 		if !inputs.Contains(a) {
@@ -98,6 +131,10 @@ func validateSlave(s Slave) error {
 			return bindingErr("read_bindings", i, a, "is bound twice")
 		}
 		reads.Add(k)
+		bound := binding{address: a, field: "read_bindings", i: i}
+		if err := held.claim(b.Channel, bound); err != nil {
+			return err
+		}
 	}
 	outputs := make(set.Set[address], len(s.PDOs.Outputs))
 	for _, e := range s.PDOs.Outputs {
@@ -113,6 +150,12 @@ func validateSlave(s Slave) error {
 			return bindingErr("write_bindings", i, a, "is bound twice")
 		}
 		writes.Add(a)
+		if b.State != nil {
+			bound := binding{address: a, field: "write_bindings", i: i}
+			if err := held.claim(*b.State, bound); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -120,8 +163,9 @@ func validateSlave(s Slave) error {
 // Create stores s and writes a pending status when it has none. An existing status
 // takes the name and rack of s. A slave with a nil key gets a new one. It returns a
 // validation error when s is invalid, a binding does not address one entry of its
-// PDOs, its rack or master does not exist, or a slave with its key exists. After the
-// transaction commits, Create broadcasts a create action that carries the stored slave.
+// PDOs, two bindings hold one read or state channel, its rack or master does not
+// exist, or a slave with its key exists. After the transaction commits, Create
+// broadcasts a create action that carries the stored slave.
 func (w Writer) Create(ctx context.Context, s *Slave) error {
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
@@ -143,8 +187,9 @@ func (w Writer) Create(ctx context.Context, s *Slave) error {
 // transaction of w, so its commit broadcasts them with the dispatch key of w. Each
 // action edits only its path, so concurrent edits to different fields both survive.
 // Apply returns an error wrapping validate.ErrValidation when an action is a create,
-// the result is invalid, or a binding does not address one entry of its PDOs, and an
-// error wrapping query.ErrNotFound when no slave is stored under key.
+// the result is invalid, a binding does not address one entry of its PDOs, or two
+// bindings hold one read or state channel, and an error wrapping query.ErrNotFound when
+// no slave is stored under key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err := w.update(ctx, key, func(s Slave) (Slave, error) {
 		return Reduce(s, acts...)

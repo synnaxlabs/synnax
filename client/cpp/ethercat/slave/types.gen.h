@@ -949,12 +949,6 @@ struct Slave {
     /// @brief startup_parameters are the CoE objects the Driver writes to the slave in
     /// PRE-OP.
     std::vector<StartupParameter> startup_parameters = {};
-    /// @brief read_index is the index channel of the channels that the slave reads
-    /// into.
-    std::optional<::synnax::channel::Key> read_index;
-    /// @brief write_state_index is the index channel of the state channels of the
-    /// slave's outputs.
-    std::optional<::synnax::channel::Key> write_state_index;
     /// @brief read_bindings are the channels of the input entries.
     std::vector<ReadBinding> read_bindings = {};
     /// @brief write_bindings are the channels of the output entries.

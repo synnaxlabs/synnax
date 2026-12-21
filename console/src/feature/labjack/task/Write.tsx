@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, labjack, NotFoundError, type Synnax } from "@synnaxlabs/client";
+import { channel, labjack, NotFoundError } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
@@ -233,29 +233,6 @@ const Form: FC = PlatformDevice.wrapTaskForm({
   Content: ChannelList,
 });
 
-// Returns the index of a state channel the device maps that still exists, or 0 if there
-// is none. A client that maps channels without setting writeStateIndex, such as Python,
-// leaves the index only on the state channels.
-const retrieveMappedStateIndex = async (
-  client: Synnax,
-  dev: Device.Target,
-): Promise<channel.Key> => {
-  const pairs = [
-    ...Object.values(dev.properties.AO.channels),
-    ...Object.values(dev.properties.DO.channels),
-  ];
-  for (const { state } of pairs) {
-    if (primitive.isZero(state)) continue;
-    try {
-      const { index } = await client.channels.retrieve(state);
-      if (!primitive.isZero(index)) return index;
-    } catch (e) {
-      if (!NotFoundError.matches(e)) throw errors.fromUnknown(e);
-    }
-  }
-  return 0;
-};
-
 const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
@@ -263,139 +240,127 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   const dev = await Device.retrieveTarget(client, config.device);
   const before = deep.copy(dev.properties);
   PlatformDevice.checkConfigured(dev);
-  let modified = false;
-  let shouldCreateStateIndex = primitive.isZero(dev.properties.writeStateIndex);
-  if (!shouldCreateStateIndex)
-    try {
-      await client.channels.retrieve(dev.properties.writeStateIndex);
-    } catch (e) {
-      if (NotFoundError.matches(e)) shouldCreateStateIndex = true;
-      else throw errors.fromUnknown(e);
-    }
   const identifier = channel.escapeInvalidName(dev.properties.identifier);
-  try {
-    if (shouldCreateStateIndex) {
-      modified = true;
-      const mappedIndex = await retrieveMappedStateIndex(client, dev);
-      if (!primitive.isZero(mappedIndex)) dev.properties.writeStateIndex = mappedIndex;
-      else {
-        const stateIndex = await client.channels.create({
-          name: `${identifier}_write_state_time`,
-          dataType: "timestamp",
-          isIndex: true,
-        });
-        dev.properties.writeStateIndex = stateIndex.key;
-        for (const pair of [
-          ...Object.values(dev.properties.DO.channels),
-          ...Object.values(dev.properties.AO.channels),
-        ])
-          pair.state = 0;
-        // A later refused write must not lose the index, or its name blocks the next
-        // one.
+  const indexName = `${identifier}_write_state_time`;
+  const mapped = [
+    ...Device.portChannels(dev.properties.AO.channels, ({ state }) => state),
+    ...Device.portChannels(dev.properties.DO.channels, ({ state }) => state),
+  ];
+  const found = await Task.planChannels(client, (planner) =>
+    Task.retrieveSharedIndex(
+      planner,
+      mapped.map((key) => planner.retrieveVisible(key)),
+      indexName,
+    ),
+  );
+  const commandChannelsToCreate: WriteChannel[] = [];
+  const stateChannelsToCreate: WriteChannel[] = [];
+  for (const channel of Task.firstPerPort(config.channels, portOf)) {
+    const key = channel.port;
+    const type = convertWriteChannelTypeToPortType(channel.type);
+    const existingPair = dev.properties[type].channels[key];
+    if (existingPair == null) {
+      commandChannelsToCreate.push(channel);
+      stateChannelsToCreate.push(channel);
+    } else {
+      const { state, command } = existingPair;
+      try {
+        await client.channels.retrieve(state);
+      } catch (e) {
+        if (NotFoundError.matches(e)) stateChannelsToCreate.push(channel);
+        else throw errors.fromUnknown(e);
+      }
+      try {
+        await client.channels.retrieve(command);
+      } catch (e) {
+        if (NotFoundError.matches(e)) commandChannelsToCreate.push(channel);
+        else throw errors.fromUnknown(e);
+      }
+    }
+  }
+  if (stateChannelsToCreate.length > 0 || commandChannelsToCreate.length > 0) {
+    const names = stateChannelsToCreate.map((c) => stateName(c, identifier));
+    await Task.withSharedIndex(
+      client,
+      { found, name: indexName, names },
+      async (index) => {
+        if (stateChannelsToCreate.length > 0) {
+          const stateIndex = await index();
+          const stateChannels = await Device.createChannels(
+            client,
+            stateChannelsToCreate.map((c, i) => ({
+              name: names[i],
+              index: stateIndex,
+              dataType: c.type === "analog" ? "float32" : "uint8",
+            })),
+            dev.properties,
+          );
+          stateChannels.forEach((c, i) => {
+            const statesToCreateC = stateChannelsToCreate[i];
+            const port = statesToCreateC.port;
+            if (
+              !(
+                port in
+                dev.properties[convertWriteChannelTypeToPortType(statesToCreateC.type)]
+                  .channels
+              )
+            )
+              dev.properties[
+                convertWriteChannelTypeToPortType(statesToCreateC.type)
+              ].channels[port] = {
+                state: c.key,
+                command: 0,
+              };
+            else
+              dev.properties[
+                convertWriteChannelTypeToPortType(statesToCreateC.type)
+              ].channels[port].state = c.key;
+          });
+        }
+        if (commandChannelsToCreate.length > 0) {
+          const commandIndexes = await Device.createChannels(
+            client,
+            commandChannelsToCreate.map((c) => ({
+              name: `${commandName(c, identifier)}_time`,
+              dataType: "timestamp",
+              isIndex: true,
+            })),
+            dev.properties,
+          );
+          const commandChannels = await Device.createChannels(
+            client,
+            commandChannelsToCreate.map((c, i) => ({
+              name: commandName(c, identifier),
+              index: commandIndexes[i].key,
+              dataType: c.type === "analog" ? "float32" : "uint8",
+            })),
+            dev.properties,
+          );
+          commandChannels.forEach((c, i) => {
+            const cmdToCreate = commandChannelsToCreate[i];
+            const port = cmdToCreate.port;
+            if (
+              !(
+                port in
+                dev.properties[convertWriteChannelTypeToPortType(cmdToCreate.type)]
+                  .channels
+              )
+            )
+              dev.properties[
+                convertWriteChannelTypeToPortType(cmdToCreate.type)
+              ].channels[port] = {
+                state: 0,
+                command: c.key,
+              };
+            else
+              dev.properties[
+                convertWriteChannelTypeToPortType(cmdToCreate.type)
+              ].channels[port].command = c.key;
+          });
+        }
         await Device.writeProperties(client, dev.key, before, dev.properties);
-      }
-    }
-    const commandChannelsToCreate: WriteChannel[] = [];
-    const stateChannelsToCreate: WriteChannel[] = [];
-    for (const channel of Task.firstPerPort(config.channels, portOf)) {
-      const key = channel.port;
-      const type = convertWriteChannelTypeToPortType(channel.type);
-      const existingPair = dev.properties[type].channels[key];
-      if (existingPair == null) {
-        commandChannelsToCreate.push(channel);
-        stateChannelsToCreate.push(channel);
-      } else {
-        const { state, command } = existingPair;
-        try {
-          await client.channels.retrieve(state);
-        } catch (e) {
-          if (NotFoundError.matches(e)) stateChannelsToCreate.push(channel);
-          else throw errors.fromUnknown(e);
-        }
-        try {
-          await client.channels.retrieve(command);
-        } catch (e) {
-          if (NotFoundError.matches(e)) commandChannelsToCreate.push(channel);
-          else throw errors.fromUnknown(e);
-        }
-      }
-    }
-    if (stateChannelsToCreate.length > 0) {
-      modified = true;
-      const stateChannels = await Device.createChannels(
-        client,
-        stateChannelsToCreate.map((c) => ({
-          name: stateName(c, identifier),
-          index: dev.properties.writeStateIndex,
-          dataType: c.type === "analog" ? "float32" : "uint8",
-        })),
-        dev.properties,
-      );
-      stateChannels.forEach((c, i) => {
-        const statesToCreateC = stateChannelsToCreate[i];
-        const port = statesToCreateC.port;
-        if (
-          !(
-            port in
-            dev.properties[convertWriteChannelTypeToPortType(statesToCreateC.type)]
-              .channels
-          )
-        )
-          dev.properties[
-            convertWriteChannelTypeToPortType(statesToCreateC.type)
-          ].channels[port] = {
-            state: c.key,
-            command: 0,
-          };
-        else
-          dev.properties[
-            convertWriteChannelTypeToPortType(statesToCreateC.type)
-          ].channels[port].state = c.key;
-      });
-    }
-    if (commandChannelsToCreate.length > 0) {
-      modified = true;
-      const commandIndexes = await Device.createChannels(
-        client,
-        commandChannelsToCreate.map((c) => ({
-          name: `${commandName(c, identifier)}_time`,
-          dataType: "timestamp",
-          isIndex: true,
-        })),
-        dev.properties,
-      );
-      const commandChannels = await Device.createChannels(
-        client,
-        commandChannelsToCreate.map((c, i) => ({
-          name: commandName(c, identifier),
-          index: commandIndexes[i].key,
-          dataType: c.type === "analog" ? "float32" : "uint8",
-        })),
-        dev.properties,
-      );
-      commandChannels.forEach((c, i) => {
-        const cmdToCreate = commandChannelsToCreate[i];
-        const port = cmdToCreate.port;
-        if (
-          !(
-            port in
-            dev.properties[convertWriteChannelTypeToPortType(cmdToCreate.type)].channels
-          )
-        )
-          dev.properties[convertWriteChannelTypeToPortType(cmdToCreate.type)].channels[
-            port
-          ] = {
-            state: 0,
-            command: c.key,
-          };
-        else
-          dev.properties[convertWriteChannelTypeToPortType(cmdToCreate.type)].channels[
-            port
-          ].command = c.key;
-      });
-    }
-  } finally {
-    if (modified) await Device.writeProperties(client, dev.key, before, dev.properties);
+      },
+    );
   }
   config.channels = config.channels.map((c) => {
     const pair =
