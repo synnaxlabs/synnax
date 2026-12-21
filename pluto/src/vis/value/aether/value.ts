@@ -58,8 +58,8 @@ const valueState = staleness.stateZ.extend({
   // host can't grow to fit the natural text width (e.g. a table cell);
   // overflow gets truncated at the cell edge instead of bleeding past.
   clip: z.boolean().default(false),
-  // borderRadius rounds the clip region, in px. Set it when the host has rounded
-  // corners, so the background fill does not square them off.
+  // borderRadius rounds the clip region and the background, in px. Set it when the
+  // host has rounded corners, so the background fill does not square them off.
   borderRadius: border.crudeRadiusZ.optional(),
 });
 
@@ -79,7 +79,11 @@ interface Layout extends render.BoxedLayout {
   position: xy.XY;
   fontHeight: number;
   color: color.Color;
-  background: { region: box.Box; color: color.Color } | null;
+  background: {
+    region: box.Box;
+    color: color.Color;
+    radius?: border.CrudeRadius;
+  } | null;
   clip: { region: box.Box; radius?: border.CrudeRadius } | null;
   /** The width that the value asks main for after this frame. */
   width: number;
@@ -225,6 +229,7 @@ export class Value
           box.height(b) + overScan.y,
         ),
         color: backgroundTelem.value().data,
+        radius: this.state.borderRadius,
       };
     }
     const position = xy.translate(topLeft, offset);
@@ -290,12 +295,15 @@ export class Value
     canvas.textAlign = "left";
     canvas.textBaseline = "alphabetic";
     if (background != null) {
+      const { region, radius } = background;
+      const release = radius == null ? null : canvas.scissor(region, xy.ZERO, radius);
       canvas.fillStyle = color.hex(background.color);
       canvas.fillRect(
-        ...xy.couple(box.topLeft(background.region)),
-        box.width(background.region),
-        box.height(background.region),
+        ...xy.couple(box.topLeft(region)),
+        box.width(region),
+        box.height(region),
       );
+      release?.();
     }
     canvas.fillStyle = color.hex(layout.color);
     // A negative sign draws apart from the digits, so the first digit stays in place

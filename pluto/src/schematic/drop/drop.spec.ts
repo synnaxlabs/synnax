@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { DataType } from "@synnaxlabs/x";
+import { DataType, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Drop } from "@/schematic/drop";
@@ -30,32 +30,32 @@ const binding = (key: number, command?: number): schematic.StateBinding =>
   });
 
 describe("Drop.symbolsOf", () => {
-  it("should make a value for a numeric channel, named after it", () => {
+  it("should make a readout for a numeric channel, named after it", () => {
     const ch = createChannel("pressure");
     expect(Drop.symbolsOf([ch])).toEqual([
       {
         name: "pressure",
-        config: Node.createConfig({ variant: "value", channel: ch.key }),
+        config: Node.createConfig({ variant: "readout", channel: ch.key }),
       },
     ]);
   });
 
   it.each([DataType.STRING, DataType.JSON, DataType.BYTES])(
-    "should make a string display for a %s channel",
+    "should make a readout for a %s channel",
     (dataType) => {
       const ch = createChannel("status", dataType);
       expect(Drop.symbolsOf([ch])).toEqual([
         {
           name: "status",
-          config: Node.createConfig({ variant: "string_display", channel: ch.key }),
+          config: Node.createConfig({ variant: "readout", channel: ch.key }),
         },
       ]);
     },
   );
 
-  it("should make a value for a lone uint8 channel", () => {
+  it("should make a readout for a lone uint8 channel", () => {
     const [{ config }] = Drop.symbolsOf([createChannel("count", DataType.UINT8)]);
-    expect(config.variant).toBe("value");
+    expect(config.variant).toBe("readout");
   });
 
   it("should make nothing for an index channel or a UUID channel", () => {
@@ -101,7 +101,7 @@ describe("Drop.symbolsOf", () => {
       createChannel("a_cmd", DataType.UINT8),
       createChannel("a_state", DataType.FLOAT32),
     ]);
-    expect(symbols.map((s) => s.config.variant)).toEqual(["value", "value"]);
+    expect(symbols.map((s) => s.config.variant)).toEqual(["readout", "readout"]);
   });
 
   it("should pair only a _cmd channel with a _state channel", () => {
@@ -109,7 +109,7 @@ describe("Drop.symbolsOf", () => {
       createChannel("a_cmd", DataType.UINT8),
       createChannel("a", DataType.UINT8),
     ]);
-    expect(symbols.map((s) => s.config.variant)).toEqual(["value", "value"]);
+    expect(symbols.map((s) => s.config.variant)).toEqual(["readout", "readout"]);
   });
 
   it("should not pair string channels", () => {
@@ -117,10 +117,7 @@ describe("Drop.symbolsOf", () => {
       createChannel("msg_cmd", DataType.STRING),
       createChannel("msg_state", DataType.STRING),
     ]);
-    expect(symbols.map((s) => s.config.variant)).toEqual([
-      "string_display",
-      "string_display",
-    ]);
+    expect(symbols.map((s) => s.config.variant)).toEqual(["readout", "readout"]);
   });
 
   it("should keep the order of the channels, with a pair at its first channel", () => {
@@ -135,18 +132,18 @@ describe("Drop.symbolsOf", () => {
 });
 
 describe("Drop.fill", () => {
-  const value = (): Node.Config => Node.createConfig({ variant: "value" });
+  const readout = (): Node.Config => Node.createConfig({ variant: "readout" });
   const valve = (): Node.Config =>
     Node.createConfig({ variant: "symbol", spec: { type: "builtin", name: "valve" } });
 
-  it("should bind a numeric channel to the state of a value", () => {
+  it("should bind a numeric channel to the state of a readout", () => {
     const ch = createChannel("pressure");
-    expect(Drop.fill(value(), [ch])).toMatchObject({ channel: ch.key });
+    expect(Drop.fill(readout(), [ch])).toMatchObject({ channel: ch.key });
   });
 
   it("should replace the channel in a full slot", () => {
     const ch = createChannel("pressure");
-    const full = Node.createConfig({ variant: "value", channel: 999 });
+    const full = Node.createConfig({ variant: "readout", channel: 999 });
     expect(Drop.fill(full, [ch])).toMatchObject({ channel: ch.key });
   });
 
@@ -165,10 +162,19 @@ describe("Drop.fill", () => {
     });
   });
 
-  it("should bind a text channel to a string display", () => {
-    const ch = createChannel("status", DataType.STRING);
-    const display = Node.createConfig({ variant: "string_display" });
-    expect(Drop.fill(display, [ch])).toMatchObject({ channel: ch.key });
+  it.each([DataType.STRING, DataType.JSON, DataType.BYTES])(
+    "should bind a %s channel to the state of a readout",
+    (dataType) => {
+      const ch = createChannel("status", dataType);
+      expect(Drop.fill(readout(), [ch])).toMatchObject({ channel: ch.key });
+    },
+  );
+
+  it("should keep the enumeration of a readout that takes another channel", () => {
+    const ch = createChannel("state", DataType.UINT8);
+    const enumeration = uuid.create();
+    const named = Node.createConfig({ variant: "readout", enumeration });
+    expect(Drop.fill(named, [ch])).toMatchObject({ channel: ch.key, enumeration });
   });
 
   it("should bind a text _cmd channel to the command of an input", () => {
@@ -191,12 +197,16 @@ describe("Drop.fill", () => {
   it.each([
     ["a text channel on a valve", () => valve(), [createChannel("s", DataType.STRING)]],
     [
-      "a numeric channel on a string display",
-      () => Node.createConfig({ variant: "string_display" }),
+      "a numeric channel on an input, which reads text",
+      () => Node.createConfig({ variant: "input" }),
       [createChannel("n")],
     ],
-    ["a _cmd channel on a value", () => value(), [createChannel("x_cmd")]],
-    ["an index channel", () => value(), [createChannel("t", DataType.TIMESTAMP, true)]],
+    ["a _cmd channel on a readout", () => readout(), [createChannel("x_cmd")]],
+    [
+      "an index channel",
+      () => readout(),
+      [createChannel("t", DataType.TIMESTAMP, true)],
+    ],
     [
       "two channels that are not a pair",
       () => valve(),

@@ -9,7 +9,7 @@
 
 import synnax as sy
 from console.case import ConsoleCase
-from console.schematic import Button, Properties, Schematic, Symbol, Value
+from console.schematic import Button, Properties, Readout, Schematic, Symbol
 from framework.utils import create_indexed_channel, create_time_index
 
 CHANNEL_NAME = "button_cmd"
@@ -132,7 +132,7 @@ class EditProps(ConsoleCase):
 
         self.log("1.1 Default")
         value = schematic.create_symbol(
-            Value(label=f"{self.name}_uptime", channel_name=f"{self.name}_uptime")
+            Readout(label=f"{self.name}_uptime", channel_name=f"{self.name}_uptime")
         )
         default_props: Properties = {
             "channel": f"{self.name}_uptime",
@@ -170,7 +170,7 @@ class EditProps(ConsoleCase):
             "stale_timeout": 15,
         }
         non_default_value = schematic.create_symbol(
-            Value(
+            Readout(
                 label=f"{self.name}_state",
                 channel_name=f"{self.name}_state",
                 notation="engineering",
@@ -238,11 +238,11 @@ class EditProps(ConsoleCase):
         schematic.enable_edit()
 
         source = schematic.create_symbol(
-            Value(label=f"{CHANNEL_NAME}_edge_a", channel_name=CHANNEL_NAME)
+            Readout(label=f"{CHANNEL_NAME}_edge_a", channel_name=CHANNEL_NAME)
         )
         source.move(delta_x=-200, delta_y=0)
         target = schematic.create_symbol(
-            Value(label=f"{CHANNEL_NAME}_edge_b", channel_name=CHANNEL_NAME)
+            Readout(label=f"{CHANNEL_NAME}_edge_b", channel_name=CHANNEL_NAME)
         )
         target.move(delta_x=200, delta_y=0)
 

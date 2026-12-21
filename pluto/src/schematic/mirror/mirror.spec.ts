@@ -285,7 +285,7 @@ describe("Mirror", () => {
     it("should flip nothing when no symbol in the selection draws mirrored", () => {
       const doc = createDoc([
         createNode("j", { name: "cross_junction" }),
-        createNode("t", { x: 200, variant: "value" }),
+        createNode("t", { x: 200, variant: "readout" }),
       ]);
       expect(flip(doc, ["j", "t"], "x").actions).toEqual([]);
     });
@@ -293,7 +293,7 @@ describe("Mirror", () => {
     it("should move a value display with the symbols but not draw it mirrored", () => {
       const doc = createDoc([
         createNode("a"),
-        createNode("t", { x: 300, variant: "value" }),
+        createNode("t", { x: 300, variant: "readout" }),
       ]);
       const { next } = flip(doc, ["a", "t"], "x");
       expect(nodeOf(next, "t").position).toEqual({ x: 0, y: 0 });

@@ -71,18 +71,6 @@ func (e *Endpoints) Patch(c patch.Cursor) error {
 }
 
 // Patch applies the path action at c, which is not done, to the value.
-func (lxy *LocationXY) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "x":
-		return patch.Value(&lxy.X, c.Next())
-	case "y":
-		return patch.Value(&lxy.Y, c.Next())
-	default:
-		return c.UnknownField()
-	}
-}
-
-// Patch applies the path action at c, which is not done, to the value.
 func (xy *XY) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "x":
