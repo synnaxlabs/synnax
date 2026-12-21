@@ -326,6 +326,21 @@ then up to 5 s apart:
   open. Until then, the status asks you to close the other program.
 - On a gs_usb adapter, the Driver restarts only the interface that left the bus.
 
+**Some gs_usb firmware does not report the health of the bus**, such as the candleLight
+firmware that canable.io gives for the CANable 2. On such an adapter:
+
+- The bus stays **Connected** through bus errors, error passive, and bus-off. After a
+  bus-off, the controller stays off the bus until you stop and start the tasks on the
+  bus. Until then, reads get no frames, and a write task says that the adapter cannot
+  queue more frames.
+- The status counts no error frames, and no frames that the adapter loses.
+- On a full bus at 1 Mbit/s, the adapter holds about 7 ms of frames. When the computer
+  takes no frames from it for longer, the adapter loses frames and does not count them.
+- The adapter acknowledges frames on a listen-only bus.
+
+Where a test needs these, use an adapter that reports the health of the bus, such as a
+Kvaser adapter.
+
 <Divider.Divider x />
 
 ## Troubleshooting
