@@ -186,7 +186,7 @@ var _ = Describe("The relay of an auto commit session", func() {
 		other := GenerateChannelKey()
 		Expect(db.CreateChannel(
 			ctx,
-			cesium.Channel{Key: other, Index: idx, DataType: telem.Int64T},
+			cesiumtestutil.Channel{Key: other, Index: idx, DataType: telem.Int64T},
 		)).To(Succeed())
 		clock := open(ctx, "clock", writer.ModePersistStream, idx, data)
 		d := open(ctx, "other", writer.ModePersistStream, other)
@@ -231,8 +231,8 @@ var _ = Describe("The relay of an auto commit session", func() {
 			src, a, v := GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
 			Expect(db.CreateChannel(
 				ctx,
-				cesium.Channel{Key: src, Index: idx, DataType: telem.Int64T},
-				cesium.Channel{Key: a, Index: idx, DataType: telem.Int64T},
+				cesiumtestutil.Channel{Key: src, Index: idx, DataType: telem.Int64T},
+				cesiumtestutil.Channel{Key: a, Index: idx, DataType: telem.Int64T},
 				virtualChannel(v),
 			)).To(Succeed())
 			s := openWith(
