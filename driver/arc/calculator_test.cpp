@@ -457,7 +457,9 @@ TEST(CalculatorClockTest, FollowsTheClockOfThePrimary) {
         data.clock = clock;
         x::telem::Frame frame(BASE, std::move(data));
         if (clock != 0) {
-            auto time = x::telem::Series(std::vector<std::int64_t>{clock, clock + 1});
+            auto time = x::telem::Series(
+                std::vector{x::telem::Timestamp(clock), x::telem::Timestamp(clock + 1)}
+            );
             time.clock = clock;
             frame.emplace_time(x::telem::NO_GROUP, std::move(time));
         }
