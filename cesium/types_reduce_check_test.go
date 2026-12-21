@@ -51,6 +51,9 @@ var _ = Describe("Check: a reduced read across a change of the data type", func(
 		), nil))
 		// The clock goes on, and the samples of data at its stamps come from next.
 		skipped := telem.MakeSeries(before.DataType, int(after.Len()))
+		if before.DataType == telem.StringT {
+			skipped = telem.NewSeries(make([]string, after.Len()))
+		}
 		MustSucceed2(first.Write(ctx, telem.MultiFrame(
 			[]cesium.ChannelKey{idx, data},
 			[]telem.Series{telem.NewSeries(stamps[n:]), skipped},
@@ -70,6 +73,35 @@ var _ = Describe("Check: a reduced read across a change of the data type", func(
 		Expect(first.Close(ctx)).To(Succeed())
 		return db
 	}
+	// writeAgain writes before from 10 s on, closes, and writes after right behind it
+	// with a new writer of the type of after.
+	writeAgain := func(ctx context.Context, before, after telem.Series) *cesium.DB {
+		GinkgoHelper()
+		db := openDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
+		DeferCleanup(StartRun(db.Run))
+		start := 10 * s
+		for _, values := range []telem.Series{before, after} {
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    testutil.Types(withIndex(idx, data, values.DataType)...),
+				Clock:    idx,
+				Channels: []cesium.ChannelKey{idx, data},
+				Start:    start,
+			}))
+			stamps := make([]telem.TimeStamp, values.Len())
+			for i := range stamps {
+				stamps[i] = start
+				start += s
+			}
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(
+				[]cesium.ChannelKey{idx, data},
+				[]telem.Series{telem.NewSeries(stamps), values},
+			), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+		}
+		return db
+	}
 	forward := func(ctx context.Context, i *cesium.Iterator) bool {
 		return i.SeekFirst(ctx) && i.Next(ctx, telem.TimeSpanMax)
 	}
@@ -80,11 +112,12 @@ var _ = Describe("Check: a reduced read across a change of the data type", func(
 	DescribeTable("Should reduce each side of the change in its own type",
 		func(
 			ctx SpecContext,
+			write func(context.Context, telem.Series, telem.Series) *cesium.DB,
 			move func(context.Context, *cesium.Iterator) bool,
 			before, after telem.Series,
 			want ...telem.Series,
 		) {
-			db := handOver(ctx, before, after)
+			db := write(ctx, before, after)
 			i := MustOpen(db.OpenIterator(cesium.IteratorConfig{
 				Bounds:    (10 * s).Range(18 * s),
 				Channels:  []cesium.ChannelKey{data},
@@ -100,35 +133,41 @@ var _ = Describe("Check: a reduced read across a change of the data type", func(
 			}
 		},
 		// The 8 stamps give 2 groups of 4. The change is inside the second group.
-		Entry("forward, in a group, to a type of another density", forward,
+		Entry("forward, in a group, to a type of another density", handOver, forward,
 			telem.NewSeriesV[float32](1, 2, 3, 4, 5, 7),
 			telem.NewSeriesV(10.0, 20),
 			telem.NewSeriesV[float32](2.5, 6), telem.NewSeriesV(15.0),
 		),
-		Entry("backward, in a group, to a type of another density", backward,
+		Entry("backward, in a group, to a type of another density", handOver, backward,
 			telem.NewSeriesV[float32](1, 2, 3, 4, 5, 7),
 			telem.NewSeriesV(10.0, 20),
 			telem.NewSeriesV[float32](2.5, 6), telem.NewSeriesV(15.0),
 		),
-		Entry("forward, in a group, to a type of the same density", forward,
+		Entry("forward, in a group, to a type of the same density", handOver, forward,
 			telem.NewSeriesV[float32](1, 2, 3, 4, 5, 7),
 			telem.NewSeriesV[int32](10, 20),
 			telem.NewSeriesV[float32](2.5, 6), telem.NewSeriesV[int32](15),
 		),
-		Entry("forward, on the edge of a group", forward,
+		Entry("forward, on the edge of a group", handOver, forward,
 			telem.NewSeriesV[float32](1, 2, 3, 4),
 			telem.NewSeriesV(10.0, 20, 30, 40),
 			telem.NewSeriesV[float32](2.5), telem.NewSeriesV(25.0),
 		),
-		Entry("forward, from text to numbers", forward,
+		Entry("forward, from text to numbers", handOver, forward,
 			telem.NewSeriesV("a", "bb", "ccc", "dddd"),
 			telem.NewSeriesV(10.0, 20, 30, 40),
 			telem.NewSeriesV("a", "bb", "ccc", "dddd"), telem.NewSeriesV(25.0),
 		),
-		Entry("backward, from numbers to text", backward,
+		Entry("backward, from numbers to text", handOver, backward,
 			telem.NewSeriesV(10.0, 20, 30, 40),
 			telem.NewSeriesV("a", "bb", "ccc", "dddd"),
 			telem.NewSeriesV(25.0), telem.NewSeriesV("a", "bb", "ccc", "dddd"),
+		),
+		Entry("forward, in a group, by a writer that opens after the first closed",
+			writeAgain, forward,
+			telem.NewSeriesV[float32](1, 2, 3, 4, 5, 7),
+			telem.NewSeriesV(10.0, 20),
+			telem.NewSeriesV[float32](2.5, 6), telem.NewSeriesV(15.0),
 		),
 	)
 })
