@@ -457,6 +457,41 @@ var _ = Describe("Writer", func() {
 				Expect(stored.Series[0].Clock).To(Equal(freeClock))
 			},
 		)
+		It("Should return from NewTimedStream the clock that storage picked for a "+
+			"channel with no index", func(ctx SpecContext) {
+			n, channels, writers := openServices(ctx, true)
+			free := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Int64T,
+			}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).Create(ctx, &free)
+			})).To(Succeed())
+			s, picked := MustSucceed2(writers.NewTimedStream(ctx, writer.Config{
+				ControlSubject: testSubject,
+				Keys:           channel.Keys{free.Key()},
+				Start:          10 * telem.SecondTS,
+			}))
+			Expect(picked).To(Equal(writer.PickedClocks{
+				free.Key(): channel.Key(freeClock),
+			}))
+			sCtx, cancel := signal.Isolated()
+			defer cancel()
+			in, _ := confluencetestutil.Attach(s, 1)
+			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			in.Close()
+			Expect(sCtx.Wait()).To(Succeed())
+		})
+		It("Should return no clocks from NewTimedStream for a key with no channel",
+			func(ctx SpecContext) {
+				_, _, writers := openServices(ctx, true)
+				Expect(writers.NewTimedStream(ctx, writer.Config{
+					ControlSubject: testSubject,
+					Keys:           channel.Keys{distchannel.NewKey(1, 9999)},
+					Start:          10 * telem.SecondTS,
+				})).Error().To(MatchError(query.ErrNotFound))
+			},
+		)
 		It("Should refuse a series of the clock of the wrong data type on the "+
 			"pointer log", func(ctx SpecContext) {
 			_, idx, data, w := open(ctx, true, true)

@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
@@ -129,6 +130,45 @@ var _ = Describe("Service", func() {
 			},
 			Entry("a stored channel", true),
 			Entry("a free channel", false),
+		)
+	})
+
+	Describe("NewTimedStreamWriter", func() {
+		It("Should return the clock that storage picked for a channel with no index",
+			func(ctx SpecContext) {
+				clock := cesium.ChannelKey(channel.NewKey(1, 1_000_000))
+				store := DeferClose(storagetestutil.OpenLayer(ctx, storage.LayerConfig{
+					ClockKeys: func(context.Context, int) ([]cesium.ChannelKey, error) {
+						return []cesium.ChannelKey{clock}, nil
+					},
+				}))
+				store.TS.SetRecordedClocks(nil)
+				svc := MustSucceed(
+					framer.OpenService(framer.ServiceConfig{TS: store.TS}),
+				)
+				key := channel.NewKey(1, 1)
+				svc.SetChannelResolver(records{key: {
+					Leaseholder: 1,
+					LocalKey:    key.LocalKey(),
+					DataType:    telem.Int64T,
+				}})
+				StartRun(svc.Run)
+				w, picked := MustSucceed2(svc.NewTimedStreamWriter(
+					ctx,
+					framer.WriterConfig{
+						Keys:           channel.Keys{key},
+						Start:          telem.SecondTS,
+						ControlSubject: testSubject,
+					},
+				))
+				Expect(picked).To(Equal(framer.PickedClocks{key: channel.Key(clock)}))
+				sCtx, cancel := signal.Isolated()
+				defer cancel()
+				in, _ := confluencetestutil.Attach(w, 1)
+				w.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+				in.Close()
+				Expect(sCtx.Wait()).To(Succeed())
+			},
 		)
 	})
 
