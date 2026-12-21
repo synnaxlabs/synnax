@@ -588,7 +588,7 @@ func (c *Cache) Scan(
 	if !ok {
 		return errUnnamed(hp.ID)
 	}
-	channels, err := readPart(c.fs, c.db, p.part)
+	channels, err := p.readChannels(c.fs, c.db)
 	if err != nil {
 		return partError(p.part, err)
 	}
