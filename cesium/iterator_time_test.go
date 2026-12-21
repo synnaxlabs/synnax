@@ -130,7 +130,6 @@ func limitTo(limit uint32, aggregation telem.Aggregation) telem.Reduction {
 
 var _ = Describe("Timed read", func() {
 	for name, opts := range map[string][]cesium.Option{
-		"old layout":  nil,
 		"pointer log": {cesium.WithPointerLog()},
 	} {
 		Context("On the "+name, func() {
@@ -580,7 +579,6 @@ func expectClockStamps(fr, clock cesium.Frame, keys ...cesium.ChannelKey) {
 var _ = Describe("Timed read of a group that two channels hold in part", func() {
 	type cut = map[cesium.ChannelKey][2]telem.TimeStamp
 	for name, opts := range map[string][]cesium.Option{
-		"old layout":  nil,
 		"pointer log": {cesium.WithPointerLog()},
 	} {
 		Context("On the "+name, func() {

@@ -52,7 +52,7 @@ func BenchmarkReadMovedKey(b *testing.B) {
 				db := openBenchDB(
 					b,
 					fs == "mem",
-					layout(true, cesium.WithClockKeys(lease.take))...,
+					cesium.WithClockKeys(lease.take),
 				)
 				want := writeMovedKey(b, db, shape)
 				clocks := 1

@@ -497,19 +497,6 @@ var _ = Describe("Picked clocks", func() {
 		Expect(one.Close(ctx)).To(Succeed())
 	})
 
-	It("Should return the clock of a writer on the old layout", func(ctx SpecContext) {
-		old := mustOpenDBOnFS(ctx, xfs.NewMem())
-		index, data := GenerateChannelKey(), GenerateChannelKey()
-		w := MustSucceed(old.OpenWriter(ctx, cesium.WriterConfig{
-			Types:    testutil.Types(withIndex(index, data, telem.Int64T)...),
-			Clock:    index,
-			Channels: []cesium.ChannelKey{index, data},
-			Start:    10 * telem.SecondTS,
-		}))
-		Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{index}))
-		Expect(w.Close(ctx)).To(Succeed())
-	})
-
 	DescribeTable("Should read a key that moved between clocks in the order of its "+
 		"stamps",
 		func(ctx SpecContext, move func(ctx SpecContext)) {

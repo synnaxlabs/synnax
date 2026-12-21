@@ -97,7 +97,6 @@ var _ = Describe("Writer of data that starts on uncommitted stamps", func() {
 			closeAll(ctx, clock, w)
 			expectEach(ctx, 10, 13)
 		},
-		Entry("in the old layout"),
 		Entry("in the pointer log layout", cesium.WithPointerLog()),
 	)
 
@@ -117,7 +116,6 @@ var _ = Describe("Writer of data that starts on uncommitted stamps", func() {
 			closeAll(ctx, clock, w)
 			expectEach(ctx, 12, 13)
 		},
-		Entry("in the old layout"),
 		Entry("in the pointer log layout", cesium.WithPointerLog()),
 	)
 
@@ -136,7 +134,6 @@ var _ = Describe("Writer of data that starts on uncommitted stamps", func() {
 			closeAll(ctx, clock, w)
 			expectEach(ctx, 12, 13)
 		},
-		Entry("in the old layout"),
 		Entry("in the pointer log layout", cesium.WithPointerLog()),
 	)
 

@@ -770,30 +770,3 @@ var _ = Describe("Clocks", func() {
 			To(MatchError(cesium.ErrDBClosed))
 	})
 })
-
-var _ = Describe("Clocks on the old layout", func() {
-	It("Should return no clock, and leave both deletes as they are",
-		func(ctx SpecContext) {
-			db := mustOpenDBOnFS(ctx, xfs.NewMem())
-			idx, data := GenerateChannelKey(), GenerateChannelKey()
-			Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
-				[]cesium.ChannelKey{idx, data},
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(10, 11, 12),
-					telem.NewSeriesV[int64](1, 2, 3),
-				},
-			), withIndex(idx, data, telem.Int64T)...)).To(Succeed())
-			keys := []cesium.ChannelKey{idx, data}
-			Expect(db.Clocks(ctx, keys, telem.TimeRange{})).To(BeEmpty())
-			Expect(db.Clocks(ctx, keys, telem.NewRangeSeconds(10, 12))).To(BeEmpty())
-			Expect(db.DeleteTimeRange(ctx, keys, nil, telem.NewRangeSeconds(10, 11))).
-				To(Succeed())
-			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Len()).
-				To(BeEquivalentTo(2))
-			Expect(db.Delete(keys)).To(Succeed())
-			Expect(db.Keys()).ToNot(ContainElement(SatisfyAll(
-				HaveField("Key", data),
-				HaveField("Deleted", false),
-			)))
-		})
-})

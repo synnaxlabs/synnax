@@ -2111,7 +2111,6 @@ var _ = Describe("Iterator index lookups", func() {
 		Expect(indexReads(keys[1])).To(Equal(30))
 		Expect(indexReads(keys[1:]...)).To(Equal(30))
 	},
-		Entry("on the old layout"),
 		Entry("on the pointer log", cesium.WithPointerLog()),
 	)
 
@@ -2129,7 +2128,6 @@ var _ = Describe("Iterator index lookups", func() {
 		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 		Expect(probes(rec)).To(Equal(20))
 	},
-		Entry("on the old layout"),
 		Entry("on the pointer log", cesium.WithPointerLog()),
 	)
 
@@ -2344,7 +2342,6 @@ var _ = Describe("Reads from the view", func() {
 		name string
 		opts []cesium.Option
 	}{
-		{name: "the old layout"},
 		{name: "the pointer log", opts: []cesium.Option{cesium.WithPointerLog()}},
 	}
 	// open writes the domains 10 to 12 s, 20 to 22 s, 30 to 32 s, and 40 to 42 s, each
@@ -2560,7 +2557,6 @@ var _ = Describe("Reads that a commit races", func() {
 		name string
 		opts []cesium.Option
 	}{
-		{name: "the old layout"},
 		{name: "the pointer log", opts: []cesium.Option{cesium.WithPointerLog()}},
 	}
 	for _, layout := range layouts {

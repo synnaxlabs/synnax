@@ -2834,9 +2834,7 @@ var _ = Describe("A switch to the clock while skip holds a channel of data", fun
 	}
 })
 
-var _ = DescribeTableSubtree("An unstored writer of data against stored stamps", func(
-	pointerLog bool,
-) {
+var _ = Describe("An unstored writer of data against stored stamps", func() {
 	var (
 		db        *cesium.DB
 		idx, data cesium.ChannelKey
@@ -2844,11 +2842,7 @@ var _ = DescribeTableSubtree("An unstored writer of data against stored stamps",
 	)
 	BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 	BeforeEach(func(ctx SpecContext) {
-		var opts []cesium.Option
-		if pointerLog {
-			opts = append(opts, cesium.WithPointerLog())
-		}
-		db = mustOpenDBOnFS(ctx, xfs.NewMem(), opts...)
+		db = mustOpenDBOnFS(ctx, xfs.NewMem())
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		chs = withIndex(idx, data, telem.Int64T)
 	})
@@ -2902,7 +2896,7 @@ var _ = DescribeTableSubtree("An unstored writer of data against stored stamps",
 		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Count()).
 			To(BeZero())
 	})
-}, Entry("old layout", false), Entry("pointer log", true))
+})
 
 var _ = Describe("A Sync of a writer of data against an idle clock", func() {
 	const channels = 200

@@ -51,7 +51,6 @@ var _ = Describe("Empty iterator bounds", func() {
 		name string
 		opts []cesium.Option
 	}{
-		{name: "the old layout"},
 		{name: "the pointer log", opts: []cesium.Option{cesium.WithPointerLog()}},
 	} {
 		Context("on "+layout.name, func() {
