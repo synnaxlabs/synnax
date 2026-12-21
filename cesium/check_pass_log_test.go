@@ -897,12 +897,11 @@ var _ = Describe("Check pass on the pointer log", func() {
 				}),
 			)
 			Eventually(gate.waiting).Should(Receive())
-			// The Drop waits for a check file in progress, so it goes on its own
-			// goroutine.
-			dropped := make(chan error, 1)
-			go func() { dropped <- db.Delete(keys) }()
+			// Delete returns once its intent is durable, so the Check of the pass
+			// refuses the key. A pass that goes on first checks the segment with no
+			// error, and the Drop comes after it.
+			Expect(db.Delete(keys)).To(Succeed())
 			close(gate.release)
-			Eventually(dropped).Should(Receive(Succeed()))
 			for _, key := range keys {
 				dir := strconv.FormatUint(uint64(key), 10)
 				Eventually(func() (bool, error) { return disk.Exists(dir) }).
