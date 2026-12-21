@@ -48,13 +48,13 @@ class TestStatus:
         assert page.status().description == "No entries"
 
     def test_should_reject_a_box_without_a_variant_class(self) -> None:
-        with pytest.raises(ValidationError):
+        with pytest.raises(ValidationError, match="variant"):
             FakeTaskPage("lyra-text", "Task running").status()
 
     def test_should_reject_a_box_without_a_class(self) -> None:
-        with pytest.raises(ValidationError):
+        with pytest.raises(ValidationError, match="variant"):
             FakeTaskPage(None, "Task running").status()
 
     def test_should_reject_an_unknown_variant(self) -> None:
-        with pytest.raises(ValidationError):
+        with pytest.raises(ValidationError, match="variant"):
             FakeTaskPage("lyra--status-unknown", "Task running").status()
