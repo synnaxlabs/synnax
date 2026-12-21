@@ -92,8 +92,7 @@ var _ = Describe("The end of a clock", func() {
 		)
 	}
 	// clockSize returns the size of the stamps of clock. It does not look at the users
-	// of
-	// clock, which go some time after the delete of their samples.
+	// of clock, which go some time after the delete of their samples.
 	clockSize := func() telem.Size {
 		GinkgoHelper()
 		for _, k := range MustSucceed(node.Storage.TS.Keys()) {
