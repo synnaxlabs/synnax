@@ -333,7 +333,9 @@ func (w *Writer) movePauses(ctx context.Context, fr Frame) (Frame, bool, error) 
 			p, err = w.movePause(ctx, g, keys, opens[j].w, errs[j])
 			if p != nil {
 				// Close releases the open segments that g left before the claims of p.
-				w.groups = slices.Insert(w.groups, i+1, p)
+				// A Sync that waits with the lock released still ranges over the groups
+				// it started with, so the insert never shifts them in place.
+				w.groups = slices.Insert(slices.Clip(w.groups), i+1, p)
 				i++
 				fr, moved = withStamps(fr, w.groups[i:i+1]), true
 			}

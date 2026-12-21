@@ -1456,17 +1456,17 @@ it opens, each part green alone.
 Dependencies on other RFCs and on the read gate: the phase table names only phases of
 this RFC, so the issues of these phases take their blockers from this table too.
 
-| Phase        | Waits for                                                                                                                                                                                                     |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2 to 4, 18   | RFC 0121 Phase 6, the pointer log                                                                                                                                                                             |
-| 21, 24       | RFC 0119 Phase 3, the calculation record, which also stops the Core from reading node bits, so Phase 24 can give clock keys their range                                                                       |
-| 43           | RFC 0119 Phase 29, which builds the token form of RFC 0119 §4.5                                                                                                                                               |
-| 26, 28 to 54 | RFC 0121 Phases 7 and 8, since from Phase 44 production channels move between clocks, which only the new layout holds and only Phase 7's read fixes keep within the read bound, and the read gate of Phase 18 |
-| 27           | Phase 25 and the reads of users in parts. It does not wait for RFC 0121 Phases 7 and 8: it moves no channel between clocks, and no clock without a record exists before Phase 44                              |
-| 31           | RFC 0113 Phase 7, which spools in the form of §4.9                                                                                                                                                            |
-| 44           | RFC 0119 Phase 14, which builds the retargets                                                                                                                                                                 |
-| 50           | RFC 0119 Phases 1 and 31, and RFC 0081 Phases 21 to 23 for every integration                                                                                                                                  |
-| 54           | RFC 0081 Phases 21 to 23                                                                                                                                                                                      |
+| Phase      | Waits for                                                                                                                                                                                                     |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2 to 4, 18 | RFC 0121 Phase 6, the pointer log                                                                                                                                                                             |
+| 21, 24     | RFC 0119 Phase 3, the calculation record, which also stops the Core from reading node bits, so Phase 24 can give clock keys their range                                                                       |
+| 43         | RFC 0119 Phase 29, which builds the token form of RFC 0119 §4.5                                                                                                                                               |
+| 26, 27     | Phase 25, and for Phase 27 also the reads of users in parts. Neither waits for RFC 0121 Phases 7 and 8: no production channel moves between clocks, and no clock without a record exists, before Phase 44     |
+| 28 to 54   | RFC 0121 Phases 7 and 8, since from Phase 44 production channels move between clocks, which only the new layout holds and only Phase 7's read fixes keep within the read bound, and the read gate of Phase 18 |
+| 31         | RFC 0113 Phase 7, which spools in the form of §4.9                                                                                                                                                            |
+| 44         | RFC 0119 Phase 14, which builds the retargets                                                                                                                                                                 |
+| 50         | RFC 0119 Phases 1 and 31, and RFC 0081 Phases 21 to 23 for every integration                                                                                                                                  |
+| 54         | RFC 0081 Phases 21 to 23                                                                                                                                                                                      |
 
 Other RFCs wait on this one: RFC 0119 Phases 3 and 25 and RFC 0121 Phase 5 on Phase 1,
 which carries code moves that they need; RFC 0121 Phase 8 on Phases 2 to 4, 8, 9, 14,
