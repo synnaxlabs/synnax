@@ -993,5 +993,125 @@ Doc struct {
 				))
 			},
 		)
+
+		It(
+			"Should generate the methods of a struct that no version declares in the "+
+				"package root",
+			func() {
+				root := GinkgoT().TempDir()
+				write := func(rel, content string) {
+					GinkgoHelper()
+					full := filepath.Join(root, rel)
+					Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
+					Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
+				}
+				write("schemas/x/patch.oracle", patchSchema)
+				write("schemas/synnax/versions/doc/v0.oracle", `
+Doc struct {
+	name string
+}
+`)
+				chains := MustSucceed(versions.Discover(root))
+				resolver := versions.NewResolver(
+					chains,
+					analyzer.NewStandardFileLoader(root),
+				)
+				table := resolution.NewTable()
+				diag := analyzer.AnalyzeSeeded(
+					`
+import "schemas/x/patch"
+
+@go output "core/pkg/service/doc"
+
+Doc struct {
+	name string {
+		@patch
+	}
+
+	action Set extends patch.Set {}
+}
+
+Draft struct {
+	title string {
+		@patch
+	}
+
+	action Set extends patch.Set {}
+}
+`,
+					"schemas/synnax/doc.oracle", "doc",
+					analyzer.NewStandardFileLoader(root), table,
+				)
+				Expect(diag).To(HaveNoDiagnostics())
+				resp := MustSucceed(p.Generate(&plugin.Request{
+					Resolutions: table, RepoRoot: root, Versions: resolver,
+				}))
+				ExpectContent(resp, "core/pkg/service/doc/patch.gen.go").
+					ToContain(
+						"package doc",
+						"func (d *Draft) Patch(c patch.Cursor) error {",
+					).
+					ToNotContain("Doc) Patch")
+				ExpectContent(resp, "core/pkg/service/doc/versions/v0/patch.gen.go").
+					ToContain("func (d *Doc) Patch(c patch.Cursor) error {").
+					ToNotContain("Draft) Patch")
+			},
+		)
+
+		It(
+			"Should generate the methods of an ended chain's structs in the package root",
+			func() {
+				root := GinkgoT().TempDir()
+				write := func(rel, content string) {
+					GinkgoHelper()
+					full := filepath.Join(root, rel)
+					Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
+					Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
+				}
+				write("schemas/x/patch.oracle", patchSchema)
+				write("schemas/synnax/versions/doc/v0.oracle", `
+Doc struct {
+	name string
+}
+`)
+				write("schemas/synnax/versions/doc/v1.oracle", "// gone\n")
+				chains := MustSucceed(versions.Discover(root))
+				resolver := versions.NewResolver(
+					chains,
+					analyzer.NewStandardFileLoader(root),
+				)
+				table := resolution.NewTable()
+				diag := analyzer.AnalyzeSeeded(
+					`
+import "schemas/x/patch"
+
+@go output "core/pkg/service/doc"
+
+Doc struct {
+	name string {
+		@patch
+	}
+
+	action Set extends patch.Set {}
+}
+`,
+					"schemas/synnax/doc.oracle", "doc",
+					analyzer.NewStandardFileLoader(root), table,
+				)
+				Expect(diag).To(HaveNoDiagnostics())
+				resp := MustSucceed(p.Generate(&plugin.Request{
+					Resolutions: table, RepoRoot: root, Versions: resolver,
+				}))
+				ExpectContent(resp, "core/pkg/service/doc/patch.gen.go").ToContain(
+					"package doc",
+					"func (d *Doc) Patch(c patch.Cursor) error {",
+				)
+				for _, f := range resp.Files {
+					Expect(
+						f.Path,
+					).ToNot(HavePrefix("core/pkg/service/doc/versions/v1/"))
+				}
+			},
+		)
 	})
 })

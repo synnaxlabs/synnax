@@ -857,12 +857,7 @@ const rotorStator = (width: Sketch.Width): Sketch.Sketch => {
   };
 };
 
-const ACTIVE = "active";
-const RUNNING: schematic.symbol.Condition = {
-  type: "equals",
-  state: ACTIVE,
-  values: [1],
-};
+const RUNNING = Custom.whenActive(1);
 
 /**
  * looksOf returns the parts and looks of an agitator whose drawing is shapes. Its

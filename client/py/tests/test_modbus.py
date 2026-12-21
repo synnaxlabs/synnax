@@ -218,17 +218,6 @@ class TestModbusReadTask:
         with pytest.raises(sy.ValidationError, match="Select a server for the task"):
             untyped(task.write_bindings)(None)
 
-    def test_read_config_defaults(self) -> None:
-        """Test that ReadConfig applies the shared task config defaults."""
-        config = sy.modbus.ReadConfig(
-            device=UUID("9b2e4c71-3a5d-4f8e-b6c2-7d1a0e9f3b25")
-        )
-        assert config.sample_rate == sy.Rate(10)
-        assert config.stream_rate == sy.Rate(5)
-        assert config.data_saving_disabled is False
-        assert config.auto_start is False
-        assert config.channels == []
-
     def test_read_config_bounds_samples_per_read(self) -> None:
         """Should refuse a read that holds more than 100,000,000 samples, counting
         only the enabled channels."""

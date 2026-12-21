@@ -281,6 +281,36 @@ Log union on type extends Base {
 			},
 		)
 
+		It("Should leave the references of an exported union out once", func() {
+			const base = `Base struct {
+	key   uuid @key
+	name  string
+	group uuid? {
+		@ref on_delete detach
+	}
+}
+
+Log union on type extends Base {
+	info {}
+	failure {
+		owner_key uuid? {
+			@ref on_delete cascade
+		}
+	}
+	@go imex
+}
+`
+			req := chainRequest(
+				GinkgoT().TempDir(),
+				"@go output \"core/pkg/service/log\"\n\n"+base,
+				map[int]string{0: base},
+			)
+			resp := MustSucceed(p.Generate(req))
+			ExpectContent(resp, "core/pkg/service/log/imex.gen.go").
+				ToContain(`env.Encode(v, "group", "owner_key")`).
+				ToBeValidGoSource()
+		})
+
 		It(
 			"Should error when the variants of an exported union share no base",
 			func() {

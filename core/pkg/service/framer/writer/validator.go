@@ -33,9 +33,10 @@ var validateCommand = validate.NewInclusiveBoundsChecker(
 // first invalid request. It sets the clock of each written series to the index of its
 // channel, or zero for a channel with no index. On the pointer log, it also takes a
 // series of the index of a stored data channel of the writer when the config's Clocks
-// hold that index. In a calculation session, it keeps the clock of each series that
-// the calculator sets, and takes a time series under the key of its clock, which goes
-// to the relay only.
+// hold that index. It checks each series against the data type that the config's
+// DataTypes names for its channel, or else the data type of the channel. In a
+// calculation session, it keeps the clock of each series that the calculator sets, and
+// takes a time series under the key of its clock, which goes to the relay only.
 type validator struct {
 	confluence.LinearTransform[Request, Request]
 	// channels maps each channel key the writer was opened with to its metadata.
@@ -45,6 +46,8 @@ type validator struct {
 	clocks set.Set[channel.Key]
 	// denied holds the other indexes of its stored channels outside channels.
 	denied set.Set[channel.Key]
+	// dataTypes holds the data types that the config names, by key.
+	dataTypes map[channel.Key]telem.DataType
 	// calculated is true in a calculation session: a writer opened with Aligned.
 	calculated bool
 }
@@ -52,6 +55,7 @@ type validator struct {
 func newValidator(
 	channels map[channel.Key]channel.Channel,
 	clocks channel.Keys,
+	dataTypes map[channel.Key]telem.DataType,
 	pointerLogEnabled bool,
 	calculated bool,
 ) *validator {
@@ -59,6 +63,7 @@ func newValidator(
 		channels:   channels,
 		clocks:     set.New[channel.Key](),
 		denied:     set.New[channel.Key](),
+		dataTypes:  dataTypes,
 		calculated: calculated,
 	}
 	if pointerLogEnabled {
@@ -110,6 +115,9 @@ func (v *validator) validate(req Request) error {
 		)
 		if ch, ok := v.channels[k]; ok {
 			dataType, clock = ch.DataType, ch.Index()
+			if dt, named := v.dataTypes[k]; named {
+				dataType = dt
+			}
 		} else if v.clocks.Contains(k) ||
 			(v.calculated && channel.Key(s.Clock) == k) {
 			dataType, clock = telem.TimestampT, k

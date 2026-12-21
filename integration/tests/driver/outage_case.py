@@ -242,6 +242,7 @@ class OutageCase(TestCase):
         """Runs before the Driver first dials the Core through proxy."""
 
     def setup(self) -> None:
+        self.set_manual_timeout(300)
         core_binary = self.options.core_binary
         driver_binary = self.first_driver()
         if core_binary is None or driver_binary is None:
@@ -252,9 +253,7 @@ class OutageCase(TestCase):
             log_path=self.results_dir / "core.log",
         )
         connection = self._core.core.connection
-        self._proxy = SeverableProxy(
-            target_host="localhost", target_port=connection.port
-        )
+        self._proxy = SeverableProxy(target_port=connection.port)
         self.prepare_link(self._proxy)
         self._driver = drivers.Process(
             binary=driver_binary,

@@ -1183,13 +1183,24 @@ func scanPart(
 	chs []*state.Channel,
 	f func(key ChannelKey, record state.Segment),
 ) error {
-	return c.Scan(p, func(key ChannelKey) ([]state.Kill, bool) {
+	return c.Scan(p, killsIn(p, keys, chs), f)
+}
+
+// killsIn returns the kills lookup of Scan and Salvage for the part p: the kills of
+// the channel of chs at the position of a key in keys, and false for a key whose
+// channel cannot hold a live record of p.
+func killsIn(
+	p state.Part,
+	keys []ChannelKey,
+	chs []*state.Channel,
+) func(key ChannelKey) ([]state.Kill, bool) {
+	return func(key ChannelKey) ([]state.Kill, bool) {
 		i, ok := slices.BinarySearch(keys, key)
 		if !ok || !mayHold(p, chs[i]) {
 			return nil, false
 		}
 		return chs[i].Kills, true
-	}, f)
+	}
 }
 
 // mayHold reports whether p can hold a live record of the key of ch.

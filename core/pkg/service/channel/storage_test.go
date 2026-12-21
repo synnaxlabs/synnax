@@ -181,6 +181,60 @@ var _ = Describe("Storage", func() {
 				Expect(keptData(ctx)).Error().To(MatchError(query.ErrNotFound))
 			})
 
+		It("Should end the clock with no channel that a pending drop left by a crash "+
+			"ends", func(ctx SpecContext) {
+			clock := distchannel.NewKey(7, 9)
+			data := distchannel.NewKey(1, 900)
+			cfg := storage.LayerConfig{
+				Dirname:           "data",
+				Version:           "0.0.0",
+				KVFS:              vfs.NewMem(),
+				TSFS:              xfs.NewMem(),
+				PointerLogEnabled: new(true),
+				LogFileSize:       8 << 20,
+				ClockKeys: func(context.Context, int) ([]cesium.ChannelKey, error) {
+					return []cesium.ChannelKey{uint32(clock)}, nil
+				},
+			}
+			// The Core wrote data on a clock that storage picked, then committed the
+			// delete of data and crashed before its storage delete.
+			crashed := MustSucceed(storage.OpenLayer(ctx, cfg))
+			stop := StartRun(crashed.Run)
+			crashed.TS.SetRecordedClocks(nil)
+			w := MustSucceed(crashed.TS.OpenWriter(ctx, cesium.WriterConfig{
+				Groups: []cesium.Group{{Keys: []cesium.ChannelKey{uint32(data)}}},
+				Types: map[cesium.ChannelKey]telem.DataType{
+					uint32(data): telem.Float64T,
+				},
+				Start: telem.SecondTS,
+			}))
+			Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{uint32(clock)}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(
+				[]cesium.ChannelKey{uint32(clock), uint32(data)},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(1, 2, 3),
+					telem.NewSeriesV(1.0, 2.0, 3.0),
+				},
+			), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(gorp.WrapWriter[uuid.UUID, *channel.PendingDrop](crashed.Gorp).Set(
+				ctx,
+				&channel.PendingDrop{Key: uuid.New(), Keys: []channel.Key{data}},
+			)).To(Succeed())
+			stop()
+			Expect(crashed.Close(ctx)).To(Succeed())
+			store := MustOpenContext(storage.OpenLayer(ctx, cfg))
+			StartRun(store.Run)
+			node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
+			svcCfg, _ := serviceConfig(ctx, node, node.DB)
+			StartRun(MustOpen(channel.OpenService(ctx, svcCfg)).Run)
+			Expect(pendingDrops(ctx, node.DB)).To(BeEmpty())
+			Expect(node.Storage.TS.Keys()).ToNot(ContainElement(
+				SatisfyAny(liveKey(data), liveKey(clock)),
+			))
+		})
+
 		It("Should give a new channel a key above each key that storage holds",
 			func(ctx SpecContext) {
 				key := distchannel.NewKey(node.Identity.HostKey, 900)

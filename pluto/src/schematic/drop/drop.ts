@@ -19,13 +19,14 @@ const COMMAND = "_cmd";
 const STATE = "_state";
 const VALVE = "gate_valve";
 
-// The slots of each variant that read or write text. Every other slot takes numbers.
-const TEXT_SLOTS: Partial<Record<Node.Variant, readonly Node.Slot[]>> = {
-  string_display: ["state"],
-  input: ["state", "command"],
-};
-
 type Kind = "number" | "text";
+
+// The kinds of channel that each variant takes. A variant not here takes numbers.
+const SLOT_KINDS: Partial<Record<Node.Variant, readonly Kind[]>> = {
+  input: ["text"],
+  readout: ["number", "text"],
+};
+const NUMBERS: readonly Kind[] = ["number"];
 
 // Index channels and channels of a type that no symbol shows make no symbol.
 const kindOf = ({ dataType, isIndex }: Channel): Kind | null => {
@@ -83,18 +84,17 @@ export type Dropped = Pick<schematic.Node, "name" | "config">;
 
 /**
  * @returns the name and config of each symbol that a drop of the channels makes, in
- * their order. A numeric channel makes a value, and a string, JSON, or bytes channel
- * makes a string display. A <base>_cmd and a <base>_state channel of one numeric data
- * type make one symbol, at the place of the first of the two: a valve for uint8, else a
- * setpoint. Index channels and UUID channels make none. Each symbol takes the name of
- * its channel, and a pair takes its base.
+ * their order. A numeric, string, JSON, or bytes channel makes a readout. A <base>_cmd
+ * and a <base>_state channel of one numeric data type make one symbol, at the place of
+ * the first of the two: a valve for uint8, else a setpoint. Index channels and UUID
+ * channels make none. Each symbol takes the name of its channel, and a pair takes its
+ * base.
  */
 export const symbolsOf = (channels: Channel[]): Dropped[] => {
   const used = new Set<channel.Key>();
   const symbols: Dropped[] = [];
   for (const ch of channels) {
-    const kind = kindOf(ch);
-    if (used.has(ch.key) || kind == null) continue;
+    if (used.has(ch.key) || kindOf(ch) == null) continue;
     const pair = pairOf(ch, channels);
     if (pair != null && !used.has(pair.state.key) && !used.has(pair.command.key)) {
       used.add(pair.state.key).add(pair.command.key);
@@ -102,9 +102,7 @@ export const symbolsOf = (channels: Channel[]): Dropped[] => {
       continue;
     }
     used.add(ch.key);
-    const config = Node.createConfig({
-      variant: kind === "text" ? "string_display" : "value",
-    });
+    const config = Node.createConfig({ variant: "readout" });
     symbols.push({ name: ch.name, config: Node.bind(config, { state: ch.key }) });
   }
   return symbols;
@@ -134,11 +132,11 @@ export const fill = (
     slots = { state: pair.state.key, command: pair.command.key };
   } else return null;
   const room = new Set(Node.slotsIn(config, spec));
+  const kinds = SLOT_KINDS[config.variant] ?? NUMBERS;
   for (const ch of channels) {
-    const slot: Node.Slot = slots.state === ch.key ? "state" : "command";
-    const kind: Kind =
-      TEXT_SLOTS[config.variant]?.includes(slot) === true ? "text" : "number";
-    if (!room.has(slot) || kindOf(ch) !== kind) return null;
+    const kind = kindOf(ch);
+    if (kind == null || !kinds.includes(kind)) return null;
+    if (!room.has(slots.state === ch.key ? "state" : "command")) return null;
   }
   return Node.bind(config, slots, spec);
 };

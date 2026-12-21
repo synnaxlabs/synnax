@@ -59,11 +59,7 @@ class LogLifecycle(ConsoleCase):
             data_type=sy.DataType.FLOAT32,
             index_key=index_ch.key,
         )
-        self.client.channels.create(
-            name=self.timestamp_name,
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
+        create_time_index(self.client, self.timestamp_name)
         self.client.channels.create(
             name=self.virtual_name,
             data_type=sy.DataType.FLOAT32,

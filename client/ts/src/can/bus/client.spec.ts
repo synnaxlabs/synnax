@@ -242,7 +242,7 @@ describe("CAN bus", async () => {
           s.key,
           can.bus.set({ path: ["key"], value: uuid.create() }),
         ),
-      ).rejects.toThrow();
+      ).rejects.toThrow(`no editable field at "key"`);
       expect((await client.can.buses.retrieve({ key: s.key })).key).toBe(s.key);
     });
 

@@ -421,3 +421,42 @@ describe("stringifyNumber", () => {
       )),
   );
 });
+
+describe("parseNumber", () => {
+  it("should return NaN for a string that is not a number", () => {
+    expect(notation.parseNumber("cat")).toBeNaN();
+  });
+
+  notation.NOTATIONS.forEach((n) =>
+    [
+      1234.5,
+      0.00012,
+      -1234.5,
+      0.30000000000000004,
+      0,
+      NaN,
+      Infinity,
+      -Infinity,
+    ].forEach((value) =>
+      it(`should read ${value} back from ${n} notation`, () => {
+        const written = notation.stringifyNumber(value, undefined, n);
+        expect(notation.parseNumber(written)).toBe(value);
+      }),
+    ),
+  );
+
+  const CASES: Array<[string, number]> = [
+    ["1234.57", 1234.57],
+    ["1.23ᴇ3", 1230],
+    ["1.2340ᴇ-4", 0.0001234],
+    ["123.4000ᴇ-6", 0.0001234],
+    ["-1.2ᴇ3", -1200],
+    ["∞", Infinity],
+    ["-∞", -Infinity],
+  ];
+  CASES.forEach(([value, expected]) =>
+    it(`should read ${value} as ${expected}`, () => {
+      expect(notation.parseNumber(value)).toBe(expected);
+    }),
+  );
+});

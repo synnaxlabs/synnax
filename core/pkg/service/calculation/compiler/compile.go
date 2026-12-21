@@ -501,7 +501,7 @@ func compileAnalyzed(
 	}
 	clock := outputClock(cfg, inputs, join)
 	if clock != 0 {
-		deps = timeOutput(deps, cfg.Channel.Key(), clock)
+		deps = timeOutput(deps, program.TimeGroups, cfg.Channel.Key(), clock)
 	}
 	mod := Module{
 		Channel:      cfg.Channel,
@@ -523,6 +523,7 @@ func compileAnalyzed(
 // opens clock.
 func timeOutput(
 	deps runtime.Dependencies,
+	compiled []ir.TimeGroup,
 	output, clock channel.Key,
 ) runtime.Dependencies {
 	digests := slices.Clone(deps.ChannelDigests)
@@ -536,6 +537,6 @@ func timeOutput(
 		outputs.Add(uint32(key))
 	}
 	deps.ChannelDigests = digests
-	deps.Groups = stlchannels.NewGroups(digests, outputs)
+	deps.Groups = stlchannels.NewGroups(digests, outputs, compiled)
 	return deps
 }

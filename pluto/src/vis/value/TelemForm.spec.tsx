@@ -55,7 +55,7 @@ describe("Value.TelemForm", () => {
 
 describe("Value.TelemForm channel", () => {
   const client = createTestClient();
-  const valuePath = deep.path<schematic.ValueNodeConfig>();
+  const valuePath = deep.path<schematic.ReadoutNodeConfig>();
   let wrapper: FC<PropsWithChildren>;
   let ch: channel.Channel;
   beforeAll(async () => {
@@ -70,8 +70,8 @@ describe("Value.TelemForm channel", () => {
   it("should store 0 when the channel is cleared", async () => {
     const { findByLabelText, value } = renderForm(
       <Value.TelemForm />,
-      schematic.valueNodeConfigZ.parse({ variant: "value", channel: ch.key }),
-      schematic.valueNodeConfigZ,
+      schematic.readoutNodeConfigZ.parse({ variant: "readout", channel: ch.key }),
+      schematic.readoutNodeConfigZ,
       wrapper,
     );
     fireEvent.click(await findByLabelText(`Clear ${ch.name}`));

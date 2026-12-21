@@ -148,6 +148,7 @@ func (s *Service) NewStream(ctx context.Context, cfg Config) (StreamWriter, erro
 		newValidator(
 			channelMap,
 			cfg.Clocks,
+			cfg.DataTypes,
 			*s.cfg.PointerLogEnabled,
 			lo.FromPtr(cfg.Aligned),
 		),
