@@ -46,8 +46,6 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 	blue := paint(0x37, 0x74, 0xd0, 255)
 	readout := func(set func(*schematic.ReadoutNodeConfig)) schematic.ReadoutNodeConfig {
 		cfg := defaults.Fill(schematic.ReadoutNodeConfig{})
-		// A node that set no level stored h4, which a new readout does not take.
-		cfg.Level = text.LevelH4
 		set(&cfg)
 		return cfg
 	}

@@ -211,9 +211,10 @@
 - One symbol, the Readout, shows any channel: a number, text, or the name of an entry
   when it has an enumeration. The channel's type picks between them, so the form asks
   for no kind. Never add a symbol for one kind of content.
-- A new readout is level h5: a 24 px box with a 14 px number at weight 450. The units
-  are one level down, 13 px in gray l9, past a 1 px gray l6 divider. A readout keeps the
-  level it stores. A readout beside a symbol stores none, so it is always h5.
+- A new readout is level h4, the medium size: a 28 px box with a 16 px number at
+  weight 500. The units are one level down, 14 px in gray l9, past a 1 px gray l6
+  divider. A readout keeps the level it stores. A readout beside a symbol stores none,
+  so it is always h4.
 - The number, the word, and the text are gray l11, unless the readout has a text color.
 - With no data a readout shows two dashes in gray l9, never a blank box. A table cell, a
   setpoint, and an input stay blank.

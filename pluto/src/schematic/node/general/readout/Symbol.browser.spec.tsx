@@ -291,8 +291,8 @@ describe("Readout", () => {
     });
 
     it.each<[string, text.Level | undefined, Component.Size, text.Level]>([
-      ["a new readout", undefined, "small", "h5"],
-      ["a stored h4", "h4", "medium", "h4"],
+      ["a new readout", undefined, "medium", "h4"],
+      ["a stored h5", "h5", "small", "h5"],
       ["a stored h3", "h3", "large", "h3"],
     ])("should size %s to its level", async (_, level, size, shown) => {
       const channel = await createChannel();

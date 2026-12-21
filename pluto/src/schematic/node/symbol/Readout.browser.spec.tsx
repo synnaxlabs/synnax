@@ -298,13 +298,15 @@ describe("Readout", () => {
     it("should sit in the box of a new readout, with the word at its level", async () => {
       const s = await setup(valve(), { [READING]: 1 });
       await expectWord(s, "Open");
-      expect(s.readout()!.getBoundingClientRect().height).toBe(Component.HEIGHTS.small);
+      expect(s.readout()!.getBoundingClientRect().height).toBe(
+        Component.HEIGHTS.medium,
+      );
       const word = s.find(".pluto-readout__content .lyra-text")!;
       expect(computed(word, "font-size")).toBe(
-        resolve("var(--pluto-h5-size)", "font-size"),
+        resolve("var(--pluto-h4-size)", "font-size"),
       );
       expect(computed(word, "font-weight")).toBe(
-        resolve("var(--pluto-h5-weight)", "font-weight"),
+        resolve("var(--pluto-h4-weight)", "font-weight"),
       );
     });
 
