@@ -129,6 +129,12 @@ describe("stringValue.StringValue", () => {
       expect(calls(recorder, "set:textBaseline").at(-1)?.args[0]).toBe("alphabetic");
     });
 
+    it("should center text that fits when its justify is center", () => {
+      const { recorder } = setup({ value: "IDLE", state: { justify: "center" } });
+      const [call] = calls(recorder, "fillText");
+      expect(call.args[1]).toBe(box.center(BOX).x - 2 * GLYPH_WIDTH);
+    });
+
     // The glyph atlas holds a fixed set of characters and drops the rest.
     it("should draw any character with the canvas's own text rendering", () => {
       const { recorder } = setup({ value: "état 👍" });
@@ -187,6 +193,16 @@ describe("stringValue.StringValue", () => {
     it("should fade out the end of a value too long for the box", () => {
       const { recorder } = setup({ value: "ABCDEFGHIJ", state: { box: narrow } });
       expect(fillTexts(recorder)).toEqual(["ABCDEFGHIJ"]);
+      expect(fades(recorder)).toEqual([FADE]);
+    });
+
+    it("should start a centered value too long for the box at the left edge", () => {
+      const { recorder } = setup({
+        value: "ABCDEFGHIJ",
+        state: { box: narrow, justify: "center" },
+      });
+      const [call] = calls(recorder, "fillText");
+      expect(call.args[1]).toBe(box.left(narrow));
       expect(fades(recorder)).toEqual([FADE]);
     });
 

@@ -18,8 +18,8 @@ import { telem } from "@/telem/aether";
 import { StringValue } from "@/vis/stringValue";
 
 /**
- * Text draws the latest sample of a string, JSON, or bytes channel on the canvas. It
- * fades at the width of the box.
+ * Text draws the latest sample of a string, JSON, or bytes channel in the middle of the
+ * box, on the canvas. Text wider than the box starts at the left and fades at the right.
  */
 export const Text = ({ position, ...rest }: KindProps): ReactElement => {
   const {
@@ -40,6 +40,7 @@ export const Text = ({ position, ...rest }: KindProps): ReactElement => {
   const { stale } = StringValue.use({
     aetherKey: nodeKey,
     box,
+    justify: "center",
     telem: telem.streamChannelStringValue({ channel }),
     level,
     color: resolve(textColor) ?? theme.colors.gray.l11,

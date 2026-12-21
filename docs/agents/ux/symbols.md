@@ -218,14 +218,33 @@
 - The number, the word, and the text are gray l11, unless the readout has a text color.
 - With no data a readout shows two dashes in gray l9, never a blank box. A table cell, a
   setpoint, and an input stay blank.
-- A name takes the color of its entry, then the fill, then the stroke. The box is as
-  wide as the longest name, so it stays still when the state changes. Numbers and text
-  start at the left, and names sit in the middle.
+- The color of a name's entry fills the strip under the box, and the person's fill,
+  stroke, and text color always stay. An entry with no color leaves the strip empty. An
+  enumeration with no colors has no strip. The box is as wide as the longest name, so it
+  stays still when the state changes, and the name sits in the middle.
+- A number and its units sit together in the middle of the box, with no divider. The
+  readout centers the longest number of the last 10 seconds, counted in digits before
+  the decimal point, so the decimal point stays still between 9.99 and 10.01. A minus
+  sign takes no part in the centering.
+- The text of a text channel sits in the middle of the box. Text wider than the box
+  starts at the left and fades at the right.
+- The width of a readout covers the whole box, units included, so two readouts with one
+  width are equally wide. A number too long for a width that the user set drops its
+  decimals first, rounded, and gets them back 10 seconds after the last long number. The
+  box grows only when the whole digits do not fit. A readout never hides a number behind
+  a marker and never changes its notation.
 - A number that matches no entry shows as the number and the unknown badge, never the
   word Unknown, so an operator reads what the device sent. With no data the box shows
   the dashes and has the badge.
 - With an enumeration or a text channel, the number's fields and the Redline tab hide.
   Their stored settings stay.
+- Redline bands show in a 1.5rem strip under the box, and the box's bottom corners turn
+  square. Each band's range is its color at 22%. A fill runs from the low end to the
+  value, in the color of the band it is in, or gray l9 below the first band. A value in
+  a band fills at least 4% of the strip. The number and the box never take a band's
+  color. A flashing band dims the fill to 25% over the box for the second half of each
+  second, never the number, and every flashing readout dims on one shared clock. A stale
+  value does not flash. A stale fill stays in place, faded to 40% over the box.
 - A symbol that names its state through an enumeration can show that state in a readout,
   such as Open or Closed: a valve, a pump, a switch, a contact, a light, or a custom
   symbol. A pump or compressor that reads a rate shows the rate. The readout is the box
