@@ -40,19 +40,25 @@ import { Task } from "@/platform/task";
 
 const ENTRIES = deep.path<{ config: { entries: bus.ReadEntry[] } }>().config.entries;
 
-/** @returns whether an entry of entries uses the message of an ICD. */
-const used = (
+/**
+ * @returns how many reads, start requests, and requests of entries use the message of
+ * an ICD.
+ */
+const uses = (
   entries: bus.ReadEntry[],
   icdKey: icd.Key,
   message: icd.MessageKey,
-): boolean =>
-  entries.some(
-    (e) =>
-      e.icd === icdKey &&
-      (e.messages.some((r) => r.message === message) ||
-        e.startRequest?.message === message ||
-        e.requests.some((r) => r.message.message === message)),
-  );
+): number =>
+  entries
+    .filter((e) => e.icd === icdKey)
+    .reduce(
+      (n, e) =>
+        n +
+        e.messages.filter((r) => r.message === message).length +
+        (e.startRequest?.message === message ? 1 : 0) +
+        e.requests.filter((r) => r.message.message === message).length,
+      0,
+    );
 
 interface OpenValuesProps {
   /** The write of the request in the task form. */
@@ -159,9 +165,9 @@ interface RequestRowProps {
 
 /**
  * A request of an entry: an ICD message to pick, and the bytes that it sends. Typed
- * bytes change the bytes of the message, or make a message when the request has no
- * message of fixed bytes. A message that the task made leaves its ICD once no entry
- * uses it.
+ * bytes change the bytes of a message that the task made for the request alone, or
+ * else give the request a message that sends them. A message that the task made leaves
+ * its ICD once no entry uses it.
  */
 const RequestRow = ({
   label,
@@ -186,7 +192,7 @@ const RequestRow = ({
     const left = value?.message;
     onChange(next);
     if (left == null || left === next?.message || !made.current.has(left)) return;
-    if (used(ctx.get(ENTRIES).value, icdKey, left)) return;
+    if (uses(ctx.get(ENTRIES).value, icdKey, left) > 0) return;
     made.current.delete(left);
     removeMessage(form, left);
   };
@@ -196,7 +202,14 @@ const RequestRow = ({
   };
   const handleType = (bytes: icd.Payload | undefined) => {
     if (bytes == null) return set(undefined);
-    if (message != null && typed != null) {
+    // Typed bytes change a message only when the task made it for this row alone, so
+    // they never change what another request, a read, or another task sends.
+    if (
+      message != null &&
+      typed != null &&
+      made.current.has(message.key) &&
+      uses(ctx.get(ENTRIES).value, icdKey, message.key) === 1
+    ) {
       form.set(
         PICD.formPath.messages[message.key].payload,
         mergeTyped(message.payload, bytes),
@@ -215,7 +228,10 @@ const RequestRow = ({
       name: availableName(kind === "start" ? "Start request" : "Request", messages),
       payload: bytes,
       // No request waits for the answer to a start request.
-      replies: kind !== "start" && reads.length === 1 ? [reads[0].message] : [],
+      replies:
+        message?.replies ??
+        (kind !== "start" && reads.length === 1 ? [reads[0].message] : []),
+      replyTime: message?.replyTime,
     });
     form.insert(PICD.formPath.messages, created, messages.at(-1)?.key);
     made.current.add(created.key);
