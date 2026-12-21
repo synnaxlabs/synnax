@@ -9,7 +9,7 @@
 
 import "@/platform/channel/EditModal.css";
 
-import { type channel, status } from "@synnaxlabs/client";
+import { channel, impact, PathError, status } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -18,10 +18,11 @@ import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Channel, Telem } from "@synnaxlabs/pluto";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { DescriptionInput } from "@/platform/channel/DescriptionField";
 import { CSS } from "@/platform/css";
+import { Impact } from "@/platform/impact";
 import { Modals } from "@/platform/modals";
 
 export interface EditModalParams {
@@ -42,13 +43,44 @@ const retypeNote = ({ virtual }: channel.Payload): string => {
   return virtual ? running : `Stored samples keep their data type. ${running}`;
 };
 
+type Field = "name" | "description" | "dataType";
+
+const FIELDS: Record<string, Field> = {
+  name: "name",
+  description: "description",
+  data_type: "dataType",
+};
+
+const FIELD_LABELS: Record<Field, string> = {
+  name: "Name",
+  description: "Description",
+  dataType: "Data type",
+};
+
+/**
+ * @returns the field that shows a value that the Core refused, with the text that the
+ * form of a new channel shows there, or null when error names no field.
+ */
+const refusedField = (error: unknown): [Field, string] | null => {
+  if (!PathError.matches(error)) return null;
+  // The path of a rename starts with the place of the channel in the request.
+  const field = FIELDS[error.path.at(-1) ?? ""];
+  return field == null
+    ? null
+    : [field, `${FIELD_LABELS[field]} ${error.error.message}`];
+};
+
 const Edit = ({ payload, close }: Modals.ContentProps<EditModalParams, void>) => {
-  const { key, name } = payload;
+  const { key } = payload;
   const initialDescription = payload.description ?? "";
   const initialDataType = payload.dataType.toString();
+  const [name, setName] = useState(payload.name);
   const [description, setDescription] = useState(initialDescription);
   const [dataType, setDataType] = useState(initialDataType);
-  const [error, setError] = useState<string | undefined>(undefined);
+  const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
+  const nameRef = useRef<HTMLInputElement>(null);
+  const planRename = Impact.useDialog();
+  const handleError = Status.useErrorHandler();
   const {
     update,
     variant,
@@ -57,13 +89,40 @@ const Edit = ({ payload, close }: Modals.ContentProps<EditModalParams, void>) =>
   Modals.useBusy(variant === "loading");
   const lock = dataTypeLock(payload);
   const retyped = dataType !== initialDataType;
+  const clearError = (field: Field) =>
+    setErrors((prev) => ({ ...prev, [field]: undefined }));
+  const handleRefused = (error: unknown): boolean => {
+    const refused = refusedField(error);
+    if (refused == null) return false;
+    const [field, message] = refused;
+    setErrors({ [field]: message });
+    if (field === "name") nameRef.current?.focus();
+    return true;
+  };
   const handleSave = () => {
+    const parsedName = channel.nameZ.safeParse(name);
     const parsed = Channel.descriptionZ.safeParse(description);
-    if (!parsed.success) {
-      setError(parsed.error.issues[0]?.message);
+    if (!parsedName.success || !parsed.success) {
+      setErrors({
+        name: parsedName.error?.issues[0]?.message,
+        description: parsed.error?.issues[0]?.message,
+      });
+      if (!parsedName.success) nameRef.current?.focus();
       return;
     }
+    const renamed = name !== payload.name;
     const described = parsed.data !== initialDescription;
+    if (renamed) {
+      handleError(async () => {
+        const applied = await planRename({
+          change: impact.renameChannel(key, name),
+          names: [payload.name],
+          onRefused: handleRefused,
+        });
+        if (applied != null) close();
+      }, `Failed to update ${payload.name}`);
+      return;
+    }
     if (!described && !retyped) {
       close();
       return;
@@ -76,31 +135,54 @@ const Edit = ({ payload, close }: Modals.ContentProps<EditModalParams, void>) =>
   };
   return (
     <Modal.Frame className={CSS.BE("channel", "edit-modal")}>
-      <Modal.Header icon={<Icon.Channel />}>{`${name}.Edit`}</Modal.Header>
+      <Modal.Header icon={<Icon.Channel />}>{`${payload.name}.Edit`}</Modal.Header>
       <Modal.Body>
         <Input.Item
+          helpText={errors.name}
+          status={errors.name != null ? "error" : "success"}
+        >
+          <Input.Text
+            ref={nameRef}
+            autoFocus
+            level="h2"
+            variant="text"
+            placeholder="Channel name"
+            aria-label="Channel name"
+            value={name}
+            onChange={(next) => {
+              setName(next);
+              clearError("name");
+            }}
+          />
+        </Input.Item>
+        <Input.Item
           label="Description"
-          helpText={error}
-          status={error != null ? "error" : "success"}
+          helpText={errors.description}
+          status={errors.description != null ? "error" : "success"}
           padHelpText
         >
           <DescriptionInput
-            autoFocus
             value={description}
             onChange={(next) => {
               setDescription(next);
-              setError(undefined);
+              clearError("description");
             }}
           />
         </Input.Item>
         <Input.Item
           label="Data type"
-          helpText={lock ?? (retyped ? retypeNote(payload) : undefined)}
+          helpText={
+            errors.dataType ?? lock ?? (retyped ? retypeNote(payload) : undefined)
+          }
+          status={errors.dataType != null ? "error" : undefined}
           padHelpText
         >
           <Telem.SelectDataType
             value={dataType}
-            onChange={setDataType}
+            onChange={(next) => {
+              setDataType(next);
+              clearError("dataType");
+            }}
             disabled={lock != null}
             full="x"
           />
@@ -129,5 +211,5 @@ const Edit = ({ payload, close }: Modals.ContentProps<EditModalParams, void>) =>
   );
 };
 
-/** Opens a modal that edits the data type and the description of one channel. */
+/** Opens a modal that edits the name, the description, and the data type of a channel. */
 export const useEditModal = Modals.create<EditModalParams>(Edit);

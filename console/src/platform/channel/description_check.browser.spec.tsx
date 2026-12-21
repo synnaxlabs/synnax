@@ -45,7 +45,10 @@ const openEditor = async (
     open!({ payload: { ...ch.payload, description: initialValue } });
   });
   const textarea = await screen.findByLabelText<HTMLTextAreaElement>("Description");
-  await waitFor(() => expect(document.activeElement).toBe(textarea));
+  // The dialog opens on the name.
+  const name = screen.getByRole("textbox", { name: "Channel name" });
+  await waitFor(() => expect(document.activeElement).toBe(name));
+  act(() => textarea.focus());
   return textarea;
 };
 

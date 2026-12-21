@@ -7,13 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, DataType } from "@synnaxlabs/client";
+import { channel, DataType, PathError } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithPolicy,
+  newCalculatedChannel,
 } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Channel } from "@/platform/channel";
@@ -189,6 +190,112 @@ describe("useEditModal", () => {
     await screen.findByText(/Failed to update/);
     expect(input.isConnected).toBe(true);
     expect(input.value).toBe("Lost channel");
+  });
+
+  describe("name", () => {
+    const openName = async (
+      ch: channel.Channel,
+      user = client,
+    ): Promise<HTMLInputElement> => {
+      await renderModalOpener(Channel.useEditModal, [{ payload: ch.payload }], {
+        client: user,
+      });
+      const input = await screen.findByRole("textbox", { name: "Channel name" });
+      if (!(input instanceof HTMLInputElement)) throw new Error("not an input");
+      return input;
+    };
+
+    const save = async (name: string): Promise<void> => {
+      fireEvent.change(screen.getByRole("textbox", { name: "Channel name" }), {
+        target: { value: name },
+      });
+      await act(async () => {
+        fireEvent.click(findButton("Save"));
+      });
+    };
+
+    const readName = async (key: channel.Key): Promise<string> =>
+      (await createTestClient().channels.retrieve(key)).name;
+
+    const waitForClose = async (): Promise<void> =>
+      await waitFor(() =>
+        expect(screen.queryByRole("textbox", { name: "Channel name" })).toBeNull(),
+      );
+
+    it("should open on the name and rename with no plan when nothing else changes", async () => {
+      const ch = await createChannel("Kept");
+      const input = await openName(ch);
+      expect(input.value).toBe(ch.name);
+      expect(document.activeElement).toBe(input);
+      const name = uniqueName("renamed");
+      await save(name);
+      await waitForClose();
+      expect(await readName(ch.key)).toBe(name);
+      expect(await readDescription(ch.key)).toBe("Kept");
+    });
+
+    it("should refuse an empty name at its field", async () => {
+      const ch = await createChannel();
+      const input = await openName(ch);
+      await save("");
+      expect(screen.getByText("Name is required")).toBeTruthy();
+      expect(input.isConnected).toBe(true);
+      expect(await readName(ch.key)).toBe(ch.name);
+    });
+
+    it("should show a taken name at its field, in the words of a new channel", async () => {
+      const taken = await createChannel();
+      const ch = await createChannel();
+      const refused: unknown = await client.channels
+        .create({ name: taken.name, dataType: DataType.FLOAT32, virtual: true })
+        .catch((e: unknown) => e);
+      if (!PathError.matches(refused)) throw new Error("the create passed");
+      const input = await openName(ch);
+      await save(taken.name);
+      expect(await screen.findByText(`Name ${refused.error.message}`)).toBeTruthy();
+      expect(screen.queryByText("Failed to rename channel")).toBeNull();
+      expect(input.value).toBe(taken.name);
+      expect(await readName(ch.key)).toBe(ch.name);
+    });
+
+    it("should show what a rename touches, and change nothing when it is cancelled", async () => {
+      const ch = await createChannel();
+      const calc = await newCalculatedChannel(
+        client,
+        `return ${ch.name} * 2`,
+        uniqueName("calc"),
+      );
+      const input = await openName(ch);
+      const name = uniqueName("renamed");
+      await save(name);
+      await screen.findByText(`Rename channel ${ch.name} to ${name}`);
+      expect(await screen.findByText(calc.name)).toBeTruthy();
+      const plan = screen
+        .getByText(`Rename channel ${ch.name} to ${name}`)
+        .closest("dialog");
+      if (plan == null) throw new Error("plan dialog not found");
+      await act(async () => {
+        fireEvent.click(within(plan).getByText("Cancel"));
+      });
+      await waitFor(() =>
+        expect(screen.queryByText(`Rename channel ${ch.name} to ${name}`)).toBeNull(),
+      );
+      expect(input.value).toBe(name);
+      expect(await readName(ch.key)).toBe(ch.name);
+    });
+
+    it("should say why when the user may not rename the channel", async () => {
+      const ch = await createChannel();
+      const user = await createTestClientWithPolicy(client, {
+        name: "test",
+        objects: [channel.resourceID(0)],
+        actions: ["retrieve"],
+      });
+      await openName(ch, user);
+      await save(uniqueName("renamed"));
+      expect(await screen.findByText(`Cannot rename channel ${ch.name}`)).toBeTruthy();
+      expect(await readName(ch.key)).toBe(ch.name);
+    });
   });
 
   describe("data type", () => {

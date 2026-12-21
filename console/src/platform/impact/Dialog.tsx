@@ -73,6 +73,12 @@ export interface DialogParams {
    * on Cancel.
    */
   beforeApply?: () => Promise<boolean>;
+  /**
+   * onRefused runs when the apply fails, with its error. When it returns true, the
+   * caller shows the error, such as at the field that holds a refused name, and the
+   * dialog closes as on Cancel. It does not run for a plan that changed.
+   */
+  onRefused?: (error: unknown) => boolean;
 }
 
 const ITEM_HEIGHT = Component.HEIGHTS.large;
@@ -1603,6 +1609,7 @@ const Dialog = ({
   names,
   to,
   beforeApply,
+  onRefused,
   close,
 }: Modals.ContentProps<DialogParams, impact.Plan>): ReactElement => {
   const client = Synnax.use();
@@ -1738,8 +1745,13 @@ const Dialog = ({
       setDone(applied);
       return;
     }
+    const changedPlan = failure instanceof PlanChangedError;
+    if (!changedPlan && onRefused?.(failure) === true) {
+      close();
+      return;
+    }
     setUnseen(false);
-    if (!(failure instanceof PlanChangedError)) {
+    if (!changedPlan) {
       setFooter({
         variant: "error",
         message: AccessDeniedError.matches(failure)
@@ -1979,6 +1991,7 @@ const Dialog = ({
  * Opens a dialog that plans a change, shows every record that it touches, takes the
  * user's picks, and applies it. A change other than a channel delete applies with no
  * dialog when its first plan touches nothing. Resolves the applied plan once the change
- * applies, or null when the user cancels it or beforeApply resolves false.
+ * applies, or null when the user cancels it, beforeApply resolves false, or onRefused
+ * takes the error.
  */
 export const useDialog = Modals.createPrompt<impact.Plan, DialogParams>(Dialog);
