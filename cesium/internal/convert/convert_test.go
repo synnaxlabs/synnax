@@ -745,50 +745,36 @@ var _ = Describe("Read", func() {
 			}}))
 		})
 
-		Describe("A data file that an old compaction rewrote after its index.domain "+
-			"was stored", func() {
+		It("Should read a data file that an old compaction rewrote after its "+
+			"index.domain was stored at its stored offsets, as the old layout does, and "+
+			"warn for the pointer that ends past it", func() {
 			// The old layout compacts a file by copying the bytes of its pointers back
 			// to back, then moves their offsets in memory only. A crash before the next
-			// store
-			// of index.domain leaves the offsets from before the compaction over the
-			// compacted file. Each channel compacts on its own, so here the compaction
-			// cut the samples at 30 and 40 from the data file and not yet from the
-			// index.
-			BeforeEach(func() {
-				root.channel(idx(1))
-				root.file(1, 1, stamps(10, 20, 30, 40, 50, 60, 70, 80))
-				root.pointers(1, old{10, 21, 1, 0, 16}, old{50, 61, 1, 32, 16},
-					old{70, 81, 1, 48, 16})
-				root.channel(data(telem.Uint8T))
-				root.file(2, 1, []byte{1, 2, 5, 6, 7, 8})
-				root.pointers(2, old{10, 21, 1, 0, 2}, old{50, 61, 1, 4, 2},
-					old{70, 81, 1, 6, 2})
-			})
-
-			It("Should take the values of 70 and 80 for 50 and 60 when the old layout "+
-				"reads the stored offsets", func() {
-				// The old layout reads a pointer at its stored offset and size.
-				b := MustSucceed(xfs.ReadFile(MustSucceed(fs.Sub("2")), "1.domain"))
-				Expect(b[4:6]).To(Equal([]byte{7, 8}))
-				Expect(len(b)).To(BeNumerically("<", 6+2))
-			})
-
-			It("Should read the data file at its stored offsets as the old layout "+
-				"does, and warn for the pointer that ends past it", func() {
-				// A file with a delete hole and a tail that a power loss took before a
-				// sync has the same lengths and offsets, and there they are right, so
-				// the conversion does not guess that the file is packed.
-				s, _ := read()
-				Expect(pointersOf(s.Channels[1], 0)).To(HaveExactElements(
-					ptr(10, 20, 1, 0, 0, 2, 2),
-					ptr(50, 60, 2, 0, 4, 2, 2),
-				))
-				Expect(warned(pastFile)).To(ConsistOf(SatisfyAll(
-					HaveKeyWithValue("channel", "data"),
-					HaveKeyWithValue("file", "2/1.domain"),
-					HaveKeyWithValue("kept", int64(0)),
-				)))
-			})
+			// store of index.domain leaves the old offsets over the compacted file, so
+			// the old
+			// layout reads the values of 70 and 80 for 50 and 60. A file with a delete
+			// hole and a tail that a power loss took before a sync has the same lengths
+			// and offsets, and there they are right, so the conversion does not guess
+			// that the file is packed. Each channel compacts on its own, so here the
+			// compaction cut the samples at 30 and 40 from the data file only.
+			root.channel(idx(1))
+			root.file(1, 1, stamps(10, 20, 30, 40, 50, 60, 70, 80))
+			root.pointers(1, old{10, 21, 1, 0, 16}, old{50, 61, 1, 32, 16},
+				old{70, 81, 1, 48, 16})
+			root.channel(data(telem.Uint8T))
+			root.file(2, 1, []byte{1, 2, 5, 6, 7, 8})
+			root.pointers(2, old{10, 21, 1, 0, 2}, old{50, 61, 1, 4, 2},
+				old{70, 81, 1, 6, 2})
+			s, _ := read()
+			Expect(pointersOf(s.Channels[1], 0)).To(HaveExactElements(
+				ptr(10, 20, 1, 0, 0, 2, 2),
+				ptr(50, 60, 2, 0, 4, 2, 2),
+			))
+			Expect(warned(pastFile)).To(ConsistOf(SatisfyAll(
+				HaveKeyWithValue("channel", "data"),
+				HaveKeyWithValue("file", "2/1.domain"),
+				HaveKeyWithValue("kept", int64(0)),
+			)))
 		})
 
 		It("Should drop a pointer that names data file 0, and read no file as its "+
