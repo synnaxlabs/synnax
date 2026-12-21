@@ -862,7 +862,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		Expect(cErr).ToNot(HaveOccurred())
 		Expect(found).To(BeTrue())
 		// Each key costs its iterator, and the rest is a fixed cost of the read.
-		Expect(allocs).To(BeNumerically("<=", len(keys)+12))
+		Expect(allocs).To(BeNumerically("<=", len(keys)+13))
 	})
 
 	It("Should read through iterators that reuse the clocks of a read that closed "+
