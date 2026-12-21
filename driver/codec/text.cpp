@@ -58,17 +58,6 @@ x::errors::Error check_tag(const std::string &tag, const std::string_view delimi
     return x::errors::NIL;
 }
 
-/// @brief returns the number of items that prefix fills in a line split on delimiter.
-std::size_t
-prefix_items(const std::string_view prefix, const std::string_view delimiter) {
-    if (prefix.empty() || delimiter.empty()) return 0;
-    std::size_t n = 1;
-    for (auto at = prefix.find(delimiter); at != std::string_view::npos;
-         at = prefix.find(delimiter, at + delimiter.size()))
-        n++;
-    return prefix.ends_with(delimiter) ? n - 1 : n;
-}
-
 /// @brief returns the double of the shortest decimal text of v, so that a float32
 /// sample gains no float64 digits. A value that is not finite stays as it is.
 double widen(const float v) {
@@ -172,7 +161,7 @@ Text::create(const std::vector<TextMessage> &messages) {
         Message msg{
             .name = m.name,
             .delimiter = m.payload.delimiter,
-            .fixed = prefix_items(m.payload.prefix, m.payload.delimiter),
+            .prefix = m.payload.prefix.size(),
         };
         std::map<icd::FieldKey, const icd::TextField *> by_key;
         for (const auto &f: m.payload.fields)
@@ -251,9 +240,12 @@ std::optional<std::size_t> Text::decode(const std::string_view line) {
     if (!found.has_value()) return std::nullopt;
     auto &m = this->messages[*found];
     this->items.clear();
+    std::size_t fixed = 0;
     for (std::size_t start = 0;;) {
         const auto end = line.find(m.delimiter, start);
-        this->items.push_back(line.substr(start, end - start));
+        const auto item = line.substr(start, end - start);
+        this->items.push_back(item);
+        if (start + item.size() <= m.prefix) fixed++;
         if (end == std::string_view::npos) break;
         start = end + m.delimiter.size();
     }
@@ -262,7 +254,7 @@ std::optional<std::size_t> Text::decode(const std::string_view line) {
         const auto &f = m.fields[i];
         auto &dst = m.samples[i];
         dst.clear();
-        const auto value = f.value(this->items, m.fixed);
+        const auto value = f.value(this->items, fixed);
         auto err = f.decode(value, dst);
         if (!err) continue;
         dst.clear();

@@ -69,7 +69,7 @@ class Text {
         append_float(double v, x::telem::Series &dst) const;
         /// @brief returns the value of the field in items, the items of one line, or
         /// an empty view when the line has none. A tagged field skips the first fixed
-        /// items, which the prefix fills.
+        /// items, which end inside the prefix.
         [[nodiscard]] std::string_view
         value(const std::vector<std::string_view> &items, std::size_t fixed) const;
         /// @brief appends the sample of value, or the field's default when value is
@@ -81,9 +81,9 @@ class Text {
     struct Message {
         std::string name;
         std::string delimiter;
-        /// @brief fixed is the number of items that the prefix fills, which hold no
-        /// tagged value.
-        std::size_t fixed = 0;
+        /// @brief prefix is the length of the prefix. An item that ends inside it holds
+        /// no tagged value.
+        std::size_t prefix = 0;
         std::vector<Field> fields;
         std::vector<x::telem::Series> samples;
         std::vector<Failure> failures;
@@ -124,11 +124,11 @@ public:
     /// @brief finds the message that line belongs to and decodes one sample for each of
     /// its bindings into its samples. The line splits into items on the delimiter of
     /// its message. A delimited field reads the item at its position, and a tagged
-    /// field reads the rest of the first item whose longest tag of the message is its
-    /// tag. A value is a decimal number, with any spaces, tabs, or carriage returns
-    /// around it. An empty or missing item has no value. A field with no value and no
-    /// default, a value that is not a number, or a value that does not fit its channel
-    /// gets no sample and goes into its failures.
+    /// field reads the rest of the first item that does not end inside the prefix and
+    /// whose longest tag of the message is its tag. A value is a decimal number, with
+    /// any spaces, tabs, or carriage returns around it. An empty or missing item has no
+    /// value. A field with no value and no default, a value that is not a number, or a
+    /// value that does not fit its channel gets no sample and goes into its failures.
     /// @returns the index of the message in create order, or nothing when line belongs
     /// to no message. A line of only spaces, tabs, and carriage returns belongs to
     /// none.

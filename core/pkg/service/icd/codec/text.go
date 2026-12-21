@@ -55,8 +55,9 @@ type prefixedMessage struct {
 type textMessage struct {
 	name      string
 	delimiter []byte
-	// fixed is the number of items that the prefix fills, which hold no tagged value.
-	fixed  int
+	// prefix is the length of the prefix. An item that ends inside it holds no tagged
+	// value.
+	prefix int
 	fields []textField
 }
 
@@ -123,7 +124,7 @@ func newTextMessage(m TextMessage) (textMessage, error) {
 	msg := textMessage{
 		name:      m.Name,
 		delimiter: []byte(delimiter),
-		fixed:     prefixItems(m.Payload.Prefix, delimiter),
+		prefix:    len(m.Payload.Prefix),
 		fields:    make([]textField, len(fields)),
 	}
 	for i, f := range fields {
@@ -143,19 +144,6 @@ func newTextMessage(m TextMessage) (textMessage, error) {
 		msg.fields[i] = field
 	}
 	return msg, nil
-}
-
-// prefixItems returns the number of items that prefix fills in a line split on
-// delimiter.
-func prefixItems(prefix, delimiter string) int {
-	if prefix == "" {
-		return 0
-	}
-	n := strings.Count(prefix, delimiter) + 1
-	if strings.HasSuffix(prefix, delimiter) {
-		n--
-	}
-	return n
 }
 
 func newTextField(
@@ -255,11 +243,11 @@ func (t *Text) route(name, prefix string, i int) error {
 // Decode finds the message that line belongs to and appends one sample for each of its
 // bindings to samples[message]. samples is as in JSON.Decode. The line splits into
 // items on the delimiter of its message. A delimited field reads the item at its
-// position, and a tagged field reads the rest of the first item after the prefix whose
-// longest tag of the message is its tag. A value is a decimal number, with any spaces,
-// tabs, or carriage returns around it. An empty or missing item has no value. ok is
-// false, and Decode appends nothing, when line belongs to no message. A line of only
-// spaces, tabs, and carriage returns belongs to none.
+// position, and a tagged field reads the rest of the first item that does not end
+// inside the prefix and whose longest tag of the message is its tag. A value is a
+// decimal number, with any spaces, tabs, or carriage returns around it. An empty or
+// missing item has no value. ok is false, and Decode appends nothing, when line belongs
+// to no message. A line of only spaces, tabs, and carriage returns belongs to none.
 //
 // failures holds each field with no value and no default, whose value is not a number,
 // or whose value does not fit its channel. A failed field appends no sample, and the
@@ -285,20 +273,28 @@ func (t *Text) Decode(
 	}
 	m := &t.messages[message]
 	t.items = t.items[:0]
-	for rest := line; ; {
+	fixed := 0
+	for rest, at := line, 0; ; {
 		end := bytes.Index(rest, m.delimiter)
+		item := rest
+		if end >= 0 {
+			item = rest[:end]
+		}
+		t.items = append(t.items, item)
+		if at+len(item) <= m.prefix {
+			fixed++
+		}
 		if end < 0 {
-			t.items = append(t.items, rest)
 			break
 		}
-		t.items = append(t.items, rest[:end])
 		rest = rest[end+len(m.delimiter):]
+		at += end + len(m.delimiter)
 	}
 	out := samples[message]
 	t.failures = t.failures[:0]
 	for i := range m.fields {
 		f := &m.fields[i]
-		value := f.value(t.items, m.fixed)
+		value := f.value(t.items, fixed)
 		sample, err := f.decode(out[i], value)
 		if err == nil {
 			out[i] = sample
@@ -320,8 +316,8 @@ func (t *Text) Decode(
 }
 
 // value returns the value of the field in items, the items of one line, or nil when
-// the line has none. A tagged field skips the first fixed items, which the prefix
-// fills.
+// the line has none. A tagged field skips the first fixed items, which end inside the
+// prefix.
 func (f *textField) value(items [][]byte, fixed int) []byte {
 	if f.tagged {
 		for _, item := range items[min(fixed, len(items)):] {
