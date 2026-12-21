@@ -4991,6 +4991,7 @@ var _ = Describe("Writer alignments with a stream-only writer", func() {
 		ctx context.Context,
 		stored, unstored func() *cesium.Writer,
 	) {
+		GinkgoHelper()
 		s, u := stored(), unstored()
 		write(ctx, u, 10, 11, 12)
 		mustCommit(ctx, u)
