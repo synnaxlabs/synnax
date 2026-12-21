@@ -14,6 +14,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Channel } from "@/platform/channel";
+import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import {
   findButton,
   pressEscape,
@@ -33,11 +34,7 @@ const createChannel = async (description = ""): Promise<channel.Channel> =>
   });
 
 const openModal = async (ch: channel.Channel): Promise<HTMLTextAreaElement> => {
-  await renderModalOpener(
-    Channel.useDescriptionModal,
-    [{ channelKey: ch.key, name: ch.name, initialValue: ch.description }],
-    { client },
-  );
+  await renderModalOpener(Channel.useEditModal, [{ payload: ch.payload }], { client });
   const input = await screen.findByRole("textbox", { name: "Description" });
   if (!(input instanceof HTMLTextAreaElement)) throw new Error("not a text area");
   return input;
@@ -50,7 +47,7 @@ const type = (input: HTMLTextAreaElement, value: string): void => {
 const readDescription = async (key: channel.Key): Promise<string> =>
   (await client.channels.retrieve(key)).description;
 
-describe("useDescriptionModal", () => {
+describe("useEditModal", () => {
   it("should open with the description the channel holds", async () => {
     const ch = await createChannel("Pressure at the inlet");
     const input = await openModal(ch);
@@ -172,5 +169,46 @@ describe("useDescriptionModal", () => {
     await screen.findByText(/Failed to update/);
     expect(input.isConnected).toBe(true);
     expect(input.value).toBe("Lost channel");
+  });
+
+  describe("data type", () => {
+    const trigger = (name: string) =>
+      screen.getByRole("button", { name: `Data type ${name}` });
+
+    it("should save a new data type and leave the description", async () => {
+      const ch = await createChannel("Kept");
+      await openModal(ch);
+      fireEvent.click(trigger("float32"));
+      fireEvent.click(await screen.findByText("float64"));
+      await screen.findByText(/Stored samples stay float32/);
+      await act(async () => {
+        fireEvent.click(findButton("Save"));
+      });
+      await waitFor(async () => {
+        const stored = await client.channels.retrieve(ch.key);
+        expect(stored.dataType.equals(DataType.FLOAT64)).toBe(true);
+        expect(stored.description).toBe("Kept");
+      });
+    });
+
+    it("should lock the data type of an index channel and say why", async () => {
+      const ch = await client.channels.create({
+        name: uniqueName("ch"),
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      });
+      await openModal(ch);
+      expect(trigger("Timestamp").getAttribute("aria-disabled")).toBe("true");
+      expect(
+        screen.getByText("An index channel always holds timestamps."),
+      ).toBeTruthy();
+    });
+
+    it("should lock the data type of a calculated channel and say why", async () => {
+      const ch = await createTestCalculatedChannel(client);
+      await openModal(ch);
+      expect(trigger("int64").getAttribute("aria-disabled")).toBe("true");
+      expect(screen.getByText("The calculation sets the data type.")).toBeTruthy();
+    });
   });
 });
