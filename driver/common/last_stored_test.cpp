@@ -183,6 +183,31 @@ TEST(LastSamples, ReadsAChannelWithNoIndexAndItsStamps) {
     );
 }
 
+/// @brief it should read the last stamps of an index channel, on its own clock.
+TEST(LastSamples, ReadsAnIndexChannel) {
+    auto client = new_test_client();
+    const auto [index, data] = create_indexed_pair(client);
+    const auto at = [](const int seconds) {
+        return x::telem::Timestamp(seconds * x::telem::SECOND.nanoseconds());
+    };
+    auto writer = ASSERT_NIL_P(
+        client.telem.open_writer(absolute_writer_config({index.key}, at(10)))
+    );
+    x::telem::Frame fr(1);
+    fr.emplace(index.key, x::telem::Series(std::vector{at(10), at(11), at(12)}));
+    ASSERT_NIL(writer.write(fr));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+    const auto read = ASSERT_NIL_P(last_samples(client.telem, index.key, at(12)));
+    ASSERT_EQ(read.size(), 1);
+    EXPECT_EQ(read.channels->at(0), index.key);
+    EXPECT_EQ(read.series->at(0).clock, index.key);
+    EXPECT_EQ(
+        read.series->at(0).values<std::int64_t>(),
+        (std::vector{at(10).nanoseconds(), at(11).nanoseconds()})
+    );
+}
+
 /// @brief it should read nothing from a channel with no data.
 TEST(LastSamples, ReadsNothingFromAnEmptyChannel) {
     auto client = new_test_client();

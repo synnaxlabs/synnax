@@ -1212,6 +1212,60 @@ TEST(CalculatorJoinTest, LoadsAnInputWithNoIndexFromTheCore) {
     EXPECT_TRUE(heard->warnings.empty());
 }
 
+/// @brief it should load from a Core the stored stamps of an input that is an index
+/// channel, as its samples and as its time.
+TEST(CalculatorJoinTest, LoadsAnIndexChannelInputFromTheCore) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    synnax::channel::Channel index{
+        .name = make_unique_channel_name("join_index"),
+        .data_type = x::telem::TIMESTAMP_T,
+        .is_index = true,
+    };
+    ASSERT_NIL(client->channels.create(index));
+    auto writer = ASSERT_NIL_P(client->telem.open_writer(
+        absolute_writer_config({index.key}, x::telem::Timestamp(secs(2)))
+    ));
+    std::vector<x::telem::Timestamp> stamps;
+    for (int s = 2; s <= 18; s++)
+        stamps.emplace_back(secs(s));
+    x::telem::Frame written(1);
+    written.emplace(index.key, x::telem::Series(stamps));
+    ASSERT_NIL(writer.write(written));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+
+    for (const std::string type: {"on", "time.of"}) {
+        SCOPED_TRACE(type);
+        auto calculation = join_calculation(index.key, false, true);
+        for (auto &node: calculation.program.nodes)
+            if (node.key == "read_b") node.type = type;
+        auto heard = std::make_shared<Heard>();
+        auto calculator = load_joined(
+            {calculation},
+            heard,
+            [client](const ::arc::runtime::state::ChannelDigest &ch) {
+                return common::last_samples(
+                    client->telem,
+                    ch.key,
+                    x::telem::Timestamp::now()
+                );
+            },
+            {{.key = index.key,
+              .data_type = x::telem::TIMESTAMP_T,
+              .index = index.key,
+              .name = index.name}}
+        );
+        heard->now = secs(18);
+        EXPECT_EQ(
+            compute_until_stamped(calculator),
+            std::vector<std::int64_t>{secs(18)}
+        );
+        std::lock_guard lock(heard->mu);
+        EXPECT_EQ(heard->reads.size(), 1U);
+        EXPECT_TRUE(heard->warnings.empty());
+    }
+}
+
 /// @brief it should read no stored sample for a calculation with no join.
 TEST(CalculatorJoinTest, ReadsNothingWithoutAJoin) {
     auto heard = std::make_shared<Heard>();
