@@ -11,6 +11,7 @@ package good
 
 import (
 	"strconv"
+	"testing"
 
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/x/testutil"
@@ -19,4 +20,10 @@ import (
 func openBenchFixture() int {
 	Expect(1).To(Equal(1))
 	return MustSucceed(strconv.Atoi("1"))
+}
+
+func BenchmarkFixture(b *testing.B) {
+	for b.Loop() {
+		openBenchFixture()
+	}
 }
