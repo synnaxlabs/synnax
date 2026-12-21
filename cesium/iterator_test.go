@@ -1744,16 +1744,10 @@ var _ = Describe("Iterator Behavior", func() {
 					ctx SpecContext,
 				) {
 					indexKey, dataKey := GenerateChannelKey(), GenerateChannelKey()
-					chs := []testutil.Channel{cesium.Channel{
-						Key:      indexKey,
-						DataType: telem.TimestampT,
-						IsIndex:  true,
-					}}
-					chs = append(chs, cesium.Channel{
-						Key:      dataKey,
-						DataType: telem.Int64T,
-						Index:    indexKey,
-					})
+					chs := []testutil.Channel{
+						{Key: indexKey, DataType: telem.TimestampT, IsIndex: true},
+						{Key: dataKey, DataType: telem.Int64T, Index: indexKey},
+					}
 					Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
 						[]cesium.ChannelKey{indexKey},
 						[]telem.Series{telem.NewSeriesSecondsTSV(10, 11, 12)},
@@ -2065,11 +2059,12 @@ var _ = Describe("Iterator index lookups", func() {
 		rec := NewRecorder(fs.NewMem())
 		db := mustOpenDBOnFS(ctx, rec, opts...)
 		idxKey := GenerateChannelKey()
-		chs := []testutil.Channel{cesium.Channel{
+		chs := make([]testutil.Channel, 0, 5)
+		chs = append(chs, cesium.Channel{
 			Key:      idxKey,
 			IsIndex:  true,
 			DataType: telem.TimestampT,
-		}}
+		})
 		stamps := make([]telem.TimeStamp, 1000)
 		for i := range stamps {
 			stamps[i] = telem.TimeStamp(i) * telem.SecondTS

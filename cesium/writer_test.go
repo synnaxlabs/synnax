@@ -2420,7 +2420,8 @@ var _ = Describe("Writer Behavior", func() {
 										basic2,
 										basic3,
 									},
-									chs...)
+									chs...,
+								)
 
 								By("Writing telemetry")
 								Expect(ws.Write(ctx, telem.MultiFrame(
@@ -2600,7 +2601,8 @@ var _ = Describe("Writer Behavior", func() {
 										basic2,
 										basic3,
 									},
-									chs...)
+									chs...,
+								)
 
 								By("Writing telemetry")
 								Expect(ws.Write(ctx, telem.MultiFrame(
@@ -3017,7 +3019,8 @@ var _ = Describe("Writer Behavior", func() {
 								db2,
 								10*telem.SecondTS,
 								[]cesium.ChannelKey{index, basic, index2, basic2},
-								chs...)
+								chs...,
+							)
 
 							Expect(ws.Write(ctx, telem.MultiFrame(
 								[]channel.Key{index, basic, index2, basic2},

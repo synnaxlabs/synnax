@@ -150,7 +150,11 @@ func slotChannels(
 	clock cesium.ChannelKey,
 	data ...cesium.ChannelKey,
 ) []testutil.Channel {
-	chs := []testutil.Channel{{Key: clock, IsIndex: true, DataType: telem.TimestampT}}
+	chs := make([]testutil.Channel, 0, 1+len(data))
+	chs = append(
+		chs,
+		testutil.Channel{Key: clock, IsIndex: true, DataType: telem.TimestampT},
+	)
 	for _, key := range data {
 		chs = append(chs, testutil.Channel{
 			Key: key, Index: clock, DataType: telem.Int64T,
