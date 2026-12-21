@@ -543,7 +543,8 @@ var hashable = set.New(
 var native = set.New("string", "bool", "int64", "uint64", "float64", "bytes", "any")
 
 // definerPath returns the @go output path of the package that declares t: the version
-// that defines it for a type in a version chain, or its own output path otherwise.
+// that defines it for a member of a version chain's current surface, or its own output
+// path otherwise.
 func definerPath(req *plugin.Request, t resolution.Type) (string, error) {
 	root := output.GetPath(t, "go")
 	if root == "" {
@@ -567,7 +568,7 @@ func definerPath(req *plugin.Request, t resolution.Type) (string, error) {
 	if def, ok := surface[t.Name]; ok {
 		return versioning.VersionedPath(root, def.Version), nil
 	}
-	return versioning.VersionedPath(root, chain.Current()), nil
+	return root, nil
 }
 
 // stale returns every package path that could hold a patch file from an earlier run and

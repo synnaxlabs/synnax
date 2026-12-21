@@ -101,6 +101,18 @@ describe("gauge/aether/Gauge", () => {
       });
       expect(valueEnd(reversed.recorder)).toBeCloseTo(valueEnd(ordered.recorder));
     });
+
+    it("should measure the arc from a value in scientific notation", () => {
+      const scientific = setup({ value: "7.50ᴇ1" });
+      const standard = setup({ value: "75.00" });
+      expect(valueEnd(scientific.recorder)).toBeCloseTo(valueEnd(standard.recorder));
+    });
+
+    it("should fill the arc for an infinite value", () => {
+      const infinite = setup({ value: "∞" });
+      const upper = setup({ value: "100" });
+      expect(valueEnd(infinite.recorder)).toBeCloseTo(valueEnd(upper.recorder));
+    });
   });
 
   describe("viewport scale", () => {
