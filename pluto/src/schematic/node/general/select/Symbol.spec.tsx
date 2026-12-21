@@ -12,8 +12,8 @@ import type { Component } from "@synnaxlabs/lyra/component";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { readoutTag, renderNode } from "@/schematic/node/fieldtest";
 import { Select } from "@/schematic/node/general/select";
-import { readoutTag, renderNode } from "@/schematic/node/testutil";
 import { telemTest } from "@/telem/aether/testutil";
 import { createSynnaxWrapper } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";

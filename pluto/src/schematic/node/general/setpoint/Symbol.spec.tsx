@@ -15,8 +15,8 @@ import { act, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { readoutTag, renderNode } from "@/schematic/node/fieldtest";
 import { Setpoint } from "@/schematic/node/general/setpoint";
-import { readoutTag, renderNode } from "@/schematic/node/testutil";
 import { telemTest } from "@/telem/aether/testutil";
 import { createSynnaxWrapper } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";
