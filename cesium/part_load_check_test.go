@@ -727,10 +727,18 @@ func (p partLoadPair) fault(ctx context.Context, plan partLoadPlan) string {
 		did = "fault"
 	case len(origins) > 0:
 		did = "went on"
+		// The clock check of a writer open also goes on: it gives the fault to the
+		// error handler and takes the clock as one that stores its own stamps.
 		Expect(origins).To(
-			HaveEach(SatisfyAll(
-				ContainSubstring("(*engine).partAfter"),
-				ContainSubstring("(*logWriter).commitRanges"),
+			HaveEach(SatisfyAny(
+				SatisfyAll(
+					ContainSubstring("(*engine).partAfter"),
+					ContainSubstring("(*logWriter).commitRanges"),
+				),
+				SatisfyAll(
+					ContainSubstring("(*engine).timedByOther"),
+					ContainSubstring("(*DB).readLogChannels"),
+				),
 			)), "%s goes on", plan.kind,
 		)
 	}
