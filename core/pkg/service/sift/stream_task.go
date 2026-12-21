@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/synnaxlabs/gorp"
@@ -128,13 +129,13 @@ func (t *streamTask) open(
 		labels:   make(set.Set[label.Key]),
 		rejected: make(map[ranger.Key]string),
 	}
-	e, err := t.newEngine(ctx, conn, runs)
+	saved, behind := p.from()
+	e, err := t.newEngine(ctx, conn, runs, earliest(start, saved, behind))
 	if err != nil {
 		closeConn()
 		return nil, err
 	}
 	runs.engine, t.engine = e, e
-	saved, behind := p.from()
 	from := make(ingest.Positions)
 	for _, index := range e.Indexes() {
 		from[index] = start
@@ -145,8 +146,38 @@ func (t *streamTask) open(
 	p.begin(ctx, from)
 	return func(ctx context.Context) error {
 		defer closeConn()
+		if dropped := e.Dropped(); len(dropped) > 0 {
+			h.setDropped(ctx, leftOut(dropped))
+		}
 		return t.stream(ctx, runs, from, behind)
 	}, nil
+}
+
+// earliest returns the time range from the earliest of start and each position in
+// saved and behind, to the end of time.
+func earliest(
+	start telem.TimeStamp,
+	saved ingest.Positions,
+	behind ingest.ChannelPositions,
+) telem.TimeRange {
+	tr := telem.TimeRange{Start: start, End: telem.TimeStampMax}
+	for _, pos := range saved {
+		tr.Start = min(tr.Start, pos)
+	}
+	for _, pos := range behind {
+		tr.Start = min(tr.Start, pos)
+	}
+	return tr
+}
+
+// leftOut returns the description of a status that names each channel an engine left
+// out, from the errors of Engine.Dropped.
+func leftOut(dropped []error) string {
+	reasons := make([]string, len(dropped))
+	for i, err := range dropped {
+		reasons[i] = err.Error()
+	}
+	return "Sift did not get these channels: " + strings.Join(reasons, "; ") + "."
 }
 
 // newEngine returns the engine that streams the channels of the task to Sift over
@@ -155,6 +186,7 @@ func (t *streamTask) newEngine(
 	ctx context.Context,
 	conn *grpc.ClientConn,
 	runs *runSync,
+	tr telem.TimeRange,
 ) (*ingest.Engine, error) {
 	return ingest.New(ctx, ingest.Config{
 		DB:                 t.factoryCfg.DB,
@@ -164,6 +196,7 @@ func (t *streamTask) newEngine(
 		Conn:               conn,
 		Asset:              t.cfg.Asset,
 		Keys:               t.cfg.Channels,
+		TimeRange:          tr,
 		CheckpointInterval: t.factoryCfg.CheckpointInterval,
 		Retry:              t.factoryCfg.Retry,
 		OnCheckpoint: func(ctx context.Context, cp ingest.Checkpoint) error {
@@ -661,12 +694,23 @@ type health struct {
 	// run says why the last sync left a run unset, and is empty when it set each run.
 	// It is guarded by mu.
 	run string
+	// dropped names the channels that the engine left out, and is empty when it left
+	// out
+	// none. It is guarded by mu.
+	dropped string
 }
 
 func (h *health) setSend(ctx context.Context, err error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.send = err
+	h.report(ctx)
+}
+
+func (h *health) setDropped(ctx context.Context, description string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.dropped = description
 	h.report(ctx)
 }
 
@@ -683,6 +727,11 @@ func (h *health) report(ctx context.Context) {
 	switch {
 	case h.send != nil:
 		h.task.Report(ctx, "Failed to send data to Sift", h.send)
+	case h.dropped != "":
+		h.task.Report(ctx, "", driver.Warning{
+			Message:     "Left channels out of the Sift stream",
+			Description: h.dropped,
+		}.Degraded())
 	case h.run != "":
 		h.task.Report(ctx, "", driver.Warning{
 			Message:     "Failed to set Sift run",
