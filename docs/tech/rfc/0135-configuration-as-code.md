@@ -683,7 +683,7 @@ that apply a tree from the last stable release.
     (`core/pkg/service/channel/tree/move.go:304`, RFC 0119 §4.12). The plan lists each
     tombstone and each holder that the heal would move, with `retarget` by default or
     `keep`, and the tombstone goes whatever the picks. `Service.Heals` plans only for
-    live channels at their own paths (`core/pkg/service/channel/tombstone.go:597`), and
+    live channels that move or rename (`core/pkg/service/channel/tombstone.go:434`), and
     the create's own heal takes the defaults (`core/pkg/service/channel/writer.go:521`).
     So Phase 28 adds a plan of the heals of a channel not yet created, a create option
     that hands the heal the plan's picks, and a heal from the found path when it differs
