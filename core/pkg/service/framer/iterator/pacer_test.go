@@ -881,6 +881,36 @@ var _ = Describe("Pacer", Ordered, func() {
 		})
 	})
 
+	Describe("Valid", func() {
+		DescribeTable("Should hold no valid data after a seek",
+			func(ctx SpecContext, prefix string, calculated bool) {
+				fast, fastIndex := create(ctx, prefix+"_fast", span(1, 12), seconds)
+				create(ctx, prefix+"_slow", []float64{1, 3, 5, 7, 9, 11}, tens)
+				keys := []channel.Key{fast.Key(), fastIndex.Key()}
+				if calculated {
+					calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+						Name:       prefix,
+						Expression: "return " + prefix + "_fast + " + prefix + "_slow",
+					}))
+					keys = []channel.Key{calc.Key(), calc.Index()}
+				}
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:   keys,
+					Bounds: telem.TimeRangeMax,
+				}))
+				Expect(iter.SeekFirst()).To(BeTrue())
+				Expect(iter.Valid()).To(BeFalse())
+				Expect(iter.Next(3 * telem.Second)).To(BeTrue())
+				Expect(iter.Valid()).To(BeTrue())
+				Expect(iter.SeekLE(secs(5))).To(BeTrue())
+				Expect(iter.Valid()).To(BeFalse())
+				Expect(iter.Close()).To(Succeed())
+			},
+			Entry("of a stored channel", "valid_stored", false),
+			Entry("of a calculated channel", "valid_calc", true),
+		)
+	})
+
 	Describe("Cuts", func() {
 		// cutBounds reads from one to eleven seconds in steps of four seconds, so each
 		// step cuts the one series that a calculation outputs at five and nine seconds.
