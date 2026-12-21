@@ -18,7 +18,9 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <sstream>
 #include <string>
+#include <string_view>
 #include <thread>
 
 #include "gtest/gtest.h"
@@ -40,13 +42,6 @@ x::telem::Frame frame(const float value) {
     x::telem::Frame fr;
     fr.emplace(1, x::telem::Series(value));
     return fr;
-}
-
-/// @brief waits until done returns true. It has no time limit, so a spec that waits
-/// on a spool sync is decided by the order of events, not by the speed of the disk.
-void await_true(const std::function<bool()> &done) {
-    while (!done())
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
 }
 
 /// @returns the start of the time range of stamped(value).
@@ -2306,6 +2301,29 @@ protected:
         this->spool = ASSERT_NIL_P(spool::Spool::open({.dir = this->dir}));
     }
 
+    /// @brief the most that awaited waits. It is far above any slow disk, so only a
+    /// stall reaches it, and it ends well before the Bazel test timeout.
+    static constexpr std::chrono::seconds AWAIT_LIMIT{120};
+
+    /// @brief waits until done returns true. A stall fails after AWAIT_LIMIT with a
+    /// message that names what the spec waited for and the segments of the spool.
+    [[nodiscard]] ::testing::AssertionResult
+    awaited(const std::function<bool()> &done, const std::string_view what) const {
+        return x::testutil::eventually(
+            done,
+            [this, what] {
+                std::stringstream ss;
+                ss << "timed out after " << AWAIT_LIMIT.count() << " s waiting for "
+                   << what << "; segments:";
+                for (const auto key: this->spool->segments())
+                    ss << " " << key;
+                return ss.str();
+            },
+            AWAIT_LIMIT,
+            std::chrono::milliseconds(1)
+        );
+    }
+
     void TearDown() override {
         this->spool = nullptr;
         std::filesystem::remove_all(this->dir);
@@ -2879,7 +2897,10 @@ TEST_F(ForwarderSpoolTest, SendsALiveFrameFromBeforeItsOpenThroughTheLiveWriter)
     x::defer::defer release([&server] { server->allow(1000); });
     for (int i = 0; i < 3; i++)
         ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
-    await_true([&] { return std::filesystem::exists(this->dir / "0.seg"); });
+    ASSERT_TRUE(this->awaited(
+        [&] { return std::filesystem::exists(this->dir / "0.seg"); },
+        "segment 0.seg"
+    ));
     server->restore();
     server->allow(1000);
     ASSERT_TRUE(forwarder.retry());
@@ -3290,19 +3311,23 @@ TEST_F(ForwarderSpoolTest, KeepsTheOrderOfAnOutageReplayThatFails) {
     ASSERT_NIL(forwarder.set_authority({.keys = {1}, .authorities = {200}}));
     ASSERT_NIL(forwarder.write(frame(2)));
     // Each retry first syncs the one-byte segments of the outage.
-    await_true([&] { return closes->load() >= 1; });
+    ASSERT_TRUE(this->awaited([&] { return closes->load() >= 1; }, "1 writer closes"));
     ASSERT_TRUE(forwarder.retry());
-    await_true([&] { return closes->load() >= 2; });
+    ASSERT_TRUE(this->awaited([&] { return closes->load() >= 2; }, "2 writer closes"));
     server->restore();
     server->allow(1);
     ASSERT_TRUE(forwarder.retry());
-    await_true([&] { return server->started.load() >= 2; });
+    ASSERT_TRUE(
+        this->awaited([&] { return server->started.load() >= 2; }, "2 writer opens")
+    );
     server->lose();
-    await_true([&] { return closes->load() >= 3; });
+    ASSERT_TRUE(this->awaited([&] { return closes->load() >= 3; }, "3 writer closes"));
     server->restore();
     server->allow(1000);
     ASSERT_TRUE(forwarder.retry());
-    await_true([&] { return server->written.load() >= 3; });
+    ASSERT_TRUE(
+        this->awaited([&] { return server->written.load() >= 3; }, "3 written frames")
+    );
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->persisted_values(), (std::vector<float>{0, 1, 2}));
     ASSERT_EQ(server->authorities().back(), (std::vector<x::control::Authority>{200}));
@@ -4748,7 +4773,10 @@ TEST_F(ForwarderSpoolTest, StopsAReplayAtAnUnreadSegment) {
     spill(forwarder, *server, frames);
     // A full segment closes, so the replay opens it later.
     const auto first = this->dir / "0.seg";
-    await_true([&] { return std::filesystem::exists(this->dir / "1.seg"); });
+    ASSERT_TRUE(this->awaited(
+        [&] { return std::filesystem::exists(this->dir / "1.seg"); },
+        "segment 1.seg"
+    ));
     std::filesystem::permissions(first, std::filesystem::perms::none);
     server->allow(1000);
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -4793,7 +4821,10 @@ TEST_F(ForwarderSpoolTest, GivesAnUnreadSegmentToTheDrainer) {
         ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
     // The second spill segment holds frame 5.
     const auto first = this->dir / "1.seg";
-    await_true([&] { return std::filesystem::exists(this->dir / "2.seg"); });
+    ASSERT_TRUE(this->awaited(
+        [&] { return std::filesystem::exists(this->dir / "2.seg"); },
+        "segment 2.seg"
+    ));
     hide_segment(first);
     server->allow(1000);
     // The replay starts once the spill thread syncs each of its one-frame segments.
@@ -4845,7 +4876,10 @@ TEST_F(ForwarderSpoolTest, SendsTheRestOfASpillAfterAGivenSegment) {
         ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
     // The second spill segment holds frame 5.
     const auto first = this->dir / "1.seg";
-    await_true([&] { return std::filesystem::exists(this->dir / "2.seg"); });
+    ASSERT_TRUE(this->awaited(
+        [&] { return std::filesystem::exists(this->dir / "2.seg"); },
+        "segment 2.seg"
+    ));
     hide_segment(first);
     server->allow(1000);
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
@@ -4896,7 +4930,10 @@ TEST_F(ForwarderSpoolTest, SetsAsideABadSpillSegment) {
         ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
     // The second spill segment holds frame 5.
     const auto first = this->dir / "1.seg";
-    await_true([&] { return std::filesystem::exists(this->dir / "2.seg"); });
+    ASSERT_TRUE(this->awaited(
+        [&] { return std::filesystem::exists(this->dir / "2.seg"); },
+        "segment 2.seg"
+    ));
     {
         std::fstream file(first, std::ios::in | std::ios::out | std::ios::binary);
         file.write("bad!", 4);
@@ -4951,7 +4988,10 @@ TEST_F(ForwarderSpoolTest, OpensWithNoStartWhenItGivesTheOutageToTheDrainer) {
     x::defer::defer release([&server] { server->allow(1000); });
     x::defer::defer restore([&first] { restore_segment(first); });
     ASSERT_NIL(forwarder.write(stamped(0)));
-    await_true([&] { return std::filesystem::exists(first); });
+    ASSERT_TRUE(this->awaited(
+        [&] { return std::filesystem::exists(first); },
+        "the first segment file"
+    ));
     armed->store(true);
     server->restore();
     server->allow(1000);
@@ -5094,7 +5134,10 @@ TEST_F(ForwarderSpoolTest, ReplaysTheRestOfASpillThroughTheNextWriter) {
     constexpr int frames = 12;
     spill(forwarder, *server, frames);
     const auto first = this->dir / "0.seg";
-    await_true([&] { return std::filesystem::exists(this->dir / "1.seg"); });
+    ASSERT_TRUE(this->awaited(
+        [&] { return std::filesystem::exists(this->dir / "1.seg"); },
+        "segment 1.seg"
+    ));
     std::filesystem::permissions(first, std::filesystem::perms::none);
     server->allow(1000);
     // The replay starts once the spill thread syncs each of its one-frame segments.
@@ -6437,7 +6480,10 @@ TEST_F(ForwarderSpoolTest, SendsAHandOffOfAnOutageInTimeOrder) {
             high.write(at(static_cast<float>(i), base + x::telem::MILLISECOND * i))
         );
     ASSERT_NIL(high.set_authority({.keys = {}, .authorities = {0}}));
-    await_true([&] { return marked(*this->spool, 1); });
+    ASSERT_TRUE(this->awaited(
+        [&] { return marked(*this->spool, 1); },
+        "the spool to mark channel 1"
+    ));
     const auto later = x::telem::Timestamp::now();
     for (int i = 6; i <= 10; i++)
         ASSERT_NIL(
@@ -6488,7 +6534,10 @@ TEST_F(ForwarderSpoolTest, SendsLiveFramesWhileItsOutageWaitsForAnother) {
         ASSERT_NIL(
             high.write(at(static_cast<float>(i), base + x::telem::MILLISECOND * i))
         );
-    await_true([&] { return marked(*this->spool, 1); });
+    ASSERT_TRUE(this->awaited(
+        [&] { return marked(*this->spool, 1); },
+        "the spool to mark channel 1"
+    ));
     const auto later = base + x::telem::SECOND;
     for (int i = 6; i <= 8; i++)
         ASSERT_NIL(
@@ -6723,7 +6772,10 @@ TEST_F(ForwarderSpoolTest, SkipsTheFrameOfAReplayThatTheCoreRefuses) {
         ASSERT_NIL(
             forwarder.write(at(static_cast<float>(i), base + x::telem::MILLISECOND * i))
         );
-    await_true([&] { return marked(*this->spool, 1); });
+    ASSERT_TRUE(this->awaited(
+        [&] { return marked(*this->spool, 1); },
+        "the spool to mark channel 1"
+    ));
     core->hold(base + x::telem::MILLISECOND * 2);
     core->down = false;
     ASSERT_TRUE(forwarder.retry());
@@ -6769,7 +6821,10 @@ TEST_F(ForwarderSpoolTest, SkipsTheRefusedFramesOfAStoredRangeWithOneReopen) {
         ASSERT_NIL(
             forwarder.write(at(static_cast<float>(i), base + x::telem::MILLISECOND * i))
         );
-    await_true([&] { return marked(*this->spool, 1); });
+    ASSERT_TRUE(this->awaited(
+        [&] { return marked(*this->spool, 1); },
+        "the spool to mark channel 1"
+    ));
     core->hold(held);
     core->down = false;
     ASSERT_TRUE(forwarder.retry());
@@ -6811,7 +6866,10 @@ TEST_F(ForwarderSpoolTest, SkipsARefusedGroupOfAStoredRangeWithFewReopens) {
         ASSERT_NIL(forwarder.write(
             at(static_cast<float>(i), base + x::telem::MILLISECOND * i, 2)
         ));
-    await_true([&] { return marked(*this->spool, 1); });
+    ASSERT_TRUE(this->awaited(
+        [&] { return marked(*this->spool, 1); },
+        "the spool to mark channel 1"
+    ));
     core->hold(held);
     core->down = false;
     ASSERT_TRUE(forwarder.retry());
@@ -6855,7 +6913,10 @@ TEST_F(ForwarderSpoolTest, SendsARefusedGroupPastItsStoredRange) {
         fr.emplace(2, std::move(other));
         ASSERT_NIL(forwarder.write(std::move(fr)));
     }
-    await_true([&] { return marked(*this->spool, 1); });
+    ASSERT_TRUE(this->awaited(
+        [&] { return marked(*this->spool, 1); },
+        "the spool to mark channel 1"
+    ));
     core->hold(held);
     core->down = false;
     ASSERT_TRUE(forwarder.retry());
@@ -6888,7 +6949,10 @@ TEST_F(ForwarderSpoolTest, SkipsRefusedFramesOneByOneWhenTheStoredReadFails) {
         ASSERT_NIL(
             forwarder.write(at(static_cast<float>(i), base + x::telem::MILLISECOND * i))
         );
-    await_true([&] { return marked(*this->spool, 1); });
+    ASSERT_TRUE(this->awaited(
+        [&] { return marked(*this->spool, 1); },
+        "the spool to mark channel 1"
+    ));
     core->hold(base + x::telem::MILLISECOND * 3);
     core->down = false;
     ASSERT_TRUE(forwarder.retry());
@@ -6915,7 +6979,10 @@ TEST_F(ForwarderSpoolTest, KeepsTheValidIndexGroupsOfARefusedFrame) {
         ASSERT_NIL(forwarder.write(
             at(static_cast<float>(i), base + x::telem::MILLISECOND * i, 2)
         ));
-    await_true([&] { return marked(*this->spool, 1); });
+    ASSERT_TRUE(this->awaited(
+        [&] { return marked(*this->spool, 1); },
+        "the spool to mark channel 1"
+    ));
     core->hold(base + x::telem::MILLISECOND * 2);
     core->down = false;
     ASSERT_TRUE(forwarder.retry());
@@ -7024,7 +7091,10 @@ TEST_F(ForwarderSpoolTest, SendsInterleavedOutagesInTimeOrder) {
         else
             ASSERT_NIL(forwarder.write(at(static_cast<float>(i), time)));
     }
-    await_true([&] { return marked(*this->spool, 2) && marked(*this->spool, 3); });
+    ASSERT_TRUE(this->awaited(
+        [&] { return marked(*this->spool, 2) && marked(*this->spool, 3); },
+        "the spool to mark channels 2 and 3"
+    ));
     core->down = false;
     a.retry();
     b.retry();
@@ -7048,7 +7118,10 @@ TEST_F(ForwarderSpoolTest, OpensWithAQueuedFrameBeforeTheMarksOfAnother) {
     );
     const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
     ASSERT_NIL(b.write(at(2, base + x::telem::MILLISECOND * 2)));
-    await_true([&] { return marked(*this->spool, 1); });
+    ASSERT_TRUE(this->awaited(
+        [&] { return marked(*this->spool, 1); },
+        "the spool to mark channel 1"
+    ));
     // The claim of A waits for its frame, so the frame is in its queue at the open.
     auto written = std::make_shared<std::atomic<bool>>(false);
     Forwarder a(
@@ -7064,7 +7137,10 @@ TEST_F(ForwarderSpoolTest, OpensWithAQueuedFrameBeforeTheMarksOfAnother) {
     ASSERT_NIL(a.write(at(1, base + x::telem::MILLISECOND, 2)));
     written->store(true);
     written->notify_all();
-    await_true([&] { return marked(*this->spool, 2); });
+    ASSERT_TRUE(this->awaited(
+        [&] { return marked(*this->spool, 2); },
+        "the spool to mark channel 2"
+    ));
     core->down = false;
     a.retry();
     b.retry();
@@ -7087,7 +7163,10 @@ TEST_F(ForwarderSpoolTest, EndsTheFirstOpenWhileItWaitsForTheMarksOfAnother) {
     );
     const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
     ASSERT_NIL(a.write(at(1, base)));
-    await_true([&] { return marked(*this->spool, 1); });
+    ASSERT_TRUE(this->awaited(
+        [&] { return marked(*this->spool, 1); },
+        "the spool to mark channel 1"
+    ));
     // A stays in its backoff, so its mark blocks B on channel 1.
     core->down = false;
     Forwarder b(
@@ -7138,7 +7217,10 @@ TEST_F(ForwarderSpoolTest, OpensBeforeLaterMarksOnAnUnwrittenChannel) {
     // B writes only channel 1. The spool gives the owners in order, so A is the
     // first, and only B's mark blocks A on channel 1 before A's second frame.
     ASSERT_NIL(b.write(at(2, base + x::telem::MILLISECOND * 2)));
-    await_true([&] { return marked(*this->spool, 2); });
+    ASSERT_TRUE(this->awaited(
+        [&] { return marked(*this->spool, 2); },
+        "the spool to mark channel 2"
+    ));
     constexpr spool::Order::Owner first_owner = 1;
     ASSERT_EVENTUALLY_TRUE(
         this->spool->order().blocked(first_owner, {1}, base + x::telem::MILLISECOND * 3)
@@ -7455,7 +7537,10 @@ TEST_F(ForwarderSpoolTest, SendsALiveFrameWithoutWaitingForMarksOfAChannelItLack
          .segment_header = header_of({1})}
     );
     ASSERT_NIL(a.write(at(1, base)));
-    await_true([&] { return marked(*this->spool, 1); });
+    ASSERT_TRUE(this->awaited(
+        [&] { return marked(*this->spool, 1); },
+        "the spool to mark channel 1"
+    ));
     const auto now = x::telem::Timestamp::now();
     // The task holds channel 2 but not channel 1.
     x::telem::Frame kept;
@@ -7508,7 +7593,10 @@ TEST_F(ForwarderSpoolTest, DeliversTheFramesOfATakerAfterAnOutage) {
     for (int i = 2; i <= 4; i++)
         ASSERT_NIL(high.write(at(1, base + x::telem::MILLISECOND * i)));
     ASSERT_NIL(low.write(at(0, base + x::telem::MILLISECOND * 5)));
-    await_true([&] { return marked(*this->spool, 1); });
+    ASSERT_TRUE(this->awaited(
+        [&] { return marked(*this->spool, 1); },
+        "the spool to mark channel 1"
+    ));
     core->up();
     low.retry();
     high.retry();
@@ -7554,7 +7642,10 @@ TEST_F(ForwarderSpoolTest, DeliversTheFramesOfATakerAfterASecondOutage) {
     ASSERT_NIL(low.write(at(0, base)));
     // Once low spools a frame, it knows that the Core is gone, so its next write keeps
     // the frame for the outage before high takes the channel.
-    await_true([&] { return marked(*this->spool, 1); });
+    ASSERT_TRUE(this->awaited(
+        [&] { return marked(*this->spool, 1); },
+        "the spool to mark channel 1"
+    ));
     ASSERT_NIL(low.write(at(0, base + x::telem::MILLISECOND)));
     ASSERT_NIL(high.set_authority({.keys = {}, .authorities = {200}}));
     *high_holds = true;
@@ -7786,17 +7877,25 @@ TEST_F(ForwarderSpoolTest, KeepsAFrameWrittenBeforeAHandOffDuringAnOutage) {
     ASSERT_EVENTUALLY_EQ(core->taken().size(), 1);
     core->lose();
     ASSERT_NIL(forwarder.write(at(1, base + x::telem::MILLISECOND)));
-    await_true([&] { return marked(*this->spool, 1); });
+    ASSERT_TRUE(this->awaited(
+        [&] { return marked(*this->spool, 1); },
+        "the spool to mark channel 1"
+    ));
     // The spool takes frame 0 at the live error, before frame 1 leaves the queue. The
     // test hands off only once the spool holds frame 1, as a real hand-off queues
     // behind it.
-    await_true([&] { return this->budget->used() == 0; });
+    ASSERT_TRUE(
+        this->awaited([&] { return this->budget->used() == 0; }, "the queue to empty")
+    );
     *handing_off = true;
     ASSERT_NIL(forwarder.write(at(2, base + x::telem::MILLISECOND * 2)));
     ASSERT_TRUE(taken->load());
     core->up();
     forwarder.retry();
-    await_true([&] { return core->taken().size() >= 3; });
+    ASSERT_TRUE(this->awaited(
+        [&] { return core->taken().size() >= 3; },
+        "the Core to take 3 frames"
+    ));
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(core->taken(), (std::vector<float>{0, 1, 2}));
 }
