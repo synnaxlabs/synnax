@@ -202,6 +202,7 @@ var _ = Describe("Database identity", func() {
 				disk := root()
 				var stored []uint64
 				store := func(id uint64) error {
+					GinkgoHelper()
 					Expect(disk.Exists(head)).To(BeFalse())
 					stored = append(stored, id)
 					return nil

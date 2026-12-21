@@ -480,6 +480,7 @@ var _ = Describe("Place", func() {
 				fixedOffsetAndTimeStamp(0, 11*telem.SecondTS),
 			))
 			size := func() int64 {
+				GinkgoHelper()
 				return MustSucceed(hooked.Stat("1.domain")).Size()
 			}
 			Expect(db.GarbageCollect(ctx)).To(Succeed())

@@ -812,6 +812,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		open(ctx)
 		Expect(stored(ctx)).To(Equal(want))
 		segments := func() int {
+			GinkgoHelper()
 			infos := MustSucceed(mem.List(strconv.Itoa(int(data))))
 			return len(lo.Filter(infos, func(info xfs.FileInfo, _ int) bool {
 				return strings.HasSuffix(info.Name(), ".seg")
