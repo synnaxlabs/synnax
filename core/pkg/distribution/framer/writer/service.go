@@ -417,7 +417,7 @@ func (s *Service) Open(ctx context.Context, cfgs ...Config) (*Writer, error) {
 	if err != nil {
 		return nil, err
 	}
-	seg, err := s.NewStream(ctx, cfg)
+	seg, picked, err := s.NewTimedStream(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -437,24 +437,41 @@ func (s *Service) Open(ctx context.Context, cfgs ...Config) (*Writer, error) {
 	)
 	return &Writer{
 		cfg:       cfg,
+		picked:    picked,
 		requests:  req,
 		responses: res,
 		shutdown:  signal.NewHardShutdown(sCtx, cancel),
 	}, nil
 }
 
+// PickedClocks maps each stored data channel of a writer that has no index channel to
+// the clock that storage picked for its group at the open. A frame holds the time of
+// such a group under that clock.
+type PickedClocks map[channel.Key]channel.Key
+
 // NewStream opens a new StreamWriter using the given configuration. The provided
 // context is only used for opening the stream and is not used for concurrent flow
 // control. The context for managing flow control must be provided to StreamWriter.Flow.
+// It is NewTimedStream for a caller that writes no channel with no index channel.
 func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, error) {
+	w, _, err := s.NewTimedStream(ctx, cfgs...)
+	return w, err
+}
+
+// NewTimedStream opens a new StreamWriter as NewStream does, and also returns the clock
+// that storage picked for each stored data channel of the writer with no index channel.
+func (s *Service) NewTimedStream(
+	ctx context.Context,
+	cfgs ...Config,
+) (StreamWriter, PickedClocks, error) {
 	cfg, err := config.New(DefaultConfig(), cfgs...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	stored, virtual, records, err := s.resolve(ctx, cfg.Keys)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var virtualKeys set.Set[channel.Key]
 	if len(virtual) > 0 {
@@ -464,7 +481,7 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 		}
 	}
 	if err = s.checkTime(ctx, cfg, stored, virtualKeys); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var (
 		storedCfg, leased, freeKeys = cfg.split(virtualKeys)
@@ -479,6 +496,7 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 		freeIndexes       map[channel.Key]channel.Key
 		alignments        map[channel.Key]telem.Alignment
 		releaseLeased     func()
+		picked            PickedClocks
 	)
 
 	// Reserve the write alignments before any pipeline resources are opened, so a
@@ -491,14 +509,14 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 			slices.Concat(freeKeys, leased.Keys),
 			freeIndexes,
 		); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	// The hold comes before the Cesium open, and the gates after it, so that no other
 	// session's transfer or write waits on either.
 	if len(leased.Keys) > 0 {
 		if releaseLeased, err = s.holdLeased(ctx, leased); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 
@@ -511,17 +529,24 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 
 	if hasStorage {
 		routeSequencerTo = storageWriterAddr
-		w, err := s.newStorage(ctx, storedCfg, cfg.controlled(), stored, leasedChannels{
-			keys:     leased.Keys,
-			channels: virtual,
-			aligner:  newAligner(leased.Keys, nil, alignments),
-			release:  releaseLeased,
-		})
+		var w StreamWriter
+		w, picked, err = s.newStorage(
+			ctx,
+			storedCfg,
+			cfg.controlled(),
+			stored,
+			leasedChannels{
+				keys:     leased.Keys,
+				channels: virtual,
+				aligner:  newAligner(leased.Keys, nil, alignments),
+				release:  releaseLeased,
+			},
+		)
 		if err != nil {
 			if releaseLeased != nil {
 				releaseLeased()
 			}
-			return nil, timeOfError(storedCfg.TimeOf, err)
+			return nil, nil, timeOfError(storedCfg.TimeOf, err)
 		}
 		pipe.SetSegment(storageWriterAddr, w)
 		receiverAddresses = append(receiverAddresses, storageWriterAddr)
@@ -538,7 +563,7 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 			var transfers []transfer
 			if g, transfers, err = s.controls.openGates(leased, virtual); err != nil {
 				releaseLeased()
-				return nil, err
+				return nil, nil, err
 			}
 			s.controls.notify(transfers)
 		}
@@ -561,7 +586,7 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 		routeSequencerTo = switchAddr
 		sw = switchFree
 	}
-	return newSegment(pipe, receiverAddresses, routeSequencerTo, sw), nil
+	return newSegment(pipe, receiverAddresses, routeSequencerTo, sw), picked, nil
 }
 
 // holdLeased holds the channels of leased against a delete. The hold waits out a delete

@@ -389,7 +389,9 @@ type timeSet struct {
 }
 
 // newTimeSets returns the connected sets of groups over shared indexes, in the order of
-// their first groups. indexOf returns the index of a channel of groups.
+// their first groups. indexOf returns the index of a channel of groups. An index of 0
+// joins no groups and is in no set's indexes, since storage picks a clock for each
+// group of channels with no index.
 func newTimeSets(
 	groups []channel.Keys,
 	indexOf func(channel.Key) channel.Key,
@@ -409,6 +411,9 @@ func newTimeSets(
 	for i, group := range groups {
 		for _, key := range group {
 			index := indexOf(key)
+			if index == 0 {
+				continue
+			}
 			j, ok := owner[index]
 			if !ok {
 				owner[index] = i
@@ -436,7 +441,7 @@ func newTimeSets(
 		ts.groups = append(ts.groups, group)
 		ts.positions = append(ts.positions, i)
 		for _, key := range group {
-			if index := indexOf(key); !seen.Contains(index) {
+			if index := indexOf(key); index != 0 && !seen.Contains(index) {
 				seen.Add(index)
 				ts.indexes = append(ts.indexes, index)
 			}
@@ -448,10 +453,14 @@ func newTimeSets(
 // GroupClocks returns the clock of each group of c.TimeGroups, in the order of the
 // groups: the clock of its set, which is the index of the first channel of the first
 // group of the set. Groups of one set share its clock. indexOf returns the index of a
-// channel of the groups.
+// channel of the groups, or the clock that storage picked for a channel with no index.
+// A group whose channels indexOf maps to 0 has clock 0.
 func (c Config) GroupClocks(indexOf func(channel.Key) channel.Key) channel.Keys {
 	clocks := make(channel.Keys, len(c.TimeGroups))
 	for _, ts := range newTimeSets(c.TimeGroups, indexOf) {
+		if len(ts.indexes) == 0 {
+			continue
+		}
 		for _, at := range ts.positions {
 			clocks[at] = ts.indexes[0]
 		}

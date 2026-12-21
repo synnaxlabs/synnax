@@ -422,6 +422,41 @@ var _ = Describe("Writer", func() {
 					To(Equal(telem.NewSeriesSecondsTSV(10, 11).Data))
 			},
 		)
+		It("Should store a channel with no index on the clock that storage picked",
+			func(ctx SpecContext) {
+				n, channels, writers := openServices(ctx, true)
+				free := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Int64T,
+				}
+				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channels.NewWriter(tx).Create(ctx, &free)
+				})).To(Succeed())
+				w := MustSucceed(writers.Open(ctx, writer.Config{
+					ControlSubject:   testSubject,
+					Keys:             channel.Keys{free.Key()},
+					Start:            10 * telem.SecondTS,
+					EnableAutoCommit: new(false),
+					Sync:             new(true),
+				}))
+				Expect(w.Write(frame.NewMulti(
+					[]channel.Key{channel.Key(freeClock), free.Key()},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(10, 11),
+						telem.NewSeriesV[int64](1, 2),
+					},
+				))).To(BeTrue())
+				MustCommit(w)
+				Expect(w.Close()).To(Succeed())
+				stored := MustSucceed(n.Storage.TS.Read(
+					ctx,
+					telem.TimeRangeMax,
+					cesium.ChannelKey(free.Key()),
+				)).Get(cesium.ChannelKey(free.Key()))
+				Expect(stored.Data()).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+				Expect(stored.Series[0].Clock).To(Equal(freeClock))
+			},
+		)
 		It("Should refuse a series of the clock of the wrong data type on the "+
 			"pointer log", func(ctx SpecContext) {
 			_, idx, data, w := open(ctx, true, true)

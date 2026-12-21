@@ -10,6 +10,7 @@
 package framer_test
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"time"
@@ -1178,6 +1179,9 @@ var _ = Describe("Framer", func() {
 		)
 
 		Describe("The index of a written channel on the pointer log", func() {
+			// pickedClock is the first clock key that storage picks, which names no
+			// channel.
+			const pickedClock = uint32(1<<20 | 1<<19)
 			for fsName, openFS := range FileSystems {
 				Context("FS:"+fsName, func() {
 					var (
@@ -1196,6 +1200,16 @@ var _ = Describe("Framer", func() {
 							storage.LayerConfig{
 								PointerLogEnabled: new(true),
 								TSFS:              openFS(),
+								ClockKeys: func(
+									_ context.Context,
+									n int,
+								) ([]cesium.ChannelKey, error) {
+									keys := make([]cesium.ChannelKey, n)
+									for i := range keys {
+										keys[i] = pickedClock + uint32(i)
+									}
+									return keys, nil
+								},
 							},
 						))
 						node := testutil.NewNode(
@@ -1309,6 +1323,25 @@ var _ = Describe("Framer", func() {
 							func(ctx SpecContext) {
 								client, done := open(ctx, 100, indexed, idx)
 								Expect(ack.Clocks).To(Equal(channel.Keys{idx.Key()}))
+								closeWriter(client, done)
+							},
+						)
+						It(
+							"Should hold the clock that storage picked for a channel "+
+								"with no index",
+							func(ctx SpecContext) {
+								free := channel.Channel{
+									Name:     UniqueChannelName(),
+									DataType: telem.Float64T,
+								}
+								Expect(nodeDB.WithTx(ctx, func(tx gorp.Tx) error {
+									return l.Channel.NewWriter(tx).Create(ctx, &free)
+								})).To(Succeed())
+								keys = channel.Keys{indexed.Key(), free.Key()}
+								client, done := open(ctx, 100, indexed, idx, free)
+								Expect(ack.Clocks).To(Equal(
+									channel.Keys{idx.Key(), channel.Key(pickedClock)},
+								))
 								closeWriter(client, done)
 							},
 						)

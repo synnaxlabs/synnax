@@ -10,6 +10,7 @@
 package writer
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/samber/lo"
@@ -119,11 +120,14 @@ type stampGroup struct {
 }
 
 // newIndexStamper returns a stamper for the channels in cfg.Keys, or nil when cfg
-// neither stamps nor declares time. indexes maps each data channel to its index.
-// The first stamp of each group is after cfg.Start.
+// neither stamps nor declares time and writes no channel with no index. indexes maps
+// each data channel to its index, and picked each data channel with no index to the
+// clock that storage picked for it, which the stamper treats as a written index. The
+// first stamp of each group is after cfg.Start.
 func newIndexStamper(
 	cfg Config,
 	indexes map[channel.Key]channel.Key,
+	picked PickedClocks,
 ) *indexStamper {
 	st := &indexStamper{groupOf: make(map[cesium.ChannelKey]stampKey)}
 	switch {
@@ -133,14 +137,22 @@ func newIndexStamper(
 		st.kind = stampArrival
 	case cfg.TimeOf != 0:
 		st.kind = stampTimeOf
-	case len(cfg.TimeGroups) > 0:
+	case len(cfg.TimeGroups) > 0 || len(picked) > 0:
 		st.kind = stampSupplied
 	default:
 		return nil
 	}
+	clockOf := func(k channel.Key) (channel.Key, bool) {
+		if clock, ok := picked[k]; ok {
+			return clock, true
+		}
+		index, ok := indexes[k]
+		return index, ok
+	}
 	if len(cfg.TimeGroups) > 0 {
 		sets := newTimeSets(cfg.TimeGroups, func(k channel.Key) channel.Key {
-			return indexes[k]
+			clock, _ := clockOf(k)
+			return clock
 		})
 		for _, ts := range sets {
 			g := &stampGroup{
@@ -148,6 +160,11 @@ func newIndexStamper(
 				declared: ts.groups,
 				indexOf:  indexes,
 				last:     cfg.Start,
+			}
+			if len(picked) > 0 {
+				g.indexOf = make(map[channel.Key]channel.Key, len(indexes)+len(picked))
+				maps.Copy(g.indexOf, indexes)
+				maps.Copy(g.indexOf, picked)
 			}
 			for i, index := range g.indexes {
 				st.groupOf[index] = stampKey{g: g, position: i, ordinal: -1}
@@ -185,9 +202,10 @@ func newIndexStamper(
 	}
 	written := set.New(keys...)
 	for _, k := range keys {
-		index, ok := indexes[channel.Key(k)]
+		_, unindexed := picked[channel.Key(k)]
+		index, ok := clockOf(channel.Key(k))
 		idx := cesium.ChannelKey(index)
-		if !ok || !written.Contains(idx) {
+		if !ok || (!unindexed && (st.kind == stampSupplied || !written.Contains(idx))) {
 			continue
 		}
 		ref, ok := st.groupOf[idx]
@@ -303,6 +321,13 @@ func (st *indexStamper) check(fr cesium.Frame, g *stampGroup) (int, error) {
 		if g.present == 0 {
 			return 0, nil
 		}
+		if g.clockAt < 0 && g.declared == nil {
+			return 0, channelInvalid(
+				st.firstData(fr, g),
+				`has no index channel, so storage holds no time for it. A write of `+
+					`its group needs "time"`,
+			)
+		}
 		if g.clockAt < 0 {
 			return 0, channelInvalid(
 				g.firstPresent(fr),
@@ -394,6 +419,18 @@ func presentIn(fr cesium.Frame) set.Set[channel.Key] {
 		}
 	}
 	return present
+}
+
+// firstData returns the first data channel of g that fr holds with samples.
+func (st *indexStamper) firstData(fr cesium.Frame, g *stampGroup) channel.Key {
+	for i, k := range fr.RawKeys() {
+		ref, ok := st.groupOf[k]
+		if ok && ref.g == g && ref.position < 0 && !fr.ShouldExcludeRaw(i) &&
+			fr.RawSeriesAt(i).Len() > 0 {
+			return channel.Key(k)
+		}
+	}
+	return 0
 }
 
 // firstPresent returns the first channel of the time groups of g that fr holds.

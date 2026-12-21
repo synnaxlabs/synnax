@@ -39,6 +39,9 @@ type (
 	// StreamWriter is a channel-based writer for telemetry frames. Re-exported from
 	// [writer.StreamWriter].
 	StreamWriter = writer.StreamWriter
+	// PickedClocks maps each stored channel of a writer with no index channel to the
+	// clock that storage picked for its group. Re-exported from [writer.PickedClocks].
+	PickedClocks = writer.PickedClocks
 )
 
 const (
