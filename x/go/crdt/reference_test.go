@@ -245,6 +245,13 @@ func (t *refText) IndexToID(index int) (crdt.ID, bool) {
 	return vis[index].id, true
 }
 
+// refSubtreeLive reports whether the subtree of e holds a live character.
+func refSubtreeLive(e *refElement) bool {
+	return !e.deleted ||
+		slices.ContainsFunc(e.left, refSubtreeLive) ||
+		slices.ContainsFunc(e.right, refSubtreeLive)
+}
+
 // Insert inserts text at the given live index and returns the operations that
 // describe the edit. The operations are applied to this document before they are
 // returned, and must be broadcast to other replicas for them to converge. index is
@@ -274,12 +281,8 @@ func (t *refText) Insert(index int, text string) []crdt.Insert {
 	for _, r := range runes {
 		var origin crdt.ID
 		var side spatial.XLocation
-		if right != nil && len(left.right) > 0 {
-			next := left.right[0]
-			for len(next.left) > 0 {
-				next = next.left[0]
-			}
-			origin, side = next.id, spatial.XLocationLeft
+		if right != nil && slices.ContainsFunc(left.right, refSubtreeLive) {
+			origin, side = right.id, spatial.XLocationLeft
 		} else {
 			origin, side = left.id, spatial.XLocationRight
 		}

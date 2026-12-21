@@ -37,6 +37,9 @@ interface RefElement {
   right: RefElement[];
 }
 
+const refSubtreeLive = (e: RefElement): boolean =>
+  !e.deleted || e.left.some(refSubtreeLive) || e.right.some(refSubtreeLive);
+
 const sortedInsert = (children: RefElement[], e: RefElement): void => {
   let lo = 0;
   let hi = children.length;
@@ -206,10 +209,8 @@ export class ReferenceText {
     for (const ch of chars) {
       let origin: ID;
       let side: location.X;
-      if (right != null && left.right.length > 0) {
-        let next = left.right[0]!;
-        while (next.left.length > 0) next = next.left[0]!;
-        origin = next.id;
+      if (right != null && left.right.some(refSubtreeLive)) {
+        origin = right.id;
         side = "left";
       } else {
         origin = left.id;

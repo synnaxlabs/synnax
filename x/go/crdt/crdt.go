@@ -403,26 +403,22 @@ func (t *Text) IndexToID(index int) (ID, bool) {
 	return e.charID(off), true
 }
 
-// hasRight reports whether the character at offset off anchors anything on its right: a
-// successor within the run, or, for the last character, a right child.
-func hasRight(e *element, off int) bool {
-	if off < len(e.chars)-1 {
-		return true
+// liveAfter reports whether a live character follows offset off in the subtree of e:
+// later in the run, or in a right child's subtree.
+func liveAfter(e *element, off int) bool {
+	for i := off + 1; i < len(e.chars); i++ {
+		if e.deleted == nil || !e.deleted[i] {
+			return true
+		}
 	}
-	return len(e.right) > 0
+	return slices.ContainsFunc(e.right, subtreeLive)
 }
 
-// successor returns the id of the character after offset off in document order, live or
-// deleted. It requires hasRight(e, off).
-func successor(e *element, off int) ID {
-	if off < len(e.chars)-1 {
-		return e.charID(off + 1)
-	}
-	c := e.right[0]
-	for len(c.left) > 0 {
-		c = c.left[0]
-	}
-	return c.id
+// subtreeLive reports whether the subtree of e holds a live character.
+func subtreeLive(e *element) bool {
+	return e.dead < len(e.chars) ||
+		slices.ContainsFunc(e.left, subtreeLive) ||
+		slices.ContainsFunc(e.right, subtreeLive)
 }
 
 // Insert inserts text at the given live index and returns the operations that describe
@@ -442,14 +438,21 @@ func (t *Text) Insert(index int, text string) []Insert {
 			left, leftOff = e, off
 		}
 	}
-	haveRight := index >= 0 && index < t.live
+	var rightID ID
+	haveRight := false
+	if e, off, ok := t.charAt(index); ok {
+		rightID, haveRight = e.charID(off), true
+	}
 	ops := make([]Insert, 0, len(runes))
 	for _, r := range runes {
 		var origin ID
 		var side spatial.XLocation
 		switch {
-		case haveRight && hasRight(left, leftOff):
-			origin, side = successor(left, leftOff), spatial.XLocationLeft
+		// The origin is always live, so the tombstone sweeper never drops it. When R
+		// is not in L's right subtree, R is an ancestor of L, and L's right subtree
+		// holds only tombstones.
+		case haveRight && liveAfter(left, leftOff):
+			origin, side = rightID, spatial.XLocationLeft
 		case left == t.root:
 			origin, side = ID{}, spatial.XLocationRight
 		default:
