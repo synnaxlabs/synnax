@@ -203,8 +203,9 @@ schematic. Click it again to show them.
 
 A valve with a state channel shows its state, such as **Open** or **Closed**, in a box
 beside it. A pump or a compressor with a **Rate** channel shows the rate. To move the
-box to another side, turn on editing, select the symbol, and drag the box. To hide it,
-turn off **Show readout** on the **Telemetry** tab.
+box to another side, turn on editing, select the symbol, and drag the box. **Show
+readout** on the **Telemetry** tab shows or hides the box. A switch, a light, or an
+on/off pump hides its box until you show it there.
 
 To command the valve, turn off editing and click the valve. To take and release control,
 and to see what each symbol writes, see [manual control](/reference/control/manual).
@@ -513,16 +514,18 @@ A valve, pump, switch, light, or custom symbol reads each of its states from a
 has an **Enumeration** that names and colors its values, and a **Default**, the value
 that the symbol shows before data arrives. A state that no command writes, such as the
 state of a light, also has a **Threshold**. A value from its start up to, but not
-including, its end reads as 1, and any other value as 0. **Reset** gives the fields of a
-state the values of its symbol. The channels that commands write are on the
-[Control tab](#control-tab). See the
+including, its end reads as 1, and any other value as 0. When you pick an enumeration
+with values other than 0 and 1, the state reads each value as its own entry and has no
+**Threshold**. **Reset** gives the fields of a state the values of its symbol. The
+channels that commands write are on the [Control tab](#control-tab). See the
 [node properties](/reference/visualize/custom-symbols#node-properties) of a custom
 symbol.
 
-Valves, and pumps and compressors with a **Rate**, also have a **Readout** section.
-**Show readout** shows the box with the state or the rate. For a rate, **Units**,
-**Precision**, and **Notation** set how the number shows. With no units, a rate with a
-range of 0 to 100 shows `%`.
+A symbol with a state that has an enumeration, and a pump or compressor with a **Rate**
+channel, also has a **Readout** section. **Show readout** shows the box with the state
+or the rate. It is on by default for the state of a valve and for a rate, and off for
+every other symbol. For a rate, **Units**, **Precision**, and **Notation** set how the
+number shows. With no units, a rate with a range of 0 to 100 shows `%`.
 
 <Note.Note variant="info">
   A symbol is stale when no new sample has arrived within the timeout. A stale symbol
