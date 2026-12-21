@@ -196,9 +196,8 @@ func (r *reader) catchUp(ctx context.Context, l *live, forwarded bool) error {
 				k := newKeyed(fr)
 				// A later value of a marked channel would move the reader past its
 				// earlier ones. Once l forwards its frames, the reader can take the
-				// frame
-				// that marks a channel after storage holds it, so every channel of fr
-				// counts.
+				// frame that marks a channel after storage holds it, so every channel
+				// of fr counts.
 				if forwarded {
 					if err := r.sendBehind(ctx, f, carried(f, k)); err != nil {
 						return err
