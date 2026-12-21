@@ -308,6 +308,7 @@ private:
             clock_first = ctx.reserve_stamps(static_cast<size_t>(max_length));
 
         this->state.set_current_node_key(this->ir.key);
+        this->state.set_reserve_stamps(ctx.reserve_stamps);
 
         bool trapped = false;
         bool batched = false;

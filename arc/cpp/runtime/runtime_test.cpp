@@ -30,6 +30,7 @@ namespace arc::runtime {
 std::shared_ptr<stl::time::Module> make_time_module() {
     return std::make_shared<stl::time::Module>(
         std::make_shared<stl::strings::State>(),
+        std::make_shared<stl::channels::State>(),
         [](const std::string &, const std::string &) {}
     );
 }

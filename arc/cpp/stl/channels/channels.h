@@ -84,14 +84,23 @@ read_trap(const State &ch, const types::ChannelKey key, const x::errors::Error &
     return wasmtime::Trap(err.wrap(ch.channel_text(key)).data());
 }
 
+/// @brief what a source node emits as its data.
+enum class Emits : std::uint8_t {
+    /// @brief the samples of the channel, in the data type of the output.
+    Data,
+    /// @brief the stamps of the samples of the channel.
+    Time,
+};
+
 /// @brief Source node that reads from a channel and outputs the data in the data type
-/// of its output. It fires on each series of the channel once, in the order the
-/// program ingested them.
+/// of its output, or the stamps of the data. It fires on each series of the channel
+/// once, in the order the program ingested them.
 class On : public runtime::node::Node {
     runtime::state::Node state;
     types::ChannelKey key;
     types::ChannelKey curr_key;
     ::x::telem::DataType data_type;
+    Emits emits;
     /// @brief channel_idx is the channel ref input's index; NO_CHANNEL when not
     /// alias-bound.
     size_t channel_idx;
@@ -146,28 +155,6 @@ class On : public runtime::node::Node {
                lower.uint64() < this->mark.uint64();
     }
 
-    /// @brief returns the samples of the time series in time that has the clock of ser
-    /// and whose alignments contain those of ser, or nullopt when time has none. A time
-    /// series with the same alignments as ser comes first, so that a result that holds
-    /// fewer samples than its input, such as an average, takes its own time. It moves
-    /// that time series out of time.
-    static std::optional<::x::telem::Series>
-    time_of(const ::x::telem::Series &ser, x::telem::MultiSeries &time) {
-        const auto lower = ser.alignment.uint64();
-        const auto upper = end_of(ser).uint64();
-        for (auto &t: time.series)
-            if (t.clock == ser.clock && t.alignment.uint64() == lower &&
-                t.size() == ser.size())
-                return std::move(t);
-        for (auto &t: time.series) {
-            const auto t_lower = t.alignment.uint64();
-            if (t.clock != ser.clock || t_lower > lower || upper > end_of(t).uint64())
-                continue;
-            return slice(t, lower - t_lower, ser.size());
-        }
-        return std::nullopt;
-    }
-
     /// @brief moves the mark to the end of ser, which writer wrote, when ser is on
     /// another clock or of another writer, in another stretch, or ends after the mark.
     /// Alignments on two clocks, or of two writers, do not compare.
@@ -180,6 +167,18 @@ class On : public runtime::node::Node {
             this->mark_clock = ser.clock;
             this->mark_writer = writer;
         }
+    }
+
+    /// @brief returns the data that the node emits for the samples of ser from index
+    /// from, whose stamps are time.
+    [[nodiscard]] std::pair<::x::telem::Series, x::errors::Error> data_of(
+        const ::x::telem::Series &ser,
+        const ::x::telem::Series &time,
+        const size_t from
+    ) const {
+        if (this->emits == Emits::Time) return {time.deep_copy(), x::errors::NIL};
+        if (from == 0) return ::x::telem::convert(ser, this->data_type);
+        return ::x::telem::convert(tail(ser, from), this->data_type);
     }
 
     /// @brief moves the cursor past ser, whose ingest number is number and which
@@ -197,11 +196,13 @@ public:
     On(runtime::state::Node &&state,
        const types::ChannelKey key,
        ::x::telem::DataType data_type,
-       const size_t channel_idx):
+       const size_t channel_idx,
+       const Emits emits = Emits::Data):
         state(std::move(state)),
         key(key),
         curr_key(key),
         data_type(std::move(data_type)),
+        emits(emits),
         channel_idx(channel_idx) {}
 
     x::errors::Error next(runtime::node::Context &ctx) override {
@@ -224,54 +225,24 @@ public:
                 continue;
             }
 
-            // A data series pairs with the time series of its clock that contains it,
-            // or with the time of its group when it came from the bus with no clock.
-            auto &group_time = read.group_times[i];
-            const bool generate_synthetic = ser.clock == 0 && !group_time.has_value();
-            std::optional<::x::telem::Series> paired;
-            if (ser.clock != 0)
-                paired = time_of(ser, read.time);
-            else if (group_time.has_value() && group_time->size() == ser.size())
-                paired = std::move(group_time);
-            if (!generate_synthetic && !paired.has_value()) {
+            auto time = this->state.time_of(this->curr_key, i, ctx.reserve_stamps);
+            if (!time.has_value()) {
                 LOG_FIRST_N(WARNING, 10)
                     << "[arc.channels] channel " << this->curr_key
                     << ": no time series on clock " << ser.clock << " of writer "
                     << writer << " at data alignment " << lower.uint64();
                 continue;
             }
-
-            ::x::telem::Series time_series = generate_synthetic
-                                               ? ::x::telem::Series(
-                                                     ::x::telem::TIMESTAMP_T,
-                                                     ser.size()
-                                                 )
-                                               : std::move(*paired);
-
-            if (generate_synthetic) {
-                const auto stamps = ctx.reserve_stamps(ser.size());
-                for (size_t j = 0; j < ser.size(); j++)
-                    time_series.write(
-                        ::x::telem::Timestamp(
-                            stamps.nanoseconds() + static_cast<int64_t>(j)
-                        )
-                    );
-                time_series.alignment = ser.alignment;
-            }
-
-            const size_t from = generate_synthetic
+            const size_t from = time->arrival
                                   ? 0
-                                  : first_at_or_after(time_series, this->entry_stamp);
-            if (from == time_series.size()) {
+                                  : first_at_or_after(time->series, this->entry_stamp);
+            if (from == time->series.size()) {
                 this->take(number, ser, writer);
                 continue;
             }
-            auto [out_data, convert_err] = from == 0
-                                             ? ::x::telem::convert(ser, this->data_type)
-                                             : ::x::telem::convert(
-                                                   tail(ser, from),
-                                                   this->data_type
-                                               );
+            auto out_time = from == 0 ? std::move(time->series)
+                                      : tail(time->series, from);
+            auto [out_data, convert_err] = this->data_of(ser, out_time, from);
             if (convert_err) {
                 ctx.report_error(
                     convert_err.wrap(this->state.channel_text(this->curr_key))
@@ -279,8 +250,6 @@ public:
                 this->take(number, ser, writer);
                 continue;
             }
-            auto out_time = from == 0 ? std::move(time_series)
-                                      : tail(time_series, from);
             out_data.alignment = ::x::telem::Alignment(lower.uint64() + from);
             out_time.alignment = out_data.alignment;
             this->state.output(0) = x::mem::make_local_shared<::x::telem::Series>(
@@ -381,6 +350,63 @@ public:
     void reset(runtime::node::Context &) override { this->state.reset(); }
 };
 
+/// @brief the channel that a source or sink node reads or writes.
+struct Target {
+    /// @brief the configured key of the channel, or zero when alias-bound.
+    types::ChannelKey key = 0;
+    /// @brief the index of the channel ref input, or NO_CHANNEL when not alias-bound.
+    size_t idx = NO_CHANNEL;
+};
+
+/// @brief returns the channel that the node of cfg reads or writes: its channel input
+/// value, or the binding edge of an alias-bound node.
+inline std::pair<Target, x::errors::Error>
+resolve_target(const runtime::node::Config &cfg) {
+    Target target;
+    if (const auto [idx, terr] = cfg.state.resolve_input("channel"); !terr)
+        target.idx = idx;
+    std::optional<x::telem::SampleValue> ch_sv;
+    if (const auto [idx, perr] = cfg.node.resolve_input("channel"); !perr) {
+        const auto &ch_param = cfg.node.inputs[idx];
+        ch_sv = types::to_sample_value(ch_param.value, ch_param.type);
+    }
+    // An unbound source or sink requires its channel key as an input value. An
+    // alias-bound source or sink takes its key from the binding edge at runtime.
+    if (!ch_sv.has_value() && !cfg.state.ref_sourced(target.idx))
+        return {
+            {},
+            x::errors::Error(
+                x::errors::VALIDATION,
+                "The " + std::string(cfg.node.type) +
+                    " node is missing its channel parameter."
+            )
+        };
+    if (ch_sv.has_value()) target.key = x::telem::cast<types::ChannelKey>(*ch_sv);
+    return {target, x::errors::NIL};
+}
+
+/// @brief creates a source node of the channel of cfg that emits as emits says.
+inline std::pair<std::unique_ptr<runtime::node::Node>, x::errors::Error>
+create_source(runtime::node::Config &&cfg, const Emits emits) {
+    auto [target, err] = resolve_target(cfg);
+    if (err) return {nullptr, err};
+    const auto data_type = cfg.node.outputs[0].type.telem();
+    if (!data_type.has_value())
+        return {
+            nullptr,
+            x::errors::Error(
+                x::errors::VALIDATION,
+                "The " + std::string(cfg.node.type) +
+                    " node's output type has no data type."
+            )
+        };
+    return {
+        std::make_unique<
+            On>(std::move(cfg.state), target.key, *data_type, target.idx, emits),
+        x::errors::NIL
+    };
+}
+
 class Module : public stl::Module {
     std::shared_ptr<State> channel;
     std::shared_ptr<strings::State> str_state;
@@ -396,57 +422,17 @@ public:
     std::pair<std::unique_ptr<runtime::node::Node>, x::errors::Error>
     create(runtime::node::Config &&cfg) override {
         if (!this->handles(cfg.node.type)) return {nullptr, x::errors::NOT_FOUND};
-        size_t channel_idx = NO_CHANNEL;
-        if (const auto [idx, terr] = cfg.state.resolve_input("channel"); !terr)
-            channel_idx = idx;
-        std::optional<x::telem::SampleValue> ch_sv;
-        if (const auto [idx, perr] = cfg.node.resolve_input("channel"); !perr) {
-            const auto &ch_param = cfg.node.inputs[idx];
-            ch_sv = types::to_sample_value(ch_param.value, ch_param.type);
-        }
-        // An unbound source or sink requires its channel key as an input value.
-        // An alias-bound source or sink takes its key from the binding edge at
-        // runtime.
-        if (!ch_sv.has_value() && !cfg.state.ref_sourced(channel_idx))
-            return {
-                nullptr,
-                x::errors::Error(
-                    x::errors::VALIDATION,
-                    "The " + std::string(cfg.node.type) +
-                        " node is missing its channel parameter."
-                )
-            };
-        const auto channel_key = ch_sv.has_value()
-                                   ? x::telem::cast<types::ChannelKey>(*ch_sv)
-                                   : types::ChannelKey(0);
-        if (cfg.node.type == "on") {
-            const auto data_type = cfg.node.outputs[0].type.telem();
-            if (!data_type.has_value())
-                return {
-                    nullptr,
-                    x::errors::Error(
-                        x::errors::VALIDATION,
-                        "The on node's output type has no data type."
-                    )
-                };
-            return {
-                std::make_unique<On>(
-                    std::move(cfg.state),
-                    channel_key,
-                    *data_type,
-                    channel_idx
-                ),
-                x::errors::NIL
-            };
-        }
+        if (cfg.node.type == "on") return create_source(std::move(cfg), Emits::Data);
+        auto [target, err] = resolve_target(cfg);
+        if (err) return {nullptr, err};
         auto [input_idx, in_err] = cfg.node.resolve_input(ir::default_input_param);
         if (in_err) return {nullptr, in_err};
         return {
             std::make_unique<Write>(
                 std::move(cfg.state),
-                channel_key,
+                target.key,
                 input_idx,
-                channel_idx
+                target.idx
             ),
             x::errors::NIL
         };

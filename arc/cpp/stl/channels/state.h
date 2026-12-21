@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <optional>
 #include <set>
@@ -70,21 +71,27 @@ struct Read {
     /// @brief the buffered series of the channel, in the order the program ingested
     /// them.
     x::telem::MultiSeries data;
-    /// @brief the buffered time series of the clocks that data carries. A clock with
-    /// no buffered time adds none.
-    x::telem::MultiSeries time;
     /// @brief the ingest number of the first series of data. The program numbers the
     /// series of a channel from 0 in the order it ingests them.
     std::uint64_t first = 0;
     /// @brief whether data holds a series.
     bool ok = false;
-    /// @brief the time of each series of data that came from the bus with clock zero
-    /// and a time group, in the order of data: the time that its writer gave the
-    /// group in the same frame. Nullopt for every other series.
-    std::vector<std::optional<x::telem::Series>> group_times;
     /// @brief the writer of each series of data that has a group time, in the order
     /// of data. Zero for every other series.
     std::vector<std::uint64_t> writers;
+};
+
+/// @brief returns the first of n consecutive stamps that the clock of the current cycle
+/// gives out.
+using ReserveStamps = std::function<x::telem::Timestamp(size_t n)>;
+
+/// @brief the time of a buffered series of a channel.
+struct Time {
+    /// @brief one stamp for each sample of the series.
+    x::telem::Series series;
+    /// @brief whether series holds stamps of the arrival of a series with no clock and
+    /// no group time.
+    bool arrival = false;
 };
 
 class State {
@@ -96,6 +103,17 @@ class State {
         Series time;
         /// @brief the writer of data when time is not null, else zero.
         std::uint64_t writer = 0;
+        /// @brief the stamps of the arrival of data when it has no clock and no group
+        /// time, made on the first ask, else null.
+        Series arrival;
+    };
+
+    /// @brief where the stamps of a buffered series are: the index of the stamp of its
+    /// first sample in series, which is null when its time is not buffered.
+    struct Stamps {
+        const x::telem::Series *series = nullptr;
+        size_t offset = 0;
+        bool arrival = false;
     };
 
     /// @brief holds the series of a channel that the program read and has not cleared.
@@ -156,6 +174,15 @@ class State {
     std::vector<size_t> writers;
     /// @brief the first body write error since the last take_write_error.
     x::errors::Error write_err;
+    /// @brief makes the arrival stamps that read_stamp asks for.
+    ReserveStamps reserve;
+
+    /// @brief returns the stamps of b, a buffered series: the time series of its clock
+    /// that holds its alignments, else the time that its writer gave its group, else
+    /// the stamps of its arrival, made with reserve on the first ask. A time series of
+    /// the clock with the alignments of b comes first, so that a result that holds
+    /// fewer samples than its input, such as an average, takes its own time.
+    Stamps find_stamps(Buffered &b, const ReserveStamps &reserve);
 
     /// @brief returns data in the data type of the channel of key.
     [[nodiscard]] std::pair<Series, x::errors::Error>
@@ -324,9 +351,28 @@ public:
     void write_channel_f64(types::ChannelKey key, double value);
     void write_channel_bool(types::ChannelKey key, bool value);
 
-    /// @brief returns the buffered reads of key, with the buffered time of each clock
-    /// that its data carries, and the group time and writer of each series.
+    /// @brief returns the buffered reads of key, and the writer of each series.
     Read read_series(types::ChannelKey key);
+
+    /// @brief returns the time of the series of key at position i of its buffered
+    /// reads: the time series of its clock that holds its alignments, else the time
+    /// that its writer gave its group, else the stamps of its arrival. The stamps of
+    /// the arrival are made with reserve on the first ask, and kept until the series is
+    /// dropped. Nullopt when the time of the series is not buffered, or i is out of
+    /// range.
+    [[nodiscard]] std::optional<Time>
+    time_of(types::ChannelKey key, size_t i, const ReserveStamps &reserve);
+
+    /// @brief returns the stamp of the sample that a read of key gives, as time_of
+    /// times it, or zero when key has no sample or its time is not buffered. Stamps of
+    /// an arrival are made with the function of set_reserve_stamps.
+    [[nodiscard]] x::telem::Timestamp read_stamp(types::ChannelKey key);
+
+    /// @brief sets the function that read_stamp makes stamps of an arrival with. Call
+    /// it before each call into the program in a cycle.
+    void set_reserve_stamps(ReserveStamps reserve) {
+        this->reserve = std::move(reserve);
+    }
 
     /// @brief buffers data and time as write_value does, and returns its error.
     [[nodiscard]] x::errors::Error
