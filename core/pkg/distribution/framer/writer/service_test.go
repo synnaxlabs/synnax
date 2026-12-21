@@ -214,7 +214,19 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 			w := MustSucceed(db.DB.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    idx,
-				Start:    10 * telem.SecondTS,
+				Types: cesiumtestutil.Types(
+					cesiumtestutil.Channel{
+						Key:      idx,
+						IsIndex:  true,
+						DataType: telem.TimestampT,
+					},
+					cesiumtestutil.Channel{
+						Key:      data,
+						Index:    idx,
+						DataType: telem.Int64T,
+					},
+				),
+				Start: 10 * telem.SecondTS,
 			}))
 			tr := (10 * telem.SecondTS).Range(20 * telem.SecondTS)
 			Expect(deleteRange(ctx, tr)).To(refusal(tr, "a writer"))
@@ -228,8 +240,20 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 				w := MustSucceed(db.DB.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: keys,
 					Clock:    idx,
-					Start:    1 * telem.SecondTS,
-					Bounded:  true,
+					Types: cesiumtestutil.Types(
+						cesiumtestutil.Channel{
+							Key:      idx,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						cesiumtestutil.Channel{
+							Key:      data,
+							Index:    idx,
+							DataType: telem.Int64T,
+						},
+					),
+					Start:   1 * telem.SecondTS,
+					Bounded: true,
 				}))
 				MustSucceed2(w.Write(ctx, frame(1, 30), nil))
 				named := func(err error) error { return db.svc.NameHolder(err) }

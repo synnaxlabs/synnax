@@ -44,7 +44,9 @@ import (
 func deleteKeys(db *cesium.DB, keys ...cesium.ChannelKey) {
 	GinkgoHelper()
 	Expect(db.Delete(keys)).To(Succeed())
-	Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", BeElementOf(keys))))
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	Expect(db.WaitRemoved(ctx, keys)).To(Succeed())
 }
 
 // holdFS holds the write of a log frame that holds marker, until unhold.
@@ -454,6 +456,28 @@ var _ = Describe("Delete on the pointer log", func() {
 		Expect(iter.Error()).To(Succeed())
 	})
 
+	It("Should list a deleted key as deleted while a read holds its directory", func(
+		ctx SpecContext,
+	) {
+		write(ctx, 10, 11)
+		holder := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{data},
+		}))
+		Expect(holder.SeekFirst(ctx)).To(BeTrue())
+		// Only a call of the read holds the files of the key.
+		Expect(holder.NextChunks(ctx, cesium.AutoSpan, func(cesium.Frame) error {
+			Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
+			Expect(db.WaitRemoved(ctx, []cesium.ChannelKey{data})).To(Succeed())
+			Expect(db.Keys()).To(
+				ContainElement(cesium.StoredKey{Key: data, Deleted: true}),
+			)
+			return nil
+		})).To(BeTrue())
+		Expect(holder.Close()).To(Succeed())
+		Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", data)))
+	})
+
 	It("Should delete a range from the middle of the data of a key", func(
 		ctx SpecContext,
 	) {
@@ -614,17 +638,7 @@ var _ = Describe("Delete on the pointer log", func() {
 
 		It("Should delete no key when a writer claims the range of a key of the call",
 			func(ctx SpecContext) {
-				// A delete skips a key with no data, so idx2 gets stamps first.
-				before := open(ctx, 1)
-				MustSucceed2(before.Write(ctx, telem.MultiFrame(
-					[]cesium.ChannelKey{idx2, data2},
-					[]telem.Series{
-						telem.NewSeriesSecondsTSV(1, 2),
-						telem.NewSeriesV[int64](1, 2),
-					},
-				), nil))
-				MustSucceed2(before.Commit(ctx, nil))
-				Expect(before.Close(ctx)).To(Succeed())
+				// idx2 has no data: only the claim of w holds it.
 				w := open(ctx, 5)
 				Expect(db.DeleteTimeRange(
 					ctx,

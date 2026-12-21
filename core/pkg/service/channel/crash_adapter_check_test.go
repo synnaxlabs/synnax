@@ -275,8 +275,12 @@ var _ = Describe("Crash adapter check", func() {
 			var first *crash.Violation
 			Expect(errors.As(err, &first)).To(BeTrue(), "no violation: %v", err)
 			Expect(lost).To(BeNumerically(">", 0))
+			// The read of the lost channel fails on its missing segment file.
 			Expect(violations(result)).To(
-				ContainElement(ContainSubstring("commit")),
+				ContainElement(SatisfyAll(
+					ContainSubstring("R4: the engine did not recover"),
+					ContainSubstring("is missing"),
+				)),
 				"%d recoveries lost a written-back commit",
 				lost,
 			)
@@ -311,11 +315,8 @@ var _ = Describe("Crash adapter check", func() {
 		},
 	)
 
-	// The violations stay when the record delete comes first: a crash between the
-	// durable Cesium create and the record commit keeps a Cesium channel with no
-	// record.
-	// A crash between the two deletes keeps the Cesium channel instead of losing the
-	// samples of d<k>.
+	// When the record delete comes first, a crash between the two deletes keeps the
+	// Cesium data of s<k> with no record, instead of losing the samples of d<k>.
 	DescribeTable("Should find the violations of a delete whose record goes first",
 		func(ctx SpecContext, dirsDurable bool, want []string) {
 			result, err := crash.Run(ctx, crash.Config{
@@ -335,11 +336,7 @@ var _ = Describe("Crash adapter check", func() {
 			Expect(errors.As(err, &first)).To(BeTrue(), "no violation: %v", err)
 			Expect(violations(result)).To(ConsistOf(want))
 		},
-		Entry("plain", false, orphans(1, 2, 3, 4, 5, 6, 7, 8, 9)),
-		Entry(
-			"with durable Cesium directories",
-			true,
-			orphans(1, 2, 3, 4, 5, 6, 7, 8, 9),
-		),
+		Entry("plain", false, orphans(3, 5, 7, 9)),
+		Entry("with durable Cesium directories", true, orphans(3, 5, 7, 9)),
 	)
 })

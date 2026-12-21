@@ -301,10 +301,9 @@ func (i *Iterator) Valid() bool {
 // Error returns the error of the last Next or Prev, or else the ErrChannelNotFound of a
 // deleted channel, or else the errors of the parts of channels that the last seek or
 // SetBounds could not read, or else the first error of a channel's iterator. On the
-// pointer log,
-// if shutdown refuses a seek, Next or Prev, the call returns false and Error and Close
-// report ErrDBClosed. NextChunks and PrevChunks return that error directly. After
-// Close, Error returns ErrIteratorClosed.
+// pointer log, if shutdown refuses a seek, Next or Prev, the call returns false and
+// Error and Close report ErrDBClosed. NextChunks and PrevChunks return that error
+// directly. After Close, Error returns ErrIteratorClosed.
 func (i *Iterator) Error() error {
 	if i.closed {
 		return ErrIteratorClosed

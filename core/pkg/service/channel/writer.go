@@ -1023,7 +1023,7 @@ func (w Writer) allocateAndWrite(
 		w.svc.mu.Unlock()
 		return nil
 	})
-	madeIndex := len(recordedClocks(toCreate)) > 0
+	madeIndex := slices.ContainsFunc(toCreate, recordsClock)
 	gorp.AfterEnd(w.tx, func(committed bool) {
 		if committed {
 			if madeIndex {
@@ -1074,11 +1074,10 @@ func (w Writer) validateStored(ctx context.Context, toCreate []Channel) error {
 			continue
 		}
 		if index, ok := byKey[ch.Index()]; ok && !index.IsIndex {
-			return validate.PathedError(errors.Wrapf(
-				validate.ErrValidation,
-				"channel %d is not an index",
-				index.Key(),
-			), "index")
+			return validate.PathedError(channel.Error{
+				Key: index.Key(),
+				Err: errors.Wrap(validate.ErrValidation, "not an index"),
+			}, "index")
 		}
 	}
 	return nil
@@ -1301,7 +1300,7 @@ func (w Writer) delete(
 			if !c.Key().Free() {
 				claimed = append(claimed, c.Key())
 			}
-			droppedIndex = droppedIndex || len(recordedClocks([]Channel{*c})) > 0
+			droppedIndex = droppedIndex || recordsClock(*c)
 			return nil
 		}).
 		Exec(ctx, w.tx); err != nil {

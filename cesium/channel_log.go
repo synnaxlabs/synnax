@@ -39,7 +39,12 @@ const channelHeaderSize = 8
 
 // writeChannelFile writes the channel file of ch in database db with codec to fs, the
 // directory of ch, and syncs the file and the directory.
-func writeChannelFile(fs xfs.FS, codec encoding.Encoder, db uint64, ch Channel) error {
+func writeChannelFile(
+	fs xfs.FS,
+	codec encoding.Encoder,
+	db uint64,
+	ch channel.Channel,
+) error {
 	body, err := codec.Encode(ch)
 	if err != nil {
 		return err
@@ -184,23 +189,23 @@ func readChannel(
 	codec encoding.Codec,
 	id uint64,
 	key ChannelKey,
-) (Channel, bool, error) {
+) (channel.Channel, bool, error) {
 	name := path.Join(keyToDirName(key), channelFile)
 	exists, err := fs.Exists(name)
 	if err != nil || !exists {
-		return Channel{}, false, err
+		return channel.Channel{}, false, err
 	}
 	for range 2 {
 		b, err := readFile(fs, name)
 		if err != nil {
-			return Channel{}, false, err
+			return channel.Channel{}, false, err
 		}
 		if !channelPasses(id, key, b) {
 			continue
 		}
-		var ch Channel
+		var ch channel.Channel
 		if err = codec.Decode(b[channelHeaderSize:], &ch); err != nil {
-			return Channel{}, false, errors.Wrapf(
+			return channel.Channel{}, false, errors.Wrapf(
 				place.ErrCorrupt,
 				"the channel file of key %d passes its check but does not decode: %v",
 				key,
@@ -209,7 +214,7 @@ func readChannel(
 		}
 		return ch, true, nil
 	}
-	return Channel{}, false, nil
+	return channel.Channel{}, false, nil
 }
 
 // channelPasses reports whether b is a whole channel file of key that passes its check.

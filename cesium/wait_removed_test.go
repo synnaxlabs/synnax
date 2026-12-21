@@ -81,7 +81,8 @@ var _ = Describe("WaitRemoved", func() {
 		fs.prefix.Store(nil)
 		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
 		Expect(db.WaitRemoved(ctx, []cesium.ChannelKey{data})).To(Succeed())
-		Expect(fs.Exists(dir)).To(BeFalse())
+		// The removal of a dropped directory can end after WaitRemoved.
+		Eventually(func() (bool, error) { return fs.Exists(dir) }).Should(BeFalse())
 	})
 
 	It("Should report the new attempt of a failed removal that a delete asks for "+
@@ -105,7 +106,7 @@ var _ = Describe("WaitRemoved", func() {
 		fs.prefix.Store(nil)
 		Expect(db.Delete([]cesium.ChannelKey{data, other})).To(Succeed())
 		Expect(db.WaitRemoved(ctx, []cesium.ChannelKey{data, other})).To(Succeed())
-		Expect(fs.Exists(dir)).To(BeFalse())
+		Eventually(func() (bool, error) { return fs.Exists(dir) }).Should(BeFalse())
 	})
 
 	It("Should not end the wait on a failed removal of another key", func(
@@ -125,7 +126,8 @@ var _ = Describe("WaitRemoved", func() {
 		Expect(db.Delete([]cesium.ChannelKey{data, other})).To(Succeed())
 		Eventually(errs).Should(Receive(MatchError(errRemoveRefused)))
 		Expect(db.WaitRemoved(ctx, []cesium.ChannelKey{other})).To(Succeed())
-		Expect(fs.Exists(dirOf(other))).To(BeFalse())
+		Eventually(func() (bool, error) { return fs.Exists(dirOf(other)) }).
+			Should(BeFalse())
 	})
 
 	It("Should return the failed removal of a data channel while the index waits for "+
@@ -160,7 +162,8 @@ var _ = Describe("WaitRemoved", func() {
 			Expect(fs.Exists(dirOf(idx))).To(BeTrue())
 			Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
 			Eventually(waited).Should(Receive(BeNil()))
-			Expect(fs.Exists(dirOf(idx))).To(BeFalse())
+			Eventually(func() (bool, error) { return fs.Exists(dirOf(idx)) }).
+				Should(BeFalse())
 		})
 
 		It("Should return a removal of the index that fails during the wait", func(

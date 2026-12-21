@@ -41,9 +41,9 @@ a field with no channel.
 - **Several messages** -> an endpoint can read more than one message. Each message has a
   match rule under **Responses** that selects the responses it reads.
 - **Multiplexed fields** -> binary fields with no default whose channels share an index
-  channel must have the same multiplexor values. For a payload whose multiplexor does
-  not select a field, the task writes the default of the field, or nothing when it has
-  none.
+  channel must have the same multiplexor values. The Console gives the fields of each
+  set of values their own index channel. For a payload whose multiplexor does not select
+  a field, the task writes the default of the field, or nothing when it has none.
 - **Shared formats** -> an ICD is not part of a task, so more than one task can read it.
   You cannot delete an ICD while a task reads it.
 - **New endpoints** -> the message of a new endpoint goes into the ICD that most

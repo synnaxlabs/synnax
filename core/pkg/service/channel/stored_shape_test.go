@@ -78,7 +78,7 @@ var _ = Describe("The stored shape of a created channel", func() {
 			}
 			Expect(create(ctx, &data)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("is not an index")),
+				MatchError(ContainSubstring("not an index")),
 			))
 		},
 	)
@@ -98,7 +98,7 @@ var _ = Describe("The stored shape of a created channel", func() {
 	)
 
 	It(
-		"Should create an index and its data channel in one call",
+		"Should create a data channel on an existing index",
 		func(ctx SpecContext) {
 			ix := channel.Channel{
 				Name:     UniqueChannelName(),

@@ -193,7 +193,7 @@ type logRecord struct {
 
 // logKey is the open segment of one key of a logWriter.
 type logKey struct {
-	ch   Channel
+	ch   channel.Channel
 	code telem.DataTypeCode
 	h    *segment.Handle
 	w    *segment.Writer
@@ -372,9 +372,9 @@ func (db *DB) readLogChannels(
 			"groups", strconv.Itoa(i), "keys",
 		)
 	}
-	var clock Channel
+	var clock channel.Channel
 	if !picked && !timed {
-		clock = Channel{
+		clock = channel.Channel{
 			Key:      cfg.Clock,
 			DataType: cfg.Types[cfg.Clock],
 			IsIndex:  true,
@@ -399,7 +399,7 @@ func (db *DB) readLogChannels(
 	}
 	keys := make([]state.WriterKey, 0, len(cfg.Channels))
 	for _, key := range cfg.Channels {
-		ch := Channel{Key: key, DataType: cfg.Types[key], Index: cfg.Clock}
+		ch := channel.Channel{Key: key, DataType: cfg.Types[key], Index: cfg.Clock}
 		// The clock of a group with a source is that of the source, which the group
 		// does not write.
 		if key == cfg.Clock && !timed {

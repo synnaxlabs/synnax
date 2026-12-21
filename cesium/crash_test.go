@@ -272,8 +272,9 @@ var _ = Describe("Crash adapter", func() {
 		for i, k := range keys {
 			series[i] = all[k]
 		}
-		Expect(commitFrame(ctx, e.db, start, telem.MultiFrame(keys, series))).
-			To(Succeed())
+		Expect(commitFrame(
+			ctx, e.db, start, telem.MultiFrame(keys, series), crashChannels...,
+		)).To(Succeed())
 	}
 
 	DescribeTable("Should return no payload for a commit whose channels do not agree",
@@ -310,7 +311,8 @@ var _ = Describe("Crash adapter", func() {
 				[]cesium.ChannelKey{crashClock},
 				[]telem.Series{telem.NewSeries([]telem.TimeStamp{after})},
 			)
-			Expect(commitFrame(ctx, e.db, after, extra)).To(Succeed())
+			Expect(commitFrame(ctx, e.db, after, extra, crashChannels...)).
+				To(Succeed())
 			records := testutil.MustSucceed(e.Recovered(ctx))
 			Expect(records).To(HaveLen(1))
 			Expect(records[0].ID).To(Equal(uint64(2)))

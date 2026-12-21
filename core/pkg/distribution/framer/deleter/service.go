@@ -121,7 +121,8 @@ func (s *Service) unrecordedClocks(
 	return unrecorded, nil
 }
 
-// stored returns the keys of keys that are neither free nor virtual.
+// stored returns the keys of keys that are neither free nor virtual. It returns the
+// cesium.ErrChannelNotFound of a key with no record.
 func (s *Service) stored(ctx context.Context, keys channel.Keys) (channel.Keys, error) {
 	notFree := lo.Reject(keys, func(k channel.Key, _ int) bool { return k.Free() })
 	if len(notFree) == 0 {
@@ -136,6 +137,11 @@ func (s *Service) stored(ctx context.Context, keys channel.Keys) (channel.Keys, 
 	records, err := (*rp).Resolve(ctx, notFree)
 	if err != nil {
 		return nil, err
+	}
+	for _, k := range notFree {
+		if _, ok := records[k]; !ok {
+			return nil, channel.Error{Key: k, Err: cesium.ErrChannelNotFound}
+		}
 	}
 	return lo.Reject(
 		notFree,

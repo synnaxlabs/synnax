@@ -39,6 +39,7 @@ func (db *DB) timeOfClock(
 	}
 	db.mu.RLock()
 	gone := db.mu.skippedDirs.Contains(source) || db.deleteRunning(source)
+	recorded := db.mu.recorded.Contains(source)
 	var err error
 	if gone {
 		err = db.noChannelError(source)
@@ -46,6 +47,12 @@ func (db *DB) timeOfClock(
 	db.mu.RUnlock()
 	if err != nil {
 		return 0, refuse(err)
+	}
+	if recorded {
+		return 0, refuse(channel.Wrap(source, errors.Wrap(
+			validate.ErrValidation,
+			"the source of a group is a clock",
+		)))
 	}
 	timesItself, err := db.engine.storesOwnStamps(source)
 	if err != nil {

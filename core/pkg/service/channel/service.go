@@ -358,6 +358,7 @@ func (r distributionResolver) Resolve(
 	var channels []Channel
 	if err := r.svc.NewRetrieve().
 		Where(MatchKeys(keys...)).
+		SkipMissingKeys().
 		Entries(&channels).
 		Exec(ctx, r.svc.db); err != nil {
 		return nil, err

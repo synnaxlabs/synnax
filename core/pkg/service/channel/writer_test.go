@@ -2350,7 +2350,7 @@ var _ = Describe("Writer", func() {
 					Expect(err).To(SatisfyAll(
 						MatchError(query.ErrNotFound),
 						MatchError(ContainSubstring(fmt.Sprintf(
-							"Channels with keys [%d] not found",
+							"channel <%d>: channel not found",
 							virtual.Key(),
 						))),
 					))

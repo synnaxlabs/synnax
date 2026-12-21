@@ -251,11 +251,10 @@ func (c *logClock) release() {
 // log layout, where each range of a key takes its stamps from the clock that its
 // segment names. The home clock of a key is that of its newest segment, and nil for a
 // key with no segment, or one whose newest segment only a part holds, which reads
-// nothing until Iterator.take opens it. The keys of
-// one home clock share its view and its indexes in the clocks of iter, so they read
-// one state in each step and share the lookups of cfg.Cache. logClocks sizes each view
-// and its sources for its keys, and appends the clocks to clocks. The caller holds
-// db.mu.
+// nothing until Iterator.take opens it. The keys of one home clock share its view and
+// its indexes in the clocks of iter, so they read one state in each step and share the
+// lookups of cfg.Cache. logClocks sizes each view and its sources for its keys, and
+// appends the clocks to clocks. The caller holds db.mu.
 func (db *DB) logClocks(
 	clocks []*logClock,
 	keys []ChannelKey,

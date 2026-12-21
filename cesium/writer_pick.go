@@ -26,6 +26,12 @@ var errNoClockKeys = errors.New(
 	"no clock keys for a group that continues no clock",
 )
 
+// errNoRecordedClocks is the error of an open that must pick a clock before the first
+// SetRecordedClocks.
+var errNoRecordedClocks = errors.New(
+	"a group with no index needs a clock, and SetRecordedClocks was not called",
+)
+
 // logGroup is a group of an open on the pointer log layout.
 type logGroup struct {
 	w *logWriter
@@ -103,9 +109,7 @@ func (db *DB) pickClocks(ctx context.Context, groups []logGroup) error {
 	recorded := db.mu.recorded != nil
 	db.mu.RUnlock()
 	if !recorded {
-		return errors.New(
-			"a group with no index needs a clock, and SetRecordedClocks was not called",
-		)
+		return errNoRecordedClocks
 	}
 	clocks := make([]ChannelKey, len(pick))
 	var offers []state.Offer
@@ -267,19 +271,18 @@ func (db *DB) anyRecorded(keys ...ChannelKey) bool {
 	return slices.ContainsFunc(keys, db.mu.recorded.Contains)
 }
 
-// hiddenClock reports whether key is a clock that SetRecordedClocks did not name: a key
-// that an open picked for a group with no index, which holds the stamps of other keys.
-// Before the first call of SetRecordedClocks, no key is a hidden clock. The caller
-// holds db.mu.
-func (db *DB) hiddenClock(key ChannelKey) bool {
+// mayHideClock reports whether key is a hidden clock when isClock also reports it. A
+// hidden clock is a clock that SetRecordedClocks did not name: a key that an open
+// picked for a group with no index, which holds the stamps of other keys. Before the
+// first call of SetRecordedClocks, no key is a hidden clock. The caller holds db.mu,
+// and asks isClock, which can read a part, after db.mu is free.
+func (db *DB) mayHideClock(key ChannelKey) bool {
 	return db.mu.recorded != nil && !db.mu.recorded.Contains(key) &&
-		!db.mu.deleting.Contains(key) && !db.mu.skippedDirs.Contains(key) &&
-		db.engine.isClock(key)
+		!db.mu.deleting.Contains(key) && !db.mu.skippedDirs.Contains(key)
 }
 
 // makeKeyDir makes the directory of key, which has no segment and no part, and syncs
-// the
-// root, so that the directory is durable before the log names a segment in it.
+// the root, so that the directory is durable before the log names a segment in it.
 func (e *engine) makeKeyDir(key ChannelKey) error {
 	if _, err := e.fs.Sub(keyToDirName(key)); err != nil {
 		return err
@@ -335,4 +338,16 @@ func (e *engine) isClock(key ChannelKey) bool {
 		return true
 	}
 	return clock
+}
+
+// clocksAmong returns the keys of keys for which isClock reports true. The caller does
+// not hold db.mu.
+func (e *engine) clocksAmong(keys []ChannelKey) set.Set[ChannelKey] {
+	clocks := set.New[ChannelKey]()
+	for _, key := range keys {
+		if e.isClock(key) {
+			clocks.Add(key)
+		}
+	}
+	return clocks
 }

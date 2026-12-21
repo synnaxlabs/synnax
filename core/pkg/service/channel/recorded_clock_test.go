@@ -150,4 +150,23 @@ var _ = Describe("Recorded clocks", func() {
 			}
 		},
 	)
+
+	It(
+		"Should stop recording an index channel that a delete takes",
+		func(ctx SpecContext) {
+			svc := openService(ctx, node)
+			index, data := create(ctx, svc)
+			_, other := create(ctx, svc)
+			write(ctx, index, other)
+			Expect(clockOf(ctx, other)).To(Equal(cesium.ChannelKey(fresh)))
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				w := svc.NewWriter(tx)
+				if err := w.Delete(ctx, data, false); err != nil {
+					return err
+				}
+				return w.Delete(ctx, index, false)
+			})).To(Succeed())
+			Expect(clockOf(ctx, other)).To(Equal(cesium.ChannelKey(index)))
+		},
+	)
 })

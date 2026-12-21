@@ -268,8 +268,11 @@ var _ = Describe("Check: the directory of a key a read holds at its Delete", fun
 		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		Expect(iter.NextChunks(ctx, cesium.AutoSpan, func(cesium.Frame) error {
 			Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
-			Eventually(func() []cesium.ChannelKey { return stored(db) }).
-				Should(Equal([]cesium.ChannelKey{breakIdx}))
+			Expect(db.WaitRemoved(ctx, []cesium.ChannelKey{breakData})).To(Succeed())
+			Expect(db.Keys()).To(ConsistOf(
+				SatisfyAll(HaveField("Key", breakIdx), HaveField("Deleted", false)),
+				cesium.StoredKey{Key: breakData, Deleted: true},
+			))
 			Expect(
 				fs.Exists(dir),
 			).To(BeTrue(), "the directory of a segment a call holds")
