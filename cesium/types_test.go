@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"context"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -289,6 +290,118 @@ var _ = Describe("Data type changes", func() {
 		Expect(typesOf(got)).To(Equal([]telem.DataType{telem.Float32T, telem.StringT}))
 		Expect(got[0].Data).To(Equal(telem.NewSeriesV[float32](1.5, 3.5, 5.5).Data))
 		Expect(got[1].Data).To(Equal(telem.NewSeriesV("a", "bb").Data))
+	})
+
+	Describe("Inside one reduction group", func() {
+		// writeAcross writes before from 10 s on, and after at the next stamps of the
+		// same clock domain.
+		writeAcross := func(ctx context.Context, before, after telem.Series) {
+			GinkgoHelper()
+			seconds := make([]telem.TimeStamp, before.Len()+after.Len())
+			for i := range seconds {
+				seconds[i] = 10 + telem.TimeStamp(i)
+			}
+			write(ctx, before, seconds[:before.Len()]...)
+			write(ctx, after, seconds[before.Len():]...)
+		}
+
+		DescribeTable("Should give each series of a timed read its own stamps",
+			func(ctx SpecContext, bounds telem.TimeRange, backward bool) {
+				writeAcross(
+					ctx,
+					telem.NewSeriesV[float32](1, 2, 3, 4),
+					telem.NewSeriesV(5.0, 6, 7, 8),
+				)
+				i := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+					Bounds:    bounds,
+					Channels:  []cesium.ChannelKey{data},
+					Timed:     []cesium.ChannelKey{data},
+					Reduction: limitTo(1, telem.AggregationMinMax),
+				}))
+				if backward {
+					Expect(i.SeekLast(ctx)).To(BeTrue())
+					Expect(i.Prev(ctx, telem.TimeSpanMax)).To(BeTrue())
+				} else {
+					Expect(i.SeekFirst(ctx)).To(BeTrue())
+					Expect(i.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
+				}
+				got, stamps := i.Value().Get(data).Series, i.Value().Get(idx).Series
+				Expect(typesOf(got)).To(
+					Equal([]telem.DataType{telem.Float32T, telem.Float64T}),
+				)
+				Expect(stamps).To(HaveLen(2))
+				for j := range got {
+					Expect(stamps[j].AlignmentBounds()).
+						To(Equal(got[j].AlignmentBounds()))
+					Expect(stamps[j].Data).To(Equal(telem.NewSeriesV(
+						bounds.Start,
+						bounds.End-s,
+					).Data))
+				}
+			},
+			Entry("forward, over the whole group", (10*s).Range(18*s), false),
+			Entry("backward, over the whole group", (10*s).Range(18*s), true),
+			Entry("forward, in bounds that cut both ends of the group",
+				(11*s).Range(17*s), false,
+			),
+			Entry("backward, in bounds that cut both ends of the group",
+				(11*s).Range(17*s), true,
+			),
+		)
+
+		DescribeTable("Should read each sample once in chunks that end at the change",
+			func(ctx SpecContext, before, after telem.Series, backward bool) {
+				writeAcross(ctx, before, after)
+				i := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+					Bounds:        (10 * s).Range(18 * s),
+					Channels:      []cesium.ChannelKey{data},
+					Reduction:     limitTo(4, telem.AggregationMinMax),
+					AutoChunkSize: 1,
+				}))
+				var got []telem.Series
+				if backward {
+					Expect(i.SeekLast(ctx)).To(BeTrue())
+					for i.Prev(ctx, cesium.AutoSpan) {
+						got = slices.Concat(i.Value().Get(data).Series, got)
+					}
+				} else {
+					Expect(i.SeekFirst(ctx)).To(BeTrue())
+					for i.Next(ctx, cesium.AutoSpan) {
+						got = append(got, i.Value().Get(data).Series...)
+					}
+				}
+				Expect(i.Error()).To(Succeed())
+				for _, want := range []telem.Series{before, after} {
+					var merged []byte
+					for _, sr := range got {
+						if sr.DataType == want.DataType {
+							merged = append(merged, sr.Data...)
+						}
+					}
+					Expect(merged).To(Equal(want.Data))
+				}
+			},
+			Entry("forward, from numbers to text",
+				telem.NewSeriesV[float32](1, 2),
+				telem.NewSeriesV("a", "bb", "ccc", "d", "ee", "fff"),
+				false,
+			),
+			Entry("backward, from text to numbers",
+				telem.NewSeriesV("a", "bb", "ccc", "d", "ee", "fff"),
+				telem.NewSeriesV[float32](1, 2),
+				true,
+			),
+			Entry("forward, to a type of another density",
+				telem.NewSeriesV[float32](1, 2),
+				telem.NewSeriesV(3.0, 4),
+				false,
+			),
+			Entry("backward, to a type of another density",
+				telem.NewSeriesV[float32](1, 2),
+				telem.NewSeriesV(3.0, 4),
+				true,
+			),
+		)
 	})
 
 	Describe("Types", func() {
