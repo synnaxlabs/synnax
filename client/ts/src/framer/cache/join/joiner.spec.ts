@@ -173,6 +173,46 @@ describe("Joiner", () => {
     }
   });
 
+  it("should land a channel written apart from its index in one read of its held frames", async () => {
+    const core = createCore({ dataFramedApart: true });
+    const [index, data] = [core.index.key, core.data[0].key];
+    let reads = 0;
+    let gate: Promise<void> | null = null;
+    const { store, joins, join, close } = createJoiner(core, {
+      readRemote: async (tr, keys, reduction) => {
+        if (keys.includes(data)) {
+          reads++;
+          await gate;
+        }
+        return await core.readTimed(tr, keys, reduction);
+      },
+    });
+    join(data, index);
+    try {
+      await expect.poll(() => joins.joined(data), POLL).toBe(true);
+      const first = reads;
+      let open = (): void => {};
+      gate = new Promise((resolve) => (open = resolve));
+      // A frame with no stamps sends the member back to wait, and its read waits at the
+      // gate while the member holds the frames that follow.
+      core.advance(TimeSpan.milliseconds(50));
+      await expect.poll(() => reads, POLL).toBe(first + 1);
+      for (let i = 0; i < 50; i++) core.advance(TimeSpan.milliseconds(50));
+      await expect.poll(() => joins.held(data).length, POLL).toBeGreaterThanOrEqual(50);
+      gate = null;
+      open();
+      // The read runs after every held frame, so it holds them all, and the member
+      // lands.
+      await expect.poll(() => joins.joined(data), POLL).toBe(true);
+      expect(reads - first).toBe(1);
+      const b = store.raw(data, block.rawTile(core.now()));
+      const written = core.read(b.range, [data]).get(data).length;
+      expect(countOf(store.raw(data, b.tile))).toBe(written);
+    } finally {
+      await close();
+    }
+  });
+
   it("should back off the reads of a channel always written apart from its index", async () => {
     const core = createCore({ dataFramedApart: true });
     const [index, data] = [core.index.key, core.data[0].key];
