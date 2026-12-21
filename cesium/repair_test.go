@@ -850,9 +850,11 @@ var _ = Describe("Repair", func() {
 				[]telem.TimeStamp{16, 17},
 			)
 			breakCommits(1)
-			Expect(open(ctx)).Error().To(MatchError(place.ErrCorrupt))
+			Expect(open(ctx)).Error().To(MatchError(cesium.ErrCorrupt))
 			rep := MustSucceed(repair(ctx, yes))
 			Expect(rep.Repaired).To(BeTrue())
+			Expect(rep.Generation).To(Equal(uint64(2)))
+			Expect(fs.Exists(checkpoint.Name(2))).To(BeTrue())
 			Expect(rep.BadFrames).To(HaveLen(1))
 			Expect(rep.BadFrames[0].Name).To(Equal(log.Name(1) + ".damaged"))
 			Expect(rep.Lost).To(BeEmpty())
@@ -1266,7 +1268,10 @@ var _ = Describe("Repair", func() {
 				}
 			}
 			Expect(segs).ToNot(BeEmpty())
-			Expect(open(ctx)).Error().To(MatchError(place.ErrCorrupt))
+			Expect(open(ctx)).Error().To(And(
+				MatchError(cesium.ErrCorrupt),
+				beMarked(cesium.ErrHeadsLost),
+			))
 			var stored []uint64
 			capped = []cesium.Option{
 				// The random source of the first create draws the old identity again.
@@ -1295,6 +1300,7 @@ var _ = Describe("Repair", func() {
 			}}))
 			rep = MustSucceed(repair(ctx, yes))
 			Expect(rep.Repaired).To(BeTrue())
+			Expect(rep.Generation).To(Equal(uint64(1)))
 			Expect(stored).To(HaveLen(1))
 			Expect(stored[0]).ToNot(BeElementOf(uint64(0), old))
 			after := snapshotFS(fs)
@@ -1448,7 +1454,7 @@ var _ = Describe("Repair", func() {
 				} else {
 					refused++
 					Expect(err).To(MatchError(place.ErrCorrupt))
-					Expect(repair(ctx, yes)).To(Equal(want))
+					Expect(repair(ctx, yes)).To(sameRepair(want))
 				}
 				check()
 			}
@@ -1519,6 +1525,10 @@ var _ = Describe("Repair", func() {
 		Expect(repair(ctx, yes)).Error().To(And(
 			MatchError(errAside),
 			MatchError(ContainSubstring("the repair committed")),
+			MatchError(func(err error) bool {
+				committed, ok := errors.AsType[cesium.CommittedError](err)
+				return ok && committed.Report.Repaired
+			}, "a cesium.CommittedError of a committed repair"),
 			MatchError(ContainSubstring("copy "+log.Name(1))),
 		))
 		fs = disk
@@ -2043,13 +2053,14 @@ var _ = Describe("Repair", func() {
 		partedBy := func(ctx context.Context, write, fn func(db *cesium.DB)) {
 			GinkgoHelper()
 			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			watch, taken := watchHeads()
 			capped = []cesium.Option{
-				cesium.WithClock(clock),
+				cesium.WithClock(clock), watch,
 				cesium.WithPartSize(telem.Byte),
 			}
 			session(ctx, func(db *cesium.DB) {
 				write(db)
-				switchTwice(clock, fs)
+				switchTwice(clock, taken)
 				fn(db)
 			})
 			part, logGen = MustSucceed(xfs.ReadFile(fs, partFile)), 3
@@ -2228,14 +2239,15 @@ var _ = Describe("Repair", func() {
 			disk := &unreadFS{FS: fs}
 			fs = disk
 			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			watch, taken := watchHeads()
 			capped = []cesium.Option{
-				cesium.WithClock(clock),
+				cesium.WithClock(clock), watch,
 				cesium.WithPartSize(telem.Byte),
 				cesium.WithErrorHandler(func(error) {}),
 			}
 			session(ctx, func(db *cesium.DB) {
 				commitEach(ctx, db, keys, []telem.TimeStamp{10, 11, 12, 13})
-				switchTwice(clock, fs)
+				switchTwice(clock, taken)
 			})
 			newest := func() uint64 {
 				GinkgoHelper()
@@ -4709,7 +4721,7 @@ var _ = Describe("Repair", func() {
 					} else {
 						refused++
 						Expect(err).To(MatchError(place.ErrCorrupt), image.step)
-						Expect(repair(ctx, yes)).To(Equal(want), image.step)
+						Expect(repair(ctx, yes)).To(sameRepair(want), image.step)
 					}
 					stamps, values := read(ctx)
 					Expect(
@@ -5267,6 +5279,7 @@ var _ = Describe("Repair", func() {
 		rep := MustSucceed(repair(ctx, func(cesium.Report) bool { return false }))
 		Expect(rep.BadFrames).To(HaveLen(1))
 		Expect(rep.Repaired).To(BeFalse())
+		Expect(rep.Generation).To(BeZero())
 		Expect(snapshotFS(fs)).To(Equal(before))
 		canceled, cancel := context.WithCancel(ctx)
 		cancel()
@@ -5928,6 +5941,10 @@ var _ = Describe("Repair", func() {
 			Expect(repair(ctx, yes)).Error().To(And(
 				MatchError(errAside),
 				MatchError(ContainSubstring("the repair committed")),
+				MatchError(func(err error) bool {
+					committed, ok := errors.AsType[cesium.CommittedError](err)
+					return ok && committed.Report.Repaired
+				}, "a cesium.CommittedError of a committed repair"),
 				MatchError(ContainSubstring("copy "+heads[len(heads)-1])),
 				Not(MatchError(ContainSubstring(part))),
 			))
@@ -7847,6 +7864,18 @@ var _ = Describe("Repair", func() {
 		})
 	})
 })
+
+// sameRepair matches the report of a repair that a crash of the repair that made want
+// left to it. Such a repair can write a newer log than want names.
+func sameRepair(want cesium.Report) types.GomegaMatcher {
+	return SatisfyAll(
+		HaveField("Generation", BeNumerically(">=", want.Generation)),
+		WithTransform(func(got cesium.Report) cesium.Report {
+			got.Generation = want.Generation
+			return got
+		}, Equal(want)),
+	)
+}
 
 // kindOf returns the name of the type of r, such as "Commit".
 func kindOf(r log.Record) string {

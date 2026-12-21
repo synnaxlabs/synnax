@@ -669,23 +669,39 @@ TEST_F(RackTest, DrainsItsSpoolAndReportsRefusedFrames) {
         std::filesystem::create_directories(dir);
         const auto spool = ASSERT_NIL_P(spool::Spool::open({.dir = dir}));
         const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
-        // The Core stores the first segment and refuses the second as an overlap.
-        for (int segment = 0; segment < 2; segment++) {
-            const auto writer = ASSERT_NIL_P(spool->open_writer({
-                .cluster = cluster,
-                .channels = {index.key, data.key},
-                .indexes = {index.key, index.key},
-                .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
-                .subject = {.key = "rack_test", .name = "rack_test"},
-            }));
-            for (size_t i = 0; i < frames; i++) {
-                x::telem::Frame fr;
-                fr.emplace(index.key, x::telem::Series(start + i * x::telem::SECOND));
-                fr.emplace(data.key, x::telem::Series(1.5f));
-                ASSERT_NIL(writer->write(fr));
-            }
-            ASSERT_NIL(writer->close());
+        // The Core stores samples around the time of each frame and none at it, so it
+        // refuses each frame as an overlap.
+        std::vector<x::telem::Timestamp> around;
+        for (size_t i = 0; i < frames; i++) {
+            const auto t = start + i * x::telem::SECOND;
+            around.insert(
+                around.end(),
+                {t - x::telem::MILLISECOND, t + x::telem::MILLISECOND}
+            );
         }
+        auto live = ASSERT_NIL_P(client.telem.open_writer(
+            absolute_writer_config({index.key, data.key}, around.front())
+        ));
+        x::telem::Frame stored;
+        stored.emplace(index.key, x::telem::Series(around));
+        stored.emplace(data.key, x::telem::Series(std::vector(around.size(), 2.5f)));
+        ASSERT_NIL(live.write(stored));
+        ASSERT_NIL_P(live.commit());
+        ASSERT_NIL(live.close());
+        const auto writer = ASSERT_NIL_P(spool->open_writer({
+            .cluster = cluster,
+            .channels = {index.key, data.key},
+            .indexes = {index.key, index.key},
+            .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
+            .subject = {.key = "rack_test", .name = "rack_test"},
+        }));
+        for (size_t i = 0; i < frames; i++) {
+            x::telem::Frame fr;
+            fr.emplace(index.key, x::telem::Series(start + i * x::telem::SECOND));
+            fr.emplace(data.key, x::telem::Series(1.5f));
+            ASSERT_NIL(writer->write(fr));
+        }
+        ASSERT_NIL(writer->close());
     }
     Rack r;
     r.start(args);

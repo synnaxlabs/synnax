@@ -1274,6 +1274,20 @@ TEST(ConsumeInputTest, ReturnsUnconsumedDataAndMarksItConsumed) {
     EXPECT_EQ(second->at<int32_t>(0), 2);
 }
 
+/// @brief consume_input should make the consumed data input 0 and its stamps
+/// input_time 0.
+TEST(ConsumeInputTest, MakesTheConsumedDataTheInputAndItsStampsTheInputTime) {
+    const auto s = new_linked_state();
+    const auto src = ASSERT_NIL_P(s->node("src"));
+    auto dst = ASSERT_NIL_P(s->node("dst"));
+    emit<int32_t>(src, 1, 10);
+    ASSERT_TRUE(dst.consume_input(0).second);
+    emit<int32_t>(src, 2, 20);
+    ASSERT_TRUE(dst.consume_input(0).second);
+    EXPECT_EQ(dst.input(0)->at<int32_t>(0), 2);
+    EXPECT_EQ(dst.input_time(0)->at<int64_t>(0), (20 * x::telem::SECOND).nanoseconds());
+}
+
 /// @brief consume_input should leave nothing for refresh_inputs after consuming.
 TEST(ConsumeInputTest, LeavesNothingForRefreshInputsAfterConsuming) {
     const auto s = new_linked_state();
