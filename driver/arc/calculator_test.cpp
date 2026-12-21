@@ -447,6 +447,7 @@ TEST(CalculatorClockTest, FollowsTheClockOfThePrimary) {
     auto calculator = load_local(
         {calculation(BASE, CALC, "neg"), calculation(CALC, OUTER, "neg")}
     );
+    x::telem::Alignment alignment(1, 0);
     for (const auto &[clock, expected]:
          std::vector<std::pair<std::uint32_t, std::uint32_t>>{
              {INDEX, INDEX},
@@ -455,14 +456,17 @@ TEST(CalculatorClockTest, FollowsTheClockOfThePrimary) {
          }) {
         auto data = x::telem::Series(std::vector<double>{1, 2});
         data.clock = clock;
+        data.alignment = alignment;
         x::telem::Frame frame(BASE, std::move(data));
         if (clock != 0) {
             auto time = x::telem::Series(
                 std::vector{x::telem::Timestamp(clock), x::telem::Timestamp(clock + 1)}
             );
             time.clock = clock;
+            time.alignment = alignment;
             frame.emplace_time(x::telem::NO_GROUP, std::move(time));
         }
+        alignment += x::telem::Alignment(2);
         calculator.compute(frame);
         for (const auto key: {CALC, OUTER}) {
             EXPECT_EQ(clocks_of(frame, key), std::vector{expected});
