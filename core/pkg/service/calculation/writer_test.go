@@ -1203,6 +1203,23 @@ var _ = Describe("Writer", func() {
 				Expect(retrieve(ctx, out.Key())).To(BeEmpty())
 			})
 
+		It("Should keep a named stored primary with no index beside an input with one",
+			func(ctx SpecContext) {
+				stored(ctx, "indexed")
+				bare := createChannel(ctx, channel.Channel{
+					Name:     "bare",
+					DataType: telem.Float32T,
+				})
+				out := createVirtual(ctx, "out")
+				c := calculation.Calculation{
+					Output:     out.Key(),
+					Expression: "return indexed + bare",
+					Primary:    new(bare.Key()),
+				}
+				Expect(create(ctx, &c)).To(Succeed())
+				Expect(retrieve(ctx, out.Key())[0].Primary).To(Equal(new(bare.Key())))
+			})
+
 		It("Should pick again, set the primary, and announce it when the text no "+
 			"longer reads the primary", func(ctx SpecContext) {
 			stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))

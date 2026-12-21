@@ -32,10 +32,15 @@ import (
 const maxClockChunk = 32768
 
 // clock reads the stored channels of one index for a history read that runs
-// calculations.
+// calculations, or one stored channel with no index.
 type clock struct {
-	it    *framer.Iterator
+	it *framer.Iterator
+	// index is the index of the channels of the clock, or the key of its channel with
+	// no index.
 	index channel.Key
+	// timed is true when index is a channel with no index, so the clocks of its
+	// segments give its stamps.
+	timed bool
 	// through is the last stamp up to which the clock has read every sample of its
 	// channels in the current pass.
 	through telem.TimeStamp
@@ -54,7 +59,11 @@ func (c *clock) step() (framer.Frame, error) {
 		return framer.Frame{}, c.it.Error()
 	}
 	fr := c.it.Value()
-	c.stamps = fr.Get(c.index).Series
+	if c.timed {
+		c.stamps = fr.TimeOf(c.index).Series
+	} else {
+		c.stamps = fr.Get(c.index).Series
+	}
 	ends := make(map[channel.Key]telem.TimeStamp, fr.Count())
 	for key, s := range fr.Entries() {
 		ends[key] = max(ends[key], s.TimeRange.End)
@@ -181,7 +190,7 @@ type pacerConfig struct {
 }
 
 // clockKeys groups the stored channels of a read by index: one group of keys per clock,
-// led by the index.
+// led by the index. A channel with no index has a group of its own, led by the channel.
 type clockKeys struct {
 	byIndex map[channel.Key]int
 	keys    [][]channel.Key
@@ -191,13 +200,14 @@ type clockKeys struct {
 
 // add adds ch to the group of its index, and returns the position of the group.
 func (c *clockKeys) add(ch channel.Channel) int {
-	i, ok := c.byIndex[ch.Index()]
+	idx := timeKey(ch)
+	i, ok := c.byIndex[idx]
 	if !ok {
 		i = len(c.keys)
-		c.byIndex[ch.Index()] = i
-		c.keys = append(c.keys, []channel.Key{ch.Index()})
+		c.byIndex[idx] = i
+		c.keys = append(c.keys, []channel.Key{idx})
 	}
-	if _, added := c.channels[ch.Key()]; !added && ch.Key() != ch.Index() {
+	if _, added := c.channels[ch.Key()]; !added && ch.Key() != idx {
 		c.keys[i] = append(c.keys[i], ch.Key())
 	}
 	c.channels[ch.Key()] = ch
@@ -240,7 +250,9 @@ func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 		if err != nil {
 			return nil, err
 		}
-		p.clocks = append(p.clocks, &clock{it: it, index: k[0]})
+		ch, ok := groups.channels[k[0]]
+		timed := ok && ch.Index() == 0
+		p.clocks = append(p.clocks, &clock{it: it, index: k[0], timed: timed})
 	}
 	leads := make(set.Set[int])
 	for i := range p.modules {
@@ -379,7 +391,12 @@ func (p *pacer) addLeads(
 			if channel.Key(d.Key) != in {
 				continue
 			}
-			if c, ok := byIndex[channel.Key(d.Index)]; ok {
+			// A stored input with no index leads a clock of its own.
+			idx := channel.Key(d.Index)
+			if idx == 0 {
+				idx = in
+			}
+			if c, ok := byIndex[idx]; ok {
 				leads.Add(c)
 				primaries.Add(in)
 				added = true

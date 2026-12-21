@@ -33,7 +33,7 @@ import (
 const rateSamples = 17
 
 // LastSamples returns the last 17 stored samples of ch before end, or fewer when fewer
-// exist, with the stamps of its index: the samples that a join holds for ch at its
+// exist, with their stamps: the samples that a join holds for ch at its
 // first stamp, which rate ch by their 16 intervals. A virtual channel stores none.
 func LastSamples(
 	ctx context.Context,
@@ -48,7 +48,11 @@ func LastSamples(
 	if err != nil {
 		return data, time, err
 	}
-	return flatten(fr.Get(ch.Key())), flatten(fr.Get(ch.Index())), nil
+	return flatten(
+			fr.Get(ch.Key()),
+		), flatten(
+			telem.MultiSeries{Series: stampsOf(fr, ch)},
+		), nil
 }
 
 // lastSamples returns the last 17 stored samples of each of keys before end, or fewer
@@ -127,6 +131,24 @@ func medianInterval(series []telem.Series) (telem.TimeSpan, bool) {
 	return low + (high-low)/2, true
 }
 
+// timeKey returns the key whose read gives the stamps of ch, a stored channel: its
+// index, or ch itself when it has none.
+func timeKey(ch channel.Channel) channel.Key {
+	if idx := ch.Index(); idx != 0 {
+		return idx
+	}
+	return ch.Key()
+}
+
+// stampsOf returns the stamps of ch, a stored channel, in fr, a read of timeKey(ch).
+// The clocks of its segments give the stamps of a channel with no index.
+func stampsOf(fr framer.Frame, ch channel.Channel) []telem.Series {
+	if ch.Index() == 0 {
+		return fr.TimeOf(ch.Key()).Series
+	}
+	return fr.Get(ch.Index()).Series
+}
+
 // pick returns the primary of a calculation whose reads, in the order of their first
 // use in its text, are inputs: the input with the smallest median interval in its
 // newest stored stretch, the first on a tie. When no input has stored data, it is the
@@ -151,7 +173,7 @@ func (s *Service) pick(
 		fr, err := lastSamples(
 			ctx,
 			s.framer,
-			channel.Keys{in.Index()},
+			channel.Keys{timeKey(in)},
 			telem.TimeStampMax,
 		)
 		if err != nil {
@@ -168,7 +190,7 @@ func (s *Service) pick(
 			}
 			continue
 		}
-		span, ok := medianInterval(fr.Get(in.Index()).Series)
+		span, ok := medianInterval(stampsOf(fr, in))
 		if ok && (best == nil || span < bestSpan) {
 			best, bestSpan = new(in.Key()), span
 		}
@@ -365,9 +387,12 @@ func (s *Service) primaryClock(
 	return 0, nil
 }
 
-// clocked returns true when ch has a clock that can time a calculation: the clock that
-// clocks holds for it, or its index when clocks holds none.
+// clocked returns true when ch has stamps that can time a calculation: it is stored, or
+// clocks holds a clock for it, or it has an index when clocks holds none.
 func clocked(ch channel.Channel, clocks map[channel.Key]channel.Key) bool {
+	if !ch.Virtual {
+		return true
+	}
 	if clock, ok := clocks[ch.Key()]; ok {
 		return clock != 0
 	}

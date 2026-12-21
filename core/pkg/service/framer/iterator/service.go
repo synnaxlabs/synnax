@@ -444,8 +444,18 @@ func (s *Service) newCalculationGraph(
 	return calcGraph, nil
 }
 
+// timeKey returns the key whose read gives the group size of ch, a stored channel: its
+// index, or ch itself when it has none, since the clocks of its segments time it.
+func timeKey(ch channel.Channel) channel.Key {
+	if idx := ch.Index(); idx != 0 {
+		return idx
+	}
+	return ch.Key()
+}
+
 // newGroupSizer returns a group sizer for the requested channels. A concrete channel
-// follows its own index. A calculated channel with a clock follows its clock, and so do
+// follows its own index, or the clocks of its own segments when it has none. A
+// calculated channel with a clock follows its clock, and so do
 // the stamps under that clock, since the clock times the output. A calculated channel
 // with no clock follows the indexes of the concrete channels the calculation reads.
 // modules holds the calculations of the read.
@@ -463,15 +473,16 @@ func (s *Service) newGroupSizer(
 	baseIndexes := make(map[channel.Key]channel.Key, len(bases))
 	for _, ch := range bases {
 		if !ch.Virtual {
-			baseIndexes[ch.Key()] = ch.Index()
+			baseIndexes[ch.Key()] = timeKey(ch)
 		}
 	}
 	indexes := make(map[channel.Key][]channel.Key, len(requested))
 	for _, ch := range requested {
 		if !calcGraph.Contains(ch.Key()) {
 			if !ch.Virtual {
-				indexes[ch.Key()] = []channel.Key{ch.Index()}
-				indexes[ch.Index()] = []channel.Key{ch.Index()}
+				idx := timeKey(ch)
+				indexes[ch.Key()] = []channel.Key{idx}
+				indexes[idx] = []channel.Key{idx}
 			}
 			continue
 		}

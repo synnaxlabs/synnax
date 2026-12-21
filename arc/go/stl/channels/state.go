@@ -202,15 +202,20 @@ func NewProgramState(digests []Digest, groups []Group) *ProgramState {
 	return ps
 }
 
-// SetClock names clock as the clock of the group of the output key, which has no clock.
-// Call it before the first Flush. It panics when key is in no group.
-func (ps *ProgramState) SetClock(key, clock uint32) {
-	g, ok := ps.groupOf[key]
-	if !ok {
-		panic(errors.Newf("channels: output %d is in no group", key))
+// SetClock sets the clock of the group of output to clock, so the next Flush sends the
+// time of the group under clock. It does nothing when output is in no group.
+func (ps *ProgramState) SetClock(output, clock uint32) {
+	g, ok := ps.groupOf[output]
+	if !ok || ps.groups[g].clock == clock {
+		return
+	}
+	if held, ok := ps.byClock[ps.groups[g].clock]; ok && held == g {
+		delete(ps.byClock, ps.groups[g].clock)
 	}
 	ps.groups[g].clock = clock
-	ps.byClock[clock] = g
+	if clock != 0 {
+		ps.byClock[clock] = g
+	}
 }
 
 // Ingest adds external channel data to the read buffer.
