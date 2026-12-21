@@ -469,7 +469,10 @@ TEST(Join, GivesTheArrivalWindowOfAnArrivalTimedInput) {
     for (size_t s = 0; s < 9; s++) {
         const auto sec = static_cast<double>(s);
         clock.now = secs(sec);
-        if (s < 5) ASSERT_NIL(j->push(1, values({sec}), x::telem::Series()));
+        if (s < 5)
+            ASSERT_NIL(
+                j->push(1, values({sec}), x::telem::Series(x::telem::TIMESTAMP_T, 0))
+            );
         ASSERT_NIL(j->push(0, values({1}), stamps(s, {sec})));
         out.reset();
         j->next(x::telem::Timestamp::max().nanoseconds(), out);
@@ -482,7 +485,9 @@ TEST(Join, GivesTheArrivalWindowOfAnArrivalTimedInput) {
 TEST(Join, HoldsTheNewestSampleOfAnArrivalTimedInput) {
     Clock clock;
     auto j = live(clock, 2, {false, true});
-    ASSERT_NIL(j->push(1, values({1, 2, 3}), x::telem::Series()));
+    ASSERT_NIL(
+        j->push(1, values({1, 2, 3}), x::telem::Series(x::telem::TIMESTAMP_T, 0))
+    );
     ASSERT_NIL(j->push(0, values({7, 8}), stamps(0, {1, 2})));
     Output out;
     j->next(secs(2), out);
