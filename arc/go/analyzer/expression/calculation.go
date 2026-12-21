@@ -289,7 +289,7 @@ func truncates[T antlr.ParserRuleContext](
 	isLiteral bool,
 ) bool {
 	from, to := w.Source.Unwrap().Unit, w.Target.Unwrap().Unit
-	// The period of a rate rounds, so only a literal that rounds to 0 loses its value.
+	// The period of a rate rounds, so only a known value that rounds to 0 loses it.
 	if types.UnitsReciprocal(from, to) {
 		return w.RoundsToZero || isLiteral && literalTruncates(ctx, w)
 	}

@@ -1368,7 +1368,6 @@ func bindVariable[T antlr.ParserRuleContext](
 		return argument{}, false
 	}
 	if parsed.Truncated {
-		write.RoundsToZero = true
 		expression.CheckUnits(ctx, write)
 	}
 	return argument{value: parsed.Value}, true
