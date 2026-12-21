@@ -327,7 +327,12 @@ var _ = Describe("Writers timed by a source", func() {
 		release()
 		Eventually(synced).Should(Receive(Succeed()))
 		Eventually(written).Should(Receive(Succeed()))
-		Eventually(handed).Should(Receive(MatchError(cesium.ErrTimeOfHandoff)))
+		Eventually(handed).Should(Receive(SatisfyAll(
+			MatchError(errors.ErrUnsupported),
+			MatchError(ContainSubstring(
+				"a handoff moves no key into or out of a group with a source",
+			)),
+		)))
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sources[1].TimeRange.End))
 		Expect(w.Close(ctx)).To(Succeed())
 		Expect(next.Close(ctx)).To(Succeed())
@@ -1061,7 +1066,7 @@ var _ = Describe("Writers timed by a source", func() {
 		Expect(db.Delete([]cesium.ChannelKey{src})).To(Succeed())
 		MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 3), nil))
 		deleted := SatisfyAll(
-			MatchError(cesium.ErrSourceDeleted),
+			MatchError(ContainSubstring("the source of the group was deleted")),
 			MatchError(cesium.ErrChannelNotFound),
 			MatchError(ContainSubstring("channel <%d>", src)),
 		)
@@ -1077,7 +1082,10 @@ var _ = Describe("Writers timed by a source", func() {
 	// refused matches the refusal of a handoff of a, with source src.
 	refused := func() OmegaMatcher {
 		return SatisfyAll(
-			MatchError(cesium.ErrTimeOfHandoff),
+			MatchError(errors.ErrUnsupported),
+			MatchError(ContainSubstring(
+				"a handoff moves no key into or out of a group with a source",
+			)),
 			Not(MatchError(cesium.ErrHandoffRefused)),
 			MatchError(ContainSubstring("channel <%d>", a)),
 			MatchError(ContainSubstring("source <%d>", src)),

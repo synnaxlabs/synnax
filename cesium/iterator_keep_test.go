@@ -218,10 +218,7 @@ var _ = Describe("Reads on the pointer log that take back the load of their last
 				pair(ctx, idx, data, 1<<22)
 				next(ctx, 20, 21)
 				base := takes()
-				before := waitNewest(memFS)
-				fake.Advance(25 * time.Hour)
-				Eventually(func() uint64 { return waitNewest(memFS) }).
-					Should(BeNumerically(">", before))
+				switchHead(fake, logs)
 				next(ctx, 30, 31)
 				Expect(takes()).To(Equal(base))
 				next(ctx, 40, 41)

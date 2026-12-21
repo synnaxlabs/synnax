@@ -549,7 +549,7 @@ describe("ICD.Entries", () => {
     });
     const payload = icd.jsonPayloadZ.parse({ format: "json", fields: [time, value] });
     const entry = await createEntry(client, payload);
-    entry.messages[0].index = time.key;
+    entry.messages[0].time = time.key;
     const stored: Task.StoredChannels["read"] = {};
     await ICD.configureEntries(client, [entry], { name: device }, stored);
     const index = entry.messages[0].bindings.find(({ field }) => field === time.key);

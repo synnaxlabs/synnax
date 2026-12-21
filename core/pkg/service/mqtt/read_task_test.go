@@ -144,7 +144,7 @@ func messageEntry(ctx context.Context, entry map[string]any) map[string]any {
 		if !ok {
 			key = uuid.New()
 		}
-		read["index"] = key
+		read["time"] = key
 	}
 	moved := maps.Clone(entry)
 	delete(moved, "fields")
@@ -275,7 +275,7 @@ var _ = Describe("Read task", func() {
 			},
 		)
 
-		It("Should take the timestamp from the index field", func(ctx SpecContext) {
+		It("Should take the timestamp from the time field", func(ctx SpecContext) {
 			idx, data := createIndexed(ctx, telem.Float64T)
 			time := field("time", idx, "/ts")
 			time["time_format"] = "unix_ms"
@@ -947,7 +947,7 @@ var _ = Describe("Read task", func() {
 						)
 				},
 			),
-			Entry("an index field that does not exist",
+			Entry("a time field that does not exist",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					_, data := createIndexed(ctx, telem.Float64T)
 					entry := plainEntry("plant/x", field("v", data[0], "/v"))
@@ -956,43 +956,7 @@ var _ = Describe("Read task", func() {
 						"does not exist in message plant/x"
 				},
 			),
-			Entry("an index field that is disabled",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					idx, data := createIndexed(ctx, telem.Float64T)
-					time := field("time", idx, "/ts")
-					time["time_format"] = "unix_ms"
-					time["disabled"] = true
-					entry := plainEntry("plant/x", time, field("v", data[0], "/v"))
-					entry["index"] = "time"
-					return readConfig(ctx, dev, entry),
-						"the index field time has no binding"
-				},
-			),
-			Entry("an index field on a channel that is not an index",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					_, stamps := createIndexed(ctx, telem.TimestampT)
-					time := field("time", stamps[0], "/ts")
-					time["time_format"] = "unix_ms"
-					entry := plainEntry("plant/x", time)
-					entry["index"] = "time"
-					return readConfig(ctx, dev, entry),
-						"the index field time must write to an index channel"
-				},
-			),
-			Entry("an index channel field on a topic with arrival timing",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					idx, data := createIndexed(ctx, telem.Int64T)
-					time := field("time", idx, "/ts")
-					time["time_format"] = "unix_ms"
-					entry := plainEntry("plant/x", time, field("v", data[0], "/v"))
-					return readConfig(ctx, dev, entry), fmt.Sprintf(
-						"field time cannot write to index channel %s, because "+
-							"only the index field can",
-						idx.Name,
-					)
-				},
-			),
-			Entry("a second index channel field",
+			Entry("two fields on one index channel",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					idx, data := createIndexed(ctx, telem.Int64T)
 					time := field("time", idx, "/ts")
@@ -1004,9 +968,9 @@ var _ = Describe("Read task", func() {
 					)
 					entry["index"] = "time"
 					return readConfig(ctx, dev, entry), fmt.Sprintf(
-						"field again cannot write to index channel %s, because "+
-							"only the index field can",
-						idx.Name,
+						"channel %d is also written by "+
+							"entries.0.messages.0.bindings.0.channel",
+						idx.Key(),
 					)
 				},
 			),

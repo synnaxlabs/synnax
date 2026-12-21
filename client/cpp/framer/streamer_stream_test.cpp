@@ -118,6 +118,52 @@ public:
     bool read(grpc::framer::StreamerResponse &) override { return false; }
 };
 
+/// @returns a proto frame that holds channel 1, timed by clock 9, and the series of
+/// clock 9.
+x::telem::pb::Frame clocked_frame(const std::int64_t at) {
+    x::telem::Frame fr(2);
+    auto data = x::telem::Series(1.5f);
+    data.clock = 9;
+    auto time = x::telem::Series(x::telem::Timestamp(at));
+    time.clock = 9;
+    fr.emplace(1, std::move(data));
+    fr.emplace(9, std::move(time));
+    return fr.to_proto();
+}
+
+/// @brief answers the open, then sends one proto frame of clocked_frame.
+class ProtoFrameStream final : public StreamerStream {
+    bool answered = false;
+
+public:
+    std::pair<grpc::framer::StreamerResponse, x::errors::Error> receive() override {
+        grpc::framer::StreamerResponse res;
+        if (this->answered) *res.mutable_frame() = clocked_frame(5);
+        this->answered = true;
+        return {res, x::errors::NIL};
+    }
+
+    x::errors::Error send(grpc::framer::StreamerRequest &) const override {
+        return x::errors::NIL;
+    }
+
+    void close_send() override {}
+
+    void cancel() override {}
+
+    bool read(grpc::framer::StreamerResponse &) override { return false; }
+};
+
+class ProtoFrameClient final : public StreamerClient {
+public:
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<std::unique_ptr<StreamerStream>, x::errors::Error>
+    stream(const std::string &) override {
+        return {std::make_unique<ProtoFrameStream>(), x::errors::NIL};
+    }
+};
+
 class MissedThenFrameClient final : public StreamerClient {
     std::shared_ptr<bool> requested;
 
@@ -413,5 +459,23 @@ TEST(StreamerStream, ReadAddsVersionsToAFrameThatDoesNotDecode) {
     const auto [_, err] = streamer.read();
     ASSERT_TRUE(err.matches(x::errors::DECODE)) << err.message();
     ASSERT_TRUE(err.data().ends_with(std::string(SKEW) + ")")) << err.data();
+}
+
+/// @brief it should keep only the channels that the streamer names from a proto frame,
+/// and keep the time of a clock that it does not name.
+TEST(StreamerStream, KeepsTheTimeOfAClockThatItDoesNotName) {
+    const Client client{
+        std::make_unique<ProtoFrameClient>(),
+        nullptr,
+        nullptr,
+        channel::Client()
+    };
+    auto streamer = ASSERT_NIL_P(client.open_streamer(StreamerConfig{.channels = {1}}));
+    const auto frame = ASSERT_NIL_P(streamer.read());
+    EXPECT_EQ(*frame.channels, (std::vector<std::uint32_t>{1}));
+    ASSERT_NE(frame.times, nullptr);
+    ASSERT_EQ(frame.times->size(), 1);
+    EXPECT_EQ(frame.times->at(0).series.clock, 9);
+    EXPECT_EQ(frame.times->at(0).series.at<std::int64_t>(0), 5);
 }
 }

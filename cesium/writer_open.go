@@ -78,16 +78,16 @@ var ErrNoSampleAtStart = errors.Wrap(
 	"start is not a sample of the source",
 )
 
-// ErrSourceDeleted is the error of each Commit and Close of a writer whose group has
+// errSourceDeleted is the error of each Commit and Close of a writer whose group has
 // TimeOf, after a delete of the source. Earlier commits keep their samples.
-var ErrSourceDeleted = errors.Wrap(
+var errSourceDeleted = errors.Wrap(
 	channel.ErrNotFound,
 	"the source of the group was deleted",
 )
 
-// ErrTimeOfHandoff is the error of a Handoff that would move a key into or out of a
+// errTimeOfHandoff is the error of a Handoff that would move a key into or out of a
 // group that has TimeOf. The Handoff moves nothing.
-var ErrTimeOfHandoff = errors.Wrap(
+var errTimeOfHandoff = errors.Wrap(
 	errors.ErrUnsupported,
 	"a handoff moves no key into or out of a group with a source",
 )
