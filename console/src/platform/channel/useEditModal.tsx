@@ -9,7 +9,7 @@
 
 import "@/platform/channel/EditModal.css";
 
-import { channel, status } from "@synnaxlabs/client";
+import { type channel, status } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -32,8 +32,7 @@ export interface EditModalParams {
 /** @returns why the data type of the channel cannot change, or null when it can. */
 const dataTypeLock = (payload: channel.Payload): string | null => {
   if (payload.isIndex) return "An index channel always holds timestamps.";
-  if (channel.isCalculationReadable(payload))
-    return "The calculation sets the data type.";
+  if (payload.calculated) return "The calculation sets the data type.";
   return null;
 };
 

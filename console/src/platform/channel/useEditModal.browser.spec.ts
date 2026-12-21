@@ -7,8 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { channel, DataType } from "@synnaxlabs/client";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+} from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -238,6 +241,20 @@ describe("useEditModal", () => {
 
     it("should lock the data type of a calculated channel and say why", async () => {
       const ch = await createTestCalculatedChannel(client);
+      await openModal(ch);
+      expect(trigger("int64").getAttribute("aria-disabled")).toBe("true");
+      expect(screen.getByText("The calculation sets the data type.")).toBeTruthy();
+    });
+
+    it("should lock the data type of a calculated channel whose calculation the user cannot read", async () => {
+      const { key } = await createTestCalculatedChannel(client);
+      const userClient = await createTestClientWithPolicy(client, {
+        name: "test",
+        objects: [channel.resourceID(0)],
+        actions: ["retrieve", "update"],
+      });
+      const ch = await userClient.channels.retrieve(key);
+      expect(channel.isCalculationReadable(ch.payload)).toBe(false);
       await openModal(ch);
       expect(trigger("int64").getAttribute("aria-disabled")).toBe("true");
       expect(screen.getByText("The calculation sets the data type.")).toBeTruthy();
