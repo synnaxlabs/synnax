@@ -41,6 +41,7 @@ var _ = Describe("DeviceMigration bindings", func() {
 		m          icd.Message
 		idx, value channel.Channel
 		virtual    channel.Channel
+		created    bool
 	)
 	BeforeEach(func(ctx SpecContext) {
 		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
@@ -84,10 +85,8 @@ var _ = Describe("DeviceMigration bindings", func() {
 			}),
 			jsonField("temp", "/temp", icd.FloatJSONField{}),
 		)
-		ic = icd.ICD{Name: "Plant", Messages: []icd.Message{m}}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return icdSvc.NewWriter(tx).Create(ctx, &ic)
-		})).To(Succeed())
+		ic = icd.ICD{Key: uuid.New(), Name: "Plant", Messages: []icd.Message{m}}
+		created = false
 		idx = createChannel(ctx, telem.TimestampT, channel.Channel{})
 		value = createChannel(ctx, telem.Float64T, idx)
 		virtual = channel.Channel{
@@ -101,19 +100,65 @@ var _ = Describe("DeviceMigration bindings", func() {
 		})).To(Succeed())
 	})
 
+	// request adds to ic a message with the payload of body that sends an HTTP request
+	// of method to path, with params, and returns it.
+	request := func(
+		body icd.Payload,
+		method xhttp.Method,
+		path string,
+		params ...icd.HTTPParameter,
+	) icd.Message {
+		msg := icd.Message{
+			Key:     uuid.New(),
+			Name:    string(method) + " " + path,
+			Payload: body,
+			HTTP: &icd.HTTPRequest{
+				Method:     method,
+				Path:       path,
+				Parameters: params,
+			},
+		}
+		ic.Messages = append(ic.Messages, msg)
+		return msg
+	}
+
+	// sends returns the binding that sends v as parameter key.
+	sends := func(key icd.FieldKey, v string) icd.WriteBinding {
+		return icd.WriteBinding{Variant: icd.ValueWriteBinding{
+			WriteBaseBinding: icd.WriteBaseBinding{Field: key},
+			Value:            icd.WriteValue{Variant: icd.StringWriteValue{Value: v}},
+		}}
+	}
+
+	// read returns an enabled endpoint that sends a GET request to path, with the
+	// query parameter unit=c, and reads m through bindings.
 	read := func(path string, bindings ...icd.ReadBinding) http.ReadEndpoint {
+		unit := icd.HTTPParameter{
+			Key:      uuid.New(),
+			Name:     "unit",
+			Location: icd.HTTPParameterLocationQuery,
+		}
+		req := request(
+			icd.Payload{Variant: icd.TextPayload{Delimiter: ","}},
+			xhttp.MethodGet,
+			path,
+			unit,
+		)
 		return http.ReadEndpoint{
-			Key:         uuid.New().String(),
-			Method:      xhttp.MethodGet,
-			Path:        path,
-			QueryParams: []xhttp.QueryParam{{Parameter: "unit", Value: "c"}},
-			ICD:         new(ic.Key),
+			Key: uuid.New().String(),
+			ICD: new(ic.Key),
+			Request: &icd.WriteMessage{
+				Message:  req.Key,
+				Bindings: []icd.WriteBinding{sends(unit.Key, "c")},
+			},
 			Messages: []icd.ReadMessage{
 				{Message: m.Key, Bindings: bindings},
 			},
 		}
 	}
 
+	// write returns an enabled endpoint that sends the payload of m in a PUT request to
+	// path, with its second field bound to each of chs.
 	write := func(path string, chs ...channel.Key) http.WriteEndpoint {
 		bindings := make([]icd.WriteBinding, len(chs))
 		for i, ch := range chs {
@@ -122,12 +167,11 @@ var _ = Describe("DeviceMigration bindings", func() {
 				Channel:          ch,
 			}}
 		}
+		msg := request(m.Payload, xhttp.MethodPut, path)
 		return http.WriteEndpoint{
 			Key:     uuid.New().String(),
-			Method:  xhttp.MethodPut,
-			Path:    path,
 			ICD:     new(ic.Key),
-			Message: &icd.WriteMessage{Message: m.Key, Bindings: bindings},
+			Message: &icd.WriteMessage{Message: msg.Key, Bindings: bindings},
 		}
 	}
 
@@ -147,6 +191,12 @@ var _ = Describe("DeviceMigration bindings", func() {
 		w := http.WriteConfig{Device: new(device.TypedKey(d)), Endpoints: writes}
 		w.SetKey(uuid.New())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if !created {
+				if err := icdSvc.NewWriter(tx).Create(ctx, &ic); err != nil {
+					return err
+				}
+				created = true
+			}
 			if err := gorp.NewCreate[uuid.UUID, *http.ReadConfig]().
 				Entry(&r).
 				Exec(ctx, tx); err != nil {
@@ -226,10 +276,7 @@ var _ = Describe("DeviceMigration bindings", func() {
 				jsonField("camel", "/sensorData/maxTemp", icd.FloatJSONField{}),
 				jsonField("snake", "/sensor_data/max_temp", icd.FloatJSONField{}),
 			)
-			ic = icd.ICD{Name: "Sensors", Messages: []icd.Message{m}}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return icdSvc.NewWriter(tx).Create(ctx, &ic)
-			})).To(Succeed())
+			ic = icd.ICD{Key: uuid.New(), Name: "Sensors", Messages: []icd.Message{m}}
 			other := createChannel(ctx, telem.Float64T, idx)
 			// The Console stored each path and pointer key in snake_case, whatever the
 			// case in the task.
@@ -332,6 +379,62 @@ var _ = Describe("DeviceMigration bindings", func() {
 			Channel: value.Key(),
 		})}, nil)
 		Expect(move(ctx).Reads).To(BeEmpty())
+	})
+
+	It("Should skip an endpoint whose ICD lacks its request", func(ctx SpecContext) {
+		r := read("/status", bind(1, value.Key()))
+		r.Request.Message = uuid.New()
+		w := write("/setpoint", value.Key())
+		w.Message.Message = m.Key
+		store(ctx, []http.ReadEndpoint{r}, []http.WriteEndpoint{w})
+		s := move(ctx)
+		Expect(s.Reads).To(BeEmpty())
+		Expect(s.Writes).To(BeEmpty())
+	})
+
+	It("Should put each path parameter into the path, and send the default of a "+
+		"parameter with no value", func(ctx SpecContext) {
+		unit := icd.HTTPParameter{
+			Key:      uuid.New(),
+			Name:     "unit",
+			Location: icd.HTTPParameterLocationPath,
+		}
+		mode := icd.HTTPParameter{
+			Key:      uuid.New(),
+			Name:     "mode",
+			Location: icd.HTTPParameterLocationQuery,
+			Default:  new("fast"),
+		}
+		token := icd.HTTPParameter{
+			Key:      uuid.New(),
+			Name:     "X-Token",
+			Location: icd.HTTPParameterLocationHeader,
+		}
+		req := request(
+			icd.Payload{Variant: icd.TextPayload{Delimiter: ","}},
+			xhttp.MethodGet,
+			"/units/{unit}/status{other}",
+			unit,
+			mode,
+			token,
+		)
+		r := read("/ignored", bind(1, value.Key()))
+		r.Request = &icd.WriteMessage{
+			Message: req.Key,
+			Bindings: []icd.WriteBinding{
+				sends(unit.Key, "pump 1/a%"),
+				sends(token.Key, "abc"),
+			},
+		}
+		store(ctx, []http.ReadEndpoint{r}, nil)
+		Expect(move(ctx).Reads).To(HaveExactElements(HaveField(
+			"Request",
+			server.ReadRequest{
+				Method: xhttp.MethodGet,
+				Path:   "/units/pump%201%2Fa%25/status{other}",
+				Query:  []xhttp.QueryParam{{Parameter: "mode", Value: "fast"}},
+			},
+		)))
 	})
 
 	It("Should skip a read from an ICD that no longer exists", func(ctx SpecContext) {

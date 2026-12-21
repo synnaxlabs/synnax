@@ -45,15 +45,21 @@ func (r stagedRequest) requestName() string {
 	return strings.TrimSpace(string(r.method) + " " + r.path)
 }
 
-// repair repairs r as repairRequest does, then drops each header with no value, each
-// later header with the name of an earlier one, and each later query parameter with
-// the name of an earlier one, as v0.62.1 sent the first. A header named Content-Type
-// drops too, in any letter case when anyCase is true. note receives each drop at path.
+// repair makes a method that is not valid GET, as the Driver sent it, and repairs r as
+// repairRequest does. It then drops each header with no value, each later header with
+// the name of an earlier one, and each later query parameter with the name of an
+// earlier one, as v0.62.1 sent the first. A header named Content-Type drops too, in
+// any letter case when anyCase is true. note receives each change at path.
 func (r *stagedRequest) repair(
 	anyCase bool,
 	path string,
 	note func(path, change string),
 ) {
+	if !r.method.IsValid() {
+		note(path+".method", "method "+strconv.Quote(string(r.method))+" became GET, "+
+			"which the Driver sent for it")
+		r.method = http.MethodGet
+	}
 	repairRequest(&r.path, &r.headers, &r.queryParams)
 	seen := make(set.Set[string], len(r.headers))
 	r.headers = slices.DeleteFunc(r.headers, func(h http.Header) bool {
@@ -230,11 +236,11 @@ func jsonFields(body string) ([]icd.JSONField, bool) {
 		if err != nil {
 			return nil, false
 		}
+		pointer := xjson.Pointer{name.String()}.String()
 		member, err := dec.ReadValue()
 		if err != nil {
 			return nil, false
 		}
-		pointer := xjson.Pointer{name.String()}.String()
 		fields = append(fields, staticField(member, newBase(taken, pointer)))
 	}
 	return fields, true

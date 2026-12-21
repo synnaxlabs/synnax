@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -61,33 +62,58 @@ var _ = Describe("Upgrade repair", func() {
 		maps.Copy(ep, endpoint)
 		return msgpack.EncodedJSON{"device": dev, "endpoints": []any{ep}}
 	}
-	// upgrade runs a shipped config through the import repair and the save checks, as
-	// the task upgrade does.
-	upgrade := func(ctx SpecContext, data msgpack.EncodedJSON) error {
-		decoded, err := svc.Write.Decode(ctx, 2, data)
-		if err != nil {
-			return err
-		}
-		normalized, err := decoded.Normalize(ctx, db)
-		if err != nil {
-			return err
-		}
-		_, err = svc.Write.Prepare(ctx, db, uuid.New(), "Valve", normalized)
-		return err
-	}
-	first := func(normalized msgpack.EncodedJSON) map[string]any {
+	// sent returns the path of msg and each header and query parameter that it sends
+	// with bindings, as "name: value" and "name=value".
+	sent := func(
+		msg icd.Message,
+		bindings []icd.WriteBinding,
+	) (path string, headers, query []string) {
 		GinkgoHelper()
-		eps, ok := normalized["endpoints"].([]any)
-		Expect(ok).To(BeTrue())
-		ep, ok := eps[0].(map[string]any)
-		Expect(ok).To(BeTrue())
-		return ep
+		Expect(msg.HTTP).ToNot(BeNil())
+		values := make(map[icd.FieldKey]string)
+		for _, b := range bindings {
+			if v, ok := b.Variant.(icd.ValueWriteBinding); ok {
+				values[v.Field] = as[icd.StringWriteValue](v.Value.Variant).Value
+			}
+		}
+		headers, query = []string{}, []string{}
+		for _, p := range msg.HTTP.Parameters {
+			v, ok := values[p.Key]
+			Expect(ok).To(BeTrue())
+			if p.Location == icd.HTTPParameterLocationHeader {
+				headers = append(headers, p.Name+": "+v)
+			} else {
+				query = append(query, p.Name+"="+v)
+			}
+		}
+		return msg.HTTP.Path, headers, query
 	}
-	endpoint := func(ctx SpecContext, data msgpack.EncodedJSON) map[string]any {
+	// importWrite imports a shipped write config as a new task, and returns its key
+	// and the message and bindings of its endpoint.
+	importWrite := func(
+		ctx SpecContext,
+		data msgpack.EncodedJSON,
+	) (uuid.UUID, icd.Message, []icd.WriteBinding) {
 		GinkgoHelper()
-		return first(
-			MustSucceed(MustSucceed(svc.Write.Decode(ctx, 2, data)).Normalize(ctx, db)),
+		normalized := MustSucceed(
+			MustSucceed(svc.Write.Decode(ctx, 2, data)).Normalize(ctx, db),
 		)
+		key := MustSucceed(tasks.Create(ctx, svc.Write, normalized))
+		var cfg http.WriteConfig
+		Expect(MustSucceed(svc.Write.Read(ctx, db, key)).Unmarshal(&cfg)).
+			To(Succeed())
+		Expect(cfg.Endpoints).To(HaveLen(1))
+		ep := cfg.Endpoints[0]
+		msg, ok := retrieveICD(ctx, *ep.ICD).Message(ep.Message.Message)
+		Expect(ok).To(BeTrue())
+		return key, msg, ep.Message.Bindings
+	}
+	// save saves the stored config of key again, as a new config.
+	save := func(ctx SpecContext, key uuid.UUID) error {
+		_, err := svc.Write.Prepare(
+			ctx, db, key, "Valve", MustSucceed(svc.Write.Read(ctx, db, key)),
+		)
+		return err
 	}
 
 	DescribeTable("Should repair a row that the Driver skipped or sent as is",
@@ -95,15 +121,15 @@ var _ = Describe("Upgrade repair", func() {
 			ctx SpecContext,
 			in map[string]any,
 			path string,
-			headers []any,
-			params []any,
+			headers []string,
+			query []string,
 		) {
-			data := shipped(in)
-			ep := endpoint(ctx, data)
-			Expect(ep["path"]).To(Equal(path))
-			Expect(ep["headers"]).To(Equal(headers))
-			Expect(ep["query_params"]).To(Equal(params))
-			Expect(upgrade(ctx, shipped(in))).To(Succeed())
+			key, msg, bindings := importWrite(ctx, shipped(in))
+			gotPath, gotHeaders, gotQuery := sent(msg, bindings)
+			Expect(gotPath).To(Equal(path))
+			Expect(gotHeaders).To(Equal(headers))
+			Expect(gotQuery).To(Equal(query))
+			Expect(save(ctx, key)).To(Succeed())
 		},
 		Entry(
 			"a header with no name",
@@ -112,8 +138,8 @@ var _ = Describe("Upgrade repair", func() {
 				map[string]any{"name": "Accept", "value": "json"},
 			}},
 			"/cmd",
-			[]any{map[string]any{"name": "Accept", "value": "json"}},
-			[]any{},
+			[]string{"Accept: json"},
+			[]string{},
 		),
 		Entry(
 			"a query parameter with no name",
@@ -121,46 +147,39 @@ var _ = Describe("Upgrade repair", func() {
 				map[string]any{"parameter": "", "value": "1"},
 			}},
 			"/cmd",
-			[]any{},
-			[]any{},
+			[]string{},
+			[]string{},
 		),
 		Entry(
 			"a query in the path",
 			map[string]any{"path": "/cmd?a=1&units=si"},
 			"/cmd",
-			[]any{},
-			[]any{
-				map[string]any{"parameter": "a", "value": "1"},
-				map[string]any{"parameter": "units", "value": "si"},
-			},
+			[]string{},
+			[]string{"a=1", "units=si"},
 		),
 		Entry(
 			"an unsorted query in the path",
 			map[string]any{"path": "/cmd?units=si&a=1"},
 			"/cmd",
-			[]any{},
-			[]any{
-				map[string]any{"parameter": "units", "value": "si"},
-				map[string]any{"parameter": "a", "value": "1"},
-			},
+			[]string{},
+			[]string{"units=si", "a=1"},
 		),
 		Entry(
 			"an encoded query in the path",
 			map[string]any{"path": "/cmd?city=New%20York&tag=a%2Bb"},
 			"/cmd",
-			[]any{},
-			[]any{
-				map[string]any{"parameter": "city", "value": "New York"},
-				map[string]any{"parameter": "tag", "value": "a+b"},
-			},
+			[]string{},
+			[]string{"city=New York", "tag=a+b"},
 		),
 	)
 
-	DescribeTable("Should set aside a row that could never have worked",
-		func(ctx SpecContext, in map[string]any, path string) {
-			Expect(upgrade(ctx, shipped(in))).To(SatisfyAll(
+	DescribeTable("Should import a row that could never have worked, and refuse "+
+		"its next save",
+		func(ctx SpecContext, in map[string]any, expected string) {
+			key, _, _ := importWrite(ctx, shipped(in))
+			Expect(save(ctx, key)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(path)),
+				MatchError(ContainSubstring(expected)),
 			))
 		},
 		Entry(
@@ -168,14 +187,19 @@ var _ = Describe("Upgrade repair", func() {
 			map[string]any{"headers": []any{
 				map[string]any{"name": "X Key", "value": "1"},
 			}},
-			"name",
+			`header name "X Key" must be a token`,
 		),
 		Entry(
 			"a header value with a line break",
 			map[string]any{"headers": []any{
 				map[string]any{"name": "Accept", "value": "a\r\nb"},
 			}},
-			"value",
+			"header value must not hold a control character",
+		),
+		Entry(
+			"a query in the path that repeats a name",
+			map[string]any{"path": "/cmd?a=1&a=2"},
+			"path must not hold a query",
 		),
 	)
 
@@ -192,15 +216,46 @@ var _ = Describe("Upgrade repair", func() {
 				"fields":       []any{},
 			}},
 		}
-		ep := first(
-			MustSucceed(MustSucceed(svc.Read.Decode(ctx, 2, data)).Normalize(ctx, db)),
+		normalized := MustSucceed(
+			MustSucceed(svc.Read.Decode(ctx, 2, data)).Normalize(ctx, db),
 		)
-		Expect(ep["path"]).To(Equal("/now"))
-		Expect(ep["headers"]).To(Equal([]any{}))
-		Expect(ep["query_params"]).To(Equal([]any{
-			map[string]any{"parameter": "units", "value": "si"},
-		}))
+		key := MustSucceed(tasks.Create(ctx, svc.Read, normalized))
+		var cfg http.ReadConfig
+		Expect(MustSucceed(svc.Read.Read(ctx, db, key)).Unmarshal(&cfg)).
+			To(Succeed())
+		ep := cfg.Endpoints[0]
+		msg, ok := retrieveICD(ctx, *ep.ICD).Message(ep.Request.Message)
+		Expect(ok).To(BeTrue())
+		path, headers, query := sent(msg, ep.Request.Bindings)
+		Expect(path).To(Equal("/now"))
+		Expect(headers).To(BeEmpty())
+		Expect(query).To(Equal([]string{"units=si"}))
 	})
+
+	It("Should refuse to import a shipped read whose path keeps a query",
+		func(ctx SpecContext) {
+			data := msgpack.EncodedJSON{
+				"device": dev,
+				"rate":   1,
+				"endpoints": []any{map[string]any{
+					"key":          "ep",
+					"method":       "GET",
+					"path":         "/now?a=1&a=2",
+					"headers":      []any{},
+					"query_params": []any{},
+					"fields":       []any{},
+				}},
+			}
+			normalized := MustSucceed(
+				MustSucceed(svc.Read.Decode(ctx, 2, data)).Normalize(ctx, db),
+			)
+			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "Clock", normalized)).
+				Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("path must not hold a query")),
+			))
+		},
+	)
 
 	DescribeTable("Should lower a shipped read rate above the maximum",
 		func(ctx SpecContext, rate, want float64) {
@@ -217,16 +272,5 @@ var _ = Describe("Upgrade repair", func() {
 		Entry("below the maximum", 20.0, 20.0),
 		Entry("at the maximum", 10000.0, 10000.0),
 		Entry("above the maximum", 50000.0, 10000.0),
-	)
-
-	It("Should set aside a query in the path that repeats a name",
-		func(ctx SpecContext) {
-			data := shipped(map[string]any{"path": "/cmd?a=1&a=2"})
-			Expect(endpoint(ctx, data)["path"]).To(Equal("/cmd?a=1&a=2"))
-			Expect(upgrade(ctx, data)).To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("path")),
-			))
-		},
 	)
 })

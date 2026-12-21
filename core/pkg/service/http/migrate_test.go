@@ -34,6 +34,7 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	xhttp "github.com/synnaxlabs/x/http"
+	"github.com/synnaxlabs/x/patch"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -130,8 +131,12 @@ var _ = Describe("Task migration", func() {
 				Entry(&ic).
 				Exec(ctx, db)).To(Succeed())
 			Expect(ic.Name).To(Equal("Telemetry"))
-			Expect(ic.Messages).To(HaveLen(1))
+			Expect(ic.Messages).To(HaveLen(2))
 			Expect(ic.Messages[0].Name).To(Equal("GET /telemetry"))
+			Expect(ic.Messages[0].HTTP).ToNot(BeNil())
+			Expect(ic.Messages[1].Name).To(Equal("GET /telemetry response"))
+			Expect(cfg.Endpoints[0].Request.Message).To(Equal(ic.Messages[0].Key))
+			Expect(cfg.Endpoints[0].Messages[0].Message).To(Equal(ic.Messages[1].Key))
 		},
 	)
 
@@ -157,19 +162,70 @@ var _ = Describe("Task migration", func() {
 					"endpoints": []any{ep},
 				},
 			}
-			svc, _, db := migrate(ctx, t)
+			svc, icds, db := migrate(ctx, t)
 			var cfg http.ReadConfig
 			Expect(MustSucceed(svc.Read.Read(ctx, db, t.Key)).Unmarshal(&cfg)).
 				To(Succeed())
-			Expect(cfg.Endpoints[0].Headers).To(Equal([]xhttp.Header{
-				{Name: "Accept", Value: "application/json"},
-			}))
-			Expect(cfg.Endpoints[0].QueryParams).To(Equal([]xhttp.QueryParam{
-				{Parameter: "limit", Value: ""},
-			}))
+			var ic icd.ICD
+			Expect(icds.NewRetrieve().
+				Where(icd.MatchKeys(*cfg.Endpoints[0].ICD)).
+				Entry(&ic).
+				Exec(ctx, db)).To(Succeed())
+			Expect(ic.Messages[0].HTTP.Parameters).To(HaveExactElements(
+				SatisfyAll(
+					HaveField("Name", "Accept"),
+					HaveField("Location", icd.HTTPParameterLocationHeader),
+				),
+				SatisfyAll(
+					HaveField("Name", "limit"),
+					HaveField("Location", icd.HTTPParameterLocationQuery),
+				),
+			))
+			Expect(cfg.Endpoints[0].Request.Bindings).To(HaveExactElements(
+				HaveField("Variant.Value.Variant", icd.StringWriteValue{
+					Value: "application/json",
+				}),
+				HaveField("Variant.Value.Variant", icd.StringWriteValue{}),
+			))
 		},
 	)
+
+	DescribeTable("Should store a Console-era read task that a later save accepts",
+		func(ctx SpecContext, ep map[string]any) {
+			t := v2.Task{
+				Key:  uuid.New(),
+				Name: "Status",
+				Type: "http_read",
+				Config: msgpack.EncodedJSON{
+					"rate":      1,
+					"endpoints": []any{ep},
+				},
+			}
+			svc, _, db := migrate(ctx, t)
+			data := MustSucceed(svc.Read.Read(ctx, db, t.Key))
+			MustSucceed(svc.Read.Prepare(ctx, db, t.Key, t.Name, data))
+		},
+		Entry("with a JSON body", func() map[string]any {
+			ep := endpoint("/values", map[string]any{"name": "X-Unit", "value": "7"})
+			ep["method"], ep["body"] = "POST", `{"all":true,"n":3}`
+			return ep
+		}()),
+		Entry("with a text body", func() map[string]any {
+			ep := endpoint("/values")
+			ep["method"], ep["body"] = "POST", "READ ALL"
+			return ep
+		}()),
+	)
 })
+
+// resetEndpoints returns the edit that sets the endpoints of a config to those of data,
+// so the save checks each of them again.
+func resetEndpoints(data msgpack.EncodedJSON) []patch.Cursor {
+	GinkgoHelper()
+	return []patch.Cursor{MustSucceed(patch.Begin(patch.Set{
+		Path: []string{"config", "endpoints"}, Value: data["endpoints"],
+	})).Next()}
+}
 
 func retrieveICD(ctx context.Context, key icd.Key) icd.ICD {
 	GinkgoHelper()
@@ -231,13 +287,17 @@ var _ = Describe("ICDMigration", func() {
 		Expect(gorp.WrapWriter[uuid.UUID, *http.ReadConfig](db).Set(
 			ctx,
 			&http.ReadConfig{Key: key, Rate: 1, Endpoints: []http.ReadEndpoint{{
-				Key:    "ep",
-				Method: "GET",
-				Path:   "/level",
+				Key: "ep",
 			}}},
 		)).To(Succeed())
 		b := MustSucceed(json.Marshal(http.InlineRead{
-			Endpoints: []http.InlineEndpoint{{Key: "ep", Index: index, Fields: fields}},
+			Endpoints: []http.InlineEndpoint{{
+				Key:    "ep",
+				Index:  index,
+				Fields: fields,
+				Method: xhttp.MethodGet,
+				Path:   "/level",
+			}},
 		}))
 		Expect(db.Set(ctx, v5.StagedFieldsKVKey(key), b)).To(Succeed())
 		names[key] = name
@@ -284,8 +344,10 @@ var _ = Describe("ICDMigration", func() {
 				Entry(&ic).
 				Exec(ctx, db)).To(Succeed())
 			Expect(ic.Name).To(Equal("Tank farm"))
-			Expect(ic.Messages).To(HaveLen(1))
+			Expect(ic.Messages).To(HaveLen(2))
 			Expect(ic.Messages[0].Name).To(Equal("GET /level"))
+			Expect(ic.Messages[1].Name).To(Equal("GET /level response"))
+			Expect(ep.Request.Message).To(Equal(ic.Messages[0].Key))
 		},
 	)
 
@@ -315,6 +377,39 @@ var _ = Describe("ICDMigration", func() {
 		MustSucceed(svc.Read.Prepare(ctx, db, key, "Tank farm", data))
 	})
 
+	It("Should store a read whose path keeps a query and whose header name is not a "+
+		"token, which a later edit keeps and a new config refuses",
+		func(ctx SpecContext) {
+			key := uuid.New()
+			Expect(gorp.WrapWriter[uuid.UUID, *http.ReadConfig](db).Set(
+				ctx,
+				&http.ReadConfig{Key: key, Rate: 1, Endpoints: []http.ReadEndpoint{{
+					Key: "ep",
+				}}},
+			)).To(Succeed())
+			b := MustSucceed(json.Marshal(http.InlineRead{
+				Endpoints: []http.InlineEndpoint{{
+					Key:     "ep",
+					Method:  xhttp.MethodGet,
+					Path:    "/status?json",
+					Headers: []xhttp.Header{{Name: "X Key", Value: "1"}},
+					Fields: []http.ReadField{{
+						Key:      "level",
+						Pointer:  "/level",
+						DataType: telem.Float64T,
+					}},
+				}},
+			}))
+			Expect(db.Set(ctx, v5.StagedFieldsKVKey(key), b)).To(Succeed())
+			names[key] = "Tank farm"
+			Expect(run(ctx)).To(Succeed())
+			data := MustSucceed(svc.Read.Read(ctx, db, key))
+			MustSucceed2(svc.Read.Edit(ctx, db, key, "Tank farm", resetEndpoints(data)))
+			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "Tank farm", data)).Error().
+				To(MatchError(ContainSubstring("must not hold a query")))
+		},
+	)
+
 	It("Should give a staged field with enum values states, and its fill value as "+
 		"its default", func(ctx SpecContext) {
 		key := stageEndpoint(ctx, "Tank farm", "", http.ReadField{
@@ -331,7 +426,7 @@ var _ = Describe("ICDMigration", func() {
 		})
 		Expect(run(ctx)).To(Succeed())
 		ic := retrieveICD(ctx, *read(ctx, key).Endpoints[0].ICD)
-		p, ok := ic.Messages[0].Payload.Variant.(icd.JSONPayload)
+		p, ok := ic.Messages[1].Payload.Variant.(icd.JSONPayload)
 		mode := MustBeOk(p, ok).Fields[0]
 		icdtestutil.ExpectStates(
 			ctx,
@@ -432,14 +527,17 @@ var _ = Describe("WriteICDMigration", func() {
 	stage := func(ctx SpecContext, name string, enums ...payload.EnumEntry) uuid.UUID {
 		GinkgoHelper()
 		key := uuid.New()
-		ep := http.WriteEndpoint{Key: "sp", Method: "PUT", Path: "/setpoint"}
+		ep := http.WriteEndpoint{Key: "sp"}
 		Expect(gorp.WrapWriter[uuid.UUID, *http.WriteConfig](db).Set(
 			ctx,
 			&http.WriteConfig{Key: key, Endpoints: []http.WriteEndpoint{ep}},
 		)).To(Succeed())
 		b := MustSucceed(json.Marshal(http.InlineWrite{
 			Endpoints: []http.InlineWriteEndpoint{{
-				Key: "sp",
+				Key:     "sp",
+				Method:  xhttp.MethodPut,
+				Path:    "/setpoint",
+				Headers: []xhttp.Header{{Name: "X Key", Value: "1"}},
 				Channel: http.ChannelField{
 					Pointer:    "/value",
 					Name:       "setpoint_cmd",
@@ -484,6 +582,8 @@ var _ = Describe("WriteICDMigration", func() {
 			Expect(ic.Name).To(Equal("Valves"))
 			Expect(ic.Messages).To(HaveLen(1))
 			Expect(ic.Messages[0].Name).To(Equal("PUT /setpoint"))
+			Expect(ic.Messages[0].HTTP.Method).To(Equal(xhttp.MethodPut))
+			Expect(ic.Messages[0].HTTP.Path).To(Equal("/setpoint"))
 			Expect(ep.Message.Message).To(Equal(ic.Messages[0].Key))
 			Expect(logs.FilterMessage("changed an HTTP write field to v5").All()).To(
 				HaveExactElements(WithTransform(
@@ -499,6 +599,16 @@ var _ = Describe("WriteICDMigration", func() {
 			)
 		},
 	)
+
+	It("Should store a write with a header name that is not a token, which a later "+
+		"edit keeps and a new config refuses", func(ctx SpecContext) {
+		key := stage(ctx, "Valves")
+		Expect(run(ctx)).To(Succeed())
+		data := MustSucceed(svc.Write.Read(ctx, db, key))
+		MustSucceed2(svc.Write.Edit(ctx, db, key, "Valves", resetEndpoints(data)))
+		Expect(svc.Write.Prepare(ctx, db, uuid.New(), "Valves", data)).Error().
+			To(MatchError(ContainSubstring(`header name "X Key" must be a token`)))
+	})
 
 	It("Should give a staged channel with enum values states", func(ctx SpecContext) {
 		key := stage(

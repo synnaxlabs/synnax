@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
@@ -70,12 +71,42 @@ func readMessage(m icd.Message, bindings ...map[string]any) map[string]any {
 	return map[string]any{"message": m.Key, "bindings": list}
 }
 
-// endpointOf returns an endpoint that reads one message of ic through read.
+// httpMessage returns a message of an ICD that sends an HTTP request of method to path
+// with no body, and names replies as its replies.
+func httpMessage(method xhttp.Method, path string, replies ...icd.Message) icd.Message {
+	keys := make([]icd.MessageKey, len(replies))
+	for i, r := range replies {
+		keys[i] = r.Key
+	}
+	return icd.Message{
+		Key:     uuid.New(),
+		Name:    string(method) + " " + path,
+		Payload: icd.Payload{Variant: icd.TextPayload{Delimiter: ","}},
+		Replies: keys,
+		HTTP:    &icd.HTTPRequest{Method: method, Path: path},
+	}
+}
+
+// requestOf returns the first message of ic that sends an HTTP request.
+func requestOf(ic icd.ICD) icd.Message {
+	GinkgoHelper()
+	for _, m := range ic.Messages {
+		if m.HTTP != nil {
+			return m
+		}
+	}
+	Fail("the ICD has no HTTP request")
+	return icd.Message{}
+}
+
+// endpointOf returns an endpoint that sends the first HTTP request of ic and reads one
+// message of ic through read.
 func endpointOf(ic icd.ICD, read map[string]any) map[string]any {
+	GinkgoHelper()
 	return map[string]any{
 		"key":      uuid.New().String(),
-		"path":     "/values",
 		"icd":      ic.Key,
+		"request":  map[string]any{"message": requestOf(ic).Key},
 		"messages": []any{read},
 	}
 }
@@ -138,15 +169,16 @@ var _ = Describe("Read config", func() {
 		}))
 	})
 
-	// format is an ICD with a Status message of a timestamp and a float, an Other
-	// message that no endpoint reads, and channels on one index to bind them to.
+	// format is an ICD with a GET /values request whose reply is a Status message of a
+	// timestamp and a float, an Other message that is no reply and that no endpoint
+	// reads, and channels on one index to bind them to.
 	type format struct {
 		ic         icd.ICD
 		m, other   icd.Message
 		idx, value channel.Channel
 	}
 
-	createFormat := func(ctx context.Context) format {
+	createFormatAt := func(ctx context.Context, path string) format {
 		GinkgoHelper()
 		m := jsonMessage("Status",
 			jsonField("ts", "/ts", icd.TimestampJSONField{
@@ -155,7 +187,9 @@ var _ = Describe("Read config", func() {
 			jsonField("temp", "/temp", icd.FloatJSONField{}),
 		)
 		other := jsonMessage("Other", jsonField("v", "/v", icd.FloatJSONField{}))
-		ic := icd.ICD{Name: "Plant", Messages: []icd.Message{m, other}}
+		ic := icd.ICD{Name: "Plant", Messages: []icd.Message{
+			httpMessage(xhttp.MethodGet, path, m), m, other,
+		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return icdSvc.NewWriter(tx).Create(ctx, &ic)
 		})).To(Succeed())
@@ -168,10 +202,14 @@ var _ = Describe("Read config", func() {
 			value: createChannel(ctx, telem.Float64T, idx),
 		}
 	}
+	createFormat := func(ctx context.Context) format {
+		GinkgoHelper()
+		return createFormatAt(ctx, "/values")
+	}
 
 	It("Should save and load an endpoint that names no ICD", func(ctx SpecContext) {
 		key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
-			"endpoints": []any{map[string]any{"key": "ep", "path": "/values"}},
+			"endpoints": []any{map[string]any{"key": "ep"}},
 		}))
 		data := MustSucceed(svc.Read.Read(ctx, db, key))
 		Expect(data["endpoints"]).To(HaveExactElements(SatisfyAll(
@@ -216,10 +254,9 @@ var _ = Describe("Read config", func() {
 	It("Should name an endpoint with an empty path that reads a message its ICD lacks "+
 		"as a new endpoint",
 		func(ctx SpecContext) {
-			f := createFormat(ctx)
+			f := createFormatAt(ctx, "")
 			lacked := jsonMessage("Lacked", jsonField("v", "/v", icd.FloatJSONField{}))
 			ep := endpointOf(f.ic, readMessage(lacked, binding(lacked, 0, f.value)))
-			ep["path"] = ""
 			Expect(svc.Read.Prepare(
 				ctx,
 				db,
@@ -320,6 +357,126 @@ var _ = Describe("Read config", func() {
 		),
 	)
 
+	Describe("Start check", func() {
+		It("Should save, then refuse at start, a message that is not a reply of the "+
+			"request", func(ctx SpecContext) {
+			f := createFormat(ctx)
+			key := MustSucceed(tasks.Create(ctx, svc.Read, readConfigOf(
+				f.ic, readMessage(f.other, binding(f.other, 0, f.value)),
+			)))
+			Expect(svc.Read.Check(ctx, db, key)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError("endpoints.0.messages.0.message: message Other is not a "+
+					"reply of request GET /values"),
+			))
+		})
+
+		It("Should save, then refuse at start, an enabled endpoint with no request",
+			func(ctx SpecContext) {
+				f := createFormat(ctx)
+				ep := endpointOf(f.ic, readMessage(f.m, binding(f.m, 1, f.value)))
+				delete(ep, "request")
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"endpoints": []any{ep},
+				}))
+				Expect(svc.Read.Check(ctx, db, key)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError("endpoints.0.request: required for an enabled endpoint"),
+				))
+			},
+		)
+
+		It("Should start a disabled endpoint with no request", func(ctx SpecContext) {
+			f := createFormat(ctx)
+			ep := endpointOf(f.ic, readMessage(f.m, binding(f.m, 1, f.value)))
+			delete(ep, "request")
+			ep["disabled"] = true
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"endpoints": []any{ep},
+			}))
+			Expect(svc.Read.Check(ctx, db, key)).To(Succeed())
+		})
+
+		It("Should start an endpoint whose request names each message it reads",
+			func(ctx SpecContext) {
+				f := createFormat(ctx)
+				key := MustSucceed(tasks.Create(ctx, svc.Read, readConfigOf(
+					f.ic, readMessage(f.m, binding(f.m, 1, f.value)),
+				)))
+				Expect(svc.Read.Check(ctx, db, key)).To(Succeed())
+			},
+		)
+	})
+
+	unit := uuid.New()
+	DescribeTable("Should reject a request with the path of the problem",
+		func(
+			ctx SpecContext,
+			edit func(f format, ep map[string]any) icd.Message,
+			path string,
+			msg string,
+		) {
+			f := createFormat(ctx)
+			ep := endpointOf(f.ic, readMessage(f.m, binding(f.m, 1, f.value)))
+			req := edit(f, ep)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icdSvc.NewWriter(tx).Apply(ctx, f.ic.Key, icd.NewSetAction(
+					icd.SetPayload{
+						Path:  []string{"messages", req.Key.String()},
+						Value: req,
+					},
+				))
+			})).To(Succeed())
+			Expect(svc.Read.Prepare(
+				ctx, db, uuid.New(), "Pump",
+				msgpack.EncodedJSON{"endpoints": []any{ep}},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(HavePrefix(path+": ")),
+				MatchError(ContainSubstring(msg)),
+			))
+		},
+		Entry("a message with no HTTP request", func(
+			f format, _ map[string]any,
+		) icd.Message {
+			req := requestOf(f.ic)
+			req.HTTP = nil
+			return req
+		}, "endpoints.0.request.message", "message GET /values has no HTTP request"),
+		Entry("a parameter with no value and no default", func(
+			f format, _ map[string]any,
+		) icd.Message {
+			req := requestOf(f.ic)
+			req.HTTP.Parameters = []icd.HTTPParameter{{
+				Key:      unit,
+				Name:     "unit",
+				Location: icd.HTTPParameterLocationQuery,
+			}}
+			return req
+		}, "endpoints.0.request.bindings."+unit.String(),
+			"message GET /values: query parameter unit needs a value or a default"),
+		Entry("a header value with a line break", func(
+			f format, ep map[string]any,
+		) icd.Message {
+			req := requestOf(f.ic)
+			p := icd.HTTPParameter{
+				Key:      uuid.New(),
+				Name:     "X-Unit",
+				Location: icd.HTTPParameterLocationHeader,
+			}
+			req.HTTP.Parameters = []icd.HTTPParameter{p}
+			ep["request"] = map[string]any{
+				"message": req.Key,
+				"bindings": []any{map[string]any{
+					"type":  "value",
+					"field": p.Key,
+					"value": map[string]any{"type": "string", "value": "a\nb"},
+				}},
+			}
+			return req
+		}, "endpoints.0.request.bindings.0.value", "header"),
+	)
+
 	Describe("A save after an ICD edit removes the message of an endpoint", func() {
 		var (
 			f      format
@@ -336,7 +493,6 @@ var _ = Describe("Read config", func() {
 		})
 
 		It("Should accept the endpoint that the edit broke", func(ctx SpecContext) {
-			stored["path"] = "/status"
 			MustSucceed2(svc.Read.Edit(ctx, db, key, "", setEndpoints(stored)))
 		})
 
@@ -454,6 +610,14 @@ var _ = Describe("Read config", func() {
 			}, "Endpoint GET /values: the ICD Plant does not have the message. Change "+
 				"the config, then deploy the task."),
 		)
+
+		It("Should change when the path of the request changes", func(ctx SpecContext) {
+			before := hash(ctx)
+			set(ctx, []string{
+				"messages", requestOf(f.ic).Key.String(), "http", "path",
+			}, "/v2/values")
+			Expect(hash(ctx)).ToNot(Equal(before))
+		})
 
 		It("Should not change when the name of the ICD changes", func(ctx SpecContext) {
 			before := hash(ctx)

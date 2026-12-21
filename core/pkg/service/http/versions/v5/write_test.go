@@ -50,6 +50,12 @@ func resolveWrite(
 	return ic, cfg, notes
 }
 
+// writeFields returns the fields of the first message of ic, which must be JSON.
+func writeFields(ic icdv1.ICD) []icdv1.JSONField {
+	GinkgoHelper()
+	return as[icdv1.JSONPayload](ic.Messages[0].Payload.Variant).Fields
+}
+
 // setpoint holds channel 42 of storedWriteConfig as a float64 channel.
 var setpoint = map[channel.Key]icdv0.Channel{42: {DataType: telem.Float64T}}
 
@@ -69,7 +75,7 @@ var _ = Describe("ResolveWriteConfig", func() {
 			Expect(ic.Messages).To(HaveLen(2))
 			Expect(ic.Messages[0].Name).To(Equal("PUT /setpoint"))
 			Expect(ic.Messages[1].Name).To(Equal("POST /valve"))
-			fields := jsonFields(ic)
+			fields := writeFields(ic)
 			Expect(fields).To(HaveLen(3))
 			value := as[icdv1.FloatJSONField](fields[0].Variant)
 			Expect(value.Name).To(Equal("value"))
@@ -86,12 +92,12 @@ var _ = Describe("ResolveWriteConfig", func() {
 			Expect(cfg.Endpoints[0].Message.Message).To(Equal(ic.Messages[0].Key))
 			Expect(cfg.Endpoints[1].ICD).To(Equal(new(ic.Key)))
 			Expect(cfg.Endpoints[1].Message.Message).To(Equal(ic.Messages[1].Key))
-			Expect(cfg.Endpoints[0].Message.Bindings).To(Equal([]icdv1.WriteBinding{{
+			Expect(cfg.Endpoints[0].Message.Bindings[0]).To(Equal(icdv1.WriteBinding{
 				Variant: icdv1.ChannelWriteBinding{
 					WriteBaseBinding: icdv1.WriteBaseBinding{Field: value.Key},
 					Channel:          42,
 				},
-			}}))
+			}))
 		},
 	)
 
@@ -139,7 +145,7 @@ var _ = Describe("ResolveWriteConfig", func() {
 		old := storedWriteConfig()
 		old.Endpoints[0].Fields = append(old.Endpoints[0].Fields, v4.WriteField{})
 		ic, _, notes := resolveWrite(ctx, old, setpoint)
-		Expect(jsonFields(ic)).To(HaveLen(3))
+		Expect(writeFields(ic)).To(HaveLen(3))
 		Expect(notes).To(HaveKeyWithValue(
 			"endpoints.0.fields.2",
 			"a null field was dropped",
@@ -152,7 +158,7 @@ var _ = Describe("ResolveWriteConfig", func() {
 			old.Endpoints[0].Channel.Pointer = ""
 			old.Endpoints[0].Fields = nil
 			ic, _, _ := resolveWrite(ctx, old, setpoint)
-			fields := jsonFields(ic)
+			fields := writeFields(ic)
 			Expect(fields).To(HaveLen(1))
 			Expect(fields[0].Base().Pointer).To(BeEmpty())
 		},
@@ -171,7 +177,7 @@ var _ = Describe("ResolveWriteConfig", func() {
 			ctx, nil, channelsOf(setpoint), "Plant", &cfg, in.Intern, nil,
 		))
 		Expect(ok).To(BeTrue())
-		value := as[icdv1.FloatJSONField](jsonFields(ic)[0].Variant)
+		value := as[icdv1.FloatJSONField](writeFields(ic)[0].Variant)
 		pending := in.Pending()
 		Expect(pending).To(HaveLen(1))
 		Expect(pending[0].Name).To(Equal("Plant: value"))

@@ -174,9 +174,9 @@ func detachMessages(_ context.Context, _ gorp.Tx, cfg *WriteConfig) error {
 	return nil
 }
 
-// writesOf returns the write of each enabled endpoint of cfg that names an ICD, named
-// after the HTTP request of its message, and the ICDs that they name, read through
-// snap. It returns a validation error for an endpoint that names only one of an ICD and
+// writesOf returns the write of each enabled endpoint of cfg that names an ICD, and
+// the ICDs that they name, read through snap. It returns a validation error for an
+// endpoint that names only one of an ICD and
 // a message.
 func (r writeResolver) writesOf(
 	ctx context.Context,
@@ -212,7 +212,6 @@ func (r writeResolver) writesOf(
 		}
 		writes = append(writes, write.Write{
 			Path:    []string{"endpoints", strconv.Itoa(i), "message"},
-			Name:    endpointName(icds[*ep.ICD], ep.Message.Message),
 			ICD:     *ep.ICD,
 			Message: *ep.Message,
 			HTTP:    true,

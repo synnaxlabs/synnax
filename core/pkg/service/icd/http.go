@@ -24,8 +24,9 @@ import (
 // schema of http.Path states it.
 var httpPath = regexp.MustCompile(`^[^?#[:space:]]*$`)
 
-// pathName matches a name between braces in a request path.
-var pathName = regexp.MustCompile(`\{([^{}]*)\}`)
+// pathName matches a name in a request path, from a { to the next }, as the Driver
+// reads it.
+var pathName = regexp.MustCompile(`\{([^}]*)\}`)
 
 // pathNames returns each name between braces in path, in order and with repeats.
 func pathNames(path string) []string {
