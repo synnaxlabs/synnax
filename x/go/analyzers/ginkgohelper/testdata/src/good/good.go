@@ -10,6 +10,7 @@
 package good
 
 import (
+	"io"
 	"strconv"
 	"testing"
 
@@ -91,6 +92,14 @@ func BenchmarkOpen(b *testing.B) {
 		Expect(1).To(Equal(1))
 	}
 	closeAll()
+}
+
+var runBench = func(b *testing.B) {
+	Expect(1).To(Equal(1))
+}
+
+func deferClose(c io.Closer) io.Closer {
+	return DeferClose(c)
 }
 
 func openBench(tb testing.TB) int {

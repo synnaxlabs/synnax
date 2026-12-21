@@ -42,6 +42,16 @@ func (fixture) check(a int) { // want "check asserts"
 	Ω(a).To(Equal(1))
 }
 
+type harness struct{}
+
+func (harness) Close() { // want "Close asserts"
+	Expect(1).To(Equal(1))
+}
+
+func entryArg(a int) { // want "entryArg asserts"
+	Expect(a).To(Equal(1))
+}
+
 var global = func() { // want "global asserts"
 	Eventually(func() int { return 1 }).Should(Equal(1))
 }
@@ -61,7 +71,11 @@ var _ = Describe("bad", func() {
 		defer GinkgoRecover()
 		Expect(1).To(Equal(1))
 	}
+	var h harness
+	DeferCleanup(h.Close)
+	DescribeTable("runs", func(f func(int)) { f(1) }, Entry("one", entryArg))
 	It("calls the helpers", func() {
+		h.Close()
 		open()
 		walk(1)
 		recovered()

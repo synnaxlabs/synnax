@@ -69,6 +69,7 @@ linters:
     - contextcheck # SY-6109
     - fatcontext # SY-6109
     - noctx # SY-6109
+    - ginkgohelper # Each module's helpers get GinkgoHelper() in a separate PR.
   settings:
     asasalint:
       use-builtin-exclusions: false

@@ -33,13 +33,14 @@ line for every caller. With it, the report points at the spec that called the he
 
 The analyzer checks each function declaration and each func literal assigned to a
 variable. It skips a function that takes a value of the testing package, such as a
-benchmark, and the func literals inside it. It also skips a _test.go file that does not
-import Ginkgo, such as a file of benchmarks. It reports one when its body calls Expect, Ω, Eventually, Consistently, or
-Fail, or an assertion of x/testutil such as MustSucceed or MustOpen, outside a nested
-func literal, and its first statement is not a GinkgoHelper() call. It skips a function
-that is passed to a Ginkgo node, such as the body of a DescribeTable, because Ginkgo
-reports the location of the node itself. Gomega methods, such as g.Expect in an
-Eventually poll, and the WithOffset forms do not count.`,
+benchmark, and the func literals inside it, and a _test.go file that does not import
+Ginkgo, such as a file of benchmarks. It reports one when its body calls Expect, Ω,
+Eventually, Consistently, or Fail, or an assertion of x/testutil such as MustSucceed or
+MustOpen, outside a nested func literal, and its first statement is not a
+GinkgoHelper() call. It skips a function that is passed as the body of a Ginkgo node,
+such as It or DescribeTable, because Ginkgo reports the location of the node itself.
+Gomega methods, such as g.Expect in an Eventually poll, and the WithOffset forms do not
+count.`,
 	Run: run,
 }
 
@@ -59,13 +60,23 @@ var assertions = map[string]set.Set[string]{
 		"MustSucceed2",
 		"MustCommit",
 		"MustBeOk",
-		"MustBeOK",
 		"MustOpen",
 		"MustOpenContext",
-		"DeferClose",
-		"DeferCloseContext",
 	),
 }
+
+// nodes are the Ginkgo functions whose failures report the location of the node, so a
+// function passed to one as its body needs no GinkgoHelper(). DeferCleanup and Entry
+// are left out: a failure in a function passed to them reports a line in the function.
+var nodes = set.New(
+	"It", "FIt", "PIt", "XIt",
+	"Specify", "FSpecify", "PSpecify", "XSpecify",
+	"BeforeEach", "AfterEach", "JustBeforeEach", "JustAfterEach",
+	"BeforeAll", "AfterAll",
+	"BeforeSuite", "AfterSuite", "SynchronizedBeforeSuite", "SynchronizedAfterSuite",
+	"ReportBeforeEach", "ReportAfterEach", "ReportBeforeSuite", "ReportAfterSuite",
+	"DescribeTable", "FDescribeTable", "PDescribeTable", "XDescribeTable",
+)
 
 func run(pass *analysis.Pass) (any, error) {
 	nodeFuncs := collectNodeFuncs(pass)
@@ -143,7 +154,7 @@ func checkLit(
 	lhs, rhs ast.Expr,
 ) {
 	lit, ok := ast.Unparen(rhs).(*ast.FuncLit)
-	if !ok {
+	if !ok || takesTesting(pass, lit.Type) {
 		return
 	}
 	id, ok := ast.Unparen(lhs).(*ast.Ident)
@@ -154,13 +165,13 @@ func checkLit(
 }
 
 // collectNodeFuncs returns the functions and variables that the package passes by name
-// to a Ginkgo function, such as the body of a DescribeTable.
+// to a Ginkgo node, such as the body of a DescribeTable.
 func collectNodeFuncs(pass *analysis.Pass) set.Set[types.Object] {
 	funcs := make(set.Set[types.Object])
 	for _, file := range pass.Files {
 		ast.Inspect(file, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
-			if !ok || !inPackage(pass, call, ginkgoPath) {
+			if !ok || !isNode(pass, call) {
 				return true
 			}
 			for _, arg := range call.Args {
@@ -245,7 +256,7 @@ func callee(pass *analysis.Pass, call *ast.CallExpr) *types.Func {
 	return fn
 }
 
-func inPackage(pass *analysis.Pass, call *ast.CallExpr, path string) bool {
+func isNode(pass *analysis.Pass, call *ast.CallExpr) bool {
 	fn := callee(pass, call)
-	return fn != nil && fn.Pkg().Path() == path
+	return fn != nil && fn.Pkg().Path() == ginkgoPath && nodes.Contains(fn.Name())
 }
