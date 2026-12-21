@@ -33,7 +33,11 @@ import { Orientation } from "@/schematic/node/common/orientation";
 import type { FormProps } from "@/schematic/node/spec";
 import { bind } from "@/schematic/node/symbol/bind";
 import { DimensionFields } from "@/schematic/node/symbol/DimensionFields";
-import { readoutState } from "@/schematic/node/symbol/readoutState";
+import {
+  readoutShown,
+  readoutState,
+  showReadout,
+} from "@/schematic/node/symbol/readoutState";
 import { type Resolved, useResolved } from "@/schematic/node/symbol/resolve";
 import { Valves } from "@/schematic/node/valves";
 import { Synnax } from "@/synnax";
@@ -390,19 +394,21 @@ const WarningSection = ({
   );
 
 interface ReadoutSectionProps {
-  /** The state that the readout shows. */
+  /** The state that the readout shows, as the drawing has it. */
   state: schematic.symbol.State;
 }
 
 const ReadoutSection = ({ state }: ReadoutSectionProps): ReactElement => {
   const [binding, handleChange] = NodeForm.useBinding(state.key);
+  const { value, onChange } = Base.useField(path.readout);
   return (
     <Base.Section title="Readout">
-      <NodeForm.NegatedSwitchField
-        path={path.readout.hidden}
-        label="Show readout"
-        padHelpText={false}
-      />
+      <Input.Item label="Show readout" padHelpText={false}>
+        <Input.Switch
+          value={readoutShown(state, value)}
+          onChange={(shown) => onChange(showReadout(state, value, shown))}
+        />
+      </Input.Item>
       {state.type === "number" && (
         <FormatFields binding={binding} onChange={handleChange} />
       )}
@@ -412,8 +418,9 @@ const ReadoutSection = ({ state }: ReadoutSectionProps): ReactElement => {
 
 const TelemetryForm = (): ReactElement => {
   const { spec, builtin, missing, failed } = useSymbol();
+  const bindings = Base.useFieldValue(path.states);
   const motion = builtin && spec?.states.some((s) => s.key === Flow.RATE.key) === true;
-  const readout = readoutState(spec, builtin);
+  const readout = readoutState(spec, builtin, bindings);
   return (
     <Base.Sections x>
       <WarningSection missing={missing} failed={failed} />
