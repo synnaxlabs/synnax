@@ -118,9 +118,7 @@ group_time(const x::telem::Frame &frame, const size_t i) {
         return nullptr;
     const auto group = frame.groups->at(i);
     if (group == x::telem::NO_GROUP) return nullptr;
-    for (const auto &t: *frame.times)
-        if (t.group == group) return &t.series;
-    return nullptr;
+    return frame.time(group);
 }
 
 void State::ingest(const x::telem::Frame &frame) {

@@ -1109,9 +1109,10 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			bad = &unreadFS{FS: fs}
 			fs = bad
 			now := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
-			open(ctx, cesium.WithClock(now), cesium.WithPartSize(1))
+			watch, taken := watchHeads()
+			open(ctx, cesium.WithClock(now), watch, cesium.WithPartSize(1))
 			writeClock(ctx, 30, 31)
-			switchTwice(now, fs)
+			switchTwice(now, taken)
 			Expect(fs.Exists(partFile)).To(BeTrue())
 			writeClock(ctx, 14, 15)
 			writeClock(ctx, 10, 11)

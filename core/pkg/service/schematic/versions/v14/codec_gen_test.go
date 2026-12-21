@@ -704,7 +704,10 @@ var _ = Describe("Codec", func() {
 					IndicatorHidden: false,
 					Orientation:     spatial.Location("top"),
 				}),
-				Readout:  v14.ReadoutConfig{Hidden: true, Orientation: new(spatial.OuterLocation("top"))},
+				Readout: v14.ReadoutConfig{
+					Hidden:      new(bool(true)),
+					Orientation: new(spatial.OuterLocation("top")),
+				},
 				Mirrored: true,
 			}}),
 		)
@@ -745,8 +748,11 @@ var _ = Describe("Codec", func() {
 				Expect(decoded.DecodeOrc(r)).To(Succeed())
 				Expect(decoded).To(Equal(original))
 			},
-			Entry("fully populated", v14.ReadoutConfig{Hidden: true, Orientation: new(spatial.OuterLocation("top"))}),
-			Entry("zero values", v14.ReadoutConfig{Hidden: false, Orientation: nil}),
+			Entry("fully populated", v14.ReadoutConfig{
+				Hidden:      new(bool(true)),
+				Orientation: new(spatial.OuterLocation("top")),
+			}),
+			Entry("zero values", v14.ReadoutConfig{Hidden: nil, Orientation: nil}),
 		)
 	})
 	Describe("ScaleIndicatorConfig", func() {
@@ -1236,7 +1242,10 @@ func BenchmarkEncodeDecodeNozzle(b *testing.B) {
 }
 
 func BenchmarkEncodeDecodeReadoutConfig(b *testing.B) {
-	seed := v14.ReadoutConfig{Hidden: true, Orientation: new(spatial.OuterLocation("top"))}
+	seed := v14.ReadoutConfig{
+		Hidden:      new(bool(true)),
+		Orientation: new(spatial.OuterLocation("top")),
+	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
 	for b.Loop() {
@@ -2404,7 +2413,10 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 				IndicatorHidden: false,
 				Orientation:     spatial.Location("top"),
 			}),
-			Readout:  v14.ReadoutConfig{Hidden: true, Orientation: new(spatial.OuterLocation("top"))},
+			Readout: v14.ReadoutConfig{
+				Hidden:      new(bool(true)),
+				Orientation: new(spatial.OuterLocation("top")),
+			},
 			Mirrored: true,
 		}}
 		w := orc.NewWriter(0)
@@ -2486,7 +2498,10 @@ func FuzzDecodeNozzle(f *testing.F) {
 
 func FuzzDecodeReadoutConfig(f *testing.F) {
 	{
-		seed := v14.ReadoutConfig{Hidden: true, Orientation: new(spatial.OuterLocation("top"))}
+		seed := v14.ReadoutConfig{
+			Hidden:      new(bool(true)),
+			Orientation: new(spatial.OuterLocation("top")),
+		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -2494,7 +2509,7 @@ func FuzzDecodeReadoutConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v14.ReadoutConfig{Hidden: false, Orientation: nil}
+		seed := v14.ReadoutConfig{Hidden: nil, Orientation: nil}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)

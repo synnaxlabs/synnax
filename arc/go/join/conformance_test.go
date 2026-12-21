@@ -72,5 +72,46 @@ var _ = Describe("Hold vectors", func() {
 			}
 			Expect(held).To(Equal(v.Held))
 		})
+
+		// A live join judges an input's last sample by arrival, so the live pass checks
+		// only the stamps of y at or before x's last stamp, where x always has a later
+		// sample and live and history agree. The C++ join runs the same pass.
+		It("Should "+v.Name+", live at the stamps up to x's last", func() {
+			if len(v.X.Seconds) == 0 {
+				Skip("x has no samples")
+			}
+			var now telem.TimeStamp
+			j := MustSucceed(join.New(join.Config{
+				Inputs: floatInputs(2),
+				Live:   true,
+				Now:    at(&now),
+			}))
+			if len(v.Back.Seconds) > 0 {
+				Expect(
+					j.Load(1, values(v.Back.Values...), stamps(0, v.Back.Seconds...)),
+				).
+					To(Succeed())
+			}
+			index := make([]float64, len(v.Y))
+			for k := range index {
+				index[k] = float64(k)
+			}
+			Expect(j.Push(0, values(index...), stamps(0, v.Y...))).To(Succeed())
+			Expect(j.Push(1, values(v.X.Values...), stamps(0, v.X.Seconds...))).
+				To(Succeed())
+			var out join.Output
+			j.Next(telem.TimeStamp(v.Y[len(v.Y)-1]*float64(telem.Second)), &out)
+			got, _ := samples(out)
+			held := make([]*float64, len(v.Y))
+			for _, s := range got {
+				held[s.alignment] = &s.values[1]
+			}
+			last := v.X.Seconds[len(v.X.Seconds)-1]
+			n := 0
+			for n < len(v.Y) && v.Y[n] <= last {
+				n++
+			}
+			Expect(held[:n]).To(Equal(v.Held[:n]))
+		})
 	}
 })

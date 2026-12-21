@@ -25,6 +25,10 @@ namespace driver::bypass::pipeline {
 /// series. A series that starts after time does not hold it.
 ReadStored read_stored(const std::shared_ptr<synnax::Synnax> &client);
 
+/// @returns a ReadSamples that reads, with an iterator of client, the samples that the
+/// Core stores on an index channel within bounds.
+ReadSamples read_samples(const std::shared_ptr<synnax::Synnax> &client);
+
 /// @brief creates the writer factory of the task with the key task. warn shows Core
 /// delivery warnings on the task status.
 std::shared_ptr<::driver::pipeline::WriterFactory> create_writer_factory(

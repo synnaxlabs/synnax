@@ -11,6 +11,7 @@ package storage
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"path"
 
@@ -20,8 +21,10 @@ import (
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/kv/pebblekv"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // Adopt makes the metadata store of the data directory of cfgs record the database
@@ -62,6 +65,84 @@ func Adopt(
 	return d.storeIdentity(ctx, m.id)
 }
 
+// RepairedError is a warning of the error handler: this start found damage in the
+// time-series files and repaired them, so the database can lack samples. Report lists
+// them.
+type RepairedError struct{ Report cesium.Report }
+
+// Error implements error.
+func (e RepairedError) Error() string {
+	return fmt.Sprintf(
+		"repaired damaged time-series files, and wrote storage log %d",
+		e.Report.Generation,
+	)
+}
+
+// damageRefusal is the text of an open with updates disabled that found damage.
+const damageRefusal = "the telemetry files are damaged. Run `synnax repair` to repair " +
+	"them, or start the Core, which repairs them"
+
+// headsLostRefusal is the text of an open that found no head or log of the database
+// of the time-series files, which a start does not repair.
+const headsLostRefusal = "the heads and logs of the telemetry files are lost. Put " +
+	"the lost `.head` and `.log` files back in the cesium directory, or run " +
+	"`synnax repair`, which sets aside every segment file and starts an empty database"
+
+// repairAndOpen repairs the time-series data of cfg on fs, which an open refused with
+// damage, an error that wraps cesium.ErrCorrupt, then opens it again, once. held is the
+// database identity that db stores. A read fault can pass, so it opens again also when
+// the repair found nothing. It sends the error handler of cfg a RepairedError once the
+// repair commits. The caller holds the lock of the directory.
+func repairAndOpen(
+	ctx context.Context,
+	cfg LayerConfig,
+	fs xfs.FS,
+	db kv.DB,
+	held uint64,
+	damage error,
+) (*cesium.DB, error) {
+	cfg.L.Warn(
+		"the time-series files are damaged. repairing them, which can take a while",
+		zap.Error(damage),
+	)
+	opts := tsOptions(cfg, fs, held, func(id uint64) error {
+		return writeIdentity(ctx, db, id)
+	})
+	rep, err := cesium.Repair(
+		ctx,
+		path.Join(cfg.Dirname, cesiumDir),
+		func(rep cesium.Report) bool {
+			// A crash after the repair commits would lose the list for good.
+			cfg.L.Warn(
+				"found this damage in the time-series files",
+				zap.Any("report", rep),
+			)
+			return true
+		},
+		opts...,
+	)
+	if committed, ok := errors.AsType[cesium.CommittedError](err); ok {
+		rep = committed.Report
+	}
+	if err != nil && !rep.Repaired {
+		return nil, errors.Join(
+			damage,
+			errors.Wrap(err, "failed to repair the time-series files"),
+		)
+	}
+	if rep.Repaired {
+		cfg.report(RepairedError{Report: rep})
+	}
+	if err != nil {
+		// Only the new names of the damaged files are missing, and no open reads them.
+		cfg.report(errors.Wrap(
+			err,
+			"repaired the time-series files, and failed to set their damaged files aside",
+		))
+	}
+	return openTS(ctx, cfg, fs, db)
+}
+
 // oldLayoutMsg says why a Core on the old storage layout has nothing to repair.
 const oldLayoutMsg = "nothing to repair: this Core uses the old storage layout"
 
@@ -70,12 +151,13 @@ const oldLayoutMsg = "nothing to repair: this Core uses the old storage layout"
 // writes nothing when confirm returns false. It holds the lock of the directory. It
 // refuses data that a Restore did not finish or that LayerConfig.Version did not
 // commit, as an open with updates disabled does, but it accepts data on the pointer log
-// layout whose update to that version failed, since a damaged log fails an update. It
-// returns a zero Report with each error: one that wraps ErrRefused while an update of
-// the data has not committed, one that wraps ErrLocked while another process holds the
-// directory, one that wraps cesium.ErrIdentity when the telemetry files belong to a
-// database other than the one that the metadata store records, and one that wraps
-// errors.ErrUnsupported when the Core or the directory uses the old storage layout.
+// layout whose update to that version failed, so that it repairs the data that the undo
+// put back. It returns a zero Report with each error: one that wraps ErrRefused while
+// an update of the data has not committed, one that wraps ErrLocked while another
+// process holds the directory, one that wraps cesium.ErrIdentity when the telemetry
+// files belong to a database other than the one that the metadata store records, and
+// one that wraps errors.ErrUnsupported when the Core or the directory uses the old
+// storage layout.
 func Repair(
 	ctx context.Context,
 	confirm func(cesium.Report) bool,

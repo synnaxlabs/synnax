@@ -194,10 +194,11 @@ var _ = Describe("Writers timed by a source", func() {
 	It("Should find the sample at start in a part", func(ctx SpecContext) {
 		root := xfs.NewMem()
 		now := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
-		openDB(ctx, root, cesium.WithClock(now), cesium.WithPartSize(1))
+		watch, taken := watchHeads()
+		openDB(ctx, root, cesium.WithClock(now), watch, cesium.WithPartSize(1))
 		writeSource(ctx, 10, 11, 12)
 		source := read(ctx, src)[0]
-		switchTwice(now, root)
+		switchTwice(now, taken)
 		Expect(root.Exists(partFile)).To(BeTrue())
 		w := openTimeOf(ctx, 11, a)
 		MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 1, 2), nil))
@@ -214,9 +215,10 @@ var _ = Describe("Writers timed by a source", func() {
 		func(ctx SpecContext) {
 			bad := &unreadFS{FS: xfs.NewMem()}
 			now := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
-			openDB(ctx, bad, cesium.WithClock(now), cesium.WithPartSize(1))
+			watch, taken := watchHeads()
+			openDB(ctx, bad, cesium.WithClock(now), watch, cesium.WithPartSize(1))
 			writeSource(ctx, 10, 11, 12)
-			switchTwice(now, bad)
+			switchTwice(now, taken)
 			Expect(bad.Exists(partFile)).To(BeTrue())
 			bad.fail(partFile)
 			// The state forgets the segments on a step after the head, so wait until a

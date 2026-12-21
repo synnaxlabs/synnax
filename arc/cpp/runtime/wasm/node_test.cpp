@@ -490,12 +490,14 @@ struct AddProgram {
     std::optional<wasm::Node> node;
     std::vector<std::string> changed_outputs;
 
-    AddProgram() {
+    explicit AddProgram(const bool inputs_joined = false) {
         mod = testutil::compile_text(
             client,
             "func add(a f32, b f32) f32 {\n    return a + b\n}"
         );
-        auto [opened, err] = wasm::Module::open({.program = mod});
+        auto [opened, err] = wasm::Module::open(
+            {.program = mod, .inputs_joined = inputs_joined}
+        );
         if (err) throw std::runtime_error(err.message());
         wasm_mod = std::move(opened);
         const auto &fn = mod.function("add");
@@ -532,7 +534,8 @@ struct AddProgram {
             ir.nodes.back(),
             std::move(node_state),
             func,
-            wasm_mod->strings()
+            wasm_mod->strings(),
+            wasm_mod->inputs_joined()
         );
     }
 
@@ -587,6 +590,39 @@ std::vector<x::telem::Timestamp> seconds(const std::vector<int64_t> &values) {
     for (const auto v: values)
         out.emplace_back(v * x::telem::SECOND);
     return out;
+}
+
+/// @brief with joined inputs, the outputs take the bounds of the input that stamps
+/// them. Otherwise they take the sum of the inputs' alignments and the union of their
+/// time ranges.
+TEST(NodeTest, GivesTheBoundsOfTheStampingInputWhenInputsAreJoined) {
+    for (const bool joined: {true, false}) {
+        SCOPED_TRACE(joined ? "joined" : "not joined");
+        AddProgram p(joined);
+        p.feed("a", 5, seconds({10, 20, 30}), {1, 2, 3});
+        p.feed("b", 7, seconds({10, 20}), {1, 2});
+        auto a = ASSERT_NIL_P(p.state->node("a"));
+        a.output(0)->time_range = x::telem::TimeRange(
+            10 * x::telem::SECOND.nanoseconds(),
+            31 * x::telem::SECOND.nanoseconds()
+        );
+        auto b = ASSERT_NIL_P(p.state->node("b"));
+        b.output(0)->time_range = x::telem::TimeRange(
+            5 * x::telem::SECOND.nanoseconds(),
+            21 * x::telem::SECOND.nanoseconds()
+        );
+        ASSERT_TRUE(p.next());
+        const auto want_alignment = joined ? x::telem::Alignment(5, 0)
+                                           : x::telem::Alignment(12, 0);
+        const auto want_range = x::telem::TimeRange(
+            (joined ? 10 : 5) * x::telem::SECOND.nanoseconds(),
+            31 * x::telem::SECOND.nanoseconds()
+        );
+        for (const auto &out: {p.output(), p.output_time()}) {
+            EXPECT_EQ(out->alignment, want_alignment);
+            EXPECT_EQ(out->time_range, want_range);
+        }
+    }
 }
 
 /// @brief an omitted channel holds its last sample, stamped from the fresh input.
