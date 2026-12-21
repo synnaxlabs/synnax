@@ -19,6 +19,8 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/icd/json.gen.h"
+#include "client/cpp/icd/types.gen.h"
 #include "client/cpp/testutil/pipe.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
@@ -648,12 +650,33 @@ sample_once(const std::shared_ptr<synnax::Synnax> &client, const x::json::json &
     return ctx->statuses.back();
 }
 
-/// @brief returns the arguments of a sample of a GET of path on server.
-x::json::json sample_args(const srv::Key &server, const std::string &path) {
+/// @returns a draft request message that sends method to path, with no body.
+synnax::icd::Message draft_message(const std::string &method, const std::string &path) {
+    synnax::icd::Message m;
+    m.key = x::uuid::create();
+    m.name = method + " " + path;
+    m.payload = synnax::icd::TextPayload{};
+    m.http = synnax::icd::HTTPRequest{.method = method, .path = path};
+    return m;
+}
+
+/// @returns the arguments of a sample of msg on server, with bindings.
+x::json::json sample_args(
+    const srv::Key &server,
+    const synnax::icd::Message &msg,
+    const std::vector<synnax::icd::WriteBinding> &bindings = {}
+) {
     return {
         {"server", server.to_string()},
-        {"endpoint", {{"method", "GET"}, {"path", path}}},
+        {"message", msg.to_json()},
+        {"request",
+         synnax::icd::WriteMessage{.message = msg.key, .bindings = bindings}.to_json()},
     };
+}
+
+/// @returns the arguments of a sample of a GET of path on server.
+x::json::json sample_args(const srv::Key &server, const std::string &path) {
+    return sample_args(server, draft_message("GET", path));
 }
 
 /// @brief samples a GET of /data on a new server whose mock answers with route.
@@ -753,14 +776,70 @@ TEST(HTTPScanTask, SampleMissingServer) {
     EXPECT_EQ(status.message, "Failed to read the server");
 }
 
-/// @brief it should refuse to sample an endpoint that a read task refuses.
-TEST(HTTPScanTask, SampleInvalidEndpoint) {
-    auto args = sample_args(x::uuid::create(), "/data");
-    args["endpoint"]["headers"] = {{{"name", "X-Key"}, {"value", ""}}};
-    const auto status = sample_once(nullptr, args);
+/// @brief it should refuse to sample a request that a read task refuses, and name the
+/// problem.
+TEST(HTTPScanTask, SampleInvalidRequest) {
+    auto msg = draft_message("GET", "/data/{id}");
+    msg.http->parameters.push_back(
+        {.key = x::uuid::create(),
+         .name = "id",
+         .location = synnax::icd::HTTP_PARAMETER_LOCATION_PATH}
+    );
+    const auto status = sample_once(nullptr, sample_args(x::uuid::create(), msg));
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(status.message, "Failed to parse sample command");
-    EXPECT_NE(status.description.find("headers"), std::string::npos);
+    EXPECT_EQ(status.message, "Failed to build the request");
+    EXPECT_EQ(
+        status.description,
+        "endpoint GET /data/{id}: parameter id needs a value"
+    );
+}
+
+/// @brief it should send a draft request message with the values of its bindings, as
+/// a read task sends it.
+TEST(HTTPScanTask, SampleSendsDraftMessage) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    testutil::Server mock(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::POST,
+                .path = "/devices/pump/data",
+                .response_body = R"({"pressure":1.5})",
+            }},
+        }
+    );
+    ASSERT_NIL(mock.start());
+    const auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("http_scan_test_rack"))
+    );
+    const auto server = ASSERT_NIL_P(
+        create_rack_server(*client, rack.key, mock.base_url())
+    );
+    auto msg = draft_message("POST", "/devices/{id}/data");
+    const auto id = x::uuid::create();
+    msg.http->parameters.push_back(
+        {.key = id, .name = "id", .location = synnax::icd::HTTP_PARAMETER_LOCATION_PATH}
+    );
+    synnax::icd::StringJSONField query;
+    query.key = x::uuid::create();
+    query.name = "query";
+    query.pointer = "/query";
+    msg.payload = synnax::icd::JSONPayload{.fields = {query}};
+    synnax::icd::ValueWriteBinding id_value;
+    id_value.field = id;
+    id_value.value = synnax::icd::StringWriteValue{.value = "pump"};
+    synnax::icd::ValueWriteBinding query_value;
+    query_value.field = query.key;
+    query_value.value = synnax::icd::StringWriteValue{.value = "latest"};
+    const auto status = sample_once(
+        client,
+        sample_args(server.key, msg, {id_value, query_value})
+    );
+    mock.stop();
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
+    const auto reqs = mock.received_requests();
+    ASSERT_EQ(reqs.size(), 1);
+    EXPECT_EQ(reqs[0].body, R"({"query":"latest"})");
+    EXPECT_EQ(reqs[0].headers.find("Content-Type")->second, "application/json");
 }
 
 /// @brief it should answer a sample command whose arguments do not parse with an
@@ -775,17 +854,39 @@ TEST(HTTPScanTask, SampleInvalidArgs) {
 /// @brief it should send a sample with the timeout and response size of the server,
 /// capped at SAMPLE_MAX_TIMEOUT and SAMPLE_MAX_RESPONSE_SIZE.
 TEST(HTTPScanTask, SampleRequestCaps) {
-    const auto endpoint = ::synnax::http::ReadEndpoint::parse(
-        x::json::Parser(x::json::json{{"method", "GET"}, {"path", "/data"}})
-    );
+    ReadRequest req{.config = {.method = Method::GET, .path = "/data"}};
     device::ConnectionConfig conn{.base_url = "http://127.0.0.1:1"};
-    auto request = sample_request(conn, endpoint);
+    auto request = ASSERT_NIL_P(sample_request(conn, req));
     EXPECT_EQ(request.timeout, x::telem::SECOND);
     EXPECT_EQ(request.max_response_size, SAMPLE_MAX_RESPONSE_SIZE);
     conn.timeout = 60 * x::telem::SECOND;
     conn.max_response_size = 1024;
-    request = sample_request(conn, endpoint);
+    request = ASSERT_NIL_P(sample_request(conn, req));
     EXPECT_EQ(request.timeout, SAMPLE_MAX_TIMEOUT);
     EXPECT_EQ(request.max_response_size, 1024);
+}
+
+/// @brief it should encode the body of a sample once, with the Content-Type of its
+/// format.
+TEST(HTTPScanTask, SampleRequestEncodesBody) {
+    synnax::icd::ICD ic;
+    ic.messages = {draft_message("PUT", "/data")};
+    synnax::icd::StringJSONField query;
+    query.key = x::uuid::create();
+    query.name = "query";
+    query.pointer = "/query";
+    query.default_ = "latest";
+    ic.messages[0].payload = synnax::icd::JSONPayload{.fields = {query}};
+    auto req = ASSERT_NIL_P(read_request(ic, ic.messages[0], {}, {}));
+    const auto request = ASSERT_NIL_P(
+        sample_request(device::ConnectionConfig{.base_url = "http://127.0.0.1:1"}, req)
+    );
+    EXPECT_EQ(request.method, Method::PUT);
+    EXPECT_EQ(request.url, "http://127.0.0.1:1/data");
+    EXPECT_EQ(request.body, R"({"query":"latest"})");
+    EXPECT_EQ(
+        request.headers,
+        (std::vector<std::string>{"Content-Type: application/json"})
+    );
 }
 }

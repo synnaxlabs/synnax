@@ -12,13 +12,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
-#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "client/cpp/icd/types.gen.h"
 #include "x/cpp/errors/errors.h"
-#include "x/cpp/json/json.h"
 #include "x/cpp/strings/strings.h"
 #include "x/cpp/telem/telem.h"
 
@@ -81,6 +80,12 @@ inline std::string endpoint_name(const std::string &method, const std::string &p
     return "endpoint " + method + " " + path;
 }
 
+/// @brief names an endpoint in an error by the method and the path of its request, as
+/// endpoint_name with a method and a path does.
+inline std::string endpoint_name(const synnax::icd::HTTPRequest &request) {
+    return endpoint_name(request.method, request.path);
+}
+
 /// @brief returns true if the method allows a request body.
 constexpr bool has_request_body(const Method m) {
     switch (m) {
@@ -116,6 +121,8 @@ struct RequestConfig {
     std::map<std::string, std::string> headers;
     /// @brief request body Content-Type; omitted when empty.
     std::string request_content_type;
+    /// @brief the idempotent flag of the request that device::build_request builds.
+    bool idempotent = false;
 };
 
 /// @brief default cap on in-flight requests sharing a base URL.
@@ -188,52 +195,31 @@ struct Response {
     [[nodiscard]] std::string body_excerpt() const { return excerpt(this->body); }
 };
 
-/// @brief validates an endpoint's method, headers, and query parameters,
-/// accumulating errors on parser. Header and query parameter names must be
-/// non-empty and unique within the endpoint, and header values non-empty.
-template<typename Endpoint>
-void validate_request(const Endpoint &ep, x::json::Parser &parser) {
-    if (auto [method, err] = parse_method(ep.method); err)
-        parser.field_err("endpoints.method", err);
-    std::set<std::string> names;
-    for (const auto &h: ep.headers) {
-        if (h.name.empty())
-            parser.field_err("endpoints.headers.name", "this field is required");
-        else if (!names.insert(h.name).second)
-            parser.field_err(
-                "endpoints.headers.name",
-                "duplicate header '" + h.name + "'"
-            );
-        if (h.value.empty())
-            parser.field_err("endpoints.headers.value", "this field is required");
-    }
-    std::set<std::string> params;
-    for (const auto &qp: ep.query_params)
-        if (qp.parameter.empty())
-            parser.field_err(
-                "endpoints.query_params.parameter",
-                "this field is required"
-            );
-        else if (!params.insert(qp.parameter).second)
-            parser.field_err(
-                "endpoints.query_params.parameter",
-                "duplicate query parameter '" + qp.parameter + "'"
-            );
-}
+/// @brief the request that sends a message of an ICD over HTTP.
+struct MessageRequest {
+    /// @brief the method, path, query parameters, headers, and idempotent flag of the
+    /// request. When the method sends a body, it also holds the content type of the
+    /// format of the message: application/json, text/plain, or
+    /// application/octet-stream.
+    RequestConfig config;
+    /// @brief the bindings of the fields of the body: each binding of the message that
+    /// fills no parameter.
+    std::vector<synnax::icd::WriteBinding> payload;
+};
 
-/// @brief derives the static request configuration from a read or write endpoint's
-/// method, path, headers, and query parameters. Assumes the endpoint has already
-/// been validated.
-template<typename Endpoint>
-[[nodiscard]] RequestConfig request_config(const Endpoint &ep) {
-    RequestConfig req;
-    req.method = parse_method(ep.method).first;
-    req.path = ep.path;
-    for (const auto &h: ep.headers)
-        if (!h.name.empty()) req.headers.emplace(h.name, h.value);
-    for (const auto &qp: ep.query_params)
-        if (!qp.parameter.empty()) req.query_params.emplace(qp.parameter, qp.value);
-    return req;
-}
+/// @brief builds the request that sends msg with the values of bindings. A parameter
+/// takes the string of its value binding, or else its default. A {name} in the path of
+/// a path parameter takes its value as one encoded segment, and any other {name}
+/// stays.
+/// @returns CONFIGURATION_ERROR when msg has no HTTP request, which names msg. Returns
+/// CONFIGURATION_ERROR that names the endpoint as endpoint_name does when the method is
+/// unknown, when a parameter has no name, an unknown location, a name that another
+/// parameter of its location has, no value, or an empty header or path value, and when
+/// a binding puts a parameter on a channel, gives it a value that is not a string, or
+/// gives it a second value.
+[[nodiscard]] std::pair<MessageRequest, x::errors::Error> request_config(
+    const synnax::icd::Message &msg,
+    const std::vector<synnax::icd::WriteBinding> &bindings
+);
 
 }

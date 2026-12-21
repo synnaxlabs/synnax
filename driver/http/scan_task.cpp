@@ -8,8 +8,10 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <cstdint>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <variant>
@@ -18,6 +20,7 @@
 #include "client/cpp/synnax.h"
 #include "x/cpp/json/json.h"
 
+#include "driver/codec/json.h"
 #include "driver/http/device/device.h"
 #include "driver/http/errors/errors.h"
 #include "driver/http/read_task.h"
@@ -98,6 +101,17 @@ health_check_request(const srv::Server &server, const secret::Reader &reader) {
     // Every scan sends the same health check.
     request.idempotent = true;
     return {std::move(request), x::errors::NIL};
+}
+
+/// @returns the key of each enumeration that a JSON field of msg links.
+std::vector<synnax::enumeration::Key>
+linked_enumerations(const synnax::icd::Message &msg) {
+    std::set<synnax::enumeration::Key> keys;
+    if (const auto *p = std::get_if<synnax::icd::JSONPayload>(&msg.payload))
+        for (const auto &f: p->fields)
+            if (const auto *st = codec::states_of(f); st != nullptr)
+                keys.insert(st->enumeration);
+    return {keys.begin(), keys.end()};
 }
 
 /// @brief sets status from the reply to the health check of server.
@@ -237,23 +251,25 @@ bool Scanner::exec(
     return true;
 }
 
-Request sample_request(
-    const device::ConnectionConfig &conn,
-    const ::synnax::http::ReadEndpoint &endpoint
-) {
-    auto request = build_requests(conn, {endpoint}).front();
+std::pair<Request, x::errors::Error>
+sample_request(const device::ConnectionConfig &conn, ReadRequest &req) {
+    auto request = device::build_request(conn, req.config);
+    if (req.body.has_value()) {
+        std::vector<std::uint8_t> payload;
+        if (const auto err = req.body->encode(payload)) return {Request{}, err};
+        request.body.assign(payload.begin(), payload.end());
+    }
     request.max_response_size = std::min(
         request.max_response_size,
         SAMPLE_MAX_RESPONSE_SIZE
     );
     request.timeout = std::min(request.timeout, SAMPLE_MAX_TIMEOUT);
-    return request;
+    return {std::move(request), x::errors::NIL};
 }
 
 void Scanner::sample(const synnax::task::Command &cmd) const {
     x::json::Parser parser(cmd.args);
     const SampleCommandArgs args(parser);
-    validate_request(args.endpoint, parser);
     synnax::task::Status status{
         .name = this->task.name,
         .variant = synnax::status::VARIANT_ERROR,
@@ -277,6 +293,28 @@ void Scanner::sample(const synnax::task::Command &cmd) const {
         );
         return;
     }
+    codec::Enumerations enumerations;
+    if (const auto keys = linked_enumerations(args.message); !keys.empty()) {
+        auto [found, err] = this->ctx->client->enumerations.retrieve(keys);
+        if (err) {
+            fail("Failed to read the enumerations of the request", err.data());
+            return;
+        }
+        for (auto &en: found)
+            enumerations.emplace(en.key, std::move(en));
+    }
+    synnax::icd::ICD ic;
+    ic.messages = {args.message};
+    auto [req, req_err] = read_request(
+        ic,
+        ic.messages.front(),
+        args.request.bindings,
+        enumerations
+    );
+    if (req_err) {
+        fail("Failed to build the request", req_err.data());
+        return;
+    }
     const auto [conn, conn_err] = device::retrieve_connection(
         *this->ctx->client,
         *this->reader,
@@ -286,7 +324,11 @@ void Scanner::sample(const synnax::task::Command &cmd) const {
         fail("Failed to read the server", conn_err.data());
         return;
     }
-    const auto request = sample_request(conn, args.endpoint);
+    const auto [request, encode_err] = sample_request(conn, req);
+    if (encode_err) {
+        fail("Failed to build the request", encode_err.data());
+        return;
+    }
     const auto [resp, err] = this->processor->execute(request);
     if (err.matches(errors::TOO_LARGE_ERROR)) {
         fail(

@@ -78,6 +78,10 @@ struct ConnectionConfig {
 [[nodiscard]] Request
 build_request(const ConnectionConfig &conn, const RequestConfig &req);
 
+/// @returns the request of each of reqs on conn, as build_request builds it, in order.
+[[nodiscard]] std::vector<Request>
+build_requests(const ConnectionConfig &conn, const std::vector<RequestConfig> &reqs);
+
 /// @brief reads the credentials of the server of a task, and builds the request of each
 /// endpoint with them. A task calls it on each start, so a start sends credentials that
 /// changed while the task was stopped.

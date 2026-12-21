@@ -232,6 +232,13 @@ CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) {
 
     for (const auto &hdr: req.headers)
         t.headers = curl_slist_append(t.headers, hdr.c_str());
+    // libcurl sends a form Content-Type with a body that has none. An empty header
+    // stops it, and libcurl sends no header for it.
+    if (has_request_body(req.method) &&
+        std::ranges::none_of(req.headers, [](const std::string &hdr) {
+            return absl::StartsWithIgnoreCase(hdr, "Content-Type:");
+        }))
+        t.headers = curl_slist_append(t.headers, "Content-Type:");
 
     if (t.headers != nullptr) curl_easy_setopt(handle, CURLOPT_HTTPHEADER, t.headers);
 

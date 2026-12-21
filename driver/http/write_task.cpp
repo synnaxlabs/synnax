@@ -18,14 +18,13 @@
 #include <set>
 #include <span>
 #include <string>
-#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
 
 #include "client/cpp/http/json.gen.h"
 #include "client/cpp/synnax.h"
-#include "x/cpp/payload/types.gen.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/strings/strings.h"
 
 #include "driver/common/common.h"
@@ -38,13 +37,6 @@
 
 namespace driver::http {
 namespace {
-/// @brief the content type of a request body in each message format.
-const std::unordered_map<std::string, std::string> CONTENT_TYPES = {
-    {x::payload::FORMAT_JSON, "application/json"},
-    {x::payload::FORMAT_TEXT, "text/plain"},
-    {x::payload::FORMAT_BINARY, "application/octet-stream"},
-};
-
 /// @returns the command channels of the enabled endpoints.
 std::set<synnax::channel::Key>
 command_keys(const std::vector<::synnax::http::WriteEndpoint> &endpoints) {
@@ -109,8 +101,6 @@ WriteTaskConfig::parse(const synnax::task::Task &task) {
         cfg
     ) = ::synnax::http::WriteConfig::parse(parser);
     if (!cfg.device) parser.field_err("device", "this field is required");
-    for (const auto &ep: cfg.endpoints)
-        validate_request(ep, parser);
     if (std::ranges::all_of(cfg.endpoints, &::synnax::http::WriteEndpoint::disabled))
         parser.field_err("endpoints", "at least one enabled endpoint is required");
     if (!parser.ok()) return {std::move(cfg), parser.error()};
@@ -462,21 +452,14 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
 
     auto [built, writers_err] = build_writers(*ctx->client, cfg.endpoints);
     if (writers_err) return {common::ConfigureResult{}, writers_err};
-    auto &writers = built.writers;
-
-    std::vector<std::string> formats;
-    formats.reserve(writers.size());
-    for (const auto &writer: writers)
-        formats.push_back(writer.format());
 
     auto [server, server_err] = ctx->client->http.servers.retrieve(cfg.device.value());
     if (server_err) return {common::ConfigureResult{}, server_err};
-    device::RequestBuilder builder =
-        [server, reader, endpoints = cfg.endpoints, formats = std::move(formats)]()
+    device::RequestBuilder builder = [server, reader, configs = built.requests]()
         -> std::pair<std::vector<Request>, x::errors::Error> {
         const auto [conn, err] = device::read_connection(server, reader);
         if (err) return {std::vector<Request>{}, err};
-        return {build_requests(conn, endpoints, formats), x::errors::NIL};
+        return {device::build_requests(conn, configs), x::errors::NIL};
     };
     // A deploy with credentials that the Driver cannot read fails here, before it
     // replaces a running task.
@@ -487,8 +470,8 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
         built.commands,
         processor,
         std::move(builder),
-        std::move(writers),
-        idempotent_endpoints(cfg.endpoints),
+        std::move(built.writers),
+        idempotent_endpoints(built.requests),
         retry_cfg
     );
 
@@ -523,72 +506,70 @@ std::pair<Writers, x::errors::Error> build_writers(
         keys
     );
     if (retrieve_err) return {Writers(), retrieve_err};
+    return build_writers(resources, endpoints);
+}
+
+std::pair<Writers, x::errors::Error> build_writers(
+    const driver::icd::Resources &resources,
+    const std::vector<::synnax::http::WriteEndpoint> &endpoints
+) {
+    const auto refuse = [](const std::string &message) {
+        return std::pair{
+            Writers(),
+            x::errors::Error(driver::errors::CONFIGURATION_ERROR, message),
+        };
+    };
     Writers built;
-    auto &writers = built.writers;
-    writers.reserve(endpoints.size());
+    built.writers.reserve(endpoints.size());
+    built.requests.reserve(endpoints.size());
     for (const auto &ep: endpoints) {
         if (ep.disabled) continue;
-        const auto name = endpoint_name(ep.method, ep.path);
         if (!ep.icd.has_value() || !ep.message.has_value())
-            return {
-                Writers(),
-                x::errors::Error(
-                    driver::errors::CONFIGURATION_ERROR,
-                    name + " sends no message. Open the task and pick a message for it."
-                ),
-            };
+            return refuse(
+                "An endpoint sends no message. Open the task and pick a message for it."
+            );
         const auto ic = std::ranges::find(
             resources.icds,
             *ep.icd,
             &synnax::icd::ICD::key
         );
         if (ic == resources.icds.end())
-            return {
-                Writers(),
-                x::errors::Error(
-                    driver::errors::CONFIGURATION_ERROR,
-                    name + ": ICD " + ep.icd->to_string() + " does not exist"
-                ),
-            };
+            return refuse(
+                "The ICD " + ep.icd->to_string() + " of an endpoint does not exist"
+            );
+        const auto msg = std::ranges::find(
+            ic->messages,
+            ep.message->message,
+            &synnax::icd::Message::key
+        );
+        if (msg == ic->messages.end())
+            return refuse(
+                "The ICD " + ic->name + " does not have the message of an endpoint"
+            );
+        auto [req, req_err] = request_config(*msg, ep.message->bindings);
+        if (req_err) return {Writers(), req_err};
         auto [writer, err] = driver::icd::Writer::create(
-            *ep.message,
+            synnax::icd::WriteMessage{
+                .message = msg->key,
+                .bindings = std::move(req.payload),
+            },
             *ic,
             resources.channels,
             resources.enumerations
         );
-        if (err) return {Writers(), err.wrap(name)};
-        writers.push_back(std::move(writer));
+        if (err) return {Writers(), err.wrap(endpoint_name(*msg->http))};
+        built.writers.push_back(std::move(writer));
+        built.requests.push_back(std::move(req.config));
     }
-    built.commands = resources.channels_of(keys);
+    built.commands = resources.channels_of(command_keys(endpoints));
     return {std::move(built), x::errors::NIL};
 }
 
-std::vector<bool>
-idempotent_endpoints(const std::vector<::synnax::http::WriteEndpoint> &endpoints) {
+std::vector<bool> idempotent_endpoints(const std::vector<RequestConfig> &requests) {
     std::vector<bool> idempotent;
-    for (const auto &ep: endpoints)
-        if (!ep.disabled)
-            idempotent.push_back(
-                ep.idempotent || is_idempotent(parse_method(ep.method).first)
-            );
+    idempotent.reserve(requests.size());
+    for (const auto &req: requests)
+        idempotent.push_back(req.idempotent || is_idempotent(req.method));
     return idempotent;
-}
-
-std::vector<Request> build_requests(
-    const device::ConnectionConfig &conn,
-    const std::vector<::synnax::http::WriteEndpoint> &endpoints,
-    const std::vector<std::string> &formats
-) {
-    std::vector<Request> requests;
-    requests.reserve(formats.size());
-    for (const auto &ep: endpoints) {
-        if (ep.disabled) continue;
-        auto req_cfg = request_config(ep);
-        req_cfg.request_content_type = CONTENT_TYPES.at(formats.at(requests.size()));
-        auto req = device::build_request(conn, req_cfg);
-        req.idempotent = ep.idempotent;
-        requests.push_back(std::move(req));
-    }
-    return requests;
 }
 }

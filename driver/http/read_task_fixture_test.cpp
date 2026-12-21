@@ -31,6 +31,7 @@
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/codec/testutil/fixture.h"
 #include "driver/errors/errors.h"
@@ -122,6 +123,26 @@ std::int64_t expected_time(
     return b.times.at(*rm.time);
 }
 
+/// @returns the message of ic with key.
+const synnax::icd::Message &
+message_of(const synnax::icd::ICD &ic, const synnax::icd::MessageKey &key) {
+    return *std::ranges::find(ic.messages, key, &synnax::icd::Message::key);
+}
+
+/// @brief points the request of ep at a copy of its request message in ic that sends
+/// to path.
+void send_to(
+    ::synnax::http::ReadEndpoint &ep,
+    synnax::icd::ICD &ic,
+    const std::string &path
+) {
+    auto request = message_of(ic, ep.request.value().message);
+    request.key = x::uuid::create();
+    request.http.value().path = path;
+    ep.request->message = request.key;
+    ic.messages.push_back(std::move(request));
+}
+
 /// @brief returns the times of the time group at position group in fr.
 std::vector<std::int64_t> times(const x::telem::Frame &fr, const std::uint32_t group) {
     std::vector<std::int64_t> out;
@@ -152,7 +173,7 @@ TEST(ReadTaskFixtures, TimeEachIndexByTheTimeRule) {
         for (auto &ch: parse_all<synnax::channel::Channel>(doc.at("channels")))
             channels.emplace(ch.key, std::move(ch));
         const auto icds = parse_all<synnax::icd::ICD>(doc.at("icds"));
-        auto readers = ASSERT_NIL_P(build_readers(
+        auto endpoints = ASSERT_NIL_P(build_endpoints(
             icd::Resources{.icds = icds, .channels = channels},
             cfg.endpoints
         ));
@@ -160,16 +181,11 @@ TEST(ReadTaskFixtures, TimeEachIndexByTheTimeRule) {
         std::int64_t seconds = 1700000000;
         for (std::size_t i = 0; i < cfg.endpoints.size(); i++) {
             const auto &ep = cfg.endpoints[i];
-            auto &reader = readers.endpoints[i];
+            auto &reader = endpoints.readers[i];
             const auto &ic = *std::ranges::find(icds, *ep.icd, &synnax::icd::ICD::key);
             const auto groups = reader.time_groups();
             for (const auto &rm: ep.messages) {
-                const auto &msg = *std::ranges::find(
-                    ic.messages,
-                    rm.message,
-                    &synnax::icd::Message::key
-                );
-                const auto b = body(msg, seconds);
+                const auto b = body(message_of(ic, rm.message), seconds);
                 x::telem::Frame fr;
                 ASSERT_TRUE(
                     ASSERT_NIL_P(reader.read(x::testutil::bytes(b.text), RECEIVED, fr))
@@ -210,8 +226,9 @@ TEST(ReadTaskFixtures, NumbersGroupsOfEachEndpointAfterTheLast) {
     std::map<synnax::channel::Key, synnax::channel::Channel> channels;
     for (auto &ch: parse_all<synnax::channel::Channel>(doc.at("channels")))
         channels.emplace(ch.key, std::move(ch));
+    auto icds = parse_all<synnax::icd::ICD>(doc.at("icds"));
     auto second = cfg.endpoints[0];
-    second.path = "/api/other";
+    send_to(second, icds[0], "/api/other");
     for (auto &rm: second.messages)
         for (auto &binding: rm.bindings)
             binding.channel += 10;
@@ -222,22 +239,16 @@ TEST(ReadTaskFixtures, NumbersGroupsOfEachEndpointAfterTheLast) {
         channels.emplace(copy.key, copy);
     }
     cfg.endpoints.push_back(second);
-    auto readers = ASSERT_NIL_P(build_readers(
-        icd::Resources{
-            .icds = parse_all<synnax::icd::ICD>(doc.at("icds")),
-            .channels = channels,
-        },
+    auto endpoints = ASSERT_NIL_P(build_endpoints(
+        icd::Resources{.icds = icds, .channels = channels},
         cfg.endpoints
     ));
     std::int64_t seconds = 1700000000;
-    const auto b = body(
-        parse_all<synnax::icd::ICD>(doc.at("icds"))[0].messages[0],
-        seconds
-    );
+    const auto b = body(message_of(icds[0], second.messages[0].message), seconds);
     x::telem::Frame fr;
-    ASSERT_NIL_P(readers.endpoints[1].read(x::testutil::bytes(b.text), RECEIVED, fr));
-    const auto first = readers.endpoints[0].time_groups().size();
-    ASSERT_EQ(fr.times->size(), readers.endpoints[1].time_groups().size());
+    ASSERT_NIL_P(endpoints.readers[1].read(x::testutil::bytes(b.text), RECEIVED, fr));
+    const auto first = endpoints.readers[0].time_groups().size();
+    ASSERT_EQ(fr.times->size(), endpoints.readers[1].time_groups().size());
     for (const auto &t: *fr.times)
         EXPECT_GE(t.group, first);
 }
@@ -260,8 +271,9 @@ TEST(ReadTaskFixtures, RejectsIndexOfTwoEndpoints) {
     beside.data_type = x::telem::FLOAT64_T;
     beside.index = 3;
     channels.emplace(beside.key, beside);
+    auto icds = parse_all<synnax::icd::ICD>(doc.at("icds"));
     auto second = cfg.endpoints[0];
-    second.path = "/api/other";
+    send_to(second, icds[0], "/api/other");
     auto &rm = second.messages[0];
     rm.time.reset();
     std::erase_if(rm.bindings, [&](const synnax::icd::ReadBinding &binding) {
@@ -269,11 +281,8 @@ TEST(ReadTaskFixtures, RejectsIndexOfTwoEndpoints) {
     });
     rm.bindings[0].channel = beside.key;
     cfg.endpoints.push_back(second);
-    const auto err = build_readers(
-                         icd::Resources{
-                             .icds = parse_all<synnax::icd::ICD>(doc.at("icds")),
-                             .channels = channels,
-                         },
+    const auto err = build_endpoints(
+                         icd::Resources{.icds = icds, .channels = channels},
                          cfg.endpoints
     )
                          .second;

@@ -11,10 +11,12 @@
 
 #include <cstdint>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "client/cpp/http/server/types.gen.h"
-#include "client/cpp/http/types.gen.h"
+#include "client/cpp/icd/json.gen.h"
+#include "client/cpp/icd/types.gen.h"
 #include "client/cpp/task/task.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/telem.h"
@@ -23,6 +25,7 @@
 #include "driver/http/device/device.h"
 #include "driver/http/http.h"
 #include "driver/http/processor/processor.h"
+#include "driver/http/read_task.h"
 #include "driver/secret/secret.h"
 #include "driver/task/task.h"
 
@@ -54,22 +57,25 @@ struct ScanTaskConfig : common::ScanTaskConfig {
 struct SampleCommandArgs {
     /// @brief the server to sample.
     ::synnax::http::server::Key server;
-    /// @brief the read endpoint whose request the sample sends once.
-    ::synnax::http::ReadEndpoint endpoint;
+    /// @brief the request message that the sample sends once. It may be a draft that
+    /// no ICD holds yet.
+    synnax::icd::Message message;
+    /// @brief the values of the parameters and the fields of message.
+    synnax::icd::WriteMessage request;
 
     [[nodiscard]] explicit SampleCommandArgs(x::json::Parser &parser):
         server(parser.field<::synnax::http::server::Key>("server")),
-        endpoint(::synnax::http::ReadEndpoint::parse(parser.child("endpoint"))) {}
+        message(synnax::icd::Message::parse(parser.child("message"))),
+        request(synnax::icd::WriteMessage::parse(parser.child("request"))) {}
 };
 
-/// @brief returns the request that a sample sends: the request of endpoint on conn,
-/// with a timeout of at most SAMPLE_MAX_TIMEOUT and a response body of at most
+/// @brief returns the request that a sample sends: req on conn with its body encoded
+/// once, a timeout of at most SAMPLE_MAX_TIMEOUT, and a response body of at most
 /// SAMPLE_MAX_RESPONSE_SIZE bytes.
-/// @param endpoint a valid endpoint.
-[[nodiscard]] Request sample_request(
-    const device::ConnectionConfig &conn,
-    const ::synnax::http::ReadEndpoint &endpoint
-);
+/// @param req the request of a read endpoint, as read_request builds it.
+/// @returns the error of the encode of the body.
+[[nodiscard]] std::pair<Request, x::errors::Error>
+sample_request(const device::ConnectionConfig &conn, ReadRequest &req);
 
 /// @brief checks the health of the HTTP servers on the rack of its task.
 class Scanner final : public common::Scanner {
@@ -106,9 +112,9 @@ private:
     [[nodiscard]] x::errors::Error
     set_statuses(std::vector<::synnax::http::server::Status> &statuses) const;
 
-    /// @brief sends the request of a read endpoint to a server once, and answers with
-    /// each document as a person reads it and the shapes of its JSON documents in the
-    /// details of the status.
+    /// @brief sends a request message to a server once, as a read task sends it, and
+    /// answers with the shapes of the JSON documents of the response in the details of
+    /// the status.
     void sample(const synnax::task::Command &cmd) const;
 };
 }

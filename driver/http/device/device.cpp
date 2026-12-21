@@ -14,6 +14,7 @@
 #include <string_view>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #ifdef _WIN32
 #include <winsock2.h>
@@ -97,6 +98,7 @@ Request build_request(const ConnectionConfig &conn, const RequestConfig &req) {
     r.method = req.method;
     r.timeout = conn.timeout;
     r.tls = conn.tls;
+    r.idempotent = req.idempotent;
 
     // Merge headers into a map first to handle deduplication, then format.
     std::map<std::string, std::string> headers = req.headers;
@@ -115,6 +117,15 @@ Request build_request(const ConnectionConfig &conn, const RequestConfig &req) {
         r.headers.push_back(curl::header(k, v));
 
     return r;
+}
+
+std::vector<Request>
+build_requests(const ConnectionConfig &conn, const std::vector<RequestConfig> &reqs) {
+    std::vector<Request> out;
+    out.reserve(reqs.size());
+    for (const auto &req: reqs)
+        out.push_back(build_request(conn, req));
+    return out;
 }
 
 namespace srv = ::synnax::http::server;

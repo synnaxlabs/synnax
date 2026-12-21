@@ -78,36 +78,76 @@ const synnax::icd::ICD &command_icd() {
     return ic;
 }
 
+/// @brief Command is a write endpoint and the ICD that holds its message.
+struct Command {
+    WriteEndpoint endpoint;
+    synnax::icd::ICD ic;
+};
+
 /// @returns an endpoint that sends the commands of float64 channel ch to the first
-/// field of the message of ic.
-WriteEndpoint endpoint(
+/// field of the message of ic. Its ICD is a copy of ic whose message sends a request
+/// of method to path.
+Command endpoint(
     const std::string &method,
     const std::string &path,
     const synnax::channel::Key ch,
     const synnax::icd::ICD &ic = command_icd()
 ) {
-    const auto &m = ic.messages[0];
+    Command c{.ic = ic};
+    c.ic.key = x::uuid::create();
+    auto &m = c.ic.messages[0];
+    m.key = x::uuid::create();
+    m.http = synnax::icd::HTTPRequest{.method = method, .path = path};
     synnax::icd::ChannelWriteBinding b;
     b.field = std::visit(
         [](const auto &p) { return synnax::icd::base(p.fields[0]).key; },
         m.payload
     );
     b.channel = ch;
-    WriteEndpoint ep;
-    ep.key = path;
-    ep.method = method;
-    ep.path = path;
-    ep.icd = ic.key;
-    ep.message = synnax::icd::WriteMessage{.message = m.key, .bindings = {b}};
-    return ep;
+    c.endpoint.key = path;
+    c.endpoint.icd = c.ic.key;
+    c.endpoint.message = synnax::icd::WriteMessage{.message = m.key, .bindings = {b}};
+    return c;
 }
 
-/// @returns the config of a write task on a new device that sends endpoints.
-WriteTaskConfig write_config(std::vector<WriteEndpoint> endpoints) {
-    WriteTaskConfig cfg;
-    cfg.device = x::uuid::create();
-    cfg.endpoints = std::move(endpoints);
+/// @brief Config is the config of a write task and the ICD of each of its endpoints.
+struct Config {
+    WriteTaskConfig task;
+    std::vector<synnax::icd::ICD> icds;
+
+    /// @brief adds the endpoint and the ICD of c.
+    void add(Command c) {
+        this->task.endpoints.push_back(std::move(c.endpoint));
+        this->icds.push_back(std::move(c.ic));
+    }
+};
+
+/// @returns the config of a write task on a new device that sends commands.
+Config write_config(std::vector<Command> commands) {
+    Config cfg;
+    cfg.task.device = x::uuid::create();
+    for (auto &c: commands)
+        cfg.add(std::move(c));
     return cfg;
+}
+
+/// @brief adds a parameter named name in location to the message of c, and a binding
+/// of c that gives it value.
+void bind(
+    Command &c,
+    const std::string &name,
+    const std::string &location,
+    const std::string &value
+) {
+    synnax::icd::HTTPParameter p;
+    p.key = x::uuid::create();
+    p.name = name;
+    p.location = location;
+    c.ic.messages[0].http->parameters.push_back(p);
+    synnax::icd::ValueWriteBinding b;
+    b.field = p.key;
+    b.value = synnax::icd::StringWriteValue{.value = value};
+    c.endpoint.message->bindings.emplace_back(b);
 }
 
 /// @brief retries that never come due within a test.
@@ -132,12 +172,12 @@ void wait_for_warning(WriteTaskSink &sink, const std::string &message) {
     );
 }
 
-/// @brief builds and starts a WriteTaskSink that sends the enabled endpoints of cfg,
-/// each made by endpoint with ic, to the server at base_url.
+/// @brief builds and starts a WriteTaskSink that sends the enabled endpoints of cfg
+/// to the server at base_url, as configure_write builds it. Each command channel is a
+/// float64 channel.
 std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>> make_sink(
-    WriteTaskConfig &cfg,
+    const Config &cfg,
     const std::string &base_url,
-    const synnax::icd::ICD &ic = command_icd(),
     const RetryConfig &retry = NO_RETRY,
     const x::telem::TimeSpan timeout = x::telem::SECOND,
     const std::map<std::string, std::string> &auth_query_params = {}
@@ -148,38 +188,25 @@ std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>> make_sink(
         .auth_query_params = auth_query_params,
         .tls = {.verification_disabled = true},
     };
-
-    std::vector<synnax::channel::Channel> commands;
-    std::vector<driver::icd::Writer> writers;
-    std::vector<std::string> formats;
-    for (const auto &ep: cfg.endpoints) {
-        if (ep.disabled) continue;
-        const auto &wm = ep.message.value();
-        std::map<synnax::channel::Key, synnax::channel::Channel> channels;
-        for (const auto &b: wm.bindings) {
-            const auto ch = std::get<synnax::icd::ChannelWriteBinding>(b).channel;
-            channels[ch] = {
-                .key = ch,
-                .name = "setpoint_" + std::to_string(ch),
-                .data_type = x::telem::FLOAT64_T,
-            };
-            commands.push_back(channels[ch]);
-        }
-        writers.push_back(
-            ASSERT_NIL_P(driver::icd::Writer::create(wm, ic, channels, {}))
-        );
-        formats.push_back(writers.back().format());
-    }
-
+    driver::icd::Resources resources{.icds = cfg.icds};
+    for (const auto &ep: cfg.task.endpoints)
+        for (const auto &b: ep.message.value().bindings)
+            if (const auto *cb = std::get_if<synnax::icd::ChannelWriteBinding>(&b))
+                resources.channels[cb->channel] = {
+                    .key = cb->channel,
+                    .name = "setpoint_" + std::to_string(cb->channel),
+                    .data_type = x::telem::FLOAT64_T,
+                };
+    auto built = ASSERT_NIL_P(build_writers(resources, cfg.task.endpoints));
     auto processor = std::make_shared<Processor>();
     auto sink = std::make_unique<WriteTaskSink>(
-        commands,
+        built.commands,
         processor,
-        [requests = build_requests(conn, cfg.endpoints, formats)] {
+        [requests = device::build_requests(conn, built.requests)] {
             return std::make_pair(requests, x::errors::NIL);
         },
-        std::move(writers),
-        idempotent_endpoints(cfg.endpoints),
+        std::move(built.writers),
+        idempotent_endpoints(built.requests),
         retry
     );
     x::breaker::Breaker cancel;
@@ -226,7 +253,7 @@ testutil::ReceivedRequest send_once(const synnax::icd::ICD &ic) {
     );
     EXPECT_NIL(server.start());
     auto cfg = write_config({endpoint("POST", "/api/control", 1, ic)});
-    auto [sink, processor] = make_sink(cfg, server.base_url(), ic);
+    auto [sink, processor] = make_sink(cfg, server.base_url());
     x::telem::Frame frame;
     frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector<double>{42.5}));
     EXPECT_NIL(sink->write(frame));
@@ -245,7 +272,7 @@ control_server(testutil::Route route = {.response_body = R"({"status":"ok"})"}) 
 }
 
 /// @brief config for one POST endpoint at /api/control that sends channel 1.
-WriteTaskConfig single_endpoint_cfg() {
+Config single_endpoint_cfg() {
     return write_config({endpoint("POST", "/api/control", 1)});
 }
 
@@ -366,128 +393,39 @@ TEST(HTTPWriteTask, ParseConfigAllEndpointsDisabled) {
         {"device", x::uuid::create().to_string()},
         {"endpoints",
          {{
+             {"key", "a"},
              {"disabled", true},
-             {"method", "POST"},
-             {"path", "/api/data"},
          }}},
     };
     ASSERT_OCCURRED_AS_P(WriteTaskConfig::parse(task), x::errors::VALIDATION);
 }
 
-/// @brief it should fail when a header entry is missing the name field.
-TEST(HTTPWriteTask, ParseConfigHeaderMissingNameErrors) {
+/// @brief it should read the message of an endpoint and the values that it binds.
+TEST(HTTPWriteTask, ParseConfigReadsMessage) {
+    const auto message = x::uuid::create();
+    const auto field = x::uuid::create();
     synnax::task::Task task;
     task.config = {
         {"device", x::uuid::create().to_string()},
         {"endpoints",
          {{
-             {"method", "POST"},
-             {"path", "/api/data"},
-             {"headers", {{{"value", "abc"}}}},
+             {"key", "a"},
+             {"message",
+              {{"message", message.to_string()},
+               {"bindings",
+                {{{"type", "value"},
+                  {"field", field.to_string()},
+                  {"value", {{"type", "string"}, {"value", "pump"}}}}}}}},
          }}},
     };
-    auto [_1, err1] = WriteTaskConfig::parse(task);
-    ASSERT_TRUE(err1.matches(x::errors::VALIDATION));
-    EXPECT_NE(err1.data().find("name"), std::string::npos);
-}
-
-/// @brief it should fail when duplicate header names exist.
-TEST(HTTPWriteTask, ParseConfigDuplicateHeaderErrors) {
-    synnax::task::Task task;
-    task.config = {
-        {"device", x::uuid::create().to_string()},
-        {"endpoints",
-         {{
-             {"method", "POST"},
-             {"path", "/api/data"},
-             {"headers",
-              {
-                  {{"name", "X-Key"}, {"value", "a"}},
-                  {{"name", "X-Key"}, {"value", "b"}},
-              }},
-         }}},
-    };
-    auto [_2, err2] = WriteTaskConfig::parse(task);
-    ASSERT_TRUE(err2.matches(x::errors::VALIDATION));
-    EXPECT_NE(err2.data().find("duplicate header"), std::string::npos);
-}
-
-/// @brief it should fail when a header entry has no value, since a blank header is
-/// never what a user means.
-TEST(HTTPWriteTask, ParseConfigHeaderMissingValueErrors) {
-    synnax::task::Task task;
-    task.config = {
-        {"device", x::uuid::create().to_string()},
-        {"endpoints",
-         {{
-             {"method", "POST"},
-             {"path", "/api/data"},
-             {"headers", {{{"name", "X-Key"}}}},
-         }}},
-    };
-    auto [_, err] = WriteTaskConfig::parse(task);
-    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
-    EXPECT_EQ(
-        err.data(),
-        R"({"errors":[{"message":"this field is required","path":"endpoints.headers.value"}]})"
-    );
-}
-
-/// @brief it should fail when a query_params entry is missing the parameter field.
-TEST(HTTPWriteTask, ParseConfigQueryParamMissingParameterErrors) {
-    synnax::task::Task task;
-    task.config = {
-        {"device", x::uuid::create().to_string()},
-        {"endpoints",
-         {{
-             {"method", "POST"},
-             {"path", "/api/data"},
-             {"query_params", {{{"value", "10"}}}},
-         }}},
-    };
-    auto [_4, err4] = WriteTaskConfig::parse(task);
-    ASSERT_TRUE(err4.matches(x::errors::VALIDATION));
-    EXPECT_NE(err4.data().find("parameter"), std::string::npos);
-}
-
-/// @brief a query_params entry may omit the value field; it defaults to an empty
-/// string.
-TEST(HTTPWriteTask, ParseConfigQueryParamMissingValueDefaultsEmpty) {
-    synnax::task::Task task;
-    task.config = {
-        {"device", x::uuid::create().to_string()},
-        {"endpoints",
-         {{
-             {"method", "POST"},
-             {"path", "/api/data"},
-             {"query_params", {{{"parameter", "limit"}}}},
-         }}},
-    };
-    auto cfg = ASSERT_NIL_P(WriteTaskConfig::parse(task));
-    ASSERT_EQ(cfg.endpoints[0].query_params.size(), 1);
-    EXPECT_EQ(cfg.endpoints[0].query_params.at(0).parameter, "limit");
-    EXPECT_EQ(cfg.endpoints[0].query_params.at(0).value, "");
-}
-
-/// @brief it should fail when duplicate query parameter names exist.
-TEST(HTTPWriteTask, ParseConfigDuplicateQueryParamErrors) {
-    synnax::task::Task task;
-    task.config = {
-        {"device", x::uuid::create().to_string()},
-        {"endpoints",
-         {{
-             {"method", "POST"},
-             {"path", "/api/data"},
-             {"query_params",
-              {
-                  {{"parameter", "key"}, {"value", "a"}},
-                  {{"parameter", "key"}, {"value", "b"}},
-              }},
-         }}},
-    };
-    auto [_6, err6] = WriteTaskConfig::parse(task);
-    ASSERT_TRUE(err6.matches(x::errors::VALIDATION));
-    EXPECT_NE(err6.data().find("duplicate query parameter"), std::string::npos);
+    const auto cfg = ASSERT_NIL_P(WriteTaskConfig::parse(task));
+    ASSERT_EQ(cfg.endpoints.size(), 1);
+    const auto &wm = cfg.endpoints[0].message.value();
+    EXPECT_EQ(wm.message, message);
+    ASSERT_EQ(wm.bindings.size(), 1);
+    const auto &b = std::get<synnax::icd::ValueWriteBinding>(wm.bindings[0]);
+    EXPECT_EQ(b.field, field);
+    EXPECT_EQ(std::get<synnax::icd::StringWriteValue>(b.value).value, "pump");
 }
 
 /// @brief it should POST a numeric channel value to the server.
@@ -620,7 +558,6 @@ TEST(HTTPWriteTask, RejectionLeavesOutQueryAPIKey) {
     auto [sink, processor] = make_sink(
         cfg,
         server.base_url(),
-        command_icd(),
         NO_RETRY,
         x::telem::SECOND,
         {{"api_key", "hunter2"}}
@@ -643,7 +580,6 @@ TEST(HTTPWriteTask, FailureLeavesOutQueryAPIKey) {
     auto [sink, processor] = make_sink(
         cfg,
         server.base_url(),
-        command_icd(),
         NO_RETRY,
         100 * x::telem::MILLISECOND,
         {{"api_key", "hunter2"}}
@@ -995,7 +931,7 @@ TEST(HTTPWriteTask, NaNSkipsOnlyItsEndpoint) {
     );
     ASSERT_NIL(server.start());
     auto cfg = single_endpoint_cfg();
-    cfg.endpoints.push_back(endpoint("POST", "/api/other", 2));
+    cfg.add(endpoint("POST", "/api/other", 2));
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
     x::telem::Frame frame;
@@ -1103,7 +1039,7 @@ TEST(HTTPWriteTask, DisabledEndpointSkipped) {
 
     auto ep1 = endpoint("POST", "/api/active", 1);
     auto ep2 = endpoint("POST", "/api/inactive", 2);
-    ep2.disabled = true;
+    ep2.endpoint.disabled = true;
     auto cfg = write_config({ep1, ep2});
 
     auto [sink, processor] = make_sink(cfg, server.base_url());
@@ -1123,13 +1059,13 @@ TEST(HTTPWriteTask, DisabledEndpointSkipped) {
     EXPECT_NEAR(body["value"].get<double>(), 10.0, 0.001);
 }
 
-/// @brief it should include per-endpoint headers in the HTTP request.
+/// @brief it should send the value of each header parameter of the message.
 TEST(HTTPWriteTask, EndpointHeaders) {
     testutil::Server server(control_server());
     ASSERT_NIL(server.start());
 
     auto ep = endpoint("POST", "/api/control", 1);
-    ep.headers = std::vector<::x::http::Header>{{"X-Custom", "test-val"}};
+    bind(ep, "X-Custom", synnax::icd::HTTP_PARAMETER_LOCATION_HEADER, "test-val");
     auto cfg = write_config({ep});
 
     auto [sink, processor] = make_sink(cfg, server.base_url());
@@ -1146,16 +1082,20 @@ TEST(HTTPWriteTask, EndpointHeaders) {
     EXPECT_EQ(hdr->second, "test-val");
 }
 
-/// @brief it should include per-endpoint query parameters in the HTTP request URL.
+/// @brief it should send the value of each query parameter of the message: the value
+/// of its binding, or else its default.
 TEST(HTTPWriteTask, EndpointQueryParams) {
     testutil::Server server(control_server());
     ASSERT_NIL(server.start());
 
     auto ep = endpoint("POST", "/api/control", 1);
-    ep.query_params = std::vector<::x::http::QueryParam>{
-        {"key", "abc"},
-        {"verbose", "true"}
-    };
+    bind(ep, "key", synnax::icd::HTTP_PARAMETER_LOCATION_QUERY, "abc");
+    ep.ic.messages[0].http->parameters.push_back({
+        .key = x::uuid::create(),
+        .name = "verbose",
+        .location = synnax::icd::HTTP_PARAMETER_LOCATION_QUERY,
+        .default_ = "true",
+    });
 
     auto cfg = write_config({ep});
 
@@ -1291,7 +1231,6 @@ TEST(HTTPWriteTask, RetriesCommandAfterTemporaryFailure) {
     auto [sink, processor] = make_sink(
         cfg,
         server.base_url(),
-        command_icd(),
         RetryConfig{
             .initial_wait = x::telem::MILLISECOND,
             .max_wait = x::telem::MILLISECOND,
@@ -1410,7 +1349,6 @@ TEST(HTTPWriteTask, StopWaitsForRetryOnTheWire) {
     auto [sink, processor] = make_sink(
         cfg,
         server.base_url(),
-        command_icd(),
         RetryConfig{.initial_wait = x::telem::MILLISECOND}
     );
 
@@ -1443,7 +1381,6 @@ TEST(HTTPWriteTask, RetryClientErrorFailsNextWrite) {
     auto [sink, processor] = make_sink(
         cfg,
         server.base_url(),
-        command_icd(),
         RetryConfig{.initial_wait = x::telem::MILLISECOND}
     );
 
@@ -1470,7 +1407,6 @@ TEST(HTTPWriteTask, LogsCommandNotSentAfterRetryClientError) {
     auto [sink, processor] = make_sink(
         cfg,
         server.base_url(),
-        command_icd(),
         RetryConfig{.initial_wait = x::telem::MILLISECOND}
     );
     common::InfoSink log;
@@ -1508,7 +1444,6 @@ TEST(HTTPWriteTask, FlushReturnsRetryClientError) {
     auto [sink, processor] = make_sink(
         cfg,
         server.base_url(),
-        command_icd(),
         RetryConfig{.initial_wait = x::telem::MILLISECOND}
     );
 
@@ -1537,7 +1472,6 @@ TEST(HTTPWriteTask, StopShowsRetryClientError) {
     auto [sink, processor] = make_sink(
         cfg,
         server.base_url(),
-        command_icd(),
         RetryConfig{.initial_wait = x::telem::MILLISECOND}
     );
 
@@ -1590,12 +1524,7 @@ TEST(HTTPWriteTask, AcceptedCommandClearsDroppedCommand) {
     }));
     ASSERT_NIL(server.start());
     auto cfg = single_endpoint_cfg();
-    auto [sink, processor] = make_sink(
-        cfg,
-        server.base_url(),
-        command_icd(),
-        SHORT_WINDOW
-    );
+    auto [sink, processor] = make_sink(cfg, server.base_url(), SHORT_WINDOW);
 
     send(*sink, 1, 1.0);
     ASSERT_NO_FATAL_FAILURE(wait_for_warning(*sink, "Dropped command"));
@@ -1621,10 +1550,9 @@ const synnax::icd::ICD &heater_pump_icd() {
     return ic;
 }
 
-/// @returns the config of an endpoint at /api/control whose message holds a heater on
-/// channel 1 and a pump on channel 2.
-WriteTaskConfig heater_pump() {
-    const auto &ic = heater_pump_icd();
+/// @returns the config of an endpoint at /api/control whose message of ic holds a
+/// heater on channel 1 and a pump on channel 2.
+Config heater_pump(const synnax::icd::ICD &ic) {
     auto ep = endpoint("POST", "/api/control", 1, ic);
     synnax::icd::ChannelWriteBinding pump;
     pump.field = synnax::icd::base(
@@ -1633,7 +1561,7 @@ WriteTaskConfig heater_pump() {
     )
                      .key;
     pump.channel = 2;
-    ep.message.value().bindings.emplace_back(pump);
+    ep.endpoint.message.value().bindings.emplace_back(pump);
     return write_config({ep});
 }
 
@@ -1657,11 +1585,11 @@ struct HeaterPump {
              }}}
         ) {
         EXPECT_NIL(this->server.start());
-        auto cfg = heater_pump();
+        auto cfg = heater_pump(ic);
         std::tie(
             this->sink,
             this->processor
-        ) = make_sink(cfg, this->server.base_url(), ic, retry);
+        ) = make_sink(cfg, this->server.base_url(), retry);
     }
 
     void heater(const double v) const { send(*this->sink, 1, v); }
@@ -1912,12 +1840,7 @@ TEST(HTTPWriteTask, StartClearsDroppedCommand) {
     );
     ASSERT_NIL(server.start());
     auto cfg = single_endpoint_cfg();
-    auto [sink, processor] = make_sink(
-        cfg,
-        server.base_url(),
-        command_icd(),
-        SHORT_WINDOW
-    );
+    auto [sink, processor] = make_sink(cfg, server.base_url(), SHORT_WINDOW);
 
     send(*sink, 1, 1.0);
     ASSERT_NO_FATAL_FAILURE(wait_for_warning(*sink, "Dropped command"));
@@ -1936,12 +1859,7 @@ TEST(HTTPWriteTask, NewFailureReplacesDroppedCommand) {
     }));
     ASSERT_NIL(server.start());
     auto cfg = single_endpoint_cfg();
-    auto [sink, processor] = make_sink(
-        cfg,
-        server.base_url(),
-        command_icd(),
-        SHORT_WINDOW
-    );
+    auto [sink, processor] = make_sink(cfg, server.base_url(), SHORT_WINDOW);
 
     send(*sink, 1, 1.0);
     ASSERT_NO_FATAL_FAILURE(wait_for_warning(*sink, "Dropped command"));
@@ -1974,12 +1892,7 @@ TEST(HTTPWriteTask, DroppedCommandShowsRetryOfOtherEndpoint) {
         endpoint("POST", "/api/a", 1),
         endpoint("POST", "/api/b", 2),
     });
-    auto [sink, processor] = make_sink(
-        cfg,
-        server.base_url(),
-        command_icd(),
-        SHORT_WINDOW
-    );
+    auto [sink, processor] = make_sink(cfg, server.base_url(), SHORT_WINDOW);
 
     send(*sink, 1, 1.0);
     ASSERT_NO_FATAL_FAILURE(wait_for_warning(*sink, "Dropped command"));
@@ -2020,7 +1933,6 @@ TEST(HTTPWriteTask, WriteWaitsOnlyForRetryOfSameEndpoint) {
     auto [sink, processor] = make_sink(
         cfg,
         server.base_url(),
-        command_icd(),
         RetryConfig{.initial_wait = x::telem::MILLISECOND}
     );
 
@@ -2088,7 +2000,6 @@ TEST(HTTPWriteTask, NewerCommandEndsRetryWhileOtherEndpointSends) {
     auto [sink, processor] = make_sink(
         cfg,
         server.base_url(),
-        command_icd(),
         RetryConfig{
             .initial_wait = x::telem::MILLISECOND,
             .max_wait = x::telem::MILLISECOND,
@@ -2134,7 +2045,6 @@ TEST(HTTPWriteTask, ReportsCommandDroppedAfterRetryWindow) {
     auto [sink, processor] = make_sink(
         cfg,
         server.base_url(),
-        command_icd(),
         RetryConfig{
             .initial_wait = 10 * x::telem::MILLISECOND,
             .max_wait = 10 * x::telem::MILLISECOND,
@@ -2193,7 +2103,6 @@ TEST(HTTPWriteTask, POSTTimeoutAfterSendIsNotResent) {
     auto [sink, processor] = make_sink(
         cfg,
         server.base_url(),
-        command_icd(),
         NO_RETRY,
         20 * x::telem::MILLISECOND
     );
@@ -2235,7 +2144,6 @@ TEST(HTTPWriteTask, PUTTimeoutIsResent) {
     auto [sink, processor] = make_sink(
         cfg,
         server.base_url(),
-        command_icd(),
         NO_RETRY,
         20 * x::telem::MILLISECOND
     );
@@ -2250,7 +2158,7 @@ TEST(HTTPWriteTask, IdempotentPOSTIsResent) {
     testutil::Server server(control_server({.status_code = 500}));
     ASSERT_NIL(server.start());
     auto ep = endpoint("POST", "/api/control", 1);
-    ep.idempotent = true;
+    ep.ic.messages[0].http->idempotent = true;
     auto cfg = write_config({ep});
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
@@ -2276,7 +2184,7 @@ TEST(HTTPWriteTask, IdempotentPOSTFollowsMovedEndpoint) {
     );
     ASSERT_NIL(server.start());
     auto ep = endpoint("POST", "/old", 1);
-    ep.idempotent = true;
+    ep.ic.messages[0].http->idempotent = true;
     auto cfg = write_config({ep});
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
@@ -2322,22 +2230,41 @@ TEST(HTTPWriteTask, POSTToMovedEndpointFails) {
     ASSERT_EQ(server.received_requests().size(), 1);
 }
 
-/// @brief it should mark an enabled endpoint idempotent when its method is, or when
-/// the endpoint says so, and skip a disabled endpoint.
+/// @brief it should mark a request idempotent when its method is, or when its message
+/// says so.
 TEST(HTTPWriteTask, IdempotentEndpoints) {
-    auto marked = endpoint("PATCH", "/marked", 5);
-    marked.idempotent = true;
-    auto disabled = endpoint("PUT", "/disabled", 6);
-    disabled.disabled = true;
     const auto idempotent = idempotent_endpoints({
-        endpoint("POST", "/post", 1),
-        endpoint("PATCH", "/patch", 2),
-        endpoint("PUT", "/put", 3),
-        endpoint("DELETE", "/delete", 4),
-        marked,
-        disabled,
+        {.method = Method::POST},
+        {.method = Method::PATCH},
+        {.method = Method::PUT},
+        {.method = Method::DEL},
+        {.method = Method::PATCH, .idempotent = true},
     });
     EXPECT_EQ(idempotent, (std::vector{false, false, true, true, true}));
+}
+
+/// @brief it should take the request of each enabled endpoint from its message, mark
+/// it idempotent as its message says, and skip a disabled endpoint.
+TEST(HTTPWriteTask, BuildWritersTakesRequestOfMessage) {
+    auto marked = endpoint("POST", "/marked/{id}", 1);
+    marked.ic.messages[0].http->idempotent = true;
+    bind(marked, "id", synnax::icd::HTTP_PARAMETER_LOCATION_PATH, "pump");
+    auto disabled = endpoint("PUT", "/disabled", 2);
+    disabled.endpoint.disabled = true;
+    const auto cfg = write_config({endpoint("PUT", "/put", 3), marked, disabled});
+    driver::icd::Resources resources{.icds = cfg.icds};
+    for (const synnax::channel::Key key: {1, 2, 3})
+        resources.channels[key] = {.key = key, .data_type = x::telem::FLOAT64_T};
+    const auto built = ASSERT_NIL_P(build_writers(resources, cfg.task.endpoints));
+    ASSERT_EQ(built.requests.size(), 2);
+    EXPECT_EQ(built.requests[0].method, Method::PUT);
+    EXPECT_EQ(built.requests[0].path, "/put");
+    EXPECT_FALSE(built.requests[0].idempotent);
+    EXPECT_EQ(built.requests[1].method, Method::POST);
+    EXPECT_EQ(built.requests[1].path, "/marked/pump");
+    EXPECT_TRUE(built.requests[1].idempotent);
+    EXPECT_EQ(built.requests[1].request_content_type, "application/json");
+    EXPECT_EQ(built.writers.size(), 2);
 }
 
 /// @brief it should hold a POST command that gets a 408 or a 429 for a retry, since
@@ -2374,7 +2301,6 @@ TEST(HTTPWriteTask, UnsentPOSTIsResent) {
     auto [sink, processor] = make_sink(
         cfg,
         "http://192.0.2.1:1",
-        command_icd(),
         NO_RETRY,
         50 * x::telem::MILLISECOND
     );
@@ -2423,7 +2349,6 @@ TEST(HTTPWriteTask, POSTRetryThat500sIsDropped) {
     auto [sink, processor] = make_sink(
         cfg,
         server.base_url(),
-        command_icd(),
         RetryConfig{
             .initial_wait = x::telem::MILLISECOND,
             .max_wait = x::telem::MILLISECOND,
@@ -2564,8 +2489,9 @@ synnax::channel::Channel create_command_channel(const synnax::Synnax &client) {
     return ch;
 }
 
-/// @brief creates an ICD whose message Setpoint holds a float field v at /v.
-/// @returns a POST endpoint at path that sends the commands of ch as v.
+/// @brief creates an ICD whose message Setpoint holds a float field v at /v, and sends
+/// a POST request to path.
+/// @returns an endpoint that sends the commands of ch as v.
 ::synnax::http::WriteEndpoint create_icd_endpoint(
     const synnax::Synnax &client,
     const std::string &path,
@@ -2579,6 +2505,7 @@ synnax::channel::Channel create_command_channel(const synnax::Synnax &client) {
     m.key = x::uuid::create();
     m.name = "Setpoint";
     m.payload = synnax::icd::JSONPayload{.fields = {v}};
+    m.http = synnax::icd::HTTPRequest{.method = "POST", .path = path};
     synnax::icd::ICD ic;
     ic.key = x::uuid::create();
     ic.name = "Plant";
@@ -2589,7 +2516,6 @@ synnax::channel::Channel create_command_channel(const synnax::Synnax &client) {
     b.channel = ch.key;
     ::synnax::http::WriteEndpoint ep;
     ep.key = path;
-    ep.path = path;
     ep.icd = ic.key;
     ep.message = synnax::icd::WriteMessage{.message = m.key, .bindings = {b}};
     return ep;
@@ -2653,21 +2579,18 @@ TEST(HTTPWriteTask, BuildWritersSkipsDisabledEndpoint) {
     );
 }
 
-/// @brief it should reject an endpoint with no ICD or no message, and name it.
+/// @brief it should reject an endpoint with no ICD or no message.
 TEST(HTTPWriteTask, BuildWritersRejectsEndpointWithNoMessage) {
-    const auto client = new_test_client();
     ::synnax::http::WriteEndpoint no_icd;
-    no_icd.path = "/a";
     no_icd.message = synnax::icd::WriteMessage{.message = x::uuid::create()};
-    auto no_message = create_icd_endpoint(client, "/a", create_command_channel(client));
-    no_message.message.reset();
-    for (const auto &ep: {no_icd, no_message}) {
-        const auto err = build_writers(client, {ep}).second;
+    auto no_message = endpoint("POST", "/a", 1);
+    no_message.endpoint.message.reset();
+    for (const auto &ep: {no_icd, no_message.endpoint}) {
+        const auto err = build_writers(driver::icd::Resources{}, {ep}).second;
         ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
         EXPECT_EQ(
             err.data(),
-            "endpoint POST /a sends no message. Open the task and pick a message for "
-            "it."
+            "An endpoint sends no message. Open the task and pick a message for it."
         );
     }
 }
@@ -2677,7 +2600,7 @@ TEST(HTTPWriteTask, ConfigureRejectsEndpointWithNoMessage) {
     synnax::task::Task task;
     task.config = {
         {"device", x::uuid::create().to_string()},
-        {"endpoints", {{{"method", "PUT"}, {"path", "/api/setpoint"}}}},
+        {"endpoints", {{{"key", "a"}}}},
     };
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto err = configure_write(
@@ -2690,37 +2613,87 @@ TEST(HTTPWriteTask, ConfigureRejectsEndpointWithNoMessage) {
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     EXPECT_EQ(
         err.data(),
-        "endpoint PUT /api/setpoint sends no message. Open the task and pick a "
-        "message for it."
+        "An endpoint sends no message. Open the task and pick a message for it."
     );
 }
 
 /// @brief it should reject an endpoint whose ICD does not exist.
 TEST(HTTPWriteTask, BuildWritersRejectsMissingICD) {
-    const auto client = new_test_client();
     ::synnax::http::WriteEndpoint ep;
-    ep.path = "/a";
     ep.icd = x::uuid::create();
     ep.message = synnax::icd::WriteMessage{.message = x::uuid::create()};
-    const auto err = build_writers(client, {ep}).second;
+    const auto err = build_writers(driver::icd::Resources{}, {ep}).second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     EXPECT_EQ(
         err.data(),
-        "endpoint POST /a: ICD " + ep.icd->to_string() + " does not exist"
+        "The ICD " + ep.icd->to_string() + " of an endpoint does not exist"
+    );
+}
+
+/// @brief it should reject an endpoint whose ICD does not have its message.
+TEST(HTTPWriteTask, BuildWritersRejectsMissingMessage) {
+    auto c = endpoint("POST", "/a", 1);
+    c.endpoint.message->message = x::uuid::create();
+    const auto err = build_writers(driver::icd::Resources{.icds = {c.ic}}, {c.endpoint})
+                         .second;
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    EXPECT_EQ(err.data(), "The ICD Plant does not have the message of an endpoint");
+}
+
+/// @brief it should reject a message with no HTTP request, and a request that the
+/// request config refuses, such as a parameter with no value.
+TEST(HTTPWriteTask, BuildWritersRejectsMessageThatRequestRefuses) {
+    auto no_request = endpoint("POST", "/a", 1);
+    no_request.ic.messages[0].http.reset();
+    auto open = endpoint("POST", "/a/{id}", 1);
+    open.ic.messages[0].http->parameters.push_back(
+        {.key = x::uuid::create(),
+         .name = "id",
+         .location = synnax::icd::HTTP_PARAMETER_LOCATION_PATH}
+    );
+    for (const auto &[c, want]:
+         {std::pair{no_request, "message Command: it has no HTTP request"},
+          std::pair{open, "endpoint POST /a/{id}: parameter id needs a value"}}) {
+        const auto err = build_writers(
+                             driver::icd::Resources{.icds = {c.ic}},
+                             {c.endpoint}
+        )
+                             .second;
+        ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+        EXPECT_EQ(err.data(), want);
+    }
+}
+
+/// @brief it should give the writer of a message only the bindings of its fields, so a
+/// binding of a parameter does not reach the body.
+TEST(HTTPWriteTask, BuildWritersKeepsParametersOutOfBody) {
+    auto c = endpoint("POST", "/a/{id}", 1);
+    bind(c, "id", synnax::icd::HTTP_PARAMETER_LOCATION_PATH, "pump");
+    bind(c, "X-Key", synnax::icd::HTTP_PARAMETER_LOCATION_HEADER, "k");
+    auto built = ASSERT_NIL_P(build_writers(
+        driver::icd::Resources{
+            .icds = {c.ic},
+            .channels = {{1, {.key = 1, .data_type = x::telem::FLOAT64_T}}},
+        },
+        {c.endpoint}
+    ));
+    EXPECT_EQ(built.requests[0].path, "/a/pump");
+    EXPECT_EQ(built.requests[0].headers.at("X-Key"), "k");
+    EXPECT_EQ(
+        sent(built.writers[0], x::telem::Frame(1, x::telem::Series(2.5))),
+        (std::vector<std::string>{R"({"value":2.5})"})
     );
 }
 
 /// @brief it should name an endpoint with an empty path as a new endpoint in an error.
 TEST(HTTPWriteTask, BuildWritersNamesEndpointWithEmptyPath) {
-    const auto client = new_test_client();
-    ::synnax::http::WriteEndpoint ep;
-    ep.icd = x::uuid::create();
-    ep.message = synnax::icd::WriteMessage{.message = x::uuid::create()};
-    const auto err = build_writers(client, {ep}).second;
+    const auto c = endpoint("POST", "", 1);
+    const auto err = build_writers(driver::icd::Resources{.icds = {c.ic}}, {c.endpoint})
+                         .second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     EXPECT_EQ(
         err.data(),
-        "new POST endpoint: ICD " + ep.icd->to_string() + " does not exist"
+        "new POST endpoint: message Command: channel 1 does not exist"
     );
 }
 

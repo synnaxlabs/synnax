@@ -27,6 +27,7 @@
 #include "driver/http/http.h"
 #include "driver/http/processor/processor.h"
 #include "driver/http/types/types.h"
+#include "driver/icd/retrieve.h"
 #include "driver/icd/writer.h"
 #include "driver/task/task.h"
 
@@ -202,43 +203,46 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
     const secret::Reader &reader
 );
 
-/// @brief the message writers of the enabled write endpoints, and the command channels
-/// that they send.
+/// @brief the message writers and the requests of the enabled write endpoints, and the
+/// command channels that they send.
 struct Writers {
     /// @brief one writer per enabled endpoint, in order.
     std::vector<driver::icd::Writer> writers;
+    /// @brief the request of each enabled endpoint, in order, as request_config builds
+    /// it from the message of the endpoint.
+    std::vector<RequestConfig> requests;
     /// @brief the command channels of the enabled endpoints.
     std::vector<synnax::channel::Channel> commands;
 };
 
-/// @brief builds the message writer of each write endpoint from the message of its ICD.
+/// @brief retrieves the ICDs, the command channels, and the enumerations of endpoints,
+/// and builds them as build_writers with resources does.
 /// @param client the client that retrieves the ICDs and the command channels of the
 /// endpoints.
 /// @param endpoints the endpoints to build writers for.
-/// @returns the writers and the command channels of the enabled endpoints. Returns
-/// CONFIGURATION_ERROR that names the endpoint when it sends no message, when its ICD
-/// does not exist, or when driver::icd::Writer rejects its message. Returns the error
-/// of a failed retrieve as is.
+/// @returns the error of a failed retrieve as is, or the error of the build.
 [[nodiscard]] std::pair<Writers, x::errors::Error> build_writers(
     const synnax::Synnax &client,
     const std::vector<::synnax::http::WriteEndpoint> &endpoints
 );
 
-/// @returns true for each enabled endpoint that may get a command again after the
-/// device may have run it: an endpoint marked idempotent, or one whose method is.
-[[nodiscard]] std::vector<bool>
-idempotent_endpoints(const std::vector<::synnax::http::WriteEndpoint> &endpoints);
-
-/// @brief builds the request of each enabled write endpoint. A request carries the
-/// content type of the format of its message.
-/// @param conn the resolved server connection.
-/// @param endpoints the endpoints to build requests for.
-/// @param formats the message format of each enabled endpoint, in order, as the format
-/// of its writer returns it.
-/// @returns one request per enabled endpoint, in order.
-[[nodiscard]] std::vector<Request> build_requests(
-    const device::ConnectionConfig &conn,
-    const std::vector<::synnax::http::WriteEndpoint> &endpoints,
-    const std::vector<std::string> &formats
+/// @brief builds the message writer and the request of each enabled write endpoint
+/// from the message of its ICD in resources. The writer gets only the bindings of the
+/// fields of the body.
+/// @param resources the ICDs, command channels, and enumerations of the endpoints.
+/// @param endpoints the endpoints to build writers for.
+/// @returns the writers, the requests, and the command channels of the enabled
+/// endpoints. Returns CONFIGURATION_ERROR when an endpoint sends no message, or when
+/// its ICD or its message does not exist. Returns the error of request_config, or
+/// CONFIGURATION_ERROR that names the endpoint when driver::icd::Writer rejects its
+/// message.
+[[nodiscard]] std::pair<Writers, x::errors::Error> build_writers(
+    const driver::icd::Resources &resources,
+    const std::vector<::synnax::http::WriteEndpoint> &endpoints
 );
+
+/// @returns true for each of requests that may get a command again after the device
+/// may have run it: a request marked idempotent, or one whose method is.
+[[nodiscard]] std::vector<bool>
+idempotent_endpoints(const std::vector<RequestConfig> &requests);
 }
