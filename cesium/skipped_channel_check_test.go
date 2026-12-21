@@ -92,7 +92,7 @@ var _ = Describe("Check: a leftover channel file that fails its check", func() {
 			HaveField("Key", data),
 		))
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
-		var values []float64
+		values := make([]float64, 0, 3)
 		for _, s := range fr.Get(data).Series {
 			values = append(values, s.Unmarshal[float64]()...)
 		}
