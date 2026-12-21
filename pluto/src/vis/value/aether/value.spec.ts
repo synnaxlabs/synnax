@@ -345,6 +345,39 @@ describe("value/aether/Value", () => {
     });
   });
 
+  describe("placeholder", () => {
+    it("should draw no text for an empty value with no placeholder", () => {
+      const { recorder, draw } = setup({ value: "" });
+      recorder.clear();
+      draw();
+      expect(fillTexts(recorder).join("")).toBe("");
+    });
+
+    it("should draw the placeholder in the rest gray while the value is empty", () => {
+      const { recorder, draw } = setup({ value: "", state: { placeholder: "--" } });
+      recorder.clear();
+      draw();
+      expect(fillTexts(recorder)).toContain("--");
+      const styles = fillStyles(recorder);
+      expect(styles).toContain(color.hex(THEME.colors.gray.l9));
+      expect(styles).not.toContain(color.hex(THEME.colors.gray.l11));
+    });
+
+    it("should draw the value in its own color once the source sends one", () => {
+      const { source, recorder, draw } = setup({
+        value: "",
+        state: { placeholder: "--" },
+      });
+      source.setValue("-4.2");
+      recorder.clear();
+      draw();
+      const texts = fillTexts(recorder);
+      expect(texts).not.toContain("--");
+      expect(texts).toContain("4.2");
+      expect(fillStyles(recorder)).toContain(color.hex(THEME.colors.gray.l11));
+    });
+  });
+
   describe("text color", () => {
     it("should use the high-contrast gray when no color is set", () => {
       const { recorder, draw } = setup({ value: "1" });

@@ -73,6 +73,7 @@ const Number = ({
     location: names == null ? undefined : location.CENTER,
     telem: Value.stringSource({ channel, precision, notation }),
     minWidth: names == null ? NUMBER_WIDTH : 0,
+    placeholder: Primitive.PLACEHOLDER,
   });
   return (
     <Primitive.Box {...rest} ref={ref} level={LEVEL} width={width} names={names} />
@@ -85,9 +86,13 @@ const Internal = ({ name, className, ...rest }: InternalProps): ReactElement => 
   const { nodeKey, channel, units, precision, notation, layout, ...box } = rest;
   return (
     <Primitive.Box {...box} className={cls} level={LEVEL}>
-      <Text.Text level={LEVEL} variant="numeric">
-        {name}
-      </Text.Text>
+      {name.length === 0 ? (
+        <Primitive.Placeholder level={LEVEL} />
+      ) : (
+        <Text.Text level={LEVEL} variant="numeric">
+          {name}
+        </Text.Text>
+      )}
     </Primitive.Box>
   );
 };

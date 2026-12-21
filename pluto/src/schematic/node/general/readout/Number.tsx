@@ -70,6 +70,7 @@ export const Number = ({
     useWidthForBackground: true,
     valueBackgroundShift: xy.construct(box.left(content) - position.x, 0),
     borderRadius,
+    placeholder: Primitive.PLACEHOLDER,
   });
   return (
     <Frame

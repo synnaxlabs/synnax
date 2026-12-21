@@ -33,6 +33,20 @@ const heightOf = (level: text.Level): number => Component.HEIGHTS[size.BY_LEVEL[
 /** The width of the border of a readout. */
 const BORDER = 1;
 
+/** PLACEHOLDER shows in a readout while it has no data. */
+export const PLACEHOLDER = "--";
+
+export interface PlaceholderProps {
+  level: text.Level;
+}
+
+/** Placeholder is the {@link PLACEHOLDER} of a readout that shows on the page. */
+export const Placeholder = ({ level }: PlaceholderProps): ReactElement => (
+  <Text.Text level={level} variant="numeric" color={9}>
+    {PLACEHOLDER}
+  </Text.Text>
+);
+
 /** @returns the radius of the corners of a readout's content, inside its border. */
 export const contentRadius = (t: theme.Theme): number =>
   Math.round(t.sizes.border.radius.tiny * t.sizes.base) - BORDER;

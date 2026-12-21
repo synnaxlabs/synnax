@@ -47,6 +47,7 @@ export const use = ({
   valueBackgroundShift,
   clip,
   borderRadius,
+  placeholder,
 }: UseProps): UseReturn => {
   const memoProps = useMemoDeepEqual({
     box,
@@ -65,6 +66,7 @@ export const use = ({
     valueBackgroundShift,
     clip,
     borderRadius,
+    placeholder,
   });
   const [, state, setState] = Aether.use({
     aetherKey,

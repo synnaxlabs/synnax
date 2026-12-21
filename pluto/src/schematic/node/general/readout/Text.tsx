@@ -7,11 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Theming } from "@synnaxlabs/lyra/theming";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Frame, type KindProps } from "@/schematic/node/general/readout/Frame";
+import { Primitive } from "@/schematic/node/general/readout/primitive";
 import { telem } from "@/telem/aether";
 import { StringValue } from "@/vis/stringValue";
 
@@ -33,14 +35,16 @@ export const Text = ({ position, ...rest }: KindProps): ReactElement => {
     },
   } = rest;
   const resolve = Color.useResolve();
+  const theme = Theming.use();
   const { ref, box } = BasePrimitive.useCanvasBox<HTMLDivElement>(position);
   const { stale } = StringValue.use({
     aetherKey: nodeKey,
     box,
     telem: telem.streamChannelStringValue({ channel }),
     level,
-    color: resolve(textColor),
+    color: resolve(textColor) ?? theme.colors.gray.l11,
     stalenessTimeout,
+    placeholder: Primitive.PLACEHOLDER,
   });
   return (
     <Frame

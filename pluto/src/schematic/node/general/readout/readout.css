@@ -33,6 +33,9 @@
         border-radius: calc(var(--pluto-border-radius) - 1px);
         background: var(--pluto-readout-fill, transparent);
 
+        /* A word shows in the gray of the canvas number unless it has its own color. */
+        --pluto-text-color: var(--pluto-gray-l11);
+
         & > * {
             min-width: 0;
         }

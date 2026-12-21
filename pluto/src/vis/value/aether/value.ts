@@ -61,6 +61,9 @@ const valueState = staleness.stateZ.extend({
   // borderRadius rounds the clip region and the background, in px. Set it when the
   // host has rounded corners, so the background fill does not square them off.
   borderRadius: border.crudeRadiusZ.optional(),
+  // placeholder shows in the theme's rest gray while the value is empty. It draws from
+  // the number atlas, so it holds only the characters that a number can.
+  placeholder: z.string().default(""),
 });
 
 const PASSES = [render.UPPER_2D];
@@ -203,7 +206,9 @@ export class Value
     if (box.areaIsZero(b)) return null;
     const topLeft = box.topLeft(b);
     let text = telem.value().data;
-    const negative = text[0] == "-";
+    const empty = text.length === 0;
+    if (empty) text = this.state.placeholder;
+    const negative = !empty && text[0] == "-";
     if (negative) text = text.slice(1);
     const fontHeight = this.fontHeight;
     const dims = renderCtx.text.dimensions(text, fontString, FILL_TEXT_OPTIONS);
@@ -245,7 +250,7 @@ export class Value
       negative,
       position,
       fontHeight,
-      color: this.getTextColor(),
+      color: empty ? theme.colors.gray.l9 : this.getTextColor(),
       background,
       clip,
       width,

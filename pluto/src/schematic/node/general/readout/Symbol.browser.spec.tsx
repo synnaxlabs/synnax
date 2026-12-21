@@ -9,8 +9,19 @@
 
 import { type channel, DataType, enumeration, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { renderThemed, treatment } from "@synnaxlabs/lyra/styletest";
-import { type border, box, color, id, type location, scale, uuid } from "@synnaxlabs/x";
+import { Component } from "@synnaxlabs/lyra/component";
+import { computed, renderThemed, resolve, treatment } from "@synnaxlabs/lyra/styletest";
+import { theme } from "@synnaxlabs/lyra/theme";
+import {
+  type border,
+  box,
+  color,
+  id,
+  type location,
+  scale,
+  type text,
+  uuid,
+} from "@synnaxlabs/x";
 import { ReactFlow } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -29,6 +40,9 @@ import { value } from "@/vis/value/aether";
 type Config = Omit<z.input<typeof schematic.readoutNodeConfigZ>, "variant">;
 
 const client = createTestClient();
+
+// The theme that the worker draws with.
+const THEME = theme.themeZ.parse(theme.SYNNAX_LIGHT);
 
 const LAYOUT = {
   region: box.ZERO,
@@ -72,15 +86,20 @@ interface Fill {
 // the canvas, and name returns what the page shows.
 const setup = async (initial: Config, { values, texts }: Data = {}) => {
   let number = (): string | undefined => undefined;
+  let numberColor = (): color.Color | undefined => undefined;
+  let fontHeight = (): number | undefined => undefined;
   let drawn = (): box.Box | undefined => undefined;
   let region = box.ZERO;
   let fill = (): Fill | null | undefined => undefined;
   let text = (): string | undefined => undefined;
+  let textColor = (): color.Crude | undefined => undefined;
   let textWidth = (): number | undefined => undefined;
   class NumberProbe extends value.Value {
     override afterUpdate(ctx: aether.Context): void {
       super.afterUpdate(ctx);
       number = () => this.layout(LAYOUT)?.text;
+      numberColor = () => this.layout(LAYOUT)?.color;
+      fontHeight = () => this.layout(LAYOUT)?.fontHeight;
       drawn = () => this.layout(LAYOUT)?.box;
       fill = () => this.layout(LAYOUT)?.background;
       region = this.state.box;
@@ -94,6 +113,7 @@ const setup = async (initial: Config, { values, texts }: Data = {}) => {
     override afterUpdate(ctx: aether.Context): void {
       super.afterUpdate(ctx);
       text = () => this.layout(LAYOUT)?.text.text;
+      textColor = () => this.layout(LAYOUT)?.text.color;
       textWidth = () => box.width(this.state.box);
     }
     override afterDelete(): void {
@@ -162,6 +182,8 @@ const setup = async (initial: Config, { values, texts }: Data = {}) => {
     textSources,
     update: async (config: Config) => await rerender(<Diagram config={config} />),
     number: () => number(),
+    numberColor: () => numberColor(),
+    fontHeight: () => fontHeight(),
     // drawn returns where the number draws on the page, and region the box that the
     // worker centers it in. The symbol gets no position, so the worker draws from the
     // corner of the node.
@@ -174,6 +196,7 @@ const setup = async (initial: Config, { values, texts }: Data = {}) => {
       return { region: onPage(f.region), radius: f.radius };
     },
     text: () => text(),
+    textColor: () => textColor(),
     textWidth: () => textWidth(),
     name: () => content().textContent,
     width: () => content().offsetWidth,
@@ -248,13 +271,39 @@ describe("Readout", () => {
       });
     });
 
-    it("should show no badge for a channel with no data", async () => {
+    it("should show the dashes and no badge for a channel with no data", async () => {
       const s = await setup({ channel: await createChannel() });
-      await expectShown(s, { number: "" });
+      await expectShown(s, { number: "--" });
     });
 
-    it("should show no badge with no channel", async () => {
-      await expectShown(await setup({}), { number: "" });
+    it("should show the dashes and no badge with no channel", async () => {
+      await expectShown(await setup({}), { number: "--" });
+    });
+
+    it("should draw the dashes in gray l9 and a number in gray l11", async () => {
+      const channel = await createChannel();
+      const s = await setup({ channel });
+      await expectShown(s, { number: "--" });
+      expect(s.numberColor()).toEqual(THEME.colors.gray.l9);
+      s.sources.get(channel)?.setValue(4);
+      await expectShown(s, { number: "4.00" });
+      expect(s.numberColor()).toEqual(THEME.colors.gray.l11);
+    });
+
+    it.each<[string, text.Level | undefined, Component.Size, text.Level]>([
+      ["a new readout", undefined, "small", "h5"],
+      ["a stored h4", "h4", "medium", "h4"],
+      ["a stored h3", "h3", "large", "h3"],
+    ])("should size %s to its level", async (_, level, size, shown) => {
+      const channel = await createChannel();
+      const s = await setup({ channel, level }, { values: { [channel]: 1 } });
+      await expectShown(s, { number: "1.00" });
+      expect(s.find(".pluto-readout").getBoundingClientRect().height).toBe(
+        Component.HEIGHTS[size],
+      );
+      expect(`${s.fontHeight()}px`).toBe(
+        resolve(`var(--pluto-${shown}-size)`, "font-size"),
+      );
     });
   });
 
@@ -280,6 +329,24 @@ describe("Readout", () => {
       expect(s.width()).toBe(90);
       // The text fades inside the padding, which is 9 px on each side.
       expect(s.textWidth()).toBe(72);
+    });
+
+    it("should draw its text in gray l11, and the dashes in gray l9", async () => {
+      const channel = await createChannel(DataType.STRING);
+      const s = await setup({ channel });
+      await expectShown(s, { text: "--" });
+      expect(s.textColor()).toEqual(THEME.colors.gray.l9);
+      s.textSources.get(channel)?.setValue("armed");
+      await expectShown(s, { text: "armed" });
+      expect(s.textColor()).toEqual(THEME.colors.gray.l11);
+    });
+
+    it("should draw its text in the text color that it sets", async () => {
+      const channel = await createChannel(DataType.STRING);
+      const textColor = { type: "fixed" as const, value: color.construct("#0000ff") };
+      const s = await setup({ channel, textColor }, { texts: { [channel]: "armed" } });
+      await expectShown(s, { text: "armed" });
+      expect(color.hex(s.textColor())).toBe(color.hex(textColor.value));
     });
 
     it("should paint its fill behind the text", async () => {
@@ -354,12 +421,29 @@ describe("Readout", () => {
       expect(inner.y).toBeCloseTo(outer.y, 0);
     });
 
-    it("should be blank under the unknown badge with no data", async () => {
-      await expectShown(await named(undefined), { unknown: true });
+    it("should show the dashes under the unknown badge with no data", async () => {
+      await expectShown(await named(undefined), { name: "--", unknown: true });
     });
 
-    it("should be blank with no badge when it has no channel", async () => {
-      await expectShown(await named(undefined, { channel: 0 }), {});
+    it("should show the dashes with no badge when it has no channel", async () => {
+      await expectShown(await named(undefined, { channel: 0 }), { name: "--" });
+    });
+
+    it("should show the dashes in gray l9 and a name in gray l11", async () => {
+      const s = await named(undefined);
+      await expectShown(s, { name: "--", unknown: true });
+      const shown = (): Element => s.find(".pluto-readout__content .lyra-text");
+      expect(computed(shown(), "color")).toBe(resolve("var(--pluto-gray-l9)"));
+      setReading(s, 1);
+      await expectShown(s, { name: "Open" });
+      expect(computed(shown(), "color")).toBe(resolve("var(--pluto-gray-l11)"));
+    });
+
+    it("should show a name in the text color that it sets", async () => {
+      const s = await named(1, { textColor: { type: "fixed", value: BLUE } });
+      await expectShown(s, { name: "Open" });
+      const shown = s.find(".pluto-readout__content .lyra-text");
+      expect(computed(shown, "color")).toBe("rgb(0, 0, 255)");
     });
 
     it("should show the number under the unknown badge when no entry matches", async () => {

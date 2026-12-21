@@ -9,6 +9,7 @@
 
 import { theme } from "@synnaxlabs/lyra/theme";
 import { box, color, type destructor, type scale, text, xy } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
@@ -25,6 +26,8 @@ export const stateZ = staleness.stateZ.extend({
   level: text.levelZ.default("p"),
   // color is the text color. Absent, the text takes the theme's text color.
   color: color.colorZ.optional(),
+  // placeholder shows in the theme's rest gray while the value is empty.
+  placeholder: z.string().default(""),
 });
 
 // Lyra fades overflowing text over its last 2.25rem.
@@ -101,7 +104,9 @@ export class StringValue
     const { renderCtx, source, fontString, theme } = this.internal;
     const { box: b } = this.state;
     if (box.areaIsZero(b)) return null;
-    const text = source.value().data;
+    const value = source.value().data;
+    const empty = value.length === 0;
+    const text = empty ? this.state.placeholder : value;
     if (text.length === 0) return null;
     const width = box.width(b);
     const fits = renderCtx.text.dimensions(text, fontString).width <= width;
@@ -109,7 +114,7 @@ export class StringValue
       text,
       position: xy.construct(box.left(b), box.center(b).y),
       font: fontString,
-      color: this.state.color ?? theme.colors.text,
+      color: empty ? theme.colors.gray.l9 : (this.state.color ?? theme.colors.text),
       align: "center",
       fade: { width, length: FADE_REM * theme.sizes.base },
     };

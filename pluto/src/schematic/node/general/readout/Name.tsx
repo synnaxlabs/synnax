@@ -18,6 +18,7 @@ import { Options } from "@/schematic/node/common/options";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Telem } from "@/schematic/node/common/telem";
 import { Frame, type KindProps } from "@/schematic/node/general/readout/Frame";
+import { Primitive } from "@/schematic/node/general/readout/primitive";
 import { StateIndicator } from "@/vis/stateIndicator";
 import { Value } from "@/vis/value";
 
@@ -47,6 +48,7 @@ const Unnamed = ({
     location: location.CENTER,
     telem: Value.stringSource({ channel }),
     minWidth: 0,
+    placeholder: Primitive.PLACEHOLDER,
   });
   return (
     <div
@@ -107,6 +109,7 @@ export const Name = ({
           {Options.optionName(entry)}
         </Text.Text>
       )}
+      {ready && entry == null && !unnamed && <Primitive.Placeholder level={level} />}
       {unnamed && (
         <Unnamed
           nodeKey={nodeKey}

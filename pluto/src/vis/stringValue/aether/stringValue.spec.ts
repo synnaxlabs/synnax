@@ -257,6 +257,27 @@ describe("stringValue.StringValue", () => {
     });
   });
 
+  describe("placeholder", () => {
+    it("should draw the placeholder in the rest gray while the value is empty", () => {
+      const configured = color.construct("#00ff00");
+      const { recorder } = setup({
+        value: "",
+        state: { placeholder: "--", color: configured },
+      });
+      expect(fillTexts(recorder)).toEqual(["--"]);
+      expect(lastFillStyle(recorder)).toBe(color.hex(THEME.colors.gray.l9));
+    });
+
+    it("should draw the value in its own color once the source sends one", () => {
+      const { source, recorder } = setup({ value: "", state: { placeholder: "--" } });
+      recorder.clear();
+      source.setValue("ARMED");
+      recorder.renderLast(diagram.Diagram.TYPE);
+      expect(fillTexts(recorder)).toEqual(["ARMED"]);
+      expect(lastFillStyle(recorder)).toBe(color.hex(THEME.colors.text));
+    });
+  });
+
   describe("staleness", () => {
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());
