@@ -76,6 +76,41 @@ func newKeyed(fr framer.Frame) keyed {
 	return k
 }
 
+// from returns the series of k that can hold a sample at or after ts. data holds the
+// keys of k that are channels with no index. The others are their clocks.
+func (k keyed) from(ts telem.TimeStamp, data set.Set[channel.Key]) keyed {
+	rest := make(keyed)
+	for key, all := range k {
+		for _, s := range all {
+			if data.Contains(key) && s.TimeRange.End <= ts {
+				continue
+			}
+			if !data.Contains(key) &&
+				(s.Len() == 0 || s.ValueAt[telem.TimeStamp](-1) < ts) {
+				continue
+			}
+			rest[key] = append(rest[key], s)
+		}
+	}
+	return rest
+}
+
+// covering returns the series of stamps in k that times every sample of s, a series of
+// a channel with no index, and false when k holds none.
+func (k keyed) covering(s telem.Series) (telem.Series, bool) {
+	if s.Clock == 0 {
+		return telem.Series{}, false
+	}
+	bounds := s.AlignmentBounds()
+	for _, stamps := range k[channel.Key(s.Clock)] {
+		held := stamps.AlignmentBounds()
+		if held.Lower <= bounds.Lower && held.Upper >= bounds.Upper {
+			return stamps, true
+		}
+	}
+	return telem.Series{}, false
+}
+
 // batchSize is the most requests that one batch holds.
 const batchSize = 256
 

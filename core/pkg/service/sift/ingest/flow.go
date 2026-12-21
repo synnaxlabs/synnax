@@ -77,6 +77,14 @@ func (f flow) keys() channel.Keys {
 	return keys
 }
 
+// positionKeys returns the keys that hold the positions of the flow.
+func (f flow) positionKeys() channel.Keys {
+	if f.timed() {
+		return f.keys()
+	}
+	return channel.Keys{f.index.Key()}
+}
+
 func (f flow) config() *ingestionconfigsv2.FlowConfig {
 	cfg := &ingestionconfigsv2.FlowConfig{
 		Name:     f.name,
