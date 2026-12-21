@@ -93,6 +93,12 @@ struct Config {
     /// runtime calls it on its thread after it pushes the outputs of each cycle, and
     /// on true closes its queues and ends without a wait for stop. Optional.
     std::function<bool()> exited;
+    /// @brief makes avg, min, and max reduce by sample time, as a calculation does. See
+    /// stl::math::Module.
+    bool sample_time = false;
+    /// @brief marks a program whose nodes take inputs that a join pairs by sample
+    /// time. See wasm::ModuleConfig::inputs_joined.
+    bool inputs_joined = false;
 };
 
 /// @brief callback invoked when a fatal error occurs in the runtime.
@@ -418,7 +424,7 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
         std::make_shared<stl::stateful::Module>(var_st, series_st, str_st),
         std::make_shared<stl::series::Module>(series_st),
         std::make_shared<stl::strings::Module>(str_st),
-        std::make_shared<stl::math::Module>(),
+        std::make_shared<stl::math::Module>(cfg.sample_time),
         time_module,
         std::make_shared<stl::error::Module>(error_handler),
         std::make_shared<stl::constant::Module>(),
@@ -444,6 +450,7 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
         .strings = str_st,
         .loop_budget = cfg.loop_budget,
         .batch_capacity = cfg.batch_capacity,
+        .inputs_joined = cfg.inputs_joined,
     };
     auto [mod, mod_err] = wasm::Module::open(module_cfg);
     if (mod_err) return {nullptr, mod_err};
