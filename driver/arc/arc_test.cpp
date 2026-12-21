@@ -5509,14 +5509,14 @@ TEST_F(OutageTest, StampsTwoCalculationsBesideThePrimary) {
     const auto average = this->create_reduced("avg", a.name, a);
     // The last line counts the samples of the index.
     const auto task = this->create_task(
-        "func count_stamps(t i64 ns) f64 {\n"
+        "func count_stamps() {t i64 ns} f64 {\n"
         "    n f64 $= 0.0\n"
         "    n = n + 1.0\n"
         "    return n\n"
         "}\n" +
             a.name + " -> " + plain_out.name + "\n" + direct.name + " -> " +
             direct_out.name + "\n" + average.name + " -> " + average_out.name + "\n" +
-            a_time.name + " -> count_stamps{} -> " + index_out.name,
+            a_time.name + " -> count_stamps() -> " + index_out.name,
         {a.key, a_time.key}
     );
     this->start(*task);
