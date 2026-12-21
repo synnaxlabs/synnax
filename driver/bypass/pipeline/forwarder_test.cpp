@@ -6050,6 +6050,98 @@ TEST_F(ForwarderSpoolTest, SkipsALiveFrameThatTheCoreStoredBeforeATransientError
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
+/// @brief it should count as unconfirmed, in the total too, a live frame that the Core
+/// did not confirm before a transient error ended the writer, when it has no spool to
+/// send it again from.
+TEST(ForwarderTest, CountsAnUnconfirmedLiveFrameOnATransientErrorWithNoSpool) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->allow(1000);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.commit_frames = 1, .breaker = {.base_interval = x::telem::MILLISECOND}}
+    );
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_TRUE(awaited(
+        [&] { return same(server->committed.load(), 1); },
+        "server->committed.load() == 1"
+    ));
+    server->lose_after_next_write = true;
+    ASSERT_NIL(forwarder.write(frame(1)));
+    ASSERT_TRUE(awaited(
+        [&] { return same(forwarder.dropped().unconfirmed, 1); },
+        "forwarder.dropped().unconfirmed == 1"
+    ));
+    server->restore();
+    ASSERT_NIL(forwarder.write(frame(2)));
+    ASSERT_TRUE(awaited(
+        [&] { return same(server->written_values().size(), 3); },
+        "server->written_values().size() == 3"
+    ));
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->written_values(), (std::vector<float>{0, 1, 2}));
+    ASSERT_EQ(forwarder.dropped().failed, 0);
+    ASSERT_EQ(forwarder.dropped().total(), 1);
+}
+
+/// @brief it should count as failed the live frames that the Core did not confirm
+/// before a permanent error stopped the forwarder, with the frames it still holds.
+TEST(ForwarderTest, CountsUnconfirmedLiveFramesAsFailedOnAPermanentError) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->allow(2);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.commit_interval = x::telem::HOUR, .commit_frames = 1000}
+    );
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_NIL(forwarder.write(frame(1)));
+    ASSERT_TRUE(awaited(
+        [&] { return same(server->written.load(), 2); },
+        "server->written.load() == 2"
+    ));
+    server->lose(x::errors::VALIDATION);
+    ASSERT_NIL(forwarder.write(frame(2)));
+    ASSERT_TRUE(awaited(
+        [&] { return same(forwarder.dropped().failed, 3); },
+        "forwarder.dropped().failed == 3"
+    ));
+    ASSERT_OCCURRED_AS(forwarder.close(), x::errors::VALIDATION);
+    ASSERT_EQ(server->live_commits.load(), 0);
+    ASSERT_EQ(forwarder.dropped().unconfirmed, 0);
+    ASSERT_EQ(forwarder.dropped().total(), 3);
+}
+
+/// @brief it should count as stopped the live frames that the Core did not confirm
+/// when a Core error after the drain deadline ends the writer, and it has no spool to
+/// keep them in.
+TEST(ForwarderTest, CountsUnconfirmedLiveFramesAsStoppedAfterTheDrainDeadline) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->allow(1);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.drain_timeout = SHORT_DRAIN,
+         .commit_interval = x::telem::HOUR,
+         .commit_frames = 1000}
+    );
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_TRUE(awaited(
+        [&] { return same(server->written.load(), 1); },
+        "server->written.load() == 1"
+    ));
+    ASSERT_NIL(forwarder.write(frame(1)));
+    server->await_started(2);
+    std::thread closer([&forwarder] { ASSERT_NIL(forwarder.close()); });
+    server->await_cancelled();
+    server->lose();
+    closer.join();
+    ASSERT_EQ(server->live_commits.load(), 0);
+    ASSERT_EQ(forwarder.dropped().unconfirmed, 0);
+    ASSERT_EQ(forwarder.dropped().stopped, 2);
+    ASSERT_EQ(forwarder.dropped().total(), 2);
+}
+
 /// @brief it should log and count as dropped the backlog frames that it skips because
 /// their times fall inside data that the Core stores, when the Core holds no sample at
 /// those times. The Core refuses an open anywhere in a stored domain as an overlap, so
@@ -6178,10 +6270,9 @@ TEST_F(ForwarderSpoolTest, KeepsBacklogFramesWhileEachStoredSampleReadFails) {
              }}
         );
         ASSERT_NIL(forwarder.write(indexed(4)));
-        ASSERT_TRUE(awaited(
-            [&] { return at_least(reads->load(), 3); },
-            "reads->load() >= 3"
-        ));
+        ASSERT_TRUE(
+            awaited([&] { return at_least(reads->load(), 3); }, "reads->load() >= 3")
+        );
         ASSERT_EQ(forwarder.dropped().total(), 0);
         static_cast<void>(forwarder.close());
         ASSERT_EQ(forwarder.dropped().total(), 0);
