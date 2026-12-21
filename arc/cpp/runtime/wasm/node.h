@@ -131,6 +131,9 @@ class Node : public node::Node {
     std::vector<SampleReader> readers;
     std::vector<SampleWriter> writers;
     std::shared_ptr<stl::strings::State> str_state;
+    /// @brief gives the outputs the bounds of the input that stamps them. See
+    /// ModuleConfig::inputs_joined.
+    bool inputs_joined;
     /// @brief marks a node with no $sel input.
     static constexpr size_t NO_SEL = ~size_t{0};
     size_t sel_idx = NO_SEL;
@@ -152,12 +155,14 @@ public:
         const ir::Node &node,
         state::Node &&state,
         Module::Function func,
-        std::shared_ptr<stl::strings::State> str_state
+        std::shared_ptr<stl::strings::State> str_state,
+        const bool inputs_joined = false
     ):
         ir(node),
         state(std::move(state)),
         func(std::move(func)),
-        str_state(std::move(str_state)) {
+        str_state(std::move(str_state)),
+        inputs_joined(inputs_joined) {
         const auto &func_ir = prog.function(node.type);
         this->inputs.resize(node.inputs.size());
         this->offsets.resize(node.outputs.size());
@@ -278,23 +283,29 @@ private:
             );
         }
 
-        // Copy alignment and time range from inputs to outputs. The output alignment is
-        // the sum of the input alignments. It rises while every input rises, and a
-        // change of domain in one input can step it down.
+        // Copy alignment and time range from inputs to outputs. When the inputs are
+        // joined, the outputs take the bounds of the input that stamps them. Otherwise
+        // the output alignment is the sum of the input alignments. It rises while every
+        // input rises, and a change of domain in one input can step it down.
         x::telem::Alignment alignment_sum;
         x::telem::TimeRange time_range{x::telem::Timestamp(0), x::telem::Timestamp(0)};
-        for (size_t i = 0; i < this->ir.inputs.size(); i++) {
-            if (!this->ir.inputs[i].value.is_null() || this->chan_inputs[i] ||
-                this->var_inputs[i])
-                continue;
-            const auto &input = this->state.input(i);
-            alignment_sum += input->alignment;
-            if (time_range.start == x::telem::Timestamp(0) ||
-                input->time_range.start < time_range.start)
-                time_range.start = input->time_range.start;
-            if (input->time_range.end > time_range.end)
-                time_range.end = input->time_range.end;
-        }
+        if (this->inputs_joined && longest_input_idx >= 0) {
+            const auto &input = this->state.input(longest_input_idx);
+            alignment_sum = input->alignment;
+            time_range = input->time_range;
+        } else
+            for (size_t i = 0; i < this->ir.inputs.size(); i++) {
+                if (!this->ir.inputs[i].value.is_null() || this->chan_inputs[i] ||
+                    this->var_inputs[i])
+                    continue;
+                const auto &input = this->state.input(i);
+                alignment_sum += input->alignment;
+                if (time_range.start == x::telem::Timestamp(0) ||
+                    input->time_range.start < time_range.start)
+                    time_range.start = input->time_range.start;
+                if (input->time_range.end > time_range.end)
+                    time_range.end = input->time_range.end;
+            }
 
         state::Series longest_input_time;
         if (longest_input_idx >= 0)
