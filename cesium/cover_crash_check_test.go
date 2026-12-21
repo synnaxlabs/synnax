@@ -209,10 +209,10 @@ var _ = Describe("Check: a record whose frame fault 5d cuts before the log cover
 					Should(BeFalse(), "key %d", k)
 			}
 			closeRe()
-			// The cut takes the Delete. Open skips breakData, whose channel file is
-			// gone, and keeps the files of each key, so a second Delete removes them.
+			// The cut takes the Delete, so the reopen keeps the files of each key, a
+			// writer opens on them, and a second Delete removes them.
 			cutImages(ctx, func(g Gomega, image xfs.FS, re *cesium.DB) {
-				g.Expect(re.OpenWriter(ctx, cesium.WriterConfig{
+				w, err := re.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{breakIdx, breakData},
 					Clock:    breakIdx,
 					Start:    30 * telem.SecondTS,
@@ -228,7 +228,11 @@ var _ = Describe("Check: a record whose frame fault 5d cuts before the log cover
 							DataType: telem.Int64T,
 						},
 					),
-				})).Error().To(MatchError(cesium.ErrMetaInvalid))
+				})
+				g.Expect(err).To(Succeed())
+				if err == nil {
+					g.Expect(w.Close(ctx)).To(Succeed())
+				}
 				g.Expect(breakSegments(image)).To(Equal(segments))
 				for _, k := range keys {
 					g.Expect(re.Keys()).To(ContainElement(SatisfyAll(
