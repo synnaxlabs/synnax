@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -46,6 +47,24 @@ protected:
             make_unique_channel_name(name),
             "return " + expression
         ));
+    }
+
+    /// @brief creates an int64 channel on its own new index channel, and returns the
+    /// data channel and its index.
+    [[nodiscard]] std::pair<synnax::channel::Channel, synnax::channel::Channel>
+    create_indexed(const std::string &name) const {
+        const auto index = ASSERT_NIL_P(this->client->channels.create(
+            make_unique_channel_name(name + "_time"),
+            x::telem::TIMESTAMP_T,
+            0,
+            true
+        ));
+        const auto data = ASSERT_NIL_P(this->client->channels.create(
+            make_unique_channel_name(name),
+            x::telem::INT64_T,
+            index.key
+        ));
+        return {data, index};
     }
 
     /// @brief loads a calculator for a program that reads ch.
@@ -116,6 +135,22 @@ TEST_F(CalculatorTest, WaitsForMissingInputs) {
     x::telem::Frame second(b.key, x::telem::Series(static_cast<int64_t>(4)));
     calculator.compute(second);
     ASSERT_EQ(second.at<int64_t>(calc.key, 0), 7);
+}
+
+/// @brief it should load a calculation over channels of two indexes, and pair their
+/// samples by sample time.
+TEST_F(CalculatorTest, JoinsIndexedInputsBySampleTime) {
+    const auto [a, a_index] = this->create_indexed("calc_a");
+    const auto [b, b_index] = this->create_indexed("calc_b");
+    const auto calc = this->create_calculated("calc_sum", a.name + " + " + b.name);
+    auto calculator = this->load(calc);
+    const auto stamp = x::telem::Timestamp::now();
+    x::telem::Frame frame(a.key, x::telem::Series(static_cast<int64_t>(3)));
+    frame.emplace(a_index.key, x::telem::Series(stamp));
+    frame.emplace(b.key, x::telem::Series(static_cast<int64_t>(4)));
+    frame.emplace(b_index.key, x::telem::Series(stamp));
+    calculator.compute(frame);
+    ASSERT_EQ(frame.at<int64_t>(calc.key, 0), 7);
 }
 
 /// @brief it should compute only from the inputs it read since the last reset.
