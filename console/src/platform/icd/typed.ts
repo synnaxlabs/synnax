@@ -77,7 +77,7 @@ const formatCAN = (id: icd.CANIdentifier, bytes: Uint8Array): string => {
     .toString(16)
     .toUpperCase()
     .padStart(id.extended ? 8 : 3, "0");
-  const flags = id.fd ? `#${id.bitrateSwitched ? 1 : 0}` : "";
+  const flags = id.fd ? `#${id.bitrateSwitched ? 1 : 0} ` : "";
   return `${digits}#${flags}${formatHexBytes(bytes)}`;
 };
 
