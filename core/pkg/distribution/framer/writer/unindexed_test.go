@@ -37,19 +37,21 @@ var _ = Describe("Channels with no index", func() {
 		// clockKeys counts the clock keys that storage leased.
 		clockKeys atomic.Uint32
 	)
-	// take leases n clock keys that name no channel.
-	take := func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
-		keys := make([]cesium.ChannelKey, n)
-		for i := range keys {
-			keys[i] = uint32(
-				channel.NewKey(1, channel.LocalKey(1_000_000+clockKeys.Add(1))),
-			)
-		}
-		return keys, nil
-	}
 	BeforeEach(func(ctx SpecContext) {
 		fsys = fs.NewMem()
-		db = openTestDB(ctx, fsys, true, cesium.WithClockKeys(take))
+		// The clock keys that storage leases name no channel.
+		db = openTestDB(ctx, fsys, true, cesium.WithClockKeys(
+			func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
+				keys := make([]cesium.ChannelKey, n)
+				for i := range keys {
+					keys[i] = uint32(channel.NewKey(
+						1,
+						channel.LocalKey(1_000_000+clockKeys.Add(1)),
+					))
+				}
+				return keys, nil
+			},
+		))
 		db.SetRecordedClocks(nil)
 	})
 	data := func(ctx SpecContext) channel.Key {
@@ -97,8 +99,8 @@ var _ = Describe("Channels with no index", func() {
 		series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, uint32(key))).
 			Get(uint32(key)).Series
 		var (
-			samples []int64
-			clocks  []uint32
+			samples = make([]int64, 0, len(series))
+			clocks  = make([]uint32, 0, len(series))
 		)
 		for _, s := range series {
 			samples = append(samples, s.Unmarshal[int64]()...)

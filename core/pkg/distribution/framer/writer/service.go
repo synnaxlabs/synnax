@@ -473,110 +473,107 @@ func (s *Service) NewTimedStream(
 	if err != nil {
 		return nil, nil, err
 	}
-	var virtualKeys set.Set[channel.Key]
-	if len(virtual) > 0 {
-		virtualKeys = make(set.Set[channel.Key], len(virtual))
-		for _, ch := range virtual {
-			virtualKeys.Add(ch.Key())
-		}
-	}
+	virtualKeys := keysOf(virtual)
 	if err = s.checkTime(ctx, cfg, stored, virtualKeys); err != nil {
 		return nil, nil, err
 	}
-	var (
-		storedCfg, leased, freeKeys = cfg.split(virtualKeys)
-		hasStorage                  = len(storedCfg.Keys) > 0
-		// A writer with stored channels gates and writes its leased virtual channels in
-		// its session, so that each command makes one control update.
-		freeLeased        = !hasStorage && len(leased.Keys) > 0
-		hasFree           = len(freeKeys) > 0 || freeLeased
-		pipe              = plumber.New()
-		receiverAddresses []address.Address
-		routeSequencerTo  address.Address
-		freeIndexes       map[channel.Key]channel.Key
-		alignments        map[channel.Key]telem.Alignment
-		releaseLeased     func()
-		picked            PickedClocks
-	)
+	p := streamParts{cfg: cfg, stored: stored, virtual: virtual}
+	p.storedCfg, p.leased, p.freeKeys = cfg.split(virtualKeys)
 
 	// Reserve the write alignments before any pipeline resources are opened, so a
 	// failure requires no cleanup.
-	if len(freeKeys) > 0 {
-		freeIndexes = freeIndexesOf(freeKeys, records)
-	}
-	if len(freeKeys) > 0 || len(leased.Keys) > 0 {
-		if alignments, err = s.freeWriteAlignments.reserve(
-			slices.Concat(freeKeys, leased.Keys),
-			freeIndexes,
-		); err != nil {
-			return nil, nil, err
-		}
+	if p.freeIndexes, p.alignments, err = s.reserveFree(
+		p.freeKeys,
+		p.leased.Keys,
+		records,
+	); err != nil {
+		return nil, nil, err
 	}
 	// The hold comes before the Cesium open, and the gates after it, so that no other
 	// session's transfer or write waits on either.
-	if len(leased.Keys) > 0 {
-		if releaseLeased, err = s.holdLeased(ctx, leased); err != nil {
+	if len(p.leased.Keys) > 0 {
+		if p.releaseLeased, err = s.holdLeased(ctx, p.leased); err != nil {
 			return nil, nil, err
 		}
 	}
+	return s.openPipeline(ctx, p)
+}
 
+// streamParts are what NewTimedStream resolves, reserves, and holds for a writer before
+// it opens the pipeline of the writer.
+type streamParts struct {
+	cfg             Config
+	storedCfg       Config
+	leased          Config
+	stored, virtual []channel.Channel
+	freeKeys        channel.Keys
+	freeIndexes     map[channel.Key]channel.Key
+	alignments      map[channel.Key]telem.Alignment
+	// releaseLeased releases the hold on the channels of leased.
+	releaseLeased func()
+}
+
+// leasedChannels returns the leased virtual channels of p, which the storage session of
+// the writer gates and writes.
+func (p streamParts) leasedChannels() leasedChannels {
+	return leasedChannels{
+		keys:     p.leased.Keys,
+		channels: p.virtual,
+		aligner:  newAligner(p.leased.Keys, nil, p.alignments),
+		release:  p.releaseLeased,
+	}
+}
+
+// openPipeline opens the writers of p and connects them into one segment. It releases
+// the hold on the leased channels of p when it fails.
+func (s *Service) openPipeline(
+	ctx context.Context,
+	p streamParts,
+) (StreamWriter, PickedClocks, error) {
+	var (
+		hasStorage = len(p.storedCfg.Keys) > 0
+		// A writer with stored channels gates and writes its leased virtual channels in
+		// its session, so that each command makes one control update.
+		freeLeased        = !hasStorage && len(p.leased.Keys) > 0
+		hasFree           = len(p.freeKeys) > 0 || freeLeased
+		pipe              = plumber.New()
+		receiverAddresses []address.Address
+		routeSequencerTo  address.Address
+		picked            PickedClocks
+	)
 	pipe.SetSegment(sequencerAddr, &sequencer{})
 	pipe.SetSegment(synchronizerAddr, newSynchronizer(
 		lo.Ternary(hasStorage, 1, 0)+lo.Ternary(hasFree, 1, 0),
-		*cfg.Sync,
+		*p.cfg.Sync,
 		s.cfg.Instrumentation,
 	))
 
 	if hasStorage {
 		routeSequencerTo = storageWriterAddr
-		var w StreamWriter
-		w, picked, err = s.newStorage(
+		w, clocks, err := s.newStorage(
 			ctx,
-			storedCfg,
-			cfg.controlled(),
-			stored,
-			leasedChannels{
-				keys:     leased.Keys,
-				channels: virtual,
-				aligner:  newAligner(leased.Keys, nil, alignments),
-				release:  releaseLeased,
-			},
+			p.storedCfg,
+			p.cfg.controlled(),
+			p.stored,
+			p.leasedChannels(),
 		)
 		if err != nil {
-			if releaseLeased != nil {
-				releaseLeased()
+			if p.releaseLeased != nil {
+				p.releaseLeased()
 			}
-			return nil, nil, timeOfError(storedCfg.TimeOf, err)
+			return nil, nil, timeOfError(p.storedCfg.TimeOf, err)
 		}
+		picked = clocks
 		pipe.SetSegment(storageWriterAddr, w)
 		receiverAddresses = append(receiverAddresses, storageWriterAddr)
 	}
 
 	if hasFree {
 		routeSequencerTo = freeWriterAddr
-		var (
-			keys = freeKeys
-			g    *gates
-		)
-		if freeLeased {
-			keys = slices.Concat(freeKeys, leased.Keys)
-			var transfers []transfer
-			if g, transfers, err = s.controls.openGates(leased, virtual); err != nil {
-				releaseLeased()
-				return nil, nil, err
-			}
-			s.controls.notify(transfers)
+		w, err := s.openFree(p, freeLeased)
+		if err != nil {
+			return nil, nil, err
 		}
-		a := newAligner(keys, freeIndexes, alignments)
-		a.kept = *cfg.Aligned
-		w := s.newFree(
-			cfg.Mode,
-			*cfg.Sync,
-			a,
-			cfg.ControlSubject.Group,
-			g,
-			lo.Ternary(freeLeased, releaseLeased, nil),
-		)
 		pipe.SetSegment(freeWriterAddr, w)
 		receiverAddresses = append(receiverAddresses, freeWriterAddr)
 	}
@@ -647,6 +644,67 @@ func (s *Service) resolve(
 		}
 	}
 	return stored, virtual, records, nil
+}
+
+// keysOf returns the keys of channels, or nil when there are none.
+func keysOf(channels []channel.Channel) set.Set[channel.Key] {
+	if len(channels) == 0 {
+		return nil
+	}
+	keys := make(set.Set[channel.Key], len(channels))
+	for _, ch := range channels {
+		keys.Add(ch.Key())
+	}
+	return keys
+}
+
+// reserveFree reserves the write alignments of the free channels freeKeys and the
+// leased channels leasedKeys. It returns them with the index of each free channel in
+// records that has one.
+func (s *Service) reserveFree(
+	freeKeys, leasedKeys channel.Keys,
+	records map[channel.Key]channel.Channel,
+) (map[channel.Key]channel.Key, map[channel.Key]telem.Alignment, error) {
+	var indexes map[channel.Key]channel.Key
+	if len(freeKeys) > 0 {
+		indexes = freeIndexesOf(freeKeys, records)
+	}
+	if len(freeKeys) == 0 && len(leasedKeys) == 0 {
+		return indexes, nil, nil
+	}
+	alignments, err := s.freeWriteAlignments.reserve(
+		slices.Concat(freeKeys, leasedKeys),
+		indexes,
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	return indexes, alignments, nil
+}
+
+// openFree opens the writer of the free channels of p. When withLeased is true, the
+// writer also gates and writes the leased virtual channels of p, and openFree releases
+// the hold on them when the gates fail to open.
+func (s *Service) openFree(p streamParts, withLeased bool) (StreamWriter, error) {
+	var (
+		keys    = p.freeKeys
+		g       *gates
+		release func()
+	)
+	if withLeased {
+		keys = slices.Concat(p.freeKeys, p.leased.Keys)
+		gs, transfers, err := s.controls.openGates(p.leased, p.virtual)
+		if err != nil {
+			p.releaseLeased()
+			return nil, err
+		}
+		s.controls.notify(transfers)
+		g, release = gs, p.releaseLeased
+	}
+	a := newAligner(keys, p.freeIndexes, p.alignments)
+	a.kept = *p.cfg.Aligned
+	group := p.cfg.ControlSubject.Group
+	return s.newFree(p.cfg.Mode, *p.cfg.Sync, a, group, g, release), nil
 }
 
 // freeIndexesOf returns the index of each free channel in keys whose record has one.
