@@ -106,8 +106,7 @@ type ServiceConfig struct {
 	// [OPTIONAL] - Defaults to moving no link.
 	Retargets func(gorp.ReferenceID) bool
 	// DataTypeChanged runs in tx after Apply or ChangeDataType sets the data type of
-	// the
-	// channel with the given key to dt, so the records that depend on the data type
+	// the channel with the given key to dt, so the records that depend on the data type
 	// change with it.
 	//
 	// [OPTIONAL] - Defaults to doing nothing.

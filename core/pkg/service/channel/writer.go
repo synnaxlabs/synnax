@@ -342,8 +342,7 @@ func (w Writer) CreateMany(
 // attaches a set of the data type. It is the write path of the calculation graph, which
 // derives the data type of each calculation output, so unlike Apply it does not refuse
 // a calculated channel. It returns an error wrapping validate.ErrValidation for an
-// index
-// channel.
+// index channel.
 func (w Writer) ChangeDataType(
 	ctx context.Context, key Key, dataType telem.DataType,
 ) error {

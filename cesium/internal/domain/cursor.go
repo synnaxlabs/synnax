@@ -281,8 +281,7 @@ func (c *Cursor) Samples() int64 {
 }
 
 // DataType returns the data type of the samples of the current range, or the empty type
-// when
-// its layout names no type per range.
+// when its layout names no type per range.
 func (c *Cursor) DataType() telem.DataType {
 	if c.ranges == nil {
 		return c.it.DataType()

@@ -695,8 +695,7 @@ type health struct {
 	// It is guarded by mu.
 	run string
 	// dropped names the channels that the engine left out, and is empty when it left
-	// out
-	// none. It is guarded by mu.
+	// out none. It is guarded by mu.
 	dropped string
 }
 
