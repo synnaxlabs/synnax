@@ -243,14 +243,34 @@ version carries a migration from the version that shipped:
   one request for each sample, as §3.1 says.
 - Phase 36 moves the request of each HTTP endpoint into an ICD message, so the HTTP v5
   migration also makes that message from each v4 endpoint. The message holds the method
-  and the path. A read endpoint's fixed body, and each static field of a write body,
-  becomes a field default, as the write lift does today
-  (`core/pkg/service/icd/versions/v1/lift.go:249-261`). Headers and query parameters are
-  where a token or a unit's ID most often lives, and the migration cannot tell those
-  values from values that every unit shares. So the message holds an open field for each
-  header and query parameter, and the task holds its v4 value. A user can then make a
-  shared value a field default, and move a credential into the server's `auth`. A
-  credential written in a body still lands in the ICD. The trade is real.
+  and the path. Each static field of a write body becomes a field default, as the write
+  lift does today (`core/pkg/service/icd/versions/v1/lift.go:249-261`). A read
+  endpoint's fixed body is free text that the Driver sends unchanged
+  (`schemas/synnax/http.oracle:93`, `driver/http/processor/processor.cpp:238-240`), so
+  the migration first tries to parse it as JSON:
+
+  - A body that parses as JSON becomes a JSON message. Each member of an object becomes
+    a field whose default is that member (`liftStatic`, `lift.go:292`), and any other
+    JSON value becomes one field at the empty pointer. The server gets the same JSON
+    value; only spaces and member order can change.
+  - Any other body, such as a form, XML, or an instrument command, becomes a text
+    message whose prefix is the whole body, with no fields. The Driver sends that prefix
+    unchanged (`driver/codec/text.cpp:363-370`, `:420-448`). v0.62.1 sent each read body
+    as `application/json`, over a `Content-Type` header the user set
+    (`driver/http/device/device.cpp:87-88` at `core/v0.62.1`), and a text message sends
+    `text/plain` (`driver/http/write_task_test.cpp:516-526`). A header wins over the
+    type of the message (`driver/http/device/device.h:72-74`), so the task gets a
+    `Content-Type` header of `application/json`, and the server gets the same bytes.
+  - When two read endpoints of one task send the same text body, their messages have one
+    prefix, which `Check` reports (`core/pkg/service/icd/check.go:315-327`). As with two
+    index fields above, the migration keeps both, and a lift note names them.
+
+  Headers and query parameters are where a token or a unit's ID most often lives, and
+  the migration cannot tell those values from values that every unit shares. So the
+  message holds an open field for each header and query parameter, and the task holds
+  its v4 value. A user can then make a shared value a field default, and move a
+  credential into the server's `auth`. A credential written in a body still lands in the
+  ICD. The trade is real.
 
 The MQTT v1 to v2 migration writes ICDs when a Core upgrades.
 
