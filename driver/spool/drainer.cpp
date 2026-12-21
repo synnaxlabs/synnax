@@ -8,12 +8,15 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <set>
 #include <sstream>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "absl/log/log.h"
 
@@ -339,19 +342,135 @@ Drainer::open_writer(const Header &header, const x::telem::Timestamp start) cons
     );
 }
 
+std::pair<std::vector<bool>, x::errors::Error> Drainer::stored_frames(
+    const Header &header,
+    const Reader &reader,
+    const std::vector<x::telem::Frame> &frames,
+    const std::size_t from,
+    const std::size_t to
+) const {
+    std::vector<bool> stored(to - from, false);
+    // The first time of each group of each frame, with the index that holds it.
+    std::vector<std::vector<std::pair<std::uint32_t, std::int64_t>>> times(to - from);
+    std::map<std::uint32_t, x::telem::TimeRange> bounds;
+    std::optional<std::vector<std::vector<std::uint32_t>>> groups;
+    const auto map = group_map(reader.header, header);
+    const auto first_of =
+        [](const x::telem::Series &series) -> std::optional<std::int64_t> {
+        if (series.empty() || series.data_type() != x::telem::TIMESTAMP_T)
+            return std::nullopt;
+        return series.at<std::int64_t>(0);
+    };
+    for (std::size_t i = from; i < to; i++) {
+        const auto &fr = frames[i];
+        auto &at = times[i - from];
+        bool known = true;
+        for (std::size_t j = 0; j < fr.size(); j++) {
+            const auto key = fr.channels->at(j);
+            const auto pos = static_cast<std::size_t>(
+                std::ranges::find(header.channels, key) - header.channels.begin()
+            );
+            if (pos >= header.indexes.size() || header.indexes[pos] != key) continue;
+            if (const auto t = first_of(fr.series->at(j))) at.emplace_back(key, *t);
+        }
+        // A writer of the drainer stores the time of a group under its indexes.
+        if (fr.times != nullptr)
+            for (const auto &t: *fr.times) {
+                const auto g = t.group < map.size() ? map[t.group] : x::telem::NO_GROUP;
+                const auto first = first_of(t.series);
+                if (g == x::telem::NO_GROUP || !first) continue;
+                if (!groups) {
+                    auto [found, err] = this->group_indexes(header);
+                    if (err) return {{}, err};
+                    groups = std::move(found);
+                }
+                if (g >= groups->size() || groups->at(g).empty()) {
+                    known = false;
+                    break;
+                }
+                for (const auto index: groups->at(g))
+                    at.emplace_back(index, *first);
+            }
+        if (!known) at.clear();
+        for (const auto &[index, t]: at) {
+            const x::telem::TimeRange span{
+                x::telem::Timestamp(t),
+                x::telem::Timestamp(t + 1)
+            };
+            const auto [it, added] = bounds.try_emplace(index, span);
+            if (added) continue;
+            it->second.start = std::min(it->second.start, span.start);
+            it->second.end = std::max(it->second.end, span.end);
+        }
+    }
+    std::map<std::uint32_t, std::vector<std::int64_t>> samples;
+    for (const auto &[index, range]: bounds) {
+        auto [iter, err] = this->cfg.client->telem.open_iterator(
+            {.channels = {index}, .bounds = range},
+            this->canceler
+        );
+        if (err) return {{}, err};
+        auto &found = samples[index];
+        auto [ok, s_err] = iter.seek_ge(range.start);
+        while (!s_err && ok) {
+            auto [read, n_err] = iter.next();
+            s_err = n_err;
+            if (!read || s_err) break;
+            for (std::size_t i = 0; i < iter.value.size(); i++) {
+                if (iter.value.channels->at(i) != index) continue;
+                const auto &series = iter.value.series->at(i);
+                for (std::size_t j = 0; j < series.size(); j++)
+                    found.push_back(series.at<std::int64_t>(static_cast<int>(j)));
+            }
+        }
+        const auto c_err = iter.close();
+        if (s_err) return {{}, s_err};
+        if (c_err) return {{}, c_err};
+        std::ranges::sort(found);
+    }
+    for (std::size_t i = 0; i < times.size(); i++)
+        stored[i] = !times[i].empty() &&
+                    std::ranges::all_of(times[i], [&](const auto &index_time) {
+                        const auto &[index, t] = index_time;
+                        return std::ranges::binary_search(samples[index], t);
+                    });
+    return {stored, x::errors::NIL};
+}
+
+x::errors::Error Drainer::write_range(
+    synnax::framer::Writer &writer,
+    const Header &header,
+    const Reader &reader,
+    std::vector<x::telem::Frame> &frames,
+    std::vector<Removed> &removed,
+    const std::size_t from,
+    const std::size_t to
+) const {
+    const auto map = group_map(reader.header, header);
+    for (std::size_t i = from; i < to; i++) {
+        if (frames[i].empty()) continue;
+        removed[i].deleted += keep_channels(header, reader, frames[i]);
+        if (const auto err = this->write_placed(writer, header, reader, map, frames[i]))
+            return err;
+    }
+    return writer.commit().second;
+}
+
 x::errors::Error Drainer::flush_each(
     Header &header,
     std::vector<x::telem::Frame> &frames,
     const std::vector<std::uint64_t> &ends,
     Reader &reader,
-    const std::vector<Removed> &pruned
+    std::vector<Removed> &removed,
+    const std::size_t from,
+    const std::size_t to,
+    const std::vector<bool> *stored
 ) {
-    for (std::size_t i = 0; i < frames.size(); i++) {
+    for (std::size_t i = from; i < to; i++) {
         auto &fr = frames[i];
-        Removed removed = i < pruned.size() ? pruned[i] : Removed{};
         if (fr.empty()) {
             if (const auto commit_err = reader.commit(ends[i])) return commit_err;
-            this->count(removed);
+            this->count(removed[i]);
             continue;
         }
         const auto start = first_timestamp(header, fr);
@@ -360,25 +479,41 @@ x::errors::Error Drainer::flush_each(
             auto [writer, open_err] = this->open(header, *start);
             err = open_err;
             if (!err) {
-                removed.deleted += keep_channels(header, reader, fr);
-                err = this->write_placed(
+                err = this->write_range(
                     writer,
                     header,
                     reader,
-                    group_map(reader.header, header),
-                    fr
+                    frames,
+                    removed,
+                    i,
+                    i + 1
                 );
-                if (!err) err = writer.commit().second;
                 if (const auto close_err = writer.close(); !err) err = close_err;
             }
         }
+        bool delivered = start && !err;
         if (!start)
             this->count(&Losses::frames, 1);
         else if (err) {
             if (retries(err)) return err;
             // A live writer sent the frame before a Core error, so the Core holds it.
-            const bool stored = err.matches(x::errors::OVERLAP) && reader.sent(ends[i]);
-            if (!stored) {
+            delivered = err.matches(x::errors::OVERLAP) && reader.sent(ends[i]);
+            if (!delivered && err.matches(x::errors::OVERLAP)) {
+                if (stored != nullptr)
+                    delivered = stored->at(i);
+                else {
+                    const auto [held, read_err] = this->stored_frames(
+                        header,
+                        reader,
+                        frames,
+                        i,
+                        i + 1
+                    );
+                    if (read_err && retries(read_err)) return read_err;
+                    delivered = !read_err && held.front();
+                }
+            }
+            if (!delivered) {
                 LOG(WARNING) << "[spool.drainer] the Core refused a frame of "
                              << header.subject.name << ": " << err;
                 this->count(&Losses::frames, 1);
@@ -386,8 +521,108 @@ x::errors::Error Drainer::flush_each(
         }
         // A retry starts after the frames that are done.
         if (const auto commit_err = reader.commit(ends[i])) return commit_err;
-        // A refused frame counts in frames, and a stored one lost nothing here.
-        if (start && !err) this->count(removed);
+        // A refused frame counts in frames, and a delivered one counts the samples
+        // that the drain removed from it.
+        if (delivered) {
+            removed[i].deleted += keep_channels(header, reader, fr);
+            this->count(removed[i]);
+        }
+    }
+    return x::errors::NIL;
+}
+
+x::errors::Error Drainer::flush_refused(
+    Header &header,
+    std::vector<x::telem::Frame> &frames,
+    const std::vector<std::uint64_t> &ends,
+    Reader &reader,
+    std::vector<Removed> &removed,
+    const x::errors::Error &err
+) {
+    if (retries(err)) return err;
+    const auto size = frames.size();
+    const auto each = [&]() -> x::errors::Error {
+        if (const auto each_err = this->flush_each(
+                header,
+                frames,
+                ends,
+                reader,
+                removed,
+                0,
+                size,
+                nullptr
+            ))
+            return each_err;
+        frames.clear();
+        return x::errors::NIL;
+    };
+    if (!err.matches(x::errors::OVERLAP)) return each();
+    auto read = this->stored_frames(header, reader, frames, 0, size);
+    if (read.second) {
+        if (retries(read.second)) return read.second;
+        return each();
+    }
+    const auto stored = std::move(read.first);
+    const auto skipped = [&](const std::size_t i) {
+        return frames[i].empty() || stored[i];
+    };
+    for (std::size_t i = 0; i < size;) {
+        std::size_t j = i;
+        if (skipped(i)) {
+            // The Core stores these frames, so they need no writer.
+            Removed done;
+            for (; j < size && skipped(j); j++) {
+                removed[j].deleted += keep_channels(header, reader, frames[j]);
+                done += removed[j];
+            }
+            if (const auto commit_err = reader.commit(ends[j - 1])) return commit_err;
+            this->count(done);
+            i = j;
+            continue;
+        }
+        while (j < size && !stored[j])
+            j++;
+        const auto start = first_timestamp(header, frames[i]);
+        x::errors::Error range_err;
+        if (start) {
+            auto [writer, open_err] = this->open(header, *start);
+            range_err = open_err;
+            if (!range_err) {
+                range_err = this->write_range(
+                    writer,
+                    header,
+                    reader,
+                    frames,
+                    removed,
+                    i,
+                    j
+                );
+                if (const auto close_err = writer.close(); !range_err)
+                    range_err = close_err;
+            }
+        }
+        if (start && !range_err) {
+            if (const auto commit_err = reader.commit(ends[j - 1])) return commit_err;
+            Removed done;
+            for (std::size_t k = i; k < j; k++)
+                done += removed[k];
+            this->count(done);
+        } else {
+            // flush_each counts a frame with no start as lost.
+            if (range_err && retries(range_err)) return range_err;
+            if (const auto each_err = this->flush_each(
+                    header,
+                    frames,
+                    ends,
+                    reader,
+                    removed,
+                    i,
+                    j,
+                    &stored
+                ))
+                return each_err;
+        }
+        i = j;
     }
     frames.clear();
     return x::errors::NIL;
@@ -419,23 +654,30 @@ x::errors::Error Drainer::flush(
     }
     if (!writer) {
         const auto start = first_timestamp(header, *first);
-        if (!start) return this->flush_each(header, frames, ends, reader, removed);
-        auto [opened, open_err] = this->open(header, *start);
-        if (open_err) {
-            if (retries(open_err)) return open_err;
-            return this->flush_each(header, frames, ends, reader, removed);
+        if (!start) {
+            const auto size = frames.size();
+            if (const auto each_err = this->flush_each(
+                    header,
+                    frames,
+                    ends,
+                    reader,
+                    removed,
+                    0,
+                    size,
+                    nullptr
+                ))
+                return each_err;
+            frames.clear();
+            return x::errors::NIL;
         }
+        auto [opened, open_err] = this->open(header, *start);
+        if (open_err)
+            return this->flush_refused(header, frames, ends, reader, removed, open_err);
         writer = std::move(opened);
     }
     auto &w = writer.value();
-    const auto map = group_map(reader.header, header);
-    x::errors::Error err;
-    for (std::size_t i = 0; !err && i < frames.size(); i++) {
-        if (frames[i].empty()) continue;
-        removed[i].deleted = keep_channels(header, reader, frames[i]);
-        err = this->write_placed(w, header, reader, map, frames[i]);
-    }
-    if (!err) err = w.commit().second;
+    const auto
+        err = this->write_range(w, header, reader, frames, removed, 0, frames.size());
     if (!err) {
         for (const auto &r: removed)
             pruned += r;
@@ -444,8 +686,7 @@ x::errors::Error Drainer::flush(
     }
     static_cast<void>(w.close());
     writer.reset();
-    if (retries(err)) return err;
-    return this->flush_each(header, frames, ends, reader, removed);
+    return this->flush_refused(header, frames, ends, reader, removed, err);
 }
 
 x::errors::Error Drainer::drain(
