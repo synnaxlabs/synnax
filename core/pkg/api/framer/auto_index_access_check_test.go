@@ -326,9 +326,9 @@ var _ = Describe("Check: create access on the indexes that a writer stamps", fun
 			))
 			return u
 		}
-		// dial opens a writer of the data channel at authority 200 with auto index
-		// for u. It returns the client stream, the channel of the result of the
-		// writer, and the error of the open, which is nil when the writer opened.
+		// dial opens a writer of the data channel at authority 200 with auto index for
+		// u. It returns the client stream, the channel of the result of the writer, and
+		// the error of the open, which is nil when the writer opened.
 		dial := func(
 			ctx SpecContext,
 			u user.User,
