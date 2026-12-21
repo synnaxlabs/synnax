@@ -106,6 +106,15 @@ describe("readoutState", () => {
     expect(readoutState({ states: [level, fault, mode] }, false, [])).toBe(mode);
   });
 
+  it("should give a state of a custom symbol whose node picks an enumeration", () => {
+    const [level, mode, fault] = CUSTOM.states;
+    const picked = schematic.stateBindingZ.parse({
+      key: "fault",
+      enumeration: "7b1e2c3d-4f5a-4b6c-8d7e-9f0a1b2c3d4e",
+    });
+    expect(readoutState({ states: [level, fault, mode] }, false, [picked])).toBe(fault);
+  });
+
   it("should give nothing for a custom symbol whose states name no entries", () => {
     expect(readoutState({ states: [CUSTOM.states[2]] }, false, [])).toBeUndefined();
   });

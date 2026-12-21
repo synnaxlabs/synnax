@@ -536,11 +536,31 @@ describe("Symbol form", () => {
     it.each([
       ["a light", LIGHT],
       ["a switch", { type: "builtin", name: "switch" }],
-      ["a symbol with its own enumeration", undefined],
     ] as const)("should offer a readout that hides on %s", async (_, spec) => {
-      const { findByLabelText } = await render({ spec: spec ?? heater });
+      const { findByLabelText } = await render({ spec });
       const input = asInput(await findByLabelText("Show readout"));
       expect(input.checked).toBe(false);
+    });
+
+    it("should offer a readout that hides on a symbol whose node picks an enumeration", async () => {
+      const picked = await client.enumerations.create({
+        name: `Heater ${id.create()}`,
+        entries: [{ key: "off", value: 0, name: "Off" }],
+      });
+      const { findByLabelText } = await render({
+        spec: heater,
+        states: [
+          schematic.stateBindingZ.parse({ key: "active", enumeration: picked.key }),
+        ],
+      });
+      const input = asInput(await findByLabelText("Show readout"));
+      expect(input.checked).toBe(false);
+    });
+
+    it("should offer no readout for a symbol whose states name no entries", async () => {
+      const { findByText, queryByLabelText } = await render({ spec: heater });
+      await findByText("Staleness");
+      expect(queryByLabelText("Show readout")).toBeNull();
     });
 
     it("should set the units of a pump's rate", async () => {

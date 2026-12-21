@@ -23,14 +23,15 @@ const readsChannel = (
 /**
  * @returns the state that the readout of a symbol shows: the state of a valve, else the
  * rate of a built-in pump that reads a channel, else the first state with an
- * enumeration. Undefined when the symbol has none of them. spec is the drawing's own,
- * so a valve that a node gives another enumeration keeps its readout. bindings are the
- * node's, which say whether a rate reads a channel.
+ * enumeration, its drawing's or one that the node picks. Undefined when the symbol has
+ * none of them. spec is the drawing's own, so a valve that a node gives another
+ * enumeration keeps its readout. bindings are the node's, which say whether a rate
+ * reads a channel and which enumeration each state picks.
  */
 export const readoutState = (
   spec: Pick<schematic.symbol.Spec, "states"> | undefined,
   builtin: boolean,
-  bindings: Pick<schematic.StateBinding, "key" | "source">[],
+  bindings: Pick<schematic.StateBinding, "key" | "source" | "enumeration">[],
 ): schematic.symbol.State | undefined => {
   if (spec == null) return undefined;
   const rate =
@@ -41,7 +42,10 @@ export const readoutState = (
     spec.states.find(Custom.isValve) ??
     rate ??
     spec.states.find(
-      ({ type, enumeration }) => type === "enumeration" && enumeration != null,
+      (s) =>
+        s.type === "enumeration" &&
+        (s.enumeration ?? bindings.find(({ key }) => key === s.key)?.enumeration) !=
+          null,
     )
   );
 };
