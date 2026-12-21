@@ -81,9 +81,8 @@ func validateDevice(d Device) error {
 // Create stores d and writes a pending status when it has none. An existing status
 // takes the name and rack of d. A device with a nil key gets a new one. It returns a
 // validation error when d is invalid, two of its ports write into one channel, its key
-// exists, or its rack does not exist.
-// After the transaction commits, Create broadcasts a create action that carries the
-// stored device.
+// exists, or its rack does not exist. After the transaction commits, Create broadcasts
+// a create action that carries the stored device.
 func (w Writer) Create(ctx context.Context, d *Device) error {
 	if d.Key == uuid.Nil() {
 		d.Key = uuid.New()
@@ -126,8 +125,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 // updates the status, or writes a pending one when it is missing. It returns an error
 // wrapping query.ErrNotFound when no device is stored under key and a validation error
 // when the result is invalid or two of its ports write into one channel. Gorp runs one
-// transaction at a time, so no other write
-// lands between the read and the write.
+// transaction at a time, so no other write lands between the read and the write.
 func (w Writer) Update(
 	ctx context.Context,
 	key Key,
