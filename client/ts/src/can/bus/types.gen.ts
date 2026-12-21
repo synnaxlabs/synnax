@@ -224,7 +224,7 @@ const busZSchema = z.object({
   fd: zod.nullToUndefined(fdZ),
   /**
    * listenOnly is true when the Driver never sends or acknowledges a frame on the bus.
-   * Only read tasks can use the bus.
+   * Only read tasks that send no requests can use the bus.
    */
   listenOnly: z.boolean().default(false),
   /**
