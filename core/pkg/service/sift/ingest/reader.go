@@ -400,7 +400,9 @@ func (r *reader) sendLive(ctx context.Context, f flow, fr keyed) error {
 		}
 	}
 	gapped := gap > r.sent[key]
-	if gapped && after.SampleIndex() > 0 {
+	// Storage never holds the samples of a domain from telem.LeadingDomain, so no
+	// wait can fill their gap.
+	if gapped && after.SampleIndex() > 0 && after.DomainIndex() < telem.LeadingDomain {
 		stored, err := r.engine.storedThrough(ctx, key, after)
 		if err != nil {
 			return err

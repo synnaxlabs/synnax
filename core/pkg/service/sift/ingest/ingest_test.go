@@ -1252,6 +1252,39 @@ var _ = Describe("Engine", func() {
 			Expect(stop()).To(Succeed())
 		})
 
+		It("Should send the live samples of a stream-only writer that started before "+
+			"the live stream opened", func(ctx SpecContext) {
+			idx := createIndex(ctx)
+			ch := createData(ctx, idx, telem.Float64T)
+			e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
+				CheckpointInterval: 10 * telem.Millisecond,
+			})
+			keys := channel.Keys{idx.Key(), ch.Key()}
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           keys,
+				Start:          at(1),
+				Mode:           framer.WriterModeStreamOnly,
+				ControlSubject: testSubject,
+			}))
+			Expect(MustSucceed(w.Write(frame.NewMulti(
+				keys,
+				[]telem.Series{telem.NewSeriesV(at(1)), telem.NewSeriesV(1.0)},
+			)))).To(BeTrue())
+			start := telem.Now()
+			stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
+			Eventually(func() telem.TimeStamp { return rec.last().Through }).
+				Should(BeNumerically(">", start))
+			Expect(MustSucceed(w.Write(frame.NewMulti(
+				keys,
+				[]telem.Series{telem.NewSeriesV(at(2)), telem.NewSeriesV(2.0)},
+			)))).To(BeTrue())
+			Eventually(func() []fake.Point {
+				return server.Points("stand", ch.Name)
+			}).Should(Equal([]fake.Point{point(at(2), 2.0)}))
+			Expect(w.Close()).To(Succeed())
+			Expect(stop()).To(Succeed())
+		})
+
 		It("Should close its live stream when the context ends", func(ctx SpecContext) {
 			idx := createIndex(ctx)
 			ch := createData(ctx, idx, telem.Float64T)
