@@ -150,6 +150,40 @@ func f() {
 		Expect(diagnostics.String()).To(ContainSubstring("pt-02 does not exist"))
 	})
 
+	It("Should read the channel, not the variable, in a flow expression", func(
+		ctx SpecContext,
+	) {
+		inter, diagnostics := analyze(ctx, `
+x := 1.0
+'trig' -> x = 2.0
+'x' + x -> 'valve-cmd'
+`)
+		Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+		Expect(reads(inter, 40)).To(BeTrue())
+		Expect(writes(inter, 20)).To(BeTrue())
+	})
+
+	DescribeTable("Should refuse a quoted name where only a declared name works",
+		func(ctx SpecContext, source, message string) {
+			_, diagnostics := analyze(ctx, source)
+			Expect(diagnostics.String()).To(ContainSubstring(message))
+		},
+		Entry("a call in a function body",
+			"func f() f64 {\n\treturn 'x'(1.0)\n}",
+			"cannot call non-function"),
+		Entry("the target of inline",
+			"sequence main {\n\tstage a {\n\t\tinline 'x'\n\t}\n}",
+			"cannot inline 'x', which is not a stage or sequence"),
+		Entry("the target of a transition to a stage",
+			"sequence main {\n\tstage a {\n\t\t'trig' => 'b'\n\t}\n"+
+				"\tstage b {}\n}",
+			"b does not exist"),
+		Entry("the parameter of a routing table",
+			"func g(v f64) f64 {\n\treturn v\n}\n"+
+				"'x' -> {output: 'v'} -> g{}",
+			"must be a parameter name (identifier)"),
+	)
+
 	It("Should not bind a function to a quoted name", func(ctx SpecContext) {
 		_, diagnostics := analyze(ctx, `
 func f() {
