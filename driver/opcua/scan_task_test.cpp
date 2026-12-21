@@ -38,6 +38,15 @@
 namespace driver::opcua {
 namespace srv = ::synnax::opcua::server;
 
+/// @returns a command of type for the server at endpoint.
+synnax::task::Command
+command(const std::string &type, const std::string &endpoint, x::json::json args = {}) {
+    connection::Config conn_cfg;
+    conn_cfg.endpoint = endpoint;
+    args["connection"] = testutil::connection_json(conn_cfg);
+    return {.type = type, .key = type + "_cmd", .args = args};
+}
+
 class TestScanTask : public ::testing::Test {
 protected:
     /// @brief the cancel token given to configure_task and exec.
@@ -214,6 +223,63 @@ protected:
         return stored.status.value_or(srv::Status{});
     }
 
+    /// @returns the status of a command of type with args to the server at endpoint,
+    /// through pool, or through conn_pool when pool is null.
+    synnax::task::Status run_command(
+        const std::string &type,
+        const std::string &endpoint,
+        x::json::json args,
+        const x::telem::TimeSpan read_node_timeout =
+            connection::Config{}.read_node_timeout,
+        const std::shared_ptr<connection::Pool> &pool = nullptr
+    ) const {
+        Scanner scanner(
+            ctx,
+            task,
+            pool != nullptr ? pool : conn_pool,
+            store,
+            std::make_shared<secret::Reader>(ctx->client, secret::Config{})
+        );
+        auto cmd = command(type, endpoint, std::move(args));
+        cmd.args["connection"]["read_node_timeout"] = read_node_timeout.nanoseconds();
+        const auto before = ctx->statuses.size();
+        EXPECT_TRUE(scanner.exec(cmd, task, ctx));
+        EXPECT_EQ(ctx->statuses.size(), before + 1);
+        return ctx->statuses.back();
+    }
+
+    /// @brief starts a server that takes one node in each Read, and waits delay before
+    /// it handles each request once conn_pool holds a connection to it.
+    [[nodiscard]] std::unique_ptr<testutil::Server>
+    start_one_node_server(const x::telem::TimeSpan delay) const {
+        auto cfg = testutil::ServerConfig::create_default();
+        cfg.max_nodes_per_read = 1;
+        auto server = std::make_unique<testutil::Server>(cfg);
+        server->start();
+        EXPECT_TRUE(server->wait_until_ready());
+        const auto status = this->run_command(
+            READ_NODE_CMD_TYPE,
+            server->endpoint(),
+            {{"node_id", "NS=1;S=TestDouble"}}
+        );
+        EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS)
+            << status.description;
+        server->probe_delay = delay;
+        return server;
+    }
+
+    /// @returns a scan task of task that scans with the fixture's pool, store, and
+    /// reader.
+    [[nodiscard]] std::unique_ptr<common::ScanTask> create_scan_task() const {
+        return std::make_unique<common::ScanTask>(
+            std::make_unique<Scanner>(ctx, task, conn_pool, store, reader),
+            ctx,
+            task,
+            x::breaker::default_config(task.name),
+            ScanTaskConfig{}
+        );
+    }
+
     /// @brief runs one scan and returns the status that it saved for server.
     [[nodiscard]] srv::Status scan(Scanner &scanner, const srv::Server &server) const {
         EXPECT_NIL(scanner.scan({}));
@@ -223,28 +289,11 @@ protected:
 
 /// @brief it should browse and return OPC UA server nodes.
 TEST_F(TestScanTask, testBasicScan) {
-    const auto cfg = ScanTaskConfig{};
-    auto scan_task = std::make_unique<common::ScanTask>(
-        std::make_unique<Scanner>(ctx, task, conn_pool, store, reader),
-        ctx,
-        task,
-        x::breaker::default_config(task.name),
-        cfg
-    );
+    const auto scan_task = this->create_scan_task();
 
-    connection::Config conn_cfg;
-    conn_cfg.endpoint = server->endpoint();
-
-    x::json::json scan_cmd{
-        {"connection", testutil::connection_json(conn_cfg)},
-    };
-
-    synnax::task::Command cmd{
-        .task = task.key,
-        .type = BROWSE_CMD_TYPE,
-        .key = "scan_cmd",
-        .args = scan_cmd
-    };
+    auto cmd = command(BROWSE_CMD_TYPE, server->endpoint());
+    cmd.task = task.key;
+    cmd.key = "scan_cmd";
 
     scan_task->exec(cmd, this->cancel);
 
@@ -307,39 +356,18 @@ TEST_F(TestScanTask, testBasicScan) {
 
 /// @brief it should reuse pooled connections for multiple scans.
 TEST_F(TestScanTask, testConnectionPooling) {
-    const auto cfg = ScanTaskConfig{};
-    auto scan_task = std::make_unique<common::ScanTask>(
-        std::make_unique<Scanner>(ctx, task, conn_pool, store, reader),
-        ctx,
-        task,
-        x::breaker::default_config(task.name),
-        cfg
-    );
+    const auto scan_task = this->create_scan_task();
 
-    connection::Config conn_cfg;
-    conn_cfg.endpoint = server->endpoint();
-
-    x::json::json scan_cmd{
-        {"connection", testutil::connection_json(conn_cfg)},
-    };
-
-    synnax::task::Command cmd1{
-        .task = task.key,
-        .type = BROWSE_CMD_TYPE,
-        .key = "scan_cmd_1",
-        .args = scan_cmd
-    };
+    auto cmd1 = command(BROWSE_CMD_TYPE, server->endpoint());
+    cmd1.task = task.key;
+    cmd1.key = "scan_cmd_1";
 
     scan_task->exec(cmd1, this->cancel);
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS);
 
-    synnax::task::Command cmd2{
-        .task = task.key,
-        .type = BROWSE_CMD_TYPE,
-        .key = "scan_cmd_2",
-        .args = scan_cmd
-    };
+    auto cmd2 = cmd1;
+    cmd2.key = "scan_cmd_2";
 
     scan_task->exec(cmd2, this->cancel);
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
@@ -348,28 +376,11 @@ TEST_F(TestScanTask, testConnectionPooling) {
 
 /// @brief it should successfully test connection to OPC UA server.
 TEST_F(TestScanTask, testTestConnection) {
-    const auto cfg = ScanTaskConfig{};
-    const auto scan_task = std::make_unique<common::ScanTask>(
-        std::make_unique<Scanner>(ctx, task, conn_pool, store, reader),
-        ctx,
-        task,
-        x::breaker::default_config(task.name),
-        cfg
-    );
+    const auto scan_task = this->create_scan_task();
 
-    connection::Config conn_cfg;
-    conn_cfg.endpoint = server->endpoint();
-
-    x::json::json test_conn_cmd{
-        {"connection", testutil::connection_json(conn_cfg)},
-    };
-
-    synnax::task::Command cmd{
-        .task = task.key,
-        .type = TEST_CONNECTION_CMD_TYPE,
-        .key = "test_conn_cmd",
-        .args = test_conn_cmd
-    };
+    auto cmd = command(TEST_CONNECTION_CMD_TYPE, server->endpoint());
+    cmd.task = task.key;
+    cmd.key = "test_conn_cmd";
 
     scan_task->exec(cmd, this->cancel);
 
@@ -383,13 +394,7 @@ TEST_F(TestScanTask, testTestConnection) {
 
 /// @brief it should test the connection of a stored server sent as server_connection.
 TEST_F(TestScanTask, testTestServerConnection) {
-    const auto scan_task = std::make_unique<common::ScanTask>(
-        std::make_unique<Scanner>(ctx, task, conn_pool, store, reader),
-        ctx,
-        task,
-        x::breaker::default_config(task.name),
-        ScanTaskConfig{}
-    );
+    const auto scan_task = this->create_scan_task();
     synnax::task::Command cmd{
         .task = task.key,
         .type = TEST_CONNECTION_CMD_TYPE,
@@ -406,13 +411,7 @@ TEST_F(TestScanTask, testTestServerConnection) {
 
 /// @brief it should reject a server_connection with a node read timeout of zero.
 TEST_F(TestScanTask, testTestServerConnectionZeroReadNodeTimeout) {
-    const auto scan_task = std::make_unique<common::ScanTask>(
-        std::make_unique<Scanner>(ctx, task, conn_pool, store, reader),
-        ctx,
-        task,
-        x::breaker::default_config(task.name),
-        ScanTaskConfig{}
-    );
+    const auto scan_task = this->create_scan_task();
     synnax::task::Command cmd{
         .task = task.key,
         .type = TEST_CONNECTION_CMD_TYPE,
@@ -430,28 +429,11 @@ TEST_F(TestScanTask, testTestServerConnectionZeroReadNodeTimeout) {
 
 /// @brief it should return error for invalid connection endpoint.
 TEST_F(TestScanTask, testInvalidConnection) {
-    auto cfg = ScanTaskConfig{};
-    const auto scan_task = std::make_unique<common::ScanTask>(
-        std::make_unique<Scanner>(ctx, task, conn_pool, store, reader),
-        ctx,
-        task,
-        x::breaker::default_config(task.name),
-        cfg
-    );
+    const auto scan_task = this->create_scan_task();
 
-    connection::Config conn_cfg;
-    conn_cfg.endpoint = "opc.tcp://localhost:9999";
-
-    x::json::json scan_cmd{
-        {"connection", testutil::connection_json(conn_cfg)},
-    };
-
-    synnax::task::Command cmd{
-        .task = task.key,
-        .type = BROWSE_CMD_TYPE,
-        .key = "invalid_scan_cmd",
-        .args = scan_cmd
-    };
+    auto cmd = command(BROWSE_CMD_TYPE, "opc.tcp://localhost:9999");
+    cmd.task = task.key;
+    cmd.key = "invalid_scan_cmd";
 
     scan_task->exec(cmd, this->cancel);
 
@@ -461,15 +443,6 @@ TEST_F(TestScanTask, testInvalidConnection) {
     EXPECT_EQ(state.details.cmd, "invalid_scan_cmd");
     EXPECT_EQ(state.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(state.message, "Failed to connect to server");
-}
-
-/// @returns a command of type for the server at endpoint.
-synnax::task::Command
-command(const std::string &type, const std::string &endpoint, x::json::json args = {}) {
-    connection::Config conn_cfg;
-    conn_cfg.endpoint = endpoint;
-    args["connection"] = testutil::connection_json(conn_cfg);
-    return {.type = type, .key = type + "_cmd", .args = args};
 }
 
 /// @brief it should browse from a node ID with no namespace, and print node IDs with
@@ -1587,32 +1560,6 @@ TEST_F(TestScanTask, testRejectsFieldOfScalar) {
     motor_server->stop();
 }
 
-/// @returns the status of a command of type with args to the server on port.
-synnax::task::Status run_command(
-    const std::shared_ptr<task::MockContext> &ctx,
-    const synnax::task::Task &task,
-    const std::shared_ptr<connection::Pool> &pool,
-    const std::shared_ptr<certificate::Store> &store,
-    const std::string &type,
-    const std::string &endpoint,
-    x::json::json args,
-    const x::telem::TimeSpan read_node_timeout = connection::Config{}.read_node_timeout
-) {
-    Scanner scanner(
-        ctx,
-        task,
-        pool,
-        store,
-        std::make_shared<secret::Reader>(ctx->client, secret::Config{})
-    );
-    auto cmd = command(type, endpoint, std::move(args));
-    cmd.args["connection"]["read_node_timeout"] = read_node_timeout.nanoseconds();
-    const auto before = ctx->statuses.size();
-    EXPECT_TRUE(scanner.exec(cmd, task, ctx));
-    EXPECT_EQ(ctx->statuses.size(), before + 1);
-    return ctx->statuses.back();
-}
-
 /// @brief starts a server whose Generated folder holds the variables and empty folders.
 std::unique_ptr<testutil::Server>
 start_generated_server(const std::uint32_t variables, const std::uint32_t folders = 0) {
@@ -1630,11 +1577,7 @@ start_generated_server(const std::uint32_t variables, const std::uint32_t folder
 /// from below the folder, and visit a folder that a cycle reaches only once.
 TEST_F(TestScanTask, testBrowseVariables) {
     const auto generated = start_generated_server(3);
-    const auto status = run_command(
-        ctx,
-        task,
-        conn_pool,
-        store,
+    const auto status = this->run_command(
         BROWSE_VARIABLES_CMD_TYPE,
         generated->endpoint(),
         {{"node_id", "NS=1;S=Generated"}}
@@ -1663,11 +1606,7 @@ TEST_F(TestScanTask, testBrowseVariables) {
 /// @brief it should return why it skipped a node that failed to browse.
 TEST_F(TestScanTask, testBrowseVariablesReturnsSkippedErrors) {
     const auto generated = start_generated_server(1);
-    const auto status = run_command(
-        ctx,
-        task,
-        conn_pool,
-        store,
+    const auto status = this->run_command(
         BROWSE_VARIABLES_CMD_TYPE,
         generated->endpoint(),
         {{"node_id", "NS=1;S=Missing"}}
@@ -1685,11 +1624,7 @@ TEST_F(TestScanTask, testBrowseVariablesReturnsSkippedErrors) {
 /// @brief it should stop at the most variables that it returns, and say so.
 TEST_F(TestScanTask, testBrowseVariablesStopsAtLimit) {
     const auto generated = start_generated_server(MAX_VARIABLES + 1);
-    const auto status = run_command(
-        ctx,
-        task,
-        conn_pool,
-        store,
+    const auto status = this->run_command(
         BROWSE_VARIABLES_CMD_TYPE,
         generated->endpoint(),
         {{"node_id", "NS=1;S=Generated"}}
@@ -1705,11 +1640,7 @@ TEST_F(TestScanTask, testBrowseVariablesStopsAtLimit) {
 /// that a browse lists, and say so.
 TEST_F(TestScanTask, testBrowseStopsAtChildLimit) {
     const auto generated = start_generated_server(connection::MAX_CHILDREN + 1);
-    const auto status = run_command(
-        ctx,
-        task,
-        conn_pool,
-        store,
+    const auto status = this->run_command(
         BROWSE_CMD_TYPE,
         generated->endpoint(),
         {{"node_id", "NS=1;S=Generated"}}
@@ -1739,11 +1670,7 @@ std::unique_ptr<testutil::Server> start_slow_server(const std::uint32_t variable
 TEST_F(TestScanTask, testBrowseStopsAtDeadline) {
     const auto slow = start_slow_server(300);
     const auto start = std::chrono::steady_clock::now();
-    const auto status = run_command(
-        ctx,
-        task,
-        conn_pool,
-        store,
+    const auto status = this->run_command(
         BROWSE_CMD_TYPE,
         slow->endpoint(),
         {{"node_id", "NS=1;S=Generated"}}
@@ -1762,11 +1689,7 @@ TEST_F(TestScanTask, testBrowseStopsAtDeadline) {
 TEST_F(TestScanTask, testBrowseVariablesStopsAtDeadline) {
     const auto slow = start_slow_server(300);
     const auto start = std::chrono::steady_clock::now();
-    const auto status = run_command(
-        ctx,
-        task,
-        conn_pool,
-        store,
+    const auto status = this->run_command(
         BROWSE_VARIABLES_CMD_TYPE,
         slow->endpoint(),
         {{"node_id", "NS=1;S=Generated"}}
@@ -1783,11 +1706,7 @@ TEST_F(TestScanTask, testBrowseVariablesStopsAtDeadline) {
 /// @brief it should stop at the most objects that it browses, and say so.
 TEST_F(TestScanTask, testBrowseVariablesStopsAtObjectLimit) {
     const auto generated = start_generated_server(1, MAX_OBJECTS);
-    const auto status = run_command(
-        ctx,
-        task,
-        conn_pool,
-        store,
+    const auto status = this->run_command(
         BROWSE_VARIABLES_CMD_TYPE,
         generated->endpoint(),
         {{"node_id", "NS=1;S=Generated"}}
@@ -1799,44 +1718,12 @@ TEST_F(TestScanTask, testBrowseVariablesStopsAtObjectLimit) {
     generated->stop();
 }
 
-/// @brief starts a server that takes one node in each Read, and waits delay before it
-/// handles each request once the pool holds a connection to it.
-std::unique_ptr<testutil::Server> start_one_node_server(
-    const std::shared_ptr<task::MockContext> &ctx,
-    const synnax::task::Task &task,
-    const std::shared_ptr<connection::Pool> &pool,
-    const std::shared_ptr<certificate::Store> &store,
-    const x::telem::TimeSpan delay
-) {
-    auto cfg = testutil::ServerConfig::create_default();
-    cfg.max_nodes_per_read = 1;
-    auto server = std::make_unique<testutil::Server>(cfg);
-    server->start();
-    EXPECT_TRUE(server->wait_until_ready());
-    const auto status = run_command(
-        ctx,
-        task,
-        pool,
-        store,
-        READ_NODE_CMD_TYPE,
-        server->endpoint(),
-        {{"node_id", "NS=1;S=TestDouble"}}
-    );
-    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
-    server->probe_delay = delay;
-    return server;
-}
-
 /// @brief it should send a separate read for each attribute of a node.
 TEST_F(TestScanTask, testReadNodeOneNodePerRequest) {
     const auto delay = 50 * x::telem::MILLISECOND;
-    const auto slow = start_one_node_server(ctx, task, conn_pool, store, delay);
+    const auto slow = this->start_one_node_server(delay);
     const auto start = std::chrono::steady_clock::now();
-    const auto status = run_command(
-        ctx,
-        task,
-        conn_pool,
-        store,
+    const auto status = this->run_command(
         READ_NODE_CMD_TYPE,
         slow->endpoint(),
         {{"node_id", "NS=1;S=TestDouble"}}
@@ -1852,12 +1739,8 @@ TEST_F(TestScanTask, testReadNodeOneNodePerRequest) {
 /// @brief it should fail with a reason once the reads of a node use up their time.
 TEST_F(TestScanTask, testReadNodeStopsAtDeadline) {
     const auto delay = 100 * x::telem::MILLISECOND;
-    const auto slow = start_one_node_server(ctx, task, conn_pool, store, delay);
-    const auto status = run_command(
-        ctx,
-        task,
-        conn_pool,
-        store,
+    const auto slow = this->start_one_node_server(delay);
+    const auto status = this->run_command(
         READ_NODE_CMD_TYPE,
         slow->endpoint(),
         {{"node_id", "NS=1;S=TestDouble"}},
@@ -1873,12 +1756,8 @@ TEST_F(TestScanTask, testReadNodeStopsAtDeadline) {
 /// namespace read never goes out.
 TEST_F(TestScanTask, testReadNodeDeadlineCoversNamespaceRead) {
     const auto delay = 100 * x::telem::MILLISECOND;
-    const auto slow = start_one_node_server(ctx, task, conn_pool, store, delay);
-    const auto status = run_command(
-        ctx,
-        task,
-        conn_pool,
-        store,
+    const auto slow = this->start_one_node_server(delay);
+    const auto status = this->run_command(
         READ_NODE_CMD_TYPE,
         slow->endpoint(),
         {{"node_id", "NS=1;S=TestDouble"}},
@@ -1892,11 +1771,7 @@ TEST_F(TestScanTask, testReadNodeDeadlineCoversNamespaceRead) {
 
 /// @brief it should fail without connecting when the deadline passes first.
 TEST_F(TestScanTask, testReadNodeDeadlineCoversConnection) {
-    const auto status = run_command(
-        ctx,
-        task,
-        conn_pool,
-        store,
+    const auto status = this->run_command(
         READ_NODE_CMD_TYPE,
         server->endpoint(),
         {{"node_id", "NS=1;S=TestDouble"}},
@@ -1909,11 +1784,7 @@ TEST_F(TestScanTask, testReadNodeDeadlineCoversConnection) {
 
 /// @brief it should read the attributes and the value of a variable.
 TEST_F(TestScanTask, testReadNode) {
-    const auto status = run_command(
-        ctx,
-        task,
-        conn_pool,
-        store,
+    const auto status = this->run_command(
         READ_NODE_CMD_TYPE,
         server->endpoint(),
         {{"node_id", "NS=1;S=TestDouble"}}
@@ -1942,11 +1813,7 @@ TEST_F(TestScanTask, testReadNode) {
 
 /// @brief it should read the dimensions and every element of an array variable.
 TEST_F(TestScanTask, testReadNodeArray) {
-    const auto status = run_command(
-        ctx,
-        task,
-        conn_pool,
-        store,
+    const auto status = this->run_command(
         READ_NODE_CMD_TYPE,
         server->endpoint(),
         {{"node_id", "NS=1;S=TestDoubleArray"}}
@@ -1963,11 +1830,7 @@ TEST_F(TestScanTask, testReadNodeArray) {
 
 /// @brief it should read a node that is not a variable without a value.
 TEST_F(TestScanTask, testReadNodeObject) {
-    const auto status = run_command(
-        ctx,
-        task,
-        conn_pool,
-        store,
+    const auto status = this->run_command(
         READ_NODE_CMD_TYPE,
         server->endpoint(),
         {{"node_id", "i=85"}}
@@ -1985,11 +1848,7 @@ TEST_F(TestScanTask, testReadNodeObject) {
 /// one member of it.
 TEST_F(TestScanTask, testReadNodeStructure) {
     const auto motor_server = start_motor_server();
-    const auto whole = run_command(
-        ctx,
-        task,
-        conn_pool,
-        store,
+    const auto whole = this->run_command(
         READ_NODE_CMD_TYPE,
         motor_server->endpoint(),
         {{"node_id", "NS=1;S=TestMotor"}}
@@ -2002,11 +1861,7 @@ TEST_F(TestScanTask, testReadNodeStructure) {
     EXPECT_TRUE(value["Running"].get<bool>());
     EXPECT_DOUBLE_EQ(value["Position"]["Y"].get<double>(), 2.5);
 
-    const auto member = run_command(
-        ctx,
-        task,
-        conn_pool,
-        store,
+    const auto member = this->run_command(
         READ_NODE_CMD_TYPE,
         motor_server->endpoint(),
         {{"node_id", "NS=1;S=TestMotor"}, {"field", "Position.Y"}}
@@ -2024,11 +1879,7 @@ TEST_F(TestScanTask, testReadNodeStructure) {
 /// @brief it should read a member that holds an array, with its elements.
 TEST_F(TestScanTask, testReadNodeArrayMember) {
     const auto motor_server = start_motor_server();
-    const auto status = run_command(
-        ctx,
-        task,
-        conn_pool,
-        store,
+    const auto status = this->run_command(
         READ_NODE_CMD_TYPE,
         motor_server->endpoint(),
         {{"node_id", "NS=1;S=TestSensor"}, {"field", "Readings"}}
@@ -2046,11 +1897,7 @@ TEST_F(TestScanTask, testReadNodeArrayMember) {
 
 /// @brief it should fail to read a node that the server does not have.
 TEST_F(TestScanTask, testReadNodeUnknown) {
-    const auto status = run_command(
-        ctx,
-        task,
-        conn_pool,
-        store,
+    const auto status = this->run_command(
         READ_NODE_CMD_TYPE,
         server->endpoint(),
         {{"node_id", "NS=1;S=Missing"}}
