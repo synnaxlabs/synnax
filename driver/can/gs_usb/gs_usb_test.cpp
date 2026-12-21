@@ -775,7 +775,10 @@ TEST_F(GsUSBTest, StopsAdapterBeforeHostRemovesIt) {
         second->write(can::testutil::data_frame(0x123, {1}), TIMEOUT),
         MISSING_ERROR
     );
-    EXPECT_TRUE(this->host->get(this->canable).written.empty());
+    ASSERT_OCCURRED_AS(first->restart(), MISSING_ERROR);
+    const auto after = this->host->get(this->canable);
+    EXPECT_TRUE(after.written.empty());
+    EXPECT_EQ(after.controls.size(), released.controls.size());
 }
 
 /// @brief it should give the error of an adapter that fails while it is plugged in, and

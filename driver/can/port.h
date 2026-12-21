@@ -169,7 +169,8 @@ public:
     /// match one of filters from the moment that it joins the bus, as set_filters sets.
     /// @returns MISSING_ERROR while the host has no such interface,
     /// transport::UNREACHABLE_ERROR while the interface is down,
-    /// transport::CONFIG_ERROR when its settings differ from bus, and
+    /// transport::CONFIG_ERROR when its settings differ from bus or the adapter refuses
+    /// filters, and
     /// transport::CRITICAL_ERROR when reopening cannot fix the failure. An interface
     /// that is bus-off opens.
     virtual std::pair<std::unique_ptr<Port>, x::errors::Error>

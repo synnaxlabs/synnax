@@ -564,12 +564,13 @@ class ChannelPort final : public can::Port {
     }
 
     /// @brief sets the state of the controller to state, which the adapter reported at
-    /// at. A better state waits CONFIRM_WAIT for the answer to a request made after it.
+    /// at. A better state waits until each answer for CONFIRM_WAIT gives it.
     [[nodiscard]] x::errors::Error
     settle(const ErrorState state, const std::chrono::steady_clock::time_point at) {
         if (state < this->health.state) {
             if (!this->confirm_at.has_value()) {
                 this->confirm_at = at + CONFIRM_WAIT.chrono();
+                this->next_state = at + CONFIRM_PERIOD.chrono();
                 const auto status = this->api.request_chip_status(this->rx);
                 if (status < 0 && !unsupported(status))
                     return this->failed("ask for its state", status);
@@ -588,7 +589,9 @@ class ChannelPort final : public can::Port {
         if (this->parked) return x::errors::NIL;
         const auto at = this->now();
         if (at >= this->next_state) {
-            this->next_state = at + STATE_PERIOD.chrono();
+            const auto period = this->confirm_at.has_value() ? CONFIRM_PERIOD
+                                                             : STATE_PERIOD;
+            this->next_state = at + period.chrono();
             const auto status = this->api.request_chip_status(this->rx);
             if (status < 0 && !unsupported(status))
                 return this->failed("ask for its state", status);
