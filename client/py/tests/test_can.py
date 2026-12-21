@@ -242,17 +242,58 @@ class TestListInterfaces:
                         "serial": "0042",
                     },
                     {"adapter": {"backend": "socketcan", "interface": "vcan0"}},
-                ]
+                ],
+                "failures": [],
             },
         )
-        assert client.can.list_interfaces(rack.key) == [
-            sy.can.Interface(
-                adapter=sy.can.bus.SocketcanAdapter(interface="can0"),
-                product="PCAN-USB FD",
-                serial="0042",
-            ),
-            sy.can.Interface(adapter=sy.can.bus.SocketcanAdapter(interface="vcan0")),
-        ]
+        assert client.can.list_interfaces(rack.key) == sy.can.Listing(
+            interfaces=[
+                sy.can.Interface(
+                    adapter=sy.can.bus.SocketcanAdapter(interface="can0"),
+                    product="PCAN-USB FD",
+                    serial="0042",
+                ),
+                sy.can.Interface(
+                    adapter=sy.can.bus.SocketcanAdapter(interface="vcan0")
+                ),
+            ],
+            failures=[],
+        )
+        driver.join()
+
+    def test_failures(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should give why a backend could not list its interfaces, with the interfaces
+        of the others."""
+        message = "Kvaser CANlib library is not installed."
+        driver = _scan_driver(
+            client,
+            rack,
+            sy.status.VARIANT_WARNING,
+            "Failed to list all CAN interfaces",
+            message,
+            data={
+                "interfaces": [
+                    {
+                        "adapter": {
+                            "backend": "gs_usb",
+                            "serial": "0042002F3033510D35323839",
+                            "interface": 0,
+                        }
+                    }
+                ],
+                "failures": [{"backend": "kvaser", "message": message}],
+            },
+        )
+        assert client.can.list_interfaces(rack.key) == sy.can.Listing(
+            interfaces=[
+                sy.can.Interface(
+                    adapter=sy.can.bus.GsUSBAdapter(
+                        serial="0042002F3033510D35323839", interface=0
+                    )
+                )
+            ],
+            failures=[sy.can.ListFailure(backend="kvaser", message=message)],
+        )
         driver.join()
 
     def test_no_interfaces(self, client: sy.Synnax, rack: sy.Rack) -> None:
@@ -262,26 +303,26 @@ class TestListInterfaces:
             rack,
             sy.status.VARIANT_SUCCESS,
             "Listed CAN interfaces",
-            data={"interfaces": []},
+            data={"interfaces": [], "failures": []},
         )
-        assert client.can.list_interfaces(rack.key) == []
+        assert client.can.list_interfaces(rack.key) == sy.can.Listing(
+            interfaces=[], failures=[]
+        )
         driver.join()
 
-    def test_driver_fails(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        """Should raise the reason when the Driver fails to list the interfaces."""
+    def test_refused_command(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should raise the reason when the Driver does not take the command."""
+        reason = "The task does not accept the 'list_interfaces' command."
         driver = _scan_driver(
             client,
             rack,
             sy.status.VARIANT_ERROR,
-            "Failed to list CAN interfaces",
-            "failed to read `/sys/class/net`: Permission denied",
+            "Failed to execute command",
+            reason,
         )
         with pytest.raises(RuntimeError) as err:
             client.can.list_interfaces(rack.key)
-        assert str(err.value) == (
-            "Failed to list CAN interfaces: failed to read `/sys/class/net`: "
-            "Permission denied"
-        )
+        assert str(err.value) == f"Failed to execute command: {reason}"
         driver.join()
 
     def test_timeout(self, client: sy.Synnax, rack: sy.Rack) -> None:

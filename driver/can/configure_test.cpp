@@ -230,7 +230,8 @@ TEST_F(CANConfigure, OpensReadSocketWithFilterOfEachMessage) {
         ),
     };
     const auto filters = this->backend->filters();
-    ASSERT_NE(std::ranges::find(filters, expected), filters.end());
+    ASSERT_FALSE(filters.empty());
+    EXPECT_EQ(filters.front(), expected);
 }
 
 /// @brief it should open the bus with the interface, bitrate, CAN FD, and listen-only
@@ -314,7 +315,8 @@ TEST_F(CANConfigure, OpensReadSocketWithFiltersOfJ1939) {
     tsk->exec(start, this->cancel);
     tsk->stop(false);
     const auto filters = this->backend->filters();
-    ASSERT_NE(std::ranges::find(filters, port_filters({selector(can)})), filters.end());
+    ASSERT_FALSE(filters.empty());
+    EXPECT_EQ(filters.front(), port_filters({selector(can)}));
 }
 
 /// @brief it should send the frame of a target with a period, with the identifier of
