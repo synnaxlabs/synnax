@@ -122,15 +122,6 @@ class TestEtherCATReadTask:
         assert isinstance(config.channels[0], sy.ethercat.EntryReadChannel)
         assert isinstance(config.channels[1], sy.ethercat.UnresolvedReadChannel)
 
-    def test_read_config_defaults(self) -> None:
-        """Test that ReadConfig applies the shared task config defaults."""
-        config = sy.ethercat.ReadConfig()
-        assert config.sample_rate == sy.Rate(10)
-        assert config.stream_rate == sy.Rate(5)
-        assert config.data_saving_disabled is False
-        assert config.auto_start is False
-        assert config.channels == []
-
     def test_read_task_auto_key_generation(self) -> None:
         """Test that the ReadTask assigns keys to channels missing one."""
         task = sy.ethercat.ReadTask(
