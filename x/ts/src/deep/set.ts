@@ -11,12 +11,19 @@ import { get } from "@/deep/get";
 import { SEPARATOR } from "@/deep/path";
 import { getIndex, resolve } from "@/deep/resolve";
 
+const holdsFields = (value: unknown): value is object =>
+  (typeof value === "object" && value !== null) || typeof value === "function";
+
 // Whether a part that names nothing can be added to the parent: any key of an object,
-// and only an index on an array.
+// only an index on an array, and nothing on a primitive.
 const accepts = (parent: unknown, part: string): boolean =>
-  !Array.isArray(parent) || getIndex(part) != null;
+  holdsFields(parent) && (!Array.isArray(parent) || getIndex(part) != null);
 
 const add = (parent: unknown, part: string, value: unknown, path: string): void => {
+  if (!holdsFields(parent))
+    throw new TypeError(
+      `Cannot set ${path}: the value that holds ${part} is primitive`,
+    );
   if (!accepts(parent, part))
     throw new Error(`Cannot set ${path}: the list holds no entry with the key ${part}`);
   Object.defineProperty(parent, part, {
@@ -56,6 +63,7 @@ const write = (obj: unknown, path: string, value: unknown, full: string): void =
  *
  * @throws {Error} if the path goes into an array at a part that is neither an index nor
  * the key of an entry, as when the entry was removed.
+ * @throws {TypeError} if the path goes into a primitive.
  * @example deep.set(config, "task.channels.ai0.port", 2)
  */
 export const set = <V>(obj: V, path: string, value: unknown): void =>
@@ -64,8 +72,8 @@ export const set = <V>(obj: V, path: string, value: unknown): void =>
 /**
  * @returns false when {@link set} would throw at the path: the path goes into a list at
  * a part that is neither an index nor the key of an entry, as when another client
- * removed the entry. Missing objects on the way to the path do not count, since set
- * builds them.
+ * removed the entry, or goes into a primitive. Missing objects on the way to the path
+ * do not count, since set builds them.
  */
 export const canSet = (obj: unknown, path: string): boolean => {
   if (resolve(obj, path) != null) return true;
