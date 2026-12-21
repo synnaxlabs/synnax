@@ -84,7 +84,7 @@ var _ = Describe("Calculations", func() {
 		) (arc.CalculationsResponse, error) {
 			received = req
 			return arc.CalculationsResponse{
-				Calculations: []svcarc.Calculation{{Channel: 3}},
+				Calculations: []svcarc.Calculation{{Channel: 3, Clock: 4}},
 				Channels:     channel.Keys{1, 2, 3},
 				Omitted:      channel.Keys{2},
 			}, nil
@@ -96,6 +96,7 @@ var _ = Describe("Calculations", func() {
 		Expect(received.Channels).To(Equal(channel.Keys{1, 2}))
 		Expect(res.Calculations).To(HaveLen(1))
 		Expect(res.Calculations[0].Channel).To(Equal(uint32(3)))
+		Expect(res.Calculations[0].Clock).To(Equal(uint32(4)))
 		Expect(res.Channels).To(Equal([]uint32{1, 2, 3}))
 		Expect(res.Omitted).To(Equal([]uint32{2}))
 	})
