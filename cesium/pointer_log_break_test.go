@@ -427,7 +427,7 @@ var _ = Describe("Pointer log breaker", func() {
 
 	// createWide creates 100 data channels on idx. It returns their keys after idx, and
 	// series of one sample for each data channel, with room for the stamps first.
-	createWide := func(ctx SpecContext) ([]cesium.ChannelKey, []telem.Series) {
+	createWide := func() ([]cesium.ChannelKey, []telem.Series) {
 		GinkgoHelper()
 		wide := make([]cesium.ChannelKey, 0, 101)
 		wide = append(wide, idx)
@@ -445,7 +445,7 @@ var _ = Describe("Pointer log breaker", func() {
 
 	Describe("A writer with many commits before a Sync", func() {
 		It("Should sync its commits on a log with room", func(ctx SpecContext) {
-			wide, series := createWide(ctx)
+			wide, series := createWide()
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: wide,
 				Clock:    idx,
@@ -465,7 +465,7 @@ var _ = Describe("Pointer log breaker", func() {
 
 		It("Should switch logs and reopen after a writer whose last Sync failed",
 			func(ctx SpecContext) {
-				wide, series := createWide(ctx)
+				wide, series := createWide()
 				second := telem.TimeStamp(0)
 				commits := func(w *cesium.Writer, n int) {
 					GinkgoHelper()
@@ -511,7 +511,7 @@ var _ = Describe("Pointer log breaker", func() {
 
 		It("Should reopen after a switch that follows a writer whose last Sync failed",
 			func(ctx SpecContext) {
-				wide, series := createWide(ctx)
+				wide, series := createWide()
 				second := telem.TimeStamp(0)
 				commits := func(w *cesium.Writer, n int) error {
 					for range n {
