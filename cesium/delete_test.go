@@ -543,7 +543,7 @@ var _ = Describe("Delete", func() {
 				)
 				Describe("Error paths", func() {
 					It(
-						"Should return an error for deleting a non-existent channel",
+						"Should delete nothing for a key that holds no data",
 						func(ctx SpecContext) {
 							Expect(
 								db.DeleteTimeRange(
@@ -551,7 +551,7 @@ var _ = Describe("Delete", func() {
 									[]cesium.ChannelKey{GenerateChannelKey()},
 									nil, telem.TimeRangeMax,
 								),
-							).To(MatchError(channel.ErrNotFound))
+							).To(Succeed())
 						},
 					)
 				})
@@ -970,7 +970,7 @@ var _ = Describe("Delete", func() {
 						chs = append(chs, channels...)
 					})
 					It(
-						"Should return ChannelNotFound when a channel does not exist",
+						"Should delete nothing for a key that holds no data",
 						func(ctx SpecContext) {
 							Expect(
 								db.DeleteTimeRange(
@@ -978,11 +978,11 @@ var _ = Describe("Delete", func() {
 									[]cesium.ChannelKey{math.MaxUint32 - 10},
 									nil, telem.TimeRangeMax,
 								),
-							).To(MatchError(cesium.ErrChannelNotFound))
+							).To(Succeed())
 						},
 					)
 					It(
-						"Should not delete any data when one channel does not exist",
+						"Should delete from the other keys when one key holds no data",
 						func(ctx SpecContext) {
 							Expect(write(ctx, db, 0, telem.MultiFrame(
 								[]channel.Key{data, index},
@@ -1001,11 +1001,12 @@ var _ = Describe("Delete", func() {
 									},
 									nil, (1 * telem.SecondTS).Range(2*telem.SecondTS),
 								),
-							).To(MatchError(cesium.ErrChannelNotFound))
+							).To(Succeed())
 							f := MustSucceed(
 								db.Read(ctx, telem.TimeRangeMax, data, index),
 							)
-							Expect(f.Get(data).Series).To(HaveLen(1))
+							Expect(f.Get(data).Len()).To(Equal(int64(3)))
+							Expect(f.Get(index).Len()).To(Equal(int64(3)))
 						},
 					)
 					It(

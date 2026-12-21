@@ -945,7 +945,7 @@ var _ = Describe("Writers timed by a source", func() {
 		}, SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("groups.0.time_of")),
-			MatchError(ContainSubstring("the source of a group is a clock")),
+			MatchError(ContainSubstring("the source of a group times itself")),
 		)),
 		Entry("that holds no sample", func() cesium.Group {
 			return cesium.Group{TimeOf: missing, Keys: []cesium.ChannelKey{a}}

@@ -232,6 +232,7 @@ var _ = Describe("Open", func() {
 						})).To(Succeed())
 						setMeta(s, next, map[string]any{"index": data})
 						db, errs := openReporting(ctx, s)
+						stop := StartRun(db.Run)
 						Expect(openOwn(ctx, db, idx)).To(Succeed())
 						Expect(openOwn(ctx, db, data)).To(Succeed())
 						Expect(openOwn(ctx, db, next)).To(beSkipped())
@@ -243,6 +244,7 @@ var _ = Describe("Open", func() {
 							))),
 						)))
 						Expect(errs).ToNot(Receive())
+						stop()
 						Expect(db.Close(ctx)).To(Succeed())
 						Expect(s.Exists(strconv.Itoa(int(next)))).To(BeTrue())
 					},
@@ -295,6 +297,7 @@ var _ = Describe("Open", func() {
 						idx, data := writeOldIndexed(s)
 						setMeta(s, data, map[string]any{"index": data})
 						db, errs := openReporting(ctx, s)
+						stop := StartRun(db.Run)
 						Expect(openOwn(ctx, db, idx)).To(Succeed())
 						Expect(openOwn(ctx, db, data)).To(beSkipped())
 						Expect(errs).To(Receive(SatisfyAll(
@@ -305,6 +308,7 @@ var _ = Describe("Open", func() {
 							))),
 						)))
 						Expect(errs).ToNot(Receive())
+						stop()
 						Expect(db.Close(ctx)).To(Succeed())
 						Expect(s.Exists(strconv.Itoa(int(data)))).To(BeTrue())
 					},
@@ -540,10 +544,12 @@ var _ = Describe("Open after a bad read", func() {
 			idx, data := writeOldIndexed(disk)
 			bad := &badMetaRead{dir: strconv.Itoa(int(idx)), bytes: []byte("{")}
 			db, errs := openReporting(ctx, bad.wrap(disk))
+			stop := StartRun(db.Run)
 			Expect(bad.done.Load()).To(BeTrue())
 			Expect(openOwn(ctx, db, idx)).To(Succeed())
 			Expect(openOwn(ctx, db, data)).To(Succeed())
 			Expect(errs).ToNot(Receive())
+			stop()
 			Expect(db.Close(ctx)).To(Succeed())
 		})
 
@@ -554,10 +560,12 @@ var _ = Describe("Open after a bad read", func() {
 		other := MustSucceed(fs.ReadFile(disk, strconv.Itoa(int(data))+"/meta.json"))
 		bad := &badMetaRead{dir: strconv.Itoa(int(idx)), bytes: other}
 		db, errs := openReporting(ctx, bad.wrap(disk))
+		stop := StartRun(db.Run)
 		Expect(bad.done.Load()).To(BeTrue())
 		Expect(openOwn(ctx, db, idx)).To(Succeed())
 		Expect(openOwn(ctx, db, data)).To(Succeed())
 		Expect(errs).ToNot(Receive())
+		stop()
 		Expect(db.Close(ctx)).To(Succeed())
 	})
 })

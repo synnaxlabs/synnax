@@ -1528,11 +1528,21 @@ var _ = Describe("Claims over parts", func() {
 			},
 		)
 
-		It("Should remove a data channel without reading a part", func() {
-			Expect(db.Delete([]cesium.ChannelKey{2})).To(Succeed())
-			Eventually(removed(2)).Should(BeTrue())
-			Expect(errs).ToNot(Receive())
-		})
+		It(
+			"Should keep the files of a data channel while it cannot read from a part "+
+				"whether the channel is a clock, and remove them on the next delete",
+			func() {
+				Expect(db.Delete([]cesium.ChannelKey{2})).To(Succeed())
+				Eventually(errs).Should(Receive(SatisfyAll(
+					MatchError(place.ErrCorrupt),
+					beMarked(cesium.ErrRemoveFailed),
+				)))
+				Expect(removed(2)()).To(BeFalse())
+				restore()
+				Expect(db.Delete([]cesium.ChannelKey{2})).To(Succeed())
+				Eventually(removed(2)).Should(BeTrue())
+			},
+		)
 
 		It(
 			"Should keep the files of a clock while it cannot read its users from a part, "+

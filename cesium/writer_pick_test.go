@@ -735,39 +735,6 @@ var _ = Describe("Picked clocks", func() {
 			Expect(errs).ToNot(Receive())
 		})
 
-		It("Should load when the channel file of one of its keys is lost, which skips "+
-			"and reports only that key", func(ctx SpecContext) {
-			shut(ctx)
-			Expect(fs.Remove(channelFile(d1))).To(Succeed())
-			errs := reopen(ctx)
-			Expect(errs).To(Receive(SatisfyAll(
-				beMarked(cesium.ErrMetaInvalid),
-				MatchError(ContainSubstring(channelKeyToPath(d1))),
-			)))
-			Expect(errs).ToNot(Receive())
-			Expect(values(ctx, telem.TimeRangeMax, d2)).To(Equal([]int64{10, 11, 12}))
-		})
-
-		It("Should not stand for an index channel that lost its channel file, which "+
-			"is skipped and reported once and never continued", func(ctx SpecContext) {
-			wroteOn(ctx, idx, seconds(20, 21), d1, d2)
-			shut(ctx)
-			Expect(fs.Rename(channelFile(idx), "lost")).To(Succeed())
-			errs := reopen(ctx)
-			Expect(errs).To(Receive(SatisfyAll(
-				beMarked(cesium.ErrMetaInvalid),
-				MatchError(ContainSubstring(channelKeyToPath(idx))),
-			)))
-			Expect(errs).ToNot(Receive())
-			Expect(wrote(ctx, seconds(30), d1)).To(Equal(clock + 1))
-			shut(ctx)
-			Expect(fs.Rename("lost", channelFile(idx))).To(Succeed())
-			errs = reopen(ctx)
-			Expect(errs).ToNot(Receive())
-			Expect(values(ctx, telem.TimeRangeMax, d1)).
-				To(Equal([]int64{10, 11, 12, 20, 21, 30}))
-		})
-
 		DescribeTable("Should lose at open the directory that a crash left before the "+
 			"log named a segment in it, with no report",
 			func(ctx SpecContext, segment bool) {

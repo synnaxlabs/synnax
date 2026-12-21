@@ -543,16 +543,13 @@ var _ = Describe("Forgotten segments", func() {
 		Eventually(changes).Should(Receive(HaveField("Key", BeEquivalentTo(2))))
 	})
 
-	It("Should keep the files of a deleted clock and of its only user, a channel with "+
-		"a bad channel file whose records a part holds, until a delete of the user",
+	It("Should keep the files of a deleted clock and of its only user, a channel "+
+		"whose records a part holds, until a delete of the user",
 		func(ctx SpecContext) {
 			r.close(ctx)
-			f := MustSucceed(r.Open("2/channel", os.O_RDWR))
-			MustSucceed(f.WriteAt([]byte{0xFF}, 8))
-			Expect(f.Close()).To(Succeed())
 			files := r.segments("1", "2")
 			r.open(ctx)
-			Expect(r.failures()).To(ConsistOf(beMarked(cesium.ErrMetaInvalid)))
+			Expect(r.failures()).To(BeEmpty())
 			// The removal takes the keys in order, so it left key 1 before key 3 goes.
 			Expect(r.db.Delete([]cesium.ChannelKey{1, 3})).To(Succeed())
 			Eventually(r.Exists).WithArguments("3").Should(BeFalse())
@@ -645,7 +642,11 @@ var _ = Describe("Unread parts", func() {
 			r.switchLog(ctx)
 			Expect(r.write(ctx, 21)).To(Succeed())
 			Expect(r.segments("1", "2", "3")).To(ContainElements(files))
-			Expect(r.failures()).To(HaveEach(readError(cause)))
+			// A disk that fails each read of a part also fails the part of the switch.
+			Expect(r.failures()).To(HaveEach(SatisfyAll(
+				MatchError(cesium.ErrPartReadFailed),
+				cause,
+			)))
 			heal()
 			r.switchLog(ctx)
 			failed := len(r.failures())

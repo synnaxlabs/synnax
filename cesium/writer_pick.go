@@ -288,20 +288,37 @@ func (e *engine) makeKeyDir(key ChannelKey) error {
 }
 
 // storesOwnStamps reports whether key is a clock by its newest segment, which then
-// holds the stamps of key itself. When parts hold every record of key, it reports
-// whether one of them names key as its clock, and returns the error of a part that it
-// cannot read.
+// holds the stamps of key itself, in the state or else in parts. When no segment of key
+// holds a live sample, it reports whether a segment or a part names key as its clock.
+// It returns the error of a part that it cannot read.
 func (e *engine) storesOwnStamps(key ChannelKey) (bool, error) {
 	ch := e.state.Channel(key)
 	if clock, ok := ch.NewestClock(); ok {
 		return clock == key, nil
 	}
-	if ch == nil || ch.Oldest == 0 {
+	if ch == nil {
+		return false, nil
+	}
+	if slices.Contains(ch.Clocks(), key) {
+		return true, nil
+	}
+	if ch.Oldest == 0 {
 		return false, nil
 	}
 	count := e.register()
 	defer e.unregister(count)
-	clocks, err := e.ckpt.Cache().Clocks(e.loadChannel(key))
+	loaded := e.loadChannel(key)
+	if loaded == nil || loaded.Oldest == 0 {
+		return false, nil
+	}
+	r, found, err := e.ckpt.Cache().Newest(loaded)
+	if err != nil {
+		return false, err
+	}
+	if found {
+		return r.Segment.Clock == key, nil
+	}
+	clocks, err := e.ckpt.Cache().Clocks(loaded)
 	if err != nil {
 		return false, err
 	}

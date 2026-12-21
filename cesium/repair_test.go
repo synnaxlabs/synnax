@@ -601,6 +601,7 @@ var _ = Describe("Repair", func() {
 			Expect(oldlayout.Write(fs, root...)).To(Succeed())
 			idx, data = 4, 5
 			keys = []cesium.ChannelKey{idx, data}
+			dataTypes = testutil.Types(withIndex(idx, data, telem.Int64T)...)
 			write(
 				ctx,
 				[]telem.TimeStamp{10},
@@ -684,6 +685,7 @@ var _ = Describe("Repair", func() {
 			})).To(Succeed())
 			idx, data = 4, 5
 			keys = []cesium.ChannelKey{idx, data}
+			dataTypes = testutil.Types(withIndex(idx, data, telem.Int64T)...)
 			capped = []cesium.Option{cesium.WithPartSize(telem.Byte)}
 			logGen = 2
 			session(ctx, func(db *cesium.DB) {
@@ -726,6 +728,7 @@ var _ = Describe("Repair", func() {
 			Expect(oldlayout.Write(fs, root...)).To(Succeed())
 			idx, data = 4, 5
 			keys = []cesium.ChannelKey{idx, data}
+			dataTypes = testutil.Types(withIndex(idx, data, telem.Int64T)...)
 			write(ctx, stretch(10, 1), stretch(11, 1), stretch(12, 1))
 			breakCommits(1)
 			// The first file of the clock times all of the first file of the text
@@ -763,6 +766,7 @@ var _ = Describe("Repair", func() {
 			root := oldRootOf("two-writers")
 			Expect(oldlayout.Write(fs, root...)).To(Succeed())
 			idx, data = 1, 3
+			dataTypes = testutil.Types(withIndex(idx, data, telem.StringT)...)
 			chs := []cesium.ChannelKey{data}
 			ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
 			capped = []cesium.Option{cesium.WithInstrumentation(ins)}
@@ -2226,30 +2230,17 @@ var _ = Describe("Repair", func() {
 				}
 				return out
 			}
+			// The removal of a deleted key reads the parts for the users of its clock,
+			// so the part reads until the Drop ends. No switch runs then.
+			within(ctx, func(db *cesium.DB) {
+				Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
+				Expect(db.WaitRemoved(ctx, []cesium.ChannelKey{data})).To(Succeed())
+			})
 			// After an open that cannot read the part, no head can mark the records
 			// that the Drop ends in it. Only the part range of the new channel leaves
-			// them out.
+			// them out. The open also leaves out the records that the removal read.
 			disk.fail(".part")
 			within(ctx, func(db *cesium.DB) {
-				// The removal of a deleted key reads the parts for the users of its
-				// clock, so the part reads until the Drop ends. No switch runs then.
-				disk.fail("")
-				Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
-				// A writer of the key waits until the Drop removed the directory of
-				// the key.
-				Eventually(func() error {
-					w, err := db.OpenWriter(ctx, cesium.WriterConfig{
-						Types:    dataTypes,
-						Clock:    idx,
-						Channels: keys,
-						Start:    15 * telem.SecondTS,
-					})
-					if err != nil {
-						return err
-					}
-					return w.Close(ctx)
-				}).Should(Succeed())
-				disk.fail(".part")
 				commitEach(ctx, db, keys, []telem.TimeStamp{15, 16})
 				for range 2 {
 					logGen = newest()

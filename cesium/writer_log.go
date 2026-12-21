@@ -19,6 +19,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
@@ -274,9 +275,12 @@ func (db *DB) openLogWriters(
 	lock, due := new(writerLock), make(chan struct{}, 1)
 	for i, g := range groups {
 		cfg.Clock, cfg.Channels = g.Index, lo.Uniq(g.Keys)
-		err := db.checkStart(cfg)
-		if err != nil {
-			return nil, err
+		var err error
+		// The writer of a group with no index writes the stamps of the clock it picks.
+		if g.Index != 0 {
+			if err = db.checkStart(cfg); err != nil {
+				return nil, err
+			}
 		}
 		if g.TimeOf != 0 {
 			if cfg.Clock, err = db.timeOfClock(g.TimeOf, start, i); err != nil {
@@ -382,7 +386,7 @@ func (db *DB) readLogChannels(
 				"index channel must be of type timestamp",
 			))
 		}
-		data, err := db.engine.timedByOther(cfg.Clock)
+		data, err := db.engine.partFault(db.engine.timedByOther(cfg.Clock))
 		if err != nil {
 			return state.WriterConfig{}, err
 		}
@@ -396,10 +400,12 @@ func (db *DB) readLogChannels(
 	keys := make([]state.WriterKey, 0, len(cfg.Channels))
 	for _, key := range cfg.Channels {
 		ch := Channel{Key: key, DataType: cfg.Types[key], Index: cfg.Clock}
-		if key == cfg.Clock {
+		// The clock of a group with a source is that of the source, which the group
+		// does not write.
+		if key == cfg.Clock && !timed {
 			ch.IsIndex = true
 		} else {
-			own, err := db.engine.storesOwnStamps(key)
+			own, err := db.engine.partFault(db.engine.storesOwnStamps(key))
 			// An index channel with no segment yet is a clock only by the set that
 			// SetRecordedClocks gave.
 			own = own || db.anyRecorded(key)
@@ -427,11 +433,11 @@ func (db *DB) readLogChannels(
 			code:   telem.CodeOf(ch.DataType),
 			newDir: !db.engine.known(key),
 		}
-		same, err := db.engine.sameType(key, lk.code)
+		differs, err := db.engine.partFault(db.engine.otherType(key, lk.code))
 		if err != nil {
 			return state.WriterConfig{}, err
 		}
-		if !same {
+		if differs {
 			return state.WriterConfig{}, channel.Wrap(key, errors.Wrapf(
 				validate.ErrValidation,
 				"the channel stores samples of another data type than %s",
@@ -533,34 +539,45 @@ func (e *engine) timedByOther(key ChannelKey) (bool, error) {
 	return !own, err
 }
 
-// sameType reports whether each segment of key in the state holds samples of code,
-// where int64 and timestamp count as one type. When parts hold every record of key, it
-// compares the newest record.
-func (e *engine) sameType(key ChannelKey, code telem.DataTypeCode) (bool, error) {
+// partFault returns found, or false with the error handler given err when err is the
+// error of a part that the check of an open could not read, since a storage fault does
+// not stop writes.
+func (e *engine) partFault(found bool, err error) (bool, error) {
+	if _, ok := errors.AsType[checkpoint.PartError](err); ok {
+		e.errorHandler(err)
+		return false, nil
+	}
+	return found, err
+}
+
+// otherType reports whether a segment of key in the state holds samples of a type other
+// than code, where int64 and timestamp count as one type. When parts hold every record
+// of key, it compares the newest record.
+func (e *engine) otherType(key ChannelKey, code telem.DataTypeCode) (bool, error) {
 	ch := e.state.Channel(key)
 	if ch == nil {
-		return true, nil
+		return false, nil
 	}
 	found := false
 	for seg := range ch.All() {
 		if !sameCode(telem.DataTypeCode(seg.DataType), code) {
-			return false, nil
+			return true, nil
 		}
 		found = true
 	}
 	if found || ch.Oldest == 0 {
-		return true, nil
+		return false, nil
 	}
 	count := e.register()
 	defer e.unregister(count)
 	if ch = e.loadChannel(key); ch == nil || ch.Oldest == 0 {
-		return true, nil
+		return false, nil
 	}
 	r, ok, err := e.ckpt.Cache().Newest(ch)
 	if err != nil || !ok {
-		return true, err
+		return false, err
 	}
-	return sameCode(telem.DataTypeCode(r.Segment.DataType), code), nil
+	return !sameCode(telem.DataTypeCode(r.Segment.DataType), code), nil
 }
 
 // sameCode reports whether a and b are one type, where int64 and timestamp count as

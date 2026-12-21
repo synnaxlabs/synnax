@@ -74,8 +74,9 @@ func (db *DB) splitDelete(asked []ChannelKey) (keys, clocks []ChannelKey) {
 		case db.mu.deleting.Contains(key):
 		case db.hiddenClock(key):
 			clocks = append(clocks, key)
-		case db.mu.skippedDirs.Contains(key) || db.mu.torn.Contains(key) ||
-			db.engine.known(key):
+		// A key with no data takes an intent too, as a writer that opened on it can
+		// still commit, and the removal then takes those commits.
+		default:
 			keys = append(keys, key)
 		}
 	}
@@ -174,12 +175,14 @@ func (e *engine) logIntents(d *state.Delete) ([]ChannelKey, error) {
 // removeDeleted removes the files of each key with a live delete intent that no open
 // writer claims. The close of a writer asks for it again. A clock goes only once no
 // other key stores a segment on it and no channel names it as its index, so it keeps
-// its intent until then. It first marks torn each key whose directory a removal on the
-// executor left. removeDeleted returns when ctx ends.
+// its intent until then. A key whose removal failed waits for its next delete or the
+// next Open. It first marks torn each key whose directory a removal on the executor
+// left. removeDeleted returns when ctx ends.
 func (db *DB) removeDeleted(ctx context.Context) {
 	db.mu.Lock()
 	db.mu.torn.Add(db.engine.takeFailed()...)
 	idle := len(db.mu.deleting) == 0
+	failed := set.New(slices.Collect(maps.Keys(db.mu.removeFailed))...)
 	db.mu.Unlock()
 	if idle {
 		return
@@ -195,6 +198,9 @@ func (db *DB) removeDeleted(ctx context.Context) {
 		return
 	}
 	pending := set.New(snapshot.Intents...)
+	for key := range failed {
+		pending.Remove(key)
+	}
 	users := clockUsers(snapshot)
 	kills := lo.GroupBy(
 		snapshot.Kills,
@@ -554,6 +560,12 @@ func (db *DB) deleteTimeRangeLog(
 		return nil, err
 	}
 	if tr.Start == tr.End || len(keys)+len(clocks) == 0 {
+		// A delete that changes nothing still fails once the stop of Run closed the
+		// log.
+		if !db.engine.appends.enter() {
+			return nil, ErrDBClosed
+		}
+		db.engine.appends.exit()
 		return nil, nil
 	}
 	deleted, ended, err := db.engine.deleteRange(keys, clocks, drops, tr)
@@ -749,9 +761,9 @@ func reaches(ptrs state.Pointers, tr telem.TimeRange) bool {
 
 // readRangeDelete returns the keys of keys that hold segments or part records, the
 // data keys first and the clocks last, the hidden clocks among clocks, and the count of
-// Drops that the state applied, all under db.mu. It returns the error of a key whose
-// delete has not finished or whose directory Open skipped, the error of a part that it
-// cannot read, and ErrDBClosed after Close.
+// Drops that the state applied, all under db.mu. A key with a part that it cannot read
+// counts as a clock (see isClock). It returns the error of a key whose delete has not
+// finished or whose directory Open skipped, and ErrDBClosed after Close.
 func (db *DB) readRangeDelete(
 	keys, clocks []ChannelKey,
 ) (stored, hidden []ChannelKey, drops uint64, err error) {
@@ -768,11 +780,7 @@ func (db *DB) readRangeDelete(
 		if !db.engine.known(k) {
 			continue
 		}
-		own, err := db.engine.storesOwnStamps(k)
-		if err != nil {
-			return nil, nil, 0, err
-		}
-		if own {
+		if db.engine.isClock(k) {
 			indexes = append(indexes, k)
 		} else {
 			stored = append(stored, k)

@@ -270,7 +270,9 @@ var _ = Describe("Writer with no start on the pointer log", func() {
 	It("Should refuse a second live writer of its channels", func(ctx SpecContext) {
 		live := f.open(ctx, cesium.WriterConfig{})
 		Expect(f.db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: f.keys(), Clock: f.idx,
+			Channels: f.keys(),
+			Clock:    f.idx,
+			Types:    testutil.Types(withIndex(f.idx, f.data, telem.Int64T)...),
 		})).Error().To(MatchError(ContainSubstring("held by another writer")))
 		Expect(live.Close(ctx)).To(Succeed())
 	})
