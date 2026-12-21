@@ -229,7 +229,7 @@ var _ = Describe("Check: a record whose frame fault 5d cuts before the log cover
 						},
 					),
 				})
-				g.Expect(err).To(Succeed())
+				g.Expect(err).ToNot(HaveOccurred())
 				if err == nil {
 					g.Expect(w.Close(ctx)).To(Succeed())
 				}
