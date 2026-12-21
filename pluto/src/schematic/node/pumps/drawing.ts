@@ -803,11 +803,7 @@ const cycle = ({ attribute, value }: Pump["motion"]): Custom.Cycle => ({
   },
 });
 
-const RUNNING: schematic.symbol.Condition = {
-  type: "equals",
-  state: ACTIVE,
-  values: [1],
-};
+const RUNNING = Custom.whenActive(1);
 
 const CASING_PART: schematic.symbol.Part = {
   key: "casing",

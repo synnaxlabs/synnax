@@ -4023,6 +4023,63 @@ Node union on variant {
 	})
 
 	Describe("Error Handling", func() {
+		DescribeTable("Should reject a name that a declaration body repeats",
+			func(source, msg string) {
+				table, diag := Analyze(source, "test", loader)
+				Expect(diag).To(MatchError(ContainSubstring(msg)))
+				Expect(table).To(BeNil())
+			},
+			Entry("a struct field", `
+				Entry struct {
+					value int32
+					value string
+				}
+			`, `struct Entry declares field "value" twice`),
+			Entry("a struct action", `
+				Entry struct {
+					value int32
+					action Set { value int32 }
+					action Set { other int32 }
+				}
+			`, `struct Entry declares action "Set" twice`),
+			Entry("an action field", `
+				Entry struct {
+					value int32
+					action Set {
+						value int32
+						value string
+					}
+				}
+			`, `struct Entry action Set declares field "value" twice`),
+			Entry("a union action", `
+				Shape union on type {
+					circle { radius float64 }
+					action Grow { by float64 }
+					action Grow { to float64 }
+				}
+			`, `union Shape declares action "Grow" twice`),
+			Entry("an inline variant field", `
+				Shape union on type {
+					circle {
+						radius float64
+						radius int32
+					}
+				}
+			`, `union Shape variant "circle" declares field "radius" twice`),
+			Entry("an integer enum member", `
+				State enum {
+					a = 0
+					a = 1
+				}
+			`, `enum State declares member "a" twice`),
+			Entry("a string enum member", `
+				State enum {
+					a = "x"
+					a = "y"
+				}
+			`, `enum State declares member "a" twice`),
+		)
+
 		It("Should report duplicate struct definitions", func() {
 			source := `
 				Range struct {}
@@ -8099,7 +8156,7 @@ var _ = Describe("Analyze", func() {
 	})
 })
 
-var _ = Describe("Integer enum values", func() {
+var _ = Describe("Enum values", func() {
 	var loader *MockFileLoader
 	BeforeEach(func() { loader = NewMockFileLoader() })
 	It("Should refuse two members with one value", func() {
@@ -8108,6 +8165,25 @@ var _ = Describe("Integer enum values", func() {
 			"enum Size members one and uno have the same value 1",
 		))
 	})
+
+	DescribeTable("Should refuse two string members with one value",
+		func(source, message string) {
+			table, diag := Analyze(source, "test", loader)
+			Expect(diag).To(MatchError(ContainSubstring(message)))
+			Expect(table).To(BeNil())
+		},
+		Entry("in one enum", `
+			Mode enum {
+				read = "r"
+				view = "r"
+			}
+		`, `enum Mode members read and view have the same value "r"`),
+		Entry("from two extended enums", `
+			Read enum { read = "r" }
+			View enum { view = "r" }
+			Mode enum extends Read, View {}
+		`, `enum Mode members read and view have the same value "r"`),
+	)
 
 	DescribeTable("Should accept values of any width and sign",
 		func(members string) {

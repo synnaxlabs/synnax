@@ -53,6 +53,7 @@ import { diagram } from "@/vis/diagram/aether";
 import { BINDINGS } from "@/vis/diagram/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
+import { stateIndicator } from "@/vis/stateIndicator/aether";
 import { stringValue } from "@/vis/stringValue/aether";
 import { symbolNode } from "@/vis/symbolNode/aether";
 import { value } from "@/vis/value/aether";
@@ -526,6 +527,7 @@ const renderSchematic = async (
       ...backdrop.REGISTRY,
       ...symbolNode.REGISTRY,
       ...value.REGISTRY,
+      ...stateIndicator.REGISTRY,
       ...stringValue.REGISTRY,
       ...setpoint.REGISTRY,
       ...controlTest.createRegistry(),
@@ -4023,6 +4025,33 @@ describe("Schematic editing", () => {
       );
     });
 
+    it("resizes a readout from the width that its longest name draws", async () => {
+      const { key: enumeration } = await client.enumerations.create({
+        name: `names_${uuid.create()}`,
+        entries: [
+          { key: uuid.create(), name: "Open by hand at the local panel", value: 1 },
+        ],
+      });
+      const node: NewNode = {
+        key: "r",
+        position: { x: 200, y: 200 },
+        config: { variant: "readout", enumeration, inlineSize: 60, level: "h2" },
+      };
+      const s = await renderSchematic([node], [], ["r"]);
+      const content = query(".pluto-readout__content") as HTMLElement;
+      await waitFor(() => expect(content.offsetWidth).toBeGreaterThan(60));
+      const width = content.offsetWidth;
+      const from = grab("r", "right");
+      const to = xy.translateX(from, 25);
+      await drag(from, to);
+      const moved = toFlow(to).x - toFlow(from).x;
+      await waitFor(async () =>
+        expect((await s.stored()).nodes[0].config).toMatchObject({
+          inlineSize: Math.round(width + moved),
+        }),
+      );
+    });
+
     it("keeps room for a full turn when shrinking a coil from its corner", async () => {
       const s = await renderSchematic(
         [
@@ -4379,7 +4408,7 @@ describe("Schematic editing", () => {
 
     const pane = (): xy.XY => center(query(".react-flow"));
 
-    it("should make a value at the pointer for a numeric channel, and select it", async () => {
+    it("should make a readout at the pointer for a numeric channel, and select it", async () => {
       const [ch] = await createChannels(["", DataType.FLOAT32]);
       const s = await renderSchematic(FAR);
       const at = toFlow(pane());
@@ -4388,7 +4417,7 @@ describe("Schematic editing", () => {
       expect(xy.distance(node.position, at)).toBeLessThan(1);
       expect(node).toMatchObject({
         name: ch.name,
-        config: { variant: "value", channel: ch.key },
+        config: { variant: "readout", channel: ch.key },
       });
       await waitFor(() =>
         expect(s.onSelectionChange.mock.lastCall?.[0]).toEqual([node.key]),
@@ -4428,11 +4457,9 @@ describe("Schematic editing", () => {
         pane(),
       );
       const nodes = await made(s, 3);
-      expect(nodes.map((n) => n.config.variant)).toEqual([
-        "value",
-        "string_display",
-        "value",
-      ]);
+      expect(nodes.map((n) => n.config)).toMatchObject(
+        channels.map((c) => ({ variant: "readout", channel: c.key })),
+      );
       expect(new Set(nodes.map((n) => n.position.x)).size).toBe(1);
       await waitFor(() => {
         const boxes = nodes.map((n) => boxOf(n.key));
@@ -4539,10 +4566,36 @@ describe("Schematic editing", () => {
       const s = await renderSchematic(FAR);
       await s.drop([ch.key], body("y"));
       const [node] = await made(s, 1);
-      expect(node.config).toMatchObject({ variant: "string_display", channel: ch.key });
+      expect(node.config).toMatchObject({ variant: "readout", channel: ch.key });
       const y = (await s.stored()).nodes.find((n) => n.key === "y");
       expect(y?.config).toMatchObject({ states: [] });
     });
+
+    it.each([DataType.FLOAT32, DataType.STRING])(
+      "should give a readout a %s channel that drops on it, and keep the rest",
+      async (dataType) => {
+        const [first, next] = await createChannels(
+          ["_a", DataType.UINT8],
+          ["_b", dataType],
+        );
+        const s = await renderSchematic([
+          {
+            key: "r",
+            position: { x: 200, y: 200 },
+            config: { variant: "readout", channel: first.key, units: "psi" },
+          },
+        ]);
+        await s.drop([next.key], body("r"));
+        await waitFor(async () =>
+          expect((await s.stored()).nodes[0].config).toMatchObject({
+            variant: "readout",
+            channel: next.key,
+            units: "psi",
+          }),
+        );
+        expect((await s.stored()).nodes).toHaveLength(1);
+      },
+    );
 
     it("should put a symbol that channels make inside a container in it", async () => {
       const [ch] = await createChannels(["", DataType.FLOAT32]);
@@ -4566,7 +4619,7 @@ describe("Schematic editing", () => {
           (n) => !KEYS.has(n.key) && n.key !== "c",
         );
         expect(nodes).toHaveLength(1);
-        expect(nodes[0]).toMatchObject({ config: { variant: "value" }, parent: "c" });
+        expect(nodes[0]).toMatchObject({ config: { variant: "readout" }, parent: "c" });
       });
     });
 

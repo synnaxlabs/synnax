@@ -11,13 +11,13 @@ import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import (
     Light,
+    Readout,
     Schematic,
     Select,
     Setpoint,
-    StateIndicator,
     Symbol,
-    Value,
 )
+from framework.utils import create_time_index
 from synnax import enumeration
 from x import random_name
 
@@ -44,9 +44,7 @@ class StaleIndicator(ConsoleCase):
     def run(self) -> None:
         client = self.client
         suffix = random_name()
-        index = client.channels.create(
-            name=f"stale_idx_{suffix}", is_index=True, data_type=sy.DataType.TIMESTAMP
-        )
+        index = create_time_index(client, f"stale_idx_{suffix}")
         light_ch = client.channels.create(
             name=f"stale_light_{suffix}", data_type=sy.DataType.UINT8, index=index.key
         )
@@ -83,7 +81,7 @@ class StaleIndicator(ConsoleCase):
         )
         light.move(delta_x=-250, delta_y=0)
         indicator = schematic.create_symbol(
-            StateIndicator(
+            Readout(
                 label="Stale State",
                 channel_name=state_ch.name,
                 enumeration=self.states.name,
@@ -99,7 +97,7 @@ class StaleIndicator(ConsoleCase):
         )
         select.move(delta_x=250, delta_y=0)
         value = schematic.create_symbol(
-            Value(label="Stale Value", channel_name=value_ch.name)
+            Readout(label="Stale Value", channel_name=value_ch.name)
         )
         value.move(delta_x=0, delta_y=200)
         setpoint = schematic.create_symbol(

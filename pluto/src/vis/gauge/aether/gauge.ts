@@ -182,7 +182,7 @@ export class Gauge
     const { lower, upper } = this.state.bounds;
     const clampedValue = bounds.clamp(
       bounds.construct(this.state.bounds),
-      Number(value),
+      notation.parseNumber(value),
     );
     const range = upper - lower;
     const valueRatio = range === 0 ? 0 : (clampedValue - lower) / range;

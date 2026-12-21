@@ -66,11 +66,15 @@ class Harness:
     def comments(self, *comments: dict[str, Any]) -> None:
         self.gh.serve("api */comments*", list(comments))
 
-    def run(self) -> list[int]:
+    def records(self) -> list[dict[str, Any]]:
+        """Runs the script and returns the reviews it prints."""
         result = subprocess.run(
             [str(SCRIPT), "7"], env=self.env, capture_output=True, text=True, check=True
         )
-        return [json.loads(line)["id"] for line in result.stdout.splitlines()]
+        return [json.loads(line) for line in result.stdout.splitlines()]
+
+    def run(self) -> list[int]:
+        return [r["id"] for r in self.records()]
 
 
 @pytest.fixture
@@ -94,17 +98,16 @@ class TestReviewBodies:
 
     def test_should_print_the_fields_of_the_review(self, gh: Harness) -> None:
         gh.reviews(review(1))
-        result = subprocess.run(
-            [str(SCRIPT), "7"], env=gh.env, capture_output=True, text=True, check=True
-        )
-        assert json.loads(result.stdout) == {
-            "id": 1,
-            "author": "someone",
-            "state": "COMMENTED",
-            "changed": SUBMITTED,
-            "url": "https://github.com/synnaxlabs/synnax/pull/7#review-1",
-            "body": "1. A bug.",
-        }
+        assert gh.records() == [
+            {
+                "id": 1,
+                "author": "someone",
+                "state": "COMMENTED",
+                "changed": SUBMITTED,
+                "url": "https://github.com/synnaxlabs/synnax/pull/7#review-1",
+                "body": "1. A bug.",
+            }
+        ]
 
     @pytest.mark.parametrize(
         "skipped",

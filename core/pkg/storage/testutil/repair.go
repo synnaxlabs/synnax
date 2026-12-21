@@ -98,6 +98,7 @@ func BreakCommit(dir string, first telem.TimeStamp) {
 		filepath.Join(dir, "cesium", "0000000000000001.log"),
 		os.O_RDWR,
 	))
+	defer func() { Expect(f.Close()).To(Succeed()) }()
 	b := make([]byte, MustSucceed(f.Stat()).Size())
 	MustSucceed(f.ReadAt(b, 0))
 	at := bytes.Index(b, binary.LittleEndian.AppendUint64(nil, uint64(first)))
@@ -106,7 +107,6 @@ func BreakCommit(dir string, first telem.TimeStamp) {
 	Expect(frame).ToNot(Equal(-1))
 	MustSucceed(f.WriteAt([]byte{b[frame+8] ^ 0xFF}, int64(frame+8)))
 	Expect(f.Sync()).To(Succeed())
-	Expect(f.Close()).To(Succeed())
 }
 
 // Stamps opens the data directory dir on the pointer log layout and returns the stamps

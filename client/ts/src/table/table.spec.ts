@@ -186,7 +186,7 @@ describe("Table", () => {
             },
           ],
         }),
-      ).rejects.toThrow();
+      ).rejects.toThrow("at rows[0].cells[0].config");
     });
   });
 

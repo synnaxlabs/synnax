@@ -105,8 +105,7 @@ moves a copy by the same amount as the drag.
 Turn on editing, then drag channels from the <Icon.Channel /> channels toolbar onto the
 schematic. Each channel adds a symbol that shows it:
 
-- A numeric channel -> a **Value**.
-- A `string`, `json`, or `bytes` channel -> a **Text display**.
+- A numeric, `string`, `json`, or `bytes` channel -> a **Readout**.
 - A `<name>_cmd` and a `<name>_state` channel of the same data type, dragged together ->
   one **Valve** for `uint8`, or one **Setpoint** for another numeric type. The symbol
   writes to the `_cmd` channel and shows the `_state` channel.
@@ -159,13 +158,15 @@ never moves the other lines.
 
 ## Show a live value
 
-1. Add a **Value** symbol from the **General** group.
+1. Add a **Readout** symbol from the **General** group.
 2. Select it, then open the **Properties** tab of the component toolbar.
 3. On the **Telemetry** tab, select the **Channel**.
 
 You can also [drop the channel](#drop-channels-on-a-schematic) on the schematic. The
-symbol shows the latest value of the channel. To set the number format and when the
-value shows as stale, see the [Telemetry tab](#telemetry-tab).
+readout shows the latest value of the channel: a number, or text for a `string`, `json`,
+or `bytes` channel. To show a name for each number, such as Open for 1, pick an
+[enumeration](#enumerations). To set the number format and when the value shows as
+stale, see the [Telemetry tab](#telemetry-tab).
 
 <Video
   id="console/schematics/value"
@@ -442,8 +443,8 @@ The **Properties** tab shows different tabs for each kind of symbol.
 | Tabs                             | Symbols                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Telemetry, Control, Style, Label | Valves other than check valves, regulators, and the mass flow controller, pumps, compressors, agitators, rotary mixers, switches, the thruster, igniters, gas generators, solid and hybrid motors, turbopumps, axial fans, environmental chambers, temperature baths, chillers, electric machines, dynamometers, cryopumps, ion pumps, residual gas analyzers, leak detectors, bake-out heaters, cold heads, temperature stages, heat switches, dilution units, air coolers, and custom symbols with a state and a click or a command |
-| Telemetry, Style, Label, Redline | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Telemetry, Style, Label          | Gauge, state indicator, text display, scale, lights, flowmeters, transmitters, instrument bubbles, gas analyzers, gas and flame detectors, load cells, strain gauges, accelerometers, displacement, speed, torque, current, and voltage sensors, vacuum gauges, process and position switches, quick disconnects, flare stacks, superconducting magnets, linear actuators, and custom symbols with a state and no click or command                                                                                                    |
+| Telemetry, Style, Label, Redline | Readout                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Telemetry, Style, Label          | Gauge, scale, lights, flowmeters, transmitters, instrument bubbles, gas analyzers, gas and flame detectors, load cells, strain gauges, accelerometers, displacement, speed, torque, current, and voltage sensors, vacuum gauges, process and position switches, quick disconnects, flare stacks, superconducting magnets, linear actuators, and custom symbols with a state and no click or command                                                                                                                                   |
 | Control, Style, Label            | Buttons, setpoints, text inputs, selects, and custom symbols with a click or a command and no state                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Style, Label, Fill               | Tanks                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Style, Label                     | Check valves, regulators, the mass flow controller, static mixers, junctions, safety symbols, other fittings, injectors, bottles, vent stacks, vacuum chambers, cold traps, radiation shields, dewars, phase separators, heat exchangers other than air coolers, and custom symbols with no state, click, or command                                                                                                                                                                                                                  |
@@ -451,9 +452,9 @@ The **Properties** tab shows different tabs for each kind of symbol.
 
 ### Style tab
 
-| Group      | Fields                                                                                         |
-| ---------- | ---------------------------------------------------------------------------------------------- |
-| Appearance | **Stroke** and **Scale**. A value symbol also has **Fill**, **Text**, **Size**, and **Width**. |
+| Group      | Fields                                                                                    |
+| ---------- | ----------------------------------------------------------------------------------------- |
+| Appearance | **Stroke** and **Scale**. A readout also has **Fill**, **Text**, **Size**, and **Width**. |
 
 A valve, pump, switch, light, or custom symbol has **Color**, **Scale**, **Motion**, and
 **Orientation** under **Appearance**. **Motion** turns the motion of the symbol on or
@@ -494,6 +495,10 @@ box, and a group have **Name** beside their other fields.
 
 **Timeout** is 5 seconds by default, and 1 second at least. A number with no unit is in
 seconds. A value under 1 second shows a message and does not save.
+
+A readout of a numeric channel also has an **Enumeration** under **Source**. See
+[enumerations](#enumerations). A readout that shows text or names has no **Averaging
+window** and no **Format** fields.
 
 A valve, pump, switch, light, or custom symbol reads each of its states from a
 **Source**: a **Channel**, or a **Local** value that the schematic holds. A state also
@@ -566,25 +571,26 @@ at first. For what each mode writes, see [manual control](/reference/control/man
 
 ### Enumerations
 
-A select and a state indicator draw the entries of an enumeration: a set of states, each
-with a name, a value, and a color. Many symbols can use one enumeration, and a change to
-it shows on each of them.
+A select and a readout draw the entries of an enumeration: a set of states, each with a
+name, a value, and a color. Many symbols can use one enumeration, and a change to it
+shows on each of them.
 
-Pick the enumeration under **Enumeration**: on the **Telemetry** tab of a state
-indicator, or on the **Control** tab of a select. To make one, click **New
-enumeration**, or type a name in the search, such as Fan, and click **Create enumeration
-"Fan"**. Give it its entries, each with a name, a value, and a color, then click
-**Create**. Two entries cannot have the same value. To change an enumeration,
-right-click it in the list and click **Edit**. The editor tells how many schematics the
-change affects.
+Pick the enumeration under **Enumeration**: on the **Telemetry** tab of a readout, or on
+the **Control** tab of a select. To make one, click **New enumeration**, or type a name
+in the search, such as Fan, and click **Create enumeration "Fan"**. Give it its entries,
+each with a name, a value, and a color, then click **Create**. Two entries cannot have
+the same value. To change an enumeration, right-click it in the list and click **Edit**.
+The editor tells how many schematics the change affects.
 
-A state indicator shows the entry that matches the value of its channel. The value must
-match exactly. When no entry matches, or the symbol has no enumeration, it shows
-**Unknown**. A select with no enumeration lists no options.
+A readout shows the name and the color of the entry that matches the value of its
+channel. The value must match exactly. When no entry matches, it shows the number and an
+unknown indicator. Its box is as wide as the longest name, so it keeps its size when the
+value changes. A select with no enumeration lists no options.
 
 ### Redline tab
 
-A value symbol can change its background color when the value passes a threshold. See
+A readout of a number can change its background color when the value passes a threshold.
+A readout that shows text or names has no redline. See
 [redlines](/reference/alarms/redlines).
 
 ### Schematic control settings

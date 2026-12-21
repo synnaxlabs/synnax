@@ -15,6 +15,7 @@ each value under `gorp.Schematic` and `gorp.Symbol`.
 | `symbol_tank.hex`                           | The static symbol that the `custom_static` nodes draw     |
 | `valve_panel_a.hex`, `valve_panel_a.json`   | Selects and state indicators with inline options          |
 | `valve_panel_b.hex`, `valve_panel_b.json`   | The same options in a second schematic                    |
+| `readouts.hex`, `readouts.json`             | Values, text displays, and state indicators of every size |
 | `select_empty_option_key.hex`               | A select option with an empty key                         |
 | `select_duplicate_option_key.hex`           | Two select options with the same key                      |
 | `locked_groups.hex`, `locked_groups.json`   | A locked and an unlocked group box, each with members     |

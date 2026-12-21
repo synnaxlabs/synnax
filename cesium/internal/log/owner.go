@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -258,9 +259,10 @@ type Log struct {
 	prevEnd int64
 	lastEnd int64
 	markDue bool
-	// idleAtAck is true when no entry was queued as write acked its last frame. An
-	// appender that appends again on its ack then still gets the idle mark, so the
-	// layout of the log does not depend on which goroutine runs first.
+	// idleAtAck is true when no entry was queued as write acked its last frame or
+	// refused its last entry. An appender that appends again on its answer then still
+	// gets the idle mark, so the layout of the log does not depend on which goroutine
+	// runs first.
 	idleAtAck bool
 	// written is true once a frame with entries went to the live log.
 	written bool
@@ -431,13 +433,13 @@ func (l *Log) refuse(p pending, err error) {
 // refused reports records, which the log refuses with err, to OnRefused, and notes a
 // refused Seal for the last mark.
 func (l *Log) refused(records []Record, err error) {
-	for _, r := range records {
-		if _, ok := r.(*Seal); ok {
-			l.mu.Lock()
-			l.mu.sealRefused = true
-			l.mu.Unlock()
-			break
-		}
+	if slices.ContainsFunc(records, func(r Record) bool {
+		_, ok := r.(*Seal)
+		return ok
+	}) {
+		l.mu.Lock()
+		l.mu.sealRefused = true
+		l.mu.Unlock()
 	}
 	l.cfg.OnRefused(records, err)
 }
@@ -550,7 +552,8 @@ func (l *Log) idle() bool {
 }
 
 // markable reports whether the step may write the idle mark: the log was idle as it
-// acked its last frame, holds no entry for the next log, and is not closing.
+// acked its last frame or refused its last entry, holds no entry for the next log, and
+// is not closing.
 func (l *Log) markable() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -641,6 +644,9 @@ func (l *Log) write(queue []pending) {
 					return
 				}
 			}
+			// A full log writes no frame after the refusal, so only the idle mark
+			// covers the frames before it.
+			l.idleAtAck = l.idle()
 			l.refuseFit(p, err, failed)
 			continue
 		}
@@ -748,14 +754,6 @@ func (l *Log) failure() error {
 // fail fails the log and every queued entry with err, a fault of its storage. The first
 // failure of the log goes to OnFailed.
 func (l *Log) fail(err error) {
-	if l.stop(err) && l.cfg.OnFailed != nil {
-		l.cfg.OnFailed(l.failure())
-	}
-}
-
-// stop fails the log and every queued entry with err, and reports whether err is the
-// first failure of the log.
-func (l *Log) stop(err error) bool {
 	l.mu.Lock()
 	first := l.mu.err == nil
 	if first {
@@ -771,5 +769,7 @@ func (l *Log) stop(err error) bool {
 	for _, p := range queue {
 		l.refuse(p, failed)
 	}
-	return first
+	if first && l.cfg.OnFailed != nil {
+		l.cfg.OnFailed(failed)
+	}
 }

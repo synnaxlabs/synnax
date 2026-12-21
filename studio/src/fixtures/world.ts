@@ -305,7 +305,6 @@ const DAQ_DEVICE = "01f3a8c2-6363-4c1a-9a2e-5b0f2d7e9e21";
 const hardware = async (
   client: Synnax,
   proj: project.Key,
-  daq: channel.Key,
   key: (name: string) => channel.Key,
 ): Promise<{ rack: rack.Rack; task: task.Task }> => {
   const rack = await client.racks.create({
@@ -320,7 +319,6 @@ const hardware = async (
     model: "PXIe-6363",
     identifier: "daq",
     analogInput: {
-      index: daq,
       channels: Object.fromEntries(SENSORS.map((s, port) => [port, key(s)])),
     },
   });
@@ -496,7 +494,7 @@ export const testStand = async ({
   );
   const bundle = new Uint8Array(await new Response(zip.create(files)).arrayBuffer());
   const imported = await client.projects.import(bundle, { filename: "TPC.zip" });
-  const daqHardware = await hardware(client, imported.key, daq, key);
+  const daqHardware = await hardware(client, imported.key, key);
 
   const task = await startArc(
     client,
