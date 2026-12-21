@@ -334,10 +334,10 @@ real adapter (§6.16).
 11. **The Driver asks the Core for ICDs**: It fetches them by key when it configures a
     task, as it does channels (2026-11-18). A copy of each ICD in the task config would
     store the data twice, and the Core would rewrite every task on each ICD edit.
-12. **The task holds all timing**: A send cycle changes no bytes, so it is not encoding
-    under §2.2. The ICD keeps the protocol's `cycle_time` as a fact and a default, like
-    a field's `min` and `max`, and an ICD edit never changes a task's `period`
-    (2026-11-18).
+12. **The task holds the timing the rig chooses**: A send cycle changes no bytes, so it
+    is not encoding under §2.2. The ICD keeps the protocol's `cycle_time` as a fact and
+    a default, like a field's `min` and `max`, and an ICD edit never changes a task's
+    `period` (2026-11-18).
 13. **Scale and offset are protocol encoding**: They change how the bytes are read, so
     they stay on the ICD field, and DBC import fills them from each signal's factor and
     offset. A calibration is the rig's and is not part of the binding (2026-11-18).
