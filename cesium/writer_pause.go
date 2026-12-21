@@ -39,12 +39,12 @@ type adaptive struct {
 	holder any
 	// pauses holds the pause count of each key of the group.
 	pauses map[ChannelKey]*pauses
-	// skip is the predicate of the current call. While memo is true, asked keeps its
-	// answers, which a declared group shares with the groups that moves made from it,
-	// so that a Write asks skip once for each key.
-	skip  func(ChannelKey) bool
-	memo  bool
-	asked *answers
+	// skip is the predicate of the current call. While memo is true, call keeps the
+	// answers of skip in answers, which a declared group shares with the groups that
+	// moves made from it, so that a Write asks skip once for each key.
+	skip    func(ChannelKey) bool
+	memo    bool
+	answers *answers
 	// ask is call, bound at open so that a call allocates nothing for it.
 	ask func(ChannelKey) bool
 }
@@ -77,7 +77,7 @@ func newAdaptive(
 	clock, declared ChannelKey,
 	moves bool,
 	holder any,
-	asked *answers,
+	answers *answers,
 ) *adaptive {
 	a := &adaptive{
 		clock:    clock,
@@ -85,7 +85,7 @@ func newAdaptive(
 		moves:    moves,
 		holder:   holder,
 		pauses:   make(map[ChannelKey]*pauses),
-		asked:    asked,
+		answers:  answers,
 	}
 	a.ask = a.call
 	return a
@@ -100,14 +100,14 @@ func (a *adaptive) call(k ChannelKey) bool {
 	if !a.memo {
 		return a.skip(k)
 	}
-	if a.asked.asked.Contains(k) {
-		return a.asked.skipped.Contains(k)
+	if a.answers.asked.Contains(k) {
+		return a.answers.skipped.Contains(k)
 	}
-	a.asked.asked.Add(k)
+	a.answers.asked.Add(k)
 	if !a.skip(k) {
 		return false
 	}
-	a.asked.skipped.Add(k)
+	a.answers.skipped.Add(k)
 	return true
 }
 
@@ -212,8 +212,8 @@ func (w *Writer) adaptFrame(fr Frame, skip func(ChannelKey) bool) (Frame, bool) 
 	for _, g := range w.groups {
 		if g.adapt != nil && !g.moved() {
 			adapts = true
-			clear(g.adapt.asked.asked)
-			clear(g.adapt.asked.skipped)
+			clear(g.adapt.answers.asked)
+			clear(g.adapt.answers.skipped)
 		}
 	}
 	if !adapts {
@@ -525,7 +525,13 @@ func (w *Writer) openPause(
 			return err
 		}
 	}
-	p.adapt = newAdaptive(p.clock, src.named(), true, src.adapt.holder, src.adapt.asked)
+	p.adapt = newAdaptive(
+		p.clock,
+		src.named(),
+		true,
+		src.adapt.holder,
+		src.adapt.answers,
+	)
 	if g.cfg.Continuing {
 		return nil
 	}
