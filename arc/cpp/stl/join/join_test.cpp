@@ -107,9 +107,7 @@ live(Clock &clock, const size_t n, const std::vector<bool> &arrival = {}) {
             .data_type = x::telem::FLOAT64_T,
             .arrival_timed = i < arrival.size() && arrival[i],
         });
-    auto [j, err] = Join::create(cfg);
-    EXPECT_NIL(err);
-    return std::move(j);
+    return ASSERT_NIL_P(Join::create(cfg));
 }
 
 std::vector<double> doubles(const nlohmann::json &j) {
@@ -564,8 +562,7 @@ TEST(Join, JoinsAVariableDensityInput) {
         .primary = 0,
         .now = clock.func(),
     };
-    auto [j, err] = Join::create(cfg);
-    ASSERT_NIL(err);
+    const auto j = ASSERT_NIL_P(Join::create(cfg));
     ASSERT_NIL(j->push(
         1,
         x::telem::Series(std::vector<std::string>{"a", "bb", "ccc"}),
