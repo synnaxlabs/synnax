@@ -1942,6 +1942,7 @@ var _ = Describe("Compiler", func() {
 				f := mod.ExportedFunction("f")
 				// The bits above an i32 result are undefined.
 				call := func(x float64) uint32 {
+					GinkgoHelper()
 					return uint32(MustSucceed(f.Call(ctx, encode[typ](x)))[0])
 				}
 				Expect(call(0)).To(Equal(uint32(0)))
@@ -3217,6 +3218,7 @@ var _ = Describe("Compiler", func() {
 		)
 
 		castLiteralFirst := func(ctx SpecContext, operand, target string) {
+			GinkgoHelper()
 			output := MustSucceed(compileWithHostImports(ctx, fmt.Sprintf(`
 			func test() %s {
 				n %s := 7

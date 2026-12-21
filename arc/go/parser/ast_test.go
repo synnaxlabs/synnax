@@ -21,6 +21,7 @@ import (
 
 var _ = Describe("AST Utilities", func() {
 	parseExpr := func(code string) parser.IExpressionContext {
+		GinkgoHelper()
 		return MustSucceed(parser.ParseExpression(code))
 	}
 
@@ -442,6 +443,7 @@ var _ = Describe("AST Utilities", func() {
 
 	Describe("QualifiedNameParts", func() {
 		qualified := func(code string) parser.IQualifiedIdentifierContext {
+			GinkgoHelper()
 			primary := parser.GetPrimaryExpression(parseExpr(code))
 			Expect(primary).ToNot(BeNil())
 			qid := primary.QualifiedIdentifier()
@@ -479,6 +481,7 @@ var _ = Describe("AST Utilities", func() {
 		// bodies, but not in func bodies, which is the rule ParseStatement
 		// parses. Parse a whole program instead.
 		functionOf := func(code string) parser.IFunctionContext {
+			GinkgoHelper()
 			prog := MustSucceed(parser.Parse(code))
 			fn := findFunction(prog)
 			Expect(fn).ToNot(BeNil())
@@ -527,6 +530,7 @@ var _ = Describe("AST Utilities", func() {
 
 	Describe("PrimaryName", func() {
 		primaryOf := func(code string) parser.IPrimaryExpressionContext {
+			GinkgoHelper()
 			primary := parser.GetPrimaryExpression(parseExpr(code))
 			Expect(primary).ToNot(BeNil())
 			return primary
