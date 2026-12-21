@@ -55,6 +55,10 @@ type reader struct {
 	// stamps, until a later value of the channel streams at its stamp: storage places
 	// or drops the early values before it stores that one.
 	holds map[channel.Key]telem.Alignment
+	// dropped holds, for each index, the time after the last stamp of the live frames
+	// that the reader did not send. A writer commits after its frame streams, so
+	// storage can hold them only after the reader reads it.
+	dropped Positions
 	// live is set once the reader sends live samples.
 	live bool
 	// idle is the last time a live reader had sent every sample it received.
@@ -75,6 +79,7 @@ func newReader(e *Engine, p *progress, id string, out chan<- batch) *reader {
 		marks:    make(marks),
 		fresh:    make(marks),
 		holds:    maps.Clone(p.holds),
+		dropped:  maps.Clone(p.dropped),
 		last:     time.Now(),
 	}
 	for index, keys := range p.unindexed {
@@ -128,12 +133,12 @@ func (r *reader) stream(ctx context.Context, l *live) (err error) {
 		return err
 	}
 	var frames <-chan framer.Frame
-	defer func() { r.arrive(l.drop(frames)) }()
+	defer func() { r.arriveDropped(l.drop(frames)) }()
 	if err := r.catchUpUntilShort(ctx, l); err != nil {
 		return err
 	}
 	frames, dropped := l.forward()
-	r.arrive(dropped)
+	r.arriveDropped(dropped)
 	if err := r.catchUp(ctx, l); err != nil {
 		return err
 	}
@@ -147,6 +152,9 @@ func (r *reader) stream(ctx context.Context, l *live) (err error) {
 		case <-ticker.C:
 			if len(frames) == 0 {
 				r.idle = telem.Now()
+			}
+			if err := r.catchUpDropped(ctx, l); err != nil {
+				return err
 			}
 			if err := r.checkpoint(ctx, false); err != nil {
 				return err
@@ -179,31 +187,62 @@ func (r *reader) catchUpUntilShort(ctx context.Context, l *live) error {
 // catchUp sends the stored samples of every flow from its sent position.
 func (r *reader) catchUp(ctx context.Context, l *live) error {
 	for _, f := range r.engine.flows {
-		if err := r.engine.read(
-			ctx,
-			f,
-			f.channels,
-			telem.TimeRange{Start: r.sent[f.index.Key()], End: telem.TimeStampMax},
-			func(fr framer.Frame) error {
-				r.arrive(l.take())
-				k := newKeyed(fr)
-				// A later value of a marked channel would move the reader past its
-				// earlier ones.
-				if r.carriesMarked(f, k) {
-					if err := r.sendMarked(ctx, f); err != nil {
-						return err
-					}
-				}
-				if err := r.send(ctx, f, k); err != nil {
-					return err
-				}
-				return r.maybeCheckpoint(ctx)
-			},
-		); err != nil {
+		if err := r.catchUpFlow(ctx, l, f, telem.TimeStampMax); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// catchUpDropped sends the stored samples of each flow up to the end of its dropped
+// frames, and forgets the frames once it sent past them.
+func (r *reader) catchUpDropped(ctx context.Context, l *live) error {
+	for _, f := range r.engine.flows {
+		key := f.index.Key()
+		end, ok := r.dropped[key]
+		if !ok {
+			continue
+		}
+		if r.sent[key] < end {
+			if err := r.catchUpFlow(ctx, l, f, end); err != nil {
+				return err
+			}
+		}
+		if r.sent[key] >= end {
+			delete(r.dropped, key)
+		}
+	}
+	return nil
+}
+
+// catchUpFlow sends the stored samples of f from its sent position to end.
+func (r *reader) catchUpFlow(
+	ctx context.Context,
+	l *live,
+	f flow,
+	end telem.TimeStamp,
+) error {
+	return r.engine.read(
+		ctx,
+		f,
+		f.channels,
+		telem.TimeRange{Start: r.sent[f.index.Key()], End: end},
+		func(fr framer.Frame) error {
+			r.arriveDropped(l.take())
+			k := newKeyed(fr)
+			// A later value of a marked channel would move the reader past its
+			// earlier ones.
+			if r.carriesMarked(f, k) {
+				if err := r.sendMarked(ctx, f); err != nil {
+					return err
+				}
+			}
+			if err := r.send(ctx, f, k); err != nil {
+				return err
+			}
+			return r.maybeCheckpoint(ctx)
+		},
+	)
 }
 
 // sendFrame sends a live frame on every flow, then hands over its marks and a
@@ -243,6 +282,20 @@ func (r *reader) arrive(a arrivals) {
 		}
 	}
 	r.mark(m)
+}
+
+// arriveDropped arrives a, the arrivals of frames that the reader did not send, and
+// keeps the end of their stamps past the position of each index, so that the reader
+// sends them once storage holds them.
+func (r *reader) arriveDropped(a arrivals) {
+	r.arrive(a)
+	for index, channels := range a {
+		for _, v := range channels {
+			if !v.unstamped && v.last >= r.sent[index] {
+				r.dropped[index] = max(r.dropped[index], v.last+1)
+			}
+		}
+	}
 }
 
 // release ends the hold of each channel whose live values storage holds.
