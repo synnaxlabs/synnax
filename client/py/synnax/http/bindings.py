@@ -7,10 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from collections.abc import Sequence
+import re
+from collections.abc import Iterable, Sequence
 
 from freighter import UnaryClient
-from synnax import channel, icd
+from synnax import icd
 from synnax.http import server
 from synnax.http.types_gen import ReadEndpoint, WriteEndpoint
 from synnax.icd.types_gen import RetrieveRequest, RetrieveResponse
@@ -25,63 +26,116 @@ def _request(
     return method, path, sorted((q.parameter, q.value) for q in query)
 
 
-def _pointers(
-    client: UnaryClient, endpoints: Sequence[ReadEndpoint]
-) -> dict[tuple[icd.Key, icd.MessageKey, icd.FieldKey], str]:
-    keys = list({ep.icd for ep in endpoints if ep.icd is not None})
-    if not keys:
-        return {}
-    req = RetrieveRequest(where=icd.Where(key=filter.Set[icd.Key](in_=keys)))
-    res = client.send("/icd/retrieve", req, RetrieveResponse)
-    return {
-        (ic.key, m.key, f.key): f.pointer
-        for ic in res.icds
-        for m in ic.messages
-        if isinstance(m.payload, icd.JSONPayload)
-        for f in m.payload.fields
+_TEMPLATE = re.compile(r"\{([^{}]*)\}")
+
+
+def _sent(
+    msg: icd.Message, bindings: Sequence[icd.WriteBinding]
+) -> tuple[http.Method, str, list[http.QueryParam]] | None:
+    """Returns the method, path, and query parameters that msg sends with bindings, or
+    None when msg is not an HTTP request. A parameter takes the string value that a
+    binding gives it, else its default. A path parameter fills each {name} that names
+    it, and a parameter with no value is left out."""
+    if msg.http is None:
+        return None
+    given = {
+        b.field: b.value.value
+        for b in bindings
+        if isinstance(b, icd.ValueWriteBinding)
+        and isinstance(b.value, icd.StringWriteValue)
     }
+    values: dict[tuple[icd.HTTPParameterLocation, str], str] = {}
+    for p in msg.http.parameters:
+        value = given.get(p.key, p.default)
+        if value is not None:
+            values[(p.location, p.name)] = value
+
+    def fill(m: re.Match[str]) -> str:
+        return values.get(("path", m.group(1)), m.group(0))
+
+    path = _TEMPLATE.sub(fill, msg.http.path)
+    query = [
+        http.QueryParam(parameter=name, value=value)
+        for (location, name), value in values.items()
+        if location == "query"
+    ]
+    return msg.http.method, path, query
+
+
+def _messages(
+    client: UnaryClient, keys: Iterable[icd.Key | None]
+) -> dict[tuple[icd.Key, icd.MessageKey], icd.Message]:
+    """Returns each message of the ICDs with keys, by ICD and message key."""
+    unique = list({k for k in keys if k is not None})
+    if not unique:
+        return {}
+    req = RetrieveRequest(where=icd.Where(key=filter.Set[icd.Key](in_=unique)))
+    res = client.send("/icd/retrieve", req, RetrieveResponse)
+    return {(ic.key, m.key): m for ic in res.icds for m in ic.messages}
+
+
+def _pointer(msg: icd.Message, field: icd.FieldKey) -> str | None:
+    if not isinstance(msg.payload, icd.JSONPayload):
+        return None
+    return next((f.pointer for f in msg.payload.fields if f.key == field), None)
 
 
 def _reads(client: UnaryClient, endpoints: Sequence[ReadEndpoint]) -> list[server.Read]:
     endpoints = [ep for ep in endpoints if not ep.disabled]
-    pointers = _pointers(client, endpoints)
-    bound: list[tuple[ReadEndpoint, str, channel.Key]] = []
+    messages = _messages(client, (ep.icd for ep in endpoints))
+    out: list[server.Read] = []
     for ep in endpoints:
+        if ep.icd is None or ep.request is None:
+            continue
+        request = messages.get((ep.icd, ep.request.message))
+        sent = None if request is None else _sent(request, ep.request.bindings)
+        if sent is None:
+            continue
+        method, path, query = sent
         for m in ep.messages:
+            reply = messages.get((ep.icd, m.message))
             for b in m.bindings:
-                if ep.icd is None or b.channel == 0:
+                pointer = None if reply is None else _pointer(reply, b.field)
+                if pointer is None or b.channel == 0:
                     continue
-                pointer = pointers.get((ep.icd, m.message, b.field))
-                if pointer is not None:
-                    bound.append((ep, pointer, b.channel))
-    return [
-        server.Read(
-            key=str(ch),
-            request=server.ReadRequest(
-                method=ep.method, path=ep.path, query=ep.query_params
-            ),
-            pointer=pointer,
-            channel=ch,
-        )
-        for ep, pointer, ch in bound
-    ]
+                out.append(
+                    server.Read(
+                        key=str(b.channel),
+                        request=server.ReadRequest(
+                            method=method, path=path, query=query
+                        ),
+                        pointer=pointer,
+                        channel=b.channel,
+                    )
+                )
+    return out
 
 
-def _writes(endpoints: Sequence[WriteEndpoint]) -> list[server.Write]:
-    return [
-        server.Write(
-            key=str(b.channel),
-            request=server.Request(
-                method=ep.method, path=ep.path, query=ep.query_params
-            ),
-            channel=b.channel,
-            field=b.field,
+def _writes(
+    client: UnaryClient, endpoints: Sequence[WriteEndpoint]
+) -> list[server.Write]:
+    endpoints = [ep for ep in endpoints if not ep.disabled]
+    messages = _messages(client, (ep.icd for ep in endpoints))
+    out: list[server.Write] = []
+    for ep in endpoints:
+        if ep.icd is None or ep.message is None:
+            continue
+        msg = messages.get((ep.icd, ep.message.message))
+        sent = None if msg is None else _sent(msg, ep.message.bindings)
+        if sent is None:
+            continue
+        method, path, query = sent
+        out.extend(
+            server.Write(
+                key=str(b.channel),
+                request=server.Request(method=method, path=path, query=query),
+                channel=b.channel,
+                field=b.field,
+            )
+            for b in ep.message.bindings
+            if isinstance(b, icd.ChannelWriteBinding) and b.channel != 0
         )
-        for ep in endpoints
-        if not ep.disabled and ep.message is not None
-        for b in ep.message.bindings
-        if isinstance(b, icd.ChannelWriteBinding) and b.channel != 0
-    ]
+    return out
 
 
 def _identity(b: server.Read | server.Write) -> tuple[object, ...]:
@@ -142,7 +196,7 @@ def write(
         acts, stored = _bind(stored, r, "reads")
         actions += acts
     stored = list(srv.writes)
-    for w in _writes(writes):
+    for w in _writes(client, writes):
         acts, stored = _bind(stored, w, "writes")
         actions += acts
     if actions:
