@@ -15,6 +15,7 @@ import (
 	"maps"
 	"path"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -102,23 +103,13 @@ type failSyncFile struct {
 }
 
 func (f failSyncFile) Sync() error {
-	top, _, _ := cutPath(f.name)
+	top, _, _ := strings.Cut(f.name, "/")
 	if v, ok := f.fs.fail.Load(top); ok {
 		if err, ok := v.(error); ok {
 			return err
 		}
 	}
 	return f.File.Sync()
-}
-
-// cutPath returns the first element of name and the rest.
-func cutPath(name string) (string, string, bool) {
-	for i := range len(name) {
-		if name[i] == '/' {
-			return name[:i], name[i+1:], true
-		}
-	}
-	return name, "", false
 }
 
 var _ = Describe("Pause moves", func() {
