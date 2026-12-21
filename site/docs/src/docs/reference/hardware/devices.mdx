@@ -103,9 +103,9 @@ Hover over a status dot to see its message.
 | Discovered (\<n\> inputs, \<m\> outputs)       | EtherCAT devices                                         | The Driver found the module on the network.                                                                                                   |
 | Failed to discover PDOs                        | EtherCAT devices                                         | The Driver found the module, but not its PDOs.                                                                                                |
 | Device disabled, Device enabled                | EtherCAT devices                                         | You turned the module off or on for tasks.                                                                                                    |
-| Operational, Not operational, Not responding   | EtherCAT devices                                         | The live state of the module while a task uses the network. See [module status](/reference/hardware/ethercat/configure-device#module-status). |
+| Operational, Not responding, and others        | EtherCAT devices                                         | The live state of the module while a task uses the network. See [module status](/reference/hardware/ethercat/configure-device#module-status). |
 | Device disconnected                            | Found devices                                            | The Driver no longer finds the device.                                                                                                        |
-| Waiting for the Driver                         | Any device                                               | No Driver has reached the device since you created it.                                                                                        |
+| Waiting for the Driver                         | Any device but UDP devices                               | No Driver has reached the device since you created it.                                                                                        |
 | Device status unknown                          | Any device                                               | The device has no status yet.                                                                                                                 |
 
 To fix a warning or an error, see
