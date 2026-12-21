@@ -56,7 +56,7 @@ var _ = Describe("Background sync", func() {
 	It("Should make a segment that an auto commit seals durable before the persist "+
 		"interval passes", func(ctx SpecContext) {
 		fsys := MustSucceed(fault.New(fault.Config{}))
-		db := openTestDB(ctx, fsys, true, cesium.WithFileSizeCap(64))
+		db := openTestDB(ctx, fsys, cesium.WithFileSizeCap(64))
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		Expect(db.CreateChannel(
 			ctx,

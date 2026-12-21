@@ -90,9 +90,6 @@ func Repair(
 			rep = cesium.Report{}
 		}
 	}()
-	if !*d.cfg.PointerLogEnabled {
-		return cesium.Report{}, errors.Wrap(errors.ErrUnsupported, oldLayoutMsg)
-	}
 	if err = d.checkRepair(); err != nil {
 		return cesium.Report{}, err
 	}

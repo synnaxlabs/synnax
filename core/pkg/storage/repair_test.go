@@ -34,21 +34,6 @@ var _ = Describe("Repair", func() {
 		return false
 	}
 
-	It("Should refuse with the old layout text when the Core uses the old layout",
-		func(ctx SpecContext) {
-			WriteSynced(ctx, dir, []telem.TimeStamp{1, 2})
-			Expect(storage.Repair(ctx, noConfirm, storage.LayerConfig{
-				Dirname:           dir,
-				Version:           "0.0.0",
-				PointerLogEnabled: new(false),
-			})).Error().To(And(
-				MatchError(errors.ErrUnsupported),
-				MatchError(ContainSubstring(
-					"nothing to repair: this Core uses the old storage layout",
-				)),
-			))
-		})
-
 	It("Should report nothing and call no confirm for data that opens", func(
 		ctx SpecContext,
 	) {

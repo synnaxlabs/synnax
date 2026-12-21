@@ -382,8 +382,7 @@ var _ = Describe("Owed clocks", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			st := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-				InMemory:          new(true),
-				PointerLogEnabled: new(true),
+				InMemory: new(true),
 			}))
 			DeferCleanup(
 				func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) },

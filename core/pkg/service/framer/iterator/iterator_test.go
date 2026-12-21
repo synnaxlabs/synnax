@@ -3022,9 +3022,8 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				ShouldNotLeakGoroutines()
 				kv := DeferClose(memkv.New())
 				store := &storage.Layer{
-					PointerLogEnabled: true,
-					KV:                kv,
-					Gorp:              gorp.Wrap(kv),
+					KV:   kv,
+					Gorp: gorp.Wrap(kv),
 					TS: DeferCloseContext(MustSucceed(cesium.Open(
 						ctx,
 						"",
@@ -3287,9 +3286,8 @@ var _ = Describe("Read failure", func() {
 		faulty = WrapFaultyFS(xfs.NewMem())
 		kv := DeferClose(memkv.New())
 		store := &storage.Layer{
-			PointerLogEnabled: true,
-			KV:                kv,
-			Gorp:              gorp.Wrap(kv),
+			KV:   kv,
+			Gorp: gorp.Wrap(kv),
 			TS: DeferCloseContext(
 				MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faulty))),
 			),

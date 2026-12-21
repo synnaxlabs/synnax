@@ -922,12 +922,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Describe("At the file size cap", func() {
 			var text cesium.ChannelKey
 			BeforeEach(func(ctx SpecContext) {
-				db = openTestDB(
-					ctx,
-					fs.NewMem(),
-					true,
-					cesium.WithFileSizeCap(32),
-				)
+				db = openTestDB(ctx, fs.NewMem(), cesium.WithFileSizeCap(32))
 				idx, text = db.createIndexed(ctx, telem.StringT)
 			})
 

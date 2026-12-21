@@ -81,9 +81,7 @@ func (cs *controls) clockEntry(ch channel.Channel) (*clockEntry, error) {
 // which clockEntry takes.
 func (cs *controls) releaseClocks(ws []*clockWriter) {
 	for _, c := range ws {
-		if c.entry != nil {
-			cs.release(channel.Key(c.clock))
-		}
+		cs.release(channel.Key(c.clock))
 	}
 }
 

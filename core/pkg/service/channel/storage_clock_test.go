@@ -59,9 +59,8 @@ var _ = Describe("The end of a clock", func() {
 		store := DeferClose(storagetestutil.OpenLayer(
 			GinkgoT().Context(),
 			storage.LayerConfig{
-				TSFS:              tsFS,
-				Clock:             now,
-				PointerLogEnabled: new(true),
+				TSFS:  tsFS,
+				Clock: now,
 				ErrorHandler: func(err error) {
 					select {
 					case faults <- err:

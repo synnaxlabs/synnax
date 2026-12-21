@@ -274,11 +274,10 @@ var _ = Describe("Session", func() {
 				},
 			)).To(Succeed())
 			svc = MustSucceed(writer.NewService(writer.ServiceConfig{
-				TS:                db.DB,
-				Writes:            confluence.NewStream[relay.Response](100),
-				RelayStopped:      make(chan struct{}),
-				Clock:             clock,
-				PointerLogEnabled: new(true),
+				TS:           db.DB,
+				Writes:       confluence.NewStream[relay.Response](100),
+				RelayStopped: make(chan struct{}),
+				Clock:        clock,
 			}))
 			svc.SetChannelResolver(db)
 		})

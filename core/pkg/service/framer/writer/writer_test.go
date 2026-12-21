@@ -359,15 +359,16 @@ var _ = Describe("Writer", func() {
 	})
 
 	Describe("The clock of a written channel", func() {
-		// open opens a node, on the pointer log when pointerLog is true, an index and a
-		// data channel on it, and a writer of the data channel alone. The config of the
-		// writer names the index as a clock when named is true.
+		// open opens a node, an index and a data channel on it, and a writer of the
+		// data
+		// channel alone. The config of the writer names the index as a clock when named
+		// is true.
 		open := func(
 			ctx SpecContext,
-			pointerLog, named bool,
+			named bool,
 		) (testutil.Node, channel.Channel, channel.Channel, *writer.Writer) {
 			GinkgoHelper()
-			n, channels, writers := openServices(ctx, pointerLog)
+			n, channels, writers := openServices(ctx)
 			idx := channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.TimestampT,
@@ -409,7 +410,7 @@ var _ = Describe("Writer", func() {
 		}
 		It("Should write the clock of a written channel on the pointer log",
 			func(ctx SpecContext) {
-				n, idx, data, w := open(ctx, true, true)
+				n, idx, data, w := open(ctx, true)
 				Expect(w.Write(stamped(idx, data))).To(BeTrue())
 				MustCommit(w)
 				Expect(w.Close()).To(Succeed())
@@ -424,7 +425,7 @@ var _ = Describe("Writer", func() {
 		)
 		It("Should refuse a series of the clock of the wrong data type on the "+
 			"pointer log", func(ctx SpecContext) {
-			_, idx, data, w := open(ctx, true, true)
+			_, idx, data, w := open(ctx, true)
 			Expect(w.Write(frame.NewMulti(
 				[]channel.Key{idx.Key(), data.Key()},
 				[]telem.Series{telem.NewSeriesV(10.0), telem.NewSeriesV[int64](1)},
@@ -435,19 +436,9 @@ var _ = Describe("Writer", func() {
 			)))
 			Expect(w.Close()).To(MatchError(validate.ErrValidation))
 		})
-		It("Should refuse the clock of a written channel on the old layout",
-			func(ctx SpecContext) {
-				_, idx, data, w := open(ctx, false, true)
-				Expect(w.Write(stamped(idx, data))).Error().To(MatchError(fmt.Sprintf(
-					"channel <%d>: not opened by the writer: validation error",
-					idx.Key(),
-				)))
-				Expect(w.Close()).To(MatchError(validate.ErrValidation))
-			},
-		)
 		It("Should end the domain of the clock of a written channel before the "+
 			"writer takes the clock on the pointer log", func(ctx SpecContext) {
-			n, idx, data, w := open(ctx, true, true)
+			n, idx, data, w := open(ctx, true)
 			Expect(w.EndDomain(channel.Keys{idx.Key()})).To(BeTrue())
 			Expect(w.Write(stamped(idx, data))).To(BeTrue())
 			MustCommit(w)
@@ -466,7 +457,7 @@ var _ = Describe("Writer", func() {
 				ctx SpecContext,
 				call func(w *writer.Writer, idx, data channel.Channel) (bool, error),
 			) {
-				n, channels, writers := openServices(ctx, true)
+				n, channels, writers := openServices(ctx)
 				idx := channel.Channel{
 					Name:        UniqueChannelName(),
 					DataType:    telem.TimestampT,
@@ -520,7 +511,7 @@ var _ = Describe("Writer", func() {
 				ctx SpecContext,
 				call func(w *writer.Writer, idx, data channel.Channel) (bool, error),
 			) {
-				_, idx, data, w := open(ctx, true, false)
+				_, idx, data, w := open(ctx, false)
 				Expect(call(w, idx, data)).Error().To(SatisfyAll(
 					MatchError(access.ErrDenied),
 					MatchError(fmt.Sprintf(
@@ -544,18 +535,6 @@ var _ = Describe("Writer", func() {
 				return w.EndDomain(channel.Keys{idx.Key()})
 			}),
 		)
-		It("Should refuse an end of the domain of the clock of a written channel on "+
-			"the old layout", func(ctx SpecContext) {
-			_, idx, _, w := open(ctx, false, true)
-			Expect(
-				w.EndDomain(channel.Keys{idx.Key()}),
-			).Error().
-				To(MatchError(fmt.Sprintf(
-					"channel <%d>: not opened by the writer: validation error",
-					idx.Key(),
-				)))
-			Expect(w.Close()).To(MatchError(validate.ErrValidation))
-		})
 	})
 
 	Describe("End Domain", func() {
