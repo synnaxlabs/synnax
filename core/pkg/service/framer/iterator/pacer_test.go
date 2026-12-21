@@ -592,6 +592,32 @@ var _ = Describe("Pacer", Ordered, func() {
 				Expect(values(out[calc.Key()])).To(HaveLen(9))
 			},
 		)
+
+		It("Should read back from the start of the last Next, as a stored read does",
+			func(ctx SpecContext) {
+				fast, fastIndex := create(ctx, "back_fast", span(1, 12), seconds)
+				create(ctx, "back_slow", []float64{1, 3, 5, 7, 9, 11}, tens)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "back",
+					Expression: "return back_fast + back_slow",
+				}))
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys: []channel.Key{
+						calc.Key(), calc.Index(), fast.Key(), fastIndex.Key(),
+					},
+					Bounds: telem.TimeRangeMax,
+				}))
+				Expect(iter.SeekFirst()).To(BeTrue())
+				Expect(iter.Next(4 * telem.Second)).To(BeTrue())
+				Expect(iter.Next(4 * telem.Second)).To(BeTrue())
+				Expect(iter.Prev(4 * telem.Second)).To(BeTrue())
+				Expect(stamps(iter.Value().Get(fastIndex.Key()).Series)).
+					To(Equal(stampsAt(1, 2, 3, 4)))
+				Expect(stamps(iter.Value().Get(calc.Index()).Series)).
+					To(Equal(stampsAt(1, 2, 3, 4)))
+				Expect(iter.Close()).To(Succeed())
+			},
+		)
 	})
 
 	Describe("Operations", func() {
