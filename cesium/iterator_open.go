@@ -330,9 +330,8 @@ func (db *DB) openLogIterator(
 // of its home clock, as at the open, so the keys of one clock read one state in each
 // step. A seek or SetBounds then places it, as it places the others. take runs only
 // between the calls of the read. It reads the parts of a key that only parts hold
-// before
-// it takes db.mu, and only when a part can hold a stamp in the bounds. It returns the
-// errors of those parts, and keeps their keys for the next take.
+// before it takes db.mu, and only when a part can hold a stamp in the bounds. It
+// returns the errors of those parts, and keeps their keys for the next take.
 func (i *Iterator) take() error {
 	i.untaken = false
 	if len(i.pending) == 0 || i.closed || i.gone != nil || i.db.closed.Load() {
