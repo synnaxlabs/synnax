@@ -190,9 +190,9 @@ func (c *CANClaims) Claim(
 	id CANIdentifier,
 	message int,
 ) (taken int, shared uint32, ok bool) {
-	limit := uint32(maxStandardCANID)
+	limit := uint32(MaxStandardCANID)
 	if id.Extended {
-		limit = maxExtendedCANID
+		limit = MaxExtendedCANID
 	}
 	if id.ID > limit {
 		return 0, 0, false

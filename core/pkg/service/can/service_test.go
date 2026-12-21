@@ -66,6 +66,15 @@ func canID(id uint32, fd bool) *icd.Identifier {
 	}}
 }
 
+// withLength returns m with a payload of n bytes.
+func withLength(m icd.Message, n uint16) icd.Message {
+	p, ok := m.Payload.Variant.(icd.BinaryPayload)
+	p = MustBeOk(p, ok)
+	p.Length = &n
+	m.Payload.Variant = p
+	return m
+}
+
 // multiFrameID returns a CAN identifier of an extended frame with id, whose message
 // crosses the bus by transport.
 func multiFrameID(id uint32, transport icd.TransportVariant) *icd.Identifier {
@@ -82,12 +91,15 @@ var _ = Describe("Service", func() {
 		tasks *tasktestutil.Tasks
 		// engine holds Speed (0x100), Torque (a CAN FD frame, 0x101), and Plain (no
 		// CAN identifier). body holds Door (0x100) and Window (0x200). vessel holds
-		// Faults (a J1939 message) and Position (an NMEA 2000 fast packet).
-		engine, body, vessel  icd.ICD
-		speed, torque, plain  icd.Message
-		door, window          icd.Message
-		faults, position      icd.Message
-		classic, fd, listener canbus.Key
+		// Faults (a J1939 message) and Position (an NMEA 2000 fast packet). queries
+		// holds Query (0x7DF), Reply (0x7E8), Wide (0x800, past a standard ID), Long
+		// (9 bytes in a classic frame), and Huge (65 bytes in a CAN FD frame).
+		engine, body, vessel, queries  icd.ICD
+		speed, torque, plain           icd.Message
+		door, window                   icd.Message
+		faults, position               icd.Message
+		query, reply, wide, long, huge icd.Message
+		classic, fd, listener          canbus.Key
 		// commands are the command channels that the targets of a write config bind,
 		// in order.
 		commands []channel.Key
@@ -140,9 +152,15 @@ var _ = Describe("Service", func() {
 			"Position",
 			multiFrameID(0x0DF80500, icd.FastPacketTransport{}),
 		)
+		query = canMessage("Query", canID(0x7DF, false))
+		reply = canMessage("Reply", canID(0x7E8, false))
+		wide = canMessage("Wide", canID(0x800, false))
+		long = withLength(canMessage("Long", canID(0x7E0, false)), 9)
+		huge = withLength(canMessage("Huge", canID(0x7E1, true)), 65)
 		engine = createICD(ctx, "Engine", speed, torque, plain)
 		body = createICD(ctx, "Body", door, window)
 		vessel = createICD(ctx, "Vessel", faults, position)
+		queries = createICD(ctx, "Queries", query, reply, wide, long, huge)
 		classic = createBus(ctx, "Bus", canbus.Bus{})
 		fd = createBus(ctx, "FD bus", canbus.Bus{Fd: &canbus.FD{DataBitrate: 2000000}})
 		listener = createBus(ctx, "Listener", canbus.Bus{ListenOnly: true})
@@ -173,6 +191,20 @@ var _ = Describe("Service", func() {
 	// of its field.
 	sends := func(m icd.Message) map[string]any {
 		return map[string]any{"message": m.Key, "bindings": []any{}}
+	}
+
+	// asking returns e with a request of each of msgs, at 5 Hz.
+	asking := func(e map[string]any, msgs ...icd.Message) map[string]any {
+		e["requests"] = lo.Map(msgs, func(m icd.Message, _ int) any {
+			return map[string]any{"key": m.Name, "message": sends(m), "rate": 5}
+		})
+		return e
+	}
+
+	// starting returns e with a start request of m.
+	starting := func(e map[string]any, m icd.Message) map[string]any {
+		e["start_request"] = sends(m)
+		return e
 	}
 
 	// readConfig returns a read config of dev with entries.
@@ -282,43 +314,101 @@ var _ = Describe("Service", func() {
 			)))
 		})
 
+		It("Should save requests and a start request that each fit one frame", func(
+			ctx SpecContext,
+		) {
+			e := starting(asking(entry(queries, reply), query), query)
+			key := MustSucceed(tasks.Create(ctx, svc.Read, readConfig(classic, e)))
+			entries, ok := MustSucceed(svc.Read.Read(ctx, db, key))["entries"].([]any)
+			saved, ok := MustBeOk(entries, ok)[0].(map[string]any)
+			Expect(MustBeOk(saved, ok)["requests"]).To(HaveLen(1))
+			Expect(saved["start_request"]).ToNot(BeNil())
+		})
+
 		It("Should skip a disabled entry", func(ctx SpecContext) {
-			disabled := entry(engine, plain)
+			disabled := starting(asking(entry(queries, reply), wide), long)
 			disabled["disabled"] = true
-			disabled["requests"] = []any{map[string]any{
-				"key": "query", "message": sends(speed), "rate": 5,
-			}}
-			disabled["start_request"] = sends(speed)
 			MustSucceed(tasks.Create(ctx, svc.Read, readConfig(
-				classic, entry(engine, speed), disabled,
+				listener, entry(engine, speed), disabled,
 			)))
 		})
 
-		DescribeTable("Should refuse a config", func(
-			ctx SpecContext,
-			config func() msgpack.EncodedJSON,
-			expected string,
-		) {
-			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "Engine", config())).
-				Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(expected),
+		It("Should save a request with no CAN identifier and report on the task "+
+			"status that the task cannot start", func(ctx SpecContext) {
+			p, ok := speed.Payload.Variant.(icd.BinaryPayload)
+			e := entry(engine)
+			e["messages"] = []any{map[string]any{
+				"message": speed.Key,
+				"bindings": []any{map[string]any{
+					"field":   MustBeOk(p, ok).Fields[0].Base().Key,
+					"channel": commands[0],
+				}},
+			}}
+			key := MustSucceed(tasks.Create(
+				ctx, svc.Read, readConfig(classic, asking(e, plain)),
 			))
-		},
-			Entry("that sends the device requests", func() msgpack.EncodedJSON {
-				e := entry(engine, speed)
-				e["requests"] = []any{map[string]any{
-					"key": "query", "message": sends(speed), "rate": 5,
-				}}
-				return readConfig(classic, e)
-			}, "entries.0.requests: a CAN device sends frames on its own, so remove "+
-				"the requests"),
-			Entry("that sends the device a start request", func() msgpack.EncodedJSON {
-				e := entry(engine, speed)
-				e["start_request"] = sends(speed)
-				return readConfig(classic, e)
-			}, "entries.0.start_request: a CAN device sends frames on its own, so "+
-				"remove the start request"),
+			st := taskStatus(ctx, key)
+			Expect(st.Variant).To(Equal(status.VariantError))
+			Expect(st.Message).To(Equal("Task cannot start"))
+			Expect(st.Description).To(ContainSubstring(
+				"Message Plain of ICD Engine has no CAN identifier. Change the config, " +
+					"then deploy the task.",
+			))
+		})
+
+		DescribeTable(
+			"Should refuse a config",
+			func(
+				ctx SpecContext,
+				config func() msgpack.EncodedJSON,
+				expected string,
+			) {
+				Expect(svc.Read.Prepare(ctx, db, uuid.New(), "Engine", config())).
+					Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(expected),
+				))
+			},
+			Entry(
+				"that sends requests on a listen-only bus",
+				func() msgpack.EncodedJSON {
+					return readConfig(listener, asking(entry(queries, reply), query))
+				},
+				"device: CAN bus Listener is listen-only, so a read task cannot send "+
+					"requests on it",
+			),
+			Entry("that sends a start request on a listen-only bus",
+				func() msgpack.EncodedJSON {
+					return readConfig(listener, starting(entry(queries, reply), query))
+				}, "device: CAN bus Listener is listen-only, so a read task cannot send "+
+					"requests on it"),
+			Entry("that sends a CAN FD request on a device with no CAN FD",
+				func() msgpack.EncodedJSON {
+					return readConfig(classic, asking(entry(engine, speed), torque))
+				}, "entries.0.requests.0.message.message: message Torque of ICD Engine "+
+					"is a CAN FD frame, but CAN bus Bus has no CAN FD"),
+			Entry("that sends a J1939 request", func() msgpack.EncodedJSON {
+				return readConfig(classic, asking(entry(vessel, position), faults))
+			}, "entries.0.requests.0.message.message: message Faults of ICD Vessel is "+
+				"a J1939 message, but a CAN read task sends only requests of one frame"),
+			Entry("that sends a request with an ID past its width",
+				func() msgpack.EncodedJSON {
+					return readConfig(
+						classic,
+						asking(entry(queries, reply), query, wide),
+					)
+				}, "entries.0.requests.1.message.message: message Wide of ICD Queries "+
+					"has CAN ID 0x800, but a standard ID is at most 0x7FF"),
+			Entry("that sends a start request longer than a classic frame",
+				func() msgpack.EncodedJSON {
+					return readConfig(classic, starting(entry(queries, reply), long))
+				}, "entries.0.start_request.message: message Long of ICD Queries holds 9 "+
+					"bytes, but a classic CAN frame holds at most 8"),
+			Entry("that sends a request longer than a CAN FD frame",
+				func() msgpack.EncodedJSON {
+					return readConfig(fd, asking(entry(queries, reply), huge))
+				}, "entries.0.requests.0.message.message: message Huge of ICD Queries "+
+					"holds 65 bytes, but a CAN FD frame holds at most 64"),
 			Entry("that reads a CAN FD message on a device with no CAN FD",
 				func() msgpack.EncodedJSON {
 					return readConfig(classic, entry(engine, torque))
@@ -640,6 +730,16 @@ var _ = Describe("Service", func() {
 			}, "targets.0.message.message: message Position of ICD Vessel is an NMEA "+
 				"2000 fast packet, but a CAN write task sends only messages of one "+
 				"frame"),
+			Entry("that sends a message with an ID past its width",
+				func() msgpack.EncodedJSON {
+					return writeConfig(classic, queries, wide)
+				}, "targets.0.message.message: message Wide of ICD Queries has CAN ID "+
+					"0x800, but a standard ID is at most 0x7FF"),
+			Entry("that sends a message longer than its frame",
+				func() msgpack.EncodedJSON {
+					return writeConfig(classic, queries, long)
+				}, "targets.0.message.message: message Long of ICD Queries holds 9 bytes, "+
+					"but a classic CAN frame holds at most 8"),
 		)
 	})
 })

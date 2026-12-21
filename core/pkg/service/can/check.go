@@ -43,47 +43,40 @@ type bound struct {
 	icd     icd.ICD
 }
 
-// read checks cfg. A CAN device sends frames on its own, so an entry cannot send it
-// requests or a start request. A CAN FD message needs a bus with CAN FD, and no two
-// messages can match the same frame. A message with no CAN identifier passes, and
-// readStart refuses it. read goes on past each error that keep, when not nil, keeps.
+// read checks cfg. A CAN FD message needs a bus with CAN FD, and no two messages that
+// the task reads can match the same frame. A listen-only bus sends no requests, and
+// each request and start request is one frame that the bus can send. A message with no
+// CAN identifier passes, and readStart refuses it. read goes on past each error that
+// keep, when not nil, keeps.
 func (c checker) read(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg *ReadConfig,
 	keep config.Keep,
 ) error {
-	for i, e := range cfg.Entries {
-		if e.Disabled {
-			continue
-		}
-		if len(e.Requests) > 0 {
-			if err := pass(keep, validate.PathedError(
-				validate.Errorf(
-					"a CAN device sends frames on its own, so remove the requests",
-				),
-				"entries",
-				strconv.Itoa(i),
-				"requests",
-			)); err != nil {
-				return err
-			}
-		}
-		if e.StartRequest != nil {
-			if err := pass(keep, validate.PathedError(
-				validate.Errorf(
-					"a CAN device sends frames on its own, so remove the start request",
-				),
-				"entries",
-				strconv.Itoa(i),
-				"start_request",
-			)); err != nil {
-				return err
-			}
-		}
-	}
 	b, err := c.bus(ctx, snap, cfg.Device)
 	if err != nil {
+		return err
+	}
+	requests := requestRefs(cfg)
+	if len(requests) > 0 && b != nil && b.ListenOnly {
+		if err = pass(keep, validate.PathedError(validate.Errorf(
+			"CAN bus %s is listen-only, so a read task cannot send requests on it",
+			b.Name,
+		), "device")); err != nil {
+			return err
+		}
+	}
+	sent, err := c.messages(ctx, snap, requests)
+	if err != nil {
+		return err
+	}
+	if err = checkSent(
+		keep,
+		sent,
+		b,
+		"a CAN read task sends only requests of one frame",
+	); err != nil {
 		return err
 	}
 	msgs, err := c.messages(ctx, snap, readRefs(cfg))
@@ -115,10 +108,9 @@ func (c checker) read(
 	return nil
 }
 
-// write checks cfg. A listen-only bus sends no frames, a CAN FD message needs a bus
-// with CAN FD, and a write task sends only messages of one frame. A message with no
-// CAN identifier passes, and writeStart refuses it. write goes on past each error that
-// keep, when not nil, keeps.
+// write checks cfg. A listen-only bus sends no frames, and each message of a target is
+// one frame that the bus can send. A message with no CAN identifier passes, and
+// writeStart refuses it. write goes on past each error that keep, when not nil, keeps.
 func (c checker) write(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -140,29 +132,22 @@ func (c checker) write(
 	if err != nil {
 		return err
 	}
-	for _, m := range msgs {
-		id, ok := identifier(m)
-		if !ok {
-			continue
-		}
-		if err = pass(keep, checkFD(id, m, b)); err != nil {
-			return err
-		}
-		if err = pass(keep, checkSingleFrame(id, m)); err != nil {
-			return err
-		}
-	}
-	return nil
+	return checkSent(
+		keep,
+		msgs,
+		b,
+		"a CAN write task sends only messages of one frame",
+	)
 }
 
-// readStart refuses cfg when a message of an entry has no CAN identifier, since the
-// task could not match its frames.
+// readStart refuses cfg when a message that an entry reads or sends has no CAN
+// identifier, since the task could not match or send its frames.
 func (c checker) readStart(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg *ReadConfig,
 ) error {
-	msgs, err := c.messages(ctx, snap, readRefs(cfg))
+	msgs, err := c.messages(ctx, snap, append(readRefs(cfg), requestRefs(cfg)...))
 	if err != nil {
 		return err
 	}
@@ -197,6 +182,35 @@ func readRefs(cfg *ReadConfig) []ref {
 				},
 				icd:     e.ICD,
 				message: rm.Message,
+			})
+		}
+	}
+	return refs
+}
+
+// requestRefs returns the message of the start request and of each request of the
+// enabled entries of cfg.
+func requestRefs(cfg *ReadConfig) []ref {
+	var refs []ref
+	for i, e := range cfg.Entries {
+		if e.Disabled {
+			continue
+		}
+		at := func(path ...string) []string {
+			return append([]string{"entries", strconv.Itoa(i)}, path...)
+		}
+		if e.StartRequest != nil {
+			refs = append(refs, ref{
+				path:    at("start_request", "message"),
+				icd:     e.ICD,
+				message: e.StartRequest.Message,
+			})
+		}
+		for j, r := range e.Requests {
+			refs = append(refs, ref{
+				path:    at("requests", strconv.Itoa(j), "message", "message"),
+				icd:     e.ICD,
+				message: r.Message.Message,
 			})
 		}
 	}
@@ -306,9 +320,37 @@ func pass(keep config.Keep, err error) error {
 	return err
 }
 
+// checkSent checks msgs, the messages that a task sends on b. Each is one frame that b
+// can send: a single frame message, with a CAN ID and a payload that its frame holds,
+// and a CAN FD frame only on a bus with CAN FD. single says that the task sends only
+// single frames, as in "a CAN write task sends only messages of one frame". checkSent
+// skips a message with no CAN identifier, and the check against b when b is nil. It
+// goes on past each error that keep, when not nil, keeps.
+func checkSent(keep config.Keep, msgs []bound, b *canbus.Bus, single string) error {
+	for _, m := range msgs {
+		id, ok := identifier(m)
+		if !ok {
+			continue
+		}
+		if err := pass(keep, checkFD(id, m, b)); err != nil {
+			return err
+		}
+		if err := checkSingleFrame(id, m, single); err != nil {
+			if err = pass(keep, err); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := pass(keep, checkFrame(id, m)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // checkSingleFrame returns a validation error when a message with id can cross the bus
-// in more than one frame.
-func checkSingleFrame(id icd.CANIdentifier, m bound) error {
+// in more than one frame. single says that the task sends only single frames.
+func checkSingleFrame(id icd.CANIdentifier, m bound, single string) error {
 	var kind string
 	switch id.Transport.Variant.(type) {
 	case icd.J1939Transport:
@@ -319,10 +361,54 @@ func checkSingleFrame(id icd.CANIdentifier, m bound) error {
 		return nil
 	}
 	return validate.PathedError(validate.Errorf(
-		"message %s of ICD %s is %s, but a CAN write task sends only messages of one "+
-			"frame",
-		m.message.Name, m.icd.Name, kind,
+		"message %s of ICD %s is %s, but %s",
+		m.message.Name, m.icd.Name, kind, single,
 	), m.path...)
+}
+
+// checkFrame returns a validation error when the CAN ID of a single frame message m,
+// id, is larger than its width holds, or when a payload of m holds more bytes than the
+// frame does. The Driver would else send the frame with a cut ID, or refuse each
+// payload.
+func checkFrame(id icd.CANIdentifier, m bound) error {
+	limit, width := uint32(icd.MaxStandardCANID), "standard"
+	if id.Extended {
+		limit, width = icd.MaxExtendedCANID, "extended"
+	}
+	if id.ID > limit {
+		return validate.PathedError(validate.Errorf(
+			"message %s of ICD %s has CAN ID 0x%X, but a %s ID is at most 0x%X",
+			m.message.Name, m.icd.Name, id.ID, width, limit,
+		), m.path...)
+	}
+	most, frame := icd.MaxCANLength, "classic CAN"
+	if id.Fd {
+		most, frame = icd.MaxCANFDLength, "CAN FD"
+	}
+	p, _ := m.message.Payload.Variant.(icd.BinaryPayload)
+	if n := length(p); n > most {
+		return validate.PathedError(validate.Errorf(
+			"message %s of ICD %s holds %d bytes, but a %s frame holds at most %d",
+			m.message.Name, m.icd.Name, n, frame, most,
+		), m.path...)
+	}
+	return nil
+}
+
+// length returns the number of bytes of each payload of p: its length, or else the end
+// of its last field, as the encoder sizes it. It skips a field whose bits are not
+// valid, which the ICD reports.
+func length(p icd.BinaryPayload) int {
+	if p.Length != nil {
+		return int(*p.Length)
+	}
+	n := 0
+	for _, f := range p.Fields {
+		if r, err := icd.NewBitRange(f.Base()); err == nil {
+			n = max(n, r.End())
+		}
+	}
+	return n
 }
 
 // checkFD returns a validation error when id is a CAN FD frame and b has no CAN FD.
