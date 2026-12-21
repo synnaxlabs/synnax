@@ -217,10 +217,12 @@ In TypeScript, the `type` of a field is `"float"`, `"integer"`, `"unsigned"`,
 `"boolean"`, `"string"`, `"json"`, `"uuid"`, `"bytes"`, or `"timestamp"`.
 
 The **New channel** column gives the data type of a channel that the Console creates for
-the field. A float channel also reads signed integer, unsigned integer, and boolean
-fields. A signed integer channel also reads unsigned integer and boolean fields, and an
-unsigned integer channel also reads boolean fields. The **Data type** menu of a task
-lists only the data types that fit.
+the field. A field with a scale other than 1 or an offset other than 0 gets a `float64`
+channel, and the **Data type** menu lists only float types for it. A float channel also
+reads signed integer, unsigned integer, and boolean fields. A signed integer channel
+also reads unsigned integer and boolean fields, and an unsigned integer channel also
+reads boolean fields. The **Data type** menu of a task lists only the data types that
+fit.
 
 ### Match rules
 
