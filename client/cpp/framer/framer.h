@@ -238,9 +238,12 @@ public:
     /// @param canceler ends the channel retrieve from another thread, which then
     /// returns x::errors::CANCELLED. Null leaves the update to
     /// synnax::Config::canceler.
+    /// @param types the data type to encode for each channel that it names, in place
+    /// of the type of the channel.
     x::errors::Error update(
         const std::vector<channel::Key> &keys,
-        const std::shared_ptr<freighter::Canceler> &canceler = nullptr
+        const std::shared_ptr<freighter::Canceler> &canceler = nullptr,
+        const std::unordered_map<channel::Key, x::telem::DataType> &types = {}
     );
 
     /// @brief updates the codec to decode frames of the given channels without
@@ -557,6 +560,11 @@ struct WriterConfig {
     /// @brief when true, the Core stamps each frame when it arrives, and a frame that
     /// holds time fails.
     bool arrival_timed = false;
+
+    /// @brief the data type that the writer writes for each channel, by key. A channel
+    /// with no entry takes the type it has when the writer opens. The type of an index
+    /// channel must be its own.
+    std::unordered_map<channel::Key, x::telem::DataType> data_types;
 
 private:
     /// @brief binds the configuration fields to it's protobuf representation.

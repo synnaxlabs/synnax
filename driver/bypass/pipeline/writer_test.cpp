@@ -14,6 +14,7 @@
 #include <future>
 #include <mutex>
 #include <thread>
+#include <unordered_map>
 
 #include "gtest/gtest.h"
 
@@ -137,6 +138,37 @@ public:
         return x::errors::NIL;
     }
 };
+
+/// @brief it should name the data types of its first retrieve on each later open, for
+/// the channels of that open, after the types of the channels change.
+TEST(ClockFactoryTest, NamesTheFirstRetrievedTypesOnEachOpen) {
+    auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
+    auto data_type = x::telem::FLOAT32_T;
+    ClockFactory factory(
+        server,
+        std::make_shared<Bus>(),
+        [&data_type](
+            const std::vector<synnax::channel::Key> &keys,
+            const std::shared_ptr<freighter::Canceler> &
+        ) {
+            std::vector<synnax::channel::Channel> channels(keys.size());
+            for (size_t i = 0; i < keys.size(); i++) {
+                channels[i].key = keys[i];
+                channels[i].data_type = data_type;
+            }
+            return std::pair{channels, x::errors::NIL};
+        }
+    );
+    const auto first = ASSERT_NIL_P(factory.open_writer({.channels = {1, 2}}, nullptr));
+    using Types = std::unordered_map<synnax::channel::Key, x::telem::DataType>;
+    ASSERT_EQ(
+        server->config.data_types,
+        (Types{{1, x::telem::FLOAT32_T}, {2, x::telem::FLOAT32_T}})
+    );
+    data_type = x::telem::FLOAT64_T;
+    const auto second = ASSERT_NIL_P(factory.open_writer({.channels = {2}}, nullptr));
+    ASSERT_EQ(server->config.data_types, (Types{{2, x::telem::FLOAT32_T}}));
+}
 
 /// @brief it should publish each frame to the bus once when the forwarder sends it
 /// again to a reopened Core writer.

@@ -318,6 +318,40 @@ TEST_F(DrainerTest, DrainsASegmentToTheCore) {
     ASSERT_EQ(drainer->lost().frames, 3);
 }
 
+/// @brief it should store a segment in the data type it was spooled in after a channel
+/// edit changes the type of its channel.
+TEST_F(DrainerTest, DrainsASegmentSpooledBeforeADataTypeChange) {
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    this->write_segment({start, start + x::telem::SECOND});
+    const x::json::json set = {
+        {"type", "set"},
+        {"set",
+         {{"path", {"data_type"}},
+          {"value", x::telem::FLOAT64_T.name()},
+          {"guards", x::json::json::array()}}},
+    };
+    ASSERT_NIL_P(post_api(
+        "/channel/dispatch",
+        {{"key", this->data.key}, {"actions", x::json::json::array({set})}}
+    ));
+    const auto drainer = this->drainer();
+    ASSERT_TRUE(this->drained(drainer.get()));
+    ASSERT_EQ(drainer->lost().frames, 0);
+    auto iter = ASSERT_NIL_P(this->client->telem.open_iterator(
+        synnax::framer::IteratorConfig{
+            .channels = {this->data.key},
+            .bounds = x::telem::TimeRange(start, start + 2 * x::telem::SECOND),
+        }
+    ));
+    ASSERT_TRUE(ASSERT_NIL_P(iter.seek_ge(start)));
+    ASSERT_TRUE(ASSERT_NIL_P(iter.next(2 * x::telem::SECOND)));
+    ASSERT_EQ(iter.value.size(), 1);
+    const auto &got = iter.value.series->at(0);
+    ASSERT_EQ(got.data_type(), x::telem::FLOAT32_T);
+    ASSERT_EQ(got.values<float>(), (std::vector{1.5f, 1.5f}));
+    ASSERT_NIL(iter.close());
+}
+
 /// @brief it should drop only the frames of a commit that reach stored data, and store
 /// the rest.
 TEST_F(DrainerTest, DropsOnlyTheFramesThatReachStoredData) {
