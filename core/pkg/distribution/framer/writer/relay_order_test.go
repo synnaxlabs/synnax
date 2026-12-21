@@ -672,11 +672,13 @@ var _ = Describe("The relay of an auto commit session", func() {
 		})).To(Succeed())
 		// b lists by first. If a session wrote its clocks in the order of its keys, b
 		// would write by on idxY, then wait for a on idx while a waits for b on idxY.
-		// a starts its write while the write of b is in flight.
 		var aWrites <-chan bool
 		r.onSend(func() {
 			defer GinkgoRecover()
 			aWrites = write(a, multi([]cesium.ChannelKey{ax, bx, ay}, 2, 2, 2))
+			// The handoff of ay from b would commit the write of b in flight, so a
+			// waits for the relay of b.
+			Consistently(aWrites, 200*time.Millisecond).ShouldNot(Receive())
 		})
 		// Each session lacks the channel that the other took, so its writes refuse it.
 		Expect(b.Write(multi([]cesium.ChannelKey{by, ay}, 2, 2))).To(BeFalse())

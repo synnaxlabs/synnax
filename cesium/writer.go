@@ -166,8 +166,9 @@ func (w *Writer) Sync(ctx context.Context) error {
 // SyncClock makes the commits of the writer on clock durable, as Sync does for every
 // clock. Another session can call it while the session of the writer uses the writer,
 // as the SyncClock of a Group that writes data against the stamps of clock. It syncs
-// nothing when the writer has no group of clock. An error other than the end of ctx
-// breaks the writer, and the next call of its session then returns it.
+// nothing when the writer has no group of clock, and no other group after a Close that
+// runs meanwhile. An error other than the end of ctx breaks the writer, and the next
+// call of its session then returns it.
 func (w *Writer) SyncClock(ctx context.Context, clock ChannelKey) error {
 	w.guard.check()
 	w.lock.Lock()
@@ -177,6 +178,9 @@ func (w *Writer) SyncClock(ctx context.Context, clock ChannelKey) error {
 	}
 	var ended, failed error
 	for _, g := range w.groups {
+		if w.closed {
+			break
+		}
 		if g.named() != clock {
 			continue
 		}
