@@ -210,7 +210,7 @@ var _ = Describe("Rewriter", func() {
 		Entry("a function apart from the capture", program(
 			"func a() f64 {\n\treturn Metrics\n}\n\n"+
 				"func b() f64 {\n\ty := Metrics * 1.0\n\tMetrics := 2.0\n\treturn y\n}",
-		), []int{2, 7}),
+		), []int{2, 6}),
 		Entry("a read outside the captured block", calculation(
 			"if Metrics > 0 {\n\ty := Metrics * 1.0\n\tMetrics := 1.0\n\treturn y\n}\n"+
 				"return Metrics",
@@ -218,7 +218,7 @@ var _ = Describe("Rewriter", func() {
 		Entry("another renamed channel", program(
 			"func a() f64 {\n\treturn sensor\n}\n\n"+
 				"func b() f64 {\n\ty := Metrics * 1.0\n\tMetrics := 2.0\n\treturn y\n}",
-		), []int{2, 7}),
+		), []int{2, 6}),
 	)
 
 	DescribeTable("Should write or keep a read of the channel that the analyzer bound "+
