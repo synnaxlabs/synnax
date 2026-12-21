@@ -9,13 +9,14 @@
  * included in the file licenses/APL.txt.
  */
 
-/* A rate keeps one width, whether or not bytes fill the rest of its row. */
+/* A rate ends its row, so the rates of all requests line up. */
 .console-request__rate {
     flex: none;
-    width: 16rem;
+    margin-left: auto;
 }
 
-/* A rate ends its row, so the rates of all requests line up. */
-.lyra-input__container:has(> .console-request__rate) {
-    margin-left: auto;
+/* A rate keeps one width, whether or not bytes fill the rest of its row. */
+.console-request__rate-input {
+    flex: none;
+    width: 16rem;
 }

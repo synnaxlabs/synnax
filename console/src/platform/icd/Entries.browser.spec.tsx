@@ -913,5 +913,47 @@ describe("ICD.Entries", () => {
         "Reading",
       );
     });
+
+    it("should end each request row with its rate, so the rates line up", async () => {
+      const read = icd.messageZ.parse({ name: "Reading", payload: TEXT });
+      const query = icd.messageZ.parse({
+        name: "Query",
+        payload: icd.payloadZ.parse({ format: "text", prefix: "READ?\r\n" }),
+      });
+      // A message with a field holds more than fixed bytes, so its row has no bytes.
+      const level = icd.textFieldZ.parse({
+        name: "level",
+        encoding: "delimited",
+        position: 1,
+        default: 1,
+      });
+      const set = icd.messageZ.parse({
+        name: "Set",
+        payload: icd.payloadZ.parse({ format: "text", prefix: "SET", fields: [level] }),
+      });
+      const format = await client.icds.create({
+        name: uniqueName("icd"),
+        messages: [read, query, set],
+      });
+      const entry = bus.readEntryZ.parse({
+        icd: format.key,
+        messages: [{ message: read.key }],
+        requests: [
+          { message: { message: query.key }, rate: 4 },
+          { message: { message: set.key }, rate: 2 },
+        ],
+      });
+      await renderEntries({ entries: [entry] });
+      fireEvent.click(
+        await screen.findByRole("treeitem", { name: new RegExp(format.name) }),
+      );
+      const typed = await screen.findByLabelText(/^Request 1 rate/);
+      const picked = screen.getByLabelText(/^Request 2 rate/);
+      expect(screen.getByLabelText(/^Request 1 bytes/)).toBeTruthy();
+      expect(screen.queryByLabelText(/^Request 2 bytes/)).toBeNull();
+      const [a, b] = [typed, picked].map((el) => el.getBoundingClientRect());
+      expect(b.right).toBeCloseTo(a.right);
+      expect(b.width).toBeCloseTo(a.width);
+    });
   });
 });
