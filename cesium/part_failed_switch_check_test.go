@@ -597,7 +597,7 @@ func (r *partFailRun) drop(ctx context.Context) {
 			Expect(r.db.WaitRemoved(
 				ctx, []cesium.ChannelKey{partFailGone},
 			)).To(Or(Succeed(), SatisfyAll(
-				MatchError(cesium.ErrRemoveFailed),
+				beMarked(cesium.ErrRemoveFailed),
 				MatchError(errPartFail),
 			)))
 		},
