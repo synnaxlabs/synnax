@@ -276,5 +276,5 @@ class TestProjectExportImport:
         bundle = tmp_path / "empty.zip"
         with zipfile.ZipFile(bundle, "w") as archive:
             archive.writestr("notes.txt", "not a project")
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match=r"bundle holds no manifest\.json"):
             client.projects.import_(bundle)

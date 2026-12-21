@@ -592,6 +592,60 @@ var _ = Describe("Pacer", Ordered, func() {
 				Expect(values(out[calc.Key()])).To(HaveLen(9))
 			},
 		)
+
+		It("Should read back from the start of the last Next, as a stored read does",
+			func(ctx SpecContext) {
+				fast, fastIndex := create(ctx, "back_fast", span(1, 12), seconds)
+				create(ctx, "back_slow", []float64{1, 3, 5, 7, 9, 11}, tens)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "back",
+					Expression: "return back_fast + back_slow",
+				}))
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys: []channel.Key{
+						calc.Key(), calc.Index(), fast.Key(), fastIndex.Key(),
+					},
+					Bounds: telem.TimeRangeMax,
+				}))
+				Expect(iter.SeekFirst()).To(BeTrue())
+				Expect(iter.Next(4 * telem.Second)).To(BeTrue())
+				Expect(iter.Next(4 * telem.Second)).To(BeTrue())
+				Expect(iter.Prev(4 * telem.Second)).To(BeTrue())
+				Expect(stamps(iter.Value().Get(fastIndex.Key()).Series)).
+					To(Equal(stampsAt(1, 2, 3, 4)))
+				Expect(stamps(iter.Value().Get(calc.Index()).Series)).
+					To(Equal(stampsAt(1, 2, 3, 4)))
+				Expect(iter.Close()).To(Succeed())
+			},
+		)
+
+		It(
+			"Should read back from the end after a Next past the end, as a stored read does",
+			func(ctx SpecContext) {
+				fast, fastIndex := create(ctx, "end_fast", span(1, 12), seconds)
+				create(ctx, "end_slow", []float64{1, 3, 5, 7, 9, 11}, tens)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "end_back",
+					Expression: "return end_fast + end_slow",
+				}))
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys: []channel.Key{
+						calc.Key(), calc.Index(), fast.Key(), fastIndex.Key(),
+					},
+					Bounds: telem.TimeRange{Start: secs(1), End: secs(9)},
+				}))
+				Expect(iter.SeekFirst()).To(BeTrue())
+				Expect(iter.Next(4 * telem.Second)).To(BeTrue())
+				Expect(iter.Next(4 * telem.Second)).To(BeTrue())
+				Expect(iter.Next(4 * telem.Second)).To(BeFalse())
+				Expect(iter.Prev(4 * telem.Second)).To(BeTrue())
+				Expect(stamps(iter.Value().Get(fastIndex.Key()).Series)).
+					To(Equal(stampsAt(5, 6, 7, 8)))
+				Expect(stamps(iter.Value().Get(calc.Index()).Series)).
+					To(Equal(stampsAt(5, 6, 7, 8)))
+				Expect(iter.Close()).To(Succeed())
+			},
+		)
 	})
 
 	Describe("Operations", func() {
@@ -879,6 +933,36 @@ var _ = Describe("Pacer", Ordered, func() {
 			Expect(values(out[calc.Key()])).To(Equal([]float32{12, 24, 36}))
 			Expect(stamps(out[calc.Index()])).To(Equal(stampsAt(1, 2, 3)))
 		})
+	})
+
+	Describe("Valid", func() {
+		DescribeTable("Should hold no valid data after a seek",
+			func(ctx SpecContext, prefix string, calculated bool) {
+				fast, fastIndex := create(ctx, prefix+"_fast", span(1, 12), seconds)
+				create(ctx, prefix+"_slow", []float64{1, 3, 5, 7, 9, 11}, tens)
+				keys := []channel.Key{fast.Key(), fastIndex.Key()}
+				if calculated {
+					calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+						Name:       prefix,
+						Expression: "return " + prefix + "_fast + " + prefix + "_slow",
+					}))
+					keys = []channel.Key{calc.Key(), calc.Index()}
+				}
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:   keys,
+					Bounds: telem.TimeRangeMax,
+				}))
+				Expect(iter.SeekFirst()).To(BeTrue())
+				Expect(iter.Valid()).To(BeFalse())
+				Expect(iter.Next(3 * telem.Second)).To(BeTrue())
+				Expect(iter.Valid()).To(BeTrue())
+				Expect(iter.SeekLE(secs(5))).To(BeTrue())
+				Expect(iter.Valid()).To(BeFalse())
+				Expect(iter.Close()).To(Succeed())
+			},
+			Entry("of a stored channel", "valid_stored", false),
+			Entry("of a calculated channel", "valid_calc", true),
+		)
 	})
 
 	Describe("Cuts", func() {

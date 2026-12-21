@@ -519,7 +519,9 @@ func (p *pacer) run(
 	default:
 		return false, errors.Newf("unknown iterator command %v", req.Command)
 	}
-	p.valid = ok && err == nil
+	// A seek leaves no data in view, as it does for stored channels.
+	moved := req.Command == CommandNext || req.Command == CommandPrev
+	p.valid = moved && ok && err == nil
 	return ok, err
 }
 
@@ -567,7 +569,11 @@ func (p *pacer) next(
 	span telem.TimeSpan,
 	send func(framer.Frame) error,
 ) (bool, error) {
-	if !p.positioned || p.cursor >= p.bounds.End {
+	if !p.positioned {
+		return false, nil
+	}
+	if p.cursor >= p.bounds.End {
+		p.prevStart = p.bounds.End
 		return false, nil
 	}
 	if !p.onSample && span != AutoSpan {
@@ -580,7 +586,7 @@ func (p *pacer) next(
 		}
 		p.cursor = first.Start
 	}
-	p.onSample = true
+	p.onSample, p.prevStart = true, p.cursor
 	if !p.pass.open {
 		if err := p.openPass(ctx, p.cursor, p.bounds.End); err != nil {
 			return false, err

@@ -21,6 +21,7 @@ from tests.driver.outage_case import (
     eventually,
     gap_bound,
 )
+from tests.driver.task import is_running
 
 RAW = "outage_effects_raw"
 CALC = "outage_effects_calc"
@@ -69,10 +70,6 @@ STATUS_TIMEOUT = 30 * sy.TimeSpan.SECOND
 DRAIN_TIMEOUT = 2 * sy.TimeSpan.MINUTE
 
 
-def _running(status: sy.task.Status) -> bool:
-    return status.details is not None and status.details.running
-
-
 def _in_outage(what: str, at: sy.Timestamp, outage: Outage) -> None:
     if not outage.start + gap_bound(outage.fault) <= at <= outage.end:
         raise AssertionError(
@@ -86,7 +83,6 @@ class _OutageEffects(ModbusOutageCase):
     of the outage."""
 
     def setup(self) -> None:
-        self.set_manual_timeout(300)
         super().setup()
         for name in (RAW, STAGE):
             index = create_time_index(self.core, f"{name}_time")
@@ -95,14 +91,11 @@ class _OutageEffects(ModbusOutageCase):
             )
         self.core.calculations.create(name=CALC, expression=f"return {RAW} * 2")
 
-    def _set_raw(self, value: int) -> None:
-        set_sim_register(RAW_REGISTER, value)
-
     def _stages(self) -> None:
-        self._set_raw(HIGH)
+        set_sim_register(RAW_REGISTER, HIGH)
         assert_sim_registers(STAGE_REGISTER, [1], timeout=STAGE_TIMEOUT)
         hold(HIGH_TIME, reason="many frames of the high input")
-        self._set_raw(0)
+        set_sim_register(RAW_REGISTER, 0)
         assert_sim_registers(STAGE_REGISTER, [2], timeout=STAGE_TIMEOUT)
 
     def run(self) -> None:
@@ -147,7 +140,7 @@ class _OutageEffects(ModbusOutageCase):
         write.start()
         arc_task.execute_command("start")
         wait.task(
-            self.core, arc_task.key, _running, since=start, timeout=STATUS_TIMEOUT
+            self.core, arc_task.key, is_running, since=start, timeout=STATUS_TIMEOUT
         )
         wait.samples(
             self.core, RAW, WARM_UP_SAMPLES, since=start, timeout=STATUS_TIMEOUT
