@@ -97,6 +97,17 @@ describe("Readout form", () => {
       expect(screen.queryByText("Auto")).toBeNull();
     });
 
+    it("should have a drag handle only when it has a width to start from", async () => {
+      render({}, "style");
+      const handle = async (): Promise<Element | null> =>
+        (await input())
+          .closest(".lyra-input__item")
+          ?.querySelector(".lyra-input__drag-btn") ?? null;
+      expect(await handle()).toBeNull();
+      await type("120");
+      expect(await handle()).not.toBeNull();
+    });
+
     it("should go back to automatic with its button", async () => {
       const { value } = render({ inlineSize: 120 }, "style");
       expect((await input()).value).toBe("120");

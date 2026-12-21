@@ -34,9 +34,9 @@ const (
 )
 
 // readoutNode returns the readout node that a stored value, string display, or state
-// indicator becomes, which draws as the old node did. It returns false for another
-// node. It drops the options of a state indicator, which InternStates links as an
-// enumeration.
+// indicator becomes, at the same place and with its side handles at the same height. It
+// returns false for another node. It drops the options of a state indicator, which
+// InternStates links as an enumeration.
 func readoutNode(
 	ctx context.Context,
 	old v13.NodeConfig,
@@ -89,7 +89,7 @@ func readoutNode(
 }
 
 // levels maps each size of a state indicator to the level of text it drew, whose
-// readout has the same height.
+// readout has the same height above its strip.
 var levels = map[v13.ComponentSize]text.Level{
 	v13.ComponentSizeTiny:   text.LevelSmall,
 	v13.ComponentSizeSmall:  text.LevelH5,

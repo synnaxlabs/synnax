@@ -81,6 +81,8 @@ const WidthField = (): ReactElement => (
           value={value}
           onChange={onChange}
           onClear={clear}
+          // A drag with no width to start from would start at zero.
+          showDragHandle={!auto}
           endContent={
             auto ? <Input.AutoBadge /> : Form.VALUE_WIDTH_INPUT_PROPS.endContent
           }

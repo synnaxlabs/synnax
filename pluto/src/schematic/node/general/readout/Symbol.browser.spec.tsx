@@ -626,6 +626,31 @@ describe("Readout", () => {
       );
     };
 
+    const BANDS = [
+      { key: "a", threshold: 5, color: color.construct("#ff0000"), flashing: false },
+    ];
+
+    it.each(["left", "top"] as const)(
+      "should keep the side points level when a strip shows, facing %s",
+      async (orientation) => {
+        const s = await setup({ orientation });
+        const root = s.find(".pluto-readout");
+        const level = (at: "left" | "right"): number =>
+          box.center(box.construct(s.find(`.react-flow__handle-${at}`))).y -
+          box.top(box.construct(root));
+        const plain = root.offsetHeight;
+        const before = [level("left"), level("right")];
+        await s.update({ redline: { bands: BANDS, smooth: false } });
+        await expect.poll(() => root.offsetHeight).toBeGreaterThan(plain);
+        expect(level("left")).toBeCloseTo(before[0], 1);
+        expect(level("right")).toBeCloseTo(before[1], 1);
+        const bottom = box.center(box.construct(s.find(".react-flow__handle-bottom")));
+        expect(
+          Math.abs(bottom.y - box.bottom(box.construct(root))),
+        ).toBeLessThanOrEqual(2);
+      },
+    );
+
     it("should sit on the four sides, and turn with the stored orientation", async () => {
       const s = await setup({ orientation: "left" });
       const at = (): location.Outer[] => ["1", "2", "3", "4"].map((h) => side(s, h));

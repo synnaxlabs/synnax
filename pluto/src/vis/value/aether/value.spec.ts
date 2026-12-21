@@ -466,7 +466,7 @@ describe("value/aether/Value", () => {
         s.source.setValue(text(v));
         return frame();
       };
-      return { frame, set };
+      return { frame, set, recorder: s.recorder };
     };
 
     it("should draw the number in the middle of its host", () => {
@@ -506,6 +506,23 @@ describe("value/aether/Value", () => {
       expect(set(1.5).point).toBe(point);
       vi.advanceTimersByTime(200);
       expect(set(1.5).x).toBe(show(1.5).frame().x);
+    });
+
+    it("should ask for a frame to center again when no more numbers arrive", () => {
+      const { frame, set, recorder } = show(100);
+      frame();
+      vi.advanceTimersByTime(1_000);
+      set(1.5);
+      vi.advanceTimersByTime(8_500);
+      recorder.clear();
+      vi.advanceTimersByTime(400);
+      expect(recorder.loopCalls).toHaveLength(0);
+      vi.advanceTimersByTime(200);
+      expect(recorder.loopCalls).toHaveLength(1);
+      expect(frame().x).toBe(show(1.5).frame().x);
+      recorder.clear();
+      vi.advanceTimersByTime(20_000);
+      expect(recorder.loopCalls).toHaveLength(0);
     });
 
     it("should hold the number still as its exponent gets shorter", () => {

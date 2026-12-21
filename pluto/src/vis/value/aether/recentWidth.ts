@@ -11,18 +11,30 @@ import { TimeSpan, type TimeStamp } from "@synnaxlabs/x";
 
 const HOLD = TimeSpan.seconds(10);
 
+interface Recent {
+  /** The greatest of the recent widths. */
+  width: number;
+  /** The time until the greatest width expires, if it is not the latest width. */
+  expiresIn?: TimeSpan;
+}
+
 /** Holds the greatest of the widths it saw in the last ten seconds. */
 export class RecentWidth {
   private readonly seen = new Map<number, TimeStamp>();
 
   /** Records width at now, and returns the greatest recent width. */
-  push(width: number, now: TimeStamp): number {
+  push(width: number, now: TimeStamp): Recent {
     this.seen.set(width, now);
     let greatest = width;
+    let greatestAt = now;
     this.seen.forEach((at, w) => {
-      if (now.span(at).greaterThan(HOLD)) this.seen.delete(w);
-      else if (w > greatest) greatest = w;
+      if (now.span(at).greaterThanOrEqual(HOLD)) this.seen.delete(w);
+      else if (w > greatest) {
+        greatest = w;
+        greatestAt = at;
+      }
     });
-    return greatest;
+    if (greatest === width) return { width };
+    return { width: greatest, expiresIn: HOLD.sub(now.span(greatestAt)) };
   }
 }

@@ -16,6 +16,7 @@ import {
   notation,
   type scale,
   text,
+  type TimeSpan,
   TimeStamp,
   xy,
 } from "@synnaxlabs/x";
@@ -169,6 +170,8 @@ interface InternalState {
   // The room that recent numbers took on each side of their decimals.
   recentWhole: RecentWidth;
   recentExponent: RecentWidth;
+  // Lays the group out again when a held width expires, as data may have stopped.
+  release?: ReturnType<typeof setTimeout>;
 }
 
 export class Value
@@ -222,6 +225,7 @@ export class Value
 
   override afterDelete(): void {
     const { internal: i } = this;
+    clearTimeout(i.release);
     i.stopListening?.();
     i.stopListeningBackground?.();
     i.staleness?.cleanup();
@@ -291,7 +295,22 @@ export class Value
     const wholeWidth = this.textWidth(whole);
     const most = recentWhole.push(wholeWidth, now);
     const tail = recentExponent.push(this.textWidth(exponent), now);
-    return { lead: most - wholeWidth, width: most + this.textWidth(decimals) + tail };
+    this.scheduleRelease(most.expiresIn);
+    this.scheduleRelease(tail.expiresIn);
+    return {
+      lead: most.width - wholeWidth,
+      width: most.width + this.textWidth(decimals) + tail.width,
+    };
+  }
+
+  // One timer is enough: the layout it asks for sets the next while a width is held.
+  private scheduleRelease(expiresIn?: TimeSpan): void {
+    const { internal: i } = this;
+    if (expiresIn == null || i.release != null) return;
+    i.release = setTimeout(() => {
+      i.release = undefined;
+      i.requestRender("data");
+    }, Math.ceil(expiresIn.milliseconds));
   }
 
   private layoutGroup(

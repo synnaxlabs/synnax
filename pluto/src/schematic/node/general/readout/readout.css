@@ -36,6 +36,12 @@
         border-bottom-right-radius: 0;
     }
 
+    /* The side points stay level with the content, so a strip never bends a line. */
+    &.pluto-readout--stripped .react-flow__handle-left,
+    &.pluto-readout--stripped .react-flow__handle-right {
+        margin-top: calc(var(--pluto-readout-strip-height) / -2);
+    }
+
     & .pluto-readout__strip {
         flex: none;
         height: var(--pluto-readout-strip-height);

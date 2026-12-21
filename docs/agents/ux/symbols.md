@@ -240,6 +240,8 @@
   the dashes and has the badge.
 - With an enumeration or a text channel, the number's fields and the Redline tab hide.
   Their stored settings stay.
+- The side connection points of a readout stay level with its number, with a strip or
+  without one, so a strip never bends a line. The bottom point sits under the strip.
 - Redline bands show in a 1.5rem strip under the box, and the box's bottom corners turn
   square. Each band's range is its color at 22%. A fill runs from the low end to the
   value, in the color of the band it is in, or gray l9 below the first band. A value in
