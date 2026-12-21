@@ -664,7 +664,7 @@ describe("ICD.Entries", () => {
 
     it("should make a binary request from typed bytes, answered by the message the entry reads", async () => {
       const key = await renderEntry();
-      const bytes = await typeText(/^New request bytes/, "0x01 0302");
+      const bytes = await typeText(/^Add request bytes/, "0x01 0302");
       const [entry] = await waitFor(async () => {
         const entries = await retrieveEntries(key);
         expect(entries[0].requests).toHaveLength(1);
@@ -699,7 +699,7 @@ describe("ICD.Entries", () => {
     it("should keep bytes that do not parse, with their error, and add no request", async () => {
       const key = await renderEntry();
       await expectRefused(
-        await typeText(/^New request bytes/, "01 0"),
+        await typeText(/^Add request bytes/, "01 0"),
         "01 0",
         BYTES_ERROR,
       );
@@ -708,7 +708,7 @@ describe("ICD.Entries", () => {
 
     it("should change the bytes of a request message in place", async () => {
       const key = await renderEntry();
-      await typeText(/^New request bytes/, "01");
+      await typeText(/^Add request bytes/, "01");
       const [entry] = await waitFor(async () => {
         const entries = await retrieveEntries(key);
         expect(entries[0].requests).toHaveLength(1);
@@ -729,9 +729,9 @@ describe("ICD.Entries", () => {
 
     it("should send one message for two requests of the same bytes", async () => {
       const key = await renderEntry();
-      await typeText(/^New request bytes/, "01");
+      await typeText(/^Add request bytes/, "01");
       await screen.findByLabelText(/^Request 1 bytes/);
-      await typeText(/^New request bytes/, "01");
+      await typeText(/^Add request bytes/, "01");
       const [entry] = await waitFor(async () => {
         const entries = await retrieveEntries(key);
         expect(entries[0].requests).toHaveLength(2);
@@ -745,7 +745,7 @@ describe("ICD.Entries", () => {
 
     it("should remove a request, and the message that its bytes made, when the bytes are cleared", async () => {
       const key = await renderEntry();
-      await typeText(/^New request bytes/, "01");
+      await typeText(/^Add request bytes/, "01");
       const [entry] = await waitFor(async () => {
         const entries = await retrieveEntries(key);
         expect(entries[0].requests).toHaveLength(1);
@@ -778,7 +778,7 @@ describe("ICD.Entries", () => {
       fireEvent.click(
         await screen.findByRole("treeitem", { name: new RegExp(format.name) }),
       );
-      await pickMessage(/^New request message/, "Query");
+      await pickMessage(/^Add request message/, "Query");
       await waitFor(async () =>
         expect((await retrieveEntries(key))[0].requests).toHaveLength(1),
       );
@@ -794,7 +794,7 @@ describe("ICD.Entries", () => {
       const level = icd.binaryFieldZ.parse({ name: "level", kind: "unsigned" });
       const payload = icd.binaryPayloadZ.parse({ format: "binary", fields: [level] });
       const { key } = await renderStored(payload);
-      await pickMessage(/^New request message/, "Message 1");
+      await pickMessage(/^Add request message/, "Message 1");
       const [entry] = await waitFor(async () => {
         const entries = await retrieveEntries(key);
         expect(entries[0].requests).toHaveLength(1);
@@ -809,7 +809,7 @@ describe("ICD.Entries", () => {
 
     it("should set the rate of a request", async () => {
       const key = await renderEntry();
-      await typeText(/^New request bytes/, "01");
+      await typeText(/^Add request bytes/, "01");
       await typeText(/^Request 1 rate/, "4");
       await waitFor(async () =>
         expect((await retrieveEntries(key))[0].requests[0]?.rate).toBe(4),
@@ -818,7 +818,7 @@ describe("ICD.Entries", () => {
 
     it("should show the error of a rate only on hover", async () => {
       await renderEntry();
-      await typeText(/^New request bytes/, "01");
+      await typeText(/^Add request bytes/, "01");
       const rate = await typeText(/^Request 1 rate/, "0");
       await waitFor(() => expect(rate.getAttribute("aria-invalid")).toBe("true"));
       expect(screen.queryByText(RATE_ERROR)).toBeNull();
@@ -857,7 +857,7 @@ describe("ICD.Entries", () => {
     it("should make a JSON request with a field for each value of a typed document", async () => {
       const json = icd.jsonPayloadZ.parse({ format: "json" });
       const { key, entry } = await renderStored(json);
-      await typeText(/^New request bytes/, '{"op":"read","args":{"n":2,"fast":true}}');
+      await typeText(/^Add request bytes/, '{"op":"read","args":{"n":2,"fast":true}}');
       const message = await awaitMessage(entry, "Request");
       expect(message.payload).toMatchObject({
         format: "json",

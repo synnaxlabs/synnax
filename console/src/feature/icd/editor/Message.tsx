@@ -109,13 +109,13 @@ export const Message = ({ path, autoFocus = false }: MessageProps): ReactElement
           </Input.Item>
         </Flex.Box>
         <Flex.Box x>
-          <ICD.CycleField
+          <ICD.SpanField
             path={path.cycleTime}
             label="Cycle time"
             placeholder="None"
             toValue={(span) => span}
           />
-          <ICD.CycleField
+          <ICD.SpanField
             path={path.replyTime}
             label="Reply time"
             placeholder="100 ms"

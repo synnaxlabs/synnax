@@ -10,7 +10,6 @@
 export * from "@/platform/icd/Bindings";
 export * from "@/platform/icd/configure";
 export * from "@/platform/icd/Confirm";
-export * from "@/platform/icd/CycleField";
 export * from "@/platform/icd/dataType";
 export * from "@/platform/icd/default";
 export * from "@/platform/icd/Details";
@@ -34,6 +33,7 @@ export * from "@/platform/icd/redeploy";
 export * from "@/platform/icd/Replies";
 export * from "@/platform/icd/reuse";
 export * from "@/platform/icd/route";
+export * from "@/platform/icd/SpanField";
 export * from "@/platform/icd/stored";
 export { configureTargets } from "@/platform/icd/targetChannels";
 export * from "@/platform/icd/Targets";

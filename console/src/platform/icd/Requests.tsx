@@ -31,12 +31,7 @@ import { writeFields } from "@/platform/icd/read";
 import { RepliesField } from "@/platform/icd/Replies";
 import { removeMessage } from "@/platform/icd/sources";
 import { WordValue } from "@/platform/icd/States";
-import {
-  formatTyped,
-  mergeTyped,
-  parseTyped,
-  TYPED_PLACEHOLDERS,
-} from "@/platform/icd/typed";
+import { formatTyped, mergeTyped, parseTyped } from "@/platform/icd/typed";
 import { ValueField } from "@/platform/icd/ValueField";
 import { hasWords } from "@/platform/icd/words";
 import { initialValue, request } from "@/platform/icd/write/write";
@@ -150,9 +145,9 @@ interface RequestRowProps {
   /** The write of the request in the task form. Absent when the row holds none. */
   path?: deep.Path<icd.WriteMessage>;
   /** The write of the request. Absent when the row holds none. */
-  write?: icd.WriteMessage;
-  /** Sets the write of the row, or clears it with undefined. */
-  onSet: (write: icd.WriteMessage | undefined) => void;
+  value?: icd.WriteMessage;
+  /** Called with the write of the row, or undefined when it is cleared. */
+  onChange: (value: icd.WriteMessage | undefined) => void;
   /** The key of each message that the task made. */
   made: RefObject<Set<string>>;
   /** The rate field of a request. */
@@ -173,19 +168,19 @@ const RequestRow = ({
   form,
   format,
   path,
-  write,
-  onSet,
+  value,
+  onChange,
   made,
   rate,
 }: RequestRowProps): ReactElement => {
   const ctx = PForm.useContext();
   const isPreview = Task.useIsPreview();
   const messages = PForm.useFieldValue(PICD.formPath.messages, { ctx: form });
-  const message = messages.find(({ key }) => key === write?.message);
+  const message = messages.find(({ key }) => key === value?.message);
   const typed = message == null ? null : formatTyped(message.payload);
   const set = (next: icd.WriteMessage | undefined) => {
-    const left = write?.message;
-    onSet(next);
+    const left = value?.message;
+    onChange(next);
     if (left == null || left === next?.message || !made.current.has(left)) return;
     if (used(ctx.get(ENTRIES).value, icdKey, left)) return;
     made.current.delete(left);
@@ -226,7 +221,7 @@ const RequestRow = ({
         <Flex.Box x align="center">
           <Select.Simple<icd.MessageKey>
             resourceName="message"
-            value={write?.message}
+            value={value?.message}
             onChange={handlePick}
             allowNone={kind === "start"}
             preview={isPreview}
@@ -249,7 +244,7 @@ const RequestRow = ({
               showLabel={false}
               value={message?.payload}
               onChange={handleType}
-              placeholder={TYPED_PLACEHOLDERS[format]}
+              placeholder="None"
               optional
               preview={isPreview}
               format={(p) => formatTyped(p) ?? ""}
@@ -316,8 +311,8 @@ export const Requests = ({
         label="Start request"
         kind="start"
         path={start == null ? undefined : deep.present(path.startRequest)}
-        write={start ?? undefined}
-        onSet={(write) => ctx.set(path.startRequest, write)}
+        value={start ?? undefined}
+        onChange={(write) => ctx.set(path.startRequest, write)}
       />
       {requests.map(({ key, message }, i) => {
         const label = `Request ${i + 1}`;
@@ -328,8 +323,8 @@ export const Requests = ({
             label={label}
             kind="request"
             path={path.requests[key].message}
-            write={message}
-            onSet={(write) => {
+            value={message}
+            onChange={(write) => {
               if (write == null) list.remove(key);
               else ctx.set(path.requests[key].message, write);
             }}
@@ -352,9 +347,9 @@ export const Requests = ({
       {!isPreview && (
         <RequestRow
           {...shared}
-          label="New request"
+          label="Add request"
           kind="new"
-          onSet={(write) => {
+          onChange={(write) => {
             if (write != null) list.push(bus.requestZ.parse({ message: write }));
           }}
         />

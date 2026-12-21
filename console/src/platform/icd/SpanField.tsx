@@ -12,7 +12,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { type CrudeTimeSpan, type deep, TimeSpan } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-export interface CycleFieldProps<V extends CrudeTimeSpan> {
+export interface SpanFieldProps<V extends CrudeTimeSpan> {
   /** The path of the span in the form. */
   path: deep.Target<V | undefined>;
   label: string;
@@ -31,12 +31,12 @@ const spanOf = (value: CrudeTimeSpan | string): TimeSpan =>
  * alone is in milliseconds, and clearing the input removes the span. It refuses a span
  * under 1ns or past the largest time span.
  */
-export const CycleField = <V extends CrudeTimeSpan>({
+export const SpanField = <V extends CrudeTimeSpan>({
   path,
   label,
   placeholder,
   toValue,
-}: CycleFieldProps<V>): ReactElement => {
+}: SpanFieldProps<V>): ReactElement => {
   const { set, remove, mode } = PForm.useContext();
   const state = PForm.useFieldState<CrudeTimeSpan | string | undefined>(path, {
     optional: true,

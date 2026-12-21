@@ -19,13 +19,6 @@ import {
   parseHexBytes,
 } from "@/platform/icd/FormattedField";
 
-/** The text that the input of typed bytes shows while it is empty, by format. */
-export const TYPED_PLACEHOLDERS: Record<payload.Format, string> = {
-  binary: "Bytes, such as 01 03",
-  text: "Text, such as READ?\\r\\n",
-  json: 'JSON, such as {"op":"read"}',
-};
-
 const ERRORS: Record<payload.Format, string> = {
   binary: "Bytes must be pairs of hex digits, such as 01 03",
   text: "Text must use escapes such as \\n or \\x1F",

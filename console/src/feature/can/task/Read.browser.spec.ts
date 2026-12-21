@@ -53,7 +53,7 @@ describe("CAN read task form", () => {
     await addEntry();
     await findDetailsButton("Add message");
     expect(screen.queryByLabelText(/^Start request/)).toBeNull();
-    expect(screen.queryByLabelText(/^New request/)).toBeNull();
+    expect(screen.queryByLabelText(/^Add request/)).toBeNull();
   });
 
   it("should mark a new entry until its message has a CAN identifier", async () => {
