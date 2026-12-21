@@ -288,7 +288,8 @@ TEST(Source, SendsStartRequestAgainAfterErrorOfPort) {
     const auto src = f.source(
         std::make_shared<Sessions>(Session::Config{
             .backend = backend,
-            .min_backoff = x::telem::TimeSpan::ZERO(),
+            .min_backoff = x::telem::MILLISECOND,
+            .max_backoff = 10 * x::telem::MILLISECOND,
         }),
         ASSERT_NIL_P(
             Requester::create(
@@ -305,10 +306,13 @@ TEST(Source, SendsStartRequestAgainAfterErrorOfPort) {
     x::telem::Frame fr(2);
     ASSERT_NIL(src->read(cancel, fr).error);
     ASSERT_EQ(backend->sent().size(), 2);
+    // The bus stays down until the source reads the error.
+    backend->fail(x::errors::Error(transport::UNREACHABLE_ERROR, "can0 is down"));
     backend->push(
         {.err = x::errors::Error(transport::UNREACHABLE_ERROR, "can0 went down.")}
     );
     ASSERT_OCCURRED_AS(read(*src, fr).error, transport::UNREACHABLE_ERROR);
+    backend->fail(x::errors::NIL);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (backend->sent().size() < 3 && std::chrono::steady_clock::now() < deadline)
         src->read(cancel, fr);
