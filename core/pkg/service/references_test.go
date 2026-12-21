@@ -584,7 +584,6 @@ var _ = Describe("References", Ordered, func() {
 					Group:    "Plant",
 					EdgeNode: "Line1",
 					Tag:      "Pressure",
-					Index:    b.idx,
 					Channel:  b.state,
 				}}}
 				br.Writes = []broker.Write{{Variant: broker.SparkplugWrite{
@@ -604,46 +603,87 @@ var _ = Describe("References", Ordered, func() {
 					Entry(&br).
 					Exec(ctx, tx)
 				return gorp.FormatKey(br.Key), err
-			}, true, true),
+			}, false, true),
 		)
 
-		It("Should refuse deleting the channel of a Kafka cluster read, and its index "+
-			"by the channel's own index link", func(ctx SpecContext) {
-			idx, state, _ := createBindingChannels(ctx)
-			c := cluster.Cluster{
-				Key:       uuid.New(),
-				Rack:      layer.Rack.EmbeddedKey,
-				Name:      "Plant Cluster",
-				Transport: cluster.Transport{Variant: cluster.PlaintextTransport{}},
-				Brokers:   []net.Address{{Host: "kafka.example.com"}},
-				Auth:      cluster.Auth{Variant: cluster.NoneAuth{}},
-				Reads: []cluster.Read{{
-					Topic:   "plant/temp",
-					Message: uuid.New(),
-					Channel: state.Key(),
-				}},
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return gorp.NewCreate[cluster.Key, *cluster.Cluster]().
+		DescribeTable("Should refuse deleting the channel of a record's read, and its "+
+			"index by the channel's own index link",
+			func(
+				ctx SpecContext,
+				create func(
+					ctx SpecContext,
+					tx gorp.Tx,
+					state channel.Key,
+				) (gorp.Target, error),
+			) {
+				idx, state, _ := createBindingChannels(ctx)
+				var holder gorp.Target
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+					holder, err = create(ctx, tx, state.Key())
+					return err
+				})).To(Succeed())
+				deleteChannel := func(k channel.Key) error {
+					return db.WithTx(ctx, func(tx gorp.Tx) error {
+						return layer.Channel.NewWriter(tx).Delete(ctx, k, false)
+					})
+				}
+				Expect(deleteChannel(idx.Key())).To(MatchError(gorp.RestrictError{
+					Target:    gorp.NewTarget("channel", idx.Key()),
+					Holder:    gorp.NewTarget("channel", state.Key()),
+					Reference: "index",
+				}))
+				Expect(deleteChannel(state.Key())).To(MatchError(gorp.RestrictError{
+					Target:    gorp.NewTarget("channel", state.Key()),
+					Holder:    holder,
+					Reference: "reads.channel",
+				}))
+			},
+			Entry("Kafka cluster", func(
+				ctx SpecContext,
+				tx gorp.Tx,
+				state channel.Key,
+			) (gorp.Target, error) {
+				c := cluster.Cluster{
+					Key:       uuid.New(),
+					Rack:      layer.Rack.EmbeddedKey,
+					Name:      "Plant Cluster",
+					Transport: cluster.Transport{Variant: cluster.PlaintextTransport{}},
+					Brokers:   []net.Address{{Host: "kafka.example.com"}},
+					Auth:      cluster.Auth{Variant: cluster.NoneAuth{}},
+					Reads: []cluster.Read{{
+						Topic:   "plant/temp",
+						Message: uuid.New(),
+						Channel: state,
+					}},
+				}
+				err := gorp.NewCreate[cluster.Key, *cluster.Cluster]().
 					Entry(&c).
 					Exec(ctx, tx)
-			})).To(Succeed())
-			deleteChannel := func(k channel.Key) error {
-				return db.WithTx(ctx, func(tx gorp.Tx) error {
-					return layer.Channel.NewWriter(tx).Delete(ctx, k, false)
-				})
-			}
-			Expect(deleteChannel(idx.Key())).To(MatchError(gorp.RestrictError{
-				Target:    gorp.NewTarget("channel", idx.Key()),
-				Holder:    gorp.NewTarget("channel", state.Key()),
-				Reference: "index",
-			}))
-			Expect(deleteChannel(state.Key())).To(MatchError(gorp.RestrictError{
-				Target:    gorp.NewTarget("channel", state.Key()),
-				Holder:    gorp.NewTarget("kafka_cluster", c.Key),
-				Reference: "reads.channel",
-			}))
-		})
+				return gorp.NewTarget("kafka_cluster", c.Key), err
+			}),
+			Entry("MQTT broker", func(
+				ctx SpecContext,
+				tx gorp.Tx,
+				state channel.Key,
+			) (gorp.Target, error) {
+				var br broker.Broker
+				br.SetDefaults()
+				br.Key = uuid.New()
+				br.Rack = layer.Rack.EmbeddedKey
+				br.Name = "Plant Broker"
+				br.Address.Host = "mqtt.example.com"
+				br.Reads = []broker.Read{{Variant: broker.SparkplugRead{
+					Group:    "Plant",
+					EdgeNode: "Line1",
+					Tag:      "Pressure",
+					Channel:  state,
+				}}}
+				err := gorp.NewCreate[broker.Key, *broker.Broker]().
+					Entry(&br).
+					Exec(ctx, tx)
+				return gorp.NewTarget("mqtt_broker", br.Key), err
+			}),
+		)
 	})
 
 	Describe("Schematic and table channels", func() {
