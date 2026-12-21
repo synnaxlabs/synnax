@@ -73,8 +73,11 @@ var _ = Describe("Head", func() {
 		chunks := binary.LittleEndian.Uint64(b[88:])
 		Expect(chunks).To(Equal(table + 9*24))
 		Expect(uint64(len(b))).To(Equal(chunks + 4))
-		Expect(b[100:508]).To(Equal(make([]byte, 408)))
-		Expect(b[512:4096]).To(Equal(make([]byte, 3584)))
+		Expect(b[100 : 100+9*24]).To(Equal(b[table:chunks]))
+		Expect(b[100+9*24 : 508]).To(Equal(make([]byte, 408-9*24)))
+		Expect(b[512 : 512+len(b)-int(chunks)]).To(Equal(b[chunks:]))
+		Expect(b[512+len(b)-int(chunks) : 4096]).
+			To(Equal(make([]byte, 3584-(len(b)-int(chunks)))))
 		Expect(binary.LittleEndian.Uint32(b[508:])).
 			To(Equal(place.Head(db, generation, 0, 1).Sum(b[:508])))
 		Expect(binary.LittleEndian.Uint32(b[96:])).
