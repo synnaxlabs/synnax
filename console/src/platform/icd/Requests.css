@@ -14,3 +14,8 @@
     flex: none;
     width: 16rem;
 }
+
+/* A rate ends its row, so the rates of all requests line up. */
+.lyra-input__container:has(> .console-request__rate) {
+    margin-left: auto;
+}
