@@ -113,8 +113,7 @@ func unrecorded(
 // syncRecordedClocks gives storage the key of each index channel in the table, so no
 // writer takes one as the clock of a group with no index. recordedMu orders the calls,
 // so the last read of the table wins. A failed read logs its error and leaves the set
-// as
-// it was.
+// as it was.
 func (s *Service) syncRecordedClocks(ctx context.Context) {
 	s.recordedMu.Lock()
 	defer s.recordedMu.Unlock()
@@ -142,12 +141,15 @@ func setRecordedClocks(ctx context.Context, db *gorp.DB, ts *cesium.DB) error {
 func recordedClocks(channels []Channel) []cesium.ChannelKey {
 	keys := make([]cesium.ChannelKey, 0, len(channels))
 	for _, c := range channels {
-		if c.IsIndex && !c.Virtual && !c.Key().Free() {
+		if recordsClock(c) {
 			keys = append(keys, cesium.ChannelKey(c.Key()))
 		}
 	}
 	return keys
 }
+
+// recordsClock reports whether c is an index channel that storage holds.
+func recordsClock(c Channel) bool { return c.IsIndex && !c.Virtual && !c.Key().Free() }
 
 // checkStorage drops the storage of each pending drop left, then raises the key
 // counters above each key that storage holds and each key in recorded, the keys of the

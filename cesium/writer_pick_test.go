@@ -821,6 +821,24 @@ var _ = Describe("Picked clocks", func() {
 		})).Error().To(MatchError(ContainSubstring("no clock keys")))
 	})
 
+	It("Should fail an open that must pick a clock before SetRecordedClocks", func(
+		ctx SpecContext,
+	) {
+		fresh := &clockLease{}
+		bare := mustOpenDBOnFS(
+			ctx,
+			xfs.NewMem(),
+			cesium.WithPointerLog(),
+			cesium.WithClockKeys(fresh.take),
+		)
+		index, data := GenerateChannelKey(), GenerateChannelKey()
+		Expect(bare.OpenWriter(ctx, cesium.WriterConfig{
+			Types:  testutil.Types(withIndex(index, data, telem.Int64T)...),
+			Groups: []cesium.Group{group(data)},
+		})).Error().To(MatchError(ContainSubstring("SetRecordedClocks was not called")))
+		Expect(fresh.count()).To(BeZero())
+	})
+
 	DescribeTable("Should refuse an open before it leases a clock or makes a file",
 		func(
 			ctx SpecContext,

@@ -23,10 +23,11 @@ import (
 // delete gets new Reads, so a read that opened before the delete can tell.
 type keyReads struct {
 	mu sync.Mutex
-	m  map[ChannelKey]heldReads
+	m  map[ChannelKey]clockedReads
 }
 
-type heldReads struct {
+// clockedReads is the Reads of a key and its home clock.
+type clockedReads struct {
 	reads *unary.Reads
 	clock ChannelKey
 }
@@ -110,7 +111,7 @@ func (e *engine) readsOfSegment(key ChannelKey, seg state.Segment) *unary.Reads 
 		return h.reads
 	}
 	if e.reads.m == nil {
-		e.reads.m = make(map[ChannelKey]heldReads)
+		e.reads.m = make(map[ChannelKey]clockedReads)
 	}
 	r := unary.NewReads(e.Instrumentation, channel.Channel{
 		Key:      key,
@@ -118,7 +119,7 @@ func (e *engine) readsOfSegment(key ChannelKey, seg state.Segment) *unary.Reads 
 		IsIndex:  seg.Clock == key,
 		Index:    seg.Clock,
 	})
-	e.reads.m[key] = heldReads{reads: r, clock: seg.Clock}
+	e.reads.m[key] = clockedReads{reads: r, clock: seg.Clock}
 	return r
 }
 

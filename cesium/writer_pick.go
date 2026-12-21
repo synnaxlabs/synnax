@@ -26,6 +26,12 @@ var errNoClockKeys = errors.New(
 	"no clock keys for a group that continues no clock",
 )
 
+// errNoRecordedClocks is the error of an open that must pick a clock before the first
+// SetRecordedClocks.
+var errNoRecordedClocks = errors.New(
+	"a group with no index needs a clock, and SetRecordedClocks was not called",
+)
+
 // logGroup is a group of an open on the pointer log layout.
 type logGroup struct {
 	w *logWriter
@@ -103,9 +109,7 @@ func (db *DB) pickClocks(ctx context.Context, groups []logGroup) error {
 	recorded := db.mu.recorded != nil
 	db.mu.RUnlock()
 	if !recorded {
-		return errors.New(
-			"a group with no index needs a clock, and SetRecordedClocks was not called",
-		)
+		return errNoRecordedClocks
 	}
 	clocks := make([]ChannelKey, len(pick))
 	var offers []state.Offer
@@ -278,8 +282,7 @@ func (db *DB) mayHideClock(key ChannelKey) bool {
 }
 
 // makeKeyDir makes the directory of key, which has no segment and no part, and syncs
-// the
-// root, so that the directory is durable before the log names a segment in it.
+// the root, so that the directory is durable before the log names a segment in it.
 func (e *engine) makeKeyDir(key ChannelKey) error {
 	if _, err := e.fs.Sub(keyToDirName(key)); err != nil {
 		return err
