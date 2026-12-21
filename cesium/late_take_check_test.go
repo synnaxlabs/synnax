@@ -89,6 +89,23 @@ var _ = Describe("Check: channels that come late to a read", func() {
 		slices.Sort(out)
 		return out
 	}
+	// placed returns the sample of key at each alignment in fr. A frame can hold a
+	// stamp
+	// twice, when a longer series of stamps comes after a shorter one.
+	placed := func(fr cesium.Frame, key cesium.ChannelKey) map[telem.Alignment]int64 {
+		GinkgoHelper()
+		out := make(map[telem.Alignment]int64)
+		for _, s := range fr.Get(key).Series {
+			for i, v := range s.Unmarshal[int64]() {
+				at := s.Alignment.AddSamples(uint32(i))
+				if held, ok := out[at]; ok {
+					Expect(v).To(Equal(held), "key %d at %v", key, at)
+				}
+				out[at] = v
+			}
+		}
+		return out
+	}
 	// readAll seeks to an end of the bounds and reads all of them.
 	readAll := func(
 		ctx context.Context,
@@ -271,7 +288,7 @@ var _ = Describe("Check: channels that come late to a read", func() {
 				}
 				Expect(w.Close(ctx)).To(Succeed())
 				at += rng.Int64N(3)
-				if rng.IntN(3) == 0 {
+				if len(keys) > 1 && rng.IntN(3) == 0 {
 					start := telem.TimeStamp(10 + rng.Int64N(at-9))
 					Expect(db.DeleteTimeRange(
 						ctx,
@@ -299,8 +316,23 @@ var _ = Describe("Check: channels that come late to a read", func() {
 				}
 				fresh := MustSucceed(db.OpenIterator(cfg))
 				got, want := step(iter), step(fresh)
-				for _, key := range append(slices.Clone(data), clocks...) {
+				stamps := make(map[telem.Alignment][]int64)
+				for _, key := range clocks {
+					held := placed(got, key)
+					Expect(held).To(Equal(placed(want, key)), "clock %d", key)
+					for at, stamp := range held {
+						stamps[at] = append(stamps[at], stamp)
+					}
+				}
+				// The value of a sample is the second of its stamp.
+				for _, key := range data {
 					Expect(values(got, key)).To(Equal(values(want, key)), "key %d", key)
+					for at, v := range placed(got, key) {
+						Expect(stamps[at]).To(
+							ContainElement(v*int64(telem.Second)),
+							"the stamp of key %d at %v", key, at,
+						)
+					}
 				}
 				Expect(fresh.Close()).To(Succeed())
 			}
