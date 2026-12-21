@@ -486,12 +486,13 @@ describe("createStore", () => {
     const before = await clusterKeys(CLUSTER_KEY);
     expect(before.length).toBeGreaterThan(0);
     store.dispatch(Session.Core.remove(REMOTE_KEY));
-    // A purge runs in the write queue before the save of the removal.
     await waitForPersisted(
       db,
       (p) => p.core != null && p.core.cores[REMOTE_KEY] == null,
       "the removal has not been persisted yet",
     );
+    // A purge queues behind the swap that saves the removal, so a flush waits for it.
+    await Session.Persist.flush(store.dispatch);
     // The local Core reaches the same cluster, so its state outlives the removal.
     expect(await clusterKeys(CLUSTER_KEY)).toEqual(before);
   });
