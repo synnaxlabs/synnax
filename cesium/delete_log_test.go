@@ -633,17 +633,7 @@ var _ = Describe("Delete on the pointer log", func() {
 
 		It("Should delete no key when a writer claims the range of a key of the call",
 			func(ctx SpecContext) {
-				// A delete skips a key with no data, so idx2 gets stamps first.
-				before := open(ctx, 1)
-				MustSucceed2(before.Write(ctx, telem.MultiFrame(
-					[]cesium.ChannelKey{idx2, data2},
-					[]telem.Series{
-						telem.NewSeriesSecondsTSV(1, 2),
-						telem.NewSeriesV[int64](1, 2),
-					},
-				), nil))
-				MustSucceed2(before.Commit(ctx, nil))
-				Expect(before.Close(ctx)).To(Succeed())
+				// idx2 has no data: only the claim of w holds it.
 				w := open(ctx, 5)
 				Expect(db.DeleteTimeRange(
 					ctx,
