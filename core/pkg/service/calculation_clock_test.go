@@ -122,16 +122,22 @@ var _ = Describe("Calculation clock upgrade", func() {
 		})
 		return data
 	}
-	// virtual creates a virtual channel and its virtual index.
+	// virtual creates a free virtual channel and its index.
 	virtual := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
 		idx := channel.Channel{
-			Name:     name + "_time",
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-			Virtual:  true,
+			Name:        name + "_time",
+			DataType:    telem.TimestampT,
+			IsIndex:     true,
+			Virtual:     true,
+			Leaseholder: node.KeyFree,
 		}
-		ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
+		ch := channel.Channel{
+			Name:        name,
+			DataType:    telem.Float32T,
+			Virtual:     true,
+			Leaseholder: node.KeyFree,
+		}
 		write(ctx, func(tx gorp.Tx) error {
 			w := old.layer.Channel.NewWriter(tx)
 			if err := w.Create(ctx, &idx); err != nil {

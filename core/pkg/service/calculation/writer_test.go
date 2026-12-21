@@ -1077,16 +1077,18 @@ var _ = Describe("Writer", func() {
 				func(ctx SpecContext) {
 					stored(ctx, "empty")
 					index := createChannel(ctx, channel.Channel{
-						Name:     "live_time",
-						DataType: telem.TimestampT,
-						IsIndex:  true,
-						Virtual:  true,
+						Name:        "live_time",
+						DataType:    telem.TimestampT,
+						IsIndex:     true,
+						Virtual:     true,
+						Leaseholder: dnode.KeyFree,
 					})
 					live := createChannel(ctx, channel.Channel{
-						Name:       "live",
-						DataType:   telem.Float32T,
-						Virtual:    true,
-						LocalIndex: index.LocalKey,
+						Name:        "live",
+						DataType:    telem.Float32T,
+						Virtual:     true,
+						Leaseholder: dnode.KeyFree,
+						LocalIndex:  index.LocalKey,
 					})
 					out := createVirtual(ctx, "out")
 					c := calculation.Calculation{
