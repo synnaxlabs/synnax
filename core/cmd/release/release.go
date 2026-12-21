@@ -7,13 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package release signs release files with the ML-DSA-87 release signing key. The seed
-// of the key comes from an environment variable or stdin, never from an argument, and
-// the package never writes it.
+// Package release signs release files with the ML-DSA-87 or the Ed25519 release signing
+// key. The seed of the key comes from an environment variable or stdin, never from an
+// argument, and the package never writes it.
 package release
 
 import (
 	"bytes"
+	"crypto"
+	"crypto/ed25519"
 	"crypto/mldsa"
 	"crypto/sha512"
 	"encoding/base64"
@@ -29,14 +31,18 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// seedEnv is the environment variable that holds the base64 seed of the signing key.
-const seedEnv = "RELEASE_ML_DSA_KEY"
+// seedEnvs are the environment variables that hold the base64 seed of the signing key
+// of each algorithm.
+var seedEnvs = map[string]string{
+	release.MLDSA87: "RELEASE_ML_DSA_KEY",
+	release.Ed25519: "RELEASE_ED25519_KEY",
+}
 
 const usage = `Usage:
-  sign -kid <id> -version <version> [-name <name>] <file>
-      Writes the signed statement of <file> to stdout. The seed comes from ` +
-	seedEnv + `,
-      or from stdin when ` + seedEnv + ` is not set.
+  sign [-alg ML-DSA-87|Ed25519] -kid <id> -version <version> [-name <name>] <file>
+      Writes the signed statement of <file> to stdout. The seed comes from
+      RELEASE_ML_DSA_KEY or RELEASE_ED25519_KEY, by algorithm, or from stdin when that
+      variable is not set.
 `
 
 // maxSeedSize is far above the size of a base64 seed, 44 bytes.
@@ -58,6 +64,7 @@ func Run(
 ) error {
 	flags := flag.NewFlagSet("sign", flag.ContinueOnError)
 	flags.SetOutput(stderr)
+	alg := flags.String("alg", release.MLDSA87, "algorithm: ML-DSA-87 or Ed25519")
 	kid := flags.String("kid", "", "ID of the signing key")
 	version := flags.String("version", "", "release version, without a v prefix")
 	name := flags.String("name", "", "name of the file in its release")
@@ -70,11 +77,15 @@ func Run(
 	if strings.HasPrefix(*version, "v") {
 		return usageError(stderr, "-version must not start with v")
 	}
+	seedEnv, ok := seedEnvs[*alg]
+	if !ok {
+		return usageError(stderr, "-alg must be ML-DSA-87 or Ed25519")
+	}
 	path := flags.Arg(0)
 	if *name == "" {
 		*name = filepath.Base(path)
 	}
-	priv, err := readKey(getenv, stdin)
+	priv, err := readKey(*alg, getenv(seedEnv), seedEnv, stdin)
 	if err != nil {
 		return err
 	}
@@ -90,10 +101,13 @@ func Run(
 	return err
 }
 
-// readKey reads the base64 seed from seedEnv, or from stdin when seedEnv is empty. An
-// error never holds the seed.
-func readKey(getenv func(string) string, stdin io.Reader) (*mldsa.PrivateKey, error) {
-	text := []byte(getenv(seedEnv))
+// readKey reads the base64 seed of a key of alg from env, the value of the variable
+// envName, or from stdin when env is empty. An error never holds the seed.
+func readKey(
+	alg, env, envName string,
+	stdin io.Reader,
+) (crypto.Signer, error) {
+	text := []byte(env)
 	if len(text) == 0 {
 		var err error
 		if text, err = io.ReadAll(io.LimitReader(stdin, maxSeedSize)); err != nil {
@@ -105,17 +119,24 @@ func readKey(getenv func(string) string, stdin io.Reader) (*mldsa.PrivateKey, er
 		return nil, errors.Wrapf(
 			validate.ErrValidation,
 			"set %s or write the seed to stdin",
-			seedEnv,
+			envName,
 		)
+	}
+	size := mldsa.PrivateKeySize
+	if alg == release.Ed25519 {
+		size = ed25519.SeedSize
 	}
 	seed := make([]byte, base64.StdEncoding.DecodedLen(len(text)))
 	n, err := base64.StdEncoding.Decode(seed, text)
-	if err != nil || n != mldsa.PrivateKeySize {
+	if err != nil || n != size {
 		return nil, errors.Wrapf(
 			validate.ErrValidation,
 			"the seed must be %d bytes in base64",
-			mldsa.PrivateKeySize,
+			size,
 		)
+	}
+	if alg == release.Ed25519 {
+		return ed25519.NewKeyFromSeed(seed[:n]), nil
 	}
 	return mldsa.NewPrivateKey(mldsa.MLDSA87(), seed[:n])
 }

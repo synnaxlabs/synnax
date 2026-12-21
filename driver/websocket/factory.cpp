@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "client/cpp/status/types.gen.h"
+#include "client/cpp/synnax.h"
 #include "client/cpp/tls/types.gen.h"
 #include "client/cpp/websocket/json.gen.h"
 #include "client/cpp/websocket/server/json.gen.h"
@@ -28,6 +29,7 @@
 #include "driver/bus/factory.h"
 #include "driver/curl/curl.h"
 #include "driver/curl/secrets.h"
+#include "driver/transport/connection.h"
 #include "driver/transport/errors.h"
 #include "driver/transport/transport.h"
 #include "driver/websocket/client.h"
@@ -68,6 +70,16 @@ std::pair<std::string, CURLUcode> with_query(
     curl_free(url);
     curl_url_cleanup(u);
     return {std::move(result), code};
+}
+
+/// @returns the stored settings of server that a connection depends on. It holds the
+/// keys of the secrets and not their values, so a task can share the live connection of
+/// another task after a secret changed.
+x::json::json connection_settings(const server::Server &server) {
+    auto settings = server.to_json();
+    settings.erase("name");
+    settings.erase("status");
+    return settings;
 }
 }
 
@@ -148,17 +160,11 @@ std::pair<Device, x::errors::Error> retrieve(
         };
     auto [srv, err] = client.websocket.servers.retrieve(server_key);
     if (err) return {Device{}, err};
-    auto [cfg, cfg_err] = read_connection(srv, reader);
-    if (cfg_err) return {Device{}, cfg_err};
-    return {
-        Device{
-            .key = srv.key.to_string(),
-            .name = std::move(srv.name),
-            .props = std::move(cfg),
-            .rack = srv.rack,
-        },
-        x::errors::NIL,
-    };
+    if (const auto cfg_err = read_connection(srv, reader).second)
+        return {Device{}, cfg_err};
+    Device dev{.key = srv.key.to_string(), .name = srv.name, .rack = srv.rack};
+    dev.props = std::move(srv);
+    return {std::move(dev), x::errors::NIL};
 }
 
 transport::Report report_status(std::shared_ptr<task::Context> ctx, const Device &dev) {
@@ -195,19 +201,29 @@ transport::Report report_status(std::shared_ptr<task::Context> ctx, const Device
 }
 
 std::unique_ptr<task::Factory> create_factory(std::shared_ptr<secret::Reader> reader) {
-    auto devices = std::make_shared<Devices>(open);
+    auto connections = std::make_shared<transport::Connections>();
     return std::make_unique<bus::Factory<
         synnax::websocket::ReadConfig,
         synnax::websocket::WriteConfig,
-        Config>>(bus::FactoryConfig<Config>{
+        server::Server>>(bus::FactoryConfig<server::Server>{
         .name = INTEGRATION_NAME,
         .read_type = READ_TASK_TYPE,
         .write_type = WRITE_TASK_TYPE,
         .kind = "WebSocket",
         .connect =
-            [devices](const Device &dev, const transport::Report &report) {
-                return devices->acquire(dev, report);
-            },
+            [connections, reader](
+                const std::shared_ptr<task::Context> &,
+                const Device &dev,
+                const transport::Report &report
+            ) -> std::pair<std::shared_ptr<transport::Connection>, x::errors::Error> {
+            auto [cfg, err] = read_connection(dev.props, *reader);
+            if (err) return {nullptr, err};
+            return connections->acquire(
+                dev.key,
+                connection_settings(dev.props),
+                {.open = [cfg = std::move(cfg)] { return open(cfg); }, .report = report}
+            );
+        },
         .retrieve = [reader = std::move(reader)](
                         const synnax::Synnax &client,
                         const std::string &key

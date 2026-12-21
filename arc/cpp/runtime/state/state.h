@@ -53,9 +53,21 @@ struct Value {
 
 using ChannelDigest = stl::channels::Digest;
 
+/// @brief returns the channels of each group that the compiler merged in prog.
+inline std::vector<std::vector<types::ChannelKey>> merged_groups(const ir::IR &prog) {
+    std::vector<std::vector<types::ChannelKey>> merged;
+    if (!prog.time_groups.has_value()) return merged;
+    merged.reserve(prog.time_groups->size());
+    for (const auto &g: *prog.time_groups)
+        merged.push_back(g.channels);
+    return merged;
+}
+
 struct Config {
     ir::IR ir;
     std::vector<ChannelDigest> channels;
+    /// @brief the groups of the outputs of the program.
+    std::vector<stl::channels::Group> groups;
 };
 
 class State;
@@ -310,8 +322,9 @@ public:
     /// so only writes after this call re-fire the node.
     void absorb_inputs();
 
-    /// @brief returns input i's unconsumed data, marking it consumed. ok is
-    /// false when input i is a reference or has no new data.
+    /// @brief returns input i's unconsumed data, marking it consumed, and makes it
+    /// input i and its time input_time i. ok is false when input i is a reference or
+    /// has no new data.
     [[nodiscard]] std::pair<Series, bool> consume_input(size_t i);
 
     /// @brief reports whether input i has unconsumed data, without consuming it.
@@ -412,6 +425,10 @@ public:
     );
     std::pair<Node, x::errors::Error> node(const std::string &key);
     void ingest(const x::telem::Frame &frame);
+    /// @brief sets the last timestamp that the clock of this cycle gave to a node, or
+    /// zero when it gave none. Call it after each scheduler cycle, before flush_into.
+    /// flush_into does not count the timestamps from now through last as supplied.
+    void set_reserved(x::telem::Timestamp last);
     /// @brief flushes channel state directly into the provided frame, avoiding
     /// intermediate allocations. An index whose channels wrote no timestamps of their
     /// own is stamped from now.

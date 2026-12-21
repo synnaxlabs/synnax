@@ -98,6 +98,12 @@ constexpr bool has_response_body(const Method m) {
     return m != Method::HEAD;
 }
 
+/// @brief returns true if sending a request of the method twice has the same effect
+/// as sending it once (RFC 9110 §9.2.2). POST and PATCH are not idempotent.
+constexpr bool is_idempotent(const Method m) {
+    return m != Method::POST && m != Method::PATCH;
+}
+
 /// @brief static request configuration, set once at task setup time.
 struct RequestConfig {
     /// @brief HTTP method.
@@ -141,6 +147,10 @@ struct Request {
     std::vector<std::string> headers;
     /// @brief request body.
     std::string body;
+    /// @brief true when sending the request twice has the same effect as once, even
+    /// though its method is not idempotent. The processor then follows a 301 or 302
+    /// with the same method and body.
+    bool idempotent = false;
 
     /// @returns the method and public URL of the request, to name it in a status.
     [[nodiscard]] std::string describe() const {

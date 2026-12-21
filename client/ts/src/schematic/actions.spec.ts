@@ -27,7 +27,14 @@ const node = (
   x: number,
   y: number,
   config: schematic.NodeConfig = box(),
-): schematic.Node => ({ key, position: { x, y }, zIndex: 0, locked: false, config });
+): schematic.Node => ({
+  key,
+  position: { x, y },
+  zIndex: 0,
+  name: "",
+  locked: false,
+  config,
+});
 
 const edge = (
   key: string,
@@ -41,6 +48,7 @@ const edge = (
   source: { node: srcNode, param: srcParam },
   target: { node: tgtNode, param: tgtParam },
   zIndex: 0,
+  name: "",
   config,
 });
 
@@ -58,7 +66,7 @@ const inGroup = (n: schematic.Node, parent: string): schematic.Node => ({
 const tank = (label: string, strokeHex?: string): schematic.NodeConfig =>
   nodeCfg({
     variant: "tank",
-    label: { label },
+    label: { text: label },
     ...(strokeHex != null && { strokeColor: { type: "fixed", value: strokeHex } }),
   });
 
@@ -146,7 +154,7 @@ describe("schematic reducer", () => {
             position: { x: 0, y: 0 },
             config: {
               variant: "tank",
-              label: { label: "Pump" },
+              label: { text: "Pump" },
               strokeColor: { type: "fixed", value: "#ff0000" },
             },
           },
@@ -336,7 +344,7 @@ describe("schematic reducer", () => {
         set(["nodes", "n1", "config", "label", "max_inline_size"], 200),
       ]);
       expect(next.nodes[0].config).toEqual(
-        nodeCfg({ variant: "tank", label: { label: "Pump", maxInlineSize: 200 } }),
+        nodeCfg({ variant: "tank", label: { text: "Pump", maxInlineSize: 200 } }),
       );
       expect(targets).toEqual(["n1"]);
     });
@@ -376,22 +384,19 @@ describe("schematic reducer", () => {
       const state = empty({
         nodes: [node("n1", 0, 0, tank("Pump")), node("n2", 1, 1, tank("Valve"))],
       });
-      const out = apply(
-        state,
-        set(["nodes", "n1", "config", "label", "label"], "Tank"),
-      );
+      const out = apply(state, set(["nodes", "n1", "config", "label", "text"], "Tank"));
       expect(out.nodes[1].config).toBe(state.nodes[1].config);
     });
 
     it.each([
-      ["a set of a field", set(["nodes", "ghost", "config", "label", "label"], "Tank")],
+      ["a set of a field", set(["nodes", "ghost", "config", "label", "text"], "Tank")],
       [
         "a set of the whole config",
         set(["nodes", "ghost", "config"], { variant: "tank" }),
       ],
       [
         "a remove of a field",
-        schematic.remove({ path: ["nodes", "ghost", "config", "label"], key: "label" }),
+        schematic.remove({ path: ["nodes", "ghost", "config", "label"], key: "text" }),
       ],
       [
         "an insert",
@@ -438,7 +443,7 @@ describe("schematic reducer", () => {
         nodes: [node("n1", 0, 0), node("b", 1, 1)],
         edges: [edge("e1", "n1", "o", "b", "i")],
       });
-      const own = field === "nodes" ? "parent, locked, zIndex" : "zIndex";
+      const own = field === "nodes" ? "parent, locked, name, zIndex" : "name, zIndex";
       expect(() => apply(state, action)).toThrow(
         `[Schematic] - a path into ${field} must go into the config of one entry or ` +
           `name one of ${own}`,
@@ -457,6 +462,23 @@ describe("schematic reducer", () => {
       expect(out.nodes[0].locked).toBe(true);
       expect(out.nodes[1].zIndex).toBe(-2);
       expect(out.nodes[1].locked).toBe(false);
+    });
+
+    it("should name a node and an edge, and undo it", () => {
+      const state = empty({
+        nodes: [node("a", 0, 0), node("b", 1, 1)],
+        edges: [edge("e1", "a", "o", "b", "i")],
+      });
+      const { next, inverse } = schematic.reduceAll(
+        state,
+        encoded(state, [
+          set(["nodes", "a", "name"], "TK-1"),
+          set(["edges", "e1", "name"], "LOX feed"),
+        ]),
+      );
+      expect(next.nodes.map((n) => n.name)).toEqual(["TK-1", ""]);
+      expect(next.edges[0].name).toBe("LOX feed");
+      expect(schematic.reduceAll(next, inverse).next).toEqual(state);
     });
 
     it("should set the stacking rank of an edge", () => {
@@ -502,7 +524,7 @@ describe("schematic reducer", () => {
       const out = apply(
         empty(),
         insert,
-        set(["nodes", "n1", "config", "label", "label"], "New"),
+        set(["nodes", "n1", "config", "label", "text"], "New"),
       );
       expect(out.nodes[0].config).toEqual(tank("New"));
       expect(insert).toEqual(before);
@@ -535,7 +557,7 @@ describe("schematic reducer", () => {
       });
       expect(actions).toEqual([
         schematic.set({
-          path: ["nodes", "n1", "config", "label", "label"],
+          path: ["nodes", "n1", "config", "label", "text"],
           value: "Valve",
           guards: [{ path: ["nodes", "n1", "config", "variant"], value: "tank" }],
         }),
@@ -947,7 +969,7 @@ describe("schematic reducer inverses", () => {
     it("should restore the prior config whole", () => {
       const state = empty({ nodes: [node("n1", 0, 0, tank("Old", "#ff0000"))] });
       const { next, inverse } = schematic.reduceAll(state, [
-        set(["nodes", "n1", "config"], { variant: "tank", label: { label: "New" } }),
+        set(["nodes", "n1", "config"], { variant: "tank", label: { text: "New" } }),
       ]);
       const restored = schematic.reduceAll(next, inverse).next;
       expect(restored.nodes[0].config).toEqual(tank("Old", "#ff0000"));

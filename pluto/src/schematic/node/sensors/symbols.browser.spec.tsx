@@ -11,13 +11,21 @@ import "@/schematic/Schematic.css";
 import "@xyflow/react/dist/base.css";
 
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
+import { color } from "@synnaxlabs/x";
 import { type NodeTypes, ReactFlow, ReactFlowProvider } from "@xyflow/react";
 import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
 import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
-import { asNode, center, draw, find, renderOnPipe } from "@/schematic/node/symboltest";
+import {
+  asNode,
+  center,
+  draw,
+  find,
+  MEDIUM,
+  renderOnPipe,
+} from "@/schematic/node/symboltest";
 import { Tube } from "@/schematic/tube";
 import { createSynnaxWrapper } from "@/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
@@ -81,13 +89,20 @@ describe("Sensors", () => {
   });
 
   describe("position switch", () => {
-    it("should light its light only while made", async () => {
-      const quiet = resolve("var(--pluto-gray-l7)", "fill");
-      const made = await draw("position_switch", new Map([["active", 1]]));
-      const lit = await find(made, ".pluto-sensor__light");
-      await vi.waitFor(() => expect(computed(lit, "fill")).not.toBe(quiet));
-      const open = await draw("position_switch", new Map([["active", 0]]));
-      expect(computed(await find(open, ".pluto-sensor__light"), "fill")).toBe(quiet);
+    it.each([
+      [0, "empty"],
+      [1, "filled"],
+    ])("should outline its light in its color at %d, %s", async (value, inside) => {
+      const container = await draw("position_switch", new Map([["active", value]]));
+      const light = await find(container, ".pluto-sensor__light");
+      const [stroke, fill] = [
+        resolve(color.hex(MEDIUM), "stroke"),
+        resolve(color.hex(MEDIUM), "fill"),
+      ];
+      await vi.waitFor(() => {
+        expect(computed(light, "stroke")).toBe(stroke);
+        expect(computed(light, "fill")).toBe(inside === "filled" ? fill : "none");
+      });
     });
   });
 
@@ -299,7 +314,7 @@ describe("Sensors", () => {
       const config = Node.createConfig({
         variant: "symbol",
         spec: { type: "builtin", name: "instrument_bubble" },
-        label: { label: "PT 101", orientation: "center" },
+        label: { text: "PT 101", orientation: "center" },
       });
       const nodeTypes: NodeTypes = {
         symbol: ({ id }) => (
@@ -307,6 +322,8 @@ describe("Sensors", () => {
             nodeKey={id}
             selected={false}
             config={config}
+            name=""
+            onNameChange={NOOP}
             onConfigChange={NOOP}
           />
         ),

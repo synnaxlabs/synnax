@@ -15,12 +15,15 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
+	v2 "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // Writer creates, updates, and deletes NI devices in the transaction given to
@@ -56,16 +59,35 @@ func (w Writer) setStatus(ctx context.Context, d Device) error {
 	return w.status.Set(ctx, &s)
 }
 
+// validateDevice rejects an invalid device, and one in which two ports write into one
+// channel: the channel of an input or the state channel of an output. A command channel
+// may serve several outputs, since no port writes into it.
+func validateDevice(d Device) error {
+	if err := d.Validate(); err != nil {
+		return err
+	}
+	v := validate.New()
+	holders := make(map[channel.Key]string)
+	for _, pc := range v2.PortChannels(&d) {
+		if first, ok := holders[pc.Channel]; ok {
+			v.Ternaryf(pc.Field, true, "%s holds the channel of %s", pc.Port, first)
+			continue
+		}
+		holders[pc.Channel] = pc.Port
+	}
+	return v.Error()
+}
+
 // Create stores d and writes a pending status when it has none. An existing status
 // takes the name and rack of d. A device with a nil key gets a new one. It returns a
-// validation error when d is invalid, its key exists, or its rack does not exist.
-// After the transaction commits, Create broadcasts a create action that carries the
-// stored device.
+// validation error when d is invalid, two of its ports write into one channel, its key
+// exists, or its rack does not exist. After the transaction commits, Create broadcasts
+// a create action that carries the stored device.
 func (w Writer) Create(ctx context.Context, d *Device) error {
 	if d.Key == uuid.Nil() {
 		d.Key = uuid.New()
 	}
-	if err := d.Validate(); err != nil {
+	if err := validateDevice(*d); err != nil {
 		return err
 	}
 	if err := w.checkGroup(ctx, *d); err != nil {
@@ -100,10 +122,10 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 
 // Update applies change to the device stored under key and stores the result, so a
 // caller changes one field group and keeps the other as stored. A rename or rack move
-// updates the status, or writes it as unknown when it is missing. It returns an error
+// updates the status, or writes a pending one when it is missing. It returns an error
 // wrapping query.ErrNotFound when no device is stored under key and a validation error
-// when the result is invalid. Gorp runs one transaction at a time, so no other write
-// lands between the read and the write.
+// when the result is invalid or two of its ports write into one channel. Gorp runs one
+// transaction at a time, so no other write lands between the read and the write.
 func (w Writer) Update(
 	ctx context.Context,
 	key Key,
@@ -123,7 +145,7 @@ func (w Writer) Update(
 				updated.Group, left = nil, true
 			}
 			updated.Key = key
-			if err = updated.Validate(); err != nil {
+			if err := validateDevice(updated); err != nil {
 				return nil, err
 			}
 			next = updated

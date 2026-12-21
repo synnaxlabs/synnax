@@ -41,9 +41,9 @@ a field with no channel.
 - **Several messages** -> an endpoint can read more than one message. Each message has a
   match rule under **Responses** that selects the responses it reads.
 - **Multiplexed fields** -> binary fields with no default whose channels share an index
-  channel must have the same multiplexor values. For a payload whose multiplexor does
-  not select a field, the task writes the default of the field, or nothing when it has
-  none.
+  channel must have the same multiplexor values. The Console gives the fields of each
+  set of values their own index channel. For a payload whose multiplexor does not select
+  a field, the task writes the default of the field, or nothing when it has none.
 - **Shared formats** -> an ICD is not part of a task, so more than one task can read it.
   You cannot delete an ICD while a task reads it.
 - **New endpoints** -> the message of a new endpoint goes into the ICD that most
@@ -197,7 +197,7 @@ await task.start();
 </Client.Tabs>
 
 To take the timestamps from the response in code, add a timestamp field to the message,
-bind it to the index channel, and set `index` of the read message to the `key` of that
+bind it to the index channel, and set `time` of the read message to the `key` of that
 field.
 
 <Divider.Divider x />
@@ -395,6 +395,22 @@ The task tries again for a long time, then stops.
 <Problem.Fix>
 
 Start the task again when the server is back.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item symptom={"The task stopped with a 501 or 505 status code."}>
+<Problem.Cause>
+
+The server does not support the method or the HTTP version of an endpoint. The task
+stops on the first such code, even when the other endpoints work, because the code comes
+back on every read.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the endpoint's **Method** to one that the server supports, then start the task
+again.
 
 </Problem.Fix>
 </Problem.Item>

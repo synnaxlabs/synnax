@@ -43,6 +43,7 @@ import {
 } from "@/schematic/edge/common/segmented/config";
 import { Form } from "@/schematic/edge/common/segmented/Form";
 import type { Draw, Edge, Spec } from "@/schematic/edge/spec";
+import { Label } from "@/schematic/node/common/label";
 import { Diagram } from "@/vis/diagram";
 
 /** ZONE is the press zone of a line, from its width. Segmented.css keeps the zone at
@@ -168,6 +169,8 @@ const Edge: Edge = ({
   sourceNode,
   targetNode,
   onChange,
+  name,
+  onNameChange,
 }): ReactElement | null => {
   const lines = Lines.useStore("Segmented.Edge");
   const line = Lines.useLine(edgeKey);
@@ -390,8 +393,10 @@ const Edge: Edge = ({
         <EdgeLabelRenderer>
           <LabelField
             copy={line.labels[editing]}
-            text={label.text}
-            onChange={(text) => onChange({ label: { ...label, text } })}
+            text={Label.drawnText(label, name)}
+            onChange={(text) =>
+              Label.writeText(label, text, { onChange, onNameChange })
+            }
             onDone={() => setEditing(null)}
           />
         </EdgeLabelRenderer>

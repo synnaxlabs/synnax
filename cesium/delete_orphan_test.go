@@ -31,7 +31,7 @@ var _ = Describe("Orphan pass before a delete", func() {
 			return MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 			))
@@ -85,6 +85,7 @@ var _ = Describe("Orphan pass before a delete", func() {
 			deleted <- db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{2},
+				nil,
 				telem.TimeRange{Start: telem.SecondTS, End: 6 * telem.SecondTS},
 			)
 		}()

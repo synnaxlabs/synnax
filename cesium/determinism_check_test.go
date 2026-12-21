@@ -87,10 +87,11 @@ var _ = Describe("Pointer log determinism check", func() {
 		GinkgoHelper()
 		fs := xfs.NewMem()
 		open := func() (*cesium.DB, func() error) {
+			GinkgoHelper()
 			db := MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithRandom(rand.NewPCG(1, 2)),

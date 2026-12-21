@@ -21,6 +21,7 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -102,7 +103,7 @@ var _ = Describe("Modules", func() {
 			"Should allow an authority block and a top-level flow outside a module",
 			func(bCtx SpecContext) {
 				ctx := analyze(bCtx, "authority 255\nin -> out", false)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -110,7 +111,7 @@ var _ = Describe("Modules", func() {
 			bCtx SpecContext,
 		) {
 			ctx := analyze(bCtx, "stage {\n    1 -> out\n}", false)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		})
 
 		It("Should reject export outside a module", func(bCtx SpecContext) {
@@ -203,7 +204,7 @@ var _ = Describe("Modules", func() {
 			"Should mark an exported declaration",
 			func(bCtx SpecContext, source, name string) {
 				ctx := analyze(bCtx, source, true)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				Expect(ctx.Scope.FindChild(name).Exported).To(BeTrue())
 			},
 			Entry("function", "export func f() {}", "f"),
@@ -214,7 +215,7 @@ var _ = Describe("Modules", func() {
 
 		It("Should leave an unexported declaration unmarked", func(bCtx SpecContext) {
 			ctx := analyze(bCtx, "export func f() {}\nfunc g() {}", true)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(ctx.Scope.FindChild("g").Exported).To(BeFalse())
 		})
 

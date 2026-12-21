@@ -1,0 +1,55 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { ReactElement } from "react";
+
+import { Color } from "@/color";
+import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
+import { Frame, type KindProps } from "@/schematic/node/general/readout/Frame";
+import { telem } from "@/telem/aether";
+import { StringValue } from "@/vis/stringValue";
+
+/**
+ * Text draws the latest sample of a string, JSON, or bytes channel on the canvas. It
+ * fades at the width of the box.
+ */
+export const Text = ({ position, ...rest }: KindProps): ReactElement => {
+  const {
+    nodeKey,
+    config: {
+      channel,
+      stalenessTimeout,
+      level,
+      textColor,
+      strokeColor,
+      fillColor,
+      inlineSize,
+    },
+  } = rest;
+  const resolve = Color.useResolve();
+  const { ref, box } = BasePrimitive.useCanvasBox<HTMLDivElement>(position);
+  const { stale } = StringValue.use({
+    aetherKey: nodeKey,
+    box,
+    telem: telem.streamChannelStringValue({ channel }),
+    level,
+    color: resolve(textColor),
+    stalenessTimeout,
+  });
+  return (
+    <Frame
+      {...rest}
+      stale={stale}
+      width={inlineSize}
+      strokeColor={resolve(strokeColor)}
+      fillColor={resolve(fillColor)}
+      contentRef={ref}
+    />
+  );
+};

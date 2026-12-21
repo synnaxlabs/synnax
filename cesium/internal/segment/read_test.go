@@ -196,7 +196,9 @@ var _ = Describe("Reader", func() {
 					for _, r := range ranges {
 						lr := &lengthReader{ReaderAt: h}
 						p := make([]byte, r[1]-r[0])
-						Expect(com.ReadStored(lr, p, int64(r[0]))).To(Succeed())
+						Expect(
+							segment.NewReader(nil).ReadStored(lr, com, p, int64(r[0])),
+						).To(Succeed())
 						Expect(p).To(Equal(stream[r[0]:r[1]]), "%v", r)
 						n := 0
 						for _, l := range lr.lengths {
@@ -225,7 +227,7 @@ var _ = Describe("Reader", func() {
 				com := write(cfg, stream)
 				bad := &flipReader{ReaderAt: h, at: 50, left: -1}
 				p := make([]byte, 8)
-				Expect(com.ReadStored(bad, p, 48)).To(Succeed())
+				Expect(segment.NewReader(nil).ReadStored(bad, com, p, 48)).To(Succeed())
 				want := append([]byte{}, stream[48:56]...)
 				want[2] ^= 1
 				Expect(p).To(Equal(want))
@@ -315,7 +317,9 @@ var _ = Describe("Reader", func() {
 						short,
 						MatchError(ContainSubstring("fails two reads")),
 					))
-					Expect(com.ReadStored(h, make([]byte, 150), 0)).To(short)
+					Expect(
+						segment.NewReader(nil).ReadStored(h, com, make([]byte, 150), 0),
+					).To(short)
 					Expect(com.ReadError(io.EOF, 100)).To(short)
 					Expect(com.ReadError(io.ErrUnexpectedEOF, 100)).To(short)
 				},
@@ -337,6 +341,10 @@ var _ = Describe("Reader", func() {
 						Expect(com.Stamp(rd, h, 0, int(i))).
 							To(Equal(i*10), "stamp %d", i)
 					}
+					// The stamps on each side of the edge of the first block.
+					got := make([]byte, 4*8)
+					Expect(com.Stamps(rd, h, got, 8, int(n-3))).To(Succeed())
+					Expect(got).To(Equal(stream[8*(n-2) : 8*(n+2)]))
 					bad := &flipReader{ReaderAt: h, at: 80, left: -1}
 					if checked {
 						Expect(com.Stamp(rd, bad, 0, 10)).Error().
@@ -356,7 +364,10 @@ var _ = Describe("Reader", func() {
 				Expect(
 					rd.Read(failReader{err: fault}, com, make([]byte, 10), 0),
 				).To(asIs)
-				Expect(com.ReadStored(failReader{err: fault}, make([]byte, 10), 0)).
+				Expect(
+					segment.NewReader(nil).
+						ReadStored(failReader{err: fault}, com, make([]byte, 10), 0),
+				).
 					To(asIs)
 				Expect(com.ReadError(fault, 4)).To(SatisfyAll(
 					asIs,

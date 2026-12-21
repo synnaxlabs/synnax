@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/expression"
 	"github.com/synnaxlabs/arc/analyzer/flow"
 	"github.com/synnaxlabs/arc/analyzer/statement"
+	"github.com/synnaxlabs/arc/analyzer/timegroup"
 	"github.com/synnaxlabs/arc/compiler"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/literal"
@@ -170,6 +171,9 @@ type shellBuilder struct {
 	sources map[string]antlr.ParserRuleContext
 	// argNodes holds the key of each node that uses the channel of an argument.
 	argNodes set.Set[string]
+	// indirect holds the key of each node that writes a channel through an argument or
+	// an alias.
+	indirect set.Set[string]
 	// uses maps the key of each node of a copy to a note with the line that makes it.
 	uses map[string]string
 	// copied holds each named stage or sequence that has a copy in the program.
@@ -326,6 +330,7 @@ func newShellBuilder(
 		members:     map[string]map[*symbol.Symbol]varEntry{},
 		sources:     map[string]antlr.ParserRuleContext{},
 		argNodes:    set.Set[string]{},
+		indirect:    set.Set[string]{},
 		uses:        map[string]string{},
 		copied:      set.Set[*symbol.Symbol]{},
 		declaring:   set.Set[declaration]{},
@@ -417,6 +422,14 @@ func (s *shellBuilder) channelName(sym *symbol.Symbol) string {
 func (s *shellBuilder) addArgNode(sym *symbol.Symbol, key string) {
 	if _, ok := s.args[sym]; ok {
 		s.argNodes.Add(key)
+	}
+}
+
+// addIndirect records the node key if sym reaches its channel through an argument or
+// an alias.
+func (s *shellBuilder) addIndirect(sym *symbol.Symbol, key string) {
+	if _, ok := s.args[sym]; ok || sym.SourceID != nil {
+		s.indirect.Add(key)
 	}
 }
 
@@ -1065,6 +1078,7 @@ func bindArg[T antlr.ParserRuleContext](
 ) (argument, bool) {
 	if sym := body.FindChild(param.Name); sym.IsBodyInput() {
 		ref, ok := bindBody(ctx, expr, sym, kg, shell)
+		ok = ok && passedOnFits(ctx, expr, ref, body, name, param)
 		return argument{body: ref}, ok
 	}
 	if param.Type.Kind != types.KindChan && readsChannel(ctx, expr) {
@@ -1101,6 +1115,30 @@ func bindArg[T antlr.ParserRuleContext](
 		return argument{}, false
 	}
 	return argument{value: parsed.Value}, true
+}
+
+// passedOnFits reports a member of a parameter of the caller that param cannot take.
+func passedOnFits[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	expr parser.IExpressionContext,
+	ref *bodyRef,
+	body *symbol.Symbol,
+	name string,
+	param types.Param,
+) bool {
+	n := parser.ExpressionName(expr)
+	// The analyzer checks each other argument, and a declaration has no call.
+	if n.Tail == "" || ref.variable == nil || ctx.Scope.BodyInput(n.Head) == nil {
+		return true
+	}
+	if ref.variable.Target.BodyMember(ref.path).Type.Kind == param.Type.Kind {
+		return true
+	}
+	ctx.Diagnostics.Add(codes.FuncArgValue.Atf(ref.site,
+		"argument '%s' for parameter '%s' of %s '%s' must be a %s",
+		ref.name, param.Name, flow.BodyNoun(body), name, param.Type,
+	))
+	return false
 }
 
 // boundBody returns what the call of this copy of the body passed to param, at tail.
@@ -2595,6 +2633,7 @@ func buildChannelWriteNode(
 	}
 	n.Channels.Write[chKey] = shell.channelName(sym)
 	shell.addArgNode(sym, nodeKey)
+	shell.addIndirect(sym, nodeKey)
 	return newNodeResult(n, ir.DefaultInputParam, ir.DefaultOutputParam), true
 }
 
@@ -2940,6 +2979,12 @@ func analyzeUnit(
 		return unit{ir: i}, d
 	}
 	checkChannelLoops(shell.loopIR(&i), shell.sources, shell.uses, aCtx.Diagnostics)
+	for _, u := range units {
+		shell.indirect.Add(u.indirect.Slice()...)
+	}
+	if !module {
+		i.TimeGroups = timegroup.Analyze(ctx, i, shell.indirect)
+	}
 	return unit{
 		ir:       i,
 		varNodes: shell.varNodes,
@@ -2949,6 +2994,7 @@ func analyzeUnit(
 		places:   shell.places,
 		hidden:   shell.hidden,
 		unbound:  shell.activations,
+		indirect: shell.indirect,
 	}, aCtx.Diagnostics
 }
 
@@ -3812,7 +3858,7 @@ func (p *inputParser) parseVariable(
 ) (any, types.Type, bool) {
 	t, value := sym.Type.UnwrapChan(), varValue(sym)
 	convertible := types.WriteConverts(t.Unit, paramType.Unit)
-	check := convertible && rn != nil
+	check, truncated := convertible && rn != nil, false
 	_, nonFinite := sym.DefaultValue.(string)
 	if convertible && sym.DefaultValue != nil && !nonFinite {
 		parsed, err := literal.Convert(
@@ -3822,11 +3868,11 @@ func (p *inputParser) parseVariable(
 			p.ctx.Diagnostics.Add(diagnostics.Error(err, expr))
 			return nil, paramType, false
 		}
-		value, check = parsed.Value, check || parsed.Truncated
+		value, truncated = parsed.Value, parsed.Truncated
 	}
-	if check {
+	if check || truncated {
 		expression.CheckUnits(p.ctx, expression.Write{
-			AST: expr, Source: sym.Type, Target: paramType,
+			AST: expr, Source: sym.Type, Target: paramType, RoundsToZero: truncated,
 		})
 	}
 	if rn == nil {
@@ -3858,7 +3904,7 @@ func (p *inputParser) convertArgument(
 	// A value that is not finite is text, the same in each unit.
 	_, nonFinite := value.(string)
 	if value == nil || nonFinite ||
-		!types.UnitsConvertible(sym.Type.Unit, paramType.Unit) {
+		!types.WriteConverts(sym.Type.Unit, paramType.Unit) {
 		return value, true
 	}
 	parsed, err := literal.Convert(
@@ -3867,6 +3913,12 @@ func (p *inputParser) convertArgument(
 	if err != nil {
 		p.ctx.Diagnostics.Add(diagnostics.Error(err, expr))
 		return nil, false
+	}
+	// The stage body warns about an integer that the parameter truncates.
+	if parsed.Truncated && types.UnitsReciprocal(sym.Type.Unit, paramType.Unit) {
+		expression.CheckUnits(p.ctx, expression.Write{
+			AST: expr, Source: sym.Type, Target: paramType, RoundsToZero: true,
+		})
 	}
 	return parsed.Value, true
 }
@@ -3901,11 +3953,13 @@ func (p *inputParser) parseChannel(
 	if e := p.shell.varNodes[sym]; e.register != nil && sym.IsValueVariable() &&
 		sym.Type.Kind == types.KindChan {
 		p.bindAliasRegister(sym, e.register, paramName)
+		p.shell.indirect.Add(p.node.Key)
 		return nil, paramType, true
 	}
 	key, name := p.shell.channelKey(sym), p.shell.channelName(sym)
 	symbol.ResolveInputChannel(&p.node.Channels, p.fnSym, paramName, key, name)
 	p.shell.addArgNode(sym, p.node.Key)
+	p.shell.addIndirect(sym, p.node.Key)
 	return key, paramType, true
 }
 

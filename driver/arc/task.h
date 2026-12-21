@@ -47,6 +47,7 @@
 #include "driver/arc/status/status.h"
 #include "driver/bypass/pipeline/factory.h"
 #include "driver/common/common.h"
+#include "driver/common/last_stored.h"
 #include "driver/common/status.h"
 #include "driver/errors/errors.h"
 #include "driver/pipeline/acquisition.h"
@@ -104,6 +105,18 @@ inline ExitStatus exit_status(const program::Exit &e) {
                     s.variant + "\".";
     s.variant = synnax::status::VARIANT_ERROR;
     return s;
+}
+
+/// @brief returns the digest of ch that an Arc runtime loads.
+inline ::arc::runtime::state::ChannelDigest
+digest_of(const synnax::channel::Channel &ch) {
+    return {
+        .key = ch.key,
+        .data_type = ch.data_type,
+        .index = ch.index,
+        .is_virtual = ch.is_virtual,
+        .name = ch.name,
+    };
 }
 
 /// @brief the compiled program of an automation and the calculations it reads.
@@ -488,7 +501,7 @@ class Task final : public task::Task {
         std::shared_ptr<synnax::Synnax> client;
         x::uuid::UUID arc_key;
         ::arc::runtime::Config cfg;
-        ::arc::runtime::scheduler::ErrorHandler on_error;
+        Calculator::Hooks hooks;
         x::telem::TimeSpan delay;
         /// @brief guards watched, failed, requested, running, and thread.
         mutable std::mutex mu;
@@ -500,6 +513,9 @@ class Task final : public task::Task {
         /// open of the control pipeline retries it.
         bool failed = false;
         bool requested = false;
+        /// @brief true once a reload found a deleted calculated channel that the Arc
+        /// reads, until a reload finds them all. Used only on the reload thread.
+        bool deferred = false;
         bool running = false;
         std::thread thread;
         /// @brief the calculations last loaded.
@@ -542,12 +558,28 @@ class Task final : public task::Task {
             }
         }
 
+        /// @returns an error if the channel key, which the running Arc reads, was
+        /// deleted. The Core compiles the Arc before its calculations, so a delete
+        /// between the two, or a new channel with the same name, can leave the
+        /// calculation out of a program that still compiles.
+        [[nodiscard]] x::errors::Error
+        check_read(const ::arc::types::ChannelKey key) const {
+            const auto err = this->client->channels.retrieve(key).second;
+            if (err.matches(x::errors::NOT_FOUND))
+                return x::errors::Error(
+                    x::errors::VALIDATION,
+                    "The Arc reads a deleted channel. Deploy the Arc again."
+                );
+            return err;
+        }
+
         /// @returns an error if the Arc, or a calculation in next, still needs a
         /// calculation that the Core left out, as the Core keeps computing its last
         /// good version. A calculation whose channel, or a channel it reads, was
-        /// deleted can go.
+        /// deleted can go, unless the Arc reads its deleted channel.
         [[nodiscard]] x::errors::Error check_dropped(const Calculator &next) const {
             const auto &arc_reads = this->task.runtime->read_channels;
+            const std::set arc_reads_set(arc_reads.begin(), arc_reads.end());
             std::set needed(arc_reads.begin(), arc_reads.end());
             std::set<::arc::types::ChannelKey> kept;
             for (const auto &[key, reads]: next.dependencies()) {
@@ -557,17 +589,24 @@ class Task final : public task::Task {
             std::set<::arc::types::ChannelKey> gone;
             for (const auto &[key, reads]: this->dependencies) {
                 if (kept.contains(key)) continue;
+                const auto drop = [&]() -> x::errors::Error {
+                    if (arc_reads_set.contains(key))
+                        if (const auto read_err = this->check_read(key))
+                            return read_err;
+                    gone.insert(key);
+                    return x::errors::NIL;
+                };
                 if (std::ranges::any_of(reads, [&](const auto k) {
                         return gone.contains(k);
                     })) {
-                    gone.insert(key);
+                    if (const auto drop_err = drop()) return drop_err;
                     continue;
                 }
                 std::vector keys(reads.begin(), reads.end());
                 keys.push_back(key);
                 const auto [channels, err] = this->client->channels.retrieve(keys);
                 if (err.matches(x::errors::NOT_FOUND)) {
-                    gone.insert(key);
+                    if (const auto drop_err = drop()) return drop_err;
                     continue;
                 }
                 if (err) return err;
@@ -603,15 +642,41 @@ class Task final : public task::Task {
             );
         }
 
+        /// @returns a NOT_FOUND error if a calculated channel that the Arc reads was
+        /// deleted.
+        [[nodiscard]] x::errors::Error check_reads() const {
+            std::vector<synnax::channel::Key> keys;
+            for (const auto key: this->task.runtime->read_channels)
+                if (std::ranges::any_of(this->dependencies, [&](const auto &dep) {
+                        return dep.first == key;
+                    }))
+                    keys.push_back(key);
+            if (keys.empty()) return x::errors::NIL;
+            return this->client->channels.retrieve(keys).second;
+        }
+
         x::errors::Error reload() {
             auto [compiled, err] = retrieve_automation(*this->client, this->arc_key);
             if (err) return err;
             auto loaded = x::json::to_array(compiled.calculations);
             if (loaded == this->loaded) return x::errors::NIL;
+            const auto reads_err = this->check_reads();
+            if (!reads_err.matches(x::errors::NOT_FOUND))
+                this->deferred = false;
+            else if (!this->deferred) {
+                // The Core compiled the Arc before the delete of a channel that it
+                // reads, so its calculations leave that channel out. The next reload
+                // finds the Core's answer once it settles.
+                this->deferred = true;
+                std::lock_guard lock(this->mu);
+                this->requested = true;
+                return x::errors::NIL;
+            }
+            if (reads_err) return reads_err;
             auto [calc, load_err] = Calculator::load(
                 compiled.calculations,
                 this->cfg,
-                this->on_error
+                this->hooks
             );
             if (load_err) return load_err;
             if (const auto drop_err = this->check_dropped(calc)) return drop_err;
@@ -649,7 +714,7 @@ class Task final : public task::Task {
             std::shared_ptr<synnax::Synnax> client,
             const x::uuid::UUID &arc_key,
             ::arc::runtime::Config cfg,
-            ::arc::runtime::scheduler::ErrorHandler on_error,
+            Calculator::Hooks hooks,
             const x::telem::TimeSpan delay,
             const std::vector<synnax::arc::Calculation> &calculations
         ):
@@ -657,7 +722,7 @@ class Task final : public task::Task {
             client(std::move(client)),
             arc_key(arc_key),
             cfg(std::move(cfg)),
-            on_error(std::move(on_error)),
+            hooks(std::move(hooks)),
             delay(delay),
             watched(task.calculator.channels()),
             loaded(x::json::to_array(calculations)),
@@ -907,7 +972,7 @@ public:
                 if (err) return {{}, err};
                 std::vector<::arc::runtime::state::ChannelDigest> digests;
                 for (const auto &ch: channels)
-                    digests.push_back({ch.key, ch.data_type, ch.index, ch.name});
+                    digests.push_back(digest_of(ch));
                 return {digests, x::errors::NIL};
             },
             .loop = cfg.loop,
@@ -985,10 +1050,34 @@ public:
                 "The " + node.type + " node failed: " + err.data()
             );
         };
+        const Calculator::Hooks calc_hooks{
+            .on_error = on_calc_error,
+            .read =
+                [client = ctx->client](const ::arc::runtime::state::ChannelDigest &ch) {
+                    return common::last_samples(
+                        client->telem,
+                        ch.key,
+                        ch.index,
+                        x::telem::Timestamp::now()
+                    );
+                },
+            .warn =
+                [task_ptr = task.get()](const common::Warning &warning) {
+                    std::lock_guard lock(task_ptr->state_mu);
+                    task_ptr->state.send_warning(warning.message, warning.description);
+                },
+            .stale =
+                [task_ptr = task.get()](const common::Warning &warning) {
+                    task_ptr->state.set_background_warning(
+                        common::Background::StaleInput,
+                        warning
+                    );
+                },
+        };
         auto [calculator, calc_err] = Calculator::load(
             cfg.calculations,
             runtime_cfg,
-            on_calc_error
+            calc_hooks
         );
         if (calc_err) return {nullptr, calc_err};
         task->calculator = std::move(calculator);
@@ -1057,6 +1146,7 @@ public:
                     .authorities = std::move(initial_authorities),
                     .subject = subject,
                     .mode = common::data_saving_writer_mode(cfg.data_saving_disabled),
+                    .time_groups = task->runtime->time_groups,
                 },
                 std::move(source),
                 x::breaker::default_config("arc_acquisition"),
@@ -1104,7 +1194,7 @@ public:
                 ctx->client,
                 cfg.arc_key,
                 std::move(calc_cfg),
-                on_calc_error,
+                calc_hooks,
                 cfg.reload_delay,
                 cfg.calculations
             );

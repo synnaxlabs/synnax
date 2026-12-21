@@ -847,9 +847,6 @@ Slave::to_proto() const {
         if (err) return {{}, err};
         *pb.add_startup_parameters() = v;
     }
-    if (this->read_index.has_value()) pb.set_read_index(*this->read_index);
-    if (this->write_state_index.has_value())
-        pb.set_write_state_index(*this->write_state_index);
     for (const auto &item: this->read_bindings) {
         auto [v, err] = item.to_proto();
         if (err) return {{}, err};
@@ -913,8 +910,6 @@ Slave::from_proto(const ::service::ethercat_slave::pb::Slave &pb) {
         if (err) return {{}, err};
         cpp.startup_parameters.push_back(v);
     }
-    if (pb.has_read_index()) cpp.read_index = pb.read_index();
-    if (pb.has_write_state_index()) cpp.write_state_index = pb.write_state_index();
     if (auto err = x::pb::from_proto_repeated<ReadBinding>(
             cpp.read_bindings,
             pb.read_bindings()

@@ -166,11 +166,12 @@ class TestNodeConfig:
         assert config.fill_color == sy.color.FixedRef(value=sy.color.Color("#ff0000"))
         assert NODE.validate_json(NODE.dump_json(config)) == config
 
-    def test_group_box(self) -> None:
-        """Should default a group box to no name."""
-        config = NODE.validate_python({"variant": "group_box"})
-        assert isinstance(config, schematic.GroupBoxNodeConfig)
-        assert config.name == ""
+    def test_label(self) -> None:
+        """Should default a label to shown, with no text of its own."""
+        config = NODE.validate_python({"variant": "tank"})
+        assert isinstance(config, schematic.TankNodeConfig)
+        assert config.label.text == ""
+        assert config.label.hidden is False
 
 
 class TestEdgeConfig:
@@ -261,14 +262,14 @@ class TestSymbol:
 class TestDefaults:
     def test_channel(self) -> None:
         """Should read an omitted channel as 0."""
-        config = NODE.validate_python({"variant": "value"})
-        assert isinstance(config, schematic.ValueNodeConfig)
+        config = NODE.validate_python({"variant": "readout"})
+        assert isinstance(config, schematic.ReadoutNodeConfig)
         assert config.channel == 0
 
     def test_precision(self) -> None:
         """Should leave an omitted precision absent."""
-        config = NODE.validate_python({"variant": "value"})
-        assert isinstance(config, schematic.ValueNodeConfig)
+        config = NODE.validate_python({"variant": "readout"})
+        assert isinstance(config, schematic.ReadoutNodeConfig)
         assert config.precision is None
 
     def test_control_authority(self) -> None:
@@ -310,7 +311,7 @@ class TestDefaults:
     def test_inline_size(self) -> None:
         """Should reject an inline size of 0."""
         with pytest.raises(ValidationError):
-            NODE.validate_python({"variant": "value", "inline_size": 0})
+            NODE.validate_python({"variant": "readout", "inline_size": 0})
 
     def test_page(self) -> None:
         """Should default an omitted page to an unlinked schematic page."""
@@ -796,7 +797,7 @@ class TestSymbolClient:
         bundle = tmp_path / "empty.zip"
         with zipfile.ZipFile(bundle, "w") as archive:
             archive.writestr("notes.txt", "not symbols")
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match=r"bundle holds no manifest\.json"):
             client.schematics.symbols.import_group(bundle)
 
     def test_retrieve_builtins(self, client: sy.Synnax) -> None:

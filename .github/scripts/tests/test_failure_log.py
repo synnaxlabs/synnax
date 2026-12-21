@@ -271,6 +271,123 @@ class TestRead:
         assert "test_read: AssertionError: wrong value" in error
 
 
+class TestCause:
+    def test_should_name_the_error_line_of_an_integration_test(self) -> None:
+        verdict = read(fixture("integration"))
+        cause = verdict.causes["integration task/ni_counter_read_forms"]
+        assert cause.startswith("ERROR: Locator.wait_for: InvalidSelectorError:")
+
+    def test_should_name_the_error_line_of_each_vitest_test(self) -> None:
+        causes = list(read(fixture("vitest")).causes.values())
+        assert causes == [
+            "TimeoutError: locator.hover: Timeout 14894ms exceeded.",
+            'AssertionError: expected "more" to be called 1 times, but got 2 times',
+        ]
+
+    def test_should_join_the_lines_of_a_ginkgo_failure(self) -> None:
+        [cause] = read(fixture("ginkgo")).causes.values()
+        assert cause == "[FAILED] Expected <float64>: 1 to be zero-valued"
+
+    def test_should_take_each_googletest_error_from_its_own_test(self) -> None:
+        log = "\n".join(
+            [
+                "[ RUN      ] Suite.TestAlpha",
+                "driver/x/x_test.cpp:10: Failure",
+                "Expected equality of these values:",
+                "[  FAILED  ] Suite.TestAlpha (1 ms)",
+                "[ RUN      ] Suite.TestBeta",
+                "driver/x/x_test.cpp:20: Failure",
+                "Value of: ok",
+                "Expected: true",
+                "[  FAILED  ] Suite.TestBeta (1 ms)",
+                "//driver/x:x_test                FAILED in 1.0s",
+            ]
+        )
+        causes = read(log).causes
+        assert causes["driver/x/x_test: Suite.TestAlpha"] == (
+            "Expected equality of these values:"
+        )
+        assert causes["driver/x/x_test: Suite.TestBeta"] == "Expected: true"
+
+    def test_should_not_take_the_error_of_the_next_conductor_test(self) -> None:
+        log = "\n".join(
+            [
+                "15:07:08.15 | alpha_case > EXCEPTION",
+                "15:07:08.15 | alpha_case > FAILED (❌)",
+                "15:07:09.15 | beta_case > TimeoutError: waited 5 s",
+                "15:07:09.15 | beta_case > FAILED (❌)",
+                "=" * 60,
+                "❌ group/alpha_case (1.0s)",
+                "❌ group/beta_case (1.0s)",
+                "=" * 60,
+                "TEST EXECUTION SUMMARY",
+                "=" * 60,
+            ]
+        )
+        assert read(log).causes == {
+            "integration group/beta_case": "TimeoutError: waited 5 s"
+        }
+
+    def test_should_name_the_first_error_that_github_logged(self) -> None:
+        log = (
+            "##[error]The action 'Test' has timed out after 25 minutes.\n"
+            "##[error]Process completed with exit code 1.\n"
+        )
+        assert read(log).error == "The action 'Test' has timed out after 25 minutes."
+
+    def test_should_name_the_last_output_line_of_the_failed_step(self) -> None:
+        assert read(fixture("support_window")).error == (
+            "The check uses TypeScript 5.8.3 5.9.3 6.0.3 7.0.2: change versions to"
+            " 5.8.3 5.9.3 6.0.3 7.0.2 7.1.2"
+        )
+
+    def test_should_not_name_the_header_of_a_step_with_no_output(self) -> None:
+        assert read(fixture("silent_step")).error == ""
+
+    def test_should_name_no_error_when_no_step_failed(self) -> None:
+        assert read("main.go:3:1: syntax error").error == ""
+
+    def test_should_name_the_error_of_the_conductor_summary(self) -> None:
+        """The summary's error line wins over an earlier error line of the case."""
+        log = fixture("hitl").replace(
+            "analog_read > FAILED (❌)",
+            "analog_read > ValueError: a channel failed to open",
+            1,
+        )
+        assert read(log).causes == {
+            "integration ni/analog_read": (
+                "ERROR: Value of ai_0 was 0.0, expected 5.0 ± 0.1"
+            )
+        }
+
+
+class TestRetried:
+    """The integration conductor runs a failed case again, and the summary marks a case
+    that passed then."""
+
+    def test_should_name_a_case_that_passed_on_retry(self) -> None:
+        verdict = read(fixture("hitl"))
+        assert [t.key() for t in verdict.tests] == ["integration ni/analog_read"]
+        assert [t.key() for t in verdict.retried] == ["integration ni/digital_write"]
+
+    def test_should_name_a_retried_case_when_no_case_failed(self) -> None:
+        log = (
+            f"{RULE}\n✅ modbus/coil_write (20.0s)\n⚠️ ni/digital_write (29.0s)\n"
+            f"{RULE}\nTEST EXECUTION SUMMARY\n{RULE}\n"
+            "##[error]Missing HITL hardware: cRIO. See the job summary.\n"
+            "##[error]Process completed with exit code 1.\n"
+        )
+        verdict = read(log)
+        assert (verdict.kind, verdict.error) == (
+            "unknown",
+            "Missing HITL hardware: cRIO. See the job summary.",
+        )
+        assert [t.key() for t in verdict.retried] == ["integration ni/digital_write"]
+
+    def test_should_not_name_a_retried_line_outside_the_summary(self) -> None:
+        assert read("⚠️ ni/digital_write is slow\n").retried == ()
+
+
 class TestReadInfra:
     def test_should_find_a_lost_runner_in_the_annotations(self) -> None:
         verdict = read("", LOST)

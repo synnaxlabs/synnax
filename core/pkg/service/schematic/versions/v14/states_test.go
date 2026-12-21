@@ -122,7 +122,7 @@ var _ = Describe("Select and state indicator states", func() {
 					{Key: "off", Value: 0, Name: "Off", Color: fixed(1)},
 				},
 			}))
-			Expect(calls[1].name).To(Equal("State indicator: Tank"))
+			Expect(calls[1].name).To(Equal("Readout: Tank"))
 			Expect(calls[1].entries[0].Color).To(Equal(&servicecolor.Ref{
 				Variant: servicecolor.FixedRef{Value: *transparent},
 			}))
@@ -185,7 +185,7 @@ var _ = Describe("Select and state indicator states", func() {
 			Expect(calls).To(HaveLen(2))
 			Expect(calls[0].name).To(Equal("Select: Mode"))
 			Expect(calls[0].entries[0].Key).To(Equal("off"))
-			Expect(calls[1].name).To(Equal("State indicator: Lamp"))
+			Expect(calls[1].name).To(Equal("Readout: Lamp"))
 			Expect(calls[1].entries[0].Key).To(Equal("lit"))
 		})
 
@@ -233,7 +233,7 @@ var _ = Describe("Migrated states", func() {
 		switch cfg := n.Config.Variant.(type) {
 		case v14.SelectNodeConfig:
 			key = cfg.Enumeration
-		case v14.StateIndicatorNodeConfig:
+		case v14.ReadoutNodeConfig:
 			key = cfg.Enumeration
 		}
 		Expect(key).ToNot(BeNil())
@@ -292,7 +292,7 @@ var _ = Describe("Migrated states", func() {
 			Expect(b.Name).To(BeElementOf("Select: Mode", "Select: Mode 2"))
 			c := enumerationOf(ctx, enums, got.Nodes[1])
 			Expect(c.Key).ToNot(Equal(a.Key))
-			Expect(c.Name).To(Equal("State indicator: Lamp"))
+			Expect(c.Name).To(Equal("Readout: Lamp"))
 		})
 })
 

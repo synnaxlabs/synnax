@@ -157,7 +157,9 @@ var _ = Describe("Check: take-back Seals past the commit limit", func() {
 				To(isLogFull, "writer %d", i)
 			Expect(writers[i].Close(ctx)).To(Or(Succeed(), isLogFull), "writer %d", i)
 		}
-		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, telem.TimeRangeMax)).
+		Expect(
+			db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, nil, telem.TimeRangeMax),
+		).
 			To(Succeed())
 		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Len()).To(BeZero())
 		for _, ch := range clocks[:4] {

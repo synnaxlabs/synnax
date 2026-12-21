@@ -24,6 +24,7 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/protocol"
 )
@@ -34,6 +35,7 @@ var chResolver = []symbol.Symbol{
 	{Name: "ch", Kind: symbol.KindChannel, Type: types.Chan(types.F32()), ID: 10},
 }
 
+// analyzeAndExpect analyzes source and expects no diagnostics.
 func analyzeAndExpect(
 	bCtx SpecContext,
 	source string,
@@ -42,6 +44,8 @@ func analyzeAndExpect(
 	return analyzeAndExpectWithResolver(bCtx, source, nil)
 }
 
+// analyzeAndExpectWithResolver analyzes source against resolver and expects no
+// diagnostics.
 func analyzeAndExpectWithResolver(
 	bCtx SpecContext,
 	source string,
@@ -51,7 +55,7 @@ func analyzeAndExpectWithResolver(
 	prog := MustSucceed(parser.Parse(source))
 	ctx := context.NewRoot(bCtx, prog, NewRoot(nil, resolver...))
 	analyzer.AnalyzeProgram(ctx)
-	Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+	Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 	return ctx
 }
 
@@ -127,7 +131,7 @@ var _ = Describe("Analyzer Integration", func() {
 			`))
 			ctx := context.NewRoot(bCtx, prog, NewRoot(nil, globalResolver...))
 			analyzer.AnalyzeProgram(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		})
 
 		It(
@@ -144,7 +148,7 @@ var _ = Describe("Analyzer Integration", func() {
 			`))
 				ctx := context.NewRoot(bCtx, prog, NewRoot(nil, globalResolver...))
 				analyzer.AnalyzeProgram(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				funcScope := MustSucceed(ctx.Scope.Resolve(ctx, "test"))
 				blockScope := MustSucceed(FirstChildOfKind(funcScope, symbol.KindBlock))
 				varScope := MustSucceed(blockScope.Resolve(ctx, "value"))
@@ -165,7 +169,7 @@ var _ = Describe("Analyzer Integration", func() {
 			`))
 			ctx := context.NewRoot(bCtx, prog, NewRoot(nil, globalResolver...))
 			analyzer.AnalyzeProgram(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			funcScope := MustSucceed(ctx.Scope.Resolve(ctx, "test"))
 			blockScope := MustSucceed(FirstChildOfKind(funcScope, symbol.KindBlock))
 			yScope := MustSucceed(blockScope.Resolve(ctx, "y"))
@@ -345,7 +349,7 @@ var _ = Describe("Analyzer Integration", func() {
 				block := MustSucceed(parser.ParseBlock("{ x := 42 }"))
 				ctx := context.NewRoot(bCtx, block, nil)
 				analyzer.AnalyzeBlock(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 
 				blocks := ctx.Scope.FilterChildrenByKind(symbol.KindBlock)
 				Expect(blocks).To(HaveLen(1))
@@ -419,7 +423,7 @@ var _ = Describe("Analyzer Integration", func() {
 				block := MustSucceed(parser.ParseBlock("{ x f32 := 100 }"))
 				ctx := context.NewRoot(bCtx, block, nil)
 				analyzer.AnalyzeBlock(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 
 				blocks := ctx.Scope.FilterChildrenByKind(symbol.KindBlock)
 				Expect(blocks).To(HaveLen(1))
@@ -446,7 +450,7 @@ var _ = Describe("Analyzer Integration", func() {
 				progCtx := context.NewRoot(bCtx, prog, nil)
 				blockCtx := progCtx.Child(block)
 				analyzer.AnalyzeBlock(blockCtx)
-				Expect(blockCtx.Diagnostics.Ok()).To(BeTrue())
+				Expect(blockCtx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -483,7 +487,7 @@ var _ = Describe("Analyzer Integration", func() {
 				progCtx := context.NewRoot(bCtx, prog, nil)
 				blockCtx := progCtx.Child(block)
 				analyzer.AnalyzeBlock(blockCtx)
-				Expect(blockCtx.Diagnostics.Ok()).To(BeTrue())
+				Expect(blockCtx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 	})
@@ -1748,7 +1752,7 @@ sequence main() {
 				},
 			))
 			analyzer.AnalyzeProgram(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			var fn *symbol.Symbol
 			for _, c := range ctx.Scope.Children() {
 				if _, ok := c.AST.(parser.IFunctionContext); ok {

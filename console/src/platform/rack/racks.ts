@@ -74,7 +74,7 @@ export const getBlockedReason = (
   racks: rack.Payload[],
   { integration, name, rack: key }: BlockedReasonArgs,
 ): BlockedReason | null => {
-  const limit: PlatformLimit | undefined = PLATFORM_LIMITS[integration];
+  const limit = PLATFORM_LIMITS[integration];
   if (key == null) {
     if (racks.some((r) => canConnect(r, integration))) return null;
     const start = `Start a Driver with ${name} enabled.`;

@@ -11,6 +11,7 @@ import type { schematic } from "@synnaxlabs/client";
 import type { dimensions, location } from "@synnaxlabs/x";
 
 import { COIL_HEIGHT, COIL_MIN_SCALE, COIL_WIDTH } from "@/schematic/assembly/geometry";
+import { Flow } from "@/schematic/flow";
 import { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
 import { Primitive } from "@/schematic/node/common/primitive";
@@ -25,8 +26,8 @@ const { WALL } = Tube;
 const LIQUID = 0.3;
 const GAS = 0.1;
 /** BORE is how strongly a liquid tints a passage, as strongly as it tints the bore of a
- * pipe, so a passage runs on from its pipe with no seam. */
-const BORE = 0.28;
+ * pipe at rest, so a passage runs on from its pipe with no seam. */
+const BORE = Flow.TINT.rest;
 /** FROST is how strongly ice whitens a cold surface. */
 const FROST = 0.2;
 /** BEND is the radius of the bends of a pipe as wide as the default. */
@@ -1151,8 +1152,6 @@ type KindName = keyof typeof KINDS;
 /** Behavior names what an exchanger shows: a fan that runs, or nothing. */
 type Behavior = "machine" | "still";
 
-const ACTIVE = "active";
-
 /**
  * looksOf returns the parts and looks of an exchanger whose drawing is shapes. Its
  * media and the walls that hold them take the node's color, and a fan's blades are lit
@@ -1172,7 +1171,7 @@ const looksOf = (shapes: string): Pick<schematic.symbol.Spec, "parts" | "looks">
     looks.push({
       key: "rotor",
       part: "rotor",
-      when: { type: "equals", state: ACTIVE, values: [1] },
+      when: Custom.whenActive(1),
       stroke: Custom.LIT,
     });
   }

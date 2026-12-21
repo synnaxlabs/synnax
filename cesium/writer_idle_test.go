@@ -19,7 +19,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
-	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -73,6 +72,7 @@ type idleFixture struct {
 func newIdleFixture(opts ...cesium.Option) *idleFixture {
 	f := &idleFixture{}
 	BeforeEach(func(ctx SpecContext) {
+		DeferCleanup(func() { *f = idleFixture{} })
 		f.idx, f.data = GenerateChannelKey(), GenerateChannelKey()
 		f.beforeWrite = func() error { return nil }
 		f.gate = &logGate{release: make(chan struct{})}
@@ -173,10 +173,10 @@ var _ = DescribeTableSubtree("Writer with no start", func(opts ...cesium.Option)
 	It("Should let a delete run until its first write", func(ctx SpecContext) {
 		f.fill(ctx, 1, f.at(1))
 		live := f.open(ctx, cesium.WriterConfig{})
-		Expect(f.db.DeleteTimeRange(ctx, f.keys(), f.at(0).Range(f.at(20)))).
+		Expect(f.db.DeleteTimeRange(ctx, f.keys(), nil, f.at(0).Range(f.at(20)))).
 			To(Succeed())
 		Expect(f.write(ctx, live, 2, f.at(10))).To(Succeed())
-		Expect(f.db.DeleteTimeRange(ctx, f.keys(), f.at(0).Range(f.at(20)))).
+		Expect(f.db.DeleteTimeRange(ctx, f.keys(), nil, f.at(0).Range(f.at(20)))).
 			To(MatchError(ContainSubstring("held by another writer")))
 		Expect(mustCommit(ctx, live)).To(Equal(f.at(10) + 1))
 		Expect(live.Close(ctx)).To(Succeed())
@@ -247,7 +247,7 @@ var _ = Describe("Writer with no start on the pointer log", func() {
 		f.gate.after(0)
 		deleted := make(chan error, 1)
 		go func() {
-			deleted <- f.db.DeleteTimeRange(ctx, f.keys(), f.at(0).Range(f.at(20)))
+			deleted <- f.db.DeleteTimeRange(ctx, f.keys(), nil, f.at(0).Range(f.at(20)))
 		}()
 		Eventually(f.gate.reached.Load).Should(BeNumerically(">", 0))
 		writeCtx, cancel := context.WithCancel(ctx)
@@ -272,232 +272,5 @@ var _ = Describe("Writer with no start on the pointer log", func() {
 			Channels: f.keys(), Clock: f.idx,
 		})).Error().To(MatchError(ContainSubstring("held by another writer")))
 		Expect(live.Close(ctx)).To(Succeed())
-	})
-})
-
-// The pointer log gives a key one live writer, so these specs skip that layout.
-var _ = Describe("Writers with no start on the default layout", func() {
-	f := newIdleFixture()
-
-	Describe("Next to a writer that stores nothing", func() {
-		conflict := MatchError(ContainSubstring(
-			"cannot start writer because there is already data",
-		))
-		// storeAfter closes w, and expects late data from second 5 on to store next to
-		// an idle writer, which then stores its own first sample.
-		storeAfter := func(
-			ctx context.Context,
-			idle, w *cesium.Writer,
-			closed OmegaMatcher,
-			before ...int64,
-		) {
-			GinkgoHelper()
-			Expect(w.Close(ctx)).To(closed)
-			f.fill(ctx, 100, f.at(6))
-			f.fill(ctx, 101, f.at(20))
-			Expect(f.db.DeleteTimeRange(ctx, f.keys(), f.at(20).Range(f.at(21)))).
-				To(Succeed())
-			Expect(f.write(ctx, idle, 102, f.at(15))).To(Succeed())
-			Expect(mustCommit(ctx, idle)).To(Equal(f.at(15) + 1))
-			Expect(idle.Close(ctx)).To(Succeed())
-			f.expectStored(ctx, append(before, 100, 102)...)
-		}
-
-		It("Should free the time of a first write that fails on the index", func(
-			ctx SpecContext,
-		) {
-			f.fill(ctx, 1, f.at(5))
-			idle := f.open(ctx, cesium.WriterConfig{})
-			w := f.open(ctx, cesium.WriterConfig{})
-			Expect(f.write(ctx, w, 2, f.at(5))).To(conflict)
-			storeAfter(ctx, idle, w, conflict, 1)
-		})
-
-		It("Should free the time of a first write that fails on a data channel", func(
-			ctx SpecContext,
-		) {
-			idle := f.open(ctx, cesium.WriterConfig{})
-			w := f.open(ctx, cesium.WriterConfig{})
-			failed := errors.New("write failed")
-			f.beforeWrite = func() error { return failed }
-			Expect(f.write(ctx, w, 1, f.at(5))).To(MatchError(failed))
-			f.beforeWrite = func() error { return nil }
-			storeAfter(ctx, idle, w, MatchError(failed))
-		})
-
-		It("Should free the time of samples that it never committed", func(
-			ctx SpecContext,
-		) {
-			idle := f.open(ctx, cesium.WriterConfig{})
-			w := f.open(ctx, cesium.WriterConfig{})
-			Expect(f.write(ctx, w, 1, f.at(5))).To(Succeed())
-			storeAfter(ctx, idle, w, Succeed())
-		})
-
-		It("Should free the time of an open with a start", func(ctx SpecContext) {
-			idle := f.open(ctx, cesium.WriterConfig{})
-			storeAfter(ctx, idle, f.open(ctx, cesium.WriterConfig{Start: f.at(5)}),
-				Succeed())
-		})
-
-		It("Should keep the time of a writer that wrote after the failed write", func(
-			ctx SpecContext,
-		) {
-			f.fill(ctx, 1, f.at(5))
-			other := f.open(ctx, cesium.WriterConfig{})
-			w := f.open(ctx, cesium.WriterConfig{})
-			Expect(f.write(ctx, w, 2, f.at(5))).To(conflict)
-			Expect(f.write(ctx, other, 3, f.at(10))).To(Succeed())
-			Expect(w.Close(ctx)).To(conflict)
-			Expect(f.db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: f.keys(), Clock: f.idx, Start: f.at(11), Bounded: true,
-			})).Error().To(MatchError(ContainSubstring("held by another writer")))
-			Expect(mustCommit(ctx, other)).To(Equal(f.at(10) + 1))
-			Expect(other.Close(ctx)).To(Succeed())
-			f.expectStored(ctx, 1, 3)
-		})
-
-		DescribeTable("Should close while another writer waits for the disk", func(
-			ctx SpecContext, start telem.TimeStamp, fails, otherFails bool,
-		) {
-			other := f.open(ctx, cesium.WriterConfig{})
-			idle := f.open(ctx, cesium.WriterConfig{})
-			w := f.open(ctx, cesium.WriterConfig{Start: start})
-			failed := errors.New("write failed")
-			closes := Succeed()
-			if fails {
-				f.beforeWrite = func() error { return failed }
-				Expect(f.write(ctx, w, 1, f.at(10))).To(MatchError(failed))
-				closes = MatchError(failed)
-			}
-			held, release := make(chan struct{}), make(chan struct{})
-			f.beforeWrite = func() error {
-				close(held)
-				<-release
-				if otherFails {
-					return failed
-				}
-				return nil
-			}
-			wrote := make(chan error, 1)
-			go func() { wrote <- f.write(ctx, other, 2, f.at(11)) }()
-			Eventually(held).Should(BeClosed())
-			closed := make(chan error, 1)
-			go func() { closed <- w.Close(ctx) }()
-			Eventually(closed).Should(Receive(closes))
-			Consistently(wrote, 10*time.Millisecond).ShouldNot(Receive())
-			close(release)
-			f.beforeWrite = func() error { return nil }
-			if otherFails {
-				Eventually(wrote).Should(Receive(MatchError(failed)))
-				Expect(other.Close(ctx)).To(MatchError(failed))
-			} else {
-				Eventually(wrote).Should(Receive(BeNil()))
-				mustCommit(ctx, other)
-				Expect(other.Close(ctx)).To(Succeed())
-				f.expectStored(ctx, 2)
-			}
-			Expect(idle.Close(ctx)).To(Succeed())
-		},
-			Entry("after no write, with no start", telem.TimeStamp(0), false, false),
-			Entry("after no write, with a start", f.at(5), false, false),
-			Entry("after a failed write", telem.TimeStamp(0), true, false),
-			Entry("after a failed write, and the other write fails",
-				telem.TimeStamp(0), true, true),
-		)
-
-		It("Should keep the samples of a writer that shares its domain", func(
-			ctx SpecContext,
-		) {
-			other := f.open(ctx, cesium.WriterConfig{})
-			w := f.open(ctx, cesium.WriterConfig{})
-			Expect(f.write(ctx, w, 1, f.at(5))).To(Succeed())
-			Expect(f.write(ctx, other, 2, f.at(6))).To(Succeed())
-			Expect(w.Close(ctx)).To(Succeed())
-			Expect(f.db.DeleteTimeRange(ctx, f.keys(), f.at(5).Range(f.at(9)))).
-				To(MatchError(ContainSubstring("held by another writer")))
-			Expect(mustCommit(ctx, other)).To(Equal(f.at(6) + 1))
-			Expect(other.Close(ctx)).To(Succeed())
-			f.expectStored(ctx, 1, 2)
-		})
-	})
-
-	It("Should hold the time of an unstored writer from its first write", func(
-		ctx SpecContext,
-	) {
-		idle := f.open(ctx, cesium.WriterConfig{})
-		live := f.open(ctx, cesium.WriterConfig{Unstored: true})
-		f.fill(ctx, 1, f.at(20))
-		Expect(f.write(ctx, live, 2, f.at(10))).To(Succeed())
-		Expect(f.db.DeleteTimeRange(ctx, f.keys(), f.at(0).Range(f.at(30)))).
-			To(MatchError(ContainSubstring("held by another writer")))
-		Expect(f.db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: f.keys(), Clock: f.idx, Start: f.at(11), Bounded: true,
-		})).Error().To(MatchError(ContainSubstring("held by another writer")))
-		mustCommit(ctx, live)
-		f.fill(ctx, 3, f.at(9))
-		Expect(live.Close(ctx)).To(Succeed())
-		f.fill(ctx, 4, f.at(11))
-		Expect(idle.Close(ctx)).To(Succeed())
-		f.expectStored(ctx, 3, 4, 1)
-	})
-
-	It("Should share its domain with another live writer", func(ctx SpecContext) {
-		first := f.open(ctx, cesium.WriterConfig{})
-		second := f.open(ctx, cesium.WriterConfig{})
-		Expect(f.write(ctx, second, 1, f.at(1))).To(Succeed())
-		mustCommit(ctx, second)
-		Expect(f.write(ctx, first, 2, f.at(2))).To(Succeed())
-		mustCommit(ctx, first)
-		Expect(second.Close(ctx)).To(Succeed())
-		Expect(f.write(ctx, first, 3, f.at(3))).To(Succeed())
-		mustCommit(ctx, first)
-		Expect(first.Close(ctx)).To(Succeed())
-		f.expectStored(ctx, 1, 2, 3)
-	})
-
-	It("Should take the start of a live writer that opens with one", func(
-		ctx SpecContext,
-	) {
-		live := f.open(ctx, cesium.WriterConfig{})
-		started := f.open(ctx, cesium.WriterConfig{Start: f.at(5)})
-		f.fill(ctx, 1, f.at(4))
-		Expect(f.db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: f.keys(), Clock: f.idx, Start: f.at(6), Bounded: true,
-		})).Error().To(MatchError(ContainSubstring("held by another writer")))
-		Expect(started.Close(ctx)).To(Succeed())
-		Expect(f.write(ctx, live, 2, f.at(7))).To(Succeed())
-		mustCommit(ctx, live)
-		Expect(live.Close(ctx)).To(Succeed())
-		f.expectStored(ctx, 1, 2)
-	})
-
-	It("Should keep the samples of a writer of only a data channel", func(
-		ctx SpecContext,
-	) {
-		w := f.open(ctx, cesium.WriterConfig{
-			Channels: []cesium.ChannelKey{f.idx}, Start: f.at(1), Bounded: true,
-		})
-		MustSucceed2(w.Write(
-			ctx,
-			telem.UnaryFrame(f.idx, telem.NewSeriesV(f.at(1), f.at(2), f.at(3))),
-			nil,
-		))
-		mustCommit(ctx, w)
-		Expect(w.Close(ctx)).To(Succeed())
-		live := f.open(ctx, cesium.WriterConfig{})
-		only := f.open(ctx, cesium.WriterConfig{
-			Channels: []cesium.ChannelKey{f.data}, Start: f.at(1),
-		})
-		MustSucceed2(only.Write(
-			ctx, telem.UnaryFrame(f.data, telem.NewSeriesV[int64](1, 2)), nil,
-		))
-		Expect(f.db.DeleteTimeRange(
-			ctx, []cesium.ChannelKey{f.data}, f.at(1).Range(f.at(3)),
-		)).To(matchHeld(f.data, f.at(1).Range(f.at(3))))
-		Expect(mustCommit(ctx, only)).To(Equal(f.at(2) + 1))
-		Expect(only.Close(ctx)).To(Succeed())
-		Expect(live.Close(ctx)).To(Succeed())
-		f.expectStored(ctx, 1, 2)
 	})
 })

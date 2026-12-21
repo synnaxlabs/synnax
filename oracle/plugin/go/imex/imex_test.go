@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/oracle/resolution"
 	. "github.com/synnaxlabs/oracle/testutil"
 	"github.com/synnaxlabs/oracle/versions"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -45,7 +46,7 @@ func chainRequestFor(
 	diag := analyzer.AnalyzeSeeded(
 		live, "schemas/synnax/"+resource+".oracle", resource, loader, table,
 	)
-	Expect(diag.Ok()).To(BeTrue(), diag.String())
+	Expect(diag).To(HaveNoDiagnostics())
 	return &plugin.Request{
 		Resolutions: table,
 		RepoRoot:    root,
@@ -279,6 +280,36 @@ Log union on type extends Base {
 					ToBeValidGoSource()
 			},
 		)
+
+		It("Should leave the references of an exported union out once", func() {
+			const base = `Base struct {
+	key   uuid @key
+	name  string
+	group uuid? {
+		@ref on_delete detach
+	}
+}
+
+Log union on type extends Base {
+	info {}
+	failure {
+		owner_key uuid? {
+			@ref on_delete cascade
+		}
+	}
+	@go imex
+}
+`
+			req := chainRequest(
+				GinkgoT().TempDir(),
+				"@go output \"core/pkg/service/log\"\n\n"+base,
+				map[int]string{0: base},
+			)
+			resp := MustSucceed(p.Generate(req))
+			ExpectContent(resp, "core/pkg/service/log/imex.gen.go").
+				ToContain(`env.Encode(v, "group", "owner_key")`).
+				ToBeValidGoSource()
+		})
 
 		It(
 			"Should error when the variants of an exported union share no base",
@@ -1020,7 +1051,7 @@ OtherConfig struct {
 					analyzer.NewStandardFileLoader(root),
 					req.Resolutions,
 				)
-				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(diag).To(HaveNoDiagnostics())
 				Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
 					"@go imex body types for core/pkg/service/modbus span version chains",
 				)))

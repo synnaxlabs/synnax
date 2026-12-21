@@ -1825,17 +1825,12 @@ type Slave struct {
 	OpMode *OpModeChoice `protobuf:"bytes,15,opt,name=op_mode,json=opMode,proto3,oneof" json:"op_mode,omitempty"`
 	// startup_parameters are the CoE objects the Driver writes to the slave in PRE-OP.
 	StartupParameters []*StartupParameter `protobuf:"bytes,16,rep,name=startup_parameters,json=startupParameters,proto3" json:"startup_parameters,omitempty"`
-	// read_index is the index channel of the channels that the slave reads into.
-	ReadIndex *uint32 `protobuf:"varint,17,opt,name=read_index,json=readIndex,proto3,oneof" json:"read_index,omitempty"`
-	// write_state_index is the index channel of the state channels of the slave's
-	// outputs.
-	WriteStateIndex *uint32 `protobuf:"varint,18,opt,name=write_state_index,json=writeStateIndex,proto3,oneof" json:"write_state_index,omitempty"`
 	// read_bindings are the channels of the input entries.
-	ReadBindings []*ReadBinding `protobuf:"bytes,19,rep,name=read_bindings,json=readBindings,proto3" json:"read_bindings,omitempty"`
+	ReadBindings []*ReadBinding `protobuf:"bytes,17,rep,name=read_bindings,json=readBindings,proto3" json:"read_bindings,omitempty"`
 	// write_bindings are the channels of the output entries.
-	WriteBindings []*WriteBinding `protobuf:"bytes,20,rep,name=write_bindings,json=writeBindings,proto3" json:"write_bindings,omitempty"`
+	WriteBindings []*WriteBinding `protobuf:"bytes,18,rep,name=write_bindings,json=writeBindings,proto3" json:"write_bindings,omitempty"`
 	// status is the current operational status of the slave.
-	Status        *pb.Status `protobuf:"bytes,21,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status        *pb.Status `protobuf:"bytes,19,opt,name=status,proto3,oneof" json:"status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1980,20 +1975,6 @@ func (x *Slave) GetStartupParameters() []*StartupParameter {
 		return x.StartupParameters
 	}
 	return nil
-}
-
-func (x *Slave) GetReadIndex() uint32 {
-	if x != nil && x.ReadIndex != nil {
-		return *x.ReadIndex
-	}
-	return 0
-}
-
-func (x *Slave) GetWriteStateIndex() uint32 {
-	if x != nil && x.WriteStateIndex != nil {
-		return *x.WriteStateIndex
-	}
-	return 0
 }
 
 func (x *Slave) GetReadBindings() []*ReadBinding {
@@ -3620,7 +3601,7 @@ const file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDesc = "" 
 	"\x06device\x18\x01 \x03(\v2\".service.ethercat_slave.pb.SettingR\x06device\x12C\n" +
 	"\bchannels\x18\x02 \x03(\v2'.service.ethercat_slave.pb.CatalogInputR\bchannels\x12?\n" +
 	"\x04mode\x18\x03 \x01(\v2&.service.ethercat_slave.pb.CatalogModeH\x00R\x04mode\x88\x01\x01B\a\n" +
-	"\x05_mode\"\x8e\b\n" +
+	"\x05_mode\"\x94\a\n" +
 	"\x05Slave\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
@@ -3641,19 +3622,14 @@ const file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDesc = "" 
 	"identifier\x12\x1a\n" +
 	"\bdisabled\x18\x0e \x01(\bR\bdisabled\x12E\n" +
 	"\aop_mode\x18\x0f \x01(\v2'.service.ethercat_slave.pb.OpModeChoiceH\x02R\x06opMode\x88\x01\x01\x12Z\n" +
-	"\x12startup_parameters\x18\x10 \x03(\v2+.service.ethercat_slave.pb.StartupParameterR\x11startupParameters\x12\"\n" +
-	"\n" +
-	"read_index\x18\x11 \x01(\rH\x03R\treadIndex\x88\x01\x01\x12/\n" +
-	"\x11write_state_index\x18\x12 \x01(\rH\x04R\x0fwriteStateIndex\x88\x01\x01\x12K\n" +
-	"\rread_bindings\x18\x13 \x03(\v2&.service.ethercat_slave.pb.ReadBindingR\freadBindings\x12N\n" +
-	"\x0ewrite_bindings\x18\x14 \x03(\v2'.service.ethercat_slave.pb.WriteBindingR\rwriteBindings\x126\n" +
-	"\x06status\x18\x15 \x01(\v2\x19.service.status.pb.StatusH\x05R\x06status\x88\x01\x01B\x0e\n" +
+	"\x12startup_parameters\x18\x10 \x03(\v2+.service.ethercat_slave.pb.StartupParameterR\x11startupParameters\x12K\n" +
+	"\rread_bindings\x18\x11 \x03(\v2&.service.ethercat_slave.pb.ReadBindingR\freadBindings\x12N\n" +
+	"\x0ewrite_bindings\x18\x12 \x03(\v2'.service.ethercat_slave.pb.WriteBindingR\rwriteBindings\x126\n" +
+	"\x06status\x18\x13 \x01(\v2\x19.service.status.pb.StatusH\x03R\x06status\x88\x01\x01B\x0e\n" +
 	"\f_switched_atB\v\n" +
 	"\t_settingsB\n" +
 	"\n" +
-	"\b_op_modeB\r\n" +
-	"\v_read_indexB\x14\n" +
-	"\x12_write_state_indexB\t\n" +
+	"\b_op_modeB\t\n" +
 	"\a_status\"E\n" +
 	"\tWhereList\x128\n" +
 	"\x06values\x18\x01 \x03(\v2 .service.ethercat_slave.pb.WhereR\x06values\"\"\n" +

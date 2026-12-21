@@ -62,6 +62,7 @@ func launchCore(flags ...string) (*gexec.Session, io.WriteCloser) {
 		MustSucceed(os.Executable()),
 		append([]string{
 			"start", "--mem", "--insecure", "--no-driver",
+			"--password", "test-password",
 			"--listen", "127.0.0.1:0", "--data", dir,
 		}, flags...)...,
 	)
@@ -147,7 +148,7 @@ func newCore(cfgs ...start.CoreConfig) *start.Core {
 		alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.NewNop()}),
 	)
 	ins := alamos.New("start", alamos.WithLogger(logger))
-	cfg := MustSucceed(start.GetCoreConfigFromViper(ins))
+	cfg := MustSucceed(start.GetCoreConfigFromViper(ins, ""))
 	return MustSucceed(start.New(append([]start.CoreConfig{cfg}, cfgs...)...))
 }
 

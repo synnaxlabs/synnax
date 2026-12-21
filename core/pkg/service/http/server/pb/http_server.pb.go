@@ -313,10 +313,8 @@ type Read struct {
 	Request *ReadRequest `protobuf:"bytes,2,opt,name=request,proto3" json:"request,omitempty"`
 	// pointer is the JSON Pointer to the value in the response body.
 	Pointer string `protobuf:"bytes,3,opt,name=pointer,proto3" json:"pointer,omitempty"`
-	// index is the index channel of the channel.
-	Index uint32 `protobuf:"varint,4,opt,name=index,proto3" json:"index,omitempty"`
 	// channel is the channel that holds the samples of the value.
-	Channel       uint32 `protobuf:"varint,5,opt,name=channel,proto3" json:"channel,omitempty"`
+	Channel       uint32 `protobuf:"varint,4,opt,name=channel,proto3" json:"channel,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -370,13 +368,6 @@ func (x *Read) GetPointer() string {
 		return x.Pointer
 	}
 	return ""
-}
-
-func (x *Read) GetIndex() uint32 {
-	if x != nil {
-		return x.Index
-	}
-	return 0
 }
 
 func (x *Read) GetChannel() uint32 {
@@ -1400,13 +1391,12 @@ const file_core_pkg_service_http_server_pb_http_server_proto_rawDesc = "" +
 	"\vReadRequest\x12)\n" +
 	"\x06method\x18\x01 \x01(\x0e2\x11.x.http.pb.MethodR\x06method\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12+\n" +
-	"\x05query\x18\x03 \x03(\v2\x15.x.http.pb.QueryParamR\x05query\"\xa1\x01\n" +
+	"\x05query\x18\x03 \x03(\v2\x15.x.http.pb.QueryParamR\x05query\"\x8b\x01\n" +
 	"\x04Read\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12=\n" +
 	"\arequest\x18\x02 \x01(\v2#.service.http_server.pb.ReadRequestR\arequest\x12\x18\n" +
-	"\apointer\x18\x03 \x01(\tR\apointer\x12\x14\n" +
-	"\x05index\x18\x04 \x01(\rR\x05index\x12\x18\n" +
-	"\achannel\x18\x05 \x01(\rR\achannel\"\x93\x01\n" +
+	"\apointer\x18\x03 \x01(\tR\apointer\x12\x18\n" +
+	"\achannel\x18\x04 \x01(\rR\achannel\"\x93\x01\n" +
 	"\x05Write\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x129\n" +
 	"\arequest\x18\x02 \x01(\v2\x1f.service.http_server.pb.RequestR\arequest\x12\x18\n" +

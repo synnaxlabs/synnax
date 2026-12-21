@@ -28,7 +28,11 @@ Synnax Desktop saves the address of its Core in `desktop.json` in the
 prints the API key. When you give no host, the clients read the address and run that
 program to get the key:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console in Synnax Desktop connects to its Core by itself.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -111,7 +115,15 @@ the old key needs the new one. **Erase all data** also deletes the key.
 
 ## Connect with arguments
 
-<Client.Tabs exclude={["console"]}>
+Replace the host, username, and password in these examples with those of your Core. A
+Core that starts without `--password` gives its root user a random password. To find it,
+see [The root user](/reference/enterprise/users#the-root-user).
+
+<Client.Tabs
+  unavailable={{
+    console: "The Console takes the host and port in its Add a Core dialog.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -122,7 +134,7 @@ client = sy.Synnax(
     host="core.example.com",
     port=9090,
     username="operator",
-    password="secret",
+    password="your-password",
 )
 ```
 
@@ -141,7 +153,7 @@ const client = new Synnax({
   host: "core.example.com",
   port: 9090,
   username: "operator",
-  password: "secret",
+  password: "your-password",
 });
 await client.connect();
 ```
@@ -178,7 +190,11 @@ user that owns the key. To get a key:
 - **`sy login`** -> the command makes a key for you and saves it. See
   [Log in once with sy login](#log-in-once-with-sy-login).
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console logs in with a password or a provider, not an API key.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -381,7 +397,11 @@ variable, then its default.
 | `insecure` | `insecure` | False   |
 | `ca_cert`  | `caCert`   | None    |
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console takes the Core and the login from its Cores list.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -534,7 +554,11 @@ the certificate of the Core expired, is not valid yet, or is for a different hos
 browser does not give the cause, so `problem` is undefined there. A stream in Node.js
 throws `Unreachable` for each of these, because Node.js hides the cause.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console sets TLS with the Security field of each Core.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -543,7 +567,7 @@ client = sy.Synnax(
     host="core.example.com",
     port=9090,
     username="operator",
-    password="secret",
+    password="your-password",
 )
 ```
 
@@ -558,7 +582,7 @@ client = sy.Synnax(
     host="core.example.com",
     port=9090,
     username="operator",
-    password="secret",
+    password="your-password",
     ca_cert="/path/to/ca.crt",
 )
 ```
@@ -579,7 +603,7 @@ client = sy.Synnax(
     host="localhost",
     port=9090,
     username="synnax",
-    password="seldon",
+    password="your-password",
     insecure=True,
 )
 ```
@@ -593,7 +617,7 @@ const client = new Synnax({
   host: "core.example.com",
   port: 9090,
   username: "operator",
-  password: "secret",
+  password: "your-password",
 });
 ```
 
@@ -604,7 +628,7 @@ const client = new Synnax({
   host: "localhost",
   port: 9090,
   username: "synnax",
-  password: "seldon",
+  password: "your-password",
   insecure: true,
 });
 ```
@@ -619,7 +643,7 @@ const client = new Synnax({
   host: "core.example.com",
   port: 9090,
   username: "operator",
-  password: "secret",
+  password: "your-password",
   caCert: readFileSync("/path/to/ca.crt", "utf8"),
 });
 ```
@@ -730,7 +754,7 @@ streams through the proxy in `HTTPS_PROXY` when it uses TLS, and through the pro
 `HTTP_PROXY` when it does not. It connects to the Core directly when `NO_PROXY` names
 its host. Set the variables before you create the client:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs unavailable={{ console: "The Console has no proxy setting." }}>
 
   <Fragment slot="python">
 
@@ -979,7 +1003,7 @@ An async iterator raises `sy.StreamClosed` when you read from it after it closes
 
 Close the client when your code is done with it:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs unavailable={{ console: "The Console closes its own connection." }}>
 
   <Fragment slot="python">
 
@@ -1008,7 +1032,11 @@ A Node.js script does not exit until you close the client.
 
 ## Client options
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "These options are only for the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -1098,7 +1126,9 @@ A Node.js script does not exit until you close the client.
   How many times to retry a request that fails to reach the Core. When the connection
   does not open, the client waits 1 second before each retry, so by default a refused
   connection fails after about 3 seconds. This includes the login when you create the
-  client. Use 0 to fail at once.
+  client. The client also retries a request that the Core can have received, such as one
+  that timed out, but only when the Core lists the call as safe to send again. Use 0 to
+  fail at once.
 </Field.Item>
 
 <Field.Item

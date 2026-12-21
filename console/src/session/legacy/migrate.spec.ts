@@ -183,7 +183,7 @@ describe("Legacy.migrate", () => {
     });
     const migrated = await Legacy.migrate(read);
     expect(migrated.core).toBeUndefined();
-    expect(migrated.color).toBeDefined();
+    expect(migrated.color?.context).toEqual({ frequent: {} });
     expect(errorSpy).toHaveBeenCalled();
     errorSpy.mockRestore();
   });
@@ -258,7 +258,7 @@ describe("Legacy migration defaults", () => {
   it("should produce slice states the current schemas accept", async () => {
     const [read] = createReader(FULL);
     const { core, color } = await Legacy.migrate(read);
-    expect(() => Core.sliceStateZ.parse(core)).not.toThrow();
-    expect(() => Color.sliceStateZ.parse(color)).not.toThrow();
+    expect(Core.sliceStateZ.parse(core)).toEqual(core);
+    expect(Color.sliceStateZ.parse(color)).toEqual(color);
   });
 });

@@ -94,6 +94,7 @@ var _ = Describe("Check: a chunk read across a delete of another range and a "+
 					Expect(db.DeleteTimeRange(
 						ctx,
 						keys,
+						nil,
 						(1 * telem.SecondTS).Range(6*telem.SecondTS),
 					)).To(Succeed())
 					// A garbage collection of the index empties or removes the file of

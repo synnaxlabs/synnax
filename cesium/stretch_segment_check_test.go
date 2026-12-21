@@ -35,7 +35,7 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = MustSucceed(cesium.Open(ctx, "", append([]cesium.Option{
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 		}, opts...)...))
@@ -276,6 +276,7 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 				Expect(db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{wide},
+					nil,
 					second(30).SpanRange(telem.Second),
 				)).To(Succeed())
 			} else {

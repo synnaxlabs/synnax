@@ -980,6 +980,20 @@ var _ = Describe("Completion", func() {
 		})
 
 		It(
+			"should suggest each channel once inside authority block",
+			func(ctx SpecContext) {
+				content := "authority (\n    200\n    \n)"
+				OpenArcDocument(server, ctx, docURI, content)
+				completions := Completion(server, ctx, docURI, 2, 4)
+				labels := make([]string, 0, len(completions.Items))
+				for _, item := range completions.Items {
+					labels = append(labels, item.Label)
+				}
+				Expect(labels).To(ConsistOf("vent_vlv_cmd", "press_vlv_cmd"))
+			},
+		)
+
+		It(
 			"should not suggest non-channel symbols inside authority block",
 			func(ctx SpecContext) {
 				content := "authority (\n    200\n    \n)"

@@ -468,7 +468,7 @@ func finalizeOwnTypes(c *analysisCtx) {
 		validateActionAliases(c, typ)
 		validateTypeParams(c, typ)
 		validateUnion(c, typ)
-		validateIntEnum(c, typ)
+		validateEnumValues(c, typ)
 		validateRemovedMembers(c, typ)
 		validateUnknownDrop(c, typ)
 		validateUnknownDropFields(c, typ)
@@ -1042,6 +1042,10 @@ func collectStructFull(c *analysisCtx, def *parser.StructFullContext) {
 		return
 	}
 
+	if body := def.StructBody(); body != nil {
+		reportRepeatedNames(c, "struct "+name, "field", body.AllFieldDef())
+		reportRepeatedActions(c, "struct "+name, body.AllActionDef())
+	}
 	decl, ok := collectStructDecl(c, def, fileVersion(c))
 	if !ok {
 		return
@@ -1059,6 +1063,41 @@ func collectStructFull(c *analysisCtx, def *parser.StructFullContext) {
 	}))
 	if len(decl.removed) > 0 {
 		c.removals = append(c.removals, removal{typ: qname, fields: decl.removed})
+	}
+}
+
+// namedEntry is an entry of a declaration body that the generators emit under its name.
+type namedEntry interface {
+	antlr.ParserRuleContext
+	IDENT() antlr.TerminalNode
+}
+
+// reportRepeatedNames reports each entry of kind in the body of decl whose name an
+// earlier entry holds. Generated code would declare the name twice.
+func reportRepeatedNames[E namedEntry](c *analysisCtx, decl, kind string, entries []E) {
+	seen := set.New[string]()
+	for _, e := range entries {
+		name := e.IDENT().GetText()
+		if seen.Contains(name) {
+			c.report(diagnostics.Errorf(e, "%s declares %s %q twice", decl, kind, name))
+		}
+		seen.Add(name)
+	}
+}
+
+// reportRepeatedActions reports a repeated action name in the body of decl, and a
+// repeated field name in the body of each action.
+func reportRepeatedActions(
+	c *analysisCtx,
+	decl string,
+	actions []parser.IActionDefContext,
+) {
+	reportRepeatedNames(c, decl, "action", actions)
+	for _, a := range actions {
+		if body := a.ActionBody(); body != nil {
+			owner := decl + " action " + a.IDENT().GetText()
+			reportRepeatedNames(c, owner, "field", body.AllFieldDef())
+		}
 	}
 }
 
@@ -1819,6 +1858,21 @@ func collectUnion(c *analysisCtx, def parser.IUnionDefContext) {
 		form.Enum = collectTypeRef(c, tr, nil, "discriminator type")
 	}
 
+	if body := def.UnionBody(); body != nil {
+		reportRepeatedActions(c, "union "+name, body.AllActionDef())
+		for _, v := range body.AllUnionVariant() {
+			inline, ok := v.(*parser.InlineVariantContext)
+			if !ok || inline.StructBody() == nil {
+				continue
+			}
+			owner := fmt.Sprintf(
+				"union %s variant %q",
+				name,
+				inline.VariantName().GetText(),
+			)
+			reportRepeatedNames(c, owner, "field", inline.StructBody().AllFieldDef())
+		}
+	}
 	decl, ok := collectUnionDecl(c, name, def, fileVersion(c))
 	if !ok {
 		return
@@ -2128,29 +2182,15 @@ func collectEnum(c *analysisCtx, def parser.IEnumDefContext) {
 
 	if body := def.EnumBody(); body != nil {
 		vals := body.AllEnumValue()
+		// A narrowing enum reports a repeated member when it resolves.
+		if !form.Narrows() {
+			reportRepeatedNames(c, "enum "+name, "member", vals)
+		}
 		if len(vals) > 0 {
 			form.IsIntEnum = vals[0].INT_LIT() != nil
 		}
 		for _, v := range vals {
-			member := v.IDENT().GetText()
-			if !form.Narrows() {
-				checkEnumValueKind(c, name, vals[0], v)
-			}
-			if bare := v.EQUALS() == nil; bare != form.Narrows() {
-				format := "enum %s: member %s needs a value"
-				if !bare {
-					format = "enum %s: member %s takes its value from the narrowed enum"
-				}
-				c.report(diagnostics.Errorf(v, format, name, member))
-			}
-			if form.Exclusion && v.EnumValueBody() != nil {
-				c.report(diagnostics.Errorf(
-					v,
-					"enum %s: omitted member %s takes no domains",
-					name,
-					member,
-				))
-			}
+			checkEnumMember(c, name, form, vals[0], v)
 			form.Values = append(form.Values, collectEnumValue(c, v))
 		}
 		for _, d := range body.AllDomain() {
@@ -2172,6 +2212,35 @@ func collectEnum(c *analysisCtx, def parser.IEnumDefContext) {
 		Domains:       domains,
 		AST:           def,
 	}))
+}
+
+// checkEnumMember reports member v of enum name when its value or body does not fit
+// form. first is the enum's first member.
+func checkEnumMember(
+	c *analysisCtx,
+	name string,
+	form resolution.EnumForm,
+	first, v parser.IEnumValueContext,
+) {
+	member := v.IDENT().GetText()
+	if !form.Narrows() {
+		checkEnumValueKind(c, name, first, v)
+	}
+	if bare := v.EQUALS() == nil; bare != form.Narrows() {
+		format := "enum %s: member %s needs a value"
+		if !bare {
+			format = "enum %s: member %s takes its value from the narrowed enum"
+		}
+		c.report(diagnostics.Errorf(v, format, name, member))
+	}
+	if form.Exclusion && v.EnumValueBody() != nil {
+		c.report(diagnostics.Errorf(
+			v,
+			"enum %s: omitted member %s takes no domains",
+			name,
+			member,
+		))
+	}
 }
 
 // checkEnumValueKind reports member v of enum name when its value is not of the same
@@ -2955,24 +3024,31 @@ func validateUnionEnum(c *analysisCtx, typ resolution.Type, form resolution.Unio
 	}
 }
 
-// validateIntEnum reports two members of an integer enum that share a value.
-func validateIntEnum(c *analysisCtx, typ resolution.Type) {
+// validateEnumValues reports two members of an enum that share a value.
+func validateEnumValues(c *analysisCtx, typ resolution.Type) {
 	form, ok := typ.Form.(resolution.EnumForm)
-	if !ok || !form.IsIntEnum {
+	if !ok {
 		return
 	}
-	byValue := make(map[int64]string, len(form.Values))
+	byValue := make(map[any]string, len(form.Values))
 	for _, v := range form.Values {
-		n := v.IntValue()
-		if other, dup := byValue[n]; dup {
+		// A member with no value is reported where it is collected.
+		if v.Value == nil {
+			continue
+		}
+		if other, dup := byValue[v.Value]; dup {
+			value := strconv.Quote(v.StringValue())
+			if form.IsIntEnum {
+				value = strconv.FormatInt(v.IntValue(), 10)
+			}
 			c.report(diagnostics.Errorf(
 				ruleCtx(typ.AST),
-				"enum %s members %s and %s have the same value %d",
-				typ.Name, other, v.Name, n,
+				"enum %s members %s and %s have the same value %s",
+				typ.Name, other, v.Name, value,
 			))
 			continue
 		}
-		byValue[n] = v.Name
+		byValue[v.Value] = v.Name
 	}
 }
 

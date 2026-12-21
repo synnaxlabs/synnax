@@ -10,17 +10,18 @@
 from examples.modbus import ModbusSim
 
 import synnax as sy
-from framework import resources, wait
+from framework import wait
 from framework.utils import create_time_index, hold
 from tests.driver.modbus_task import assert_sim_registers, set_sim_register
 from tests.driver.outage_case import (
     Fault,
+    ModbusOutageCase,
     Outage,
-    OutageCase,
     check_gap,
     eventually,
     gap_bound,
 )
+from tests.driver.task import is_running
 
 RAW = "outage_effects_raw"
 CALC = "outage_effects_calc"
@@ -69,10 +70,6 @@ STATUS_TIMEOUT = 30 * sy.TimeSpan.SECOND
 DRAIN_TIMEOUT = 2 * sy.TimeSpan.MINUTE
 
 
-def _running(status: sy.task.Status) -> bool:
-    return status.details is not None and status.details.running
-
-
 def _in_outage(what: str, at: sy.Timestamp, outage: Outage) -> None:
     if not outage.start + gap_bound(outage.fault) <= at <= outage.end:
         raise AssertionError(
@@ -80,22 +77,13 @@ def _in_outage(what: str, at: sy.Timestamp, outage: Outage) -> None:
         )
 
 
-class _OutageEffects(OutageCase):
+class _OutageEffects(ModbusOutageCase):
     """An Arc moves through its stages during an outage on a calculated channel. It
     sets a status and creates and ends a range, which reach the Core with the times
     of the outage."""
 
-    _sim: ModbusSim | None = None
-
-    @classmethod
-    def resources(cls) -> frozenset[str]:
-        return super().resources() | {resources.simulator(ModbusSim.device_name)}
-
     def setup(self) -> None:
-        self.set_manual_timeout(300)
         super().setup()
-        self._sim = ModbusSim()
-        self._sim.start()
         for name in (RAW, STAGE):
             index = create_time_index(self.core, f"{name}_time")
             self.core.channels.create(
@@ -103,14 +91,11 @@ class _OutageEffects(OutageCase):
             )
         self.core.calculations.create(name=CALC, expression=f"return {RAW} * 2")
 
-    def _set_raw(self, value: int) -> None:
-        set_sim_register(RAW_REGISTER, value)
-
     def _stages(self) -> None:
-        self._set_raw(HIGH)
+        set_sim_register(RAW_REGISTER, HIGH)
         assert_sim_registers(STAGE_REGISTER, [1], timeout=STAGE_TIMEOUT)
         hold(HIGH_TIME, reason="many frames of the high input")
-        self._set_raw(0)
+        set_sim_register(RAW_REGISTER, 0)
         assert_sim_registers(STAGE_REGISTER, [2], timeout=STAGE_TIMEOUT)
 
     def run(self) -> None:
@@ -155,7 +140,7 @@ class _OutageEffects(OutageCase):
         write.start()
         arc_task.execute_command("start")
         wait.task(
-            self.core, arc_task.key, _running, since=start, timeout=STATUS_TIMEOUT
+            self.core, arc_task.key, is_running, since=start, timeout=STATUS_TIMEOUT
         )
         wait.samples(
             self.core, RAW, WARM_UP_SAMPLES, since=start, timeout=STATUS_TIMEOUT
@@ -197,14 +182,6 @@ class _OutageEffects(OutageCase):
             _in_outage("The status", statuses[0].time, outage)
 
         eventually(check, DRAIN_TIMEOUT)
-
-    def teardown(self) -> None:
-        try:
-            if self._sim is not None:
-                with self._try_to("stop the Modbus simulator"):
-                    self._sim.stop()
-        finally:
-            super().teardown()
 
 
 class OutageEffectsRestart(_OutageEffects):

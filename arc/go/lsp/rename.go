@@ -215,9 +215,6 @@ func (s *Server) renameTextEdits(
 	targetSym *symbol.Symbol,
 	newName string,
 ) []protocol.TextEdit {
-	if doc.IR.Symbols == nil || targetSym == nil {
-		return nil
-	}
 	lexed := doc.tokens.of(doc.Content)
 	edits := s.tokenRenameEdits(ctx, doc, lexed.tokens, targetSym, newName)
 	for _, inner := range lexed.placeholders {

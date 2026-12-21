@@ -120,7 +120,7 @@ const Content = (): ReactElement => {
             className={CSS.BE("core-badge", "address")}
           >
             <Text.Text level="small" color={9} overflow="fade" onClick={copyAddress}>
-              {core.host}:{core.port}
+              {url.formatAddress(core.host, core.port)}
             </Text.Text>
             <Button.Button variant="text" size="tiny" onClick={copyAddress}>
               <Icon.Copy />
@@ -134,11 +134,13 @@ const Content = (): ReactElement => {
         )}
         {degraded && <Connection.RetrySchedule details={details} />}
         {details.nodeVersion != null && (
-          <Text.Text level="small" color={9}>
-            {`Core ${Version.format(details.nodeVersion)}`}
-          </Text.Text>
+          <>
+            <Text.Text level="small" color={9}>
+              {`Core ${Version.format(details.nodeVersion)}`}
+            </Text.Text>
+            <License.Summary />
+          </>
         )}
-        {details.nodeVersion != null && <License.Summary />}
         {details.clockSkewExceeded && (
           <Text.Text level="small" status="warning">
             {`Clock is ${details.clockSkew.abs().toString()} ${skewDirection} the Core`}

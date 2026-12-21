@@ -59,7 +59,7 @@ var _ = Describe("Codec", func() {
 						Messages: []icd.ReadMessage{
 							{
 								Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
-								Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"))),
+								Time:    new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"))),
 								Bindings: []icd.ReadBinding{
 									{
 										Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"),
@@ -120,7 +120,7 @@ var _ = Describe("Codec", func() {
 				Messages: []icd.ReadMessage{
 					{
 						Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"),
-						Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
+						Time:    new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
 						Bindings: []icd.ReadBinding{
 							{
 								Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
@@ -175,19 +175,20 @@ var _ = Describe("Codec", func() {
 						Key:         "test_5",
 						Disabled:    false,
 						Method:      http.Method("GET"),
-						Path:        "test_8",
-						Headers:     []http.Header{{Name: "test_10", Value: "test_11"}},
-						QueryParams: []http.QueryParam{{Parameter: "test_13", Value: "test_14"}},
-						ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
+						Idempotent:  false,
+						Path:        "test_9",
+						Headers:     []http.Header{{Name: "test_11", Value: "test_12"}},
+						QueryParams: []http.QueryParam{{Parameter: "test_14", Value: "test_15"}},
+						ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
 						Message: new(icd.WriteMessage{
-							Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
+							Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812"),
 							Bindings: []icd.WriteBinding{
 								{Variant: icd.ChannelWriteBinding{
 									WriteBaseBinding: icd.WriteBaseBinding{
-										Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567813"),
+										Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
 									},
-									Channel:  channel.Key(21),
-									DataType: new(telem.DataType("test_21")),
+									Channel:  channel.Key(22),
+									DataType: new(telem.DataType("test_22")),
 								}},
 							},
 						}),
@@ -227,19 +228,20 @@ var _ = Describe("Codec", func() {
 				Key:         "test_1",
 				Disabled:    false,
 				Method:      http.Method("GET"),
-				Path:        "test_4",
-				Headers:     []http.Header{{Name: "test_6", Value: "test_7"}},
-				QueryParams: []http.QueryParam{{Parameter: "test_9", Value: "test_10"}},
-				ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
+				Idempotent:  false,
+				Path:        "test_5",
+				Headers:     []http.Header{{Name: "test_7", Value: "test_8"}},
+				QueryParams: []http.QueryParam{{Parameter: "test_10", Value: "test_11"}},
+				ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 				Message: new(icd.WriteMessage{
-					Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
+					Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"),
 					Bindings: []icd.WriteBinding{
 						{Variant: icd.ChannelWriteBinding{
 							WriteBaseBinding: icd.WriteBaseBinding{
-								Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"),
+								Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"),
 							},
-							Channel:  channel.Key(17),
-							DataType: new(telem.DataType("test_17")),
+							Channel:  channel.Key(18),
+							DataType: new(telem.DataType("test_18")),
 						}},
 					},
 				}),
@@ -248,6 +250,7 @@ var _ = Describe("Codec", func() {
 				Key:         "",
 				Disabled:    false,
 				Method:      http.Method(""),
+				Idempotent:  false,
 				Path:        "",
 				Headers:     []http.Header{},
 				QueryParams: []http.QueryParam{},
@@ -258,12 +261,13 @@ var _ = Describe("Codec", func() {
 				Key:         "test_1",
 				Disabled:    false,
 				Method:      http.Method("GET"),
-				Path:        "test_4",
+				Idempotent:  false,
+				Path:        "test_5",
 				Headers:     []http.Header{},
 				QueryParams: []http.QueryParam{},
-				ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+				ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 				Message: new(icd.WriteMessage{
-					Message:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+					Message:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"),
 					Bindings: []icd.WriteBinding{},
 				}),
 			}),
@@ -291,7 +295,7 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 				Messages: []icd.ReadMessage{
 					{
 						Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
-						Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"))),
+						Time:    new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"))),
 						Bindings: []icd.ReadBinding{
 							{
 								Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"),
@@ -333,7 +337,7 @@ func BenchmarkEncodeDecodeReadEndpoint(b *testing.B) {
 		Messages: []icd.ReadMessage{
 			{
 				Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"),
-				Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
+				Time:    new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
 				Bindings: []icd.ReadBinding{
 					{
 						Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
@@ -369,19 +373,20 @@ func BenchmarkEncodeDecodeWriteConfig(b *testing.B) {
 				Key:         "test_5",
 				Disabled:    false,
 				Method:      http.Method("GET"),
-				Path:        "test_8",
-				Headers:     []http.Header{{Name: "test_10", Value: "test_11"}},
-				QueryParams: []http.QueryParam{{Parameter: "test_13", Value: "test_14"}},
-				ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
+				Idempotent:  false,
+				Path:        "test_9",
+				Headers:     []http.Header{{Name: "test_11", Value: "test_12"}},
+				QueryParams: []http.QueryParam{{Parameter: "test_14", Value: "test_15"}},
+				ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
 				Message: new(icd.WriteMessage{
-					Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
+					Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812"),
 					Bindings: []icd.WriteBinding{
 						{Variant: icd.ChannelWriteBinding{
 							WriteBaseBinding: icd.WriteBaseBinding{
-								Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567813"),
+								Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
 							},
-							Channel:  channel.Key(21),
-							DataType: new(telem.DataType("test_21")),
+							Channel:  channel.Key(22),
+							DataType: new(telem.DataType("test_22")),
 						}},
 					},
 				}),
@@ -408,19 +413,20 @@ func BenchmarkEncodeDecodeWriteEndpoint(b *testing.B) {
 		Key:         "test_1",
 		Disabled:    false,
 		Method:      http.Method("GET"),
-		Path:        "test_4",
-		Headers:     []http.Header{{Name: "test_6", Value: "test_7"}},
-		QueryParams: []http.QueryParam{{Parameter: "test_9", Value: "test_10"}},
-		ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
+		Idempotent:  false,
+		Path:        "test_5",
+		Headers:     []http.Header{{Name: "test_7", Value: "test_8"}},
+		QueryParams: []http.QueryParam{{Parameter: "test_10", Value: "test_11"}},
+		ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 		Message: new(icd.WriteMessage{
-			Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
+			Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"),
 			Bindings: []icd.WriteBinding{
 				{Variant: icd.ChannelWriteBinding{
 					WriteBaseBinding: icd.WriteBaseBinding{
-						Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"),
+						Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"),
 					},
-					Channel:  channel.Key(17),
-					DataType: new(telem.DataType("test_17")),
+					Channel:  channel.Key(18),
+					DataType: new(telem.DataType("test_18")),
 				}},
 			},
 		}),
@@ -461,7 +467,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 					Messages: []icd.ReadMessage{
 						{
 							Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
-							Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"))),
+							Time:    new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"))),
 							Bindings: []icd.ReadBinding{
 								{
 									Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"),
@@ -549,7 +555,7 @@ func FuzzDecodeReadEndpoint(f *testing.F) {
 			Messages: []icd.ReadMessage{
 				{
 					Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"),
-					Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
+					Time:    new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
 					Bindings: []icd.ReadBinding{
 						{
 							Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
@@ -635,19 +641,20 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 					Key:         "test_5",
 					Disabled:    false,
 					Method:      http.Method("GET"),
-					Path:        "test_8",
-					Headers:     []http.Header{{Name: "test_10", Value: "test_11"}},
-					QueryParams: []http.QueryParam{{Parameter: "test_13", Value: "test_14"}},
-					ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
+					Idempotent:  false,
+					Path:        "test_9",
+					Headers:     []http.Header{{Name: "test_11", Value: "test_12"}},
+					QueryParams: []http.QueryParam{{Parameter: "test_14", Value: "test_15"}},
+					ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
 					Message: new(icd.WriteMessage{
-						Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
+						Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812"),
 						Bindings: []icd.WriteBinding{
 							{Variant: icd.ChannelWriteBinding{
 								WriteBaseBinding: icd.WriteBaseBinding{
-									Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567813"),
+									Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
 								},
-								Channel:  channel.Key(21),
-								DataType: new(telem.DataType("test_21")),
+								Channel:  channel.Key(22),
+								DataType: new(telem.DataType("test_22")),
 							}},
 						},
 					}),
@@ -714,19 +721,20 @@ func FuzzDecodeWriteEndpoint(f *testing.F) {
 			Key:         "test_1",
 			Disabled:    false,
 			Method:      http.Method("GET"),
-			Path:        "test_4",
-			Headers:     []http.Header{{Name: "test_6", Value: "test_7"}},
-			QueryParams: []http.QueryParam{{Parameter: "test_9", Value: "test_10"}},
-			ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
+			Idempotent:  false,
+			Path:        "test_5",
+			Headers:     []http.Header{{Name: "test_7", Value: "test_8"}},
+			QueryParams: []http.QueryParam{{Parameter: "test_10", Value: "test_11"}},
+			ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 			Message: new(icd.WriteMessage{
-				Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
+				Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"),
 				Bindings: []icd.WriteBinding{
 					{Variant: icd.ChannelWriteBinding{
 						WriteBaseBinding: icd.WriteBaseBinding{
-							Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"),
+							Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"),
 						},
-						Channel:  channel.Key(17),
-						DataType: new(telem.DataType("test_17")),
+						Channel:  channel.Key(18),
+						DataType: new(telem.DataType("test_18")),
 					}},
 				},
 			}),
@@ -742,6 +750,7 @@ func FuzzDecodeWriteEndpoint(f *testing.F) {
 			Key:         "",
 			Disabled:    false,
 			Method:      http.Method(""),
+			Idempotent:  false,
 			Path:        "",
 			Headers:     []http.Header{},
 			QueryParams: []http.QueryParam{},
@@ -759,12 +768,13 @@ func FuzzDecodeWriteEndpoint(f *testing.F) {
 			Key:         "test_1",
 			Disabled:    false,
 			Method:      http.Method("GET"),
-			Path:        "test_4",
+			Idempotent:  false,
+			Path:        "test_5",
 			Headers:     []http.Header{},
 			QueryParams: []http.QueryParam{},
-			ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+			ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 			Message: new(icd.WriteMessage{
-				Message:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+				Message:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"),
 				Bindings: []icd.WriteBinding{},
 			}),
 		}

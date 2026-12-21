@@ -1114,7 +1114,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(left).To(BeFalse())
 							Expect(skipped).To(BeFalse())
 							it := DeferClose(MustSucceed(db.OpenIterator(
-								unary.IterRange(telem.TimeRangeMax),
+								unary.IteratorConfig{Bounds: telem.TimeRangeMax},
 							)))
 							Expect(it.SeekFirst(ctx)).To(BeTrue())
 							g.Publish(ctx)
@@ -1124,7 +1124,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					It(
 						"Should fail a commit that reaches a stored domain",
 						func(ctx SpecContext) {
-							Expect(unary.Write(
+							Expect(WriteUnary(
 								ctx,
 								db,
 								10*telem.SecondTS,
@@ -1229,7 +1229,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					It(
 						"Should claim no time before its first write when Start is zero",
 						func(ctx SpecContext) {
-							Expect(unary.Write(
+							Expect(WriteUnary(
 								ctx,
 								db,
 								1*telem.SecondTS,
@@ -1260,7 +1260,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						"Should not check stored data at open when Start is zero",
 						func(ctx SpecContext) {
 							now := telem.Now()
-							Expect(unary.Write(
+							Expect(WriteUnary(
 								ctx,
 								db,
 								now.Add(-telem.Hour),
@@ -1369,7 +1369,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					It(
 						"Should fail the first write when stored data holds the domain start",
 						func(ctx SpecContext) {
-							Expect(unary.Write(
+							Expect(WriteUnary(
 								ctx,
 								db,
 								10*telem.SecondTS,
@@ -1467,7 +1467,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 				}
 				Specify("Happy Path", func(ctx SpecContext) {
 					Expect(
-						unary.Write(
+						WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -1529,7 +1529,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						end telem.TimeStamp,
 					) {
 						if len(stamps) > 0 {
-							Expect(unary.Write(
+							Expect(WriteUnary(
 								ctx,
 								indexDB,
 								10*telem.SecondTS,
@@ -1584,7 +1584,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						"that another writer of the claim stored through the stamp of "+
 						"the last sample that the index stamps",
 					func(ctx SpecContext) {
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -1635,7 +1635,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						"samples of the writer that a commit stored, while another "+
 						"writer of the claim holds later uncommitted samples",
 					func(ctx SpecContext) {
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -1687,7 +1687,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						"that the end of its domain by another writer stored, while the "+
 						"index stamps no sample of the later domain",
 					func(ctx SpecContext) {
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -2677,7 +2677,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						"its last write that landed at its stamps, through the stamp "+
 						"that it gave its own last sample",
 					func(ctx SpecContext) {
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -2736,7 +2736,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						"committer, with the later sample of the other writer left to "+
 						"its own commit",
 					func(ctx SpecContext) {
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -2868,7 +2868,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						"a sample of another writer, at a stamp that no index domain "+
 						"holds",
 					func(ctx SpecContext) {
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -2959,6 +2959,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							nil,
 						))
 						read := func() []int64 {
+							GinkgoHelper()
 							f := MustSucceed(ReadUnary(ctx, dataDB, telem.TimeRangeMax))
 							var values []int64
 							for s := range f.Series() {
@@ -3219,7 +3220,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					"Restart over the samples of another holder in an earlier file of "+
 						"the domain, which drops the samples of the restart",
 					func(ctx SpecContext) {
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -3336,7 +3337,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					"End of a shared domain after another writer wrote samples that it "+
 						"did not commit",
 					func(ctx SpecContext) {
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -3400,7 +3401,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					"Writes behind the next position of a domain whose first write "+
 						"starts inside an alignment domain",
 					func(ctx SpecContext) {
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -3452,7 +3453,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						"index does not stamp, which leaves the next commit of that "+
 						"writer",
 					func(ctx SpecContext) {
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -3512,13 +3513,13 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						"commit of the writer held, which reports them once at the "+
 						"next write of the writer",
 					func(ctx SpecContext) {
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
 							telem.NewSeriesSecondsTSV(10, 11),
 						)).To(Succeed())
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							20*telem.SecondTS,
@@ -3570,7 +3571,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					"End of a domain that drops samples of the last write of the "+
 						"writer, which reports them once",
 					func(ctx SpecContext) {
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -3602,7 +3603,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					"End of a domain whose last write holds samples that the index "+
 						"does not stamp",
 					func(ctx SpecContext) {
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -3636,19 +3637,19 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					"Restart whose end of the shared domain conflicts with stored data "+
 						"that no live holder shares",
 					func(ctx SpecContext) {
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
 							telem.NewSeriesSecondsTSV(10, 11, 12),
 						)).To(Succeed())
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							30*telem.SecondTS,
 							telem.NewSeriesSecondsTSV(30),
 						)).To(Succeed())
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							dataDB,
 							12*telem.SecondTS,
@@ -3687,7 +3688,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						"writer, at the next position of the domain, which only the "+
 						"commit of the restarting writer stores",
 					func(ctx SpecContext) {
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -3739,7 +3740,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					"Restart past a gap after one sample at a stamp that no index "+
 						"domain holds",
 					func(ctx SpecContext) {
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -3913,7 +3914,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 				// stamps the first two of them, and returns w1.
 				writePartStamped := func(ctx SpecContext) *unary.Writer {
 					GinkgoHelper()
-					Expect(unary.Write(
+					Expect(WriteUnary(
 						ctx,
 						indexDB,
 						5*telem.SecondTS,
@@ -4003,7 +4004,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					"Commit after SetStampedTo of samples past the last stamp of the index, which "+
 						"counts them as stamped only when the record holds each of them",
 					func(ctx SpecContext, ref telem.TimeStamp, n int64, counted bool) {
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -4045,7 +4046,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					"Commit after a commit that took the record of SetStampedTo, which looks up the "+
 						"index",
 					func(ctx SpecContext) {
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -4076,7 +4077,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					"Commit of a writer through a prefix of a domain that another writer shares, "+
 						"which ends past the stamp of its own last sample",
 					func(ctx SpecContext, presetEnd telem.TimeStamp) {
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -4122,7 +4123,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					"Commit after a write whose stamps have a last stamp and no count, which "+
 						"ends past the stamp of the last sample that the index stamps",
 					func(ctx SpecContext) {
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -4148,7 +4149,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 				DescribeTable(
 					"Write at an alignment into an empty domain after a skipped write",
 					func(ctx SpecContext, firstHeld int) {
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -4211,7 +4212,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 				Specify(
 					"Commit end after a control handoff",
 					func(ctx SpecContext) {
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -4243,13 +4244,13 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					"Restart with samples that the index does not stamp yet, before "+
 						"the samples of another holder in a later index domain",
 					func(ctx SpecContext) {
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
 							telem.NewSeriesSecondsTSV(10, 11, 12, 13),
 						)).To(Succeed())
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							20*telem.SecondTS,
@@ -4291,7 +4292,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 				)
 				Describe("WrittenTo", func() {
 					BeforeEach(func(ctx SpecContext) {
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -4380,7 +4381,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						"the last sample of the writer, which only the commit of the "+
 						"appending writer stores",
 					func(ctx SpecContext) {
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -4447,7 +4448,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					var w1, w2 *unary.Writer
 					a := telem.NewAlignment(5, 0)
 					BeforeEach(func(ctx SpecContext) {
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -4724,7 +4725,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								"the writer wrote ended, which commits the live "+
 								"domain at the drop",
 							func(ctx SpecContext) {
-								Expect(unary.Write(
+								Expect(WriteUnary(
 									ctx,
 									indexDB,
 									20*telem.SecondTS,
@@ -4981,7 +4982,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 				})
 				Specify("Open Writer domain overlap", func(ctx SpecContext) {
 					Expect(
-						unary.Write(
+						WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -5051,13 +5052,13 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						"Should commit nothing into the later domain, and return the "+
 							"end of the domain of the last write",
 						func(ctx SpecContext) {
-							Expect(unary.Write(
+							Expect(WriteUnary(
 								ctx,
 								indexDB,
 								10*telem.SecondTS,
 								telem.NewSeriesSecondsTSV(10, 11),
 							)).To(Succeed())
-							Expect(unary.Write(
+							Expect(WriteUnary(
 								ctx,
 								indexDB,
 								22*telem.SecondTS,
@@ -5084,7 +5085,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						"Should not store the held samples of an open holder of the later "+
 							"domain",
 						func(ctx SpecContext) {
-							Expect(unary.Write(
+							Expect(WriteUnary(
 								ctx,
 								indexDB,
 								10*telem.SecondTS,
@@ -5113,7 +5114,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						"Should store the handed samples of the later domain, and return "+
 							"the end of the domain of the last write",
 						func(ctx SpecContext) {
-							Expect(unary.Write(
+							Expect(WriteUnary(
 								ctx,
 								indexDB,
 								10*telem.SecondTS,
@@ -5134,7 +5135,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								g.CommitHeldUnless(ctx, 20*telem.SecondTS+1, nil, nil),
 							)
 							Expect(g.Close(ctx)).To(Succeed())
-							Expect(unary.Write(
+							Expect(WriteUnary(
 								ctx,
 								indexDB,
 								20*telem.SecondTS,
@@ -5151,13 +5152,13 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						"Should return the end of the domain of a dropped write once "+
 							"another holder ended it",
 						func(ctx SpecContext) {
-							Expect(unary.Write(
+							Expect(WriteUnary(
 								ctx,
 								indexDB,
 								10*telem.SecondTS,
 								telem.NewSeriesSecondsTSV(10, 11, 12, 13),
 							)).To(Succeed())
-							Expect(unary.Write(
+							Expect(WriteUnary(
 								ctx,
 								indexDB,
 								30*telem.SecondTS,
@@ -5186,7 +5187,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						"Should commit a dropped write only through the samples of "+
 							"the domain at the drop",
 						func(ctx SpecContext) {
-							Expect(unary.Write(
+							Expect(WriteUnary(
 								ctx,
 								indexDB,
 								10*telem.SecondTS,
@@ -5216,7 +5217,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					// holder from 12s wrote values.
 					dropAfter := func(ctx SpecContext, values ...int64) *unary.Writer {
 						GinkgoHelper()
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -5251,7 +5252,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						Entry(
 							"with samples of its own",
 							func(ctx SpecContext) *unary.Writer {
-								Expect(unary.Write(
+								Expect(WriteUnary(
 									ctx,
 									indexDB,
 									10*telem.SecondTS,
@@ -5399,7 +5400,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						Entry(
 							"after a stored write",
 							func(ctx SpecContext) *unary.Writer {
-								Expect(unary.Write(
+								Expect(WriteUnary(
 									ctx,
 									indexDB,
 									10*telem.SecondTS,
@@ -5443,13 +5444,13 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							"once, at the first write of the writer in a later domain "+
 							"that drops, beside the report of the drop",
 						func(ctx SpecContext, drops int) {
-							Expect(unary.Write(
+							Expect(WriteUnary(
 								ctx,
 								indexDB,
 								10*telem.SecondTS,
 								telem.NewSeriesSecondsTSV(10, 11),
 							)).To(Succeed())
-							Expect(unary.Write(
+							Expect(WriteUnary(
 								ctx,
 								indexDB,
 								20*telem.SecondTS,
@@ -5478,7 +5479,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						"Should report at the last Close the samples that a commit held, "+
 							"after a commit of a dropped writer asks for fewer samples",
 						func(ctx SpecContext) {
-							Expect(unary.Write(
+							Expect(WriteUnary(
 								ctx,
 								indexDB,
 								10*telem.SecondTS,
@@ -5518,13 +5519,13 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					// ends the domain with another holder before any commit of d.
 					endUnasked := func(ctx SpecContext) *unary.Writer {
 						GinkgoHelper()
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
 							telem.NewSeriesSecondsTSV(10, 11),
 						)).To(Succeed())
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							20*telem.SecondTS,
@@ -5843,7 +5844,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 
 							By("Asserting that the data is correct", func() {
 								i := MustSucceed(dataDB.OpenIterator(
-									unary.IterRange(telem.TimeRangeMax),
+									unary.IteratorConfig{Bounds: telem.TimeRangeMax},
 								))
 								Expect(i.SeekFirst(ctx)).To(BeTrue())
 								Expect(i.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
@@ -5969,7 +5970,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 
 							By("Asserting that the data is correct", func() {
 								i := MustSucceed(dataDB.OpenIterator(
-									unary.IterRange(telem.TimeRangeMax),
+									unary.IteratorConfig{Bounds: telem.TimeRangeMax},
 								))
 								Expect(i.SeekFirst(ctx)).To(BeTrue())
 								Expect(i.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
@@ -6936,7 +6937,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								w.WriteUnless(ctx, telem.NewSeriesSecondsTSV(12), nil),
 							)
 							it := DeferClose(MustSucceed(db.OpenIterator(
-								unary.IterRange(telem.TimeRangeMax),
+								unary.IteratorConfig{Bounds: telem.TimeRangeMax},
 							)))
 							shownInThen := true
 							Expect(w.CommitBeforeLastWriteUnless(
@@ -6980,7 +6981,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(skipped).To(BeFalse())
 							Expect(w.Close(ctx)).To(Succeed())
 							it := DeferClose(MustSucceed(db.OpenIterator(
-								unary.IterRange(telem.TimeRangeMax),
+								unary.IteratorConfig{Bounds: telem.TimeRangeMax},
 							)))
 							Expect(it.SeekFirst(ctx)).To(BeTrue())
 							Expect(it.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
@@ -7020,7 +7021,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(skipped).To(BeFalse())
 							Expect(w.Close(ctx)).To(Succeed())
 							it := DeferClose(MustSucceed(db.OpenIterator(
-								unary.IterRange(telem.TimeRangeMax),
+								unary.IteratorConfig{Bounds: telem.TimeRangeMax},
 							)))
 							Expect(it.SeekFirst(ctx)).To(BeTrue())
 							Expect(it.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
@@ -7254,7 +7255,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 				It("Should not write on a closed database", func(ctx SpecContext) {
 					Expect(db.Close()).To(Succeed())
 					Expect(
-						unary.Write(ctx, db, 0, telem.NewSeriesV[int64](0, 1, 2)),
+						WriteUnary(ctx, db, 0, telem.NewSeriesV[int64](0, 1, 2)),
 					).To(MatchError(unary.ErrDBClosed))
 				})
 			})

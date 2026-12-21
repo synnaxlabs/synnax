@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/service/udp/socket"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
@@ -107,7 +108,7 @@ var _ = Describe("Delete", Ordered, func() {
 	}
 	createSchematic := func(ctx SpecContext, ch channel.Key) schematic.Schematic {
 		GinkgoHelper()
-		var value schematic.ValueNodeConfig
+		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
 		value.Channel = ch
 		sch := schematic.Schematic{
@@ -164,6 +165,7 @@ var _ = Describe("Delete", Ordered, func() {
 		) {
 			ch := createChannel(ctx, channel.Channel{})
 			tsk := createTask(ctx, ch.Key())
+			sock := createSocket(ctx, layer, db, ch.Key())
 			plot := createPlot(ctx, ch.Key())
 			createSchematic(ctx, ch.Key())
 			owner := channel.ResourceID(ch.Key())
@@ -188,10 +190,10 @@ var _ = Describe("Delete", Ordered, func() {
 			}, ch.Key()))
 			Expect(p.Entries).To(ConsistOf(
 				entry(task.ResourceID(tsk.Key), impact.EffectRestrict),
-				entry(lineplot.ResourceID(plot.Key), impact.EffectDetach),
+				entry(socket.ResourceID(sock.Key), impact.EffectDetach),
 				entry(status.ResourceID(st.Key), impact.EffectCascade),
 			))
-			Expect(p.Kept).To(Equal(uint32(1)))
+			Expect(p.Kept).To(Equal(uint32(2)))
 			Expect(p.Records).To(Equal(deleteOf(ch.Key())))
 			Expect(exists(ctx, ch.Key())).To(BeFalse())
 			Expect(layer.Task.NewRetrieve().
@@ -202,7 +204,8 @@ var _ = Describe("Delete", Ordered, func() {
 				Where(lineplot.MatchKeys(plot.Key)).
 				Entry(&stored).
 				Exec(ctx, db)).To(Succeed())
-			Expect(stored.Channels.Y1).To(BeEmpty())
+			Expect(stored.Channels.Y1).To(Equal([]channel.Key{ch.Key()}))
+			Expect(readChannelsOf(ctx, layer, db, sock.Key)).To(BeEmpty())
 		},
 	)
 
@@ -229,6 +232,7 @@ var _ = Describe("Delete", Ordered, func() {
 			ctx SpecContext,
 		) {
 			ch := createChannel(ctx, channel.Channel{})
+			sock := createSocket(ctx, layer, db, ch.Key())
 			plot := createPlot(ctx, ch.Key())
 			sch := createSchematic(ctx, ch.Key())
 			applied := MustSucceed(apply(ctx, impact.ApplyOptions{}, ch.Key()))
@@ -239,13 +243,14 @@ var _ = Describe("Delete", Ordered, func() {
 				Where(lineplot.MatchKeys(plot.Key)).
 				Entry(&stored).
 				Exec(ctx, db)).To(Succeed())
-			Expect(stored.Channels.Y1).To(BeEmpty())
+			Expect(stored.Channels.Y1).To(Equal([]channel.Key{ch.Key()}))
+			Expect(readChannelsOf(ctx, layer, db, sock.Key)).To(BeEmpty())
 			var kept schematic.Schematic
 			Expect(layer.Schematic.NewRetrieve().
 				Where(schematic.MatchKeys(sch.Key)).
 				Entry(&kept).
 				Exec(ctx, db)).To(Succeed())
-			value, ok := kept.Nodes[0].Config.Variant.(schematic.ValueNodeConfig)
+			value, ok := kept.Nodes[0].Config.Variant.(schematic.ReadoutNodeConfig)
 			Expect(ok).To(BeTrue())
 			Expect(value.Channel).To(Equal(ch.Key()))
 		},
@@ -320,8 +325,7 @@ var _ = Describe("Delete", Ordered, func() {
 
 	It("Should refuse a pick that its entry does not allow", func(ctx SpecContext) {
 		ch := createChannel(ctx, channel.Channel{})
-		plot := createPlot(ctx, ch.Key())
-		id := lineplot.ResourceID(plot.Key).String()
+		id := socket.ResourceID(createSocket(ctx, layer, db, ch.Key()).Key).String()
 		Expect(apply(ctx, impact.ApplyOptions{
 			Picks: picksOf(map[string]impact.Effect{id: impact.EffectDelete}),
 		}, ch.Key())).Error().To(And(
@@ -358,17 +362,14 @@ var _ = Describe("Delete", Ordered, func() {
 	It("Should offer only cancel on an NI device that uses the channel", func(
 		ctx SpecContext,
 	) {
-		index := createChannel(ctx, channel.Channel{
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-		})
+		temp := createChannel(ctx, channel.Channel{})
 		dev := nidevice.Device{
 			Rack:         layer.Rack.EmbeddedKey,
 			Name:         "PXI-6255",
 			Serial:       new(uuid.New().String()),
 			ResourceName: uuid.New().String(),
 			Model:        "PXI-6255",
-			AnalogInput:  nidevice.AnalogInputPorts{Index: new(index.Key())},
+			AnalogInput:  nidevice.AnalogInputPorts{Temperature: new(temp.Key())},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.NI.Devices.NewWriter(tx).Create(ctx, &dev)
@@ -377,7 +378,7 @@ var _ = Describe("Delete", Ordered, func() {
 		p := MustSucceed(layer.Impact.Plan(
 			ctx,
 			db,
-			deleteOf(index.Key()),
+			deleteOf(temp.Key()),
 			impact.PlanOptions{},
 		))
 		Expect(p.Entries).To(Equal([]impact.Entry{{
@@ -386,15 +387,15 @@ var _ = Describe("Delete", Ordered, func() {
 			Choices: []impact.Effect{impact.EffectCancel},
 			Default: new(impact.EffectCancel),
 		}}))
-		Expect(apply(ctx, impact.ApplyOptions{}, index.Key())).
+		Expect(apply(ctx, impact.ApplyOptions{}, temp.Key())).
 			Error().To(BeAssignableToTypeOf(gorp.RestrictError{}))
 		Expect(apply(ctx, impact.ApplyOptions{
 			Picks: map[resource.ID]impact.Effect{id: impact.EffectDelete},
-		}, index.Key())).Error().To(And(
+		}, temp.Key())).Error().To(And(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("entry "+id.String()+" cannot take delete")),
 		))
-		Expect(exists(ctx, index.Key())).To(BeTrue())
+		Expect(exists(ctx, temp.Key())).To(BeTrue())
 		Expect(layer.NI.Devices.NewRetrieve().
 			Where(nidevice.MatchKeys(dev.Key)).
 			Exists(ctx, db)).To(BeTrue())
@@ -502,7 +503,7 @@ var _ = Describe("Delete", Ordered, func() {
 			first := plan(ctx, ch.Key())
 			Expect(first.Token).To(HaveLen(16))
 			Expect(plan(ctx, ch.Key()).Token).To(Equal(first.Token))
-			createPlot(ctx, ch.Key())
+			createSocket(ctx, layer, db, ch.Key())
 			Expect(plan(ctx, ch.Key()).Token).ToNot(Equal(first.Token))
 		})
 
@@ -520,7 +521,7 @@ var _ = Describe("Delete", Ordered, func() {
 		) {
 			ch := createChannel(ctx, channel.Channel{})
 			stale := plan(ctx, ch.Key())
-			plot := createPlot(ctx, ch.Key())
+			sock := createSocket(ctx, layer, db, ch.Key())
 			applied, err := apply(
 				ctx,
 				impact.ApplyOptions{Token: stale.Token},
@@ -531,7 +532,7 @@ var _ = Describe("Delete", Ordered, func() {
 			changed, ok := errors.AsType[impact.PlanChangedError](err)
 			Expect(ok).To(BeTrue())
 			Expect(changed.Plan.Entries).To(Equal([]impact.Entry{
-				entry(lineplot.ResourceID(plot.Key), impact.EffectDetach),
+				entry(socket.ResourceID(sock.Key), impact.EffectDetach),
 			}))
 			Expect(changed.Plan.Token).To(Equal(plan(ctx, ch.Key()).Token))
 			Expect(exists(ctx, ch.Key())).To(BeTrue())
@@ -607,7 +608,7 @@ var _ = Describe("Delete", Ordered, func() {
 		It("Should leave a pick that the plan does not reach out of the plan and its "+
 			"token", func(ctx SpecContext) {
 			ch := createChannel(ctx, channel.Channel{})
-			createPlot(ctx, ch.Key())
+			createSocket(ctx, layer, db, ch.Key())
 			tsk := createTask(ctx, createChannel(ctx, channel.Channel{}).Key())
 			picked := MustSucceed(layer.Impact.Plan(
 				ctx,
@@ -624,7 +625,7 @@ var _ = Describe("Delete", Ordered, func() {
 			ctx SpecContext,
 		) {
 			ch := createChannel(ctx, channel.Channel{})
-			plot := createPlot(ctx, ch.Key())
+			sock := createSocket(ctx, layer, db, ch.Key())
 			current := plan(ctx, ch.Key())
 			applied := MustSucceed(apply(
 				ctx,
@@ -632,7 +633,7 @@ var _ = Describe("Delete", Ordered, func() {
 				ch.Key(),
 			))
 			Expect(applied.Entries).To(Equal([]impact.Entry{
-				entry(lineplot.ResourceID(plot.Key), impact.EffectDetach),
+				entry(socket.ResourceID(sock.Key), impact.EffectDetach),
 			}))
 			Expect(exists(ctx, ch.Key())).To(BeFalse())
 		})

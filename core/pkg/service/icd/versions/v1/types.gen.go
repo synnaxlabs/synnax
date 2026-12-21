@@ -170,6 +170,157 @@ func (u RawValue) Validate() error {
 	return v.Error()
 }
 
+// TransportType is the "type" value that selects a variant of Transport.
+type TransportType string
+
+const (
+	// FrameTransportType sends the message in one CAN frame.
+	FrameTransportType TransportType = "frame"
+	// J1939TransportType sends the message as a J1939 parameter group: in one CAN
+	// frame, or, when it is longer than 8 bytes, in several that the J1939-21 transport
+	// protocol joins. The message takes the identifier of the group, not of the frames
+	// that carry its parts.
+	J1939TransportType TransportType = "j1939"
+	// FastPacketTransportType sends the message as an NMEA 2000 fast packet, which
+	// splits up to 223 bytes over several CAN frames.
+	FastPacketTransportType TransportType = "fast_packet"
+)
+
+// TransportVariant is implemented by every Transport variant.
+type TransportVariant interface {
+	isTransportVariant()
+}
+
+// FrameTransport sends the message in one CAN frame.
+type FrameTransport struct {
+}
+
+func (FrameTransport) isTransportVariant() {}
+
+// J1939Transport sends the message as a J1939 parameter group: in one CAN frame, or,
+// when it is longer than 8 bytes, in several that the J1939-21 transport protocol
+// joins. The message takes the identifier of the group, not of the frames that carry
+// its parts.
+type J1939Transport struct {
+}
+
+func (J1939Transport) isTransportVariant() {}
+
+// FastPacketTransport sends the message as an NMEA 2000 fast packet, which splits up to
+// 223 bytes over several CAN frames.
+type FastPacketTransport struct {
+}
+
+func (FastPacketTransport) isTransportVariant() {}
+
+// Transport is how a message crosses a CAN bus.
+type Transport struct {
+	Variant TransportVariant
+}
+
+// MarshalJSONTo encodes the active variant with its "type" tag injected.
+func (u Transport) MarshalJSONTo(enc *jsontext.Encoder) error {
+	switch v := u.Variant.(type) {
+	case nil:
+		return enc.WriteToken(jsontext.Null)
+	case FrameTransport:
+		return json.MarshalEncode(enc, struct {
+			Type TransportType `json:"type"`
+			FrameTransport
+		}{Type: FrameTransportType, FrameTransport: v})
+	case J1939Transport:
+		return json.MarshalEncode(enc, struct {
+			Type TransportType `json:"type"`
+			J1939Transport
+		}{Type: J1939TransportType, J1939Transport: v})
+	case FastPacketTransport:
+		return json.MarshalEncode(enc, struct {
+			Type TransportType `json:"type"`
+			FastPacketTransport
+		}{Type: FastPacketTransportType, FastPacketTransport: v})
+	default:
+		return errors.Newf("Transport: unknown variant %T", v)
+	}
+}
+
+// UnmarshalJSONFrom decodes the variant selected by the "type" field.
+func (u *Transport) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	data, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if data.Kind() == 'n' {
+		u.Variant = nil
+		return nil
+	}
+	opts := dec.Options()
+	var disc struct {
+		Type TransportType `json:"type"`
+	}
+	if err := json.Unmarshal(
+		data, &disc, opts, json.RejectUnknownMembers(false),
+	); err != nil {
+		return err
+	}
+	switch disc.Type {
+	case FrameTransportType:
+		var v struct {
+			Type TransportType `json:"type"`
+			FrameTransport
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.FrameTransport
+	case J1939TransportType:
+		var v struct {
+			Type TransportType `json:"type"`
+			J1939Transport
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.J1939Transport
+	case FastPacketTransportType:
+		var v struct {
+			Type TransportType `json:"type"`
+			FastPacketTransport
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.FastPacketTransport
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"Transport: unknown type %q",
+			disc.Type,
+		)
+	}
+	return nil
+}
+
+// Type returns the type of the active variant, or an empty type when there is none.
+func (u Transport) Type() TransportType {
+	switch u.Variant.(type) {
+	case FrameTransport:
+		return FrameTransportType
+	case J1939Transport:
+		return J1939TransportType
+	case FastPacketTransport:
+		return FastPacketTransportType
+	}
+	return ""
+}
+
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
+func (u Transport) Validate() error {
+	v := validate.New()
+	v.Ternary("type", u.Variant == nil, "required")
+	return v.Error()
+}
+
 // IdentifierType is the "type" value that selects a variant of Identifier.
 type IdentifierType string
 
@@ -198,9 +349,24 @@ type CANIdentifier struct {
 	// Mask is the bit mask applied to both identifiers before matching. When absent the
 	// identifiers must match exactly.
 	Mask *uint32 `json:"mask,omitzero" msgpack:"mask,omitempty"`
+	// Transport is how the message crosses the bus.
+	Transport Transport `json:"transport" msgpack:"transport"`
 }
 
 func (CANIdentifier) isIdentifierVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (c *CANIdentifier) SetDefaults() {
+	c.Transport.Variant = FrameTransport{}
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c CANIdentifier) Validate() error {
+	v := validate.New()
+	v.Exec(func() error { return validate.PathedError(c.Transport.Validate(), "transport") })
+	return v.Error()
+}
 
 // FieldIdentifier matches a binary frame by the raw value of one of its fields.
 type FieldIdentifier struct {
@@ -270,6 +436,7 @@ func (u *Identifier) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			Type IdentifierType `json:"type"`
 			CANIdentifier
 		}
+		v.CANIdentifier.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
@@ -310,6 +477,8 @@ func (u Identifier) Validate() error {
 	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
+	case CANIdentifier:
+		v.Exec(variant.Validate)
 	case FieldIdentifier:
 		v.Exec(variant.Validate)
 	}
@@ -2525,9 +2694,9 @@ type ReadBinding struct {
 type ReadMessage struct {
 	// Message is the key of the ICD message to read.
 	Message MessageKey `json:"message" msgpack:"message"`
-	// Index is the key of the field whose channel indexes the others. Absent when the
+	// Time is the key of the field that gives the time of the message. Absent when the
 	// task stamps samples on arrival, or with the timestamp of the Kafka record.
-	Index *FieldKey `json:"index,omitzero" msgpack:"index,omitempty"`
+	Time *FieldKey `json:"time,omitzero" msgpack:"time,omitempty"`
 	// Bindings are the fields the task reads. A field with no binding is not read.
 	Bindings []ReadBinding `json:"bindings" msgpack:"bindings"`
 }

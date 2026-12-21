@@ -281,6 +281,36 @@ RawValue = Annotated[
 ]
 
 
+class FrameTransport(BaseModel):
+    """Sends the message in one CAN frame."""
+
+    type: Literal["frame"] = "frame"
+
+
+class J1939Transport(BaseModel):
+    """Sends the message as a J1939 parameter group: in one CAN frame, or, when it is
+    longer than 8 bytes, in several that the J1939-21 transport protocol joins. The
+    message takes the identifier of the group, not of the frames that carry its parts.
+    """
+
+    type: Literal["j1939"] = "j1939"
+
+
+class FastPacketTransport(BaseModel):
+    """Sends the message as an NMEA 2000 fast packet, which splits up to 223 bytes over
+    several CAN frames.
+    """
+
+    type: Literal["fast_packet"] = "fast_packet"
+
+
+# Is how a message crosses a CAN bus.
+Transport = Annotated[
+    FrameTransport | J1939Transport | FastPacketTransport,
+    Field(discriminator="type"),
+]
+
+
 class Where(BaseModel):
     """Is a filter that selects ICDs.
 
@@ -517,6 +547,7 @@ class CANIdentifier(BaseModel):
     fd: bool = False
     bitrate_switched: bool = False
     mask: int | None = Field(default=None, ge=0, le=4294967295)
+    transport: Transport = Field(default_factory=lambda: FrameTransport(type="frame"))
 
 
 class FieldIdentifier(BaseModel):
@@ -607,13 +638,14 @@ class ReadMessage(BaseModel):
 
     Attributes:
         message: Is the key of the ICD message to read.
-        index: Is the key of the field whose channel indexes the others. Absent when the
-            task stamps samples on arrival, or with the timestamp of the Kafka record.
+        time: Is the key of the field that gives the time of the message. Absent when
+            the task stamps samples on arrival, or with the timestamp of the Kafka
+            record.
         bindings: Are the fields the task reads. A field with no binding is not read.
     """
 
     message: MessageKey
-    index: FieldKey | None = None
+    time: FieldKey | None = None
     bindings: list[ReadBinding] = Field(default_factory=list)
 
 

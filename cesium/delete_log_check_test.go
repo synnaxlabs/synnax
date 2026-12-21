@@ -39,7 +39,7 @@ var _ = Describe("Pointer log delete check", func() {
 		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -86,7 +86,7 @@ var _ = Describe("Pointer log delete check", func() {
 		ctx SpecContext,
 	) {
 		write(ctx, 10, 11, 12)
-		Expect(db.DeleteTimeRange(ctx, keys, telem.TimeRange{
+		Expect(db.DeleteTimeRange(ctx, keys, nil, telem.TimeRange{
 			Start: 10 * telem.SecondTS,
 			End:   13 * telem.SecondTS,
 		})).To(Succeed())

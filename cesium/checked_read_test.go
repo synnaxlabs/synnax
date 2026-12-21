@@ -25,7 +25,6 @@ import (
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // segmentFile returns the name in fs of the one segment file of key.
@@ -66,7 +65,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 			db := MustOpenContext(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
 				cesium.WithReadsChecked(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -108,7 +107,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 			return cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithReadsChecked(),
@@ -161,7 +160,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 			db := MustOpenContext(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
 				cesium.WithReadsChecked(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -192,6 +191,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{data},
+				nil,
 				(11 * telem.SecondTS).Range(13*telem.SecondTS),
 			)).To(SatisfyAll(
 				MatchError(place.ErrCorrupt),
@@ -204,20 +204,6 @@ var _ = Describe("Checked reads on the pointer log", func() {
 		Entry("in a stamp of its clock", false),
 		Entry("in a sample of a key of variable density", true),
 	)
-
-	It("Should refuse read checks without the pointer log", func(ctx SpecContext) {
-		fs := xfs.NewMem()
-		Expect(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(fs),
-			cesium.WithReadsChecked(),
-		)).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("read checks need the pointer log layout")),
-		))
-		Expect(fs.List("")).To(BeEmpty())
-	})
 })
 
 var _ = Describe("Reads on the pointer log of a segment whose file is missing", func() {
@@ -227,7 +213,7 @@ var _ = Describe("Reads on the pointer log of a segment whose file is missing", 
 			db := MustOpenContext(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithLogFileSize(minLogFileSize),

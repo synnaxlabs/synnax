@@ -46,7 +46,10 @@ cc_library(
 cc_test(
     name = "secrets_test",
     srcs = ["secrets_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         ":secrets",
         "//client/cpp:synnax",

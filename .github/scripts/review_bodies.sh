@@ -11,11 +11,12 @@
 
 # Prints the review bodies on a pull request that need action, one JSON object per line.
 # Usage: review_bodies.sh <pr>. A body needs action when a person other than the pull
-# request author wrote it in a review that is not an approval and not dismissed. Review
-# threads hold only the inline comments, so a body is work of its own. "changed" is the
-# time of the last edit, or of the review when nobody edited it. A bot comment holding
-# "<!-- agent:review <id> <changed> -->" answers that version of the body. It records
-# the version the agent read, since a person can edit the body while the agent works.
+# request author wrote it in a review that is not dismissed. An approval counts, since
+# its body can hold a nit. Review threads hold only the inline comments, so a body is
+# work of its own. "changed" is the time of the last edit, or of the review when nobody
+# edited it. A bot comment holding "<!-- agent:review <id> <changed> -->" answers that
+# version of the body. It records the version the agent read, since a person can edit
+# the body while the agent works.
 
 set -euo pipefail
 
@@ -55,7 +56,7 @@ jq -nc --slurpfile pages "$REVIEWS" --slurpfile comments "$COMMENTS" '
     | (.lastEditedAt // .submittedAt) as $changed
     | (.databaseId | tostring) as $id
     | select(.author.__typename == "User" and .author.login != $author
-        and (.state | IN("APPROVED", "DISMISSED", "PENDING") | not)
+        and (.state | IN("DISMISSED", "PENDING") | not)
         and ((.body // "") | test("\\S"))
         and (any($answers[]; .id == $id and .changed >= $changed) | not))
     | {id: .databaseId, author: .author.login, state, changed: $changed, url, body}'

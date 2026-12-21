@@ -40,15 +40,13 @@ import { Strokes } from "@/schematic/edge/common/lines/strokes";
 import type { walls } from "@/schematic/edge/common/lines/walls";
 import type { Pen } from "@/schematic/edge/common/pen";
 import { type Draw, tubular } from "@/schematic/edge/spec";
+import { Flow } from "@/schematic/flow";
 import { Part } from "@/schematic/node/common/part";
 import { GroupBox } from "@/schematic/node/groupBox";
 import { bind } from "@/schematic/node/symbol/bind";
 import { Tube } from "@/schematic/tube";
 
 const { WALL } = Tube;
-
-/** TINT is the opacity of the medium's color inside a tube. */
-const TINT = 0.28;
 
 /** HALO is how far a selected line's halo reaches past each side of the line. */
 const HALO = 3;
@@ -74,7 +72,6 @@ interface Look {
 }
 
 type Passes = {
-  glow: ReactElement[];
   wet: ReactElement[];
   flow: ReactElement[];
   jackets: ReactElement[];
@@ -89,7 +86,6 @@ type Passes = {
 };
 
 const newPasses = (): Passes => ({
-  glow: [],
   wet: [],
   flow: [],
   jackets: [],
@@ -391,12 +387,11 @@ export const Paths = ({
   };
   const render = (p: Passes): ReactElement => (
     <>
-      {p.glow}
       <g>{p.jackets}</g>
       <g>{p.linings}</g>
       <g>{p.walls}</g>
       <g>{p.cores}</g>
-      <g opacity={TINT}>{p.tints}</g>
+      <g opacity={Flow.TINT.rest}>{p.tints}</g>
       {p.wet}
       <g>{p.paths}</g>
       {p.flow}
@@ -405,12 +400,11 @@ export const Paths = ({
     </>
   );
   const drawnOf = (input: Input): Drawn => {
-    const { line: ln, draw, look, selected: isSelected } = input;
+    const { line: ln, draw, look, config, selected: isSelected } = input;
     // Signal lines turn on the corners of a tube of their stroke width.
     const radius = cornerRadius(tubular(draw) ? ln.width : tubeWidth(ln.strokeWidth));
     const d = joints.centerline(ln.drawn ?? ln.points, radius, ln.joint?.ends);
     const passes = newPasses();
-    const config = input.config;
     let bridgeFlow: ReactElement | undefined;
     if (config == null) drawInto(passes, ln, draw, look, d, radius, ln.key);
     else {
@@ -424,7 +418,6 @@ export const Paths = ({
         if (parts[name].length === 0) continue;
         passes[name === "tints" ? "wet" : name].push(reference(name));
       }
-      passes.glow.push(reference("glow"));
       bridgeFlow = reference("flow");
       const width = tubular(draw)
         ? (draw === "jacketed" ? tubeWidth(ln.strokeWidth) : ln.width) - 2 * WALL
@@ -553,7 +546,6 @@ export const Paths = ({
   const bridges: ReactElement[] = [];
   const labels: ReactElement[] = [];
   for (const dr of all) {
-    main.glow.push(...dr.passes.glow);
     main.wet.push(...dr.passes.wet);
     main.flow.push(...dr.passes.flow);
     main.jackets.push(...dr.passes.jackets);

@@ -95,9 +95,6 @@ func newRef(replica uint32) *refText {
 	}
 }
 
-// Replica returns the id of the replica that owns this document.
-func (t *refText) Replica() uint32 { return t.replica }
-
 // Snapshot captures the full current state of the document as the operations that
 // reconstruct it when applied to an empty document, in an order where every operation's
 // origin precedes it. It is used to bootstrap a replica joining an in-progress session.
@@ -248,6 +245,13 @@ func (t *refText) IndexToID(index int) (crdt.ID, bool) {
 	return vis[index].id, true
 }
 
+// refSubtreeLive reports whether the subtree of e holds a live character.
+func refSubtreeLive(e *refElement) bool {
+	return !e.deleted ||
+		slices.ContainsFunc(e.left, refSubtreeLive) ||
+		slices.ContainsFunc(e.right, refSubtreeLive)
+}
+
 // Insert inserts text at the given live index and returns the operations that
 // describe the edit. The operations are applied to this document before they are
 // returned, and must be broadcast to other replicas for them to converge. index is
@@ -277,7 +281,7 @@ func (t *refText) Insert(index int, text string) []crdt.Insert {
 	for _, r := range runes {
 		var origin crdt.ID
 		var side spatial.XLocation
-		if right != nil && len(left.right) > 0 {
+		if right != nil && slices.ContainsFunc(left.right, refSubtreeLive) {
 			origin, side = right.id, spatial.XLocationLeft
 		} else {
 			origin, side = left.id, spatial.XLocationRight

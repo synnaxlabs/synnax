@@ -11,6 +11,7 @@ import { DataType, enumeration, type group, schematic } from "@synnaxlabs/client
 import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import type { Status } from "@synnaxlabs/lyra/status";
+import { dropHighlight } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { theming } from "@synnaxlabs/pluto/ether";
 import { color, uuid } from "@synnaxlabs/x";
@@ -634,6 +635,20 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       expect(await screen.findByText(percent(fit * 0.9 * 1.1))).toBeDefined();
     });
 
+    it("does not zoom the preview with a horizontal scroll", async () => {
+      await fitViewport();
+      const { picker, handle } = await openCreateModal();
+      await loadSVG(picker);
+      const fit = await fitZoom(handle.baseElement);
+      const wrapper = getPreviewTransformWrapper(handle.baseElement);
+      const container = wrapper.parentElement;
+      if (container == null) throw new Error("preview container not found");
+      fireEvent.wheel(container, { deltaX: 40, deltaY: 0 });
+      fireEvent.wheel(container, { deltaX: 40, deltaY: 1 });
+      fireEvent.wheel(container, { deltaY: 1 });
+      expect(await screen.findByText(percent(fit * 0.9))).toBeDefined();
+    });
+
     it("selects a handle from the preview overlay and re-orients it", async () => {
       const { picker, handle } = await openCreateModal();
       await loadSVG(picker);
@@ -670,6 +685,29 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await loadSVG(picker);
       fireEvent.click(screen.getByRole("button", { name: "Close" }));
       expect(await screen.findByText("Discard unsaved edits?")).toBeDefined();
+    });
+
+    it("should import nothing while the discard prompt keeps the editor open", async () => {
+      const { picker } = await openCreateModal();
+      await loadSVG(picker);
+      fireEvent.click(screen.getByRole("button", { name: "Import symbol" }));
+      expect(await screen.findByText("Discard unsaved edits?")).toBeDefined();
+      fireEvent.click(findButton("Keep editing"));
+      await waitFor(() =>
+        expect(screen.queryByText("Discard unsaved edits?")).toBeNull(),
+      );
+      expect(screen.getByText("Parts")).toBeDefined();
+      // The import picks JSON files, and the loaded drawing came from an SVG pick.
+      expect(picker.lastInput().accept).not.toBe(".json");
+    });
+
+    it("should start the import once the discard prompt drops the edits", async () => {
+      const { picker } = await openCreateModal();
+      await loadSVG(picker);
+      fireEvent.click(screen.getByRole("button", { name: "Import symbol" }));
+      fireEvent.click(await waitFor(() => findButton("Discard")));
+      await waitFor(() => expect(picker.lastInput().accept).toBe(".json"));
+      expect(screen.queryByText("Parts")).toBeNull();
     });
 
     it("rejects a non-SVG file without opening the editor", async () => {
@@ -764,14 +802,14 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         virtual: true,
       });
       const project = await client.projects.create({ name: uniqueName("project") });
-      const createNode = (key: string, label: string, bound: boolean) => ({
+      const createNode = (key: string, name: string, bound: boolean) => ({
         key,
+        name,
         position: { x: 0, y: 0 },
         zIndex: 0,
         config: schematic.nodeConfigZ.parse({
           variant: "symbol",
           spec: { type: "custom", key: symbol.key },
-          label: { label },
           commands: bound ? [{ key: "vent", channel: ch.key }] : [],
         }),
       });
@@ -780,7 +818,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         name: uniqueName("plant"),
         nodes: [
           createNode("vessel", "Vessel 1", true),
-          createNode("unlabeled", "", true),
+          createNode("unnamed", "", true),
         ],
       });
       const unbound = await client.schematics.create({
@@ -889,7 +927,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       fireEvent.click(findButton("Save"));
       await screen.findByText(used.name);
       await screen.findByText("Vessel 1 loses the Vent binding.");
-      await screen.findByText("A node with no label loses the Vent binding.");
+      await screen.findByText("Custom symbol loses the Vent binding.");
       await screen.findByText(unbound.name);
       await screen.findByText("Each node keeps its bindings.");
       fireEvent.click(findLastButton("Save"));
@@ -1411,7 +1449,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       );
     });
 
-    it("draws a valve in its color at All states, and shut at Closed", async () => {
+    it("draws a valve in its color at All states and at Closed", async () => {
       // The Core's built-in valve enumeration, whose Closed entry has no color.
       const valve = "0fdb5bf9-8929-4839-84f4-5bc0cda63344";
       await openPainted({
@@ -1422,11 +1460,13 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         ],
       });
       // The preview takes the app theme, which is light here.
-      const { primary, gray } = Theming.themeZ.parse(Theming.SYNNAX_LIGHT).colors;
+      const { primary } = Theming.themeZ.parse(Theming.SYNNAX_LIGHT).colors;
       expect(pressed(await getStripValue("All states"))).toBe(true);
       await waitFor(() => expect(drawnStroke()).toBe(color.hex(primary.z)));
       await pickValue("Closed");
-      await waitFor(() => expect(drawnStroke()).toBe(color.hex(gray.l8)));
+      expect(pressed(await getStripValue("Closed"))).toBe(true);
+      // A shut valve keeps its color.
+      await waitFor(() => expect(drawnStroke()).toBe(color.hex(primary.z)));
     });
 
     it("saves a contrast paint on the state", async () => {
@@ -1900,6 +1940,58 @@ describe("Schematic.Symbol.Edit.useModal", () => {
           { type: "fire", key: "w", command: "on" },
         ]);
       });
+    });
+
+    // fileDragOver starts a file drag over the drop zone of the editor and returns it.
+    const fileDragOver = async (): Promise<HTMLElement> => {
+      const zone = await waitFor(() => {
+        const z = document.querySelector<HTMLElement>(".console-schematic-file-drop");
+        assertDefined(z, "the editor has no drop zone");
+        return z;
+      });
+      startFileDrag();
+      fireEvent.dragEnter(zone, { dataTransfer: new DataTransfer() });
+      return zone;
+    };
+
+    // The opaque canvas and card paint at level 0 of the zone, under the overlay.
+    const overlayLevel = (zone: Element): number =>
+      Number(getComputedStyle(zone, "::before").zIndex);
+
+    it("draws the file drop highlight over the empty card", async () => {
+      const grp = await createParentGroup();
+      await renderModalOpener(Schematic.Symbol.Edit.useModal, [{ group: grp.key }], {
+        client,
+        additionalRegistry: theming.REGISTRY,
+        bindings: BINDINGS,
+        createWrapper: withFileDrag,
+      });
+      await screen.findByText(SYMBOL_FILE_DROP_PROMPT);
+      const zone = await fileDragOver();
+      expect(dropHighlight(zone)).toBe("strong");
+      expect(overlayLevel(zone)).toBeGreaterThan(0);
+    });
+
+    it("draws the file drop highlight over the drawing", async () => {
+      const grp = await createParentGroup();
+      const symbol = await client.schematics.symbols.create({
+        ...createSymbolPayload(uniqueName("highlight")),
+        group: grp.key,
+      });
+      await renderModalOpener(
+        Schematic.Symbol.Edit.useModal,
+        [{ symbolKey: symbol.key, group: grp.key }],
+        {
+          client,
+          additionalRegistry: theming.REGISTRY,
+          bindings: BINDINGS,
+          createWrapper: withFileDrag,
+        },
+      );
+      await screen.findByText("Parts");
+      const zone = await fileDragOver();
+      expect(dropHighlight(zone)).toBe("strong");
+      expect(overlayLevel(zone)).toBeGreaterThan(0);
     });
 
     const GO: schematic.symbol.Command = {
@@ -2712,12 +2804,12 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         nodes: [
           {
             key: "tank",
+            name: "Tank 1",
             position: { x: 0, y: 0 },
             zIndex: 0,
             config: schematic.nodeConfigZ.parse({
               variant: "symbol",
               spec: { type: "custom", key: symbol.key },
-              label: { label: "Tank 1" },
             }),
           },
         ],

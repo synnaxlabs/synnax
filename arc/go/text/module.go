@@ -54,6 +54,9 @@ type unit struct {
 	hidden set.Set[*ir.Scope]
 	// unbound holds each activation whose scope is in a module loaded before this one.
 	unbound map[string][]ir.Activation
+	// indirect holds the key of each node that writes a channel through an argument or
+	// an alias.
+	indirect set.Set[string]
 }
 
 // Loader resolves import paths to analyzed modules for one root. Each path loads

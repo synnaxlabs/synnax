@@ -236,9 +236,8 @@ describe("value/aether/Value", () => {
       });
       recorder.clear();
       draw();
-      const valueWidth = GLYPH_WIDTH + BASE;
       expect(fillTextAt(recorder, "5")?.x).toBeCloseTo(
-        box.width(BOX) / 2 - valueWidth / 2,
+        box.width(BOX) / 2 - GLYPH_WIDTH / 2,
       );
     });
 
@@ -573,6 +572,30 @@ describe("value/aether/Value", () => {
       const [x, y] = fillRectArgs(recorder);
       expect(x).toBe(5);
       expect(y).toBe(3);
+    });
+
+    it("should leave the background square by default", () => {
+      const { recorder, draw } = setup({
+        value: "1",
+        background: color.construct("#00ff00"),
+      });
+      recorder.clear();
+      draw();
+      expect(drawCalls(recorder, "scissor")).toHaveLength(0);
+    });
+
+    it("should round the background by borderRadius", () => {
+      const radius = { topLeft: 3, topRight: 0, bottomRight: 0, bottomLeft: 3 };
+      const { recorder, draw } = setup({
+        value: "1",
+        background: color.construct("#00ff00"),
+        state: { borderRadius: radius },
+      });
+      recorder.clear();
+      draw();
+      expect(drawCalls(recorder, "scissor").map((c) => c.args)).toEqual([
+        [BOX, xy.ZERO, radius],
+      ]);
     });
 
     it("should expand the background by valueBackgroundOverScan", () => {

@@ -14,7 +14,7 @@ client = sy.Synnax(
     port=9090,
     insecure=True,
     username="synnax",
-    password="seldon",
+    password="synnax-test-password",
 )
 
 
