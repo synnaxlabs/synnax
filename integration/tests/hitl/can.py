@@ -258,9 +258,9 @@ class _BusOff(StationCase):
     passive and sends its first frame again and again. Then the other adapter joins at a
     wrong bitrate. Its error flags break each of those frames, so the adapter under test
     goes bus-off within milliseconds, while the other adapter sends nothing and stays on
-    the bus. Checks that the Driver reports the bus-off within LIMIT of the other adapter
-    joining the bus, and that the adapter works again once the other adapter has the
-    right bitrate."""
+    the bus. Checks that the Driver reports the bus-off within LIMIT of the other
+    adapter joining the bus, and that the adapter works again once the other adapter
+    has the right bitrate."""
 
     UNDER_TEST: can.bus.Backend
     OTHER: can.bus.Backend
