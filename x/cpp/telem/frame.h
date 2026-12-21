@@ -169,6 +169,14 @@ public:
     /// @param series the timestamps of the samples of the group in the frame.
     void emplace_time(std::uint32_t group, Series &&series);
 
+    /// @brief returns the time of the time group at the given position, or null when
+    /// the frame holds no time for the group.
+    [[nodiscard]] const Series *time(std::uint32_t group) const;
+
+    /// @brief returns the time of the time group at the given position, or null when
+    /// the frame holds no time for the group.
+    [[nodiscard]] Series *time(std::uint32_t group);
+
     /// @brief returns true if the frame has no series.
     [[nodiscard]] bool empty() const;
 

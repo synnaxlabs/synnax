@@ -247,12 +247,20 @@ x::telem::Series &time_of(
 ) {
     const auto n = fr.times == nullptr ? 0 : fr.times->size();
     if (at < n && (*fr.times)[at].group == group) return (*fr.times)[at].series;
-    std::size_t i = 0;
-    while (i < n && (*fr.times)[i].group != group)
-        i++;
-    if (i == n) fr.emplace_time(group, x::telem::Series(x::telem::TIMESTAMP_T, cap));
-    at = i;
-    return (*fr.times)[i].series;
+    auto *t = fr.time(group);
+    if (t == nullptr) {
+        fr.emplace_time(group, x::telem::Series(x::telem::TIMESTAMP_T, cap));
+        at = n;
+        return fr.times->back().series;
+    }
+    at = static_cast<std::size_t>(
+        std::ranges::find_if(
+            *fr.times,
+            [t](const x::telem::GroupTime &g) { return &g.series == t; }
+        ) -
+        fr.times->begin()
+    );
+    return *t;
 }
 
 /// @brief Decoded holds the codec messages of each format of a reader.

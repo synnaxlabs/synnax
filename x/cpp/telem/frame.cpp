@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "x/cpp/telem/frame.h"
@@ -86,6 +87,17 @@ void Frame::emplace_time(const std::uint32_t group, Series &&series) {
     if (this->times == nullptr)
         this->times = std::make_unique<std::vector<GroupTime>>();
     this->times->push_back(GroupTime{.group = group, .series = std::move(series)});
+}
+
+const Series *Frame::time(const std::uint32_t group) const {
+    if (this->times == nullptr) return nullptr;
+    for (const auto &t: *this->times)
+        if (t.group == group) return &t.series;
+    return nullptr;
+}
+
+Series *Frame::time(const std::uint32_t group) {
+    return const_cast<Series *>(std::as_const(*this).time(group));
 }
 
 bool Frame::empty() const {
