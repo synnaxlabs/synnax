@@ -71,10 +71,11 @@ export const isCalculationReadable = ({ calculation }: Payload): boolean =>
 export type Lookup = Key | Name;
 
 /**
- * @returns the lookup that the text names: a key when the text holds only digits and
- * the number fits a key, as the Core reads it, and a path otherwise.
+ * @returns the lookup that a property of a record names. JavaScript makes a number
+ * property a string, so text that holds only digits and fits a key is a key, and any
+ * other text is a path. Outside a record, a string is always a path.
  */
-export const lookupOf = (text: string): Lookup => {
+export const recordLookup = (text: string): Lookup => {
   if (!/^\d+$/.test(text)) return text;
   const key = Number(text);
   return key <= math.MAX_UINT32 ? key : text;

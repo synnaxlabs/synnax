@@ -30,3 +30,17 @@ def lookups(channels: Params) -> list[Lookup]:
     """
     items = [channels] if isinstance(channels, (int, str, Payload)) else channels
     return [c.key if isinstance(c, Payload) else c for c in items]
+
+
+_MAX_KEY = 2**32 - 1
+
+
+def record_lookup(text: str) -> Lookup:
+    """Returns the lookup that a string label of a record names, such as a column of a
+    table. Text that holds only ASCII digits and fits a key is a key, and any other text
+    is a path. Outside a record, a string is always a path.
+    """
+    if not (text.isascii() and text.isdigit()):
+        return text
+    key = int(text)
+    return key if key <= _MAX_KEY else text

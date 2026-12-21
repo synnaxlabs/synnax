@@ -548,9 +548,9 @@ class Client:
         or name as ``channel``, returns one channel.
 
         :param channel: The key or path of one channel, or a list of keys and paths.
-            The Core reads each string: one with no '.' is the channel of that name at
-            the top level, and one that holds only digits is a key. A path matches
-            exactly; to match a pattern, use where with a name regex. A list leaves out
+            The Core reads each string as a path: one with no '.' is the channel of that
+            name at the top level, digits included, so pass a key as an int. A path
+            matches exactly; to match a pattern, use where with a name regex. A list leaves out
             the keys and paths that no channel holds. An empty list retrieves no
             channels. To retrieve every channel, leave out channel.
         :param key: Keeps channels with this key.

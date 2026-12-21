@@ -12,7 +12,6 @@ package channel
 import (
 	"context"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/samber/lo"
@@ -24,47 +23,20 @@ import (
 	"github.com/synnaxlabs/x/query"
 )
 
-// MatchPaths returns a filter for the channels at paths. A path that holds only digits
-// is the key of a channel in any folder. Any other path is the names of the folders
-// from the top, then the name of the channel, joined by '.', in any normal form. A path
-// that no channel is at, or that passes a folder that Retrieve.AllowFolders refuses,
-// matches nothing. Each folder and channel of a path matches as storage holds it, also
-// while a commit is in flight: each segment reads the folder that holds its name, and
-// the filter checks the folder and the name of each channel that it decodes.
-func MatchPaths(paths ...string) Filter {
-	var (
-		keys  []Key
-		named []string
-	)
-	for _, p := range paths {
-		if key, ok := pathKey(p); ok {
-			keys = append(keys, key)
-		} else {
-			named = append(named, p)
-		}
-	}
-	byPath := matchNamedPaths(nil, named...)
-	return func(r Retrieve) gorp.Filter[Key, *Channel] {
-		if len(keys) == 0 {
-			return byPath(r)
-		}
-		byKey := gorp.MatchKeysFunc[Key, *Channel](func(gorp.Context) ([]Key, error) {
-			return keys, nil
-		})
-		if len(named) == 0 {
-			return byKey
-		}
-		return gorp.Or(byKey, byPath(r))
-	}
-}
+// MatchPaths returns a filter for the channels at paths. A path is the names of the
+// folders from the top, then the name of the channel, joined by '.', in any normal
+// form. A path that no channel is at, or that passes a folder that
+// Retrieve.AllowFolders refuses, matches nothing. Each folder and channel of a path
+// matches as storage holds it, also while a commit is in flight: each segment reads the
+// folder that holds its name, and the filter checks the folder and the name of each
+// channel that it decodes.
+func MatchPaths(paths ...string) Filter { return matchPaths(nil, paths...) }
 
-// matchNamedPaths returns a filter for the channels at paths, as MatchPaths matches a
-// path that is not a key. It reads every path as names, also one of digits only. When
-// known is not nil, it holds the key of each folder found on a path, by the path of the
-// folder, so the paths of one folder read the folder once. A folder in known skips its
-// read and its access check, so one map serves only one snapshot and one
-// Retrieve.AllowFolders.
-func matchNamedPaths(known map[string]group.Key, paths ...string) Filter {
+// matchPaths returns the filter of MatchPaths. When known is not nil, it holds the key
+// of each folder found on a path, by the path of the folder, so the paths of one folder
+// read the folder once. A folder in known skips its read and its access check, so one
+// map serves only one snapshot and one Retrieve.AllowFolders.
+func matchPaths(known map[string]group.Key, paths ...string) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Channel] {
 		return r.indexes.sibling.FilterFunc(func(ctx gorp.Context) (
 			[]group.Sibling,
@@ -113,12 +85,6 @@ func MatchWithin(keys ...group.Key) Filter {
 			return r.groups.Within(ctx, ctx.Snapshot, r.folders.allowed, keys...)
 		})
 	}
-}
-
-// pathKey returns the key that path names when path holds only digits.
-func pathKey(path string) (Key, bool) {
-	key, err := strconv.ParseUint(path, 10, 32)
-	return Key(key), err == nil
 }
 
 // siblingAt returns the folder of the last segment of path and that segment, as seen by
@@ -313,12 +279,11 @@ func (p Path) Visible(allowed func(resource.ID) bool) bool {
 }
 
 // KeysByPaths returns the key of the channel at each of paths, as a subject that
-// allowed accepts sees snap, or as anyone sees it when allowed is nil. A path that
-// holds only digits is a key. Any other path is the names of the folders from the top
-// level down and the name of the channel, joined by '.', so a path with no '.' is a
-// channel at the top level. Names compare in NFC. A channel that allowed refuses is
-// missing, and so is a path through a folder that it refuses. A key finds a channel in
-// any folder. The first missing path returns a query.ErrNotFound error that names the
+// allowed accepts sees snap, or as anyone sees it when allowed is nil. A path is the
+// names of the folders from the top level down and the name of the channel, joined by
+// '.', so a path with no '.' is a channel at the top level. Names compare in NFC. A
+// channel that allowed refuses is missing, and so is a path through a folder that it
+// refuses. The first missing path returns a query.ErrNotFound error that names the
 // paths of the channels of its last name that the subject can see.
 func (s *Service) KeysByPaths(
 	ctx context.Context,

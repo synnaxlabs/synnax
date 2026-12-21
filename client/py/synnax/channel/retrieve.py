@@ -78,8 +78,8 @@ class Retriever:
     def look_up(self, channels: Params) -> list[Payload]:
         """Looks up the channel of each key and path of channels, in order, a repeat
         included. Keys alone are read as retrieve reads them. Otherwise, the Core reads
-        each string: one with no '.' is the channel of that name at the top level, and
-        one that holds only digits is a key.
+        each string as a path: one with no '.' is the channel of that name at the top
+        level, digits included.
 
         :raises NotFoundError: If a lookup finds no channel. For a path, the error names
             the paths of the channels of its name that the caller can see.

@@ -215,6 +215,39 @@ describe("WriteFrameAdapter", () => {
     expect(res.get(ch.key).at(0)).toEqual(1);
   });
 
+  it.each([
+    ["of a channel of the writer first", "65539", 65538],
+    ["and as a key when no channel of the writer has it", "pt", 65539],
+  ])(
+    "should read a record property of digits as the name %s",
+    async (_, name, want) => {
+      const payload = (key: channel.Key, name: string): channel.Payload =>
+        channel.payloadZ.parse({
+          key,
+          name,
+          dataType: "float32",
+          virtual: true,
+          isIndex: false,
+          index: 0,
+          leaseholder: 1,
+        });
+      const channels = [payload(65538, name), payload(65539, "other")];
+      const byKey = await WriteAdapter.open(
+        async (lookups) =>
+          lookups.map((l) => {
+            const found = channels.find(({ key }) => key === l);
+            if (found == null) throw new NotFoundError(`${l} does not exist`);
+            return found;
+          }),
+        channels.map(({ key }) => key),
+      );
+      expect((await byKey.adapt({ "65539": 1 })).columns).toEqual([want]);
+      expect(await byKey.adaptParams(byKey.recordLookups(["65539"]) as [])).toEqual([
+        want,
+      ]);
+    },
+  );
+
   it("should adapt a record keyed by a path whose folder name starts with digits", async () => {
     const { ch, path } = await createInFolder(`2024_${id.create()}`);
     const byPath = await WriteAdapter.open(retrieveChannels, [path]);
@@ -806,9 +839,9 @@ describe("ReadFrameAdapter", () => {
 });
 
 describe("ReadAdapter", () => {
-  it("should key frames by key when the first lookup is the text of a key", async () => {
+  it("should key frames by key when the first lookup is a key", async () => {
     const { ch, path } = await createInFolder();
-    const adapter = await ReadAdapter.open(retrieveChannels, [String(ch.key), path]);
+    const adapter = await ReadAdapter.open(retrieveChannels, [ch.key, path]);
     const series = new Series(new Float32Array([1]));
     expect(adapter.adapt(new Frame([ch.key], [series])).columns).toEqual([ch.key]);
   });

@@ -119,7 +119,7 @@ describe("Client", () => {
       const start = TimeStamp.now();
       await client.write(start, { [time.key]: [start], [data.key]: [1] });
       const frame = await client.read({ start, end: start.add(TimeSpan.seconds(1)) }, [
-        String(data.key),
+        data.key,
         time.name,
       ]);
       expect(Array.from(frame.get(data.key))).toEqual([1]);
@@ -132,7 +132,7 @@ describe("Client", () => {
       await client.write(start, { [time.key]: [start], [data.key]: [1] });
       const frame = await client.read({ start, end: start.add(TimeSpan.seconds(1)) }, [
         time.name,
-        String(data.key),
+        data.key,
       ]);
       expect(Array.from(frame.get(path))).toEqual([1]);
       expect(Array.from(frame.get(time.name))).toEqual([start.valueOf()]);

@@ -1227,6 +1227,61 @@ class TestWriteFrameAdapter:
         adapted = write_adapter.adapt_dict_keys({ch.name: 123})
         assert adapted[ch.key] == 123
 
+    @staticmethod
+    def digits_adapter(*channels: sy.channel.Payload) -> WriteFrameAdapter:
+        """Opens an adapter by key on channels, with a retriever that knows no path."""
+
+        class Retriever:
+            def look_up(self, refs: sy.channel.Params) -> list[sy.channel.Payload]:
+                by_key = {ch.key: ch for ch in channels}
+                lookups = sy.channel.lookups(refs)
+                if any(isinstance(r, str) for r in lookups):
+                    raise sy.NotFoundError(f"{refs} does not exist")
+                return [by_key[r] for r in lookups if isinstance(r, int)]
+
+        adapter = WriteFrameAdapter(retriever=Retriever())  # type: ignore[arg-type]
+        adapter.update([ch.key for ch in channels])
+        return adapter
+
+    @pytest.mark.parametrize("name, want", [("65539", 65538), ("pt", 65539)])
+    @pytest.mark.parametrize("table", [False, True])
+    def test_adapt_record_label_of_digits(
+        self, name: str, want: int, table: bool
+    ) -> None:
+        """Should read a record label of digits as the name of a channel of the writer
+        first, and as a key when no channel of the writer has the name.
+        """
+        named = sy.channel.Payload(
+            key=65538, name=name, data_type=sy.DataType.FLOAT64, virtual=True
+        )
+        other = sy.channel.Payload(
+            key=65539, name="other", data_type=sy.DataType.FLOAT64, virtual=True
+        )
+        adapter = self.digits_adapter(named, other)
+        record: Any = {"65539": [1.0]}
+        if table:
+            record = pd.DataFrame(record)
+        assert adapter.is_cached(record, is_write=True)
+        assert adapter.adapt(record).channels == [want]
+        if not table:
+            assert adapter.adapt_dict_keys({"65539": 3}) == {want: 3}
+
+    @pytest.mark.parametrize(
+        "data, want",
+        [
+            ({"65539": [1]}, [65539]),
+            (pd.DataFrame({"65539": [1]}), [65539]),
+            ({"4294967296": [1]}, ["4294967296"]),
+            (["65539"], ["65539"]),
+            ("65539", ["65539"]),
+        ],
+    )
+    def test_channels_of_write_with_digits(self, data: Any, want: list[Any]) -> None:
+        """Should open a write on a key for a record label of digits, and on a path for
+        any other string.
+        """
+        assert channels_of_write(data) == want
+
     def test_adapt_single_string(self, client: sy.Synnax) -> None:
         """Should correctly adapt a single string into a string based series"""
         ch = client.channels.create(
@@ -1553,12 +1608,12 @@ class TestReadFrameAdapter:
     def test_adapt_by_the_lookup_given(
         self, client: sy.Synnax, channels: tuple[sy.Channel, sy.Channel, sy.Channel]
     ) -> None:
-        """Should key each channel by the lookup that names it, a channel named by the
-        text of its key by its key, and a channel that two lookups name by the last.
+        """Should key each channel by the lookup that names it, and a channel that two
+        lookups name by the last.
         """
         ch1, ch2, _ = channels
         adapter = ReadFrameAdapter(client.channels._retriever)
-        adapter.update([ch2.key, str(ch1.key), ch2.name])
+        adapter.update([ch2.key, ch1.key, ch2.name])
         frame = sy.Frame(
             [ch1.key, ch2.key],
             [

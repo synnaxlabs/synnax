@@ -184,18 +184,15 @@ const authorityParamsZ = z
   ])
   .transform(([value, authority]) => {
     if (z.validate(control.authorityZ, value))
-      return { keys: [], authorities: [value] };
+      return { channels: [], authorities: [value] };
     if (z.validate(channel.keyZ.or(channel.nameZ), value)) {
       if (authority == null)
         throw new Error(
           "authority is required when setting authority for a single channel",
         );
-      return {
-        keys: [value] as channel.Key[] | channel.Name[],
-        authorities: [authority],
-      };
+      return { channels: [value], authorities: [authority] };
     }
-    return { keys: Object.keys(value), authorities: Object.values(value) };
+    return { properties: Object.keys(value), authorities: Object.values(value) };
   });
 
 /**
@@ -336,8 +333,12 @@ export class Writer {
     const parsed = zod.parse(authorityParamsZ, [value, authority], {
       label: "authority params",
     });
+    const channels =
+      "properties" in parsed
+        ? this.adapter.recordLookups(parsed.properties)
+        : parsed.channels;
     const config = {
-      keys: await this.adapter.adaptParams(parsed.keys),
+      keys: await this.adapter.adaptParams(channels as channel.Params),
       authorities: parsed.authorities,
     };
     await this.execute({ command: WriterCommand.SetAuthority, config });

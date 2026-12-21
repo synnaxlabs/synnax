@@ -37,10 +37,6 @@ const distinct = (payloads: channel.Payload[]): channel.Payload[] => [
   ...new Map(payloads.map((p) => [p.key, p])).values(),
 ];
 
-/** @returns true when l names c by text other than the text of its key. */
-const namesByText = (l: channel.Lookup, c: channel.Payload): l is channel.Name =>
-  typeof l === "string" && l !== String(c.key);
-
 export class ReadAdapter {
   private adapter: Map<channel.Key, string> | null;
   private readonly retrieveChannels: ChannelRetriever;
@@ -79,11 +75,11 @@ export class ReadAdapter {
     // A frame holds keys or text, never both, so the first lookup picks for every
     // column.
     this.adapter =
-      fetched.length > 0 && namesByText(lookups[0], fetched[0])
+      fetched.length > 0 && typeof lookups[0] === "string"
         ? new Map(
             fetched.map((c, i) => {
               const l = lookups[i];
-              return [c.key, namesByText(l, c) ? l : (c.path ?? String(c.key))];
+              return [c.key, typeof l === "string" ? l : (c.path ?? String(c.key))];
             }),
           )
         : null;
@@ -273,6 +269,12 @@ export class WriteAdapter {
     const results = distinct(fetched);
     const newKeys = results.map((c) => c.key);
     this.byLookup = new Map(fetched.map((c, i) => [lookups[i], c]));
+    // So a property of a record that names a top-level channel of the writer by digits
+    // finds it, and not the channel with that key.
+    results.forEach((c) => {
+      if (c.group == null && typeof channel.recordLookup(c.name) === "number")
+        this.byLookup.set(c.name, c);
+    });
     this.timeReserved = !lookups.includes(TIME);
     const previousKeySet = new Set(this.keys);
     const newKeySet = new Set(newKeys);
@@ -314,6 +316,14 @@ export class WriteAdapter {
       const clock = indexOf(c) || unnamed;
       if (clock !== 0) this.clocks.set(c.key, clock);
     });
+  }
+
+  /**
+   * @returns the lookup of each property of a record. One that holds only digits names
+   * a channel of the writer by its name first, and is a key otherwise.
+   */
+  recordLookups(properties: string[]): channel.Lookup[] {
+    return properties.map((p) => (this.byLookup.has(p) ? p : channel.recordLookup(p)));
   }
 
   private isTime(col: channel.Lookup): col is typeof TIME {
@@ -473,8 +483,9 @@ export class WriteAdapter {
 
     const cols: Column[] = [];
     const data: Series[] = [];
-    for (const [k, v] of Object.entries(columnsOrData)) {
-      const [col, s] = await this.adaptColumn(channel.lookupOf(k), v);
+    const lookups = this.recordLookups(Object.keys(columnsOrData));
+    for (const [i, v] of Object.values(columnsOrData).entries()) {
+      const [col, s] = await this.adaptColumn(lookups[i], v);
       cols.push(col);
       data.push(s);
     }

@@ -206,7 +206,9 @@ export class Client {
       );
     const w = await this.openWriter({
       start,
-      channels: channelsOfWrite(isRecord ? Object.keys(channels) : channels),
+      channels: channelsOfWrite(
+        isRecord ? Object.keys(channels).map(channel.recordLookup) : channels,
+      ),
       arrivalTimed,
       mode: WriterMode.Persist,
       errOnUnauthorized: true,

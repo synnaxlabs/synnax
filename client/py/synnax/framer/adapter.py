@@ -125,11 +125,7 @@ class ReadFrameAdapter:
                 keys=new_keys, data_types=[ch.data_type for ch in fetched]
             )
         self._names = {ch.key: ch.name for ch in fetched}
-        # The text of a channel's key names the channel as its key does.
-        self._columns = {
-            ch.key: ch.key if ref == str(ch.key) else ref
-            for ch, ref in zip(found, lookups, strict=True)
-        }
+        self._columns = {ch.key: ref for ch, ref in zip(found, lookups, strict=True)}
         self._paired = {ch.key for ch in fetched if self._time_indexed(ch)}
         self._clocks = {ch.key if ch.is_index else ch.index for ch in fetched} - {0}
         self._by_name = any(isinstance(col, str) for col in self._columns.values())
@@ -223,6 +219,11 @@ def _no_clock_error() -> ValidationError:
     )
 
 
+def _is_record(data: object) -> bool:
+    """Returns whether data labels its columns with record labels."""
+    return isinstance(data, Mapping) or is_dataframe(data)
+
+
 def channels_of_write(data: channel.Params | CrudeFrame[K]) -> channel.Params:
     """Returns the channels that a writer opens on for one write of data.
 
@@ -231,6 +232,10 @@ def channels_of_write(data: channel.Params | CrudeFrame[K]) -> channel.Params:
     columns = columns_of(data)
     if isinstance(columns, (str, channel.Key, channel.Payload)):
         columns = [columns]
+    if _is_record(data):
+        columns = [
+            channel.record_lookup(c) if isinstance(c, str) else c for c in columns
+        ]
     channels = [c for c in columns if c != TIME]
     if len(channels) == 0 and len(columns) > 0:
         raise _no_clock_error()
@@ -316,6 +321,11 @@ class WriteFrameAdapter:
             for ch, ref in zip(found, lookups, strict=True)
             if isinstance(ref, str)
         }
+        # So a label of a record that names a top-level channel of the writer by digits
+        # finds it, and not the channel with that key.
+        for ch in results:
+            if ch.group is None and isinstance(channel.record_lookup(ch.name), int):
+                self._adapter[ch.name] = ch.key
         self._channels = {ch.key: ch for ch in results}
         self._clocks = {}
         self._time_reserved = TIME not in lookups
@@ -331,7 +341,7 @@ class WriteFrameAdapter:
     ) -> dict[channel.Key, Any]:
         out = {}
         for k in data:
-            out[self._adapt_to_key(k)] = data[k]
+            out[self._adapt_to_key(self._record_label(k))] = data[k]
         return out
 
     @property
@@ -402,6 +412,8 @@ class WriteFrameAdapter:
         columns = columns_of(channels_or_data)
         if isinstance(columns, (str, channel.Key, channel.Payload)):
             columns = [columns]
+        if _is_record(channels_or_data):
+            columns = [self._record_label(c) for c in columns]
         names = [
             c
             for c in columns
@@ -421,6 +433,14 @@ class WriteFrameAdapter:
         write.
         """
         return TIME if self._is_time(ch) else self._adapt_to_key(ch)
+
+    def _record_label[T](self, label: T) -> T | channel.Lookup:
+        """Returns the lookup that a label of a record names. A string that holds only
+        digits names a channel of the writer by its name first, and is a key otherwise.
+        """
+        if not isinstance(label, str) or label in self._adapter:
+            return label
+        return channel.record_lookup(label)
 
     def _adapt_to_key(self, ch: channel.Payload | channel.Key | str) -> channel.Key:
         if isinstance(ch, channel.Key):
@@ -640,8 +660,8 @@ class WriteFrameAdapter:
                 cols: list[channel.Key | str] = channels_or_data.channels
                 columns = list(channels_or_data.series)
             else:
-                cols = list(channels_or_data.columns)
-                columns = [channels_or_data[col] for col in cols]
+                cols = [self._record_label(c) for c in channels_or_data.columns]
+                columns = [channels_or_data[col] for col in channels_or_data.columns]
             adapted_channels: list[channel.Key | str] = []
             adapted_series: list[Series] = []
             for col, column in zip(cols, columns, strict=True):
@@ -666,7 +686,7 @@ class WriteFrameAdapter:
             dict_channels: list[channel.Key | str] = []
             dict_series: list[Series] = []
             for k, v in channels_or_data.items():
-                key = self._column(k)
+                key = self._column(self._record_label(k))
                 dict_channels.append(key)
                 dict_series.append(self._series(key, v))
 
