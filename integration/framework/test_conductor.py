@@ -273,9 +273,6 @@ class _TestConductor:
         self.should_stop = True
         self.telemetry_client.stop()
 
-    def _get_test_statistics(self) -> dict[str, int]:
-        return self.report_client.get_statistics()
-
     def _print_summary(self) -> None:
         self.report_client.print_summary(self.range)
 
@@ -615,8 +612,8 @@ def main() -> None:
         conductor.finalize_bundle()
 
         conductor.log("Fin.")
-        if hasattr(conductor, "tests") and conductor.tests:
-            stats = conductor._get_test_statistics()
+        if conductor.tests:
+            stats = conductor.report_client.get_statistics()
 
             if stats["total_failed"] > 0:
                 conductor.log(
