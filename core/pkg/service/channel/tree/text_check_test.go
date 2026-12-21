@@ -556,6 +556,58 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			Expect(planned.Entries).ToNot(ContainElement(HaveField("Record", a)))
 		})
 
+		It(
+			"Should list an Arc that keeps a bare name in the plan of a delete that lets "+
+				"the name read another channel",
+			func(ctx SpecContext) {
+				f := createFolder(ctx, `rig "`+UniqueChannelName()+`"`, nil)
+				ch := createIn(ctx, nil)
+				raw := `func a() str { return rf"{` + ch.Name + `}" }`
+				a := createArc(ctx, raw)
+				awaitReads(ctx, a, ch.Key())
+				Expect(svc.Refresh(ctx)).To(Succeed())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := svc.ApplyMove(
+						ctx,
+						tx,
+						[]channel.Key{ch.Key()},
+						&f.Key,
+						nil,
+						impact.ApplyOptions{},
+					)
+					return err
+				})).To(Succeed())
+				// A raw format string cannot hold the quote in the path, so the name
+				// stays.
+				Expect(arcText(ctx, a)).To(Equal(raw))
+				top := channel.Channel{
+					Name:     ch.Name,
+					DataType: telem.Float32T,
+					Virtual:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Channel.NewWriter(tx).Create(ctx, &top)
+				})).To(Succeed())
+				Expect(layer.Arc.CompileProgram(ctx, arcKey(a))).Error().
+					To(MatchError(ContainSubstring("but it read")))
+				planned := MustSucceed(layer.Impact.Plan(
+					ctx,
+					db,
+					[]resource.ID{channel.ResourceID(ch.Key())},
+					impact.PlanOptions{},
+				))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Channel.NewWriter(tx).Delete(ctx, ch.Key(), false)
+				})).To(Succeed())
+				// The delete ends the refusal, and the Arc reads the other channel.
+				compiled := MustSucceed(layer.Arc.CompileProgram(ctx, arcKey(a)))
+				Expect(compiled.Program.Functions).To(ContainElement(
+					HaveField("Channels.Read", HaveKey(uint32(top.Key()))),
+				))
+				Expect(planned.Entries).To(ContainElement(HaveField("Record", a)))
+			},
+		)
+
 		It("Should edit a path in an older holder that a tombstone made after the "+
 			"prepare takes", func(ctx SpecContext) {
 			f := createFolder(ctx, UniqueChannelName(), nil)

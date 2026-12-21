@@ -33,8 +33,7 @@ import (
 )
 
 // Places of the channels that hold one name, in key order: the top level, a folder
-// whose
-// path needs no quotes, and a folder whose path needs quotes.
+// whose path needs no quotes, and a folder whose path needs quotes.
 const (
 	placeTop      = "top"
 	placeUnquoted = "unquoted"
