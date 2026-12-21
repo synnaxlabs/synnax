@@ -748,6 +748,65 @@ var _ = Describe("Pacer", Ordered, func() {
 		})
 	})
 
+	Describe("Seeks", func() {
+		DescribeTable(
+			"Should position a calculation where a seek positions its stored inputs",
+			func(
+				ctx SpecContext,
+				name string,
+				seek func(*iterator.Iterator) bool,
+				move func(*iterator.Iterator) bool,
+				want []telem.TimeStamp,
+			) {
+				fast, fastIndex := create(ctx, name+"_fast", span(1, 12), seconds)
+				create(ctx, name+"_slow", []float64{1, 3, 5, 7, 9, 11}, tens)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       name,
+					Expression: "return " + name + "_fast + " + name + "_slow",
+				}))
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys: []channel.Key{
+						calc.Key(), calc.Index(), fast.Key(), fastIndex.Key(),
+					},
+					Bounds: telem.TimeRange{Start: secs(2), End: secs(9)},
+				}))
+				seek(iter)
+				Expect(move(iter)).To(BeTrue())
+				Expect(stamps(iter.Value().Get(fastIndex.Key()).Series)).To(Equal(want))
+				Expect(stamps(iter.Value().Get(calc.Index()).Series)).To(Equal(want))
+				Expect(iter.Close()).To(Succeed())
+			},
+			Entry(
+				"Next after a seek at or before a stamp",
+				"seek_le_next",
+				func(i *iterator.Iterator) bool { return i.SeekLE(secs(5)) },
+				func(i *iterator.Iterator) bool { return i.Next(3 * telem.Second) },
+				stampsAt(5, 6, 7),
+			),
+			Entry(
+				"Prev after a seek at or before a stamp",
+				"seek_le_prev",
+				func(i *iterator.Iterator) bool { return i.SeekLE(secs(5)) },
+				func(i *iterator.Iterator) bool { return i.Prev(3 * telem.Second) },
+				stampsAt(2, 3, 4),
+			),
+			Entry(
+				"Prev after a seek past the bounds",
+				"seek_ge_prev",
+				func(i *iterator.Iterator) bool { return i.SeekGE(secs(11)) },
+				func(i *iterator.Iterator) bool { return i.Prev(3 * telem.Second) },
+				stampsAt(6, 7, 8),
+			),
+			Entry(
+				"Next after a seek before the bounds",
+				"seek_le_next_before",
+				func(i *iterator.Iterator) bool { return i.SeekLE(secs(0)) },
+				func(i *iterator.Iterator) bool { return i.Next(3 * telem.Second) },
+				stampsAt(2, 3, 4),
+			),
+		)
+	})
+
 	Describe("Inputs", func() {
 		It("Should read an input that a calculation names twice", func(
 			ctx SpecContext,
