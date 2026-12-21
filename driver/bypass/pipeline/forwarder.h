@@ -2279,13 +2279,6 @@ class Forwarder {
             sent.index = channel;
             return sent;
         }
-        if (fr.times == nullptr) return sent;
-        for (const auto &t: *fr.times)
-            if (t.group < header.time_groups.size() && !t.series.empty() &&
-                x::telem::Timestamp(t.series.at<std::int64_t>(0)) == *sent.start) {
-                sent.group = t.group;
-                break;
-            }
         return sent;
     }
 
