@@ -317,25 +317,12 @@ TEST_F(EtherCATWriteTest, StopDuringAStartSendsNoStatusForTheStart) {
     };
     auto [first, first_task] = configure("first", 1, x::telem::INT16_T);
     auto [second, second_task] = configure("second", 2, x::telem::INT32_T);
-    this->mock_master->hold_activate();
-    std::thread starter([&] {
-        synnax::task::Command start{.task = first.key, .type = "start", .key = "a"};
-        first_task->exec(start, this->cancel);
-    });
-    this->mock_master->wait_until_activating();
-    x::breaker::Breaker canceled;
-    synnax::task::Command start{.task = second.key, .type = "start", .key = "b"};
-    second_task->exec(start, canceled);
-    this->mock_master->release_activate();
-    starter.join();
-    for (const auto &status: this->ctx->snapshot()) {
-        if (status.details.cmd == "b") {
-            EXPECT_EQ(status.variant, synnax::status::VARIANT_LOADING)
-                << status.message;
-        }
-    }
-    synnax::task::Command stop{.task = first.key, .type = "stop"};
-    first_task->exec(stop, this->cancel);
+    this->expect_stopped_start_sends_no_status(
+        first,
+        *first_task,
+        second,
+        *second_task
+    );
 }
 
 /// @brief it should start a write task that the Factory configures, with the bus at the
@@ -371,19 +358,7 @@ TEST_F(EtherCATWriteTest, FactoryStartsAWriteTaskAtItsExecutionRate) {
         std::string("Started task")
     );
     const auto statuses = this->ctx->snapshot();
-    std::vector<std::string> messages;
-    for (const auto &status: statuses) {
-        messages.push_back(status.message);
-        EXPECT_EQ(status.details.cmd, "start_cmd");
-    }
-    // Only the latest step waits to be sent, so the sender can skip the scan.
-    const std::vector<std::string> every{
-        "Scanning eth0",
-        "Starting eth0",
-        "Started task"
-    };
-    const std::vector<std::string> latest{"Starting eth0", "Started task"};
-    ASSERT_TRUE(messages == every || messages == latest) << messages.size();
+    ASSERT_NO_FATAL_FAILURE(expect_start_steps(statuses));
     EXPECT_EQ(statuses[statuses.size() - 2].variant, synnax::status::VARIANT_LOADING);
     EXPECT_EQ(this->mock_master->plan().period, x::telem::MILLISECOND * 4);
 }
@@ -406,34 +381,7 @@ TEST_F(EtherCATWriteTest, ParseConfigRejectsATaskWithNoEnabledChannel) {
 TEST_F(EtherCATWriteTest, SinkStartBehindAnotherStartWaitsWhileTheSlavesReachOP) {
     const auto cmd_ch = this->create_cmd_channel("cmd", x::telem::INT16_T);
     auto cfg = this->create_control_word_config(cmd_ch.key);
-    engine::Config engine_cfg;
-    engine_cfg.start_timeout = x::telem::MILLISECOND * 100;
-    this->engine = std::make_shared<engine::Engine>(
-        NETWORK_INTERFACE,
-        this->mock_master,
-        engine_cfg
-    );
-    const auto sink = [&] {
-        auto parser = x::json::Parser(cfg);
-        WriteTaskConfig task_cfg(this->client, parser);
-        EXPECT_NIL(parser.error());
-        return std::make_unique<WriteTaskSink>(this->engine, std::move(task_cfg));
-    };
-    const auto first = sink();
-    const auto second = sink();
-    this->mock_master->hold_activate();
-    std::thread starter([&] { ASSERT_NIL(first->start("first", this->cancel)); });
-    this->mock_master->wait_until_activating();
-    std::thread releaser([this] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(300));
-        this->mock_master->release_activate();
-    });
-    const auto err = second->start("second", this->cancel);
-    releaser.join();
-    starter.join();
-    ASSERT_NIL(err);
-    ASSERT_NIL(second->stop());
-    ASSERT_NIL(first->stop());
+    this->expect_start_behind_another_start<WriteTaskSink, WriteTaskConfig>(cfg);
 }
 
 /// @brief it should write the stop value of each channel when the task stops.
@@ -678,22 +626,7 @@ TEST_F(EtherCATWriteTest, SinkStartFailsOnTopologyMismatch) {
     WriteTaskConfig task_cfg(this->client, parser);
     ASSERT_NIL(parser.error());
 
-    auto mismatched_master = std::make_shared<testutil::Master>();
-    mismatched_master->add_slave(
-        slave::Properties{
-            .position = 1,
-            .vendor_id = 0x99,
-            .product_code = 0x2,
-            .serial = SLAVE_SERIAL,
-            .name = "Test Module",
-        }
-    );
-    auto mismatched_engine = std::make_shared<engine::Engine>(
-        NETWORK_INTERFACE,
-        mismatched_master
-    );
-
-    auto sink = WriteTaskSink(mismatched_engine, std::move(task_cfg));
+    auto sink = WriteTaskSink(create_mismatched_engine(), std::move(task_cfg));
     const auto err = sink.start("start_cmd", this->cancel);
     ASSERT_OCCURRED_AS(err, errors::TOPOLOGY_MISMATCH);
     EXPECT_EQ(err.data(), "Test Module (serial 12345) is not on the bus.");
