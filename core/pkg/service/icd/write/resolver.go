@@ -124,13 +124,12 @@ func (r Resolver) NewChecker(
 // It skips a write whose ICD does not exist, which the reference check of the write
 // reports. It also saves a write with no bindings of a message that its ICD holds as a
 // draft, while a user builds the message, and CheckBound reports it. A request is never
-// a draft. It passes the
-// error of a draft to keep but goes on past it, so a later save can keep that break. It
-// checks each write fully, and returns the first validation error that keep, when not
-// nil, does not go on past. Each error is at the path of the value that the user
-// changes to fix it: the binding of a field, the key of a field under the bindings when
-// no binding names it, or the message key for an error of the ICD alone. The error of a
-// message that its ICD lacks names the write.
+// a draft. It passes the error of a draft to keep but goes on past it, so a later save
+// can keep that break. It checks each write fully, and returns the first validation
+// error that keep, when not nil, does not go on past. Each error is at the path of the
+// value that the user changes to fix it: the binding of a field, the key of a field
+// under the bindings when no binding names it, or the message key for an error of the
+// ICD alone. The error of a message that its ICD lacks names the write.
 func (r Resolver) Check(
 	ctx context.Context,
 	snap gorp.Snapshot,

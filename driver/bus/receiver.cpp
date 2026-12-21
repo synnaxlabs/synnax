@@ -102,7 +102,7 @@ std::string reads_of(const synnax::icd::ICD &ic, const synnax::bus::ReadEntry &e
 
 /// @returns true when p has no identifier, prefix, or match rule, so a decoder takes
 /// its message for a payload that no other message claims.
-bool unruled(const synnax::icd::Payload &p) {
+bool unclaimed(const synnax::icd::Payload &p) {
     return std::visit(
         []<typename P>(const P &v) {
             if constexpr (std::is_same_v<P, synnax::icd::BinaryPayload>)
@@ -133,9 +133,9 @@ struct Read {
     std::string name;
     /// @brief rule names the rule that tells the message apart from the others.
     std::string rule;
-    /// @brief unruled is true when the message has no identifier, prefix, or match
+    /// @brief unclaimed is true when the message has no identifier, prefix, or match
     /// rule.
-    bool unruled = false;
+    bool unclaimed = false;
 };
 
 /// @returns the message of ic with key, or null.
@@ -220,7 +220,7 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
                 .position = position,
                 .name = name_of(ic, *msg),
                 .rule = rule_of(msg->payload),
-                .unruled = unruled(msg->payload),
+                .unclaimed = unclaimed(msg->payload),
             });
         }
     std::set<std::size_t> named;
@@ -229,7 +229,7 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
         for (const auto &rq: entries[i].requests) {
             Request req{.replies = std::vector<bool>(positions, false)};
             const auto *msg = message_of(ic, rq.message.message);
-            std::vector<const Read *> unruled_replies;
+            std::vector<const Read *> unclaimed_replies;
             if (msg != nullptr)
                 for (const auto &key: msg->replies) {
                     const auto rd = std::ranges::find_if(reads, [&](const Read &rd) {
@@ -237,35 +237,37 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
                     });
                     if (rd == reads.end()) continue;
                     req.replies[rd->position] = true;
-                    if (rd->unruled && !std::ranges::contains(unruled_replies, &*rd))
-                        unruled_replies.push_back(&*rd);
+                    if (rd->unclaimed &&
+                        !std::ranges::contains(unclaimed_replies, &*rd))
+                        unclaimed_replies.push_back(&*rd);
                 }
-            if (unruled_replies.size() > 1 && formats.size() == 1)
+            if (unclaimed_replies.size() > 1 && formats.size() == 1)
                 return {
                     Receiver{},
                     refuse(
-                        "replies " + unruled_replies[0]->name + " and " +
-                        unruled_replies[1]->name + " of message " + name_of(ic, *msg) +
-                        " both have no " + unruled_replies[0]->rule +
+                        "replies " + unclaimed_replies[0]->name + " and " +
+                        unclaimed_replies[1]->name + " of message " +
+                        name_of(ic, *msg) + " both have no " +
+                        unclaimed_replies[0]->rule +
                         ", so the task cannot tell them apart"
                     ),
                 };
-            if (!unruled_replies.empty()) {
-                req.unruled = unruled_replies.front()->position;
-                named.insert(*req.unruled);
+            if (!unclaimed_replies.empty()) {
+                req.unclaimed = unclaimed_replies.front()->position;
+                named.insert(*req.unclaimed);
             }
             r.requests.push_back(std::move(req));
         }
     }
-    std::vector<const Read *> unruled_reads;
+    std::vector<const Read *> unclaimed_reads;
     for (const auto &rd: reads)
-        if (rd.unruled) unruled_reads.push_back(&rd);
-    if (unruled_reads.size() > 1 && formats.size() == 1)
-        for (std::size_t k = 0; k < unruled_reads.size(); k++) {
-            const auto *rd = unruled_reads[k];
+        if (rd.unclaimed) unclaimed_reads.push_back(&rd);
+    if (unclaimed_reads.size() > 1 && formats.size() == 1)
+        for (std::size_t k = 0; k < unclaimed_reads.size(); k++) {
+            const auto *rd = unclaimed_reads[k];
             if (named.contains(rd->position)) continue;
-            const auto *first = k == 0 ? rd : unruled_reads[0];
-            const auto *second = k == 0 ? unruled_reads[1] : rd;
+            const auto *first = k == 0 ? rd : unclaimed_reads[0];
+            const auto *second = k == 0 ? unclaimed_reads[1] : rd;
             return {
                 Receiver{},
                 refuse(
@@ -338,7 +340,7 @@ void Receiver::parse(
     this->stamp = std::max(this->received, this->stamp + x::telem::NANOSECOND);
     const auto waiting = this->poller.waiting();
     std::optional<std::size_t> reply;
-    if (waiting.has_value()) reply = this->requests[*waiting].unruled;
+    if (waiting.has_value()) reply = this->requests[*waiting].unclaimed;
     auto [message, err] = this->reader
                               .read(payload, this->stamp, fr, BATCH, false, reply);
     if (message.has_value() && waiting.has_value() &&

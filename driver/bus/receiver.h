@@ -68,9 +68,9 @@ class Receiver {
         /// @brief replies holds, for each message of reader by position, whether it
         /// answers the request.
         std::vector<bool> replies;
-        /// @brief unruled is the position in reader of the reply with no identifier,
+        /// @brief unclaimed is the position in reader of the reply with no identifier,
         /// prefix, or match rule, or nothing.
-        std::optional<std::size_t> unruled;
+        std::optional<std::size_t> unclaimed;
     };
 
     /// @brief framer splits the bytes into frames, and is null for datagrams with no

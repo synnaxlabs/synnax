@@ -92,9 +92,9 @@ func detachRequests(
 	)
 }
 
-// unrouted is a message that an entry reads and that has no identifier, prefix, or
+// unclaimed is a message that an entry reads and that has no identifier, prefix, or
 // match rule, so a reader takes it for each payload that no other message claims.
-type unrouted struct {
+type unclaimed struct {
 	key  route
 	name string
 	rule string
@@ -121,8 +121,8 @@ func ruleOf(p icd.Payload) string {
 // routes holds the messages that the enabled entries of a task read with no rule.
 type routes struct {
 	icds    map[icd.Key]icd.ICD
-	reads   []unrouted
-	byKey   map[route]unrouted
+	reads   []unclaimed
+	byKey   map[route]unclaimed
 	named   set.Set[route]
 	formats set.Set[string]
 }
@@ -153,7 +153,7 @@ func (r *routes) addReads(entries []ReadEntry) {
 			if _, seen := r.byKey[key]; seen || !icd.Unclaimed(m.Payload) {
 				continue
 			}
-			u := unrouted{
+			u := unclaimed{
 				key:  key,
 				name: r.nameOf(ic, m),
 				rule: ruleOf(m.Payload),
@@ -180,7 +180,7 @@ func (r *routes) checkReplies(entries []ReadEntry) error {
 			if !ok {
 				continue
 			}
-			var replies []unrouted
+			var replies []unclaimed
 			for _, reply := range lo.Uniq(m.Replies) {
 				if u, read := r.byKey[route{icd: ic.Key, key: reply}]; read {
 					replies = append(replies, u)
@@ -256,7 +256,7 @@ func (s *Service[R, W, PR, PW]) checkRoutes(
 	}
 	r := routes{
 		icds:    icds,
-		byKey:   make(map[route]unrouted),
+		byKey:   make(map[route]unclaimed),
 		named:   make(set.Set[route]),
 		formats: make(set.Set[string]),
 	}
