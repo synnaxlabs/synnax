@@ -3483,7 +3483,7 @@ TEST(OnClockTest, PairsASeriesWithATimeOutsideTheChannels) {
     auto checker = ASSERT_NIL_P(on.s->node("source"));
     EXPECT_EQ(checker.output_time(0)->at<int64_t>(0), 100);
     // The time is not a sample of the channel of the clock.
-    EXPECT_FALSE(on.s->read_series(11).ok);
+    EXPECT_FALSE(checker.read_series(11).ok);
 }
 
 /// @brief it should pair a series with the time beside the channels that has its own
@@ -3510,7 +3510,7 @@ TEST(OnClockTest, PrefersTheTimeWithItsOwnAlignments) {
     auto checker = ASSERT_NIL_P(on.s->node("source"));
     EXPECT_EQ(checker.output_time(0)->at<int64_t>(0), 250);
     // The channel of the clock keeps its own samples alone.
-    EXPECT_EQ(on.s->read_series(11).data.series.size(), 1);
+    EXPECT_EQ(checker.read_series(11).data.series.size(), 1);
 }
 
 /// @brief it should pair each part of a data series that a writer split with the part
