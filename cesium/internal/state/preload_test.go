@@ -517,9 +517,7 @@ var _ = Describe("Preloads", func() {
 		// moving claims keys 5 and 6 from 5 on clock 5.
 		moving := func(ctx context.Context) *state.Writer {
 			GinkgoHelper()
-			w := MustSucceed(s.OpenWriter(ctx, clockWriter(5, false, 5, 6)))
-			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-			return w
+			return MustOpen(s.OpenWriter(ctx, clockWriter(5, false, 5, 6)))
 		}
 		// target opens an inheriting writer of keys from start on clock 9, as a pause
 		// move does, after edit changes its config.
@@ -535,16 +533,7 @@ var _ = Describe("Preloads", func() {
 			if edit != nil {
 				edit(&cfg)
 			}
-			w := MustSucceed(s.OpenWriter(ctx, cfg))
-			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-			return w
-		}
-		// opened opens a writer of cfg that closes at the end of the spec.
-		opened := func(ctx context.Context, cfg state.WriterConfig) *state.Writer {
-			GinkgoHelper()
-			w := MustSucceed(s.OpenWriter(ctx, cfg))
-			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-			return w
+			return MustOpen(s.OpenWriter(ctx, cfg))
 		}
 		bounded := func(cfg *state.WriterConfig) { cfg.Bounded = true }
 
@@ -566,7 +555,7 @@ var _ = Describe("Preloads", func() {
 			},
 			Entry("from a bounded writer",
 				func(ctx context.Context) (*state.Writer, *state.Writer) {
-					from := opened(ctx, clockWriter(5, true, 5, 6))
+					from := MustOpen(s.OpenWriter(ctx, clockWriter(5, true, 5, 6)))
 					return from, target(ctx, 31, nil, 6)
 				},
 				uint32(6),
@@ -588,21 +577,22 @@ var _ = Describe("Preloads", func() {
 			),
 			Entry("of a key that the writer does not claim",
 				func(ctx context.Context) (*state.Writer, *state.Writer) {
-					from := opened(ctx, clockWriter(5, false, 5))
+					from := MustOpen(s.OpenWriter(ctx, clockWriter(5, false, 5)))
 					return from, target(ctx, 31, nil, 6)
 				},
 				uint32(6),
 			),
 			Entry("of the clock that the writer pins",
 				func(ctx context.Context) (*state.Writer, *state.Writer) {
-					return opened(ctx, writer(31)), target(ctx, 31, nil, 5)
+					from := MustOpen(s.OpenWriter(ctx, writer(31)))
+					return from, target(ctx, 31, nil, 5)
 				},
 				uint32(5),
 			),
 			Entry("to a writer that pins the key",
 				func(ctx context.Context) (*state.Writer, *state.Writer) {
-					from := opened(ctx, clockWriter(5, false, 5))
-					return from, opened(ctx, writer(31))
+					from := MustOpen(s.OpenWriter(ctx, clockWriter(5, false, 5)))
+					return from, MustOpen(s.OpenWriter(ctx, writer(31)))
 				},
 				uint32(5),
 			),
@@ -656,7 +646,7 @@ var _ = Describe("Preloads", func() {
 
 		It("Should wait for a delete that the claim of the target reaches, and move "+
 			"once the delete ends", func(ctx SpecContext) {
-			from := opened(ctx, clockWriter(100, false, 5, 6))
+			from := MustOpen(s.OpenWriter(ctx, clockWriter(100, false, 5, 6)))
 			to := target(ctx, 50, nil, 6)
 			d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 60, 70))
 			moved := make(chan bool, 1)

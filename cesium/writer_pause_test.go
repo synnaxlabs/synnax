@@ -477,6 +477,22 @@ var _ = Describe("Pause moves", func() {
 				Expect(all(ctx, d1)).To(HaveLen(1 + 64 + 1))
 			})
 
+			It("Should count no pause of a key whose last sample is in a domain that "+
+				"ended", func(ctx SpecContext) {
+				w := open(ctx, cesium.WriterConfig{}, d1, d2)
+				declared := w.Clocks()[0]
+				fr := step(ctx, w, d1, d2)
+				for range 70 {
+					Expect(w.EndDomain(ctx, nil)).To(BeFalse())
+					step(ctx, w, d2)
+					mustCommit(ctx, w)
+					fr = step(ctx, w, d1, d2)
+				}
+				Expect(clockOf(fr, d1)).To(Equal(declared))
+				Expect(lease.count()).To(Equal(1))
+				Expect(w.Close(ctx)).To(Succeed())
+			})
+
 			It("Should keep a ready key on its clock until a commit, and move it at "+
 				"the first frame after the commit", func(ctx SpecContext) {
 				w := open(ctx, cesium.WriterConfig{}, d1, d2)
@@ -815,6 +831,34 @@ var _ = Describe("Pause moves", func() {
 			Expect(cut).To(BeFalse())
 			Expect(w.Close(ctx)).To(Succeed())
 			Expect(all(ctx, d1)).To(HaveLen(1 + 64 + 1))
+		})
+
+		It("Should end the domain of the declared clock and of the clock of a move at "+
+			"once, by the skip of the declared clock", func(ctx SpecContext) {
+			w := open(ctx, cesium.WriterConfig{}, d1, d2)
+			declared, moved := w.Clocks()[0], firstLeased+1
+			step(ctx, w, d1, d2)
+			pause(ctx, w, 64, keys(d1), d2)
+			// domains writes a frame, and returns the alignment domain of each clock.
+			domains := func() []uint32 {
+				GinkgoHelper()
+				fr := step(ctx, w, d1, d2)
+				return []uint32{
+					fr.Get(declared).Series[0].Alignment.DomainIndex(),
+					fr.Get(moved).Series[0].Alignment.DomainIndex(),
+				}
+			}
+			first := domains()
+			Expect(w.EndDomain(ctx, skipping(declared), declared)).To(BeTrue())
+			Expect(domains()).To(Equal(first))
+			// A session knows no authority over the clock of the move.
+			Expect(w.EndDomain(ctx, skipping(moved), declared)).To(BeFalse())
+			ended := domains()
+			Expect(ended[0]).ToNot(Equal(first[0]))
+			Expect(ended[1]).ToNot(Equal(first[1]))
+			mustCommit(ctx, w)
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(all(ctx, d1)).To(HaveLen(1 + 64 + 3))
 		})
 
 		It("Should return the stamps of each clock of a frame, and name the clock of "+

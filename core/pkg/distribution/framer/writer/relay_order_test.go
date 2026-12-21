@@ -474,43 +474,56 @@ var _ = Describe("The relay of an auto commit session", func() {
 		}
 	})
 
-	It("Should let a write that waits for a leased channel go on while the session "+
-		"that lost it waits for the relay of a clock", func(ctx SpecContext) {
-		v := GenerateChannelKey()
-		Expect(db.CreateChannel(ctx, virtualChannel(v))).To(Succeed())
-		clock, c := openHolders(ctx, ctx)
-		b := openAt(ctx, "b", []cesium.ChannelKey{data, v}, 200, 1)
-		var bWrites <-chan bool
-		r.onSend(func() {
-			defer GinkgoRecover()
-			bWrites = write(b, frame.NewMulti(
-				[]channel.Key{channel.Key(data), channel.Key(v)},
-				[]telem.Series{
-					telem.NewSeriesV[int64](2, 3),
-					telem.NewSeriesV[int64](7),
-				},
-			))
-			Consistently(bWrites, 200*time.Millisecond).ShouldNot(Receive())
-			// h takes v from the write of b in flight, so the write of h waits until b
-			// drops v. b drops it while it waits for the relay of clock, which this
-			// hook holds until h writes.
-			h := openAt(ctx, "h", []cesium.ChannelKey{v}, 2)
-			Eventually(ctx, write(h, values(v, 8))).Should(Receive(BeTrue()))
-			Expect(h.Close()).To(Succeed())
-		})
-		Expect(clock.Write(clockAt(11, 12))).To(BeTrue())
-		// b lost v during its write, so the write refuses it.
-		Eventually(ctx, bWrites).Should(Receive(BeFalse()))
-		expectSeries(next(ctx), v, telem.NewSeriesV[int64](8))
-		expectSeries(next(ctx), idx, telem.NewSeriesSecondsTSV(11, 12))
-		repeat := next(ctx)
-		expectSeries(repeat, data, telem.NewSeriesV[int64](2, 3))
-		expectSeries(repeat, idx, telem.NewSeriesSecondsTSV(11, 12))
-		Expect(repeat.Get(channel.Key(v)).Series).To(BeEmpty())
-		Expect(b.Close()).To(Succeed())
-		Expect(c.Close()).To(Succeed())
-		Expect(clock.Close()).To(Succeed())
-	})
+	DescribeTable("Should let a write that waits for a leased channel go on while the "+
+		"session that lost it waits for the relay of a clock",
+		func(ctx SpecContext, takes bool) {
+			v := GenerateChannelKey()
+			Expect(db.CreateChannel(ctx, virtualChannel(v))).To(Succeed())
+			clock, c := openHolders(ctx, ctx)
+			b := openAt(ctx, "b", []cesium.ChannelKey{data, v}, 200, 1)
+			first := telem.TimeStamp(11)
+			if !takes {
+				Expect(clock.Write(clockAt(first))).To(BeTrue())
+				next(ctx)
+				Expect(b.Write(values(data, 2))).To(BeTrue())
+				next(ctx)
+				first++
+			}
+			var bWrites <-chan bool
+			r.onSend(func() {
+				defer GinkgoRecover()
+				bWrites = write(b, frame.NewMulti(
+					[]channel.Key{channel.Key(data), channel.Key(v)},
+					[]telem.Series{
+						telem.NewSeriesV[int64](3, 4),
+						telem.NewSeriesV[int64](7),
+					},
+				))
+				Consistently(bWrites, 200*time.Millisecond).ShouldNot(Receive())
+				// h takes v from the write of b in flight, so the write of h waits
+				// until b drops v. b drops it while it waits for the relay of clock,
+				// which this hook holds until h writes.
+				h := openAt(ctx, "h", []cesium.ChannelKey{v}, 2)
+				Eventually(ctx, write(h, values(v, 8))).Should(Receive(BeTrue()))
+				Expect(h.Close()).To(Succeed())
+			})
+			Expect(clock.Write(clockAt(first, first+1))).To(BeTrue())
+			// b lost v during its write, so the write refuses it.
+			Eventually(ctx, bWrites).Should(Receive(BeFalse()))
+			expectSeries(next(ctx), v, telem.NewSeriesV[int64](8))
+			relayed := telem.NewSeriesSecondsTSV(first, first+1)
+			expectSeries(next(ctx), idx, relayed)
+			repeat := next(ctx)
+			expectSeries(repeat, data, telem.NewSeriesV[int64](3, 4))
+			expectSeries(repeat, idx, relayed)
+			Expect(repeat.Get(channel.Key(v)).Series).To(BeEmpty())
+			Expect(b.Close()).To(Succeed())
+			Expect(c.Close()).To(Succeed())
+			Expect(clock.Close()).To(Succeed())
+		},
+		Entry("before it takes a data channel from another session", true),
+		Entry("whose stamps its own data channel repeats", false),
+	)
 
 	It("Should let a session take a data channel from another session while the "+
 		"holder of the clock writes back to back", func(ctx SpecContext) {
