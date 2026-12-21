@@ -26,6 +26,7 @@
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/bus/poller.h"
 #include "driver/codec/framing/framing.h"
 #include "driver/codec/json.h"
 #include "driver/common/common.h"
@@ -42,45 +43,34 @@ constexpr std::size_t BATCH = 1024;
 /// after which the framer drops a partial frame.
 const x::telem::TimeSpan READ_TIMEOUT = 50 * x::telem::MILLISECOND;
 
-/// @brief REPLY_TIMEOUT is the longest that the next poll query waits for the reply to
-/// the last one.
-const x::telem::TimeSpan REPLY_TIMEOUT = 100 * x::telem::MILLISECOND;
-
 /// @brief Receiver reads the messages that the entries of a task receive on one
 /// transport into their channels. One decoder matches each frame against the messages
 /// of all entries, as if one entry read them all. Before its first read, and before the
 /// first read after each reopen, it sends the start request of each entry in task
-/// order. A start request and a poll query go out in the frame kind that frame_kind
-/// gives the first message of their entry. An entry with no message sends text when its
-/// framing keeps_text, and binary otherwise. It sends one poll query at a time, so
-/// replies on a shared bus do not collide: the next query waits until a frame of the
-/// entry that sent the last one arrives, or until REPLY_TIMEOUT passes. It is not safe
-/// for concurrent use.
+/// order. Each request of an entry goes out at its rate, in the frame kind that
+/// frame_kind gives its message. It sends one request at a time, so replies on a shared
+/// bus do not collide: the next request waits until a message that the ICD names as a
+/// reply of the last one arrives, or until the reply time of its message passes, or
+/// REPLY_TIME when the message states none. A start request does not wait. A frame that
+/// no identifier, prefix, or match rule claims reads as the reply with no rule of the
+/// request that waits. It is not safe for concurrent use.
 class Receiver {
-    /// @brief Request is the transport bytes of a start request or a poll query, and
-    /// the frame kind of the messages of its entry.
-    struct Request {
+    /// @brief Encoded is the transport bytes of a request message, encoded and framed
+    /// once, and the frame kind that carries them.
+    struct Encoded {
         std::vector<std::uint8_t> bytes;
         transport::FrameKind kind = transport::FrameKind::TEXT;
     };
 
-    /// @brief Poll sends the query of one entry at its rate.
-    struct Poll {
-        /// @brief entry is the index in the entries of create of the entry.
-        std::size_t entry = 0;
-        Request query;
-        x::telem::TimeSpan period;
-        /// @brief next is the time at which the receiver sends the next query.
-        std::chrono::steady_clock::time_point next;
-    };
-
-    /// @brief Reply is the reply that the last poll query waits for.
-    struct Reply {
-        /// @brief entry is the index in the entries of create of the entry that sent
-        /// the query.
-        std::size_t entry;
-        /// @brief deadline is the time after which the next query stops waiting.
-        std::chrono::steady_clock::time_point deadline;
+    /// @brief Request is a request that the poller sends at its rate.
+    struct Request {
+        Encoded encoded;
+        /// @brief replies holds, for each message of reader by position, whether it
+        /// answers the request.
+        std::vector<bool> replies;
+        /// @brief unruled is the position in reader of the reply with no identifier,
+        /// prefix, or match rule, or nothing.
+        std::optional<std::size_t> unruled;
     };
 
     /// @brief framer splits the bytes into frames, and is null for datagrams with no
@@ -88,18 +78,16 @@ class Receiver {
     std::unique_ptr<codec::framing::Framer> framer;
     bool datagram = false;
     icd::Reader reader;
-    /// @brief owners holds the index in the entries of create of the entry that reads
-    /// each message of reader.
-    std::vector<std::size_t> owners;
-    std::vector<Poll> polls;
+    /// @brief requests holds the requests of each entry, in task order, in the order of
+    /// the timings of poller.
+    std::vector<Request> requests;
+    Poller poller;
     /// @brief starts holds the start request of each entry that has one, in task
     /// order.
-    std::vector<Request> starts;
+    std::vector<Encoded> starts;
     /// @brief started is the number of start requests that went out since the receiver
     /// was created or the transport reopened.
     std::size_t started = 0;
-    /// @brief reply holds back the next poll query, and is empty when no reply is due.
-    std::optional<Reply> reply;
     /// @brief received is the time at which the bytes in the framer arrived.
     x::telem::Timestamp received;
     /// @brief stamp is the arrival time given to the last frame.
@@ -141,7 +129,8 @@ class Receiver {
     /// stay due.
     x::errors::Error start(transport::Transport &t);
 
-    /// @brief sends on t the query that has been due the longest, when no reply is due.
+    /// @brief sends on t the request that has been due the longest, when no reply is
+    /// due.
     /// @returns the longest that the next transport read can wait, and the error of t.
     std::pair<x::telem::TimeSpan, x::errors::Error> send(transport::Transport &t);
 
@@ -153,11 +142,13 @@ public:
     /// @param enumerations the enumerations that the fields of icds link.
     /// @param datagram true when each transport read gives one datagram. A datagram
     /// with no framing holds one message.
-    /// @param now is the steady clock that schedules the queries.
+    /// @param now is the steady clock that schedules the requests.
     /// @returns CONFIGURATION_ERROR when icds has no ICD that an entry names, a stream
-    /// ICD has no framing, two ICDs frame the bytes differently, the framing cannot
-    /// hold a poll query or a start request, or an icd::Reader of the messages of all
-    /// entries fails to create.
+    /// ICD has no framing, two ICDs frame the bytes differently, a request names two
+    /// replies with no identifier, prefix, or match rule, two or more messages read
+    /// have no rule and no request names one of them as its reply, a request or a start
+    /// request does not encode, the framing cannot hold one, or an icd::Reader of the
+    /// messages of all entries fails to create.
     static std::pair<Receiver, x::errors::Error> create(
         const std::vector<synnax::bus::ReadEntry> &entries,
         const std::vector<synnax::icd::ICD> &icds,
@@ -184,11 +175,11 @@ public:
     /// request again at its next read.
     void reopen();
 
-    /// @brief sends the start requests on t when they are due, then the poll query on
-    /// t that has been due the longest when no reply to the last query is due, and
+    /// @brief sends the start requests on t when they are due, then the request on t
+    /// that has been due the longest when no reply to the last request is due, and
     /// then reads into fr up to BATCH frames: the frames left from the last read, or
     /// else the frames of the bytes that arrive on t within READ_TIMEOUT or before the
-    /// next query. A frame takes the time its bytes arrived, or 1 ns after the last
+    /// next request. A frame takes the time its bytes arrived, or 1 ns after the last
     /// frame when that is later. After READ_TIMEOUT with no bytes, the framer drops a
     /// partial frame of a stream. A frame of no message adds nothing.
     /// @returns the error of t, after which the receiver drops the bytes in the framer.

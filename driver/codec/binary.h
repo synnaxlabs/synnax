@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -26,6 +27,7 @@
 
 #include "driver/codec/binding.h"
 #include "driver/codec/bits.h"
+#include "driver/codec/fallback.h"
 #include "driver/codec/mux.h"
 
 namespace driver::codec {
@@ -110,15 +112,20 @@ class Binary {
     std::unordered_map<std::uint32_t, std::size_t> exact;
     std::vector<Masked> masked;
     std::vector<Header> headers;
-    /// @brief fallback is the message with no identifier.
-    std::optional<std::size_t> fallback;
+    /// @brief fallback picks the message of a frame that no identifier claims.
+    Fallback fallback;
 
     /// @brief adds the identifier of message m, the message at index i, to the rules.
+    /// replies holds the messages with no identifier that a request names as its reply.
     /// @returns CONFIG_ERROR when the identifier is invalid, it and the identifier of
-    /// an earlier message match the same CAN identifier or value, or both messages have
-    /// no identifier.
-    x::errors::Error
-    route(const BinaryMessage &m, std::size_t i, const Multiplexors::Layout &fields);
+    /// an earlier message match the same CAN identifier or value, or the fallback
+    /// refuses a message with no identifier.
+    x::errors::Error route(
+        const BinaryMessage &m,
+        std::size_t i,
+        const Multiplexors::Layout &fields,
+        const std::set<std::size_t> &replies
+    );
     x::errors::Error route_can(const synnax::icd::CANIdentifier &id, std::size_t i);
     /// @brief decodes payload as the message at index i.
     std::pair<std::optional<std::size_t>, x::errors::Error>
@@ -127,20 +134,26 @@ class Binary {
 public:
     /// @brief creates a Binary decoder for messages that share one source of frames. A
     /// frame belongs to the message whose identifier it meets, or else to the message
-    /// with no identifier.
-    /// @returns CONFIG_ERROR when two messages have no identifier, two identifiers
-    /// match the same CAN identifier or the same value of one field layout, an
-    /// identifier is invalid, a binding names no field of its message, a field's
-    /// layout, default, or multiplexor is invalid, a bound field has a zero scale, or a
-    /// field does not convert to the data type of its binding.
-    static std::pair<Binary, x::errors::Error>
-    create(const std::vector<BinaryMessage> &messages);
+    /// with no identifier, as Fallback picks it.
+    /// @param replies the indexes of the messages with no identifier that a request
+    /// names as its reply.
+    /// @returns CONFIG_ERROR when two messages have no identifier and replies does not
+    /// hold both, two identifiers match the same CAN identifier or the same value of
+    /// one field layout, an identifier is invalid, a binding names no field of its
+    /// message, a field's layout, default, or multiplexor is invalid, a bound field has
+    /// a zero scale, or a field does not convert to the data type of its binding.
+    static std::pair<Binary, x::errors::Error> create(
+        const std::vector<BinaryMessage> &messages,
+        const std::set<std::size_t> &replies = {}
+    );
 
     /// @brief finds the message that payload, a frame from a byte stream or a datagram,
     /// belongs to by its field identifiers, and decodes its bindings into its samples.
     /// A message with a CAN identifier never matches. A field with no default that
     /// payload is too short for, or with a value that does not fit its channel, gets no
     /// sample and goes into its failures.
+    /// @param reply the index of the message that a frame that no identifier claims
+    /// belongs to, in place of the fallback, or nothing.
     /// @returns the index of the message in create order, or nothing when payload
     /// belongs to no message. When payload meets the identifiers of two messages, the
     /// first of them.
@@ -148,8 +161,10 @@ public:
     /// messages, or it is too short for its multiplexors. A short payload's error names
     /// the first multiplexor that does not fit, and also the message when the decoder
     /// holds more than one.
-    std::pair<std::optional<std::size_t>, x::errors::Error>
-    decode(std::span<const std::uint8_t> payload);
+    std::pair<std::optional<std::size_t>, x::errors::Error> decode(
+        std::span<const std::uint8_t> payload,
+        std::optional<std::size_t> reply = std::nullopt
+    );
 
     /// @brief finds the message that a CAN frame belongs to by its arbitration
     /// identifier, and decodes its payload as decode does. A message with a field

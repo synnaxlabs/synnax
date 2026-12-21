@@ -94,7 +94,7 @@ struct FactoryConfig {
     /// UDP, or another part sets the status, as the session of a CAN bus does.
     bool connectionless = false;
     /// @brief check_send returns the error that keeps a task from sending to a device.
-    /// A write task sends, and a read task sends when an entry polls or has a start
+    /// A write task sends, and a read task sends when an entry has requests or a start
     /// request.
     std::function<x::errors::Error(const Device<Properties> &dev)> check_send =
         [](const Device<Properties> &) { return x::errors::NIL; };
@@ -155,7 +155,7 @@ class Factory final : public task::Factory {
         auto [dev, err] = this->cfg.retrieve(*ctx->client, key);
         if (err) return {common::ConfigureResult{}, err};
         if (std::ranges::any_of(entries, [](const auto &e) {
-                return e.poll.has_value() || !e.start_request.empty();
+                return !e.requests.empty() || e.start_request.has_value();
             }))
             if (const auto check_err = this->cfg.check_send(dev))
                 return {common::ConfigureResult{}, check_err};

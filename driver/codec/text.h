@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -24,6 +25,7 @@
 #include "x/cpp/telem/telem.h"
 
 #include "driver/codec/binding.h"
+#include "driver/codec/fallback.h"
 #include "driver/codec/field.h"
 
 namespace driver::codec {
@@ -98,28 +100,38 @@ class Text {
     std::vector<Message> messages;
     /// @brief prefixed holds the messages with a prefix, longest prefix first.
     std::vector<Prefixed> prefixed;
-    /// @brief fallback is the message with no prefix.
-    std::optional<std::size_t> fallback;
+    /// @brief fallback picks the message of a line that no prefix claims.
+    Fallback fallback;
     /// @brief items is scratch space for the items of a line.
     std::vector<std::string_view> items;
 
     /// @brief routes the lines that start with prefix to the message at index i.
-    /// @returns CONFIG_ERROR when an earlier message has the same prefix.
-    x::errors::Error
-    route(const std::string &name, const std::string &prefix, std::size_t i);
+    /// replies holds the messages with no prefix that a request names as its reply.
+    /// @returns CONFIG_ERROR when an earlier message has the same prefix, or the
+    /// fallback refuses a message with no prefix.
+    x::errors::Error route(
+        const std::string &prefix,
+        std::size_t i,
+        const std::set<std::size_t> &replies
+    );
 
 public:
     /// @brief creates a Text decoder for messages that share one source of lines. A
     /// line belongs to the message with the longest prefix that starts it, or else to
-    /// the message with no prefix.
+    /// the message with no prefix, as Fallback picks it.
     /// @param messages the messages. The delimiter of each must not be empty, which the
     /// Core checks when it saves the ICD.
-    /// @returns CONFIG_ERROR when two messages have the same prefix or no prefix, a tag
-    /// is empty, contains its delimiter, or starts with whitespace, a binding names no
-    /// field of its message, a bound field has a zero scale, a default does not fit its
-    /// channel, or a field does not convert to the data type of its binding.
-    static std::pair<Text, x::errors::Error>
-    create(const std::vector<TextMessage> &messages);
+    /// @param replies the indexes of the messages with no prefix that a request names
+    /// as its reply.
+    /// @returns CONFIG_ERROR when two messages have the same prefix, two messages have
+    /// no prefix and replies does not hold both, a tag is empty, contains its
+    /// delimiter, or starts with whitespace, a binding names no field of its message, a
+    /// bound field has a zero scale, a default does not fit its channel, or a field
+    /// does not convert to the data type of its binding.
+    static std::pair<Text, x::errors::Error> create(
+        const std::vector<TextMessage> &messages,
+        const std::set<std::size_t> &replies = {}
+    );
 
     /// @brief finds the message that line belongs to and decodes one sample for each of
     /// its bindings into its samples. The line splits into items on the delimiter of
@@ -129,10 +141,13 @@ public:
     /// any spaces, tabs, or carriage returns around it. An empty or missing item has no
     /// value. A field with no value and no default, a value that is not a number, or a
     /// value that does not fit its channel gets no sample and goes into its failures.
+    /// @param reply the index of the message that a line that no prefix claims belongs
+    /// to, in place of the fallback, or nothing.
     /// @returns the index of the message in create order, or nothing when line belongs
     /// to no message. A line of only spaces, tabs, and carriage returns belongs to
     /// none.
-    std::optional<std::size_t> decode(std::string_view line);
+    std::optional<std::size_t>
+    decode(std::string_view line, std::optional<std::size_t> reply = std::nullopt);
 
     /// @brief returns the samples of the last decode of message: one series for each
     /// binding, in binding order, each holding one sample, or none for a field in its

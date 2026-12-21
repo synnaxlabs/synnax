@@ -196,4 +196,17 @@ public:
     /// x::payload::FORMAT_JSON, FORMAT_TEXT, and FORMAT_BINARY.
     [[nodiscard]] std::string format() const;
 };
+
+/// @brief encodes the message of ic that wm sends as a request, from the values of its
+/// value bindings and the defaults of its other fields.
+/// @param enumerations the enumerations that the fields of ic link.
+/// @returns CONFIGURATION_ERROR when ic has no message that wm names, wm puts a field
+/// on a channel, a value binding names no field, a field has two bindings, a value is
+/// not of its field's kind, a value decodes outside the min and max of its field, or
+/// the encoder refuses the message, such as for a field with no value and no default.
+std::pair<std::vector<std::uint8_t>, x::errors::Error> encode_request(
+    const synnax::icd::WriteMessage &wm,
+    const synnax::icd::ICD &ic,
+    const codec::Enumerations &enumerations
+);
 }

@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <utility>
@@ -175,6 +176,10 @@ public:
     /// @param enumerations the enumerations that the fields of sources link.
     /// @param first_group the position in the time groups of the writer of the first
     /// group of the reader, for a writer that also takes the groups of other readers.
+    /// @param replies the positions of the messages with no identifier, prefix, or
+    /// match rule that a request names as its reply. Two or more such messages must
+    /// each be in replies, and then a payload that no rule claims reads as the reply
+    /// that read takes, or as no message.
     /// @returns CONFIGURATION_ERROR when an ICD has no message that a read names, two
     /// reads name one message, two messages have different formats, a message binds no
     /// fields, channels has no channel that a binding names, the time field is not a
@@ -186,7 +191,8 @@ public:
         const std::vector<Source> &sources,
         const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
         const codec::Enumerations &enumerations,
-        std::uint32_t first_group = 0
+        std::uint32_t first_group = 0,
+        const std::set<std::size_t> &replies = {}
     );
 
     /// @brief returns each channel that the reader writes as a series, in binding
@@ -216,6 +222,9 @@ public:
     /// for it.
     /// @param nan_filled true when a field on a float channel that the decoder cannot
     /// decode takes NaN, which keeps its group.
+    /// @param reply the position of the message that a payload that no identifier,
+    /// prefix, or match rule claims reads as, in place of the one message with no
+    /// rule: the reply with no rule of the request that waits, or nothing.
     /// @returns the position of the message that payload matches among the reads of
     /// all sources, in order, or nothing, adding nothing, when it matches no message.
     /// @returns VALIDATION, adding nothing, when the decoder cannot decode payload. The
@@ -226,7 +235,8 @@ public:
         x::telem::Timestamp received,
         x::telem::Frame &fr,
         std::size_t cap = 1,
-        bool nan_filled = false
+        bool nan_filled = false,
+        std::optional<std::size_t> reply = std::nullopt
     );
 
     /// @brief reads the payload of a CAN frame as the message whose CAN identifier

@@ -118,7 +118,8 @@ func ruleOf(p icd.Payload) string {
 // cannot tell apart the messages that the enabled entries of cfg read. When two or more
 // messages have no identifier, prefix, or match rule, a request must name each as its
 // reply, and no request may name two of them, so the task decodes a payload that no
-// rule claims as the reply of the request that waits.
+// rule claims as the reply of the request that waits. It checks nothing when the
+// messages have different formats, which the read check refuses.
 func (s *Service[R, W, PR, PW]) checkRoutes(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -151,10 +152,11 @@ func (s *Service[R, W, PR, PW]) checkRoutes(
 		key icd.MessageKey
 	}
 	var (
-		reads  []unrouted
-		byKey  = make(map[message]unrouted)
-		named  = make(set.Set[message])
-		failed = func(err error, path []string) error {
+		reads   []unrouted
+		byKey   = make(map[message]unrouted)
+		named   = make(set.Set[message])
+		formats = make(set.Set[string])
+		failed  = func(err error, path []string) error {
 			err = validate.PathedError(err, path...)
 			if keep != nil && keep(err) {
 				return nil
@@ -169,6 +171,9 @@ func (s *Service[R, W, PR, PW]) checkRoutes(
 		}
 		for k, rm := range e.Messages {
 			m, ok := ic.Message(rm.Message)
+			if ok {
+				formats.Add(ruleOf(m.Payload))
+			}
 			key := message{icd: ic.Key, key: rm.Message}
 			if _, seen := byKey[key]; !ok || seen || !icd.Unclaimed(m.Payload) {
 				continue
@@ -186,7 +191,7 @@ func (s *Service[R, W, PR, PW]) checkRoutes(
 			byKey[key] = u
 		}
 	}
-	if len(reads) == 0 {
+	if len(reads) == 0 || len(formats) > 1 {
 		return nil
 	}
 	for i, e := range entries {

@@ -60,16 +60,22 @@ protected:
     std::unique_ptr<common::ReadTask> task;
 
     /// @brief creates the task of an entry that reads bus::testutil::Lines on the port
-    /// of props, sends poll, and sends start each time the port opens.
+    /// of props, sends the line request at 5 Hz, and sends the line start each time
+    /// the port opens. An empty line sends nothing.
     void create(
         const Settings &props,
-        std::optional<synnax::bus::Poll> poll = std::nullopt,
+        const std::string &request = "",
         const std::string &start = ""
     ) {
-        const bus::testutil::Lines lines;
+        bus::testutil::Lines lines;
         auto entry = lines.entry;
-        entry.start_request.assign(start.begin(), start.end());
-        entry.poll = std::move(poll);
+        if (!start.empty())
+            entry.start_request = bus::testutil::add_line(lines.ic, start);
+        if (!request.empty())
+            entry.requests = {{
+                .message = bus::testutil::add_line(lines.ic, request),
+                .rate = x::telem::Rate(5),
+            }};
         this->device = Device{.key = "device", .name = "device", .props = props};
         this->task = bus::testutil::read_task(
             this->ctx,
@@ -117,12 +123,9 @@ TEST_F(SerialReadTask, DecodesFramedMessageIntoFrame) {
     EXPECT_LE(time, after.nanoseconds());
 }
 
-/// @brief it should send the poll query of an entry on its rate and read the reply.
-TEST_F(SerialReadTask, SendsPollQueryOnItsRate) {
-    this->create(
-        this->props(),
-        synnax::bus::Poll{.query = {'?'}, .rate = x::telem::Rate(5)}
-    );
+/// @brief it should send the request of an entry on its rate and read the reply.
+TEST_F(SerialReadTask, SendsRequestOnItsRate) {
+    this->create(this->props(), "?");
     const x::telem::Stopwatch sw;
     ASSERT_TRUE(this->task->start("start", this->cancel));
     ASSERT_EQ(this->peer_read(6), "?\n?\n?\n");
@@ -151,7 +154,7 @@ TEST_F(SerialReadTask, DropsPartialFrameWhenAnotherTaskReopensPort) {
 /// @brief it should send the start request when the port opens, and again after the
 /// port reopens.
 TEST_F(SerialReadTask, SendsStartRequestEachTimePortOpens) {
-    this->create(this->props(), std::nullopt, "S");
+    this->create(this->props(), "", "S");
     ASSERT_TRUE(this->task->start("start", this->cancel));
     ASSERT_EQ(this->peer_read(2), "S\n");
     const auto conn = ASSERT_NIL_P(this->ports->acquire(this->device));
@@ -171,7 +174,7 @@ TEST_F(SerialReadTask, SendsStartRequestEachTimePortOpens) {
 /// @brief it should send the start request again when the task restarts on a port that
 /// another holder keeps open.
 TEST_F(SerialReadTask, SendsStartRequestAgainWhenTaskRestarts) {
-    this->create(this->props(), std::nullopt, "S");
+    this->create(this->props(), "", "S");
     ASSERT_TRUE(this->task->start("start", this->cancel));
     ASSERT_EQ(this->peer_read(2), "S\n");
     const auto conn = ASSERT_NIL_P(this->ports->acquire(this->device));

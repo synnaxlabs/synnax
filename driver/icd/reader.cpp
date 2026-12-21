@@ -13,6 +13,7 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -351,7 +352,8 @@ std::pair<Reader, x::errors::Error> Reader::create(
     const std::vector<Source> &sources,
     const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
     const codec::Enumerations &enumerations,
-    const std::uint32_t first_group
+    const std::uint32_t first_group,
+    const std::set<std::size_t> &replies
 ) {
     Reader r;
     Decoded decoded;
@@ -469,15 +471,15 @@ std::pair<Reader, x::errors::Error> Reader::create(
     // With no messages, the reader holds a Binary decoder, which matches no payload.
     x::errors::Error err;
     if (!decoded.json.empty()) {
-        auto [d, d_err] = codec::JSON::create(decoded.json);
+        auto [d, d_err] = codec::JSON::create(decoded.json, replies);
         r.decoder = std::move(d);
         err = d_err;
     } else if (!decoded.text.empty()) {
-        auto [d, d_err] = codec::Text::create(decoded.text);
+        auto [d, d_err] = codec::Text::create(decoded.text, replies);
         r.decoder = std::move(d);
         err = d_err;
     } else {
-        auto [d, d_err] = codec::Binary::create(decoded.binary);
+        auto [d, d_err] = codec::Binary::create(decoded.binary, replies);
         r.decoder = std::move(d);
         err = d_err;
     }
@@ -520,7 +522,8 @@ std::pair<std::optional<std::size_t>, x::errors::Error> Reader::read(
     const x::telem::Timestamp received,
     x::telem::Frame &fr,
     const std::size_t cap,
-    const bool nan_filled
+    const bool nan_filled,
+    const std::optional<std::size_t> reply
 ) {
     const std::string_view text(
         reinterpret_cast<const char *>(payload.data()),
@@ -530,11 +533,11 @@ std::pair<std::optional<std::size_t>, x::errors::Error> Reader::read(
         [&]<typename D>(D &d)
             -> std::pair<std::optional<std::size_t>, x::errors::Error> {
             if constexpr (std::is_same_v<D, codec::Binary>)
-                return d.decode(payload);
+                return d.decode(payload, reply);
             else if constexpr (std::is_same_v<D, codec::Text>)
-                return {d.decode(text), x::errors::NIL};
+                return {d.decode(text, reply), x::errors::NIL};
             else
-                return d.decode(text);
+                return d.decode(text, reply);
         },
         this->decoder
     );

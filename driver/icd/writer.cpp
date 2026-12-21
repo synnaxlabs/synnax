@@ -167,6 +167,91 @@ std::string unsent(const icd::Message &msg) {
     return "has no field on a channel";
 }
 
+/// @brief Encoder encodes the payloads of one message.
+using Encoder = std::
+    variant<codec::BinaryEncoder, codec::TextEncoder, codec::JSONEncoder>;
+
+/// @brief returns the encoder of msg, which wm sends, with bindings as the codec
+/// bindings of the channel bindings of wm. Each value binding of wm sends its value as
+/// the default of its field.
+/// @returns CONFIGURATION_ERROR when a value binding names no field, a field has two
+/// bindings, a value is not of its field's kind, a value decodes outside the min and
+/// max of its field, or the encoder refuses the message.
+std::pair<Encoder, x::errors::Error> encoder_of(
+    const icd::Message &msg,
+    const icd::WriteMessage &wm,
+    std::vector<codec::Binding> bindings,
+    const codec::Enumerations &enumerations
+) {
+    std::optional<std::string> problem;
+    Encoder encoder;
+    x::errors::Error err;
+    const auto build = [&](auto m, const auto create) {
+        problem = set_values(m.payload.fields, wm);
+        if (!problem) std::tie(encoder, err) = create(m);
+    };
+    std::visit(
+        [&]<typename Payload>(const Payload &payload) {
+            if constexpr (std::is_same_v<Payload, icd::BinaryPayload>)
+                build(
+                    codec::BinaryMessage{
+                        .name = msg.name,
+                        .payload = payload,
+                        .bindings = std::move(bindings),
+                    },
+                    codec::BinaryEncoder::create
+                );
+            else if constexpr (std::is_same_v<Payload, icd::TextPayload>)
+                build(
+                    codec::TextMessage{
+                        .name = msg.name,
+                        .payload = payload,
+                        .bindings = std::move(bindings),
+                    },
+                    codec::TextEncoder::create
+                );
+            else {
+                static_assert(std::is_same_v<Payload, icd::JSONPayload>);
+                build(
+                    codec::JSONMessage{
+                        .name = msg.name,
+                        .payload = payload,
+                        .bindings = std::move(bindings),
+                        .enumerations = enumerations,
+                    },
+                    codec::JSONEncoder::create
+                );
+            }
+        },
+        msg.payload
+    );
+    if (problem)
+        return {
+            Encoder{},
+            x::errors::Error(
+                driver::errors::CONFIGURATION_ERROR,
+                "message " + msg.name + ": " + *problem
+            ),
+        };
+    return {std::move(encoder), err};
+}
+
+/// @returns the message of ic that wm sends, or CONFIGURATION_ERROR when ic does not
+/// have it.
+std::pair<const icd::Message *, x::errors::Error>
+message_of(const icd::WriteMessage &wm, const icd::ICD &ic) {
+    const auto msg = std::ranges::find(ic.messages, wm.message, &icd::Message::key);
+    if (msg == ic.messages.end())
+        return {
+            nullptr,
+            x::errors::Error(
+                driver::errors::CONFIGURATION_ERROR,
+                "the ICD " + ic.name + " does not have the message"
+            ),
+        };
+    return {&*msg, x::errors::NIL};
+}
+
 /// @brief replaces the sample of last with sample i of s, in the data type of s.
 void set_last(x::telem::Series &last, const x::telem::Series &s, const std::size_t i) {
     if (last.data_type() != s.data_type()) {
@@ -189,15 +274,8 @@ std::pair<Writer, x::errors::Error> Writer::create(
     const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
     const codec::Enumerations &enumerations
 ) {
-    const auto msg = std::ranges::find(ic.messages, wm.message, &icd::Message::key);
-    if (msg == ic.messages.end())
-        return {
-            Writer{},
-            x::errors::Error(
-                driver::errors::CONFIGURATION_ERROR,
-                "the ICD " + ic.name + " does not have the message"
-            ),
-        };
+    const auto [msg, msg_err] = message_of(wm, ic);
+    if (msg_err) return {Writer{}, msg_err};
     const auto refuse = [&msg](const std::string &message) {
         return std::pair{
             Writer{},
@@ -230,49 +308,9 @@ std::pair<Writer, x::errors::Error> Writer::create(
         w.previous.emplace_back(ch->second.data_type, 1);
         bindings.push_back({.field = cb->field, .data_type = ch->second.data_type});
     }
-    std::optional<std::string> problem;
-    x::errors::Error err;
-    const auto build = [&](auto m, const auto create) {
-        problem = set_values(m.payload.fields, wm);
-        if (!problem) std::tie(w.encoder, err) = create(m);
-    };
-    std::visit(
-        [&]<typename Payload>(const Payload &payload) {
-            if constexpr (std::is_same_v<Payload, icd::BinaryPayload>)
-                build(
-                    codec::BinaryMessage{
-                        .name = msg->name,
-                        .payload = payload,
-                        .bindings = std::move(bindings),
-                    },
-                    codec::BinaryEncoder::create
-                );
-            else if constexpr (std::is_same_v<Payload, icd::TextPayload>)
-                build(
-                    codec::TextMessage{
-                        .name = msg->name,
-                        .payload = payload,
-                        .bindings = std::move(bindings),
-                    },
-                    codec::TextEncoder::create
-                );
-            else {
-                static_assert(std::is_same_v<Payload, icd::JSONPayload>);
-                build(
-                    codec::JSONMessage{
-                        .name = msg->name,
-                        .payload = payload,
-                        .bindings = std::move(bindings),
-                        .enumerations = enumerations,
-                    },
-                    codec::JSONEncoder::create
-                );
-            }
-        },
-        msg->payload
-    );
-    if (problem) return refuse(*problem);
+    auto [encoder, err] = encoder_of(*msg, wm, std::move(bindings), enumerations);
     if (err) return {Writer{}, err};
+    w.encoder = std::move(encoder);
     w.commands.resize(w.channels.size());
     w.updated.resize(w.channels.size());
     return {std::move(w), x::errors::NIL};
@@ -459,5 +497,47 @@ std::string Writer::format() const {
         },
         this->encoder
     );
+}
+
+std::pair<std::vector<std::uint8_t>, x::errors::Error> encode_request(
+    const icd::WriteMessage &wm,
+    const icd::ICD &ic,
+    const codec::Enumerations &enumerations
+) {
+    const auto [msg, msg_err] = message_of(wm, ic);
+    if (msg_err) return {{}, msg_err};
+    for (const auto &b: wm.bindings) {
+        const auto *cb = std::get_if<icd::ChannelWriteBinding>(&b);
+        if (cb == nullptr) continue;
+        std::string name = cb->field.to_string();
+        std::visit(
+            [&](const auto &p) {
+                for (const auto &f: p.fields)
+                    if (icd::base(f).key == cb->field) name = icd::base(f).name;
+            },
+            msg->payload
+        );
+        return {
+            {},
+            x::errors::Error(
+                driver::errors::CONFIGURATION_ERROR,
+                "message " + msg->name + ": field " + name +
+                    " of a request takes a value, not a channel"
+            ),
+        };
+    }
+    auto [encoder, err] = encoder_of(*msg, wm, {}, enumerations);
+    if (err) return {{}, err};
+    std::vector<std::uint8_t> payload;
+    const auto encode_err = std::visit(
+        [&](auto &e) { return e.encode({}, payload); },
+        encoder
+    );
+    if (encode_err)
+        return {
+            {},
+            x::errors::Error(driver::errors::CONFIGURATION_ERROR, encode_err.data()),
+        };
+    return {std::move(payload), x::errors::NIL};
 }
 }

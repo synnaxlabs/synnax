@@ -16,6 +16,7 @@
 #include <map>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -152,8 +153,10 @@ Text::Field::decode(const std::string_view value, x::telem::Series &dst) const {
     return this->append_float(v, dst);
 }
 
-std::pair<Text, x::errors::Error>
-Text::create(const std::vector<TextMessage> &messages) {
+std::pair<Text, x::errors::Error> Text::create(
+    const std::vector<TextMessage> &messages,
+    const std::set<std::size_t> &replies
+) {
     Text t;
     t.messages.reserve(messages.size());
     for (std::size_t i = 0; i < messages.size(); i++) {
@@ -198,7 +201,7 @@ Text::create(const std::vector<TextMessage> &messages) {
         }
         msg.failures.reserve(msg.fields.size());
         t.messages.push_back(std::move(msg));
-        if (auto err = t.route(m.name, m.payload.prefix, i)) return {Text{}, err};
+        if (auto err = t.route(m.payload.prefix, i, replies)) return {Text{}, err};
     }
     std::ranges::stable_sort(t.prefixed, [](const Prefixed &a, const Prefixed &b) {
         return a.prefix.size() > b.prefix.size();
@@ -206,18 +209,19 @@ Text::create(const std::vector<TextMessage> &messages) {
     return {std::move(t), x::errors::NIL};
 }
 
-x::errors::Error
-Text::route(const std::string &name, const std::string &prefix, const std::size_t i) {
-    if (prefix.empty()) {
-        if (this->fallback.has_value())
-            return x::errors::Error(
-                CONFIG_ERROR,
-                "messages " + this->messages[*this->fallback].name + " and " + name +
-                    " both have no prefix"
-            );
-        this->fallback = i;
-        return x::errors::NIL;
-    }
+x::errors::Error Text::route(
+    const std::string &prefix,
+    const std::size_t i,
+    const std::set<std::size_t> &replies
+) {
+    const auto &name = this->messages[i].name;
+    if (prefix.empty())
+        return this->fallback.add(
+            i,
+            replies,
+            [this](const std::size_t k) { return this->messages[k].name; },
+            "prefix"
+        );
     const auto same = std::ranges::find(this->prefixed, prefix, &Prefixed::prefix);
     if (same != this->prefixed.end())
         return x::errors::Error(
@@ -229,9 +233,10 @@ Text::route(const std::string &name, const std::string &prefix, const std::size_
     return x::errors::NIL;
 }
 
-std::optional<std::size_t> Text::decode(const std::string_view line) {
+std::optional<std::size_t>
+Text::decode(const std::string_view line, const std::optional<std::size_t> reply) {
     if (x::strings::trim(line).empty()) return std::nullopt;
-    std::optional<std::size_t> found = this->fallback;
+    auto found = this->fallback.of(reply);
     for (const auto &p: this->prefixed)
         if (line.starts_with(p.prefix)) {
             found = p.message;

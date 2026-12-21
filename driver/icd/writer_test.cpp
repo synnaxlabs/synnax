@@ -1287,4 +1287,77 @@ TEST(Writer, ReportFormat) {
     binary.bind(byte<synnax::icd::UnsignedBinaryField>("a", 0), 2);
     EXPECT_EQ(ASSERT_NIL_P(binary.create()).format(), x::payload::FORMAT_BINARY);
 }
+
+/// @returns the payload of the request that c sends, and expects no error.
+std::string requested(const Config &c) {
+    const auto payload = ASSERT_NIL_P(encode_request(c.wm, c.ic, c.enumerations));
+    return {payload.begin(), payload.end()};
+}
+
+/// @brief expects encoding the request of c to fail with text.
+void assert_refuses_request(const Config &c, const std::string &text) {
+    const auto err = encode_request(c.wm, c.ic, c.enumerations).second;
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    EXPECT_EQ(err.data(), text);
+}
+
+/// @brief it should encode a request from the values of its value bindings and the
+/// defaults of its other fields.
+TEST(EncodeRequest, EncodeValuesAndDefaults) {
+    auto c = message();
+    std::get<synnax::icd::TextPayload>(c.ic.messages[0].payload).prefix = "READ";
+    const auto ch = at("channel", 1);
+    c.add(ch);
+    auto n = at("count", 2);
+    n.default_ = 5;
+    c.add(n);
+    c.fix(ch.key, synnax::icd::FloatWriteValue{.value = 3});
+    EXPECT_EQ(requested(c), "READ,3,5");
+}
+
+/// @brief it should encode a binary request from the defaults of its fields.
+TEST(EncodeRequest, EncodeBinaryDefaults) {
+    auto c = binary_message();
+    auto a = byte<synnax::icd::UnsignedBinaryField>("a", 0);
+    a.default_ = 0xAA;
+    c.add(a);
+    const auto b = byte<synnax::icd::UnsignedBinaryField>("b", 1);
+    c.add(b);
+    c.fix(b.key, synnax::icd::UnsignedWriteValue{.value = 1});
+    EXPECT_EQ(requested(c), std::string("\xAA\x01", 2));
+}
+
+/// @brief it should refuse a request that puts a field on a channel.
+TEST(EncodeRequest, RefuseChannelBinding) {
+    auto c = message();
+    c.bind(at("a", 0), 2);
+    assert_refuses_request(
+        c,
+        "message cmd: field a of a request takes a value, not a channel"
+    );
+}
+
+/// @brief it should refuse a request of a message that the ICD does not have.
+TEST(EncodeRequest, RefuseMissingMessage) {
+    auto c = message();
+    c.wm.message = x::uuid::create();
+    assert_refuses_request(c, "the ICD valves does not have the message");
+}
+
+/// @brief it should refuse a request with a field that has no value and no default.
+TEST(EncodeRequest, RefuseFieldWithNoValue) {
+    auto c = message();
+    c.add(at("a", 0));
+    assert_refuses_request(c, "message cmd: field a: needs a channel or a default");
+}
+
+/// @brief it should refuse a value that a field cannot hold.
+TEST(EncodeRequest, RefuseValueOutsideBounds) {
+    auto c = message();
+    auto low = at("l", 0);
+    low.min = 0;
+    c.add(low);
+    c.fix(low.key, synnax::icd::FloatWriteValue{.value = -2});
+    assert_refuses_request(c, "message cmd: field l: -2 is below the min 0");
+}
 }
