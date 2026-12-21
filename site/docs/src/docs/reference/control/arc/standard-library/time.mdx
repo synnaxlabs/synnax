@@ -1,8 +1,8 @@
 ---
 title: "`time`"
 description:
-  "Look up time.interval, time.wait, time.now, and time.format, the timers and the clock
-  of an Arc automation."
+  "Look up time.interval, time.wait, time.now, time.of, and time.format, the timers, the
+  clock, and the sample timestamps of an Arc automation."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -13,8 +13,9 @@ import { Field } from "@/components/field";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
-The `time` module has timers and the clock. Import it with `import time`. `interval` and
-`wait` are flow functions: a function body cannot call them.
+The `time` module has timers, the clock, and the timestamps of channel samples. Import
+it with `import time`. `interval` and `wait` are flow functions: a function body cannot
+call them.
 
 The `period` and `duration` parameters have the type `i64 ns`. They take a duration
 literal, such as `500ms`, or a duration variable in any time unit.
@@ -200,6 +201,40 @@ import time
 
 true => time.now() -> start_time
 ```
+
+<Divider.Divider x />
+
+## `of`
+
+Gives the timestamp of a channel's sample.
+
+<Field.List>
+
+<Field.Item name="channel" type="chan" required id="of-channel">
+
+The channel. A local variable or a value gives `expected a channel, got f64`, with the
+type of the value.
+
+</Field.Item>
+
+</Field.List>
+
+- Output -> the timestamp, type `i64 ns`. It comes from the index of the channel. A
+  channel with no index, such as a virtual channel, gives the stamp of its arrival.
+- Function form -> `time.of(channel)`. It gives the stamp of the sample that a read of
+  the channel gives in the same call. It gives 0 when the channel has no sample, or when
+  its index has no stamp for the sample yet.
+- Runs -> as a flow statement, once for each new series of the channel. It sends the
+  timestamps of the series.
+
+```arc channels="tank_pt, tank_pt_time"
+import time
+
+time.of(tank_pt) -> tank_pt_time
+```
+
+A calculated channel can call `time.of`, such as `return time.of(tank_pt)`. It is the
+only part of the `time` module that a calculated channel can use.
 
 <Divider.Divider x />
 

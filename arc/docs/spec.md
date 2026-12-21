@@ -558,6 +558,24 @@ func controller(input chan f64, output chan f64, threshold f64) {
 
 Functions can also reference global channels directly by name.
 
+`time.of(channel)` gives the timestamp of the sample that a read of `channel` gives in
+the same call: the stamp from the index of the channel, or its arrival stamp for a
+channel with no index. It gives 0 when the channel has no sample, or when its index has
+no stamp for the sample yet. The argument must name a channel: a local variable is a
+type error. As a flow statement, `time.of(channel) -> out` sends the timestamps of each
+new series of the channel.
+
+```arc
+import time
+
+func stamp() {
+    if pressure > 2.0 {
+        pressure_time = time.of(pressure) // the stamp of the value that the if read
+    }
+}
+time.of(pressure) -> pressure_stamps
+```
+
 **Restrictions**: No closures, no nested functions. Recursion is allowed.
 
 ## Control flow
