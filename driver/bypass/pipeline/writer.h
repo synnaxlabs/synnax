@@ -9,7 +9,6 @@
 
 #pragma once
 
-#include <algorithm>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -241,8 +240,7 @@ using RetrieveChannels = std::function<
 /// @brief retrieves the channels of a writer and registers their clocks with the bus
 /// before it opens the writer on the Core, so a transient Core error fails the open and
 /// the forwarder backs off. A failed retrieve gives the channels the clocks that the
-/// bus kept from an earlier retrieve. Once the clocks are registered, it only opens,
-/// and each open names the data types of the first retrieve for its channels.
+/// bus kept from an earlier retrieve. Once the clocks are registered, it only opens.
 /// open_writer is called from one forwarder thread, and channels from any thread.
 class ClockFactory final : public ::driver::pipeline::WriterFactory {
     std::shared_ptr<::driver::pipeline::WriterFactory> server;
@@ -276,14 +274,7 @@ public:
             std::lock_guard lock(this->mu);
             this->retrieved = std::move(channels);
         }
-        // A task writes the types its channels had when it started, so every open of
-        // its writer, a reopen or a drain of its spool, names them after a channel
-        // edit.
-        auto cfg = config;
-        for (const auto &ch: this->channels())
-            if (std::ranges::find(cfg.channels, ch.key) != cfg.channels.end())
-                cfg.data_types.try_emplace(ch.key, ch.data_type);
-        return this->server->open_writer(cfg, canceler);
+        return this->server->open_writer(config, canceler);
     }
 
     /// @returns the channels of the writer, or none before the first retrieve
@@ -303,12 +294,14 @@ struct SpoolConfig {
 };
 
 /// @returns the header of a segment for a writer: base with the channels, time groups,
-/// and subject of the writer, and the time now.
+/// and subject of the writer, and the time now. A channel takes the type that
+/// data_types names for it, else its retrieved type.
 inline spool::Header segment_header(
     spool::Header base,
     const std::vector<synnax::channel::Channel> &channels,
     const x::control::Subject &subject,
-    const std::vector<std::vector<synnax::channel::Key>> &time_groups
+    const std::vector<std::vector<synnax::channel::Key>> &time_groups,
+    const std::unordered_map<synnax::channel::Key, x::telem::DataType> &data_types
 ) {
     std::unordered_set<synnax::channel::Key> keys;
     for (const auto &ch: channels)
@@ -317,7 +310,10 @@ inline spool::Header segment_header(
         const auto index = ch.is_index ? ch.key : ch.index;
         base.channels.push_back(ch.key);
         base.indexes.push_back(keys.contains(index) ? index : 0);
-        base.data_types.push_back(ch.data_type);
+        const auto named = data_types.find(ch.key);
+        base.data_types.push_back(
+            named == data_types.end() ? ch.data_type : named->second
+        );
     }
     base.time_groups.assign(time_groups.begin(), time_groups.end());
     base.subject = subject;
@@ -399,7 +395,8 @@ public:
             forwarder_cfg.segment_header = [clock,
                                             base = this->spool.header,
                                             subject = cfg.subject,
-                                            time_groups = cfg.time_groups]()
+                                            time_groups = cfg.time_groups,
+                                            data_types = cfg.data_types]()
                 -> std::pair<spool::Header, x::errors::Error> {
                 const auto channels = clock->channels();
                 if (channels.empty())
@@ -412,7 +409,7 @@ public:
                         )
                     };
                 return {
-                    segment_header(base, channels, subject, time_groups),
+                    segment_header(base, channels, subject, time_groups, data_types),
                     x::errors::NIL
                 };
             };

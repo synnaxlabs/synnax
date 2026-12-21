@@ -75,23 +75,33 @@ var _ = Describe("Forget", func() {
 	)
 
 	It("Should count in a pick the offer of a key that the state holds no segment of, "+
-		"until its parts change", func(ctx SpecContext) {
+		"and ask for a new pick once its parts change", func(ctx SpecContext) {
 		parted(5, 0, state.Part{ID: 7})
 		MustSucceed(s.Snapshot())
 		ch := s.Channel(6)
 		offer := state.Offer{
 			Key: 6, Clock: 5, Last: 30, Parts: ch.Parts, Kills: ch.Kills,
 		}
-		pick := func(offers ...state.Offer) uint32 {
-			GinkgoHelper()
-			return MustSucceed(
-				s.PickClocks(ctx, [][]uint32{{6}}, nil, offers, 60, false),
-			)[0]
+		pick := func(offers ...state.Offer) ([]uint32, error) {
+			return s.PickClocks(ctx, [][]uint32{{6}}, nil, offers, 60, false)
 		}
-		Expect(pick()).To(BeZero())
-		Expect(pick(offer)).To(Equal(uint32(5)))
+		Expect(pick(offer)).To(Equal([]uint32{5}))
+		noClock := offer
+		noClock.Clock, noClock.Last = 0, 0
+		Expect(pick(noClock)).To(Equal([]uint32{0}))
+		Expect(pick()).Error().To(MatchError(state.ErrClockTaken))
 		parted(6, 0, state.Part{ID: 7}, state.Part{ID: 8})
-		Expect(pick(offer)).To(BeZero())
+		Expect(pick(offer)).Error().To(MatchError(state.ErrClockTaken))
+	})
+
+	It("Should ask for a new pick when a head takes a segment into a part after the "+
+		"caller read its offers", func(ctx SpecContext) {
+		pick := func() ([]uint32, error) {
+			return s.PickClocks(ctx, [][]uint32{{6}}, nil, nil, 60, false)
+		}
+		Expect(pick()).To(Equal([]uint32{5}))
+		parted(5, 0, state.Part{ID: 7})
+		Expect(pick()).Error().To(MatchError(state.ErrClockTaken))
 	})
 
 	reached := telem.TimeRange{Start: 15, End: 25}

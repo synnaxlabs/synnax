@@ -400,28 +400,13 @@ func (s *session) waitStamps(
 		return nil
 	}
 	for _, relayed := range c.entry.othersRelaying(c.member) {
-		if err := s.waitRelay(ctx, relayed); err != nil {
+		// The write sent every clock up to c, and wait drops no key that it sent, so no
+		// clock needs a new read of control.
+		if _, err := s.gates.wait(ctx, relayed, nil); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-// waitRelay waits until relayed closes. Before each wait, it drops the channels that
-// the running write lost, so a write that waits for it does not wait in turn.
-func (s *session) waitRelay(ctx context.Context, relayed <-chan struct{}) error {
-	for {
-		// Every clock up to this one is sent, and drop keeps sent keys, so no clock of
-		// the session needs a new read of control.
-		s.gates.drop(nil)
-		select {
-		case <-relayed:
-			return nil
-		case <-s.gates.flight.Lost():
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
 }
 
 // writeClock writes fr through w, and returns fr without the series that w skipped.

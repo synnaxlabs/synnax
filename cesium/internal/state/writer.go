@@ -1996,10 +1996,12 @@ func (s *State) handTo(w, to *Writer, keys []uint32) (<-chan struct{}, bool, err
 }
 
 // moveClaim moves the claim of w on key, the segment that w holds for it, and its last
-// pointer to to.
+// pointer to to. A to that lists key keeps its own data type for it, and w keeps an
+// open segment of another data type.
 func moveClaim(w, to *Writer, key uint32) {
 	passClaim(w, to, key)
-	if seg, ok := w.held[key]; ok {
+	// w keeps an open segment of another data type than to writes for the key.
+	if seg, ok := w.held[key]; ok && seg.vis.DataType == to.types[key] {
 		seg.holder = to
 		to.held[key] = seg
 		delete(w.held, key)
@@ -2030,7 +2032,9 @@ func passClaim(w, to *Writer, key uint32) {
 		claimed(c.start, c.end),
 		false,
 	)
-	to.types[key] = w.types[key]
+	if !to.lists(key) {
+		to.types[key] = w.types[key]
+	}
 	if w.lists(key) {
 		w.unclaimed[key] = refusal
 	} else {

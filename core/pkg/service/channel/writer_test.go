@@ -2322,6 +2322,24 @@ var _ = Describe("Writer", func() {
 				Expect(retrieved.DataType).To(Equal(telem.TimestampT))
 			},
 		)
+		It("Should return a validation error when changing the data type to an "+
+			"unknown type", func(ctx SpecContext) {
+			base := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Int64T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &base)
+			})).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).ChangeDataType(ctx, base.Key(), "f64")
+			})).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("data_type")),
+				MatchError(ContainSubstring(`unknown data type "f64"`)),
+			))
+		})
 		It(
 			"Should return a validation error when changing the data type to none",
 			func(ctx SpecContext) {

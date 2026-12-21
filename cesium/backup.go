@@ -64,15 +64,20 @@ func MetaFiles(fs xfs.FS) ([]string, error) {
 	return files, nil
 }
 
-// HoldsHead reports whether fs holds a head of the pointer log, also an incomplete one.
-// A root with no head is on the old layout: a backup of a root with a head holds no
-// file of fs, and its restore leaves fs as it is. No DB may be open on fs.
-func HoldsHead(fs xfs.FS) (bool, error) {
+// HoldsPointerLog reports whether fs holds a database of the pointer log: a head, also
+// an incomplete one, or a part or a segment file whose heads and logs are lost. Any
+// other root is on the old layout: a backup of a root on the pointer log holds no file
+// of fs, and its restore leaves fs as it is. No DB may be open on fs.
+func HoldsPointerLog(fs xfs.FS) (bool, error) {
 	r := &recovery{fs: fs}
 	if _, err := r.list(); err != nil {
 		return false, err
 	}
-	return len(r.heads) > 0, nil
+	if len(r.heads) > 0 {
+		return true, nil
+	}
+	name, err := r.dataFile()
+	return name != "", err
 }
 
 // OrphansDir is the name of a directory in the root that holds channels which a caller
@@ -350,8 +355,8 @@ func undoOf(fs xfs.FS) (undo, error) {
 }
 
 // UndoneSuffixes returns the suffix of each set of files that an UndoPointerLog moved
-// aside in the root of fs, in rising order. It returns no suffix for a root that holds
-// none of them.
+// aside in fs, in its root or in a channel directory, in rising order. It returns no
+// suffix for a root that holds none of them.
 func UndoneSuffixes(fs xfs.FS) ([]string, error) {
 	infos, err := fs.List("")
 	if err != nil {
@@ -359,6 +364,18 @@ func UndoneSuffixes(fs xfs.FS) ([]string, error) {
 	}
 	ids := make(map[string][]uint64)
 	undoneIDs(ids, "", infos)
+	keys, err := channelKeys(fs)
+	if err != nil {
+		return nil, err
+	}
+	for _, key := range keys {
+		dir := keyToDirName(key)
+		infos, err := fs.List(dir)
+		if err != nil {
+			return nil, err
+		}
+		undoneIDs(ids, dir, infos)
+	}
 	found := set.New[uint64]()
 	for _, named := range ids {
 		found.Add(named...)
