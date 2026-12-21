@@ -193,12 +193,6 @@ Where filter Device {
 }
 
 AnalogInputPorts struct {
-    index       channel.Key?             {
-        @doc value     "is the index channel of the analog input channels."
-        @ref direction write
-        @ref kind      use
-        @ref on_delete restrict
-    }
     temperature channel.Key?             {
         @doc value     """
             is the channel that holds the built-in temperature of the device.
@@ -219,19 +213,13 @@ AnalogInputPorts struct {
 }
 
 AnalogOutputChannels struct {
-    state_index channel.Key? {
-        @doc value     "is the index channel of the state channel."
-        @ref direction write
-        @ref kind      use
-        @ref on_delete restrict
-    }
-    command     channel.Key? {
+    command channel.Key? {
         @doc value     "is the channel that commands the port."
         @ref direction read
         @ref kind      use
         @ref on_delete restrict
     }
-    state       channel.Key? {
+    state   channel.Key? {
         @doc value     "is the channel that holds the state of the port."
         @ref direction write
         @ref kind      use
@@ -243,12 +231,6 @@ AnalogOutputChannels struct {
 }
 
 CounterInputChannels struct {
-    index   channel.Key? {
-        @doc value     "is the index channel of the counter."
-        @ref direction write
-        @ref kind      use
-        @ref on_delete restrict
-    }
     channel channel.Key? {
         @doc value     "is the channel that holds the samples of the counter."
         @ref direction write
@@ -261,12 +243,6 @@ CounterInputChannels struct {
 }
 
 DigitalInputChannels struct {
-    index channel.Key?            {
-        @doc value     "is the index channel of the port."
-        @ref direction write
-        @ref kind      use
-        @ref on_delete restrict
-    }
     lines map<uint8, channel.Key> = {} {
         @doc value     "maps a line number to the channel that holds its samples."
         @ref direction write
@@ -279,13 +255,7 @@ DigitalInputChannels struct {
 }
 
 DigitalOutputChannels struct {
-    state_index channel.Key?                         {
-        @doc value     "is the index channel of the state channels."
-        @ref direction write
-        @ref kind      use
-        @ref on_delete restrict
-    }
-    lines       map<uint8, channel.CommandStatePair> = {} {
+    lines map<uint8, channel.CommandStatePair> = {} {
         @doc value "maps a line number to the channels that write to it."
     }
 

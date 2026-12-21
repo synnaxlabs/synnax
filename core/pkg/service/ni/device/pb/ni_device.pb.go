@@ -1007,12 +1007,10 @@ func (x *Where) GetGrouped() bool {
 // AnalogInputPorts holds the channels that a device reads analog input into.
 type AnalogInputPorts struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// index is the index channel of the analog input channels.
-	Index *uint32 `protobuf:"varint,1,opt,name=index,proto3,oneof" json:"index,omitempty"`
 	// temperature is the channel that holds the built-in temperature of the device.
-	Temperature *uint32 `protobuf:"varint,2,opt,name=temperature,proto3,oneof" json:"temperature,omitempty"`
+	Temperature *uint32 `protobuf:"varint,1,opt,name=temperature,proto3,oneof" json:"temperature,omitempty"`
 	// channels maps a port number to the channel that holds its samples.
-	Channels      map[uint32]uint32 `protobuf:"bytes,3,rep,name=channels,proto3" json:"channels,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	Channels      map[uint32]uint32 `protobuf:"bytes,2,rep,name=channels,proto3" json:"channels,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1047,13 +1045,6 @@ func (*AnalogInputPorts) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{8}
 }
 
-func (x *AnalogInputPorts) GetIndex() uint32 {
-	if x != nil && x.Index != nil {
-		return *x.Index
-	}
-	return 0
-}
-
 func (x *AnalogInputPorts) GetTemperature() uint32 {
 	if x != nil && x.Temperature != nil {
 		return *x.Temperature
@@ -1071,12 +1062,10 @@ func (x *AnalogInputPorts) GetChannels() map[uint32]uint32 {
 // AnalogOutputChannels holds the channels of one analog output port.
 type AnalogOutputChannels struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// state_index is the index channel of the state channel.
-	StateIndex *uint32 `protobuf:"varint,1,opt,name=state_index,json=stateIndex,proto3,oneof" json:"state_index,omitempty"`
 	// command is the channel that commands the port.
-	Command *uint32 `protobuf:"varint,2,opt,name=command,proto3,oneof" json:"command,omitempty"`
+	Command *uint32 `protobuf:"varint,1,opt,name=command,proto3,oneof" json:"command,omitempty"`
 	// state is the channel that holds the state of the port.
-	State         *uint32 `protobuf:"varint,3,opt,name=state,proto3,oneof" json:"state,omitempty"`
+	State         *uint32 `protobuf:"varint,2,opt,name=state,proto3,oneof" json:"state,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1111,13 +1100,6 @@ func (*AnalogOutputChannels) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{9}
 }
 
-func (x *AnalogOutputChannels) GetStateIndex() uint32 {
-	if x != nil && x.StateIndex != nil {
-		return *x.StateIndex
-	}
-	return 0
-}
-
 func (x *AnalogOutputChannels) GetCommand() uint32 {
 	if x != nil && x.Command != nil {
 		return *x.Command
@@ -1135,10 +1117,8 @@ func (x *AnalogOutputChannels) GetState() uint32 {
 // CounterInputChannels holds the channels of one counter input.
 type CounterInputChannels struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// index is the index channel of the counter.
-	Index *uint32 `protobuf:"varint,1,opt,name=index,proto3,oneof" json:"index,omitempty"`
 	// channel is the channel that holds the samples of the counter.
-	Channel       *uint32 `protobuf:"varint,2,opt,name=channel,proto3,oneof" json:"channel,omitempty"`
+	Channel       *uint32 `protobuf:"varint,1,opt,name=channel,proto3,oneof" json:"channel,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1173,13 +1153,6 @@ func (*CounterInputChannels) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{10}
 }
 
-func (x *CounterInputChannels) GetIndex() uint32 {
-	if x != nil && x.Index != nil {
-		return *x.Index
-	}
-	return 0
-}
-
 func (x *CounterInputChannels) GetChannel() uint32 {
 	if x != nil && x.Channel != nil {
 		return *x.Channel
@@ -1190,10 +1163,8 @@ func (x *CounterInputChannels) GetChannel() uint32 {
 // DigitalInputChannels holds the channels of one digital input port.
 type DigitalInputChannels struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// index is the index channel of the port.
-	Index *uint32 `protobuf:"varint,1,opt,name=index,proto3,oneof" json:"index,omitempty"`
 	// lines maps a line number to the channel that holds its samples.
-	Lines         map[uint32]uint32 `protobuf:"bytes,2,rep,name=lines,proto3" json:"lines,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	Lines         map[uint32]uint32 `protobuf:"bytes,1,rep,name=lines,proto3" json:"lines,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1228,13 +1199,6 @@ func (*DigitalInputChannels) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{11}
 }
 
-func (x *DigitalInputChannels) GetIndex() uint32 {
-	if x != nil && x.Index != nil {
-		return *x.Index
-	}
-	return 0
-}
-
 func (x *DigitalInputChannels) GetLines() map[uint32]uint32 {
 	if x != nil {
 		return x.Lines
@@ -1245,10 +1209,8 @@ func (x *DigitalInputChannels) GetLines() map[uint32]uint32 {
 // DigitalOutputChannels holds the channels of one digital output port.
 type DigitalOutputChannels struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// state_index is the index channel of the state channels.
-	StateIndex *uint32 `protobuf:"varint,1,opt,name=state_index,json=stateIndex,proto3,oneof" json:"state_index,omitempty"`
 	// lines maps a line number to the channels that write to it.
-	Lines         map[uint32]*pb2.CommandStatePair `protobuf:"bytes,2,rep,name=lines,proto3" json:"lines,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Lines         map[uint32]*pb2.CommandStatePair `protobuf:"bytes,1,rep,name=lines,proto3" json:"lines,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1281,13 +1243,6 @@ func (x *DigitalOutputChannels) ProtoReflect() protoreflect.Message {
 // Deprecated: Use DigitalOutputChannels.ProtoReflect.Descriptor instead.
 func (*DigitalOutputChannels) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_ni_device_pb_ni_device_proto_rawDescGZIP(), []int{12}
-}
-
-func (x *DigitalOutputChannels) GetStateIndex() uint32 {
-	if x != nil && x.StateIndex != nil {
-		return *x.StateIndex
-	}
-	return 0
 }
 
 func (x *DigitalOutputChannels) GetLines() map[uint32]*pb2.CommandStatePair {
@@ -2100,48 +2055,36 @@ const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"\b_chassisB\t\n" +
 	"\a_nestedB\n" +
 	"\n" +
-	"\b_grouped\"\xfd\x01\n" +
-	"\x10AnalogInputPorts\x12\x19\n" +
-	"\x05index\x18\x01 \x01(\rH\x00R\x05index\x88\x01\x01\x12%\n" +
-	"\vtemperature\x18\x02 \x01(\rH\x01R\vtemperature\x88\x01\x01\x12P\n" +
-	"\bchannels\x18\x03 \x03(\v24.service.ni_device.pb.AnalogInputPorts.ChannelsEntryR\bchannels\x1a;\n" +
+	"\b_grouped\"\xd8\x01\n" +
+	"\x10AnalogInputPorts\x12%\n" +
+	"\vtemperature\x18\x01 \x01(\rH\x00R\vtemperature\x88\x01\x01\x12P\n" +
+	"\bchannels\x18\x02 \x03(\v24.service.ni_device.pb.AnalogInputPorts.ChannelsEntryR\bchannels\x1a;\n" +
 	"\rChannelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\rR\x05value:\x028\x01B\b\n" +
-	"\x06_indexB\x0e\n" +
-	"\f_temperature\"\x9c\x01\n" +
-	"\x14AnalogOutputChannels\x12$\n" +
-	"\vstate_index\x18\x01 \x01(\rH\x00R\n" +
-	"stateIndex\x88\x01\x01\x12\x1d\n" +
-	"\acommand\x18\x02 \x01(\rH\x01R\acommand\x88\x01\x01\x12\x19\n" +
-	"\x05state\x18\x03 \x01(\rH\x02R\x05state\x88\x01\x01B\x0e\n" +
-	"\f_state_indexB\n" +
+	"\x05value\x18\x02 \x01(\rR\x05value:\x028\x01B\x0e\n" +
+	"\f_temperature\"f\n" +
+	"\x14AnalogOutputChannels\x12\x1d\n" +
+	"\acommand\x18\x01 \x01(\rH\x00R\acommand\x88\x01\x01\x12\x19\n" +
+	"\x05state\x18\x02 \x01(\rH\x01R\x05state\x88\x01\x01B\n" +
 	"\n" +
 	"\b_commandB\b\n" +
-	"\x06_state\"f\n" +
-	"\x14CounterInputChannels\x12\x19\n" +
-	"\x05index\x18\x01 \x01(\rH\x00R\x05index\x88\x01\x01\x12\x1d\n" +
-	"\achannel\x18\x02 \x01(\rH\x01R\achannel\x88\x01\x01B\b\n" +
-	"\x06_indexB\n" +
+	"\x06_state\"A\n" +
+	"\x14CounterInputChannels\x12\x1d\n" +
+	"\achannel\x18\x01 \x01(\rH\x00R\achannel\x88\x01\x01B\n" +
 	"\n" +
-	"\b_channel\"\xc2\x01\n" +
-	"\x14DigitalInputChannels\x12\x19\n" +
-	"\x05index\x18\x01 \x01(\rH\x00R\x05index\x88\x01\x01\x12K\n" +
-	"\x05lines\x18\x02 \x03(\v25.service.ni_device.pb.DigitalInputChannels.LinesEntryR\x05lines\x1a8\n" +
+	"\b_channel\"\x9d\x01\n" +
+	"\x14DigitalInputChannels\x12K\n" +
+	"\x05lines\x18\x01 \x03(\v25.service.ni_device.pb.DigitalInputChannels.LinesEntryR\x05lines\x1a8\n" +
 	"\n" +
 	"LinesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\rR\x05value:\x028\x01B\b\n" +
-	"\x06_index\"\xfb\x01\n" +
-	"\x15DigitalOutputChannels\x12$\n" +
-	"\vstate_index\x18\x01 \x01(\rH\x00R\n" +
-	"stateIndex\x88\x01\x01\x12L\n" +
-	"\x05lines\x18\x02 \x03(\v26.service.ni_device.pb.DigitalOutputChannels.LinesEntryR\x05lines\x1a^\n" +
+	"\x05value\x18\x02 \x01(\rR\x05value:\x028\x01\"\xc5\x01\n" +
+	"\x15DigitalOutputChannels\x12L\n" +
+	"\x05lines\x18\x01 \x03(\v26.service.ni_device.pb.DigitalOutputChannels.LinesEntryR\x05lines\x1a^\n" +
 	"\n" +
 	"LinesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12:\n" +
-	"\x05value\x18\x02 \x01(\v2$.service.channel.pb.CommandStatePairR\x05value:\x028\x01B\x0e\n" +
-	"\f_state_index\"Y\n" +
+	"\x05value\x18\x02 \x01(\v2$.service.channel.pb.CommandStatePairR\x05value:\x028\x01\"Y\n" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
 	"\x06device\x18\x02 \x01(\tR\x06device\x12\x1c\n" +
@@ -2413,8 +2356,6 @@ func file_core_pkg_service_ni_device_pb_ni_device_proto_init() {
 	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[8].OneofWrappers = []any{}
 	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[9].OneofWrappers = []any{}
 	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[10].OneofWrappers = []any{}
-	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[11].OneofWrappers = []any{}
-	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[12].OneofWrappers = []any{}
 	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[14].OneofWrappers = []any{}
 	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[15].OneofWrappers = []any{}
 	file_core_pkg_service_ni_device_pb_ni_device_proto_msgTypes[16].OneofWrappers = []any{}

@@ -195,46 +195,36 @@ message Where {
 
 // AnalogInputPorts holds the channels that a device reads analog input into.
 message AnalogInputPorts {
-  // index is the index channel of the analog input channels.
-  optional uint32 index = 1;
   // temperature is the channel that holds the built-in temperature of the device.
-  optional uint32 temperature = 2;
+  optional uint32 temperature = 1;
   // channels maps a port number to the channel that holds its samples.
-  map<uint32, uint32> channels = 3;
+  map<uint32, uint32> channels = 2;
 }
 
 // AnalogOutputChannels holds the channels of one analog output port.
 message AnalogOutputChannels {
-  // state_index is the index channel of the state channel.
-  optional uint32 state_index = 1;
   // command is the channel that commands the port.
-  optional uint32 command = 2;
+  optional uint32 command = 1;
   // state is the channel that holds the state of the port.
-  optional uint32 state = 3;
+  optional uint32 state = 2;
 }
 
 // CounterInputChannels holds the channels of one counter input.
 message CounterInputChannels {
-  // index is the index channel of the counter.
-  optional uint32 index = 1;
   // channel is the channel that holds the samples of the counter.
-  optional uint32 channel = 2;
+  optional uint32 channel = 1;
 }
 
 // DigitalInputChannels holds the channels of one digital input port.
 message DigitalInputChannels {
-  // index is the index channel of the port.
-  optional uint32 index = 1;
   // lines maps a line number to the channel that holds its samples.
-  map<uint32, uint32> lines = 2;
+  map<uint32, uint32> lines = 1;
 }
 
 // DigitalOutputChannels holds the channels of one digital output port.
 message DigitalOutputChannels {
-  // state_index is the index channel of the state channels.
-  optional uint32 state_index = 1;
   // lines maps a line number to the channels that write to it.
-  map<uint32, .service.channel.pb.CommandStatePair> lines = 2;
+  map<uint32, .service.channel.pb.CommandStatePair> lines = 1;
 }
 
 // StatusDetails identifies the device and rack that a status pertains to.
