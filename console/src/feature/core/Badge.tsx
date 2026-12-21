@@ -211,11 +211,14 @@ const AccountHeader = ({ current }: AccountHeaderProps): ReactElement => {
           {current.name}
         </Text.Text>
         <Text.Text level="small" color={9} overflow="fade">
-          {username}
-          {username !== "" && role != null && " \u00b7 "}
-          {role != null && (
-            <span className={CSS.BE("core-badge", "role")}>{role.name}</span>
-          )}
+          {/* One span, so the gap between flex items does not widen the separator. */}
+          <span>
+            {username}
+            {username !== "" && role != null && " \u00b7 "}
+            {role != null && (
+              <span className={CSS.BE("core-badge", "role")}>{role.name}</span>
+            )}
+          </span>
         </Text.Text>
       </Flex.Box>
     </Flex.Box>
