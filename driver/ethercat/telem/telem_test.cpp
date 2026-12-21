@@ -422,10 +422,30 @@ TEST(WritePdoFromValue, TwentyFourBitWithBitOffsetPreservesOtherBits) {
     EXPECT_EQ(buffer[3], 0xFC);
 }
 
-/// @brief it should write the low 24 bits of a negative float as an integer.
-TEST(WritePdoFromValue, TwentyFourBitNegativeFloat) {
-    uint8_t buffer[] = {0x00, 0x00, 0x00, 0xA5};
+/// @brief it should write a negative float to a 24-bit entry as zero.
+TEST(WritePdoFromValue, TwentyFourBitNegativeFloatSaturatesToZero) {
+    uint8_t buffer[] = {0x11, 0x22, 0x33, 0xA5};
     write_pdo_from_value(buffer, 0, 24, x::telem::FLOAT32_T, -5.0f);
+    EXPECT_EQ(buffer[0], 0x00);
+    EXPECT_EQ(buffer[1], 0x00);
+    EXPECT_EQ(buffer[2], 0x00);
+    EXPECT_EQ(buffer[3], 0xA5);
+}
+
+/// @brief it should write a float above the 24-bit range as the largest value.
+TEST(WritePdoFromValue, TwentyFourBitLargeFloatSaturatesToMax) {
+    uint8_t buffer[] = {0x00, 0x00, 0x00, 0xA5};
+    write_pdo_from_value(buffer, 0, 24, x::telem::FLOAT32_T, 1e10f);
+    EXPECT_EQ(buffer[0], 0xFF);
+    EXPECT_EQ(buffer[1], 0xFF);
+    EXPECT_EQ(buffer[2], 0xFF);
+    EXPECT_EQ(buffer[3], 0xA5);
+}
+
+/// @brief it should write a negative integer to a 24-bit entry in two's complement.
+TEST(WritePdoFromValue, TwentyFourBitNegativeInteger) {
+    uint8_t buffer[] = {0x00, 0x00, 0x00, 0xA5};
+    write_pdo_from_value(buffer, 0, 24, x::telem::INT32_T, int32_t{-5});
     EXPECT_EQ(buffer[0], 0xFB);
     EXPECT_EQ(buffer[1], 0xFF);
     EXPECT_EQ(buffer[2], 0xFF);
