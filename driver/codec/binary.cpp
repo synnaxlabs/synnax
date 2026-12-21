@@ -733,7 +733,7 @@ BinaryEncoder::create(const BinaryMessage &m) {
                 never->name + " never selects it"
             );
         if (never == nullptr && !f.binding.has_value() && !f.fallback.has_value())
-            return {BinaryEncoder{}, unfilled(m.name, f.base.name)};
+            return {BinaryEncoder{}, unfilled(m.name, f.base.name, m.filler)};
     }
     return {std::move(enc), x::errors::NIL};
 }

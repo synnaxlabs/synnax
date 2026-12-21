@@ -1347,30 +1347,30 @@ TEST(Request, RefuseMissingMessage) {
 }
 
 /// @brief it should refuse a request with a text field that has no value and no
-/// default, in the words of the Core.
+/// default, and say that the field needs a value, not a channel.
 TEST(Request, RefuseTextFieldWithNoValue) {
     auto c = message();
     c.add(at("a", 0));
-    assert_refuses_request(c, "message cmd: field a needs a value or a default");
+    assert_refuses_request(c, "message cmd: field a: needs a value or a default");
 }
 
 /// @brief it should refuse a request with a binary field that has no value and no
-/// default, in the words of the Core.
+/// default, and say that the field needs a value, not a channel.
 TEST(Request, RefuseBinaryFieldWithNoValue) {
     auto c = binary_message();
     auto a = byte<synnax::icd::UnsignedBinaryField>("a", 0);
     a.default_ = 1;
     c.add(a);
     c.add(byte<synnax::icd::UnsignedBinaryField>("b", 1));
-    assert_refuses_request(c, "message cmd: field b needs a value or a default");
+    assert_refuses_request(c, "message cmd: field b: needs a value or a default");
 }
 
 /// @brief it should refuse a request with a JSON field that has no value and no
-/// default, in the words of the Core.
+/// default, and say that the field needs a value, not a channel.
 TEST(Request, RefuseJSONFieldWithNoValue) {
     auto c = json_message();
     c.add(field<synnax::icd::FloatJSONField>("a"));
-    assert_refuses_request(c, "message cmd: field a needs a value or a default");
+    assert_refuses_request(c, "message cmd: field a: needs a value or a default");
 }
 
 /// @brief it should keep the words of a write for a field with no channel and no

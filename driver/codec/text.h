@@ -37,6 +37,9 @@ struct TextMessage {
     synnax::icd::TextPayload payload;
     /// @brief bindings name the fields that take samples, in sample order.
     std::vector<Binding> bindings;
+    /// @brief filler names what fills a field other than its default, in the errors of
+    /// an encoder.
+    std::string filler = "a channel";
 };
 
 /// @brief Text decodes lines that each belong to one of several text messages into

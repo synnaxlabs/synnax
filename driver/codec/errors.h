@@ -21,14 +21,20 @@ inline const x::errors::Error CONFIG_ERROR = driver::errors::CONFIGURATION_ERROR
     "codec"
 );
 
-/// @brief a field that an encoder sends with no channel and no default.
+/// @brief a field that an encoder sends with no binding and no default.
 inline const x::errors::Error UNFILLED = CONFIG_ERROR.sub("unfilled");
 
-/// @returns the UNFILLED error of the field named field of the message named message.
-inline x::errors::Error unfilled(const std::string &message, const std::string &field) {
+/// @returns the UNFILLED error of the field named field of the message named message,
+/// which filler fills when it has no default.
+inline x::errors::Error unfilled(
+    const std::string &message,
+    const std::string &field,
+    const std::string &filler
+) {
     return {
         UNFILLED,
-        "message " + message + ": field " + field + ": needs a channel or a default",
+        "message " + message + ": field " + field + ": needs " + filler +
+            " or a default",
     };
 }
 }
