@@ -104,7 +104,7 @@ var _ = Describe("Check: channels that come late to a read", func() {
 		} else if iter.SeekFirst(ctx) {
 			iter.Next(ctx, span)
 		}
-		Expect(iter.Error()).ToNot(HaveOccurred())
+		Expect(iter.Error()).To(Succeed())
 		return iter.Value()
 	}
 
@@ -234,6 +234,81 @@ var _ = Describe("Check: channels that come late to a read", func() {
 		func() []TableEntry {
 			entries := make([]TableEntry, 0, 20)
 			for seed := range uint64(20) {
+				entries = append(entries, Entry(nil, seed))
+			}
+			return entries
+		}(),
+	)
+
+	DescribeTable("Should read the samples and stamps that a new iterator reads when "+
+		"late channels move between clocks",
+		func(ctx SpecContext, seed uint64) {
+			rng := rand.New(rand.NewPCG(seed, 2))
+			db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+			clocks := make([]cesium.ChannelKey, 3+8*(seed%2))
+			for i := range clocks {
+				clocks[i] = cesium.ChannelKey(100 + i)
+			}
+			data := []cesium.ChannelKey{a, b, c, d}
+			cfg := cesium.IteratorConfig{
+				Channels: append(slices.Clone(data), clocks[1]),
+				Timed:    data,
+				Bounds:   telem.TimeRangeMax,
+			}
+			iter := MustSucceed(db.OpenIterator(cfg))
+			at := int64(10)
+			for range 60 {
+				keys := []cesium.ChannelKey{clocks[rng.IntN(len(clocks))]}
+				for _, key := range data {
+					if rng.IntN(3) == 0 {
+						keys = append(keys, key)
+					}
+				}
+				w := open(ctx, db, telem.TimeStamp(at), keys...)
+				for range 1 + rng.IntN(3) {
+					Expect(commit(ctx, w, at, keys...)).To(Succeed())
+					at += 2
+				}
+				Expect(w.Close(ctx)).To(Succeed())
+				at += rng.Int64N(3)
+				if rng.IntN(3) == 0 {
+					start := telem.TimeStamp(10 + rng.Int64N(at-9))
+					Expect(db.DeleteTimeRange(
+						ctx,
+						keys[len(keys)-1:],
+						nil,
+						(start * telem.SecondTS).Range((start+2)*telem.SecondTS),
+					)).To(Succeed())
+				}
+				// The edges of the read cut segments, so it looks stamps up on each
+				// clock.
+				from := telem.TimeStamp(9+rng.Int64N(at-8)) * telem.SecondTS
+				span := telem.TimeSpan(1+rng.Int64N(at)) * telem.Second
+				backward := rng.IntN(2) == 0
+				step := func(it *cesium.Iterator) cesium.Frame {
+					GinkgoHelper()
+					if backward {
+						if it.SeekLE(ctx, from) {
+							it.Prev(ctx, span)
+						}
+					} else if it.SeekGE(ctx, from) {
+						it.Next(ctx, span)
+					}
+					Expect(it.Error()).To(Succeed())
+					return it.Value()
+				}
+				fresh := MustSucceed(db.OpenIterator(cfg))
+				got, want := step(iter), step(fresh)
+				for _, key := range append(slices.Clone(data), clocks...) {
+					Expect(values(got, key)).To(Equal(values(want, key)), "key %d", key)
+				}
+				Expect(fresh.Close()).To(Succeed())
+			}
+			Expect(iter.Close()).To(Succeed())
+		},
+		func() []TableEntry {
+			entries := make([]TableEntry, 0, 40)
+			for seed := range uint64(40) {
 				entries = append(entries, Entry(nil, seed))
 			}
 			return entries
