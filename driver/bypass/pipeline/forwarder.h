@@ -2366,16 +2366,18 @@ class Forwarder {
 
     /// @returns for each frame of sent, a replay of a segment with header, true when
     /// the Core stores a sample of its index at its start. None without read_samples,
-    /// when a frame has no index, past the drain deadline, or when a read fails.
-    std::optional<std::vector<bool>>
+    /// or when a frame has no index or no start. SPILL_UNREAD past the drain deadline
+    /// or when a read fails.
+    std::pair<std::optional<std::vector<bool>>, x::errors::Error>
     held_samples(const spool::Header &header, const std::vector<Sent> &sent) {
-        if (this->read_samples == nullptr || sent.empty()) return std::nullopt;
+        if (this->read_samples == nullptr || sent.empty())
+            return {std::nullopt, x::errors::NIL};
         const auto indexes = this->indexes_of(header, sent);
-        if (!indexes) return std::nullopt;
+        if (!indexes) return {std::nullopt, x::errors::NIL};
         std::map<std::uint32_t, x::telem::TimeRange> bounds;
         for (size_t i = 0; i < sent.size(); i++) {
             const auto &s = sent[i];
-            if (!s.start) return std::nullopt;
+            if (!s.start) return {std::nullopt, x::errors::NIL};
             const x::telem::TimeRange at{*s.start, *s.start + x::telem::TimeSpan(1)};
             const auto [it, added] = bounds.try_emplace(indexes->at(i), at);
             if (added) continue;
@@ -2384,7 +2386,14 @@ class Forwarder {
         }
         std::vector<bool> held(sent.size(), false);
         for (const auto &[index, range]: bounds) {
-            if (this->expired()) return std::nullopt;
+            if (this->expired())
+                return {
+                    std::nullopt,
+                    x::errors::Error(
+                        SPILL_UNREAD,
+                        "the drain deadline passed before the read of stored samples"
+                    ),
+                };
             // The close cancels a read that outlasts the drain deadline, as for an
             // open.
             auto canceler = std::make_shared<freighter::Canceler>();
@@ -2402,7 +2411,13 @@ class Forwarder {
                 LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                              << " failed to read the stored samples of spooled frames: "
                              << err;
-                return std::nullopt;
+                return {
+                    std::nullopt,
+                    x::errors::Error(
+                        SPILL_UNREAD,
+                        "failed to read stored samples: " + err.message()
+                    ),
+                };
             }
             for (size_t i = 0; i < sent.size(); i++) {
                 const auto &start = sent[i].start;
@@ -2410,7 +2425,7 @@ class Forwarder {
                     held[i] = std::ranges::binary_search(samples, start.value());
             }
         }
-        return held;
+        return {held, x::errors::NIL};
     }
 
     /// @brief drops and counts as refused the spooled frame of sent that the Core
@@ -2507,8 +2522,10 @@ class Forwarder {
     /// @brief handles an overlap that the Core reported for sent, the frames that
     /// reader sent since the last commit. With read_samples, it reads which frames the
     /// Core stores, moves the read offset past the stored frames at the start, and
-    /// drops and counts a refused first frame that the Core does not store. Without
-    /// it, the Core holds a prefix of them and of the marked frames after them, such
+    /// drops and counts a refused first frame that the Core does not store. A failed
+    /// read, or one past the drain deadline, changes nothing, so the next reopen reads
+    /// again after a backoff. Without read_samples, or for a frame with no index to
+    /// read, the Core holds a prefix of them and of the marked frames after them, such
     /// as after a lost writer or a Driver restart. A binary search over writer opens
     /// finds the first frame that it does not hold, and the read offset moves before
     /// it, so the next writer starts there. Without timestamps, past the drain
@@ -2516,7 +2533,8 @@ class Forwarder {
     /// next writer commits each marked frame alone.
     /// @param marked true when sent is one frame that an earlier writer sent.
     /// @param opened true when the Core refused an open at the first frame of sent.
-    /// @returns SPILL_STORED, or SPILL_UNREAD when the read offset fails to store.
+    /// @returns SPILL_STORED, or SPILL_UNREAD when the read offset fails to store or
+    /// the read of stored samples fails.
     x::errors::Error skip_held(
         spool::Reader &reader,
         std::vector<Sent> &sent,
@@ -2552,7 +2570,15 @@ class Forwarder {
                 if (read_err || !fr || !reader.sent(reader.offset())) break;
                 sent.push_back(sent_of(reader.header, *fr, reader.offset()));
             }
-        if (const auto held = this->held_samples(reader.header, sent)) {
+        const auto [held, read_err] = this->held_samples(reader.header, sent);
+        // A guess could skip frames that the Core lost, so the next reopen reads the
+        // samples again after a backoff.
+        if (read_err)
+            return x::errors::Error(
+                SPILL_UNREAD,
+                "segment " + std::to_string(key) + ": " + read_err.message()
+            );
+        if (held) {
             // The Core refused the first frame, so it holds the frame or never takes
             // it.
             const bool refused = marked || opened;

@@ -6091,6 +6091,58 @@ TEST_F(ForwarderSpoolTest, CountsBacklogFramesInsideStoredDataThatTheCoreDoesNot
     ASSERT_EQ(forwarder.dropped().total(), 2);
 }
 
+/// @brief it should not skip backlog frames inside data that the Core stores as held
+/// when the read of the stored samples fails once. A search by writer opens takes any
+/// time inside a stored domain as held, so it cannot tell a held frame from a lost one.
+TEST_F(ForwarderSpoolTest, CountsBacklogFramesInsideStoredDataAfterAFailedRead) {
+    const auto header = indexed_header();
+    {
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+        for (int i = 0; i < 4; i++)
+            ASSERT_NIL(writer->write(indexed(static_cast<float>(i))));
+        ASSERT_NIL(writer->close());
+    }
+    const auto server = std::make_shared<GatedFactory>();
+    // One stored domain from stamp(0) to stamp(3), with samples only at its ends.
+    server->hold({0, 3}, stamp(3));
+    server->allow(1000);
+    const auto stored = server->read_samples();
+    auto reads = std::make_shared<std::atomic<size_t>>(0);
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2}},
+        {.breaker = {.base_interval = x::telem::MILLISECOND},
+         .spool = this->spool,
+         .segment_header = fixed_header(header),
+         .read_samples =
+             [stored, reads](
+                 const std::uint32_t index,
+                 const x::telem::TimeRange bounds,
+                 const std::shared_ptr<freighter::Canceler> &canceler
+             ) -> std::pair<std::vector<x::telem::Timestamp>, x::errors::Error> {
+             // The first read fails, as when the Core is lost again right after
+             // the open that it refused.
+             if (reads->fetch_add(1) == 0) return {{}, freighter::UNREACHABLE};
+             return stored(index, bounds, canceler);
+         }}
+    );
+    ASSERT_NIL(forwarder.write(indexed(4)));
+    // The Core holds no sample of frames 1 and 2, so they are lost, not held.
+    ASSERT_TRUE(awaited(
+        [&] { return same(forwarder.dropped().refused, 2); },
+        "forwarder.dropped().refused == 2"
+    ));
+    ASSERT_TRUE(awaited(
+        [&] { return this->spool->segments().empty(); },
+        "this->spool->segments().empty()"
+    ));
+    ASSERT_NIL(forwarder.close());
+    auto values = server->written_values();
+    std::ranges::sort(values);
+    ASSERT_EQ(values, (std::vector<float>{0, 3, 4}));
+    ASSERT_EQ(forwarder.dropped().total(), 2);
+}
+
 /// @brief it should count as dropped the backlog frames of a time group that it skips
 /// because their times fall inside data that the Core stores, when the index of the
 /// group holds no sample at those times.
