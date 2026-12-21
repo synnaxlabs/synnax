@@ -17,7 +17,9 @@
 #include <vector>
 
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/mono_clock.h"
+#include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
 
 /// @brief pairs the inputs of a calculation by sample time. The output takes the stamps
