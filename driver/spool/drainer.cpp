@@ -437,7 +437,7 @@ std::pair<std::vector<bool>, x::errors::Error> Drainer::stored_frames(
     return {stored, x::errors::NIL};
 }
 
-x::errors::Error Drainer::write_range(
+x::errors::Error Drainer::write_frames(
     synnax::framer::Writer &writer,
     const Header &header,
     const Reader &reader,
@@ -479,7 +479,7 @@ x::errors::Error Drainer::flush_each(
             auto [writer, open_err] = this->open(header, *start);
             err = open_err;
             if (!err) {
-                err = this->write_range(
+                err = this->write_frames(
                     writer,
                     header,
                     reader,
@@ -583,12 +583,12 @@ x::errors::Error Drainer::flush_refused(
         while (j < size && !stored[j])
             j++;
         const auto start = first_timestamp(header, frames[i]);
-        x::errors::Error range_err;
+        x::errors::Error write_err;
         if (start) {
             auto [writer, open_err] = this->open(header, *start);
-            range_err = open_err;
-            if (!range_err) {
-                range_err = this->write_range(
+            write_err = open_err;
+            if (!write_err) {
+                write_err = this->write_frames(
                     writer,
                     header,
                     reader,
@@ -597,11 +597,11 @@ x::errors::Error Drainer::flush_refused(
                     i,
                     j
                 );
-                if (const auto close_err = writer.close(); !range_err)
-                    range_err = close_err;
+                if (const auto close_err = writer.close(); !write_err)
+                    write_err = close_err;
             }
         }
-        if (start && !range_err) {
+        if (start && !write_err) {
             if (const auto commit_err = reader.commit(ends[j - 1])) return commit_err;
             Removed done;
             for (std::size_t k = i; k < j; k++)
@@ -609,7 +609,7 @@ x::errors::Error Drainer::flush_refused(
             this->count(done);
         } else {
             // flush_each counts a frame with no start as lost.
-            if (range_err && retries(range_err)) return range_err;
+            if (write_err && retries(write_err)) return write_err;
             if (const auto each_err = this->flush_each(
                     header,
                     frames,
@@ -677,7 +677,7 @@ x::errors::Error Drainer::flush(
     }
     auto &w = writer.value();
     const auto
-        err = this->write_range(w, header, reader, frames, removed, 0, frames.size());
+        err = this->write_frames(w, header, reader, frames, removed, 0, frames.size());
     if (!err) {
         for (const auto &r: removed)
             pruned += r;

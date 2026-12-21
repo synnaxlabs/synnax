@@ -851,8 +851,8 @@ TEST_F(DrainerTest, CountsTheDeletedSamplesOnceAfterAnOutage) {
     this->write_deleted_segment(times);
     const auto drainer = this->drainer_through(pipe);
     this->cut_during_drain(pipe);
-    // A frame whose commit the cut hid comes again as an overlap, and counts only in
-    // frames.
+    // A frame whose commit the cut hid comes again, and the Core stores it, so its
+    // deleted samples count once. A frame that the Core refuses counts only in frames.
     const auto lost = drainer->lost();
     ASSERT_LE(lost.frames, 1);
     ASSERT_EQ(lost.deleted_samples, 2 * (times.size() - lost.frames));
@@ -1407,6 +1407,50 @@ TEST_F(DrainerTest, DrainsTimeGroupsBehindALiveWriterOfTheirIndex) {
     const x::telem::TimeRange bounds{start, start + x::telem::HOUR};
     ASSERT_EQ(this->stored(this->data, bounds), (std::vector<float>{0, 1, 2, 9}));
     ASSERT_EQ(this->stored(other, bounds), (std::vector<float>{10, 11, 12}));
+}
+
+/// @brief it should skip a frame of time groups whose index the Core stores at the time
+/// of each group, and send the frames around it.
+TEST_F(DrainerTest, SkipsAFrameOfTimeGroupsThatTheCoreStores) {
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    auto [other_index, other] = create_indexed_pair(*this->client);
+    const auto store_pair = [this](
+                                const synnax::channel::Channel &index,
+                                const synnax::channel::Channel &data,
+                                const x::telem::Timestamp t,
+                                const float value
+                            ) {
+        auto live = ASSERT_NIL_P(this->client->telem.open_writer(
+            absolute_writer_config({index.key, data.key}, t)
+        ));
+        ASSERT_NIL(live.write(pair_at(index, data, t, value)));
+        ASSERT_NIL_P(live.commit());
+        ASSERT_NIL(live.close());
+    };
+    store_pair(this->index, this->data, start + x::telem::SECOND, 9);
+    store_pair(other_index, other, start + x::telem::MILLISECOND * 1500, 19);
+    Header header = this->header(this->cluster);
+    header.channels = {this->data.key, other.key};
+    header.indexes = {0, 0};
+    header.data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T};
+    header.time_groups = {{this->data.key}, {other.key}};
+    std::vector<Spooled> frames;
+    for (int i = 0; i < 3; i++) {
+        const auto t = start + i * x::telem::SECOND;
+        x::telem::Frame fr(2);
+        fr.emplace(this->data.key, x::telem::Series(static_cast<float>(i)));
+        fr.emplace(other.key, x::telem::Series(static_cast<float>(10 + i)));
+        fr.emplace_time(0, x::telem::Series(t));
+        fr.emplace_time(1, x::telem::Series(t + x::telem::MILLISECOND * 500));
+        frames.emplace_back(std::move(fr), std::vector<std::uint32_t>{});
+    }
+    this->write_spooled(header, frames);
+    const auto drainer = this->drainer();
+    ASSERT_TRUE(this->drained(drainer.get()));
+    ASSERT_EQ(drainer->lost(), Losses{});
+    const x::telem::TimeRange bounds{start, start + x::telem::HOUR};
+    ASSERT_EQ(this->stored(this->data, bounds), (std::vector<float>{0, 9, 2}));
+    ASSERT_EQ(this->stored(other, bounds), (std::vector<float>{10, 19, 12}));
 }
 
 /// @brief it should drain the time groups that the authority filter kept, with each
