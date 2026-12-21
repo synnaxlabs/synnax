@@ -98,6 +98,28 @@ var _ = Describe("Bare channel paths in the LSP", func() {
 		}))
 	})
 
+	It(
+		"Should color each segment of a channel path in a placeholder as a channel",
+		func(
+			ctx SpecContext,
+		) {
+			OpenArcDocument(
+				server,
+				ctx,
+				docURI,
+				"func f() {\n    y := f\"v={stand.sensors.pt_01}\"\n}\nstand.trig -> f()\n",
+			)
+			all := decodeSemanticTokens(SemanticTokens(server, ctx, docURI).Data)
+			Expect(filterByType(all, tokenTypeChannel)).To(Equal([]decodedToken{
+				{Line: 1, StartChar: 14, Length: 5, TokenType: tokenTypeChannel},
+				{Line: 1, StartChar: 20, Length: 7, TokenType: tokenTypeChannel},
+				{Line: 1, StartChar: 28, Length: 5, TokenType: tokenTypeChannel},
+				{Line: 3, StartChar: 0, Length: 5, TokenType: tokenTypeChannel},
+				{Line: 3, StartChar: 6, Length: 4, TokenType: tokenTypeChannel},
+			}))
+		},
+	)
+
 	It("Should read a dotted name that a call follows as a module member", func(
 		ctx SpecContext,
 	) {
