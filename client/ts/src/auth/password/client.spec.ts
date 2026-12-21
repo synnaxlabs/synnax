@@ -32,6 +32,20 @@ import {
 import { Transport } from "@/transport";
 import { user } from "@/user";
 
+/** @returns an auth client on its own transport that logs in as username. */
+const createAuth = (username: string) => {
+  const { host, port } = testClientParams();
+  const transport = new Transport({
+    url: new url.URL({ host, port: Number(port) }),
+    insecure: true,
+  });
+  const client = new auth.Client(transport.unary, {
+    credentials: { username, password: "old" },
+  });
+  transport.use(client.middleware());
+  return { transport, client };
+};
+
 describe("password", () => {
   describe("set", () => {
     const createUser = async () => {
@@ -121,15 +135,7 @@ describe("password", () => {
     it("should resolve a late password change when its cleanup fails", async () => {
       const first = await createUser();
       const second = await createUser();
-      const { host, port } = testClientParams();
-      const transport = new Transport({
-        url: new url.URL({ host, port: Number(port) }),
-        insecure: true,
-      });
-      const client = new auth.Client(transport.unary, {
-        credentials: { username: first.username, password: "old" },
-      });
-      transport.use(client.middleware());
+      const { transport, client } = createAuth(first.username);
       let failDelete = false;
       transport.use(async (ctx, next) => {
         if (failDelete && ctx.target.endsWith("/auth/session/delete"))
@@ -170,15 +176,7 @@ describe("password", () => {
 
     it("should keep and own its new session when a login on the old one fails late", async () => {
       const { username } = await createUser();
-      const { host, port } = testClientParams();
-      const transport = new Transport({
-        url: new url.URL({ host, port: Number(port) }),
-        insecure: true,
-      });
-      const self = new auth.Client(transport.unary, {
-        credentials: { username, password: "old" },
-      });
-      transport.use(self.middleware());
+      const { transport, client: self } = createAuth(username);
       // Once armed, the responses to the password change and to the next login wait for
       // the spec to release them.
       const createGate = (target: string) => ({
@@ -237,15 +235,7 @@ describe("password", () => {
 
     it("should stay logged out when a password change answers after a logout", async () => {
       const { username } = await createUser();
-      const { host, port } = testClientParams();
-      const transport = new Transport({
-        url: new url.URL({ host, port: Number(port) }),
-        insecure: true,
-      });
-      const self = new auth.Client(transport.unary, {
-        credentials: { username, password: "old" },
-      });
-      transport.use(self.middleware());
+      const { transport, client: self } = createAuth(username);
       const responded = Promise.withResolvers<void>();
       const released = Promise.withResolvers<void>();
       transport.use(async (ctx, next) => {
