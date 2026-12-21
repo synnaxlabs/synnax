@@ -360,9 +360,8 @@ var _ = Describe("Writer", func() {
 
 	Describe("The clock of a written channel", func() {
 		// open opens a node, an index and a data channel on it, and a writer of the
-		// data
-		// channel alone. The config of the writer names the index as a clock when named
-		// is true.
+		// data channel alone. The config of the writer names the index as a clock when
+		// named is true.
 		open := func(
 			ctx SpecContext,
 			named bool,

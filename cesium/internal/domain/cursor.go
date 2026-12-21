@@ -100,8 +100,7 @@ type Source interface {
 }
 
 // Cursor is the cursor of one channel over its Ranges. A Cursor is not safe to copy
-// once
-// it is in use.
+// once it is in use.
 type Cursor struct {
 	ranges Ranges
 	// bounds are the bounds of ranges, from which SeekFirst and SeekLast seek.

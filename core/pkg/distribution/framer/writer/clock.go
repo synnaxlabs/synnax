@@ -684,8 +684,7 @@ func (c *clockWriter) Sync(ctx context.Context) error {
 // not write the clock ends nothing, and returns false while it lacks control of one of
 // its channels on the clock or while another session leads the control of the clock. A
 // session that joined the clock but did not take it yet also ends nothing, and returns
-// false,
-// while another session leads.
+// false while another session leads.
 func (c *clockWriter) EndDomain(
 	ctx context.Context,
 	skip func(cesium.ChannelKey) bool,
