@@ -333,6 +333,54 @@ TEST_F(CANConfigure, SendsFrameOfTargetWithPeriod) {
     ASSERT_EQ(this->backend->sent()[0], testutil::data_frame(0x321, {9}));
 }
 
+/// @brief it should send the request of a read task in the frame of its message, at
+/// the rate of the request.
+TEST_F(CANConfigure, SendsRequestOfReadTask) {
+    const auto ic = this->create_icd(
+        {synnax::icd::CANIdentifier{.id = 0x7E8},
+         synnax::icd::CANIdentifier{.id = 0x7DF}},
+        9
+    );
+    auto cfg = this->read(ic, ic.messages[0]);
+    cfg.entries[0].requests = {{
+        .key = "query",
+        .message = {.message = ic.messages[1].key},
+        .rate = x::telem::Rate(20),
+    }};
+    const auto tsk = this->configure(READ_TASK_TYPE, cfg.to_json());
+    ASSERT_NE(tsk, nullptr);
+    synnax::task::Command start{.type = "start", .key = "start"};
+    tsk->exec(start, this->cancel);
+    ASSERT_EVENTUALLY_GE(this->backend->sent().size(), 2U);
+    tsk->stop(false);
+    ASSERT_EQ(this->backend->sent()[0], testutil::data_frame(0x7DF, {9}));
+}
+
+/// @brief it should refuse a read task that sends requests on a listen-only bus, and
+/// name the bus.
+TEST_F(CANConfigure, RefusesRequestsOnListenOnlyBus) {
+    this->set(
+        synnax::can::bus::Bus{
+            .adapter = synnax::can::bus::SocketcanAdapter{.interface = "can0"},
+            .listen_only = true,
+        }
+    );
+    const auto ic = this->create_icd(
+        {synnax::icd::CANIdentifier{.id = 0x7E8},
+         synnax::icd::CANIdentifier{.id = 0x7DF}},
+        9
+    );
+    auto cfg = this->read(ic, ic.messages[0]);
+    cfg.entries[0].start_request = {.message = ic.messages[1].key};
+    ASSERT_EQ(this->configure(READ_TASK_TYPE, cfg.to_json()), nullptr);
+    ASSERT_EQ(
+        this->failure(),
+        "The CAN bus '" + this->dev.name +
+            "' is listen-only, so it cannot send frames. Turn off listen-only on the "
+            "bus."
+    );
+}
+
 /// @brief it should set the status of the bus while a read or a write task holds it
 /// open, and after the task stops.
 TEST_F(CANConfigure, SetsStatusOfBus) {

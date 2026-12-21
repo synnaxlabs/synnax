@@ -119,6 +119,18 @@ x::errors::Error check_fd(
     const synnax::icd::Message &msg
 );
 
+/// @brief returns the frame that carries each payload of message msg of ic: the CAN
+/// identifier and the frame kind of msg, with no data.
+/// @returns CONFIGURATION_ERROR when msg has no CAN identifier, or when it can take
+/// more than one frame.
+std::pair<Frame, x::errors::Error>
+carrier(const synnax::icd::ICD &ic, const synnax::icd::Message &msg);
+
+/// @brief puts payload in f, in place of its data. A CAN FD payload pads with zeros to
+/// the next length that a CAN FD frame can hold.
+/// @returns VALIDATION when payload does not fit in f, which leaves f as it was.
+x::errors::Error fill(Frame &f, std::span<const std::uint8_t> payload);
+
 /// @brief header is the bus::Header of a CAN bus: it puts each payload of message msg
 /// of ic in a frame with the CAN identifier of msg, in the layout that parse reads. A
 /// CAN FD payload pads with zeros to the next length that a CAN FD frame can hold.

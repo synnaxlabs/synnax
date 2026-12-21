@@ -277,6 +277,19 @@ TEST(Frame, RefusesPayloadOverFDSize) {
     );
 }
 
+/// @brief it should replace the data of a frame that held a longer payload, so the
+/// padding of a CAN FD frame holds zeros.
+TEST(Frame, FillsInPlaceOfLongerPayload) {
+    auto f = ASSERT_NIL_P(carrier(valves(), message({.id = 0x7DF, .fd = true})));
+    ASSERT_NIL(fill(f, std::vector<std::uint8_t>(12, 7)));
+    ASSERT_NIL(fill(f, std::vector<std::uint8_t>{1, 2, 3, 4, 5, 6, 7, 8, 9}));
+    ASSERT_EQ(f.id, 0x7DF);
+    ASSERT_EQ(f.length, 12);
+    ASSERT_EQ(f.data[8], 9);
+    ASSERT_EQ(f.data[9], 0);
+    ASSERT_EQ(f.data[11], 0);
+}
+
 /// @brief it should match the exact identifier of a data frame with no mask.
 TEST(Frame, FiltersExactStandardIdentifier) {
     ASSERT_EQ(
@@ -351,8 +364,8 @@ TEST(Frame, RefusesHeaderOfMessageOfSeveralFrames) {
         ASSERT_EQ(
             err.data(),
             "message " + m.name + " of ICD " + valves().name +
-                " can take several frames, but a CAN write task sends only messages of "
-                "one frame"
+                " can take several frames, but a CAN task sends only messages of one "
+                "frame"
         );
     }
 }
