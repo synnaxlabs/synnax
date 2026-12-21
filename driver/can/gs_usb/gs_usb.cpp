@@ -116,11 +116,15 @@ struct Channel {
 };
 
 /// @brief Adapter is an open USB device. One thread reads its transfers into its
-/// channels, until the device fails.
+/// channels, until the device fails or the host lets go of it.
 class Adapter {
     std::unique_ptr<Device> device;
     std::atomic<bool> stopping = false;
     std::thread reader;
+    /// @brief modes_mu keeps the start, the changes of mode of the channels, and the
+    /// release apart, so that no channel starts after the release.
+    std::mutex modes_mu;
+    bool released = false;
 
     void listen() {
         std::array<std::uint8_t, MAX_TRANSFER> buffer{};
@@ -128,11 +132,7 @@ class Adapter {
             const auto [size, read_err] = this->device->read(buffer, READ_TIMEOUT);
             const auto now = x::telem::Timestamp::now();
             if (read_err) {
-                {
-                    std::lock_guard lock(this->mu);
-                    this->err = read_err;
-                }
-                this->changed.notify_all();
+                this->fail(read_err);
                 return;
             }
             const auto transfer = parse_transfer(std::span(buffer).first(size));
@@ -144,6 +144,48 @@ class Adapter {
             }
             this->changed.notify_all();
         }
+    }
+
+    /// @brief reads the transfers that the adapter holds, until it sends none for
+    /// DRAIN_TIMEOUT.
+    x::errors::Error drain() {
+        std::array<std::uint8_t, MAX_TRANSFER> buffer{};
+        for (std::size_t i = 0; i < DRAIN_LIMIT; i++) {
+            const auto [size, err] = this->device->read(buffer, DRAIN_TIMEOUT);
+            if (err) return err;
+            if (size == 0) break;
+        }
+        return x::errors::NIL;
+    }
+
+    /// @brief keeps why as the reason that the device failed, and wakes the ports.
+    void fail(const x::errors::Error &why) {
+        {
+            std::lock_guard lock(this->mu);
+            if (!this->err) this->err = why;
+        }
+        this->changed.notify_all();
+    }
+
+    /// @brief takes every channel off the bus, stops the reader, and reads what the
+    /// adapter still holds. candleLight firmware up to 2.1 sends no more transfers to
+    /// the host after the host resets or disables the device while a transfer waits
+    /// for a read, until the firmware restarts. So the host lets go of the device only
+    /// after this.
+    void release() {
+        {
+            std::lock_guard lock(this->modes_mu);
+            if (std::exchange(this->released, true)) return;
+            for (std::size_t i = 0; i < this->channels.size(); i++)
+                std::ignore = this->device->send(
+                    REQUEST_MODE,
+                    static_cast<std::uint16_t>(i),
+                    encode_reset()
+                );
+        }
+        this->stopping = true;
+        if (this->reader.joinable()) this->reader.join();
+        std::ignore = this->drain();
     }
 
 public:
@@ -164,8 +206,8 @@ public:
         device(std::move(device)), path(std::move(path)), channels(channels) {}
 
     ~Adapter() {
-        this->stopping = true;
-        if (this->reader.joinable()) this->reader.join();
+        this->device->on_remove_request(nullptr);
+        this->release();
     }
 
     Adapter(const Adapter &) = delete;
@@ -176,6 +218,15 @@ public:
     /// @brief takes every channel off the bus, as a program that stopped without it
     /// leaves them on, and starts the reader.
     x::errors::Error start() {
+        this->device->on_remove_request([this](const x::errors::Error &why) {
+            this->fail(why);
+            this->release();
+        });
+        std::lock_guard lock(this->modes_mu);
+        if (this->released) {
+            std::lock_guard state(this->mu);
+            return this->err;
+        }
         for (std::size_t i = 0; i < this->channels.size(); i++)
             if (const auto reset_err = this->device->send(
                     REQUEST_MODE,
@@ -184,14 +235,21 @@ public:
                 ))
                 return reset_err;
         // The adapter still holds frames from before.
-        std::array<std::uint8_t, MAX_TRANSFER> buffer{};
-        for (std::size_t i = 0; i < DRAIN_LIMIT; i++) {
-            const auto [size, read_err] = this->device->read(buffer, DRAIN_TIMEOUT);
-            if (read_err) return read_err;
-            if (size == 0) break;
-        }
+        if (const auto drain_err = this->drain()) return drain_err;
         this->reader = std::thread([this] { this->listen(); });
         return x::errors::NIL;
+    }
+
+    /// @brief sends the mode data to channel index.
+    /// @returns err once the device failed or the host let go of it.
+    x::errors::Error
+    mode(const std::uint16_t index, const std::vector<std::uint8_t> &data) {
+        std::lock_guard lock(this->modes_mu);
+        {
+            std::lock_guard state(this->mu);
+            if (this->err) return this->err;
+        }
+        return this->device->send(REQUEST_MODE, index, data);
     }
 };
 
@@ -343,9 +401,13 @@ class ChannelPort final : public can::Port {
         return {parse_limits(bytes), x::errors::NIL};
     }
 
+    [[nodiscard]] x::errors::Error mode(const std::vector<std::uint8_t> &data) const {
+        return this->adapter->mode(this->props.interface, data);
+    }
+
     /// @brief puts the controller on the bus, with its error counters at zero.
     x::errors::Error start() {
-        if (const auto err = this->send(REQUEST_MODE, encode_reset()))
+        if (const auto err = this->mode(encode_reset()))
             return this->failed("stop its controller", err);
         for (const auto &[request, data]: this->timings)
             if (const auto err = this->send(request, data))
@@ -356,7 +418,7 @@ class ChannelPort final : public can::Port {
             this->channel.health = {};
         }
         this->adapter->changed.notify_all();
-        if (const auto err = this->send(REQUEST_MODE, encode_start(this->flags)))
+        if (const auto err = this->mode(encode_start(this->flags)))
             return this->failed("start its controller", err);
         return x::errors::NIL;
     }
@@ -485,13 +547,16 @@ public:
     x::errors::Error
     write(const Frame &frame, const x::telem::TimeSpan timeout) override {
         const auto deadline = std::chrono::steady_clock::now() + timeout.chrono();
+        x::errors::Error adapter_err;
         {
             std::unique_lock lock(this->adapter->mu);
             if (!this->adapter->changed.wait_until(lock, deadline, [this] {
                     return this->channel.sends.size() < MAX_SENDS || this->adapter->err;
                 }))
                 return queue_full(this->name);
+            adapter_err = this->adapter->err;
         }
+        if (adapter_err) return this->failed("send a frame", adapter_err);
         std::unique_lock tx(this->tx_mu);
         const auto sent = this->tag++;
         {
@@ -527,7 +592,7 @@ public:
         if (this->adapter == nullptr) return;
         std::lock_guard lock(this->adapters->mu);
         // An adapter that left the host has no controller to stop.
-        std::ignore = this->send(REQUEST_MODE, encode_reset());
+        std::ignore = this->mode(encode_reset());
         {
             std::lock_guard state(this->adapter->mu);
             this->channel = {};
@@ -580,7 +645,7 @@ Listing Backend::list() {
 }
 
 std::pair<std::unique_ptr<Port>, x::errors::Error>
-Backend::open(const synnax::can::bus::Bus &bus) {
+Backend::open(const synnax::can::bus::Bus &bus, const std::vector<Filter> &filters) {
     const auto *props = std::get_if<synnax::can::bus::GsUSBAdapter>(&bus.adapter);
     if (props == nullptr) return {nullptr, wrong_backend(bus, "gs_usb adapters")};
     std::unique_ptr<ChannelPort> port;
@@ -611,6 +676,7 @@ Backend::open(const synnax::can::bus::Bus &bus) {
                 ),
             };
         channel.open = true;
+        channel.filters = filters;
         port = std::make_unique<ChannelPort>(
             this->adapters,
             adapter,

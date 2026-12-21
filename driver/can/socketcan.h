@@ -123,6 +123,6 @@ public:
     /// transport::CONFIG_ERROR when the kernel has no CAN support. With no
     /// CAP_NET_ADMIN, the error of check gives the command that sets up the interface.
     std::pair<std::unique_ptr<Port>, x::errors::Error>
-    open(const synnax::can::bus::Bus &bus) override;
+    open(const synnax::can::bus::Bus &bus, const std::vector<Filter> &filters) override;
 };
 }

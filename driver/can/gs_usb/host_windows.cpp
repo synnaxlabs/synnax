@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cwchar>
 #include <filesystem>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <mutex>
@@ -304,8 +305,12 @@ class WinUSBDevice final : public Device {
     /// @brief close_mu keeps a start and the closes apart, since Windows can ask for a
     /// removal at any time.
     std::mutex close_mu;
+    /// @brief release_mu guards release, and each call of release holds it.
+    std::mutex release_mu;
+    std::function<void(const x::errors::Error &)> release;
 
-    /// @brief closes the device when Windows asks to remove it, or removes it.
+    /// @brief closes the device when Windows asks to remove it, or removes it. The
+    /// device works until Windows removes it, so the owner releases it first.
     static DWORD CALLBACK changed(
         HCMNOTIFICATION,
         PVOID context,
@@ -313,11 +318,21 @@ class WinUSBDevice final : public Device {
         PCM_NOTIFY_EVENT_DATA,
         DWORD
     ) {
+        auto *device = static_cast<WinUSBDevice *>(context);
+        if (action == CM_NOTIFY_ACTION_DEVICEQUERYREMOVE ||
+            action == CM_NOTIFY_ACTION_DEVICEREMOVEPENDING)
+            device->let_go();
         if (action == CM_NOTIFY_ACTION_DEVICEQUERYREMOVE ||
             action == CM_NOTIFY_ACTION_DEVICEREMOVEPENDING ||
             action == CM_NOTIFY_ACTION_DEVICEREMOVECOMPLETE)
-            static_cast<WinUSBDevice *>(context)->shut();
+            device->shut();
         return ERROR_SUCCESS;
+    }
+
+    /// @brief calls release, unless the device is closing.
+    void let_go() {
+        std::lock_guard lock(this->release_mu);
+        if (this->release != nullptr && !this->closing) this->release(removed());
     }
 
     /// @brief ends the transfers in progress and closes the device. Each later call
@@ -475,6 +490,12 @@ public:
             MAX_TRANSFER
         );
         return {*size, start_err};
+    }
+
+    void
+    on_remove_request(std::function<void(const x::errors::Error &)> release) override {
+        std::lock_guard lock(this->release_mu);
+        this->release = std::move(release);
     }
 
     x::errors::Error write(

@@ -95,9 +95,7 @@ protected:
         const synnax::can::bus::Bus &bus = props(),
         const std::vector<Filter> &filters = {contract::filter_of(0x123)}
     ) {
-        auto port = ASSERT_NIL_P(this->backend.open(bus));
-        EXPECT_NIL(port->set_filters(filters));
-        return port;
+        return ASSERT_NIL_P(this->backend.open(bus, filters));
     }
 
     /// @returns what the next read of port gives.
@@ -120,7 +118,7 @@ protected:
         const x::errors::Error &type,
         const std::string &text
     ) {
-        const auto [port, err] = this->backend.open(bus);
+        const auto [port, err] = this->backend.open(bus, {});
         EXPECT_EQ(port, nullptr);
         ASSERT_OCCURRED_AS(err, type);
         EXPECT_EQ(err.data(), text);
@@ -147,7 +145,7 @@ protected:
 
     /// @brief expects that the open of bus fails with text.
     void expect_conflict(const synnax::can::bus::Bus &bus, const std::string &text) {
-        const auto err = this->backend.open(bus).second;
+        const auto err = this->backend.open(bus, {}).second;
         ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
         EXPECT_EQ(err.data(), text);
         EXPECT_EQ(this->fake.handles(), 1U);
@@ -191,7 +189,7 @@ TEST_F(CanlibTest, GivesTextOfFailedList) {
     const auto err = list_error(this->backend);
     ASSERT_OCCURRED_AS(err, transport::CRITICAL_ERROR);
     EXPECT_EQ(err.data(), "Kvaser CANlib failed to list its channels: CANlib text -1");
-    ASSERT_OCCURRED_AS_P(this->backend.open(props()), transport::CRITICAL_ERROR);
+    ASSERT_OCCURRED_AS_P(this->backend.open(props(), {}), transport::CRITICAL_ERROR);
 }
 
 /// @brief it should give the download of the library on a host without it, and work
@@ -207,12 +205,12 @@ TEST(CanlibLoadTest, LoadsLibraryInstalledLater) {
     const auto err = list_error(backend);
     ASSERT_OCCURRED_AS(err, transport::CRITICAL_ERROR);
     EXPECT_EQ(err.data(), errors::missing_lib(LIBRARY_INFO).data());
-    const auto open_err = backend.open(props()).second;
+    const auto open_err = backend.open(props(), {}).second;
     ASSERT_OCCURRED_AS(open_err, transport::CRITICAL_ERROR);
     EXPECT_EQ(open_err.data(), err.data());
     installed = true;
     EXPECT_EQ(backend.list().interfaces.size(), 1U);
-    ASSERT_NIL_P(backend.open(props()));
+    ASSERT_NIL_P(backend.open(props(), {}));
 }
 
 /// @brief it should name the adapter that the host does not have.
@@ -496,7 +494,8 @@ TEST_F(CanlibTest, CutsLongPayload) {
 }
 
 /// @brief it should give the state of the controller that the adapter last reported,
-/// the worst one when it reports several.
+/// the worst one when it reports several, and a better one once the adapter confirms
+/// it.
 TEST_F(CanlibTest, GivesStateOfController) {
     const auto port = this->open();
     EXPECT_EQ(read(*port).health.state, ErrorState::ACTIVE);
@@ -510,6 +509,8 @@ TEST_F(CanlibTest, GivesStateOfController) {
          }) {
         this->fake.edit(this->leaf, [chip](auto &c) { c.chip = chip; });
         this->time += STATE_PERIOD.chrono();
+        read(*port);
+        this->time += CONFIRM_WAIT.chrono();
         EXPECT_EQ(read(*port).health.state, state);
     }
 }
@@ -525,13 +526,32 @@ TEST_F(CanlibTest, GivesBusOffThatEndsBetweenReads) {
     EXPECT_EQ(read(*port).health.state, ErrorState::BUS_OFF);
 }
 
-/// @brief it should give the worst state since the last read, then the state after it.
+/// @brief it should give the worst state since the last read, then the better state
+/// after it once the adapter confirms it.
 TEST_F(CanlibTest, GivesWorstStateSinceLastRead) {
     const auto port = this->open();
     this->fake.change(this->leaf, CHIP_ERROR_PASSIVE);
     this->fake.change(this->leaf, CHIP_ERROR_WARNING);
     EXPECT_EQ(read(*port).health.state, ErrorState::PASSIVE);
+    EXPECT_EQ(read(*port).health.state, ErrorState::PASSIVE);
+    this->time += CONFIRM_WAIT.chrono();
     EXPECT_EQ(read(*port).health.state, ErrorState::WARNING);
+}
+
+/// @brief it should give a better state only after the adapter answers a request made
+/// after it, as a Leaf can report one while its controller is bus-off.
+TEST_F(CanlibTest, ConfirmsBetterStateWithAdapter) {
+    const auto port = this->open();
+    this->fake.change(this->leaf, CHIP_ERROR_PASSIVE);
+    EXPECT_EQ(read(*port).health.state, ErrorState::PASSIVE);
+    this->fake.edit(this->leaf, [](auto &c) {
+        c.chip = CHIP_BUS_OFF | CHIP_ERROR_PASSIVE;
+    });
+    this->fake.report(this->leaf, 0);
+    EXPECT_EQ(read(*port).health.state, ErrorState::PASSIVE);
+    this->time += CONFIRM_WAIT.chrono();
+    EXPECT_EQ(read(*port).health.state, ErrorState::BUS_OFF);
+    EXPECT_FALSE(this->fake.on_bus(this->leaf));
 }
 
 /// @brief it should keep a controller that ended a bus-off by itself off the bus until
@@ -554,7 +574,7 @@ TEST_F(CanlibTest, OpensAdapterThatDoesNotReportState) {
     const auto api = this->fake.api();
     api->request_chip_status = [](Handle) { return STATUS_NOT_SUPPORTED; };
     Backend other([&api] { return std::pair{api, x::errors::NIL}; });
-    const auto port = ASSERT_NIL_P(other.open(props()));
+    const auto port = ASSERT_NIL_P(other.open(props(), {}));
     EXPECT_EQ(read(*port).health, Health{});
 }
 
@@ -919,9 +939,9 @@ TYPED_TEST(ModeTest, SharesChannelWithCANFD) {
 /// without CAN FD, where CANlib takes CAN FD frames and loses them.
 TYPED_TEST(ModeTest, RefusesCANFDOnChannelWithoutIt) {
     auto bus = this->rig.bus();
-    const auto held = ASSERT_NIL_P(this->rig.backend().open(bus));
+    const auto held = ASSERT_NIL_P(this->rig.backend().open(bus, {}));
     bus.fd = synnax::can::bus::FD{.data_bitrate = 2'000'000};
-    const auto [port, err] = this->rig.backend().open(bus);
+    const auto [port, err] = this->rig.backend().open(bus, {});
     EXPECT_EQ(port, nullptr);
     ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
     EXPECT_EQ(

@@ -907,7 +907,7 @@ std::pair<Link, x::errors::Error> Backend::prepare(const synnax::can::bus::Bus &
 }
 
 std::pair<std::unique_ptr<Port>, x::errors::Error>
-Backend::open(const synnax::can::bus::Bus &props) {
+Backend::open(const synnax::can::bus::Bus &props, const std::vector<Filter> &filters) {
     if (!std::holds_alternative<synnax::can::bus::SocketcanAdapter>(props.adapter))
         return {nullptr, wrong_backend(props, "SocketCAN interfaces")};
     const auto &port = interface_name(props);
@@ -945,7 +945,7 @@ Backend::open(const synnax::can::bus::Bus &props) {
             port + ": failed to turn on the copies of sent frames"
         ))
         return {nullptr, err};
-    if (const auto err = filter_socket(fd, this->calls, port, {}))
+    if (const auto err = filter_socket(fd, this->calls, port, filters))
         return {nullptr, err};
     if (const auto err = set_option(
             fd,

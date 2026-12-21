@@ -28,6 +28,10 @@ namespace driver::can::canlib {
 /// @brief STATE_PERIOD is how often a port asks its adapter for the state of the
 /// controller. The adapter answers later, so a read can give a state this old.
 const x::telem::TimeSpan STATE_PERIOD = 100 * x::telem::MILLISECOND;
+/// @brief CONFIRM_WAIT is how long a port waits for the answer to a request for the
+/// state before it gives a better state. After a bus-off, a Kvaser Leaf can report a
+/// better state than its controller has.
+const x::telem::TimeSpan CONFIRM_WAIT = 10 * x::telem::MILLISECOND;
 /// @brief STATISTICS_PERIOD is how often a port asks its adapter for the bus load.
 /// Kvaser adapters measure it about once a second.
 const x::telem::TimeSpan STATISTICS_PERIOD = x::telem::SECOND;
@@ -60,6 +64,6 @@ public:
     Listing list() override;
 
     std::pair<std::unique_ptr<Port>, x::errors::Error>
-    open(const synnax::can::bus::Bus &bus) override;
+    open(const synnax::can::bus::Bus &bus, const std::vector<Filter> &filters) override;
 };
 }

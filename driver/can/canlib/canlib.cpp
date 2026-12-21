@@ -319,6 +319,10 @@ class ChannelPort final : public can::Port {
     std::int64_t time = 0;
     Health health;
     std::chrono::steady_clock::time_point next_state;
+    /// @brief confirm_at is when the port gives a better state that the adapter
+    /// reported, after it asked the adapter for the state again. It is nothing while no
+    /// better state waits.
+    std::optional<std::chrono::steady_clock::time_point> confirm_at;
     std::chrono::steady_clock::time_point next_statistics;
     /// @brief measured is true once the adapter was asked for its statistics.
     bool measured = false;
@@ -559,6 +563,25 @@ class ChannelPort final : public can::Port {
         return this->listen();
     }
 
+    /// @brief sets the state of the controller to state, which the adapter reported at
+    /// at. A better state waits CONFIRM_WAIT for the answer to a request made after it.
+    [[nodiscard]] x::errors::Error
+    settle(const ErrorState state, const std::chrono::steady_clock::time_point at) {
+        if (state < this->health.state) {
+            if (!this->confirm_at.has_value()) {
+                this->confirm_at = at + CONFIRM_WAIT.chrono();
+                const auto status = this->api.request_chip_status(this->rx);
+                if (status < 0 && !unsupported(status))
+                    return this->failed("ask for its state", status);
+                return x::errors::NIL;
+            }
+            if (at < *this->confirm_at) return x::errors::NIL;
+        }
+        this->health.state = state;
+        this->confirm_at.reset();
+        return x::errors::NIL;
+    }
+
     /// @brief takes the health of the controller, and asks the adapter for the next
     /// one when it is due.
     x::errors::Error poll() {
@@ -573,10 +596,11 @@ class ChannelPort final : public can::Port {
         std::uint32_t flags = 0;
         if (const auto status = this->api.read_status(this->rx, &flags); status < 0)
             return this->failed("read its state", status);
-        this->health.state = std::max(
+        const auto state = std::max(
             state_of(flags),
             this->host->watches.take(this->watch)
         );
+        if (const auto err = this->settle(state, at)) return err;
         if (this->health.state == ErrorState::BUS_OFF) return this->park();
         if ((this->capabilities & CAP_ERROR_COUNTERS) != 0) {
             std::uint32_t sent = 0;
@@ -661,8 +685,10 @@ public:
         return std::min(this->watch, 0);
     }
 
-    /// @brief puts the handles on the bus with the settings of bus.
-    x::errors::Error start(const synnax::can::bus::Bus &bus) {
+    /// @brief puts the handles on the bus with the settings of bus, and makes the port
+    /// read the frames that match one of filters.
+    x::errors::Error
+    start(const synnax::can::bus::Bus &bus, const std::vector<Filter> &filters) {
         if (this->owner)
             if (const auto err = this->apply(bus)) return err;
         if (const auto err = this->check(bus)) return err;
@@ -675,8 +701,13 @@ public:
              })
             if (const auto status = control(this->api, handle, code, value); status < 0)
                 return this->failed("set up", status);
+        this->filters = filters;
         for (const auto handle: {this->rx, this->tx, this->watch}) {
-            if (const auto err = this->accept(handle, {})) return err;
+            if (const auto err = this->accept(
+                    handle,
+                    handle == this->rx ? filters : std::vector<Filter>{}
+                ))
+                return err;
             if (const auto status = this->api.bus_on(handle); status < 0)
                 return this->failed("go on the bus", status);
         }
@@ -777,6 +808,7 @@ public:
                 "the other program."
             );
         this->health = {};
+        this->confirm_at.reset();
         this->measured = false;
         return x::errors::NIL;
     }
@@ -832,7 +864,7 @@ Listing Backend::list() {
 }
 
 std::pair<std::unique_ptr<Port>, x::errors::Error>
-Backend::open(const synnax::can::bus::Bus &bus) {
+Backend::open(const synnax::can::bus::Bus &bus, const std::vector<Filter> &filters) {
     const auto *adapter = std::get_if<synnax::can::bus::KvaserAdapter>(&bus.adapter);
     if (adapter == nullptr) return {nullptr, wrong_backend(bus, "Kvaser adapters")};
     const auto [host, err] = this->host.get();
@@ -858,7 +890,7 @@ Backend::open(const synnax::can::bus::Bus &bus) {
             open_err = held(describe(*adapter));
         return {nullptr, open_err};
     }
-    if (const auto start_err = port->start(bus)) return {nullptr, start_err};
+    if (const auto start_err = port->start(bus, filters)) return {nullptr, start_err};
     return {std::move(port), x::errors::NIL};
 }
 }

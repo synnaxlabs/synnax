@@ -73,7 +73,7 @@ TEST_F(BackendsTest, ListsInterfacesWhenOneBackendFails) {
 TEST_F(BackendsTest, OpensBusWithBackendOfItsAdapter) {
     synnax::can::bus::Bus bus;
     bus.adapter = CANABLE;
-    ASSERT_NIL_P(this->backends.open(bus));
+    ASSERT_NIL_P(this->backends.open(bus, {}));
     EXPECT_EQ(this->gs_usb->opens(), 1U);
     EXPECT_EQ(this->kvaser->opens(), 0U);
 }
@@ -82,7 +82,7 @@ TEST_F(BackendsTest, OpensBusWithBackendOfItsAdapter) {
 TEST_F(BackendsTest, RefusesAdapterOfNoBackend) {
     synnax::can::bus::Bus bus;
     bus.adapter = synnax::can::bus::SocketcanAdapter{.interface = "can0"};
-    const auto [port, err] = this->backends.open(bus);
+    const auto [port, err] = this->backends.open(bus, {});
     EXPECT_EQ(port, nullptr);
     ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
     EXPECT_EQ(

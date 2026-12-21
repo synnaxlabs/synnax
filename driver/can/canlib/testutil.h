@@ -561,15 +561,12 @@ public:
         }
     };
 
-    /// @brief puts the controller of c in the state of the CHIP_ flags chip, as the
-    /// adapter reports it on its own: each handle of c on the bus reads chip.
-    /// @returns the call to each handle that asked for NOTIFY_STATUS, for the spec to
-    /// make later, as CANlib on Windows can after the handle stops its callback.
+private:
+    /// @brief gives chip to each handle of c on the bus. Requires the mu of state.
+    /// @returns the call to each handle that asked for NOTIFY_STATUS.
     [[nodiscard]] std::vector<Call>
-    late_change(const std::shared_ptr<Channel> &c, const std::uint32_t chip) const {
+    tell(const std::shared_ptr<Channel> &c, const std::uint32_t chip) const {
         std::vector<Call> calls;
-        const std::lock_guard lock(this->state->mu);
-        c->chip = chip;
         for (auto &[handle, h]: this->state->handles) {
             if (h.channel != c || !h.on_bus) continue;
             h.chip = chip;
@@ -581,10 +578,36 @@ public:
         return calls;
     }
 
+public:
+    /// @brief puts the controller of c in the state of the CHIP_ flags chip, as the
+    /// adapter reports it on its own: each handle of c on the bus reads chip.
+    /// @returns the call to each handle that asked for NOTIFY_STATUS, for the spec to
+    /// make later, as CANlib on Windows can after the handle stops its callback.
+    [[nodiscard]] std::vector<Call>
+    late_change(const std::shared_ptr<Channel> &c, const std::uint32_t chip) const {
+        const std::lock_guard lock(this->state->mu);
+        c->chip = chip;
+        return this->tell(c, chip);
+    }
+
     /// @brief does late_change, then makes its calls on this thread.
     void change(const std::shared_ptr<Channel> &c, const std::uint32_t chip) const {
         const std::lock_guard calling(this->state->notifying);
         for (const auto &call: this->late_change(c, chip))
+            call();
+    }
+
+    /// @brief makes the adapter report chip to each handle of c on the bus, and calls
+    /// back, while the controller keeps its state, as a Leaf can after a bus-off. The
+    /// next request for the state gives the state of the controller.
+    void report(const std::shared_ptr<Channel> &c, const std::uint32_t chip) const {
+        const std::lock_guard calling(this->state->notifying);
+        std::vector<Call> calls;
+        {
+            const std::lock_guard lock(this->state->mu);
+            calls = this->tell(c, chip);
+        }
+        for (const auto &call: calls)
             call();
     }
 

@@ -307,13 +307,15 @@ public:
         return this->state->sent;
     }
 
-    /// @returns the filters of each set_filters, in order.
+    /// @returns the filters of each open that gave a port and each set_filters, in
+    /// order.
     [[nodiscard]] std::vector<std::vector<Filter>> filters() const {
         const std::lock_guard lock(this->state->mu);
         return this->state->filters;
     }
 
-    /// @returns the filters that the last set_filters set, or none before the first.
+    /// @returns the filters that the last open or set_filters set, or none before the
+    /// first.
     [[nodiscard]] std::vector<Filter> current_filters() const {
         const std::lock_guard lock(this->state->mu);
         if (this->state->filters.empty()) return {};
@@ -349,12 +351,15 @@ public:
         return this->state->listing;
     }
 
-    std::pair<std::unique_ptr<Port>, x::errors::Error>
-    open(const synnax::can::bus::Bus &bus) override {
+    std::pair<std::unique_ptr<Port>, x::errors::Error> open(
+        const synnax::can::bus::Bus &bus,
+        const std::vector<Filter> &filters
+    ) override {
         const std::lock_guard lock(this->state->mu);
         this->state->buses.push_back(bus);
         if (this->state->err) return {nullptr, this->state->err};
         this->state->opens++;
+        this->state->filters.push_back(filters);
         return {std::make_unique<FakePort>(this->state), x::errors::NIL};
     }
 };

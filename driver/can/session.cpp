@@ -102,7 +102,9 @@ Session::Session(
     bus(std::move(bus)),
     claim(std::move(claim)),
     backoff(this->cfg.min_backoff),
-    reporter(std::move(report), this->cfg.now) {
+    reporter(std::move(report), this->cfg.now) {}
+
+void Session::start() {
     this->loop = std::thread(&Session::run, this);
 }
 
@@ -183,20 +185,15 @@ void Session::reopen() {
         this->cv.wait_for(lock, wait, [this] { return this->stopping; });
         return;
     }
-    auto [p, err] = this->cfg.backend->open(this->bus);
-    if (err) {
-        this->fail(err);
-        return;
-    }
     std::vector<Selector> selectors;
     std::uint64_t change = 0;
     {
         std::lock_guard lock(this->mu);
         std::tie(selectors, change) = this->selectors();
     }
-    if (const auto set_err = p->set_filters(port_filters(selectors))) {
-        p->close();
-        this->fail(set_err);
+    auto [p, err] = this->cfg.backend->open(this->bus, port_filters(selectors));
+    if (err) {
+        this->fail(err);
         return;
     }
     this->state.reset();
@@ -398,63 +395,82 @@ x::errors::Error Session::wait_ready() {
 
 Sessions::Sessions(Session::Config cfg): cfg(std::move(cfg)) {}
 
-std::pair<std::shared_ptr<Session>, x::errors::Error>
-Sessions::acquire(const synnax::can::bus::Bus &bus, const Report &report) {
+std::tuple<std::shared_ptr<Session>, bool, x::errors::Error>
+Sessions::find(const synnax::can::bus::Bus &bus, const Report &report) {
     const auto key = bus.key.to_string();
     auto wanted = settings(bus);
-    std::shared_ptr<Session> session;
-    {
-        std::lock_guard lock(this->mu);
-        auto &entry = this->entries[key];
-        session = entry.session.lock();
-        if (session != nullptr && entry.settings != wanted)
-            return {
-                nullptr,
-                x::errors::Error(
-                    transport::CONFIG_ERROR,
-                    "Another task has the CAN bus '" + bus.name +
-                        "' open with other settings. Stop the tasks on the bus, then "
-                        "start them again."
-                ),
-            };
-        if (session == nullptr) {
-            const auto name = describe(bus.adapter);
-            auto [claim, holder] = bus::Holders::take(
-                this->interfaces,
-                name,
-                key,
-                bus.name
-            );
-            if (holder.has_value())
-                return {
-                    nullptr,
-                    x::errors::Error(
-                        transport::CONFIG_ERROR,
-                        "The CAN bus '" + *holder + "' has interface " + name +
-                            " open. Two buses cannot share one interface. Change the "
-                            "interface of one of them."
-                    ),
-                };
-            session = std::make_shared<Session>(
-                this->cfg,
-                bus,
-                std::move(claim),
-                [reports = entry.reports,
-                 created = ++entry.reports->created,
-                 report](const synnax::can::bus::Status &status) {
-                    // A released session can report after the next one opens.
-                    std::lock_guard order(reports->mu);
-                    if (created < reports->latest) return;
-                    reports->latest = created;
-                    report(status);
-                }
-            );
-            entry.session = session;
-            entry.settings = std::move(wanted);
-        }
+    std::lock_guard lock(this->mu);
+    auto &entry = this->entries[key];
+    auto session = entry.session.lock();
+    if (session != nullptr) {
+        if (entry.settings == wanted)
+            return {std::move(session), false, x::errors::NIL};
+        return {
+            nullptr,
+            false,
+            x::errors::Error(
+                transport::CONFIG_ERROR,
+                "Another task has the CAN bus '" + bus.name +
+                    "' open with other settings. Stop the tasks on the bus, then "
+                    "start them again."
+            ),
+        };
     }
-    if (const auto err = session->wait_ready().skip(transport::UNREACHABLE_ERROR))
-        return {nullptr, err};
+    const auto name = describe(bus.adapter);
+    auto [claim, holder] = bus::Holders::take(this->interfaces, name, key, bus.name);
+    if (holder.has_value())
+        return {
+            nullptr,
+            false,
+            x::errors::Error(
+                transport::CONFIG_ERROR,
+                "The CAN bus '" + *holder + "' has interface " + name +
+                    " open. Two buses cannot share one interface. Change the "
+                    "interface of one of them."
+            ),
+        };
+    session = std::make_shared<Session>(
+        this->cfg,
+        bus,
+        std::move(claim),
+        [reports = entry.reports,
+         created = ++entry.reports->created,
+         report](const synnax::can::bus::Status &status) {
+            // A released session can report after the next one opens.
+            std::lock_guard order(reports->mu);
+            if (created < reports->latest) return;
+            reports->latest = created;
+            report(status);
+        }
+    );
+    entry.session = session;
+    entry.settings = std::move(wanted);
+    return {std::move(session), true, x::errors::NIL};
+}
+
+x::errors::Error Sessions::ready(Session &session, const bool created) {
+    if (created) session.start();
+    return session.wait_ready().skip(transport::UNREACHABLE_ERROR);
+}
+
+std::pair<std::shared_ptr<Session>, x::errors::Error>
+Sessions::acquire(const synnax::can::bus::Bus &bus, const Report &report) {
+    auto [session, created, err] = this->find(bus, report);
+    if (err) return {nullptr, err};
+    if (const auto ready_err = ready(*session, created)) return {nullptr, ready_err};
     return {std::move(session), x::errors::NIL};
+}
+
+std::pair<std::unique_ptr<Subscription>, x::errors::Error> Sessions::subscribe(
+    const synnax::can::bus::Bus &bus,
+    const Report &report,
+    std::vector<Selector> selectors,
+    const std::size_t capacity
+) {
+    auto [session, created, err] = this->find(bus, report);
+    if (err) return {nullptr, err};
+    auto sub = session->subscribe(std::move(selectors), capacity);
+    if (const auto ready_err = ready(*session, created)) return {nullptr, ready_err};
+    return {std::move(sub), x::errors::NIL};
 }
 }

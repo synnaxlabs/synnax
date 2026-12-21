@@ -95,9 +95,7 @@ protected:
     /// @returns a port on bus that reads the frames that match filters.
     std::unique_ptr<Port>
     open(const synnax::can::bus::Bus &bus, const std::vector<Filter> &filters) {
-        auto port = ASSERT_NIL_P(this->rig.backend().open(bus));
-        EXPECT_NIL(port->set_filters(filters));
-        return port;
+        return ASSERT_NIL_P(this->rig.backend().open(bus, filters));
     }
 
     /// @returns a port on the bus of the rig that reads the frames that match filters.
@@ -122,13 +120,16 @@ TYPED_TEST_P(Contract, ListsInterface) {
 
 /// @brief it should say that an adapter is missing when the host does not have it.
 TYPED_TEST_P(Contract, OpenReportsMissingAdapter) {
-    ASSERT_OCCURRED_AS_P(this->rig.backend().open(this->rig.missing()), MISSING_ERROR);
+    ASSERT_OCCURRED_AS_P(
+        this->rig.backend().open(this->rig.missing(), {}),
+        MISSING_ERROR
+    );
 }
 
 /// @brief it should refuse a bus whose adapter another backend opens.
 TYPED_TEST_P(Contract, OpenRefusesAdapterOfAnotherBackend) {
     const auto bus = this->rig.foreign();
-    const auto [port, err] = this->rig.backend().open(bus);
+    const auto [port, err] = this->rig.backend().open(bus, {});
     EXPECT_EQ(port, nullptr);
     ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
     EXPECT_NE(
@@ -218,10 +219,9 @@ TYPED_TEST_P(Contract, LeavesOutRemoteFrames) {
     );
 }
 
-/// @brief it should read no frames before its filters are set, or with no filters, as
-/// for a bus with only write tasks.
+/// @brief it should read no frames with no filters, as for a bus with only write tasks.
 TYPED_TEST_P(Contract, ReadsNoFramesWithNoFilters) {
-    const auto reader = ASSERT_NIL_P(this->rig.backend().open(this->rig.bus()));
+    const auto reader = ASSERT_NIL_P(this->rig.backend().open(this->rig.bus(), {}));
     const auto writer = this->open_peer();
     const auto send = [&writer] {
         for (const std::uint32_t id: {0x0, 0x123, 0x7FF})
