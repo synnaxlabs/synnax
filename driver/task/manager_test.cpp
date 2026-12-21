@@ -825,15 +825,24 @@ protected:
         ASSERT_EVENTUALLY_EQ(state->exec_count.load(), 1);
     }
 
-    void start_manager(std::unique_ptr<Factory> factory, ManagerConfig cfg = {}) {
+    /// @brief starts a manager and waits for its run to start. With via set, the
+    /// manager reaches the Core through via instead of client.
+    void start_manager(
+        std::unique_ptr<Factory> factory,
+        ManagerConfig cfg = {},
+        const std::shared_ptr<synnax::Synnax> &via = nullptr
+    ) {
+        auto c = client;
+        auto r = rack;
+        if (via != nullptr) {
+            c = via;
+            r = ASSERT_NIL_P(via->racks.retrieve(rack.key));
+        }
         manager = std::make_unique<Manager>(
-            rack,
-            client,
+            r,
+            c,
             std::move(factory),
-            std::pair{
-                ::driver::outbox::testutil::open(client->statuses),
-                x::errors::NIL
-            },
+            std::pair{::driver::outbox::testutil::open(c->statuses), x::errors::NIL},
             cfg
         );
         std::promise<void> started;
@@ -5788,6 +5797,22 @@ public:
         return {std::make_unique<Handle>(this->scripted), x::errors::NIL};
     }
 };
+
+/// @brief returns a client whose streamer reads from stream, and queues the open ack.
+std::shared_ptr<synnax::Synnax> scripted_client(
+    const std::shared_ptr<ScriptedStream> &stream,
+    const synnax::Config &conn = test_client_config()
+) {
+    const auto c = std::make_shared<synnax::Synnax>(conn);
+    c->telem = synnax::framer::Client(
+        std::make_unique<ScriptedStreamerClient>(stream),
+        nullptr,
+        nullptr,
+        c->channels
+    );
+    stream->push({});
+    return c;
+}
 }
 
 /// @brief it should apply a command that arrived before a missed marker, remove a task
@@ -5808,30 +5833,7 @@ TEST_F(TaskManagerTest, MissedTaskChangesSyncTasksInPlace) {
     auto factory = std::make_unique<RunningTaskFactory>();
     auto *f = factory.get();
     const auto stream = std::make_shared<ScriptedStream>();
-    const auto managed = std::make_shared<synnax::Synnax>(new_test_client());
-    managed->telem = synnax::framer::Client(
-        std::make_unique<ScriptedStreamerClient>(stream),
-        nullptr,
-        nullptr,
-        managed->channels
-    );
-    // The open ack.
-    stream->push({});
-    const auto managed_rack = ASSERT_NIL_P(managed->racks.retrieve(rack.key));
-    manager = std::make_unique<Manager>(
-        managed_rack,
-        managed,
-        std::move(factory),
-        std::pair{::driver::outbox::testutil::open(managed->statuses), x::errors::NIL}
-    );
-    std::promise<void> started;
-    thread = std::thread([&] {
-        ASSERT_NIL(manager->run([&] { started.set_value(); }));
-    });
-    ASSERT_EQ(
-        started.get_future().wait_for((5 * x::telem::SECOND).chrono()),
-        std::future_status::ready
-    );
+    start_manager(std::move(factory), {}, scripted_client(stream));
     ASSERT_EVENTUALLY_EQ(built(*f).size(), 2);
     // The stream never delivers this delete.
     ASSERT_NIL(rack.tasks.del(deleted.key));
@@ -5888,30 +5890,7 @@ TEST_F(TaskManagerTest, MissedChangesReadControlStateAndRackNameAgain) {
     auto factory = std::make_unique<ContextCaptureFactory>();
     auto *f = factory.get();
     const auto stream = std::make_shared<ScriptedStream>();
-    const auto managed = std::make_shared<synnax::Synnax>(new_test_client());
-    managed->telem = synnax::framer::Client(
-        std::make_unique<ScriptedStreamerClient>(stream),
-        nullptr,
-        nullptr,
-        managed->channels
-    );
-    // The open ack.
-    stream->push({});
-    const auto managed_rack = ASSERT_NIL_P(managed->racks.retrieve(rack.key));
-    manager = std::make_unique<Manager>(
-        managed_rack,
-        managed,
-        std::move(factory),
-        std::pair{::driver::outbox::testutil::open(managed->statuses), x::errors::NIL}
-    );
-    std::promise<void> started;
-    thread = std::thread([&] {
-        ASSERT_NIL(manager->run([&] { started.set_value(); }));
-    });
-    ASSERT_EQ(
-        started.get_future().wait_for((5 * x::telem::SECOND).chrono()),
-        std::future_status::ready
-    );
+    start_manager(std::move(factory), {}, scripted_client(stream));
     ASSERT_NE(f->captured_ctx, nullptr);
     const auto states = f->captured_ctx->control_states();
     // The scripted stream never delivers this transfer or this rename.
@@ -5970,16 +5949,8 @@ TEST_F(TaskManagerTest, FailedControlReadOnAMissKeepsTheMirror) {
     auto conn = test_client_config();
     conn.host = "127.0.0.1";
     conn.port = pipe->port;
-    const auto managed = std::make_shared<synnax::Synnax>(conn);
     const auto stream = std::make_shared<ScriptedStream>();
-    managed->telem = synnax::framer::Client(
-        std::make_unique<ScriptedStreamerClient>(stream),
-        nullptr,
-        nullptr,
-        managed->channels
-    );
-    // The open ack.
-    stream->push({});
+    const auto managed = scripted_client(stream, conn);
     auto factory = std::make_unique<ContextCaptureFactory>();
     auto *f = factory.get();
     const auto managed_rack = ASSERT_NIL_P(managed->racks.retrieve(rack.key));
@@ -6190,37 +6161,15 @@ protected:
             conn.host = "127.0.0.1";
             conn.port = pipe->port;
         }
-        const auto managed = std::make_shared<synnax::Synnax>(conn);
-        managed->telem = synnax::framer::Client(
-            std::make_unique<ScriptedStreamerClient>(this->scripted.stream),
-            nullptr,
-            nullptr,
-            managed->channels
-        );
+        const auto managed = scripted_client(this->scripted.stream, conn);
         managed->control = synnax::control::Client(this->scripted.control);
-        // The open ack.
-        this->scripted.stream->push({});
         first();
         auto factory = std::make_unique<ContextCaptureFactory>();
         this->scripted.factory = factory.get();
-        const auto managed_rack = ASSERT_NIL_P(managed->racks.retrieve(rack.key));
-        manager = std::make_unique<Manager>(
-            managed_rack,
-            managed,
+        start_manager(
             std::move(factory),
-            std::pair{
-                ::driver::outbox::testutil::open(managed->statuses),
-                x::errors::NIL
-            },
-            ManagerConfig{.poll_interval = poll_interval}
-        );
-        std::promise<void> started;
-        thread = std::thread([&] {
-            ASSERT_NIL(manager->run([&] { started.set_value(); }));
-        });
-        ASSERT_EQ(
-            started.get_future().wait_for((5 * x::telem::SECOND).chrono()),
-            std::future_status::ready
+            ManagerConfig{.poll_interval = poll_interval},
+            managed
         );
     }
 
