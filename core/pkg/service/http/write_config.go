@@ -13,7 +13,6 @@ import (
 	"context"
 	"strconv"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
@@ -90,7 +89,7 @@ func (r writeResolver) hash(
 	if err := r.servers.Hash(ctx, snap, h, cfg.Device); err != nil {
 		return err
 	}
-	writes, _, err := r.writesOf(ctx, snap, cfg)
+	writes, err := writesOf(cfg)
 	if err != nil {
 		return err
 	}
@@ -113,11 +112,11 @@ func (r writeResolver) checkReferences(
 			)
 		}
 	}
-	writes, icds, err := r.writesOf(ctx, snap, cfg)
+	writes, err := writesOf(cfg)
 	if err != nil {
 		return err
 	}
-	if err = r.writes.Check(ctx, snap, writes, icds, nil, nil); err != nil {
+	if err = r.writes.Check(ctx, snap, writes, nil, nil, nil); err != nil {
 		return err
 	}
 	return r.writes.CheckBound(ctx, snap, writes)
@@ -131,11 +130,11 @@ func (r writeResolver) check(
 	cfg *WriteConfig,
 	keep config.Keep,
 ) error {
-	writes, icds, err := r.writesOf(ctx, snap, cfg)
+	writes, err := writesOf(cfg)
 	if err != nil {
 		return err
 	}
-	return r.writes.Check(ctx, snap, writes, icds, nil, keep)
+	return r.writes.Check(ctx, snap, writes, nil, nil, keep)
 }
 
 // detachReferences removes from the endpoints of cfg each binding of a field that its
@@ -174,48 +173,32 @@ func detachMessages(_ context.Context, _ gorp.Tx, cfg *WriteConfig) error {
 	return nil
 }
 
-// writesOf returns the write of each enabled endpoint of cfg that names an ICD, and
-// the ICDs that they name, read through snap. It returns a validation error for an
-// endpoint that names only one of an ICD and
-// a message.
-func (r writeResolver) writesOf(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	cfg *WriteConfig,
-) ([]write.Write, map[icd.Key]icd.ICD, error) {
-	var keys []icd.Key
+// writesOf returns the write of each enabled endpoint of cfg that names an ICD. It
+// returns a validation error for an endpoint that names only one of an ICD and a
+// message.
+func writesOf(cfg *WriteConfig) ([]write.Write, error) {
+	var writes []write.Write
 	for i, ep := range cfg.Endpoints {
 		path := []string{"endpoints", strconv.Itoa(i)}
 		switch {
 		case ep.ICD != nil && ep.Message == nil:
-			return nil, nil, validate.PathedError(
+			return nil, validate.PathedError(
 				validate.Errorf("required for an endpoint with an ICD"),
 				append(path, "message")...,
 			)
 		case ep.ICD == nil && ep.Message != nil:
-			return nil, nil, validate.PathedError(
+			return nil, validate.PathedError(
 				validate.Errorf("required for an endpoint with a message"),
 				append(path, "icd")...,
 			)
 		case ep.ICD != nil && !ep.Disabled:
-			keys = append(keys, *ep.ICD)
+			writes = append(writes, write.Write{
+				Path:    append(path, "message"),
+				ICD:     *ep.ICD,
+				Message: *ep.Message,
+				HTTP:    true,
+			})
 		}
 	}
-	icds, err := icdsOf(ctx, snap, r.icds, lo.Uniq(keys), nil)
-	if err != nil {
-		return nil, nil, err
-	}
-	var writes []write.Write
-	for i, ep := range cfg.Endpoints {
-		if ep.ICD == nil || ep.Disabled {
-			continue
-		}
-		writes = append(writes, write.Write{
-			Path:    []string{"endpoints", strconv.Itoa(i), "message"},
-			ICD:     *ep.ICD,
-			Message: *ep.Message,
-			HTTP:    true,
-		})
-	}
-	return writes, icds, nil
+	return writes, nil
 }

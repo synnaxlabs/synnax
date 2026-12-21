@@ -127,14 +127,11 @@ func (r readResolver) hash(
 	if err := r.servers.Hash(ctx, snap, h, cfg.Device); err != nil {
 		return err
 	}
-	icds, err := icdsOf(ctx, snap, r.icds, readICDs(cfg), nil)
-	if err != nil {
+	// A hash needs no names, so the reads and requests take no ICDs.
+	if err := r.reads.Hash(ctx, snap, h, readsOf(cfg, nil)); err != nil {
 		return err
 	}
-	if err = r.reads.Hash(ctx, snap, h, readsOf(cfg, icds)); err != nil {
-		return err
-	}
-	return r.writes.Hash(ctx, snap, h, requestsOf(cfg, icds))
+	return r.writes.Hash(ctx, snap, h, requestsOf(cfg, nil))
 }
 
 // checkReferences checks each enabled endpoint of cfg as check does. It also refuses an
