@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -240,7 +241,8 @@ using RetrieveChannels = std::function<
 /// @brief retrieves the channels of a writer and registers their clocks with the bus
 /// before it opens the writer on the Core, so a transient Core error fails the open and
 /// the forwarder backs off. A failed retrieve gives the channels the clocks that the
-/// bus kept from an earlier retrieve. Once the clocks are registered, it only opens.
+/// bus kept from an earlier retrieve. Once the clocks are registered, it only opens,
+/// and each open names the data types of the first retrieve for its channels.
 /// open_writer is called from one forwarder thread, and channels from any thread.
 class ClockFactory final : public ::driver::pipeline::WriterFactory {
     std::shared_ptr<::driver::pipeline::WriterFactory> server;
@@ -274,7 +276,14 @@ public:
             std::lock_guard lock(this->mu);
             this->retrieved = std::move(channels);
         }
-        return this->server->open_writer(config, canceler);
+        // A task writes the types its channels had when it started, so every open of
+        // its writer, a reopen or a drain of its spool, names them after a channel
+        // edit.
+        auto cfg = config;
+        for (const auto &ch: this->channels())
+            if (std::ranges::find(cfg.channels, ch.key) != cfg.channels.end())
+                cfg.data_types.try_emplace(ch.key, ch.data_type);
+        return this->server->open_writer(cfg, canceler);
     }
 
     /// @returns the channels of the writer, or none before the first retrieve
