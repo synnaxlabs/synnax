@@ -1118,6 +1118,90 @@ var _ = Describe("Move", func() {
 			Expect(shown(ctx, p)).To(Equal([]channel.Key{dead.Key()}))
 		})
 
+		Describe("Edits", func() {
+			var (
+				folder group.Group
+				live   channel.Channel
+			)
+			edits := []channel.Action{
+				channel.NewSetAction(channel.SetPayload{
+					Path:  []string{"description"},
+					Value: "Inlet pressure",
+				}),
+				channel.NewSetAction(channel.SetPayload{
+					Path:  []string{"data_type"},
+					Value: telem.Float64T,
+				}),
+			}
+			renameAndEdit := func(
+				ctx SpecContext,
+				name string,
+				acts ...channel.Action,
+			) error {
+				return db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := svc.ApplyRename(
+						ctx,
+						tx,
+						live.Key(),
+						name,
+						nil,
+						impact.ApplyOptions{},
+						acts...,
+					)
+					return err
+				})
+			}
+			read := func(ctx SpecContext) channel.Channel {
+				GinkgoHelper()
+				var ch channel.Channel
+				Expect(channels.NewRetrieve().
+					Where(channel.MatchKeys(live.Key())).
+					Entry(&ch).
+					Exec(ctx, db)).To(Succeed())
+				return ch
+			}
+			BeforeEach(func(ctx SpecContext) {
+				folder = createFolder(ctx, nil)
+				live = create(ctx, UniqueChannelName(), &folder)
+				live = read(ctx)
+				Expect(live.DataType).ToNot(Equal(telem.Float64T))
+			})
+
+			It("Should apply the edits with the rename", func(ctx SpecContext) {
+				name := UniqueChannelName()
+				Expect(renameAndEdit(ctx, name, edits...)).To(Succeed())
+				want := live
+				want.Name = name
+				want.Description = "Inlet pressure"
+				want.DataType = telem.Float64T
+				Expect(read(ctx)).To(Equal(want))
+			})
+
+			It("Should keep every value when the data type is refused", func(
+				ctx SpecContext,
+			) {
+				Expect(renameAndEdit(
+					ctx,
+					UniqueChannelName(),
+					edits[0],
+					channel.NewSetAction(channel.SetPayload{
+						Path:  []string{"data_type"},
+						Value: telem.DataType("nope"),
+					}),
+				)).To(MatchError(ContainSubstring("unknown data type")))
+				Expect(read(ctx)).To(Equal(live))
+			})
+
+			It("Should keep every value when the name is refused", func(
+				ctx SpecContext,
+			) {
+				taken := create(ctx, UniqueChannelName(), &folder)
+				Expect(renameAndEdit(ctx, taken.Name, edits...)).
+					To(MatchError(validate.ErrValidation))
+				Expect(read(ctx)).To(Equal(live))
+			})
+		})
+
 		It("Should refuse the rename of a built-in channel", func(ctx SpecContext) {
 			builtin := channel.Channel{
 				Name:     UniqueChannelName(),

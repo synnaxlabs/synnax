@@ -284,6 +284,37 @@ describe("useEditModal", () => {
       expect(await readName(ch.key)).toBe(ch.name);
     });
 
+    const retype = async (from: string, to: string): Promise<void> => {
+      fireEvent.click(screen.getByRole("button", { name: `Data type ${from}` }));
+      fireEvent.click(await screen.findByText(to));
+    };
+
+    it("should save a new name, description, and data type together", async () => {
+      const ch = await createChannel("Old text");
+      await openName(ch);
+      type(await screen.findByRole("textbox", { name: "Description" }), "New text");
+      await retype("float32", "float64");
+      const name = uniqueName("renamed");
+      await save(name);
+      await waitForClose();
+      const stored = await createTestClient().channels.retrieve(ch.key);
+      expect(stored.name).toBe(name);
+      expect(stored.description).toBe("New text");
+      expect(stored.dataType.equals(DataType.FLOAT64)).toBe(true);
+    });
+
+    it("should save nothing when the name of an edit with a new data type is taken", async () => {
+      const taken = await createChannel();
+      const ch = await createChannel("Kept");
+      await openName(ch);
+      await retype("float32", "float64");
+      await save(taken.name);
+      await screen.findByText(/^Name .*already/);
+      const stored = await createTestClient().channels.retrieve(ch.key);
+      expect(stored.name).toBe(ch.name);
+      expect(stored.dataType.equals(DataType.FLOAT32)).toBe(true);
+    });
+
     it("should say why when the user may not rename the channel", async () => {
       const ch = await createChannel();
       const user = await createTestClientWithPolicy(client, {

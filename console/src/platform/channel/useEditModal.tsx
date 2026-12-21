@@ -110,12 +110,14 @@ const Edit = ({ payload, close }: Modals.ContentProps<EditModalParams, void>) =>
       if (!parsedName.success) nameRef.current?.focus();
       return;
     }
-    const renamed = name !== payload.name;
-    const described = parsed.data !== initialDescription;
-    if (renamed) {
+    const edits = {
+      description: parsed.data !== initialDescription ? parsed.data : undefined,
+      dataType: retyped ? dataType : undefined,
+    };
+    if (name !== payload.name) {
       handleError(async () => {
         const applied = await planRename({
-          change: impact.renameChannel(key, name),
+          change: impact.renameChannel(key, name, edits),
           names: [payload.name],
           onRefused: handleRefused,
         });
@@ -123,15 +125,11 @@ const Edit = ({ payload, close }: Modals.ContentProps<EditModalParams, void>) =>
       }, `Failed to update ${payload.name}`);
       return;
     }
-    if (!described && !retyped) {
+    if (edits.description == null && edits.dataType == null) {
       close();
       return;
     }
-    update({
-      key,
-      description: described ? parsed.data : undefined,
-      dataType: retyped ? dataType : undefined,
-    });
+    update({ key, ...edits });
   };
   return (
     <Modal.Frame className={CSS.BE("channel", "edit-modal")}>
