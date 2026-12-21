@@ -350,7 +350,7 @@ var _ = Describe("Data type changes", func() {
 		)
 
 		DescribeTable("Should read each sample once in chunks that end at the change",
-			func(ctx SpecContext, before, after telem.Series, backward bool) {
+			func(ctx SpecContext, before, after, points telem.Series, backward bool) {
 				writeAcross(ctx, before, after)
 				i := MustOpen(db.OpenIterator(cesium.IteratorConfig{
 					Bounds:        (10 * s).Range(18 * s),
@@ -371,7 +371,7 @@ var _ = Describe("Data type changes", func() {
 					}
 				}
 				Expect(i.Error()).To(Succeed())
-				for _, want := range []telem.Series{before, after} {
+				for _, want := range []telem.Series{before, points} {
 					var merged []byte
 					for _, sr := range got {
 						if sr.DataType == want.DataType {
@@ -384,21 +384,31 @@ var _ = Describe("Data type changes", func() {
 			Entry("forward, from numbers to text",
 				telem.NewSeriesV[float32](1, 2),
 				telem.NewSeriesV("a", "bb", "ccc", "d", "ee", "fff"),
+				telem.NewSeriesV("a", "bb", "ccc", "d", "ee", "fff"),
 				false,
 			),
-			Entry("backward, from text to numbers",
-				telem.NewSeriesV("a", "bb", "ccc", "d", "ee", "fff"),
+			Entry("backward, from numbers to text",
 				telem.NewSeriesV[float32](1, 2),
+				telem.NewSeriesV("a", "bb", "ccc", "d", "ee", "fff"),
+				telem.NewSeriesV("a", "bb", "ccc", "d", "ee", "fff"),
+				true,
+			),
+			Entry("backward, from text to numbers that start inside a group",
+				telem.NewSeriesV("a", "bb"),
+				telem.NewSeriesV(3.0, 4, 5, 6, 7, 8),
+				telem.NewSeriesV(3.0, 4, 5, 8),
 				true,
 			),
 			Entry("forward, to a type of another density",
 				telem.NewSeriesV[float32](1, 2),
-				telem.NewSeriesV(3.0, 4),
+				telem.NewSeriesV(3.0, 4, 5, 6, 7, 8),
+				telem.NewSeriesV(3.0, 4, 5, 8),
 				false,
 			),
 			Entry("backward, to a type of another density",
 				telem.NewSeriesV[float32](1, 2),
-				telem.NewSeriesV(3.0, 4),
+				telem.NewSeriesV(3.0, 4, 5, 6, 7, 8),
+				telem.NewSeriesV(3.0, 4, 5, 8),
 				true,
 			),
 		)
