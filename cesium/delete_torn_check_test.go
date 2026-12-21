@@ -192,8 +192,9 @@ func (f rootSyncRefuseFS) SyncDir(name string) error {
 }
 
 var _ = Describe("Check: a late removal of a directory whose root sync fails", func() {
-	It("Should leave the key out of Keys and free to create, and keep the channel "+
-		"that the create makes", func(ctx SpecContext) {
+	It("Should list the key as deleted in Keys until its directory goes, then leave "+
+		"it out of Keys and free to create, and keep the channel that the create "+
+		"makes", func(ctx SpecContext) {
 		var (
 			mem       = xfs.NewMem()
 			idx, data = GenerateChannelKey(), GenerateChannelKey()
@@ -246,17 +247,29 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 			}
 			return out
 		}
+		ofKey := func() []cesium.StoredKey {
+			GinkgoHelper()
+			var stored []cesium.StoredKey
+			for _, k := range MustSucceed(db.Keys()) {
+				if k.Key == data {
+					stored = append(stored, k)
+				}
+			}
+			return stored
+		}
 		write(10, 1, 2)
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{data},
 		}))
 		Expect(iter.SeekFirst(ctx)).To(BeTrue())
-		// The call holds the files of the key, so their removal comes after the key
-		// leaves Keys.
+		// The call holds the files of the key, so their removal comes after the
+		// Drop, and Keys lists the key once, as deleted, until then.
 		Expect(iter.NextChunks(ctx, cesium.AutoSpan, func(cesium.Frame) error {
 			Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
-			Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", data)))
+			Eventually(ofKey).Should(
+				Equal([]cesium.StoredKey{{Key: data, Deleted: true}}),
+			)
 			Expect(mem.Exists(dir)).To(BeTrue())
 			return nil
 		})).To(BeTrue())
@@ -272,16 +285,6 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 			ShouldNot(ContainElement(HaveField("Key", data)))
 		write(20, 3, 4)
 		Expect(values()).To(Equal([]int64{3, 4}))
-		ofKey := func() []cesium.StoredKey {
-			GinkgoHelper()
-			var stored []cesium.StoredKey
-			for _, k := range MustSucceed(db.Keys()) {
-				if k.Key == data {
-					stored = append(stored, k)
-				}
-			}
-			return stored
-		}
 		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: data, Size: 16}}))
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
