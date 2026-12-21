@@ -61,6 +61,8 @@ func readoutNode(
 		n.Channel = v.Channel
 		n.StrokeColor = fixed(v.StrokeColor)
 		n.InlineSize = contentSize(v.InlineSize)
+		// With no size, a state indicator drew at the medium size.
+		n.Level = text.LevelH4
 		if level, ok := levels[v.Size]; ok {
 			n.Level = level
 		}

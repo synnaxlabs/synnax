@@ -868,7 +868,7 @@ const readoutNodeConfigZSchema = labeledConfigZ
     /** inlineSize is the width of the content in pixels, not counting the border. */
     inlineSize: zod.uint16.min(1).default(70),
     /** level is the typography level of the displayed content. */
-    level: text.levelZ.default("h4"),
+    level: text.levelZ.default("h5"),
   });
 type ReadoutNodeConfigZSchema = typeof readoutNodeConfigZSchema;
 export interface ReadoutNodeConfigZ extends ReadoutNodeConfigZSchema {}

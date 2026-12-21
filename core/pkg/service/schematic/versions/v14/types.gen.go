@@ -1773,7 +1773,7 @@ func (r *ReadoutNodeConfig) SetDefaults() {
 	r.NumericTelemConfig.SetDefaults()
 	r.StalenessConfig.SetDefaults()
 	r.InlineSize = 70
-	r.Level = text.LevelH4
+	r.Level = text.LevelH5
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

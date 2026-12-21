@@ -75,16 +75,17 @@ var _ = Describe("Readouts", func() {
 	It("Should fill each field that the old node lacks with its default", func(
 		ctx SpecContext,
 	) {
+		want := defaults.Fill(v14.ReadoutNodeConfig{})
+		// Each old node drew at h4 by default, which a new readout does not.
+		want.Level = text.LevelH4
+		Expect(lift(ctx, defaults.Fill(v13.ValueNodeConfig{}))).To(Equal(want))
+		want.InlineSize = 98
 		for _, old := range []v13.NodeConfigVariant{
 			defaults.Fill(v13.StringDisplayNodeConfig{}),
 			defaults.Fill(v13.StateIndicatorNodeConfig{}),
 		} {
-			want := defaults.Fill(v14.ReadoutNodeConfig{})
-			want.InlineSize = 98
 			Expect(lift(ctx, old)).To(Equal(want))
 		}
-		Expect(lift(ctx, defaults.Fill(v13.ValueNodeConfig{}))).
-			To(Equal(defaults.Fill(v14.ReadoutNodeConfig{})))
 	})
 })
 

@@ -680,7 +680,7 @@ NodeConfig union on variant extends v13.NodeConfig {
             """
             @validate min 1
         }
-        level        text.Level = text.LevelH4 {
+        level        text.Level = text.LevelH5 {
             @doc value "is the typography level of the displayed content."
         }
 

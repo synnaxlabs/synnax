@@ -21,7 +21,7 @@ import { Primitive } from "@/schematic/node/general/readout/primitive";
 import { Value } from "@/vis/value";
 
 // The level that a new readout stores.
-const LEVEL: text.Level = "h4";
+const LEVEL: text.Level = "h5";
 // The width that a new readout stores, so a new number does not resize its box.
 const NUMBER_WIDTH = 70;
 
