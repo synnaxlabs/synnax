@@ -77,6 +77,21 @@ These properties are the same for each message format.
   In the Console, a number with no unit is in milliseconds.
 </Field.Item>
 
+<Field.Item
+  label="Reply time"
+  field={{ py: "reply_time", ts: "replyTime" }}
+  type="duration"
+>
+  The longest time that the device takes to answer the message, when a read task sends
+  it as a [request](/reference/hardware/serial/read-task#send-requests). Empty means
+  that the task waits 100 ms. In the Console, a number with no unit is in milliseconds.
+</Field.Item>
+
+<Field.Item label="Replies" field="replies" type="list of message keys" default="[]">
+  The messages of the same ICD that answer the message when a read task sends it as a
+  request. The task stops its wait for a reply when it reads one of them.
+</Field.Item>
+
 </Field.List>
 
 ### Fields
@@ -810,6 +825,23 @@ code, `client.icds.check` returns the problems of an ICD.
   <Problem.Fix>
     Give each its own key. A new message or field with no key gets one when Synnax saves
     it.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={["the reply is not a message of this ICD", 'duplicate reply "<name>"']}
+>
+  <Problem.Cause>
+    The [replies](#messages) of a message name a message that the ICD does not hold, or
+    name one message twice.
+  </Problem.Cause>
+  <Problem.Fix>Remove the reply, or name each message once.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"reply time must be positive"}>
+  <Problem.Cause>The reply time of a message is 0 or less.</Problem.Cause>
+  <Problem.Fix>
+    Set a reply time greater than 0, or clear it to wait 100 ms.
   </Problem.Fix>
 </Problem.Item>
 
