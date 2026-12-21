@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
-	"strings"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -25,9 +24,12 @@ import (
 	"github.com/synnaxlabs/x/set"
 )
 
-// ResolveWriteConfig moves the staged channel and fields of each endpoint of cfg into
-// a new ICD named name, with one JSON message per endpoint, named after its method and
-// path. It sets the ICD and message of each endpoint and clears cfg.Inline. A channel
+// ResolveWriteConfig moves the staged request, channel, and fields of each endpoint of
+// cfg into a new ICD named name, with one JSON message per endpoint, named after its
+// method and path. The message holds the request, with an open parameter for each
+// header and query parameter, whose value the write of the endpoint binds. Each
+// Content-Type header drops, as the message sends the type that v0.62.1 always sent.
+// It sets the ICD and message of each endpoint and clears cfg.Inline. A channel
 // that snap does not hold binds no channel, but the data type of a new one. A channel
 // field with enum values gets states through intern, as icd.LiftWrite gives them.
 // ResolveWriteConfig returns false and no ICD when cfg stages nothing. note receives
@@ -72,10 +74,17 @@ func ResolveWriteConfig(
 			)
 		}
 		ep := &cfg.Endpoints[at]
-		request := strings.TrimSpace(string(ep.Method) + " " + ep.Path)
+		path := "endpoints." + strconv.Itoa(at)
+		r := stagedRequest{
+			method:      e.Method,
+			path:        e.Path,
+			headers:     e.Headers,
+			queryParams: e.QueryParams,
+		}
+		r.repair(true, path, note)
 		msg, write, err := icd.LiftWrite(
 			ctx,
-			inlineWrite(e, request, "endpoints."+strconv.Itoa(at), note),
+			inlineWrite(e, r.requestName(), path, note),
 			found,
 			name,
 			intern,
@@ -84,7 +93,8 @@ func ResolveWriteConfig(
 		if err != nil {
 			return icd.ICD{}, false, err
 		}
-		msg.Name = icdv0.UniqueName(names, request)
+		msg.Name = icdv0.UniqueName(names, r.requestName())
+		liftWriteRequest(r, &msg, &write)
 		ic.Messages[i] = msg
 		ep.ICD, ep.Message = new(ic.Key), &write
 	}

@@ -11,8 +11,11 @@ package http
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"strconv"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
@@ -21,8 +24,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/content"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // readResolver resolves read configs against the ICDs and channels they read.
@@ -32,13 +37,14 @@ type readResolver struct {
 	channels     icdv0.Channels
 	servers      *server.Service
 	reads        read.Resolver
+	writes       write.Resolver
 	ins          alamos.Instrumentation
 }
 
-// resolve moves the inline fields of cfg into a new ICD named name, then checks each
-// endpoint of cfg against its ICD and its channels, read through snap. It returns the
-// write that creates the ICD and the enumerations of its fields, or nil when cfg holds
-// no inline fields.
+// resolve moves the inline requests and fields of cfg into a new ICD named name, then
+// checks each endpoint of cfg, and the request that it sends, against its ICD and its
+// channels, read through snap. It returns the write that creates the ICD and the
+// enumerations of its fields, or nil when cfg holds no inline fields.
 func (r readResolver) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -49,7 +55,7 @@ func (r readResolver) resolve(
 		stored,
 		cfg,
 		func(c *ReadConfig, keep config.Keep) error {
-			return r.reads.Check(ctx, snap, readsOf(c), nil, nil, keep)
+			return r.check(ctx, snap, c, nil, nil, keep)
 		},
 	)
 	if err != nil {
@@ -62,11 +68,11 @@ func (r readResolver) resolve(
 	if err != nil {
 		return nil, err
 	}
-	icds := make(map[icd.Key]icd.ICD)
+	pending := make(map[icd.Key]icd.ICD)
 	if ok {
-		icds[ic.Key] = ic
+		pending[ic.Key] = ic
 	}
-	err = r.reads.Check(ctx, snap, readsOf(cfg), icds, in.Pending(), keep)
+	err = r.check(ctx, snap, cfg, pending, in.Pending(), keep)
 	if err != nil || !ok {
 		return nil, err
 	}
@@ -79,9 +85,39 @@ func (r readResolver) resolve(
 	}, nil
 }
 
+// check checks each enabled endpoint of cfg, and the request that it sends, against
+// its ICD, from pending or else retrieved through snap, and its channels. pending and
+// enumerations hold what a write has yet to create. It goes on past each error that
+// keep keeps.
+func (r readResolver) check(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *ReadConfig,
+	pending map[icd.Key]icd.ICD,
+	enumerations []enumeration.Enumeration,
+	keep config.Keep,
+) error {
+	icds, err := icdsOf(ctx, snap, r.icds, readICDs(cfg), pending)
+	if err != nil {
+		return err
+	}
+	if err = r.reads.Check(
+		ctx,
+		snap,
+		readsOf(cfg, icds),
+		icds,
+		enumerations,
+		keep,
+	); err != nil {
+		return err
+	}
+	return r.writes.Check(ctx, snap, requestsOf(cfg, icds), icds, enumerations, keep)
+}
+
 // hash writes to h how the Driver connects to the server of cfg, and the payload of
-// each ICD message that an enabled endpoint of cfg reads, so an edit to either changes
-// the config hash of the task.
+// each ICD message that an enabled endpoint of cfg reads or sends as its request, with
+// the HTTP request of the message, so an edit to any of them changes the config hash
+// of the task.
 func (r readResolver) hash(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -91,32 +127,51 @@ func (r readResolver) hash(
 	if err := r.servers.Hash(ctx, snap, h, cfg.Device); err != nil {
 		return err
 	}
-	return r.reads.Hash(ctx, snap, h, readsOf(cfg))
+	icds, err := icdsOf(ctx, snap, r.icds, readICDs(cfg), nil)
+	if err != nil {
+		return err
+	}
+	if err = r.reads.Hash(ctx, snap, h, readsOf(cfg, icds)); err != nil {
+		return err
+	}
+	return r.writes.Hash(ctx, snap, h, requestsOf(cfg, icds))
 }
 
-// checkReferences checks each enabled endpoint of cfg against its ICD and its channels,
-// read through snap, as resolve does for a config that lifts nothing. It also checks
-// that each message of the endpoint binds a field.
+// checkReferences checks each enabled endpoint of cfg as check does. It also refuses an
+// endpoint with no request, a message of an endpoint that binds no field, and a message
+// that is not a reply of the request of its endpoint, which a save keeps as a draft.
 func (r readResolver) checkReferences(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg *ReadConfig,
 ) error {
-	reads := readsOf(cfg)
-	if err := r.reads.Check(ctx, snap, reads, nil, nil, nil); err != nil {
+	icds, err := icdsOf(ctx, snap, r.icds, readICDs(cfg), nil)
+	if err != nil {
 		return err
 	}
-	return r.reads.CheckBound(ctx, snap, reads)
+	reads := readsOf(cfg, icds)
+	if err = r.reads.Check(ctx, snap, reads, icds, nil, nil); err != nil {
+		return err
+	}
+	requests := requestsOf(cfg, icds)
+	if err = r.writes.Check(ctx, snap, requests, icds, nil, nil); err != nil {
+		return err
+	}
+	if err = r.reads.CheckBound(ctx, snap, reads); err != nil {
+		return err
+	}
+	return checkReplies(cfg, icds)
 }
 
 // detachReferences removes from the endpoints of cfg each binding of a field that its
-// ICD, read through snap, no longer holds.
+// ICD, read through snap, no longer holds, in the messages that it reads and in its
+// request.
 func (r readResolver) detachReferences(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg *ReadConfig,
 ) (bool, error) {
-	return read.DetachEach(
+	reads, err := read.DetachEach(
 		ctx,
 		snap,
 		r.reads,
@@ -132,30 +187,170 @@ func (r readResolver) detachReferences(
 			return ep
 		},
 	)
+	if err != nil {
+		return false, err
+	}
+	requests, err := write.DetachEach(
+		ctx,
+		snap,
+		r.writes,
+		cfg.Endpoints,
+		func(ep ReadEndpoint) (icd.Key, icd.WriteMessage, bool) {
+			if ep.ICD == nil || ep.Request == nil {
+				return icd.Key{}, icd.WriteMessage{}, false
+			}
+			return *ep.ICD, *ep.Request, true
+		},
+		func(ep ReadEndpoint, wm icd.WriteMessage) ReadEndpoint {
+			ep.Request = &wm
+			return ep
+		},
+	)
+	return reads || requests, err
 }
 
-// endpointName names an endpoint in an error as the task tree of the Console shows it:
-// "endpoint GET /a", or "new GET endpoint" for an empty path, which reads the base URL
-// of the device.
-func endpointName(method, path string) string {
-	if path == "" {
+// readICDs returns the keys of the ICDs that the enabled endpoints of cfg name.
+func readICDs(cfg *ReadConfig) []icd.Key {
+	return lo.Uniq(
+		lo.FilterMap(cfg.Endpoints, func(ep ReadEndpoint, _ int) (icd.Key, bool) {
+			if ep.Disabled || ep.ICD == nil {
+				return icd.Key{}, false
+			}
+			return *ep.ICD, true
+		}),
+	)
+}
+
+// icdsOf returns the ICDs of keys, from pending or else retrieved through snap. An ICD
+// that does not exist is absent.
+func icdsOf(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	svc *icd.Service,
+	keys []icd.Key,
+	pending map[icd.Key]icd.ICD,
+) (map[icd.Key]icd.ICD, error) {
+	missing := lo.Filter(keys, func(k icd.Key, _ int) bool {
+		_, ok := pending[k]
+		return !ok
+	})
+	icds := make(map[icd.Key]icd.ICD, len(keys))
+	if len(missing) > 0 {
+		found, err := svc.NewRetrieve().
+			Where(icd.MatchKeys(missing...)).
+			SkipMissingKeys().
+			ByKey(ctx, snap)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(icds, found)
+	}
+	maps.Copy(icds, pending)
+	return icds, nil
+}
+
+// endpointName names the endpoint that sends message key of ic in an error, as the
+// task tree of the Console shows it: "endpoint GET /a", or "new GET endpoint" for an
+// empty path, which reads the base URL of the device. It is empty when ic has no such
+// message with an HTTP request.
+func endpointName(ic icd.ICD, key icd.MessageKey) string {
+	m, ok := ic.Message(key)
+	if !ok || m.HTTP == nil {
+		return ""
+	}
+	method := string(m.HTTP.Method)
+	if m.HTTP.Path == "" {
 		return "new " + method + " endpoint"
 	}
-	return "endpoint " + method + " " + path
+	return "endpoint " + method + " " + m.HTTP.Path
 }
 
-// readsOf returns the read of each enabled endpoint of cfg that names an ICD.
-func readsOf(cfg *ReadConfig) []read.Read {
+// readName names the read endpoint ep after its request in icds.
+func readName(ep ReadEndpoint, icds map[icd.Key]icd.ICD) string {
+	if ep.ICD == nil || ep.Request == nil {
+		return ""
+	}
+	return endpointName(icds[*ep.ICD], ep.Request.Message)
+}
+
+// readsOf returns the read of each enabled endpoint of cfg that names an ICD, named
+// after its request in icds.
+func readsOf(cfg *ReadConfig, icds map[icd.Key]icd.ICD) []read.Read {
 	var reads []read.Read
 	for i, ep := range cfg.Endpoints {
 		if !ep.Disabled && ep.ICD != nil {
 			reads = append(reads, read.Read{
 				Path:     []string{"endpoints", strconv.Itoa(i)},
-				Name:     endpointName(string(ep.Method), ep.Path),
+				Name:     readName(ep, icds),
 				ICD:      *ep.ICD,
 				Messages: ep.Messages,
 			})
 		}
 	}
 	return reads
+}
+
+// requestsOf returns the request write of each enabled endpoint of cfg that names an
+// ICD and a request, at endpoints.i.request, named after the request in icds.
+func requestsOf(cfg *ReadConfig, icds map[icd.Key]icd.ICD) []write.Write {
+	var writes []write.Write
+	for i, ep := range cfg.Endpoints {
+		if ep.Disabled || ep.ICD == nil || ep.Request == nil {
+			continue
+		}
+		writes = append(writes, write.Write{
+			Path:    []string{"endpoints", strconv.Itoa(i), "request"},
+			Name:    readName(ep, icds),
+			ICD:     *ep.ICD,
+			Message: *ep.Request,
+			Request: true,
+			HTTP:    true,
+		})
+	}
+	return writes
+}
+
+// checkReplies returns a validation error for an enabled endpoint of cfg with an ICD
+// in icds and no request, and for a message that it reads and that is not a reply of
+// its request. An HTTP task reads the response of each request as one of the replies
+// of the request.
+func checkReplies(cfg *ReadConfig, icds map[icd.Key]icd.ICD) error {
+	for i, ep := range cfg.Endpoints {
+		if ep.Disabled || ep.ICD == nil {
+			continue
+		}
+		path := []string{"endpoints", strconv.Itoa(i)}
+		ic, ok := icds[*ep.ICD]
+		if !ok {
+			continue
+		}
+		if ep.Request == nil {
+			return validate.PathedError(
+				validate.Errorf("required for an enabled endpoint"),
+				append(path, "request")...,
+			)
+		}
+		request, ok := ic.Message(ep.Request.Message)
+		if !ok {
+			continue
+		}
+		for k, rm := range ep.Messages {
+			if slices.Contains(request.Replies, rm.Message) {
+				continue
+			}
+			name := rm.Message.String()
+			if m, ok := ic.Message(rm.Message); ok {
+				name = m.Name
+			}
+			return validate.PathedError(
+				validate.Errorf(
+					"message %s is not a reply of request %s",
+					name,
+					request.Name,
+				),
+				append(path, "messages", strconv.Itoa(k), "message")...,
+			)
+		}
+	}
+	return nil
 }

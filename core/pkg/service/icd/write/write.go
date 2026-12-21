@@ -71,7 +71,7 @@ func newEncoder(
 	if err = bindsChannels(wm, msg); err != nil {
 		return nil, err
 	}
-	p, bindings, err := bind(wm, msg.Payload, dataTypes, enumerations, stop)
+	p, bindings, err := bind(wm, msg, dataTypes, enumerations, stop)
 	if err != nil {
 		return nil, err
 	}
@@ -125,6 +125,9 @@ func check(
 	if !ok {
 		return pass([]string{"message"}, noMessage(ic, w.Name))
 	}
+	if err := checkParameters(w, msg, pass); err != nil {
+		return err
+	}
 	if w.Request {
 		if err := refuseChannels(w.Message, msg, pass); err != nil {
 			return err
@@ -134,7 +137,7 @@ func check(
 			return err
 		}
 	}
-	p, bindings, err := bind(w.Message, msg.Payload, dataTypes, enumerations, pass)
+	p, bindings, err := bind(w.Message, msg, dataTypes, enumerations, pass)
 	if err != nil {
 		return err
 	}
@@ -191,10 +194,12 @@ func noMessage(ic icd.ICD, name string) error {
 }
 
 // bindsChannels returns a validation error when wm, which sends msg, puts no field on a
-// channel.
+// channel. A binding of an HTTP parameter does not count.
 func bindsChannels(wm icd.WriteMessage, msg icd.Message) error {
+	params := parametersOf(msg)
 	if slices.ContainsFunc(wm.Bindings, func(b icd.WriteBinding) bool {
-		return b.Type() == icd.ChannelWriteBindingType
+		_, param := params[b.Base().Field]
+		return b.Type() == icd.ChannelWriteBindingType && !param
 	}) {
 		return nil
 	}
@@ -219,13 +224,16 @@ func unvalued(msg icd.Message, key icd.FieldKey) error {
 }
 
 // refuseChannels passes to report, at the binding, a validation error for each channel
-// binding of wm, a request of msg, which a read task sends with no command channels.
+// binding of a field of wm, a request of msg, which a read task sends with no command
+// channels. checkParameters reports a channel binding of an HTTP parameter.
 func refuseChannels(wm icd.WriteMessage, msg icd.Message, report report) error {
 	names := lo.SliceToMap(fieldsOf(msg.Payload), func(f field) (icd.FieldKey, string) {
 		return f.key, f.name
 	})
+	params := parametersOf(msg)
 	for j, b := range wm.Bindings {
-		if b.Type() != icd.ChannelWriteBindingType {
+		if _, param := params[b.Base().Field]; param ||
+			b.Type() != icd.ChannelWriteBindingType {
 			continue
 		}
 		name, ok := names[b.Base().Field]
@@ -271,19 +279,22 @@ type report func(at []string, err error) error
 // stop is the report of an encoder, which returns the first error at its path.
 func stop(at []string, err error) error { return validate.PathedError(err, at...) }
 
-// bind returns p with the value of each value binding of wm as the default of its
-// field, and the codec binding of each channel binding, in binding order. dataTypes and
-// enumerations are as in newEncoder. bind passes to report the error of a value binding
-// that names no field of p, a field that another binding names, or the identifier
-// field, or that holds a value its field cannot send, and leaves the value out. The
-// encoder checks the channel bindings.
+// bind returns the payload of msg with the value of each value binding of wm as the
+// default of its field, and the codec binding of each channel binding, in binding
+// order. It skips each binding of an HTTP parameter of msg, which checkParameters
+// checks. dataTypes and enumerations are as in newEncoder. bind passes to report the
+// error of a value binding that names no field of the payload, a field that another
+// binding names, or the identifier field, or that holds a value its field cannot send,
+// and leaves the value out. The encoder checks the channel bindings.
 func bind(
 	wm icd.WriteMessage,
-	p icd.Payload,
+	msg icd.Message,
 	dataTypes map[channel.Key]telem.DataType,
 	enumerations map[enumeration.Key]enumeration.Enumeration,
 	report report,
 ) (icd.Payload, []codec.Binding, error) {
+	p := msg.Payload
+	params := parametersOf(msg)
 	fields := fieldsOf(p)
 	at := make(map[icd.FieldKey]int, len(fields))
 	for i, f := range fields {
@@ -299,6 +310,9 @@ func bind(
 			return report([]string{"bindings", strconv.Itoa(j), segment}, err)
 		}
 		key := b.Base().Field
+		if _, param := params[key]; param {
+			continue
+		}
 		i, ok := at[key]
 		switch v := b.Variant.(type) {
 		case icd.ChannelWriteBinding:

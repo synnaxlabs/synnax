@@ -75,6 +75,27 @@ func HashReplies(h *content.Hash, ic ICD, key MessageKey) {
 	}
 }
 
+// HashHTTP writes to h the HTTP request of the message of ic with key, which a task
+// sends with the message, so an edit to its method, path, parameters, or idempotence
+// changes the hash. It writes only that the message is absent when ic lacks it.
+func HashHTTP(h *content.Hash, ic ICD, key MessageKey) error {
+	m, ok := ic.Message(key)
+	h.Bool(ok)
+	if !ok {
+		return nil
+	}
+	h.Bool(m.HTTP != nil)
+	if m.HTTP == nil {
+		return nil
+	}
+	b, err := json.Marshal(*m.HTTP, json.Deterministic(true))
+	if err != nil {
+		return err
+	}
+	h.Bytes(b)
+	return nil
+}
+
 // HashedTables returns the tables of the records that the hash of an ICD message
 // depends on: ICDs, and the enumerations that their fields link.
 func HashedTables() []string { return []string{tableName, "enumeration"} }

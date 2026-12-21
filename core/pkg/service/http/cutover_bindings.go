@@ -41,8 +41,10 @@ type binding struct {
 }
 
 // taskBindings returns the bindings of the enabled endpoints of the HTTP read and write
-// tasks, by server. A read field takes the pointer of its ICD field. It leaves out a
-// binding to no channel and a read of a field that its ICD lacks.
+// tasks, by server. A binding takes the method, path, and query of the HTTP request of
+// its ICD message, and a read field takes the pointer of its ICD field. It leaves out a
+// binding to no channel, a read of a field that its ICD lacks, and an endpoint whose
+// ICD lacks its request.
 func (s *Service) taskBindings(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -59,17 +61,21 @@ func (s *Service) taskBindings(
 		Exec(ctx, tx); err != nil {
 		return nil, err
 	}
-	pointers, err := s.pointers(ctx, tx, reads)
+	icds, err := s.taskICDs(ctx, tx, reads, writes)
 	if err != nil {
 		return nil, err
 	}
+	pointers := pointersOf(icds)
 	out := make(map[server.Key][]binding)
 	for _, cfg := range reads {
 		if cfg.Device == nil {
 			continue
 		}
 		for _, ep := range cfg.Endpoints {
-			out[*cfg.Device] = append(out[*cfg.Device], readBindings(ep, pointers)...)
+			out[*cfg.Device] = append(
+				out[*cfg.Device],
+				readBindings(ep, icds, pointers)...,
+			)
 		}
 	}
 	for _, cfg := range writes {
@@ -77,16 +83,72 @@ func (s *Service) taskBindings(
 			continue
 		}
 		for _, ep := range cfg.Endpoints {
-			out[*cfg.Device] = append(out[*cfg.Device], writeBindings(ep)...)
+			out[*cfg.Device] = append(out[*cfg.Device], writeBindings(ep, icds)...)
 		}
 	}
 	return out, nil
 }
 
-// readBindings returns the bindings of ep when it is enabled, each with the pointer of
-// its field in pointers.
-func readBindings(ep ReadEndpoint, pointers map[fieldOf]string) []binding {
-	if ep.Disabled || ep.ICD == nil {
+// request is the method, path, and query of an HTTP request.
+type request struct {
+	method xhttp.Method
+	path   string
+	query  []xhttp.QueryParam
+}
+
+// requestOf returns the request that message key of ic sends with bindings: each path
+// parameter put into the path, and each query parameter with its bound value, or else
+// its default. It returns false when ic has no such message with an HTTP request.
+func requestOf(
+	ic icd.ICD,
+	key icd.MessageKey,
+	bindings []icd.WriteBinding,
+) (request, bool) {
+	m, ok := ic.Message(key)
+	if !ok || m.HTTP == nil {
+		return request{}, false
+	}
+	values := make(map[icd.FieldKey]string, len(bindings))
+	for _, b := range bindings {
+		vb, ok := b.Variant.(icd.ValueWriteBinding)
+		if !ok {
+			continue
+		}
+		if sv, ok := vb.Value.Variant.(icd.StringWriteValue); ok {
+			values[vb.Field] = sv.Value
+		}
+	}
+	r := request{method: m.HTTP.Method, path: m.HTTP.Path}
+	for _, p := range m.HTTP.Parameters {
+		value, bound := values[p.Key]
+		if !bound {
+			if p.Default == nil {
+				continue
+			}
+			value = *p.Default
+		}
+		switch p.Location {
+		case icd.HTTPParameterLocationPath:
+			r.path = strings.ReplaceAll(r.path, "{"+p.Name+"}", value)
+		case icd.HTTPParameterLocationQuery:
+			r.query = append(r.query, xhttp.QueryParam{Parameter: p.Name, Value: value})
+		}
+	}
+	return r, true
+}
+
+// readBindings returns the bindings of ep when it is enabled, each with the request of
+// ep in icds and the pointer of its field in pointers.
+func readBindings(
+	ep ReadEndpoint,
+	icds map[icd.Key]icd.ICD,
+	pointers map[fieldOf]string,
+) []binding {
+	if ep.Disabled || ep.ICD == nil || ep.Request == nil {
+		return nil
+	}
+	r, ok := requestOf(icds[*ep.ICD], ep.Request.Message, ep.Request.Bindings)
+	if !ok {
 		return nil
 	}
 	var out []binding
@@ -101,9 +163,9 @@ func readBindings(ep ReadEndpoint, pointers map[fieldOf]string) []binding {
 				continue
 			}
 			out = append(out, binding{
-				method:  ep.Method,
-				path:    ep.Path,
-				query:   ep.QueryParams,
+				method:  r.method,
+				path:    r.path,
+				query:   r.query,
 				pointer: pointer,
 				channel: b.Channel,
 			})
@@ -112,9 +174,14 @@ func readBindings(ep ReadEndpoint, pointers map[fieldOf]string) []binding {
 	return out
 }
 
-// writeBindings returns a binding for each command channel of ep when it is enabled.
-func writeBindings(ep WriteEndpoint) []binding {
-	if ep.Disabled || ep.Message == nil {
+// writeBindings returns a binding for each command channel of ep when it is enabled,
+// each with the request of ep in icds.
+func writeBindings(ep WriteEndpoint, icds map[icd.Key]icd.ICD) []binding {
+	if ep.Disabled || ep.ICD == nil || ep.Message == nil {
+		return nil
+	}
+	r, ok := requestOf(icds[*ep.ICD], ep.Message.Message, ep.Message.Bindings)
+	if !ok {
 		return nil
 	}
 	out := make([]binding, 0, len(ep.Message.Bindings))
@@ -124,9 +191,9 @@ func writeBindings(ep WriteEndpoint) []binding {
 			continue
 		}
 		out = append(out, binding{
-			method:  ep.Method,
-			path:    ep.Path,
-			query:   ep.QueryParams,
+			method:  r.method,
+			path:    r.path,
+			query:   r.query,
 			channel: cb.Channel,
 			field:   new(cb.Field),
 			write:   true,
@@ -142,13 +209,14 @@ type fieldOf struct {
 	field   icd.FieldKey
 }
 
-// pointers returns the JSON pointer of each field of the ICDs that the enabled
-// endpoints of reads name. An ICD that no longer exists has no fields.
-func (s *Service) pointers(
+// taskICDs returns the ICDs that the enabled endpoints of reads and writes name. An ICD
+// that no longer exists is absent.
+func (s *Service) taskICDs(
 	ctx context.Context,
 	tx gorp.Tx,
 	reads []ReadConfig,
-) (map[fieldOf]string, error) {
+	writes []WriteConfig,
+) (map[icd.Key]icd.ICD, error) {
 	keys := make(set.Set[icd.Key])
 	for _, cfg := range reads {
 		for _, ep := range cfg.Endpoints {
@@ -157,19 +225,20 @@ func (s *Service) pointers(
 			}
 		}
 	}
+	for _, cfg := range writes {
+		for _, ep := range cfg.Endpoints {
+			if !ep.Disabled && ep.ICD != nil {
+				keys.Add(*ep.ICD)
+			}
+		}
+	}
+	return icdsOf(ctx, tx, s.cfg.ICD, keys.Slice(), nil)
+}
+
+// pointersOf returns the JSON pointer of each field of the JSON messages of icds.
+func pointersOf(icds map[icd.Key]icd.ICD) map[fieldOf]string {
 	out := make(map[fieldOf]string)
-	if len(keys) == 0 {
-		return out, nil
-	}
-	var ics []icd.ICD
-	if err := s.cfg.ICD.NewRetrieve().
-		Where(icd.MatchKeys(keys.Slice()...)).
-		SkipMissingKeys().
-		Entries(&ics).
-		Exec(ctx, tx); err != nil {
-		return nil, err
-	}
-	for _, ic := range ics {
+	for _, ic := range icds {
 		for _, m := range ic.Messages {
 			p, ok := m.Payload.Variant.(icd.JSONPayload)
 			if !ok {
@@ -181,7 +250,7 @@ func (s *Service) pointers(
 			}
 		}
 	}
-	return out, nil
+	return out
 }
 
 // bind adds the bindings of the tasks of the server stored under key to that server. It

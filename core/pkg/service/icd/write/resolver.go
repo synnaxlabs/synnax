@@ -44,6 +44,10 @@ type Write struct {
 	// command channels. A request takes no channel binding, and a request with no
 	// bindings sends the defaults of its fields.
 	Request bool
+	// HTTP is true when an HTTP task sends the message as the body of the HTTP request
+	// of the message. The message must then have an HTTP request, and a value binding
+	// may fill a parameter of it. An edit to the request changes the hash.
+	HTTP bool
 }
 
 // Resolver checks and hashes writes against the ICDs and the channels that they name.
@@ -240,8 +244,9 @@ func unfilled(ic icd.ICD, wm icd.WriteMessage) bool {
 }
 
 // Hash writes to h the payload of each ICD message that writes send, retrieved through
-// snap, and the replies and the reply time of each request, so an edit to the format of
-// one changes the hash. A write of a message that its ICD lacks writes only that the
+// snap, the replies and the reply time of each request, and the HTTP request of each
+// HTTP write, so an edit to the format of one changes the hash. A write of a message
+// that its ICD lacks writes only that the
 // message is absent. Hash returns query.ErrNotFound when an ICD of writes does not
 // exist.
 func (r Resolver) Hash(
@@ -276,6 +281,11 @@ func (r Resolver) Hash(
 		}
 		if w.Request {
 			icd.HashReplies(h, icds[w.ICD], w.Message.Message)
+		}
+		if w.HTTP {
+			if err = icd.HashHTTP(h, icds[w.ICD], w.Message.Message); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

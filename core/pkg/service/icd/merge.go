@@ -17,13 +17,13 @@ import (
 )
 
 // merge returns existing with its messages replaced by imported. An imported message
-// that matches an existing message by name keeps the existing key, its replies, and its
-// reply time, which no import format states, and each of its fields keeps the key of
-// the existing field with its name. Each existing message and field matches once, so
-// repeated names match in order. All other values come from imported, and existing
-// messages and fields that imported does not hold are dropped, with each reply to a
-// dropped message. Multiplexor references within an imported message are rewritten to
-// the kept keys. merge does not modify its arguments.
+// that matches an existing message by name keeps the existing key, its replies, its
+// reply time, and its HTTP request, which no import format states, and each of its
+// fields keeps the key of the existing field with its name. Each existing message and
+// field matches once, so repeated names match in order. All other values come from
+// imported, and existing messages and fields that imported does not hold are dropped,
+// with each reply to a dropped message. Multiplexor references within an imported
+// message are rewritten to the kept keys. merge does not modify its arguments.
 func merge(existing ICD, imported []Message) ICD {
 	old := make(map[string][]Message, len(existing.Messages))
 	for _, m := range existing.Messages {
@@ -37,6 +37,7 @@ func merge(existing ICD, imported []Message) ICD {
 			m.Key = matches[0].Key
 			m.Replies = matches[0].Replies
 			m.ReplyTime = matches[0].ReplyTime
+			m.HTTP = matches[0].HTTP
 			m = remap(m, keepFieldKeys(&m.Payload, matches[0].Payload))
 		}
 		messages[i] = m

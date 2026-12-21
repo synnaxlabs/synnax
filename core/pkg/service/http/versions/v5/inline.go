@@ -16,7 +16,6 @@ import (
 	"math"
 	"slices"
 	"strconv"
-	"strings"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -31,10 +30,13 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// ResolveReadConfig moves the staged fields of cfg into a new ICD named name, with one
-// JSON message for each staged endpoint, named after its method and path, and reads
-// each endpoint from its message. It returns the ICD, which the caller must create, and
-// false when cfg holds no inline fields. A field takes the kind of its channel, read
+// ResolveReadConfig moves the staged requests and fields of cfg into a new ICD named
+// name. Each staged endpoint gets a request message, named after its method and path,
+// as liftRequest makes it, and a JSON reply message named after the request with
+// " response". The request goes before its reply in the ICD. Each endpoint sends its
+// request and reads its reply. ResolveReadConfig returns the ICD, which the caller
+// must create, and false when cfg holds no inline fields. A field takes the kind of its
+// channel, read
 // through snap with channels. A field binds no channel when it is disabled, when its
 // channel does not exist, or when an earlier field writes that channel. The time field
 // of a read is a field that writes an index channel, preferring the index of the
@@ -75,7 +77,9 @@ func ResolveReadConfig(
 	paths := make([]string, len(staged))
 	timed := make([]set.Set[string], len(staged))
 	inline := make([][]icdv0.InlineField, len(staged))
+	requests := make([]icdv1.Message, len(staged))
 	names := make(set.Set[string])
+	texts := make(map[string]string)
 	claimed := make(map[channel.Key]string)
 	for i, e := range staged {
 		at := slices.IndexFunc(cfg.Endpoints, func(ep ReadEndpoint) bool {
@@ -93,11 +97,27 @@ func ResolveReadConfig(
 		timed[i] = onIndexes
 		inline[i] = fields
 		msg, read := icdv0.LiftMessage(fields, index, found, paths[i], note)
-		msg.Name = icdv0.UniqueName(
-			names,
-			strings.TrimSpace(string(ep.Method)+" "+ep.Path),
-		)
+		r := stagedRequest{
+			method:      e.Method,
+			path:        e.Path,
+			headers:     e.Headers,
+			queryParams: e.QueryParams,
+			body:        e.Body,
+		}
+		r.prepareRead(paths[i], note)
+		requestName := icdv0.UniqueName(names, r.requestName())
+		msg.Name = icdv0.UniqueName(names, r.requestName()+" response")
 		lifted.Messages[i] = msg
+		var request icdv1.WriteMessage
+		requests[i], request = liftRequest(
+			r,
+			msg.Key,
+			requestName,
+			paths[i],
+			texts,
+			note,
+		)
+		ep.Request = &request
 		ep.ICD = new(lifted.Key)
 		liftedRead, err := icdv1.MigrateReadMessage(ctx, read)
 		if err != nil {
@@ -117,6 +137,11 @@ func ResolveReadConfig(
 	liftFills(ic, lifted, staged, inline, paths, timed, note)
 	if err = icdv1.InternStates(ctx, &ic, lifted, paths, intern, note); err != nil {
 		return icdv1.ICD{}, false, err
+	}
+	replies := ic.Messages
+	ic.Messages = make([]icdv1.Message, 0, 2*len(replies))
+	for i, reply := range replies {
+		ic.Messages = append(ic.Messages, requests[i], reply)
 	}
 	cfg.Inline = nil
 	return ic, true, nil

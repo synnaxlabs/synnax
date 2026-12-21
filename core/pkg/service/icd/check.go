@@ -64,6 +64,7 @@ func Check(
 		c.checkUnique(path, messages, m.Key, m.Name)
 		c.checkMessage(path, m, ic.Framing)
 		c.checkReplies(path, m.Replies, names)
+		c.checkHTTP(path, m)
 	}
 	c.checkClaims(ic.Messages)
 	if ic.Framing != nil {

@@ -8,14 +8,13 @@
 // included in the file licenses/APL.txt.
 
 // Package v5 holds version 5 of the HTTP task config format, the current one. Its
-// migrations lift v4 configs, stage their inline fields for ICDs, and repair stored
-// requests.
+// migrations lift v4 configs, stage their inline requests and fields for ICDs, and
+// repair stored rates.
 package v5
 
 import (
 	"context"
 	"encoding/json/v2"
-	"slices"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -28,8 +27,8 @@ import (
 	"go.uber.org/zap"
 )
 
-// MigrateReadConfig lifts a v4 read config to v5, with the fields of each endpoint
-// staged in Inline.
+// MigrateReadConfig lifts a v4 read config to v5, with the request and the fields of
+// each endpoint staged in Inline.
 func MigrateReadConfig(ctx context.Context, old v4.ReadConfig) (ReadConfig, error) {
 	cfg, err := autoMigrateReadConfig(ctx, old)
 	if err != nil || len(old.Endpoints) == 0 {
@@ -37,26 +36,32 @@ func MigrateReadConfig(ctx context.Context, old v4.ReadConfig) (ReadConfig, erro
 	}
 	staged := make([]InlineEndpoint, len(old.Endpoints))
 	for i, ep := range old.Endpoints {
-		staged[i] = InlineEndpoint{Key: ep.Key, Index: ep.Index, Fields: ep.Fields}
+		staged[i] = InlineEndpoint{
+			Key:         ep.Key,
+			Index:       ep.Index,
+			Fields:      ep.Fields,
+			Method:      http.Method(ep.Method),
+			Path:        string(ep.Path),
+			Headers:     headersOf(ep.Headers),
+			QueryParams: queryParamsOf(ep.QueryParams),
+			Body:        ep.Body,
+		}
 	}
 	cfg.Inline = &InlineRead{Endpoints: staged}
 	return cfg, nil
 }
 
-// MigrateReadEndpoint lifts a v4 read endpoint to v5, with no ICD and no messages. It
-// drops each header and query parameter that the Driver refuses.
+// MigrateReadEndpoint lifts a v4 read endpoint to v5, with no ICD, request, or
+// messages. MigrateReadConfig stages its request and fields.
 func MigrateReadEndpoint(
 	ctx context.Context,
 	old v4.ReadEndpoint,
 ) (ReadEndpoint, error) {
-	ep, err := autoMigrateReadEndpoint(ctx, old)
-	ep.Headers = acceptedHeaders(ep.Headers)
-	ep.QueryParams = acceptedQueryParams(ep.QueryParams)
-	return ep, err
+	return autoMigrateReadEndpoint(ctx, old)
 }
 
-// MigrateWriteConfig lifts a v4 write config to v5, with the key, channel, and fields
-// of each endpoint staged in Inline.
+// MigrateWriteConfig lifts a v4 write config to v5, with the key, request, channel, and
+// fields of each endpoint staged in Inline.
 func MigrateWriteConfig(ctx context.Context, old v4.WriteConfig) (WriteConfig, error) {
 	cfg, err := autoMigrateWriteConfig(ctx, old)
 	if err != nil || len(old.Endpoints) == 0 {
@@ -65,52 +70,38 @@ func MigrateWriteConfig(ctx context.Context, old v4.WriteConfig) (WriteConfig, e
 	staged := make([]InlineWriteEndpoint, len(old.Endpoints))
 	for i, ep := range old.Endpoints {
 		staged[i] = InlineWriteEndpoint{
-			Key:     ep.Key,
-			Channel: ep.Channel,
-			Fields:  ep.Fields,
+			Key:         ep.Key,
+			Channel:     ep.Channel,
+			Fields:      ep.Fields,
+			Method:      http.Method(ep.Method),
+			Path:        string(ep.Path),
+			Headers:     headersOf(ep.Headers),
+			QueryParams: queryParamsOf(ep.QueryParams),
 		}
 	}
 	cfg.Inline = &InlineWrite{Endpoints: staged}
 	return cfg, nil
 }
 
-// MigrateWriteEndpoint lifts a v4 write endpoint to v5, with no ICD and no message. It
-// drops each header and query parameter that the Driver refuses.
+// MigrateWriteEndpoint lifts a v4 write endpoint to v5, with no ICD and no message.
+// MigrateWriteConfig stages its request and body.
 func MigrateWriteEndpoint(
 	ctx context.Context,
 	old v4.WriteEndpoint,
 ) (WriteEndpoint, error) {
-	ep, err := autoMigrateWriteEndpoint(ctx, old)
-	ep.Headers = acceptedHeaders(ep.Headers)
-	ep.QueryParams = acceptedQueryParams(ep.QueryParams)
-	return ep, err
+	return autoMigrateWriteEndpoint(ctx, old)
 }
 
-// acceptedHeaders returns the headers of hs with a name and a value, in a new slice.
-func acceptedHeaders(hs []http.Header) []http.Header {
-	return slices.DeleteFunc(slices.Clone(hs), func(h http.Header) bool {
-		return h.Name == "" || h.Value == ""
+func headersOf(hs []v4.Header) []http.Header {
+	return lo.Map(hs, func(h v4.Header, _ int) http.Header {
+		return http.Header{Name: h.Name, Value: h.Value}
 	})
 }
 
-// acceptedQueryParams returns the query parameters of qs with a name, in a new slice.
-func acceptedQueryParams(qs []http.QueryParam) []http.QueryParam {
-	return slices.DeleteFunc(slices.Clone(qs), func(q http.QueryParam) bool {
-		return q.Parameter == ""
+func queryParamsOf(qs []v4.QueryParam) []http.QueryParam {
+	return lo.Map(qs, func(q v4.QueryParam, _ int) http.QueryParam {
+		return http.QueryParam{Parameter: q.Parameter, Value: q.Value}
 	})
-}
-
-// migrateReadEndpointMethod keeps the method of a read endpoint. ReadMigration
-// quarantines a TRACE or CONNECT endpoint first, so only a lift with no store meets
-// one, and the lifted endpoint then fails validation.
-func migrateReadEndpointMethod(_ context.Context, old v4.Method) (http.Method, error) {
-	return http.Method(old), nil
-}
-
-// migrateWriteEndpointMethod keeps the method of a write endpoint, as
-// migrateReadEndpointMethod does for a read endpoint.
-func migrateWriteEndpointMethod(_ context.Context, old v4.Method) (http.Method, error) {
-	return http.Method(old), nil
 }
 
 // NoteLift returns the note for ResolveReadConfig that logs each change to a field of
