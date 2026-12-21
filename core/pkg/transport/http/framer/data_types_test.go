@@ -66,7 +66,7 @@ var _ = Describe("Stored segments of mixed data types", func() {
 			svcchannel.Keys{ch.Key()},
 			[]telem.DataType{telem.Float32T},
 		)
-		var series []telem.Series
+		series := make([]telem.Series, 0, 2)
 		for _, d := range data {
 			series = append(series, MustSucceed(c.Decode(d)).Get(ch.Key()).Series...)
 		}

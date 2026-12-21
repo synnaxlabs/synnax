@@ -11,6 +11,7 @@ package cesium
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -67,12 +68,9 @@ func (e *engine) typesOf(key ChannelKey, tr telem.TimeRange) []telem.DataType {
 	var (
 		codes []uint8
 		add   = func(seg state.Segment) {
-			for _, c := range codes {
-				if c == seg.DataType {
-					return
-				}
+			if !slices.Contains(codes, seg.DataType) {
+				codes = append(codes, seg.DataType)
 			}
-			codes = append(codes, seg.DataType)
 		}
 	)
 	if ch.Oldest != 0 {
