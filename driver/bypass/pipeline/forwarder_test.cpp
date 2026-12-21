@@ -7769,7 +7769,8 @@ TEST_F(ForwarderSpoolTest, KeepsAFrameWrittenBeforeAHandOffDuringAnOutage) {
     Forwarder forwarder(
         core,
         {.channels = {1}, .subject = {.key = "low", .name = "low"}},
-        {.breaker = {.base_interval = x::telem::HOUR},
+        {.budget = this->budget,
+         .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1}),
          // The other task takes the channel right after the write keeps the frame.
@@ -7786,6 +7787,10 @@ TEST_F(ForwarderSpoolTest, KeepsAFrameWrittenBeforeAHandOffDuringAnOutage) {
     core->lose();
     ASSERT_NIL(forwarder.write(at(1, base + x::telem::MILLISECOND)));
     ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    // The spool takes frame 0 at the live error, before frame 1 leaves the queue. The
+    // test hands off only once the spool holds frame 1, as a real hand-off queues
+    // behind it.
+    await_true([&] { return this->budget->used() == 0; });
     *handing_off = true;
     ASSERT_NIL(forwarder.write(at(2, base + x::telem::MILLISECOND * 2)));
     ASSERT_TRUE(taken->load());
