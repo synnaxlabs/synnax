@@ -53,6 +53,11 @@ export const colorFallback = (
   colors: color.Color[],
 ): color.Color => colors.at(0) ?? color.TRANSPARENT;
 
+// The source sends the value as notation.stringifyNumber writes it, which uses "ᴇ" for
+// the exponent and "∞" for an infinite value.
+const parseValue = (value: string): number =>
+  Number(value.replace("ᴇ", "e").replace("∞", "Infinity"));
+
 const PASSES = [render.UPPER_2D];
 
 /** What a view gives a gauge to lay out. */
@@ -182,7 +187,7 @@ export class Gauge
     const { lower, upper } = this.state.bounds;
     const clampedValue = bounds.clamp(
       bounds.construct(this.state.bounds),
-      Number(value),
+      parseValue(value),
     );
     const range = upper - lower;
     const valueRatio = range === 0 ? 0 : (clampedValue - lower) / range;
