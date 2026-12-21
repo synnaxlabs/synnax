@@ -2234,11 +2234,11 @@ TEST(MathSampleTime, KeepsTheTailOfAWindowThatASeriesCrosses) {
     EXPECT_EQ(target.output(0)->alignment, x::telem::Alignment(2, 40));
     EXPECT_EQ(target.output(0)->time_range, x::telem::TimeRange(3 * SEC, 3 * SEC + 1));
     ASSERT_NIL(node->next(ctx));
-    target = setup.make_target_node();
-    EXPECT_DOUBLE_EQ(target.output(0)->at<double>(0), 100);
-    EXPECT_EQ(target.output(0)->alignment, x::telem::Alignment(2, 41));
+    auto tail = setup.make_target_node();
+    EXPECT_DOUBLE_EQ(tail.output(0)->at<double>(0), 100);
+    EXPECT_EQ(tail.output(0)->alignment, x::telem::Alignment(2, 41));
     EXPECT_EQ(
-        target.output_time(0)->time_range,
+        tail.output_time(0)->time_range,
         x::telem::TimeRange(6 * SEC, 6 * SEC + 1)
     );
 }
