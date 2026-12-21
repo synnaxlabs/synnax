@@ -82,6 +82,21 @@ describe("HTTP.Server bindings", () => {
       });
     });
 
+    it("should fill each path parameter as one segment, as the Driver encodes it", () => {
+      const unit = parameter("unit", "path");
+      const sent = icd.httpRequestZ.parse({
+        path: "/units/{unit}/status{other}",
+        parameters: [unit],
+      });
+      expect(
+        HTTP.Server.requestOf({ http: sent }, [value(unit.key, "pump 1/a%")]).path,
+      ).toBe("/units/pump%201%2Fa%25/status{other}");
+      expect(
+        HTTP.Server.requestOf({ http: sent }, [value(unit.key, "-._~!$&'()*+,;=:@é")])
+          .path,
+      ).toBe("/units/-._~!$&'()*+,;=:@%C3%A9/status{other}");
+    });
+
     it("should leave out parameters with no value and headers", () => {
       const sent = icd.httpRequestZ.parse({
         path: "/items/{id}",
