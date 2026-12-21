@@ -24,7 +24,7 @@ import type {
 } from "react";
 
 import { MessageLabel, ReadCheckbox } from "@/platform/icd/Bindings";
-import { keptChannels } from "@/platform/icd/configure";
+import { keptChannels, newChannelName } from "@/platform/icd/configure";
 import { MessageMark } from "@/platform/icd/Details";
 import { copyName } from "@/platform/icd/fieldNames";
 import { createMessageField } from "@/platform/icd/Fields";
@@ -215,7 +215,7 @@ const FieldItem = ({
     i >= 0 &&
     bindings[i].channel !== 0 &&
     plan != null &&
-    Task.newChannelName(plan.channels, field.key) != null;
+    newChannelName(plan, field.key) != null;
   return (
     <Task.Views.TreeFieldItem
       {...props}

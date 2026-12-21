@@ -285,6 +285,18 @@ describe("Schematic toolbar Symbols", () => {
     expect(await screen.findByText("Tank")).toBeDefined();
   });
 
+  it.each(["Value", "Text display", "State indicator"])(
+    "should find the readout by its old name, %s",
+    async (term) => {
+      await renderSymbolsToolbar();
+      await screen.findByText("Gauge");
+      fireEvent.change(screen.getByPlaceholderText(SEARCH), {
+        target: { value: term },
+      });
+      await waitFor(() => expect(shownSymbols()[0]).toBe("Readout"));
+    },
+  );
+
   it("should search every symbol while one of the user's groups is selected", async () => {
     const name = uniqueName("other_sym");
     const { grp } = await createRemoteSymbolGroup([name]);

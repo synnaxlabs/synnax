@@ -230,6 +230,7 @@ func (r *partRoot) delete(ctx context.Context, start, end telem.TimeStamp) error
 	return r.db.DeleteTimeRange(
 		ctx,
 		[]cesium.ChannelKey{1, 2},
+		nil,
 		(start * telem.SecondTS).Range(end*telem.SecondTS),
 	)
 }
@@ -441,14 +442,16 @@ var _ = Describe("Forgotten segments", func() {
 		"reopen, and take it once the samples are gone", func(ctx SpecContext) {
 		second := (11 * telem.SecondTS).Range(12 * telem.SecondTS)
 		deleteStamp := func() error {
-			return r.db.DeleteTimeRange(ctx, []cesium.ChannelKey{1}, second)
+			return r.db.DeleteTimeRange(ctx, []cesium.ChannelKey{1}, nil, second)
 		}
 		refused := MatchError(ContainSubstring("channel <2>: depends on the index"))
 		Expect(deleteStamp()).To(refused)
 		r.reopen(ctx)
 		Expect(deleteStamp()).To(refused)
 		Expect(r.read(ctx)).To(Equal([]int64{10, 11, 12}))
-		Expect(r.db.DeleteTimeRange(ctx, []cesium.ChannelKey{2}, second)).To(Succeed())
+		Expect(
+			r.db.DeleteTimeRange(ctx, []cesium.ChannelKey{2}, nil, second),
+		).To(Succeed())
 		Expect(deleteStamp()).To(Succeed())
 		Expect(r.read(ctx)).To(Equal([]int64{10, 12}))
 	})
@@ -517,11 +520,11 @@ var _ = Describe("Forgotten segments", func() {
 		Expect(write(ctx, r.db, 11*telem.SecondTS, late)).To(Succeed())
 		fr := MustSucceed(r.db.Read(ctx, telem.TimeRangeMax, 1, 4))
 		Expect(fr.Get(4).Series).To(ConsistOf(MatchSeriesDataV[int64](1, 2)))
-		Expect(write(ctx, r.db, 13*telem.SecondTS, late)).To(Succeed())
-		Expect(r.failures()).To(ConsistOf(SatisfyAll(
+		Expect(write(ctx, r.db, 13*telem.SecondTS, late)).To(SatisfyAll(
 			MatchError(cesium.ErrSamplesDropped),
 			MatchError(ContainSubstring("channel <4>: count 2:")),
-		)))
+		))
+		Expect(r.failures()).To(BeEmpty())
 		after := MustSucceed(r.db.Read(ctx, telem.TimeRangeMax, 1, 4))
 		Expect(after.Get(4).Series).To(Equal(fr.Get(4).Series))
 	})

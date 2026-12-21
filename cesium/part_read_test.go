@@ -546,6 +546,7 @@ var _ = Describe("Part keep", func() {
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{2},
+				nil,
 				telem.TimeRangeMax,
 			)).To(Succeed())
 			clock.Advance(25 * time.Hour)
@@ -624,6 +625,7 @@ var _ = Describe("Part keep", func() {
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{2},
+			nil,
 			telem.TimeRangeMax,
 		)).To(Succeed())
 		clock.Advance(25 * time.Hour)
@@ -706,6 +708,7 @@ var _ = Describe("Part keep", func() {
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{4, 5},
+			nil,
 			telem.TimeRangeMax,
 		)).To(Succeed())
 		clock.Advance(25 * time.Hour)
@@ -824,7 +827,7 @@ var _ = Describe("Deletes over parts", func() {
 		})).To(Equal(3))
 		Expect(sizes()).To(Equal([2]telem.Size{240, 240}))
 		// Samples 4 to 23 sit at seconds 5 to 24, across all three parted segments.
-		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{2}, telem.TimeRange{
+		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{2}, nil, telem.TimeRange{
 			Start: 5 * telem.SecondTS,
 			End:   25 * telem.SecondTS,
 		})).To(Succeed())
@@ -1173,7 +1176,10 @@ var _ = Describe("Clock discovery after a failed part read", func() {
 			remove := func(clock cesium.ChannelKey, i int) {
 				GinkgoHelper()
 				Expect(db.DeleteTimeRange(
-					ctx, []cesium.ChannelKey{clock, data1}, slot(i).Range(slot(i+1)),
+					ctx,
+					[]cesium.ChannelKey{clock, data1},
+					nil,
+					slot(i).Range(slot(i+1)),
 				)).To(Succeed())
 			}
 			remove(clock1, 3)
@@ -1378,7 +1384,12 @@ var _ = Describe("Claims over parts", func() {
 			// part 2, and switch 5 leaves part 1 out of both live heads. A log switches
 			// only when it holds an entry, so a write to key 4 fills log 4.
 			Expect(
-				db.DeleteTimeRange(ctx, []cesium.ChannelKey{2, 4}, telem.TimeRangeMax),
+				db.DeleteTimeRange(
+					ctx,
+					[]cesium.ChannelKey{2, 4},
+					nil,
+					telem.TimeRangeMax,
+				),
 			).
 				To(Succeed())
 			clock.Advance(25 * time.Hour)
@@ -1567,10 +1578,10 @@ var _ = Describe("Claims over parts", func() {
 		ctx SpecContext,
 	) {
 		tr := telem.TimeRange{Start: 2 * telem.SecondTS, End: 3 * telem.SecondTS}
-		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{2}, tr)).
+		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{2}, nil, tr)).
 			To(MatchError(place.ErrCorrupt))
 		restore()
-		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{2}, tr)).To(Succeed())
+		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{2}, nil, tr)).To(Succeed())
 		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, 2)).Get(2).Series).
 			To(ConsistOf(MatchSeriesDataV[int64](10), MatchSeriesDataV[int64](30)))
 	})

@@ -1420,7 +1420,8 @@ var _ = Describe("Calls while control moves", func() {
 	}
 
 	DescribeTable(
-		"Should keep each channel of a write in progress when a handoff lands",
+		"Should hold a handoff until a write in progress ends, and keep each channel "+
+			"of the write",
 		func(ctx SpecContext, highChannels func() []cesium.ChannelKey) {
 			fs := newWriteHoldFS(dirOf(d1), dirOf(d2))
 			DeferCleanup(fs.free)
@@ -1437,9 +1438,10 @@ var _ = Describe("Calls while control moves", func() {
 			}()
 			Eventually(ctx, fs.entered).Should(BeClosed())
 			handed := handOff(high, highChannels()...)
-			Eventually(ctx, handed).Should(BeClosed())
+			Consistently(handed, 100*time.Millisecond).ShouldNot(BeClosed())
 			fs.free()
 			Eventually(ctx, written).Should(Receive())
+			Eventually(ctx, handed).Should(BeClosed())
 			Expect(high.Close()).To(Succeed())
 			MustSucceed(low.Commit(ctx))
 			expectFirstTwo(ctx, db)
@@ -1456,52 +1458,36 @@ var _ = Describe("Calls while control moves", func() {
 	)
 
 	It(
-		"Should take the next holder's write during a write in progress, and keep "+
-			"each sample at its index sample",
+		"Should hold the next holder's handoff until a write in progress ends, and "+
+			"keep each sample of its write at its index sample",
 		func(ctx SpecContext) {
-			lowFS := newWriteHoldFS(dirOf(d1))
-			DeferCleanup(lowFS.free)
-			highFS := &writeHoldFS{
-				FS: lowFS,
-				hold: &hold{
-					entered: make(chan struct{}),
-					release: make(chan struct{}),
-				},
-				dirs: []string{dirOf(idx)},
-			}
-			DeferCleanup(highFS.free)
-			db := mustOpenDBOnFS(ctx, highFS)
+			fs := newWriteHoldFS(dirOf(d1))
+			DeferCleanup(fs.free)
+			db := mustOpenDBOnFS(ctx, fs)
 			low := openLow(ctx, db)
 			high := openWriter(ctx, db, "high", 1, idx, d1, d2)
 			MustSucceed(low.Write(ctx, frameAt(10)))
 			MustSucceed(low.Commit(ctx))
-			lowFS.armed.Store(true)
+			fs.armed.Store(true)
 			lowWritten := make(chan cesium.Frame, 1)
 			go func() {
 				defer GinkgoRecover()
 				lowWritten <- MustSucceed(low.Write(ctx, frameAt(11)))
 			}()
-			Eventually(ctx, lowFS.entered).Should(BeClosed())
+			Eventually(ctx, fs.entered).Should(BeClosed())
 			handed := handOff(high, idx, d1, d2)
-			Eventually(ctx, handed).Should(BeClosed())
-			highFS.armed.Store(true)
-			highWritten := make(chan cesium.Frame, 1)
-			go func() {
-				defer GinkgoRecover()
-				highWritten <- MustSucceed(high.Write(ctx, telem.MultiFrame(
-					[]cesium.ChannelKey{idx, d2, d1},
-					[]telem.Series{
-						telem.NewSeriesSecondsTSV(12),
-						telem.NewSeriesV[int64](12),
-						telem.NewSeriesV[int64](12),
-					},
-				)))
-			}()
-			Eventually(ctx, highFS.entered).Should(BeClosed())
-			highFS.free()
-			Eventually(ctx, highWritten).Should(Receive())
-			lowFS.free()
+			Consistently(handed, 100*time.Millisecond).ShouldNot(BeClosed())
+			fs.free()
 			Eventually(ctx, lowWritten).Should(Receive())
+			Eventually(ctx, handed).Should(BeClosed())
+			MustSucceed(high.Write(ctx, telem.MultiFrame(
+				[]cesium.ChannelKey{idx, d2, d1},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(12),
+					telem.NewSeriesV[int64](12),
+					telem.NewSeriesV[int64](12),
+				},
+			)))
 			MustSucceed(high.Commit(ctx))
 			expectPaired(ctx, db, d1)
 			expectPaired(ctx, db, d2)
@@ -1596,6 +1582,7 @@ var _ = Describe("Control order", func() {
 				Expect(db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{c1},
+					nil,
 					telem.TimeRangeMax,
 				)).To(Succeed())
 				Expect(c.Close()).To(Succeed())

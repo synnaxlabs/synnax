@@ -19,7 +19,7 @@ import type { CSSProperties, ReactElement, ReactNode } from "react";
 
 import { CSS } from "@/css";
 import { Handle } from "@/schematic/node/common/handle";
-import type { Options } from "@/schematic/node/common/options";
+import { Options } from "@/schematic/node/common/options";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { size as nodeSize } from "@/schematic/node/common/size";
 
@@ -38,9 +38,6 @@ interface RenderProps extends Partial<
   readback?: ReactNode;
   onSend: (value: number) => void;
 }
-
-/** @returns the name an option shows, falling back to its value. */
-export const optionName = (o: Options.State): string => o.name || `Option ${o.value}`;
 
 const DIALOG_PROPS: Dialog.DialogProps = {
   className: CSS.BE("select-symbol", "dialog"),
@@ -102,7 +99,7 @@ export const Select = ({
           >
             {options.map((o) => (
               <BaseSelect.Item key={o.key} itemKey={o.key}>
-                {optionName(o)}
+                {Options.optionName(o)}
               </BaseSelect.Item>
             ))}
           </BaseSelect.Simple>

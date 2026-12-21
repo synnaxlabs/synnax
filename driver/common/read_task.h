@@ -102,25 +102,6 @@ struct BaseReadTaskConfig : ::synnax::task::ReadConfig {
     }
 };
 
-/// @brief Initializes a frame with the correct size and series for all channels
-template<typename ChannelContainer>
-void initialize_frame(
-    x::telem::Frame &fr,
-    const ChannelContainer &channels,
-    const std::set<synnax::channel::Key> &index_keys,
-    const size_t samples_per_chan
-) {
-    if (fr.size() == channels.size() + index_keys.size()) return;
-    fr.reserve(channels.size() + index_keys.size());
-    for (const auto &ch: channels)
-        fr.emplace(
-            ch->synnax_key,
-            x::telem::Series(ch->ch.data_type, samples_per_chan)
-        );
-    for (const auto &idx: index_keys)
-        fr.emplace(idx, x::telem::Series(x::telem::TIMESTAMP_T, samples_per_chan));
-}
-
 /// @brief the warning a source reports when it falls behind the hardware. It holds no
 /// sample count, so its text stays the same from read to read.
 const Warning SKEW_WARNING{

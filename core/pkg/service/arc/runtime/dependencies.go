@@ -138,7 +138,7 @@ func NewDependencies(
 		Reads:          reads,
 		Writes:         writes,
 		ChannelDigests: channelDigests,
-		Groups:         stlchannels.NewGroups(channelDigests, outputs),
+		Groups:         stlchannels.NewGroups(channelDigests, outputs, prog.TimeGroups),
 		Names:          names,
 		Shared:         shared,
 	}, nil

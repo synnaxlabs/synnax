@@ -155,7 +155,7 @@ var _ = Describe("Check: strings that a write puts back in a deleted time range"
 				wantStrs = append(wantStrs, value("a", n))
 			}
 			expectRead(wantNums, wantStrs)
-			Expect(db.DeleteTimeRange(ctx, keys, (12 * telem.SecondTS).Range(
+			Expect(db.DeleteTimeRange(ctx, keys, nil, (12 * telem.SecondTS).Range(
 				16*telem.SecondTS,
 			))).To(Succeed())
 			write(ctx, "bbb", 12, 15, 3)
@@ -164,7 +164,7 @@ var _ = Describe("Check: strings that a write puts back in a deleted time range"
 			}
 			expectRead(wantNums, wantStrs)
 
-			Expect(db.DeleteTimeRange(ctx, keys, (10 * telem.SecondTS).Range(
+			Expect(db.DeleteTimeRange(ctx, keys, nil, (10 * telem.SecondTS).Range(
 				20*telem.SecondTS,
 			))).To(Succeed())
 			expectRead(nil, nil)

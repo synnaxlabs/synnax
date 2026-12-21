@@ -1089,20 +1089,6 @@ export type FixedKindName = keyof typeof FIXED;
  */
 export type Behavior = "machine" | "power" | "report" | "reading" | "still";
 
-const ACTIVE = "active";
-/** VALUE is the key of the number state that holds the value a gauge reads. */
-const VALUE = "value";
-
-const READING_STATES: schematic.symbol.State[] = [
-  { type: "number", key: VALUE, name: "Value", bounds: { lower: 0, upper: 100 } },
-];
-
-const when = (value: number): schematic.symbol.Condition => ({
-  type: "equals",
-  state: ACTIVE,
-  values: [value],
-});
-
 /** SHOWN_WHILE_ON are the parts that show only while their part is on. */
 const SHOWN_WHILE_ON: Array<[className: string, key: string, name: string]> = [
   [FROST_CLASS, "frost", "Frost"],
@@ -1138,23 +1124,28 @@ const looksOf = (shapes: string): Pick<schematic.symbol.Spec, "parts" | "looks">
   for (const [className, key, name] of LIT_WHILE_ON)
     if (has(className)) {
       parts.push(part(key, name, className));
-      looks.push({ key, part: key, when: when(1), stroke: Custom.LIT });
+      looks.push({ key, part: key, when: Custom.whenActive(1), stroke: Custom.LIT });
     }
   if (has(LAMP)) {
     parts.push(part("display", "Display", LAMP));
-    looks.push({ key: "display", part: "display", when: when(1), fill: Custom.LIT });
+    looks.push({
+      key: "display",
+      part: "display",
+      when: Custom.whenActive(1),
+      fill: Custom.LIT,
+    });
   }
   for (const [className, key, name] of SHOWN_WHILE_ON)
     if (has(className)) {
       parts.push(part(key, name, className));
-      looks.push({ key, part: key, when: when(0), hidden: true });
+      looks.push({ key, part: key, when: Custom.whenActive(0), hidden: true });
     }
   if (has(READING)) {
     parts.push(part("reading", "Reading", READING));
     looks.push({
       key: "reading",
       part: "reading",
-      motion: { type: "level", state: VALUE, side: "left" },
+      motion: { type: "level", state: Custom.VALUE, side: "left" },
     });
   }
   return { parts, looks };
@@ -1168,7 +1159,7 @@ const BEHAVIORS: Record<
   machine: { family: "pump" },
   power: { family: "switch" },
   report: { family: "contact" },
-  reading: { states: READING_STATES, interactions: [] },
+  reading: { states: Custom.VALUE_STATES, interactions: [] },
   still: {},
 };
 

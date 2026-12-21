@@ -57,7 +57,9 @@ class TestChannelDispatch:
     def test_dispatch_refused(self, client: sy.Synnax) -> None:
         """Should apply no action when the Core refuses one of them."""
         ch = _create(client)
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError, match=r"\[data_type\]: the path names no editable field"
+        ):
             client.channels.dispatch(
                 ch.key,
                 [

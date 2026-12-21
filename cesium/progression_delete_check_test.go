@@ -114,7 +114,7 @@ var _ = Describe("A delete during an encode try", func() {
 		write([]telem.TimeStamp{x + (1<<22)*telem.SecondTS})
 		Eventually(fs.tried).Should(BeClosed())
 		dead := stamps[0].Range(stamps[irregular])
-		Expect(db.DeleteTimeRange(ctx, keys, dead)).To(Succeed())
+		Expect(db.DeleteTimeRange(ctx, keys, nil, dead)).To(Succeed())
 		resume()
 		// Version 2 gives these stamps one block and its trailer, and version 1 three.
 		Eventually(func() []int64 {

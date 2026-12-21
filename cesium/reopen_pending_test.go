@@ -494,17 +494,21 @@ var _ = Describe("Pending pointer log recovery", func() {
 			read(ctx, db)
 			Expect(db.OpenWriter(ctx, cfg)).Error().To(MatchError(syscall.ENOSPC))
 			Expect(db.Delete(keys)).To(MatchError(syscall.ENOSPC))
-			Expect(db.DeleteTimeRange(ctx, keys, tr)).To(MatchError(syscall.ENOSPC))
+			Expect(
+				db.DeleteTimeRange(ctx, keys, nil, tr),
+			).To(MatchError(syscall.ENOSPC))
 			invalid := telem.TimeRange{Start: 20, End: 10}
 			Expect(
-				db.DeleteTimeRange(ctx, keys, invalid),
+				db.DeleteTimeRange(ctx, keys, nil, invalid),
 			).To(MatchError(validate.ErrValidation))
 			stream := cfg
 			stream.Unstored = true
 			Expect(MustSucceed(db.OpenWriter(ctx, stream)).Close(ctx)).To(Succeed())
 			Expect(db.Close(ctx)).To(Succeed())
 			Expect(db.Delete(keys)).To(MatchError(cesium.ErrDBClosed))
-			Expect(db.DeleteTimeRange(ctx, keys, tr)).To(MatchError(cesium.ErrDBClosed))
+			Expect(
+				db.DeleteTimeRange(ctx, keys, nil, tr),
+			).To(MatchError(cesium.ErrDBClosed))
 			Expect(fault.writes.Load()).To(Equal(int32(1)))
 			Expect(MustSucceed(xfs.ReadFile(dir, log.Name(1)))).To(Equal(before))
 		},
@@ -529,7 +533,12 @@ var _ = Describe("Pending pointer log recovery", func() {
 			tick()
 			Expect(notices).To(BeEmpty())
 			Eventually(func() error {
-				return db.DeleteTimeRange(ctx, keys, telem.TimeRange{Start: 1, End: 1})
+				return db.DeleteTimeRange(
+					ctx,
+					keys,
+					nil,
+					telem.TimeRange{Start: 1, End: 1},
+				)
 			}).Should(Succeed())
 			Expect(fault.synced.Load()).To(BeTrue())
 			Expect(it.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
@@ -610,7 +619,7 @@ var _ = Describe("Pending pointer log recovery", func() {
 		Eventually(timers).Should(Receive(&waiting))
 		Expect(notices).To(BeEmpty())
 		Expect(db.Delete(keys)).To(MatchError(syscall.EIO))
-		Expect(db.DeleteTimeRange(ctx, keys, tr)).To(MatchError(syscall.EIO))
+		Expect(db.DeleteTimeRange(ctx, keys, nil, tr)).To(MatchError(syscall.EIO))
 		Expect(db.OpenWriter(ctx, cfg)).Error().To(MatchError(syscall.EIO))
 		read(ctx, db)
 		stop()

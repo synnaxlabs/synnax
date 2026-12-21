@@ -152,6 +152,7 @@ var _ = Describe("Reads on the pointer log that take back the load of their last
 				Expect(db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{data},
+					nil,
 					(41 * telem.SecondTS).Range(42*telem.SecondTS),
 				)).To(Succeed())
 			}, []int64{40}),
@@ -179,6 +180,7 @@ var _ = Describe("Reads on the pointer log that take back the load of their last
 							Expect(db.DeleteTimeRange(
 								ctx,
 								[]cesium.ChannelKey{idx, data},
+								nil,
 								(41 * telem.SecondTS).Range(42*telem.SecondTS),
 							)).To(Succeed())
 						}
@@ -235,6 +237,7 @@ var _ = Describe("Reads on the pointer log that take back the load of their last
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{data},
+				nil,
 				telem.TimeStamp(0).Range(25*telem.SecondTS),
 			)).To(Succeed())
 			Eventually(segments).WithTimeout(10 * time.Second).Should(Equal(2))
@@ -245,6 +248,7 @@ var _ = Describe("Reads on the pointer log that take back the load of their last
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{data},
+				nil,
 				telem.TimeStamp(0).Range(50*telem.SecondTS),
 			)).To(Succeed())
 			Eventually(segments).WithTimeout(10 * time.Second).Should(BeZero())
@@ -264,6 +268,7 @@ var _ = Describe("Reads on the pointer log that take back the load of their last
 						Expect(db.DeleteTimeRange(
 							ctx,
 							[]cesium.ChannelKey{data},
+							nil,
 							telem.TimeStamp(0).Range(telem.TimeStamp(value-20)*
 								telem.SecondTS),
 						)).To(Succeed())

@@ -72,7 +72,11 @@ var _ = Describe("Frame", func() {
 				telem.NewSeriesSecondsTSV(3, 4),
 				untimed,
 			})
-			kept := f.KeepTimed(set.New[channel.Key](1, 2), set.New[channel.Key](2))
+			kept := f.KeepTimed(
+				set.New[channel.Key](1, 2),
+				set.New[channel.Key](2),
+				nil,
+			)
 			Expect(kept.KeysSlice()).To(Equal([]channel.Key{9, 1, 2}))
 			Expect(SeriesAt(kept, 0)).To(Equal(stamps))
 		})

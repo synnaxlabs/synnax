@@ -37,7 +37,7 @@ import (
 // afterOrphans waits for the orphan pass of the Run of db: a delete of an empty time
 // range waits for it and deletes nothing.
 func afterOrphans(ctx context.Context, db *cesium.DB) error {
-	return db.DeleteTimeRange(ctx, nil, telem.TimeRange{})
+	return db.DeleteTimeRange(ctx, nil, nil, telem.TimeRange{})
 }
 
 // writeInPlace writes b to the file name of fs with no temporary file, as the old
@@ -357,14 +357,14 @@ var _ = Describe("Leftovers of the old layout", func() {
 		mem := xfs.NewMem()
 		Expect(oldlayout.Write(mem, oldRootOf("one-writer")...)).To(Succeed())
 		plain, closePlain := openConverted(ctx, mem)
-		Expect(plain.DeleteTimeRange(ctx, keys[1:], tr)).To(Succeed())
+		Expect(plain.DeleteTimeRange(ctx, keys[1:], nil, tr)).To(Succeed())
 		want = bytesOf(ctx, plain, keys)
 		closePlain()
 		for _, key := range []string{"1", "3"} {
 			Expect(disk.Rename(key+"/1.domain", key+"/1.domain_temp")).To(Succeed())
 		}
 		db, closeDB := openConverted(ctx, disk)
-		Expect(db.DeleteTimeRange(ctx, keys[1:], tr)).To(Succeed())
+		Expect(db.DeleteTimeRange(ctx, keys[1:], nil, tr)).To(Succeed())
 		Expect(bytesOf(ctx, db, keys)).To(Equal(want))
 		closeDB()
 	})
@@ -378,7 +378,7 @@ var _ = Describe("Leftovers of the old layout", func() {
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{2, 3},
-			telem.TimeRangeMax,
+			nil, telem.TimeRangeMax,
 		)).To(Succeed())
 		Eventually(func() []string {
 			var left []string

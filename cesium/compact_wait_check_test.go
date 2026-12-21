@@ -313,6 +313,7 @@ func openWaiting(ctx context.Context) (*waitDB, map[string]int64) {
 	Expect(w.db.DeleteTimeRange(
 		ctx,
 		[]cesium.ChannelKey{waitData},
+		nil,
 		waitCut1,
 	)).To(Succeed())
 	Eventually(w.clock.Pending).Should(Equal(pending + 1))
@@ -338,6 +339,7 @@ var _ = Describe("Check: a delete, a Drop, and a close while a rewrite waits on 
 		Expect(w.db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{waitData},
+			nil,
 			waitCut2,
 		)).To(Succeed())
 		want := waitValues(all, waitCut1, waitCut2)

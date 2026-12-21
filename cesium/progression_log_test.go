@@ -176,7 +176,9 @@ var _ = Describe("Progressions on the pointer log", func() {
 	}
 	deleteData := func(ctx context.Context, tr telem.TimeRange) {
 		GinkgoHelper()
-		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, tr)).To(Succeed())
+		Expect(
+			db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, nil, tr),
+		).To(Succeed())
 	}
 	// driver returns the stamps of writes of 125 stamps 40 µs apart, with a gap before
 	// each write.
@@ -256,7 +258,12 @@ var _ = Describe("Progressions on the pointer log", func() {
 					write(ctx, stamps, 125)
 					dead := stamps[10_000].Range(stamps[30_000])
 					Expect(
-						db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, idx}, dead),
+						db.DeleteTimeRange(
+							ctx,
+							[]cesium.ChannelKey{data, idx},
+							nil,
+							dead,
+						),
 					).
 						To(Succeed())
 					s1, v1, a1 := read(ctx, telem.TimeRangeMax)
@@ -284,7 +291,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 					Eventually(encoded).Should(BeTrue())
 					keys := []cesium.ChannelKey{data, idx}
 					cut := stamps[20_010].Range(stamps[20_050])
-					Expect(db.DeleteTimeRange(ctx, keys, cut)).To(Succeed())
+					Expect(db.DeleteTimeRange(ctx, keys, nil, cut)).To(Succeed())
 					want := slices.Concat(stamps[20_000:20_010], stamps[20_050:20_100])
 					around := stamps[20_000].Range(stamps[20_100])
 					s, v, _ := read(ctx, around)
@@ -295,7 +302,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 					s, _, _ = read(ctx, around)
 					Expect(s).To(Equal(want))
 					whole := stamps[0].Range(stamps[len(stamps)-1] + 1)
-					Expect(db.DeleteTimeRange(ctx, keys, whole)).To(Succeed())
+					Expect(db.DeleteTimeRange(ctx, keys, nil, whole)).To(Succeed())
 					Eventually(files(idx)).Should(Equal([]int64{8}))
 					_, v, _ = read(ctx, telem.TimeRangeMax)
 					Expect(v).To(Equal([]int64{-1}))
@@ -335,7 +342,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 		stamps := irregular()
 		fill(ctx, stamps, 1_000)
 		dead := stamps[10_000].Range(stamps[30_000])
-		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, idx}, dead)).
+		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, idx}, nil, dead)).
 			To(Succeed())
 		seal(ctx, stamps)
 		return stamps

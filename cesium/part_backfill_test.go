@@ -97,6 +97,7 @@ var _ = Describe("Commits before the last stamp in parts", func() {
 			Expect(db.DeleteTimeRange(
 				ctx,
 				keys,
+				nil,
 				(40 * telem.SecondTS).Range(60*telem.SecondTS),
 			)).To(Succeed())
 			take()

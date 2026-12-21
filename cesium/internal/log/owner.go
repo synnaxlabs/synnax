@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -431,13 +432,13 @@ func (l *Log) refuse(p pending, err error) {
 // refused reports records, which the log refuses with err, to OnRefused, and notes a
 // refused Seal for the last mark.
 func (l *Log) refused(records []Record, err error) {
-	for _, r := range records {
-		if _, ok := r.(*Seal); ok {
-			l.mu.Lock()
-			l.mu.sealRefused = true
-			l.mu.Unlock()
-			break
-		}
+	if slices.ContainsFunc(records, func(r Record) bool {
+		_, ok := r.(*Seal)
+		return ok
+	}) {
+		l.mu.Lock()
+		l.mu.sealRefused = true
+		l.mu.Unlock()
 	}
 	l.cfg.OnRefused(records, err)
 }
@@ -748,14 +749,6 @@ func (l *Log) failure() error {
 // fail fails the log and every queued entry with err, a fault of its storage. The first
 // failure of the log goes to OnFailed.
 func (l *Log) fail(err error) {
-	if l.stop(err) && l.cfg.OnFailed != nil {
-		l.cfg.OnFailed(l.failure())
-	}
-}
-
-// stop fails the log and every queued entry with err, and reports whether err is the
-// first failure of the log.
-func (l *Log) stop(err error) bool {
 	l.mu.Lock()
 	first := l.mu.err == nil
 	if first {
@@ -771,5 +764,7 @@ func (l *Log) stop(err error) bool {
 	for _, p := range queue {
 		l.refuse(p, failed)
 	}
-	return first
+	if first && l.cfg.OnFailed != nil {
+		l.cfg.OnFailed(failed)
+	}
 }

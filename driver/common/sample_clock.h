@@ -10,7 +10,6 @@
 #pragma once
 
 #include <cstdint>
-#include <set>
 #include <utility>
 
 #include "client/cpp/channel/channel.h"
@@ -238,30 +237,6 @@ public:
         return sample_end;
     }
 };
-
-inline void generate_index_data(
-    const x::telem::Frame &f,
-    const std::set<synnax::channel::Key> &index_keys,
-    const x::telem::Timestamp &start,
-    const x::telem::Timestamp &end,
-    const size_t n_read,
-    const size_t offset
-) {
-    if (index_keys.empty()) return;
-    // One index is the usual case, and it needs no deep copy.
-    if (index_keys.size() == 1) {
-        auto &s = f.series->at(offset);
-        s.clear();
-        s.write_linspace(start, end, n_read);
-        return;
-    }
-    const auto index_data = x::telem::Series::linspace(start, end, n_read);
-    for (size_t i = offset; i < index_keys.size() + offset; i++) {
-        auto &s = f.series->at(i);
-        s.clear();
-        s.write(index_data);
-    }
-}
 
 /// @brief writes n timestamps spaced evenly from start to end as the time of the
 /// group at the given position of f. Reuses the buffer of the time that f holds for
