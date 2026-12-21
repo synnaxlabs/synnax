@@ -185,6 +185,9 @@ type Module struct {
 	// of the stored channel at the end of its chain of primary inputs, or zero when its
 	// inputs pair by arrival. The time of each output goes under this key.
 	Clock channel.Key
+	// Primary is the input whose stamps time Channel, or zero when its inputs pair by
+	// arrival. Each output takes the clock of the series of Primary it came from.
+	Primary channel.Key
 }
 
 // Compile builds a full execution Module for the given calculated channel. The module
@@ -387,18 +390,21 @@ func primaryOf(cfg Config, inputs []input) int {
 	})
 }
 
-// outputClock returns the clock of the output of the calculation of cfg, which reads
-// inputs and pairs them with join: the clock of its one input, or of its primary input
-// when join is not nil. It returns zero when the inputs pair by arrival.
-func outputClock(cfg Config, inputs []input, join *symbol.Symbol) channel.Key {
+// timingInput returns the input whose stamps time the output of the calculation of cfg,
+// which reads inputs and pairs them with join: its one input, or its primary input when
+// join is not nil. It returns false when the inputs pair by arrival, or when that input
+// has no clock.
+func timingInput(cfg Config, inputs []input, join *symbol.Symbol) (input, bool) {
+	var in input
 	switch {
 	case join != nil:
-		return clockOf(cfg, inputs[primaryOf(cfg, inputs)])
+		in = inputs[primaryOf(cfg, inputs)]
 	case len(inputs) == 1:
-		return clockOf(cfg, inputs[0])
+		in = inputs[0]
 	default:
-		return 0
+		return input{}, false
 	}
+	return in, clockOf(cfg, in) != 0
 }
 
 // addReads adds an input to the calculation function of g for each of inputs, fed by a
@@ -499,8 +505,9 @@ func compileAnalyzed(
 	if err != nil {
 		return Module{}, err
 	}
-	clock := outputClock(cfg, inputs, join)
-	if clock != 0 {
+	var clock, primary channel.Key
+	if in, ok := timingInput(cfg, inputs, join); ok {
+		clock, primary = clockOf(cfg, in), in.channel.Key()
 		deps = timeOutput(deps, program.TimeGroups, cfg.Channel.Key(), clock)
 	}
 	mod := Module{
@@ -509,6 +516,7 @@ func compileAnalyzed(
 		Dependencies: deps,
 		Program:      program,
 		Clock:        clock,
+		Primary:      primary,
 	}
 	if join != nil {
 		mod.JoinInputs = lo.Map(inputs, func(in input, _ int) channel.Channel {

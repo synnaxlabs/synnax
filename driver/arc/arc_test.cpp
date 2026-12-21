@@ -5432,7 +5432,7 @@ TEST_F(OutageTest, StreamsCalculationOfDeletedChannel) {
     const auto outer = this->create_calculated("outer", middle.name + " + 1");
     const auto task = this->create_task(
         outer.name + " -> " + out.name,
-        {a.key, outer.key, outer.index}
+        {a.key, outer.key}
     );
     this->start(*task);
     x::defer::defer stop([&] { task->stop("test_stop", true); });
@@ -5442,10 +5442,7 @@ TEST_F(OutageTest, StreamsCalculationOfDeletedChannel) {
         post_api("/channel/delete", {{"keys", nlohmann::json::array({inner.key})}})
     );
     ASSERT_EVENTUALLY_TRUE([&] {
-        x::telem::Frame frame(2);
-        frame.emplace(outer.index, x::telem::Series(x::telem::Timestamp::now()));
-        frame.emplace(outer.key, x::telem::Series(42.0f));
-        this->bus->publish(frame);
+        this->publish(outer.key, 42.0f);
         return this->wrote(out.key, 42.0f);
     }());
     this->set_expression(middle, a.name + " * 5");

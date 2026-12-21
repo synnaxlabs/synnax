@@ -3462,6 +3462,28 @@ TEST(OnClockTest, PairsTwoChannelsOnOneClock) {
     EXPECT_EQ(checker.output_time(0)->at<int64_t>(0), 100);
 }
 
+/// @brief it should pair a series with the time of a clock that the frame holds only as
+/// a time, not among its channels.
+TEST(OnClockTest, PairsASeriesWithATimeOutsideTheChannels) {
+    OnUnderTest on(10, {{10, ::x::telem::FLOAT32_T, 0}});
+    ::x::telem::Frame frame(1);
+    frame.emplace(10, clocked(aligned_at(::x::telem::Series(1.0f), 0), 11));
+    frame.times = std::make_unique<std::vector<::x::telem::GroupTime>>();
+    frame.times->push_back({
+        .series = clocked(
+            aligned_at(::x::telem::Series(static_cast<int64_t>(100)), 0),
+            11
+        ),
+    });
+    on.s->ingest(frame);
+    bool changed = false;
+    const auto [d, t] = on.next(changed);
+    ASSERT_TRUE(changed);
+    EXPECT_EQ(d, 1);
+    auto checker = ASSERT_NIL_P(on.s->node("source"));
+    EXPECT_EQ(checker.output_time(0)->at<int64_t>(0), 100);
+}
+
 /// @brief it should pair each part of a data series that a writer split with the part
 /// of the time series of its clock that holds it.
 TEST(OnClockTest, PairsADataSeriesSplitInsideItsTime) {

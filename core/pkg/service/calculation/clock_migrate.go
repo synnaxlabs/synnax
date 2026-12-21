@@ -154,13 +154,9 @@ func (s *Service) retiredIndexes(
 		if !ok || !idx.Virtual || !idx.IsIndex {
 			continue
 		}
-		source, err := s.primarySource(ctx, tx, c)
+		clock, err := s.primaryClock(ctx, tx, c)
 		if err != nil {
 			return nil, err
-		}
-		var clock channel.Key
-		if !source.Virtual {
-			clock = source.Index()
 		}
 		r, seen := retired[idx.Key()]
 		if !seen {
@@ -178,6 +174,20 @@ func (s *Service) retiredIndexes(
 	return slices.SortedFunc(maps.Values(retired), func(a, b retiredIndex) int {
 		return cmp.Compare(a.index.Key(), b.index.Key())
 	}), nil
+}
+
+// primaryClock returns the index of the stored channel at the end of the chain of
+// primary inputs of c, or zero when the chain ends at no stored channel.
+func (s *Service) primaryClock(
+	ctx context.Context,
+	tx gorp.Tx,
+	c Calculation,
+) (channel.Key, error) {
+	source, err := s.primarySource(ctx, tx, c)
+	if err != nil || source.Virtual {
+		return 0, err
+	}
+	return source.Index(), nil
 }
 
 // channelsByKey returns the channels with keys that tx holds, by key.

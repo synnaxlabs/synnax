@@ -111,6 +111,15 @@ describe("A streamed frame of a calculation", () => {
     expect(adapter.adapt(stored, true).columns).toEqual([3, 1]);
   });
 
+  it("should keep the column of the index beside a stored channel", async () => {
+    const adapter = await ReadAdapter.open(retrieveChannels, [1, 3, 4]);
+    const both = new Frame(
+      [3, 4, 1],
+      [values([3], 0n, 1), values([1], 0n, 1), stamps([5n], 0n, 1)],
+    );
+    expect(adapter.adapt(both, true).columns).toEqual([3, 4, 1]);
+  });
+
   it("should keep the column of the index in a read", async () => {
     expect((await read([1, 4], frame())).columns).toEqual([4, 1]);
   });

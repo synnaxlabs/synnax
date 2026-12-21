@@ -120,8 +120,8 @@ export class ReadAdapter {
    * text of a key, keys every column by key. Other text keys each column by the text
    * that names it, and a key lookup by its channel's path.
    * @param streamed - Whether a stream sent the frame. The time series beside the
-   * samples of a calculation then repeats stamps that the index streams in a frame of
-   * its own, so it times the samples but is no column of the index.
+   * samples of calculations alone then repeats stamps that the index streams in a frame
+   * of its own, so it times the samples but is no column of the index.
    */
   adapt(frm: Frame, streamed: boolean = false): Frame {
     const out = this.keep(streamed ? this.dropRepeated(frm) : frm);
@@ -131,12 +131,15 @@ export class ReadAdapter {
     return out;
   }
 
-  // Returns frm without the columns of each clock that a series of a calculation names.
+  // Returns frm without the columns of each clock that only calculations name in it.
   private dropRepeated(frm: Frame): Frame {
     const repeated = new Set<channel.Key | channel.Name>();
+    const stored = new Set<channel.Key>();
     frm.forEach((k, s) => {
       if (this.calculated.has(k as channel.Key)) repeated.add(s.clock);
+      else if (k !== s.clock) stored.add(s.clock);
     });
+    stored.forEach((clock) => repeated.delete(clock));
     return repeated.size === 0 ? frm : frm.filter((k) => !repeated.has(k));
   }
 

@@ -332,10 +332,11 @@ Calculation struct {
     channel channel.Key     {
         @doc value "is the key of the calculated channel."
     }
-    clock channel.Key {
+    primary channel.Key     {
         @doc value """
-            is the key of the clock of the channel's samples: the clock of the primary
-            input of the calculation. It is zero when the primary has no clock.
+            is the key of the input whose stamps time the channel: each output takes the
+            clock of the series of primary that it came from. It is zero when the inputs
+            pair by arrival, so the outputs have no clock.
         """
     }
     program program.Program {

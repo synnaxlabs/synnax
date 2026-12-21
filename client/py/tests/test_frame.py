@@ -1315,39 +1315,45 @@ class TestReadFrameAdapter:
         adapter.update([data_ch.name])
         assert adapter.keys == [data_ch.key, idx_ch.key]
 
-    @pytest.mark.parametrize("streamed", [True, False])
-    def test_adapt_calculation_beside_its_clock(self, streamed: bool) -> None:
-        """Should time a streamed calculation and hold no column of the index, and keep
-        the column in a read."""
-        index = ChannelPayload(
-            key=1,
-            name="a_time",
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-        calc = ChannelPayload(
-            key=4,
-            name="calc",
-            data_type=sy.DataType.FLOAT32,
-            virtual=True,
-            calculated=True,
-        )
-        adapter = ReadFrameAdapter(Retriever(client=MockUnaryClient()))
-        adapter.apply(
-            ReadChannels(lookups=[1, 4], found=[index, calc], fetched=[index, calc])
-        )
-        fr = adapter.adapt(
-            sy.Frame(
-                [4, 1],
-                [
-                    sy.Series([1.0], data_type=sy.DataType.FLOAT32, clock=1),
-                    sy.Series([5], data_type=sy.DataType.TIMESTAMP, clock=1),
-                ],
+    @pytest.mark.parametrize(
+        ("keys", "streamed", "columns"),
+        [
+            pytest.param([4, 1], True, [4], id="streamed calculation"),
+            pytest.param([1], True, [1], id="streamed index alone"),
+            pytest.param([4, 3, 1], True, [1, 3, 4], id="streamed beside stored data"),
+            pytest.param([4, 1], False, [1, 4], id="read"),
+        ],
+    )
+    def test_adapt_index_beside_calculation(
+        self, keys: list[int], streamed: bool, columns: list[int]
+    ) -> None:
+        """Should give a streamed frame of calculations no column of the index, and keep
+        their time."""
+        channels = [
+            ChannelPayload(
+                key=1, name="t", data_type=sy.DataType.TIMESTAMP, is_index=True
             ),
-            streamed=streamed,
+            ChannelPayload(key=3, name="data", data_type=sy.DataType.FLOAT32, index=1),
+            ChannelPayload(
+                key=4,
+                name="calc",
+                data_type=sy.DataType.FLOAT32,
+                virtual=True,
+                calculated=True,
+            ),
+        ]
+        series = {
+            1: sy.Series([5], data_type=sy.DataType.TIMESTAMP, clock=1),
+            3: sy.Series([2.0], data_type=sy.DataType.FLOAT32, clock=1),
+            4: sy.Series([1.0], data_type=sy.DataType.FLOAT32, clock=1),
+        }
+        adapter = ReadFrameAdapter(Retriever(client=MockUnaryClient()))
+        adapter.apply(ReadChannels(lookups=[1, 3, 4], found=channels, fetched=channels))
+        fr = adapter.adapt(
+            sy.Frame(keys, [series[key] for key in keys]), streamed=streamed
         )
-        assert fr.channels == ([4] if streamed else [1, 4])
-        assert list(fr.time(4)) == [5]
+        assert fr.channels == columns
+        assert list(fr.time(keys[0])) == [5]
 
     def test_adapt_takes_indexes_from_clocks(
         self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]

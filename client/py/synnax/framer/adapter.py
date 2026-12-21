@@ -183,8 +183,8 @@ class ReadFrameAdapter:
         A channel named by the text of its key is keyed by its key.
 
         :param streamed: Whether a stream sent the frame. The time series beside the
-            samples of a calculation then repeats stamps that the index streams in a
-            frame of its own, so it times the samples but is no column of the index.
+            samples of calculations alone then repeats stamps that the index streams in
+            a frame of its own, so it times the samples but is no column of the index.
         """
         # The Core can send channels the client has not adapted yet, so purge them.
         items = sorted(
@@ -199,7 +199,9 @@ class ReadFrameAdapter:
             if isinstance(k, channel.Key) and s.clock == k and k in named
         ]
         if streamed:
-            repeated = {s.clock for k, s in items if k in self._calculated} - {0}
+            repeated = {s.clock for k, s in items if k in self._calculated} - {
+                s.clock for k, s in items if k not in self._calculated and k != s.clock
+            }
             if len(repeated) > 0:
                 items = [(k, s) for k, s in items if k not in repeated]
         fr.channels = [

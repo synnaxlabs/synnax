@@ -485,8 +485,9 @@ class Client:
         channel to about point_limit points. Defaults to keeping every sample.
         :returns: A MultiSeries for a single key or name. A Frame for a sequence, even
         a sequence with one item. A Frame also holds the index channels that channels
-        leaves out, after the requested channels. A channel with no data in the time
-        range gives an empty series.
+        leaves out, after the requested channels. A calculated channel has no index
+        channel: get its times with time, as in ``frame.time("temp_f")``. A channel with
+        no data in the time range gives an empty series.
         """
         single = isinstance(channels, (channel.Key, str))
         frame = self._reader.read(

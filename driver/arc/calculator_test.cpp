@@ -275,7 +275,7 @@ synnax::arc::Calculation calculation(
     write.inputs.push_back(channel_param(out));
     write.outputs.push_back(f64_param(::arc::ir::default_output_param));
     write.channels.write[out] = "channel";
-    synnax::arc::Calculation c{.channel = out, .clock = INDEX};
+    synnax::arc::Calculation c{.channel = out, .primary = in};
     c.program.root.mode = ::arc::ir::ScopeMode::Parallel;
     c.program.root.liveness = ::arc::ir::Liveness::Always;
     c.program.nodes.push_back(on);
@@ -414,6 +414,27 @@ TEST(CalculatorClockTest, GivesAnAveragedResultTheClockOfItsIndex) {
     EXPECT_EQ(times_of(frame, CALC), std::vector<std::int64_t>{300});
 }
 
+/// @brief it should give each result the clock of the newest series of the primary
+/// input that names one, and keep that clock for a series that names none.
+TEST(CalculatorClockTest, FollowsTheClockOfThePrimary) {
+    auto calculator = load_local(
+        {calculation(BASE, CALC, "neg"), calculation(CALC, OUTER, "neg")}
+    );
+    for (const auto &[clock, expected]:
+         std::vector<std::pair<std::uint32_t, std::uint32_t>>{
+             {INDEX, INDEX},
+             {0, INDEX},
+             {INDEX + 1, INDEX + 1},
+         }) {
+        auto data = x::telem::Series(std::vector<double>{1, 2});
+        data.clock = clock;
+        x::telem::Frame frame(BASE, std::move(data));
+        calculator.compute(frame);
+        EXPECT_EQ(clocks_of(frame, CALC), std::vector{expected});
+        EXPECT_EQ(clocks_of(frame, OUTER), std::vector{expected});
+    }
+}
+
 /// @brief it should give the result of a calculation that reads another calculated
 /// channel the clock of its index.
 TEST(CalculatorClockTest, GivesANestedResultTheClockOfItsIndex) {
@@ -474,7 +495,7 @@ valued_param(const std::string &name, const ::arc::types::Kind kind, x::json::js
 /// as the Core compiles a calculation over channels of two clocks.
 synnax::arc::Calculation
 join_calculation(const ::arc::types::ChannelKey second, const bool arrival = false) {
-    synnax::arc::Calculation c{.channel = JOINED, .clock = A_INDEX};
+    synnax::arc::Calculation c{.channel = JOINED, .primary = A};
     c.program.root.mode = ::arc::ir::ScopeMode::Parallel;
     c.program.root.liveness = ::arc::ir::Liveness::Always;
     c.program.nodes.push_back(on_node("read_a", A));

@@ -510,6 +510,46 @@ var _ = Describe("Join", func() {
 			}),
 	)
 
+	DescribeTable("Should time the output by the input that times it", func(
+		ctx SpecContext,
+		name string,
+		makeInputs func(SpecContext, string) (string, channel.Channel),
+	) {
+		expression, primary := makeInputs(ctx, name)
+		mod := MustSucceed(compileCalc(
+			ctx,
+			name,
+			expression,
+			func(c *calculation.Calculation) { c.Primary = new(primary.Key()) },
+		))
+		Expect(mod.Primary).To(Equal(primary.Key()))
+		Expect(mod.Clock).To(Equal(primary.Index()))
+	},
+		Entry("an input with an index", "time_index", func(
+			ctx SpecContext,
+			name string,
+		) (string, channel.Channel) {
+			a := timed(ctx, name+"_a")
+			return "return " + name + "_a * 2", a
+		}),
+		Entry("the primary of joined inputs", "time_joined", func(
+			ctx SpecContext,
+			name string,
+		) (string, channel.Channel) {
+			timed(ctx, name+"_a")
+			b := timed(ctx, name+"_b")
+			return "return " + name + "_a + " + name + "_b", b
+		}),
+		Entry("inputs that pair by arrival", "time_arrival", func(
+			ctx SpecContext,
+			name string,
+		) (string, channel.Channel) {
+			virtual(ctx, name+"_a")
+			virtual(ctx, name+"_b")
+			return "return " + name + "_a + " + name + "_b", channel.Channel{}
+		}),
+	)
+
 	DescribeTable("Should fail a joined calculation with no primary input among its "+
 		"inputs, with an error that names the calculation", func(
 		ctx SpecContext,

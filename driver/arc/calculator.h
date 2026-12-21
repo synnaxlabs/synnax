@@ -83,7 +83,10 @@ private:
     struct Module {
         std::shared_ptr<::arc::runtime::Runtime> runtime;
         std::unordered_set<::arc::types::ChannelKey> reads;
-        /// @brief the clock of the results of the calculation.
+        /// @brief the primary input of the calculation, whose clock times its results.
+        ::arc::types::ChannelKey primary = 0;
+        /// @brief the clock of the newest series of primary that named one, or 0 before
+        /// the first.
         ::arc::types::ChannelKey clock = 0;
         /// @brief the name of the calculated channel.
         std::string name;
@@ -339,7 +342,8 @@ private:
             loaded.push_back(
                 {std::move(rt),
                  std::move(reads),
-                 c.clock,
+                 c.primary,
+                 0,
                  std::move(name),
                  std::move(joined)}
             );
@@ -460,8 +464,7 @@ public:
         return {keys.begin(), keys.end()};
     }
 
-    /// @brief returns the calculated channels, their indexes, and the channels they
-    /// read.
+    /// @brief returns the calculated channels and the channels they read.
     [[nodiscard]] std::set<::arc::types::ChannelKey> channels() const {
         auto keys = this->computed;
         keys.insert(this->inputs.begin(), this->inputs.end());
@@ -515,7 +518,7 @@ public:
         auto any_output = false;
         auto any_stale = false;
         for (size_t i = 0; i < this->modules.size(); i++) {
-            const auto &m = this->modules[i];
+            auto &m = this->modules[i];
             const auto &reads = m.reads;
             auto read = false;
             for (const auto [key, _]: frame)
@@ -524,6 +527,8 @@ public:
                     break;
                 }
             if (!read) continue;
+            for (const auto [key, series]: frame)
+                if (key == m.primary && series.clock != 0) m.clock = series.clock;
             const auto in = frame.keep([&reads](const ::arc::types::ChannelKey key) {
                 return reads.contains(key);
             });

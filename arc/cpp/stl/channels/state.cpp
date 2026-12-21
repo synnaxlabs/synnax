@@ -137,6 +137,20 @@ void State::ingest(const x::telem::Frame &frame) {
         series.push_back(std::move(buffered));
         ingested++;
     }
+    if (frame.times == nullptr) return;
+    // The time of a clock that is not among the channels, as beside a calculation.
+    for (const auto &t: *frame.times) {
+        if (t.group != x::telem::NO_GROUP || frame.contains(t.series.clock)) continue;
+        auto &[series, ingested] = this->reads[t.series.clock];
+        series.push_back(
+            Buffered{
+                .data = x::mem::make_local_shared<x::telem::Series>(
+                    t.series.shallow_copy()
+                )
+            }
+        );
+        ingested++;
+    }
 }
 
 std::pair<x::telem::MultiSeries, bool> State::read_value(const types::ChannelKey key) {

@@ -642,7 +642,7 @@ var _ = Describe("Service", func() {
 			grantOn(ctx, author.ResourceID(), access.ActionRetrieve, ids...)
 		}
 
-		It("Should give the clock of the primary input of each calculation", func(
+		It("Should give the primary input of each calculation", func(
 			ctx SpecContext,
 		) {
 			index := channel.Channel{
@@ -685,9 +685,8 @@ var _ = Describe("Service", func() {
 				apiarc.CalculationsRequest{Channels: channel.Keys{outer.Key()}},
 			))
 			Expect(res.Calculations).To(HaveLen(2))
-			for _, c := range res.Calculations {
-				Expect(c.Clock).To(Equal(index.Key()))
-			}
+			Expect(res.Calculations[0].Primary).To(Equal(base.Key()))
+			Expect(res.Calculations[1].Primary).To(Equal(inner.Key()))
 		})
 
 		It(
