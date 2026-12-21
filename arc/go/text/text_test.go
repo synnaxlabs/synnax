@@ -898,6 +898,23 @@ var _ = Describe("Text", func() {
 				"func f(r i64 hz) i64 s {\nreturn r\n}", 0),
 			Entry("a rate with a period that rounds to 0 at the top level",
 				"d i64 s := 10hz", 1),
+			Entry("a rate parameter with a period that rounds to 0",
+				"import time\nstage s(r i64 hz) {\n"+
+					"count_ch -> time.interval(period=r) -> flag_ch\n}\n"+
+					"inline s(r=3000mhz)", 1),
+			Entry(
+				"a rate variable with a period that rounds to 0",
+				"import time\nv := 3000mhz\ncount_ch -> time.interval(period=v) -> flag_ch",
+				1,
+			),
+			Entry("a rate variable bound to a parameter with a period that rounds to 0",
+				"import time\nv := 3000mhz\nstage s(r i64 hz) {\n"+
+					"count_ch -> time.interval(period=r) -> flag_ch\n}\n"+
+					"inline s(r=v)", 1),
+			Entry("a parameter that truncates an integer",
+				"func hold(x i64 s) i64 s {\nreturn x\n}\n"+
+					"stage s(d i64 ms) {\ncount_ch -> hold(x=d) -> sink_ch\n}\n"+
+					"inline s(d=1500ms)", 1),
 			Entry("a smaller unit by a factor that is not whole",
 				"func f(x i64 psi) i64 Pa {\nreturn x\n}", 1),
 			Entry("a literal by a factor that is not whole",

@@ -43,6 +43,8 @@ type Write struct {
 	Lowered bool
 	// SameDimension is set when the target takes no value in the reciprocal unit.
 	SameDimension bool
+	// RoundsToZero is set when the known value of a rate has a period that rounds to 0.
+	RoundsToZero bool
 }
 
 // CheckUnits applies the unit rules to w. ok is false when it reports an error, and
@@ -289,7 +291,7 @@ func truncates[T antlr.ParserRuleContext](
 	from, to := w.Source.Unwrap().Unit, w.Target.Unwrap().Unit
 	// The period of a rate rounds, so only a literal that rounds to 0 loses its value.
 	if types.UnitsReciprocal(from, to) {
-		return isLiteral && literalTruncates(ctx, w)
+		return w.RoundsToZero || isLiteral && literalTruncates(ctx, w)
 	}
 	if !integersTruncate(ctx, w.Source, w.Target) {
 		return false
