@@ -1,0 +1,330 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { icd } from "@synnaxlabs/client";
+import { Flex } from "@synnaxlabs/lyra/flex";
+import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Input } from "@synnaxlabs/lyra/input";
+import { Select } from "@synnaxlabs/lyra/select";
+import type { Status } from "@synnaxlabs/lyra/status";
+import { ICD as PICD } from "@synnaxlabs/pluto";
+import { deep, type http, type xy } from "@synnaxlabs/x";
+import { type ReactElement, type ReactNode, useState } from "react";
+
+import {
+  bodyText,
+  type Edit,
+  type Entry,
+  entriesOf,
+  httpOf,
+  type Line,
+  parseBody,
+  removeParameter,
+  renames,
+  sendsBody,
+  setRows,
+  typeValue,
+} from "@/feature/http/task/request";
+import { CSS } from "@/platform/css";
+import { ICD } from "@/platform/icd";
+import { Task } from "@/platform/task";
+
+/** Methods whose requests are not idempotent unless the request says so. */
+const NON_IDEMPOTENT_METHODS: ReadonlySet<http.Method> = new Set(["POST", "PATCH"]);
+
+const PATH_INPUT_PROPS = { placeholder: "None" } as const;
+
+/** @returns the status of an entry that the request sends with no value. */
+const missingStatus = ({ name, value, default: fallback }: Entry) =>
+  value == null && fallback == null
+    ? ({ variant: "error", message: `${name} needs a value` } as const)
+    : undefined;
+
+interface BodyFieldProps {
+  payload: icd.Payload;
+  onChange: (payload: icd.Payload) => void;
+  preview: boolean;
+}
+
+/**
+ * The bytes that a request sends, which a user types. The text commits on blur. Text
+ * that does not parse stays with its error until the next edit.
+ */
+const BodyField = ({ payload, onChange, preview }: BodyFieldProps): ReactElement => {
+  const [refused, setRefused] = useState<{ text: string; error: string } | null>(null);
+  const handleChange = (text: string) => {
+    setRefused(null);
+    const parsed = parseBody(payload, text.trim());
+    if ("error" in parsed) setRefused({ text, error: parsed.error });
+    else onChange(parsed.value);
+  };
+  return (
+    <Input.Item
+      label="Body"
+      padHelpText={false}
+      showHelpText={false}
+      helpText={refused?.error}
+      status={refused == null ? undefined : "error"}
+    >
+      <Input.Text
+        value={refused?.text ?? bodyText(payload) ?? ""}
+        onChange={handleChange}
+        placeholder="None"
+        area
+        className={CSS.B("request-body")}
+        onlyChangeOnBlur
+        preview={preview}
+      />
+    </Input.Item>
+  );
+};
+
+interface ParametersTableProps {
+  label: string;
+  /** Names one row in the add and remove buttons. */
+  resourceName: string;
+  /** The name of the column of the names. */
+  keyName: string;
+  entries: Entry[];
+  onChange: (rows: { name: string; value: string }[]) => void;
+  onRemove: (key: icd.FieldKey) => void;
+  /** @returns the status of the name or the value of an entry. */
+  statusOf: (entry: Entry, column: "name" | "value") => Status.Crude | undefined;
+  preview: boolean;
+}
+
+/**
+ * The headers or the query parameters of a request, each with its value. The value of
+ * a parameter with a default shows the default while the endpoint gives none.
+ */
+const ParametersTable = ({
+  label,
+  resourceName,
+  keyName,
+  entries,
+  onChange,
+  onRemove,
+  statusOf,
+  preview,
+}: ParametersTableProps): ReactElement => (
+  <Input.Item label={label} padHelpText={false}>
+    <Input.Table
+      value={entries.map(({ name, value }) => [name, value ?? ""])}
+      onChange={(rows) =>
+        onChange(
+          rows.map(([name, value]) => ({ name: String(name), value: String(value) })),
+        )
+      }
+      onRemove={(i) => onRemove(entries[i].key)}
+      rowKey={(i) => entries[i]?.key ?? String(i)}
+      resourceName={resourceName}
+      cellStatus={({ x, y }: xy.XY) => {
+        const entry = entries.at(y);
+        return entry == null ? undefined : statusOf(entry, x === 0 ? "name" : "value");
+      }}
+      preview={preview}
+    >
+      <Input.TableColumn name={keyName} type="string">
+        {(p) => <Input.Text {...p} placeholder="Key" />}
+      </Input.TableColumn>
+      <Input.TableColumn<string> name="Value" type="custom" empty="" parse={(t) => t}>
+        {({ row, ...p }) => (
+          <Input.Text {...p} placeholder={entries.at(row)?.default ?? "Value"} />
+        )}
+      </Input.TableColumn>
+    </Input.Table>
+  </Input.Item>
+);
+
+export interface RequestFieldsProps {
+  /** The ICD of the endpoint, which an enclosing ICD.WithFormats opens. */
+  icdKey: icd.Key;
+  /** The write of the request message in the task form. */
+  path: deep.Path<icd.WriteMessage>;
+  /** The methods that the request can take. */
+  methods: readonly http.Method[];
+  /** Shows the body of a request whose method sends one. */
+  body?: boolean;
+  /** Shows whether the server takes a request sent twice as one. */
+  idempotent?: boolean;
+  /** Called with the method and path of the request before an edit of either. */
+  onLineChange?: (next: Line) => void;
+  /** Fields after the path and the body. */
+  children?: ReactNode;
+}
+
+/**
+ * The request of an endpoint: the method, path, headers, query parameters, and path
+ * parameters of its message, and the value that the endpoint gives each parameter. The
+ * method, the path, and each name edit the message in its ICD, and each value edits a
+ * binding of the write. A typed header or query parameter is an open parameter of the
+ * message, with no default, and a binding of its value. A message that follows its
+ * request by name, and each reply of it that does, takes the new name of an edit.
+ * Renders nothing until the form of the ICD opens.
+ */
+export const RequestFields = ({
+  icdKey,
+  path,
+  methods,
+  body = false,
+  idempotent = false,
+  onLineChange,
+  children,
+}: RequestFieldsProps): ReactElement | null => {
+  const ctx = PForm.useContext();
+  const isPreview = Task.useIsPreview();
+  const format = ICD.useFormats().get(icdKey);
+  const write = PForm.useFieldValue(path);
+  const message = ICD.useMessage(icdKey, write.message);
+  const icdStatuses = PForm.useStatuses(PICD.formPath.messages[write.message], {
+    ctx: format,
+  });
+  const taskStatuses = PForm.useStatuses(path.bindings);
+  if (format == null || message == null) return null;
+  const request = httpOf(message);
+  const messagePath = PICD.formPath.messages[message.key];
+  const httpPath = deep.present(messagePath.http);
+  const preview = isPreview || format.mode === "preview";
+  const apply = ({ http: next, bindings }: Edit) => {
+    format.set(httpPath, next);
+    ctx.set(path.bindings, bindings);
+  };
+  const edit = (): Edit => ({ http: request, bindings: write.bindings });
+  const setLine = (next: Line) => {
+    onLineChange?.(next);
+    format.batch(() => {
+      for (const [key, name] of renames(format.value().messages, message, next))
+        format.set(PICD.formPath.messages[key].name, name);
+      format.set(httpPath, { ...request, ...next });
+      const typed = bodyText(message.payload) != null;
+      if (body && typed && !sendsBody(next.method) && sendsBody(request.method)) {
+        const cleared = parseBody(message.payload, "");
+        if ("value" in cleared) format.set(messagePath.payload, cleared.value);
+      }
+    });
+  };
+  const statusAt = (statuses: Status.Crude[], at: string) =>
+    statuses.find(({ key }) => key != null && deep.pathsMatch(key, at));
+  const statusOf = (entry: Entry, column: "name" | "value") => {
+    if (column === "name")
+      return statusAt(icdStatuses, `${String(httpPath.parameters)}.${entry.key}.name`);
+    const j = write.bindings.findIndex(({ field }) => field === entry.key);
+    const bound = j < 0 ? undefined : statusAt(taskStatuses, String(path.bindings[j]));
+    return bound ?? missingStatus(entry);
+  };
+  const pathStatus = statusAt(icdStatuses, String(httpPath.path));
+  const tableProps = (location: "header" | "query") => ({
+    entries: entriesOf(message, write.bindings, location),
+    onChange: (rows: { name: string; value: string }[]) =>
+      apply(setRows(edit(), location, rows)),
+    onRemove: (key: icd.FieldKey) => apply(removeParameter(edit(), key)),
+    statusOf,
+    preview,
+  });
+  const pathEntries = entriesOf(message, write.bindings, "path");
+  const typedBody = bodyText(message.payload) != null;
+  // A method that the ICD editor set shows too, so the field never hides it.
+  const shownMethods = methods.includes(request.method)
+    ? methods
+    : [...methods, request.method];
+  return (
+    <>
+      <Input.Item label="Method">
+        <Select.Buttons<http.Method>
+          value={request.method}
+          onChange={(method: http.Method) => setLine({ ...request, method })}
+          preview={preview}
+        >
+          {shownMethods.map((method) => (
+            <Select.Item<http.Method> key={method} itemKey={method}>
+              {method}
+            </Select.Item>
+          ))}
+        </Select.Buttons>
+      </Input.Item>
+      {idempotent && NON_IDEMPOTENT_METHODS.has(request.method) && (
+        <Input.Item label="Idempotent" padHelpText={false}>
+          <Input.Checkbox
+            value={request.idempotent}
+            onChange={(next: boolean) =>
+              format.set(httpPath, { ...request, idempotent: next })
+            }
+            preview={preview}
+          />
+        </Input.Item>
+      )}
+      <Input.Item
+        label="Path"
+        padHelpText={false}
+        helpText={pathStatus?.message}
+        status={pathStatus?.variant}
+      >
+        <Input.Text
+          {...PATH_INPUT_PROPS}
+          value={request.path}
+          onChange={(next: string) => setLine({ ...request, path: next })}
+          preview={preview}
+        />
+      </Input.Item>
+      {body && sendsBody(request.method) && typedBody && (
+        <BodyField
+          payload={message.payload}
+          onChange={(payload) => format.set(messagePath.payload, payload)}
+          preview={preview}
+        />
+      )}
+      {body && sendsBody(request.method) && !typedBody && (
+        <>
+          <Input.Item label="Body" padHelpText={false}>
+            <ICD.OpenInEditor icdKey={icdKey} message={message.key} />
+          </Input.Item>
+          <ICD.OpenValues path={path} message={message} />
+        </>
+      )}
+      {children}
+      {pathEntries.length > 0 && (
+        <Flex.Box x wrap>
+          {pathEntries.map((entry) => {
+            const status = statusOf(entry, "value");
+            return (
+              <Input.Item
+                key={entry.key}
+                label={entry.name}
+                padHelpText={false}
+                helpText={status?.message}
+                status={status?.variant}
+              >
+                <Input.Text
+                  value={entry.value ?? ""}
+                  onChange={(next: string) =>
+                    ctx.set(path.bindings, typeValue(write.bindings, entry, next))
+                  }
+                  placeholder={entry.default ?? "Value"}
+                  preview={preview}
+                />
+              </Input.Item>
+            );
+          })}
+        </Flex.Box>
+      )}
+      <ParametersTable
+        {...tableProps("query")}
+        label="Query parameters"
+        resourceName="parameter"
+        keyName="Parameter"
+      />
+      <ParametersTable
+        {...tableProps("header")}
+        label="Headers"
+        resourceName="header"
+        keyName="Name"
+      />
+    </>
+  );
+};

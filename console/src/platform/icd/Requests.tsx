@@ -16,25 +16,20 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Text } from "@synnaxlabs/lyra/text";
 import { ICD as PICD } from "@synnaxlabs/pluto";
 import { deep, type payload } from "@synnaxlabs/x";
 import type { ReactElement, RefObject } from "react";
 
 import { CSS } from "@/platform/css";
-import { valueKind } from "@/platform/icd/dataType";
 import { type FormatForm, useFormats } from "@/platform/icd/Formats";
 import { FormattedInput } from "@/platform/icd/FormattedField";
 import { availableName } from "@/platform/icd/inferred";
 import { OpenInEditor } from "@/platform/icd/OpenInEditor";
-import { writeFields } from "@/platform/icd/read";
+import { OpenValues } from "@/platform/icd/OpenValues";
 import { RepliesField } from "@/platform/icd/Replies";
 import { removeMessage } from "@/platform/icd/sources";
-import { WordValue } from "@/platform/icd/States";
 import { formatTyped, mergeTyped, parseTyped } from "@/platform/icd/typed";
-import { ValueField } from "@/platform/icd/ValueField";
-import { hasWords } from "@/platform/icd/words";
-import { initialValue, request } from "@/platform/icd/write/write";
+import { request } from "@/platform/icd/write/write";
 import { Task } from "@/platform/task";
 
 const ENTRIES = deep.path<{ config: { entries: bus.ReadEntry[] } }>().config.entries;
@@ -52,78 +47,6 @@ const used = (
         e.startRequest?.message === message ||
         e.requests.some((r) => r.message.message === message)),
   );
-
-interface OpenValuesProps {
-  /** The write of the request in the task form. */
-  path: deep.Path<icd.WriteMessage>;
-  message: icd.Message;
-}
-
-/**
- * The fixed value of each field that a request sends with one, and an error for each
- * field that it sends with no default and no value.
- */
-const OpenValues = ({ path, message }: OpenValuesProps): ReactElement | null => {
-  const { set } = PForm.useContext();
-  const isPreview = Task.useIsPreview();
-  const bindings = PForm.useFieldValue(path.bindings);
-  const fields = writeFields(message);
-  const valued = bindings.flatMap((b, i) => {
-    const field = fields.find(({ key }) => key === b.field);
-    return b.type === "value" && field != null ? [{ field, i }] : [];
-  });
-  const missing = fields.filter(
-    ({ key, default: fallback }) =>
-      fallback == null && !bindings.some(({ field }) => field === key),
-  );
-  if (valued.length === 0 && missing.length === 0) return null;
-  return (
-    <PForm.Aligned>
-      <Flex.Box x wrap>
-        {valued.map(({ field, i }) => {
-          const valuePath = deep.variant(path.bindings[i], "type", "value").value;
-          const json = "pointer" in field ? field : null;
-          return json != null && hasWords(json) ? (
-            <WordValue
-              key={field.key}
-              path={deep.variant(valuePath, "type", json.type).value}
-              field={json}
-              label={field.name}
-            />
-          ) : (
-            <ValueField
-              key={field.key}
-              type={valueKind(field)}
-              path={valuePath.value}
-              label={field.name}
-            />
-          );
-        })}
-        {missing.map((field) => (
-          <Flex.Box key={field.key} x align="center">
-            <Text.Text status="error">
-              {field.name} has no default, so it needs a value.
-            </Text.Text>
-            {!isPreview && (
-              <Button.Button
-                variant="text"
-                size="small"
-                onClick={() =>
-                  set(path.bindings, [
-                    ...bindings,
-                    { type: "value", field: field.key, value: initialValue(field) },
-                  ])
-                }
-              >
-                Give {field.name} a value
-              </Button.Button>
-            )}
-          </Flex.Box>
-        ))}
-      </Flex.Box>
-    </PForm.Aligned>
-  );
-};
 
 type RowKind = "start" | "request" | "new";
 

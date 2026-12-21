@@ -20,14 +20,37 @@ export interface Request {
   query: xhttp.QueryParam[];
 }
 
-type Endpoint = Pick<http.ReadEndpoint, "method" | "path" | "queryParams">;
+const NO_REQUEST: Request = { method: "GET", path: "", query: [] };
 
-/** @returns the request that an endpoint sends. */
-export const requestOf = ({ method, path, queryParams }: Endpoint): Request => ({
-  method,
-  path,
-  query: queryParams,
-});
+/**
+ * @returns the request that message sends with bindings, as the Core keys it: its
+ * method, its path with the value of each path parameter in place of each {name} that
+ * names it, and each query parameter that has a value, in order. A parameter takes the
+ * string value of its binding, else its default, and a parameter with neither is left
+ * out. A message with no HTTP request, or no message, sends a GET request with an
+ * empty path.
+ */
+export const requestOf = (
+  message: Pick<icd.Message, "http"> | undefined,
+  bindings: icd.WriteBinding[] = [],
+): Request => {
+  if (message?.http == null) return NO_REQUEST;
+  const { method, parameters } = message.http;
+  let { path } = message.http;
+  const given = new Map(
+    bindings.flatMap((b) =>
+      b.type === "value" && b.value.type === "string" ? [[b.field, b.value.value]] : [],
+    ),
+  );
+  const query: Request["query"] = [];
+  for (const p of parameters) {
+    const value = given.get(p.key) ?? p.default;
+    if (value == null) continue;
+    if (p.location === "path") path = path.replaceAll(`{${p.name}}`, value);
+    else if (p.location === "query") query.push({ parameter: p.name, value });
+  }
+  return { method, path, query };
+};
 
 // Matches how the Core stores a path: with one leading slash.
 const normalizePath = (path: string): string =>
@@ -41,6 +64,11 @@ export const requestKey = ({ method, path, query }: Request): string =>
     query.map(({ parameter, value }) => JSON.stringify([parameter, value])).sort(),
   ]);
 
+/** A read endpoint, with the request that it sends. */
+export interface StoredEndpoint extends Pick<http.ReadEndpoint, "messages"> {
+  request: Request;
+}
+
 /**
  * @returns the channels that the server binds to the requests of endpoints, in the
  * form of the read properties of a device: by the key of a request and a message, then
@@ -49,11 +77,11 @@ export const requestKey = ({ method, path, query }: Request): string =>
  */
 export const storedOf = (
   { reads }: Pick<http.server.Server, "reads">,
-  endpoints: (Endpoint & Pick<http.ReadEndpoint, "messages">)[],
+  endpoints: StoredEndpoint[],
 ): Record<string, Task.ReadChannelProps> => {
   const stored: Record<string, Task.ReadChannelProps> = {};
   for (const ep of endpoints) {
-    const key = requestKey(requestOf(ep));
+    const key = requestKey(ep.request);
     const held = reads.filter(({ request }) => requestKey(request) === key);
     if (held.length === 0) continue;
     for (const { message, bindings } of ep.messages) {

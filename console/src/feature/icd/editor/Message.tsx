@@ -48,9 +48,9 @@ const formatChangeDescription = (fields: number, used: boolean): string => {
 
 /**
  * Edits a message: its format, its cycle and reply times, the messages that answer it,
- * how frames match it, and its fields. A format switch replaces the payload with an
- * empty one of the new format. When the message has fields or tasks use the ICD, the
- * switch asks first.
+ * its HTTP request when it has one, how frames match it, and its fields. A format
+ * switch replaces the payload with an empty one of the new format. When the message has
+ * fields or tasks use the ICD, the switch asks first.
  */
 export const Message = ({ path, autoFocus = false }: MessageProps): ReactElement => {
   const payloadPath = path.payload;
@@ -60,6 +60,7 @@ export const Message = ({ path, autoFocus = false }: MessageProps): ReactElement
   const { get, set, mode } = Form.useContext();
   const format = Form.useFieldValue(payloadPath.format);
   const key = Form.useFieldValue(path.key);
+  const sentOverHTTP = Form.useFieldValue(path.http, { optional: true }) != null;
   const { key: icdKey } = Panel.useTabResource();
   const confirm = ICD.useConfirm();
   // Uses that did not load can hold tasks, so the switch asks then too.
@@ -124,6 +125,11 @@ export const Message = ({ path, autoFocus = false }: MessageProps): ReactElement
         </Flex.Box>
         <ICD.RepliesField message={key} />
       </Form.Section>
+      {sentOverHTTP && (
+        <Form.Section title="HTTP request">
+          <ICD.HTTPRequestFields message={key} />
+        </Form.Section>
+      )}
       {format === "binary" && (
         <>
           <Form.Section title="Frame">

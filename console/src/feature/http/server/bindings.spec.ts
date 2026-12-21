@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, http, icd } from "@synnaxlabs/client";
+import { type channel, type http, icd } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { DataType } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -31,7 +31,82 @@ const read = (channel: channel.Key, pointer: string): http.server.Read => ({
   channel,
 });
 
+const parameter = (
+  name: string,
+  location: icd.HTTPParameterLocation,
+  fallback?: string,
+): icd.HTTPParameter => icd.httpParameterZ.parse({ name, location, default: fallback });
+
+const value = (field: string, text: string): icd.WriteBinding => ({
+  type: "value",
+  field,
+  value: { type: "string", value: text },
+});
+
 describe("HTTP.Server bindings", () => {
+  describe("requestOf", () => {
+    it("should send a GET request with an empty path for no HTTP request", () => {
+      expect(HTTP.Server.requestOf(undefined)).toEqual({
+        method: "GET",
+        path: "",
+        query: [],
+      });
+      expect(HTTP.Server.requestOf({ http: undefined })).toEqual({
+        method: "GET",
+        path: "",
+        query: [],
+      });
+    });
+
+    it("should fill each path parameter and send each query parameter in order", () => {
+      const id = parameter("id", "path");
+      const page = parameter("page", "query", "1");
+      const sort = parameter("sort", "query");
+      const sent = icd.httpRequestZ.parse({
+        method: "POST",
+        path: "/items/{id}/{id}",
+        parameters: [sort, id, page],
+      });
+      expect(
+        HTTP.Server.requestOf({ http: sent }, [
+          value(id.key, "7"),
+          value(sort.key, ""),
+        ]),
+      ).toEqual({
+        method: "POST",
+        path: "/items/7/7",
+        query: [
+          { parameter: "sort", value: "" },
+          { parameter: "page", value: "1" },
+        ],
+      });
+    });
+
+    it("should leave out parameters with no value and headers", () => {
+      const sent = icd.httpRequestZ.parse({
+        path: "/items/{id}",
+        parameters: [
+          parameter("id", "path"),
+          parameter("page", "query"),
+          parameter("Accept", "header", "text/plain"),
+        ],
+      });
+      expect(HTTP.Server.requestOf({ http: sent })).toEqual({
+        method: "GET",
+        path: "/items/{id}",
+        query: [],
+      });
+    });
+
+    it("should take the value of a binding over the default", () => {
+      const page = parameter("page", "query", "1");
+      const sent = icd.httpRequestZ.parse({ path: "/a", parameters: [page] });
+      expect(
+        HTTP.Server.requestOf({ http: sent }, [value(page.key, "2")]).query,
+      ).toEqual([{ parameter: "page", value: "2" }]);
+    });
+  });
+
   describe("requestKey", () => {
     it("should give one key to requests that differ only in slashes and order", () => {
       const a = HTTP.Server.requestKey({
@@ -61,8 +136,8 @@ describe("HTTP.Server bindings", () => {
     const server = {
       reads: [read(1, "/a"), read(2, "/b"), read(3, "/a")],
     };
-    const endpoint = (bindings: icd.ReadBinding[]) => ({
-      ...http.readEndpointZ.parse({ path: "/data" }),
+    const endpoint = (bindings: icd.ReadBinding[]): HTTP.Server.StoredEndpoint => ({
+      request: GET_DATA,
       messages: [icd.readMessageZ.parse({ message: MESSAGE, bindings })],
     });
     const at = ICD.Stored.key(HTTP.Server.requestKey(GET_DATA), MESSAGE);
@@ -81,7 +156,7 @@ describe("HTTP.Server bindings", () => {
     });
 
     it("should store nothing for an endpoint with another request", () => {
-      const other = { ...endpoint([]), path: "/other" };
+      const other = { ...endpoint([]), request: { ...GET_DATA, path: "/other" } };
       expect(HTTP.Server.storedOf(server, [other])).toEqual({});
     });
   });

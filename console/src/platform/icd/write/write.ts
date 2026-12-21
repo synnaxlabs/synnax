@@ -24,6 +24,7 @@ import {
   type payload,
   TimeSpan,
   TimeStamp,
+  unique,
   uuid,
 } from "@synnaxlabs/x";
 import type { z } from "zod";
@@ -243,17 +244,21 @@ export const channelField = (
 };
 
 /**
- * @returns bindings, without the binding of a field that message lacks. A field that a
- * fixed multiplexor never selects takes no channel. Each other field with no default
- * and no binding takes a channel. When no field takes one, the field of channelField
- * does, because the Core refuses a message that binds no channels.
+ * @returns bindings, without the binding of a field that message lacks. The binding of
+ * a parameter of the HTTP request of message stays. A field that a fixed multiplexor
+ * never selects takes no channel. Each other field with no default and no binding
+ * takes a channel. When no field takes one, the field of channelField does, because
+ * the Core refuses a message that binds no channels.
  */
 const suit = (
   bindings: icd.WriteBinding[],
   message: icd.Message,
 ): icd.WriteBinding[] => {
   const fields = writeFields(message);
-  const keys = new Set(fields.map(({ key }) => key));
+  const keys = new Set([
+    ...fields.map(({ key }) => key),
+    ...(message.http?.parameters ?? []).map(({ key }) => key),
+  ]);
   const kept = bindings.filter(({ field }) => keys.has(field));
   const suited = complete(kept, fields, unsentOf(message, kept));
   const first = channelField(message, kept);
@@ -336,8 +341,8 @@ export interface AddMessagesParams {
   targets: { icd: icd.Key }[];
   /** The name of a new ICD. */
   name: string;
-  /** The name and fields of each message to add. */
-  messages: { name: string; fields: icd.JSONField[] }[];
+  /** The name, the fields, and the HTTP request of each message to add. */
+  messages: { name: string; fields: icd.JSONField[]; http?: icd.HTTPRequest }[];
 }
 
 const takesWriteTime = (field: icd.JSONField): field is icd.TimestampJSONField =>
@@ -462,10 +467,13 @@ const createMessages = (
   taken: icd.Message[],
 ): icd.Message[] => {
   const created: icd.Message[] = [];
-  for (const { name, fields } of messages)
-    created.push(
-      createMessage(name, fields.map(sendWriteTime), [...taken, ...created]),
-    );
+  for (const { name, fields, http } of messages) {
+    const message = createMessage(name, fields.map(sendWriteTime), [
+      ...taken,
+      ...created,
+    ]);
+    created.push(http == null ? message : { ...message, http });
+  }
   return created;
 };
 
@@ -624,8 +632,16 @@ interface DeviceConfig {
 export interface OthersParams<C extends DeviceConfig> {
   /** Parses the config of a task of the type. */
   config: z.ZodType<C>;
-  /** @returns the writes of a config, keyed and named as its task deploys them. */
-  targetsOf: (config: C) => CommandTarget[];
+  /**
+   * @returns the ICDs of a config whose messages targetsOf reads. Absent, targetsOf
+   * reads no messages.
+   */
+  icdsOf?: (config: C) => icd.Key[];
+  /**
+   * @returns the writes of a config, keyed and named as its task deploys them.
+   * @param messages - The messages of the ICDs that icdsOf gives.
+   */
+  targetsOf: (config: C, messages: Messages) => CommandTarget[];
 }
 
 interface OthersOfParams {
@@ -634,20 +650,26 @@ interface OthersOfParams {
   device: string;
 }
 
+/** @returns the configs of the tasks other than task on device. */
 const othersOf = <C extends DeviceConfig>(
   tasks: task.Task[],
   { task: key, device }: OthersOfParams,
-  { config, targetsOf }: OthersParams<C>,
-): CommandTarget[] =>
+  { config }: OthersParams<C>,
+): C[] =>
   tasks.flatMap((t) =>
-    t.key === key || t.config.device !== device
-      ? []
-      : targetsOf(config.parse(t.config)),
+    t.key === key || t.config.device !== device ? [] : [config.parse(t.config)],
   );
+
+/** @returns the ICDs whose messages the targets of configs read. */
+const icdsOf = <C extends DeviceConfig>(
+  configs: C[],
+  { icdsOf: of }: OthersParams<C>,
+): icd.Key[] => (of == null ? [] : unique.unique(configs.flatMap(of)));
 
 /**
  * @returns the writes of the other tasks on device of the type of the enclosing task
- * form, current with each change. Suspends until the tasks load.
+ * form, current with each change. Suspends until the tasks, and the ICDs that their
+ * targets read, load.
  * @throws {ZodError} if the config of such a task does not parse.
  */
 export const useOthers = <C extends DeviceConfig>(
@@ -657,7 +679,10 @@ export const useOthers = <C extends DeviceConfig>(
   const key = Task.useKey();
   const type = Form.useFieldValue(Task.formPath.type);
   const tasks = PTask.useMultiple({ where: { type: { eq: type } } });
-  return othersOf(tasks, { task: key, device }, params);
+  const configs = othersOf(tasks, { task: key, device }, params);
+  const icds = PICD.useMultiple({ keys: icdsOf(configs, params) });
+  const messages: Messages = new Map(icds.map((i) => [i.key, i.messages]));
+  return configs.flatMap((config) => params.targetsOf(config, messages));
 };
 
 export interface RetrieveOthersParams extends OthersOfParams {
@@ -672,8 +697,12 @@ export const retrieveOthers = async <C extends DeviceConfig>(
   client: Synnax,
   { type, ...rest }: RetrieveOthersParams,
   params: OthersParams<C>,
-): Promise<CommandTarget[]> =>
-  othersOf(await client.tasks.retrieve({ type }), rest, params);
+): Promise<CommandTarget[]> => {
+  const configs = othersOf(await client.tasks.retrieve({ type }), rest, params);
+  const keys = icdsOf(configs, params);
+  const messages = keys.length === 0 ? new Map() : await retrieveMessages(client, keys);
+  return configs.flatMap((config) => params.targetsOf(config, messages));
+};
 
 /**
  * @returns a function that gives what the command channel of each channel binding of
