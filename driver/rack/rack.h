@@ -251,11 +251,10 @@ inline std::vector<std::string> built_integrations() {
 }
 
 /// @brief checks the integrations that field of parser names, or fallback when the
-/// field is not set. A value that is no
-/// integration binds an error that lists the valid values. An integration that this
-/// build does not run binds an error that lists the supported ones, unless
-/// ignore_unbuilt is true: then it is left out, with a warning if warn is true. Returns
-/// the values that this build runs.
+/// field is not set. A value that is no integration binds an error that lists the valid
+/// values. An integration that this build does not run binds an error that lists the
+/// supported ones, unless ignore_unbuilt is true: then it is left out, with a warning
+/// if warn is true. Returns the values that this build runs.
 template<typename Parser>
 std::vector<std::string> check_integrations(
     Parser &parser,
