@@ -24,6 +24,7 @@ from synnax.channel.payload import Payload as ChannelPayload
 from synnax.channel.retrieve import Retriever
 from synnax.channel.types_gen import RetrieveResponse
 from synnax.framer.adapter import (
+    ReadChannels,
     ReadFrameAdapter,
     WriteFrameAdapter,
     channels_of_write,
@@ -1313,6 +1314,40 @@ class TestReadFrameAdapter:
         adapter = ReadFrameAdapter(client.channels._retriever, timestamps_included=True)
         adapter.update([data_ch.name])
         assert adapter.keys == [data_ch.key, idx_ch.key]
+
+    @pytest.mark.parametrize("streamed", [True, False])
+    def test_adapt_calculation_beside_its_clock(self, streamed: bool) -> None:
+        """Should time a streamed calculation and hold no column of the index, and keep
+        the column in a read."""
+        index = ChannelPayload(
+            key=1,
+            name="a_time",
+            data_type=sy.DataType.TIMESTAMP,
+            is_index=True,
+        )
+        calc = ChannelPayload(
+            key=4,
+            name="calc",
+            data_type=sy.DataType.FLOAT32,
+            virtual=True,
+            calculated=True,
+        )
+        adapter = ReadFrameAdapter(Retriever(client=MockUnaryClient()))
+        adapter.apply(
+            ReadChannels(lookups=[1, 4], found=[index, calc], fetched=[index, calc])
+        )
+        fr = adapter.adapt(
+            sy.Frame(
+                [4, 1],
+                [
+                    sy.Series([1.0], data_type=sy.DataType.FLOAT32, clock=1),
+                    sy.Series([5], data_type=sy.DataType.TIMESTAMP, clock=1),
+                ],
+            ),
+            streamed=streamed,
+        )
+        assert fr.channels == ([4] if streamed else [1, 4])
+        assert list(fr.time(4)) == [5]
 
     def test_adapt_takes_indexes_from_clocks(
         self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]

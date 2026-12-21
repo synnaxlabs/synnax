@@ -41,11 +41,11 @@ var textReferences = set.New(
 // movable accepts, moves onto the clock of the calculation: the index of the stored
 // channel at the end of its chain of primary inputs. A calculation with no such clock
 // moves no record. Every other record keeps the removed channel or loses it by the
-// delete rule of its reference. An index that a record refuses to lose stays, with the
-// index of each output that it times. One warning status lists each record that keeps,
-// loses, or is deleted with a removed channel, each record whose text can name one,
-// and each index that stays. ClockMigration reads the tables of every record that holds
-// a channel, so it runs after they open, and after PrimaryMigration.
+// delete rule of its reference. An index that a record refuses to lose stays, and times
+// no output. One warning status lists each record that keeps, loses, or is deleted with
+// a removed channel, each record whose text can name one, and each index that stays.
+// ClockMigration reads the tables of every record that holds a channel, so it runs
+// after they open, and after PrimaryMigration.
 func (s *Service) ClockMigration(
 	statuses *status.Service,
 	movable func(gorp.ReferenceID) bool,
@@ -71,15 +71,15 @@ func (s *Service) ClockMigration(
 				if err != nil {
 					return err
 				}
+				if err = s.clearIndex(ctx, tx, r); err != nil {
+					return err
+				}
 				if refusals := refusalsOf(effects, r.outputs); len(refusals) > 0 {
 					report.refused = append(report.refused, refusedIndex{
 						index:    r.index.Name,
 						refusals: refusals,
 					})
 					continue
-				}
-				if err = s.clearIndex(ctx, tx, r.index.Key()); err != nil {
-					return err
 				}
 				report.add(r, effects, movable)
 				if r.clock == 0 {
@@ -204,19 +204,25 @@ func (s *Service) channelsByKey(
 	return out, nil
 }
 
-// clearIndex clears the index of each channel that index times.
-func (s *Service) clearIndex(ctx context.Context, tx gorp.Tx, index channel.Key) error {
+// clearIndex clears the index of each output of r.
+func (s *Service) clearIndex(ctx context.Context, tx gorp.Tx, r retiredIndex) error {
 	var timed []channel.Channel
 	if err := s.channels.NewRetrieve().
-		Where(s.channels.MatchIndexes(index)).
+		Where(s.channels.MatchIndexes(r.index.Key())).
 		Entries(&timed).
-		Exec(ctx, tx); err != nil || len(timed) == 0 {
+		Exec(ctx, tx); err != nil {
 		return err
 	}
-	entries := make([]*channel.Channel, len(timed))
+	entries := make([]*channel.Channel, 0, len(timed))
 	for i := range timed {
-		timed[i].LocalIndex = 0
-		entries[i] = &timed[i]
+		target := gorp.NewTarget(string(resource.TypeChannel), timed[i].Key())
+		if r.outputs.Contains(target) {
+			timed[i].LocalIndex = 0
+			entries = append(entries, &timed[i])
+		}
+	}
+	if len(entries) == 0 {
+		return nil
 	}
 	return gorp.WrapWriter[channel.Key, *channel.Channel](tx).Set(ctx, entries...)
 }
@@ -322,8 +328,8 @@ func (rep *retireReport) status() (Status, bool) {
 			holders[i] = holderText(e, r.index)
 		}
 		sentence(
-			fmt.Sprintf("The upgrade kept `%s` because these records refuse its "+
-				"delete: ", r.index),
+			fmt.Sprintf("The upgrade kept `%s`, which gets no new samples, because "+
+				"these records refuse its delete: ", r.index),
 			holders,
 		)
 	}

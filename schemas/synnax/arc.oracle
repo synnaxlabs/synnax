@@ -332,6 +332,12 @@ Calculation struct {
     channel channel.Key     {
         @doc value "is the key of the calculated channel."
     }
+    clock channel.Key {
+        @doc value """
+            is the key of the clock of the channel's samples: the clock of the primary
+            input of the calculation. It is zero when the primary has no clock.
+        """
+    }
     program program.Program {
         @doc value "is the compiled module that computes the channel."
     }

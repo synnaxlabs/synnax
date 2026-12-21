@@ -176,7 +176,7 @@ TEST_F(CalculatorTest, ThrottlesErrors) {
 namespace {
 /// @brief the base channel of the calculations below.
 constexpr ::arc::types::ChannelKey BASE = 1;
-/// @brief the index of every channel below.
+/// @brief the index of BASE, and the clock of every channel below.
 constexpr ::arc::types::ChannelKey INDEX = 2;
 /// @brief a calculated channel that reads BASE.
 constexpr ::arc::types::ChannelKey CALC = 10;
@@ -220,7 +220,7 @@ synnax::arc::Calculation calculation(
     write.inputs.push_back(channel_param(out));
     write.outputs.push_back(f64_param(::arc::ir::default_output_param));
     write.channels.write[out] = "channel";
-    synnax::arc::Calculation c{.channel = out};
+    synnax::arc::Calculation c{.channel = out, .clock = INDEX};
     c.program.root.mode = ::arc::ir::ScopeMode::Parallel;
     c.program.root.liveness = ::arc::ir::Liveness::Always;
     c.program.nodes.push_back(on);
@@ -247,8 +247,8 @@ synnax::arc::Calculation calculation(
     return c;
 }
 
-/// @brief loads a calculator for calculations with no Core. BASE, CALC, and OUTER
-/// share INDEX, and CALC and OUTER are virtual, as calculated channels are.
+/// @brief loads a calculator for calculations with no Core. CALC and OUTER are virtual
+/// and have no index, as calculated channels are.
 Calculator load_local(const std::vector<synnax::arc::Calculation> &calculations) {
     const ::arc::runtime::Config cfg{
         .retrieve_channels = [](const std::vector<::arc::types::ChannelKey> &keys)
@@ -268,12 +268,10 @@ Calculator load_local(const std::vector<synnax::arc::Calculation> &calculations)
                     {CALC,
                      {.key = CALC,
                       .data_type = x::telem::FLOAT64_T,
-                      .index = INDEX,
                       .is_virtual = true}},
                     {OUTER,
                      {.key = OUTER,
                       .data_type = x::telem::FLOAT64_T,
-                      .index = INDEX,
                       .is_virtual = true}},
             };
             std::vector<::arc::runtime::state::ChannelDigest> found;

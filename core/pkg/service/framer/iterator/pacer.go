@@ -975,7 +975,7 @@ func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, e
 				return framer.Frame{}, err
 			}
 			if kept {
-				out = appendWritten(out, fr, from, m.Clock)
+				out = calculator.AppendWritten(out, fr, from)
 			}
 			if later.Count() == 0 {
 				break
@@ -988,32 +988,6 @@ func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, e
 		_, out = split(out, p.pass.start)
 	}
 	return out, nil
-}
-
-// appendWritten appends to out the series of fr from raw position from on, which a
-// calculator wrote, except each series of clock that out holds with the same alignment
-// bounds. Calculations on one clock write the same time for one alignment.
-func appendWritten(
-	out, fr framer.Frame,
-	from int,
-	clock channel.Key,
-) framer.Frame {
-	for i := from; i < len(fr.RawKeys()); i++ {
-		if fr.ShouldExcludeRaw(i) {
-			continue
-		}
-		key, s := fr.RawKeyAt(i), fr.RawSeriesAt(i)
-		if key == clock && slices.ContainsFunc(
-			out.Get(clock).Series,
-			func(held telem.Series) bool {
-				return held.AlignmentBounds() == s.AlignmentBounds()
-			},
-		) {
-			continue
-		}
-		out = out.Append(key, s)
-	}
-	return out
 }
 
 // layer splits fr at next, the start of the second series of any channel, or returns

@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 )
 
 type Status = calculation.Status
@@ -106,16 +107,27 @@ func (g Group) Next(
 			c.failed, c.stale = false, nil
 		}
 	}
-	return written(output, len(input.RawKeys())), changed
+	return AppendWritten(framer.Frame{}, output, len(input.RawKeys())), changed
 }
 
-// written returns the series of fr from raw position from on.
-func written(fr framer.Frame, from int) framer.Frame {
-	out := framer.Frame{}
+// AppendWritten appends to out the series of fr from raw position from on, which
+// calculators wrote, except each time series whose clock out holds with the same
+// alignment bounds. Calculations on one clock write the same time for one alignment.
+func AppendWritten(out, fr framer.Frame, from int) framer.Frame {
 	for i := from; i < len(fr.RawKeys()); i++ {
-		if !fr.ShouldExcludeRaw(i) {
-			out = out.Append(fr.RawKeyAt(i), fr.RawSeriesAt(i))
+		if fr.ShouldExcludeRaw(i) {
+			continue
 		}
+		key, s := fr.RawKeyAt(i), fr.RawSeriesAt(i)
+		if s.Clock == uint32(key) && slices.ContainsFunc(
+			out.Get(key).Series,
+			func(held telem.Series) bool {
+				return held.AlignmentBounds() == s.AlignmentBounds()
+			},
+		) {
+			continue
+		}
+		out = out.Append(key, s)
 	}
 	return out
 }

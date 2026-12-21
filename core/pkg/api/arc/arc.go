@@ -715,6 +715,7 @@ func (s *Service) compileCalculations(
 	for _, m := range g.CalculateFlat() {
 		res.Calculations = append(res.Calculations, arc.Calculation{
 			Channel: m.Channel.Key(),
+			Clock:   m.Clock,
 			Program: m.Program,
 		})
 	}

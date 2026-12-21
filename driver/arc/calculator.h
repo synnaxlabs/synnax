@@ -36,11 +36,11 @@ class Calculator {
     struct Module {
         std::shared_ptr<::arc::runtime::Runtime> runtime;
         std::unordered_set<::arc::types::ChannelKey> reads;
-        /// @brief the index of the calculated channel, the clock of its results.
+        /// @brief the clock of the results of the calculation.
         ::arc::types::ChannelKey clock = 0;
     };
     std::vector<Module> modules;
-    /// @brief the calculated channels and their indexes.
+    /// @brief the calculated channels.
     std::set<::arc::types::ChannelKey> computed;
     /// @brief the channels that the calculations read.
     std::set<::arc::types::ChannelKey> inputs;
@@ -70,10 +70,7 @@ class Calculator {
                 rt->read_channels.begin(),
                 rt->read_channels.end()
             );
-            auto [calculated, calc_err] = this->cfg.retrieve_channels({c.channel});
-            if (calc_err) return calc_err;
-            const auto clock = calculated.empty() ? 0 : calculated[0].index;
-            loaded.push_back({std::move(rt), std::move(reads), clock});
+            loaded.push_back({std::move(rt), std::move(reads), c.clock});
         }
         this->modules = std::move(loaded);
         this->computed = std::move(loaded_computed);
