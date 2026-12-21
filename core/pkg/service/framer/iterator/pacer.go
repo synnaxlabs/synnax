@@ -100,10 +100,10 @@ type pacedModule struct {
 	window telem.TimeSpan
 	// reads holds the positions of the modules whose output the module reads.
 	reads []int
-	// held holds the outputs, and their indexes, of the modules that the module joins
-	// as inputs other than its primary. They reach the module from before its from, so
-	// its join holds their samples there as it holds the samples that Load returns for
-	// a stored input.
+	// held holds the outputs, and their clocks, of the modules that the module joins as
+	// inputs other than its primary. They reach the module from before its from, so its
+	// join holds their samples there as it holds the samples that Load returns for a
+	// stored input.
 	held set.Set[channel.Key]
 	// from is the first stamp of the current pass that the module's join passes.
 	from telem.TimeStamp
@@ -142,7 +142,10 @@ type pacer struct {
 	// keep holds the requested calculated channels, and untimed the ones among them
 	// that the read takes with no time.
 	keep, untimed set.Set[channel.Key]
-	bounds        telem.TimeRange
+	// storedClocks holds the clocks of the calculations that the stored read sends, so
+	// the pacer does not send their samples again.
+	storedClocks channel.Keys
+	bounds       telem.TimeRange
 	// cursor is where the next Next starts, and prevStart where the next Prev ends.
 	cursor, prevStart telem.TimeStamp
 	positioned        bool
@@ -171,8 +174,10 @@ type pacerConfig struct {
 	// keep holds the requested calculated channels, and untimed the ones among them
 	// that the read takes with no time.
 	keep, untimed set.Set[channel.Key]
-	bounds        telem.TimeRange
-	chunkSize     int64
+	// stored holds the channels that the stored read sends.
+	stored    set.Set[channel.Key]
+	bounds    telem.TimeRange
+	chunkSize int64
 }
 
 // clockKeys groups the stored channels of a read by index: one group of keys per clock,
@@ -246,8 +251,12 @@ func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 		for key := range primaries {
 			m.primaries = append(m.primaries, groups.channels[key])
 		}
-		if cfg.keep.Contains(m.Channel.Key()) || cfg.keep.Contains(m.Channel.Index()) {
+		if cfg.keep.Contains(m.Channel.Key()) {
 			leads.Add(m.leads...)
+		}
+		if m.Clock != 0 && cfg.stored.Contains(m.Clock) &&
+			!slices.Contains(p.storedClocks, m.Clock) {
+			p.storedClocks = append(p.storedClocks, m.Clock)
 		}
 	}
 	p.leads = leads.Slice()
@@ -285,7 +294,7 @@ func (p *pacer) paceModules(
 }
 
 // addReads adds to m the positions of the modules before position i whose output m
-// reads, and holds the output and index of each one that m joins as an input other than
+// reads, and holds the output and clock of each one that m joins as an input other than
 // its primary.
 func (p *pacer) addReads(m *pacedModule, i int, byOutput map[channel.Key]int) {
 	joined := make(set.Set[channel.Key], len(m.JoinInputs))
@@ -306,7 +315,10 @@ func (p *pacer) addReads(m *pacedModule, i int, byOutput map[channel.Key]int) {
 			if m.held == nil {
 				m.held = make(set.Set[channel.Key])
 			}
-			m.held.Add(read, p.modules[j].Channel.Index())
+			m.held.Add(read)
+			if clock := p.modules[j].Clock; clock != 0 {
+				m.held.Add(clock)
+			}
 		}
 	}
 }
@@ -744,7 +756,7 @@ func (p *pacer) leadChunks(
 // emit sends fr, kept to the requested calculations, and sets sent when it holds
 // samples.
 func (p *pacer) emit(fr framer.Frame, sent *bool, send func(framer.Frame) error) error {
-	fr = fr.KeepTimed(p.keep, p.untimed, nil)
+	fr = fr.KeepTimed(p.keep, p.untimed, nil).ExcludeKeys(p.storedClocks)
 	if fr.Count() == 0 {
 		return nil
 	}
@@ -923,13 +935,19 @@ func (p *pacer) reached(stamp telem.TimeStamp) bool {
 	return true
 }
 
-// calculate runs each calculator on fr in graph order, and returns the output of the
-// requested calculations from the start of the pass. A module that starts after the
-// pass reads none of fr before its start, except the modules that it holds.
+// calculate runs each calculator on fr in graph order, and returns the series that the
+// requested calculations wrote from the start of the pass: their outputs and the time
+// of each output under its clock. A module that starts after the pass reads none of fr
+// before its start, except the modules that it holds.
 func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, error) {
+	var out framer.Frame
 	for i, c := range p.calcs {
-		in := fr
-		if m := p.modules[i]; m.from > p.pass.from {
+		var (
+			in   = fr
+			m    = p.modules[i]
+			kept = p.keep.Contains(m.Channel.Key())
+		)
+		if m.from > p.pass.from {
 			_, in = split(fr.ExcludeKeys(m.held.Slice()), m.from)
 			if len(m.held) > 0 {
 				in = in.Extend(fr.KeepKeys(m.held))
@@ -940,9 +958,15 @@ func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, e
 			if p.held = telem.TimeStampMax; next != telem.TimeStampMax {
 				p.held = next - 1
 			}
-			var err error
+			var (
+				from = len(fr.RawKeys())
+				err  error
+			)
 			if fr, _, err = c.Next(ctx, now, fr); err != nil {
 				return framer.Frame{}, err
+			}
+			if kept {
+				out = appendWritten(out, fr, from, m.Clock)
 			}
 			if later.Count() == 0 {
 				break
@@ -951,11 +975,36 @@ func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, e
 		}
 		p.held = telem.TimeStampMax
 	}
-	out := fr.KeepTimed(p.keep, nil, nil)
 	if p.pass.from < p.pass.start {
 		_, out = split(out, p.pass.start)
 	}
 	return out, nil
+}
+
+// appendWritten appends to out the series of fr from raw position from on, which a
+// calculator wrote, except each series of clock that out holds with the same alignment
+// bounds. Calculations on one clock write the same time for one alignment.
+func appendWritten(
+	out, fr framer.Frame,
+	from int,
+	clock channel.Key,
+) framer.Frame {
+	for i := from; i < len(fr.RawKeys()); i++ {
+		if fr.ShouldExcludeRaw(i) {
+			continue
+		}
+		key, s := fr.RawKeyAt(i), fr.RawSeriesAt(i)
+		if key == clock && slices.ContainsFunc(
+			out.Get(clock).Series,
+			func(held telem.Series) bool {
+				return held.AlignmentBounds() == s.AlignmentBounds()
+			},
+		) {
+			continue
+		}
+		out = out.Append(key, s)
+	}
+	return out
 }
 
 // layer splits fr at next, the start of the second series of any channel, or returns
