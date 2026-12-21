@@ -84,8 +84,23 @@ func (db *DB) Handoff(
 			clock,
 		)
 	}
+	return retryMove(ctx, from, to, old, next, func() error {
+		return handoff(ctx, from, to, old, next, keys)
+	})
+}
+
+// retryMove calls move, which moves keys from old, a group of from, to next, a group of
+// to, until it does not fail with a flightError or an error that wraps
+// state.ErrStampsNotDurable. It waits between the calls for the sync or the stamps that
+// the error names, with the locks of both writers free.
+func retryMove(
+	ctx context.Context,
+	from, to *Writer,
+	old, next *logWriter,
+	move func() error,
+) error {
 	for {
-		err := handoff(ctx, from, to, old, next, keys)
+		err := move()
 		if f, ok := errors.AsType[flightError](err); ok {
 			select {
 			case <-f.done:
@@ -121,14 +136,7 @@ func handoff(
 	old, next *logWriter,
 	keys []ChannelKey,
 ) error {
-	first, second := from, to
-	if second.order < first.order {
-		first, second = second, first
-	}
-	first.lock.Lock()
-	defer first.lock.Unlock()
-	second.lock.Lock()
-	defer second.lock.Unlock()
+	defer lockBoth(from, to)()
 	if err := to.check(); err != nil {
 		return err
 	}
@@ -180,6 +188,20 @@ func handoff(
 		"the writer of clock %d is bounded",
 		old.clock,
 	))
+}
+
+// lockBoth takes the locks of a and b in the order of their opens, and returns the
+// function that releases them.
+func lockBoth(a, b *Writer) func() {
+	if b.order < a.order {
+		a, b = b, a
+	}
+	a.lock.Lock()
+	b.lock.Lock()
+	return func() {
+		b.lock.Unlock()
+		a.lock.Unlock()
+	}
 }
 
 // syncMove makes durable the records that a move from old to next needs before it, as

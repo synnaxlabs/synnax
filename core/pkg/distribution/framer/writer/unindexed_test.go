@@ -19,6 +19,7 @@ import (
 	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
@@ -328,32 +329,252 @@ var _ = Describe("Channels with no index", func() {
 		Expect(samples).To(Equal([]int64{10}))
 	})
 
-	It("Should fail, not skip, a write of a channel with no index that another "+
-		"session holds on another clock", func(ctx SpecContext) {
-		k := data(ctx)
-		first := mustOpen(ctx, writer.Config{
-			Keys:           channel.Keys{k},
-			Start:          telem.SecondTS,
-			Authorities:    []control.Authority{10},
-			ControlSubject: control.Subject{Name: "first", Key: "first"},
+	Describe("The takeover of a channel by a session on another clock", func() {
+		// session opens the session name on keys, one group, from start.
+		session := func(
+			ctx SpecContext,
+			name string,
+			auth control.Authority,
+			start telem.TimeStamp,
+			keys ...channel.Key,
+		) *writer.Writer {
+			GinkgoHelper()
+			return mustOpen(ctx, writer.Config{
+				Keys:           keys,
+				Start:          start,
+				Authorities:    []control.Authority{auth},
+				ControlSubject: control.Subject{Name: name, Key: name},
+			})
+		}
+		// write writes one sample of key with w at the second at, and commits it.
+		write := func(
+			w *writer.Writer,
+			key channel.Key,
+			at telem.TimeStamp,
+			sample int64,
+		) {
+			GinkgoHelper()
+			Expect(w.Write(timed(w.Clocks()[key], key, seconds(at), sample))).
+				To(BeTrue())
+			commit(w)
+		}
+		setAuthority := func(w *writer.Writer, auth control.Authority) {
+			GinkgoHelper()
+			Expect(w.SetAuthority(writer.Config{
+				Authorities: []control.Authority{auth},
+			})).To(Succeed())
+		}
+		// reopened returns the series of key in a DB on a copy of the files.
+		reopened := func(ctx SpecContext, key channel.Key) []telem.Series {
+			GinkgoHelper()
+			image := fs.NewMem()
+			Expect(fs.CopyDir(fsys, image, "")).To(Succeed())
+			probe := MustSucceed(cesium.Open(
+				ctx,
+				"",
+				cesium.WithFS(image),
+				cesium.WithIdentity(db.Identity().DB),
+				cesium.WithLogFileSize(logFileSize),
+			))
+			stop := StartRun(probe.Run)
+			series := MustSucceed(probe.Read(ctx, telem.TimeRangeMax, uint32(key))).
+				Get(uint32(key)).Series
+			stop()
+			Expect(probe.Close(ctx)).To(Succeed())
+			return series
+		}
+
+		It("Should store the samples of each session on its own clock", func(
+			ctx SpecContext,
+		) {
+			k := data(ctx)
+			first := session(ctx, "first", 10, telem.SecondTS, k)
+			write(first, k, 1, 10)
+			second := session(ctx, "second", 200, 5*telem.SecondTS, k)
+			Expect(second.Clocks()[k]).ToNot(Equal(first.Clocks()[k]))
+			write(second, k, 5, 50)
+			Expect(first.Write(timed(first.Clocks()[k], k, seconds(6), 60))).
+				To(BeFalse())
+			samples, clocks := read(ctx, k)
+			Expect(samples).To(Equal([]int64{10, 50}))
+			Expect(clocks).To(Equal([]uint32{
+				uint32(first.Clocks()[k]),
+				uint32(second.Clocks()[k]),
+			}))
 		})
-		Expect(first.Write(timed(first.Clocks()[k], k, seconds(1), 10))).To(BeTrue())
-		commit(first)
-		second := MustSucceed(open(ctx, writer.Config{
-			Keys:           channel.Keys{k},
-			Start:          5 * telem.SecondTS,
-			Authorities:    []control.Authority{control.AuthorityAbsolute},
-			ControlSubject: control.Subject{Name: "second", Key: "second"},
-		}))
-		Expect(second.Clocks()[k]).ToNot(Equal(first.Clocks()[k]))
-		held := SatisfyAll(
-			MatchError(control.ErrHeld),
-			MatchError(ContainSubstring("writer [first]")),
+
+		It("Should keep every sample in time order when control moves back and forth",
+			func(ctx SpecContext) {
+				k := data(ctx)
+				first := session(ctx, "first", 100, telem.SecondTS, k)
+				second := session(ctx, "second", 10, telem.SecondTS, k)
+				write(first, k, 1, 10)
+				var want []int64
+				for i := range telem.TimeStamp(4) {
+					setAuthority(second, 200)
+					write(second, k, 2+2*i, int64(20+20*i))
+					setAuthority(second, 10)
+					write(first, k, 3+2*i, int64(30+20*i))
+					want = append(want, int64(20+20*i), int64(30+20*i))
+				}
+				want = append([]int64{10}, want...)
+				samples, _ := read(ctx, k)
+				Expect(samples).To(Equal(want))
+				Expect(second.Close()).To(Succeed())
+				Expect(first.Close()).To(Succeed())
+				samples = samples[:0]
+				for _, s := range reopened(ctx, k) {
+					samples = append(samples, s.Unmarshal[int64]()...)
+				}
+				Expect(samples).To(Equal(want))
+			})
+
+		DescribeTable("Should take one channel from a group, and leave the others",
+			func(ctx SpecContext, swap bool) {
+				// The entries of the two groups are locked in the order of their first
+				// channels, so each session is the first of them once.
+				a, b := data(ctx), data(ctx)
+				if (a > b) != swap {
+					a, b = b, a
+				}
+				both := session(ctx, "both", 100, telem.SecondTS, a, b)
+				clock := both.Clocks()[a]
+				frameAt := func(at telem.TimeStamp, sample int64) frame.Frame {
+					return frame.NewMulti(channel.Keys{clock, a, b}, []telem.Series{
+						telem.NewSeriesSecondsTSV(at),
+						telem.NewSeriesV(sample),
+						telem.NewSeriesV(sample + 1),
+					})
+				}
+				Expect(both.Write(frameAt(1, 10))).To(BeTrue())
+				commit(both)
+				one := session(ctx, "one", 200, 2*telem.SecondTS, b)
+				write(one, b, 2, 21)
+				Expect(both.Write(frameAt(3, 30))).To(BeFalse())
+				_, _ = MustSucceed2(both.Commit())
+				setAuthority(one, 10)
+				Expect(both.Write(frameAt(4, 40))).To(BeTrue())
+				commit(both)
+				samples, _ := read(ctx, a)
+				Expect(samples).To(Equal([]int64{10, 30, 40}))
+				samples, _ = read(ctx, b)
+				Expect(samples).To(Equal([]int64{11, 21, 41}))
+			},
+			Entry("when the channel comes after the other one", false),
+			Entry("when the channel comes before the other one", true),
 		)
-		Expect(second.Write(timed(second.Clocks()[k], k, seconds(5), 50))).Error().
-			To(held)
-		Expect(second.Close()).To(held)
-		samples, _ := read(ctx, k)
-		Expect(samples).To(Equal([]int64{10}))
+
+		It("Should give the channel to a session with no start at its first write",
+			func(ctx SpecContext) {
+				k := data(ctx)
+				first := session(ctx, "first", 10, telem.SecondTS, k)
+				write(first, k, 1, 10)
+				idle := session(ctx, "idle", 200, 0, k)
+				write(idle, k, 5, 50)
+				write(idle, k, 6, 60)
+				samples, _ := read(ctx, k)
+				Expect(samples).To(Equal([]int64{10, 50, 60}))
+			})
+
+		It("Should fail a first write of a session with no start that overlaps the "+
+			"samples of the other session", func(ctx SpecContext) {
+			k := data(ctx)
+			first := session(ctx, "first", 10, telem.SecondTS, k)
+			Expect(first.Write(timed(
+				first.Clocks()[k],
+				k,
+				seconds(1, 5),
+				10,
+				50,
+			))).To(BeTrue())
+			commit(first)
+			idle := MustSucceed(open(ctx, writer.Config{
+				Keys:           channel.Keys{k},
+				Authorities:    []control.Authority{200},
+				ControlSubject: control.Subject{Name: "idle", Key: "idle"},
+			}))
+			overlap := MatchError(validate.ErrValidation)
+			Expect(idle.Write(timed(idle.Clocks()[k], k, seconds(3), 30))).To(BeTrue())
+			Expect(idle.Commit()).Error().To(overlap)
+			Expect(idle.Close()).To(overlap)
+			samples, _ := read(ctx, k)
+			Expect(samples).To(Equal([]int64{10, 50}))
+		})
+
+		It("Should store a first write of a session with no start in a gap between "+
+			"the samples of the other session", func(ctx SpecContext) {
+			k := data(ctx)
+			first := session(ctx, "first", 10, telem.SecondTS, k)
+			write(first, k, 1, 10)
+			Expect(first.EndDomain(nil)).To(BeTrue())
+			write(first, k, 9, 90)
+			idle := session(ctx, "idle", 200, 0, k)
+			write(idle, k, 5, 50)
+			samples, _ := read(ctx, k)
+			Expect(samples).To(Equal([]int64{10, 50, 90}))
+			samples = samples[:0]
+			for _, s := range reopened(ctx, k) {
+				samples = append(samples, s.Unmarshal[int64]()...)
+			}
+			Expect(samples).To(Equal([]int64{10, 50, 90}))
+		})
+
+		DescribeTable("Should store the samples of each session in its own data type",
+			func(ctx SpecContext, after telem.Series) {
+				k := data(ctx)
+				first := session(ctx, "first", 10, telem.SecondTS, k)
+				write(first, k, 1, 10)
+				second := mustOpen(ctx, writer.Config{
+					Keys:           channel.Keys{k},
+					Start:          5 * telem.SecondTS,
+					Authorities:    []control.Authority{200},
+					ControlSubject: control.Subject{Name: "second", Key: "second"},
+					DataTypes: map[channel.Key]telem.DataType{
+						k: after.DataType,
+					},
+				})
+				Expect(second.Write(frame.NewMulti(
+					channel.Keys{second.Clocks()[k], k},
+					[]telem.Series{telem.NewSeriesSecondsTSV(5), after},
+				))).To(BeTrue())
+				commit(second)
+				check := func(series []telem.Series) {
+					GinkgoHelper()
+					Expect(series).To(HaveLen(2))
+					Expect(series[0].Unmarshal[int64]()).To(Equal([]int64{10}))
+					Expect(series[1].DataType).To(Equal(after.DataType))
+					Expect(series[1].Data).To(Equal(after.Data))
+					Expect(series[1].Clock).To(Equal(uint32(second.Clocks()[k])))
+				}
+				check(MustSucceed(db.Read(ctx, telem.TimeRangeMax, uint32(k))).
+					Get(uint32(k)).Series)
+				check(reopened(ctx, k))
+			},
+			Entry("of the same density", telem.NewSeriesV(4.25)),
+			Entry("of another density", telem.NewSeriesV[float32](4.25)),
+			Entry("of a variable density", telem.NewSeriesV("ccc")),
+		)
+
+		It("Should relay the samples of each session on its clock, in order", func(
+			ctx SpecContext,
+		) {
+			k := data(ctx)
+			first := session(ctx, "first", 10, telem.SecondTS, k)
+			write(first, k, 1, 10)
+			second := session(ctx, "second", 200, 5*telem.SecondTS, k)
+			write(second, k, 5, 50)
+			for _, want := range []struct {
+				w      *writer.Writer
+				sample int64
+			}{{first, 10}, {second, 50}} {
+				var res relay.Response
+				Eventually(ctx, db.writes.Outlet()).Should(Receive(&res))
+				series := res.Frame.Get(k).Series
+				Expect(series).To(ConsistOf(
+					MatchSeriesData(telem.NewSeriesV(want.sample)),
+				))
+				Expect(series[0].Clock).To(Equal(uint32(want.w.Clocks()[k])))
+			}
+		})
 	})
 })

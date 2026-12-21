@@ -10,6 +10,7 @@
 package writer
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"sync"
@@ -42,7 +43,10 @@ type controls struct {
 	ins     alamos.Instrumentation
 	updates observe.Observer[ControlUpdate]
 	byKey   map[channel.Key]*controlled
-	mu      sync.Mutex
+	// unindexed holds, for each data channel with no index, the entry of its group in
+	// each session that writes it. An entry is there once for each such session.
+	unindexed map[cesium.ChannelKey][]*clockEntry
+	mu        sync.Mutex
 }
 
 // controlled is the controller of one channel, with the number of gates on it.
@@ -84,6 +88,9 @@ func (cs *controls) clockEntry(ch channel.Channel) (*clockEntry, error) {
 func (cs *controls) releaseClocks(ws []*clockWriter) {
 	for _, c := range ws {
 		if c.entry != nil {
+			if c.entry.data {
+				cs.leaveUnindexed(c.entry, c.member.keys)
+			}
 			cs.release(channel.Key(c.entry.clock))
 		}
 	}
@@ -91,10 +98,57 @@ func (cs *controls) releaseClocks(ws []*clockWriter) {
 
 func newControls(ins alamos.Instrumentation) *controls {
 	return &controls{
-		ins:     ins,
-		updates: observe.New[ControlUpdate](),
-		byKey:   make(map[channel.Key]*controlled),
+		ins:       ins,
+		updates:   observe.New[ControlUpdate](),
+		byKey:     make(map[channel.Key]*controlled),
+		unindexed: make(map[cesium.ChannelKey][]*clockEntry),
 	}
+}
+
+// joinUnindexed records that a session writes the channels of keys, a group with no
+// index, through a member of e, until leaveUnindexed.
+func (cs *controls) joinUnindexed(e *clockEntry, keys []cesium.ChannelKey) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	for _, key := range keys {
+		cs.unindexed[key] = append(cs.unindexed[key], e)
+	}
+}
+
+// leaveUnindexed drops one record of joinUnindexed.
+func (cs *controls) leaveUnindexed(e *clockEntry, keys []cesium.ChannelKey) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	for _, key := range keys {
+		entries := cs.unindexed[key]
+		if i := slices.Index(entries, e); i >= 0 {
+			entries = slices.Delete(entries, i, i+1)
+		}
+		if len(entries) == 0 {
+			delete(cs.unindexed, key)
+			continue
+		}
+		cs.unindexed[key] = entries
+	}
+}
+
+// unindexedEntries returns each distinct entry of a group with no index that holds one
+// of keys, in rising order of their keys.
+func (cs *controls) unindexedEntries(keys []cesium.ChannelKey) []*clockEntry {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	var entries []*clockEntry
+	for _, key := range keys {
+		for _, e := range cs.unindexed[key] {
+			if !slices.Contains(entries, e) {
+				entries = append(entries, e)
+			}
+		}
+	}
+	slices.SortFunc(entries, func(a, b *clockEntry) int {
+		return cmp.Compare(a.clock, b.clock)
+	})
+	return entries
 }
 
 // acquire returns the controller of ch, creating it with the concurrency of ch.

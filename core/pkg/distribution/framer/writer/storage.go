@@ -204,6 +204,9 @@ func (s *Service) clockWriters(
 				return nil, err
 			}
 			c.entry = entry
+			if entry.data {
+				s.controls.joinUnindexed(entry, c.member.keys)
+			}
 		}
 		if *s.cfg.PointerLogEnabled && !unindexed &&
 			!slices.Contains(keys[clock], clock) {
