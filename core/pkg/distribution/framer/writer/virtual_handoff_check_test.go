@@ -50,28 +50,25 @@ var _ = Describe("Check: the stream order of a control handoff", func() {
 		virtual = channel.NewKey(1, 1)
 		stored  = channel.NewKey(1, 2)
 	)
-	// open returns a writer service on a Cesium DB in memory, on the pointer log when
-	// pointerLog is true, and the inlet that its writers send their writes to. virtual
-	// is a leased virtual channel, and stored is a stored index channel.
-	open := func(ctx SpecContext, pointerLog bool) (*writer.Service, *handoffInlet) {
+	// open returns a writer service on a Cesium DB in memory, and the inlet that its
+	// writers send their writes to. virtual is a leased virtual channel, and stored is
+	// a
+	// stored index channel.
+	open := func(ctx SpecContext) (*writer.Service, *handoffInlet) {
 		GinkgoHelper()
-		opts := []cesium.Option{cesium.WithFS(xfs.NewMem())}
-		if pointerLog {
-			opts = append(
-				opts,
-				cesium.WithPointerLog(),
-				cesium.WithLogFileSize(logFileSize),
-			)
-		}
-		db := MustOpenContext(cesium.Open(ctx, "", opts...))
+		db := MustOpenContext(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(xfs.NewMem()),
+			cesium.WithLogFileSize(logFileSize),
+		))
 		DeferCleanup(StartRun(db.Run))
 		writes := &handoffInlet{Stream: confluence.NewStream[relay.Response](10)}
 		svc := MustSucceed(writer.NewService(writer.ServiceConfig{
-			TS:                db,
-			Writes:            writes,
-			RelayStopped:      make(chan struct{}),
-			PointerLogEnabled: new(pointerLog),
-			Clock:             xtime.Real,
+			TS:           db,
+			Writes:       writes,
+			RelayStopped: make(chan struct{}),
+			Clock:        xtime.Real,
 		}))
 		tdb := &testDB{DB: db}
 		Expect(tdb.CreateChannel(
@@ -115,11 +112,10 @@ var _ = Describe("Check: the stream order of a control handoff", func() {
 	DescribeTable("Should stream no write of a writer that lost control after a "+
 		"write of the writer that took it", func(
 		ctx SpecContext,
-		pointerLog bool,
 		key channel.Key,
 		lowSample, highSample telem.Series,
 	) {
-		svc, writes := open(ctx, pointerLog)
+		svc, writes := open(ctx)
 		low := MustSucceed(svc.Open(ctx, config("low", key, 100)))
 		type opened struct {
 			w   *writer.Writer
@@ -157,14 +153,12 @@ var _ = Describe("Check: the stream order of a control handoff", func() {
 	},
 		Entry(
 			"a leased virtual channel",
-			false,
 			virtual,
 			telem.NewSeriesV[int64](1),
 			telem.NewSeriesV[int64](2),
 		),
 		Entry(
-			"a stored channel on the pointer log",
-			true,
+			"a stored channel",
 			stored,
 			telem.NewSeriesSecondsTSV(11),
 			telem.NewSeriesSecondsTSV(12),

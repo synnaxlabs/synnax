@@ -33,10 +33,9 @@ var _ = Describe("Clock step sync", func() {
 		"for a sync", func(ctx SpecContext) {
 		tsFS := xfs.NewMem()
 		st := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-			InMemory:          new(true),
-			TSFS:              tsFS,
-			PointerLogEnabled: new(true),
-			Random:            rand.NewPCG(1, 2),
+			InMemory: new(true),
+			TSFS:     tsFS,
+			Random:   rand.NewPCG(1, 2),
 		}))
 		DeferCleanup(func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) })
 		DeferCleanup(StartRun(st.Run))

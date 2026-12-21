@@ -15,7 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/domain"
+	"github.com/synnaxlabs/cesium/internal/state"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -246,7 +246,7 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 					Bounded:  true,
 					Types:    types,
 				})).Error().To(SatisfyAll(
-					MatchError(domain.ErrWriteConflict),
+					MatchError(state.ErrWriteConflict),
 					MatchError(ContainSubstring(
 						"writer of key %d starts at %d, inside its stored data",
 						wide,
