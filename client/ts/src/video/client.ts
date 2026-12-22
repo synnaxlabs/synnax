@@ -16,7 +16,7 @@ import { group } from "@/group";
 import { project } from "@/project";
 import { query } from "@/query";
 import { util } from "@/util";
-import { createOf, kindOf, reduceAll } from "@/video/actions";
+import { createOf, reduceAll } from "@/video/actions";
 import {
   type Action,
   dispatchReqZ,
@@ -106,7 +106,6 @@ export class Client extends actions.Retriever<
       ...actions.cacheHooks(cache),
       reduce: reduceAll,
       send: actions.sender(cfg.unary, "/video/dispatch", dispatchReqZ, dispatchResZ),
-      kindOf,
       createOf,
     });
     cache.listen(dispatcher.listener(SET_CHANNEL_NAME, scopedActionZ));

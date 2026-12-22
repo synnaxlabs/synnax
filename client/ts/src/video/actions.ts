@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { patch, zod } from "@synnaxlabs/x";
+import { type patch, zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 import * as z from "zod";
 
@@ -49,7 +49,3 @@ export const reduceAll = createReduceAll(handlers);
 /** @returns the video view that a create action carries, or undefined otherwise. */
 export const createOf = (action: Action): Video | undefined =>
   action.type === "create" ? action.create.video : undefined;
-
-/** @returns the fields that the actions edit, so an undo reverts one at a time. */
-export const kindOf = (actions: Action[]): string =>
-  actions.map((a) => (a.type === "create" ? a.type : patch.pathOf(a)[0])).join();
