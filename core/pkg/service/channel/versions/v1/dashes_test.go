@@ -198,44 +198,48 @@ var _ = Describe("Dashes", func() {
 	)
 
 	// A Core that does not join dashes reads each of these as a subtraction.
-	for _, left := range []string{"lib.limit", "lib.f(n)", "math.PI", "n", "v", "a"} {
-		for _, right := range []string{
+	subtractions := lo.CrossJoinBy2(
+		[]string{"lib.limit", "lib.f(n)", "math.PI", "n", "v", "a"},
+		[]string{
 			"1", "1.5", "1e3", "5s", "n", "v", "a", "len(s)", "now()", "i64(n)",
 			"u8(f32(n))", "s[0]", "(n)", "lib.step", "lib.f(n)", "math.PI",
 			"n-i64(v)", "later",
-		} {
-			expr := left + "-" + right
-			It("Should keep each byte of the subtraction "+expr, func(ctx SpecContext) {
-				function := "import (\n    lib\n    math\n)\n" +
-					"func f(n i64, s series i64) i64 {\n    for v in s {\n" +
-					"        x := " + expr + "\n        later := n\n" +
-					"        y := f\"{" + expr + "}\"\n    }\n    return n\n}\n"
-				srcs := []v1.Source{
-					program(function),
-					{
-						Text: strings.Replace(function, "func", "export func", 1),
-						Form: v1.FormModule,
-					},
-				}
-				if !strings.Contains(expr, "lib.") {
-					// A graph function and a calculation import no module.
-					params := lo.Map([]string{"n", "s", "v", "later"},
-						func(name string, _ int) types.Param {
-							return types.Param{Name: name, Type: types.F64()}
-						})
-					srcs = append(srcs, v1.Source{
-						Text: "{ return " + expr + " }", Form: v1.FormBody,
-						Function: "g", Inputs: params,
-						Outputs: types.Params{{Name: "output", Type: types.F64()}},
+		},
+		func(left, right string) TableEntry { return Entry(nil, left+"-"+right) },
+	)
+	DescribeTable("Should keep each byte of a subtraction",
+		func(ctx SpecContext, expr string) {
+			function := "import (\n    lib\n    math\n)\n" +
+				"func f(n i64, s series i64) i64 {\n    for v in s {\n" +
+				"        x := " + expr + "\n        later := n\n" +
+				"        y := f\"{" + expr + "}\"\n    }\n    return n\n}\n"
+			srcs := []v1.Source{
+				program(function),
+				{
+					Text: strings.Replace(function, "func", "export func", 1),
+					Form: v1.FormModule,
+				},
+			}
+			if !strings.Contains(expr, "lib.") {
+				// A graph function and a calculation import no module.
+				params := lo.Map([]string{"n", "s", "v", "later"},
+					func(name string, _ int) types.Param {
+						return types.Param{Name: name, Type: types.F64()}
 					})
-				}
-				for i, res := range rewriteAll(ctx, []string{"a"}, srcs...) {
-					Expect(res.Text).To(Equal(srcs[i].Text))
-					Expect(res.References).To(BeEmpty())
-				}
-			})
-		}
-	}
+				srcs = append(srcs, v1.Source{
+					Text: "{ return " + expr + " }", Form: v1.FormBody,
+					Function: "g", Inputs: params,
+					Outputs: types.Params{{Name: "output", Type: types.F64()}},
+				})
+			}
+			for i, res := range rewriteAll(ctx, []string{"a"}, srcs...) {
+				Expect(res.Text).To(Equal(srcs[i].Text))
+				Expect(res.References).To(BeEmpty())
+			}
+		},
+		func(expr string) string { return expr },
+		subtractions,
+	)
 
 	It("Should keep a cast beside a name that a channel holds", func(
 		ctx SpecContext,

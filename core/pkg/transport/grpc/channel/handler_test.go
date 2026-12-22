@@ -53,6 +53,10 @@ var _ = Describe("Retrieve", func() {
 				Or: []svcchannel.Where{
 					{Key: &filter.Set[svcchannel.Key]{In: []svcchannel.Key{1048577}}},
 					{Name: &filter.String{Regex: new("^pressure")}},
+					{Path: &filter.Set[string]{
+						Eq: new("Stand A.PT-01"),
+						In: []string{"Stand A.Tank.PT-01", "PT-01"},
+					}},
 				},
 				Not: &svcchannel.Where{
 					DataType: &filter.Set[telem.DataType]{
