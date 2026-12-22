@@ -12,13 +12,16 @@ package symbol
 import (
 	"context"
 	"sort"
+	"strings"
 
 	"github.com/synnaxlabs/x/compare"
 )
 
-// SuggestSimilar returns up to maxSuggestions names whose Levenshtein distance
-// to name is small, drawn from the symbols visible via Search. Used to power
-// "did you mean" hints for undefined-symbol diagnostics.
+// SuggestSimilar returns up to maxSuggestions names that are close to name, closest
+// first, drawn from the symbols visible via Search. A name is close when it, or its
+// last segment, starts with name or is a few edits from it: 2, or a third of the length
+// of name when that is more. Used to power "did you mean" hints for undefined-symbol
+// diagnostics.
 func (s *Symbol) SuggestSimilar(
 	ctx context.Context,
 	name string,
@@ -55,10 +58,11 @@ func (s *Symbol) suggestSimilar(
 		if r.Name == name {
 			continue
 		}
-		suggestions = append(suggestions, suggestion{
-			sym:      r,
-			distance: compare.LevenshteinDistance(name, r.Name),
-		})
+		distance := compare.LevenshteinDistance(name, r.Name)
+		if !isClose(name, r.Name, distance) {
+			continue
+		}
+		suggestions = append(suggestions, suggestion{sym: r, distance: distance})
 	}
 
 	sort.Slice(suggestions, func(i, j int) bool {
@@ -73,4 +77,17 @@ func (s *Symbol) suggestSimilar(
 		result = append(result, suggestions[i].sym)
 	}
 	return result
+}
+
+// isClose reports whether candidate, which is distance edits from name, is close enough
+// to name to suggest. A resolver searches by word, so it can match a long name that
+// shares only one word with name.
+func isClose(name, candidate string, distance int) bool {
+	limit := max(2, len(name)/3)
+	if distance <= limit || strings.HasPrefix(candidate, name) {
+		return true
+	}
+	leaf := candidate[strings.LastIndexByte(candidate, '.')+1:]
+	return strings.HasPrefix(leaf, name) ||
+		compare.LevenshteinDistance(name, leaf) <= limit
 }
