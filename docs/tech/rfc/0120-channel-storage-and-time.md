@@ -646,17 +646,17 @@ task holds the types of the channels it binds: a type change rehashes the task, 
 rebuilds its bindings, and no status is raised, as for an ICD edit. A rename leaves the
 hash as it is. An Arc automation follows the same rule for each channel that it reads or
 writes. A type change marks it out of date, as an edit of its text does. Until its next
-start or deploy, or until its Driver connects to the Core again, or its Driver or Core
-restarts, it keeps the types it was compiled for, and it warns once per channel when
-floats arrive for a channel that it reads as an integer. If its text no longer compiles,
-a running automation goes on, and a start is refused until the text is fixed. A rename
-also marks it, since its program holds the names. The old Cesium layout opens each key
-with the type in its metadata file (`cesium/open.go:386`), so Phase 53 drops that read
-when the old layout goes; the v0.62 conversion keeps its own. A Sparkplug edge tag
-converts to its birth type (`core/pkg/service/mqtt/edge_task.go:75-80`). A spec sends a
-command of the old type and one of the new type after a type change, and each encodes
-the right value. A clock move is not a channel edit: storage moves a key at
-continuation, at a handoff, and at a pause move (§4.0, §4.8), from Phase 25.
+start or deploy, or until its Driver or Core restarts, it keeps the types it was
+compiled for, and it warns once per channel when floats arrive for a channel that it
+reads as an integer. If its text no longer compiles, a running automation goes on, and a
+start is refused until the text is fixed. A rename also marks it, since its program
+holds the names. The old Cesium layout opens each key with the type in its metadata file
+(`cesium/open.go:386`), so Phase 53 drops that read when the old layout goes; the v0.62
+conversion keeps its own. A Sparkplug edge tag converts to its birth type
+(`core/pkg/service/mqtt/edge_task.go:75-80`). A spec sends a command of the old type and
+one of the new type after a type change, and each encodes the right value. A clock move
+is not a channel edit: storage moves a key at continuation, at a handoff, and at a pause
+move (§4.0, §4.8), from Phase 25.
 
 ### 4.7 Calculations and XY plots across clocks
 
