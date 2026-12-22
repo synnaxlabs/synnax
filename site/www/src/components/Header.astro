@@ -22,8 +22,8 @@ import { contactHref } from "@/components/contact/link";
 
 <Flex.Box className="header" el="header" justify="center" align="center" empty>
     <Flex.Box className="header-content" direction="x" justify="between" align="center">
-        <a href="/" class="logo-link">
-            <Logo.Logo variant="title" />
+        <a href="/" class="logo-link" aria-label="Synnax home">
+            <Logo.Logo variant="title" aria-hidden="true" />
         </a>
         <Flex.Box x gap={4} align="center">
             <div class="header-nav">
@@ -283,7 +283,7 @@ import { contactHref } from "@/components/contact/link";
 
         .product-card__section {
             font-family: var(--pluto-code-font-family);
-            color: var(--pluto-gray-l7);
+            color: var(--pluto-gray-l8);
         }
 
         .product-card__title {
@@ -314,7 +314,7 @@ import { contactHref } from "@/components/contact/link";
 
     .mobile-product-section {
         font-family: var(--pluto-code-font-family);
-        color: var(--pluto-gray-l6);
+        color: var(--pluto-gray-l8);
         font-size: 1.5rem;
         margin-right: 0.5rem;
     }

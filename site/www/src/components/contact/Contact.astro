@@ -25,7 +25,7 @@ const { page = false } = Astro.props;
     <TopoCanvas client:visible />
     <section class="contact">
         {!page && (
-            <Text.Text level="h5" variant="code" className="contact-label">
+            <Text.Text level="h5" el="p" variant="code" className="contact-label">
                 8 -&gt; Get In Touch
             </Text.Text>
         )}
@@ -37,6 +37,7 @@ const { page = false } = Astro.props;
                 </Text.Text>
                 <Text.Text
                     level="h5"
+                    el="p"
                     className="contact-description section-description"
                 >
                     Tell us about your system, get detailed pricing, or ask us anything.
@@ -92,7 +93,7 @@ const { page = false } = Astro.props;
     }
 
     .contact-label {
-        color: var(--pluto-gray-l7);
+        color: var(--pluto-gray-l8);
         font-weight: 500;
         margin-bottom: var(--space-2xl);
     }

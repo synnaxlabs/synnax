@@ -25,8 +25,8 @@ const { home } = Astro.props;
 <div class="mobile-overlay" data-mobile-close></div>
 <nav class="mobile-drawer">
     <div class="mobile-drawer-header">
-        <a href={home} class="logo-link">
-            <Logo.Logo variant="title" />
+        <a href={home} class="logo-link" aria-label="Synnax home">
+            <Logo.Logo variant="title" aria-hidden="true" />
         </a>
         <Button.Button
             variant="text"

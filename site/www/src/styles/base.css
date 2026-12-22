@@ -12,6 +12,9 @@
 :root {
     --max-width: 1300px;
     --pluto-gray-l9: #9b9b9b;
+
+    /* The off-white of the theme is too faint on the blue of a filled button. */
+    --pluto-text-on-primary: #fff;
     --pluto-h1-size: clamp(4.8rem, 2rem + 5.5vw, 10.5rem);
     --pluto-h1-weight: 500;
     --pluto-h1-line-height: 110%;
@@ -181,7 +184,7 @@ body {
     font-family: var(--pluto-font-family);
     font-size: clamp(1.8rem, 1rem + 1vw, 2.5rem);
     font-weight: 500;
-    color: var(--pluto-gray-l7);
+    color: var(--pluto-gray-l8);
     transition:
         color 0.2s ease,
         background 0.2s ease;

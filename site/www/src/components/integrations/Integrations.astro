@@ -71,7 +71,7 @@ import { cdn } from "@/cdn";
 </SectionHero>
 
 <Flex.Box el="section" className="feature-section">
-    <Text.Text level="h5" variant="code" className="feature-label">
+    <Text.Text level="h5" el="p" variant="code" className="feature-label">
         6.1 -> Supported Hardware
     </Text.Text>
     <div class="integrations-hardware">
@@ -83,7 +83,7 @@ import { cdn } from "@/cdn";
                 <br />
                 hardware
             </Text.Text>
-            <Text.Text level="h5" className="feature-description">
+            <Text.Text level="h5" el="p" className="feature-description">
                 Native drivers for industry-standard protocols and vendors. If your
                 device speaks OPC UA, Modbus, or EtherCAT, Synnax connects to it out of
                 the box.
@@ -192,7 +192,7 @@ import { cdn } from "@/cdn";
                         <div class="workflow-step-number-box">
                             <span class="workflow-step-number">01</span>
                         </div>
-                        <Text.Text level="h5" className="workflow-tab-title">
+                        <Text.Text level="h5" el="span" className="workflow-tab-title">
                             Attach device
                         </Text.Text>
                     </div>
@@ -207,7 +207,7 @@ import { cdn } from "@/cdn";
                         <div class="workflow-step-number-box">
                             <span class="workflow-step-number">02</span>
                         </div>
-                        <Text.Text level="h5" className="workflow-tab-title">
+                        <Text.Text level="h5" el="span" className="workflow-tab-title">
                             Configure instrumentation
                         </Text.Text>
                     </div>
@@ -221,7 +221,7 @@ import { cdn } from "@/cdn";
                         <div class="workflow-step-number-box">
                             <span class="workflow-step-number">03</span>
                         </div>
-                        <Text.Text level="h5" className="workflow-tab-title">
+                        <Text.Text level="h5" el="span" className="workflow-tab-title">
                             Acquire data and control actuators
                         </Text.Text>
                     </div>
@@ -334,7 +334,7 @@ import { cdn } from "@/cdn";
     .integration-custom-label {
         font-size: clamp(2.5rem, 1.5rem + 2vw, 5rem);
         font-weight: 500;
-        color: var(--pluto-gray-l5);
+        color: var(--pluto-gray-l8);
         transition: color 0.3s ease;
     }
 
@@ -446,7 +446,7 @@ import { cdn } from "@/cdn";
         font-weight: 600;
         line-height: 1;
         letter-spacing: -0.02em;
-        color: var(--pluto-gray-l7);
+        color: var(--pluto-gray-l8);
         font-variant-numeric: tabular-nums;
     }
 
