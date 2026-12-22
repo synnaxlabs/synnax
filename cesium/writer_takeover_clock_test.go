@@ -294,7 +294,7 @@ var _ = Describe("Takeover", func() {
 		to := open(ctx, cesium.Group{Keys: moving})
 		Expect(to.Close(ctx)).To(Succeed())
 		Expect(from.Close(ctx)).To(Succeed())
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		Expect(db.Takeover(ctx, from, to, d1)).To(MatchError(cesium.ErrDBClosed))
 	})
 
