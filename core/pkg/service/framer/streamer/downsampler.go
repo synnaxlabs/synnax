@@ -12,16 +12,17 @@ package streamer
 import (
 	"context"
 
+	"github.com/synnaxlabs/synnax/pkg/service/framer/internal/stride"
 	"github.com/synnaxlabs/x/confluence"
 )
 
 type downsampler struct {
 	confluence.LinearTransform[Response, Response]
-	cfg Config
+	sampler *stride.Sampler
 }
 
 func newDownsampler(cfg Config) responseSegment {
-	d := &downsampler{cfg: cfg}
+	d := &downsampler{sampler: stride.New(cfg.DownsampleFactor, nil)}
 	d.Transform = d.transform
 	return d
 }
@@ -31,10 +32,7 @@ func (d *downsampler) transform(
 	in Response,
 ) (out Response, ok bool, err error) {
 	hadData := in.Frame.HasData()
-	in.Frame = in.Frame.ShallowCopy()
-	for i, s := range in.Frame.SeriesI() {
-		in.Frame.SetSeriesAt(i, s.Downsample(d.cfg.DownsampleFactor))
-	}
+	in.Frame = d.sampler.Sample(in.Frame)
 	// A frame whose samples all lie off the downsampling grid carries nothing to send.
 	if hadData && !in.Frame.HasData() {
 		return in, false, nil

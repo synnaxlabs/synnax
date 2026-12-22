@@ -311,7 +311,11 @@ Reduction union on variant {
             @doc value "is the stride. Values below 2 keep every sample."
         }
 
-        @doc value "keeps every factor-th sample of each series read."
+        @doc value """
+            keeps every factor-th sample of each series read. Of a calculation on a
+            clock of its own, it keeps the first sample of the read and each factor-th
+            one after it.
+        """
     }
     limit {
         aggregation Aggregation = min_max {

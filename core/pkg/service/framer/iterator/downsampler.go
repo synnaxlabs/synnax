@@ -12,16 +12,17 @@ package iterator
 import (
 	"context"
 
+	"github.com/synnaxlabs/synnax/pkg/service/framer/internal/stride"
 	"github.com/synnaxlabs/x/confluence"
 )
 
 type downsampler struct {
 	confluence.LinearTransform[Response, Response]
-	factor uint32
+	sampler *stride.Sampler
 }
 
 func newDownsampler(factor uint32) responseSegment {
-	d := &downsampler{factor: factor}
+	d := &downsampler{sampler: stride.New(factor, nil)}
 	d.Transform = d.transform
 	return d
 }
@@ -30,9 +31,17 @@ func (d *downsampler) transform(
 	_ context.Context,
 	in Response,
 ) (out Response, ok bool, err error) {
-	in.Frame = in.Frame.ShallowCopy()
-	for i, s := range in.Frame.SeriesI() {
-		in.Frame.SetSeriesAt(i, s.Downsample(d.factor))
+	if in.Variant == ResponseVariantAck {
+		switch in.Command {
+		case CommandSeekFirst,
+			CommandSeekLast,
+			CommandSeekLE,
+			CommandSeekGE,
+			CommandSetBounds:
+			d.sampler.Reset()
+		case CommandNext, CommandPrev, CommandValid, CommandError:
+		}
 	}
+	in.Frame = d.sampler.Sample(in.Frame)
 	return in, true, nil
 }

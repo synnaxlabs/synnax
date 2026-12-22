@@ -58,7 +58,9 @@ type Config struct {
 	// at open; ignored on later requests.
 	MissedRequested bool `json:"missed_requested"`
 	// DownsampleFactor keeps the samples whose alignment is a multiple of n, and drops
-	// a frame left with no samples. Values below 2 keep every sample.
+	// a frame left with no samples. Of a calculation on a clock of its own, it keeps
+	// the first sample of the stream and each n-th one after it. Values below 2 keep
+	// every sample.
 	DownsampleFactor uint32 `json:"downsample_factor"`
 	// ThrottleRate caps the rate at which frames are delivered. Zero disables
 	// throttling.
