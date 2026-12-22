@@ -39,10 +39,9 @@ SUFFIXES = {
     *(".c", ".cc", ".cpp", ".cxx", ".c++", ".C"),
     *(".h", ".hh", ".hpp", ".hxx", ".inc", ".inl", ".H"),
 }
-# The version of Bazel and of each module set the toolchain and the third-party headers.
-TOOLCHAIN = (".bazelversion", "MODULE.bazel.lock", "vendor/registry/")
-# The workflow lints with the output of this script.
-SELF = ".github/scripts/cpp_lint_targets.py"
+# The CI workflow names the target patterns and the packages of each lint job. It
+# changes too often to lint again in the merge queue each time.
+CI = ".github/workflows/ci.yaml"
 # A wildcard build skips a manual target, and the aspect skips the other tag.
 UNLINTED = {"manual", "no-clang-tidy"}
 
@@ -103,12 +102,7 @@ def query(patterns: list[str]) -> list[Target]:
 
 def is_input(path: str) -> bool:
     """Returns True if a change to path can change the findings in every file."""
-    return (
-        INPUTS["cpp"].match(path)
-        or path == SELF
-        or path.endswith(".bzl")
-        or path.startswith(TOOLCHAIN)
-    )
+    return INPUTS["cpp"].match(path) or path == CI or path.endswith(".bzl")
 
 
 def _covers(patterns: list[str], path: str) -> bool:

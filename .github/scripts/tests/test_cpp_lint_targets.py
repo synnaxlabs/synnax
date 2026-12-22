@@ -13,12 +13,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from scripts_common import git as run, init_repo
 
 import cpp_lint_targets
 from cpp_lint_targets import Target, parse, select
+from lint_inputs_moved import INPUTS
+from since_green import matches, patterns
 
-PATTERNS = ["//driver/...", "//vendor/open62541:patch_test"]
+ROOT = Path(__file__).parents[3]
+PATTERNS = ["//driver/...", "//tools/gen:gen_test"]
 TARGETS = [
     Target(
         "//driver/can:can", "driver/can", {"driver/can/can.cpp", "driver/can/can.h"}
@@ -28,9 +32,9 @@ TARGETS = [
     Target("//driver/ni:ni", "driver/ni", {"driver/ni/ni.cpp", "driver/ni/shared.h"}),
     Target("//driver/ni:mock", "driver/ni", {"driver/ni/shared.h"}),
     Target(
-        "//vendor/open62541:patch_test",
-        "vendor/open62541",
-        {"vendor/open62541/patch_test.cpp"},
+        "//tools/gen:gen_test",
+        "tools/gen",
+        {"tools/gen/gen_test.cpp"},
     ),
 ]
 
@@ -39,6 +43,20 @@ def pick(*changed: str, deleted: tuple[str, ...] = ()) -> list[str]:
     return select(
         [*changed, *deleted], PATTERNS, lambda p: TARGETS, lambda p: p not in deleted
     )
+
+
+def submodules() -> list[str]:
+    """Returns the submodule paths in the .gitmodules of this repository."""
+    out = run(ROOT, "config", "-f", ".gitmodules", "--get-regexp", r"\.path$")
+    paths = [line.split(" ", 1)[1] for line in out.splitlines()]
+    assert paths
+    return paths
+
+
+def starts(key: str, path: str) -> bool:
+    """Returns True if a change to path sets the filter key of the change map."""
+    filters = yaml.safe_load((ROOT / ".github" / "filters.yaml").read_text())
+    return any(matches(path, p) for p in patterns(filters[key]))
 
 
 def rule(name: str, kind: str = "cc_library", **lists: list[str]) -> str:
@@ -84,7 +102,8 @@ class TestSelect:
             "scripts/clang_tidy_wrapper.sh",
             ".github/workflows/test.cpp.yaml",
             ".github/scripts/cpp_lint_targets.py",
-            "vendor/open62541/codegen.bzl",
+            ".github/workflows/ci.yaml",
+            "driver/defs.bzl",
             "vendor/registry/modules/grpc/1.0/MODULE.bazel",
         ],
     )
@@ -97,6 +116,11 @@ class TestSelect:
     @pytest.mark.parametrize("path", ["core/go.mod", "x/go/analyzers/must/must.go"])
     def test_should_not_lint_all_for_a_go_lint_input(self, path: str) -> None:
         assert pick("driver/can/can.cpp", path) == ["//driver/can:can"]
+
+    def test_should_lint_all_for_a_moved_submodule(self) -> None:
+        for path in submodules():
+            # git lists a submodule as one path, which is a directory on disk.
+            assert pick(deleted=(path,)) == PATTERNS
 
     def test_should_lint_all_for_a_deleted_lint_input(self) -> None:
         assert pick(deleted=("driver/.clang-tidy",)) == PATTERNS
@@ -116,13 +140,13 @@ class TestSelect:
         got = pick("driver/can/can.cpp", deleted=("driver/can/old.cpp",))
         assert got == ["//driver/can:can"]
 
-    @pytest.mark.parametrize("name", ["patch_test.cpp", "BUILD.bazel"])
+    @pytest.mark.parametrize("name", ["gen_test.cpp", "BUILD.bazel"])
     def test_should_pick_a_target_that_a_pattern_names(self, name: str) -> None:
-        got = pick(f"vendor/open62541/{name}")
-        assert got == ["//vendor/open62541:patch_test"]
+        got = pick(f"tools/gen/{name}")
+        assert got == ["//tools/gen:gen_test"]
 
     def test_should_ignore_the_other_files_next_to_a_named_target(self) -> None:
-        assert pick("vendor/open62541/other.cpp") == []
+        assert pick("tools/gen/other.cpp") == []
 
     def test_should_leave_files_outside_the_patterns_to_their_job(self) -> None:
         assert pick("x/cpp/telem/telem.h", "driver_tools/a.cpp") == []
@@ -144,6 +168,24 @@ class TestSelect:
         err = capsys.readouterr().err
         assert "Skipped //driver/can:bench" in err
         assert "Nothing to lint" in err
+
+
+class TestChangeMap:
+    """Tests that a change to a lint input starts the lint jobs."""
+
+    @pytest.mark.parametrize("path", [*INPUTS["cpp"].names, *INPUTS["cpp"].paths])
+    def test_should_start_every_lint_job_for_a_lint_input(self, path: str) -> None:
+        assert starts("cpp", path)
+
+    @pytest.mark.parametrize(
+        "path", ["patches/grpc.patch", "vendor/registry/modules/grpc/metadata.json"]
+    )
+    def test_should_start_every_lint_job_for_a_patched_module(self, path: str) -> None:
+        assert starts("cpp", path)
+
+    def test_should_start_the_driver_lint_for_a_submodule(self) -> None:
+        for path in submodules():
+            assert starts("driver", path)
 
 
 class TestParse:
@@ -205,7 +247,7 @@ class TestMain:
         cpp_lint_targets.main(["cpp_lint_targets.py", base, *PATTERNS])
         assert capsys.readouterr().out == "//driver/can:can\n"
         args = (tmp_path / "bin" / "bazel.args").read_text()
-        assert args.endswith("//driver/... + //vendor/open62541:patch_test\n")
+        assert args.endswith("//driver/... + //tools/gen:gen_test\n")
 
     def test_should_fail_when_the_query_fails(self, base: str, tmp_path: Path) -> None:
         (tmp_path / "out.json").unlink()
