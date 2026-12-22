@@ -80,6 +80,12 @@
     .react-flow__node {
         pointer-events: all !important;
         border: var(--pluto-border-width) solid transparent !important;
+        transition: filter 160ms ease-out;
+
+        /* A filter keeps the hue of a faded symbol and keeps it solid over its lines. */
+        &:has(> .pluto-schematic__node--faded) {
+            filter: var(--pluto-lens-filter);
+        }
     }
 
     /* A junction's grip leaves its lines pressable. Its own handles take no press. */
@@ -349,14 +355,5 @@
                 background: var(--pluto-primary-z);
             }
         }
-    }
-}
-
-/* A filter keeps the hue of a faded symbol and keeps it solid over its lines. */
-.pluto-schematic .react-flow__node {
-    transition: filter 160ms ease-out;
-
-    &:has(> .pluto-schematic__node--faded) {
-        filter: var(--pluto-lens-filter);
     }
 }
