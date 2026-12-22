@@ -284,7 +284,12 @@ var _ = Describe("Calculation clock upgrade", func() {
 			return s.Message == message
 		})
 	}
-	const wakes = "These do not read it, so they can act more often now: "
+	const (
+		wakes = "These do not read it, so they can act more often now: "
+		acts  = " Each now acts on every sample, also when another statement calls " +
+			"the same function."
+		differs = " Its times can differ from the times in the earlier version."
+	)
 	// expectCalculated asserts that the old time channel idx is now the calculation
 	// expression of the times of timed, and returns the description that says so. The
 	// status is a warning only when it names a record that can act more often.
@@ -589,6 +594,12 @@ var _ = Describe("Calculation clock upgrade", func() {
 				"return temp_f * 2",
 				&second,
 			)
+			// A v0.62 store holds no reads of a calculation.
+			for _, out := range outputs {
+				setCalculation(ctx, out, func(c *calculation.Calculation) {
+					c.Reads = nil
+				})
+			}
 			key := createOldArc(ctx, src)
 			before := textOf(old, ctx, key)
 
@@ -604,7 +615,8 @@ var _ = Describe("Calculation clock upgrade", func() {
 			)).To(SatisfyAll(
 				ContainSubstring("because these use it: Arc \"automation\" "+at),
 				HaveSuffix(" An earlier version sent these times only while something "+
-					"read `"+timed+"`. "+wakes+"Arc \"automation\"."),
+					"read `"+timed+"`. "+wakes+"Arc \"automation\" "+
+					strings.TrimSuffix(at, differs)+acts),
 			))
 			for name, idx := range times {
 				Expect(exists(l, ctx, idx.Key())).To(Equal(name == timed), name)
@@ -628,8 +640,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 			"for a calculation of two channels",
 			textSource(hold+"sum_time -> hold()"),
 			"sum",
-			"at line 4, column 1. Its times can differ from the times in the earlier "+
-				"version.",
+			"at line 4, column 1."+differs,
 		),
 		Entry(
 			"for an average",
@@ -679,16 +690,40 @@ var _ = Describe("Calculation clock upgrade", func() {
 		},
 		Entry("when it reads no other channel",
 			textSource(hold+"temp_f_time -> hold()"),
-			HaveSuffix(wakes+"Arc \"automation\" (started by `first`).")),
+			HaveSuffix(wakes+"Arc \"automation\" at line 4, column 1 (started by "+
+				"`first`)."+acts)),
 		Entry("when it reads another channel",
 			textSource("func low() u8 {\n\treturn u8(temperature < 1)\n}\n"+
 				"temp_f_time -> low{}"),
-			HaveSuffix(wakes+"Arc \"automation\" (started by `first`).")),
+			HaveSuffix(wakes+"Arc \"automation\" at line 4, column 1 (started by "+
+				"`first`)."+acts)),
 		Entry("but not when it reads the calculated channel too",
 			textSource("func low() u8 {\n\treturn u8(temp_f < 1)\n}\n"+
 				"temp_f_time -> low{}"),
 			Not(ContainSubstring(wakes))),
 	)
+
+	It("Should name a task that uses only the time channel", func(ctx SpecContext) {
+		temperature := stored(ctx, "temperature")
+		primary := temperature.Key()
+		tempF, tempFTime := calculated(ctx, "temp_f", "return temperature", &primary)
+		write(ctx, func(tx gorp.Tx) error {
+			return old.layer.Task.NewWriter(tx).Create(ctx, &task.Task{
+				Name: "coils",
+				Type: "modbus_write",
+				Config: msgpack.EncodedJSON{"channels": []any{map[string]any{
+					"type":    "coil",
+					"key":     "coil",
+					"channel": tempFTime.Key(),
+				}}},
+			})
+		})
+
+		l := upgrade(ctx, timeStep)
+
+		Expect(expectCalculated(l, ctx, tempFTime, tempF, "return time.of(temp_f)")).
+			To(HaveSuffix(wakes + "task \"coils\"." + acts))
+	})
 
 	It("Should keep a time channel that a calculation reads", func(ctx SpecContext) {
 		temperature := stored(ctx, "temperature")

@@ -82,10 +82,21 @@ func (s *Service) Inputs(
 	return inputs.Unique(), nil
 }
 
-// calculationReads returns the channels that c reads and the channels that reset its
-// operations. The analysis keeps the stored reads of c. When its expression fails
-// analysis, it returns the channels the analysis resolved.
+// calculationReads returns the channels that c reads, as expressionReads does, and the
+// channels that reset its operations.
 func calculationReads(
+	ctx context.Context,
+	analyzer *compiler.Analyzer,
+	c Calculation,
+) (channel.Keys, error) {
+	reads, err := expressionReads(ctx, analyzer, c)
+	return append(reads, resets(c.Operations)...), err
+}
+
+// expressionReads returns the channels that the expression of c reads. The analysis
+// keeps the stored reads of c, which can be empty after an upgrade. When the expression
+// fails analysis, it returns the channels the analysis resolved.
+func expressionReads(
 	ctx context.Context,
 	analyzer *compiler.Analyzer,
 	c Calculation,
@@ -100,5 +111,5 @@ func calculationReads(
 	if _, ok := errors.AsType[*diagnostics.Diagnostics](err); err != nil && !ok {
 		return nil, err
 	}
-	return append(result.Deps, resets(c.Operations)...), nil
+	return result.Deps, nil
 }

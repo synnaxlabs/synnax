@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
@@ -74,6 +75,9 @@ type ClockMigrationConfig struct {
 	Status *status.Service
 	// Name names the records in those statuses.
 	Name HolderName
+	// RecordOf returns the record that a holder of a channel stands for, such as the
+	// task of a stored config.
+	RecordOf func(holder gorp.Target) resource.ID
 	// Uses holds each place that uses a time channel by name in text or in a graph. An
 	// earlier migration of the same transaction fills it.
 	Uses TimeUses
@@ -263,8 +267,16 @@ func (p *clockPass) convert(
 	if err != nil {
 		return err
 	}
+	reads, err := expressionReads(ctx, p.svc.newAnalyzer(
+		p.tx,
+		resolver.New(p.svc.channels, p.tx),
+		nil,
+	), timed)
+	if err != nil {
+		return err
+	}
 	differ := ""
-	if len(timed.Reads) > 1 {
+	if len(reads) > 1 {
 		differ = " Its times can differ from the times in the earlier version."
 	}
 	woken, err := p.woken(ctx, kept.Key(), timed.Output, uses)
@@ -276,7 +288,9 @@ func (p *clockPass) convert(
 		variant = status.VariantWarning
 		wakes = fmt.Sprintf(
 			" An earlier version sent these times only while something read `%s`. "+
-				"These do not read it, so they can act more often now: %s.",
+				"These do not read it, so they can act more often now: %s. Each now "+
+				"acts on every sample, also when another statement calls the same "+
+				"function.",
 			name,
 			strings.Join(woken, ", "),
 		)
@@ -326,14 +340,14 @@ func (p *clockPass) woken(
 		if u.Holder.Table != string(resource.TypeArc) || reads.Contains(u.Holder) {
 			continue
 		}
-		words := u.Record
+		words := u.Record + " " + u.At
 		if len(u.Starts) > 0 {
 			words += " (started by `" + strings.Join(u.Starts, "`, `") + "`)"
 		}
 		out = append(out, words)
 	}
 	for _, e := range uses {
-		if e.Holder.Table != string(resource.TypeTask) || reads.Contains(e.Holder) {
+		if p.RecordOf(e.Holder).Type != resource.TypeTask || reads.Contains(e.Holder) {
 			continue
 		}
 		words, err := p.Name(ctx, p.tx, e.Holder)

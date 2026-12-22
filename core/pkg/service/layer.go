@@ -1703,10 +1703,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			newPathMigration(l.Status),
 			l.Calculation.PrimaryMigration(),
 			l.Calculation.ClockMigration(calculation.ClockMigrationConfig{
-				Status: l.Status,
-				Name:   holderName(l.Resource, l.TaskHolders),
-				Uses:   timeUses,
-				Views:  channelViews,
+				Status:   l.Status,
+				Name:     holderName(l.Resource, l.TaskHolders),
+				RecordOf: l.TaskHolders.RecordOf,
+				Uses:     timeUses,
+				Views:    channelViews,
 				Stream: gorp.ReferenceID{
 					Table: taskconfig.TableName(sift.StreamTaskType),
 					Name:  "channels",
