@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/x/control"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 // Examples for the page on one rule for the commands of an Arc. They print what the
