@@ -74,8 +74,14 @@ type auto struct {
 	// and window is the most samples that it looks at for that at once.
 	bulk   bool
 	window int
-	to     telem.TimeStamp
-	now    func() telem.TimeStamp
+	// paces holds the pace of each input over a settled stretch, span is the most
+	// samples of an input that the search for one looks at, and single is the number of
+	// stamps to
+	// join one at a time before the next search.
+	paces        []pace
+	span, single int
+	to           telem.TimeStamp
+	now          func() telem.TimeStamp
 	// passed is the last stamp that the join passed, and until that of the last call to
 	// Next. Both are before the first stamp there is until then.
 	passed, until telem.TimeStamp
@@ -129,6 +135,8 @@ func (j *Join) automate(cfg Config) error {
 		inputs: make([]timed, len(cfg.Inputs)),
 		bulk:   len(cfg.Inputs) > 1,
 		window: window,
+		paces:  make([]pace, len(cfg.Inputs)),
+		span:   window,
 		to:     cfg.To,
 		now:    cfg.Now,
 		passed: math.MinInt64,
@@ -207,6 +215,10 @@ func (j *Join) nextAutomatic(until telem.TimeStamp, out *Output) {
 			j.passAll(stamp)
 			j.joined = false
 		default:
+			if place, end, ok := j.settled(stamp, until); ok {
+				j.emitSettled(place, end, out)
+				continue
+			}
 			lead, ok := j.lead(stamp)
 			if !ok {
 				j.compact()

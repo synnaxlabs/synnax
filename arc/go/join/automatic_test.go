@@ -601,7 +601,10 @@ var _ = Describe("Join with no primary", func() {
 			if len(want) == 0 {
 				return
 			}
+			// A stream joins one stamp at a time, and a read in large chunks in
+			// stretches.
 			expectOutputs(readLead(inputs, 0, 0, 1+r.IntN(40)), want)
+			expectOutputs(readLead(inputs, 0, 0, 1+r.IntN(400)), want)
 			expectOutputs(streamLead(inputs), want)
 			first, last := want[0].Stamp, want[len(want)-1].Stamp
 			for range 8 {
@@ -609,6 +612,10 @@ var _ = Describe("Join with no primary", func() {
 				to := from + 1 + telem.TimeStamp(r.Int64N(int64(last-from)+1))
 				expectOutputs(
 					readLead(inputs, from, to, 1+r.IntN(40)),
+					between(want, from, to),
+				)
+				expectOutputs(
+					readLead(inputs, from, to, 1+r.IntN(400)),
 					between(want, from, to),
 				)
 			}
