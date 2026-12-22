@@ -100,6 +100,7 @@ func (c *deleteCases) tally(
 ) {
 	GinkgoHelper()
 	recorded := func(key channel.Key) bool {
+		GinkgoHelper()
 		ch := new(channel.Channel)
 		err := gorp.NewRetrieve[channel.Key, *channel.Channel]().
 			Where(gorp.MatchKeys[channel.Key, *channel.Channel](key)).

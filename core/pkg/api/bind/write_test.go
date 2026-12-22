@@ -1235,6 +1235,7 @@ var _ = Describe("Owned records", func() {
 		return createDraftIn(ctx, by, of, nil)
 	}
 	createGroup := func(ctx context.Context) group.Group {
+		GinkgoHelper()
 		g := group.Group{Name: "shared", Parent: new(proj.ResourceID())}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Group.NewWriter(tx).Create(ctx, &g)

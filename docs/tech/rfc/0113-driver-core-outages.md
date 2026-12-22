@@ -421,6 +421,7 @@ repeat is allowed.
 | `driver/outage_data`       | Arc counter at 10 ms, Modbus read at 100 Hz, Arc copy of it from the bus                              | All counts and samples arrive, less the gap                                 |
 | `driver/outage_control`    | Two Arcs write one Modbus coil at authority 200 and 100; the first closes                             | The coil follows the second; the Core gets the commands of both in order    |
 | `driver/outage_effects`    | Arc reads a calculated channel, sets a status, creates and ends a range                               | The stage moves; the status and range arrive with outage times; no loss     |
+| `driver/outage_statuses`   | Two Modbus servers drop and one returns; a read task on each                                          | The statuses of the tasks, servers, and rack are current within 5 s         |
 | `driver/outage_spool_full` | Spool 150 kB, its segments 64 kB, sync 16 kB, queue 32 kB; counter at 10 ms; outage 70 s              | Missing samples equal the frames the task status counts as dropped          |
 | `driver/outage_restart`    | Driver restart during the outage                                                                      | No task runs until the Core returns; the spool and outbox drain             |
 | `driver/outage_new_minor`  | Release-stamped Driver on a Core that a proxy shows as its minor; then its real version, one minor up | "Driver needs an update"; the Arc runs on; then the dev Driver on its state |
@@ -473,11 +474,12 @@ latest status of each task goes out, stamped at the send and with no command key
 - **Drop**: `drop` waits for the write of the task in progress. For a task that moved to
   another rack, it then tries once to send each waiting status that had no attempt yet,
   and discards the rest. For a deleted task, or when the manager cannot tell a move from
-  a delete, it discards them all, since a write would bring back the status of a deleted
-  task. A status whose write failed is not tried again, so it cannot replace a status
-  from the new rack. After `drop` returns, the cache writes nothing for the task until
-  `claim`. `drop` can hold a thread of the task manager for the time of a write, as
-  today, but never the thread of a task.
+  a delete, it tries once to send each waiting answer to a command that had no attempt
+  yet, and discards the rest, since a write can bring back the status of a deleted task.
+  A status whose write failed is not tried again, so it cannot replace a status from the
+  new rack. After `drop` returns, the cache writes nothing for the task until `claim`.
+  `drop` can hold a thread of the task manager for the time of a write, as today, but
+  never the thread of a task.
 - **Stop**: A write that the stop cancels stays waiting. Once the tasks stopped, the
   cache tries once to send the waiting command answers and the latest status of each
   task that the Core has not taken. It uses the client that a stop does not cancel at
@@ -559,7 +561,7 @@ of these phases take their blockers from this table too.
 | 14    | Test Driver behavior across Core outages end to end        | `integration/framework`, `integration/tests/driver`, `integration/tests/hitl`, `.github/workflows`                           | 4, 5, 7, 9, 11, 12 |
 | 15    | Reuse a stored certificate for an OPC UA pin               | `driver/opcua`                                                                                                               | -                  |
 | 16    | Write task statuses to the Core in the background          | `driver/task`, `driver/rack`                                                                                                 | -                  |
-| 17    | Test task and device statuses across a Core outage         | `integration/tests/driver`, `driver/rack`                                                                                    | 14, 16             |
+| 17    | Test task and device statuses across a Core outage         | `integration/tests/driver`, `integration/framework`                                                                          | 14, 16             |
 
 Compatibility: an older Driver sends no `status.set` time, and the Core uses now. An
 older Driver ignores the new Arc response field.

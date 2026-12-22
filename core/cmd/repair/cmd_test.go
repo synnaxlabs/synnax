@@ -71,8 +71,9 @@ func runRepair(dir string, args ...string) (string, error) {
 func openDir(ctx context.Context, dir string) (*storage.Layer, func()) {
 	GinkgoHelper()
 	l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-		Dirname: dir,
-		Version: "0.0.0",
+		Dirname:     dir,
+		Version:     "0.0.0",
+		LogFileSize: LogFileSize,
 	}))
 	stop := GoRun(ctx, l.Run)
 	return l, func() {
@@ -88,7 +89,7 @@ func createOld(ctx context.Context, dir string, second telem.TimeStamp) {
 	GinkgoHelper()
 	l := MustSucceed(storage.OpenLayer(
 		ctx,
-		storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
+		storage.LayerConfig{Dirname: dir, Version: "0.0.0", LogFileSize: LogFileSize},
 	))
 	Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
 	Expect(l.Close(ctx)).To(Succeed())
@@ -169,8 +170,9 @@ var _ = Describe("Repair", func() {
 		expectRefused := func(ctx SpecContext) {
 			GinkgoHelper()
 			Expect(storage.OpenLayer(ctx, storage.LayerConfig{
-				Dirname: dir,
-				Version: "0.0.0",
+				Dirname:     dir,
+				Version:     "0.0.0",
+				LogFileSize: LogFileSize,
 			})).Error().To(MatchError(cesium.ErrIdentity))
 		}
 

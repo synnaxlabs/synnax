@@ -95,7 +95,7 @@ export const calculatedFormSchema = z.object({
     .string()
     .min(1, "Expression must not be empty")
     .refine((v) => v.includes("return"), {
-      message: "Expression must contain a return statement",
+      error: "Expression must contain a return statement",
     }),
   operations: formOperationZ.array(),
 });

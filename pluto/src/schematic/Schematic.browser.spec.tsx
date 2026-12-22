@@ -1190,8 +1190,8 @@ describe("Schematic", () => {
     });
     fireEvent.mouseMove(badge);
     await utils.findByText(command.name, undefined, { timeout: 3000 });
-    const slot = badge.closest<HTMLElement>(".pluto-control-state");
-    if (slot == null) throw new Error("the badge is not in the control slot");
+    const slot = utils.container.querySelector<HTMLElement>(".pluto-control-state");
+    if (slot == null) throw new Error("no control slot");
     fireEvent.mouseMove(within(slot).getAllByRole("button", { hidden: true })[0]);
     await waitFor(() => expect(utils.queryByText(command.name)).toBeNull());
   });

@@ -135,7 +135,13 @@ var _ = Describe(
 					expectSamples(d, t, ch.DataType, before, before)
 				}
 				d, t = MustSucceed2(
-					calculation.SamplesFrom(ctx, node.Framer, ch, stamp),
+					calculation.SamplesFrom(
+						ctx,
+						node.Framer,
+						ch,
+						stamp,
+						telem.TimeStampMax,
+					),
 				)
 				// The read can also return samples from before the one that at needs.
 				first := last - int(t.Len()) + 1

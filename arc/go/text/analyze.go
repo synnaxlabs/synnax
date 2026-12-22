@@ -377,10 +377,14 @@ func (s *shellBuilder) registerVar(sym *symbol.Symbol, e varEntry) {
 // enter starts the lowering of an instance and returns the function that ends it.
 func (s *shellBuilder) enter(key string, args map[*symbol.Symbol]argument) func() {
 	outerKey, outerArgs, outerVars := s.instanceKey, s.args, s.varNodes
-	// The body reads the variables declared outside it through the copy.
+	// The body reads the variables and the parameters declared outside it.
 	s.instanceKey, s.varNodes = key, maps.Clone(s.varNodes)
-	s.args = make(map[*symbol.Symbol]argument, len(args))
+	s.args = make(map[*symbol.Symbol]argument, len(outerArgs)+len(args))
+	maps.Copy(s.args, outerArgs)
 	for param, arg := range args {
+		// A copy of the same body around this one can bind param in the other map.
+		delete(s.args, param)
+		delete(s.varNodes, param)
 		if arg.variable == nil {
 			s.args[param] = arg
 			continue

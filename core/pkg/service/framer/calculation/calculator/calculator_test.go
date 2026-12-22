@@ -11,8 +11,10 @@ package calculator_test
 
 import (
 	"context"
+	"encoding/json/v2"
 	"fmt"
 	"math"
+	"os"
 	"slices"
 	"strings"
 
@@ -40,6 +42,10 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// loadedStampsPath holds the cases of a stored load of stamps that the Core and the
+// Driver share.
+const loadedStampsPath = "../../../../../../x/testdata/hold/loaded_stamps.json"
 
 // saveReport saves every status a Group reports.
 func saveReport(context.Context, channel.Key, string, calculator.Status) bool {
@@ -351,10 +357,161 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(stamps(of, calc)).To(Equal(seconds(1, 10)))
 		})
 
+		Describe("time.of", func() {
+			// openStamps opens a live calculator of expression, as openLiveOf does,
+			// whose output takes stamps.
+			openStamps := func(
+				ctx context.Context,
+				expression string,
+				cfgs ...calculator.Config,
+			) (*calculator.Calculator, channel.Channel) {
+				GinkgoHelper()
+				indexes = []channel.Channel{
+					{
+						Name:     UniqueChannelName(),
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					},
+					{
+						Name:     UniqueChannelName(),
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					},
+				}
+				bases = []channel.Channel{
+					{Name: UniqueChannelName(), DataType: telem.Float32T},
+					{Name: UniqueChannelName(), DataType: telem.Float32T},
+				}
+				next = [2]uint32{}
+				return open(ctx, &indexes, &bases, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.TimestampT,
+					Expression: fmt.Sprintf(expression, bases[0].Name, bases[1].Name),
+				}, append([]calculator.Config{
+					{Now: func() telem.TimeStamp { return now }},
+				}, cfgs...)...)
+			}
+			values := func(fr frame.Frame, calc channel.Channel) []telem.TimeStamp {
+				var out []telem.TimeStamp
+				for _, s := range fr.Get(calc.Key()).Series {
+					for _, st := range s.Unmarshal[telem.TimeStamp]() {
+						out = append(out, st/telem.SecondTS)
+					}
+				}
+				return out
+			}
+
+			It("Should give each sample the stamp of its input", func(ctx SpecContext) {
+				c, calc := openStamps(ctx, "return time.of(%[1]s)")
+				of, changed := MustSucceed2(c.Next(
+					ctx,
+					clocked(frameAt(3, seconds(1, 3), nil)),
+					frame.Frame{},
+				))
+				Expect(changed).To(BeTrue())
+				Expect(values(of, calc)).To(Equal(seconds(1, 3)))
+				Expect(stamps(of, calc)).To(Equal(seconds(1, 3)))
+			})
+
+			// The Driver reads the same cases, in driver/arc/calculator_test.cpp.
+			var doc struct {
+				Cases []struct {
+					Name   string `json:"name"`
+					Stored struct {
+						Values []float32       `json:"values"`
+						Start  telem.TimeStamp `json:"start"`
+					} `json:"stored"`
+					Out telem.TimeStamp `json:"out"`
+				} `json:"cases"`
+			}
+			Expect(json.Unmarshal(
+				MustSucceed(os.ReadFile(loadedStampsPath)),
+				&doc,
+			)).To(Succeed())
+			Expect(doc.Cases).ToNot(BeEmpty())
+			for _, shared := range doc.Cases {
+				It("Should "+shared.Name, func(ctx SpecContext) {
+					stored := make([]telem.TimeStamp, len(shared.Stored.Values))
+					for i := range stored {
+						stored[i] = (shared.Stored.Start + telem.TimeStamp(i)) *
+							telem.SecondTS
+					}
+					c, calc := openStamps(
+						ctx,
+						"if %[1]s < 0.0 {\n\treturn time.of(%[1]s)\n}\n"+
+							"return time.of(%[2]s)",
+						calculator.Config{Load: func(
+							context.Context,
+							channel.Channel,
+							telem.TimeStamp,
+							telem.TimeStamp,
+						) (telem.Series, telem.Series, error) {
+							return telem.NewSeries(shared.Stored.Values),
+								telem.NewSeries(stored),
+								nil
+						}},
+					)
+					of, _ := MustSucceed2(c.Next(
+						ctx,
+						clocked(frameAt(18, []telem.TimeStamp{18}, nil)),
+						frame.Frame{},
+					))
+					Expect(values(of, calc)).To(Equal([]telem.TimeStamp{shared.Out}))
+					Expect(stamps(of, calc)).To(Equal([]telem.TimeStamp{18}))
+				})
+			}
+
+			It("Should load the stored stamps up to the first streamed one", func(
+				ctx SpecContext,
+			) {
+				var from, end telem.TimeStamp
+				c, _ := openStamps(
+					ctx,
+					"if %[1]s < 0.0 {\n\treturn time.of(%[1]s)\n}\n"+
+						"return time.of(%[2]s)",
+					calculator.Config{Load: func(
+						_ context.Context,
+						_ channel.Channel,
+						at, before telem.TimeStamp,
+					) (telem.Series, telem.Series, error) {
+						from, end = at, before
+						return telem.NewSeriesV[float32](200),
+							telem.NewSeriesSecondsTSV(2), nil
+					}},
+				)
+				MustSucceed2(c.Next(
+					ctx,
+					clocked(frameAt(20, []telem.TimeStamp{18}, seconds(19, 20))),
+					frame.Frame{},
+				))
+				Expect(from).To(Equal(18 * telem.SecondTS))
+				Expect(end).To(Equal(19 * telem.SecondTS))
+			})
+
+			It(
+				"Should keep each stamp with its sample in a join",
+				func(ctx SpecContext) {
+					c, calc := openStamps(
+						ctx,
+						"if %[1]s > 0.0 and %[2]s > 20.0 {\n"+
+							"\treturn time.of(%[2]s)\n"+
+							"}\n"+
+							"return time.of(%[1]s)",
+					)
+					of, _ := MustSucceed2(c.Next(
+						ctx,
+						clocked(frameAt(5, seconds(1, 5), []telem.TimeStamp{1, 3, 5})),
+						frame.Frame{},
+					))
+					Expect(values(of, calc)).To(Equal([]telem.TimeStamp{1, 2, 3, 3, 5}))
+					Expect(stamps(of, calc)).To(Equal(seconds(1, 5)))
+				},
+			)
+		})
+
 		// stepGroup runs g on a frame that arrives at the second at, with a fast sample
 		// at that second and slow samples at the seconds of slow. It returns the
-		// statuses
-		// that g reports for calc.
+		// statuses that g reports for calc.
 		stepGroup := func(
 			ctx context.Context,
 			g calculator.Group,
@@ -414,6 +571,20 @@ var _ = Describe("Calculator", Ordered, func() {
 			}
 			Expect(step(21, 21)).To(ConsistOf(runningStatus(calc)))
 			Expect(step(22)).To(BeEmpty())
+		})
+
+		It("Should name once an input read for its samples and stamps", func(
+			ctx SpecContext,
+		) {
+			c, calc := openLiveOf(
+				ctx,
+				"if time.of(%[1]s) < time.of(%[2]s) {\n\treturn %[2]s\n}\nreturn %[1]s",
+			)
+			g := calculator.Group{c}
+			for at := telem.TimeStamp(1); at <= 3; at++ {
+				Expect(stepGroup(ctx, g, calc, at)).To(BeEmpty())
+			}
+			Expect(stepGroup(ctx, g, calc, 4)).To(ConsistOf(missingStatus(calc)))
 		})
 
 		It("Should report an input whose samples are all later than the primary's, "+
@@ -487,9 +658,10 @@ var _ = Describe("Calculator", Ordered, func() {
 				Load: func(
 					_ context.Context,
 					ch channel.Channel,
-					first telem.TimeStamp,
+					first, before telem.TimeStamp,
 				) (telem.Series, telem.Series, error) {
 					Expect(first).To(Equal(at * telem.SecondTS))
+					Expect(before).To(Equal(telem.TimeStampMax))
 					loaded = append(loaded, ch.Key())
 					return telem.NewSeriesV[float32](200),
 						telem.NewSeriesSecondsTSV(2), nil
@@ -1702,6 +1874,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			Operations: []calculation.Operation{{Variant: calculation.AvgOperation{}}},
 		})
 		next := func(start uint32, stamps, data telem.Series) []int64 {
+			GinkgoHelper()
 			data.Alignment = telem.NewAlignment(1, start)
 			stamps.Alignment = data.Alignment
 			fr := frame.NewMulti(

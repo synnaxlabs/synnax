@@ -103,10 +103,12 @@ var _ = Describe("Readouts", func() {
 		} {
 			want := defaults.Fill(v14.ReadoutNodeConfig{})
 			want.InlineSize = new(uint16(98))
+			want.Places = unplaced
 			Expect(lift(ctx, old)).To(Equal(want))
 		}
-		Expect(lift(ctx, defaults.Fill(v13.ValueNodeConfig{}))).
-			To(Equal(defaults.Fill(v14.ReadoutNodeConfig{})))
+		want := defaults.Fill(v14.ReadoutNodeConfig{})
+		want.Places = unplaced
+		Expect(lift(ctx, defaults.Fill(v13.ValueNodeConfig{}))).To(Equal(want))
 	})
 })
 

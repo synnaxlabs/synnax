@@ -56,12 +56,15 @@ var _ = Describe("DecodeImExEnvelope", func() {
 	defaultValve := versions.SymbolNodeConfig{
 		Label: versions.LabelConfig{
 			Level:         "h5",
-			Orientation:   "top",
 			Direction:     "x",
 			MaxInlineSize: 150,
 			Align:         "center",
 		},
-		Orientation:      "left",
+		Orientation: "left",
+		Places: versions.Places{
+			Items: []versions.PlacedItem{},
+			Sides: []versions.SideLayout{},
+		},
 		Scale:            1,
 		StalenessTimeout: 5 * telem.Second,
 		Spec:             symbol.Ref{Variant: symbol.BuiltinRef{Name: "valve"}},
@@ -70,7 +73,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 			Source: &versions.Source{Variant: versions.ChannelSource{}},
 		}},
 		Commands: []versions.CommandBinding{},
-		Control:  &versions.ControlStateConfig{Orientation: "bottom"},
+		Control:  &versions.ControlStateConfig{},
 	}
 
 	gaugeConfig := func(s versions.Schematic, node string) versions.GaugeNodeConfig {
