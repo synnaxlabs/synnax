@@ -21,7 +21,9 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
@@ -449,6 +451,34 @@ var _ = Describe("Edge task", func() {
 				expectSequential(host.sequence())
 			},
 		)
+
+		It("Should publish the time of a calculation at the stamps that it holds", func(
+			ctx SpecContext,
+		) {
+			idx, data := createIndexed(ctx, telem.Float64T)
+			creator := calctestutil.Creator{
+				DB:          db,
+				Channel:     channelSvc,
+				Calculation: calcSvc,
+			}
+			value := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				Expression: "return " + data[0].Name + " * 2",
+			}))
+			valueTime := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				Expression: "return time.of(" + value.Name + ")",
+			}))
+			start(ctx, edgeConfig(dev, edgeTag("temp_f_time", valueTime, "date_time")))
+			stamp := streamValue(ctx, idx, data[0], telem.NewSeriesV(1.5, 2.5))
+			metrics := host.dataAt(stamp)[0].payload.Metrics
+			Expect(metrics).To(HaveLen(2))
+			for i, pm := range metrics {
+				Expect(pm.GetDatatype()).To(BeEquivalentTo(sparkplug.DateTime))
+				Expect(pm.GetLongValue()).To(Equal(millis(stamp) + uint64(i)))
+				Expect(pm.GetTimestamp()).To(Equal(millis(stamp) + uint64(i)))
+			}
+		})
 
 		It("Should stamp a tag whose series is shorter than its index series with the "+
 			"first times of the index", func(ctx SpecContext) {

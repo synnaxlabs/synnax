@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
+	arctypes "github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
@@ -46,6 +47,7 @@ import (
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -2017,6 +2019,377 @@ var _ = Describe("Task", func() {
 			Expect(count).To(Equal(int64(4)))
 		},
 	)
+
+	Describe("Time of a calculation", func() {
+		// reading is what an Arc that a time channel fired read in one cycle.
+		type reading struct {
+			value uint8
+			stamp telem.TimeStamp
+		}
+		type inputs struct{ index, data channel.Channel }
+		var (
+			a, b    inputs
+			creator calctestutil.Creator
+		)
+		create := func(
+			ctx context.Context,
+			name, expression string,
+			ops ...calculation.Operation,
+		) channel.Channel {
+			GinkgoHelper()
+			return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       name + "_" + uuid.New().String()[:8],
+				Expression: expression,
+				Operations: ops,
+			}))
+		}
+		timeOf := func(ctx context.Context, ch channel.Channel) channel.Channel {
+			GinkgoHelper()
+			return create(ctx, "temp_f_time", "return time.of("+ch.Name+")")
+		}
+		// createTimed creates a calculation of a, and the calculation of its time.
+		createTimed := func(ctx context.Context) (value, stamp channel.Channel) {
+			GinkgoHelper()
+			value = create(ctx, "temp_f", "return "+a.data.Name+" * 2")
+			return value, timeOf(ctx, value)
+		}
+		stampsFrom := func(start telem.TimeStamp, n int) []telem.TimeStamp {
+			out := make([]telem.TimeStamp, n)
+			for i := range out {
+				out[i] = start.Add(telem.TimeSpan(i) * 100 * telem.Millisecond)
+			}
+			return out
+		}
+		// write writes the samples of a and b from position from on to w, in a frame
+		// for each of sizes. The value of a sample is its position plus 1, and a sample
+		// of b is 1 ms before that of a.
+		write := func(
+			w *framer.Writer,
+			stamps []telem.TimeStamp,
+			from int,
+			sizes ...int,
+		) {
+			GinkgoHelper()
+			for _, n := range sizes {
+				var (
+					values  = make([]uint8, n)
+					earlier = make([]telem.TimeStamp, n)
+				)
+				for i := range n {
+					values[i] = uint8(from + i + 1)
+					earlier[i] = stamps[from+i].Sub(telem.Millisecond)
+				}
+				Expect(w.Write(frame.NewMulti(
+					[]channel.Key{
+						a.index.Key(), a.data.Key(), b.index.Key(), b.data.Key(),
+					},
+					[]telem.Series{
+						telem.NewSeries(stamps[from : from+n]), telem.NewSeries(values),
+						telem.NewSeries(earlier), telem.NewSeries(values),
+					},
+				))).To(BeTrue())
+				from += n
+			}
+		}
+		openWriter := func(ctx context.Context, start telem.TimeStamp) *framer.Writer {
+			GinkgoHelper()
+			return MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys: []channel.Key{
+					a.index.Key(), a.data.Key(), b.index.Key(), b.data.Key(),
+				},
+				Start:            start.Sub(telem.Second),
+				ControlSubject:   testSubject,
+				EnableAutoCommit: new(true),
+				Sync:             new(true),
+			}))
+		}
+		// expectSameSample starts t and expects each reading of kept and keptTime that
+		// it writes to be of one sample of a, up to the last one written.
+		expectSameSample := func(
+			ctx context.Context,
+			t driver.Task,
+			kept, keptTime *channel.Channel,
+		) {
+			GinkgoHelper()
+			responses, stop := openTestStreamer(
+				ctx,
+				channel.Keys{kept.Key(), keptTime.Key()},
+				10,
+			)
+			defer stop()
+			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+			defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
+			stamps := stampsFrom(telem.Now(), 6)
+			w := openWriter(ctx, stamps[0])
+			var got []reading
+			receive := func(last telem.TimeStamp) {
+				GinkgoHelper()
+				for len(got) == 0 || got[len(got)-1].stamp != last {
+					var res framer.StreamerResponse
+					Eventually(responses).Should(Receive(&res))
+					values := res.Frame.Get(kept.Key()).Series
+					times := res.Frame.Get(keptTime.Key()).Series
+					Expect(values).To(HaveLen(1))
+					Expect(times).To(HaveLen(1))
+					Expect(values[0].Len()).To(Equal(times[0].Len()))
+					for i := range int(values[0].Len()) {
+						got = append(got, reading{
+							value: values[0].ValueAt[uint8](i),
+							stamp: times[0].ValueAt[telem.TimeStamp](i),
+						})
+					}
+				}
+			}
+			write(w, stamps, 0, 1)
+			receive(stamps[0])
+			write(w, stamps, 1, 1)
+			receive(stamps[1])
+			write(w, stamps, 2, 1)
+			receive(stamps[2])
+			Expect(got).To(Equal([]reading{
+				{value: 2, stamp: stamps[0]},
+				{value: 4, stamp: stamps[1]},
+				{value: 6, stamp: stamps[2]},
+			}))
+			// One frame of several samples: the Arc sees the newest of both.
+			write(w, stamps, 3, 3)
+			receive(stamps[5])
+			Expect(got[len(got)-1]).To(Equal(reading{value: 12, stamp: stamps[5]}))
+			for _, r := range got[3:] {
+				Expect(r.value).To(Equal(uint8(2*slices.Index(stamps, r.stamp) + 2)))
+			}
+		}
+
+		BeforeEach(func(ctx SpecContext) {
+			creator = calctestutil.Creator{
+				DB:          db,
+				Channel:     channelSvc,
+				Calculation: calcSvc,
+			}
+			a.index, a.data = createIndexed(ctx, "temp_a")
+			b.index, b.data = createIndexed(ctx, "temp_b")
+		})
+
+		keepText := func(value, stamp channel.Channel, kept, keptTime string) arc.Text {
+			return arc.Text{Raw: fmt.Sprintf(`
+				func keep() {
+				    %[3]s = %[1]s
+				    %[4]s = %[2]s
+				}
+
+				%[2]s -> keep()
+			`, value.Name, stamp.Name, kept, keptTime)}
+		}
+
+		It("Should fire an Arc that reads the value of the same sample", func(
+			ctx SpecContext,
+		) {
+			value, stamp := createTimed(ctx)
+			kept := createVirtualCh(ctx, "kept", telem.Uint8T)
+			keptTime := createVirtualCh(ctx, "kept_time", telem.TimestampT)
+			expectSameSample(
+				ctx,
+				newTask(ctx, newTextFactory(
+					ctx,
+					keepText(value, stamp, kept.Name, keptTime.Name),
+				)),
+				kept,
+				keptTime,
+			)
+		})
+
+		It("Should fire a graph that reads the value of the same sample", func(
+			ctx SpecContext,
+		) {
+			value, stamp := createTimed(ctx)
+			kept := createVirtualCh(ctx, "kept", telem.Uint8T)
+			keptTime := createVirtualCh(ctx, "kept_time", telem.TimestampT)
+			nodes, configs := buildGraphNodes(
+				graphNodeSpec{
+					key: "on",
+					typ: "on",
+					cfg: map[string]any{"channel": stamp.Key()},
+				},
+				graphNodeSpec{key: "call", typ: "keep"},
+			)
+			expectSameSample(
+				ctx,
+				newTask(ctx, newGraphFactory(graph.Graph{
+					Functions: ir.Functions{{
+						Key: "keep",
+						Inputs: arctypes.Params{{
+							Name: ir.DefaultInputParam,
+							Type: arctypes.TimeStamp(),
+						}},
+						Body: ir.Body{Raw: fmt.Sprintf(
+							"{\n\t%s = %s\n\t%s = %s\n}",
+							kept.Name,
+							value.Name,
+							keptTime.Name,
+							stamp.Name,
+						)},
+					}},
+					Nodes:  nodes,
+					Inputs: configs,
+					Edges: graph.Edges{{
+						Source: ir.Handle{Node: "on", Param: ir.DefaultOutputParam},
+						Target: ir.Handle{Node: "call", Param: ir.DefaultInputParam},
+					}},
+				})),
+				kept,
+				keptTime,
+			)
+		})
+
+		It("Should fire such an Arc in a store with a channel named time", func(
+			ctx SpecContext,
+		) {
+			named := channel.Channel{
+				Name:     "time",
+				Virtual:  true,
+				DataType: telem.TimestampT,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &named)
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Delete(ctx, named.Key(), true)
+				})).To(Succeed())
+			})
+			value, stamp := createTimed(ctx)
+			kept := createVirtualCh(ctx, "kept", telem.Uint8T)
+			keptTime := createVirtualCh(ctx, "kept_time", telem.TimestampT)
+			expectSameSample(
+				ctx,
+				newTask(ctx, newTextFactory(
+					ctx,
+					keepText(value, stamp, kept.Name, keptTime.Name),
+				)),
+				kept,
+				keptTime,
+			)
+		})
+
+		// stampsIn returns the samples of key in fr.
+		stampsIn := func(fr framer.Frame, key channel.Key) (out []telem.TimeStamp) {
+			for _, s := range fr.Get(key).Series {
+				out = append(out, s.Unmarshal[telem.TimeStamp]()...)
+			}
+			return out
+		}
+		// timeIn returns the stamps of the samples of key in fr, from the time series
+		// of their clock.
+		timeIn := func(fr framer.Frame, key channel.Key) (out []telem.TimeStamp) {
+			GinkgoHelper()
+			for _, s := range fr.Get(key).Series {
+				bounds := s.AlignmentBounds()
+				found := false
+				for _, t := range fr.Get(channel.Key(s.Clock)).Series {
+					if t.DataType != telem.TimestampT || t.Clock != s.Clock ||
+						bounds.Lower < t.Alignment ||
+						bounds.Upper > t.AlignmentBounds().Upper {
+						continue
+					}
+					from := int(bounds.Lower - t.Alignment)
+					out = append(
+						out,
+						t.Unmarshal[telem.TimeStamp]()[from:from+int(s.Len())]...,
+					)
+					found = true
+					break
+				}
+				Expect(found).To(BeTrue(), "no time for a series of %d", key)
+			}
+			return out
+		}
+
+		equal := func(history []telem.TimeStamp) types.GomegaMatcher {
+			return Equal(history)
+		}
+		// An average has a value at the end of each live frame too.
+		includes := func(history []telem.TimeStamp) types.GomegaMatcher {
+			return ContainElements(history)
+		}
+		DescribeTable(
+			"Should give the stamps of the samples of a calculation, live as in history",
+			func(
+				ctx SpecContext,
+				create func(ctx context.Context) channel.Channel,
+				match func(history []telem.TimeStamp) types.GomegaMatcher,
+			) {
+				value := create(ctx)
+				stamp := timeOf(ctx, value)
+				responses, stop := openTestStreamer(
+					ctx,
+					channel.Keys{value.Key(), stamp.Key()},
+					20,
+				)
+				defer stop()
+				// A whole second starts the windows of an average.
+				start := telem.Now().Add(telem.Second)
+				start -= start % telem.SecondTS
+				stamps := stampsFrom(start, 40)
+				w := openWriter(ctx, start)
+				write(w, stamps, 0, slices.Repeat([]int{1, 3}, 10)...)
+				var live, liveTime []telem.TimeStamp
+				for len(live) == 0 || live[len(live)-1] != stamps[len(stamps)-1] {
+					var res framer.StreamerResponse
+					Eventually(responses).Should(Receive(&res))
+					// Both come in one frame, or an Arc could read an old value.
+					got := stampsIn(res.Frame, stamp.Key())
+					Expect(
+						res.Frame.Get(value.Key()).Len(),
+					).To(BeEquivalentTo(len(got)))
+					live = append(live, got...)
+					liveTime = append(liveTime, timeIn(res.Frame, value.Key())...)
+				}
+				Expect(live).To(Equal(liveTime))
+
+				iter := MustSucceed(framerSvc.OpenIterator(ctx, framer.IteratorConfig{
+					Keys:   []channel.Key{value.Key(), stamp.Key()},
+					Bounds: stamps[0].Range(stamps[len(stamps)-1] + 1),
+				}))
+				defer func() { Expect(iter.Close()).To(Succeed()) }()
+				var history, historyTime []telem.TimeStamp
+				Expect(iter.SeekFirst()).To(BeTrue())
+				for iter.Next(iterator.AutoSpan) {
+					fr := iter.Value()
+					history = append(history, stampsIn(fr, stamp.Key())...)
+					historyTime = append(historyTime, timeIn(fr, value.Key())...)
+				}
+				Expect(history).To(Equal(historyTime))
+				Expect(history).ToNot(BeEmpty())
+				Expect(live).To(match(history))
+			},
+			Entry("of one input", func(ctx context.Context) channel.Channel {
+				return create(ctx, "temp_f", "return "+a.data.Name+" * 2")
+			}, equal),
+			Entry("of two inputs on two clocks", func(
+				ctx context.Context,
+			) channel.Channel {
+				return create(
+					ctx, "temp_f", "return "+a.data.Name+" + "+b.data.Name,
+				)
+			}, equal),
+			Entry("of an average", func(ctx context.Context) channel.Channel {
+				return create(
+					ctx,
+					"temp_f",
+					"return "+a.data.Name,
+					calculation.Operation{Variant: calculation.AvgOperation{
+						Window: calculation.Window{Duration: new(telem.Second)},
+					}},
+				)
+			}, includes),
+			Entry("of a calculation of a calculation", func(
+				ctx context.Context,
+			) channel.Channel {
+				inner := create(ctx, "inner", "return "+a.data.Name+" * 2")
+				return create(ctx, "temp_f", "return "+inner.Name+" + 1")
+			}, equal),
+		)
+	})
 
 	Describe("User function named like a module member", func() {
 		It("Should run the user function and the module member", func(ctx SpecContext) {
