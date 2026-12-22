@@ -43,6 +43,33 @@ var _ = Describe("A channel with no index", func() {
 		sensor      channel.Channel
 		values      []float32
 	)
+	// write stores samples of ch at stamps in one session, and returns the clock that
+	// storage picks for it.
+	write := func(
+		ctx SpecContext,
+		ch channel.Channel,
+		stamps []telem.TimeStamp,
+		samples []float32,
+	) cesium.ChannelKey {
+		GinkgoHelper()
+		w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+			Groups: []cesium.Group{{Keys: []cesium.ChannelKey{uint32(ch.Key())}}},
+			Start:  stamps[0],
+			Types: cesiumtestutil.Types(cesiumtestutil.Channel{
+				Key:      uint32(ch.Key()),
+				DataType: telem.Float32T,
+			}),
+		}))
+		Expect(w.Clocks()).To(HaveLen(1))
+		on := w.Clocks()[0]
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(
+			[]cesium.ChannelKey{on, uint32(ch.Key())},
+			[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(samples)},
+		), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(Succeed())
+		return on
+	}
 	// store creates the channel name with no index, and writes samples to it at stamps
 	// on a clock that storage picks.
 	store := func(
@@ -54,21 +81,7 @@ var _ = Describe("A channel with no index", func() {
 		GinkgoHelper()
 		ch := channel.Channel{Name: name, DataType: telem.Float32T}
 		channeltestutil.Create(ctx, node.DB, channelSvc, &ch)
-		w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-			Groups: []cesium.Group{{Keys: []cesium.ChannelKey{uint32(ch.Key())}}},
-			Start:  stamps[0],
-			Types: cesiumtestutil.Types(cesiumtestutil.Channel{
-				Key:      uint32(ch.Key()),
-				DataType: telem.Float32T,
-			}),
-		}))
-		Expect(w.Clocks()).To(HaveLen(1))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(
-			[]cesium.ChannelKey{w.Clocks()[0], uint32(ch.Key())},
-			[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(samples)},
-		), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
+		write(ctx, ch, stamps, samples)
 		return ch
 	}
 	BeforeEach(func(ctx SpecContext) {
@@ -232,6 +245,36 @@ var _ = Describe("A channel with no index", func() {
 			merged(fr.TimeOf(calc.Key()).Series).Unmarshal[telem.TimeStamp](),
 		).To(Equal(stampsAt(span(3, 9)...)))
 	})
+
+	It(
+		"Should hold the newest sample before the start of a read of an input that moved "+
+			"to another clock",
+		func(ctx SpecContext) {
+			// The samples before the start of the read lie on both clocks.
+			moved := channel.Channel{Name: "no_index_moved", DataType: telem.Float32T}
+			channeltestutil.Create(ctx, node.DB, channelSvc, &moved)
+			before := write(ctx, moved, stampsAt(span(1.5, 5.5)...),
+				[]float32{100, 200, 300, 400, 500})
+			after := write(ctx, moved, stampsAt(6.5, 7.5, 10.5),
+				[]float32{600, 700, 1000})
+			Expect(after).ToNot(Equal(before))
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "no_index_across",
+				Expression: "return no_index_sensor + no_index_moved",
+				Primary:    new(sensor.Key()),
+			}))
+			fr := readAll(ctx, iterator.Config{
+				Keys:   channel.Keys{calc.Key()},
+				Bounds: telem.TimeRange{Start: secs(8), End: secs(13)},
+			}, iterator.AutoSpan)
+			Expect(
+				merged(fr.Get(calc.Key()).Series).Unmarshal[float32](),
+			).To(Equal([]float32{708, 709, 710, 1011, 1012}))
+			Expect(
+				merged(fr.TimeOf(calc.Key()).Series).Unmarshal[telem.TimeStamp](),
+			).To(Equal(stampsAt(span(8, 12)...)))
+		},
+	)
 
 	It("Should reduce a calculation and its time by the groups of its primary", func(
 		ctx SpecContext,
