@@ -24,11 +24,11 @@ import (
 var _ = Describe("Check: the writer that a waiting writer waited for", func() {
 	const s = telem.SecondTS
 	var (
-		root        fs.FS
-		db          *cesium.DB
-		stop        func()
-		clock, data cesium.ChannelKey
-		chTypes     map[cesium.ChannelKey]telem.DataType
+		root                fs.FS
+		db                  *cesium.DB
+		stop                func()
+		clock, data, beside cesium.ChannelKey
+		chTypes             map[cesium.ChannelKey]telem.DataType
 	)
 	openDB := func(ctx SpecContext) {
 		GinkgoHelper()
@@ -43,10 +43,12 @@ var _ = Describe("Check: the writer that a waiting writer waited for", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		root = fs.NewMem()
-		clock, data = GenerateChannelKey(), GenerateChannelKey()
+		clock, data, beside = GenerateChannelKey(), GenerateChannelKey(),
+			GenerateChannelKey()
 		chTypes = map[cesium.ChannelKey]telem.DataType{
-			clock: telem.TimestampT,
-			data:  telem.Int64T,
+			clock:  telem.TimestampT,
+			data:   telem.Int64T,
+			beside: telem.Int64T,
 		}
 		openDB(ctx)
 		DeferCleanup(closeDB)
@@ -80,6 +82,14 @@ var _ = Describe("Check: the writer that a waiting writer waited for", func() {
 		put(ctx, w, stamp)
 		Expect(w.Close(ctx)).To(Succeed())
 	}
+	stored := func(ctx context.Context) (stamps []telem.TimeStamp) {
+		GinkgoHelper()
+		for _, series := range MustSucceed(db.Read(ctx, telem.TimeRangeMax, clock)).
+			Get(clock).Series {
+			stamps = append(stamps, series.Unmarshal[telem.TimeStamp]()...)
+		}
+		return stamps
+	}
 	// expectMoved sends 30 s on late, and expects the stamps want and one moved sample.
 	expectMoved := func(
 		ctx context.Context,
@@ -89,12 +99,7 @@ var _ = Describe("Check: the writer that a waiting writer waited for", func() {
 		GinkgoHelper()
 		put(ctx, late, 30*s)
 		moved, _ := late.TakeMoved()
-		var got []telem.TimeStamp
-		for _, series := range MustSucceed(db.Read(ctx, telem.TimeRangeMax, clock)).
-			Get(clock).Series {
-			got = append(got, series.Unmarshal[telem.TimeStamp]()...)
-		}
-		Expect(got).To(Equal(want))
+		Expect(stored(ctx)).To(Equal(want))
 		Expect(moved).To(HaveLen(1))
 		Expect(late.Close(ctx)).To(Succeed())
 	}
@@ -194,5 +199,88 @@ var _ = Describe("Check: the writer that a waiting writer waited for", func() {
 		Entry("that started before the stored 100 s and handed off", 1*s, true),
 		Entry("that started after the stored 100 s and handed off", 101*s, true),
 		Entry("that had no start and handed off", 0*s, true),
+	)
+
+	DescribeTable("Should move a sample past a writer that handed off before the open "+
+		"and was open after it, when the next one stored nothing",
+		func(ctx SpecContext, closes bool) {
+			first, silent := open(ctx, 0), open(ctx, 0)
+			put(ctx, first, 100*s)
+			Expect(db.Handoff(ctx, clock, first, silent)).To(Succeed())
+			late := open(ctx, 0)
+			if closes {
+				Expect(first.Close(ctx)).To(Succeed())
+			}
+			Expect(silent.Close(ctx)).To(Succeed())
+			expectMoved(ctx, late, 100*s, 100*s+1)
+			if !closes {
+				Expect(first.Close(ctx)).To(Succeed())
+			}
+		},
+		Entry("while the first one stays open", false),
+		Entry("after the first one closed", true),
+	)
+
+	// The last writer wrote both channels. The one before it wrote only one of them, at
+	// a later stamp.
+	It("Should move a sample of two channels past the latest one of the writers that "+
+		"were open at the same time", func(ctx SpecContext) {
+		both := func(ctx context.Context) *cesium.Writer {
+			GinkgoHelper()
+			return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels:   []cesium.ChannelKey{clock, data, beside},
+				Types:      chTypes,
+				Clock:      clock,
+				Inheriting: true,
+			}))
+		}
+		putBoth := func(
+			ctx context.Context,
+			w *cesium.Writer,
+			stamp telem.TimeStamp,
+		) {
+			GinkgoHelper()
+			mustWrite(ctx, w, telem.MultiFrame(
+				[]cesium.ChannelKey{clock, data, beside},
+				[]telem.Series{
+					telem.NewSeriesV(stamp),
+					telem.NewSeriesV(int64(stamp / s)),
+					telem.NewSeriesV(int64(stamp / s)),
+				},
+			))
+			mustCommit(ctx, w)
+		}
+		first, late := open(ctx, 0), both(ctx)
+		store(ctx, first, 100*s)
+		last := both(ctx)
+		putBoth(ctx, last, 50*s)
+		Expect(last.Close(ctx)).To(Succeed())
+		putBoth(ctx, late, 30*s)
+		Expect(stored(ctx)).To(Equal([]telem.TimeStamp{50 * s, 100 * s, 100*s + 1}))
+		Expect(late.Close(ctx)).To(Succeed())
+	})
+
+	DescribeTable("Should move no sample past a writer that closed before the open, "+
+		"after a delete of the samples of the one that was open at the same time",
+		func(ctx SpecContext, earlier bool) {
+			var want []telem.TimeStamp
+			if earlier {
+				store(ctx, open(ctx, 0), 50*s)
+				want = append(want, 50*s)
+			}
+			holder, late := open(ctx, 0), open(ctx, 0)
+			store(ctx, holder, 100*s)
+			Expect(db.DeleteTimeRange(
+				ctx,
+				[]cesium.ChannelKey{clock, data},
+				nil,
+				telem.TimeRange{Start: 90 * s, End: 110 * s},
+			)).To(Succeed())
+			put(ctx, late, 30*s)
+			Expect(stored(ctx)).To(Equal(append([]telem.TimeStamp{30 * s}, want...)))
+			Expect(late.Close(ctx)).To(Succeed())
+		},
+		Entry("with no earlier writer", false),
+		Entry("with an earlier writer", true),
 	)
 })
