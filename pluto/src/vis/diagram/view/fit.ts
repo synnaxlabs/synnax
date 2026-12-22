@@ -27,7 +27,7 @@ export interface FitOptions extends diagram.FitViewOptions {
 
 /**
  * @returns a function that tells whether the diagram changed size since the last fit of
- * all its contents and still shows the view of that fit, so nobody has panned or zoomed.
+ * all its contents and still shows the view of that fit, with no pan or zoom since.
  */
 export const useIsFitStale = (): (() => boolean) => {
   const fittedRef = useFittedContext();
