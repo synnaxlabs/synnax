@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	gtypes "github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/arc/stl"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/x/telem"
@@ -208,9 +209,61 @@ var _ = Describe("Path rename", func() {
 					"func g() f64 { return pt }",
 				ConsistOf(
 					SatisfyAll(HaveField("Captured", true), HaveField("Beside", false)),
+					SatisfyAll(
+						HaveField("Binding", symbol.KindVariable),
+						HaveField("Kept", false),
+					),
 					SatisfyAll(HaveField("Kept", true), HaveField("Beside", true)),
 				),
 			),
+		)
+
+		DescribeTable(
+			"Should write the path of an alias whose channel name a later variable takes",
+			func(ctx SpecContext, text, written string) {
+				w := pathRewriter(
+					map[v1.Key]v1.TextChannel{1: f64("pt"), 2: f64("out")},
+					map[v1.Key]string{1: "Stand A.pt"},
+				)
+				res := MustSucceed(w.Rewrite(ctx, program(text)))
+				Expect(res.Text).To(Equal(written))
+				Expect(res.References).To(ConsistOf(SatisfyAll(
+					HaveField("Captured", false),
+					HaveField("Kept", false),
+				)))
+			},
+			Entry(
+				"at the top level",
+				"y := pt\npt := 2.0\ny -> out",
+				"y := 'Stand A.pt'\npt := 2.0\ny -> out",
+			),
+			Entry(
+				"in a stage",
+				"main := sequence {\n\tstage a {\n\t\ty := pt\n\t\tpt := 2.0\n"+
+					"\t\ty -> out\n\t}\n}",
+				"main := sequence {\n\tstage a {\n\t\ty := 'Stand A.pt'\n"+
+					"\t\tpt := 2.0\n\t\ty -> out\n\t}\n}",
+			),
+		)
+
+		DescribeTable(
+			"Should keep a name outside a function that a later variable takes and that "+
+				"is not the channel of an alias",
+			func(ctx SpecContext, text string) {
+				w := pathRewriter(
+					map[v1.Key]v1.TextChannel{1: f64("pt"), 2: f64("out")},
+					map[v1.Key]string{1: "plant.pt"},
+				)
+				res := MustSucceed(w.Rewrite(ctx, program(text)))
+				Expect(res.Text).To(Equal(text))
+				Expect(res.References).To(ConsistOf(SatisfyAll(
+					HaveField("Captured", true),
+					HaveField("Kept", true),
+				)))
+			},
+			Entry("a typed variable", "y f64 := pt\npt := 2.0\ny -> out"),
+			Entry("an expression", "y := pt * 2.0\npt := 2.0\ny -> out"),
+			Entry("a flow", "pt * 2.0 -> out\npt := 2.0"),
 		)
 
 		It("Should keep a read that a later local of the name takes, and write each "+

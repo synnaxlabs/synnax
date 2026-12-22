@@ -7,7 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -216,10 +218,41 @@ void DeviceStatusCache::set(synnax::status::Status<x::json::json> status) {
     if (!status.details.is_null() && !status.details.is_object())
         throw std::invalid_argument("the details of a device status must be an object");
     std::lock_guard lock{this->mu};
-    this->entries[std::move(owner)] = Entry{
-        .status = std::move(status),
-        .version = ++this->versions,
-    };
+    auto [it, inserted] = this->entries.try_emplace(std::move(owner));
+    auto &entry = it->second;
+    if (!inserted && entry.pending &&
+        (entry.status.variant != status.variant ||
+         entry.status.message != status.message))
+        entry.earlier.push_back(std::move(entry.status));
+    entry.status = std::move(status);
+    entry.pending = true;
+    entry.version = ++this->versions;
+    trim(entry);
+}
+
+void DeviceStatusCache::trim(Entry &entry) {
+    if (entry.earlier.size() <= MAX_EARLIER) return;
+    const auto extra = static_cast<std::ptrdiff_t>(entry.earlier.size() - MAX_EARLIER);
+    entry.earlier.erase(entry.earlier.begin(), entry.earlier.begin() + extra);
+}
+
+void DeviceStatusCache::restore(
+    const synnax::resource::ID &owner,
+    const std::uint64_t version,
+    std::vector<synnax::status::Status<x::json::json>> unsent
+) {
+    const auto it = this->entries.find(owner);
+    if (it == this->entries.end() || unsent.empty()) return;
+    auto &entry = it->second;
+    // The last of unsent is the status of the entry, unless a later status replaced it.
+    if (entry.version == version) unsent.pop_back();
+    entry.earlier.insert(
+        entry.earlier.begin(),
+        std::make_move_iterator(unsent.begin()),
+        std::make_move_iterator(unsent.end())
+    );
+    entry.pending = true;
+    trim(entry);
 }
 
 x::errors::Error DeviceStatusCache::flush() {
@@ -227,13 +260,18 @@ x::errors::Error DeviceStatusCache::flush() {
     using Pending = std::tuple<
         synnax::resource::ID,
         std::uint64_t,
-        synnax::status::Status<x::json::json>>;
+        std::vector<synnax::status::Status<x::json::json>>>;
     std::unordered_map<std::string, std::vector<Pending>> by_type;
     {
         std::lock_guard lock{this->mu};
-        for (const auto &[owner, entry]: this->entries)
-            if (entry.pending)
-                by_type[owner.type].emplace_back(owner, entry.version, entry.status);
+        for (auto &[owner, entry]: this->entries) {
+            if (!entry.pending) continue;
+            // Cleared here, so a status set during the writes keeps none of these.
+            entry.pending = false;
+            auto statuses = std::exchange(entry.earlier, {});
+            statuses.push_back(entry.status);
+            by_type[owner.type].emplace_back(owner, entry.version, std::move(statuses));
+        }
     }
     x::errors::Error first_err = x::errors::NIL;
     for (auto &[type, pending]: by_type) {
@@ -244,25 +282,37 @@ x::errors::Error DeviceStatusCache::flush() {
         auto [found, retrieve_err] = this->owners.at(type)(keys);
         if (retrieve_err) {
             if (!first_err) first_err = retrieve_err;
+            std::lock_guard lock{this->mu};
+            for (auto &[owner, version, statuses]: pending)
+                this->restore(owner, version, std::move(statuses));
             continue;
         }
-        for (auto &[owner, version, status]: pending) {
+        for (auto &[owner, version, statuses]: pending) {
             const auto dev = found.find(owner.key);
             const bool here = dev != found.end() && dev->second.rack == this->rack;
+            std::size_t sent = 0;
             x::errors::Error err = x::errors::NIL;
-            if (here) {
+            // One status per call, since the Core streams one change of a status for
+            // each call.
+            for (; here && sent < statuses.size(); sent++) {
+                auto &status = statuses[sent];
                 status.name = dev->second.name;
                 status.details["rack"] = this->rack;
-                err = this->statuses.set(status);
-                if (err && !first_err) first_err = err;
+                if (err = this->statuses.set(status); err) break;
             }
+            if (err && !first_err) first_err = err;
             std::lock_guard lock{this->mu};
-            const auto it = this->entries.find(owner);
-            if (it == this->entries.end() || it->second.version != version) continue;
-            if (!here)
-                this->entries.erase(it);
-            else if (!err)
-                it->second.pending = false;
+            if (!here) {
+                const auto it = this->entries.find(owner);
+                if (it != this->entries.end() && it->second.version == version)
+                    this->entries.erase(it);
+            } else if (err)
+                this->restore(
+                    owner,
+                    version,
+                    {std::make_move_iterator(statuses.begin() + sent),
+                     std::make_move_iterator(statuses.end())}
+                );
         }
     }
     return first_err;

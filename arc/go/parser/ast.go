@@ -567,9 +567,8 @@ func (n Name) KeywordSegment() bool {
 }
 
 // ChannelText returns the text that names the channel at path in Arc: path as it is
-// when
-// Arc lexes each segment as one identifier and taken does not hold path, and path in
-// single quotes otherwise. taken holds the text that a symbol other than a channel
+// when Arc lexes each segment as one identifier and taken does not hold path, and path
+// in single quotes otherwise. taken holds the text that a symbol other than a channel
 // takes. The path must not be empty.
 func ChannelText(path string, taken func(string) bool) string {
 	for segment := range strings.SplitSeq(path, ".") {

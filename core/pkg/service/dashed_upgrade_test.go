@@ -22,9 +22,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -43,13 +46,13 @@ var _ = Describe("Dashed name upgrade", func() {
 	readsOf := func(ctx context.Context, l *service.Layer, key arc.Key) []channel.Key {
 		GinkgoHelper()
 		automation := MustSucceed(l.Arc.CompileProgram(ctx, key))
-		var keys []channel.Key
+		keys := make(set.Set[channel.Key])
 		for _, node := range automation.Program.Nodes {
 			for k := range node.Channels.Read {
-				keys = append(keys, channel.Key(k))
+				keys.Add(channel.Key(k))
 			}
 		}
-		return keys
+		return keys.Slice()
 	}
 
 	It("Should quote a dashed name that the upgrade does not rename", func(
@@ -114,6 +117,39 @@ var _ = Describe("Dashed name upgrade", func() {
 		Expect(expressionOf(ctx, n, stored[3].Key())).To(Equal("return a - b + a-b"))
 	})
 
+	DescribeTable(
+		"Should warn once for the missing quotes of a dashed name in text that "+
+			"does not parse, also when the upgrade renames no channel",
+		func(ctx SpecContext, folders ...groupv1.Group) {
+			n := testutil.NewNode(ctx)
+			storeV062(ctx, n, []string{"pt-01"}, func(cs []channelv1.Channel) {
+				for _, f := range folders {
+					cs[0].Group = &f.Key
+				}
+			}, folders...)
+			arcs := storeArcs(ctx, n, []string{"x := := pt-01"}, nil)
+			openDashed(ctx, n)
+			Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := := pt-01"))
+			Expect(
+				statusDescriptions(
+					ctx,
+					n,
+					"Kept a channel name without quotes in text",
+				),
+			).
+				To(ConsistOf(
+					`The text of Arc "text" uses channel "pt-01" without quotes at ` +
+						`line 1, column 9. The upgrade did not add them, because the ` +
+						`text does not parse, or its names do not bind. To use the ` +
+						`channel, write 'pt-01' there, or its path when the channel is ` +
+						`in a folder.`,
+				))
+			Expect(channelv1.StagedTextSites(n.DB)).To(BeEmpty())
+		},
+		Entry("at the top level"),
+		Entry("in a folder", folder("plant")),
+	)
+
 	It("Should quote a dashed name in an imported v0.62 Arc file", func(
 		ctx SpecContext,
 	) {
@@ -129,7 +165,7 @@ var _ = Describe("Dashed name upgrade", func() {
 		})).To(Succeed())
 		var id resource.ID
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			id, err = l.ImEx.Import(ctx, tx, env, imex.ImportOptions{
+			id, err = l.ImEx.Import(ctx, tx, WireRoundTrip(env), imex.ImportOptions{
 				Parent: resource.ID{Type: resource.TypeProject, Key: "parent"},
 			})
 			return err

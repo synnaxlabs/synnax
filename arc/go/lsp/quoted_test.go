@@ -152,8 +152,7 @@ var _ = Describe("Quoted channel names in the LSP", func() {
 				Expect(renamed).To(Equal([]int{100}))
 				text := apply(content, result.Changes[docURI])
 				Expect(text).To(Equal(expected))
-				_, diags := parser.Parse(text)
-				Expect(diags.String()).To(BeEmpty())
+				MustSucceed(parser.Parse(text))
 			},
 			Entry("a bare name that gets quotes",
 				"func f() {\n    x f32 := sensor + 1.0\n}", "sensor",

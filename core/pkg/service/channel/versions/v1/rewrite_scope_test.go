@@ -209,16 +209,16 @@ var _ = Describe("Rewriter", func() {
 		},
 		Entry("a function apart from the capture", program(
 			"func a() f64 {\n\treturn Metrics\n}\n\n"+
-				"func b() f64 {\n\tMetrics_2 := 2.0\n\treturn Metrics * Metrics_2\n}",
-		), []int{2, 7}),
+				"func b() f64 {\n\ty := Metrics * 1.0\n\tMetrics := 2.0\n\treturn y\n}",
+		), []int{2, 6}),
 		Entry("a read outside the captured block", calculation(
-			"if Metrics > 0 {\n\tMetrics_2 := 1.0\n\treturn Metrics * Metrics_2\n}\n"+
+			"if Metrics > 0 {\n\ty := Metrics * 1.0\n\tMetrics := 1.0\n\treturn y\n}\n"+
 				"return Metrics",
-		), []int{1, 3, 5}),
+		), []int{1, 2, 6}),
 		Entry("another renamed channel", program(
 			"func a() f64 {\n\treturn sensor\n}\n\n"+
-				"func b() f64 {\n\tMetrics_2 := 2.0\n\treturn Metrics * Metrics_2\n}",
-		), []int{2, 7}),
+				"func b() f64 {\n\ty := Metrics * 1.0\n\tMetrics := 2.0\n\treturn y\n}",
+		), []int{2, 6}),
 	)
 
 	DescribeTable("Should write or keep a read of the channel that the analyzer bound "+
@@ -242,23 +242,34 @@ var _ = Describe("Rewriter", func() {
 	)
 
 	// The compiler resolves each name in the finished scope, so a later local or global
-	// of the new name would take the rewritten read.
-	DescribeTable("Should keep a read of the channel when a symbol of the new name "+
-		"declared after it would take the read in the compiled program",
-		func(ctx SpecContext, src v1.Source, lines []int) {
+	// of the new name would take the rewritten read if it had no quotes.
+	DescribeTable(
+		"Should quote the new name when a symbol of that name declared after "+
+			"the read would take it in the compiled program",
+		func(ctx SpecContext, src v1.Source, want string) {
 			res := MustSucceed(w.Rewrite(ctx, src))
-			Expect(res.Text).To(Equal(src.Text))
-			Expect(keptLines(res)).To(Equal(lines))
+			Expect(res.Text).To(Equal(want))
+			Expect(keptLines(res)).To(BeEmpty())
+			Expect(errorsOf(ctx, v1.Source{Form: src.Form, Text: want}, upgraded)).
+				To(BeEmpty())
 		},
-		Entry("a local after the read", calculation(
-			"y := Metrics * 1\nMetrics_2 := 2.0\nreturn y + Metrics_2",
-		), []int{1}),
-		Entry("a local after a block that reads", calculation(
-			"if Metrics > 0 {\n\treturn 1.0\n}\nMetrics_2 := 2.0\nreturn Metrics_2",
-		), []int{1}),
-		Entry("a global after a function that reads", program(
-			"func f() f64 {\n\treturn Metrics\n}\nMetrics_2 := 1.0",
-		), []int{2}),
+		Entry(
+			"a local after the read",
+			calculation("y := Metrics * 1\nMetrics_2 := 2.0\nreturn y + Metrics_2"),
+			"y := 'Metrics_2' * 1\nMetrics_2 := 2.0\nreturn y + Metrics_2",
+		),
+		Entry(
+			"a local after a block that reads",
+			calculation(
+				"if Metrics > 0 {\n\treturn 1.0\n}\nMetrics_2 := 2.0\nreturn Metrics_2",
+			),
+			"if 'Metrics_2' > 0 {\n\treturn 1.0\n}\nMetrics_2 := 2.0\nreturn Metrics_2",
+		),
+		Entry(
+			"a global after a function that reads",
+			program("func f() f64 {\n\treturn Metrics\n}\nMetrics_2 := 1.0"),
+			"func f() f64 {\n\treturn 'Metrics_2'\n}\nMetrics_2 := 1.0",
+		),
 	)
 
 	It("Should report a read of a channel named like a prelude function when a later "+
@@ -359,16 +370,23 @@ var _ = Describe("Rewriter", func() {
 			"flag_2 => inline sequence {\n\tMetrics -> log\n}\nMetrics := \"a\""),
 	)
 
-	It("Should keep and report a read in an inline stage when a later global holds "+
-		"the new name", func(ctx SpecContext) {
-		src := program(
-			"flag => inline stage {\n\tMetrics -> out\n}\nMetrics_2 := \"a\"",
-		)
-		Expect(errorsOf(ctx, src, w.Renames)).To(BeEmpty())
-		res := MustSucceed(w.Rewrite(ctx, src))
-		Expect(res.Text).To(Equal(src.Text))
-		Expect(keptLines(res)).To(ContainElement(2))
-	})
+	It(
+		"Should quote the new name in an inline stage when a later global holds it",
+		func(
+			ctx SpecContext,
+		) {
+			src := program(
+				"flag => inline stage {\n\tMetrics -> out\n}\nMetrics_2 := \"a\"",
+			)
+			Expect(errorsOf(ctx, src, w.Renames)).To(BeEmpty())
+			res := MustSucceed(w.Rewrite(ctx, src))
+			Expect(res.Text).To(Equal(
+				"flag_2 => inline stage {\n\t'Metrics_2' -> out_2\n}\nMetrics_2 := \"a\"",
+			))
+			Expect(keptLines(res)).To(BeEmpty())
+			Expect(errorsOf(ctx, program(res.Text), upgraded)).To(BeEmpty())
+		},
+	)
 
 	It("Should leave an authority entry that a later global of the old name takes",
 		func(ctx SpecContext) {
@@ -380,13 +398,15 @@ var _ = Describe("Rewriter", func() {
 			Expect(authoritiesOf(ctx, program(res.Text), upgraded)).To(Equal(before))
 		})
 
-	It("Should keep and report an authority entry when a later global holds the new "+
-		"name", func(ctx SpecContext) {
-		src := program("authority (Metrics 200)\nMetrics_2 := 1.0")
-		res := MustSucceed(w.Rewrite(ctx, src))
-		Expect(res.Text).To(Equal(src.Text))
-		Expect(keptLines(res)).To(Equal([]int{1}))
-	})
+	It("Should quote the new name in an authority entry when a later global holds it",
+		func(ctx SpecContext) {
+			src := program("authority (Metrics 200)\nMetrics_2 := 1.0")
+			before := authoritiesOf(ctx, src, w.Renames)
+			res := MustSucceed(w.Rewrite(ctx, src))
+			Expect(res.Text).To(Equal("authority ('Metrics_2' 200)\nMetrics_2 := 1.0"))
+			Expect(keptLines(res)).To(BeEmpty())
+			Expect(authoritiesOf(ctx, program(res.Text), upgraded)).To(Equal(before))
+		})
 
 	It("Should leave a bare name that a module takes in a graph body, since graph "+
 		"mode imports each module", func(ctx SpecContext) {

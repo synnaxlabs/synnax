@@ -290,6 +290,10 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
       { effect: "cascade", title: plural ? "Deleted with them" : "Deleted with it" },
       { effect: "detach", title: plural ? "Loses a channel" : "Loses the channel" },
       {
+        effect: "keep",
+        title: plural ? "Text that still names them" : "Text that still names it",
+      },
+      {
         effect: "delete",
         title: plural ? "Older deleted channels" : "Older deleted channel",
         note: plural ? NO_RECONNECT : NO_RECONNECT_ONE,
@@ -931,11 +935,12 @@ const TASK_NOTES: Partial<Record<impact.Effect, string>> = {
 
 /** The short label of each note, which its record shows. */
 const NOTE_LABELS: Record<impact.Note, string> = {
+  bare_rebind: "Bare name",
   format_split: "In a raw format string",
   unparsed: "Text has errors",
 };
 
-const NOTE_ORDER: impact.Note[] = ["format_split", "unparsed"];
+const NOTE_ORDER: impact.Note[] = ["format_split", "bare_rebind", "unparsed"];
 
 /** Returns what note means for its record, under a change named by noun. */
 const noteTextOf = (note: impact.Note, noun: string): string => {
@@ -944,6 +949,11 @@ const noteTextOf = (note: impact.Note, noun: string): string => {
       return (
         "A raw format string cannot hold the new name, so the text keeps the old name " +
         "there and fails at its next compile."
+      );
+    case "bare_rebind":
+      return (
+        "The text names a channel without its group, so its next compile can bind " +
+        "another channel with that name."
       );
     case "unparsed":
       return `The text does not parse, so the ${noun} edits it word by word. Check it after the ${noun}.`;

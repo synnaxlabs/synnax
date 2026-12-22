@@ -233,12 +233,11 @@ func PathRename(
 
 // ImportRename returns how text in a file from a Core that read a bare name as a
 // channel in any folder reads each channel name of channels. channels holds each
-// channel
-// that snap holds, in key order. The keys of such a file are another
-// Core's, so they cannot pick between channels of one name. A name that one channel
-// holds reads it, and a rewrite writes its path as PathRename does. A name that several
-// channels hold keeps its text: it binds the top-level channel of the name, or else
-// one of its channels in folders only so that the text analyzes, and gets no path.
+// channel that snap holds, in key order. The keys of such a file are another Core's, so
+// they cannot pick between channels of one name. A name that one channel holds reads
+// it, and a rewrite writes its path as PathRename does. A name that several channels
+// hold keeps its text: it binds the top-level channel of the name, or else one of its
+// channels in folders only so that the text analyzes, and gets no path.
 func ImportRename(
 	ctx context.Context,
 	snap gorp.Snapshot,

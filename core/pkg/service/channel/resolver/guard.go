@@ -13,7 +13,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"iter"
 	"slices"
 
 	"github.com/synnaxlabs/arc"
@@ -56,9 +55,9 @@ type heldChannel struct {
 // as snap holds them. It records their paths in lookups. A key that no channel holds is
 // left out. allowed returns whether the reader of the diagnostics of the guard may
 // retrieve a record, or is nil when any reader may retrieve each. A diagnostic names
-// the path of a kept channel only when the root of
-// the guard shows channel names (symbol.WithChannelNamesHidden) and allowed accepts the
-// channel and its folders. Call Bind before the compile.
+// the path of a kept channel only when the root of the guard shows channel names
+// (symbol.WithChannelNamesHidden) and allowed accepts the channel and its folders. Call
+// Bind before the compile.
 func NewBareGuard(
 	ctx context.Context,
 	channels *channel.Service,
@@ -143,23 +142,20 @@ func (g *BareGuard) Bind(root *symbol.Symbol) { g.root = root }
 // by name through the root of g (symbol.Symbol.ResolvedChannels). A module that the
 // text imports reads through its own root, so its channels do not count. The
 // diagnostics name each kept channel in a folder that the text no longer reads while it
-// reads the channel of its bare name, which is not kept. Each names the path
-// of its channel only as NewBareGuard describes. locate returns the range of each read
-// of a bare name in the text. Check places a diagnostic on each range of its name, and
-// gives it no position when locate is nil or gives no range. Check returns nil when
-// there is no diagnostic.
+// reads the channel of its bare name, which is not kept. Each names the path of its
+// channel only as NewBareGuard describes. locate returns the range of each read of a
+// bare name in the text. Check places a diagnostic on each range of its name, and gives
+// it no position when locate is nil or gives no range. Check returns nil when there is
+// no diagnostic.
 func (g *BareGuard) Check(
 	ctx context.Context,
 	locate func(name string) []protocol.Range,
 ) error {
-	resolved := g.root.ResolvedChannels()
-	return g.check(ctx, locate, func(yield func(channel.Key, string) bool) {
-		for name, key := range resolved {
-			if !yield(channel.Key(key), name) {
-				return
-			}
-		}
-	})
+	used := make(set.Set[channel.Key])
+	for _, key := range g.root.ResolvedChannels() {
+		used.Add(channel.Key(key))
+	}
+	return g.check(ctx, locate, used)
 }
 
 // CheckChannels returns the diagnostics of Check for channels, those of each function
@@ -169,25 +165,45 @@ func (g *BareGuard) CheckChannels(
 	ctx context.Context,
 	channels []types.Channels,
 ) error {
-	return g.check(ctx, nil, func(yield func(channel.Key, string) bool) {
-		for _, c := range channels {
-			for _, names := range []map[uint32]string{c.Read, c.Write} {
-				for key, name := range names {
-					if !yield(channel.Key(key), name) {
-						return
-					}
-				}
+	used := make(set.Set[channel.Key])
+	for _, c := range channels {
+		for _, names := range []map[uint32]string{c.Read, c.Write} {
+			for key := range names {
+				used.Add(channel.Key(key))
 			}
 		}
+	}
+	return g.check(ctx, nil, used)
+}
+
+// Refuses reports whether Check refuses name in a text that uses the channels of used,
+// when name reads the channel bound.
+func (g *BareGuard) Refuses(
+	name string,
+	bound channel.Key,
+	used set.Set[channel.Key],
+) bool {
+	return slices.ContainsFunc(g.held, func(h heldChannel) bool {
+		return h.name == name && g.displaces(bound, h, used)
 	})
 }
 
-// check returns the diagnostics of Check for the channels that used yields, each with
-// the name that the text reads it by, placed by locate.
+// displaces reports whether bound, the channel that the bare name of h reads, is not
+// kept and stands in place of h, which a text that uses the channels of used no longer
+// reads.
+func (g *BareGuard) displaces(
+	bound channel.Key,
+	h heldChannel,
+	used set.Set[channel.Key],
+) bool {
+	return !g.kept.Contains(bound) && !used.Contains(h.key)
+}
+
+// check returns the diagnostics of Check for the channels of used, placed by locate.
 func (g *BareGuard) check(
 	ctx context.Context,
 	locate func(name string) []protocol.Range,
-	used iter.Seq2[channel.Key, string],
+	used set.Set[channel.Key],
 ) error {
 	var diag diagnostics.Diagnostics
 	add := func(err error, name string) {
@@ -205,9 +221,6 @@ func (g *BareGuard) check(
 	}
 	hidden := g.root.ChannelNamesHidden()
 	for _, h := range g.held {
-		if uses(used, h.key) {
-			continue
-		}
 		moved, err := g.moved(ctx, used, h)
 		if err != nil {
 			return err
@@ -227,13 +240,16 @@ func (g *BareGuard) check(
 	return &diag
 }
 
-// moved reports whether used reads or writes the channel that the bare name of h reads,
-// which is not kept. The resolver of g gives the answer that it gave the compile.
+// moved reports whether used holds the channel that the bare name of h reads, and that
+// channel displaces h. The resolver of g gives the answer that it gave the compile.
 func (g *BareGuard) moved(
 	ctx context.Context,
-	used iter.Seq2[channel.Key, string],
+	used set.Set[channel.Key],
 	h heldChannel,
 ) (bool, error) {
+	if used.Contains(h.key) {
+		return false, nil
+	}
 	sym, err := g.SymbolResolver.Resolve(ctx, h.name)
 	if errors.Is(err, query.ErrNotFound) {
 		return false, nil
@@ -242,18 +258,7 @@ func (g *BareGuard) moved(
 		return false, err
 	}
 	bound := channel.Key(sym.ID)
-	return !g.kept.Contains(bound) &&
-		uses(used, bound), nil
-}
-
-// uses reports whether used yields the channel with key.
-func uses(used iter.Seq2[channel.Key, string], key channel.Key) bool {
-	for k := range used {
-		if k == key {
-			return true
-		}
-	}
-	return false
+	return used.Contains(bound) && g.displaces(bound, h, used), nil
 }
 
 // movedReadError is a read of the channel of a bare name, which is not kept, in place

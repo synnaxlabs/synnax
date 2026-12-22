@@ -198,6 +198,12 @@ func (s *Symbol) IsSequenceInput() bool {
 	return s.Kind == KindInput && s.Parent != nil && s.Parent.isBody()
 }
 
+// IsBodyInput reports whether s is a parameter that takes a stage or a sequence.
+func (s *Symbol) IsBodyInput() bool {
+	return s.IsSequenceInput() &&
+		(s.Type.Kind == types.KindStage || s.Type.Kind == types.KindSequence)
+}
+
 func (s *Symbol) isBody() bool { return s.Kind == KindSequence || s.Kind == KindStage }
 
 // Symbol is a named entity in an Arc program and, when it has Children, a
@@ -865,7 +871,11 @@ func (s *Symbol) resolvePath(
 		keyword = n.KeywordSegment()
 	)
 	variable, tail, memberErr := s.copyVariable(ctx, n, opts)
+	param := s.BodyInput(n)
 	switch {
+	case param != nil:
+		// Only a call knows the stage or sequence, so the call checks the member.
+		member = param
 	case memberErr != nil:
 	case variable != nil && tail != "":
 		member = variable.Target.BodyMember(tail)
@@ -887,6 +897,9 @@ func (s *Symbol) resolvePath(
 				Path:     path,
 				Variable: strings.TrimSuffix(path, "."+tail),
 			}
+		}
+		if param != nil {
+			clash = &pathClashError{Path: path, Parameter: n.Head}
 		}
 		return nil, codes.PathClash.Mark(clash)
 	case member != nil:
@@ -942,6 +955,15 @@ func (s *Symbol) findDeclared(name string, accepts func(*Symbol) bool) *Symbol {
 // bodyCopy returns the variable named name that names a copy of a body, or nil.
 func (s *Symbol) bodyCopy(name string) *Symbol {
 	return s.findDeclared(name, (*Symbol).NamesBodyCopy)
+}
+
+// BodyInput returns the parameter that takes a stage or a sequence and that the head of
+// n names, or nil.
+func (s *Symbol) BodyInput(n parser.Name) *Symbol {
+	if n.Quoted {
+		return nil
+	}
+	return s.findDeclared(n.Head, (*Symbol).IsBodyInput)
 }
 
 // CopyVariable returns the variable of a copy of a body that starts n, and the rest.
@@ -1071,8 +1093,7 @@ func (s *Symbol) member(name string, opts resolveOpts) (*Symbol, bool) {
 }
 
 // ChannelText returns the text that names the channel at path at s: path as it is, or
-// in
-// single quotes when Arc does not read it there as the channel. The path must not be
+// in single quotes when Arc does not read it there as the channel. The path must not be
 // empty.
 func (s *Symbol) ChannelText(path string) string {
 	return parser.ChannelText(path, s.Captures)
@@ -1081,13 +1102,17 @@ func (s *Symbol) ChannelText(path string) string {
 // Captures reports whether a symbol that is not a channel takes text at s, so that Arc
 // does not read text there as a channel. A bare name is taken by a symbol that s or a
 // scope above it declares, by an ambient symbol, or by an import alias. A dotted name
-// is taken by a member of an imported module, or by a member of the body that a
-// variable names. Captures consults no channel resolver.
+// is taken by a member of an imported module, by a member of the body that a variable
+// names, or by a parameter that takes a stage or a sequence. Captures consults no
+// channel resolver.
 func (s *Symbol) Captures(text string) bool {
 	head, tail, dotted := strings.Cut(text, ".")
 	if !dotted {
 		sym := s.lexical(text)
 		return sym != nil && sym.Kind != KindChannel
+	}
+	if s.BodyInput(parser.Name{Head: head, Tail: tail}) != nil {
+		return true
 	}
 	if variable := s.bodyCopy(head); variable != nil {
 		return variable.CopyOrigin().Target.BodyMember(tail) != nil

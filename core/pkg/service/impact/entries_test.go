@@ -156,7 +156,7 @@ var _ = Describe("Entries", func() {
 		note := impact.Entry{
 			Record: rangeOf("r"),
 			Effect: impact.EffectKeep,
-			Notes:  []impact.Note{impact.NoteFormatSplit},
+			Notes:  []impact.Note{impact.NoteBareRebind},
 		}
 		BeforeEach(func() {
 			noteSvc = MustSucceed(impact.OpenService(impact.ServiceConfig{
@@ -236,9 +236,7 @@ var _ = Describe("Entries", func() {
 				entries := plan(ctx).Entries
 				Expect(entries).To(HaveLen(1))
 				Expect(entries[0].Effect).To(Equal(effect))
-				Expect(
-					entries[0].Notes,
-				).To(Equal([]impact.Note{impact.NoteFormatSplit}))
+				Expect(entries[0].Notes).To(Equal([]impact.Note{impact.NoteBareRebind}))
 			},
 			Entry("a restrict", func(e gorp.DeleteEffect) gorp.DeleteEffects {
 				return gorp.DeleteEffects{Restricts: []gorp.DeleteEffect{e}}
@@ -350,7 +348,7 @@ var _ = Describe("Entries", func() {
 				return []impact.Entry{{
 					Record: noted,
 					Effect: impact.EffectKeep,
-					Notes:  []impact.Note{impact.NoteFormatSplit},
+					Notes:  []impact.Note{impact.NoteBareRebind},
 				}}, nil
 			}
 			svc = MustSucceed(impact.OpenService(impact.ServiceConfig{
@@ -413,7 +411,7 @@ var _ = Describe("Entries", func() {
 			Entry(
 				"two kinds",
 				[]impact.Note{impact.NoteUnparsed},
-				[]impact.Note{impact.NoteFormatSplit},
+				[]impact.Note{impact.NoteBareRebind},
 			),
 		)
 
