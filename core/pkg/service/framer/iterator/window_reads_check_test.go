@@ -86,7 +86,7 @@ var _ = Describe(
 							last = i
 						}
 					}
-					if last >= 0 && holds(stored, last, at-stored[last]) {
+					if last >= 0 {
 						onSlow = append(onSlow, sample{
 							at, float32(stored[last]) + 100*float32(at),
 						})
@@ -278,12 +278,6 @@ var _ = Describe(
 							continue
 						}
 						for _, key := range set {
-							// A back read in chunks ends at a chunk with no output, as
-							// one
-							// of slow stamps past the last sample of table_in has.
-							if r.back && r.span == 0 && byKey[key].samples != nil {
-								continue
-							}
 							var (
 								wantStamps []telem.TimeStamp
 								wantValues []float32
@@ -390,25 +384,3 @@ var _ = Describe(
 		)
 	},
 )
-
-// holds returns whether a join holds the sample at stamps[at] for a stamp gap seconds
-// later: at most 3 times the median of its last 16 intervals, or with no limit when
-// fewer than 3 in 4 of them are near the median.
-func holds(stamps []float64, at int, gap float64) bool {
-	var spans []float64
-	for i := max(1, at-15); i <= at; i++ {
-		spans = append(spans, stamps[i]-stamps[i-1])
-	}
-	if len(spans) == 0 {
-		return true
-	}
-	slices.Sort(spans)
-	n := len(spans)
-	median, near := (spans[(n-1)/2]+spans[n/2])/2, 0
-	for _, s := range spans {
-		if s <= 2*median && median <= 2*s {
-			near++
-		}
-	}
-	return 4*near < 3*n || gap <= 3*median
-}

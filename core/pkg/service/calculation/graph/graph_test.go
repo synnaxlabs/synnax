@@ -2039,6 +2039,13 @@ var _ = Describe("Graph", func() {
 				report(status.VariantSuccess, 4)
 				report(status.VariantSuccess, 5)
 				Expect(storedTime()).To(Equal(telem.TimeStamp(4)))
+
+				By("Writing a success over a stored warning once")
+				report(status.VariantWarning, 6)
+				Expect(storedTime()).To(Equal(telem.TimeStamp(6)))
+				report(status.VariantSuccess, 7)
+				report(status.VariantSuccess, 8)
+				Expect(storedTime()).To(Equal(telem.TimeStamp(7)))
 			},
 		)
 
@@ -2427,6 +2434,15 @@ var _ = Describe("Graph", func() {
 			func(ctx SpecContext) {
 				open(ctx, "failed_error")
 				report(ctx, status.VariantError)
+				Expect(g.Failed(ctx, calc.Key())).To(BeTrue())
+			},
+		)
+
+		It(
+			"Should return true for a channel with a warning status",
+			func(ctx SpecContext) {
+				open(ctx, "failed_warning")
+				report(ctx, status.VariantWarning)
 				Expect(g.Failed(ctx, calc.Key())).To(BeTrue())
 			},
 		)

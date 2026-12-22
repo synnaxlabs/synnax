@@ -10,7 +10,6 @@
 package join_test
 
 import (
-	"math/rand/v2"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -220,9 +219,11 @@ var _ = Describe("Join", func() {
 			var out join.Output
 			j.Next(telem.TimeStampMax, &out)
 			got, runs := samples(out)
-			Expect(got).To(Equal([]sample{{5, 1, []float64{2, 3}}}))
-			Expect(runs).To(Equal([]int{0}))
-			Expect(out.Dropped).To(Equal(1))
+			Expect(got).To(Equal([]sample{
+				{5, 1, []float64{2, 3}},
+				{7, 2, []float64{3, 3}},
+			}))
+			Expect(runs).To(Equal([]int{0, 0}))
 		})
 
 		It("Should never reach the cap in a paced history read when the primary has a "+
@@ -242,188 +243,8 @@ var _ = Describe("Join", func() {
 			var out join.Output
 			Expect(pace(j, [][]telem.TimeStamp{primary, input}, 4096, &out)).
 				To(Succeed())
-			Expect(out.Dropped).To(BeZero())
 			got, _ := samples(out)
 			Expect(got).To(HaveLen(len(primary)))
-		})
-
-		Describe("Hold limit", func() {
-			It("Should drop the oldest intervals from the ring", func() {
-				// 16 intervals of 1 s, then 9 of 10 s: the median of the last 16 is 10
-				// s, so the limit is 30 s and a stamp 24 s after the last sample holds
-				// it. The median of the first 16, or of all 25, is 1 s.
-				ss := make([]float64, 0, 26)
-				for i := range 17 {
-					ss = append(ss, float64(i))
-				}
-				for i := range 9 {
-					ss = append(ss, float64(26+10*i))
-				}
-				j := newJoin(2, 0, 0)
-				Expect(j.Push(
-					1,
-					values(make([]float64, len(ss))...),
-					stamps(0, ss...),
-				)).
-					To(Succeed())
-				Expect(j.Push(0, values(1), stamps(0, 130))).To(Succeed())
-				var out join.Output
-				j.Next(telem.TimeStampMax, &out)
-				got, _ := samples(out)
-				Expect(got).To(Equal([]sample{{130, 0, []float64{1, 0}}}))
-			})
-
-			DescribeTable("Should keep the hold limit while 3 in 4 of the last "+
-				"intervals lie within a factor of 2 of their median, and drop it "+
-				"below that",
-				func(spans []float64, held bool) {
-					ss := make([]float64, 0, len(spans)+1)
-					ss = append(ss, 0)
-					for _, span := range spans {
-						ss = append(ss, ss[len(ss)-1]+span)
-					}
-					j := newJoin(2, 0, 0)
-					Expect(j.Push(
-						1,
-						values(make([]float64, len(ss))...),
-						stamps(0, ss...),
-					)).
-						To(Succeed())
-					last := ss[len(ss)-1]
-					Expect(j.Push(0, values(1), stamps(0, last+100))).To(Succeed())
-					var out join.Output
-					j.Next(telem.TimeStampMax, &out)
-					got, _ := samples(out)
-					Expect(got).To(HaveLen(map[bool]int{true: 1, false: 0}[held]))
-				},
-				Entry("12 of 16 within: steady, so 100 s past drops",
-					[]float64{1, 1, 3, 1, 1, 3, 1, 1, 3, 1, 1, 3, 1, 1, 1, 1}, false),
-				Entry("11 of 16 within: no limit, so 100 s past holds",
-					[]float64{1, 1, 3, 1, 1, 3, 1, 1, 3, 1, 1, 3, 1, 3, 1, 1}, true),
-				Entry("3 of 4 within: steady", []float64{1, 1, 1, 5}, false),
-				Entry("2 of 4 within: no limit", []float64{1, 1, 5, 5}, true),
-			)
-
-			It(
-				"Should drop stamps long after an input stops that had one gap before "+
-					"it stopped",
-				func() {
-					// A 1 Hz input with one 3 s gap among its last 16 intervals stops
-					// at 18 s.
-					ss := []float64{
-						0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15, 16, 17, 18,
-					}
-					j := newJoin(2, 0, 0)
-					Expect(j.Push(
-						1,
-						values(make([]float64, len(ss))...),
-						stamps(0, ss...),
-					)).
-						To(Succeed())
-					Expect(j.Push(0, values(1, 2), stamps(0, 19, 1000))).To(Succeed())
-					var out join.Output
-					j.Next(telem.TimeStampMax, &out)
-					Expect(out.Dropped).To(Equal(1))
-				},
-			)
-
-			DescribeTable("Should hold an input of Poisson stamps with no limit",
-				func(run uint64) {
-					r := rand.New(rand.NewPCG(run, 1))
-					ss := make([]float64, 0, 33)
-					ss = append(ss, 0)
-					for range 32 {
-						ss = append(ss, ss[len(ss)-1]+r.ExpFloat64())
-					}
-					j := newJoin(2, 0, 0)
-					Expect(j.Push(
-						1,
-						values(make([]float64, len(ss))...),
-						stamps(0, ss...),
-					)).
-						To(Succeed())
-					Expect(j.Push(0, values(1), stamps(0, ss[len(ss)-1]+1000))).
-						To(Succeed())
-					var out join.Output
-					j.Next(telem.TimeStampMax, &out)
-					Expect(out.Dropped).To(BeZero())
-				},
-				Entry("run 0", uint64(0)),
-				Entry("run 1", uint64(1)),
-				Entry("run 2", uint64(2)),
-				Entry("run 3", uint64(3)),
-				Entry("run 4", uint64(4)),
-				Entry("run 5", uint64(5)),
-				Entry("run 6", uint64(6)),
-				Entry("run 7", uint64(7)),
-			)
-
-			It("Should hold an input with no steady rate with no limit", func() {
-				// A valve state written on change: intervals of 2 s, 13 s, 1 s, and 24
-				// s.
-				j := newJoin(2, 0, 0)
-				Expect(j.Push(1, values(0, 1, 0, 1, 0), stamps(0, 0, 2, 15, 16, 40))).
-					To(Succeed())
-				Expect(j.Push(0, values(1, 2), stamps(0, 41, 70))).To(Succeed())
-				var out join.Output
-				j.Next(telem.TimeStampMax, &out)
-				got, _ := samples(out)
-				Expect(got).To(Equal([]sample{
-					{41, 0, []float64{1, 0}},
-					{70, 1, []float64{2, 0}},
-				}))
-				Expect(out.Dropped).To(BeZero())
-			})
-
-			It("Should hold a sample within 3 times a median interval past "+
-				"2^64/3", func() {
-				j := newJoin(2, 0, 0)
-				Expect(j.Push(
-					1,
-					values(1, 2),
-					rawStamps(0, 0, 6_500_000_000_000_000_000),
-				)).
-					To(Succeed())
-				Expect(j.Push(0, values(1), rawStamps(0, 8_500_000_000_000_000_000))).
-					To(Succeed())
-				var out join.Output
-				j.Next(telem.TimeStampMax, &out)
-				Expect(out.Dropped).To(BeZero())
-			})
-
-			It("Should take 3 times the exact median of an even count of intervals",
-				func() {
-					// Intervals of 1 ns and 2 ns: the median is 1.5 ns, so the limit is
-					// 4.5 ns, and a primary stamp 4 ns past the held sample holds.
-					j := newJoin(2, 0, 0)
-					Expect(j.Push(1, values(1, 2, 3), rawStamps(0, 0, 1, 3))).
-						To(Succeed())
-					Expect(j.Push(0, values(9), rawStamps(0, 7))).To(Succeed())
-					var out join.Output
-					j.Next(telem.TimeStampMax, &out)
-					Expect(out.Dropped).To(BeZero())
-				})
-
-			It("Should drop a primary stamp far past an input's hold limit when the "+
-				"stamps lie more than 2^63 ns apart (hold limit: 3 times the median "+
-				"interval)", func() {
-				// The input's intervals are 1 s, so its limit is 3 s. The primary stamp
-				// lies about 9.4e18 ns after the input's last sample.
-				const base = telem.TimeStamp(-4_700_000_000_000_000_000)
-				sec := telem.TimeStamp(telem.Second)
-				j := newJoin(2, 0, base)
-				Expect(j.Push(
-					1,
-					values(1, 2, 3),
-					rawStamps(0, base, base+sec, base+2*sec),
-				)).
-					To(Succeed())
-				Expect(j.Push(0, values(9), rawStamps(0, 4_700_000_000_000_000_000))).
-					To(Succeed())
-				var out join.Output
-				j.Next(telem.TimeStampMax, &out)
-				Expect(out.Dropped).To(Equal(1))
-			})
 		})
 	})
 })
@@ -433,11 +254,9 @@ var _ = Describe("Join", func() {
 func TestJoinAllocs(t *testing.T) {
 	for _, live := range []bool{false, true} {
 		const frames, size = 400, 40
-		var now telem.TimeStamp
 		j, err := join.New(join.Config{
 			Inputs: []join.Input{{DataType: telem.Float64T}, {DataType: telem.Int16T}},
 			Live:   live,
-			Now:    func() telem.TimeStamp { return now },
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -465,7 +284,6 @@ func TestJoinAllocs(t *testing.T) {
 		step := func() {
 			fr := fs[f]
 			f++
-			now = telem.TimeStamp(f) * 40 * ms
 			if err := j.Push(1, fr.o, fr.ot); err != nil {
 				t.Fatal(err)
 			}
@@ -481,8 +299,8 @@ func TestJoinAllocs(t *testing.T) {
 		if allocs := testing.AllocsPerRun(300, step); allocs != 0 {
 			t.Errorf("live %v: %v allocations per frame", live, allocs)
 		}
-		if out.Dropped != 0 {
-			t.Errorf("live %v: %d dropped", live, out.Dropped)
+		if len(out.Missing) != 0 {
+			t.Errorf("live %v: inputs %v missing", live, out.Missing)
 		}
 	}
 }

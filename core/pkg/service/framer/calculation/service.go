@@ -648,13 +648,9 @@ func (s *Service) openCalculator(
 			Load: func(
 				ctx context.Context,
 				ch channel.Channel,
+				at telem.TimeStamp,
 			) (telem.Series, telem.Series, error) {
-				return calculation.LastSamples(
-					ctx,
-					s.cfg.Framer,
-					ch,
-					telem.TimeStampMax,
-				)
+				return calculation.SamplesFrom(ctx, s.cfg.Framer, ch, at)
 			},
 		},
 	)
