@@ -184,7 +184,11 @@ func handoff(
 		return err
 	}
 	if ok {
+		old.floor = 0
 		next.placeAfter(moved)
+		if whole {
+			next.setFloor(keysOf(moved))
+		}
 		return nil
 	}
 	return refuse(errors.Wrapf(
@@ -197,7 +201,7 @@ func handoff(
 // lockBoth takes the locks of a and b in the order of their opens, and returns the
 // function that releases them.
 func lockBoth(a, b *Writer) func() {
-	if b.order < a.order {
+	if b.lock.order < a.lock.order {
 		a, b = b, a
 	}
 	a.lock.Lock()

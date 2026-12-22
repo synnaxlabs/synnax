@@ -36,8 +36,6 @@ type Writer struct {
 	// lock guards the writer against a Handoff and a SyncClock of another session on
 	// the pointer log layout. The groups share it.
 	lock *writerLock
-	// order is the place of the writer in the lock order of a Handoff.
-	order uint64
 	// idx writes the clock of the writer and the channels it times.
 	idx *idxWriter
 	// autoCommit commits each Write right after it writes.
@@ -73,6 +71,9 @@ type Writer struct {
 // writerLock is the lock of one Writer.
 type writerLock struct {
 	sync.Mutex
+	// order is the place of the writer in the lock order of a Handoff. No two writers
+	// have the same one.
+	order uint64
 	// waits counts the releases for a wait. The lock guards it.
 	waits int
 }
@@ -375,6 +376,7 @@ func (w *Writer) writeGroups(
 		}
 	}
 	for _, g := range w.groups {
+		fr = g.raise(fr)
 		if err := g.claim(ctx); err != nil {
 			return Frame{}, false, w.fail(err)
 		}

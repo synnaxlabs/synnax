@@ -60,6 +60,7 @@ func (db *DB) Takeover(
 			"the old layout moves no key between writers",
 		), ErrHandoffRefused)
 	}
+	var gained []ChannelKey
 	for {
 		var found bool
 		err := retryMove(ctx, from, to, func() (old, next *logWriter, err error) {
@@ -73,7 +74,14 @@ func (db *DB) Takeover(
 			if found = old != nil; !found {
 				return nil, nil, err
 			}
-			return old, next, db.takeover(ctx, from, to, old, next, keys)
+			moved, err := db.takeover(ctx, from, to, old, next, keys)
+			if err != nil {
+				return old, next, err
+			}
+			// Two groups of from can give the keys of one group of to.
+			gained = append(gained, moved...)
+			next.setFloor(gained)
+			return old, next, nil
 		})
 		if err != nil || !found {
 			return err
@@ -130,45 +138,44 @@ func sharedKey(a, b *logWriter, keys []ChannelKey) (ChannelKey, bool) {
 }
 
 // takeover moves keys from old, a group of from, to next, a group of to on another
-// clock, with the locks of both writers held. It returns an error that wraps
-// state.ErrStampsNotDurable, or a flightError, and moves nothing, while the move has to
-// wait for stamps or a sync. old seals the open segment of each moved key, whose
-// samples are durable by then, so a key that moves back starts a new segment. A failed
-// seal fails from, and the keys stay with to.
+// clock, with the locks of both writers held, and returns the moved keys. It returns an
+// error that wraps state.ErrStampsNotDurable, or a flightError, and moves nothing,
+// while
+// the move has to wait for stamps or a sync. old seals the open segment of each moved
+// key, whose samples are durable by then, so a key that moves back starts a new
+// segment. A failed seal fails from, and the keys stay with to.
 func (db *DB) takeover(
 	ctx context.Context,
 	from, to *Writer,
 	old, next *logWriter,
 	keys []ChannelKey,
-) error {
+) ([]ChannelKey, error) {
 	moved, _ := old.movable(next, keys)
 	for _, g := range []*logWriter{old, next} {
 		if g.flight != nil {
-			return flightError{done: g.flight.done}
+			return nil, flightError{done: g.flight.done}
 		}
 	}
 	if _, err := old.commitVisible(ctx, nil); err != nil {
-		return errors.Mark(from.fail(err), ErrHandoffRefused)
+		return nil, errors.Mark(from.fail(err), ErrHandoffRefused)
 	}
 	if err := syncMove(ctx, from, to, old, next, false); err != nil {
-		return err
+		return nil, err
 	}
 	old.dropUnstamped(moved)
-	moving := make([]ChannelKey, len(moved))
-	for i, lk := range moved {
-		moving[i] = lk.ch.Key
-	}
+	moving := keysOf(moved)
 	ok, err := old.st.MoveTo(ctx, next.st, moving)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !ok {
-		return errors.Mark(errors.Wrapf(
+		return nil, errors.Mark(errors.Wrapf(
 			errors.ErrUnsupported,
 			"the writer of clock %d is bounded",
 			old.clock,
 		), ErrHandoffRefused)
 	}
+	old.floor = 0
 	taken := make([]*logKey, len(moved))
 	for i, lk := range moved {
 		taken[i] = next.byKey[lk.ch.Key]
@@ -184,5 +191,5 @@ func (db *DB) takeover(
 	old.signalDue()
 	old.readUnclaimed()
 	next.readUnclaimed()
-	return to.fail(next.takeOver(taken, next.start))
+	return moving, to.fail(next.takeOver(taken, next.start))
 }

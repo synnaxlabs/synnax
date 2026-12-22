@@ -124,6 +124,13 @@ type logWriter struct {
 	last  telem.TimeStamp
 	step  telem.TimeSpan
 	known bool
+	// floor is the first stamp that the next sample of w may take after a handoff gave
+	// w
+	// its keys, or zero with no floor. raise moves the stamps before it. sent is the
+	// last stamp that the caller of Write sent, which raise can have moved.
+	floor, sent telem.TimeStamp
+	// raised is true when a commit stored a moved sample since the last takeMoved.
+	raised bool
 	// idle is true until the first write of a writer with no start, which starts its
 	// claims.
 	idle bool
@@ -184,6 +191,10 @@ type logFrame struct {
 	// smallest time between two of its stamps, or zero for one stamp.
 	first, last telem.TimeStamp
 	step        telem.TimeSpan
+	// moved counts the first samples of the frame whose stamps raise moved, and largest
+	// is the largest of those moves.
+	moved   int64
+	largest telem.TimeSpan
 	// taking is true when the writer takes its clock, and held is true when skip holds
 	// the clock.
 	taking, held bool
@@ -211,6 +222,9 @@ type logKey struct {
 	// last sync are unsynced, or when the file is new.
 	committed int64
 	dirty     bool
+	// moving counts the uncommitted samples of the key whose stamps raise moved, and
+	// moved those that a commit stored since the last takeMoved.
+	moving, moved MovedSamples
 	// frame is the last frame that held a series of the key.
 	frame int
 	// ranges holds the uncommitted samples of the key, oldest first. Only the last one
@@ -276,7 +290,7 @@ func (db *DB) openLogWriters(
 	picks := false
 	opens := make([]logGroup, len(groups))
 	writers := make([]*logWriter, len(groups))
-	lock, due := new(writerLock), make(chan struct{}, 1)
+	lock, due := &writerLock{order: db.writers.Add(1)}, make(chan struct{}, 1)
 	for i, g := range groups {
 		cfg.Clock, cfg.Channels = g.Index, lo.Uniq(g.Keys)
 		var err error
@@ -295,6 +309,7 @@ func (db *DB) openLogWriters(
 			return nil, err
 		}
 		opens[i].cfg.Start, opens[i].cfg.Idle = start, idle
+		opens[i].cfg.Session = lock.order
 		writers[i] = opens[i].w
 		writers[i].syncClock, writers[i].lock, writers[i].due = g.SyncClock, lock, due
 		picks = picks || cfg.Clock == 0
@@ -814,6 +829,9 @@ func (w *logWriter) writeKeys(ctx context.Context, fr Frame) (Frame, bool, error
 			continue
 		}
 		w.track(lk, alignment, uint32(n), first, last, 0)
+		if k != w.clock {
+			lk.moving.add(w.in.moved, w.in.largest)
+		}
 		s := fr.RawSeriesAt(i)
 		if !w.unstored {
 			if err := w.append(ctx, lk, s.Data); err != nil {
@@ -876,14 +894,15 @@ func smallerStep(a, b telem.TimeSpan) telem.TimeSpan {
 	return a
 }
 
-// advance makes last the last stamp of w after a write of stamps from first, of which
-// step is the smallest time between two, or zero for one stamp.
+// advance makes last the last stamp of w after the write of the checked frame, whose
+// stamps go from first and have step as the smallest time between two, or zero for one
+// stamp. No time from or to a stamp that raise moved becomes a step.
 func (w *logWriter) advance(first, last telem.TimeStamp, step telem.TimeSpan) {
-	if w.known {
+	if w.known && w.in.moved == 0 {
 		step = smallerStep(step, telem.TimeSpan(first-w.last))
 	}
 	w.step = smallerStep(w.step, step)
-	w.last, w.known = last, true
+	w.last, w.known = last, w.in.moved < w.in.n
 }
 
 // stretch makes room for n samples from the stamp first in the stretch of w. It starts
@@ -1016,14 +1035,18 @@ func (w *logWriter) missingError() error {
 // checkOrder returns the first and last stamps of the clock series s, and the smallest
 // time between two of them that follow each other, or zero when s has one stamp. For a
 // writer that stores samples, the stamps must rise strictly, from after the last stamp
-// of the stretch.
+// of the stretch, or from after the last stamp that the caller sent while w has a
+// floor.
 func (w *logWriter) checkOrder(
 	s telem.Series,
 ) (first, last telem.TimeStamp, step telem.TimeSpan, err error) {
-	prev := w.last
+	prev, follows := w.last, w.number != 0
+	if w.floor != 0 {
+		prev, follows = w.sent, w.sent != 0
+	}
 	for i := range int(s.Len()) {
 		stamp := s.ValueAt[telem.TimeStamp](i)
-		if !w.unstored && (i > 0 || w.number != 0) && stamp <= prev {
+		if !w.unstored && (i > 0 || follows) && stamp <= prev {
 			return 0, 0, 0, channel.Wrap(w.clock, errors.Wrapf(
 				validate.ErrValidation,
 				"index out of order: timestamp %v at sample %d must be after %v",
@@ -1148,7 +1171,7 @@ func (w *logWriter) putBack() {
 		if lk.w != nil {
 			lk.w.PutBack()
 		}
-		lk.ranges, lk.asked = lk.ranges[:0], 0
+		lk.ranges, lk.asked, lk.moving = lk.ranges[:0], 0, MovedSamples{}
 	}
 	w.samples = 0
 	w.resetStretch()
@@ -1245,6 +1268,7 @@ func (w *logWriter) commitVisible(
 	var left uint32
 	for _, lk := range w.batch {
 		left = max(left, w.keep(lk))
+		w.raised = lk.storeMoved() || w.raised
 	}
 	if left > 0 && final {
 		w.dropFinal()
@@ -1722,10 +1746,7 @@ func (w *logWriter) handTo(
 			}
 		}
 	}
-	keys := make([]ChannelKey, len(moved))
-	for i, lk := range moved {
-		keys[i] = lk.ch.Key
-	}
+	keys := keysOf(moved)
 	if ok, err := w.st.HandTo(ctx, to.st, keys); err != nil || !ok {
 		return ok, err
 	}
@@ -1925,6 +1946,7 @@ func (w *logWriter) claimFree(ctx context.Context) error {
 		return errors.Mark(err, errTakeOver)
 	}
 	w.placeAfter(keys)
+	w.setFloor(claimed)
 	for _, k := range w.wanted {
 		if err = w.byKey[k].unclaimed; err != nil {
 			return err
