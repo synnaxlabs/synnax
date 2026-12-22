@@ -9,6 +9,7 @@
 
 import type { ranger } from "@synnaxlabs/client";
 import { useNow } from "@synnaxlabs/lyra/hooks";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { Store } from "@synnaxlabs/lyra/store";
 import { Flux, Ranger } from "@synnaxlabs/pluto";
 import { array, map, TimeStamp, unique } from "@synnaxlabs/x";
@@ -51,9 +52,17 @@ export interface Groups {
   moreRunning: () => void;
   /** Whether a list reads. The groups keep the last answers until it lands. */
   reading: boolean;
+  /** Why running or recent has no answer. Null while both have one or still read. */
+  error: Status.Status | null;
   getItem: ReturnType<typeof Flux.useList<ranger.Key, ranger.Range>>["getItem"];
   subscribe: ReturnType<typeof Flux.useList<ranger.Key, ranger.Range>>["subscribe"];
 }
+
+/** Returns the error of a list that failed to read, or null once it has an answer. */
+const errorOf = (
+  list: ReturnType<typeof Flux.useList<ranger.Key, ranger.Range>>,
+): Status.Status | null =>
+  list.variant === "error" && !list.answered ? list.status : null;
 
 export const useGroups = (): Groups => {
   // The Core answers the stage filters as of `at`, so `at` moves to each start or end.
@@ -115,6 +124,7 @@ export const useGroups = (): Groups => {
     runningComplete: runningList.complete,
     moreRunning: () => setRunningSize((size) => size + RUNNING_PAGE),
     reading,
+    error: errorOf(runningList) ?? errorOf(recentList),
     getItem: runningList.getItem,
     subscribe: runningList.subscribe,
   };
