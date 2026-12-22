@@ -2292,7 +2292,7 @@ TEST(ChannelTruncationTest, ReturnsAChannelOnce) {
     ingest(::x::telem::Series(std::vector<float>{2.5F}));
     const auto truncations = f.state->take_truncations();
     ASSERT_EQ(truncations.size(), 1);
-    EXPECT_EQ(truncations[0].name, "channel valve (7)");
+    EXPECT_EQ(truncations[0].channel, "channel valve (7)");
     EXPECT_EQ(truncations[0].from, ::x::telem::FLOAT32_T);
     EXPECT_EQ(truncations[0].to, ::x::telem::INT64_T);
     ingest(::x::telem::Series(std::vector<float>{2.5F}));

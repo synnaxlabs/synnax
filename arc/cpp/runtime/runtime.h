@@ -132,7 +132,7 @@ class Runtime {
         for (const auto &t: this->state->take_truncations())
             this->report(
                 "Channel data type changed",
-                "The " + t.name + " now holds " + t.from.name() +
+                "The " + t.channel + " now holds " + t.from.name() +
                     " samples, but the automation reads them as " + t.to.name() +
                     " and drops their fractions. Deploy the automation to read the "
                     "new type."

@@ -185,7 +185,7 @@ void State::ingest(const x::telem::Frame &frame) {
                 it != this->data_types.end() && x::telem::truncates(from, it->second)) {
                 truncated = true;
                 this->truncations.push_back({
-                    .name = this->channel_text(key),
+                    .channel = this->channel_text(key),
                     .from = from,
                     .to = it->second,
                 });

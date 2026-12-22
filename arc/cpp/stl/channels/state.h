@@ -94,8 +94,8 @@ struct Read {
 /// @brief a channel whose samples lose their fraction when the program reads them,
 /// because its data type changed after the compile.
 struct Truncation {
-    /// @brief the channel as errors name it.
-    std::string name;
+    /// @brief the name and key of the channel, as errors give them.
+    std::string channel;
     /// @brief the data type of the samples that arrived.
     x::telem::DataType from;
     /// @brief the integer type that the program reads them as.
