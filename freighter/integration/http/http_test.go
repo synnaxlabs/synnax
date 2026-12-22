@@ -16,7 +16,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 
-	"github.com/fasthttp/websocket"
+	"github.com/gorilla/websocket"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	ihttp "github.com/synnaxlabs/freighter/integration/http"

@@ -2879,17 +2879,20 @@ TEST_F(ForwarderSpoolTest, ClearsAFailedSpoolSyncOnceALaterSegmentSyncs) {
     server->close_errors = {x::errors::NIL, freighter::UNREACHABLE};
     const auto warnings = std::make_shared<Warnings>();
     auto stored = std::make_shared<std::atomic<int>>(0);
+    auto closes = std::make_shared<std::atomic<int>>(0);
     Forwarder forwarder(
         server,
         {.channels = {1}},
         {.warn = record(warnings),
+         .on_close = [closes] { ++*closes; },
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = failing,
          .segment_header = segment_header(),
-         .filter = [stored](const x::telem::Frame &fr) {
-             (*stored)++;
-             return fr.shallow_copy();
-         }}
+         .filter =
+             [stored](const x::telem::Frame &fr) {
+                 (*stored)++;
+                 return fr.shallow_copy();
+             }}
     );
     ASSERT_NIL(forwarder.opened());
     ASSERT_NIL(forwarder.write(frame(0)));
@@ -2910,7 +2913,8 @@ TEST_F(ForwarderSpoolTest, ClearsAFailedSpoolSyncOnceALaterSegmentSyncs) {
     ASSERT_NIL(forwarder.write(frame(2)));
     ASSERT_AWAITED_SAME(server->ops->size(), 2);
     ASSERT_NIL(forwarder.write(frame(3)));
-    ASSERT_AWAITED_AT_LEAST(stored->load(), 2);
+    // A retry before the failed writer closes does nothing.
+    ASSERT_AWAITED_SAME(closes->load(), 2);
     ASSERT_TRUE(forwarder.retry());
     ASSERT_AWAITED_SAME(server->writer_opens.load(), 3);
     ASSERT_TRUE(awaited(
@@ -8018,10 +8022,12 @@ TEST_F(ForwarderSpoolTest, WaitsForAHeldIndexGroupOfARefusedFrame) {
 /// Core has not confirmed, when the Core goes away before a commit.
 TEST_F(ForwarderSpoolTest, KeepsTheMarksOfUnconfirmedReplayedFrames) {
     const auto core = std::make_shared<OrderedCore>();
+    auto closes = std::make_shared<std::atomic<int>>(0);
     Forwarder forwarder(
         core,
         {.channels = {1}},
         {.commit_interval = x::telem::HOUR,
+         .on_close = [closes] { ++*closes; },
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1})}
@@ -8041,11 +8047,8 @@ TEST_F(ForwarderSpoolTest, KeepsTheMarksOfUnconfirmedReplayedFrames) {
     core->writes_left = 1;
     core->down = false;
     forwarder.retry();
-    ASSERT_TRUE(awaited(
-        [&] { return same(core->writes_left.load(), -1); },
-        "core->writes_left.load() == -1"
-    ));
-    ASSERT_TRUE(awaited([&] { return core->down.load(); }, "core->down.load()"));
+    // A retry before the failed writer closes does nothing.
+    ASSERT_AWAITED_SAME(closes->load(), 2);
     EXPECT_TRUE(order.blocked(probe, {1}, between));
     core->writes_left = -1;
     core->down = false;

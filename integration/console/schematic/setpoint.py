@@ -51,14 +51,11 @@ class Setpoint(Symbol):
 
         if channel_name is not None:
             self.set_label(channel_name)
-
-            self.open_properties_tab()
-            self._pick_form_tab("control")
+            self.open_form_tab("control")
             self.set_channel(section="Command", channel_name=channel_name)
 
         if state_channel_name is not None:
-            self.open_properties_tab()
-            self._pick_form_tab("control")
+            self.open_form_tab("control")
             self.set_channel(section="State", channel_name=state_channel_name)
 
     def set_value(self, value: float) -> None:

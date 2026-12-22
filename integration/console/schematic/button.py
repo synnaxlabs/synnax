@@ -70,8 +70,7 @@ class Button(Symbol):
         if channel_name is not None:
             self.set_label(channel_name)
 
-        self.open_properties_tab()
-        self._pick_form_tab("control")
+        self.open_form_tab("control")
 
         if channel_name is not None:
             self.set_channel(section="Command", channel_name=channel_name)
@@ -93,9 +92,9 @@ class Button(Symbol):
 
         self.page.get_by_role("button", name=_MODE_LABELS[mode], exact=True).click()
 
-    def get_properties(self, *, tab: str = "Control") -> Properties:
+    def get_properties(self) -> Properties:
         """Get the current properties of the symbol"""
-        super().get_properties(tab=tab)
+        self.open_form_tab("control")
 
         props: Properties = {"channel": "", "show_control_chip": False}
 
