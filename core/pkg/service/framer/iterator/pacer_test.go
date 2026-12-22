@@ -2885,7 +2885,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				}))
 				outer := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       "last_outer",
-					Expression: "return last_inner - last_a",
+					Expression: "return last_a - last_inner",
 				}))
 				valuesOf := func(fr framer.Frame) (out []float32) {
 					for _, s := range fr.Get(outer.Key()).Series {
@@ -2893,13 +2893,13 @@ var _ = Describe("Pacer", Ordered, func() {
 					}
 					return out
 				}
-				// The inner calculation gives an output for each repeat of the stamp,
-				// and the outer one reads each beside the last repeat.
+				// The inner calculation gives an output for each repeat of the stamp.
+				// The outer one reads each beside the last repeat, whose number counts.
 				full := readAll(ctx, 0, telem.Reduction{}, outer)
 				numbers, values := numbersOf(full, outer.Key()), valuesOf(full)
 				Expect(
 					values[len(values)-4:],
-				).To(Equal([]float32{9.25, 906.25, -893.75, 10}))
+				).To(Equal([]float32{-9.25, -906.25, 893.75, -10}))
 				last := numbers[len(numbers)-1]
 				Expect(numbers[len(numbers)-4:]).
 					To(Equal([]telem.Alignment{last, last, last, last}))
@@ -2915,7 +2915,7 @@ var _ = Describe("Pacer", Ordered, func() {
 					)
 					Expect(
 						valuesOf(fr),
-					).To(ContainElements(float32(906.25), float32(-893.75)))
+					).To(ContainElements(float32(-906.25), float32(893.75)))
 					Expect(fr.TimeOf(outer.Key()).Series).
 						To(HaveLen(len(fr.Get(outer.Key()).Series)))
 				}
