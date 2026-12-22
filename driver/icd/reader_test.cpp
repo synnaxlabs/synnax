@@ -509,6 +509,65 @@ TEST(Reader, ReadsMultiplexedMessageAsTheCoreDoes) {
     }
 }
 
+/// @brief it should time the groups of a message as the Core does, whose Source spec
+/// reads the same fixture.
+TEST(Reader, StampsGroupsOfMessageAsTheCoreDoes) {
+    using Written = std::vector<
+        std::pair<std::vector<synnax::channel::Key>, std::vector<std::int64_t>>>;
+    const auto parse_key = [](const nlohmann::json &j) {
+        return ASSERT_NIL_P(x::uuid::UUID::parse(j.get<std::string>()));
+    };
+    const auto doc = nlohmann::json::parse(
+        codec::testutil::read_fixture("core/pkg/service/icd/testdata/read/time.json")
+    );
+    x::json::Parser parser(doc["message"]);
+    const auto msg = synnax::icd::Message::parse(parser);
+    ASSERT_NIL(parser.error());
+    ASSERT_FALSE(doc["cases"].empty());
+    for (const auto &c: doc["cases"]) {
+        SCOPED_TRACE(c["name"].get<std::string>());
+        Config e{.reads = {{.message = msg.key}}};
+        e.ic.name = "plant";
+        e.ic.messages = {msg};
+        if (c.contains("time")) e.reads[0].time = parse_key(c["time"]);
+        for (const auto &b: c["bindings"]) {
+            synnax::channel::Channel ch;
+            ch.key = b["channel"].get<synnax::channel::Key>();
+            ch.data_type = x::telem::DataType(b["data_type"].get<std::string>());
+            ch.index = b["index"].get<synnax::channel::Key>();
+            ch.is_index = ch.index == ch.key;
+            ch.is_virtual = b["virtual"].get<bool>();
+            e.reads[0].bindings.push_back(
+                {.field = parse_key(b["field"]), .channel = ch.key}
+            );
+            e.channels.insert_or_assign(ch.key, ch);
+        }
+        for (const auto &p: c["payloads"]) {
+            const auto payload = p["json"].get<std::string>();
+            SCOPED_TRACE(payload);
+            // A new reader for each payload, since one drops a time that it wrote.
+            auto r = ASSERT_NIL_P(e.create());
+            x::telem::Frame fr(e.channels.size());
+            ASSERT_NIL_P(r.read(bytes(payload), RECEIVED, fr));
+            Written written;
+            const auto groups = r.time_groups();
+            for (std::size_t g = 0; g < groups.size(); g++)
+                if (auto t = times(fr, static_cast<std::uint32_t>(g)); !t.empty())
+                    written.emplace_back(groups[g], std::move(t));
+            Written expected;
+            for (const auto &g: p["groups"])
+                expected.emplace_back(
+                    g["channels"].get<std::vector<synnax::channel::Key>>(),
+                    std::vector{
+                        g["time"].is_null() ? RECEIVED.nanoseconds()
+                                            : g["time"].get<std::int64_t>()
+                    }
+                );
+            ASSERT_EQ(written, expected);
+        }
+    }
+}
+
 /// @brief it should add one sample for each channel of a message, timed by the time
 /// the response arrived.
 TEST(Reader, StampsSamplesOnArrival) {
@@ -760,6 +819,23 @@ TEST(Reader, WritesReadOfOnlyTimeAsSeries) {
     ASSERT_EQ(time_count(fr), 0U);
 }
 
+/// @brief it should time a stored channel with no index channel with a time field that
+/// writes an index channel with no other channel, which takes the time as a series.
+TEST(Reader, StampsStoredChannelWithTimeOfIndexAlone) {
+    auto e = message("reading", synnax::icd::JSONPayload{});
+    const auto t = time_field();
+    e.bind(t, channel(1, x::telem::TIMESTAMP_T));
+    e.reads[0].time = t.key;
+    e.bind(float_field("w"), channel(3, x::telem::FLOAT64_T, 0));
+    auto r = ASSERT_NIL_P(e.create());
+    ASSERT_EQ(r.time_groups(), (std::vector<std::vector<synnax::channel::Key>>{{3}}));
+    x::telem::Frame fr(2);
+    ASSERT_NIL_P(r.read(bytes(R"({"w": 2, "t": 5})"), RECEIVED, fr));
+    ASSERT_EQ(fr.at<x::telem::Timestamp>(1, 0), x::telem::Timestamp(5));
+    ASSERT_EQ(fr.at<double>(3, 0), 2.0);
+    ASSERT_EQ(times(fr, 0), (std::vector<std::int64_t>{5}));
+}
+
 /// @brief it should number its time groups from the first group it takes.
 TEST(Reader, NumbersGroupsFromFirstGroup) {
     auto r = ASSERT_NIL_P(two_indexes().create(3));
@@ -860,6 +936,22 @@ TEST(Reader, DropsOnlyGroupOfTimeThatDoesNotIncrease) {
     ASSERT_EQ(time_count(fr), 1U);
     ASSERT_EQ(times(fr, 1), (std::vector{(RECEIVED + x::telem::SECOND).nanoseconds()}));
     ASSERT_EQ(fr.at<double>(3, 0), 2.0);
+}
+
+/// @brief it should drop the group with no index channel too when a time field that
+/// writes an index channel does not increase.
+TEST(Reader, DropsGroupWithNoIndexOfTimeThatDoesNotIncrease) {
+    auto e = indexed();
+    e.bind(float_field("w"), channel(3, x::telem::FLOAT64_T, 0));
+    auto r = ASSERT_NIL_P(e.create());
+    x::telem::Frame fr(2);
+    ASSERT_NIL_P(r.read(bytes(R"({"v": 1, "t": 5, "w": 1})"), RECEIVED, fr, 3));
+    ASSERT_NIL_P(r.read(bytes(R"({"v": 2, "t": 5, "w": 2})"), RECEIVED, fr, 3));
+    ASSERT_NIL_P(r.read(bytes(R"({"v": 3, "t": 6, "w": 3})"), RECEIVED, fr, 3));
+    ASSERT_EQ(times(fr, 0), (std::vector<std::int64_t>{5, 6}));
+    ASSERT_EQ(times(fr, 1), (std::vector<std::int64_t>{5, 6}));
+    ASSERT_EQ(fr.at<double>(3, 0), 1.0);
+    ASSERT_EQ(fr.at<double>(3, 1), 3.0);
 }
 
 /// @brief it should warn about a time only once it has not increased for the delay,

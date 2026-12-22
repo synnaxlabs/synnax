@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -36,35 +35,14 @@ var _ = Describe("Access", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		node = disttestutil.NewNode(ctx)
-		statuses := MustSucceed(
-			status.OpenService(ctx, status.ServiceConfig{DB: node.DB}),
-		)
-		DeferCleanup(func() { Expect(statuses.Close()).To(Succeed()) })
-		groups := channeltestutil.OpenGroups(ctx, node.DB)
-		channels = MustSucceed(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      node.DB,
-			HostKey: node.Identity.HostKey,
-			Status:  statuses,
-			Group:   groups,
-		}))
-		DeferCleanup(func() { Expect(channels.Close()).To(Succeed()) })
-		svc = MustSucceed(calculation.OpenService(ctx, calculation.ServiceConfig{
-			DB:      node.DB,
-			Channel: channels,
-			Framer:  node.Framer,
-		}))
-		DeferCleanup(func() { Expect(svc.Close()).To(Succeed()) })
+		channels = openChannels(ctx, node)
+		svc = openCalculations(ctx, node, channels)
 	})
 
 	virtual := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, node.DB, channels, &ch)
 		return ch
 	}
 	// calculate creates a calculation that doubles input.
@@ -326,10 +304,12 @@ var _ = Describe("Access", func() {
 			),
 		)
 
-		It("Should send a set of a new primary, and the primary that the save picks "+
-			"after the fields that the dispatch changed", func(ctx SpecContext) {
-			first, second := virtual(ctx, "net_first"), virtual(ctx, "net_second")
-			out := virtual(ctx, "net_primary")
+		It("Should send a set of a new primary, and remove one that a new expression "+
+			"does not read after the fields that the dispatch changed", func(
+			ctx SpecContext,
+		) {
+			virtual(ctx, "net_first")
+			second, out := virtual(ctx, "net_second"), virtual(ctx, "net_primary")
 			c := calculation.Calculation{
 				Output:     out.Key(),
 				Expression: "return net_first + net_second",
@@ -337,7 +317,7 @@ var _ = Describe("Access", func() {
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &c)
 			})).To(Succeed())
-			Expect(c.Primary).To(Equal(new(first.Key())))
+			Expect(c.Primary).To(BeNil())
 			apply := func(act calculation.Action) []calculation.Action {
 				GinkgoHelper()
 				commit := commitOf(ctx, func(tx gorp.Tx) error {
@@ -359,8 +339,8 @@ var _ = Describe("Access", func() {
 			})
 			Expect(apply(set(second.Key()))).
 				To(Equal([]calculation.Action{set(second.Key())}))
-			Expect(apply(remove)).
-				To(Equal([]calculation.Action{remove, set(first.Key())}))
+			Expect(apply(remove)).To(Equal([]calculation.Action{remove}))
+			apply(set(second.Key()))
 			constant := calculation.NewSetExpressionAction(
 				calculation.SetExpressionPayload{Expression: "return 1.0"},
 			)
@@ -374,8 +354,8 @@ var _ = Describe("Access", func() {
 			}))
 		})
 
-		It("Should send a set of the reads and the primary that a new expression "+
-			"changed after the changed fields", func(ctx SpecContext) {
+		It("Should send a set of the reads that a new expression changed after the "+
+			"changed fields", func(ctx SpecContext) {
 			before, after := virtual(ctx, "net_before"), virtual(ctx, "net_after")
 			c := calculate(ctx, before)
 			commit := commitOf(ctx, func(tx gorp.Tx) error {
@@ -390,10 +370,6 @@ var _ = Describe("Access", func() {
 				calculation.NewSetAction(calculation.SetPayload{
 					Path:  []string{"reads"},
 					Value: []channel.Key{after.Key()},
-				}),
-				calculation.NewSetAction(calculation.SetPayload{
-					Path:  []string{"primary"},
-					Value: after.Key(),
 				}),
 			}))
 		})

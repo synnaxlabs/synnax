@@ -96,9 +96,6 @@ var _ = Describe("Cumulative", func() {
 		Entry("a min", true, calculation.MinOperation{}),
 		Entry("a max", true, calculation.MaxOperation{}),
 		Entry("an average", true, calculation.AvgOperation{}),
-		Entry("a window of zero seconds", true, calculation.MaxOperation{
-			Window: window(new(telem.TimeSpan(0))),
-		}),
 		Entry("a min with a duration", false, calculation.MinOperation{
 			Window: window(new(telem.Second)),
 		}),

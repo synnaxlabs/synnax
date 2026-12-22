@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -864,21 +865,22 @@ var _ = Describe("Pacer", Ordered, func() {
 
 			It("Should give all the values of one stamp together, past the chunk size",
 				func(ctx SpecContext) {
-					_, index := create(ctx, "equal_fast", span(1, 10), seconds)
-					overwrite(disk, index, stampsAt(span(1, 10)...),
-						stampsAt(1, 2, 3, 4, 5, 5, 5, 8, 9, 10))
-					create(ctx, "equal_slow", span(1, 3), tens)
-					calc := paced(ctx, "equal", "equal_fast + equal_slow")
+					// A store of an older release can hold a stamp more than once.
+					_, index := create(ctx, "equal_in", span(1, 7), seconds)
+					overwrite(
+						disk,
+						index,
+						stampsAt(span(1, 7)...),
+						stampsAt(1, 2, 3, 4, 5, 5, 5),
+					)
+					calc := calculate(ctx, "equal", "equal_in * 2")
 					iter := open(ctx, 2, calc)
 					Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
 					Expect(values(iter.Value().Get(calc).Series)).
-						To(Equal([]float32{39, 40}))
+						To(Equal([]float32{10, 12, 14}))
 					Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
 					Expect(values(iter.Value().Get(calc).Series)).
-						To(Equal([]float32{35, 36, 37, 38}))
-					Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
-					Expect(values(iter.Value().Get(calc).Series)).
-						To(Equal([]float32{33, 34}))
+						To(Equal([]float32{6, 8}))
 					Expect(iter.Close()).To(Succeed())
 				},
 			)
@@ -1073,10 +1075,13 @@ var _ = Describe("Pacer", Ordered, func() {
 				walk := func(keys ...channel.Key) [][]float32 {
 					GinkgoHelper()
 					iter := open(ctx, 4, keys...)
-					var got [][]float32
-					for _, step := range []func(telem.TimeSpan) bool{
-						iter.Prev, iter.Prev, iter.Next,
-					} {
+					steps := []func(telem.TimeSpan) bool{
+						iter.Prev,
+						iter.Prev,
+						iter.Next,
+					}
+					got := make([][]float32, 0, len(steps))
+					for _, step := range steps {
 						Expect(step(iterator.AutoSpan)).To(BeTrue())
 						got = append(got, values(iter.Value().Get(average).Series))
 					}
@@ -1468,9 +1473,12 @@ var _ = Describe("Pacer", Ordered, func() {
 			for i, o := range got {
 				at[i], values[i] = o.stamp, o.value
 			}
-			Expect(at).To(Equal(stampsAt(every(1.25, 0.25, 12)...)))
-			want := make([]float32, 12)
-			for i, s := range every(1.25, 0.25, 12) {
+			// The fast input leads from its third sample on. Before it, each sample of
+			// both makes an output.
+			stamps := append([]float64{1.1}, every(1.25, 0.25, 12)...)
+			Expect(at).To(Equal(stampsAt(stamps...)))
+			want := make([]float32, len(stamps))
+			for i, s := range stamps {
 				held := 11.0
 				if s >= 2.1 {
 					held = 21
@@ -1478,7 +1486,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				if s >= 3.1 {
 					held = 31
 				}
-				want[i] = float32(s + held)
+				want[i] = float32(math.Floor(s*4)/4 + held)
 			}
 			Expect(values).To(Equal(want))
 		})
@@ -1562,6 +1570,161 @@ var _ = Describe("Pacer", Ordered, func() {
 			Expect(outputsOf(calc, frames...)).
 				To(Equal(outputs(ctx, calc, telem.TimeRangeMax, 0)))
 		})
+
+		DescribeTable("Should reduce the values and the stamps of its clock alike",
+			func(ctx SpecContext, prefix string, agg telem.Aggregation) {
+				// Each input moves alone, so no input leads and each sample of both
+				// makes an output.
+				calc := sum(
+					ctx,
+					prefix,
+					[][]float64{{1, 11, 21}},
+					[][]float64{{6, 16, 26}},
+				)
+				Expect(outputs(ctx, calc, telem.TimeRangeMax, 0)).To(HaveLen(5))
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:   []channel.Key{calc.Key()},
+					Bounds: telem.TimeRangeMax,
+					Reduction: telem.Reduction{Variant: telem.LimitReduction{
+						Aggregation: agg,
+						PointLimit:  2,
+					}},
+				}))
+				own := compiler.OwnClock(calc.Key())
+				points := 0
+				for ok := iter.SeekFirst() && iter.Next(iterator.AutoSpan); ok; {
+					fr := iter.Value()
+					data, time := fr.Get(calc.Key()).Series, fr.Get(own).Series
+					Expect(time).To(HaveLen(len(data)))
+					for i, d := range data {
+						Expect(time[i].Multiple()).To(Equal(d.Multiple()))
+						Expect(time[i].Alignment).To(Equal(d.Alignment))
+						Expect(time[i].Len()).To(Equal(d.Len()))
+						points += int(d.Len())
+					}
+					ok = iter.Next(iterator.AutoSpan)
+				}
+				Expect(points).To(And(BeNumerically(">", 0), BeNumerically("<", 5)))
+				Expect(iter.Close()).To(Succeed())
+			},
+			Entry("with min and max", "alike_minmax", telem.AggregationMinMax),
+			Entry("with averages", "alike_average", telem.AggregationAverage),
+		)
+
+		DescribeTable(
+			"Should give each number once in a reduced read when an input "+
+				"stops to lead and leads again",
+			func(ctx SpecContext, prefix string, agg telem.Aggregation, limit uint32) {
+				calc := sum(
+					ctx,
+					prefix,
+					[][]float64{append(every(1, 0.25, 11), every(8, 0.25, 14)...)},
+					[][]float64{every(1, 0.5, 24)},
+				)
+				full := outputs(ctx, calc, telem.TimeRangeMax, 0)
+				var domains []uint32
+				for _, o := range full {
+					if d := o.number.DomainIndex(); len(domains) == 0 ||
+						domains[len(domains)-1] != d {
+						domains = append(domains, d)
+					}
+				}
+				Expect(len(domains)).To(BeNumerically(">", len(set.New(domains...))))
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:   []channel.Key{calc.Key()},
+					Bounds: telem.TimeRangeMax,
+					Reduction: telem.Reduction{Variant: telem.LimitReduction{
+						Aggregation: agg,
+						PointLimit:  limit,
+					}},
+				}))
+				var data, time []telem.Series
+				for ok := iter.SeekFirst() && iter.Next(iterator.AutoSpan); ok; {
+					fr := iter.Value()
+					data = append(data, fr.Get(calc.Key()).Series...)
+					time = append(time, fr.Get(compiler.OwnClock(calc.Key())).Series...)
+					ok = iter.Next(iterator.AutoSpan)
+				}
+				Expect(iter.Close()).To(Succeed())
+				Expect(time).To(HaveLen(len(data)))
+				Expect(len(data)).To(BeNumerically(">", 2))
+				points := 0
+				for i, d := range data {
+					bounds := d.AlignmentBounds()
+					Expect(time[i].AlignmentBounds()).To(Equal(bounds))
+					Expect(time[i].Len()).To(Equal(d.Len()))
+					for _, before := range data[:i] {
+						b := before.AlignmentBounds()
+						Expect(bounds.Lower < b.Upper && b.Lower < bounds.Upper).
+							To(BeFalse(), "%v overlaps %v", bounds, b)
+					}
+					points += int(d.Len())
+				}
+				Expect(points).To(BeNumerically("<", len(full)))
+				if agg != telem.AggregationMinMax {
+					return
+				}
+				stamps := time[len(time)-1].Unmarshal[telem.TimeStamp]()
+				Expect(time[0].Unmarshal[telem.TimeStamp]()[0]).To(Equal(full[0].stamp))
+				Expect(stamps[len(stamps)-1]).To(Equal(full[len(full)-1].stamp))
+			},
+			Entry(
+				"with min and max",
+				"again_minmax",
+				telem.AggregationMinMax,
+				uint32(8),
+			),
+			Entry(
+				"with averages",
+				"again_average",
+				telem.AggregationAverage,
+				uint32(8),
+			),
+			Entry("with every nth sample", "again_decimate",
+				telem.AggregationDecimate, uint32(8)),
+			Entry("in groups longer than a stretch", "again_long",
+				telem.AggregationMinMax, uint32(1)),
+		)
+
+		It(
+			"Should give one output for the samples of one stamp, in chunks of each size",
+			func(ctx SpecContext) {
+				_, index := create(ctx, "repeat_own_a", every(1, 0.25, 12), seconds)
+				// A store of an older release can hold a stamp more than once.
+				overwrite(
+					disk,
+					index,
+					stampsAt(every(1, 0.25, 12)...),
+					stampsAt(1, 1.25, 1.5, 1.75, 2, 2, 2, 2, 3, 3.25, 3.5, 3.75),
+				)
+				create(ctx, "repeat_own_b", []float64{1}, tens)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "repeat_own",
+					Expression: "return repeat_own_a + repeat_own_b",
+				}))
+				full := outputs(ctx, calc, telem.TimeRangeMax, 0)
+				at, values := make(
+					[]telem.TimeStamp,
+					len(full),
+				), make(
+					[]float32,
+					len(full),
+				)
+				for i, o := range full {
+					at[i], values[i] = o.stamp, o.value
+				}
+				Expect(
+					at,
+				).To(Equal(stampsAt(1, 1.25, 1.5, 1.75, 2, 3, 3.25, 3.5, 3.75)))
+				Expect(values).To(Equal([]float32{
+					11, 11.25, 11.5, 11.75, 12.75, 13, 13.25, 13.5, 13.75,
+				}))
+				for _, size := range []int64{1, 2, 3} {
+					Expect(outputs(ctx, calc, telem.TimeRangeMax, size)).
+						To(Equal(full), "in chunks of %d", size)
+				}
+			},
+		)
 	})
 
 	Describe("Operations", func() {

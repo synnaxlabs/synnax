@@ -67,11 +67,16 @@ func plainEntry(topic string, fields ...map[string]any) map[string]any {
 }
 
 // stampedEntry returns the config of a plain read entry that writes the "v" field of a
-// payload to data, stamped with its "ts" field in seconds.
-func stampedEntry(topic string, idx, data channel.Channel) map[string]any {
+// payload to data, stamped with its "ts" field in seconds, and then each of more.
+func stampedEntry(
+	topic string,
+	idx, data channel.Channel,
+	more ...map[string]any,
+) map[string]any {
 	time := field("time", idx, "/ts")
 	time["time_format"] = "unix_sec"
-	entry := plainEntry(topic, time, field("v", data, "/v"))
+	fields := append([]map[string]any{time, field("v", data, "/v")}, more...)
+	entry := plainEntry(topic, fields...)
 	entry["index"] = "time"
 	return entry
 }
@@ -576,6 +581,28 @@ var _ = Describe("Read task", func() {
 					BeNumerically(">=", before), BeNumerically("<=", telem.Now()),
 				)))
 				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
+			},
+		)
+
+		It("Should give a channel with no index the time field that writes an index",
+			func(ctx SpecContext) {
+				idx, data := createIndexed(ctx, telem.Float64T)
+				bare := createBare(ctx)
+				t := start(ctx, readConfig(ctx, dev, stampedEntry(
+					"plant/bare6", idx, data[0], field("w", bare, "/w"),
+				)))
+				broker.publish("plant/bare6", `{"ts":10,"v":1,"w":1}`, false)
+				broker.publish("plant/bare6", `{"ts":10,"v":2,"w":2}`, false)
+				broker.publish("plant/bare6", `{"ts":"noon","v":3,"w":3}`, false)
+				broker.publish("plant/bare6", `{"ts":11,"v":4,"w":4}`, false)
+				Eventually(func() int64 { return stored(ctx, bare).Len() }).
+					Should(BeEquivalentTo(2))
+				Expect(stored(ctx, bare)).
+					To(MatchSeriesData(telem.NewSeriesV[float64](1, 4)))
+				Expect(storedTimes(ctx, bare)).To(Equal([]telem.TimeStamp{
+					10 * telem.SecondTS, 11 * telem.SecondTS,
+				}))
+				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantWarning))
 			},
 		)
 

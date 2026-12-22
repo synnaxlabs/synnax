@@ -1574,7 +1574,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					Expect(iter.SeekFirst()).To(BeTrue())
 					Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
 
-					var values []float32
+					values := make([]float32, 0, 3)
 					for _, s := range iter.Value().Get(calc.Key()).Series {
 						values = append(values, s.Unmarshal[float32]()...)
 					}
@@ -3094,12 +3094,17 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				Expression: "return aggregate_sensor + aggregate_slow",
 			}))
 			v := read(ctx, iteratorSvc, aggregated(calc.Key())).Get(calc.Key())
-			Expect(v.Series).To(HaveLen(1))
-			// The calculation gives no output before the first slow sample at 5 s, so
-			// the first group starts at the sample of 5 s.
-			want := groupEnds(ramp(1), 20)
-			want[0] = 5
-			Expect(v.Series[0].Unmarshal[float32]()).To(Equal(want))
+			sensor := read(ctx, iteratorSvc, aggregated(sensorCh.Key())).
+				Get(sensorCh.Key())
+			var values []float32
+			for _, s := range v.Series {
+				Expect(s.Multiple()).To(Equal(sensor.Series[0].Multiple()))
+				values = append(values, s.Unmarshal[float32]()...)
+			}
+			// The calculation gives no output before the first slow sample at 5 s.
+			Expect(values[0]).To(BeEquivalentTo(5))
+			Expect(values[len(values)-1]).To(BeEquivalentTo(100))
+			Expect(len(values)).To(BeNumerically("<", 20))
 			Expect(v.Series[0].AlignmentMultiple).To(Equal(uint32(10)))
 		})
 

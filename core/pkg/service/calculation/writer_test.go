@@ -320,7 +320,7 @@ var _ = Describe("Writer", func() {
 			}
 		}
 
-		It("Should store the result and return a set of its new reads and primary",
+		It("Should store the result and return a set of its new reads",
 			func(ctx SpecContext) {
 				createVirtual(ctx, "first")
 				second := createVirtual(ctx, "second")
@@ -347,10 +347,6 @@ var _ = Describe("Writer", func() {
 					calculation.NewSetAction(calculation.SetPayload{
 						Path:  []string{"reads"},
 						Value: []channel.Key{second.Key()},
-					}),
-					calculation.NewSetAction(calculation.SetPayload{
-						Path:  []string{"primary"},
-						Value: second.Key(),
 					}),
 				}))
 			},
@@ -785,13 +781,11 @@ var _ = Describe("Writer", func() {
 				}).
 				Exec(ctx, node.DB)).To(Succeed())
 		}
-		// every returns n stamps, span apart, from start.
-		every := func(
-			start telem.TimeStamp,
-			span telem.TimeSpan,
-			n int,
-		) []telem.TimeStamp {
-			stamps := make([]telem.TimeStamp, n)
+		// every returns 17 stamps, span apart, from start. Their 16 gaps are all that
+		// the
+		// rate of an input counts.
+		every := func(start telem.TimeStamp, span telem.TimeSpan) []telem.TimeStamp {
+			stamps := make([]telem.TimeStamp, 17)
 			for i := range stamps {
 				stamps[i] = start.Add(span * telem.TimeSpan(i))
 			}
@@ -835,8 +829,8 @@ var _ = Describe("Writer", func() {
 
 		DescribeTable("Should store no primary when the calculation names none",
 			func(ctx SpecContext, expression string) {
-				stored(ctx, "slow", every(start, telem.Second, 17))
-				stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
+				stored(ctx, "slow", every(start, telem.Second))
+				stored(ctx, "fast", every(start, 100*telem.Millisecond))
 				createVirtual(ctx, "live")
 				out := createVirtual(ctx, "out")
 				c := calculation.Calculation{Output: out.Key(), Expression: expression}
@@ -1130,8 +1124,8 @@ var _ = Describe("Writer", func() {
 		})
 
 		It("Should keep a named primary", func(ctx SpecContext) {
-			slow := stored(ctx, "slow", every(start, telem.Second, 17))
-			stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
+			slow := stored(ctx, "slow", every(start, telem.Second))
+			stored(ctx, "fast", every(start, 100*telem.Millisecond))
 			out := createVirtual(ctx, "out")
 			c := calculation.Calculation{
 				Output:     out.Key(),
@@ -1261,9 +1255,9 @@ var _ = Describe("Writer", func() {
 					"fast": stored(
 						ctx,
 						"fast",
-						every(start, 100*telem.Millisecond, 17),
+						every(start, 100*telem.Millisecond),
 					),
-					"slow": stored(ctx, "slow", every(start, telem.Second, 17)),
+					"slow": stored(ctx, "slow", every(start, telem.Second)),
 				}
 				out := createVirtual(ctx, "out")
 				c := calculation.Calculation{

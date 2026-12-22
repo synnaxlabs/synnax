@@ -186,9 +186,11 @@ A timespan is an `i64` in the unit of its literal. A timestamp is an `i64` in
 nanoseconds:
 
 ```arc
+import time
+
 duration := 100ms // i64 ms, holds 100
 interval := 5s // i64 s, holds 5
-timestamp := now() // i64 ns from now() builtin
+timestamp := time.now() // i64 ns
 ```
 
 ### Dimensional compatibility
@@ -313,15 +315,20 @@ Arc provides the following built-in functions:
 
 - `len(series)` - Returns the length of a series as `i64`
 - `len(str)` - Returns the length of a string as `i64`
-- `now()` - Returns the current timestamp as `i64` with nanosecond time units. The value
-  is constant within a cycle: every call in one cycle returns the same stamp
+
+`time.now()` returns the current timestamp as `i64` with nanosecond time units. The
+value is constant within a cycle: every call in one cycle returns the same stamp. It is
+a member of the `time` module, so it needs `import time`. A bare `now()` still compiles,
+with a deprecation warning.
 
 ```arc
+import time
+
 data := [1.0, 2.0, 3.0]
 length := len(data) // 3 (i64)
 msg := "hello"
 chars := len(msg) // 5 (i64)
-current := now() // current timestamp (i64 ns)
+current := time.now() // current timestamp (i64 ns)
 ```
 
 ### Stopping the task

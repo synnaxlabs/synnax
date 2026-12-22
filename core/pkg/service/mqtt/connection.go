@@ -733,9 +733,7 @@ func (a *attachment) subscribe(ctx context.Context, filter string, qos byte) err
 	}
 	sub.attachments.Add(a)
 	needed := !ok || qos > sub.qos
-	if qos > sub.qos {
-		sub.qos = qos
-	}
+	sub.qos = max(sub.qos, qos)
 	client := c.mu.client
 	refused := sub.refused
 	c.mu.Unlock()
@@ -1076,9 +1074,7 @@ func (p *pool) connection(key broker.Key) *connection {
 	conn, ok := p.conns[key]
 	if !ok {
 		conn = newConnection(
-			p.ins.Child(
-				key.String(),
-			),
+			p.ins.Child(key.String()),
 			p.rebirthInterval,
 			p.operationTimeout,
 			p.reconnectInterval,
@@ -1109,11 +1105,7 @@ func (p *pool) state(key broker.Key) (open, connected bool, err error) {
 func (p *pool) keys() []broker.Key {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	keys := make([]broker.Key, 0, len(p.conns))
-	for k := range p.conns {
-		keys = append(keys, k)
-	}
-	return keys
+	return slices.Collect(maps.Keys(p.conns))
 }
 
 // reconfigure points the open connection of the broker key at the current settings of

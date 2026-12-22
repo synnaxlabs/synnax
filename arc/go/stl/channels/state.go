@@ -373,6 +373,11 @@ func (ps *ProgramState) stampGroups(now telem.TimeStamp) (highest telem.TimeStam
 		}
 		highest = max(highest, last)
 	}
+	for _, g := range ps.activeGroups {
+		if ps.groups[g].writers == 0 {
+			highest = max(highest, ps.breakTies(g, noStamp, now))
+		}
+	}
 	for _, g := range ps.written {
 		ps.groups[g].writers = 0
 	}
