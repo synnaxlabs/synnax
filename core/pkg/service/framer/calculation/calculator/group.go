@@ -67,10 +67,9 @@ func (g Group) Next(
 	input framer.Frame,
 	report Report,
 ) (output framer.Frame, changed bool) {
-	shared := input.ShallowCopy()
+	output = input.ShallowCopy()
 	for _, c := range g {
-		from := len(shared.RawKeys())
-		next, changedLocal, err := c.Next(ctx, shared, shared)
+		next, changedLocal, err := c.Next(ctx, output, output)
 		if err != nil {
 			c.failed, c.stale = true, nil
 			report(ctx, c.Channel().Key(), c.expression(), Status{
@@ -81,8 +80,7 @@ func (g Group) Next(
 			})
 			continue
 		}
-		shared = next
-		output = c.AppendWritten(output, shared, from)
+		output = next
 		stale := c.join.stale
 		if len(stale) > 0 && !sameInputs(stale, c.stale) && report(
 			ctx,
@@ -109,27 +107,25 @@ func (g Group) Next(
 			c.failed, c.stale = false, nil
 		}
 	}
-	return output, changed
+	return AppendWritten(framer.Frame{}, output, len(input.RawKeys())), changed
 }
 
-// AppendWritten appends to out the series of fr from raw position from on, which the
-// last Next of c wrote, with their time under the clock of the calculated channel. It
-// leaves out a time series whose clock out holds with the same alignment bounds:
-// calculations on one clock write the same time for one alignment.
-func (c *Calculator) AppendWritten(out, fr framer.Frame, from int) framer.Frame {
+// AppendWritten appends to out the series of fr from raw position from on, which
+// calculators wrote, except each time series whose clock out holds with the same
+// alignment bounds. Calculations on one clock write the same time for one alignment.
+func AppendWritten(out, fr framer.Frame, from int) framer.Frame {
 	for i := from; i < len(fr.RawKeys()); i++ {
 		if fr.ShouldExcludeRaw(i) {
 			continue
 		}
 		key, s := fr.RawKeyAt(i), fr.RawSeriesAt(i)
-		s.Clock = uint32(c.cfg.Module.Clock)
-		if uint32(key) == c.timeKey {
-			key = c.cfg.Module.Clock
-			if slices.ContainsFunc(out.Get(key).Series, func(held telem.Series) bool {
+		if s.Clock == uint32(key) && slices.ContainsFunc(
+			out.Get(key).Series,
+			func(held telem.Series) bool {
 				return held.AlignmentBounds() == s.AlignmentBounds()
-			}) {
-				continue
-			}
+			},
+		) {
+			continue
 		}
 		out = out.Append(key, s)
 	}
