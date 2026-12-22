@@ -446,6 +446,7 @@ var _ = Describe("Service", func() {
 				})).To(Succeed())
 			})
 			deployed := func() [2][]channel.Key {
+				GinkgoHelper()
 				rec := MustSucceed(arcSvc.RetrieveDrift(ctx, db, key))[key]
 				return [2][]channel.Key{rec.Reads, rec.Writes}
 			}

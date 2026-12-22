@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { schematic } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { deep, type location } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
@@ -14,17 +15,19 @@ import type { ReactElement } from "react";
 import { Label } from "@/schematic/node/common/label";
 import { Orientation } from "@/schematic/node/common/orientation";
 
-const path = deep.path<{ label: Label.Config; orientation?: location.Outer }>();
+const path = deep.path<{
+  label: Label.Config;
+  places: schematic.Places;
+  orientation?: location.Outer;
+}>();
 
 export interface LabelSectionsProps {
-  /** showOuterCenter offers Center for a symbol that holds its label inside. */
-  showOuterCenter?: boolean;
+  /** inside is true for a symbol that starts its label inside its drawing. */
+  inside?: boolean;
 }
 
 /** LabelSections edits the label of a symbol and the side it sits on. */
-export const LabelSections = ({
-  showOuterCenter = false,
-}: LabelSectionsProps): ReactElement => (
+export const LabelSections = ({ inside = false }: LabelSectionsProps): ReactElement => (
   <Form.Sections x>
     <Form.Section title="Label">
       <Label.Form path={path.label} />
@@ -32,7 +35,8 @@ export const LabelSections = ({
         path={path}
         hideInner
         label="Position"
-        showOuterCenter={showOuterCenter}
+        showOuterCenter={inside}
+        outerStart={inside ? "center" : "top"}
       />
     </Form.Section>
   </Form.Sections>

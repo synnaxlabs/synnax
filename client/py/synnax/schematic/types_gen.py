@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 from synnax import (
     channel as channel_,
@@ -34,6 +34,7 @@ from x import (
     spatial,
     telem,
     text as text_,
+    validate,
 )
 from x.filter import shorthand
 
@@ -88,6 +89,24 @@ WALL_KIND_SCOPE: Literal["scope"] = "scope"
 
 
 WallKind = Literal["sealed", "shield", "enclosure", "scope"]
+
+ITEM_KIND_LABEL: Literal["label"] = "label"
+
+ITEM_KIND_READOUT: Literal["readout"] = "readout"
+
+ITEM_KIND_CONTROL: Literal["control"] = "control"
+
+
+ItemKind = Literal["label", "readout", "control"]
+
+SIDE_ALIGN_START: Literal["start"] = "start"
+
+SIDE_ALIGN_CENTER: Literal["center"] = "center"
+
+SIDE_ALIGN_END: Literal["end"] = "end"
+
+
+SideAlign = Literal["start", "center", "end"]
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
@@ -180,7 +199,6 @@ class LabelConfig(BaseModel):
 
     Attributes:
         level: Is the typography level of the label text.
-        orientation: Is the placement of the label relative to the symbol.
         direction: Is the axis along which the label text flows.
         max_inline_size: Is the maximum inline size of the label in pixels before
             wrapping.
@@ -191,7 +209,6 @@ class LabelConfig(BaseModel):
     """
 
     level: text_.Level = "h5"
-    orientation: spatial.Location = "top"
     direction: spatial.Direction = "x"
     max_inline_size: int = Field(default=150, ge=1, le=65535)
     align: FlexAlignment = "center"
@@ -208,15 +225,12 @@ class ControlStateConfig(BaseModel):
         hidden: Hides the control state widget.
         chip_hidden: Hides the authority chip.
         indicator_hidden: Hides the state indicator.
-        orientation: Is the placement of the control state widget relative to the
-            symbol.
     """
 
     authority: control_.Authority | None = Field(default=None, ge=0, le=255)
     hidden: bool = False
     chip_hidden: bool = False
     indicator_hidden: bool = False
-    orientation: spatial.Location = "bottom"
 
 
 class ReadoutConfig(BaseModel):
@@ -226,12 +240,9 @@ class ReadoutConfig(BaseModel):
     Attributes:
         hidden: Hides the readout. Absent follows the symbol: the readout of a valve
             state or a rate shows, and every other readout hides.
-        orientation: Is the side of the symbol that the readout sits on. Absent puts it
-            on the side away from the actuator.
     """
 
     hidden: bool | None = None
-    orientation: spatial.OuterLocation | None = None
 
 
 class Page(BaseModel):
@@ -359,6 +370,36 @@ class Wall(BaseModel):
     dimensions: spatial.Dimensions
 
 
+class PlacedItem(BaseModel):
+    """Places one item around a symbol.
+
+    Attributes:
+        item: Is the item that this entry places.
+        side: Is the side of the symbol that the item sits on, before the symbol flips
+            and turns.
+        nudge: Is how far the item sits from its place on the side in pixels, before the
+            symbol flips and turns.
+    """
+
+    item: ItemKind
+    side: spatial.Location
+    nudge: spatial.XY = Field(default_factory=lambda: spatial.XY(x=0, y=0))
+
+
+class SideLayout(BaseModel):
+    """Lays out the items on one side of a symbol.
+
+    Attributes:
+        side: Is the side that this entry lays out, before the symbol flips and turns.
+        direction: Is y to stack the items, and x to set them side by side.
+        align: Is where the items line up along the side.
+    """
+
+    side: spatial.Location
+    direction: spatial.Direction
+    align: SideAlign = "center"
+
+
 class Order(BaseModel):
     """Is a sort of schematics.
 
@@ -452,18 +493,6 @@ class Cursor(BaseModel):
     name: str | None = None
 
 
-class LabeledConfig(BaseModel):
-    """Is the base configuration for any symbol that carries a label.
-
-    Attributes:
-        label: Is the symbol's label configuration.
-        orientation: Is the orientation of the symbol's primitive within the diagram.
-    """
-
-    label: LabelConfig = Field(default_factory=lambda: LabelConfig())
-    orientation: spatial.OuterLocation = "left"
-
-
 class ScaleIndicatorConfig(NumericTelemConfig, StalenessConfig):
     """Is a live level indicator driven by a channel, extended by symbols that show a
     level against a numeric range.
@@ -517,6 +546,25 @@ class EdgeLabel(BaseModel):
     positions: list[EdgeLabelPosition] = Field(default_factory=list)
 
 
+class Places(BaseModel):
+    """Is where the label, the readout, and the control state of a symbol sit.
+
+    Attributes:
+        items: Are the items that a person moved, in the order they sit on their side.
+            An item with no entry sits at its default place.
+        sides: Are the sides that a person laid out. A side with no entry stacks its
+            items above and below the symbol, sets them side by side at its left and
+            right, and centers them.
+    """
+
+    items: Annotated[list[PlacedItem], AfterValidator(validate.unique("item"))] = Field(
+        default_factory=list
+    )
+    sides: Annotated[list[SideLayout], AfterValidator(validate.unique("side"))] = Field(
+        default_factory=list
+    )
+
+
 class StateBinding(FormatConfig):
     """Is how a node or line reads one state.
 
@@ -555,6 +603,20 @@ class RetrieveRequest(BaseModel):
     order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
+
+
+class LabeledConfig(BaseModel):
+    """Is the base configuration for any symbol that carries a label.
+
+    Attributes:
+        label: Is the symbol's label configuration.
+        orientation: Is the orientation of the symbol's primitive within the diagram.
+        places: Is where the items around the symbol sit.
+    """
+
+    label: LabelConfig = Field(default_factory=lambda: LabelConfig())
+    orientation: spatial.OuterLocation = "left"
+    places: Places = Field(default_factory=lambda: Places())
 
 
 class SegmentedEdgeConfig(StalenessConfig):

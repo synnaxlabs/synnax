@@ -17,6 +17,7 @@ import { Color } from "@/color";
 import { Control } from "@/schematic/node/common/control";
 import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
+import { Indicator } from "@/schematic/node/common/indicator";
 import { Label } from "@/schematic/node/common/label";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Telem } from "@/schematic/node/common/telem";
@@ -24,7 +25,6 @@ import { Primitive } from "@/schematic/node/general/input/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { telem } from "@/telem/aether";
 import { Input as InputTelem } from "@/vis/input";
-import { Staleness } from "@/vis/staleness";
 import { StringValue } from "@/vis/stringValue";
 
 interface UseReadbackProps {
@@ -70,6 +70,7 @@ export const Symbol = ({
   config: {
     label,
     control,
+    places,
     commandChannel,
     stateChannel,
     stalenessTimeout,
@@ -95,15 +96,16 @@ export const Symbol = ({
     onConfigChange({ inlineSize }),
   );
   return (
-    <Grid.Grid nodeKey={nodeKey} allowRotate={false} editable={selected} {...resize}>
-      <Control.State
-        config={control}
-        channels={[commandChannel]}
-        onChange={onConfigChange}
-        deleted={deleted}
-      >
-        {stale ? <Staleness.Badge /> : null}
-      </Control.State>
+    <Grid.Grid
+      nodeKey={nodeKey}
+      allowRotate={false}
+      editable={selected}
+      places={places}
+      onPlacesChange={onConfigChange}
+      {...resize}
+    >
+      <Control.State config={control} channels={[commandChannel]} deleted={deleted} />
+      <Indicator.Corner stale={stale} />
       {deleted && <Deleted.Item />}
       <Label.Label
         config={label}

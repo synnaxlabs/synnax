@@ -25,12 +25,21 @@ export const Symbol = ({
   config,
 }: NodeProps<schematic.PolygonNodeConfig>): ReactElement => {
   const resolve = Color.useResolve();
-  const { label, orientation = "left", strokeColor, fillColor, ...rest } = config;
+  const {
+    label,
+    places,
+    orientation = "left",
+    strokeColor,
+    fillColor,
+    ...rest
+  } = config;
   return (
     <Grid.Grid
       keepAspectRatio
       editable={selected}
       nodeKey={nodeKey}
+      places={places}
+      onPlacesChange={onConfigChange}
       orientation={orientation}
       onRotate={onConfigChange}
       resizeValue={{ label: "Side length", value: config.sideLength }}

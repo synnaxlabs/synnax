@@ -66,6 +66,7 @@ const Body = ({
   const resolve = Color.useResolve();
   const {
     label,
+    places,
     fillColor,
     strokeColor,
     dimensions = Border.DEFAULT_DIMENSIONS,
@@ -84,6 +85,8 @@ const Body = ({
       allowRotate={false}
       editable={selected}
       nodeKey={nodeKey}
+      places={places}
+      onPlacesChange={onConfigChange}
       resizeHandles={config.jacketCoverage == null ? undefined : []}
       keepAspectRatio={shape === "sphere"}
       minHeight={(hasCoil ? COIL_MIN_HEIGHT : MIN_HEIGHT) + below}
@@ -114,7 +117,7 @@ const Body = ({
         onChange={onConfigChange}
         onNameChange={onNameChange}
       />
-      <Indicator.Slot stale={staleIndicated} />
+      <Indicator.Corner stale={staleIndicated} />
       {deleted && <Deleted.Item />}
       <Drawing
         strokeColor={resolve(strokeColor)}

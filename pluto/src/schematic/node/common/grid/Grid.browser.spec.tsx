@@ -9,7 +9,7 @@
 
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { dropHighlight, renderThemed, treatment } from "@synnaxlabs/lyra/styletest";
-import type { location } from "@synnaxlabs/x";
+import { type location, xy } from "@synnaxlabs/x";
 import { fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { type Node, ReactFlowProvider, ResizeControlVariant } from "@xyflow/react";
 import {
@@ -403,13 +403,17 @@ describe("Grid drag-and-drop", () => {
   const draggable = (container: HTMLElement, itemTestId: string): HTMLElement =>
     container.querySelector(`[data-testid="${itemTestId}"]`) as HTMLElement;
 
+  const placed = (side: location.Location) => ({
+    places: { items: [{ item: "label", side, nudge: xy.ZERO }], sides: [] },
+  });
+
   // renderWithAnchor renders item x on top, with a spy for its moves, and an anchor on
   // the right.
   const renderWithAnchor = (editable = true) => {
     const onMoveX = vi.fn();
     const { container } = render(
-      <GridHost editable={editable} nodeKey={NODE_KEY}>
-        <Grid.Item itemKey="x" location="top" onLocationChange={onMoveX}>
+      <GridHost editable={editable} nodeKey={NODE_KEY} onPlacesChange={onMoveX}>
+        <Grid.Item itemKey="label" location="top">
           <div data-testid="x">X</div>
         </Grid.Item>
         <Grid.Item itemKey="anchor" location="right">
@@ -433,11 +437,11 @@ describe("Grid drag-and-drop", () => {
     expect(el.style.cursor).toBe("grab");
   });
 
-  it("should call the dragged item's onLocationChange with the slot it is dragged over", () => {
+  it("should place the dragged item on the slot it is dragged over", () => {
     const onMoveX = vi.fn();
     const { container } = render(
-      <GridHost editable nodeKey={NODE_KEY}>
-        <Grid.Item itemKey="x" location="top" onLocationChange={onMoveX}>
+      <GridHost editable nodeKey={NODE_KEY} onPlacesChange={onMoveX}>
+        <Grid.Item itemKey="label" location="top">
           <div data-testid="x">X</div>
         </Grid.Item>
         <Grid.Item itemKey="y" location="right">
@@ -451,14 +455,14 @@ describe("Grid drag-and-drop", () => {
       screenY: 50,
     });
     expect(onMoveX).toHaveBeenCalledTimes(1);
-    expect(onMoveX).toHaveBeenCalledWith("right");
+    expect(onMoveX).toHaveBeenCalledWith(placed("right"));
   });
 
   it("should track movement across multiple slots in sequence", () => {
     const onMoveX = vi.fn();
     const { container } = render(
-      <GridHost editable nodeKey={NODE_KEY}>
-        <Grid.Item itemKey="x" location="top" onLocationChange={onMoveX}>
+      <GridHost editable nodeKey={NODE_KEY} onPlacesChange={onMoveX}>
+        <Grid.Item itemKey="label" location="top">
           <div data-testid="x">X</div>
         </Grid.Item>
         <Grid.Item itemKey="anchor-r" location="right">
@@ -478,10 +482,10 @@ describe("Grid drag-and-drop", () => {
       screenX: 2,
       screenY: 2,
     });
-    expect(onMoveX.mock.calls.map(([loc]) => loc)).toEqual(["right", "bottom"]);
+    expect(onMoveX.mock.calls).toEqual([[placed("right")], [placed("bottom")]]);
   });
 
-  it("should not call onLocationChange before a drag has started", () => {
+  it("should place nothing before a drag has started", () => {
     const { container, onMoveX } = renderWithAnchor();
     // No dragStart — the haul state is empty, so canDrop returns false and
     // onDragOver should be a no-op.
@@ -510,7 +514,7 @@ describe("Grid drag-and-drop", () => {
     fireEvent.drop(right);
     onMoveX.mockClear();
     // Without another dragStart, the dragging state should be cleared and
-    // no further onLocationChange should fire.
+    // nothing more should move.
     fireEvent.dragOver(right, { screenX: 99, screenY: 99 });
     expect(onMoveX).not.toHaveBeenCalled();
   });

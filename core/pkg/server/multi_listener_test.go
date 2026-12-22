@@ -174,6 +174,7 @@ var _ = Describe("MultiListener", func() {
 	Describe("Loopback", func() {
 		// reachable reports whether a TCP dial to host on the address's port succeeds.
 		reachable := func(host string, addr xnet.Address) bool {
+			GinkgoHelper()
 			conn, err := net.DialTimeout(
 				"tcp",
 				net.JoinHostPort(host, port(addr)),
@@ -323,6 +324,7 @@ var _ = Describe("MultiListener", func() {
 // skipWithoutIPv6 skips the spec when this machine cannot bind the IPv6 loopback
 // interface.
 func skipWithoutIPv6() {
+	GinkgoHelper()
 	l, err := net.Listen("tcp", "[::1]:0")
 	if err != nil {
 		Skip("no IPv6 loopback interface")
@@ -333,6 +335,7 @@ func skipWithoutIPv6() {
 // externalIPv4 returns an IPv4 address of a non-loopback interface on this machine, or
 // an empty string when it has none.
 func externalIPv4() string {
+	GinkgoHelper()
 	addrs := MustSucceed(net.InterfaceAddrs())
 	for _, a := range addrs {
 		ipNet, ok := a.(*net.IPNet)

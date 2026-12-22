@@ -127,7 +127,7 @@ export const synnaxParamsZ = z.object({
   caCert: z
     .string()
     .refine((s) => s.includes("-----BEGIN CERTIFICATE-----"), {
-      message: "The CA certificate must be PEM text, not a file path",
+      error: "The CA certificate must be PEM text, not a file path",
     })
     .optional(),
   /**
@@ -205,17 +205,17 @@ const constructorParamsZ = synnaxParamsZ
         p.oidc != null,
       ].filter(Boolean).length <= 1,
     {
-      message:
+      error:
         "Give one of a username and password, an API key, or an OpenID Connect code",
       path: ["apiKey"],
     },
   )
   .refine((p) => p.caCert == null || !p.insecure, {
-    message: "caCert requires TLS; leave insecure out or set it to false",
+    error: "caCert requires TLS; leave insecure out or set it to false",
     path: ["insecure"],
   })
   .refine((p) => p.tlsProxy == null || p.caCert == null, {
-    message: "The TLS proxy checks the certificate; leave caCert out with tlsProxy",
+    error: "The TLS proxy checks the certificate; leave caCert out with tlsProxy",
     path: ["caCert"],
   });
 

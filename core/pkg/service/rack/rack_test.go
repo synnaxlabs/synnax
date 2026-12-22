@@ -705,6 +705,7 @@ var _ = Describe("Rack", Ordered, func() {
 					created[i] = r.Key
 				}
 				page := func(q rack.Retrieve) []rack.Key {
+					GinkgoHelper()
 					var res []rack.Rack
 					Expect(q.Where(rack.MatchNames(names...)).Limit(3).Entries(&res).
 						Exec(ctx, tx)).To(Succeed())

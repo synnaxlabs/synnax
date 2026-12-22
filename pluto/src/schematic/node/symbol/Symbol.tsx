@@ -279,6 +279,7 @@ export const Node = ({
 }: NodeProps<Config>): ReactElement => {
   const {
     label,
+    places,
     orientation,
     mirrored,
     scale,
@@ -357,7 +358,10 @@ export const Node = ({
       editable={selected}
       nodeKey={nodeKey}
       orientation={orientation}
+      mirrored={mirrored}
       onRotate={onConfigChange}
+      places={places}
+      onPlacesChange={onConfigChange}
       place={place}
       minHeight={
         minimum == null || placed == null
@@ -372,11 +376,11 @@ export const Node = ({
         name={name}
         onChange={onConfigChange}
         onNameChange={onNameChange}
+        location={inside ? "center" : "top"}
       />
       {readout != null && (
         <Readout
           nodeKey={nodeKey}
-          config={config.readout}
           orientation={orientation}
           channel={readout.channel}
           name={readout.state.type === "enumeration" ? entryName : null}
@@ -386,16 +390,14 @@ export const Node = ({
           precision={readout.precision}
           notation={readout.notation}
           layout={layout}
-          onChange={onConfigChange}
         />
       )}
       <Control.State
         config={config.control ?? DEFAULT_CONTROL}
         channels={commandChannels}
         deleted={deleted}
-        onChange={onConfigChange}
       />
-      <Indicator.Slot
+      <Indicator.Corner
         stale={bind.stale(states, readings)}
         unknown={missing.size > 0 || unmatched}
       />
