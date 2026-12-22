@@ -277,17 +277,24 @@ var _ = Describe("Dashes", func() {
 		Expect(v1.StageRename(
 			ctx,
 			db,
-			resource.ID{Type: resource.TypeChannel, Key: "1"},
+			resource.ID{Type: resource.TypeChannel, Key: "2"},
 			"my_x",
 			v1.ReasonClash,
 		)).To(Succeed())
-		renames := MustSucceed(v1.DashRename(db, map[v1.Key]v1.TextChannel{
-			1: {Name: "my_x_2", DataType: telem.Float64T},
-			2: {Name: "my_x", DataType: telem.Float64T},
-		}))
+		channels := map[v1.Key]v1.TextChannel{
+			1: {Name: "my_x", DataType: telem.Float64T},
+			2: {Name: "my_x_2", DataType: telem.Float64T},
+		}
+		renames := MustSucceed(v1.DashRename(db, channels))
 		srcs := []v1.Source{program("my-x := 1.0\ny := my-x * my_x")}
 		d := MustSucceed(v1.NewDashes(ctx, renames, stl.NewSymbols(), srcs))
-		Expect(MustSucceed(d.RewriteAll(ctx, srcs))[0].Text).
-			To(Equal("my_x_3 := 1.0\ny := my_x_3 * my_x"))
+		text := MustSucceed(d.RewriteAll(ctx, srcs))[0].Text
+		Expect(text).To(Equal("my_x_3 := 1.0\ny := my_x_3 * my_x"))
+		w := v1.Rewriter{
+			Renames: MustSucceed(v1.TextRename(db, channels)),
+			Ambient: stl.NewSymbols(),
+		}
+		Expect(MustSucceed(w.Rewrite(ctx, program(text))).Text).
+			To(Equal("my_x_3 := 1.0\ny := my_x_3 * my_x_2"))
 	})
 })
