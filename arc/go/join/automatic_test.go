@@ -179,7 +179,7 @@ func readLead(
 				continue
 			}
 			// The next chunk can repeat the newest stamp of this one.
-			newest := telem.TimeStampMin
+			newest := telem.TimeStampMin - 1
 			if next[i] > 0 {
 				newest = in.stamps[next[i]-1] - 1
 			}
@@ -627,7 +627,9 @@ var _ = Describe("Join with no primary", func() {
 		other.push(j, 1, 0, 1000)
 		var out join.Output
 		j.Next(telem.TimeStampMax, &out)
-		Expect(leadOutputs(out)).To(HaveLen(1000 - 1))
+		// The first input leads from its third sample on, and before that each sample
+		// of both from the first of the second input on makes an output.
+		Expect(leadOutputs(out)).To(HaveLen(3 + 998))
 		out.Reset()
 		other.push(j, 1, 1000, 60_000)
 		j.Next(telem.TimeStampMax, &out)
@@ -662,11 +664,10 @@ var _ = Describe("Join with no primary", func() {
 			in.push(j, 0, 1, 2)
 			in.push(j, 2, 1, 2)
 			j.Next(telem.TimeStampMax, &out)
-			// The two other inputs are on one clock, so the place is the input count.
 			Expect(leadOutputs(out)).To(Equal([]leadOutput{{
 				Stamp:   now + 1,
 				Samples: []int{1, 70, 1},
-				Number:  telem.NewAlignment(1*5+3, 1),
+				Number:  numberOf(map[uint32]uint64{4: 1<<32 + 1}),
 			}}))
 		},
 	)

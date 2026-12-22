@@ -79,7 +79,7 @@ type auto struct {
 	to     telem.TimeStamp
 	now    func() telem.TimeStamp
 	// passed is the last stamp that the join passed, and until that of the last call to
-	// Next.
+	// Next. Both are before the first stamp there is until then.
 	passed, until telem.TimeStamp
 	// wake is when the input that the next stamp waits for has stopped, or 0 when no
 	// stamp waits.
@@ -133,8 +133,8 @@ func (j *Join) automate(cfg Config) error {
 		window: window,
 		to:     cfg.To,
 		now:    cfg.Now,
-		passed: telem.TimeStampMin,
-		until:  telem.TimeStampMin,
+		passed: telem.TimeStampMin - 1,
+		until:  telem.TimeStampMin - 1,
 	}
 	if a.to == 0 {
 		a.to = telem.TimeStampMax
