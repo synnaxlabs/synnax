@@ -82,8 +82,9 @@ var _ = Describe("Check: channels that come late to a read", func() {
 		return end
 	}
 	values := func(fr cesium.Frame, key cesium.ChannelKey) []int64 {
-		var out []int64
-		for _, s := range fr.Get(key).Series {
+		got := fr.Get(key)
+		out := make([]int64, 0, got.Len())
+		for _, s := range got.Series {
 			out = append(out, s.Unmarshal[int64]()...)
 		}
 		slices.Sort(out)
@@ -104,7 +105,7 @@ var _ = Describe("Check: channels that come late to a read", func() {
 		} else if iter.SeekFirst(ctx) {
 			iter.Next(ctx, span)
 		}
-		Expect(iter.Error()).ToNot(HaveOccurred())
+		Expect(iter.Error()).To(Succeed())
 		return iter.Value()
 	}
 
