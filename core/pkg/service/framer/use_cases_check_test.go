@@ -200,7 +200,9 @@ func outputsOf(fr framer.Frame, ch channel.Channel, outputs []useOutput) []useOu
 			held := t.AlignmentBounds()
 			if held.Lower <= bounds.Lower && bounds.Upper <= held.Upper {
 				from := int(bounds.Lower-held.Lower) / int(d.Multiple())
-				Expect(t.Multiple()).To(Equal(d.Multiple()), "the multiples:%s", describe())
+				Expect(
+					t.Multiple(),
+				).To(Equal(d.Multiple()), "the multiples:%s", describe())
 				Expect(from+int(d.Len())).To(
 					BeNumerically("<=", int(t.Len())), "the stamps:%s", describe(),
 				)
