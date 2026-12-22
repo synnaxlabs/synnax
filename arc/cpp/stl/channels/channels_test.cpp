@@ -2811,6 +2811,20 @@ TEST(OnStretchTest, FiresOnLiveDataAfterABackfillWithAHigherStretch) {
     t.expect_fire(3);
 }
 
+/// @brief it should fire on unstored data of a lower stretch, which a Core whose clock
+/// went back gives after it starts again, but not twice on one place.
+TEST(OnStretchTest, FiresOnUnstoredDataOfALowerStretchOnce) {
+    const Stretches t(30, {{30, ::x::telem::FLOAT32_T, 0}});
+    t.write_data(30, 0, 1, ::x::telem::Alignment(LEADING + 100, 0));
+    t.expect_fire(1);
+    t.clear_reads();
+    t.write_data(30, 0, 2, ::x::telem::Alignment(LEADING + 40, 0));
+    t.expect_fire(2);
+    t.clear_reads();
+    t.write_data(30, 0, 2, ::x::telem::Alignment(LEADING + 40, 0));
+    EXPECT_FALSE(t.fire().has_value());
+}
+
 /// @brief it should fire on each series of a buffer that holds two stretches, one on
 /// each pass.
 TEST(OnStretchTest, FiresOnEachSeriesOfABufferOfTwoStretchesOnTwoPasses) {
