@@ -226,9 +226,9 @@ type source struct {
 	// starts the mark again.
 	markClock uint32
 	// stretches holds the highest end alignment that the source took or dropped in each
-	// of the last maxStretches stretches of a bound clock. A calculation can write the
-	// stamps of an earlier stretch under its clock again, and the mark holds only the
-	// current stretch.
+	// of up to maxStretches stretches of a bound clock: the current one and the highest
+	// of the others. A calculation can write the stamps of an earlier stretch under its
+	// clock again, and the mark holds only the current stretch.
 	stretches map[uint32]telem.Alignment
 	// entryStamp is the cycle stamp of the last Reset. Samples stamped earlier were
 	// taken before the stage was entered and are dropped.
@@ -306,10 +306,12 @@ func (s *source) raise(clock uint32, end telem.Alignment) {
 		if s.stretches == nil {
 			s.stretches = make(map[uint32]telem.Alignment)
 		}
-		s.stretches[end.DomainIndex()] = max(s.stretches[end.DomainIndex()], end)
-		if len(s.stretches) > maxStretches {
+		stretch := end.DomainIndex()
+		held, ok := s.stretches[stretch]
+		if !ok && len(s.stretches) == maxStretches {
 			delete(s.stretches, slices.Min(slices.Collect(maps.Keys(s.stretches))))
 		}
+		s.stretches[stretch] = max(held, end)
 		return
 	}
 	if clock != s.markClock || end.DomainIndex() != s.mark.DomainIndex() ||

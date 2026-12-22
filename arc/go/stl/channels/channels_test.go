@@ -1852,7 +1852,8 @@ var _ = Describe("Channel", func() {
 				},
 			)
 
-			It("Should hold the newest 64 stretches of a clock and fire on the others",
+			It(
+				"Should hold the current and the highest stretches of a clock, 64 in all",
 				func(ctx SpecContext) {
 					src := newSource("s0", 31)
 					for i := range uint32(65) {
@@ -1867,6 +1868,9 @@ var _ = Describe("Channel", func() {
 					}
 					writeIndexNoise(31, 100, st(1, 1))
 					expectFire(ctx, src, 100)
+					channelState.ClearReads()
+					writeIndexNoise(31, 100, st(1, 1))
+					Expect(firesOn(ctx, src)).To(BeFalse())
 				},
 			)
 
