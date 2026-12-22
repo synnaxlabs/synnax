@@ -944,7 +944,7 @@ var _ = Describe("Writer", func() {
 					}))
 					for _, stamps := range stretches {
 						Expect(w.Write(frame.NewMulti(
-							channel.Keys{w.Clocks()[moved.Key()], moved.Key()},
+							channel.Keys{w.Clocks[moved.Key()], moved.Key()},
 							[]telem.Series{
 								telem.NewSeriesV(stamps...),
 								telem.NewSeries(make([]float32, len(stamps))),
