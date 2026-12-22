@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
@@ -37,7 +38,7 @@ var _ = Describe("Time groups", func() {
 	index := func(ctx SpecContext) channel.Key {
 		GinkgoHelper()
 		key := GenerateChannelKey()
-		Expect(db.CreateChannel(ctx, cesium.Channel{
+		Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
 			Key:      key,
 			IsIndex:  true,
 			DataType: telem.TimestampT,
@@ -47,7 +48,7 @@ var _ = Describe("Time groups", func() {
 	data := func(ctx SpecContext, idx channel.Key) channel.Key {
 		GinkgoHelper()
 		key := GenerateChannelKey()
-		Expect(db.CreateChannel(ctx, cesium.Channel{
+		Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
 			Key:      key,
 			Index:    uint32(idx),
 			DataType: telem.Int64T,
@@ -896,7 +897,7 @@ var _ = Describe("Time groups", func() {
 			i1, i2 = index(ctx), index(ctx)
 			a, b = data(ctx, i1), data(ctx, i2)
 			v = channel.Key(GenerateChannelKey())
-			Expect(db.CreateChannel(ctx, cesium.Channel{
+			Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
 				Key:      uint32(v),
 				Virtual:  true,
 				DataType: telem.Float32T,

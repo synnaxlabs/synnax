@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -29,7 +30,18 @@ var _ = Describe("Check: commits of a stored writer behind the end of a commit o
 				func(ctx SpecContext, opts ...cesium.Option) {
 					db := mustOpenDBOnFS(ctx, openFS(), opts...)
 					index, data := GenerateChannelKey(), GenerateChannelKey()
-					createWithIndex(ctx, db, index, data, telem.Int64T)
+					types := testutil.Types(
+						testutil.Channel{
+							Key:      index,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						testutil.Channel{
+							Key:      data,
+							Index:    index,
+							DataType: telem.Int64T,
+						},
+					)
 					open := func(unstored bool) *cesium.Writer {
 						GinkgoHelper()
 						return MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -37,6 +49,7 @@ var _ = Describe("Check: commits of a stored writer behind the end of a commit o
 							Clock:    index,
 							Start:    10 * telem.SecondTS,
 							Unstored: unstored,
+							Types:    types,
 						}))
 					}
 					write := func(w *cesium.Writer, stamp telem.TimeStamp, v int64) {

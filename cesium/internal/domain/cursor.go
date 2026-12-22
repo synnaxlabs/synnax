@@ -62,6 +62,9 @@ type currentRange interface {
 	// stores no count. The range holds no sample past this count, whatever its bytes
 	// hold.
 	Samples() int64
+	// DataType returns the data type of the samples of the current range, or the empty
+	// type when the layout names no type per range.
+	DataType() telem.DataType
 	// Location returns the location of the current range, and false when the layout
 	// gives its ranges no location.
 	Location() (Location, bool)
@@ -277,6 +280,15 @@ func (c *Cursor) Samples() int64 {
 	return c.ranges.Samples()
 }
 
+// DataType returns the data type of the samples of the current range, or the empty type
+// when its layout names no type per range.
+func (c *Cursor) DataType() telem.DataType {
+	if c.ranges == nil {
+		return c.it.DataType()
+	}
+	return c.ranges.DataType()
+}
+
 // Location returns the location of the current range, and false when its layout gives
 // its ranges none.
 func (c *Cursor) Location() (Location, bool) {
@@ -332,3 +344,6 @@ func (*Iterator) Clock() uint32 { return 0 }
 
 // Samples implements Ranges. The layout stores no count of samples.
 func (*Iterator) Samples() int64 { return 0 }
+
+// DataType implements Ranges. The layout names no type per range.
+func (*Iterator) DataType() telem.DataType { return "" }

@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -242,12 +243,12 @@ var _ = Describe("Stamps of a read on the pointer log", func() {
 				counted: strconv.Itoa(int(index)),
 				reads:   reads,
 			}, cesium.WithPointerLog())
-			createWithIndex(ctx, db, index, data, telem.Int32T)
 			write := func(key cesium.ChannelKey, start int, s telem.Series) {
 				GinkgoHelper()
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{key},
 					Clock:    index,
+					Types:    testutil.Types(withIndex(index, data, telem.Int32T)...),
 					Start:    telem.TimeStamp(start) * telem.SecondTS,
 				}))
 				MustSucceed2(w.Write(ctx, telem.UnaryFrame(key, s), nil))

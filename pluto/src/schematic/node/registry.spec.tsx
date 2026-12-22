@@ -276,7 +276,7 @@ describe("Schematic.Node.createConfig", () => {
   it("should fill the schema defaults for the variant", () => {
     const config = Node.createConfig({ variant: "readout" });
     expect(config.variant).toBe("readout");
-    expect(config.inlineSize).toBe(70);
+    expect(config.inlineSize).toBeUndefined();
     expect(config.stalenessTimeout).toBe(TimeSpan.seconds(5).nanoseconds);
   });
 
@@ -492,7 +492,8 @@ describe("Schematic.Node.changeConfig", () => {
     const changed = Node.changeConfig(Node.createConfig({ variant: "box" }), {
       variant: "readout",
     });
-    expect(changed.inlineSize).toBe(70);
+    expect(changed.inlineSize).toBeUndefined();
+    expect(changed.stalenessTimeout).toBe(TimeSpan.seconds(5).nanoseconds);
   });
 
   it("should keep only dimensions supported by the replacement symbol", () => {

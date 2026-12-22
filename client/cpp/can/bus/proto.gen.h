@@ -103,6 +103,8 @@ backend_to_pb(const std::string &cpp) {
     static const std::unordered_map<std::string, ::service::can_bus::pb::Backend> kMap =
         {
             {BACKEND_SOCKETCAN, ::service::can_bus::pb::BACKEND_SOCKETCAN},
+            {BACKEND_KVASER, ::service::can_bus::pb::BACKEND_KVASER},
+            {BACKEND_GS_USB, ::service::can_bus::pb::BACKEND_GS_USB},
     };
     auto it = kMap.find(cpp);
     if (it == kMap.end())
@@ -115,6 +117,10 @@ backend_from_pb(::service::can_bus::pb::Backend pb) {
     switch (pb) {
         case ::service::can_bus::pb::BACKEND_SOCKETCAN:
             return {BACKEND_SOCKETCAN, x::errors::NIL};
+        case ::service::can_bus::pb::BACKEND_KVASER:
+            return {BACKEND_KVASER, x::errors::NIL};
+        case ::service::can_bus::pb::BACKEND_GS_USB:
+            return {BACKEND_GS_USB, x::errors::NIL};
         default:
             return {
                 {},
@@ -221,6 +227,7 @@ StatusDetails::to_proto() const {
     pb.set_error_frames(this->error_frames);
     pb.set_dropped(this->dropped);
     pb.set_overruns(this->overruns);
+    if (this->bus_load.has_value()) pb.set_bus_load(*this->bus_load);
     return {pb, x::errors::NIL};
 }
 
@@ -244,6 +251,7 @@ StatusDetails::from_proto(const ::service::can_bus::pb::StatusDetails &pb) {
     cpp.error_frames = pb.error_frames();
     cpp.dropped = pb.dropped();
     cpp.overruns = pb.overruns();
+    if (pb.has_bus_load()) cpp.bus_load = pb.bus_load();
     return {cpp, x::errors::NIL};
 }
 
@@ -507,6 +515,40 @@ inline std::pair<SocketcanAdapter, x::errors::Error> SocketcanAdapter::from_prot
     return {cpp, x::errors::NIL};
 }
 
+inline std::pair<::service::can_bus::pb::AdapterKvaserPayload, x::errors::Error>
+KvaserAdapter::to_proto() const {
+    ::service::can_bus::pb::AdapterKvaserPayload pb;
+    pb.set_ean(this->ean);
+    pb.set_serial(this->serial);
+    pb.set_interface(this->interface);
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<KvaserAdapter, x::errors::Error>
+KvaserAdapter::from_proto(const ::service::can_bus::pb::AdapterKvaserPayload &pb) {
+    KvaserAdapter cpp;
+    cpp.ean = pb.ean();
+    cpp.serial = pb.serial();
+    cpp.interface = pb.interface();
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::service::can_bus::pb::AdapterGsUsbPayload, x::errors::Error>
+GsUSBAdapter::to_proto() const {
+    ::service::can_bus::pb::AdapterGsUsbPayload pb;
+    pb.set_serial(this->serial);
+    pb.set_interface(this->interface);
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<GsUSBAdapter, x::errors::Error>
+GsUSBAdapter::from_proto(const ::service::can_bus::pb::AdapterGsUsbPayload &pb) {
+    GsUSBAdapter cpp;
+    cpp.serial = pb.serial();
+    cpp.interface = pb.interface();
+    return {cpp, x::errors::NIL};
+}
+
 inline std::pair<::service::can_bus::pb::Adapter, x::errors::Error>
 to_proto(const Adapter &value) {
     ::service::can_bus::pb::Adapter pb;
@@ -517,6 +559,10 @@ to_proto(const Adapter &value) {
             if (err) return err;
             if constexpr (std::is_same_v<V, SocketcanAdapter>)
                 *pb.mutable_socketcan() = inner;
+            else if constexpr (std::is_same_v<V, KvaserAdapter>)
+                *pb.mutable_kvaser() = inner;
+            else if constexpr (std::is_same_v<V, GsUSBAdapter>)
+                *pb.mutable_gs_usb() = inner;
             return x::errors::NIL;
         },
         value
@@ -529,6 +575,16 @@ adapter_from_proto(const ::service::can_bus::pb::Adapter &pb) {
     switch (pb.variant_case()) {
         case ::service::can_bus::pb::Adapter::kSocketcan: {
             auto [v, err] = SocketcanAdapter::from_proto(pb.socketcan());
+            if (err) return {{}, err};
+            return {v, x::errors::NIL};
+        }
+        case ::service::can_bus::pb::Adapter::kKvaser: {
+            auto [v, err] = KvaserAdapter::from_proto(pb.kvaser());
+            if (err) return {{}, err};
+            return {v, x::errors::NIL};
+        }
+        case ::service::can_bus::pb::Adapter::kGsUsb: {
+            auto [v, err] = GsUSBAdapter::from_proto(pb.gs_usb());
             if (err) return {{}, err};
             return {v, x::errors::NIL};
         }

@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
@@ -190,9 +191,23 @@ func (im *images) take() {
 	im.taken++
 }
 
-// plainChannel prints each field of a channel, which the String of cesium.Channel does
-// not.
-type plainChannel cesium.Channel
+// writeLogStamp writes and commits one stamp of index channel 1 at 10 s, which puts the
+// first records in the log of db.
+func writeLogStamp(ctx context.Context, db *cesium.DB) {
+	GinkgoHelper()
+	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+		Channels: []cesium.ChannelKey{1},
+		Clock:    1,
+		Start:    10 * telem.SecondTS,
+		Types: testutil.Types(
+			testutil.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
+		),
+	}))
+	fr := telem.UnaryFrame(cesium.ChannelKey(1), telem.NewSeriesSecondsTSV(10))
+	MustSucceed2(w.Write(ctx, fr, nil))
+	MustSucceed2(w.Commit(ctx, nil))
+	Expect(w.Close(ctx)).To(Succeed())
+}
 
 var _ = Describe("Pointer log open check", func() {
 	It("Should open each crash image of the first open of a database", func(
@@ -229,9 +244,7 @@ var _ = Describe("Pointer log open check", func() {
 				onWrite: im.take,
 			}))
 			stop := im.check(ctx)
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: 1, IsIndex: true, DataType: telem.TimestampT,
-			})).To(Succeed())
+			writeLogStamp(ctx, db)
 			taken, failed := stop()
 			Expect(closeDB()).To(Succeed())
 			Expect(taken).To(BeNumerically(">", 0))
@@ -240,15 +253,11 @@ var _ = Describe("Pointer log open check", func() {
 		Expect(failures).To(BeEmpty())
 	})
 
-	It("Should open with the channel that it created after one bad read of each "+
+	It("Should open with the stamp that it wrote after one bad read of each "+
 		"block", func(ctx SpecContext) {
-		ch := cesium.Channel{
-			Key: 1, IsIndex: true, DataType: telem.TimestampT,
-		}
 		disk := MustSucceed(fault.New(fault.Config{}))
 		db, closeDB := MustSucceed2(openLog(ctx, disk))
-		Expect(db.CreateChannel(ctx, ch)).To(Succeed())
-		ch = MustSucceed(db.RetrieveChannel(ctx, 1))
+		writeLogStamp(ctx, db)
 		Expect(closeDB()).To(Succeed())
 		syncAll(disk, "")
 		var failures []string
@@ -263,10 +272,16 @@ var _ = Describe("Pointer log open check", func() {
 				failures = append(failures, fmt.Sprintf("run key %d: %v", runKey, err))
 				continue
 			}
-			got, err := db.RetrieveChannel(ctx, 1)
-			if err != nil || got != ch {
+			fr, err := db.Read(ctx, telem.TimeRangeMax, 1)
+			var got []telem.TimeStamp
+			for _, s := range fr.Get(1).Series {
+				got = append(got, s.Unmarshal[telem.TimeStamp]()...)
+			}
+			// A read does not check the bytes of a segment, so only the count of the
+			// stamps comes from the records of the log.
+			if err != nil || len(got) != 1 {
 				failures = append(failures, fmt.Sprintf(
-					"run key %d: %+v: %v", runKey, plainChannel(got), err,
+					"run key %d: %v: %v", runKey, got, err,
 				))
 			}
 			Expect(closeImage()).To(Succeed())
@@ -296,15 +311,13 @@ var _ = Describe("Pointer log open check", func() {
 		Expect(closeImage()).To(Succeed())
 	})
 
-	It("Should create a channel on a disk with room for it but not for the next log",
+	It("Should commit a stamp on a disk with room for it but not for the next log",
 		func(ctx SpecContext) {
 			disk := MustSucceed(
 				fault.New(fault.Config{Capacity: minLogFileSize + 1<<20}),
 			)
 			db, closeDB := MustSucceed2(openLog(ctx, disk))
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: 1, IsIndex: true, DataType: telem.TimestampT,
-			})).To(Succeed())
+			writeLogStamp(ctx, db)
 			Expect(closeDB()).To(Succeed())
 			Expect(disk.Stat(log.Name(2))).Error().To(MatchError(os.ErrNotExist))
 		},

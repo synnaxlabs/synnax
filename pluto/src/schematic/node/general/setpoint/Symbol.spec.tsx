@@ -15,6 +15,7 @@ import { act, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { aether } from "@/aether/aether";
 import { readoutTag, renderNode } from "@/schematic/node/fieldtest";
 import { Setpoint } from "@/schematic/node/general/setpoint";
 import { telemTest } from "@/telem/aether/testutil";
@@ -52,6 +53,28 @@ describe("Setpoint.Symbol", () => {
   it("should size the readout from the field's size", async () => {
     expect(await readoutTag(Wrapper, createNode("medium"))).toBe("P");
     expect(await readoutTag(Wrapper, createNode("large"))).toBe("H4");
+  });
+
+  // A setpoint with no data stays blank, as a readout with no data does not.
+  it("should send an empty placeholder to its readback", async () => {
+    const placeholders: string[] = [];
+    class Probe extends value.Value {
+      override afterUpdate(ctx: aether.Context): void {
+        super.afterUpdate(ctx);
+        placeholders.push(this.state.placeholder);
+      }
+    }
+    const ProbeWrapper = createSynnaxWrapper({
+      client: null,
+      additionalRegistry: { [value.Value.TYPE]: Probe, ...setpoint.REGISTRY },
+      telemFactories: [new telemTest.TestFactory()],
+      renderContext: canvasTest.record(),
+    });
+    await act(async () => {
+      renderNode(ProbeWrapper, createNode());
+    });
+    await vi.waitFor(() => expect(placeholders.length).toBeGreaterThan(0));
+    expect(new Set(placeholders)).toEqual(new Set([""]));
   });
 });
 

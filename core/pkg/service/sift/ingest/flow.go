@@ -11,14 +11,17 @@ package ingest
 
 import (
 	"cmp"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"slices"
+	"strings"
 
 	typev1 "github.com/sift-stack/sift/go/gen/sift/common/type/v1"
 	ingestionconfigsv2 "github.com/sift-stack/sift/go/gen/sift/ingestion_configs/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -116,6 +119,67 @@ func buildFlows(channels, indexes []channel.Channel) ([]flow, error) {
 		return cmp.Compare(a.index.Key(), b.index.Key())
 	})
 	return flows, nil
+}
+
+// widen sets the data type of each channel of flows to the one type that holds its
+// declared type and the type of each of its stored samples in tr, by telem.Widen. It
+// leaves out each channel that has no such type, such as one with text and numbers,
+// and each flow that then has no channel, and returns a validation error that names
+// each channel left out. It returns that error as err when no flow is left.
+func widen(
+	ctx context.Context,
+	svc *channel.Service,
+	flows []flow,
+	tr telem.TimeRange,
+) (widened []flow, dropped []error, err error) {
+	widened = make([]flow, 0, len(flows))
+	for _, f := range flows {
+		kept := make([]channel.Channel, 0, len(f.channels))
+		for _, ch := range f.channels {
+			stored, err := svc.DataTypes(ctx, ch.Key(), tr)
+			if err != nil {
+				return nil, nil, err
+			}
+			dt, ok := ch.DataType, true
+			for _, t := range stored {
+				if dt, err = telem.Widen(dt, t); err != nil {
+					ok = false
+					break
+				}
+			}
+			if _, storable := dataTypes[dt]; !ok || !storable {
+				dropped = append(dropped, validate.Errorf(
+					"channel %s holds samples of the data types %s, which Sift "+
+						"cannot take as one type",
+					ch.Name,
+					typeList(ch.DataType, stored),
+				))
+				continue
+			}
+			ch.DataType = dt
+			kept = append(kept, ch)
+		}
+		if len(kept) > 0 {
+			f.channels = kept
+			widened = append(widened, f)
+		}
+	}
+	if len(widened) == 0 {
+		return nil, nil, errors.Join(dropped...)
+	}
+	return widened, dropped, nil
+}
+
+// typeList returns declared and each type of stored that differs from it, joined by
+// commas.
+func typeList(declared telem.DataType, stored []telem.DataType) string {
+	names := []string{string(declared)}
+	for _, t := range stored {
+		if !slices.Contains(names, string(t)) {
+			names = append(names, string(t))
+		}
+	}
+	return strings.Join(names, ", ")
 }
 
 func validateChannel(ch channel.Channel) error {

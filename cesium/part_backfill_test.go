@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -27,18 +28,18 @@ var _ = Describe("Commits before the last stamp in parts", func() {
 			// One sample fills a file, so each commit of one sample seals a segment.
 			db := openSizedPartedDB(ctx, true, 8*telem.Byte)
 			keys := []cesium.ChannelKey{clock1, data1}
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: clock1, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data1, Index: clock1, DataType: telem.Int64T},
-				cesium.Channel{Key: clock2, IsIndex: true, DataType: telem.TimestampT},
-			)).To(Succeed())
+			chs := []testutil.Channel{
+				{Key: clock1, IsIndex: true, DataType: telem.TimestampT},
+				{Key: data1, Index: clock1, DataType: telem.Int64T},
+				{Key: clock2, IsIndex: true, DataType: telem.TimestampT},
+			}
 			// commit commits one sample of keys at each of stamps, in seconds.
 			commit := func(stamps ...telem.TimeStamp) {
 				GinkgoHelper()
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Start:    stamps[0] * telem.SecondTS,
 					Channels: keys,
+					Types:    testutil.Types(chs...),
 					Clock:    clock1,
 				}))
 				for _, stamp := range stamps {
@@ -59,7 +60,7 @@ var _ = Describe("Commits before the last stamp in parts", func() {
 				Expect(write(ctx, db.DB, slot(i+1), telem.UnaryFrame(
 					clock2,
 					telem.NewSeriesV(slot(i+1)),
-				))).To(Succeed())
+				), chs...)).To(Succeed())
 				db.switchHead()
 			}
 			// After the reopen the state holds no segment of keys, so only the last
