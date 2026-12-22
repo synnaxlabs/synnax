@@ -717,16 +717,16 @@ and calculation migrates forward. No client, Driver, or script of `core/v0.62.0`
 older works with this Core, and none is owed (founder, 2026-11-21): `APIChannel` keeps
 no old field, and its `virtual` filter means the stored field from Phase 3. Five breaks
 go in the release notes, and the first, second, and last come with the quotes (§5). A
-start with the old flag fails. A digit-only string no longer means a key, except that a
-frame record still reads an all-digit key as a key unless the writer holds a channel by
-that name. A write whose digits can mean two channels fails, and a one-shot write reads
-digits below the lowest key, 1048576, as a name. A string with no `.` names only the
-root channel of that name, where `main` matched the name in any folder. A Core with name
-validation off refuses a `.` and invalid UTF-8 in a new channel name. The release notes
-also say that the upgrade writes `_` for a dash in a local name, and that every client
-and Driver upgrades with the Core. A release that holds Phase 4 and not Phase 31 also
-notes that it refuses a second channel with a taken name anywhere in the Core, with or
-without the flag.
+start with the old flag set to true fails. A digit-only string no longer means a key,
+except that a frame record still reads an all-digit key as a key unless the writer holds
+a channel by that name. A write whose digits can mean two channels fails, and a one-shot
+write reads digits below the lowest key, 1048576, as a name. A string with no `.` names
+only the root channel of that name, where `main` matched the name in any folder. Every
+Core follows the name rule (§4.1), so one that had name validation off now refuses a `.`
+and invalid UTF-8 in a new channel name. The release notes also say that the upgrade
+writes `_` for a dash in a local name, and that every client and Driver upgrades with
+the Core. A release that holds Phase 4 and not Phase 31 also notes that it refuses a
+second channel with a taken name anywhere in the Core, with or without the flag.
 
 ### 4.10 Amendments to prior RFCs
 

@@ -91,6 +91,7 @@ func DashRename(r kv.Reader, channels map[Key]TextChannel) (*Renames, error) {
 	}
 	for key, ch := range channels {
 		if before, ok := from[key]; ok {
+			t.given = append(t.given, ch.Name)
 			ch.Name = before
 		}
 		t.channels[key] = ch
@@ -115,7 +116,8 @@ var _ TextRewriter = Dashes{}
 // NewDashes returns the rewriter of srcs, every text that can import another of them.
 // renames is from DashRename, and ambient holds the global symbols beside the channels.
 // A dashed name that several texts declare gets one new name, which no name of any text
-// or channel holds, so an export and its uses in other texts agree.
+// or channel holds, before or after the upgrade, so an export and its uses in other
+// texts agree.
 func NewDashes(
 	ctx context.Context,
 	renames *Renames,
@@ -126,7 +128,7 @@ func NewDashes(
 		rewriter: Rewriter{Renames: renames, Config: dashedNames, Ambient: ambient},
 		locals:   make(map[string]string),
 	}
-	taken, declared := make(set.Set[string]), make(set.Set[string])
+	taken, declared := set.New(renames.given...), make(set.Set[string])
 	for _, c := range renames.channels {
 		taken.Add(c.Name)
 	}

@@ -269,4 +269,25 @@ var _ = Describe("Dashes", func() {
 		d := MustSucceed(v1.NewDashes(ctx, renames, stl.NewSymbols(), srcs))
 		Expect(MustSucceed(d.RewriteAll(ctx, srcs))[0].Text).To(Equal("x := 'tank-pt'"))
 	})
+
+	It("Should give a local no name that the upgrade gave a channel", func(
+		ctx SpecContext,
+	) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		Expect(v1.StageRename(
+			ctx,
+			db,
+			resource.ID{Type: resource.TypeChannel, Key: "1"},
+			"my_x",
+			v1.ReasonClash,
+		)).To(Succeed())
+		renames := MustSucceed(v1.DashRename(db, map[v1.Key]v1.TextChannel{
+			1: {Name: "my_x_2", DataType: telem.Float64T},
+			2: {Name: "my_x", DataType: telem.Float64T},
+		}))
+		srcs := []v1.Source{program("my-x := 1.0\ny := my-x * my_x")}
+		d := MustSucceed(v1.NewDashes(ctx, renames, stl.NewSymbols(), srcs))
+		Expect(MustSucceed(d.RewriteAll(ctx, srcs))[0].Text).
+			To(Equal("my_x_3 := 1.0\ny := my_x_3 * my_x"))
+	})
 })

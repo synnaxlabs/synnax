@@ -49,6 +49,8 @@ type Renames struct {
 	channels map[Key]TextChannel
 	// after holds the key of each renamed channel by its new name.
 	after map[string]Key
+	// given holds each name that the upgrade gave a channel, for a DashRename.
+	given []string
 	// paths holds the path of each channel in a folder, for a PathRename.
 	paths map[Key]string
 	// independent is true for a PathRename: Rewrite keeps only a captured reference

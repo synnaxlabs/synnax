@@ -22,7 +22,7 @@ func Texts(t Type, src Source) []channelv1.Source {
 	switch v := src.Variant.(type) {
 	case TextSource:
 		return []channelv1.Source{
-			{Text: withDocument(v).Text.Materialize().Raw, Form: TextForm(t)},
+			{Text: withDocument(v).Text.Materialize().Raw, Form: textForm(t)},
 		}
 	case GraphSource:
 		fns := make([]channelv1.GraphFunction, len(v.Graph.Functions))
@@ -112,9 +112,7 @@ func rewriteTexts(
 	return texts, nil
 }
 
-// TextForm returns the form in which a v0.62 Core analyzed the text of an Arc of type
-// t.
-func TextForm(t Type) channelv1.Form {
+func textForm(t Type) channelv1.Form {
 	if t == TypeModule {
 		return channelv1.FormModule
 	}

@@ -158,10 +158,12 @@ time ranges. For a new output, Synnax creates or reuses a virtual timestamp inde
 
 ## Names
 
-A channel name contains only letters, digits, and underscores, and it cannot start with
-a digit. Each name is unique in its [group](#groups-and-paths), and names are
-case-sensitive. Arc automations and calculated channels use names to refer to channels,
-so a name must also be a valid Arc identifier.
+A channel name can hold any visible text except a `.`, which separates the groups of a
+path. Each name is unique in its [group](#groups-and-paths), and names are
+case-sensitive. Arc automations and calculated channels use names to refer to channels.
+In them, a name that holds more than letters, digits, and underscores, or that starts
+with a digit, goes in single quotes: `'PT-01'`. See
+[name rules](/reference/channels/reference#name-rules).
 
 These rules give names that are easy to find:
 

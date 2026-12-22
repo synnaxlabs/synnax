@@ -99,6 +99,29 @@ var _ = Describe("Text sites", func() {
 			"Rename it in the graph without the dash"),
 	)
 
+	It("Should return a site for each reference that is kept or has a dash", func() {
+		dashed := v1.Reference{
+			Name: "pt-01", NewName: "pt-01", Line: 4, Column: 2, Dash: v1.DashName,
+		}
+		rewritten := v1.Reference{Name: "pt", NewName: "pt_2", Line: 3, Bound: true}
+		res := v1.Result{References: []v1.Reference{rewritten, captured, dashed}}
+		Expect(res.TextSites(calc, "f")).To(Equal([]v1.TextSite{later, {
+			Holder:   calc,
+			Function: "f",
+			Name:     "pt-01",
+			NewName:  "pt-01",
+			Line:     4,
+			Column:   2,
+			Dash:     v1.DashName,
+		}}))
+	})
+
+	It("Should return no site when each reference was rewritten", func() {
+		rewritten := v1.Reference{Name: "pt", NewName: "pt_2", Line: 3, Bound: true}
+		Expect(v1.Result{References: []v1.Reference{rewritten}}.TextSites(calc, "")).
+			To(BeEmpty())
+	})
+
 	It("Should return each staged site in key order", func(ctx SpecContext) {
 		store := DeferClose(memkv.New())
 		stage(ctx, store, "f", captured)
