@@ -127,6 +127,12 @@ freighter_go: &freighter_go
   - *x_go
   - freighter/go/**
 
+openssl_fips:
+  - .github/scripts/build_openssl_fips.*
+  - .github/scripts/check_glibc_floor.py
+  - .github/scripts/check_openssl_fips.sh
+  - .github/workflows/build.openssl-fips.yaml
+
 oracle: &oracle
   - *alamos_go
   - *go
