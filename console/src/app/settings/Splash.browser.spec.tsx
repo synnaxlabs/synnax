@@ -11,7 +11,7 @@ import {
   createTestClient,
   createTestClientWithRole,
 } from "@synnaxlabs/client/testutil";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -66,13 +66,8 @@ describe("Settings.Splash", () => {
     it("should open Settings at the section of a menu item", async () => {
       await renderGuard();
       fireEvent.click(await screen.findByRole("button", { name: "Account menu" }));
-      fireEvent.click(
-        await screen.findByRole("menuitem", { name: "Keyboard shortcuts" }),
-      );
-      // The name shows in the section list, then as the title of the open section.
-      await waitFor(() =>
-        expect(screen.getAllByText("Keyboard shortcuts")).toHaveLength(2),
-      );
+      fireEvent.click(await screen.findByRole("menuitem", { name: "API keys" }));
+      expect(await screen.findByRole("heading", { name: "API keys" })).toBeTruthy();
     });
 
     it("should switch the theme from the account menu", async () => {
