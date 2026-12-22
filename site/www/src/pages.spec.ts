@@ -36,6 +36,11 @@ const all = <E extends Element>(parent: ParentNode, selector: string): E[] => [
   ...parent.querySelectorAll<E>(selector),
 ];
 
+const contactLocations = (doc: Document): Array<string | undefined> =>
+  all<HTMLElement>(doc, '[data-event="contact_clicked"]').map(
+    (el) => el.dataset.location,
+  );
+
 const cdnImages = (doc: Document): HTMLImageElement[] =>
   all<HTMLImageElement>(doc, "picture img").filter(
     (img) =>
@@ -225,6 +230,11 @@ describe("pages", () => {
       expect(images.length).toBeGreaterThan(0);
       for (const img of images) expect(img.getAttribute("loading")).toBe("lazy");
     });
+
+    it("should tag its contact button with a location", async () => {
+      const doc = await render(Company, "/company");
+      expect(contactLocations(doc)).toEqual(["header", "drawer", "company"]);
+    });
   });
 
   describe("contact", () => {
@@ -255,6 +265,15 @@ describe("pages", () => {
     beforeAll(async () => {
       stubImageSize(1600, 900);
       doc = await render(Sponsorships, "/sponsorships");
+    });
+
+    it("should tag each contact link with its own location", () => {
+      expect(contactLocations(doc)).toEqual([
+        "header",
+        "drawer",
+        "sponsorships",
+        "sponsorships_grid",
+      ]);
     });
 
     it("should show each team logo once", () => {
