@@ -73,7 +73,6 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			cesium.WithExecutor(func(f func()) { work.Go(f) }),
@@ -111,7 +110,6 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
@@ -157,7 +155,6 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			cesium.WithExecutor(exec),
@@ -179,7 +176,6 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))

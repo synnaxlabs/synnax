@@ -92,7 +92,6 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 			db := openDBOnFS(
 				ctx,
 				fs,
-				cesium.WithPointerLog(),
 				cesium.WithRandom(rand.NewPCG(u.seed, 2)),
 				cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 				cesium.WithLogFileSize(

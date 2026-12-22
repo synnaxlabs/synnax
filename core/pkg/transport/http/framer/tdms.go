@@ -185,7 +185,7 @@ func newTDMSFile(res ReadResponse) (*tdmsFile, error) {
 	f := &tdmsFile{groups: make([]tdmsGroup, len(indexGroups))}
 	for i, channels := range indexGroups {
 		g := &f.groups[i]
-		g.index = newColumn(channels[0])
+		g.index = newLeadColumn(channels[0])
 		var own []tdmsChannel
 		for _, ch := range channels[1:] {
 			t, err := newTDMSDataType(ch.DataType)

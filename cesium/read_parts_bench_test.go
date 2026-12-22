@@ -274,7 +274,6 @@ func runPartsDB(
 		"",
 		cesium.WithFS(fs),
 		cesium.WithIdentity(id),
-		cesium.WithPointerLog(),
 		cesium.WithClock(clock),
 		cesium.WithPartSize(partSize),
 	)

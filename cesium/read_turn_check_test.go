@@ -141,10 +141,9 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 					"on the pointer log, when the bounds start before the first domain",
 					0*telem.SecondTS,
 					false,
-					cesium.WithPointerLog(),
 				),
 				Entry("on the pointer log under a limit, when the bounds start at the "+
-					"first domain", 10*telem.SecondTS, true, cesium.WithPointerLog()),
+					"first domain", 10*telem.SecondTS, true),
 			)
 
 			DescribeTable(
@@ -174,11 +173,10 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 				},
 				Entry("with no reduction", false),
 				Entry("under a limit", true),
-				Entry("on the pointer log", false, cesium.WithPointerLog()),
+				Entry("on the pointer log", false),
 				Entry(
 					"on the pointer log under a limit",
 					true,
-					cesium.WithPointerLog(),
 				),
 			)
 
@@ -218,7 +216,6 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 				Entry(
 					"on the pointer log under a limit",
 					true,
-					cesium.WithPointerLog(),
 				),
 			)
 
@@ -259,11 +256,10 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 				},
 				Entry("with no reduction", false),
 				Entry("under a limit", true),
-				Entry("on the pointer log", false, cesium.WithPointerLog()),
+				Entry("on the pointer log", false),
 				Entry(
 					"on the pointer log under a limit",
 					true,
-					cesium.WithPointerLog(),
 				),
 			)
 
@@ -293,10 +289,6 @@ var _ = Describe("Check: a read that turns at an end of the domains", func() {
 				Entry("in spans of 10 s", 10*telem.Second, false),
 				Entry("in spans of 10 s under a limit", 10*telem.Second, true),
 				Entry("in automatic spans", cesium.AutoSpan, false),
-				Entry("on the pointer log in spans of 10 s under a limit",
-					10*telem.Second, true, cesium.WithPointerLog()),
-				Entry("on the pointer log in automatic spans", cesium.AutoSpan, false,
-					cesium.WithPointerLog()),
 			)
 		})
 	}

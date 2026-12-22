@@ -34,9 +34,9 @@ var _ = Describe("Writer of data that starts on uncommitted stamps", func() {
 		db = mustOpenDBOnFS(ctx, fsys, opts...)
 		idx, d = GenerateChannelKey(), GenerateChannelKey()
 	}
-	setup := func(ctx SpecContext, opts ...cesium.Option) {
+	setup := func(ctx SpecContext) {
 		GinkgoHelper()
-		setupOn(ctx, fs.NewMem(), opts...)
+		setupOn(ctx, fs.NewMem())
 	}
 	open := func(ctx SpecContext, key cesium.ChannelKey, start int) *cesium.Writer {
 		GinkgoHelper()
@@ -83,68 +83,53 @@ var _ = Describe("Writer of data that starts on uncommitted stamps", func() {
 		}
 	}
 
-	DescribeTable(
-		"Should store each sample at its own stamp",
-		func(ctx SpecContext, opts ...cesium.Option) {
-			setup(ctx, opts...)
-			clock, w := open(ctx, idx, 10), open(ctx, d, 10)
-			for _, s := range []int64{10, 12} {
-				stamp(ctx, clock, s, s+1)
-				data(ctx, w, s, s+1)
-				mustCommit(ctx, clock)
-				mustCommit(ctx, w)
-			}
-			closeAll(ctx, clock, w)
-			expectEach(ctx, 10, 13)
-		},
-		Entry("in the old layout"),
-		Entry("in the pointer log layout", cesium.WithPointerLog()),
-	)
-
-	DescribeTable(
-		"Should store each sample at its own stamp when the data starts on stamps "+
-			"written after a commit of the clock",
-		func(ctx SpecContext, opts ...cesium.Option) {
-			setup(ctx, opts...)
-			clock := open(ctx, idx, 10)
-			stamp(ctx, clock, 10, 11)
-			mustCommit(ctx, clock)
-			stamp(ctx, clock, 12, 13)
-			w := open(ctx, d, 12)
-			data(ctx, w, 12, 13)
+	It("Should store each sample at its own stamp", func(ctx SpecContext) {
+		setup(ctx)
+		clock, w := open(ctx, idx, 10), open(ctx, d, 10)
+		for _, s := range []int64{10, 12} {
+			stamp(ctx, clock, s, s+1)
+			data(ctx, w, s, s+1)
 			mustCommit(ctx, clock)
 			mustCommit(ctx, w)
-			closeAll(ctx, clock, w)
-			expectEach(ctx, 12, 13)
-		},
-		Entry("in the old layout"),
-		Entry("in the pointer log layout", cesium.WithPointerLog()),
-	)
+		}
+		closeAll(ctx, clock, w)
+		expectEach(ctx, 10, 13)
+	})
 
-	DescribeTable(
-		"Should store samples that start past the uncommitted stamps on the next "+
-			"stamps of the clock",
-		func(ctx SpecContext, opts ...cesium.Option) {
-			setup(ctx, opts...)
-			clock := open(ctx, idx, 10)
-			stamp(ctx, clock, 10, 11)
-			w := open(ctx, d, 12)
-			data(ctx, w, 12, 13)
-			stamp(ctx, clock, 12, 13)
-			mustCommit(ctx, clock)
-			mustCommit(ctx, w)
-			closeAll(ctx, clock, w)
-			expectEach(ctx, 12, 13)
-		},
-		Entry("in the old layout"),
-		Entry("in the pointer log layout", cesium.WithPointerLog()),
-	)
+	It("Should store each sample at its own stamp when the data starts on stamps "+
+		"written after a commit of the clock", func(ctx SpecContext) {
+		setup(ctx)
+		clock := open(ctx, idx, 10)
+		stamp(ctx, clock, 10, 11)
+		mustCommit(ctx, clock)
+		stamp(ctx, clock, 12, 13)
+		w := open(ctx, d, 12)
+		data(ctx, w, 12, 13)
+		mustCommit(ctx, clock)
+		mustCommit(ctx, w)
+		closeAll(ctx, clock, w)
+		expectEach(ctx, 12, 13)
+	})
+
+	It("Should store samples that start past the uncommitted stamps on the next "+
+		"stamps of the clock", func(ctx SpecContext) {
+		setup(ctx)
+		clock := open(ctx, idx, 10)
+		stamp(ctx, clock, 10, 11)
+		w := open(ctx, d, 12)
+		data(ctx, w, 12, 13)
+		stamp(ctx, clock, 12, 13)
+		mustCommit(ctx, clock)
+		mustCommit(ctx, w)
+		closeAll(ctx, clock, w)
+		expectEach(ctx, 12, 13)
+	})
 
 	It("Should report a failed read of the uncommitted stamps and store no sample "+
 		"under another stamp", func(ctx SpecContext) {
 		faulty := WrapFaultyFS(fs.NewMem())
 		errs := make(chan error, 16)
-		setupOn(ctx, faulty, cesium.WithPointerLog(), cesium.WithErrorHandler(
+		setupOn(ctx, faulty, cesium.WithErrorHandler(
 			func(err error) {
 				select {
 				case errs <- err:

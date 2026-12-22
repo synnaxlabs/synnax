@@ -36,6 +36,72 @@ var _ = Describe("Frame", func() {
 		})
 	})
 
+	Describe("TimeOf", func() {
+		// on returns s on clock, with its first sample at alignment a.
+		on := func(s telem.Series, clock uint32, a telem.Alignment) telem.Series {
+			s.Clock, s.Alignment = clock, a
+			return s
+		}
+		It("Should return the stamps under the clock of each series, in order", func() {
+			first := on(telem.NewSeriesSecondsTSV(1, 2), 10, telem.NewAlignment(1, 0))
+			second := on(telem.NewSeriesSecondsTSV(3), 11, telem.NewAlignment(2, 0))
+			f := frame.NewMulti([]channel.Key{5, 10, 5, 11}, []telem.Series{
+				on(telem.NewSeriesV(1.0, 2.0), 10, telem.NewAlignment(1, 0)),
+				first,
+				on(telem.NewSeriesV(3.0), 11, telem.NewAlignment(2, 0)),
+				second,
+			})
+			Expect(f.TimeOf(5).Series).To(Equal([]telem.Series{first, second}))
+		})
+
+		It("Should return a series of stamps that holds two series once", func() {
+			stamps := on(
+				telem.NewSeriesSecondsTSV(1, 2, 3),
+				10,
+				telem.NewAlignment(1, 0),
+			)
+			f := frame.NewMulti([]channel.Key{5, 5, 10}, []telem.Series{
+				on(telem.NewSeriesV(1.0), 10, telem.NewAlignment(1, 0)),
+				on(telem.NewSeriesV(2.0, 3.0), 10, telem.NewAlignment(1, 1)),
+				stamps,
+			})
+			Expect(f.TimeOf(5).Series).To(Equal([]telem.Series{stamps}))
+		})
+
+		It("Should name the clock in each series that it returns", func() {
+			f := frame.NewMulti([]channel.Key{5, 10}, []telem.Series{
+				on(telem.NewSeriesV(1.0), 10, telem.NewAlignment(1, 0)),
+				on(telem.NewSeriesSecondsTSV(1), 0, telem.NewAlignment(1, 0)),
+			})
+			Expect(f.TimeOf(5).Series).To(HaveExactElements(
+				HaveField("Clock", uint32(10)),
+			))
+		})
+
+		DescribeTable("Should add no stamps for a series", func(f frame.Frame) {
+			Expect(f.TimeOf(5).Series).To(BeEmpty())
+		},
+			Entry("with no clock", frame.NewMulti(
+				[]channel.Key{5, 10},
+				[]telem.Series{
+					telem.NewSeriesV(1.0),
+					on(telem.NewSeriesSecondsTSV(1), 10, 0),
+				},
+			)),
+			Entry("whose clock the frame does not hold", frame.NewUnary(
+				5,
+				on(telem.NewSeriesV(1.0), 10, telem.NewAlignment(1, 0)),
+			)),
+			Entry("whose alignments no series of its clock holds", frame.NewMulti(
+				[]channel.Key{5, 10},
+				[]telem.Series{
+					on(telem.NewSeriesV(1.0, 2.0), 10, telem.NewAlignment(1, 1)),
+					on(telem.NewSeriesSecondsTSV(1, 2), 10, telem.NewAlignment(1, 0)),
+				},
+			)),
+		)
+	})
+
 	Describe("KeepKeys", func() {
 		It("Should filter frame to only include specified keys", func() {
 			f := frame.NewMulti([]channel.Key{1, 2, 3}, []telem.Series{

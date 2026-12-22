@@ -43,10 +43,9 @@ var _ = Describe("Path reads", func() {
 		)
 		DeferCleanup(GoRun(ctx, gdb.Run))
 		n := dtestutil.NewNode(ctx, distribution.LayerConfig{Storage: &storage.Layer{
-			PointerLogEnabled: true,
-			KV:                paused,
-			TS:                owned.TS,
-			Gorp:              gdb,
+			KV:   paused,
+			TS:   owned.TS,
+			Gorp: gdb,
 		}})
 		cfg, _ := serviceConfig(ctx, n, gdb)
 		svc := MustOpen(channel.OpenService(ctx, cfg))

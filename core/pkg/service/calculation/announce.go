@@ -10,7 +10,6 @@
 package calculation
 
 import (
-	"context"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
@@ -56,24 +55,6 @@ func (s *Service) announceKey(
 		batch: batchID[channel.Key]{key: c.Output, id: id},
 		check: s.Readable(c),
 	})
-}
-
-// AnnounceOutputs announces through w, in tx, that a calculation writes each channel
-// among keys that one writes, and the key of that calculation.
-func (s *Service) AnnounceOutputs(
-	ctx context.Context,
-	tx gorp.Tx,
-	w channel.Writer,
-	keys ...channel.Key,
-) error {
-	calcs, err := s.Outputs(ctx, tx, keys...)
-	if err != nil {
-		return err
-	}
-	for _, c := range calcs {
-		s.announce(tx, w, c, true)
-	}
-	return nil
 }
 
 // ChannelBatchChecks returns the lookup of the check of each channel action batch that
