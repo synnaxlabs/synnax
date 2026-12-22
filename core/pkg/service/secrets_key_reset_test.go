@@ -179,6 +179,47 @@ var _ = Describe("Secrets key reset", func() {
 		Expect(logIn(ctx, l, newRoot)).To(Succeed())
 	})
 
+	Describe("With no root password in the start settings", func() {
+		noPassword := auth.Credentials{Username: root.Username}
+		It("Should generate a root password that logs in", func(ctx SpecContext) {
+			generated := noPassword
+			l := MustOpenContext(layer.Open(ctx, n, service.LayerConfig{
+				SecretsKey:      newKey,
+				ResetSecretsKey: true,
+				RootCredentials: noPassword,
+				ReportRootPassword: func(pwd string) error {
+					generated.Password = pwd
+					return nil
+				},
+			}))
+			Expect(generated.Password).ToNot(BeEmpty())
+			Expect(logIn(ctx, l, generated)).To(Succeed())
+			Expect(logIn(ctx, l, root)).To(MatchError(auth.ErrInvalidCredentials))
+		})
+
+		It("Should generate it on the next start when the reset stopped first", func(
+			ctx SpecContext,
+		) {
+			errReport := errors.New("no terminal")
+			Expect(layer.Open(ctx, n, service.LayerConfig{
+				SecretsKey:         newKey,
+				ResetSecretsKey:    true,
+				RootCredentials:    noPassword,
+				ReportRootPassword: func(string) error { return errReport },
+			})).Error().To(MatchError(errReport))
+			generated := noPassword
+			l := MustOpenContext(layer.Open(ctx, n, service.LayerConfig{
+				SecretsKey:      newKey,
+				RootCredentials: noPassword,
+				ReportRootPassword: func(pwd string) error {
+					generated.Password = pwd
+					return nil
+				},
+			}))
+			Expect(logIn(ctx, l, generated)).To(Succeed())
+		})
+	})
+
 	It("Should finish a reset that stopped before it cleared", func(
 		ctx SpecContext,
 	) {

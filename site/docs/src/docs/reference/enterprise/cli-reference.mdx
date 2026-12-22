@@ -226,8 +226,9 @@ directory.
 Start with the given secrets key when it cannot decrypt the stored secrets and password
 hashes, such as after the old key is lost. The Core clears the value of each stored
 secret and the password of each user, and keeps their records. Then it sets the root
-password from the start settings. When the key opens the stored data, the flag does
-nothing and the Core logs a warning. Remove the flag after the reset. See
+password from the start settings, or generates one when they have none. When the key
+opens the stored data, the flag does nothing and the Core logs a warning. Remove the
+flag after the reset. See
 [recover from a lost secrets key](/reference/enterprise/cryptography#recover-from-a-lost-secrets-key).
 
 </Field.Item>

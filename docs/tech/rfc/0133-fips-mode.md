@@ -142,12 +142,13 @@ algorithm that is not approved on a real password.
 - **Lost secrets key**: `--reset-secrets-key` starts the Core with a new key. It clears
   the value of each stored secret and each password hash, but keeps each record, so
   `ProvisionRoot` finds the root user and sets its password from the start settings
-  (`core/pkg/service/user/root.go:29`). The root user sets the others. A delete of the
-  secrets would fail, since devices name them through `gorp.Restrict` references. A rack
-  that reads a cleared secret gets an error that names it and says to set it again. The
-  reset runs only when the key cannot open `sy_secret_data_key` or
-  `sy_password_data_key`; else the flag does nothing and the Core logs a warning to
-  remove it. Without the flag, a mismatch refuses start with an error that names it.
+  (`core/pkg/service/user/root.go:29`), or a generated one when they have none. The root
+  user sets the others. A delete of the secrets would fail, since devices name them
+  through `gorp.Restrict` references. A rack that reads a cleared secret gets an error
+  that names it and says to set it again. The reset runs only when the key cannot open
+  `sy_secret_data_key` or `sy_password_data_key`; else the flag does nothing and the
+  Core logs a warning to remove it. Without the flag, a mismatch refuses start with an
+  error that names it.
 
 ### 2.5 License keys
 

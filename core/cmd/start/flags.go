@@ -220,7 +220,7 @@ func AddFlags(cmd *cobra.Command) {
 	cmd.Flags().Bool(
 		FlagResetSecretsKey,
 		false,
-		"Start with the given secrets key when it cannot decrypt the stored secrets and passwords, for a lost key. Clears the value of each stored secret and the password of each user, then sets the root password from the start settings",
+		"Start with the given secrets key when it cannot decrypt the stored secrets and passwords, for a lost key. Clears the value of each stored secret and the password of each user, then sets the root password from the start settings, or generates one when they have none",
 	)
 	cmd.Flags().String(
 		FlagSecretsDir,

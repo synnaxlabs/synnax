@@ -114,6 +114,7 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -1042,7 +1043,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	// A write to a password checks its reference to the user table, so the clear runs
 	// after the user table opens. The root user is provisioned after the clear, so it
-	// logs in with its password from the start settings.
+	// logs in with its password from the start settings or a generated one.
 	if resetPending {
 		if err = cfg.Distribution.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Password.NewWriter(tx).ClearHashes(ctx)
@@ -1152,7 +1153,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		); !ok(err, nil) {
 			return nil, err
 		}
-		if rootPasswordChanged {
+		if rootPasswordChanged && cfg.RootCredentials.Password != "" {
 			cfg.L.Info(
 				"rotated root user password to match the start settings",
 				zap.String("username", cfg.RootCredentials.Username),
@@ -2315,19 +2316,25 @@ func openSecretsFolder(dir string) (fs.FS, error) {
 	return os.DirFS(dir), nil
 }
 
-// generateRootPassword returns a random password when no password holds username, and
-// an empty password when one does.
+// generateRootPassword returns a random password when username has no password, or has
+// one whose hash a reset of the secrets key cleared. Otherwise it returns an empty
+// password.
 func generateRootPassword(
 	ctx context.Context,
 	db *gorp.DB,
 	passwords *password.Service,
 	username string,
 ) (string, error) {
-	exists, err := passwords.NewRetrieve().
+	var p password.Password
+	err := passwords.NewRetrieve().
 		Where(password.MatchUsernames(username)).
-		Exists(ctx, db)
-	if err != nil || exists {
+		Entry(&p).
+		Exec(ctx, db)
+	if err != nil && !errors.Is(err, query.ErrNotFound) {
 		return "", err
+	}
+	if len(p.Hash) > 0 {
+		return "", nil
 	}
 	// 26 base32 characters (A-Z, 2-7) hold 130 random bits.
 	return rand.Text(), nil
