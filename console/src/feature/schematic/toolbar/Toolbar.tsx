@@ -46,17 +46,14 @@ const NotEditableContent = (): ReactElement => {
   const key = Schematic.useKey();
   const dispatch = Session.useDispatch();
   const controlState = Session.Schematic.useSelectControlStatus();
-  const { canEdit } = Session.Schematic.useSelectEditable();
   const name = Schematic.useName();
   return (
     <Empty.Action
       message={`${name} is not editable`}
       action={
-        canEdit
-          ? controlState === "acquired"
-            ? "Release control and enable editing"
-            : "Enable editing"
-          : undefined
+        controlState === "acquired"
+          ? "Release control and enable editing"
+          : "Enable editing"
       }
       onClick={() => {
         dispatch(Session.Schematic.setEditable({ key, editable: true }));
@@ -198,9 +195,9 @@ const Internal = (): ReactElement => {
     );
   };
   return (
-    <Base.Content>
+    <Base.Content compact={!canEdit}>
       <Tabs.Frame value={activeTab} onChange={handleTabSelect} grow>
-        <Base.Header>
+        <Base.Header bordered={canEdit}>
           <Flex.Box
             x
             align="center"
@@ -234,6 +231,7 @@ const Internal = (): ReactElement => {
             )}
           </Flex.Box>
           <Flex.Box x align="center" empty>
+            {!canEdit && <Base.Message>{name} is not editable</Base.Message>}
             <Flex.Box
               x
               gap="small"
@@ -277,9 +275,11 @@ const Internal = (): ReactElement => {
             </Tabs.Content>
           </>
         ) : (
-          <Tabs.Content>
-            <NotEditableContent />
-          </Tabs.Content>
+          canEdit && (
+            <Tabs.Content>
+              <NotEditableContent />
+            </Tabs.Content>
+          )
         )}
       </Tabs.Frame>
     </Base.Content>

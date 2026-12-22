@@ -22,6 +22,6 @@
 }
 
 .console-toolbar__message {
-    flex-shrink: 0;
+    min-width: 0;
     padding-right: 2rem;
 }

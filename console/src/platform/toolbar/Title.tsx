@@ -37,7 +37,12 @@ export interface MessageProps extends Pick<Text.TextProps, "children"> {}
 
 /** Tells why a compact toolbar shows no controls. Sits at the end of its header. */
 export const Message = ({ children }: MessageProps): ReactElement => (
-  <Text.Text level="small" color={9} className={CSS.BE("toolbar", "message")}>
+  <Text.Text
+    level="small"
+    color={9}
+    overflow="fade"
+    className={CSS.BE("toolbar", "message")}
+  >
     {children}
   </Text.Text>
 );

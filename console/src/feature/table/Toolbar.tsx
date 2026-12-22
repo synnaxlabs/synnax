@@ -58,8 +58,8 @@ const Internal = (): ReactElement => {
   const handleVariantChange = (next: Table.Cell.Variant): void =>
     dispatch(buildVariantSwapActions(cellsByKey, next));
   return (
-    <Base.Content>
-      <Base.Header>
+    <Base.Content compact={!hasUpdatePermission}>
+      <Base.Header bordered={hasUpdatePermission}>
         <Flex.Box x align="center">
           <Breadcrumb.Breadcrumb>
             <Base.TitleSegment>
@@ -80,26 +80,29 @@ const Internal = (): ReactElement => {
             <Variant value={variant} onChange={handleVariantChange} />
           )}
         </Flex.Box>
+        {!hasUpdatePermission && <Base.Message>{name} is not editable</Base.Message>}
         <Flex.Box x className={CSS.BE("table", "toolbar-buttons")} gap="small">
           <Export.ToolbarButton id={table.resourceID(key)} />
           <Core.CopyLinkToolbarButton name={name} resourceID={table.resourceID(key)} />
         </Flex.Box>
       </Base.Header>
-      <Flex.Box full className={CSS.BE("table", "toolbar-content")}>
-        {!canEdit ? (
-          <NotEditableContent name={name} />
-        ) : liveCellCount === 0 ? (
-          <EmptyContent />
-        ) : singleSelectedKey != null ? (
-          // A variant's form holds that variant's config, so a swap remounts it.
-          <CellForm
-            key={`${singleSelectedKey}:${variant}`}
-            cellKey={singleSelectedKey}
-          />
-        ) : (
-          <MultiCellForm cellKeys={selectedCellKeys} />
-        )}
-      </Flex.Box>
+      {hasUpdatePermission && (
+        <Flex.Box full className={CSS.BE("table", "toolbar-content")}>
+          {!editable ? (
+            <NotEditableContent name={name} />
+          ) : liveCellCount === 0 ? (
+            <EmptyContent />
+          ) : singleSelectedKey != null ? (
+            // A variant's form holds that variant's config, so a swap remounts it.
+            <CellForm
+              key={`${singleSelectedKey}:${variant}`}
+              cellKey={singleSelectedKey}
+            />
+          ) : (
+            <MultiCellForm cellKeys={selectedCellKeys} />
+          )}
+        </Flex.Box>
+      )}
     </Base.Content>
   );
 };
@@ -191,11 +194,10 @@ interface NotEditableContentProps {
 const NotEditableContent = ({ name }: NotEditableContentProps): ReactElement => {
   const key = Table.useKey();
   const dispatch = Session.useDispatch();
-  const hasUpdatePermission = Access.useUpdateGranted(table.resourceID(key));
   return (
     <Empty.Action
       message={`${name} is not editable`}
-      action={hasUpdatePermission ? "Enable editing" : undefined}
+      action="Enable editing"
       onClick={() => dispatch(Session.Table.setEditable({ key, editable: true }))}
     />
   );

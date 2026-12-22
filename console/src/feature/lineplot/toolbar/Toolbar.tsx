@@ -25,7 +25,6 @@ import { Lines } from "@/feature/lineplot/toolbar/Lines";
 import { Properties } from "@/feature/lineplot/toolbar/Properties";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
-import { Empty } from "@/platform/empty";
 import { Export } from "@/platform/export";
 import { Toolbar as Base } from "@/platform/toolbar";
 import { Session } from "@/session";
@@ -48,14 +47,17 @@ const Internal = (): ReactElement => {
   const x1 = LinePlot.useXAxis({ axisKey: "x1" });
   const relative = LinePlot.isRelative(x1);
   return (
-    <Base.Content className={CSS.B("line-plot-toolbar")}>
+    <Base.Content compact={!hasUpdatePermission} className={CSS.B("line-plot-toolbar")}>
       <Tabs.Frame value={activeTab} onChange={handleTabSelect} grow>
-        <Base.Header>
+        <Base.Header bordered={hasUpdatePermission}>
           <Base.Title>
             <Icon.LinePlot />
             {name}
           </Base.Title>
           <Flex.Box x align="center" empty>
+            {!hasUpdatePermission && (
+              <Base.Message>{name} is not editable</Base.Message>
+            )}
             <Flex.Box
               x
               gap="small"
@@ -88,7 +90,7 @@ const Internal = (): ReactElement => {
             )}
           </Flex.Box>
         </Base.Header>
-        {hasUpdatePermission ? (
+        {hasUpdatePermission && (
           <>
             <Tabs.Content itemKey="data">
               <Data />
@@ -106,8 +108,6 @@ const Internal = (): ReactElement => {
               <Annotations />
             </Tabs.Content>
           </>
-        ) : (
-          <Empty.Action message={`${name} is not editable`} />
         )}
       </Tabs.Frame>
     </Base.Content>
