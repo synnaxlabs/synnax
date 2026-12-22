@@ -404,7 +404,7 @@ struct ForwarderConfig {
     /// drain.
     x::telem::TimeSpan paced_lag = x::telem::SECOND;
     /// @brief the clock that times each op the Core takes, the stall bound, the waits
-    /// of paced writes, held_wait, and a run of live overlaps.
+    /// of paced writes, held_wait, and the time between live overlaps.
     std::function<std::chrono::steady_clock::time_point()>
         clock = std::chrono::steady_clock::now;
 };
@@ -464,7 +464,7 @@ class Forwarder {
     static constexpr int64_t SLOW_RUN = 3;
     /// @brief a live refusal within this time of the last one stops the forwarder, as
     /// the Core then refuses each frame that it sends. A live overlap within this time
-    /// of the last one backs off, and overlaps for this long stop the forwarder.
+    /// of the last one backs off.
     static constexpr std::chrono::nanoseconds REFUSAL_WINDOW = std::chrono::minutes(1);
     /// @brief the description of a lag from a write that waits for the queue to drain.
     static constexpr auto PACED_DESCRIPTION =
@@ -744,10 +744,8 @@ class Forwarder {
     std::chrono::steady_clock::time_point refused_at;
     /// @brief when the Core last refused a live frame.
     std::optional<std::chrono::steady_clock::time_point> refused_live_at;
-    /// @brief when the Core last reported a live overlap, and when the run of live
-    /// overlaps that each came within REFUSAL_WINDOW of the last began.
+    /// @brief when the Core last reported a live overlap.
     std::optional<std::chrono::steady_clock::time_point> overlapped_at;
-    std::chrono::steady_clock::time_point overlapping_since;
     /// @brief the channels that the authority filter dropped from the frames that the
     /// backlog writer sends, sorted. The writer opens on the channels that the filter
     /// kept, and a change closes it, so the Core gets whole groups.
@@ -853,7 +851,7 @@ class Forwarder {
         add(dropped.unspooled, "the Driver could not keep them for the Core");
         add(dropped.uncontrolled, "the task lacked control when it sent them again");
         add(dropped.refused, "the Core refused them when the Driver sent them again");
-        add(dropped.unconfirmed, "the Core was lost before it confirmed them");
+        add(dropped.unconfirmed, "an error came before the Core confirmed them");
         if (const auto n = dropped.uncontrolled_samples; n > 0) {
             if (!description.empty()) description += ' ';
             description += "Dropped " + std::to_string(n) +
@@ -943,9 +941,11 @@ class Forwarder {
             this->show(
                 "The Core refused frames",
                 this->with_drops(
-                    "The Driver sends each frame again alone, drops and counts the "
-                    "ones the Core refuses, and skips the ones at a time that the Core "
-                    "already holds. " +
+                    (this->spool == nullptr
+                         ? std::string("The Driver goes on with newer frames. ")
+                         : "The Driver sends each frame again alone, drops and counts "
+                           "the ones the Core refuses, and skips the ones at a time "
+                           "that the Core already holds. ") +
                     this->refused_err.data()
                 )
             );
@@ -3417,11 +3417,12 @@ class Forwarder {
     }
 
     /// @brief backs off after a transient Core error, or a refusal for the control
-    /// subject within subject_wait. After a live overlap or the first live refusal
-    /// within REFUSAL_WINDOW, it spools the queue and reopens. Any other Core error
-    /// stops the forwarder. After each live error, it keeps the frames sent since the
-    /// last commit in the spool, or drops and counts them. Returns false when the
-    /// forwarder must stop.
+    /// subject within subject_wait. After a live overlap it always reopens, and backs
+    /// off when overlaps repeat within REFUSAL_WINDOW. It also reopens after the first
+    /// live refusal within REFUSAL_WINDOW. With a spool, it spools the queue first. Any
+    /// other Core error stops the forwarder. After each live error, it keeps the frames
+    /// sent since the last commit in the spool, or drops and counts them. Returns false
+    /// when the forwarder must stop.
     /// @param live is true for an error from the frames or changes that the forwarder
     /// sent to an open writer, not from an open or a claim.
     bool wait(const x::errors::Error &err, const bool live = false) {
@@ -3432,16 +3433,66 @@ class Forwarder {
         // The Core holds a live frame, such as one that a lost writer sent. The live
         // writer claims no time before its first frame, so the Core reports this at
         // a write and not at the open. The backlog writer skips the frames that the
-        // Core holds. Overlaps that go on, as after the clock of the host steps back,
-        // back off and show on the task status until they stop the forwarder.
-        if (live && err.matches(x::errors::OVERLAP) && this->spool != nullptr &&
-            !this->expired()) {
+        // Core holds. Overlaps that go on, as while the clock of the host is behind the
+        // stamps of another writer, back off and show on the task status. They never
+        // stop the forwarder, as that would stop the control of the task.
+        if (live && err.matches(x::errors::OVERLAP) && !this->expired()) {
             const auto now = this->clock();
             const bool repeated = this->overlapped_at.has_value() &&
                                   now - *this->overlapped_at < REFUSAL_WINDOW;
             this->overlapped_at = now;
-            if (!repeated) this->overlapping_since = now;
-            if (repeated && now - this->overlapping_since >= REFUSAL_WINDOW) {
+            LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
+                         << " reopens its writer, since the Core holds a frame: "
+                         << err;
+            this->settle();
+            const bool spooled = this->spool != nullptr;
+            if (spooled)
+                this->spool_sent(!repeated);
+            else
+                this->drop_unconfirmed(&Drops::unconfirmed);
+            if (repeated || !spooled) {
+                this->refused_err = err;
+                this->refused_at = std::chrono::steady_clock::now();
+            }
+            if (!repeated) {
+                if (spooled) this->spool_queue();
+                return true;
+            }
+            if (this->back_off(err, spooled)) return true;
+            this->stop_queue(spooled);
+            return false;
+        }
+        // The Core refused a live frame, such as one older than a frame that another
+        // writer sent on a shared index, or than the last one that this writer sent, as
+        // after the clock of the host steps back. The frames sent since the last commit
+        // and the queue go to the spool, so the replay drops the refused frames, and
+        // the frames after them go on. Without a spool, the frames sent since the last
+        // commit drop. A second refusal within REFUSAL_WINDOW stops the forwarder, as
+        // the Core refuses what it sends. The client reports a refusal at a later
+        // write, so the count of frames sent since the last refusal cannot tell the
+        // cases apart.
+        if (live && refused(err) && !this->expired()) {
+            const bool spooled = this->spool != nullptr;
+            const auto now = std::chrono::steady_clock::now();
+            const bool repeated = this->refused_live_at.has_value() &&
+                                  now - *this->refused_live_at < REFUSAL_WINDOW;
+            this->refused_live_at = now;
+            if (!repeated) {
+                LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
+                             << " reopens its writer, since the Core refused a frame: "
+                             << err;
+                this->refused_err = err;
+                this->refused_at = now;
+                this->settle();
+                if (spooled) {
+                    this->spool_sent(false);
+                    this->spool_queue();
+                } else
+                    this->drop_unconfirmed(&Drops::unconfirmed);
+                return true;
+            }
+            // With no spool, a second refusal stops below as any other error does.
+            if (spooled) {
                 LOG(ERROR) << "[bypass.forwarder] " << this->config.subject.name
                            << " stopped: " << err;
                 {
@@ -3453,53 +3504,6 @@ class Forwarder {
                 this->settle();
                 return false;
             }
-            LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
-                         << " spools its queue, since the Core holds a frame: " << err;
-            this->settle();
-            this->spool_sent(!repeated);
-            if (!repeated) {
-                this->spool_queue();
-                return true;
-            }
-            this->refused_err = err;
-            this->refused_at = std::chrono::steady_clock::now();
-            if (this->back_off(err, true)) return true;
-            this->stop_queue(true);
-            return false;
-        }
-        // The Core refused a live frame, such as one older than a frame that another
-        // writer sent on a shared index. The frames sent since the last commit and the
-        // queue go to the spool, so the replay drops the refused frames, and the frames
-        // after them go on. A second refusal within REFUSAL_WINDOW stops the
-        // forwarder, as the Core refuses what it sends. The client reports a refusal at
-        // a later write, so the count of frames sent since the last refusal cannot tell
-        // the cases apart.
-        if (live && refused(err) && this->spool != nullptr && !this->expired()) {
-            const auto now = std::chrono::steady_clock::now();
-            const bool repeated = this->refused_live_at.has_value() &&
-                                  now - *this->refused_live_at < REFUSAL_WINDOW;
-            this->refused_live_at = now;
-            if (!repeated) {
-                LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
-                             << " spools its queue, since the Core refused a frame: "
-                             << err;
-                this->refused_err = err;
-                this->refused_at = now;
-                this->settle();
-                this->spool_sent(false);
-                this->spool_queue();
-                return true;
-            }
-            LOG(ERROR) << "[bypass.forwarder] " << this->config.subject.name
-                       << " stopped: " << err;
-            {
-                std::lock_guard lock(this->mu);
-                this->err = err;
-            }
-            this->spool_sent(true);
-            this->stop_queue(true);
-            this->settle();
-            return false;
         }
         const bool transient = err.matches(SPILL_UNREAD) || err.matches(SPILL_SHARED) ||
                                err.matches(SPILL_STORED) ||
