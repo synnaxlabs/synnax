@@ -14,7 +14,7 @@ import { bind } from "@/schematic/node/symbol/bind";
 import { useResolved } from "@/schematic/node/symbol/resolve";
 import { SYMBOL_VARIANT } from "@/schematic/node/symbol/spec";
 
-const NO_SYMBOL: schematic.symbol.Ref = { type: "missing" };
+const NO_SYMBOL: schematic.symbol.Ref = { type: "missing", key: "" };
 
 /**
  * @returns the channels that the node the config draws writes commands to, with no
