@@ -208,7 +208,6 @@ var _ = Describe("Cesium identity", func() {
 		id := l.TS.Identity().DB
 		Expect(id).ToNot(BeZero())
 		Expect(storedIdentity(l)).To(Equal(id))
-		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
 		write(ctx, l, 1, indexCh.Key, dataCh.Key)
 		written := MustSucceed(samplesOf(ctx, l))
 		Expect(closeLayer()).To(Succeed())
@@ -290,7 +289,6 @@ var _ = Describe("Cesium identity", func() {
 			ctx,
 			storage.LayerConfig{Dirname: dir, Version: "0.63.0"},
 		))
-		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
 		write(ctx, l, 1, indexCh.Key, dataCh.Key)
 		Expect(closeLayer()).To(Succeed())
 		name := onlyBackup(dir)
@@ -309,7 +307,6 @@ var _ = Describe("Cesium identity", func() {
 			storage.LayerConfig{Dirname: dir, Version: "0.63.0"},
 		))
 		id := l.TS.Identity().DB
-		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
 		write(ctx, l, 1, indexCh.Key, dataCh.Key)
 		Expect(closeLayer()).To(Succeed())
 		l, closeLayer = MustSucceed2(openOnLog(
@@ -521,7 +518,6 @@ var _ = Describe("Cesium identity", func() {
 		dir := newDataDir()
 		cfg := storage.LayerConfig{Dirname: dir, Version: "0.63.0"}
 		l, closeLayer := MustSucceed2(openOnLog(ctx, cfg))
-		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
 		write(ctx, l, 1, indexCh.Key, dataCh.Key)
 		Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
 		Expect(closeLayer()).To(Succeed())

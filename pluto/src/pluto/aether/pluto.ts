@@ -22,6 +22,7 @@ import { telem } from "@/telem/aether";
 import { control } from "@/telem/control/aether";
 import { theming } from "@/theming/aether";
 import { backdrop } from "@/vis/backdrop/aether";
+import { bandStrip } from "@/vis/bandStrip/aether";
 import { button } from "@/vis/button/aether";
 import { canvas } from "@/vis/canvas/aether";
 import { diagram } from "@/vis/diagram/aether";
@@ -42,6 +43,7 @@ import { value } from "@/vis/value/aether";
 export const createRegistry = (): aether.ComponentRegistry => ({
   ...alamos.REGISTRY,
   ...backdrop.REGISTRY,
+  ...bandStrip.REGISTRY,
   ...button.REGISTRY,
   ...canvas.REGISTRY,
   ...control.REGISTRY,

@@ -754,7 +754,7 @@ class ReadoutNodeConfig(LabeledConfig, NumericTelemConfig, StalenessConfig):
     fill_color: color_.Ref | None = None
     redline: color__.Scale = Field(default_factory=lambda: color__.Scale())
     units: str = ""
-    inline_size: int = Field(default=70, ge=1, le=65535)
+    inline_size: int | None = Field(default=None, ge=1, le=65535)
     level: text_.Level = "h4"
 
 

@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -32,11 +33,6 @@ var _ = Describe("Writer of data that starts on uncommitted stamps", func() {
 		GinkgoHelper()
 		db = mustOpenDBOnFS(ctx, fsys, opts...)
 		idx, d = GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: d, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
 	}
 	setup := func(ctx SpecContext, opts ...cesium.Option) {
 		GinkgoHelper()
@@ -46,6 +42,7 @@ var _ = Describe("Writer of data that starts on uncommitted stamps", func() {
 		GinkgoHelper()
 		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels:         []cesium.ChannelKey{key},
+			Types:            testutil.Types(withIndex(idx, d, telem.Int64T)...),
 			Clock:            idx,
 			Start:            telem.TimeStamp(start) * telem.SecondTS,
 			EnableAutoCommit: new(false),

@@ -25,26 +25,26 @@ import (
 // lacks. indexes maps each data channel to its index. An added index takes the highest
 // authority of the data channels it indexes, since a write to a data channel needs a
 // write to its index. cfg must hold one authority per key.
-func withIndexes(cfg Config, indexes map[cesium.ChannelKey]cesium.ChannelKey) Config {
+func withIndexes(cfg Config, indexes map[channel.Key]channel.Key) Config {
 	var (
 		n        = len(cfg.Keys)
 		existing = set.New(cfg.Keys...)
 		added    map[channel.Key]int
 	)
 	for i := range n {
-		idx, ok := indexes[uint32(cfg.Keys[i])]
-		if !ok || existing.Contains(channel.Key(idx)) {
+		idx, ok := indexes[cfg.Keys[i]]
+		if !ok || existing.Contains(idx) {
 			continue
 		}
-		if j, ok := added[channel.Key(idx)]; ok {
+		if j, ok := added[idx]; ok {
 			cfg.Authorities[j] = max(cfg.Authorities[j], cfg.Authorities[i])
 			continue
 		}
 		if added == nil {
 			added = make(map[channel.Key]int)
 		}
-		added[channel.Key(idx)] = len(cfg.Keys)
-		cfg.Keys = append(cfg.Keys, channel.Key(idx))
+		added[idx] = len(cfg.Keys)
+		cfg.Keys = append(cfg.Keys, idx)
 		cfg.Authorities = append(cfg.Authorities, cfg.Authorities[i])
 	}
 	return cfg
@@ -100,7 +100,7 @@ type stampGroup struct {
 	// declared holds the time groups of the set. It is nil for a group of one index.
 	declared []channel.Keys
 	// indexOf maps each data channel of declared to its index.
-	indexOf map[cesium.ChannelKey]cesium.ChannelKey
+	indexOf map[channel.Key]channel.Key
 	// size is the number of channels of declared.
 	size int
 	// seenIn holds, for each channel of declared, the last frame that held it with
@@ -123,7 +123,7 @@ type stampGroup struct {
 // The first stamp of each group is after cfg.Start.
 func newIndexStamper(
 	cfg Config,
-	indexes map[cesium.ChannelKey]cesium.ChannelKey,
+	indexes map[channel.Key]channel.Key,
 ) *indexStamper {
 	st := &indexStamper{groupOf: make(map[cesium.ChannelKey]stampKey)}
 	switch {
@@ -140,7 +140,7 @@ func newIndexStamper(
 	}
 	if len(cfg.TimeGroups) > 0 {
 		sets := newTimeSets(cfg.TimeGroups, func(k channel.Key) channel.Key {
-			return channel.Key(indexes[uint32(k)])
+			return indexes[k]
 		})
 		for _, ts := range sets {
 			g := &stampGroup{
@@ -172,7 +172,8 @@ func newIndexStamper(
 		// The data channels take no part in the check, so only their indexes are
 		// mapped.
 		for _, k := range keys {
-			idx, ok := indexes[k]
+			index, ok := indexes[channel.Key(k)]
+			idx := cesium.ChannelKey(index)
 			if _, mapped := st.groupOf[idx]; !ok || mapped {
 				continue
 			}
@@ -184,7 +185,8 @@ func newIndexStamper(
 	}
 	written := set.New(keys...)
 	for _, k := range keys {
-		idx, ok := indexes[k]
+		index, ok := indexes[channel.Key(k)]
+		idx := cesium.ChannelKey(index)
 		if !ok || !written.Contains(idx) {
 			continue
 		}
@@ -444,14 +446,14 @@ func (g *stampGroup) partialError(fr cesium.Frame) error {
 			}
 			for _, a := range in {
 				for _, b := range out {
-					index := g.indexOf[uint32(a)]
-					if index != g.indexOf[uint32(b)] {
+					index := g.indexOf[a]
+					if index != g.indexOf[b] {
 						continue
 					}
 					return channel.Error{Key: a, Err: errors.Wrap(
 						channel.Error{Key: b, Err: errors.Wrap(
 							channelInvalid(
-								channel.Key(index),
+								index,
 								"is the index channel of both, so a write holds both "+
 									"or neither",
 							),

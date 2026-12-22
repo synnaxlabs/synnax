@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -59,14 +60,20 @@ var _ = Describe(
 				opens string,
 			) {
 				db = mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
-				createWithIndex(ctx, db, clock, own, telem.Int64T)
-				Expect(db.CreateChannel(ctx, cesium.Channel{
-					Key: other, Index: clock, DataType: telem.Int64T,
-				})).To(Succeed())
+				types := testutil.Types(
+					testutil.Channel{
+						Key:      clock,
+						IsIndex:  true,
+						DataType: telem.TimestampT,
+					},
+					testutil.Channel{Key: own, Index: clock, DataType: telem.Int64T},
+					testutil.Channel{Key: other, Index: clock, DataType: telem.Int64T},
+				)
 				config := cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{clock, own},
 					Clock:    clock,
 					Start:    30 * telem.SecondTS,
+					Types:    types,
 				}
 				last := MustOpenContext(db.OpenWriter(ctx, config))
 				write(ctx, last, 30, 31)
@@ -96,6 +103,7 @@ var _ = Describe(
 								},
 							}},
 							Start: 10 * telem.SecondTS,
+							Types: types,
 						}))
 					}
 					MustSucceed2(d.Write(ctx, telem.UnaryFrame(
