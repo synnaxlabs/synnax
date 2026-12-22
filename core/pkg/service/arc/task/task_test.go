@@ -25,6 +25,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/analyzer/codes"
@@ -74,11 +75,11 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
-	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -368,8 +369,13 @@ var _ = Describe("Task", func() {
 		return cfgMap
 	}
 
-	// startText stores a task named name, runs prog in it, and stops it on cleanup.
-	startText := func(ctx context.Context, prog arc.Text, name string) task.Task {
+	// startWith stores a task named name, starts it with factory, and stops it on
+	// cleanup.
+	startWith := func(
+		ctx context.Context,
+		factory driver.Factory,
+		name string,
+	) task.Task {
 		GinkgoHelper()
 		svcTask := task.Task{
 			Key:    uuid.New(),
@@ -378,12 +384,16 @@ var _ = Describe("Task", func() {
 			Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 		}
 		createTask(ctx, svcTask)
-		t := MustSucceed(
-			newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
-		)
+		t := MustSucceed(factory.ConfigureTask(ctx, svcTask, "cmd-1"))
 		Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
 		DeferCleanup(func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) })
 		return svcTask
+	}
+
+	// startText stores a task named name, runs prog in it, and stops it on cleanup.
+	startText := func(ctx context.Context, prog arc.Text, name string) task.Task {
+		GinkgoHelper()
+		return startWith(ctx, newTextFactory(ctx, prog), name)
 	}
 
 	newTask := func(ctx context.Context, factory driver.Factory) driver.Task {
@@ -4769,7 +4779,7 @@ var _ = Describe("Task", func() {
 			)
 
 			It(
-				"Should stop on a stamp that falls below the last one",
+				"Should leave out a stamp that falls below the last one, with a warning",
 				func(ctx SpecContext) {
 					stamp := telem.Now()
 					t, svcTask, idx, out := forward(
@@ -4787,13 +4797,407 @@ var _ = Describe("Task", func() {
 								svcTask.ResourceID(),
 							)).
 							Entry(&stat).Exec(ctx, db)).To(Succeed())
-						g.Expect(stat.Details.Running).To(BeFalse())
-						g.Expect(stat.Message).To(Equal("Failed to write channel data"))
+						g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+						g.Expect(stat.Details.Running).To(BeTrue())
+						g.Expect(stat.Message).To(Equal("Core left out samples"))
+						g.Expect(stat.Description).
+							To(ContainSubstring(out.Name + " (1)"))
 					}).Should(Succeed())
-					Expect(t.Stop(ctx)).To(MatchError(validate.ErrValidation))
+					Expect(t.Stop(ctx)).To(Succeed())
 					values, stamps := readStored(ctx, idx, out)
 					Expect(values).To(Equal([]uint8{1, 2}))
 					Expect(stamps).To(Equal([]telem.TimeStamp{stamp, stamp + 1}))
+				},
+			)
+		})
+
+		Describe("Samples that the Core refuses for their time", func() {
+			// sample is one sample of a sensor.
+			type sample struct {
+				stamp telem.TimeStamp
+				value uint8
+			}
+			// openSensors opens a writer of sensors and their indexes from start. Each
+			// call of the returned function writes one frame with a sample of each.
+			openSensors := func(
+				ctx SpecContext,
+				start telem.TimeStamp,
+				sensors ...channel.Channel,
+			) func(...sample) {
+				GinkgoHelper()
+				keys := make(channel.Keys, 0, 2*len(sensors))
+				for _, s := range sensors {
+					keys = append(keys, s.Index(), s.Key())
+				}
+				w := MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           keys,
+					Start:          start,
+					ControlSubject: testSubject,
+				}))
+				return func(samples ...sample) {
+					GinkgoHelper()
+					series := make([]telem.Series, 0, 2*len(samples))
+					for _, s := range samples {
+						series = append(
+							series,
+							telem.NewSeriesV(s.stamp),
+							telem.NewSeriesV(s.value),
+						)
+					}
+					Expect(w.Write(frame.NewMulti(keys, series))).To(BeTrue())
+				}
+			}
+			// streamValves streams valves. The returned function waits until valve gets
+			// value.
+			streamValves := func(
+				ctx SpecContext,
+				valves ...channel.Channel,
+			) func(valve channel.Channel, value uint8) {
+				GinkgoHelper()
+				responses, closeStreamer := openTestStreamer(
+					ctx, channel.KeysFromChannels(valves), 4,
+				)
+				DeferCleanup(closeStreamer)
+				return func(valve channel.Channel, value uint8) {
+					GinkgoHelper()
+					Eventually(responses).Should(Receive(WithTransform(
+						func(res framer.StreamerResponse) (values []uint8) {
+							for _, s := range res.Frame.Get(valve.Key()).Series {
+								values = append(values, s.Unmarshal[uint8]()...)
+							}
+							return values
+						},
+						ContainElement(value),
+					)))
+				}
+			}
+			retrieveStatus := func(ctx SpecContext, t task.Task) (stat task.Status) {
+				GinkgoHelper()
+				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
+					Entry(&stat).Exec(ctx, db)).To(Succeed())
+				return stat
+			}
+			running := func(ctx SpecContext, t task.Task) bool {
+				GinkgoHelper()
+				return retrieveStatus(ctx, t).Details.Running
+			}
+			// matchWarning matches when the status of t is a warning, and t goes on.
+			matchWarning := func(ctx SpecContext, t task.Task) func(Gomega) {
+				return func(g Gomega) {
+					stat := retrieveStatus(ctx, t)
+					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+					g.Expect(stat.Details.Running).To(BeTrue())
+				}
+			}
+
+			// asText and asBlocks return an automation that sends each sample of first
+			// and second to valve.
+			asText := func(
+				ctx context.Context,
+				first, second, valve channel.Channel,
+			) driver.Factory {
+				GinkgoHelper()
+				return newTextFactory(ctx, arc.Text{Raw: fmt.Sprintf(
+					"%s -> %s\n%s -> %s\n",
+					first.Name, valve.Name, second.Name, valve.Name,
+				)})
+			}
+			asBlocks := func(
+				_ context.Context,
+				first, second, valve channel.Channel,
+			) driver.Factory {
+				GinkgoHelper()
+				node := func(key, typ string, ch channel.Channel) graphNodeSpec {
+					return graphNodeSpec{
+						key: key, typ: typ, cfg: map[string]any{"channel": ch.Key()},
+					}
+				}
+				edge := func(source, target string) graph.Edge {
+					return graph.Edge{
+						Source: ir.Handle{Node: source, Param: ir.DefaultOutputParam},
+						Target: ir.Handle{Node: target, Param: ir.DefaultInputParam},
+					}
+				}
+				nodes, inputs := buildGraphNodes(
+					node("first", "on", first), node("first_write", "write", valve),
+					node("second", "on", second), node("second_write", "write", valve),
+				)
+				return newGraphFactory(graph.Graph{
+					Nodes:  nodes,
+					Inputs: inputs,
+					Edges: graph.Edges{
+						edge("first", "first_write"), edge("second", "second_write"),
+					},
+				})
+			}
+
+			DescribeTable("Should go on, and send the next sample", func(
+				ctx SpecContext,
+				automation func(
+					ctx context.Context,
+					first, second, valve channel.Channel,
+				) driver.Factory,
+			) {
+				valveIdx, valve := createIndexed(ctx, "refused_valve")
+				_, first := createIndexed(ctx, "refused_first")
+				_, second := createIndexed(ctx, "refused_second")
+				receive := streamValves(ctx, valve)
+				t := startWith(
+					ctx,
+					automation(ctx, first, second, valve),
+					"test-refused",
+				)
+				stamp := telem.Now()
+				older := stamp.Add(-2 * telem.Millisecond)
+				later := stamp.Add(10 * telem.Second)
+				writeFirst := openSensors(ctx, stamp, first)
+				writeSecond := openSensors(ctx, older, second)
+				writeFirst(sample{stamp, 1})
+				receive(valve, 1)
+				writeSecond(sample{older, 2})
+				writeSecond(sample{later, 3})
+				receive(valve, 3)
+				Eventually(matchWarning(ctx, t)).Should(Succeed())
+				Eventually(func(g Gomega) {
+					values, stamps := readStored(ctx, valveIdx, valve)
+					g.Expect(values).To(Equal([]uint8{1, 3}))
+					g.Expect(stamps).To(Equal([]telem.TimeStamp{stamp, later}))
+				}).Should(Succeed())
+			},
+				Entry("of an automation in text", asText),
+				Entry("of an automation in blocks", asBlocks),
+			)
+
+			DescribeTable(
+				"Should store and send the samples after a click that is newer than one",
+				func(ctx SpecContext, age telem.TimeSpan, stored []uint8) {
+					valveIdx, valve := createIndexed(ctx, "refused_valve")
+					_, sensor := createIndexed(ctx, "refused_sensor")
+					receive := streamValves(ctx, valve)
+					t := startText(ctx, arc.Text{Raw: fmt.Sprintf(
+						"authority 100\n%s -> %s\n", sensor.Name, valve.Name,
+					)}, "test-refused-click")
+					click := telem.Now()
+					before := click.Add(-telem.Second)
+					later := click.Add(10 * telem.Second)
+					write := openSensors(ctx, before, sensor)
+					write(sample{before, 1})
+					receive(valve, 1)
+					keys := channel.Keys{valveIdx.Key(), valve.Key()}
+					person := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+						Keys:        keys,
+						Start:       click,
+						Authorities: []control.Authority{200},
+						ControlSubject: control.Subject{
+							Key:  "click",
+							Name: "Schematic",
+						},
+					}))
+					Expect(person.Write(frame.NewMulti(keys, []telem.Series{
+						telem.NewSeriesV(click),
+						telem.NewSeriesV[uint8](9),
+					}))).To(BeTrue())
+					receive(valve, 9)
+					Expect(person.Close()).To(Succeed())
+					write(sample{click.Add(-age), 2})
+					write(sample{later, 3})
+					receive(valve, 3)
+					write(sample{later.Add(telem.Second), 4})
+					receive(valve, 4)
+					Expect(running(ctx, t)).To(BeTrue())
+					Eventually(func(g Gomega) {
+						values, _ := readStored(ctx, valveIdx, valve)
+						g.Expect(values).To(Equal(stored))
+					}).Should(Succeed())
+				},
+				Entry(
+					"at the stamp of the click",
+					telem.TimeSpanZero, []uint8{1, 9, 3, 4},
+				),
+				Entry(
+					"in the gap before the click",
+					telem.Millisecond, []uint8{1, 2, 9, 3, 4},
+				),
+			)
+
+			It(
+				"Should count the samples in one warning a second",
+				func(ctx SpecContext) {
+					_, valve := createIndexed(ctx, "refused_valve")
+					_, first := createIndexed(ctx, "refused_first")
+					_, second := createIndexed(ctx, "refused_second")
+					receive := streamValves(ctx, valve)
+					t := startText(ctx, arc.Text{Raw: fmt.Sprintf(
+						"%s -> %s\n%s -> %s\n",
+						first.Name, valve.Name, second.Name, valve.Name,
+					)}, "test-refused-count")
+					stamp := telem.Now()
+					openSensors(ctx, stamp, first)(sample{stamp, 1})
+					receive(valve, 1)
+					var (
+						older  = stamp.Add(-telem.Second)
+						write  = openSensors(ctx, older, second)
+						start  = time.Now()
+						warned = make(set.Set[string])
+					)
+					for i := range 50 {
+						write(sample{older + telem.TimeStamp(i), 2})
+					}
+					Eventually(func() string {
+						stat := retrieveStatus(ctx, t)
+						if stat.Variant == status.VariantWarning {
+							warned.Add(stat.Description)
+						}
+						return stat.Description
+					}, 10*time.Second, 5*time.Millisecond).
+						Should(ContainSubstring(valve.Name + " (50)"))
+					most := int(time.Since(start)/time.Second) + 2
+					Expect(len(warned)).To(BeNumerically("<=", most))
+				},
+			)
+
+			It(
+				"Should store and send the newest sample of a cycle that also has a late "+
+					"one",
+				func(ctx SpecContext) {
+					valveIdx, valve := createIndexed(ctx, "refused_valve")
+					_, before := createIndexed(ctx, "refused_before")
+					_, first := createIndexed(ctx, "refused_first")
+					_, second := createIndexed(ctx, "refused_second")
+					receive := streamValves(ctx, valve)
+					t := startText(ctx, arc.Text{Raw: fmt.Sprintf(
+						"%s -> %s\n%s -> %s\n%s -> %s\n",
+						before.Name, valve.Name,
+						first.Name, valve.Name,
+						second.Name, valve.Name,
+					)}, "test-refused-newest")
+					stamp := telem.Now()
+					older := stamp.Add(-2 * telem.Millisecond)
+					newer := stamp.Add(2 * telem.Millisecond)
+					openSensors(ctx, stamp, before)(sample{stamp, 1})
+					receive(valve, 1)
+					// One frame gives the Arc both samples in one cycle, which it sends
+					// in the order of their time.
+					writeBoth := openSensors(ctx, older, first, second)
+					writeBoth(sample{newer, 2}, sample{older, 3})
+					receive(valve, 2)
+					Eventually(matchWarning(ctx, t)).Should(Succeed())
+					Eventually(func(g Gomega) {
+						values, stamps := readStored(ctx, valveIdx, valve)
+						g.Expect(values).To(Equal([]uint8{1, 2}))
+						g.Expect(stamps).To(Equal([]telem.TimeStamp{stamp, newer}))
+					}).Should(Succeed())
+				},
+			)
+
+			It(
+				"Should store and send the commands of the other valves of a cycle",
+				func(ctx SpecContext) {
+					var indexes, sensors, valves [3]channel.Channel
+					names := make([]string, 0, 2*len(valves)+2)
+					for i := range valves {
+						indexes[i], valves[i] = createIndexed(ctx, "refused_valve")
+						_, sensors[i] = createIndexed(ctx, "refused_sensor")
+						names = append(names, sensors[i].Name, valves[i].Name)
+					}
+					_, first := createIndexed(ctx, "refused_first")
+					names = append(names, first.Name, valves[1].Name)
+					receive := streamValves(ctx, valves[:]...)
+					t := startText(ctx, arc.Text{Raw: fmt.Sprintf(
+						strings.Repeat("%s -> %s\n", 4), lo.ToAnySlice(names)...,
+					)}, "test-refused-cycle")
+					stamp := telem.Now()
+					older := stamp.Add(-2 * telem.Millisecond)
+					writeFirst := openSensors(ctx, stamp, first)
+					// One frame gives the Arc all three samples in one cycle.
+					writeAll := openSensors(ctx, older, sensors[:]...)
+					writeFirst(sample{stamp, 1})
+					receive(valves[1], 1)
+					writeAll(sample{stamp, 2}, sample{older, 3}, sample{stamp, 4})
+					receive(valves[0], 2)
+					Eventually(matchWarning(ctx, t)).Should(Succeed())
+					Eventually(func(g Gomega) {
+						for i, want := range []uint8{2, 1, 4} {
+							values, _ := readStored(ctx, indexes[i], valves[i])
+							g.Expect(values).To(Equal([]uint8{want}))
+						}
+					}).Should(Succeed())
+				},
+			)
+
+			It(
+				"Should store and not send a command that is old, send the next one, and "+
+					"keep the old one in the warning after a late one",
+				func(ctx SpecContext) {
+					valveIdx, valve := createIndexed(ctx, "old_valve")
+					_, sensor := createIndexed(ctx, "old_sensor")
+					_, repeat := createIndexed(ctx, "old_repeat")
+					receive := streamValves(ctx, valve)
+					click := telem.Now()
+					person := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+						Keys:           channel.Keys{valveIdx.Key(), valve.Key()},
+						Start:          click,
+						ControlSubject: testSubject,
+					}))
+					Expect(person.Write(frame.NewMulti(
+						channel.Keys{valveIdx.Key(), valve.Key()},
+						[]telem.Series{
+							telem.NewSeriesV(click),
+							telem.NewSeriesV[uint8](1),
+						},
+					))).To(BeTrue())
+					Expect(person.Close()).To(Succeed())
+					receive(valve, 1)
+					t := startWith(ctx, newTextFactory(
+						ctx,
+						arc.Text{Raw: fmt.Sprintf(
+							"%s -> %s\n%s -> %s\n",
+							sensor.Name, valve.Name,
+							repeat.Name, valve.Name,
+						)},
+						arctask.FactoryConfig{StatusWindow: telem.Millisecond},
+					), "test-old")
+					old := click.Add(-2 * telem.Second)
+					next := click.Add(telem.Millisecond)
+					write := openSensors(ctx, old, sensor)
+					write(sample{old, 2})
+					Eventually(func(g Gomega) {
+						matchWarning(ctx, t)(g)
+						stat := retrieveStatus(ctx, t)
+						g.Expect(stat.Message).
+							To(Equal("Old commands stored, not sent on"))
+						g.Expect(stat.Description).To(SatisfyAll(
+							ContainSubstring(
+								"since the start, but did not send them on: "+
+									valve.Name+" (1).",
+							),
+							ContainSubstring("on the clock `"+valveIdx.Name+
+								"`, 2s before the other command"),
+						))
+					}).Should(Succeed())
+					write(sample{next, 3})
+					receive(valve, 3)
+					// The Arc moves a time equal to its last one 1 ns ahead, so only
+					// a lower one is late.
+					below := next - 1
+					openSensors(ctx, below, repeat)(sample{below, 4})
+					Eventually(func(g Gomega) {
+						matchWarning(ctx, t)(g)
+						stat := retrieveStatus(ctx, t)
+						g.Expect(stat.Message).
+							To(Equal("Old commands stored, not sent on"))
+						g.Expect(stat.Description).To(MatchRegexp(
+							`did not send them on: %[1]s \(1\)\..* The Core left out `+
+								`samples of these channels since the start: %[1]s \(1\)\.`,
+							valve.Name,
+						))
+					}).Should(Succeed())
+					Eventually(func(g Gomega) {
+						values, stamps := readStored(ctx, valveIdx, valve)
+						g.Expect(values).To(Equal([]uint8{2, 1, 3}))
+						g.Expect(stamps).To(Equal([]telem.TimeStamp{old, click, next}))
+					}).Should(Succeed())
 				},
 			)
 		})

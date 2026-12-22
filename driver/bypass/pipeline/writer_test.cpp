@@ -727,7 +727,7 @@ TEST(WriterTest, WriteFilterEndToEnd) {
     ASSERT_EQ(received.size(), 1);
 }
 
-/// @brief it should fail a later write with a permanent Core write error, after the
+/// @brief it should fail a later write once the Core refuses a second frame, after the
 /// bus already has the frame.
 TEST(WriterTest, WriteErrorPropagatesFromCore) {
     auto bus = std::make_shared<Bus>();
@@ -737,7 +737,7 @@ TEST(WriterTest, WriteErrorPropagatesFromCore) {
         std::make_shared<x::sync::List<x::telem::Frame>>(),
         std::vector<x::errors::Error>{},
         std::vector<x::errors::Error>{},
-        std::vector<int>{0}
+        std::vector<int>{0, 0}
     );
     WriterFactory factory(mock_factory, bus, states, 0, unindexed);
     auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));

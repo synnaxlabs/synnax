@@ -1093,6 +1093,12 @@ type WriterConfig struct {
 	// DataTypes names the data type that the writer writes for a channel of Keys, by
 	// key. A channel with no entry takes its data type at the open.
 	DataTypes map[channel.Key]telem.DataType `json:"data_types"`
+	// SkipsLate keeps the writer open when the time of a write does not fit. The write
+	// then leaves out the samples that do not fit, and stores and streams the rest. It
+	// also stores and does not stream each sample that is more than 1 s older than the
+	// last one of another control subject on its channel. The response names both in
+	// Late. A writer that only persists cannot set it.
+	SkipsLate bool `json:"skips_late"`
 }
 
 // WriterRequest represents a request to write telemetry data for a set of channels.
@@ -1114,6 +1120,9 @@ type WriterResponse struct {
 	// Clocks. For a writer with TimeGroups, Clocks holds the clock of each group
 	// instead, in the order of the groups. Groups that share an index share a clock.
 	Clocks channel.Keys `json:"clocks"`
+	// Late names the samples that a write did not stream for their time. A clock can
+	// have more than one entry. Only a writer with SkipsLate gets it.
+	Late []framer.WriterLate `json:"late,omitempty"`
 }
 
 type WriterStream = freighter.ServerStream[WriterRequest, WriterResponse]
@@ -1233,6 +1242,7 @@ func (s *Service) translateWriterResponse(
 		Authorized: res.Authorized,
 		Err:        s.errs.Encode(s.namer.Name(ctx, subject, res.Err), false),
 		End:        res.End,
+		Late:       res.Late,
 	}, true, nil
 }
 
@@ -1324,6 +1334,7 @@ func (s *Service) openWriter(
 		TimeOf:                   req.Config.TimeOf,
 		ArrivalTimed:             new(req.Config.ArrivalTimed),
 		DataTypes:                req.Config.DataTypes,
+		SkipsLate:                new(req.Config.SkipsLate),
 	}
 	w, picked, err := s.internal.NewTimedStreamWriter(ctx, cfg)
 	if err != nil {
