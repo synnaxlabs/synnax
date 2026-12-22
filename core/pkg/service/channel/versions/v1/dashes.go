@@ -104,8 +104,7 @@ func DashRename(r kv.Reader, channels map[Key]TextChannel) (*Renames, error) {
 
 // Dashes rewrites text of a v0.62 Core, which could read a '-' as a part of a name, for
 // Arc, which reads it as a minus. It puts each dashed channel name in quotes, and
-// writes
-// '_' for each '-' of a dashed name that the text declares.
+// writes '_' for each '-' of a dashed name that the text declares.
 type Dashes struct {
 	rewriter Rewriter
 	// locals holds the new name of each dashed name that a text declares.
