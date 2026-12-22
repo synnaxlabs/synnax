@@ -64,6 +64,7 @@ class Checker {
 
     mutable std::mutex mu;
     State current_state;
+    /// @brief guarded by mu.
     std::vector<std::function<void(const State &)>> on_change_handlers;
     bool version_warned = false;
 

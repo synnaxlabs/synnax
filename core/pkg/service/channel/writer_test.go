@@ -344,7 +344,7 @@ var _ = Describe("Writer", func() {
 							return svc.NewWriter(tx).Create(ctx, &ch2)
 						})).
 							To(MatchError(ContainSubstring(fmt.Sprintf(
-								"a channel named '%s' already exists at the top level",
+								"a channel named %s already exists",
 								ch.Name,
 							))))
 					},
@@ -1451,7 +1451,7 @@ var _ = Describe("Writer", func() {
 							Rename(ctx, ch.Key(), secondCh.Name, false)
 					})).
 						To(MatchError(ContainSubstring(
-							"a channel named '%s' already exists at the top level",
+							"a channel named %s already exists",
 							secondCh.Name,
 						)))
 				})
