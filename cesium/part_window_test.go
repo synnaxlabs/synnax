@@ -692,9 +692,10 @@ var _ = Describe("The parts that a read takes", func() {
 			}
 			Expect(read()).To(Equal(samples(0, 20)))
 			deleteKeys(db.DB, data1)
-			Eventually(func() (bool, error) {
-				return db.fs.Exists(channelKeyToPath(data1))
-			}).Should(BeFalse())
+			// Keys lists a deleted key until its delete ends, after its directory goes.
+			Eventually(db.Keys).WithTimeout(10 * time.Second).
+				ShouldNot(ContainElement(HaveField("Key", data1)))
+			Expect(db.fs.Exists(channelKeyToPath(data1))).To(BeFalse())
 			Expect(read()).To(BeEmpty())
 			for _, first := range []int{2000, 3000} {
 				Expect(write(ctx, db.DB, stamp(first), frame(first, 20), chs...)).

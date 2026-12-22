@@ -142,6 +142,50 @@ func (f syncRefuseFS) SyncDir(name string) error {
 	return f.FS.SyncDir(name)
 }
 
+// rootSyncGateFS holds the first sync of the root after the removal of target: it
+// closes entered, then waits for free.
+type rootSyncGateFS struct {
+	xfs.FS
+	target           string
+	removed          atomic.Bool
+	entered, release chan struct{}
+	free             func()
+}
+
+func newRootSyncGateFS(fs xfs.FS, target string) *rootSyncGateFS {
+	release := make(chan struct{})
+	return &rootSyncGateFS{
+		FS:      fs,
+		target:  target,
+		entered: make(chan struct{}),
+		release: release,
+		free:    sync.OnceFunc(func() { close(release) }),
+	}
+}
+
+func (f *rootSyncGateFS) Sub(name string) (xfs.FS, error) {
+	if name != "" {
+		return f.FS.Sub(name)
+	}
+	return f, nil
+}
+
+func (f *rootSyncGateFS) Remove(name string) error {
+	err := f.FS.Remove(name)
+	if err == nil && name == f.target {
+		f.removed.Store(true)
+	}
+	return err
+}
+
+func (f *rootSyncGateFS) SyncDir(name string) error {
+	if name == "" && f.removed.Swap(false) {
+		close(f.entered)
+		<-f.release
+	}
+	return f.FS.SyncDir(name)
+}
+
 var _ = Describe("Delete on the pointer log", func() {
 	var (
 		fs        *holdFS
@@ -1024,6 +1068,36 @@ var _ = Describe("Delete on the pointer log", func() {
 			})
 	})
 
+	It("Should refuse a write and a read of a deleted key after its directory goes, "+
+		"until the root syncs", func(ctx SpecContext) {
+		stop()
+		Expect(db.Close(ctx)).To(Succeed())
+		dir := strconv.FormatUint(uint64(data), 10)
+		gate := newRootSyncGateFS(xfs.NewMem(), dir)
+		fs = &holdFS{FS: gate}
+		open(ctx)
+		DeferCleanup(gate.free)
+		write(ctx, 10, 11)
+		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
+		Eventually(gate.entered).WithTimeout(10 * time.Second).Should(BeClosed())
+		Expect(fs.Exists(dir)).To(BeFalse())
+		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    testutil.Types(chs...),
+			Channels: keys,
+			Clock:    idx,
+			Start:    30 * telem.SecondTS,
+		})).Error().To(MatchError(cesium.ErrChannelNotFound))
+		Expect(db.Read(ctx, telem.TimeRangeMax, data)).Error().
+			To(MatchError(cesium.ErrChannelNotFound))
+		Expect(db.Keys()).To(ContainElement(
+			cesium.StoredKey{Key: data, Deleted: true},
+		))
+		gate.free()
+		awaitWriter(ctx, db, keys, idx, testutil.Types(chs...))
+		write(ctx, 30)
+		Expect(values(ctx, data)).To(Equal([]int64{30}))
+	})
+
 	Describe("A read between its calls", func() {
 		var iter *cesium.Iterator
 		BeforeEach(func() { DeferCleanup(func() { iter = nil }) })
@@ -1195,6 +1269,8 @@ var _ = Describe("Delete on the pointer log", func() {
 				WithArguments(dir).
 				WithTimeout(10 * time.Second).
 				Should(BeFalse())
+			// The delete ends after the directory goes, once the root syncs.
+			awaitWriter(ctx, db, keys, idx, testutil.Types(chs...))
 			write(ctx, 30)
 			Expect(iter.SeekFirst(ctx)).To(BeFalse())
 			Expect(iter.Error()).To(MatchError(cesium.ErrChannelNotFound))
