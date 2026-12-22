@@ -103,6 +103,7 @@ cc_test(
 cc_test(
     name = "calculator_test",
     srcs = ["calculator_test.cpp"],
+    data = ["//x/testdata/hold:loaded_stamps"],
     tags = [
         "external",
         "requires-core",
@@ -111,6 +112,8 @@ cc_test(
         "//arc/cpp/runtime/testutil:module",
         "//client/cpp/testutil",
         "//driver/arc",
+        "//vendor/wasmtime",
+        "//x/cpp/json",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],

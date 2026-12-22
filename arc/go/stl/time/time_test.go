@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/runtime/node"
+	"github.com/synnaxlabs/arc/stl/channels"
 	"github.com/synnaxlabs/arc/stl/strings"
 	stltestutil "github.com/synnaxlabs/arc/stl/testutil"
 	"github.com/synnaxlabs/arc/stl/time"
@@ -75,6 +76,7 @@ var _ = Describe("Time", func() {
 						wazero.NewRuntimeConfigInterpreter(),
 					),
 					strings.NewProgramState(),
+					channels.NewProgramState(nil, nil),
 					discard,
 				),
 			)
@@ -82,16 +84,30 @@ var _ = Describe("Time", func() {
 		})
 		It("Should reject a runtime without a strings state", func(ctx SpecContext) {
 			rt := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigInterpreter())
-			Expect(time.NewHost(ctx, rt, nil, discard)).Error().
+			Expect(time.NewHost(
+				ctx,
+				rt,
+				nil,
+				channels.NewProgramState(nil, nil),
+				discard,
+			)).Error().
 				To(MatchError(ContainSubstring("strings")))
 		})
 		It("Should reject a runtime without a reporter", func(ctx SpecContext) {
 			rt := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigInterpreter())
-			Expect(time.NewHost(ctx, rt, strings.NewProgramState(), nil)).Error().
+			Expect(time.NewHost(
+				ctx,
+				rt,
+				strings.NewProgramState(),
+				channels.NewProgramState(nil, nil),
+				nil,
+			)).Error().
 				To(MatchError(ContainSubstring("report")))
 		})
 		It("Should not create a node for format", func(ctx SpecContext) {
-			factory := MustSucceed(time.NewHost(ctx, nil, nil, nil))
+			factory := MustSucceed(
+				time.NewHost(ctx, nil, nil, channels.NewProgramState(nil, nil), nil),
+			)
 			Expect(factory.Create(node.Config{Node: ir.Node{Type: "format"}})).Error().
 				To(MatchError(query.ErrNotFound))
 		})
@@ -111,6 +127,7 @@ var _ = Describe("Time", func() {
 				ctx,
 				rt.Underlying(),
 				stringState,
+				channels.NewProgramState(nil, nil),
 				func(_ context.Context, message, description string) {
 					reports = append(reports, [2]string{message, description})
 				},
@@ -652,6 +669,7 @@ var _ = Describe("Time", func() {
 						wazero.NewRuntimeConfigInterpreter(),
 					),
 					strings.NewProgramState(),
+					channels.NewProgramState(nil, nil),
 					discard,
 				),
 			)
@@ -1037,6 +1055,7 @@ var _ = Describe("Time", func() {
 						wazero.NewRuntimeConfigInterpreter(),
 					),
 					strings.NewProgramState(),
+					channels.NewProgramState(nil, nil),
 					discard,
 				),
 			)
@@ -1475,7 +1494,9 @@ var _ = Describe("Time", func() {
 			})
 		}
 		BeforeEach(func(ctx SpecContext) {
-			factory = MustSucceed(time.NewHost(ctx, nil, nil, nil))
+			factory = MustSucceed(
+				time.NewHost(ctx, nil, nil, channels.NewProgramState(nil, nil), nil),
+			)
 			reported, deadlines, changed = nil, nil, nil
 		})
 		It("Should park an interval and report the error once", func(ctx SpecContext) {
@@ -1607,7 +1628,15 @@ var _ = Describe("Time", func() {
 			)
 			create := func(ctx context.Context, span telem.TimeSpan) {
 				GinkgoHelper()
-				factory := MustSucceed(time.NewHost(ctx, nil, nil, nil))
+				factory := MustSucceed(
+					time.NewHost(
+						ctx,
+						nil,
+						nil,
+						channels.NewProgramState(nil, nil),
+						nil,
+					),
+				)
 				g := graph.Graph{
 					Nodes: []graph.Node{{Key: "interval_1"}},
 					Inputs: map[string]msgpack.EncodedJSON{
@@ -1756,7 +1785,15 @@ var _ = Describe("Time", func() {
 				return MustSucceed(node.New(analyzed))
 			}
 			BeforeEach(func(ctx SpecContext) {
-				factory = MustSucceed(time.NewHost(ctx, nil, nil, nil))
+				factory = MustSucceed(
+					time.NewHost(
+						ctx,
+						nil,
+						nil,
+						channels.NewProgramState(nil, nil),
+						nil,
+					),
+				)
 				s = newState(ctx, telem.Second)
 			})
 			createWait := func() (node.Node, *node.State) {
@@ -1923,6 +1960,7 @@ var _ = Describe("Time", func() {
 						wazero.NewRuntimeConfigInterpreter(),
 					),
 					strings.NewProgramState(),
+					channels.NewProgramState(nil, nil),
 					discard,
 				),
 			)
@@ -2081,7 +2119,9 @@ var _ = Describe("Time", func() {
 	Describe("Variable inputs", func() {
 		var factory *time.Host
 		BeforeEach(func(ctx SpecContext) {
-			factory = MustSucceed(time.NewHost(ctx, nil, nil, nil))
+			factory = MustSucceed(
+				time.NewHost(ctx, nil, nil, channels.NewProgramState(nil, nil), nil),
+			)
 		})
 
 		// varConfig builds a config whose span input is var-bound: Value holds
