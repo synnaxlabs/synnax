@@ -206,8 +206,7 @@ type ProgramState struct {
 	// truncations holds the truncations since the last TakeTruncations.
 	truncations []Truncation
 	// mostAdded is the most series ingested for one channel that the program names
-	// since
-	// the last ClearReads.
+	// since the last ClearReads.
 	mostAdded uint64
 }
 
