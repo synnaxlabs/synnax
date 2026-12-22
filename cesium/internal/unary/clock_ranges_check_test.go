@@ -282,6 +282,67 @@ var _ = Describe("Ranges on two clocks", func() {
 		}
 	})
 
+	DescribeTable("Should keep the view in the bounds on the move after a seek, also "+
+		"after a seek that fails",
+		func(
+			seek func(*unary.Iterator, context.Context, telem.TimeStamp) bool,
+			ts telem.TimeStamp,
+			found bool,
+			move func(*unary.Iterator, context.Context, telem.TimeSpan) bool,
+			view telem.TimeRange,
+			values []float64,
+		) {
+			it := open(unary.IteratorConfig{})
+			it.SetBounds(telem.TimeRange{Start: 12, End: 17})
+			Expect(it.SeekFirst(ctx)).To(BeTrue())
+			Expect(seek(it, ctx, ts)).To(Equal(found))
+			move(it, ctx, 2*telem.Nanosecond)
+			Expect(it.Error()).To(Succeed())
+			Expect(it.View()).To(Equal(view))
+			var read []float64
+			for _, s := range ckFrame(it) {
+				read = append(read, s.Values...)
+			}
+			Expect(read).To(Equal(values))
+		},
+		Entry(
+			"SeekGE before the bounds, then Next",
+			(*unary.Iterator).SeekGE,
+			telem.TimeStamp(5),
+			true,
+			(*unary.Iterator).Next,
+			telem.TimeRange{Start: 12, End: 14},
+			[]float64{2, 3},
+		),
+		Entry(
+			"SeekLE after the bounds, then Prev",
+			(*unary.Iterator).SeekLE,
+			telem.TimeStamp(30),
+			true,
+			(*unary.Iterator).Prev,
+			telem.TimeRange{Start: 15, End: 17},
+			[]float64{5, 6},
+		),
+		Entry(
+			"SeekGE after the bounds, then Next",
+			(*unary.Iterator).SeekGE,
+			telem.TimeStamp(30),
+			false,
+			(*unary.Iterator).Next,
+			telem.TimeRange{Start: 17, End: 17},
+			nil,
+		),
+		Entry(
+			"SeekLE before the bounds, then Prev",
+			(*unary.Iterator).SeekLE,
+			telem.TimeStamp(5),
+			false,
+			(*unary.Iterator).Prev,
+			telem.TimeRange{Start: 12, End: 12},
+			nil,
+		),
+	)
+
 	Describe("Spans", func() {
 		It(
 			"Should read each range through the index of its own clock, forward",
