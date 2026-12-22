@@ -717,29 +717,6 @@ var _ = Describe("Pacer", Ordered, func() {
 				Expect(iter.Close()).To(Succeed())
 			})
 
-		It("Should give a latest value its stamp when the read also asks for its clock",
-			func(ctx SpecContext) {
-				fast, _ := create(ctx, "latest_clock_fast", span(1, 40), seconds)
-				create(ctx, "latest_clock_slow", span(1, 3), tens)
-				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "latest_clock",
-					Expression: "return latest_clock_fast + latest_clock_slow",
-					Primary:    new(fast.Key()),
-				}))
-				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
-					Keys:      []channel.Key{calc.Key(), fast.Index()},
-					Bounds:    telem.TimeRangeMax,
-					ChunkSize: 2,
-				}))
-				Expect(iter.SeekLast()).To(BeTrue())
-				Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
-				Expect(values(iter.Value().Get(calc.Key()).Series)).
-					To(Equal([]float32{35, 36}))
-				Expect(stamps(stampsOf(iter.Value(), calc.Key()).Series)).
-					To(ContainElements(stampsAt(5, 6)))
-				Expect(iter.Close()).To(Succeed())
-			})
-
 		It("Should give each calculation of a latest read its newest value",
 			func(ctx SpecContext) {
 				create(ctx, "latest_two_fast", span(1, 40), seconds)
@@ -863,6 +840,91 @@ var _ = Describe("Pacer", Ordered, func() {
 				},
 			)
 
+			DescribeTable(
+				"Should give the values their stamps in order, and each stamp once, when "+
+					"the read also asks for their clock",
+				func(
+					ctx SpecContext,
+					name string,
+					last float64,
+					chunkSize int64,
+					want []float32,
+					at, sent []float64,
+				) {
+					fast, index := create(ctx, name+"_fast", span(1, last), seconds)
+					create(ctx, name+"_slow", span(1, 3), tens)
+					calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+						Name:       name,
+						Expression: "return " + name + "_fast + " + name + "_slow",
+						Primary:    new(fast.Key()),
+					})).Key()
+					iter := open(ctx, chunkSize, calc, index.Key())
+					Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
+					Expect(values(iter.Value().Get(calc).Series)).To(Equal(want))
+					Expect(timesOf(iter.Value(), calc)).To(Equal(stampsAt(at...)))
+					Expect(stamps(iter.Value().Get(index.Key()).Series)).
+						To(ConsistOf(stampsAt(sent...)))
+					Expect(iter.Close()).To(Succeed())
+				},
+				Entry(
+					"and the values end before the newest stamps",
+					"clock_apart",
+					40.0,
+					int64(2),
+					[]float32{35, 36},
+					[]float64{5, 6},
+					[]float64{5, 6, 39, 40},
+				),
+				Entry(
+					"and the values end among the newest stamps",
+					"clock_among",
+					8.0,
+					int64(5),
+					[]float32{22, 33, 34, 35, 36},
+					span(2, 6),
+					span(2, 8),
+				),
+			)
+
+			It("Should give all the values of one stamp together, past the chunk size",
+				func(ctx SpecContext) {
+					fast, index := create(ctx, "equal_fast", span(1, 10), seconds)
+					overwrite(disk, index, stampsAt(span(1, 10)...),
+						stampsAt(1, 2, 3, 4, 5, 5, 5, 8, 9, 10))
+					create(ctx, "equal_slow", span(1, 3), tens)
+					calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+						Name:       "equal",
+						Expression: "return equal_fast + equal_slow",
+						Primary:    new(fast.Key()),
+					})).Key()
+					iter := open(ctx, 2, calc)
+					Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
+					Expect(values(iter.Value().Get(calc).Series)).
+						To(Equal([]float32{35, 36, 37}))
+					Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
+					Expect(values(iter.Value().Get(calc).Series)).
+						To(Equal([]float32{33, 34}))
+					Expect(iter.Close()).To(Succeed())
+				},
+			)
+
+			It("Should give no more values than the chunk size of a calculation that "+
+				"reads a running average", func(ctx SpecContext) {
+				fast, _ := create(ctx, "capped_fast", span(1, 40), seconds)
+				create(ctx, "capped_slow", span(1, 3), tens)
+				calculate(ctx, "capped_average", "capped_slow",
+					calculation.Operation{Variant: calculation.AvgOperation{}})
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "capped",
+					Expression: "return capped_fast + capped_slow + capped_average",
+					Primary:    new(fast.Key()),
+				})).Key()
+				iter := open(ctx, 2, calc)
+				Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
+				Expect(values(iter.Value().Get(calc).Series)).To(HaveLen(2))
+				Expect(iter.Close()).To(Succeed())
+			})
+
 			// beside creates a calculation that gives twice its input at each sample.
 			beside := func(ctx SpecContext, name string) channel.Key {
 				GinkgoHelper()
@@ -897,7 +959,7 @@ var _ = Describe("Pacer", Ordered, func() {
 					Expect(iter.Prev(iterator.AutoSpan)).To(BeFalse())
 					Expect(iter.Value().Count()).To(BeZero())
 					Expect(iter.Error()).To(MatchError(ContainSubstring(message)))
-					Expect(iter.Close()).To(Succeed())
+					Expect(iter.Close()).To(MatchError(ContainSubstring(message)))
 				},
 				Entry(
 					"in the calculation",
@@ -941,9 +1003,9 @@ var _ = Describe("Pacer", Ordered, func() {
 					Expect(values(iter.Value().Get(dense).Series)).
 						To(Equal([]float32{72, 74, 76, 78, 80}))
 					Expect(iter.Prev(iterator.AutoSpan)).To(BeFalse())
-					Expect(iter.Error()).
-						To(MatchError(ContainSubstring("integer divide by zero")))
-					Expect(iter.Close()).To(Succeed())
+					failed := MatchError(ContainSubstring("integer divide by zero"))
+					Expect(iter.Error()).To(failed)
+					Expect(iter.Close()).To(failed)
 				},
 			)
 

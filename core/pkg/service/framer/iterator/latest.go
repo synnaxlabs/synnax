@@ -10,6 +10,7 @@
 package iterator
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -48,10 +49,9 @@ func (p *pacer) part(ctx context.Context) error {
 		p.own = own
 	}
 	for _, o := range p.own {
-		o.clearErr()
 		o.bounds, o.positioned, o.onSample = p.bounds, true, p.onSample
 		o.cursor, o.prevStart = p.cursor, p.prevStart
-		o.pass, o.pending, o.apart, o.floors = pass{}, framer.Frame{}, true, nil
+		o.pass, o.pending, o.apart, o.floor = pass{}, framer.Frame{}, true, nil
 		o.late = nil
 	}
 	p.apart = true
@@ -111,66 +111,61 @@ func (p *pacer) runOwn(
 	return moved, err
 }
 
-// readFloors reads the first stamp of each input. A calculation has no output before
-// each of its inputs has a value. An input whose first stamp it cannot read sets no
-// floor, since the newest samples can still come.
-func (p *pacer) readFloors(ctx context.Context) error {
-	if p.floors != nil {
+// readFloor sets floor from the first stamp of each input. A calculation has no output
+// before each of its inputs has a value. An input whose first stamp it cannot read sets
+// no floor, since the newest samples can still come.
+func (p *pacer) readFloor(ctx context.Context) error {
+	if p.floor != nil {
 		return nil
 	}
 	var (
-		floors = make([]telem.TimeStamp, len(p.modules))
-		firsts = make(map[channel.Key]telem.TimeStamp, len(p.channels))
+		floor = telem.TimeStampMax
+		// firsts holds the first stamp of each stored input, and the stamp of each
+		// calculated one before which it has no output.
+		firsts = make(map[channel.Key]telem.TimeStamp, len(p.channels)+len(p.modules))
 	)
-	p.floor = telem.TimeStampMax
 	for i := range p.modules {
-		m := &p.modules[i]
-		floors[i] = telem.TimeStampMin
+		m, first := &p.modules[i], telem.TimeStampMin
 		for _, key := range m.inputs {
-			if j := slices.IndexFunc(p.modules[:i], func(o pacedModule) bool {
-				return o.Channel.Key() == key
-			}); j >= 0 {
-				floors[i] = max(floors[i], floors[j])
-				continue
-			}
-			ch, ok := p.channels[key]
+			stamp, ok := firsts[key]
 			if !ok {
-				continue
-			}
-			first, ok := firsts[key]
-			if !ok {
+				ch, stored := p.channels[key]
+				if !stored {
+					continue
+				}
 				var err error
-				if first, err = calculation.FirstStamp(ctx, p.framer, ch); err != nil {
+				if stamp, err = calculation.FirstStamp(ctx, p.framer, ch); err != nil {
 					if ctx.Err() != nil {
 						return err
 					}
-					first = telem.TimeStampMin
+					stamp = telem.TimeStampMin
 				}
-				firsts[key] = first
+				firsts[key] = stamp
 			}
-			floors[i] = max(floors[i], first)
+			first = max(first, stamp)
 		}
+		firsts[m.Channel.Key()] = first
 		if p.keep.Contains(m.Channel.Key()) {
-			p.floor = min(p.floor, floors[i])
+			floor = min(floor, first)
 		}
 	}
-	p.floors = floors
+	p.floor = &floor
 	return nil
 }
 
 // latest collects the output of the passes of a Prev of AutoSpan.
 type latest struct {
 	keep set.Set[channel.Key]
-	// fill is the number of samples to read back for. Under limited, latest gives no
-	// more than that of one calculation, but samples with one stamp stay together.
-	fill    int64
-	limited bool
+	// limit is the most samples that latest gives of one calculation, except that
+	// samples with one stamp stay together. It is 0 for no limit.
+	limit int64
 	// start is the stamp of the first sample that latest gives once it has cut older
 	// ones, or TimeStampMin.
 	start telem.TimeStamp
-	// count is the largest number of samples in the last cut of a calculation.
+	// count is the largest number of samples of a calculation in the last cut.
 	count int64
-	// pass holds the output of the current pass, which is older than out.
+	// pass holds the output of the current pass, which is older than out, and added
+	// how many samples it got since its last cut.
 	pass  []framer.Frame
 	added int64
 	out   framer.Frame
@@ -188,9 +183,9 @@ func (l *latest) most(fr framer.Frame) int64 {
 // add adds the output of one step of the current pass.
 func (l *latest) add(fr framer.Frame) error {
 	l.pass, l.added = append(l.pass, fr), l.added+l.most(fr)
-	// A cut comes only after 2 * fill new samples, so the cuts cost no more than the
+	// A cut comes only after 2 * limit new samples, so the cuts cost no more than the
 	// output.
-	if l.limited && l.added >= 2*l.fill {
+	if l.limit > 0 && l.added >= 2*l.limit {
 		l.pass, l.added = append(l.pass[:0], l.cut(frame.Merge(l.pass))), 0
 	}
 	return nil
@@ -208,7 +203,7 @@ func (l *latest) cut(fr framer.Frame) framer.Frame {
 	if l.start > telem.TimeStampMin {
 		_, fr = split(fr, l.start)
 	}
-	if l.count = l.most(fr); !l.limited || l.count <= l.fill {
+	if l.count = l.most(fr); l.limit == 0 || l.count <= l.limit {
 		return fr
 	}
 	var stamps []telem.TimeStamp
@@ -220,7 +215,7 @@ func (l *latest) cut(fr framer.Frame) framer.Frame {
 			stamps = append(stamps, t.Unmarshal[telem.TimeStamp]()...)
 		}
 	}
-	n := len(stamps) - int(l.fill)
+	n := len(stamps) - int(l.limit)
 	if n <= 0 {
 		return fr
 	}
@@ -234,68 +229,50 @@ func (l *latest) cut(fr framer.Frame) framer.Frame {
 // prevAuto reads back over the chunks of the primary inputs until it has output, and
 // with a chunk size, until the calculation has given that many samples. An operation
 // that runs from the start of a pass gives one value for each series that it takes, so
-// it gets the first chunk with output. The read stops at the floor. After the first
-// pass the clocks read wide chunks, and each pass takes twice the chunks of the one
-// before it, so a long stretch with no output costs no more for each sample than a read
-// of all of it. An error after the first pass ends the read back, and is late when the
-// read has output.
+// it gets the first chunk with output. The read stops at the floor. Each pass takes
+// twice the chunks of the one before it, so a long stretch with no output costs no more
+// for each sample than a read of all of it. An error after the first pass ends the read
+// back, and is late when the read has output.
 func (p *pacer) prevAuto(
 	ctx context.Context,
 	send func(framer.Frame) error,
 ) (bool, error) {
-	if err := p.readFloors(ctx); err != nil {
+	if err := p.readFloor(ctx); err != nil {
 		return false, err
 	}
 	var (
-		l      = &latest{keep: p.keep, fill: 1, start: telem.TimeStampMin}
+		l      = &latest{keep: p.keep, limit: p.fill, start: telem.TimeStampMin}
+		fill   = max(1, p.fill)
 		cursor = p.prevStart
 		low    = p.prevStart
 		sent   bool
 	)
-	if p.apart && !slices.ContainsFunc(p.modules, runs) {
-		l.fill, l.limited = p.fill, true
+	if slices.ContainsFunc(p.modules, runs) {
+		fill = 1
 	}
 	defer p.narrow()
-	for chunks := 1; l.count < l.fill; chunks *= 2 {
-		if low <= p.floor || low <= p.bounds.Start {
+	for chunks := 1; l.count < fill; chunks *= 2 {
+		if low <= *p.floor || low <= p.bounds.Start {
 			break
 		}
-		tr, found, err := p.leadChunks(
-			ctx,
-			telem.TimeRange{Start: p.bounds.Start, End: low},
-			false,
-			chunks,
-		)
-		if err != nil && chunks > 1 && ctx.Err() == nil {
-			p.late = err
-			break
-		}
+		tr, found, err := p.passBack(ctx, low, chunks, l)
 		if err != nil {
-			return false, err
+			if chunks == 1 || ctx.Err() != nil {
+				return false, err
+			}
+			p.pass, p.late = pass{}, err
+			break
 		}
 		if !found {
 			low = p.bounds.Start
 			break
 		}
-		if p.onSample {
-			tr.End = low
-		} else {
+		if chunks == 1 {
 			cursor = tr.End
 		}
-		if _, err = p.readPass(ctx, tr, l.add); err != nil {
-			if chunks > 1 && ctx.Err() == nil {
-				p.pass, p.late = pass{}, err
-				break
-			}
-			return false, err
-		}
-		l.endPass()
 		low, p.onSample = tr.Start, true
-		if err = p.widen(ctx); err != nil {
-			return false, err
-		}
 	}
-	if low <= p.floor {
+	if low <= *p.floor {
 		low = p.bounds.Start
 	}
 	p.cursor, p.prevStart = cursor, max(low, l.start)
@@ -303,6 +280,39 @@ func (p *pacer) prevAuto(
 		return sent, err
 	}
 	return false, p.late
+}
+
+// passBack runs a pass over the last n chunks of the primary inputs before end, and
+// adds its output to l. The clocks read wide chunks when n is above 1. It returns what
+// it read, or false when no primary input has a sample before end.
+func (p *pacer) passBack(
+	ctx context.Context,
+	end telem.TimeStamp,
+	n int,
+	l *latest,
+) (telem.TimeRange, bool, error) {
+	if n > 1 {
+		if err := p.widen(ctx); err != nil {
+			return telem.TimeRange{}, false, err
+		}
+	}
+	tr, found, err := p.leadChunks(
+		ctx,
+		telem.TimeRange{Start: p.bounds.Start, End: end},
+		false,
+		n,
+	)
+	if err != nil || !found {
+		return telem.TimeRange{}, false, err
+	}
+	if p.onSample {
+		tr.End = end
+	}
+	if _, err = p.readPass(ctx, tr, l.add); err != nil {
+		return telem.TimeRange{}, false, err
+	}
+	l.endPass()
+	return tr, true, nil
 }
 
 // runs returns true when an operation of m takes each sample since the start of the
@@ -319,113 +329,88 @@ func runs(m pacedModule) bool {
 
 // withStamps returns the samples of fr of the requested calculations, with each of
 // their stamps once. It leaves out the stamps that the stored read sent for the same
-// request.
+// request, and cuts each series where those start and end, so one series of stamps
+// holds all of its alignments.
 func (p *pacer) withStamps(fr framer.Frame) framer.Frame {
 	var (
 		out    framer.Frame
 		stamps = make(map[channel.Key][]telem.Series)
-		clocks channel.Keys
 	)
 	for i, key := range fr.RawKeys() {
 		if fr.ShouldExcludeRaw(i) || !p.keep.Contains(key) {
 			continue
 		}
 		s := fr.RawSeriesAt(i)
-		clock := channel.Key(s.Clock)
 		t, ok := fr.Time(i)
 		if !ok || t.Len() != s.Len() || p.untimed.Contains(key) {
 			out = out.Append(key, s)
 			continue
 		}
-		rest := []telem.Series{s}
-		for _, held := range p.storedStamps.Get(clock).Series {
-			var parts []telem.Series
-			for _, s := range rest {
-				before, in, after := around(s, t, held.AlignmentBounds())
-				if in.Len() > 0 {
-					out = out.Append(key, in)
-				}
-				parts = appendFilled(parts, before, after)
+		clock := channel.Key(s.Clock)
+		stored := p.storedStamps.Get(clock).Series
+		times := cutAround(t, t, stored)
+		for j, part := range cutAround(s, t, stored) {
+			out = out.Append(key, part)
+			if !slices.ContainsFunc(stored, func(held telem.Series) bool {
+				b := held.AlignmentBounds()
+				return b.Lower <= part.Alignment && part.Alignment < b.Upper
+			}) {
+				stamps[clock] = append(stamps[clock], times[j])
 			}
-			rest = parts
-		}
-		for _, s := range rest {
-			out = out.Append(key, s)
-			_, own, _ := around(t, t, s.AlignmentBounds())
-			if _, ok := stamps[clock]; !ok {
-				clocks = append(clocks, clock)
-			}
-			stamps[clock] = union(stamps[clock], own)
 		}
 	}
-	for _, clock := range clocks {
-		for _, t := range stamps[clock] {
+	for clock, series := range stamps {
+		for _, t := range joined(series) {
 			out = out.Append(clock, t)
 		}
 	}
 	return out
 }
 
-// appendFilled appends the series of more that hold samples to series.
-func appendFilled(series []telem.Series, more ...telem.Series) []telem.Series {
-	for _, s := range more {
-		if s.Len() > 0 {
-			series = append(series, s)
-		}
-	}
-	return series
-}
-
-// around returns the samples of s whose alignments are before, in, and after bounds. t
-// holds the stamps of a series that s is a part of.
-func around(
-	s, t telem.Series,
-	bounds telem.AlignmentBounds,
-) (before, in, after telem.Series) {
-	position := func(a telem.Alignment) int {
-		if a <= s.Alignment {
-			return 0
-		}
-		return int(min(uint64(a-s.Alignment), uint64(s.Len())))
-	}
-	from, to := position(bounds.Lower), position(bounds.Upper)
-	offset := int(s.Alignment - t.Alignment)
-	part := func(s telem.Series, pos int) (head, tail telem.Series) {
-		switch {
-		case pos <= 0:
-			head, tail = s, s
-			head.Data = nil
-			return head, tail
-		case pos >= int(s.Len()):
-			head, tail = s, s
-			tail.Data = nil
-			return head, tail
-		}
-		return cut(s, pos, t.ValueAt[telem.TimeStamp](offset+pos))
-	}
-	in, after = part(s, to)
-	before, in = part(in, from)
-	return before, in, after
-}
-
-// union returns held, disjoint series of the stamps of one clock, with the stamps of t.
-func union(held []telem.Series, t telem.Series) []telem.Series {
-	out := make([]telem.Series, 0, len(held)+1)
+// cutAround cuts s, whose stamps are t, where the alignments of each series of held
+// start and end, and returns the parts in order.
+func cutAround(s, t telem.Series, held []telem.Series) []telem.Series {
+	var (
+		cuts   []int
+		parts  []telem.Series
+		from   int
+		bounds = s.AlignmentBounds()
+	)
 	for _, h := range held {
-		a, b := h.AlignmentBounds(), t.AlignmentBounds()
-		if a.Upper <= b.Lower || b.Upper <= a.Lower {
-			out = append(out, h)
+		b := h.AlignmentBounds()
+		for _, a := range []telem.Alignment{b.Lower, b.Upper} {
+			if bounds.Lower < a && a < bounds.Upper {
+				cuts = append(cuts, int(a-bounds.Lower))
+			}
+		}
+	}
+	slices.Sort(cuts)
+	for _, pos := range slices.Compact(cuts) {
+		head, tail := cut(s, pos-from, t.ValueAt[telem.TimeStamp](pos))
+		parts, s, from = append(parts, head), tail, pos
+	}
+	return append(parts, s)
+}
+
+// joined returns series, which hold stamps of one clock, in order and with each stamp
+// once.
+func joined(series []telem.Series) []telem.Series {
+	slices.SortFunc(series, func(a, b telem.Series) int {
+		return cmp.Compare(a.Alignment, b.Alignment)
+	})
+	var out []telem.Series
+	for _, t := range series {
+		if len(out) == 0 || t.Alignment >= out[len(out)-1].AlignmentBounds().Upper {
+			out = append(out, t)
 			continue
 		}
-		if b.Lower < a.Lower {
-			h, t = t, h
+		last := &out[len(out)-1]
+		held := int(last.AlignmentBounds().Upper - t.Alignment)
+		if held < int(t.Len()) {
+			_, tail := cut(t, held, t.ValueAt[telem.TimeStamp](held))
+			last.Data = slices.Concat(last.Data, tail.Data)
+			last.TimeRange.End = tail.TimeRange.End
 		}
-		_, _, after := around(t, t, h.AlignmentBounds())
-		if after.Len() > 0 {
-			h.Data = slices.Concat(h.Data, after.Data)
-			h.TimeRange.End = after.TimeRange.End
-		}
-		t = h
 	}
-	return append(out, t)
+	return out
 }

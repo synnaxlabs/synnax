@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/codec"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -496,6 +497,38 @@ var _ = Describe("Read", func() {
 			Expect(json.Codec.Decode(terminator, &pld)).To(Succeed())
 			Expect(errors.NewCodec().Decode(pld)).To(MatchError(errFirstWrite.Error()))
 		})
+
+		DescribeTable("Should end the body with the error of a calculation that fails",
+			func(ctx SpecContext, latest uint32) {
+				index, channels := createIndexed(ctx, telem.Float32T)
+				write(
+					ctx,
+					index,
+					telem.NewSeriesSecondsTSV(1, 2, 3),
+					channels,
+					telem.NewSeriesV[float32](1, 2, 0),
+				)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					Expression: "return f32(100 / i64(" + channels[0].Name + "))",
+				}))
+				res := response(
+					[]svcchannel.Channel{calc},
+					nil,
+					svcframer.IteratorConfig{ChunkSize: int64(latest)},
+				)
+				res.Latest = latest
+				_, terminator := splitRecords(
+					MustSucceed(encode(ctx, frameEncoder, res)),
+				)
+				var pld errors.Payload
+				Expect(json.Codec.Decode(terminator, &pld)).To(Succeed())
+				Expect(errors.NewCodec().Decode(pld)).
+					To(MatchError(ContainSubstring("integer divide by zero")))
+			},
+			Entry("in a whole read", uint32(0)),
+			Entry("in a latest read", uint32(2)),
+		)
 
 		It("Should return an error when the value is not a read response", func(
 			ctx SpecContext,

@@ -172,11 +172,9 @@ type pacer struct {
 	// own holds a pacer for each requested calculation, which runs the requests while
 	// apart is true. It is nil for a read of one calculation.
 	own []*pacer
-	// floors holds the stamp of each module before which it has no output. It is nil
-	// until a Prev of AutoSpan reads it. floor is the earliest one of the requested
-	// calculations.
-	floors []telem.TimeStamp
-	floor  telem.TimeStamp
+	// floor is the stamp before which no requested calculation has output. It is nil
+	// until a Prev of AutoSpan reads it.
+	floor *telem.TimeStamp
 	// late is an error that a Prev found in older samples than those it gave. The next
 	// Next or Prev returns it.
 	late       error
@@ -463,7 +461,12 @@ func resetKeys(ops []calculation.Operation) set.Set[channel.Key] {
 
 // Flow implements confluence.Segment.
 func (p *pacer) Flow(sCtx signal.Context, opts ...confluence.Option) {
-	opts = append(opts, confluence.DeferErr(func() error { return p.close(sCtx) }))
+	opts = append(opts, confluence.DeferErr(func() error {
+		if err := p.close(sCtx); err != nil {
+			return err
+		}
+		return p.err
+	}))
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(p.Out)
 	if p.stored != nil {
@@ -590,7 +593,7 @@ func (p *pacer) run(
 		}
 	case CommandSetBounds:
 		p.bounds, p.positioned, p.pass, p.pending = req.Bounds, false, pass{}, framer.Frame{}
-		p.apart, p.floors, p.late = false, nil, nil
+		p.apart, p.floor, p.late = false, nil, nil
 		p.clearErr()
 		ok = true
 	case CommandValid:
@@ -603,17 +606,40 @@ func (p *pacer) run(
 	// A seek leaves no data in view, as it does for stored channels.
 	moved := req.Command == CommandNext || req.Command == CommandPrev
 	p.valid = moved && ok && err == nil
+	if p.valid {
+		p.clearLateClocks()
+	}
 	return ok, err
 }
 
 // clearErr clears the read error of the pacer and of each clock, so that Close does
-// not return a fault that a seek or SetBounds has cleared. A clock fails a read only
-// when the pacer does, so a pacer with no error has no clock to clear.
+// not return a fault that a seek or SetBounds has cleared. A clock keeps the error of a
+// read only when the pacer does, so a pacer with no error has no clock to clear.
 func (p *pacer) clearErr() {
 	if p.err == nil {
 		return
 	}
 	p.err = nil
+	p.clearClocks()
+	for _, o := range p.own {
+		o.err = nil
+		o.clearClocks()
+	}
+}
+
+// clearLateClocks clears the clocks that a late error stopped, so that Close does not
+// return it after a read that gave its values.
+func (p *pacer) clearLateClocks() {
+	if p.late != nil {
+		p.clearClocks()
+	}
+	for _, o := range p.own {
+		o.clearLateClocks()
+	}
+}
+
+// clearClocks clears the read error of each clock.
+func (p *pacer) clearClocks() {
 	for _, c := range p.clocks {
 		c.narrow.SetBounds(p.bounds)
 		if c.wide != nil {
@@ -627,7 +653,7 @@ func (p *pacer) clearErr() {
 func (p *pacer) seek(at telem.TimeStamp, tr telem.TimeRange) (bool, error) {
 	at = min(max(at, p.bounds.Start), p.bounds.End)
 	p.cursor, p.prevStart, p.positioned, p.onSample = at, at, true, false
-	p.pass, p.pending, p.apart, p.floors = pass{}, framer.Frame{}, false, nil
+	p.pass, p.pending, p.apart, p.floor = pass{}, framer.Frame{}, false, nil
 	p.late = nil
 	if tr.Span() <= 0 {
 		return false, nil
