@@ -202,7 +202,7 @@ describe("User.ProfileSettings picture", () => {
     await waitFor(() => expect(container.querySelector("img")).toBeNull());
     // A user who removed their picture can still take the provider's.
     await press(CHANGE);
-    await screen.findByText("Upload new picture");
+    await screen.findByText("Upload picture");
     expect(screen.queryByText("Remove picture")).toBeNull();
     await clickAndSettle("Use picture from provider");
     await screen.findByText(/appears the next time you log in/);

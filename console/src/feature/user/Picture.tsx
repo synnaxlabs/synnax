@@ -48,7 +48,7 @@ const Items = ({ onUpload, onReset, onRemove }: ItemsProps): ReactElement => {
     <Menu.Menu>
       <Menu.Item itemKey="upload" onClick={handleUpload}>
         <Icon.Import />
-        Upload new picture
+        {onRemove == null ? "Upload picture" : "Upload new picture"}
       </Menu.Item>
       {onReset != null && (
         <Menu.Item itemKey="reset" onClick={handleReset}>
