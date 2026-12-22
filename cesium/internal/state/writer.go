@@ -608,6 +608,9 @@ func (s *State) takeOverKey(w *Writer, key uint32, t uint8, start telem.TimeStam
 	}
 	if taken != nil {
 		taken.holder, taken.own = w, 0
+		if p, ok := taken.vis.Pointers.Last(); ok {
+			println(" takeover writer", w.cfg.Session, "key", key, "start", int64(start), "last", int64(p.Last))
+		}
 		w.held[key] = taken
 	}
 }
@@ -1679,6 +1682,7 @@ func (s *State) Switch(generation uint64) error {
 // leave records g, what a writer that closes or gives key away leaves of it, for each
 // writer that waits for key.
 func (s *State) leave(key uint32, g Gain) {
+	println(" leave key", key, "end", int64(g.End), "session", g.Session, "writers", len(s.writers))
 	for _, w := range s.writers {
 		if _, waits := w.unclaimed[key]; waits {
 			w.keepLeft(key, g)
@@ -1689,6 +1693,7 @@ func (s *State) leave(key uint32, g Gain) {
 // keepLeft records g, what a writer left of key, unless w has a record of later
 // samples.
 func (w *Writer) keepLeft(key uint32, g Gain) {
+	println("  keepLeft writer", w.cfg.Session, "key", key, "gets end", int64(g.End), "session", g.Session, "has", int64(w.left[key].End))
 	if g.End == 0 {
 		return
 	}
@@ -2170,6 +2175,7 @@ func (w *Writer) gain(key uint32) {
 		w.gained = make(map[uint32]Gain)
 	}
 	w.gained[key] = g
+	println("  gain writer", w.cfg.Session, "key", key, "end", int64(g.End), "session", g.Session)
 }
 
 // Gained returns the Gain of key, which a HandTo, a MoveTo, or a ClaimFree gave to w,
