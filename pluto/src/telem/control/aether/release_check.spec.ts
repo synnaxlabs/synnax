@@ -72,9 +72,10 @@ describe("Check: a release of a channel", { timeout: 30_000 }, () => {
     controller.acquire();
     await expect.poll(() => controller.state.status, POLL).toEqual("acquired");
     await controller.releaseAuthority([valve.key]);
-    const taken = opened;
+    const after = { opened, status: controller.state.status };
     controller.release();
     await expect.poll(() => controller.state.status, POLL).toEqual("released");
-    expect(taken).toEqual(1);
+    // The Core ended the only writer, so the controller holds none of its channels.
+    expect(after).toEqual({ opened: 1, status: "failed" });
   });
 });
