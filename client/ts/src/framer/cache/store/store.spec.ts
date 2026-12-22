@@ -858,6 +858,24 @@ describe("Store", () => {
       }
     });
 
+    it("should keep the block of a stored channel on the clock of a calculation", () => {
+      const store = createStore();
+      const data = new channel.Channel({
+        key: 900,
+        name: "data",
+        dataType: DataType.FLOAT32,
+        index: index.key,
+      });
+      store.setChannel(data);
+      const keys = [index.key, calc.key, data.key];
+      stream(store, 100, 0, [1, 2], keys);
+      stream(store, 101, 0, [1], keys);
+      store.yieldToHistory(calc.key, 100);
+      expect(held(store, calc.key)).toBe(0);
+      expect(held(store, data.key)).toBe(2);
+      expect(store.raw(data.key, 100).covers(BLOCK)).toBe(true);
+    });
+
     it("should keep a calculation's left blocks until the commit point passes them", () => {
       const clock = new ManualClock(BLOCK.end.add(TimeSpan.milliseconds(500)));
       const store = createStore({ now: clock.now });

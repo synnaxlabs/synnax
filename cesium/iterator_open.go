@@ -58,7 +58,7 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 	}
 	it.clocks = it.clockArr[:0]
 	if len(cfg.Timed) > 0 {
-		it.timed = set.New(cfg.Timed...)
+		it.timed, it.requested = set.New(cfg.Timed...), set.New(cfg.Channels...)
 		it.stamps = unary.NewStampCache()
 		it.late.Stamps = it.stamps
 	}
@@ -154,8 +154,9 @@ type logClock struct {
 	view  logView
 	src   logSource
 	first logSource
-	// spare holds the data sources after first that the read of c has yet to take. The
-	// open sizes it once, and it never moves, since the cursors keep their sources.
+	// spare holds the data sources after first that the open of the read has yet to
+	// take. The open sizes it once, and it never moves, since the cursors keep their
+	// sources. A key that joins after the open gets a source of its own.
 	spare []logSource
 	idx   index.Domain
 }
@@ -163,7 +164,9 @@ type logClock struct {
 // source returns the data source of key nth of the view of c.
 func (c *logClock) source(nth int) *logSource {
 	s := &c.first
-	if nth > 1 {
+	if nth > 1 && len(c.spare) == 0 {
+		s = &logSource{}
+	} else if nth > 1 {
 		s, c.spare = &c.spare[0], c.spare[1:]
 	}
 	*s = logSource{view: &c.view, nth: nth}
@@ -318,17 +321,17 @@ func (db *DB) openLogIterator(
 	cfg unary.IteratorConfig,
 ) (*unary.Iterator, error) {
 	cfg.Index = c
-	return db.engine.heldReads(key).OpenIterator(c.source(c.view.add(key)), &c.idx, cfg)
+	return db.engine.heldReads(key).
+		OpenIterator(c.source(c.view.join(key)), &c.idx, cfg)
 }
 
 // take opens the iterator of each key of the read that held no segment at the open or
-// at the last take and now holds one, on a clock of its own, at the bounds of the read.
-// A seek or SetBounds then places it, as it places the others. A data key joins a view
-// only before its first load, so each key that take opens gets its own clock, which
-// byClock does not hold: only the open looks clocks up. take reads the parts of a key
-// that only parts hold before it takes db.mu, and only when a part can hold a stamp in
-// the bounds. It returns the errors of those parts, and keeps their keys for the next
-// take.
+// at the last take and now holds one, at the bounds of the read. The key joins the view
+// of its home clock, as at the open, so the keys of one clock read one state in each
+// step. A seek or SetBounds then places it, as it places the others. take runs only
+// between the calls of the read. It reads the parts of a key that only parts hold
+// before it takes db.mu, and only when a part can hold a stamp in the bounds. It
+// returns the errors of those parts, and keeps their keys for the next take.
 func (i *Iterator) take() error {
 	i.untaken = false
 	if len(i.pending) == 0 || i.closed || i.gone != nil || i.db.closed.Load() {
@@ -364,18 +367,23 @@ func (i *Iterator) take() error {
 			keep = append(keep, key)
 			continue
 		}
-		c := db.newLogClock(clock)
-		c.view.want = 1
-		c.view.grow()
 		cfg := i.late
 		cfg.Bounds, cfg.Timed = i.bounds, i.timed.Contains(key)
-		u, err := db.openLogIterator(key, c, cfg)
-		if err != nil {
-			c.release()
+		// A failed open would leave the key in the view, and only cfg can fail it.
+		if err := unary.CheckIteratorConfig(cfg); err != nil {
 			i.pending = append(keep, i.pending[n:]...)
 			return errors.Join(errs, err)
 		}
-		i.clocks = append(i.clocks, c)
+		c := i.clock(clock)
+		if c == nil {
+			c = db.newLogClock(clock)
+			i.addClock(c)
+		}
+		u, err := db.openLogIterator(key, c, cfg)
+		if err != nil {
+			i.pending = append(keep, i.pending[n:]...)
+			return errors.Join(errs, err)
+		}
 		i.internal = append(i.internal, u)
 	}
 	i.pending = keep

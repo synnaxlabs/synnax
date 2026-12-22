@@ -54,20 +54,9 @@ func TestIngest(t *testing.T) {
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
-	// Storage picks a clock for the channels with no index, by a key of no channel.
-	var clocks atomic.Uint32
-	clocks.Store(1<<20 | 1<<19)
 	layer := DeferClose(storagetestutil.OpenLayer(
 		GinkgoT().Context(),
-		storage.LayerConfig{
-			ClockKeys: func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
-				keys := make([]cesium.ChannelKey, n)
-				for i := range keys {
-					keys[i] = clocks.Add(1)
-				}
-				return keys, nil
-			},
-		},
+		storage.LayerConfig{ClockKeys: newClockKeys()},
 	))
 	node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: layer.Layer})
 	db = node.DB
@@ -105,6 +94,20 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	StartRun(framerSvc.Run)
 })
+
+// newClockKeys returns a source of keys for the clocks that storage picks for the
+// channels with no index. No channel has one of the keys.
+func newClockKeys() func(context.Context, int) ([]cesium.ChannelKey, error) {
+	var last atomic.Uint32
+	last.Store(1<<20 | 1<<19)
+	return func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
+		keys := make([]cesium.ChannelKey, n)
+		for i := range keys {
+			keys[i] = last.Add(1)
+		}
+		return keys, nil
+	}
+}
 
 // createIndex creates an index channel with a unique name.
 func createIndex(ctx context.Context) channel.Channel {

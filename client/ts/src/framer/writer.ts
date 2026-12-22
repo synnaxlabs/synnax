@@ -121,7 +121,8 @@ const intermediateWriterConfigZ = baseWriterConfigZ.extend({
    * each stored data channel with no index channel is in exactly one group. A write
    * holds all or none of the channels of a group. A channel with an index channel that
    * is in no group takes the times of its index channel. Without it, the channels that
-   * have one index channel share their times.
+   * have one index channel share their times. The channels with no index channel then
+   * also share one time, and a write can hold some of them.
    */
   timeGroups: channel.paramsZ.array().optional(),
   /**

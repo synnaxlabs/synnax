@@ -1118,6 +1118,67 @@ var _ = Describe("Engine", func() {
 			}))
 		})
 
+		It("Should name the flow after its first channel when an index has the name "+
+			"in the config", func(ctx SpecContext) {
+			idx := createIndex(ctx)
+			indexed, ch := createData(ctx, idx, telem.Float64T), free(ctx)
+			var created []*ingestionconfigsv2.CreateIngestionConfigRequest
+			e := open(ctx, channel.Keys{indexed.Key(), ch.Key()}, ingest.Config{
+				Conn: configConn{ClientConnInterface: conn, created: &created},
+				Flow: idx.Name,
+			})
+			Expect(e.Upload(ctx, all, nil)).To(Succeed())
+			Expect(created).To(HaveLen(1))
+			Expect(created[0].Flows).To(HaveExactElements(
+				HaveField("Name", idx.Name),
+				HaveField("Name", ch.Name),
+			))
+		})
+
+		It("Should send more samples than one batch holds, on two clocks, once and in "+
+			"time order", func(ctx SpecContext) {
+			const count = 300
+			other, ch := free(ctx), free(ctx)
+			send := func(w *writer.Writer, first int, channels ...channel.Channel) {
+				GinkgoHelper()
+				seconds, data := make([]int, count), make([]float64, count)
+				for i := range count {
+					seconds[i], data[i] = first+i, float64(first+i)
+				}
+				series := make(map[channel.Key]telem.Series, len(channels))
+				for _, c := range channels {
+					series[c.Key()] = telem.NewSeries(data)
+				}
+				put(w, seconds, series)
+				Expect(w.Close()).To(Succeed())
+			}
+			w := openGroups(ctx, 1, channel.Keys{ch.Key(), other.Key()})
+			clock := w.Clocks()[ch.Key()]
+			send(w, 1, ch, other)
+			// The group of the older channel keeps the clock, so ch moves to a new one.
+			w = openGroups(
+				ctx,
+				count+1,
+				channel.Keys{other.Key()},
+				channel.Keys{ch.Key()},
+			)
+			Expect(w.Clocks()[ch.Key()]).ToNot(Equal(clock))
+			send(w, count+1, ch)
+			sent := &sentConn{
+				ClientConnInterface: conn,
+				sent:                make(map[int][]telem.TimeStamp),
+			}
+			e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{Conn: sent})
+			tr := telem.TimeRange{Start: at(0), End: at(2*count + 1)}
+			Expect(e.Upload(ctx, tr, nil)).To(Succeed())
+			want := make([]telem.TimeStamp, 2*count)
+			for i := range want {
+				want[i] = at(i + 1)
+			}
+			Expect(sent.times(0)).To(Equal(want))
+			Expect(rec.samples()).To(BeEquivalentTo(2 * count))
+		})
+
 		It(
 			"Should make the ingestion config that v0.62 makes when each channel has an "+
 				"index",
@@ -1394,6 +1455,80 @@ var _ = Describe("Engine", func() {
 				}))
 				Expect(server.Invalid()).To(BeEmpty())
 			})
+
+			It("Should send the samples that only storage holds before a live one",
+				func(ctx SpecContext) {
+					ch := free(ctx)
+					probe, waitLive := openProbe(ctx)
+					cfg, sent := liveConfig()
+					keys := channel.Keys{ch.Key(), probe.Key()}
+					stop := stream(ctx, open(ctx, keys, cfg), ingest.Positions{
+						ch.Key():    at(0),
+						probe.Key(): at(0),
+					})
+					waitLive(sent, 1)
+					w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+						Keys:           channel.Keys{ch.Key()},
+						Mode:           framer.WriterModePersistOnly,
+						Start:          at(1),
+						ControlSubject: testSubject,
+						Sync:           new(true),
+					}))
+					put(w, []int{1, 2}, map[channel.Key]telem.Series{
+						ch.Key(): telem.NewSeriesV(1.0, 2.0),
+					})
+					Expect(w.Close()).To(Succeed())
+					w = openGroups(ctx, 3, channel.Keys{ch.Key()})
+					put(w, []int{3}, map[channel.Key]telem.Series{
+						ch.Key(): telem.NewSeriesV(3.0),
+					})
+					Expect(w.Close()).To(Succeed())
+					Eventually(func() []telem.TimeStamp { return sent.times(0) }).
+						Should(Equal([]telem.TimeStamp{at(1), at(2), at(3)}))
+					Expect(stop()).To(Succeed())
+				})
+
+			It("Should send two samples with one stamp when a batch ends between them",
+				func(ctx SpecContext) {
+					ch := free(ctx)
+					probe, waitLive := openProbe(ctx)
+					// Storage refuses a stamp twice on one clock, so only a writer that
+					// stores nothing can send one.
+					w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+						Keys:           channel.Keys{ch.Key()},
+						Mode:           framer.WriterModeStreamOnly,
+						Start:          at(1),
+						ControlSubject: testSubject,
+						Sync:           new(true),
+					}))
+					DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+					cfg, sent := liveConfig()
+					keys := channel.Keys{ch.Key(), probe.Key()}
+					stop := stream(ctx, open(ctx, keys, cfg), ingest.Positions{
+						ch.Key():    at(0),
+						probe.Key(): at(0),
+					})
+					waitLive(sent, 1)
+					// A batch holds 256 requests, so the 256th sample ends the first
+					// one.
+					const count, batch = 300, 256
+					seconds, data := make([]int, count), make([]float64, count)
+					want := make([]telem.TimeStamp, count)
+					for i := range count {
+						seconds[i], data[i] = i+1, float64(i)
+						if i >= batch {
+							seconds[i] = i
+						}
+						want[i] = at(seconds[i])
+					}
+					Expect(want[batch]).To(Equal(want[batch-1]))
+					put(w, seconds, map[channel.Key]telem.Series{
+						ch.Key(): telem.NewSeries(data),
+					})
+					Eventually(func() []telem.TimeStamp { return sent.times(0) }).
+						Should(Equal(want))
+					Expect(stop()).To(Succeed())
+				})
 
 			It("Should resume a channel that moved to another clock with no repeat",
 				func(ctx SpecContext) {
@@ -2878,8 +3013,10 @@ var _ = Describe("Engine", func() {
 				chPoints := func() []fake.Point { return server.Points("stand", ch.Name) }
 				Eventually(chPoints).WithTimeout(5 * time.Second).Should(HaveLen(2))
 				behind := func() ingest.ChannelPositions { return rec.last().Behind }
-				Consistently(behind, 100*time.Millisecond, 10*time.Millisecond).
-					Should(HaveKey(ch.Key()))
+				// The engine can send the first two values and end their hold before it
+				// takes the frame of the last two, which holds the channel again.
+				Eventually(behind).WithPolling(10 * time.Millisecond).
+					MustPassRepeatedly(10).Should(HaveKey(ch.Key()))
 				_, authorized = MustSucceed2(values.Commit())
 				Expect(authorized).To(BeTrue())
 				Expect(values.Close()).To(Succeed())

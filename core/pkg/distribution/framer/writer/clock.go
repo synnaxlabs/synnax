@@ -36,7 +36,8 @@ import (
 // writer of its own, with one group per clock, and is a member of the entry of each of
 // its clocks. Its open claims only the keys that no other writer holds. At its first
 // write of a key that another member holds, the key moves to it through
-// cesium.DB.Handoff. A transfer of control moves no key.
+// cesium.DB.Handoff. A key of a group with no index moves through cesium.DB.Takeover,
+// also from a member of another entry. A transfer of control moves no key.
 //
 // Lock order: the entries in rising order of clock, then a Cesium writer, then a claim,
 // then a gate region. The SyncClock of a group takes no entry lock, so a Cesium call
@@ -47,11 +48,12 @@ type clockEntry struct {
 	// clock is the key of the entry: the clock, or for a group with no index the first
 	// channel of the group.
 	clock cesium.ChannelKey
-	// data is true for the entry of a group with no index. Storage picks the clock of
+	// unindexed is true for the entry of a group with no index. Storage picks the clock
+	// of
 	// each member at its open, and never one that another writer holds, so no two
-	// members share a clock and no handoff moves a key between them.
-	data bool
-	ctl  *controlled
+	// members share a clock, and a key moves between them through cesium.DB.Takeover.
+	unindexed bool
+	ctl       *controlled
 	// members holds the sessions with a shared writer on the clock, by the key of their
 	// control subject. A member joins before its writer opens, so a write that the open
 	// of the member refuses finds it.
@@ -279,12 +281,12 @@ func (e *clockEntry) movedTo(m *clockMember) (*clockMember, bool) {
 // member that holds them, the clock's holder first. A part move first commits the
 // stamps of the clock's holder, so that the commit of the move stores the data against
 // them. It returns false when a holder is no member, such as a writer that only
-// persists, or when e is the entry of a group with no index, and the write keeps its
-// refusal. It returns the ready channel of a member whose writer did not open yet, and
-// the channel of a write that stored samples through a writer that the handoff commits
-// and did not relay them, so the caller waits for it with no lock held and writes
-// again. A handoff that the writer from refuses closes from, whose session then fails,
-// and the next write of to claims the keys. The caller holds mu.
+// persists, and the write keeps its refusal. It returns the ready channel of a member
+// whose writer did not open yet, and the channel of a write that stored samples through
+// a writer that the handoff commits and did not relay them, so the caller waits for it
+// with no lock held and writes again. A handoff that the writer from refuses closes
+// from, whose session then fails, and the next write of to claims the keys. The caller
+// holds mu.
 func (e *clockEntry) handOff(
 	ctx context.Context,
 	ts *cesium.DB,
@@ -292,9 +294,6 @@ func (e *clockEntry) handOff(
 	held cesium.HeldError,
 	keys []cesium.ChannelKey,
 ) (<-chan struct{}, bool, error) {
-	if e.data {
-		return nil, false, nil
-	}
 	froms, wait, members := e.holders(held, to)
 	if wait != nil || !members {
 		return wait, members, nil
@@ -314,14 +313,7 @@ func (e *clockEntry) handOff(
 		dirty := from.dirty()
 		err := ts.Handoff(ctx, e.clock, from.w, to.w, keys...)
 		if errors.Is(err, cesium.ErrHandoffRefused) {
-			e.ins.L.Warn(
-				"closed a writer that refused a handoff of its keys",
-				zap.Uint32("clock", e.clock),
-				zap.Error(err),
-			)
-			if cErr := from.w.Close(ctx); cErr != nil {
-				from.lose(cErr)
-			}
+			e.closeRefused(ctx, from, err)
 			continue
 		}
 		if err != nil {
@@ -339,6 +331,88 @@ func (e *clockEntry) handOff(
 		}
 	}
 	return nil, true, nil
+}
+
+// closeRefused closes the writer of from, which refused with err to give keys, so that
+// its claims are free. The session of from then fails. The caller holds mu.
+func (e *clockEntry) closeRefused(ctx context.Context, from *clockMember, err error) {
+	key := "clock"
+	if e.unindexed {
+		key = "channel"
+	}
+	e.ins.L.Warn(
+		"closed a writer that refused a handoff of its keys",
+		zap.Uint32(key, e.clock),
+		zap.Error(err),
+	)
+	if cErr := from.w.Close(ctx); cErr != nil {
+		from.lose(cErr)
+	}
+}
+
+// takeOver moves to the shared writer of to, a member of a group with no index, each of
+// keys that the claims of held hold. The holders are members of entries, the entries of
+// every group that holds one of keys. It returns false when a holder is no member, and
+// the ready channel or the relay channel that the caller waits for, as handOff does. A
+// holder that refuses closes, and the next write of to claims its keys. The caller
+// holds the locks of entries.
+func takeOver(
+	ctx context.Context,
+	ts *cesium.DB,
+	entries []*clockEntry,
+	to *clockMember,
+	held cesium.HeldError,
+	keys []cesium.ChannelKey,
+) (<-chan struct{}, bool, error) {
+	type holding struct {
+		e    *clockEntry
+		from *clockMember
+	}
+	var froms []holding
+	for _, h := range held.Holders {
+		s, ok := h.(control.Subject)
+		if !ok {
+			return nil, false, nil
+		}
+		if s.Key == to.subject.Key {
+			continue
+		}
+		found := false
+		for _, e := range entries {
+			from := e.members[s.Key]
+			if from == nil || !sharesAny(from.keys, keys) {
+				continue
+			}
+			if from.w == nil {
+				return from.ready, true, nil
+			}
+			froms, found = append(froms, holding{e: e, from: from}), true
+		}
+		if !found {
+			return nil, false, nil
+		}
+	}
+	for _, h := range froms {
+		if relayed := h.from.relaying.Load(); relayed != nil {
+			return *relayed, true, nil
+		}
+	}
+	for _, h := range froms {
+		err := ts.Takeover(ctx, h.from.w, to.w, keys...)
+		if errors.Is(err, cesium.ErrHandoffRefused) {
+			h.e.closeRefused(ctx, h.from, err)
+		} else if err != nil {
+			return nil, false, err
+		}
+	}
+	return nil, true, nil
+}
+
+// sharesAny reports whether a and b hold one key.
+func sharesAny(a, b []cesium.ChannelKey) bool {
+	return slices.ContainsFunc(a, func(k cesium.ChannelKey) bool {
+		return slices.Contains(b, k)
+	})
 }
 
 // unrelayed returns the channel of a write in flight that stored samples through the
@@ -471,6 +545,8 @@ type clockWriter struct {
 	deferred *channel.Channel
 	// took is true once the session took the clock at its first frame that held it.
 	took bool
+	// unindexed is the group of a handle whose keys have no index, or nil.
+	unindexed *unindexedGroup
 }
 
 // lock locks the entry of an own writer in the entry's own to read.
@@ -757,6 +833,12 @@ func lockEntries(ws []*clockWriter) func() {
 			entries = append(entries, c.entry)
 		}
 	}
+	return lockAll(entries)
+}
+
+// lockAll locks entries, which are in rising order of their keys, and returns the
+// function that unlocks them.
+func lockAll(entries []*clockEntry) func() {
 	for _, e := range entries {
 		e.mu.Lock()
 	}

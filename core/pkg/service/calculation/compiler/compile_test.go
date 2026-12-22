@@ -459,6 +459,28 @@ var _ = Describe("Join", func() {
 		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(0))
 	})
 
+	It("Should pair a calculation of a stored input with no index by its stamps", func(
+		ctx SpecContext,
+	) {
+		timed(ctx, "join_picked_a")
+		create(ctx, channel.Channel{Name: "join_picked_s", DataType: telem.Float32T})
+		scaled := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       "join_picked_scaled",
+			Expression: "return join_picked_s * 2",
+		}))
+		mod := MustSucceed(compileCalc(
+			ctx,
+			"join_picked",
+			"return join_picked_a + join_picked_scaled",
+			func(c *calculation.Calculation) { c.Primary = new(scaled.Key()) },
+		))
+		n := MustBeOk(joinNode(mod))
+		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
+		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(0))
+		Expect(mod.Primary).To(Equal(scaled.Key()))
+		Expect(mod.Clock).To(BeZero())
+	})
+
 	It("Should pair a calculation with no clock by arrival", func(ctx SpecContext) {
 		timed(ctx, "join_unclocked_a")
 		u := unclocked(ctx, "join_unclocked_u")

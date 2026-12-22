@@ -76,11 +76,7 @@ export const formSchema = channel.payloadZ
       message: "Index channel must have data type TIMESTAMP",
       path: ["dataType"],
     },
-  )
-  .refine((v) => v.isIndex || v.index !== 0 || v.virtual, {
-    message: "Data channel must have an index",
-    path: ["index"],
-  });
+  );
 
 export const formPath = deep.path<z.infer<typeof formSchema>>();
 

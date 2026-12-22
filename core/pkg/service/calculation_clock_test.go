@@ -443,8 +443,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 		l := upgrade(ctx)
 
 		Expect(retrieveChannel(l, ctx, tempFTime.Key()).IsIndex).To(BeTrue())
-		Expect(retrieveChannel(l, ctx, tempF.Key()).Index()).
-			To(Equal(tempFTime.Key()))
+		Expect(retrieveChannel(l, ctx, tempF.Key()).LocalIndex).To(BeZero())
 		Expect(exists(l, ctx, doubledTime.Key())).To(BeFalse())
 		Expect(retrieveChannel(l, ctx, doubled.Key()).LocalIndex).To(BeZero())
 		Expect(retrievePlot(l, ctx, plot.Key).Channels.Y1).
@@ -452,8 +451,10 @@ var _ = Describe("Calculation clock upgrade", func() {
 		ws := warnings(l, ctx)
 		Expect(ws).To(HaveLen(1))
 		Expect(ws[0].Description).To(ContainSubstring(
-			"The upgrade kept `temp_f_time` because these records refuse its delete: ",
+			"The upgrade kept `temp_f_time`, but the calculation no longer writes to " +
+				"it. These records refuse its delete: ",
 		))
+		Expect(ws[0].Description).ToNot(ContainSubstring("also stay on"))
 		table := sift.StreamConfig{}.CustomTypeName()
 		Expect(ws[0].Description).To(ContainSubstring(holder(
 			resource.Type(table),
@@ -488,20 +489,26 @@ var _ = Describe("Calculation clock upgrade", func() {
 		l := upgrade(ctx)
 
 		Expect(exists(l, ctx, tempFTime.Key())).To(BeTrue())
-		for _, ch := range []channel.Channel{shared, tempF} {
-			Expect(retrieveChannel(l, ctx, ch.Key()).Index()).
-				To(Equal(tempFTime.Key()))
-		}
+		Expect(retrieveChannel(l, ctx, shared.Key()).Index()).
+			To(Equal(tempFTime.Key()))
+		Expect(retrieveChannel(l, ctx, tempF.Key()).LocalIndex).To(BeZero())
 		Expect(retrievePlot(l, ctx, plot.Key).Channels.Y1).
 			To(Equal([]channel.Key{tempFTime.Key()}))
 		ws := warnings(l, ctx)
 		Expect(ws).To(HaveLen(1))
 		Expect(ws[0].Description).To(ContainSubstring(
-			"The upgrade kept `temp_f_time` because these records refuse its delete: " +
+			"The upgrade kept `temp_f_time`, but the calculation no longer writes to " +
+				"it. These records refuse its delete: " +
 				holder(
 					resource.TypeChannel,
 					gorp.NewTarget(string(resource.TypeChannel), shared.Key()),
 					"index",
+					"temp_f_time",
+				) + ". These records also stay on `temp_f_time`: " +
+				holder(
+					resource.TypeLineplot,
+					gorp.NewTarget(string(resource.TypeLineplot), plot.Key),
+					"channels",
 					"temp_f_time",
 				) + ".",
 		))

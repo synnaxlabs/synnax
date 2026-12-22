@@ -1,0 +1,334 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package cesium_test
+
+import (
+	"fmt"
+	"slices"
+	"sync"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+var _ = Describe("Takeover", func() {
+	var (
+		db           *cesium.DB
+		handled      *handledErrors
+		d1, d2, d3   cesium.ChannelKey
+		chTypes      map[cesium.ChannelKey]telem.DataType
+		next         telem.TimeStamp
+		moving, both []cesium.ChannelKey
+		// stop stops the Run of db.
+		stop func()
+	)
+	start := func(ctx SpecContext, fs xfs.FS) {
+		GinkgoHelper()
+		handled = &handledErrors{}
+		lease := &clockLease{}
+		db = DeferCloseContext(openDBOnFS(
+			ctx,
+			fs,
+			cesium.WithPointerLog(),
+			cesium.WithClockKeys(lease.take),
+			cesium.WithErrorHandler(handled.add),
+		))
+		db.SetRecordedClocks(nil)
+		stop = StartRun(db.Run)
+	}
+	BeforeEach(func() {
+		d1, d2, d3 = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
+		moving, both = []cesium.ChannelKey{d1}, []cesium.ChannelKey{d1, d2}
+		chTypes = map[cesium.ChannelKey]telem.DataType{
+			d1: telem.Int64T,
+			d2: telem.Int64T,
+			d3: telem.Int64T,
+		}
+		next = 10
+	})
+	// open opens a writer of g from next that inherits the claims of other writers.
+	open := func(ctx SpecContext, g cesium.Group) *cesium.Writer {
+		GinkgoHelper()
+		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:      chTypes,
+			Groups:     []cesium.Group{g},
+			Start:      next * telem.SecondTS,
+			Inheriting: true,
+		}))
+	}
+	// frame returns the frame of keys at next under the clock of w, and advances next.
+	// Each sample is its second.
+	frame := func(w *cesium.Writer, keys ...cesium.ChannelKey) cesium.Frame {
+		series := []telem.Series{telem.NewSeriesSecondsTSV(next)}
+		for range keys {
+			series = append(series, telem.NewSeriesV(int64(next)))
+		}
+		next++
+		return telem.MultiFrame(
+			slices.Concat([]cesium.ChannelKey{w.Clocks()[0]}, keys),
+			series,
+		)
+	}
+	step := func(ctx SpecContext, w *cesium.Writer, keys ...cesium.ChannelKey) {
+		GinkgoHelper()
+		mustWrite(ctx, w, frame(w, keys...))
+	}
+	// pause leaves d1 out of n committed frames of w, each followed by a frame of both.
+	pause := func(ctx SpecContext, w *cesium.Writer, n int) {
+		GinkgoHelper()
+		for range n {
+			step(ctx, w, d2)
+			mustCommit(ctx, w)
+			step(ctx, w, both...)
+		}
+	}
+	stored := func(ctx SpecContext, key cesium.ChannelKey) []int64 {
+		GinkgoHelper()
+		var out []int64
+		for _, s := range MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).
+			Get(key).Series {
+			out = append(out, s.Unmarshal[int64]()...)
+		}
+		return out
+	}
+	// expectLost expects a write of d1 on w to fail as a write of a key that another
+	// writer claims.
+	expectLost := func(ctx SpecContext, w *cesium.Writer) {
+		GinkgoHelper()
+		_, _, err := w.Write(ctx, frame(w, both...), nil)
+		_, held := errors.AsType[cesium.HeldError](err)
+		Expect(held).To(BeTrue(), "got %v", err)
+	}
+
+	It("Should commit the samples of the writer that loses a channel, and store those "+
+		"of the other writer after them", func(ctx SpecContext) {
+		start(ctx, xfs.NewMem())
+		from := DeferCloseContext(open(ctx, cesium.Group{Keys: both}))
+		step(ctx, from, both...)
+		step(ctx, from, both...)
+		to := DeferCloseContext(open(ctx, cesium.Group{Keys: moving}))
+		Expect(db.Takeover(ctx, from, to, d1)).To(Succeed())
+		Expect(stored(ctx, d1)).To(Equal([]int64{10, 11}))
+		Expect(stored(ctx, d2)).To(Equal([]int64{10, 11}))
+		expectLost(ctx, from)
+		step(ctx, to, d1)
+		mustCommit(ctx, to)
+		Expect(stored(ctx, d1)).To(Equal([]int64{10, 11, 13}))
+		Expect(handled.list()).To(BeEmpty())
+	})
+
+	It("Should move nothing when the first writer does not claim the channel", func(
+		ctx SpecContext,
+	) {
+		start(ctx, xfs.NewMem())
+		from := DeferCloseContext(open(ctx, cesium.Group{Keys: both}))
+		step(ctx, from, both...)
+		to := DeferCloseContext(open(ctx, cesium.Group{Keys: moving}))
+		Expect(db.Takeover(ctx, from, to, d3)).To(Succeed())
+		step(ctx, from, both...)
+		Expect(db.Takeover(ctx, from, to, d1)).To(Succeed())
+		Expect(db.Takeover(ctx, from, to, d1)).To(Succeed())
+		step(ctx, to, d1)
+		mustCommit(ctx, to)
+		Expect(stored(ctx, d1)).To(Equal([]int64{10, 11, 12}))
+	})
+
+	It("Should take a channel that a pause moved to another clock of the first writer",
+		func(ctx SpecContext) {
+			start(ctx, xfs.NewMem())
+			from := DeferCloseContext(
+				open(ctx, cesium.Group{Keys: both, Adaptive: true}),
+			)
+			step(ctx, from, both...)
+			pause(ctx, from, 64)
+			mustCommit(ctx, from)
+			want := stored(ctx, d1)
+			Expect(want).To(HaveLen(65))
+			to := DeferCloseContext(open(ctx, cesium.Group{Keys: moving}))
+			Expect(db.Takeover(ctx, from, to, d1)).To(Succeed())
+			expectLost(ctx, from)
+			want = append(want, int64(next))
+			step(ctx, to, d1)
+			mustCommit(ctx, to)
+			Expect(stored(ctx, d1)).To(Equal(want))
+		})
+
+	It("Should take a channel that a pause moves while the takeover waits for a sync",
+		func(ctx SpecContext) {
+			hold := &syncHold{
+				dirs:    []string{channelKeyToPath(d2)},
+				held:    make(chan struct{}),
+				release: make(chan struct{}),
+			}
+			release := sync.OnceFunc(func() { close(hold.release) })
+			DeferCleanup(release)
+			start(ctx, holdSyncFS{FS: xfs.NewMem(), h: hold})
+			from := DeferCloseContext(
+				open(ctx, cesium.Group{Keys: both, Adaptive: true}),
+			)
+			step(ctx, from, both...)
+			pause(ctx, from, 63)
+			step(ctx, from, d2)
+			mustCommit(ctx, from)
+			want := stored(ctx, d1)
+			to := DeferCloseContext(open(ctx, cesium.Group{Keys: moving}))
+			hold.armed.Store(true)
+			synced, taken := make(chan error, 1), make(chan error, 1)
+			go func() { synced <- from.Sync(ctx) }()
+			Eventually(ctx, hold.held).Should(BeClosed())
+			go func() { taken <- db.Takeover(ctx, from, to, d1) }()
+			Consistently(taken).ShouldNot(Receive())
+			want = append(want, int64(next))
+			fr := mustWrite(ctx, from, frame(from, both...))
+			Expect(fr.Get(d1).Series[0].Clock).ToNot(Equal(from.Clocks()[0]))
+			release()
+			Eventually(ctx, synced).Should(Receive(Succeed()))
+			Eventually(ctx, taken).Should(Receive(Succeed()))
+			expectLost(ctx, from)
+			want = append(want, int64(next))
+			step(ctx, to, d1)
+			mustCommit(ctx, to)
+			Expect(stored(ctx, d1)).To(Equal(want))
+		}, SpecTimeout(time.Minute))
+
+	DescribeTable("Should refuse a channel of a writer that takes its times from "+
+		"another channel",
+		func(ctx SpecContext, sameSource bool) {
+			start(ctx, xfs.NewMem())
+			source := DeferCloseContext(
+				open(ctx, cesium.Group{Keys: []cesium.ChannelKey{d3}}),
+			)
+			step(ctx, source, d3)
+			mustCommit(ctx, source)
+			Expect(source.Sync(ctx)).To(Succeed())
+			next = 10
+			from := DeferCloseContext(open(ctx, cesium.Group{Keys: moving, TimeOf: d3}))
+			mustWrite(ctx, from, telem.UnaryFrame(d1, telem.NewSeriesV[int64](10)))
+			g := cesium.Group{Keys: moving}
+			if sameSource {
+				g.TimeOf = d3
+			} else {
+				next = 20
+			}
+			to := DeferCloseContext(open(ctx, g))
+			Expect(db.Takeover(ctx, from, to, d1)).To(SatisfyAll(
+				MatchError(errors.ErrUnsupported),
+				MatchError(ContainSubstring(fmt.Sprintf("channel <%d>", d1))),
+				Not(beMarked(cesium.ErrHandoffRefused)),
+			))
+			mustCommit(ctx, from)
+			Expect(stored(ctx, d1)).To(Equal([]int64{10}))
+		},
+		Entry("when the other writer picks its clock", false),
+		Entry("when both take them from one channel, so they share a clock", true),
+	)
+
+	DescribeTable("Should refuse a takeover that the first writer cannot give", func(
+		ctx SpecContext,
+		arrange func(SpecContext) (from, to *cesium.Writer),
+		matcher OmegaMatcher,
+	) {
+		start(ctx, xfs.NewMem())
+		from, to := arrange(ctx)
+		Expect(db.Takeover(ctx, from, to, d1)).
+			To(SatisfyAll(matcher, beMarked(cesium.ErrHandoffRefused)))
+	},
+		Entry("because it is bounded", func(ctx SpecContext) (from, to *cesium.Writer) {
+			// A later writer holds d1, so to does not claim it at its open.
+			DeferCloseContext(MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:  chTypes,
+				Groups: []cesium.Group{{Keys: moving}},
+				Start:  100 * telem.SecondTS,
+			})))
+			from = DeferCloseContext(MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:   chTypes,
+				Groups:  []cesium.Group{{Keys: both}},
+				Start:   next * telem.SecondTS,
+				Bounded: true,
+			})))
+			step(ctx, from, both...)
+			mustCommit(ctx, from)
+			to = DeferCloseContext(open(ctx, cesium.Group{Keys: moving}))
+			return from, to
+		}, SatisfyAll(
+			MatchError(errors.ErrUnsupported),
+			MatchError(ContainSubstring("is bounded")),
+		)),
+		Entry("because it closed", func(ctx SpecContext) (from, to *cesium.Writer) {
+			from = open(ctx, cesium.Group{Keys: both})
+			step(ctx, from, both...)
+			mustCommit(ctx, from)
+			Expect(from.Close(ctx)).To(Succeed())
+			to = DeferCloseContext(open(ctx, cesium.Group{Keys: moving}))
+			return from, to
+		}, MatchError(cesium.ErrWriterClosed)),
+		Entry("because it failed", func(ctx SpecContext) (from, to *cesium.Writer) {
+			from = open(ctx, cesium.Group{Keys: both})
+			Expect(from.Write(ctx, telem.MultiFrame(
+				[]cesium.ChannelKey{from.Clocks()[0], d1, d2},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(11, 10),
+					telem.NewSeriesV[int64](11, 10),
+					telem.NewSeriesV[int64](11, 10),
+				},
+			), nil)).Error().To(MatchError(ContainSubstring("index out of order")))
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(from.Close(ctx)).
+					To(MatchError(ContainSubstring("index out of order")))
+			})
+			to = DeferCloseContext(open(ctx, cesium.Group{Keys: moving}))
+			return from, to
+		}, MatchError(ContainSubstring("index out of order"))),
+	)
+
+	It("Should fail once the database closed", func(ctx SpecContext) {
+		start(ctx, xfs.NewMem())
+		from := open(ctx, cesium.Group{Keys: both})
+		to := open(ctx, cesium.Group{Keys: moving})
+		Expect(to.Close(ctx)).To(Succeed())
+		Expect(from.Close(ctx)).To(Succeed())
+		stop()
+		Expect(db.Close(ctx)).To(Succeed())
+		Expect(db.Takeover(ctx, from, to, d1)).To(MatchError(cesium.ErrDBClosed))
+	})
+
+	It("Should refuse a writer that stores no samples, and a takeover by the same "+
+		"writer", func(ctx SpecContext) {
+		start(ctx, xfs.NewMem())
+		from := DeferCloseContext(open(ctx, cesium.Group{Keys: both}))
+		step(ctx, from, both...)
+		to := DeferCloseContext(MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    chTypes,
+			Groups:   []cesium.Group{{Keys: moving}},
+			Start:    next * telem.SecondTS,
+			Unstored: true,
+		})))
+		Expect(db.Takeover(ctx, from, to, d1)).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("store samples on two clocks")),
+			Not(beMarked(cesium.ErrHandoffRefused)),
+		))
+		Expect(db.Takeover(ctx, from, from, d1)).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			beMarked(cesium.ErrHandoffRefused),
+		))
+		step(ctx, from, both...)
+		mustCommit(ctx, from)
+		Expect(stored(ctx, d1)).To(Equal([]int64{10, 11}))
+	})
+})

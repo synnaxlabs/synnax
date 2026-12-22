@@ -16,6 +16,7 @@ import (
 	"io"
 
 	"github.com/onsi/ginkgo/v2"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -85,20 +86,34 @@ func openNode(
 	overrides ...distribution.LayerConfig,
 ) Node {
 	ginkgo.GinkgoHelper()
-	var n Node
+	var (
+		n      Node
+		clocks *channel.ClockLease
+	)
 	for _, o := range overrides {
 		if o.Storage != nil {
 			n.Storage = o.Storage
 		}
 	}
 	if n.Storage == nil {
-		owned := storagetestutil.OpenLayer(life)
+		clocks = testutil.MustSucceed(channel.NewClockLease(channel.ClockLeaseConfig{
+			ErrorHandler: func(err error) { panic(err) },
+		}))
+		owned := storagetestutil.OpenLayer(life, storage.LayerConfig{
+			ClockKeys: func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
+				keys, err := clocks.Take(ctx, n)
+				return keys.Uint32(), err
+			},
+		})
 		n.Storage, n.ownedStorage = owned.Layer, owned
 	}
 	addr := address.Address("localhost:0")
 	cfg := distribution.LayerConfig{Storage: n.Storage, AdvertiseAddress: addr}
 	cfgs := append([]distribution.LayerConfig{cfg}, overrides...)
 	n.Layer = testutil.MustSucceed(distribution.OpenLayer(ctx, cfgs...))
+	if clocks != nil {
+		clocks.Bind(n.Channel)
+	}
 	n.records = &records{byKey: make(map[channel.Key]channel.Channel)}
 	n.Framer.SetChannelResolver(n.records)
 	stop := testutil.GoRun(life, n.Run)

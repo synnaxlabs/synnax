@@ -45,10 +45,11 @@ type IteratorConfig struct {
 	// Timed are the channels whose stamps each frame also holds: for each series of a
 	// timed channel, a series of its clock with the same alignment bounds and multiple,
 	// under the key of the clock. A frame holds stamps once when a series of stamps
-	// that it holds covers them. A reduced point takes the stamp of the samples of the
-	// clock in its group within the bounds, cut at the last seek, so the points of a
-	// group take the same stamp in every channel. Each timed channel must be a channel
-	// of Channels.
+	// that it holds covers them. A clock in Channels adds no stamps, since the read
+	// gives each of its samples itself, maybe in another frame than the samples that it
+	// times. A reduced point takes the stamp of the samples of the clock in its group
+	// within the bounds, cut at the last seek, so the points of a group take the same
+	// stamp in every channel. Each timed channel must be a channel of Channels.
 	Timed []channel.Key
 }
 
@@ -70,6 +71,8 @@ type Iterator struct {
 	// read the stamps of each segment once. It is nil when no channel is timed. Only a
 	// Next or a Prev reads it, so each of their steps resets it, and a seek does not.
 	stamps *unary.StampCache
+	// requested holds the channels of a read with a timed channel.
+	requested set.Set[ChannelKey]
 	// clocks holds the view and the index of each clock of a read on the pointer log.
 	// Each step loads the views again with the reset of cache. clockArr backs it for a
 	// read on one clock.
@@ -469,7 +472,7 @@ func (i *Iterator) read(
 		ok = true
 		fr = fr.Extend(u.Value())
 		if i.stamps != nil {
-			stamps = addStamps(stamps, u.Time())
+			stamps = i.addStamps(stamps, u.Time())
 		}
 	}
 	if i.stamps != nil {
@@ -528,7 +531,7 @@ func (i *Iterator) readInChunks(
 			ok = true
 			chunk = chunk.Extend(u.Value())
 			if i.stamps != nil {
-				stamps = addStamps(stamps, u.Time())
+				stamps = i.addStamps(stamps, u.Time())
 			}
 		}
 		if i.stamps != nil {
@@ -623,10 +626,10 @@ func (i *Iterator) startChunks(
 }
 
 // addStamps adds to stamps each series of src that no series of the same clock in
-// stamps covers.
-func addStamps(stamps, src Frame) Frame {
+// stamps covers. It leaves out each clock that is a channel of the read.
+func (i *Iterator) addStamps(stamps, src Frame) Frame {
 	for clock, s := range src.Entries() {
-		if !holdsStamps(stamps, clock, s) {
+		if !i.requested.Contains(clock) && !holdsStamps(stamps, clock, s) {
 			stamps = stamps.Append(clock, s)
 		}
 	}

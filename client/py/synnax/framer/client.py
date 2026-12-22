@@ -176,7 +176,8 @@ class Client:
         and each stored data channel with no index channel is in exactly one group. A
         write holds all or none of the channels of a group. A channel with an index
         channel that is in no group takes the times of its index channel. Without it,
-        the channels that have one index channel share their times.
+        the channels that have one index channel share their times. The channels with no
+        index channel then also share one time, and a write can hold some of them.
         :param arrival_timed: When True, the Core stamps the samples when a write
         arrives, so a write holds no time. The first sample of a write gets the time of
         its arrival, and each later sample is 1 nanosecond after the one before it. The
@@ -486,8 +487,9 @@ class Client:
         channel to about point_limit points. Defaults to keeping every sample.
         :returns: A MultiSeries for a single key or name. A Frame for a sequence, even
         a sequence with one item. A Frame also holds the index channels that channels
-        leaves out, after the requested channels. A channel with no data in the time
-        range gives an empty series.
+        leaves out, after the requested channels. A calculated channel has no index
+        channel: get its times with time, as in ``frame.time("temp_f")``. A channel with
+        no data in the time range gives an empty series.
         """
         single = isinstance(channels, (channel.Key, str))
         frame = self._reader.read(

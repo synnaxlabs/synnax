@@ -33,8 +33,8 @@ var _ = Describe("Check: the data types of segments that parts hold", func() {
 		defer mu.Unlock()
 		return fails
 	}
-	// reopen opens the DB of r again, with a part cache that holds nothing, and an error
-	// handler that adds to fails.
+	// reopen opens the DB of r again, with a part cache that holds nothing, and an
+	// error handler that adds to fails.
 	reopen := func(ctx context.Context) {
 		GinkgoHelper()
 		r.close(ctx)
@@ -97,11 +97,11 @@ var _ = Describe("Check: the data types of segments that parts hold", func() {
 		},
 		Entry("over every segment", telem.TimeRangeMax,
 			telem.Float32T, telem.Float64T, telem.StringT),
-		Entry("up to the first stamp of a segment", (10 * s).Range(20*s),
+		Entry("up to the first stamp of a segment", (10*s).Range(20*s),
 			telem.Float32T),
-		Entry("one past the first stamp of a segment", (10 * s).Range(20*s+1),
+		Entry("one past the first stamp of a segment", (10*s).Range(20*s+1),
 			telem.Float32T, telem.Float64T),
-		Entry("from the last stamp of a segment", (21 * s).Range(30*s),
+		Entry("from the last stamp of a segment", (21*s).Range(30*s),
 			telem.Float64T),
 	)
 

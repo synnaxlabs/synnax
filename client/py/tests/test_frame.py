@@ -24,6 +24,7 @@ from synnax.channel.payload import Payload as ChannelPayload
 from synnax.channel.retrieve import Retriever
 from synnax.channel.types_gen import RetrieveResponse
 from synnax.framer.adapter import (
+    ReadChannels,
     ReadFrameAdapter,
     WriteFrameAdapter,
     channels_of_write,
@@ -1314,6 +1315,46 @@ class TestReadFrameAdapter:
         adapter.update([data_ch.name])
         assert adapter.keys == [data_ch.key, idx_ch.key]
 
+    @pytest.mark.parametrize(
+        ("keys", "streamed", "columns"),
+        [
+            pytest.param([4, 1], True, [4], id="streamed calculation"),
+            pytest.param([1], True, [1], id="streamed index alone"),
+            pytest.param([4, 3, 1], True, [1, 3, 4], id="streamed beside stored data"),
+            pytest.param([4, 1], False, [1, 4], id="read"),
+        ],
+    )
+    def test_adapt_index_beside_calculation(
+        self, keys: list[int], streamed: bool, columns: list[int]
+    ) -> None:
+        """Should give a streamed frame of calculations no column of the index, and keep
+        their time."""
+        channels = [
+            ChannelPayload(
+                key=1, name="t", data_type=sy.DataType.TIMESTAMP, is_index=True
+            ),
+            ChannelPayload(key=3, name="data", data_type=sy.DataType.FLOAT32, index=1),
+            ChannelPayload(
+                key=4,
+                name="calc",
+                data_type=sy.DataType.FLOAT32,
+                virtual=True,
+                calculated=True,
+            ),
+        ]
+        series = {
+            1: sy.Series([5], data_type=sy.DataType.TIMESTAMP, clock=1),
+            3: sy.Series([2.0], data_type=sy.DataType.FLOAT32, clock=1),
+            4: sy.Series([1.0], data_type=sy.DataType.FLOAT32, clock=1),
+        }
+        adapter = ReadFrameAdapter(Retriever(client=MockUnaryClient()))
+        adapter.apply(ReadChannels(lookups=[1, 3, 4], found=channels, fetched=channels))
+        fr = adapter.adapt(
+            sy.Frame(keys, [series[key] for key in keys]), streamed=streamed
+        )
+        assert fr.channels == columns
+        assert list(fr.time(keys[0])) == [5]
+
     def test_adapt_takes_indexes_from_clocks(
         self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
     ) -> None:
@@ -2312,7 +2353,8 @@ class TestFrameTime:
         with pytest.raises(
             sy.NotFoundError,
             match=r"^The frame holds no time for the series\. The read marked it "
-            r"untimed$",
+            r"untimed, or its stamps are in another frame of the read\. To get them "
+            r"in this frame, leave its index out of the read$",
         ):
             fr.time(fr[3].series[0])
 
@@ -2329,7 +2371,8 @@ class TestFrameTime:
         with pytest.raises(
             sy.NotFoundError,
             match=r"^The frame holds no time for the series\. The read marked it "
-            r"untimed$",
+            r"untimed, or its stamps are in another frame of the read\. To get them "
+            r"in this frame, leave its index out of the read$",
         ):
             fr.time(between)
 
@@ -2348,6 +2391,18 @@ class TestFrameTime:
         fr.append(_read([3], sy.Frame([1], [_stamps([5, 6], 0, 1)])))
         assert list(fr.time(3)) == [5, 6]
 
+    def test_time_of_a_requested_index_in_another_frame(self) -> None:
+        """Should time samples whose stamps come as a requested index in a later
+        frame."""
+        # A read that names an index gives each of its stamps once, in the steps of the
+        # index.
+        fr = _read([3, 1], sy.Frame([3], [_values([1.0, 2.0], 0, 1)]))
+        with pytest.raises(sy.NotFoundError, match="another frame of the read"):
+            fr.time(3)
+        fr.append(_read([3, 1], sy.Frame([1], [_stamps([5, 6], 0, 1)])))
+        assert list(fr.time(3)) == [5, 6]
+        assert list(fr[1]) == [5, 6]
+
     def test_drops_time_of_an_unread_clock(self) -> None:
         """Should drop the stamps of a clock that no requested channel uses."""
         fr = _read([3], sy.Frame([2], [_stamps([5, 6], 0, 2)]))
@@ -2360,7 +2415,9 @@ class TestFrameTime:
         fr = _read([3], sy.Frame([3], [_values([1.0], 0, 1)]))
         with pytest.raises(
             sy.NotFoundError,
-            match=r"^The frame holds no time for d\. The read marked it untimed$",
+            match=r"^The frame holds no time for d\. The read marked it untimed, or "
+            r"its stamps are in another frame of the read\. To get them in this "
+            r"frame, leave its index out of the read$",
         ):
             fr.time(3)
 

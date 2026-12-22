@@ -94,6 +94,37 @@ describe("Frame.time across copies", () => {
   });
 });
 
+describe("A streamed frame of a calculation", () => {
+  const frame = (): Frame =>
+    new Frame([4, 1], [values([1, 2], 0n, 1), stamps([5n, 6n], 0n, 1)]);
+
+  it("should time the calculation and hold no column of the index", async () => {
+    const adapter = await ReadAdapter.open(retrieveChannels, [1, 3, 4]);
+    const fr = adapter.adapt(frame(), true);
+    expect(fr.columns).toEqual([4]);
+    expect(Array.from(fr.time(4))).toEqual([5n, 6n]);
+  });
+
+  it("should keep the column of the index in a frame of stored channels", async () => {
+    const adapter = await ReadAdapter.open(retrieveChannels, [1, 3, 4]);
+    const stored = new Frame([3, 1], [values([1], 0n, 1), stamps([5n], 0n, 1)]);
+    expect(adapter.adapt(stored, true).columns).toEqual([3, 1]);
+  });
+
+  it("should keep the column of the index beside a stored channel", async () => {
+    const adapter = await ReadAdapter.open(retrieveChannels, [1, 3, 4]);
+    const both = new Frame(
+      [3, 4, 1],
+      [values([3], 0n, 1), values([1], 0n, 1), stamps([5n], 0n, 1)],
+    );
+    expect(adapter.adapt(both, true).columns).toEqual([3, 4, 1]);
+  });
+
+  it("should keep the column of the index in a read", async () => {
+    expect((await read([1, 4], frame())).columns).toEqual([4, 1]);
+  });
+});
+
 describe("Frame.time", () => {
   it("should keep the time of each frame that a frame pushes or joins", async () => {
     const first = await read(
@@ -225,6 +256,38 @@ describe("Frame.time", () => {
     expect(Array.from(fr.time(3))).toEqual([5n, 7n]);
   });
 
+  describe("when a read gives a requested index in other steps than its channel", () => {
+    // joined returns the frames of the steps of one read of the index and channel 3.
+    const joined = async (...steps: Frame[]): Promise<Frame> => {
+      const adapter = await ReadAdapter.open(retrieveChannels, [1, 3]);
+      const out = new Frame();
+      steps.forEach((step) => out.push(adapter.adapt(step)));
+      return out;
+    };
+
+    it("should join the time of a series from the steps of the index", async () => {
+      const fr = await joined(
+        new Frame([1], [stamps([5n, 6n], 10n, 1)]),
+        new Frame([1, 3], [stamps([7n, 8n], 12n, 1), values([1, 2, 3, 4], 11n, 1)]),
+        new Frame([1], [stamps([9n, 10n], 14n, 1)]),
+      );
+      const [time] = fr.time(3).series;
+      expect(Array.from(time)).toEqual([6n, 7n, 8n, 9n]);
+      expect(time.dataType).toEqual(DataType.TIMESTAMP);
+      expect(time.alignment).toBe(11n);
+      expect(time.clock).toBe(1);
+      expect(Array.from(fr.get(1))).toEqual([5n, 6n, 7n, 8n, 9n, 10n]);
+    });
+
+    it("should fail for a series when the steps leave out one of its stamps", async () => {
+      const fr = await joined(
+        new Frame([1, 3], [stamps([5n, 6n], 10n, 1), values([1, 2, 3, 4], 10n, 1)]),
+        new Frame([1], [stamps([8n], 13n, 1)]),
+      );
+      expect(() => fr.time(3)).toThrow(NotFoundError);
+    });
+  });
+
   it("should fail for a series between the alignments of its time", async () => {
     // A series reduced from another start, as Pluto's reducer makes, is off the grid.
     const data = new Series({
@@ -247,7 +310,9 @@ describe("Frame.time", () => {
     });
     expect(() => fr.time(between)).toThrow(NotFoundError);
     expect(() => fr.time(between)).toThrow(
-      "The frame holds no time for the series. The read marked it untimed",
+      "The frame holds no time for the series. The read marked it untimed, or its " +
+        "stamps are in another frame of the read. To get them in this frame, " +
+        "leave its index out of the read",
     );
   });
 
@@ -255,7 +320,9 @@ describe("Frame.time", () => {
     const fr = await read([3], new Frame([3], [values([1], 0n, 1)]));
     expect(() => fr.time(3)).toThrow(NotFoundError);
     expect(() => fr.time(3)).toThrow(
-      "The frame holds no time for 3. The read marked it untimed",
+      "The frame holds no time for 3. The read marked it untimed, or its " +
+        "stamps are in another frame of the read. To get them in this frame, " +
+        "leave its index out of the read",
     );
   });
 

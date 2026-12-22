@@ -299,9 +299,8 @@ that status.
 ## Channels
 
 Sift stores the data of each channel with the timestamps of its index channel. A channel
-with no index has the timestamps of the clock that Synnax picks when the samples are
-written. Synnax sends the timestamps of each channel that you select, so you do not
-select index channels.
+with no index keeps the timestamps that its samples were written with. Synnax sends the
+timestamps of each channel that you select, so you do not select index channels.
 
 - **Virtual and calculated channels** -> cannot be sent, because Synnax does not store
   their data.

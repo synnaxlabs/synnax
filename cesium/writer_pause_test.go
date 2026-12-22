@@ -1407,6 +1407,52 @@ var _ = Describe("Pause moves", func() {
 			Expect(handled.list()).To(BeEmpty())
 		})
 
+		It("Should keep after a crash the samples of each clock that a sync covered "+
+			"while a key moved", func(ctx SpecContext) {
+			fs = disk
+			start(ctx)
+			create()
+			shut(ctx)
+			hold := &syncHold{
+				dirs:    []string{channelKeyToPath(d4)},
+				held:    make(chan struct{}),
+				release: make(chan struct{}),
+			}
+			release := sync.OnceFunc(func() { close(hold.release) })
+			DeferCleanup(release)
+			fs = holdSyncFS{FS: disk, h: hold}
+			start(ctx)
+			w := open(ctx, cesium.WriterConfig{}, d1, d2, d3, d4)
+			step(ctx, w, d1, d2, d3, d4)
+			fr := pause(ctx, w, 64, keys(d1), d2, d3, d4)
+			Expect(clockOf(fr, d1)).To(Equal(firstLeased + 1))
+			fr = pause(ctx, w, 64, keys(d2), d3, d4)
+			Expect(clockOf(fr, d2)).To(Equal(firstLeased + 2))
+			pause(ctx, w, 63, keys(d3), d4)
+			step(ctx, w, d4)
+			mustCommit(ctx, w)
+			covered := make(map[cesium.ChannelKey][]int64, 4)
+			for _, key := range keys(d1, d2, d3, d4) {
+				covered[key] = all(ctx, key)
+			}
+			hold.armed.Store(true)
+			synced := make(chan error, 1)
+			go func() { synced <- w.Sync(ctx) }()
+			Eventually(hold.held).Should(BeClosed())
+			fr = step(ctx, w, d3, d4)
+			Expect(clockOf(fr, d3)).To(Equal(firstLeased + 3))
+			release()
+			Eventually(synced).Should(Receive(Succeed()))
+			image := MustSucceed(disk.Crash(fault.CrashConfig{}))
+			Expect(w.Close(ctx)).To(Succeed())
+			fs = image
+			start(ctx)
+			for key, want := range covered {
+				Expect(all(ctx, key)).To(Equal(want))
+			}
+			Expect(handled.list()).To(BeEmpty())
+		}, SpecTimeout(time.Minute))
+
 		It("Should lose at open the directory of a move that a crash left before the "+
 			"log named a segment in it", func(ctx SpecContext) {
 			hook := &atomic.Pointer[func()]{}

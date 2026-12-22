@@ -221,7 +221,6 @@ func (r *reader) sendTimed(
 		fr,
 		r.sent,
 		through,
-		r.engine.keys,
 		func(b batch) error {
 			if err := r.emit(ctx, b); err != nil {
 				return err
@@ -571,8 +570,8 @@ func (r *reader) sendLive(ctx context.Context, f flow, fr keyed) error {
 }
 
 // sendLiveTimed sends the samples in a live frame of the channels of f, the flow of the
-// channels with no index. It leaves out each channel whose samples it cannot send yet
-// and keeps the position of the channel, so a later read from storage sends them.
+// channels with no index. For a channel whose live samples it cannot send, it sends
+// what storage holds, and a later read from storage sends the rest.
 func (r *reader) sendLiveTimed(ctx context.Context, f flow, fr keyed) error {
 	ready := make(keyed)
 	for _, ch := range f.channels {
@@ -585,7 +584,12 @@ func (r *reader) sendLiveTimed(ctx context.Context, f flow, fr keyed) error {
 			return err
 		}
 		if !ok {
+			// The relay streams each stamp once, so the stamps of these samples can
+			// have come in an earlier frame. Send what storage holds by now.
 			r.timedEnds[key] = timedEnd{unsent: true}
+			if err := r.sendStoredTo(ctx, f, ch, telem.TimeStampMax); err != nil {
+				return err
+			}
 			continue
 		}
 		ready[key] = fr[key]
@@ -651,10 +655,21 @@ func (r *reader) fillGap(
 			return false, err
 		}
 	}
-	return true, r.engine.readTimed(
+	return true, r.sendStoredTo(ctx, f, ch, gap)
+}
+
+// sendStoredTo sends the stored samples of ch, a channel of f with no index, from its
+// position to end.
+func (r *reader) sendStoredTo(
+	ctx context.Context,
+	f flow,
+	ch channel.Channel,
+	end telem.TimeStamp,
+) error {
+	return r.engine.readTimed(
 		ctx,
 		[]channel.Channel{ch},
-		telem.TimeRange{Start: r.sent[key], End: gap},
+		telem.TimeRange{Start: r.sent[ch.Key()], End: end},
 		func(stored keyed, through telem.TimeStamp) error {
 			return r.sendTimed(ctx, f, stored, through)
 		},

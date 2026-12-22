@@ -148,8 +148,7 @@ func (f *Fills) all() []Fill {
 // insert returns fills with the part of fill from f.start on, and whether that changed
 // them. It joins the spans of a channel that touch or overlap, and the nearest two
 // above maxFills. It leaves out a data channel where its index has the same span. f.mu
-// must be
-// held.
+// must be held.
 func (f *Fills) insert(fills []Fill, fill Fill) ([]Fill, bool) {
 	fill.TimeRange.Start = max(fill.TimeRange.Start, f.start)
 	if fill.TimeRange.Start >= fill.TimeRange.End {
@@ -385,11 +384,10 @@ func (r *reader) sendFill(ctx context.Context, q *queuedFill, end time.Time) err
 					r.configID,
 					q.flow,
 					fr.without(q.channels, func(clock channel.Key) bool {
-						return clock == 0 || r.engine.keys.Contains(clock)
+						return clock == 0
 					}),
 					from,
 					through,
-					r.engine.keys,
 					func(b batch) error {
 						b.advance(from)
 						return r.emitFill(ctx, b)
