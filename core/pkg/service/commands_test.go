@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
@@ -143,7 +144,7 @@ var _ = Describe("Commands", Ordered, func() {
 					Start:          at,
 					SkipsLate:      new(true),
 				}))
-				Expect(w.Write(framer.NewMultiFrame(keys, []telem.Series{
+				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 					telem.NewSeriesV(at), telem.NewSeriesV[uint8](1),
 				}))).To(BeTrue())
 				Expect(w.Close()).To(Succeed())
