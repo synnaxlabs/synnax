@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -24,10 +26,22 @@
 #include "driver/common/common.h"
 
 namespace driver::arc::late {
-/// @brief counts the samples of a task that the Core did not stream for their time,
-/// from the start of the task to its stop. One warning holds both outcomes, so that
-/// neither hides the other. Safe for concurrent use.
+/// @brief counts the samples of a task that the Core did not both store and stream, for
+/// their time, from the start of the task to its stop. One warning holds every outcome,
+/// so that none hides another. Safe for concurrent use.
 class Counter {
+    using Outcome = synnax::framer::LateOutcome;
+
+    /// @brief the outcomes in the order of the warning. Commands that did not act come
+    /// first.
+    static constexpr std::array OUTCOMES{
+        Outcome::Old,
+        Outcome::LeftOut,
+        Outcome::DataOnClock,
+        Outcome::FutureStored,
+        Outcome::NotCommand,
+    };
+
     /// @brief the late samples with one outcome.
     struct Counts {
         /// @brief the late samples of each channel since the start.
@@ -41,12 +55,10 @@ class Counter {
     /// @brief the name of each channel that the task writes.
     std::unordered_map<synnax::channel::Key, std::string> names;
     std::function<void(common::Warning)> on_change;
-    /// @brief guards left_out and old, and orders the calls to on_change.
+    /// @brief guards counts, and orders the calls to on_change.
     std::mutex mu;
-    /// @brief the samples that the Core did not store.
-    Counts left_out;
-    /// @brief the old commands that the Core did not send on.
-    Counts old;
+    /// @brief the late samples with each outcome since the start.
+    std::map<Outcome, Counts> counts;
 
     [[nodiscard]] std::string name(const synnax::channel::Key key) const {
         const auto name = this->names.find(key);
@@ -62,15 +74,14 @@ class Counter {
         return x::strings::join(late, ", ");
     }
 
-    /// @brief describes the old commands. Requires mu.
-    [[nodiscard]] std::string describe_old() const {
-        const auto &newest = this->old.newest;
+    [[nodiscard]] std::string describe_old(const Counts &old) const {
+        const auto &newest = old.newest;
         return (this->data_saving
                     ? "The Core stored old commands to these channels since the start, "
                       "but did not send them on: "
                     : "The Core did not store or send on old commands to these channels "
                       "since the start: ") +
-               this->describe(this->old) +
+               this->describe(old) +
                ". Each one was more than 1 s older than a command from another source. "
                "The last one has the time " +
                newest.stamp.iso8601() + " on the clock `" + this->name(newest.clock) +
@@ -81,29 +92,71 @@ class Counter {
                "can have acted on them already. ";
     }
 
-    /// @brief describes the samples that the Core left out. Requires mu.
-    [[nodiscard]] std::string describe_left_out() const {
-        const auto &newest = this->left_out.newest;
+    [[nodiscard]] std::string describe_left_out(const Counts &left_out) const {
+        const auto &newest = left_out.newest;
         return "The Core left out samples of these channels since the start: " +
-               this->describe(this->left_out) +
+               this->describe(left_out) +
                ". A sample must have a later time than the one stored before it. The "
                "last one left out has the time " +
                newest.stamp.iso8601() + ", and the stored one " +
                newest.last.iso8601() + ". ";
     }
 
-    /// @brief returns the warning for the samples since the start. The old commands
-    /// come first, since hardware can have acted on them. Requires mu, and a late
-    /// sample.
-    [[nodiscard]] common::Warning warning() const {
-        common::Warning warning{.message = "Core left out samples"};
-        if (!this->old.samples.empty()) {
-            warning.message = this->data_saving ? "Old commands stored, not sent on"
-                                                : "Old commands not sent on";
-            warning.description = this->describe_old();
+    /// @brief describes commands that the Core sent on and did not store because of
+    /// cause.
+    [[nodiscard]] std::string
+    describe_not_stored(const Counts &not_stored, const std::string &cause) const {
+        return "The Core sent these commands on, but did not store them: " +
+               this->describe(not_stored) + ". " + cause + " ";
+    }
+
+    [[nodiscard]] std::string explain(const Outcome outcome, const Counts &late) const {
+        switch (outcome) {
+            case Outcome::Old:
+                return this->describe_old(late);
+            case Outcome::LeftOut:
+                return this->describe_left_out(late);
+            case Outcome::DataOnClock:
+                return this->describe_not_stored(
+                    late,
+                    "Their index also times data, and Synnax never changes the time of "
+                    "data. Give each command channel an index of its own."
+                );
+            case Outcome::FutureStored:
+                return this->describe_not_stored(
+                    late,
+                    "A sample from the future (" + late.newest.last.iso8601() +
+                        ") is stored on the channel already. Check the clocks of the "
+                        "Driver and its devices."
+                );
+            case Outcome::NotCommand:
+                return this->describe_not_stored(
+                    late,
+                    "The Core does not know this channel as a command. To store late "
+                    "samples, command it from a schematic or a hardware write task, "
+                    "then restart the automation."
+                );
         }
-        if (!this->left_out.samples.empty())
-            warning.description += this->describe_left_out();
+        return "";
+    }
+
+    [[nodiscard]] std::string title(const Outcome outcome) const {
+        if (outcome == Outcome::LeftOut) return "Core left out samples";
+        if (outcome != Outcome::Old) return "Commands not in the record";
+        return this->data_saving ? "Old commands stored, not sent on"
+                                 : "Old commands not sent on";
+    }
+
+    /// @brief returns the warning for the samples since the start. Requires mu, and a
+    /// late sample.
+    [[nodiscard]] common::Warning warning() const {
+        common::Warning warning;
+        for (const auto outcome: OUTCOMES) {
+            const auto late = this->counts.find(outcome);
+            if (late == this->counts.end()) continue;
+            if (warning.message.empty()) warning.message = this->title(outcome);
+            warning.description += this->explain(outcome, late->second);
+        }
         warning.description += "The automation still runs.";
         return warning;
     }
@@ -127,18 +180,13 @@ public:
     /// clock.
     /// @returns false when it does not know the outcome of late, and then counts none.
     bool add(const synnax::framer::LateSamples &late) {
-        Counts *counts = nullptr;
-        if (late.outcome == synnax::framer::LateOutcome::LeftOut)
-            counts = &this->left_out;
-        else if (late.outcome == synnax::framer::LateOutcome::Old)
-            counts = &this->old;
-        else
-            return false;
+        if (std::ranges::find(OUTCOMES, late.outcome) == OUTCOMES.end()) return false;
         std::lock_guard lock(this->mu);
-        if (late.keys.empty()) counts->samples[late.clock] += late.samples;
+        auto &[samples, newest] = this->counts[late.outcome];
+        if (late.keys.empty()) samples[late.clock] += late.samples;
         for (const auto key: late.keys)
-            counts->samples[key] += late.samples;
-        counts->newest = late;
+            samples[key] += late.samples;
+        newest = late;
         this->on_change(this->warning());
         return true;
     }
@@ -146,9 +194,8 @@ public:
     /// @brief forgets the samples counted so far, and clears the warning.
     void clear() {
         std::lock_guard lock(this->mu);
-        if (this->left_out.samples.empty() && this->old.samples.empty()) return;
-        this->left_out = {};
-        this->old = {};
+        if (this->counts.empty()) return;
+        this->counts.clear();
         this->on_change({});
     }
 };

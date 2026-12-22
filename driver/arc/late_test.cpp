@@ -120,7 +120,7 @@ TEST(ArcLateSamples, CountsNoUnknownOutcome) {
     late::Counter counter(true, {{1, "valve"}}, [&warnings](const auto &w) {
         warnings.push_back(w);
     });
-    const auto newer = static_cast<synnax::framer::LateOutcome>(2);
+    const auto newer = static_cast<synnax::framer::LateOutcome>(99);
     EXPECT_FALSE(
         counter.add({.clock = 9, .keys = {1}, .samples = 1, .outcome = newer})
     );
@@ -170,5 +170,68 @@ TEST(ArcLateSamples, HoldsBothOutcomesInOneWarning) {
         )) << warning.description;
         EXPECT_TRUE(warning.description.ends_with(" The automation still runs."));
     }
+}
+
+/// @brief it should say why commands that acted are not in the record, once for each
+/// cause.
+TEST(ArcLateSamples, SaysWhyCommandsAreNotInTheRecord) {
+    using synnax::framer::LateOutcome;
+    common::Warning warning;
+    late::Counter counter(
+        true,
+        {{1, "valve"}, {2, "pump"}, {3, "heater"}},
+        [&warning](const auto &w) { warning = w; }
+    );
+    EXPECT_TRUE(counter.add(
+        {.clock = 9, .keys = {1}, .samples = 2, .outcome = LateOutcome::DataOnClock}
+    ));
+    EXPECT_EQ(warning.message, "Commands not in the record");
+    EXPECT_EQ(
+        warning.description,
+        "The Core sent these commands on, but did not store them: valve (2). Their "
+        "index also times data, and Synnax never changes the time of data. Give each "
+        "command channel an index of its own. The automation still runs."
+    );
+    counter.add(
+        {.clock = 8,
+         .keys = {2},
+         .samples = 1,
+         .last = x::telem::Timestamp(4 * x::telem::SECOND),
+         .outcome = LateOutcome::FutureStored}
+    );
+    counter.add(
+        {.clock = 7, .keys = {3}, .samples = 5, .outcome = LateOutcome::NotCommand}
+    );
+    EXPECT_EQ(warning.message, "Commands not in the record");
+    EXPECT_TRUE(warning.description.contains(
+        "The Core sent these commands on, but did not store them: pump (1). A sample "
+        "from the future (1970-01-01T00:00:04Z) is stored on the channel already. "
+        "Check the clocks of the Driver and its devices. "
+    )) << warning.description;
+    EXPECT_TRUE(warning.description.ends_with(
+        "The Core sent these commands on, but did not store them: heater (5). The Core "
+        "does not know this channel as a command. To store late samples, command it "
+        "from a schematic or a hardware write task, then restart the automation. The "
+        "automation still runs."
+    )) << warning.description;
+}
+
+/// @brief it should put commands that did not act before commands that only the record
+/// misses.
+TEST(ArcLateSamples, PutsCommandsThatActedLast) {
+    using synnax::framer::LateOutcome;
+    common::Warning warning;
+    late::Counter counter(true, {{1, "valve"}, {2, "pump"}}, [&warning](const auto &w) {
+        warning = w;
+    });
+    counter.add(
+        {.clock = 9, .keys = {1}, .samples = 1, .outcome = LateOutcome::NotCommand}
+    );
+    counter.add({.clock = 8, .keys = {2}, .samples = 1});
+    EXPECT_EQ(warning.message, "Core left out samples");
+    EXPECT_TRUE(
+        warning.description.starts_with("The Core left out samples of these channels")
+    ) << warning.description;
+    EXPECT_TRUE(warning.description.contains("did not store them: valve (1). "));
 }
 }

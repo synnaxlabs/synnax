@@ -510,7 +510,8 @@ enum WriterMode : uint8_t {
     StreamOnly = 3
 };
 
-/// @brief what the Core did with late samples. A newer Core can send other values.
+/// @brief what the Core did with late samples. A newer Core can send other values. The
+/// samples with the last three are commands, which the Core streams and does not store.
 enum class LateOutcome : std::int32_t {
     /// @brief the samples are neither stored nor streamed, since their time does not
     /// fit.
@@ -519,9 +520,16 @@ enum class LateOutcome : std::int32_t {
     /// last command of another subject on its channel. They are stored when the writer
     /// persists.
     Old = 1,
+    /// @brief their clock also times data, which never gets another time.
+    DataOnClock = 2,
+    /// @brief a sample from the future is stored on their clock already.
+    FutureStored = 3,
+    /// @brief the Core does not know their channel as a command.
+    NotCommand = 4,
 };
 
-/// @brief samples of one clock that a write did not stream for their time.
+/// @brief samples of one clock that a write did not both store and stream for their
+/// time.
 struct LateSamples {
     /// @brief the clock of the samples.
     channel::Key clock = 0;
