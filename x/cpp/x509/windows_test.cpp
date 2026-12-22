@@ -20,14 +20,14 @@
 namespace x::x509 {
 namespace {
 /// @brief the folder that holds OpenSSL's config file and default certificates.
-const std::string OPENSSL_DIR = R"(C:\Program Files\Common Files\SSL)";
+const std::string DEFAULT_FOLDER = R"(C:\Program Files\Common Files\SSL)";
 }
 
 /// @brief it should find the default certificates in the Program Files folder.
 TEST(OpenSSLFoldersTest, Certificates) {
-    EXPECT_EQ(X509_get_default_cert_area(), OPENSSL_DIR);
-    EXPECT_EQ(X509_get_default_cert_dir(), OPENSSL_DIR + "/certs");
-    EXPECT_EQ(X509_get_default_cert_file(), OPENSSL_DIR + "/cert.pem");
+    EXPECT_EQ(X509_get_default_cert_area(), DEFAULT_FOLDER);
+    EXPECT_EQ(X509_get_default_cert_dir(), DEFAULT_FOLDER + "/certs");
+    EXPECT_EQ(X509_get_default_cert_file(), DEFAULT_FOLDER + "/cert.pem");
 }
 
 /// @brief it should find the config file in the Program Files folder.
@@ -39,7 +39,7 @@ TEST(OpenSSLFoldersTest, ConfigFile) {
         free_path
     );
     ASSERT_NE(path, nullptr);
-    EXPECT_EQ(std::string(path.get()), OPENSSL_DIR + "/openssl.cnf");
+    EXPECT_EQ(std::string(path.get()), DEFAULT_FOLDER + "/openssl.cnf");
 }
 
 /// @brief it should find engines and providers in the Program Files folder.
