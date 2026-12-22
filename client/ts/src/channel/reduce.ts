@@ -7,8 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type patch, zod } from "@synnaxlabs/x";
-import type { Draft } from "immer";
+import { zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
@@ -42,9 +41,6 @@ const documentZ = z.object({
   description: z.string(),
 });
 
-const applyPath = (state: Draft<Payload>, action: patch.Action) =>
-  actions.applyField(state, action, documentZ);
-
 /**
  * Applies actions to a channel in order. Path actions edit only the channel's data
  * type, calculated flag, calculation, group, and description.
@@ -66,6 +62,6 @@ export const reduceAll = actions.createReduceAll<Payload, Action>((state, action
       return { inverse: [rename({ name: prev })], targets: ["name"] };
     }
     default:
-      return applyPath(state, action);
+      return actions.applyField(state, action, documentZ);
   }
 });
