@@ -1866,6 +1866,48 @@ var _ = Describe("Go PB Plugin", func() {
 			)
 		})
 
+		DescribeTable(
+			"Should name the Go type of a nested array of a struct from another package",
+			func(field string, expected ...string) {
+				loader.Add("schemas/x/member", `
+					@go output "x/go/member"
+					@pb
+
+					Member struct {
+						key string
+					}
+
+					Members = Member[]
+
+					Strata Members[]
+				`)
+				loader.Add("schemas/synnax/stage", `
+					import "schemas/x/member"
+
+					@go output "core/pkg/service/stage"
+					@pb
+
+					Stage struct {
+						key string
+						`+field+`
+					}
+				`)
+				resp := MustGenerateMulti(loader, pbPlugin)
+				ExpectContent(resp, "core/pkg/service/stage/pb/translator.gen.go").
+					ToBeValidGoSource().
+					ToContain(expected...).
+					ToNotContain("stage.Members", "stage.Strata")
+			},
+			Entry("a list of a list alias", "strata member.Members[]",
+				"func() ([]member.Members, error) {",
+				"vals, err := memberpb.MembersFromPB(w.Values)",
+			),
+			Entry("a distinct list of lists", "strata member.Strata",
+				"func() (member.Strata, error) {",
+				"result := make(member.Strata, len(pb.Strata))",
+			),
+		)
+
 		Context("nested array of primitive", func() {
 			It("Should map each inner array as its own Go type", func() {
 				resp := MustGenerate(`
