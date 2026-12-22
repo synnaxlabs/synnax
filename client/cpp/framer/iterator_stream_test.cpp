@@ -11,6 +11,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -24,11 +25,13 @@
 namespace synnax::framer {
 namespace {
 /// @brief what a scripted iterator stream holds: the responses it returns in order,
-/// the status it returns after them, and the number of requests sent to it.
+/// the status it returns after them, the number of requests sent to it, and whether
+/// each request asks for contiguous alignments.
 struct Script {
     std::deque<grpc::framer::IteratorResponse> responses;
     x::errors::Error status = freighter::ERR_EOF;
     int sent = 0;
+    std::vector<bool> contiguous;
 };
 
 grpc::framer::IteratorResponse ack(const bool ok) {
@@ -83,8 +86,9 @@ public:
         return true;
     }
 
-    x::errors::Error send(grpc::framer::IteratorRequest &) const override {
+    x::errors::Error send(grpc::framer::IteratorRequest &req) const override {
         this->script->sent++;
+        this->script->contiguous.push_back(req.contiguous());
         return x::errors::NIL;
     }
 
@@ -127,6 +131,18 @@ TEST(IteratorStream, OpenWithCancelledCanceler) {
     const auto canceler = std::make_shared<freighter::Canceler>();
     canceler->cancel();
     ASSERT_OCCURRED_AS_P(client.open_iterator(CONFIG, canceler), x::errors::CANCELLED);
+}
+
+/// @brief it should ask for contiguous alignments on the open, the only request that
+/// takes them.
+TEST(IteratorStream, OpenAsksForContiguousAlignments) {
+    const auto script = std::make_shared<Script>();
+    script->responses.push_back(ack(true));
+    script->responses.push_back(ack(true));
+    const auto client = scripted_client(script);
+    auto iter = ASSERT_NIL_P(client.open_iterator(CONFIG));
+    ASSERT_NIL_P(iter.next());
+    ASSERT_EQ(script->contiguous, std::vector<bool>({true, false}));
 }
 
 /// @brief it should return the error that ended the stream from the call and from
