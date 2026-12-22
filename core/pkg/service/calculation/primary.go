@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -227,11 +226,35 @@ func (s *Service) pick(
 	return nil, nil
 }
 
+// readsStored returns true when the reads of the calculation that writes output,
+// through other calculations, reach a channel that is not virtual. A channel that
+// resets an operation times no output, so it does not count.
+func (s *Service) readsStored(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	output channel.Key,
+) (bool, error) {
+	reads, err := s.walk(ctx, snap, channel.Keys{output}, false)
+	if err != nil || len(reads) == 0 {
+		return false, err
+	}
+	var chs []channel.Channel
+	if err = s.channels.NewRetrieve().
+		Where(channel.MatchKeys(reads...)).
+		Entries(&chs).
+		Exec(ctx, snap); err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(chs, func(ch channel.Channel) bool {
+		return !ch.Virtual
+	}), nil
+}
+
 // Clocks returns the clock of each channel among keys, as snap sees them: the index of
 // a channel that no calculation writes, or zero when it has none. A calculated channel
-// takes the clock of the channel at the end of its chain of timing reads, or zero
-// when that channel has none, since its stamps then come from arrival. A key with no
-// channel has no entry.
+// takes the clock of the channel at the end of its chain of primary inputs, or zero
+// when its reads, through other calculations, reach no channel that is not virtual,
+// since its stamps then come from arrival. A key with no channel has no entry.
 func (s *Service) Clocks(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -259,6 +282,14 @@ func (s *Service) Clocks(
 			clocks[ch.Key()] = ch.Index()
 			continue
 		}
+		stored, err := s.readsStored(ctx, snap, ch.Key())
+		if err != nil {
+			return nil, err
+		}
+		if !stored {
+			clocks[ch.Key()] = 0
+			continue
+		}
 		source, err := s.primarySource(ctx, snap, c)
 		if err != nil {
 			return nil, err
@@ -268,7 +299,7 @@ func (s *Service) Clocks(
 	return clocks, nil
 }
 
-// primarySource returns the channel at the end of the chain of timing reads of c, the
+// primarySource returns the channel at the end of the chain of primary inputs of c, the
 // first channel of the chain that no calculation writes, as snap sees it. It returns
 // the zero channel, which has no index, when the chain ends at no channel or comes back
 // to a calculation it passed.
@@ -278,11 +309,8 @@ func (s *Service) primarySource(
 	c Calculation,
 ) (channel.Channel, error) {
 	passed := set.New(c.Output)
-	for {
-		p, ok, err := s.timingRead(ctx, snap, c)
-		if err != nil || !ok || passed.Contains(p) {
-			return channel.Channel{}, err
-		}
+	for c.Primary != nil && !passed.Contains(*c.Primary) {
+		p := *c.Primary
 		passed.Add(p)
 		calcs, err := s.Outputs(ctx, snap, p)
 		if err != nil {
@@ -302,36 +330,7 @@ func (s *Service) primarySource(
 		}
 		return chs[0], nil
 	}
-}
-
-// timingRead returns the read of c whose stamps time it, as the compiler picks it: the
-// one channel that its expression reads, or else its primary input. A stored primary
-// can be one that the expression no longer reads. It returns false when neither exists.
-// The primary input also times a calculation whose expression fails analysis.
-func (s *Service) timingRead(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	c Calculation,
-) (channel.Key, bool, error) {
-	result, err := s.newAnalyzer(snap, resolver.New(s.channels, snap), nil).
-		AnalyzeExpression(
-			ctx,
-			channel.Channel{
-				Leaseholder: c.Output.Lease(),
-				LocalKey:    c.Output.LocalKey(),
-			},
-			c.Expression,
-			compiler.HasDerivative(c.Operations),
-			c.Reads...,
-		)
-	_, unanalyzed := errors.AsType[*diagnostics.Diagnostics](err)
-	if err != nil && !unanalyzed {
-		return 0, false, err
-	}
-	if !unanalyzed && len(result.TextOrder) == 1 {
-		return result.TextOrder[0], true, nil
-	}
-	return lo.FromPtr(c.Primary), c.Primary != nil, nil
+	return channel.Channel{}, nil
 }
 
 // clocked returns true when ch has a clock that can time a calculation: the clock that
