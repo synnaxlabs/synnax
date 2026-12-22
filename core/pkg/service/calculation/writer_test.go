@@ -1495,6 +1495,24 @@ var _ = Describe("Writer", func() {
 			Expect(retrieve(ctx, out.Key())[0].Primary).To(Equal(new(slow.Key())))
 		})
 
+		It(
+			"Should replace a primary that the text does not read in the migration",
+			func(
+				ctx SpecContext,
+			) {
+				fast := stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
+				other := stored(ctx, "other", every(start, 10*telem.Millisecond, 17))
+				out := calculated(ctx, "out", "return fast * 2")
+				storePrimary(ctx, retrieve(ctx, out.Key())[0].Key, new(other.Key()))
+				Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+					DB:         node.DB,
+					Namespace:  "primary_stale_spec",
+					Migrations: []gorp.Migration{svc.PrimaryMigration()},
+				})).To(Succeed())
+				Expect(retrieve(ctx, out.Key())[0].Primary).To(Equal(new(fast.Key())))
+			},
+		)
+
 		DescribeTable("Should refuse a save whose context ended with the error of the "+
 			"context", func(
 			ctx SpecContext,
