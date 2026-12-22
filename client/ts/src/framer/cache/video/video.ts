@@ -127,7 +127,7 @@ export class Video {
         const [{ dataType }] = await this.props.retrieveChannels([this.key]);
         checkType(this.key, dataType);
         if (this.closed) return;
-        using streamer = await this.props.openStreamer(
+        const streamer = await this.props.openStreamer(
           { channels: [this.key], untimedKeys: [], throttleRate: 0 },
           {
             signal: this.abort.signal,
@@ -141,7 +141,11 @@ export class Video {
         );
         brk.reset();
         this.setStatus(STREAMING);
-        for await (const frame of streamer) this.push(frame);
+        try {
+          for await (const frame of streamer) this.push(frame);
+        } finally {
+          streamer.close();
+        }
         if (!this.closed) throw new UnexpectedError("the video stream ended");
       } catch (e) {
         if (this.closed) return;
