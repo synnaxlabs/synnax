@@ -1494,7 +1494,9 @@ TEST(CalculatorJoinTest, SendsNoTimeForAPrimaryWithNoTime) {
     EXPECT_EQ(joined_of(woken), std::vector<double>{7});
     EXPECT_EQ(woken.times, nullptr);
     EXPECT_EQ(woken.groups, nullptr);
-    x::telem::Frame live(A, x::telem::Series(std::vector<double>{6}));
+    x::telem::Series second(std::vector<double>{6});
+    second.alignment = x::telem::Alignment(1);
+    x::telem::Frame live(A, std::move(second));
     calculator.compute(live);
     EXPECT_EQ(joined_of(live), std::vector<double>{7});
     EXPECT_EQ(live.times, nullptr);
