@@ -227,8 +227,8 @@ var _ = Describe("Background sync", func() {
 				DeferCleanup(h.free)
 			}
 			// The fault refuses only a sync of the clock. The held sync of the other
-			// clock
-			// syncs its files in separate jobs, and one can start during the fault.
+			// clock syncs its files in separate jobs, and one can start during the
+			// fault.
 			refused := newSyncHold()
 			refused.fault = errSegmentSyncFault
 			refused.free()
