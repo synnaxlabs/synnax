@@ -73,8 +73,8 @@ These properties are the same for each message format.
 >
   How often the device sends the message, as its protocol states. Empty means that the
   protocol states none. When you pick the message for the target of a serial, TCP, UDP,
-  or WebSocket write task, the Console sets the period of the target to the cycle time.
-  In the Console, a number with no unit is in milliseconds.
+  WebSocket, or CAN write task, the Console sets the period of the target to the cycle
+  time. In the Console, a number with no unit is in milliseconds.
 </Field.Item>
 
 </Field.List>
@@ -403,8 +403,8 @@ TypeScript, `encoding` is `"delimited"` or `"tagged"`.
 ## Binary messages
 
 A binary message reads the bytes of one frame, such as a CAN frame. MQTT, Kafka, and
-HTTP read tasks, and serial, TCP, UDP, and WebSocket read and write tasks, use binary
-messages.
+HTTP read tasks, and serial, TCP, UDP, WebSocket, and CAN read and write tasks, use
+binary messages.
 
 ### Binary message properties
 
