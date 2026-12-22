@@ -47,11 +47,10 @@ var _ = Describe("Alignments", func() {
 			telem.Alignment(9),
 		),
 		Entry("a domain that is before the last one",
-			telem.Alignments{{
-				First: telem.NewAlignment(2, 0),
-				Step:  telem.NewAlignment(1, 0) - telem.NewAlignment(2, 0),
-				Count: 2,
-			}},
+			telem.Alignments{
+				{First: telem.NewAlignment(2, 0), Count: 1},
+				{First: telem.NewAlignment(1, 0), Count: 1},
+			},
 			telem.NewAlignment(2, 0), telem.NewAlignment(1, 0)),
 	)
 

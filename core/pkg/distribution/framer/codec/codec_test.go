@@ -1352,6 +1352,48 @@ var _ = Describe("Codec", func() {
 
 	Describe("Alignment Compression", func() {
 		It(
+			"Should keep a stamp for each sample of two channels on one clock when the "+
+				"second ends first",
+			func(ctx SpecContext) {
+				const clock, first, second channel.Key = 5, 6, 8
+				at := func(s telem.Series, sample uint32) telem.Series {
+					s.Clock = uint32(clock)
+					s.Alignment = telem.NewAlignment(3, sample)
+					return s
+				}
+				src := frame.NewMulti(
+					channel.Keys{first, clock, first, clock, second, second, clock},
+					[]telem.Series{
+						at(telem.NewSeriesV[float32](1, 2, 3), 2),
+						at(telem.NewSeriesSecondsTSV(1, 2, 3), 2),
+						at(telem.NewSeriesV[float32](4, 5, 6), 5),
+						at(telem.NewSeriesSecondsTSV(4, 5, 6), 5),
+						at(telem.NewSeriesV[float32](1, 2, 3), 2),
+						at(telem.NewSeriesV[float32](4, 5), 5),
+						at(telem.NewSeriesSecondsTSV(4, 5), 5),
+					},
+				)
+				c := codec.NewStatic(
+					channel.Keys{first, second},
+					[]telem.DataType{telem.Float32T, telem.Float32T},
+				)
+				decoded := MustSucceed(c.Decode(MustSucceed(c.Encode(ctx, src))))
+				Expect(decoded.Get(first).Series).To(HaveLen(1))
+				Expect(decoded.Get(second).Series).To(HaveLen(1))
+				times := decoded.Times()
+				for i, key := range decoded.RawKeys() {
+					if key == clock {
+						continue
+					}
+					for k, v := range decoded.RawSeriesAt(i).Unmarshal[float32]() {
+						Expect(times[i].ValueAt[telem.TimeStamp](k)).
+							To(Equal(telem.TimeStamp(v) * telem.SecondTS))
+					}
+				}
+			},
+		)
+
+		It(
 			"Should merge two contiguous series for the same channel",
 			func(ctx SpecContext) {
 				keys := channel.Keys{1}
