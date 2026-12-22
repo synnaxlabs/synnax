@@ -123,6 +123,18 @@ func (in leadInput) push(j *join.Join, i, from, to int) {
 	in.add(j.Push, i, from, to)
 }
 
+// stretch returns the end of the first stretch of alignments on one clock of the
+// samples
+// of in from from to to.
+func (in leadInput) stretch(from, to int) int {
+	end := from + 1
+	for end < to && in.numbers[end] == in.numbers[end-1]+1 &&
+		in.clocks[end] == in.clocks[from] {
+		end++
+	}
+	return end
+}
+
 // add adds the samples of in from from to to as input i of a join with its Push or
 // Load, in a call for each stretch of alignments on one clock.
 func (in leadInput) add(
@@ -131,11 +143,7 @@ func (in leadInput) add(
 ) {
 	GinkgoHelper()
 	for from < to {
-		end := from + 1
-		for end < to && in.numbers[end] == in.numbers[end-1]+1 &&
-			in.clocks[end] == in.clocks[from] {
-			end++
-		}
+		end := in.stretch(from, to)
 		vs := make([]float64, end-from)
 		for k := range vs {
 			vs[k] = float64(from + k)

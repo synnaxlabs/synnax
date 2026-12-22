@@ -87,8 +87,9 @@ func newLiveReference(inputs []leadInput, start telem.TimeStamp) *liveReference 
 
 func (l *liveReference) push(a arrival) {
 	in := &l.live[a.input]
+	// The first series of a frame says whether the frame ends a pause.
 	arrived := *in
-	arrived.count = max(in.passed, a.to)
+	arrived.count = max(in.passed, l.inputs[a.input].stretch(a.from, a.to))
 	if arrived.fast(l.inputs[a.input]) {
 		l.resume(a.input, a.at)
 	}
