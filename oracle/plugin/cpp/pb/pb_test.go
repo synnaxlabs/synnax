@@ -934,6 +934,49 @@ var _ = Describe("C++ PB Plugin", func() {
 					"std::int16_t", "cpp.items[key] = v;"),
 			)
 
+			DescribeTable(
+				"Should convert the UUID keys and values of a map through strings",
+				func(field string, expected ...string) {
+					resp := MustGenerate(`
+					@cpp output "client/cpp/types"
+					@pb output "core/pkg/service/types/pb"
+
+					Ident uuid
+
+					Pair struct {
+						value uint32
+					}
+
+					Items struct {
+						`+field+`
+					}
+				`, "types", loader, pbPlugin)
+					ExpectContent(resp, "proto.gen.h").
+						ToContain(expected...).
+						ToNotContain("(*pb.mutable_items())[k] = v;")
+				},
+				Entry("a UUID key", "items map<uuid, string>",
+					"(*pb.mutable_items())[k.to_string()] = v",
+					"auto [key, key_err] = x::uuid::UUID::parse(k);",
+					"cpp.items[key] = v;",
+				),
+				Entry("a UUID key with a struct value", "items map<uuid, Pair>",
+					"(*pb.mutable_items())[k.to_string()] = pb_v;",
+					"auto [key, key_err] = x::uuid::UUID::parse(k);",
+					"cpp.items[key] = cpp_v;",
+				),
+				Entry("a UUID value", "items map<string, uuid>",
+					"(*pb.mutable_items())[k] = v.to_string()",
+					"auto [cpp_v, err] = x::uuid::UUID::parse(v);",
+					"cpp.items[k] = cpp_v;",
+				),
+				Entry("a distinct UUID key and value", "items map<Ident, Ident>?",
+					"(*pb.mutable_items())[k.to_string()] = v.to_string()",
+					"auto [key, key_err] = x::uuid::UUID::parse(k);",
+					"(*cpp.items)[key] = cpp_v;",
+				),
+			)
+
 			It("Should check a string enum map key on decode", func() {
 				source := `
 					@cpp output "client/cpp/types"
