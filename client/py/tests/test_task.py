@@ -307,6 +307,25 @@ class TestTaskClient:
         res = client.tasks.retrieve(rack=rack.key)
         assert [t.key for t in res] == [task.key]
 
+    def test_retrieve_by_on_rack(self, client: sy.Synnax) -> None:
+        """Should return the tasks on a rack, or the drafts on no rack."""
+        rack = client.racks.create(name=str(uuid4()))
+        name = str(uuid4())
+        placed, draft = client.tasks.create(
+            tasks=[
+                sy.Task(name=name, type="pagerduty_alert", rack=rack.key),
+                sy.Task(name=name, type="pagerduty_alert", rack=rack.key),
+            ]
+        )
+        client.tasks.dispatch(
+            draft.key, sy.task.remove(sy.task.RemovePayload(path=[], key="rack"))
+        )
+        on_rack = client.tasks.retrieve(name=[name], on_rack=True)
+        assert_type(on_rack, list[sy.Task])
+        assert [t.key for t in on_rack] == [placed.key]
+        drafts = client.tasks.retrieve(name=[name], on_rack=False)
+        assert [(t.key, t.rack) for t in drafts] == [(draft.key, None)]
+
     def test_retrieve_by_types_and_rack(self, client: sy.Synnax) -> None:
         """Should return a list of the tasks matching both the types and the rack."""
         rack = client.racks.create(name=str(uuid4()))
