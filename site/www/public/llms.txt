@@ -24,5 +24,6 @@ in one app.
 ## Company
 
 - [Company](https://www.synnaxlabs.com/company): The team behind Synnax.
+- [Contact](https://www.synnaxlabs.com/contact): Talk to an engineer, or ask for pricing.
 - [Sponsorships](https://www.synnaxlabs.com/sponsorships): Free licenses for student engineering teams.
 - [Blog](https://docs.synnaxlabs.com/blog): Articles from the Synnax team.

@@ -114,7 +114,14 @@ const teams = [
             software licenses and support to help them build the hardware that pushes
             boundaries.
         </Text.Text>
-        <Button.Button href="/#contact" level="p" size="large" variant="filled">
+        <Button.Button
+            href="/contact"
+            data-event="contact_clicked"
+            data-location="sponsorships"
+            level="p"
+            size="large"
+            variant="filled"
+        >
             Become a Sponsored Team -&gt;
         </Button.Button>
     </Flex.Box>
@@ -143,7 +150,12 @@ const teams = [
                     </Text.Text>
                 </div>
             ))}
-            <a class="sponsorships-cell sponsorships-cell--cta" href="/#contact">
+            <a
+                class="sponsorships-cell sponsorships-cell--cta"
+                href="/contact"
+                data-event="contact_clicked"
+                data-location="sponsorships"
+            >
                 <span class="sponsorships-cta-label">+ Your team</span>
             </a>
         </div>
