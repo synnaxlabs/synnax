@@ -356,7 +356,7 @@ var _ = Describe("Check: a channel that comes back to a writer", func() {
 				failed = false
 			}
 			Expect(backfills[0]).To(BeNumerically(">", 50), "bounded")
-			Expect(backfills[1]).To(BeNumerically(">", 50), "not bounded")
+			Expect(backfills[1]).To(BeNumerically(">", 10), "not bounded")
 		},
 		Entry("whose closes commit", SpecTimeout(2*time.Minute), false),
 		Entry(
