@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import re
+
 import pathops
 import pytest
 from fontTools.svgLib.path import parse_path
@@ -90,6 +92,10 @@ class TestCompound:
 
     def test_should_keep_small_shapes_away_from_the_cut(self) -> None:
         assert parse(compound("M3 19h0.5v0.5h-0.5z", PLUS)).contains((3.1, 19.5))
+
+    def test_should_write_no_negative_zero(self) -> None:
+        # The base scales about (2, 22), which puts its left edge at about -0.002.
+        assert not re.search(r"-0(?!\.)", compound("M-0.2245 2h20v20h-20z", PLUS))
 
     @pytest.mark.parametrize(
         ("modifier", "width", "line_width", "message"),
