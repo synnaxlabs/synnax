@@ -9,6 +9,7 @@
 
 import {
   array,
+  map,
   MultiSeries,
   Series,
   type SeriesDigest,
@@ -29,47 +30,9 @@ import {
   ValidationError,
 } from "@/errors";
 import type { ClockAccess } from "@/framer/clockAccess";
+import { ClockTimes } from "@/framer/clockTimes";
 
 type ColumnType = "key" | "name" | null;
-
-// Returns the stamps at the alignments of series, or null when times, the time series
-// of its clock, lack one. Several of times can hold them: a read that asks for an index
-// gives its samples in the steps of the index, not in those of the channels on it.
-const stampsOf = (times: Series[], series: Series): Series | null => {
-  const step = series.alignmentMultiple;
-  const pieces: Series[] = [];
-  let at = series.alignment;
-  let left = series.length;
-  do {
-    let held: Series | null = null;
-    let from = 0;
-    let taken = -1;
-    for (const time of times) {
-      const start = at - time.alignment;
-      if (time.alignmentMultiple !== step || start < 0n || start % step !== 0n)
-        continue;
-      const offset = Number(start / step);
-      const count = Math.min(left, time.length - offset);
-      if (count <= taken) continue;
-      [held, from, taken] = [time, offset, count];
-      if (taken === left) break;
-    }
-    if (held == null || (taken === 0 && left > 0)) return null;
-    pieces.push(held.sub(from, from + taken));
-    at += BigInt(taken) * step;
-    left -= taken;
-  } while (left > 0);
-  if (pieces.length === 1) return pieces[0];
-  const { data, dataType, timeRange } = new MultiSeries(pieces);
-  return new Series({
-    data,
-    dataType,
-    timeRange,
-    alignment: series.alignment,
-    alignmentMultiple: step,
-    clock: series.clock,
-  });
-};
 
 /** A frame's shape without its samples, for logging and debugging. */
 export interface Digest extends Record<channel.Key | channel.Name, SeriesDigest[]> {}
@@ -165,18 +128,16 @@ export class Frame {
   readonly columns: channel.Key[] | channel.Name[] = [];
   readonly series: Series[] = [];
   // #times holds the time series of each clock, by clock key, once the frame holds one.
-  #times: Map<number, Series[]> | undefined;
+  #times: Map<number, ClockTimes> | undefined;
   #clockAccess: ClockAccess | undefined;
 
   static {
     addTime = (frame, series) => {
       frame.#times ??= new Map();
-      const held = frame.#times.get(series.clock);
-      if (held == null) frame.#times.set(series.clock, [series]);
-      else held.push(series);
+      map.getOrInsert(frame.#times, series.clock, () => new ClockTimes()).add([series]);
     };
     heldTime = (frame, series) =>
-      stampsOf(frame.#times?.get(series.clock) ?? [], series) ?? undefined;
+      frame.#times?.get(series.clock)?.at(series) ?? undefined;
     holdsClock = (frame, clock) => frame.#times?.has(clock) === true;
     setClockAccess = (frame, access) => {
       frame.#clockAccess = access;
@@ -396,11 +357,9 @@ export class Frame {
   // Adds the time series that other holds to the frame's own.
   private keepTimes(other: Frame): void {
     this.#clockAccess ??= other.#clockAccess;
-    other.#times?.forEach((series, clock) => {
+    other.#times?.forEach((times, clock) => {
       this.#times ??= new Map();
-      const held = this.#times.get(clock);
-      if (held == null) this.#times.set(clock, [...series]);
-      else held.push(...series.filter((s) => !held.includes(s)));
+      map.getOrInsert(this.#times, clock, () => new ClockTimes()).add(times);
     });
   }
 

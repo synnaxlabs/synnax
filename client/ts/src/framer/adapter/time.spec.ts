@@ -312,6 +312,56 @@ describe("Frame.time", () => {
     expect(Array.from(fr.time(3))).toEqual([5n, 6n, 9n]);
   });
 
+  it("should give a series its time from the one series that holds it whole", async () => {
+    const fr = await read(
+      [3],
+      new Frame(
+        [3, 1, 1],
+        [
+          values([3, 4, 5], 2n, 1),
+          stamps([1n, 2n, 3n, 4n, 5n, 6n], 0n, 1),
+          stamps([3n, 4n], 2n, 1),
+        ],
+      ),
+    );
+    expect(fr.time(3).series).toHaveLength(1);
+    expect(Array.from(fr.time(3))).toEqual([3n, 4n, 5n]);
+  });
+
+  it("should give the first of two time series that start at one alignment", async () => {
+    const fr = await read(
+      [3],
+      new Frame([3, 1], [values([1], 0n, 1), stamps([5n], 0n, 1)]),
+    );
+    fr.push(
+      await read([3], new Frame([3, 1], [values([1], 0n, 1), stamps([6n], 0n, 1)])),
+    );
+    expect(Array.from(fr.time(3))).toEqual([5n, 5n]);
+  });
+
+  it("should not look at every time series for each data series", async () => {
+    const count = 1024;
+    const each = Array.from({ length: count }, (_, i) => i);
+    const fr = await read(
+      [3],
+      new Frame(
+        [...each.map(() => 3), ...each.map(() => 1)],
+        [
+          ...each.map((i) => values([i], BigInt(2 * i), 1)),
+          ...each.map((i) => stamps([BigInt(i)], BigInt(2 * i), 1)),
+        ],
+      ),
+    );
+    const lengths = vi.spyOn(Series.prototype, "length", "get");
+    try {
+      expect(fr.time(3).series).toHaveLength(count);
+      expect(lengths.mock.calls.length).toBeLessThan(32 * count);
+    } finally {
+      lengths.mockRestore();
+    }
+    expect(Array.from(fr.time(3))).toEqual(each.map(BigInt));
+  });
+
   it("should step through the alignments of a reduced read by its multiple", async () => {
     const data = new Series({
       data: new Float64Array([1, 2]),
