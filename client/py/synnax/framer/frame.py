@@ -168,9 +168,7 @@ class Frame:
     @override
     def __str__(self) -> str:
         # A print asks the Core for nothing.
-        fr = Frame(self)
-        fr._clock_access = None
-        return fr.to_df().__str__()
+        return self._tabulate(check_access=False).__str__()
 
     @overload
     def append(self, col_or_frame: channel.Key | str, series: Series) -> None:
@@ -234,14 +232,15 @@ class Frame:
     @overload
     def __getitem__(self, key: npt.NDArray[np.bool_]) -> DataFrame:
         """Selects the rows of to_df() where the boolean mask is true. The mask has one
-        value for each row of to_df().
+        value for each row of to_df(). When the caller may not read the time of a
+        channel, the result has a RangeIndex.
         """
 
     def __getitem__(
         self, key: channel.Key | str | npt.NDArray[np.bool_]
     ) -> MultiSeries | DataFrame:
         if not isinstance(key, (channel.Key, str)):
-            return self.to_df()[key]
+            return self._tabulate(check_access=False)[key]
         cols = self._columns(key)
         return MultiSeries(
             [self.series[i] for i, k in enumerate(self.channels) if k in cols]
@@ -388,6 +387,12 @@ class Frame:
         :raises AccessDenied: If the caller may read a channel but not its time. The
             frame still gives the values of the channel by its key or name.
         """
+        return self._tabulate(check_access=True)
+
+    def _tabulate(self, *, check_access: bool) -> DataFrame:
+        """Returns the DataFrame of the frame, by position when a channel has no time.
+        With check_access, it raises AccessDenied when the caller may not read one.
+        """
         names = self._column_names()
         if len(names) == 0:
             return DataFrame()
@@ -396,18 +401,24 @@ class Frame:
         indexes: dict[channel.Key | str, channel.Key] = {}
         clocks: dict[channel.Key | str, list[int]] = {}
         times: dict[int, Sequence[Series]] = {}
+        timed = True
         for k in names:
             idx = self._index(k)
             if idx is None:
-                return self._by_position()
+                timed = False
+                continue
             clocks[k] = [s.clock or idx for s in self[k].series]
             for c in set(clocks[k]):
                 clock_times = self._clock_times(c)
                 if clock_times is None:
-                    self._check_clock_access(c, names[k])
-                    return self._by_position()
+                    timed = False
+                    if check_access:
+                        self._check_clock_access(c, names[k])
+                    continue
                 times[c] = clock_times
             indexes[k] = idx
+        if not timed:
+            return self._by_position()
         index_cols = {idx: k for k, idx in indexes.items() if self._key(k) == idx}
         held = {c for cs in clocks.values() for c in cs}
         lookups = {c: _ClockTimes(times[c]) for c in held}

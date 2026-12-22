@@ -106,11 +106,13 @@ describe("tile", () => {
       reader.close();
     });
 
-    it("should reject only the channel whose time the caller may not read", async () => {
+    it("should give the samples of a channel whose time the caller may not read", async () => {
       const payload = (key: channel.Key): channel.Payload =>
         ({ key, name: `ch_${key}`, dataType: DataType.FLOAT64 }) as channel.Payload;
+      let reads = 0;
       const { reader } = createReader({
         readRemote: async (tr, keys) => {
+          reads++;
           const adapter = await ReadAdapter.open(
             async () => keys.map(payload),
             keys,
@@ -133,14 +135,17 @@ describe("tile", () => {
           );
         },
       });
-      const [open, refused] = await Promise.allSettled([
+      const [open, refused] = await Promise.all([
         reader.read(createSpec({ key: 1 })),
         reader.read(createSpec({ key: 2 })),
       ]);
-      expect(open.status).toBe("fulfilled");
-      expect(refused).toMatchObject({
-        reason: { message: expect.stringContaining("the time of ch_2. Its times are") },
-      });
+      expect(open.denial).toBeUndefined();
+      expect(Array.from(refused.series)).toEqual([2]);
+      expect(refused.time).toBeUndefined();
+      expect(refused.denial?.message).toContain("the time of ch_2. Its times are");
+      // A later read asks again, since the caller can get access.
+      await reader.read(createSpec({ key: 2 }));
+      expect(reads).toBe(2);
       reader.close();
     });
 

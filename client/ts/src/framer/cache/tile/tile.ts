@@ -22,23 +22,25 @@ import {
 } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
-import { NotFoundError, UnexpectedError } from "@/errors";
+import { AccessDeniedError, NotFoundError, UnexpectedError } from "@/errors";
 import type { block } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
 import { reader } from "@/framer/cache/reader";
 import type { store as cacheStore } from "@/framer/cache/store";
 import type { Frame } from "@/framer/frame";
 
-/**
- * @returns the time that the read brought for the series, reduced with it, or undefined
- * for a series that the read left untimed.
- * @throws {AccessDeniedError} if the caller may not read the time.
- */
-export const timeOf = (frame: Frame, s: Series): Series | undefined => {
+// Returns the time that the read brought for each series, reduced with it. The time is
+// undefined when the read left a series untimed, and denial tells when the caller may
+// not read it.
+const timesOf = (
+  frame: Frame,
+  { series }: MultiSeries,
+): Pick<Result, "time" | "denial"> => {
   try {
-    return frame.time(s);
+    return { time: new MultiSeries(series.map((s) => frame.time(s))) };
   } catch (e) {
-    if (NotFoundError.matches(e)) return undefined;
+    if (NotFoundError.matches(e)) return {};
+    if (AccessDeniedError.matches(e)) return { denial: errors.fromUnknown(e) };
     throw errors.fromUnknown(e);
   }
 };
@@ -58,6 +60,8 @@ export interface Result {
    * when the read brought no time for a series.
    */
   time?: MultiSeries;
+  /** The refusal of the Core, when the caller may not read the time. */
+  denial?: Error;
 }
 
 export interface ReaderProps {
@@ -187,7 +191,8 @@ export class Reader {
     reads.set(spec.key, fetched);
     try {
       const result = await fetched;
-      if (!this.closed)
+      // A caller that gets access to the time must not find a tile without it.
+      if (!this.closed && result.denial == null)
         store.set(
           key,
           new Tile(spec.key, grid.tileRange(spec), result, this.props.now()),
@@ -246,20 +251,13 @@ export class Reader {
           }),
       );
       if (this.closed) return;
-      const groups = Map.groupBy(group, ({ req }) => req.key);
-      groups.forEach((entries, key) => {
-        const series = frame.get(key);
-        let times: Array<Series | undefined>;
-        try {
-          times = series.series.map((s) => timeOf(frame, s));
-        } catch (err) {
-          // A refused time fails its own channel, not the others of the read.
-          entries.forEach(({ reject }) => reject(err));
-          return;
-        }
-        const time = times.every((t) => t != null) ? new MultiSeries(times) : undefined;
-        entries.forEach(({ resolve }) => resolve({ series, time }));
-      });
+      const results = new Map(
+        keys.map((key) => {
+          const series = frame.get(key);
+          return [key, { series, ...timesOf(frame, series) }];
+        }),
+      );
+      group.forEach(({ req, resolve }) => resolve(results.get(req.key)!));
     } catch (err) {
       group.forEach(({ reject }) => reject(err));
     }
