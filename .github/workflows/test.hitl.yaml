@@ -15,7 +15,7 @@ name: Test - HITL
 
 on:
   # The hardware is free for CI from 06:00 to 14:00 UTC. A run takes about 80 minutes
-  # with its build, and up to three hours when server-2 is busy. An attempt does nothing
+  # with its build, and over three hours when server-2 is busy. An attempt does nothing
   # once a run on main passed its tests that day.
   schedule:
     # Off the hour, when GitHub drops the most scheduled runs.
@@ -61,9 +61,9 @@ jobs:
                 .conclusion == "success")')
             if [ -n "$passed" ]; then skip=true; fi
           done
-          # The build and the test job can take three hours, and an attempt that waited
-          # for the one before it can start late.
-          if [ "$skip" = false ] && [ "$((10#$(date -u +%H%M)))" -ge 1100 ]; then
+          # The build takes about 40 minutes and the test job up to 150, and an attempt
+          # that waited for the one before it can start late.
+          if [ "$skip" = false ] && [ "$((10#$(date -u +%H%M)))" -ge 1045 ]; then
             echo "::error::The attempt started too late to end by 14:00 UTC."
             exit 1
           fi
