@@ -1574,7 +1574,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					Expect(iter.SeekFirst()).To(BeTrue())
 					Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
 
-					var values []float32
+					values := make([]float32, 0, 3)
 					for _, s := range iter.Value().Get(calc.Key()).Series {
 						values = append(values, s.Unmarshal[float32]()...)
 					}

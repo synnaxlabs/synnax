@@ -864,21 +864,22 @@ var _ = Describe("Pacer", Ordered, func() {
 
 			It("Should give all the values of one stamp together, past the chunk size",
 				func(ctx SpecContext) {
-					_, index := create(ctx, "equal_fast", span(1, 10), seconds)
-					overwrite(disk, index, stampsAt(span(1, 10)...),
-						stampsAt(1, 2, 3, 4, 5, 5, 5, 8, 9, 10))
-					create(ctx, "equal_slow", span(1, 3), tens)
-					calc := paced(ctx, "equal", "equal_fast + equal_slow")
+					// A store of an older release can hold a stamp more than once.
+					_, index := create(ctx, "equal_in", span(1, 7), seconds)
+					overwrite(
+						disk,
+						index,
+						stampsAt(span(1, 7)...),
+						stampsAt(1, 2, 3, 4, 5, 5, 5),
+					)
+					calc := calculate(ctx, "equal", "equal_in * 2")
 					iter := open(ctx, 2, calc)
 					Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
 					Expect(values(iter.Value().Get(calc).Series)).
-						To(Equal([]float32{39, 40}))
+						To(Equal([]float32{10, 12, 14}))
 					Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
 					Expect(values(iter.Value().Get(calc).Series)).
-						To(Equal([]float32{35, 36, 37, 38}))
-					Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
-					Expect(values(iter.Value().Get(calc).Series)).
-						To(Equal([]float32{33, 34}))
+						To(Equal([]float32{6, 8}))
 					Expect(iter.Close()).To(Succeed())
 				},
 			)
@@ -1073,10 +1074,13 @@ var _ = Describe("Pacer", Ordered, func() {
 				walk := func(keys ...channel.Key) [][]float32 {
 					GinkgoHelper()
 					iter := open(ctx, 4, keys...)
-					var got [][]float32
-					for _, step := range []func(telem.TimeSpan) bool{
-						iter.Prev, iter.Prev, iter.Next,
-					} {
+					steps := []func(telem.TimeSpan) bool{
+						iter.Prev,
+						iter.Prev,
+						iter.Next,
+					}
+					got := make([][]float32, 0, len(steps))
+					for _, step := range steps {
 						Expect(step(iterator.AutoSpan)).To(BeTrue())
 						got = append(got, values(iter.Value().Get(average).Series))
 					}
@@ -1562,6 +1566,46 @@ var _ = Describe("Pacer", Ordered, func() {
 			Expect(outputsOf(calc, frames...)).
 				To(Equal(outputs(ctx, calc, telem.TimeRangeMax, 0)))
 		})
+
+		It(
+			"Should give one output for the samples of one stamp, in chunks of each size",
+			func(ctx SpecContext) {
+				_, index := create(ctx, "repeat_own_a", every(1, 0.25, 12), seconds)
+				// A store of an older release can hold a stamp more than once.
+				overwrite(
+					disk,
+					index,
+					stampsAt(every(1, 0.25, 12)...),
+					stampsAt(1, 1.25, 1.5, 1.75, 2, 2, 2, 2, 3, 3.25, 3.5, 3.75),
+				)
+				create(ctx, "repeat_own_b", []float64{1}, tens)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "repeat_own",
+					Expression: "return repeat_own_a + repeat_own_b",
+				}))
+				full := outputs(ctx, calc, telem.TimeRangeMax, 0)
+				at, values := make(
+					[]telem.TimeStamp,
+					len(full),
+				), make(
+					[]float32,
+					len(full),
+				)
+				for i, o := range full {
+					at[i], values[i] = o.stamp, o.value
+				}
+				Expect(
+					at,
+				).To(Equal(stampsAt(1, 1.25, 1.5, 1.75, 2, 3, 3.25, 3.5, 3.75)))
+				Expect(values).To(Equal([]float32{
+					11, 11.25, 11.5, 11.75, 12.75, 13, 13.25, 13.5, 13.75,
+				}))
+				for _, size := range []int64{1, 2, 3} {
+					Expect(outputs(ctx, calc, telem.TimeRangeMax, size)).
+						To(Equal(full), "in chunks of %d", size)
+				}
+			},
+		)
 	})
 
 	Describe("Operations", func() {
