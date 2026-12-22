@@ -19,6 +19,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -132,6 +133,9 @@ type funcData struct {
 	// recv is the identifier the function reads old fields through. No preamble
 	// variable may take it.
 	recv string
+	// dropped marks a function that leaves out stored data of a field or variant that
+	// both versions have.
+	dropped bool
 }
 
 // unionCase converts one variant of a union. Its preamble and fields read the old
@@ -512,7 +516,50 @@ func (c *collector) flatStructFunc(
 			}
 		}
 	}
+	fn.dropped = c.dropsField(fn.Fields, oldSF, newSF)
 	return fn
+}
+
+// dropsField reports whether copied, the fields and parents that a conversion from
+// oldSF to newSF sets, leaves out a stored field that both forms have.
+func (c *collector) dropsField(
+	copied []field,
+	oldSF, newSF resolution.StructForm,
+) bool {
+	names := make(set.Set[string], len(copied))
+	for _, f := range copied {
+		names.Add(f.Name)
+	}
+	var kept, lost []resolution.TypeRef
+	for _, ext := range oldSF.Extends {
+		if parent, ok := c.resolveRef(
+			ext,
+		); ok &&
+			names.Contains(naming.GetGoName(parent)) {
+			kept = append(kept, ext)
+		} else {
+			lost = append(lost, ext)
+		}
+	}
+	carried := resolver.DefaultOnlyOverrides(kept, oldSF.Fields, c.oldTable)
+	oldSF.Extends = lost
+	newFields := resolution.UnifiedFields(resolution.Type{Form: newSF}, c.newTable)
+	return slices.ContainsFunc(
+		resolution.UnifiedFields(resolution.Type{Form: oldSF}, c.oldTable),
+		func(f resolution.Field) bool {
+			if carried.Contains(f.Name) || names.Contains(naming.GetFieldName(f)) ||
+				omitsMarshal(f) {
+				return false
+			}
+			newField := findField(newFields, f.Name)
+			return newField != nil && !omitsMarshal(*newField)
+		},
+	)
+}
+
+// omitsMarshal reports whether f never reaches the stored bytes.
+func omitsMarshal(f resolution.Field) bool {
+	return domain.GetStringFromField(f, "go", "marshal") == "omit"
 }
 
 // embedsParents reports whether the Go struct of form embeds each of its parents.
@@ -554,7 +601,9 @@ func (c *collector) wrapperFunc(
 
 // targetFunc converts an alias or distinct type through the fields of the struct or
 // the variants of the union that it wraps, and casts any other type. A type whose new
-// version wraps another declaration needs a hand-written step that the build requires.
+// version wraps another declaration, or a copy that would leave out stored data, needs
+// a hand-written step that the build requires, since no other hand-written code sees
+// the old value.
 func (c *collector) targetFunc(typ resolution.Type) funcData {
 	ref, _ := wrappedRef(typ)
 	oldTarget, oldRef, _ := underlyingTarget(ref, c.oldTable)
@@ -564,13 +613,18 @@ func (c *collector) targetFunc(typ resolution.Type) funcData {
 	goName := naming.GetGoName(typ)
 	oldName := c.resolveTypeName(typ, c.oldTable)
 	newName := c.resolveNewTypeName(typ)
+	// A rejected copy must leave behind none of the imports and functions it needed.
+	trial := *c
+	trial.imports, trial.generated = maps.Clone(c.imports), maps.Clone(c.generated)
+	trial.funcs, trial.pending = slices.Clip(c.funcs), slices.Clip(c.pending)
+	var fn funcData
 	switch oldForm := oldTarget.Form.(type) {
 	case resolution.StructForm:
 		newForm, ok := newTarget.Form.(resolution.StructForm)
 		if !ok || !sameTarget {
 			return c.handFunc(typ)
 		}
-		return c.flatStructFunc(
+		fn = trial.flatStructFunc(
 			goName, oldName, newName,
 			substituteTypeParams(oldForm, oldRef.TypeArgs),
 			substituteTypeParams(newForm, newRef.TypeArgs),
@@ -581,16 +635,20 @@ func (c *collector) targetFunc(typ resolution.Type) funcData {
 		}
 		// A Go alias is its target's type, and a distinct type has its target's fields,
 		// so the variants keep the union's names.
-		fn := c.unionFunc(oldTarget, oldForm)
+		fn = trial.unionFunc(oldTarget, oldForm)
 		fn.GoName, fn.OldTypeName, fn.NewTypeName = goName, oldName, newName
 		fn.ZeroValue = newName + "{}"
 		for i := range fn.Cases {
 			fn.Cases[i].ZeroValue = fn.ZeroValue
 		}
-		return fn
 	default:
 		return c.castFunc(typ)
 	}
+	if fn.dropped {
+		return c.handFunc(typ)
+	}
+	*c = trial
+	return fn
 }
 
 // newTarget returns the type whose Go shape the new version of typ has, through any
@@ -650,8 +708,11 @@ func underlyingTarget(
 // whose values no conversion bridges needs a hand-written step that the build
 // requires.
 func (c *collector) mapFunc(typ resolution.Type, mapRef resolution.TypeRef) funcData {
+	if !c.sameMapShape(typ, mapRef) {
+		return c.handFunc(typ)
+	}
 	cls := c.classifyMap(mapRef.TypeArgs[0], mapRef.TypeArgs[1], "old", "migrated")
-	if cls.omit || !c.sameMapShape(typ, mapRef) {
+	if cls.omit {
 		return c.handFunc(typ)
 	}
 	fd := c.newFunc(typ, "cast")
@@ -750,14 +811,14 @@ func (c *collector) structFuncFromForms(
 		// A field omitted on either side never reaches the wire: a decoded old
 		// entry carries the zero value, and the encoder drops the new field.
 		// Copying would also couple versions whose memory-only types diverged.
-		if domain.GetStringFromField(oldField, "go", "marshal") == "omit" {
+		if omitsMarshal(oldField) {
 			continue
 		}
 		newField := findField(newSF.Fields, oldField.Name)
 		if newField == nil {
 			continue
 		}
-		if domain.GetStringFromField(*newField, "go", "marshal") == "omit" {
+		if omitsMarshal(*newField) {
 			continue
 		}
 		name := naming.GetFieldName(oldField)
@@ -846,14 +907,15 @@ func (c *collector) unionFunc(
 	for _, ov := range oldUF.Variants {
 		nv, ok := findVariant(newUF.Variants, ov.Name)
 		if !ok || nv.Inline != ov.Inline {
+			fn.dropped = true
 			continue
 		}
 		variantName := casing.VariantTypeName(goName, ov.Name)
-		vf := c.structFuncFromForms(
-			variantName, "", "", "variant",
-			variantForm(oldUF, ov, c.oldTable),
-			variantForm(newUF, nv, c.newTable),
-		)
+		oldForm := variantForm(oldUF, ov, c.oldTable)
+		newForm := variantForm(newUF, nv, c.newTable)
+		vf := c.structFuncFromForms(variantName, "", "", "variant", oldForm, newForm)
+		fn.dropped = fn.dropped || c.dropsField(vf.Fields, oldForm, newForm) ||
+			(!ov.Inline && c.declarationMismatch(ov.Type, nv.Type))
 		fn.UsesCtx = fn.UsesCtx || vf.UsesCtx
 		fn.Cases = append(fn.Cases, unionCase{
 			OldType:   oldPrefix + variantName,

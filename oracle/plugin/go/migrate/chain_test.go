@@ -1747,6 +1747,523 @@ Board struct {
 				"return Item{}, nil",
 			},
 		),
+		Entry("routes a struct wrapper to a hand-written step when a field cannot copy",
+			"board",
+			`Item struct {
+	name string
+	size int32
+
+	@go marshal
+}
+
+Wrapped Item {}
+Entry = Item
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	size string
+
+	@go marshal
+}
+
+Wrapped Item {}
+Entry = Item
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	size string
+}
+
+Wrapped Item {}
+Entry = Item
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+}
+`,
+			true,
+			[]string{
+				"return migrateWrapped(ctx, old)",
+				"return migrateEntry(ctx, old)",
+			},
+			[]string{
+				"Wrapped{",
+				"Entry{",
+			},
+		),
+		Entry(
+			"routes a struct wrapper to a hand-written step when a field becomes optional",
+			"board",
+			`Item struct {
+	name string
+	size int32
+
+	@go marshal
+}
+
+Wrapped Item {}
+Entry = Item
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	size int32?
+
+	@go marshal
+}
+
+Wrapped Item {}
+Entry = Item
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	size int32?
+}
+
+Wrapped Item {}
+Entry = Item
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+}
+`,
+			true,
+			[]string{
+				"return migrateWrapped(ctx, old)",
+				"return migrateEntry(ctx, old)",
+			},
+			[]string{
+				"Wrapped{",
+				"Entry{",
+			},
+		),
+		Entry(
+			"routes a struct wrapper to a hand-written step when a parent field moves",
+			"board",
+			`Base struct {
+	size int32
+
+	@go marshal
+}
+
+Item struct extends Base {
+	name string
+
+	@go marshal
+}
+
+Wrapped Item {}
+Entry = Item
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	size int32
+
+	@go marshal
+}
+
+Wrapped Item {}
+Entry = Item
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	size int32
+}
+
+Wrapped Item {}
+Entry = Item
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+}
+`,
+			true,
+			[]string{
+				"return migrateWrapped(ctx, old)",
+				"return migrateEntry(ctx, old)",
+			},
+			[]string{
+				"Wrapped{",
+				"Entry{",
+			},
+		),
+		Entry("copies a struct wrapper whose target drops or adds a field",
+			"board",
+			`Item struct {
+	name string
+	size int32
+
+	@go marshal
+}
+
+Wrapped Item {}
+Entry = Item
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Wrapped Item {}
+Entry = Item
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Wrapped Item {}
+Entry = Item
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+}
+`,
+			true,
+			[]string{
+				"return Wrapped{\n\t\tName: old.Name,\n\t}, nil",
+				"return Entry{\n\t\tName: old.Name,\n\t}, nil",
+			},
+			[]string{
+				"migrateWrapped(ctx, old)",
+				"migrateEntry(ctx, old)",
+			},
+		),
+		Entry(
+			"routes a union wrapper to a hand-written step when a variant field cannot copy",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Tab union on kind {
+	item Item
+	link {
+		size int32
+	}
+
+	@go marshal
+}
+
+Pane Tab {}
+View = Tab
+
+Board struct {
+	key uuid @key
+	pane Pane
+	view View
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Tab union on kind {
+	item Item
+	link {
+		size string
+	}
+
+	@go marshal
+}
+
+Pane Tab {}
+View = Tab
+
+Board struct {
+	key uuid @key
+	pane Pane
+	view View
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+}
+
+Tab union on kind {
+	item Item
+	link {
+		size string
+	}
+}
+
+Pane Tab {}
+View = Tab
+
+Board struct {
+	key uuid @key
+	pane Pane
+	view View
+}
+`,
+			true,
+			[]string{
+				"return migratePane(ctx, old)",
+				"return migrateView(ctx, old)",
+			},
+			[]string{
+				"Pane{",
+				"View{",
+			},
+		),
+		Entry("routes a union wrapper to a hand-written step when a variant is removed",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Tab union on kind {
+	item Item
+	link {
+		size int32
+	}
+
+	@go marshal
+}
+
+Pane Tab {}
+View = Tab
+
+Board struct {
+	key uuid @key
+	pane Pane
+	view View
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Tab union on kind {
+	item Item
+
+	@go marshal
+}
+
+Pane Tab {}
+View = Tab
+
+Board struct {
+	key uuid @key
+	pane Pane
+	view View
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+}
+
+Tab union on kind {
+	item Item
+}
+
+Pane Tab {}
+View = Tab
+
+Board struct {
+	key uuid @key
+	pane Pane
+	view View
+}
+`,
+			true,
+			[]string{
+				"return migratePane(ctx, old)",
+				"return migrateView(ctx, old)",
+			},
+			[]string{
+				"Pane{",
+				"View{",
+			},
+		),
+		Entry(
+			"routes a union wrapper to a hand-written step when a variant payload changes",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Tab union on kind {
+	item Item
+	link {
+		size int32
+	}
+
+	@go marshal
+}
+
+Pane Tab {}
+View = Tab
+
+Board struct {
+	key uuid @key
+	pane Pane
+	view View
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Thing struct {
+	title string
+
+	@go marshal
+}
+
+Tab union on kind {
+	item Thing
+	link {
+		size int32
+	}
+
+	@go marshal
+}
+
+Pane Tab {}
+View = Tab
+
+Board struct {
+	key uuid @key
+	pane Pane
+	view View
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Thing struct {
+	title string
+}
+
+Tab union on kind {
+	item Thing
+	link {
+		size int32
+	}
+}
+
+Pane Tab {}
+View = Tab
+
+Board struct {
+	key uuid @key
+	pane Pane
+	view View
+}
+`,
+			true,
+			[]string{
+				"return migratePane(ctx, old)",
+				"return migrateView(ctx, old)",
+			},
+			[]string{
+				"Pane{",
+				"View{",
+			},
+		),
 		Entry("converts an alias or distinct of a distinct struct field by field",
 			"board",
 			`Item struct {
@@ -4431,8 +4948,8 @@ Channel struct {
 }
 `,
 			true,
-			[]string{"func autoMigrateX", "return X{", "Key: old.Key"},
-			[]string{"Value:", "X(old)"},
+			[]string{"return migrateX(ctx, old)", "Key: old.Key"},
+			[]string{"return X{", "X(old)"},
 		),
 		Entry("migrates a distinct type whose type parameter default changed",
 			"channel",
@@ -4480,8 +4997,8 @@ Channel struct {
 }
 `,
 			true,
-			[]string{"func autoMigrateX", "return X{", "Key: old.Key"},
-			[]string{"Value:", "X(old)"},
+			[]string{"return migrateX(ctx, old)", "Key: old.Key"},
+			[]string{"return X{", "X(old)"},
 		),
 	)
 
