@@ -138,6 +138,23 @@ var _ = Describe("Of", func() {
 			Expect(changed).To(Equal([]int{0}))
 			Expect(s.Node("of_1").Output(0).ValueAt[telem.TimeStamp](-1)).
 				To(Equal(5 * telem.SecondTS))
+
+			// An on node skips a series that does not convert, so its stamps go too.
+			text, stamps := telem.NewSeriesV("x"), telem.NewSeriesV(6*telem.SecondTS)
+			text.Clock, stamps.Clock = 99, 99
+			text.Alignment, stamps.Alignment = 1, 1
+			fr := telem.Frame[uint32]{}
+			cs.Ingest(fr.Append(99, stamps).Append(10, text))
+			var errs []error
+			changed = nil
+			n.Next(node.Context{
+				Context:     ctx,
+				Reason:      node.ReasonChannelInput,
+				MarkChanged: func(i int) { changed = append(changed, i) },
+				ReportError: func(err error) { errs = append(errs, err) },
+			})
+			Expect(changed).To(BeEmpty())
+			Expect(errs).To(ConsistOf(MatchError(ContainSubstring("float32"))))
 		})
 	})
 })

@@ -65,9 +65,7 @@ time.of({self.virtual}) -> {self.virtual_out}
         super().setup()
 
     def _read_all(self, channel: str, since: sy.Timestamp) -> list[int]:
-        frame = self.client.read(
-            sy.TimeRange(since, sy.Timestamp.now() + SECOND), [channel]
-        )
+        frame = self.client.read(sy.TimeRange(since, sy.Timestamp.MAX), [channel])
         return [int(v) for v in frame[channel].to_numpy().tolist()]
 
     def _verify_flow(self, since: sy.Timestamp, stamps: list[sy.Timestamp]) -> None:

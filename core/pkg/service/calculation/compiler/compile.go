@@ -360,7 +360,7 @@ func inputsOf(
 // primary input among inputs.
 func joinOf(cfg Config, inputs []input) (*symbol.Symbol, error) {
 	clocked := func(in input) bool { return clockedInput(cfg, in) }
-	if len(inputs) < 2 || !slices.ContainsFunc(inputs, clocked) {
+	if channelCount(inputs) < 2 || !slices.ContainsFunc(inputs, clocked) {
 		return nil, nil
 	}
 	primary := primaryOf(cfg, inputs)
@@ -387,15 +387,6 @@ func channelCount(inputs []input) int {
 	return len(
 		lo.UniqBy(inputs, func(in input) channel.Key { return in.channel.Key() }),
 	)
-}
-
-// joinOfChannels returns the join node of inputs as joinOf does, or nil when inputs
-// read one channel: its samples and its stamps come from the same series.
-func joinOfChannels(cfg Config, inputs []input) (*symbol.Symbol, error) {
-	if channelCount(inputs) < 2 {
-		return nil, nil
-	}
-	return joinOf(cfg, inputs)
 }
 
 // clockedInput returns true when in has stamps that can time a calculation: it is
@@ -524,7 +515,7 @@ func compileAnalyzed(
 	}
 	g.Functions[0].Body.Raw = parser.WrapBlock(lowering.expression)
 	inputs = slices.Concat(lowering.values, lowering.times)
-	join, err := joinOfChannels(cfg, inputs)
+	join, err := joinOf(cfg, inputs)
 	if err != nil {
 		return Module{}, err
 	}

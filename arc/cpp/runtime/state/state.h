@@ -278,6 +278,11 @@ public:
     /// @brief returns the channel of key as errors name it.
     [[nodiscard]] std::string channel_text(types::ChannelKey key) const;
 
+    /// @brief returns the error of the conversion of ser to the data type of the
+    /// channel of key, as stl::channels::State::convertible gives it.
+    [[nodiscard]] x::errors::Error
+    convertible(types::ChannelKey key, const x::telem::Series &ser) const;
+
     /// @brief reports whether the cached output at the given 0-based
     /// ordinal is truthy. Out-of-range ordinals report false.
     [[nodiscard]] bool is_output_truthy(size_t output_idx) const;

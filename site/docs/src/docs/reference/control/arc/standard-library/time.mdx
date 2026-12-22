@@ -227,10 +227,10 @@ type of the value.
 - Runs -> as a flow statement, once for each new series of the channel. It sends the
   timestamps of the series.
 
-```arc channels="tank_pt, tank_pt_time"
+```arc channels="tank_pt, tank_pt_stamps"
 import time
 
-time.of(tank_pt) -> tank_pt_time
+time.of(tank_pt) -> tank_pt_stamps
 ```
 
 A calculated channel can call `time.of`, such as `return time.of(tank_pt)`. It is the

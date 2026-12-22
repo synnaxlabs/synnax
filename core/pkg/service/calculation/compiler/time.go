@@ -15,6 +15,7 @@ import (
 	"slices"
 
 	"github.com/antlr4-go/antlr/v4"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/parser"
 	stltime "github.com/synnaxlabs/arc/stl/time"
 	"github.com/synnaxlabs/arc/symbol"
@@ -56,47 +57,57 @@ func timeOfInput(key channel.Key) string { return fmt.Sprintf("time_of_%d", key)
 // span is a range of runes of a text.
 type span struct{ start, end int }
 
-// timeOfCalls returns the span of each call of time.of in src, parsed with cfg, by the
-// span of its argument. An argument that is not one name is a span of no runes.
+// timeOfCalls returns the span of each call of time.of in src, lexed with cfg, by the
+// span of its argument. It finds the calls in the placeholders of format strings too.
 func timeOfCalls(src string, cfg parser.Config) map[span]span {
+	lexer := parser.NewLexer(src, cfg)
+	lexer.RemoveErrorListeners()
+	code := lexer.GetAllTokens()
 	calls := make(map[span]span)
-	block, diag := parser.ParseBody(src, cfg)
-	if diag != nil {
-		return calls
+	for _, tokens := range append(text.Placeholders(code, cfg), code) {
+		tokens = lo.Filter(tokens, func(t antlr.Token, _ int) bool {
+			return t.GetChannel() == antlr.TokenDefaultChannel
+		})
+		for i := 3; i < len(tokens); i++ {
+			if tokens[i].GetTokenType() != parser.ArcLexerLPAREN ||
+				tokens[i-1].GetText() != timeOfName ||
+				tokens[i-2].GetTokenType() != parser.ArcLexerDOT ||
+				tokens[i-3].GetText() != timeModuleName {
+				continue
+			}
+			closing := closingParen(tokens, i)
+			if closing < 0 {
+				continue
+			}
+			arg := span{
+				start: tokens[i+1].GetStart(),
+				end:   tokens[closing-1].GetStop() + 1,
+			}
+			calls[arg] = span{
+				start: tokens[i-3].GetStart(),
+				end:   tokens[closing].GetStop() + 1,
+			}
+		}
 	}
-	// The "{" of parser.WrapBlock shifts each position one rune right.
-	at := func(tok antlr.Token) int { return tok.GetStart() - 1 }
-	end := func(tok antlr.Token) int { return tok.GetStop() }
-	var walk func(t antlr.Tree)
-	walk = func(t antlr.Tree) {
-		for i := range t.GetChildCount() {
-			walk(t.GetChild(i))
-		}
-		postfix, ok := t.(parser.IPostfixExpressionContext)
-		if !ok || postfix.GetChildCount() < 2 {
-			return
-		}
-		primary := postfix.PrimaryExpression()
-		suffix, ok := postfix.GetChild(1).(parser.IFunctionCallSuffixContext)
-		if primary == nil || !ok {
-			return
-		}
-		name := parser.PrimaryName(primary)
-		if name.Head != timeModuleName || name.Tail != timeOfName {
-			return
-		}
-		call := span{start: at(primary.GetStart()), end: end(suffix.GetStop())}
-		argSpan := span{start: call.end, end: call.end}
-		if args := suffix.ArgumentList(); args != nil &&
-			len(args.AllExpression()) == 1 &&
-			parser.ExpressionName(args.Expression(0)).Head != "" {
-			arg := args.Expression(0)
-			argSpan = span{start: at(arg.GetStart()), end: end(arg.GetStop())}
-		}
-		calls[argSpan] = call
-	}
-	walk(block)
 	return calls
+}
+
+// closingParen returns the index in tokens of the parenthesis that closes the one at
+// index open, or -1 for none.
+func closingParen(tokens []antlr.Token, open int) int {
+	depth := 0
+	for i := open; i < len(tokens); i++ {
+		switch tokens[i].GetTokenType() {
+		case parser.ArcLexerLPAREN:
+			depth++
+		case parser.ArcLexerRPAREN:
+			depth--
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	return -1
 }
 
 // timeOfLowering is the expression of a calculation with each call of time.of

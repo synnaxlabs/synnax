@@ -2635,6 +2635,30 @@ TEST(OfTest, FlowEmitsTheTimeOfEachNewSeries) {
     EXPECT_EQ(b.value().time, (std::vector<int64_t>{300}));
 }
 
+/// @brief it should leave out the stamps of a series that does not convert to the data
+/// type of its channel, as an on node leaves out its samples.
+TEST(OfTest, FlowSkipsASeriesThatOnCannotRead) {
+    OfFixture f(
+        {{.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2}},
+        {{.key = "of", .type = "of", .channel = 1},
+         {.key = "on", .type = "on", .channel = 1}}
+    );
+    x::telem::Frame text(2);
+    text.emplace(1, on_clock(x::telem::Series(std::vector<std::string>{"x"}), 2, 0));
+    text.emplace(2, stamps_on({100}, 2, 0));
+    f.state->ingest(text);
+    x::telem::Frame number(2);
+    number.emplace(1, on_clock(x::telem::Series(3.0), 2, 1));
+    number.emplace(2, stamps_on({200}, 2, 1));
+    f.state->ingest(number);
+    const auto on = f.next("on");
+    const auto of = f.next("of");
+    ASSERT_TRUE(on.has_value());
+    ASSERT_TRUE(of.has_value());
+    EXPECT_EQ(on.value().time, std::vector<int64_t>{200});
+    EXPECT_EQ(of.value().data, std::vector<int64_t>{200});
+}
+
 /// @brief it should give each of two channels on two clocks in one frame the time of
 /// its own clock, though their alignments are equal.
 TEST(OfTest, FlowKeepsTwoClocksInOneFrameApart) {
