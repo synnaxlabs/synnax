@@ -388,6 +388,13 @@ protected:
         return id;
     }
 
+    /// @brief saves the record of the Driver certificate, so that the next certificate
+    /// that a scan creates is one of a server.
+    void save_driver_certificate() const {
+        Scanner scanner(ctx, task, conn_pool, store, reader);
+        ASSERT_NIL(scanner.scan({}));
+    }
+
     /// @brief scans twice, and expects the first scan to fail to pin server and the
     /// second one to pin the only certificate that the Core holds with the PEM of id.
     void expect_second_scan_pins(
@@ -874,6 +881,7 @@ TEST_F(TestScanTask, testPinRequestLost) {
 
 /// @brief it should pin the certificate of an earlier create whose reply was lost.
 TEST_F(TestScanTask, testCreateCertificateReplyLost) {
+    save_driver_certificate();
     const auto id = start_new_secured_server();
     expect_second_scan_pins(
         intercept(CREATE_CERTIFICATE_ROUTE, first(lose_reply)),
@@ -903,6 +911,7 @@ TEST_F(TestScanTask, testPinRefused) {
 /// @brief it should save a new certificate when the server presents another one than
 /// the one that an earlier scan saved.
 TEST_F(TestScanTask, testServerCertificateChangesBeforePin) {
+    save_driver_certificate();
     const auto old_id = start_new_secured_server();
     const auto server = create_server(secured_connection());
     Scanner scanner(
