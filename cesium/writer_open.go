@@ -169,6 +169,13 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	Streamed bool
+	// SkipsLate makes the writer refuse a write whose time does not fit with a
+	// LateError and stay open: a write out of order, or one that reaches stored samples
+	// as the first write after the open or after a handoff. Without SkipsLate, such a
+	// write breaks the writer.
+	//
+	// [OPTIONAL] - Defaults to false.
+	SkipsLate bool
 	// Types sets the data type of each key that the writer writes, its clock and
 	// the index of each group included. A key missing from Types is a validation
 	// error that names the key, and keys that the writer does not write are ignored.
@@ -250,6 +257,7 @@ func (c WriterConfig) Override(other WriterConfig) WriterConfig {
 	c.Inheriting = c.Inheriting || other.Inheriting
 	c.Unstored = c.Unstored || other.Unstored
 	c.Streamed = c.Streamed || other.Streamed
+	c.SkipsLate = c.SkipsLate || other.SkipsLate
 	c.EnableAutoCommit = override.Nil(c.EnableAutoCommit, other.EnableAutoCommit)
 	c.Holder = override.Nil(c.Holder, other.Holder)
 	return c

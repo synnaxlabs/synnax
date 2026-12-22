@@ -241,6 +241,7 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 	if err = in.flow(ctx, sCtx, opts...); err != nil {
 		return nil, err
 	}
+	late := newLateSamples(deps.Names)
 	if err = t.connectWriter(
 		ctx,
 		pipeline,
@@ -248,6 +249,7 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 		drt.state.channel,
 		deps.Groups,
 		authorities,
+		late,
 	); err != nil {
 		return nil, err
 	}
@@ -257,6 +259,7 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 	statusCtx, stopStatus := context.WithCancel(sCtx)
 	var statusWG sync.WaitGroup
 	statusWG.Go(func() { t.writeScopes(statusCtx, scopes) })
+	statusWG.Go(func() { t.writeLate(statusCtx, late) })
 	if drt.blocked != nil {
 		statusWG.Go(func() { t.writeBlocked(statusCtx, drt.blocked) })
 	}
@@ -626,7 +629,8 @@ func (in input) flow(
 
 // connectWriter adds a writer of writeKeys to pipeline, fed by the runtime. It declares
 // each of groups that has no clock as a time group of the writer, and names in state
-// the clock that the writer picked for it. It adds nothing when writeKeys is empty.
+// the clock that the writer picked for it. The samples that the writer leaves out for
+// their time go to late. It adds nothing when writeKeys is empty.
 func (t *impl) connectWriter(
 	ctx context.Context,
 	pipeline *plumber.Pipeline,
@@ -634,6 +638,7 @@ func (t *impl) connectWriter(
 	state *channels.ProgramState,
 	groups []channels.Group,
 	authorities []control.Authority,
+	late *lateSamples,
 ) error {
 	if len(writeKeys) == 0 {
 		return nil
@@ -646,6 +651,7 @@ func (t *impl) connectWriter(
 		Keys:        writeKeys,
 		Authorities: authorities,
 		TimeGroups:  unclockedGroups(groups),
+		SkipsLate:   new(true),
 	}
 	wrt, picked, err := t.factoryCfg.Framer.NewTimedStreamWriter(ctx, writerCfg)
 	if err != nil {
@@ -665,7 +671,10 @@ func (t *impl) connectWriter(
 	pipeline.SetSegment(writerAddr, wrt)
 	pipeline.MustConnect[framer.WriterRequest](runtimeAddr, writerAddr, 10)
 	pipeline.SetSink(writerResponsesAddr, &confluence.UnarySink[framer.WriterResponse]{
-		Sink: t.handleWriterResponse,
+		Sink: func(ctx context.Context, res framer.WriterResponse) error {
+			late.add(res.Late)
+			return t.handleWriterResponse(ctx, res)
+		},
 	})
 	pipeline.MustConnect[framer.WriterResponse](writerAddr, writerResponsesAddr, 10)
 	return nil
@@ -988,6 +997,29 @@ func (t *impl) writeBlocked(ctx context.Context, b *blocked) {
 		); err != nil {
 			t.factoryCfg.L.Error("failed to set blocked writes warning", zap.Error(err))
 			retry = stdtime.After(t.factoryCfg.StatusWindow.Duration())
+		}
+	}
+}
+
+// writeLate shows a warning after the writer leaves samples out for their time, at most
+// once in each StatusWindow, until ctx ends.
+func (t *impl) writeLate(ctx context.Context, l *lateSamples) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-l.changed:
+		}
+		// A stop waits for the write in progress instead of canceling it.
+		t.warn(
+			context.WithoutCancel(ctx),
+			"Command not sent, not stored",
+			l.description(),
+		)
+		select {
+		case <-ctx.Done():
+			return
+		case <-stdtime.After(t.factoryCfg.StatusWindow.Duration()):
 		}
 	}
 }

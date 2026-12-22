@@ -52,6 +52,8 @@ type logWriter struct {
 	// streamed is true when Write returns the stamps of the samples that the writer
 	// places on the stored stamps of its clock.
 	streamed bool
+	// skipsLate is WriterConfig.SkipsLate.
+	skipsLate bool
 	// unclaimed counts the keys of w that another writer claims.
 	unclaimed int
 	// skip is the predicate of the running Write, which skipHeldKeys calls.
@@ -348,6 +350,7 @@ func (db *DB) newLogGroup(
 		byKey:      make(map[ChannelKey]*logKey, len(cfg.Channels)),
 		unstored:   cfg.Unstored,
 		streamed:   cfg.Streamed,
+		skipsLate:  cfg.SkipsLate,
 		lastCommit: cfg.Start,
 		start:      cfg.Start,
 		fresh:      true,
@@ -759,6 +762,9 @@ func (w *logWriter) claim(ctx context.Context) error {
 			return err
 		}
 	}
+	if w.skipsLate && !w.unstored && w.st != nil && w.stamps == nil && w.number == 0 {
+		return w.claimLate(ctx)
+	}
 	if w.idle {
 		if err := w.st.ClaimFrom(ctx, w.in.first); err != nil {
 			return err
@@ -769,6 +775,22 @@ func (w *logWriter) claim(ctx context.Context) error {
 			return err
 		}
 		w.start = w.in.first
+	}
+	return nil
+}
+
+// claimLate claims the time of the checked frame, the first one of a stretch. It fails
+// with a LateError, and claims nothing, when stored data reaches that time.
+func (w *logWriter) claimLate(ctx context.Context) error {
+	first, last := w.in.first, w.in.last
+	err := w.st.ClaimFor(ctx, first, last)
+	if taken, ok := errors.AsType[state.TakenError](err); ok {
+		return newLate(w.clock, first, taken.Last, err)
+	} else if err != nil {
+		return err
+	}
+	if w.idle || first < w.start {
+		w.idle, w.start = false, first
 	}
 	return nil
 }
@@ -1037,13 +1059,17 @@ func (w *logWriter) checkOrder(
 	for i := range int(s.Len()) {
 		stamp := s.ValueAt[telem.TimeStamp](i)
 		if !w.unstored && (i > 0 || w.number != 0) && stamp <= prev {
-			return 0, 0, 0, channel.Wrap(w.clock, errors.Wrapf(
+			err := errors.Wrapf(
 				validate.ErrValidation,
 				"index out of order: timestamp %v at sample %d must be after %v",
 				stamp,
 				i,
 				prev,
-			))
+			)
+			if !w.skipsLate {
+				return 0, 0, 0, channel.Wrap(w.clock, err)
+			}
+			return 0, 0, 0, newLate(w.clock, stamp, prev, err)
 		}
 		// A time range ends after its last stamp, so none holds the largest one.
 		if stamp == telem.TimeStampMax {

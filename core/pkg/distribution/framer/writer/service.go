@@ -167,6 +167,15 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	Aligned *bool
+	// SkipsLate keeps the writer open when the time of a write does not fit: when it is
+	// not after the last sample that the writer stored in the clock, or when it reaches
+	// samples that are stored already. The write then leaves out the samples of that
+	// clock, stores and streams the rest, and gets a response that names them in Late.
+	// Without SkipsLate, such a write fails the writer. A writer that only persists
+	// cannot set it.
+	//
+	// [OPTIONAL] - Defaults to false.
+	SkipsLate *bool
 }
 
 var _ config.Config[Config] = Config{}
@@ -186,6 +195,7 @@ func DefaultConfig() Config {
 		AutoIndex:                new(false),
 		ArrivalTimed:             new(false),
 		Aligned:                  new(false),
+		SkipsLate:                new(false),
 	}
 }
 
@@ -235,6 +245,12 @@ func (c Config) Validate() error {
 	v.NotNil("auto_index", c.AutoIndex)
 	v.NotNil("arrival_timed", c.ArrivalTimed)
 	v.NotNil("aligned", c.Aligned)
+	v.NotNil("skips_late", c.SkipsLate)
+	v.Ternary(
+		"skips_late",
+		c.SkipsLate != nil && *c.SkipsLate && c.Mode == ModePersistOnly,
+		"cannot be set on a writer that only persists",
+	)
 	v.Ternaryf(
 		"mode",
 		c.Mode < ModePersistStream || c.Mode > ModeStreamOnly,
@@ -308,6 +324,7 @@ func (c Config) Override(other Config) Config {
 	c.TimeOf = override.Numeric(c.TimeOf, other.TimeOf)
 	c.ArrivalTimed = override.Nil(c.ArrivalTimed, other.ArrivalTimed)
 	c.Aligned = override.Nil(c.Aligned, other.Aligned)
+	c.SkipsLate = override.Nil(c.SkipsLate, other.SkipsLate)
 	c.DataTypes = override.If(c.DataTypes, other.DataTypes, len(other.DataTypes) > 0)
 	return c
 }

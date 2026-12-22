@@ -327,8 +327,8 @@ func (s *session) write(
 }
 
 // writeClocks writes st through each handle of the session in turn, and returns st
-// without the series that a handle skipped. Each handle gets only the series of its
-// clock, in its own call of the session's writer.
+// without the series that a handle skipped or left out for their time. Each handle gets
+// only the series of its clock, in its own call of the session's writer.
 func (s *session) writeClocks(
 	ctx context.Context,
 	st cesium.Frame,
@@ -343,6 +343,8 @@ func (s *session) writeClocks(
 			out, clockRefused, err := write(ctx, w, st)
 			if err == nil {
 				err = s.waitStamps(ctx, w, st, out)
+			} else if s.leaveOut(st, err) {
+				out, err = cesium.Frame{}, nil
 			}
 			if st = out; err != nil {
 				return st, false, err
@@ -357,6 +359,8 @@ func (s *session) writeClocks(
 		out, clockRefused, err := write(ctx, w, in)
 		if err == nil {
 			err = s.waitStamps(ctx, w, in, out)
+		} else if s.leaveOut(in, err) {
+			out, err = cesium.Frame{}, nil
 		}
 		if err != nil {
 			return st, false, err
@@ -391,6 +395,29 @@ func (s *session) waitStamps(
 		}
 	}
 	return nil
+}
+
+// leaveOut reports whether err refused in, the series of one clock, for its time only.
+// The response to the write then names the samples of in.
+func (s *session) leaveOut(in cesium.Frame, err error) bool {
+	refused, ok := errors.AsType[cesium.LateError](err)
+	if !ok {
+		return false
+	}
+	late := Late{
+		Clock: channel.Key(refused.Clock),
+		Stamp: refused.Stamp,
+		Last:  refused.Last,
+	}
+	for key, series := range in.Entries() {
+		if key == refused.Clock {
+			late.Samples += series.Len()
+		} else if !late.Keys.Contains(channel.Key(key)) {
+			late.Keys = append(late.Keys, channel.Key(key))
+		}
+	}
+	s.late = append(s.late, late)
+	return true
 }
 
 // writeClock writes fr through w, and returns fr without the series that w skipped.

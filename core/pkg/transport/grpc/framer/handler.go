@@ -107,6 +107,7 @@ func (t frameWriterRequestTranslator) Backward(
 			AutoIndex:         msg.Config.AutoIndex,
 			ArrivalTimed:      msg.Config.ArrivalTimed,
 			TimeOf:            channel.Key(msg.Config.TimeOf),
+			SkipsLate:         msg.Config.SkipsLate,
 		}
 		if len(msg.Config.TimeGroups) > 0 {
 			r.Config.TimeGroups = make([]channel.Keys, len(msg.Config.TimeGroups))
@@ -149,12 +150,24 @@ func (frameWriterResponseTranslator) Forward(
 	_ context.Context,
 	msg framer.WriterResponse,
 ) (*WriterResponse, error) {
+	late := make([]*LateSamples, 0, len(msg.Late))
+	for _, l := range msg.Late {
+		late = append(late, &LateSamples{
+			Clock:   uint32(l.Clock),
+			Keys:    l.Keys.Uint32(),
+			Samples: l.Samples,
+			Stamp:   int64(l.Stamp),
+			Last:    int64(l.Last),
+		})
+	}
 	return &WriterResponse{
 		Command:      int32(msg.Command),
 		End:          int64(msg.End),
 		Error:        errors.TranslatePayloadForward(msg.Err),
 		Unauthorized: !msg.Authorized,
 		Clocks:       msg.Clocks.Uint32(),
+		Late:         late,
+		SeqNum:       int64(msg.SeqNum),
 	}, nil
 }
 

@@ -405,6 +405,7 @@ func (s *Service) openShared(
 		Start:      cfg.Start,
 		Inheriting: true,
 		Streamed:   cfg.Mode.stream(),
+		SkipsLate:  *cfg.SkipsLate,
 		Holder:     cfg.ControlSubject,
 		Types:      types,
 	})
@@ -426,12 +427,13 @@ func (s *Service) openShared(
 func (s *Service) openOwn(ctx context.Context, cfg Config, ws []*clockWriter) error {
 	for _, c := range ws {
 		wCfg := cesium.WriterConfig{
-			Start:    cfg.Start,
-			Bounded:  cfg.Mode == ModePersistOnly,
-			Unstored: cfg.Mode == ModeStreamOnly,
-			Streamed: cfg.Mode.stream(),
-			Holder:   cfg.ControlSubject,
-			Types:    c.types,
+			Start:     cfg.Start,
+			Bounded:   cfg.Mode == ModePersistOnly,
+			Unstored:  cfg.Mode == ModeStreamOnly,
+			Streamed:  cfg.Mode.stream(),
+			SkipsLate: *cfg.SkipsLate,
+			Holder:    cfg.ControlSubject,
+			Types:     c.types,
 		}
 		wCfg.Groups = []cesium.Group{s.controls.storageGroup(cfg, c)}
 		w, err := s.cfg.TS.OpenWriter(ctx, wCfg)

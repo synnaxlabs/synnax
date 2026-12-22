@@ -36,6 +36,9 @@ type (
 	// Response represents a response to a streaming call to a Writer. Re-exported from
 	// [writer.Response].
 	Response = writer.Response
+	// Late describes the samples of one clock that a write left out for their time.
+	// Re-exported from [writer.Late].
+	Late = writer.Late
 	// StreamWriter is a channel-based writer for telemetry frames. Re-exported from
 	// [writer.StreamWriter].
 	StreamWriter = writer.StreamWriter
@@ -158,10 +161,15 @@ func (w *Writer) exec(req Request, sync bool) (Response, error) {
 	if w.closeErr != nil {
 		return res, w.closeErr
 	}
+	var ok bool
 	select {
-	case res = <-w.responses.Outlet():
+	case res, ok = <-w.responses.Outlet():
 		if res.Err != nil {
 			return Response{}, w.close(res.Err)
+		}
+		if ok {
+			// The response names late samples of an earlier write.
+			return w.exec(req, sync)
 		}
 	case w.requests.Inlet() <- req:
 		if !sync {

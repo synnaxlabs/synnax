@@ -122,6 +122,14 @@ func (w *Writer) fail(err error) error {
 	return err
 }
 
+// failUnlessLate breaks the writer as fail does, except with a LateError.
+func (w *Writer) failUnlessLate(err error) error {
+	if _, late := errors.AsType[LateError](err); late {
+		return err
+	}
+	return w.fail(err)
+}
+
 // Sync makes the commits of the writer durable. It first waits until the stamps of its
 // commits against the stored stamps of its clock are durable, and ends with an error
 // that wraps ctx.Err() when ctx ends first: its commits then stay visible, and a later
@@ -313,7 +321,7 @@ func (w *Writer) writeGroups(
 	}
 	for _, g := range w.groups {
 		if err := g.claim(ctx); err != nil {
-			return Frame{}, false, w.fail(err)
+			return Frame{}, false, w.failUnlessLate(err)
 		}
 	}
 	partial := cut
@@ -355,7 +363,7 @@ func (w *Writer) prepareGroups(
 	}
 	for _, g := range w.groups {
 		if err := g.check(fr); err != nil {
-			return w.fail(err)
+			return w.failUnlessLate(err)
 		}
 	}
 	for _, g := range w.groups {

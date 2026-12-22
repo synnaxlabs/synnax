@@ -62,6 +62,9 @@ func (s *synchronizer) merge(_ context.Context, res Response) (Response, bool, e
 	if !ok {
 		c.res = res
 	}
+	if ok && len(res.Late) > 0 {
+		c.res.Late = append(c.res.Late, res.Late...)
+	}
 	c.counter++
 	if !res.Authorized {
 		c.res.Authorized = false

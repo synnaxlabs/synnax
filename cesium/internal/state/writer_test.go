@@ -22,6 +22,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -1103,6 +1104,48 @@ var _ = Describe("Writer", func() {
 				cfg.Drops = s.Drops()
 				Expect(open(cfg).Close()).To(Succeed())
 			})
+	})
+
+	Describe("ClaimFor", func() {
+		// stored commits samples of key 5 from 200 to 210.
+		stored := func() {
+			GinkgoHelper()
+			w := open(clockWriter(200, true, 5))
+			id := MustSucceed(w.NewSegment(5))
+			n := MustSucceed(w.NewAlignment())
+			Expect(w.Commit(nil, commit(2, n, 0, 200, 210, slot(id, 16)))).Error().
+				To(Succeed())
+			Expect(w.Close()).To(Succeed())
+		}
+		BeforeEach(func() { start(head(5, 3)) })
+
+		DescribeTable(
+			"Should refuse a time that stored data reaches, and move no claim",
+			func(ctx SpecContext, first, last telem.TimeStamp) {
+				stored()
+				w := open(clockWriter(300, false, 5))
+				Expect(w.ClaimFor(ctx, first, last)).To(SatisfyAll(
+					MatchError(state.ErrWriteConflict),
+					Equal(state.TakenError{Key: 5, First: 200, Last: 210}),
+				))
+				Expect(open(clockWriter(250, true, 5)).Close()).To(Succeed())
+			},
+			Entry("at its last stamp", telem.TimeStamp(210), telem.TimeStamp(210)),
+			Entry("on both sides of it", telem.TimeStamp(150), telem.TimeStamp(250)),
+			Entry("inside it", telem.TimeStamp(205), telem.TimeStamp(206)),
+		)
+
+		DescribeTable("Should claim a time that no stored data reaches",
+			func(ctx SpecContext, first, last telem.TimeStamp) {
+				stored()
+				w := open(clockWriter(300, false, 5))
+				Expect(w.ClaimFor(ctx, first, last)).To(Succeed())
+				Expect(s.OpenWriter(ctx, clockWriter(int64(first), false, 5))).Error().
+					To(MatchError(claim.ErrHeld))
+			},
+			Entry("before it", telem.TimeStamp(100), telem.TimeStamp(199)),
+			Entry("after it", telem.TimeStamp(211), telem.TimeStamp(220)),
+		)
 	})
 
 	Describe("ClaimFrom", func() {

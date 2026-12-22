@@ -10,6 +10,7 @@
 package writer
 
 import (
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -84,4 +85,23 @@ type Response struct {
 	// authorized if the writer lacks control of a channel with samples to commit, or if
 	// a write since the last commit was refused for no control.
 	Authorized bool
+	// Late names the samples that a CommandWrite left out because their time does not
+	// fit, with one entry for each clock. Only a writer with Config.SkipsLate sets it,
+	// and a write that sets it gets a response even when the writer is not sync.
+	Late []Late
+}
+
+// Late describes the samples of one clock that a write left out for their time. They
+// are neither stored nor streamed.
+type Late struct {
+	// Clock is the clock of the samples.
+	Clock channel.Key `json:"clock"`
+	// Keys are the data channels that lost the samples, in the order of the frame.
+	Keys channel.Keys `json:"keys"`
+	// Samples is the number of samples that each channel lost.
+	Samples int64 `json:"samples"`
+	// Stamp is the first stamp that does not fit.
+	Stamp telem.TimeStamp `json:"stamp"`
+	// Last is the stamp that Stamp had to come after.
+	Last telem.TimeStamp `json:"last"`
 }

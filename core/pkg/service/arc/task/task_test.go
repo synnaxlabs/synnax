@@ -76,7 +76,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
-	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -4373,7 +4372,7 @@ var _ = Describe("Task", func() {
 			)
 
 			It(
-				"Should stop on a stamp that falls below the last one",
+				"Should leave out a stamp that falls below the last one, with a warning",
 				func(ctx SpecContext) {
 					stamp := telem.Now()
 					t, svcTask, idx, out := forward(
@@ -4391,10 +4390,13 @@ var _ = Describe("Task", func() {
 								svcTask.ResourceID(),
 							)).
 							Entry(&stat).Exec(ctx, db)).To(Succeed())
-						g.Expect(stat.Details.Running).To(BeFalse())
-						g.Expect(stat.Message).To(Equal("Failed to write channel data"))
+						g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+						g.Expect(stat.Details.Running).To(BeTrue())
+						g.Expect(stat.Message).To(Equal("Command not sent, not stored"))
+						g.Expect(stat.Description).
+							To(ContainSubstring(out.Name + " (1)"))
 					}).Should(Succeed())
-					Expect(t.Stop(ctx)).To(MatchError(validate.ErrValidation))
+					Expect(t.Stop(ctx)).To(Succeed())
 					values, stamps := readStored(ctx, idx, out)
 					Expect(values).To(Equal([]uint8{1, 2}))
 					Expect(stamps).To(Equal([]telem.TimeStamp{stamp, stamp + 1}))
@@ -4492,7 +4494,7 @@ var _ = Describe("Task", func() {
 					first.Name, valve.Name, second.Name, valve.Name,
 				)}, "test-refused")
 				stamp := telem.Now()
-				older := stamp.Sub(2 * telem.Millisecond)
+				older := stamp.Add(-2 * telem.Millisecond)
 				later := stamp.Add(10 * telem.Second)
 				writeFirst := openSensors(ctx, stamp, first)
 				writeSecond := openSensors(ctx, older, second)
@@ -4519,7 +4521,7 @@ var _ = Describe("Task", func() {
 						"authority 100\n%s -> %s\n", sensor.Name, valve.Name,
 					)}, "test-refused-click")
 					click := telem.Now()
-					before := click.Sub(telem.Second)
+					before := click.Add(-telem.Second)
 					later := click.Add(10 * telem.Second)
 					write := openSensors(ctx, before, sensor)
 					write(sample{before, 1})
@@ -4540,7 +4542,7 @@ var _ = Describe("Task", func() {
 					}))).To(BeTrue())
 					receive(valve, 9)
 					Expect(person.Close()).To(Succeed())
-					write(sample{click.Sub(age), 2})
+					write(sample{click.Add(-age), 2})
 					write(sample{later, 3})
 					receive(valve, 3)
 					write(sample{later.Add(telem.Second), 4})
@@ -4554,10 +4556,6 @@ var _ = Describe("Task", func() {
 				Entry(
 					"at the stamp of the click",
 					telem.TimeSpanZero, []uint8{1, 9, 3, 4},
-				),
-				Entry(
-					"in the gap before the click",
-					telem.Millisecond, []uint8{1, 2, 9, 3, 4},
 				),
 			)
 
@@ -4581,7 +4579,7 @@ var _ = Describe("Task", func() {
 						strings.Repeat("%s -> %s\n", 4), lo.ToAnySlice(names)...,
 					)}, "test-refused-cycle")
 					stamp := telem.Now()
-					older := stamp.Sub(2 * telem.Millisecond)
+					older := stamp.Add(-2 * telem.Millisecond)
 					writeFirst := openSensors(ctx, stamp, first)
 					// One frame gives the Arc all three samples in one cycle.
 					writeAll := openSensors(ctx, older, sensors[:]...)
