@@ -12,6 +12,7 @@ package v4_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
@@ -32,6 +33,26 @@ func analyze(ctx SpecContext, src string) *diagnostics.Diagnostics {
 func wrap(body string) string {
 	return "func f(n i32, m u64, b u8) {\n" + body + "\n}"
 }
+
+var _ = Describe("ParseStored", func() {
+	DescribeTable("Should return the config that a stored text parses with",
+		func(src string, dashed bool) {
+			_, cfg, diag := v4.ParseStored(src)
+			Expect(diag).To(BeNil())
+			Expect(cfg).To(Equal(parser.Config{AllowDashedNames: dashed}))
+		},
+		Entry("a subtraction", "func f(a f64, b f64) f64 {\n    return a-b\n}", false),
+		Entry("a declared name with a dash", "func my-fn() {}", true),
+		Entry("a name with a dash where a subtraction does not parse",
+			"func f() {\n    vent-cmd = 1\n}", true),
+	)
+
+	It("Should return the error of a text that parses in neither way", func() {
+		_, cfg, diag := v4.ParseStored("func f( {")
+		Expect(diag).To(MatchError(ContainSubstring("syntax error")))
+		Expect(cfg).To(Equal(parser.Config{}))
+	})
+})
 
 var _ = Describe("CastRanges", func() {
 	DescribeTable("Should cast mixed typed arguments to the type 0.60 picked",

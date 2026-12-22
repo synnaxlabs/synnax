@@ -72,6 +72,33 @@ var _ = Describe("Text sites", func() {
 			To(Succeed())
 	}
 
+	DescribeTable("Should report each reading of a name with a dash",
+		func(dash v1.Dash, message, description string) {
+			got, detail := v1.TextSite{
+				Holder:   resource.ID{Type: resource.TypeArc, Key: "a"},
+				Function: "f",
+				Name:     "pt-01",
+				NewName:  "pt-01",
+				Line:     2,
+				Column:   4,
+				Dash:     dash,
+			}.Report("fill")
+			Expect(got).To(Equal(message))
+			Expect(detail).To(HavePrefix(`The text of function "f" of Arc "fill" `))
+			Expect(detail).To(ContainSubstring("first at line 2, column 5."))
+			Expect(detail).To(ContainSubstring(description))
+		},
+		Entry("a channel", v1.DashName,
+			"Read a name with a dash as a channel",
+			"If you meant to subtract, write pt - 01 there."),
+		Entry("a subtraction", v1.DashMinus,
+			"Read a name with a dash as a subtraction",
+			"To use the channel, write 'pt-01' there"),
+		Entry("a name that the graph holds", v1.DashGraph,
+			"Kept a name with a dash in text",
+			"Rename it in the graph without the dash"),
+	)
+
 	It("Should return each staged site in key order", func(ctx SpecContext) {
 		store := DeferClose(memkv.New())
 		stage(ctx, store, "f", captured)

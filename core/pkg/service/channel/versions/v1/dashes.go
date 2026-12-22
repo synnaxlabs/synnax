@@ -20,7 +20,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
-	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/set"
 )
@@ -73,9 +72,9 @@ const (
 	// DashMinus is a name that the upgrade read as a subtraction, although a channel
 	// holds it.
 	DashMinus Dash = "minus"
-	// DashParam is an input or an output of a graph function. The graph holds its name
-	// outside the text, so the upgrade left the text as it was.
-	DashParam Dash = "param"
+	// DashGraph is a function of a graph, or an input or an output of one. The graph
+	// holds its name outside the text, so the upgrade left the text as it was.
+	DashGraph Dash = "graph"
 )
 
 // DashRename returns how text that a v0.62 Core stored reads each channel name, for
@@ -137,6 +136,7 @@ func NewDashes(
 			taken.Add(id.name)
 			dashed = dashed || isDashed(id.name)
 		})
+		taken.Add(src.graphNames()...)
 		if !dashed {
 			continue
 		}
@@ -209,10 +209,10 @@ func (d Dashes) Rewrite(ctx context.Context, src Source) (Result, error) {
 			Name: id.name, NewName: id.name, Line: line, Column: column, Dash: dash,
 		})
 	}
-	if param, ok := lo.Find(names, func(id identifier) bool {
-		return !id.member && t.params.Contains(id.name)
+	if held, ok := lo.Find(names, func(id identifier) bool {
+		return !id.member && t.graph.Contains(id.name)
 	}); ok {
-		warn(param, DashParam)
+		warn(held, DashGraph)
 		return res, nil
 	}
 	proven := parsed && len(t.dashed()) > 0
@@ -310,9 +310,9 @@ func (d Dashes) channels(
 // dashText is a text that parses with dashed names, analyzed.
 type dashText struct {
 	parsed
-	// declared holds each name that the text declares, and params the dashed inputs and
-	// outputs of the graph function that it is the body of.
-	declared, params set.Set[string]
+	// declared holds each name that the text declares, and graph the names of the graph
+	// that holds the text (Source.graphNames).
+	declared, graph set.Set[string]
 }
 
 // read parses and analyzes the text of src with dashed names. It reports false when the
@@ -326,17 +326,24 @@ func (d Dashes) read(ctx context.Context, src Source) (dashText, bool, error) {
 	t := dashText{
 		parsed:   p,
 		declared: make(set.Set[string]),
-		params:   make(set.Set[string]),
-	}
-	for _, params := range []types.Params{src.Inputs, src.Outputs} {
-		for _, param := range params {
-			if isDashed(param.Name) {
-				t.params.Add(param.Name)
-			}
-		}
+		graph:    set.New(src.graphNames()...),
 	}
 	t.declare(p.scope)
 	return t, true, nil
+}
+
+// graphNames returns each name that the graph of a FormBody text holds outside the
+// text and that the text can use: the key of each function, and each input and output
+// of the function of the text.
+func (s Source) graphNames() []string {
+	names := make([]string, 0, len(s.Functions)+len(s.Inputs)+len(s.Outputs))
+	for _, f := range s.Functions {
+		names = append(names, f.Key)
+	}
+	for _, p := range slices.Concat(s.Inputs, s.Outputs) {
+		names = append(names, p.Name)
+	}
+	return names
 }
 
 // declare adds the name of each symbol under scope to t.
@@ -350,7 +357,7 @@ func (t dashText) declare(scope *symbol.Symbol) {
 // dashed returns each dashed name that the text declares.
 func (t dashText) dashed() []string {
 	return lo.Filter(t.declared.Slice(), func(name string, _ int) bool {
-		return isDashed(name) && !t.params.Contains(name)
+		return isDashed(name) && !t.graph.Contains(name)
 	})
 }
 

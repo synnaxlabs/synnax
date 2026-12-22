@@ -39,8 +39,9 @@ import (
 // take the path, and then an Arc adds the channel to its lists, and a calculation to
 // its reads, which their compiles check. A warning status reports each name kept. It
 // also reports each name in a folder whose path the upgrade wrote, when channels in
-// other folders also hold the name. It runs after
-// newRenameReport, so text holds the new names.
+// other folders also hold the name. It runs after newRenameReport, so text holds the
+// new
+// names.
 func newPathMigration(statuses *status.Service) gorp.Migration {
 	return migrate.New(
 		"v63_channel_paths",
