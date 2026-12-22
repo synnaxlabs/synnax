@@ -5293,6 +5293,60 @@ Node struct {
 		Expect(content).To(MatchRegexp(`Value:\s+old\.Value,`))
 	})
 
+	It(
+		"Should leave nothing of a wrapper copy that a hand-written step replaces",
+		func() {
+			const box = `
+Box struct<T, E> {
+	value T
+	item E
+	items E[]
+
+	@go marshal
+}
+`
+			const fixed = `
+Box struct<T, E> {
+	value T
+	item E
+	items E[]
+}
+
+Wrapped Box<string, shared.Entry> {}
+
+Node struct {
+	key uuid @key
+	wrapped Wrapped
+}
+`
+			content := MustSucceed(generateMove(types, types+box+`
+Wrapped Box<int32, Entry> {}
+
+Node struct {
+	key uuid @key
+	wrapped Wrapped
+
+	@go marshal
+	@go migrate
+}
+`, box+`
+Wrapped Box<string, shared.Entry> {}
+
+Node struct {
+	key uuid @key
+	wrapped Wrapped
+
+	@go marshal
+	@go migrate
+}
+`, fixed))
+			Expect(content).To(ContainSubstring("return migrateWrapped(ctx, old)"))
+			Expect(content).ToNot(ContainSubstring("samber/lo"))
+			Expect(content).ToNot(ContainSubstring("shared"))
+			Expect(content).ToNot(ContainSubstring("autoMigrateV0EntryToSharedEntry"))
+		},
+	)
+
 	It("Should copy each element of a moved fixed-size array", func() {
 		const fixed = `
 Node struct {
