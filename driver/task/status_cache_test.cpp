@@ -481,7 +481,7 @@ TEST(StatusCacheTest, DropOfADeletedTaskWritesOnlyItsAnswers) {
     cache->set(message_status(task, "failed", "start"));
     cache->set(message_status(task, "plain"));
     cache->drop(task.key, Departure::DELETED);
-    EXPECT_EQ(messages(*transport), "held, failed");
+    ASSERT_EQ(messages(*transport), "held, failed");
     EXPECT_EQ(transport->sent()[1][0].details.cmd, "start");
 }
 
