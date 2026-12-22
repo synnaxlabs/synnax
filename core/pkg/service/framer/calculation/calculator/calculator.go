@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/arc/runtime/node"
 	"github.com/synnaxlabs/arc/runtime/scheduler"
 	stlchannels "github.com/synnaxlabs/arc/stl/channels"
@@ -122,6 +123,8 @@ type TimeKeys struct {
 		// numbers holds the alignments of the outputs of each calculation on a clock
 		// of its own that a history read runs.
 		numbers map[uint32]*numbers
+		// sources holds what the alignments of each domain on such a clock count.
+		sources map[join.Source][]join.Source
 	}
 }
 
@@ -371,8 +374,11 @@ func newJoinHost(cfg Config, js *joinState) (*stljoin.Host, error) {
 		Missing: js.addMissing,
 	}
 	if cfg.TimeKeys != nil && cfg.Until != nil {
-		jc.Give = func(outputs telem.Alignments) telem.Alignment {
-			return cfg.TimeKeys.give(jc.Clock, outputs)
+		jc.Give = func(
+			outputs telem.Alignments,
+			domains []join.Domain,
+		) telem.Alignment {
+			return cfg.TimeKeys.give(jc.Clock, outputs, domains)
 		}
 		jc.Given = cfg.TimeKeys.given
 	}

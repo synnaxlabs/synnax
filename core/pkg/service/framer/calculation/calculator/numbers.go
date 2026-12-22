@@ -12,6 +12,7 @@ package calculator
 import (
 	"sort"
 
+	"github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -84,9 +85,19 @@ func (n *numbers) given(s telem.Series) telem.Alignments {
 }
 
 // give is the Give of the join of a calculation with the clock own.
-func (k *TimeKeys) give(own uint32, outputs telem.Alignments) telem.Alignment {
+func (k *TimeKeys) give(
+	own uint32,
+	outputs telem.Alignments,
+	domains []join.Domain,
+) telem.Alignment {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	if k.mu.sources == nil {
+		k.mu.sources = make(map[join.Source][]join.Source)
+	}
+	for _, d := range domains {
+		k.mu.sources[join.Source{Clock: own, Domain: d.Index}] = d.Sources
+	}
 	n, ok := k.mu.numbers[own]
 	if !ok {
 		if k.mu.numbers == nil {
@@ -128,6 +139,28 @@ func (k *TimeKeys) Alignments(fr framer.Frame) []telem.Alignments {
 		}
 	}
 	return out
+}
+
+// Sum returns the sum of the values that of gives for the clocks of the stored samples
+// that the alignments of outputs in domain on clock count. It takes a clock as often as
+// an output counts its samples. The outputs are those of calculators of a history read
+// that share k, also of ones from before a Forget.
+func (k *TimeKeys) Sum(clock, domain uint32, of func(clock uint32) uint64) uint64 {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.sum(join.Source{Clock: clock, Domain: domain}, of)
+}
+
+func (k *TimeKeys) sum(s join.Source, of func(clock uint32) uint64) uint64 {
+	sources, ok := k.mu.sources[s]
+	if !ok {
+		return of(s.Clock)
+	}
+	var total uint64
+	for _, source := range sources {
+		total += k.sum(source, of)
+	}
+	return total
 }
 
 // Forget drops the alignments of every output so far. No calculator may read one of

@@ -401,11 +401,7 @@ func (j *Join) emitEqual(place int, end telem.TimeStamp, out *Output) int {
 		j.auto.inputs[i].held.alignment = in.alignments[to-1]
 		in.skip(n - 1)
 	}
-	if j.whole {
-		run.Numbers = run.Numbers.Append(
-			telem.AlignmentStretch{First: number, Step: step, Count: n},
-		)
-	}
+	j.record(run, telem.AlignmentStretch{First: number, Step: step, Count: n})
 	run.Time.Data = append(
 		run.Time.Data,
 		unsafe.CastSlice[telem.TimeStamp, byte](stamps[:n])...,

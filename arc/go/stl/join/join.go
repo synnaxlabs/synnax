@@ -95,13 +95,14 @@ type Config struct {
 	// [OPTIONAL] - Defaults to the Clock itself.
 	ClockOf func(uint32) uint32
 	// Give returns the alignment under which the outputs of a pass go on, one after the
-	// other, for the alignments that they have. A history read uses it so that the
-	// outputs of a join with no primary are one series, whatever steps their alignments
-	// take. The Numbers are valid only during the call.
+	// other, for the alignments that they have and the domains of those that no earlier
+	// call had. A history read uses it so that the outputs of a join with no primary
+	// are one series, whatever steps their alignments take. The slices are valid only
+	// during the call, but the Sources of a domain stay valid.
 	//
 	// [OPTIONAL] - Defaults to nil, for a series for each stretch of alignments that
 	// touch. Not for a Live join.
-	Give func(telem.Alignments) telem.Alignment
+	Give func(telem.Alignments, []join.Domain) telem.Alignment
 	// Given returns the alignments that Give took for the samples of t, whose Clock
 	// ClockOf returned, or nil when t has none of Give.
 	//
@@ -379,7 +380,7 @@ func (n *joinNode) load(ctx node.Context, at telem.TimeStamp) {
 func (n *joinNode) emit(ctx node.Context, run *join.Run) {
 	run.Time.Clock = n.clock
 	if len(run.Numbers) > 0 {
-		run.Time.Alignment = n.cfg.Give(run.Numbers)
+		run.Time.Alignment = n.cfg.Give(run.Numbers, run.Domains)
 	}
 	for i, values := range run.Values {
 		values.Alignment = run.Time.Alignment

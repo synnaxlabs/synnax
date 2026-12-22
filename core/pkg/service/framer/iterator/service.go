@@ -217,12 +217,12 @@ func addCalculationSegments(
 	cfg Config,
 	calcs *pacer,
 	sizer *groupSizer,
-	sizes map[channel.Key]uint32,
+	sizes groupSizes,
 ) (routeInletsTo, routeOutletFrom address.Address) {
 	routeInletsTo = "calculation"
 	p.SetSegment(routeInletsTo, calcs)
 	if sizer != nil {
-		r := newReducer(sizer.limit.Aggregation, sizes)
+		r := newReducer(sizer.limit.Aggregation, sizes, calcs.timeKeys)
 		p.SetSegment("reducer", r)
 		p.MustConnect[paced](routeInletsTo, "reducer", 25)
 		p.SetSegment("planner", newRequestPlanner(sizer, r))
@@ -279,43 +279,43 @@ func (s *Service) openCalculated(
 	ctx context.Context,
 	cfg Config,
 	channels []channel.Channel,
-) (*pacer, *groupSizer, map[channel.Key]uint32, error) {
+) (*pacer, *groupSizer, groupSizes, error) {
 	byOutput, err := s.cfg.Calculation.Outputs(
 		ctx,
 		s.cfg.DB,
 		channel.VirtualKeys(channels)...,
 	)
 	if err != nil || len(byOutput) == 0 {
-		return nil, nil, nil, err
+		return nil, nil, groupSizes{}, err
 	}
 	calcGraph, err := s.newCalculationGraph(ctx, channels, byOutput)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, groupSizes{}, err
 	}
 	modules := calcGraph.CalculateFlat()
 	if len(modules) == 0 {
-		return nil, nil, nil, nil
+		return nil, nil, groupSizes{}, nil
 	}
 	var bases []channel.Channel
 	if baseKeys := calcGraph.ConcreteBaseKeys(); len(baseKeys) > 0 {
 		if bases, err = s.retrieveChannels(ctx, baseKeys.Slice()); err != nil {
-			return nil, nil, nil, err
+			return nil, nil, groupSizes{}, err
 		}
 		if err = refuseVirtual(bases); err != nil {
-			return nil, nil, nil, err
+			return nil, nil, groupSizes{}, err
 		}
 	}
 	var (
 		sizer *groupSizer
-		sizes map[channel.Key]uint32
+		sizes groupSizes
 	)
 	if limit, ok := cfg.Reduction.Variant.(telem.LimitReduction); ok {
 		sizer, err = s.newGroupSizer(limit, channels, bases, calcGraph, modules)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, nil, groupSizes{}, err
 		}
 		if sizes, err = sizer.resolve(ctx, cfg.Bounds); err != nil {
-			return nil, nil, nil, err
+			return nil, nil, groupSizes{}, err
 		}
 	}
 	keep, storedCfg := splitStored(cfg, calcGraph.CalculatedKeys())
@@ -330,12 +330,12 @@ func (s *Service) openCalculated(
 		chunkSize: cfg.ChunkSize,
 	})
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, groupSizes{}, err
 	}
 	// The stored read opens last, since nothing closes it before the pacer flows.
 	if len(storedCfg.Keys) > 0 {
 		if pc.stored, err = s.cfg.Framer.NewStreamIterator(ctx, storedCfg); err != nil {
-			return nil, nil, nil, errors.Combine(err, pc.close(ctx))
+			return nil, nil, groupSizes{}, errors.Combine(err, pc.close(ctx))
 		}
 	}
 	return pc, sizer, sizes, nil

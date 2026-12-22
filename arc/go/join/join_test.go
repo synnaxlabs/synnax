@@ -175,6 +175,41 @@ var _ = Describe("Join", func() {
 			Entry("a named primary", 0, false),
 			Entry("a live join", join.Automatic, true),
 		)
+		It("Should tell once what the alignments of each domain count", func() {
+			j := MustSucceed(join.New(join.Config{
+				Inputs:  floatInputs(2),
+				Primary: join.Automatic,
+				Whole:   true,
+			}))
+			push := func(first float64) {
+				for i, clock := range []uint32{7, 5} {
+					at := stamps(
+						telem.NewAlignment(uint32(i+3), uint32(first)),
+						first,
+						first+1,
+					)
+					at.Clock = clock
+					Expect(j.Push(i, values(first, first+1), at)).To(Succeed())
+				}
+			}
+			var out join.Output
+			push(1)
+			j.Next(telem.TimeStampMax, &out)
+			Expect(out.Runs).To(HaveLen(1))
+			Expect(out.Runs[0].Domains).To(Equal([]join.Domain{{
+				Index: out.Runs[0].Numbers[0].First.DomainIndex(),
+				Sources: []join.Source{
+					{Clock: 5, Domain: 4},
+					{Clock: 7, Domain: 3},
+				},
+			}}))
+			out.Reset()
+			push(3)
+			j.Next(telem.TimeStampMax, &out)
+			Expect(out.Runs).To(HaveLen(1))
+			Expect(out.Runs[0].Numbers.Len()).To(Equal(2))
+			Expect(out.Runs[0].Domains).To(BeEmpty())
+		})
 		It("Should refuse an input with no known density", func() {
 			Expect(join.New(join.Config{Inputs: []join.Input{
 				{DataType: telem.Float64T},

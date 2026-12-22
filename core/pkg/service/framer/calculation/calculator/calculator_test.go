@@ -252,7 +252,16 @@ var _ = Describe("Calculator", Ordered, func() {
 					ch     channel.Channel
 					scale  int64
 					number uint64
-				}{{first, sum, 2, 2}, {second, less, 1, 3}, {third, more, 3, 5}}
+					// weight counts a sample of the first input as 1 and of the second
+					// as 10.
+					weight uint64
+				}{{first, sum, 2, 2, 11}, {second, less, 1, 3, 12}, {third, more, 3, 5, 23}}
+				weigh := func(clock uint32) uint64 {
+					if channel.Key(clock) == indexes[0].Key() {
+						return 1
+					}
+					return 10
+				}
 				var seen telem.Alignment
 				for from := 0; from < 2*n; from += n {
 					var (
@@ -294,8 +303,18 @@ var _ = Describe("Calculator", Ordered, func() {
 									To(Equal(o.number))
 							}
 						}
+						own := uint32(compiler.OwnClock(o.ch.Key()))
+						domain := values[0].Alignment.DomainIndex()
+						Expect(keys.Sum(own, domain, weigh)).To(Equal(o.weight))
+						if from > 0 {
+							keys.Forget()
+							Expect(keys.Sum(own, domain, weigh)).To(Equal(o.weight))
+						}
 					}
 				}
+				Expect(
+					keys.Sum(uint32(indexes[1].Key()), 1, weigh),
+				).To(Equal(uint64(10)))
 			},
 		)
 	})

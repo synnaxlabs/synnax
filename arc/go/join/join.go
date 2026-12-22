@@ -90,7 +90,21 @@ type Run struct {
 	// Numbers holds the alignments of the samples in a Whole join, and is empty in
 	// another one.
 	Numbers telem.Alignments
+	// Domains holds each domain of Numbers that the join did not give before.
+	Domains []Domain
 }
+
+// Domain is a domain of the alignments of a join with no primary.
+type Domain struct {
+	// Index is the index of the domain.
+	Index uint32
+	// Sources holds the samples that the alignments count: an alignment steps by the
+	// sum of the steps of its sources.
+	Sources []Source
+}
+
+// Source is a domain of the samples of one clock.
+type Source struct{ Clock, Domain uint32 }
 
 // Output holds the samples that calls to Next join. Reset keeps its buffers, so an
 // Output that is reset and reused allocates only when a run outgrows them or a gap
@@ -875,14 +889,30 @@ func (j *Join) emitHeld(
 	for i, in := range j.inputs {
 		run.Values[i].Data = append(run.Values[i].Data, in.held...)
 	}
-	if j.whole {
-		run.Numbers = run.Numbers.Append(
-			telem.AlignmentStretch{First: alignment, Count: 1},
-		)
-	}
+	j.record(run, telem.AlignmentStretch{First: alignment, Count: 1})
 	run.Time.Data = telem.ByteOrder.AppendUint64(run.Time.Data, uint64(stamp))
 	run.Time.TimeRange.End = after(stamp)
 	j.last, j.joined = alignment, true
+}
+
+// record adds the alignments of outputs, which count the samples in counted, to run in
+// a
+// whole join.
+func (j *Join) record(run *Run, outputs telem.AlignmentStretch) {
+	if !j.whole {
+		return
+	}
+	run.Numbers = run.Numbers.Append(outputs)
+	domain := outputs.First.DomainIndex()
+	if j.auto.domains.Contains(domain) {
+		return
+	}
+	j.auto.domains.Add(domain)
+	sources := make([]Source, len(j.auto.counted))
+	for i, s := range j.auto.counted {
+		sources[i] = Source{Clock: s.clock, Domain: s.alignment.DomainIndex()}
+	}
+	run.Domains = append(run.Domains, Domain{Index: domain, Sources: sources})
 }
 
 // runAt returns the run of out that an output with alignment at stamp goes to: the
@@ -916,7 +946,7 @@ func (j *Join) startRun(out *Output, alignment telem.Alignment, stamp telem.Time
 			Data:     run.Values[i].Data[:0],
 		}
 	}
-	run.Numbers = run.Numbers[:0]
+	run.Numbers, run.Domains = run.Numbers[:0], run.Domains[:0]
 	run.Time = telem.Series{
 		DataType:  telem.TimestampT,
 		Data:      run.Time.Data[:0],

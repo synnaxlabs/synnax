@@ -11,6 +11,7 @@ package iterator
 
 import (
 	"context"
+	"math"
 	"slices"
 	"sync/atomic"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/calculator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/internal/split"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
@@ -29,7 +31,9 @@ import (
 // groupSizer picks the group size of each channel that an iterator reads raw and
 // reduces in the service layer. A channel's group size is the one storage picks for the
 // busiest index the channel depends on, so reads of a channel reduce the same way with
-// or without calculated channels in the request.
+// or without calculated channels in the request. The outputs on a clock of a
+// calculation count the samples of several clocks, so their group size is the sum of
+// the sizes for those.
 type groupSizer struct {
 	framer *framer.Service
 	limit  telem.LimitReduction
@@ -37,15 +41,23 @@ type groupSizer struct {
 	indexes map[channel.Key][]channel.Key
 }
 
-// resolve returns the group size of every output channel for reads over bounds, and of
-// each clock that times a channel with no index.
+// groupSizes holds the group sizes of a reduced read.
+type groupSizes struct {
+	// channels holds the size of each output channel, and of each clock that times a
+	// channel with no index.
+	channels map[channel.Key]uint32
+	// decimated holds the size that storage picks for each clock when it decimates.
+	decimated map[channel.Key]uint32
+}
+
+// resolve returns the group sizes for reads over bounds.
 func (g *groupSizer) resolve(
 	ctx context.Context,
 	bounds telem.TimeRange,
-) (map[channel.Key]uint32, error) {
+) (groupSizes, error) {
 	decimated, err := g.decimate(ctx, bounds)
 	if err != nil {
-		return nil, err
+		return groupSizes{}, err
 	}
 	sizes := make(map[channel.Key]uint32, len(g.indexes))
 	for key, indexes := range g.indexes {
@@ -62,7 +74,7 @@ func (g *groupSizer) resolve(
 			sizes[key] = g.limit.Aggregation.GroupSize(size)
 		}
 	}
-	return sizes, nil
+	return groupSizes{channels: sizes, decimated: decimated}, nil
 }
 
 // decimate returns the group size storage picks for each index channel when it
@@ -116,10 +128,12 @@ type reducer struct {
 	confluence.AbstractUnarySink[paced]
 	confluence.AbstractUnarySource[Response]
 	aggregation telem.Aggregation
-	// groupSizes maps each output channel to its group size. The request path replaces
-	// it before forwarding a request with new bounds, so every response to that request
-	// sees the new sizes.
-	groupSizes atomic.Pointer[map[channel.Key]uint32]
+	// timeKeys holds what the alignments on the clocks of calculations count.
+	timeKeys *calculator.TimeKeys
+	// groupSizes holds the group sizes. The request path replaces them before it
+	// forwards a request with new bounds, so every response to that request sees the
+	// new sizes.
+	groupSizes atomic.Pointer[groupSizes]
 	// waiting holds the last reduced series of each channel.
 	waiting map[channel.Key]waitingSeries
 }
@@ -197,10 +211,28 @@ func (r *reducer) appendLast(
 	return out.Append(key, s)
 }
 
-func newReducer(agg telem.Aggregation, groupSizes map[channel.Key]uint32) *reducer {
-	r := &reducer{aggregation: agg, waiting: make(map[channel.Key]waitingSeries)}
-	r.groupSizes.Store(&groupSizes)
+func newReducer(
+	agg telem.Aggregation,
+	sizes groupSizes,
+	timeKeys *calculator.TimeKeys,
+) *reducer {
+	r := &reducer{
+		aggregation: agg,
+		timeKeys:    timeKeys,
+		waiting:     make(map[channel.Key]waitingSeries),
+	}
+	r.groupSizes.Store(&sizes)
 	return r
+}
+
+// sizeAt returns the group size of the outputs in domain on clock, the clock of a
+// calculation.
+func (r *reducer) sizeAt(clock, domain uint32) uint32 {
+	decimated := r.groupSizes.Load().decimated
+	size := r.timeKeys.Sum(clock, domain, func(clock uint32) uint64 {
+		return uint64(decimated[channel.Key(clock)])
+	})
+	return r.aggregation.GroupSize(uint32(min(size, math.MaxUint32)))
 }
 
 func (r *reducer) Flow(sCtx signal.Context, opts ...confluence.Option) {
@@ -253,7 +285,7 @@ func (r *reducer) reduce(res paced) (framer.Frame, error) {
 	var (
 		fr         = res.Frame
 		alignments = res.alignments
-		sizes      = *r.groupSizes.Load()
+		sizes      = r.groupSizes.Load().channels
 		out        = frame.Alloc(fr.Count())
 		times      []telem.Series
 	)
@@ -265,45 +297,80 @@ func (r *reducer) reduce(res paced) (framer.Frame, error) {
 			continue
 		}
 		s := fr.RawSeriesAt(i)
+		if alignments != nil && alignments[i] != nil {
+			out = r.reduceOutputs(out, key, s, times[i], alignments[i])
+			continue
+		}
 		size, ok := sizes[key]
 		if !ok {
 			return framer.Frame{}, errors.Newf("no group size for channel %v", key)
 		}
 		if size < 2 || !telem.Reducible(s.DataType) {
-			// The samples before a change of the data type leave before s.
-			if prev, ok := r.waiting[key]; ok {
-				out = r.appendLast(out, key, prev)
-				delete(r.waiting, key)
-			}
-			if alignments == nil || alignments[i] == nil {
-				out = out.Append(key, s)
-			} else {
-				for _, piece := range split.AppendPieces(
-					nil,
-					s,
-					times[i],
-					alignments[i],
-				) {
-					out = out.Append(key, piece)
-				}
-			}
+			out = r.release(out, key).Append(key, s)
 			continue
 		}
 		// An empty series would end the wait of the series before it.
-		if s.Len() == 0 {
-			continue
-		}
-		if alignments == nil || alignments[i] == nil {
+		if s.Len() > 0 {
 			out = r.reduceSeries(out, key, s, telem.Series{}, telem.Alignments{{
 				First: s.Alignment,
 				Step:  1,
 				Count: int(s.Len()),
 			}}, size)
-			continue
 		}
-		out = r.reduceSeries(out, key, s, times[i], alignments[i], size)
 	}
 	return out, nil
+}
+
+// release appends the waiting series of key to out, for a series after it that does not
+// reduce.
+func (r *reducer) release(out framer.Frame, key channel.Key) framer.Frame {
+	if prev, ok := r.waiting[key]; ok {
+		out = r.appendLast(out, key, prev)
+		delete(r.waiting, key)
+	}
+	return out
+}
+
+// reduceOutputs reduces s, the outputs of a calculation on a clock of its own or their
+// stamps, and appends the series of key that no longer wait to out. t holds the stamps
+// of the outputs and at their alignments. The outputs of each domain have a group size
+// of their own.
+func (r *reducer) reduceOutputs(
+	out framer.Frame,
+	key channel.Key,
+	s, t telem.Series,
+	at telem.Alignments,
+) framer.Frame {
+	for len(at) > 0 {
+		var (
+			domain = at[0].First.DomainIndex()
+			// n and count are the stretches and the samples in domain.
+			n, count int
+		)
+		for n < len(at) && at[n].First.DomainIndex() == domain {
+			count += at[n].Count
+			n++
+		}
+		part, piece, stamps := at[:n], s, t
+		at = at[n:]
+		if len(at) > 0 {
+			next := t.ValueAt[telem.TimeStamp](count)
+			piece, s = split.Cut(s, count, next)
+			stamps, t = split.Cut(t, count, next)
+			end := stamps.ValueAt[telem.TimeStamp](count-1) + 1
+			piece.TimeRange.End, stamps.TimeRange.End = end, end
+		}
+		size := r.sizeAt(piece.Clock, domain)
+		if size >= 2 && telem.Reducible(s.DataType) {
+			out = r.reduceSeries(out, key, piece, stamps, part, size)
+			continue
+		}
+		out = r.release(out, key)
+		for _, whole := range split.AppendPieces(nil, piece, stamps, part) {
+			out = out.Append(key, whole)
+		}
+	}
+	return out
 }
 
 // reduceSeries reduces s, which has the stamps t and the alignments of at, in groups of

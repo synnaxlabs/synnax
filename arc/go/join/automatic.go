@@ -17,6 +17,7 @@ import (
 	"sort"
 
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/unsafe"
@@ -95,6 +96,8 @@ type auto struct {
 	newest []int
 	// counted is a buffer for the samples that the number of an output counts.
 	counted []sample
+	// domains holds each domain that the outputs of a whole join have had.
+	domains set.Set[uint32]
 }
 
 // timed is the timing of an input of a join with no primary.
@@ -132,15 +135,16 @@ func (j *Join) automate(cfg Config) error {
 		)
 	}
 	a := &auto{
-		inputs: make([]timed, len(cfg.Inputs)),
-		bulk:   len(cfg.Inputs) > 1,
-		window: window,
-		paces:  make([]pace, len(cfg.Inputs)),
-		span:   window,
-		to:     cfg.To,
-		now:    cfg.Now,
-		passed: math.MinInt64,
-		until:  math.MinInt64,
+		inputs:  make([]timed, len(cfg.Inputs)),
+		bulk:    len(cfg.Inputs) > 1,
+		window:  window,
+		paces:   make([]pace, len(cfg.Inputs)),
+		span:    window,
+		to:      cfg.To,
+		now:     cfg.Now,
+		passed:  math.MinInt64,
+		until:   math.MinInt64,
+		domains: make(set.Set[uint32]),
 	}
 	if a.to == 0 {
 		a.to = telem.TimeStampMax
@@ -388,11 +392,7 @@ func (j *Join) emitTogether(n int, out *Output) {
 	n = int(min(int64(n), 1<<32-int64(alignment.SampleIndex())))
 	stamps := first.stamps[first.first : first.first+n]
 	run := j.runAt(out, alignment, stamps[0])
-	if j.whole {
-		run.Numbers = run.Numbers.Append(
-			telem.AlignmentStretch{First: alignment, Step: 1, Count: n},
-		)
-	}
+	j.record(run, telem.AlignmentStretch{First: alignment, Step: 1, Count: n})
 	run.Time.Data = append(
 		run.Time.Data,
 		unsafe.CastSlice[telem.TimeStamp, byte](stamps)...,

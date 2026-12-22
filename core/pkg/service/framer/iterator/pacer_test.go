@@ -1824,6 +1824,46 @@ var _ = Describe("Pacer", Ordered, func() {
 			Entry("of inputs out of step", "reduced_apart", 0.5),
 		)
 
+		DescribeTable("Should reduce to the point limit at each level of a chain",
+			func(ctx SpecContext, prefix string, a, b []float64) {
+				const limit = 20
+				inner := sum(ctx, prefix, [][]float64{a}, [][]float64{b})
+				outer := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       prefix + "_outer",
+					Expression: "return " + inner.Name + " - " + prefix + "_a",
+				}))
+				for _, ch := range []channel.Channel{inner, outer} {
+					for _, agg := range []telem.Aggregation{
+						telem.AggregationDecimate,
+						telem.AggregationMinMax,
+					} {
+						iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+							Keys:   []channel.Key{ch.Key()},
+							Bounds: telem.TimeRangeMax,
+							Reduction: telem.Reduction{Variant: telem.LimitReduction{
+								Aggregation: agg,
+								PointLimit:  limit,
+							}},
+						}))
+						Expect(iter.SeekFirst()).To(BeTrue())
+						Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+						points := iter.Value().Get(ch.Key()).Len()
+						Expect(iter.Close()).To(Succeed())
+						// The groups at both ends can be in part before or after the
+						// read.
+						Expect(points).To(
+							BeNumerically("~", limit, 2), "%s with %s", ch.Name, agg,
+						)
+					}
+				}
+			},
+			Entry("of equal stamps", "limit_equal", every(1, 1, 600), every(1, 1, 600)),
+			Entry("of inputs out of step", "limit_apart",
+				every(1, 1, 600), every(1.5, 1, 600)),
+			Entry("of an input that leads", "limit_lead",
+				every(1, 0.25, 600), every(1.125, 0.25, 600)),
+		)
+
 		DescribeTable("Should read a calculation with no time as it does with its time",
 			func(
 				ctx SpecContext,
