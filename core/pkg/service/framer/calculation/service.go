@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/calculator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/graph"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
@@ -67,6 +68,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Writer *writer.Service
+	// Iterator reads the past values of a calculated channel that another calculation
+	// reads.
+	//
+	// [REQUIRED]
+	Iterator *iterator.Service
 	// Channel is used to retrieve information about the channels being calculated and
 	// to resolve channel symbols for Arc expression compilation.
 	//
@@ -109,6 +115,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("db", c.DB)
 	v.NotNil("framer", c.Framer)
 	v.NotNil("writer", c.Writer)
+	v.NotNil("iterator", c.Iterator)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("calculation", c.Calculation)
 	v.NotNil("channel_graph", c.ChannelGraph)
@@ -123,6 +130,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.Writer = override.Nil(c.Writer, other.Writer)
+	c.Iterator = override.Nil(c.Iterator, other.Iterator)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Calculation = override.Nil(c.Calculation, other.Calculation)
 	c.ChannelGraph = override.Nil(c.ChannelGraph, other.ChannelGraph)
@@ -632,6 +640,39 @@ func (s *Service) updateCalculation(
 	return s.rebuildGroups(ctx)
 }
 
+// load returns the samples of ch before the first live ones. It computes those of a
+// calculated channel from its stored inputs. It returns none for a channel whose live
+// values depend on when its calculation started, or that reads a channel with no
+// stored samples.
+func (s *Service) load(
+	ctx context.Context,
+	ch channel.Channel,
+	at telem.TimeStamp,
+	before int64,
+) ([]stljoin.Part, error) {
+	if !ch.Virtual {
+		return calculation.SamplesFrom(ctx, s.cfg.Framer, ch, at, before)
+	}
+	keys := channel.Keys{ch.Key()}
+	cumulative, err := s.cfg.Calculation.Cumulative(ctx, s.cfg.DB, keys)
+	if err != nil || len(cumulative) > 0 {
+		return nil, err
+	}
+	parts, err := calculation.SamplesOf(ch, at, before, func(
+		chunkSize int64,
+	) (calculation.SampleIterator, error) {
+		return s.cfg.Iterator.Open(ctx, iterator.Config{
+			Keys:      keys,
+			Bounds:    telem.TimeRangeMax,
+			ChunkSize: chunkSize,
+		})
+	})
+	if errors.Is(err, query.ErrUnsupported) {
+		return nil, nil
+	}
+	return parts, err
+}
+
 func (s *Service) openCalculator(
 	ctx context.Context,
 	mod compiler.Module,
@@ -646,14 +687,7 @@ func (s *Service) openCalculator(
 			Module:   mod,
 			TimeKeys: &s.state.timeKeys,
 			Failed:   failed,
-			Load: func(
-				ctx context.Context,
-				ch channel.Channel,
-				at telem.TimeStamp,
-				before int64,
-			) ([]stljoin.Part, error) {
-				return calculation.SamplesFrom(ctx, s.cfg.Framer, ch, at, before)
-			},
+			Load:     s.load,
 		},
 	)
 	if err != nil {

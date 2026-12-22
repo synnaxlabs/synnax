@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -49,6 +50,7 @@ var _ = Describe("Streamer", Ordered, func() {
 		streamerSvc  *streamer.Service
 		calcSvc      *calcsvc.Service
 		writerSvc    *writer.Service
+		iteratorSvc  *iterator.Service
 		channelGraph *calcgraph.Graph
 	)
 	// clocked returns fr with the clocks that the writer of the service layer sets.
@@ -93,6 +95,12 @@ var _ = Describe("Streamer", Ordered, func() {
 			Framer:  node.Framer,
 			Channel: channelSvc,
 		}))
+		iteratorSvc = MustSucceed(iterator.NewService(iterator.ServiceConfig{
+			DB:          node.DB,
+			Framer:      node.Framer,
+			Channel:     channelSvc,
+			Calculation: calcSvc,
+		}))
 		channelGraph = MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 			DB:          node.DB,
 			Calculation: calcSvc,
@@ -104,6 +112,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			DB:           node.DB,
 			Framer:       node.Framer,
 			Writer:       writerSvc,
+			Iterator:     iteratorSvc,
 			Channel:      channelSvc,
 			Calculation:  calcSvc,
 			ChannelGraph: channelGraph,
@@ -827,6 +836,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				DB:           node.DB,
 				Framer:       node.Framer,
 				Writer:       writerSvc,
+				Iterator:     iteratorSvc,
 				Channel:      channelSvc,
 				Calculation:  calcSvc,
 				ChannelGraph: channelGraph,

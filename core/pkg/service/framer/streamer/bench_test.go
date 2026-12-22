@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -93,6 +94,13 @@ func newBenchStreamerEnv(b *testing.B) *benchStreamerEnv {
 		Channel: channelSvc,
 	})
 	writerSvc = mustOpen(b, "writer service", writerSvc, err)
+	iteratorSvc, err := iterator.NewService(iterator.ServiceConfig{
+		DB:          node.DB,
+		Framer:      node.Framer,
+		Channel:     channelSvc,
+		Calculation: calcSvc,
+	})
+	iteratorSvc = mustOpen(b, "iterator service", iteratorSvc, err)
 	channelGraph, err := calcgraph.Open(ctx, calcgraph.Config{
 		DB:          node.DB,
 		Calculation: calcSvc,
@@ -105,6 +113,7 @@ func newBenchStreamerEnv(b *testing.B) *benchStreamerEnv {
 		DB:           node.DB,
 		Framer:       node.Framer,
 		Writer:       writerSvc,
+		Iterator:     iteratorSvc,
 		Channel:      channelSvc,
 		Calculation:  calcSvc,
 		ChannelGraph: channelGraph,

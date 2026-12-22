@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -58,6 +59,7 @@ var _ = Describe("Calculation", Ordered, func() {
 		channelSvc   *channel.Service
 		channelGraph *calcgraph.Graph
 		writerSvc    *writer.Service
+		iteratorSvc  *iterator.Service
 		creator      calctestutil.Creator
 		calcSvc      *calcsvc.Service
 	)
@@ -279,6 +281,12 @@ var _ = Describe("Calculation", Ordered, func() {
 			Framer:  dist.Framer,
 			Channel: channelSvc,
 		}))
+		iteratorSvc = MustSucceed(iterator.NewService(iterator.ServiceConfig{
+			DB:          dist.DB,
+			Framer:      dist.Framer,
+			Channel:     channelSvc,
+			Calculation: calcSvc,
+		}))
 		channelGraph = MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 			DB:          dist.DB,
 			Calculation: calcSvc,
@@ -290,6 +298,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			DB:           dist.DB,
 			Framer:       dist.Framer,
 			Writer:       writerSvc,
+			Iterator:     iteratorSvc,
 			Channel:      channelSvc,
 			Calculation:  calcSvc,
 			ChannelGraph: channelGraph,
@@ -304,6 +313,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				DB:           dist.DB,
 				Framer:       dist.Framer,
 				Writer:       writerSvc,
+				Iterator:     iteratorSvc,
 				Channel:      channelSvc,
 				Calculation:  calcSvc,
 				ChannelGraph: channelGraph,
@@ -427,6 +437,7 @@ var _ = Describe("Calculation", Ordered, func() {
 						DB:           dist.DB,
 						Framer:       dist.Framer,
 						Writer:       writerSvc,
+						Iterator:     iteratorSvc,
 						Channel:      channelSvc,
 						Calculation:  calcSvc,
 						ChannelGraph: channelGraph,
@@ -912,6 +923,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					DB:           dist.DB,
 					Framer:       dist.Framer,
 					Writer:       writerSvc,
+					Iterator:     iteratorSvc,
 					Channel:      channelSvc,
 					Calculation:  calcSvc,
 					ChannelGraph: channelGraph,
@@ -978,6 +990,139 @@ var _ = Describe("Calculation", Ordered, func() {
 			)
 			setFast(6)
 			expectStatus(status.VariantSuccess, "Calculation running", "")
+		})
+
+		Describe("Calculated inputs", func() {
+			// create creates a float64 calculation of expression.
+			create := func(
+				ctx SpecContext,
+				primary *channel.Key,
+				expression string,
+				operations ...calcsvc.Operation,
+			) channel.Channel {
+				GinkgoHelper()
+				return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Float64T,
+					Expression: "return " + expression,
+					Primary:    primary,
+					Operations: operations,
+				}))
+			}
+			// first writes 5 to the channel of keys at 5 s, calls after, and returns
+			// the
+			// first value of calc.
+			first := func(
+				ctx SpecContext,
+				calc channel.Channel,
+				keys channel.Keys,
+				after func(),
+			) float64 {
+				GinkgoHelper()
+				flushChanges(ctx)
+				sOutlet := openStream(calc.Key())
+				requests := c.OpenRequestManager()
+				defer func() { Expect(requests.Close()).To(Succeed()) }()
+				Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+				store(ctx, keys, telem.NewSeriesV(5.0), 5*telem.SecondTS, telem.Second)
+				after()
+				var res framer.StreamerResponse
+				Eventually(sOutlet.Outlet()).Should(Receive(&res))
+				series := res.Frame.Get(calc.Key()).Series
+				Expect(series).To(HaveLen(1))
+				return series[0].ValueAt[float64](0)
+			}
+
+			It("Should use the value of a chain from before the stream opened", func(
+				ctx SpecContext,
+			) {
+				fastKeys, fast := createStored(ctx, telem.Float64T)
+				offsetKeys, offset := createStored(ctx, telem.Float64T)
+				doubled := create(ctx, nil, offset.Name+" * 2.0")
+				chain := create(ctx, nil, doubled.Name+" * 2.0")
+				calc := create(ctx, new(fast.Key()), fast.Name+" + "+chain.Name)
+				store(
+					ctx,
+					offsetKeys,
+					telem.NewSeriesV(0.25, 0.5),
+					telem.SecondTS,
+					telem.Second,
+				)
+				Expect(first(ctx, calc, fastKeys, func() {})).To(Equal(7.0))
+			})
+
+			It("Should wait for the next value of a maximum with no window", func(
+				ctx SpecContext,
+			) {
+				fastKeys, fast := createStored(ctx, telem.Float64T)
+				offsetKeys, offset := createStored(ctx, telem.Float64T)
+				largest := create(ctx, nil, offset.Name,
+					calcsvc.Operation{Variant: calcsvc.MaxOperation{}})
+				calc := create(ctx, new(fast.Key()), fast.Name+" + "+largest.Name)
+				store(
+					ctx,
+					offsetKeys,
+					telem.NewSeriesV(100.0),
+					telem.SecondTS,
+					telem.Second,
+				)
+				Expect(first(ctx, calc, fastKeys, func() {
+					store(
+						ctx,
+						offsetKeys,
+						telem.NewSeriesV(0.5),
+						6*telem.SecondTS,
+						telem.Second,
+					)
+					store(
+						ctx,
+						fastKeys,
+						telem.NewSeriesV(7.0),
+						7*telem.SecondTS,
+						telem.Second,
+					)
+				})).To(Equal(7.5))
+			})
+
+			It(
+				"Should warn that a calculation of a channel with no stored samples has "+
+					"no value",
+				func(ctx SpecContext) {
+					fastKeys, fast := createStored(ctx, telem.Float64T)
+					offsetKeys, offset := createStored(ctx, telem.Float64T)
+					live := createVirtual(ctx, telem.Float64T)
+					mixed := create(ctx, new(offset.Key()), offset.Name+" + "+live.Name)
+					calc := create(ctx, new(fast.Key()), fast.Name+" + "+mixed.Name)
+					store(
+						ctx,
+						offsetKeys,
+						telem.NewSeriesV(0.25),
+						telem.SecondTS,
+						telem.Second,
+					)
+					flushChanges(ctx)
+					requests := c.OpenRequestManager()
+					defer func() { Expect(requests.Close()).To(Succeed()) }()
+					Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+					for second := range 5 {
+						store(
+							ctx,
+							fastKeys,
+							telem.NewSeriesV(float64(second)),
+							telem.TimeStamp(second+5)*telem.SecondTS,
+							telem.Second,
+						)
+					}
+					Eventually(func(g Gomega) {
+						var st calculation.Status
+						g.Expect(statusSvc.NewRetrieve[struct{}]().
+							Where(status.MatchOwners[struct{}](statusOwner(ctx, calc))).
+							Entry(&st).
+							Exec(ctx, dist.DB)).To(Succeed())
+						g.Expect(st.Message).To(Equal("Input has no value"))
+					}).Should(Succeed())
+				},
+			)
 		})
 	})
 
@@ -2090,6 +2235,7 @@ var _ = Describe("Calculation", Ordered, func() {
 						DB:           dist.DB,
 						Framer:       dist.Framer,
 						Writer:       writerSvc,
+						Iterator:     iteratorSvc,
 						Channel:      channelSvc,
 						Calculation:  calcSvc,
 						ChannelGraph: channelGraph,
@@ -2159,6 +2305,7 @@ var _ = Describe("Calculation", Ordered, func() {
 						DB:           dist.DB,
 						Framer:       dist.Framer,
 						Writer:       writerSvc,
+						Iterator:     iteratorSvc,
 						Channel:      channelSvc,
 						Calculation:  calcSvc,
 						ChannelGraph: channelGraph,
@@ -2250,6 +2397,7 @@ var _ = Describe("Calculation", Ordered, func() {
 						DB:           dist.DB,
 						Framer:       dist.Framer,
 						Writer:       writerSvc,
+						Iterator:     iteratorSvc,
 						Channel:      channelSvc,
 						Calculation:  calcSvc,
 						ChannelGraph: channelGraph,
@@ -2367,6 +2515,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				DB:           dist.DB,
 				Framer:       dist.Framer,
 				Writer:       writerSvc,
+				Iterator:     iteratorSvc,
 				Channel:      channelSvc,
 				Calculation:  calcSvc,
 				ChannelGraph: channelGraph,
@@ -2605,6 +2754,7 @@ var _ = Describe("Calculation", Ordered, func() {
 						DB:           dist.DB,
 						Framer:       dist.Framer,
 						Writer:       writerSvc,
+						Iterator:     iteratorSvc,
 						Channel:      channelSvc,
 						Calculation:  calcSvc,
 						ChannelGraph: channelGraph,
@@ -2685,6 +2835,7 @@ var _ = Describe("Calculation", Ordered, func() {
 						DB:           dist.DB,
 						Framer:       dist.Framer,
 						Writer:       writerSvc,
+						Iterator:     iteratorSvc,
 						Channel:      channelSvc,
 						Calculation:  calcSvc,
 						ChannelGraph: channelGraph,
@@ -2803,6 +2954,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					DB:           dist.DB,
 					Framer:       dist.Framer,
 					Writer:       writerSvc,
+					Iterator:     iteratorSvc,
 					Channel:      channelSvc,
 					Calculation:  calcSvc,
 					ChannelGraph: channelGraph,
@@ -3302,6 +3454,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				DB:           dist.DB,
 				Framer:       dist.Framer,
 				Writer:       writerSvc,
+				Iterator:     iteratorSvc,
 				Channel:      channelSvc,
 				Calculation:  calcSvc,
 				ChannelGraph: channelGraph,

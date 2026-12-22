@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	framertestutil "github.com/synnaxlabs/synnax/pkg/service/framer/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
@@ -50,10 +51,17 @@ var _ = Describe("Requests that wait on a dependency", Ordered, func() {
 			Framer:  dist.Framer,
 			Channel: channelSvc,
 		}))
+		iteratorSvc := MustSucceed(iterator.NewService(iterator.ServiceConfig{
+			DB:          dist.DB,
+			Framer:      dist.Framer,
+			Channel:     channelSvc,
+			Calculation: calcSvc,
+		}))
 		c = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:           dist.DB,
 			Framer:       dist.Framer,
 			Writer:       writerSvc,
+			Iterator:     iteratorSvc,
 			Channel:      channelSvc,
 			Calculation:  calcSvc,
 			ChannelGraph: svcs.ChannelGraph,

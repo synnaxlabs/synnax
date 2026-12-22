@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/stl/join"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -24,6 +25,7 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -460,6 +462,36 @@ var _ = Describe("Stored samples of an input", func() {
 		Entry("over two chunks", 3985*telem.SecondTS, 3969),
 		Entry("with fewer samples in the store", 5*telem.SecondTS, 1),
 	)
+
+	Describe("SamplesOf", func() {
+		DescribeTable("Should return what SamplesFrom does",
+			func(ctx SpecContext, at telem.TimeStamp, n int64) {
+				data, _ := stored(ctx, 5000)
+				Expect(calculation.SamplesOf(data, at, n, func(
+					chunkSize int64,
+				) (calculation.SampleIterator, error) {
+					return node.Framer.OpenIterator(ctx, framer.IteratorConfig{
+						Keys:      channel.Keys{data.Key()},
+						Bounds:    telem.TimeRangeMax,
+						ChunkSize: chunkSize,
+					})
+				})).To(Equal(MustSucceed(
+					calculation.SamplesFrom(ctx, node.Framer, data, at, n),
+				)))
+			},
+			Entry("in the newest chunk", 4990*telem.SecondTS, int64(17)),
+			Entry("several chunks back", 100*telem.SecondTS, int64(1)),
+		)
+
+		It("Should return the error of an iterator that does not open", func() {
+			failed := errors.New("no iterator")
+			Expect(calculation.SamplesOf(channel.Channel{}, 1, 1, func(
+				int64,
+			) (calculation.SampleIterator, error) {
+				return nil, failed
+			})).Error().To(MatchError(failed))
+		})
+	})
 
 	It("Should return one part for each stretch of the store", func(ctx SpecContext) {
 		data := retyped(

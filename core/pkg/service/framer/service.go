@@ -172,6 +172,15 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, nil) {
 		return nil, err
 	}
+	if s.iterator, err = iterator.NewService(iterator.ServiceConfig{
+		Instrumentation: cfg.Child("iterator"),
+		Framer:          cfg.Framer,
+		Channel:         cfg.Channel,
+		Calculation:     cfg.Calculation,
+		DB:              cfg.DB,
+	}); !ok(err, nil) {
+		return nil, err
+	}
 	if s.calculation, err = calcruntime.OpenService(ctx, calcruntime.ServiceConfig{
 		Instrumentation: cfg.Child("calculation"),
 		DB:              cfg.DB,
@@ -179,6 +188,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Calculation:     cfg.Calculation,
 		Framer:          cfg.Framer,
 		Writer:          s.writer,
+		Iterator:        s.iterator,
 		ChannelGraph:    cfg.ChannelGraph,
 	}); !ok(err, s.calculation) {
 		return nil, err
@@ -188,15 +198,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Framer:          cfg.Framer,
 		Channel:         cfg.Channel,
 		Calculation:     s.calculation,
-	}); !ok(err, nil) {
-		return nil, err
-	}
-	if s.iterator, err = iterator.NewService(iterator.ServiceConfig{
-		Instrumentation: cfg.Child("iterator"),
-		Framer:          cfg.Framer,
-		Channel:         cfg.Channel,
-		Calculation:     cfg.Calculation,
-		DB:              cfg.DB,
 	}); !ok(err, nil) {
 		return nil, err
 	}

@@ -11,6 +11,7 @@ package calculation
 
 import (
 	"context"
+	"io"
 	"slices"
 	"sort"
 
@@ -94,11 +95,43 @@ func SamplesFrom(
 	at telem.TimeStamp,
 	n int64,
 ) ([]stljoin.Part, error) {
-	chunk := int64(loadChunk)
-	if ch.DataType.IsVariable() {
-		chunk = 1
+	return storedSamples(ctx, frm, ch, at, telem.TimeStampMax, n, chunkOf(ch))
+}
+
+// SampleIterator reads the samples of one channel with their stamps.
+type SampleIterator interface {
+	// SeekLast moves the iterator after its last sample.
+	SeekLast() bool
+	// Prev reads the samples of the span before the iterator.
+	Prev(telem.TimeSpan) bool
+	// Value returns the samples that the last Prev read.
+	Value() framer.Frame
+	// Error returns the error that stopped the iterator.
+	Error() error
+	io.Closer
+}
+
+// SamplesOf returns what SamplesFrom does, of the iterator that open opens over all of
+// the samples of ch in chunks of chunkSize. It closes the iterator.
+func SamplesOf(
+	ch channel.Channel,
+	at telem.TimeStamp,
+	n int64,
+	open func(chunkSize int64) (SampleIterator, error),
+) ([]stljoin.Part, error) {
+	it, err := open(chunkOf(ch))
+	if err != nil {
+		return nil, err
 	}
-	return storedSamples(ctx, frm, ch, at, telem.TimeStampMax, n, chunk)
+	return readBack(it, ch, at, n)
+}
+
+// chunkOf returns how many samples of ch a read back takes at once.
+func chunkOf(ch channel.Channel) int64 {
+	if ch.DataType.IsVariable() {
+		return 1
+	}
+	return loadChunk
 }
 
 // storedSamples returns what SamplesFrom does, of the samples before end. It reads
@@ -121,6 +154,16 @@ func storedSamples(
 	if err != nil {
 		return nil, err
 	}
+	return readBack(it, ch, at, n)
+}
+
+// readBack returns the samples of ch from it that SamplesFrom returns, and closes it.
+func readBack(
+	it SampleIterator,
+	ch channel.Channel,
+	at telem.TimeStamp,
+	n int64,
+) ([]stljoin.Part, error) {
 	var (
 		// parts holds the newest part first, so that each step costs only its own
 		// samples.
@@ -137,7 +180,7 @@ func storedSamples(
 		ok = held < n && count < mostSamples && size < mostBytes &&
 			it.Prev(framer.IteratorAutoSpan)
 	}
-	if err = errors.Combine(it.Error(), it.Close()); err != nil {
+	if err := errors.Combine(it.Error(), it.Close()); err != nil {
 		return nil, err
 	}
 	// A read never splits a stretch of equal stamps, which an upgraded root can hold,
