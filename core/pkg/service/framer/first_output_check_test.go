@@ -252,9 +252,18 @@ var _ = Describe("Check: the first outputs of a calculation", func() {
 					// The first samples of b, at 7 and 27 ms, come before a leads.
 					Expect(want).To(HaveLen(samples+1), "try %d", try)
 				}
-				// Once a stops, b gives an output more.
+				// Once a stops, the last sample of b gives one more.
+				last := arrived[len(arrived)-1]
+				for _, o := range arrived {
+					if o.input == 1 {
+						last = o
+					}
+				}
+				all := append(slices.Clone(want), useOutput{
+					last.stamp, last.value + samples,
+				})
 				if len(ones) != samples ||
-					!slices.Equal(sums[:min(len(sums), len(want))], want) {
+					!slices.Equal(sums, want) && !slices.Equal(sums, all) {
 					wrong = append(wrong, fmt.Sprintf(
 						"try %d: %d outputs of one input, samples %v, sums %v, want %v",
 						try, len(ones), arrived, sums, want,
