@@ -42,23 +42,21 @@ namespace driver::can {
 /// next flush of its device statuses.
 Report report_status(std::shared_ptr<task::Context> ctx);
 
-/// @brief Acquire returns the session of the bus of a read task.
+/// @brief Subscribe subscribes a read task to the session of its bus.
 /// @returns transport::CONFIG_ERROR or transport::CRITICAL_ERROR when the bus cannot
 /// open with its settings, as Sessions::acquire does.
-using Acquire = std::function<std::pair<std::shared_ptr<Session>, x::errors::Error>()>;
+using Subscribe = std::function<
+    std::pair<std::unique_ptr<Subscription>, x::errors::Error>()>;
 
 /// @brief Source reads the ICD messages of the entries of a read task from its
 /// subscription to the session of its bus, and sends the requests of the entries.
 class Source final : public common::Source {
-    Acquire acquire;
-    std::vector<Selector> selected;
+    Subscribe subscribe;
     icd::Reader reader;
     Requester requester;
     std::vector<synnax::channel::Channel> bound;
     bool data_saving_disabled;
-    /// @brief session is the session of the bus while the source runs, and sub is the
-    /// subscription to it.
-    std::shared_ptr<Session> session;
+    /// @brief sub is the subscription to the session while the source runs.
     std::unique_ptr<Subscription> sub;
     /// @brief messages holds the messages of the last read.
     std::vector<Message> messages;
@@ -66,16 +64,14 @@ class Source final : public common::Source {
     x::telem::Timestamp stamp;
 
 public:
-    /// @param acquire returns the session of the bus.
-    /// @param selected the selector of each message of the entries.
+    /// @param subscribe subscribes to the session of the bus.
     /// @param reader reads the messages of the entries.
     /// @param requester sends the requests of the entries.
     /// @param bound the channel of each binding of the entries.
     /// @param data_saving_disabled true when the task streams its data without saving
     /// it.
     Source(
-        Acquire acquire,
-        std::vector<Selector> selected,
+        Subscribe subscribe,
         icd::Reader reader,
         Requester requester,
         std::vector<synnax::channel::Channel> bound,

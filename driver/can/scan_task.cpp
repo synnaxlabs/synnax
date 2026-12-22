@@ -10,7 +10,6 @@
 #include <memory>
 #include <string>
 #include <utility>
-#include <vector>
 
 #include "client/cpp/can/bus/json.gen.h"
 #include "client/cpp/status/types.gen.h"
@@ -26,6 +25,18 @@ x::json::json to_json(const Interface &iface) {
     if (iface.product.has_value()) j["product"] = *iface.product;
     if (iface.serial.has_value()) j["serial"] = *iface.serial;
     return j;
+}
+
+x::json::json to_json(const ListFailure &failure) {
+    return {{"backend", failure.backend}, {"message", failure.error.data()}};
+}
+
+/// @returns the list of the JSON of each of items.
+x::json::json to_list(const auto &items) {
+    auto list = x::json::json::array();
+    for (const auto &item: items)
+        list.push_back(to_json(item));
+    return list;
 }
 }
 
@@ -56,19 +67,21 @@ void ScanTask::exec(synnax::task::Command &cmd, x::breaker::Breaker &) {
         this->ctx->set_status(status);
         return;
     }
-    const auto [interfaces, err] = this->backend->list();
-    if (err) {
-        status.message = "Failed to list CAN interfaces";
-        status.description = err.data();
-        this->ctx->set_status(status);
-        return;
-    }
-    auto list = x::json::json::array();
-    for (const auto &iface: interfaces)
-        list.push_back(to_json(iface));
+    const auto found = this->backend->list();
     status.variant = synnax::status::VARIANT_SUCCESS;
     status.message = "Listed CAN interfaces";
-    status.details.data = x::json::json::object_t{{"interfaces", std::move(list)}};
+    if (!found.failures.empty()) {
+        status.variant = synnax::status::VARIANT_WARNING;
+        status.message = "Failed to list all CAN interfaces";
+        for (const auto &f: found.failures) {
+            if (!status.description.empty()) status.description += '\n';
+            status.description += f.error.data();
+        }
+    }
+    status.details.data = x::json::json::object_t{
+        {"interfaces", to_list(found.interfaces)},
+        {"failures", to_list(found.failures)},
+    };
     this->ctx->set_status(status);
 }
 }

@@ -24,6 +24,15 @@ func (a Adapter) EncodeOrc(w *orc.Writer) error {
 	case SocketcanAdapter:
 		w.String("socketcan")
 		w.String(v.Interface)
+	case KvaserAdapter:
+		w.String("kvaser")
+		w.String(v.Ean)
+		w.Uint64(uint64(v.Serial))
+		w.Uint8(uint8(v.Interface))
+	case GsUSBAdapter:
+		w.String("gs_usb")
+		w.String(v.Serial)
+		w.Uint8(uint8(v.Interface))
 	default:
 		return errors.Newf("Adapter: nil or unknown variant %T", a.Variant)
 	}
@@ -40,6 +49,27 @@ func (a *Adapter) DecodeOrc(r *orc.Reader) error {
 	case "socketcan":
 		var v SocketcanAdapter
 		if v.Interface, err = r.String(); err != nil {
+			return err
+		}
+		a.Variant = v
+	case "kvaser":
+		var v KvaserAdapter
+		if v.Ean, err = r.String(); err != nil {
+			return err
+		}
+		if v.Serial, err = r.Uint64(); err != nil {
+			return err
+		}
+		if v.Interface, err = r.Uint8(); err != nil {
+			return err
+		}
+		a.Variant = v
+	case "gs_usb":
+		var v GsUSBAdapter
+		if v.Serial, err = r.String(); err != nil {
+			return err
+		}
+		if v.Interface, err = r.Uint8(); err != nil {
 			return err
 		}
 		a.Variant = v
