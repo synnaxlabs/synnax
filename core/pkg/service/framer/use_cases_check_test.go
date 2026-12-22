@@ -963,7 +963,9 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 		s.close()
 		Expect(w.Close()).To(Succeed())
 		Expect(got[0]).To(Equal(useOutput{stamp: 0.002, value: 1}))
-		Expect(got).To(HaveLen(frameSize))
+		// No input has a pace yet, so the first sample of flow makes an output too.
+		Expect(got).To(HaveLen(frameSize + 1))
+		Expect(got).To(Equal(c.history(ctx, output, 0.002, 2*frameSize/1000.)))
 	},
 		Entry("of stored inputs", false),
 		Entry("of a stored and a calculated input", true),
