@@ -41,9 +41,8 @@ type videoQueue struct {
 	now             func() telem.TimeStamp
 	// at is the time of the last receive, or of the last send once started is true.
 	at telem.TimeStamp
-	// started is true from the first response with video. Only video needs the time of
-	// a
-	// send.
+	// started is true from the first response with video. A send reads the time only
+	// then.
 	started bool
 	queue   []queuedResponse
 	// counted is the number of queued responses that videoOnly is false for. At
