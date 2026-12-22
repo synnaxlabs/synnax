@@ -364,15 +364,7 @@ var _ = Describe("Forgotten segments", func() {
 			"part holds, after the process was killed",
 		func(ctx SpecContext) {
 			Expect(r.write(ctx, 20, 21, 22, 23, 24)).To(Succeed())
-			whole := (20 * telem.SecondTS).Range(25 * telem.SecondTS)
-			// A switch can leave the record in memory, where a read needs no part.
-			Eventually(func() error {
-				r.switchLog(ctx)
-				r.fail(".part")
-				defer r.fail("")
-				_, err := r.db.Read(ctx, whole, 2)
-				return err
-			}).Should(MatchError(errPartRead))
+			switchTwice(r.clock, r.taken)
 			Expect(r.delete(ctx, 22, 23)).To(Succeed())
 			Expect(r.write(ctx, 22)).To(Succeed())
 			Expect(r.delete(ctx, 21, 24)).To(Succeed())
