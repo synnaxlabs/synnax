@@ -55,13 +55,19 @@ func LastSample(
 	if len(samples) == 0 || len(stamps) == 0 {
 		return data, time, nil
 	}
-	// A sample from before a change of the data type can be one that the new type does
-	// not hold, which leaves the join as if ch had no sample.
-	converted, err := telem.Convert(samples[len(samples)-1], ch.DataType)
+	newest, stamp := samples[len(samples)-1], stamps[len(stamps)-1]
+	if newest.Len() == 0 || stamp.Len() == 0 {
+		return data, time, nil
+	}
+	// A read never splits a run of equal stamps, which an upgraded root can hold, so it
+	// can give more than one sample. A sample from before a change of the data type can
+	// be one that the new type does not hold, which leaves the join as if ch had no
+	// sample.
+	converted, err := telem.Convert(newest.Last(), ch.DataType)
 	if err != nil {
 		return data, time, nil
 	}
-	return converted, stamps[len(stamps)-1], nil
+	return converted, stamp.Last(), nil
 }
 
 // lastSamples returns the last n stored samples of each of keys before end, or fewer

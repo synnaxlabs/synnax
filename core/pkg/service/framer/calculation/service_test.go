@@ -692,7 +692,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float64T,
-				Expression: fmt.Sprintf("return %s + %s", fast.Name, slow.Name),
+				Expression: fmt.Sprintf("return %s + f64(%s)", fast.Name, slow.Name),
 			}))
 			flushChanges(ctx)
 			sOutlet := openStream(calc.Key())
@@ -779,9 +779,64 @@ var _ = Describe("Calculation", Ordered, func() {
 			)
 			StartRun(restarted.Run)
 			expectEach(restarted, 0.5, 172_800)
+			var st calculation.Status
 			Expect(statusSvc.NewRetrieve[struct{}]().
 				Where(status.MatchOwners[struct{}](statusOwner(ctx, calc))).
-				Count(ctx, dist.DB)).To(BeZero())
+				Entry(&st).
+				Exec(ctx, dist.DB)).To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should store a warning while an input has no value, and a success at the "+
+			"first output", func(ctx SpecContext) {
+			fastKeys, fast := createStored(ctx, telem.Float64T)
+			offsetKeys, offset := createStored(ctx, telem.Float64T)
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Float64T,
+				Expression: fmt.Sprintf("return %s + %s", fast.Name, offset.Name),
+			}))
+			flushChanges(ctx)
+			requests := c.OpenRequestManager()
+			defer func() { Expect(requests.Close()).To(Succeed()) }()
+			Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+			setFast := func(second int) {
+				GinkgoHelper()
+				store(
+					ctx,
+					fastKeys,
+					telem.NewSeriesV(float64(second)),
+					telem.TimeStamp(second)*telem.SecondTS,
+					telem.Second,
+				)
+			}
+			expectStatus := func(variant status.Variant, message, description string) {
+				GinkgoHelper()
+				Eventually(func(g Gomega) {
+					var st calculation.Status
+					g.Expect(statusSvc.NewRetrieve[struct{}]().
+						Where(status.MatchOwners[struct{}](statusOwner(ctx, calc))).
+						Entry(&st).
+						Exec(ctx, dist.DB)).To(Succeed())
+					g.Expect(st.Variant).To(Equal(variant))
+					g.Expect(st.Message).To(Equal(message))
+					g.Expect(st.Description).To(Equal(description))
+				}).Should(Succeed())
+			}
+			for second := range 4 {
+				setFast(second + 1)
+			}
+			expectStatus(status.VariantWarning, "Input has no value", fmt.Sprintf(
+				"%s has no value yet, so %s has no output.", offset.Name, calc.Name,
+			))
+			store(
+				ctx,
+				offsetKeys,
+				telem.NewSeriesV(0.5),
+				5*telem.SecondTS,
+				telem.Second,
+			)
+			setFast(6)
+			expectStatus(status.VariantSuccess, "Calculation running", "")
 		})
 	})
 

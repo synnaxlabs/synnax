@@ -24,8 +24,9 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// missingSteps is how many steps in a row must find an input missing before Group
-// reports it. The first frames of a live open can lack an input that is still starting.
+// missingSteps is how many steps must find an input missing, with no output between
+// them, before Group reports it. The first frames of a live open can lack an input that
+// is still starting.
 const missingSteps = 4
 
 type Status = calculation.Status

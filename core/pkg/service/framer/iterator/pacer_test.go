@@ -569,12 +569,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				}
 				primary := fastSeconds
 				if slowPrimary {
-					// The fast input holds no sample across its gap, so the slow stamps
-					// inside the gap get no output.
-					calc.Primary, primary = new(slow.Key()), slices.DeleteFunc(
-						slices.Clone(slowSeconds),
-						func(s float64) bool { return s > 600 && s < 1200 },
-					)
+					calc.Primary, primary = new(slow.Key()), slowSeconds
 				}
 				out := MustSucceed(creator.Create(ctx, calc))
 				got := read(ctx, iterator.Config{

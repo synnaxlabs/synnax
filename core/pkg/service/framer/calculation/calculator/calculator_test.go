@@ -333,22 +333,19 @@ var _ = Describe("Calculator", Ordered, func() {
 		})
 
 		// stepGroup runs g on a frame that arrives at the second at, with a fast sample
-		// at that second and a slow sample when slow is true. It returns the statuses
+		// at that second and slow samples at the seconds of slow. It returns the
+		// statuses
 		// that g reports for calc.
 		stepGroup := func(
 			ctx context.Context,
 			g calculator.Group,
 			calc channel.Channel,
 			at telem.TimeStamp,
-			slow bool,
+			slow ...telem.TimeStamp,
 		) []calculator.Status {
 			GinkgoHelper()
-			var slowAt []telem.TimeStamp
-			if slow {
-				slowAt = []telem.TimeStamp{at}
-			}
 			var reported []calculator.Status
-			g.Next(ctx, clocked(frameAt(at, []telem.TimeStamp{at}, slowAt)), func(
+			g.Next(ctx, clocked(frameAt(at, []telem.TimeStamp{at}, slow)), func(
 				_ context.Context,
 				key channel.Key,
 				_ string,
@@ -385,19 +382,30 @@ var _ = Describe("Calculator", Ordered, func() {
 			"then a success at the first output", func(ctx SpecContext) {
 			c, calc := openLive(ctx)
 			g := calculator.Group{c}
-			step := func(at telem.TimeStamp, slow bool) []calculator.Status {
+			step := func(at telem.TimeStamp, slow ...telem.TimeStamp) []calculator.Status {
 				GinkgoHelper()
-				return stepGroup(ctx, g, calc, at, slow)
+				return stepGroup(ctx, g, calc, at, slow...)
 			}
 			for at := telem.TimeStamp(1); at <= 3; at++ {
-				Expect(step(at, false)).To(BeEmpty())
+				Expect(step(at)).To(BeEmpty())
 			}
-			Expect(step(4, false)).To(ConsistOf(missingStatus(calc)))
+			Expect(step(4)).To(ConsistOf(missingStatus(calc)))
 			for at := telem.TimeStamp(5); at <= 20; at++ {
-				Expect(step(at, false)).To(BeEmpty())
+				Expect(step(at)).To(BeEmpty())
 			}
-			Expect(step(21, true)).To(ConsistOf(runningStatus(calc)))
-			Expect(step(22, false)).To(BeEmpty())
+			Expect(step(21, 21)).To(ConsistOf(runningStatus(calc)))
+			Expect(step(22)).To(BeEmpty())
+		})
+
+		It("Should report an input whose samples are all later than the primary's, "+
+			"until the primary reaches them", func(ctx SpecContext) {
+			c, calc := openLive(ctx)
+			g := calculator.Group{c}
+			Expect(stepGroup(ctx, g, calc, 1, 10)).To(BeEmpty())
+			Expect(stepGroup(ctx, g, calc, 2)).To(BeEmpty())
+			Expect(stepGroup(ctx, g, calc, 3)).To(BeEmpty())
+			Expect(stepGroup(ctx, g, calc, 4)).To(ConsistOf(missingStatus(calc)))
+			Expect(stepGroup(ctx, g, calc, 10)).To(ConsistOf(runningStatus(calc)))
 		})
 
 		It("Should report nothing when an input gets its first value within 4 steps",
@@ -405,10 +413,11 @@ var _ = Describe("Calculator", Ordered, func() {
 				c, calc := openLive(ctx)
 				g := calculator.Group{c}
 				for at := telem.TimeStamp(1); at <= 3; at++ {
-					Expect(stepGroup(ctx, g, calc, at, false)).To(BeEmpty())
+					Expect(stepGroup(ctx, g, calc, at)).To(BeEmpty())
 				}
-				for at := telem.TimeStamp(4); at <= 10; at++ {
-					Expect(stepGroup(ctx, g, calc, at, at == 4)).To(BeEmpty())
+				Expect(stepGroup(ctx, g, calc, 4, 4)).To(BeEmpty())
+				for at := telem.TimeStamp(5); at <= 10; at++ {
+					Expect(stepGroup(ctx, g, calc, at)).To(BeEmpty())
 				}
 			},
 		)

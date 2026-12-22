@@ -81,8 +81,7 @@ var _ = Describe("Hold vectors", func() {
 })
 
 // liveSamples are the samples of a push or a load. Refused is true when the join
-// refuses
-// them, and keeps the input as it was.
+// refuses them, and keeps the input as it was.
 type liveSamples struct {
 	Input   int       `json:"input"`
 	Values  []float64 `json:"values"`

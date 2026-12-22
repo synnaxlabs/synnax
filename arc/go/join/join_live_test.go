@@ -72,6 +72,33 @@ var _ = Describe("Join", func() {
 				To(BeNumerically("<", 1<<20))
 		})
 
+		It("Should give no wrong value for a stamp before the samples that it keeps",
+			func() {
+				const most, extra = 1 << 16, 10
+				at := make([]float64, most+extra)
+				for k := range at {
+					at[k] = float64(k)
+				}
+				j := newLive(0, false)
+				Expect(j.Push(1, values(at...), stamps(0, at...))).To(Succeed())
+				var out join.Output
+				j.Next(telem.TimeStampMax, &out)
+				const oldest, last = extra - 1, most + extra
+				Expect(j.Push(
+					0,
+					values(1, 2, 3),
+					stamps(0, oldest-1, oldest, last),
+				)).To(Succeed())
+				j.Next(secs(last), &out)
+				Expect(out.Missing).To(Equal([]int{1}))
+				got, _ := samples(out)
+				Expect(got).To(Equal([]sample{
+					{oldest, 1, []float64{2, oldest}},
+					{last, 2, []float64{3, last - 1}},
+				}))
+			},
+		)
+
 		It("Should go on at the primary's rate when one of three sensors dies", func() {
 			// Three 10 Hz inputs, each sample in its own frame. Input 2 dies after 2 s.
 			j := MustSucceed(join.New(join.Config{Inputs: floatInputs(3), Live: true}))

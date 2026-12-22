@@ -446,9 +446,8 @@ var _ = Describe("Join", func() {
 		It(
 			"Should join live and historical reads to the same samples, past a gap too",
 			func() {
-				// other has no sample from 4 s to 9 s, so 7.5 s and 8 s hold its sample
-				// at
-				// 4 s.
+				// other has no sample from 4 s to 9 s, so 7.5 s and 8 s hold its
+				// sample at 4 s.
 				primary := stamps(
 					0,
 					0,
@@ -786,8 +785,7 @@ var _ = Describe("Join", func() {
 		})
 
 		// primaryAt pushes a primary frame of one sample at stamp seconds, joins it,
-		// and
-		// returns how many samples it adds to out.
+		// and returns how many samples it adds to out.
 		primaryAt := func(j *join.Join, stamp float64, out *join.Output) int {
 			GinkgoHelper()
 			Expect(j.Push(0, values(stamp), stamps(telem.Alignment(stamp), stamp))).

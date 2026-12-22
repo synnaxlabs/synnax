@@ -55,8 +55,7 @@ type Config struct {
 	// [OPTIONAL] - Defaults to 0.
 	From telem.TimeStamp
 	// Live makes the join skip repeated samples. A live join drops the oldest samples
-	// of
-	// an input past 65,536, or past 64 MiB of a variable-density input, so a silent
+	// of an input past 65,536, or past 64 MiB of a variable-density input, so a silent
 	// primary leaves memory bounded.
 	//
 	// [OPTIONAL] - Defaults to false.
@@ -244,11 +243,10 @@ func (j *Join) Load(i int, data, t telem.Series) error {
 // Push adds the samples of input i, with their stamps in t. The samples take the
 // alignment of t, not of data. A live join skips each sample whose stamp does not
 // follow the input's last, as a stream can repeat the samples that Load added. A
-// history
-// join refuses such a sample, and keeps the input as it was. It also refuses samples
-// that would leave an input other than the primary with more than 65,536 samples that
-// Next has not passed, which a read paced as Next says never does. An arrival-timed
-// input keeps only its newest sample, and Push ignores t.
+// history join refuses such a sample, and keeps the input as it was. It also refuses
+// samples that would leave an input other than the primary with more than 65,536
+// samples that Next has not passed, which a read paced as Next says never does. An
+// arrival-timed input keeps only its newest sample, and Push ignores t.
 func (j *Join) Push(i int, data, t telem.Series) error {
 	if err := j.validate(i, data, t); err != nil {
 		return err

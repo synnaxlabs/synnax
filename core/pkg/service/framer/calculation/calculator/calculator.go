@@ -75,8 +75,7 @@ type Calculator struct {
 	budget runtime.Budget
 	join   *joinState
 	// missing holds the inputs of the last "Input has no value" status that Group
-	// saved,
-	// until a clean step with output.
+	// saved, until a clean step with output.
 	missing []int
 	// waited counts the steps since the last output that found an input missing.
 	waited int
@@ -123,16 +122,15 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to telem.Now.
 	Now func() telem.TimeStamp
-	// Failed opens the calculator with a failure still open, so Group reports a success
-	// on its first clean step with output.
+	// Failed opens the calculator with an error or a warning of an earlier calculator
+	// still stored, so Group reports a success on its first clean step with output.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Failed bool
 	// Load returns the newest stored sample of a channel of Module.JoinInputs from
 	// before the calculator's first stamp, with its stamp: before its open when live,
-	// or
-	// before From for a history read. The first step that runs the join calls it once
-	// for each input other than the primary that has an index.
+	// or before From for a history read. The first step that runs the join calls it
+	// once for each input other than the primary that has an index.
 	//
 	// [OPTIONAL]
 	Load func(ctx context.Context, ch channel.Channel) (data, time telem.Series, err error)
