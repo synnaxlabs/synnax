@@ -94,8 +94,7 @@ func (db *DB) sourceDeleted(source ChannelKey, drops uint64) error {
 
 // timeOfPlan is the placement of the checked frame of a writer with a source, which the
 // prepare of a write makes. before is the placer before it, which a prepare that ends
-// or
-// starts again puts back. durable holds the pieces whose stamps a wait of an earlier
+// or starts again puts back. durable holds the pieces whose stamps a wait of an earlier
 // prepare of the write found durable.
 type timeOfPlan struct {
 	made    bool
