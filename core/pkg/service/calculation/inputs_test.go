@@ -21,7 +21,6 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// openChannels opens a channel service and its status and group services over node.
 var _ = Describe("Service", func() {
 	var (
 		db       *gorp.DB
