@@ -243,7 +243,14 @@ var _ = Describe("Stored samples of an input", func() {
 		}
 		Expect(write("first", 10, 1, 12)).ToNot(Equal(write("second", 200, 13, 20)))
 		d, t := joined(MustSucceed(
-			calculation.SamplesFrom(ctx, node.Framer, data, seconds(4, 4)[0], 1),
+			calculation.SamplesFrom(
+				ctx,
+				node.Framer,
+				data,
+				seconds(4, 4)[0],
+				telem.TimeStampMax,
+				1,
+			),
 		))
 		Expect(d.Unmarshal[float64]()).To(Equal(values(1, 20)))
 		Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(1, 20)))
@@ -330,7 +337,14 @@ var _ = Describe("Stored samples of an input", func() {
 			Expect(d.Len()).To(Equal(want.Len()))
 			Expect(t.Len()).To(Equal(want.Len()))
 			from, fromTime := joined(MustSucceed(
-				calculation.SamplesFrom(ctx, node.Framer, data, telem.TimeStampMax, 1),
+				calculation.SamplesFrom(
+					ctx,
+					node.Framer,
+					data,
+					telem.TimeStampMax,
+					telem.TimeStampMax,
+					1,
+				),
 			))
 			Expect(from.Data).To(Equal(d.Data))
 			Expect(fromTime.Len()).To(Equal(want.Len()))
@@ -388,6 +402,7 @@ var _ = Describe("Stored samples of an input", func() {
 					node.Framer,
 					data,
 					86_400*telem.SecondTS,
+					telem.TimeStampMax,
 					1,
 				),
 			))
@@ -399,7 +414,14 @@ var _ = Describe("Stored samples of an input", func() {
 		func(ctx SpecContext, at telem.TimeStamp, oldest int) {
 			data, _ := stored(ctx, 5000)
 			d, t := joined(MustSucceed(
-				calculation.SamplesFrom(ctx, node.Framer, data, at, 1),
+				calculation.SamplesFrom(
+					ctx,
+					node.Framer,
+					data,
+					at,
+					telem.TimeStampMax,
+					1,
+				),
 			))
 			first := int(t.ValueAt[telem.TimeStamp](0) / telem.SecondTS)
 			Expect(first).To(BeNumerically("<=", oldest))
@@ -417,7 +439,14 @@ var _ = Describe("Stored samples of an input", func() {
 		func(ctx SpecContext, before, after telem.Series, first int, want telem.Series) {
 			data := retyped(ctx, before, after, want.DataType)
 			d, t := joined(MustSucceed(
-				calculation.SamplesFrom(ctx, node.Framer, data, telem.SecondTS, 1),
+				calculation.SamplesFrom(
+					ctx,
+					node.Framer,
+					data,
+					telem.SecondTS,
+					telem.TimeStampMax,
+					1,
+				),
 			))
 			Expect(d.DataType).To(Equal(want.DataType))
 			Expect(d.Data).To(Equal(want.Data))
@@ -444,7 +473,14 @@ var _ = Describe("Stored samples of an input", func() {
 		func(ctx SpecContext, at telem.TimeStamp, first int) {
 			data, _ := stored(ctx, 5000)
 			_, t := joined(MustSucceed(
-				calculation.SamplesFrom(ctx, node.Framer, data, at, 17),
+				calculation.SamplesFrom(
+					ctx,
+					node.Framer,
+					data,
+					at,
+					telem.TimeStampMax,
+					17,
+				),
 			))
 			Expect(t.ValueAt[telem.TimeStamp](0)).
 				To(BeNumerically("<=", telem.TimeStamp(first)*telem.SecondTS))
@@ -472,7 +508,14 @@ var _ = Describe("Stored samples of an input", func() {
 						ChunkSize: chunkSize,
 					})
 				})).To(Equal(MustSucceed(
-					calculation.SamplesFrom(ctx, node.Framer, data, at, n),
+					calculation.SamplesFrom(
+						ctx,
+						node.Framer,
+						data,
+						at,
+						telem.TimeStampMax,
+						n,
+					),
 				)))
 			},
 			Entry("in the newest chunk", 4990*telem.SecondTS, int64(17)),
@@ -513,12 +556,31 @@ var _ = Describe("Stored samples of an input", func() {
 			const n = 1<<16 + 10_000
 			data, _ := stored(ctx, n)
 			_, t := joined(MustSucceed(
-				calculation.SamplesFrom(ctx, node.Framer, data, telem.SecondTS, 1),
+				calculation.SamplesFrom(
+					ctx,
+					node.Framer,
+					data,
+					telem.SecondTS,
+					telem.TimeStampMax,
+					1,
+				),
 			))
 			Expect(t.Len()).To(BeNumerically(">=", 1<<16))
 			Expect(t.Len()).To(BeNumerically("<", n))
 			Expect(t.ValueAt[telem.TimeStamp](-1)).To(Equal(n * telem.SecondTS))
 		})
+
+	It("Should return the sample at a stamp that more samples than a live join keeps "+
+		"follow, when the read ends before them", func(ctx SpecContext) {
+		data, _ := stored(ctx, 1<<16+10_000)
+		d, t := joined(MustSucceed(calculation.SamplesFrom(
+			ctx, node.Framer, data, 100*telem.SecondTS, 103*telem.SecondTS, 1,
+		)))
+		first := int(t.ValueAt[telem.TimeStamp](0) / telem.SecondTS)
+		Expect(first).To(BeNumerically("<=", 100))
+		Expect(d.Unmarshal[float64]()).To(Equal(values(first, 102)))
+		Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(first, 102)))
+	})
 
 	It("Should read no further back than 64 MiB of large samples", func(
 		ctx SpecContext,
@@ -529,7 +591,14 @@ var _ = Describe("Stored samples of an input", func() {
 		}
 		data := retyped(ctx, telem.NewSeriesV(large...), telem.Series{}, telem.StringT)
 		_, t := joined(MustSucceed(
-			calculation.SamplesFrom(ctx, node.Framer, data, telem.SecondTS, 1),
+			calculation.SamplesFrom(
+				ctx,
+				node.Framer,
+				data,
+				telem.SecondTS,
+				telem.TimeStampMax,
+				1,
+			),
 		))
 		Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(7, 70)))
 	})
@@ -549,7 +618,9 @@ var _ = Describe("Stored samples of an input", func() {
 		Expect(d.Len()).To(BeZero())
 		Expect(t.Len()).To(BeZero())
 		d, t = joined(
-			MustSucceed(calculation.SamplesFrom(ctx, node.Framer, virtual, 1, 1)),
+			MustSucceed(calculation.SamplesFrom(
+				ctx, node.Framer, virtual, 1, telem.TimeStampMax, 1,
+			)),
 		)
 		Expect(d.Len()).To(BeZero())
 		Expect(t.Len()).To(BeZero())

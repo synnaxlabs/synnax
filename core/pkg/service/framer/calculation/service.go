@@ -647,23 +647,23 @@ func (s *Service) updateCalculation(
 func (s *Service) load(
 	ctx context.Context,
 	ch channel.Channel,
-	at telem.TimeStamp,
-	before int64,
+	at, before telem.TimeStamp,
+	count int64,
 ) ([]stljoin.Part, error) {
 	if !ch.Virtual {
-		return calculation.SamplesFrom(ctx, s.cfg.Framer, ch, at, before)
+		return calculation.SamplesFrom(ctx, s.cfg.Framer, ch, at, before, count)
 	}
 	keys := channel.Keys{ch.Key()}
 	cumulative, err := s.cfg.Calculation.Cumulative(ctx, s.cfg.DB, keys)
 	if err != nil || len(cumulative) > 0 {
 		return nil, err
 	}
-	parts, err := calculation.SamplesOf(ch, at, before, func(
+	parts, err := calculation.SamplesOf(ch, at, count, func(
 		chunkSize int64,
 	) (calculation.SampleIterator, error) {
 		return s.cfg.Iterator.Open(ctx, iterator.Config{
 			Keys:      keys,
-			Bounds:    telem.TimeRangeMax,
+			Bounds:    telem.TimeRange{Start: telem.TimeStampMin, End: before},
 			ChunkSize: chunkSize,
 		})
 	})

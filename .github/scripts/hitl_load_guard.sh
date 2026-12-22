@@ -14,9 +14,9 @@
 #
 #   pause <id>    New factory-bench jobs wait while the pause file exists. Writes <id>
 #                 to it. Jobs that run already go on. A run that dies before its
-#                 release leaves the file, so a timer removes it after 2 hours.
-#   wait          Waits until no job holds a factory-bench slot and the 1-minute load
-#                 is under the limit. Fails when the wait times out.
+#                 release leaves the file, so a timer removes it after 3 hours.
+#   wait <secs>   Waits until no job holds a factory-bench slot and the 1-minute load
+#                 is under the limit. Fails after <secs> seconds.
 #   release <id>  Removes the pause file if it still holds <id>.
 #
 # With no factory-bench directory, pause and release do nothing, and wait checks only
@@ -27,14 +27,13 @@ set -euo pipefail
 dir=${HITL_GUARD_DIR:-/home/synnax/factory-bench}
 loadavg=${HITL_GUARD_LOADAVG:-/proc/loadavg}
 max_load=${HITL_GUARD_MAX_LOAD:-2}
-timeout=${HITL_GUARD_TIMEOUT:-600}
 interval=${HITL_GUARD_INTERVAL:-10}
-# Longer than the 90 minutes a HITL test job may take.
-expiry=${HITL_GUARD_EXPIRY:-7200}
+# Longer than the 150 minutes a HITL test job may take.
+expiry=${HITL_GUARD_EXPIRY:-10800}
 pause_file=$dir/hitl.pause
 
 usage() {
-    echo "usage: $0 pause <id> | wait | release <id>" >&2
+    echo "usage: $0 pause <id> | wait <secs> | release <id>" >&2
     exit 2
 }
 
@@ -109,7 +108,7 @@ pause() {
 }
 
 wait_idle() {
-    local deadline=$((SECONDS + timeout)) held load jobs holding busy
+    local timeout=$1 deadline=$((SECONDS + $1)) held load jobs holding busy
     while :; do
         held=$(held_slots)
         read -r load _ < "$loadavg"
@@ -158,8 +157,8 @@ case "${1:-}" in
         pause "$2"
         ;;
     wait)
-        [ $# -eq 1 ] || usage
-        wait_idle
+        [ $# -eq 2 ] && [[ $2 =~ ^[0-9]+$ ]] || usage
+        wait_idle "$2"
         ;;
     release)
         [ $# -eq 2 ] || usage

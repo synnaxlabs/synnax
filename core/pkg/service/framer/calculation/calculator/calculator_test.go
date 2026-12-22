@@ -566,6 +566,7 @@ var _ = Describe("Calculator", Ordered, func() {
 							context.Context,
 							channel.Channel,
 							telem.TimeStamp,
+							telem.TimeStamp,
 							int64,
 						) ([]stljoin.Part, error) {
 							return []stljoin.Part{{
@@ -583,6 +584,38 @@ var _ = Describe("Calculator", Ordered, func() {
 					Expect(stamps(of, calc)).To(Equal([]telem.TimeStamp{18}))
 				})
 			}
+
+			It("Should load the stored stamps up to the first streamed one", func(
+				ctx SpecContext,
+			) {
+				var from, end telem.TimeStamp
+				c, _ := openStamps(
+					ctx,
+					"if %[1]s < 0.0 {\n\treturn time.of(%[1]s)\n}\n"+
+						"return time.of(%[2]s)",
+					calculator.Config{Load: func(
+						_ context.Context,
+						ch channel.Channel,
+						at, before telem.TimeStamp,
+						_ int64,
+					) ([]stljoin.Part, error) {
+						if ch.Name == bases[1].Name {
+							from, end = at, before
+						}
+						return []stljoin.Part{{
+							Data: telem.NewSeriesV[float32](200),
+							Time: telem.NewSeriesSecondsTSV(2),
+						}}, nil
+					}},
+				)
+				MustSucceed2(c.Next(
+					ctx,
+					clocked(frameAt(20, []telem.TimeStamp{18}, seconds(19, 20))),
+					frame.Frame{},
+				))
+				Expect(from).To(Equal(18 * telem.SecondTS))
+				Expect(end).To(Equal(19 * telem.SecondTS))
+			})
 
 			It(
 				"Should keep each stamp with its sample in a join",
@@ -754,11 +787,12 @@ var _ = Describe("Calculator", Ordered, func() {
 				Load: func(
 					_ context.Context,
 					ch channel.Channel,
-					first telem.TimeStamp,
-					before int64,
+					first, before telem.TimeStamp,
+					count int64,
 				) ([]stljoin.Part, error) {
 					Expect(first).To(Equal(at * telem.SecondTS))
-					Expect(before).To(BeEquivalentTo(1))
+					Expect(before).To(Equal(telem.TimeStampMax))
+					Expect(count).To(BeEquivalentTo(1))
 					loaded = append(loaded, ch.Key())
 					return []stljoin.Part{{
 						Data: telem.NewSeriesV[float32](200),

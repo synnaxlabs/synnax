@@ -27,6 +27,8 @@
 # judged by, and a release branch gets the gate of main; no pull request code runs here.
 
 name: Check - Review
+# rerun_outage.py finds the pull request of a run by its title.
+run-name: "Check - Review${{ inputs.pr && format(' #{0}', inputs.pr) || '' }}"
 
 on:
   status:

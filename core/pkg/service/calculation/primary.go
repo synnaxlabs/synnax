@@ -82,20 +82,21 @@ func FirstStamp(
 }
 
 // SamplesFrom returns the n newest stored samples of ch at or before at and each later
-// one: what a live join whose first stamp is at can need from the store. It can also
+// one, of those before the stamp before: what a live join whose first stamp is at can
+// need from the store, when the stream brings the samples from before on. It can also
 // return samples from before those. Each part is one stretch of the store, on the clock
 // and with the alignment that it has there, and the stamps of the parts rise. The
 // samples have the data type of ch, and SamplesFrom returns only those after the last
-// one that does not convert to it. It reads back from the newest sample, and stops
-// after 65,536 samples or 64 MiB. A virtual channel stores none.
+// one that does not convert to it. It reads back from before, and stops after 65,536
+// samples or 64 MiB. A virtual channel stores none.
 func SamplesFrom(
 	ctx context.Context,
 	frm *framer.Service,
 	ch channel.Channel,
-	at telem.TimeStamp,
+	at, before telem.TimeStamp,
 	n int64,
 ) ([]stljoin.Part, error) {
-	return storedSamples(ctx, frm, ch, at, telem.TimeStampMax, n, chunkOf(ch))
+	return storedSamples(ctx, frm, ch, at, before, n, chunkOf(ch))
 }
 
 // SampleIterator reads the samples of one channel with their stamps.
@@ -111,8 +112,9 @@ type SampleIterator interface {
 	io.Closer
 }
 
-// SamplesOf returns what SamplesFrom does, of the iterator that open opens over all of
-// the samples of ch in chunks of chunkSize. It closes the iterator.
+// SamplesOf returns what SamplesFrom does, of the iterator that open opens over the
+// samples of ch before the end of the read, in chunks of chunkSize. It closes the
+// iterator.
 func SamplesOf(
 	ch channel.Channel,
 	at telem.TimeStamp,

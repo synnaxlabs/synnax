@@ -175,7 +175,14 @@ var _ = Describe(
 					expectBefore(stamp, min(at-1, last), n)
 					// The read can also return samples from before those that at needs.
 					first := expectParts(MustSucceed(
-						calculation.SamplesFrom(ctx, node.Framer, ch, stamp, int64(n)),
+						calculation.SamplesFrom(
+							ctx,
+							node.Framer,
+							ch,
+							stamp,
+							telem.TimeStampMax,
+							int64(n),
+						),
 					), ch.DataType, 0, last, clockOf)
 					Expect(first).To(BeNumerically("<=", max(1, min(at, last)-n+1)))
 					if at >= last && n == 1 {
