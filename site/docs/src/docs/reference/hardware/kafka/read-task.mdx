@@ -226,7 +226,8 @@ deliver records out of time order. When a timestamp is not after the last one th
 task wrote to the index channel, the task skips the fields of the record on that index
 channel and shows a [skip warning](#skipped-of-records). Kafka timestamps only count
 milliseconds, so a record with a Kafka timestamp in the same millisecond as the last
-written timestamp goes 1 ns after it.
+written timestamp goes 1 ns after it. Stored channels with no index channel follow the
+same rules.
 
 In code, put the key of the timestamp field in `time` on the read message.
 
