@@ -64,7 +64,12 @@ const codeHtmls = EXAMPLES.map((example) => highlight(example.code, "arc"));
                 Predictable execution
             </Text.Text>
             <ControlSystemGraphic client:visible className="automate-bento-graphic" />
-            <Text.Text level="h5" weight={350} className="automate-bento-description">
+            <Text.Text
+                level="h5"
+                el="p"
+                weight={350}
+                className="automate-bento-description"
+            >
                 Every cycle runs the same way, every time. Consistent behavior from
                 bench test to production at rates up to 5 kHz.
             </Text.Text>
@@ -79,7 +84,12 @@ const codeHtmls = EXAMPLES.map((example) => highlight(example.code, "arc"));
                 Seamless control handoff
             </Text.Text>
             <ControlHandoffGraphic client:visible className="handoff-graphic" />
-            <Text.Text level="h5" weight={350} className="automate-bento-description">
+            <Text.Text
+                level="h5"
+                el="p"
+                weight={350}
+                className="automate-bento-description"
+            >
                 Operators take manual control without interrupting automation. Emergency
                 overrides take priority instantly.
             </Text.Text>
@@ -294,7 +304,7 @@ const codeHtmls = EXAMPLES.map((example) => highlight(example.code, "arc"));
     .handoff-bar-label {
         flex: 1;
         text-align: center;
-        color: var(--pluto-gray-l5);
+        color: var(--pluto-gray-l8);
         font-size: clamp(1.4rem, 0.8rem + 0.8vw, 2rem);
         font-weight: 500;
         font-family: "Geist Mono", monospace;
