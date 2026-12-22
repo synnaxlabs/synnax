@@ -57,11 +57,12 @@ func newTimeNameMigration(
 type timeNamePass struct {
 	service *arc.Service
 	uses    calculation.TimeUses
-	// old holds the key of each old time channel.
-	old      set.Set[channel.Key]
-	calcs    []calculation.Calculation
-	channels map[channel.Key]channel.Channel
-	// names binds each name as the text does, and gives each old time channel its own
+	// old holds the key of each old time channel, and found also that of each channel
+	// that one times.
+	old, found set.Set[channel.Key]
+	calcs      []calculation.Calculation
+	channels   map[channel.Key]channel.Channel
+	// names binds each name as the text does, and gives each channel of found its own
 	// name to write, so that a rewrite finds each place that names one.
 	names *channelv1.Renames
 	// oldNames holds the old names of renamed channels that the text of each resource
@@ -72,7 +73,7 @@ type timeNamePass struct {
 // newTimeNamePass returns the pass over the channels and calculations of tx, or nil
 // when tx holds no old time channel.
 func newTimeNamePass(ctx context.Context, tx gorp.Tx) (*timeNamePass, error) {
-	p := &timeNamePass{old: set.New[channel.Key]()}
+	p := &timeNamePass{old: set.New[channel.Key](), found: set.New[channel.Key]()}
 	if err := gorp.BindValues(gorp.NewRetrieve[calculation.Key, *calculation.Calculation](), &p.calcs).
 		Exec(ctx, tx); err != nil ||
 		len(p.calcs) == 0 {
@@ -96,15 +97,16 @@ func newTimeNamePass(ctx context.Context, tx gorp.Tx) (*timeNamePass, error) {
 	for _, c := range channels {
 		texts[c.Key()] = channelv1.TextChannel{Name: c.Name, DataType: c.DataType}
 	}
-	same := make(map[channel.Key]string, len(p.old))
-	for k := range p.old {
+	same := make(map[channel.Key]string, len(p.found))
+	for k := range p.found {
 		same[k] = p.channels[k].Name
 	}
 	p.names = channelv1.PathRename(texts, same)
 	return p, nil
 }
 
-// findOld fills p.old with each virtual index that times the output of a calculation.
+// findOld fills p.old with each virtual index that times the output of a calculation,
+// and p.found with those and the outputs.
 func (p *timeNamePass) findOld() {
 	for _, c := range p.calcs {
 		out, ok := p.channels[c.Output]
@@ -113,11 +115,12 @@ func (p *timeNamePass) findOld() {
 		}
 		if index, ok := p.channels[out.Index()]; ok && index.Virtual && index.IsIndex {
 			p.old.Add(index.Key())
+			p.found.Add(index.Key(), c.Output)
 		}
 	}
 }
 
-// find adds to p.uses each reference to an old time channel in srcs, the texts of the
+// find adds to p.uses each reference to a channel of p.found in srcs, the texts of the
 // resource holder, which read ambient with no import. use holds the record of the
 // texts.
 func (p *timeNamePass) find(
@@ -138,7 +141,7 @@ func (p *timeNamePass) find(
 	for i, res := range results {
 		for _, r := range res.References {
 			key, _ := p.names.Bound(r.Name)
-			if !p.old.Contains(key) ||
+			if !p.found.Contains(key) ||
 				res.Parsed && (!r.Bound || r.Binding != symbol.KindChannel) {
 				continue
 			}
@@ -152,7 +155,7 @@ func (p *timeNamePass) find(
 	return nil
 }
 
-// arcs finds the old time channels in the texts and node inputs of each Arc.
+// arcs finds the channels of p.found in the texts and node inputs of each Arc.
 func (p *timeNamePass) arcs(ctx context.Context, tx gorp.Tx) error {
 	arcs, err := storedArcs(ctx, tx)
 	if err != nil {
@@ -178,7 +181,7 @@ func (p *timeNamePass) arcs(ctx context.Context, tx gorp.Tx) error {
 			return err
 		}
 		for _, in := range p.service.NodeInputs(b.Source) {
-			if !p.old.Contains(in.Channel) {
+			if !p.found.Contains(in.Channel) {
 				continue
 			}
 			use.At = fmt.Sprintf("in input %q of a node of type %q", in.Param, in.Type)
@@ -188,7 +191,7 @@ func (p *timeNamePass) arcs(ctx context.Context, tx gorp.Tx) error {
 	return nil
 }
 
-// calculations finds the old time channels in the expression of each calculation.
+// calculations finds the channels of p.found in the expression of each calculation.
 func (p *timeNamePass) calculations(ctx context.Context) error {
 	for _, c := range p.calcs {
 		name := p.channels[c.Output].Name

@@ -51,7 +51,8 @@ type HolderName func(
 ) (string, error)
 
 // TimeUse is one place where a text names a time channel that a v0.62 Core gave a
-// calculated channel, or where a graph node input holds it.
+// calculated channel, or that calculated channel, or where a graph node input holds
+// one of them.
 type TimeUse struct {
 	// Holder is the record of the text or the graph.
 	Holder gorp.Target
@@ -63,7 +64,8 @@ type TimeUse struct {
 	Starts []string
 }
 
-// TimeUses holds the places that use each time channel, by its key.
+// TimeUses holds the places that use each time channel, and those that use each
+// calculated channel that has one, by the key of the channel.
 type TimeUses map[channel.Key][]TimeUse
 
 // ClockMigrationConfig is the configuration of ClockMigration. Every field is required.
@@ -265,20 +267,83 @@ func (p *clockPass) convert(
 	if len(timed.Reads) > 1 {
 		differ = " Its times can differ from the times in the earlier version."
 	}
+	woken, err := p.woken(ctx, kept.Key(), timed.Output, uses)
+	if err != nil {
+		return err
+	}
+	variant, wakes := status.VariantInfo, ""
+	if len(woken) > 0 {
+		variant = status.VariantWarning
+		wakes = fmt.Sprintf(
+			" An earlier version sent these times only while something read `%s`. "+
+				"These do not read it, so they can act more often now: %s.",
+			name,
+			strings.Join(woken, ", "),
+		)
+	}
 	return p.statuses.Set(ctx, &Status{
 		Name:    kept.Name,
-		Variant: status.VariantInfo,
+		Variant: variant,
 		Message: "Kept as a calculated channel",
 		Description: fmt.Sprintf(
 			"An earlier version wrote the times of `%s` to this channel. It is now "+
-				"the calculated channel `%s`, because these use it: %s.%s",
+				"the calculated channel `%s`, because these use it: %s.%s%s",
 			name,
 			c.Expression,
 			strings.Join(holders, ", "),
 			differ,
+			wakes,
 		),
 		Time: telem.Now(),
 	})
+}
+
+// woken returns the name of each Arc and task that uses index and does not use output,
+// the channel that it timed, with the tasks that start each Arc. A v0.62 Core sent the
+// times only while something read output, so these can get samples that they did not.
+func (p *clockPass) woken(
+	ctx context.Context,
+	index, output channel.Key,
+	uses []gorp.DeleteEffect,
+) ([]string, error) {
+	_, held, err := p.svc.channels.PlanDelete(ctx, p.tx, channel.Keys{output})
+	if err != nil {
+		return nil, err
+	}
+	reads := set.New[gorp.Target]()
+	for _, e := range slices.Concat(
+		held.Restricts, held.Weak, held.Detaches, held.Cascades,
+	) {
+		if e.Target == gorp.NewTarget(string(resource.TypeChannel), output) {
+			reads.Add(e.Holder)
+		}
+	}
+	for _, u := range p.Uses[output] {
+		reads.Add(u.Holder)
+	}
+	var out []string
+	for _, u := range p.Uses[index] {
+		if u.Holder.Table != string(resource.TypeArc) || reads.Contains(u.Holder) {
+			continue
+		}
+		words := u.Record
+		if len(u.Starts) > 0 {
+			words += " (started by `" + strings.Join(u.Starts, "`, `") + "`)"
+		}
+		out = append(out, words)
+	}
+	for _, e := range uses {
+		if e.Holder.Table != string(resource.TypeTask) || reads.Contains(e.Holder) {
+			continue
+		}
+		words, err := p.Name(ctx, p.tx, e.Holder)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, words)
+	}
+	slices.Sort(out)
+	return slices.Compact(out), nil
 }
 
 // unlist takes the index of r out of the list of each of streams, and tells a person.

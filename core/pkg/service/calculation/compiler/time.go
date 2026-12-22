@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
@@ -125,10 +124,8 @@ func lowerTimeOf(
 	var (
 		expr      = cfg.Calculation.Expression
 		lowering  = timeOfLowering{expression: expr, values: inputs}
-		parserCfg = parser.Config{
-			AllowDashedNames: resolver.AllowDashedNames(cfg.ChannelService),
-		}
-		calls = timeOfCalls(expr, parserCfg)
+		parserCfg parser.Config
+		calls     = timeOfCalls(expr, parserCfg)
 	)
 	if len(calls) == 0 {
 		return lowering, nil

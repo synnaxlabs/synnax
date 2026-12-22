@@ -11,10 +11,12 @@ package service_test
 
 import (
 	"encoding/json"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
@@ -282,8 +284,10 @@ var _ = Describe("Calculation clock upgrade", func() {
 			return s.Message == message
 		})
 	}
+	const wakes = "These do not read it, so they can act more often now: "
 	// expectCalculated asserts that the old time channel idx is now the calculation
-	// expression of the times of timed, and returns the description that says so.
+	// expression of the times of timed, and returns the description that says so. The
+	// status is a warning only when it names a record that can act more often.
 	expectCalculated := func(
 		c core,
 		ctx SpecContext,
@@ -308,10 +312,14 @@ var _ = Describe("Calculation clock upgrade", func() {
 			func(s status.Status[any], _ int) bool { return s.Name == idx.Name },
 		)
 		Expect(infos).To(HaveLen(1))
-		Expect(infos[0].Variant).To(Equal(status.VariantInfo))
-		Expect(infos[0].Description).
+		description, variant := infos[0].Description, status.VariantInfo
+		if strings.Contains(description, wakes) {
+			variant = status.VariantWarning
+		}
+		Expect(infos[0].Variant).To(Equal(variant))
+		Expect(description).
 			To(ContainSubstring("the calculated channel `" + expression + "`"))
-		return infos[0].Description
+		return description
 	}
 
 	It("Should move the views of a time channel in use onto the index of the primary "+
@@ -490,6 +498,28 @@ var _ = Describe("Calculation clock upgrade", func() {
 		})
 		return a.Base().Key
 	}
+	// createArcTasks creates two tasks of the Arc with key: first, which starts when
+	// its
+	// Driver starts, and second, which does not.
+	createArcTasks := func(ctx SpecContext, key arc.Key) {
+		GinkgoHelper()
+		write(ctx, func(tx gorp.Tx) error {
+			w := old.layer.Task.NewWriter(tx)
+			for name, starts := range map[string]bool{"first": true, "second": false} {
+				if err := w.Create(ctx, &task.Task{
+					Name: name,
+					Type: "arc",
+					Config: msgpack.EncodedJSON{
+						"arc_key":    key.String(),
+						"auto_start": starts,
+					},
+				}); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
 	textSource := func(raw string) arc.Source {
 		return arc.Source{Variant: arc.TextSource{
 			Text: text.Text{Doc: text.Create(raw)},
@@ -571,7 +601,11 @@ var _ = Describe("Calculation clock upgrade", func() {
 				times[timed],
 				outputs[timed],
 				"return time.of("+timed+")",
-			)).To(ContainSubstring("because these use it: Arc \"automation\" " + at))
+			)).To(SatisfyAll(
+				ContainSubstring("because these use it: Arc \"automation\" "+at),
+				HaveSuffix(" An earlier version sent these times only while something "+
+					"read `"+timed+"`. "+wakes+"Arc \"automation\"."),
+			))
 			for name, idx := range times {
 				Expect(exists(l, ctx, idx.Key())).To(Equal(name == timed), name)
 			}
@@ -621,6 +655,39 @@ var _ = Describe("Calculation clock upgrade", func() {
 			"temp_f",
 			"at line 1, column 14 of function \"stamp\".",
 		),
+	)
+
+	DescribeTable("Should name an Arc that uses only the time channel, with the tasks "+
+		"that start it",
+		func(ctx SpecContext, src arc.Source, named types.GomegaMatcher) {
+			temperature := stored(ctx, "temperature")
+			primary := temperature.Key()
+			tempF, tempFTime := calculated(
+				ctx,
+				"temp_f",
+				"return temperature",
+				&primary,
+			)
+			createArcTasks(ctx, createOldArc(ctx, src))
+
+			l := upgrade(ctx, timeStep)
+
+			Expect(
+				expectCalculated(l, ctx, tempFTime, tempF, "return time.of(temp_f)"),
+			).
+				To(named)
+		},
+		Entry("when it reads no other channel",
+			textSource(hold+"temp_f_time -> hold()"),
+			HaveSuffix(wakes+"Arc \"automation\" (started by `first`).")),
+		Entry("when it reads another channel",
+			textSource("func low() u8 {\n\treturn u8(temperature < 1)\n}\n"+
+				"temp_f_time -> low{}"),
+			HaveSuffix(wakes+"Arc \"automation\" (started by `first`).")),
+		Entry("but not when it reads the calculated channel too",
+			textSource("func low() u8 {\n\treturn u8(temp_f < 1)\n}\n"+
+				"temp_f_time -> low{}"),
+			Not(ContainSubstring(wakes))),
 	)
 
 	It("Should keep a time channel that a calculation reads", func(ctx SpecContext) {
@@ -796,23 +863,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 		uno, _ := calculated(ctx, "uno", "return temperature * 2", &primary)
 		share(ctx, uno, oneTime)
 		plot := createPlot(ctx, oneTime.Key())
-		key := createOldArc(ctx, textSource(hold+"one_time -> hold()"))
-		write(ctx, func(tx gorp.Tx) error {
-			w := old.layer.Task.NewWriter(tx)
-			for name, starts := range map[string]bool{"first": true, "second": false} {
-				if err := w.Create(ctx, &task.Task{
-					Name: name,
-					Type: "arc",
-					Config: msgpack.EncodedJSON{
-						"arc_key":    key.String(),
-						"auto_start": starts,
-					},
-				}); err != nil {
-					return err
-				}
-			}
-			return nil
-		})
+		createArcTasks(ctx, createOldArc(ctx, textSource(hold+"one_time -> hold()")))
 
 		l := upgrade(ctx, timeStep)
 
