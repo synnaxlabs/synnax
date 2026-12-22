@@ -1003,7 +1003,10 @@ export class TimeSpan
   /** A zod schema for validating and transforming time spans */
   static readonly z = z.union([
     z.object({ value: z.bigint() }).transform((v) => new TimeSpan(v.value)),
-    z.string().transform((n) => new TimeSpan(BigInt(n))),
+    z
+      .string()
+      .regex(NANOSECONDS_RE)
+      .transform((n) => new TimeSpan(BigInt(n))),
     z.number().transform((n) => new TimeSpan(n)),
     z.bigint().transform((n) => new TimeSpan(n)),
     z.instanceof(TimeSpan),

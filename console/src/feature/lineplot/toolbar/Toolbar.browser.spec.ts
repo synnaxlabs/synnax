@@ -89,22 +89,24 @@ describe("lineplot/toolbar/Toolbar", () => {
     expect(await screen.findByText(/No lines plotted/)).toBeDefined();
   });
 
-  it("opens the download CSV modal for the plot", async () => {
+  it("opens the download modal for the plot", async () => {
     const { name, result } = await renderToolbar();
     await screen.findByText("Data");
-    fireEvent.click(getIconButton(result.container, "csv"));
-    expect(await screen.findByText(`Download data for ${name} as CSV`)).toBeDefined();
+    fireEvent.click(getIconButton(result.container, "download-data"));
+    expect(await screen.findByText(`Download data for ${name}`)).toBeDefined();
   });
 
-  it("hides the CSV download in relative time", async () => {
+  it("hides the download in relative time", async () => {
     const { result } = await renderToolbar({ ranges: FIXED });
     await screen.findByText("Data");
-    expect(getIconButtons(result.container, "csv")).toHaveLength(1);
+    expect(getIconButtons(result.container, "download-data")).toHaveLength(1);
     fireEvent.click(screen.getByText("Relative"));
-    await waitFor(() => expect(getIconButtons(result.container, "csv")).toEqual([]));
+    await waitFor(() =>
+      expect(getIconButtons(result.container, "download-data")).toEqual([]),
+    );
   });
 
-  describe("download CSV", () => {
+  describe("download", () => {
     afterEach(() => {
       vi.restoreAllMocks();
     });
@@ -138,7 +140,7 @@ describe("lineplot/toolbar/Toolbar", () => {
       return { data, start };
     };
 
-    // Opens the CSV download of a plot of the channels over the windows, after it
+    // Opens the download of a plot of the channels over the windows, after it
     // deletes the removed channel. Returns its Download button once it is enabled.
     const openDownload = async (
       channels: channel.Key[],
@@ -166,7 +168,7 @@ describe("lineplot/toolbar/Toolbar", () => {
         await client.channels.delete(removed);
         await screen.findByText("Deleted channel");
       }
-      fireEvent.click(getIconButton(result.container, "csv"));
+      fireEvent.click(getIconButton(result.container, "download-data"));
       return await waitFor(() => {
         const button = findButton("Download");
         expect(button.className).not.toContain("lyra--disabled");

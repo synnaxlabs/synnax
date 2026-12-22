@@ -65,6 +65,7 @@ describe("Client", () => {
         retrieveChannels: async () => {
           throw new Unreachable({ message: "core down" });
         },
+        retrieveTopLevel: async () => [],
         onRetry: (error) => retries.push(error),
       });
       const feed = unreachable.openFeed({
@@ -119,7 +120,7 @@ describe("Client", () => {
       const start = TimeStamp.now();
       await client.write(start, { [time.key]: [start], [data.key]: [1] });
       const frame = await client.read({ start, end: start.add(TimeSpan.seconds(1)) }, [
-        String(data.key),
+        data.key,
         time.name,
       ]);
       expect(Array.from(frame.get(data.key))).toEqual([1]);
@@ -132,10 +133,21 @@ describe("Client", () => {
       await client.write(start, { [time.key]: [start], [data.key]: [1] });
       const frame = await client.read({ start, end: start.add(TimeSpan.seconds(1)) }, [
         time.name,
-        String(data.key),
+        data.key,
       ]);
       expect(Array.from(frame.get(path))).toEqual([1]);
       expect(Array.from(frame.get(time.name))).toEqual([start.valueOf()]);
+    });
+
+    it("should write a record that names one channel by key and one by path", async () => {
+      const { time, data, path } = await createInFolder();
+      const start = TimeStamp.now();
+      await client.write(start, { [time.key]: [start], [path]: [1] });
+      const frame = await client.read(
+        { start, end: start.add(TimeSpan.seconds(1)) },
+        data.key,
+      );
+      expect(Array.from(frame)).toEqual([1]);
     });
 
     it("should read under a reduction", async () => {

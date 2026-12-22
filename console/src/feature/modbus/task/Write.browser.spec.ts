@@ -23,9 +23,11 @@ import {
   createTaskReadOnlyClient,
   createWithHook,
   deployAndAwaitTask,
+  expectRedeployTooltip,
   preloadForms,
   renderTaskFormTab,
   type RenderTaskFormTabOptions,
+  reportTaskRunning,
   reportTaskStopped,
 } from "@/platform/task/testutil";
 import { awaitTextEditingElement, commitTextEdit, getIconButton } from "@/testutil";
@@ -61,6 +63,19 @@ const createDraft = async (
 ) => await client.tasks.create({ ...ZERO_DRAFT, config }, Modbus.Task.WRITE_SCHEMAS);
 
 describe("Write", () => {
+  it("should name the device in the redeploy tooltip", async () => {
+    const dev = await createModbusServer(client);
+    const draft = await createDraft(client, {
+      ...Modbus.Task.WRITE_SCHEMAS.config.parse({}),
+      device: dev.key,
+    });
+    await renderWrite({ client, taskKey: draft.key });
+    await reportTaskRunning(client, draft, "stale");
+    await expectRedeployTooltip(
+      "This task or its device changed since deploy. Redeploy to apply.",
+    );
+  });
+
   it("should create command channels and indexes for the built channels on deploy", async () => {
     const dev = await createModbusServer(client);
     const draft = await createDraft(client, {

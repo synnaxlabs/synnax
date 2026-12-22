@@ -21,6 +21,11 @@ message Subject {
   uint32 group = 3;
 }
 
+// TimeGroup holds the channels that one time series of a frame stamps.
+message TimeGroup {
+  repeated uint32 keys = 1;
+}
+
 // Header is the first record of a segment.
 message Header {
   // cluster is the 16-byte UUID of the cluster the frames go to.
@@ -38,6 +43,10 @@ message Header {
   int64 created = 8;
   // version is the version of the Driver that wrote the segment.
   string version = 9;
+  // time_groups holds the channels of each time group of the writer. A frame names a
+  // group by its position. A segment from before this field has none, and its frames
+  // take their time from index channels.
+  repeated TimeGroup time_groups = 10;
 }
 
 // Series holds the samples of one channel. Its data type is in the header.
@@ -48,6 +57,13 @@ message Series {
   int64 end = 4;
 }
 
+// GroupTime holds the time series of one time group of a frame.
+message GroupTime {
+  // group is the position of the group in the time_groups of the header.
+  uint32 group = 1;
+  Series series = 2;
+}
+
 // Frame is one frame of a segment. A series is for the channel at the same index.
 message Frame {
   repeated uint32 channels = 1;
@@ -55,4 +71,6 @@ message Frame {
   // dropped holds the channels of the header that the authority filter of the writer
   // dropped from the frame. A segment from before this field has none.
   repeated uint32 dropped = 3;
+  // times holds the time series of each time group of the frame.
+  repeated GroupTime times = 4;
 }

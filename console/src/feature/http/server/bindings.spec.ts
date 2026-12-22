@@ -24,15 +24,10 @@ const FIELD = "9a7e3c1b-2d4f-4a6e-8b0c-3e5f7a9c1d2b";
 
 const GET_DATA: HTTP.Server.Request = { method: "GET", path: "/data", query: [] };
 
-const read = (
-  channel: channel.Key,
-  pointer: string,
-  index: channel.Key,
-): http.server.Read => ({
+const read = (channel: channel.Key, pointer: string): http.server.Read => ({
   key: String(channel),
   request: GET_DATA,
   pointer,
-  index,
   channel,
 });
 
@@ -64,7 +59,7 @@ describe("HTTP.Server bindings", () => {
 
   describe("storedOf", () => {
     const server = {
-      reads: [read(1, "/a", 10), read(2, "/b", 20), read(3, "/a", 20)],
+      reads: [read(1, "/a"), read(2, "/b"), read(3, "/a")],
     };
     const endpoint = (bindings: icd.ReadBinding[]) => ({
       ...http.readEndpointZ.parse({ path: "/data" }),
@@ -72,16 +67,16 @@ describe("HTTP.Server bindings", () => {
     });
     const at = ICD.Stored.key(HTTP.Server.requestKey(GET_DATA), MESSAGE);
 
-    it("should store the reads on the index of the first read of the request", () => {
+    it("should store every read of the request, the first read of a pointer first", () => {
       expect(HTTP.Server.storedOf(server, [endpoint([])])).toEqual({
-        [at]: { index: 10, channels: { "/a": 1 } },
+        [at]: { channels: { "/a": 1, "/b": 2 } },
       });
     });
 
-    it("should store the reads on the index of the first read that a message binds", () => {
-      const bound = endpoint([icd.readBindingZ.parse({ field: FIELD, channel: 2 })]);
+    it("should store the read that a message binds for its pointer", () => {
+      const bound = endpoint([icd.readBindingZ.parse({ field: FIELD, channel: 3 })]);
       expect(HTTP.Server.storedOf(server, [bound])).toEqual({
-        [at]: { index: 20, channels: { "/b": 2, "/a": 3 } },
+        [at]: { channels: { "/a": 3, "/b": 2 } },
       });
     });
 
@@ -104,7 +99,7 @@ describe("HTTP.Server bindings", () => {
       ]);
     };
 
-    it("should store reads with their index and writes", async () => {
+    it("should store reads, a virtual one included, and writes", async () => {
       const server = await createHTTPServer(client);
       const [a, b] = await createIndexed();
       const virtual = await client.channels.create({
@@ -122,7 +117,7 @@ describe("HTTP.Server bindings", () => {
         [{ request: { ...GET_DATA, method: "PUT" }, channel: b.key, field: FIELD }],
       );
       const stored = await client.http.servers.retrieve({ key: server.key });
-      expect(stored.reads).toEqual([read(a.key, "/a", a.index)]);
+      expect(stored.reads).toEqual([read(a.key, "/a"), read(virtual.key, "/v")]);
       expect(stored.writes).toEqual([
         {
           key: String(b.key),
@@ -176,13 +171,13 @@ describe("HTTP.Server bindings", () => {
         [],
       );
       const stored = await client.http.servers.retrieve({ key: stale.key });
-      expect(stored.reads).toEqual([read(a.key, "/b", a.index)]);
+      expect(stored.reads).toEqual([read(a.key, "/b")]);
     });
 
     it("should swap the pointers of two stored reads", async () => {
       const [a, b] = await createIndexed();
       const server = await createHTTPServer(client, {
-        reads: [read(a.key, "/a", a.index), read(b.key, "/b", b.index)],
+        reads: [read(a.key, "/a"), read(b.key, "/b")],
       });
       await HTTP.Server.bind(
         client,
@@ -194,7 +189,7 @@ describe("HTTP.Server bindings", () => {
         [],
       );
       const { reads } = await client.http.servers.retrieve({ key: server.key });
-      expect(reads).toEqual([read(a.key, "/b", a.index), read(b.key, "/a", b.index)]);
+      expect(reads).toEqual([read(a.key, "/b"), read(b.key, "/a")]);
     });
 
     it("should keep the first read of a request and pointer", async () => {
@@ -210,7 +205,7 @@ describe("HTTP.Server bindings", () => {
         [],
       );
       const { reads } = await client.http.servers.retrieve({ key: server.key });
-      expect(reads).toEqual([read(a.key, "/a", a.index)]);
+      expect(reads).toEqual([read(a.key, "/a")]);
     });
   });
 });

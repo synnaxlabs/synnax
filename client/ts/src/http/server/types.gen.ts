@@ -163,8 +163,6 @@ const readZSchema = z.object({
   request: readRequestZ,
   /** pointer is the JSON Pointer to the value in the response body. */
   pointer: payload.pointerZ.default(""),
-  /** index is the index channel of the channel. */
-  index: channel.keyZ.refine((v) => v !== 0, "Index is required"),
   /** channel is the channel that holds the samples of the value. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });

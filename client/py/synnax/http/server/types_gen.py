@@ -219,14 +219,12 @@ class Read(BaseModel):
         key: Uniquely identifies the binding within the server.
         request: Is the request whose responses hold the value.
         pointer: Is the JSON Pointer to the value in the response body.
-        index: Is the index channel of the channel.
         channel: Is the channel that holds the samples of the value.
     """
 
     key: str = Field(min_length=1, default_factory=lambda: str(uuid4()))
     request: ReadRequest
     pointer: payload.Pointer = ""
-    index: channel_.Key = Field(gt=0, le=4294967295)
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
 

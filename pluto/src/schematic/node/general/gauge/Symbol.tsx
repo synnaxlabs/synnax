@@ -40,6 +40,8 @@ const DEFAULT_DIMENSIONS = dimensions.construct(100);
 
 export const Symbol = ({
   nodeKey,
+  name,
+  onNameChange,
   position,
   onConfigChange,
   selected,
@@ -75,7 +77,12 @@ export const Symbol = ({
   const deleted = Channel.useDeleted(channel);
   return (
     <Grid.Grid editable={selected} nodeKey={nodeKey} allowRotate={false}>
-      <Label.Label config={label} onChange={onConfigChange} />
+      <Label.Label
+        config={label}
+        name={name}
+        onChange={onConfigChange}
+        onNameChange={onNameChange}
+      />
       <Indicator.Slot stale={stale} />
       {deleted && <Deleted.Item />}
       <div style={dims} className={CSS.B("symbol-primitive")} />

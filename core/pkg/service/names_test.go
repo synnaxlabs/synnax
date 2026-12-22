@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
-	"github.com/synnaxlabs/arc/parser"
 	symboltestutil "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
@@ -31,6 +30,8 @@ import (
 	svcarc "github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
+	arcversions "github.com/synnaxlabs/synnax/pkg/service/arc/versions"
+	arcv4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
@@ -84,7 +85,7 @@ func storeV062(
 		ctx,
 		n.DB,
 		"Channel",
-		channelversions.NewMigrations(1, parser.Config{}),
+		channelversions.NewMigrations(1),
 		"v63_channel_name_rule",
 	)
 	// The chain of the group table holds no step of the upgrade.
@@ -173,6 +174,29 @@ func storeArcs(
 		keys[i] = a.Base().Key
 	}
 	return keys
+}
+
+// storeArcV062 makes n hold an Arc with the text source raw in the shape that a v0.62
+// Core stored, with each v0.63 step of the Arc table still to run. It returns the key
+// of the Arc.
+func storeArcV062(ctx context.Context, n testutil.Node, raw string) svcarc.Key {
+	GinkgoHelper()
+	markAppliedBefore(
+		ctx,
+		n.DB,
+		"Arc",
+		arcversions.NewMigrations(uuid.Nil()),
+		"v61_arcs_root_directory",
+	)
+	a := arcv4.Arc{Variant: arcv4.AutomationArc{Base: arcv4.Base{
+		Key:  uuid.New(),
+		Name: "text",
+		Source: arcv4.Source{Variant: arcv4.TextSource{
+			Text: text.Text{Doc: text.Create(raw)},
+		}},
+	}}}
+	Expect(gorp.WrapWriter[arcv4.Key, *arcv4.Arc](n.DB).Set(ctx, &a)).To(Succeed())
+	return a.Base().Key
 }
 
 // storeModule opens the Arc table of n once, as v0.62 did, and stores a module with
@@ -442,7 +466,7 @@ var _ = Describe("Name upgrade", func() {
 		check()
 	})
 
-	It("Should index the text that the upgrade rewrites, so a delete plan notes it",
+	It("Should index the text that the upgrade rewrites, so a rename plan edits it",
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
 			stored := storeV062(
@@ -454,40 +478,19 @@ var _ = Describe("Name upgrade", func() {
 			)
 			arcs := storeArcs(ctx, n, []string{"x := Metrics * 2"}, nil)
 			l := MustOpenContext(layer.Open(ctx, n))
-			StartRun(l.Arc.Run)
 			Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := Metrics_2 * 2"))
 			key := stored[0].Key()
-			// The bare name keeps the channel through the lists of a compile that read
-			// it at the top.
-			Eventually(ctx, func(g Gomega) []channel.Key {
-				var a svcarc.Arc
-				g.Expect(l.Arc.NewRetrieve().
-					Where(svcarc.MatchKeys(arcs[0])).
-					Entry(&a).
-					Exec(ctx, n.DB)).To(Succeed())
-				return a.Base().Reads
-			}).Should(Equal([]channel.Key{key}))
-			// A folder whose name holds a space makes the bare name rebind.
-			rig := group.Group{
-				Name:  "rig " + uuid.New().String(),
-				Scope: resource.TypeChannel,
-			}
-			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := l.Group.NewWriter(tx).Create(ctx, &rig); err != nil {
-					return err
-				}
-				return l.Channel.NewWriter(tx).SetGroup(ctx, &rig.Key, key)
-			})).To(Succeed())
-			planned := MustSucceed(l.Impact.Plan(
+			planned := MustSucceed(l.Tree.PlanRename(
 				ctx,
 				n.DB,
-				[]resource.ID{channel.ResourceID(key)},
+				key,
+				"cpu",
+				nil,
 				impact.PlanOptions{},
 			))
 			Expect(planned.Entries).To(ContainElement(impact.Entry{
 				Record: svcarc.ResourceID(arcs[0]),
-				Effect: impact.EffectKeep,
-				Notes:  []impact.Note{impact.NoteBareRebind},
+				Effect: impact.EffectUpdateText,
 			}))
 		}, SpecTimeout(time.Minute))
 

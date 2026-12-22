@@ -117,14 +117,19 @@ func (r readResolver) resolve(
 }
 
 // hash writes to h the payload of each ICD message that an enabled plain entry of cfg
-// reads, so an edit to the format of one changes the config hash of the task.
+// reads, and the data type of each channel that it binds, so an edit to the format of
+// one or a change to the data type of a channel changes the config hash of the task.
 func (r readResolver) hash(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg *ReadConfig,
 	h *content.Hash,
 ) error {
-	return r.reads.Hash(ctx, snap, h, readsOf(cfg))
+	reads := readsOf(cfg)
+	if err := r.reads.Hash(ctx, snap, h, reads); err != nil {
+		return err
+	}
+	return r.reads.HashChannels(ctx, snap, h, reads)
 }
 
 // checkReferences checks each enabled entry of cfg against its ICD and its channels,

@@ -10,46 +10,41 @@
 import { TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
+import { NotFoundError } from "@/index";
 import { createTestClient, newIndexedPair, newVirtualChannel } from "@/testutil";
 
 const client = createTestClient();
 
-// Each form of a key as text that the Core reads as the key, and whether a frame labels
-// the channel by its key. Only the key's own decimal form does; other text labels as
-// given.
+// Text that spells the key of a channel. The Core reads text as a path only, so none of
+// it finds the channel.
 const KEY_TEXTS = [
-  { name: "the decimal text of a key", text: (k: number) => String(k), byKey: true },
-  { name: "a zero-led text of a key", text: (k: number) => `00${k}`, byKey: false },
+  { name: "the decimal text of a key", text: (k: number) => String(k) },
+  { name: "a zero-led text of a key", text: (k: number) => `00${k}` },
 ];
 
-describe.each(KEY_TEXTS)("Check: a lookup by $name", ({ text, byKey }) => {
-  const keyedBy = byKey ? "the key" : "the text";
-  it(`should key the frame of a read by ${keyedBy}`, async () => {
+describe.each(KEY_TEXTS)("Check: a lookup by $name", ({ text }) => {
+  it("should refuse a read, alone and beside a channel it finds", async () => {
     const [index, data] = await newIndexedPair(client);
     const start = TimeStamp.seconds(1);
     await client.write(start, { [index.key]: [start], [data.key]: [1] });
     const ref = text(data.key);
-    const label = byKey ? data.key : ref;
-    const fr = await client.read(TimeRange.MAX, [ref]);
-    expect(fr.columns).toEqual([label]);
-    expect(fr.get(label).length).toEqual(1);
+    for (const lookups of [[ref], [index.key, ref]]) {
+      const read = client.read(TimeRange.MAX, lookups);
+      await expect(read).rejects.toThrow(NotFoundError);
+      await expect(read).rejects.toThrow(`${ref} does not exist`);
+    }
+    const byKey = await client.read(TimeRange.MAX, [data.key]);
+    expect(Array.from(byKey.get(data.key))).toEqual([1]);
   });
 
-  it(`should key the frames of a streamer by ${keyedBy}`, async () => {
+  it("should refuse a streamer and a writer", async () => {
     const ch = await newVirtualChannel(client);
     const ref = text(ch.key);
-    const streamer = await client.openStreamer([ref]);
-    try {
-      const writer = await client.openWriter({
-        start: TimeStamp.now(),
-        channels: [ch.key],
-      });
-      await writer.write(ch.key, [1]);
-      await writer.close();
-      const fr = await streamer.read();
-      expect(fr.columns).toEqual([byKey ? ch.key : ref]);
-    } finally {
-      streamer.close();
-    }
+    const streamer = client.openStreamer([ref]);
+    await expect(streamer).rejects.toThrow(NotFoundError);
+    await expect(streamer).rejects.toThrow(`${ref} does not exist`);
+    const writer = client.openWriter({ start: TimeStamp.now(), channels: [ref] });
+    await expect(writer).rejects.toThrow(NotFoundError);
+    await expect(writer).rejects.toThrow(`${ref} does not exist`);
   });
 });

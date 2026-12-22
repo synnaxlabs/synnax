@@ -65,6 +65,7 @@ cc_test(
         "scan_task_test.cpp",
         "write_task_test.cpp",
     ],
+    data = glob(["testdata/*.json"]),
     tags = [
         "external",
         "requires-core",

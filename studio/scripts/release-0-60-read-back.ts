@@ -75,7 +75,7 @@ type Config = NonNullable<schematic.New["nodes"]>[number]["config"];
 const label = (text: string) => ({ label: text, level: "h4" as const });
 
 const value = (text: string, ch: channel.Key): Config => ({
-  variant: "value",
+  variant: "readout",
   label: label(text),
   channel: ch,
   units: "psi",
@@ -408,10 +408,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     )
       throw new Error(`the schematic overflows the hero: ${JSON.stringify(drawn)}`);
 
-    await session.moveTo(capture.NAV_PARK);
-    await session.settleWall(1000);
-    await session.settle(300);
-    await session.still("window");
+    await capture.stillWindow(session, { wall: 1000, settle: 300 });
   } finally {
     reporting = false;
     await report;

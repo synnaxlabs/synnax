@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -34,6 +35,25 @@ import (
 	"github.com/synnaxlabs/x/validate"
 	"github.com/tetratelabs/wazero"
 )
+
+// next runs n at elapsed for reason, and appends each output that n marks changed to
+// changed.
+func next(
+	ctx context.Context,
+	n node.Node,
+	elapsed telem.TimeSpan,
+	reason node.RunReason,
+	changed *[]int,
+) {
+	n.Next(node.Context{
+		Context:         ctx,
+		Elapsed:         elapsed,
+		Reason:          reason,
+		MarkChanged:     func(i int) { *changed = append(*changed, i) },
+		MarkSelfChanged: func() {},
+		SetDeadline:     func(telem.TimeSpan) {},
+	})
+}
 
 // swept reports whether a day sweep checks day, its nth day. It checks the week on each
 // side of a new year, where the week and day of year codes roll over, and every 97th
@@ -652,7 +672,7 @@ var _ = Describe("Time", func() {
 				}},
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			s = MustSucceed(node.New(analyzed))
 		})
 		It("Should create node for interval type", func() {
@@ -844,16 +864,7 @@ var _ = Describe("Time", func() {
 			*intervalNode.Output(0) = telem.NewSeriesV[uint8]()
 			*intervalNode.OutputTime(0) = telem.NewSeriesV[telem.TimeStamp]()
 
-			n.Next(node.Context{
-				Context: ctx,
-				Elapsed: 0,
-				Reason:  node.ReasonTimerTick,
-				MarkChanged: func(i int) {
-					changedOutputs = append(changedOutputs, i)
-				},
-				MarkSelfChanged: func() {},
-				SetDeadline:     func(_ telem.TimeSpan) {},
-			})
+			next(ctx, n, 0, node.ReasonTimerTick, &changedOutputs)
 
 			Expect(changedOutputs).To(HaveLen(1))
 			Expect(changedOutputs[0]).To(Equal(0))
@@ -874,30 +885,18 @@ var _ = Describe("Time", func() {
 			*intervalNode.OutputTime(0) = telem.NewSeriesV[telem.TimeStamp]()
 
 			// First tick at 0 - fires
-			n.Next(node.Context{
-				Context: ctx,
-				Elapsed: 0,
-				Reason:  node.ReasonTimerTick,
-				MarkChanged: func(i int) {
-					changedOutputs = append(changedOutputs, i)
-				},
-				MarkSelfChanged: func() {},
-				SetDeadline:     func(_ telem.TimeSpan) {},
-			})
+			next(ctx, n, 0, node.ReasonTimerTick, &changedOutputs)
 			Expect(changedOutputs).To(HaveLen(1))
 
 			// Second tick 1ns before the period - should not fire
 			changedOutputs = nil
-			n.Next(node.Context{
-				Context: ctx,
-				Elapsed: telem.Second - telem.Nanosecond,
-				Reason:  node.ReasonTimerTick,
-				MarkChanged: func(i int) {
-					changedOutputs = append(changedOutputs, i)
-				},
-				MarkSelfChanged: func() {},
-				SetDeadline:     func(_ telem.TimeSpan) {},
-			})
+			next(
+				ctx,
+				n,
+				telem.Second-telem.Nanosecond,
+				node.ReasonTimerTick,
+				&changedOutputs,
+			)
 			Expect(changedOutputs).To(BeEmpty())
 		})
 		It("Should fire after period elapses", func(ctx SpecContext) {
@@ -916,30 +915,12 @@ var _ = Describe("Time", func() {
 			*intervalNode.OutputTime(0) = telem.NewSeriesV[telem.TimeStamp]()
 
 			// First tick at 0 - fires
-			n.Next(node.Context{
-				Context: ctx,
-				Elapsed: 0,
-				Reason:  node.ReasonTimerTick,
-				MarkChanged: func(i int) {
-					changedOutputs = append(changedOutputs, i)
-				},
-				MarkSelfChanged: func() {},
-				SetDeadline:     func(_ telem.TimeSpan) {},
-			})
+			next(ctx, n, 0, node.ReasonTimerTick, &changedOutputs)
 			Expect(changedOutputs).To(HaveLen(1))
 
 			// Second tick at 1s - should fire
 			changedOutputs = nil
-			n.Next(node.Context{
-				Context: ctx,
-				Elapsed: telem.Second,
-				Reason:  node.ReasonTimerTick,
-				MarkChanged: func(i int) {
-					changedOutputs = append(changedOutputs, i)
-				},
-				MarkSelfChanged: func() {},
-				SetDeadline:     func(_ telem.TimeSpan) {},
-			})
+			next(ctx, n, telem.Second, node.ReasonTimerTick, &changedOutputs)
 			Expect(changedOutputs).To(HaveLen(1))
 		})
 		It("Should stamp the output time from the cycle", func(ctx SpecContext) {
@@ -993,16 +974,7 @@ var _ = Describe("Time", func() {
 				*intervalNode.Output(0) = telem.NewSeriesV[uint8]()
 				*intervalNode.OutputTime(0) = telem.NewSeriesV[telem.TimeStamp]()
 
-				n.Next(node.Context{
-					Context: ctx,
-					Elapsed: 2 * telem.Second,
-					Reason:  node.ReasonChannelInput,
-					MarkChanged: func(i int) {
-						changedOutputs = append(changedOutputs, i)
-					},
-					MarkSelfChanged: func() {},
-					SetDeadline:     func(_ telem.TimeSpan) {},
-				})
+				next(ctx, n, 2*telem.Second, node.ReasonChannelInput, &changedOutputs)
 				Expect(changedOutputs).To(BeEmpty())
 			},
 		)
@@ -1028,30 +1000,12 @@ var _ = Describe("Time", func() {
 				*intervalNode.OutputTime(0) = telem.NewSeriesV[telem.TimeStamp]()
 
 				// First tick at 0 - fires (initial fire)
-				n.Next(node.Context{
-					Context: ctx,
-					Elapsed: 0,
-					Reason:  node.ReasonTimerTick,
-					MarkChanged: func(i int) {
-						changedOutputs = append(changedOutputs, i)
-					},
-					MarkSelfChanged: func() {},
-					SetDeadline:     func(_ telem.TimeSpan) {},
-				})
+				next(ctx, n, 0, node.ReasonTimerTick, &changedOutputs)
 				Expect(changedOutputs).To(HaveLen(1))
 
 				// Second tick at 1s - fires
 				changedOutputs = nil
-				n.Next(node.Context{
-					Context: ctx,
-					Elapsed: telem.Second,
-					Reason:  node.ReasonTimerTick,
-					MarkChanged: func(i int) {
-						changedOutputs = append(changedOutputs, i)
-					},
-					MarkSelfChanged: func() {},
-					SetDeadline:     func(_ telem.TimeSpan) {},
-				})
+				next(ctx, n, telem.Second, node.ReasonTimerTick, &changedOutputs)
 				Expect(changedOutputs).To(HaveLen(1))
 
 				// Reset the interval (simulates stage re-entry)
@@ -1059,16 +1013,13 @@ var _ = Describe("Time", func() {
 
 				// Third tick at 1.5s - should fire because Reset clears started
 				changedOutputs = nil
-				n.Next(node.Context{
-					Context: ctx,
-					Elapsed: telem.TimeSpan(1500) * telem.Millisecond,
-					Reason:  node.ReasonTimerTick,
-					MarkChanged: func(i int) {
-						changedOutputs = append(changedOutputs, i)
-					},
-					MarkSelfChanged: func() {},
-					SetDeadline:     func(_ telem.TimeSpan) {},
-				})
+				next(
+					ctx,
+					n,
+					telem.TimeSpan(1500)*telem.Millisecond,
+					node.ReasonTimerTick,
+					&changedOutputs,
+				)
 				Expect(changedOutputs).To(HaveLen(1))
 			},
 		)
@@ -1106,7 +1057,7 @@ var _ = Describe("Time", func() {
 				}},
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			s = MustSucceed(node.New(analyzed))
 		})
 		createWait := func() (node.Node, *node.State) {
@@ -1201,100 +1152,34 @@ var _ = Describe("Time", func() {
 			},
 		)
 		It("Should not fire before duration elapses", func(ctx SpecContext) {
-			cfg := node.Config{
-				Node: ir.Node{
-					Type: "wait",
-					Inputs: types.Params{
-						{Name: "duration", Type: types.TimeSpan(), Value: telem.Second},
-					},
-				},
-				State: s.Node("wait_1"),
-			}
-			n := MustSucceed(factory.Create(cfg))
-			waitNode := s.Node("wait_1")
-			*waitNode.Output(0) = telem.NewSeriesV[uint8]()
-			*waitNode.OutputTime(0) = telem.NewSeriesV[telem.TimeStamp]()
+			n, _ := createWait()
 
 			// First tick at 0 to set start time
-			n.Next(node.Context{
-				Context: ctx,
-				Elapsed: 0,
-				Reason:  node.ReasonTimerTick,
-				MarkChanged: func(i int) {
-					changedOutputs = append(changedOutputs, i)
-				},
-				MarkSelfChanged: func() {},
-				SetDeadline:     func(_ telem.TimeSpan) {},
-			})
+			next(ctx, n, 0, node.ReasonTimerTick, &changedOutputs)
 			// Tick 1ns before the duration - should not fire
-			n.Next(node.Context{
-				Context: ctx,
-				Elapsed: telem.Second - telem.Nanosecond,
-				Reason:  node.ReasonTimerTick,
-				MarkChanged: func(i int) {
-					changedOutputs = append(changedOutputs, i)
-				},
-				MarkSelfChanged: func() {},
-				SetDeadline:     func(_ telem.TimeSpan) {},
-			})
+			next(
+				ctx,
+				n,
+				telem.Second-telem.Nanosecond,
+				node.ReasonTimerTick,
+				&changedOutputs,
+			)
 			Expect(changedOutputs).To(BeEmpty())
 		})
 		It("Should fire once after duration elapses", func(ctx SpecContext) {
-			cfg := node.Config{
-				Node: ir.Node{
-					Type: "wait",
-					Inputs: types.Params{
-						{Name: "duration", Type: types.TimeSpan(), Value: telem.Second},
-					},
-				},
-				State: s.Node("wait_1"),
-			}
-			n := MustSucceed(factory.Create(cfg))
-			waitNode := s.Node("wait_1")
-			*waitNode.Output(0) = telem.NewSeriesV[uint8]()
-			*waitNode.OutputTime(0) = telem.NewSeriesV[telem.TimeStamp]()
+			n, _ := createWait()
 
 			// First tick at 0 to set start time
-			n.Next(node.Context{
-				Context: ctx,
-				Elapsed: 0,
-				Reason:  node.ReasonTimerTick,
-				MarkChanged: func(i int) {
-					changedOutputs = append(changedOutputs, i)
-				},
-				MarkSelfChanged: func() {},
-				SetDeadline:     func(_ telem.TimeSpan) {},
-			})
+			next(ctx, n, 0, node.ReasonTimerTick, &changedOutputs)
 			Expect(changedOutputs).To(BeEmpty())
 
 			// Tick at 1s - should fire
-			n.Next(node.Context{
-				Context: ctx,
-				Elapsed: telem.Second,
-				Reason:  node.ReasonTimerTick,
-				MarkChanged: func(i int) {
-					changedOutputs = append(changedOutputs, i)
-				},
-				MarkSelfChanged: func() {},
-				SetDeadline:     func(_ telem.TimeSpan) {},
-			})
+			next(ctx, n, telem.Second, node.ReasonTimerTick, &changedOutputs)
 			Expect(changedOutputs).To(HaveLen(1))
 			Expect(changedOutputs[0]).To(Equal(0))
 		})
 		It("Should stamp the output time from the cycle", func(ctx SpecContext) {
-			cfg := node.Config{
-				Node: ir.Node{
-					Type: "wait",
-					Inputs: types.Params{
-						{Name: "duration", Type: types.TimeSpan(), Value: telem.Second},
-					},
-				},
-				State: s.Node("wait_1"),
-			}
-			n := MustSucceed(factory.Create(cfg))
-			waitNode := s.Node("wait_1")
-			*waitNode.Output(0) = telem.NewSeriesV[uint8]()
-			*waitNode.OutputTime(0) = telem.NewSeriesV[telem.TimeStamp]()
+			n, waitNode := createWait()
 
 			n.Next(node.Context{
 				Context:         ctx,
@@ -1321,97 +1206,28 @@ var _ = Describe("Time", func() {
 			Expect(outputTime.ValueAt[telem.TimeStamp](0)).To(Equal(now))
 		})
 		It("Should only fire once", func(ctx SpecContext) {
-			cfg := node.Config{
-				Node: ir.Node{
-					Type: "wait",
-					Inputs: types.Params{
-						{Name: "duration", Type: types.TimeSpan(), Value: telem.Second},
-					},
-				},
-				State: s.Node("wait_1"),
-			}
-			n := MustSucceed(factory.Create(cfg))
-			waitNode := s.Node("wait_1")
-			*waitNode.Output(0) = telem.NewSeriesV[uint8]()
-			*waitNode.OutputTime(0) = telem.NewSeriesV[telem.TimeStamp]()
+			n, _ := createWait()
 
 			// First tick at 0 to set start time
-			n.Next(node.Context{
-				Context: ctx,
-				Elapsed: 0,
-				Reason:  node.ReasonTimerTick,
-				MarkChanged: func(i int) {
-					changedOutputs = append(changedOutputs, i)
-				},
-				MarkSelfChanged: func() {},
-				SetDeadline:     func(_ telem.TimeSpan) {},
-			})
+			next(ctx, n, 0, node.ReasonTimerTick, &changedOutputs)
 
 			// Tick at 1s - fires
-			n.Next(node.Context{
-				Context: ctx,
-				Elapsed: telem.Second,
-				Reason:  node.ReasonTimerTick,
-				MarkChanged: func(i int) {
-					changedOutputs = append(changedOutputs, i)
-				},
-				MarkSelfChanged: func() {},
-				SetDeadline:     func(_ telem.TimeSpan) {},
-			})
+			next(ctx, n, telem.Second, node.ReasonTimerTick, &changedOutputs)
 			Expect(changedOutputs).To(HaveLen(1))
 
 			// Tick at 2s - should not fire again
 			changedOutputs = nil
-			n.Next(node.Context{
-				Context: ctx,
-				Elapsed: 2 * telem.Second,
-				Reason:  node.ReasonTimerTick,
-				MarkChanged: func(i int) {
-					changedOutputs = append(changedOutputs, i)
-				},
-				MarkSelfChanged: func() {},
-				SetDeadline:     func(_ telem.TimeSpan) {},
-			})
+			next(ctx, n, 2*telem.Second, node.ReasonTimerTick, &changedOutputs)
 			Expect(changedOutputs).To(BeEmpty())
 		})
 		It("Should be resettable", func(ctx SpecContext) {
-			cfg := node.Config{
-				Node: ir.Node{
-					Type: "wait",
-					Inputs: types.Params{
-						{Name: "duration", Type: types.TimeSpan(), Value: telem.Second},
-					},
-				},
-				State: s.Node("wait_1"),
-			}
-			n := MustSucceed(factory.Create(cfg))
-			waitNode := s.Node("wait_1")
-			*waitNode.Output(0) = telem.NewSeriesV[uint8]()
-			*waitNode.OutputTime(0) = telem.NewSeriesV[telem.TimeStamp]()
+			n, _ := createWait()
 
 			// First tick at 0
-			n.Next(node.Context{
-				Context: ctx,
-				Elapsed: 0,
-				Reason:  node.ReasonTimerTick,
-				MarkChanged: func(i int) {
-					changedOutputs = append(changedOutputs, i)
-				},
-				MarkSelfChanged: func() {},
-				SetDeadline:     func(_ telem.TimeSpan) {},
-			})
+			next(ctx, n, 0, node.ReasonTimerTick, &changedOutputs)
 
 			// Tick at 1s - fires
-			n.Next(node.Context{
-				Context: ctx,
-				Elapsed: telem.Second,
-				Reason:  node.ReasonTimerTick,
-				MarkChanged: func(i int) {
-					changedOutputs = append(changedOutputs, i)
-				},
-				MarkSelfChanged: func() {},
-				SetDeadline:     func(_ telem.TimeSpan) {},
-			})
+			next(ctx, n, telem.Second, node.ReasonTimerTick, &changedOutputs)
 			Expect(changedOutputs).To(HaveLen(1))
 
 			// Reset - all nodes now implement Reset() directly
@@ -1419,29 +1235,11 @@ var _ = Describe("Time", func() {
 
 			// Tick at 1.5s - should not fire (reset at 1s, duration is 1s)
 			changedOutputs = nil
-			n.Next(node.Context{
-				Context: ctx,
-				Elapsed: 1500 * telem.Millisecond,
-				Reason:  node.ReasonTimerTick,
-				MarkChanged: func(i int) {
-					changedOutputs = append(changedOutputs, i)
-				},
-				MarkSelfChanged: func() {},
-				SetDeadline:     func(_ telem.TimeSpan) {},
-			})
+			next(ctx, n, 1500*telem.Millisecond, node.ReasonTimerTick, &changedOutputs)
 			Expect(changedOutputs).To(BeEmpty())
 
 			// Tick at 2.5s - should fire (start was reset at ~1.5s tick, 1s elapsed)
-			n.Next(node.Context{
-				Context: ctx,
-				Elapsed: 2500 * telem.Millisecond,
-				Reason:  node.ReasonTimerTick,
-				MarkChanged: func(i int) {
-					changedOutputs = append(changedOutputs, i)
-				},
-				MarkSelfChanged: func() {},
-				SetDeadline:     func(_ telem.TimeSpan) {},
-			})
+			next(ctx, n, 2500*telem.Millisecond, node.ReasonTimerTick, &changedOutputs)
 			Expect(changedOutputs).To(HaveLen(1))
 		})
 		It(
@@ -1452,69 +1250,21 @@ var _ = Describe("Time", func() {
 				// Simulate stage activation via channel input at elapsed=5s.
 				// The wait should record this as its start time even though it
 				// does not fire on channel inputs.
-				n.Next(node.Context{
-					Context: ctx,
-					Elapsed: 5 * telem.Second,
-					Reason:  node.ReasonChannelInput,
-					MarkChanged: func(i int) {
-						changedOutputs = append(changedOutputs, i)
-					},
-					MarkSelfChanged: func() {},
-					SetDeadline:     func(_ telem.TimeSpan) {},
-				})
+				next(ctx, n, 5*telem.Second, node.ReasonChannelInput, &changedOutputs)
 				Expect(changedOutputs).To(BeEmpty())
 
 				// First timer tick at elapsed=6s (1s after stage activation).
 				// The wait duration is 1s, so it should fire here.
-				n.Next(node.Context{
-					Context: ctx,
-					Elapsed: 6 * telem.Second,
-					Reason:  node.ReasonTimerTick,
-					MarkChanged: func(i int) {
-						changedOutputs = append(changedOutputs, i)
-					},
-					MarkSelfChanged: func() {},
-					SetDeadline:     func(_ telem.TimeSpan) {},
-				})
+				next(ctx, n, 6*telem.Second, node.ReasonTimerTick, &changedOutputs)
 				Expect(changedOutputs).To(HaveLen(1))
 			},
 		)
 		It("Should start timing from channel input after reset", func(ctx SpecContext) {
-			cfg := node.Config{
-				Node: ir.Node{
-					Type: "wait",
-					Inputs: types.Params{
-						{Name: "duration", Type: types.TimeSpan(), Value: telem.Second},
-					},
-				},
-				State: s.Node("wait_1"),
-			}
-			n := MustSucceed(factory.Create(cfg))
-			waitNode := s.Node("wait_1")
-			*waitNode.Output(0) = telem.NewSeriesV[uint8]()
-			*waitNode.OutputTime(0) = telem.NewSeriesV[telem.TimeStamp]()
+			n, _ := createWait()
 
 			// Fire once normally
-			n.Next(node.Context{
-				Context: ctx,
-				Elapsed: 0,
-				Reason:  node.ReasonTimerTick,
-				MarkChanged: func(i int) {
-					changedOutputs = append(changedOutputs, i)
-				},
-				MarkSelfChanged: func() {},
-				SetDeadline:     func(_ telem.TimeSpan) {},
-			})
-			n.Next(node.Context{
-				Context: ctx,
-				Elapsed: telem.Second,
-				Reason:  node.ReasonTimerTick,
-				MarkChanged: func(i int) {
-					changedOutputs = append(changedOutputs, i)
-				},
-				MarkSelfChanged: func() {},
-				SetDeadline:     func(_ telem.TimeSpan) {},
-			})
+			next(ctx, n, 0, node.ReasonTimerTick, &changedOutputs)
+			next(ctx, n, telem.Second, node.ReasonTimerTick, &changedOutputs)
 			Expect(changedOutputs).To(HaveLen(1))
 
 			// Reset simulates re-entering a stage
@@ -1522,29 +1272,11 @@ var _ = Describe("Time", func() {
 			changedOutputs = nil
 
 			// Channel input at elapsed=2s sets the new start time
-			n.Next(node.Context{
-				Context: ctx,
-				Elapsed: 2 * telem.Second,
-				Reason:  node.ReasonChannelInput,
-				MarkChanged: func(i int) {
-					changedOutputs = append(changedOutputs, i)
-				},
-				MarkSelfChanged: func() {},
-				SetDeadline:     func(_ telem.TimeSpan) {},
-			})
+			next(ctx, n, 2*telem.Second, node.ReasonChannelInput, &changedOutputs)
 			Expect(changedOutputs).To(BeEmpty())
 
 			// Timer tick at elapsed=3s (1s after channel input). Should fire.
-			n.Next(node.Context{
-				Context: ctx,
-				Elapsed: 3 * telem.Second,
-				Reason:  node.ReasonTimerTick,
-				MarkChanged: func(i int) {
-					changedOutputs = append(changedOutputs, i)
-				},
-				MarkSelfChanged: func() {},
-				SetDeadline:     func(_ telem.TimeSpan) {},
-			})
+			next(ctx, n, 3*telem.Second, node.ReasonTimerTick, &changedOutputs)
 			Expect(changedOutputs).To(HaveLen(1))
 		})
 		It(
@@ -1667,28 +1399,10 @@ var _ = Describe("Time", func() {
 				n, _ := createWait()
 
 				// First tick at 0 to set start time
-				n.Next(node.Context{
-					Context: ctx,
-					Elapsed: 0,
-					Reason:  node.ReasonTimerTick,
-					MarkChanged: func(i int) {
-						changedOutputs = append(changedOutputs, i)
-					},
-					MarkSelfChanged: func() {},
-					SetDeadline:     func(_ telem.TimeSpan) {},
-				})
+				next(ctx, n, 0, node.ReasonTimerTick, &changedOutputs)
 				Expect(changedOutputs).To(BeEmpty())
 
-				n.Next(node.Context{
-					Context: ctx,
-					Elapsed: 2 * telem.Second,
-					Reason:  node.ReasonChannelInput,
-					MarkChanged: func(i int) {
-						changedOutputs = append(changedOutputs, i)
-					},
-					MarkSelfChanged: func() {},
-					SetDeadline:     func(_ telem.TimeSpan) {},
-				})
+				next(ctx, n, 2*telem.Second, node.ReasonChannelInput, &changedOutputs)
 				Expect(changedOutputs).To(BeEmpty())
 			},
 		)
@@ -1717,7 +1431,7 @@ var _ = Describe("Time", func() {
 				}},
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			return MustSucceed(node.New(analyzed))
 		}
 		newNode := func(
@@ -1913,7 +1627,7 @@ var _ = Describe("Time", func() {
 					}},
 				}
 				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-				Expect(diagnostics.Ok()).To(BeTrue())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				s := MustSucceed(node.New(analyzed))
 				n = MustSucceed(factory.Create(node.Config{
 					Node: ir.Node{
@@ -2038,7 +1752,7 @@ var _ = Describe("Time", func() {
 					}},
 				}
 				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-				Expect(diagnostics.Ok()).To(BeTrue())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				return MustSucceed(node.New(analyzed))
 			}
 			BeforeEach(func(ctx SpecContext) {
@@ -2228,7 +1942,7 @@ var _ = Describe("Time", func() {
 				},
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			s = MustSucceed(node.New(analyzed))
 		})
 		It("Should create node for now type", func() {
@@ -2283,16 +1997,7 @@ var _ = Describe("Time", func() {
 			*nowNode.Output(0) = telem.NewSeriesV[telem.TimeStamp]()
 			*nowNode.OutputTime(0) = telem.NewSeriesV[telem.TimeStamp]()
 
-			n.Next(node.Context{
-				Context: ctx,
-				Elapsed: 0,
-				Reason:  node.ReasonChannelInput,
-				MarkChanged: func(i int) {
-					changedOutputs = append(changedOutputs, i)
-				},
-				MarkSelfChanged: func() {},
-				SetDeadline:     func(_ telem.TimeSpan) {},
-			})
+			next(ctx, n, 0, node.ReasonChannelInput, &changedOutputs)
 
 			Expect(changedOutputs).To(HaveLen(1))
 			output := nowNode.Output(0)
@@ -2384,6 +2089,7 @@ var _ = Describe("Time", func() {
 		varConfig := func(
 			nodeType, param string, initial telem.TimeSpan,
 		) (node.Config, func(telem.TimeSpan)) {
+			GinkgoHelper()
 			v := ir.Node{
 				Key:  "v",
 				Type: "variable",

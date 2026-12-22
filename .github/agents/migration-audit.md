@@ -57,8 +57,8 @@ For each change, confirm all of these:
    (`uv pip install 'synnax==<major>.<minor>.*'`). Create at least one record of each
    shape from step 2.
 4. Stop the stable Core. Start the candidate on the same directory:
-   `go run main.go start -i -d <dir>` in `core/`. Leave out the `driver` build tag: it
-   needs a built Driver in `core/pkg/driver/assets/`.
+   `go run main.go start -i -d <dir>` in `core/`. Keep `core/pkg/driver/assets/` empty:
+   the Core starts the embedded Driver when that folder holds a built one.
 5. Read each record back with the candidate client in `client/py`, and read the Core log
    for migration errors.
 

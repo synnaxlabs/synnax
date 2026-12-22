@@ -461,7 +461,6 @@ var _ = Describe("DeviceMigration", func() {
 		var (
 			m       icd.Message
 			ic      icd.ICD
-			idx     channel.Channel
 			data    []channel.Channel
 			cmd     channel.Channel
 			dev     device.Device
@@ -475,7 +474,7 @@ var _ = Describe("DeviceMigration", func() {
 				jsonField("speed", "/speed", icd.FloatJSONField{}),
 			)
 			ic = createICD(ctx, m)
-			idx, data = createIndexed(ctx, telem.Float64T, telem.Float64T)
+			_, data = createIndexed(ctx, telem.Float64T, telem.Float64T)
 			cmd = createVirtual(ctx, telem.Float64T)
 			virtual = createVirtual(ctx, telem.Float64T)
 			dev = create(ctx, "mqtt", map[string]any{})
@@ -570,12 +569,11 @@ var _ = Describe("DeviceMigration", func() {
 					Topic:   "plant/a",
 					Message: m.Key,
 					Pointer: "/speed",
-					Index:   idx.Key(),
 					Channel: data[0].Key(),
 				}},
 				broker.Read{Variant: broker.SparkplugRead{
 					Group: "g", EdgeNode: "n", Tag: "t",
-					Index: idx.Key(), Channel: data[1].Key(),
+					Channel: data[1].Key(),
 				}},
 			))
 			Expect(b.Writes).To(ConsistOf(
@@ -606,10 +604,12 @@ var _ = Describe("DeviceMigration", func() {
 			}))
 		})
 
-		It("Should drop a read of a channel with no index", func(ctx SpecContext) {
+		It("Should keep a read of a virtual channel", func(ctx SpecContext) {
 			storeRead(ctx, &key, plainEntry("plant/a", virtual))
 			run(ctx)
-			Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(BeEmpty())
+			reads := MustSucceed(retrieve(ctx, dev)).Reads
+			Expect(reads).To(HaveLen(1))
+			Expect(reads[0].Variant).To(HaveField("Channel", virtual.Key()))
 		})
 
 		It("Should drop a read of a channel that does not exist", func(

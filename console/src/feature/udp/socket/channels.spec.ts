@@ -52,7 +52,8 @@ describe("UDP.Socket.CHANNELS", async () => {
       before,
     );
     const stored = await client.udp.sockets.retrieve({ key: socket.key });
-    expect(stored.reads).toEqual(reads);
+    // The record stores no index: each channel holds its own.
+    expect(stored.reads).toEqual({ "e#m": { channels: { "/a_b": field.key } } });
     expect(stored.writes).toEqual({ "t#f": { channel: a.key } });
   });
 

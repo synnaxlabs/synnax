@@ -11,9 +11,7 @@
 
 Runs `deadcode` in each Go module for each build in `BUILDS`. A function is dead only
 when no run that compiles its file reaches it, so a function that another module or
-platform calls is live. The `driver` and `console` tags embed build outputs, so no run
-sets them: a helper that only their files call belongs in those files. Fails on any
-dead function.
+platform calls is live. Fails on any dead function.
 
     uv run --project scripts scripts/check_dead_code_go.py
 """

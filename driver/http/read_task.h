@@ -9,7 +9,7 @@
 
 #pragma once
 
-#include <cstddef>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <optional>
@@ -28,6 +28,7 @@
 #include "driver/http/processor/processor.h"
 #include "driver/http/types/types.h"
 #include "driver/icd/reader.h"
+#include "driver/icd/retrieve.h"
 #include "driver/task/task.h"
 
 namespace driver::http {
@@ -46,12 +47,24 @@ struct ReadTaskConfig : ::synnax::http::ReadConfig {
 /// @brief ResponseChannels holds the channels that an endpoint writes from the status
 /// code and the headers of each of its responses.
 struct ResponseChannels {
+    /// @brief Group is the stored channels that take one time.
+    struct Group {
+        /// @brief index is the index channel of channels, or 0 when they have none.
+        synnax::channel::Key index = 0;
+        /// @brief channels holds the status and header channels of the group.
+        std::vector<synnax::channel::Key> channels;
+    };
     /// @brief status holds the channel of the status code, if the endpoint has one.
     std::optional<synnax::channel::Channel> status;
     /// @brief headers holds the name of each header and the channel of its value.
     std::vector<std::pair<std::string, synnax::channel::Channel>> headers;
-    /// @brief indexes holds the index channel of status and headers once each.
-    std::vector<synnax::channel::Key> indexes;
+    /// @brief groups holds one group for each index channel of status and headers, and
+    /// one for their stored channels with no index channel. A virtual channel is in
+    /// none.
+    std::vector<Group> groups;
+    /// @brief first_group is the position of the first of groups in the time groups of
+    /// the writer.
+    std::uint32_t first_group = 0;
 
     /// @returns true when the endpoint writes no status code and no header.
     [[nodiscard]] bool empty() const {
@@ -69,34 +82,37 @@ struct Readers {
     std::vector<ResponseChannels> responses;
     /// @brief channels holds the channel of each binding, by key.
     std::map<synnax::channel::Key, synnax::channel::Channel> channels;
-    /// @brief fields holds how warnings name the field of each binding, by the key of
-    /// its channel: the JSON pointer of a JSON field, or the name of any other field.
-    std::map<synnax::channel::Key, std::string> fields;
 };
 
 /// @brief source that polls HTTP endpoints and writes extracted values to a frame.
 class ReadTaskSource : public common::Source {
     ReadTaskConfig cfg;
     std::shared_ptr<Processor> processor;
+    device::RequestBuilder builder;
+    /// @brief requests holds what builder returned for the last start.
     std::vector<Request> requests;
     Readers readers;
-    /// @brief keys holds each channel that the readers write.
+    /// @brief keys holds each channel that the task writes: the series of the readers
+    /// and the response channels, then the index channels of their time groups.
     std::vector<synnax::channel::Key> keys;
+    /// @brief time_groups holds the time groups of each endpoint, in endpoint order:
+    /// those of its reader, then those of its response channels.
+    std::vector<std::vector<synnax::channel::Key>> time_groups;
     common::SoftwareTimedSampleClock sample_clock;
-    /// @brief how long an index field may stop increasing before a read warns.
+    /// @brief how long the time of a group may stop increasing before a read warns.
     x::telem::TimeSpan stalled_warning_delay;
 
 public:
     /// @param cfg the read task configuration.
     /// @param processor the shared HTTP processor for executing requests.
-    /// @param requests pre-built requests (one per endpoint).
+    /// @param builder builds the request of each endpoint on each start.
     /// @param readers the readers of the responses (one per endpoint).
-    /// @param stalled_warning_delay how long the timestamps of an index field may stay
-    /// at or before the last one written before a read warns that it drops them.
+    /// @param stalled_warning_delay how long the time of a group may stay at or before
+    /// the last one written before a read warns that it drops its samples.
     ReadTaskSource(
         ReadTaskConfig cfg,
         std::shared_ptr<Processor> processor,
-        std::vector<Request> requests,
+        device::RequestBuilder builder,
         Readers readers,
         x::telem::TimeSpan stalled_warning_delay = driver::icd::STALL_WARNING_DELAY
     );
@@ -107,11 +123,16 @@ public:
     /// @brief returns the channels used in this task.
     [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override;
 
+    /// @brief implements common::Source to build the requests with the credentials that
+    /// the server has now.
+    /// @returns the error of the build.
+    x::errors::Error start(const std::string &cmd_key, x::breaker::Breaker &) override;
+
     /// @brief reads data from the task. When every request fails, returns
     /// TEMPORARY_ERROR, or UNREACHABLE_ERROR when no request reached the device, so the
     /// pipeline backs off. The frame then holds only the samples of the response
-    /// channels. An index field and the channels it indexes take no sample when it is
-    /// at or before the last timestamp the task wrote.
+    /// channels. A group takes no sample when the field that gives its time is at or
+    /// before the last time the task wrote for it.
     /// @param breaker the breaker used to stop the read.
     /// @param frame the frame to write the data to.
     /// @returns the read result.
@@ -146,11 +167,23 @@ public:
     const std::vector<::synnax::http::ReadEndpoint> &endpoints
 );
 
+/// @brief builds the message reader of each read endpoint from resources, as
+/// build_readers with a client does after it retrieves them. The time groups take
+/// their positions in endpoint order, those of the messages of an endpoint before those
+/// of its response channels.
+/// @param resources the ICDs, channels, and enumerations of the endpoints.
+/// @param endpoints the endpoints to build readers for.
+[[nodiscard]] std::pair<Readers, x::errors::Error> build_readers(
+    driver::icd::Resources resources,
+    const std::vector<::synnax::http::ReadEndpoint> &endpoints
+);
+
 /// @brief configures an HTTP read task from a Synnax task definition.
 /// @param ctx the task context providing access to the Synnax client.
 /// @param task the Synnax task definition containing the configuration JSON.
 /// @param processor the shared HTTP processor for executing requests.
-/// @param reader reads the secrets and certificates of the server of the task.
+/// @param reader reads the secrets and certificates of the server of the task, here and
+/// on each start.
 /// @returns the configured result paired with an error.
 std::pair<common::ConfigureResult, x::errors::Error> configure_read(
     const std::shared_ptr<task::Context> &ctx,

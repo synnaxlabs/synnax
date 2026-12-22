@@ -65,6 +65,17 @@ var _ = Describe("Tokens", func() {
 		Expect(paths[1].Name.Callee).To(BeTrue())
 	})
 
+	It("Paths should return a quoted path of one token", func() {
+		tokens := lex(`x := 'pt-01' + 'Stand A.pt'(1) + pt`)
+		paths := text.Paths(tokens, nil)
+		Expect(paths).To(HaveLen(2))
+		Expect(paths[0].Name).To(Equal(parser.Name{Head: "pt-01", Quoted: true}))
+		Expect(texts(tokens, set.New(paths[0].Idents...))).
+			To(Equal([]string{"'pt-01'"}))
+		Expect(paths[1].Name).
+			To(Equal(parser.Name{Head: "Stand A.pt", Quoted: true, Callee: true}))
+	})
+
 	DescribeTable("CalleeAt should report whether a call follows the name",
 		func(src, ident string, callee bool) {
 			tokens := lex(src)
@@ -85,7 +96,8 @@ var _ = Describe("Tokens", func() {
 		src := "x := \"é\"\ns := f`a\n{stand.pt + 1}`"
 		holders := text.Placeholders(lex(src), parser.Config{})
 		Expect(holders).To(HaveLen(1))
-		stand := holders[0][0]
+		Expect(holders[0].Literal.Multi).To(BeTrue())
+		stand := holders[0].Tokens[0]
 		Expect(stand.GetText()).To(Equal("stand"))
 		Expect(stand.GetLine()).To(Equal(3))
 		Expect(stand.GetColumn()).To(Equal(1))

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstdint>
+#include <set>
 
 #include "gtest/gtest.h"
 
@@ -658,6 +659,43 @@ TEST_F(ModbusWriteTest, testRetriesAfterDroppedConnection) {
     off.emplace(coil_ch.key, x::telem::Series(static_cast<uint8_t>(0)));
     ASSERT_NIL(sink.write(off));
     EXPECT_EQ(slave.get_coil(0), 0);
+    ASSERT_NIL(sink.stop());
+}
+
+/// @brief it should warn about a command that the unit refuses and write the others at
+/// once, so that a failed output never holds them back.
+TEST_F(ModbusWriteTest, testRefusedCommandKeepsOthers) {
+    this->setup_task_config();
+    testutil::SlaveConfig slave_cfg;
+    slave_cfg.port = 1502;
+    testutil::Slave slave(slave_cfg);
+    ASSERT_NIL(slave.start());
+    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    ASSERT_NO_FATAL_FAILURE(this->parse_coil_and_register());
+    this->cfg->props.connection.retries = 0;
+    WriteTaskSink sink(devs, std::move(*cfg));
+    ASSERT_NIL(sink.start("start_cmd", this->cancel));
+
+    slave.answer_next(
+        MODBUS_TCP_SLAVE,
+        {MODBUS_TCP_SLAVE,
+         MODBUS_FC_WRITE_MULTIPLE_COILS | 0x80,
+         MODBUS_EXCEPTION_SLAVE_OR_SERVER_FAILURE}
+    );
+    x::telem::Frame fr(2);
+    fr.emplace(coil_ch.key, x::telem::Series(static_cast<uint8_t>(1)));
+    fr.emplace(reg_ch.key, x::telem::Series(static_cast<uint16_t>(7)));
+    ASSERT_NIL(sink.write(fr));
+    const auto warning = sink.take_warning();
+    EXPECT_EQ(warning.message, "Failed to write commands");
+    EXPECT_EQ(
+        warning.description,
+        coil_ch.name +
+            " (coils 0): Slave device or server failure. Check the device, then send "
+            "the command again."
+    );
+    EXPECT_EQ(sink.take_refused(), std::set<synnax::channel::Key>{coil_ch.key});
+    EXPECT_EQ(slave.get_holding_register(1), 7);
     ASSERT_NIL(sink.stop());
 }
 

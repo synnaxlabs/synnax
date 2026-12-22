@@ -111,7 +111,10 @@ func stopCore(
 func run(cmd *cobra.Command, opts Options) error {
 	cmd.SilenceUsage = true
 	cmd.SilenceErrors = true
-	ins := instrumentation.Configure()
+	ins, err := instrumentation.Configure()
+	if err != nil {
+		return err
+	}
 
 	// sigC holds two signals, so a second signal sent right after the first is kept.
 	sigC := make(chan os.Signal, 2)
@@ -228,6 +231,9 @@ func GetCoreConfigFromViper(
 	if err != nil {
 		return CoreConfig{}, err
 	}
+	if viper.GetBool(FlagDisableChannelNameValidation) {
+		return CoreConfig{}, errDisableChannelNameValidation
+	}
 	fips, err := fipsFromViper(ins, serviceConfigPath)
 	if err != nil {
 		return CoreConfig{}, err
@@ -250,6 +256,17 @@ func GetCoreConfigFromViper(
 	return defaultCoreConfig().Override(cfg), nil
 }
 
+// errDisableChannelNameValidation is returned when the hidden flag, its environment
+// variable, or a config file turns the checks of channel names off.
+var errDisableChannelNameValidation = errors.Wrapf(
+	validate.ErrValidation,
+	"--%s is not supported. A channel name can hold spaces, dashes, and other "+
+		"special characters without it. Remove the flag, the "+
+		"SYNNAX_DISABLE_CHANNEL_NAME_VALIDATION environment variable, or the entry in "+
+		"the config file",
+	FlagDisableChannelNameValidation,
+)
+
 // configFromFlags returns a CoreConfig with each setting that viper holds as a plain
 // value, which needs no parsing.
 func configFromFlags(ins alamos.Instrumentation) CoreConfig {
@@ -269,9 +286,9 @@ func configFromFlags(ins alamos.Instrumentation) CoreConfig {
 		},
 		noDriver:             new(viper.GetBool(FlagNoDriver)),
 		updateBackupDisabled: new(viper.GetBool(FlagNoUpdateBackup)),
+		readsChecked:         new(viper.GetBool(FlagCheckReads)),
 		enabledIntegrations:  viper.GetStringSlice(FlagEnableIntegrations),
 		disabledIntegrations: viper.GetStringSlice(FlagDisableIntegrations),
-		validateChannelNames: new(!viper.GetBool(FlagDisableChannelNameValidation)),
 		authMethods:          authMethodsFromViper(),
 		keyExchange:          security.KeyExchange(viper.GetString(flagKeyExchange)),
 	}

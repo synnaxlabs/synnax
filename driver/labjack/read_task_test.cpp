@@ -1069,6 +1069,20 @@ protected:
         };
     }
 
+    /// @brief returns an analog channel on the port whose channel is stored on index.
+    x::json::json
+    stored_analog(const std::string &port, const synnax::channel::Key index) {
+        const auto ch = create_indexed_channel(
+            *this->client,
+            "ai",
+            x::telem::FLOAT64_T,
+            index
+        );
+        auto j = this->analog(port);
+        j["channel"] = ch.key;
+        return j;
+    }
+
     /// @brief returns a parser of a task on a new device of the model.
     x::json::Parser parser(
         const std::string &model,
@@ -1262,17 +1276,9 @@ TEST_F(ReadTaskTest, testT8OldLJM) {
 }
 
 /// @brief it should keep the timestamps of the scans after a skipped scan in place, so
-/// the gap of the skipped scan stays in the index.
+/// the gap of the skipped scan stays in the time of the group.
 TEST_F(ReadTaskTest, testStreamSourceKeepsGapOfSkippedScan) {
-    const auto index = ASSERT_NIL_P(
-        this->client->channels
-            .create(make_unique_channel_name("time"), x::telem::TIMESTAMP_T, 0, true)
-    );
-    const auto data = ASSERT_NIL_P(this->client->channels.create(
-        make_unique_channel_name("ai"),
-        x::telem::FLOAT64_T,
-        index.key
-    ));
+    const auto data = create_stored_channel(*this->client, x::telem::FLOAT64_T);
     auto channel = analog("AIN0");
     channel["channel"] = data.key;
     auto cfg = ASSERT_NIL_P(this->parse(T7, x::json::json::array({channel}), 20, 5));
@@ -1281,14 +1287,128 @@ TEST_F(ReadTaskTest, testStreamSourceKeepsGapOfSkippedScan) {
     ASSERT_NIL(source.start("start_cmd", this->cancel));
     x::telem::Frame fr(0);
     ASSERT_NIL(read_once(source, fr).error);
-    ASSERT_EQ(fr.size(), 2);
+    ASSERT_EQ(fr.size(), 1);
     ASSERT_EQ(fr.series->at(0).size(), 3);
     EXPECT_EQ(fr.at<double>(data.key, 1), 3);
-    const auto t0 = fr.at<x::telem::Timestamp>(index.key, 0);
-    const auto t2 = fr.at<x::telem::Timestamp>(index.key, 1);
-    const auto t3 = fr.at<x::telem::Timestamp>(index.key, 2);
+    ASSERT_NE(fr.times, nullptr);
+    ASSERT_EQ(fr.times->size(), 1);
+    const auto &time = fr.times->at(0).series;
+    ASSERT_EQ(time.size(), 3);
+    const auto t0 = time.at<x::telem::Timestamp>(0);
+    const auto t2 = time.at<x::telem::Timestamp>(1);
+    const auto t3 = time.at<x::telem::Timestamp>(2);
     EXPECT_EQ(t2 - t0, (t3 - t2) * 2);
     ASSERT_NIL(source.stop());
+}
+
+/// @brief it should put the channels of two indexes in one time group, open on the
+/// indexes in no group, and give each read one time.
+TEST_F(ReadTaskTest, testTwoIndexesShareOneGroup) {
+    const auto a = create_index_channel(*this->client);
+    const auto b = create_index_channel(*this->client);
+    const auto chs = x::json::json::array(
+        {this->stored_analog("AIN0", a.key), this->stored_analog("AIN1", b.key)}
+    );
+    auto cfg = ASSERT_NIL_P(this->parse(T7, chs));
+    const auto data_a = chs[0]["channel"].get<synnax::channel::Key>();
+    const auto data_b = chs[1]["channel"].get<synnax::channel::Key>();
+    const auto writer = cfg.writer();
+    std::vector<synnax::channel::Key> keys{data_a, data_b, a.key, b.key};
+    std::ranges::sort(keys.begin() + 2, keys.end());
+    EXPECT_EQ(writer.channels, keys);
+    ASSERT_EQ(writer.time_groups.size(), 1);
+    EXPECT_EQ(
+        writer.time_groups[0],
+        (std::vector<synnax::channel::Key>{data_a, data_b})
+    );
+    this->dev->stream_data = {1, 2, 3, 4};
+    StreamSource source(this->devs, std::move(cfg));
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    x::telem::Frame fr(0);
+    ASSERT_NIL(read_once(source, fr).error);
+    ASSERT_EQ(fr.size(), 2);
+    EXPECT_FALSE(fr.contains(a.key));
+    EXPECT_FALSE(fr.contains(b.key));
+    ASSERT_NE(fr.times, nullptr);
+    ASSERT_EQ(fr.times->size(), 1);
+    EXPECT_EQ(fr.times->at(0).group, 0);
+    EXPECT_EQ(fr.times->at(0).series.size(), 2);
+    ASSERT_NIL(source.stop());
+}
+
+/// @brief it should time a polled read of a stored channel with one group time.
+TEST_F(ReadTaskTest, testUnarySourceWritesOneTime) {
+    const auto ch = create_stored_channel(*this->client, x::telem::FLOAT64_T);
+    auto tc = this->thermocouple("AIN0");
+    tc["channel"] = ch.key;
+    auto cfg = ASSERT_NIL_P(this->parse(T7, x::json::json::array({tc})));
+    this->dev->read_values = {{"AIN0", 0.001}, {"TEMPERATURE_DEVICE_K", 300}};
+    UnarySource source(this->devs, std::move(cfg));
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    x::telem::Frame fr(0);
+    ASSERT_NIL(read_once(source, fr).error);
+    ASSERT_EQ(fr.size(), 1);
+    ASSERT_NE(fr.times, nullptr);
+    ASSERT_EQ(fr.times->size(), 1);
+    const auto &time = fr.times->at(0).series;
+    ASSERT_EQ(time.size(), 2);
+    EXPECT_LE(time.at<x::telem::Timestamp>(0), time.at<x::telem::Timestamp>(1));
+    ASSERT_NIL(source.stop());
+}
+
+/// @brief it should leave a virtual channel out of the group, and declare no group
+/// for a task with only virtual channels.
+TEST_F(ReadTaskTest, testVirtualChannelHasNoGroup) {
+    const auto idx = create_index_channel(*this->client);
+    const auto chs = x::json::json::array(
+        {this->stored_analog("AIN0", idx.key), this->analog("AIN1")}
+    );
+    const auto cfg = ASSERT_NIL_P(this->parse(T7, chs));
+    const auto stored = chs[0]["channel"].get<synnax::channel::Key>();
+    const auto virt = chs[1]["channel"].get<synnax::channel::Key>();
+    const auto writer = cfg.writer();
+    EXPECT_EQ(
+        writer.channels,
+        (std::vector<synnax::channel::Key>{stored, virt, idx.key})
+    );
+    ASSERT_EQ(writer.time_groups.size(), 1);
+    EXPECT_EQ(writer.time_groups[0], std::vector<synnax::channel::Key>{stored});
+    auto only = ASSERT_NIL_P(
+        this->parse(T7, x::json::json::array({this->analog("AIN0")}))
+    );
+    EXPECT_TRUE(only.writer().time_groups.empty());
+    this->dev->stream_data = {1, 2};
+    StreamSource source(this->devs, std::move(only));
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    x::telem::Frame fr(0);
+    ASSERT_NIL(read_once(source, fr).error);
+    ASSERT_EQ(fr.size(), 1);
+    EXPECT_EQ(fr.times, nullptr);
+    ASSERT_NIL(source.stop());
+}
+
+/// @brief it should refuse a channel on two enabled ports, since one time group holds
+/// each channel once.
+TEST_F(ReadTaskTest, testRejectsChannelOnTwoPorts) {
+    auto first = this->analog("AIN0");
+    auto second = this->analog("AIN1");
+    second["channel"] = first["channel"];
+    auto p = this->parser(T7, x::json::json::array({first, second}));
+    ReadTaskConfig cfg(this->client, p);
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    const auto errors = p.error_json()["errors"];
+    ASSERT_EQ(errors.size(), 1);
+    EXPECT_EQ(errors[0]["path"], "channels.1.channel");
+    EXPECT_EQ(errors[0]["message"], "another channel in the task reads into it");
+}
+
+/// @brief it should accept a channel on two ports when one of them is disabled.
+TEST_F(ReadTaskTest, testAcceptsChannelOnADisabledPort) {
+    auto first = this->analog("AIN0");
+    auto second = this->analog("AIN1");
+    second["channel"] = first["channel"];
+    second["disabled"] = true;
+    ASSERT_NIL_P(this->parse(T7, x::json::json::array({first, second})));
 }
 
 /// @brief it should count the CJC register of a thermocouple in the samples of one

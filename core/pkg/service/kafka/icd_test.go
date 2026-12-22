@@ -108,7 +108,7 @@ func stampedMessage(name string, match *icd.JSONMatch) icd.Message {
 	)
 }
 
-// read returns the read of m that writes field i to channels[i], indexed by the field
+// read returns the read of m that writes field i to channels[i], timed by the field
 // named ts when m has one.
 func read(m icd.Message, channels ...channel.Channel) icd.ReadMessage {
 	GinkgoHelper()
@@ -116,7 +116,7 @@ func read(m icd.Message, channels ...channel.Channel) icd.ReadMessage {
 	for i, ch := range channels {
 		rm.Bindings = append(rm.Bindings, bind(m, i, ch))
 		if base := jsonFields(m)[i].Base(); base.Name == "ts" {
-			rm.Index = &base.Key
+			rm.Time = &base.Key
 		}
 	}
 	return rm

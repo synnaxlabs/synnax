@@ -185,6 +185,39 @@ x::telem::Frame frame(const synnax::channel::Key key, x::telem::Series s) {
     return {key, std::move(s)};
 }
 
+/// @brief returns a frame that holds a for channel key and b for channel other.
+x::telem::Frame frame(
+    const synnax::channel::Key key,
+    const double a,
+    const synnax::channel::Key other,
+    const double b
+) {
+    x::telem::Frame fr(2);
+    fr.emplace(key, x::telem::Series(a));
+    fr.emplace(other, x::telem::Series(b));
+    return fr;
+}
+
+/// @brief returns a sender of two targets with no period. The fields of the first take
+/// channels 2 and 3 and have no default, so that it waits for a command of each. The
+/// field of channel 2 has a max of 10. The field of the other takes channel 4. When
+/// waiting_last is true, the first target goes last.
+std::pair<Sender, x::errors::Error> waiting_and_other(const bool waiting_last = false) {
+    Config waiting;
+    synnax::icd::DelimitedTextField a;
+    a.name = "a";
+    a.max = 10;
+    waiting.bind<synnax::icd::TextPayload>(a, 2);
+    waiting.bind_text(1, 3);
+    Config other;
+    other.bind_text(0, 4);
+    auto channels = waiting.channels;
+    channels.insert(other.channels.begin(), other.channels.end());
+    std::vector targets{waiting.target, other.target};
+    if (waiting_last) std::swap(targets[0], targets[1]);
+    return Sender::create(targets, {waiting.ic, other.ic}, channels, {}, false);
+}
+
 /// @brief expects creating a sender of cfg on a stream to fail with text.
 void assert_refuses(const Config &cfg, const std::string &text) {
     const auto err = cfg.create().second;
@@ -311,19 +344,133 @@ TEST(Sender, KeepsCommandOfPeriodicTargetWhileClosed) {
 }
 
 /// @brief it should return the error of a closed transport when a target with no period
-/// has a message to send, and keep its command.
+/// has a message to send, and not send its command later with another one.
 TEST(Sender, ReturnsClosedErrorForTargetWithNoPeriod) {
     Config cfg;
     cfg.bind_text(0, 2);
     cfg.bind_text(1, 3, 0);
     auto s = ASSERT_NIL_P(cfg.create());
+    Wire t;
+    ASSERT_NIL_P(s.write(open(t), frame(2, x::telem::Series(5.0))));
     ASSERT_OCCURRED_AS_P(
         s.write({nullptr, CLOSED}, frame(2, x::telem::Series(1.0))),
         transport::UNREACHABLE_ERROR
     );
-    Wire t;
     ASSERT_NIL_P(s.write(open(t), frame(3, x::telem::Series(2.0))));
-    ASSERT_EQ(t.writes, (Writes{"1,2\n"}));
+    ASSERT_EQ(t.writes, (Writes{"5,0\n", "5,2\n"}));
+}
+
+/// @brief it should drop each command of a first message that fails, and give back the
+/// ones that waited for it.
+TEST(Sender, GivesBackWaitingCommandsOfFailedMessage) {
+    Config cfg;
+    cfg.bind_text(0, 2);
+    cfg.bind_text(1, 3);
+    auto s = ASSERT_NIL_P(cfg.create());
+    Wire t;
+    ASSERT_NIL_P(s.write(open(t), frame(2, x::telem::Series(1.0))));
+    x::telem::Frame taken;
+    ASSERT_OCCURRED_AS_P(
+        s.write({nullptr, CLOSED}, frame(3, x::telem::Series(5.0)), &taken),
+        transport::UNREACHABLE_ERROR
+    );
+    ASSERT_EQ(taken.size(), 1U);
+    EXPECT_EQ(taken.at<double>(2, 0), 1.0);
+    ASSERT_NIL_P(s.write(open(t), frame(3, x::telem::Series(6.0))));
+    EXPECT_TRUE(t.writes.empty());
+    ASSERT_NIL_P(s.write(open(t), taken));
+    EXPECT_EQ(t.writes, (Writes{"1,6\n"}));
+}
+
+/// @brief it should drop a command that waits for the first command of another field
+/// when the message of another target in the same write fails, so that it goes out
+/// only when the write is sent again.
+TEST(Sender, DropsWaitingCommandWhenOtherTargetFails) {
+    auto s = ASSERT_NIL_P(waiting_and_other());
+    Wire t;
+    t.err = CLOSED;
+    const auto fr = frame(2, 1, 4, 7);
+    x::telem::Frame taken;
+    ASSERT_OCCURRED_AS_P(s.write(open(t), fr, &taken), transport::UNREACHABLE_ERROR);
+    EXPECT_TRUE(taken.empty());
+    t.err = x::errors::NIL;
+    ASSERT_NIL_P(s.write(open(t), frame(3, x::telem::Series(5.0))));
+    EXPECT_TRUE(t.writes.empty());
+    ASSERT_NIL_P(s.write(open(t), fr));
+    EXPECT_EQ(t.writes, (Writes{"1,5\n", "7\n"}));
+}
+
+/// @brief it should drop a command that waits for the first command of another field
+/// when the transport is closed and another target has a message to send.
+TEST(Sender, DropsWaitingCommandWhenClosed) {
+    auto s = ASSERT_NIL_P(waiting_and_other());
+    ASSERT_OCCURRED_AS_P(
+        s.write({nullptr, CLOSED}, frame(2, 1, 4, 7)),
+        transport::UNREACHABLE_ERROR
+    );
+    Wire t;
+    ASSERT_NIL_P(s.write(open(t), frame(3, x::telem::Series(5.0))));
+    EXPECT_TRUE(t.writes.empty());
+}
+
+/// @brief it should give back a command that waits in a target that a write skips
+/// after an earlier target closes the transport, when the write has a command for the
+/// target, and not send the command later with another one.
+TEST(Sender, GivesBackWaitingCommandOfSkippedTarget) {
+    auto s = ASSERT_NIL_P(waiting_and_other(true));
+    Wire t;
+    ASSERT_NIL_P(s.write(open(t), frame(2, x::telem::Series(1.0))));
+    t.err = CLOSED;
+    x::telem::Frame taken;
+    ASSERT_OCCURRED_AS_P(
+        s.write(open(t), frame(3, 5, 4, 7), &taken),
+        transport::UNREACHABLE_ERROR
+    );
+    ASSERT_EQ(taken.size(), 1U);
+    EXPECT_EQ(taken.at<double>(2, 0), 1.0);
+    t.err = x::errors::NIL;
+    ASSERT_NIL_P(s.write(open(t), frame(3, x::telem::Series(6.0))));
+    EXPECT_TRUE(t.writes.empty());
+}
+
+/// @brief it should give back a command that waits for the first command of another
+/// field when the message of another target fails and the write holds only a refused
+/// command of its field, so that a write of the frame and the given back command sends
+/// it later.
+TEST(Sender, GivesBackWaitingCommandOfRefusedField) {
+    auto s = ASSERT_NIL_P(waiting_and_other());
+    Wire t;
+    ASSERT_NIL_P(s.write(open(t), frame(2, x::telem::Series(1.0))));
+    t.err = CLOSED;
+    auto fr = frame(2, 99, 4, 7);
+    x::telem::Frame taken;
+    ASSERT_OCCURRED_AS_P(s.write(open(t), fr, &taken), transport::UNREACHABLE_ERROR);
+    ASSERT_EQ(taken.size(), 1U);
+    EXPECT_EQ(taken.at<double>(2, 0), 1.0);
+    for (const auto &[channel, command]: taken)
+        fr.emplace(channel, std::move(command));
+    t.err = x::errors::NIL;
+    ASSERT_NIL_P(s.write(open(t), fr));
+    ASSERT_NIL_P(s.write(open(t), frame(3, x::telem::Series(5.0))));
+    EXPECT_EQ(t.writes, (Writes{"7\n", "1,5\n"}));
+}
+
+/// @brief it should keep a command that waits for the first command of another field
+/// when a write with no command for its target fails.
+TEST(Sender, KeepsWaitingCommandOfTargetWithNoCommandInFailedWrite) {
+    auto s = ASSERT_NIL_P(waiting_and_other());
+    Wire t;
+    ASSERT_NIL_P(s.write(open(t), frame(2, x::telem::Series(1.0))));
+    t.err = CLOSED;
+    x::telem::Frame taken;
+    ASSERT_OCCURRED_AS_P(
+        s.write(open(t), frame(4, x::telem::Series(7.0)), &taken),
+        transport::UNREACHABLE_ERROR
+    );
+    EXPECT_TRUE(taken.empty());
+    t.err = x::errors::NIL;
+    ASSERT_NIL_P(s.write(open(t), frame(3, x::telem::Series(5.0))));
+    EXPECT_EQ(t.writes, (Writes{"1,5\n"}));
 }
 
 /// @brief it should send the default of a field and make a target due at once after a
@@ -511,7 +658,7 @@ TEST(Sender, SendsDatagramWithNoFraming) {
 }
 
 /// @brief it should return the error of the transport and send nothing more in the
-/// write, but keep the commands of each target.
+/// write, and each target should go back to the last command that it sent.
 TEST(Sender, ReturnsTransportErrorOfCommand) {
     const auto a = setpoints();
     const auto b = setpoints();
@@ -519,15 +666,16 @@ TEST(Sender, ReturnsTransportErrorOfCommand) {
         Sender::create({a.target, b.target}, {a.ic, b.ic}, a.channels, {}, false)
     );
     Wire t;
+    ASSERT_NIL_P(s.write(open(t), frame(2, x::telem::Series(5.0))));
     t.err = CLOSED;
     ASSERT_OCCURRED_AS_P(
         s.write(open(t), frame(2, x::telem::Series(1.0))),
         transport::UNREACHABLE_ERROR
     );
-    ASSERT_EQ(t.attempts, 1U);
+    ASSERT_EQ(t.attempts, 3U);
     t.err = x::errors::NIL;
     ASSERT_NIL_P(s.write(open(t), frame(3, x::telem::Series(2.0))));
-    ASSERT_EQ(t.writes, (Writes{"1,2\n", "1,2\n"}));
+    ASSERT_EQ(t.writes, (Writes{"5,5\n", "5,5\n", "5,2\n", "5,2\n"}));
 }
 
 /// @brief it should stop a send at the first error of the transport, so that it waits

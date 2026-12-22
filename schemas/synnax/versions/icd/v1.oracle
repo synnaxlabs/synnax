@@ -44,7 +44,35 @@ RawValue union on type {
     @go marshal
 }
 
+Transport union on type {
+    frame {
+        @doc value "sends the message in one CAN frame."
+    }
+    j1939 {
+        @doc value """
+            sends the message as a J1939 parameter group: in one CAN frame, or, when it
+            is longer than 8 bytes, in several that the J1939-21 transport protocol
+            joins. The message takes the identifier of the group, not of the frames that
+            carry its parts.
+        """
+    }
+    fast_packet {
+        @doc value """
+            sends the message as an NMEA 2000 fast packet, which splits up to 223 bytes
+            over several CAN frames.
+        """
+    }
+
+    @doc value  "is how a message crosses a CAN bus."
+    @go marshal
+}
+
 Identifier union on type extends v0.Identifier {
+    can {
+        transport Transport = frame {
+            @doc value "is how the message crosses the bus."
+        }
+    }
     field {
         value RawValue {
             @doc value "is the raw value the field must hold."
@@ -493,10 +521,22 @@ ReadBinding struct extends v0.ReadBinding {
     }
 }
 
-ReadMessage struct extends v0.ReadMessage {
+ReadMessage struct {
+    message  MessageKey    {
+        @doc value "is the key of the ICD message to read."
+    }
+    time     FieldKey?     {
+        @doc value """
+            is the key of the field that gives the time of the message. Absent when the
+            task stamps samples on arrival, or with the timestamp of the Kafka record.
+        """
+    }
     bindings ReadBinding[] = [] {
         @doc value "are the fields the task reads. A field with no binding is not read."
     }
+
+    @doc value  "reads one message of an ICD."
+    @go marshal
 }
 
 WriteValue union on type payload.Kind {

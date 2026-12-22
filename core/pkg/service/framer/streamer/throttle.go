@@ -21,19 +21,17 @@ import (
 
 type throttle struct {
 	confluence.AbstractLinear[Response, Response]
-	fr   frame.Frame
-	rate telem.Rate
-	// applied is the Applied of the responses that fr buffers, which all carry the same
-	// total.
+	// fr and calculated buffer the frames of writers and of calculations. A client
+	// takes a clock that only calculations name in a frame as a copy, so a frame that
+	// joins the two hides or repeats the stamps of the clock.
+	fr, calculated frame.Frame
+	rate           telem.Rate
+	// applied is the Applied of the buffered responses, which all carry the same total.
 	applied int
 }
 
 func newThrottle(cfg Config) responseSegment {
-	t := &throttle{
-		rate: cfg.ThrottleRate,
-		fr:   frame.Frame{},
-	}
-	return t
+	return &throttle{rate: cfg.ThrottleRate}
 }
 
 func (t *throttle) Flow(sCtx signal.Context, opts ...confluence.Option) {
@@ -60,28 +58,35 @@ func (t *throttle) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	}, o.Signal...)
 }
 
-// flush sends the buffered frame, if it holds any samples, with the Applied of the
-// responses it buffers, and starts a new buffer.
+// flush sends each buffered frame that holds any samples with the Applied of the
+// buffered responses, and starts new buffers. The frame of calculations goes last,
+// after the inputs that they follow.
 func (t *throttle) flush(sCtx signal.Context) error {
-	if t.fr.Len() == 0 {
+	if err := t.send(sCtx, &t.fr, false); err != nil {
+		return err
+	}
+	return t.send(sCtx, &t.calculated, true)
+}
+
+func (t *throttle) send(sCtx signal.Context, fr *frame.Frame, aligned bool) error {
+	if fr.Len() == 0 {
 		return nil
 	}
 	if err := signal.SendUnderContext(
 		sCtx,
 		t.Out.Inlet(),
-		Response{Frame: t.fr, Applied: t.applied},
+		Response{Frame: *fr, Aligned: aligned, Applied: t.applied},
 	); err != nil {
 		return err
 	}
-	t.fr = frame.Alloc(t.fr.Count())
+	*fr = frame.Alloc(fr.Count())
 	return nil
 }
 
 // handle forwards acks, missed markers, and the first empty response, and buffers the
-// frame of any other response. It flushes the buffer before an ack, a missed marker, or
-// a response whose Applied counts a key update that the buffer's does not, so a frame
-// from before the update never takes its Applied. It returns false when the inlet is
-// closed.
+// frame of any other response. It flushes the buffers before an ack, a missed marker,
+// or a response whose Applied counts a key update that theirs does not, so a frame from
+// before the update never takes its Applied. It returns false when the inlet is closed.
 func (t *throttle) handle(
 	sCtx signal.Context,
 	res Response,
@@ -109,6 +114,10 @@ func (t *throttle) handle(
 		}
 		t.applied = res.Applied
 	}
-	t.fr = t.fr.Extend(res.Frame)
+	if res.Aligned {
+		t.calculated = t.calculated.Extend(res.Frame)
+	} else {
+		t.fr = t.fr.Extend(res.Frame)
+	}
 	return true, nil
 }

@@ -1,0 +1,208 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package channels_test
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"testing"
+
+	"github.com/synnaxlabs/arc/graph"
+	"github.com/synnaxlabs/arc/ir"
+	rnode "github.com/synnaxlabs/arc/runtime/node"
+	"github.com/synnaxlabs/arc/stl/channels"
+	stltest "github.com/synnaxlabs/arc/stl/testutil"
+	symboltest "github.com/synnaxlabs/arc/symbol/testutil"
+	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/telem"
+)
+
+const readIndex = 100
+
+// readDigests returns the digests of readers channels, and of their index when index
+// is not zero.
+func readDigests(readers int, index uint32) []channels.Digest {
+	digests := make([]channels.Digest, 0, readers+1)
+	if index != 0 {
+		digests = append(digests, channels.Digest{
+			Key:      index,
+			Index:    index,
+			DataType: telem.TimestampT,
+		})
+	}
+	for i := range readers {
+		digests = append(digests, channels.Digest{
+			Key:      uint32(i + 1),
+			Index:    index,
+			DataType: telem.Float32T,
+		})
+	}
+	return digests
+}
+
+// newReadNodes returns the state of a program with one on node for each of readers
+// channels, and the keys of the nodes.
+func newReadNodes(b *testing.B, readers int) (*rnode.ProgramState, []string) {
+	b.Helper()
+	var (
+		nodes  = make([]graph.Node, readers)
+		keys   = make([]string, readers)
+		inputs = make(map[string]msgpack.EncodedJSON, readers)
+	)
+	for i := range readers {
+		keys[i] = "on" + strconv.Itoa(i)
+		nodes[i] = graph.Node{Key: keys[i]}
+		inputs[keys[i]] = msgpack.EncodedJSON{"type": "on"}
+	}
+	analyzed, diagnostics := graph.Analyze(context.Background(), graph.Graph{
+		Nodes:  nodes,
+		Inputs: inputs,
+		Functions: []ir.Function{{
+			Key:     "on",
+			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F32()}},
+		}},
+	}, symboltest.NewGraphRoot(nil))
+	if !diagnostics.Ok() {
+		b.Fatal(diagnostics)
+	}
+	progState, err := rnode.New(analyzed)
+	if err != nil {
+		b.Fatal(err)
+	}
+	return progState, keys
+}
+
+// newReadSources returns a state that holds readers channels, with one on node that
+// reads each. When indexed, the channels share one index.
+func newReadSources(
+	b *testing.B,
+	readers int,
+	indexed bool,
+) (*channels.ProgramState, []rnode.Node, uint32) {
+	b.Helper()
+	var index uint32
+	if indexed {
+		index = readIndex
+	}
+	digests := readDigests(readers, index)
+	progState, keys := newReadNodes(b, readers)
+	s := newState(digests)
+	host, err := channels.NewHost(context.Background(), nil, s, nil)
+	if err != nil {
+		b.Fatal(err)
+	}
+	sources := make([]rnode.Node, readers)
+	for i := range readers {
+		if sources[i], err = host.Create(rnode.Config{
+			Node: ir.Node{
+				Type: "on",
+				Inputs: types.Params{{
+					Name:  "channel",
+					Type:  types.U32(),
+					Value: uint32(i + 1),
+				}},
+				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F32()}},
+			},
+			State: progState.Node(keys[i]),
+		}); err != nil {
+			b.Fatal(err)
+		}
+	}
+	return s, sources, index
+}
+
+// newReadFrame returns a frame with one series of samples for each of readers
+// channels, and one time series on index when index is not zero.
+func newReadFrame(readers, samples int, index uint32) telem.Frame[uint32] {
+	fr := telem.Frame[uint32]{}
+	for i := range readers {
+		ser := telem.NewSeries(make([]float32, samples))
+		ser.Clock = index
+		fr = fr.Append(uint32(i+1), ser)
+	}
+	if index != 0 {
+		ser := telem.NewSeries(make([]telem.TimeStamp, samples))
+		ser.Clock = index
+		fr = fr.Append(index, ser)
+	}
+	return fr
+}
+
+// benchmarkRead ingests one series of samples for each of readers channels per cycle,
+// fires one on node per channel when fire is true, and clears the reads. When indexed,
+// the channels share one index, and each cycle also ingests one time series on it.
+func benchmarkRead(b *testing.B, readers, samples int, indexed, fire bool) {
+	b.Helper()
+	s, sources, index := newReadSources(b, readers, indexed)
+	fr := newReadFrame(readers, samples, index)
+	var emitted int
+	nodeCtx := rnode.Context{
+		Context:       context.Background(),
+		ReserveStamps: stltest.ReserveStamps(0),
+		MarkChanged:   func(int) { emitted++ },
+		ReportError:   func(err error) { b.Fatal(err) },
+	}
+	b.ReportAllocs()
+	cycles := 0
+	for ; b.Loop(); cycles++ {
+		alignment := telem.NewAlignment(0, uint32(cycles*samples))
+		for i := range fr.RawKeys() {
+			ser := fr.RawSeriesAt(i)
+			ser.Alignment = alignment
+			fr.SetRawSeriesAt(i, ser)
+		}
+		s.Ingest(fr)
+		if fire {
+			for _, source := range sources {
+				source.Next(nodeCtx)
+			}
+		}
+		s.ClearReads()
+	}
+	if fire && emitted != cycles*readers {
+		b.Fatalf(
+			"emitted %d outputs in %d cycles of %d readers",
+			emitted,
+			cycles,
+			readers,
+		)
+	}
+}
+
+func BenchmarkReadByIndex(b *testing.B) {
+	for _, readers := range []int{1, 8} {
+		for _, samples := range []int{1, 1000} {
+			b.Run(
+				fmt.Sprintf("readers=%d/samples=%d", readers, samples),
+				func(b *testing.B) {
+					benchmarkRead(b, readers, samples, true, true)
+				},
+			)
+		}
+	}
+}
+
+func BenchmarkReadNoIndex(b *testing.B) {
+	for _, samples := range []int{1, 1000} {
+		b.Run(fmt.Sprintf("samples=%d", samples), func(b *testing.B) {
+			benchmarkRead(b, 1, samples, false, true)
+		})
+	}
+}
+
+func BenchmarkIngestAndClearReads(b *testing.B) {
+	for _, readers := range []int{1, 8} {
+		b.Run(fmt.Sprintf("readers=%d", readers), func(b *testing.B) {
+			benchmarkRead(b, readers, 1, true, false)
+		})
+	}
+}

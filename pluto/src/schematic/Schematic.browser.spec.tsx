@@ -62,8 +62,9 @@ class ImmediateResizeObserver {
 const PUMP: schematic.New["nodes"] = [
   {
     key: "n1",
+    name: "Pump",
     position: { x: 0, y: 0 },
-    config: { variant: "tank", label: { label: "Pump" } },
+    config: { variant: "tank" },
   },
 ];
 
@@ -192,7 +193,7 @@ describe("Schematic", () => {
           {
             type: "set",
             set: {
-              path: ["nodes", "n1", "config", "label", "label"],
+              path: ["nodes", "n1", "name"],
               value: "Valve",
             },
           },
@@ -200,9 +201,7 @@ describe("Schematic", () => {
       }),
     );
     await waitFor(async () =>
-      expect((await client.schematics.retrieve({ key })).nodes[0].config).toMatchObject(
-        { label: { label: "Valve" } },
-      ),
+      expect((await client.schematics.retrieve({ key })).nodes[0].name).toBe("Valve"),
     );
   });
 
@@ -1143,15 +1142,15 @@ describe("Schematic", () => {
     },
   );
 
-  it("should draw the label of a symbol node", async () => {
+  it("should draw the name of a symbol node", async () => {
     const { utils } = await renderSchematic(
       [
         {
           key: "n1",
+          name: "Heater",
           position: { x: 0, y: 0 },
           config: {
             variant: "symbol",
-            label: { label: "Heater" },
             spec: { type: "builtin", name: "valve" },
           },
         },

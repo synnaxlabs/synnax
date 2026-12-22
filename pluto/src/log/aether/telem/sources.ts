@@ -80,7 +80,7 @@ interface Page {
   samples: Array<Omit<Sample, "receivedAt" | "streamed"> & { time: TimeStamp }>;
   // full is true when the read reached its count, so more samples can exist.
   full: boolean;
-  // missed is true when the index read left out samples of the page.
+  // missed is true when the read brought no time for some samples of the page.
   missed: boolean;
   status: cstatus.Status;
 }
@@ -555,8 +555,8 @@ export class StreamMultiChannelLog
         meta.oldest = { time: time.valueOf(), alignment };
       }
       meta.exhausted = !full && !missed && own.length === samples.length;
-      // A full page of samples the entries hold, or a page whose index read missed
-      // samples, reads more next time, up to maxEntries.
+      // A full page of samples the entries hold, or a page whose read missed the time
+      // of samples, reads more next time, up to maxEntries.
       if ((!full && !missed) || samples.length > 0) meta.pageSize = OLDER_PAGE_SIZE;
       else if (meta.pageSize >= this.maxEntries) meta.exhausted = true;
       else meta.pageSize *= 2;
@@ -692,8 +692,6 @@ export class StreamMultiChannelLog
     this.metas.forEach((meta, key) => {
       const snapshot = subscription.value(key);
       worst = cstatus.worst(worst, snapshot.status)!;
-      // Asking opens the stream of the channel's index before its first live sample.
-      subscription.timeAt(key, 0n);
       if (snapshot.status.variant === "loading") return;
       this.append(key, meta, snapshot, receivedAt);
       this.drain(key, meta, subscription, groups, receivedAt);
@@ -969,7 +967,9 @@ export class StreamMultiChannelLog
 
 // Returns the older of the oldest sample held and the sample at time.
 const toMeta = (ch: channel.Channel, unwatch: destructor.Destructor): Meta => {
-  const stored = ch.isIndex || (ch.index !== 0 && (!ch.virtual || ch.calculated));
+  // A calculated channel has no index. The Core reads its history at the times of its
+  // primary input.
+  const stored = ch.calculated || !ch.virtual;
   return {
     name: ch.name,
     stored,

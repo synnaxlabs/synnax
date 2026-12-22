@@ -67,7 +67,7 @@ type Size = versions.Size
 
 // DataType is a string identifier specifying the format of telemetry samples. Supports
 // fixed-density types (float64, int32, timestamp, etc.) with known byte sizes and
-// variable-density types (String, JSON, Bytes) for flexible data storage.
+// variable-density types (String, JSON, Bytes, Video) for flexible data storage.
 type DataType = versions.DataType
 
 // DataTypeName names a data type.
@@ -106,6 +106,8 @@ const (
 	DataTypeNameJSON DataTypeName = versions.DataTypeNameJSON
 	// DataTypeNameBytes is a byte array of any length.
 	DataTypeNameBytes DataTypeName = versions.DataTypeNameBytes
+	// DataTypeNameVideo is one encoded video frame of any length.
+	DataTypeNameVideo DataTypeName = versions.DataTypeNameVideo
 )
 
 // FixedWidthDataType is a data type whose samples all have the same byte size.
@@ -229,13 +231,38 @@ const (
 	DataTypeCodeBytes     DataTypeCode = 14
 	DataTypeCodeJSON      DataTypeCode = 15
 	DataTypeCodeBoolean   DataTypeCode = 16
+	DataTypeCodeVideo     DataTypeCode = 17
 )
 
 // IsValid reports whether d is one of the defined DataTypeCode
 // values.
 func (d DataTypeCode) IsValid() bool {
 	switch d {
-	case DataTypeCodeUnknown, DataTypeCodeUint8, DataTypeCodeUint16, DataTypeCodeUint32, DataTypeCodeUint64, DataTypeCodeInt8, DataTypeCodeInt16, DataTypeCodeInt32, DataTypeCodeInt64, DataTypeCodeFloat32, DataTypeCodeFloat64, DataTypeCodeTimestamp, DataTypeCodeUUID, DataTypeCodeString, DataTypeCodeBytes, DataTypeCodeJSON, DataTypeCodeBoolean:
+	case DataTypeCodeUnknown, DataTypeCodeUint8, DataTypeCodeUint16, DataTypeCodeUint32, DataTypeCodeUint64, DataTypeCodeInt8, DataTypeCodeInt16, DataTypeCodeInt32, DataTypeCodeInt64, DataTypeCodeFloat32, DataTypeCodeFloat64, DataTypeCodeTimestamp, DataTypeCodeUUID, DataTypeCodeString, DataTypeCodeBytes, DataTypeCodeJSON, DataTypeCodeBoolean, DataTypeCodeVideo:
+		return true
+	default:
+		return false
+	}
+}
+
+// VideoCodec is the one-byte code of the video codec in the header of a video sample. A
+// code never changes once a stable release ships it.
+type VideoCodec uint8
+
+//go:generate go tool stringer -type=VideoCodec
+
+const (
+	// VideoCodecH264 is H.264, also named AVC.
+	VideoCodecH264 VideoCodec = 1
+	// VideoCodecH265 is H.265, also named HEVC.
+	VideoCodecH265 VideoCodec = 2
+)
+
+// IsValid reports whether v is one of the defined VideoCodec
+// values.
+func (v VideoCodec) IsValid() bool {
+	switch v {
+	case VideoCodecH264, VideoCodecH265:
 		return true
 	default:
 		return false

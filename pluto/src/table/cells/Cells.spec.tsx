@@ -186,6 +186,15 @@ describe("Cells.Value", () => {
     );
   });
 
+  // A cell with no data stays blank, as a readout with no data does not.
+  it("should send an empty placeholder to the worker", async () => {
+    const before = CapturingValue.states.length;
+    renderValue({});
+    await waitFor(() => expect(CapturingValue.states.length).toBeGreaterThan(before));
+    for (const state of CapturingValue.states.slice(before))
+      expect(state.placeholder ?? "").toBe("");
+  });
+
   it("should send the theme warning color with no staleness color", async () => {
     renderValue({});
     const { warning } = theme.themeZ.parse(theme.SYNNAX_LIGHT).colors;

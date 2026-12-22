@@ -85,8 +85,8 @@ const createChannel = async (overrides: Partial<channelClient.New> = {}) =>
     ...overrides,
   });
 
-/** Creates a LabJack T7 whose reads use index, so it blocks a delete of index. */
-const createLabJack = async (index: channelClient.Channel) => {
+/** Creates a LabJack T7 that reads ch on a port, so it blocks a delete of ch. */
+const createLabJack = async (ch: channelClient.Channel) => {
   const rack = await client.racks.create({ name: uniqueName("rack") });
   return await client.labjack.devices.create({
     rack: rack.key,
@@ -94,8 +94,7 @@ const createLabJack = async (index: channelClient.Channel) => {
     serial: Math.floor(Math.random() * 0xfffffffe) + 1,
     connection: "LJM_ctUSB",
     model: "t7",
-    ports: { model: "t7" },
-    readIndex: index.key,
+    ports: { model: "t7", analogInput: { AIN0: ch.key } },
   });
 };
 
@@ -331,6 +330,18 @@ describe("channel/tree", () => {
       await waitFor(async () =>
         expect((await client.channels.retrieve(ch.key)).name).toBe(renamed),
       );
+    });
+
+    it("says why when another channel holds the new name", async () => {
+      const taken = await createVirtualChannel(client);
+      const ch = await createVirtualChannel(client);
+      await renderChannelTree(hostChannels(ch));
+      await openTreeRowContextMenu(ch.name);
+      fireEvent.click(await screen.findByText("Rename"));
+      commitTextEdit(await awaitTextEditingElement(), taken.name);
+      await screen.findByText(`A channel named ${taken.name} already exists`);
+      expect(screen.queryByText(/^0\.name/)).toBeNull();
+      expect((await client.channels.retrieve(ch.key)).name).toBe(ch.name);
     });
 
     it("asks before a rename edits a program that names the channel", async () => {

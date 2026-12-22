@@ -63,39 +63,22 @@ describe("deepMerge", () => {
   });
 
   describe("overrideValidItems", () => {
-    it("should override valid items", () => {
-      const base = {
-        a: 1,
-        b: 2,
-      };
-      const override = {
-        a: 3,
-      };
-      const schema = z.object({
-        a: z.number(),
-        b: z.number(),
-      });
-      expect(deep.overrideValidItems(base, override, schema)).toEqual({
-        a: 3,
-        b: 2,
-      });
-    });
-    it("should ignore invalid items", () => {
-      const base = {
-        a: 1,
-        b: 2,
-      };
-      const override = {
-        a: "3",
-      };
-      const schema = z.object({
-        a: z.number(),
-        b: z.number(),
-      });
-      expect(deep.overrideValidItems(base, override, schema)).toEqual({
-        a: 1,
-        b: 2,
-      });
+    it.each([
+      {
+        name: "should override valid items",
+        override: { a: 3 },
+        expected: { a: 3, b: 2 },
+      },
+      {
+        name: "should ignore invalid items",
+        override: { a: "3" },
+        expected: { a: 1, b: 2 },
+      },
+    ])("$name", ({ override, expected }) => {
+      const schema = z.object({ a: z.number(), b: z.number() });
+      expect(deep.overrideValidItems({ a: 1, b: 2 }, override, schema)).toEqual(
+        expected,
+      );
     });
     it.each([
       {

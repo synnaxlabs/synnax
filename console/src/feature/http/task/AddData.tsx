@@ -195,7 +195,7 @@ const ResponseValues = ({ source, response, value, onChange }: ResponseValuesPro
       />
       <ICD.Picker.Values
         noun="Field"
-        groups={[{ note: taken.block?.note, values }]}
+        groups={[{ key: "response", note: taken.block?.note, values }]}
         value={picked}
         onChange={(keys) => onChange(additionOf(shape, taken, keys))}
       />

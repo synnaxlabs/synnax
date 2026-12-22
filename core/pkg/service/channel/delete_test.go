@@ -13,7 +13,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	dnode "github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -73,21 +72,6 @@ var _ = Describe("Planned delete", Ordered, func() {
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("can't delete built-in channel")),
 		))
-	})
-
-	It("Should remove the free index of a deleted channel", func(ctx SpecContext) {
-		free := channel.Channel{
-			Name:        UniqueChannelName(),
-			DataType:    telem.Float64T,
-			Virtual:     true,
-			Leaseholder: dnode.KeyFree,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &free, channel.FreeIndex())
-		})).To(Succeed())
-		Expect(free.Index()).ToNot(BeZero())
-		removed, _ := MustSucceed2(svc.PlanDelete(ctx, db, channel.Keys{free.Key()}))
-		Expect(removed).To(ConsistOf(free.Key(), free.Index()))
 	})
 
 	It("Should refuse a planned delete while a restrict holder still exists", func(

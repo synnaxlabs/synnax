@@ -73,8 +73,8 @@ These properties are the same for each message format.
 >
   How often the device sends the message, as its protocol states. Empty means that the
   protocol states none. When you pick the message for the target of a serial, TCP, UDP,
-  or WebSocket write task, the Console sets the period of the target to the cycle time.
-  In the Console, a number with no unit is in milliseconds.
+  WebSocket, or CAN write task, the Console sets the period of the target to the cycle
+  time. In the Console, a number with no unit is in milliseconds.
 </Field.Item>
 
 </Field.List>
@@ -217,10 +217,12 @@ In TypeScript, the `type` of a field is `"float"`, `"integer"`, `"unsigned"`,
 `"boolean"`, `"string"`, `"json"`, `"uuid"`, `"bytes"`, or `"timestamp"`.
 
 The **New channel** column gives the data type of a channel that the Console creates for
-the field. A float channel also reads signed integer, unsigned integer, and boolean
-fields. A signed integer channel also reads unsigned integer and boolean fields, and an
-unsigned integer channel also reads boolean fields. The **Data type** menu of a task
-lists only the data types that fit.
+the field. A field with a scale other than 1 or an offset other than 0 gets a `float64`
+channel, and the **Data type** menu lists only float types for it. A float channel also
+reads signed integer, unsigned integer, and boolean fields. A signed integer channel
+also reads unsigned integer and boolean fields, and an unsigned integer channel also
+reads boolean fields. The **Data type** menu of a task lists only the data types that
+fit.
 
 ### Match rules
 
@@ -401,8 +403,8 @@ TypeScript, `encoding` is `"delimited"` or `"tagged"`.
 ## Binary messages
 
 A binary message reads the bytes of one frame, such as a CAN frame. MQTT, Kafka, and
-HTTP read tasks, and serial, TCP, UDP, and WebSocket read and write tasks, use binary
-messages.
+HTTP read tasks, and serial, TCP, UDP, WebSocket, and CAN read and write tasks, use
+binary messages.
 
 ### Binary message properties
 
@@ -410,7 +412,8 @@ messages.
 
 <Field.Item label="Length" field="length" type="number">
   The length of the payload in bytes. Empty means that the length can change. A CAN
-  frame carries at most 8 bytes, and a CAN FD frame at most 64.
+  frame carries at most 8 bytes, a CAN FD frame 64, a J1939 message 1,785, and an NMEA
+  2000 fast packet 223.
 </Field.Item>
 
 <Field.Item label="Identifier" field="identifier" type="identifier">
@@ -442,6 +445,10 @@ A **CAN** identifier has these properties. In Python, the class is `CANIdentifie
 <Field.Item label="Mask" field="mask" type="number">
   A bit mask that applies to both identifiers before they are compared. Empty compares
   them exactly.
+</Field.Item>
+
+<Field.Item label="Transport" field="transport" type="transport" default="Single frame">
+  How the message crosses the bus. See [CAN transports](#can-transports).
 </Field.Item>
 
 <Field.Item label="Extended ID" field="extended" type="boolean" default="false">
@@ -481,6 +488,33 @@ A **Field value** identifier has these properties. In Python, the class is
 </Field.Item>
 
 </Field.List>
+
+### CAN transports
+
+The transport of a CAN message says how the message crosses the bus. In TypeScript, it
+is an object, such as `{ type: "j1939" }`. In Python, it is a `FrameTransport`, a
+`J1939Transport`, or a `FastPacketTransport`.
+
+- **Single frame** (`frame`) -> one CAN frame carries the message.
+- **J1939** (`j1939`) -> the message is a J1939 parameter group. One frame carries it,
+  or, when it is longer than 8 bytes, the J1939 transport protocol splits it over
+  several frames. The ID is the ID of the group, and its priority does not count when
+  the task matches frames.
+- **NMEA 2000 fast packet** (`fast_packet`) -> the message is split over several frames.
+  The NMEA 2000 standard says which groups are fast packets. Nothing on the bus says it.
+
+J1939 messages and fast packets need an extended ID, and cannot use CAN FD. A CAN write
+task sends only single frames, so it cannot use them.
+
+A message of several frames takes the time of its last frame. When one of its frames is
+lost, or the sender stops, the read task shows a warning and skips the message.
+
+A device can send a J1939 message or a fast packet that is shorter than the length in
+the ICD. For example, active faults (DM1) has 8 bytes with one fault, and 10 bytes with
+two. When a message ends before a field, the field takes its [default](#binary-default).
+With no default, the read task shows a warning and skips each channel that shares an
+index with the field. So give a default to each field that a short message does not
+hold.
 
 ### Binary field properties
 
@@ -1020,6 +1054,8 @@ save.
   message={[
     "field extends past the <n>-byte payload",
     "field extends past the <n> bytes a CAN frame carries",
+    "field extends past the <n> bytes a J1939 message carries",
+    "field extends past the <n> bytes an NMEA 2000 fast packet carries",
   ]}
 >
   <Problem.Cause>The bits of a field go past the end of the payload.</Problem.Cause>
@@ -1085,11 +1121,20 @@ save.
   <Problem.Fix>Turn on **CAN FD**, or turn off **Bitrate switch**.</Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"length <n> exceeds the <max> bytes a CAN frame carries"}>
+<Problem.Item
+  message={[
+    "length <n> exceeds the <max> bytes a CAN frame carries",
+    "length <n> exceeds the <max> bytes a J1939 message carries",
+    "length <n> exceeds the <max> bytes an NMEA 2000 fast packet carries",
+  ]}
+>
   <Problem.Cause>
-    The length is more than 8 bytes, or 64 bytes for a CAN FD frame.
+    The length is more than 8 bytes, 64 bytes for a CAN FD frame, 1,785 bytes for a
+    J1939 message, or 223 bytes for an NMEA 2000 fast packet.
   </Problem.Cause>
-  <Problem.Fix>Enter a shorter length, or turn on **CAN FD**.</Problem.Fix>
+  <Problem.Fix>
+    Enter a shorter length. For a plain CAN frame, you can also turn on **CAN FD**.
+  </Problem.Fix>
 </Problem.Item>
 
 <Problem.Item

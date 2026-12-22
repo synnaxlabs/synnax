@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -374,6 +375,53 @@ var _ = Describe("Read config", func() {
 			},
 		)
 
+		It("Should save and pass the deploy check with response channels that have no "+
+			"index channel",
+			func(ctx SpecContext) {
+				create := func(dt telem.DataType, virtual bool) channel.Channel {
+					GinkgoHelper()
+					ch := channel.Channel{
+						Name:        UniqueChannelName(),
+						DataType:    dt,
+						Leaseholder: node.Identity.HostKey,
+						Virtual:     virtual,
+					}
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return channelSvc.NewWriter(tx).Create(ctx, &ch)
+					})).To(Succeed())
+					return ch
+				}
+				status := create(telem.Uint16T, false)
+				other := create(telem.Int32T, false)
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"endpoints": []any{
+						responseEndpoint(
+							"/a",
+							status,
+							create(telem.StringT, false),
+							create(telem.Float64T, true),
+						),
+						responseEndpoint("/b", other),
+					},
+				}))
+				Expect(svc.Read.Check(ctx, db, key)).To(Succeed())
+				data := MustSucceed(svc.Read.Read(ctx, db, key))
+				Expect(data["endpoints"]).To(HaveExactElements(
+					SatisfyAll(
+						HaveKeyWithValue(
+							"status_channel",
+							BeNumerically("==", status.Key()),
+						),
+						HaveKeyWithValue("response_headers", HaveLen(2)),
+					),
+					HaveKeyWithValue(
+						"status_channel",
+						BeNumerically("==", other.Key()),
+					),
+				))
+			},
+		)
+
 		DescribeTable(
 			"Should reject a response channel with the path of the problem",
 			func(
@@ -630,12 +678,30 @@ var _ = Describe("Read config", func() {
 			},
 		)
 
-		It("Should clear the index of a read whose index field an ICD edit removes",
+		It("Should not change when the data type of a channel the task binds changes",
+			func(ctx SpecContext) {
+				before := hash(ctx)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := channelSvc.NewWriter(tx).Apply(
+						ctx,
+						f.value.Key(),
+						channel.NewSetAction(channel.SetPayload{
+							Path:  []string{"data_type"},
+							Value: telem.Float32T,
+						}),
+					)
+					return err
+				})).To(Succeed())
+				Expect(hash(ctx)).To(Equal(before))
+			},
+		)
+
+		It("Should clear the time field of a read when an ICD edit removes it",
 			func(ctx SpecContext) {
 				rm := readMessage(
 					f.m, binding(f.m, 0, f.idx), binding(f.m, 1, f.value),
 				)
-				rm["index"] = fieldKey(f.m, 0)
+				rm["time"] = fieldKey(f.m, 0)
 				key := MustSucceed(tasks.Create(ctx, svc.Read, readConfigOf(f.ic, rm)))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return icdSvc.NewWriter(tx).
@@ -652,7 +718,7 @@ var _ = Describe("Read config", func() {
 				Expect(endpoints).To(HaveExactElements(HaveKeyWithValue(
 					"messages",
 					HaveExactElements(SatisfyAll(
-						Not(HaveKey("index")),
+						Not(HaveKey("time")),
 						HaveKeyWithValue("bindings", HaveLen(1)),
 					)),
 				)))

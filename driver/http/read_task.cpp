@@ -15,11 +15,10 @@
 #include <optional>
 #include <set>
 #include <span>
-#include <type_traits>
 #include <utility>
-#include <variant>
 
 #include "client/cpp/http/json.gen.h"
+#include "client/cpp/synnax.h"
 #include "x/cpp/strings/strings.h"
 #include "x/cpp/telem/convert.h"
 
@@ -27,7 +26,6 @@
 #include "driver/http/device/device.h"
 #include "driver/http/errors/errors.h"
 #include "driver/http/read_task.h"
-#include "driver/icd/retrieve.h"
 
 namespace driver::http {
 std::pair<ReadTaskConfig, x::errors::Error>
@@ -99,39 +97,9 @@ bool holds_header(const x::telem::DataType &dt) {
     return dt == x::telem::STRING_T || dt == x::telem::TIMESTAMP_T || holds_number(dt);
 }
 
-/// @brief adds to fields how warnings name the field of each binding of reads, a read
-/// of the messages of ic.
-void add_fields(
-    std::map<synnax::channel::Key, std::string> &fields,
-    const synnax::icd::ICD &ic,
-    const std::vector<synnax::icd::ReadMessage> &reads
-) {
-    for (const auto &rm: reads) {
-        const auto msg = std::ranges::find(
-            ic.messages,
-            rm.message,
-            &synnax::icd::Message::key
-        );
-        std::visit(
-            [&]<typename P>(const P &payload) {
-                for (const auto &b: rm.bindings)
-                    for (const auto &f: payload.fields) {
-                        const auto &base = synnax::icd::base(f);
-                        if (base.key != b.field) continue;
-                        if constexpr (std::is_same_v<P, synnax::icd::JSONPayload>)
-                            fields.emplace(b.channel, base.pointer);
-                        else
-                            fields.emplace(b.channel, base.name);
-                    }
-            },
-            msg->payload
-        );
-    }
-}
-
 /// @brief builds the response channels of ep, the endpoint named name at position in
 /// the task, from channels, and claims each of them and their index channels in
-/// writers.
+/// writers. Their first time group takes the position first_group.
 /// @returns CONFIGURATION_ERROR when a channel does not exist, is an index channel,
 /// cannot hold its value, or is a channel or shares an index channel that another
 /// writer in writers writes.
@@ -140,9 +108,10 @@ std::pair<ResponseChannels, x::errors::Error> response_channels(
     const std::size_t position,
     const std::string &name,
     const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
-    std::map<synnax::channel::Key, Writer> &writers
+    std::map<synnax::channel::Key, Writer> &writers,
+    const std::uint32_t first_group
 ) {
-    ResponseChannels response;
+    ResponseChannels response{.first_group = first_group};
     const auto add = [&](const synnax::channel::Key key, const bool status)
         -> std::pair<synnax::channel::Channel, x::errors::Error> {
         const auto config_err = [&](const std::string &msg) {
@@ -185,21 +154,30 @@ std::pair<ResponseChannels, x::errors::Error> response_channels(
             return config_err(
                 "channel " + ch.name + " is also written by " + by(other->second)
             );
-        if (ch.index == 0 ||
-            std::ranges::find(response.indexes, ch.index) != response.indexes.end())
-            return {ch, x::errors::NIL};
-        const auto [index_other, index_claimed] = writers.try_emplace(
-            ch.index,
-            Writer{.position = position, .endpoint = name, .response = true}
-        );
-        if (!index_claimed)
-            return config_err(
-                "channel " + ch.name + " shares its index channel with the " +
-                (index_other->second.response ? "response" : "message") +
-                " channels of " + by(index_other->second) +
-                ". Pick a channel with another index."
+        if (ch.is_virtual) return {ch, x::errors::NIL};
+        if (const auto g = std::ranges::find(
+                response.groups,
+                ch.index,
+                &ResponseChannels::Group::index
             );
-        response.indexes.push_back(ch.index);
+            g != response.groups.end()) {
+            g->channels.push_back(key);
+            return {ch, x::errors::NIL};
+        }
+        if (ch.index != 0) {
+            const auto [index_other, index_claimed] = writers.try_emplace(
+                ch.index,
+                Writer{.position = position, .endpoint = name, .response = true}
+            );
+            if (!index_claimed)
+                return config_err(
+                    "channel " + ch.name + " shares its index channel with the " +
+                    (index_other->second.response ? "response" : "message") +
+                    " channels of " + by(index_other->second) +
+                    ". Pick a channel with another index."
+                );
+        }
+        response.groups.push_back({.index = ch.index, .channels = {key}});
         return {ch, x::errors::NIL};
     };
     if (ep.status_channel.has_value()) {
@@ -238,11 +216,19 @@ std::pair<Readers, x::errors::Error> build_readers(
         channel_keys
     );
     if (retrieve_err) return {Readers{}, retrieve_err};
+    return build_readers(std::move(resources), endpoints);
+}
+
+std::pair<Readers, x::errors::Error> build_readers(
+    driver::icd::Resources resources,
+    const std::vector<::synnax::http::ReadEndpoint> &endpoints
+) {
     Readers readers{.channels = std::move(resources.channels)};
     readers.endpoints.reserve(endpoints.size());
     readers.responses.reserve(endpoints.size());
     // Every endpoint writes into one frame, so no two may write one channel.
     std::map<synnax::channel::Key, Writer> writers;
+    std::uint32_t groups = 0;
     for (std::size_t i = 0; i < endpoints.size(); i++) {
         const auto &ep = endpoints[i];
         const auto name = endpoint_name(ep.method, ep.path);
@@ -273,11 +259,15 @@ std::pair<Readers, x::errors::Error> build_readers(
             auto [r, err] = driver::icd::Reader::create(
                 {{.ic = *ic, .reads = ep.messages}},
                 readers.channels,
-                resources.enumerations
+                resources.enumerations,
+                groups
             );
             if (err) return {Readers{}, err.wrap(name)};
             reader = std::move(r);
-            for (const auto key: reader.channels()) {
+            groups += static_cast<std::uint32_t>(reader.time_groups().size());
+            auto keys = reader.channels();
+            std::ranges::copy(reader.indexes(), std::back_inserter(keys));
+            for (const auto key: keys) {
                 const auto [other, claimed] = writers.try_emplace(
                     key,
                     Writer{.position = i, .endpoint = name, .response = false}
@@ -292,16 +282,17 @@ std::pair<Readers, x::errors::Error> build_readers(
                         ),
                     };
             }
-            add_fields(readers.fields, *ic, ep.messages);
         }
         auto [response, response_err] = response_channels(
             ep,
             i,
             name,
             readers.channels,
-            writers
+            writers,
+            groups
         );
         if (response_err) return {Readers{}, response_err};
+        groups += static_cast<std::uint32_t>(response.groups.size());
         readers.responses.push_back(std::move(response));
         readers.endpoints.push_back(std::move(reader));
     }
@@ -339,10 +330,10 @@ parse_number(const std::string &text, const x::telem::DataType &dt) {
 }
 
 /// @brief writes the status code and the headers of resp to the response channels of
-/// its endpoint in fr, with the midpoint of the request as their timestamp. A value
-/// that does not convert to the data type of its channel, or a header that resp does
-/// not hold, adds a warning and writes no sample to any channel that shares the index
-/// of its channel, so that the channels of an index keep the same number of samples.
+/// its endpoint in fr, with the midpoint of the request as the time of each group. A
+/// value that does not convert to the data type of its channel, or a header that resp
+/// does not hold, adds a warning, and its group takes no sample, since a frame holds
+/// all of the channels of a group or none. A virtual channel is in no group.
 void write_response(
     const ResponseChannels &response,
     const Response &resp,
@@ -350,22 +341,22 @@ void write_response(
     std::vector<std::string> &warnings
 ) {
     std::vector<std::pair<const synnax::channel::Channel *, x::telem::Series>> values;
+    // The index of each group that takes no sample, or 0 for the group with none.
     std::set<synnax::channel::Key> skipped;
+    const auto skip = [&](const synnax::channel::Channel &ch, std::string warning) {
+        warnings.push_back(std::move(warning));
+        if (!ch.is_virtual) skipped.insert(ch.index);
+    };
     const auto add = [&](const synnax::channel::Channel &ch,
                          const x::telem::Series &s) {
         auto [converted, err] = x::telem::convert(s, ch.data_type);
-        if (!err) {
+        if (err)
+            skip(
+                ch,
+                "Failed to convert the value for channel " + ch.name + ": " + err.data()
+            );
+        else
             values.emplace_back(&ch, std::move(converted));
-            return;
-        }
-        warnings.push_back(
-            "Failed to convert the value for channel " + ch.name + ": " + err.data()
-        );
-        skipped.insert(ch.index);
-    };
-    const auto skip = [&](const synnax::channel::Channel &ch, std::string warning) {
-        warnings.push_back(std::move(warning));
-        skipped.insert(ch.index);
     };
     if (response.status)
         add(*response.status,
@@ -393,27 +384,30 @@ void write_response(
         add(ch, *value);
     }
     for (auto &[ch, s]: values)
-        if (ch->index == 0 || !skipped.contains(ch->index))
+        if (ch->is_virtual || !skipped.contains(ch->index))
             fr.emplace(ch->key, std::move(s));
     const auto ts = x::telem::Timestamp::midpoint(
         resp.time_range.start,
         resp.time_range.end
     );
-    for (const auto idx: response.indexes)
-        if (!skipped.contains(idx)) fr.emplace(idx, x::telem::Series(ts));
+    auto group = response.first_group;
+    for (const auto &g: response.groups) {
+        if (!skipped.contains(g.index)) fr.emplace_time(group, x::telem::Series(ts));
+        group++;
+    }
 }
 }
 
 ReadTaskSource::ReadTaskSource(
     ReadTaskConfig cfg,
     std::shared_ptr<Processor> processor,
-    std::vector<Request> requests,
+    device::RequestBuilder builder,
     Readers readers,
     const x::telem::TimeSpan stalled_warning_delay
 ):
     cfg(std::move(cfg)),
     processor(std::move(processor)),
-    requests(std::move(requests)),
+    builder(std::move(builder)),
     readers(std::move(readers)),
     sample_clock(this->cfg.rate),
     stalled_warning_delay(stalled_warning_delay) {
@@ -423,7 +417,15 @@ ReadTaskSource::ReadTaskSource(
         if (response.status) this->keys.push_back(response.status->key);
         for (const auto &[_, ch]: response.headers)
             this->keys.push_back(ch.key);
-        std::ranges::copy(response.indexes, std::back_inserter(this->keys));
+    }
+    for (std::size_t i = 0; i < this->readers.endpoints.size(); i++) {
+        const auto &reader = this->readers.endpoints[i];
+        std::ranges::copy(reader.indexes(), std::back_inserter(this->keys));
+        std::ranges::move(reader.time_groups(), std::back_inserter(this->time_groups));
+        for (const auto &g: this->readers.responses[i].groups) {
+            if (g.index != 0) this->keys.push_back(g.index);
+            this->time_groups.push_back(g.channels);
+        }
     }
 }
 
@@ -431,6 +433,7 @@ synnax::framer::WriterConfig ReadTaskSource::writer_config() const {
     return {
         .channels = this->keys,
         .mode = common::data_saving_writer_mode(this->cfg.data_saving_disabled),
+        .time_groups = this->time_groups,
     };
 }
 
@@ -440,6 +443,12 @@ std::vector<synnax::channel::Channel> ReadTaskSource::channels() const {
     for (const auto &[_, ch]: this->readers.channels)
         chs.push_back(ch);
     return chs;
+}
+
+x::errors::Error ReadTaskSource::start(const std::string &, x::breaker::Breaker &) {
+    auto [built, err] = this->builder();
+    if (!err) this->requests = std::move(built);
+    return err;
 }
 
 common::ReadResult
@@ -511,18 +520,20 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
             warnings.push_back("The response from " + ep.path + " matches no message");
             continue;
         }
-        for (const auto &f: reader.failures()) {
-            const auto &field = this->readers.fields.at(f.channel);
+        for (const auto &f: reader.failures())
             if (f.missing)
                 warnings.push_back(
-                    "Field " + field + " not found in response from " + ep.path
+                    "Field " + f.field + " not found in response from " + ep.path
+                );
+            else if (f.channel == 0)
+                warnings.push_back(
+                    "Failed to convert " + f.field + ": " + f.error.data()
                 );
             else
                 warnings.push_back(
-                    "Failed to convert " + field + " for channel " +
+                    "Failed to convert " + f.field + " for channel " +
                     this->readers.channels.at(f.channel).name + ": " + f.error.data()
                 );
-        }
         if (const auto stall = reader.stall_warning(this->stalled_warning_delay);
             !stall.empty())
             warnings.push_back(stall + " (" + ep.path + ")");
@@ -590,6 +601,8 @@ std::vector<Request> build_requests(
         req.body = body;
         for (const auto &h: ep.response_headers)
             req.response_headers.push_back(h.name);
+        // Every poll sends the same request.
+        req.idempotent = true;
         requests.push_back(std::move(req));
     }
     return requests;
@@ -604,17 +617,28 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_read(
     auto [cfg, parse_err] = ReadTaskConfig::parse(task);
     if (parse_err) return {common::ConfigureResult{}, parse_err};
 
-    auto [conn, conn_err] = device::retrieve_connection(
-        *ctx->client,
-        reader,
-        cfg.device.value()
-    );
-    if (conn_err) return {common::ConfigureResult{}, conn_err};
+    auto [server, server_err] = ctx->client->http.servers.retrieve(cfg.device.value());
+    if (server_err) return {common::ConfigureResult{}, server_err};
+    device::RequestBuilder builder = [server, reader, endpoints = cfg.endpoints]()
+        -> std::pair<std::vector<Request>, x::errors::Error> {
+        const auto [conn, err] = device::read_connection(server, reader);
+        if (err) return {std::vector<Request>{}, err};
+        return {build_requests(conn, endpoints), x::errors::NIL};
+    };
+    // A deploy with credentials that the Driver cannot read fails here, before it
+    // replaces a running task.
+    if (const auto err = builder().second) return {common::ConfigureResult{}, err};
 
     auto [readers, readers_err] = build_readers(*ctx->client, cfg.endpoints);
     if (readers_err) return {common::ConfigureResult{}, readers_err};
 
-    auto requests = build_requests(conn, cfg.endpoints);
+    const bool auto_start = cfg.auto_start;
+    auto source = std::make_unique<ReadTaskSource>(
+        std::move(cfg),
+        processor,
+        std::move(builder),
+        std::move(readers)
+    );
 
     // About one day of backoff before the task stops.
     auto breaker_cfg = x::breaker::Config{
@@ -622,14 +646,6 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_read(
         .max_retries = 761,
         .max_interval = 2 * x::telem::MINUTE,
     };
-
-    const bool auto_start = cfg.auto_start;
-    auto source = std::make_unique<ReadTaskSource>(
-        std::move(cfg),
-        processor,
-        std::move(requests),
-        std::move(readers)
-    );
 
     auto read_task = std::make_unique<common::ReadTask>(
         task,
