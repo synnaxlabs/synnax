@@ -14,4 +14,9 @@
     flex-grow: 1;
     padding: 3.5rem;
     overflow-y: auto;
+
+    /* The name is as tall as a control, so it lines up with its label. */
+    .console-task__channel-name {
+        min-height: var(--pluto-height-medium);
+    }
 }
