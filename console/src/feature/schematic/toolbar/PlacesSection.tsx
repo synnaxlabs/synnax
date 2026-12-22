@@ -86,6 +86,9 @@ const locateAll = (sides: Sides, body: box.Box): Map<string, box.Box> => {
 const fitOf = ({ width, height }: dimensions.Dimensions): number =>
   width === 0 || height === 0 ? 0 : Math.min(MAX_BODY / width, MAX_BODY / height);
 
+// Room for one more item on each side, so a place that a drag can take is not cut off.
+const ROOM: dimensions.Dimensions = { width: 60, height: 23 };
+
 // The body and its items sit in the middle of the picture together.
 const placeBody = (sides: Sides, drawing: dimensions.Dimensions): box.Box => {
   const fit = fitOf(drawing);
@@ -94,7 +97,11 @@ const placeBody = (sides: Sides, drawing: dimensions.Dimensions): box.Box => {
     height: Math.max(MIN_BODY, drawing.height * fit),
   };
   const body = box.construct(xy.ZERO, size);
-  const all = [body, ...locateAll(sides, body).values()];
+  const reach = box.construct(
+    { x: -ROOM.width, y: -ROOM.height },
+    { width: size.width + 2 * ROOM.width, height: size.height + 2 * ROOM.height },
+  );
+  const all = [reach, ...locateAll(sides, body).values()];
   const left = Math.min(...all.map((b) => box.left(b)));
   const right = Math.max(...all.map((b) => box.right(b)));
   const top = Math.min(...all.map((b) => box.top(b)));
@@ -377,7 +384,8 @@ export const PlacesSection = ({ configs, total }: TabProps): ReactElement | null
         : withSide(base, to),
     );
   };
-  // Each symbol keeps its items on their sides, and the side of the picked item changes.
+  // Each symbol keeps its items on their sides. Only the side of the picked item
+  // changes.
   const handleSide = (patch: Partial<Pick<Side, "direction" | "align">>): void =>
     update((symbol) => {
       const own = sideWith(sidesOf(symbol));
