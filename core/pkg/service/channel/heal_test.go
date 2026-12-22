@@ -646,7 +646,6 @@ var _ = Describe("Heals with name validation off", func() {
 		StartRun(db.Run)
 		cfg, _ := serviceConfig(ctx, testutil.NewNode(ctx), db)
 		cfg.Retargets = func(id gorp.ReferenceID) bool { return id.Table == "display" }
-		cfg.ValidateNames = new(false)
 		svc := MustOpen(channel.OpenService(ctx, cfg))
 		displays := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *healHolder]{
 			DB:   db,

@@ -272,6 +272,12 @@ var _ = Describe("Writer", func() {
 			Entry("with digits", "name_valid_sensor1"),
 			Entry("with underscores", "name_valid_sensor_temp"),
 			Entry("letters, digits, and underscores", "name_valid_temp123_sensor"),
+			Entry("with spaces", "name valid with spaces"),
+			Entry("with a dash", "name-valid-01"),
+			Entry("with a leading digit", "1_name_valid"),
+			Entry("with digits only", "82650317"),
+			Entry("with a letter outside ASCII", "name_valid_\u03B1"),
+			Entry("with other visible characters", "name_valid!@#$%'\"{}"),
 		)
 		DescribeTable(
 			"Should reject invalid names",
@@ -287,14 +293,11 @@ var _ = Describe("Writer", func() {
 					To(MatchError(ContainSubstring(msg)))
 			},
 			Entry("empty name", "", "name: required"),
-			Entry("name starting with a digit", "1sensor", "cannot start with a digit"),
-			Entry("name with spaces", "my channel", "contains invalid characters"),
-			Entry("name with a dash", "pt-01", "contains invalid characters"),
-			Entry(
-				"name with special characters",
-				"sensor!",
-				"contains invalid characters",
-			),
+			Entry("name with the path separator", "stand.pt", nameRule),
+			Entry("name with invalid UTF-8", "sensor\xff", nameRule),
+			Entry("name of spaces only", "  ", nameRule),
+			Entry("name with a line break", "sensor\n1", nameRule),
+			Entry("name with a zero-width space", "sensor\u200B", nameRule),
 		)
 	})
 
@@ -325,11 +328,10 @@ var _ = Describe("Writer", func() {
 				It(
 					"Should return an error if the name is invalid",
 					func(ctx SpecContext) {
-						ch.Name = "invalid name"
+						ch.Name = "invalid.name"
 						Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 							return svc.NewWriter(tx).Create(ctx, &ch)
-						})).
-							To(MatchError(ContainSubstring("contains invalid characters")))
+						})).To(MatchError(ContainSubstring(nameRule)))
 					},
 				)
 				It(
@@ -1018,174 +1020,6 @@ var _ = Describe("Writer", func() {
 		})
 	})
 
-	Context("Name Validation Disabled", func() {
-		Describe("Channel Creation", Ordered, func() {
-			var (
-				db  *gorp.DB
-				svc *channel.Service
-			)
-			BeforeAll(func(ctx SpecContext) {
-				ShouldNotLeakGoroutines()
-				dist := testutil.NewNode(ctx)
-				db = dist.DB
-				svc = openService(
-					ctx,
-					dist,
-					channel.ServiceConfig{ValidateNames: new(false)},
-				)
-			})
-			It(
-				"Should create a channel with spaces in the name",
-				func(ctx SpecContext) {
-					ch := channel.Channel{
-						Name:        "my channel with spaces",
-						DataType:    telem.TimestampT,
-						IsIndex:     true,
-						Leaseholder: 1,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &ch)
-					})).To(Succeed())
-					Expect(ch.Key()).ToNot(BeZero())
-					var retrieved channel.Channel
-					Expect(svc.NewRetrieve().
-						Where(channel.MatchKeys(ch.Key())).
-						Entry(&retrieved).
-						Exec(ctx, db)).To(Succeed())
-					Expect(retrieved.Name).To(Equal("my channel with spaces"))
-				},
-			)
-			It(
-				"Should create a channel with special characters in the name",
-				func(ctx SpecContext) {
-					ch := channel.Channel{
-						Name:        "sensor!@#$%",
-						DataType:    telem.Float64T,
-						Virtual:     true,
-						Leaseholder: node.KeyFree,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &ch)
-					})).To(Succeed())
-					Expect(ch.Key()).ToNot(BeZero())
-					var retrieved channel.Channel
-					Expect(svc.NewRetrieve().
-						Where(channel.MatchKeys(ch.Key())).
-						Entry(&retrieved).
-						Exec(ctx, db)).To(Succeed())
-					Expect(retrieved.Name).To(Equal("sensor!@#$%"))
-				},
-			)
-			It(
-				"Should create a channel with a name starting with a digit",
-				func(ctx SpecContext) {
-					ch := channel.Channel{
-						Name:        "1sensor",
-						DataType:    telem.TimestampT,
-						IsIndex:     true,
-						Leaseholder: 1,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &ch)
-					})).To(Succeed())
-					Expect(ch.Key()).ToNot(BeZero())
-					var retrieved channel.Channel
-					Expect(svc.NewRetrieve().
-						Where(channel.MatchKeys(ch.Key())).
-						Entry(&retrieved).
-						Exec(ctx, db)).To(Succeed())
-					Expect(retrieved.Name).To(Equal("1sensor"))
-				},
-			)
-			DescribeTable(
-				"Should still reject a name that a path cannot hold",
-				func(ctx SpecContext, name string) {
-					ch := channel.Channel{
-						Name:        name,
-						DataType:    telem.Float64T,
-						Virtual:     true,
-						Leaseholder: node.KeyFree,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &ch)
-					})).To(MatchError(ContainSubstring("cannot hold a '.' or invalid UTF-8")))
-				},
-				Entry("a separator", "stand.pt"),
-				Entry("invalid UTF-8", "sensor\xff"),
-			)
-			It("Should still reject renaming to a name with a separator", func(
-				ctx SpecContext,
-			) {
-				ch := channel.Channel{
-					Name:        "dotless",
-					DataType:    telem.Float64T,
-					Virtual:     true,
-					Leaseholder: node.KeyFree,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &ch)
-				})).To(Succeed())
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Rename(ctx, ch.Key(), "dot.ted", false)
-				})).To(MatchError(ContainSubstring("cannot hold a '.' or invalid UTF-8")))
-			})
-			It("Should still reject empty names", func(ctx SpecContext) {
-				ch := channel.Channel{
-					Name:        "",
-					DataType:    telem.Float64T,
-					Virtual:     true,
-					Leaseholder: node.KeyFree,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &ch)
-				})).
-					To(MatchError(ContainSubstring("name: required")))
-			})
-			It("Should reject renaming to an empty name", func(ctx SpecContext) {
-				ch := channel.Channel{
-					Name:        "named",
-					DataType:    telem.Float64T,
-					Virtual:     true,
-					Leaseholder: node.KeyFree,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &ch)
-				})).To(Succeed())
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Rename(ctx, ch.Key(), "", false)
-				})).To(MatchError(ContainSubstring("name: required")))
-			})
-			It(
-				"Should allow renaming to a name with special characters",
-				func(ctx SpecContext) {
-					ch := channel.Channel{
-						Name:        "original_name",
-						DataType:    telem.TimestampT,
-						IsIndex:     true,
-						Leaseholder: 1,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &ch)
-					})).To(Succeed())
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Rename(
-							ctx,
-							ch.Key(),
-							"new name with spaces!",
-							false,
-						)
-					})).To(Succeed())
-					var retrieved channel.Channel
-					Expect(svc.NewRetrieve().
-						Where(channel.MatchKeys(ch.Key())).
-						Entry(&retrieved).
-						Exec(ctx, db)).To(Succeed())
-					Expect(retrieved.Name).To(Equal("new name with spaces!"))
-				},
-			)
-		})
-	})
-
 	Describe("Delete", Ordered, func() {
 		var (
 			dist testutil.Node
@@ -1730,8 +1564,8 @@ var _ = Describe("Writer", func() {
 				It("Should return an error", func(ctx SpecContext) {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).
-							Rename(ctx, ch.Key(), "invalid name", false)
-					})).To(MatchError(ContainSubstring("contains invalid characters")))
+							Rename(ctx, ch.Key(), "invalid.name", false)
+					})).To(MatchError(ContainSubstring(nameRule)))
 				})
 			})
 			Context("new name is empty", func() {

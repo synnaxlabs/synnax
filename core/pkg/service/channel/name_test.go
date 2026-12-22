@@ -42,8 +42,6 @@ var _ = Describe("Unique names", Ordered, func() {
 		db = node.DB
 		var cfg channel.ServiceConfig
 		cfg, groups = serviceConfig(ctx, node, node.DB)
-		// The index applies whatever the old name validation flag says.
-		cfg.ValidateNames = new(false)
 		svc = MustOpen(channel.OpenService(ctx, cfg))
 		folder = MustSucceed(
 			groups.CreateOrRetrieve(ctx, "Names", resource.TypeChannel),

@@ -41,8 +41,6 @@ var _ = Describe("Sibling moves and renames", Ordered, ContinueOnFailure, func()
 		dist = dtestutil.NewNode(ctx)
 		db = dist.DB
 		cfg, gs := serviceConfig(ctx, dist, dist.DB)
-		// The sibling rules hold whatever the name rule; free text needs it off.
-		cfg.ValidateNames = new(false)
 		groupSvc = gs
 		svc = MustOpen(channel.OpenService(ctx, cfg))
 	})
@@ -322,8 +320,6 @@ var _ = Describe("Sibling names over stored names in another form", func() {
 		"form", func(ctx SpecContext) {
 		fresh := dtestutil.NewNode(ctx)
 		cfg, groupSvc := serviceConfig(ctx, fresh, fresh.DB)
-		// The sibling rules hold whatever the name rule; free text needs it off.
-		cfg.ValidateNames = new(false)
 		// A v0.62 Core stored a name as sent, and the upgrade stores it in NFC.
 		stored := v1.Channel{
 			Name:        "Stand A\u030A brk2",
