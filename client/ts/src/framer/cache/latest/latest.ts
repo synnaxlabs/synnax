@@ -681,13 +681,6 @@ export class Latest {
       this.closedTotal -= s.length;
       this.appended -= s.length;
     });
-    // The stamps of the read replace those of the streamed samples with equal numbers,
-    // which the read holds too, so those go first.
-    const end = read.at(-1)?.timeRange.end;
-    const streamed =
-      this.dedupe !== "time" || end == null
-        ? spliced
-        : spliced.flatMap((s) => this.after(s, end) ?? []);
     addStamps();
     this.running = null;
     const { appended } = this;
@@ -699,7 +692,7 @@ export class Latest {
       this.closeLeading();
       this.restart(this.series.length, { after: this.end() });
     }
-    this.push(streamed, false);
+    this.push(spliced, false);
     this.unserved = this.total;
     this.snapshot = null;
   }
