@@ -14,7 +14,6 @@ import (
 	"math"
 	"os"
 	"slices"
-	"strconv"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -63,7 +62,7 @@ func span(first, last float64) []float64 {
 // overwrite puts the stamps to in the place of the stamps from in the files of ch.
 func overwrite(disk fs.FS, ch channel.Channel, from, to []telem.TimeStamp) {
 	GinkgoHelper()
-	dir := MustSucceed(disk.Sub(strconv.Itoa(int(ch.Key()))))
+	dir := MustSucceed(disk.Sub("cesium/" + ch.Key().String()))
 	found := 0
 	for _, info := range MustSucceed(dir.List("")) {
 		at := bytes.Index(
