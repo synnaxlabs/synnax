@@ -30,12 +30,13 @@ export const isScanDisabled = (
   return scanDisabledZ.safeParse(config).data?.disabled === true;
 };
 
-const NOT_TAKEN = "Setting saved, but the Driver did not take it";
+const NOT_READY = "Setting saved, but the Driver is not ready";
+const NO_ANSWER = "Setting saved, but the Driver did not take it";
 
-const notTaken = (reason: string = ""): status.Crude => ({
+const createWarning = (message: string, reason: string = ""): status.Crude => ({
   variant: "warning",
-  message: NOT_TAKEN,
-  description: `The setting applies when the Driver starts again. If the Driver comes back without a restart, set it again. ${reason}`,
+  message,
+  description: `The Driver takes the setting when it starts. If it only lost its connection to the Core, set it again once it is back. ${reason}`,
 });
 
 /**
@@ -59,12 +60,12 @@ export const setScanDisabled = async (
     );
   };
   await save(disabled);
-  if (!Rack.isReady(r)) return notTaken(r.status?.description);
+  if (!Rack.isReady(r)) return createWarning(NOT_READY, r.status?.description);
   let reply: task.Status;
   try {
     reply = await client.tasks.executeCommandSync({ task: scanner, type: "start" });
   } catch (error) {
-    return notTaken(status.fromException(error, NOT_TAKEN).description);
+    return createWarning(NO_ANSWER, status.fromException(error, NO_ANSWER).description);
   }
   if (reply.variant !== "error") return null;
   try {

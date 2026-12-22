@@ -123,7 +123,7 @@ describe("useToggleScanner", () => {
     await toggle();
     await expectNotification({
       variant: "warning",
-      message: "Setting saved, but the Driver did not take it",
+      message: "Setting saved, but the Driver is not ready",
     });
     expect(await isDisabled(scanTask.key)).toBe(true);
     // The Driver comes back, and the scanner never stopped.
