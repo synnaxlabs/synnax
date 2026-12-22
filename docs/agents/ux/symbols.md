@@ -231,8 +231,9 @@
 - The width of a readout covers the whole box, units included, so two readouts with one
   width are equally wide. With no width set, the box holds four digits in total,
   decimals included: 8888, 888.8, or 88.88. A percent holds 0 to 100, and a readout
-  beside a symbol holds the range of its rate. The box keeps its decimals and grows for
-  a longer number. A number too long for a width that the user set drops its decimals
+  beside a symbol holds the range of its rate. Scientific and engineering notation hold
+  a two-digit negative exponent instead. The box keeps its decimals and grows for a
+  longer number. A number too long for a width that the user set drops its decimals
   first, rounded, and gets them back 10 seconds after the last long number. The box
   grows only when the whole digits do not fit. A readout never hides a number behind a
   marker and never changes its notation.

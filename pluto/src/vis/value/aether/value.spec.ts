@@ -8,7 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import { theme } from "@synnaxlabs/lyra/theme";
-import { type bounds, box, color, notation, TimeSpan, xy } from "@synnaxlabs/x";
+import {
+  type bounds,
+  box,
+  color,
+  notation,
+  type text,
+  TimeSpan,
+  xy,
+} from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { telemTest } from "@/telem/aether/testutil";
@@ -440,15 +448,21 @@ describe("value/aether/Value", () => {
       {
         notation: n = "standard",
         precision = 2,
-      }: { notation?: notation.Notation; precision?: number } = {},
+        level = "p",
+      }: {
+        notation?: notation.Notation;
+        precision?: number;
+        level?: text.Level;
+      } = {},
     ) => {
-      const text = (v: number): string => notation.stringifyNumber(v, precision, n);
+      const format = (v: number): string => notation.stringifyNumber(v, precision, n);
       const sample = telemTest.source<number>(initial);
       const s = setup({
-        value: text(initial),
+        value: format(initial),
         state: {
           notation: n,
           precision,
+          level,
           group: { ...group, sample: telemTest.numberSourceSpec(sample) },
         },
       });
@@ -463,7 +477,7 @@ describe("value/aether/Value", () => {
       };
       const set = (v: number) => {
         sample.setValue(v);
-        s.source.setValue(text(v));
+        s.source.setValue(format(v));
         return frame();
       };
       return { frame, set, recorder: s.recorder };
@@ -612,6 +626,24 @@ describe("value/aether/Value", () => {
         const edge = range.lower < 0 ? EDGE : 1.5 * BASE;
         expect(state.groupWidth).toBe(characters * GLYPH_WIDTH + 2 * edge);
       });
+
+      it("should hold an exponent that the ends of its range do not have", () => {
+        const range = { lower: 0, upper: 100 };
+        const { frame, set } = show(100, { range }, { notation: "scientific" });
+        const { groupWidth } = frame().state;
+        expect(set(0.001).state.groupWidth).toBe(groupWidth);
+      });
+
+      it.each<text.Level>(["h1", "h4"])(
+        "should keep the sign of a number outside its range in an %s host",
+        (level) => {
+          const group = { range: { lower: 0, upper: 100 } };
+          const { frame, recorder } = show(-100, group, { level });
+          expect(frame().texts).toEqual(["-", "100.00"]);
+          // The glyph of the sign starts at least a pixel after its origin.
+          expect(fillTextAt(recorder, "-")?.x).toBeGreaterThan(-1);
+        },
+      );
 
       it("should widen its host for a number outside its range", () => {
         const { frame, set } = show(50, { range: { lower: 0, upper: 100 } });

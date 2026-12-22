@@ -103,20 +103,22 @@ const UNITS_WEIGHT = 400;
 // How many digits a group with no width and no range holds, decimals included.
 const DIGITS = 4;
 
-// widestOf returns a text as wide as a number needs in a group with no width.
+// widestOf returns a text as wide as a number needs in a group with no width. A number
+// inside a range can have a longer exponent than its ends, so only the standard
+// notation reads the range.
 const widestOf = (
   precision: number,
   n: notation.Notation,
   range?: bounds.Bounds,
 ): string => {
+  if (n === "scientific") return notation.stringifyNumber(8e-88, precision, n);
+  if (n === "engineering") return notation.stringifyNumber(888e-87, precision, n);
   if (range != null) {
     const ends = [range.lower, range.upper].map((v) =>
       unsigned(notation.stringifyNumber(v, precision, n)).replace(/\d/g, "8"),
     );
     return ends[0].length > ends[1].length ? ends[0] : ends[1];
   }
-  if (n === "scientific") return notation.stringifyNumber(8e-88, precision, n);
-  if (n === "engineering") return notation.stringifyNumber(888e-87, precision, n);
   const whole = Number("8".repeat(Math.max(1, DIGITS - precision)));
   return notation.stringifyNumber(whole, precision, n);
 };
@@ -184,6 +186,8 @@ interface InternalState {
   staleness: staleness.Registration;
   sample: telem.NumberSource;
   unitsWidth: number;
+  // A text as wide as a group with no width holds.
+  widest: string;
   // The room that recent numbers took on each side of their decimals.
   recentWhole: RecentWidth;
   recentExponent: RecentWidth;
@@ -226,6 +230,7 @@ export class Value
       i.sample,
     );
     i.unitsWidth = this.measureUnits(group?.units ?? "");
+    i.widest = widestOf(this.state.precision, this.state.notation, group?.range);
     i.recentWhole ??= new RecentWidth();
     i.recentExponent ??= new RecentWidth();
     i.backgroundTelem = telem.useSource(
@@ -291,21 +296,23 @@ export class Value
     return renderCtx.text.width(units, font) + t.sizes.base;
   }
 
-  // groupEdge is the least space on each side of a group. It holds a negative sign,
-  // unless the range has no negative number.
+  // groupEdge is the least space on each side of a group. It holds a negative sign with
+  // a gap beside it. A range with no negative number needs no gap, only the room for
+  // the sign of a number outside it.
   private get groupEdge(): number {
-    const { sizes } = this.internal.theme;
+    const { base } = this.internal.theme.sizes;
     const range = this.state.group?.range;
-    if (range != null && range.lower >= 0) return Math.round(sizes.base * 1.5);
-    return Math.max(sizes.base * 2, Math.ceil(this.textWidth("-") + sizes.base / 2));
+    if (range != null && range.lower >= 0)
+      return Math.max(
+        Math.round(base * 1.5),
+        Math.floor(this.fontHeight * NEGATIVE_SIGN_OFFSET),
+      );
+    return Math.max(base * 2, Math.ceil(this.textWidth("-") + base / 2));
   }
 
   private get defaultGroupWidth(): number {
-    const { precision, notation: n, group } = this.state;
-    const widest = widestOf(precision, n, group?.range);
-    return Math.ceil(
-      this.textWidth(widest) + 2 * this.groupEdge + this.internal.unitsWidth,
-    );
+    const { widest, unitsWidth } = this.internal;
+    return Math.ceil(this.textWidth(widest) + 2 * this.groupEdge + unitsWidth);
   }
 
   // slot returns the room that text takes when it holds the room of the longest recent
