@@ -1201,7 +1201,8 @@ TEST(ChannelStateTest, MostAdded_CountsUntilTheReadsAreCleared) {
         }
     );
     EXPECT_EQ(channel_state.most_added(), 0);
-    for (const types::ChannelKey key: {1, 2, 1, 1})
+    // The program does not name channel 3.
+    for (const types::ChannelKey key: {3, 3, 3, 3, 1, 2, 1, 1})
         channel_state.ingest(::x::telem::Frame(key, ::x::telem::Series(1.0f)));
     EXPECT_EQ(channel_state.most_added(), 3);
     ::x::telem::Frame out;

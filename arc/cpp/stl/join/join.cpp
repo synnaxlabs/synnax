@@ -169,7 +169,7 @@ Join::push(const size_t i, const x::telem::Series &data, const x::telem::Series 
     }
     if (this->automatic && !t.empty()) {
         in.trim();
-        this->automatic->inputs[i].arrive(this->automatic->now());
+        this->automatic->arrive(i);
     }
     return x::errors::NIL;
 }

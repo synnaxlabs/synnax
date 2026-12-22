@@ -122,13 +122,34 @@ std::optional<std::int64_t> Join::Median::median_with(const std::int64_t interva
 void Join::Timed::arrive(const std::int64_t now) {
     if (this->pushed && now > this->arrived) this->arrivals.add(now - this->arrived);
     this->arrived = std::max(this->arrived, now);
+    this->quiet_from = this->arrived;
     this->pushed = true;
+}
+
+bool Join::Timed::fast() {
+    const auto median = this->samples.median();
+    return median.has_value() && *median <= FASTEST;
 }
 
 std::int64_t Join::Timed::stops_at() {
     // Of two intervals, one long pause does not count.
     const auto usual = this->arrivals.low().value_or(0);
-    return this->arrived + std::max(STOP, FRAMES * usual) + 1;
+    return this->quiet_from + std::max(STOP, FRAMES * usual) + 1;
+}
+
+void Join::Auto::arrive(const size_t i) {
+    const auto at = this->now();
+    const auto sends = [](Timed &in) { return in.pushed && in.fast(); };
+    if (sends(this->inputs[i]) && std::ranges::all_of(this->inputs, [&](Timed &in) {
+            return !sends(in) || in.stops_at() <= at;
+        })) {
+        auto last = std::numeric_limits<std::int64_t>::min();
+        for (auto &in: this->inputs)
+            if (sends(in)) last = std::max(last, in.arrived);
+        for (auto &in: this->inputs)
+            if (sends(in) && last < in.stops_at()) in.quiet_from += at - last;
+    }
+    this->inputs[i].arrive(at);
 }
 
 void Join::Auto::wake_for(const size_t i) {
@@ -152,7 +173,7 @@ x::errors::Error Join::automate(const Config &cfg) {
         const auto &in = this->inputs[i];
         stamped = stamped || !in.arrival_timed;
         a->bulk = a->bulk && in.density > 0 && !in.arrival_timed;
-        a->inputs[i].arrived = cfg.now();
+        a->inputs[i].arrived = a->inputs[i].quiet_from = cfg.now();
     }
     if (!stamped)
         return x::errors::Error(

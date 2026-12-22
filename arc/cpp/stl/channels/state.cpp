@@ -219,7 +219,7 @@ void State::ingest(const x::telem::Frame &frame) {
         );
         series.push_back(std::move(buffered));
         ingested++;
-        this->most = std::max(this->most, ++added);
+        if (this->data_types.contains(key)) this->most = std::max(this->most, ++added);
     }
 }
 

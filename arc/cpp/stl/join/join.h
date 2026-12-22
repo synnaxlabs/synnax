@@ -65,7 +65,8 @@ struct Input {
 ///
 /// The join does not wait for an input that cannot change the lead. An input that can
 /// has stopped when no samples of it arrived for STOP, or for 3 of its usual intervals
-/// between arrivals if that is longer. Before the first push of an input, the join also
+/// between arrivals if that is longer. A time in which every fast input was quiet past
+/// its own limit does not count. Before the first push of an input, the join also
 /// waits where it would pass a loaded sample that a push can still bring. The first
 /// stamp that it passes does not wait so. A sample that arrives after the join passed
 /// its stamp counts 1 ns after the last passed stamp, or makes no output when the join
@@ -231,11 +232,16 @@ class Join {
         /// the join's start before one.
         Median arrivals;
         std::int64_t arrived = 0;
+        /// @brief the time from which the input counts as quiet: arrived, or later when
+        /// a pause of all fast inputs came after it.
+        std::int64_t quiet_from = 0;
         bool pushed = false;
         Counted held;
 
         /// @brief records a push at now.
         void arrive(std::int64_t now);
+        /// @brief reports whether the input is fast at its held sample.
+        [[nodiscard]] bool fast();
         /// @brief returns the first time at which the input has stopped if no samples
         /// of it arrive.
         [[nodiscard]] std::int64_t stops_at();
@@ -255,6 +261,10 @@ class Join {
 
     /// @brief the state of a join with no primary.
     struct Auto {
+        /// @brief records a push of input i. When it ends a pause, which is a time in
+        /// which every fast input was quiet for long enough to stop, the pause does not
+        /// count toward the stop of an input that had not stopped before it.
+        void arrive(size_t i);
         /// @brief sets wake to when input i has stopped, unless it is earlier.
         void wake_for(size_t i);
 

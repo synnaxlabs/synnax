@@ -349,14 +349,14 @@ TEST(JoinNode, TakesTheSeriesOfOneStepAsOneArrival) {
     for (int i = 0; i < 4; i++) {
         now = secs(i + 1);
         const auto s = static_cast<double>(i);
-        // The last frame has a sample of input 0 that waits for input 1.
-        auto a = std::vector{s, s + 0.5};
-        if (i == 3) a.push_back(s + 0.75);
-        setup.write(0, a, a);
-        setup.write(1, {s}, {s});
+        // The last frame has a sample of input 1 that waits for input 0, which leads.
+        auto other = std::vector{s, s + 0.5};
+        if (i == 3) other.push_back(s + 0.75);
+        setup.write(1, other, other, 0, 2);
+        setup.write(0, {s}, {s}, 0, 1);
         ctx.cycle.more = true;
         ASSERT_NIL(node->next(ctx));
-        setup.write(1, {s + 0.5}, {s + 0.5}, 1);
+        setup.write(0, {s + 0.5}, {s + 0.5}, 1, 1);
         ctx.cycle.more = false;
         ASSERT_NIL(node->next(ctx));
     }
