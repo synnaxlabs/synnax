@@ -33,7 +33,7 @@ var _ = Describe("Check: the count over a lead that comes back", func() {
 			Expect(kept(together, own)).To(Equal(every(0, 8)))
 
 			s := stride.New(2)
-			var values, times []int64
+			values, times := make([]int64, 0, 9), make([]int64, 0, 9)
 			for _, p := range parts {
 				one := []stretch{p}
 				fr := s.Sample(add(add(framer.Frame{}, k, own, one), own, 0, one))
