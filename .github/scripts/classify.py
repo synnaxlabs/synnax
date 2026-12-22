@@ -42,6 +42,8 @@ HUMAN_TIERS = {HUMAN, "review/light", "review/thorough"}
 # its own result, so it always gets a human.
 CLASSIFIER_PATHS = (
     ".github/scripts/classify.py",
+    ".github/scripts/gh.py",
+    ".github/scripts/gh_api.sh",
     ".github/scripts/pick_surfaces.py",
     ".github/scripts/surface.sh",
     ".github/workflows/check.classify.yaml",
