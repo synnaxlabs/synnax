@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http/httptest"
 	"runtime"
+	"strconv"
 	"time"
 	"uuid"
 
@@ -342,7 +343,7 @@ var _ = Describe("Read task", func() {
 	It("Should stop on a stream with no H.264 or H.265 video", func(ctx SpecContext) {
 		cam := newCamera(cameraConfig{format: &format.VP8{PayloadTyp: 96}})
 		t, _ := read(ctx, cam.port, newFactory())
-		stat := eventually(ctx, t, status.VariantError, "Set the video encoding")
+		stat := eventually(ctx, t, status.VariantError, "has no H.264 or H.265 video")
 		Expect(stat.Details.Running).To(BeFalse())
 	})
 
@@ -371,9 +372,42 @@ var _ = Describe("Read task", func() {
 			Expect(cam.logins.Load()).To(Equal(int64(1)))
 		})
 
+		It("Should send no login to another address", func(ctx SpecContext) {
+			other := newCamera(cameraConfig{
+				format: h264Format(), user: "viewer", password: "p@ss:/word",
+			})
+			address := net.JoinHostPort("127.0.0.1", strconv.Itoa(int(other.port)))
+			cam.locations = map[string]string{livePath: "rtsp://" + address + livePath}
+			t, _ := read(ctx, cam.port, newFactory(), withLogin(ctx, "p@ss:/word"))
+			stat := eventually(
+				ctx,
+				t,
+				status.VariantError,
+				"sends the task to "+address,
+			)
+			Expect(stat.Details.Running).To(BeFalse())
+			Expect(other.path.Load()).To(BeNil())
+			Expect(other.logins.Load()).To(BeZero())
+		})
+
+		It("Should follow a camera to another path", func(ctx SpecContext) {
+			address := net.JoinHostPort("127.0.0.1", strconv.Itoa(int(cam.port)))
+			cam.locations = map[string]string{livePath: "rtsp://" + address + "/moved"}
+			_, v := read(ctx, cam.port, newFactory(), withLogin(ctx, "p@ss:/word"))
+			cam.waitForTask()
+			cam.send(h264Key(1))
+			Expect(v.next()).To(Equal(h264KeySample(1)))
+			Expect(cam.path.Load()).To(Equal("/moved"))
+		})
+
 		It("Should ask for a login when the camera has none", func(ctx SpecContext) {
 			t, _ := read(ctx, cam.port, newFactory())
-			stat := eventually(ctx, t, status.VariantError, "Set the user name")
+			stat := eventually(
+				ctx,
+				t,
+				status.VariantError,
+				"needs a login. Set the user name",
+			)
 			Expect(stat.Details.Running).To(BeFalse())
 		})
 	})
