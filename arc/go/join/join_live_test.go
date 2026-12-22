@@ -151,8 +151,7 @@ var _ = Describe("Join", func() {
 		})
 
 		Describe("Load", func() {
-			It("Should refuse a load of the primary after its first push "+
-				"(Join.Load: none after the input's first push of samples)", func() {
+			It("Should refuse a load of the primary after its first push", func() {
 				j := newLive(0, false)
 				Expect(j.Push(0, values(1), stamps(0, 10))).To(Succeed())
 				Expect(j.Load(0, values(2), stamps(1, 11))).

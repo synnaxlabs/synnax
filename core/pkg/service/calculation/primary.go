@@ -44,30 +44,7 @@ func LastSample(
 	ch channel.Channel,
 	end telem.TimeStamp,
 ) (data, time telem.Series, err error) {
-	if ch.Virtual {
-		return data, time, nil
-	}
-	fr, err := lastSamples(ctx, frm, channel.Keys{ch.Key()}, end, 1)
-	if err != nil {
-		return data, time, err
-	}
-	samples, stamps := fr.Get(ch.Key()).Series, fr.Get(ch.Index()).Series
-	if len(samples) == 0 || len(stamps) == 0 {
-		return data, time, nil
-	}
-	newest, stamp := samples[len(samples)-1], stamps[len(stamps)-1]
-	if newest.Len() == 0 || stamp.Len() == 0 {
-		return data, time, nil
-	}
-	// A read never splits a run of equal stamps, which an upgraded root can hold, so it
-	// can give more than one sample. A sample from before a change of the data type can
-	// be one that the new type does not hold, which leaves the join as if ch had no
-	// sample.
-	converted, err := telem.Convert(newest.Last(), ch.DataType)
-	if err != nil {
-		return data, time, nil
-	}
-	return converted, stamp.Last(), nil
+	return storedSamples(ctx, frm, ch, end, end, 1)
 }
 
 const (
@@ -91,13 +68,25 @@ func SamplesFrom(
 	ch channel.Channel,
 	at telem.TimeStamp,
 ) (data, time telem.Series, err error) {
+	return storedSamples(ctx, frm, ch, at, telem.TimeStampMax, loadChunk)
+}
+
+// storedSamples returns what SamplesFrom does, of the samples before end. It reads
+// chunk samples at a time.
+func storedSamples(
+	ctx context.Context,
+	frm *framer.Service,
+	ch channel.Channel,
+	at, end telem.TimeStamp,
+	chunk int64,
+) (data, time telem.Series, err error) {
 	if ch.Virtual {
 		return data, time, nil
 	}
 	it, err := frm.OpenIterator(ctx, framer.IteratorConfig{
 		Keys:      channel.Keys{ch.Key()},
-		Bounds:    telem.TimeRange{Start: telem.TimeStampMin, End: telem.TimeStampMax},
-		ChunkSize: loadChunk,
+		Bounds:    telem.TimeRange{Start: telem.TimeStampMin, End: end},
+		ChunkSize: chunk,
 	})
 	if err != nil {
 		return data, time, err
@@ -113,14 +102,23 @@ func SamplesFrom(
 	if err = errors.Combine(it.Error(), it.Close()); err != nil {
 		return data, time, err
 	}
-	data = flatten(newestOf(samples, ch.DataType))
-	time = lastOf(flatten(stamps), data.Len())
-	// A read never splits a run of equal stamps, which an upgraded root can hold. The
-	// last of them is the value to hold, and a join skips each after the first.
-	if data.Len() > 0 && time.ValueAt[telem.TimeStamp](-1) <= at {
-		return data.Last(), time.Last(), nil
+	time = flatten(stamps)
+	newest, _, ok := lo.FindLastIndexOf(
+		samples.Series,
+		func(s telem.Series) bool { return s.Len() > 0 },
+	)
+	if !ok || time.Len() == 0 {
+		return telem.Series{}, telem.Series{}, nil
 	}
-	return data, time, nil
+	// With no later sample, the last one is the only one to hold. It converts alone, so
+	// an older one that the data type of ch does not hold cannot drop it. A read never
+	// splits a run of equal stamps, which an upgraded root can hold, and a join would
+	// skip each of them after the first.
+	if time.ValueAt[telem.TimeStamp](-1) <= at {
+		samples.Series = []telem.Series{newest.Last()}
+	}
+	data = flatten(newestOf(samples, ch.DataType))
+	return data, lastOf(time, data.Len()), nil
 }
 
 func sizeOf(m telem.MultiSeries) telem.Size {

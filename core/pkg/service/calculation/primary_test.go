@@ -146,6 +146,60 @@ var _ = Describe("LastSample", func() {
 			Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(20, 20)))
 		})
 
+	// retyped returns a channel that stores before, one sample per second from 1 s, and
+	// then changes to dataType and stores after in the seconds that follow.
+	retyped := func(
+		ctx SpecContext,
+		before, after telem.Series,
+		dataType telem.DataType,
+	) channel.Channel {
+		GinkgoHelper()
+		index := channel.Channel{
+			Name:     channeltestutil.UniqueChannelName(),
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return channels.NewWriter(tx).Create(ctx, &index)
+		})).To(Succeed())
+		data := channel.Channel{
+			Name:       channeltestutil.UniqueChannelName(),
+			DataType:   before.DataType,
+			LocalIndex: index.LocalKey,
+		}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return channels.NewWriter(tx).Create(ctx, &data)
+		})).To(Succeed())
+		// write stores samples from the stamp of start seconds, one second apart.
+		write := func(start int, samples telem.Series) {
+			GinkgoHelper()
+			stamps := seconds(start, start+int(samples.Len())-1)
+			w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
+				Keys:           channel.Keys{index.Key(), data.Key()},
+				Start:          stamps[0],
+				Sync:           new(true),
+				ControlSubject: control.Subject{Name: "type_change"},
+			}))
+			Expect(w.Write(frame.NewMulti(
+				channel.Keys{index.Key(), data.Key()},
+				[]telem.Series{telem.NewSeries(stamps), samples},
+			))).To(BeTrue())
+			_, authorized := MustSucceed2(w.Commit())
+			Expect(authorized).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+		}
+		write(1, before)
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return channels.NewWriter(tx).
+				ChangeDataType(ctx, data.Key(), dataType)
+		})).To(Succeed())
+		data.DataType = dataType
+		if after.Len() > 0 {
+			write(1+int(before.Len()), after)
+		}
+		return data
+	}
+
 	DescribeTable(
 		"Should give a sample from before a change of the data type in the new type",
 		func(
@@ -155,54 +209,17 @@ var _ = Describe("LastSample", func() {
 			at int,
 			want telem.Series,
 		) {
-			index := channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
-				DataType: telem.TimestampT,
-				IsIndex:  true,
-			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channels.NewWriter(tx).Create(ctx, &index)
-			})).To(Succeed())
-			data := channel.Channel{
-				Name:       channeltestutil.UniqueChannelName(),
-				DataType:   before.DataType,
-				LocalIndex: index.LocalKey,
-			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channels.NewWriter(tx).Create(ctx, &data)
-			})).To(Succeed())
-			// write stores samples from the stamp of start seconds, one second apart.
-			write := func(start int, samples telem.Series) {
-				GinkgoHelper()
-				stamps := seconds(start, start+int(samples.Len())-1)
-				w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
-					Keys:           channel.Keys{index.Key(), data.Key()},
-					Start:          stamps[0],
-					Sync:           new(true),
-					ControlSubject: control.Subject{Name: "type_change"},
-				}))
-				Expect(w.Write(frame.NewMulti(
-					channel.Keys{index.Key(), data.Key()},
-					[]telem.Series{telem.NewSeries(stamps), samples},
-				))).To(BeTrue())
-				_, authorized := MustSucceed2(w.Commit())
-				Expect(authorized).To(BeTrue())
-				Expect(w.Close()).To(Succeed())
-			}
-			write(1, before)
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channels.NewWriter(tx).
-					ChangeDataType(ctx, data.Key(), want.DataType)
-			})).To(Succeed())
-			data.DataType = want.DataType
-			if after.Len() > 0 {
-				write(1+int(before.Len()), after)
-			}
+			data := retyped(ctx, before, after, want.DataType)
 			d, t := MustSucceed2(
 				calculation.LastSample(ctx, node.Framer, data, telem.TimeStampMax),
 			)
 			Expect(d.Len()).To(Equal(want.Len()))
 			Expect(t.Len()).To(Equal(want.Len()))
+			from, fromTime := MustSucceed2(
+				calculation.SamplesFrom(ctx, node.Framer, data, telem.TimeStampMax),
+			)
+			Expect(from.Data).To(Equal(d.Data))
+			Expect(fromTime.Len()).To(Equal(want.Len()))
 			if want.Len() == 0 {
 				return
 			}
@@ -224,6 +241,13 @@ var _ = Describe("LastSample", func() {
 			telem.NewSeriesV(4.5, 5.5),
 			5,
 			telem.NewSeriesV(5.5),
+		),
+		Entry(
+			"when an older sample is out of its range",
+			telem.NewSeriesV[int64](300, 5),
+			telem.Series{},
+			2,
+			telem.NewSeriesV[uint8](5),
 		),
 		Entry(
 			"but give none for text that no number holds",
@@ -266,6 +290,34 @@ var _ = Describe("LastSample", func() {
 		Entry("between two samples", 4990*telem.SecondTS+1, 4990),
 		Entry("several chunks back", 100*telem.SecondTS, 100),
 		Entry("before each sample", telem.TimeStamp(1), 1),
+	)
+
+	DescribeTable(
+		"Should return the samples around a change of the data type in the new type",
+		func(ctx SpecContext, before, after telem.Series, first int, want telem.Series) {
+			data := retyped(ctx, before, after, want.DataType)
+			d, t := MustSucceed2(
+				calculation.SamplesFrom(ctx, node.Framer, data, telem.SecondTS),
+			)
+			Expect(d.DataType).To(Equal(want.DataType))
+			Expect(d.Data).To(Equal(want.Data))
+			Expect(t.Unmarshal[telem.TimeStamp]()).
+				To(Equal(seconds(first, first+int(want.Len())-1)))
+		},
+		Entry(
+			"when each older sample converts",
+			telem.NewSeriesV[float32](1, 2, 3),
+			telem.NewSeriesV(4.5, 5.5),
+			1,
+			telem.NewSeriesV(1, 2, 3, 4.5, 5.5),
+		),
+		Entry(
+			"but only those after text that no number holds",
+			telem.NewSeriesV("a", "b", "c"),
+			telem.NewSeriesV[int64](4, 5),
+			4,
+			telem.NewSeriesV[int64](4, 5),
+		),
 	)
 
 	It("Should return at most what a live join keeps, up to the newest sample",

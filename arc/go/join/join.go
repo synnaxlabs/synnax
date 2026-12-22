@@ -136,8 +136,7 @@ type input struct {
 	last  telem.TimeStamp
 	added bool
 	// loadedTo is the last stamp that Load added, and loaded is false when Load added
-	// none. pushed is true once a push carried samples, after which Load refuses the
-	// input.
+	// none. pushed is true once a push carried samples.
 	loadedTo telem.TimeStamp
 	loaded   bool
 	pushed   bool
@@ -213,8 +212,8 @@ func validateInput(cfg Config, i int) error {
 // each sample whose stamp does not follow the one before it. After the first push of an
 // input other than the primary, it takes only the samples from before that push, and
 // none once it has passed a sample of the input. A history join refuses a stamp that
-// does not follow, and a load after the input's first push. No join loads samples for
-// an arrival-timed input.
+// does not follow, and a load after the input's first push. Each join refuses a load of
+// the primary after its first push, and any load of an arrival-timed input.
 func (j *Join) Load(i int, data, t telem.Series) error {
 	if err := j.validate(i, data, t); err != nil {
 		return err
