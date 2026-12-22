@@ -860,6 +860,33 @@ var _ = Describe("Channels with no index", func() {
 				Expect(samples).To(Equal([]int64{10, 50, 60}))
 			})
 
+		It(
+			"Should give the channel to a session after one that never wrote releases it",
+			func(ctx SpecContext) {
+				k := data(ctx)
+				first := session(
+					ctx,
+					"first",
+					control.AuthorityAbsolute,
+					telem.SecondTS,
+					k,
+				)
+				setAuthority(first, 0)
+				second := MustSucceed(open(ctx, writer.Config{
+					Keys:              channel.Keys{k},
+					Start:             2 * telem.SecondTS,
+					Authorities:       []control.Authority{control.AuthorityAbsolute},
+					ControlSubject:    control.Subject{Name: "second", Key: "second"},
+					ErrOnUnauthorized: new(true),
+				}))
+				write(second, k, 2, 20)
+				Expect(second.Close()).To(Succeed())
+				write(first, k, 9, 90)
+				samples, _ := read(ctx, k)
+				Expect(samples).To(Equal([]int64{20, 90}))
+			},
+		)
+
 		It("Should fail a first write of a session with no start that overlaps the "+
 			"samples of the other session", func(ctx SpecContext) {
 			k := data(ctx)
