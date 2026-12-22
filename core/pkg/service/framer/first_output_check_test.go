@@ -28,6 +28,124 @@ type sumSample struct {
 	useOutput
 }
 
+// sumInputs is the number of inputs of a sum.
+const sumInputs = 2
+
+// sumModel decides the live outputs of a + b, a calculation with no primary. Input 0 is
+// a, and input 1 is b.
+type sumModel struct {
+	stamps  [sumInputs][]telem.TimeStamp
+	values  [sumInputs][]float64
+	next    [sumInputs]int
+	decided telem.TimeStamp
+	outputs []useOutput
+}
+
+// sumRates is what the inputs of a sum show at a stamp: how many samples of each are at
+// or before it, and which have a sample at it. An input has a median gap in known when
+// it has a sample at the stamp or after it, else in could.
+type sumRates struct {
+	held         [sumInputs]int
+	own          [sumInputs]bool
+	known, could [sumInputs]telem.TimeSpan
+}
+
+// medianGap returns the median of the last 16 gaps, or 0 when there are less than 2 of
+// them or it is above 0.75 s.
+func medianGap(stamps []telem.TimeStamp) telem.TimeSpan {
+	var gaps []telem.TimeSpan
+	for k := max(1, len(stamps)-16); k < len(stamps); k++ {
+		gaps = append(gaps, telem.TimeSpan(stamps[k]-stamps[k-1]))
+	}
+	if len(gaps) < 2 {
+		return 0
+	}
+	slices.Sort(gaps)
+	m := (gaps[(len(gaps)-1)/2] + gaps[len(gaps)/2]) / 2
+	if m > 750*telem.Millisecond {
+		return 0
+	}
+	return m
+}
+
+// leadOf returns the first input that no other one beats by more than 1.4 times, or -1.
+func leadOf(medians [sumInputs]telem.TimeSpan) int {
+	for i, m := range medians {
+		if other := medians[1-i]; m > 0 && (other == 0 || 5*m <= 7*other) {
+			return i
+		}
+	}
+	return -1
+}
+
+// settled reports whether lead stays the lead when one or both of the inputs that could
+// send again do so.
+func (r sumRates) settled(lead int) bool {
+	both := r.known
+	for i := range sumInputs {
+		one := r.known
+		one[i] = max(one[i], r.could[i])
+		both[i] = one[i]
+		if leadOf(one) != lead {
+			return false
+		}
+	}
+	return leadOf(both) == lead
+}
+
+// nextStamp returns the first stamp that is not decided. It returns false when there is
+// none.
+func (m *sumModel) nextStamp() (telem.TimeStamp, bool) {
+	stamp := telem.TimeStampMax
+	for i := range sumInputs {
+		if m.next[i] < len(m.stamps[i]) {
+			stamp = min(stamp, m.stamps[i][m.next[i]])
+		}
+	}
+	return max(stamp, m.decided+1), stamp != telem.TimeStampMax
+}
+
+// rates returns what the inputs show at stamp.
+func (m *sumModel) rates(stamp telem.TimeStamp) (r sumRates) {
+	for i, stamps := range m.stamps {
+		for r.held[i] < len(stamps) && stamps[r.held[i]] <= stamp {
+			r.held[i]++
+		}
+		if r.held[i] == 0 {
+			continue
+		}
+		r.own[i] = stamps[r.held[i]-1] == stamp
+		gap := medianGap(stamps[:r.held[i]])
+		if r.own[i] || r.held[i] < len(stamps) {
+			r.known[i] = gap
+		} else {
+			r.could[i] = gap
+		}
+	}
+	return r
+}
+
+// decide decides the next stamp. It returns false when there is none, or when the stamp
+// has to wait for more samples.
+func (m *sumModel) decide() bool {
+	stamp, ok := m.nextStamp()
+	if !ok {
+		return false
+	}
+	r := m.rates(stamp)
+	lead, ready := leadOf(r.known), r.held[0] > 0 && r.held[1] > 0
+	if ready && !r.settled(lead) {
+		return false
+	}
+	m.decided, m.next = stamp, r.held
+	if ready && (lead < 0 || r.own[lead]) {
+		m.outputs = append(m.outputs, useOutput{
+			useSeconds(stamp), m.values[0][r.held[0]-1] + m.values[1][r.held[1]-1],
+		})
+	}
+	return true
+}
+
 // sumOutputs returns the live outputs of a + b, a calculation with no primary, when the
 // samples of a, input 0, and b arrive one at a time in the order of arrived. It leaves
 // out the outputs that wait for an input to stop.
@@ -36,101 +154,15 @@ type sumSample struct {
 // that have arrived. It waits while an input that is fast on those could change the
 // lead by sending again. A stamp before the first sample of an input is decided at
 // once, with no output. A sample that is late counts 1 ns after the last decided stamp.
-func sumOutputs(arrived []sumSample) (outputs []useOutput) {
-	const inputs = 2
-	var (
-		stamps  [inputs][]telem.TimeStamp
-		values  [inputs][]float64
-		next    [inputs]int
-		decided telem.TimeStamp
-	)
-	// median returns that of the last 16 gaps, or 0 when there are less than 2 of them
-	// or it is above 0.75 s.
-	median := func(stamps []telem.TimeStamp) telem.TimeSpan {
-		var gaps []telem.TimeSpan
-		for k := max(1, len(stamps)-16); k < len(stamps); k++ {
-			gaps = append(gaps, telem.TimeSpan(stamps[k]-stamps[k-1]))
-		}
-		if len(gaps) < 2 {
-			return 0
-		}
-		slices.Sort(gaps)
-		m := (gaps[(len(gaps)-1)/2] + gaps[len(gaps)/2]) / 2
-		if m > 750*telem.Millisecond {
-			return 0
-		}
-		return m
-	}
-	// leader returns the first input that no other one beats by more than 1.4 times.
-	leader := func(medians [inputs]telem.TimeSpan) int {
-		for i, m := range medians {
-			if other := medians[1-i]; m > 0 && (other == 0 || 5*m <= 7*other) {
-				return i
-			}
-		}
-		return -1
-	}
-	decide := func() bool {
-		stamp := telem.TimeStampMax
-		for i := range inputs {
-			if next[i] < len(stamps[i]) {
-				stamp = min(stamp, stamps[i][next[i]])
-			}
-		}
-		if stamp == telem.TimeStampMax {
-			return false
-		}
-		stamp = max(stamp, decided+1)
-		var (
-			held        [inputs]int
-			runs, could [inputs]telem.TimeSpan
-			own         [inputs]bool
-		)
-		for i := range inputs {
-			for held[i] < len(stamps[i]) && stamps[i][held[i]] <= stamp {
-				held[i]++
-			}
-			if held[i] == 0 {
-				continue
-			}
-			own[i] = stamps[i][held[i]-1] == stamp
-			if m := median(stamps[i][:held[i]]); own[i] || held[i] < len(stamps[i]) {
-				runs[i] = m
-			} else {
-				could[i] = m
-			}
-		}
-		lead, ready := leader(runs), held[0] > 0 && held[1] > 0
-		if ready {
-			for i := range inputs {
-				then := runs
-				then[i] = max(then[i], could[i])
-				if leader(then) != lead {
-					return false
-				}
-			}
-			both := [inputs]telem.TimeSpan{
-				max(runs[0], could[0]), max(runs[1], could[1]),
-			}
-			if leader(both) != lead {
-				return false
-			}
-		}
-		decided, next = stamp, held
-		if ready && (lead < 0 || own[lead]) {
-			outputs = append(outputs, useOutput{
-				useSeconds(stamp), values[0][held[0]-1] + values[1][held[1]-1],
-			})
-		}
-		return true
-	}
+func sumOutputs(arrived []sumSample) []useOutput {
+	var m sumModel
 	for _, s := range arrived {
-		stamps[s.input] = append(stamps[s.input], useStamp(s.stamp))
-		values[s.input] = append(values[s.input], s.value)
-		for decide() {
+		m.stamps[s.input] = append(m.stamps[s.input], useStamp(s.stamp))
+		m.values[s.input] = append(m.values[s.input], s.value)
+		for m.decide() {
 		}
 	}
-	return outputs
+	return m.outputs
 }
 
 var _ = Describe("Check: the first outputs of a calculation", func() {
