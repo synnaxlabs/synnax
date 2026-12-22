@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, type destructor, type dimensions, videoCodecZ, xy } from "@synnaxlabs/x";
+import {
+  box,
+  type destructor,
+  type dimensions,
+  TimeSpan,
+  videoCodecZ,
+  xy,
+} from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
@@ -29,9 +36,9 @@ export const videoStateZ = staleness.stateZ.extend({
   /** The codec of the stream when this machine does not play it. The worker sets it. */
   unsupported: videoCodecZ.optional(),
   /**
-   * The time of the picture while the view is paused or stale: a decimal count of
-   * nanoseconds, since a number cannot hold it exactly. The worker sets it, and leaves
-   * it empty otherwise.
+   * The second of the picture's time while the view is paused or stale: a decimal
+   * count of nanoseconds, since a number cannot hold it exactly. The worker sets it,
+   * and leaves it empty otherwise.
    */
   pictureTime: z.string().default(""),
 });
@@ -106,8 +113,12 @@ export class Video extends aether.Leaf<typeof videoStateZ, InternalState> {
     const { data, end } = i.telem.value();
     const empty = data == null;
     const { unsupported } = i.telem.wrapped;
+    // On a slow link each picture arrives stale, so an exact time would cross to main
+    // once a picture.
     const pictureTime =
-      (s.paused || s.stale) && end != null ? String(end.valueOf()) : "";
+      (s.paused || s.stale) && end != null
+        ? String(end.truncate(TimeSpan.SECOND).valueOf())
+        : "";
     if (
       empty === s.empty &&
       unsupported === s.unsupported &&

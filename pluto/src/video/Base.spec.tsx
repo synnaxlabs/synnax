@@ -83,7 +83,7 @@ describe("Video.Base", () => {
   it("should say how long no picture has come", async () => {
     await mount();
     await show(TimeSpan.minutes(3));
-    expect(await screen.findByText("No new picture for 3min")).toBeTruthy();
+    expect(await screen.findByText(/^No new picture for 3min( \d+s)?$/)).toBeTruthy();
     expect(screen.queryByText("Live")).toBeNull();
   });
 

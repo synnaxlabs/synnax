@@ -36,6 +36,10 @@ describe("video/aether/Video", () => {
     source.setValue(videoTest.picture(width, height));
   };
 
+  // The time that the view gives main, to the second.
+  const secondOf = (time: TimeStamp): string =>
+    String(time.truncate(TimeSpan.SECOND).valueOf());
+
   const draws = () => {
     recorder.lower2d.calls.length = 0;
     recorder.renderLast(video.Video.TYPE);
@@ -74,12 +78,23 @@ describe("video/aether/Video", () => {
     const old = TimeStamp.now().sub(TimeSpan.minutes(1));
     show(100, 100, old);
     expect(h.state.stale).toBe(true);
-    expect(h.state.pictureTime).toBe(String(old.valueOf()));
+    expect(h.state.pictureTime).toBe(secondOf(old));
     expect(alpha()).toBeLessThan(1);
     show(100, 100);
     expect(h.state.stale).toBe(false);
     expect(h.state.pictureTime).toBe("");
     expect(alpha()).toBeUndefined();
+  });
+
+  it("should not update main for each picture of a stream that is late", () => {
+    const h = mount({ stalenessTimeout: TimeSpan.seconds(2).nanoseconds });
+    const old = TimeStamp.now().sub(TimeSpan.minutes(1)).truncate(TimeSpan.SECOND);
+    show(100, 100, old);
+    const setState = vi.spyOn(h.component, "setState");
+    for (let i = 1; i < 30; i++) show(100, 100, old.add(TimeSpan.milliseconds(i * 33)));
+    expect(setState).not.toHaveBeenCalled();
+    show(100, 100, old.add(TimeSpan.SECOND));
+    expect(setState).toHaveBeenCalledOnce();
   });
 
   it("should hold its source and give the time of its picture while paused", () => {
@@ -88,7 +103,7 @@ describe("video/aether/Video", () => {
     show(100, 100, end);
     h.setState((s) => ({ ...s, paused: true }));
     expect(source.held).toBe(true);
-    expect(h.state.pictureTime).toBe(String(end.valueOf()));
+    expect(h.state.pictureTime).toBe(secondOf(end));
     h.setState((s) => ({ ...s, paused: false }));
     expect(source.held).toBe(false);
     expect(h.state.pictureTime).toBe("");
