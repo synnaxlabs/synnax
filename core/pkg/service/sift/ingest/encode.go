@@ -299,17 +299,9 @@ func encodeTimed(
 	through telem.TimeStamp,
 	emit func(batch) error,
 ) error {
-	byClock := make(map[uint32][][]telem.Series)
-	for i, ch := range f.channels {
-		for _, s := range fr[ch.Key()] {
-			if s.Clock == 0 {
-				return offClock(ch, f.index)
-			}
-			if byClock[s.Clock] == nil {
-				byClock[s.Clock] = make([][]telem.Series, len(f.channels))
-			}
-			byClock[s.Clock][i] = append(byClock[s.Clock][i], s)
-		}
+	byClock, err := f.byClock(fr)
+	if err != nil {
+		return err
 	}
 	var (
 		all    []stamped
@@ -321,35 +313,11 @@ func encodeTimed(
 		starts[i] = from[ch.Key()]
 	}
 	for clock, series := range byClock {
-		columns := make([]*column, len(f.channels))
-		for i, ch := range f.channels {
-			if len(series[i]) == 0 {
-				continue
-			}
-			c, err := newColumn(ch, series[i])
-			if err != nil {
-				return err
-			}
-			columns[i] = c
+		columns, err := columnsOf(f.channels, series)
+		if err != nil {
+			return err
 		}
-		stamps := slices.Clone(fr[channel.Key(clock)])
-		slices.SortFunc(stamps, func(a, b telem.Series) int {
-			return cmp.Compare(a.Alignment, b.Alignment)
-		})
-		// A frame can hold a stamp twice, in a series carried from an earlier step and
-		// in a later one.
-		var next telem.Alignment
-		for _, idx := range stamps {
-			for j := range int(idx.Len()) {
-				a := idx.Alignment.AddSamples(uint32(j))
-				ts := idx.ValueAt[telem.TimeStamp](j)
-				if a < next || ts >= through {
-					continue
-				}
-				next = a + 1
-				all = append(all, stamped{ts: ts, alignment: a, clock: len(clocks)})
-			}
-		}
+		all = appendStamps(all, fr[channel.Key(clock)], through, len(clocks))
 		clocks = append(clocks, columns)
 	}
 	slices.SortFunc(all, func(a, b stamped) int {
@@ -364,25 +332,7 @@ func encodeTimed(
 	}
 	b := newBatch()
 	for _, s := range all {
-		var values []*ingestv1.IngestWithConfigDataChannelValue
-		for i, c := range clocks[s.clock] {
-			if c == nil || s.ts < starts[i] {
-				continue
-			}
-			v := c.value(s.alignment)
-			if v == empty {
-				continue
-			}
-			if values == nil {
-				values = slices.Repeat(
-					[]*ingestv1.IngestWithConfigDataChannelValue{empty},
-					len(f.channels),
-				)
-			}
-			values[i] = v
-			b.last[i] = max(b.last[i], s.ts+1)
-			b.samples++
-		}
+		values := b.take(s, clocks[s.clock], starts)
 		if values == nil {
 			continue
 		}
@@ -404,6 +354,103 @@ func encodeTimed(
 		return nil
 	}
 	return emit(b)
+}
+
+// byClock returns the series of the channels of f in fr by their clock, and then by the
+// position of the channel. It returns an error that wraps errOffClock for a series with
+// no clock.
+func (f flow) byClock(fr keyed) (map[uint32][][]telem.Series, error) {
+	out := make(map[uint32][][]telem.Series)
+	for i, ch := range f.channels {
+		for _, s := range fr[ch.Key()] {
+			if s.Clock == 0 {
+				return nil, offClock(ch, f.index)
+			}
+			if out[s.Clock] == nil {
+				out[s.Clock] = make([][]telem.Series, len(f.channels))
+			}
+			out[s.Clock][i] = append(out[s.Clock][i], s)
+		}
+	}
+	return out, nil
+}
+
+// columnsOf returns the column of each of channels, whose series are at its position in
+// series, and nil for a channel with no series.
+func columnsOf(
+	channels []channel.Channel,
+	series [][]telem.Series,
+) ([]*column, error) {
+	columns := make([]*column, len(channels))
+	for i, ch := range channels {
+		if len(series[i]) == 0 {
+			continue
+		}
+		c, err := newColumn(ch, series[i])
+		if err != nil {
+			return nil, err
+		}
+		columns[i] = c
+	}
+	return columns, nil
+}
+
+// appendStamps appends each stamp of series before through to out once. series holds
+// the stamps of the clock whose columns are at position clock.
+func appendStamps(
+	out []stamped,
+	series []telem.Series,
+	through telem.TimeStamp,
+	clock int,
+) []stamped {
+	series = slices.Clone(series)
+	slices.SortFunc(series, func(a, b telem.Series) int {
+		return cmp.Compare(a.Alignment, b.Alignment)
+	})
+	// A frame can hold a stamp twice, in a series carried from an earlier step and in a
+	// later one.
+	var next telem.Alignment
+	for _, idx := range series {
+		for j := range int(idx.Len()) {
+			a := idx.Alignment.AddSamples(uint32(j))
+			ts := idx.ValueAt[telem.TimeStamp](j)
+			if a < next || ts >= through {
+				continue
+			}
+			next = a + 1
+			out = append(out, stamped{ts: ts, alignment: a, clock: clock})
+		}
+	}
+	return out
+}
+
+// take counts the values of columns at s in b and returns them, or nil when there are
+// none. A column gives no value before its time in starts.
+func (b *batch) take(
+	s stamped,
+	columns []*column,
+	starts []telem.TimeStamp,
+) []*ingestv1.IngestWithConfigDataChannelValue {
+	var values []*ingestv1.IngestWithConfigDataChannelValue
+	for i, c := range columns {
+		if c == nil || s.ts < starts[i] {
+			continue
+		}
+		v := c.value(s.alignment)
+		if v == empty {
+			continue
+		}
+		if values == nil {
+			values = slices.Repeat(
+				[]*ingestv1.IngestWithConfigDataChannelValue{empty},
+				len(columns),
+			)
+		}
+		values[i] = v
+		b.last[i] = max(b.last[i], s.ts+1)
+		b.samples++
+	}
+	return values
 }
 
 var empty = &ingestv1.IngestWithConfigDataChannelValue{
