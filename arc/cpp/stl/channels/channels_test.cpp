@@ -1191,6 +1191,33 @@ TEST(ChannelStateTest, ReadSeries_GivesTheIngestNumberOfTheFirstBufferedSeries) 
     EXPECT_EQ(channel_state.read_series(1).first, 3);
 }
 
+/// @brief it should count the most series that one channel got since the reads were
+/// cleared, and keep each of them through a flush of the writes alone.
+TEST(ChannelStateTest, MostAdded_CountsUntilTheReadsAreCleared) {
+    auto channel_state = state_of(
+        std::vector<Digest>{
+            {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 0},
+            {.key = 2, .data_type = ::x::telem::FLOAT32_T, .index = 0}
+        }
+    );
+    EXPECT_EQ(channel_state.most_added(), 0);
+    // The program does not name channel 3.
+    for (const types::ChannelKey key: {3, 3, 3, 3, 1, 2, 1, 1})
+        channel_state.ingest(::x::telem::Frame(key, ::x::telem::Series(1.0f)));
+    EXPECT_EQ(channel_state.most_added(), 3);
+    ::x::telem::Frame out;
+    channel_state.flush_writes(out, FLUSH_NOW);
+    EXPECT_EQ(channel_state.most_added(), 3);
+    EXPECT_EQ(channel_state.read_series(1).data.series.size(), 3);
+    channel_state.clear_reads(FLUSH_NOW);
+    EXPECT_EQ(channel_state.most_added(), 0);
+    EXPECT_EQ(channel_state.read_series(1).data.series.size(), 1);
+    channel_state.ingest(::x::telem::Frame(1, ::x::telem::Series(2.0f)));
+    EXPECT_EQ(channel_state.most_added(), 1);
+    channel_state.reset();
+    EXPECT_EQ(channel_state.most_added(), 0);
+}
+
 /// @brief it should give a series the part of a longer time series of its clock that
 /// holds its alignments.
 TEST(ChannelStateTest, TimeOf_SlicesTheTimeSeriesThatHoldsTheSeries) {

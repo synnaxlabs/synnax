@@ -97,6 +97,7 @@ struct Program {
         data->clock = clock;
         auto time = x::mem::make_local_shared<x::telem::Series>(ts);
         time->alignment = x::telem::Alignment(alignment);
+        time->clock = clock;
         source.output(0) = data;
         source.output_time(0) = time;
         source.mark_fresh(0);
@@ -307,6 +308,65 @@ TEST(JoinNode, EmitsOneRunPerPassAndWakesItselfWhileRunsRemain) {
     EXPECT_EQ(setup.output(0)->alignment.uint64(), 3U);
     ASSERT_NIL(node->next(ctx));
     EXPECT_EQ(counts.changed, 4U);
+}
+
+/// @brief it should only push, and wake itself, while a later cycle of the step can
+/// give more input, and join all of the samples in the last cycle.
+TEST(JoinNode, JoinsInTheLastCycleOfAStep) {
+    Program setup;
+    auto node = setup.create({});
+    Counts counts;
+    auto ctx = counts.context();
+    ctx.cycle.more = true;
+    setup.write(0, {1, 2, 3}, {1, 2, 3});
+    setup.write(1, {10}, {1});
+    ASSERT_NIL(node->next(ctx));
+    setup.write(1, {20, 30}, {2, 3});
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_EQ(counts.changed, 0U);
+    EXPECT_EQ(counts.self, 2U);
+    // The last cycle brings no samples and gives the outputs of all of them.
+    ctx.cycle.more = false;
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_EQ(counts.changed, 2U);
+    EXPECT_EQ(setup.output(0)->values<double>(), (std::vector<double>{1, 2, 3}));
+    EXPECT_EQ(setup.output(1)->values<double>(), (std::vector<double>{10, 20, 30}));
+}
+
+/// @brief it should take the series of one step as one arrival, so that an input that
+/// sends two series each second stops three seconds after its last, not sooner.
+TEST(JoinNode, TakesTheSeriesOfOneStepAsOneArrival) {
+    Program setup(false, types::Kind::F64, true);
+    std::int64_t now = 0;
+    std::optional<std::int64_t> wake;
+    ModuleConfig cfg;
+    cfg.clock = 9;
+    // Each look at the clock gives a later time.
+    cfg.now = [&now] { return ++now; };
+    cfg.wake = [&wake](const std::optional<std::int64_t> at) { wake = at; };
+    auto node = setup.create(cfg);
+    Counts counts;
+    auto ctx = counts.context();
+    for (int i = 0; i < 4; i++) {
+        now = secs(i + 1);
+        const auto s = static_cast<double>(i);
+        // The last frame has a sample of input 1 that waits for input 0, which leads.
+        auto other = std::vector{s, s + 0.5};
+        if (i == 3) other.push_back(s + 0.75);
+        setup.write(1, other, other, 0, 2);
+        setup.write(0, {s}, {s}, 0, 1);
+        ctx.cycle.more = true;
+        ASSERT_NIL(node->next(ctx));
+        setup.write(0, {s + 0.5}, {s + 0.5}, 1, 1);
+        ctx.cycle.more = false;
+        ASSERT_NIL(node->next(ctx));
+    }
+    ASSERT_TRUE(wake.has_value());
+    EXPECT_NEAR(
+        static_cast<double>(wake.value()),
+        static_cast<double>(secs(7)),
+        static_cast<double>(x::telem::MILLISECOND.nanoseconds())
+    );
 }
 
 /// @brief it should hold the newest sample of an arrival-timed input.

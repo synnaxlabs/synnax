@@ -122,13 +122,61 @@ std::optional<std::int64_t> Join::Median::median_with(const std::int64_t interva
 void Join::Timed::arrive(const std::int64_t now) {
     if (this->pushed && now > this->arrived) this->arrivals.add(now - this->arrived);
     this->arrived = std::max(this->arrived, now);
+    this->quiet_from = this->arrived;
     this->pushed = true;
 }
 
 std::int64_t Join::Timed::stops_at() {
     // Of two intervals, one long pause does not count.
     const auto usual = this->arrivals.low().value_or(0);
-    return this->arrived + std::max(STOP, FRAMES * usual) + 1;
+    return this->quiet_from + std::max(STOP, FRAMES * usual) + 1;
+}
+
+std::optional<std::int64_t> Join::median_at(const size_t i, const size_t end) {
+    const auto &in = this->inputs[i];
+    auto &samples = this->automatic->inputs[i].samples;
+    if (end == in.first || (end == in.first + 1 && !in.full)) return samples.median();
+    if (end == in.first + 1)
+        return samples.median_with(in.stamps[in.first] - in.held_stamp);
+    auto next = samples;
+    next.extend(
+        in.full ? std::optional(in.held_stamp) : std::nullopt,
+        in.stamps.data() + in.first,
+        end - in.first
+    );
+    return next.median();
+}
+
+bool Join::fast(const size_t i) {
+    const auto &in = this->inputs[i];
+    if (in.arrival_timed) return false;
+    const auto median = this->median_at(i, in.stamps.size());
+    return median.has_value() && *median <= FASTEST;
+}
+
+void Join::arrive(const size_t i) {
+    auto &in = this->automatic->inputs[i];
+    const auto now = this->automatic->now();
+    if (!in.pushed || now > in.arrived + STOP) this->resume(i, now);
+    in.arrive(now);
+}
+
+void Join::resume(const size_t i, const std::int64_t now) {
+    if (!this->fast(i)) return;
+    auto &a = *this->automatic;
+    auto last = std::numeric_limits<std::int64_t>::min();
+    for (size_t k = 0; k < a.inputs.size(); k++) {
+        auto &in = a.inputs[k];
+        if (!in.pushed || !this->fast(k)) continue;
+        if (now < in.stops_at()) return;
+        last = std::max(last, in.arrived);
+    }
+    for (size_t k = 0; k < a.inputs.size(); k++) {
+        auto &in = a.inputs[k];
+        if (in.pushed && in.quiet_from == in.arrived && last < in.stops_at() &&
+            this->fast(k))
+            in.quiet_from += now - last;
+    }
 }
 
 void Join::Auto::wake_for(const size_t i) {
@@ -152,7 +200,7 @@ x::errors::Error Join::automate(const Config &cfg) {
         const auto &in = this->inputs[i];
         stamped = stamped || !in.arrival_timed;
         a->bulk = a->bulk && in.density > 0 && !in.arrival_timed;
-        a->inputs[i].arrived = cfg.now();
+        a->inputs[i].arrived = a->inputs[i].quiet_from = cfg.now();
     }
     if (!stamped)
         return x::errors::Error(
@@ -318,27 +366,13 @@ Join::Lead Join::lead(const std::int64_t stamp) {
     for (size_t i = 0; i < this->inputs.size(); i++) {
         const auto &in = this->inputs[i];
         if (in.arrival_timed) continue;
-        auto &samples = a.inputs[i].samples;
         auto k = in.first;
         while (k < in.stamps.size() && in.stamps[k] <= stamp)
             k++;
         const auto last = k > in.first ? in.stamps[k - 1] : in.held_stamp;
         // Pushes can still add samples before stamp, so the input keeps its own
         // intervals until the join passes stamp.
-        std::optional<std::int64_t> median;
-        if (k == in.first || (k == in.first + 1 && !in.full))
-            median = samples.median();
-        else if (k == in.first + 1)
-            median = samples.median_with(last - in.held_stamp);
-        else {
-            auto next = samples;
-            next.extend(
-                in.full ? std::optional(in.held_stamp) : std::nullopt,
-                in.stamps.data() + in.first,
-                k - in.first
-            );
-            median = next.median();
-        }
+        const auto median = this->median_at(i, k);
         if (!median.has_value() || *median > FASTEST) continue;
         const Running r{.place = i, .median = *median, .own = last == stamp};
         const bool more = k < in.stamps.size();

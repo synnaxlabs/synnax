@@ -313,20 +313,25 @@ public:
     bool read(Output &out) { return this->outputs.pop(out); }
 
     /// @brief runs the program on frame on the caller's thread, one cycle after
-    /// another until a cycle writes nothing. Call it only on a runtime that is not
-    /// started. A node error goes to the node error handler. A loop budget overrun
-    /// ends the computation and discards what it wrote, and the next call runs again.
+    /// another until each series of frame had its cycle and a cycle writes nothing.
+    /// Call it only on a runtime that is not started. A node error goes to the node
+    /// error handler. A loop budget overrun ends the computation and discards what it
+    /// wrote, and the next call runs again.
     /// @param frame the input. Its series move into the runtime.
     /// @returns the frame that the program wrote.
     x::telem::Frame compute(const x::telem::Frame &frame) {
         this->state->ingest(frame);
         this->mod->resume();
         x::telem::Frame out;
-        while (true) {
+        // A cycle takes one series of each input, and one that writes nothing can still
+        // have taken samples that wait for another input.
+        const auto least = this->state->most_added();
+        for (std::uint64_t cycles = 1;; cycles++) {
             const node::Cycle cycle{
                 .now = this->clock.now(),
                 .elapsed = this->stopwatch.elapsed(),
                 .reason = node::RunReason::ChannelInput,
+                .more = cycles < least,
             };
             this->time_module->set_now(cycle.now);
             this->mod->reset_loop_budget();
@@ -337,8 +342,11 @@ public:
                 return {};
             }
             const auto size = out.size();
-            this->clock.advance(this->state->flush_into(out, cycle.now));
-            if (out.size() == size) return out;
+            this->clock.advance(this->state->flush_writes(out, cycle.now));
+            if (out.size() == size && cycles >= least) {
+                this->state->clear_reads(cycle.now);
+                return out;
+            }
         }
     }
 };
