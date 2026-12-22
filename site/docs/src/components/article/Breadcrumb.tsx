@@ -51,7 +51,7 @@ export const Breadcrumb = ({ url, title }: BreadcrumbProps) => {
   const path = url.slice(1);
   const lastIndex = path.split("/").length - 1;
   return (
-    <Base.Breadcrumb level="small" highlightVariant="last">
+    <Base.Breadcrumb className="docs-breadcrumb" level="small" highlightVariant="last">
       {Base.mapURLSegments(path, ({ href, index }) => (
         <Base.Segment href={`/${href}`} key={index}>
           {code != null && index === lastIndex ? (

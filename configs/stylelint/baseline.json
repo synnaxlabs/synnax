@@ -161,7 +161,6 @@
     "site/common/src/note/Note.css": ["lyra--error", "lyra--info", "lyra--warning"],
     "site/common/src/text/Step.astro": ["lyra-text"],
     "site/docs/src/components/article/Article.astro": [
-      "lyra-breadcrumb",
       "lyra-btn",
       "lyra-divider",
       "lyra-icon",
@@ -202,7 +201,6 @@
       "lyra-text--p"
     ],
     "site/docs/src/styles/pluto.css": [
-      "lyra-breadcrumb",
       "lyra-caret",
       "lyra-dialog__bg",
       "lyra-dialog__dialog",
