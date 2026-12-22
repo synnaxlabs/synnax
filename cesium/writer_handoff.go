@@ -39,13 +39,13 @@ import (
 // error that wraps ErrSamplesDropped with their count. With no such key, Handoff moves
 // nothing and returns nil.
 //
-// to claims each moved key from its start, from the end of the last commit of the key
+// to claims each moved key from its start, after the newest stored sample of the key
 // when that is later, or from its first write when it opened with no start. A to that
 // writes data without its clock places its next sample after the last stored sample of
 // a moved key when it would place it at or before that sample. A write of a moved key
 // on from fails as a write of a key that another writer claims. Handoff waits for a
-// time range delete of a moved key, and fails as an open of to does when its start lies
-// in other stored data of the key.
+// time range delete of a moved key, and never fails for stored data: each commit of to
+// checks it.
 //
 // An error that is marked with ErrHandoffRefused is one of from, which then gives no
 // key, or of a from that is to. The caller closes from, and the next write of to claims
