@@ -100,7 +100,7 @@ type Late struct {
 	Keys channel.Keys `json:"keys"`
 	// Samples is the number of samples that each channel lost.
 	Samples int64 `json:"samples"`
-	// Stamp is the first stamp that does not fit.
+	// Stamp is the last stamp that does not fit.
 	Stamp telem.TimeStamp `json:"stamp"`
 	// Last is the stamp that Stamp had to come after.
 	Last telem.TimeStamp `json:"last"`

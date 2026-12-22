@@ -69,7 +69,7 @@ message WriterConfig {
   // channel with no entry takes its data type at the open.
   map<uint32, string> data_types = 13;
   // skips_late keeps the writer open when the time of a write does not fit. The Core
-  // then leaves out the samples of that clock, stores and streams the rest, and names
+  // then leaves out the samples that do not fit, stores and streams the rest, and names
   // them in late.
   bool skips_late = 14;
 }
@@ -101,10 +101,8 @@ message WriterResponse {
   // groups. Groups that share an index share a clock.
   repeated uint32 clocks = 7;
   // late holds, for a writer with skips_late, the samples that a write left out, with
-  // one entry for each clock. seq_num then names the write, counted from 1 over the
-  // requests after the open.
+  // one entry for each clock.
   repeated LateSamples late = 8;
-  int64 seq_num = 9;
 }
 
 // LateSamples describes the samples of one clock that a write left out for their time.
@@ -114,7 +112,7 @@ message LateSamples {
   repeated uint32 keys = 2;
   // samples is the number of samples that each channel lost.
   int64 samples = 3;
-  // stamp is the first stamp that does not fit, and last the one that it had to come
+  // stamp is the last stamp that does not fit, and last the one that it had to come
   // after.
   int64 stamp = 4;
   int64 last = 5;

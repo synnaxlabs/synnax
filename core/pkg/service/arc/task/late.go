@@ -49,7 +49,11 @@ func (l *lateSamples) add(writes []framer.WriterLate) {
 	}
 	l.mu.Lock()
 	for _, w := range writes {
-		for _, key := range w.Keys {
+		keys := w.Keys
+		if len(keys) == 0 {
+			keys = channel.Keys{w.Clock}
+		}
+		for _, key := range keys {
 			l.samples[key] += w.Samples
 		}
 		l.newest = w

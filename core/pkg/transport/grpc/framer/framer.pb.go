@@ -223,7 +223,7 @@ type WriterConfig struct {
 	// channel with no entry takes its data type at the open.
 	DataTypes map[uint32]string `protobuf:"bytes,13,rep,name=data_types,json=dataTypes,proto3" json:"data_types,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// skips_late keeps the writer open when the time of a write does not fit. The Core
-	// then leaves out the samples of that clock, stores and streams the rest, and names
+	// then leaves out the samples that do not fit, stores and streams the rest, and names
 	// them in late.
 	SkipsLate     bool `protobuf:"varint,14,opt,name=skips_late,json=skipsLate,proto3" json:"skips_late,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -487,10 +487,8 @@ type WriterResponse struct {
 	// groups. Groups that share an index share a clock.
 	Clocks []uint32 `protobuf:"varint,7,rep,packed,name=clocks,proto3" json:"clocks,omitempty"`
 	// late holds, for a writer with skips_late, the samples that a write left out, with
-	// one entry for each clock. seq_num then names the write, counted from 1 over the
-	// requests after the open.
+	// one entry for each clock.
 	Late          []*LateSamples `protobuf:"bytes,8,rep,name=late,proto3" json:"late,omitempty"`
-	SeqNum        int64          `protobuf:"varint,9,opt,name=seq_num,json=seqNum,proto3" json:"seq_num,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -574,13 +572,6 @@ func (x *WriterResponse) GetLate() []*LateSamples {
 	return nil
 }
 
-func (x *WriterResponse) GetSeqNum() int64 {
-	if x != nil {
-		return x.SeqNum
-	}
-	return 0
-}
-
 // LateSamples describes the samples of one clock that a write left out for their time.
 type LateSamples struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -589,7 +580,7 @@ type LateSamples struct {
 	Keys []uint32 `protobuf:"varint,2,rep,packed,name=keys,proto3" json:"keys,omitempty"`
 	// samples is the number of samples that each channel lost.
 	Samples int64 `protobuf:"varint,3,opt,name=samples,proto3" json:"samples,omitempty"`
-	// stamp is the first stamp that does not fit, and last the one that it had to come
+	// stamp is the last stamp that does not fit, and last the one that it had to come
 	// after.
 	Stamp         int64 `protobuf:"varint,4,opt,name=stamp,proto3" json:"stamp,omitempty"`
 	Last          int64 `protobuf:"varint,5,opt,name=last,proto3" json:"last,omitempty"`
@@ -871,7 +862,7 @@ const file_core_pkg_transport_grpc_framer_framer_proto_rawDesc = "" +
 	"\acommand\x18\x01 \x01(\x05R\acommand\x121\n" +
 	"\x06config\x18\x02 \x01(\v2\x19.grpc.framer.WriterConfigR\x06config\x12'\n" +
 	"\x05frame\x18\x03 \x01(\v2\x11.x.telem.pb.FrameR\x05frame\x12\x16\n" +
-	"\x06buffer\x18\x04 \x01(\fR\x06buffer\"\x82\x02\n" +
+	"\x06buffer\x18\x04 \x01(\fR\x06buffer\"\xe9\x01\n" +
 	"\x0eWriterResponse\x12\x18\n" +
 	"\acommand\x18\x01 \x01(\x05R\acommand\x12\x18\n" +
 	"\acounter\x18\x03 \x01(\x05R\acounter\x12'\n" +
@@ -879,8 +870,7 @@ const file_core_pkg_transport_grpc_framer_framer_proto_rawDesc = "" +
 	"\x03end\x18\x05 \x01(\x03R\x03end\x12\"\n" +
 	"\funauthorized\x18\x06 \x01(\bR\funauthorized\x12\x16\n" +
 	"\x06clocks\x18\a \x03(\rR\x06clocks\x12,\n" +
-	"\x04late\x18\b \x03(\v2\x18.grpc.framer.LateSamplesR\x04late\x12\x17\n" +
-	"\aseq_num\x18\t \x01(\x03R\x06seqNum\"{\n" +
+	"\x04late\x18\b \x03(\v2\x18.grpc.framer.LateSamplesR\x04late\"{\n" +
 	"\vLateSamples\x12\x14\n" +
 	"\x05clock\x18\x01 \x01(\rR\x05clock\x12\x12\n" +
 	"\x04keys\x18\x02 \x03(\rR\x04keys\x12\x18\n" +

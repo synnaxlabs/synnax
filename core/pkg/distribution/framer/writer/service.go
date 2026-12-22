@@ -169,10 +169,11 @@ type Config struct {
 	Aligned *bool
 	// SkipsLate keeps the writer open when the time of a write does not fit: when it is
 	// not after the last sample that the writer stored in the clock, or when it reaches
-	// samples that are stored already. The write then leaves out the samples of that
-	// clock, stores and streams the rest, and gets a response that names them in Late.
-	// Without SkipsLate, such a write fails the writer. A writer that only persists
-	// cannot set it.
+	// samples that are stored already. The write then leaves out the samples that do
+	// not
+	// fit, stores and streams the rest, and gets a response that names them in Late.
+	// Only a stream writer sees Late: Writer drops it. Without SkipsLate, such a write
+	// fails the writer. A writer that only persists cannot set it.
 	//
 	// [OPTIONAL] - Defaults to false.
 	SkipsLate *bool

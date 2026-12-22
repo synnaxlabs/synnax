@@ -1013,7 +1013,7 @@ func (t *impl) writeLate(ctx context.Context, l *lateSamples) {
 		// A stop waits for the write in progress instead of canceling it.
 		t.warn(
 			context.WithoutCancel(ctx),
-			"Command not sent, not stored",
+			"Samples not stored or sent",
 			l.description(),
 		)
 		select {

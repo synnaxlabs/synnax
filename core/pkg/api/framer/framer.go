@@ -1079,8 +1079,9 @@ type WriterConfig struct {
 	// key. A channel with no entry takes its data type at the open.
 	DataTypes map[channel.Key]telem.DataType `json:"data_types"`
 	// SkipsLate keeps the writer open when the time of a write does not fit. The write
-	// then leaves out the samples of that clock, stores and streams the rest, and gets
-	// a response that names them in Late. A writer that only persists cannot set it.
+	// then leaves out the samples that do not fit, stores and streams the rest, and
+	// gets a response that names them in Late. A writer that only persists cannot set
+	// it.
 	SkipsLate bool `json:"skips_late"`
 }
 
@@ -1106,9 +1107,6 @@ type WriterResponse struct {
 	// Late names the samples that a write left out because their time does not fit,
 	// with one entry for each clock. Only a writer with SkipsLate gets it.
 	Late []framer.WriterLate `json:"late,omitempty"`
-	// SeqNum names the write that Late describes, counted from 1 over the requests
-	// after the open. It is zero without Late.
-	SeqNum int `json:"seq_num,omitempty"`
 }
 
 type WriterStream = freighter.ServerStream[WriterRequest, WriterResponse]
@@ -1223,16 +1221,13 @@ func (s *Service) translateWriterResponse(
 	subject resource.ID,
 	res framer.WriterResponse,
 ) (WriterResponse, bool, error) {
-	out := WriterResponse{
+	return WriterResponse{
 		Command:    res.Command,
 		Authorized: res.Authorized,
 		Err:        s.errs.Encode(s.namer.Name(ctx, subject, res.Err), false),
 		End:        res.End,
-	}
-	if len(res.Late) > 0 {
-		out.Late, out.SeqNum = res.Late, res.SeqNum
-	}
-	return out, true, nil
+		Late:       res.Late,
+	}, true, nil
 }
 
 func (s *Service) openWriter(

@@ -425,7 +425,6 @@ var _ = Describe("gRPC Framer Transport", func() {
 					Stamp:   7,
 					Last:    9,
 				}},
-				SeqNum: 12,
 			})
 			res := exchange(
 				MustSucceed(client.Exec(ctx)),
@@ -434,7 +433,6 @@ var _ = Describe("gRPC Framer Transport", func() {
 					Command: int32(framer.WriterCommandWrite),
 				},
 			)[0]
-			Expect(res.SeqNum).To(Equal(int64(12)))
 			Expect(res.Late).To(HaveLen(1))
 			Expect(res.Late[0].Clock).To(Equal(uint32(3)))
 			Expect(res.Late[0].Keys).To(Equal([]uint32{4, 5}))

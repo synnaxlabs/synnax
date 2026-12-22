@@ -4392,7 +4392,7 @@ var _ = Describe("Task", func() {
 							Entry(&stat).Exec(ctx, db)).To(Succeed())
 						g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 						g.Expect(stat.Details.Running).To(BeTrue())
-						g.Expect(stat.Message).To(Equal("Command not sent, not stored"))
+						g.Expect(stat.Message).To(Equal("Samples not stored or sent"))
 						g.Expect(stat.Description).
 							To(ContainSubstring(out.Name + " (1)"))
 					}).Should(Succeed())
@@ -4561,6 +4561,38 @@ var _ = Describe("Task", func() {
 					"in the gap before the click",
 					telem.Millisecond, []uint8{1, 2, 9, 3, 4},
 				),
+			)
+
+			It(
+				"Should store and send the newest sample of a cycle that also has a late "+
+					"one",
+				func(ctx SpecContext) {
+					valveIdx, valve := createIndexed(ctx, "refused_valve")
+					_, first := createIndexed(ctx, "refused_first")
+					_, second := createIndexed(ctx, "refused_second")
+					receive := streamValves(ctx, valve)
+					t := startText(ctx, arc.Text{Raw: fmt.Sprintf(
+						"%s -> %s\n%s -> %s\n",
+						first.Name, valve.Name, second.Name, valve.Name,
+					)}, "test-refused-newest")
+					stamp := telem.Now()
+					older := stamp.Add(-2 * telem.Millisecond)
+					newer := stamp.Add(2 * telem.Millisecond)
+					openSensors(ctx, stamp, first)(sample{stamp, 1})
+					receive(valve, 1)
+					// One frame gives the Arc both samples in one cycle, and the Arc
+					// sends
+					// them in the order of their time.
+					writeBoth := openSensors(ctx, older, first, second)
+					writeBoth(sample{newer, 2}, sample{older, 3})
+					receive(valve, 2)
+					Eventually(matchWarning(ctx, t)).Should(Succeed())
+					Eventually(func(g Gomega) {
+						values, stamps := readStored(ctx, valveIdx, valve)
+						g.Expect(values).To(Equal([]uint8{1, 2}))
+						g.Expect(stamps).To(Equal([]telem.TimeStamp{stamp, newer}))
+					}).Should(Succeed())
+				},
 			)
 
 			It(

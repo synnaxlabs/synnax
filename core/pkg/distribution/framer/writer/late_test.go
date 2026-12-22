@@ -163,6 +163,82 @@ var _ = Describe("Late samples", func() {
 		Expect(stored(ctx, valves[0])).To(Equal([]uint8{10, 20, 21}))
 	})
 
+	DescribeTable("Should leave out only the samples of a write that do not fit",
+		func(
+			ctx SpecContext,
+			write []telem.TimeStamp,
+			fit, want []uint8,
+			late ...writer.Late,
+		) {
+			w := MustSucceed(db.svc.NewStream(ctx, writer.Config{
+				ControlSubject: testSubject,
+				Keys:           keys[:2],
+				Authorities:    []control.Authority{100},
+				SkipsLate:      new(true),
+			}))
+			sCtx, cancel := signal.Isolated()
+			DeferCleanup(cancel)
+			in, out := confluencetestutil.Attach(w, 1)
+			w.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			streamed := func() (values []uint8) {
+				GinkgoHelper()
+				var rel relay.Response
+				Eventually(ctx, db.writes.Outlet()).Should(Receive(&rel))
+				for _, series := range rel.Frame.Get(valves[0]).Series {
+					values = append(values, series.Unmarshal[uint8]()...)
+				}
+				return values
+			}
+			in.Inlet() <- writer.Request{Command: writer.CommandWrite, Frame: at(7 * s)}
+			Expect(streamed()).To(Equal([]uint8{7}))
+			person := open(ctx, writer.Config{
+				Keys:           keys[:2],
+				Start:          10 * s,
+				ControlSubject: control.Subject{Key: "person", Name: "person"},
+			})
+			Expect(person.Write(at(10 * s))).To(BeTrue())
+			Expect(streamed()).To(Equal([]uint8{10}))
+			Expect(person.Close()).To(Succeed())
+			values := make([]uint8, len(write))
+			for i, stamp := range write {
+				values[i] = uint8(stamp / s)
+			}
+			in.Inlet() <- writer.Request{
+				Command: writer.CommandWrite,
+				Frame: frame.NewMulti(keys[:2], []telem.Series{
+					telem.NewSeriesV(write...), telem.NewSeriesV(values...),
+				}),
+			}
+			Expect(streamed()).To(Equal(fit))
+			for _, l := range late {
+				l.Clock, l.Keys = clocks[0], channel.Keys{valves[0]}
+				var res writer.Response
+				Eventually(ctx, out.Outlet()).Should(Receive(&res))
+				Expect(res.Err).To(Succeed())
+				Expect(res.Late).To(Equal([]writer.Late{l}))
+			}
+			in.Close()
+			Eventually(ctx, out.Outlet()).Should(BeClosed())
+			Expect(sCtx.Wait()).To(Succeed())
+			Expect(stored(ctx, valves[0])).To(Equal(want))
+		},
+		Entry("when one is older than the one before it",
+			[]telem.TimeStamp{12 * s, 11 * s, 14 * s},
+			[]uint8{12, 14}, []uint8{7, 10, 12, 14},
+			writer.Late{Samples: 1, Stamp: 11 * s, Last: 12 * s}),
+		Entry("when one is at a stored stamp",
+			[]telem.TimeStamp{8 * s, 9 * s, 10 * s, 11 * s},
+			[]uint8{8, 9, 11}, []uint8{7, 8, 9, 10, 11},
+			writer.Late{Samples: 1, Stamp: 10 * s, Last: 10 * s}),
+		Entry("when the first ones are late",
+			[]telem.TimeStamp{7 * s, 10 * s, 11 * s},
+			[]uint8{11}, []uint8{7, 10, 11},
+			writer.Late{Samples: 2, Stamp: 10 * s, Last: 10 * s}),
+		Entry("when all fit on both sides of a stored one",
+			[]telem.TimeStamp{8 * s, 9 * s, 11 * s},
+			[]uint8{8, 9, 11}, []uint8{7, 8, 9, 10, 11}),
+	)
+
 	It("Should store and stream samples on both sides of one of another writer", func(
 		ctx SpecContext,
 	) {
