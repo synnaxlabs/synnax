@@ -13,8 +13,9 @@ prints the vulnerabilities as SARIF.
 Usage: security_osv.py, from the repository root.
 
 Checks each Git submodule by its commit, each Bazel module in BAZEL by its release
-tag, and the prebuilt wasmtime by its crate version. OSV has no Git data for the other
-Bazel modules.
+tag, the prebuilt wasmtime by its crate version, and the OpenSSL FIPS module by the
+release tag of its frozen source. OSV has no Git data for the other Bazel modules. It
+leaves out the vulnerabilities in FIPS_UNAFFECTED.
 """
 
 import json
@@ -34,6 +35,20 @@ BAZEL = {
     "openssl": ("https://github.com/openssl/openssl.git", "openssl-{}"),
 }
 WASMTIME_VERSION = re.compile(r'^WASMTIME_VERSION = "([^"]+)"', re.MULTILINE)
+FIPS = ".github/scripts/build_openssl_fips.sh"
+FIPS_VERSION = re.compile(r"^OPENSSL_FIPS_VERSION=(\S+)$", re.MULTILINE)
+# OSV matches the whole OpenSSL source, and the module never moves to a fixed version,
+# so these would stay open. The advisory of each says that the module is not affected,
+# and each value says why the openssl tool is not.
+FIPS_UNAFFECTED = {
+    "CVE-2026-107493": "The tool passes no stack to PEM_X509_INFO_read_bio.",
+    "CVE-2026-120666": "Only speed uses AES-SIV, with data of its own.",
+    "CVE-2026-124709": "The tool has no QUIC server.",
+    "CVE-2026-35190": "s_server does not set the Suite B certificate flag.",
+    "CVE-2026-88822": "s_client sets the QUIC peer address itself.",
+    "CVE-2026-88823": "Only speed uses AES-GCM-SIV, with data of its own.",
+    "CVE-2026-95692": "Only speed uses AES-GCM-SIV, with a 12-byte IV.",
+}
 BAZEL_DEP = re.compile(
     r'bazel_dep\(\s*name\s*=\s*"([^"]+)"\s*,\s*version\s*=\s*"([^"]+)"'
 )
@@ -47,7 +62,9 @@ def tag(name: str, version: str) -> str:
     return BAZEL[name][1].format(version)
 
 
-def queries(module: str, gitlinks: str) -> list[tuple[str, str, dict[str, Any]]]:
+def queries(
+    module: str, fips: str, gitlinks: str
+) -> list[tuple[str, str, dict[str, Any]]]:
     """Returns (location, dependency, OSV query) for each dependency to check."""
     found = []
     versions = dict(BAZEL_DEP.findall(module))
@@ -62,11 +79,23 @@ def queries(module: str, gitlinks: str) -> list[tuple[str, str, dict[str, Any]]]
     crate = {"name": "wasmtime", "ecosystem": "crates.io"}
     query = {"package": crate, "version": wasmtime[1]}
     found.append(("MODULE.bazel", f"wasmtime {wasmtime[1]}", query))
+    if not (openssl := FIPS_VERSION.search(fips)):
+        raise ValueError(f"{FIPS} has no OPENSSL_FIPS_VERSION")
+    package = {"name": BAZEL["openssl"][0], "ecosystem": "GIT"}
+    query = {"package": package, "version": tag("openssl", openssl[1])}
+    found.append((FIPS, f"openssl-fips {openssl[1]}", query))
     for line in gitlinks.splitlines():
         mode, commit, _, path = line.split(maxsplit=3)
         if mode == "160000":
             found.append((path, f"{path} {commit[:12]}", {"commit": commit}))
     return found
+
+
+def affecting(path: str, vulns: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Returns the vulnerabilities that can affect what the repository ships."""
+    if path != FIPS:
+        return vulns
+    return [vuln for vuln in vulns if vuln["id"] not in FIPS_UNAFFECTED]
 
 
 def query_osv(query: dict[str, Any], url: str = OSV_URL) -> list[dict[str, Any]]:
@@ -99,8 +128,12 @@ def sarif(found: list[tuple[str, str, list[dict[str, Any]]]]) -> dict[str, Any]:
 
 def main(url: str = OSV_URL) -> int:
     module = Path("MODULE.bazel").read_text()
+    fips = Path(FIPS).read_text()
     gitlinks = subprocess.check_output(["git", "ls-files", "-s"], text=True)
-    found = [(p, d, query_osv(q, url)) for p, d, q in queries(module, gitlinks)]
+    found = [
+        (p, d, affecting(p, query_osv(q, url)))
+        for p, d, q in queries(module, fips, gitlinks)
+    ]
     print(json.dumps(sarif(found)))
     return 0
 

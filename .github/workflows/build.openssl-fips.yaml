@@ -1,0 +1,93 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Builds the OpenSSL FIPS module and its setup tool for each system, and checks that the
+# tool accepts the module.
+name: Build - OpenSSL FIPS
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build the FIPS module (${{ matrix.os-name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The security policy names Ubuntu 22.04, macOS 15, and Windows Server 2025 as
+          # tested. Ubuntu 22.04 also has the oldest glibc that the Driver supports.
+          - os: ubuntu-latest
+            os-name: linux
+            container: ubuntu:22.04@sha256:9abcaffc92a5279fff3a6a41635c0800ea33e528425fb389658806476e7defde
+          - os: macos-15
+            os-name: macos
+          - os: windows-2025
+            os-name: windows
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    # nmake runs one job at a time.
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install the build tools (Linux)
+        if: matrix.os-name == 'linux'
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends binutils ca-certificates curl gcc \
+            git libc6-dev make perl python3
+
+      - name: Install NASM (Windows)
+        if: matrix.os-name == 'windows'
+        env:
+          NASM: nasm-2.16.03
+          SHA256: 3ee4782247bcb874378d02f7eab4e294a84d3d15f3f6ee2de2f47a46aa7226e6
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o nasm.zip \
+            "https://www.nasm.us/pub/nasm/releasebuilds/${NASM#nasm-}/win64/$NASM-win64.zip"
+          echo "$SHA256  nasm.zip" | sha256sum -c -
+          7z x -y nasm.zip > /dev/null
+          cygpath -w "$PWD/$NASM" >> "$GITHUB_PATH"
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Build the module and the tool
+        run: .github/scripts/build_openssl_fips.sh fips
+
+      - name: Check the glibc floor (Linux)
+        if: matrix.os-name == 'linux'
+        run: |
+          python3 .github/scripts/check_glibc_floor.py fips/fips.so
+          python3 .github/scripts/check_glibc_floor.py fips/openssl
+
+      - name: Check that the tool accepts the module
+        env:
+          OS_NAME: ${{ matrix.os-name }}
+        run: |
+          VERSION=$(sed -n 's/^OPENSSL_FIPS_VERSION=//p' .github/scripts/build_openssl_fips.sh)
+          .github/scripts/check_openssl_fips.sh fips "$VERSION"
+          ls -l fips
+          tar -czf "openssl-fips-v$VERSION-$OS_NAME.tar.gz" -C fips .
+
+      - name: Upload the module as artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: openssl-fips-${{ matrix.os-name }}
+          path: openssl-fips-v*.tar.gz
+          retention-days: 7
+          if-no-files-found: error
