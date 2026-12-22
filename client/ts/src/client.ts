@@ -118,6 +118,7 @@ export const synnaxParamsZ = z.object({
   /** Whether to connect without TLS, to a Core that runs with --insecure. */
   insecure: z.boolean().default(false),
   /** @deprecated Use insecure. Removed in 0.64. */
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
   secure: z.boolean().optional(),
   /**
    * The PEM text of a CA certificate that signs the Core's certificate. In Node.js and
