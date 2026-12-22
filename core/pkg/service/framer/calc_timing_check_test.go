@@ -347,6 +347,17 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 				case res := <-s.responses:
 					expectRanges(res.Frame, output)
 					got = outputsOf(res.Frame, output, got)
+					for _, d := range res.Frame.Get(output.Key()).Series {
+						if u.behind && d.Len() > 0 {
+							GinkgoWriter.Println(
+								"PROBE", time.Since(began), stampsOf(
+									res.Frame,
+									output,
+									d,
+								), d.Alignment, d.Unmarshal[float64](),
+							)
+						}
+					}
 					numbers = numbersOf(res.Frame, output, numbers)
 					for len(arrived) < len(got) {
 						arrived = append(arrived, time.Since(began))
@@ -904,16 +915,13 @@ func expectCover(got, want []useOutput, limit int, aggregation telem.Aggregation
 // samples only.
 func expectRanges(fr framer.Frame, ch channel.Channel) {
 	GinkgoHelper()
-	outputs := outputsOf(fr, ch, nil)
 	for _, d := range fr.Get(ch.Key()).Series {
 		if d.Len() == 0 {
 			continue
 		}
-		own := outputs[:d.Len()]
-		outputs = outputs[d.Len():]
+		stamps := stampsOf(fr, ch, d)
 		Expect(d.TimeRange).To(Equal(telem.TimeRange{
-			Start: useStamp(own[0].stamp),
-			End:   useStamp(own[len(own)-1].stamp) + 1,
+			Start: stamps[0], End: stamps[len(stamps)-1] + 1,
 		}))
 	}
 }
