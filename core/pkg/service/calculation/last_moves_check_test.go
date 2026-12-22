@@ -164,7 +164,8 @@ var _ = Describe(
 						Authorities: []control.Authority{auth},
 					})).To(Succeed())
 				}
-				at, ats := 1, []int{0, 1, 2}
+				at, ats := 1, make([]int, 0, 6+4*len(turns))
+				ats = append(ats, 0, 1, 2)
 				for i, n := range turns {
 					w := ws[i%2]
 					lead(w, 200)
