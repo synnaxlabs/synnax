@@ -43,6 +43,9 @@ const (
 	// frameBufferBytes bounds the size of the same frames. It holds any one frame,
 	// since the library refuses a frame over 8 MiB.
 	frameBufferBytes = 16 << 20
+	// maxDials bounds the connections that one client opens. The library opens one for
+	// each redirect, with no limit of its own.
+	maxDials = 10
 )
 
 // cameras reads the cameras that tasks connect to, with their secrets and certificates.
@@ -138,13 +141,14 @@ func (c connection) open(
 		return nil, nil, err
 	}
 	u.User = c.user
+	guard := &dialGuard{host: c.host}
 	client := &gortsplib.Client{
 		Scheme:      u.Scheme,
 		Host:        u.Host,
-		DialContext: c.only((&net.Dialer{}).DialContext),
+		DialContext: guard.wrap((&net.Dialer{}).DialContext),
 		// With only a config, the client gives the handshake no deadline and cannot
 		// close during it.
-		DialTLSContext: c.only((&tls.Dialer{Config: c.tls}).DialContext),
+		DialTLSContext: guard.wrap((&tls.Dialer{Config: c.tls}).DialContext),
 		Protocol:       new(gortsplib.ProtocolTCP),
 		ReadTimeout:    timeout,
 		WriteTimeout:   timeout,
@@ -163,11 +167,19 @@ func (c connection) open(
 
 type dialFunc = func(ctx context.Context, network, address string) (net.Conn, error)
 
-// only returns dial, limited to the address of the camera. The library follows a
-// redirect to any address and logs in there with the login of the camera.
-func (c connection) only(dial dialFunc) dialFunc {
+// dialGuard limits the connections of one client. The library follows a redirect to any
+// address and logs in there with the login of the camera.
+type dialGuard struct {
+	// host is the only address that the client connects to.
+	host  string
+	dials int
+}
+
+// wrap returns dial with the limits of g. The client must not call the functions that
+// one guard returns at the same time.
+func (g *dialGuard) wrap(dial dialFunc) dialFunc {
 	return func(ctx context.Context, network, address string) (net.Conn, error) {
-		if !strings.EqualFold(address, c.host) {
+		if !strings.EqualFold(address, g.host) {
 			return nil, driver.Failure{
 				Message: "Camera moved the stream",
 				Description: fmt.Sprintf(
@@ -175,9 +187,16 @@ func (c connection) only(dial dialFunc) dialFunc {
 						"the login of a camera to another address. If you trust the "+
 						"new address, set it on the camera device, then start the "+
 						"task again.",
-					c.host, address,
+					g.host, address,
 				),
 			}
+		}
+		if g.dials++; g.dials > maxDials {
+			return nil, temporary(fmt.Sprintf(
+				"The camera at %s redirects the stream again and again. Check the "+
+					"path of the stream in the manual or the web page of the camera.",
+				g.host,
+			))
 		}
 		return dial(ctx, network, address)
 	}

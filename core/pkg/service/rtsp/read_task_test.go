@@ -396,6 +396,16 @@ var _ = Describe("Read task", func() {
 			Entry("over TLS", "rtsps"),
 		)
 
+		It("Should try again when a camera redirects with no end", func(
+			ctx SpecContext,
+		) {
+			address := net.JoinHostPort("127.0.0.1", strconv.Itoa(int(cam.port)))
+			cam.locations = map[string]string{livePath: "rtsp://" + address + livePath}
+			t, _ := read(ctx, cam.port, newFactory(), withLogin(ctx, "p@ss:/word"))
+			stat := eventually(ctx, t, status.VariantWarning, "again and again")
+			Expect(stat.Details.Running).To(BeTrue())
+		})
+
 		It("Should follow a camera to another path", func(ctx SpecContext) {
 			address := net.JoinHostPort("127.0.0.1", strconv.Itoa(int(cam.port)))
 			cam.locations = map[string]string{livePath: "rtsp://" + address + "/moved"}
