@@ -273,9 +273,7 @@ describe("range/overview", () => {
       fireEvent.click(screen.getByRole("button", { name: "Add metadata" }));
       const key = await screen.findByPlaceholderText("Key");
       fireEvent.change(key, { target: { value: "operator" } });
-      const value = screen.getByPlaceholderText("Value");
-      fireEvent.change(value, { target: { value: "grace" } });
-      fireEvent.keyDown(value, { key: "Enter" });
+      fireEvent.keyDown(key, { key: "Enter" });
       await waitFor(() => expect(key.getAttribute("aria-invalid")).toBe("true"));
       expect(await hoverTip(key)).toBe("Key operator already exists on the range");
       expect(await rng.kv.list()).toEqual({ operator: "ada" });
