@@ -14,6 +14,11 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -25,3 +30,28 @@ func TestCalculation(t *testing.T) {
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
+
+// openNode opens a node and a running channel service on it. Both close when the spec
+// ends.
+func openNode(ctx SpecContext) (disttestutil.Node, *channel.Service) {
+	GinkgoHelper()
+	node := disttestutil.NewNode(ctx)
+	statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
+	groups := channeltestutil.OpenGroups(ctx, node.DB)
+	return node, channeltestutil.OpenService(ctx, node, statuses, groups)
+}
+
+// openService opens a node, a running channel service, and a calculation service on
+// them. All close when the spec ends.
+func openService(
+	ctx SpecContext,
+) (disttestutil.Node, *channel.Service, *calculation.Service) {
+	GinkgoHelper()
+	node, channels := openNode(ctx)
+	svc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
+		DB:      node.DB,
+		Channel: channels,
+		Framer:  node.Framer,
+	}))
+	return node, channels, svc
+}

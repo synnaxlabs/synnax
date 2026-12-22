@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -31,10 +30,7 @@ var _ = Describe("LastSamples", func() {
 		channels *channel.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
-		node = disttestutil.NewNode(ctx)
-		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
-		groups := channeltestutil.OpenGroups(ctx, node.DB)
-		channels = channeltestutil.OpenService(ctx, node, statuses, groups)
+		node, channels = openNode(ctx)
 	})
 
 	// stored returns a data channel and its index that hold n samples, the value i at
