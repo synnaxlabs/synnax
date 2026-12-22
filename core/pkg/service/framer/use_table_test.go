@@ -75,7 +75,11 @@ func useValues(d telem.Series) (values []float64) {
 			values = append(values, float64(v))
 		}
 	default:
-		Fail("no reader for " + string(d.DataType))
+		// A bool is one byte.
+		Expect(d.DataType.Density()).To(BeEquivalentTo(1), string(d.DataType))
+		for _, v := range d.Data {
+			values = append(values, float64(v))
+		}
 	}
 	return values
 }
@@ -481,7 +485,7 @@ var _ = Describe("Use cases of calculations", func() {
 			},
 		}},
 		{"i1 valve_a or valve_b, only valve_b moves", useCase{
-			expression: "valve_a or valve_b",
+			expression: "valve_a > 0 or valve_b > 0",
 			inputs: []useInput{
 				{name: "valve_a", valve: true, prior: []float64{-90, -60, -30, -10}},
 				{
@@ -491,7 +495,7 @@ var _ = Describe("Use cases of calculations", func() {
 			},
 		}},
 		{"i2 valve_a or valve_b, only valve_a moves", useCase{
-			expression: "valve_a or valve_b",
+			expression: "valve_a > 0 or valve_b > 0",
 			inputs: []useInput{
 				{
 					name: "valve_a", valve: true, prior: []float64{-90, -60, -30, -10},
