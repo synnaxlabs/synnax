@@ -579,8 +579,8 @@ func (s *Service) PrimaryMigration() gorp.Migration {
 
 // migratePrimary picks and stores the primary of the calculation in pending that writes
 // the channel with key, for PrimaryMigration, and removes it from pending. Each
-// calculation in pending that it reads goes first, since Clocks follows the primary of
-// each one.
+// calculation in pending that it reads goes first, even when it keeps its own primary,
+// since Clocks follows the primaries down to a channel with a clock.
 func (w Writer) migratePrimary(
 	ctx context.Context,
 	key channel.Key,
@@ -611,13 +611,13 @@ func (w Writer) migratePrimary(
 	if err != nil {
 		return err
 	}
-	if c.Primary != nil && slices.Contains(result.Deps, *c.Primary) {
-		return nil
-	}
 	for _, k := range result.TextOrder {
 		if err = w.migratePrimary(ctx, k, pending); err != nil {
 			return err
 		}
+	}
+	if c.Primary != nil && slices.Contains(result.Deps, *c.Primary) {
+		return nil
 	}
 	inputs, err := w.inputs(ctx, result.TextOrder)
 	if err != nil {

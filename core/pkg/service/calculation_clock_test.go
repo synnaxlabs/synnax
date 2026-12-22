@@ -756,6 +756,50 @@ var _ = Describe("Calculation clock upgrade", func() {
 		).Primary).To(HaveValue(BeElementOf(a.Key(), b.Key())))
 	})
 
+	It("Should pick the primary of an inner calculation first through one that keeps "+
+		"its own", func(ctx SpecContext) {
+		a := stored(ctx, "a")
+		live := virtual(ctx, "live")
+		inner, _ := calculated(ctx, "inner", "return a + live", nil)
+		middle, _ := calculated(ctx, "middle", "return inner * 2", nil)
+		outer, _ := calculated(ctx, "outer", "return middle + live", nil)
+		write(ctx, func(tx gorp.Tx) error {
+			w := gorp.WrapWriter[calculation.Key, *calculation.Calculation](tx)
+			for output, key := range map[channel.Key]calculation.Key{
+				inner.Key(): lastKey,
+				outer.Key(): firstKey,
+			} {
+				c := calculationOf(ctx, old.node, old.layer.Calculation, output)
+				if err := w.Delete(ctx, c.Key); err != nil {
+					return err
+				}
+				c.Key, c.Primary = key, nil
+				if err := w.Set(ctx, &c); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		primaryOf := func(l core, output channel.Channel) *channel.Key {
+			GinkgoHelper()
+			return calculationOf(
+				ctx,
+				l.node,
+				l.layer.Calculation,
+				output.Key(),
+			).Primary
+		}
+		Expect(primaryOf(old, middle)).To(HaveValue(Equal(inner.Key())))
+
+		l := restart(ctx, func(applied []string) []string {
+			return lo.Without(applied, primaryStep)
+		})
+
+		Expect(primaryOf(l, inner)).To(HaveValue(Equal(a.Key())))
+		Expect(primaryOf(l, middle)).To(HaveValue(Equal(inner.Key())))
+		Expect(primaryOf(l, outer)).To(HaveValue(Equal(middle.Key())))
+	})
+
 	It("Should move no holder of the time channel of a calculation with no "+
 		"stored clock and list each holder", func(ctx SpecContext) {
 		source := virtual(ctx, "source")
