@@ -409,8 +409,7 @@ func (s *session) writeFitting(
 	}
 	n := in.Get(late.Clock).Len()
 	if n <= 1 {
-		s.leaveOut(in, late)
-		return cesium.Frame{}, false, nil
+		return cesium.Frame{}, s.leaveOut(w, in, late), nil
 	}
 	var older, newer cesium.Frame
 	for key, series := range in.Entries() {
@@ -425,23 +424,44 @@ func (s *session) writeFitting(
 	return out.Extend(rest), refused || restRefused, err
 }
 
-// leaveOut adds in, one sample of a clock that err refused, to the late samples that
-// the response names.
-func (s *session) leaveOut(in cesium.Frame, err cesium.LateError) {
+// leaveOut adds in, one sample of the clock of w that err refused, to the late samples
+// that the response names. It returns true when the session lacks control of a channel
+// of in. The response does not name such a channel, since a write with a time that fits
+// skips it too.
+func (s *session) leaveOut(
+	w *clockWriter,
+	in cesium.Frame,
+	err cesium.LateError,
+) bool {
+	var (
+		keys   channel.Keys
+		lacked bool
+	)
+	for key := range in.Entries() {
+		if w.lackedAtRead(key) {
+			lacked = true
+		} else if key != err.Clock {
+			keys = append(keys, channel.Key(key))
+		}
+	}
+	if lacked && len(keys) == 0 {
+		return true
+	}
 	clock := channel.Key(err.Clock)
 	i := slices.IndexFunc(s.late, func(l Late) bool { return l.Clock == clock })
 	if i < 0 {
 		i = len(s.late)
-		late := Late{Clock: clock}
-		for key := range in.Entries() {
-			if key != err.Clock {
-				late.Keys = append(late.Keys, channel.Key(key))
-			}
-		}
-		s.late = append(s.late, late)
+		s.late = append(s.late, Late{Clock: clock})
 	}
-	s.late[i].Samples++
-	s.late[i].Stamp, s.late[i].Last = err.Stamp, err.Last
+	late := &s.late[i]
+	for _, key := range keys {
+		if !slices.Contains(late.Keys, key) {
+			late.Keys = append(late.Keys, key)
+		}
+	}
+	late.Samples++
+	late.Stamp, late.Last = err.Stamp, err.Last
+	return lacked
 }
 
 // writeClock writes fr through w, and returns fr without the series that w skipped.

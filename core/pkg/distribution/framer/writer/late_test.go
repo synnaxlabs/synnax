@@ -302,6 +302,53 @@ var _ = Describe("Late samples", func() {
 		}
 	})
 
+	It("Should not name a channel that the writer lacks control of as late", func(
+		ctx SpecContext,
+	) {
+		w := MustSucceed(db.svc.NewStream(ctx, writer.Config{
+			ControlSubject: testSubject,
+			Keys:           keys[:2],
+			Authorities:    []control.Authority{100},
+			Sync:           new(true),
+			SkipsLate:      new(true),
+		}))
+		sCtx, cancel := signal.Isolated()
+		DeferCleanup(cancel)
+		in, out := confluencetestutil.Attach(w, 1)
+		w.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+		write := func(stamp telem.TimeStamp) (res writer.Response) {
+			GinkgoHelper()
+			in.Inlet() <- writer.Request{
+				Command: writer.CommandWrite,
+				Frame:   at(stamp),
+			}
+			Eventually(ctx, out.Outlet()).Should(Receive(&res))
+			Expect(res.Err).To(Succeed())
+			return res
+		}
+		Expect(write(10 * s).Authorized).To(BeTrue())
+		// The person controls the valve, and w keeps control of the index.
+		person := open(ctx, writer.Config{
+			Keys:           valves[:1],
+			Start:          10 * s,
+			ControlSubject: control.Subject{Key: "person", Name: "person"},
+		})
+		for _, stamp := range []telem.TimeStamp{11 * s, 11 * s} {
+			res := write(stamp)
+			Expect(res.Authorized).To(BeFalse())
+			Expect(res.Late).To(BeEmpty())
+		}
+		Expect(person.Close()).To(Succeed())
+		res := write(11 * s)
+		Expect(res.Authorized).To(BeTrue())
+		Expect(res.Late).To(Equal([]writer.Late{{
+			Clock: clocks[0], Keys: valves[:1], Samples: 1, Stamp: 11 * s, Last: 11 * s,
+		}}))
+		in.Close()
+		Expect(sCtx.Wait()).To(Succeed())
+		Expect(stored(ctx, valves[0])).To(Equal([]uint8{10}))
+	})
+
 	It("Should store and stream samples on both sides of one of another writer", func(
 		ctx SpecContext,
 	) {

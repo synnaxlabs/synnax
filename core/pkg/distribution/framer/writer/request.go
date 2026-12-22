@@ -86,8 +86,9 @@ type Response struct {
 	// a write since the last commit was refused for no control.
 	Authorized bool
 	// Late names the samples that a CommandWrite left out because their time does not
-	// fit, with one entry for each clock. Only a writer with Config.SkipsLate sets it,
-	// and a write that sets it gets a response even when the writer is not sync.
+	// fit, with one entry for each clock. It leaves out channels that the writer lacks
+	// control of. Only a writer with Config.SkipsLate sets it, and a write that sets it
+	// gets a response even when the writer is not sync.
 	Late []Late
 }
 
