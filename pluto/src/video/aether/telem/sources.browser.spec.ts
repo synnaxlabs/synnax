@@ -75,9 +75,12 @@ describe("StreamVideo", () => {
     return s;
   };
 
-  const write = (...samples: VideoSample[]): void => {
+  const write = (...samples: VideoSample[]): void =>
+    writeBytes(...samples.map(encodeVideoSample));
+
+  const writeBytes = (...samples: Uint8Array<ArrayBuffer>[]): void => {
     const series = new Series({
-      data: samples.map(encodeVideoSample),
+      data: samples,
       dataType: DataType.VIDEO,
       alignment: written,
     });
@@ -265,6 +268,13 @@ describe("StreamVideo", () => {
     expect(source.value().status.variant).toEqual("error");
     write(...BLUE);
     await expect.poll(() => source.value().status.variant).toEqual("success");
+  });
+
+  it("should read the samples after one that has no header", async () => {
+    await open();
+    writeBytes(new Uint8Array([1]), ...BLUE.map(encodeVideoSample));
+    await expect.poll(color).toEqual("blue");
+    expect(statuses.map((s) => s.message)).toEqual(["Failed to decode video"]);
   });
 
   it("should drop its picture for a codec that does not play here", async () => {

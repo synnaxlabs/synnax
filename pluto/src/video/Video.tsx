@@ -7,13 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, video } from "@synnaxlabs/client";
+import { DataType, query, video } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import type { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
+import { Synnax } from "@/synnax";
 import { streamVideo } from "@/video/aether";
 import { Base, type BaseProps } from "@/video/Base";
 import { useChannel, useRedo, useSingleDispatch, useUndo } from "@/video/queries";
@@ -43,12 +44,16 @@ export const Video = ({
   const channel = useChannel();
   const undoRedo = useUndoRedo(key);
   const dispatch = useSingleDispatch();
+  const client = Synnax.use();
   const result = Channel.useResult(channel == null ? null : { key: channel });
   const dropProps = Haul.useDropTarget({
     type: "channel_video",
     canDrop: ({ items }) => {
       const dropped = Channel.filterHaulItems(items);
-      return editable && dropped.length === 1 && dropped[0].key !== channel;
+      if (!editable || dropped.length !== 1 || dropped[0].key === channel) return false;
+      // A drop cannot wait for a fetch, so a channel that is not in the cache passes.
+      const cached = client?.channels.watch(dropped[0].key).getCached();
+      return !query.isLive(cached) || cached.dataType.equals(DataType.VIDEO);
     },
     onDrop: ({ items }) => {
       const [dropped] = Channel.filterHaulItems(items);
@@ -59,19 +64,23 @@ export const Video = ({
   });
 
   let message: string | undefined;
-  if (Channel.isDeleted(result)) message = Channel.DELETED_TEXT;
+  if (channel == null) message = "No channel";
+  else if (Channel.isDeleted(result)) message = Channel.DELETED_TEXT;
   else if (result.variant === "success" && result.data != null)
     if (!result.data.dataType.equals(DataType.VIDEO))
       message = `${result.data.name} holds no video`;
-  const notice = message != null && (
-    <Status.Summary center level="h3" variant="disabled" hideIcon message={message} />
-  );
+  const notice =
+    message == null ? undefined : (
+      <Status.Summary center level="h3" variant="disabled" hideIcon message={message} />
+    );
+  // A stream of a channel that holds no video fails, so it waits for the data type.
+  const waits = message != null || result.variant === "loading";
   return (
     <Base
       {...dropProps}
-      telem={channel == null || message != null ? undefined : streamVideo({ channel })}
+      telem={channel == null || waits ? undefined : streamVideo({ channel })}
       undoRedo={undoRedo}
-      emptyContent={notice || (channel == null ? emptyContent : undefined)}
+      emptyContent={channel == null ? (emptyContent ?? notice) : notice}
       {...rest}
     />
   );

@@ -34,7 +34,7 @@ const createRecorder = () => {
       states.push(this.state);
     }
   }
-  return { registry: { [Recorder.TYPE]: Recorder }, last: () => states.at(-1) };
+  return { registry: { [Recorder.TYPE]: Recorder }, last: () => states.at(-1), states };
 };
 
 const client = createTestClient();
@@ -115,7 +115,13 @@ describe("Video", () => {
 
   it("should show the caller's content while the view has no channel", async () => {
     const { key } = await createVideo();
-    await renderVideo(key, { emptyContent: <p>No channel</p> });
+    await renderVideo(key, { emptyContent: <p>Pick a camera</p> });
+    expect(await screen.findByText("Pick a camera")).toBeTruthy();
+  });
+
+  it("should say that the view has no channel", async () => {
+    const { key } = await createVideo();
+    await renderVideo(key);
     expect(await screen.findByText("No channel")).toBeTruthy();
   });
 
@@ -127,17 +133,24 @@ describe("Video", () => {
     expect(await screen.findByText(Channel.DELETED_TEXT)).toBeTruthy();
   });
 
-  it("should name a channel that holds no video", async () => {
-    const { key: channel, name } = await createChannel(DataType.STRING);
+  it("should name a channel that holds no video, and never stream it", async () => {
+    // Another client creates it, so the view has to look up its data type.
+    const { key: channel, name } = await createTestClient().channels.create({
+      name: id.create(),
+      dataType: DataType.STRING,
+      virtual: true,
+    });
     const { key } = await createVideo(channel);
     await renderVideo(key);
     expect(await screen.findByText(`${name} holds no video`)).toBeTruthy();
-    expect(recorder.last()?.telem).not.toEqual(streamVideo({ channel }));
+    expect(recorder.states.map(({ telem }) => telem)).not.toContainEqual(
+      streamVideo({ channel }),
+    );
   });
 
   describe("channel drop", () => {
-    const drag = async (editable: boolean, held = false) => {
-      const { key: dragged } = await createChannel();
+    const drag = async (editable: boolean, held = false, dataType?: DataType) => {
+      const { key: dragged } = await createChannel(dataType);
       const { key: other } = await createChannel();
       const { key } = await createVideo(held ? dragged : other);
       const area = await renderVideo(key, {
@@ -167,6 +180,11 @@ describe("Video", () => {
 
     it("should not highlight for the channel it shows", async () => {
       const { area } = await drag(true, true);
+      expect(dropHighlight(area)).toBe("none");
+    });
+
+    it("should not take a channel that holds no video", async () => {
+      const { area } = await drag(true, false, DataType.STRING);
       expect(dropHighlight(area)).toBe("none");
     });
 
