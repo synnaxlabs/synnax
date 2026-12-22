@@ -18,10 +18,6 @@
   toasts. A problem that did not toast because its tab showed does not toast later when
   the tab closes, unless it turns from a warning into an error while no focused window
   shows the tab.
-- While the Console cannot reach the Core, a deployed task shows "Status unknown" in
-  gray, in the footer and in search, and a gray dot in the Tasks toolbar. The footer
-  description gives the last status. Stop stays a Stop button. The Console never says
-  that the task stopped, because a Driver keeps its tasks running during an outage.
 - The header stays compact: the rack name hangs under the utility buttons and adds no
   height.
 - A disabled channel dims to half strength. Its enabled dot stays at full strength, as
