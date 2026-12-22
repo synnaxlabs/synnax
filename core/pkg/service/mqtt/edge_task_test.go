@@ -600,6 +600,50 @@ var _ = Describe("Edge task", func() {
 			},
 		)
 
+		It("Should publish each sample as the type of its tag after a type change",
+			func(ctx SpecContext) {
+				ch := createVirtual(ctx, telem.Int32T)
+				_, t := start(ctx, edgeConfig(dev, edgeTag("count", ch, "int32")))
+				values := func() []any {
+					var out []any
+					for _, m := range host.data() {
+						for _, metric := range m.payload.Metrics {
+							out = append(out, metric.GetValue())
+						}
+					}
+					return out
+				}
+				five := &pb.Payload_Metric_IntValue{IntValue: 5}
+				seven := &pb.Payload_Metric_IntValue{IntValue: 7}
+				old := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           channel.Keys{ch.Key()},
+					Start:          nextStamp(1),
+					ControlSubject: testSubject,
+				}))
+				changeDataType(ctx, ch, telem.Float64T)
+				Eventually(func(g Gomega) {
+					g.Expect(old.Write(
+						frame.NewUnary(ch.Key(), telem.NewSeriesV[int32](5)),
+					)).To(BeTrue())
+					g.Expect(values()).To(ContainElement(five))
+				}).Should(Succeed())
+				Expect(old.Close()).To(Succeed())
+				stream(ctx, channel.Channel{}, ch, telem.NewSeriesV(7.0, 2.5),
+					func(g Gomega, _ []telem.TimeStamp) {
+						g.Expect(values()).To(ContainElement(seven))
+						stat := taskStatus(ctx, t)
+						g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+						g.Expect(stat.Message).To(Equal("Failed to write data"))
+						g.Expect(stat.Description).To(Equal(
+							"tag count: 2.5 as Int32: value does not fit the data type: " +
+								"validation error",
+						))
+					},
+				)
+				Expect(values()).To(HaveEach(Or(Equal(five), Equal(seven))))
+			},
+		)
+
 		It(
 			"Should publish no NDATA when no sample fits its tag",
 			func(ctx SpecContext) {

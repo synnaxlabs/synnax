@@ -356,6 +356,14 @@ func createVirtual(ctx context.Context, dt telem.DataType) channel.Channel {
 	return ch
 }
 
+// changeDataType changes the data type of ch to dt.
+func changeDataType(ctx context.Context, ch channel.Channel, dt telem.DataType) {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return channelSvc.NewWriter(tx).ChangeDataType(ctx, ch.Key(), dt)
+	})).To(Succeed())
+}
+
 // newTask stores and returns a task of taskType on rackKey. It skips task.Writer,
 // which writes a status of its own, so a spec sees only the statuses the factory
 // writes.

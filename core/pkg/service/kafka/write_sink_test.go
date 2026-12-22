@@ -530,6 +530,53 @@ var _ = Describe("Write task with targets", func() {
 		},
 	)
 
+	It("Should send each command in the type it had at the start after a type change",
+		func(ctx SpecContext) {
+			ch := channel.Channel{
+				Name:     "cmd_" + uuid.New().String()[:8],
+				DataType: telem.Int32T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			dev := createCluster(ctx, clusterProperties())
+			topic := uniqueTopic()
+			t := start(ctx, kafka.WriteConfig{
+				Device: new(dev.Key),
+				Targets: []kafka.WriteTarget{
+					writeTarget(topic, ic, setpoint, command(setpoint, 0, ch)),
+				},
+			})
+			old := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           channel.Keys{ch.Key()},
+				Start:          telem.Now(),
+				ControlSubject: testSubject,
+			}))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).
+					ChangeDataType(ctx, ch.Key(), telem.Float64T)
+			})).To(Succeed())
+			Expect(MustSucceed(old.Write(
+				frame.NewUnary(ch.Key(), telem.NewSeriesV[int32](5)),
+			))).To(BeTrue())
+			Expect(old.Close()).To(Succeed())
+			write(ctx, ch.Key(), telem.Now(), telem.NewSeriesV(7.0, 2.5))
+			recs := consume(ctx, topic, 2)
+			Expect(decode(recs[0])).To(Equal(map[string]any{"value": 5.0}))
+			Expect(decode(recs[1])).To(Equal(map[string]any{"value": 7.0}))
+			Eventually(func(g Gomega) {
+				stat := taskStatus(ctx, t)
+				g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+				g.Expect(stat.Message).To(Equal("Skipped 1 of 3 commands"))
+				g.Expect(stat.Description).To(HavePrefix(
+					"Command for target " + topic + ": channel " + ch.Name + ": ",
+				))
+				g.Expect(stat.Details.Running).To(BeTrue())
+			}).Should(Succeed())
+		},
+	)
+
 	It("Should warn and keep running when the cluster does not take a record",
 		func(ctx SpecContext) {
 			lost := MustSucceed(newFakeCluster(
