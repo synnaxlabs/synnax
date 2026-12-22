@@ -14,7 +14,7 @@
 #
 #   pause <id>    New factory-bench jobs wait while the pause file exists. Writes <id>
 #                 to it. Jobs that run already go on. A run that dies before its
-#                 release leaves the file, so a timer removes it after 2 hours.
+#                 release leaves the file, so a timer removes it after 4 hours.
 #   wait          Waits until no job holds a factory-bench slot and the 1-minute load
 #                 is under the limit. Fails when the wait times out.
 #   release <id>  Removes the pause file if it still holds <id>.
@@ -27,10 +27,11 @@ set -euo pipefail
 dir=${HITL_GUARD_DIR:-/home/synnax/factory-bench}
 loadavg=${HITL_GUARD_LOADAVG:-/proc/loadavg}
 max_load=${HITL_GUARD_MAX_LOAD:-2}
-timeout=${HITL_GUARD_TIMEOUT:-600}
+# A Bazel build of the Driver on server-2 takes about 40 minutes.
+timeout=${HITL_GUARD_TIMEOUT:-2400}
 interval=${HITL_GUARD_INTERVAL:-10}
-# Longer than the 90 minutes a HITL test job may take.
-expiry=${HITL_GUARD_EXPIRY:-7200}
+# Longer than the 180 minutes a HITL test job may take.
+expiry=${HITL_GUARD_EXPIRY:-14400}
 pause_file=$dir/hitl.pause
 
 usage() {
@@ -74,7 +75,7 @@ pause() {
 }
 
 wait_idle() {
-    local deadline=$((SECONDS + timeout)) held load jobs
+    local deadline=$((SECONDS + timeout)) held load jobs busiest
     while :; do
         held=$(held_slots)
         read -r load _ < "$loadavg"
@@ -87,10 +88,14 @@ wait_idle() {
             jobs=$(pgrep -af run-job || true)
             # A workflow command ends at a newline, so %0A puts each job on a line.
             jobs=${jobs//$'\n'/%0A}
+            # The names only: an argument can hold a secret.
+            busiest=$(ps -eo pcpu=,etime=,user=,comm= --sort=-pcpu | sed -n 1,5p)
+            busiest=${busiest//$'\n'/%0A}
             echo "::error title=server-2 is busy::After ${timeout}s, the" \
                 "1-minute load of server-2 is $load (the limit is $max_load)," \
                 "and the factory-bench slots held are: ${held:-none}. The" \
-                "factory-bench jobs:%0A${jobs:-none}"
+                "factory-bench jobs:%0A${jobs:-none}%0AThe busiest processes (CPU %," \
+                "elapsed time, user, name):%0A$busiest"
             exit 1
         fi
         echo "Waiting: the 1-minute load is $load, and the slots held are:" \

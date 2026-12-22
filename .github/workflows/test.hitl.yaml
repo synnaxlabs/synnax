@@ -88,7 +88,7 @@ jobs:
     name: Test (synnax-server-1)
     needs: build
     runs-on: [self-hosted, hitl]
-    timeout-minutes: 90
+    timeout-minutes: 180
     # gh run download reads the build artifacts.
     permissions:
       actions: read
@@ -228,7 +228,7 @@ jobs:
       # A load on server-2 that is not the test's own skews the timing of its cases.
       - name: Wait for server-2 to be idle
         id: idle
-        timeout-minutes: 12
+        timeout-minutes: 42
         shell: powershell
         run: .github/scripts/hitl_load_guard.ps1 wait
 
@@ -254,7 +254,7 @@ jobs:
         if: >-
           !cancelled() && steps.core.outcome == 'success' && steps.idle.outcome ==
           'success' && steps.station.outputs.hitl_perf != 'false'
-        timeout-minutes: 12
+        timeout-minutes: 42
         shell: powershell
         run: .github/scripts/hitl_load_guard.ps1 wait
 

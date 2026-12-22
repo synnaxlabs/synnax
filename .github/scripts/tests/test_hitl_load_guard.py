@@ -24,14 +24,17 @@ exit 0
 PGREP = """#!/usr/bin/env bash
 printf '%s' "$PGREP_OUT"
 """
+PS = """#!/usr/bin/env bash
+printf '%s' "$PS_OUT"
+"""
 
 
 class Harness:
-    """A factory-bench directory with three free slots, a load file, and stub flock and
-    pgrep first on PATH."""
+    """A factory-bench directory with three free slots, a load file, and stub flock,
+    pgrep, and ps first on PATH."""
 
     def __init__(self, path: Path) -> None:
-        bin_dir = write_stubs(path / "bin", {"flock": FLOCK, "pgrep": PGREP})
+        bin_dir = write_stubs(path / "bin", {"flock": FLOCK, "pgrep": PGREP, "ps": PS})
         self.dir = path / "factory-bench"
         (self.dir / "slots").mkdir(parents=True)
         for slot in ("1", "2", "3"):
@@ -45,6 +48,7 @@ class Harness:
             bin_dir,
             HELD=str(self.held),
             PGREP_OUT="",
+            PS_OUT="",
             HITL_GUARD_DIR=str(self.dir),
             HITL_GUARD_LOADAVG=str(self.loadavg),
             HITL_GUARD_TIMEOUT="1",
@@ -128,7 +132,18 @@ class TestWait:
         assert result.returncode == 1
         assert "load of server-2 is 2.00" in result.stdout
         assert "slots held are: none." in result.stdout
-        assert result.stdout.rstrip().endswith("%0Anone")
+        assert "factory-bench jobs:%0Anone%0A" in result.stdout
+
+    def test_names_the_five_busiest_processes(self, harness: Harness) -> None:
+        harness.set_load("16.46")
+        harness.env["PS_OUT"] = "\n".join(
+            f"9{i} 01:00 synnax clang{i}" for i in range(6)
+        )
+        result = harness.run("wait")
+        assert result.returncode == 1
+        error = result.stdout.splitlines()[-1]
+        assert "name):%0A90 01:00 synnax clang0%0A91 01:00 synnax clang1" in error
+        assert error.endswith("94 01:00 synnax clang4")
 
     def test_passes_once_the_slot_frees(self, harness: Harness) -> None:
         harness.hold("1")
