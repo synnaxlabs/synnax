@@ -546,13 +546,20 @@ func (s *Service) Version(
 	snap gorp.Snapshot,
 	credential uuid.UUID,
 ) (telem.TimeStamp, error) {
-	var link Link
-	if err := s.NewRetrieve().
-		Where(MatchKeys(credential)).
-		Entry(&link).
+	var links []Link
+	// Each request of a session from another method misses here, and the error that
+	// Gorp
+	// builds for a missing key costs more than the read.
+	if err := gorp.BindValues(s.table.NewRetrieve(), &links).
+		Where(gorp.MatchKeys[LinkKey, *Link](credential)).
+		SkipMissingKeys().
 		Exec(ctx, snap); err != nil {
 		return 0, err
 	}
+	if len(links) == 0 {
+		return 0, query.ErrNotFound
+	}
+	link := links[0]
 	if !s.issuers.Contains(link.Issuer) {
 		return 0, errors.Wrapf(
 			query.ErrNotFound,
