@@ -149,6 +149,7 @@ var _ = Describe("Late samples", func() {
 		w := open(ctx, writer.Config{
 			Keys:        keys[:2],
 			Authorities: []control.Authority{100},
+			Sync:        new(true),
 			SkipsLate:   new(true),
 		})
 		Expect(w.Write(at(10 * s))).To(BeTrue())
