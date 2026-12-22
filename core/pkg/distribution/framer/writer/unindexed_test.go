@@ -112,6 +112,12 @@ var _ = Describe("Channels with no index", func() {
 		}
 		return samples, clocks
 	}
+	setAuthority := func(w *writer.Writer, auth control.Authority) {
+		GinkgoHelper()
+		Expect(w.SetAuthority(writer.Config{
+			Authorities: []control.Authority{auth},
+		})).To(Succeed())
+	}
 	commit := func(w *writer.Writer) {
 		GinkgoHelper()
 		_, authorized := MustSucceed2(w.Commit())
@@ -584,24 +590,38 @@ var _ = Describe("Channels with no index", func() {
 				Expect(crashed).To(Equal([]int64{5, 6}))
 			})
 
-			It("Should keep the samples of a writer whose source a takeover moved",
-				func(ctx SpecContext) {
+			DescribeTable(
+				"Should keep the samples of a writer whose source a takeover moved",
+				func(ctx SpecContext, back bool) {
 					src, k := data(ctx), data(ctx)
 					first := auto(ctx, "first", 10, writer.Config{
 						Keys: channel.Keys{src},
 					})
-					Expect(first.Write(
-						timed(first.Clocks()[src], src, seconds(1, 2), 10, 20),
-					)).To(BeTrue())
-					second := auto(ctx, "second", 200, writer.Config{
+					second := auto(ctx, "second", 5, writer.Config{
 						Keys:  channel.Keys{src},
 						Start: 5 * telem.SecondTS,
 					})
-					Expect(second.Write(
-						timed(second.Clocks()[src], src, seconds(5, 6), 50, 60),
-					)).To(BeTrue())
+					write := func(w *writer.Writer, s ...telem.TimeStamp) {
+						GinkgoHelper()
+						samples := make([]int64, len(s))
+						Expect(w.Write(timed(w.Clocks()[src], src, s, samples...))).
+							To(BeTrue())
+					}
+					var (
+						one  = uint32(first.Clocks()[src])
+						two  = uint32(second.Clocks()[src])
+						on   = []uint32{one, two}
+						want = []int64{1, 2, 5, 6}
+					)
+					write(first, 1, 2)
+					setAuthority(second, 200)
+					write(second, 5, 6)
+					if back {
+						setAuthority(second, 5)
+						write(first, 8, 9)
+						on, want = append(on, one), append(want, 8, 9)
+					}
 					w := timesOf(ctx, "writer", src, k)
-					want := []int64{1, 2, 5, 6}
 					Expect(
 						w.Write(frame.NewUnary(k, telem.NewSeries(want))),
 					).To(BeTrue())
@@ -610,11 +630,11 @@ var _ = Describe("Channels with no index", func() {
 					Expect(live).To(Equal(want))
 					Expect(crashed).To(Equal(want))
 					_, clocks := read(ctx, k)
-					Expect(clocks).To(Equal([]uint32{
-						uint32(first.Clocks()[src]),
-						uint32(second.Clocks()[src]),
-					}))
-				})
+					Expect(clocks).To(Equal(on))
+				},
+				Entry("to another session", false),
+				Entry("to another session and back", true),
+			)
 
 			It("Should keep the samples of a writer whose source a pause moved", func(
 				ctx SpecContext,
@@ -727,12 +747,6 @@ var _ = Describe("Channels with no index", func() {
 			Expect(w.Write(timed(w.Clocks()[key], key, seconds(at), sample))).
 				To(BeTrue())
 			commit(w)
-		}
-		setAuthority := func(w *writer.Writer, auth control.Authority) {
-			GinkgoHelper()
-			Expect(w.SetAuthority(writer.Config{
-				Authorities: []control.Authority{auth},
-			})).To(Succeed())
 		}
 		// reopened returns the series of key in a DB on a copy of the files.
 		reopened := func(ctx SpecContext, key channel.Key) []telem.Series {
