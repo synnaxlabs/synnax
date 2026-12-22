@@ -14,6 +14,7 @@ import { stubImageSize } from "@synnaxlabs/site-common/testutil/image";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import Company from "@/pages/company.astro";
+import Contact from "@/pages/contact.astro";
 import Index from "@/pages/index.astro";
 import Privacy from "@/pages/privacy.astro";
 import { GET } from "@/pages/sitemap.xml";
@@ -183,6 +184,16 @@ describe("pages", () => {
         ]);
         for (const a of links) expect(a.dataset.event).toBe("desktop_download_clicked");
       });
+
+      it("should tag each contact button with its event and location", () => {
+        const links = all<HTMLAnchorElement>(doc, '.lyra-btn[href="/contact"]');
+        expect(links.map((a) => a.dataset.location)).toEqual([
+          "header",
+          "drawer",
+          "hero",
+        ]);
+        for (const a of links) expect(a.dataset.event).toBe("contact_clicked");
+      });
     });
 
     describe("structured data", () => {
@@ -213,6 +224,28 @@ describe("pages", () => {
       const images = cdnImages(doc);
       expect(images.length).toBeGreaterThan(0);
       for (const img of images) expect(img.getAttribute("loading")).toBe("lazy");
+    });
+  });
+
+  describe("contact", () => {
+    let doc: Document;
+
+    beforeAll(async () => {
+      doc = await render(Contact, "/contact");
+    });
+
+    it("should render under its own title, with one heading and no section number", () => {
+      expect(doc.title).toBe("Contact | Synnax");
+      expect(all(doc, "h1").map((h) => h.textContent.trim())).toEqual([
+        "Talk to an engineer",
+      ]);
+      expect(doc.querySelector(".contact-label")).toBeNull();
+    });
+
+    it("should link the email address", () => {
+      expect(doc.querySelector(".contact-email")?.getAttribute("href")).toBe(
+        "mailto:info@synnaxlabs.com",
+      );
     });
   });
 
@@ -288,6 +321,7 @@ describe("pages", () => {
       expect(locs.sort()).toEqual([
         "https://www.synnaxlabs.com/",
         "https://www.synnaxlabs.com/company",
+        "https://www.synnaxlabs.com/contact",
         "https://www.synnaxlabs.com/privacy",
         "https://www.synnaxlabs.com/sponsorships",
         "https://www.synnaxlabs.com/terms",
