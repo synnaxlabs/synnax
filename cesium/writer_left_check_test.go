@@ -174,8 +174,9 @@ var _ = Describe("Check: the writer that a waiting writer waited for", func() {
 		Entry("with an earlier writer that stored 100 s", true),
 	)
 
-	DescribeTable("Should move a sample past the last writer that it waited for, after "+
-		"one that stored nothing closed",
+	DescribeTable(
+		"Should move a sample past the last writer that it waited for, after "+
+			"one that stored nothing closed",
 		func(ctx SpecContext, start telem.TimeStamp, handoff bool) {
 			store(ctx, open(ctx, 0), 100*s)
 			silent := open(ctx, start)
@@ -282,5 +283,73 @@ var _ = Describe("Check: the writer that a waiting writer waited for", func() {
 		},
 		Entry("with no earlier writer", false),
 		Entry("with an earlier writer", true),
+	)
+
+	// Two closed writers give one record, which knows only its first stamp and its end.
+	// The sample then passes that of a writer that closed before the open: too far, but
+	// never out of order.
+	It("Should move a sample past the last one left after a delete, when the writers "+
+		"that were open at the same time stored some before and after it", func(
+		ctx SpecContext,
+	) {
+		store(ctx, open(ctx, 0), 50*s)
+		before, after, late := open(ctx, 0), open(ctx, 0), open(ctx, 0)
+		store(ctx, before, 20*s)
+		store(ctx, after, 100*s)
+		Expect(db.DeleteTimeRange(
+			ctx,
+			[]cesium.ChannelKey{clock, data},
+			nil,
+			telem.TimeRange{Start: 90 * s, End: 110 * s},
+		)).To(Succeed())
+		expectMoved(ctx, late, 20*s, 50*s, 50*s+1)
+	})
+
+	DescribeTable("Should move no sample past those that a writer put on stored stamps",
+		func(ctx SpecContext, last bool, want ...telem.TimeStamp) {
+			openOf := func(
+				start telem.TimeStamp,
+				key cesium.ChannelKey,
+			) *cesium.Writer {
+				GinkgoHelper()
+				return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels:   []cesium.ChannelKey{key},
+					Types:      chTypes,
+					Clock:      clock,
+					Start:      start,
+					Inheriting: true,
+				}))
+			}
+			stamps := openOf(100*s, clock)
+			mustWrite(ctx, stamps, telem.UnaryFrame(
+				clock,
+				telem.NewSeriesV(100*s),
+			))
+			mustCommit(ctx, stamps)
+			Expect(stamps.Close(ctx)).To(Succeed())
+
+			// holder keeps the clock from late, and stores nothing.
+			holder, placed := openOf(0, clock), openOf(100*s, data)
+			late := open(ctx, 0)
+			mustWrite(ctx, placed, telem.UnaryFrame(
+				data,
+				telem.NewSeriesV[int64](100),
+			))
+			mustCommit(ctx, placed)
+			Expect(placed.Close(ctx)).To(Succeed())
+			if last {
+				Expect(holder.Close(ctx)).To(Succeed())
+			} else {
+				next := open(ctx, 0)
+				Expect(holder.Close(ctx)).To(Succeed())
+				store(ctx, next, 50*s)
+			}
+			put(ctx, late, 30*s)
+			Expect(stored(ctx)).To(Equal(want))
+			Expect(late.Close(ctx)).To(Succeed())
+		},
+		Entry("when that writer was the last one", true, 30*s, 100*s),
+		Entry("when the last one stored earlier samples on its own stamps", false,
+			50*s, 50*s+1, 100*s),
 	)
 })
