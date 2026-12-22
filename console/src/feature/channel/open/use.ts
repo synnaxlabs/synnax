@@ -18,20 +18,28 @@ import { Panel } from "@/platform/panel";
 import { Video } from "@/platform/video";
 import { Session } from "@/session";
 
+/** A visualization that a channel can open in. */
+export type View = "plot" | "log" | "video";
+
 /**
- * Returns whether a channel opens in a log instead of a plot. A log shows the samples
- * of a virtual channel that no calculation writes, an index, and a channel whose data
- * type a plot cannot draw. A calculated channel plots like a stored one.
+ * Returns the visualization that a channel opens in. A video view shows a video
+ * channel. A log shows the samples of a virtual channel that no calculation writes, an
+ * index, and a channel whose data type a plot cannot draw. A calculated channel plots
+ * like a stored one.
  */
-export const opensInLog = ({
+export const viewOf = ({
   virtual,
   calculated,
   isIndex,
   dataType,
-}: Pick<channel.Payload, "virtual" | "calculated" | "isIndex" | "dataType">): boolean =>
-  isIndex ||
-  (virtual && !calculated) ||
-  PLinePlot.UNPLOTTABLE_DATA_TYPES.some((t) => t.equals(dataType));
+}: Pick<channel.Payload, "virtual" | "calculated" | "isIndex" | "dataType">): View => {
+  if (dataType.equals(DataType.VIDEO)) return "video";
+  const inLog =
+    isIndex ||
+    (virtual && !calculated) ||
+    PLinePlot.UNPLOTTABLE_DATA_TYPES.some((t) => t.equals(dataType));
+  return inLog ? "log" : "plot";
+};
 
 export interface OpenOptions {
   /** Opens a new plot or log even when one that fits has focus. */
@@ -60,12 +68,11 @@ export const use = (): ((
     if (client == null) return;
     const channelKey = Number(item.id.key);
     handleError(async () => {
-      const ch = await client.channels.retrieve(channelKey);
-      if (ch.dataType.equals(DataType.VIDEO)) {
+      const view = viewOf(await client.channels.retrieve(channelKey));
+      if (view === "video") {
         createVideo({ channel: channelKey });
         return;
       }
-      const inLog = opensInLog(ch);
       const focusedTab = getFocusedTab();
       const panelKey = getSelectedPanel();
       if (!newView && focusedTab != null && panelKey != null) {
@@ -82,14 +89,14 @@ export const use = (): ((
               await Log.addChannelsToActiveLog(client, id.key, [channelKey]);
               return;
             }
-          } else if (!inLog && id.type === "lineplot") {
+          } else if (view === "plot" && id.type === "lineplot") {
             await LinePlot.addChannelsToActivePlot(client, id.key, [channelKey]);
             return;
           }
         }
       }
       const project = getSelectedProject();
-      if (inLog) {
+      if (view === "log") {
         const { key } = await client.logs.create({
           project,
           name: "Log",

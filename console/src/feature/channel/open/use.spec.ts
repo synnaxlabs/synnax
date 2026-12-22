@@ -46,7 +46,7 @@ const isResourceOf =
   (tab: panel.Tab): boolean =>
     tab.variant === "resource" && tab.resource.type === type;
 
-describe("Open.opensInLog", () => {
+describe("Open.viewOf", () => {
   it("should open a calculated channel in a plot", () => {
     const calculated = {
       virtual: true,
@@ -54,7 +54,7 @@ describe("Open.opensInLog", () => {
       isIndex: false,
       dataType: DataType.FLOAT32,
     };
-    expect(Open.opensInLog(calculated)).toBe(false);
+    expect(Open.viewOf(calculated)).toBe("plot");
   });
 
   it("should open a virtual channel that no calculation writes in a log", () => {
@@ -64,7 +64,7 @@ describe("Open.opensInLog", () => {
       isIndex: false,
       dataType: DataType.FLOAT32,
     };
-    expect(Open.opensInLog(unwritten)).toBe(true);
+    expect(Open.viewOf(unwritten)).toBe("log");
   });
 });
 
