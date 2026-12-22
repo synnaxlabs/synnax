@@ -291,4 +291,37 @@ describe("Places", () => {
       expect(Places.sideOf(config, "label", "top", true)).toBe("center");
     });
   });
+
+  describe("reframe", () => {
+    const places = placesOf({
+      items: [
+        { item: "readout", side: "left", nudge: { x: 7, y: -3 } },
+        { item: "label", side: "left" },
+        { item: "control", side: "top" },
+      ],
+      sides: [
+        { side: "left", direction: "y", align: "start" },
+        { side: "top", direction: "x", align: "end" },
+      ],
+    });
+
+    // The key lists the sides in the order of the body, which its frame turns.
+    const drawn = (p: schematic.Places, frame: Places.Frame): string[] =>
+      Places.layoutKey(Places.arrange(ITEMS, p, frame, false))
+        .split("|")
+        .sort();
+
+    it("should draw the same on a body with any other frame", () => {
+      for (const from of FRAMES)
+        for (const to of FRAMES) {
+          const next = Places.reframe(places, from, to);
+          expect(drawn(next, to)).toEqual(drawn(places, from));
+        }
+    });
+
+    it("should return the same places for the same frame", () => {
+      for (const frame of FRAMES)
+        expect(Places.reframe(places, frame, { ...frame })).toBe(places);
+    });
+  });
 });

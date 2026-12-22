@@ -68,6 +68,14 @@ const turnNudge = ({ x, y }: xy.XY, { orientation, mirrored }: Frame): xy.XY => 
   return { x: fx, y };
 };
 
+const unturnNudge = ({ x, y }: xy.XY, { orientation, mirrored }: Frame): xy.XY => {
+  let from: xy.XY = { x, y };
+  if (orientation === "right") from = { x: -x, y: -y };
+  if (orientation === "top") from = { x: -y, y: x };
+  if (orientation === "bottom") from = { x: y, y: -x };
+  return mirrored ? { x: -from.x, y: from.y } : from;
+};
+
 const SWAPPED: Record<schematic.SideAlign, schematic.SideAlign> = {
   start: "end",
   center: "center",
@@ -213,4 +221,28 @@ export const move = (
   const items = places.items.filter((i) => i.item !== item);
   if (side !== start) items.push({ item, side: stored, nudge: xy.ZERO });
   return { ...places, items };
+};
+
+/** @returns the places that draw the same on a body with another frame. */
+export const reframe = (
+  places: schematic.Places,
+  from: Frame,
+  to: Frame,
+): schematic.Places => {
+  if (from.orientation === to.orientation && from.mirrored === to.mirrored)
+    return places;
+  const { items, sides } = places;
+  const move = (side: location.Location) => unturn(turn(side, from), to);
+  return {
+    items: items.map((i) => ({
+      ...i,
+      side: move(i.side),
+      nudge: unturnNudge(turnNudge(i.nudge, from), to),
+    })),
+    sides: sides.map((s) => ({
+      ...s,
+      side: move(s.side),
+      align: turnAlign(turnAlign(s.align, s.side, from), move(s.side), to),
+    })),
+  };
 };
