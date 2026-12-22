@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { lineplot } from "@synnaxlabs/client";
 import { axis } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -25,10 +26,10 @@ import {
   queryIconButton,
 } from "@/testutil";
 
-const renderAxesTab = async () => {
+const renderAxesTab = async (axes?: lineplot.New["axes"]) => {
   const name = uniqueName("plot");
   const handle = await renderLinePlot(Toolbar, {
-    linePlot: { name },
+    linePlot: { name, axes },
     preloadedState: (key) => createPreloadedState(key),
   });
   fireEvent.click(await screen.findByText("Axes"));
@@ -186,6 +187,13 @@ describe("lineplot/toolbar/Axes", () => {
       const { axes } = await client.lineplots.retrieve(key);
       expect(axes.y1.tickSpacing).toBe(axis.MIN_TICK_SPACING.y);
     });
+  });
+
+  it("shows the spacing that the axis draws for a smaller saved one", async () => {
+    await renderAxesTab({ x1: { key: "x1", tickSpacing: 10 } });
+    expect(getLabeledInput("Tick spacing").value).toBe(
+      axis.MIN_TICK_SPACING.x.toString(),
+    );
   });
 
   it("marks the upper bound as manual when edited", async () => {
