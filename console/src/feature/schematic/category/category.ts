@@ -229,8 +229,16 @@ const writes = (
         "label",
         { ...to, ...Object.fromEntries(keys.map((k) => [k, from[k]])) },
       ]);
-      if (has(source, "places") && has(target, "places"))
-        out.push(["places", fieldOf(source, "places")]);
+      // Each item takes the side of the screen that it has on the source.
+      if ("places" in source && "places" in target)
+        out.push([
+          "places",
+          Schematic.Node.Places.reframe(
+            source.places,
+            Schematic.Node.Places.frameOf(source),
+            Schematic.Node.Places.frameOf(target),
+          ),
+        ]);
     }
   }
   return out;

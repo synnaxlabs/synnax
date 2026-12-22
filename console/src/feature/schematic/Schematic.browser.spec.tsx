@@ -1992,6 +1992,24 @@ describe("Schematic tab content", () => {
         expect(shown).toBe(Math.round(gap));
       });
 
+      it("should measure the gap down to a label that is nudged up", async () => {
+        const places = schematic.placesZ.parse({
+          items: [{ item: "label", side: "top", nudge: { x: 0, y: -40 } }],
+        });
+        const node = labeled(300);
+        const config = schematic.nodeConfigZ.parse({ ...node.config, places });
+        const { shown } = await renderArrange([top, { ...node, config }], "Gap down");
+        const label = within(getElement("b"))
+          .getByText("Lower tank")
+          .closest(".pluto-grid__item > *");
+        assertDefined(label);
+        const gap =
+          label.getBoundingClientRect().top -
+          getElement("a").getBoundingClientRect().bottom;
+        expect(shown).toBe(Math.round(gap / zoomOf()));
+        expect(shown).toBeLessThan(Math.round(measure().gap));
+      });
+
       it("should place the label of the lower tank at a typed gap", async () => {
         const { key, gap } = await renderArrange(DOWN, "Gap down");
         const { aHeight, lift } = measure();

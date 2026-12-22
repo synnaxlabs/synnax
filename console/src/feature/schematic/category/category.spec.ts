@@ -9,7 +9,7 @@
 
 import { type color, DataType, schematic } from "@synnaxlabs/client";
 import { Schematic } from "@synnaxlabs/pluto";
-import { border } from "@synnaxlabs/x";
+import { border, location } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Category } from "@/feature/schematic/category";
@@ -552,6 +552,28 @@ describe("Category", () => {
         label: { text: "V-1" },
         places: { items: [], sides: [] },
       });
+    });
+
+    const createTurned = (orientation: location.Outer, mirrored = false) =>
+      Schematic.Node.createConfig({
+        variant: "symbol",
+        spec: { type: "builtin", name: "valve" },
+        orientation,
+        mirrored,
+      });
+
+    it.each<[string, Schematic.ElementConfig]>([
+      ["a valve that faces another way", createTurned("top")],
+      ["a mirrored valve", createTurned("left", true)],
+      ["a tank, which never turns", Schematic.Node.createConfig({ variant: "tank" })],
+    ])("should keep a label on its side of the screen on %s", (_, target) => {
+      const valve = createTurned("bottom");
+      for (const side of location.OUTER_LOCATIONS) {
+        const source = { ...valve, places: Schematic.Node.moveLabel(valve, side) };
+        const pasted = Category.paste(source, target, ["label"]);
+        if (!("places" in pasted)) throw new Error("the paste has no places");
+        expect(Schematic.Node.labelSide(pasted)).toBe(side);
+      }
     });
 
     it("should paste only the size of a label onto a line", () => {
