@@ -149,8 +149,9 @@ func (s *storage) exec(ctx context.Context, req Request, seqNum int) (bool, erro
 	}
 }
 
-// timedOf returns each key of cfg outside cfg.UntimedKeys that an index outside
-// cfg.Keys times, so each frame of the read holds the stamps of its series.
+// timedOf returns each key of cfg outside cfg.UntimedKeys that no index of cfg.Keys
+// times, so each frame of the read holds the stamps of its series. A channel with no
+// index takes the stamps of the clock of each of its segments.
 func (s *Service) timedOf(ctx context.Context, cfg Config) (channel.Keys, error) {
 	rp := s.resolver.Load()
 	if rp == nil || *rp == nil {
@@ -182,8 +183,7 @@ func (s *Service) timedOf(ctx context.Context, cfg Config) (channel.Keys, error)
 		if !ok || ch.Virtual {
 			return nil, channel.Error{Key: key, Err: cesium.ErrChannelNotFound}
 		}
-		index := ch.Index()
-		if index == 0 || read.Contains(index) {
+		if index := ch.Index(); index != 0 && read.Contains(index) {
 			continue
 		}
 		timed = append(timed, key)

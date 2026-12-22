@@ -417,14 +417,16 @@ fields carry the layout of §4.2 (`core/pkg/transport/grpc/framer/framer.proto:4
   data series whose record names that index, so a calculation's frame adds no entry to
   it while a stream of the index alone still gets its own samples. A history read holds
   each key once per chunk, so it always shows a requested index, as `main` returns it
-  beside a calculation (`core/pkg/service/framer/iterator/pacer.go:447-453`). The Python
-  and TypeScript readers build the rule at Phase 13 and the C++ time store at Phase 31,
-  with a spec of a calculation's streamed frame built by hand, one of `["time"]` alone,
-  and one of a history read of an index and a calculation on its clock. A reader keeps
-  one copy of a clock's stamps per alignment range, which the cache builds at Phase 14
-  with a spec of two frames that carry one clock's stamps. Phase 44 runs those specs
-  live. A channel that times itself, such as a kept timestamp channel, comes once too,
-  and `frame.time` of it returns that series. Time series sit in a store of the frame of
+  beside a calculation (`core/pkg/service/framer/iterator/pacer.go:447-453`). A C++
+  streamer reads no channel records, so from Phase 44 it leaves the index out of a
+  streamed frame when it already gave those stamps, by their alignments. The Python and
+  TypeScript readers build the rule at Phase 13 and the C++ time store at Phase 31, with
+  a spec of a calculation's streamed frame built by hand, one of `["time"]` alone, and
+  one of a history read of an index and a calculation on its clock. A reader keeps one
+  copy of a clock's stamps per alignment range, which the cache builds at Phase 14 with
+  a spec of two frames that carry one clock's stamps. Phase 44 runs those specs live. A
+  channel that times itself, such as a kept timestamp channel, comes once too, and
+  `frame.time` of it returns that series. Time series sit in a store of the frame of
   their own, keyed by clock, and never appear among its channels, keys, or columns. In
   C++, `x::telem::Frame` gains that store at Phase 31; until then the C++ decoder puts
   each time series among the channels under its clock key, an index key until Phase 44,
@@ -499,7 +501,9 @@ names no clock key.
 - **Closed frames**: Every frame the Core sends holds, for each data series of a timed
   key, the time series of its clock for the same alignments, under the clock key, on
   every transport and encoding. A frame holds one time series for each clock and each
-  contiguous range of alignments, so it can hold several.
+  contiguous range of alignments, so it can hold several. Until Phase 50, a read that
+  names an index gets each stamp of it once, in the steps of the index, so the time of a
+  series can lie in another frame of the read.
 - **Untimed keys**: A streamer or iterator request may list `untimed_keys`, a subset of
   its keys whose values a reader needs with no time: readouts, gauges, lights, and the
   other value displays. Staleness ages a sample from its series' time range

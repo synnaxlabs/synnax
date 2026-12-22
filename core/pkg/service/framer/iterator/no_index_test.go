@@ -1,0 +1,316 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package iterator_test
+
+import (
+	"context"
+	"sync/atomic"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("A channel with no index", func() {
+	const count = 100
+	// clock is the first clock that storage picks, the clock of the sensor.
+	clock := distchannel.NewKey(7, 9)
+	var (
+		node        testutil.Node
+		iteratorSvc *iterator.Service
+		channelSvc  *channel.Service
+		creator     calctestutil.Creator
+		sensor      channel.Channel
+		values      []float32
+	)
+	// write stores samples to each of chs at stamps in one session, and returns the
+	// clock that storage picks for them.
+	write := func(
+		ctx SpecContext,
+		stamps []telem.TimeStamp,
+		samples []float32,
+		chs ...channel.Channel,
+	) cesium.ChannelKey {
+		GinkgoHelper()
+		keys := make([]cesium.ChannelKey, len(chs))
+		types := make(map[cesium.ChannelKey]telem.DataType, len(chs))
+		for i, ch := range chs {
+			keys[i] = uint32(ch.Key())
+			types[keys[i]] = telem.Float32T
+		}
+		w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+			Groups: []cesium.Group{{Keys: keys}},
+			Start:  stamps[0],
+			Types:  types,
+		}))
+		Expect(w.Clocks()).To(HaveLen(1))
+		on := w.Clocks()[0]
+		fr := telem.UnaryFrame(on, telem.NewSeries(stamps))
+		for _, key := range keys {
+			fr = fr.Append(key, telem.NewSeries(samples))
+		}
+		MustSucceed2(w.Write(ctx, fr, nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(Succeed())
+		return on
+	}
+	// store creates the channel name with no index, and writes samples to it at stamps
+	// on a clock that storage picks.
+	store := func(
+		ctx SpecContext,
+		name string,
+		stamps []telem.TimeStamp,
+		samples []float32,
+	) channel.Channel {
+		GinkgoHelper()
+		ch := channel.Channel{Name: name, DataType: telem.Float32T}
+		channeltestutil.Create(ctx, node.DB, channelSvc, &ch)
+		write(ctx, stamps, samples, ch)
+		return ch
+	}
+	BeforeEach(func(ctx SpecContext) {
+		var picked atomic.Uint32
+		layer := DeferClose(storagetestutil.OpenLayer(
+			GinkgoT().Context(),
+			storage.LayerConfig{
+				PointerLogEnabled: new(true),
+				ClockKeys: func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
+					keys := make([]cesium.ChannelKey, n)
+					for i := range keys {
+						keys[i] = uint32(clock) + picked.Add(1) - 1
+					}
+					return keys, nil
+				},
+			},
+		))
+		node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: layer.Layer})
+		iteratorSvc, channelSvc, creator.Calculation = openServices(ctx, node)
+		creator.DB, creator.Channel = node.DB, channelSvc
+		stamps := make([]telem.TimeStamp, count)
+		values = make([]float32, count)
+		for i := range count {
+			stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
+			values[i] = float32(i + 1)
+		}
+		sensor = store(ctx, "no_index_sensor", stamps, values)
+	})
+	// readAll reads cfg in Next calls of span until none is left, and returns the
+	// frames of the read in one frame.
+	readAll := func(
+		ctx SpecContext,
+		cfg iterator.Config,
+		span telem.TimeSpan,
+	) framer.Frame {
+		GinkgoHelper()
+		iter := MustSucceed(iteratorSvc.Open(ctx, cfg))
+		var fr framer.Frame
+		Expect(iter.SeekFirst()).To(BeTrue())
+		for iter.Next(span) {
+			fr = fr.Extend(iter.Value())
+		}
+		Expect(iter.Close()).To(Succeed())
+		return fr
+	}
+	// doubled creates a calculation that doubles the sensor.
+	doubled := func(ctx SpecContext) channel.Channel {
+		GinkgoHelper()
+		return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       "doubled_no_index_sensor",
+			DataType:   telem.Float32T,
+			Expression: "return no_index_sensor * 2",
+		}))
+	}
+	// twice returns each value of values times 2.
+	twice := func() []float32 {
+		out := make([]float32, len(values))
+		for i, v := range values {
+			out[i] = 2 * v
+		}
+		return out
+	}
+
+	It("Should read its series with the stamps of its clock", func(ctx SpecContext) {
+		fr := readAll(ctx, iterator.Config{
+			Keys:   channel.Keys{sensor.Key()},
+			Bounds: telem.TimeRangeMax,
+		}, telem.TimeSpanMax)
+		Expect(
+			merged(fr.Get(sensor.Key()).Series).Unmarshal[float32](),
+		).To(Equal(values))
+		stamps := fr.TimeOf(sensor.Key())
+		Expect(stamps.Len()).To(Equal(int64(count)))
+		Expect(stamps.Series[0].ValueAt[telem.TimeStamp](0)).To(Equal(telem.SecondTS))
+	})
+
+	It("Should run a calculation on its history", func(ctx SpecContext) {
+		calc := doubled(ctx)
+		fr := readAll(ctx, iterator.Config{
+			Keys:   channel.Keys{calc.Key()},
+			Bounds: telem.TimeRangeMax,
+		}, telem.TimeSpanMax)
+		Expect(
+			merged(fr.Get(calc.Key()).Series).Unmarshal[float32](),
+		).To(Equal(twice()))
+		stamps := fr.TimeOf(calc.Key())
+		Expect(stamps.Len()).To(Equal(int64(count)))
+		Expect(stamps.Series[0].Clock).To(Equal(uint32(clock)))
+		Expect(stamps.Series[0].ValueAt[telem.TimeStamp](0)).To(Equal(telem.SecondTS))
+	})
+
+	It("Should pace a calculation on its history in chunks", func(ctx SpecContext) {
+		calc := doubled(ctx)
+		fr := readAll(ctx, iterator.Config{
+			Keys:      channel.Keys{calc.Key()},
+			Bounds:    telem.TimeRangeMax,
+			ChunkSize: 7,
+		}, iterator.AutoSpan)
+		Expect(len(fr.Get(calc.Key()).Series)).To(BeNumerically(">", 1))
+		Expect(
+			merged(fr.Get(calc.Key()).Series).Unmarshal[float32](),
+		).To(Equal(twice()))
+	})
+
+	It("Should reduce it beside a calculation in a limited read", func(
+		ctx SpecContext,
+	) {
+		calc := doubled(ctx)
+		fr := readAll(ctx, iterator.Config{
+			Keys:   channel.Keys{sensor.Key(), calc.Key()},
+			Bounds: telem.TimeRangeMax,
+			Reduction: telem.Reduction{Variant: telem.LimitReduction{
+				Aggregation: telem.AggregationMinMax,
+				PointLimit:  10,
+			}},
+		}, telem.TimeSpanMax)
+		reduced := fr.Get(sensor.Key())
+		Expect(reduced.Len()).To(BeNumerically("<", count))
+		Expect(reduced.Series[0].Multiple()).To(BeNumerically(">", 1))
+		Expect(fr.TimeOf(sensor.Key()).Len()).To(Equal(reduced.Len()))
+		Expect(fr.Get(calc.Key()).Len()).To(BeNumerically("<", count))
+	})
+
+	It("Should send the time of two calculations on its history once", func(
+		ctx SpecContext,
+	) {
+		calc := doubled(ctx)
+		tripled := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       "tripled_no_index_sensor",
+			Expression: "return no_index_sensor * 3",
+		}))
+		fr := readAll(ctx, iterator.Config{
+			Keys:   channel.Keys{calc.Key(), tripled.Key()},
+			Bounds: telem.TimeRangeMax,
+		}, telem.TimeSpanMax)
+		Expect(fr.Get(calc.Key()).Len()).To(Equal(int64(count)))
+		Expect(fr.Get(tripled.Key()).Len()).To(Equal(int64(count)))
+		Expect(fr.Get(clock).Len()).To(Equal(int64(count)))
+	})
+
+	It("Should hold the sample before the start of a read of a calculation joined on "+
+		"another clock", func(ctx SpecContext) {
+		store(ctx, "no_index_slow", stampsAt(2, 5, 8), []float32{20, 50, 80})
+		MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       "no_index_scaled",
+			Expression: "return no_index_slow * 2",
+		}))
+		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       "no_index_joined",
+			Expression: "return no_index_sensor + no_index_scaled",
+			Primary:    new(sensor.Key()),
+		}))
+		fr := readAll(ctx, iterator.Config{
+			Keys:   channel.Keys{calc.Key()},
+			Bounds: telem.TimeRange{Start: secs(3), End: secs(10)},
+		}, iterator.AutoSpan)
+		Expect(
+			merged(fr.Get(calc.Key()).Series).Unmarshal[float32](),
+		).To(Equal([]float32{43, 44, 105, 106, 107, 168, 169}))
+		Expect(
+			merged(fr.TimeOf(calc.Key()).Series).Unmarshal[telem.TimeStamp](),
+		).To(Equal(stampsAt(span(3, 9)...)))
+	})
+
+	It(
+		"Should hold the newest sample before the start of a read of an input that moved "+
+			"to another clock",
+		func(ctx SpecContext) {
+			// The samples before the start of the read lie on both clocks. beside goes
+			// on with the first clock past the start of the second session of moved, so
+			// that session cannot continue it.
+			moved := channel.Channel{Name: "no_index_moved", DataType: telem.Float32T}
+			channeltestutil.Create(ctx, node.DB, channelSvc, &moved)
+			beside := channel.Channel{Name: "no_index_beside", DataType: telem.Float32T}
+			channeltestutil.Create(ctx, node.DB, channelSvc, &beside)
+			before := write(ctx, stampsAt(span(1.5, 5.5)...),
+				[]float32{100, 200, 300, 400, 500}, moved, beside)
+			Expect(write(ctx, stampsAt(20), []float32{1}, beside)).To(Equal(before))
+			Expect(
+				write(ctx, stampsAt(6.5, 7.5, 10.5), []float32{600, 700, 1000}, moved),
+			).
+				ToNot(Equal(before))
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "no_index_across",
+				Expression: "return no_index_sensor + no_index_moved",
+				Primary:    new(sensor.Key()),
+			}))
+			fr := readAll(ctx, iterator.Config{
+				Keys:   channel.Keys{calc.Key()},
+				Bounds: telem.TimeRange{Start: secs(8), End: secs(13)},
+			}, iterator.AutoSpan)
+			Expect(
+				merged(fr.Get(calc.Key()).Series).Unmarshal[float32](),
+			).To(Equal([]float32{708, 709, 710, 1011, 1012}))
+			Expect(
+				merged(fr.TimeOf(calc.Key()).Series).Unmarshal[telem.TimeStamp](),
+			).To(Equal(stampsAt(span(8, 12)...)))
+		},
+	)
+
+	It("Should reduce a calculation and its time by the groups of its primary", func(
+		ctx SpecContext,
+	) {
+		// The dense input has ten times the samples of the sensor, so its groups are
+		// larger.
+		stamps := make([]telem.TimeStamp, 10*count)
+		for i := range stamps {
+			stamps[i] = telem.SecondTS + telem.TimeStamp(i)*100*telem.MillisecondTS
+		}
+		store(ctx, "no_index_dense", stamps, make([]float32, len(stamps)))
+		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       "no_index_reduced",
+			Expression: "return no_index_sensor + no_index_dense",
+			Primary:    new(sensor.Key()),
+		}))
+		fr := readAll(ctx, iterator.Config{
+			Keys:   channel.Keys{calc.Key()},
+			Bounds: telem.TimeRangeMax,
+			Reduction: telem.Reduction{Variant: telem.LimitReduction{
+				Aggregation: telem.AggregationMinMax,
+				PointLimit:  10,
+			}},
+		}, telem.TimeSpanMax)
+		reduced, time := fr.Get(calc.Key()), fr.Get(clock)
+		Expect(reduced.Len()).To(BeNumerically("<", count))
+		Expect(time.Len()).To(Equal(reduced.Len()))
+		Expect(time.Series[0].Multiple()).To(Equal(reduced.Series[0].Multiple()))
+	})
+})

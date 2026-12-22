@@ -12,7 +12,6 @@ package calculation_test
 import (
 	"context"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 	"uuid"
@@ -29,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	acttestutil "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -38,7 +38,6 @@ import (
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -81,14 +80,6 @@ var _ = Describe("Writer", func() {
 			HostKey: node.Identity.HostKey,
 			Status:  statuses,
 			Group:   groups,
-			AnnounceLinked: func(
-				ctx context.Context,
-				tx gorp.Tx,
-				w channel.Writer,
-				keys ...channel.Key,
-			) error {
-				return svc.AnnounceOutputs(ctx, tx, w, keys...)
-			},
 		}))
 		DeferCleanup(func() { Expect(channels.Close()).To(Succeed()) })
 		svc = MustSucceed(calculation.OpenService(ctx, calculation.ServiceConfig{
@@ -439,48 +430,6 @@ var _ = Describe("Writer", func() {
 
 	Describe("Announcements", func() {
 		It(
-			"Should announce the calculation of a stored output that a create links to "+
-				"an index",
-			func(
-				ctx SpecContext,
-			) {
-				createVirtual(ctx, "wide")
-				stored := createChannel(ctx, channel.Channel{
-					Name:        "stored",
-					DataType:    telem.Float32T,
-					Virtual:     true,
-					Leaseholder: dnode.KeyFree,
-				})
-				Expect(stored.LocalIndex).To(BeZero())
-				c := calculation.Calculation{
-					Output:     stored.Key(),
-					Expression: "return wide * 2",
-				}
-				Expect(create(ctx, &c)).To(Succeed())
-				rec := &acttestutil.Recorder[channel.Key, channel.Action]{}
-				DeferCleanup(channels.Actions().OnChange(rec.Record))
-				again := channel.Channel{
-					Name:        "stored",
-					DataType:    telem.Float32T,
-					Virtual:     true,
-					Leaseholder: dnode.KeyFree,
-				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channels.NewWriter(tx).Create(
-						ctx,
-						&again,
-						channel.RetrieveIfNameExists(),
-						channel.FreeIndex(),
-					)
-				})).To(Succeed())
-				Expect(again.Key()).To(Equal(stored.Key()))
-				Expect(again.LocalIndex).ToNot(BeZero())
-				Expect(announcedOf(rec)[stored.Key()]).
-					To(Equal([]*uuid.UUID{&c.Key}))
-			},
-		)
-
-		It(
 			"Should announce the calculation of an existing output once, with the "+
 				"dispatch key",
 			func(ctx SpecContext) {
@@ -652,7 +601,7 @@ var _ = Describe("Writer", func() {
 		}
 
 		It(
-			"Should make a virtual output typed by the expression, with a free index",
+			"Should make a virtual output typed by the expression, with no index",
 			func(
 				ctx SpecContext,
 			) {
@@ -664,7 +613,7 @@ var _ = Describe("Writer", func() {
 				c := calculation.Calculation{Expression: "return wide * 2"}
 				Expect(createOutput(ctx, &c, "doubled")).To(Succeed())
 				Expect(retrieve(ctx, c.Output)).To(ConsistOf(c))
-				var output, index channel.Channel
+				var output channel.Channel
 				Expect(channels.NewRetrieve().
 					Where(channel.MatchKeys(c.Output)).
 					Entry(&output).
@@ -672,13 +621,10 @@ var _ = Describe("Writer", func() {
 				Expect(output.Name).To(Equal("doubled"))
 				Expect(output.Virtual).To(BeTrue())
 				Expect(output.DataType).To(Equal(telem.Int64T))
+				Expect(output.Index()).To(BeZero())
 				Expect(channels.NewRetrieve().
-					Where(channel.MatchKeys(output.Index())).
-					Entry(&index).
-					Exec(ctx, node.DB)).To(Succeed())
-				Expect(index.Name).To(Equal("doubled_time"))
-				Expect(index.IsIndex).To(BeTrue())
-				Expect(index.Virtual).To(BeTrue())
+					Where(channel.MatchNames("doubled_time")).
+					Exists(ctx, node.DB)).To(BeFalse())
 			},
 		)
 
@@ -709,8 +655,8 @@ var _ = Describe("Writer", func() {
 		})
 
 		It(
-			"Should create the output and its index, and announce the calculation for "+
-				"the output",
+			"Should create the output alone, and announce the calculation for the "+
+				"output",
 			func(
 				ctx SpecContext,
 			) {
@@ -726,12 +672,11 @@ var _ = Describe("Writer", func() {
 				}
 				Expect(createOutput(ctx, &c, "doubled")).To(Succeed())
 				created := createdOf(rec)
-				Expect(created).To(HaveLen(2))
-				output := created[c.Output]
+				Expect(created).To(HaveLen(1))
+				Expect(created[c.Output].Index()).To(BeZero())
 				Expect(announcedOf(rec)).To(Equal(map[channel.Key][]*uuid.UUID{
 					c.Output: {&c.Key},
 				}))
-				Expect(created[output.Index()].IsIndex).To(BeTrue())
 			},
 		)
 
@@ -967,6 +912,59 @@ var _ = Describe("Writer", func() {
 				To(Equal(new(restarted.Key())))
 		})
 
+		It("Should rate a channel with no index on the clock of its newest samples",
+			func(ctx SpecContext) {
+				moved := createChannel(ctx, channel.Channel{
+					Name:     "moved",
+					DataType: telem.Float32T,
+				})
+				// write stores each of stretches through a session on its own clock,
+				// which stays open.
+				write := func(
+					name string,
+					auth control.Authority,
+					stretches ...[]telem.TimeStamp,
+				) {
+					GinkgoHelper()
+					w := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
+						Keys:           channel.Keys{moved.Key()},
+						Start:          stretches[0][0],
+						Sync:           new(true),
+						Authorities:    []control.Authority{auth},
+						ControlSubject: control.Subject{Name: name, Key: name},
+					}))
+					for _, stamps := range stretches {
+						Expect(w.Write(frame.NewMulti(
+							channel.Keys{w.Clocks()[moved.Key()], moved.Key()},
+							[]telem.Series{
+								telem.NewSeriesV(stamps...),
+								telem.NewSeries(make([]float32, len(stamps))),
+							},
+						))).To(BeTrue())
+						_, authorized := MustSucceed2(w.Commit())
+						Expect(authorized).To(BeTrue())
+						Expect(w.EndDomain(nil)).To(BeTrue())
+					}
+				}
+				// The later stretches of the old clock have larger alignments than the
+				// one stretch of the new clock.
+				write(
+					"old",
+					10,
+					every(start, telem.Second, 4),
+					every(start.Add(10*telem.Second), telem.Second, 4),
+					every(start.Add(20*telem.Second), telem.Second, 4),
+				)
+				write(
+					"new",
+					200,
+					every(start.Add(60*telem.Second), telem.Millisecond, 5),
+				)
+				stored(ctx, "steady", every(start, 100*telem.Millisecond, 17))
+				Expect(primaryOf(ctx, "return steady + moved")).
+					To(Equal(new(moved.Key())))
+			})
+
 		It("Should count an input whose newest stretch holds 1 sample as having no "+
 			"stored data", func(ctx SpecContext) {
 			stored(
@@ -1046,11 +1044,6 @@ var _ = Describe("Writer", func() {
 					"calc_nested",
 					"return calc_stored + 1",
 				)
-				chs["via_index"] = calculated(
-					ctx,
-					"via_index",
-					"return f32(calc_stored_time)",
-				)
 				return chs
 			}
 
@@ -1069,57 +1062,117 @@ var _ = Describe("Writer", func() {
 					"return sum_virtual + calc_nested", "calc_nested"),
 				Entry("not by a stored channel that only resets an operation",
 					"return live + sum_reset", "live"),
-				Entry(
-					"not by a calculation that reads only the index of a calculation "+
-						"that reaches one",
-					"return via_index + calc_stored",
-					"calc_stored",
-				),
 			)
 
 			DescribeTable(
-				"Should give no clock to each calculation whose reads reach no "+
-					"stored channel, or to its index",
-				func(
-					ctx SpecContext,
-					names []string,
-					want []string,
-				) {
+				"Should give no clock to a channel with no index, or to a calculation "+
+					"whose reads reach no stored channel",
+				func(ctx SpecContext, names, want []string) {
 					chs := chains(ctx)
-					// keysOf names the index of a calculation by the suffix _time.
-					keysOf := func(names []string) channel.Keys {
-						keys := make(channel.Keys, len(names))
-						for i, name := range names {
-							if calc, ok := strings.CutSuffix(name, "_time"); ok {
-								keys[i] = chs[calc].Index()
-							} else {
-								keys[i] = chs[name].Key()
-							}
-						}
-						return keys
+					keys := make(channel.Keys, len(names))
+					for i, name := range names {
+						keys[i] = chs[name].Key()
 					}
-					Expect(MustSucceed(svc.Unclocked(ctx, node.DB, keysOf(names)))).
-						To(Equal(set.New(keysOf(want)...)))
+					clocks := MustSucceed(svc.Clocks(ctx, node.DB, keys))
+					Expect(clocks).To(HaveLen(len(names)))
+					var unclocked []string
+					for i, name := range names {
+						if clocks[keys[i]] == 0 {
+							unclocked = append(unclocked, name)
+						}
+					}
+					Expect(unclocked).To(Equal(want))
 				},
 				Entry(
-					"among calculations and their indexes",
+					"among calculations and channels",
 					[]string{
 						"live",
 						"sum_virtual",
-						"sum_virtual_time",
 						"calc_stored",
-						"calc_stored_time",
 						"calc_nested",
 						"sum_reset",
 					},
-					[]string{"sum_virtual", "sum_virtual_time", "sum_reset"},
+					[]string{"live", "sum_virtual", "sum_reset"},
 				),
-				Entry(
-					"among indexes whose calculations are not keys",
-					[]string{"sum_virtual_time", "calc_stored_time"},
-					[]string{"sum_virtual_time"},
-				),
+				Entry("among no calculations", []string{"live"}, []string{"live"}),
 			)
+
+			It(
+				"Should give each calculation the clock of its primary chain",
+				func(ctx SpecContext) {
+					chs := chains(ctx)
+					var empty channel.Channel
+					Expect(channels.NewRetrieve().
+						Where(channel.MatchNames("empty")).
+						Entry(&empty).
+						Exec(ctx, node.DB)).To(Succeed())
+					Expect(empty.Index()).ToNot(BeZero())
+					keys := channel.Keys{
+						chs["live"].Key(),
+						chs["sum_virtual"].Key(),
+						chs["calc_stored"].Key(),
+						chs["calc_nested"].Key(),
+						chs["sum_reset"].Key(),
+						empty.Key(),
+					}
+					Expect(MustSucceed(svc.Clocks(ctx, node.DB, keys))).To(Equal(
+						map[channel.Key]channel.Key{
+							chs["live"].Key():        0,
+							chs["sum_virtual"].Key(): 0,
+							chs["calc_stored"].Key(): empty.Index(),
+							chs["calc_nested"].Key(): empty.Index(),
+							chs["sum_reset"].Key():   0,
+							empty.Key():              empty.Index(),
+						},
+					))
+				},
+			)
+
+			It(
+				"Should give a calculation of a stored channel the virtual index of its "+
+					"primary",
+				func(ctx SpecContext) {
+					stored(ctx, "empty")
+					index := createChannel(ctx, channel.Channel{
+						Name:        "live_time",
+						DataType:    telem.TimestampT,
+						IsIndex:     true,
+						Virtual:     true,
+						Leaseholder: dnode.KeyFree,
+					})
+					live := createChannel(ctx, channel.Channel{
+						Name:        "live",
+						DataType:    telem.Float32T,
+						Virtual:     true,
+						Leaseholder: dnode.KeyFree,
+						LocalIndex:  index.LocalKey,
+					})
+					out := createVirtual(ctx, "out")
+					c := calculation.Calculation{
+						Output:     out.Key(),
+						Expression: "return live + empty",
+						Primary:    new(live.Key()),
+					}
+					Expect(create(ctx, &c)).To(Succeed())
+					Expect(MustSucceed(svc.Clocks(
+						ctx,
+						node.DB,
+						channel.Keys{out.Key()},
+					))).To(Equal(map[channel.Key]channel.Key{out.Key(): index.Key()}))
+				},
+			)
+
+			It("Should give no clock to a key with no channel", func(ctx SpecContext) {
+				Expect(MustSucceed(svc.Clocks(
+					ctx,
+					node.DB,
+					channel.Keys{channel.Key(999_999_999)},
+				))).To(BeEmpty())
+			})
+
+			It("Should give no clocks to no keys", func(ctx SpecContext) {
+				Expect(MustSucceed(svc.Clocks(ctx, node.DB, nil))).To(BeEmpty())
+			})
 
 			It(
 				"Should refuse a named calculated primary that reaches no stored channel "+
@@ -1240,6 +1293,45 @@ var _ = Describe("Writer", func() {
 					To(Equal([]string{"primary"}))
 				Expect(retrieve(ctx, out.Key())).To(BeEmpty())
 			})
+
+		It("Should keep a named stored primary with no index beside an input with one",
+			func(ctx SpecContext) {
+				stored(ctx, "indexed")
+				bare := createChannel(ctx, channel.Channel{
+					Name:     "bare",
+					DataType: telem.Float32T,
+				})
+				out := createVirtual(ctx, "out")
+				c := calculation.Calculation{
+					Output:     out.Key(),
+					Expression: "return indexed + bare",
+					Primary:    new(bare.Key()),
+				}
+				Expect(create(ctx, &c)).To(Succeed())
+				Expect(retrieve(ctx, out.Key())[0].Primary).To(Equal(new(bare.Key())))
+			})
+
+		It("Should keep a named primary that a stored channel with no index times "+
+			"beside an input with an index", func(ctx SpecContext) {
+			stored(ctx, "indexed")
+			createChannel(ctx, channel.Channel{Name: "bare", DataType: telem.Float32T})
+			scaled := calculated(ctx, "scaled", "return bare * 2")
+			out := createVirtual(ctx, "out")
+			c := calculation.Calculation{
+				Output:     out.Key(),
+				Expression: "return indexed + scaled",
+				Primary:    new(scaled.Key()),
+			}
+			Expect(create(ctx, &c)).To(Succeed())
+			Expect(retrieve(ctx, out.Key())[0].Primary).To(Equal(new(scaled.Key())))
+			Expect(MustSucceed(svc.Clocks(ctx, node.DB, channel.Keys{
+				scaled.Key(),
+				out.Key(),
+			}))).To(Equal(map[channel.Key]channel.Key{
+				scaled.Key(): compiler.PickedClock,
+				out.Key():    compiler.PickedClock,
+			}))
+		})
 
 		It("Should pick again, set the primary, and announce it when the text no "+
 			"longer reads the primary", func(ctx SpecContext) {

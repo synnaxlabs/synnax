@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -48,6 +49,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	mockNode, channelSvc, writerSvc = openServices(ctx, false)
 })
 
+// freeClock is the first clock key that storage picks on a node of openServices, which
+// names no channel.
+const freeClock = cesium.ChannelKey(1<<20 | 1<<19)
+
 // openServices opens a node, on the pointer log when pointerLog is true, with the
 // channel and writer services on it. Their teardown runs at the end of the calling
 // Ginkgo node.
@@ -58,9 +63,19 @@ func openServices(
 	GinkgoHelper()
 	var overrides []distribution.LayerConfig
 	if pointerLog {
+		next := freeClock
 		layer := DeferClose(storagetestutil.OpenLayer(
 			GinkgoT().Context(),
-			storage.LayerConfig{PointerLogEnabled: new(true)},
+			storage.LayerConfig{
+				PointerLogEnabled: new(true),
+				ClockKeys: func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
+					keys := make([]cesium.ChannelKey, n)
+					for i := range keys {
+						keys[i], next = next, next+1
+					}
+					return keys, nil
+				},
+			},
 		))
 		overrides = append(overrides, distribution.LayerConfig{Storage: layer.Layer})
 	}

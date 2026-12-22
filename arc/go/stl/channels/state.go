@@ -202,6 +202,22 @@ func NewProgramState(digests []Digest, groups []Group) *ProgramState {
 	return ps
 }
 
+// SetClock sets the clock of the group of output to clock, so the next Flush sends the
+// time of the group under clock. It does nothing when output is in no group.
+func (ps *ProgramState) SetClock(output, clock uint32) {
+	g, ok := ps.groupOf[output]
+	if !ok || ps.groups[g].clock == clock {
+		return
+	}
+	if held, ok := ps.byClock[ps.groups[g].clock]; ok && held == g {
+		delete(ps.byClock, ps.groups[g].clock)
+	}
+	ps.groups[g].clock = clock
+	if clock != 0 {
+		ps.byClock[clock] = g
+	}
+}
+
 // Ingest adds external channel data to the read buffer.
 func (ps *ProgramState) Ingest(fr telem.Frame[uint32]) {
 	for rawI, key := range fr.RawKeys() {

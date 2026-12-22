@@ -20,6 +20,7 @@
 #include <span>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -27,6 +28,7 @@
 
 #include "client/cpp/arc/arc.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/telem/convert.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
@@ -83,7 +85,12 @@ private:
     struct Module {
         std::shared_ptr<::arc::runtime::Runtime> runtime;
         std::unordered_set<::arc::types::ChannelKey> reads;
-        /// @brief the index of the calculated channel, the clock of its results.
+        /// @brief the calculated channel.
+        ::arc::types::ChannelKey channel = 0;
+        /// @brief the primary input of the calculation, whose clock times its results.
+        ::arc::types::ChannelKey primary = 0;
+        /// @brief the clock of the newest series of primary that named one, or 0 before
+        /// the first and after a series that has the time of its group instead.
         ::arc::types::ChannelKey clock = 0;
         /// @brief the name of the calculated channel.
         std::string name;
@@ -92,7 +99,7 @@ private:
         std::vector<std::string> joined;
     };
     std::vector<Module> modules;
-    /// @brief the calculated channels and their indexes.
+    /// @brief the calculated channels.
     std::set<::arc::types::ChannelKey> computed;
     /// @brief the channels that the calculations read.
     std::set<::arc::types::ChannelKey> inputs;
@@ -134,26 +141,54 @@ private:
         return channels;
     }
 
-    /// @brief returns the samples of key in frame as one series, with the alignment of
-    /// the first, or nothing when frame holds none. Only the newest series of one
-    /// data type are kept.
-    static std::optional<x::telem::Series>
-    flatten(const x::telem::Frame &frame, const ::arc::types::ChannelKey key) {
-        std::vector<const x::telem::Series *> parts;
-        for (const auto &[k, s]: frame)
-            if (k == key) parts.push_back(&s);
-        if (parts.empty()) return std::nullopt;
-        const auto type = parts.back()->data_type();
-        auto first = parts.size();
-        while (first > 0 && parts[first - 1]->data_type() == type)
-            first--;
+    /// @brief returns the samples of key in frame as one series of type, with the
+    /// alignment of the first, or nothing when frame holds none. A read gives each
+    /// series in its stored type, so they convert as live samples do. It leaves out the
+    /// newest series that does not convert and every one before it, and returns how
+    /// many samples these hold.
+    static std::pair<std::optional<x::telem::Series>, size_t> flatten(
+        const x::telem::Frame &frame,
+        const ::arc::types::ChannelKey key,
+        const x::telem::DataType &type
+    ) {
+        std::vector<x::telem::Series> parts;
+        size_t left_out = 0;
+        for (const auto &[k, s]: frame) {
+            if (k != key) continue;
+            auto [converted, err] = x::telem::convert(s, type);
+            if (!err) {
+                parts.push_back(std::move(converted));
+                continue;
+            }
+            for (const auto &part: parts)
+                left_out += part.size();
+            left_out += s.size();
+            parts.clear();
+        }
+        if (parts.empty()) return {std::nullopt, left_out};
         size_t cap = 0;
-        for (auto i = first; i < parts.size(); i++)
-            cap += type.is_variable() ? parts[i]->byte_size() : parts[i]->size();
+        for (const auto &part: parts)
+            cap += type.is_variable() ? part.byte_size() : part.size();
         std::optional<x::telem::Series> out(std::in_place, type, cap);
-        for (auto i = first; i < parts.size(); i++)
-            out->write(*parts[i]);
-        out->alignment = parts[first]->alignment;
+        for (const auto &part: parts)
+            out->write(part);
+        out->alignment = parts.front().alignment;
+        return {std::move(out), left_out};
+    }
+
+    /// @brief returns stamps without its first n samples, or nothing when it holds no
+    /// more than n.
+    static std::optional<x::telem::Series>
+    without_first(const x::telem::Series &stamps, const size_t n) {
+        if (stamps.size() <= n) return std::nullopt;
+        const auto values = stamps.values<std::int64_t>();
+        std::optional<x::telem::Series> out(
+            std::in_place,
+            values.data() + n,
+            values.size() - n,
+            stamps.data_type()
+        );
+        out->alignment = stamps.alignment + x::telem::Alignment(n);
         return out;
     }
 
@@ -175,8 +210,11 @@ private:
                     s.err = err;
                     continue;
                 }
-                s.data = flatten(frame, ch.key);
-                s.time = flatten(frame, ch.index);
+                size_t left_out = 0;
+                std::tie(s.data, left_out) = flatten(frame, ch.key, ch.data_type);
+                s.time = flatten(frame, ch.index, x::telem::TIMESTAMP_T).first;
+                if (left_out > 0 && s.time.has_value())
+                    s.time = without_first(*s.time, left_out);
                 if (s.data.has_value() != s.time.has_value() ||
                     (s.data.has_value() && s.data->size() != s.time->size())) {
                     s.err = x::errors::Error(
@@ -297,11 +335,23 @@ private:
             found = std::make_shared<std::vector<std::vector<::arc::stl::join::Stale>>>(
                 this->calculations.size()
             );
+        // A runtime sends the time of an output with no index beside its channels only
+        // when the output is stored, so a result that has a primary input loads as one.
+        std::unordered_set<::arc::types::ChannelKey> timed;
+        auto runtime_cfg = this->cfg;
+        runtime_cfg.retrieve_channels =
+            [&timed, retrieve = this->cfg.retrieve_channels](
+                const std::vector<::arc::types::ChannelKey> &keys
+            ) {
+                auto digests = retrieve(keys);
+                for (auto &d: digests.first)
+                    if (timed.contains(d.key)) d.is_virtual = false;
+                return digests;
+            };
         for (size_t i = 0; i < this->calculations.size(); i++) {
             const auto &c = this->calculations[i];
             auto [calculated, calc_err] = this->cfg.retrieve_channels({c.channel});
             if (calc_err) return calc_err;
-            const auto clock = calculated.empty() ? 0 : calculated[0].index;
             auto name = calculated.empty() ? std::to_string(c.channel)
                                            : calculated[0].name;
             std::vector<std::string> joined;
@@ -314,13 +364,14 @@ private:
                 joined
             );
             if (join_err) return join_err;
-            this->cfg.program = c.program;
-            this->cfg.sample_time = true;
-            this->cfg.inputs_joined = join != nullptr;
-            this->cfg.factories.clear();
-            if (join != nullptr) this->cfg.factories.push_back(join);
+            if (c.primary != 0) timed.insert(c.channel);
+            runtime_cfg.program = c.program;
+            runtime_cfg.sample_time = true;
+            runtime_cfg.inputs_joined = join != nullptr;
+            runtime_cfg.factories.clear();
+            if (join != nullptr) runtime_cfg.factories.push_back(join);
             auto [rt, err] = ::arc::runtime::load(
-                this->cfg,
+                runtime_cfg,
                 ::arc::runtime::errors::noop_handler,
                 [report = this->report_error,
                  name](const ::arc::ir::Node &node, const x::errors::Error &err) {
@@ -328,10 +379,7 @@ private:
                 }
             );
             if (err) return err;
-            loaded_computed.insert(
-                rt->write_channels.begin(),
-                rt->write_channels.end()
-            );
+            loaded_computed.insert(c.channel);
             loaded_inputs.insert(rt->read_channels.begin(), rt->read_channels.end());
             std::unordered_set reads(
                 rt->read_channels.begin(),
@@ -340,7 +388,9 @@ private:
             loaded.push_back(
                 {std::move(rt),
                  std::move(reads),
-                 clock,
+                 c.channel,
+                 c.primary,
+                 0,
                  std::move(name),
                  std::move(joined)}
             );
@@ -385,6 +435,61 @@ private:
                        return other.input == st.input;
                    });
                });
+    }
+
+    /// @brief moves the clock of m to that of the newest series of its primary input in
+    /// frame.
+    /// @returns whether that series has the time of its group instead of a clock, as a
+    /// frame that a local writer published.
+    static bool follow_primary(Module &m, const x::telem::Frame &frame) {
+        auto grouped = false;
+        for (size_t i = 0; i < frame.size(); i++) {
+            if (frame.channels->at(i) != m.primary) continue;
+            if (const auto clock = frame.series->at(i).clock; clock != 0) {
+                m.clock = clock;
+                grouped = false;
+            } else if (
+                frame.groups != nullptr && frame.groups->at(i) != x::telem::NO_GROUP
+            ) {
+                m.clock = 0;
+                grouped = true;
+            }
+        }
+        return grouped;
+    }
+
+    /// @brief adds to frame the result that the runtime of m wrote to out, with its
+    /// time beside the channels: on the clock of m, or as a group of its own when
+    /// grouped. The stamps repeat stamps of the primary input, so an Arc must not read
+    /// them as samples of a channel. A result with neither has no time.
+    /// @returns whether out holds samples of the result.
+    static bool add_result(
+        const Module &m,
+        x::telem::Frame &frame,
+        x::telem::Frame &&out,
+        const bool grouped
+    ) {
+        auto output = false;
+        for (auto [key, series]: out) {
+            if (key != m.channel) continue;
+            series.clock = m.clock;
+            output = output || !series.empty();
+            frame.emplace(key, std::move(series));
+        }
+        if (!output || out.times == nullptr || (m.clock == 0 && !grouped))
+            return output;
+        auto group = x::telem::NO_GROUP;
+        if (grouped) {
+            group = 0;
+            for (const auto g: *frame.groups)
+                if (g != x::telem::NO_GROUP) group = std::max(group, g + 1);
+            frame.groups->back() = group;
+        }
+        for (auto &t: *out.times) {
+            t.series.clock = m.clock;
+            frame.emplace_time(group, std::move(t.series));
+        }
+        return output;
     }
 
 public:
@@ -461,8 +566,7 @@ public:
         return {keys.begin(), keys.end()};
     }
 
-    /// @brief returns the calculated channels, their indexes, and the channels they
-    /// read.
+    /// @brief returns the calculated channels and the channels they read.
     [[nodiscard]] std::set<::arc::types::ChannelKey> channels() const {
         auto keys = this->computed;
         keys.insert(this->inputs.begin(), this->inputs.end());
@@ -495,10 +599,11 @@ public:
     }
 
     /// @brief adds to frame the series of each calculated channel that its inputs in
-    /// frame let it compute. A calculation reads the series that the ones before it
-    /// added. A calculation with no input in frame does not run. A join reads the
-    /// arrival of frame from the clock of the runtime config, or from a monotonic
-    /// clock when the config has none, once per call.
+    /// frame let it compute, and the time of each to the times of frame. A calculation
+    /// reads the series that the ones before it added. A calculation with no input in
+    /// frame does not run. A join reads the arrival of frame from the clock of the
+    /// runtime config, or from a monotonic clock when the config has none, once per
+    /// call.
     void compute(x::telem::Frame &frame) {
         this->used = true;
         // A join judges arrivals only by their gaps, so a step of the system clock
@@ -516,7 +621,7 @@ public:
         auto any_output = false;
         auto any_stale = false;
         for (size_t i = 0; i < this->modules.size(); i++) {
-            const auto &m = this->modules[i];
+            auto &m = this->modules[i];
             const auto &reads = m.reads;
             auto read = false;
             for (const auto [key, _]: frame)
@@ -525,17 +630,13 @@ public:
                     break;
                 }
             if (!read) continue;
+            const auto grouped = follow_primary(m, frame);
             const auto in = frame.keep([&reads](const ::arc::types::ChannelKey key) {
                 return reads.contains(key);
             });
             auto &found = (*this->found)[i];
             found.clear();
-            auto output = false;
-            for (auto [key, series]: m.runtime->compute(in)) {
-                output = output || !series.empty();
-                series.clock = m.clock;
-                frame.emplace(key, std::move(series));
-            }
+            const auto output = add_result(m, frame, m.runtime->compute(in), grouped);
             if (m.joined.empty()) continue;
             any_output = any_output || output;
             any_stale = any_stale || !found.empty();

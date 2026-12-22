@@ -56,29 +56,6 @@ var _ = Describe("CreateOutput breaker", func() {
 		GinkgoHelper()
 		return MustSucceed(channels.NewRetrieve().Where(filter).Exists(ctx, node.DB))
 	}
-	createOutput := func(ctx SpecContext, name string) []channel.Channel {
-		GinkgoHelper()
-		var created []channel.Channel
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			c := calculation.Calculation{Expression: "return wide * 2"}
-			created, err = svc.NewWriter(tx).
-				CreateOutput(ctx, &c, channel.Channel{Name: name})
-			return err
-		})).To(Succeed())
-		return created
-	}
-
-	It("Should delete the free index of an output when the output is deleted", func(
-		ctx SpecContext,
-	) {
-		createInput(ctx, "wide", telem.Int64T)
-		created := createOutput(ctx, "doubled")
-		Expect(created).To(HaveLen(2))
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Delete(ctx, created[0].Key(), false)
-		})).To(Succeed())
-		Expect(exists(ctx, channel.MatchKeys(created[1].Key()))).To(BeFalse())
-	})
 
 	It("Should make no output when the record of the output fails to save", func(
 		ctx SpecContext,

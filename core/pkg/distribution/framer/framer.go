@@ -41,6 +41,7 @@ type (
 	WriterResponse = writer.Response
 	WriterCommand  = writer.Command
 	WriterMode     = writer.Mode
+	PickedClocks   = writer.PickedClocks
 )
 
 // ErrIteratorClosed is returned by Iterator.Error once the iterator is closed.

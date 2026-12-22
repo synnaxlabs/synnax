@@ -132,6 +132,35 @@ TEST_F(CalculatorTest, ComputesNestedInDependencyOrder) {
     ASSERT_EQ(frame.at<int64_t>(outer.key, 0), 8);
 }
 
+/// @brief it should stream the index of an indexed input, and give the results of
+/// calculations over the input, one nested in the other, the times of the input.
+TEST_F(CalculatorTest, TimesNestedResultsByTheIndexOfTheInput) {
+    const auto [base, index] = this->create_indexed("calc_timed");
+    const auto inner = this->create_calculated("calc_timed_inner", base.name + " + 1");
+    const auto outer = this->create_calculated("calc_timed_outer", inner.name + " * 2");
+    auto calculator = this->load(outer);
+    EXPECT_EQ(
+        calculator.streamed({outer.key}),
+        std::vector<::arc::types::ChannelKey>(
+            {std::min(base.key, index.key), std::max(base.key, index.key)}
+        )
+    );
+    x::telem::Series data(std::vector<std::int64_t>{3, 4});
+    x::telem::Series time(std::vector<std::int64_t>{100, 200});
+    data.alignment = time.alignment = x::telem::Alignment(1, 0);
+    data.clock = time.clock = index.key;
+    x::telem::Frame frame(base.key, std::move(data));
+    frame.emplace(index.key, std::move(time));
+    calculator.compute(frame);
+    ASSERT_EQ(frame.at<int64_t>(outer.key, 1), 10);
+    ASSERT_NE(frame.times, nullptr);
+    ASSERT_EQ(frame.times->size(), 2);
+    for (const auto &[_, series]: *frame.times) {
+        EXPECT_EQ(series.clock, index.key);
+        EXPECT_EQ(series.values<std::int64_t>(), std::vector<std::int64_t>({100, 200}));
+    }
+}
+
 /// @brief it should compute nothing until a frame holds every input of the
 /// calculation.
 TEST_F(CalculatorTest, WaitsForMissingInputs) {
@@ -231,8 +260,10 @@ TEST_F(CalculatorTest, ThrottlesErrors) {
 namespace {
 /// @brief the base channel of the calculations below.
 constexpr ::arc::types::ChannelKey BASE = 1;
-/// @brief the index of every channel below.
+/// @brief the index of BASE, and the clock of every channel below.
 constexpr ::arc::types::ChannelKey INDEX = 2;
+/// @brief a stored channel with no index.
+constexpr ::arc::types::ChannelKey PLAIN = 3;
 /// @brief a calculated channel that reads BASE.
 constexpr ::arc::types::ChannelKey CALC = 10;
 /// @brief a calculated channel that reads CALC.
@@ -252,6 +283,22 @@ constexpr ::arc::types::ChannelKey OUTER = 20;
     p.name = "channel";
     p.type.kind = ::arc::types::Kind::U32;
     p.value = ch;
+    return p;
+}
+
+std::int64_t secs(const double s) {
+    return static_cast<std::int64_t>(
+        s * static_cast<double>(x::telem::SECOND.nanoseconds())
+    );
+}
+
+/// @brief returns a param named name of kind with value.
+::arc::types::Param
+valued_param(const std::string &name, const ::arc::types::Kind kind, x::json::json v) {
+    ::arc::types::Param p;
+    p.name = name;
+    p.type.kind = kind;
+    p.value = std::move(v);
     return p;
 }
 
@@ -275,7 +322,7 @@ synnax::arc::Calculation calculation(
     write.inputs.push_back(channel_param(out));
     write.outputs.push_back(f64_param(::arc::ir::default_output_param));
     write.channels.write[out] = "channel";
-    synnax::arc::Calculation c{.channel = out};
+    synnax::arc::Calculation c{.channel = out, .primary = in};
     c.program.root.mode = ::arc::ir::ScopeMode::Parallel;
     c.program.root.liveness = ::arc::ir::Liveness::Always;
     c.program.nodes.push_back(on);
@@ -302,8 +349,8 @@ synnax::arc::Calculation calculation(
     return c;
 }
 
-/// @brief loads a calculator for calculations with no Core. BASE, CALC, and OUTER
-/// share INDEX, and CALC and OUTER are virtual, as calculated channels are.
+/// @brief loads a calculator for calculations with no Core. CALC and OUTER are virtual
+/// and have no index, as calculated channels are.
 Calculator load_local(const std::vector<synnax::arc::Calculation> &calculations) {
     const ::arc::runtime::Config cfg{
         .retrieve_channels = [](const std::vector<::arc::types::ChannelKey> &keys)
@@ -320,15 +367,14 @@ Calculator load_local(const std::vector<synnax::arc::Calculation> &calculations)
                      {.key = INDEX,
                       .data_type = x::telem::TIMESTAMP_T,
                       .index = INDEX}},
+                    {PLAIN, {.key = PLAIN, .data_type = x::telem::FLOAT64_T}},
                     {CALC,
                      {.key = CALC,
                       .data_type = x::telem::FLOAT64_T,
-                      .index = INDEX,
                       .is_virtual = true}},
                     {OUTER,
                      {.key = OUTER,
                       .data_type = x::telem::FLOAT64_T,
-                      .index = INDEX,
                       .is_virtual = true}},
             };
             std::vector<::arc::runtime::state::ChannelDigest> found;
@@ -363,8 +409,8 @@ x::telem::Frame base_frame() {
     return frame;
 }
 
-/// @brief returns the times that frame holds for key at the alignment of its last
-/// series, from the last INDEX series with the same bounds.
+/// @brief returns the times that frame holds beside its channels for the last series of
+/// key: the last time on the clock of that series with the same bounds.
 std::vector<std::int64_t>
 times_of(const x::telem::Frame &frame, const ::arc::types::ChannelKey key) {
     const x::telem::Series *data = nullptr;
@@ -372,13 +418,11 @@ times_of(const x::telem::Frame &frame, const ::arc::types::ChannelKey key) {
         if (frame.channels->at(i) == key) data = &frame.series->at(i);
     if (data == nullptr) return {};
     std::vector<std::int64_t> times;
-    for (size_t i = 0; i < frame.size(); i++) {
-        const auto &s = frame.series->at(i);
-        if (frame.channels->at(i) != INDEX || s.alignment != data->alignment ||
-            s.size() != data->size())
-            continue;
-        times = s.values<std::int64_t>();
-    }
+    if (frame.times == nullptr) return times;
+    for (const auto &[_, s]: *frame.times)
+        if (s.clock == data->clock && s.alignment == data->alignment &&
+            s.size() == data->size())
+            times = s.values<std::int64_t>();
     return times;
 }
 
@@ -400,7 +444,7 @@ TEST(CalculatorClockTest, GivesAPlainResultTheClockOfItsIndex) {
     calculator.compute(frame);
     ASSERT_EQ(frame.at<double>(CALC, 2), -3.0);
     EXPECT_EQ(clocks_of(frame, CALC), std::vector<std::uint32_t>{INDEX});
-    EXPECT_EQ(clocks_of(frame, INDEX), std::vector<std::uint32_t>({INDEX, INDEX}));
+    EXPECT_EQ(clocks_of(frame, INDEX), std::vector<std::uint32_t>{INDEX});
     EXPECT_EQ(times_of(frame, CALC), std::vector<std::int64_t>({100, 200, 300}));
 }
 
@@ -412,8 +456,154 @@ TEST(CalculatorClockTest, GivesAnAveragedResultTheClockOfItsIndex) {
     calculator.compute(frame);
     ASSERT_EQ(frame.at<double>(CALC, 0), 2.0);
     EXPECT_EQ(clocks_of(frame, CALC), std::vector<std::uint32_t>{INDEX});
-    EXPECT_EQ(clocks_of(frame, INDEX), std::vector<std::uint32_t>({INDEX, INDEX}));
+    EXPECT_EQ(clocks_of(frame, INDEX), std::vector<std::uint32_t>{INDEX});
     EXPECT_EQ(times_of(frame, CALC), std::vector<std::int64_t>{300});
+}
+
+/// @brief it should give each value of a windowed average over two frames the stamp
+/// that the Core gives it: the last sample of the window so far. The input and the
+/// results are those of the Operations spec of the calculator of the Core.
+TEST(CalculatorClockTest, StampsAWindowedAverageAsTheCoreDoes) {
+    auto windowed = calculation(BASE, CALC, "avg");
+    windowed.program.nodes.at(1).inputs.push_back(
+        valued_param("duration", ::arc::types::Kind::I64, secs(6))
+    );
+    auto calculator = load_local({windowed});
+    std::vector<std::pair<double, std::int64_t>> got;
+    for (const std::uint32_t start: {0U, 3U}) {
+        std::vector<double> values;
+        std::vector<std::int64_t> stamps;
+        for (std::uint32_t i = start + 1; i <= start + 3; i++) {
+            values.push_back(10.0 * i);
+            stamps.push_back(secs(i));
+        }
+        x::telem::Series data(values), time(stamps);
+        data.alignment = time.alignment = x::telem::Alignment(1, start);
+        data.clock = time.clock = INDEX;
+        x::telem::Frame frame(2);
+        frame.emplace(BASE, std::move(data));
+        frame.emplace(INDEX, std::move(time));
+        calculator.compute(frame);
+        ASSERT_NE(frame.times, nullptr);
+        for (std::size_t i = 0; i < frame.size(); i++) {
+            if (frame.channels->at(i) != CALC) continue;
+            const auto &result = frame.series->at(i);
+            for (const auto &[_, stamp]: *frame.times)
+                if (stamp.alignment == result.alignment && stamp.size() == 1)
+                    got.emplace_back(result.at<double>(0), stamp.at<std::int64_t>(0));
+        }
+    }
+    const std::vector<std::pair<double, std::int64_t>> expected{
+        {20, secs(3)},
+        {30, secs(5)},
+        {60, secs(6)},
+    };
+    EXPECT_EQ(got, expected);
+}
+
+/// @brief it should give each result the clock and the time of the newest series of the
+/// primary input that names a clock, and keep that clock for a series that names none.
+TEST(CalculatorClockTest, FollowsTheClockOfThePrimary) {
+    auto calculator = load_local(
+        {calculation(BASE, CALC, "neg"), calculation(CALC, OUTER, "neg")}
+    );
+    x::telem::Alignment alignment(1, 0);
+    for (const auto &[clock, expected]:
+         std::vector<std::pair<std::uint32_t, std::uint32_t>>{
+             {INDEX, INDEX},
+             {0, INDEX},
+             {INDEX + 1, INDEX + 1},
+         }) {
+        auto data = x::telem::Series(std::vector<double>{1, 2});
+        data.clock = clock;
+        data.alignment = alignment;
+        x::telem::Frame frame(BASE, std::move(data));
+        if (clock != 0) {
+            auto time = x::telem::Series(
+                std::vector{x::telem::Timestamp(clock), x::telem::Timestamp(clock + 1)}
+            );
+            time.clock = clock;
+            time.alignment = alignment;
+            frame.emplace_time(x::telem::NO_GROUP, std::move(time));
+        }
+        alignment += x::telem::Alignment(2);
+        calculator.compute(frame);
+        for (const auto key: {CALC, OUTER}) {
+            EXPECT_EQ(clocks_of(frame, key), std::vector{expected});
+            const auto times = times_of(frame, key);
+            ASSERT_EQ(times.size(), 2);
+            if (clock != 0) {
+                EXPECT_EQ(times, std::vector<std::int64_t>({clock, clock + 1}));
+            }
+        }
+    }
+}
+
+/// @brief it should time the averaged result of an input with no index, and a result
+/// that reads it, by the clock of the input, and follow the input to another clock.
+TEST(CalculatorClockTest, TimesTheResultsOfAnInputWithNoIndex) {
+    auto calculator = load_local(
+        {calculation(PLAIN, CALC, "avg"), calculation(CALC, OUTER, "neg")}
+    );
+    for (const std::uint32_t clock: {900, 901}) {
+        auto data = x::telem::Series(std::vector<double>{1, 2, 6});
+        data.clock = clock;
+        x::telem::Frame frame(PLAIN, std::move(data));
+        auto time = x::telem::Series(
+            std::vector{
+                x::telem::Timestamp(clock),
+                x::telem::Timestamp(clock + 1),
+                x::telem::Timestamp(clock + 2),
+            }
+        );
+        time.clock = clock;
+        frame.emplace_time(x::telem::NO_GROUP, std::move(time));
+        calculator.compute(frame);
+        ASSERT_EQ(frame.at<double>(CALC, 0), 3.0);
+        ASSERT_EQ(frame.at<double>(OUTER, 0), -3.0);
+        for (const auto key: {CALC, OUTER}) {
+            EXPECT_EQ(clocks_of(frame, key), std::vector{clock});
+            EXPECT_EQ(times_of(frame, key), std::vector<std::int64_t>{clock + 2});
+        }
+    }
+}
+
+/// @brief it should give the results of an input that a local writer timed by its group
+/// groups of their own, with the time of the last input that each averaged.
+TEST(CalculatorClockTest, GroupsTheResultsOfAGroupedInput) {
+    auto calculator = load_local(
+        {calculation(PLAIN, CALC, "avg"), calculation(CALC, OUTER, "neg")}
+    );
+    x::telem::Frame frame(PLAIN, x::telem::Series(std::vector<double>{1, 2, 6}));
+    frame.groups = std::make_unique<std::vector<std::uint32_t>>(1, 4);
+    frame.emplace_time(
+        4,
+        x::telem::Series(
+            std::vector{
+                x::telem::Timestamp(100),
+                x::telem::Timestamp(200),
+                x::telem::Timestamp(300),
+            }
+        )
+    );
+    calculator.compute(frame);
+    EXPECT_EQ(*frame.channels, std::vector<std::uint32_t>({PLAIN, CALC, OUTER}));
+    EXPECT_EQ(*frame.groups, std::vector<std::uint32_t>({4, 5, 6}));
+    for (const std::uint32_t group: {5, 6}) {
+        const auto *time = frame.time(group);
+        ASSERT_NE(time, nullptr);
+        EXPECT_EQ(time->values<std::int64_t>(), std::vector<std::int64_t>{300});
+    }
+}
+
+/// @brief it should send no time for the result of an input that has neither a clock
+/// nor a group.
+TEST(CalculatorClockTest, SendsNoTimeForAnInputWithNoTime) {
+    auto calculator = load_local({calculation(PLAIN, CALC, "avg")});
+    x::telem::Frame frame(PLAIN, x::telem::Series(std::vector<double>{1, 2, 6}));
+    calculator.compute(frame);
+    ASSERT_EQ(frame.at<double>(CALC, 0), 3.0);
+    EXPECT_EQ(frame.times, nullptr);
 }
 
 /// @brief it should give the result of a calculation that reads another calculated
@@ -427,38 +617,19 @@ TEST(CalculatorClockTest, GivesANestedResultTheClockOfItsIndex) {
     ASSERT_EQ(frame.at<double>(OUTER, 2), 3.0);
     EXPECT_EQ(clocks_of(frame, CALC), std::vector<std::uint32_t>{INDEX});
     EXPECT_EQ(clocks_of(frame, OUTER), std::vector<std::uint32_t>{INDEX});
-    EXPECT_EQ(
-        clocks_of(frame, INDEX),
-        std::vector<std::uint32_t>({INDEX, INDEX, INDEX})
-    );
+    EXPECT_EQ(clocks_of(frame, INDEX), std::vector<std::uint32_t>{INDEX});
     EXPECT_EQ(times_of(frame, OUTER), std::vector<std::int64_t>({100, 200, 300}));
 }
 
 namespace {
 /// @brief the channels of the join calculations below: A on index A_INDEX, B on index
-/// B_INDEX, the virtual V, and the virtual JOINED on A_INDEX, which the join computes.
+/// B_INDEX, the virtual V, and JOINED on the clock of A_INDEX, which the join computes.
 constexpr ::arc::types::ChannelKey A = 101;
 constexpr ::arc::types::ChannelKey A_INDEX = 102;
 constexpr ::arc::types::ChannelKey B = 103;
 constexpr ::arc::types::ChannelKey B_INDEX = 104;
 constexpr ::arc::types::ChannelKey V = 105;
 constexpr ::arc::types::ChannelKey JOINED = 110;
-
-std::int64_t secs(const double s) {
-    return static_cast<std::int64_t>(
-        s * static_cast<double>(x::telem::SECOND.nanoseconds())
-    );
-}
-
-/// @brief returns a param named name of kind with value.
-::arc::types::Param
-valued_param(const std::string &name, const ::arc::types::Kind kind, x::json::json v) {
-    ::arc::types::Param p;
-    p.name = name;
-    p.type.kind = kind;
-    p.value = std::move(v);
-    return p;
-}
 
 /// @brief returns an on node keyed key over ch.
 ::arc::ir::Node on_node(const std::string &key, const ::arc::types::ChannelKey ch) {
@@ -476,7 +647,7 @@ valued_param(const std::string &name, const ::arc::types::Kind kind, x::json::js
 /// as the Core compiles a calculation over channels of two clocks.
 synnax::arc::Calculation
 join_calculation(const ::arc::types::ChannelKey second, const bool arrival = false) {
-    synnax::arc::Calculation c{.channel = JOINED};
+    synnax::arc::Calculation c{.channel = JOINED, .primary = A};
     c.program.root.mode = ::arc::ir::ScopeMode::Parallel;
     c.program.root.liveness = ::arc::ir::Liveness::Always;
     c.program.nodes.push_back(on_node("read_a", A));
@@ -580,7 +751,6 @@ Calculator load_joined(
                     {JOINED,
                      {.key = JOINED,
                       .data_type = x::telem::FLOAT64_T,
-                      .index = A_INDEX,
                       .is_virtual = true,
                       .name = "joined"}},
             };
@@ -748,6 +918,97 @@ TEST(CalculatorJoinTest, LoadsAReadThatLandsAfterLaterComputes) {
     calculator.compute(first);
     EXPECT_TRUE(joined_of(first).empty());
     release.set_value();
+    EXPECT_EQ(compute_until_joined(calculator, 18.5, align), std::vector<double>{18});
+    std::lock_guard lock(heard->mu);
+    EXPECT_TRUE(heard->warnings.empty());
+}
+
+/// @brief returns a read of stored samples of B at 2 to 18 s, valued as their seconds:
+/// before holds those up to 10 s, and after the others.
+Calculator::ReadStored
+b_in_two_types(const x::telem::Series &before, const x::telem::Series &after) {
+    auto frame = std::make_shared<x::telem::Frame>(4);
+    double at = 2;
+    std::uint64_t alignment = 0;
+    for (const auto *part: {&before, &after}) {
+        std::vector<x::telem::Timestamp> stamps;
+        stamps.reserve(part->size());
+        for (size_t i = 0; i < part->size(); i++)
+            stamps.emplace_back(secs(at++));
+        x::telem::Series time(stamps);
+        time.alignment = x::telem::Alignment(1, alignment);
+        auto data = part->deep_copy();
+        data.alignment = time.alignment;
+        frame->emplace(B, std::move(data));
+        frame->emplace(B_INDEX, std::move(time));
+        alignment += part->size();
+    }
+    return [frame](const ::arc::runtime::state::ChannelDigest &) {
+        return std::pair{frame->deep_copy(), x::errors::NIL};
+    };
+}
+
+/// @brief returns the values from first to last as numbers of type T.
+template<typename T>
+std::vector<T> numbers(const int first, const int last) {
+    std::vector<T> values;
+    for (int i = first; i <= last; i++)
+        values.push_back(static_cast<T>(i));
+    return values;
+}
+
+/// @brief it should hold the newest stored sample of an input whose data type changed
+/// inside the stored samples.
+TEST(CalculatorJoinTest, LoadsStoredSamplesOfTwoTypes) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined(
+        {join_calculation(B)},
+        heard,
+        b_in_two_types(
+            x::telem::Series(numbers<float>(2, 10)),
+            x::telem::Series(numbers<double>(11, 18))
+        )
+    );
+    heard->now = secs(18);
+    std::uint64_t align = 0;
+    EXPECT_EQ(compute_until_joined(calculator, 18.5, align), std::vector<double>{18});
+    std::lock_guard lock(heard->mu);
+    EXPECT_TRUE(heard->warnings.empty());
+}
+
+/// @brief it should convert the stored samples of an input that all have the data type
+/// from before a change.
+TEST(CalculatorJoinTest, LoadsStoredSamplesOfAnOlderType) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined(
+        {join_calculation(B)},
+        heard,
+        b_in_two_types(
+            x::telem::Series(numbers<float>(2, 10)),
+            x::telem::Series(numbers<float>(11, 18))
+        )
+    );
+    heard->now = secs(18);
+    std::uint64_t align = 0;
+    EXPECT_EQ(compute_until_joined(calculator, 18.5, align), std::vector<double>{18});
+    std::lock_guard lock(heard->mu);
+    EXPECT_TRUE(heard->warnings.empty());
+}
+
+/// @brief it should load only the stored samples after those that do not convert to the
+/// data type of the input.
+TEST(CalculatorJoinTest, LeavesOutStoredSamplesThatDoNotConvert) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined(
+        {join_calculation(B)},
+        heard,
+        b_in_two_types(
+            x::telem::Series(std::vector<std::string>(9, "text")),
+            x::telem::Series(numbers<double>(11, 18))
+        )
+    );
+    heard->now = secs(18);
+    std::uint64_t align = 0;
     EXPECT_EQ(compute_until_joined(calculator, 18.5, align), std::vector<double>{18});
     std::lock_guard lock(heard->mu);
     EXPECT_TRUE(heard->warnings.empty());
