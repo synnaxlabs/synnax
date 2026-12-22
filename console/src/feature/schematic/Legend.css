@@ -1,0 +1,31 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The part of the canvas that the legend stands and moves in. In edit mode it starts to
+   the right of the layers button, or of the open layers panel. At most half of a narrow
+   pane goes to the panel, so the legend stays in view. */
+.console-schematic__legend-area {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+
+    & > * {
+        pointer-events: auto;
+    }
+}
+
+.console-schematic__legend-area--beside-button {
+    left: 6rem;
+}
+
+.console-schematic__legend-area--beside-panel {
+    left: min(calc(1rem + var(--console-schematic-layers-width)), 50%);
+}

@@ -1,0 +1,103 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { schematic } from "@synnaxlabs/client";
+import { aether } from "@synnaxlabs/pluto/ether";
+import { box } from "@synnaxlabs/x";
+import { assertDefined } from "@synnaxlabs/x/testutil";
+import { screen, waitFor } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import * as z from "zod";
+
+import { Schematic } from "@/feature/schematic";
+import {
+  createValveNode,
+  preloadTab,
+  renderSchematic,
+  STUB_REGISTRY,
+} from "@/feature/schematic/testutil";
+import type { Session } from "@/session";
+import { getIconButton } from "@/testutil";
+
+const { Content } = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];
+
+const legendStateZ = z.looseObject({ states: z.array(z.unknown()) });
+
+// The published ether entry does not export the legend worker, so this one reports one
+// subject in control, as the worker does while a sequence runs.
+class LegendStub extends aether.Leaf<typeof legendStateZ> {
+  static readonly TYPE = "Legend";
+  override schema = legendStateZ;
+  override afterUpdate(): void {
+    if (this.state.states.length > 0) return;
+    this.setState((prev) => ({
+      ...prev,
+      states: [
+        {
+          subject: { key: "press", name: "Press sequence" },
+          resource: 1,
+          authority: 100,
+          subjectColor: [255, 0, 0, 255],
+        },
+      ],
+    }));
+  }
+}
+
+const renderLegend = async (
+  sessionState: Partial<Session.Schematic.State>,
+): Promise<box.Box> => {
+  await renderSchematic(Content, {
+    schematic: { nodes: [createValveNode("valve")] },
+    sessionState,
+    additionalRegistry: { ...STUB_REGISTRY, [LegendStub.TYPE]: LegendStub },
+    visible: true,
+  });
+  const name = await screen.findByText("Press sequence");
+  const legend = name.closest(".pluto-legend");
+  assertDefined(legend, "the subject is in no legend");
+  return box.construct(legend);
+};
+
+const rightOf = (el: Element): number => box.right(box.construct(el));
+
+await preloadTab();
+
+describe("Schematic legend", () => {
+  it("should stand beside the layers button in edit mode", async () => {
+    const legend = await renderLegend({
+      editable: true,
+      layers: { hidden: true, width: 240 },
+    });
+    const button = await waitFor(() => getIconButton("layers"));
+    expect(box.left(legend)).toBeGreaterThanOrEqual(rightOf(button));
+  });
+
+  it("should stand beside the open layers panel in edit mode", async () => {
+    const legend = await renderLegend({
+      editable: true,
+      layers: { hidden: false, width: 240 },
+    });
+    const panel = (await screen.findByText("Layers")).closest(
+      ".console-schematic-layers",
+    );
+    assertDefined(panel, "the title is in no layers panel");
+    expect(box.left(legend)).toBeGreaterThanOrEqual(rightOf(panel));
+  });
+
+  it("should keep its stored place in view mode", async () => {
+    const legend = await renderLegend({
+      editable: false,
+      layers: { hidden: false, width: 240 },
+    });
+    const canvas = document.querySelector(".pluto-diagram__container");
+    assertDefined(canvas, "no schematic canvas");
+    expect(box.left(legend) - box.left(box.construct(canvas))).toBeCloseTo(24, 0);
+  });
+});
