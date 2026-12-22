@@ -275,7 +275,7 @@ private:
         this->grouped = read == n;
         if (this->grouped) return;
         for (std::size_t i = 0; i < n; ++i)
-            if (this->indexes[i] == 0)
+            if (this->indexes[i] == 0U)
                 parser.field_err(
                     "channels." + std::to_string(places[i]) + ".channel",
                     this->channels[i]->ch.name +
@@ -660,7 +660,7 @@ protected:
                             return err;
                 std::vector<synnax::channel::Key> no_index;
                 for (std::size_t i = 0; i < this->cfg.channels.size(); ++i)
-                    if (this->cfg.indexes[i] == 0)
+                    if (this->cfg.indexes[i] == 0U)
                         no_index.push_back(this->cfg.channels[i]->ch.key);
                 if (!no_index.empty())
                     if (auto err = this->load_last_time(

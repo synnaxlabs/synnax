@@ -2723,7 +2723,7 @@ TEST_F(TestReadTask, testStoresArrayOfChannelWithNoIndex) {
         ASSERT_NO_FATAL_FAILURE(this->store_read(source, fr));
         const auto got = group_times(fr, 0);
         ASSERT_EQ(got.size(), testutil::DOUBLE_ARRAY_SIZE);
-        if (timed) EXPECT_EQ(got, stamps);
+        if (timed) { EXPECT_EQ(got, stamps); }
         EXPECT_EQ(samples<double>(fr, bare.key).size(), testutil::DOUBLE_ARRAY_SIZE);
         EXPECT_EQ(
             ASSERT_NIL_P(common::last_stored(this->ctx->client->telem, {bare.key})),
