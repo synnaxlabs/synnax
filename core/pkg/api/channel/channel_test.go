@@ -1329,6 +1329,27 @@ var _ = Describe("Service", func() {
 				Expect(res.Channels).To(ConsistOf(HaveField("Key", allowed.Key())))
 			})
 
+			It(
+				"Should leave out a channel that the subject cannot retrieve when an and "+
+					"names it",
+				func(ctx SpecContext) {
+					res := MustSucceed(retrieveChannels(
+						AuthedCtx(ctx, reader),
+						apichannel.RetrieveRequest{
+							Where: &channel.Where{And: []channel.Where{
+								{
+									Name: &filter.String{
+										In: []string{allowed.Name, blocked.Name},
+									},
+								},
+								{Grouped: new(false)},
+							}},
+						},
+					))
+					Expect(res.Channels).To(ConsistOf(HaveField("Key", allowed.Key())))
+				},
+			)
+
 			It("Should deny a named channel the subject cannot retrieve", func(
 				ctx SpecContext,
 			) {

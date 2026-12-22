@@ -10,6 +10,7 @@
 import subprocess
 import sys
 import uuid
+from collections.abc import Callable
 from datetime import UTC
 from types import MappingProxyType
 from typing import Any
@@ -28,6 +29,7 @@ from synnax.framer.adapter import (
     ReadFrameAdapter,
     WriteFrameAdapter,
     channels_of_write,
+    check_labels_of_write,
 )
 from synnax.framer.client import Client
 from synnax.framer.frame import FramePayload, is_dataframe
@@ -1288,6 +1290,55 @@ class TestWriteFrameAdapter:
             adapter.adapt(record)
         assert adapter.adapt(by_key).channels == [65539]
 
+    def test_adapt_frame_label_of_two_channels(self) -> None:
+        """Should refuse a string label of a frame that is the name of one channel of
+        the writer and the key of another, and accept the key as a number.
+        """
+        adapter = self.digits_adapter(
+            self.float_channel(65538, "65539"), self.float_channel(65539, "other")
+        )
+        with pytest.raises(
+            sy.ValidationError,
+            match="65539 is the name of channel 65538 and the key of channel other",
+        ):
+            adapter.adapt(sy.Frame({"65539": sy.Series([1.0])}))
+        assert adapter.adapt(sy.Frame({65539: sy.Series([1.0])})).channels == [65539]
+        assert adapter.adapt("65539", sy.Series([1.0])).channels == [65538]
+        alone = self.digits_adapter(self.float_channel(65538, "65539"))
+        assert alone.adapt(sy.Frame({"65539": sy.Series([1.0])})).channels == [65538]
+
+    @pytest.mark.parametrize("form", [dict, pd.DataFrame, sy.Frame])
+    def test_check_labels_of_write(self, form: Callable[[Any], Any]) -> None:
+        """Should refuse a label of digits that is the name of a channel with another
+        key, and accept the key as a number or the name in a list.
+        """
+
+        class Named:
+            def __init__(self) -> None:
+                self.requests: list[list[str]] = []
+
+            def top_level(self, names: list[str]) -> list[sy.channel.Payload]:
+                self.requests.append(names)
+                channels = [
+                    TestWriteFrameAdapter.float_channel(65538, "1048580"),
+                    TestWriteFrameAdapter.float_channel(1048590, "1048590"),
+                ]
+                return [ch for ch in channels if ch.name in names]
+
+        retriever: Any = Named()
+        with pytest.raises(
+            sy.ValidationError,
+            match="1048580 is the name of channel 65538, and also reads as the key",
+        ):
+            check_labels_of_write(retriever, form({"1048580": [1.0], "2024": [1.0]}))
+        check_labels_of_write(retriever, form({"1048590": [1.0]}))
+        check_labels_of_write(retriever, form({"1048600": [1.0]}))
+        assert retriever.requests == [["1048580"], ["1048590"], ["1048600"]]
+        check_labels_of_write(retriever, form({1048580: [1.0], "2024": [1.0]}))
+        check_labels_of_write(retriever, ["1048580"])
+        check_labels_of_write(retriever, "1048580")
+        assert len(retriever.requests) == 3
+
     def test_authority_of_one_channel_named_by_digits(self) -> None:
         """Should read a single string of digits as a name, also when it is the key of
         another channel of the writer.
@@ -1313,45 +1364,86 @@ class TestWriteFrameAdapter:
     @pytest.mark.parametrize(
         ("data", "want"),
         [
-            ({"65539": [1]}, [65539]),
-            (pd.DataFrame({"65539": [1]}), [65539]),
+            ({"1048576": [1]}, [1048576]),
+            (pd.DataFrame({"1048576": [1]}), [1048576]),
+            ({"1048575": [1], "2024": [1]}, ["1048575", "2024"]),
+            ({"0": [1]}, [0]),
             ({"4294967296": [1]}, ["4294967296"]),
             (["65539"], ["65539"]),
             ("65539", ["65539"]),
         ],
     )
     def test_channels_of_write_with_digits(self, data: Any, want: list[Any]) -> None:
-        """Should open a write on a key for a record label of digits, and on a path for
-        any other string.
+        """Should open a write on a key for a record label of digits that can be a key,
+        and on a path for any other string.
         """
         assert channels_of_write(data) == want
 
-    @pytest.mark.parametrize("table", [False, True])
-    def test_one_shot_write_of_digits_that_are_only_a_name(self, table: bool) -> None:
-        """Should fail and open no stream when a label of digits is the name of a
-        channel and the key of none.
-        """
+    @staticmethod
+    def one_shot_client(*channels: sy.channel.Payload) -> tuple[Client, Any]:
+        """Returns a client over channels, and the mock transport of its writers."""
 
-        class OnlyNamed:
+        class Retriever:
             def look_up(self, refs: sy.channel.Params) -> list[sy.channel.Payload]:
-                named = TestWriteFrameAdapter.float_channel(65538, "2024")
-                if sy.channel.lookups(refs) != ["2024"]:
-                    raise sy.NotFoundError(f"{refs} does not exist")
-                return [named]
+                found = {ch.key: ch for ch in channels} | {
+                    ch.name: ch for ch in channels
+                }
+                try:
+                    return [found[ref] for ref in sy.channel.lookups(refs)]
+                except KeyError as e:
+                    raise sy.NotFoundError(f"{refs} does not exist") from e
 
-        stream: Any = Mock()
+            def top_level(self, names: list[str]) -> list[sy.channel.Payload]:
+                return [ch for ch in channels if ch.name in names]
+
+        stream = Mock()
         client = Client(
             stream_client=stream,
             async_client=Mock(),
             unary_client=Mock(),
             file_transport=Mock(),
-            retriever=OnlyNamed(),  # type: ignore[arg-type]
+            retriever=Retriever(),  # type: ignore[arg-type]
             deleter=Mock(),
             registry=Mock(),
         )
-        data: Any = {"2024": [1.0]}
-        with pytest.raises(sy.NotFoundError, match="2024"):
-            client.write(0, pd.DataFrame(data) if table else data)
+        return client, stream
+
+    @pytest.mark.parametrize("table", [False, True])
+    def test_one_shot_write_of_digits_that_are_only_a_name(self, table: bool) -> None:
+        """Should write to the channel that a label below every key names, except 0,
+        which is the key of a channel that was never created.
+        """
+        client, stream = self.one_shot_client(
+            self.float_channel(65538, "2024"), self.float_channel(65540, "0")
+        )
+        unset: Any = {"0": [1.0]}
+        with pytest.raises(sy.NotFoundError, match="0"):
+            client.write(0, pd.DataFrame(unset) if table else unset)
+        assert stream.mock_calls == []
+        send = stream.with_codec.return_value.stream.return_value.send
+        send.side_effect = ConnectionError("sent")
+        named: Any = {"2024": [1.0]}
+        with pytest.raises(ConnectionError, match="sent"):
+            client.write(0, pd.DataFrame(named) if table else named)
+        (request,) = send.call_args.args
+        assert request.config.keys == [65538]
+
+    @pytest.mark.parametrize("form", [dict, pd.DataFrame, sy.Frame])
+    @pytest.mark.parametrize("keyed", [False, True])
+    def test_one_shot_write_of_digits_that_name_another_channel(
+        self, form: Callable[[Any], Any], keyed: bool
+    ) -> None:
+        """Should fail and open no stream when a label of digits is the name of a
+        channel with another key, also when no channel has the key.
+        """
+        channels = [self.float_channel(65538, "1048580")]
+        if keyed:
+            channels.append(self.float_channel(1048580, "other"))
+        client, stream = self.one_shot_client(*channels)
+        with pytest.raises(
+            sy.ValidationError, match="1048580 is the name of channel 65538"
+        ):
+            client.write(0, form({"1048580": [1.0]}))
         assert stream.mock_calls == []
 
     def test_adapt_single_string(self, client: sy.Synnax) -> None:

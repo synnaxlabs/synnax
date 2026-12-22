@@ -22,15 +22,7 @@ import {
 } from "@synnaxlabs/client";
 import { StreamClosed, Unreachable } from "@synnaxlabs/freighter";
 import type { theme } from "@synnaxlabs/lyra/theme";
-import {
-  array,
-  color,
-  type CrudeSeries,
-  type destructor,
-  errors,
-  id,
-  unique,
-} from "@synnaxlabs/x";
+import { array, color, type destructor, errors, id, unique } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
@@ -318,18 +310,21 @@ export class Controller
     }
   }
 
+  /** Writes to the channels of the controller, as {@link framer.Writer.write} does. */
   async set(
-    frame: framer.CrudeFrame | Record<channel.Key | channel.Name, CrudeSeries>,
+    channelsOrData:
+      | channel.Params
+      | framer.CrudeFrame
+      | Record<channel.Key | channel.Name, framer.CrudeSamples>,
+    series?: framer.CrudeSamples | framer.CrudeSamples[],
   ): Promise<void> {
-    await this.withRetry(async () => await this.writer?.write(frame));
+    await this.withRetry(async () => await this.writer?.write(channelsOrData, series));
   }
 
   async setAuthority(channels: channel.Key[], value: control.Authority): Promise<void> {
     await this.withRetry(
       async () =>
-        await this.writer?.setAuthority(
-          Object.fromEntries(channels.map((k) => [k, value])),
-        ),
+        await this.writer?.setAuthority(new Map(channels.map((k) => [k, value]))),
     );
   }
 
@@ -337,7 +332,7 @@ export class Controller
     await this.withRetry(
       async () =>
         await this.writer?.setAuthority(
-          Object.fromEntries(keys.map((k) => [k, this.state.authority])),
+          new Map(keys.map((k) => [k, this.state.authority])),
         ),
     );
   }
@@ -433,7 +428,7 @@ export class SetChannelValue
       if (client == null) throw new DisconnectedError("No Core connected");
       if (this.props.channel === 0)
         throw new ValidationError("No command channel specified for actuator");
-      await this.controller.set({ [this.props.channel]: values });
+      await this.controller.set(this.props.channel, values);
     }, "Failed to command channel");
   }
 }
