@@ -990,26 +990,49 @@ func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, e
 	return out, nil
 }
 
-// layer splits fr at next, the start of the second series of any channel, or returns
-// all of fr and telem.TimeStampMax when no channel has two. A calculation takes one
-// series of each input per cycle, so its join must not pass the stamps of a second
-// series before that series arrives.
+// layer splits fr at next, the first stamp of the earliest series that comes after
+// another series of its channel, or returns all of fr and telem.TimeStampMax when no
+// channel has one. A calculation takes one series of each input per cycle, so its join
+// must not pass the stamps of a second series before that series arrives. A calculation
+// writes its time under the clock of its primary, so fr can hold the same stamps of a
+// clock twice. Such a copy comes after no series.
 func layer(fr framer.Frame) (now, later framer.Frame, next telem.TimeStamp) {
 	next = telem.TimeStampMax
-	seen := make(set.Set[channel.Key], fr.Count())
-	for key, s := range fr.Entries() {
-		if seen.Contains(key) {
-			next = min(next, s.TimeRange.Start)
+	first := make(map[channel.Key]int, fr.Count())
+	for i, key := range fr.RawKeys() {
+		if fr.ShouldExcludeRaw(i) {
+			continue
 		}
-		seen.Add(key)
+		j, ok := first[key]
+		if !ok {
+			first[key] = i
+			continue
+		}
+		_, last, ok := stampsOf(fr, j)
+		if !ok {
+			continue
+		}
+		if start, _, ok := stampsOf(fr, i); ok && start > last {
+			next = min(next, start)
+		}
 	}
 	if next == telem.TimeStampMax {
 		return fr, framer.Frame{}, next
 	}
-	if now, later = split(fr, next); now.Count() == 0 {
-		return fr, framer.Frame{}, telem.TimeStampMax
-	}
+	now, later = split(fr, next)
 	return now, later, next
+}
+
+// stampsOf returns the first and the last stamp of the series of fr at raw position i,
+// or false when fr does not hold a stamp for each of its samples.
+func stampsOf(fr framer.Frame, i int) (first, last telem.TimeStamp, ok bool) {
+	n := fr.RawSeriesAt(i).Len()
+	stamps, ok := fr.Time(i)
+	if !ok || n == 0 || stamps.Len() < n {
+		return 0, 0, false
+	}
+	return stamps.ValueAt[telem.TimeStamp](0),
+		stamps.ValueAt[telem.TimeStamp](int(n) - 1), true
 }
 
 func (p *pacer) closeCalculators(ctx context.Context) error {
