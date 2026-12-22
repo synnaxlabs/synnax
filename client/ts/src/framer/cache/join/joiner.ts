@@ -185,6 +185,7 @@ export class Joiner {
         // A member that leaves stops its own wait, so the rest of the join lands.
         const left = keys.map((k) => driver.members.get(k)?.signal);
         const releases: destructor.Destructor[] = [];
+        const froms: number[] = [];
         try {
           const results = await Promise.allSettled(
             keys.map(async (k, i) => {
@@ -192,6 +193,7 @@ export class Joiner {
                 left[i] == null ? signal : AbortSignal.any([signal, left[i]]);
               await streamer.waitAcked([k], stop);
               const from = joins.catchUpFrom(k, now().sub(cacheReader.COMMIT_MARGIN));
+              froms[i] = from;
               releases.push(await reader.catchUp(k, from));
             }),
           );
@@ -204,7 +206,7 @@ export class Joiner {
             if (left[i]?.aborted === true) return;
             if (r.status === "fulfilled") {
               this.failures.delete(k);
-              caught.push(waits[i]);
+              caught.push({ ...waits[i], from: froms[i] });
             } else if (UnsupportedError.matches(r.reason)) {
               // The Core rejects a read of a calculation over virtual channels as
               // unsupported. They store no samples, so they join without

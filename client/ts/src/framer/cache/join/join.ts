@@ -11,6 +11,7 @@ import { map, Series, TimeRange, TimeStamp } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
 import { block as cacheBlock } from "@/framer/cache/block";
+import { grid } from "@/framer/cache/grid";
 import type { store as cacheStore } from "@/framer/cache/store";
 
 /**
@@ -26,6 +27,8 @@ const startsRun = (s: Series): boolean => cacheBlock.offsetOf(s.alignment) === 0
 export interface Wait {
   key: channel.Key;
   wait: number;
+  /** The first raw block the catch-up read filled. Set it when the read lands. */
+  from?: number;
 }
 
 // The streamed series a member holds while it waits. The oldest leave past a cap,
@@ -52,6 +55,8 @@ class Member {
   // fresh is true from a landing until the member places a streamed sample. A landing
   // that sends the member back to wait leaves it true.
   fresh = false;
+  // from is the first raw block that the last catch-up read filled.
+  from = Infinity;
 
   constructor(
     readonly key: channel.Key,
@@ -92,8 +97,9 @@ export interface Held {
  * by clock. A member holds its streamed series while it catches up with a read. Then
  * each streamed sample goes into the raw block of its stamp with its Core alignment,
  * and its stamp goes into the block of its clock. Dropped frames and changes to the
- * history of an open block reach the join as invalidations, which send a member back to
- * wait. Every method that can do so returns the clocks of the joins that wait.
+ * history of the blocks a member takes from its join reach the join as invalidations,
+ * which send the member back to wait. Every method that can do so returns the clocks of
+ * the joins that wait.
  */
 export class Joins {
   private readonly joins = new Map<number, Join>();
@@ -211,10 +217,11 @@ export class Joins {
   landed(clock: number, waits: Wait[], historyless = false): Set<number> {
     const j = this.joins.get(clock);
     if (j == null) return this.drain();
-    waits.forEach(({ key, wait }) => {
+    waits.forEach(({ key, wait, from = Infinity }) => {
       const m = j.members.get(key);
       if (m == null || m.wait !== wait) return;
       m.joined = true;
+      m.from = from;
       this.store.setHistoryless(key, historyless);
       m.fresh = true;
       const held = m.take();
@@ -272,9 +279,10 @@ export class Joins {
 
   /**
    * Drops the cached samples of the channel over the time range, or of every channel
-   * when the channel is null. A joined channel whose open block the span touches waits
-   * for a new catch-up read. A channel that waits when the stream missed its samples
-   * begins its wait again, since its read in flight began before the span dropped.
+   * when the channel is null. A joined channel waits for a new catch-up read when the
+   * span touches its open block, or a block that its catch-up read filled before it. A
+   * channel that waits when the stream missed its samples begins its wait again, since
+   * its read in flight began before the span dropped.
    * @returns the clocks of the joins that wait.
    */
   invalidate(
@@ -289,7 +297,7 @@ export class Joins {
       if (
         m != null &&
         ((missed && !m.joined) ||
-          (open?.joined === true && open.range.overlapsWith(tr)))
+          (open?.joined === true && joinedRange(m, open).overlapsWith(tr)))
       )
         this.waitMember(m);
     }
@@ -348,6 +356,7 @@ export class Joins {
 
   // Sends the member back to wait for a catch-up read.
   private waitMember(m: Member): void {
+    m.from = Infinity;
     m.joined = false;
     m.wait = ++this.lastWait;
     if (this.store.open(m.key)?.joined === true) this.store.flush(m.key);
@@ -443,3 +452,13 @@ const before = ({ series: s, time }: Timed, end: bigint): Held[] => {
     },
   ];
 };
+
+// Returns the span of the blocks a joined member takes from its join: the blocks its
+// catch-up read filled, and its open block.
+const joinedRange = (m: Member, open: cacheBlock.Raw): TimeRange =>
+  m.from < open.tile
+    ? new TimeRange(
+        grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile: m.from }).start,
+        open.range.end,
+      )
+    : open.range;

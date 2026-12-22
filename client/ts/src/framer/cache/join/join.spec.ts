@@ -401,6 +401,16 @@ describe("Joins", () => {
       expect(joins.joined(DATA)).toBe(true);
     });
 
+    it("should send back a member whose catch-up filled the block the change touches", () => {
+      const { joins } = createJoins();
+      const waits = joins.waiting(INDEX).map((w) => ({ ...w, from: BLOCK - 1 }));
+      joins.landed(INDEX, waits);
+      write(joins, dataAt([1, 2], 0));
+      const earlier = grid.tileRange({ level: block.RAW_LEVEL, tile: BLOCK - 1 });
+      expect(joins.invalidate(DATA, earlier)).toEqual(new Set([INDEX]));
+      expect(keysOf(joins)).toEqual([DATA]);
+    });
+
     it("should send back every join on a change to every channel", () => {
       const { joins } = createJoined();
       expect(joins.invalidate()).toEqual(new Set([INDEX]));
