@@ -923,6 +923,96 @@ TEST(CalculatorJoinTest, LoadsAReadThatLandsAfterLaterComputes) {
     EXPECT_TRUE(heard->warnings.empty());
 }
 
+/// @brief returns a read of stored samples of B at 2 to 18 s, valued as their seconds:
+/// before holds those up to 10 s, and after the others.
+Calculator::ReadStored
+b_in_two_types(const x::telem::Series &before, const x::telem::Series &after) {
+    auto frame = std::make_shared<x::telem::Frame>(4);
+    double at = 2;
+    std::uint64_t alignment = 0;
+    for (const auto *part: {&before, &after}) {
+        std::vector<x::telem::Timestamp> stamps;
+        for (size_t i = 0; i < part->size(); i++)
+            stamps.emplace_back(secs(at++));
+        x::telem::Series time(stamps);
+        time.alignment = x::telem::Alignment(1, alignment);
+        auto data = part->deep_copy();
+        data.alignment = time.alignment;
+        frame->emplace(B, std::move(data));
+        frame->emplace(B_INDEX, std::move(time));
+        alignment += part->size();
+    }
+    return [frame](const ::arc::runtime::state::ChannelDigest &) {
+        return std::pair{frame->deep_copy(), x::errors::NIL};
+    };
+}
+
+/// @brief returns the values from first to last as numbers of type T.
+template<typename T>
+std::vector<T> numbers(const int first, const int last) {
+    std::vector<T> values;
+    for (int i = first; i <= last; i++)
+        values.push_back(static_cast<T>(i));
+    return values;
+}
+
+/// @brief it should hold the newest stored sample of an input whose data type changed
+/// inside the stored samples.
+TEST(CalculatorJoinTest, LoadsStoredSamplesOfTwoTypes) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined(
+        {join_calculation(B)},
+        heard,
+        b_in_two_types(
+            x::telem::Series(numbers<float>(2, 10)),
+            x::telem::Series(numbers<double>(11, 18))
+        )
+    );
+    heard->now = secs(18);
+    std::uint64_t align = 0;
+    EXPECT_EQ(compute_until_joined(calculator, 18.5, align), std::vector<double>{18});
+    std::lock_guard lock(heard->mu);
+    EXPECT_TRUE(heard->warnings.empty());
+}
+
+/// @brief it should convert the stored samples of an input that all have the data type
+/// from before a change.
+TEST(CalculatorJoinTest, LoadsStoredSamplesOfAnOlderType) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined(
+        {join_calculation(B)},
+        heard,
+        b_in_two_types(
+            x::telem::Series(numbers<float>(2, 10)),
+            x::telem::Series(numbers<float>(11, 18))
+        )
+    );
+    heard->now = secs(18);
+    std::uint64_t align = 0;
+    EXPECT_EQ(compute_until_joined(calculator, 18.5, align), std::vector<double>{18});
+    std::lock_guard lock(heard->mu);
+    EXPECT_TRUE(heard->warnings.empty());
+}
+
+/// @brief it should load only the stored samples after those that do not convert to the
+/// data type of the input.
+TEST(CalculatorJoinTest, LeavesOutStoredSamplesThatDoNotConvert) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined(
+        {join_calculation(B)},
+        heard,
+        b_in_two_types(
+            x::telem::Series(std::vector<std::string>(9, "text")),
+            x::telem::Series(numbers<double>(11, 18))
+        )
+    );
+    heard->now = secs(18);
+    std::uint64_t align = 0;
+    EXPECT_EQ(compute_until_joined(calculator, 18.5, align), std::vector<double>{18});
+    std::lock_guard lock(heard->mu);
+    EXPECT_TRUE(heard->warnings.empty());
+}
+
 /// @brief it should send one warning for a read that fails, and join the input from
 /// its first live sample.
 TEST(CalculatorJoinTest, SendsOneWarningForAFailedRead) {
