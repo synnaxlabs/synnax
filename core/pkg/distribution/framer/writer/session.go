@@ -166,7 +166,7 @@ func (s *Service) newSession(
 	}
 	if ses.skipsLate && shared != nil {
 		for _, c := range ws {
-			c.moves = onlyCommands(c, cfg.Commands)
+			c.moves = onlyCommands(c, cfg.Commands) && false
 			if c.moves {
 				shared.SetNewestOnly(c.clock, true)
 			}
