@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
@@ -30,14 +29,10 @@ import (
 )
 
 var _ = Describe("Rewriter of a folder rename", func() {
-	// rewriter returns a rewriter with cfg over the rename of each channel that held
+	// rewriter returns a rewriter over the rename of each channel that held
 	// one of olds before the upgrade, which renamed it to that name with "_2", keyed
 	// from 1 in order.
-	rewriter := func(
-		ctx context.Context,
-		cfg parser.Config,
-		olds ...string,
-	) v1.Rewriter {
+	rewriter := func(ctx context.Context, olds ...string) v1.Rewriter {
 		GinkgoHelper()
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		byKey := make(map[v1.Key]v1.TextChannel, len(olds))
@@ -53,7 +48,7 @@ var _ = Describe("Rewriter of a folder rename", func() {
 			)).To(Succeed())
 		}
 		renames := MustSucceed(v1.TextRename(db, byKey))
-		return v1.Rewriter{Renames: renames, Config: cfg, Ambient: stl.NewSymbols()}
+		return v1.Rewriter{Renames: renames, Ambient: stl.NewSymbols()}
 	}
 	byName := func(res v1.Result, name string) []v1.Reference {
 		var refs []v1.Reference
@@ -74,7 +69,7 @@ var _ = Describe("Rewriter of a folder rename", func() {
 	Describe("A text with a symbol that takes a name", func() {
 		It("Should quote the new name that a local takes, and write each other read",
 			func(ctx SpecContext) {
-				w := rewriter(ctx, parser.Config{}, "pt", "Metrics")
+				w := rewriter(ctx, "pt", "Metrics")
 				res := MustSucceed(w.Rewrite(ctx, calculation(
 					"pt_2 f64 := 2.0\nreturn pt * pt_2 + Metrics",
 				)))
@@ -87,7 +82,7 @@ var _ = Describe("Rewriter of a folder rename", func() {
 		It("Should keep the whole text when a later local takes an old name", func(
 			ctx SpecContext,
 		) {
-			w := rewriter(ctx, parser.Config{}, "pt", "Metrics")
+			w := rewriter(ctx, "pt", "Metrics")
 			text := "y := Metrics * 1.0\nMetrics := 2.0\nreturn y + Metrics + pt"
 			res := MustSucceed(w.Rewrite(ctx, calculation(text)))
 			Expect(res.Text).To(Equal(text))
@@ -107,7 +102,7 @@ var _ = Describe("Rewriter of a folder rename", func() {
 
 	Describe("The splice of written reads", func() {
 		It("Should write each read of each renamed channel", func(ctx SpecContext) {
-			w := rewriter(ctx, parser.Config{}, "Metrics", "pt")
+			w := rewriter(ctx, "Metrics", "pt")
 			res := MustSucceed(w.Rewrite(
 				ctx,
 				calculation("x := Metrics + pt\nreturn Metrics * pt + Metrics"),
@@ -120,7 +115,7 @@ var _ = Describe("Rewriter of a folder rename", func() {
 
 		It("Should write each read after a multi-byte character in a format string",
 			func(ctx SpecContext) {
-				w := rewriter(ctx, parser.Config{}, "Metrics", "pt")
+				w := rewriter(ctx, "Metrics", "pt")
 				res := MustSucceed(w.Rewrite(
 					ctx,
 					calculation("s := f\"日本{Metrics}é{pt}\"\nreturn 1.0"),
@@ -131,7 +126,7 @@ var _ = Describe("Rewriter of a folder rename", func() {
 
 		It("Should write the new name over a read written with an escape in a "+
 			"placeholder", func(ctx SpecContext) {
-			w := rewriter(ctx, parser.Config{}, "Metrics", "pt")
+			w := rewriter(ctx, "Metrics", "pt")
 			text := "s := f\"{Metr\\u0069cs}{pt}\"\nreturn 1.0"
 			res := MustSucceed(w.Rewrite(ctx, calculation(text)))
 			Expect(res.Text).To(Equal("s := f\"{Metrics_2}{pt_2}\"\nreturn 1.0"))
@@ -140,7 +135,7 @@ var _ = Describe("Rewriter of a folder rename", func() {
 
 	DescribeTable("Should write the new name into a write to a renamed channel",
 		func(ctx SpecContext, src v1.Source, want string) {
-			w := rewriter(ctx, parser.Config{}, "out", "sensor")
+			w := rewriter(ctx, "out", "sensor")
 			res := MustSucceed(w.Rewrite(ctx, src))
 			Expect(res.Text).To(Equal(want))
 			Expect(byName(res, "out")).ToNot(BeEmpty())
@@ -161,7 +156,7 @@ var _ = Describe("Rewriter of a folder rename", func() {
 	)
 
 	It("Should write the new name into a read in a graph body", func(ctx SpecContext) {
-		w := rewriter(ctx, parser.Config{}, "Metrics")
+		w := rewriter(ctx, "Metrics")
 		res := MustSucceed(w.Rewrite(ctx, v1.Source{
 			Text:     "{ return Metrics * x }",
 			Form:     v1.FormBody,
@@ -221,7 +216,7 @@ var _ = Describe("Rewriter of a folder rename", func() {
 					v1.NameRuleMigration,
 					v1.FolderNameRuleMigration,
 					v1.NewClashMigration(host),
-					v1.NewCalculationTextMigration(parser.Config{}),
+					v1.CalculationTextMigration,
 				},
 			})).To(Succeed())
 			var c v1.Channel

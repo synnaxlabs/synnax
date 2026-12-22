@@ -47,14 +47,14 @@ import (
 // Config carries per-parse language settings. Adding a field threads a new setting
 // through every parse and analysis path without changing call signatures.
 type Config struct {
-	// AllowDashedNames permits '-' inside identifiers so "sensor-1" lexes as one token.
-	// Off by default; enable only when Core runs with channel-name validation disabled.
+	// AllowDashedNames permits '-' inside identifiers so "sensor-1" lexes as one token,
+	// as a v0.62 Core with channel name validation off did. Only the upgrade of the
+	// text of such a Core sets it.
 	AllowDashedNames bool
 }
 
 // ConfigOf returns the effective config from a variadic list: the last entry, or the
-// zero Config when none is given. The zero Config means validation-on (dashed names
-// off), so omitting it preserves the default behavior.
+// zero Config when none is given.
 func ConfigOf(cfgs ...Config) Config {
 	if len(cfgs) == 0 {
 		return Config{}

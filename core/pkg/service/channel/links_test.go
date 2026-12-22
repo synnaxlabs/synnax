@@ -504,8 +504,6 @@ var _ = Describe("Links of names of digits only", Ordered, func() {
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		cfg, groupSvc := serviceConfig(ctx, node, node.DB)
-		// A Core with name checks off stores a name of digits only.
-		cfg.ValidateNames = new(false)
 		svc = MustOpen(channel.OpenService(ctx, cfg))
 		channels = make(map[string]channel.Channel)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

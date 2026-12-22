@@ -94,7 +94,7 @@ func (s *Server) SemanticTokensFull(
 		doc.Content,
 		doc.tokens.of(doc.Content).tokens,
 		doc.IR,
-		s.parserConfig(),
+		parser.Config{},
 	)
 	return &protocol.SemanticTokens{Data: tokens}, nil
 }

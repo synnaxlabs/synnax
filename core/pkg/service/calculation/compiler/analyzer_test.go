@@ -16,7 +16,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
@@ -397,28 +396,6 @@ var _ = Describe("Analyze", func() {
 				ch := formula{Name: "calc", Expression: "return a + b"}
 				res := MustSucceed(analyze(ctx, a, ch))
 				Expect(res.ChanDataType).To(Equal(telem.Float64T))
-			},
-		)
-
-		It(
-			"resolves a channel name containing dashes when enabled",
-			func(ctx SpecContext) {
-				r := StaticResolver{
-					{
-						Name: "ox-pt-1",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.F32()),
-						ID:   10,
-					},
-				}
-				a := compiler.NewAnalyzer(
-					r,
-					nil,
-					parser.Config{AllowDashedNames: true},
-				)
-				ch := formula{Name: "calc", Expression: "return ox-pt-1 * 2.0"}
-				res := MustSucceed(analyze(ctx, a, ch))
-				Expect(res.ChanDataType).To(Equal(telem.Float32T))
 			},
 		)
 	})

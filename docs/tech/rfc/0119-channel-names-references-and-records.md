@@ -190,17 +190,14 @@ Channel struct {
   `channel`. Other folder types take no rule, as on `main`.
 - **One form**: The Core stores a name in NFC: it normalizes a name on write and a
   lookup string on read (`x/go/go.mod:26`). Two names are the same when their bytes are.
-- **Until the quotes land** (§5): Channel folder names take the rule from Phase 6.
-  Channel names keep `main`'s rule and message, `^[a-zA-Z_][a-zA-Z0-9_]*$`, on a default
-  Core. A Core that runs with name validation off checks no syntax, as on `main`, except
-  that a name holds no `.` and is valid UTF-8, which paths need (§4.9). Its flag also
-  switches the dashed-name lexer of Arc (`core/cmd/start/flags.go:38`,
-  `arc/go/parser/parser.go:47-49`, `:62-86`). No name is refused for being an Arc
-  keyword. Phase 6 checks only a name that a write sets or changes, so a stored name
-  that breaks a rule stays writable, and Phase 7 renames only what paths and uniqueness
-  need (§4.9). With the quotes, channel names take the rule, and the flag and the dashed
-  lexer go (Phase 8), after Phase 7 quotes stored dashed text. From Phase 6 the LSP
-  rename writes the Form of §4.5.
+- **One rule for every Core**: Channel folder names take the rule from Phase 6, and
+  channel names from Phase 8, with the quotes of Arc (§5). The
+  `--disable-channel-name-validation` flag stays hidden: a true value fails the start
+  with a clear message, and a stored `false` still starts. The dashed-name lexer of Arc
+  (`parser.Config.AllowDashedNames`) reads only the text of v0.62 during the upgrade. No
+  name is refused for being an Arc keyword. The Core checks only a name that a write
+  sets or changes, so a stored name that breaks a rule stays writable, and Phase 7
+  renames only what paths and uniqueness need (§4.9).
 - **`gorp.UniqueIndex`** (NEW, on `index.Lookup`,
   `gorp/internal/index/lookup.go:22-30`): `Name`, `Space`, and
   `Value func(*E) (V, bool)`, where false exempts an entry. Every index of one `Space`
@@ -681,18 +678,24 @@ change:
   It runs the live lexer and analyzer with the parser config of `core/v0.62.0`, takes
   only bare identifiers, and rewrites a token only where `core/v0.62.0` bound it to the
   renamed channel. It writes each changed name in the bare form. A golden corpus spec
-  pins its answers, and no frozen parser is kept until a grammar change breaks one. The
-  quoting of dashed tokens comes with the quotes (§5), in the same pass. The last pass
-  deletes the list in its transaction. An import of an Arc file from `core/v0.62.0` (Arc
-  version 4) runs the same pass and no other, with the names of the importing Core and
-  of the channels the import makes, and from Phase 31 the rewrite of §4.5 with the same
-  exception but its own pick. Before that rewrite writes paths, the import binds each
-  bare token once, over live channels and the retired index entries of RFC 0120 §4.10.
-  The keys of the file are another Core's, so they cannot pick between channels of one
-  name. A token that one channel holds binds it, and a live one takes its path. A token
-  that several channels hold keeps its text, so it reads the top-level channel of the
-  name or none, and the import writes a warning status that gives the count of channels
-  that hold the name and names no path.
+  pins its answers, and no frozen parser is kept until a grammar change breaks one. With
+  the quotes (§5), a step before that pass reads each dashed token as `core/v0.62.0`
+  could compile it: as a name when the text declares a dashed name, or when each dashed
+  token is a channel or a declared name, and as a subtraction when the parts of each one
+  resolve. It quotes a channel, and writes `_` for `-` in the name of a local, a
+  function, a parameter, or a stage, with a suffix when that name is taken. A warning
+  status names each token that also has the other reading, and each graph function that
+  it leaves as it was, because its name and parameters are stored in the graph. The last
+  pass deletes the list in its transaction. An import of an Arc file from `core/v0.62.0`
+  (Arc version 4) runs the same pass and no other, with the names of the importing Core
+  and of the channels the import makes, and from Phase 31 the rewrite of §4.5 with the
+  same exception but its own pick. Before that rewrite writes paths, the import binds
+  each bare token once, over live channels and the retired index entries of RFC 0120
+  §4.10. The keys of the file are another Core's, so they cannot pick between channels
+  of one name. A token that one channel holds binds it, and a live one takes its path. A
+  token that several channels hold keeps its text, so it reads the top-level channel of
+  the name or none, and the import writes a warning status that gives the count of
+  channels that hold the name and names no path.
 - **Phase 3: Calculations.** The channel chain copies each v1 record that holds an
   expression under a staging prefix, then writes v2. The calculation chain builds one
   record per copy, with a UUIDv5 of the channel key, empty `reads`, and each
@@ -714,17 +717,17 @@ and calculation migrates forward. No client, Driver, or script of `core/v0.62.0`
 older works with this Core, and none is owed (founder, 2026-11-21): `APIChannel` keeps
 no old field, and its `virtual` filter means the stored field from Phase 3. Five breaks
 go in the release notes, and the first, second, and last come with the quotes (§5). A
-start with the old flag fails. A digit-only string no longer means a key, except that a
-frame record still reads an all-digit key as a key unless the writer holds a channel by
-that name. A string with no `.` names only the root channel of that name, where `main`
-matched the name in any folder. A Core with name validation off refuses a `.` and
-invalid UTF-8 in a new channel name. On a Core that ran with the old flag, an Arc
-program or calculation that gives a dashed name to a variable, function, parameter, or
-stage fails its compile, and the error names the place: the one exception to the rule
-that stored data migrates (founder, 2026-11-22). The release notes also say that every
-client and Driver upgrades with the Core. A release that holds Phase 4 and not Phase 31
-also notes that it refuses a second channel with a taken name anywhere in the Core, with
-or without the flag.
+start with the old flag set to true fails. A digit-only string no longer means a key,
+except that a frame record still reads an all-digit key as a key unless the writer holds
+a channel by that name. A write whose digits can mean two channels fails, and a one-shot
+write reads digits below the lowest key, 1048576, as a name. A string with no `.` names
+only the root channel of that name, where `main` matched the name in any folder. Every
+Core follows the name rule (§4.1), so one that had name validation off now refuses a
+`.`, an invisible character, and invalid UTF-8 in a new channel name. The release notes
+also say that the upgrade writes `_` for a dash in a local name, and that every client
+and Driver upgrades with the Core. A release that holds Phase 4 and not Phase 31 also
+notes that it refuses a second channel with a taken name anywhere in the Core, also when
+the Core had name validation off.
 
 ### 4.10 Amendments to prior RFCs
 

@@ -14,7 +14,6 @@ import (
 	"math/rand/v2"
 	"slices"
 
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	arctext "github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
@@ -127,8 +126,7 @@ func (s *Service) AnalyzeText(
 		Exec(ctx, snap); err != nil {
 		return nil, false, err
 	}
-	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
-	parsed, diag := arctext.Parse(arctext.Text{Raw: src}, cfg)
+	parsed, diag := arctext.Parse(arctext.Text{Raw: src})
 	if parses := diag == nil || diag.Ok(); !parses {
 		channels := symbol.NewRoot(
 			resolver.NewChecked(s.cfg.Channel, snap, lookups),
@@ -146,7 +144,7 @@ func (s *Service) AnalyzeText(
 	if a.Type() == TypeModule {
 		analyze = arctext.AnalyzeModule
 	}
-	inter, diag := analyze(ctx, parsed, root, cfg)
+	inter, diag := analyze(ctx, parsed, root)
 	if diag != nil && !diag.Ok() {
 		// A text that does not compile still holds the scopes that its edits bind in.
 		s.cfg.L.Debug(

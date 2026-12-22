@@ -121,8 +121,6 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
       name: `Caf\u00E9_${suffix}`,
       scope: "channel",
     });
-    // A channel name holds only letters, digits, and underscores, so only a folder name
-    // can hold a letter with a mark.
     const ch = await createChannel(local, undefined, folder);
     await local.channels.lookUp([`Caf\u00E9_${suffix}.${ch.name}`]);
     const count = await countRequests(local);

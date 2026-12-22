@@ -456,7 +456,7 @@ func (s *Server) getCompletionItems(
 	prefix string,
 	pos protocol.Position,
 ) []protocol.CompletionItem {
-	cfg := s.parserConfig()
+	cfg := parser.Config{}
 	completionCtx := DetectCompletionContext(doc.displayContent(), pos, cfg)
 
 	if completionCtx == ContextComment || completionCtx == ContextNone {
@@ -492,7 +492,7 @@ func (s *Server) getCompletionItems(
 		// A trailing dot does not parse, so the text before it gives the symbols.
 		if content, ok := withoutDotBefore(doc.displayContent(), pos); ok {
 			// The content differs from the document, so it gets its own token cache.
-			tokens := &tokenCache{cfg: cfg}
+			tokens := &tokenCache{}
 			_, doc.IR, _ = s.analyze(ctx, doc.URI, content, *doc.metadata, tokens)
 		}
 	}
@@ -1178,7 +1178,7 @@ func (s *Server) getAuthorityEntryCompletions(
 	existing := extractAuthorityExistingChannels(
 		doc.displayContent(),
 		pos,
-		s.parserConfig(),
+		parser.Config{},
 	)
 	existingSet := set.New(existing...)
 	var items []protocol.CompletionItem

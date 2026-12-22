@@ -16,32 +16,14 @@ import (
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 )
 
-// RewriteSource rewrites each text of src, the source of an Arc of type t, with w: the
-// text of a text source, or the body of each graph function. It calls done, when not
-// nil, with each text and what the rewrite made of it, and reports whether it changed
-// src.
-func RewriteSource(
-	ctx context.Context,
-	w channelv1.Rewriter,
-	t Type,
-	src *Source,
-	done func(channelv1.Source, channelv1.Result) error,
-) (bool, error) {
+// Texts returns the texts of src, the source of an Arc of type t: the text of a text
+// source, or the body of each graph function in order.
+func Texts(t Type, src Source) []channelv1.Source {
 	switch v := src.Variant.(type) {
 	case TextSource:
-		raw := withDocument(v).Text.Materialize().Raw
-		out, err := rewriteTexts(
-			ctx,
-			w,
-			[]channelv1.Source{{Text: raw, Form: TextForm(t)}},
-			done,
-		)
-		if err != nil || out[0] == raw {
-			return false, err
+		return []channelv1.Source{
+			{Text: withDocument(v).Text.Materialize().Raw, Form: textForm(t)},
 		}
-		v.Text = text.Text{Doc: text.Create(out[0])}
-		src.Variant = v
-		return true, nil
 	case GraphSource:
 		fns := make([]channelv1.GraphFunction, len(v.Graph.Functions))
 		for i, f := range v.Graph.Functions {
@@ -59,7 +41,34 @@ func RewriteSource(
 				Index:     i,
 			}
 		}
-		out, err := rewriteTexts(ctx, w, sources, done)
+		return sources
+	}
+	return nil
+}
+
+// RewriteSource rewrites each text of src, the source of an Arc of type t, with w: the
+// text of a text source, or the body of each graph function. It calls done, when not
+// nil, with each text and what the rewrite made of it, and reports whether it changed
+// src.
+func RewriteSource(
+	ctx context.Context,
+	w channelv1.TextRewriter,
+	t Type,
+	src *Source,
+	done func(channelv1.Source, channelv1.Result) error,
+) (bool, error) {
+	switch v := src.Variant.(type) {
+	case TextSource:
+		srcs := Texts(t, *src)
+		out, err := rewriteTexts(ctx, w, srcs, done)
+		if err != nil || out[0] == srcs[0].Text {
+			return false, err
+		}
+		v.Text = text.Text{Doc: text.Create(out[0])}
+		src.Variant = v
+		return true, nil
+	case GraphSource:
+		out, err := rewriteTexts(ctx, w, Texts(t, *src), done)
 		if err != nil {
 			return false, err
 		}
@@ -82,7 +91,7 @@ func RewriteSource(
 // and calls done, when not nil, with each source and its result.
 func rewriteTexts(
 	ctx context.Context,
-	w channelv1.Rewriter,
+	w channelv1.TextRewriter,
 	sources []channelv1.Source,
 	done func(channelv1.Source, channelv1.Result) error,
 ) ([]string, error) {
@@ -103,9 +112,7 @@ func rewriteTexts(
 	return texts, nil
 }
 
-// TextForm returns the form in which a v0.62 Core analyzed the text of an Arc of type
-// t.
-func TextForm(t Type) channelv1.Form {
+func textForm(t Type) channelv1.Form {
 	if t == TypeModule {
 		return channelv1.FormModule
 	}
