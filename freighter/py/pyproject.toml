@@ -35,7 +35,8 @@ dependencies = [
     # synnax-x needs pydantic 2.12 for Field exclude_if.
     "pydantic>=2.12.0; python_version < '3.15'",
     "pydantic>=2.14.0; python_version >= '3.15'",
-    "urllib3>=2.3.0",
+    # urllib3 2.8.1 fixes CVE-2026-141412 to CVE-2026-141415.
+    "urllib3>=2.8.1",
     # The sync reconnect needs 17.1, and proxy credentials are decoded from 17.2.
     "websockets>=17.2",
 ]

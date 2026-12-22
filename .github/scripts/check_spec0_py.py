@@ -41,10 +41,12 @@ from packaging.version import InvalidVersion, Version
 PYPROJECTS = ("alamos/py", "client/py", "freighter/py", "x/py")
 WINDOW_YEARS = 2
 # The highest floor a dependency can have when the code needs a newer release than the
-# window allows.
+# window allows, or an older release has a known vulnerability.
 EXCEPTIONS: dict[str, Version] = {
     # synnax-x uses Field exclude_if.
     "pydantic": Version("2.12.0"),
+    # Older releases have CVE-2026-141412 to CVE-2026-141415.
+    "urllib3": Version("2.8.1"),
     # Freighter uses the sync reconnect and decoded proxy credentials.
     "websockets": Version("17.2"),
 }
