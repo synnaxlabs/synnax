@@ -55,7 +55,8 @@ const Member = (props: List.ItemProps<user.Key>): ReactElement | null => {
     >
       <List.Cells>
         <List.Cell>
-          <Flex.Box x align="center" gap="small">
+          <Flex.Box x align="center" gap="medium">
+            <User.Avatar user={item} size="small" />
             <Text.MaybeEditable
               id={List.itemNameID(item.key)}
               value={item.name}

@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
@@ -36,7 +37,6 @@ func breakOpen(ctx context.Context, fs xfs.FS) (*cesium.DB, func()) {
 		ctx,
 		"",
 		cesium.WithFS(fs), heldIdentity(fs),
-		cesium.WithPointerLog(),
 		cesium.WithLogFileSize(minLogFileSize),
 		cesium.WithRandom(rand.NewPCG(1, 2)),
 	))
@@ -58,6 +58,10 @@ func breakWrite(ctx context.Context, db *cesium.DB, seconds ...telem.TimeStamp) 
 		Channels: keys,
 		Clock:    breakIdx,
 		Start:    seconds[0] * telem.SecondTS,
+		Types: testutil.Types(
+			testutil.Channel{Key: breakIdx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: breakData, Index: breakIdx, DataType: telem.Int64T},
+		),
 	}))
 	MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 		telem.NewSeriesSecondsTSV(seconds...),
@@ -104,7 +108,6 @@ var _ = Describe("Delete on the pointer log, broken by a crash", func() {
 		for runKey := range uint64(48) {
 			disk := MustSucceed(fault.New(fault.Config{}))
 			db, closeDB := breakOpen(ctx, disk)
-			createWithIndex(ctx, db, breakIdx, breakData, telem.Int64T)
 			breakWrite(ctx, db, 10, 11)
 			breakWrite(ctx, db, 20, 21, 22)
 			Expect(db.DeleteTimeRange(

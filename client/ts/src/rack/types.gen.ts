@@ -33,6 +33,7 @@ export const INTEGRATIONS = [
   "ni",
   "opc",
   "pagerduty",
+  "rtsp",
   "serial",
   "sift",
   "tcp",

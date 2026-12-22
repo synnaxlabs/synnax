@@ -10,96 +10,19 @@
 package unary_test
 
 import (
-	"context"
-	"math"
 	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/alamos/testutil"
-	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
-	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
-
-// locatedSource opens the ranges of db at one location, as the pointer log layout gives
-// a range that grows, and records the readers that their cursors open.
-type locatedSource struct {
-	db *domain.DB
-	// opens counts the readers opened, and lowest is the lowest offset they read.
-	opens  int
-	lowest int64
-}
-
-var _ domain.Source = (*locatedSource)(nil)
-
-func (s *locatedSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
-	return domain.NewCursor(
-		&locatedRanges{Iterator: s.db.OpenIterator(cfg), src: s},
-		cfg.Bounds,
-	)
-}
-
-type locatedRanges struct {
-	*domain.Iterator
-	src *locatedSource
-}
-
-func (*locatedRanges) Location() (domain.Location, bool) {
-	return domain.Location{Segment: 1}, true
-}
-
-func (r *locatedRanges) OpenReader(ctx context.Context) (domain.RangeReader, error) {
-	rd, err := r.Iterator.OpenReader(ctx)
-	if err != nil {
-		return nil, err
-	}
-	r.src.opens++
-	return &locatedReader{RangeReader: rd, src: r.src}, nil
-}
-
-type locatedReader struct {
-	domain.RangeReader
-	src *locatedSource
-}
-
-func (r *locatedReader) ReadAt(p []byte, off int64) (int, error) {
-	r.src.lowest = min(r.src.lowest, off)
-	return r.RangeReader.ReadAt(p, off)
-}
-
-// clockedSource opens the ranges of db, which start at the first sample of clock 1 when
-// they start before 15 s, and at the second of clock 3 otherwise.
-type clockedSource struct{ db *domain.DB }
-
-var _ domain.Source = clockedSource{}
-
-func (s clockedSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
-	return domain.NewCursor(clockedRanges{Iterator: s.db.OpenIterator(cfg)}, cfg.Bounds)
-}
-
-type clockedRanges struct{ *domain.Iterator }
-
-func (r clockedRanges) Clock() uint32 {
-	if r.TimeRange().Start < 15*telem.SecondTS {
-		return 1
-	}
-	return 3
-}
-
-func (r clockedRanges) Alignment() telem.Alignment {
-	if r.Clock() == 1 {
-		return telem.NewAlignment(0, 0)
-	}
-	return telem.NewAlignment(0, 1)
-}
 
 // movedSeries is a series that the nth move of an iterator read.
 type movedSeries struct {
@@ -122,52 +45,23 @@ func (c clockIndexes) Of(clock uint32) *index.Domain { return c[clock] }
 
 var _ = Describe("Reads", func() {
 	var (
-		idxDB *domain.DB
-		idx   = channel.Channel{
-			Key:      1,
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-			Index:    1,
-		}
-		stamps = (10 * telem.SecondTS).Range(12*telem.SecondTS + 1)
+		clock, data *store
+		stamps      = seconds(10*telem.SecondTS, 3)
 	)
-	BeforeEach(func(ctx SpecContext) {
-		idxDB = MustOpen(domain.Open(domain.Config{
-			FS:              fs.NewMem(),
-			Instrumentation: PanicLogger(),
-		}))
-		Expect(WriteDomain(
-			ctx,
-			idxDB,
-			stamps,
-			telem.NewSeriesSecondsTSV(10, 11, 12).Data,
-		)).To(Succeed())
+	BeforeEach(func() {
+		clock = newClock(1)
+		clock.write(stamps, telem.NewSeries(stamps))
+		data = newData(2, telem.Int64T, clock)
+		data.write(stamps, counted(1, 3))
 	})
 
 	Describe("OpenIterator", func() {
-		var (
-			dataDB *domain.DB
-			data   = channel.Channel{Key: 2, DataType: telem.Int64T, Index: 1}
-		)
-		BeforeEach(func(ctx SpecContext) {
-			dataDB = MustOpen(domain.Open(domain.Config{
-				FS:              fs.NewMem(),
-				Instrumentation: PanicLogger(),
-			}))
-			Expect(
-				WriteDomain(ctx, dataDB, stamps, telem.NewSeriesV[int64](1, 2, 3).Data),
-			).To(Succeed())
-		})
-
 		It("Should read the samples of a source with the stamps of an index", func(
 			ctx SpecContext,
 		) {
-			reads := unary.NewReads(PanicLogger(), data)
-			i := MustSucceed(reads.OpenIterator(
-				dataDB,
-				&index.Domain{DB: idxDB, Channel: idx},
-				unary.IteratorConfig{Bounds: telem.TimeRangeMax},
-			))
+			i := MustOpen(data.OpenIterator(unary.IteratorConfig{
+				Bounds: telem.TimeRangeMax,
+			}))
 			Expect(i.SeekFirst(ctx)).To(BeTrue())
 			Expect(i.Next(ctx, 2*telem.Second)).To(BeTrue())
 			Expect(i.Value().Count()).To(Equal(1))
@@ -175,104 +69,110 @@ var _ = Describe("Reads", func() {
 			Expect(i.Next(ctx, 2*telem.Second)).To(BeTrue())
 			Expect(SeriesAt(i.Value(), 0)).To(MatchSeriesDataV[int64](3))
 			Expect(i.Next(ctx, 2*telem.Second)).To(BeFalse())
-			Expect(i.Close()).To(Succeed())
-			Expect(dataDB.Holds()).To(BeZero())
 		})
 
 		It("Should give each iterator the Reads that opened it", func() {
-			reads := unary.NewReads(PanicLogger(), data)
-			i := MustSucceed(reads.OpenIterator(
-				dataDB,
-				&index.Domain{DB: idxDB, Channel: idx},
-			))
-			Expect(i.Reads()).To(BeIdenticalTo(reads))
-			Expect(i.Reads()).ToNot(BeIdenticalTo(unary.NewReads(PanicLogger(), data)))
-			Expect(i.Close()).To(Succeed())
+			i := MustOpen(data.OpenIterator(unary.IteratorConfig{}))
+			Expect(i.Reads()).To(BeIdenticalTo(data.reads))
+			Expect(i.Reads()).
+				ToNot(BeIdenticalTo(unary.NewReads(PanicLogger(), data.ch)))
 		})
 
-		It("Should refuse a config that is not valid", func() {
-			reads := unary.NewReads(PanicLogger(), data)
-			Expect(reads.OpenIterator(
-				dataDB,
-				&index.Domain{DB: idxDB, Channel: idx},
+		DescribeTable("Should refuse a config that is not valid",
+			func(cfg unary.IteratorConfig, message string) {
+				refusal := SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(message)),
+				)
+				Expect(unary.CheckIteratorConfig(cfg)).To(refusal)
+				Expect(data.OpenIterator(cfg)).Error().To(refusal)
+			},
+			Entry(
+				"with a negative chunk size",
 				unary.IteratorConfig{AutoChunkSize: -1},
-			)).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("auto_chunk_size")),
-			))
+				"auto_chunk_size",
+			),
+			Entry(
+				"with a limit without a point limit",
+				unary.IteratorConfig{Reduction: telem.Reduction{
+					Variant: telem.LimitReduction{
+						Aggregation: telem.AggregationMinMax,
+					},
+				}},
+				"point_limit: must be greater than or equal to 1",
+			),
+			Entry(
+				"with an unknown aggregation",
+				unary.IteratorConfig{Reduction: telem.Reduction{
+					Variant: telem.LimitReduction{
+						Aggregation: "median",
+						PointLimit:  10,
+					},
+				}},
+				"aggregation: invalid aggregation: median",
+			),
+		)
+
+		It("Should take a config with the default chunk size", func() {
+			Expect(unary.CheckIteratorConfig(unary.IteratorConfig{})).To(Succeed())
 		})
 	})
 
-	Describe("Ranges that name two clocks", func() {
-		var (
-			data    = channel.Channel{Key: 2, DataType: telem.Float64T, Index: 1}
-			dataDB  *domain.DB
-			indexes clockIndexes
-			openDB  = func(ctx SpecContext, tr telem.TimeRange, data []byte) *domain.DB {
-				GinkgoHelper()
-				db := MustOpen(domain.Open(domain.Config{
-					FS:              fs.NewMem(),
-					Instrumentation: PanicLogger(),
-				}))
-				Expect(WriteDomain(ctx, db, tr, data)).To(Succeed())
-				return db
+	It("Should read a range whose samples two ranges of its clock hold", func(
+		ctx SpecContext,
+	) {
+		late := seconds(13*telem.SecondTS, 3)
+		// A range that continues another starts at its end.
+		clock.writeFrom(stamps[2]+1, late, telem.NewSeries(late))
+		clock.src.Ranges[1].Alignment = clock.src.Ranges[0].Alignment.AddSamples(3)
+		both := newData(4, telem.Int64T, clock)
+		both.write(slices.Concat(stamps, late), counted(1, 6))
+		i := MustOpen(both.OpenIterator(unary.IteratorConfig{
+			Bounds:        telem.TimeRangeMax,
+			AutoChunkSize: 2,
+		}))
+		Expect(i.SeekFirst(ctx)).To(BeTrue())
+		var values []int64
+		for i.Next(ctx, unary.AutoSpan) {
+			for series := range i.Value().Series() {
+				values = append(values, series.Unmarshal[int64]()...)
 			}
+		}
+		Expect(i.Error()).To(Succeed())
+		Expect(values).To(Equal([]int64{1, 2, 3, 4, 5, 6}))
+	})
+
+	Describe("Ranges that name two clocks", func() {
+		// start is the alignment of the first range of each clock.
+		start := telem.NewAlignment(1, 0)
+		var (
+			indexes clockIndexes
+			open    func(reduction telem.Reduction) *unary.Iterator
+		)
+		BeforeEach(func() {
+			first, second := newClock(1), newClock(3)
+			early := seconds(10*telem.SecondTS, 8)
+			late := seconds(20*telem.SecondTS, 10)
+			first.write(early, telem.NewSeries(early))
+			second.write(late, telem.NewSeries(late))
+			// The alignment of clock 3 is that of clock 1, so only the clock of a range
+			// tells their groups apart.
+			onFirst := newData(2, telem.Float64T, first)
+			onFirst.write(early[:3], telem.NewSeriesV[float64](1, 2, 3))
+			onSecond := newData(2, telem.Float64T, second)
+			onSecond.write(late[1:4], telem.NewSeriesV[float64](4, 5, 6))
+			onSecond.src.Ranges[0].Location.Segment = 2
+			onFirst.src.Ranges = append(onFirst.src.Ranges, onSecond.src.Ranges...)
+			indexes = clockIndexes{1: first.index(), 3: second.index()}
 			open = func(reduction telem.Reduction) *unary.Iterator {
 				GinkgoHelper()
-				return MustSucceed(unary.NewReads(PanicLogger(), data).OpenIterator(
-					clockedSource{db: dataDB},
-					indexes[1],
-					unary.IteratorConfig{
-						Bounds:        (10 * telem.SecondTS).Range(30 * telem.SecondTS),
-						AutoChunkSize: 1,
-						Reduction:     reduction,
-						Index:         indexes,
-					},
-				))
+				return MustSucceed(onFirst.OpenIterator(unary.IteratorConfig{
+					Bounds:        (10 * telem.SecondTS).Range(30 * telem.SecondTS),
+					AutoChunkSize: 1,
+					Reduction:     reduction,
+					Index:         indexes,
+				}))
 			}
-		)
-		BeforeEach(func(ctx SpecContext) {
-			indexes = clockIndexes{
-				1: {
-					DB: openDB(
-						ctx,
-						(10 * telem.SecondTS).Range(17*telem.SecondTS+1),
-						telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15, 16, 17).Data,
-					),
-					Channel: channel.Channel{
-						Key:      1,
-						DataType: telem.TimestampT,
-						IsIndex:  true,
-						Index:    1,
-					},
-				},
-				3: {
-					DB: openDB(
-						ctx,
-						(20 * telem.SecondTS).Range(29*telem.SecondTS+1),
-						telem.NewSeriesSecondsTSV(
-							20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
-						).Data,
-					),
-					Channel: channel.Channel{
-						Key:      3,
-						DataType: telem.TimestampT,
-						IsIndex:  true,
-						Index:    3,
-					},
-				},
-			}
-			dataDB = openDB(
-				ctx,
-				(10 * telem.SecondTS).Range(12*telem.SecondTS+1),
-				telem.NewSeriesV[float64](1, 2, 3).Data,
-			)
-			Expect(WriteDomain(
-				ctx,
-				dataDB,
-				(21 * telem.SecondTS).Range(23*telem.SecondTS+1),
-				telem.NewSeriesV[float64](4, 5, 6).Data,
-			)).To(Succeed())
 		})
 
 		It("Should take the stamps of each range from the index of its clock", func(
@@ -319,17 +219,17 @@ var _ = Describe("Reads", func() {
 				Expect(got).To(Equal(want))
 			},
 			Entry("forward, in one span", false, 20*telem.Second, []movedSeries{
-				{0, averageOf(2), 1, 0, 4}, {0, averageOf(5), 3, 0, 5},
+				{0, averageOf(2), 1, start, 4}, {0, averageOf(5), 3, start, 5},
 			}),
 			Entry("backward, in one span", true, 20*telem.Second, []movedSeries{
-				{0, averageOf(2), 1, 0, 4}, {0, averageOf(5), 3, 0, 5},
+				{0, averageOf(2), 1, start, 4}, {0, averageOf(5), 3, start, 5},
 			}),
 			Entry(
 				"forward, in chunks of one point",
 				false,
 				unary.AutoSpan,
 				[]movedSeries{
-					{0, averageOf(2), 1, 0, 4}, {1, averageOf(5), 3, 0, 5},
+					{0, averageOf(2), 1, start, 4}, {1, averageOf(5), 3, start, 5},
 				},
 			),
 			Entry(
@@ -337,78 +237,78 @@ var _ = Describe("Reads", func() {
 				true,
 				unary.AutoSpan,
 				[]movedSeries{
-					{0, averageOf(5), 3, 0, 5}, {1, averageOf(2), 1, 0, 4},
+					{0, averageOf(5), 3, start, 5}, {1, averageOf(2), 1, start, 4},
 				},
 			),
 		)
 	})
 
-	Describe("Offset tables of located ranges", func() {
+	Describe("Offset tables", func() {
 		var (
-			str             = channel.Channel{Key: 3, DataType: telem.StringT, Index: 1}
-			shortDB, longDB *domain.DB
-			src             *locatedSource
-			reads           *unary.Reads
-			readFrom        func(ctx SpecContext, start telem.TimeStamp) telem.Series
-			openDB          func(ctx SpecContext, data ...string) *domain.DB
+			str         *store
+			short, long []byte
+			readFrom    func(ctx SpecContext, start telem.TimeStamp) telem.Series
+			show        func(data []byte, samples int64)
 		)
-		openDB = func(ctx SpecContext, data ...string) *domain.DB {
-			GinkgoHelper()
-			db := MustOpen(domain.Open(domain.Config{
-				FS:              fs.NewMem(),
-				Instrumentation: PanicLogger(),
-			}))
-			end := 10*telem.SecondTS + telem.TimeStamp(len(data)-1)*telem.SecondTS + 1
-			Expect(WriteDomain(
-				ctx,
-				db,
-				(10 * telem.SecondTS).Range(end),
-				telem.NewSeriesV(data...).Data,
-			)).To(Succeed())
-			return db
-		}
-		readFrom = func(ctx SpecContext, start telem.TimeStamp) telem.Series {
-			GinkgoHelper()
-			src.opens, src.lowest = 0, math.MaxInt64
-			i := MustSucceed(reads.OpenIterator(
-				src,
-				&index.Domain{DB: idxDB, Channel: idx},
-				unary.IteratorConfig{Bounds: start.Range(telem.TimeStampMax)},
-			))
-			Expect(i.SeekFirst(ctx)).To(BeTrue())
-			Expect(i.Next(ctx, unary.AutoSpan)).To(BeTrue())
-			Expect(i.Value().Count()).To(Equal(1))
-			series := SeriesAt(i.Value(), 0)
-			Expect(i.Close()).To(Succeed())
-			return series
-		}
-		BeforeEach(func(ctx SpecContext) {
-			shortDB = openDB(ctx, "alpha", "be")
-			longDB = openDB(ctx, "alpha", "be", "gamma")
-			src = &locatedSource{db: shortDB}
-			reads = unary.NewReads(PanicLogger(), str)
+		BeforeEach(func() {
+			short = telem.NewSeriesV("alpha", "be").Data
+			long = telem.NewSeriesV("alpha", "be", "gamma").Data
+			str = newData(3, telem.StringT, clock)
+			str.write(stamps[:2], telem.Series{Data: short})
+			show = func(data []byte, samples int64) {
+				r := &str.src.Ranges[0]
+				r.Data, r.Samples = data, samples
+				r.TimeRange.End = stamps[samples-1] + 1
+			}
+			readFrom = func(ctx SpecContext, start telem.TimeStamp) telem.Series {
+				GinkgoHelper()
+				str.src.Reset()
+				i := MustSucceed(str.OpenIterator(unary.IteratorConfig{
+					Bounds: start.Range(telem.TimeStampMax),
+				}))
+				Expect(i.SeekFirst(ctx)).To(BeTrue())
+				Expect(i.Next(ctx, unary.AutoSpan)).To(BeTrue())
+				Expect(i.Value().Count()).To(Equal(1))
+				series := SeriesAt(i.Value(), 0)
+				Expect(i.Close()).To(Succeed())
+				return series
+			}
 		})
 
 		It("Should scan the offsets of a range once for every iterator", func(
 			ctx SpecContext,
 		) {
 			Expect(readFrom(ctx, 11*telem.SecondTS)).To(MatchSeriesDataV("be"))
-			Expect(src.opens).To(Equal(2))
+			Expect(str.src.Readers).To(Equal(2))
 			Expect(readFrom(ctx, 11*telem.SecondTS)).To(MatchSeriesDataV("be"))
-			Expect(src.opens).To(Equal(1))
+			Expect(str.src.Readers).To(Equal(1))
 		})
 
 		It("Should scan only the new bytes of a range that grew, and read a shorter "+
 			"view of the range from the grown table", func(ctx SpecContext) {
 			Expect(readFrom(ctx, 11*telem.SecondTS)).To(MatchSeriesDataV("be"))
-			src.db = longDB
-			Expect(readFrom(ctx, 11*telem.SecondTS)).
-				To(MatchSeriesDataV("be", "gamma"))
-			Expect(src.opens).To(Equal(2))
-			Expect(src.lowest).To(Equal(int64(4 + len("alpha"))))
-			src.db = shortDB
+			show(long, 3)
+			Expect(readFrom(ctx, 11*telem.SecondTS)).To(MatchSeriesDataV("be", "gamma"))
+			Expect(str.src.Readers).To(Equal(2))
+			Expect(str.src.Lowest).To(Equal(int64(4 + len("alpha"))))
+			show(short, 2)
 			Expect(readFrom(ctx, 11*telem.SecondTS)).To(MatchSeriesDataV("be"))
-			Expect(src.opens).To(Equal(1))
+			Expect(str.src.Readers).To(Equal(1))
+		})
+
+		It("Should scan the ranges at two locations apart", func(ctx SpecContext) {
+			Expect(readFrom(ctx, 11*telem.SecondTS)).To(MatchSeriesDataV("be"))
+			str.src.Ranges[0].Location = domain.Location{Segment: 1, Offset: 64}
+			str.src.Ranges[0].Data = telem.NewSeriesV("a", "delta").Data
+			Expect(readFrom(ctx, 11*telem.SecondTS)).To(MatchSeriesDataV("delta"))
+			Expect(str.src.Readers).To(Equal(2))
+		})
+
+		It("Should give no sample past the count of the range", func(ctx SpecContext) {
+			show(long, 3)
+			str.src.Ranges[0].Samples = 2
+			Expect(readFrom(ctx, 10*telem.SecondTS)).
+				To(MatchSeriesDataV("alpha", "be"))
 		})
 	})
 })

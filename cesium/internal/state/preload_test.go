@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
@@ -281,6 +282,7 @@ var _ = Describe("Preloads", func() {
 		It("Should refuse a commit that overlaps a preloaded record", func() {
 			Expect(w.Commit(nil, inner())).Error().To(SatisfyAll(
 				conflict(),
+				MatchError(state.ErrWriteConflict),
 				MatchError(ContainSubstring("overlaps its stored data from 10 to 30")),
 			))
 			records[6] = nil
@@ -511,6 +513,178 @@ var _ = Describe("Preloads", func() {
 			Expect(to.Unclaimed(5)).To(MatchError(claim.ErrHeld))
 			Expect(loads).To(HaveLen(2))
 		})
+
+	Describe("MoveTo", func() {
+		// moving claims keys 5 and 6 from 5 on clock 5.
+		moving := func(ctx context.Context) *state.Writer {
+			GinkgoHelper()
+			return MustOpen(s.OpenWriter(ctx, clockWriter(5, false, 5, 6)))
+		}
+		// target opens an inheriting writer of keys from start on clock 9, as a pause
+		// move does, after edit changes its config.
+		target := func(
+			ctx context.Context,
+			start int64,
+			edit func(*state.WriterConfig),
+			keys ...uint32,
+		) *state.Writer {
+			GinkgoHelper()
+			cfg := clockWriter(start, false, append([]uint32{9}, keys...)...)
+			cfg.Inheriting = true
+			if edit != nil {
+				edit(&cfg)
+			}
+			return MustOpen(s.OpenWriter(ctx, cfg))
+		}
+		bounded := func(cfg *state.WriterConfig) { cfg.Bounded = true }
+
+		DescribeTable("Should move nothing",
+			func(
+				ctx SpecContext,
+				setup func(context.Context) (*state.Writer, *state.Writer),
+				key uint32,
+			) {
+				from, to := setup(ctx)
+				kept := to.Unclaimed(key)
+				Expect(from.MoveTo(ctx, to, []uint32{key})).To(BeFalse())
+				Expect(from.Unclaimed(key)).To(Succeed())
+				if kept == nil {
+					Expect(to.Unclaimed(key)).To(Succeed())
+				} else {
+					Expect(to.Unclaimed(key)).To(MatchError(kept))
+				}
+			},
+			Entry("from a bounded writer",
+				func(ctx context.Context) (*state.Writer, *state.Writer) {
+					from := MustOpen(s.OpenWriter(ctx, clockWriter(5, true, 5, 6)))
+					return from, target(ctx, 31, nil, 6)
+				},
+				uint32(6),
+			),
+			Entry("to a bounded writer",
+				func(ctx context.Context) (*state.Writer, *state.Writer) {
+					// A bounded writer cannot open on a key that another writer
+					// claims, so the target claims only its clock.
+					return moving(ctx), target(ctx, 31, bounded)
+				},
+				uint32(6),
+			),
+			Entry("to an idle writer",
+				func(ctx context.Context) (*state.Writer, *state.Writer) {
+					idle := func(cfg *state.WriterConfig) { cfg.Idle = true }
+					return moving(ctx), target(ctx, 31, idle, 6)
+				},
+				uint32(6),
+			),
+			Entry("of a key that the writer does not claim",
+				func(ctx context.Context) (*state.Writer, *state.Writer) {
+					from := MustOpen(s.OpenWriter(ctx, clockWriter(5, false, 5)))
+					return from, target(ctx, 31, nil, 6)
+				},
+				uint32(6),
+			),
+			Entry("of the clock that the writer pins",
+				func(ctx context.Context) (*state.Writer, *state.Writer) {
+					from := MustOpen(s.OpenWriter(ctx, writer(31)))
+					return from, target(ctx, 31, nil, 5)
+				},
+				uint32(5),
+			),
+			Entry("to a writer that pins the key",
+				func(ctx context.Context) (*state.Writer, *state.Writer) {
+					from := MustOpen(s.OpenWriter(ctx, clockWriter(5, false, 5)))
+					return from, MustOpen(s.OpenWriter(ctx, writer(31)))
+				},
+				uint32(5),
+			),
+		)
+
+		DescribeTable("Should refuse a move as an open at the start of the target does",
+			func(
+				ctx SpecContext,
+				setup func(context.Context) (*state.Writer, *state.Writer),
+				refusal types.GomegaMatcher,
+			) {
+				from, to := setup(ctx)
+				Expect(from.MoveTo(ctx, to, []uint32{6})).Error().To(refusal)
+				Expect(from.Unclaimed(6)).To(Succeed())
+				Expect(to.Unclaimed(6)).To(MatchError(claim.ErrHeld))
+			},
+			Entry("of a key with a live delete intent",
+				func(ctx context.Context) (*state.Writer, *state.Writer) {
+					from, to := moving(ctx), target(ctx, 20, nil, 6)
+					Expect(a.durable([]log.Record{&log.Intent{Key: 6}})).To(Succeed())
+					return from, to
+				},
+				MatchError(ContainSubstring("key 6 has a delete intent")),
+			),
+			Entry("that starts inside the stored data of the key",
+				func(ctx context.Context) (*state.Writer, *state.Writer) {
+					from, to := moving(ctx), target(ctx, 20, nil, 6)
+					records[6] = []state.Segment{six}
+					return from, to
+				},
+				inside,
+			),
+		)
+
+		It(
+			"Should keep the data type of a target that lists the key with another one, "+
+				"and leave the open segment with the writer that wrote it",
+			func(ctx SpecContext) {
+				from := moving(ctx)
+				left := MustSucceed(from.NewSegment(6))
+				to := target(ctx, 31, func(cfg *state.WriterConfig) {
+					cfg.Keys[1].DataType = 7
+				}, 6)
+				Expect(from.MoveTo(ctx, to, []uint32{6})).To(BeTrue())
+				_, ok := MustSucceed2(to.Held(6))
+				Expect(ok).To(BeFalse())
+				kept := MustBeOk(MustSucceed2(from.Held(6)))
+				Expect(kept.ID).To(Equal(left))
+				Expect(kept.Clock).To(Equal(uint32(5)))
+				Expect(kept.DataType).To(Equal(uint8(4)))
+				opened := MustSucceed(to.NewSegment(6))
+				seg := MustBeOk(MustSucceed2(to.Held(6)))
+				Expect(seg.ID).To(Equal(opened))
+				Expect(seg.Clock).To(Equal(uint32(9)))
+				Expect(seg.DataType).To(Equal(uint8(7)))
+			},
+		)
+
+		It("Should check the key again when its part records change during the move",
+			func(ctx SpecContext) {
+				from, to := moving(ctx), target(ctx, 20, nil, 6)
+				loads = nil
+				records[6] = []state.Segment{six}
+				Expect(from.MoveTo(ctx, to, []uint32{6})).Error().To(inside)
+				records[6] = nil
+				parted(6)
+				after = func() { parted(7) }
+				Expect(from.MoveTo(ctx, to, []uint32{6})).To(BeTrue())
+				Expect(to.Unclaimed(6)).To(Succeed())
+				Expect(from.Unclaimed(6)).To(MatchError(claim.ErrHeld))
+				Expect(loads).To(HaveExactElements(
+					needs(20, 6), needs(20, 6), needs(20, 6),
+				))
+			})
+
+		It("Should wait for a delete that the claim of the target reaches, and move "+
+			"once the delete ends", func(ctx SpecContext) {
+			from := MustOpen(s.OpenWriter(ctx, clockWriter(100, false, 5, 6)))
+			to := target(ctx, 50, nil, 6)
+			d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 60, 70))
+			moved := make(chan bool, 1)
+			go func() {
+				defer GinkgoRecover()
+				moved <- MustSucceed(from.MoveTo(ctx, to, []uint32{6}))
+			}()
+			Consistently(moved, 50*time.Millisecond).ShouldNot(Receive())
+			Expect(d.Release()).To(Succeed())
+			Eventually(moved).Should(Receive(BeTrue()))
+			Expect(to.Unclaimed(6)).To(Succeed())
+		})
+	})
 
 	Describe("Kept stretch", func() {
 		var (

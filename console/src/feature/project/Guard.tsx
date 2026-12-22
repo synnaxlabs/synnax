@@ -24,6 +24,8 @@ import { Session } from "@/session";
 export interface SettingsProps {
   /** Returns to the splash. */
   onBack: () => void;
+  /** The badge that the splash shows. */
+  badge?: ReactNode;
 }
 
 /**
@@ -58,16 +60,17 @@ type SettingsControlProps =
     };
 
 type UnselectedProps = SettingsControlProps & {
-  /** The menu that the splash's Core island opens. */
-  connectionMenu?: ReactNode;
+  /** The logged-in user and the Core, in the corner of the splash and of Settings. */
+  badge?: ReactNode;
 };
 
 export type GuardProps = PropsWithChildren & UnselectedProps;
 
-const Unselected = ({ connectionMenu, ...props }: UnselectedProps): ReactNode => {
-  if (props.Settings == null) return <Splash connectionMenu={connectionMenu} />;
+const Unselected = ({ badge, ...props }: UnselectedProps): ReactNode => {
+  if (props.Settings == null) return <Splash badge={badge} />;
   const { Settings, settingsOpen, onSettingsOpenChange } = props;
-  if (settingsOpen) return <Settings onBack={() => onSettingsOpenChange(false)} />;
+  if (settingsOpen)
+    return <Settings onBack={() => onSettingsOpenChange(false)} badge={badge} />;
   const gear = (
     <Button.Button
       onClick={() => onSettingsOpenChange(true)}
@@ -80,7 +83,7 @@ const Unselected = ({ connectionMenu, ...props }: UnselectedProps): ReactNode =>
       <Icon.Settings />
     </Button.Button>
   );
-  return <Splash actions={gear} connectionMenu={connectionMenu} />;
+  return <Splash actions={gear} badge={badge} />;
 };
 
 export const Guard = ({ children, ...rest }: GuardProps): ReactNode => {

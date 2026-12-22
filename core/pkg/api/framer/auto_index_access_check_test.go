@@ -252,197 +252,194 @@ var _ = Describe("Check: create access on the indexes that a writer stamps", fun
 		)
 	})
 
-	for _, pointerLog := range []bool{true, false} {
-		Context(fmt.Sprintf("When the pointer log is %v", pointerLog), func() {
-			var (
-				st      storagetestutil.Layer
-				nodeDB  *gorp.DB
-				l       *service.Layer
-				api     *apiframer.Service
-				idx     channel.Channel
-				indexed channel.Channel
+	Context("On the pointer log", func() {
+		var (
+			st      storagetestutil.Layer
+			nodeDB  *gorp.DB
+			l       *service.Layer
+			api     *apiframer.Service
+			idx     channel.Channel
+			indexed channel.Channel
+		)
+		createChannel := func(ctx SpecContext, ch channel.Channel) channel.Channel {
+			GinkgoHelper()
+			Expect(nodeDB.WithTx(ctx, func(tx gorp.Tx) error {
+				return l.Channel.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			return ch
+		}
+		BeforeEach(func(ctx SpecContext) {
+			st = DeferClose(storagetestutil.OpenLayer(
+				GinkgoT().Context(),
+				storage.LayerConfig{
+					TSFS: FileSystems["memFS"](),
+				},
+			))
+			node := testutil.NewNode(
+				ctx,
+				distribution.LayerConfig{Storage: st.Layer},
 			)
-			createChannel := func(ctx SpecContext, ch channel.Channel) channel.Channel {
-				GinkgoHelper()
-				Expect(nodeDB.WithTx(ctx, func(tx gorp.Tx) error {
-					return l.Channel.NewWriter(tx).Create(ctx, &ch)
-				})).To(Succeed())
-				return ch
-			}
-			BeforeEach(func(ctx SpecContext) {
-				st = DeferClose(storagetestutil.OpenLayer(
-					GinkgoT().Context(),
-					storage.LayerConfig{
-						PointerLogEnabled: new(pointerLog),
-						TSFS:              FileSystems["memFS"](),
-					},
-				))
-				node := testutil.NewNode(
-					ctx,
-					distribution.LayerConfig{Storage: st.Layer},
-				)
-				nodeDB = node.DB
-				l = MustOpenContext(layer.Open(ctx, node))
-				StartRun(l.Framer.Run)
-				api = MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
-					Namer: MustSucceed(apichannel.NewNamer(apichannel.NamerConfig{
-						DB:      nodeDB,
-						Channel: l.Channel,
-						RBAC:    l.RBAC,
-					})),
-					DB:          nodeDB,
-					Framer:      l.Framer,
-					Channel:     l.Channel,
-					RBAC:        l.RBAC,
-					Records:     l.Signals.Records(),
-					Errors:      errors.NewCodec(auth.ErrorProvider()),
-					User:        l.User,
-					APIKey:      l.APIKey,
-					Password:    l.Password,
-					Rack:        l.Rack,
-					Task:        l.Task,
-					Calculation: l.Calculation,
-				}))
-				idx = createChannel(ctx, channel.Channel{
-					Name:     UniqueChannelName(),
-					DataType: telem.TimestampT,
-					IsIndex:  true,
-				})
-				indexed = createChannel(ctx, channel.Channel{
-					Name:       UniqueChannelName(),
-					DataType:   telem.Int64T,
-					LocalIndex: idx.LocalKey,
-				})
+			nodeDB = node.DB
+			l = MustOpenContext(layer.Open(ctx, node))
+			StartRun(l.Framer.Run)
+			api = MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
+				Namer: MustSucceed(apichannel.NewNamer(apichannel.NamerConfig{
+					DB:      nodeDB,
+					Channel: l.Channel,
+					RBAC:    l.RBAC,
+				})),
+				DB:          nodeDB,
+				Framer:      l.Framer,
+				Channel:     l.Channel,
+				RBAC:        l.RBAC,
+				Records:     l.Signals.Records(),
+				Errors:      errors.NewCodec(auth.ErrorProvider()),
+				User:        l.User,
+				APIKey:      l.APIKey,
+				Password:    l.Password,
+				Rack:        l.Rack,
+				Task:        l.Task,
+				Calculation: l.Calculation,
+			}))
+			idx = createChannel(ctx, channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
 			})
-			// dataOnly creates a user that may create only the data channel.
-			dataOnly := func(ctx SpecContext) user.User {
-				GinkgoHelper()
-				u := MustSucceed(rbactestutil.CreateUser(
-					ctx, nodeDB, l.RBAC, l.User,
-					user.User{Name: "auto-index-check-" + uuid.New().String()},
-				))
-				MustSucceed(rbactestutil.Grant(
-					ctx, nodeDB, l.RBAC, l.User, u.Key,
-					[]access.Action{access.ActionCreate},
-					framerIDs(indexed)...,
-				))
-				return u
-			}
-			// dial opens a writer of the data channel at authority 200 with auto index
-			// for u. It returns the client stream, the channel of the result of the
-			// writer, and the error of the open, which is nil when the writer opened.
-			dial := func(
-				ctx SpecContext,
-				u user.User,
-			) (autoIndexClient, chan error, error) {
-				GinkgoHelper()
-				sCtx, cancel := context.WithCancel(ctx)
-				DeferCleanup(cancel)
-				client, server := freightertestutil.NewStreams[
-					apiframer.WriterRequest,
-					apiframer.WriterResponse,
-				](sCtx)
-				done := make(chan error, 1)
-				go func() {
-					done <- api.Write(subjectCtx(ctx, u.ResourceID()), server)
-				}()
-				Expect(client.Send(apiframer.WriterRequest{
-					Config: apiframer.WriterConfig{
-						ControlSubject:   control.Subject{Name: "data only"},
-						Keys:             channel.Keys{indexed.Key()},
-						Start:            10 * telem.SecondTS,
-						Authorities:      []uint32{200},
-						AutoIndex:        true,
-						EnableAutoCommit: true,
-					},
-				})).To(Succeed())
-				first := make(chan apiframer.WriterResponse, 1)
-				go func() {
-					if res, err := client.Receive(); err == nil {
-						first <- res
-					}
-				}()
-				var openErr error
-				Eventually(func() bool {
-					select {
-					case res := <-first:
-						if res.Command != svcframer.WriterCommandOpen {
-							openErr = errors.Newf("first response %+v", res)
-						}
-						return true
-					case openErr = <-done:
-						if openErr == nil {
-							openErr = errors.New("writer ended before it opened")
-						}
-						return true
-					default:
-						return false
-					}
-				}).WithTimeout(10 * time.Second).Should(BeTrue())
-				return client, done, openErr
-			}
-			// finish closes the writer, and checks that it ends with no error.
-			finish := func(client autoIndexClient, done chan error) {
-				GinkgoHelper()
-				Expect(client.CloseSend()).To(Succeed())
-				Eventually(done).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
-			}
-			stored := func(ctx SpecContext, ch channel.Channel) []byte {
-				GinkgoHelper()
-				key := cesium.ChannelKey(ch.Key())
-				return MustSucceed(
-					st.TS.Read(ctx, telem.TimeRangeMax, key),
-				).Get(key).Data()
-			}
-
-			It("Should refuse the open and store no stamp of the index for a "+
-				"subject that may create only the data channel", func(ctx SpecContext) {
-				u := dataOnly(ctx)
-				client, done, openErr := dial(ctx, u)
-				if openErr == nil {
-					Expect(client.Send(apiframer.WriterRequest{
-						Command: apiframer.WriterCommandWrite,
-						Frame: frame.NewUnary(
-							indexed.Key(),
-							telem.NewSeriesV[int64](1, 2, 3),
-						),
-					})).To(Succeed())
-					finish(client, done)
-				}
-				Expect(stored(ctx, idx)).To(BeEmpty())
-				Expect(openErr).To(createDenied(u, idx))
-			}, SpecTimeout(30*time.Second))
-
-			It("Should leave control of the index to its holder for a subject that "+
-				"may create only the data channel", func(ctx SpecContext) {
-				holder := DeferClose(MustSucceed(l.Framer.OpenWriter(
-					ctx,
-					svcframer.WriterConfig{
-						ControlSubject:   control.Subject{Name: "holder"},
-						Keys:             channel.Keys{idx.Key()},
-						Start:            10 * telem.SecondTS,
-						Authorities:      []control.Authority{100},
-						EnableAutoCommit: new(false),
-						Sync:             new(true),
-					},
-				)))
-				Expect(holder.Write(frame.NewUnary(
-					idx.Key(),
-					telem.NewSeriesSecondsTSV(10, 11),
-				))).To(BeTrue())
-				MustCommit(holder)
-				u := dataOnly(ctx)
-				client, done, openErr := dial(ctx, u)
-				authorized := MustSucceed(holder.Write(frame.NewUnary(
-					idx.Key(),
-					telem.NewSeriesSecondsTSV(12),
-				)))
-				if openErr == nil {
-					finish(client, done)
-				}
-				Expect(authorized).To(BeTrue())
-				Expect(openErr).To(createDenied(u, idx))
-			}, SpecTimeout(30*time.Second))
+			indexed = createChannel(ctx, channel.Channel{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				LocalIndex: idx.LocalKey,
+			})
 		})
-	}
+		// dataOnly creates a user that may create only the data channel.
+		dataOnly := func(ctx SpecContext) user.User {
+			GinkgoHelper()
+			u := MustSucceed(rbactestutil.CreateUser(
+				ctx, nodeDB, l.RBAC, l.User,
+				user.User{Name: "auto-index-check-" + uuid.New().String()},
+			))
+			MustSucceed(rbactestutil.Grant(
+				ctx, nodeDB, l.RBAC, l.User, u.Key,
+				[]access.Action{access.ActionCreate},
+				framerIDs(indexed)...,
+			))
+			return u
+		}
+		// dial opens a writer of the data channel at authority 200 with auto index for
+		// u. It returns the client stream, the channel of the result of the writer, and
+		// the error of the open, which is nil when the writer opened.
+		dial := func(
+			ctx SpecContext,
+			u user.User,
+		) (autoIndexClient, chan error, error) {
+			GinkgoHelper()
+			sCtx, cancel := context.WithCancel(ctx)
+			DeferCleanup(cancel)
+			client, server := freightertestutil.NewStreams[
+				apiframer.WriterRequest,
+				apiframer.WriterResponse,
+			](sCtx)
+			done := make(chan error, 1)
+			go func() {
+				done <- api.Write(subjectCtx(ctx, u.ResourceID()), server)
+			}()
+			Expect(client.Send(apiframer.WriterRequest{
+				Config: apiframer.WriterConfig{
+					ControlSubject:   control.Subject{Name: "data only"},
+					Keys:             channel.Keys{indexed.Key()},
+					Start:            10 * telem.SecondTS,
+					Authorities:      []uint32{200},
+					AutoIndex:        true,
+					EnableAutoCommit: true,
+				},
+			})).To(Succeed())
+			first := make(chan apiframer.WriterResponse, 1)
+			go func() {
+				if res, err := client.Receive(); err == nil {
+					first <- res
+				}
+			}()
+			var openErr error
+			Eventually(func() bool {
+				select {
+				case res := <-first:
+					if res.Command != svcframer.WriterCommandOpen {
+						openErr = errors.Newf("first response %+v", res)
+					}
+					return true
+				case openErr = <-done:
+					if openErr == nil {
+						openErr = errors.New("writer ended before it opened")
+					}
+					return true
+				default:
+					return false
+				}
+			}).WithTimeout(10 * time.Second).Should(BeTrue())
+			return client, done, openErr
+		}
+		// finish closes the writer, and checks that it ends with no error.
+		finish := func(client autoIndexClient, done chan error) {
+			GinkgoHelper()
+			Expect(client.CloseSend()).To(Succeed())
+			Eventually(done).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
+		}
+		stored := func(ctx SpecContext, ch channel.Channel) []byte {
+			GinkgoHelper()
+			key := cesium.ChannelKey(ch.Key())
+			return MustSucceed(
+				st.TS.Read(ctx, telem.TimeRangeMax, key),
+			).Get(key).Data()
+		}
+
+		It("Should refuse the open and store no stamp of the index for a "+
+			"subject that may create only the data channel", func(ctx SpecContext) {
+			u := dataOnly(ctx)
+			client, done, openErr := dial(ctx, u)
+			if openErr == nil {
+				Expect(client.Send(apiframer.WriterRequest{
+					Command: apiframer.WriterCommandWrite,
+					Frame: frame.NewUnary(
+						indexed.Key(),
+						telem.NewSeriesV[int64](1, 2, 3),
+					),
+				})).To(Succeed())
+				finish(client, done)
+			}
+			Expect(stored(ctx, idx)).To(BeEmpty())
+			Expect(openErr).To(createDenied(u, idx))
+		}, SpecTimeout(30*time.Second))
+
+		It("Should leave control of the index to its holder for a subject that "+
+			"may create only the data channel", func(ctx SpecContext) {
+			holder := DeferClose(MustSucceed(l.Framer.OpenWriter(
+				ctx,
+				svcframer.WriterConfig{
+					ControlSubject:   control.Subject{Name: "holder"},
+					Keys:             channel.Keys{idx.Key()},
+					Start:            10 * telem.SecondTS,
+					Authorities:      []control.Authority{100},
+					EnableAutoCommit: new(false),
+					Sync:             new(true),
+				},
+			)))
+			Expect(holder.Write(frame.NewUnary(
+				idx.Key(),
+				telem.NewSeriesSecondsTSV(10, 11),
+			))).To(BeTrue())
+			MustCommit(holder)
+			u := dataOnly(ctx)
+			client, done, openErr := dial(ctx, u)
+			authorized := MustSucceed(holder.Write(frame.NewUnary(
+				idx.Key(),
+				telem.NewSeriesSecondsTSV(12),
+			)))
+			if openErr == nil {
+				finish(client, done)
+			}
+			Expect(authorized).To(BeTrue())
+			Expect(openErr).To(createDenied(u, idx))
+		}, SpecTimeout(30*time.Second))
+	})
 })

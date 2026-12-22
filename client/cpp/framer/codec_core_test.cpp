@@ -44,6 +44,29 @@ TEST(CodecTests, DynamicCodecUpdate) {
     assert_frames_equal(frame2, decoded_frame2);
 }
 
+/// @brief it should encode a channel in the data type that the update names, as a
+/// codec that agrees on that type does.
+TEST(CodecTests, UpdateWithNamedDataType) {
+    auto client = new_test_client();
+    auto [idx_ch, data_ch] = create_indexed_pair(client);
+    Codec named(client.channels);
+    ASSERT_NIL(named.update(
+        std::vector{data_ch.key},
+        nullptr,
+        {{data_ch.key, x::telem::UINT32_T}}
+    ));
+    Codec agreed(std::vector{data_ch.key}, std::vector{x::telem::UINT32_T});
+    const auto frame = x::telem::Frame(
+        data_ch.key,
+        x::telem::Series(std::vector<uint32_t>{7})
+    );
+    std::vector<uint8_t> got;
+    std::vector<uint8_t> want;
+    ASSERT_NIL(named.encode(frame, got));
+    ASSERT_NIL(agreed.encode(frame, want));
+    ASSERT_EQ(got, want);
+}
+
 /// @brief it should correctly encode/decode values when the codec are out of sync
 TEST(CodecTests, UninitializedCodec) {
     auto client = new_test_client();

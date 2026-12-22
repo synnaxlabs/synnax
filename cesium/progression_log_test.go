@@ -23,6 +23,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -47,7 +48,6 @@ var _ = Describe("Progressions on the pointer log", func() {
 		GinkgoHelper()
 		opts := []cesium.Option{
 			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
 			heldIdentity(fs),
 			cesium.WithGCConfig(cesium.GCConfig{Rate: rate}),
 			cesium.WithErrorHandler(func(err error) {
@@ -85,11 +85,6 @@ var _ = Describe("Progressions on the pointer log", func() {
 	})
 	JustBeforeEach(func(ctx SpecContext) {
 		open(ctx)
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
 	})
 	// files returns the sizes of the segment files of key.
 	files := func(key cesium.ChannelKey) func() []int64 {
@@ -110,7 +105,12 @@ var _ = Describe("Progressions on the pointer log", func() {
 		keys := []cesium.ChannelKey{idx, data}
 		w := MustSucceed(db.OpenWriter(
 			ctx,
-			cesium.WriterConfig{Channels: keys, Clock: idx, Start: stamps[0]},
+			cesium.WriterConfig{
+				Channels: keys,
+				Clock:    idx,
+				Start:    stamps[0],
+				Types:    testutil.Types(withIndex(idx, data, telem.Int64T)...),
+			},
 		))
 		for i := 0; i < len(stamps); i += per {
 			s := stamps[i:min(i+per, len(stamps))]
@@ -134,7 +134,12 @@ var _ = Describe("Progressions on the pointer log", func() {
 		last := stamps[len(stamps)-1] + (1<<22)*telem.SecondTS
 		w := MustSucceed(db.OpenWriter(
 			ctx,
-			cesium.WriterConfig{Channels: keys, Clock: idx, Start: last},
+			cesium.WriterConfig{
+				Channels: keys,
+				Clock:    idx,
+				Start:    last,
+				Types:    testutil.Types(withIndex(idx, data, telem.Int64T)...),
+			},
 		))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(
 			keys,
