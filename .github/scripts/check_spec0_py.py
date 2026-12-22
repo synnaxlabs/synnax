@@ -40,8 +40,8 @@ from packaging.version import InvalidVersion, Version
 
 PYPROJECTS = ("alamos/py", "client/py", "freighter/py", "x/py")
 WINDOW_YEARS = 2
-# The dependencies whose floor stays in the window. Every other floor moves to the newest
-# release in each upgrade.
+# The dependencies whose floor stays in the window. Each upgrade moves every other floor
+# to the newest release.
 WINDOWED = frozenset({"pandas"})
 _CLASSIFIER = re.compile(r"^Programming Language :: Python :: (3\.\d+)$")
 
