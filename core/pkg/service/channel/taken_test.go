@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	dtestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -200,7 +201,7 @@ var _ = Describe("CheckMove", Ordered, ContinueOnFailure, func() {
 	})
 
 	It("Should fail for a channel that does not exist", func(ctx SpecContext) {
-		Expect(check(ctx, folder(ctx), channel.NewKey(1, 987654))).
+		Expect(check(ctx, folder(ctx), distchannel.NewKey(1, 987654))).
 			To(MatchError(query.ErrNotFound))
 	})
 })
