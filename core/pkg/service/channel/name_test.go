@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -93,11 +94,11 @@ var _ = Describe("Unique names", Ordered, func() {
 		other := virtual(UniqueChannelName())
 		Expect(create(ctx, &other)).To(Succeed())
 		Expect(rename(ctx, other.Key(), "pt_unique_01")).To(MatchError(ContainSubstring(
-			"a channel named 'pt_unique_01' already exists at the top level",
+			"a channel named pt_unique_01 already exists",
 		)))
 		Expect(move(ctx, other.Key(), &folder.Key)).To(Succeed())
 		Expect(rename(ctx, other.Key(), "pt_unique_01")).To(MatchError(ContainSubstring(
-			"a channel named 'pt_unique_01' already exists in the same group",
+			"a channel named pt_unique_01 already exists in the same group",
 		)))
 		Expect(svc.NewRetrieve().
 			Where(channel.MatchNames("pt_unique_01")).
@@ -188,7 +189,7 @@ var _ = Describe("Unique names", Ordered, func() {
 			taken.Group = first.Group
 			Expect(create(ctx, &taken)).To(MatchError(ContainSubstring(
 				fmt.Sprintf(
-					"a channel named '%s' already exists %s",
+					"a channel named %s already exists%s",
 					first.Name,
 					where,
 				),
@@ -197,8 +198,8 @@ var _ = Describe("Unique names", Ordered, func() {
 			Expect(create(ctx, &next)).To(Succeed())
 			Expect(next.LocalKey).To(Equal(first.LocalKey + 1))
 		},
-		Entry("at the top level", false, "at the top level"),
-		Entry("in a folder", true, "in the same group"),
+		Entry("at the top level", false, ""),
+		Entry("in a folder", true, " in the same group"),
 	)
 
 	DescribeTable(
@@ -222,7 +223,7 @@ var _ = Describe("Unique names", Ordered, func() {
 				})).To(Succeed())
 			})
 			Expect(create(ctx, &taken)).To(MatchError(fmt.Sprintf(
-				"0.name: a group named '%s' already exists %s",
+				"0.name: a group named %s already exists%s",
 				name,
 				where,
 			)))
@@ -230,8 +231,8 @@ var _ = Describe("Unique names", Ordered, func() {
 			Expect(create(ctx, &next)).To(Succeed())
 			Expect(next.LocalKey).To(Equal(first.LocalKey + 1))
 		},
-		Entry("at the top level", false, "at the top level"),
-		Entry("in a folder", true, "in the same group"),
+		Entry("at the top level", false, ""),
+		Entry("in a folder", true, " in the same group"),
 	)
 
 	It("Should use no channel key on a create of 100 channels with one taken name",
@@ -247,7 +248,7 @@ var _ = Describe("Unique names", Ordered, func() {
 				return svc.NewWriter(tx).CreateMany(ctx, &chs)
 			})
 			Expect(err).To(MatchError(ContainSubstring(fmt.Sprintf(
-				"a channel named '%s' already exists at the top level",
+				"a channel named %s already exists",
 				first.Name,
 			))))
 			pathErr, ok := errors.AsType[validate.PathError](err)
@@ -274,11 +275,118 @@ var _ = Describe("Unique names", Ordered, func() {
 		}
 		wg.Wait()
 		Expect(lo.Compact(errs)).To(ConsistOf(MatchError(ContainSubstring(
-			fmt.Sprintf("a channel named '%s' already exists at the top level", name),
+			fmt.Sprintf("a channel named %s already exists", name),
 		))))
 		Expect(svc.NewRetrieve().
 			Where(channel.MatchNames(name)).
 			Count(ctx, db)).To(Equal(1))
+	})
+
+	Describe("CheckRename", func() {
+		It("Should return the error of the rename for a taken name", func(
+			ctx SpecContext,
+		) {
+			other, live := virtual(UniqueChannelName()), virtual(UniqueChannelName())
+			Expect(create(ctx, &other)).To(Succeed())
+			Expect(create(ctx, &live)).To(Succeed())
+			refused := MatchError(fmt.Sprintf(
+				"0.name: a channel named %s already exists",
+				other.Name,
+			))
+			Expect(svc.CheckRename(ctx, db, live.Key(), other.Name, nil)).To(refused)
+			Expect(rename(ctx, live.Key(), other.Name)).To(refused)
+		})
+
+		It("Should accept a free name, and the name that the channel holds", func(
+			ctx SpecContext,
+		) {
+			live := virtual(UniqueChannelName())
+			Expect(create(ctx, &live)).To(Succeed())
+			Expect(svc.CheckRename(ctx, db, live.Key(), UniqueChannelName(), nil)).
+				To(Succeed())
+			Expect(svc.CheckRename(ctx, db, live.Key(), live.Name, nil)).To(Succeed())
+		})
+
+		It("Should ask allowed for the holder, and accept a hidden one", func(
+			ctx SpecContext,
+		) {
+			other, live := virtual(UniqueChannelName()), virtual(UniqueChannelName())
+			Expect(create(ctx, &other)).To(Succeed())
+			Expect(create(ctx, &live)).To(Succeed())
+			var asked []resource.ID
+			Expect(svc.CheckRename(ctx, db, live.Key(), other.Name, func(
+				id resource.ID,
+			) (bool, error) {
+				asked = append(asked, id)
+				return false, nil
+			})).To(Succeed())
+			Expect(asked).To(Equal([]resource.ID{channel.ResourceID(other.Key())}))
+		})
+
+		It("Should return the error of allowed", func(ctx SpecContext) {
+			other, live := virtual(UniqueChannelName()), virtual(UniqueChannelName())
+			Expect(create(ctx, &other)).To(Succeed())
+			Expect(create(ctx, &live)).To(Succeed())
+			failed := errors.New("access check failed")
+			Expect(svc.CheckRename(ctx, db, live.Key(), other.Name, func(
+				resource.ID,
+			) (bool, error) {
+				return false, failed
+			})).To(MatchError(failed))
+		})
+
+		It("Should refuse an empty name and a built-in channel", func(
+			ctx SpecContext,
+		) {
+			live, builtin := virtual(UniqueChannelName()), virtual(UniqueChannelName())
+			Expect(create(ctx, &live)).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Declare(ctx, &builtin)
+			})).To(Succeed())
+			Expect(svc.CheckRename(ctx, db, live.Key(), "", nil)).
+				To(MatchError(validate.ErrValidation))
+			Expect(svc.CheckRename(ctx, db, builtin.Key(), UniqueChannelName(), nil)).
+				To(MatchError(ContainSubstring("can't rename built-in channel")))
+		})
+
+		DescribeTable("Should accept a name that Arc writes in quotes", func(
+			ctx SpecContext,
+			suffix string,
+		) {
+			live := virtual(UniqueChannelName())
+			Expect(create(ctx, &live)).To(Succeed())
+			next := UniqueChannelName() + suffix
+			Expect(svc.CheckRename(ctx, db, live.Key(), next, nil)).To(Succeed())
+			Expect(rename(ctx, live.Key(), next)).To(Succeed())
+		},
+			Entry("a space", " pressure"),
+			Entry("a dash", "-01"),
+			Entry("a quote", "'s"),
+		)
+
+		DescribeTable("Should return the error of the rename for a refused name", func(
+			ctx SpecContext,
+			next string,
+		) {
+			live := virtual(UniqueChannelName())
+			Expect(create(ctx, &live)).To(Succeed())
+			refused := MatchError(
+				ContainSubstring("0.name: '" + next + "' " + nameRule),
+			)
+			Expect(svc.CheckRename(ctx, db, live.Key(), next, nil)).To(refused)
+			Expect(rename(ctx, live.Key(), next)).To(refused)
+		},
+			Entry("a dot", "tank.pressure"),
+			Entry("only a space", " "),
+			Entry("an invisible character", "tank\u200Bpressure"),
+		)
+
+		It("Should fail for a channel that does not exist", func(ctx SpecContext) {
+			gone := virtual(UniqueChannelName())
+			Expect(create(ctx, &gone)).To(Succeed())
+			Expect(svc.CheckRename(ctx, db, gone.Key()+1000, "free", nil)).
+				To(MatchError(query.ErrNotFound))
+		})
 	})
 
 	It("Should refuse a rename of two channels to one name", func(ctx SpecContext) {
@@ -319,7 +427,7 @@ var _ = Describe("Unique names", Ordered, func() {
 				)
 			})
 			Expect(err).To(MatchError(ContainSubstring(fmt.Sprintf(
-				"a channel named '%s' already exists at the top level",
+				"a channel named %s already exists",
 				holder.Name,
 			))))
 			pathErr, ok := errors.AsType[validate.PathError](err)
@@ -355,7 +463,7 @@ var _ = Describe("Unique names", Ordered, func() {
 		Expect(rename(ctx, b.Key(), "dup_flag_2")).To(Succeed())
 		Expect(rename(ctx, b.Key(), "dup_flag")).To(Succeed())
 		Expect(move(ctx, b.Key(), nil)).To(MatchError(ContainSubstring(
-			"a channel named 'dup_flag' already exists at the top level",
+			"a channel named dup_flag already exists",
 		)))
 	})
 })

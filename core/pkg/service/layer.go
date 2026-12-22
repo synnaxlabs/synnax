@@ -710,7 +710,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			if svc == nil {
 				return nil
 			}
-			return svc.NewWriter(tx).SyncKinds(ctx, key)
+			return gorp.Derive(tx, func() error {
+				return svc.NewWriter(tx).SyncKinds(ctx, key)
+			})
 		},
 		Outputs: func(ctx context.Context, snap gorp.Snapshot) (channel.Keys, error) {
 			return l.Calculation.Written(ctx, snap)

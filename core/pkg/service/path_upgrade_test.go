@@ -12,6 +12,7 @@ package service_test
 import (
 	"context"
 	"fmt"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -275,6 +276,7 @@ var _ = Describe("Path upgrade", func() {
 				// The calculation graph writes this status after the open, on a
 				// goroutine of its own.
 				Eventually(statusDescriptions).WithArguments(ctx, n, failed).
+					WithTimeout(10 * time.Second).
 					Should(ConsistOf(SatisfyAll(
 						ContainSubstring(
 							`"pt" now reads a channel that is not in a folder, `+

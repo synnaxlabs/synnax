@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <memory>
@@ -453,5 +454,41 @@ TEST(TestChecker, KeepsTheReplayRoutesOnAHit) {
     EXPECT_EQ(requests[0].replayable_hash(), "");
     EXPECT_EQ(requests[1].replayable_hash(), REPLAY_HASH);
     EXPECT_TRUE(checker.routes()->allows("/label/retrieve", NO_REPLAY_PARAMS));
+}
+
+/// @brief it should run each handler it started with when a handler registers while a
+/// check runs the handlers.
+TEST(TestChecker, RegistersAHandlerWhileACheckRunsTheHandlers) {
+    Checker checker(
+        mock_client(make_response(), {x::errors::NIL, freighter::UNREACHABLE}),
+        x::telem::HOUR,
+        std::make_shared<Versions>("0.54.0")
+    );
+    std::mutex mu;
+    std::condition_variable cv;
+    bool entered = false;
+    bool released = false;
+    std::atomic<int> second_calls = 0;
+    checker.on_change([&](const State &) {
+        std::unique_lock lock(mu);
+        entered = true;
+        cv.notify_all();
+        cv.wait(lock, [&] { return released; });
+    });
+    checker.on_change([&](const State &) { ++second_calls; });
+    std::thread check([&] { checker.check(); });
+    {
+        std::unique_lock lock(mu);
+        cv.wait(lock, [&] { return entered; });
+    }
+    for (int i = 0; i < 64; i++)
+        checker.on_change([](const State &) {});
+    {
+        std::lock_guard lock(mu);
+        released = true;
+    }
+    cv.notify_all();
+    check.join();
+    EXPECT_EQ(second_calls, 1);
 }
 }
