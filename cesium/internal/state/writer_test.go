@@ -2644,14 +2644,19 @@ var _ = Describe("Writer", func() {
 			cfg.Inheriting, cfg.Session = true, n
 			return open(cfg)
 		}
-		// store commits samples of key 5 at 100 and 110 on w.
-		store := func(w *state.Writer) {
+		// storeAt commits samples of key 5 at first and 10 after it on w.
+		storeAt := func(w *state.Writer, first int64) {
 			GinkgoHelper()
 			id := MustSucceed(w.NewSegment(5))
 			n := MustSucceed(w.NewAlignment())
-			c := commit(2, n, 0, 100, 110, slot(id, 16))
+			c := commit(2, n, 0, first, first+10, slot(id, 16))
 			Expect(w.Commit(nil, c)).Error().To(Succeed())
 			durable(create(id, 5, 5), c)
+		}
+		// store commits samples of key 5 at 100 and 110 on w.
+		store := func(w *state.Writer) {
+			GinkgoHelper()
+			storeAt(w, 100)
 		}
 
 		It(
@@ -2703,6 +2708,44 @@ var _ = Describe("Writer", func() {
 			Expect(third.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
 			Expect(third.Gained(5).End).To(BeEquivalentTo(111))
 		})
+
+		It("Should return what a closed writer left also after one that opened later "+
+			"and committed nothing", func(ctx SpecContext) {
+			first, waiting := session(1, 5), session(2, 5)
+			store(first)
+			Expect(first.Close()).To(Succeed())
+			cfg := clockWriter(120, false, 5)
+			cfg.Session = 3
+			Expect(open(cfg).Close()).To(Succeed())
+			Expect(waiting.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
+			Expect(waiting.Gained(5)).To(Equal(state.Gain{End: 111, Session: 1}))
+		})
+
+		DescribeTable("Should return what the writer of the latest samples left, of "+
+			"those that were open at the same time",
+			func(ctx SpecContext, before bool, want state.Gain) {
+				first := session(1, 5)
+				var waiting *state.Writer
+				if before {
+					waiting = session(3, 5)
+				}
+				store(first)
+				Expect(first.Close()).To(Succeed())
+				cfg := clockWriter(50, false, 5)
+				cfg.Session = 2
+				earlier := open(cfg)
+				if !before {
+					waiting = session(3, 5)
+				}
+				storeAt(earlier, 50)
+				Expect(earlier.Close()).To(Succeed())
+				Expect(waiting.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
+				Expect(waiting.Gained(5)).To(Equal(want))
+			},
+			Entry("when both were", true, state.Gain{End: 111, Session: 1}),
+			Entry("when only that of earlier samples was", false,
+				state.Gain{End: 61, Session: 2}),
+		)
 
 		It("Should return an end with no session when the writer before closed before "+
 			"the open, also through writers that committed nothing", func(

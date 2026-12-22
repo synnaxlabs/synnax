@@ -1676,6 +1676,32 @@ func (s *State) Switch(generation uint64) error {
 	return s.enqueue(&switchRequest{generation: generation})
 }
 
+// leave keeps g, what a writer that closes leaves of the key.
+func (c *keyEntry) leave(g gain) {
+	if g.End == 0 {
+		return
+	}
+	stored := g.Session != 0
+	if stored {
+		c.leftLast = g
+	}
+	// A delete can have removed the samples that c.left ends.
+	end := min(c.left.End, c.last()+1)
+	// A writer that stored nothing can leave the end of the samples of c.left.
+	if g.End > end || g.End == end && stored {
+		c.left = g
+	}
+}
+
+// leftTo returns what the closed writers left of the key to w: c.left, or c.leftLast
+// when only the writer of that one was open at the same time as w.
+func (c *keyEntry) leftTo(w *Writer) gain {
+	if c.left.opens < w.opened && c.leftLast.opens >= w.opened {
+		return c.leftLast
+	}
+	return c.left
+}
+
 type closeRequest struct {
 	w    *Writer
 	kept Stretch
@@ -1688,11 +1714,7 @@ func (r *closeRequest) run(s *State) {
 		ch := s.core.channels[key]
 		ch.claims = slices.DeleteFunc(ch.claims, func(o *claim) bool { return o == c })
 		if !c.pinned && !c.bounded {
-			// A delete can have removed the samples that ch.left ends.
-			g := r.w.leaves(key)
-			if g.End != 0 && g.End >= min(ch.left.End, ch.last()+1) {
-				ch.left = g
-			}
+			ch.leave(r.w.leaves(key))
 		}
 	}
 	s.unpin(r.w)
@@ -2116,7 +2138,7 @@ func (w *Writer) leaves(key uint32) gain {
 	if gained.End != 0 && gained.End >= end {
 		return gained
 	}
-	g := gain{Gain: Gain{End: end}, opens: w.s.opens}
+	g := gain{End: end, opens: w.s.opens}
 	if w.lists(key) && (end == 0 || end > w.own) {
 		g.Session = w.cfg.Session
 	}
@@ -2278,7 +2300,7 @@ func (s *State) claimFree(
 		c := &claim{w: w, start: start, end: end, idle: w.cfg.Idle}
 		w.claims[key] = c
 		ch.claims = append(ch.claims, c)
-		w.gain(key, ch.left)
+		w.gain(key, ch.leftTo(w))
 		delete(w.unclaimed, key)
 		s.takeOverKey(w, key, w.types[key], start)
 	}
