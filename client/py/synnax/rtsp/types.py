@@ -7,7 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from synnax import task
+from typing import override
+
+from freighter import UnaryClient
+from synnax import channel as channel_, task
+from synnax.exceptions import ValidationError
 from synnax.rtsp import camera
 from synnax.rtsp.types_gen import ReadConfig
 
@@ -18,14 +22,17 @@ class ReadTask(
     """A read task that writes one stream of an RTSP camera to a video channel.
 
     :param device: The key of the camera to read from.
-    :param path: The path of the stream to read. The camera binds it to the channel
-        that receives the video.
+    :param path: The path of the stream to read.
+    :param channel: The key of the video channel that receives the stream. Configuring
+        the task binds it to the path on the camera, for every task that reads the path.
+        When it is 0, the binding on the camera stays as it is.
     :param name: A human-readable name for the task.
     :param auto_start: Whether to start the task automatically.
     """
 
     TYPE = "rtsp_read"
     _internal: task.Task
+    _channel: channel_.Key
 
     def __init__(
         self,
@@ -33,9 +40,44 @@ class ReadTask(
         *,
         device: camera.Key | None = None,
         path: str = "",
+        channel: channel_.Key = 0,
         name: str = "",
         auto_start: bool = False,
     ) -> None:
+        self._channel = channel
         if self._wrap(internal, name, ReadConfig):
             return
         self.config = ReadConfig(device=device, path=path, auto_start=auto_start)
+
+    @override
+    def write_bindings(self, client: UnaryClient) -> None:
+        """Binds the channel of the task to its path on the camera. The binding replaces
+        those of the same path and of the same channel.
+
+        :raises NotFoundError: If the camera does not exist.
+        :raises ValidationError: If the task has a channel and no camera.
+        """
+        if self._channel == 0:
+            return
+        if self.config.device is None:
+            raise ValidationError("Select a camera for the task")
+        cameras = camera.Client(client=client)
+        reads = cameras.retrieve(self.config.device).reads
+        read = camera.Read(path=self.config.path, channel=self._channel)
+        same = [r for r in reads if read.path == r.path or read.channel == r.channel]
+        if [(r.path, r.channel) for r in same] == [(read.path, read.channel)]:
+            return
+        cameras.dispatch(
+            self.config.device,
+            [
+                *(
+                    camera.remove(camera.RemovePayload(path=["reads"], key=r.key))
+                    for r in same
+                ),
+                camera.insert(
+                    camera.InsertPayload(
+                        path=["reads"], value=read.model_dump(mode="json")
+                    )
+                ),
+            ],
+        )
