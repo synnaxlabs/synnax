@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import json
+import pathlib
 import pickle
 import subprocess
 import sys
@@ -35,6 +37,7 @@ from synnax.framer.adapter import (
     WriteFrameAdapter,
     channels_of_write,
     check_labels_of_write,
+    scope_alignments,
 )
 from synnax.framer.client import Client
 from synnax.framer.frame import FramePayload, is_dataframe
@@ -2151,6 +2154,139 @@ class TestReadFrameAdapterClocks:
         df = fr.to_df()
         assert isinstance(df.index, pd.RangeIndex)
         assert df["d"].tolist() == [1.0, 2.0]
+
+
+_SECOND = 10**9
+
+
+_TIME_CASES = json.loads(
+    (
+        pathlib.Path(__file__).parents[3] / "core/testdata/frametimes/vectors.json"
+    ).read_text(encoding="utf-8")
+)["cases"]
+"""The frames of joined reads that the TypeScript client shares."""
+
+
+def _pass(first: int, count: int, *, clock: int = 1) -> tuple[sy.Series, sy.Series]:
+    """Returns the values and the times of one frame of a contiguous read. Sample k has
+    the value k, the stamp k seconds, and the exact number 100 + 2k. The first sample
+    keeps its exact number, and each later one has the next."""
+    k = np.arange(first, first + count)
+    at = 100 + 2 * first
+    values = sy.Series(k.astype(np.float64), alignment=at, clock=clock)
+    times = sy.Series(
+        k * _SECOND, data_type=sy.DataType.TIMESTAMP, alignment=at, clock=clock
+    )
+    scope_alignments([values, times])
+    return values, times
+
+
+@pytest.mark.framer
+class TestScopedAlignments:
+    """Frames that join contiguous reads, whose alignments name a sample only in the
+    frame that brought them."""
+
+    @staticmethod
+    def _frame(
+        *passes: tuple[sy.Series, sy.Series], timed: list[bool] | None = None
+    ) -> sy.Frame:
+        """Joins the passes in one frame, with the times of those that are timed."""
+        fr = sy.Frame()
+        fr.indexes[4] = 1
+        for i, (values, times) in enumerate(passes):
+            fr.append(4, values)
+            if timed is None or timed[i]:
+                fr._add_time(times)
+        return fr
+
+    def _expect_own_times(self, fr: sy.Frame, series: sy.Series) -> None:
+        assert fr.time(series).to_numpy().astype(np.int64).tolist() == [
+            int(v) * _SECOND for v in series.to_numpy()
+        ]
+
+    @pytest.mark.parametrize("second", [1, 5], ids=["overlapping", "in a row"])
+    def test_joined_reads(self, second: int) -> None:
+        """Should give each sample its own time, also in each cut."""
+        one, two = _pass(0, 5), _pass(second, 5)
+        for passes in ((one, two), (two, one)):
+            fr = self._frame(*passes)
+            for values, _ in passes:
+                for start in range(5):
+                    for stop in range(start + 1, 6):
+                        self._expect_own_times(fr, values[start:stop])
+
+    def test_dataframe_of_joined_reads(self) -> None:
+        """Should index each sample by its own time."""
+        df = self._frame(_pass(0, 5), _pass(5, 5)).to_df()
+        assert (df.index.astype("int64") // _SECOND).tolist() == list(range(10))
+        assert df[4].tolist() == list(range(10))
+
+    def test_cut_with_the_bounds_of_another_read(self) -> None:
+        """Should not take the times of a read that starts at the same number and has
+        the same length."""
+        one, two = _pass(0, 5), _pass(1, 3)
+        cut = one[0][2:]
+        assert (cut.alignment, len(cut)) == (two[1].alignment, len(two[1]))
+        self._expect_own_times(self._frame(one, two), cut)
+
+    def test_untimed_beside_a_timed_read(self) -> None:
+        """Should not give the times of another read to samples read with no time."""
+        one, two = _pass(0, 5), _pass(1, 3)
+        fr = self._frame(one, two, timed=[False, True])
+        for series in (one[0], one[0][2:]):
+            with pytest.raises(sy.NotFoundError, match="holds no time for"):
+                fr.time(series)
+        self._expect_own_times(fr, two[0])
+
+    def test_untimed_with_the_numbers_of_a_timed_read(self) -> None:
+        """Should fail to_df when the times belong to another read."""
+        one, two = _pass(0, 5), _pass(0, 5)
+        fr = self._frame((one[0], two[1]))
+        with pytest.raises(ValueError, match="alignments its index does not hold"):
+            fr.to_df()
+
+    @pytest.mark.parametrize(
+        "case", _TIME_CASES, ids=[case["name"] for case in _TIME_CASES]
+    )
+    def test_shared_case(self, case: dict[str, Any]) -> None:
+        """Should give the times of the cases that the TypeScript client shares."""
+        fr = sy.Frame()
+        read: list[sy.Series] = []
+        for f in case["frames"]:
+            position = {"alignment": f["alignment"], "clock": f["clock"]}
+            values = sy.Series(np.array(f["values"] or [], np.float64), **position)
+            times = sy.Series(
+                np.array(f["times"] or [], np.int64),
+                data_type=sy.DataType.TIMESTAMP,
+                **position,
+            )
+            scope_alignments([values, times])
+            read.append(values)
+            if f["values"] is not None:
+                fr.append(4, values)
+            if f["times"] is not None:
+                fr._add_time(times)
+        for lookup in case["lookups"]:
+            cut = read[lookup["frame"]][lookup["start"] : lookup["end"]]
+            if lookup["times"] == "missing":
+                with pytest.raises(sy.NotFoundError, match="holds no time for"):
+                    fr.time(cut)
+            elif lookup["times"] == "conflict":
+                with pytest.raises(ValueError, match="two times for one sample"):
+                    fr.time(cut)
+            else:
+                assert list(fr.time(cut)) == lookup["times"]
+
+    def test_kept_by_copies(self) -> None:
+        """Should keep the frame of the numbers in a copy, a conversion, and a pickled
+        frame."""
+        one, two = _pass(0, 5), _pass(1, 3)
+        fr = pickle.loads(pickle.dumps(self._frame(one, two)))
+        self._expect_own_times(fr, fr[4].series[0][2:])
+        self._expect_own_times(self._frame(one, two), sy.Series(one[0])[2:])
+        self._expect_own_times(
+            self._frame(one, two), one[0].astype(sy.DataType.FLOAT32)[2:]
+        )
 
 
 _CALC = ChannelPayload(
