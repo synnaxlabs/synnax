@@ -120,7 +120,7 @@ var _ = Describe("time.of", func() {
 		func stamp() i64 ns {
 			return time.of(virtual)
 		}
-		time.interval{period=100ms} -> stamp() -> stamp_out`, syms, digests...)
+		time.interval(period=100ms) -> stamp() -> stamp_out`, syms, digests...)
 		defer h.Close(ctx)
 		h.Tick(ctx, telem.Millisecond)
 		h.channelState.ClearReads()
@@ -151,7 +151,7 @@ var _ = Describe("time.of", func() {
 		}
 		sequence main() {
 			stage check {
-				time.interval{period=1ms} -> stamp() -> stamp_out
+				time.interval(period=1ms) -> stamp() -> stamp_out
 			}
 		}
 		trig => main()`, syms, digests...)

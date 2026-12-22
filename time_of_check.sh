@@ -10,9 +10,11 @@ if [ "$1" = specs ]; then
   T types-5 core "./pkg/service/framer/calculation" "--repeat 4 --focus with.no.index.after.its.type" 5
   exit
 fi
+T control-arc arc/go "$ARC" "" 6
+grep -aA14 "\[FAILED\] " $R/time.out | cut -c1-200 | head -50
 for m in $(python3 -I time_of_check.py); do
   python3 -I time_of_check.py $m || { echo "__$m NOT_APPLIED"; continue; }
-  case $m in *arrival*|stamp-*|convert-*|reserve-*) T $m-arc arc/go "$ARC";; esac
+  case $m in *arrival*|arrived-*|stamp-*|convert-*|reserve-*) T $m-arc arc/go "$ARC";; esac
   T $m core "$CORE"; git checkout -q -- core arc
 done
 echo "__end"

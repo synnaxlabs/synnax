@@ -27,7 +27,8 @@ import (
 )
 
 var _ = Describe("Check: the names in a calculation with time.of", func() {
-	// free renames the channel named time, if any, since a folder cannot share its name.
+	// free renames the channel named time, if any, since a folder cannot share its
+	// name.
 	free := func(ctx SpecContext) {
 		GinkgoHelper()
 		var found []channel.Channel
@@ -156,7 +157,8 @@ var _ = Describe("Check: the names in a calculation with time.of", func() {
 	})
 
 	// A stored calculation of a stable release can hold each of these.
-	DescribeTable("Should compile an expression that uses the word time and no call",
+	DescribeTable(
+		"Should compile an expression that uses the word time and no call",
 		func(ctx SpecContext, name, folder, expression string) {
 			ch := create(ctx, folder, name)
 			mod := compile(ctx, name+" out", expression)
@@ -166,7 +168,12 @@ var _ = Describe("Check: the names in a calculation with time.of", func() {
 		Entry("for a local", "tnc_j", "", "time := tnc_j * 2.0\nreturn time"),
 		Entry("for a local that changes", "tnc_k", "",
 			"time $= f32(0.0)\ntime = time + tnc_k\nreturn time"),
-		Entry("for the folder of a channel", "tnc_l", "time", "return time.tnc_l * 2.0"),
+		Entry(
+			"for the folder of a channel",
+			"tnc_l",
+			"time",
+			"return time.tnc_l * 2.0",
+		),
 		Entry("for the folder of a channel in quotes", "tnc_m", "time",
 			"return 'time.tnc_m' * 2.0"),
 		Entry("for the folder of a channel named of", "of", "time",
