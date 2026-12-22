@@ -17,6 +17,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import Blog from "@/layouts/Blog.astro";
 import { createContainer } from "@/testutil/container";
 import { elements, text } from "@/testutil/hast";
+import { fromPage } from "@/util/markdown";
 import { type Release, Releases } from "@/util/releases";
 
 const RELEASES: Release[] = [
@@ -45,14 +46,14 @@ beforeEach(() => {
 
 const IMAGE = "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/a-post/og.png";
 
-const renderPost = async (
+const renderHtml = async (
   path: string,
   fetch: typeof globalThis.fetch = listing,
   image?: string,
-): Promise<Element[]> => {
+): Promise<string> => {
   const container = await createContainer("https://docs.synnaxlabs.com");
   const releases = new Releases({ fetch });
-  const html = await container.renderToString(Blog, {
+  return await container.renderToString(Blog, {
     locals: { releases },
     request: new Request(new URL(path, "https://docs.synnaxlabs.com")),
     props: {
@@ -65,8 +66,10 @@ const renderPost = async (
       },
     },
   });
-  return elements(fromHtml(html, { fragment: true }));
 };
+
+const renderPost = async (...args: Parameters<typeof renderHtml>): Promise<Element[]> =>
+  elements(fromHtml(await renderHtml(...args), { fragment: true }));
 
 const previewImage = (nodes: Element[], key: string): unknown =>
   nodes.find(
@@ -119,6 +122,14 @@ describe("Blog", () => {
     ]);
     for (const { properties } of links)
       expect(properties.href).toBe("https://www.synnaxlabs.com/#contact");
+  });
+
+  it("should leave the contact link before the post out of the Markdown copy", async () => {
+    const path = "/blog/a-post";
+    const url = new URL(path, "https://docs.synnaxlabs.com");
+    const markdown = fromPage(await renderHtml(path), url);
+    expect(markdown).not.toContain("Do you test or operate hardware?");
+    expect(markdown).toContain("Larger system?");
   });
 
   it("should give link previews the image of the post", async () => {
