@@ -77,8 +77,7 @@ var _ = Describe("Check: a write while other writers take control", func() {
 					keys = append(keys, channel.Key(key))
 				}
 				// full holds samples at 1 s and at the latest time, so an open between
-				// them
-				// fails after it claimed the channels of the other clock.
+				// them fails after it claimed the channels of the other clock.
 				full := GenerateChannelKey()
 				Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
 					Key: full, IsIndex: true, DataType: telem.TimestampT,
