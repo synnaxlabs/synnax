@@ -42,9 +42,13 @@ type lateModel struct {
 	clock   channel.Key
 	data    channel.Keys
 	streams map[channel.Key]map[int64]int
-	gone    map[int64]bool
-	stored  map[int64]bool
-	log     []string
+	// kept holds the old commands of the Arc, which are stored and not streamed, and
+	// clicks the time of the newest streamed command of another writer.
+	kept   map[channel.Key]map[int64]bool
+	clicks map[channel.Key]int64
+	gone   map[int64]bool
+	stored map[int64]bool
+	log    []string
 	// sessions holds the first and last stamp that each session of another writer
 	// wrote.
 	sessions [][2]int64
@@ -119,8 +123,10 @@ func (m *lateModel) drain() map[channel.Key][]int64 {
 						Expect(m.streams[key][value]).To(Equal(1), m.story())
 					}
 				}
-				if !m.moves && len(at) > 0 && len(stamps) > 0 {
-					Expect(at).To(Equal(stamps), m.story())
+				if !m.moves && len(at) > 0 {
+					// A stamp stays while the other channel sends its sample.
+					Expect(stamps[max(0, len(stamps)-len(at)):]).
+						To(Equal(at), m.story())
 				}
 				sent[key] = append(sent[key], at...)
 			}
@@ -146,6 +152,11 @@ func (m *lateModel) expectStored(ctx context.Context, db *testDB, when string) {
 	for i, key := range m.data {
 		var want, got []int64
 		for value := range m.streams[key] {
+			if !m.gone[value] {
+				want = append(want, value)
+			}
+		}
+		for value := range m.kept[key] {
 			if !m.gone[value] {
 				want = append(want, value)
 			}
@@ -274,6 +285,8 @@ func newLateModel(ctx context.Context, db *testDB, runKey uint64) *lateModel {
 		db:      db,
 		clock:   channel.Key(GenerateChannelKey()),
 		streams: map[channel.Key]map[int64]int{},
+		kept:    map[channel.Key]map[int64]bool{},
+		clicks:  map[channel.Key]int64{},
 		gone:    map[int64]bool{},
 		stored:  map[int64]bool{},
 		front:   10,
@@ -289,6 +302,7 @@ func newLateModel(ctx context.Context, db *testDB, runKey uint64) *lateModel {
 		})).To(Succeed())
 		m.data = append(m.data, channel.Key(key))
 		m.streams[channel.Key(key)] = map[int64]int{}
+		m.kept[channel.Key(key)] = map[int64]bool{}
 	}
 	return m
 }
@@ -355,27 +369,46 @@ func lateModelCase(ctx SpecContext, runKey uint64, deletes bool) {
 				if other != nil && slices.Contains(otherKeys, m.clock) {
 					continue
 				}
-				var late int
+				var leftOut, old int
 				for _, l := range res.Late {
 					if slices.Contains(l.Keys, key) {
-						late += int(l.Samples)
+						if l.Outcome == writer.LateOutcomeOld {
+							old += int(l.Samples)
+						} else {
+							leftOut += int(l.Samples)
+						}
 					}
 				}
-				Expect(len(sent[key])+late).
-					To(Equal(n), "channel %d%s", i, m.story())
-				if other != nil {
-					continue
+				var landed, streamed []int64
+				k := cesium.ChannelKey(key)
+				for _, series := range MustSucceed(
+					db.Read(ctx, telem.TimeRangeMax, k),
+				).Get(k).Series {
+					for _, value := range series.Unmarshal[int64]() {
+						if value%1000 != m.write%1000 {
+							continue
+						}
+						landed = append(landed, value/1000)
+						if click := m.clicks[key]; value/1000 < click-1 {
+							m.kept[key][value] = true
+						} else {
+							streamed = append(streamed, value/1000)
+						}
+					}
 				}
-				last := m.last
-				for _, stamp := range stamps {
-					if stamp > last && !m.stored[stamp] && !m.between(stamp) {
-						Expect(sent[key]).To(ContainElement(stamp),
-							"channel %d leaves out %d s, which fits%s",
-							i, stamp, m.story())
-					}
-					if slices.Contains(sent[key], stamp) {
-						last = max(last, stamp)
-					}
+				m.note(
+					"  channel %d stored %v, last click %d",
+					i,
+					landed,
+					m.clicks[key],
+				)
+				Expect(sent[key]).To(Equal(streamed), "channel %d%s", i, m.story())
+				Expect(old).To(Equal(len(landed)-len(streamed)), "channel %d%s", i,
+					m.story())
+				Expect(leftOut).To(Equal(n-len(landed)), "channel %d%s", i, m.story())
+				for _, stamp := range landed {
+					m.stored[stamp] = true
+					m.last = max(m.last, stamp)
 				}
 			}
 			m.accept(sent)
@@ -417,7 +450,13 @@ func lateModelCase(ctx SpecContext, runKey uint64, deletes bool) {
 			session[0] = min(session[0], stamps[0])
 			session[1] = otherLast
 			Expect(other.Write(m.frame(otherKeys, stamps))).To(BeTrue(), m.story())
-			m.accept(m.drain())
+			sent := m.drain()
+			for key, stamps := range sent {
+				if len(stamps) > 0 {
+					m.clicks[key] = max(m.clicks[key], slices.Max(stamps))
+				}
+			}
+			m.accept(sent)
 		case pick == 8:
 			closeOther()
 		case pick == 9 && deletes:
@@ -438,6 +477,12 @@ func lateModelCase(ctx SpecContext, runKey uint64, deletes bool) {
 			}
 			for _, key := range m.data {
 				for _, value := range slices.Collect(maps.Keys(m.streams[key])) {
+					if value/1000 >= from && value/1000 < to {
+						m.gone[value] = true
+						delete(m.stored, value/1000)
+					}
+				}
+				for value := range m.kept[key] {
 					if value/1000 >= from && value/1000 < to {
 						m.gone[value] = true
 						delete(m.stored, value/1000)
