@@ -1003,8 +1003,9 @@
   search action that swaps the title for a field. Its button keeps one place open or
   closed. Closed, only the button shows, as a 24 px outlined square.
 - In edit mode the control legend draws no nearer to the left edge than the right side
-  of the layers button or the open panel, at most half of the pane. Its stored place
-  does not change, so view mode shows the legend there.
+  of the layers button or the open panel. Its stored place does not change, so view mode
+  shows the legend there. In a pane with no room beside the panel, the legend stays in
+  view and lies over the panel.
 - The panel opens and folds into its button as a clip, with the motion of menus (0.1 s).
   Reduced motion skips the fold. Its right edge resizes it from 180 to 480 px, 240 by
   default. The width and the open state are per schematic, in the session.
