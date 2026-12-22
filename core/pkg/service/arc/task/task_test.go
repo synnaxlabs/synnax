@@ -4781,9 +4781,8 @@ var _ = Describe("Task", func() {
 					}).Should(Succeed())
 					write(sample{next, 3})
 					receive(valve, 3)
-					// The Arc moves a time equal to its last one 1 ns ahead, so only a
-					// lower
-					// one is late.
+					// The Arc moves a time equal to its last one 1 ns ahead, so only
+					// a lower one is late.
 					below := next - 1
 					openSensors(ctx, below, repeat)(sample{below, 4})
 					Eventually(func(g Gomega) {
