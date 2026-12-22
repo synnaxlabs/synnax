@@ -2496,6 +2496,7 @@ class Forwarder {
         // A persist only check claims only its start, so it does not join the claim of
         // the live writer.
         config.mode = synnax::framer::PersistOnly;
+        config.on_late = nullptr;
         // close() cancels the check at the drain deadline, as it does a main open.
         auto canceler = std::make_shared<freighter::Canceler>();
         {
@@ -3020,6 +3021,7 @@ class Forwarder {
         }
         auto config = this->config;
         config.mode = synnax::framer::PersistOnly;
+        config.on_late = nullptr;
         config.start = spool::first_timestamp(header, frames.front())
                            .value_or(x::telem::Timestamp(0));
         config.enable_auto_commit = false;
@@ -3151,6 +3153,7 @@ class Forwarder {
         }
         auto config = this->config;
         config.mode = synnax::framer::PersistOnly;
+        config.on_late = nullptr;
         config.start = *start;
         config.enable_auto_commit = false;
         this->backlog_map.clear();

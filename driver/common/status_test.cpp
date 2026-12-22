@@ -643,6 +643,28 @@ TEST(TestBackgroundWarning, KeepsTheWarningOfEachSource) {
     EXPECT_TRUE(stopped.description.contains(BACKGROUND.description));
 }
 
+/// @brief it should show old commands over left out samples, whichever came first,
+/// since neither clears before the stop.
+TEST(TestBackgroundWarning, ShowsOldCommandsOverLeftOutSamples) {
+    const auto ctx = create_context();
+    const synnax::task::Task task{.name = "task1", .type = "arc"};
+    StatusHandler handler(ctx, task, 10 * x::telem::MILLISECOND);
+    start(handler).set_background_warning(
+        Background::LateSamples,
+        {.message = "Left out", .description = "One was left out."}
+    );
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().back().message, "Left out");
+    handler.set_background_warning(
+        Background::OldCommands,
+        {.message = "Not sent on", .description = "One was not sent on."}
+    );
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().back().message, "Not sent on");
+    handler.send_stop("stop_cmd");
+    const auto stopped = ctx->snapshot().back();
+    EXPECT_TRUE(stopped.description.contains("One was left out."));
+    EXPECT_TRUE(stopped.description.contains("One was not sent on."));
+}
+
 /// @brief it should change the background warning while a status write blocks.
 TEST(TestBackgroundWarning, ChangesWhileAWriteBlocks) {
     BlockingWrites writes;

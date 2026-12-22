@@ -554,6 +554,8 @@ public:
 
     /// @brief the opens that failed as an overlap of held frames.
     std::atomic<size_t> overlapped_opens = 0;
+    /// @brief the opens of live writers that leave out late samples.
+    std::atomic<size_t> late_opens = 0;
     /// @brief the config of each check that a held search opened, in order.
     std::vector<synnax::framer::WriterConfig> check_configs;
 
@@ -586,6 +588,10 @@ public:
         }
         const bool bounded = config.mode == synnax::framer::PersistOnly;
         std::unique_lock lock(this->mu);
+        // As on the Core, a writer that only persists cannot leave samples out.
+        if (bounded && config.on_late)
+            return {nullptr, x::errors::Error(x::errors::VALIDATION, "")};
+        if (!bounded && config.on_late) this->late_opens++;
         if (!bounded && !check) {
             this->cv.wait(lock, [this] { return !this->hold_opens; });
             if (++this->live_opens == this->lose_at_open) this->unreachable = true;
@@ -6550,6 +6556,67 @@ TEST_F(ForwarderSpoolTest, OpensTheChecksOfAHeldSearchWithTheIndexOfEachGroup) {
         );
         EXPECT_EQ(config.authorities, (std::vector<x::control::Authority>{0}));
     }
+}
+
+/// @brief it should leave out late samples on its live writer only, since the Core
+/// refuses that on the persist only writers of a replay and of its held search.
+TEST_F(ForwarderSpoolTest, LeavesOutLateSamplesOnTheLiveWriterOnly) {
+    const auto header = task_header();
+    write_segment(*this->spool, header, 8);
+    const auto server = std::make_shared<GatedFactory>();
+    server->hold({0, 1, 2}, stamp(2));
+    server->allow(1000);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}, .on_late = [](const synnax::framer::LateSamples &) {}},
+        {.breaker = {.base_interval = x::telem::MILLISECOND},
+         .spool = this->spool,
+         .segment_header = fixed_header(header)}
+    );
+    ASSERT_NIL(forwarder.write(stamped(8)));
+    ASSERT_TRUE(awaited(
+        [&] { return same(server->written_values().size(), 9); },
+        "server->written_values().size() == 9"
+    ));
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->persisted_values(), (std::vector<float>{3, 4, 5, 6, 7}));
+    ASSERT_FALSE(server->checks().empty());
+    ASSERT_GT(server->late_opens.load(), 0);
+}
+
+/// @brief it should send the spill frames that lack channels when its live writer
+/// leaves out late samples.
+TEST_F(ForwarderSpoolTest, SendsAnUnstoredSpillBesideAWriterThatLeavesOutLateSamples) {
+    const auto server = std::make_shared<GatedFactory>();
+    auto calls = std::make_shared<std::atomic<int>>(0);
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2, 3}, .on_late = [](const synnax::framer::LateSamples &) {}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .spool = this->spool,
+         .segment_header = refused_after_claim(calls, trio_header()),
+         .filter = drop_second_while(std::make_shared<std::atomic<bool>>(true))}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.write(trio_frame(0)));
+    server->await_started(1);
+    constexpr int frames = 20;
+    // Once the spool refuses, the writes wait for the Core.
+    std::thread writes([&forwarder] {
+        for (int i = 1; i < frames; i++)
+            ASSERT_NIL(forwarder.write(trio_frame(static_cast<float>(i))));
+    });
+    ASSERT_TRUE(
+        awaited([&] { return at_least(calls->load(), 2); }, "calls->load() >= 2")
+    );
+    server->allow(frames);
+    writes.join();
+    ASSERT_TRUE(awaited(
+        [&] { return same(server->written.load(), frames); },
+        "server->written.load() == frames"
+    ));
+    ASSERT_NIL(forwarder.close());
+    ASSERT_GT(server->persisted_values().size(), 0);
 }
 
 /// @brief it should end a search open that the Core does not answer at the drain
