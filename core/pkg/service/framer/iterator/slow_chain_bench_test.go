@@ -94,6 +94,16 @@ func BenchmarkIteratorCalc_FastChain(b *testing.B) {
 	}
 }
 
+// BenchmarkIteratorCalc_SlowWeek reads a week of the same calculations of two 1 Hz
+// channels.
+func BenchmarkIteratorCalc_SlowWeek(b *testing.B) {
+	for _, stamps := range []string{"equal", "apart", "one_clock"} {
+		b.Run(stamps, func(b *testing.B) {
+			benchChain(b, stamps, 604_800, telem.Second)
+		})
+	}
+}
+
 // BenchmarkIteratorCalc_SharedClock reads a day of calculations of one 1 Hz channel,
 // which all have the clock of that channel, as the points of a line plot.
 func BenchmarkIteratorCalc_SharedClock(b *testing.B) {
@@ -115,9 +125,8 @@ func BenchmarkIteratorCalc_SharedClock(b *testing.B) {
 }
 
 // BenchmarkIteratorCalc_SlowPieces reads a calculation of two channels with equal
-// stamps
-// in the pieces that a Console reads with exact alignments: three raw blocks of a line
-// plot, the newest sample of a value, and the first page of a log.
+// stamps in the pieces that a Console reads with exact alignments: three raw blocks of
+// a line plot, the newest sample of a value, and the first page of a log.
 func BenchmarkIteratorCalc_SlowPieces(b *testing.B) {
 	for _, rate := range []struct {
 		name  string

@@ -168,9 +168,9 @@ func (a *Analyzer) analysisRoot() *symbol.Symbol {
 }
 
 // newRoot returns the root that the expression of a calculation resolves in: the
-// channels that symbols gives and the standard library with no module that a program
-// can import, since a calculation imports none, and extra. Its diagnostics name no
-// channel that the expression does not, since no reader filters symbols.
+// channels that symbols gives, the symbols of calculationSymbols, and extra. Its
+// diagnostics name no channel that the expression does not, since no reader filters
+// symbols.
 func newRoot(
 	symbols arc.SymbolResolver,
 	extra ...*symbol.Symbol,
@@ -182,10 +182,16 @@ func newRoot(
 	)
 }
 
+// calculationSymbols returns the symbols that a calculation can use beside channels:
+// the standard library with no module that a program can import, since a calculation
+// imports none, and the time module of timeModule.
 func calculationSymbols() []*symbol.Symbol {
-	return lo.Reject(stl.NewSymbols(), func(s *symbol.Symbol, _ int) bool {
-		return s.Kind == symbol.KindModule && !s.Internal
-	})
+	return append(
+		lo.Reject(stl.NewSymbols(), func(s *symbol.Symbol, _ int) bool {
+			return s.Kind == symbol.KindModule && !s.Internal
+		}),
+		timeModule(),
+	)
 }
 
 // AnalysisResult holds the output of a calculation analysis. When the expression fails

@@ -528,9 +528,7 @@ type placed struct {
 	raw    int
 }
 
-func (p placed) sameBounds(
-	o placed,
-) bool {
+func (p placed) sameBounds(o placed) bool {
 	return p.key == o.key && p.bounds == o.bounds
 }
 

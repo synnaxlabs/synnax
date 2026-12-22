@@ -1931,6 +1931,43 @@ var _ = Describe("Pacer", Ordered, func() {
 			Entry("of inputs out of step", "reduced_apart", 0.5),
 		)
 
+		DescribeTable("Should keep each output of two clocks that fits the point limit",
+			func(ctx SpecContext, prefix string, agg telem.Aggregation) {
+				calc := sum(
+					ctx,
+					prefix,
+					[][]float64{every(1, 1, 10)},
+					[][]float64{every(1.5, 1, 10)},
+				)
+				// valuesOf returns the outputs of a read under a point limit.
+				valuesOf := func(limit uint32) []float32 {
+					GinkgoHelper()
+					iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+						Keys:   []channel.Key{calc.Key()},
+						Bounds: telem.TimeRangeMax,
+						Reduction: telem.Reduction{Variant: telem.LimitReduction{
+							Aggregation: agg,
+							PointLimit:  limit,
+						}},
+					}))
+					Expect(iter.SeekFirst()).To(BeTrue())
+					Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+					var values []float32
+					for _, s := range iter.Value().Get(calc.Key()).Series {
+						values = append(values, s.Unmarshal[float32]()...)
+					}
+					Expect(iter.Close()).To(Succeed())
+					return values
+				}
+				// The first sample of a has no value of b beside it.
+				Expect(valuesOf(20)).To(HaveLen(19))
+				Expect(len(valuesOf(19))).To(BeNumerically("<", 19))
+			},
+			Entry("decimated", "fits_decimate", telem.AggregationDecimate),
+			Entry("with its smallest and largest values", "fits_min_max",
+				telem.AggregationMinMax),
+		)
+
 		DescribeTable("Should reduce to the point limit at each level of a chain",
 			func(ctx SpecContext, prefix string, a, b []float64) {
 				const limit = 20
@@ -2696,8 +2733,7 @@ var _ = Describe("Pacer", Ordered, func() {
 		// lead, and one that multiplies it by an input with the stamps other. The clock
 		// is one of their own when own is true, or else a stored one. With gap, the
 		// inputs have two samples each second, and the first input has none for a
-		// while,
-		// so the clock leaves its stretch and comes back to it.
+		// while, so the clock leaves its stretch and comes back to it.
 		createBoth := func(
 			ctx SpecContext,
 			prefix string,
@@ -2854,7 +2890,7 @@ var _ = Describe("Pacer", Ordered, func() {
 		)
 
 		It(
-			"Should keep the smallest and the largest value of a repeated number at the "+
+			"Should keep the smallest and the largest value where the numbers fall at the "+
 				"end of a read",
 			func(ctx SpecContext) {
 				at := make([]float64, 12)
@@ -2885,7 +2921,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				}))
 				outer := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       "last_outer",
-					Expression: "return last_inner - last_a",
+					Expression: "return last_a - last_inner",
 				}))
 				valuesOf := func(fr framer.Frame) (out []float32) {
 					for _, s := range fr.Get(outer.Key()).Series {
@@ -2893,16 +2929,23 @@ var _ = Describe("Pacer", Ordered, func() {
 					}
 					return out
 				}
-				// The inner calculation gives an output for each repeat of the stamp,
-				// and the outer one reads each beside the last repeat.
+				boundsOf := func(s telem.MultiSeries) (out []telem.AlignmentBounds) {
+					for _, s := range s.Series {
+						out = append(out, s.AlignmentBounds())
+					}
+					return out
+				}
+				// The inner calculation gives an output for each repeat of the stamp.
+				// The outer one reads each beside the last repeat, whose number counts
+				// for the first of them.
 				full := readAll(ctx, 0, telem.Reduction{}, outer)
 				numbers, values := numbersOf(full, outer.Key()), valuesOf(full)
 				Expect(
 					values[len(values)-4:],
-				).To(Equal([]float32{9.25, 906.25, -893.75, 10}))
+				).To(Equal([]float32{-9.25, -906.25, 893.75, -10}))
 				last := numbers[len(numbers)-1]
 				Expect(numbers[len(numbers)-4:]).
-					To(Equal([]telem.Alignment{last, last, last, last}))
+					To(Equal([]telem.Alignment{last, last - 2, last - 1, last}))
 				for _, chunk := range []int64{0, 3} {
 					fr := readAll(
 						ctx,
@@ -2915,9 +2958,12 @@ var _ = Describe("Pacer", Ordered, func() {
 					)
 					Expect(
 						valuesOf(fr),
-					).To(ContainElements(float32(906.25), float32(-893.75)))
-					Expect(fr.TimeOf(outer.Key()).Series).
-						To(HaveLen(len(fr.Get(outer.Key()).Series)))
+					).To(ContainElements(float32(-906.25), float32(893.75)))
+					// Each series has its stamps, also where the group of another holds
+					// its numbers.
+					clock := channel.Key(fr.Get(outer.Key()).Series[0].Clock)
+					Expect(boundsOf(fr.Get(clock))).
+						To(Equal(boundsOf(fr.Get(outer.Key()))))
 				}
 			},
 		)

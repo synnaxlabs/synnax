@@ -87,6 +87,16 @@ var _ = Describe("Contiguous", func() {
 			To(Equal(times[1].ValueAt[telem.TimeStamp](0)))
 	})
 
+	It("Should start a series where the numbers fall", func() {
+		// A calculation of a calculation on a converted clock can give such numbers.
+		fr := timed(framer.Frame{}, value, clock, 0, 1, 2, 3, 4)
+		a := append(numbered(3, 6, 8), numbered(3, 7, 8)...)
+		alignments := split.Contiguous(fr, []telem.Alignments{a, a})
+		Expect(all(alignments[0])).
+			To(Equal(all(append(numbered(3, 6, 7), numbered(3, 7, 8)...))))
+		Expect(split.Apart(fr, alignments).Get(value).Series).To(HaveLen(2))
+	})
+
 	It("Should keep nil for a series with its own alignments", func() {
 		fr := timed(framer.Frame{}, value, clock, 0, 1, 2)
 		Expect(split.Contiguous(fr, nil)).To(BeNil())

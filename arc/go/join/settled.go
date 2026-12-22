@@ -61,8 +61,7 @@ func (p *pace) low() telem.TimeSpan  { return middle(p.lower.low, p.upper.low) }
 func (p *pace) high() telem.TimeSpan { return middle(p.lower.high, p.upper.high) }
 
 // watch has a bit for each of the last intervals of an input, set for one that is out
-// of
-// a band.
+// of a band.
 type watch struct{ below, above uint16 }
 
 // add adds an interval.

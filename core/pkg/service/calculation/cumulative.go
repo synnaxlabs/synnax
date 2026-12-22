@@ -47,7 +47,7 @@ func (s *Service) Cumulative(
 			if err != nil {
 				return nil, err
 			}
-			if result.Stateful || slices.ContainsFunc(c.Operations, accumulates) {
+			if result.Stateful || slices.ContainsFunc(c.Operations, Accumulates) {
 				found = append(found, key)
 			}
 			for _, read := range append(result.Deps, resets(c.Operations)...) {
@@ -76,9 +76,9 @@ func (s *Service) Cumulative(
 	return cumulative, nil
 }
 
-// accumulates returns true when op keeps the samples since it started or since its last
+// Accumulates returns true when op keeps the samples since it started or since its last
 // reset, for no limit of time.
-func accumulates(op Operation) bool {
+func Accumulates(op Operation) bool {
 	switch op.Variant.(type) {
 	case MinOperation, MaxOperation, AvgOperation:
 		w := windowOf(op)

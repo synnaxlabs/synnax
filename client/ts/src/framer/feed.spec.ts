@@ -494,7 +494,7 @@ describe("Feed", () => {
   it("should give a two-clock calculation's streamed values to history once the stream leaves their block", async () => {
     const a = await createChannels();
     const b = await createChannels();
-    // With no stored samples, a is the primary: the first input of the expression.
+    // a leads, since its samples come faster than those of b.
     const calc = await newCalculatedChannel(
       client,
       `return ${a.data.name} + ${b.data.name}`,

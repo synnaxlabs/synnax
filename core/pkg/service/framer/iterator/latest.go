@@ -321,13 +321,7 @@ func (p *pacer) passBack(
 // runs returns true when an operation of m takes each sample since the start of the
 // pass.
 func runs(m pacedModule) bool {
-	return slices.ContainsFunc(
-		m.Calculation.Operations,
-		func(op calculation.Operation) bool {
-			_, derivative := op.Variant.(calculation.DerivativeOperation)
-			return !derivative && window(op) == 0
-		},
-	)
+	return slices.ContainsFunc(m.Calculation.Operations, calculation.Accumulates)
 }
 
 // withStamps returns the samples of fr of the requested calculations, with each of

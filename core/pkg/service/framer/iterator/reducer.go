@@ -11,7 +11,6 @@ package iterator
 
 import (
 	"context"
-	"math"
 	"slices"
 	"sync/atomic"
 
@@ -32,8 +31,8 @@ import (
 // reduces in the service layer. A channel's group size is the one storage picks for the
 // busiest index the channel depends on, so reads of a channel reduce the same way with
 // or without calculated channels in the request. The outputs on a clock of a
-// calculation count the samples of several clocks, so their group size is the sum of
-// the sizes for those.
+// calculation count the samples of several clocks, so their group size is the one for
+// the samples of all of them.
 type groupSizer struct {
 	framer *framer.Service
 	limit  telem.LimitReduction
@@ -46,8 +45,8 @@ type groupSizer struct {
 type groupSizes struct {
 	// channels holds the size of each output channel.
 	channels map[channel.Key]uint32
-	// decimated holds the size that storage picks for each clock when it decimates.
-	decimated map[channel.Key]uint32
+	// samples holds the count of samples of each clock, as samples returns it.
+	samples map[channel.Key]int64
 }
 
 // resolve returns the group sizes for reads over bounds.
@@ -55,35 +54,35 @@ func (g *groupSizer) resolve(
 	ctx context.Context,
 	bounds telem.TimeRange,
 ) (groupSizes, error) {
-	decimated, err := g.decimate(ctx, bounds)
+	samples, err := g.samples(ctx, bounds)
 	if err != nil {
 		return groupSizes{}, err
 	}
 	sizes := make(map[channel.Key]uint32, len(g.indexes))
 	for key, indexes := range g.indexes {
-		var size uint32
+		var most int64
 		for _, idx := range indexes {
-			size = max(size, decimated[idx])
+			most = max(most, samples[idx])
 		}
-		sizes[key] = g.limit.Aggregation.GroupSize(size)
+		sizes[key] = telem.GroupSize(most, g.limit.PointLimit, g.limit.Aggregation)
 	}
-	return groupSizes{channels: sizes, decimated: decimated}, nil
+	return groupSizes{channels: sizes, samples: samples}, nil
 }
 
-// decimate returns the group size storage picks for each index channel when it
-// decimates the channel over bounds under the point limit. Every series of the read
-// carries that size as its alignment multiple.
-func (g *groupSizer) decimate(
+// samples returns the count of samples of each index channel over bounds. For more
+// samples than the point limit, it is the most that storage decimates with the same
+// group size. Every series of the read carries that size as its alignment multiple.
+func (g *groupSizer) samples(
 	ctx context.Context,
 	bounds telem.TimeRange,
-) (sizes map[channel.Key]uint32, err error) {
+) (samples map[channel.Key]int64, err error) {
 	keys := make(set.Set[channel.Key])
 	for _, indexes := range g.indexes {
 		keys.Add(indexes...)
 	}
-	sizes = make(map[channel.Key]uint32, len(keys))
+	samples = make(map[channel.Key]int64, len(keys))
 	if len(keys) == 0 {
-		return sizes, nil
+		return samples, nil
 	}
 	iter, err := g.framer.OpenIterator(ctx, framer.IteratorConfig{
 		Keys:   keys.Slice(),
@@ -98,18 +97,22 @@ func (g *groupSizer) decimate(
 	}
 	defer func() {
 		if err = errors.Combine(err, iter.Close()); err != nil {
-			sizes = nil
+			samples = nil
 		}
 	}()
 	if iter.SeekFirst() && iter.Next(telem.TimeSpanMax) {
 		for key, s := range iter.Value().Entries() {
-			sizes[key] = max(sizes[key], s.Multiple())
+			if multiple := s.Multiple(); multiple > 1 {
+				samples[key] = int64(multiple) * int64(g.limit.PointLimit)
+			} else {
+				samples[key] += s.Len()
+			}
 		}
 	}
 	if err = iter.Error(); err != nil {
 		return nil, err
 	}
-	return sizes, nil
+	return samples, nil
 }
 
 // reducer reduces the series of each response with the group size of its channel. The
@@ -124,6 +127,7 @@ type reducer struct {
 	confluence.AbstractUnarySink[paced]
 	confluence.AbstractUnarySource[Response]
 	aggregation telem.Aggregation
+	limit       uint32
 	// indexes is that of the group sizer. Its keys are the channels of the read.
 	indexes map[channel.Key][]channel.Key
 	// timeKeys holds what the alignments on the clocks of calculations count.
@@ -274,6 +278,7 @@ func newReducer(
 ) *reducer {
 	r := &reducer{
 		aggregation: sizer.limit.Aggregation,
+		limit:       sizer.limit.PointLimit,
 		indexes:     sizer.indexes,
 		timeKeys:    timeKeys,
 		waiting:     make(map[channel.Key]waitingSeries),
@@ -285,11 +290,11 @@ func newReducer(
 // sizeAt returns the group size of the outputs in domain on clock, the clock of a
 // calculation.
 func (r *reducer) sizeAt(clock, domain uint32) uint32 {
-	decimated := r.groupSizes.Load().decimated
-	size := r.timeKeys.Sum(clock, domain, func(clock uint32) uint64 {
-		return uint64(decimated[channel.Key(clock)])
+	samples := r.groupSizes.Load().samples
+	total := r.timeKeys.Sum(clock, domain, func(clock uint32) uint64 {
+		return uint64(samples[channel.Key(clock)])
 	})
-	return r.aggregation.GroupSize(uint32(min(size, math.MaxUint32)))
+	return telem.GroupSize(int64(total), r.limit, r.aggregation)
 }
 
 func (r *reducer) Flow(sCtx signal.Context, opts ...confluence.Option) {

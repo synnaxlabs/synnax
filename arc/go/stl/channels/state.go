@@ -106,8 +106,31 @@ func NewGroups(
 // buffer holds the series of a channel that the program read and has not cleared.
 type buffer struct {
 	telem.MultiSeries
+	// arrival holds the arrival stamps of each series with no clock, at the index of
+	// the series, or an empty series until a read asks for them. It is nil, or as long
+	// as Series.
+	arrival []telem.Series
 	// ingested counts every series ingested for the channel.
 	ingested uint64
+	// arrived is the stamp of the cycle that ingested the series before number
+	// arrivedTo, when no read asked for its arrival stamps in that cycle.
+	arrived   telem.TimeStamp
+	arrivedTo uint64
+	// truncated is true once Ingest recorded a Truncation of the channel.
+	truncated bool
+}
+
+// Truncation is a channel whose samples lose their fraction when the program reads
+// them, because its data type changed after the compile.
+type Truncation struct {
+	// Name is the name of the channel at the compile.
+	Name string
+	// From is the data type of the samples that arrived.
+	From telem.DataType
+	// To is the integer type that the program reads them as.
+	To telem.DataType
+	// Key is the key of the channel.
+	Key uint32
 }
 
 // first returns the ingest number of the first series in b. Series are numbered from 0
@@ -172,8 +195,15 @@ type ProgramState struct {
 	dataTypes map[uint32]telem.DataType
 	// reserved is the last timestamp that the clock of this cycle gave to a node.
 	reserved telem.TimeStamp
+	// arrivals holds the buffer of each series with no clock that this cycle ingested.
+	arrivals []*buffer
+	// reserve takes timestamps from the clock of the cycle for the arrival stamps that
+	// a function body reads.
+	reserve func(n int) telem.TimeStamp
 	// writeErr is the first body write error since the last TakeWriteError.
 	writeErr error
+	// truncations holds the truncations since the last TakeTruncations.
+	truncations []Truncation
 }
 
 // NewProgramState creates a new ProgramState from channel digests and the groups of the
@@ -229,7 +259,8 @@ func (ps *ProgramState) SetClock(output, clock uint32) {
 	}
 }
 
-// Ingest adds external channel data to the read buffer.
+// Ingest adds external channel data to the read buffer. It records a Truncation for the
+// first float series of each channel that the program reads as an integer.
 func (ps *ProgramState) Ingest(fr telem.Frame[uint32]) {
 	for rawI, key := range fr.RawKeys() {
 		if fr.ShouldExcludeRaw(rawI) {
@@ -240,9 +271,153 @@ func (ps *ProgramState) Ingest(fr telem.Frame[uint32]) {
 			b = &buffer{}
 			ps.reads[key] = b
 		}
-		b.MultiSeries = b.Append(fr.RawSeriesAt(rawI))
+		ser := fr.RawSeriesAt(rawI)
+		b.MultiSeries = b.Append(ser)
+		if b.arrival != nil {
+			b.arrival = append(b.arrival, telem.Series{})
+		}
 		b.ingested++
+		if dt := ps.dataTypes[key]; !b.truncated && telem.Truncates(ser.DataType, dt) {
+			b.truncated = true
+			ps.truncations = append(
+				ps.truncations,
+				Truncation{Key: key, Name: ps.names[key], From: ser.DataType, To: dt},
+			)
+		}
+		if ser.Clock == 0 {
+			ps.arrivals = append(ps.arrivals, b)
+		}
 	}
+}
+
+// SetReserveStamps sets the function that takes timestamps from the clock of the cycle
+// for the arrival stamps that ReadStamp makes. Call it before each call of a function
+// body.
+func (ps *ProgramState) SetReserveStamps(reserve func(n int) telem.TimeStamp) {
+	ps.reserve = reserve
+}
+
+// ReadStamp returns the timestamp of the sample that a read of key gives: the stamp in
+// the series of its clock that holds it, or else its arrival stamp. The arrival stamp
+// of a sample from an earlier cycle is the stamp of that cycle. It returns zero when
+// the channel has no sample, or the series of its clock is absent.
+func (ps *ProgramState) ReadStamp(key uint32) telem.TimeStamp {
+	b := ps.reads[key]
+	if b == nil || len(b.Series) == 0 {
+		return 0
+	}
+	i := len(b.Series) - 1
+	ser := b.Series[i]
+	if ser.Len() == 0 {
+		return 0
+	}
+	var (
+		times telem.Series
+		ok    = true
+	)
+	if ser.Clock == 0 {
+		if b.arrivedTo == b.ingested {
+			return b.arrived
+		}
+		if ps.reserve == nil {
+			panic("arc: a stamp read of a channel with no clock needs SetReserveStamps")
+		}
+		times = ps.arrivalStamps(b, i, ps.reserve)
+	} else {
+		times, ok = ps.timesOf(ser, ser.AlignmentBounds())
+	}
+	if !ok || times.Len() == 0 {
+		return 0
+	}
+	return times.ValueAt[telem.TimeStamp](-1)
+}
+
+// arrivalStamps returns the arrival stamps of the series at index i of b, which has no
+// clock. The first ask takes them from reserve, and later asks get the same stamps
+// until the state drops the series.
+func (ps *ProgramState) arrivalStamps(
+	b *buffer,
+	i int,
+	reserve func(n int) telem.TimeStamp,
+) telem.Series {
+	if b.arrival == nil {
+		b.arrival = make([]telem.Series, len(b.Series))
+	}
+	if stamps := b.arrival[i]; len(stamps.Data) > 0 {
+		return stamps
+	}
+	ser := b.Series[i]
+	n := int(ser.Len())
+	if n == 0 {
+		return telem.Series{}
+	}
+	stamps := telem.Arrange(reserve(n), n, 1*telem.NanosecondTS)
+	stamps.Alignment = ser.Alignment
+	b.arrival[i] = stamps
+	return stamps
+}
+
+// stampArrivals keeps now, the stamp of the cycle, for the newest series of each
+// channel that got one with no clock this cycle, unless it has its arrival stamps.
+func (ps *ProgramState) stampArrivals(now telem.TimeStamp) {
+	for _, b := range ps.arrivals {
+		if b.arrival == nil || len(b.arrival[len(b.arrival)-1].Data) == 0 {
+			b.arrived, b.arrivedTo = now, b.ingested
+		}
+	}
+	clear(ps.arrivals)
+	ps.arrivals = ps.arrivals[:0]
+}
+
+// timesOf returns the timestamps of ser, whose alignment bounds are ab, from the series
+// of its clock that holds it. It returns false when no series of the clock holds ser.
+func (ps *ProgramState) timesOf(
+	ser telem.Series,
+	ab telem.AlignmentBounds,
+) (telem.Series, bool) {
+	// Match by alignment, not position: a clock also buffers the time of other
+	// channels' series, and a data series can cover only part of the time series that
+	// holds it. A time series with the same bounds wins over one that holds it: an
+	// averaged result is one sample at the first alignment of a wider input.
+	times := ps.reads[ser.Clock]
+	if times == nil {
+		return telem.Series{}, false
+	}
+	same, holder := -1, -1
+	for i, t := range times.Series {
+		bounds := t.AlignmentBounds()
+		if bounds == ab {
+			same = i
+			break
+		}
+		if holder == -1 && within(bounds, ab) {
+			holder = i
+		}
+	}
+	switch {
+	case same != -1:
+		return times.Series[same], true
+	case holder != -1:
+		timeSeries := times.Series[holder]
+		var (
+			density = int64(timeSeries.DataType.Density())
+			start   = int64(ser.Alignment-timeSeries.Alignment) * density
+		)
+		timeSeries.Data = timeSeries.Data[start : start+ser.Len()*density]
+		timeSeries.Alignment = ser.Alignment
+		timeSeries.TimeRange = ser.TimeRange
+		return timeSeries, true
+	default:
+		return telem.Series{}, false
+	}
+}
+
+// TakeTruncations returns and clears the truncations that Ingest recorded. It returns
+// at most one for each channel in the life of the state.
+func (ps *ProgramState) TakeTruncations() []Truncation {
+	truncations := ps.truncations
+	ps.truncations = nil
+	return truncations
 }
 
 // SetReserved sets the last timestamp that the clock of this cycle gave to a node, or
@@ -265,6 +440,7 @@ func (ps *ProgramState) Flush(
 	fr telem.Frame[uint32],
 	now telem.TimeStamp,
 ) (telem.Frame[uint32], telem.TimeStamp, bool) {
+	ps.stampArrivals(now)
 	if len(ps.activeWriteKeys) == 0 {
 		return fr, 0, false
 	}
@@ -681,12 +857,22 @@ func keep(b *buffer, kept func(telem.Series) bool) {
 			continue
 		}
 		b.Series[n] = s
+		if b.arrival != nil {
+			b.arrival[n] = b.arrival[i]
+		}
 		n++
 	}
 	clear(b.Series[n:])
 	b.Series = b.Series[:n]
 	if cap(b.Series) > clearReadsReallocThreshold {
 		b.Series = slices.Clone(b.Series)
+	}
+	if b.arrival != nil {
+		clear(b.arrival[n:])
+		b.arrival = b.arrival[:n]
+		if cap(b.arrival) > clearReadsReallocThreshold {
+			b.arrival = slices.Clone(b.arrival)
+		}
 	}
 }
 

@@ -21,7 +21,9 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
@@ -450,6 +452,34 @@ var _ = Describe("Edge task", func() {
 			},
 		)
 
+		It("Should publish the time of a calculation at the stamps that it holds", func(
+			ctx SpecContext,
+		) {
+			idx, data := createIndexed(ctx, telem.Float64T)
+			creator := calctestutil.Creator{
+				DB:          db,
+				Channel:     channelSvc,
+				Calculation: calcSvc,
+			}
+			value := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				Expression: "return " + data[0].Name + " * 2",
+			}))
+			valueTime := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				Expression: "return time.of(" + value.Name + ")",
+			}))
+			start(ctx, edgeConfig(dev, edgeTag("temp_f_time", valueTime, "date_time")))
+			stamp := streamValue(ctx, idx, data[0], telem.NewSeriesV(1.5, 2.5))
+			metrics := host.dataAt(stamp)[0].payload.Metrics
+			Expect(metrics).To(HaveLen(2))
+			for i, pm := range metrics {
+				Expect(pm.GetDatatype()).To(BeEquivalentTo(sparkplug.DateTime))
+				Expect(pm.GetLongValue()).To(Equal(millis(stamp) + uint64(i)))
+				Expect(pm.GetTimestamp()).To(Equal(millis(stamp) + uint64(i)))
+			}
+		})
+
 		It("Should stamp a tag whose series is shorter than its index series with the "+
 			"first times of the index", func(ctx SpecContext) {
 			idx, data := createFree(ctx, telem.Float64T, telem.Float64T)
@@ -597,6 +627,50 @@ var _ = Describe("Edge task", func() {
 				Expect(host.births()[1].metric("count").GetValue()).To(Equal(
 					&pb.Payload_Metric_IntValue{IntValue: 2},
 				))
+			},
+		)
+
+		It("Should publish each sample as the type of its tag after a type change",
+			func(ctx SpecContext) {
+				ch := createVirtual(ctx, telem.Int32T)
+				_, t := start(ctx, edgeConfig(dev, edgeTag("count", ch, "int32")))
+				values := func() []any {
+					var out []any
+					for _, m := range host.data() {
+						for _, metric := range m.payload.Metrics {
+							out = append(out, metric.GetValue())
+						}
+					}
+					return out
+				}
+				five := &pb.Payload_Metric_IntValue{IntValue: 5}
+				seven := &pb.Payload_Metric_IntValue{IntValue: 7}
+				old := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           channel.Keys{ch.Key()},
+					Start:          nextStamp(1),
+					ControlSubject: testSubject,
+				}))
+				changeDataType(ctx, ch, telem.Float64T)
+				Eventually(func(g Gomega) {
+					g.Expect(old.Write(
+						frame.NewUnary(ch.Key(), telem.NewSeriesV[int32](5)),
+					)).To(BeTrue())
+					g.Expect(values()).To(ContainElement(five))
+				}).Should(Succeed())
+				Expect(old.Close()).To(Succeed())
+				stream(ctx, channel.Channel{}, ch, telem.NewSeriesV(7.0, 2.5),
+					func(g Gomega, _ []telem.TimeStamp) {
+						g.Expect(values()).To(ContainElement(seven))
+						stat := taskStatus(ctx, t)
+						g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+						g.Expect(stat.Message).To(Equal("Failed to write data"))
+						g.Expect(stat.Description).To(Equal(
+							"tag count: 2.5 as Int32: value does not fit the data type: " +
+								"validation error",
+						))
+					},
+				)
+				Expect(values()).To(HaveEach(Or(Equal(five), Equal(seven))))
 			},
 		)
 

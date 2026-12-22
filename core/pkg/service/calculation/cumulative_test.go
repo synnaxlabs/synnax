@@ -24,6 +24,26 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+var _ = DescribeTable("Accumulates",
+	func(variant calculation.OperationVariant, expected bool) {
+		op := calculation.Operation{Variant: variant}
+		Expect(calculation.Accumulates(op)).To(Equal(expected))
+	},
+	Entry("a minimum with no window", calculation.MinOperation{}, true),
+	Entry("a maximum with no window", calculation.MaxOperation{}, true),
+	Entry("an average with no window", calculation.AvgOperation{}, true),
+	Entry("an average with a window of zero", calculation.AvgOperation{
+		Window: calculation.Window{Duration: new(telem.TimeSpan(0))},
+	}, true),
+	Entry("an average with only a reset", calculation.AvgOperation{
+		Window: calculation.Window{Reset: new(channel.Key(1))},
+	}, true),
+	Entry("an average with a window", calculation.AvgOperation{
+		Window: calculation.Window{Duration: new(telem.Second)},
+	}, false),
+	Entry("a derivative", calculation.DerivativeOperation{}, false),
+)
+
 var _ = Describe("Cumulative", func() {
 	var (
 		db       *gorp.DB
