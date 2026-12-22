@@ -57,13 +57,17 @@ overrides:
   # only in its install and package commands, which @vercel/nft never calls. Lift when
   # node-pre-gyp allows tar 8.
   '@mapbox/node-pre-gyp>tar': ^8.0.2
+  # GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr, GHSA-8862-65x6-997w, and
+  # GHSA-25qv-j4h4-x525, which only the ws repository lists. @remotion/renderer pins ws
+  # 8.23.0. Lift when Remotion moves to ws 8.23.4 or later.
+  '@remotion/renderer>ws': ^8.23.4
   # @remotion/bundler pins esbuild 0.28.1. Each package that does not declare esbuild
   # then resolves Vite, and so Vitest, against it, which loads two copies of Vitest.
   # Lift when Remotion moves to esbuild 0.28.2 or later.
   '@remotion/bundler>esbuild': ^0.28.2
   # CVE-2026-144292 and CVE-2026-140391. @codingame/monaco-vscode-api pins dompurify
   # 3.4.17 up to its latest release. Lift when it moves to 3.5 or later.
-  '@codingame/monaco-vscode-api>dompurify': ^3.5.1
+  '@codingame/monaco-vscode-api>dompurify': ^3.5.2
   # GHSA-9j36-46c5-8qff, GHSA-2xp8-p559-r942, and GHSA-4x64-245j-54h4. svgo 4.1 and
   # css-select 6 both ask for css-what 7. Lift when svgo moves to css-what 8.1 or later.
   css-what@7: ^8.1.0
@@ -97,7 +101,9 @@ catalog:
   '@codingame/monaco-vscode-textmate-service-override': ^41.0.0
   '@codingame/monaco-vscode-theme-defaults-default-extension': ^41.0.0
   '@codingame/monaco-vscode-theme-service-override': ^41.0.0
-  '@electric-sql/pglite': ^0.6.4
+  # Held at 0.5. 0.6 moves the portal specs from Postgres 18 to 19. Lift when the
+  # production database runs Postgres 19.
+  '@electric-sql/pglite': ^0.5.17
   '@eslint-react/eslint-plugin': ^5.30.9
   '@eslint/js': ^10.0.1
   '@fontsource-variable/inter': ^5.3.2
@@ -222,7 +228,7 @@ catalog:
   tsx: ^4.23.16
   turbo: ^2.11.17
   typescript: ^7.1.2
-  typescript-eslint: ^8.76.0
+  typescript-eslint: ^8.77.0
   undici: ^8.14.1
   uuid: ^14.0.3
   vite: ^8.4.5
