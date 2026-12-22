@@ -1,0 +1,40 @@
+diff --git a/BUILD.bazel b/BUILD.bazel
+--- a/BUILD.bazel
++++ b/BUILD.bazel
+@@ -497,11 +497,16 @@
+ ]
+ 
+ COMMON_OPENSSL_COPTS = [
+-    "-DOPENSSLDIR=\\\"/etc/ssl\\\"",
+-    '-DENGINESDIR=\\"/usr/lib/engines-3.0\\"',
+-    "-DMODULESDIR=\\\"/dev/null\\\"",
+     "-DOPENSSL_USE_NODELETE",
+ ] + select({
++    # include/internal/common.h sets the Windows folders.
++    "@platforms//os:windows": [],
++    "//conditions:default": [
++        "-DOPENSSLDIR=\\\"/etc/ssl\\\"",
++        '-DENGINESDIR=\\"/usr/lib/engines-3.0\\"',
++        "-DMODULESDIR=\\\"/dev/null\\\"",
++    ],
++}) + select({
+     "//configs:android_arm64": ["-mno-outline-atomics"],
+     "//configs:freebsd_aarch64": ["-mno-outline-atomics"],
+     "//configs:linux_aarch64": ["-mno-outline-atomics"],
+diff --git a/include/internal/common.h b/include/internal/common.h
+--- a/include/internal/common.h
++++ b/include/internal/common.h
+@@ -78,6 +78,13 @@
+     void *align_ptr
+ 
+ #define OPENSSL_CONF "openssl.cnf"
++
++#if defined(_WIN32) && !defined(OPENSSLDIR)
++/* The defaults of OpenSSL's own Windows build, which only an administrator can write. */
++#define OPENSSLDIR "C:\\Program Files\\Common Files\\SSL"
++#define ENGINESDIR "C:\\Program Files\\OpenSSL\\lib\\engines-3"
++#define MODULESDIR "C:\\Program Files\\OpenSSL\\lib\\ossl-modules"
++#endif
+ 
+ #ifndef OPENSSL_SYS_VMS
+ #define X509_CERT_AREA OPENSSLDIR
