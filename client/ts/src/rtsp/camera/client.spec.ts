@@ -306,8 +306,8 @@ describe("RTSP camera", async () => {
       ]);
       const c = await create();
       const reads = [
-        { path: "/Streaming/Channels/101", channel: main.key },
-        { path: "/cam/realmonitor?channel=1&subtype=1", channel: sub.key },
+        { key: "main", path: "/Streaming/Channels/101", channel: main.key },
+        { key: "sub", path: "/cam/realmonitor?channel=1&subtype=1", channel: sub.key },
       ];
       await client.rtsp.cameras.dispatch(
         c.key,
@@ -330,8 +330,8 @@ describe("RTSP camera", async () => {
         rtsp.camera.set({
           path: ["reads"],
           value: [
-            { path: "/live", channel: a.key },
-            { path: "/live", channel: b.key },
+            { key: "a", path: "/live", channel: a.key },
+            { key: "b", path: "/live", channel: b.key },
           ],
         }),
       );

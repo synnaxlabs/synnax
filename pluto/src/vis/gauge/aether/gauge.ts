@@ -55,6 +55,13 @@ export const colorFallback = (
 
 const PASSES = [render.UPPER_2D];
 
+// The arc spans 270 degrees, with a 90 degree gap at the bottom. It starts at the lower
+// left (135 degrees) and runs clockwise.
+const START_ANGLE = (3 * Math.PI) / 4;
+const ANGLE_RANGE = 2 * Math.PI - Math.PI / 2;
+const END_ANGLE = START_ANGLE + ANGLE_RANGE;
+const LABEL_INWARD_SHIFT = 12;
+
 /** What a view gives a gauge to lay out. */
 interface LayoutContext extends render.LayoutContext {
   /** Maps the coordinates of the gauge's box to canvas pixels. */
@@ -76,15 +83,10 @@ interface InternalState {
   stopListening?: () => void;
   staleness: staleness.Registration;
   requestRender: render.Requestor;
-  textColor: color.Color;
   strokeColor: color.Color;
-  gaugeStartAngle: number;
-  gaugeEndAngle: number;
-  gaugeAngleRange: number;
   outerRadius: number;
   innerRadius: number;
   labelRadius: number;
-  labelInwardShift: number;
   minLabelPos: xy.XY;
   maxLabelPos: xy.XY;
   centerPos: xy.XY;
@@ -109,7 +111,6 @@ export class Gauge
     i.render = render.Context.use(ctx);
     i.theme = theming.use(ctx);
     i.requestRender = render.useRequestor(ctx, this.key);
-    i.textColor = this.state.color ?? i.theme.colors.gray.l9;
     i.telem = telem.useSource(ctx, this.state.telem, i.telem);
     i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.telem);
     i.stopListening?.();
@@ -128,26 +129,18 @@ export class Gauge
     i.outerRadius = baseRadius - 8;
     i.innerRadius = i.outerRadius - barWidth;
 
-    // The arc spans 270 degrees, with a 90 degree gap at the bottom. It starts at the
-    // lower left (135 degrees) and runs clockwise.
-    const gapSize = Math.PI / 2;
-    i.gaugeStartAngle = (3 * Math.PI) / 4;
-    i.gaugeAngleRange = 2 * Math.PI - gapSize;
-    i.gaugeEndAngle = i.gaugeStartAngle + i.gaugeAngleRange;
-
     i.labelRadius = i.outerRadius + 12;
-    i.labelInwardShift = 12;
     i.centerPos = box.center(b);
 
-    const labelY = i.centerPos.y + i.labelRadius * Math.sin(i.gaugeStartAngle) + 6;
+    const labelY = i.centerPos.y + i.labelRadius * Math.sin(START_ANGLE) + 6;
 
     i.minLabelPos = xy.construct(
-      i.centerPos.x + i.labelRadius * Math.cos(i.gaugeStartAngle) + i.labelInwardShift,
+      i.centerPos.x + i.labelRadius * Math.cos(START_ANGLE) + LABEL_INWARD_SHIFT,
       labelY,
     );
 
     i.maxLabelPos = xy.construct(
-      i.centerPos.x + i.labelRadius * Math.cos(i.gaugeEndAngle) - i.labelInwardShift,
+      i.centerPos.x + i.labelRadius * Math.cos(END_ANGLE) - LABEL_INWARD_SHIFT,
       labelY,
     );
 
@@ -220,7 +213,7 @@ export class Gauge
       box: viewportScale.box(drawn),
       transform: viewportScale,
       labels,
-      valueAngle: i.gaugeStartAngle + valueRatio * i.gaugeAngleRange,
+      valueAngle: START_ANGLE + valueRatio * ANGLE_RANGE,
     };
   }
 
@@ -234,14 +227,14 @@ export class Gauge
       stroke: gray.l5,
       radius: { inner: i.innerRadius, outer: i.outerRadius },
       position: i.centerPos,
-      angle: { lower: i.gaugeStartAngle, upper: i.gaugeEndAngle },
+      angle: { lower: START_ANGLE, upper: END_ANGLE },
       lineCap: "round",
     });
     canvas.circle({
       stroke: i.strokeColor,
       radius: { inner: i.innerRadius, outer: i.outerRadius },
       position: i.centerPos,
-      angle: { lower: i.gaugeStartAngle, upper: valueAngle },
+      angle: { lower: START_ANGLE, upper: valueAngle },
       lineCap: "round",
     });
   }

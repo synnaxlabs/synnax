@@ -779,8 +779,8 @@ class TestAgreement:
                 "remote sent data type code 0, which this codec does not know",
             ),
             (
-                _set(6, 17),
-                "remote sent data type code 17, which this codec does not know",
+                _set(6, 200),
+                "remote sent data type code 200, which this codec does not know",
             ),
             (
                 _set(6, 13),

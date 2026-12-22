@@ -61,7 +61,7 @@ var _ = Describe("Rack outages", func() {
 			if err := layer.UDP.Sockets.NewWriter(tx).Create(ctx, &socket); err != nil {
 				return err
 			}
-			return layer.RTSPCamera.NewWriter(tx).Create(ctx, &c)
+			return layer.RTSP.Cameras.NewWriter(tx).Create(ctx, &c)
 		})).To(Succeed())
 		for _, owner := range []resource.ID{
 			tcpserver.ResourceID(server.Key),

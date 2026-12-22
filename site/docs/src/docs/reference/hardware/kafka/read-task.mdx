@@ -65,7 +65,7 @@ The task reads a field into a channel only when the record binds the field to on
 3. Select the fields to record. You can select fields from more than one topic. Then
    click **Add** _N_ **fields**. Each group becomes a message in the ICD of the task,
    with a record for each key that has no record yet. A timestamp that the dialog finds
-   becomes the index of the message.
+   becomes the time field of the message.
 4. Click <Icon.Play /> (**Deploy and start**).
 
 The first message creates an ICD named after the cluster. For a topic with no records
@@ -214,8 +214,11 @@ The **Source** of a message sets the timestamps of its samples:
 - **Kafka timestamp** -> the timestamp of the Kafka record, in milliseconds. The
   default.
 - **Payload value** -> a timestamp **Field** of the message: ISO 8601, or Unix time in
-  seconds, milliseconds, microseconds, or nanoseconds. The value goes to the index
-  channel that the field binds.
+  seconds, milliseconds, microseconds, or nanoseconds.
+
+Each index channel takes the time of the first of these: a field of the message that
+writes the index channel, the time field when it writes no index channel, or the Kafka
+timestamp.
 
 Timestamps in an index channel must increase. A topic with more than one partition can
 deliver records out of time order. When a timestamp is not after the last one that the
@@ -304,9 +307,9 @@ their own:
 | `enum_values` | `[]`    | Maps text labels in the record to the values of a string field.                                                                                                                                                                                                |
 | `default`     |         | Written when the record value has nothing at the pointer. A read ignores a now or random default. Absent: a record with nothing at the pointer writes no value to any channel on the index channel of the field, and counts as [skipped](#skipped-of-records). |
 
-The bound channels of a message can be on more than one index channel. The timestamp
-field stamps only its own index channel, and the other index channels take the Kafka
-timestamp. One index channel belongs to one message of the task.
+The bound channels of a message can be on more than one index channel. See
+[timestamps](#timestamps) for the time that each index channel takes. One index channel
+belongs to one message of the task.
 
 <Divider.Divider x />
 

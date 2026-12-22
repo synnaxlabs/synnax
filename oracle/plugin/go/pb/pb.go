@@ -930,6 +930,9 @@ func (p *Plugin) buildMapValueConversion(
 	if isStringEnum(keyRef, data) {
 		return p.enumKeyMapConversion(typeRef, data)
 	}
+	if isUUID(keyRef, data) {
+		return p.uuidKeyMapConversion(typeRef, data)
+	}
 	keyName := dealiasPrimitive(keyRef, data.table).Name
 	mvc := p.buildMapElementConversion(typeRef, data)
 	if !narrowPrimitive(keyName) {
@@ -975,6 +978,65 @@ func (p *Plugin) enumKeyMapConversion(
 	mvc.ForwardKeyExpr = keyType + "(k)"
 	mvc.BackwardKeyExpr = "xpb.Enum[" + goKeyType + "](k)"
 	return mvc
+}
+
+// uuidKeyMapConversion returns the conversion data of a Map field whose key is a UUID,
+// which proto holds as a string. The backward conversion refuses a key that does not
+// parse.
+func (p *Plugin) uuidKeyMapConversion(
+	typeRef resolution.TypeRef, data *templateData,
+) *mapValueConversionData {
+	const keyType = "string"
+	mvc := directMapConversion(
+		p.buildMapElementConversion(typeRef, data),
+		keyType,
+		typeRef,
+		data,
+	)
+	if mvc == nil {
+		return nil
+	}
+	goKeyType, ok := p.uuidGoType(typeRef.TypeArgs[0], data)
+	if !ok {
+		return nil
+	}
+	mvc.GoMapType = "map[" + goKeyType + strings.TrimPrefix(
+		mvc.GoMapType,
+		"map["+keyType,
+	)
+	mvc.ForwardKeyExpr = "uuid.UUID(k).String()"
+	mvc.BackwardKeyExpr = uuidBackward(goKeyType, "k")
+	return mvc
+}
+
+// isUUID reports whether ref resolves to a UUID through aliases and distinct types.
+func isUUID(ref resolution.TypeRef, data *templateData) bool {
+	return key.ResolvePrimitive(ref, data.table) == "uuid"
+}
+
+// uuidGoType returns the Go type of ref, which resolves to a UUID, as the file's Go
+// code refers to it.
+func (p *Plugin) uuidGoType(
+	ref resolution.TypeRef,
+	data *templateData,
+) (string, bool) {
+	data.AddExternal("uuid")
+	resolved, ok := ref.Resolve(data.table)
+	return p.uuidElemGoName(ref, resolved, ok, data)
+}
+
+// uuidBackward returns the conversion of the proto string pbField to the UUID Go type
+// goType, which returns an error when the string does not parse.
+func uuidBackward(goType, pbField string) string {
+	if goType == "uuid.UUID" {
+		return "uuid.Parse(" + pbField + ")"
+	}
+	return fmt.Sprintf(
+		"func() (%s, error) { u, err := uuid.Parse(%s); return %s(u), err }()",
+		goType,
+		pbField,
+		goType,
+	)
 }
 
 // directMapConversion returns mvc, or, when mvc is nil, the conversion data of a map
@@ -1061,13 +1123,26 @@ func (p *Plugin) buildMapElementConversion(
 	typeRef resolution.TypeRef, data *templateData,
 ) *mapValueConversionData {
 	keyType := "string"
-	if !isStringEnum(typeRef.TypeArgs[0], data) {
+	if !isStringEnum(typeRef.TypeArgs[0], data) && !isUUID(typeRef.TypeArgs[0], data) {
 		keyType = primitiveToProtoType(
 			dealiasPrimitive(typeRef.TypeArgs[0], data.table).Name,
 		)
 	}
 	valArg := dealiasPrimitive(typeRef.TypeArgs[1], data.table)
 
+	if isUUID(valArg, data) {
+		goValType, ok := p.uuidGoType(valArg, data)
+		if !ok {
+			return nil
+		}
+		return &mapValueConversionData{
+			GoMapType:         fmt.Sprintf("map[%s]%s", keyType, goValType),
+			PBMapType:         fmt.Sprintf("map[%s]string", keyType),
+			ForwardValueExpr:  "uuid.UUID(v).String()",
+			BackwardValueExpr: uuidBackward(goValType, "v"),
+			BackwardHasError:  true,
+		}
+	}
 	if resolution.IsPrimitive(valArg.Name) {
 		return p.primitiveMapElementConversion(keyType, valArg.Name, data)
 	}

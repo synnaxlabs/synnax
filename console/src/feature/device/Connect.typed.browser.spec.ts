@@ -93,6 +93,13 @@ describe("Device.useConnectModal for MQTT", () => {
   });
 });
 
+describe("Device.useConnectModal for RTSP", () => {
+  it("should open the camera form from the picker", async () => {
+    await openPicker("rtsp");
+    expect(await screen.findByPlaceholderText("Camera name")).toBeTruthy();
+  });
+});
+
 describe("Device.useConnectModal for Sift", () => {
   it("should open the typed environment form from the picker", async () => {
     await openPicker("sift");
