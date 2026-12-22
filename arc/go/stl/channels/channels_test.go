@@ -1854,7 +1854,7 @@ var _ = Describe("Channel", func() {
 			)
 
 			It(
-				"Should fire once on each stamp of a clock when a repeat holds later stamps",
+				"Should fire once on each stamp of a clock when a repeat brings new ones",
 				func(ctx SpecContext) {
 					src := newSource("s0", 31)
 					writeIndex(31, st(3, 0), 100, 101)
