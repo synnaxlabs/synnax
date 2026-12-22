@@ -38,7 +38,7 @@ var _ = Describe("Check: takeovers of channels with no index", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		fsys = fs.NewMem()
-		db = openTestDB(ctx, fsys, true, cesium.WithClockKeys(
+		db = openTestDB(ctx, fsys, cesium.WithClockKeys(
 			func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
 				keys := make([]cesium.ChannelKey, n)
 				for i := range keys {

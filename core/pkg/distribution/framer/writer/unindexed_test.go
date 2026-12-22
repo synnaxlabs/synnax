@@ -44,7 +44,7 @@ var _ = Describe("Channels with no index", func() {
 	BeforeEach(func(ctx SpecContext) {
 		fsys = fs.NewMem()
 		// The clock keys that storage leases name no channel.
-		db = openTestDB(ctx, fsys, true, cesium.WithClockKeys(
+		db = openTestDB(ctx, fsys, cesium.WithClockKeys(
 			func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
 				keys := make([]cesium.ChannelKey, n)
 				for i := range keys {
