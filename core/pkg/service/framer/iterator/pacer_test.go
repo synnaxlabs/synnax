@@ -14,6 +14,7 @@ import (
 	"math"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -24,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
@@ -168,6 +170,24 @@ var _ = Describe("Pacer", Ordered, func() {
 	seconds := func(s float64) float32 { return float32(s) }
 	tens := func(s float64) float32 { return float32(10 * s) }
 
+	// createPaced creates calc with the channel that its expression names first as its
+	// primary input.
+	createPaced := func(
+		ctx SpecContext,
+		calc calctestutil.Calculation,
+	) (channel.Channel, error) {
+		first, _, _ := strings.Cut(strings.TrimPrefix(calc.Expression, "return "), " ")
+		var primary channel.Channel
+		if err := channelSvc.NewRetrieve().
+			Where(channel.MatchNames(first)).
+			Entry(&primary).
+			Exec(ctx, node.DB); err != nil {
+			return channel.Channel{}, err
+		}
+		calc.Primary = new(primary.Key())
+		return creator.Create(ctx, calc)
+	}
+
 	// read returns the series of each key over a read of cfg in steps of span.
 	read := func(
 		ctx SpecContext,
@@ -216,7 +236,7 @@ var _ = Describe("Pacer", Ordered, func() {
 		) {
 			create(ctx, "held_fast", span(1, 10), seconds)
 			create(ctx, "held_slow", []float64{2, 5, 8}, tens)
-			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			calc := MustSucceed(createPaced(ctx, calctestutil.Calculation{
 				Name:       "held",
 				Expression: "return held_fast + held_slow",
 			}))
@@ -235,7 +255,7 @@ var _ = Describe("Pacer", Ordered, func() {
 			func(ctx SpecContext) {
 				create(ctx, "loaded_fast", span(1, 10), seconds)
 				create(ctx, "loaded_slow", []float64{2, 5, 8}, tens)
-				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				calc := MustSucceed(createPaced(ctx, calctestutil.Calculation{
 					Name:       "loaded",
 					Expression: "return loaded_fast + loaded_slow",
 				}))
@@ -278,7 +298,7 @@ var _ = Describe("Pacer", Ordered, func() {
 					telem.NewSeriesV[int32](80, 90),
 				}))).To(BeTrue())
 				Expect(w.Close()).To(Succeed())
-				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				calc := MustSucceed(createPaced(ctx, calctestutil.Calculation{
 					Name:       name,
 					Expression: "return " + name + "_fast + f32(" + name + "_slow)",
 				}))
@@ -317,7 +337,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				Name:       prefix + "_scaled",
 				Expression: "return " + prefix + "_slow * 2",
 			}))
-			return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			return MustSucceed(createPaced(ctx, calctestutil.Calculation{
 				Name:       prefix,
 				Expression: "return " + prefix + "_fast + " + prefix + "_scaled",
 			}))
@@ -489,7 +509,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				Name:       "base_scaled",
 				Expression: "return base_slow * 2",
 			}))
-			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			calc := MustSucceed(createPaced(ctx, calctestutil.Calculation{
 				Name:       "base",
 				Expression: "return base_fast + base_scaled",
 			}))
@@ -509,7 +529,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				Name:       "stamped_secs",
 				Expression: "return f32(stamped_slow_time) / 1000000000.0",
 			}))
-			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			calc := MustSucceed(createPaced(ctx, calctestutil.Calculation{
 				Name:       "stamped",
 				Expression: "return stamped_fast + stamped_secs",
 			}))
@@ -528,7 +548,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				create(ctx, "gap_fast", span(1, 25), seconds)
 				slow, slowIndex := create(ctx, "gap_slow", span(1, 5), tens)
 				write(ctx, slowIndex, slow, span(20, 24), tens)
-				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				calc := MustSucceed(createPaced(ctx, calctestutil.Calculation{
 					Name:       "gap",
 					Expression: "return gap_fast + gap_slow",
 				}))
@@ -567,7 +587,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				for m := 1.0; m <= 40; m++ {
 					slowSeconds = append(slowSeconds, 60*m)
 				}
-				create(
+				fast, _ := create(
 					ctx,
 					prefix+"_fast",
 					fastSeconds,
@@ -583,6 +603,7 @@ var _ = Describe("Pacer", Ordered, func() {
 					Name:       prefix,
 					Expression: "return " + prefix + "_fast + " + prefix + "_slow",
 				}
+				calc.Primary = new(fast.Key())
 				primary := fastSeconds
 				if slowPrimary {
 					calc.Primary, primary = new(slow.Key()), slowSeconds
@@ -650,7 +671,7 @@ var _ = Describe("Pacer", Ordered, func() {
 		) {
 			create(ctx, "latest_fast", span(1, 10), seconds)
 			create(ctx, "latest_slow", span(1, 12), tens)
-			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			calc := MustSucceed(createPaced(ctx, calctestutil.Calculation{
 				Name:       "latest",
 				Expression: "return latest_fast + latest_slow",
 			}))
@@ -671,7 +692,7 @@ var _ = Describe("Pacer", Ordered, func() {
 			func(ctx SpecContext) {
 				create(ctx, "seek_max_fast", span(1, 10), seconds)
 				create(ctx, "seek_max_slow", span(1, 12), tens)
-				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				calc := MustSucceed(createPaced(ctx, calctestutil.Calculation{
 					Name:       "seek_max",
 					Expression: "return seek_max_fast + seek_max_slow",
 				}))
@@ -691,7 +712,7 @@ var _ = Describe("Pacer", Ordered, func() {
 			func(ctx SpecContext) {
 				create(ctx, "latest_quiet_fast", span(1, 10), seconds)
 				create(ctx, "latest_quiet_slow", span(1, 3), tens)
-				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				calc := MustSucceed(createPaced(ctx, calctestutil.Calculation{
 					Name:       "latest_quiet",
 					Expression: "return latest_quiet_fast + latest_quiet_slow",
 				}))
@@ -715,7 +736,7 @@ var _ = Describe("Pacer", Ordered, func() {
 			const day = 86_400
 			create(ctx, "day_fast", span(day+1, day+5), seconds)
 			create(ctx, "day_slow", []float64{1}, tens)
-			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			calc := MustSucceed(createPaced(ctx, calctestutil.Calculation{
 				Name:       "day",
 				Expression: "return day_fast + day_slow",
 			}))
@@ -735,7 +756,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				slow = append(slow, s)
 			}
 			create(ctx, "limited_slow", slow, tens)
-			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			calc := MustSucceed(createPaced(ctx, calctestutil.Calculation{
 				Name:       "limited",
 				Expression: "return limited_fast + limited_slow",
 			}))
@@ -765,7 +786,7 @@ var _ = Describe("Pacer", Ordered, func() {
 		) {
 			create(ctx, "prev_fast", span(1, 20), seconds)
 			create(ctx, "prev_slow", []float64{1, 4, 7, 10, 13, 16, 19}, tens)
-			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			calc := MustSucceed(createPaced(ctx, calctestutil.Calculation{
 				Name:       "prev",
 				Expression: "return prev_fast + prev_slow",
 			}))
@@ -791,7 +812,7 @@ var _ = Describe("Pacer", Ordered, func() {
 		It("Should give a fixed span the output of its stamps", func(ctx SpecContext) {
 			create(ctx, "fixed_fast", span(1, 12), seconds)
 			create(ctx, "fixed_slow", []float64{1, 3, 5, 7, 9, 11}, tens)
-			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			calc := MustSucceed(createPaced(ctx, calctestutil.Calculation{
 				Name:       "fixed",
 				Expression: "return fixed_fast + fixed_slow",
 			}))
@@ -826,7 +847,7 @@ var _ = Describe("Pacer", Ordered, func() {
 			func(ctx SpecContext) {
 				create(ctx, "beside_fast", span(1, 10), seconds)
 				slow, slowIndex := create(ctx, "beside_slow", []float64{2, 5, 8}, tens)
-				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				calc := MustSucceed(createPaced(ctx, calctestutil.Calculation{
 					Name:       "beside",
 					Expression: "return beside_fast + beside_slow",
 				}))
@@ -847,7 +868,7 @@ var _ = Describe("Pacer", Ordered, func() {
 			func(ctx SpecContext) {
 				_, fastIndex := create(ctx, "own_fast", span(1, 10), seconds)
 				create(ctx, "own_slow", []float64{2, 5, 8}, tens)
-				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				calc := MustSucceed(createPaced(ctx, calctestutil.Calculation{
 					Name:       "own",
 					Expression: "return own_fast + own_slow",
 				}))
@@ -863,7 +884,7 @@ var _ = Describe("Pacer", Ordered, func() {
 			func(ctx SpecContext) {
 				fast, fastIndex := create(ctx, "back_fast", span(1, 12), seconds)
 				create(ctx, "back_slow", []float64{1, 3, 5, 7, 9, 11}, tens)
-				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				calc := MustSucceed(createPaced(ctx, calctestutil.Calculation{
 					Name:       "back",
 					Expression: "return back_fast + back_slow",
 				}))
@@ -888,7 +909,7 @@ var _ = Describe("Pacer", Ordered, func() {
 			func(ctx SpecContext) {
 				fast, fastIndex := create(ctx, "end_fast", span(1, 12), seconds)
 				create(ctx, "end_slow", []float64{1, 3, 5, 7, 9, 11}, tens)
-				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				calc := MustSucceed(createPaced(ctx, calctestutil.Calculation{
 					Name:       "end_back",
 					Expression: "return end_fast + end_slow",
 				}))
@@ -910,6 +931,177 @@ var _ = Describe("Pacer", Ordered, func() {
 		)
 	})
 
+	Describe("No primary", func() {
+		// every returns n seconds from first, step apart.
+		every := func(first, step float64, n int) []float64 {
+			out := make([]float64, n)
+			for i := range out {
+				out[i] = first + step*float64(i)
+			}
+			return out
+		}
+		// sum creates prefix_a and prefix_b, each with a stretch of samples for each
+		// element of its seconds, and returns prefix as prefix_a + prefix_b.
+		sum := func(
+			ctx SpecContext,
+			prefix string,
+			a, b [][]float64,
+		) channel.Channel {
+			GinkgoHelper()
+			for _, in := range []struct {
+				name      string
+				stretches [][]float64
+				value     func(float64) float32
+			}{{prefix + "_a", a, seconds}, {prefix + "_b", b, tens}} {
+				data, index := create(ctx, in.name, in.stretches[0], in.value)
+				for _, stretch := range in.stretches[1:] {
+					write(ctx, index, data, stretch, in.value)
+				}
+			}
+			return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       prefix,
+				Expression: "return " + prefix + "_a + " + prefix + "_b",
+			}))
+		}
+		// output is an output of a calculation, with its number on the clock.
+		type output struct {
+			stamp  telem.TimeStamp
+			value  float32
+			number telem.Alignment
+		}
+		outputsOf := func(calc channel.Channel, frames ...framer.Frame) []output {
+			GinkgoHelper()
+			own := compiler.OwnClock(calc.Key())
+			var out []output
+			for _, fr := range frames {
+				data, time := fr.Get(calc.Key()).Series, fr.Get(own).Series
+				Expect(time).To(HaveLen(len(data)))
+				for i, d := range data {
+					Expect(d.Clock).To(Equal(uint32(own)))
+					Expect(time[i].AlignmentBounds()).To(Equal(d.AlignmentBounds()))
+					stamps := time[i].Unmarshal[telem.TimeStamp]()
+					for k, v := range d.Unmarshal[float32]() {
+						out = append(out, output{
+							stamp:  stamps[k],
+							value:  v,
+							number: d.Alignment.AddSamples(uint32(k)),
+						})
+					}
+				}
+			}
+			return out
+		}
+		// outputs returns the outputs of calc in a read of bounds in chunks of size
+		// samples.
+		outputs := func(
+			ctx SpecContext,
+			calc channel.Channel,
+			bounds telem.TimeRange,
+			size int64,
+		) []output {
+			GinkgoHelper()
+			iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+				Keys:      []channel.Key{calc.Key()},
+				Bounds:    bounds,
+				ChunkSize: size,
+			}))
+			var frames []framer.Frame
+			for ok := iter.SeekFirst() && iter.Next(iterator.AutoSpan); ok; {
+				frames = append(frames, iter.Value())
+				ok = iter.Next(iterator.AutoSpan)
+			}
+			Expect(iter.Close()).To(Succeed())
+			return outputsOf(calc, frames...)
+		}
+
+		It("Should give an output for each sample of a fast input", func(
+			ctx SpecContext,
+		) {
+			calc := sum(
+				ctx,
+				"lead",
+				[][]float64{every(1, 0.25, 13)},
+				[][]float64{every(1.1, 1, 3)},
+			)
+			got := outputs(ctx, calc, telem.TimeRangeMax, 0)
+			at, values := make([]telem.TimeStamp, len(got)), make([]float32, len(got))
+			for i, o := range got {
+				at[i], values[i] = o.stamp, o.value
+			}
+			Expect(at).To(Equal(stampsAt(every(1.25, 0.25, 12)...)))
+			want := make([]float32, 12)
+			for i, s := range every(1.25, 0.25, 12) {
+				held := 11.0
+				if s >= 2.1 {
+					held = 21
+				}
+				if s >= 3.1 {
+					held = 31
+				}
+				want[i] = float32(s + held)
+			}
+			Expect(values).To(Equal(want))
+		})
+
+		DescribeTable("Should give a read of a part the outputs of a full read, with "+
+			"their numbers",
+			func(ctx SpecContext, prefix string, a, b [][]float64) {
+				calc := sum(ctx, prefix, a, b)
+				full := outputs(ctx, calc, telem.TimeRangeMax, 0)
+				Expect(full).ToNot(BeEmpty())
+				for _, bounds := range []telem.TimeRange{
+					{Start: 0, End: secs(9)},
+					{Start: secs(9), End: telem.TimeStampMax},
+					{Start: secs(7.3), End: secs(14.6)},
+				} {
+					want := slices.Clone(full)
+					want = slices.DeleteFunc(want, func(o output) bool {
+						return o.stamp < bounds.Start || o.stamp >= bounds.End
+					})
+					for _, size := range []int64{0, 3} {
+						Expect(outputs(ctx, calc, bounds, size)).
+							To(Equal(want), "%v in chunks of %d", bounds, size)
+					}
+				}
+			},
+			Entry("with a fast input that leads", "part_lead",
+				[][]float64{every(1, 0.25, 80)}, [][]float64{every(1.1, 1, 20)}),
+			Entry("with two inputs at one rate", "part_even",
+				[][]float64{every(1, 0.25, 80)}, [][]float64{every(1.1, 0.25, 80)}),
+			Entry("with two slow inputs", "part_slow",
+				[][]float64{every(1, 5, 4)}, [][]float64{every(3, 4, 5)}),
+			Entry("with a fast input that stops", "part_stops",
+				[][]float64{every(1, 0.25, 30)}, [][]float64{every(1.1, 1, 20)}),
+			Entry("with an input in several stretches", "part_sessions",
+				[][]float64{every(1, 0.25, 80)}, [][]float64{{2}, {8}, {14}}),
+		)
+
+		It("Should give a read back the outputs of a full read", func(
+			ctx SpecContext,
+		) {
+			calc := sum(
+				ctx,
+				"back_own",
+				[][]float64{every(1, 0.25, 40)},
+				[][]float64{every(1.1, 1, 10)},
+			)
+			iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+				Keys:      []channel.Key{calc.Key()},
+				Bounds:    telem.TimeRangeMax,
+				ChunkSize: 7,
+			}))
+			var frames []framer.Frame
+			for ok := iter.SeekLast() && iter.Prev(iterator.AutoSpan); ok; {
+				frames = append(frames, iter.Value())
+				ok = iter.Prev(iterator.AutoSpan)
+			}
+			Expect(iter.Close()).To(Succeed())
+			slices.Reverse(frames)
+			Expect(outputsOf(calc, frames...)).
+				To(Equal(outputs(ctx, calc, telem.TimeRangeMax, 0)))
+		})
+	})
+
 	Describe("Operations", func() {
 		DescribeTable(
 			"Should give a windowed read from inside a window the values of a full read",
@@ -926,7 +1118,7 @@ var _ = Describe("Pacer", Ordered, func() {
 					span(1, 20),
 					func(float64) float32 { return 0 },
 				)
-				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				calc := MustSucceed(createPaced(ctx, calctestutil.Calculation{
 					Name:       prefix,
 					Expression: "return " + prefix + "_fast + " + prefix + "_slow",
 					Operations: []calculation.Operation{{Variant: variant}},
@@ -1020,7 +1212,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				return float32(20 - s)
 			})
 			create(ctx, "running_slow", span(1, 10), func(float64) float32 { return 0 })
-			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			calc := MustSucceed(createPaced(ctx, calctestutil.Calculation{
 				Name:       "running",
 				Expression: "return running_fast + running_slow",
 				Operations: []calculation.Operation{{
@@ -1045,7 +1237,7 @@ var _ = Describe("Pacer", Ordered, func() {
 		) {
 			create(ctx, "slope_fast", span(1, 10), tens)
 			create(ctx, "slope_slow", span(1, 10), func(float64) float32 { return 0 })
-			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			calc := MustSucceed(createPaced(ctx, calctestutil.Calculation{
 				Name:       "slope",
 				Expression: "return slope_fast + slope_slow",
 				Operations: []calculation.Operation{{
@@ -1076,7 +1268,7 @@ var _ = Describe("Pacer", Ordered, func() {
 			) {
 				fast, fastIndex := create(ctx, name+"_fast", span(1, 12), seconds)
 				create(ctx, name+"_slow", []float64{1, 3, 5, 7, 9, 11}, tens)
-				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				calc := MustSucceed(createPaced(ctx, calctestutil.Calculation{
 					Name:       name,
 					Expression: "return " + name + "_fast + " + name + "_slow",
 				}))
@@ -1204,7 +1396,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				create(ctx, prefix+"_slow", []float64{1, 3, 5, 7, 9, 11}, tens)
 				keys := []channel.Key{fast.Key(), fastIndex.Key()}
 				if calculated {
-					calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					calc := MustSucceed(createPaced(ctx, calctestutil.Calculation{
 						Name:       prefix,
 						Expression: "return " + prefix + "_fast + " + prefix + "_slow",
 					}))

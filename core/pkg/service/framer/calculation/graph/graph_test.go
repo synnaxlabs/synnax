@@ -1395,6 +1395,87 @@ var _ = Describe("Graph", func() {
 					Error().To(MatchError(ContainSubstring("cannot return")))
 			},
 		)
+		DescribeTable(
+			"Should recompile downstream calcs when the upstream clock changes",
+			func(
+				ctx SpecContext,
+				prefix, expression string,
+				clock func(upstream, index channel.Channel) channel.Key,
+			) {
+				index := channel.Channel{
+					Name:     prefix + "_time",
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					w := channelSvc.NewWriter(tx)
+					if err := w.Create(ctx, &index); err != nil {
+						return err
+					}
+					return w.CreateMany(ctx, &[]channel.Channel{
+						{
+							Name:       prefix + "_a",
+							DataType:   telem.Int64T,
+							LocalIndex: index.LocalKey,
+						},
+						{
+							Name:       prefix + "_b",
+							DataType:   telem.Int64T,
+							LocalIndex: index.LocalKey,
+						},
+						{Name: prefix + "_v", DataType: telem.Int64T, Virtual: true},
+					})
+				})).To(Succeed())
+				upstream := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       prefix + "_up",
+					Expression: "return " + prefix + "_a",
+				}))
+				MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       prefix + "_mid",
+					Expression: "return " + prefix + "_up * 2",
+				}))
+				down := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       prefix + "_down",
+					Expression: "return " + prefix + "_mid * 2",
+				}))
+				clocks := func() []channel.Key {
+					flat := g.CalculateFlat()
+					out := make([]channel.Key, len(flat))
+					for i, m := range flat {
+						out[i] = m.Clock
+					}
+					return out
+				}
+				Expect(add(ctx, g, down)).To(Succeed())
+				Expect(clocks()).To(Equal(
+					[]channel.Key{index.Key(), index.Key(), index.Key()},
+				))
+				setExpression(ctx, &upstream, expression)
+				Expect(update(ctx, g, upstream)).To(Succeed())
+				want := clock(upstream, index)
+				Expect(clocks()).To(Equal([]channel.Key{want, want, want}))
+			},
+			Entry(
+				"to a clock of its own",
+				"clock_own",
+				"return clock_own_a + clock_own_b",
+				func(upstream, _ channel.Channel) channel.Key {
+					return compiler.OwnClock(upstream.Key())
+				},
+			),
+			Entry(
+				"to none",
+				"clock_none",
+				"return clock_none_v",
+				func(channel.Channel, channel.Channel) channel.Key { return 0 },
+			),
+			Entry(
+				"to the clock of an index",
+				"clock_index",
+				"return clock_index_time",
+				func(_, index channel.Channel) channel.Key { return index.Key() },
+			),
+		)
 		It(
 			"Should cascade recompilation through a three-level chain",
 			func(ctx SpecContext) {
