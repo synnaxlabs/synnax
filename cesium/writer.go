@@ -37,6 +37,8 @@ type Writer struct {
 	// lock guards the writer against a Handoff and a SyncClock of another session. The
 	// groups share it.
 	lock *writerLock
+	// order is the place of the writer in the lock order of a Handoff.
+	order uint64
 	// autoCommit commits each Write right after it writes.
 	autoCommit bool
 	// err is the error that broke the writer.
@@ -68,9 +70,6 @@ type Writer struct {
 // writerLock is the lock of one Writer.
 type writerLock struct {
 	sync.Mutex
-	// order is the place of the writer in the lock order of a Handoff. No two writers
-	// have the same one.
-	order uint64
 	// waits counts the releases for a wait. The lock guards it.
 	waits int
 }

@@ -280,6 +280,7 @@ func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (*Writer, er
 	}
 	w := &Writer{
 		lock:       groups[0].lock,
+		order:      db.writers.Add(1),
 		autoCommit: *cfg.EnableAutoCommit,
 		guard:      &db.guard,
 		groups:     groups,

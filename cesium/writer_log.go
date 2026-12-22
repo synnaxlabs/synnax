@@ -297,7 +297,7 @@ func (db *DB) openLogWriters(
 	picks := false
 	opens := make([]logGroup, len(groups))
 	writers := make([]*logWriter, len(groups))
-	lock, due := &writerLock{order: db.writers.Add(1)}, make(chan struct{}, 1)
+	lock, due := new(writerLock), make(chan struct{}, 1)
 	for i, g := range groups {
 		cfg.Clock, cfg.Channels = g.Index, lo.Uniq(g.Keys)
 		var err error
