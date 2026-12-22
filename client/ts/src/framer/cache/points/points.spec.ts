@@ -921,7 +921,7 @@ describe("Points", () => {
         const leftRange = grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile: left });
         stalled = true;
         // The block gives way to history once the commit point passes it.
-        const committed = leftRange.end.add(cacheReader.COMMIT_MARGIN);
+        const committed = leftRange.end.add(cacheReader.CALCULATION_COMMIT_MARGIN);
         while (!core.now().after(committed)) {
           core.advance(TimeSpan.milliseconds(500));
           await sleep.sleep(TimeSpan.milliseconds(5));
@@ -931,7 +931,7 @@ describe("Points", () => {
           .toBe(true);
         expect(store.raw(calc.key, left).covers(leftRange)).toBe(false);
         // The window reaches 30 s back, into the block that refills.
-        const reach = leftRange.end.sub(TimeSpan.seconds(25));
+        const reach = leftRange.end.sub(TimeSpan.seconds(20));
         const firstDrawn = (): TimeStamp =>
           points
             .value()
@@ -967,8 +967,8 @@ describe("Points", () => {
     it("should give history a calculation's samples that a catch-up read trusted past the commit point", async () => {
       const tile = cacheBlock.rawTile(START.add(TimeSpan.minutes(10)));
       const { end } = grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile });
-      // The catch-up read fills the last 1.5 s of the block, from the commit point to
-      // the clock, and the stream writes none of the block.
+      // The catch-up read fills the block up to the clock, past the commit point, and
+      // the stream writes none of the block.
       const core = new SyntheticCore({
         rate: Rate.hz(100),
         start: START,
@@ -998,7 +998,7 @@ describe("Points", () => {
         core.pause([calc.key], TimeSpan.milliseconds(500));
         // An input that arrives late changes the history of the trusted samples.
         core.rewrite(calc.key, trusted, 1000);
-        while (!core.now().after(end.add(cacheReader.COMMIT_MARGIN))) {
+        while (!core.now().after(end.add(cacheReader.CALCULATION_COMMIT_MARGIN))) {
           core.advance(TimeSpan.milliseconds(500));
           await sleep.sleep(TimeSpan.milliseconds(5));
         }

@@ -223,6 +223,33 @@ describe("Latest of a calculation that a read numbers anew", () => {
       },
     );
 
+    it.each([
+      ["with no value served during the new read", false],
+      ["with a value served during the new read", true],
+    ])("should keep each output once after a lost link, %s", async (_, served) => {
+      const c = await create(exact, 12);
+      await c.streams();
+      await c.expectOutputs(12);
+      c.stream(12, 14);
+      await c.expectOutputs(14);
+      const { promise, resolve } = Promise.withResolvers<void>();
+      c.history.gate = promise;
+      const reads = c.reads.length;
+      c.core.disconnect();
+      // The Core made outputs 14 to 17 while the link was down.
+      c.history.stored = 18;
+      c.core.reconnect();
+      await c.streams();
+      await expect.poll(() => c.reads.length, POLL).toBeGreaterThan(reads);
+      c.stream(16, 20);
+      if (served) c.latest.value();
+      resolve();
+      await c.expectOutputs(20);
+      c.stream(20, 24);
+      await c.expectOutputs(24);
+      await c.close();
+    });
+
     it("should keep the times of outputs shown before a late read", async () => {
       const c = await create(exact, 12);
       c.history.fail = true;
