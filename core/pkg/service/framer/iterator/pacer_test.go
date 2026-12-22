@@ -325,7 +325,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				Expect(iter.SeekFirst()).To(BeTrue())
 				out := make(map[channel.Key][]telem.Series)
 				// A Next over the gap finds no samples and returns false.
-				var found []bool
+				found := make([]bool, 0, 7)
 				for range 7 {
 					found = append(found, iter.Next(2*telem.Second))
 					for key, s := range iter.Value().Entries() {
@@ -539,9 +539,8 @@ var _ = Describe("Pacer", Ordered, func() {
 
 		DescribeTable("Should give every value of a join on a primary with gaps",
 			func(ctx SpecContext, prefix string, nested bool) {
-				var primary []float64
-				fast, index := create(ctx, prefix+"_fast", span(1, 4), seconds)
-				primary = append(primary, span(1, 4)...)
+				primary := span(1, 4)
+				fast, index := create(ctx, prefix+"_fast", primary, seconds)
 				for _, start := range []float64{11, 21, 31} {
 					write(ctx, index, fast, span(start, start+3), seconds)
 					primary = append(primary, span(start, start+3)...)
