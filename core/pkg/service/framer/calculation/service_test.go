@@ -677,6 +677,51 @@ var _ = Describe("Calculation", Ordered, func() {
 			Expect(series.Data).To(Equal([]byte{0, 1}))
 		})
 
+		DescribeTable("Should give the time of a channel with no index after its type "+
+			"changes", func(ctx SpecContext, next telem.Series) {
+			bases := []channel.Channel{{
+				Name:     UniqueChannelName(),
+				DataType: telem.Int64T,
+				Virtual:  true,
+			}}
+			w, sOutlet, calcs, cancel := open(
+				ctx,
+				nil,
+				&bases,
+				[]calctestutil.Calculation{{
+					Name:       UniqueChannelName(),
+					Expression: fmt.Sprintf("return time.of(%s)", bases[0].Name),
+				}},
+				channel.KeysFromChannels,
+			)
+			defer cancel()
+			timesOf := func(data telem.Series) []telem.TimeStamp {
+				GinkgoHelper()
+				start := telem.Now()
+				Expect(w.Write(clocked(frame.NewUnary(bases[0].Key(), data)))).
+					To(BeTrue())
+				var res framer.StreamerResponse
+				Eventually(sOutlet.Outlet()).Should(Receive(&res))
+				out := res.Frame.Get(calcs[0].Key()).Series
+				Expect(out).To(HaveLen(1))
+				stamps := out[0].Unmarshal[telem.TimeStamp]()
+				Expect(stamps).To(HaveLen(2))
+				Expect(stamps[1]).To(BeNumerically(">", stamps[0]))
+				Expect(stamps[0]).To(BeNumerically("~", start, 5*telem.SecondTS))
+				return stamps
+			}
+			before := timesOf(telem.NewSeriesV[int64](1, 3))
+			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).
+					ChangeDataType(ctx, bases[0].Key(), next.DataType)
+			})).To(Succeed())
+			flushChanges(ctx)
+			Expect(timesOf(next)[0]).To(BeNumerically(">", before[1]))
+		},
+			Entry("to another number", telem.NewSeriesV[float32](1.5, 2.5)),
+			Entry("to text", telem.NewSeriesV("a", "b")),
+		)
+
 		// The slow input holds the samples 10, 20, and 30 from before the change.
 		DescribeTable("Should start a calculation on stored samples from before the "+
 			"change", func(ctx SpecContext, after []float64, want float64) {
