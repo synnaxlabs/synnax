@@ -140,18 +140,20 @@ inline std::optional<x::telem::Frame> last_before(
 constexpr size_t MOST_SAMPLES = 1 << 16;
 constexpr size_t MOST_SAMPLE_BYTES = MOST_SAMPLES << 10;
 
-/// @brief reads the newest stored sample of a channel at or before at, and each later
-/// one. When there are later ones, it can also return samples before those. It reads
-/// back from the newest one, and stops at MOST_SAMPLES or MOST_SAMPLE_BYTES.
+/// @brief reads the newest stored samples of a channel at or before at, and each later
+/// one. It can also return samples before those. It reads back from the newest one, and
+/// stops at MOST_SAMPLES or MOST_SAMPLE_BYTES.
 /// @param channel the key of the channel.
 /// @param type the data type of the channel.
+/// @param before the number of samples to read at or before at, at least 1.
 /// @returns a frame of the samples in the order of their stamps, which stamps_of gives,
 /// empty when the channel holds none, and the error of the read.
 inline std::pair<x::telem::Frame, x::errors::Error> samples_from(
     const synnax::framer::Client &client,
     const synnax::channel::Key channel,
     const x::telem::DataType &type,
-    const x::telem::Timestamp at
+    const x::telem::Timestamp at,
+    const size_t before = 1
 ) {
     auto [it, open_err] = client.open_iterator({
         .channels = {channel},
@@ -163,9 +165,9 @@ inline std::pair<x::telem::Frame, x::errors::Error> samples_from(
     std::vector<x::telem::Frame> steps;
     size_t samples = 0;
     size_t bytes = 0;
-    bool reached = false;
+    size_t reached = 0;
     auto [ok, err] = it.seek_le(x::telem::TIMESTAMP_MAX);
-    while (ok && !err && !reached && samples < MOST_SAMPLES &&
+    while (ok && !err && reached < before && samples < MOST_SAMPLES &&
            bytes < MOST_SAMPLE_BYTES) {
         std::tie(ok, err) = it.prev();
         if (!ok || err) break;
@@ -174,10 +176,16 @@ inline std::pair<x::telem::Frame, x::errors::Error> samples_from(
             samples += s.size();
             bytes += s.byte_size();
             const auto stamps = stamps_of(it.value, channel, s);
-            if (!stamps.has_value() || stamps->at<x::telem::Timestamp>(0) <= at)
-                reached = true;
+            if (!stamps.has_value()) {
+                reached = before;
+                continue;
+            }
+            for (size_t i = 0; i < stamps->size() && reached < before; i++) {
+                if (stamps->at<x::telem::Timestamp>(static_cast<int>(i)) > at) break;
+                reached++;
+            }
         }
-        if (steps.empty())
+        if (steps.empty() && before == 1)
             if (auto last = last_before(it.value, channel, at); last.has_value())
                 it.value = std::move(*last);
         steps.push_back(std::move(it.value));

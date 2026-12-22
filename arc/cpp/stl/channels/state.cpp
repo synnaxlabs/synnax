@@ -510,6 +510,7 @@ std::optional<Time> State::time_of(
     );
     time.alignment = data.alignment;
     time.time_range = series->time_range;
+    time.clock = series->clock;
     return Time{.series = std::move(time), .arrival = arrival};
 }
 

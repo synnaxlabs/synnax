@@ -120,6 +120,16 @@ func (in leadInput) pushWhole(j *join.Join, i, from, to int) {
 // stretch of alignments on one clock.
 func (in leadInput) push(j *join.Join, i, from, to int) {
 	GinkgoHelper()
+	in.add(j.Push, i, from, to)
+}
+
+// add adds the samples of in from from to to as input i of a join with its Push or
+// Load, in a call for each stretch of alignments on one clock.
+func (in leadInput) add(
+	call func(i int, data, t telem.Series) error,
+	i, from, to int,
+) {
+	GinkgoHelper()
 	for from < to {
 		end := from + 1
 		for end < to && in.numbers[end] == in.numbers[end-1]+1 &&
@@ -132,7 +142,7 @@ func (in leadInput) push(j *join.Join, i, from, to int) {
 		}
 		t := telem.NewSeries(in.stamps[from:end])
 		t.Alignment, t.Clock = in.numbers[from], in.clocks[from]
-		Expect(j.Push(i, telem.NewSeries(vs), t)).To(Succeed())
+		Expect(call(i, telem.NewSeries(vs), t)).To(Succeed())
 		from = end
 	}
 }
@@ -370,15 +380,19 @@ var _ = Describe("Lead vectors", func() {
 	}
 })
 
+type leadLiveSamples struct {
+	Input  int      `json:"input"`
+	At     string   `json:"at"`
+	Stamps []string `json:"stamps"`
+}
+
 type leadLiveVector struct {
 	Name   string            `json:"name"`
 	Starts []telem.Alignment `json:"starts"`
 	Steps  []struct {
-		Push *struct {
-			Input  int      `json:"input"`
-			At     string   `json:"at"`
-			Stamps []string `json:"stamps"`
-		} `json:"push"`
+		// Push and Load add samples to an input. A load has no time.
+		Push *leadLiveSamples `json:"push"`
+		Load *leadLiveSamples `json:"load"`
 		Next *struct {
 			At      string       `json:"at"`
 			Outputs []leadOutput `json:"outputs"`
@@ -405,8 +419,12 @@ var _ = Describe("Live lead vectors", func() {
 			}))
 			pushed := make([][]telem.TimeStamp, len(v.Starts))
 			for step, s := range v.Steps {
-				if p := s.Push; p != nil {
+				add, p := j.Load, s.Load
+				if s.Push != nil {
+					add, p = j.Push, s.Push
 					now = parse(p.At)
+				}
+				if p != nil {
 					in := p.Input
 					from := len(pushed[in])
 					pushed[in] = append(pushed[in], parseAll(p.Stamps)...)
@@ -414,7 +432,7 @@ var _ = Describe("Live lead vectors", func() {
 						uint32(in+1),
 						v.Starts[in],
 						pushed[in],
-					).push(j, in, from, len(pushed[in]))
+					).add(add, in, from, len(pushed[in]))
 					continue
 				}
 				now = parse(s.Next.At)
@@ -534,9 +552,9 @@ func leadReference(
 
 // random returns an input of 50 to 250 samples about step apart: intervals on both
 // sides of the bounds of the rule, on a grid that makes inputs share stamps, with stops
-// on both sides of join.Stop, repeated stamps, and new domains. The intervals of some
-// inputs are short and long in turn, as those of a calculation of two inputs out of
-// step are.
+// on both sides of join.Stop, repeated stamps, some of them in long stretches, and new
+// domains. The intervals of some inputs are short and long in turn, as those of a
+// calculation of two inputs out of step are.
 func random(r *rand.Rand, clock uint32, step telem.TimeStamp) leadInput {
 	var (
 		in leadInput
@@ -544,6 +562,8 @@ func random(r *rand.Rand, clock uint32, step telem.TimeStamp) leadInput {
 		a  = telem.Alignment(r.Uint64())
 		// swing is how much the intervals are below and above step in turn.
 		swing telem.TimeStamp
+		// still is how many more samples repeat the last stamp.
+		still int
 	)
 	if r.IntN(3) == 0 {
 		swing = step * telem.TimeStamp(1+r.IntN(4)) / 5
@@ -566,6 +586,13 @@ func random(r *rand.Rand, clock uint32, step telem.TimeStamp) leadInput {
 			if r.IntN(8) == 0 {
 				a += telem.NewAlignment(1, 0)
 			}
+		case 4:
+			if r.IntN(16) == 0 {
+				still = 15 + r.IntN(60)
+			}
+		}
+		if still > 0 {
+			d, still = 0, still-1
 		}
 		t, a = t+d, a+1
 		in.stamps = append(in.stamps, t)
@@ -576,6 +603,65 @@ func random(r *rand.Rand, clock uint32, step telem.TimeStamp) leadInput {
 }
 
 var _ = Describe("Join with no primary", func() {
+	It("Should leave out a sample of a read whose stamp is before the newest one",
+		func() {
+			j := MustSucceed(join.New(join.Config{
+				Inputs:  floatInputs(1),
+				Primary: join.Automatic,
+			}))
+			Expect(j.Push(0, values(1, 2, 3), stamps(0, 5, 4, 6))).To(Succeed())
+			Expect(j.Push(0, values(4, 5), stamps(3, 5.5, 7))).To(Succeed())
+			var out join.Output
+			j.Next(telem.TimeStampMax, &out)
+			var got []telem.TimeStamp
+			var vs []float64
+			for _, run := range out.Runs {
+				got = append(got, times(run.Time)...)
+				vs = append(vs, floats(run.Values[0])...)
+			}
+			Expect(got).To(Equal(times(stamps(0, 5, 6, 7))))
+			Expect(vs).To(Equal([]float64{1, 3, 5}))
+		},
+	)
+
+	It("Should wait for a lead however many samples of an input share a stamp", func() {
+		var now telem.TimeStamp
+		j := MustSucceed(join.New(join.Config{
+			Inputs:  floatInputs(2),
+			Primary: join.Automatic,
+			Live:    true,
+			Now:     func() telem.TimeStamp { return now },
+		}))
+		lead := numbered(1, 0, []telem.TimeStamp{100 * ms, 200 * ms, 300 * ms})
+		still := make([]telem.TimeStamp, 100_000)
+		for k := range still {
+			still[k] = 350 * ms
+		}
+		// The sample at 320 ms waits, as input 0 leads if it goes on.
+		still[0], still[1] = 50*ms, 320*ms
+		other := numbered(2, 0, still)
+		other.push(j, 1, 0, 1)
+		now = 300 * ms
+		lead.push(j, 0, 0, 3)
+		var out join.Output
+		j.Next(telem.TimeStampMax, &out)
+		out.Reset()
+		now = 350 * ms
+		for from := 1; from < len(still); from += 1000 {
+			other.push(j, 1, from, min(len(still), from+1000))
+			j.Next(telem.TimeStampMax, &out)
+		}
+		Expect(leadOutputs(out)).To(BeEmpty())
+		now = MustBeOk(j.Wake())
+		j.Next(telem.TimeStampMax, &out)
+		got := leadOutputs(out)
+		Expect(got).To(HaveLen(2))
+		Expect(got[0].Stamp).To(Equal(320 * ms))
+		Expect(got[0].Samples).To(Equal([]int{2, 1}))
+		Expect(got[1].Stamp).To(Equal(350 * ms))
+		Expect(got[1].Samples).To(Equal([]int{2, len(still) - 1}))
+	})
+
 	for run := range uint64(200) {
 		It("Should read, read in part, and stream what the rule says", func() {
 			r := rand.New(rand.NewPCG(run, run^0x9e3779b97f4a7c15))

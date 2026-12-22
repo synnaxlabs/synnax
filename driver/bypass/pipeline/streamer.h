@@ -9,15 +9,19 @@
 
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "absl/log/log.h"
@@ -50,7 +54,6 @@ class Streamer final : public ::driver::pipeline::Streamer {
     std::shared_ptr<::driver::pipeline::StreamerFactory> factory;
     synnax::framer::StreamerConfig config;
     std::shared_ptr<Subscription> subscription;
-    std::shared_ptr<Bus> bus;
     x::breaker::Breaker breaker;
     /// @brief ends a reopen of the Core half that waits on the Core.
     std::shared_ptr<freighter::Canceler>
@@ -69,6 +72,13 @@ class Streamer final : public ::driver::pipeline::Streamer {
     bool server_done = false;
     std::atomic<bool> closed{false};
     x::errors::Error server_err{x::errors::NIL};
+
+    /// @brief the first and the last stamp of an index that the bus gave.
+    struct Shown {
+        std::int64_t first, last;
+    };
+    /// @brief the stamps of each index that the bus gave. Used only by poll().
+    std::unordered_map<synnax::channel::Key, Shown> shown;
 
     std::mutex notify_mu;
     std::condition_variable notify_cv;
@@ -96,13 +106,11 @@ public:
         std::unique_ptr<::driver::pipeline::Streamer> core,
         const x::errors::Error &open_err,
         std::shared_ptr<Subscription> subscription,
-        std::shared_ptr<Bus> bus,
         const x::breaker::Config &breaker_config
     ):
         factory(std::move(factory)),
         config(std::move(config)),
         subscription(std::move(subscription)),
-        bus(std::move(bus)),
         breaker(breaker_config),
         core(std::move(core)),
         channels(this->config.channels) {
@@ -121,15 +129,21 @@ public:
             if (local.frame.empty()) continue;
             VLOG(1) << "[bus.streamer] delivering local frame with "
                     << local.frame.size() << " channels (bypassed Core)";
+            this->record_shown(local.frame);
             return local;
         }
         std::lock_guard lock(this->server_mu);
-        if (this->server_frames.empty()) return std::nullopt;
-        auto core = std::move(this->server_frames.front());
-        this->server_frames.pop_front();
-        VLOG(1) << "[bus.streamer] delivering Core frame with " << core.frame.size()
-                << " channels";
-        return core;
+        while (!this->server_frames.empty()) {
+            auto core = std::move(this->server_frames.front());
+            this->server_frames.pop_front();
+            const bool sent_empty = core.frame.empty();
+            core.frame = this->drop_shown(std::move(core.frame));
+            if (core.frame.empty() && !sent_empty) continue;
+            VLOG(1) << "[bus.streamer] delivering Core frame with " << core.frame.size()
+                    << " channels";
+            return core;
+        }
+        return std::nullopt;
     }
 
     std::pair<x::telem::Frame, x::errors::Error> read() override {
@@ -192,6 +206,46 @@ public:
     }
 
 private:
+    /// @brief whether series holds the stamps of the index key.
+    static bool
+    is_index(const synnax::channel::Key key, const x::telem::Series &series) {
+        return key != 0 && series.clock == key && !series.empty();
+    }
+
+    /// @brief records the stamps of each index in a frame of the bus.
+    void record_shown(const x::telem::Frame &frame) {
+        for (const auto &[key, series]: frame) {
+            if (!is_index(key, series)) continue;
+            const auto first = series.at<std::int64_t>(0);
+            const auto last = series.at<std::int64_t>(-1);
+            const auto [it, added] = this->shown.try_emplace(key, Shown{first, last});
+            if (added) continue;
+            it->second.first = std::min(it->second.first, first);
+            it->second.last = std::max(it->second.last, last);
+        }
+    }
+
+    /// @brief removes from the channels of a Core frame each index whose stamps the bus
+    /// already gave, which the Core sends again beside the data of another writer. They
+    /// stay the time of that data.
+    [[nodiscard]] x::telem::Frame drop_shown(x::telem::Frame &&frame) const {
+        if (this->shown.empty()) return std::move(frame);
+        const auto was_shown = [this](const auto key, const auto &series) {
+            if (!is_index(key, series)) return false;
+            const auto it = this->shown.find(key);
+            return it != this->shown.end() &&
+                   series.template at<std::int64_t>(0) >= it->second.first &&
+                   series.template at<std::int64_t>(-1) <= it->second.last;
+        };
+        std::vector<synnax::channel::Key> repeated;
+        for (const auto &[key, series]: frame)
+            if (was_shown(key, series)) repeated.push_back(key);
+        if (repeated.empty()) return std::move(frame);
+        return std::move(frame).keep([&repeated](const synnax::channel::Key key) {
+            return !std::ranges::contains(repeated, key);
+        });
+    }
+
     void run_core(x::errors::Error err) {
         if (this->core != nullptr) err = this->read_core();
         while (reopens(err) && this->breaker.running()) {
@@ -250,7 +304,6 @@ private:
             auto [frame, read_err] = this->core->read();
             err = read_err;
             if (err || frame.empty()) continue;
-            this->bus->advance_alignments(frame);
             {
                 std::lock_guard lock(this->server_mu);
                 this->server_frames.push_back(
@@ -315,7 +368,6 @@ public:
                 std::move(core),
                 open_err,
                 std::move(subscription),
-                this->bus,
                 this->breaker_config
             ),
             x::errors::NIL,

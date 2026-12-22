@@ -223,6 +223,32 @@ var _ = Describe("Variable-density inputs", func() {
 		},
 	)
 
+	It("Should give the last text of a long stretch at one stamp with no primary",
+		func() {
+			j := MustSucceed(join.New(join.Config{
+				Inputs:  numberAndText(telem.StringT),
+				Primary: join.Automatic,
+			}))
+			still, at := make([]string, 30), make([]float64, 30)
+			for k := range still {
+				still[k], at[k] = strings.Repeat("s", k), 2
+			}
+			Expect(j.Push(0, values(1, 2), stamps(0, 1, 3))).To(Succeed())
+			Expect(j.Push(1, texts(telem.StringT, "a"), stamps(0, 1))).To(Succeed())
+			Expect(j.Push(1, texts(telem.StringT, still...), stamps(1, at...))).
+				To(Succeed())
+			Expect(j.Push(1, texts(telem.StringT, "", "end"), stamps(31, 2, 2))).
+				To(Succeed())
+			Expect(j.Push(1, texts(telem.StringT, "next"), stamps(33, 4))).
+				To(Succeed())
+			var out join.Output
+			j.Next(telem.TimeStampMax, &out)
+			seconds, samples := joinedTexts(out, 1)
+			Expect(seconds).To(Equal([]float64{1, 2, 3, 4}))
+			Expect(samples).To(Equal([]string{"a", "end", "end", "next"}))
+		},
+	)
+
 	It("Should refuse a different count of samples and stamps", func() {
 		j := newTextJoin(false, numberAndText(telem.StringT)...)
 		Expect(j.Push(1, texts(telem.StringT, "a", "b"), stamps(0, 1))).
