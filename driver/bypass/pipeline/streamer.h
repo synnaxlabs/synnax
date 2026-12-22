@@ -250,7 +250,6 @@ private:
             auto [frame, read_err] = this->core->read();
             err = read_err;
             if (err || frame.empty()) continue;
-            this->bus->advance_alignments(frame);
             {
                 std::lock_guard lock(this->server_mu);
                 this->server_frames.push_back(
