@@ -1,0 +1,512 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package iterator_test
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+// readTurn is one write of a session: a sample at each of seconds.
+type readTurn struct {
+	session int
+	seconds []float64
+}
+
+// historyRead is one way to read the bounds from from to to. A read with a span takes
+// steps of it, and one with none takes steps of chunk samples. A back read goes from to
+// to from.
+type historyRead struct {
+	from, to float64
+	chunk    int64
+	span     telem.TimeSpan
+	back     bool
+}
+
+func (r historyRead) String() string {
+	return fmt.Sprintf(
+		"%v s to %v s, chunk %d, span %v, back %v",
+		r.from, r.to, r.chunk, r.span, r.back,
+	)
+}
+
+// historyReads returns each way of the table to read the bounds of its data.
+func historyReads() []historyRead {
+	var reads []historyRead
+	for _, from := range []float64{0, 1, 3, 8, 8.5, 10.5, 15, 28} {
+		for _, to := range []float64{33, 100} {
+			for _, chunk := range []int64{0, 1, 2, 3, 4, 7, 16, 100} {
+				reads = append(reads, historyRead{from: from, to: to, chunk: chunk})
+			}
+			for _, span := range []telem.TimeSpan{
+				700 * telem.Millisecond, telem.Second, 3 * telem.Second,
+				5 * telem.Second, 13 * telem.Second, telem.TimeSpanMax,
+			} {
+				reads = append(reads, historyRead{from: from, to: to, span: span})
+			}
+			for _, chunk := range []int64{0, 1, 3, 16} {
+				reads = append(
+					reads, historyRead{from: from, to: to, chunk: chunk, back: true},
+				)
+			}
+			reads = append(reads, historyRead{
+				from: from, to: to, span: 3 * telem.Second, back: true,
+			})
+		}
+	}
+	return reads
+}
+
+// Every read of a table entry reads the same stored data. table_in holds its second at
+// each stamp of the turns, and table_slow holds 100 times its second at 0.5 s and then
+// every 2 s, on an index of its own, so it always has a sample to hold.
+var _ = Describe("Check: each history read of calculations gives the same samples",
+	func() {
+		var (
+			node        testutil.Node
+			iteratorSvc *iterator.Service
+			channelSvc  *channel.Service
+			creator     calctestutil.Creator
+		)
+		BeforeEach(func(ctx SpecContext) {
+			node = testutil.NewNode(ctx)
+			iteratorSvc, channelSvc, creator.Calculation = openServices(ctx, node)
+			creator.DB, creator.Channel = node.DB, channelSvc
+		})
+		create := func(ctx SpecContext, name string) channel.Channel {
+			GinkgoHelper()
+			index := channel.Channel{
+				Name: name + "_time", DataType: telem.TimestampT, IsIndex: true,
+			}
+			channeltestutil.Create(ctx, node.DB, channelSvc, &index)
+			ch := channel.Channel{
+				Name: name, DataType: telem.Float32T, LocalIndex: index.LocalKey,
+			}
+			channeltestutil.Create(ctx, node.DB, channelSvc, &ch)
+			return ch
+		}
+		// store writes scale times its second to ch at the stamps of turns. Each
+		// session has one writer, open over all turns.
+		store := func(
+			ctx SpecContext,
+			ch channel.Channel,
+			scale float32,
+			turns []readTurn,
+		) {
+			GinkgoHelper()
+			writers := make(map[int]*framer.Writer)
+			for _, t := range turns {
+				if writers[t.session] == nil {
+					name := fmt.Sprintf("%s_%d", ch.Name, t.session)
+					writers[t.session] = MustSucceed(node.Framer.OpenWriter(
+						ctx,
+						framer.WriterConfig{
+							Keys:           channel.Keys{ch.Index(), ch.Key()},
+							Start:          secs(t.seconds[0]),
+							Sync:           new(true),
+							Authorities:    []control.Authority{10},
+							ControlSubject: control.Subject{Name: name, Key: name},
+						},
+					))
+				}
+			}
+			for _, t := range turns {
+				w := writers[t.session]
+				authority := func(a control.Authority) {
+					GinkgoHelper()
+					Expect(w.SetAuthority(framer.WriterConfig{
+						Authorities: []control.Authority{a},
+					})).To(Succeed())
+				}
+				values := make([]float32, len(t.seconds))
+				for i, s := range t.seconds {
+					values[i] = scale * float32(s)
+				}
+				authority(200)
+				Expect(w.Write(frame.NewMulti(
+					channel.Keys{ch.Index(), ch.Key()},
+					[]telem.Series{
+						telem.NewSeries(stampsAt(t.seconds...)),
+						telem.NewSeries(values),
+					},
+				))).To(BeTrue())
+				_, authorized := MustSucceed2(w.Commit())
+				Expect(authorized).To(BeTrue())
+				authority(10)
+			}
+			for _, w := range writers {
+				Expect(w.Close()).To(Succeed())
+			}
+		}
+		// samples appends the value of key at each stamp of fr to values and stamps. It
+		// returns false when a series of key has no stamps in fr for its alignments.
+		samples := func(
+			fr framer.Frame,
+			key, index channel.Key,
+			stamps []telem.TimeStamp,
+			values []float32,
+		) ([]telem.TimeStamp, []float32, bool) {
+			for _, d := range fr.Get(key).Series {
+				if d.Len() == 0 {
+					continue
+				}
+				bounds, found, clock := d.AlignmentBounds(), false, index
+				if clock == 0 {
+					clock = channel.Key(d.Clock)
+				}
+				for _, t := range fr.Get(clock).Series {
+					held := t.AlignmentBounds()
+					if held.Lower > bounds.Lower || bounds.Upper > held.Upper {
+						continue
+					}
+					from := int(bounds.Lower - held.Lower)
+					stamps = append(
+						stamps,
+						t.Unmarshal[telem.TimeStamp]()[from:from+int(d.Len())]...,
+					)
+					found = true
+					break
+				}
+				if !found {
+					return stamps, values, false
+				}
+				values = append(values, d.Unmarshal[float32]()...)
+			}
+			return stamps, values, true
+		}
+
+		DescribeTable(
+			"Should give each stored stamp once, with the value of its samples",
+			func(ctx SpecContext, turns, slowTurns []readTurn) {
+				in, slow := create(ctx, "table_in"), create(ctx, "table_slow")
+				store(ctx, in, 1, turns)
+				store(ctx, slow, 100, slowTurns)
+				var stored []float64
+				for _, t := range turns {
+					stored = append(stored, t.seconds...)
+				}
+				held := func(s float32) float32 {
+					return 100 * (2*float32(int((s-0.5)/2)) + 0.5)
+				}
+				// A float32 rounds the nanoseconds of a stamp, so stamp is not exactly
+				// the second.
+				stamp := func(s float32) float32 {
+					return float32(s*1000000000) / 1000000000
+				}
+				type calc struct {
+					name, expression string
+					primary          string
+					value            func(float32) float32
+				}
+				var (
+					names = make(map[channel.Key]string)
+					byKey = make(map[channel.Key]func(float32) float32)
+					keys  channel.Keys
+					// indexes holds the index of each calculation that has one.
+					indexes = make(map[channel.Key]channel.Key)
+					named   = map[string]channel.Key{
+						"table_in": in.Key(), "table_slow": slow.Key(),
+					}
+				)
+				for _, c := range []calc{
+					{"double", "table_in * 2", "", func(s float32) float32 { return 2 * s }},
+					{"nested", "double + 1", "", func(s float32) float32 { return 2*s + 1 }},
+					{"sibling", "table_in + 7", "", func(s float32) float32 { return s + 7 }},
+					{
+						"both", "table_in + double", "",
+						func(s float32) float32 { return 3 * s },
+					},
+					{
+						"stamp", "f32(table_in_time) / 1000000000.0", "",
+						func(s float32) float32 { return stamp(s) },
+					},
+					{
+						"stamped", "table_in + stamp", "",
+						func(s float32) float32 { return s + stamp(s) },
+					},
+					{
+						"joined", "table_in + table_slow", "table_in",
+						func(s float32) float32 { return s + held(s) },
+					},
+					{
+						"joined_calc", "double + table_slow", "double",
+						func(s float32) float32 { return 2*s + held(s) },
+					},
+					{"scaled", "table_slow * 2", "", nil},
+					{
+						"joined_held", "table_in + scaled", "table_in",
+						func(s float32) float32 { return s + 2*held(s) },
+					},
+				} {
+					cfg := calctestutil.Calculation{
+						Name:       c.name,
+						DataType:   telem.Float32T,
+						Expression: "return " + c.expression,
+					}
+					if c.primary != "" {
+						cfg.Primary = new(named[c.primary])
+					}
+					ch := MustSucceed(creator.Create(ctx, cfg))
+					named[c.name] = ch.Key()
+					if c.value == nil {
+						continue
+					}
+					names[ch.Key()], byKey[ch.Key()] = c.name, c.value
+					keys = append(keys, ch.Key())
+					indexes[ch.Key()] = ch.Index()
+				}
+				// A read of each calculation alone, of all of them in two orders, and
+				// of
+				// some sets in an order of their own.
+				sets := make([]channel.Keys, 0, 2*len(keys))
+				for _, key := range keys {
+					sets = append(sets, channel.Keys{key})
+				}
+				back := slices.Clone(keys)
+				slices.Reverse(back)
+				sets = append(sets, keys, back)
+				random := rand.New(rand.NewPCG(7653, 1))
+				for range 8 {
+					set := slices.Clone(keys)
+					random.Shuffle(len(set), func(i, j int) {
+						set[i], set[j] = set[j], set[i]
+					})
+					sets = append(sets, set[:2+random.IntN(3)])
+				}
+				var (
+					wrong []string
+					count int
+				)
+				for _, set := range sets {
+					label := make([]string, len(set))
+					for i, key := range set {
+						label[i] = names[key]
+					}
+					for _, r := range historyReads() {
+						count++
+						fail := func(format string, args ...any) {
+							wrong = append(wrong, fmt.Sprintf(
+								"[%s] %v: %s",
+								strings.Join(
+									label,
+									" ",
+								),
+								r,
+								fmt.Sprintf(format, args...),
+							))
+						}
+						request := slices.Clone(set)
+						for _, key := range set {
+							if index := indexes[key]; index != 0 {
+								request = append(request, index)
+							}
+						}
+						iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+							Keys: request,
+							Bounds: telem.TimeRange{
+								Start: secs(r.from), End: secs(r.to),
+							},
+							ChunkSize: r.chunk,
+						}))
+						var (
+							stamps = make(map[channel.Key][]telem.TimeStamp)
+							values = make(map[channel.Key][]float32)
+							timed  = true
+							steps  = 200
+							span   = iterator.AutoSpan
+						)
+						if r.span != 0 {
+							// A step over a gap holds no sample, and does not end the
+							// read.
+							span, steps = r.span, 2
+							if span != telem.TimeSpanMax {
+								steps = int(60*telem.Second/span) + 2
+							}
+						}
+						seek, step := iter.SeekFirst, iter.Next
+						if r.back {
+							seek, step = iter.SeekLast, iter.Prev
+						}
+						Expect(seek()).To(BeTrue())
+						var private []channel.Key
+						for i := 0; ; i++ {
+							if i == steps {
+								if r.span == 0 {
+									fail("no end after %d steps", steps)
+								}
+								break
+							}
+							if !step(span) {
+								if r.span == 0 {
+									break
+								}
+								continue
+							}
+							// The keys below 2^20 are of no stored channel.
+							for key, s := range iter.Value().Entries() {
+								for _, k := range []channel.Key{
+									key, channel.Key(s.Clock),
+								} {
+									if k != 0 && k < 1<<20 {
+										private = append(private, k)
+									}
+								}
+							}
+							for _, key := range set {
+								var ok bool
+								stamps[key], values[key], ok = samples(
+									iter.Value(),
+									key,
+									indexes[key],
+									stamps[key],
+									values[key],
+								)
+								timed = timed && ok
+							}
+						}
+						if err := iter.Error(); err != nil {
+							fail("error %v", err)
+						}
+						Expect(iter.Close()).To(Succeed())
+						if len(private) > 0 {
+							fail("the frames hold the private keys %v", private)
+						}
+						if !timed {
+							fail("a series has no stamps")
+							continue
+						}
+						for _, key := range set {
+							var (
+								wantStamps []telem.TimeStamp
+								wantValues []float32
+							)
+							for _, s := range stored {
+								if s >= r.from && s < r.to {
+									wantStamps = append(wantStamps, secs(s))
+									wantValues = append(
+										wantValues,
+										byKey[key](float32(s)),
+									)
+								}
+							}
+							if r.back {
+								// A back read gives the last step first.
+								sort.Stable(byStamp{stamps[key], values[key]})
+							}
+							if !slices.Equal(stamps[key], wantStamps) {
+								got := make([]float64, len(stamps[key]))
+								for i, t := range stamps[key] {
+									got[i] = float64(t) / float64(telem.Second)
+								}
+								fail(
+									"%s has %d stamps, not %d: %v",
+									names[key], len(got), len(wantStamps), got,
+								)
+							} else if !slices.Equal(values[key], wantValues) {
+								fail(
+									"%s has values %v, not %v",
+									names[key], values[key], wantValues,
+								)
+							}
+						}
+					}
+				}
+				AddReportEntry("reads", count)
+				Expect(count).To(BeNumerically(">", 1000))
+				// The first two faults of each set of calculations.
+				var shown []string
+				seen := make(map[string]int)
+				for _, w := range wrong {
+					set, _, _ := strings.Cut(w, "]")
+					if seen[set]++; seen[set] <= 2 && len(shown) < 24 {
+						shown = append(shown, w)
+					}
+				}
+				Expect(wrong).To(BeEmpty(), "%d faults in %d reads, the first:\n%s",
+					len(wrong), count, strings.Join(shown, "\n"))
+			},
+			Entry("of one session", SpecTimeout(4*time.Minute),
+				[]readTurn{{0, span(1, 40)}},
+				[]readTurn{{0, everyTwo(0, 30)}},
+			),
+			Entry("of one session with gaps", SpecTimeout(4*time.Minute),
+				[]readTurn{{0, span(1, 9)}, {1, span(14, 14)}, {2, span(20, 45)}},
+				[]readTurn{{0, everyTwo(0, 30)}},
+			),
+			Entry("of two sessions in turn", SpecTimeout(4*time.Minute),
+				[]readTurn{
+					{0, span(1, 7)},
+					{1, span(8, 12)},
+					{0, span(13, 13)},
+					{1, span(14, 14)},
+					{0, span(15, 23)},
+					{1, span(24, 29)},
+					{0, span(30, 40)},
+				},
+				[]readTurn{{0, everyTwo(0, 30)}},
+			),
+			Entry("of three sessions in turn with gaps", SpecTimeout(4*time.Minute),
+				[]readTurn{
+					{0, span(1, 6)},
+					{1, span(9, 11)},
+					{2, span(12, 12)},
+					{0, span(20, 27)},
+					{1, span(28, 33)},
+					{2, span(40, 45)},
+				},
+				[]readTurn{
+					{0, everyTwo(0, 4)},
+					{1, everyTwo(5, 12)},
+					{0, everyTwo(13, 13)},
+					{1, everyTwo(14, 30)},
+				},
+			),
+		)
+	},
+)
+
+// byStamp sorts values by their stamps.
+type byStamp struct {
+	stamps []telem.TimeStamp
+	values []float32
+}
+
+func (b byStamp) Len() int           { return len(b.stamps) }
+func (b byStamp) Less(i, j int) bool { return b.stamps[i] < b.stamps[j] }
+func (b byStamp) Swap(i, j int) {
+	b.stamps[i], b.stamps[j] = b.stamps[j], b.stamps[i]
+	b.values[i], b.values[j] = b.values[j], b.values[i]
+}
+
+// everyTwo returns the seconds 0.5, 2.5, and so on from position first to last.
+func everyTwo(first, last int) []float64 {
+	var out []float64
+	for i := first; i <= last; i++ {
+		out = append(out, 2*float64(i)+0.5)
+	}
+	return out
+}
