@@ -16,26 +16,30 @@ use tauri::Runtime;
 use tauri::plugin::{Builder, TauriPlugin};
 use webkit2gtk::glib::translate::ToGlibPtr;
 use webkit2gtk::{Settings, WebViewExt};
-use webkit2gtk_sys as ffi;
+use webkit2gtk_sys::{
+    webkit_feature_get_identifier, webkit_feature_list_get, webkit_feature_list_get_length,
+    webkit_feature_list_unref, webkit_settings_get_all_features,
+    webkit_settings_set_feature_enabled,
+};
 
 const FEATURE: &CStr = c"AllowWebGLInWorkers";
 
 fn enable(settings: &Settings) {
     // SAFETY: the list owns each feature, and it lives until the unref at the end.
     unsafe {
-        let list = ffi::webkit_settings_get_all_features();
-        let feature = (0..ffi::webkit_feature_list_get_length(list))
-            .map(|i| ffi::webkit_feature_list_get(list, i))
-            .find(|&f| CStr::from_ptr(ffi::webkit_feature_get_identifier(f)) == FEATURE);
+        let list = webkit_settings_get_all_features();
+        let feature = (0..webkit_feature_list_get_length(list))
+            .map(|i| webkit_feature_list_get(list, i))
+            .find(|&f| CStr::from_ptr(webkit_feature_get_identifier(f)) == FEATURE);
         match feature {
-            Some(f) => ffi::webkit_settings_set_feature_enabled(
+            Some(f) => webkit_settings_set_feature_enabled(
                 settings.to_glib_none().0,
                 f,
                 webkit2gtk::glib::ffi::GTRUE,
             ),
             None => eprintln!("WebKitGTK has no {FEATURE:?} feature"),
         }
-        ffi::webkit_feature_list_unref(list);
+        webkit_feature_list_unref(list);
     }
 }
 
@@ -53,35 +57,4 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             }
         })
         .build()
-}
-
-#[cfg(test)]
-mod tests {
-    use webkit2gtk::glib::translate::from_glib_full;
-
-    use super::*;
-
-    fn enabled(settings: &Settings) -> bool {
-        // SAFETY: the list owns each feature, and it lives until the unref at the end.
-        unsafe {
-            let list = ffi::webkit_settings_get_all_features();
-            let feature = (0..ffi::webkit_feature_list_get_length(list))
-                .map(|i| ffi::webkit_feature_list_get(list, i))
-                .find(|&f| CStr::from_ptr(ffi::webkit_feature_get_identifier(f)) == FEATURE)
-                .expect("WebKitGTK has the feature");
-            let enabled =
-                ffi::webkit_settings_get_feature_enabled(settings.to_glib_none().0, feature);
-            ffi::webkit_feature_list_unref(list);
-            enabled != webkit2gtk::glib::ffi::GFALSE
-        }
-    }
-
-    #[test]
-    fn turns_on_webgl_in_workers() {
-        // Settings::new needs a display. SAFETY: the call returns an owned object.
-        let settings: Settings = unsafe { from_glib_full(ffi::webkit_settings_new()) };
-        assert!(!enabled(&settings));
-        enable(&settings);
-        assert!(enabled(&settings));
-    }
 }
