@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/go/types"
 	. "github.com/synnaxlabs/oracle/testutil"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 )
 
 var _ = Describe("SetDefaults and Validate generation", func() {
@@ -3042,7 +3043,7 @@ var _ = Describe("Decode-time default generation", func() {
 			Outer struct { ` + field + ` }
 		`
 			table, diag := Analyze(source, "x", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			req := &plugin.Request{Resolutions: table}
 			Expect(goPlugin.Generate(req)).Error().To(MatchError(ContainSubstring(
 				"Outer.items: Base has defaults and another struct embeds it, so it " +
@@ -3075,7 +3076,7 @@ var _ = Describe("Decode-time default generation", func() {
 			Page struct<T> extends Base { items T[] }
 		`
 			table, diag := Analyze(source, "x", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			req := &plugin.Request{Resolutions: table}
 			Expect(goPlugin.Generate(req)).Error().To(MatchError(ContainSubstring(
 				"Page.Base: Base has defaults and another struct embeds it",
@@ -3093,7 +3094,7 @@ var _ = Describe("Decode-time default generation", func() {
 			Node struct<T> { kids Node<Box<T>>[] }
 		`
 			table, diag := Analyze(source, "x", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			req := &plugin.Request{Resolutions: table}
 			Expect(goPlugin.Generate(req)).Error().To(MatchError(ContainSubstring(
 				"Node.kids: Node instantiates itself without end",
@@ -3147,7 +3148,7 @@ var _ = Describe("Decode-time default generation", func() {
 			Page struct<T> { meta Base items T[] }
 		`
 			table, diag := Analyze(source, "x", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			req := &plugin.Request{Resolutions: table}
 			Expect(goPlugin.Generate(req)).Error().To(MatchError(ContainSubstring(
 				"Page.meta: Base has defaults and another struct embeds it",
@@ -3170,7 +3171,7 @@ var _ = Describe("Decode-time default generation", func() {
 			}
 		`
 			table, diag := Analyze(source, "x", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			req := &plugin.Request{Resolutions: table}
 			Expect(goPlugin.Generate(req)).Error().To(MatchError(ContainSubstring(
 				"BoxShape.items: Base has defaults and another struct embeds it, so " +

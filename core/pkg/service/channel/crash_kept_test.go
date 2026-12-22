@@ -12,6 +12,7 @@ package channel_test
 import (
 	"context"
 	"strconv"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -80,7 +81,7 @@ var _ = Describe("Crash adapter, kept data", func() {
 		})
 	}
 
-	It("Should keep a channel whose delete failed to commit, and clear its intent",
+	It("Should keep a channel whose delete failed to commit, with no pending drop",
 		func(ctx SpecContext) {
 			data := write(ctx, 1, []byte("taco"))
 			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -93,8 +94,13 @@ var _ = Describe("Crash adapter, kept data", func() {
 			})).To(MatchError(errCommit))
 			restart(ctx)
 			Expect(e.read(ctx, data)).To(Equal([]byte("taco")))
-			Expect((&deleteCases{}).files(disk)).
-				ToNot(ContainElement(cesium.ChannelKey(data.Key())))
+			// The pending drop rolled back with the delete of the record.
+			var pending []channel.PendingDrop
+			Expect(gorp.BindValues(
+				gorp.NewRetrieve[uuid.UUID, *channel.PendingDrop](),
+				&pending,
+			).Exec(ctx, e.db)).To(Succeed())
+			Expect(pending).To(BeEmpty())
 			clock := cesium.ChannelKey(e.clock.Key())
 			Expect(commitFrame(ctx, e.cesium, clock, 2*telem.SecondTS, telem.MultiFrame(
 				[]cesium.ChannelKey{
@@ -133,11 +139,14 @@ var _ = Describe("Crash adapter, kept data", func() {
 	It("Should give a new channel no key that storage keeps", func(ctx SpecContext) {
 		data := write(ctx, 1, []byte("taco"))
 		kept := []channel.Key{e.clock.Key(), data.Key()}
+		held := e.cesium.Identity().DB
+		Expect(held).ToNot(BeZero())
 		Expect(e.Close(ctx)).To(Succeed())
 		e = nil
-		// The metadata store comes back empty, as after an undo.
+		// The metadata store comes back with only the identity of the Cesium root, as
+		// after an undo to before the first channel.
 		Expect(disk.Remove("kv")).To(Succeed())
-		e = MustSucceed(openCrashEngine(ctx, disk))
+		e = MustSucceed(openEngineHeld(ctx, disk, false, held))
 		fresh := e.samples("d2")
 		Expect(e.create(ctx, &fresh)).To(Succeed())
 		Expect(kept).ToNot(ContainElement(e.clock.Key()))

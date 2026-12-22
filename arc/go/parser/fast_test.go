@@ -238,7 +238,7 @@ func endsOperand(back [2]int) bool {
 	case parser.ArcLexerRPAREN, parser.ArcLexerRBRACKET,
 		parser.ArcLexerINTEGER_LITERAL, parser.ArcLexerFLOAT_LITERAL,
 		parser.ArcLexerSTR_LITERAL, parser.ArcLexerSTR_LITERAL_MULTI,
-		parser.ArcLexerTRUE, parser.ArcLexerFALSE:
+		parser.ArcLexerCHANNEL_PATH, parser.ArcLexerTRUE, parser.ArcLexerFALSE:
 		return true
 	}
 	return false

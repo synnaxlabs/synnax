@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
@@ -30,7 +31,7 @@ var _ = Describe("Node", func() {
 		Expect(n.Host.Key).To(Equal(node.KeyBootstrapper))
 	})
 
-	It("Should create channels in the storage layer", func(ctx SpecContext) {
+	It("Should record the channels it creates for the framer", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		ch := MustSucceed(n.CreateChannels(ctx, []channel.Channel{{
 			Name:        "SG_01",
@@ -39,8 +40,11 @@ var _ = Describe("Node", func() {
 			Leaseholder: 1,
 		}}))[0]
 		Expect(ch.Key().Lease()).To(Equal(node.Key(1)))
-		chs := MustSucceed(n.Storage.TS.RetrieveChannels(ctx, uint32(ch.Key())))
-		Expect(chs).To(HaveLen(1))
+		iter := MustSucceed(n.Framer.OpenIterator(ctx, framer.IteratorConfig{
+			Keys:   channel.Keys{ch.Key()},
+			Bounds: telem.TimeRangeMax,
+		}))
+		Expect(iter.Close()).To(Succeed())
 	})
 
 	It(

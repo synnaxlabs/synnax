@@ -71,34 +71,16 @@
     display: none;
 }
 
-.console-shell__connection,
-.console-shell__connection-trigger {
-    padding: 0 3.5rem;
-    flex-wrap: wrap;
+/* The space around a button in the island is the same on each side. */
+.console-shell__actions:not(.lyra--square) {
+    padding: 0 calc((6rem - var(--pluto-height-medium)) / 2 - var(--pluto-border-width));
+}
+
+.console-shell__connection {
     justify-content: center;
-
-    & > .console-shell__connection-name,
-    & > .console-shell__connection-address {
-        min-width: 0;
-    }
-}
-
-.console-shell__connection:has(> .console-shell__connection-trigger) {
+    width: var(--pluto-height-medium);
+    height: var(--pluto-height-medium);
     padding: 0;
-}
-
-.console-shell__connection-trigger {
-    align-self: stretch;
-    height: auto;
-    border-radius: inherit;
-}
-
-.console-shell__connection-status {
-    flex-shrink: 0;
-}
-
-.console-shell__connection-dot {
-    font-size: 2.25rem;
 }
 
 /* Opaque, so orbital ring arcs passing behind the mark are occluded rather than

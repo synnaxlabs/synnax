@@ -13,6 +13,7 @@ load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 cc_library(
     name = "pipeline",
+    srcs = ["factory.cpp"],
     hdrs = [
         "factory.h",
         "forwarder.h",
@@ -27,12 +28,14 @@ cc_library(
         "//driver/control",
         "//driver/pipeline",
         "//driver/spool",
+        "//driver/spool:drainer",
         "//driver/task",
         "//x/cpp/breaker",
         "//x/cpp/control",
         "//x/cpp/defer",
         "//x/cpp/telem",
         "//x/cpp/thread",
+        "@abseil-cpp//absl/log",
     ],
 )
 
@@ -43,6 +46,7 @@ cc_binary(
         ":pipeline",
         "//driver/bypass",
         "//driver/control",
+        "//driver/pipeline/testutil",
         "@google_benchmark//:benchmark_main",
     ],
 )
@@ -67,6 +71,7 @@ cc_binary(
         ":pipeline",
         "//driver/bypass",
         "//driver/control",
+        "//driver/pipeline/testutil",
         "@google_benchmark//:benchmark_main",
     ],
 )

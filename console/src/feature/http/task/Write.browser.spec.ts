@@ -218,7 +218,7 @@ describe("Write", () => {
     ]);
     await reportTaskRunning(client, draft, "stale");
     await expectRedeployTooltip(
-      `This task or the ICDs ${first.ic.name} and ${second.ic.name} changed since deploy. Redeploy to apply.`,
+      `This task, its device, or the ICDs ${first.ic.name} and ${second.ic.name} changed since deploy. Redeploy to apply.`,
     );
   });
 

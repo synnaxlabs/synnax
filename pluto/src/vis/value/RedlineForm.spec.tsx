@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
 import { Color } from "@/color";
-import { createAsyncSynnaxWrapper, renderForm } from "@/testutil";
+import { createAsyncSynnaxWrapper, createSynnaxWrapper, renderForm } from "@/testutil";
 import { Value } from "@/vis/value";
 
 const client = createTestClient();
@@ -40,5 +40,18 @@ describe("Value.RedlineForm", () => {
       expect(bands).toHaveLength(3);
       expect(color.equals(bands[2].color, result.current[0])).toBe(true);
     });
+  });
+
+  it.each([
+    [undefined, 1],
+    [true, 0],
+  ])("should show the fill below the bands unless a strip does", (strip, count) => {
+    renderForm(
+      <Value.RedlineForm path={path.redline} strip={strip} />,
+      { redline: { bands: [], smooth: false } },
+      schema,
+      createSynnaxWrapper({ client: null }),
+    );
+    expect(screen.queryAllByText("All values")).toHaveLength(count);
   });
 });

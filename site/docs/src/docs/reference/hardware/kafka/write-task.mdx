@@ -306,7 +306,7 @@ reason for the last one:
 
 - **A field cannot hold the command** -> such as NaN in a JSON number, or a value
   outside the min and max of the field. The field keeps its last good command.
-- **The command arrived without its index** -> a command came with no timestamp from the
+- **The command arrived without its time** -> a command came with no timestamp from the
   index channel of its command channel.
 
 The warning clears 5 seconds after the last skip.

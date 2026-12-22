@@ -173,19 +173,6 @@ export const { useUpdate: useRename } = Flux.createUpdate<UseRenameParams>({
 
 export type CommandParams = task.NewCommand | task.NewCommand[];
 
-const START_STOP_COMMANDS = new Set(["stop", "start"]);
-
-export const shouldExecuteCommand = <StatusData extends z.ZodType = z.ZodNever>(
-  status: task.Status<StatusData>,
-  command: string,
-): boolean => {
-  if (!START_STOP_COMMANDS.has(command)) return true;
-  return (
-    (status.details.running && command === "stop") ||
-    (!status.details.running && command === "start")
-  );
-};
-
 const SEND_VERBS: verbs.Verbs = {
   present: "send",
   participle: "sending",

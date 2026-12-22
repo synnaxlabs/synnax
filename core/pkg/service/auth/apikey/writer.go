@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -30,23 +29,26 @@ type Writer struct {
 }
 
 // Create stores a new API key for subject and returns it with the full key, which is
-// the only copy of its secret. A zero expires becomes [telem.TimeStampMax], which
-// never expires. It returns a validation error when name is empty, subject is invalid,
-// or expires is not in the future.
+// the only copy of its secret. A lifetime counts from the key's Created time, and an
+// expiry with no variant is the longest the service allows. It returns a validation
+// error when name is empty, subject is invalid, a lifetime is not positive, a time is
+// not in the future, or either is past the maximum lifetime.
 func (w Writer) Create(
 	ctx context.Context,
 	subject resource.ID,
 	name string,
-	expires telem.TimeStamp,
+	expiry Expiry,
 ) (APIKey, string, error) {
-	if expires == 0 {
-		expires = telem.TimeStampMax
+	created := w.svc.now()
+	expires, err := w.svc.expires(created, expiry)
+	if err != nil {
+		return APIKey{}, "", err
 	}
 	k := APIKey{
 		Key:     uuid.New(),
 		Subject: subject,
 		Name:    name,
-		Created: w.svc.now(),
+		Created: created,
 		Expires: expires,
 	}
 	token, hash, err := auth.NewToken(prefix, k.Key)

@@ -425,6 +425,19 @@ format_int_value(const std::string &spec_str, int64_t value, bool is_signed) {
     return apply_width(sign, prefix, body, g);
 }
 
+/// Removes the sign that leads body and returns it, or returns the sign that f asks
+/// for when body has none.
+inline std::string take_sign(std::string &body, const FormatSpec &f) {
+    if (!body.empty() && (body[0] == '-' || body[0] == '+')) {
+        auto sign = body.substr(0, 1);
+        body = body.substr(1);
+        return sign;
+    }
+    if (f.plus) return "+";
+    if (f.space) return " ";
+    return "";
+}
+
 /// Formats a float value to match Go's fmt.Sprintf("%"+spec, v). Delegates finite
 /// values to snprintf. NaN uses Go's capitalization, and an infinity is written as
 /// Infinity, signed only when negative or when spec asks for a sign.
@@ -463,15 +476,7 @@ std::string format_float_value(const std::string &spec_str, T v) {
                     c = 'E';
                     break;
                 }
-        std::string sign;
-        if (!body.empty() && (body[0] == '-' || body[0] == '+')) {
-            sign = body.substr(0, 1);
-            body = body.substr(1);
-        } else if (f.plus) {
-            sign = "+";
-        } else if (f.space) {
-            sign = " ";
-        }
+        const auto sign = take_sign(body, f);
         if (f.alt) body = sharp_general(body, 6);
         return apply_width(sign, "", body, f);
     }
@@ -507,15 +512,7 @@ std::string format_float_value(const std::string &spec_str, T v) {
     std::string body(static_cast<size_t>(n) + 1, '\0');
     std::snprintf(body.data(), body.size(), fmt, prec, d);
     body.resize(static_cast<size_t>(n));
-    std::string sign;
-    if (!body.empty() && (body[0] == '-' || body[0] == '+')) {
-        sign = body.substr(0, 1);
-        body = body.substr(1);
-    } else if (f.plus) {
-        sign = "+";
-    } else if (f.space) {
-        sign = " ";
-    }
+    const auto sign = take_sign(body, f);
     if (f.alt && (f.verb == 'g' || f.verb == 'G')) body = sharp_general(body, prec);
     FormatSpec g = f;
     g.precision = -1;
@@ -647,6 +644,39 @@ class Module : public stl::Module {
         return {reinterpret_cast<const char *>(mem_span.data() + ptr), len};
     }
 
+    /// @brief binds name to a host function that makes a string of its T argument
+    /// with to_string.
+    template<typename T, typename ToString>
+    void
+    bind_from(wasmtime::Linker &linker, const char *name, const ToString &to_string) {
+        auto ss = this->str_state;
+        linker
+            .func_wrap(
+                MODULE_NAME,
+                name,
+                [ss, to_string](T v) -> uint32_t { return ss->create(to_string(v)); }
+            )
+            .unwrap();
+    }
+
+    /// @brief binds name to a host function that formats its T argument with
+    /// format, under the spec that it reads from WASM memory.
+    template<typename T, typename Format>
+    void bind_format(wasmtime::Linker &linker, const char *name, const Format &format) {
+        // SAFETY: see bind_to.
+        auto *self = this;
+        auto ss = this->str_state;
+        linker
+            .func_wrap(
+                MODULE_NAME,
+                name,
+                [self, ss, format](T v, uint32_t ptr, uint32_t len) -> uint32_t {
+                    return ss->create(format(self->read_memory_string(ptr, len), v));
+                }
+            )
+            .unwrap();
+    }
+
 public:
     explicit Module(std::shared_ptr<State> str_state):
         str_state(std::move(str_state)) {}
@@ -718,137 +748,39 @@ public:
                 }
             )
             .unwrap();
-        linker
-            .func_wrap(
-                MODULE_NAME,
-                "from_i32",
-                [ss](int32_t v) -> uint32_t { return ss->create(std::to_string(v)); }
-            )
-            .unwrap();
-        linker
-            .func_wrap(
-                MODULE_NAME,
-                "from_u32",
-                [ss](uint32_t v) -> uint32_t { return ss->create(std::to_string(v)); }
-            )
-            .unwrap();
-        linker
-            .func_wrap(
-                MODULE_NAME,
-                "from_i64",
-                [ss](int64_t v) -> uint32_t { return ss->create(std::to_string(v)); }
-            )
-            .unwrap();
-        linker
-            .func_wrap(
-                MODULE_NAME,
-                "from_u64",
-                [ss](uint64_t v) -> uint32_t { return ss->create(std::to_string(v)); }
-            )
-            .unwrap();
-        linker
-            .func_wrap(
-                MODULE_NAME,
-                "from_f32",
-                [ss](float v) -> uint32_t {
-                    return ss->create(x::strings::format_float(v));
-                }
-            )
-            .unwrap();
-        linker
-            .func_wrap(
-                MODULE_NAME,
-                "from_f64",
-                [ss](double v) -> uint32_t {
-                    return ss->create(x::strings::format_float(v));
-                }
-            )
-            .unwrap();
-        linker
-            .func_wrap(
-                MODULE_NAME,
-                "from_bool",
-                [ss](int32_t v) -> uint32_t {
-                    return ss->create(v != 0 ? "true" : "false");
-                }
-            )
-            .unwrap();
-        linker
-            .func_wrap(
-                MODULE_NAME,
-                "format_i32",
-                [self, ss](int32_t v, uint32_t ptr, uint32_t len) -> uint32_t {
-                    const std::string spec = self->read_memory_string(ptr, len);
-                    return ss->create(
-                        format_int_value(spec, static_cast<int64_t>(v), true)
-                    );
-                }
-            )
-            .unwrap();
-        linker
-            .func_wrap(
-                MODULE_NAME,
-                "format_u32",
-                [self, ss](uint32_t v, uint32_t ptr, uint32_t len) -> uint32_t {
-                    const std::string spec = self->read_memory_string(ptr, len);
-                    return ss->create(
-                        format_int_value(spec, static_cast<int64_t>(v), false)
-                    );
-                }
-            )
-            .unwrap();
-        linker
-            .func_wrap(
-                MODULE_NAME,
-                "format_i64",
-                [self, ss](int64_t v, uint32_t ptr, uint32_t len) -> uint32_t {
-                    const std::string spec = self->read_memory_string(ptr, len);
-                    return ss->create(format_int_value(spec, v, true));
-                }
-            )
-            .unwrap();
-        linker
-            .func_wrap(
-                MODULE_NAME,
-                "format_u64",
-                [self, ss](uint64_t v, uint32_t ptr, uint32_t len) -> uint32_t {
-                    const std::string spec = self->read_memory_string(ptr, len);
-                    return ss->create(
-                        format_int_value(spec, static_cast<int64_t>(v), false)
-                    );
-                }
-            )
-            .unwrap();
-        linker
-            .func_wrap(
-                MODULE_NAME,
-                "format_f32",
-                [self, ss](float v, uint32_t ptr, uint32_t len) -> uint32_t {
-                    const std::string spec = self->read_memory_string(ptr, len);
-                    return ss->create(format_float_value(spec, v));
-                }
-            )
-            .unwrap();
-        linker
-            .func_wrap(
-                MODULE_NAME,
-                "format_f64",
-                [self, ss](double v, uint32_t ptr, uint32_t len) -> uint32_t {
-                    const std::string spec = self->read_memory_string(ptr, len);
-                    return ss->create(format_float_value(spec, v));
-                }
-            )
-            .unwrap();
-        linker
-            .func_wrap(
-                MODULE_NAME,
-                "format_str",
-                [self, ss](uint32_t handle, uint32_t ptr, uint32_t len) -> uint32_t {
-                    const std::string spec = self->read_memory_string(ptr, len);
-                    return ss->create(format_str_value(spec, ss->get(handle)));
-                }
-            )
-            .unwrap();
+        const auto to_string = [](const auto v) { return std::to_string(v); };
+        this->bind_from<int32_t>(linker, "from_i32", to_string);
+        this->bind_from<uint32_t>(linker, "from_u32", to_string);
+        this->bind_from<int64_t>(linker, "from_i64", to_string);
+        this->bind_from<uint64_t>(linker, "from_u64", to_string);
+        const auto to_float = [](const auto v) { return x::strings::format_float(v); };
+        this->bind_from<float>(linker, "from_f32", to_float);
+        this->bind_from<double>(linker, "from_f64", to_float);
+        this->bind_from<int32_t>(linker, "from_bool", [](const int32_t v) {
+            return std::string(v != 0 ? "true" : "false");
+        });
+        const auto signed_int = [](const std::string &spec, const auto v) {
+            return format_int_value(spec, static_cast<int64_t>(v), true);
+        };
+        const auto unsigned_int = [](const std::string &spec, const auto v) {
+            return format_int_value(spec, static_cast<int64_t>(v), false);
+        };
+        this->bind_format<int32_t>(linker, "format_i32", signed_int);
+        this->bind_format<uint32_t>(linker, "format_u32", unsigned_int);
+        this->bind_format<int64_t>(linker, "format_i64", signed_int);
+        this->bind_format<uint64_t>(linker, "format_u64", unsigned_int);
+        const auto float_value = [](const std::string &spec, const auto v) {
+            return format_float_value(spec, v);
+        };
+        this->bind_format<float>(linker, "format_f32", float_value);
+        this->bind_format<double>(linker, "format_f64", float_value);
+        this->bind_format<uint32_t>(
+            linker,
+            "format_str",
+            [ss](const std::string &spec, const uint32_t handle) {
+                return format_str_value(spec, ss->get(handle));
+            }
+        );
     }
 
     void set_wasm_context(wasmtime::Store *store, wasmtime::Memory *memory) override {

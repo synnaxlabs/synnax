@@ -122,11 +122,17 @@ func compilePower(
 		return baseType, nil
 	}
 
-	_, err = compileUnary(
-		ctx.Child(ctx.AST.UnaryExpression()).WithHint(baseType.Unwrap()),
-	)
+	hint := baseType.Unwrap()
+	expType, err := compileUnary(ctx.Child(ctx.AST.UnaryExpression()).WithHint(hint))
 	if err != nil {
 		return types.Type{}, err
+	}
+	// The pow functions take the exponent in the type of the base.
+	if expType.Kind != hint.Kind {
+		hint.Unit = expType.Unit
+		if err = emitKindCast(ctx, expType, hint); err != nil {
+			return types.Type{}, err
+		}
 	}
 
 	ctx.Resolver.EmitMathPow(ctx.Writer, ctx.WriterID, baseType)

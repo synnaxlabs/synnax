@@ -26,6 +26,7 @@
 #include "x/cpp/json/number.h"
 #include "x/cpp/json/text.h"
 #include "x/cpp/json/timestamp.h"
+#include "x/cpp/strings/strings.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
@@ -438,7 +439,10 @@ Encoder::append(const telem::Series &s, const std::size_t i, std::string &out) c
     }
     if (this->field.type == Type::String) {
         out += '"';
-        out += n.to_string();
+        if (dt == telem::FLOAT32_T)
+            out += x::strings::format_float(std::get<float>(sample));
+        else
+            out += n.to_string();
         out += '"';
         return errors::NIL;
     }

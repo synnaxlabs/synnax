@@ -11,18 +11,19 @@ package writer_test
 
 import (
 	"context"
-	"strconv"
-	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // In core/v0.62.0 a writer whose open failed left nothing open on its channels, so a
@@ -32,17 +33,11 @@ var _ = Describe("Check: a failed open leaves its channels free to delete", func
 		db   *testDB
 		key  cesium.ChannelKey
 		keys channel.Keys
-		fail *atomic.Bool
 	)
 	BeforeEach(func(spec SpecContext) {
 		key = GenerateChannelKey()
-		fail = &atomic.Bool{}
-		db = mustOpenDBOnFS(context.WithoutCancel(spec), failFS{
-			FS:    fs.NewMem(),
-			armed: fail,
-			dir:   strconv.FormatUint(uint64(key), 10),
-		})
-		Expect(db.CreateChannel(spec, cesium.Channel{
+		db = mustOpenDBOnFS(context.WithoutCancel(spec), fs.NewMem())
+		Expect(db.CreateChannel(spec, cesiumtestutil.Channel{
 			Key:      key,
 			IsIndex:  true,
 			DataType: telem.TimestampT,
@@ -62,11 +57,21 @@ var _ = Describe("Check: a failed open leaves its channels free to delete", func
 	It(
 		"Should release the hold when the Cesium open fails",
 		func(spec SpecContext) {
-			fail.Store(true)
+			stored := MustSucceed(
+				db.svc.Open(context.WithoutCancel(spec), config("s", 5)),
+			)
+			Expect(stored.Write(frame.NewUnary(
+				keys[0],
+				telem.NewSeriesSecondsTSV(10, 11),
+			))).To(BeTrue())
+			MustSucceed2(stored.Commit())
+			Expect(stored.Close()).To(Succeed())
 			Expect(
 				db.svc.Open(context.WithoutCancel(spec), config("a", 5)),
-			).Error().
-				To(MatchError(ContainSubstring(errDomainOpen.Error())))
+			).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("overlaps with existing data")),
+			))
 			release := MustSucceed(db.svc.ClaimDelete(keys))
 			release()
 		},

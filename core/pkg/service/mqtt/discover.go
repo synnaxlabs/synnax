@@ -284,10 +284,7 @@ func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 	mu.Lock()
 	defer mu.Unlock()
 	res.listened = listened
-	for _, t := range by {
-		res.topics = append(res.topics, t)
-	}
-	slices.SortFunc(res.topics, func(a, b *heardTopic) int {
+	res.topics = slices.SortedFunc(maps.Values(by), func(a, b *heardTopic) int {
 		return strings.Compare(a.Topic, b.Topic)
 	})
 	return res, nil
@@ -379,8 +376,7 @@ func (s *scanner) sample(ctx context.Context, args sampleArgs) (sampleResult, er
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	by, truncated := h.by, h.truncated
-	res, sampled := newSampleResult(by)
+	res, sampled := newSampleResult(h.by)
 	kept, cut, err := driver.Fit(res, sampled)
 	if err != nil {
 		return sampleResult{}, err
@@ -388,7 +384,7 @@ func (s *scanner) sample(ctx context.Context, args sampleArgs) (sampleResult, er
 	for i := range res.Topics {
 		res.Topics[i].Messages = kept[i]
 	}
-	res.Truncated = truncated || cut
+	res.Truncated = h.truncated || cut
 	return res, nil
 }
 
@@ -506,14 +502,12 @@ func (s *scanner) listen(
 	if err != nil {
 		return 0, err
 	}
-	var (
-		stopped = make(chan struct{})
-		once    sync.Once
-	)
+	stopped := make(chan struct{})
+	stop := sync.OnceFunc(func() { close(stopped) })
 	opts := newClientOptions(cfg, s.operationTimeout)
 	opts.SetDefaultPublishHandler(func(_ paho.Client, m paho.Message) {
 		if handle(m) {
-			once.Do(func() { close(stopped) })
+			stop()
 		}
 	})
 	client, disconnect, err := connect(ctx, s.ins, cfg, opts, s.operationTimeout)

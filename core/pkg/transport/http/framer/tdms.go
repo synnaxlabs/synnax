@@ -185,7 +185,7 @@ func newTDMSFile(res ReadResponse) (*tdmsFile, error) {
 	f := &tdmsFile{groups: make([]tdmsGroup, len(indexGroups))}
 	for i, channels := range indexGroups {
 		g := &f.groups[i]
-		g.index = newColumn(channels[0])
+		g.index = newLeadColumn(channels[0])
 		var own []tdmsChannel
 		for _, ch := range channels[1:] {
 			t, err := newTDMSDataType(ch.DataType)
@@ -381,6 +381,8 @@ func newTDMSDataType(dt telem.DataType) (tdmsDataType, error) {
 		return tdmsTimeStamp, nil
 	case telem.StringT, telem.JSONT, telem.UUIDT, telem.BytesT:
 		return tdmsString, nil
+	case telem.VideoT:
+		fallthrough
 	default:
 		return 0, errors.Newf("data type %s has no TDMS form", dt)
 	}

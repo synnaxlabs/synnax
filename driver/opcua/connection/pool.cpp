@@ -603,14 +603,15 @@ void Pool::BreakerState::succeeded() {
 std::pair<Pool::Connection, x::errors::Error> Pool::acquire(
     const Config &cfg,
     const std::string &log_prefix,
-    const std::chrono::steady_clock::time_point deadline
+    const std::chrono::steady_clock::time_point deadline,
+    const bool command_waits
 ) {
     // A connect would only fail, and its failures would open the breaker for the
     // health check that pins the certificate.
     if (cfg.secured() && !cfg.certificate_validation_disabled &&
         !cfg.server_certificate.has_value())
         return {Connection(nullptr, nullptr, ""), errors::SERVER_CERTIFICATE_UNPINNED};
-    return this->connect_pooled(cfg, log_prefix, deadline, false);
+    return this->connect_pooled(cfg, log_prefix, deadline, false, command_waits);
 }
 
 std::pair<Pool::Connection, x::errors::Error>
@@ -619,7 +620,8 @@ Pool::acquire_for_pin(const Config &cfg, const std::string &log_prefix) {
         cfg,
         log_prefix,
         std::chrono::steady_clock::time_point::max(),
-        true
+        true,
+        false
     );
 }
 
@@ -627,7 +629,8 @@ std::pair<Pool::Connection, x::errors::Error> Pool::connect_pooled(
     const Config &cfg,
     const std::string &log_prefix,
     const std::chrono::steady_clock::time_point deadline,
-    const bool first_certificate_trusted
+    const bool first_certificate_trusted,
+    const bool command_waits
 ) {
     if (std::chrono::steady_clock::now() >= deadline)
         return {Connection(nullptr, nullptr, ""), errors::DEADLINE_EXCEEDED};
@@ -678,8 +681,11 @@ std::pair<Pool::Connection, x::errors::Error> Pool::connect_pooled(
         if (client != nullptr) this->put_back(key, client);
         return {Connection(nullptr, nullptr, ""), errors::DEADLINE_EXCEEDED};
     };
+    bool early = false;
     while (true) {
-        if (breaker.open(this->timing)) {
+        early = breaker.open(this->timing);
+        if (early &&
+            !(command_waits && breaker.last_error.matches(errors::NOT_OPENED))) {
             if (client != nullptr) this->put_back(key, client);
             VLOG(1) << log_prefix << "Connections to the server are paused";
             return {Connection(nullptr, nullptr, ""), breaker.open_error()};
@@ -731,7 +737,9 @@ std::pair<Pool::Connection, x::errors::Error> Pool::connect_pooled(
     lock.lock();
     breaker.connecting = false;
     if (err) {
-        breaker.failed(err, this->timing, log_prefix);
+        // An attempt during the cooldown does not make it longer for other callers.
+        if (!early || !err.matches(errors::NOT_OPENED))
+            breaker.failed(err, this->timing, log_prefix);
         // A lost connection keeps its entry, so its Session is activated again on the
         // next attempt instead of being left on the server.
         if (!created) this->put_back(key, client);

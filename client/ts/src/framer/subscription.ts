@@ -53,6 +53,16 @@ export interface LatestLimit {
   count: number;
 }
 
+/**
+ * Gives the live samples of each video channel in order, from a keyframe on, for one
+ * reader. A sample is in one snapshot only, and value returns the same snapshot until
+ * the channel changes. So a reader takes the samples of a snapshot only when the
+ * snapshot is not the one it took last. Each channel has a stream of its own.
+ */
+export interface VideoLimit {
+  variant: "video";
+}
+
 /** A request that draws its channels under a points limit. */
 export interface PointsRequest {
   keys: channel.Key[];
@@ -68,19 +78,29 @@ export interface LatestRequest {
   limit: LatestLimit;
 }
 
+/** A request that gives every live sample of its video channels. */
+export interface VideoRequest {
+  keys: channel.Key[];
+  limit: VideoLimit;
+}
+
 /** The channels, window, and limit of a subscription. */
-export type SubscribeRequest = PointsRequest | LatestRequest;
+export type SubscribeRequest = PointsRequest | LatestRequest | VideoRequest;
 
 /** The samples a subscription serves for one channel. */
 export interface Snapshot {
-  /** The channel's samples in time order. */
+  /**
+   * The channel's samples in time order. For a video request, only the samples since
+   * the snapshot before. When a new keyframe comes before the reader takes them, they
+   * start at that keyframe, and missed does not change.
+   */
   series: MultiSeries;
   /**
    * The time of each sample: one series for each series of series, with the same
    * length. Undefined while the time of one sample is unknown. A points request gives
    * no time for a channel with no clock. For a latest request, the first read of time
-   * starts to load it, and the subscription notifies when it arrives. A latest request
-   * times a channel with no index by the stamps of its writes.
+   * starts to load it, and the subscription notifies when it arrives. A latest or
+   * video request times a channel with no index by the stamps of its writes.
    */
   time?: MultiSeries;
   /**
@@ -94,7 +114,7 @@ export interface Snapshot {
   /**
    * The end of the newest sample's span: of any stored or streamed sample for a dynamic
    * window, of any in the window for a static one that streams, and of the streamed
-   * samples otherwise.
+   * samples otherwise. A video request gives none.
    */
   end?: TimeStamp;
   /**
@@ -112,6 +132,12 @@ export interface Snapshot {
    * waits to retry. A read that lands or fails for good ends it.
    */
   reading?: boolean;
+  /**
+   * For a video request, the number of times that samples were lost: on a slow link,
+   * when the stream dropped, or when more than 16 MB waited for the reader. The samples
+   * go on from the next keyframe.
+   */
+  missed?: number;
 }
 
 /**
@@ -120,12 +146,16 @@ export interface Snapshot {
  * close.
  */
 export interface Subscription {
-  /** @returns the samples of the channel. The channel must be in the request. */
+  /**
+   * @returns the samples of the channel. For a video request, each new snapshot takes
+   * the unread samples, so a channel has one reader. The channel must be in the
+   * request.
+   */
   value: (key: channel.Key) => Snapshot;
   /**
    * @returns the Core's stamp of the channel's sample at alignment, else null. Points
-   * requests return null. A first call may return null while the index loads. The
-   * channel must be in the request.
+   * and video requests return null, and so does a sample whose read or stream brought
+   * no time. The channel must be in the request.
    */
   timeAt: (key: channel.Key, alignment: bigint) => TimeStamp | null;
   /**

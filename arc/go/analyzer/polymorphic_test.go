@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -63,7 +64,7 @@ var _ = Describe("Polymorphic func Analysis", func() {
 			ast := MustSucceed(parser.Parse(tc.source))
 			ctx := acontext.NewRoot(sCtx, ast, root)
 			analyzer.AnalyzeProgram(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(ctx.Constraints.Substitutions).To(ContainElement(tc.expectedType))
 		},
 		Entry("infers types from channel inputs",
@@ -104,7 +105,7 @@ sensor_i64 -> simple() -> out_i64`
 			ast := MustSucceed(parser.Parse(src))
 			ctx := acontext.NewRoot(sCtx, ast, root)
 			analyzer.AnalyzeProgram(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		},
 	)
 
@@ -129,7 +130,7 @@ sensor_i64 -> simple() -> out_i64`
 			ast := MustSucceed(parser.Parse(src))
 			ctx := acontext.NewRoot(sCtx, ast, root)
 			analyzer.AnalyzeProgram(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(ctx.Constraints.Substitutions).To(ContainElement(types.F32()))
 		},
 	)
@@ -178,14 +179,14 @@ var _ = Describe("Polymorphic func in module - cross-analysis", func() {
 sensor_f32 -> mymod.simple() -> out_f32`))
 			ctx1 := acontext.NewRoot(sCtx, ast1, root1)
 			analyzer.AnalyzeProgram(ctx1)
-			Expect(ctx1.Diagnostics.Ok()).To(BeTrue(), ctx1.Diagnostics.String())
+			Expect(ctx1.Diagnostics).To(HaveNoDiagnostics())
 
 			root2 := NewRoot(nil, extras...)
 			ast2 := MustSucceed(parser.Parse(`import mymod
 sensor_i64 -> mymod.simple() -> out_i64`))
 			ctx2 := acontext.NewRoot(sCtx, ast2, root2)
 			analyzer.AnalyzeProgram(ctx2)
-			Expect(ctx2.Diagnostics.Ok()).To(BeTrue(), ctx2.Diagnostics.String())
+			Expect(ctx2.Diagnostics).To(HaveNoDiagnostics())
 		},
 	)
 })

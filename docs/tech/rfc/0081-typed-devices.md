@@ -174,8 +174,9 @@ struct carries `@create`, `@retrieve`, `@go marshal`, `@go migrate`, and
 `@search`, and a `status` of its own `Status` type with `@go marshal omit`. A base
 struct would carry nothing else, so the three fields repeat.
 
-_(Amended by [RFC 0120](0120-channel-storage-and-time.md) §4.9: a device name follows
-the channel name rule of RFC 0119 and is unique across device types.)_
+_(Amended by [RFC 0120](0120-channel-storage-and-time.md) §4.9 item 4: a device name
+follows the channel name rule of RFC 0119 and is unique across device types within a
+project's path space.)_
 
 Gorp names a table by its Go type, so each resource sets `CustomTypeName`. Otherwise
 `ni.Device` shares a table with the legacy `Device`.

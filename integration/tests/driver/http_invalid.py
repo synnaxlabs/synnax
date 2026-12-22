@@ -23,6 +23,7 @@ from tests.driver.http_task import create_read_endpoint
 from tests.driver.simulator_case import SimulatorCase
 from tests.driver.task import (
     assert_configure_not_found,
+    assert_create_refused,
     assert_duplicate_channel_rejected,
     assert_start_rejected,
     create_channel,
@@ -80,12 +81,13 @@ class HTTPInvalidConfig(SimulatorCase):
         self.log(f"  Correctly rejected (no messages): {message}")
 
     def test_nonexistent_channel_key(self) -> None:
-        """Save a read task with a Synnax channel key that doesn't exist. The client
-        refuses it when it binds the channel to the server."""
+        """Save a read task with a Synnax channel key that doesn't exist. The Core
+        refuses the binding with a validation error."""
         self.log("Testing: Nonexistent Synnax channel key")
         task = self._read_task("HTTP Invalid Channel Key Test", 999999999)
-        message = assert_configure_not_found(self, task, "a nonexistent channel key")
+        message = assert_create_refused(self.client, task, "a nonexistent channel key")
         assert "999999999" in message, f"Refusal should name the channel, got {message}"
+        self.log(f"  Correctly refused (a nonexistent channel key): {message}")
 
     def test_invalid_json_pointer(self) -> None:
         """Start a read task with a JSON pointer that doesn't exist in the response."""
@@ -110,7 +112,7 @@ class HTTPInvalidConfig(SimulatorCase):
         shared_ch_key = self._float_channel("http_dup_ch_idx", "http_dup_ch")
         task_a = self._read_task("HTTP Dup Channel Task A", shared_ch_key)
         task_b = self._read_task("HTTP Dup Channel Task B", shared_ch_key)
-        assert_duplicate_channel_rejected(self, task_a, task_b)
+        assert_duplicate_channel_rejected(self, task_a, task_b, shared_ch_key)
 
     def _float_channel(self, index_name: str, name: str) -> int:
         """Create a float64 channel on a new index and return its key."""

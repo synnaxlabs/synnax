@@ -96,7 +96,7 @@ std::pair<std::vector<Range>, x::errors::Error> Client::retrieve(
     auto [pb_req, pb_err] = RetrieveRequest::from(where, options).to_proto();
     if (pb_err) return {std::vector<Range>(), pb_err};
     grpc::ranger::RetrieveRequest grpc_req;
-    *grpc_req.mutable_request() = pb_req;
+    *grpc_req.mutable_request() = std::move(pb_req);
     auto [res, err] = send(
         *this->retrieve_client,
         "/range/retrieve",
@@ -115,18 +115,9 @@ std::pair<Range, x::errors::Error> Client::retrieve(
     const RetrieveOptions &options,
     const std::optional<x::telem::TimeSpan> timeout
 ) const {
-    if (options.limit.has_value() || options.after.has_value())
-        return {Range(), errors::paged_one_error()};
-    auto [ranges, err] = this->retrieve(where, options, timeout);
-    if (err) return {Range(), err};
-    if (const auto one_err = errors::check_one(
-            "range",
-            where.to_json(),
-            options.search_term,
-            ranges.size()
-        ))
-        return {Range(), one_err};
-    return {std::move(ranges[0]), x::errors::NIL};
+    return errors::retrieve_one("range", where, options, [&] {
+        return this->retrieve(where, options, timeout);
+    });
 }
 
 x::errors::Error Client::create(std::vector<Range> &ranges) const {
@@ -135,7 +126,7 @@ x::errors::Error Client::create(std::vector<Range> &ranges) const {
     for (const auto &range: ranges) {
         auto [proto_range, proto_err] = range.to_proto();
         if (proto_err) return proto_err;
-        *req.add_ranges() = proto_range;
+        *req.add_ranges() = std::move(proto_range);
     }
     auto [res, err] = create_client->send("/range/create", req);
     if (err) return err;
@@ -152,7 +143,7 @@ Client::create(Range &range, const std::optional<x::telem::TimeSpan> timeout) co
     auto req = grpc::ranger::CreateRequest();
     auto [proto_range, pb_err] = range.to_proto();
     if (pb_err) return pb_err;
-    *req.add_ranges() = proto_range;
+    *req.add_ranges() = std::move(proto_range);
     auto [res, err] = send(*this->create_client, "/range/create", req, timeout);
     if (err) return err;
     if (res.ranges_size() == 0) return errors::unexpected_missing_error("range");
@@ -168,7 +159,7 @@ Client::create(const std::string &name, x::telem::TimeRange time_range) const {
     rng.name = name;
     rng.time_range = time_range;
     auto err = create(rng);
-    return {rng, err};
+    return {std::move(rng), err};
 }
 
 x::errors::Error Client::dispatch(

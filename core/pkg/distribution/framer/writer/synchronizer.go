@@ -14,22 +14,25 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/x/confluence"
-	"go.uber.org/zap"
 )
 
 // synchronizer merges the responses of the writer's storage and free branches into one
 // response per request. It assumes that each request carries a sequence number
 // incremented with every request. When the writer is not sync, a write response comes
-// from one branch only, so it passes through alone.
+// from one branch only, so it passes through alone. A branch can answer later requests
+// before another branch answers an earlier one, so the synchronizer keeps a cycle per
+// request until each branch answers it.
 type synchronizer struct {
 	confluence.LinearTransform[Response, Response]
 	alamos.Instrumentation
-	cycle struct {
-		res     Response
-		counter int
-	}
+	cycles      map[int]cycle
 	branchCount int
 	sync        bool
+}
+
+type cycle struct {
+	res     Response
+	counter int
 }
 
 func newSynchronizer(
@@ -37,7 +40,11 @@ func newSynchronizer(
 	sync bool,
 	ins alamos.Instrumentation,
 ) confluence.Segment[Response, Response] {
-	s := &synchronizer{branchCount: branchCount, sync: sync}
+	s := &synchronizer{
+		branchCount: branchCount,
+		sync:        sync,
+		cycles:      make(map[int]cycle),
+	}
 	s.Instrumentation = ins
 	s.Transform = s.merge
 	return s
@@ -45,43 +52,34 @@ func newSynchronizer(
 
 func (s *synchronizer) merge(_ context.Context, res Response) (Response, bool, error) {
 	if res.SeqNum == 0 {
-		s.L.DPanic(
-			"received response with zero sequence number",
-			zap.Int("expected", s.cycle.res.SeqNum),
-		)
+		s.L.DPanic("received response with zero sequence number")
 		return res, false, nil
 	}
 	if !s.sync && res.Command == CommandWrite {
 		return res, true, nil
 	}
-
-	if s.cycle.counter == 0 {
-		s.cycle.res = res
-	} else if s.cycle.res.SeqNum != res.SeqNum {
-		s.L.DPanic("unexpected sequence number",
-			zap.Int("expected", s.cycle.res.SeqNum),
-			zap.Int("actual", res.SeqNum),
-		)
-		return res, false, nil
+	c, ok := s.cycles[res.SeqNum]
+	if !ok {
+		c.res = res
 	}
-	s.cycle.counter++
-
-	if !res.Authorized && s.cycle.res.Authorized {
-		s.cycle.res.Authorized = false
+	c.counter++
+	if !res.Authorized {
+		c.res.Authorized = false
 	}
-	if res.Command == CommandCommit && res.End > s.cycle.res.End {
-		s.cycle.res.End = res.End
+	if res.Command == CommandCommit && res.End > c.res.End {
+		c.res.End = res.End
 	}
-	if s.cycle.res.Err == nil {
-		s.cycle.res.Err = res.Err
+	if c.res.Err == nil {
+		c.res.Err = res.Err
 	}
 	// A commit that fails on one branch has no end, even if the other applied it.
-	if s.cycle.res.Err != nil {
-		s.cycle.res.End = 0
+	if c.res.Err != nil {
+		c.res.End = 0
 	}
-	fulfilled := s.cycle.counter == s.branchCount
-	if fulfilled {
-		s.cycle.counter = 0
+	if c.counter < s.branchCount {
+		s.cycles[res.SeqNum] = c
+		return Response{}, false, nil
 	}
-	return s.cycle.res, fulfilled, nil
+	delete(s.cycles, res.SeqNum)
+	return c.res, true, nil
 }

@@ -36,6 +36,8 @@ describe("Polygon.spec.Node", () => {
             <Polygon.spec.Node
               nodeKey="p1"
               selected
+              name=""
+              onNameChange={() => {}}
               onConfigChange={onConfigChange}
               config={schematic.polygonNodeConfigZ.parse({ variant: "polygon" })}
             />

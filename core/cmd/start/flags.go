@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/spf13/cobra"
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/duration"
@@ -59,6 +60,7 @@ const (
 	FlagResetSecretsKey              = "reset-secrets-key"
 	FlagSecretsDir                   = "secrets-dir"
 	FlagNoUpdateBackup               = "no-update-backup"
+	FlagCheckReads                   = "check-reads"
 )
 
 const defaultStreamPartSize = 1 << 20
@@ -105,7 +107,13 @@ func AddFlags(cmd *cobra.Command) {
 			"TLS_AES_256_GCM_SHA384 only)",
 	)
 	cmd.Flags().String(FlagUsername, "synnax", "Username for the admin user")
-	cmd.Flags().String(FlagPassword, "seldon", "Password for the admin user")
+	cmd.Flags().String(
+		FlagPassword,
+		"",
+		"Password for the admin user. Without it, a new Core writes a random "+
+			"password to "+rootPasswordFilename+" in the data directory, or prints "+
+			"it to standard error with --mem",
+	)
 	cmd.Flags().Bool(
 		cert.FlagAutoCert,
 		false,
@@ -117,6 +125,13 @@ func AddFlags(cmd *cobra.Command) {
 		false,
 		"Skip the backup before a new version first opens the data, so a failed "+
 			"update cannot be undone",
+	)
+	cmd.Flags().Bool(
+		FlagCheckReads,
+		false,
+		"Check each block of stored samples that a read reads against its checksum, "+
+			"and fail the read of a damaged block. Without it, a read of a damaged "+
+			"block returns wrong data with no error",
 	)
 	cmd.Flags().Bool(
 		FlagStopOnStdinClose,
@@ -189,8 +204,9 @@ func AddFlags(cmd *cobra.Command) {
 	cmd.Flags().Bool(
 		FlagDisableChannelNameValidation,
 		false,
-		"Disable channel name validation (allows special characters, spaces, etc.)",
+		"Not supported: a true value stops the start",
 	)
+	lo.Must0(cmd.Flags().MarkHidden(FlagDisableChannelNameValidation))
 	cmd.Flags().String(
 		FlagSecretsKey,
 		"",

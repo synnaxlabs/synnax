@@ -21,7 +21,8 @@ on:
     # Off the hour, when GitHub drops the most scheduled runs.
     - cron: "7 6 * * *" # after the nightly build frees the bots
     - cron: "7 8 * * *"
-    - cron: "7 10 * * *" # the last attempt; the notify job names it
+    # The last attempt. The digest posts a busy station only from this hour.
+    - cron: "7 10 * * *"
   workflow_dispatch:
 
 permissions:
@@ -88,8 +89,6 @@ jobs:
     needs: build
     runs-on: [self-hosted, hitl]
     timeout-minutes: 90
-    outputs:
-      holders: ${{ steps.hardware.outputs.holders }}
     # gh run download reads the build artifacts.
     permissions:
       actions: read
@@ -140,15 +139,16 @@ jobs:
           }
 
       # The run needs the hardware to itself. A Core without a Driver holds none.
-      # Dewesoft's RunExeFile helper scans the EtherCAT card and drops bus cycles.
+      # Dewesoft's RunExeFile helper scans the EtherCAT card and drops bus cycles. A CAN
+      # monitor keeps an adapter for itself.
       - name: Check that the hardware is free
         id: hardware
         shell: powershell
         run: |
+          $names = 'synnax-driver', 'driver-[0-9a-f]{16}', 'DEWEsoft', 'RunExeFile',
+            'CanKing', 'cangaroo', 'SavvyCAN'
           $procs = Get-CimInstance Win32_Process |
-            Where-Object {
-              $_.Name -match '^(synnax-driver|driver-[0-9a-f]{16}|DEWEsoft|RunExeFile)'
-            }
+            Where-Object { $_.Name -match "^($($names -join '|'))" }
           if ($procs) {
             # GetOwner needs an administrator to read other users' processes. quser
             # does not, so the owner is the user of the process's session.
@@ -163,8 +163,6 @@ jobs:
               if (-not $user) { $user = "session $($_.SessionId)" }
               "$($_.Name) (PID $($_.ProcessId), $user)"
             }) -join ", "
-            # Out-File in Windows PowerShell writes a BOM that breaks the output.
-            [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "holders=$list`n")
             Write-Output ("::error title=Hardware in use::These programs use the " +
               "station's hardware: $list. Close them, then run the workflow again.")
             exit 1
@@ -316,65 +314,3 @@ jobs:
         if: always() && steps.pause.outcome != 'skipped'
         shell: powershell
         run: .github/scripts/hitl_load_guard.ps1 release
-
-  # A failed day posts once: the first failed attempt posts, and later ones stay quiet.
-  # A run that finds the hardware in use posts only on the last attempt of the day.
-  notify:
-    name: Notify Slack
-    needs: [gate, build, test]
-    if: >-
-      failure() && github.event_name == 'schedule' && (needs.test.outputs.holders == ''
-      || github.event.schedule == '7 10 * * *')
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-      checks: read
-      contents: read
-    timeout-minutes: 10
-    steps:
-      # The post goes out without the job names when this fails, and goes out even when
-      # the check for an earlier post fails.
-      - name: Check out the scripts
-        continue-on-error: true
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/scripts
-
-      - name: Check for a post earlier today
-        id: posted
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          posted=false
-          ids=$(gh run list --workflow test.hitl.yaml --branch main --event schedule \
-            --created ">=$(date -u +%F)" --json databaseId --jq '.[].databaseId')
-          for id in $ids; do
-            if [ "$id" = "$GITHUB_RUN_ID" ]; then continue; fi
-            step=$(.github/scripts/gh_api.sh --paginate \
-              "repos/$GH_REPO/actions/runs/$id/jobs" \
-              --jq '.jobs[] | select(.name == "Notify Slack") | .steps[] |
-                select(.name == "Post the failure to Slack" and
-                .conclusion == "success")')
-            if [ -n "$step" ]; then posted=true; fi
-          done
-          echo "posted=$posted" >> "$GITHUB_OUTPUT"
-      - name: Post the failure to Slack
-        if: ${{ !cancelled() && steps.posted.outputs.posted != 'true' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
-          HOLDERS: ${{ needs.test.outputs.holders }}
-          RUN_URL:
-            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
-            github.run_id }}
-        run: |
-          jobs=$(python3 .github/scripts/failed_jobs.py "$GITHUB_RUN_ID") || true
-          text="HITL tests failed: $RUN_URL"$'\n'"$jobs"
-          if [ -n "$HOLDERS" ]; then
-            text="HITL tests did not run. The hardware is in use by: $HOLDERS. $RUN_URL"
-          fi
-          jq --null-input --arg text "$text" '{text: $text}' |
-            curl --fail --silent --show-error \
-              --header "Content-Type: application/json" --data @- "$SLACK_WEBHOOK_URL"

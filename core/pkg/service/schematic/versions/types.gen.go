@@ -158,6 +158,10 @@ type LabeledConfig = v14.LabeledConfig
 // actuated symbols.
 type ControlStateConfig = v14.ControlStateConfig
 
+// ReadoutConfig is the configuration of the readout that shows a symbol's state, beside
+// the symbol. ReadoutNodeConfig is the readout that stands alone.
+type ReadoutConfig = v14.ReadoutConfig
+
 // NodeConfig is the configuration of one node. The variant selects the symbol rendered
 // for the node and the fields that accompany it.
 type NodeConfig = v14.NodeConfig
@@ -192,15 +196,12 @@ const (
 	ScaleNodeConfigType NodeConfigType = v14.ScaleNodeConfigType
 	// SetpointNodeConfigType is the configuration for numeric setpoint symbols.
 	SetpointNodeConfigType NodeConfigType = v14.SetpointNodeConfigType
-	// StateIndicatorNodeConfigType is the configuration for multi-state indicator
-	// symbols.
-	StateIndicatorNodeConfigType NodeConfigType = v14.StateIndicatorNodeConfigType
-	// StringDisplayNodeConfigType is the configuration for live string display symbols.
-	StringDisplayNodeConfigType NodeConfigType = v14.StringDisplayNodeConfigType
 	// TextBoxNodeConfigType is the configuration for text box annotation symbols.
 	TextBoxNodeConfigType NodeConfigType = v14.TextBoxNodeConfigType
-	// ValueNodeConfigType is the configuration for live telemetry value symbols.
-	ValueNodeConfigType NodeConfigType = v14.ValueNodeConfigType
+	// ReadoutNodeConfigType is the configuration for a symbol that shows a channel: a
+	// number, text, or the name of an enumeration entry. ReadoutConfig is the readout
+	// of a symbol node.
+	ReadoutNodeConfigType NodeConfigType = v14.ReadoutNodeConfigType
 	// CylinderNodeConfigType is the configuration for cylinder vessel symbols.
 	CylinderNodeConfigType NodeConfigType = v14.CylinderNodeConfigType
 	// TankNodeConfigType is the configuration for tank vessel symbols.
@@ -245,17 +246,13 @@ type ScaleNodeConfig = v14.ScaleNodeConfig
 // SetpointNodeConfig is the configuration for numeric setpoint symbols.
 type SetpointNodeConfig = v14.SetpointNodeConfig
 
-// StateIndicatorNodeConfig is the configuration for multi-state indicator symbols.
-type StateIndicatorNodeConfig = v14.StateIndicatorNodeConfig
-
-// StringDisplayNodeConfig is the configuration for live string display symbols.
-type StringDisplayNodeConfig = v14.StringDisplayNodeConfig
-
 // TextBoxNodeConfig is the configuration for text box annotation symbols.
 type TextBoxNodeConfig = v14.TextBoxNodeConfig
 
-// ValueNodeConfig is the configuration for live telemetry value symbols.
-type ValueNodeConfig = v14.ValueNodeConfig
+// ReadoutNodeConfig is the configuration for a symbol that shows a channel: a number,
+// text, or the name of an enumeration entry. ReadoutConfig is the readout of a symbol
+// node.
+type ReadoutNodeConfig = v14.ReadoutNodeConfig
 
 // CylinderNodeConfig is the configuration for cylinder vessel symbols.
 type CylinderNodeConfig = v14.CylinderNodeConfig
@@ -430,16 +427,4 @@ const (
 	// WallKindScope is the limit of a skid, package, or room, with no wall. A line that
 	// crosses it gets a flag that names the next system.
 	WallKindScope WallKind = v14.WallKindScope
-)
-
-// Glow sets when a line lights up.
-type Glow = v14.Glow
-
-const (
-	// GlowOff keeps the line unlit.
-	GlowOff Glow = v14.GlowOff
-	// GlowFlowing lights the line while the medium flows.
-	GlowFlowing Glow = v14.GlowFlowing
-	// GlowChanging lights the line when its state changes.
-	GlowChanging Glow = v14.GlowChanging
 )

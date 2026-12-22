@@ -45,12 +45,11 @@ public:
     /// @brief constructs the default version fo the error with TYPE_NIL.
     Error() = default;
 
-    /// @brief constructs the error from a particular string data and data.
+    /// @brief constructs an error of the given type with the given data.
     Error(std::string type, std::string data):
         payload(make(std::move(type), std::move(data))) {}
 
-    /// @brief constructs the error from a particular string freighter:Error and
-    /// data.
+    /// @brief constructs an error of the type of err with the given data.
     Error(const Error &err, std::string data):
         payload(make(err.type(), std::move(data))) {}
 
@@ -102,7 +101,6 @@ public:
         return {*this, context + ": " + this->data()};
     }
 
-    /// @brief copy constructor.
     Error(const Error &other) = default;
 
     /// @returns true if the error if of TYPE_NIL, and false otherwise.
@@ -188,6 +186,10 @@ inline const Error OVERLAP = VALIDATION.sub("overlap");
 /// @brief the Core refused a commit, because another writer holds a time range that it
 /// reaches.
 inline const Error HELD_WRITE = VALIDATION.sub("held");
+/// @brief the Core dropped or refused samples that their index has no timestamps for.
+/// A writer's close returns it, or a write once the writer keeps too many such samples.
+/// Its message names each channel and the number of samples.
+inline const Error SAMPLES_DROPPED = VALIDATION.sub("unstamped");
 inline const Error QUERY = SY.sub("query");
 inline const Error MULTIPLE_RESULTS = QUERY.sub("multiple_results");
 inline const Error NOT_FOUND = QUERY.sub("not_found");

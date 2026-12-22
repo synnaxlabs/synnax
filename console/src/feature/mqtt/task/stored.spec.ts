@@ -22,7 +22,6 @@ const BINDINGS = {
       topic: "plant/a#b",
       message: "m1",
       pointer: "/temp",
-      index: 10,
       channel: 11,
     },
     {
@@ -31,7 +30,6 @@ const BINDINGS = {
       edgeNode: "line1",
       device: "",
       tag: "zone 1/temp",
-      index: 20,
       channel: 21,
     },
   ],
@@ -57,8 +55,8 @@ describe("MQTT.Task stored bindings", () => {
   it("should key the bindings of a broker as the task forms read them", () => {
     expect(propertiesOf(BINDINGS)).toEqual({
       read: {
-        "plant/a#b#m1": { index: 10, channels: { "/temp": 11 } },
-        "spBv1.0/plant/line1//zone 1/temp": { index: 20, channels: { "": 21 } },
+        "plant/a#b#m1": { channels: { "/temp": 11 } },
+        "spBv1.0/plant/line1//zone 1/temp": { channels: { "": 21 } },
       },
       write: { "plant/set#f1": 31, "spBv1.0/plant/line1/ovenA/setpoint": 32 },
       edge: { "spBv1.0/plant/line1//mode": 41 },
@@ -69,13 +67,25 @@ describe("MQTT.Task stored bindings", () => {
     expect(MQTT.Task.bindingsOf(propertiesOf(BINDINGS))).toEqual(BINDINGS);
   });
 
-  it("should leave out a read with no index and a binding with no channel", () => {
+  it("should store every read of a message", () => {
+    const read = { type: "plain" as const, topic: "plant/a", message: "m1" };
+    const reads = [
+      { ...read, pointer: "/temp", channel: 11 },
+      { ...read, pointer: "/hum", channel: 12 },
+    ];
+    const properties = propertiesOf({ ...BINDINGS, reads });
+    expect(properties.read).toEqual({
+      "plant/a#m1": { channels: { "/temp": 11, "/hum": 12 } },
+    });
+    expect(MQTT.Task.bindingsOf(properties).reads).toEqual(reads);
+  });
+
+  it("should leave out a binding with no channel and a key that names no message", () => {
     expect(
       MQTT.Task.bindingsOf({
         read: {
-          "plant/a#m1": { index: 0, channels: { "/x": 5 } },
-          "plant/b#m2": { index: 7, channels: { "/x": 0 } },
-          "plant/c": { index: 7, channels: { "/x": 8 } },
+          "plant/b#m2": { channels: { "/x": 0 } },
+          "plant/c": { channels: { "/x": 8 } },
         },
         write: { "plant/set#f1": 0 },
         edge: { "spBv1.0/plant/line1//mode": 0 },
@@ -98,7 +108,7 @@ describe("MQTT.Task.saveStored", () => {
       dataType: "float64",
       index: index.key,
     });
-    return { index: index.key, channel: ch.key };
+    return ch.key;
   };
 
   /** Creates a broker that reads one message on two indexes. */
@@ -108,8 +118,8 @@ describe("MQTT.Task.saveStored", () => {
     const message = uuid.create();
     const read = { type: "plain" as const, topic: "plant/a", message };
     const reads = [
-      { ...read, pointer: "/temp", ...temp },
-      { ...read, pointer: "/hum", ...hum },
+      { ...read, pointer: "/temp", channel: temp },
+      { ...read, pointer: "/hum", channel: hum },
     ];
     const rack = await createRack(client);
     const broker = await createTypedBroker(client, rack.key, { reads });
@@ -117,9 +127,13 @@ describe("MQTT.Task.saveStored", () => {
   };
 
   it("should keep the reads of a message on another index when a deploy leaves it alone", async () => {
-    const { broker, reads } = await createTwoIndexBroker();
+    const { broker, reads, message } = await createTwoIndexBroker();
     const field = uuid.create();
     const stored = MQTT.Task.storedBrokerOf(broker);
+    expect(stored.properties.read[`plant/a#${message}`].channels).toEqual({
+      "/temp": reads[0].channel,
+      "/hum": reads[1].channel,
+    });
     const cmd = await client.channels.create({
       name: uniqueName("cmd"),
       dataType: "float64",
@@ -147,10 +161,7 @@ describe("MQTT.Task.saveStored", () => {
       ...before,
       read: {
         ...before.read,
-        [`plant/a#${message}`]: {
-          index: next.index,
-          channels: { "/temp": next.channel },
-        },
+        [`plant/a#${message}`]: { channels: { "/temp": next } },
       },
     };
     await MQTT.Task.saveStored(client, { ...stored, properties }, before);
@@ -161,7 +172,7 @@ describe("MQTT.Task.saveStored", () => {
         topic: "plant/a",
         message,
         pointer: "/temp",
-        ...next,
+        channel: next,
       },
     ]);
   });

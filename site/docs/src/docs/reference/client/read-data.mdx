@@ -261,8 +261,7 @@ front of it, as in `'=x` or `'-flow`. Code that reads the file must remove that 
 [Export a range](/reference/ranges/export) for the full rule.
 
 To export fewer samples, give a stride as the `reduction`. An export does not take a
-limit. A channel with no index channel, such as a virtual channel, makes the export
-fail.
+limit. A virtual channel stores no samples, so it makes the export fail.
 
 <Divider.Divider x />
 
@@ -270,7 +269,11 @@ fail.
 
 Export samples to an NI TDMS file:
 
-<Client.Tabs unavailable={{ console: "The Console exports only CSV files." }}>
+<Client.Tabs
+  unavailable={{
+    console: "To export a TDMS file in the Console, see Export data under Ranges.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -301,7 +304,7 @@ channels. An index channel that you give has no channel of its own: its timestam
 in the `time` channel. A float channel holds NaN where it has no sample, and NI tools
 read NaN as no value. Each channel of a different data type gets a group of its own,
 with a `time` channel of the timestamps of its samples, then the samples. Reductions and
-channels with no index work as in a [CSV export](#export-to-csv).
+virtual channels work as in a [CSV export](#export-to-csv).
 
 <Divider.Divider x />
 

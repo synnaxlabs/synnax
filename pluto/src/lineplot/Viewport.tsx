@@ -36,9 +36,6 @@ export interface ViewportProps
   "data-drag-over"?: true;
 }
 
-export const selectViewportEl = (el: HTMLElement | null): Element | null =>
-  el == null ? null : (el.closest(".pluto-line-plot__viewport") ?? null);
-
 export const Viewport = ({
   ref,
   children,

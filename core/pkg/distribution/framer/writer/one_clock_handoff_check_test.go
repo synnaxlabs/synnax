@@ -140,7 +140,7 @@ var _ = Describe("One clock handoff check", func() {
 	)
 
 	It("Should commit the stamps that a handoff moves to the new holder, and the "+
-		"data of the old holder after its refused write", func(ctx SpecContext) {
+		"data of the old holder at the handoff", func(ctx SpecContext) {
 		a := db.mustOpenWriter(ctx, storageConfig{
 			ControlSubject: control.Subject{Key: "a", Name: "a"},
 			Channels:       keys,
@@ -169,14 +169,15 @@ var _ = Describe("One clock handoff check", func() {
 		)))
 		MustSucceed(b.Commit(ctx))
 		Expect(b.Close()).To(Succeed())
-		// The commit after the refused write reports it and stores nothing.
+		// The commit after the refused write reports it, and answers the end of the
+		// commit that the handoff to b made of the held data.
 		end, authorized := MustSucceed2(a.w.Commit())
-		Expect(end).To(Equal(10 * telem.SecondTS))
+		Expect(end).To(Equal(13*telem.SecondTS + 1))
 		Expect(authorized).To(BeFalse(), "reports the refused write")
 		index, values := lengths(ctx)
 		Expect(index).To(Equal(int64(5)))
-		Expect(values).To(BeZero())
-		// The next commit stores the data written before the refused write.
+		Expect(values).To(Equal(int64(4)))
+		// The next commit has nothing more to store.
 		Expect(MustSucceed(a.Commit(ctx))).To(Equal(13*telem.SecondTS + 1))
 		index, values = lengths(ctx)
 		Expect(index).To(Equal(int64(5)))

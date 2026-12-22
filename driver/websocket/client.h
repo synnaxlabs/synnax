@@ -24,7 +24,6 @@
 #include <vector>
 
 #include "x/cpp/errors/errors.h"
-#include "x/cpp/json/json.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/curl/curl.h"
@@ -54,11 +53,6 @@ struct Config {
     /// @brief pong_timeout is how long after a ping the client waits for a pong
     /// before it fails the connection.
     x::telem::TimeSpan pong_timeout;
-
-    /// @returns every setting, so that two configs compare equal only when they
-    /// connect the same way. It holds the secrets, so it is for comparison in memory
-    /// and never for a log, a status, or the Core.
-    [[nodiscard]] x::json::json to_json() const;
 };
 
 /// @brief Client is a WebSocket connection to a device. Each read returns one whole
