@@ -65,7 +65,6 @@ protected:
         this->serial = std::to_string(dev.serial);
         ASSERT_NIL(client->channels.create(state_ch));
         ASSERT_NIL(client->channels.create(cmd_ch));
-        state_ch_2.index = state_idx_ch.key;
         ASSERT_NIL(client->channels.create(state_ch_2));
         ASSERT_NIL(client->channels.create(cmd_ch_2));
 
