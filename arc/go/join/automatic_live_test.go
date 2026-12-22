@@ -60,11 +60,9 @@ func (in liveInput) stopsAt() telem.TimeStamp {
 // the order of the stamps, on the samples that have arrived. It passes a stamp once no
 // input that is fast on those samples, and that has not stopped, could change the lead
 // there by sending again. It passes a stamp before the first sample of an input at
-// once,
-// with no output. A sample that arrives after the join passed its stamp counts 1 ns
-// after the last passed stamp. Before the first push of an input, a stamp also waits
-// for
-// a loaded sample that the push can still bring, but the first stamp does not.
+// once, with no output. A sample that arrives after the join passed its stamp counts 1
+// ns after the last passed stamp. Before the first push of an input, a stamp also waits
+// for a loaded sample that the push can still bring, but the first stamp does not.
 type liveReference struct {
 	inputs []leadInput
 	live   []liveInput
@@ -198,8 +196,7 @@ func (l *liveReference) lead(o leadOutput, now telem.TimeStamp) (int, telem.Time
 }
 
 // unsent returns when the first input with a loaded sample between the last passed
-// stamp
-// and stamp has stopped, or 0 for none.
+// stamp and stamp has stopped, or 0 for none.
 func (l *liveReference) unsent(stamp, now telem.TimeStamp) telem.TimeStamp {
 	wake := telem.TimeStamp(0)
 	if l.passed == telem.TimeStampMin {

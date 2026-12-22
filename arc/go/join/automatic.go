@@ -49,8 +49,7 @@ import (
 // waits where it would pass a loaded sample that a push can still bring. The first
 // stamp that it passes does not wait so. A sample that arrives after the join passed
 // its stamp counts 1 ns after the last passed stamp, or makes no output when the join
-// passed it as
-// a loaded one.
+// passed it as a loaded one.
 const Automatic = -1
 
 // Stop is the longest interval between two samples over which an input leads.
@@ -603,11 +602,11 @@ func (a *auto) newestOn(clock uint32) (int, bool) {
 	})
 }
 
-// numberOf returns the alignment of an output that counted makes, in the order of
-// their clocks. clocks holds the clock of each input. The domain is a hash of the
-// clocks and domains of counted, so it changes when one of them does, and its sample
-// index steps with each of theirs. With more than one counted, the domain also changes
-// when an input moves to another clock, as the sum of their sample indexes can fall.
+// numberOf returns the alignment of an output that counted makes, in the order of their
+// clocks. clocks holds the clock of each input. The domain is a hash of the clocks and
+// domains of counted, so it changes when one of them does, and its sample index steps
+// with each of theirs. With more than one counted, the domain also changes when an
+// input moves to another clock, as the sum of their sample indexes can fall.
 func numberOf(counted []sample, clocks []uint32) telem.Alignment {
 	var (
 		hash    uint64 = 14695981039346656037
@@ -647,8 +646,8 @@ func mix(h uint64) uint64 {
 
 // median holds the last intervals.
 type median struct {
-	// last holds the intervals, the oldest at next once it is full, and sorted the
-	// same ones in order, unless stale is true.
+	// last holds the intervals, the oldest at next once it is full, and sorted the same
+	// ones in order, unless stale is true.
 	last, sorted [intervals]telem.TimeSpan
 	n, next      int
 	stale        bool

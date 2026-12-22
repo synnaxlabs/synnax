@@ -12,8 +12,7 @@
 // at each stamp, with alignments of its own. Each other input holds its last sample at
 // or before each stamp until its next sample, however long that takes. A live join
 // waits for no input, except that with Automatic it waits for a lead until it stops,
-// and
-// at an open for loaded samples that a push can still bring.
+// and at an open for loaded samples that a push can still bring.
 package join
 
 import (
@@ -954,8 +953,8 @@ func (j *Join) record(run *Run, outputs telem.AlignmentStretch) {
 	run.Domains = append(run.Domains, Domain{Index: domain, Sources: sources})
 }
 
-// runAt returns the run of out that an output with alignment at stamp goes to: the
-// last one when the output continues it, or else a new one.
+// runAt returns the run of out that an output with alignment at stamp goes to: the last
+// one when the output continues it, or else a new one.
 func (j *Join) runAt(
 	out *Output,
 	alignment telem.Alignment,
