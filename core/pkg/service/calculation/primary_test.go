@@ -10,6 +10,8 @@
 package calculation_test
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -331,6 +333,20 @@ var _ = Describe("LastSample", func() {
 			Expect(t.Len()).To(BeNumerically("<", n))
 			Expect(t.ValueAt[telem.TimeStamp](-1)).To(Equal(n * telem.SecondTS))
 		})
+
+	It("Should read no further back than 64 MiB of large samples", func(
+		ctx SpecContext,
+	) {
+		large := make([]string, 70)
+		for i := range large {
+			large[i] = strings.Repeat("a", 1<<20)
+		}
+		data := retyped(ctx, telem.NewSeriesV(large...), telem.Series{}, telem.StringT)
+		_, t := MustSucceed2(
+			calculation.SamplesFrom(ctx, node.Framer, data, telem.SecondTS),
+		)
+		Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(7, 70)))
+	})
 
 	It("Should return no sample for a virtual channel", func(ctx SpecContext) {
 		virtual := channel.Channel{

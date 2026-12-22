@@ -48,7 +48,8 @@ func LastSample(
 }
 
 const (
-	// loadChunk is how many samples SamplesFrom reads at once.
+	// loadChunk is how many samples SamplesFrom reads at once. It reads those of a
+	// variable type one at a time, since each can be large.
 	loadChunk = 1 << 10
 	// mostSamples and mostBytes are what a live join keeps of an input, so SamplesFrom
 	// reads no further back.
@@ -68,7 +69,11 @@ func SamplesFrom(
 	ch channel.Channel,
 	at telem.TimeStamp,
 ) (data, time telem.Series, err error) {
-	return storedSamples(ctx, frm, ch, at, telem.TimeStampMax, loadChunk)
+	chunk := int64(loadChunk)
+	if ch.DataType.IsVariable() {
+		chunk = 1
+	}
+	return storedSamples(ctx, frm, ch, at, telem.TimeStampMax, chunk)
 }
 
 // storedSamples returns what SamplesFrom does, of the samples before end. It reads
@@ -91,14 +96,27 @@ func storedSamples(
 	if err != nil {
 		return data, time, err
 	}
-	var samples, stamps telem.MultiSeries
+	var (
+		samples, stamps telem.MultiSeries
+		count           int64
+		size            telem.Size
+	)
+	// The loop appends the newest series first, so that each step costs only its own
+	// samples.
 	for ok := it.SeekLast() && it.Prev(framer.IteratorAutoSpan); ok; {
 		fr := it.Value()
-		samples.Series = slices.Concat(fr.Get(ch.Key()).Series, samples.Series)
-		stamps.Series = slices.Concat(fr.Get(ch.Index()).Series, stamps.Series)
-		ok = !reaches(stamps, at) && samples.Len() < mostSamples &&
-			sizeOf(samples) < mostBytes && it.Prev(framer.IteratorAutoSpan)
+		read, times := fr.Get(ch.Key()), fr.Get(ch.Index())
+		slices.Reverse(read.Series)
+		samples.Series = append(samples.Series, read.Series...)
+		count, size = count+read.Len(), size+sizeOf(read)
+		reached := reaches(times, at)
+		slices.Reverse(times.Series)
+		stamps.Series = append(stamps.Series, times.Series...)
+		ok = !reached && count < mostSamples && size < mostBytes &&
+			it.Prev(framer.IteratorAutoSpan)
 	}
+	slices.Reverse(samples.Series)
+	slices.Reverse(stamps.Series)
 	if err = errors.Combine(it.Error(), it.Close()); err != nil {
 		return data, time, err
 	}
