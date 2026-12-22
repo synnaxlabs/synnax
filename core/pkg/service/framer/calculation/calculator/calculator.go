@@ -61,8 +61,6 @@ type Calculator struct {
 	cfg       Config
 	deps      runtime.Dependencies
 	start     telem.TimeStamp
-	// timeKey is the key of the time of the output in the frame that Next returns.
-	timeKey uint32
 	// clock stamps every cycle. Producers without an upstream timestamp to carry
 	// forward stamp from it; upstream timestamps take precedence over it.
 	clock   telem.MonoClock
@@ -97,28 +95,8 @@ func (s *joinState) addStale(stale []join.Stale) {
 	}
 }
 
-// TimeKeys gives each calculator of a graph a key of its own for the time of its output
-// in the frames that the calculators of the graph share. No channel has such a key, as
-// the key of a channel holds its node, which is never 0, above the low 20 bits. So a
-// calculator that reads the clock takes no such time for new samples of it. The zero
-// value is ready to use.
-type TimeKeys struct{ last uint32 }
-
-// maxTimeKey is the largest key below the keys of the first node.
-const maxTimeKey = 1<<20 - 1
-
-func (k *TimeKeys) next() uint32 {
-	k.last = k.last%maxTimeKey + 1
-	return k.last
-}
-
 type Config struct {
 	Module compiler.Module
-	// TimeKeys gives the key of the time of the output in the frame that Next returns.
-	// The calculators of one graph share it. AppendWritten puts the clock back.
-	//
-	// [OPTIONAL] - Defaults to nil, for the clock of the calculated channel itself.
-	TimeKeys *TimeKeys
 	// Now returns the wall clock the calculator stamps its cycles from.
 	//
 	// [OPTIONAL] - Defaults to telem.Now.
@@ -152,7 +130,6 @@ var _ config.Config[Config] = Config{}
 // Override implements config.Config.
 func (c Config) Override(other Config) Config {
 	c.Module = override.Zero(c.Module, other.Module)
-	c.TimeKeys = override.Nil(c.TimeKeys, other.TimeKeys)
 	c.Now = override.Nil(c.Now, other.Now)
 	c.Failed = override.If(c.Failed, other.Failed, other.Failed)
 	c.Load = override.Nil(c.Load, other.Load)
@@ -177,23 +154,10 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 	if err != nil {
 		return nil, err
 	}
-	var (
-		cs      calcState
-		timeKey = uint32(cfg.Module.Clock)
-		groups  = cfg.Module.Dependencies.Groups
-	)
-	if cfg.TimeKeys != nil && timeKey != 0 {
-		timeKey = cfg.TimeKeys.next()
-		groups = slices.Clone(groups)
-		for i, g := range groups {
-			if g.Clock == uint32(cfg.Module.Clock) {
-				groups[i].Clock = timeKey
-			}
-		}
-	}
+	var cs calcState
 	cs.channel = stlchannels.NewProgramState(
 		cfg.Module.Dependencies.ChannelDigests,
-		groups,
+		cfg.Module.Dependencies.Groups,
 	)
 	cs.series = series.NewProgramState()
 	cs.strings = stlstrings.NewProgramState()
@@ -242,7 +206,6 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 		return nil, err
 	}
 	c := newCalculator(cfg, sched, cs, closers, budget)
-	c.timeKey = timeKey
 	c.join = js
 	closers = nil
 	return c, nil
@@ -501,11 +464,12 @@ func (c *Calculator) Next(
 }
 
 // stampClocks gives the series of fr from index from on, which the calculation wrote,
-// the key of their time as their clock.
+// the clock of the calculated channel: the clock of its primary input.
 func (c *Calculator) stampClocks(fr telem.Frame[uint32], from int) {
+	clock := uint32(c.cfg.Module.Clock)
 	for i := from; i < len(fr.RawKeys()); i++ {
 		s := fr.RawSeriesAt(i)
-		s.Clock = c.timeKey
+		s.Clock = clock
 		fr.SetRawSeriesAt(i, s)
 	}
 }
