@@ -65,8 +65,8 @@ var _ = Describe("Check: a channel that comes back to a writer", func() {
 	// The walk moves the shared channel between three writers by takeovers and closes.
 	// The writers without it are silent, or write only their own channel. Between them
 	// come closes that commit nothing, new writers, deletes, and restarts.
-	It("Should store each committed sample of each writer over a walk",
-		SpecTimeout(2*time.Minute), func(ctx SpecContext) {
+	DescribeTable("Should store each committed sample of each writer over a walk",
+		func(ctx SpecContext, drops bool) {
 			for walk := range uint64(300) {
 				var (
 					rng     = rand.New(rand.NewPCG(walk, 7653))
@@ -127,19 +127,23 @@ var _ = Describe("Check: a channel that comes back to a writer", func() {
 						stamps[i], values[i] = now, next
 						next++
 					}
-					keys := []cesium.ChannelKey{w.Clocks()[0], w.own}
-					series := []telem.Series{
-						telem.NewSeries(stamps), telem.NewSeries(values),
-					}
+					var skip func(cesium.ChannelKey) bool
 					if withShared {
-						keys = append(keys, shared)
-						series = append(series, telem.NewSeries(slices.Clone(values)))
 						want = append(want, values...)
 						w.pending += n
+					} else {
+						skip = func(k cesium.ChannelKey) bool { return k == shared }
 					}
 					owns[w.own] = append(owns[w.own], values...)
 					w.ownLast += n
-					MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
+					MustSucceed2(w.Write(ctx, telem.MultiFrame(
+						[]cesium.ChannelKey{w.Clocks()[0], w.own, shared},
+						[]telem.Series{
+							telem.NewSeries(stamps),
+							telem.NewSeries(values),
+							telem.NewSeries(slices.Clone(values)),
+						},
+					), skip))
 				}
 				// closeOne closes w. A close with no commit drops what w did not
 				// commit.
@@ -183,7 +187,7 @@ var _ = Describe("Check: a channel that comes back to a writer", func() {
 						holder.pending, holder.ownLast = 0, 0
 						holder = w
 					case at < 18:
-						commits := rng.IntN(3) > 0
+						commits := !drops || rng.IntN(3) > 0
 						note("close %d, holder %t, commits %t", i, w == holder, commits)
 						early := rng.IntN(2) == 0
 						var opened *sharer
@@ -249,7 +253,14 @@ var _ = Describe("Check: a channel that comes back to a writer", func() {
 				Expect(db.Close(ctx)).To(Succeed())
 				failed = false
 			}
-		})
+		},
+		Entry("whose closes commit", SpecTimeout(2*time.Minute), false),
+		Entry(
+			"with closes that drop samples with no commit",
+			SpecTimeout(2*time.Minute),
+			true,
+		),
+	)
 
 	// first writes from 10 s, second takes the channel and closes, and first claims it
 	// again by a write. third opened at 15 s, inside the stored samples.
