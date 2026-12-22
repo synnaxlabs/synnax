@@ -17,7 +17,7 @@ import { channel } from "@/channel";
 import { UnexpectedError } from "@/errors";
 import { type ChannelRetriever, ReadAdapter } from "@/framer/adapter";
 import type { ClockReader } from "@/framer/clockAccess";
-import { WSStreamerCodec } from "@/framer/codec";
+import { createStreamerCodec } from "@/framer/codec";
 import { Frame, frameZ, seriesFromPayload } from "@/framer/frame";
 import { StreamProxy } from "@/framer/streamProxy";
 
@@ -182,7 +182,7 @@ export const createStreamOpener =
       cfg.channels,
       timed ? readClock : undefined,
     );
-    client = client.withCodec(new WSStreamerCodec(adapter.codec));
+    client = client.withCodec(createStreamerCodec(adapter.codec));
     const stream = await client.stream("/frame/stream", reqZ, resZ);
     const onMissed =
       typeof config === "object" && "onMissed" in config ? config.onMissed : undefined;

@@ -63,7 +63,7 @@ wait_port() {
 cd "$ROOT"
 pnpm install --frozen-lockfile
 pnpm build:console-vite
-cp -r console/dist/. core/pkg/console/dist/
+cp -R console/dist/. core/pkg/console/dist/
 (cd core && ./go.sh build -o "$QA_DIR/synnax" .)
 
 for port in "$QA_PORT" "$QA_CDP_PORT"; do
