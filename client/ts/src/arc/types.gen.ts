@@ -71,13 +71,13 @@ const calculationZSchema = z.object({
    * clock.
    */
   primary: channel.keyZ,
+  /** program is the compiled module that computes the channel. */
+  program: program.programZ,
   /**
    * cumulative is true when a value of the channel depends on every sample since the
    * calculation started, so a read of stored samples cannot give a live value.
    */
   cumulative: z.boolean().default(false),
-  /** program is the compiled module that computes the channel. */
-  program: program.programZ,
 });
 type CalculationZSchema = typeof calculationZSchema;
 export interface CalculationZ extends CalculationZSchema {}

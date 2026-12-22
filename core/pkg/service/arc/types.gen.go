@@ -109,11 +109,11 @@ type Calculation struct {
 	// has a clock of its own, and when the inputs pair by arrival, so the outputs have
 	// no clock.
 	Primary channel.Key `json:"primary" msgpack:"primary"`
+	// Program is the compiled module that computes the channel.
+	Program program.Program `json:"program" msgpack:"program"`
 	// Cumulative is true when a value of the channel depends on every sample since the
 	// calculation started, so a read of stored samples cannot give a live value.
 	Cumulative bool `json:"cumulative" msgpack:"cumulative"`
-	// Program is the compiled module that computes the channel.
-	Program program.Program `json:"program" msgpack:"program"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
