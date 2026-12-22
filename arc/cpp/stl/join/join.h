@@ -146,7 +146,8 @@ class Join {
     add(size_t i,
         const x::telem::Series &data,
         const x::telem::Series &t,
-        size_t count);
+        size_t count,
+        bool load);
     void
     load_before_push(size_t i, const x::telem::Series &data, const x::telem::Series &t);
     void next_stamp(Output &out);
@@ -165,9 +166,9 @@ public:
     static std::pair<std::unique_ptr<Join>, x::errors::Error> create(Config cfg);
 
     /// @brief adds stored samples of input i, with their stamps in t. It skips each
-    /// sample whose stamp does not follow the input's last. After a push of the input,
-    /// it adds only the samples before the first pushed one, and none once next passed
-    /// that one. A stored sample of the primary never gets an output. The join loads no
+    /// sample whose stamp is before the newest one. After a push of the input, it adds
+    /// only the samples before the first pushed one, and none once next passed that
+    /// one. A stored sample of the primary never gets an output. The join loads no
     /// samples for an arrival-timed input, and none for the primary after its first
     /// push.
     x::errors::Error
