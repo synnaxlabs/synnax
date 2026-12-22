@@ -50,7 +50,7 @@ func (p *pacer) part(ctx context.Context) error {
 	}
 	for _, o := range p.own {
 		o.bounds, o.positioned, o.onSample = p.bounds, true, p.onSample
-		o.cursor, o.prevStart = p.cursor, p.prevStart
+		o.cursor, o.prevStart, o.cutAt = p.cursor, p.prevStart, telem.TimeStampMin
 		o.pass, o.pending, o.apart, o.floor = pass{}, framer.Frame{}, true, nil
 		o.late = nil
 	}
@@ -159,6 +159,8 @@ type latest struct {
 	// limit is the most samples that latest gives of one calculation, except that
 	// samples with one stamp stay together. It is 0 for no limit.
 	limit int64
+	// end is the stamp from which on the Prev before gave each sample.
+	end telem.TimeStamp
 	// start is the stamp of the first sample that latest gives once it has cut older
 	// ones, or TimeStampMin.
 	start telem.TimeStamp
@@ -200,6 +202,9 @@ func (l *latest) endPass() {
 // cut returns the samples of fr that latest gives, and counts them. A join can give a
 // sample that is older than start after a cut.
 func (l *latest) cut(fr framer.Frame) framer.Frame {
+	if l.end < telem.TimeStampMax {
+		fr, _ = split(fr, l.end)
+	}
 	if l.start > telem.TimeStampMin {
 		_, fr = split(fr, l.start)
 	}
@@ -241,7 +246,12 @@ func (p *pacer) prevAuto(
 		return false, err
 	}
 	var (
-		l      = &latest{keep: p.keep, limit: p.fill, start: telem.TimeStampMin}
+		l = &latest{
+			keep:  p.keep,
+			limit: p.fill,
+			end:   p.given(),
+			start: telem.TimeStampMin,
+		}
 		fill   = max(1, p.fill)
 		cursor = p.prevStart
 		low    = p.prevStart
@@ -275,11 +285,20 @@ func (p *pacer) prevAuto(
 	if low <= *p.floor {
 		low = p.bounds.Start
 	}
-	p.cursor, p.prevStart = cursor, max(low, l.start)
+	p.cursor, p.prevStart, p.cutAt = cursor, max(low, l.start), l.start
 	if err := p.emit(l.out, &sent, send); err != nil || sent {
 		return sent, err
 	}
 	return false, p.late
+}
+
+// given returns the stamp from which on the last Prev gave each output, when it left
+// out older ones and the read has not moved since, or TimeStampMax.
+func (p *pacer) given() telem.TimeStamp {
+	if p.cutAt > telem.TimeStampMin && p.cutAt == p.prevStart {
+		return p.cutAt
+	}
+	return telem.TimeStampMax
 }
 
 // passBack runs a pass over the last n chunks of the primary inputs before end, and
@@ -392,8 +411,8 @@ func cutAround(s, t telem.Series, held []telem.Series) []telem.Series {
 	return append(parts, s)
 }
 
-// joined returns series, which hold stamps of one clock, in order and with each stamp
-// once.
+// joined returns series, which hold stamps of one clock, in the order of their time and
+// with each stamp once.
 func joined(series []telem.Series) []telem.Series {
 	slices.SortFunc(series, func(a, b telem.Series) int {
 		return cmp.Compare(a.Alignment, b.Alignment)
@@ -412,5 +431,9 @@ func joined(series []telem.Series) []telem.Series {
 			last.TimeRange.End = tail.TimeRange.End
 		}
 	}
+	// A write of older samples makes a domain with a higher alignment.
+	slices.SortStableFunc(out, func(a, b telem.Series) int {
+		return cmp.Compare(a.TimeRange.Start, b.TimeRange.Start)
+	})
 	return out
 }

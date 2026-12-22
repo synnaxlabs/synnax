@@ -751,6 +751,29 @@ var _ = Describe("Pacer", Ordered, func() {
 				Expect(iter.Close()).To(Succeed())
 			})
 
+		It("Should give a latest read its stamps in the order of its values after a "+
+			"write of older samples", func(ctx SpecContext) {
+			data, index := create(ctx, "latest_older", span(11, 20), seconds)
+			write(ctx, index, data, span(1, 10), seconds)
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name: "latest_older_double", Expression: "return latest_older * 2",
+			})).Key()
+			iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+				Keys: []channel.Key{calc}, Bounds: telem.TimeRangeMax, ChunkSize: 20,
+			}))
+			Expect(iter.SeekLast()).To(BeTrue())
+			Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
+			// Both keep the order of the series, so a stamp and its value share a
+			// position.
+			Expect(stamps(stampsOf(iter.Value(), calc).Series)).
+				To(Equal(stampsAt(span(1, 20)...)))
+			Expect(values(iter.Value().Get(calc).Series)).To(Equal([]float32{
+				2, 4, 6, 8, 10, 12, 14, 16, 18, 20,
+				22, 24, 26, 28, 30, 32, 34, 36, 38, 40,
+			}))
+			Expect(iter.Close()).To(Succeed())
+		})
+
 		It("Should give a latest read of a windowed average a full chunk",
 			func(ctx SpecContext) {
 				create(ctx, "latest_window_in", span(1, 40), seconds)

@@ -166,6 +166,11 @@ type pacer struct {
 	wide bool
 	// cursor is where the next Next starts, and prevStart where the next Prev ends.
 	cursor, prevStart telem.TimeStamp
+	// cutAt is the stamp of the first output of the last Prev of AutoSpan when it left
+	// older ones out. The inputs before that stamp can give outputs from it on, since
+	// an
+	// output at a stamp that repeats moves past it.
+	cutAt telem.TimeStamp
 	// apart is true once a Prev has given the newest samples of each calculation. Each
 	// one is then at its own position, until a seek or SetBounds.
 	apart bool
@@ -653,6 +658,7 @@ func (p *pacer) clearClocks() {
 func (p *pacer) seek(at telem.TimeStamp, tr telem.TimeRange) (bool, error) {
 	at = min(max(at, p.bounds.Start), p.bounds.End)
 	p.cursor, p.prevStart, p.positioned, p.onSample = at, at, true, false
+	p.cutAt = telem.TimeStampMin
 	p.pass, p.pending, p.apart, p.floor = pass{}, framer.Frame{}, false, nil
 	p.late = nil
 	if tr.Span() <= 0 {
@@ -807,10 +813,14 @@ func (p *pacer) prev(
 		end = last.End
 	}
 	var (
-		tr   = telem.TimeRange{Start: max(p.bounds.Start, end.Add(-span)), End: end}
-		sent bool
+		tr    = telem.TimeRange{Start: max(p.bounds.Start, end.Add(-span)), End: end}
+		given = p.given()
+		sent  bool
 	)
 	sampled, err := p.readPass(ctx, tr, func(out framer.Frame) error {
+		if given < telem.TimeStampMax {
+			out, _ = split(out, given)
+		}
 		return p.emit(out, &sent, send)
 	})
 	if err != nil {
