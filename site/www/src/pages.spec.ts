@@ -23,6 +23,7 @@ import Terms from "@/pages/terms.astro";
 import { renderAstro } from "@/testutil";
 
 import config from "../astro.config";
+import vercel from "../vercel.json";
 
 const CDN = "https://synnax.nyc3.cdn.digitaloceanspaces.com/";
 
@@ -69,6 +70,14 @@ describe("pages", () => {
         );
         expect(targets.length).toBeGreaterThan(0);
         for (const target of new Set(targets)) expect(ids).toContain(target);
+      });
+
+      it("should keep each section that a redirect opens", () => {
+        const targets = vercel.redirects
+          .map(({ destination }) => new URL(destination, config.site))
+          .filter((url) => url.pathname === "/" && url.hash !== "");
+        expect(targets.length).toBeGreaterThan(0);
+        for (const { hash } of targets) expect(doc.querySelector(hash)).not.toBeNull();
       });
 
       it("should number each product card as its section is numbered", () => {
