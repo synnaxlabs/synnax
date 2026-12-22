@@ -37,8 +37,7 @@ type (
 	// [writer.Response].
 	Response = writer.Response
 	// Late describes samples of one clock that a write did not both store and stream
-	// for
-	// their time. Re-exported from [writer.Late].
+	// for their time. Re-exported from [writer.Late].
 	Late = writer.Late
 	// LateOutcome is what a write did with late samples. Re-exported from
 	// [writer.LateOutcome].

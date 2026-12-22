@@ -1079,10 +1079,12 @@ type WriterConfig struct {
 	// key. A channel with no entry takes its data type at the open.
 	DataTypes map[channel.Key]telem.DataType `json:"data_types"`
 	// SkipsLate keeps the writer open when the time of a write does not fit. The write
-	// then leaves out the samples that do not fit, and stores and streams the rest. It
-	// also stores and does not stream each sample that is more than 1 s older than the
-	// last one of another control subject on its channel. The response names both in
-	// Late. A writer that only persists cannot set it.
+	// then stores a late command after the newest stored sample, and streams it at that
+	// time. It streams any other late sample at its own time and does not store it. It
+	// stores and does not stream each sample that is more than 1 s older than the last
+	// one of another control subject on its channel. The response names in Late each
+	// sample that the write did not both store and stream. A writer that only persists
+	// cannot set it.
 	SkipsLate bool `json:"skips_late"`
 }
 

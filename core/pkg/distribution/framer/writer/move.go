@@ -110,7 +110,9 @@ func (s *session) keepTime(
 
 // leaving calls write, which writes no series of left. The calls of write that skip a
 // channel can end the stretch of the clock, which needs each sample before it
-// committed, so leaving commits them first.
+// committed, so leaving commits them first. With a left channel, it returns true only
+// when the session lacks control of a channel of w, since write also reports the skip
+// of left.
 func (s *session) leaving(
 	ctx context.Context,
 	w *clockWriter,

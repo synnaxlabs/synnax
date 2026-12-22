@@ -48,8 +48,8 @@ type session struct {
 	// skipLacked reports from lackedAtRead, bound once so a write does not allocate it.
 	skipLacked func(cesium.ChannelKey) bool
 	// unstored is the alignment of the next sample that the session streams and does
-	// not store for its time, or zero before the first one. Samples with numbers in a
-	// row have rising stamps, as a reader that joins them needs.
+	// not store for its time, or zero before the first one. Samples with consecutive
+	// numbers have rising stamps, as a reader that joins them needs.
 	unstored telem.Alignment
 	// unstoredStamp is the stamp of the last sample with a number of unstored.
 	unstoredStamp telem.TimeStamp

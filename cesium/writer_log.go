@@ -804,7 +804,7 @@ func (w *logWriter) claimRoom(ctx context.Context) error {
 		room, err = w.st.ClaimFor(ctx, first, last)
 	}
 	if taken, ok := errors.AsType[state.TakenError](err); ok {
-		return newLate(w.clock, first, taken.Last, err)
+		return newLate(w.named(), first, taken.Last, err)
 	} else if err != nil {
 		return err
 	}
@@ -1099,7 +1099,7 @@ func (w *logWriter) checkOrder(
 			if !w.skipsLate {
 				return 0, 0, 0, channel.Wrap(w.clock, err)
 			}
-			return 0, 0, 0, newLate(w.clock, stamp, prev, err)
+			return 0, 0, 0, newLate(w.named(), stamp, prev, err)
 		}
 		// A time range ends after its last stamp, so none holds the largest one.
 		if stamp == telem.TimeStampMax {

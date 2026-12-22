@@ -35,7 +35,7 @@ var lateOutcomes = [...]framer.WriterLateOutcome{
 // lateSamples counts the samples that the writer of a task did not both store and
 // stream for their time.
 type lateSamples struct {
-	// counts holds the samples with each outcome.
+	// counts holds the samples with each outcome, at the index of its value.
 	counts [len(lateOutcomes)]*lateCounts
 	// changed holds a signal while a change of the counts waits for the reader.
 	changed chan struct{}

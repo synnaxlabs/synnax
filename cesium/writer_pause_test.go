@@ -883,6 +883,21 @@ var _ = Describe("Pause moves", func() {
 			Expect(all(ctx, d1)).To(HaveLen(1 + 64 + 3))
 		})
 
+		It("Should name the declared clock when it refuses a late frame of a moved key",
+			func(ctx SpecContext) {
+				w := open(ctx, cesium.WriterConfig{SkipsLate: true}, d1, d2)
+				declared := w.Clocks()[0]
+				step(ctx, w, d1, d2)
+				Expect(clockOf(pause(ctx, w, 64, keys(d1), d2), d1)).
+					To(Equal(firstLeased + 1))
+				Expect(w.Write(ctx, frameAt(declared, 10, d1), nil)).Error().
+					To(WithTransform(func(err error) cesium.ChannelKey {
+						late, _ := errors.AsType[cesium.LateError](err)
+						return late.Clock
+					}, Equal(declared)))
+				Expect(w.Close(ctx)).To(Succeed())
+			})
+
 		It("Should return the stamps of each clock of a frame, and name the clock of "+
 			"each series", func(ctx SpecContext) {
 			w := open(ctx, cesium.WriterConfig{}, d1, d2)
