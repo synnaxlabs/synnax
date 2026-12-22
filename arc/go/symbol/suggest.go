@@ -18,9 +18,10 @@ import (
 )
 
 // SuggestSimilar returns up to maxSuggestions names that are close to name, closest
-// first, drawn from the symbols visible via Search. A name is close when it, or its
-// last segment, starts with name or is a few edits from it: 2, or a third of the length
-// of name when that is more. Used to power "did you mean" hints for undefined-symbol
+// first, drawn from the symbols visible via Search. In any letter case, a name is close
+// when it ends with name, or when it or its last segment starts with name or is a few
+// edits from it: 2, or a third of the length of name when that is more. Used to power
+// "did you mean" hints for undefined-symbol
 // diagnostics.
 func (s *Symbol) SuggestSimilar(
 	ctx context.Context,
@@ -55,14 +56,13 @@ func (s *Symbol) suggestSimilar(
 
 	var suggestions []suggestion
 	for _, r := range results {
-		if r.Name == name {
+		if r.Name == name || !isClose(name, r.Name) {
 			continue
 		}
-		distance := compare.LevenshteinDistance(name, r.Name)
-		if !isClose(name, r.Name, distance) {
-			continue
-		}
-		suggestions = append(suggestions, suggestion{sym: r, distance: distance})
+		suggestions = append(suggestions, suggestion{
+			sym:      r,
+			distance: compare.LevenshteinDistance(name, r.Name),
+		})
 	}
 
 	sort.Slice(suggestions, func(i, j int) bool {
@@ -79,15 +79,19 @@ func (s *Symbol) suggestSimilar(
 	return result
 }
 
-// isClose reports whether candidate, which is distance edits from name, is close enough
-// to name to suggest. A resolver searches by word, so it can match a long name that
-// shares only one word with name.
-func isClose(name, candidate string, distance int) bool {
-	limit := max(2, len(name)/3)
-	if distance <= limit || strings.HasPrefix(candidate, name) {
+// isClose reports whether candidate is close enough to name to suggest, in any letter
+// case. A resolver searches by word, so it can match a long name that shares only one
+// word with name. A candidate that ends with name is close, because Arc reads only the
+// end of an unquoted path that has a space.
+func isClose(name, candidate string) bool {
+	name, candidate = strings.ToLower(name), strings.ToLower(candidate)
+	if strings.HasSuffix(candidate, name) {
 		return true
 	}
-	leaf := candidate[strings.LastIndexByte(candidate, '.')+1:]
-	return strings.HasPrefix(leaf, name) ||
-		compare.LevenshteinDistance(name, leaf) <= limit
+	limit := max(2, len(name)/3)
+	near := func(s string) bool {
+		return strings.HasPrefix(s, name) ||
+			compare.LevenshteinDistance(name, s) <= limit
+	}
+	return near(candidate) || near(candidate[strings.LastIndexByte(candidate, '.')+1:])
 }

@@ -186,12 +186,12 @@ var _ = Describe("Symbol Suggestions", func() {
 
 		DescribeTable(
 			"should suggest only the search results that are close to the name",
-			func(bCtx SpecContext, name, candidate string, close bool) {
+			func(bCtx SpecContext, name, candidate string, similar bool) {
 				root := symbol.NewRoot(wordResolver{StaticResolver{
 					{Name: candidate, Kind: symbol.KindChannel},
 				}}, nil)
 				expected := BeEmpty()
-				if close {
+				if similar {
 					expected = Equal([]string{candidate})
 				}
 				Expect(root.SuggestSimilar(bCtx, name, 2)).To(expected)
@@ -216,6 +216,11 @@ var _ = Describe("Symbol Suggestions", func() {
 				"tank",
 				"rig.tank_pressure",
 				true,
+			),
+			Entry("a name in another letter case", "OX_PRESS", "ox_press", true),
+			Entry(
+				"a path whose folder has a space before it",
+				"Stand.pt_01", "Test Stand.pt_01", true,
 			),
 			Entry("a path that starts with it", "tank", "tanks.valve_position", true),
 		)
