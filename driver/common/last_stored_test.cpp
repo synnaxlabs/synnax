@@ -10,6 +10,8 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -73,88 +75,238 @@ TEST(LastStored, ReturnsCancelledAfterCancel) {
     );
 }
 
-/// @brief it should read the last 17 samples of a channel and the stamps of its index,
-/// from the last of several writes.
-TEST(LastSamples, ReadsTheLast17SamplesAndTheirStamps) {
-    auto client = new_test_client();
-    const auto [index, data] = create_indexed_pair(client);
-    const auto at = [](const int seconds) {
-        return x::telem::Timestamp(seconds * x::telem::SECOND.nanoseconds());
-    };
-    for (const int start: {100, 10}) {
-        auto writer = ASSERT_NIL_P(client.telem.open_writer(
-            absolute_writer_config({index.key, data.key}, at(start))
-        ));
-        std::vector<x::telem::Timestamp> stamps;
-        std::vector<float> values;
-        for (int i = 0; i < 30; i++) {
-            stamps.push_back(at(start + i));
-            values.push_back(static_cast<float>(start + i));
-        }
-        x::telem::Frame fr(2);
-        fr.emplace(index.key, x::telem::Series(stamps));
-        fr.emplace(data.key, x::telem::Series(values));
-        ASSERT_NIL(writer.write(fr));
-        ASSERT_NIL_P(writer.commit());
-        ASSERT_NIL(writer.close());
-    }
-    const auto fr = ASSERT_NIL_P(
-        last_samples(client.telem, data.key, index.key, at(1000))
-    );
-    std::vector<float> values;
-    std::vector<x::telem::Timestamp> stamps;
-    for (const auto &[key, series]: fr) {
-        if (key == data.key)
-            for (const auto v: series.values<float>())
-                values.push_back(v);
-        if (key == index.key)
-            for (const auto t: series.values<std::int64_t>())
-                stamps.emplace_back(t);
-    }
-    std::vector<float> want_values;
-    std::vector<x::telem::Timestamp> want_stamps;
-    for (int s = 113; s < 130; s++) {
-        want_values.push_back(static_cast<float>(s));
-        want_stamps.push_back(at(s));
-    }
-    EXPECT_EQ(values, want_values);
-    EXPECT_EQ(stamps, want_stamps);
+namespace {
+/// @brief a stored sample and its stamp.
+template<typename T>
+using Stamped = std::pair<x::telem::Timestamp, T>;
+
+x::telem::Timestamp at(const int seconds) {
+    return x::telem::Timestamp(seconds * x::telem::SECOND.nanoseconds());
 }
 
-/// @brief it should read only the samples before end.
-TEST(LastSamples, ReadsOnlyBeforeEnd) {
-    auto client = new_test_client();
-    const auto [index, data] = create_indexed_pair(client);
-    const auto at = [](const int seconds) {
-        return x::telem::Timestamp(seconds * x::telem::SECOND.nanoseconds());
-    };
-    auto writer = ASSERT_NIL_P(
-        client.telem.open_writer(absolute_writer_config({index.key, data.key}, at(10)))
-    );
+/// @brief returns the samples of channel in frame with the stamps that stamps_of gives.
+template<typename T>
+std::vector<Stamped<T>>
+stamped(const x::telem::Frame &frame, const synnax::channel::Key channel) {
+    std::vector<Stamped<T>> out;
+    for (const auto &[key, series]: frame) {
+        EXPECT_EQ(key, channel);
+        const auto stamps = stamps_of(frame, channel, series);
+        if (!stamps.has_value()) {
+            ADD_FAILURE() << "no stamps";
+            continue;
+        }
+        for (size_t i = 0; i < series.size(); i++)
+            out.emplace_back(
+                stamps->template at<x::telem::Timestamp>(static_cast<int>(i)),
+                series.template at<T>(static_cast<int>(i))
+            );
+    }
+    return out;
+}
+
+/// @brief writes values of channel at stamps of index.
+template<typename T>
+void store(
+    synnax::Synnax &client,
+    const synnax::channel::Key index,
+    const synnax::channel::Key channel,
+    const std::vector<x::telem::Timestamp> &stamps,
+    const std::vector<T> &values
+) {
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(
+        absolute_writer_config({index, channel}, stamps.front())
+    ));
     x::telem::Frame fr(2);
-    fr.emplace(index.key, x::telem::Series(std::vector{at(10), at(11), at(12)}));
-    fr.emplace(data.key, x::telem::Series(std::vector<float>{1, 2, 3}));
+    fr.emplace(index, x::telem::Series(stamps));
+    fr.emplace(channel, x::telem::Series(values));
     ASSERT_NIL(writer.write(fr));
     ASSERT_NIL_P(writer.commit());
     ASSERT_NIL(writer.close());
-    const auto read = ASSERT_NIL_P(
-        last_samples(client.telem, data.key, index.key, at(12))
+}
+}
+
+/// @brief it should read the newest sample at or before the stamp and each later one,
+/// over several writes, one of them stamped in the future.
+TEST(SamplesFrom, ReadsTheSampleBeforeAStampAndEachLaterOne) {
+    auto client = new_test_client();
+    const auto [index, _] = create_indexed_pair(client);
+    synnax::channel::Channel data{
+        .name = make_unique_channel_name("text"),
+        .data_type = x::telem::STRING_T,
+        .index = index.key,
+    };
+    ASSERT_NIL(client.channels.create(data));
+    const auto ahead = x::telem::Timestamp::now() + x::telem::HOUR;
+    store<std::string>(client, index.key, data.key, {at(10), at(11)}, {"a", "bb"});
+    store<std::string>(client, index.key, data.key, {at(20), ahead}, {"c", "future"});
+    const auto read = [&](const x::telem::Timestamp from) {
+        return stamped<std::string>(
+            ASSERT_NIL_P(
+                samples_from(client.telem, data.key, x::telem::STRING_T, from)
+            ),
+            data.key
+        );
+    };
+    using Want = std::vector<Stamped<std::string>>;
+    EXPECT_EQ(read(at(15)), (Want{{at(11), "bb"}, {at(20), "c"}, {ahead, "future"}}));
+    EXPECT_EQ(read(at(20)), (Want{{at(20), "c"}, {ahead, "future"}}));
+    EXPECT_EQ(read(ahead), (Want{{ahead, "future"}}));
+    EXPECT_EQ(
+        read(at(1)),
+        (Want{{at(10), "a"}, {at(11), "bb"}, {at(20), "c"}, {ahead, "future"}})
     );
+}
+
+/// @brief it should read back over more samples than one step of the read holds.
+TEST(SamplesFrom, ReadsBackOverManySteps) {
+    auto client = new_test_client();
+    const auto [index, data] = create_indexed_pair(client);
+    std::vector<x::telem::Timestamp> stamps;
     std::vector<float> values;
-    for (const auto &[key, series]: read)
-        if (key == data.key)
-            for (const auto v: series.values<float>())
-                values.push_back(v);
-    EXPECT_EQ(values, (std::vector<float>{1, 2}));
+    for (int i = 0; i < 3000; i++) {
+        stamps.push_back(at(1000 + i));
+        values.push_back(static_cast<float>(i));
+    }
+    store(client, index.key, data.key, stamps, values);
+    const auto got = stamped<float>(
+        ASSERT_NIL_P(
+            samples_from(client.telem, data.key, x::telem::FLOAT32_T, at(1500))
+        ),
+        data.key
+    );
+    ASSERT_GE(got.size(), 2500U);
+    ASSERT_LE(got.front().first, at(1500));
+    for (size_t i = 0; i < got.size(); i++) {
+        const auto k = stamps.size() - got.size() + i;
+        ASSERT_EQ(got[i], (Stamped<float>{stamps[k], values[k]}));
+    }
+}
+
+/// @brief it should stop at the limit when the stamp lies further back than that.
+TEST(SamplesFrom, StopsAtTheLimitForAStampFarBehind) {
+    constexpr size_t stored = 70000;
+    auto client = new_test_client();
+    const auto [index, data] = create_indexed_pair(client);
+    std::vector<x::telem::Timestamp> stamps;
+    std::vector<float> values;
+    for (size_t i = 0; i < stored; i++) {
+        stamps.push_back(at(1000) + x::telem::MILLISECOND * static_cast<int>(i));
+        values.push_back(static_cast<float>(i));
+    }
+    store(client, index.key, data.key, stamps, values);
+    const auto got = stamped<float>(
+        ASSERT_NIL_P(
+            samples_from(client.telem, data.key, x::telem::FLOAT32_T, at(1000))
+        ),
+        data.key
+    );
+    ASSERT_GE(got.size(), MOST_SAMPLES);
+    ASSERT_LT(got.size(), MOST_SAMPLES + 1024);
+    EXPECT_EQ(got.front().first, stamps[stored - got.size()]);
+    EXPECT_EQ(got.back(), (Stamped<float>{stamps.back(), values.back()}));
+}
+
+/// @brief it should give the samples of a channel their own stamps when its index goes
+/// on without it.
+TEST(SamplesFrom, GivesTheStampsOfAChannelThatItsIndexOutlives) {
+    auto client = new_test_client();
+    const auto [index, data] = create_indexed_pair(client);
+    synnax::channel::Channel other{
+        .name = make_unique_channel_name("other"),
+        .data_type = x::telem::FLOAT32_T,
+        .index = index.key,
+    };
+    ASSERT_NIL(client.channels.create(other));
+    store<float>(client, index.key, data.key, {at(10), at(11)}, {1, 2});
+    store<float>(client, index.key, other.key, {at(20), at(21)}, {3, 4});
+    const auto got = stamped<float>(
+        ASSERT_NIL_P(
+            samples_from(client.telem, data.key, x::telem::FLOAT32_T, at(100))
+        ),
+        data.key
+    );
+    ASSERT_FALSE(got.empty());
+    EXPECT_EQ(got.back(), (Stamped<float>{at(11), 2}));
+}
+
+/// @brief it should read an index, whose samples are their own stamps.
+TEST(SamplesFrom, ReadsAnIndex) {
+    auto client = new_test_client();
+    const auto [index, data] = create_indexed_pair(client);
+    store<float>(client, index.key, data.key, {at(10), at(11)}, {1, 2});
+    const auto got = stamped<x::telem::Timestamp>(
+        ASSERT_NIL_P(
+            samples_from(client.telem, index.key, x::telem::TIMESTAMP_T, at(100))
+        ),
+        index.key
+    );
+    ASSERT_FALSE(got.empty());
+    EXPECT_EQ(got.back(), (Stamped<x::telem::Timestamp>{at(11), at(11)}));
 }
 
 /// @brief it should read nothing from a channel with no data.
-TEST(LastSamples, ReadsNothingFromAnEmptyChannel) {
+TEST(SamplesFrom, ReadsNothingFromAnEmptyChannel) {
     auto client = new_test_client();
-    const auto [index, data] = create_indexed_pair(client);
-    const auto fr = ASSERT_NIL_P(
-        last_samples(client.telem, data.key, index.key, x::telem::Timestamp::now())
+    const auto [_, data] = create_indexed_pair(client);
+    EXPECT_TRUE(
+        ASSERT_NIL_P(samples_from(client.telem, data.key, x::telem::FLOAT32_T, at(100)))
+            .empty()
     );
-    EXPECT_TRUE(fr.empty());
+}
+
+/// @brief it should return the error of a channel that does not exist.
+TEST(SamplesFrom, ReturnsErrorForMissingChannel) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS_P(
+        samples_from(client.telem, 1, x::telem::FLOAT32_T, at(100)),
+        x::errors::NOT_FOUND
+    );
+}
+
+/// @brief it should give the last of several samples with one stamp, for a type of a
+/// fixed and of a variable density, when the stamp is not after the given one.
+TEST(LastBefore, GivesTheLastSampleOfOneStamp) {
+    constexpr synnax::channel::Key channel = 5;
+    constexpr synnax::channel::Key index = 7;
+    const auto frame_of = [&](x::telem::Series data) {
+        x::telem::Series time(std::vector{at(10), at(11), at(11)});
+        for (auto *s: {&data, &time}) {
+            s->alignment = x::telem::Alignment(3, 4);
+            s->clock = index;
+        }
+        x::telem::Frame frame(channel, std::move(data));
+        frame.times = std::make_unique<std::vector<x::telem::GroupTime>>();
+        frame.times->push_back({.series = std::move(time)});
+        return frame;
+    };
+    const auto numbers = frame_of(x::telem::Series(std::vector<float>{1, 2, 3}));
+    EXPECT_FALSE(last_before(numbers, channel, at(10)).has_value());
+    const auto number = last_before(numbers, channel, at(11));
+    ASSERT_TRUE(number.has_value());
+    EXPECT_EQ(
+        stamped<float>(*number, channel),
+        (std::vector<Stamped<float>>{{at(11), 3}})
+    );
+    const auto text = last_before(
+        frame_of(x::telem::Series(std::vector<std::string>{"a", "bb", "ccc"})),
+        channel,
+        at(12)
+    );
+    ASSERT_TRUE(text.has_value());
+    EXPECT_EQ(
+        stamped<std::string>(*text, channel),
+        (std::vector<Stamped<std::string>>{{at(11), "ccc"}})
+    );
+    EXPECT_FALSE(last_before(x::telem::Frame(), channel, at(12)).has_value());
+}
+
+/// @brief it should give no stamps for a series whose clock the frame holds no time
+/// for.
+TEST(StampsOf, ReturnsNothingWithoutATime) {
+    x::telem::Series series(std::vector<float>{1, 2});
+    series.clock = 7;
+    const x::telem::Frame frame;
+    EXPECT_FALSE(stamps_of(frame, 5, series).has_value());
 }
 }

@@ -783,7 +783,7 @@ func (p *pacer) emit(fr framer.Frame, sent *bool, send func(framer.Frame) error)
 
 // openPass opens new calculators for a pass that returns the output from start to end.
 // A module starts no later than each module that reads it, and early enough to give its
-// last 17 outputs before the from of each module that holds it. A module with a
+// last output before the from of each module that holds it. A module with a
 // windowed operation then starts at the start of the window that holds that stamp. Each
 // clock reads from the earliest from of the modules whose chains hold it.
 func (p *pacer) openPass(ctx context.Context, start, end telem.TimeStamp) error {
@@ -840,7 +840,7 @@ func (p *pacer) openPass(ctx context.Context, start, end telem.TimeStamp) error 
 			TimeKeys: &timeKeys,
 			From:     m.from,
 			Until:    p.untilOf(m),
-			Load:     p.loadBefore(m.from),
+			Load:     p.load,
 		})
 		if err != nil {
 			return err
@@ -866,8 +866,8 @@ func (p *pacer) untilOf(m *pacedModule) func() telem.TimeStamp {
 	}
 }
 
-// lookBack returns the first of the last 17 stamps before at of each stored channel
-// that gives u's output its stamps, or at when none of them has a sample before at.
+// lookBack returns the earliest of the last stamps before at of the stored channels
+// that give u's output its stamps, or at when none of them has a sample before at.
 func (p *pacer) lookBack(
 	ctx context.Context,
 	u *pacedModule,
@@ -875,7 +875,7 @@ func (p *pacer) lookBack(
 ) (telem.TimeStamp, error) {
 	back := at
 	for _, ch := range u.primaries {
-		_, time, err := calculation.LastSamples(ctx, p.framer, ch, at)
+		_, time, err := calculation.LastSample(ctx, p.framer, ch, at)
 		if err != nil {
 			return 0, err
 		}
@@ -886,13 +886,13 @@ func (p *pacer) lookBack(
 	return back, nil
 }
 
-// loadBefore returns the Load of a calculator whose first stamp is from.
-func (p *pacer) loadBefore(
-	from telem.TimeStamp,
-) func(context.Context, channel.Channel) (telem.Series, telem.Series, error) {
-	return func(ctx context.Context, ch channel.Channel) (telem.Series, telem.Series, error) {
-		return calculation.LastSamples(ctx, p.framer, ch, from)
-	}
+// load is the Load of a calculator whose first stamp is at.
+func (p *pacer) load(
+	ctx context.Context,
+	ch channel.Channel,
+	at telem.TimeStamp,
+) (telem.Series, telem.Series, error) {
+	return calculation.LastSample(ctx, p.framer, ch, at)
 }
 
 // step reads the next chunk of the clock that has read the least time, runs the

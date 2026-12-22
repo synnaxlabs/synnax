@@ -24,7 +24,6 @@
 
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/mem/local_shared.h"
-#include "x/cpp/telem/mono_clock.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
 
@@ -41,36 +40,40 @@ namespace arc::stl::join {
 /// identifier holds, so the symbol of a join never shadows a channel.
 constexpr std::string_view TYPE{"\0join", 5};
 
-/// @brief the stored samples of one input of a join, from before the open.
+/// @brief the stored samples of one input of a join.
 struct Stored {
+    /// @brief a stretch of samples and their stamps.
+    struct Part {
+        x::telem::Series data;
+        x::telem::Series time;
+    };
     /// @brief the index of the input in the join.
     size_t input = 0;
-    /// @brief the samples, absent when the read found none or failed.
-    std::optional<x::telem::Series> data;
-    /// @brief the stamps of the samples.
-    std::optional<x::telem::Series> time;
+    /// @brief the samples in the order of their stamps, none when the read found none
+    /// or failed.
+    std::vector<Part> parts;
     /// @brief why the read failed, or nil.
     x::errors::Error err;
 };
 
 /// @brief configures the joins that a Module creates.
 struct ModuleConfig {
-    /// @brief returns the arrival of the frame that the runtime computes. It must be
-    /// monotonic. Required.
-    x::telem::NowFunc now;
-    /// @brief starts a read of the stored samples of the given inputs and returns the
-    /// result. A join calls it once, at its first pass, for each input other than its
-    /// primary that has a clock, and checks the result at each later pass with no
-    /// wait. Optional.
-    std::function<std::future<std::vector<Stored>>(const std::vector<size_t> &)> load;
+    /// @brief starts a read of the newest stored sample at or before at and each later
+    /// one, for each of the given inputs, and returns the result. A join calls it once,
+    /// with the first stamp of its primary, for each other input that has a clock and
+    /// no live sample at or before that stamp. It checks the result at each later pass
+    /// with no wait. Optional.
+    std::function<std::future<
+        std::vector<Stored>>(const std::vector<size_t> &inputs, x::telem::Timestamp at)>
+        load;
     /// @brief receives each input whose read failed, when the join sees the result.
     /// The input holds no stored sample. Optional.
     std::function<void(size_t input, const x::errors::Error &err)> failed;
-    /// @brief receives the inputs that left a primary stamp with no output, after each
-    /// pass of a join that found one once the join settled. While runs of joined
-    /// samples wait for their passes, it receives each input once. It must not block.
-    /// Optional.
-    std::function<void(std::span<const Stale>)> stale;
+    /// @brief receives the inputs that had no sample at or before a primary stamp,
+    /// after each pass of a join that found one. A join gives none while its read of
+    /// stored samples is pending. While runs of joined samples wait for their passes,
+    /// it receives each input once. It must not block. Optional.
+    std::function<void(std::span<const size_t>)> missing;
 };
 
 /// @brief a node that pushes each input's new samples to a Join, passes them, and
@@ -82,7 +85,7 @@ class Node : public runtime::node::Node {
     std::unique_ptr<Join> join;
     Output out;
     /// @brief the index of the run of out that the node emits next, and the entries of
-    /// out.stale that the stale hook has had.
+    /// out.missing that the missing hook has had.
     size_t next_run = 0;
     size_t reported = 0;
     /// @brief the position of each input of the join among the node's inputs.
@@ -90,15 +93,30 @@ class Node : public runtime::node::Node {
     /// @brief the data type of each output.
     std::vector<x::telem::DataType> types;
     size_t primary;
-    /// @brief the inputs that the node loads, and the read of their stored samples.
+    /// @brief the inputs that the node can load, and the read of their stored samples.
     std::vector<size_t> loads;
     std::future<std::vector<Stored>> pending;
+    /// @brief the first stamp of each input, up to the first of the primary, which sets
+    /// opened.
+    std::vector<std::optional<x::telem::Timestamp>> firsts;
     bool opened = false;
     /// @brief the clock of the primary's last push.
     std::uint32_t clock = 0;
 
-    /// @brief gives the join the stored samples of each input in loads that has had no
-    /// push, once the read lands.
+    /// @brief starts the read of stored samples once the primary has a first stamp.
+    void open() {
+        const auto at = this->firsts[this->primary];
+        if (this->opened || !at.has_value()) return;
+        this->opened = true;
+        std::erase_if(this->loads, [&](const size_t i) {
+            return this->firsts[i].has_value() && *this->firsts[i] <= *at;
+        });
+        if (this->cfg.load && !this->loads.empty())
+            this->pending = this->cfg.load(this->loads, *at);
+    }
+
+    /// @brief gives the join the stored samples of each input in loads, once the read
+    /// lands.
     void poll(runtime::node::Context &ctx) {
         if (!this->pending.valid() || this->pending.wait_for(std::chrono::seconds(0)) !=
                                           std::future_status::ready)
@@ -108,24 +126,26 @@ class Node : public runtime::node::Node {
                 if (this->cfg.failed) this->cfg.failed(s.input, s.err);
                 continue;
             }
-            if (!s.data.has_value() || !s.time.has_value() || s.data->empty() ||
-                this->join->pushed(s.input))
-                continue;
-            if (const auto err = this->join->load(s.input, *s.data, *s.time))
-                ctx.report_error(err);
+            for (const auto &part: s.parts)
+                if (const auto err = this->join->load(s.input, part.data, part.time)) {
+                    ctx.report_error(err);
+                    break;
+                }
         }
     }
 
-    /// @brief gives the stale hook each input that the last next found stale and the
-    /// hook has not had. It drops the ones that the join found before it settled.
+    /// @brief gives the missing hook each input that the last next found missing and
+    /// the hook has not had. It drops the ones found while the read is pending, as the
+    /// read can still give them a sample.
     void report() {
-        if (!this->out.settled) {
-            this->out.stale.resize(this->reported);
+        auto &missing = this->out.missing;
+        if (this->pending.valid()) {
+            missing.resize(this->reported);
             return;
         }
-        if (this->cfg.stale && this->out.stale.size() > this->reported)
-            this->cfg.stale(std::span(this->out.stale).subspan(this->reported));
-        this->reported = this->out.stale.size();
+        if (this->cfg.missing && missing.size() > this->reported)
+            this->cfg.missing(std::span(missing).subspan(this->reported));
+        this->reported = missing.size();
     }
 
     /// @brief sets each output to the samples of its input in run, with the primary's
@@ -187,15 +207,10 @@ public:
         inputs(std::move(inputs)),
         types(std::move(types)),
         primary(primary),
-        loads(std::move(loads)) {}
+        loads(std::move(loads)),
+        firsts(this->inputs.size()) {}
 
     x::errors::Error next(runtime::node::Context &ctx) override {
-        if (!this->opened) {
-            this->opened = true;
-            if (this->cfg.load && !this->loads.empty())
-                this->pending = this->cfg.load(this->loads);
-        }
-        this->poll(ctx);
         for (size_t i = 0; i < this->inputs.size(); i++) {
             const auto idx = this->inputs[i];
             auto [data, ok] = this->state.consume_input(idx);
@@ -214,8 +229,13 @@ public:
                 ctx.report_error(err);
                 continue;
             }
-            if (i == this->primary && !time->empty()) this->clock = data->clock;
+            if (time->empty()) continue;
+            if (i == this->primary) this->clock = data->clock;
+            if (!this->opened && !this->firsts[i].has_value())
+                this->firsts[i] = time->at<x::telem::Timestamp>(0);
         }
+        this->open();
+        this->poll(ctx);
         if (this->next_run == this->out.count) {
             this->out.reset();
             this->next_run = 0;
@@ -265,7 +285,7 @@ public:
                 )
             };
         const auto primary = static_cast<size_t>(*primary_value);
-        Config join_cfg{.inputs = {}, .primary = primary, .now = this->cfg.now};
+        Config join_cfg{.inputs = {}, .primary = primary};
         std::vector<size_t> inputs(count);
         std::vector<x::telem::DataType> types(count);
         std::vector<size_t> loads;
