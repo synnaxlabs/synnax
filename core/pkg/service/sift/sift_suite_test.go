@@ -357,7 +357,8 @@ func createData(ctx context.Context, idx channel.Channel) channel.Channel {
 	return ch
 }
 
-// write writes the samples of ch at stamps to storage, in the data type of values.
+// write writes the samples of ch at stamps to storage, in the data type of values. ch
+// has no index when idx is the zero channel.
 func write(
 	ctx context.Context,
 	idx, ch channel.Channel,
@@ -365,13 +366,19 @@ func write(
 	values telem.Series,
 ) {
 	GinkgoHelper()
-	keys := channel.Keys{idx.Key(), ch.Key()}
+	keys := channel.Keys{ch.Key()}
+	if idx.IsIndex {
+		keys = channel.Keys{idx.Key(), ch.Key()}
+	}
 	w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 		Keys:           keys,
 		Start:          stamps[0],
 		ControlSubject: testSubject,
 		DataTypes:      map[channel.Key]telem.DataType{ch.Key(): values.DataType},
 	}))
+	if !idx.IsIndex {
+		keys = channel.Keys{w.Clocks()[ch.Key()], ch.Key()}
+	}
 	Expect(MustSucceed(w.Write(frame.NewMulti(
 		keys,
 		[]telem.Series{telem.NewSeries(stamps), values},

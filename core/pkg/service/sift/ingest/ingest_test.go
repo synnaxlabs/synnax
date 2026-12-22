@@ -686,6 +686,12 @@ var _ = Describe("Engine", func() {
 				To(Succeed())
 		})
 
+		It("Should accept a stored channel with no index", func(ctx SpecContext) {
+			ch := createData(ctx, channel.Channel{}, telem.Float64T)
+			Expect(ingest.Validate(ctx, db, channelSvc, channel.Keys{ch.Key()})).
+				To(Succeed())
+		})
+
 		It("Should reject a channel that New rejects", func(ctx SpecContext) {
 			ch := channel.Channel{
 				Name:     "virtual_" + uuid.New().String()[:8],
@@ -1275,24 +1281,23 @@ var _ = Describe("Engine", func() {
 			},
 		)
 
-		It("Should reject a flow name that Sift cannot take", func(ctx SpecContext) {
-			ch := free(ctx)
-			name := strings.Repeat("a", 256)
-			Expect(ingest.New(ctx, ingest.Config{
-				DB:           db,
-				Framer:       framerSvc,
-				Channel:      channelSvc,
-				Conn:         conn,
-				Asset:        "stand",
-				Keys:         channel.Keys{ch.Key()},
-				Flow:         name,
-				OnCheckpoint: rec.onCheckpoint,
-			})).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError("flow "+name+" has a name longer than the 255 characters "+
-					"Sift allows"),
-			))
-		})
+		It(
+			"Should name the flow after its first channel when the name in the config is "+
+				"too long",
+			func(ctx SpecContext) {
+				ch := free(ctx)
+				var created []*ingestionconfigsv2.CreateIngestionConfigRequest
+				e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
+					Conn: configConn{ClientConnInterface: conn, created: &created},
+					Flow: strings.Repeat("a", 256),
+				})
+				Expect(e.Upload(ctx, all, nil)).To(Succeed())
+				Expect(created).To(HaveLen(1))
+				Expect(
+					created[0].Flows,
+				).To(HaveExactElements(HaveField("Name", ch.Name)))
+			},
+		)
 
 		It("Should send each sample once when a read holds part of the data",
 			func(ctx SpecContext) {
