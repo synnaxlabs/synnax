@@ -622,7 +622,8 @@ export const Grid: FC<GridProps> = ({
   // Lines keep their way around an item until it lands.
   const layout = `${bodyLayout}|${Places.layoutKey(stored)}`;
   Keepout.useReport(nodeKey, bodyRef, layout);
-  // A lock makes a symbol not draggable, so its rotate and resize controls hide too.
+  // A lock makes a symbol not draggable, so its items stay in place, and its
+  // rotate and resize controls hide.
   const locked = useNodesStore((s) => s.nodeLookup.get(nodeKey)?.draggable === false);
   const handleRotate = () =>
     onRotate?.({ orientation: location.rotate(orientation, "clockwise") });
@@ -647,7 +648,7 @@ export const Grid: FC<GridProps> = ({
           key={side}
           side={sides[side]}
           layout={slots}
-          onDrag={editable && onPlacesChange != null ? startDrag : undefined}
+          onDrag={editable && !locked && onPlacesChange != null ? startDrag : undefined}
           held={held}
           style={style}
         />

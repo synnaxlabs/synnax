@@ -24,14 +24,17 @@ describe("Orientation.Field", () => {
     ["Top", "top"],
     ["Right", "right"],
     ["Bottom", "bottom"],
-  ] as const)("should store the orientation that the %s arrow picks", (name, picked) => {
-    const orientation = picked === "top" ? "left" : "top";
-    const { getByRole, value } = renderForm(
-      <Orientation.Field path={path.orientation} />,
-      { orientation },
-      schema,
-    );
-    fireEvent.click(getByRole("button", { name }));
-    expect(value(path.orientation)).toBe(picked);
-  });
+  ] as const)(
+    "should store the orientation that the %s arrow picks",
+    (name, picked) => {
+      const orientation = picked === "top" ? "left" : "top";
+      const { getByRole, value } = renderForm(
+        <Orientation.Field path={path.orientation} />,
+        { orientation },
+        schema,
+      );
+      fireEvent.click(getByRole("button", { name }));
+      expect(value(path.orientation)).toBe(picked);
+    },
+  );
 });

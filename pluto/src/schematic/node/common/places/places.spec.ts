@@ -349,12 +349,67 @@ describe("Places", () => {
       expect(items.map((i) => i.item)).toEqual(["control", "label", "readout"]);
     });
 
+    it("should keep a hidden item in its order when the item before it leaves", () => {
+      const places = placesOf({
+        items: [
+          { item: "control", side: "top" },
+          { item: "label", side: "top" },
+          { item: "readout", side: "top" },
+        ],
+      });
+      const sides = Places.arrange([LABEL, CONTROL], places, Places.UPRIGHT, false);
+      const to = { ...sides.left, items: [{ item: LABEL, nudge: xy.ZERO }] };
+      const { items } = Places.drop(places, Places.UPRIGHT, sides, "label", to);
+      expect(items.map((i) => `${i.item} ${i.side}`)).toEqual([
+        "control top",
+        "readout top",
+        "label left",
+      ]);
+    });
+
     it("should store no item that is fixed", () => {
       const side = {
         ...arrange({}).bottom,
         items: [{ item: DELETED, nudge: xy.ZERO }],
       };
       expect(Places.write(EMPTY, Places.UPRIGHT, [side]).items).toEqual([]);
+    });
+  });
+
+  describe("drop", () => {
+    const label = { item: LABEL, nudge: xy.ZERO };
+    const readout = { item: READOUT, nudge: xy.ZERO };
+
+    it("should store the items of the side that the item leaves and of its new side", () => {
+      const sides = arrange({});
+      const to: Places.Side = { ...sides.right, align: "end", items: [readout] };
+      expect(Places.drop(EMPTY, Places.UPRIGHT, sides, "readout", to)).toEqual(
+        placesOf({
+          items: [
+            { item: "control", side: "bottom" },
+            { item: "readout", side: "right" },
+          ],
+          sides: [{ side: "right", direction: "x", align: "end" }],
+        }),
+      );
+    });
+
+    it("should move no other item of a side laid out for another symbol", () => {
+      const places = placesOf({ items: [{ item: "readout", side: "right" }] });
+      const sides = arrange({ items: [{ item: "readout", side: "right" }] });
+      const to = { ...sides.bottom, items: [readout, label] };
+      const { items } = Places.drop(places, Places.UPRIGHT, sides, "label", to);
+      expect(items.map((i) => `${i.item} ${i.side}`)).toEqual([
+        "readout right",
+        "label bottom",
+        "control bottom",
+      ]);
+    });
+
+    it("should return the same places for an item that the sides do not show", () => {
+      const sides = Places.arrange([READOUT], EMPTY, Places.UPRIGHT, false);
+      const to = { ...sides.left, items: [label] };
+      expect(Places.drop(EMPTY, Places.UPRIGHT, sides, "label", to)).toBe(EMPTY);
     });
   });
 

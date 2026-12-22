@@ -30,18 +30,22 @@ const EMPTY = schematic.placesZ.parse({});
 interface HostProps extends Partial<Grid.GridProps> {
   initial?: schematic.Places;
   zoom?: number;
+  locked?: boolean;
   onChange?: (places: schematic.Places) => void;
 }
 
 const Host = ({
   initial = EMPTY,
   zoom = 1,
+  locked = false,
   onChange,
   ...rest
 }: HostProps): ReactElement => {
   const [places, setPlaces] = useState(initial);
   return (
-    <ReactFlowProvider>
+    <ReactFlowProvider
+      initialNodes={[{ id: "n", position: xy.ZERO, data: {}, draggable: !locked }]}
+    >
       <div style={{ transformOrigin: "0 0", transform: `scale(${zoom})` }}>
         <div data-id="n" style={{ position: "absolute", left: 200, top: 150 }}>
           <Grid.Grid
@@ -269,7 +273,7 @@ describe("Grid place drag", () => {
     drag = press("label");
     await drag.move(to({ x: 50, y: 0 }));
     await drag.drop();
-    // A row is the start layout of a side beside the body.
+    // Side by side is the start layout of a side beside the body.
     expect(lastOf(onChange)).toMatchObject({
       items: [{ item: "readout" }, { item: "label", side: "right" }],
       sides: [],
@@ -332,9 +336,22 @@ describe("Grid place drag", () => {
     },
   );
 
-  it("should not drag while the grid is not editable", async () => {
+  it("should store nothing when the symbol goes during a drag", async () => {
     const onChange = vi.fn();
-    await renderThemed(<Host editable={false} onChange={onChange} />);
+    const { unmount } = await renderThemed(<Host onChange={onChange} />);
+    const drag = press("label");
+    await drag.move({ x: 90, y: 40 }, { metaKey: true });
+    await unmount();
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 400, clientY: 300 });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the grid is not editable", { editable: false }],
+    ["the symbol is locked", { locked: true }],
+  ])("should not drag while %s", async (_, props) => {
+    const onChange = vi.fn();
+    await renderThemed(<Host {...props} onChange={onChange} />);
     const from = box.topLeft(boxOf("label"));
     const drag = press("label");
     await drag.move({ x: 60, y: 60 });

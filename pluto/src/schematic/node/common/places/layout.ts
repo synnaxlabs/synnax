@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { box, type dimensions, direction, location, type xy } from "@synnaxlabs/x";
+import { box, type dimensions, direction, location, xy } from "@synnaxlabs/x";
 
 import {
   canHold,
@@ -45,8 +45,6 @@ const along = (
   return start + (length - own) / 2;
 };
 
-const SIZE = { x: "width", y: "height" } as const;
-
 /**
  * locate returns the box of each item on a side of the body, by the key of the item.
  * An item with no size takes no place.
@@ -64,11 +62,11 @@ export const locate = (
   });
   if (shown.length === 0) return located;
   const across = direction.swap(dir);
-  const long = shown.reduce((sum, { size }) => sum + size[SIZE[dir]], 0);
-  const total = {
-    [dir]: long + gap * (shown.length - 1),
-    [across]: Math.max(...shown.map(({ size }) => size[SIZE[across]])),
-  } as Record<direction.Direction, number>;
+  const main = direction.dimension(dir);
+  const cross = direction.dimension(across);
+  const long = shown.reduce((sum, { size }) => sum + size[main], 0);
+  const wide = Math.max(...shown.map(({ size }) => size[cross]));
+  const total = xy.set(xy.construct(wide, wide), dir, long + gap * (shown.length - 1));
   const start = {
     x: along(align, box.left(body), box.width(body), total.x),
     y: along(align, box.top(body), box.height(body) - foot, total.y),
@@ -82,13 +80,12 @@ export const locate = (
     left: "end",
     right: "start",
   };
-  const cross = dir === "x" ? "center" : (FACING[side] ?? align);
+  const lineUp = dir === "x" ? "center" : (FACING[side] ?? align);
   let at = start[dir];
   shown.forEach(({ itemKey, size }) => {
-    const off = along(cross, start[across], total[across], size[SIZE[across]]);
-    const position = { [dir]: at, [across]: off } as unknown as xy.XY;
-    located.set(itemKey, box.construct(position, size));
-    at += size[SIZE[dir]] + gap;
+    const off = along(lineUp, start[across], total[across], size[cross]);
+    located.set(itemKey, box.construct(xy.set(xy.construct(off, off), dir, at), size));
+    at += size[main] + gap;
   });
   return located;
 };
@@ -176,8 +173,6 @@ export const spots = <I extends Placeable>(
   return found;
 };
 
-const distance = (a: xy.XY, b: xy.XY): number => Math.hypot(a.x - b.x, a.y - b.y);
-
 /** @returns the spot whose middle is closest to the middle of the held box. */
 export const nearest = <I extends Placeable>(
   all: Spot<I>[],
@@ -187,7 +182,7 @@ export const nearest = <I extends Placeable>(
   let best: Spot<I> | undefined;
   let least = Infinity;
   all.forEach((spot) => {
-    const far = distance(box.center(spot.box), middle);
+    const far = xy.distance(box.center(spot.box), middle);
     if (far >= least) return;
     least = far;
     best = spot;

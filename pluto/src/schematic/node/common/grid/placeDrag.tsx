@@ -182,7 +182,14 @@ export const usePlaceDrag = <I extends Places.Placeable>({
   const [preview, setPreview] = useState<schematic.Places | null>(null);
   const pressed = useRef("");
   const drag = useRef<Drag | null>(null);
-  useEffect(() => () => drag.current?.listeners.abort(), []);
+  useEffect(
+    () => () => {
+      drag.current?.listeners.abort();
+      // The release still comes after the node goes, and must store nothing.
+      drag.current = null;
+    },
+    [],
+  );
 
   // Boxes are in the pixels of the node, which the zoom of the canvas scales.
   const measure = (): { zoom: number; boxOf: (el: Element) => box.Box } => {
@@ -220,16 +227,8 @@ export const usePlaceDrag = <I extends Places.Placeable>({
     setPreview(null);
   };
 
-  // The side that the item left keeps its other items as they draw.
-  const placesOf = ({ itemKey }: Drag, target: Places.Spot): schematic.Places => {
-    const from = Object.values(sides).find((s) =>
-      s.items.some(({ item }) => item.itemKey === itemKey),
-    );
-    if (from == null || from.side === target.side.side)
-      return Places.write(places, frame, [target.side]);
-    const rest = from.items.filter(({ item }) => item.itemKey !== itemKey);
-    return Places.write(places, frame, [{ ...from, items: rest }, target.side]);
-  };
+  const placesOf = ({ itemKey }: Drag, side: Places.Side): schematic.Places =>
+    Places.drop(places, frame, sides, itemKey, side);
 
   const start = Cursor.useDrag({
     onStart: (loc, _, e) => {
@@ -299,7 +298,7 @@ export const usePlaceDrag = <I extends Places.Placeable>({
     onEnd: (_, e) => {
       const d = drag.current;
       if (d?.target == null || e.type === "pointercancel") return finish();
-      let next = placesOf(d, d.target);
+      let next = placesOf(d, d.target.side);
       if (d.free) {
         const offset = xy.scale(box.signedDims(d.pointer), 1 / d.zoom);
         const at = box.topLeft(box.translate(d.origin, offset));
@@ -314,10 +313,7 @@ export const usePlaceDrag = <I extends Places.Placeable>({
           x: Math.round(at.x - from.x),
           y: Math.round(at.y - from.y),
         };
-        next = placesOf(d, {
-          ...d.target,
-          side: Places.nudge(d.target.side, d.itemKey, nudge),
-        });
+        next = placesOf(d, Places.nudge(d.target.side, d.itemKey, nudge));
       }
       if (!deep.equal(next, places)) onChange(next);
       finish();

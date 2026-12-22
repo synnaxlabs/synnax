@@ -242,12 +242,13 @@ export const write = (
       if (item.fixed === true || !kind.success) return [];
       return [{ item: kind.data, side, nudge: turnNudge(nudge, invert(frame)) }];
     });
-    // An item with no drawing goes after the item that it followed.
-    const old = items.filter((i) => i.side === side);
-    old.forEach((item, i) => {
-      if (drawn.has(item.item)) return;
-      const at = next.findIndex((n) => n.item === old[i - 1]?.item);
-      next.splice(at + 1, 0, item);
+    // An item with no drawing goes after the closest item before it that stays.
+    let after = -1;
+    items.forEach((item) => {
+      if (item.side !== side) return;
+      const at = next.findIndex((n) => n.item === item.item);
+      if (at !== -1) after = at;
+      else if (!drawn.has(item.item)) next.splice(++after, 0, item);
     });
     items = [
       ...items.filter((i) => i.side !== side && !next.some((n) => n.item === i.item)),
@@ -260,6 +261,34 @@ export const write = (
     }
   });
   return { items, sides: layouts };
+};
+
+/**
+ * drop returns the places with one item moved to where it sits on the given side, which
+ * takes the direction and the alignment of that side. Every other item keeps its side.
+ * The places stay the same when the sides do not show the item.
+ * @param sides - The items as the places arrange them.
+ * @param to - A side of the screen that holds the item, such as one that spots returns.
+ */
+export const drop = (
+  places: schematic.Places,
+  frame: Frame,
+  sides: Sides,
+  itemKey: string,
+  to: Side,
+): schematic.Places => {
+  const isHeld = ({ item }: Arranged<Placeable>): boolean => item.itemKey === itemKey;
+  const from = Object.values(sides).find(({ items }) => items.some(isHeld));
+  const index = to.items.findIndex(isHeld);
+  if (from == null || index === -1) return places;
+  const before = new Set(to.items.slice(0, index).map(({ item }) => item.itemKey));
+  const rest = sides[to.side].items.filter((i) => !isHeld(i));
+  const at = rest.findLastIndex(({ item }) => before.has(item.itemKey)) + 1;
+  const items = [...rest.slice(0, at), to.items[index], ...rest.slice(at)];
+  const target = { ...to, items };
+  if (from.side === to.side) return write(places, frame, [target]);
+  const left = { ...from, items: from.items.filter((i) => !isHeld(i)) };
+  return write(places, frame, [left, target]);
 };
 
 /** @returns the side with an item moved off its place, in the pixels of the screen. */
