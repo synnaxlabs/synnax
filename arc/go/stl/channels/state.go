@@ -574,7 +574,7 @@ func (ps *ProgramState) breakTies(g int, made, now telem.TimeStamp) telem.TimeSt
 	for i, stamp := range stamps {
 		own := stamp >= now && stamp <= max(now, ps.reserved)
 		supplied := stamp != made && !own
-		if stamp < last.next && (!supplied || stamp >= last.supplied) {
+		if stamp < last.next {
 			stamps[i] = last.next
 			if !supplied {
 				moved = last.next
