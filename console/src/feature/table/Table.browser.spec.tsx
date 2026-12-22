@@ -16,6 +16,8 @@ import { describe, expect, it } from "vitest";
 import { Table } from "@/feature/table";
 import {
   client,
+  createPreloadedState,
+  getHeaderRow,
   getScrollRegion,
   preloadTab,
   renderTable,
@@ -55,6 +57,35 @@ const hitAt = (el: Element): Element => {
 };
 
 await preloadTab();
+
+describe("Table tab column headers", () => {
+  it.each([
+    { name: "while editing", editable: true, left: 0 },
+    { name: "while editing, after a scroll", editable: true, left: 1000 },
+    { name: "in read-only mode", editable: false, left: 0 },
+    { name: "in read-only mode, after a scroll", editable: false, left: 1000 },
+  ])("stay on top below the view toolbar $name", async ({ editable, left }) => {
+    await resizePage(1440, 900);
+    await renderTable(Pane, {
+      table: createTextGrid(3, 101),
+      preloadedState: (key) => createPreloadedState(key, { editable }),
+      additionalRegistry: STUB_REGISTRY,
+    });
+    await screen.findByRole("button", {
+      name: editable ? "Disable editing" : "Enable editing",
+    });
+    const region = getScrollRegion();
+    region.scrollTo(left, 0);
+    expect(region.scrollLeft).toBe(left);
+    const headers = getHeaderRow();
+    const { top, height } = headers.getBoundingClientRect();
+    screen.getAllByRole("button", { name: /editing|table/ }).forEach((button) => {
+      const { left, width } = button.getBoundingClientRect();
+      const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+      expect(headers.contains(hit)).toBe(true);
+    });
+  });
+});
 
 describe("Table tab add controls", () => {
   const renderGrid = async (rows: number, columns: number): Promise<string> => {

@@ -13,12 +13,14 @@
     width: 100%;
     height: 100%;
     padding: 1rem;
+}
 
-    /*
-     * The height of the view controls plus their 2rem top offset. The padding above
-     * leaves a 1rem gap below them.
-     */
-    --pluto-table-add-col-inset: calc(var(--pluto-height-small) + 2rem);
+/*
+ * The view controls sit over the top right corner, 2rem from the top. This strip keeps
+ * them off the table, and it stays while they are hidden, so the table never moves.
+ */
+.console-table:has(> .console-controls) {
+    padding-top: calc(var(--pluto-height-small) + 2rem);
 }
 
 .console-table__toolbar-buttons {
