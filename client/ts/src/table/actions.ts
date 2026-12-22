@@ -128,9 +128,13 @@ const handlers: Handlers = {
             : state.columns.length,
         )
       : payload.cells;
+    const inverse: Action[] = [removeRow({ key: payload.key })];
     if (state.columns.length === 0 && cells.length > 0)
-      for (let i = 0; i < cells.length; i++)
-        state.columns.push(baseCol(deriveKey(payload.key, i)));
+      for (let i = 0; i < cells.length; i++) {
+        const col = baseCol(deriveKey(payload.key, i));
+        state.columns.push(col);
+        inverse.push(removeCol({ key: col.key }));
+      }
     const index = Math.min(payload.index, state.rows.length);
     state.rows.splice(index, 0, {
       key: payload.key,
@@ -138,7 +142,7 @@ const handlers: Handlers = {
       cells: [...cells],
     });
     return {
-      inverse: [removeRow({ key: payload.key })],
+      inverse,
       targets: [payload.key, ...keysOf(cells)],
     };
   },
@@ -161,9 +165,13 @@ const handlers: Handlers = {
           state.rows.length === 0 && state.columns.length === 0 ? 1 : state.rows.length,
         )
       : payload.cells;
+    const inverse: Action[] = [removeCol({ key: payload.key })];
     if (state.rows.length === 0 && cells.length > 0)
-      for (let i = 0; i < cells.length; i++)
-        state.rows.push(baseRow(deriveKey(payload.key, i)));
+      for (let i = 0; i < cells.length; i++) {
+        const row = baseRow(deriveKey(payload.key, i));
+        state.rows.push(row);
+        inverse.push(removeRow({ key: row.key }));
+      }
     const idx = Math.min(payload.index, state.columns.length);
     state.columns.splice(idx, 0, {
       key: payload.key,
@@ -175,7 +183,7 @@ const handlers: Handlers = {
       row.cells.splice(Math.min(idx, row.cells.length), 0, cell);
     });
     return {
-      inverse: [removeCol({ key: payload.key })],
+      inverse,
       targets: [payload.key, ...keysOf(added)],
     };
   },

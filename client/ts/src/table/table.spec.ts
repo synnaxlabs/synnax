@@ -387,15 +387,46 @@ describe("Table", () => {
       });
 
       test("addRow inverse removes the added row by its key", () => {
-        const { inverse } = table.reduceAll(emptyState(), [
+        const { inverse } = table.reduceAll(createTable2x2(), [
           table.addRow({
             index: 0,
             key: "n",
             size: 30,
-            cells: [{ key: "x", config: mkText() }],
+            cells: [
+              { key: "x", config: mkText() },
+              { key: "y", config: mkText() },
+            ],
           }),
         ]);
         expect(inverse).toEqual([table.removeRow({ key: "n" })]);
+      });
+
+      test.for<{ name: string; action: table.Action }>([
+        {
+          name: "addRow",
+          action: table.addRow({
+            index: 0,
+            key: "n",
+            size: 30,
+            cells: [],
+            cellTemplate: { key: TEMPLATE_KEY, config: textTemplate },
+          }),
+        },
+        {
+          name: "addCol",
+          action: table.addCol({
+            index: 0,
+            key: "n",
+            size: 30,
+            cells: [],
+            cellTemplate: { key: TEMPLATE_KEY, config: textTemplate },
+          }),
+        },
+      ])("$name on an empty table undoes to an empty table", ({ action }) => {
+        const { next, inverse } = table.reduceAll(emptyState(), [action]);
+        expect(next.rows).toHaveLength(1);
+        expect(next.columns).toHaveLength(1);
+        expect(table.reduceAll(next, inverse).next).toEqual(emptyState());
       });
 
       test("setCell inverse restores the previous cell value", () => {
