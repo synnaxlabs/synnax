@@ -27,7 +27,6 @@ func openUseCore(ctx SpecContext) *useCore {
 	n := testutil.NewNode(ctx)
 	cfg := newFramerConfig(ctx, n)
 	c := &useCore{n: n, cfg: cfg, svc: MustOpen(framer.OpenService(ctx, cfg))}
-	StartRun(c.svc.Run)
 	return c
 }
 
