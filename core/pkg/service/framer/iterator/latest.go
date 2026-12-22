@@ -240,8 +240,7 @@ func (l *latest) cut(fr framer.Frame) framer.Frame {
 // it gets the first chunk with output. The read stops at the floor. Each pass takes
 // twice the chunks of the one before it, so a long stretch with no output opens few
 // passes. The read back reads each chunk of the primary inputs twice: to find where the
-// pass starts, and in the pass. An error after the first pass ends the read back, and
-// is
+// pass starts, and in the pass. An error after the first pass ends the read back. It is
 // late when the read has output.
 func (p *pacer) prevAuto(
 	ctx context.Context,
