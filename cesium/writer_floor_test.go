@@ -334,6 +334,43 @@ var _ = Describe(
 			},
 		)
 
+		It("Should store a sample at its own stamp when a writer that stored nothing "+
+			"went on with the segment of a closed one", func(ctx SpecContext) {
+			ahead := open(ctx, clock, data)
+			put(ctx, ahead, clock, at(7*s, 10*s), data)
+			Expect(ahead.Close(ctx)).To(Succeed())
+			silent, behind := openAt(
+				ctx,
+				11*s,
+				clock,
+				data,
+			), openAt(
+				ctx,
+				0,
+				clock,
+				data,
+			)
+			Expect(silent.Close(ctx)).To(Succeed())
+			put(ctx, behind, clock, at(5*s), data)
+			Expect(stampsOf(ctx, clock)).To(Equal(at(5*s, 7*s, 10*s)))
+			Expect(movedOf(behind)).To(BeEmpty())
+			Expect(behind.Close(ctx)).To(Succeed())
+		})
+
+		It("Should move a sample past a writer that went on with the segment of a "+
+			"closed one and stored a sample", func(ctx SpecContext) {
+			ahead := open(ctx, clock, data)
+			put(ctx, ahead, clock, at(7*s, 10*s), data)
+			Expect(ahead.Close(ctx)).To(Succeed())
+			next, behind := openAt(ctx, 11*s, clock, data), openAt(ctx, 0, clock, data)
+			put(ctx, next, clock, at(12*s), data)
+			Expect(next.Close(ctx)).To(Succeed())
+			put(ctx, behind, clock, at(5*s), data)
+			Expect(stampsOf(ctx, clock)).To(Equal(at(7*s, 10*s, 12*s, 12*s+1)))
+			Expect(movedOf(behind)).To(HaveLen(1))
+			Expect(behind.Close(ctx)).To(Succeed())
+		})
+
 		DescribeTable("Should store a sample at its own stamp after a writer of data "+
 			"against later stored stamps",
 			func(

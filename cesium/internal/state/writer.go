@@ -211,8 +211,9 @@ type Writer struct {
 	gained map[uint32]gain
 	// opened is the count of the opens of the State at the open of w.
 	opened uint64
-	// own is the first stamp that w can store on its clock, or the largest stamp while
-	// w only writes data at stamps that others stored.
+	// own is the first stamp that w can store on its clock after the samples of other
+	// writers in the segments that it took over, or the largest stamp while w only
+	// writes data at stamps that others stored.
 	own telem.TimeStamp
 	// pin is the pin of the clock of a writer that took its clock, which keeps the
 	// stamps of its earlier commits until Unpin or Close.
@@ -612,6 +613,9 @@ func (s *State) takeOverKey(w *Writer, key uint32, t uint8, start telem.TimeStam
 	if taken != nil {
 		taken.holder = w
 		w.held[key] = taken
+		if p, ok := taken.vis.Pointers.Last(); ok {
+			w.own = max(w.own, p.Last+1)
+		}
 	}
 }
 

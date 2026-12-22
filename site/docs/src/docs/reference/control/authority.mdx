@@ -192,6 +192,7 @@ for m in writer.commit_result().moved:
     print(f"{m.count} samples of channel {m.key} moved up to {m.largest}")
 ```
 
+The Core moves nothing when the last writer closed before your script opened its writer.
 To prevent moved commands, synchronize the clocks of both hosts with NTP.
 
 To control hardware from a script with waits and conditions, see
@@ -248,6 +249,7 @@ for (const { key, count, largest } of (await writer.commitResult()).moved)
   console.log(`${count} samples of channel ${key} moved up to ${largest}`);
 ```
 
+The Core moves nothing when the last writer closed before your script opened its writer.
 To prevent moved commands, synchronize the clocks of both hosts with NTP.
 
   </Fragment>
