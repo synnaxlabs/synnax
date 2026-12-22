@@ -40,6 +40,12 @@ on:
         required: false
         type: boolean
         default: false
+      install_buf:
+        description:
+          Whether to install buf on Ubuntu, for tests that run `buf generate` (oracle)
+        required: false
+        type: boolean
+        default: false
       install_pnpm:
         description:
           Whether to install the pnpm workspace dependencies on Ubuntu, for tests that
@@ -672,6 +678,14 @@ jobs:
         run: |
           scripts/install_antlr4.sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Set up buf
+        if: inputs.install_buf && runner.os == 'Linux'
+        uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1
+        with:
+          version: 1.75.0
+          setup_only: true
+          github_token: ${{ github.token }}
 
       - name: Set up pnpm and Node
         if: inputs.install_pnpm && runner.os == 'Linux'

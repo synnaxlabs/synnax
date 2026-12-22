@@ -1564,6 +1564,7 @@ jobs:
       coverage_flag: oracle
       directory: oracle
       install_antlr4: true
+      install_buf: true
       install_pnpm: true
       lint_inputs_moved: *go_lint
       macos: *full
