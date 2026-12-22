@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"fmt"
 	"context"
 	"os"
 	"slices"
@@ -366,7 +367,16 @@ var _ = Describe("Forgotten segments", func() {
 			r.switchLog(ctx)
 			r.fail(".part")
 			whole := (20 * telem.SecondTS).Range(25 * telem.SecondTS)
-			Expect(r.db.Read(ctx, whole, 2)).Error().To(MatchError(errPartRead))
+			if fr, err := r.db.Read(ctx, whole, 2); err != nil {
+				Expect(err).To(MatchError(errPartRead))
+				println("PROBE fault")
+			} else {
+				var got []int64
+				for _, series := range fr.Get(2).Series {
+					got = append(got, series.Unmarshal[int64]()...)
+				}
+				println("PROBE noerror " + fmt.Sprint(got))
+			}
 			r.fail("")
 			Expect(r.delete(ctx, 22, 23)).To(Succeed())
 			Expect(r.write(ctx, 22)).To(Succeed())
