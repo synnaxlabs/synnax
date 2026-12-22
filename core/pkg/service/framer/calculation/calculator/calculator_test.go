@@ -2022,7 +2022,7 @@ var _ = Describe("Calculator", Ordered, func() {
 		)
 
 		Describe("A primary with no index", func() {
-			const first, second = channel.Key(9001 << 20), channel.Key(9002 << 20)
+			const first, second = channel.Key(7<<20 | 1), channel.Key(7<<20 | 2)
 			var (
 				base         channel.Channel
 				calc, reader *calculator.Calculator
