@@ -909,18 +909,26 @@ var _ = Describe("Text pass", Ordered, func() {
 	rawFn := func(name string) string {
 		return "func a() str {\n    return rf\"{" + name + "}\"\n}"
 	}
-	// keep creates a channel at the top and an Arc that reads it in a raw format
-	// string,
-	// then moves the channel into a folder whose path the string cannot hold.
-	keep := func(ctx SpecContext) (channel.Channel, resource.ID) {
+	// rawQuoted is rawFn with name in quotes.
+	rawQuoted := func(name string) string { return rawFn("'" + name + "'") }
+	// keepText creates a channel at the top and an Arc whose text src returns for its
+	// name, then moves the channel into a folder whose path the text cannot hold.
+	keepText := func(
+		ctx SpecContext,
+		src func(name string) string,
+	) (channel.Channel, resource.ID) {
 		GinkgoHelper()
 		g := createFolder(ctx, unquotable(), nil)
 		ch := createIn(ctx, nil)
-		a := createArc(ctx, rawFn(ch.Name))
+		a := createArc(ctx, src(ch.Name))
 		awaitReads(ctx, a, ch.Key())
 		move(ctx, []channel.Key{ch.Key()}, &g)
-		Expect(arcText(ctx, a)).To(Equal(rawFn(ch.Name)))
+		Expect(arcText(ctx, a)).To(Equal(src(ch.Name)))
 		return ch, a
+	}
+	keep := func(ctx SpecContext) (channel.Channel, resource.ID) {
+		GinkgoHelper()
+		return keepText(ctx, rawFn)
 	}
 	planDelete := func(
 		ctx SpecContext,
@@ -936,12 +944,52 @@ var _ = Describe("Text pass", Ordered, func() {
 		))
 	}
 
-	It("Should list an Arc that keeps the bare name of a deleted channel once, and "+
-		"not count it as kept", func(ctx SpecContext) {
-		ch, a := keep(ctx)
-		planned := planDelete(ctx, db, ch.Key())
-		Expect(planned.Entries).To(ConsistOf(noted(a, impact.NoteBareRebind)))
-		Expect(planned.Kept).To(BeZero())
+	DescribeTable(
+		"Should list an Arc that keeps the name of a deleted channel without "+
+			"its folder once, and not count it as kept",
+		func(
+			ctx SpecContext,
+			src func(name string) string,
+		) {
+			ch, a := keepText(ctx, src)
+			planned := planDelete(ctx, db, ch.Key())
+			Expect(planned.Entries).To(ConsistOf(noted(a, impact.NoteBareRebind)))
+			Expect(planned.Kept).To(BeZero())
+		},
+		Entry("a bare name", rawFn),
+		Entry("a name in quotes", rawQuoted),
+	)
+
+	It("Should list a calculation that keeps the bare name of a deleted channel, "+
+		"unless the delete also takes its output", func(ctx SpecContext) {
+		f := createFolder(ctx, unquotable(), nil)
+		ch := createIn(ctx, nil)
+		src := "if rf\"{" + ch.Name + "}\" == \"0\" {\n    return 1.0\n}\nreturn 2.0"
+		calc := createCalculation(ctx, src)
+		Expect(calc.Reads).To(Equal([]channel.Key{ch.Key()}))
+		id := calculation.ResourceID(calc.Key)
+		Expect(move(ctx, []channel.Key{ch.Key()}, &f).Entries).
+			To(ContainElement(noted(id, impact.NoteFormatSplit)))
+		Expect(expression(ctx, calc.Key)).To(Equal(src))
+		Expect(planDelete(ctx, db, ch.Key()).Entries).
+			To(ContainElement(noted(id, impact.NoteBareRebind)))
+		Expect(planDelete(ctx, db, ch.Key(), calc.Output).Entries).
+			ToNot(ContainElement(HaveField("Notes",
+				ContainElement(impact.NoteBareRebind))))
+	})
+
+	It("Should list an Arc that keeps the bare name of two deleted channels", func(
+		ctx SpecContext,
+	) {
+		lower, a := keep(ctx)
+		g := createFolder(ctx, spaced(), nil)
+		higher := createIn(ctx, &g)
+		// A v0.62 Core can store one name twice.
+		higher.Name = lower.Name
+		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &higher)).
+			To(Succeed())
+		Expect(planDelete(ctx, db, lower.Key(), higher.Key()).Entries).
+			To(ContainElement(noted(a, impact.NoteBareRebind)))
 	})
 
 	DescribeTable("Should list an Arc that holds a deleted channel only when no local "+
@@ -971,8 +1019,8 @@ var _ = Describe("Text pass", Ordered, func() {
 			func(name string) string { return scoped(name, false) }, false),
 		Entry("text that does not parse",
 			func(name string) string { return "x := := " + name + " +" }, true),
-		Entry("the name in quotes, which only a top channel has",
-			func(name string) string { return fn32("'" + name + "'") }, false),
+		Entry("the name in quotes, which no local takes",
+			func(name string) string { return fn32("'" + name + "'") }, true),
 	)
 
 	It("Should not list an Arc that reads the bare name of a deleted channel from a "+
@@ -998,14 +1046,19 @@ var _ = Describe("Text pass", Ordered, func() {
 			)
 		}
 
-		It("Should list an Arc that keeps the bare name of the renamed channel", func(
+		DescribeTable("Should list an Arc that keeps the name of the renamed channel "+
+			"without its folder", func(
 			ctx SpecContext,
+			src func(name string) string,
 		) {
-			ch, a := keep(ctx)
+			ch, a := keepText(ctx, src)
 			createData(ctx, ch.Name, nil)
 			Expect(planRename(ctx, ch.Key()).Entries).
 				To(ConsistOf(noted(a, impact.NoteBareRebind)))
-		})
+		},
+			Entry("a bare name", rawFn),
+			Entry("a name in quotes", rawQuoted),
+		)
 
 		It("Should not list an Arc that reads the bare name from a top channel and "+
 			"never kept the renamed one", func(ctx SpecContext) {
