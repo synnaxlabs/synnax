@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -32,18 +33,21 @@ var _ = Describe("Check: a sample at the largest stamp", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
 		stop := StartRun(db.Run)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
-		createWithIndex(ctx, db, idx, data, telem.Int64T)
+		types := testutil.Types(
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		)
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Clock:    idx,
 			Start:    telem.TimeStampMax,
+			Types:    types,
 		}))
 		_, _, werr := w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 			telem.NewSeries([]telem.TimeStamp{telem.TimeStampMax}),

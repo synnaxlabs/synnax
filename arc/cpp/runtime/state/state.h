@@ -443,8 +443,9 @@ public:
     /// flush_into does not count the timestamps from now through last as supplied.
     void set_reserved(x::telem::Timestamp last);
     /// @brief flushes channel state directly into the provided frame, avoiding
-    /// intermediate allocations. An index whose channels wrote no timestamps of their
-    /// own is stamped from now.
+    /// intermediate allocations. A written group whose outputs supplied no timestamps
+    /// is stamped from the later of now and 1ns after its last timestamp. See
+    /// stl::channels::State::flush_into.
     /// @returns the highest timestamp it synthesized, or zero when it synthesized none.
     x::telem::Timestamp flush_into(x::telem::Frame &out, x::telem::Timestamp now);
 

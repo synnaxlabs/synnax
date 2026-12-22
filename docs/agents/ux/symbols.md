@@ -211,22 +211,52 @@
 - One symbol, the Readout, shows any channel: a number, text, or the name of an entry
   when it has an enumeration. The channel's type picks between them, so the form asks
   for no kind. Never add a symbol for one kind of content.
-- A name takes the color of its entry, then the fill, then the stroke. The box is as
-  wide as the longest name, so it stays still when the state changes. Numbers and text
-  start at the left, and names sit in the middle.
+- A new readout is level h4, the medium size: a 28 px box with a 16 px number at
+  weight 500. The units are one level down, 14 px in gray l9, with no divider before
+  them. A readout keeps the level it stores. A readout beside a symbol stores none, so
+  it is always h4.
+- The number, the word, and the text are gray l11, unless the readout has a text color.
+- With no data a readout shows two dashes in gray l9, never a blank box. A table cell, a
+  setpoint, and an input stay blank.
+- The color of a name's entry fills the strip under the box, and the person's fill,
+  stroke, and text color always stay. An entry with no color leaves the strip empty. An
+  enumeration with no colors has no strip. The box is as wide as the longest name, so it
+  stays still when the state changes, and the name sits in the middle.
+- A number and its units sit together in the middle of the box, with no divider. The
+  readout centers the longest number of the last 10 seconds, counted in digits before
+  the decimal point, so the decimal point stays still between 9.99 and 10.01. A minus
+  sign takes no part in the centering.
+- The text of a text channel sits in the middle of the box. Text wider than the box
+  starts at the left and fades at the right.
+- The width of a readout covers the whole box, units included, so two readouts with one
+  width are equally wide. With no width set, the box holds four whole digits in the
+  number's format, and it keeps its decimals and grows for a longer number. A number too
+  long for a width that the user set drops its decimals first, rounded, and gets them
+  back 10 seconds after the last long number. The box grows only when the whole digits
+  do not fit. A readout never hides a number behind a marker and never changes its
+  notation.
 - A number that matches no entry shows as the number and the unknown badge, never the
-  word Unknown, so an operator reads what the device sent. With no data the box is blank
-  and has the badge.
+  word Unknown, so an operator reads what the device sent. With no data the box shows
+  the dashes and has the badge.
 - With an enumeration or a text channel, the number's fields and the Redline tab hide.
   Their stored settings stay.
+- The side connection points of a readout stay level with its number, with a strip or
+  without one, so a strip never bends a line. The bottom point sits under the strip.
+- Redline bands show in a 1.5rem strip under the box, and the box's bottom corners turn
+  square. Each band's range is its color at 22%. A fill runs from the low end to the
+  value, in the color of the band it is in, or gray l9 below the first band. A value in
+  a band fills at least 4% of the strip. The number and the box never take a band's
+  color. A flashing band dims the fill to 25% over the box for the second half of each
+  second, never the number, and every flashing readout dims on one shared clock. A stale
+  value does not flash. A stale fill stays in place, faded to 40% over the box.
 - A symbol that names its state through an enumeration can show that state in a readout,
   such as Open or Closed: a valve, a pump, a switch, a contact, a light, or a custom
   symbol. A pump or compressor that reads a rate shows the rate. The readout is the box
   and the text of the Readout symbol, never a look of its own.
 - The word is the name of the entry that fills the body, from the same reading and the
-  same match, so the two never disagree. With no data the box is blank, never Closed,
-  and the symbol's one badge shows that the data is lost. A reading that matches no
-  entry shows as its number.
+  same match, so the two never disagree. With no data the box shows the dashes, never
+  Closed, and the symbol's one badge shows that the data is lost. A reading that matches
+  no entry shows as its number.
 - A built-in symbol reads 0 and 1 with a tolerance. When a person picks an enumeration
   with other values for it, the form stores an exact match, so each entry shows its own
   name.
@@ -839,10 +869,10 @@
 - A dropped channel picks its symbol by data type, with no prompt: a number or text
   makes a readout. Built-in channels drop the same way. A `<base>_cmd` and
   `<base>_state` pair of one numeric type dragged together makes one valve for uint8,
-  else a setpoint, named `<base>`. Index and UUID channels make none. Symbols stack in a
-  column from the pointer, are selected, and undo in one step. A drop on a symbol fills
-  its state or command slot, by the `_cmd` name, and never changes its type. A misfit
-  falls through to the canvas. A drop gives the canvas the focus.
+  else a setpoint, named `<base>`. Index, UUID, and video channels make none. Symbols
+  stack in a column from the pointer, are selected, and undo in one step. A drop on a
+  symbol fills its state or command slot, by the `_cmd` name, and never changes its
+  type. A misfit falls through to the canvas. A drop gives the canvas the focus.
 - Change symbol keeps the channels in the state and command slots, across shapes:
   `channel` and `stateChannel` map to the first state's source key, and `commandChannel`
   to its command.

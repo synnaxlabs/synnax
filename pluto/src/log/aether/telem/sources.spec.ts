@@ -782,7 +782,7 @@ describe("StreamMultiChannelLog", () => {
         now: START.add(TimeSpan.seconds(STORED / 10)),
       });
       const [a] = core.data.map((c) => c.key);
-      const calculated = [core.calculated!.key, core.calculatedIndex!.key];
+      const calculated = [core.calculated!.key];
       const client = connect(core, {
         readLatest: async (keys, count, tr) => {
           if (keys.some((k) => calculated.includes(k)))
@@ -1827,6 +1827,26 @@ describe("StreamMultiChannelLog with a Core", () => {
     return log;
   };
 
+  it("should show the history of a stored channel with no index", async () => {
+    const data = await admin.channels.create({
+      name: id.create(),
+      dataType: DataType.FLOAT64,
+    });
+    expect([data.index, data.virtual]).toEqual([0, false]);
+    const start = TimeStamp.now().sub(TimeSpan.seconds(10));
+    const time = [0, 1, 2].map((i) => start.add(TimeSpan.milliseconds(i)));
+    await admin.write(start, { time, [data.key]: [1, 2, 3] });
+    const log = open(admin, [data.key]);
+    await expect
+      .poll(() => valuesOf(log.value().data, data.key), {
+        timeout: 10_000,
+        interval: 20,
+      })
+      .toEqual(["1", "2", "3"]);
+    expect(stampsOf(log.value().data)).toEqual(time.map((t) => t.valueOf()));
+    expect(log.timeRange?.start.valueOf()).toBe(start.valueOf());
+  });
+
   it("should show the history of a calculated channel to a reader that cannot read its calculation", async () => {
     const time = await admin.channels.create({
       name: id.create(),
@@ -1848,7 +1868,6 @@ describe("StreamMultiChannelLog with a Core", () => {
         channel.resourceID(time.key),
         channel.resourceID(data.key),
         channel.resourceID(output.key),
-        channel.resourceID(output.index),
         framer.TYPE_RESOURCE_ID,
         user.TYPE_RESOURCE_ID,
         access.role.TYPE_RESOURCE_ID,

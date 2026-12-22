@@ -32,8 +32,8 @@ return.
 <Field.Item label="Description" field="description" type="string" default='""'>
   Free text that says what the channel holds, at most 1,024 characters. A channel search
   also finds the channel by the words of its description, but a match in the name ranks
-  first. You can set the description when you create the channel. For a calculated
-  channel, you can also edit it in the Console.
+  first. You can set the description when you create the channel. To change it later in
+  the Console, right-click the channel and select **Edit channel**.
 </Field.Item>
 
 <Field.Item
@@ -41,12 +41,14 @@ return.
   field={{ py: "data_type", ts: "dataType" }}
   type="DataType"
   required
-  changeable={false}
+  changeable
 >
   The type of each sample. In TypeScript, `Channel.dataType` is a `DataType`. You can
-  pass a [type name](#data-types) at creation. An index always has type `timestamp`. In
-  Python, `is_index=True` sets it for you. You cannot set the type of a calculated
-  channel directly. Synnax infers it from the expression. A derivative gives `float64`.
+  pass a [type name](#data-types) at creation. When you [change the
+  type](/reference/channels#can-i-change-the-data-type-of-a-channel), stored samples
+  keep their type. An index always has type `timestamp`. In Python, `is_index=True` sets
+  it for you. You cannot set the type of a calculated channel directly. Synnax infers it
+  from the expression. A derivative gives `float64`.
 </Field.Item>
 
 <Field.Item
@@ -56,16 +58,15 @@ return.
   default="false"
   changeable={false}
 >
-  `true` for an [index channel](/reference/channels#index-channels). A calculation can
-  use a virtual timestamp index for its output.
+  `true` for an [index channel](/reference/channels#index-channels).
 </Field.Item>
 
 <Field.Item label="Index" field="index" type="number" changeable={false}>
-  The key of the index channel that holds the timestamps of this channel. Each data
-  channel needs an index, and the index must exist before you create the data channel.
-  Leave it unset for index and virtual channels. For a new calculated output, Synnax
-  creates or reuses a compatible virtual index. A calculation that writes an existing
-  virtual channel does not create an index.
+  The key of the index channel that holds the timestamps of this channel. The index must
+  exist before you create the data channel. Leave it unset for a data channel that keeps
+  its own timestamps, and for index and virtual channels. A calculated channel has no
+  index. Its samples have the timestamps of its [primary
+  input](/reference/channels/calculated#primary-input).
 </Field.Item>
 
 <Field.Item
@@ -194,9 +195,10 @@ the values of one calculated channel.
 | `string`    | Variable | `str`    | UTF-8 text.                                                         |
 | `json`      | Variable | `str`    | A JSON value.                                                       |
 | `bytes`     | Variable | None     | Raw bytes. Arc automations and calculated channels cannot use them. |
+| `video`     | Variable | None     | One H.264 or H.265 video frame. Only for virtual channels.          |
 
-All data types can be stored, and all can be virtual. Only `timestamp` can be the data
-type of an index channel.
+All data types can be virtual, and all but `video` can be stored. Only `timestamp` can
+be the data type of an index channel.
 
 <Divider.Divider x />
 
@@ -224,10 +226,10 @@ that differ only in their Unicode form are the same name.
 
 <Problem.Item
   message={[
-    "a channel named '<name>' already exists in the same group",
-    "a channel named '<name>' already exists at the top level",
-    "a group named '<name>' already exists in the same group",
-    "a group named '<name>' already exists at the top level",
+    "a channel named <name> already exists in the same group",
+    "a channel named <name> already exists",
+    "a group named <name> already exists in the same group",
+    "a group named <name> already exists",
   ]}
 >
   <Problem.Cause>
@@ -239,12 +241,12 @@ that differ only in their Unicode form are the same name.
   </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"channel name '<name>' contains invalid characters"}>
+<Problem.Item message={"'<name>' contains invalid characters"}>
   <Problem.Cause>The name does not follow the [name rules](#name-rules).</Problem.Cause>
   <Problem.Fix>Change the name to follow the name rules.</Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"channel name '<name>' cannot hold a '.' or invalid UTF-8"}>
+<Problem.Item message={"'<name>' cannot hold a '.' or invalid UTF-8"}>
   <Problem.Cause>
     Name validation is off, and the name holds a `.` or text that is not valid UTF-8. A
     `.` separates the groups of a channel path.
@@ -253,9 +255,7 @@ that differ only in their Unicode form are the same name.
 </Problem.Item>
 
 <Problem.Item
-  message={
-    "group name '<name>' must hold a visible character, and no '.' or invisible character"
-  }
+  message={"'<name>' must hold a visible character, and no '.' or invisible character"}
 >
   <Problem.Cause>
     You created or renamed a group, and its name is only spaces, or holds a `.`, an
@@ -271,11 +271,6 @@ that differ only in their Unicode form are the same name.
 
 <Problem.List>
 
-<Problem.Item message={"non-indexed channel must have an index"}>
-  <Problem.Cause>A data channel has no index.</Problem.Cause>
-  <Problem.Fix>Set its index, or make it virtual.</Problem.Fix>
-</Problem.Item>
-
 <Problem.Item
   message={["virtual channel cannot be indexed", "virtual channel cannot be an index"]}
 >
@@ -283,8 +278,7 @@ that differ only in their Unicode form are the same name.
     You set an index on a virtual channel or marked it as an index.
   </Problem.Cause>
   <Problem.Fix>
-    Leave the index unset and clear the index flag. Synnax manages the virtual indexes
-    of calculated channels.
+    Leave the index unset and clear the index flag. A calculated channel has no index.
   </Problem.Fix>
 </Problem.Item>
 

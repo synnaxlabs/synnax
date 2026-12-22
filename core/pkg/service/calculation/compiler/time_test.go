@@ -122,7 +122,7 @@ var _ = Describe("time.of", func() {
 	})
 
 	It("Should read a channel and its stamps with no join", func(ctx SpecContext) {
-		timed(ctx, "time_of_both_a")
+		a := timed(ctx, "time_of_both_a")
 		mod := MustSucceed(compileCalc(
 			ctx,
 			"time_of_both",
@@ -137,6 +137,8 @@ var _ = Describe("time.of", func() {
 		Expect(on).To(HaveLen(1))
 		Expect(nodesOf(mod, stljoin.Type)).To(BeEmpty())
 		Expect(mod.JoinInputs).To(BeEmpty())
+		Expect(mod.Primary).To(Equal(a.Key()))
+		Expect(mod.Clock).To(Equal(a.Index()))
 		// The C++ scheduler runs a source only from the first stratum.
 		Expect(mod.Root.Strata).ToNot(BeEmpty())
 		first := lo.FilterMap(

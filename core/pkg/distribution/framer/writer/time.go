@@ -129,22 +129,16 @@ func (c Config) validateGroups() error {
 }
 
 // checkTime checks the time that cfg declares against the records of its channels.
-// stored holds the Cesium channels of the stored keys of cfg, and virtual the leased
-// virtual keys.
+// stored holds the records of the stored keys of cfg, and virtual the leased virtual
+// keys.
 func (s *Service) checkTime(
 	ctx context.Context,
 	cfg Config,
-	stored []cesium.Channel,
+	stored []channel.Channel,
 	virtual set.Set[channel.Key],
 ) error {
 	if !cfg.declaresTime() {
 		return nil
-	}
-	if !*s.cfg.PointerLogEnabled {
-		return validate.PathedError(
-			invalid("the Core's storage layout does not take declared time"),
-			cfg.timeField(),
-		)
 	}
 	if (cfg.TimeOf != 0 || cfg.arrivalTimed()) && len(stored) == 0 {
 		return validate.PathedError(
@@ -152,9 +146,9 @@ func (s *Service) checkTime(
 			cfg.timeField(),
 		)
 	}
-	byKey := make(map[channel.Key]cesium.Channel, len(stored))
+	byKey := make(map[channel.Key]channel.Channel, len(stored))
 	for _, ch := range stored {
-		byKey[channel.Key(ch.Key)] = ch
+		byKey[ch.Key()] = ch
 	}
 	if cfg.TimeOf != 0 {
 		return validate.PathedError(s.checkTimeOf(ctx, cfg, stored), "time_of")
@@ -172,8 +166,8 @@ func (s *Service) checkTime(
 // channels. byKey maps each channel of stored to its key.
 func checkGroupRecords(
 	cfg Config,
-	stored []cesium.Channel,
-	byKey map[channel.Key]cesium.Channel,
+	stored []channel.Channel,
+	byKey map[channel.Key]channel.Channel,
 	virtual set.Set[channel.Key],
 ) error {
 	grouped := set.New[channel.Key]()
@@ -201,11 +195,11 @@ func checkGroupRecords(
 		}
 	}
 	for _, ch := range stored {
-		if key := channel.Key(ch.Key); !ch.IsIndex && !grouped.Contains(key) {
+		if key := ch.Key(); !ch.IsIndex && ch.Index() == 0 && !grouped.Contains(key) {
 			return validate.PathedError(channelInvalid(
 				key,
-				"is in no time group. Each channel of the writer is in exactly one "+
-					"time group",
+				"has no index channel and is in no time group. Each channel of the "+
+					"writer with no index channel is in exactly one time group",
 			), "time_groups")
 		}
 	}
@@ -218,13 +212,13 @@ func checkGroupRecords(
 func (s *Service) checkUnwrittenClocks(
 	ctx context.Context,
 	cfg Config,
-	byKey map[channel.Key]cesium.Channel,
+	byKey map[channel.Key]channel.Channel,
 ) error {
 	if cfg.Start.IsZero() || cfg.arrivalTimed() {
 		return nil
 	}
 	sets := newTimeSets(cfg.TimeGroups, func(k channel.Key) channel.Key {
-		return channel.Key(byKey[k].Index)
+		return byKey[k].Index()
 	})
 	for _, ts := range sets {
 		for _, index := range ts.indexes {
@@ -248,15 +242,15 @@ func (s *Service) checkUnwrittenClocks(
 }
 
 // groupChannelOf returns the first channel of the groups of ts whose index is index,
-// and the position of its group in the writer. byKey holds the Cesium channel of each
-// key of the groups.
+// and the position of its group in the writer. byKey holds the record of each key of
+// the groups.
 func (ts timeSet) groupChannelOf(
 	index channel.Key,
-	byKey map[channel.Key]cesium.Channel,
+	byKey map[channel.Key]channel.Channel,
 ) (channel.Key, int) {
 	for i, group := range ts.groups {
 		for _, key := range group {
-			if channel.Key(byKey[key].Index) == index {
+			if byKey[key].Index() == index {
 				return key, ts.positions[i]
 			}
 		}
@@ -289,22 +283,29 @@ func (s *Service) sampledFrom(
 func (s *Service) checkTimeOf(
 	ctx context.Context,
 	cfg Config,
-	stored []cesium.Channel,
+	stored []channel.Channel,
 ) error {
 	if cfg.Mode == ModeStreamOnly {
 		return invalid(
 			"a writer with time_of stores its channels, so it cannot only stream",
 		)
 	}
-	var source cesium.Channel
+	var (
+		source channel.Channel
+		found  bool
+	)
 	if !cfg.TimeOf.Free() {
-		ch, err := s.cfg.TS.RetrieveChannel(ctx, uint32(cfg.TimeOf))
-		if err != nil && !errors.Is(err, cesium.ErrChannelNotFound) {
+		rp := s.resolver.Load()
+		if rp == nil || *rp == nil {
+			return errors.New("cannot open a writer: no channel resolver configured")
+		}
+		records, err := (*rp).Resolve(ctx, channel.Keys{cfg.TimeOf})
+		if err != nil {
 			return err
 		}
-		source = ch
+		source, found = records[cfg.TimeOf]
 	}
-	if source.Key == 0 || source.Virtual {
+	if !found || source.Virtual {
 		return channelInvalid(
 			cfg.TimeOf,
 			"is the time_of source, and has no stored time",
@@ -317,38 +318,56 @@ func (s *Service) checkTimeOf(
 				"it times",
 		)
 	}
+	var indexed, unindexed channel.Key
 	for _, ch := range stored {
-		key := channel.Key(ch.Key)
+		key := ch.Key()
 		if ch.IsIndex {
 			return channelInvalid(
 				key,
 				"is an index channel, so it cannot take the time of another channel",
 			)
 		}
-		if ch.Index != source.Index {
-			return channel.Error{Key: key, Err: errors.Wrap(
-				channel.Error{Key: channel.Key(ch.Index), Err: errors.Wrap(
-					channelInvalid(
-						channel.Key(source.Index),
-						"is the index channel of the time_of source. Both need the "+
-							"same index channel",
-					),
-					"is its index channel",
-				)},
-				"has another index channel than the time_of source",
+		if ch.Index() == 0 {
+			unindexed = key
+		} else {
+			indexed = key
+		}
+		// The two would be two groups on the one clock of the source, and storage names
+		// each group of a writer by its clock.
+		if indexed != 0 && unindexed != 0 {
+			return channel.Error{Key: indexed, Err: errors.Wrap(
+				channelInvalid(
+					unindexed,
+					"has none. Open one writer with time_of for the channels with an "+
+						"index channel, and one for the channels without",
+				),
+				"has an index channel",
 			)}
 		}
+		// Storage picks the clock of a channel with no index, so it takes any clock.
+		if ch.Index() == source.Index() || ch.Index() == 0 {
+			continue
+		}
+		if source.Index() == 0 {
+			return channelInvalid(
+				key,
+				"has an index channel, and the time_of source has none. Both need the "+
+					"same index channel",
+			)
+		}
+		return channel.Error{Key: key, Err: errors.Wrap(
+			channel.Error{Key: ch.Index(), Err: errors.Wrap(
+				channelInvalid(
+					source.Index(),
+					"is the index channel of the time_of source. Both need the same "+
+						"index channel",
+				),
+				"is its index channel",
+			)},
+			"has another index channel than the time_of source",
+		)}
 	}
 	return nil
-}
-
-// withTimeOf returns g with the stamps of source in place of its index, or g when
-// source is zero.
-func withTimeOf(g cesium.Group, source channel.Key) cesium.Group {
-	if source != 0 {
-		g.Index, g.TimeOf = 0, uint32(source)
-	}
-	return g
 }
 
 // timeOfError returns err, an error of a writer with the time_of source source, with a
@@ -382,7 +401,9 @@ type timeSet struct {
 }
 
 // newTimeSets returns the connected sets of groups over shared indexes, in the order of
-// their first groups. indexOf returns the index of a channel of groups.
+// their first groups. indexOf returns the index of a channel of groups. An index of 0
+// joins no groups and is in no set's indexes, since storage picks a clock for each
+// group of channels with no index.
 func newTimeSets(
 	groups []channel.Keys,
 	indexOf func(channel.Key) channel.Key,
@@ -402,6 +423,9 @@ func newTimeSets(
 	for i, group := range groups {
 		for _, key := range group {
 			index := indexOf(key)
+			if index == 0 {
+				continue
+			}
 			j, ok := owner[index]
 			if !ok {
 				owner[index] = i
@@ -429,7 +453,7 @@ func newTimeSets(
 		ts.groups = append(ts.groups, group)
 		ts.positions = append(ts.positions, i)
 		for _, key := range group {
-			if index := indexOf(key); !seen.Contains(index) {
+			if index := indexOf(key); index != 0 && !seen.Contains(index) {
 				seen.Add(index)
 				ts.indexes = append(ts.indexes, index)
 			}
@@ -441,10 +465,14 @@ func newTimeSets(
 // GroupClocks returns the clock of each group of c.TimeGroups, in the order of the
 // groups: the clock of its set, which is the index of the first channel of the first
 // group of the set. Groups of one set share its clock. indexOf returns the index of a
-// channel of the groups.
+// channel of the groups, or the clock that storage picked for a channel with no index.
+// A group whose channels indexOf maps to 0 has clock 0.
 func (c Config) GroupClocks(indexOf func(channel.Key) channel.Key) channel.Keys {
 	clocks := make(channel.Keys, len(c.TimeGroups))
 	for _, ts := range newTimeSets(c.TimeGroups, indexOf) {
+		if len(ts.indexes) == 0 {
+			continue
+		}
 		for _, at := range ts.positions {
 			clocks[at] = ts.indexes[0]
 		}

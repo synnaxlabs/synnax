@@ -34,3 +34,24 @@ export const interfaceZ = z.object({
 });
 
 export interface Interface extends z.infer<typeof interfaceZ> {}
+
+/** Why a backend of the Driver could not list one or more of its interfaces. */
+export const listFailureZ = z.object({
+  backend: canBus.backendZ,
+  message: z.string(),
+});
+
+export interface ListFailure extends z.infer<typeof listFailureZ> {}
+
+/** The CAN interfaces of the host of a Driver. */
+export const listingZ = z.object({
+  /** interfaces is the interfaces found, in the order that the host gives them. */
+  interfaces: z.array(interfaceZ),
+  /**
+   * failures is what interfaces can lack, and why. A backend that fails does not hide
+   * the interfaces of the others.
+   */
+  failures: z.array(listFailureZ),
+});
+
+export interface Listing extends z.infer<typeof listingZ> {}

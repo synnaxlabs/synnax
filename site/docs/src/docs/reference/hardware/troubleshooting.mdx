@@ -221,8 +221,8 @@ hardware** under it. Click it to connect the device and select it.
   work on NI Linux Real-Time. See
   [supported integrations](/reference/hardware#supported-integrations).
 - **LabJack on the network** -> the Driver can take about a minute to find it.
-- **Modbus, OPC UA, HTTP, serial, TCP, UDP, and WebSocket** -> the Driver does not look
-  for these devices. Connect them by hand. See
+- **Modbus, OPC UA, HTTP, serial, TCP, UDP, WebSocket, and RTSP** -> Synnax does not
+  look for these devices. Connect them by hand. See
   [connect a device](/reference/hardware/devices#connect-a-device).
 
 </Problem.Fix>
@@ -282,8 +282,8 @@ for example "LabJack LJM shared library is not installed".
 1. Install the library from the link in the description. Restart the computer if the
    installer asks.
 2. For Npcap (EtherCAT), [restart the Driver](#restart-the-driver). The Driver looks for
-   Npcap only when it starts. The Driver loads NI-DAQmx, NI System Configuration, and
-   LJM each time it needs them, so these libraries need no restart.
+   Npcap only when it starts. The Driver loads NI-DAQmx, NI System Configuration, LJM,
+   and Kvaser CANlib each time it needs them, so these libraries need no restart.
 3. Start the task again.
 
 </Problem.Fix>

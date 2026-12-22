@@ -10,13 +10,13 @@
 package flow
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/expression"
-	"github.com/synnaxlabs/arc/formatter"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
@@ -62,8 +62,9 @@ func checkBodyCall[T antlr.ParserRuleContext](
 			continue
 		}
 		valid = checkBodyArgument(ctx, noun, name, param, arg) && valid
-		// A negative literal is a constant, so it gets no node.
-		if param.Type.Kind != types.KindChan && !parser.IsNegatedLiteral(arg.Expr) {
+		// Neither a negative literal nor a stage or sequence argument gets a node.
+		if param.Type.Kind != types.KindChan && !isBodyType(param.Type) &&
+			!parser.IsNegatedLiteral(arg.Expr) {
 			values = append(values, arg)
 		}
 	}
@@ -105,6 +106,9 @@ func AnalyzeBodyCopy(ctx context.Context[parser.IExpressionContext]) *symbol.Sym
 	}
 	args := symbol.CallArguments(call)
 	for _, arg := range args {
+		if param, ok := bodyParam(body, arg); ok && isBodyType(param.Type) {
+			continue
+		}
 		expression.Analyze(ctx.Child(arg.Expr))
 	}
 	checkBodyCall(ctx, body, name.String(), args)
@@ -137,29 +141,35 @@ func UsedBody[T antlr.ParserRuleContext](
 	return body
 }
 
-// AnalyzeBodyName reports an item that is the name of a stage or sequence.
+// AnalyzeBodyName checks an item that is the name of a stage or sequence, if it is one.
 func AnalyzeBodyName(ctx context.Context[parser.IExpressionContext]) bool {
 	n := parser.ExpressionName(ctx.AST)
 	if n.Head == "" {
 		return false
 	}
 	name := parser.GetExpressionText(ctx.AST)
-	// SY-7475 makes a bare name legal. Until then it needs a trigger or inline.
-	variable, _, err := ctx.Scope.CopyVariable(ctx, n)
+	variable, path, err := ctx.Scope.CopyVariable(ctx, n)
 	if err == nil && variable != nil {
 		sym, err := ctx.Scope.ResolveName(ctx, n)
 		if err != nil || sym.Kind == symbol.KindChannel {
 			return false
 		}
-		d, partial := partialStart(ctx, ctx.AST, n)
-		if !partial {
-			d = codes.InlineRequired.Atf(
-				ctx.AST,
-				"'%s' needs a trigger or inline",
-				name,
-			)
+		switch {
+		case variable.IsBodyInput():
+			ctx.Diagnostics.Add(labelAlone(ctx.AST, name))
+		case path != "":
+			ctx.Diagnostics.Add(placedPart(ctx.AST, name))
+		case !checkGoTo(ctx, ctx.AST, n, sym):
+		case parser.InSequence(variable.AST):
+			// The declaration of the variable is the step that runs its copy.
+			ctx.Diagnostics.Add(runsAt(ctx.AST, name, variable.AST))
+		default:
+			ctx.Diagnostics.Add(labelAlone(ctx.AST, name))
 		}
-		ctx.Diagnostics.Add(d)
+		return true
+	}
+	if ctx.Scope.BodyInput(n.Head) != nil {
+		ctx.Diagnostics.Add(labelAlone(ctx.AST, name))
 		return true
 	}
 	// ResolveQualified would warn about a deprecated name a second time.
@@ -168,129 +178,38 @@ func AnalyzeBodyName(ctx context.Context[parser.IExpressionContext]) bool {
 		(body.Kind != symbol.KindSequence && body.Kind != symbol.KindStage) {
 		return false
 	}
-	if !body.IsTemplate() {
-		ctx.Diagnostics.Add(
-			codes.TransitionTarget.Atf(ctx.AST, "'%s' needs a trigger", name),
-		)
-		return true
+	if body.IsTemplate() {
+		ctx.Diagnostics.Add(needsCall(ctx.AST, name))
+	} else {
+		ctx.Diagnostics.Add(runsAt(ctx.AST, name, body.AST))
 	}
-	diag := MissingInline(ctx.AST, "'%s' needs a trigger or inline", name)
-	// A top-level body needs a call, so the fix writes it too.
-	diag.Fixes[0].Edits[0] = formatter.Replace(ctx.AST, "inline "+name+"()")
-	ctx.Diagnostics.Add(diag)
 	return true
 }
 
-// MissingInline returns the diagnostic for node, with the fix that adds inline.
-func MissingInline(
-	node antlr.ParserRuleContext,
-	format string,
-	args ...any,
-) diagnostics.Diagnostic {
-	start := node.GetStart()
-	at := protocol.Position{
-		Line:      uint32(start.GetLine() - 1),
-		Character: uint32(start.GetColumn()),
-	}
-	return codes.InlineRequired.Atf(node, format, args...).WithEdits(
-		"Add inline",
-		protocol.TextEdit{
-			Range:   protocol.Range{Start: at, End: at},
-			NewText: "inline ",
-		},
-	)
+// placedPart returns the diagnostic for name, a part of a variable, alone on a line.
+func placedPart(node antlr.ParserRuleContext, name string) diagnostics.Diagnostic {
+	return codes.TransitionTarget.Atf(
+		node, "'%s' already runs in '%s'",
+		name, name[:strings.LastIndex(name, ".")],
+	).WithNote("did you mean 'cond => " + name + "'?")
 }
 
-// AnalyzeInline checks the name or the call that inline holds. It must name a stage
-// or sequence that is declared at the top level or in a module.
-func AnalyzeInline(ctx context.Context[parser.IInlineBodyContext]) {
-	if fn := ctx.AST.Function(); fn != nil {
-		if inlineTarget(ctx, fn, parser.FunctionName(fn)) != nil {
-			analyzeBodyCall(ctx.Child(fn))
-		}
-		return
-	}
-	id := ctx.AST.Identifier()
-	if id == nil {
-		return
-	}
-	name := parser.IdentifierName(id).String()
-	if body := inlineTarget(ctx, id, name); body != nil {
-		ctx.Diagnostics.Add(needsCall(id, name))
-	}
+// labelAlone returns the diagnostic for name, a label with no go to, alone on a line.
+func labelAlone(node antlr.ParserRuleContext, name string) diagnostics.Diagnostic {
+	return codes.TransitionTarget.Atf(
+		node, "'%s' is a label and runs nothing alone on a line", name,
+	).WithNote("did you mean 'cond => " + name + "'?")
 }
 
-// inlineTarget returns the external stage or sequence that node names after inline, or
-// reports why it names none.
-func inlineTarget(
-	ctx context.Context[parser.IInlineBodyContext],
+// runsAt returns the diagnostic for name alone on a line, which already runs at first.
+func runsAt(
 	node antlr.ParserRuleContext,
 	name string,
-) *symbol.Symbol {
-	var target parser.Name
-	switch n := node.(type) {
-	case parser.IIdentifierContext:
-		target = parser.IdentifierName(n)
-	case parser.IFunctionContext:
-		target.Head, target.Tail = parser.FunctionNameParts(n)
-	}
-	variable, path, err := ctx.Scope.CopyVariable(ctx, target)
-	if err != nil {
-		ctx.Diagnostics.Add(diagnostics.Error(err, node))
-		return nil
-	}
-	if variable != nil {
-		checkInlineCopy(ctx, node, variable, target, path)
-		return nil
-	}
-	// ResolveQualified would warn about a deprecated name a second time.
-	sym, err := ctx.Scope.ResolveMember(ctx, target.Head, target.Tail)
-	if err != nil {
-		ctx.Diagnostics.Add(diagnostics.Error(err, node))
-		return nil
-	}
-	if sym.IsTemplate() {
-		return sym
-	}
-	detail := "cannot inline '%s', which is not a stage or sequence"
-	if sym.Kind == symbol.KindSequence || sym.Kind == symbol.KindStage {
-		detail = "cannot inline '%s', which is not declared at the top level or in a " +
-			"module"
-	}
-	ctx.Diagnostics.Add(codes.TransitionTarget.Atf(node, detail, name))
-	return nil
-}
-
-// checkInlineCopy reports a call of variable or a name that is no member of its body.
-func checkInlineCopy(
-	ctx context.Context[parser.IInlineBodyContext],
-	node antlr.ParserRuleContext,
-	variable *symbol.Symbol,
-	name parser.Name,
-	path string,
-) {
-	if _, call := node.(parser.IFunctionContext); call {
-		written := strings.TrimSuffix(name.String(), "."+path)
-		ctx.Diagnostics.Add(NotCallable(node, variable, written))
-		return
-	}
-	if path == "" {
-		return
-	}
-	member, err := ctx.Scope.ResolveName(ctx, name)
-	if err != nil {
-		ctx.Diagnostics.Add(diagnostics.Error(err, node))
-		return
-	}
-	if member.Kind != symbol.KindSequence && member.Kind != symbol.KindStage {
-		ctx.Diagnostics.Add(codes.TransitionTarget.Atf(
-			node, "cannot inline '%s', which is not a stage or sequence", name,
-		))
-		return
-	}
-	if d, ok := partialStart(ctx, node, name); ok {
-		ctx.Diagnostics.Add(d)
-	}
+	first antlr.ParserRuleContext,
+) diagnostics.Diagnostic {
+	return codes.TransitionTarget.Atf(
+		node, "'%s' already runs at line %d", name, first.GetStart().GetLine(),
+	).WithNote("did you mean 'cond => " + name + "'?")
 }
 
 // partialStart returns the diagnostic for name if it names a member inside a stage.
@@ -306,13 +225,13 @@ func partialStart[T antlr.ParserRuleContext](
 	if err != nil || variable == nil {
 		return diagnostics.Diagnostic{}, false
 	}
-	return partialStartIn(
+	return PartialStart(
 		node, strings.TrimSuffix(name.String(), "."+tail), variable.Target, tail,
 	)
 }
 
-// partialStartIn returns the diagnostic if tail is inside a stage of body, named use.
-func partialStartIn(
+// PartialStart returns the diagnostic if tail is inside a stage of body, named use.
+func PartialStart(
 	node antlr.ParserRuleContext,
 	use string,
 	body *symbol.Symbol,
@@ -365,7 +284,7 @@ func analyzeMemberStart(
 		))
 		return
 	}
-	if d, ok := partialStartIn(path, name+"()", body, member); ok {
+	if d, ok := PartialStart(path, name+"()", body, member); ok {
 		ctx.Diagnostics.Add(d)
 	}
 }
@@ -391,6 +310,14 @@ func NotCallable(
 	sym *symbol.Symbol,
 	name string,
 ) diagnostics.Diagnostic {
+	if sym.IsBodyInput() {
+		return codes.NotCallable.Atf(
+			node,
+			"'%s' names a parameter of a %s and takes no arguments",
+			name,
+			sym.Type,
+		)
+	}
 	if !sym.NamesBodyCopy() {
 		return codes.NotCallable.Atf(node, "%s is not a function", name)
 	}
@@ -400,30 +327,6 @@ func NotCallable(
 		name,
 		BodyNoun(sym.Target),
 	)
-}
-
-// InlinedBody returns the body, the variable, and the start member that use names.
-func InlinedBody[T antlr.ParserRuleContext](
-	ctx context.Context[T],
-	use antlr.ParserRuleContext,
-) (body, variable *symbol.Symbol, start string) {
-	id, ok := use.(parser.IIdentifierContext)
-	if !ok {
-		return UsedBody(ctx, use), nil, ""
-	}
-	name := parser.IdentifierName(id)
-	variable, start, err := ctx.Scope.CopyVariable(ctx, name)
-	if err != nil || variable == nil {
-		return UsedBody(ctx, use), nil, ""
-	}
-	if start != "" {
-		member, err := ctx.Scope.ResolveName(ctx, name)
-		if err != nil ||
-			(member.Kind != symbol.KindSequence && member.Kind != symbol.KindStage) {
-			return nil, nil, ""
-		}
-	}
-	return variable.Target, variable, start
 }
 
 // needsCall returns the diagnostic for the bare name of a top-level body.
@@ -440,12 +343,92 @@ func needsCall(node antlr.ParserRuleContext, name string) diagnostics.Diagnostic
 		)
 }
 
+// goToNeedsCall is needsCall with no fix, for a line of holder that goes to body.
+func goToNeedsCall(
+	node antlr.ParserRuleContext,
+	name string,
+	holder, body *symbol.Symbol,
+) diagnostics.Diagnostic {
+	runs := fmt.Sprintf(
+		"'=> %[1]s()' runs %[1]s and this stage keeps running. To end the stage and "+
+			"go to %[1]s, ",
+		name,
+	)
+	if parser.InSequence(node) {
+		runs = fmt.Sprintf(
+			"'=> %[1]s()' runs %[1]s as this step, and the sequence goes on when "+
+				"%[1]s ends. To go to %[1]s, ",
+			name,
+		)
+	}
+	write := fmt.Sprintf(
+		"pass a variable of %s to a %s parameter of this stage and go to the parameter",
+		name, BodyNoun(body),
+	)
+	if !holder.IsTemplate() {
+		write = fmt.Sprintf(
+			"declare this stage with a name and a %s parameter, pass a variable of %s "+
+				"to it, and go to the parameter",
+			BodyNoun(body), name,
+		)
+	}
+	if BodyNoun(holder) == "sequence" {
+		write = fmt.Sprintf(
+			"declare 'a := %s()' as the last step of the sequence and write '=> a'",
+			name,
+		)
+	}
+	return codes.TransitionTarget.Atf(node, "%s needs parentheses", name).
+		WithNote(runs + write)
+}
+
 // BodyNoun returns the word that names body in a diagnostic: "stage" or "sequence".
 func BodyNoun(body *symbol.Symbol) string {
 	if _, ok := body.AST.(parser.IStageDeclarationContext); ok {
 		return "stage"
 	}
 	return "sequence"
+}
+
+// bodyName returns the words that name body in a diagnostic, with its name if it has
+// one.
+func bodyName(body *symbol.Symbol) string {
+	if body.IsTemplate() {
+		return BodyNoun(body) + " '" + body.Name + "'"
+	}
+	return "this " + BodyNoun(body)
+}
+
+// checkGoTo reports sym, a top-level variable written as name, in a line of a stage or
+// sequence. It returns false after a report. A line at the top level starts what it
+// names.
+func checkGoTo[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	node antlr.ParserRuleContext,
+	name parser.Name,
+	sym *symbol.Symbol,
+) bool {
+	holder := enclosingBody(ctx.Scope)
+	if holder == nil {
+		return true
+	}
+	noun, where := BodyNoun(holder), bodyName(holder)
+	variable, tail, err := ctx.Scope.CopyVariable(
+		ctx, name, symbol.WithoutUsageTracking,
+	)
+	if err != nil || variable == nil || sym.Kind == symbol.KindChannel ||
+		enclosingBody(variable.Parent) != nil {
+		return true
+	}
+	written := strings.TrimSuffix(name.String(), "."+tail)
+	note := "pass it to a stage or sequence parameter"
+	if noun == "sequence" {
+		note = "declare the variable in the sequence, or " + note
+	}
+	ctx.Diagnostics.Add(codes.TransitionTarget.Atf(
+		node, "a line of %s cannot go to the top-level variable '%s'", where, written,
+	).WithNote(note))
+	return false
 }
 
 // enclosingBody returns the top-level sequence or stage that holds scope, or nil.
@@ -471,6 +454,53 @@ func bodyParam(body *symbol.Symbol, arg symbol.Argument) (types.Param, bool) {
 	return body.Type.Inputs[arg.Index], true
 }
 
+// isBodyType reports whether t is the type of a stage or sequence parameter.
+func isBodyType(t types.Type) bool {
+	return t.Kind == types.KindStage || t.Kind == types.KindSequence
+}
+
+// checkPassedBody reports an argument that is not the stage or sequence param takes.
+func checkPassedBody[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	noun, name string,
+	param types.Param,
+	arg symbol.Argument,
+) bool {
+	var (
+		passed types.Type
+		errs   = len(ctx.Diagnostics.Errors())
+	)
+	if d, ok := partialStart(ctx, arg.AST, parser.ExpressionName(arg.Expr)); ok {
+		ctx.Diagnostics.Add(d)
+		return false
+	}
+	if body := AnalyzeBodyCopy(ctx.Child(arg.Expr)); body != nil {
+		if len(ctx.Diagnostics.Errors()) > errs {
+			return false
+		}
+		passed = body.Type
+	} else if n := parser.ExpressionName(arg.Expr); n.Head != "" {
+		sym, err := ctx.Scope.ResolveName(ctx, n)
+		if err != nil {
+			ctx.Diagnostics.Add(diagnostics.Error(err, arg.AST))
+			return false
+		}
+		if sym.IsBodyInput() && n.Tail != "" {
+			// Only a call knows the stage or sequence, so the call checks the member.
+			return true
+		}
+		passed = sym.Type
+	}
+	if passed.Kind != param.Type.Kind {
+		ctx.Diagnostics.Add(codes.FuncArgValue.Atf(arg.AST,
+			"argument for parameter '%s' of %s '%s' must be a %s",
+			param.Name, noun, name, param.Type,
+		))
+		return false
+	}
+	return true
+}
+
 // checkBodyArgument reports a channel that is not fixed or a wrong kind of argument.
 func checkBodyArgument[T antlr.ParserRuleContext](
 	ctx context.Context[T],
@@ -478,6 +508,9 @@ func checkBodyArgument[T antlr.ParserRuleContext](
 	param types.Param,
 	arg symbol.Argument,
 ) bool {
+	if isBodyType(param.Type) {
+		return checkPassedBody(ctx, noun, name, param, arg)
+	}
 	channel, fixed := channelArgument(ctx, arg.Expr)
 	isChan := param.Type.Kind == types.KindChan
 	if channel && isChan && !fixed {

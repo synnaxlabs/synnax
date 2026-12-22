@@ -37,19 +37,23 @@ type ungrouping struct {
 	// parents maps the key of each of folders to the parent that takes its child
 	// folders.
 	parents map[group.Key]*resource.ID
-	text    texting
+	// channels maps the key of each channel in folders to the folder that takes it, or
+	// to nil for none.
+	channels map[channel.Key]*group.Key
+	text     texting
 }
 
 // PlanUngroup returns the plan of the ungroup of the channel folders groups, as seen by
 // snap, and the token that ApplyUngroup checks. Each tombstone in the folders whose new
 // path is taken drops: it is an entry with the effect drop and its current path. A
 // channel that moves onto the path of a tombstone heals it, as PlanMove plans, and each
-// record that the heal moves is an entry with the effect retarget. A free index that a
-// move deletes is an entry with the effect delete, as PlanMove plans. Each Arc and
+// record that the heal moves is an entry with the effect retarget. Each Arc and
 // calculation whose text names a path below the folders is an entry with the effect
 // update_text. No entry offers a choice. A group that is not a channel folder fails
-// with a validation error. pass is what PrepareUngroup prepared, or nil. Plan.Kept
-// counts only the records that allowed accepts, or each record when allowed is nil.
+// with a validation error, and so does a member whose new path is taken, unless allowed
+// refuses the holder of the path: the apply then refuses it. pass is what
+// PrepareUngroup prepared, or nil. Plan.Kept counts only the records that allowed
+// accepts, or each record when allowed is nil.
 func (s *Service) PlanUngroup(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -61,6 +65,9 @@ func (s *Service) PlanUngroup(
 	if err != nil {
 		return impact.Plan{}, err
 	}
+	if err = s.checkUngroup(ctx, snap, u, allowed); err != nil {
+		return impact.Plan{}, err
+	}
 	if u.plan.Token, err = s.token(ctx, snap, ungroupChange, u.plan); err != nil {
 		return impact.Plan{}, err
 	}
@@ -69,12 +76,12 @@ func (s *Service) PlanUngroup(
 
 // ApplyUngroup ungroups the channel folders groups in tx. It moves their channels,
 // child folders, and tombstones to the parent of the outermost of them, edits the text
-// that names a path below them, heals each tombstone at a new path of a channel,
-// deletes each free index that the plan lists, and deletes the folders. It plans the
-// ungroup in tx, as PlanUngroup does, and fails with an impact.PlanChangedError before
-// any write when token names another plan. An empty token skips the check, and the plan
-// it returns then holds no entries. A member whose new path is taken fails the ungroup,
-// as a move does. allowed is the allowed of PlanUngroup.
+// that names a path below them, heals each tombstone at a new path of a channel, and
+// deletes the folders. It plans the ungroup in tx, as PlanUngroup does, and fails with
+// an impact.PlanChangedError before any write when token names another plan. An empty
+// token skips the check, and the plan it returns then holds no entries. A member whose
+// new path is taken fails the ungroup, as a move does. allowed is the allowed of
+// PlanUngroup.
 func (s *Service) ApplyUngroup(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -147,11 +154,13 @@ func (s *Service) planUngroup(
 		Exec(ctx, snap); err != nil {
 		return ungrouping{}, err
 	}
-	moves := make(map[channel.Key]*group.Key, len(members))
+	u.channels = make(map[channel.Key]*group.Key, len(members))
 	for _, c := range members {
-		moves[c.Key()] = u.moves[*c.Group]
+		u.channels[c.Key()] = u.moves[*c.Group]
 	}
-	if u.heals, err = s.planHeals(ctx, snap, moves, nil, nil, allowed); err != nil {
+	if u.heals, err = s.planHeals(
+		ctx, snap, u.channels, nil, nil, allowed,
+	); err != nil {
 		return ungrouping{}, err
 	}
 	c, err := s.ungroupPaths(ctx, snap, u.moves, dropped)
@@ -172,6 +181,55 @@ func (s *Service) planUngroup(
 	}
 	u.plan = impact.Plan{Records: ids, Entries: entries, Kept: u.heals.kept}
 	return u, nil
+}
+
+// checkUngroup returns a validation error when the new path of a channel or child
+// folder that u moves is taken, as seen by snap. It passes over a holder that u
+// deletes, and one that allowed refuses.
+func (s *Service) checkUngroup(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	u ungrouping,
+	allowed func(resource.ID) (bool, error),
+) error {
+	channels, err := s.cfg.Channel.Arrivals(ctx, snap, u.channels)
+	if err != nil {
+		return err
+	}
+	var (
+		ids      = make([]resource.ID, len(u.folders))
+		gone     = make(set.Set[gorp.Target], len(u.folders))
+		children []group.Group
+	)
+	for i, f := range u.folders {
+		ids[i] = f.ResourceID()
+		gone.Add(gorp.NewTarget(string(resource.TypeGroup), f.Key))
+	}
+	if err = s.cfg.Group.NewRetrieve().
+		Where(group.MatchParents(ids...)).
+		Entries(&children).
+		Exec(ctx, snap); err != nil {
+		return err
+	}
+	moving := make([]group.Group, 0, len(children))
+	for _, c := range children {
+		if _, ungrouped := u.moves[c.Key]; ungrouped {
+			continue
+		}
+		from, err := group.KeyFromResourceID(*c.Parent)
+		if err != nil {
+			return err
+		}
+		c.Parent = u.parents[from]
+		moving = append(moving, c)
+	}
+	return group.SiblingError(s.cfg.Group.CheckArrivals(
+		ctx,
+		snap,
+		slices.Concat(group.ArrivalsOf(moving...), channels),
+		gone,
+		allowed,
+	))
 }
 
 // ungroupMoves returns, for each of folders, the parent that takes its child folders
@@ -304,9 +362,7 @@ func asideName(name string, taken set.Set[string]) string {
 }
 
 // moveMembers moves the channels and child folders of each folder of u to the folder
-// and parent that take them. A child folder that u ungroups does not move. The channels
-// that go to one folder move together, so a move never deletes a free index that the
-// ungroup moves, as the plan lists.
+// and parent that take them. A child folder that u ungroups does not move.
 func (s *Service) moveMembers(ctx context.Context, tx gorp.Tx, u ungrouping) error {
 	var (
 		gw      = s.cfg.Group.NewWriter(tx)

@@ -20,6 +20,7 @@ import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
 import { Rack } from "@/feature/rack";
+import { RTSP } from "@/feature/rtsp";
 import { Sift } from "@/feature/sift";
 import { Task } from "@/feature/task";
 import { FileBrowser } from "@/platform/file-browser";
@@ -59,6 +60,7 @@ const RULES: Notifications.Rules = {
   mqtt_broker: HARDWARE_RULE,
   ni_chassis: HARDWARE_RULE,
   opcua_server: HARDWARE_RULE,
+  rtsp_camera: HARDWARE_RULE,
   serial_port: HARDWARE_RULE,
   sift_environment: HARDWARE_RULE,
   tcp_server: HARDWARE_RULE,
@@ -79,6 +81,7 @@ const RULES: Notifications.Rules = {
       MQTT.Broker.SCANNER,
       NI.Device.SCANNER,
       OPCUA.Device.SCANNER,
+      RTSP.Camera.SCANNER,
       Sift.Environment.SCANNER,
     ],
     [

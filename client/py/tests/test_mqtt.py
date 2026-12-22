@@ -177,12 +177,7 @@ class TestMQTTReadTask:
                 )
             ],
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            name="test-mqtt-read-task",
-            type="mqtt_read",
-            config=task.config.model_dump(exclude_none=True),
-        )
+        created = task_targets.create(task, "test-mqtt-read-task")
         request.addfinalizer(lambda: client.tasks.delete(created.key))
         parsed = sy.mqtt.ReadTask(created)
         assert parsed.config.data_saving_disabled is True
@@ -350,12 +345,7 @@ class TestMQTTWriteTask:
                 )
             ],
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            name="test-mqtt-write-task",
-            type="mqtt_write",
-            config=task.config.model_dump(exclude_none=True),
-        )
+        created = task_targets.create(task, "test-mqtt-write-task")
         request.addfinalizer(lambda: client.tasks.delete(created.key))
         target = sy.mqtt.WriteTask(created).config.targets[0]
         assert isinstance(target, sy.mqtt.PlainWriteTarget)
@@ -417,12 +407,7 @@ class TestMQTTEdgeTask:
                 )
             ],
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            name="test-mqtt-edge-task",
-            type="mqtt_sparkplug_edge",
-            config=task.config.model_dump(exclude_none=True),
-        )
+        created = task_targets.create(task, "test-mqtt-edge-task")
         request.addfinalizer(lambda: client.tasks.delete(created.key))
         cfg = sy.mqtt.EdgeTask(created).config
         assert cfg.edge_node == "Line1"

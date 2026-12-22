@@ -38,27 +38,27 @@ func (db *DB) timeOfClock(
 		return 0, err
 	}
 	db.mu.RLock()
-	ch, ok := db.channelOf(source)
-	if !ok {
-		err := db.noChannelError(source)
-		db.mu.RUnlock()
-		return 0, refuse(err)
+	gone := db.mu.skippedDirs.Contains(source) || db.deleteRunning(source)
+	recorded := db.mu.recorded.Contains(source)
+	var err error
+	if gone {
+		err = db.noChannelError(source)
 	}
 	db.mu.RUnlock()
-	timesItself := ch.Index == source
-	if !timesItself && !ch.IsIndex {
-		var err error
-		if timesItself, err = db.engine.storesOwnStamps(source); err != nil {
-			return 0, err
-		}
+	if err != nil {
+		return 0, refuse(err)
 	}
-	switch {
-	case ch.IsIndex:
+	if recorded {
 		return 0, refuse(channel.Wrap(source, errors.Wrap(
 			validate.ErrValidation,
 			"the source of a group is a clock",
 		)))
-	case timesItself:
+	}
+	timesItself, err := db.engine.storesOwnStamps(source)
+	if err != nil {
+		return 0, err
+	}
+	if timesItself {
 		return 0, refuse(channel.Wrap(source, errors.Wrap(
 			validate.ErrValidation,
 			"the source of a group times itself",
@@ -80,20 +80,21 @@ func (db *DB) timeOfClock(
 	return 0, refuse(channel.Wrap(source, ErrNoSampleAtStart))
 }
 
-// sourceDeleted returns errSourceDeleted for source when it has no channel.
-func (db *DB) sourceDeleted(source ChannelKey) error {
+// sourceDeleted returns errSourceDeleted for source when its delete has not finished,
+// or when a Drop since drops took every segment of source.
+func (db *DB) sourceDeleted(source ChannelKey, drops uint64) error {
 	db.mu.RLock()
-	defer db.mu.RUnlock()
-	if _, ok := db.channelOf(source); ok {
-		return nil
+	running := db.deleteRunning(source)
+	db.mu.RUnlock()
+	if running || (db.engine.state.Drops() != drops && !db.engine.known(source)) {
+		return channel.Wrap(source, errSourceDeleted)
 	}
-	return channel.Wrap(source, errSourceDeleted)
+	return nil
 }
 
 // timeOfPlan is the placement of the checked frame of a writer with a source, which the
 // prepare of a write makes. before is the placer before it, which a prepare that ends
-// or
-// starts again puts back. durable holds the pieces whose stamps a wait of an earlier
+// or starts again puts back. durable holds the pieces whose stamps a wait of an earlier
 // prepare of the write found durable.
 type timeOfPlan struct {
 	made    bool
@@ -147,8 +148,9 @@ func (w *logWriter) planMoves(ctx context.Context) error {
 	return nil
 }
 
-// waitPieces waits with the lock released until the stamps of pieces are durable on
-// their clocks. It skips the pieces that an earlier prepare of the write found durable.
+// waitPieces calls syncClock, then waits until the stamps of pieces are durable on
+// their clocks, both with the lock released. It skips the pieces that an earlier
+// prepare of the write found durable.
 func (w *logWriter) waitPieces(ctx context.Context, pieces []piece) error {
 	var waits []piece
 	var needs []*log.Commit
@@ -179,8 +181,11 @@ func (w *logWriter) waitPieces(ctx context.Context, pieces []piece) error {
 	if len(waits) == 0 {
 		return nil
 	}
-	var err error
+	var err, syncErr error
 	w.lock.release(func() {
+		if w.syncClock != nil {
+			syncErr = w.syncClock(ctx)
+		}
 		for i, p := range waits {
 			err = w.parkForStamps(ctx, func(ctx context.Context) error {
 				return w.st.WaitStampsOn(ctx, p.clock, needs[i])
@@ -190,10 +195,11 @@ func (w *logWriter) waitPieces(ctx context.Context, pieces []piece) error {
 			}
 		}
 	})
-	if err == nil {
-		w.plan.durable = append(w.plan.durable, waits...)
+	if err != nil {
+		return errors.Join(err, syncErr)
 	}
-	return err
+	w.plan.durable = append(w.plan.durable, waits...)
+	return nil
 }
 
 // placed returns the pieces of the plan of the write, or else places n samples.
@@ -266,10 +272,14 @@ func (w *logWriter) moveClock(
 }
 
 // named returns the clock that Writer.Clocks names w by: for a group with a source, the
-// clock of the source at start, which a move does not change.
+// clock of the source at start, which a move does not change, and for a group that a
+// pause move made, the clock of the group that the open declared.
 func (w *logWriter) named() ChannelKey {
 	if w.stamps != nil && w.stamps.source != 0 {
 		return w.stamps.opened
+	}
+	if w.moved() {
+		return w.adapt.declared
 	}
 	return w.clock
 }

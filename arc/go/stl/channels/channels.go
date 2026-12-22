@@ -14,6 +14,8 @@ package channels
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 
 	"github.com/synnaxlabs/arc/ir"
@@ -233,6 +235,10 @@ func boundKey(s *node.State, channelIdx int, configured uint32) uint32 {
 	return configured
 }
 
+// maxStretches bounds the stretches of a bound clock that a source holds. Each break in
+// the stamps of an index starts a stretch.
+const maxStretches = 64
+
 type source struct {
 	*node.State
 	state   *ProgramState
@@ -254,6 +260,11 @@ type source struct {
 	// markClock is the clock of the series that set mark. A series of another clock
 	// starts the mark again.
 	markClock uint32
+	// stretches holds the highest end alignment that the source took or dropped in each
+	// of up to maxStretches stretches of a bound clock: the current one and the highest
+	// of the others. A calculation can write the stamps of an earlier stretch under its
+	// clock again, and the mark holds only the current stretch.
+	stretches map[uint32]telem.Alignment
 	// entryStamp is the cycle stamp of the last Reset. Samples stamped earlier were
 	// taken before the stage was entered and are dropped.
 	entryStamp telem.TimeStamp
@@ -293,7 +304,7 @@ func (s *source) Init(node.Context) {}
 // only values arriving afterward fire.
 func (s *source) rebindTo(key uint32) {
 	s.currKey = key
-	s.mark, s.markClock = 0, 0
+	s.mark, s.markClock, s.stretches = 0, 0, nil
 	s.skipBuffered()
 }
 
@@ -311,17 +322,48 @@ func (s *source) skipBuffered() {
 	}
 }
 
-// marked reports whether the mark holds the start of ser.
+// marked reports whether the mark holds the start of ser, or, for a series of a bound
+// clock, whether its own stretch does.
 func (s *source) marked(ser telem.Series) bool {
 	lower := ser.Alignment
+	if ser.Clock == s.currKey {
+		return lower < s.stretches[lower.DomainIndex()]
+	}
 	return ser.Clock == s.markClock &&
 		lower.DomainIndex() == s.mark.DomainIndex() &&
 		lower < s.mark
 }
 
+// afterMark returns the samples of ser, a marked series, that can still fire. A writer
+// of other data can repeat stamps of a bound clock together with stamps that the clock
+// has not brought yet. A marked series on another clock has none.
+func (s *source) afterMark(ser telem.Series) telem.Series {
+	n := int(ser.Len())
+	if ser.Clock != s.currKey {
+		return tail(ser, n)
+	}
+	var (
+		held = uint64(s.stretches[ser.Alignment.DomainIndex()] - ser.Alignment)
+		step = uint64(ser.Multiple())
+	)
+	return tail(ser, int(min((held+step-1)/step, uint64(n))))
+}
+
 // raise moves the mark to end, the end of a series on clock, when the series is on
 // another clock, in another stretch, or ends after the mark.
 func (s *source) raise(clock uint32, end telem.Alignment) {
+	if clock == s.currKey {
+		if s.stretches == nil {
+			s.stretches = make(map[uint32]telem.Alignment)
+		}
+		stretch := end.DomainIndex()
+		held, ok := s.stretches[stretch]
+		if !ok && len(s.stretches) == maxStretches {
+			delete(s.stretches, slices.Min(slices.Collect(maps.Keys(s.stretches))))
+		}
+		s.stretches[stretch] = max(held, end)
+		return
+	}
 	if clock != s.markClock || end.DomainIndex() != s.mark.DomainIndex() ||
 		end > s.mark {
 		s.mark, s.markClock = end, clock
@@ -365,8 +407,12 @@ func (s *source) Next(ctx node.Context) {
 		}
 		ab := ser.AlignmentBounds()
 		if s.marked(ser) {
-			s.take(number, ser, ab)
-			continue
+			rest := s.afterMark(ser)
+			if rest.Len() == 0 {
+				s.take(number, ser, ab)
+				continue
+			}
+			ser, ab = rest, rest.AlignmentBounds()
 		}
 		var (
 			out        = ser

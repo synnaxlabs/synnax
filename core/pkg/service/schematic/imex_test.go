@@ -283,53 +283,15 @@ var _ = Describe("ImEx", func() {
 				To(Equal(schematic.Handle{Node: "drain_b", Param: "1"}))
 		})
 
-		It("Should reject a zero parent", func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := imexSvc.Import(
-					ctx,
-					tx,
-					LoadEnvelope("versions/testdata/import_v7.json"),
-					imex.ImportOptions{},
-				)
-				return err
-			})).To(SatisfyAll(
-				MatchError(ContainSubstring(`parent: must be a project, got ""`)),
-				MatchError(ContainSubstring("validation error")),
-			))
+		ItImports(func() Imports {
+			return Imports{
+				DB:      db,
+				Service: imexSvc,
+				Type:    "schematic",
+				Path:    "versions/testdata/import_v7.json",
+				Parent:  proj.ResourceID(),
+			}
 		})
-
-		It(
-			"Should reject an envelope newer than the supported version",
-			func(ctx SpecContext) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					_, err := imexSvc.Import(
-						ctx,
-						tx,
-						LoadEnvelope("versions/testdata/import_bad_version.json"),
-						imex.ImportOptions{Parent: proj.ResourceID()},
-					)
-					return err
-				})).To(SatisfyAll(
-					MatchError(ContainSubstring("schematic version 99")),
-					MatchError(ContainSubstring("newer than this Core supports")),
-				))
-			},
-		)
-
-		It(
-			"Should generate a fresh key, discarding the key on the wire",
-			func(ctx SpecContext) {
-				var id resource.ID
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-					id, err = imexSvc.Import(ctx, tx, LoadEnvelope(
-						"versions/testdata/import_v7.json",
-					),
-						imex.ImportOptions{Parent: proj.ResourceID()})
-					return err
-				})).To(Succeed())
-				Expect(id.Key).ToNot(Equal("11111111-2222-3333-4444-555555555555"))
-			},
-		)
 	})
 
 	Describe("Round trip", func() {

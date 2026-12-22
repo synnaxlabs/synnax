@@ -64,6 +64,12 @@ export interface Change extends z.infer<typeof changeZ> {}
 const calculationZSchema = z.object({
   /** channel is the key of the calculated channel. */
   channel: channel.keyZ,
+  /**
+   * primary is the key of the input whose stamps time the channel: each output takes
+   * the clock of the series of primary that it came from. It is zero when the inputs
+   * pair by arrival, so the outputs have no clock.
+   */
+  primary: channel.keyZ,
   /** program is the compiled module that computes the channel. */
   program: program.programZ,
 });

@@ -13,6 +13,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/patch"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // Handle returns an error wrapping validate.ErrValidation, as only the Core creates a
@@ -21,22 +22,22 @@ func (CreatePayload) Handle(Channel) (Channel, error) {
 	return Channel{}, actions.CoreOnlyError("a channel create")
 }
 
-// Handle applies the set to the channel's group or description.
+// Handle applies the set to the channel's group, description, or data type.
 func (p SetPayload) Handle(c Channel) (Channel, error) {
 	return edit(c, patch.Set(p))
 }
 
-// Handle applies the remove to the channel's group or description.
+// Handle applies the remove to the channel's group, description, or data type.
 func (p RemovePayload) Handle(c Channel) (Channel, error) {
 	return edit(c, patch.Remove(p))
 }
 
-// Handle applies the insert to the channel's group or description.
+// Handle applies the insert to the channel's group, description, or data type.
 func (p InsertPayload) Handle(c Channel) (Channel, error) {
 	return edit(c, patch.Insert(p))
 }
 
-// Handle applies the move to the channel's group or description.
+// Handle applies the move to the channel's group, description, or data type.
 func (p MovePayload) Handle(c Channel) (Channel, error) {
 	return edit(c, patch.Move(p))
 }
@@ -49,20 +50,21 @@ func (p RenamePayload) Handle(c Channel) (Channel, error) {
 
 // document is the part of a channel that path actions edit.
 type document struct {
-	Group       *group.Key `json:"group,omitzero"`
-	Description string     `json:"description"`
+	Group       *group.Key     `json:"group,omitzero"`
+	Description string         `json:"description"`
+	DataType    telem.DataType `json:"data_type"`
 }
 
 // edit applies a path action to a copy of the channel's document. An action outside the
-// document, such as a path to the channel's data type, is rejected.
+// document, such as a path to the channel's name, is rejected.
 func edit(c Channel, a patch.Action) (Channel, error) {
 	d, err := patch.Edit(
-		document{Group: c.Group, Description: c.Description},
+		document{Group: c.Group, Description: c.Description, DataType: c.DataType},
 		a,
 	)
 	if err != nil {
 		return Channel{}, err
 	}
-	c.Group, c.Description = d.Group, d.Description
+	c.Group, c.Description, c.DataType = d.Group, d.Description, d.DataType
 	return c, nil
 }

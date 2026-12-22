@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -37,13 +38,15 @@ var _ = Describe("Seek at the edges of the bounds", func() {
 	// data before it takes bounds.
 	open := func(
 		ctx SpecContext,
-		opts []cesium.Option,
 		reused, split bool,
 		bounds telem.TimeRange,
 	) *cesium.Iterator {
 		GinkgoHelper()
-		db := mustOpenDBOnFS(ctx, xfs.NewMem(), opts...)
-		createWithIndex(ctx, db, idx, data, telem.Int64T)
+		db := mustOpenDBOnFS(ctx, xfs.NewMem())
+		chs := []testutil.Channel{
+			{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			{Key: data, Index: idx, DataType: telem.Int64T},
+		}
 		frame := func(seconds ...telem.TimeStamp) cesium.Frame {
 			vals := make([]int64, 0, len(seconds))
 			for _, sec := range seconds {
@@ -58,12 +61,12 @@ var _ = Describe("Seek at the edges of the bounds", func() {
 			)
 		}
 		if split {
-			Expect(write(ctx, db, 1*s, frame(1, 2))).To(Succeed())
-			Expect(write(ctx, db, 3*s, frame(3, 4))).To(Succeed())
+			Expect(write(ctx, db, 1*s, frame(1, 2), chs...)).To(Succeed())
+			Expect(write(ctx, db, 3*s, frame(3, 4), chs...)).To(Succeed())
 		} else {
-			Expect(write(ctx, db, 1*s, frame(1, 2, 3, 4))).To(Succeed())
+			Expect(write(ctx, db, 1*s, frame(1, 2, 3, 4), chs...)).To(Succeed())
 		}
-		Expect(write(ctx, db, 10*s, frame(10, 11))).To(Succeed())
+		Expect(write(ctx, db, 10*s, frame(10, 11), chs...)).To(Succeed())
 		if !reused {
 			return MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 				Channels: []cesium.ChannelKey{data},
@@ -95,36 +98,29 @@ var _ = Describe("Seek at the edges of the bounds", func() {
 		Expect(iter.Close()).To(Succeed())
 		return result{found: found, values: out}
 	}
-	entry := func(pointerLog, reused, split bool) TableEntry {
-		name, opts := "old layout", []cesium.Option(nil)
-		if pointerLog {
-			name, opts = "pointer log", []cesium.Option{cesium.WithPointerLog()}
-		}
+	entry := func(reused, split bool) TableEntry {
+		name := "fresh"
 		if reused {
-			name += ", reused"
-		} else {
-			name += ", fresh"
+			name = "reused"
 		}
 		if split {
 			name += ", two writes"
 		} else {
 			name += ", one write"
 		}
-		return Entry(name, opts, reused, split)
+		return Entry(name, reused, split)
 	}
 	edges := []TableEntry{
-		entry(false, false, false),
-		entry(false, true, false),
-		entry(true, false, false),
-		entry(true, true, false),
-		entry(true, false, true),
-		entry(true, true, true),
+		entry(false, false),
+		entry(true, false),
+		entry(false, true),
+		entry(true, true),
 	}
 
 	DescribeTable(
 		"Should not find a sample at or before a stamp before the bounds",
-		func(ctx SpecContext, opts []cesium.Option, reused, split bool) {
-			iter := open(ctx, opts, reused, split, (3 * s).Range(20*s))
+		func(ctx SpecContext, reused, split bool) {
+			iter := open(ctx, reused, split, (3 * s).Range(20*s))
 			found := iter.SeekLE(ctx, 2500*ms)
 			Expect(read(ctx, iter, found, false)).To(Equal(result{
 				values: []int64{3, 4, 10, 11},
@@ -135,8 +131,8 @@ var _ = Describe("Seek at the edges of the bounds", func() {
 
 	DescribeTable(
 		"Should not find a sample at or after a stamp past the bounds",
-		func(ctx SpecContext, opts []cesium.Option, reused, split bool) {
-			iter := open(ctx, opts, reused, split, (1 * s).Range(2500*ms))
+		func(ctx SpecContext, reused, split bool) {
+			iter := open(ctx, reused, split, (1 * s).Range(2500*ms))
 			found := iter.SeekGE(ctx, 3*s)
 			Expect(
 				read(ctx, iter, found, true),
@@ -147,8 +143,8 @@ var _ = Describe("Seek at the edges of the bounds", func() {
 
 	DescribeTable(
 		"Should find no sample in bounds that hold no time",
-		func(ctx SpecContext, opts []cesium.Option, reused, split bool) {
-			iter := open(ctx, opts, reused, split, (3 * s).Range(3*s))
+		func(ctx SpecContext, reused, split bool) {
+			iter := open(ctx, reused, split, (3 * s).Range(3*s))
 			found := []bool{
 				iter.SeekFirst(ctx),
 				iter.SeekLast(ctx),
@@ -158,13 +154,9 @@ var _ = Describe("Seek at the edges of the bounds", func() {
 			Expect(read(ctx, iter, false, false).values).To(BeEmpty())
 			Expect(found).To(Equal([]bool{false, false, false, false}))
 		},
-		entry(false, false, false),
-		entry(false, true, false),
-		entry(false, false, true),
-		entry(false, true, true),
-		entry(true, false, false),
-		entry(true, true, false),
-		entry(true, false, true),
-		entry(true, true, true),
+		entry(false, false),
+		entry(true, false),
+		entry(false, true),
+		entry(true, true),
 	)
 })

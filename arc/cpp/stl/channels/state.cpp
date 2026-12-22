@@ -8,11 +8,13 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <cstdint>
 #include <cstring>
 #include <numeric>
 #include <ranges>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "x/cpp/telem/convert.h"
 
@@ -78,6 +80,8 @@ State::State(const std::vector<Digest> &digests, std::vector<Group> groups):
     for (const auto &digest: digests) {
         this->data_types[digest.key] = digest.data_type;
         this->names[digest.key] = digest.name;
+        this->named.insert(digest.key);
+        this->named.insert(digest.index);
     }
     std::uint32_t position = 0;
     for (size_t g = 0; g < this->groups.size(); g++) {
@@ -86,6 +90,7 @@ State::State(const std::vector<Digest> &digests, std::vector<Group> groups):
             this->group_of[key] = g;
         if (const auto clock = this->groups[g].clock; clock != 0)
             this->clock_of[clock] = g;
+        this->named.insert(this->groups[g].clock);
     }
 }
 
@@ -121,16 +126,71 @@ group_time(const x::telem::Frame &frame, const size_t i) {
     return frame.time(group);
 }
 
+/// @brief how well a time series fits a series of its clock.
+enum class Fit : std::uint8_t {
+    /// @brief it lacks an alignment of the series, or is on another clock.
+    None,
+    /// @brief it holds every alignment of the series, and others.
+    Contains,
+    /// @brief it holds the alignments of the series alone.
+    Exact,
+};
+
+/// @brief returns how well time fits ser.
+static Fit fit_of(const x::telem::Series &ser, const x::telem::Series &time) {
+    if (time.clock != ser.clock) return Fit::None;
+    const auto lower = ser.alignment.uint64(), t_lower = time.alignment.uint64();
+    if (lower == t_lower && ser.size() == time.size()) return Fit::Exact;
+    if (t_lower <= lower && lower + ser.size() <= t_lower + time.size())
+        return Fit::Contains;
+    return Fit::None;
+}
+
+/// @brief returns the time of the clock of the series at i that frame holds only beside
+/// its channels, or null for none. A time among the channels wins unless the other fits
+/// better, since the program reads it as a channel already.
+static const x::telem::Series *
+clock_time(const x::telem::Frame &frame, const size_t i) {
+    const auto &ser = frame.series->at(i);
+    if (ser.clock == 0 || ser.clock == frame.channels->at(i) || frame.times == nullptr)
+        return nullptr;
+    auto best = Fit::None;
+    const x::telem::Series *time = nullptr;
+    for (const auto &t: *frame.times) {
+        if (t.group != x::telem::NO_GROUP) continue;
+        if (const auto fit = fit_of(ser, t.series); fit > best) {
+            best = fit;
+            time = &t.series;
+        }
+    }
+    if (time == nullptr) return nullptr;
+    for (size_t j = 0; j < frame.size(); j++)
+        if (frame.channels->at(j) == ser.clock &&
+            fit_of(ser, frame.series->at(j)) >= best)
+            return nullptr;
+    return time;
+}
+
 void State::ingest(const x::telem::Frame &frame) {
+    // The loop below moves each series out of frame, so find the times first.
+    std::vector<const x::telem::Series *> clock_times;
+    if (frame.times != nullptr) {
+        clock_times.reserve(frame.size());
+        for (size_t i = 0; i < frame.size(); i++)
+            clock_times.push_back(clock_time(frame, i));
+    }
     for (size_t i = 0; i < frame.size(); i++) {
         auto &[series, ingested] = this->reads[frame.channels->at(i)];
         Buffered buffered;
-        if (const auto *time = group_time(frame, i); time != nullptr) {
+        const auto *time = clock_times.empty() ? nullptr : clock_times[i];
+        if (time == nullptr) {
+            time = group_time(frame, i);
+            if (time != nullptr) buffered.writer = frame.writer;
+        }
+        if (time != nullptr)
             buffered.time = x::mem::make_local_shared<x::telem::Series>(
                 time->shallow_copy()
             );
-            buffered.writer = frame.writer;
-        }
         buffered.data = x::mem::make_local_shared<x::telem::Series>(
             std::move(frame.series->at(i))
         );
@@ -363,21 +423,22 @@ Read State::read_series(const types::ChannelKey key) {
 State::Stamps State::find_stamps(Buffered &b, const ReserveStamps &reserve) {
     const auto &data = *b.data;
     if (const auto clock = data.clock; clock != 0) {
+        const auto stamps_in = [&data](const x::telem::Series *time) -> Stamps {
+            return {
+                .series = time,
+                .offset = data.alignment.uint64() - time->alignment.uint64(),
+            };
+        };
+        // The time of the frame of data comes first. A time with the same alignments
+        // as data comes before a longer one, so that a result that holds fewer samples
+        // than its input, such as an average, takes its own time.
+        if (b.time != nullptr && fit_of(data, *b.time) != Fit::None)
+            return stamps_in(b.time.get());
         const auto it = this->reads.find(clock);
         if (it == this->reads.end()) return {};
-        const auto lower = data.alignment.uint64();
-        const auto upper = lower + data.size();
-        for (const auto &t: it->second.series)
-            if (t.data->clock == clock && t.data->alignment.uint64() == lower &&
-                t.data->size() == data.size())
-                return {.series = t.data.get()};
-        for (const auto &t: it->second.series) {
-            const auto t_lower = t.data->alignment.uint64();
-            if (t.data->clock != clock || t_lower > lower ||
-                upper > t_lower + t.data->size())
-                continue;
-            return {.series = t.data.get(), .offset = lower - t_lower};
-        }
+        for (const auto fit: {Fit::Exact, Fit::Contains})
+            for (const auto &t: it->second.series)
+                if (fit_of(data, *t.data) == fit) return stamps_in(t.data.get());
         return {};
     }
     if (b.time != nullptr) {
@@ -580,6 +641,9 @@ x::telem::Timestamp State::stamp_indexes(const x::telem::Timestamp now) {
                             : this->stamp_group(key, group, now);
         if (last > highest) highest = last;
     }
+    for (size_t g = 0; g < this->writers.size(); g++)
+        if (this->writers[g] == 0)
+            highest = std::max(highest, this->break_ties(g, NO_STAMP, now));
     return highest;
 }
 
@@ -676,6 +740,17 @@ bool State::times_kept(const types::ChannelKey key, const Series &time) const {
 }
 
 void State::clear_reads() {
+    this->in_use.clear();
+    for (const auto &[key, buf]: this->reads) {
+        if (buf.series.empty()) continue;
+        const auto clock = buf.series.back().data->clock;
+        if (clock != key && !this->named.contains(clock)) this->in_use.insert(clock);
+    }
+    std::erase_if(this->reads, [this](const auto &read) {
+        const auto &[key, buf] = read;
+        return !buf.series.empty() && buf.series.back().data->clock == key &&
+               !this->named.contains(key) && !this->in_use.contains(key);
+    });
     for (auto &[key, buf]: this->reads) {
         auto &series = buf.series;
         if (series.size() <= 1) continue;

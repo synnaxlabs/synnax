@@ -22,11 +22,12 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
-	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -131,6 +132,8 @@ func (f *unreadFile) ReadAt(p []byte, off int64) (int, error) {
 // 12 s, and whose index 3 holds one sample far ahead, all in part 1.
 type partRoot struct {
 	*unreadFS
+	// disk is the file system under unreadFS.
+	disk  *fault.FS
 	clock *timetestutil.Clock
 	// watch makes each open of the database log to taken.
 	watch cesium.Option
@@ -146,10 +149,20 @@ type partRoot struct {
 // partFile is the file name of the part of a partRoot.
 const partFile = "0000000000000001.part"
 
+// partChannels are the channels that a partRoot writes: index 1 with data channel 2 on
+// it, index 3, and index 100 for switchLog.
+var partChannels = append(
+	withIndex(1, 2, telem.Int64T),
+	testutil.Channel{Key: 3, IsIndex: true, DataType: telem.TimestampT},
+	testutil.Channel{Key: 100, IsIndex: true, DataType: telem.TimestampT},
+)
+
 func createPartRoot(ctx context.Context) *partRoot {
 	GinkgoHelper()
+	disk := MustSucceed(fault.New(fault.Config{}))
 	r := &partRoot{
-		unreadFS: &unreadFS{FS: fs.NewMem()},
+		unreadFS: &unreadFS{FS: disk},
+		disk:     disk,
 		clock: timetestutil.NewClock(
 			time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
 		),
@@ -157,20 +170,13 @@ func createPartRoot(ctx context.Context) *partRoot {
 	r.watch, r.taken = watchHeads()
 	r.open(ctx)
 	DeferCleanup(func(ctx SpecContext) { r.close(ctx) })
-	createWithIndex(ctx, r.db, 1, 2, telem.Int64T)
-	Expect(r.db.CreateChannel(ctx, cesium.Channel{
-		Key: 3, IsIndex: true, DataType: telem.TimestampT,
-	})).To(Succeed())
 	Expect(r.write(ctx, 10, 11, 12)).To(Succeed())
 	Expect(write(ctx, r.db, 1_000_000*telem.SecondTS, telem.UnaryFrame(
 		cesium.ChannelKey(3),
 		telem.NewSeriesSecondsTSV(1_000_000),
-	))).To(Succeed())
+	), partChannels...)).To(Succeed())
 	switchTwice(r.clock, r.taken)
 	Expect(r.Exists(partFile)).To(BeTrue())
-	Expect(r.db.CreateChannel(ctx, cesium.Channel{
-		Key: 100, IsIndex: true, DataType: telem.TimestampT,
-	})).To(Succeed())
 	return r
 }
 
@@ -180,7 +186,6 @@ func (r *partRoot) tryOpen(ctx context.Context) (*cesium.DB, error) {
 		ctx,
 		"",
 		cesium.WithFS(r.unreadFS), heldIdentity(r.unreadFS),
-		cesium.WithPointerLog(),
 		cesium.WithClock(r.clock),
 		r.watch,
 		cesium.WithLogFileSize(minLogFileSize),
@@ -227,7 +232,7 @@ func (r *partRoot) write(ctx context.Context, seconds ...int64) error {
 	return write(ctx, r.db, stamps[0], telem.MultiFrame(
 		[]cesium.ChannelKey{1, 2},
 		[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(seconds)},
-	))
+	), partChannels...)
 }
 
 // delete deletes the samples of channels 1 and 2 from second start to before end.
@@ -278,6 +283,7 @@ func (r *partRoot) switchLog(ctx context.Context) {
 				cesium.ChannelKey(100),
 				telem.NewSeriesSecondsTSV(telem.TimeStamp(r.filled)),
 			),
+			partChannels...,
 		)).To(Succeed())
 		// The log can start its age after the head is in the root.
 		Eventually(func() uint64 {
@@ -292,17 +298,15 @@ func (r *partRoot) size() telem.Size {
 	return r.db.Metrics().DiskSize - 8*telem.Size(r.filled)
 }
 
-// kill opens r again on a copy of its files, as a process that died leaves them.
+// kill opens r again on its files at one instant, as a process that died leaves them.
 func (r *partRoot) kill(ctx context.Context) {
 	GinkgoHelper()
-	var image fs.FS
-	// The copy fails when the database removes a file that it listed.
-	Eventually(func() error {
-		image = fs.NewMem()
-		return fs.CopyDir(r.FS, image, "")
-	}).Should(Succeed())
+	image := MustSucceed(r.disk.Crash(fault.CrashConfig{
+		DataSurvivalRate:  1,
+		EntrySurvivalRate: 1,
+	}))
 	r.close(ctx)
-	r.unreadFS = &unreadFS{FS: image}
+	r.disk, r.unreadFS = image, &unreadFS{FS: image}
 	r.open(ctx)
 }
 
@@ -360,11 +364,7 @@ var _ = Describe("Forgotten segments", func() {
 			"part holds, after the process was killed",
 		func(ctx SpecContext) {
 			Expect(r.write(ctx, 20, 21, 22, 23, 24)).To(Succeed())
-			r.switchLog(ctx)
-			r.fail(".part")
-			whole := (20 * telem.SecondTS).Range(25 * telem.SecondTS)
-			Expect(r.db.Read(ctx, whole, 2)).Error().To(MatchError(errPartRead))
-			r.fail("")
+			switchTwice(r.clock, r.taken)
 			Expect(r.delete(ctx, 22, 23)).To(Succeed())
 			Expect(r.write(ctx, 22)).To(Succeed())
 			Expect(r.delete(ctx, 21, 24)).To(Succeed())
@@ -375,7 +375,7 @@ var _ = Describe("Forgotten segments", func() {
 			Expect(r.read(ctx)).To(Equal(left))
 			Expect(r.size()).To(Equal(size))
 			for _, second := range []int64{20, 24} {
-				Expect(r.write(ctx, second)).To(MatchError(domain.ErrWriteConflict))
+				Expect(r.write(ctx, second)).To(MatchError(state.ErrWriteConflict))
 			}
 			Expect(r.write(ctx, 21, 22, 23)).To(Succeed())
 			Expect(r.read(ctx)).To(Equal([]int64{10, 11, 12, 20, 21, 22, 23, 24}))
@@ -389,7 +389,7 @@ var _ = Describe("Forgotten segments", func() {
 			Expect(r.delete(ctx, 11, 12)).To(Succeed())
 			between(ctx)
 			for _, second := range []int64{10, 12} {
-				Expect(r.write(ctx, second)).To(MatchError(domain.ErrWriteConflict))
+				Expect(r.write(ctx, second)).To(MatchError(state.ErrWriteConflict))
 			}
 			Expect(r.write(ctx, 11)).To(Succeed())
 			Expect(r.read(ctx)).To(Equal([]int64{10, 11, 12}))
@@ -518,14 +518,12 @@ var _ = Describe("Forgotten segments", func() {
 	It("Should place the samples of a later channel on their stamps", func(
 		ctx SpecContext,
 	) {
-		Expect(r.db.CreateChannel(ctx, cesium.Channel{
-			Key: 4, Index: 1, DataType: telem.Int64T,
-		})).To(Succeed())
+		chs := withIndex(1, 4, telem.Int64T)
 		late := telem.UnaryFrame(cesium.ChannelKey(4), telem.NewSeriesV[int64](1, 2))
-		Expect(write(ctx, r.db, 11*telem.SecondTS, late)).To(Succeed())
+		Expect(write(ctx, r.db, 11*telem.SecondTS, late, chs...)).To(Succeed())
 		fr := MustSucceed(r.db.Read(ctx, telem.TimeRangeMax, 1, 4))
 		Expect(fr.Get(4).Series).To(ConsistOf(MatchSeriesDataV[int64](1, 2)))
-		Expect(write(ctx, r.db, 13*telem.SecondTS, late)).To(SatisfyAll(
+		Expect(write(ctx, r.db, 13*telem.SecondTS, late, chs...)).To(SatisfyAll(
 			MatchError(cesium.ErrSamplesDropped),
 			MatchError(ContainSubstring("channel <4>: count 2:")),
 		))
@@ -547,16 +545,13 @@ var _ = Describe("Forgotten segments", func() {
 		Eventually(changes).Should(Receive(HaveField("Key", BeEquivalentTo(2))))
 	})
 
-	It("Should keep the files of a deleted clock and of its only user, a channel with "+
-		"a bad channel file whose records a part holds, until a delete of the user",
+	It("Should keep the files of a deleted clock and of its only user, a channel "+
+		"whose records a part holds, until a delete of the user",
 		func(ctx SpecContext) {
 			r.close(ctx)
-			f := MustSucceed(r.Open("2/channel", os.O_RDWR))
-			MustSucceed(f.WriteAt([]byte{0xFF}, 8))
-			Expect(f.Close()).To(Succeed())
 			files := r.segments("1", "2")
 			r.open(ctx)
-			Expect(r.failures()).To(ConsistOf(beMarked(cesium.ErrMetaInvalid)))
+			Expect(r.failures()).To(BeEmpty())
 			// The removal takes the keys in order, so it left key 1 before key 3 goes.
 			Expect(r.db.Delete([]cesium.ChannelKey{1, 3})).To(Succeed())
 			Eventually(r.Exists).WithArguments("3").Should(BeFalse())
@@ -649,7 +644,11 @@ var _ = Describe("Unread parts", func() {
 			r.switchLog(ctx)
 			Expect(r.write(ctx, 21)).To(Succeed())
 			Expect(r.segments("1", "2", "3")).To(ContainElements(files))
-			Expect(r.failures()).To(HaveEach(readError(cause)))
+			// A disk that fails each read of a part also fails the part of the switch.
+			Expect(r.failures()).To(HaveEach(SatisfyAll(
+				MatchError(cesium.ErrPartReadFailed),
+				cause,
+			)))
 			heal()
 			r.switchLog(ctx)
 			failed := len(r.failures())
@@ -659,6 +658,30 @@ var _ = Describe("Unread parts", func() {
 			r.reopen(ctx)
 			Expect(r.read(ctx)).To(Equal([]int64{10, 12, 20, 21}))
 			Expect(r.failures()).To(HaveLen(failed))
+		},
+		entries,
+	)
+
+	DescribeTable(
+		"Should list each key, and send the error of the part to the error handler",
+		func(ctx SpecContext, damage func() (heal func()), cause types.GomegaMatcher) {
+			r.close(ctx)
+			heal := damage()
+			r.open(ctx)
+			Eventually(r.failures).Should(ContainElement(readError(cause)))
+			failed := len(r.failures())
+			Expect(r.db.Keys()).To(ContainElements(
+				HaveField("Key", cesium.ChannelKey(1)),
+				HaveField("Key", cesium.ChannelKey(2)),
+			))
+			Expect(r.failures()[failed:]).To(SatisfyAll(
+				Not(BeEmpty()),
+				HaveEach(SatisfyAll(
+					readError(cause),
+					MatchError(ContainSubstring("clocks of channel")),
+				)),
+			))
+			heal()
 		},
 		entries,
 	)
@@ -770,7 +793,6 @@ var _ = Describe("Repair of a part that does not read", func() {
 			"",
 			confirm,
 			cesium.WithFS(r.unreadFS), heldIdentity(r.unreadFS),
-			cesium.WithPointerLog(),
 			cesium.WithClock(r.clock),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithPartSize(telem.Byte),

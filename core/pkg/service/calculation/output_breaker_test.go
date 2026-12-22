@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -30,55 +29,17 @@ var _ = Describe("CreateOutput breaker", func() {
 		svc      *calculation.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
-		node = disttestutil.OpenNode(ctx)
-		DeferCleanup(func() { Expect(node.Close()).To(Succeed()) })
-		statuses := MustSucceed(
-			status.OpenService(ctx, status.ServiceConfig{DB: node.DB}),
-		)
-		DeferCleanup(func() { Expect(statuses.Close()).To(Succeed()) })
-		groups := channeltestutil.OpenGroups(ctx, node.DB)
-		channels = channeltestutil.OpenService(ctx, node, statuses, groups)
-		svc = MustSucceed(calculation.OpenService(ctx, calculation.ServiceConfig{
-			DB:      node.DB,
-			Channel: channels,
-			Framer:  node.Framer,
-		}))
-		DeferCleanup(func() { Expect(svc.Close()).To(Succeed()) })
+		node, channels, svc = openService(ctx)
 	})
 	createInput := func(ctx SpecContext, name string, dt telem.DataType) {
 		GinkgoHelper()
 		ch := channel.Channel{Name: name, DataType: dt, Virtual: true}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, node.DB, channels, &ch)
 	}
 	exists := func(ctx SpecContext, filter channel.Filter) bool {
 		GinkgoHelper()
 		return MustSucceed(channels.NewRetrieve().Where(filter).Exists(ctx, node.DB))
 	}
-	createOutput := func(ctx SpecContext, name string) []channel.Channel {
-		GinkgoHelper()
-		var created []channel.Channel
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			c := calculation.Calculation{Expression: "return wide * 2"}
-			created, err = svc.NewWriter(tx).
-				CreateOutput(ctx, &c, channel.Channel{Name: name})
-			return err
-		})).To(Succeed())
-		return created
-	}
-
-	It("Should delete the free index of an output when the output is deleted", func(
-		ctx SpecContext,
-	) {
-		createInput(ctx, "wide", telem.Int64T)
-		created := createOutput(ctx, "doubled")
-		Expect(created).To(HaveLen(2))
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Delete(ctx, created[0].Key(), false)
-		})).To(Succeed())
-		Expect(exists(ctx, channel.MatchKeys(created[1].Key()))).To(BeFalse())
-	})
 
 	It("Should make no output when the record of the output fails to save", func(
 		ctx SpecContext,

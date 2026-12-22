@@ -355,9 +355,7 @@ const StaticSymbolList = ({
   );
 };
 
-export interface RemoteListItemProps extends List.ItemProps<string> {}
-
-const RemoteListItem = (props: RemoteListItemProps): ReactElement | null => {
+const RemoteListItem = (props: List.ItemProps<string>): ReactElement | null => {
   const { itemKey } = props;
   const symbol = List.useItem<string, schematic.symbol.Symbol>(itemKey);
   const paints = Schematic.Node.Custom.usePaints(symbol?.data, NO_VALUES);
@@ -562,14 +560,12 @@ const SearchSymbolListContextMenu = (
     <StaticSymbolListContextMenu {...props} />
   );
 
-const SearchListItem = (props: List.ItemProps<string>): ReactElement | null => {
-  const { itemKey } = props;
-  const item = List.useItem<string, StaticItem | schematic.symbol.Symbol>(itemKey);
-  if (item == null) return null;
-  const isRemote = z.validate(schematic.symbol.keyZ, itemKey);
-  if (isRemote) return <RemoteListItem {...props} />;
-  return <StaticListItem {...props} />;
-};
+const SearchListItem = (props: List.ItemProps<string>): ReactElement =>
+  z.validate(schematic.symbol.keyZ, props.itemKey) ? (
+    <RemoteListItem {...props} />
+  ) : (
+    <StaticListItem {...props} />
+  );
 
 const searchListItem = Component.renderProp(SearchListItem);
 

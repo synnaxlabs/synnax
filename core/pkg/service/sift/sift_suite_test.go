@@ -342,7 +342,8 @@ func createIndex(ctx context.Context) channel.Channel {
 	return idx
 }
 
-// createData creates a float64 channel on idx with a unique name.
+// createData creates a float64 channel on idx with a unique name. It has no index when
+// idx is the zero channel.
 func createData(ctx context.Context, idx channel.Channel) channel.Channel {
 	GinkgoHelper()
 	ch := channel.Channel{
@@ -356,7 +357,7 @@ func createData(ctx context.Context, idx channel.Channel) channel.Channel {
 	return ch
 }
 
-// write writes the samples of ch at stamps to storage.
+// write writes the samples of ch at stamps to storage, in the data type of values.
 func write(
 	ctx context.Context,
 	idx, ch channel.Channel,
@@ -369,6 +370,7 @@ func write(
 		Keys:           keys,
 		Start:          stamps[0],
 		ControlSubject: testSubject,
+		DataTypes:      map[channel.Key]telem.DataType{ch.Key(): values.DataType},
 	}))
 	Expect(MustSucceed(w.Write(frame.NewMulti(
 		keys,

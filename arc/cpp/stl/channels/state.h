@@ -17,6 +17,7 @@
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -101,10 +102,11 @@ class State {
     /// @brief a series that the program read, and the time that came with it.
     struct Buffered {
         Series data;
-        /// @brief the time that the writer of data gave its time group in the same
-        /// frame, or null when data has a clock or no group.
+        /// @brief the time that the frame of data held beside its channels: the time
+        /// that the writer gave the time group of a series with clock zero, or a time
+        /// of the clock of data that holds its alignments. Null for none.
         Series time;
-        /// @brief the writer of data when time is not null, else zero.
+        /// @brief the writer of data when time is the time of a group, else zero.
         std::uint64_t writer = 0;
         /// @brief the stamps of the arrival of data when it has no clock and no group
         /// time, made on the first ask, else null.
@@ -159,6 +161,13 @@ class State {
     std::unordered_map<types::ChannelKey, x::telem::DataType> data_types;
     std::unordered_map<types::ChannelKey, std::string> names;
     std::unordered_map<types::ChannelKey, Buffer> reads;
+    /// @brief holds each channel and clock that a digest or a group names. Storage or
+    /// a calculator picks every other clock, and a channel can leave such a clock for
+    /// good.
+    std::unordered_set<types::ChannelKey> named;
+    /// @brief holds each clock out of named that times the newest series of a channel.
+    /// clear_reads fills it again on each call.
+    std::unordered_set<types::ChannelKey> in_use;
     /// @brief holds this cycle's samples, except the writes that unstamped holds.
     std::unordered_map<types::ChannelKey, Series> writes;
     /// @brief holds body writes to the outputs of a group, and every write to the clock
@@ -196,7 +205,8 @@ class State {
     [[nodiscard]] bool times_kept(types::ChannelKey key, const Series &time) const;
 
     /// @brief drops each buffered series but the newest of its channel and those that
-    /// time the newest series of another channel.
+    /// time the newest series of another channel. It drops a clock that the program
+    /// does not name once it times no such series.
     void clear_reads();
 
     /// @brief the number of a group that no key is in.

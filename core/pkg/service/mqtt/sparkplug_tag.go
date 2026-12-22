@@ -80,30 +80,38 @@ func (t tagID) validate() error {
 type readTag struct {
 	tagID
 	channel channel.Key
-	// index is the index channel of channel. Zero for a virtual channel.
-	index    channel.Key
+	// index is the index channel of channel. Zero for a channel with none.
+	index channel.Key
+	// virtual is true when the Core does not store channel.
+	virtual  bool
 	dataType telem.DataType
 }
 
-// newReadTag validates entry, whose channel has the index channel index and the data
-// type dataType.
-func newReadTag(
-	entry SparkplugReadEntry,
-	index channel.Key,
-	dataType telem.DataType,
-) (readTag, error) {
+// newReadTag validates entry, whose channel is ch.
+func newReadTag(entry SparkplugReadEntry, ch icdv0.Channel) (readTag, error) {
 	t := readTag{
 		node:     sparkplug.NodeID{Group: entry.Group, EdgeNode: entry.EdgeNode},
 		device:   entry.Device,
 		name:     entry.Tag,
 		channel:  entry.Channel,
-		index:    index,
-		dataType: dataType,
+		index:    ch.IndexKey,
+		virtual:  ch.Virtual,
+		dataType: ch.DataType,
 	}
 	if err := t.validate(); err != nil {
 		return readTag{}, err
 	}
 	return t, nil
+}
+
+// timeKey returns the channel whose stored samples hold the times of the tag: its index
+// channel, or else its own channel. It returns zero for a virtual channel with no index
+// channel, which has no time.
+func (t readTag) timeKey() channel.Key {
+	if t.index != 0 || t.virtual {
+		return t.index
+	}
+	return t.channel
 }
 
 func (t readTag) keys() channel.Keys {

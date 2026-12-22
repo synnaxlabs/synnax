@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -36,7 +37,6 @@ var _ = Describe("Check: the end of a clock that has a channel record", func() {
 			store := DeferClose(storagetestutil.OpenLayer(
 				GinkgoT().Context(),
 				storage.LayerConfig{
-					PointerLogEnabled: new(true),
 					ClockKeys: func(context.Context, int) ([]cesium.ChannelKey, error) {
 						return []cesium.ChannelKey{uint32(clock)}, nil
 					},
@@ -69,6 +69,14 @@ var _ = Describe("Check: the end of a clock that has a channel record", func() {
 			w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
 				Groups: []cesium.Group{{Keys: []cesium.ChannelKey{d}}},
 				Start:  1 * telem.SecondTS,
+				Types: cesiumtestutil.Types(
+					cesiumtestutil.Channel{
+						Key:      uint32(clock),
+						IsIndex:  true,
+						DataType: telem.TimestampT,
+					},
+					cesiumtestutil.Channel{Key: d, DataType: telem.Float64T},
+				),
 			}))
 			Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{uint32(clock)}))
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(
@@ -110,13 +118,16 @@ var _ = Describe("Check: the end of a clock that has a channel record", func() {
 					&found,
 				).Exec(ctx, node.DB)).To(Succeed())
 				g.Expect(found).To(BeEmpty())
-				g.Expect(node.Storage.TS.RetrieveChannel(ctx, d)).Error().
-					To(MatchError(cesium.ErrChannelNotFound))
+				g.Expect(node.Storage.TS.Keys()).
+					ToNot(ContainElement(HaveField("Key", d)))
 			}).Should(Succeed())
+			// The clock keeps its stamps with no user left.
 			Expect(MustSucceed(node.Storage.TS.Keys())).To(ContainElement(
 				SatisfyAll(
 					HaveField("Key", uint32(clock)),
-					HaveField("Clock", true),
+					HaveField("Deleted", false),
+					HaveField("Users", BeEmpty()),
+					HaveField("Size", BeNumerically(">", 0)),
 				),
 			))
 		},

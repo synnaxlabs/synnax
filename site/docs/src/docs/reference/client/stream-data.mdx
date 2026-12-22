@@ -223,7 +223,14 @@ closes the streamer, and `read` throws
 `stream holds more than 268435456 bytes of unread messages`. To get all the samples,
 slow the stream, or read the stored data later. When the Core drops frames for a Python
 streamer, the client logs a warning and calls `on_missed` if you set it. The dropped
-frames never arrive. Two options reduce the data:
+frames never arrive.
+
+The Core holds at most 2 seconds and 16 MB of each `video` channel for a slow streamer.
+Past either limit, it drops frames up to a newer keyframe. The first frame that a
+streamer gets of a `video` channel is a keyframe. Open a streamer for `video` channels
+alone: other channels that wait for a slow reader hold the video back with them.
+
+Two options reduce the data:
 
 <Client.Tabs
   unavailable={{
@@ -260,7 +267,8 @@ const streamer = await client.openStreamer({
 - <Client.Var py="downsample_factor" ts="downsampleFactor" /> -> keep every `N`th sample
 of each channel, counted across writes. The Core drops the other samples and does not
 average them. When a write holds no sample that the Core keeps, the Core sends nothing
-for it.
+for it. A factor above 1 is an error for a `video` channel, because a video frame needs
+the frames before it.
 - <Client.Var py="throttle_rate" ts="throttleRate" /> -> send at most this many frames
 each second. The Core joins the samples between two sends into one frame, so the
 streamer gets all samples in fewer frames.
@@ -320,7 +328,8 @@ declared with `await using` closes when its block ends.
   type="int"
   default="1"
 >
-  Keep every `downsample_factor`th sample of each channel, counted across writes.
+  Keep every `downsample_factor`th sample of each channel, counted across writes. A
+  `video` channel takes only 0 or 1.
 </Field.Item>
 
 <Field.Item name="throttle_rate" id="python-throttle-rate" type="float" default="0">
@@ -352,7 +361,8 @@ declared with `await using` closes when its block ends.
   type="number"
   default="1"
 >
-  Keep every `downsampleFactor`th sample of each channel, counted across writes.
+  Keep every `downsampleFactor`th sample of each channel, counted across writes. A
+  `video` channel takes only 0 or 1.
 </Field.Item>
 
 <Field.Item name="throttleRate" id="typescript-throttle-rate" type="Rate" default="0">

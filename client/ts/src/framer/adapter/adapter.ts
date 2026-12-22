@@ -50,6 +50,8 @@ export class ReadAdapter {
   // clocks holds the clock of each requested channel: its index, or its own key for an
   // index.
   private clocks = new Set<number>();
+  // calculated holds the requested channels that calculations write.
+  private calculated = new Set<channel.Key>();
 
   private constructor(retrieveChannels: ChannelRetriever) {
     this.retrieveChannels = retrieveChannels;
@@ -89,6 +91,7 @@ export class ReadAdapter {
         : null;
     this.clocks = new Set(fetched.map((c) => (c.isIndex ? c.key : c.index)));
     this.clocks.delete(0);
+    this.calculated = new Set(fetched.filter((c) => c.calculated).map((c) => c.key));
     if (newKeys.size === this.keys.size && newKeys.isSubsetOf(this.keys)) return false;
     this.fetched = distinct(fetched);
     this.keys = newKeys;
@@ -116,13 +119,28 @@ export class ReadAdapter {
    * an earlier frame. The first lookup picks how every column is keyed. A key, or the
    * text of a key, keys every column by key. Other text keys each column by the text
    * that names it, and a key lookup by its channel's path.
+   * @param streamed - Whether a stream sent the frame. The time series beside the
+   * samples of calculations alone then repeats stamps that the index streams in a frame
+   * of its own, so it times the samples but is no column of the index.
    */
-  adapt(frm: Frame): Frame {
-    const out = this.keep(frm);
+  adapt(frm: Frame, streamed: boolean = false): Frame {
+    const out = this.keep(streamed ? this.dropRepeated(frm) : frm);
     frm.forEach((k, s) => {
       if (s.clock === k && this.requestsClock(out, k)) addTime(out, s);
     });
     return out;
+  }
+
+  // Returns frm without the columns of each clock that only calculations name in it.
+  private dropRepeated(frm: Frame): Frame {
+    const repeated = new Set<channel.Key | channel.Name>();
+    const stored = new Set<channel.Key>();
+    frm.forEach((k, s) => {
+      if (this.calculated.has(k as channel.Key)) repeated.add(s.clock);
+      else if (k !== s.clock) stored.add(s.clock);
+    });
+    stored.forEach((clock) => repeated.delete(clock));
+    return repeated.size === 0 ? frm : frm.filter((k) => !repeated.has(k));
   }
 
   // A channel read across a change of its index holds series on its old clock too.
@@ -207,8 +225,8 @@ const isBareObject = (data: unknown): boolean =>
   Object.prototype.toString.call(data) !== "[object ArrayBuffer]";
 
 // Builds the series that a user writes to a channel. Series reads a bare Uint8Array as
-// encoded samples and a bare object as no samples, but a user who writes one to a bytes
-// or a json channel means one sample.
+// encoded samples and a bare object as no samples, but a user who writes one to a
+// bytes, video, or json channel means one sample.
 const seriesOf = (
   data: CrudeSamples | null,
   { name, dataType }: Pick<channel.Payload, "name" | "dataType">,
@@ -217,7 +235,8 @@ const seriesOf = (
   let single = false;
   // The value of a json sample can be null, which a read returns.
   if (data === null) single = dataType.equals(DataType.JSON);
-  else if (data instanceof Uint8Array) single = dataType.equals(DataType.BYTES);
+  else if (data instanceof Uint8Array)
+    single = dataType.matches(DataType.BYTES, DataType.VIDEO);
   else if (isBareObject(data)) {
     const isFrame = data instanceof Frame;
     single = dataType.equals(DataType.JSON) && !isFrame && !ArrayBuffer.isView(data);
@@ -293,16 +312,26 @@ export class WriteAdapter {
    * channel takes the clock that is the index of no channel.
    *
    * @param groups - The time groups that the open declared. Then clocks holds the clock
-   * of each group, in their order, and an index channel in no group is its own clock.
+   * of each group, in their order. A channel in no group whose index channel also times
+   * a group takes the clock of that group.
    */
   setClocks(clocks: channel.Key[], groups?: channel.Key[][]): void {
     const stored = [...this.byKey.values()].filter((c) => !c.virtual);
     if (groups != null) {
       const grouped = new Map(groups.flatMap((g, i) => g.map((k) => [k, clocks[i]])));
+      // The Core copies the time of a group under each index channel of the group, and
+      // refuses a write that holds one of them too.
+      const byIndex = new Map<channel.Key, channel.Key>();
+      stored.forEach((c) => {
+        const clock = grouped.get(c.key);
+        if (clock != null) byIndex.set(c.index, clock);
+      });
       this.clocks = new Map();
       stored.forEach((c) => {
-        const clock = grouped.get(c.key) ?? (c.isIndex ? c.key : undefined);
-        if (clock != null) this.clocks.set(c.key, clock);
+        const clock = c.isIndex
+          ? c.key
+          : (grouped.get(c.key) ?? byIndex.get(c.index) ?? c.index);
+        if (clock !== 0) this.clocks.set(c.key, clock);
       });
       return;
     }

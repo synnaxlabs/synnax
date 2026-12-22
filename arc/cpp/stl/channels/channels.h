@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 
 #include "absl/log/log.h"
@@ -219,11 +220,22 @@ public:
             const auto number = read.first + i;
             const auto writer = read.writers[i];
             if (number < this->cursor) continue;
-            const auto lower = ser.alignment;
+            // The samples of ser that fired before.
+            std::uint64_t fired = 0;
             if (this->marked(ser, writer)) {
-                this->take(number, ser, writer);
-                continue;
+                // A writer of other data can repeat stamps of the bound clock together
+                // with stamps that the clock has not brought yet.
+                fired = this->mark.uint64() - ser.alignment.uint64();
+                if (ser.clock != this->curr_key || fired >= ser.size()) {
+                    this->take(number, ser, writer);
+                    continue;
+                }
+                auto rest = tail(ser, fired);
+                rest.clock = ser.clock;
+                rest.alignment = this->mark;
+                ser = std::move(rest);
             }
+            const auto lower = ser.alignment;
 
             auto time = this->state.time_of(this->curr_key, i, ctx.reserve_stamps);
             if (!time.has_value()) {
@@ -233,6 +245,7 @@ public:
                     << writer << " at data alignment " << lower.uint64();
                 continue;
             }
+            if (fired > 0) time->series = tail(time->series, fired);
             const size_t from = time->arrival
                                   ? 0
                                   : first_at_or_after(time->series, this->entry_stamp);

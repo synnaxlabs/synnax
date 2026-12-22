@@ -137,10 +137,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 
 	if l.Framer, err = framer.OpenService(framer.ServiceConfig{
-		Instrumentation:   cfg.Child("framer"),
-		TS:                cfg.Storage.TS,
-		PointerLogEnabled: new(cfg.Storage.PointerLogEnabled),
-		ErrorHandler:      cfg.ErrorHandler,
+		Instrumentation: cfg.Child("framer"),
+		TS:              cfg.Storage.TS,
+		ErrorHandler:    cfg.ErrorHandler,
 	}); !ok(err, l.Framer) {
 		return nil, err
 	}

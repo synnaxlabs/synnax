@@ -110,7 +110,7 @@ schematic. Each channel adds a symbol that shows it:
   one **Valve** for `uint8`, or one **Setpoint** for another numeric type. The symbol
   writes to the `_cmd` channel and shows the `_state` channel.
 
-Index channels and `uuid` channels add no symbol. Each symbol takes the name of its
+Index, `uuid`, and `video` channels add no symbol. Each symbol takes the name of its
 channel, and a pair takes `<name>`. The first symbol goes with its top left corner at
 the pointer, and the others go below it in a column. The new symbols are selected, the
 schematic gets the keyboard focus, and one undo removes them all.
@@ -378,11 +378,11 @@ not replace copied symbols.
 2. In the header of the component toolbar, click **Change** next to the symbol name.
 3. On the **Symbols** tab, click the new symbol.
 
-The new symbol keeps its name, the colors that it accepts, and its channels. A **Value**
-that changes to a valve shows the same channel, and a **Setpoint** that changes to a
-valve also keeps its command channel. A symbol that still has the default name of the
-old symbol takes the default name of the new one. One undo reverses the change for the
-whole selection. To stop without a change, click **Cancel**.
+The new symbol keeps its name, the colors that it accepts, and its channels. A
+**Readout** that changes to a valve shows the same channel, and a **Setpoint** that
+changes to a valve also keeps its command channel. A symbol that still has the default
+name of the old symbol takes the default name of the new one. One undo reverses the
+change for the whole selection. To stop without a change, click **Cancel**.
 
 You cannot change a group. You can change a locked symbol.
 
@@ -593,15 +593,17 @@ each with a name, a value, and a color, then click **Create**. Two entries canno
 the same value. To change an enumeration, right-click it in the list and click **Edit**.
 The editor tells how many schematics the change affects.
 
-A readout shows the name and the color of the entry that matches the value of its
-channel. The value must match exactly. When no entry matches, it shows the number and an
-unknown indicator. Its box is as wide as the longest name, so it keeps its size when the
-value changes. A select with no enumeration lists no options.
+A readout shows the name of the entry that matches the value of its channel, and the
+color of the entry in a strip under the box. An entry with no color leaves the strip
+empty. The value must match exactly. When no entry matches, the readout shows the number
+and an unknown indicator. Its box is as wide as the longest name, so it keeps its size
+when the value changes. A select with no enumeration lists no options.
 
 ### Redline tab
 
-A readout of a number can change its background color when the value passes a threshold.
-A readout that shows text or names has no redline. See
+A readout of a number can show its limits in a strip under the box. The strip takes the
+color of the band that the value is in. The number and the box keep their own colors. A
+readout that shows text or names has no redline. See
 [redlines](/reference/alarms/redlines).
 
 ### Schematic control settings

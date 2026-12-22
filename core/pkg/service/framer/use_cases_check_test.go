@@ -1,0 +1,758 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package framer_test
+
+import (
+	"cmp"
+	"context"
+	"math"
+	"slices"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/signal"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+// useOrigin is second 0 of each use case.
+const useOrigin = 100_000 * telem.SecondTS
+
+func useStamp(s float64) telem.TimeStamp {
+	return useOrigin + telem.TimeStamp(
+		math.Round(s*1000),
+	)*telem.TimeStamp(
+		telem.Millisecond,
+	)
+}
+
+func useSeconds(t telem.TimeStamp) float64 {
+	return math.Round(float64(t-useOrigin)/float64(telem.Millisecond)) / 1000
+}
+
+// useEvery returns the seconds from from to to, step apart.
+func useEvery(step, from, to float64) []float64 {
+	n := int(math.Floor((to-from)/step + 1e-6))
+	seconds := make([]float64, n+1)
+	for i := range seconds {
+		seconds[i] = math.Round((from+float64(i)*step)*1000) / 1000
+	}
+	return seconds
+}
+
+// useOutput is one sample of a calculation, with its stamp in seconds.
+type useOutput struct{ stamp, value float64 }
+
+// useCore is a Core with no API: its storage, its distribution layer, and the services
+// that calculations need.
+type useCore struct {
+	svc     *framer.Service
+	node    testutil.Node
+	cfg     framer.ServiceConfig
+	creator calctestutil.Creator
+}
+
+func openUseCore(ctx context.Context, overrides ...distribution.LayerConfig) *useCore {
+	GinkgoHelper()
+	n := testutil.NewNode(ctx, overrides...)
+	cfg := newFramerConfig(ctx, n)
+	c := &useCore{node: n, cfg: cfg, svc: MustOpen(framer.OpenService(ctx, cfg))}
+	c.creator = calctestutil.Creator{
+		DB: n.DB, Channel: cfg.Channel, Calculation: cfg.Calculation,
+	}
+	StartRun(c.svc.Run)
+	return c
+}
+
+// stored creates a channel and its index, and returns their keys, the index first.
+func (c *useCore) stored(
+	ctx context.Context,
+	name string,
+	dt telem.DataType,
+) channel.Keys {
+	GinkgoHelper()
+	index := channel.Channel{
+		Name: name + "_time", DataType: telem.TimestampT, IsIndex: true,
+	}
+	data := channel.Channel{Name: name, DataType: dt}
+	Expect(c.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		w := c.cfg.Channel.NewWriter(tx)
+		if err := w.Create(ctx, &index); err != nil {
+			return err
+		}
+		data.LocalIndex = index.LocalKey
+		return w.Create(ctx, &data)
+	})).To(Succeed())
+	return channel.Keys{index.Key(), data.Key()}
+}
+
+func (c *useCore) calculation(
+	ctx context.Context,
+	name, expression string,
+) channel.Channel {
+	GinkgoHelper()
+	return MustSucceed(c.creator.Create(ctx, calctestutil.Calculation{
+		Name: name, Expression: "return " + expression,
+	}))
+}
+
+// primaryOf returns the name of the channel that times the calculation of ch.
+func (c *useCore) primaryOf(ctx context.Context, ch channel.Channel) string {
+	GinkgoHelper()
+	primary := MustSucceed(c.creator.CalculationOf(ctx, ch.Key())).Primary
+	Expect(primary).ToNot(BeNil())
+	return c.named(ctx, channel.MatchKeys(*primary)).Name
+}
+
+func (c *useCore) named(ctx context.Context, filter channel.Filter) channel.Channel {
+	GinkgoHelper()
+	var ch channel.Channel
+	Expect(c.cfg.Channel.NewRetrieve().Where(filter).Entry(&ch).
+		Exec(ctx, c.node.DB)).To(Succeed())
+	return ch
+}
+
+func (c *useCore) openWriter(
+	ctx context.Context,
+	subject string,
+	start float64,
+	keys channel.Keys,
+) *framer.Writer {
+	GinkgoHelper()
+	return MustSucceed(c.svc.OpenWriter(ctx, framer.WriterConfig{
+		Start:          useStamp(start),
+		Keys:           keys,
+		ControlSubject: control.Subject{Name: subject, Key: subject},
+	}))
+}
+
+// outputsOf appends the samples of ch in fr to outputs.
+func outputsOf(fr framer.Frame, ch channel.Channel, outputs []useOutput) []useOutput {
+	GinkgoHelper()
+	for _, d := range fr.Get(ch.Key()).Series {
+		clock := ch.Index()
+		if clock == 0 {
+			clock = channel.Key(d.Clock)
+		}
+		var (
+			bounds = d.AlignmentBounds()
+			stamps []telem.TimeStamp
+		)
+		for _, t := range fr.Get(clock).Series {
+			held := t.AlignmentBounds()
+			if held.Lower <= bounds.Lower && bounds.Upper <= held.Upper {
+				from := int(bounds.Lower - held.Lower)
+				stamps = t.Unmarshal[telem.TimeStamp]()[from : from+int(d.Len())]
+				break
+			}
+		}
+		Expect(stamps).To(HaveLen(int(d.Len())))
+		for k, v := range d.Unmarshal[float64]() {
+			outputs = append(outputs, useOutput{useSeconds(stamps[k]), v})
+		}
+	}
+	return outputs
+}
+
+func useRequest(calculations ...channel.Channel) channel.Keys {
+	var keys channel.Keys
+	for _, ch := range calculations {
+		keys = append(keys, ch.Key())
+		if ch.Index() != 0 {
+			keys = append(keys, ch.Index())
+		}
+	}
+	return keys
+}
+
+// history reads the samples of ch from the second from to the second to.
+func (c *useCore) history(
+	ctx context.Context,
+	ch channel.Channel,
+	from, to float64,
+) []useOutput {
+	GinkgoHelper()
+	var outputs []useOutput
+	iter := MustSucceed(c.svc.OpenIterator(ctx, framer.IteratorConfig{
+		Keys:   useRequest(ch),
+		Bounds: telem.TimeRange{Start: useStamp(from), End: useStamp(to) + 1},
+	}))
+	for ok := iter.SeekFirst() && iter.Next(framer.IteratorAutoSpan); ok; {
+		outputs = outputsOf(iter.Value(), ch, outputs)
+		ok = iter.Next(framer.IteratorAutoSpan)
+	}
+	Expect(iter.Error()).To(Succeed())
+	Expect(iter.Close()).To(Succeed())
+	return outputs
+}
+
+// useStream is a live read of calculations.
+type useStream struct {
+	responses <-chan framer.StreamerResponse
+	close     func()
+}
+
+// next returns the next frame of s. It polls fast, as a use case reads thousands of
+// frames one by one.
+func (s useStream) next(description ...any) framer.Frame {
+	GinkgoHelper()
+	var res framer.StreamerResponse
+	Eventually(s.responses).WithTimeout(5*time.Second).
+		WithPolling(20*time.Microsecond).Should(Receive(&res), description...)
+	return res.Frame
+}
+
+func (c *useCore) stream(
+	ctx context.Context,
+	calculations ...channel.Channel,
+) useStream {
+	GinkgoHelper()
+	s := MustSucceed(c.svc.NewStreamer(ctx, framer.StreamerConfig{
+		Keys: useRequest(calculations...), SendOpenAck: true,
+	}))
+	sCtx, cancel := signal.Isolated()
+	inlet, outlet := confluencetestutil.Attach[
+		framer.StreamerRequest,
+		framer.StreamerResponse,
+	](s)
+	s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+	Eventually(outlet.Outlet()).Should(Receive())
+	return useStream{responses: outlet.Outlet(), close: func() {
+		inlet.Close()
+		for range outlet.Outlet() {
+		}
+		cancel()
+	}}
+}
+
+// useInput is one stored input of a use case, with the seconds of its samples from
+// before the calculation is saved and from after it. The value of its sample n, from 0,
+// is scale times n + 1.
+type useInput struct {
+	name        string
+	scale       float64
+	prior, live []float64
+}
+
+type useCase struct {
+	expression string
+	inputs     []useInput
+	// chain holds the expressions of the calculations that expression reads, by name.
+	chain map[string]string
+	// value returns the output from the value of each input. The default is their sum.
+	value func(inputs []float64) float64
+	// later is when the later stream opens. The default is 4000 s.
+	later float64
+}
+
+type useEvent struct {
+	at, value float64
+	input     int
+}
+
+// events returns the samples of each input before the save and after it, in the order
+// of their stamps.
+func (u useCase) events() (prior, live []useEvent) {
+	for i, in := range u.inputs {
+		for n, s := range in.prior {
+			prior = append(prior, useEvent{s, in.scale * float64(n+1), i})
+		}
+		for n, s := range in.live {
+			live = append(live, useEvent{
+				s, in.scale * float64(len(in.prior)+n+1), i,
+			})
+		}
+	}
+	order := func(a, b useEvent) int { return cmp.Compare(a.at, b.at) }
+	slices.SortStableFunc(prior, order)
+	slices.SortStableFunc(live, order)
+	return prior, live
+}
+
+// want returns the outputs from the second from on: one at each live sample of input 0,
+// with the newest value of each input at or before it, once each input has one.
+func (u useCase) want(prior, live []useEvent, from float64) []useOutput {
+	value := u.value
+	if value == nil {
+		value = func(inputs []float64) (sum float64) {
+			for _, v := range inputs {
+				sum += v
+			}
+			return sum
+		}
+	}
+	newest := make([]float64, len(u.inputs))
+	for i := range newest {
+		newest[i] = math.NaN()
+	}
+	for _, e := range prior {
+		newest[e.input] = e.value
+	}
+	var outputs []useOutput
+	for i, e := range live {
+		newest[e.input] = e.value
+		// The samples of one stamp count together.
+		if i+1 < len(live) && live[i+1].at == e.at {
+			continue
+		}
+		if !slices.Contains(u.inputs[0].live, e.at) || e.at < from {
+			continue
+		}
+		if v := value(newest); !math.IsNaN(v) {
+			outputs = append(outputs, useOutput{e.at, v})
+		}
+	}
+	return outputs
+}
+
+var _ = Describe("Check: use cases of calculations", func() {
+	// both returns an entry for a stream that is open from the first live sample, and
+	// one for a stream that opens later.
+	both := func(name string, u useCase) []TableEntry {
+		if u.later == 0 {
+			u.later = 4000
+		}
+		return []TableEntry{
+			Entry(name, SpecTimeout(2*time.Minute), u, false),
+			Entry(name+", for a later stream", SpecTimeout(2*time.Minute), u, true),
+		}
+	}
+	pressure := useInput{
+		name: "pressure", scale: 1,
+		prior: useEvery(1, -100, -1), live: useEvery(1, 0, 7200),
+	}
+	offset := func(seconds ...float64) useInput {
+		return useInput{name: "offset", scale: 100_000, live: seconds}
+	}
+	minutely := useInput{
+		name: "sensor", scale: 100_000,
+		prior: useEvery(60, -300.5, -0.5), live: useEvery(60, 59.5, 7200),
+	}
+
+	// Input 0 of each case times the output. Each input sends one sample per frame. An
+	// echo, a calculation of each input alone, tells when the Core has passed a frame.
+	DescribeTable("Should give each sample of the timing input an output from the "+
+		"newest values, live and in history",
+		func(ctx SpecContext, u useCase, later bool) {
+			var (
+				c           = openUseCore(ctx)
+				keys        channel.Keys
+				inputs      = make([]channel.Keys, len(u.inputs))
+				prior, live = u.events()
+			)
+			for i, in := range u.inputs {
+				inputs[i] = c.stored(ctx, in.name, telem.Float64T)
+				keys = append(keys, inputs[i]...)
+			}
+			write := func(w *framer.Writer, e useEvent) {
+				GinkgoHelper()
+				Expect(w.Write(frame.NewMulti(inputs[e.input], []telem.Series{
+					telem.NewSeriesV(useStamp(e.at)), telem.NewSeriesV(e.value),
+				}))).To(BeTrue())
+			}
+			if len(prior) > 0 {
+				w := c.openWriter(ctx, "prior", prior[0].at, keys)
+				for _, e := range prior {
+					write(w, e)
+				}
+				Expect(w.Close()).To(Succeed())
+			}
+			for name, expression := range u.chain {
+				c.calculation(ctx, name, expression)
+			}
+			output := c.calculation(ctx, "use_out", u.expression)
+			if u.chain == nil {
+				Expect(c.primaryOf(ctx, output)).To(Equal(u.inputs[0].name))
+			}
+			request := make([]channel.Channel, 1, 1+len(u.inputs))
+			request[0] = output
+			for _, in := range u.inputs {
+				request = append(
+					request,
+					c.calculation(ctx, in.name+"_echo", in.name+" * 1"),
+				)
+			}
+			var (
+				s       useStream
+				echoed  = make([]int, len(u.inputs))
+				sent    = make([]int, len(u.inputs))
+				outputs []useOutput
+				from    = live[0].at
+			)
+			take := func(fr framer.Frame) {
+				for i, ch := range request[1:] {
+					echoed[i] += len(outputsOf(fr, ch, nil))
+				}
+				for _, o := range outputsOf(fr, output, nil) {
+					// A later stream can still get the last frames from before it.
+					if o.stamp >= from {
+						outputs = append(outputs, o)
+					}
+				}
+			}
+			if !later {
+				s = c.stream(ctx, request...)
+			}
+			w := c.openWriter(ctx, "live", from, keys)
+			for _, e := range live {
+				if s.close == nil && e.at >= u.later {
+					// The samples from before the live read must be stored when it
+					// opens.
+					MustSucceed2(w.Commit())
+					s, from = c.stream(ctx, request...), e.at
+				}
+				write(w, e)
+				if s.close == nil {
+					continue
+				}
+				sent[e.input]++
+				for echoed[e.input] < sent[e.input] {
+					take(s.next("no echo of %s at %v s", u.inputs[e.input].name, e.at))
+				}
+			}
+			want := u.want(prior, live, from)
+			for len(outputs) < len(want) {
+				take(s.next("%d of %d live outputs", len(outputs), len(want)))
+			}
+			Expect(w.Close()).To(Succeed())
+			s.close()
+			Expect(want).ToNot(BeEmpty())
+			Expect(outputs).To(Equal(want), "live")
+			Expect(c.history(ctx, output, from, live[len(live)-1].at)).
+				To(Equal(want), "history")
+		},
+		both("a sensor each minute, first in the text", useCase{
+			expression: "sensor + pressure",
+			inputs:     []useInput{pressure, minutely},
+		}),
+		both("a sensor each minute, last in the text", useCase{
+			expression: "pressure + sensor",
+			inputs:     []useInput{pressure, minutely},
+		}),
+		both("a later stream 30 s after a sample of a sensor each minute", useCase{
+			expression: "pressure + sensor", later: 4030,
+			inputs: []useInput{pressure, minutely},
+		}),
+		both("new channels with no data at the save", useCase{
+			expression: "pressure + sensor",
+			inputs: []useInput{
+				{name: "pressure", scale: 1, live: useEvery(1, 0, 7200)},
+				{name: "sensor", scale: 100_000, live: useEvery(60, 0.5, 7200)},
+			},
+		}),
+		both("sensors each hour and each two hours for 10 hours", useCase{
+			expression: "hourly + two_hourly + pressure", later: 20_000,
+			inputs: []useInput{
+				{
+					name: "pressure", scale: 1,
+					prior: useEvery(10, -1000, -10), live: useEvery(10, 0, 36_000),
+				},
+				{
+					name: "hourly", scale: 100_000,
+					prior: useEvery(3600, -14_400.5, -0.5),
+					live:  useEvery(3600, 3599.5, 36_000),
+				},
+				{
+					name: "two_hourly", scale: 10_000_000,
+					prior: useEvery(7200, -14_400.5, -0.5),
+					live:  useEvery(7200, 7199.5, 36_000),
+				},
+			},
+		}),
+		both("one value typed in before the save", useCase{
+			expression: "pressure + typed",
+			inputs: []useInput{
+				pressure, {name: "typed", scale: 100_000, prior: []float64{-50.5}},
+			},
+		}),
+		both("a valve that sends its state on each change", useCase{
+			expression: "pressure + valve",
+			inputs: []useInput{pressure, {
+				name: "valve", scale: 100_000,
+				prior: []float64{-96.5, -90.5, -52.5, -51.5, -49.5, -3.5},
+				live:  []float64{30.5, 31.5, 150.5, 2000.5, 2003.5},
+			}},
+		}),
+		both("a sensor that stops for 30 minutes and comes back", useCase{
+			expression: "pressure + sensor",
+			inputs: []useInput{pressure, {
+				name: "sensor", scale: 100_000, prior: useEvery(60, -300.5, -0.5),
+				live: append(
+					useEvery(60, 59.5, 1800),
+					useEvery(60, 3599.5, 7200)...,
+				),
+			}},
+		}),
+		both("an offset set once while live", useCase{
+			expression: "pressure + offset",
+			inputs:     []useInput{pressure, offset(600.5)},
+		}),
+		both("an offset set twice, 10 s apart", useCase{
+			expression: "pressure + offset",
+			inputs:     []useInput{pressure, offset(600.5, 610.5)},
+		}),
+		both("an offset set 3 times, 10 s apart", useCase{
+			expression: "pressure + offset",
+			inputs:     []useInput{pressure, offset(600.5, 610.5, 620.5)},
+		}),
+		both("an offset set 20 times, 10 s apart", useCase{
+			expression: "pressure + offset",
+			inputs:     []useInput{pressure, offset(useEvery(10, 600.5, 790.5)...)},
+		}),
+		both("a setpoint tuned 8 times in a minute", useCase{
+			expression: "pressure + offset",
+			inputs: []useInput{pressure, offset(
+				600.5, 604.5, 613.5, 615.5, 627.5, 640.5, 644.5, 659.5,
+			)},
+		}),
+		both("a valve cycled 20 times, 3 s open and 3 s closed", useCase{
+			expression: "pressure + offset",
+			inputs:     []useInput{pressure, offset(useEvery(3, 600.5, 717.5)...)},
+		}),
+		both("three sensors at 10 Hz, of which one dies", useCase{
+			expression: "s1 + s2 + s3", later: 200,
+			inputs: []useInput{
+				{
+					name: "s1", scale: 1,
+					prior: useEvery(0.1, -10, -0.1), live: useEvery(0.1, 0, 300),
+				},
+				{
+					name: "s2", scale: 10_000,
+					prior: useEvery(0.1, -9.95, -0.05), live: useEvery(0.1, 0.05, 300),
+				},
+				{
+					name: "s3", scale: 100_000_000,
+					prior: useEvery(0.1, -9.97, -0.07), live: useEvery(0.1, 0.03, 10),
+				},
+			},
+		}),
+		Entry("a calculation of an offset set once, read by another one",
+			SpecTimeout(2*time.Minute), useCase{
+				expression: "pressure + doubled",
+				chain:      map[string]string{"doubled": "offset * 2"},
+				inputs:     []useInput{pressure, offset(600.5)},
+				value:      func(in []float64) float64 { return in[0] + 2*in[1] },
+			}, false),
+	)
+})
+
+// A held value from the first session of a channel lasts through a change of the
+// channel's data type, a change of its writer, and a restart of the Core.
+var _ = Describe("Check: a value held for the whole life of a rig", Ordered, func() {
+	var store storagetestutil.Layer
+	BeforeAll(func() {
+		ShouldNotLeakGoroutines()
+		store = DeferClose(storagetestutil.OpenLayer(context.Background()))
+	})
+	// step writes one pressure sample at each second with a writer of its own, and
+	// expects an output with the held offset of 1000 on top at each, live.
+	step := func(
+		ctx context.Context,
+		c *useCore,
+		s useStream,
+		output channel.Channel,
+		subject string,
+		seconds []float64,
+	) {
+		GinkgoHelper()
+		pressure := c.named(ctx, channel.MatchNames("pressure"))
+		w := c.openWriter(
+			ctx,
+			subject,
+			seconds[0],
+			channel.Keys{pressure.Index(), pressure.Key()},
+		)
+		var got []useOutput
+		want := make([]useOutput, 0, len(seconds))
+		for _, at := range seconds {
+			want = append(want, useOutput{at, at + 1000})
+			Expect(w.Write(frame.NewMulti(
+				channel.Keys{pressure.Index(), pressure.Key()},
+				[]telem.Series{telem.NewSeriesV(useStamp(at)), telem.NewSeriesV(at)},
+			))).To(BeTrue())
+			for len(got) < len(want) {
+				got = outputsOf(s.next("no output at %v s", at), output, got)
+			}
+		}
+		Expect(got).To(Equal(want))
+		Expect(w.Close()).To(Succeed())
+	}
+	setType := func(ctx context.Context, c *useCore, dt telem.DataType) {
+		GinkgoHelper()
+		offset := c.named(ctx, channel.MatchNames("offset"))
+		Expect(c.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return c.cfg.Channel.NewWriter(tx).ChangeDataType(ctx, offset.Key(), dt)
+		})).To(Succeed())
+	}
+
+	It("Should hold it for a new writer and a new data type", func(ctx SpecContext) {
+		c := openUseCore(ctx, distribution.LayerConfig{Storage: store.Layer})
+		c.stored(ctx, "pressure", telem.Float64T)
+		offset := c.stored(ctx, "offset", telem.Int32T)
+		output := c.calculation(ctx, "use_out", "pressure + f64(offset)")
+		w := c.openWriter(ctx, "operator", 0, offset)
+		Expect(w.Write(frame.NewMulti(offset, []telem.Series{
+			telem.NewSeriesV(useStamp(0)), telem.NewSeriesV[int32](1000),
+		}))).To(BeTrue())
+		Expect(w.Close()).To(Succeed())
+		s := c.stream(ctx, output)
+		step(ctx, c, s, output, "first", useEvery(1, 1, 20))
+		step(ctx, c, s, output, "second", useEvery(1, 1000, 1020))
+		s.close()
+		setType(ctx, c, telem.Float64T)
+		s = c.stream(ctx, output)
+		step(ctx, c, s, output, "first", useEvery(1, 2000, 2020))
+		s.close()
+		Expect(c.history(ctx, output, 2005, 2006)).
+			To(Equal([]useOutput{{2005, 3005}, {2006, 3006}}))
+	})
+
+	It("Should hold it after a restart", func(ctx SpecContext) {
+		c := openUseCore(ctx, distribution.LayerConfig{Storage: store.Layer})
+		output := c.named(ctx, channel.MatchNames("use_out"))
+		s := c.stream(ctx, output)
+		step(ctx, c, s, output, "first", useEvery(1, 90_000, 90_020))
+		s.close()
+		seconds := slices.Concat(
+			useEvery(1, 1, 20),
+			useEvery(1, 1000, 1020),
+			useEvery(1, 2000, 2020),
+			useEvery(1, 90_000, 90_020),
+		)
+		want := make([]useOutput, 0, len(seconds))
+		for _, at := range seconds {
+			want = append(want, useOutput{at, at + 1000})
+		}
+		Expect(c.history(ctx, output, 0, 90_020)).To(Equal(want))
+	})
+})
+
+// An echo, a calculation of the timing input alone, tells which stamps a live read got.
+var _ = Describe("Check: a calculation opened while its inputs stream", func() {
+	DescribeTable("Should give an output at each stamp from the first on, equal to "+
+		"history",
+		func(ctx SpecContext, frameSize int, step telem.TimeSpan, together bool) {
+			c := openUseCore(ctx)
+			var (
+				pressure = c.stored(ctx, "pressure", telem.Float64T)
+				flow     = c.stored(ctx, "flow", telem.Float64T)
+				keys     = slices.Concat(pressure, flow)
+				output   = c.calculation(ctx, "use_out", "pressure + flow * 1000000")
+				echo     = c.calculation(ctx, "echo", "pressure * 1")
+				w        = c.openWriter(ctx, "rig", 0, keys)
+				next     int
+			)
+			// write sends one frame. The samples of flow lie half a step after those
+			// of pressure.
+			write := func() {
+				GinkgoHelper()
+				var (
+					stamps = make([]telem.TimeStamp, 0, frameSize)
+					late   = make([]telem.TimeStamp, 0, frameSize)
+					values = make([]float64, 0, frameSize)
+				)
+				for range frameSize {
+					at := useOrigin.Add(step * telem.TimeSpan(next))
+					stamps = append(stamps, at)
+					late = append(late, at.Add(step/2))
+					values = append(values, float64(next))
+					next++
+				}
+				a := []telem.Series{telem.NewSeries(stamps), telem.NewSeries(values)}
+				b := []telem.Series{telem.NewSeries(late), telem.NewSeries(values)}
+				if together {
+					Expect(w.Write(frame.NewMulti(keys, slices.Concat(a, b)))).
+						To(BeTrue())
+					return
+				}
+				Expect(w.Write(frame.NewMulti(flow, b))).To(BeTrue())
+				Expect(w.Write(frame.NewMulti(pressure, a))).To(BeTrue())
+			}
+			for range 3 {
+				write()
+			}
+			for open := range 25 {
+				// The frames of the writer go on while the read opens.
+				var (
+					stop = make(chan struct{})
+					done = make(chan struct{})
+				)
+				go func() {
+					defer GinkgoRecover()
+					defer close(done)
+					for {
+						select {
+						case <-stop:
+							return
+						default:
+							write()
+							time.Sleep(2 * time.Millisecond)
+						}
+					}
+				}()
+				s := c.stream(ctx, output, echo)
+				var got, echoed []useOutput
+				take := func() {
+					GinkgoHelper()
+					fr := s.next(
+						"open %d: %d outputs, %d echoes",
+						open,
+						len(got),
+						len(echoed),
+					)
+					got = outputsOf(fr, output, got)
+					echoed = outputsOf(fr, echo, echoed)
+				}
+				for len(echoed) < 4*frameSize {
+					take()
+				}
+				close(stop)
+				Eventually(done).Should(BeClosed())
+				last := useSeconds(useOrigin.Add(step * telem.TimeSpan(next-1)))
+				for len(echoed) == 0 || echoed[len(echoed)-1].stamp < last ||
+					len(got) < len(echoed) {
+					take()
+				}
+				s.close()
+				MustSucceed2(w.Commit())
+				stampsOf := func(outputs []useOutput) []float64 {
+					stamps := make([]float64, len(outputs))
+					for i, o := range outputs {
+						stamps[i] = o.stamp
+					}
+					return stamps
+				}
+				Expect(stampsOf(got)).To(Equal(stampsOf(echoed)), "open %d", open)
+				Expect(got).To(Equal(c.history(ctx, output, got[0].stamp, last)),
+					"open %d", open)
+			}
+			Expect(w.Close()).To(Succeed())
+		},
+		Entry("1000 samples per frame, both inputs in one frame",
+			1000, telem.Millisecond*2, true),
+		Entry("1000 samples per frame, each input in its own frame",
+			1000, telem.Millisecond*2, false),
+		Entry("20,000 samples per frame, both inputs in one frame",
+			20_000, telem.Millisecond*2, true),
+		Entry("one sample per frame", 1, telem.Millisecond*10, true),
+	)
+})

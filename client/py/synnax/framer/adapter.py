@@ -66,6 +66,8 @@ class ReadFrameAdapter:
     # _clocks holds the clock of each read channel: its index, or its own key for an
     # index.
     _clocks: set[channel.Key]
+    # _calculated holds the read channels that calculations write.
+    _calculated: set[channel.Key]
     _rank: dict[channel.Key | str, int]
     retriever: Retriever
     keys: list[channel.Key]
@@ -96,6 +98,7 @@ class ReadFrameAdapter:
         self._columns = {}
         self._paired = set()
         self._clocks = set()
+        self._calculated = set()
         self._rank = {}
         self.keys = []
         self.codec = Codec()
@@ -132,6 +135,7 @@ class ReadFrameAdapter:
         }
         self._paired = {ch.key for ch in fetched if self._time_indexed(ch)}
         self._clocks = {ch.key if ch.is_index else ch.index for ch in fetched} - {0}
+        self._calculated = {ch.key for ch in fetched if ch.calculated}
         self._by_name = any(isinstance(col, str) for col in self._columns.values())
         # An added index is keyed by key when its name is the text of another column.
         added = [ch for ch in fetched if ch.key not in self._columns]
@@ -168,7 +172,7 @@ class ReadFrameAdapter:
             return []
         return self.retriever.retrieve(list(missing))
 
-    def adapt(self, fr: Frame) -> Frame:
+    def adapt(self, fr: Frame, *, streamed: bool = False) -> Frame:
         """Sorts the frame's series into the order of the requested channels and
         records the channel names in the frame, the index of each channel (the clock of
         its last series), and the time series of each clock of a read channel, so a
@@ -177,6 +181,10 @@ class ReadFrameAdapter:
         names each requested channel, and by name for each index that the adapter adds,
         or by key when another column has that name.
         A channel named by the text of its key is keyed by its key.
+
+        :param streamed: Whether a stream sent the frame. The time series beside the
+            samples of calculations alone then repeats stamps that the index streams in
+            a frame of its own, so it times the samples but is no column of the index.
         """
         # The Core can send channels the client has not adapted yet, so purge them.
         items = sorted(
@@ -190,6 +198,12 @@ class ReadFrameAdapter:
             for k, s in fr.items()
             if isinstance(k, channel.Key) and s.clock == k and k in named
         ]
+        if streamed:
+            repeated = {s.clock for k, s in items if k in self._calculated} - {
+                s.clock for k, s in items if k not in self._calculated and k != s.clock
+            }
+            if len(repeated) > 0:
+                items = [(k, s) for k, s in items if k not in repeated]
         fr.channels = [
             self._column(k) if self._by_name and isinstance(k, channel.Key) else k
             for k, _ in items
@@ -342,24 +356,33 @@ class WriteFrameAdapter:
         """Sets the clock of each channel from the clocks that the Core returned for the
         open of the writer. The clock of a channel is its index channel. A channel with
         no index channel takes the clock that is the index of no channel. When the open
-        declared groups, clocks holds the clock of each group, in their order, and an
-        index channel in no group is its own clock.
+        declared groups, clocks holds the clock of each group, in their order. A channel
+        in no group whose index channel also times a group takes the clock of that
+        group.
         """
-        if self.time_groups is not None:
-            by_group = {key: key for key, ch in self._channels.items() if ch.is_index}
-            for group, clock in zip(self.time_groups, clocks, strict=False):
-                by_group.update(dict.fromkeys(group, clock))
-            self._clocks = {
-                key: clock
-                for key, clock in by_group.items()
-                if key in self._channels and not self._channels[key].virtual
-            }
-            return
         indexes = {
             key: key if ch.is_index else ch.index
             for key, ch in self._channels.items()
             if not ch.virtual
         }
+        if self.time_groups is not None:
+            grouped = {
+                key: clock
+                for group, clock in zip(self.time_groups, clocks, strict=False)
+                for key in group
+                if key in indexes
+            }
+            # The Core copies the time of a group under each index channel of the group,
+            # and refuses a write that holds one of them too.
+            by_index = {indexes[key]: clock for key, clock in grouped.items()}
+            by_channel = {
+                key: key
+                if self._channels[key].is_index
+                else grouped.get(key, by_index.get(index, index))
+                for key, index in indexes.items()
+            }
+            self._clocks = {k: clock for k, clock in by_channel.items() if clock != 0}
+            return
         named = set(indexes.values())
         unnamed = next((c for c in clocks if c not in named), 0)
         by_channel = {key: index or unnamed for key, index in indexes.items()}
@@ -677,12 +700,21 @@ class WriteFrameAdapter:
         )
 
     def _series(self, key: channel.Key | str, data: CrudeSeries) -> Series:
-        # Any value is a JSON sample, so its samples alone cannot tell that a column of
-        # lists or of mixed values belongs to a JSON channel.
-        if not self._is_json(key) or isinstance(data, (Series, MultiSeries, bytes)):
+        data_type = self._data_type(key)
+        # One bytes value is one sample of these types. Elsewhere it is a buffer.
+        if isinstance(data, bytes) and data_type in (DataType.BYTES, DataType.VIDEO):
+            data = [data]
+        # Any value is a JSON sample, and a video sample is bytes, so the samples alone
+        # cannot tell that they belong to a JSON or a video channel.
+        if data_type not in (DataType.JSON, DataType.VIDEO) or isinstance(
+            data, (Series, MultiSeries, bytes)
+        ):
             return Series(data)
-        return Series(data, data_type=DataType.JSON)
+        return Series(data, data_type=data_type)
 
     def _is_json(self, key: channel.Key | str) -> bool:
+        return self._data_type(key) == DataType.JSON
+
+    def _data_type(self, key: channel.Key | str) -> DataType | None:
         ch = self._channels.get(key) if isinstance(key, channel.Key) else None
-        return ch is not None and ch.data_type == DataType.JSON
+        return None if ch is None else ch.data_type

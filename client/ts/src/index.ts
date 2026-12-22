@@ -15,6 +15,7 @@ export { actions } from "@/actions";
 export { Channel, Frame } from "@/aliases";
 export { arc } from "@/arc";
 export { auth } from "@/auth";
+export { avatar } from "@/avatar";
 export { batch } from "@/batch";
 export { bus } from "@/bus";
 export { calculation } from "@/calculation";
@@ -99,6 +100,7 @@ export { query } from "@/query";
 export { rack } from "@/rack";
 export { ranger } from "@/ranger";
 export { resource } from "@/resource";
+export { rtsp } from "@/rtsp";
 export { schematic } from "@/schematic";
 export { secret } from "@/secret";
 export { serial } from "@/serial";
@@ -110,6 +112,7 @@ export { tcp } from "@/tcp";
 export { tls } from "@/tls";
 export { udp } from "@/udp";
 export { user } from "@/user";
+export { video } from "@/video";
 export { view } from "@/view";
 export { websocket } from "@/websocket";
 export {
@@ -129,7 +132,9 @@ export {
   type CrudeTimeSpan,
   type CrudeTimeStamp,
   DataType,
+  decodeVideoSample,
   Density,
+  encodeVideoSample,
   MultiSeries,
   Rate,
   Series,
@@ -140,6 +145,8 @@ export {
   type TimestampFormat,
   type TimeZone,
   type TypedArray,
+  VideoCodec,
+  type VideoSample,
 } from "@synnaxlabs/x";
 
 export type Policy = access.policy.Policy;
