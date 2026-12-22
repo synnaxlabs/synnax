@@ -617,6 +617,92 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			},
 		)
 
+		DescribeTable(
+			"Should not let an Arc whose bare name is refused read the other "+
+				"channel of that name once that channel takes another path",
+			func(
+				ctx SpecContext,
+				change func(
+					ctx SpecContext,
+					top channel.Key,
+				) func(gorp.Tx) (impact.Plan, error),
+			) {
+				f := createFolder(ctx, `rig "`+UniqueChannelName()+`"`, nil)
+				ch := createIn(ctx, nil)
+				raw := `func a() str { return rf"{` + ch.Name + `}" }`
+				a := createArc(ctx, raw)
+				awaitReads(ctx, a, ch.Key())
+				Expect(svc.Refresh(ctx)).To(Succeed())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := svc.ApplyMove(
+						ctx,
+						tx,
+						[]channel.Key{ch.Key()},
+						&f.Key,
+						nil,
+						impact.ApplyOptions{},
+					)
+					return err
+				})).To(Succeed())
+				top := channel.Channel{
+					Name:     ch.Name,
+					DataType: telem.Float32T,
+					Virtual:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Channel.NewWriter(tx).Create(ctx, &top)
+				})).To(Succeed())
+				// The Arc read ch, which is now in the folder, so its compile refuses
+				// the bare name.
+				Expect(layer.Arc.CompileProgram(ctx, arcKey(a))).Error().
+					To(MatchError(ContainSubstring("but it read")))
+				apply := change(ctx, top.Key())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := apply(tx)
+					return err
+				})).To(Succeed())
+				compiled, err := layer.Arc.CompileProgram(ctx, arcKey(a))
+				if err != nil {
+					return
+				}
+				Expect(compiled.Program.Functions).ToNot(ContainElement(
+					HaveField("Channels.Read", HaveKey(uint32(top.Key()))),
+				), "the text is now %s", arcText(ctx, a))
+			},
+			Entry("by a rename", func(
+				ctx SpecContext,
+				top channel.Key,
+			) func(gorp.Tx) (impact.Plan, error) {
+				name := UniqueChannelName()
+				return func(tx gorp.Tx) (impact.Plan, error) {
+					return svc.ApplyRename(
+						ctx,
+						tx,
+						top,
+						name,
+						nil,
+						impact.ApplyOptions{},
+					)
+				}
+			}),
+			Entry("by a move into a folder", func(
+				ctx SpecContext,
+				top channel.Key,
+			) func(gorp.Tx) (impact.Plan, error) {
+				g := createFolder(ctx, UniqueChannelName(), nil)
+				return func(tx gorp.Tx) (impact.Plan, error) {
+					return svc.ApplyMove(
+						ctx,
+						tx,
+						[]channel.Key{top},
+						&g.Key,
+						nil,
+						impact.ApplyOptions{},
+					)
+				}
+			}),
+		)
+
 		It("Should edit a path in an older holder that a tombstone made after the "+
 			"prepare takes", func(ctx SpecContext) {
 			f := createFolder(ctx, UniqueChannelName(), nil)
