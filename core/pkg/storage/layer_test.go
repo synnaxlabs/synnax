@@ -279,7 +279,7 @@ var _ = Describe("storage", func() {
 		}))
 		StartRun(l.Run)
 		value := make([]byte, 1<<20)
-		for range 64 {
+		for range 256 {
 			Expect(l.KV.Set(ctx, []byte("heartbeat"), value)).To(Succeed())
 		}
 		var wal int64
