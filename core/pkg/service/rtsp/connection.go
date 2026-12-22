@@ -272,7 +272,8 @@ func (c connection) failure(path string, err error) error {
 	))
 }
 
-// refusal returns the driver.Failure for an answer of the camera other than OK. A camera
+// refusal returns the driver.Failure for an answer of the camera other than OK. A
+// camera
 // locks out a client after a few refused logins, so a refused login is not temporary.
 func (c connection) refusal(
 	path string,

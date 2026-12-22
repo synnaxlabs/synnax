@@ -147,17 +147,18 @@ func (a *assembler) frame(units [][]byte, ts uint32) (result, error) {
 		picture, key, updated bool
 	)
 	for _, u := range units {
-		switch kind, i := a.codec.kind(u); kind {
-		case unitParameters:
+		kind, i := a.codec.kind(u)
+		if kind == unitParameters {
 			sets[i] = append(sets[i], u)
 			updated = true
-		case unitPicture, unitKeyPicture:
-			if !picture {
-				first = u
-			}
-			picture, key = true, key || kind == unitKeyPicture
-		default:
 		}
+		if kind != unitPicture && kind != unitKeyPicture {
+			continue
+		}
+		if !picture {
+			first = u
+		}
+		picture, key = true, key || kind == unitKeyPicture
 	}
 	if updated {
 		for i, s := range sets {
