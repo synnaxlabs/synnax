@@ -326,6 +326,40 @@ var _ = Describe("Handoff", func() {
 					telem.TimeStamp(21), []int64{19, 20, 21}),
 			)
 		}
+
+		It("Should claim the clock from its newest stored sample on", func(
+			ctx SpecContext,
+		) {
+			db := openDBOnFS(ctx, fs.NewMem())
+			stop := StartRun(db.Run)
+			defer func() {
+				stop()
+				Expect(db.Close(ctx)).To(Succeed())
+			}()
+			backfill := func(start telem.TimeStamp) (*cesium.Writer, error) {
+				cfg := config(clock)
+				cfg.Start, cfg.Bounded = start*telem.SecondTS, true
+				return db.OpenWriter(ctx, cfg)
+			}
+			stored := MustSucceed(backfill(30))
+			MustSucceed2(stored.Write(ctx, telem.UnaryFrame(
+				clock, telem.NewSeriesSecondsTSV(30, 31),
+			), nil))
+			MustSucceed2(stored.Commit(ctx, nil))
+			Expect(stored.Close(ctx)).To(Succeed())
+			cfg := config(clock)
+			cfg.Start = 10 * telem.SecondTS
+			holder := MustSucceed(db.OpenWriter(ctx, cfg))
+			cfg.Start, cfg.Inheriting = 20*telem.SecondTS, true
+			waiting := MustSucceed(db.OpenWriter(ctx, cfg))
+			Expect(db.Handoff(ctx, clock, holder, waiting)).To(Succeed())
+			Expect(holder.Close(ctx)).To(Succeed())
+			gap := MustSucceed(backfill(25))
+			Expect(gap.Close(ctx)).To(Succeed())
+			Expect(backfill(40)).Error().
+				To(MatchError(ContainSubstring("held by another writer")))
+			Expect(waiting.Close(ctx)).To(Succeed())
+		})
 	})
 
 	// newOther returns the key of a new int64 channel of the clock, other than data,

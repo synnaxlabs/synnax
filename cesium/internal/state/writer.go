@@ -1946,10 +1946,9 @@ func (w *Writer) move(
 
 // handTo moves the claim of w on each of keys, and the open segment that w holds for
 // it, to to, after it waits as an open of to does. Each claim starts at the start of
-// to,
-// or after the newest stored sample of the key when that is later, or at the ClaimFrom
-// of to while it is idle. It moves nothing when w or to is bounded, when w does not
-// claim one of keys, or when to claims one.
+// to, or after the newest stored sample of the key when that is later, or at the
+// ClaimFrom of to while it is idle. It moves nothing when w or to is bounded, when w
+// does not claim one of keys, or when to claims one.
 func (s *State) handTo(w, to *Writer, keys []uint32) (<-chan struct{}, bool, error) {
 	// Another writer that is not bounded can claim the keys of a bounded w, and the
 	// move would then give each key two claims that are not bounded.
@@ -2055,11 +2054,10 @@ func (w *Writer) lists(key uint32) bool {
 // the newest stored sample of the key when that is later, or at the ClaimFrom of to
 // while it is idle. A to that pins a moved key keeps the pin until Unpin or Close.
 // HandTo waits as an open of to does, and never fails for stored data: each commit of
-// to checks it.
-// It returns false, and moves nothing, when w or to is bounded, when w does not claim
-// one of keys, or when to claims one. After a move, Unclaimed returns the refusal of a
-// write of each moved key on w that w lists. Neither writer may be in use during
-// HandTo.
+// to checks it. It returns false, and moves nothing, when w or to is bounded, when w
+// does not claim one of keys, or when to claims one. After a move, Unclaimed returns
+// the refusal of a write of each moved key on w that w lists. Neither writer may be in
+// use during HandTo.
 func (w *Writer) HandTo(
 	ctx context.Context,
 	to *Writer,
