@@ -975,4 +975,12 @@ describe("scissor radii", () => {
       ],
     );
   });
+
+  describe("image", () => {
+    it("should draw the whole image, stretched to the region", () => {
+      const image = {} as CanvasImageSource;
+      canvas.image(image, box.construct(10, 20, 300, 200));
+      expect(fake.drawImage).toHaveBeenCalledExactlyOnceWith(image, 10, 20, 300, 200);
+    });
+  });
 });

@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Decoder } from "@/video/aether/decoder";
 import { videoTest } from "@/video/aether/testutil";
 
-const { H264, H265, SMALL } = videoTest;
+const { colorOf, H264, H265, SMALL } = videoTest;
 
 describe("Decoder", () => {
   const pictures: VideoFrame[] = [];
@@ -31,19 +31,6 @@ describe("Decoder", () => {
   const feed = (d: Decoder, samples: VideoSample[], start = 0): void =>
     samples.forEach((s, i) => d.decode(s, start + i * 1000));
 
-  // The red, green, and blue at the center of a picture.
-  const colorOf = (picture: VideoFrame): number[] => {
-    const ctx = new OffscreenCanvas(1, 1).getContext("2d")!;
-    const { displayWidth: w, displayHeight: h } = picture;
-    ctx.drawImage(picture, w / 2, h / 2, 1, 1, 0, 0, 1, 1);
-    return [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)];
-  };
-
-  const channelOf = (picture: VideoFrame): string => {
-    const rgb = colorOf(picture);
-    return ["red", "green", "blue"][rgb.indexOf(Math.max(...rgb))];
-  };
-
   afterEach(() => {
     decoder.close();
     pictures.splice(0).forEach((p) => p.close());
@@ -56,7 +43,7 @@ describe("Decoder", () => {
     expect(pictures.map((p) => p.timestamp)).toEqual(
       H264.map((_, i) => 5000 + i * 1000),
     );
-    expect(pictures.map(channelOf)).toEqual([
+    expect(pictures.map(colorOf)).toEqual([
       ...Array.from({ length: 4 }, () => "red"),
       ...Array.from({ length: 4 }, () => "blue"),
     ]);
@@ -68,7 +55,7 @@ describe("Decoder", () => {
     feed(open(), H265);
     await expect.poll(() => pictures.length === 8 || errors.length > 0).toBe(true);
     if (errors.length > 0) expect(errors[0][1]).toEqual(VideoCodec.h265);
-    else expect(channelOf(pictures[7])).toEqual("blue");
+    else expect(colorOf(pictures[7])).toEqual("blue");
   });
 
   it("should give ascending times to samples with equal ones", async () => {
@@ -81,7 +68,7 @@ describe("Decoder", () => {
   it("should skip the samples before the first keyframe", async () => {
     feed(open(), H264.slice(1));
     await expect.poll(() => pictures.length).toEqual(4);
-    expect(pictures.map(channelOf)).toEqual(["blue", "blue", "blue", "blue"]);
+    expect(pictures.map(colorOf)).toEqual(["blue", "blue", "blue", "blue"]);
     expect(errors).toEqual([]);
   });
 
@@ -92,7 +79,7 @@ describe("Decoder", () => {
     feed(d, SMALL, 10_000);
     await expect.poll(() => pictures.length).toEqual(6);
     expect(pictures[5].displayWidth).toEqual(32);
-    expect(channelOf(pictures[5])).toEqual("green");
+    expect(colorOf(pictures[5])).toEqual("green");
     expect(errors).toEqual([]);
   });
 
@@ -118,7 +105,7 @@ describe("Decoder", () => {
     await expect
       .poll(() => {
         feed(d, H264.slice(4), (time += 10_000));
-        return pictures.some((p) => channelOf(p) === "blue");
+        return pictures.some((p) => colorOf(p) === "blue");
       })
       .toBe(true);
   });

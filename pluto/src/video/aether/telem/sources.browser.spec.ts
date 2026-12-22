@@ -1,0 +1,212 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { framer, status } from "@synnaxlabs/client";
+import { SyntheticCore } from "@synnaxlabs/client/testutil";
+import {
+  DataType,
+  encodeVideoSample,
+  Rate,
+  Series,
+  TimeSpan,
+  TimeStamp,
+  type VideoSample,
+} from "@synnaxlabs/x";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { telem } from "@/telem/aether";
+import { telemTest } from "@/telem/aether/testutil";
+import { StreamVideo, streamVideo, VideoFactory } from "@/video/aether";
+import { videoTest } from "@/video/aether/testutil";
+
+const { H264 } = videoTest;
+const NOW = TimeStamp.seconds(1_000_000);
+const RED = H264.slice(0, 4);
+const BLUE = H264.slice(4);
+
+describe("StreamVideo", () => {
+  let core: SyntheticCore;
+  let client: ReturnType<typeof telemTest.createClient>;
+  let source: StreamVideo;
+  let key: number;
+  let statuses: status.Crude[];
+  let changes: number;
+  let written: bigint;
+
+  beforeEach(async () => {
+    core = new SyntheticCore({
+      rate: Rate.hz(10),
+      start: NOW,
+      now: NOW,
+      derived: true,
+    });
+    key = core.virtual!.key;
+    core.retype(key, DataType.VIDEO);
+    client = telemTest.createClient(core, {
+      removalDelay: TimeSpan.ZERO,
+      breaker: { baseInterval: TimeSpan.milliseconds(10) },
+    });
+    statuses = [];
+    changes = 0;
+    written = 0n;
+    source = create();
+  });
+
+  afterEach(async () => {
+    source.cleanup();
+    await client.feed.close();
+  });
+
+  const create = (props = { channel: key }): StreamVideo => {
+    const s = new StreamVideo(client, props, {
+      onStatusChange: (...added) => statuses.push(...added),
+    });
+    s.onChange(() => changes++);
+    return s;
+  };
+
+  const write = (...samples: VideoSample[]): void => {
+    const series = new Series({
+      data: samples.map(encodeVideoSample),
+      dataType: DataType.VIDEO,
+      alignment: written,
+    });
+    written += BigInt(samples.length);
+    core.stream(new framer.Frame(key, series));
+  };
+
+  // Writes red pictures until one arrives, since the stream opens after the first read.
+  const open = async (): Promise<void> => {
+    await expect
+      .poll(() => {
+        if (source.value().data == null) write(...RED);
+        return source.value().data;
+      })
+      .not.toBeNull();
+    await settle();
+  };
+
+  // Waits until no picture arrives for a while.
+  const settle = async (): Promise<void> => {
+    let last = -1;
+    await expect
+      .poll(
+        () => {
+          const settled = last === changes;
+          last = changes;
+          return settled;
+        },
+        { interval: 100 },
+      )
+      .toBe(true);
+  };
+
+  const color = (): string | null => {
+    const { data } = source.value();
+    return data && videoTest.colorOf(data);
+  };
+
+  it("should load until the first picture, then give the newest one", async () => {
+    expect(source.value()).toEqual({ data: null, status: telem.LOADING_STATUS });
+    await open();
+    expect(source.value().status.variant).toEqual("success");
+    expect(color()).toEqual("red");
+    write(...BLUE);
+    await expect.poll(color).toEqual("blue");
+    expect(statuses).toEqual([]);
+  });
+
+  it("should give the time of the picture", async () => {
+    await open();
+    const { end } = source.value();
+    expect(Math.abs(end!.span(TimeStamp.now()).seconds)).toBeLessThan(60);
+  });
+
+  it("should hold its picture, and go on from the newest keyframe", async () => {
+    await open();
+    source.setHeld(true);
+    const held = changes;
+    write(...BLUE);
+    write(...RED.slice(1));
+    write(...BLUE);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(changes).toEqual(held);
+    expect(color()).toEqual("red");
+    source.setHeld(false);
+    await expect.poll(color).toEqual("blue");
+    await settle();
+    expect(changes - held).toBeLessThanOrEqual(BLUE.length);
+  });
+
+  it("should show no picture of the samples between a loss and a keyframe", async () => {
+    await open();
+    core.restart();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const before = changes;
+    write(...BLUE.slice(1));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(color()).toEqual("red");
+    expect(changes).toEqual(before);
+    write(...BLUE);
+    await expect.poll(color).toEqual("blue");
+  });
+
+  it("should post one status while samples do not decode, until one does", async () => {
+    await open();
+    const broken = { ...BLUE[0], data: new Uint8Array([0, 0, 1, 0x65]) };
+    write(broken);
+    await expect.poll(() => statuses.length).toEqual(1);
+    write(broken);
+    write(broken);
+    await settle();
+    expect(statuses.map((s) => s.message)).toEqual(["Failed to decode video"]);
+    expect(source.value().status.variant).toEqual("error");
+    write(...BLUE);
+    await expect.poll(() => source.value().status.variant).toEqual("success");
+  });
+
+  it("should post a status for a channel that does not hold video", async () => {
+    source.cleanup();
+    source = create({ channel: core.data[0].key });
+    source.value();
+    await expect.poll(() => statuses.length).toEqual(1);
+    expect(source.value().status.variant).toEqual("error");
+  });
+
+  it("should drop its picture when the Core deletes the channel", async () => {
+    await open();
+    core.delete(key);
+    expect(source.value()).toEqual({ data: null, status: telem.DELETED_STATUS });
+    expect(statuses).toEqual([]);
+  });
+
+  it("should stream again after a cleanup", async () => {
+    await open();
+    const { data } = source.value();
+    source.cleanup();
+    expect(data?.format).toBeNull();
+    await open();
+    expect(color()).toEqual("red");
+  });
+
+  it("should stream nothing for channel zero", () => {
+    source.cleanup();
+    source = create({ channel: 0 });
+    expect(source.value()).toEqual(telem.success(null));
+  });
+
+  it("should post that the Core is disconnected when it has no client", () => {
+    const s = new VideoFactory(null).create(streamVideo({ channel: key }), {
+      onStatusChange: (...added) => statuses.push(...added),
+    }) as StreamVideo;
+    expect(s.value().data).toBeNull();
+    s.value();
+    expect(statuses).toEqual([telem.DISCONNECTED_STATUS]);
+  });
+});
