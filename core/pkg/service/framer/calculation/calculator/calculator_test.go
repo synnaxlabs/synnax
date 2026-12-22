@@ -1169,11 +1169,12 @@ var _ = Describe("Calculator", Ordered, func() {
 				if i == 3 {
 					a = append(a, 2*i+3)
 				}
-				fr := samples(0, 1, a...).Extend(split(1, 10, a[:2], 1))
+				fr := split(0, 1, a[:2], 1).Extend(samples(1, 10, a...))
 				_, changed := g.Next(ctx, clocked(fr), saveReport)
 				Expect(changed).To(BeTrue())
 			}
-			// The second input sends each second, so it stops after three of them.
+			// The last sample of the second input waits for the first one, which sends
+			// each second, so it stops after three of them.
 			Expect(MustBeOk(g.Wait())).To(
 				BeNumerically("~", 3*telem.Second, telem.Millisecond),
 			)

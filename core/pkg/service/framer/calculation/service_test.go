@@ -915,13 +915,14 @@ var _ = Describe("Calculation", Ordered, func() {
 				Expect(receive(sOutlet, total, 4)).To(Equal(want))
 				Expect(w.Close()).To(Succeed())
 				Expect(requests.Close()).To(Succeed())
-				iter := MustOpen(iteratorSvc.Open(ctx, iterator.Config{
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
 					Keys:   channel.Keys{total.Key()},
 					Bounds: telem.TimeRangeMax,
 				}))
 				Expect(iter.SeekFirst()).To(BeTrue())
 				Expect(iter.Next(telem.Minute)).To(BeTrue())
 				Expect(DataOf(iter.Value().Get(total.Key()))).To(Equal(want))
+				Expect(iter.Close()).To(Succeed())
 			},
 		)
 
