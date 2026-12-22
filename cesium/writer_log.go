@@ -819,7 +819,7 @@ func (w *logWriter) writeKeys(ctx context.Context, fr Frame) (Frame, bool, error
 			continue
 		}
 		if !lk.rising {
-			if err := w.rise(ctx, lk, first); err != nil {
+			if err := w.rise(lk, first); err != nil {
 				return fr, false, err
 			}
 		}
@@ -1520,7 +1520,7 @@ func (w *logWriter) record(r *keyRange) *logRecord {
 func (w *logWriter) roll(ctx context.Context) (bool, error) {
 	rolled := false
 	for lk := range w.claimed() {
-		if lk.w == nil || !w.full(lk) {
+		if !w.full(lk) {
 			continue
 		}
 		if err := w.carry(ctx, lk); err != nil {
@@ -1586,38 +1586,27 @@ func (w *logWriter) carry(ctx context.Context, lk *logKey) error {
 // rise seals the open segment of lk when it holds a stamp at or after first, the first
 // stamp of a write, so the stamps of each segment rise. A repair relies on that to find
 // the stamps of a lost commit. A writer can hold such a segment when it gained the key
-// after later samples, or when its claim moved back.
-func (w *logWriter) rise(
-	ctx context.Context,
-	lk *logKey,
-	first telem.TimeStamp,
-) error {
+// after later samples, when its claim moved back, or when it ended a stretch. lk has no
+// uncommitted samples then.
+func (w *logWriter) rise(lk *logKey, first telem.TimeStamp) error {
 	lk.rising = true
-	if lk.w == nil {
-		return nil
-	}
-	ch := w.e.state.Channel(lk.ch.Key)
-	if ch == nil {
-		return nil
-	}
-	seg, ok := ch.OpenSegment(lk.id)
+	seg, ok := w.openSegment(lk)
 	if !ok {
 		return nil
 	}
 	if last, ok := seg.Pointers.Last(); !ok || last.Last < first {
 		return nil
 	}
-	return w.carry(ctx, lk)
+	if err := w.seal(lk); err != nil {
+		return err
+	}
+	w.signalDue()
+	return nil
 }
 
-// full returns true when the segment of lk is at a bound at its last stamp. A Drop of
-// the key can take the segment out of the state at any time, and it is then not full.
+// full returns true when the segment of lk is at a bound at its last stamp.
 func (w *logWriter) full(lk *logKey) bool {
-	ch := w.e.state.Channel(lk.ch.Key)
-	if ch == nil {
-		return false
-	}
-	seg, ok := ch.OpenSegment(lk.id)
+	seg, ok := w.openSegment(lk)
 	if !ok {
 		return false
 	}
@@ -1626,6 +1615,19 @@ func (w *logWriter) full(lk *logKey) bool {
 		return w.e.bounds.Reached(seg, 0)
 	}
 	return w.e.bounds.Reached(seg, last.Last)
+}
+
+// openSegment returns the open segment that w holds for lk, or false when it holds
+// none. A Drop of the key can take the segment out of the state at any time.
+func (w *logWriter) openSegment(lk *logKey) (state.Segment, bool) {
+	if lk.w == nil {
+		return state.Segment{}, false
+	}
+	ch := w.e.state.Channel(lk.ch.Key)
+	if ch == nil {
+		return state.Segment{}, false
+	}
+	return ch.OpenSegment(lk.id)
 }
 
 func (w *logWriter) seal(lk *logKey) error {
