@@ -986,7 +986,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				})).To(Succeed())
 				reset := &channel.Channel{
 					Name:       name + "_reset",
-					DataType:   telem.BoolT,
+					DataType:   telem.BooleanT,
 					LocalIndex: index.LocalKey,
 				}
 				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
