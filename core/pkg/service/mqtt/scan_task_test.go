@@ -383,6 +383,7 @@ var _ = Describe("Scan task", func() {
 					username: "operator", password: "valve-7",
 				})
 				login := func(password string) func(*mqttbroker.Broker) {
+					GinkgoHelper()
 					s := secret.Secret{Variant: secret.StoredSecret{
 						Base: secret.Base{Name: "Broker password"},
 					}}
