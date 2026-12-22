@@ -1988,7 +1988,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				Keys:         withInput(src),
 				ThrottleRate: slow,
 			})
-			written := write(src, 0, 50, 4, 1)
+			written := write(src, 0, 50, 1)
 			var input, calculated int
 			for _, res := range receive(outlet, len(written), src.sum) {
 				input += int(res.Frame.Get(src.input).Len())
