@@ -72,15 +72,12 @@ build:macos --host_cxxopt=-std=c++23
 build:macos --copt=-Werror
 build:macos --copt=-fvisibility=hidden
 build:macos --cxxopt=-fvisibility-inlines-hidden
-# gRPC's public headers call the deprecated pointer form of absl::MutexLock.
-build:macos --copt=-Wno-error=deprecated-declarations
 
 build:linux --cxxopt=-std=c++23
 build:linux --host_cxxopt=-std=c++23
 build:linux --copt=-Werror
 build:linux --copt=-fvisibility=hidden
 build:linux --cxxopt=-fvisibility-inlines-hidden
-build:linux --copt=-Wno-error=deprecated-declarations
 # GoogleTest triggers sign-compare inside gtest.h when a test compares a signed to an
 # unsigned integer. GCC reports it against the header, so it cannot be suppressed at the
 # call site.
