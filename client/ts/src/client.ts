@@ -32,6 +32,7 @@ import * as z from "zod";
 import { access } from "@/access";
 import { arc } from "@/arc";
 import { auth } from "@/auth";
+import { avatar } from "@/avatar";
 import { batch } from "@/batch";
 import { calculation } from "@/calculation";
 import { can } from "@/can";
@@ -73,6 +74,7 @@ import { query } from "@/query";
 import { rack } from "@/rack";
 import { ranger } from "@/ranger";
 import { resource } from "@/resource";
+import { rtsp } from "@/rtsp";
 import { schematic } from "@/schematic";
 import { secret } from "@/secret";
 import { serial } from "@/serial";
@@ -84,6 +86,7 @@ import { tcp } from "@/tcp";
 import { Transport } from "@/transport";
 import { udp } from "@/udp";
 import { user } from "@/user";
+import { video } from "@/video";
 import { view } from "@/view";
 import { websocket } from "@/websocket";
 
@@ -360,6 +363,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   rack: changes(rack.ACTION_CHANNEL_NAME, rack.DELETE_CHANNEL_NAME),
   range: changes(ranger.ACTION_CHANNEL_NAME, ranger.DELETE_CHANNEL_NAME),
   role: changes(access.role.ACTION_CHANNEL_NAME, access.role.DELETE_CHANNEL_NAME),
+  rtsp_camera: changes(rtsp.camera.SET_CHANNEL_NAME, rtsp.camera.DELETE_CHANNEL_NAME),
   schematic: changes(schematic.SET_CHANNEL_NAME, schematic.DELETE_CHANNEL_NAME),
   schematic_symbol: changes(
     schematic.symbol.ACTION_CHANNEL_NAME,
@@ -377,6 +381,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   tcp_server: changes(tcp.server.SET_CHANNEL_NAME, tcp.server.DELETE_CHANNEL_NAME),
   udp_socket: changes(udp.socket.SET_CHANNEL_NAME, udp.socket.DELETE_CHANNEL_NAME),
   user: changes(user.ACTION_CHANNEL_NAME, user.DELETE_CHANNEL_NAME),
+  video: changes(video.SET_CHANNEL_NAME, video.DELETE_CHANNEL_NAME),
   view: changes(view.ACTION_CHANNEL_NAME, view.DELETE_CHANNEL_NAME),
   websocket_server: changes(
     websocket.server.SET_CHANNEL_NAME,
@@ -405,6 +410,7 @@ export default class Synnax extends framer.Client {
   readonly calculations: calculation.Client;
   readonly auth: auth.Client;
   readonly users: user.Client;
+  readonly avatars: avatar.Client;
   readonly access: access.Client;
   readonly connection: connection.Handle;
   readonly resources: resource.Client;
@@ -426,6 +432,7 @@ export default class Synnax extends framer.Client {
   readonly ni: ni.Client;
   readonly modbus: modbus.Client;
   readonly opcua: opcua.Client;
+  readonly rtsp: rtsp.Client;
   readonly serial: serial.Client;
   readonly can: can.Client;
   readonly sift: sift.Client;
@@ -442,6 +449,7 @@ export default class Synnax extends framer.Client {
   readonly lineplots: lineplot.Client;
   readonly panels: panel.Client;
   readonly logs: log.Client;
+  readonly videos: video.Client;
   readonly tables: table.Client;
   readonly groups: group.Client;
   readonly batch: batch.Client;
@@ -669,6 +677,7 @@ export default class Synnax extends framer.Client {
         panel: (keys, to) => this.panels.setGroupRequest(keys, to),
         project: (keys, to) => this.projects.setGroupRequest(keys, to),
         rack: (keys, to) => this.racks.setGroupRequest(keys.map(Number), to),
+        rtsp_camera: (keys, to) => this.rtsp.cameras.setGroupRequest(keys, to),
         schematic: (keys, to) => this.schematics.setGroupRequest(keys, to),
         schematic_symbol: (keys, to) =>
           this.schematics.symbols.setGroupRequest(keys, to),
@@ -678,6 +687,7 @@ export default class Synnax extends framer.Client {
         table: (keys, to) => this.tables.setGroupRequest(keys, to),
         tcp_server: (keys, to) => this.tcp.servers.setGroupRequest(keys, to),
         udp_socket: (keys, to) => this.udp.sockets.setGroupRequest(keys, to),
+        video: (keys, to) => this.videos.setGroupRequest(keys, to),
         websocket_server: (keys, to) =>
           this.websocket.servers.setGroupRequest(keys, to),
       },
@@ -712,6 +722,11 @@ export default class Synnax extends framer.Client {
       batch: this.batch,
       connection: this.conn,
       identity,
+    });
+    this.avatars = new avatar.Client({
+      unary,
+      cache,
+      caller: () => this.auth.subject,
     });
     this.access = new access.Client({
       unary,
@@ -756,6 +771,7 @@ export default class Synnax extends framer.Client {
     this.ni = new ni.Client({ unary, cache, statuses: this.statuses });
     this.modbus = new modbus.Client({ unary, cache, statuses: this.statuses });
     this.opcua = new opcua.Client({ unary, cache, statuses: this.statuses });
+    this.rtsp = new rtsp.Client({ unary, cache, statuses: this.statuses });
     this.serial = new serial.Client({ unary, cache, statuses: this.statuses });
     this.can = new can.Client({
       unary,
@@ -793,6 +809,7 @@ export default class Synnax extends framer.Client {
       cache,
     });
     this.logs = new log.Client({ unary, cache });
+    this.videos = new video.Client({ unary, cache });
     this.tables = new table.Client({ unary, cache });
     this.imex = new imex.Client({ file: this.transport.file });
   }

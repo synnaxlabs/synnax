@@ -105,6 +105,10 @@ TYPE_CALCULATION: Literal["calculation"] = "calculation"
 
 TYPE_WEBSOCKET_SERVER: Literal["websocket_server"] = "websocket_server"
 
+TYPE_RTSP_CAMERA: Literal["rtsp_camera"] = "rtsp_camera"
+
+TYPE_VIDEO: Literal["video"] = "video"
+
 
 Type = Literal[
     "arc",
@@ -153,4 +157,6 @@ Type = Literal[
     "can_bus",
     "calculation",
     "websocket_server",
+    "rtsp_camera",
+    "video",
 ]
