@@ -111,7 +111,7 @@ public:
 
     /// @brief deleted, because a key in the third position would convert to a true
     /// is_virtual.
-    std::pair<Channel, x::errors::Error> create(
+    [[nodiscard]] std::pair<Channel, x::errors::Error> create(
         const std::string &name,
         const x::telem::DataType &data_type,
         Key key
