@@ -313,6 +313,7 @@ export const RequestFields = ({
               <Input.Item
                 key={entry.key}
                 label={entry.name}
+                required={entry.default == null}
                 padHelpText={false}
                 helpText={status?.message}
                 status={status?.variant}

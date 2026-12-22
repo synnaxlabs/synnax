@@ -1494,7 +1494,11 @@ describe("Read", () => {
     ).toBe("Empty");
   });
 
-  it("should show the default of a path parameter as its placeholder, and no placeholder for a required one", async () => {
+  /**
+   * Opens an endpoint at /{site}/units/{unit}, where site has the default north and
+   * the endpoint binds the required unit to 3.
+   */
+  const openSiteAndUnit = async () => {
     const site = icd.httpParameterZ.parse({
       name: "site",
       location: "path",
@@ -1512,10 +1516,21 @@ describe("Read", () => {
       }),
     ]);
     fireEvent.click(await screen.findByRole("treeitem", { name: /\/north\/units\/3/ }));
+  };
+
+  it("should show the default of a path parameter as its placeholder, and no placeholder for a required one", async () => {
+    await openSiteAndUnit();
     const required = await screen.findByLabelText<HTMLInputElement>(/^unit/);
     expect(required.value).toBe("3");
     expect(required.placeholder).toBe("");
     expect(screen.getByLabelText<HTMLInputElement>(/^site/).placeholder).toBe("north");
+  });
+
+  it("should mark the label of a path parameter with no default as required, and not one with a default", async () => {
+    await openSiteAndUnit();
+    expect(await screen.findByRole("textbox", { name: "unit *" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "site" })).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "site *" })).toBeNull();
   });
 
   it("should show the default of a header while the endpoint gives it no value", async () => {
