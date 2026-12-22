@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, location, type sticky } from "@synnaxlabs/x";
-import { render, screen, waitFor } from "@testing-library/react";
+import { box, type dimensions, location, type sticky } from "@synnaxlabs/x";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import type { CSSProperties } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Legend } from "@/vis/legend";
@@ -20,35 +21,51 @@ const POSITION: sticky.XY = {
   units: { x: "px", y: "px" },
 };
 
-const renderIn = (parentWidth: number, minLeft?: string): (() => number) => {
+// The name can shrink, as the names of the legend entries do.
+const NAME: CSSProperties = { minWidth: 0, overflow: "hidden", whiteSpace: "nowrap" };
+
+const renderIn = (
+  parent: dimensions.Dimensions,
+  min?: Legend.MinDistances,
+): (() => box.Box) => {
   render(
-    <div style={{ position: "fixed", inset: 0, width: parentWidth }}>
-      <Legend.Container value={POSITION} minLeft={minLeft}>
-        <div style={{ width: 200, flexShrink: 0 }}>Press sequence</div>
+    <div style={{ position: "fixed", left: 0, top: 0, ...parent }}>
+      <Legend.Container value={POSITION} min={min}>
+        <div style={NAME}>Press sequence with a long name</div>
       </Legend.Container>
     </div>,
   );
-  const legend = screen.getByText("Press sequence").parentElement;
+  const legend = screen.getByText(/Press sequence/).parentElement;
   if (legend == null) throw new Error("the name is in no legend");
-  return () => box.left(box.construct(legend));
+  return () => box.construct(legend);
 };
 
+const MIN: Legend.MinDistances = { left: "300px", top: "60px" };
+
 describe("Legend.Container", () => {
-  it("should draw at its position without a least distance", () => {
-    const left = renderIn(1000);
-    expect(left()).toBe(24);
+  it("should draw at its position without least distances", () => {
+    const legend = renderIn({ width: 1000, height: 500 });
+    expect(box.topLeft(legend())).toEqual({ x: 24, y: 24 });
   });
 
-  it("should draw no nearer to the left edge than the least distance", () => {
-    const left = renderIn(1000, "300px");
-    expect(left()).toBe(300);
+  it("should draw no nearer to an edge than its least distance", () => {
+    const legend = renderIn({ width: 1000, height: 500 }, MIN);
+    expect(box.topLeft(legend())).toEqual({ x: 300, y: 60 });
   });
 
-  it("should stay in view when it does not fit beside the least distance", async () => {
-    const left = renderIn(400, "300px");
-    const width = box.width(
-      box.construct(screen.getByText("Press sequence").parentElement as HTMLElement),
-    );
-    await waitFor(() => expect(left()).toBeCloseTo(400 - width, 0));
+  it("should move into view at its full width when it does not fit past the distance", async () => {
+    const full = box.width(renderIn({ width: 1000, height: 500 })());
+    cleanup();
+    const parent = { width: Math.round(full) + 100, height: 500 };
+    const legend = renderIn(parent, MIN);
+    await waitFor(() => expect(box.right(legend())).toBeCloseTo(parent.width, 0));
+    expect(box.width(legend())).toBeCloseTo(full, 0);
+  });
+
+  it("should stay in view in a parent narrower than the legend", async () => {
+    const parent = { width: 120, height: 500 };
+    const legend = renderIn(parent, MIN);
+    await waitFor(() => expect(box.left(legend())).toBeCloseTo(24, 0));
+    expect(box.right(legend())).toBeLessThanOrEqual(parent.width + 0.5);
   });
 });

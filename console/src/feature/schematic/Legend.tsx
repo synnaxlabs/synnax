@@ -13,9 +13,9 @@ import type { ReactElement } from "react";
 
 import { Session } from "@/session";
 
-// The layers button and the panel stand in the top left corner of the canvas. Each
-// distance leaves 1rem beside them.
-const BESIDE_BUTTON = "7rem";
+// The layers button and the canvas controls stand along the top of the canvas, and the
+// open layers panel along its left. The legend leaves 1rem beside them.
+const BELOW_CONTROLS = "7rem";
 const besidePanel = (width: number): string => `2rem + ${width}px`;
 
 export const Legend = (): ReactElement | null => {
@@ -29,14 +29,17 @@ export const Legend = (): ReactElement | null => {
   const handleLegendColorsChange = (colors: Record<string, color.Color>) =>
     dispatch(Session.Schematic.setLegendColors({ key, colors }));
   if (!visible) return null;
-  let minLeft: string | undefined;
+  let min: Control.LegendProps["min"];
   if (isCurrentlyEditable)
-    minLeft = layers.hidden ? BESIDE_BUTTON : besidePanel(layers.width);
+    min = {
+      top: BELOW_CONTROLS,
+      left: layers.hidden ? undefined : besidePanel(layers.width),
+    };
   return (
     <Control.Legend
       position={position}
       onPositionChange={handleLegendPositionChange}
-      minLeft={minLeft}
+      min={min}
       colors={colors}
       onColorsChange={handleLegendColorsChange}
       allowEntryVisibleChange={false}

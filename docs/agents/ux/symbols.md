@@ -1002,8 +1002,8 @@
   built like a toolbar: the layers icon and the title in a `Toolbar.Header`, and a
   search action that swaps the title for a field. Its button keeps one place open or
   closed. Closed, only the button shows, as a 24 px outlined square.
-- In edit mode the control legend draws no nearer to the left edge than the right side
-  of the layers button or the open panel. Its stored place does not change, so view mode
+- In edit mode the control legend draws below the layers button and the canvas controls,
+  and to the right of the open panel. Its stored place does not change, so view mode
   shows the legend there. In a pane with no room beside the panel, the legend stays in
   view and lies over the panel.
 - The panel opens and folds into its button as a clip, with the motion of menus (0.1 s).

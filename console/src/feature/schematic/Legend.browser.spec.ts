@@ -72,21 +72,22 @@ const renderLegend = async (
   return box.construct(legend);
 };
 
+const bottomOf = (el: Element): number => box.bottom(box.construct(el));
 const rightOf = (el: Element): number => box.right(box.construct(el));
 
 await preloadTab();
 
 describe("Schematic legend", () => {
-  it("should stand beside the layers button in edit mode", async () => {
+  it("should stand below the layers button in edit mode", async () => {
     const legend = await renderLegend({
       editable: true,
       layers: { hidden: true, width: 240 },
     });
     const button = await screen.findByRole("button", { name: "Show layers" });
-    expect(box.left(legend)).toBeGreaterThanOrEqual(rightOf(button));
+    expect(box.top(legend)).toBeGreaterThanOrEqual(bottomOf(button));
   });
 
-  it("should stand beside the open layers panel in edit mode", async () => {
+  it("should stand beside the open layers panel and below the controls in edit mode", async () => {
     const legend = await renderLegend({
       editable: true,
       layers: { hidden: false, width: 240 },
@@ -96,6 +97,10 @@ describe("Schematic legend", () => {
     );
     assertDefined(panel, "the title is in no layers panel");
     expect(box.left(legend)).toBeGreaterThanOrEqual(rightOf(panel));
+    // In a narrow pane, the controls reach over the place beside the panel.
+    expect(box.top(legend)).toBeGreaterThanOrEqual(
+      bottomOf(screen.getByRole("toolbar")),
+    );
   });
 
   it("should keep its stored place in view mode", async () => {
