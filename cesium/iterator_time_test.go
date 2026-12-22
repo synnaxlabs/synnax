@@ -171,49 +171,115 @@ var _ = Describe("Timed read", func() {
 	DescribeTable("Should give each stamp of an index once beside a timed channel "+
 		"that moved from it to another clock", func(
 		ctx SpecContext,
+		span telem.TimeSpan,
 		backward bool,
 		channels ...cesium.ChannelKey,
 	) {
 		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
-		createTimed(ctx, db, 10, 10, 30)
 		const moved cesium.ChannelKey = 4
 		types := timedTypes()
 		types[moved] = telem.TimestampT
-		keys := []cesium.ChannelKey{moved, timedData}
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Types:    types,
-			Channels: keys,
-			Clock:    moved,
-			Start:    50 * telem.SecondTS,
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(50, 51),
-			telem.NewSeriesV[int64](50, 51),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
-		clock := readSpan(ctx, db, cesium.IteratorConfig{
-			Channels: []cesium.ChannelKey{timedIdx},
-		}, backward)
-		fr := readSpan(ctx, db, cesium.IteratorConfig{
-			Channels: channels,
-			Timed:    []cesium.ChannelKey{timedData},
-		}, backward)
-		Expect(fr.Get(timedIdx).Data()).To(Equal(clock.Get(timedIdx).Data()))
-		Expect(fr.Get(moved).Data()).
-			To(Equal(telem.NewSeriesSecondsTSV(50, 51).Data))
-		data := fr.Get(timedData)
-		Expect(data.Len()).To(Equal(int64(22)))
-		for _, s := range data.Series {
-			Expect(fr.Get(s.Clock).Series).To(ContainElement(HaveField(
-				"AlignmentBounds()",
-				Equal(s.AlignmentBounds()),
-			)))
+		write := func(
+			keys []cesium.ChannelKey,
+			clock cesium.ChannelKey,
+			seconds ...telem.TimeStamp,
+		) {
+			GinkgoHelper()
+			samples := timedFrame(seconds...)
+			series := make([]telem.Series, len(keys))
+			for i, key := range keys {
+				if key == clock {
+					key = timedIdx
+				}
+				series[i] = samples.Get(key).Series[0]
+			}
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    types,
+				Channels: keys,
+				Clock:    clock,
+				Start:    seconds[0] * telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
 		}
+		// Each sample of timedData is the second of its stamp. The index starts before
+		// timedData, so the steps of the two read different samples.
+		write([]cesium.ChannelKey{timedIdx}, timedIdx, 1, 2, 3, 4, 5)
+		write(
+			[]cesium.ChannelKey{timedIdx, timedData},
+			timedIdx,
+			6,
+			7,
+			8,
+			9,
+			10,
+			11,
+			12,
+		)
+		write([]cesium.ChannelKey{moved, timedData}, moved, 50, 51, 52, 53, 54)
+		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+			Channels:      channels,
+			Timed:         []cesium.ChannelKey{timedData},
+			Bounds:        telem.TimeRangeMax,
+			AutoChunkSize: 3,
+		}))
+		var fr cesium.Frame
+		if backward {
+			Expect(iter.SeekLast(ctx)).To(BeTrue())
+			for iter.Prev(ctx, span) {
+				fr = fr.Extend(iter.Value())
+			}
+		} else {
+			Expect(iter.SeekFirst(ctx)).To(BeTrue())
+			for iter.Next(ctx, span) {
+				fr = fr.Extend(iter.Value())
+			}
+		}
+		Expect(iter.Error()).To(Succeed())
+		var index, data, times []telem.TimeStamp
+		for _, s := range fr.Get(timedIdx).Series {
+			index = append(index, s.Unmarshal[telem.TimeStamp]()...)
+		}
+		stampAt := func(clock cesium.ChannelKey, at telem.Alignment) telem.TimeStamp {
+			for _, s := range fr.Get(clock).Series {
+				if b := s.AlignmentBounds(); b.Lower <= at && at < b.Upper {
+					return s.ValueAt[telem.TimeStamp](int(at - b.Lower))
+				}
+			}
+			return 0
+		}
+		for _, s := range fr.Get(timedData).Series {
+			for i, v := range s.Unmarshal[int64]() {
+				data = append(data, telem.TimeStamp(v)*telem.SecondTS)
+				times = append(
+					times,
+					stampAt(s.Clock, s.AlignmentBounds().Lower+telem.Alignment(i)),
+				)
+			}
+		}
+		seconds := func(from, to telem.TimeStamp) (stamps []telem.TimeStamp) {
+			for s := from; s <= to; s++ {
+				stamps = append(stamps, s*telem.SecondTS)
+			}
+			return stamps
+		}
+		Expect(index).To(ConsistOf(seconds(1, 12)))
+		Expect(data).To(ConsistOf(append(seconds(6, 12), seconds(50, 54)...)))
+		Expect(times).To(Equal(data))
 	},
-		Entry("when the read holds the index first", false, timedIdx, timedData),
-		Entry("when the read holds the index last", false, timedData, timedIdx),
-		Entry("in a backward read", true, timedIdx, timedData),
+		Entry("when the read holds the index first",
+			cesium.AutoSpan, false, timedIdx, timedData),
+		Entry("when the read holds the index last",
+			cesium.AutoSpan, false, timedData, timedIdx),
+		Entry("in a backward read, index first",
+			cesium.AutoSpan, true, timedIdx, timedData),
+		Entry("in a backward read, index last",
+			cesium.AutoSpan, true, timedData, timedIdx),
+		Entry("in a read of the whole span",
+			wholeSpan, false, timedIdx, timedData),
+		Entry("in a backward read of the whole span",
+			wholeSpan, true, timedIdx, timedData),
 	)
 
 	for name, opts := range map[string][]cesium.Option{

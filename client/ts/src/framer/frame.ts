@@ -26,6 +26,45 @@ import { NotFoundError, UnexpectedError, ValidationError } from "@/errors";
 
 type ColumnType = "key" | "name" | null;
 
+// Returns the stamps at the alignments of series, or null when times, the time series of
+// its clock, lack one. Several of times can hold them: a read that asks for an index
+// gives its samples in the steps of the index, not in those of the channels on it.
+const stampsOf = (times: Series[], series: Series): Series | null => {
+  const step = series.alignmentMultiple;
+  const pieces: Series[] = [];
+  let at = series.alignment;
+  let left = series.length;
+  do {
+    let held: Series | null = null;
+    let from = 0;
+    let taken = -1;
+    for (const time of times) {
+      const start = at - time.alignment;
+      if (time.alignmentMultiple !== step || start < 0n || start % step !== 0n)
+        continue;
+      const offset = Number(start / step);
+      const count = Math.min(left, time.length - offset);
+      if (count <= taken) continue;
+      [held, from, taken] = [time, offset, count];
+      if (taken === left) break;
+    }
+    if (held == null || (taken === 0 && left > 0)) return null;
+    pieces.push(held.sub(from, from + taken));
+    at += BigInt(taken) * step;
+    left -= taken;
+  } while (left > 0);
+  if (pieces.length === 1) return pieces[0];
+  const { data, dataType, timeRange } = new MultiSeries(pieces);
+  return new Series({
+    data,
+    dataType,
+    timeRange,
+    alignment: series.alignment,
+    alignmentMultiple: step,
+    clock: series.clock,
+  });
+};
+
 /** A frame's shape without its samples, for logging and debugging. */
 export interface Digest extends Record<channel.Key | channel.Name, SeriesDigest[]> {}
 
@@ -335,15 +374,8 @@ export class Frame {
   }
 
   private timeOf(series: Series, name: string): Series {
-    for (const time of this.#times?.get(series.clock) ?? []) {
-      const step = time.alignmentMultiple;
-      const start = series.alignment - time.alignment;
-      if (step !== series.alignmentMultiple || start < 0n || start % step !== 0n)
-        continue;
-      const offset = Number(start / step);
-      if (offset + series.length <= time.length)
-        return time.sub(offset, offset + series.length);
-    }
+    const time = stampsOf(this.#times?.get(series.clock) ?? [], series);
+    if (time != null) return time;
     if (series.clock === 0)
       throw new NotFoundError(
         `The frame holds no time for ${name}, which has no clock`,

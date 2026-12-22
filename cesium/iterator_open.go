@@ -58,7 +58,7 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 	}
 	it.clocks = it.clockArr[:0]
 	if len(cfg.Timed) > 0 {
-		it.timed = set.New(cfg.Timed...)
+		it.timed, it.requested = set.New(cfg.Timed...), set.New(cfg.Channels...)
 		it.stamps = unary.NewStampCache()
 		it.late.Stamps = it.stamps
 	}
