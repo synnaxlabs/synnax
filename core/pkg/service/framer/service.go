@@ -172,6 +172,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Framer:          cfg.Framer,
 		Channel:         cfg.Channel,
 		DB:              cfg.DB,
+		Calculation:     cfg.Calculation,
 		Reserved:        cfg.Reserved,
 	}); !ok(err, nil) {
 		return nil, err

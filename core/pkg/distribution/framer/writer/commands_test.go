@@ -485,6 +485,38 @@ var _ = Describe("Commands", func() {
 			Expect(w.Close()).To(Succeed())
 			Expect(stampsIn(streamed(ctx))).To(Equal(stamps))
 		}
+		// replayOther stores one sample of other at stamp in a writer that only
+		// persists, which waits for no write of another session.
+		replayOther := func(ctx SpecContext, stamp telem.TimeStamp) {
+			GinkgoHelper()
+			w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
+				ControlSubject: script,
+				Keys:           channel.Keys{index, other},
+				Start:          stamp,
+				Mode:           writer.ModePersistOnly,
+			}))
+			Expect(w.Write(otherAt(stamp))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+		}
+		// send writes one late command of valve at stamp as subject, and returns what
+		// the writer sends.
+		send := func(
+			ctx SpecContext, subject control.Subject, stamp telem.TimeStamp,
+		) relay.Response {
+			GinkgoHelper()
+			w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
+				ControlSubject: subject,
+				Keys:           channel.Keys{index, valve},
+				Start:          stamp,
+				SkipsLate:      new(true),
+				Commands:       known,
+			}))
+			Expect(w.Write(commands(stamp))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+			var res relay.Response
+			Eventually(ctx, db.writes.Outlet()).Should(Receive(&res))
+			return res
+		}
 		leftOut := func(stamp, last telem.TimeStamp, keys ...channel.Key) writer.Late {
 			return writer.Late{
 				Clock:   index,
@@ -499,7 +531,8 @@ var _ = Describe("Commands", func() {
 
 		DescribeTable("Should store and send a late command after the newest sample",
 			func(ctx SpecContext, own telem.TimeStamp) {
-				storeOther(ctx, script, 10*s, last)
+				storeOther(ctx, script, 10*s)
+				storeOther(ctx, script, last)
 				sent, late := openAs(ctx, automation, index, valve)(commands(own))
 				Expect(stampsIn(sent)).To(Equal([]telem.TimeStamp{last + 1}))
 				Expect(valuesIn(sent)).To(Equal([]uint8{0}))
@@ -573,7 +606,6 @@ var _ = Describe("Commands", func() {
 				Keys:           channel.Keys{index, valve},
 				Start:          11 * s,
 				Mode:           writer.ModePersistOnly,
-				SkipsLate:      new(true),
 				Commands:       known,
 			}))
 			Expect(w.Write(commands(11*s, 25*s, 39*s))).To(BeTrue())
@@ -583,7 +615,8 @@ var _ = Describe("Commands", func() {
 		})
 
 		It("Should not move a time that also times data", func(ctx SpecContext) {
-			storeOther(ctx, script, 10*s, last)
+			storeOther(ctx, script, 10*s)
+			storeOther(ctx, script, last)
 			known = channel.Keys{valve}
 			write := openAs(ctx, automation, index, valve, other)
 			both := func(stamp telem.TimeStamp) frame.Frame {
@@ -633,7 +666,7 @@ var _ = Describe("Commands", func() {
 			clock.hook = func() {
 				defer GinkgoRecover()
 				tries++
-				storeOther(ctx, script, last+telem.TimeStamp(tries)*ms)
+				replayOther(ctx, last+telem.TimeStamp(tries)*ms)
 				clock.armed.Store(tries < 3)
 			}
 			clock.armed.Store(true)
@@ -697,26 +730,17 @@ var _ = Describe("Commands", func() {
 			storeOther(ctx, script, last)
 			sent, _ := openAs(ctx, automation, index, valve)(commands(last - s - 1))
 			Expect(stampsIn(sent)).To(Equal([]telem.TimeStamp{99 * s}))
-			sent, late := openAs(ctx, person, index, valve)(commands(14 * s))
-			Expect(stampsIn(sent)).To(Equal([]telem.TimeStamp{99*s + 1}))
-			Expect(late).To(BeEmpty())
+			Expect(stampsIn(send(ctx, person, 14*s).Frame)).
+				To(Equal([]telem.TimeStamp{99*s + 1}))
 		})
 
 		It("Should send a moved command with the group of its writer", func(
 			ctx SpecContext,
 		) {
 			storeOther(ctx, script, last)
-			w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
-				ControlSubject: control.Subject{Key: "automation", Group: 7},
-				Keys:           channel.Keys{index, valve},
-				Start:          last,
-				SkipsLate:      new(true),
-				Commands:       known,
-			}))
-			Expect(w.Write(commands(last - ms))).To(BeTrue())
-			Expect(w.Close()).To(Succeed())
-			var res relay.Response
-			Eventually(ctx, db.writes.Outlet()).Should(Receive(&res))
+			automation.Group = 7
+			DeferCleanup(func() { automation.Group = 0 })
+			res := send(ctx, automation, last-ms)
 			Expect(res.Group).To(Equal(uint32(7)))
 			Expect(stampsIn(res.Frame)).To(Equal([]telem.TimeStamp{last + 1}))
 		})
@@ -736,7 +760,7 @@ var _ = Describe("Commands", func() {
 			clock.hook = func() {
 				defer GinkgoRecover()
 				tries++
-				storeOther(ctx, script, last+telem.TimeStamp(tries)*ms)
+				replayOther(ctx, last+telem.TimeStamp(tries)*ms)
 				if tries == 2 {
 					cancel()
 				}

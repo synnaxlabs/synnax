@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
@@ -50,6 +51,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
+	// Calculation holds the calculations that read a command and write another one.
+	//
+	// [OPTIONAL] - no calculation passes a command on.
+	Calculation *calculation.Service
 	// Reserved reports whether only the Core writes a channel. NewStream and Open
 	// refuse a reserved channel.
 	//
@@ -69,6 +74,7 @@ func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	cfg.Framer = override.Nil(cfg.Framer, other.Framer)
 	cfg.Channel = override.Nil(cfg.Channel, other.Channel)
 	cfg.DB = override.Nil(cfg.DB, other.DB)
+	cfg.Calculation = override.Nil(cfg.Calculation, other.Calculation)
 	cfg.Reserved = override.Nil(cfg.Reserved, other.Reserved)
 	return cfg
 }
@@ -113,7 +119,9 @@ func (s *Service) NewStream(ctx context.Context, cfg Config) (StreamWriter, erro
 
 // NewTimedStream opens a StreamWriter as NewStream does, and also returns the clock
 // that storage picked for each stored channel in cfg.Keys with no index channel. A
-// frame holds the time of the group of such a channel under that clock.
+// frame holds the time of the group of such a channel under that clock. NewTimedStream
+// sets cfg.Commands from the tasks, devices, schematics, and calculations stored at the
+// open.
 func (s *Service) NewTimedStream(
 	ctx context.Context,
 	cfg Config,
@@ -130,12 +138,18 @@ func (s *Service) NewTimedStream(
 			}
 		}
 	}
+	cfg.Commands = nil
+	moves := cfg.Mode == ModePersistStream && lo.FromPtr(cfg.SkipsLate)
 	var channels []channel.Channel
-	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return s.cfg.Channel.NewRetrieve().
+	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+		if err = s.cfg.Channel.NewRetrieve().
 			Where(channel.MatchKeys(keys...)).
 			Entries(&channels).
-			Exec(ctx, snap)
+			Exec(ctx, snap); err != nil || !moves {
+			return err
+		}
+		cfg.Commands, err = s.commands(ctx, snap, keys)
+		return err
 	}); err != nil {
 		return nil, nil, err
 	}
