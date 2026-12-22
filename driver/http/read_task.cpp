@@ -155,16 +155,16 @@ std::pair<ResponseChannels, x::errors::Error> response_channels(
                 "channel " + ch.name + " is also written by " + by(other->second)
             );
         if (ch.is_virtual) return {ch, x::errors::NIL};
-        if (const auto g = std::ranges::find(
-                response.groups,
-                ch.index,
-                &ResponseChannels::Group::index
-            );
-            g != response.groups.end()) {
-            g->channels.push_back(key);
-            return {ch, x::errors::NIL};
-        }
         if (ch.index != 0) {
+            if (const auto g = std::ranges::find(
+                    response.groups,
+                    ch.index,
+                    &ResponseChannels::Group::index
+                );
+                g != response.groups.end()) {
+                g->channels.push_back(key);
+                return {ch, x::errors::NIL};
+            }
             const auto [index_other, index_claimed] = writers.try_emplace(
                 ch.index,
                 Writer{.position = position, .endpoint = name, .response = true}
@@ -333,30 +333,23 @@ parse_number(const std::string &text, const x::telem::DataType &dt) {
 /// its endpoint in fr, with the midpoint of the request as the time of each group. A
 /// value that does not convert to the data type of its channel, or a header that resp
 /// does not hold, adds a warning, and its group takes no sample, since a frame holds
-/// all of the channels of a group or none. A virtual channel is in no group.
+/// all of the channels of a group or none.
 void write_response(
     const ResponseChannels &response,
     const Response &resp,
     x::telem::Frame &fr,
     std::vector<std::string> &warnings
 ) {
-    std::vector<std::pair<const synnax::channel::Channel *, x::telem::Series>> values;
-    // The index of each group that takes no sample, or 0 for the group with none.
-    std::set<synnax::channel::Key> skipped;
-    const auto skip = [&](const synnax::channel::Channel &ch, std::string warning) {
-        warnings.push_back(std::move(warning));
-        if (!ch.is_virtual) skipped.insert(ch.index);
-    };
+    std::map<synnax::channel::Key, x::telem::Series> values;
     const auto add = [&](const synnax::channel::Channel &ch,
                          const x::telem::Series &s) {
         auto [converted, err] = x::telem::convert(s, ch.data_type);
         if (err)
-            skip(
-                ch,
+            warnings.push_back(
                 "Failed to convert the value for channel " + ch.name + ": " + err.data()
             );
         else
-            values.emplace_back(&ch, std::move(converted));
+            values.emplace(ch.key, std::move(converted));
     };
     if (response.status)
         add(*response.status,
@@ -364,7 +357,7 @@ void write_response(
     for (const auto &[name, ch]: response.headers) {
         const auto it = resp.headers.find(name);
         if (it == resp.headers.end()) {
-            skip(ch, "The response has no header " + name);
+            warnings.push_back("The response has no header " + name);
             continue;
         }
         const auto &text = it->second;
@@ -374,27 +367,31 @@ void write_response(
         }
         auto value = parse_number(text, ch.data_type);
         if (!value) {
-            skip(
-                ch,
+            warnings.push_back(
                 "Header " + name + " holds '" + excerpt(text) +
-                    "', which is not a number for channel " + ch.name
+                "', which is not a number for channel " + ch.name
             );
             continue;
         }
         add(ch, *value);
     }
-    for (auto &[ch, s]: values)
-        if (ch->is_virtual || !skipped.contains(ch->index))
-            fr.emplace(ch->key, std::move(s));
     const auto ts = x::telem::Timestamp::midpoint(
         resp.time_range.start,
         resp.time_range.end
     );
     auto group = response.first_group;
     for (const auto &g: response.groups) {
-        if (!skipped.contains(g.index)) fr.emplace_time(group, x::telem::Series(ts));
+        if (std::ranges::all_of(g.channels, [&](const synnax::channel::Key key) {
+                return values.contains(key);
+            }))
+            fr.emplace_time(group, x::telem::Series(ts));
+        else
+            for (const auto key: g.channels)
+                values.erase(key);
         group++;
     }
+    for (auto &[key, s]: values)
+        fr.emplace(key, std::move(s));
 }
 }
 

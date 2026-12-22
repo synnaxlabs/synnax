@@ -2698,8 +2698,9 @@ TEST(HTTPReadTask, BuildReadersNamesOtherEndpointOfSameName) {
 }
 
 /// @brief it should write the status code and the headers of a response to stored
-/// channels with no index channel in one time group, after the group of the messages.
-TEST(HTTPReadTask, StoredResponseChannelsTakeOneTime) {
+/// channels with no index channel, each in its own time group after the group of the
+/// messages.
+TEST(HTTPReadTask, StoredResponseChannelsTakeTheirOwnTime) {
     testutil::Server server(
         testutil::ServerConfig{
             .routes = {header_route(
@@ -2741,7 +2742,9 @@ TEST(HTTPReadTask, StoredResponseChannelsTakeOneTime) {
         cfg.time_groups,
         (std::vector<std::vector<synnax::channel::Key>>{
             {ep.channels[0].key},
-            {status.key, temp.key, mode.key},
+            {status.key},
+            {temp.key},
+            {mode.key},
         })
     );
     auto breaker = x::breaker::Breaker(x::breaker::Config{.name = "test"});
@@ -2758,19 +2761,21 @@ TEST(HTTPReadTask, StoredResponseChannelsTakeOneTime) {
     EXPECT_FLOAT_EQ(fr.at<float>(temp.key, 0), 21.5F);
     EXPECT_EQ(series_of(fr, mode.key).strings(), std::vector<std::string>{"heating"});
     ASSERT_NE(fr.times, nullptr);
-    EXPECT_EQ(fr.times->size(), 2);
-    EXPECT_GE(group_time(fr, 1), before.nanoseconds());
-    EXPECT_LE(group_time(fr, 1), after.nanoseconds());
+    EXPECT_EQ(fr.times->size(), 4);
+    for (const std::uint32_t group: {1, 2, 3}) {
+        EXPECT_GE(group_time(fr, group), before.nanoseconds());
+        EXPECT_LE(group_time(fr, group), after.nanoseconds());
+    }
 }
 
-/// @brief it should write no sample and no time for the stored channels with no index
-/// channel when one of their headers is missing or does not convert, and still write a
-/// virtual channel, which is in no group.
-TEST(HTTPReadTask, SkippedHeaderDropsGroupWithNoIndex) {
+/// @brief it should write the status code and the other header when a header on a
+/// channel with no index channel is missing or does not convert, and write no sample
+/// and no time for that header.
+TEST(HTTPReadTask, SkippedHeaderWithNoIndexKeepsOtherChannels) {
     testutil::Server server(
         testutil::ServerConfig{
             .routes = {
-                header_route("/missing", 200, {{"X-Mode", "heating"}}),
+                header_route("/missing", 200, {{"X-Mode", "idle"}}),
                 header_route("/text", 200, {{"X-Mode", "idle"}, {"X-Level", "low"}}),
             },
         }
@@ -2783,31 +2788,27 @@ TEST(HTTPReadTask, SkippedHeaderDropsGroupWithNoIndex) {
         auto ep = create_response_endpoint(path);
         const auto status = create_stored_channel(client, x::telem::INT32_T);
         const auto level = create_stored_channel(client, x::telem::FLOAT64_T);
-        const auto mode = create_virtual_channel(client, x::telem::STRING_T);
+        const auto mode = create_stored_channel(client, x::telem::STRING_T);
         ep.endpoint.status_channel = status.key;
         ep.endpoint.response_headers = {
             {.name = "X-Level", .channel = level.key},
             {.name = "X-Mode", .channel = mode.key},
         };
-        const auto [source, _] = make_source(
+        const auto [fr, res] = read_once(
             client,
             create_config({ep}),
             server.base_url()
         );
-        EXPECT_EQ(
-            source->writer_config().time_groups,
-            (std::vector<std::vector<synnax::channel::Key>>{{status.key, level.key}})
-        );
-        auto breaker = x::breaker::Breaker(x::breaker::Config{.name = "test"});
-        breaker.start();
-        x::defer::defer stop_breaker([&breaker] { breaker.stop(); });
-        x::telem::Frame fr;
-        const auto res = source->read(breaker, fr);
         ASSERT_NIL(res.error);
         EXPECT_THAT(res.warning.description, ::testing::HasSubstr("X-Level"));
-        EXPECT_EQ(fr.size(), 1);
-        EXPECT_TRUE(fr.contains(mode.key));
-        EXPECT_EQ(fr.time(0), nullptr);
+        ASSERT_TRUE(fr.contains(status.key));
+        EXPECT_EQ(fr.at<std::int32_t>(status.key, 0), 200);
+        EXPECT_GT(group_time(fr, 0), 0);
+        EXPECT_FALSE(fr.contains(level.key));
+        EXPECT_EQ(fr.time(1), nullptr);
+        ASSERT_TRUE(fr.contains(mode.key));
+        EXPECT_EQ(series_of(fr, mode.key).strings(), std::vector<std::string>{"idle"});
+        EXPECT_GT(group_time(fr, 2), 0);
     }
 }
 
@@ -2875,6 +2876,47 @@ TEST(HTTPReadTask, NumbersResponseGroupsInEndpointOrder) {
     EXPECT_EQ(fr.at<std::int32_t>(status_b.key, 0), 503);
 }
 
+namespace {
+/// @brief polls ep on server with a read task that writes to a live Core until the
+/// first poll is stored.
+/// @returns an iterator at the first sample that the task stored for the channel key.
+synnax::framer::Iterator store_polls(
+    const std::shared_ptr<synnax::Synnax> &client,
+    const Endpoint &ep,
+    testutil::Server &server,
+    const synnax::channel::Key key
+) {
+    server.clear_requests();
+    auto config = create_config({ep});
+    config.data_saving_disabled = false;
+    auto [source, _] = make_source(*client, config, server.base_url());
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    auto breaker_cfg = x::breaker::default_config("read");
+    breaker_cfg.base_interval = x::telem::MILLISECOND;
+    const auto before = x::telem::Timestamp::now();
+    common::ReadTask read_task(
+        task,
+        std::make_shared<task::MockContext>(client),
+        breaker_cfg,
+        std::move(source)
+    );
+    x::breaker::Breaker cancel;
+    EXPECT_TRUE(read_task.start("start", cancel));
+    // The second poll starts after the write of the first.
+    EXPECT_EVENTUALLY_GE(server.received_requests().size(), 2);
+    read_task.stop("stop", true);
+    auto iter = ASSERT_NIL_P(client->telem.open_iterator(
+        synnax::framer::IteratorConfig{
+            .channels = {key},
+            .bounds = {before, x::telem::Timestamp::now()},
+        }
+    ));
+    EXPECT_TRUE(ASSERT_NIL_P(iter.seek_ge(before)));
+    return iter;
+}
+}
+
 /// @brief it should store the status code and a header of a response on the Core, in
 /// channels with no index channel and at the time of the response, when the poll
 /// succeeds and when it fails.
@@ -2894,37 +2936,34 @@ TEST(HTTPReadTask, StoresResponseChannelsWithNoIndex) {
         const auto level = create_stored_channel(*client, x::telem::FLOAT64_T);
         ep.endpoint.status_channel = status.key;
         ep.endpoint.response_headers = {{.name = "X-Level", .channel = level.key}};
-        auto config = create_config({ep});
-        config.data_saving_disabled = false;
-        auto [source, _] = make_source(*client, config, server.base_url());
-        synnax::task::Task task;
-        task.key = x::uuid::create();
-        auto breaker_cfg = x::breaker::default_config("read");
-        breaker_cfg.base_interval = x::telem::MILLISECOND;
-        const auto before = x::telem::Timestamp::now();
-        common::ReadTask read_task(
-            task,
-            std::make_shared<task::MockContext>(client),
-            breaker_cfg,
-            std::move(source)
-        );
-        x::breaker::Breaker cancel;
-        ASSERT_TRUE(read_task.start("start", cancel));
-        x::defer::defer stop([&] { read_task.stop("", false); });
-        // The second poll starts after the write of the first.
-        ASSERT_EVENTUALLY_GE(server.received_requests().size(), 2);
-        read_task.stop("stop", true);
-        auto iter = ASSERT_NIL_P(client->telem.open_iterator(
-            synnax::framer::IteratorConfig{
-                .channels = {status.key, level.key},
-                .bounds = {before, x::telem::Timestamp::now()},
-            }
-        ));
-        ASSERT_TRUE(ASSERT_NIL_P(iter.seek_ge(before)));
-        ASSERT_TRUE(ASSERT_NIL_P(iter.next()));
-        EXPECT_EQ(iter.value.at<std::int32_t>(status.key, 0), code);
-        EXPECT_EQ(iter.value.at<double>(level.key, 0), 4.5);
-        ASSERT_NIL(iter.close());
+        auto statuses = store_polls(client, ep, server, status.key);
+        ASSERT_TRUE(ASSERT_NIL_P(statuses.next()));
+        EXPECT_EQ(statuses.value.at<std::int32_t>(status.key, 0), code);
+        ASSERT_NIL(statuses.close());
+        auto levels = store_polls(client, ep, server, level.key);
+        ASSERT_TRUE(ASSERT_NIL_P(levels.next()));
+        EXPECT_EQ(levels.value.at<double>(level.key, 0), 4.5);
+        ASSERT_NIL(levels.close());
     }
+}
+
+/// @brief it should store the status code of a 503 that lacks a header, when the
+/// channels of both have no index channel.
+TEST(HTTPReadTask, StoresStatusOfFailedPollWithMissingHeader) {
+    testutil::Server server(
+        testutil::ServerConfig{.routes = {route("/a", "overheated", 503)}}
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto ep = create_response_endpoint("/a");
+    const auto status = create_stored_channel(*client, x::telem::INT32_T);
+    const auto level = create_stored_channel(*client, x::telem::FLOAT64_T);
+    ep.endpoint.status_channel = status.key;
+    ep.endpoint.response_headers = {{.name = "X-Level", .channel = level.key}};
+    auto iter = store_polls(client, ep, server, status.key);
+    ASSERT_TRUE(ASSERT_NIL_P(iter.next()));
+    EXPECT_EQ(iter.value.at<std::int32_t>(status.key, 0), 503);
+    ASSERT_NIL(iter.close());
 }
 }

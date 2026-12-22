@@ -49,7 +49,8 @@ struct ReadTaskConfig : ::synnax::http::ReadConfig {
 struct ResponseChannels {
     /// @brief Group is the stored channels that take one time.
     struct Group {
-        /// @brief index is the index channel of channels, or 0 when they have none.
+        /// @brief index is the index channel of channels, or 0 for a group of one
+        /// channel that has none.
         synnax::channel::Key index = 0;
         /// @brief channels holds the status and header channels of the group.
         std::vector<synnax::channel::Key> channels;
@@ -59,8 +60,8 @@ struct ResponseChannels {
     /// @brief headers holds the name of each header and the channel of its value.
     std::vector<std::pair<std::string, synnax::channel::Channel>> headers;
     /// @brief groups holds one group for each index channel of status and headers, and
-    /// one for their stored channels with no index channel. A virtual channel is in
-    /// none.
+    /// one for each of their stored channels with no index channel, so that a missing
+    /// header drops no other value. A virtual channel is in none.
     std::vector<Group> groups;
     /// @brief first_group is the position of the first of groups in the time groups of
     /// the writer.
