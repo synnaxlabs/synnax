@@ -306,7 +306,7 @@ func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 		bounds:  cfg.bounds,
 		modules: make([]pacedModule, len(cfg.modules)),
 		held:    telem.TimeStampMax,
-		fill:    max(0, min(cfg.chunkSize, maxClockChunk)),
+		fill:    max(0, cfg.chunkSize),
 		wide:    cfg.chunkSize <= 0 || cfg.chunkSize >= maxClockChunk,
 		// The pacers of one read share it, so that their frames can hold one another's
 		// series.

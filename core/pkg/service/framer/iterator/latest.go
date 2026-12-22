@@ -190,7 +190,7 @@ func (l *latest) add(fr framer.Frame) error {
 	l.pass, l.added = append(l.pass, fr), l.added+l.most(fr)
 	// A cut comes only after 2 * limit new samples, so the cuts cost no more than the
 	// output.
-	if l.limit > 0 && l.added >= 2*l.limit {
+	if l.limit > 0 && l.added/2 >= l.limit {
 		l.pass, l.added = append(l.pass[:0], l.cut(frame.Merge(l.pass))), 0
 	}
 	return nil
@@ -238,9 +238,11 @@ func (l *latest) cut(fr framer.Frame) framer.Frame {
 // with a chunk size, until the calculation has given that many samples. An operation
 // that runs from the start of a pass gives one value for each series that it takes, so
 // it gets the first chunk with output. The read stops at the floor. Each pass takes
-// twice the chunks of the one before it, so a long stretch with no output costs no more
-// for each sample than a read of all of it. An error after the first pass ends the read
-// back, and is late when the read has output.
+// twice the chunks of the one before it, so a long stretch with no output opens few
+// passes. The read back reads each chunk of the primary inputs twice: to find where the
+// pass starts, and in the pass. An error after the first pass ends the read back, and
+// is
+// late when the read has output.
 func (p *pacer) prevAuto(
 	ctx context.Context,
 	send func(framer.Frame) error,

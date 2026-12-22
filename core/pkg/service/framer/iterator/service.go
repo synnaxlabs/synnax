@@ -57,7 +57,9 @@ type Config struct {
 	// [REQUIRED]
 	Bounds telem.TimeRange `json:"bounds"`
 	// ChunkSize sets the default number of samples to iterate over per-channel when
-	// calling Next or Prev with AutoSpan.
+	// calling Next or Prev with AutoSpan. Prev reads back until each calculated channel
+	// has that many samples, or no older one exists. Each channel then keeps a position
+	// of its own until a seek or SetBounds.
 	//
 	// [OPTIONAL]
 	ChunkSize int64 `json:"chunk_size"`

@@ -863,6 +863,26 @@ var _ = Describe("Pacer", Ordered, func() {
 			Expect(iter.Close()).To(Succeed())
 		})
 
+		It("Should give a latest read more values than one step of a clock reads",
+			func(ctx SpecContext) {
+				create(ctx, "latest_many", span(1, 50_000), seconds)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name: "latest_many_double", Expression: "return latest_many * 2",
+				})).Key()
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:      []channel.Key{calc},
+					Bounds:    telem.TimeRangeMax,
+					ChunkSize: 40_000,
+				}))
+				Expect(iter.SeekLast()).To(BeTrue())
+				Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
+				latest := values(iter.Value().Get(calc).Series)
+				Expect(latest).To(HaveLen(40_000))
+				Expect(latest[0]).To(BeEquivalentTo(2 * 10_001))
+				Expect(latest[39_999]).To(BeEquivalentTo(2 * 50_000))
+				Expect(iter.Close()).To(Succeed())
+			})
+
 		Describe("Latest", func() {
 			// calculate creates the calculation name of expression.
 			calculate := func(
