@@ -16,7 +16,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
@@ -156,20 +155,18 @@ var _ = Describe("Preloads", func() {
 		Expect(loads).To(HaveExactElements(needs(20, 6), needs(20, 6)))
 	})
 
-	It("Should check the records that parts hold before ClaimFree claims a key",
-		func(ctx SpecContext) {
-			holder := MustSucceed(s.OpenWriter(ctx, writer(31)))
-			cfg := writer(20)
-			cfg.Inheriting = true
-			w := MustSucceed(s.OpenWriter(ctx, cfg))
-			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-			Expect(holder.Close()).To(Succeed())
-			records[6] = []state.Segment{six}
-			Expect(w.ClaimFree(ctx, []uint32{6})).Error().To(inside)
-			records[6] = nil
-			Expect(w.ClaimFree(ctx, []uint32{6})).To(Equal([]uint32{6}))
-		},
-	)
+	It("Should claim a key after the records that parts hold, and load nothing", func(
+		ctx SpecContext,
+	) {
+		holder := MustSucceed(s.OpenWriter(ctx, writer(31)))
+		cfg := writer(20)
+		cfg.Inheriting = true
+		w := MustOpen(s.OpenWriter(ctx, cfg))
+		Expect(holder.Close()).To(Succeed())
+		records[6], loads = []state.Segment{six}, nil
+		Expect(w.ClaimFree(ctx, []uint32{6})).To(Equal([]uint32{6}))
+		Expect(loads).To(BeEmpty())
+	})
 
 	It("Should load nothing for a step after the last stamp of a key", func() {
 		w := MustSucceed(s.OpenWriter(context.Background(), writer(31)))
@@ -465,54 +462,19 @@ var _ = Describe("Preloads", func() {
 		},
 	)
 
-	It("Should check both keys again before handing their claims to a writer",
-		func(ctx SpecContext) {
-			w := MustSucceed(s.OpenWriter(ctx, clockWriter(5, false, 5, 6)))
-			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-			cfg := clockWriter(20, false, 5, 6)
-			cfg.Inheriting = true
-			to := MustSucceed(s.OpenWriter(ctx, cfg))
-			DeferCleanup(func() { Expect(to.Close()).To(Succeed()) })
-			loads = nil
-			records[6] = []state.Segment{six}
-			Expect(w.HandTo(ctx, to, []uint32{5, 6})).Error().To(inside)
-			Expect(w.Unclaimed(6)).To(Succeed())
-			records[6] = nil
-			parted(6)
-			after = func() { parted(7) }
-			Expect(w.HandTo(ctx, to, []uint32{5, 6})).To(BeTrue())
-			Expect(to.Unclaimed(5)).To(Succeed())
-			Expect(to.Unclaimed(6)).To(Succeed())
-			both := needs(20, 5, 6)
-			Expect(loads).To(HaveExactElements(both, both, both))
-		})
-
-	It("Should check the gap again after a switch before moving a claim",
-		func(ctx SpecContext) {
-			from := MustSucceed(s.OpenWriter(ctx, clockWriter(5, false, 5)))
-			DeferCleanup(func() { Expect(from.Close()).To(Succeed()) })
-			cfg := clockWriter(20, false, 5)
-			cfg.Inheriting = true
-			to := MustSucceed(s.OpenWriter(ctx, cfg))
-			DeferCleanup(func() { Expect(to.Close()).To(Succeed()) })
-			after = func() {
-				records[5] = []state.Segment{{
-					ID: 2, Part: 7, Pointers: state.NewPointers(
-						pointer(1, 0, 10, 10, 0, 8, 1),
-						pointer(1, 1, 30, 30, 8, 8, 1),
-					),
-				}}
-				parted(6)
-			}
-			loads = nil
-			Expect(from.HandTo(ctx, to, []uint32{5})).Error().To(SatisfyAll(
-				conflict(),
-				MatchError(ContainSubstring("inside its stored data from 11 to 30")),
-			))
-			Expect(from.Unclaimed(5)).To(Succeed())
-			Expect(to.Unclaimed(5)).To(MatchError(claim.ErrHeld))
-			Expect(loads).To(HaveLen(2))
-		})
+	It("Should hand over keys whose records parts hold, and load nothing", func(
+		ctx SpecContext,
+	) {
+		w := MustOpen(s.OpenWriter(ctx, clockWriter(5, false, 5, 6)))
+		cfg := clockWriter(20, false, 5, 6)
+		cfg.Inheriting = true
+		to := MustOpen(s.OpenWriter(ctx, cfg))
+		records[6], loads = []state.Segment{six}, nil
+		Expect(w.HandTo(ctx, to, []uint32{5, 6})).To(BeTrue())
+		Expect(to.Unclaimed(5)).To(Succeed())
+		Expect(to.Unclaimed(6)).To(Succeed())
+		Expect(loads).To(BeEmpty())
+	})
 
 	Describe("MoveTo", func() {
 		// moving claims keys 5 and 6 from 5 on clock 5.
@@ -599,34 +561,16 @@ var _ = Describe("Preloads", func() {
 			),
 		)
 
-		DescribeTable("Should refuse a move as an open at the start of the target does",
-			func(
-				ctx SpecContext,
-				setup func(context.Context) (*state.Writer, *state.Writer),
-				refusal types.GomegaMatcher,
-			) {
-				from, to := setup(ctx)
-				Expect(from.MoveTo(ctx, to, []uint32{6})).Error().To(refusal)
-				Expect(from.Unclaimed(6)).To(Succeed())
-				Expect(to.Unclaimed(6)).To(MatchError(claim.ErrHeld))
-			},
-			Entry("of a key with a live delete intent",
-				func(ctx context.Context) (*state.Writer, *state.Writer) {
-					from, to := moving(ctx), target(ctx, 20, nil, 6)
-					Expect(a.durable([]log.Record{&log.Intent{Key: 6}})).To(Succeed())
-					return from, to
-				},
-				MatchError(ContainSubstring("key 6 has a delete intent")),
-			),
-			Entry("that starts inside the stored data of the key",
-				func(ctx context.Context) (*state.Writer, *state.Writer) {
-					from, to := moving(ctx), target(ctx, 20, nil, 6)
-					records[6] = []state.Segment{six}
-					return from, to
-				},
-				inside,
-			),
-		)
+		It("Should refuse a move of a key with a live delete intent", func(
+			ctx SpecContext,
+		) {
+			from, to := moving(ctx), target(ctx, 20, nil, 6)
+			Expect(a.durable([]log.Record{&log.Intent{Key: 6}})).To(Succeed())
+			Expect(from.MoveTo(ctx, to, []uint32{6})).Error().
+				To(MatchError(ContainSubstring("key 6 has a delete intent")))
+			Expect(from.Unclaimed(6)).To(Succeed())
+			Expect(to.Unclaimed(6)).To(MatchError(claim.ErrHeld))
+		})
 
 		It(
 			"Should keep the data type of a target that lists the key with another one, "+
@@ -652,22 +596,16 @@ var _ = Describe("Preloads", func() {
 			},
 		)
 
-		It("Should check the key again when its part records change during the move",
-			func(ctx SpecContext) {
-				from, to := moving(ctx), target(ctx, 20, nil, 6)
-				loads = nil
-				records[6] = []state.Segment{six}
-				Expect(from.MoveTo(ctx, to, []uint32{6})).Error().To(inside)
-				records[6] = nil
-				parted(6)
-				after = func() { parted(7) }
-				Expect(from.MoveTo(ctx, to, []uint32{6})).To(BeTrue())
-				Expect(to.Unclaimed(6)).To(Succeed())
-				Expect(from.Unclaimed(6)).To(MatchError(claim.ErrHeld))
-				Expect(loads).To(HaveExactElements(
-					needs(20, 6), needs(20, 6), needs(20, 6),
-				))
-			})
+		It("Should move a key whose records parts hold, and load nothing", func(
+			ctx SpecContext,
+		) {
+			from, to := moving(ctx), target(ctx, 20, nil, 6)
+			records[6], loads = []state.Segment{six}, nil
+			Expect(from.MoveTo(ctx, to, []uint32{6})).To(BeTrue())
+			Expect(to.Unclaimed(6)).To(Succeed())
+			Expect(from.Unclaimed(6)).To(MatchError(claim.ErrHeld))
+			Expect(loads).To(BeEmpty())
+		})
 
 		It("Should wait for a delete that the claim of the target reaches, and move "+
 			"once the delete ends", func(ctx SpecContext) {

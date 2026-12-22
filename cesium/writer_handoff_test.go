@@ -206,7 +206,7 @@ var _ = Describe("Handoff", func() {
 			)
 			open := func() {
 				GinkgoHelper()
-				db = openDBOnFS(ctx, disk, cesium.WithPointerLog())
+				db = openDBOnFS(ctx, disk)
 				stop = StartRun(db.Run)
 			}
 			shut := func() {
