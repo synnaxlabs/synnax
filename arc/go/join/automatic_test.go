@@ -1071,6 +1071,34 @@ var _ = Describe("Join with no primary", func() {
 		Expect(samples(readLead(inputs, 0, 0, 1))).To(Equal(want))
 	})
 
+	It("Should wait for a loaded sample between two stamps of an input on its clock",
+		func() {
+			var now telem.TimeStamp
+			j := MustSucceed(join.New(join.Config{
+				Inputs:  floatInputs(2),
+				Primary: join.Automatic,
+				Live:    true,
+				Now:     func() telem.TimeStamp { return now },
+			}))
+			first := numbered(1, 100, times(stamps(0, 18.1, 18.3, 18.5)))
+			stored := numbered(1, 97, times(stamps(0, 17.8, 17.9, 18, 18.2, 18.4)))
+			sent := numbered(1, 100, times(stamps(0, 18.2, 18.4)))
+			first.push(j, 0, 0, 3)
+			stored.add(j.Load, 1, 0, 5)
+			var out join.Output
+			j.Next(telem.TimeStampMax, &out)
+			Expect(leadOutputs(out)).To(HaveLen(1))
+			Expect(MustBeOk(j.Wake())).To(Equal(telem.TimeStamp(join.Stop) + 1))
+			out.Reset()
+			sent.push(j, 1, 0, 2)
+			j.Next(telem.TimeStampMax, &out)
+			got := lo.Map(leadOutputs(out), func(o leadOutput, _ int) telem.TimeStamp {
+				return o.Stamp
+			})
+			Expect(got).To(Equal(times(stamps(0, 18.2, 18.3, 18.4, 18.5))))
+		},
+	)
+
 	DescribeTable("Refused configurations", func(cfg join.Config, message string) {
 		cfg.Primary = join.Automatic
 		Expect(join.New(cfg)).Error().To(SatisfyAll(

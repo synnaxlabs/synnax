@@ -43,8 +43,11 @@ import (
 //
 // A live join does not wait for an input that cannot change the lead. An input that can
 // has stopped when no samples of it arrived for Stop, or for 3 of its usual intervals
-// between arrivals if that is longer. A sample that arrives after the join passed its
-// stamp counts 1 ns after the last stamp that the join passed.
+// between arrivals if that is longer. Before the first push of an input, the join also
+// waits where it would pass a loaded sample that a push can still bring. A sample that
+// arrives after the join passed its stamp counts 1 ns after the last stamp that the
+// join
+// passed.
 const Automatic = -1
 
 // Stop is the longest interval between two samples over which an input leads.
@@ -418,7 +421,7 @@ func (j *Join) emitTogether(n int, out *Output) {
 func (j *Join) lead(stamp telem.TimeStamp) (running, bool) {
 	a := j.auto
 	if j.onOneClock(stamp) {
-		return running{place: -1}, true
+		return running{place: -1}, !j.unsent(stamp)
 	}
 	a.running, a.unknown = a.running[:0], a.unknown[:0]
 	for i, in := range j.inputs {
@@ -435,6 +438,8 @@ func (j *Join) lead(stamp telem.TimeStamp) (running, bool) {
 		}
 		r := running{place: i, median: m, own: last == stamp}
 		switch {
+		case in.loaded && !in.pushed && j.waits(i):
+			a.unknown = append(a.unknown, r)
 		case r.own:
 			a.running = append(a.running, r)
 		case k < len(in.stamps):
@@ -445,8 +450,7 @@ func (j *Join) lead(stamp telem.TimeStamp) (running, bool) {
 			if telem.TimeSpan(a.until-last) < Stop {
 				a.unknown = append(a.unknown, r)
 			}
-		case !slices.ContainsFunc(j.inputs, (*input).over) &&
-			a.now() < a.inputs[i].stopsAt():
+		case j.waits(i):
 			a.unknown = append(a.unknown, r)
 		}
 	}
@@ -461,11 +465,41 @@ func (j *Join) lead(stamp telem.TimeStamp) (running, bool) {
 			continue
 		}
 		known = false
-		if at := a.inputs[u.place].stopsAt(); j.live && (a.wake == 0 || at < a.wake) {
-			a.wake = at
+		if j.live {
+			a.wakeFor(u.place)
 		}
 	}
-	return lead, known
+	return lead, known && (lead.place >= 0 || !j.unsent(stamp))
+}
+
+// waits reports whether a live join waits for samples of input i: the input has not
+// stopped, and no input keeps more pushed samples than a live join may.
+func (j *Join) waits(i int) bool {
+	return j.live && j.auto.now() < j.auto.inputs[i].stopsAt() &&
+		!slices.ContainsFunc(j.inputs, func(in *input) bool {
+			return in.pushed && in.over()
+		})
+}
+
+// unsent reports whether an input has a loaded sample between the last passed stamp and
+// stamp that its first push can still bring. With no lead, that sample makes an output.
+func (j *Join) unsent(stamp telem.TimeStamp) bool {
+	found := false
+	for i, in := range j.inputs {
+		if in.loaded && !in.pushed && j.auto.passed != math.MinInt64 &&
+			in.first < len(in.stamps) && in.stamps[in.first] < stamp && j.waits(i) {
+			j.auto.wakeFor(i)
+			found = true
+		}
+	}
+	return found
+}
+
+// wakeFor sets wake to when input i has stopped, unless it is earlier.
+func (a *auto) wakeFor(i int) {
+	if at := a.inputs[i].stopsAt(); a.wake == 0 || at < a.wake {
+		a.wake = at
+	}
 }
 
 // onOneClock reports whether there are several inputs that are not arrival-timed, and
