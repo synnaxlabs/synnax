@@ -53,6 +53,7 @@ const TelemForm = ({ text, named }: ContentProps): ReactElement => {
           <Channel.SelectSingle
             allowNone
             value={value}
+            query={Value.CHANNEL_QUERY}
             onChange={(key: channel.Key | null) => onChange(key ?? 0)}
           />
         </Input.Item>
