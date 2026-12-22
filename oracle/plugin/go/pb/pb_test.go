@@ -2726,6 +2726,53 @@ var _ = Describe("Go PB Plugin", func() {
 		})
 
 		DescribeTable(
+			"Should convert each enum value of a map through the enum translators",
+			func(field string, expected ...string) {
+				resp := MustGenerate(`
+					@go output "core/test"
+					@pb
+
+					Mode enum {
+						fast = "fast"
+						slow = "slow"
+					}
+
+					Level enum {
+						low = 1
+						high = 2
+					}
+
+					Test struct {
+						`+field+`
+					}
+				`, "test", loader, pbPlugin)
+				ExpectContent(resp, "translator.gen.go").
+					ToBeValidGoSource().
+					ToContain(expected...).
+					ToNotContain("Items: r.Items", "r.Items = pb.Items")
+			},
+			Entry("a string enum value", "items map<string, Mode>",
+				"pb.Items = make(map[string]Mode",
+				"converted, err := ModeToPB(v)",
+				"r.Items = make(map[string]test.Mode",
+				"converted, err := ModeFromPB(v)",
+				"func ModeFromPB(v Mode) (test.Mode, error)",
+			),
+			Entry("an int enum value", "items map<uint32, Level>",
+				"pb.Items = make(map[uint32]Level",
+				"converted, err := LevelToPB(v)",
+				"r.Items = make(map[uint32]test.Level",
+				"converted, err := LevelFromPB(v)",
+			),
+			Entry("an enum key and value", "items map<Mode, Mode>",
+				"pb.Items[string(k)] = converted",
+				"r.Items = make(map[test.Mode]test.Mode",
+				"key, err := xpb.Enum[test.Mode](k)",
+				"converted, err := ModeFromPB(v)",
+			),
+		)
+
+		DescribeTable(
 			"Should convert the keys and values of a map element-wise",
 			func(field string, expected ...string) {
 				source := `
