@@ -299,7 +299,7 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 })
 
 var _ = Describe("A chunk read of a channel whose new part does not read", func() {
-	It("Should fail the channel alone when the part names a new clock", func(
+	It("Should fail the channel alone when it also got a new clock", func(
 		ctx SpecContext,
 	) {
 		disk := &unreadFS{FS: xfs.NewMem()}
@@ -315,16 +315,17 @@ var _ = Describe("A chunk read of a channel whose new part does not read", func(
 			cesium.WithPartSize(telem.Byte),
 			watch,
 		)
-		index, other := GenerateChannelKey(), GenerateChannelKey()
+		index, parted, open := GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
 		data, beside := GenerateChannelKey(), GenerateChannelKey()
-		db.SetRecordedClocks([]cesium.ChannelKey{index, other})
+		db.SetRecordedClocks([]cesium.ChannelKey{index, parted, open})
 		store := func(start telem.TimeStamp, clock cesium.ChannelKey,
 			seconds []int64, keys ...cesium.ChannelKey,
-		) {
+		) *cesium.Writer {
 			GinkgoHelper()
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Types: map[cesium.ChannelKey]telem.DataType{
-					index: telem.TimestampT, other: telem.TimestampT,
+					index: telem.TimestampT, parted: telem.TimestampT,
+					open: telem.TimestampT,
 					data: telem.Int64T, beside: telem.Int64T,
 				},
 				Groups: []cesium.Group{{
@@ -343,7 +344,7 @@ var _ = Describe("A chunk read of a channel whose new part does not read", func(
 				slices.Insert(series, 0, telem.NewSeriesSecondsTSV(stamps...)),
 			))
 			mustCommit(ctx, w)
-			Expect(w.Close(ctx)).To(Succeed())
+			return w
 		}
 		parts := func() []string {
 			GinkgoHelper()
@@ -355,12 +356,14 @@ var _ = Describe("A chunk read of a channel whose new part does not read", func(
 			}
 			return names
 		}
-		store(10, index, []int64{10, 11, 12, 13}, beside, data)
+		Expect(store(10, index, []int64{10, 11, 12, 13}, beside, data).Close(ctx)).
+			To(Succeed())
 		switchTwice(clock, taken)
 		iter := readOf(db, beside, data)
 		Expect(iter.SeekGE(ctx, 10*telem.SecondTS)).To(BeTrue())
 		got := make(map[cesium.ChannelKey][]int64)
 		chunks := 0
+		var held *cesium.Writer
 		Expect(iter.NextChunks(ctx, 30*telem.Second, func(fr cesium.Frame) error {
 			defer GinkgoRecover()
 			for _, key := range []cesium.ChannelKey{beside, data} {
@@ -372,7 +375,9 @@ var _ = Describe("A chunk read of a channel whose new part does not read", func(
 				return nil
 			}
 			before := parts()
-			store(20, other, []int64{20, 21}, data)
+			Expect(store(20, parted, []int64{20, 21}, data).Close(ctx)).To(Succeed())
+			// The state keeps the clock open in memory while held holds its segment.
+			held = store(25, open, []int64{25, 26}, data)
 			switchTwice(clock, taken)
 			made := slices.DeleteFunc(parts(), func(name string) bool {
 				return slices.Contains(before, name)
@@ -385,7 +390,9 @@ var _ = Describe("A chunk read of a channel whose new part does not read", func(
 		Expect(got[beside]).To(Equal([]int64{10, 11, 12, 13}))
 		Expect(got[data]).To(Equal([]int64{10}))
 		Expect(iter.Error()).To(MatchError(errPartRead))
+		Expect(iter.Close()).To(MatchError(errPartRead))
 		disk.fail("")
+		Expect(held.Close(ctx)).To(Succeed())
 	})
 })
 

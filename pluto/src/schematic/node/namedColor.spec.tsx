@@ -64,10 +64,9 @@ const REGISTRY = {
     stringValue.StringValue.TYPE,
     stringValue.StringValue.z,
   ),
-  ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z, (s) => {
-    drawn.set("value text", s.color);
-    drawn.set("value fill", s.backgroundTelem.props);
-  }),
+  ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z, (s) =>
+    drawn.set("value text", s.color),
+  ),
   ...stalenessTest.createRegistry(scale.Scale.TYPE, scale.Scale.z, (s) => {
     drawn.set("scale level", s.color);
     drawn.set("scale axis", s.axisColor);
@@ -93,7 +92,7 @@ const symbolColor: Painted = (root) =>
 
 const readoutFill: Painted = (root) =>
   root
-    .querySelector<HTMLElement>(`.${CSS.BE("readout", "content")}`)
+    .querySelector<HTMLElement>(`.${CSS.BE("readout", "reading")}`)
     ?.style.getPropertyValue(CSS.variable("readout-fill"));
 
 const drew =
@@ -193,7 +192,7 @@ const ENTRIES: Array<[string, Entry]> = [
   ...symbolEntries(Readout.spec, schematic.readoutNodeConfigZ, [
     ["text", "textColor", drew("value text"), textColor],
     ["stroke", "strokeColor", symbolColor, symbolColor],
-    ["fill", "fillColor", drew("value fill"), readoutFill],
+    ["fill", "fillColor", readoutFill, readoutFill],
   ]),
   ...symbolEntries(Scale.spec, schematic.scaleNodeConfigZ, [
     ["level", "levelColor", drew("scale level"), symbolColor],

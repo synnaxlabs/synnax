@@ -111,6 +111,7 @@ func extractSemanticTokens(
 	importIdents := text.ImportNames(allTokens)
 	channels := pathChannelIdents(ctx, allTokens, importIdents, docIR)
 	members := pathMemberIdents(ctx, allTokens, importIdents, docIR.Symbols)
+	parameterMembers := parameterMemberIdents(allTokens, importIdents, docIR)
 	var tokens []lsp.Token
 	// Track prev/next token types so classifyToken can handle qualified names (e.g.,
 	// control.set_authority).
@@ -136,6 +137,11 @@ func extractSemanticTokens(
 		}
 		if member, ok := members[i]; ok {
 			tokens = appendTokenPerLine(tokens, t, *mapSymbolKind(member.Kind))
+			continue
+		}
+		// A member of a stage or sequence parameter is a stage or a sequence.
+		if parameterMembers.Contains(i) {
+			tokens = appendTokenPerLine(tokens, t, semanticTokenTypeStage)
 			continue
 		}
 		var prevType, nextType int
@@ -222,6 +228,31 @@ func pathChannelIdents(
 			out = make(set.Set[int])
 		}
 		out.Add(p.Idents...)
+	}
+	return out
+}
+
+// parameterMemberIdents returns the index of each identifier in tokens that names a
+// member of a stage or sequence parameter.
+func parameterMemberIdents(
+	tokens []antlr.Token,
+	imports set.Set[int],
+	docIR ir.IR,
+) set.Set[int] {
+	if docIR.Symbols == nil {
+		return nil
+	}
+	var out set.Set[int]
+	for _, p := range text.Paths(tokens, imports) {
+		first := tokens[p.Idents[0]]
+		scope := symbol.ScopeAt(docIR.Symbols, first.GetLine(), first.GetColumn())
+		if scope.BodyInput(p.Name.Head) == nil {
+			continue
+		}
+		if out == nil {
+			out = make(set.Set[int])
+		}
+		out.Add(p.Idents[1:]...)
 	}
 	return out
 }
@@ -509,7 +540,7 @@ func mapLexerTokenType(antlrType int) *uint32 {
 		parser.ArcLexerELSE, parser.ArcLexerRETURN,
 		parser.ArcLexerFOR, parser.ArcLexerBREAK, parser.ArcLexerCONTINUE,
 		parser.ArcLexerSEQUENCE, parser.ArcLexerSTAGE,
-		parser.ArcLexerNEXT, parser.ArcLexerINLINE, parser.ArcLexerAND, parser.ArcLexerOR,
+		parser.ArcLexerNEXT, parser.ArcLexerAND, parser.ArcLexerOR,
 		parser.ArcLexerNOT, parser.ArcLexerAUTHORITY,
 		parser.ArcLexerIMPORT, parser.ArcLexerEXPORT, parser.ArcLexerAS:
 		tokenType = SemanticTokenTypeKeyword

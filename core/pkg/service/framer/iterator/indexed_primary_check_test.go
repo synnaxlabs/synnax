@@ -230,7 +230,7 @@ var _ = Describe(
 						values[key] = append(values[key], v...)
 					}
 				}
-				Expect(iter.Error()).ToNot(HaveOccurred())
+				Expect(iter.Error()).To(Succeed())
 				Expect(iter.Close()).To(Succeed())
 				seconds := span(1, last)
 				for key, value := range want {

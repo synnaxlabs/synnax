@@ -591,8 +591,8 @@ var _ = Describe("Compiler", func() {
 				r := count_ch + 1
 				r = count_ch + 2
 			}
-			inline stage {
-			    inline main()
+			stage {
+			    main()
 			}`}))
 			inter, diag := text.Analyze(ctx, prog, NewRoot(nil, resolver...))
 			Expect(diag).To(HaveNoDiagnostics())
@@ -4953,7 +4953,7 @@ var _ = Describe("Compiler", func() {
 			}
 			prog := MustSucceed(text.Parse(text.Text{Raw: "sequence main() {\n" +
 				declarations + "\nstage s1 {\n" + writes.String() +
-				"}\n}\ninline stage {\ninline main()\n}"}))
+				"}\n}\nstage {\nmain()\n}"}))
 			inter, diag := text.Analyze(ctx, prog, NewRoot(nil, sinks...))
 			// A conversion to a larger integer unit warns that it truncates.
 			Expect(*diag).To(Or(

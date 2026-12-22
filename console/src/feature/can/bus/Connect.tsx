@@ -18,8 +18,10 @@ import type { Flux } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { BACKEND_NAMES } from "@/feature/can/bus/adapter";
 import { INTERFACE_PATH, InterfaceField } from "@/feature/can/bus/InterfaceField";
 import {
+  EMPTY_ADAPTERS,
   formPath,
   type formSchema,
   INITIAL_VALUES,
@@ -35,13 +37,16 @@ const beforeValidate = ({
   get,
   set,
 }: Flux.BeforeValidateParams<RetrieveQuery, typeof formSchema>) => {
-  set(INTERFACE_PATH, get(INTERFACE_PATH).value.trim());
+  const adapter = get(formPath.adapter).value;
+  if (adapter.backend === "socketcan") set(INTERFACE_PATH, adapter.interface.trim());
 };
 
-const BACKEND_NAMES: Record<can.bus.Backend, string> = { socketcan: "SocketCAN" };
-
 const BackendField = Form.buildSelectField<can.bus.Backend>({
-  fieldProps: { label: "Backend", padHelpText: false },
+  fieldProps: {
+    label: "Backend",
+    padHelpText: false,
+    onChange: (backend, { set }) => set(formPath.adapter, EMPTY_ADAPTERS[backend]),
+  },
   inputProps: {
     resourceName: "backend",
     allowNone: false,
