@@ -2062,8 +2062,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				)
 			}
 			// expectOn asserts that output holds one series of out and one of read,
-			// with
-			// values, and one time series, all on clock.
+			// with values, and one time series, all on clock.
 			expectOn := func(
 				output frame.Frame,
 				clock channel.Key,
