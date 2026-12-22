@@ -108,6 +108,33 @@ channels.
 
 <Divider.Divider x />
 
+## When the clock steps back
+
+When the clock of the Driver's computer steps back, such as after a time sync, the Core
+already holds data at the new times. It refuses new samples until the clock passes the
+newest time that it holds:
+
+- **Tasks** -> they keep running. The task status shows "The Core refused frames", then
+  "Dropped frames" with a count.
+- **Samples at times that the Core holds** -> the Core does not store them, and they are
+  lost.
+- **Live values** -> they stand still for about as long as the step, then go on by
+  themselves.
+
+If the clock is wrong, correct it.
+
+When the Driver cannot open the spool, the Driver status shows "Failed to open spool",
+and live values can then stand still for longer than the step. The samples that waited
+arrive at once, so an automation reads old values for a moment. After a long step, the
+queue in memory can fill, and new samples are lost until it drains. To get live values
+back sooner:
+
+1. Correct the clock.
+2. When the clock is past the newest time that the Core holds, stop and start the task.
+   This drops the samples that still wait.
+
+<Divider.Divider x />
+
 ## Set how much the Driver keeps
 
 The spool holds 10 GB by default and leaves 1 GB of the disk free. To estimate the size
