@@ -38,7 +38,8 @@ type sender struct {
 	stream ingestv1.IngestService_IngestWithConfigDataStreamClient
 	// cancel ends the ctx of stream. It is nil when no stream is open.
 	cancel context.CancelCauseFunc
-	// sent holds the position of each index after the last batch sent.
+	// sent holds the position of each index and of each channel with no index after the
+	// last batch sent.
 	sent Positions
 	// values holds, for each data channel, the time after the last value sent.
 	values map[channel.Key]telem.TimeStamp
@@ -87,9 +88,7 @@ func (s *sender) sendBatch(ctx context.Context, b batch) error {
 			return err
 		}
 	}
-	if b.index != 0 {
-		s.sent[b.index] = b.next
-	}
+	b.move(s.sent)
 	b.advance(s.values)
 	s.pending += b.samples
 	s.live = b.live

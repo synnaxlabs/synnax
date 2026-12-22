@@ -35,7 +35,6 @@
 #include "driver/icd/writer.h"
 
 namespace driver::icd { namespace {
-constexpr synnax::channel::Key INDEX = 1;
 constexpr std::int64_t STAMP = 1767323045123456789;
 
 synnax::channel::Channel
@@ -43,8 +42,6 @@ channel(const synnax::channel::Key key, const x::telem::DataType &dt) {
     synnax::channel::Channel ch;
     ch.key = key;
     ch.data_type = dt;
-    ch.index = dt == x::telem::TIMESTAMP_T ? key : INDEX;
-    ch.is_index = dt == x::telem::TIMESTAMP_T;
     return ch;
 }
 
@@ -68,14 +65,11 @@ std::pair<Reader, std::string> reader(const std::size_t n) {
     t.time_format = "unix_ns";
     payload.fields.emplace_back(t);
     synnax::icd::ReadMessage rm{.message = m.key, .time = t.key};
-    rm.bindings.push_back({.field = t.key, .channel = INDEX});
-    std::map<synnax::channel::Key, synnax::channel::Channel> channels{
-        {INDEX, channel(INDEX, x::telem::TIMESTAMP_T)},
-    };
+    std::map<synnax::channel::Key, synnax::channel::Channel> channels;
     std::string doc = R"({"t":)" + std::to_string(STAMP);
     for (std::size_t i = 0; i < n; i++) {
         const auto f = float_field("f" + std::to_string(i));
-        const auto key = static_cast<synnax::channel::Key>(i + 2);
+        const auto key = static_cast<synnax::channel::Key>(i + 1);
         payload.fields.emplace_back(f);
         rm.bindings.push_back({.field = f.key, .channel = key});
         channels.emplace(key, channel(key, x::telem::FLOAT64_T));
@@ -142,8 +136,8 @@ void read(benchmark::State &state, const std::size_t fields, const std::size_t b
 }
 
 /// @brief creates a reader of two JSON messages that a bus sends in turn, matched by
-/// /type, each with fields float fields on its own index channel and no time field,
-/// and returns it with a document of each.
+/// /type, each with fields float fields and no time field, and returns it with a
+/// document of each.
 std::tuple<Reader, std::array<std::string, 2>, x::errors::Error>
 bus_reader(const std::size_t fields) {
     synnax::icd::ICD ic{.key = x::uuid::create(), .name = "bus"};
@@ -160,17 +154,13 @@ bus_reader(const std::size_t fields) {
         match.value = type;
         payload.match = match;
         synnax::icd::ReadMessage rm{.message = msg.key};
-        const auto index = next++;
-        channels.emplace(index, channel(index, x::telem::TIMESTAMP_T));
         docs[m] = R"({"type":")" + type + R"(")";
         for (std::size_t i = 0; i < fields; i++) {
             const auto f = float_field("f" + std::to_string(i));
             const auto key = next++;
             payload.fields.emplace_back(f);
             rm.bindings.push_back({.field = f.key, .channel = key});
-            auto ch = channel(key, x::telem::FLOAT64_T);
-            ch.index = index;
-            channels.emplace(key, ch);
+            channels.emplace(key, channel(key, x::telem::FLOAT64_T));
             docs[m] += ",\"" + f.name + "\":1234.5678";
         }
         docs[m] += '}';
@@ -182,9 +172,9 @@ bus_reader(const std::size_t fields) {
     return {std::move(r), docs, err};
 }
 
-/// @brief reads a batch of documents that alternate between two messages on two index
-/// channels into a new frame, as a bus read task does. Each message writes its own
-/// time group. With a batch of 1, the set of groups changes from frame to frame.
+/// @brief reads a batch of documents that alternate between two messages into a new
+/// frame, as a bus read task does. Each message writes its own time group. With a batch
+/// of 1, the set of groups changes from frame to frame.
 void read_bus(
     benchmark::State &state,
     const std::size_t fields,
@@ -242,9 +232,7 @@ writer(const std::size_t n, const std::size_t samples) {
         b.field = f.key;
         b.channel = key;
         wm.bindings.emplace_back(b);
-        auto ch = channel(key, x::telem::FLOAT64_T);
-        ch.index = 0;
-        channels.emplace(key, ch);
+        channels.emplace(key, channel(key, x::telem::FLOAT64_T));
         std::vector<double> values(samples);
         for (std::size_t j = 0; j < samples; j++)
             values[j] = static_cast<double>(i * samples + j) + 0.5;
