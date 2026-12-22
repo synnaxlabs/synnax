@@ -433,17 +433,6 @@ func (db *DB) readLogChannels(
 			code:   telem.CodeOf(ch.DataType),
 			newDir: !db.engine.known(key),
 		}
-		differs, err := db.engine.partFault(db.engine.otherType(key, lk.code))
-		if err != nil {
-			return state.WriterConfig{}, err
-		}
-		if differs {
-			return state.WriterConfig{}, channel.Wrap(key, errors.Wrapf(
-				validate.ErrValidation,
-				"the channel stores samples of another data type than %s",
-				ch.DataType,
-			))
-		}
 		w.byKey[key] = lk
 		w.keys = append(w.keys, lk)
 		keys = append(keys, state.WriterKey{Key: key, DataType: uint8(lk.code)})
@@ -545,45 +534,6 @@ func (e *engine) partFault(found bool, err error) (bool, error) {
 		return false, nil
 	}
 	return found, err
-}
-
-// otherType reports whether a segment of key in the state holds samples of a type other
-// than code, where int64 and timestamp count as one type. When parts hold every record
-// of key, it compares the newest record.
-func (e *engine) otherType(key ChannelKey, code telem.DataTypeCode) (bool, error) {
-	ch := e.state.Channel(key)
-	if ch == nil {
-		return false, nil
-	}
-	found := false
-	for seg := range ch.All() {
-		if !sameCode(telem.DataTypeCode(seg.DataType), code) {
-			return true, nil
-		}
-		found = true
-	}
-	if found || ch.Oldest == 0 {
-		return false, nil
-	}
-	count := e.register()
-	defer e.unregister(count)
-	if ch = e.loadChannel(key); ch == nil || ch.Oldest == 0 {
-		return false, nil
-	}
-	r, ok, err := e.ckpt.Cache().Newest(ch)
-	if err != nil || !ok {
-		return false, err
-	}
-	return !sameCode(telem.DataTypeCode(r.Segment.DataType), code), nil
-}
-
-// sameCode reports whether a and b are one type, where int64 and timestamp count as
-// one.
-func sameCode(a, b telem.DataTypeCode) bool {
-	stamp := func(c telem.DataTypeCode) bool {
-		return c == telem.CodeOf(telem.Int64T) || c == telem.CodeOf(telem.TimestampT)
-	}
-	return a == b || (stamp(a) && stamp(b))
 }
 
 // openState opens the state writer of w on cfg, and takes over the open segments of its
@@ -1739,16 +1689,30 @@ func (w *logWriter) movable(to *logWriter, keys []ChannelKey) ([]*logKey, bool) 
 // state moves them. With whole, they are every key of the clock: to then takes the
 // records that w has not logged ahead of its own, and w and to start a new stretch.
 // Otherwise w must have logged every record. w has no uncommitted sample of the keys.
-// It returns false, and moves nothing, where state.Writer.HandTo does.
+// w seals, and does not move, the open segment of a key that to writes in another data
+// type: to starts a new segment of the key in its own type. It returns false, and moves
+// nothing, where state.Writer.HandTo does, after the Seals of a whole move.
 func (w *logWriter) handTo(
 	ctx context.Context,
 	to *logWriter,
 	moved []*logKey,
 	whole bool,
 ) (bool, error) {
+	retyped := func(lk *logKey) bool {
+		dst, writes := to.byKey[lk.ch.Key]
+		return lk.h != nil && writes && dst.code != lk.code
+	}
 	if whole {
 		if err := w.breakStretch(); err != nil {
 			return false, err
+		}
+		// to logs the Seals with the records that giveClock gives it.
+		for _, lk := range moved {
+			if retyped(lk) {
+				if err := w.seal(lk); err != nil {
+					return false, err
+				}
+			}
 		}
 	}
 	keys := make([]ChannelKey, len(moved))
@@ -1760,6 +1724,19 @@ func (w *logWriter) handTo(
 	}
 	if whole {
 		w.giveClock(to)
+	}
+	// After a part move, w keeps and logs the Seals, as it logged the records before.
+	sealed := false
+	for _, lk := range moved {
+		if retyped(lk) {
+			if err := w.seal(lk); err != nil {
+				return false, err
+			}
+			sealed = true
+		}
+	}
+	if sealed {
+		w.signalDue()
 	}
 	for _, lk := range moved {
 		dst, writes := to.byKey[lk.ch.Key]

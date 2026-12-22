@@ -60,6 +60,7 @@ func (s *Service) newStorage(
 		releaseStored()
 		return nil, err
 	}
+	withDataTypes(cfg, channels)
 	ws, err := s.clockWriters(ctx, cfg, channels)
 	if err != nil {
 		releaseStored()
