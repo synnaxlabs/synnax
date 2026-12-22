@@ -399,6 +399,7 @@ var _ = Describe("Check: use cases of calculations", func() {
 				echoed  = make([]int, len(u.inputs))
 				sent    = make([]int, len(u.inputs))
 				outputs []useOutput
+				stamps  []telem.TimeStamp
 				numbers []telem.Alignment
 				from    = live[0].at
 			)
@@ -406,11 +407,18 @@ var _ = Describe("Check: use cases of calculations", func() {
 				for i, ch := range request[1:] {
 					echoed[i] += len(outputsOf(fr, ch, nil))
 				}
-				inFrame := numbersOf(fr, output, nil)
+				var (
+					inFrame = numbersOf(fr, output, nil)
+					raw     []telem.TimeStamp
+				)
+				for _, d := range fr.Get(output.Key()).Series {
+					raw = append(raw, stampsOf(fr, output, d)...)
+				}
 				for i, o := range outputsOf(fr, output, nil) {
 					// A later stream can still get the last frames from before it.
 					if o.stamp >= from {
 						outputs = append(outputs, o)
+						stamps = append(stamps, raw[i])
 						numbers = append(numbers, inFrame[i])
 					}
 				}
@@ -436,8 +444,9 @@ var _ = Describe("Check: use cases of calculations", func() {
 				}
 			}
 			want := u.want(prior, live, from)
-			// Live, two samples at one stamp give an output each, as each comes in a
-			// frame of its own. In history they give one, that of the second sample.
+			// Live, two samples at one stamp give an output each, the second 1 ns after
+			// the first, as each comes in a frame of its own. In history they give one,
+			// that of the second sample.
 			apart := slices.Clone(live)
 			for i := range apart[1:] {
 				if live[i+1].at == live[i].at {
@@ -457,12 +466,17 @@ var _ = Describe("Check: use cases of calculations", func() {
 				want,
 			)).To(BeEmpty(), "history")
 			c.expectPagesBack(ctx, output, from, want)
-			for i := range numbers[1:] {
-				Expect(numbers[i+1]).To(BeNumerically(">", numbers[i]))
-			}
 			var kept []telem.Alignment
 			for i, n := range numbers {
-				if i+1 == len(outputs) || outputs[i+1].stamp != outputs[i].stamp {
+				at := useStamp(streamed[i].stamp)
+				if i > 0 && streamed[i-1].stamp == streamed[i].stamp {
+					at++
+				}
+				Expect(stamps[i]).To(Equal(at), "live output %d", i)
+				if i > 0 {
+					Expect(n).To(BeNumerically(">", numbers[i-1]))
+				}
+				if i+1 == len(streamed) || streamed[i+1].stamp != streamed[i].stamp {
 					kept = append(kept, n)
 				}
 			}
