@@ -141,11 +141,11 @@ constexpr size_t MOST_SAMPLES = 1 << 16;
 constexpr size_t MOST_SAMPLE_BYTES = MOST_SAMPLES << 10;
 
 /// @brief reads the newest stored samples of a channel at or before at, and each later
-/// one. It can also return samples before those. It reads back from the newest one, and
-/// stops at MOST_SAMPLES or MOST_SAMPLE_BYTES.
+/// one, of those before the stamp before. It can also return samples before those. It
+/// reads back from before, and stops at MOST_SAMPLES or MOST_SAMPLE_BYTES.
 /// @param channel the key of the channel.
 /// @param type the data type of the channel.
-/// @param before the number of samples to read at or before at, at least 1.
+/// @param count the number of samples to read at or before at, at least 1.
 /// @returns a frame of the samples in the order of their stamps, which stamps_of gives,
 /// empty when the channel holds none, and the error of the read.
 inline std::pair<x::telem::Frame, x::errors::Error> samples_from(
@@ -153,11 +153,12 @@ inline std::pair<x::telem::Frame, x::errors::Error> samples_from(
     const synnax::channel::Key channel,
     const x::telem::DataType &type,
     const x::telem::Timestamp at,
-    const size_t before = 1
+    const x::telem::Timestamp before = x::telem::TIMESTAMP_MAX,
+    const size_t count = 1
 ) {
     auto [it, open_err] = client.open_iterator({
         .channels = {channel},
-        .bounds = {x::telem::Timestamp(0), x::telem::TIMESTAMP_MAX},
+        .bounds = {x::telem::Timestamp(0), before},
         // A gRPC message holds at most 4 MiB, and one text can be long.
         .chunk_size = type.is_variable() ? 1 : 1024,
     });
@@ -166,8 +167,8 @@ inline std::pair<x::telem::Frame, x::errors::Error> samples_from(
     size_t samples = 0;
     size_t bytes = 0;
     size_t reached = 0;
-    auto [ok, err] = it.seek_le(x::telem::TIMESTAMP_MAX);
-    while (ok && !err && reached < before && samples < MOST_SAMPLES &&
+    auto [ok, err] = it.seek_le(before);
+    while (ok && !err && reached < count && samples < MOST_SAMPLES &&
            bytes < MOST_SAMPLE_BYTES) {
         std::tie(ok, err) = it.prev();
         if (!ok || err) break;
@@ -177,15 +178,15 @@ inline std::pair<x::telem::Frame, x::errors::Error> samples_from(
             bytes += s.byte_size();
             const auto stamps = stamps_of(it.value, channel, s);
             if (!stamps.has_value()) {
-                reached = before;
+                reached = count;
                 continue;
             }
-            for (size_t i = 0; i < stamps->size() && reached < before; i++) {
+            for (size_t i = 0; i < stamps->size() && reached < count; i++) {
                 if (stamps->at<x::telem::Timestamp>(static_cast<int>(i)) > at) break;
                 reached++;
             }
         }
-        if (steps.empty() && before == 1)
+        if (steps.empty() && count == 1)
             if (auto last = last_before(it.value, channel, at); last.has_value())
                 it.value = std::move(*last);
         steps.push_back(std::move(it.value));

@@ -13,6 +13,7 @@
 #include <cstring>
 #include <fstream>
 #include <limits>
+#include <optional>
 #include <random>
 #include <span>
 #include <string>
@@ -846,6 +847,38 @@ TEST(Automatic, PairsAPushedInputWithOneThatOnlyLoaded) {
             {8 * SECOND, {3, 3}},
             {9 * SECOND, {4, 3}},
             {9 * SECOND + 1, {4, 4}},
+        })
+    );
+}
+
+/// @brief it should wait for a loaded sample between two stamps of an input on its
+/// clock, as the first push of its input can still bring it.
+TEST(Automatic, WaitsForALoadedSampleBetweenTwoStampsOfAnInputOnItsClock) {
+    constexpr std::int64_t TENTH = SECOND / 10;
+    const auto first = numbered(1, 100, {181 * TENTH, 183 * TENTH, 185 * TENTH});
+    const auto stored = numbered(
+        1,
+        97,
+        {178 * TENTH, 179 * TENTH, 180 * TENTH, 182 * TENTH, 184 * TENTH}
+    );
+    const auto sent = numbered(1, 100, {182 * TENTH, 184 * TENTH});
+    Fixture f(2);
+    f.push(0, first, 0, 3);
+    f.push(1, stored, 0, 5, true);
+    Output out;
+    f.join->next(FOREVER, out);
+    EXPECT_EQ(stamped(out), (Stamped{{181 * TENTH, {0, 2}}}));
+    EXPECT_EQ(f.join->wake(), std::optional(STOP + 1));
+    f.push(1, sent, 0, 2);
+    f.join->next(FOREVER, out);
+    EXPECT_EQ(
+        stamped(out),
+        (Stamped{
+            {181 * TENTH, {0, 2}},
+            {182 * TENTH, {0, 0}},
+            {183 * TENTH, {1, 0}},
+            {184 * TENTH, {1, 1}},
+            {185 * TENTH, {2, 1}},
         })
     );
 }

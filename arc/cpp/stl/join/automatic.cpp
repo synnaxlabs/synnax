@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <cstring>
 #include <functional>
+#include <limits>
+#include <optional>
 
 #include "arc/cpp/stl/join/join.h"
 
@@ -127,6 +129,11 @@ std::int64_t Join::Timed::stops_at() {
     // Of two intervals, one long pause does not count.
     const auto usual = this->arrivals.low().value_or(0);
     return this->arrived + std::max(STOP, FRAMES * usual) + 1;
+}
+
+void Join::Auto::wake_for(const size_t i) {
+    const auto at = this->inputs[i].stops_at();
+    if (!this->wake.has_value() || at < *this->wake) this->wake = at;
 }
 
 x::errors::Error Join::automate(const Config &cfg) {
@@ -274,7 +281,7 @@ void Join::emit_together(size_t n, Output &out) {
         1,
         {.clock = p.clocks[p.first], .alignment = p.alignments[p.first]}
     );
-    const auto alignment = number_of(a.counted);
+    const auto alignment = number_of(a.counted, {});
     // The samples past the last sample index of the domain are for the next call.
     n = std::min<std::uint64_t>(n, LOW + 1 - (alignment & LOW));
     const auto *stamps = p.stamps.data() + p.first;
@@ -303,7 +310,8 @@ void Join::emit_together(size_t n, Output &out) {
 }
 
 Join::Lead Join::lead(const std::int64_t stamp) {
-    if (this->on_one_clock(stamp)) return {};
+    if (this->on_one_clock(stamp))
+        return {.input = std::nullopt, .known = !this->unsent(stamp)};
     auto &a = *this->automatic;
     a.running.clear();
     a.unknown.clear();
@@ -333,18 +341,12 @@ Join::Lead Join::lead(const std::int64_t stamp) {
         }
         if (!median.has_value() || *median > FASTEST) continue;
         const Running r{.place = i, .median = *median, .own = last == stamp};
-        if (r.own)
-            a.running.push_back(r);
-        else if (k < in.stamps.size()) {
-            if (in.stamps[k] - last <= STOP) a.running.push_back(r);
-        } else if (
-            std::ranges::none_of(
-                this->inputs,
-                [](const In &other) { return other.over(other.first); }
-            ) &&
-            a.now() < a.inputs[i].stops_at()
-        )
+        const bool more = k < in.stamps.size();
+        const bool unpushed = in.loaded && !in.pushed;
+        if ((unpushed || (!r.own && !more)) && this->waits(i))
             a.unknown.push_back(r);
+        else if (r.own || (more && in.stamps[k] - last <= STOP))
+            a.running.push_back(r);
     }
     auto least = std::numeric_limits<std::int64_t>::max() / 7;
     for (const auto &r: a.running)
@@ -362,10 +364,35 @@ Join::Lead Join::lead(const std::int64_t stamp) {
         const bool beats = lead.input.has_value() && !lead.input->leads(u.median);
         if (!takes && !beats) continue;
         lead.known = false;
-        const auto at = a.inputs[u.place].stops_at();
-        if (!a.wake.has_value() || at < *a.wake) a.wake = at;
+        a.wake_for(u.place);
     }
+    if (lead.known && !lead.input.has_value()) lead.known = !this->unsent(stamp);
     return lead;
+}
+
+bool Join::waits(const size_t i) {
+    auto &a = *this->automatic;
+    return a.now() < a.inputs[i].stops_at() &&
+           std::ranges::none_of(
+               this->inputs,
+               [](const In &in) { return in.pushed && in.over(in.first); }
+           );
+}
+
+bool Join::unsent(const std::int64_t stamp) {
+    auto &a = *this->automatic;
+    if (a.passed == std::numeric_limits<std::int64_t>::min()) return false;
+    bool found = false;
+    for (size_t i = 0; i < this->inputs.size(); i++) {
+        const auto &in = this->inputs[i];
+        if (!in.loaded || in.pushed || in.first == in.stamps.size() ||
+            in.stamps[in.first] <= a.passed || in.stamps[in.first] >= stamp ||
+            !this->waits(i))
+            continue;
+        a.wake_for(i);
+        found = true;
+    }
+    return found;
 }
 
 bool Join::on_one_clock(const std::int64_t stamp) const {
@@ -386,28 +413,37 @@ bool Join::on_one_clock(const std::int64_t stamp) const {
 
 std::uint64_t Join::number(const std::optional<Running> &lead) {
     auto &a = *this->automatic;
-    a.counted.clear();
-    if (lead.has_value()) {
-        a.counted.push_back(a.inputs[lead->place].held);
-        return number_of(a.counted);
-    }
     a.newest.clear();
+    a.counted.clear();
+    a.clocks.clear();
     const auto clock_of = [&](const size_t i) { return a.inputs[i].held.clock; };
     for (size_t i = 0; i < this->inputs.size(); i++) {
         const auto &in = this->inputs[i];
         if (in.arrival_timed) continue;
+        a.clocks.push_back(clock_of(i));
+        if (lead.has_value() && clock_of(i) != clock_of(lead->place)) continue;
         const auto at = std::ranges::lower_bound(a.newest, clock_of(i), {}, clock_of);
-        if (at == a.newest.end() || clock_of(*at) != clock_of(i))
+        if (at == a.newest.end() || clock_of(*at) != clock_of(i)) {
             a.newest.insert(at, i);
-        else if (in.held_stamp > this->inputs[*at].held_stamp)
+            continue;
+        }
+        // Samples that repeat a stamp are 1 ns apart in a calculation that one of them
+        // leads, so its output of the first is beside the last of an input.
+        const auto stamp = this->inputs[*at].held_stamp;
+        if (in.held_stamp > stamp ||
+            (in.held_stamp == stamp &&
+             a.inputs[i].held.alignment < a.inputs[*at].held.alignment))
             *at = i;
     }
     for (const auto i: a.newest)
         a.counted.push_back(a.inputs[i].held);
-    return number_of(a.counted);
+    return number_of(a.counted, a.clocks);
 }
 
-std::uint64_t Join::number_of(const std::vector<Counted> &counted) {
+std::uint64_t Join::number_of(
+    const std::vector<Counted> &counted,
+    const std::vector<std::uint32_t> &clocks
+) {
     std::uint64_t hash = 14695981039346656037U;
     std::uint64_t samples = 0;
     std::uint64_t leading = 0;
@@ -421,6 +457,9 @@ std::uint64_t Join::number_of(const std::vector<Counted> &counted) {
         samples += alignment & LOW;
         leading |= alignment & LEADING;
     }
+    if (counted.size() > 1)
+        for (const auto clock: clocks)
+            add(clock);
     auto domain = mix(hash);
     samples += domain & ((1U << 28) - 1);
     // Past the last sample index, a new domain starts at index 0.

@@ -627,8 +627,8 @@ var _ = Describe("Join with no primary", func() {
 			Expect(j.Push(0, values(4, 5), stamps(3, 5.5, 7))).To(Succeed())
 			var out join.Output
 			j.Next(telem.TimeStampMax, &out)
-			var got []telem.TimeStamp
-			var vs []float64
+			got := make([]telem.TimeStamp, 0, 4)
+			vs := make([]float64, 0, 4)
 			for _, run := range out.Runs {
 				got = append(got, times(run.Time)...)
 				vs = append(vs, floats(run.Values[0])...)
