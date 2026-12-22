@@ -6,7 +6,7 @@ go test -c -o "$out/t" ./pkg/service/framer || { echo "__build 1"; exit 1; }
 cd pkg/service/framer || exit 1
 one() {
   for k in 1 2 3 4 5 6 7 8; do
-    GOMAXPROCS=2 "$out/t" --ginkgo.no-color --ginkgo.v --ginkgo.focus "stops for 2 s and comes back" > "$out/$1-$k.txt" 2>&1
+    GOMAXPROCS=1 "$out/t" --ginkgo.no-color --ginkgo.v --ginkgo.focus "stops for 2 s and comes back" > "$out/$1-$k.txt" 2>&1
     echo "__try $1-$k $? $(grep -a -m1 -o '\[FAILED\] .*' "$out/$1-$k.txt" | cut -c1-260)"
   done
 }
