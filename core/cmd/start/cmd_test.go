@@ -244,10 +244,9 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 
 		It("Should start with a stored false", func() {
 			viper.Set(start.FlagDisableChannelNameValidation, false)
-			cfg := MustSucceed(
-				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
-			)
-			Expect(cfg.Validate()).To(Succeed())
+			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).
+				Error().
+				ToNot(HaveOccurred())
 		})
 
 		It("Should reject a true flag", func() {

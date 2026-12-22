@@ -417,14 +417,14 @@ var _ = Describe("Writer", func() {
 					pathErr := MustBeOk(errors.AsType[validate.PathError](err))
 					Expect(pathErr.Path).To(Equal(path))
 				},
-				Entry("a name that is not valid", "bad name", []string{"1", "name"}),
+				Entry("a name that is not valid", "bad\x00name", []string{"1", "name"}),
 				Entry("no name", "", []string{"1", "name"}),
 			)
 			It(
 				"Should fail a create of one channel at position 0",
 				func(ctx SpecContext) {
 					ch := channel.Channel{
-						Name:     "bad name",
+						Name:     "bad\x00name",
 						DataType: telem.Float64T,
 						Virtual:  true,
 					}
