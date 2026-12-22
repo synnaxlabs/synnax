@@ -905,11 +905,12 @@ var _ = Describe("Join with no primary", func() {
 		"Should give an output to each sample that a push repeats after its load",
 		func(stored []telem.TimeStamp, loaded int, passed bool, expected []leadOutput) {
 			const s = telem.SecondTS
+			now := 10 * s
 			j := MustSucceed(join.New(join.Config{
 				Inputs:  floatInputs(2),
 				Primary: join.Automatic,
 				Live:    true,
-				Now:     func() telem.TimeStamp { return 10 * s },
+				Now:     func() telem.TimeStamp { return now },
 			}))
 			first := numbered(1, 0, []telem.TimeStamp{6 * s, 8 * s, 12 * s})
 			second := numbered(2, 0, stored)
@@ -936,6 +937,9 @@ var _ = Describe("Join with no primary", func() {
 			next()
 			if passed {
 				first.push(j, 0, 1, 2)
+				next()
+				// The join waits for the loaded samples until input 1 has stopped.
+				now = MustBeOk(j.Wake())
 				next()
 			}
 			second.push(j, 1, 1, 2)
