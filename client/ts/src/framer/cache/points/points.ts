@@ -131,6 +131,8 @@ export class Points {
   private readFailure: status.Status | null = null;
   // rejection holds the failure of the last tile a definitive failure stopped.
   private rejection: status.Status | null = null;
+  // timeFailure holds the refusal of the time of the last tile that landed.
+  private timeFailure: status.Status | null = null;
   private live: Live | null = null;
   private readonly held = new Map<string, Held>();
   private readonly pending = new Set<string>();
@@ -259,6 +261,7 @@ export class Points {
     ) {
       this.rejected.clear();
       this.rejection = null;
+      this.timeFailure = null;
       this.before.reset();
       this.after.reset();
     }
@@ -355,6 +358,7 @@ export class Points {
     const snapshot = {
       series: new MultiSeries(series),
       time: times == null ? undefined : new MultiSeries(times),
+      timeStatus: this.timeFailure ?? undefined,
       stretches: this.stretches(tiled, raw, tail),
       status: this.status(),
       end: this.end(tailSeries),
@@ -905,6 +909,10 @@ export class Points {
         this.held.set(key, { spec, ...result, block, stale: false });
         this.tileBreaker.reset();
         this.readFailure = null;
+        this.timeFailure =
+          result.denial == null
+            ? null
+            : status.fromException(result.denial, READ_FAILED);
         this.changed();
       })
       .catch((e: unknown) => {

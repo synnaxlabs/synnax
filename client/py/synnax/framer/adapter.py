@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import asyncio
 import warnings
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
@@ -71,6 +72,7 @@ class ReadFrameAdapter:
     _calculated: set[channel.Key]
     _rank: dict[channel.Key | str, int]
     _read_clock: Callable[[channel.Key], None] | None
+    _blocking: bool
     _clock_access: ClockAccess | None
     retriever: Retriever
     keys: list[channel.Key]
@@ -83,6 +85,7 @@ class ReadFrameAdapter:
         reduction: Reduction | None = None,
         timestamps_included: bool = False,
         read_clock: Callable[[channel.Key], None] | None = None,
+        blocking: bool = True,
     ):
         """
         :param timestamps_included: Also reads the index channel of each requested
@@ -91,6 +94,8 @@ class ReadFrameAdapter:
         :param read_clock: Asks the Core to read a clock, and raises AccessDenied when
             the caller may not. A frame calls it when the caller asks for a time that
             the frame lacks. Leave it out of a read that asks for no time.
+        :param blocking: Whether a frame may wait for the answer of read_clock. Pass
+            False when frames go to code on an event loop.
         """
         self.retriever = retriever
         # A min_max reduction picks the extremes of each channel on its own, so a data
@@ -108,6 +113,7 @@ class ReadFrameAdapter:
         self._calculated = set()
         self._rank = {}
         self._read_clock = read_clock
+        self._blocking = blocking
         self._clock_access = None
         self.keys = []
         self.codec = Codec()
@@ -153,7 +159,9 @@ class ReadFrameAdapter:
         )
         self.keys = [ch.key for ch in fetched]
         if self._read_clock is not None:
-            self._clock_access = ClockAccess(self._read_clock, readable=set(self.keys))
+            self._clock_access = ClockAccess(
+                self._read_clock, readable=set(self.keys), blocking=self._blocking
+            )
         self._rank = {}
         for i, key in enumerate(self.keys):
             self._rank.setdefault(key, i)
@@ -231,6 +239,16 @@ class ReadFrameAdapter:
             fr._add_time(time)
         fr._clock_access = self._clock_access
         return fr
+
+    async def ask_clocks(self, fr: Frame) -> None:
+        """Asks the Core about each clock whose time the frame lacks, off the event
+        loop, so that the frame can name a refused one.
+        """
+        if self._clock_access is None:
+            return
+        clocks = {s.clock for s in fr.series} - {0} - fr._times.keys()
+        for clock in self._clock_access.unasked(clocks):
+            await asyncio.to_thread(self._clock_access.ask, clock)
 
 
 # The key that holds the time of the channels of a write. No write looks it up.

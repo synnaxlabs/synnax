@@ -121,14 +121,43 @@ describe("A caller that may read a calculation and its input, but not their time
     await vi.waitFor(() => expectDenied(frame), POLL);
   });
 
-  it.each([
-    ["static", () => staticWindow(window)],
-    ["live", () => dynamicWindow(TimeSpan.hours(1))],
-  ])("should fail a plot of the calculation over a %s window", async (_, over) => {
+  // The decimate aggregation is that of a plot against another channel.
+  it.each(["min_max", "decimate"] as const)(
+    "should give the %s samples of a static window with the reason for no time",
+    async (aggregation) => {
+      const feed = caller.openFeed();
+      const sub = feed.subscribe({
+        keys: [calc.key],
+        window: staticWindow(window),
+        limit: { variant: "points", count: 1000, aggregation },
+      });
+      try {
+        await expect
+          .poll(() => {
+            const { series, time, timeStatus, status } = sub.value(calc.key);
+            return { samples: Array.from(series), time, timeStatus, status };
+          }, POLL)
+          .toMatchObject({
+            samples: [2, 4],
+            time: undefined,
+            timeStatus: {
+              variant: "error",
+              description: expect.stringContaining(denied),
+            },
+            status: { variant: "success" },
+          });
+      } finally {
+        sub.close();
+        await feed.close();
+      }
+    },
+  );
+
+  it("should fail a plot of the calculation over a live window", async () => {
     const feed = caller.openFeed();
     const sub = feed.subscribe({
       keys: [calc.key],
-      window: over(),
+      window: dynamicWindow(TimeSpan.hours(1)),
       limit: { variant: "points", count: 1000, aggregation: "min_max" },
     });
     try {
