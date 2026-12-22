@@ -3602,7 +3602,7 @@ TEST(ArcTests, StreamsTheStampsWrittenToACalculatedChannel) {
     };
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     for (std::uint32_t i = 0; i < stamps.size(); i++) {
-        x::telem::Series series(x::telem::Timestamp(stamps[i]));
+        x::telem::Series series{x::telem::Timestamp(stamps[i])};
         series.alignment = x::telem::Alignment(1, i);
         input_frames->emplace_back(feed.key, std::move(series));
     }
