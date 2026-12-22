@@ -1011,7 +1011,8 @@ var _ = Describe("Channels with no index", func() {
 					commit(first)
 				}
 				writeFirst(1)
-				at, want := telem.TimeStamp(2), []int64{1}
+				at := telem.TimeStamp(2)
+				want := append(make([]int64, 0, 3+3*others), 1)
 				for range others {
 					other := MustSucceed(open(ctx, writer.Config{
 						Keys:           channel.Keys{k},

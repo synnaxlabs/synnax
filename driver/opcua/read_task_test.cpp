@@ -2692,7 +2692,7 @@ TEST_F(TestReadTask, testStoresChannelsWithNoIndex) {
     for (const auto key: {a.key, b.key, this->double_channel.key}) {
         EXPECT_EQ(ASSERT_NIL_P(common::last_stored(telem, {key})), times[0]);
         const auto stored = ASSERT_NIL_P(
-            common::last_samples(telem, {key}, x::telem::Timestamp::now())
+            common::samples_from(telem, key, x::telem::FLOAT64_T, times[0])
         );
         EXPECT_EQ(samples<double>(stored, key), samples<double>(fr, key));
     }

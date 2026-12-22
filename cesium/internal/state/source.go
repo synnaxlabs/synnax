@@ -93,10 +93,7 @@ func (s *State) moveClock(
 	if released := s.core.deleting(clock, start, end); released != nil {
 		return released, nil
 	}
-	for key, seg := range w.held {
-		if p, ok := seg.vis.Pointers.Last(); ok {
-			w.last[key] = p
-		}
+	for _, seg := range w.held {
 		seg.holder = nil
 	}
 	clear(w.held)

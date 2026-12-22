@@ -468,6 +468,47 @@ TEST(OnTest, NextHandlesMultipleSeries) {
     EXPECT_FLOAT_EQ(checker2.output(0)->at<float>(0), 2.0f);
 }
 
+/// @brief it should fire once on each stamp of a clock when a repeat brings new ones.
+TEST(OnTest, NextKeepsTheNewStampsOfARepeat) {
+    OnUnderTest source(11, {{11, ::x::telem::TIMESTAMP_T, 11}});
+    const auto &s = source.s;
+    const auto &node = source.node;
+    const auto write = [&](const std::uint32_t from,
+                           const std::vector<int64_t> &stamps) {
+        auto time = ::x::telem::Series(::x::telem::TIMESTAMP_T, stamps.size());
+        for (const auto stamp: stamps)
+            time.write(::x::telem::Timestamp(stamp));
+        time.alignment = ::x::telem::Alignment(3, from);
+        s->ingest(::x::telem::Frame(11, clocked(std::move(time), 11)));
+    };
+    const auto next = [&] {
+        bool changed = false;
+        auto ctx = make_context(&changed);
+        EXPECT_NIL(node->next(ctx));
+        return changed;
+    };
+
+    write(0, {100, 101});
+    EXPECT_TRUE(next());
+
+    // The writer of other data repeats 101 and brings 102 and 103.
+    write(1, {101, 102, 103});
+    ASSERT_TRUE(next());
+    auto checker = ASSERT_NIL_P(s->node("source"));
+    const auto &time = checker.output_time(0);
+    ASSERT_EQ(time->size(), 2);
+    EXPECT_EQ(time->at<int64_t>(0), 102);
+    EXPECT_EQ(time->at<int64_t>(1), 103);
+    EXPECT_EQ(time->alignment, ::x::telem::Alignment(3, 2));
+    EXPECT_EQ(checker.output(0)->size(), 2);
+
+    // The clock brings 102 and 103 itself, and then a new stamp.
+    write(2, {102, 103});
+    EXPECT_FALSE(next());
+    write(4, {104});
+    EXPECT_TRUE(next());
+}
+
 TEST(OnTest, NextSkipsOnIndexCountMismatch) {
     OnUnderTest source(10, {{10, ::x::telem::FLOAT32_T, 11}});
     const auto &s = source.s;

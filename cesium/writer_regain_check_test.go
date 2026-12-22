@@ -88,7 +88,7 @@ var _ = Describe("Check: a channel that comes back to a writer", func() {
 				)
 				defer func() {
 					if failed {
-						println("DUMP walk", walk, strings.Join(steps, " | "))
+						GinkgoWriter.Println("walk", walk, strings.Join(steps, " | "))
 					}
 				}()
 				note := func(format string, args ...any) {

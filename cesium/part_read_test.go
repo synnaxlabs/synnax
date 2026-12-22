@@ -22,6 +22,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/place"
@@ -1261,6 +1262,7 @@ var _ = Describe("Claims over parts", func() {
 		taken *heads
 		db    *cesium.DB
 		errs  chan error
+		stop  func()
 		// chs are the channels of keys 1 to 4.
 		chs = append(
 			withIndex(1, 2, telem.Int64T),
@@ -1281,6 +1283,19 @@ var _ = Describe("Claims over parts", func() {
 			Start:    start,
 		})
 	}
+	open := func(ctx context.Context) {
+		GinkgoHelper()
+		db = MustSucceed(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(mem), heldIdentity(mem),
+			cesium.WithClock(clock), watch,
+			cesium.WithLogFileSize(minLogFileSize),
+			cesium.WithPartSize(telem.Byte),
+			cesium.WithErrorHandler(func(err error) { errs <- err }),
+		))
+		stop = StartRun(db.Run)
+	}
 	hide := func() {
 		GinkgoHelper()
 		Expect(mem.Rename(partFile, "held")).To(Succeed())
@@ -1300,16 +1315,7 @@ var _ = Describe("Claims over parts", func() {
 		mem, errs = &gateFS{FS: fs.NewMem()}, make(chan error, 10)
 		clock = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 		watch, taken = watchHeads()
-		db = MustSucceed(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(mem), heldIdentity(mem),
-			cesium.WithClock(clock), watch,
-			cesium.WithLogFileSize(minLogFileSize),
-			cesium.WithPartSize(telem.Byte),
-			cesium.WithErrorHandler(func(err error) { errs <- err }),
-		))
-		stop := StartRun(db.Run)
+		open(ctx)
 		DeferCleanup(func(ctx SpecContext) {
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
@@ -1462,40 +1468,42 @@ var _ = Describe("Claims over parts", func() {
 		Expect(takeClock()).To(refusal)
 	})
 
-	Describe("Handoff", func() {
-		var to *cesium.Writer
-		BeforeEach(func(ctx SpecContext) {
-			// Open the receiver before the write puts its start inside the part.
-			w := MustSucceed(openAt(ctx, 10*telem.SecondTS, 1))
-			to = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+	DescribeTable(
+		"Should check the commits of a writer that got a handoff against the "+
+			"stored data of a part that fails to read",
+		func(
+			ctx SpecContext,
+			again bool,
+			at telem.TimeStamp,
+			result types.GomegaMatcher,
+		) {
+			if again {
+				stop()
+				Expect(db.Close(ctx)).To(Succeed())
+				open(ctx)
+			}
+			from := MustSucceed(openAt(ctx, 10*telem.SecondTS, 1))
+			to := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels:   []cesium.ChannelKey{1},
 				Types:      testutil.Types(chs...),
 				Clock:      1,
 				Start:      2 * telem.SecondTS,
 				Inheriting: true,
 			}))
-			DeferCleanup(func(ctx SpecContext) { Expect(to.Close(ctx)).To(Succeed()) })
-			Expect(w.Close(ctx)).To(Succeed())
-		})
-
-		It("Should check a handoff against the records that parts hold", func(
-			ctx SpecContext,
-		) {
-			// The last commit of the key is before the part, so the claim of to starts
-			// at the start of to.
-			Expect(write(ctx, db, 500*telem.MillisecondTS, telem.UnaryFrame(
-				cesium.ChannelKey(1),
-				telem.NewSeriesV(500*telem.MillisecondTS),
-			), chs...)).To(Succeed())
-			from := MustSucceed(openAt(ctx, 10*telem.SecondTS, 1))
-			DeferCleanup(func(ctx SpecContext) {
-				Expect(from.Close(ctx)).To(Succeed())
-			})
-			Expect(db.Handoff(ctx, 1, from, to)).To(MatchError(place.ErrCorrupt))
-			restore()
-			Expect(db.Handoff(ctx, 1, from, to)).To(refusal)
-		})
-	})
+			Expect(db.Handoff(ctx, 1, from, to)).To(Succeed())
+			MustSucceed2(to.Write(ctx, telem.UnaryFrame(
+				cesium.ChannelKey(1), telem.NewSeriesSecondsTSV(at),
+			), nil))
+			_, _, err := to.Commit(ctx, nil)
+			Expect(errors.Join(err, to.Close(ctx), from.Close(ctx))).To(result)
+		},
+		Entry("at a stamp in the part", false, telem.TimeStamp(2),
+			MatchError(place.ErrCorrupt)),
+		Entry("after the part", false, telem.TimeStamp(4), Succeed()),
+		Entry("at a stamp in the part, after a reopen", true, telem.TimeStamp(2),
+			MatchError(place.ErrCorrupt)),
+		Entry("after the part, after a reopen", true, telem.TimeStamp(4), Succeed()),
+	)
 
 	Describe("Channel deletes", func() {
 		// removed reports whether the directory of key is gone.

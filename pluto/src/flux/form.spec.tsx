@@ -774,6 +774,34 @@ describe("useForm", () => {
       expect(result.current.notifications).toEqual([]);
     });
 
+    it("should put the error of a create in a list of one on the field", async () => {
+      const { result, focused, save } = await renderRefused(
+        new PathError(
+          ["0", "config", "display_name"],
+          new ValidationError("a record named Kiln already exists"),
+        ),
+      );
+      expect(await save().settled()).toBe(false);
+      expect(result.current.form.get(refused.config.displayName).status).toMatchObject({
+        variant: "error",
+        message: "A record named Kiln already exists",
+      });
+      expect(focused).toHaveBeenCalledWith("config.displayName");
+      expect(result.current.notifications).toEqual([]);
+    });
+
+    it("should show the error of another record of a create in a toast", async () => {
+      const { result, focused, save } = await renderRefused(
+        new PathError(
+          ["1", "config", "display_name"],
+          new ValidationError("must be unique"),
+        ),
+      );
+      expect(await save().settled()).toBe(false);
+      await expectToast(result, "1.config.display_name: must be unique");
+      expect(focused).not.toHaveBeenCalled();
+    });
+
     it("should show the error in a toast when only a part above the value takes focus", async () => {
       const { result, save } = await renderRefused(
         new PathError(["config", "owner"], new ValidationError("must exist")),

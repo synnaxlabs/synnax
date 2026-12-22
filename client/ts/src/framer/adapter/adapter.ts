@@ -311,16 +311,26 @@ export class WriteAdapter {
    * channel takes the clock that is the index of no channel.
    *
    * @param groups - The time groups that the open declared. Then clocks holds the clock
-   * of each group, in their order, and an index channel in no group is its own clock.
+   * of each group, in their order. A channel in no group whose index channel also times
+   * a group takes the clock of that group.
    */
   setClocks(clocks: channel.Key[], groups?: channel.Key[][]): void {
     const stored = [...this.byKey.values()].filter((c) => !c.virtual);
     if (groups != null) {
       const grouped = new Map(groups.flatMap((g, i) => g.map((k) => [k, clocks[i]])));
+      // The Core copies the time of a group under each index channel of the group, and
+      // refuses a write that holds one of them too.
+      const byIndex = new Map<channel.Key, channel.Key>();
+      stored.forEach((c) => {
+        const clock = grouped.get(c.key);
+        if (clock != null) byIndex.set(c.index, clock);
+      });
       this.clocks = new Map();
       stored.forEach((c) => {
-        const clock = grouped.get(c.key) ?? (c.isIndex ? c.key : undefined);
-        if (clock != null) this.clocks.set(c.key, clock);
+        const clock = c.isIndex
+          ? c.key
+          : (grouped.get(c.key) ?? byIndex.get(c.index) ?? c.index);
+        if (clock !== 0) this.clocks.set(c.key, clock);
       });
       return;
     }

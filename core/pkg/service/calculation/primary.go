@@ -33,27 +33,125 @@ import (
 // of their 16 intervals.
 const rateSamples = 17
 
-// LastSamples returns the last 17 stored samples of ch before end, or fewer when fewer
-// exist, with their stamps: the samples that a join holds for ch at its first stamp,
-// which rate ch by their 16 intervals. The samples have the data type of ch, also those
-// from before a change of it. It returns only the samples after the last segment that
-// does not convert to that type. A virtual channel stores none.
-func LastSamples(
+// LastSample returns the last stored sample of ch before end, whatever its age, with
+// its stamp: the sample that a join holds for ch at its first stamp. The sample has the
+// data type of ch, also when it is from before a change of it. It returns empty series
+// when ch has no sample before end, or when the sample does not convert to that type. A
+// virtual channel stores none.
+func LastSample(
 	ctx context.Context,
 	frm *framer.Service,
 	ch channel.Channel,
 	end telem.TimeStamp,
 ) (data, time telem.Series, err error) {
+	return storedSamples(ctx, frm, ch, end, end, 1)
+}
+
+const (
+	// loadChunk is how many samples SamplesFrom reads at once. It reads those of a
+	// variable type one at a time, since each can be large.
+	loadChunk = 1 << 10
+	// mostSamples and mostBytes are what a live join keeps of an input, so SamplesFrom
+	// reads no further back.
+	mostSamples = 1 << 16
+	mostBytes   = 64 << 20
+)
+
+// SamplesFrom returns the newest stored sample of ch at or before at and each later
+// one, with their stamps: what a live join whose first stamp is at can need from the
+// store. It can also return samples from before those. The samples have the data type
+// of
+// ch, and it returns only those after the last segment that does not convert to it. It
+// reads back from the newest sample, and stops after 65,536 samples or 64 MiB. A
+// virtual channel stores none.
+func SamplesFrom(
+	ctx context.Context,
+	frm *framer.Service,
+	ch channel.Channel,
+	at telem.TimeStamp,
+) (data, time telem.Series, err error) {
+	chunk := int64(loadChunk)
+	if ch.DataType.IsVariable() {
+		chunk = 1
+	}
+	return storedSamples(ctx, frm, ch, at, telem.TimeStampMax, chunk)
+}
+
+// storedSamples returns what SamplesFrom does, of the samples before end. It reads
+// chunk samples at a time.
+func storedSamples(
+	ctx context.Context,
+	frm *framer.Service,
+	ch channel.Channel,
+	at, end telem.TimeStamp,
+	chunk int64,
+) (data, time telem.Series, err error) {
 	if ch.Virtual {
 		return data, time, nil
 	}
-	fr, err := lastSamples(ctx, frm, channel.Keys{ch.Key()}, end)
+	it, err := frm.OpenIterator(ctx, framer.IteratorConfig{
+		Keys:      channel.Keys{ch.Key()},
+		Bounds:    telem.TimeRange{Start: telem.TimeStampMin, End: end},
+		ChunkSize: chunk,
+	})
 	if err != nil {
 		return data, time, err
 	}
-	data = flatten(newestOf(fr.Get(ch.Key()), ch.DataType))
-	time = flatten(telem.MultiSeries{Series: stampsOf(fr, ch)})
+	var (
+		samples, stamps telem.MultiSeries
+		count           int64
+		size            telem.Size
+	)
+	// The loop appends the newest series first, so that each step costs only its own
+	// samples.
+	for ok := it.SeekLast() && it.Prev(framer.IteratorAutoSpan); ok; {
+		fr := it.Value()
+		read, times := fr.Get(ch.Key()), stampsOf(fr, ch)
+		slices.Reverse(read.Series)
+		samples.Series = append(samples.Series, read.Series...)
+		count, size = count+read.Len(), size+sizeOf(read)
+		reached := reaches(times, at)
+		slices.Reverse(times)
+		stamps.Series = append(stamps.Series, times...)
+		ok = !reached && count < mostSamples && size < mostBytes &&
+			it.Prev(framer.IteratorAutoSpan)
+	}
+	slices.Reverse(samples.Series)
+	slices.Reverse(stamps.Series)
+	if err = errors.Combine(it.Error(), it.Close()); err != nil {
+		return data, time, err
+	}
+	time = flatten(stamps)
+	newest, _, ok := lo.FindLastIndexOf(
+		samples.Series,
+		func(s telem.Series) bool { return s.Len() > 0 },
+	)
+	if !ok || time.Len() == 0 {
+		return telem.Series{}, telem.Series{}, nil
+	}
+	// With no later sample, the last one is the only one to hold. It converts alone, so
+	// an older one that the data type of ch does not hold cannot drop it. A read never
+	// splits a run of equal stamps, which an upgraded root can hold, and a join would
+	// skip each of them after the first.
+	if time.ValueAt[telem.TimeStamp](-1) <= at {
+		samples.Series = []telem.Series{newest.Last()}
+	}
+	data = flatten(newestOf(samples, ch.DataType))
 	return data, lastOf(time, data.Len()), nil
+}
+
+func sizeOf(m telem.MultiSeries) telem.Size {
+	return lo.SumBy(m.Series, func(s telem.Series) telem.Size { return s.Size() })
+}
+
+// reaches returns true when stamps, which rise, hold one at or before at.
+func reaches(stamps []telem.Series, at telem.TimeStamp) bool {
+	for _, s := range stamps {
+		if s.Len() > 0 {
+			return s.ValueAt[telem.TimeStamp](0) <= at
+		}
+	}
+	return false
 }
 
 // newestOf returns the series of m after the last one that does not convert to dt,
@@ -81,37 +179,7 @@ func lastOf(s telem.Series, n int64) telem.Series {
 	}
 	s.Data = s.Data[drop*int64(telem.TimestampT.Density()):]
 	s.Alignment = s.Alignment.AddSamples(uint32(drop) * s.Multiple())
-	if n > 0 {
-		s.TimeRange.Start = s.ValueAt[telem.TimeStamp](0)
-	}
 	return s
-}
-
-// lastSamples returns the last 17 stored samples of each of keys before end, or fewer
-// when fewer exist. Each series of a data channel comes with the stamps of its index
-// for the same alignments, unless keys holds the index.
-func lastSamples(
-	ctx context.Context,
-	frm *framer.Service,
-	keys channel.Keys,
-	end telem.TimeStamp,
-) (framer.Frame, error) {
-	it, err := frm.OpenIterator(ctx, framer.IteratorConfig{
-		Keys:      keys,
-		Bounds:    telem.TimeRange{Start: telem.TimeStampMin, End: end},
-		ChunkSize: rateSamples,
-	})
-	if err != nil {
-		return framer.Frame{}, err
-	}
-	var fr framer.Frame
-	if it.SeekLast() && it.Prev(framer.IteratorAutoSpan) {
-		fr = it.Value()
-	}
-	if err = errors.Combine(it.Error(), it.Close()); err != nil {
-		return framer.Frame{}, err
-	}
-	return fr, nil
 }
 
 // flatten returns the samples of m in one series, with the alignment of its first.
@@ -124,6 +192,34 @@ func flatten(m telem.MultiSeries) telem.Series {
 		s.Data, s.TimeRange = m.Data(), m.TimeRange()
 	}
 	return s
+}
+
+// lastSamples returns the last n stored samples of each of keys before end, or fewer
+// when fewer exist. Each series of a data channel comes with the stamps of its index
+// for the same alignments, unless keys holds the index.
+func lastSamples(
+	ctx context.Context,
+	frm *framer.Service,
+	keys channel.Keys,
+	end telem.TimeStamp,
+	n int64,
+) (framer.Frame, error) {
+	it, err := frm.OpenIterator(ctx, framer.IteratorConfig{
+		Keys:      keys,
+		Bounds:    telem.TimeRange{Start: telem.TimeStampMin, End: end},
+		ChunkSize: n,
+	})
+	if err != nil {
+		return framer.Frame{}, err
+	}
+	var fr framer.Frame
+	if it.SeekLast() && it.Prev(framer.IteratorAutoSpan) {
+		fr = it.Value()
+	}
+	if err = errors.Combine(it.Error(), it.Close()); err != nil {
+		return framer.Frame{}, err
+	}
+	return fr, nil
 }
 
 // medianInterval returns the median interval between the stamps of series, a read of an
@@ -223,6 +319,7 @@ func (s *Service) pick(
 			s.framer,
 			channel.Keys{timeKey(in)},
 			telem.TimeStampMax,
+			rateSamples,
 		)
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {

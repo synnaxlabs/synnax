@@ -21,7 +21,6 @@ import {
   deep,
   type destructor,
   state,
-  strings,
   TimeSpan,
 } from "@synnaxlabs/x";
 import {
@@ -36,6 +35,7 @@ import {
 } from "react";
 import type { z } from "zod";
 
+import { refusalText } from "@/flux/errors";
 import {
   errorResult,
   loadingResult,
@@ -266,12 +266,14 @@ const markRefusedField = <Schema extends z.ZodType<query.Data>>(
   written: z.infer<Schema>,
 ): boolean => {
   if (!PathError.matchExact(error)) return false;
-  const { path: camel } = caseconv.snakeToCamelPath(error.path, { schema });
+  // A create of one record sends a list of one, so its error starts with position 0.
+  const [first, ...rest] = error.path;
+  const own = rest.length > 0 && first === "0" ? rest : error.path;
+  const { path: camel } = caseconv.snakeToCamelPath(own, { schema });
   const path = deep.resolvePath(camel.join(deep.SEPARATOR), written);
   if (!deep.equal(deep.get(form.value(), path), deep.get(written, path))) return false;
   const target = deep.target(path);
-  const field = strings.toSentence(deep.element(path, -1));
-  const message = `${field} ${error.error.message}`;
+  const message = refusalText(deep.element(path, -1), error.error.message);
   form.setStatus(target, { key: path, variant: "error", message });
   if (form.focus(target, { optional: true, exact: true })) return true;
   form.clearStatus(target);

@@ -239,6 +239,35 @@ class TestTimeGroups:
         assert list(idx_a.read(sy.TimeRange.MAX)) == stamps
         assert list(idx_b.read(sy.TimeRange.MAX)) == stamps
 
+    def test_channel_in_no_group(self, client: sy.Synnax) -> None:
+        """Should store a channel in no group at the times of its index channel, also
+        when that index channel times a group."""
+        _, a = create_indexed(client, sy.DataType.FLOAT64)
+        idx_b, b = create_indexed(client, sy.DataType.FLOAT64)
+        idx_c, c = create_indexed(client, sy.DataType.FLOAT64)
+        d = client.channels.create(
+            name=random_name(), index=idx_b.key, data_type=sy.DataType.FLOAT64
+        )
+        stamps = seconds_linspace(1, count=2)
+        with client.open_writer(
+            stamps[0], [a.key, b.key, c.key, d.key], time_groups=[[a.key, b.key]]
+        ) as w:
+            w.write(
+                {
+                    "time": stamps[:1],
+                    a.key: [1.0],
+                    b.key: [2.0],
+                    c.key: [3.0],
+                    d.key: [4.0],
+                }
+            )
+            w.write({"time": stamps[1:], c.key: [5.0]})
+            w.commit()
+        assert list(idx_b.read(sy.TimeRange.MAX)) == stamps[:1]
+        assert list(d.read(sy.TimeRange.MAX)) == [4.0]
+        assert list(idx_c.read(sy.TimeRange.MAX)) == stamps
+        assert list(c.read(sy.TimeRange.MAX)) == [3.0, 5.0]
+
     @pytest.mark.asyncio
     async def test_two_groups_async(self, client: sy.Synnax) -> None:
         """Should write two groups through an async writer."""
