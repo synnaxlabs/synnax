@@ -1492,6 +1492,63 @@ var _ = Describe("Calculation", Ordered, func() {
 			}
 		})
 
+		It(
+			"Should keep the state of a calculation when a request replaces it with one "+
+				"that reads it",
+			func(ctx SpecContext) {
+				base := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Int64T,
+					Virtual:  true,
+				}
+				Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &base)
+				})).To(Succeed())
+				peak := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: "return " + base.Name,
+					Operations: []calcsvc.Operation{{Variant: calcsvc.MaxOperation{}}},
+				}))
+				doubled := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: "return " + peak.Name + " * 2",
+				}))
+				rm := c.OpenRequestManager()
+				defer func() { Expect(rm.Close()).To(Succeed()) }()
+				Expect(rm.Set(ctx, channel.Keys{peak.Key()})).To(Succeed())
+				sCtx, cancel := signal.WithCancel(ctx)
+				defer cancel()
+				w := MustOpen(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Start:          telem.SecondTS,
+					Keys:           channel.Keys{base.Key()},
+					ControlSubject: testSubject,
+				}))
+				streamer := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
+					Keys:        channel.Keys{peak.Key(), doubled.Key()},
+					SendOpenAck: new(true),
+				}))
+				_, sOutlet := confluencetestutil.Attach(streamer, 1)
+				streamer.Flow(sCtx)
+				Eventually(sOutlet.Outlet()).Should(Receive())
+				var res framer.StreamerResponse
+				Expect(w.Write(clocked(frame.NewUnary(
+					base.Key(), telem.NewSeriesV[int64](10),
+				)))).To(BeTrue())
+				Eventually(sOutlet.Outlet()).Should(Receive(&res))
+				Expect(res.Frame.Get(peak.Key()).Series).
+					To(ConsistOf(MatchSeriesDataV[int64](10)))
+				Expect(rm.Set(ctx, channel.Keys{doubled.Key()})).To(Succeed())
+				Expect(w.Write(clocked(frame.NewUnary(
+					base.Key(), telem.NewSeriesV[int64](5),
+				)))).To(BeTrue())
+				Eventually(sOutlet.Outlet()).Should(Receive(&res))
+				Expect(res.Frame.Get(doubled.Key()).Series).
+					To(ConsistOf(MatchSeriesDataV[int64](20)))
+			},
+		)
+
 		Describe("Reset Channels", func() {
 			var base, sig channel.Channel
 			// Requests only calc, writes [10, 20, 30] with the signal off, then [5, 7]

@@ -473,7 +473,8 @@ TEST(OnTest, NextKeepsTheNewStampsOfARepeat) {
     OnUnderTest source(11, {{11, ::x::telem::TIMESTAMP_T, 11}});
     const auto &s = source.s;
     const auto &node = source.node;
-    const auto write = [&](const std::uint32_t from, std::vector<int64_t> stamps) {
+    const auto write = [&](const std::uint32_t from,
+                           const std::vector<int64_t> &stamps) {
         auto time = ::x::telem::Series(::x::telem::TIMESTAMP_T, stamps.size());
         for (const auto stamp: stamps)
             time.write(::x::telem::Timestamp(stamp));

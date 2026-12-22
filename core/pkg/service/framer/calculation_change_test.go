@@ -10,6 +10,8 @@
 package framer_test
 
 import (
+	"sync"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -35,6 +37,11 @@ var _ = Describe("Calculations while others change", func() {
 		before, after = 50, 50
 		// changes is how often each change repeats.
 		changes = 5
+		// ahead is how many samples the writer can be ahead of the stream, so that it
+		// writes during a change and the stream does not fall far behind.
+		ahead = 16
+		// timeout bounds each wait for the stream.
+		timeout = 30 * time.Second
 	)
 	type env struct {
 		rename func(ctx SpecContext, ch channel.Channel, name string)
@@ -149,20 +156,19 @@ var _ = Describe("Calculations while others change", func() {
 				ControlSubject: testSubject,
 			}))
 			var (
-				written            int
-				doubled, average   []float32
-				wantDouble, wantAv []float32
-				rate, wantRate     []float64
-				take               = func(res framer.StreamerResponse) {
-					for _, s := range res.Frame.Get(e.doubled.Key()).Series {
-						doubled = append(doubled, s.Unmarshal[float32]()...)
-					}
-					for _, s := range res.Frame.Get(e.average.Key()).Series {
-						average = append(average, s.Unmarshal[float32]()...)
-					}
-					for _, s := range res.Frame.Get(e.rate.Key()).Series {
-						rate = append(rate, s.Unmarshal[float64]()...)
-					}
+				mu          sync.Mutex
+				doubled     []float32
+				average     []float32
+				rate        []float64
+				written     int
+				wantDouble  []float32
+				wantAverage []float32
+				wantRate    []float64
+				changed     atomic.Bool
+				received    = func() int {
+					mu.Lock()
+					defer mu.Unlock()
+					return min(len(doubled), len(average), len(rate))
 				}
 				write = func() {
 					GinkgoHelper()
@@ -176,55 +182,53 @@ var _ = Describe("Calculations while others change", func() {
 					))).To(BeTrue())
 					wantDouble = append(wantDouble, float32(2*written))
 					// The average of 1 to n is (n + 1) / 2.
-					wantAv = append(wantAv, float32(written+1)/2)
+					wantAverage = append(wantAverage, float32(written+1)/2)
 					// The input grows by 1 each second, and the first sample has no
 					// rate.
 					wantRate = append(wantRate, float64(min(written-1, 1)))
-					for next := time.After(time.Millisecond); ; {
-						select {
-						case res := <-outlet.Outlet():
-							take(res)
-							continue
-						case <-next:
-						}
-						return
-					}
+					Eventually(received).WithTimeout(timeout).
+						Should(BeNumerically(">=", written-ahead))
 				}
-				done = make(chan struct{})
 			)
+			// The collector ends when closeStream closes the outlet.
+			go func() {
+				for res := range outlet.Outlet() {
+					mu.Lock()
+					for _, s := range res.Frame.Get(e.doubled.Key()).Series {
+						doubled = append(doubled, s.Unmarshal[float32]()...)
+					}
+					for _, s := range res.Frame.Get(e.average.Key()).Series {
+						average = append(average, s.Unmarshal[float32]()...)
+					}
+					for _, s := range res.Frame.Get(e.rate.Key()).Series {
+						rate = append(rate, s.Unmarshal[float64]()...)
+					}
+					mu.Unlock()
+				}
+			}()
 			for range before {
 				write()
 			}
 			go func() {
 				defer GinkgoRecover()
-				defer close(done)
+				defer changed.Store(true)
 				for range changes {
 					change(ctx, e)
 				}
 			}()
-			for changing := true; changing; {
+			for !changed.Load() {
 				write()
-				select {
-				case <-done:
-					changing = false
-				default:
-				}
 			}
 			for range after {
 				write()
 			}
-			for idle := false; !idle &&
-				min(len(doubled), len(average), len(rate)) < written; {
-				select {
-				case res := <-outlet.Outlet():
-					take(res)
-				case <-time.After(5 * time.Second):
-					idle = true
-				}
-			}
-			Expect(doubled).To(Equal(wantDouble))
-			Expect(average).To(Equal(wantAv))
-			Expect(rate).To(Equal(wantRate))
+			Eventually(func(g Gomega) {
+				mu.Lock()
+				defer mu.Unlock()
+				g.Expect(doubled).To(Equal(wantDouble))
+				g.Expect(average).To(Equal(wantAverage))
+				g.Expect(rate).To(Equal(wantRate))
+			}).WithTimeout(timeout).Should(Succeed())
 		},
 		Entry("when another stream opens and closes a calculation of the same input",
 			func(ctx SpecContext, e env) {
