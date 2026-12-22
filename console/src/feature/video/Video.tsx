@@ -24,10 +24,17 @@ const Internal: Panel.Content = () => {
   const key = Base.useKey();
   const dispatch = Session.useDispatch();
   const visible = Session.Panel.useSelectIsTabVisible();
-  const hasChannel = Boolean(Base.useChannel());
+  const channel = Base.useChannel();
+  const hasChannel = Boolean(channel);
   const editable = Access.useUpdateGranted(video.resourceID(key));
   // A tab that opens again holds no old picture, so it always opens live.
   const [paused, setPaused] = useState(false);
+  // The held picture is of the old channel, so a new channel opens live too.
+  const [shown, setShown] = useState(channel);
+  if (shown !== channel) {
+    setShown(channel);
+    setPaused(false);
+  }
   const showToolbar = () => {
     dispatch(Session.Nav.showBottom({}));
   };
@@ -57,7 +64,7 @@ const Internal: Panel.Content = () => {
 export const Video: Panel.Content = () => {
   const { key } = PPanel.useTabResource();
   return (
-    <Vis.GPUBoundary name="Video">
+    <Vis.GPUBoundary name="Video views">
       <Base.Suspended videoKey={key}>
         <Internal />
       </Base.Suspended>

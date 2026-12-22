@@ -85,6 +85,23 @@ describe("Video tab content", () => {
     expect(await screen.findByText("Waiting for a keyframe")).toBeTruthy();
   });
 
+  it("should return to live when the channel of the view changes", async () => {
+    const { key: channel } = await createCameraChannel();
+    const { key: other } = await createCameraChannel();
+    const { key } = await renderVideo(Content, { video: { channel } });
+    fireEvent.click(await screen.findByRole("button", PAUSE));
+    expect(await screen.findByText("Paused")).toBeTruthy();
+    await act(
+      async () =>
+        await client.videos.dispatch(
+          key,
+          video.set({ path: ["channel"], value: other }),
+        ),
+    );
+    expect(await screen.findByText("Waiting for a keyframe")).toBeTruthy();
+    expect(screen.queryByText("Paused")).toBeNull();
+  });
+
   it("should let a viewer pause", async () => {
     const { key: channel } = await createCameraChannel();
     await renderVideo(Content, {
