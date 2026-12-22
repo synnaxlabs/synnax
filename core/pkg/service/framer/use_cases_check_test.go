@@ -982,9 +982,8 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 	// longer than an input takes to stop. pair is what they send again and again. Live
 	// can differ from history only within the frame that the pause cuts and the last
 	// sample of flow before it, by at most cut outputs. Pressure leads and waits for no
-	// other input, so when it comes first,
-	// live holds the value of flow from the frame before, and only the stamps are
-	// equal.
+	// other input, so when it comes first, live holds the value of flow from the frame
+	// before, and only the stamps are equal.
 	DescribeTable("Should equal history across a pause of both inputs",
 		func(ctx SpecContext, frameSize int, pair string, stampsPause bool, cut int) {
 			const step = 4 * telem.Millisecond
