@@ -78,7 +78,7 @@ inline std::pair<pb::TimeRange, x::errors::Error> TimeRange::to_proto() const {
     pb::TimeRange pb;
     pb.set_start(this->start.to_proto());
     pb.set_end(this->end.to_proto());
-    return {pb, x::errors::NIL};
+    return {std::move(pb), x::errors::NIL};
 }
 
 inline std::pair<TimeRange, x::errors::Error>
@@ -86,6 +86,6 @@ TimeRange::from_proto(const pb::TimeRange &pb) {
     TimeRange cpp{};
     cpp.start = Timestamp::from_proto(pb.start());
     cpp.end = Timestamp::from_proto(pb.end());
-    return {cpp, x::errors::NIL};
+    return {std::move(cpp), x::errors::NIL};
 }
 }
