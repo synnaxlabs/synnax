@@ -136,6 +136,9 @@ Type enum {
     rtsp_camera      = "rtsp_camera" {
         @doc value "identifies an RTSP camera."
     }
+    video            = "video" {
+        @doc value "identifies a video view."
+    }
 
     @doc value           "is the type of the resource."
     @pb legacy_numbers

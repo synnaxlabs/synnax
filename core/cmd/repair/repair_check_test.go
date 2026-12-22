@@ -27,10 +27,8 @@ import (
 var _ = Describe("Repair check", func() {
 	It("Should repair on the answer yes, written in full", func(ctx SpecContext) {
 		dir := GinkgoT().TempDir()
-		l, closeLayer := openDir(ctx, dir, false)
-		commit(ctx, l, 1)
-		closeLayer()
-		l, closeLayer = openDir(ctx, dir, true)
+		createOld(ctx, dir, 1)
+		l, closeLayer := openDir(ctx, dir)
 		commit(ctx, l, 2)
 		Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
 		closeLayer()

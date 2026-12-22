@@ -33,7 +33,6 @@ var _ = Describe("Orphan pass", func() {
 				ctx,
 				"",
 				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 			))
 		}

@@ -60,7 +60,6 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 				opts,
 				cesium.WithFS(syncFaultFS{FS: fs, faults: &faults}),
 				heldIdentity(fs),
-				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithErrorHandler(func(err error) { reports <- err }),
 			)...,
@@ -2567,7 +2566,6 @@ var _ = Describe("A switch to the clock while skip holds a channel of data", fun
 				db = mustOpenDBOnFS(
 					ctx,
 					openFS(),
-					cesium.WithPointerLog(),
 					cesium.WithErrorHandler(func(err error) { reports <- err }),
 				)
 				idx = GenerateChannelKey()
@@ -2835,9 +2833,7 @@ var _ = Describe("A switch to the clock while skip holds a channel of data", fun
 	}
 })
 
-var _ = DescribeTableSubtree("An unstored writer of data against stored stamps", func(
-	pointerLog bool,
-) {
+var _ = Describe("An unstored writer of data against stored stamps", func() {
 	var (
 		db        *cesium.DB
 		idx, data cesium.ChannelKey
@@ -2845,11 +2841,7 @@ var _ = DescribeTableSubtree("An unstored writer of data against stored stamps",
 	)
 	BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 	BeforeEach(func(ctx SpecContext) {
-		var opts []cesium.Option
-		if pointerLog {
-			opts = append(opts, cesium.WithPointerLog())
-		}
-		db = mustOpenDBOnFS(ctx, xfs.NewMem(), opts...)
+		db = mustOpenDBOnFS(ctx, xfs.NewMem())
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		chs = withIndex(idx, data, telem.Int64T)
 	})
@@ -2903,7 +2895,7 @@ var _ = DescribeTableSubtree("An unstored writer of data against stored stamps",
 		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Count()).
 			To(BeZero())
 	})
-}, Entry("old layout", false), Entry("pointer log", true))
+})
 
 var _ = Describe("A Sync of a writer of data against an idle clock", func() {
 	const channels = 200
@@ -2922,7 +2914,6 @@ var _ = Describe("A Sync of a writer of data against an idle clock", func() {
 		db = mustOpenDBOnFS(
 			ctx,
 			xfs.NewMem(),
-			cesium.WithPointerLog(),
 			cesium.WithLogDeleteReserve(64<<10),
 		)
 		idx = GenerateChannelKey()

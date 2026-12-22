@@ -99,7 +99,6 @@ var _ = Describe("Repair of a damaged tail over parts", func() {
 			re := mustOpenDBOnFS(
 				ctx,
 				crash,
-				cesium.WithPointerLog(),
 				cesium.WithFileSizeCap(4096*telem.Byte),
 				cesium.WithPartSize(telem.Byte),
 				cesium.WithErrorHandler(func(err error) {

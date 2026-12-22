@@ -212,41 +212,9 @@ var _ = Describe("Calculation", func() {
 			output := retrieveChannel(ctx, res.Calculations[0].Output)
 			Expect(output.Name).To(Equal(name))
 			Expect(output.Virtual).To(BeTrue())
+			Expect(output.Index()).To(BeZero())
 			Expect(output.DataType).To(Equal(input.DataType))
 			Expect(output.Group).To(Equal(&g.Key))
-		})
-
-		Describe("Index", func() {
-			var output channel.Channel
-			BeforeEach(func(ctx SpecContext) {
-				res := MustSucceed(createInput(ctx, apicalculation.Input{
-					Calculation: calculation.Calculation{Expression: "return 2"},
-					Name:        "made_" + uuid.New().String()[:8],
-				}))
-				output = retrieveChannel(ctx, res.Calculations[0].Output)
-				Expect(output.Index()).ToNot(BeZero())
-			})
-
-			It("Should delete the index of a made output with the output", func(
-				ctx SpecContext,
-			) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.Channel.NewWriter(tx).Delete(ctx, output.Key(), false)
-				})).To(Succeed())
-				Expect(svc.Channel.NewRetrieve().
-					Where(channel.MatchKeys(output.Index())).
-					Exists(ctx, db)).To(BeFalse())
-			})
-
-			It("Should move the index of a made output with the output", func(
-				ctx SpecContext,
-			) {
-				g := createGroup(ctx)
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.Channel.NewWriter(tx).SetGroup(ctx, &g.Key, output.Key())
-				})).To(Succeed())
-				Expect(retrieveChannel(ctx, output.Index()).Group).To(Equal(&g.Key))
-			})
 		})
 
 		It("Should give a made output its description", func(ctx SpecContext) {

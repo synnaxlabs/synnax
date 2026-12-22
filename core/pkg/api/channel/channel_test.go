@@ -400,8 +400,7 @@ var _ = Describe("Service", func() {
 		)
 
 		It(
-			"Should return the key of each channel that it deletes, the unused index of "+
-				"a calculated channel included",
+			"Should return the key of each channel that it deletes, by key and by name",
 			func(ctx SpecContext) {
 				creator := calctestutil.Creator{
 					DB:          db,
@@ -420,7 +419,6 @@ var _ = Describe("Service", func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Create(ctx, &named)
 				})).To(Succeed())
-				Expect(calc.Index()).ToNot(BeZero())
 				deleter := MustSucceed(rbactestutil.CreateUser(
 					ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
 				))
@@ -438,7 +436,7 @@ var _ = Describe("Service", func() {
 						Names: []string{named.Name},
 					},
 				))
-				Expect(res.Keys).To(ConsistOf(calc.Key(), calc.Index(), named.Key()))
+				Expect(res.Keys).To(ConsistOf(calc.Key(), named.Key()))
 			},
 		)
 

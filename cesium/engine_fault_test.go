@@ -57,7 +57,6 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 			"",
 			cesium.WithFS(syncFaultFS{FS: mem, faults: faults}),
 			heldIdentity(mem),
-			cesium.WithPointerLog(),
 			cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 			cesium.WithLogFileSize(8*log.MinDeleteReserve),
 			cesium.WithErrorHandler(func(err error) {
@@ -521,7 +520,6 @@ var _ = Describe("Dead segments on the pointer log, with a failed unlink", func(
 				ctx,
 				"",
 				cesium.WithFS(syncFaultFS{FS: xfs.NewMem(), faults: faults}),
-				cesium.WithPointerLog(),
 				cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 				cesium.WithLogFileSize(8*log.MinDeleteReserve),
 				cesium.WithErrorHandler(func(err error) {
