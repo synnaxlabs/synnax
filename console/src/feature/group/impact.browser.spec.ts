@@ -539,6 +539,20 @@ describe("folder impact dialog", () => {
       );
     });
 
+    it("should refuse a member whose name the parent holds before it lists a program to edit", async () => {
+      const parent = await createFolder();
+      const folder = await createFolder(parent);
+      const ch = await createChannel(folder);
+      await createChannel(parent, ch.name);
+      const program = await createProgram(pathOf(parent.name, folder.name, ch.name));
+      await pressInMenu("Ungroup", folder, parent);
+      await screen.findByText(
+        `A channel named ${ch.name} already exists in the same group`,
+      );
+      expect(screen.queryByText(program.name)).toBeNull();
+      expect(await channelKeysIn(folder)).toEqual([ch.key]);
+    });
+
     it("should list the records that show a moved channel in place of a deleted one", async () => {
       const parent = await createFolder();
       const folder = await createFolder(parent);
