@@ -177,12 +177,7 @@ func (d Dashes) RewriteAll(ctx context.Context, srcs []Source) ([]Result, error)
 // quotes, and the first use of each name with a Dash.
 func (d Dashes) Rewrite(ctx context.Context, src Source) (Result, error) {
 	res := Result{Text: src.Text, Parsed: true}
-	var names []identifier
-	identifiers(src.Text, dashedNames, func(id identifier) {
-		if !id.quoted && isDashed(id.name) {
-			names = append(names, id)
-		}
-	})
+	names := bareDashed(src.Text)
 	if len(names) == 0 {
 		return res, nil
 	}
@@ -234,15 +229,8 @@ func (d Dashes) Rewrite(ctx context.Context, src Source) (Result, error) {
 	last := 0
 	for _, id := range names {
 		ref, isChannel := channels[id.start]
-		name, declared := d.locals[id.name]
-		switch {
-		case isChannel:
-			name = parser.QuotePath(id.name)
-		case !declared && id.member && !t.parts(ctx, id):
-			// An imported file does not hold the modules that it imports.
-			name = strings.ReplaceAll(id.name, "-", "_")
-		case !declared,
-			!t.declared.Contains(id.name) && !id.member && t.parts(ctx, id):
+		name, ok := d.newName(ctx, t, id, isChannel)
+		if !ok {
 			continue
 		}
 		written, ok := id.escape(name)
@@ -261,6 +249,35 @@ func (d Dashes) Rewrite(ctx context.Context, src Source) (Result, error) {
 	b.WriteString(src.Text[last:])
 	res.Text = b.String()
 	return res, nil
+}
+
+// bareDashed returns each dashed name in text that has no quotes.
+func bareDashed(text string) []identifier {
+	var names []identifier
+	identifiers(text, dashedNames, func(id identifier) {
+		if !id.quoted && isDashed(id.name) {
+			names = append(names, id)
+		}
+	})
+	return names
+}
+
+// newName returns what the rewrite writes for id, a dashed name in t, and false when id
+// stays as it is.
+func (d Dashes) newName(
+	ctx context.Context,
+	t dashText,
+	id identifier,
+	isChannel bool,
+) (string, bool) {
+	if isChannel {
+		return parser.QuotePath(id.name), true
+	}
+	if name, ok := d.locals[id.name]; ok {
+		return name, id.member || t.declared.Contains(id.name) || !t.parts(ctx, id)
+	}
+	// An imported file does not hold the modules that it imports.
+	return strings.ReplaceAll(id.name, "-", "_"), id.member && !t.parts(ctx, id)
 }
 
 // isSubtraction reports whether the names of t, which declares no dashed name, read as
