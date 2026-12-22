@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type rack, status, type Synnax, task } from "@synnaxlabs/client";
+import { z } from "zod";
 
 import { Rack } from "@/platform/rack";
 
@@ -61,9 +62,13 @@ export const setScanDisabled = async (
   };
   await save(disabled);
   if (!Rack.isReady(r)) return createWarning(NOT_READY, r.status?.description);
-  let reply: task.Status;
+  let reply: task.Status<z.ZodUnknown>;
   try {
-    reply = await client.tasks.executeCommandSync({ task: scanner, type: "start" });
+    reply = await client.tasks.executeCommandSync({
+      task: scanner,
+      type: "start",
+      statusDataZ: z.unknown(),
+    });
   } catch (error) {
     return createWarning(NO_ANSWER, status.fromException(error, NO_ANSWER).description);
   }

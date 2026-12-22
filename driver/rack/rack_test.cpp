@@ -1304,7 +1304,8 @@ TEST_F(OutageTest, ScannerDisabledDuringTheOutageRunsOnUntilItsNextStart) {
     const synnax::task::RetrieveOptions options{.include_status = true};
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
         [&] {
-            const auto found = EXPECT_NIL_P(rack.tasks.retrieve(where, options));
+            const auto [found, err] = rack.tasks.retrieve(where, options);
+            EXPECT_NIL(err);
             return found.size() == 1 && found[0].status.has_value() &&
                    found[0].status->details.running;
         }(),
