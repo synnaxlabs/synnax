@@ -31,16 +31,14 @@ import (
 	"go.uber.org/zap"
 )
 
-// fillSaveDelay is how long the factory collects late data before it saves it, so that
-// a backlog of many commits makes few status writes.
-const fillSaveDelay = time.Second
+// fillSaveInterval is how often the factory saves new late data, so that a backlog of
+// many commits makes few status writes.
+const fillSaveInterval = time.Second
 
 // progressRegistry holds the progress of each stream task, whether or not the task
 // runs, and adds the data that arrives late to it. It is safe for concurrent use.
 type progressRegistry struct {
-	cfg FactoryConfig
-	// dirty signals that a progress has unsaved fills.
-	dirty chan struct{}
+	cfg   FactoryConfig
 	mu    sync.RWMutex
 	tasks map[task.Key]*progress
 }
@@ -52,11 +50,7 @@ func openProgressRegistry(
 	ctx context.Context,
 	cfg FactoryConfig,
 ) (*progressRegistry, error) {
-	r := &progressRegistry{
-		cfg:   cfg,
-		dirty: make(chan struct{}, 1),
-		tasks: make(map[task.Key]*progress),
-	}
+	r := &progressRegistry{cfg: cfg, tasks: make(map[task.Key]*progress)}
 	var tasks []task.Task
 	if err := cfg.Task.NewRetrieve().
 		Where(task.MatchTypes(StreamTaskType)).
@@ -152,34 +146,23 @@ func (r *progressRegistry) onHistoryChange(
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	for _, p := range r.tasks {
-		if !p.fills.Add(ingest.Fill{Channel: c.Key, TimeRange: c.TimeRange}) {
-			continue
-		}
-		p.unsaved.Store(true)
-		select {
-		case r.dirty <- struct{}{}:
-		default:
+		if p.fills.Add(ingest.Fill{Channel: c.Key, TimeRange: c.TimeRange}) {
+			p.unsaved.Store(true)
 		}
 	}
 }
 
-// follow saves late data within fillSaveDelay of its arrival until ctx ends.
+// follow saves new late data at each fillSaveInterval until ctx ends.
 func (r *progressRegistry) follow(ctx context.Context) {
-	timer := time.NewTimer(fillSaveDelay)
-	defer timer.Stop()
+	ticker := time.NewTicker(fillSaveInterval)
+	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-r.dirty:
+		case <-ticker.C:
+			r.save(ctx)
 		}
-		timer.Reset(fillSaveDelay)
-		select {
-		case <-ctx.Done():
-			return
-		case <-timer.C:
-		}
-		r.save(ctx)
 	}
 }
 
