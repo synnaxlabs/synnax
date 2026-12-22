@@ -634,11 +634,16 @@ describe("value/aether/Value", () => {
         expect(set(0.001).state.groupWidth).toBe(groupWidth);
       });
 
-      it.each<text.Level>(["h1", "h4"])(
-        "should keep the sign of a number outside its range in an %s host",
-        (level) => {
-          const group = { range: { lower: 0, upper: 100 } };
-          const { frame, recorder } = show(-100, group, { level });
+      it.each<[text.Level, string, bounds.Bounds | undefined]>([
+        ["h1", "no range", undefined],
+        ["h4", "no range", undefined],
+        ["h1", "a range with negative numbers", { lower: -100, upper: 100 }],
+        ["h1", "a range with no negative number", { lower: 0, upper: 100 }],
+        ["h4", "a range with no negative number", { lower: 0, upper: 100 }],
+      ])(
+        "should keep the sign of a number in an %s host with %s",
+        (level, _, range) => {
+          const { frame, recorder } = show(-100, { range }, { level });
           expect(frame().texts).toEqual(["-", "100.00"]);
           // The glyph of the sign starts at least a pixel after its origin.
           expect(fillTextAt(recorder, "-")?.x).toBeGreaterThan(-1);
