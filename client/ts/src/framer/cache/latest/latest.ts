@@ -32,8 +32,8 @@ import { reader as cacheReader } from "@/framer/cache/reader";
 import { stamps as cacheStamps } from "@/framer/cache/stamps";
 import { LOADING, NO_HISTORY, READ_FAILED, SUCCESS } from "@/framer/cache/status";
 import { store } from "@/framer/cache/store";
-import { streamer as cacheStreamer } from "@/framer/cache/streamer";
-import type { Frame } from "@/framer/frame";
+import type { streamer as cacheStreamer } from "@/framer/cache/streamer";
+import { type Frame, heldTime } from "@/framer/frame";
 import { createBreaker, isDefinitive } from "@/framer/retry";
 import type { Snapshot } from "@/framer/subscription";
 import { status } from "@/status";
@@ -576,7 +576,7 @@ export class Latest {
           if (seed != null) read = [seed];
         }
         if (this.running !== run) return;
-        if (frame != null) this.addStamps(read, (s) => cacheStreamer.timeIn(frame, s));
+        if (frame != null) this.addStamps(read, (s) => heldTime(frame, s));
         this.land(read);
         if (seed != null) this.stamps?.record(seed);
         this.failure = null;

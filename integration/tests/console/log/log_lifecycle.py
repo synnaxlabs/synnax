@@ -14,13 +14,7 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 import synnax as sy
 from console.case import ConsoleCase
 from console.log import Log
-from framework.utils import (
-    assert_envelope,
-    assert_link_format,
-    create_indexed_channel,
-    create_time_index,
-    hold,
-)
+from framework.utils import assert_envelope, assert_link_format, create_channel, hold
 from tests.console.open_page import assert_opened
 from x import random_name
 
@@ -29,7 +23,6 @@ class LogLifecycle(ConsoleCase):
     """Test log operations including rename from mosaic tab title."""
 
     suffix: str
-    idx_name: str
     data_name: str
     timestamp_name: str
     virtual_name: str
@@ -47,19 +40,18 @@ class LogLifecycle(ConsoleCase):
 
     def setup_channels(self) -> None:
         """Create all test channels."""
-        self.idx_name = f"log_test_idx_{self.suffix}"
         self.data_name = f"log_test_data_{self.suffix}"
         self.timestamp_name = f"log_timestamp_{self.suffix}"
         self.virtual_name = f"log_virtual_{self.suffix}"
 
-        index_ch = create_time_index(self.client, self.idx_name)
-        create_indexed_channel(
+        create_channel(
             self.client,
             self.data_name,
             data_type=sy.DataType.FLOAT32,
-            index_key=index_ch.key,
         )
-        create_time_index(self.client, self.timestamp_name)
+        create_channel(
+            self.client, self.timestamp_name, data_type=sy.DataType.TIMESTAMP
+        )
         self.client.channels.create(
             name=self.virtual_name,
             data_type=sy.DataType.FLOAT32,
@@ -143,9 +135,7 @@ class LogLifecycle(ConsoleCase):
         self.log("Testing channel streaming")
 
         for i in range(5):
-            self.writer.write(
-                {self.idx_name: sy.Timestamp.now(), self.data_name: (42.0 + i)}
-            )
+            self.writer.write({"time": sy.Timestamp.now(), self.data_name: (42.0 + i)})
             hold(0.1, reason="paces the writes")
 
         assert log.wait_until_streaming(), "Log should be streaming after data write"
@@ -153,10 +143,10 @@ class LogLifecycle(ConsoleCase):
         assert not log.is_waiting_for_data(), "Log should not be waiting for data"
 
     def test_timestamp_channel_streaming(self, log: Log) -> None:
-        """Test that a log streams an index (timestamp) channel and renders its
+        """Test that a log streams a timestamp channel and renders its
         values as formatted dates.
         """
-        self.log("Testing timestamp (index) channel streaming")
+        self.log("Testing timestamp channel streaming")
 
         log.clear_channels()
         log.set_channel(self.timestamp_name)
@@ -165,7 +155,8 @@ class LogLifecycle(ConsoleCase):
         )
 
         for _ in range(5):
-            self.writer.write(self.timestamp_name, sy.Timestamp.now())
+            now = sy.Timestamp.now()
+            self.writer.write({"time": now, self.timestamp_name: now})
             hold(0.1, reason="paces the writes")
 
         assert log.wait_until_streaming(), (

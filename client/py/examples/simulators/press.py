@@ -25,13 +25,8 @@ class PressSimDAQ(SimDAQ):
         self.log("Creating channels...")
         client = self.client
 
-        self.daq_time_ch = client.channels.create(
-            name="daq_time", is_index=True, retrieve_if_name_exists=True
-        )
-
         self.press_pt = client.channels.create(
             name="press_pt",
-            index=self.daq_time_ch.key,
             data_type=sy.DataType.FLOAT32,
             retrieve_if_name_exists=True,
         )
@@ -53,31 +48,15 @@ class PressSimDAQ(SimDAQ):
         client.write(sy.Timestamp.now(), self.test_flag_cmd.key, [0])
         client.write(sy.Timestamp.now(), self.end_test_cmd.key, [0])
 
-        self.press_vlv_cmd_time = client.channels.create(
-            name="press_vlv_cmd_time",
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-            retrieve_if_name_exists=True,
-        )
-
         self.press_vlv_cmd = client.channels.create(
             name="press_vlv_cmd",
             data_type=sy.DataType.UINT8,
             retrieve_if_name_exists=True,
-            index=self.press_vlv_cmd_time.key,
         )
 
         self.press_vlv_state = client.channels.create(
             name="press_vlv_state",
-            index=self.daq_time_ch.key,
             data_type=sy.DataType.UINT8,
-            retrieve_if_name_exists=True,
-        )
-
-        self.vent_vlv_cmd_time = client.channels.create(
-            name="vent_vlv_cmd_time",
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
             retrieve_if_name_exists=True,
         )
 
@@ -85,12 +64,10 @@ class PressSimDAQ(SimDAQ):
             name="vent_vlv_cmd",
             data_type=sy.DataType.UINT8,
             retrieve_if_name_exists=True,
-            index=self.vent_vlv_cmd_time.key,
         )
 
         self.vent_vlv_state = client.channels.create(
             name="vent_vlv_state",
-            index=self.daq_time_ch.key,
             data_type=sy.DataType.UINT8,
             retrieve_if_name_exists=True,
         )
@@ -108,19 +85,18 @@ class PressSimDAQ(SimDAQ):
         client.write(
             now,
             {
-                self.daq_time_ch.key: [now],
-                self.press_vlv_state.key: [0],
-                self.vent_vlv_state.key: [0],
-                self.press_pt.key: [0.0],
+                "time": now,
+                "press_vlv_state": 0,
+                "vent_vlv_state": 0,
+                "press_pt": 0.0,
             },
         )
         # A schematic asks before it toggles a valve whose newest command disagrees with
         # its state, so the commands start closed too. At authority 1, the writer leaves
         # the commands of a running controller alone.
-        indexes = [self.press_vlv_cmd_time.key, self.vent_vlv_cmd_time.key]
-        commands = [self.press_vlv_cmd.key, self.vent_vlv_cmd.key]
-        with client.open_writer(now, indexes + commands, authorities=1) as writer:
-            writer.write({**{k: [now] for k in indexes}, **{k: [0] for k in commands}})
+        commands = ["press_vlv_cmd", "vent_vlv_cmd"]
+        with client.open_writer(now, commands, authorities=1) as writer:
+            writer.write({"time": now, "press_vlv_cmd": 0, "vent_vlv_cmd": 0})
         self.log("Channels created successfully")
 
     @override
@@ -136,12 +112,7 @@ class PressSimDAQ(SimDAQ):
         with self.client.open_streamer(["press_vlv_cmd", "vent_vlv_cmd"]) as streamer:
             with self.client.open_writer(
                 start=sy.Timestamp.now(),
-                channels=[
-                    self.daq_time_ch.name,
-                    "press_vlv_state",
-                    "vent_vlv_state",
-                    "press_pt",
-                ],
+                channels=["press_vlv_state", "vent_vlv_state", "press_pt"],
                 name="Simulated DAQ",
             ) as writer:
                 while self._running and loop.wait():
@@ -180,7 +151,7 @@ class PressSimDAQ(SimDAQ):
                     press_pt += random.uniform(-0.05, 0.05)
                     writer.write(
                         {
-                            "daq_time": sy.Timestamp.now(),
+                            "time": sy.Timestamp.now(),
                             "press_vlv_state": press_vlv_state,
                             "vent_vlv_state": vent_vlv_state,
                             "press_pt": press_pt,

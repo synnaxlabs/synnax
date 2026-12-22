@@ -95,16 +95,9 @@ def running_rack(client: sy.Synnax, integration: str) -> sy.Rack:
 def create_channels(
     client: sy.Synnax, prefix: str, names: list[str], data_type: sy.CrudeDataType
 ) -> list[sy.Channel]:
-    """Creates an index channel <prefix>_time and a data channel <prefix>_<name> for
-    each name."""
-    index = client.channels.create(
-        name=f"{prefix}_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-    )
+    """Creates a channel <prefix>_<name> for each name."""
     return client.channels.create(
-        [
-            sy.Channel(name=f"{prefix}_{n}", index=index.key, data_type=data_type)
-            for n in names
-        ]
+        [sy.Channel(name=f"{prefix}_{n}", data_type=data_type) for n in names]
     )
 
 
