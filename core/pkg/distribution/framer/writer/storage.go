@@ -409,6 +409,9 @@ func (s *Service) openShared(
 		Holder:     cfg.ControlSubject,
 		Types:      types,
 	})
+	if err != nil {
+		s.controls.left.Add(1)
+	}
 	for _, c := range ws {
 		c.entry.mu.Lock()
 		if err == nil {

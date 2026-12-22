@@ -1008,19 +1008,16 @@ func (t *impl) writeBlocked(ctx context.Context, b *blocked) {
 // most once in each StatusWindow, until ctx ends.
 func (t *impl) writeLate(ctx context.Context, l *lateSamples) {
 	for {
-		var message, description string
 		select {
 		case <-ctx.Done():
 			return
-		case <-l.leftOut.changed:
-			message, description = l.warnLeftOut()
-		case <-l.old.changed:
-			message, description = l.warnOld()
+		case <-l.changed:
 		}
 		// As in writeBlocked, a run that failed must not write.
 		if ctx.Err() != nil {
 			return
 		}
+		message, description := l.warning()
 		// A stop waits for the write in progress instead of canceling it.
 		t.warn(context.WithoutCancel(ctx), message, description)
 		select {

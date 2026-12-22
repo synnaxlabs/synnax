@@ -48,7 +48,9 @@ type controls struct {
 	// that writes it.
 	unindexed map[cesium.ChannelKey][]*unindexedGroup
 	commands  commands
-	// left counts the closes of shared writers, each after its session left its clocks.
+	// left counts the closes and the failed opens of shared writers. Each count comes
+	// after the claims of the writer are free, and before the session gives up the
+	// entries.
 	left atomic.Uint64
 	mu   sync.Mutex
 }
