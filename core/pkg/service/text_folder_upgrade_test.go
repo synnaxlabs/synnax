@@ -24,11 +24,11 @@ import (
 )
 
 var _ = Describe("Folder text upgrade", func() {
-	It("Should report a read kept beside a captured read of another channel with "+
-		"its own reason",
-		func(ctx SpecContext) {
+	DescribeTable("Should report a read kept beside a captured read of another "+
+		"channel with its own reason",
+		func(ctx SpecContext, name string) {
 			n := testutil.NewNode(ctx)
-			stand := folder("Stand A")
+			stand := folder(name)
 			// The text passes read "pt" as the user's channel, the higher key, which
 			// the built-in of the name in its folder takes from it. The top-level
 			// folder takes "Metrics" from the channel.
@@ -63,7 +63,10 @@ var _ = Describe("Folder text upgrade", func() {
 					`symbol that it declares holds the name of one of its reads. ` +
 					`Edit the text so that it reads the channel.`,
 			))
-		})
+		},
+		Entry("a plain folder name", "stand"),
+		Entry("a folder name with a space", "Stand A"),
+	)
 
 	It("Should write the new name of a channel under a folder that Arc cannot read "+
 		"bare", func(ctx SpecContext) {
