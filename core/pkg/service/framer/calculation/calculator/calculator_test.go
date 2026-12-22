@@ -655,7 +655,8 @@ var _ = Describe("Calculator", Ordered, func() {
 				[]int64{11, 22, 33},
 			)
 			wait := MustBeOk(g.Wait())
-			Expect(wait).To(Equal(arcjoin.Stop))
+			// An input has stopped once more than Stop passed.
+			Expect(wait).To(Equal(arcjoin.Stop + 1))
 			now = now.Add(wait)
 			of, changed := g.Next(ctx, frame.Frame{}, saveReport)
 			Expect(changed).To(BeTrue())
