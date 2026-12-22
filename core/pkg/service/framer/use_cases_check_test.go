@@ -782,13 +782,14 @@ var _ = Describe("Check: a value held for the whole life of a rig", Ordered, fun
 		s := c.stream(ctx, output)
 		step(ctx, c, s, output, "first", useEvery(1, 90_000, 90_020), 1000)
 		s.close()
-		var want []useOutput
-		for _, at := range slices.Concat(
+		seconds := slices.Concat(
 			useEvery(1, 1, 20),
 			useEvery(1, 1000, 1020),
 			useEvery(1, 2000, 2020),
 			useEvery(1, 90_000, 90_020),
-		) {
+		)
+		want := make([]useOutput, 0, len(seconds))
+		for _, at := range seconds {
 			want = append(want, useOutput{at, at + 1000})
 		}
 		Expect(c.history(ctx, output, 0, 90_020)).To(Equal(want))
