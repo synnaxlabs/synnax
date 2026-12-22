@@ -41,6 +41,8 @@ objc2-core-graphics = { version = "0.3.2", default-features = false, features = 
 
 [target."cfg(target_os = \"linux\")".dependencies]
 webkit2gtk = "3.1.0"
+# webkit2gtk has no feature for the 2.42 bindings.
+webkit2gtk-sys = { version = "3.1.0", features = ["v2_42"] }
 
 [dependencies]
 # prebuilt-nasm: a Windows build needs no NASM.
