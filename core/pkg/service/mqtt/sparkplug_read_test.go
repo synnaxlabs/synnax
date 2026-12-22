@@ -210,7 +210,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 
 	It("Should skip a birth value that a channel with no index already holds",
 		func(ctx SpecContext) {
-			bare := createBare(ctx, telem.Float64T)
+			bare := createBare(ctx)
 			node.setTags("", tagValue{
 				name: "temperature", alias: 1, value: 5.0, timestamp: 1700000000000,
 			})
@@ -331,7 +331,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 		)
 
 		It("Should fill an outage of a channel with no index", func(ctx SpecContext) {
-			bare := createBare(ctx, telem.Float64T)
+			bare := createBare(ctx)
 			node.setTags("", live(1))
 			t := start(ctx, readConfig(
 				ctx, dev, tagEntry("plant", "line1", "", "temperature", bare),
@@ -356,8 +356,8 @@ var _ = Describe("Sparkplug B read entries", func() {
 			func(ctx SpecContext) {
 				_, indexed := createIndexed(ctx, telem.Float64T)
 				chs := []channel.Channel{
-					createBare(ctx, telem.Float64T),
-					createBare(ctx, telem.Float64T),
+					createBare(ctx),
+					createBare(ctx),
 					indexed[0],
 				}
 				names := []string{"temperature", "pressure", "flow"}

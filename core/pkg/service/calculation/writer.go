@@ -151,15 +151,14 @@ func (w Writer) CreateOutput(
 		return nil, validate.PathedError(err, "expression")
 	}
 	output.DataType = result.ChanDataType
-	created := []channel.Channel{output}
-	if err = w.channelWriter().CreateMany(ctx, &created); err != nil {
+	if err = w.channelWriter().Create(ctx, &output); err != nil {
 		return nil, withoutPosition(err)
 	}
-	c.Output = created[0].Key()
+	c.Output = output.Key()
 	if err = w.create(ctx, c); err != nil {
 		return nil, err
 	}
-	return created, nil
+	return []channel.Channel{output}, nil
 }
 
 // withoutPosition returns err, an error of a channel create of one output, without the
@@ -517,7 +516,7 @@ func (w Writer) checkCycle(
 			return err
 		}
 		for _, c := range calcs {
-			reads, err := calculationReads(ctx, analyzer, c, true)
+			reads, err := calculationReads(ctx, analyzer, c)
 			if err != nil {
 				return err
 			}

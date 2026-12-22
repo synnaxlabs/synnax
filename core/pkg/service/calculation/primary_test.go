@@ -157,7 +157,7 @@ var _ = Describe("LastSamples", func() {
 				Authorities:    []control.Authority{auth},
 				ControlSubject: control.Subject{Name: name, Key: name},
 			}))
-			clock := w.Clocks()[data.Key()]
+			clock := w.Clocks[data.Key()]
 			Expect(w.Write(frame.NewMulti(
 				channel.Keys{clock, data.Key()},
 				[]telem.Series{
