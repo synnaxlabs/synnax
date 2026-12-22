@@ -1010,6 +1010,7 @@ func layer(fr framer.Frame) (now, later framer.Frame, next telem.TimeStamp) {
 		}
 		_, last, ok := stampsOf(fr, j)
 		if !ok {
+			first[key] = i
 			continue
 		}
 		if start, _, ok := stampsOf(fr, i); ok && start > last {
