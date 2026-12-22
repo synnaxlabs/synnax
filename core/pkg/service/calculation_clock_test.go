@@ -1393,6 +1393,79 @@ var _ = Describe("Calculation clock upgrade", func() {
 		}
 	})
 
+	DescribeTable("Should keep the time channel of a calculation that does not compile",
+		func(ctx SpecContext, expression string) {
+			temperature := stored(ctx, "temperature")
+			primary := temperature.Key()
+			tempF, tempFTime := calculated(
+				ctx,
+				"temp_f",
+				"return temperature",
+				&primary,
+			)
+			setCalculation(ctx, tempF, func(c *calculation.Calculation) {
+				c.Expression, c.Reads = expression, nil
+			})
+			key := createOldArc(ctx, textSource(hold+"temp_f_time -> hold()"))
+			before := textOf(old, ctx, key)
+
+			l := upgrade(ctx, timeStep)
+
+			Expect(textOf(l, ctx, key)).To(Equal(before))
+			Expect(calculationOf(ctx, l.node, l.layer.Calculation, tempF.Key()).
+				Expression).To(Equal(expression))
+			expectCalculated(l, ctx, tempFTime, tempF, "return time.of(temp_f)")
+		},
+		Entry("because it does not parse", "return temperature +* 2"),
+		Entry("because it reads a deleted channel", "return gone * 2"),
+		Entry("because its types do not fit", "return temperature + \"a\""),
+	)
+
+	It("Should change nothing at the second start after the upgrade", func(
+		ctx SpecContext,
+	) {
+		temperature := stored(ctx, "temperature")
+		primary := temperature.Key()
+		tempF, tempFTime := calculated(ctx, "temp_f", "return temperature", &primary)
+		read := tempF.Key()
+		doubled, doubledTime := calculated(ctx, "doubled", "return temp_f * 2", &read)
+		createOldArc(ctx, textSource(
+			hold+"temp_f_time -> hold()\ndoubled_time -> hold()",
+		))
+		stop(ctx, old)
+		first := reopen(ctx, func(applied []string) []string {
+			return lo.Without(applied, timeStep, retireStep)
+		})
+		expectCalculated(first, ctx, tempFTime, tempF, "return time.of(temp_f)")
+		expectCalculated(first, ctx, doubledTime, doubled, "return time.of(doubled)")
+		before := calculationOf(
+			ctx,
+			first.node,
+			first.layer.Calculation,
+			doubledTime.Key(),
+		)
+		channels := retrieveChannel(first, ctx, doubledTime.Key())
+		statuses := told(first, ctx, keptMessage)
+		stop(ctx, first)
+
+		second := start(ctx)
+		DeferCleanup(func(ctx SpecContext) { stop(ctx, second) })
+
+		expectCalculated(second, ctx, tempFTime, tempF, "return time.of(temp_f)")
+		expectCalculated(second, ctx, doubledTime, doubled, "return time.of(doubled)")
+		Expect(
+			calculationOf(
+				ctx,
+				second.node,
+				second.layer.Calculation,
+				doubledTime.Key(),
+			),
+		).
+			To(Equal(before))
+		Expect(retrieveChannel(second, ctx, doubledTime.Key())).To(Equal(channels))
+		Expect(told(second, ctx, keptMessage)).To(ConsistOf(statuses))
+	})
+
 	It("Should change nothing on a store with no time channels", func(
 		ctx SpecContext,
 	) {
