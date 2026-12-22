@@ -1622,9 +1622,8 @@ var _ = Describe("Engine", func() {
 				// Storage holds the first two values by now, whether or not it held
 				// them when the engine got the second one.
 				value(4)
-				want := []telem.TimeStamp{at(2), at(3), at(4)}
 				Eventually(func() []telem.TimeStamp { return sent.times(0) }).
-					Should(Equal(want))
+					Should(Equal([]telem.TimeStamp{at(2), at(3), at(4)}))
 				Expect(stop()).To(Succeed())
 				saved := rec.last().Positions
 				Expect(saved).To(HaveKeyWithValue(ch.Key(), at(4)+1))
@@ -1636,7 +1635,7 @@ var _ = Describe("Engine", func() {
 				})
 				value(5)
 				Eventually(func() []telem.TimeStamp { return sent.times(0) }).
-					Should(Equal(append(want, at(5))))
+					Should(Equal([]telem.TimeStamp{at(2), at(3), at(4), at(5)}))
 				Expect(stop()).To(Succeed())
 				Expect(points(ch)()).To(Equal([]fake.Point{
 					point(at(2), 2.0),
@@ -1689,7 +1688,7 @@ var _ = Describe("Engine", func() {
 					})
 					live()
 					w = openGroups(ctx, month, channel.Keys{active.Key()})
-					var want []fake.Point
+					want := make([]fake.Point, 0, 3)
 					for i := range 3 {
 						put(w, []int{month + i}, map[channel.Key]telem.Series{
 							active.Key(): telem.NewSeriesV(float64(i)),
