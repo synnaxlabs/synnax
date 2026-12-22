@@ -1542,6 +1542,92 @@ TEST(CalculatorAutomaticTest, LoadsEachInputWithItsLastSamples) {
     EXPECT_EQ(heard->before, std::vector<size_t>(2, ::arc::stl::join::LOOK_BACK));
 }
 
+/// @brief it should give an output to a sample that came before the read of a quiet
+/// input landed, with no further sample.
+TEST(CalculatorAutomaticTest, GivesAnOutputToASampleFromBeforeTheReadLanded) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined(
+        {join_calculation(B, false, true)},
+        heard,
+        [](const ::arc::runtime::state::ChannelDigest &ch,
+           x::telem::Timestamp,
+           size_t) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            return std::pair{
+                ch.key == B ? b_stored({7}, {1}) : x::telem::Frame(),
+                x::errors::NIL
+            };
+        }
+    );
+    auto first = a_frame({5}, {10}, 0);
+    calculator.compute(first);
+    EXPECT_TRUE(joined_of(first).empty());
+    std::vector<double> joined;
+    std::vector<std::int64_t> stamps;
+    const auto end = Calculator::now() + x::telem::SECOND.nanoseconds();
+    while (Calculator::now() < end) {
+        const auto at = calculator.wakes_at();
+        if (at.has_value() && at.value() <= Calculator::now()) {
+            x::telem::Frame woken;
+            calculator.compute(woken);
+            for (const auto &[key, series]: woken) {
+                if (key != JOINED) continue;
+                for (const auto v: series.values<double>())
+                    joined.push_back(v);
+                const auto time = common::stamps_of(woken, JOINED, series);
+                ASSERT_TRUE(time.has_value());
+                for (const auto v: time.value().values<std::int64_t>())
+                    stamps.push_back(v);
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    EXPECT_EQ(joined, std::vector<double>{7});
+    EXPECT_EQ(stamps, std::vector<std::int64_t>{secs(10)});
+}
+
+/// @brief it should give the same outputs, at the same alignments, for two inputs on
+/// one clock when the stamps of one come inside a longer time series.
+TEST(CalculatorAutomaticTest, SeesOneClockWhenTheTimeIsLongerThanTheData) {
+    const auto outputs = [](const bool exact) {
+        auto calculator = load_joined(
+            {join_calculation(B, false, true)},
+            std::make_shared<Heard>(),
+            nullptr
+        );
+        std::vector<std::tuple<double, std::int64_t, std::uint64_t>> all;
+        for (int i = 0; i < 40; i += 2) {
+            const auto s = 1 + i * 0.01;
+            auto frame = a_frame({s, s + 0.01}, {s, s + 0.01}, i);
+            if (exact)
+                add(frame, B, A_INDEX, {s}, {s + 0.01}, i + 1);
+            else {
+                x::telem::Series data(std::vector{s});
+                data.alignment = x::telem::Alignment(1, i + 1);
+                data.clock = A_INDEX;
+                frame.emplace(B, std::move(data));
+            }
+            calculator.compute(frame);
+            for (const auto &[key, series]: frame) {
+                if (key != JOINED) continue;
+                const auto time = common::stamps_of(frame, JOINED, series);
+                EXPECT_TRUE(time.has_value());
+                if (!time.has_value()) return all;
+                for (size_t k = 0; k < series.size(); k++)
+                    all.emplace_back(
+                        series.at<double>(static_cast<int>(k)),
+                        time.value().at<std::int64_t>(static_cast<int>(k)),
+                        series.alignment.uint64() + k
+                    );
+            }
+        }
+        return all;
+    };
+    const auto want = outputs(true);
+    EXPECT_GE(want.size(), 39U);
+    EXPECT_EQ(outputs(false), want);
+}
+
 /// @brief it should ask for a compute when an input that could lead goes quiet, and
 /// give the waiting samples of the other input to a compute with an empty frame.
 TEST(CalculatorAutomaticTest, WakesWhenTheLeadStops) {
