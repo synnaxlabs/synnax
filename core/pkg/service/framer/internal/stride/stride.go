@@ -97,6 +97,9 @@ type run struct {
 	count int64
 }
 
+// end returns the count of the sample after the last one.
+func (r *run) end() int64 { return r.count + int64(r.bounds.Upper-r.bounds.Lower) }
+
 // clock is the count of the samples on one clock.
 type clock struct {
 	// total is the count of the next new sample.
@@ -107,8 +110,9 @@ type clock struct {
 	order []*run
 }
 
-// at returns the count of the sample at the start of b. A series that overlaps or
-// continues a run belongs to the run.
+// at returns the count of the sample at the start of b. A series that overlaps a run
+// belongs to the run, and so does one that continues it, unless samples of other runs
+// were counted after the run. Then the series starts a run.
 func (c *clock) at(b telem.AlignmentBounds) int64 {
 	domain := b.Lower.DomainIndex()
 	runs := c.domains[domain]
@@ -116,12 +120,15 @@ func (c *clock) at(b telem.AlignmentBounds) int64 {
 		runs,
 		b.Lower,
 		func(r *run, lower telem.Alignment) int {
-			if r.bounds.Upper < lower {
+			if r.bounds.Upper <= lower {
 				return -1
 			}
 			return 1
 		},
 	)
+	if i > 0 && runs[i-1].bounds.Upper == b.Lower && runs[i-1].end() == c.total {
+		i--
+	}
 	if i == len(runs) || runs[i].bounds.Lower > b.Upper {
 		r := &run{bounds: b, count: c.total}
 		c.total += int64(b.Upper - b.Lower)
@@ -134,10 +141,12 @@ func (c *clock) at(b telem.AlignmentBounds) int64 {
 		r.count -= int64(r.bounds.Lower - b.Lower)
 		r.bounds.Lower = b.Lower
 	}
-	if b.Upper > r.bounds.Upper {
-		r.bounds.Upper = b.Upper
-		c.total = max(c.total, r.count+int64(b.Upper-r.bounds.Lower))
+	upper := b.Upper
+	if i+1 < len(runs) {
+		upper = min(upper, runs[i+1].bounds.Lower)
 	}
+	r.bounds.Upper = max(r.bounds.Upper, upper)
+	c.total = max(c.total, r.end())
 	return r.count + int64(b.Lower-r.bounds.Lower)
 }
 

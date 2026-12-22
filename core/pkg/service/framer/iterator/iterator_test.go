@@ -3096,7 +3096,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			v := read(ctx, iteratorSvc, aggregated(calc.Key())).Get(calc.Key())
 			sensor := read(ctx, iteratorSvc, aggregated(sensorCh.Key())).
 				Get(sensorCh.Key())
-			var values []float32
+			values := make([]float32, 0, v.Len())
 			for i, s := range v.Series {
 				// A stamp with a sample of both inputs steps the number by 2, so the 96
 				// outputs take 115 numbers. The last group holds 15 of them in 2

@@ -10,6 +10,8 @@
 package stride_test
 
 import (
+	"slices"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -158,6 +160,46 @@ var _ = Describe("Sampler", func() {
 			stretch{at: 3, values: []int64{3, 4, 5}},
 		),
 	)
+
+	DescribeTable(
+		"Should count on when a stretch goes on after samples of another one",
+		func(perFrame int) {
+			// The input that times a calculation stops, another one times three
+			// outputs, and the first one comes back at its next alignment.
+			out := []stretch{
+				{at: telem.NewAlignment(5, 10), values: []int64{0, 1, 2}},
+				{at: telem.NewAlignment(9, 40), values: []int64{3, 4, 5}},
+				{at: telem.NewAlignment(5, 13), values: []int64{6, 7, 8}},
+				{at: telem.NewAlignment(5, 16), values: []int64{9, 10}},
+			}
+			var values, times []int64
+			for part := range slices.Chunk(out, perFrame) {
+				fr := add(framer.Frame{}, k, own, part)
+				fr = s.Sample(add(fr, own, 0, part))
+				values = append(values, kept(fr, k)...)
+				times = append(times, kept(fr, own)...)
+			}
+			Expect(values).To(Equal(every(0, 10)))
+			Expect(times).To(Equal(every(0, 10)))
+		},
+		Entry("in one frame", 4),
+		Entry("in a frame for each stretch", 1),
+	)
+
+	It("Should keep the same samples of a channel that is behind a stretch that goes "+
+		"on after another one", func() {
+		first := stretch{at: telem.NewAlignment(5, 10), values: []int64{0, 1, 2}}
+		between := stretch{at: telem.NewAlignment(9, 40), values: []int64{3, 4}}
+		back := stretch{at: telem.NewAlignment(5, 13), values: []int64{5, 6, 7}}
+		s.Sample(add(framer.Frame{}, k, own, []stretch{first, between, back}))
+		fr := s.Sample(add(framer.Frame{}, doubled, own, []stretch{
+			first,
+			between,
+			{at: back.at, values: back.values[:1]},
+			{at: back.at + 1, values: back.values[1:]},
+		}))
+		Expect(kept(fr, doubled)).To(Equal([]int64{0, 2, 4, 6}))
+	})
 
 	It("Should count on past a frame that keeps no sample", func() {
 		out := steps(0, 3)
