@@ -1,0 +1,82 @@
+{
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "srgb:0.14902,0.58824,0.92549,1.00000",
+          "srgb:0.20392,0.14902,0.57255,1.00000"
+        ]
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "srgb:0.14902,0.58824,0.92549,1.00000",
+          "srgb:0.20392,0.14902,0.57255,1.00000"
+        ]
+      }
+    }
+  ],
+  "groups": [
+    {
+      "layers": [
+        {
+          "image-name": "mark.svg",
+          "name": "mark"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "layers": [
+        {
+          "image-name": "background.svg",
+          "name": "background",
+          "glass": false,
+          "fill": {
+            "linear-gradient": [
+              "srgb:0.20392,0.14902,0.57255,1.00000",
+              "srgb:0.14902,0.58824,0.92549,1.00000"
+            ],
+            "orientation": {
+              "start": {
+                "x": 0,
+                "y": 1
+              },
+              "stop": {
+                "x": 1,
+                "y": 0
+              }
+            }
+          },
+          "hidden-specializations": [
+            {
+              "appearance": "tinted",
+              "value": true
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "none",
+        "opacity": 0.5
+      },
+      "specular": false,
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": ["macOS"]
+  }
+}
