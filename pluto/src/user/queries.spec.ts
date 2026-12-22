@@ -65,9 +65,7 @@ describe("User queries", () => {
         await result.current.remove.updateAsync(key);
       });
       await waitFor(() => expect(result.current.image.data).toBeNull());
-      const [stored] = await client.avatars.retrieve({
-        subjects: [user.resourceID(key)],
-      });
+      const [stored] = await client.avatars.retrieve({ users: [key] });
       expect(stored.source).toEqual("removed");
     });
   });

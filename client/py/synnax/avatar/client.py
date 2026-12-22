@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from freighter import Empty, UnaryClient
 from synnax import resource
 from synnax.avatar.types_gen import Avatar
+from synnax.user.types_gen import Key as UserKey, resource_id
 from x.codec import Bytes
 
 
@@ -32,6 +33,10 @@ class _RetrieveResponse(BaseModel):
     avatars: list[Avatar] = []
 
 
+def _subject(user: UserKey | None) -> resource.ID | None:
+    return None if user is None else resource_id(user)
+
+
 class Client:
     """Uploads, removes, and reads the pictures of users."""
 
@@ -40,43 +45,45 @@ class Client:
     def __init__(self, client: UnaryClient) -> None:
         self._client = client
 
-    def set(self, image: bytes, subject: resource.ID | None = None) -> None:
-        """Gives the subject, or the caller when none is given, a picture. The Core
-        stores the largest centered square of it as a small JPEG.
+    def set(self, image: bytes, user: UserKey | None = None) -> None:
+        """Gives the user, or the caller when none is given, a picture. The Core stores
+        the largest centered square of it as a small JPEG.
 
         :param image: The bytes of a JPEG, PNG, GIF, or WebP file, of at most about 3
             MB.
-        :param subject: The user to give the picture.
-        :raises ValidationError: if the Core cannot use the image, or the subject is
-            not a user that exists.
-        :raises AccessDenied: if the caller may not change the subject's avatar.
+        :param user: The key of the user to give the picture.
+        :raises ValidationError: if the Core cannot use the image, or the user does not
+            exist.
+        :raises AccessDenied: if the caller may not change the user's avatar.
         """
         self._client.send(
-            "/avatar/set", _SetRequest(subject=subject, image=image), Empty
+            "/avatar/set", _SetRequest(subject=_subject(user), image=image), Empty
         )
 
-    def remove(self, subject: resource.ID | None = None) -> None:
-        """Takes the picture of the subject, or of the caller when none is given, away.
+    def remove(self, user: UserKey | None = None) -> None:
+        """Takes the picture of the user, or of the caller when none is given, away.
         The Console then shows the user's initials.
 
-        :param subject: The user whose picture to remove.
-        :raises ValidationError: if the subject is not a user that exists.
-        :raises AccessDenied: if the caller may not change the subject's avatar.
+        :param user: The key of the user whose picture to remove.
+        :raises ValidationError: if the user does not exist.
+        :raises AccessDenied: if the caller may not change the user's avatar.
         """
-        self._client.send("/avatar/remove", _RemoveRequest(subject=subject), Empty)
+        self._client.send(
+            "/avatar/remove", _RemoveRequest(subject=_subject(user)), Empty
+        )
 
-    def retrieve(self, subjects: list[resource.ID] | None = None) -> list[Avatar]:
-        """Reads the caller's avatar, or those of the given subjects. Leaves out a
-        subject with no avatar.
+    def retrieve(self, users: list[UserKey] | None = None) -> list[Avatar]:
+        """Reads the caller's avatar, or those of the given users. Leaves out a user
+        with no avatar.
 
-        :param subjects: The users whose avatars to read.
-        :raises AccessDenied: if the caller may not retrieve one of the subjects.
+        :param users: The keys of the users whose avatars to read.
+        :raises AccessDenied: if the caller may not retrieve one of the users.
         """
         # The Core reads an empty list as the caller.
-        if subjects is not None and len(subjects) == 0:
+        if users is not None and len(users) == 0:
             return []
         return self._client.send(
             "/avatar/retrieve",
-            _RetrieveRequest(subjects=subjects or []),
+            _RetrieveRequest(subjects=[resource_id(u) for u in users or []]),
             _RetrieveResponse,
         ).avatars

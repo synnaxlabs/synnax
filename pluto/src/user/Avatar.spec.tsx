@@ -32,7 +32,7 @@ describe("User.Avatar", () => {
     const u = await client.users.create({ name: "Ada Lovelace", role: role.key });
     const { container } = render(<User.Avatar user={u} />, { wrapper });
     expect(container.textContent).toContain("AL");
-    await client.avatars.set(TEST_PICTURE, { subject: user.resourceID(u.key) });
+    await client.avatars.set(TEST_PICTURE, { user: u.key });
     await waitFor(() => expect(container.querySelector("img")).not.toBeNull());
     expect(container.textContent).not.toContain("AL");
   });

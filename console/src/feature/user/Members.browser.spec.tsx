@@ -138,7 +138,7 @@ describe("User.Members", () => {
 
   it("should show the picture of a user beside their name", async () => {
     const u = await createUser("Operator");
-    await client.avatars.set(TEST_PICTURE, { subject: user.resourceID(u.key) });
+    await client.avatars.set(TEST_PICTURE, { user: u.key });
     await renderMembers();
     await search(u.name);
     const member = await screen.findByRole("option", { name: u.name });

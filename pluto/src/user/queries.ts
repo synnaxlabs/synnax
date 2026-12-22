@@ -71,7 +71,7 @@ export const { useUpdate: useSetAvatar } = Flux.createUpdate<SetAvatarParams>({
   name: AVATAR_RESOURCE_NAME,
   verbs: { present: "upload", past: "uploaded", participle: "uploading" },
   update: async ({ client, data }) => {
-    await client.avatars.set(data.image, { subject: user.resourceID(data.key) });
+    await client.avatars.set(data.image, { user: data.key });
     return data;
   },
 });
@@ -80,7 +80,7 @@ export const { useUpdate: useRemoveAvatar } = Flux.createUpdate<user.Key>({
   name: AVATAR_RESOURCE_NAME,
   verbs: { present: "remove", past: "removed", participle: "removing" },
   update: async ({ client, data }) => {
-    await client.avatars.remove({ subject: user.resourceID(data) });
+    await client.avatars.remove({ user: data });
     return data;
   },
 });
@@ -88,11 +88,11 @@ export const { useUpdate: useRemoveAvatar } = Flux.createUpdate<user.Key>({
 const avatarQueries = Flux.createRetrieve<RetrieveQuery, avatar.Avatar[]>({
   name: AVATAR_RESOURCE_NAME,
   retrieve: async ({ client, query: { key } }) =>
-    await client.avatars.retrieve({ subjects: [user.resourceID(key)] }),
+    await client.avatars.retrieve({ users: [key] }),
   onChange: ({ client, query: { key } }, handler) =>
-    client.avatars.watch({ subjects: [user.resourceID(key)] }).onChange(handler),
+    client.avatars.watch({ users: [key] }).onChange(handler),
   getCached: ({ client, query: { key } }) =>
-    client.avatars.watch({ subjects: [user.resourceID(key)] }).getCached(),
+    client.avatars.watch({ users: [key] }).getCached(),
 });
 
 /**

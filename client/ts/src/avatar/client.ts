@@ -14,6 +14,7 @@ import * as z from "zod";
 import { type Avatar, avatarZ, baseZ, keyZ } from "@/avatar/types.gen";
 import { query } from "@/query";
 import { resource } from "@/resource";
+import { user } from "@/user";
 
 const SET_CHANNEL_NAME = "sy_avatar_set";
 const DELETE_CHANNEL_NAME = "sy_avatar_delete";
@@ -22,14 +23,14 @@ const SET_ENDPOINT = "/avatar/set";
 const REMOVE_ENDPOINT = "/avatar/remove";
 const RETRIEVE_ENDPOINT = "/avatar/retrieve";
 
-export interface SubjectParams {
+export interface UserParams {
   /** The user whose avatar to change. Defaults to the caller. */
-  subject?: resource.ID;
+  user?: user.Key;
 }
 
 export type RetrieveParams = {
   /** The users whose avatars to read. */
-  subjects: resource.ID[];
+  users: user.Key[];
 };
 
 const setReqZ = z.object({
@@ -49,6 +50,12 @@ interface Entry {
   key: string;
   avatar?: Avatar;
 }
+
+const subjectOf = (key?: user.Key): resource.ID | undefined =>
+  key == null ? undefined : user.resourceID(key);
+
+const entryKeys = (users: user.Key[]): string[] =>
+  resource.idToString(user.resourceID(users));
 
 export interface ClientConfig {
   unary: UnaryClient;
@@ -82,14 +89,14 @@ export class Client {
     this.space = cfg.cache.queries<RetrieveParams, Avatar[], string, Entry>({
       name: "avatar",
       table,
-      fetch: async ({ subjects }) => {
-        const keys = resource.idToString(subjects);
+      fetch: async ({ users }) => {
+        const keys = entryKeys(users);
         await table.retrieve(keys, { refresh: true });
         return keys;
       },
       compose: (entries) => entries.flatMap(({ avatar }) => avatar ?? []),
-      keysOf: ({ subjects }) => resource.idToString(subjects),
-      matches: ({ key }, { subjects }) => resource.idToString(subjects).includes(key),
+      keysOf: ({ users }) => entryKeys(users),
+      matches: ({ key }, { users }) => entryKeys(users).includes(key),
     });
   }
 
@@ -97,14 +104,15 @@ export class Client {
    * Gives the caller a picture, or another user when the caller may create and update
    * that user. The Core stores the largest centered square of it as a small JPEG.
    * @param image - The bytes of a JPEG, PNG, GIF, or WebP file, of at most about 3 MB.
-   * @throws {ValidationError} if the Core cannot use the image, or the subject is not a
-   * user that exists.
+   * @throws {ValidationError} if the Core cannot use the image, or the user does not
+   * exist.
    * @throws {AccessDeniedError} if the caller may not change the user's avatar.
    */
   async set(
     image: Uint8Array<ArrayBuffer>,
-    { subject }: SubjectParams = {},
+    { user: key }: UserParams = {},
   ): Promise<void> {
+    const subject = subjectOf(key);
     await this.cfg.unary.send(SET_ENDPOINT, { subject, image }, setReqZ, emptyResZ);
     await this.refresh(subject);
   }
@@ -112,10 +120,11 @@ export class Client {
   /**
    * Takes the picture of the caller away, or of another user when the caller may create
    * and update that user. The Console then shows the user's initials.
-   * @throws {ValidationError} if the subject is not a user that exists.
+   * @throws {ValidationError} if the user does not exist.
    * @throws {AccessDeniedError} if the caller may not change the user's avatar.
    */
-  async remove({ subject }: SubjectParams = {}): Promise<void> {
+  async remove({ user: key }: UserParams = {}): Promise<void> {
+    const subject = subjectOf(key);
     await this.cfg.unary.send(REMOVE_ENDPOINT, { subject }, removeReqZ, emptyResZ);
     await this.refresh(subject);
   }

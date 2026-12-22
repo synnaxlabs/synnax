@@ -30,19 +30,17 @@ class TestAvatar:
 
     def test_set(self, client: sy.Synnax, user: sy.user.User) -> None:
         """Should give a user a picture that the Core stores as a JPEG."""
-        subject = sy.user.resource_id(user.key)
-        client.avatars.set(PICTURE, subject)
-        [avatar] = client.avatars.retrieve([subject])
-        assert avatar.subject == subject
+        client.avatars.set(PICTURE, user.key)
+        [avatar] = client.avatars.retrieve([user.key])
+        assert avatar.subject == sy.user.resource_id(user.key)
         assert avatar.source == "uploaded"
         assert avatar.image.startswith(b"\xff\xd8\xff")
 
     def test_remove(self, client: sy.Synnax, user: sy.user.User) -> None:
         """Should record that a user wants no picture."""
-        subject = sy.user.resource_id(user.key)
-        client.avatars.set(PICTURE, subject)
-        client.avatars.remove(subject)
-        [avatar] = client.avatars.retrieve([subject])
+        client.avatars.set(PICTURE, user.key)
+        client.avatars.remove(user.key)
+        [avatar] = client.avatars.retrieve([user.key])
         assert avatar.source == "removed"
 
     def test_caller(self, client: sy.Synnax, empty_role: sy.Role) -> None:
@@ -60,9 +58,9 @@ class TestAvatar:
 
     def test_no_avatar(self, client: sy.Synnax, user: sy.user.User) -> None:
         """Should leave out a user with no avatar."""
-        assert client.avatars.retrieve([sy.user.resource_id(user.key)]) == []
+        assert client.avatars.retrieve([user.key]) == []
 
-    def test_no_subjects(self, client: sy.Synnax, empty_role: sy.Role) -> None:
+    def test_no_users(self, client: sy.Synnax, empty_role: sy.Role) -> None:
         """Should return no avatars, not the caller's, for an empty list."""
         username = str(uuid())
         create_user(client, username, "test", empty_role.key)
@@ -73,7 +71,7 @@ class TestAvatar:
     def test_invalid_image(self, client: sy.Synnax, user: sy.user.User) -> None:
         """Should refuse a file that is not a picture."""
         with pytest.raises(sy.ValidationError, match="image"):
-            client.avatars.set(b"not an image", sy.user.resource_id(user.key))
+            client.avatars.set(b"not an image", user.key)
 
     def test_access_denied(
         self, client: sy.Synnax, user: sy.user.User, empty_role: sy.Role
@@ -82,10 +80,9 @@ class TestAvatar:
         username = str(uuid())
         create_user(client, username, "test", empty_role.key)
         caller = log_in(username, "test")
-        subject = sy.user.resource_id(user.key)
         with pytest.raises(sy.AccessDenied):
-            caller.avatars.set(PICTURE, subject)
+            caller.avatars.set(PICTURE, user.key)
         with pytest.raises(sy.AccessDenied):
-            caller.avatars.remove(subject)
+            caller.avatars.remove(user.key)
         with pytest.raises(sy.AccessDenied):
-            caller.avatars.retrieve([subject])
+            caller.avatars.retrieve([user.key])

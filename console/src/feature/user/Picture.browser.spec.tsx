@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type avatar, type Synnax, user } from "@synnaxlabs/client";
+import type { avatar, Synnax } from "@synnaxlabs/client";
 import {
   createEmptyRole,
   createTestClient,
@@ -114,8 +114,7 @@ describe("User.ProfileSettings picture", () => {
     const { container } = await act(async () =>
       render(<User.ProfileSettings />, { wrapper }),
     );
-    const retrieve = async () =>
-      await client.avatars.retrieve({ subjects: [user.resourceID(u.key)] });
+    const retrieve = async () => await client.avatars.retrieve({ users: [u.key] });
     const pick = async (file: Blob, name = "me.jpg"): Promise<void> => {
       await act(async () => picker.selectFiles([new File([file], name)]));
     };
