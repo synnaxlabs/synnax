@@ -89,6 +89,9 @@ func updateOnDisk(ctx context.Context, disk *fault.FS, commit bool) {
 	Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
 	write(ctx, l, 10, indexCh.Key, addedCh.Key)
 	Expect(l.TS.Delete([]cesium.ChannelKey{dataCh.Key})).To(Succeed())
+	// A stop between the Drop of the channel and the removal of its directory leaves
+	// old files, which the next open lists as a channel that is not deleted.
+	Expect(l.TS.WaitRemoved(ctx, []cesium.ChannelKey{dataCh.Key})).To(Succeed())
 	Expect(stop()).To(Succeed())
 	Expect(l.Close(ctx)).To(Succeed())
 	disk.Writeback()
