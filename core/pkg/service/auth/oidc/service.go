@@ -547,8 +547,7 @@ func (s *Service) Version(
 	credential uuid.UUID,
 ) (telem.TimeStamp, error) {
 	var links []Link
-	// Each request of a session from another method misses here, and the error that
-	// Gorp
+	// Each request of a session from another method misses here. The error that Gorp
 	// builds for a missing key costs more than the read.
 	if err := gorp.BindValues(s.table.NewRetrieve(), &links).
 		Where(gorp.MatchKeys[LinkKey, *Link](credential)).
