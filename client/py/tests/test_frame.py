@@ -29,6 +29,7 @@ from synnax.framer.adapter import (
     channels_of_write,
 )
 from synnax.framer.frame import FramePayload, is_dataframe
+from synnax.framer.writer import _authority_request
 from synnax.telem import CrudeSeries
 from x.strings import random_name
 
@@ -1284,6 +1285,28 @@ class TestWriteFrameAdapter:
         ):
             adapter.adapt(record)
         assert adapter.adapt(by_key).channels == [65539]
+
+    def test_authority_of_one_channel_named_by_digits(self) -> None:
+        """Should read a single string of digits as a name, also when it is the key of
+        another channel of the writer.
+        """
+        adapter = self.digits_adapter(
+            self.float_channel(65538, "65539"), self.float_channel(65539, "other")
+        )
+        req = _authority_request(adapter, "65539", 200)
+        assert req.config is not None
+        assert req.config.keys == [65538]
+
+    def test_adapt_extra_table_column_of_digits(self) -> None:
+        """Should leave out a table column of digits that names no channel of the
+        writer, or refuse it when the writer refuses extra columns.
+        """
+        adapter = self.digits_adapter(self.float_channel(65538, "pressure"))
+        table = pd.DataFrame({"65538": [1.0], "2024": [2.0]})
+        with pytest.raises(sy.ValidationError, match="Channel '2024' was not provided"):
+            adapter.adapt(table)
+        adapter._err_on_extra_chans = False
+        assert adapter.adapt(table).channels == [65538]
 
     @pytest.mark.parametrize(
         ("data", "want"),

@@ -207,18 +207,16 @@ def _authority_request(
     if isinstance(value, int) and authority is None:
         cfg = WriterConfig(keys=[], authorities=[value])
     else:
-        auth_map: dict[channel.Key | str | channel.Payload, CrudeAuthority]
         if isinstance(value, (channel.Key, str)):
             if authority is None:
                 raise ValueError(
                     "authority must be provided when setting a single channel"
                 )
-            auth_map = {value: authority}
+            resolved = {adapter.adapt_to_key(value): authority}
         elif isinstance(value, dict):
-            auth_map = value
+            resolved = adapter.adapt_dict_keys(value)
         else:
             raise ValueError(f"unexpected authority value type: {type(value)}")
-        resolved = adapter.adapt_dict_keys(auth_map)
         cfg = WriterConfig(
             keys=list(resolved.keys()),
             authorities=list(resolved.values()),
