@@ -142,14 +142,20 @@ class ArcLoopCase(ArcCase):
             self.fail(f"{self.input_channel} first flipped {late} late for {name}")
         trips = np.diff(flips)
         # A loop that stops leaves a gap after its last flip.
-        worst = sy.TimeSpan(int(max(trips.max(), end - flips[-1])))
+        waits = np.append(trips, end - flips[-1])
+        longest = int(waits.argmax())
+        worst = sy.TimeSpan(int(waits[longest]))
+        since = sy.TimeSpan(int(flips[longest]) - start)
         self.metrics[f"{name}s"] = float(len(trips))
         self.metrics[f"{name}_median_ms"] = float(np.median(trips)) / 1e6
         self.metrics[f"{name}_p99_ms"] = float(np.percentile(trips, 99)) / 1e6
         self.metrics[f"{name}_max_ms"] = worst.milliseconds
+        self.metrics[f"{name}_max_at_ms"] = since.milliseconds
         if worst > self.max_round_trip:
             self.fail(
-                f"A round trip took {worst} for {name}, over {self.max_round_trip}"
+                f"A round trip took {worst} for {name}, over {self.max_round_trip}. "
+                f"It began {since} after the first sample, as round trip "
+                f"{longest + 1} of {len(waits)}"
             )
 
     def teardown(self) -> None:
