@@ -12,6 +12,7 @@ package calculator_test
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -33,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/calculator"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -1830,6 +1832,49 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(output.Get(idx[0].Key()).Series).
 				To(ConsistOf(MatchSeriesData(stamps)))
 		})
+
+		It(
+			"Should return the output of a filtered input that grows past its mask",
+			func(ctx SpecContext) {
+				idx := []channel.Channel{{
+					Name:     UniqueChannelName(),
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				}}
+				base := []channel.Channel{{
+					Name:     UniqueChannelName(),
+					DataType: telem.Int64T,
+				}}
+				calc, out := open(ctx, &idx, &base, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: fmt.Sprintf("return %s + 1", base[0].Name),
+				}, graph)
+				stamps := telem.NewSeriesSecondsTSV(1, 2)
+				input := clocked(frame.NewMulti(
+					[]channel.Key{idx[0].Key(), base[0].Key()},
+					[]telem.Series{stamps, telem.NewSeriesV[int64](10, 20)},
+				))
+				// A mask holds 128 entries: the output fits, and its time does not.
+				for i := range uint32(125) {
+					input = input.Append(
+						channel.Key(math.MaxUint32-i),
+						telem.NewSeriesV[int64](0),
+					)
+				}
+				input = input.KeepKeys(set.New(idx[0].Key(), base[0].Key()))
+				output, changed := calculator.Group{calc}.Next(ctx, input, saveReport)
+				Expect(changed).To(BeTrue())
+				Expect(output.Count()).To(Equal(2))
+				Expect(output.Get(out.Key()).Series).
+					To(ConsistOf(MatchSeriesDataV[int64](11, 21)))
+				Expect(output.Get(idx[0].Key()).Series).
+					To(ConsistOf(MatchSeriesData(stamps)))
+				for _, s := range output.Entries() {
+					Expect(s.Clock).To(Equal(uint32(idx[0].Key())))
+				}
+			},
+		)
 
 		It("Should keep the time of an output off the clock until it leaves the graph",
 			func(ctx SpecContext) {

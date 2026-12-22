@@ -67,7 +67,9 @@ func (g Group) Next(
 	input framer.Frame,
 	report Report,
 ) (output framer.Frame, changed bool) {
-	shared := input.ShallowCopy()
+	// Copy without the filter of input: a filtered frame that grows past its mask moves
+	// its raw positions.
+	shared := framer.Frame{}.Extend(input)
 	for _, c := range g {
 		from := len(shared.RawKeys())
 		next, changedLocal, err := c.Next(ctx, shared, shared)
