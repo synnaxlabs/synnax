@@ -3601,10 +3601,11 @@ TEST(ArcTests, StreamsTheStampsWrittenToACalculatedChannel) {
         (now + x::telem::MILLISECOND).nanoseconds(),
     };
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
-    for (const auto stamp: stamps)
-        input_frames->push_back(
-            x::telem::Frame(feed.key, x::telem::Series(x::telem::Timestamp(stamp)))
-        );
+    for (std::uint32_t i = 0; i < stamps.size(); i++) {
+        x::telem::Series series(x::telem::Timestamp(stamps[i]));
+        series.alignment = x::telem::Alignment(1, i);
+        input_frames->push_back(x::telem::Frame(feed.key, std::move(series)));
+    }
     auto writers = std::make_shared<RecordingWriterFactory>(client);
     auto ctx = create_context(client);
     auto task = create_task(
@@ -5632,7 +5633,11 @@ TEST_F(OutageTest, ReadsTheValueOfTheSampleWhoseTimeFiredIt) {
     }
     {
         SCOPED_TRACE("from a local task, with no index");
-        const auto base = this->create_channel("temp_c", x::telem::FLOAT64_T);
+        const auto base = ASSERT_NIL_P(this->client->channels.create(
+            make_unique_channel_name("temp_c"),
+            x::telem::FLOAT64_T,
+            false
+        ));
         check(base, {base.key}, publish_local(base));
         this->bus->close_writer(WRITER);
     }
