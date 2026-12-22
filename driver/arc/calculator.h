@@ -184,6 +184,12 @@ private:
                 }
                 for (const auto &[key, series]: frame) {
                     if (key != ch.key || series.empty()) continue;
+                    auto [data, convert_err] = x::telem::convert(series, ch.data_type);
+                    if (convert_err) {
+                        // An older sample would hide that this one has no value.
+                        s.parts.clear();
+                        continue;
+                    }
                     auto time = common::stamps_of(frame, ch.key, series);
                     if (!time.has_value()) {
                         s.parts.clear();
@@ -194,17 +200,7 @@ private:
                         );
                         break;
                     }
-                    if (in.times) {
-                        auto stamps = time->deep_copy();
-                        s.parts.push_back({std::move(stamps), std::move(*time)});
-                        continue;
-                    }
-                    auto [data, convert_err] = x::telem::convert(series, ch.data_type);
-                    if (convert_err) {
-                        // An older sample would hide that this one has no value.
-                        s.parts.clear();
-                        continue;
-                    }
+                    if (in.times) data = time->deep_copy();
                     s.parts.push_back({std::move(data), std::move(*time)});
                 }
             } catch (const std::exception &e) {

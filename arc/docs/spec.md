@@ -571,7 +571,8 @@ the same call: the stamp from the index of the channel, or its arrival stamp for
 channel with no index. It gives 0 when the channel has no sample, or when its index has
 no stamp for the sample yet. The argument must name a channel: a local variable is a
 type error. As a flow statement, `time.of(channel) -> out` sends the timestamps of each
-new series of the channel.
+new series of the channel. It skips a series that does not convert to the data type of
+the channel, and reports the error.
 
 ```arc
 import time

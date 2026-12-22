@@ -2367,6 +2367,8 @@ public:
     std::shared_ptr<runtime::state::State> state;
     Module mod;
     std::unordered_map<std::string, std::unique_ptr<runtime::node::Node>> nodes;
+    /// @brief the errors that the nodes reported.
+    std::vector<x::errors::Error> errors;
     wasmtime::Engine engine;
     wasmtime::Store store;
     wasmtime::Linker linker;
@@ -2442,6 +2444,9 @@ public:
         auto ctx = testutil::make_context();
         ctx.mark_changed = [&fired](size_t) { fired = true; };
         ctx.reserve_stamps = reserve;
+        ctx.report_error = [this](const x::errors::Error &err) {
+            this->errors.push_back(err);
+        };
         EXPECT_NIL(this->nodes.at(key)->next(ctx));
         if (!fired) return std::nullopt;
         const auto out = ASSERT_NIL_P(this->state->node(key));
@@ -2656,7 +2661,10 @@ TEST(OfTest, FlowSkipsASeriesThatOnCannotRead) {
     number.emplace(2, stamps_on({200}, 2, 1));
     f.state->ingest(number);
     const auto on = f.next("on");
+    ASSERT_EQ(f.errors.size(), 1U);
     const auto of = f.next("of");
+    ASSERT_EQ(f.errors.size(), 2U);
+    EXPECT_EQ(f.errors[1], f.errors[0]);
     ASSERT_TRUE(on.has_value());
     ASSERT_TRUE(of.has_value());
     EXPECT_EQ(on.value().time, std::vector<int64_t>{200});

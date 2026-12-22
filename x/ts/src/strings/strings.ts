@@ -110,10 +110,8 @@ export const escapeHTML = (s: string): string =>
     .replace(/'/g, "&#39;");
 
 /** Capitalizes the first character of the given string. */
-export const capitalize = (str: string): string => {
-  if (str.length === 0) return str;
-  return str.charAt(0).toUpperCase() + str.slice(1);
-};
+export const capitalize = (str: string): string =>
+  str.charAt(0).toUpperCase() + str.slice(1);
 
 /** Converts a string to kebab-case, splitting on spaces, camelCase, and capitals. */
 export const toKebab = (str: string): string =>
@@ -146,10 +144,8 @@ const splitWords = (str: string): string => {
 };
 
 /** Converts a string to proper noun format, capitalizing every word. */
-export const toProperNoun = (str: string): string => {
-  if (str.length === 0) return str;
-  return splitWords(str).replace(/\b\w/g, (char) => char.toUpperCase());
-};
+export const toProperNoun = (str: string): string =>
+  splitWords(str).replace(/\b\w/g, (char) => char.toUpperCase());
 
 const ACRONYM_REGEX = /^[A-Z0-9]{2,}$/;
 

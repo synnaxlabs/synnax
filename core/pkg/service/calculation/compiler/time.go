@@ -56,14 +56,14 @@ func timeOfInput(key channel.Key) string { return fmt.Sprintf("time_of_%d", key)
 // span is a range of runes of a text.
 type span struct{ start, end int }
 
-// timeOfCalls returns the span of each call of time.of in src, lexed with cfg, by the
-// span of its argument. It finds the calls in the placeholders of format strings too.
-func timeOfCalls(src string, cfg parser.Config) map[span]span {
-	lexer := parser.NewLexer(src, cfg)
+// timeOfCalls returns the span of each call of time.of in src by the span of its
+// argument. It finds the calls in the placeholders of format strings too.
+func timeOfCalls(src string) map[span]span {
+	lexer := parser.NewLexer(src, parser.Config{})
 	lexer.RemoveErrorListeners()
 	code := lexer.GetAllTokens()
 	parts := [][]antlr.Token{code}
-	for _, p := range text.Placeholders(code, cfg) {
+	for _, p := range text.Placeholders(code, parser.Config{}) {
 		parts = append(parts, p.Tokens)
 	}
 	calls := make(map[span]span)
@@ -137,15 +137,14 @@ func lowerTimeOf(
 	inputs []input,
 ) (timeOfLowering, error) {
 	var (
-		expr      = cfg.Calculation.Expression
-		lowering  = timeOfLowering{expression: expr, values: inputs}
-		parserCfg parser.Config
-		calls     = timeOfCalls(expr, parserCfg)
+		expr     = cfg.Calculation.Expression
+		lowering = timeOfLowering{expression: expr, values: inputs}
+		calls    = timeOfCalls(expr)
 	)
 	if len(calls) == 0 {
 		return lowering, nil
 	}
-	edits, refs, err := editTimeOf(ctx, cfg, parserCfg, result, calls)
+	edits, refs, err := editTimeOf(ctx, cfg, result, calls)
 	if err != nil {
 		return timeOfLowering{}, err
 	}
@@ -184,7 +183,6 @@ type timeOfRefs struct {
 func editTimeOf(
 	ctx context.Context,
 	cfg Config,
-	parserCfg parser.Config,
 	result AnalysisResult,
 	calls map[span]span,
 ) ([]text.Edit, timeOfRefs, error) {
@@ -197,7 +195,7 @@ func editTimeOf(
 	edits, refused, err := text.EditPaths(
 		ctx,
 		cfg.Calculation.Expression,
-		parserCfg,
+		parser.Config{},
 		result.ScopeAt,
 		true,
 		func(ref text.Reference, ch *symbol.Symbol) (string, bool) {
