@@ -1,0 +1,5 @@
+2026-12-18T19:56:09.2403841Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-18T19:56:09.9045542Z ##[error]fatal: unable to access 'https://github.com/synnaxlabs/synnax/': Failed to connect to github.com port 443 after 2 ms: Couldn't connect to server
+2026-12-18T19:56:09.9180294Z ##[error]fatal: could not fetch bf1423a1c974fc2c720f4fb56302399806c4a542 from promisor remote
+2026-12-18T19:56:10.0167915Z ##[error]The process '/usr/bin/git' failed with exit code 128
+2026-12-18T19:56:10.0517708Z Post job cleanup.

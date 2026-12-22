@@ -20,6 +20,8 @@
 # The classifier trusts only a comment that this App posted.
 
 name: Label - Classify
+# rerun_outage.py finds the pull request of a run by its title.
+run-name: "Label - Classify #${{ inputs.pr }}"
 
 on:
   workflow_dispatch:
