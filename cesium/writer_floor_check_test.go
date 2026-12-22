@@ -176,10 +176,12 @@ var _ = Describe("Check: moved stamps over a walk of handoffs", func() {
 							steps,
 							fmt.Sprintf("close %d, holder %t", i, closed == holder),
 						)
+						// A writer that opens after the close takes no channel over.
+						opened := open()
 						mustCommit(ctx, closed.Writer)
 						take(closed)
 						Expect(closed.Close(ctx)).To(Succeed(), "walk %d", walk)
-						writers[i] = open()
+						writers[i] = opened
 						if closed == holder {
 							holder = writers[(i+1)%len(writers)]
 							synced = len(values)
