@@ -54,8 +54,10 @@ export interface LatestLimit {
 }
 
 /**
- * Gives each sample of a video channel once and in order, from a keyframe on. Each
- * channel has a stream of its own.
+ * Gives the live samples of each video channel in order, from a keyframe on, for one
+ * reader. A sample is in one snapshot only, and value returns the same snapshot until
+ * the channel changes. So a reader takes the samples of a snapshot only when the
+ * snapshot is not the one it took last. Each channel has a stream of its own.
  */
 export interface VideoLimit {
   variant: "video";
@@ -89,8 +91,8 @@ export type SubscribeRequest = PointsRequest | LatestRequest | VideoRequest;
 export interface Snapshot {
   /**
    * The channel's samples in time order. For a video request, only the samples since
-   * the snapshot before. When a keyframe comes before a reader takes the samples, they
-   * start at that keyframe.
+   * the snapshot before. When a new keyframe comes before the reader takes them, they
+   * start at that keyframe, and missed does not change.
    */
   series: MultiSeries;
   /**
@@ -112,7 +114,7 @@ export interface Snapshot {
   /**
    * The end of the newest sample's span: of any stored or streamed sample for a dynamic
    * window, of any in the window for a static one that streams, and of the streamed
-   * samples otherwise.
+   * samples otherwise. A video request gives none.
    */
   end?: TimeStamp;
   /**
@@ -131,9 +133,9 @@ export interface Snapshot {
    */
   reading?: boolean;
   /**
-   * For a video request, the number of times that samples were lost: on a slow link, on
-   * a reconnect, or when more than 16 MB waited for the reader. The samples go on from
-   * the next keyframe.
+   * For a video request, the number of times that samples were lost: on a slow link,
+   * when the stream dropped, or when more than 16 MB waited for the reader. The samples
+   * go on from the next keyframe.
    */
   missed?: number;
 }

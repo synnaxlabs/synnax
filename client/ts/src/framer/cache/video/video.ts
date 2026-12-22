@@ -8,11 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import {
+  type breaker,
   DataType,
   decodeVideoSample,
   MultiSeries,
   type Series,
   Size,
+  sync,
 } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
@@ -21,14 +23,17 @@ import { stamps as cacheStamps } from "@/framer/cache/stamps";
 import { RECONNECTING, STREAMING, SUBSCRIBING } from "@/framer/cache/status";
 import { streamer as cacheStreamer } from "@/framer/cache/streamer";
 import type { Frame } from "@/framer/frame";
+import { createBreaker, isDefinitive } from "@/framer/retry";
 import type { Snapshot } from "@/framer/subscription";
 import { status } from "@/status";
 
-// The most bytes that wait for a reader, as in the Core.
+// The most bytes that wait for a reader.
 const MAX_UNREAD = Size.megabytes(16).valueOf();
 
 export interface Props {
   openStreamer: cacheStreamer.HardenedOpener;
+  /** Retry behavior for a stream that fails. */
+  breaker?: breaker.Config;
 }
 
 // Returns the index of the last keyframe of the series, or -1 when it has none.
@@ -66,7 +71,11 @@ export class Video {
   private status = status.create(SUBSCRIBING);
   // snapshot is the value last served, or null after a change.
   private snapshot: Snapshot | null = null;
-  private readonly abort = new AbortController();
+  // abort belongs to the current stream, so the abort listener of a stream that failed
+  // is collected with it.
+  private abort = new AbortController();
+  private closed = false;
+  private readonly notifier = new sync.Notifier();
 
   constructor(
     private readonly props: Props,
@@ -96,31 +105,40 @@ export class Video {
 
   /** Closes the channel's stream. */
   close(): void {
+    this.closed = true;
     this.abort.abort();
+    this.notifier.notify();
   }
 
   private async run(): Promise<void> {
-    const { signal } = this.abort;
-    try {
-      using streamer = await this.props.openStreamer(
-        { channels: [this.key], untimedKeys: [], throttleRate: 0 },
-        {
-          signal,
-          onReopen: () => this.setStatus(STREAMING),
-          onDrop: () => {
-            this.lose();
-            this.setStatus(RECONNECTING);
+    const brk = createBreaker(this.notifier, this.props.breaker);
+    while (!this.closed)
+      try {
+        this.abort = new AbortController();
+        using streamer = await this.props.openStreamer(
+          { channels: [this.key], untimedKeys: [], throttleRate: 0 },
+          {
+            signal: this.abort.signal,
+            onReopen: () => this.setStatus(STREAMING),
+            onDrop: () => {
+              this.lose();
+              this.setStatus(RECONNECTING);
+            },
+            onMissed: () => this.lose(),
           },
-          onMissed: () => this.lose(),
-        },
-      );
-      this.setStatus(STREAMING);
-      for await (const frame of streamer) this.push(frame);
-      if (!signal.aborted) throw new UnexpectedError("the video stream ended");
-    } catch (e) {
-      if (signal.aborted) return;
-      this.setStatus(status.fromException(e, "Failed to stream channel"));
-    }
+        );
+        brk.reset();
+        this.setStatus(STREAMING);
+        for await (const frame of streamer) this.push(frame);
+        if (!this.closed) throw new UnexpectedError("the video stream ended");
+      } catch (e) {
+        if (this.closed) return;
+        if (!this.waiting) this.lose();
+        this.setStatus(status.fromException(e, "Failed to stream channel"));
+        // A new stream holds the same wrong type.
+        if (isDefinitive(e) || UnsupportedError.matches(e)) return;
+        if (!(await brk.wait())) return;
+      }
   }
 
   private push(frame: Frame): void {

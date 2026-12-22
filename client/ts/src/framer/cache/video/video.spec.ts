@@ -13,7 +13,6 @@ import {
   id,
   Series,
   Size,
-  sleep,
   TimeRange,
   TimeSpan,
   TimeStamp,
@@ -22,7 +21,8 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 
 import { framer } from "@/framer";
-import { NotFoundError } from "@/index";
+import { addTime } from "@/framer/testutil";
+import { LicenseError, NotFoundError } from "@/index";
 import { createTestClient, PushStreamer } from "@/testutil";
 
 const KEY = 1;
@@ -51,6 +51,31 @@ const videoFrame = (...samples: Uint8Array<ArrayBuffer>[]): framer.Frame =>
 // Returns the number of each frame of the snapshot.
 const numbers = ({ series }: framer.Snapshot): number[] =>
   Array.from(series, (s) => (s as Uint8Array)[2]);
+
+// Collects the number and the time of each frame, from each snapshot of the channel.
+const collect = (
+  sub: framer.Subscription,
+  channel = KEY,
+): { got: number[]; times: bigint[] } => {
+  const got: number[] = [];
+  const times: bigint[] = [];
+  let last: framer.Snapshot | null = null;
+  sub.onChange(() => {
+    const snap = sub.value(channel);
+    if (snap === last) return;
+    last = snap;
+    got.push(...numbers(snap));
+    times.push(...(Array.from(snap.time ?? []) as bigint[]));
+  });
+  return { got, times };
+};
+
+// Counts the changes of the subscription, and takes no samples.
+const countChanges = (sub: framer.Subscription): (() => number) => {
+  let changes = 0;
+  sub.onChange(() => changes++);
+  return () => changes;
+};
 
 const OPTIONS: framer.FeedOptions = {
   removalDelay: TimeSpan.ZERO,
@@ -109,6 +134,24 @@ class Harness {
     await expect.poll(() => sub.value(keys[0]).status.variant, POLL).toBe("success");
     return sub;
   }
+
+  // Waits for two reconnects of a new subscription, which outlast the first retry wait
+  // of any other.
+  async outlastRetry(): Promise<void> {
+    const before = this.opened.length;
+    await this.subscribe([INDEX]);
+    for (const opened of [before + 2, before + 3]) {
+      this.opened.at(-1)?.stream.drop();
+      await expect.poll(() => this.opened.length, POLL).toBe(opened);
+    }
+  }
+
+  // Returns how many streams of the channel opened.
+  opens(channel: number): number {
+    return this.opened.filter(({ config }) =>
+      [config.channels].flat().some((c) => c === channel),
+    ).length;
+  }
 }
 
 describe("video subscriptions", () => {
@@ -145,14 +188,7 @@ describe("video subscriptions", () => {
   it("should notify the reader of each frame before the next arrives", async () => {
     const h = create();
     const sub = await h.subscribe();
-    const got: number[] = [];
-    let last: framer.Snapshot | null = null;
-    sub.onChange(() => {
-      const snap = sub.value(KEY);
-      if (snap === last) return;
-      last = snap;
-      got.push(...numbers(snap));
-    });
+    const { got } = collect(sub);
     const sent = Array.from({ length: 50 }, (_, i) => i + 1);
     sent.forEach((n) => h.opened[0].stream.push(videoFrame(sample(n, n % 10 === 1))));
     await expect.poll(() => got.length, POLL).toBe(50);
@@ -162,10 +198,11 @@ describe("video subscriptions", () => {
   it("should start at the first keyframe", async () => {
     const h = create();
     const sub = await h.subscribe();
+    const { got } = collect(sub);
     const [{ stream }] = h.opened;
     stream.push(videoFrame(delta(1)));
     stream.push(videoFrame(delta(2), key(3), delta(4)));
-    expect(await next(sub)).toEqual([3, 4]);
+    await expect.poll(() => got, POLL).toEqual([3, 4]);
     expect(sub.value(KEY).missed).toBe(0);
   });
 
@@ -173,11 +210,12 @@ describe("video subscriptions", () => {
     const h = create();
     const sub = await h.subscribe();
     const [{ stream }] = h.opened;
+    const changes = countChanges(sub);
     stream.push(videoFrame(key(1), delta(2)));
     stream.push(videoFrame(key(3)));
     stream.push(videoFrame(delta(4), key(5), delta(6)));
     stream.push(videoFrame(delta(7)));
-    await sleep.sleep(20);
+    await expect.poll(changes, POLL).toBe(4);
     expect(numbers(sub.value(KEY))).toEqual([5, 6, 7]);
     expect(sub.value(KEY).missed).toBe(0);
   });
@@ -190,9 +228,10 @@ describe("video subscriptions", () => {
     expect(await next(sub)).toEqual([1]);
     config.onMissed?.(new Map([[KEY, TimeRange.ZERO]]));
     expect(sub.value(KEY).missed).toBe(1);
+    const { got } = collect(sub);
     stream.push(videoFrame(delta(2)));
     stream.push(videoFrame(key(3)));
-    expect(await next(sub)).toEqual([3]);
+    await expect.poll(() => got, POLL).toEqual([3]);
     expect(sub.value(KEY).missed).toBe(1);
   });
 
@@ -216,17 +255,19 @@ describe("video subscriptions", () => {
     const h = create();
     const sub = await h.subscribe();
     const [{ stream }] = h.opened;
+    const changes = countChanges(sub);
     const size = Size.megabytes(6).valueOf();
     stream.push(videoFrame(key(1, size)));
     stream.push(videoFrame(delta(2, size)));
     stream.push(videoFrame(delta(3, size)));
-    stream.push(videoFrame(delta(4)));
-    await sleep.sleep(20);
+    await expect.poll(changes, POLL).toBe(3);
     const snap = sub.value(KEY);
     expect(numbers(snap)).toEqual([]);
     expect(snap.missed).toBe(1);
+    const { got } = collect(sub);
+    stream.push(videoFrame(delta(4)));
     stream.push(videoFrame(key(5)));
-    expect(await next(sub)).toEqual([5]);
+    await expect.poll(() => got, POLL).toEqual([5]);
   });
 
   it("should open one stream for each channel", async () => {
@@ -265,7 +306,7 @@ describe("video subscriptions", () => {
     });
   });
 
-  it("should report a channel that is not video, and close its stream", async () => {
+  it("should report a channel that is not video, and end its stream", async () => {
     const h = create();
     const sub = await h.subscribe();
     h.opened[0].stream.push(
@@ -276,6 +317,76 @@ describe("video subscriptions", () => {
       "channel 1 holds float32, not video",
     );
     expect(h.opened[0].closed()).toBe(true);
+    await h.outlastRetry();
+    expect(h.opens(KEY)).toBe(1);
+  });
+
+  it("should stream again once the Core no longer refuses it", async () => {
+    const h = create();
+    const sub = await h.subscribe();
+    h.opened[0].stream.push(videoFrame(key(1)));
+    expect(await next(sub)).toEqual([1]);
+    h.refusal = new LicenseError("no license is active");
+    h.opened[0].stream.drop();
+    await expect.poll(() => sub.value(KEY).status.variant, POLL).toBe("error");
+    h.refusal = null;
+    await expect.poll(() => sub.value(KEY).status.variant, POLL).toBe("success");
+    expect(sub.value(KEY).missed).toBe(1);
+    h.opened[1].stream.push(videoFrame(delta(2), key(3)));
+    expect(await next(sub)).toEqual([3]);
+  });
+
+  it("should go on from a keyframe after a sample that does not decode", async () => {
+    const h = create();
+    const sub = await h.subscribe();
+    h.opened[0].stream.push(videoFrame(key(1)));
+    expect(await next(sub)).toEqual([1]);
+    h.opened[0].stream.push(videoFrame(new Uint8Array([1])));
+    await expect.poll(() => h.opened.length, POLL).toBe(2);
+    expect(h.opened[0].closed()).toBe(true);
+    expect(sub.value(KEY).missed).toBe(1);
+    h.opened[1].stream.push(videoFrame(delta(2), key(3)));
+    expect(await next(sub)).toEqual([3]);
+  });
+
+  it("should open no stream after it closes while the Core refuses it", async () => {
+    const h = create();
+    h.refusal = new LicenseError("no license is active");
+    const sub = h.feed.subscribe({ keys: [KEY], limit: { variant: "video" } });
+    await expect.poll(() => sub.value(KEY).status.variant, POLL).toBe("error");
+    sub.close();
+    h.refusal = null;
+    await h.outlastRetry();
+    expect(h.opens(KEY)).toBe(0);
+  });
+
+  it("should time each sample by the clock of the channel", async () => {
+    const h = create();
+    const sub = await h.subscribe();
+    const at = [10, 20, 30].map((s) => TimeStamp.seconds(s).valueOf());
+    const frame = new framer.Frame(
+      [KEY],
+      [
+        new Series({
+          data: [delta(1), key(2), delta(3)],
+          dataType: DataType.VIDEO,
+          alignment: 5n,
+          clock: INDEX,
+        }),
+      ],
+    );
+    addTime(
+      frame,
+      new Series({
+        data: BigInt64Array.from(at),
+        dataType: DataType.TIMESTAMP,
+        alignment: 5n,
+        clock: INDEX,
+      }),
+    );
+    h.opened[0].stream.push(frame);
+    expect(await next(sub)).toEqual([2, 3]);
+    expect(Array.from(sub.value(KEY).time!)).toEqual(at.slice(1));
   });
 
   it("should time each sample by its write when the channel has no clock", async () => {
@@ -314,16 +425,7 @@ describe("video subscriptions of a live Core", () => {
     });
     await using feed = client.openFeed();
     const sub = feed.subscribe({ keys: [video.key], limit: { variant: "video" } });
-    const got: number[] = [];
-    const times: bigint[] = [];
-    let last: framer.Snapshot | null = null;
-    sub.onChange(() => {
-      const snap = sub.value(video.key);
-      if (snap === last) return;
-      last = snap;
-      got.push(...numbers(snap));
-      times.push(...(Array.from(snap.time ?? []) as bigint[]));
-    });
+    const { got, times } = collect(sub, video.key);
     await expect.poll(() => sub.value(video.key).status.variant, POLL).toBe("success");
     const before = TimeStamp.now().sub(TimeSpan.seconds(1)).valueOf();
     await using writer = await client.openWriter({ channels: [video.key] });
