@@ -1109,16 +1109,15 @@ var _ = Describe("Iterator Behavior", func() {
 					return pdb
 				}
 
-				// chunks runs seek, then a Next of span, or a Prev when prev is true,
-				// and returns the samples of the data channels in each chunk of the
-				// read.
+				// chunks runs seek, then a Next of 10 seconds, or a Prev when prev is
+				// true, and returns the samples of the data channels in each chunk of
+				// the read.
 				chunks := func(
 					ctx context.Context,
 					pdb *cesium.DB,
 					cfg cesium.IteratorConfig,
 					seek func(*cesium.Iterator, context.Context) bool,
 					prev bool,
-					span telem.TimeSpan,
 					data ...cesium.ChannelKey,
 				) [][]int64 {
 					GinkgoHelper()
@@ -1148,7 +1147,7 @@ var _ = Describe("Iterator Behavior", func() {
 					if prev {
 						read = it.PrevChunks
 					}
-					Expect(read(ctx, span, emit)).To(BeTrue())
+					Expect(read(ctx, 10*telem.Second, emit)).To(BeTrue())
 					Expect(it.Close()).To(Succeed())
 					return chunks
 				}
@@ -1176,7 +1175,6 @@ var _ = Describe("Iterator Behavior", func() {
 							},
 							seek,
 							prev,
-							10*telem.Second,
 							dataA,
 							dataB,
 						)).To(Equal([][]int64{
@@ -1281,7 +1279,6 @@ var _ = Describe("Iterator Behavior", func() {
 								cfg,
 								seek,
 								prev,
-								10*telem.Second,
 								dataA,
 							)
 						}
@@ -1323,7 +1320,6 @@ var _ = Describe("Iterator Behavior", func() {
 							},
 							seek,
 							prev,
-							10*telem.Second,
 							data,
 						)
 						Expect(slices.Concat(read...)).
@@ -1363,7 +1359,6 @@ var _ = Describe("Iterator Behavior", func() {
 									cfg,
 									seek,
 									prev,
-									10*telem.Second,
 									data,
 								)...,
 							)

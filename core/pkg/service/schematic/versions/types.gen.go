@@ -428,3 +428,36 @@ const (
 	// crosses it gets a flag that names the next system.
 	WallKindScope WallKind = v14.WallKindScope
 )
+
+// ItemKind names an item that sits around a symbol.
+type ItemKind = v14.ItemKind
+
+const (
+	// ItemKindLabel is the label.
+	ItemKindLabel ItemKind = v14.ItemKindLabel
+	// ItemKindReadout is the readout of the symbol's state.
+	ItemKindReadout ItemKind = v14.ItemKindReadout
+	// ItemKindControl is the control state.
+	ItemKindControl ItemKind = v14.ItemKindControl
+)
+
+// SideAlign is where the items of a side line up along it.
+type SideAlign = v14.SideAlign
+
+const (
+	// SideAlignStart aligns content to the start.
+	SideAlignStart SideAlign = v14.SideAlignStart
+	// SideAlignCenter aligns content to the center.
+	SideAlignCenter SideAlign = v14.SideAlignCenter
+	// SideAlignEnd aligns content to the end.
+	SideAlignEnd SideAlign = v14.SideAlignEnd
+)
+
+// PlacedItem places one item around a symbol.
+type PlacedItem = v14.PlacedItem
+
+// SideLayout lays out the items on one side of a symbol.
+type SideLayout = v14.SideLayout
+
+// Places is where the label, the readout, and the control state of a symbol sit.
+type Places = v14.Places

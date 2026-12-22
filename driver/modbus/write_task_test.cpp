@@ -81,7 +81,7 @@ protected:
         this->dev = ASSERT_NIL_P(
             testutil::create_server(
                 *client,
-                task.rack,
+                task.rack.value(),
                 device::ConnectionConfig{"127.0.0.1", port}
             )
         );
@@ -732,7 +732,7 @@ TEST_F(ModbusWriteTest, testValueWiderThanMaxWriteRegistersRejected) {
     const auto server = ASSERT_NIL_P(
         testutil::create_server(
             *client,
-            task.rack,
+            task.rack.value(),
             device::ConnectionConfig{"127.0.0.1", 1502},
             {.max_write_registers = 1}
         )
@@ -769,7 +769,7 @@ TEST_F(ModbusWriteTest, testSplitsWritesAtServerLimits) {
     const auto server = ASSERT_NIL_P(
         testutil::create_server(
             *client,
-            task.rack,
+            task.rack.value(),
             device::ConnectionConfig{"127.0.0.1", slave.port()},
             {.max_write_registers = 1, .max_write_bits = 1}
         )
@@ -829,7 +829,7 @@ TEST_F(ModbusWriteTest, testSingleWritesAcceptValueWiderThanMaxWriteRegisters) {
     const auto server = ASSERT_NIL_P(
         testutil::create_server(
             *client,
-            task.rack,
+            task.rack.value(),
             device::ConnectionConfig{"127.0.0.1", slave.port()},
             {.max_write_registers = 1,
              .write_function = synnax::modbus::server::WRITE_FUNCTION_SINGLE}

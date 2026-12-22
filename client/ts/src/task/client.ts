@@ -207,7 +207,7 @@ export interface ExecuteCommandSyncParams<StatusData extends z.ZodType> extends 
  */
 export class Task<S extends Schemas = Schemas> {
   readonly key: Key;
-  readonly rack: rack.Key;
+  readonly rack?: rack.Key;
   name: string;
   internal: boolean;
   type: z.infer<S["type"]>;
@@ -299,7 +299,7 @@ export class Task<S extends Schemas = Schemas> {
       task: this.key,
       configHash: this.configHash,
       name: this.name,
-      racks: [this.rack],
+      racks: this.rack == null ? [] : [this.rack],
       statusDataZ: this.schemas.statusData,
     });
   }
@@ -768,7 +768,7 @@ export class Client extends query.Retriever<
     const details = {
       cmd: "",
       configHash: latest?.details.configHash ?? "",
-      rack: latest?.details.rack ?? 0,
+      rack: latest?.details.rack,
     };
     const cached = this.store.get(cmd.task);
     const name = cached?.name ?? latest?.name ?? "";
@@ -946,7 +946,7 @@ export class Client extends query.Retriever<
         details: {
           cmd: cmd.key,
           configHash: last?.details.configHash ?? "",
-          rack: last?.details.rack ?? 0,
+          rack: last?.details.rack,
           running,
         },
       }),

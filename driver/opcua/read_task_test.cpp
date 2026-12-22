@@ -466,7 +466,7 @@ protected:
         this->time_device = ASSERT_NIL_P(
             testutil::create_server(
                 *this->ctx->client,
-                this->task.rack,
+                this->task.rack.value(),
                 {.endpoint = this->time_server->endpoint()}
             )
         );

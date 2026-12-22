@@ -91,6 +91,7 @@ describe("project tree item", () => {
     expect(screen.getByText("Create log")).toBeTruthy();
     expect(screen.getByText("Create table")).toBeTruthy();
     expect(screen.getByText("Create schematic")).toBeTruthy();
+    expect(screen.getByText("Create video")).toBeTruthy();
     expect(screen.getByText("Import components")).toBeTruthy();
     expect(screen.getByText("Export")).toBeTruthy();
     expect(screen.getByText("Copy link")).toBeTruthy();
@@ -144,6 +145,7 @@ describe("project tree item", () => {
     expect(screen.queryByText("Create log")).toBeNull();
     expect(screen.queryByText("Create table")).toBeNull();
     expect(screen.queryByText("Create schematic")).toBeNull();
+    expect(screen.queryByText("Create video")).toBeNull();
   });
 
   it("should create a log inside the project from the context menu", async () => {

@@ -289,6 +289,7 @@ var _ = Describe("Import", func() {
 			))
 		}
 		importSymbol := func(ctx SpecContext) (resource.ID, error) {
+			GinkgoHelper()
 			var env imex.Envelope
 			Expect(json.Unmarshal([]byte(
 				`{"version":2,"type":"schematic_symbol",`+

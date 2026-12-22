@@ -9,7 +9,7 @@
 
 import { NotFoundError, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { deep, TimeSpan, uuid } from "@synnaxlabs/x";
+import { deep, location, TimeSpan, uuid } from "@synnaxlabs/x";
 import { fireEvent } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -479,6 +479,27 @@ describe("Schematic.Node.changeConfig", () => {
       label: { text: "OX-1" },
       orientation: "top",
     });
+  });
+
+  const VALVE = {
+    variant: "symbol",
+    spec: { type: "builtin", name: "valve" },
+  } as const;
+
+  describe.each([
+    ["a tank that changes to a valve", { variant: "tank" }, VALVE],
+    ["a valve that changes to a tank", VALVE, { variant: "tank" }],
+  ] as const)("on %s", (_, from, to) => {
+    it.each(location.OUTER_LOCATIONS)(
+      "should keep the label on its side of the screen, turned to the %s",
+      (orientation) => {
+        const base = Node.createConfig({ ...from, orientation });
+        location.OUTER_LOCATIONS.forEach((side) => {
+          const config = { ...base, places: Node.moveLabel(base, side) };
+          expect(Node.labelSide(Node.changeConfig(config, to))).toBe(side);
+        });
+      },
+    );
   });
 
   it("should drop the fields the new variant does not accept", () => {

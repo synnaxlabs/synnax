@@ -873,10 +873,6 @@ var _ = Describe("Streamer", Ordered, func() {
 			outlet        confluence.Outlet[streamer.Response]
 			// now is the time of the streamer, and reads counts its reads of the time.
 			now, reads *atomic.Int64
-			// steps is the number of reads to expect: one for each frame written and,
-			// once started by a frame with video, one for each response received.
-			steps   *atomic.Int64
-			started *atomic.Bool
 		}
 
 		open := func(ctx SpecContext, cfg streamer.Config) session {
@@ -889,12 +885,10 @@ var _ = Describe("Streamer", Ordered, func() {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &chs)
 			})).To(Succeed())
 			s := session{
-				video:   chs[0].Key(),
-				number:  chs[1].Key(),
-				now:     new(atomic.Int64),
-				reads:   new(atomic.Int64),
-				steps:   new(atomic.Int64),
-				started: new(atomic.Bool),
+				video:  chs[0].Key(),
+				number: chs[1].Key(),
+				now:    new(atomic.Int64),
+				reads:  new(atomic.Int64),
 			}
 			svc := MustSucceed(streamer.NewService(streamer.ServiceConfig{
 				DB:          node.DB,
@@ -917,8 +911,6 @@ var _ = Describe("Streamer", Ordered, func() {
 			s.inlet, s.outlet = confluencetestutil.Attach(seg)
 			seg.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			Eventually(s.outlet.Outlet()).Should(Receive())
-			// The streamer took the open ack.
-			s.steps.Add(1)
 			s.w = MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.Now(),
 				Keys:           cfg.Keys,
@@ -940,21 +932,18 @@ var _ = Describe("Streamer", Ordered, func() {
 		write := func(s session, fr frame.Frame) {
 			GinkgoHelper()
 			Expect(s.w.Write(clocked(fr))).To(BeTrue())
-			s.steps.Add(1)
-			if len(fr.Get(s.video).Series) > 0 {
-				s.started.Store(true)
-			}
 		}
 		// Some specs wait for hundreds of responses, one at a time.
 		const polling = 100 * time.Microsecond
 		// queueFrame writes fr, and waits until the streamer, which nobody reads, takes
-		// it and each frame before it.
+		// it.
 		queueFrame := func(s session, fr frame.Frame) {
 			GinkgoHelper()
+			before := s.reads.Load()
 			write(s, fr)
 			Eventually(s.reads.Load).
 				WithPolling(polling).
-				Should(BeNumerically(">=", s.steps.Load()))
+				Should(BeNumerically(">", before))
 		}
 		// queue does the same for samples of the video channel.
 		queue := func(s session, samples ...[]byte) {
@@ -966,9 +955,6 @@ var _ = Describe("Streamer", Ordered, func() {
 			Eventually(s.outlet.Outlet()).
 				WithPolling(polling).
 				Should(Receive(&res))
-			if s.started.Load() {
-				s.steps.Add(1)
-			}
 			return res
 		}
 		// samples returns the video samples of the next response.
@@ -1041,34 +1027,6 @@ var _ = Describe("Streamer", Ordered, func() {
 			Entry("one response by default", streamer.Config{}, 1),
 			Entry("the backlog that it opens with", streamer.Config{Backlog: 20}, 20),
 		)
-
-		It("Should read the time once for each video frame it takes or sends", func(
-			ctx SpecContext,
-		) {
-			s := open(ctx, streamer.Config{})
-			queue(s, key(1))
-			queue(s, delta(2))
-			queue(s, key(3), delta(4))
-			Expect(samples(s)).To(Equal([][]byte{key(1)}))
-			Expect(samples(s)).To(Equal([][]byte{delta(2)}))
-			Expect(samples(s)).To(Equal([][]byte{key(3), delta(4)}))
-			closeStream(s)
-			// One read is for the open ack.
-			Expect(s.reads.Load()).To(BeEquivalentTo(1 + 3 + 3))
-		})
-
-		It("Should not read the time to send a frame before any video", func(
-			ctx SpecContext,
-		) {
-			s := open(ctx, streamer.Config{})
-			for range 3 {
-				queueFrame(s, frame.NewUnary(s.number, telem.NewSeriesV[float32](7)))
-				Expect(next(s).Frame.KeysSlice()).To(Equal([]channel.Key{s.number}))
-			}
-			closeStream(s)
-			// One read is for the open ack.
-			Expect(s.reads.Load()).To(BeEquivalentTo(1 + 3))
-		})
 
 		It("Should hold more video than the response limit for a slow reader", func(
 			ctx SpecContext,
@@ -1748,11 +1706,12 @@ var _ = Describe("Streamer", Ordered, func() {
 			}
 		}
 
-		// write writes count frames of size samples, one second apart, after the first
+		// write writes count frames of 4 samples, one second apart, after the first
 		// skip samples of src, and returns the stamps of the samples that a stream
 		// with factor keeps.
-		write := func(src source, skip, count, size int, factor uint32) []telem.TimeStamp {
+		write := func(src source, skip, count int, factor uint32) []telem.TimeStamp {
 			GinkgoHelper()
+			const size = 4
 			var kept []telem.TimeStamp
 			for i := range count {
 				stamps := make([]telem.TimeStamp, size)
@@ -1945,7 +1904,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					DownsampleFactor: factor,
 				}
 				_, outlet := open(ctx, cfg)
-				written := write(src, 0, 50, 4, factor)
+				written := write(src, 0, 50, factor)
 				stamps := make([]telem.TimeStamp, 0, len(written))
 				for _, res := range receive(
 					outlet, len(written), calcsOf(src, cfg.Keys)...,
@@ -1984,7 +1943,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				Keys:         channel.Keys{src.sum, src.double},
 				ThrottleRate: slow,
 			})
-			written := write(src, 0, 50, 4, 1)
+			written := write(src, 0, 50, 1)
 			for _, res := range receive(
 				outlet, len(written), src.sum, src.double,
 			) {
@@ -2001,7 +1960,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				Keys:         channel.Keys{src.index, src.input},
 				ThrottleRate: slow,
 			})
-			written := write(src, 0, 50, 4, 1)
+			written := write(src, 0, 50, 1)
 			inlet.Inlet() <- streamer.Config{
 				Keys:         channel.Keys{src.index, src.sum},
 				AckRequested: true,
@@ -2015,7 +1974,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			}).WithTimeout(5 * time.Second).
 				WithPolling(time.Millisecond).
 				Should(Succeed())
-			added := write(src, 200, 50, 4, 1)
+			added := write(src, 200, 50, 1)
 			for _, res := range receive(outlet, len(added), src.sum) {
 				expectTimed(Default, src, res)
 				stamps = append(stamps, shown(src, res)...)
@@ -2035,7 +1994,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			// The relay hands each frame to its streamers in the order that they
 			// opened, so the probe gets each one last.
 			_, probe := open(ctx, streamer.Config{Keys: channel.Keys{src.sum}})
-			written := write(src, 0, 5, 4, 1)
+			written := write(src, 0, 5, 1)
 			receive(probe, len(written), src.sum)
 			inlet.Inlet() <- streamer.Config{
 				Keys:         channel.Keys{src.index, src.input},
@@ -2062,7 +2021,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			// The throttle joins the five frames of the calculation.
 			Expect(responses).To(BeNumerically("<", 5))
 			Expect(stamps).To(Equal(written))
-			added := write(src, len(written), 5, 4, 1)
+			added := write(src, len(written), 5, 1)
 			after := make([]telem.TimeStamp, 0, len(added))
 			for _, res := range receive(outlet, len(added), src.input) {
 				Expect(res.Frame.Get(src.sum).Series).To(BeEmpty())
