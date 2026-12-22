@@ -10,6 +10,7 @@
 package group
 
 import (
+	"context"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
@@ -97,21 +98,82 @@ func newSiblingIndex(scope resource.Type) siblingIndex {
 			if g.Scope != scope {
 				return Sibling{}, false
 			}
-			s := Sibling{Name: g.Name}
-			if g.Parent == nil {
-				return s, true
-			}
-			if g.Parent.Type != resource.TypeGroup {
-				return Sibling{}, false
-			}
-			parent, err := KeyFromResourceID(*g.Parent)
-			if err != nil {
-				// A raw write can store a malformed key. The group stays out of the
-				// index, so the Core still opens over it.
-				return Sibling{}, false
-			}
-			s.Parent = parent
-			return s, true
+			return siblingOf(*g)
 		},
 	)
+}
+
+// siblingOf returns the place of g among the siblings of its scope, and false when the
+// parent of g is not a group.
+func siblingOf(g Group) (Sibling, bool) {
+	s := Sibling{Name: g.Name}
+	if g.Parent == nil {
+		return s, true
+	}
+	if g.Parent.Type != resource.TypeGroup {
+		return Sibling{}, false
+	}
+	parent, err := KeyFromResourceID(*g.Parent)
+	if err != nil {
+		// A raw write can store a malformed key. The group stays out of the index, so
+		// the Core still opens over it.
+		return Sibling{}, false
+	}
+	s.Parent = parent
+	return s, true
+}
+
+// CheckRename returns the error that Writer.Rename of the group key to name returns for
+// a name that the rule of its scope refuses, or a name that a member or a group beside
+// the group holds, as seen by snap. It returns nil for a name whose holder allowed
+// refuses, so that its answer names no record that the caller cannot see. A nil allowed
+// accepts each record.
+func (s *Service) CheckRename(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key Key,
+	name string,
+	allowed func(resource.ID) (bool, error),
+) error {
+	var g Group
+	if err := s.NewRetrieve().
+		Where(MatchKeys(key)).
+		Entry(&g).
+		Exec(ctx, snap); err != nil {
+		return err
+	}
+	if name == g.Name {
+		return nil
+	}
+	stored := g.Name
+	g.Name = name
+	if err := checkName(s.cfg.NameRules, &g); err != nil {
+		return err
+	}
+	if g.Name == stored {
+		return nil
+	}
+	index, ok := s.siblings[g.Scope]
+	if !ok {
+		return nil
+	}
+	place, ok := siblingOf(g)
+	if !ok {
+		return nil
+	}
+	holder, found, err := index.Holder(ctx, snap, place)
+	if err != nil || !found {
+		return err
+	}
+	if allowed != nil {
+		id := resource.ID{Type: resource.Type(holder.Table), Key: holder.Key}
+		if ok, err = allowed(id); err != nil || !ok {
+			return err
+		}
+	}
+	return SiblingError(gorp.UniqueError{
+		Space:  SiblingSpace(g.Scope),
+		Holder: holder,
+		Value:  place,
+	})
 }

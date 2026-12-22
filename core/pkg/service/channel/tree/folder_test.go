@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
@@ -33,9 +34,10 @@ import (
 
 var _ = Describe("Folder edits", Ordered, func() {
 	var (
-		db     *gorp.DB
-		groups *group.Service
-		svc    *tree.Service
+		db       *gorp.DB
+		groups   *group.Service
+		channels *channel.Service
+		svc      *tree.Service
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -44,7 +46,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 		StartRun(db.Run)
 		groups = OpenGroups(ctx, db)
 		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		channels := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
+		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			Framer:  node.Framer,
 			TS:      node.Storage.TS,
@@ -145,6 +147,84 @@ var _ = Describe("Folder edits", Ordered, func() {
 			Expect(planned.Entries).To(BeEmpty())
 			Expect(planned.Records).To(Equal([]resource.ID{g.ResourceID()}))
 			Expect(planned.Token).ToNot(BeEmpty())
+		})
+
+		DescribeTable("Should refuse a name that the apply refuses",
+			func(
+				ctx SpecContext,
+				nameIn func(SpecContext, group.Group) string,
+				text string,
+			) {
+				parent := createFolder(ctx, nil)
+				g := createFolder(ctx, &parent)
+				Expect(svc.PlanRenameGroup(
+					ctx,
+					db,
+					g.Key,
+					nameIn(ctx, parent),
+					nil,
+					impact.PlanOptions{},
+				)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(MatchRegexp(text)),
+				))
+			},
+			Entry(
+				"a name that a folder holds",
+				func(ctx SpecContext, parent group.Group) string {
+					return createFolder(ctx, &parent).Name
+				},
+				"^name: a group named .* already exists in the same group$",
+			),
+			Entry(
+				"a name that a channel holds",
+				func(ctx SpecContext, parent group.Group) string {
+					ch := channel.Channel{
+						Name:     UniqueChannelName(),
+						DataType: telem.Float32T,
+						Virtual:  true,
+						Group:    &parent.Key,
+					}
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return channels.NewWriter(tx).Create(ctx, &ch)
+					})).To(Succeed())
+					return ch.Name
+				},
+				"^name: a channel named .* already exists in the same group$",
+			),
+			Entry(
+				"a name that the folder name rule refuses",
+				func(SpecContext, group.Group) string { return "a.b" },
+				"must hold a visible character",
+			),
+		)
+
+		It("Should plan a name whose holder is hidden, and refuse the apply", func(
+			ctx SpecContext,
+		) {
+			parent := createFolder(ctx, nil)
+			other, g := createFolder(ctx, &parent), createFolder(ctx, &parent)
+			planned := MustSucceed(svc.PlanRenameGroup(
+				ctx,
+				db,
+				g.Key,
+				other.Name,
+				nil,
+				impact.PlanOptions{Allowed: func(id resource.ID) (bool, error) {
+					return id != other.ResourceID(), nil
+				}},
+			))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.ApplyRenameGroup(
+					ctx,
+					tx,
+					g.Key,
+					other.Name,
+					nil,
+					impact.ApplyOptions{Token: planned.Token},
+				)
+				return err
+			})).To(MatchError(validate.ErrValidation))
 		})
 
 		It("Should give each name its own token", func(ctx SpecContext) {

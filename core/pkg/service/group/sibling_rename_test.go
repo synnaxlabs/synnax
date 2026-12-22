@@ -18,6 +18,8 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
@@ -83,6 +85,96 @@ var _ = Describe("Sibling renames", Ordered, ContinueOnFailure, func() {
 		Expect(write(ctx, func(w group.Writer) error {
 			return w.Rename(ctx, g.Key, g.Name)
 		})).To(Succeed())
+	})
+
+	Describe("CheckRename", func() {
+		rename := func(ctx context.Context, key group.Key, name string) error {
+			return write(ctx, func(w group.Writer) error {
+				return w.Rename(ctx, key, name)
+			})
+		}
+
+		DescribeTable("Should return the error of the rename for a taken name",
+			func(ctx SpecContext, inFolder bool, where string) {
+				var parent *group.Group
+				if inFolder {
+					parent = new(MustSucceed(
+						create(ctx, unique("parent"), resource.TypeChannel, nil),
+					))
+				}
+				other := MustSucceed(
+					create(ctx, unique("other"), resource.TypeChannel, parent),
+				)
+				g := MustSucceed(
+					create(ctx, unique("live"), resource.TypeChannel, parent),
+				)
+				refused := MatchError(
+					"name: a group named " + other.Name + " already exists" + where,
+				)
+				Expect(svc.CheckRename(ctx, db, g.Key, other.Name, nil)).To(refused)
+				Expect(rename(ctx, g.Key, other.Name)).To(refused)
+			},
+			Entry("at the top", false, ""),
+			Entry("in a folder", true, " in the same group"),
+		)
+
+		It("Should refuse a taken name sent in another normal form", func(
+			ctx SpecContext,
+		) {
+			suffix := uuid.New().String()
+			MustSucceed(create(ctx, "\u00C5 "+suffix, resource.TypeChannel, nil))
+			g := MustSucceed(create(ctx, unique("form"), resource.TypeChannel, nil))
+			Expect(svc.CheckRename(ctx, db, g.Key, "A\u030A "+suffix, nil)).To(taken)
+		})
+
+		It("Should accept a free name, and the name that the group holds", func(
+			ctx SpecContext,
+		) {
+			g := MustSucceed(create(ctx, unique("free"), resource.TypeChannel, nil))
+			Expect(svc.CheckRename(ctx, db, g.Key, unique("free"), nil)).To(Succeed())
+			Expect(svc.CheckRename(ctx, db, g.Key, g.Name, nil)).To(Succeed())
+		})
+
+		It("Should accept a name that a group of a scope with no namespace shares",
+			func(ctx SpecContext) {
+				name := unique("shared")
+				MustSucceed(create(ctx, name, resource.TypeRange, nil))
+				g := MustSucceed(create(ctx, unique("range"), resource.TypeRange, nil))
+				Expect(svc.CheckRename(ctx, db, g.Key, name, nil)).To(Succeed())
+				Expect(rename(ctx, g.Key, name)).To(Succeed())
+			},
+		)
+
+		It("Should ask allowed for the holder, and accept a hidden one", func(
+			ctx SpecContext,
+		) {
+			other := MustSucceed(create(ctx, unique("o"), resource.TypeChannel, nil))
+			g := MustSucceed(create(ctx, unique("live"), resource.TypeChannel, nil))
+			var asked []resource.ID
+			Expect(svc.CheckRename(ctx, db, g.Key, other.Name, func(
+				id resource.ID,
+			) (bool, error) {
+				asked = append(asked, id)
+				return false, nil
+			})).To(Succeed())
+			Expect(asked).To(Equal([]resource.ID{other.ResourceID()}))
+		})
+
+		It("Should return the error of allowed", func(ctx SpecContext) {
+			other := MustSucceed(create(ctx, unique("o"), resource.TypeChannel, nil))
+			g := MustSucceed(create(ctx, unique("live"), resource.TypeChannel, nil))
+			failed := errors.New("access check failed")
+			Expect(svc.CheckRename(ctx, db, g.Key, other.Name, func(
+				resource.ID,
+			) (bool, error) {
+				return false, failed
+			})).To(MatchError(failed))
+		})
+
+		It("Should fail for a group that does not exist", func(ctx SpecContext) {
+			Expect(svc.CheckRename(ctx, db, uuid.New(), unique("free"), nil)).
+				To(MatchError(query.ErrNotFound))
+		})
 	})
 
 	It("Should refuse a rename onto a sibling sent in another normal form", func(

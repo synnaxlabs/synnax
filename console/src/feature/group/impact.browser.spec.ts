@@ -570,6 +570,18 @@ describe("folder impact dialog", () => {
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     });
 
+    it("should say why when another folder holds the new name", async () => {
+      const top = await createFolder();
+      const folder = await createFolder(top);
+      const taken = await createFolder(top);
+      await renderChannelTree(top);
+      await renameRow(folder.name, taken.name);
+      await screen.findByText(
+        `A group named ${taken.name} already exists in the same group`,
+      );
+      expect(await nameOf(folder)).toBe(folder.name);
+    });
+
     it("should edit a program that names a channel of the folder on Rename", async () => {
       const top = await createFolder();
       const folder = await createFolder(top);
