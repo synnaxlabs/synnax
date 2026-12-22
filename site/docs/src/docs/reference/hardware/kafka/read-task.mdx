@@ -215,7 +215,8 @@ The **Source** of a message sets the timestamps of its samples:
   default.
 - **Payload value** -> a timestamp **Field** of the message: ISO 8601, or Unix time in
   seconds, milliseconds, microseconds, or nanoseconds. The value goes to the index
-  channel that the field binds.
+  channel that the field binds. It also times the fields on stored channels that have no
+  index channel.
 
 Timestamps in an index channel must increase. A topic with more than one partition can
 deliver records out of time order. When a timestamp is not after the last one that the
@@ -305,8 +306,9 @@ their own:
 | `default`     |         | Written when the record value has nothing at the pointer. A read ignores a now or random default. Absent: a record with nothing at the pointer writes no value to any channel on the index channel of the field, and counts as [skipped](#skipped-of-records). |
 
 The bound channels of a message can be on more than one index channel. The timestamp
-field stamps only its own index channel, and the other index channels take the Kafka
-timestamp. One index channel belongs to one message of the task.
+field stamps its own index channel and the stored channels that have no index channel,
+and the other index channels take the Kafka timestamp. One index channel belongs to one
+message of the task.
 
 <Divider.Divider x />
 

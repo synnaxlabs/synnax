@@ -45,9 +45,10 @@ using Selection = std::pair<synnax::icd::FieldKey, std::vector<std::int32_t>>;
 /// per read. Its stored channels with no index channel form one more group for each
 /// selection of multiplexor values, since a payload holds only the fields that its
 /// values select. The time of a group comes from the first of: a bound field that
-/// writes its index channel, the time field of the message when that field writes no
-/// index channel, or the time of arrival. A group that holds only its index channel is
-/// no time group: its index channel takes the time as a plain series.
+/// writes its index channel, the time field of the message, or the time of arrival. A
+/// time field that writes an index channel times no group on another index channel. A
+/// group that holds only its index channel is no time group: its index channel takes
+/// the time as a plain series.
 class Reader {
 public:
     /// @brief Failure is a field that the last read could not decode.

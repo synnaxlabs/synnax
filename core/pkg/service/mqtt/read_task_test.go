@@ -579,6 +579,30 @@ var _ = Describe("Read task", func() {
 			},
 		)
 
+		It("Should give a channel with no index the time field that writes an index",
+			func(ctx SpecContext) {
+				idx, data := createIndexed(ctx, telem.Float64T)
+				bare := createBare(ctx)
+				entry := stampedEntry("plant/bare6", idx, data[0])
+				entry["fields"] = append(
+					entry["fields"].([]any), field("w", bare, "/w"),
+				)
+				t := start(ctx, readConfig(ctx, dev, entry))
+				broker.publish("plant/bare6", `{"ts":10,"v":1,"w":1}`, false)
+				broker.publish("plant/bare6", `{"ts":10,"v":2,"w":2}`, false)
+				broker.publish("plant/bare6", `{"ts":"noon","v":3,"w":3}`, false)
+				broker.publish("plant/bare6", `{"ts":11,"v":4,"w":4}`, false)
+				Eventually(func() int64 { return stored(ctx, bare).Len() }).
+					Should(BeEquivalentTo(2))
+				Expect(stored(ctx, bare)).
+					To(MatchSeriesData(telem.NewSeriesV[float64](1, 4)))
+				Expect(storedTimes(ctx, bare)).To(Equal([]telem.TimeStamp{
+					10 * telem.SecondTS, 11 * telem.SecondTS,
+				}))
+				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantWarning))
+			},
+		)
+
 		It("Should keep the payload time of a channel with no index, and skip a "+
 			"retained message that its stored data holds",
 			func(ctx SpecContext) {

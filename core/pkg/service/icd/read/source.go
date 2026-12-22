@@ -41,8 +41,9 @@ type Group struct {
 	// which has no time.
 	Virtual bool
 	// Stamped is true when a field of the read gives the timestamps of the group: the
-	// field that writes Index, or else the time field of the read when it writes no
-	// index channel. Else they are the arrival time of each document.
+	// field that writes Index, or else the time field of the read, unless that field
+	// writes another index channel and the group has one too. Else they are the arrival
+	// time of each document.
 	Stamped bool
 	// Channels are the data channels of the group, in binding order.
 	Channels channel.Keys
@@ -251,7 +252,7 @@ func (s *Source) add(
 		// timeAt is the position of the first binding of the time field, or -1.
 		timeAt = -1
 		// timeIndexed is true when a binding of the time field writes an index
-		// channel, so the time field times only that group.
+		// channel, so the time field times no group on another index channel.
 		timeIndexed bool
 	)
 	for i, b := range rm.Bindings {
@@ -317,10 +318,10 @@ func (s *Source) add(
 		grp.bindings = append(grp.bindings, i)
 	}
 	rd.end = len(s.groups)
-	if rm.Time != nil && !timeIndexed {
+	if rm.Time != nil {
 		for g := rd.first; g < rd.end; g++ {
 			grp := &s.groups[g]
-			if grp.Virtual || grp.Stamped {
+			if grp.Virtual || grp.Stamped || (timeIndexed && grp.Index != 0) {
 				continue
 			}
 			if timeAt < 0 {

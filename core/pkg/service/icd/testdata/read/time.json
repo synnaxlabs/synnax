@@ -1,0 +1,493 @@
+{
+  "description": "The time of each group of a message. Each case binds fields to channels, each with an index channel or 0 for none, and names the time field, if it has one. Each payload lists the groups that it writes, without virtual channels: their channels and their time, or null for the time of arrival. A group whose time field has no valid value is not written.",
+  "message": {
+    "key": "00000000-0000-4000-8000-000000000009",
+    "name": "Timed",
+    "payload": {
+      "format": "json",
+      "fields": [
+        {
+          "key": "00000000-0000-4000-8000-000000000001",
+          "name": "at",
+          "pointer": "/at",
+          "type": "timestamp",
+          "time_format": "unix_ns"
+        },
+        {
+          "key": "00000000-0000-4000-8000-000000000002",
+          "name": "sent",
+          "pointer": "/sent",
+          "type": "timestamp",
+          "time_format": "unix_ns"
+        },
+        {
+          "key": "00000000-0000-4000-8000-000000000003",
+          "name": "a",
+          "scale": 1,
+          "offset": 0,
+          "units": "",
+          "pointer": "/a",
+          "type": "float"
+        },
+        {
+          "key": "00000000-0000-4000-8000-000000000004",
+          "name": "b",
+          "scale": 1,
+          "offset": 0,
+          "units": "",
+          "pointer": "/b",
+          "type": "float"
+        },
+        {
+          "key": "00000000-0000-4000-8000-000000000005",
+          "name": "v",
+          "scale": 1,
+          "offset": 0,
+          "units": "",
+          "pointer": "/v",
+          "type": "float"
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "name": "no time field",
+      "bindings": [
+        {
+          "field": "00000000-0000-4000-8000-000000000003",
+          "channel": 10,
+          "index": 0,
+          "virtual": false,
+          "data_type": "float64"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000005",
+          "channel": 30,
+          "index": 0,
+          "virtual": true,
+          "data_type": "float64"
+        }
+      ],
+      "payloads": [
+        {
+          "json": "{\"at\":5,\"sent\":7,\"a\":1,\"b\":2,\"v\":3}",
+          "groups": [
+            {
+              "channels": [10],
+              "time": null
+            }
+          ]
+        },
+        {
+          "json": "{\"at\":\"noon\",\"sent\":7,\"a\":1,\"b\":2,\"v\":3}",
+          "groups": [
+            {
+              "channels": [10],
+              "time": null
+            }
+          ]
+        },
+        {
+          "json": "{\"sent\":7,\"a\":1,\"b\":2,\"v\":3}",
+          "groups": [
+            {
+              "channels": [10],
+              "time": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a time field that writes no channel",
+      "time": "00000000-0000-4000-8000-000000000001",
+      "bindings": [
+        {
+          "field": "00000000-0000-4000-8000-000000000003",
+          "channel": 10,
+          "index": 0,
+          "virtual": false,
+          "data_type": "float64"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000004",
+          "channel": 11,
+          "index": 0,
+          "virtual": false,
+          "data_type": "float64"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000005",
+          "channel": 30,
+          "index": 0,
+          "virtual": true,
+          "data_type": "float64"
+        }
+      ],
+      "payloads": [
+        {
+          "json": "{\"at\":5,\"sent\":7,\"a\":1,\"b\":2,\"v\":3}",
+          "groups": [
+            {
+              "channels": [10, 11],
+              "time": 5
+            }
+          ]
+        },
+        {
+          "json": "{\"at\":\"noon\",\"sent\":7,\"a\":1,\"b\":2,\"v\":3}",
+          "groups": []
+        },
+        {
+          "json": "{\"sent\":7,\"a\":1,\"b\":2,\"v\":3}",
+          "groups": []
+        }
+      ]
+    },
+    {
+      "name": "a time field on a stored channel with no index channel",
+      "time": "00000000-0000-4000-8000-000000000001",
+      "bindings": [
+        {
+          "field": "00000000-0000-4000-8000-000000000001",
+          "channel": 12,
+          "index": 0,
+          "virtual": false,
+          "data_type": "timestamp"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000003",
+          "channel": 10,
+          "index": 0,
+          "virtual": false,
+          "data_type": "float64"
+        }
+      ],
+      "payloads": [
+        {
+          "json": "{\"at\":5,\"sent\":7,\"a\":1,\"b\":2,\"v\":3}",
+          "groups": [
+            {
+              "channels": [12, 10],
+              "time": 5
+            }
+          ]
+        },
+        {
+          "json": "{\"at\":\"noon\",\"sent\":7,\"a\":1,\"b\":2,\"v\":3}",
+          "groups": []
+        },
+        {
+          "json": "{\"sent\":7,\"a\":1,\"b\":2,\"v\":3}",
+          "groups": []
+        }
+      ]
+    },
+    {
+      "name": "a time field on an index channel",
+      "time": "00000000-0000-4000-8000-000000000001",
+      "bindings": [
+        {
+          "field": "00000000-0000-4000-8000-000000000001",
+          "channel": 1,
+          "index": 1,
+          "virtual": false,
+          "data_type": "timestamp"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000003",
+          "channel": 20,
+          "index": 1,
+          "virtual": false,
+          "data_type": "float64"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000004",
+          "channel": 10,
+          "index": 0,
+          "virtual": false,
+          "data_type": "float64"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000005",
+          "channel": 30,
+          "index": 0,
+          "virtual": true,
+          "data_type": "float64"
+        }
+      ],
+      "payloads": [
+        {
+          "json": "{\"at\":5,\"sent\":7,\"a\":1,\"b\":2,\"v\":3}",
+          "groups": [
+            {
+              "channels": [20],
+              "time": 5
+            },
+            {
+              "channels": [10],
+              "time": 5
+            }
+          ]
+        },
+        {
+          "json": "{\"at\":\"noon\",\"sent\":7,\"a\":1,\"b\":2,\"v\":3}",
+          "groups": []
+        },
+        {
+          "json": "{\"sent\":7,\"a\":1,\"b\":2,\"v\":3}",
+          "groups": []
+        }
+      ]
+    },
+    {
+      "name": "a time field on an index channel, bound last",
+      "time": "00000000-0000-4000-8000-000000000001",
+      "bindings": [
+        {
+          "field": "00000000-0000-4000-8000-000000000004",
+          "channel": 10,
+          "index": 0,
+          "virtual": false,
+          "data_type": "float64"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000003",
+          "channel": 20,
+          "index": 1,
+          "virtual": false,
+          "data_type": "float64"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000001",
+          "channel": 1,
+          "index": 1,
+          "virtual": false,
+          "data_type": "timestamp"
+        }
+      ],
+      "payloads": [
+        {
+          "json": "{\"at\":5,\"sent\":7,\"a\":1,\"b\":2,\"v\":3}",
+          "groups": [
+            {
+              "channels": [10],
+              "time": 5
+            },
+            {
+              "channels": [20],
+              "time": 5
+            }
+          ]
+        },
+        {
+          "json": "{\"at\":\"noon\",\"sent\":7,\"a\":1,\"b\":2,\"v\":3}",
+          "groups": []
+        },
+        {
+          "json": "{\"sent\":7,\"a\":1,\"b\":2,\"v\":3}",
+          "groups": []
+        }
+      ]
+    },
+    {
+      "name": "a time field on one index channel, a field on another, and a field on none",
+      "time": "00000000-0000-4000-8000-000000000001",
+      "bindings": [
+        {
+          "field": "00000000-0000-4000-8000-000000000001",
+          "channel": 1,
+          "index": 1,
+          "virtual": false,
+          "data_type": "timestamp"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000003",
+          "channel": 20,
+          "index": 1,
+          "virtual": false,
+          "data_type": "float64"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000004",
+          "channel": 21,
+          "index": 2,
+          "virtual": false,
+          "data_type": "float64"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000005",
+          "channel": 10,
+          "index": 0,
+          "virtual": false,
+          "data_type": "float64"
+        }
+      ],
+      "payloads": [
+        {
+          "json": "{\"at\":5,\"sent\":7,\"a\":1,\"b\":2,\"v\":3}",
+          "groups": [
+            {
+              "channels": [20],
+              "time": 5
+            },
+            {
+              "channels": [21],
+              "time": null
+            },
+            {
+              "channels": [10],
+              "time": 5
+            }
+          ]
+        },
+        {
+          "json": "{\"at\":\"noon\",\"sent\":7,\"a\":1,\"b\":2,\"v\":3}",
+          "groups": [
+            {
+              "channels": [21],
+              "time": null
+            }
+          ]
+        },
+        {
+          "json": "{\"sent\":7,\"a\":1,\"b\":2,\"v\":3}",
+          "groups": [
+            {
+              "channels": [21],
+              "time": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "another field on an index channel and a field on none",
+      "time": "00000000-0000-4000-8000-000000000001",
+      "bindings": [
+        {
+          "field": "00000000-0000-4000-8000-000000000002",
+          "channel": 1,
+          "index": 1,
+          "virtual": false,
+          "data_type": "timestamp"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000003",
+          "channel": 20,
+          "index": 1,
+          "virtual": false,
+          "data_type": "float64"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000004",
+          "channel": 10,
+          "index": 0,
+          "virtual": false,
+          "data_type": "float64"
+        }
+      ],
+      "payloads": [
+        {
+          "json": "{\"at\":5,\"sent\":7,\"a\":1,\"b\":2,\"v\":3}",
+          "groups": [
+            {
+              "channels": [20],
+              "time": 7
+            },
+            {
+              "channels": [10],
+              "time": 5
+            }
+          ]
+        },
+        {
+          "json": "{\"at\":\"noon\",\"sent\":7,\"a\":1,\"b\":2,\"v\":3}",
+          "groups": [
+            {
+              "channels": [20],
+              "time": 7
+            }
+          ]
+        },
+        {
+          "json": "{\"sent\":7,\"a\":1,\"b\":2,\"v\":3}",
+          "groups": [
+            {
+              "channels": [20],
+              "time": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no time field, and a field on an index channel",
+      "bindings": [
+        {
+          "field": "00000000-0000-4000-8000-000000000002",
+          "channel": 1,
+          "index": 1,
+          "virtual": false,
+          "data_type": "timestamp"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000003",
+          "channel": 20,
+          "index": 1,
+          "virtual": false,
+          "data_type": "float64"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000004",
+          "channel": 10,
+          "index": 0,
+          "virtual": false,
+          "data_type": "float64"
+        }
+      ],
+      "payloads": [
+        {
+          "json": "{\"at\":5,\"sent\":7,\"a\":1,\"b\":2,\"v\":3}",
+          "groups": [
+            {
+              "channels": [20],
+              "time": 7
+            },
+            {
+              "channels": [10],
+              "time": null
+            }
+          ]
+        },
+        {
+          "json": "{\"at\":\"noon\",\"sent\":7,\"a\":1,\"b\":2,\"v\":3}",
+          "groups": [
+            {
+              "channels": [20],
+              "time": 7
+            },
+            {
+              "channels": [10],
+              "time": null
+            }
+          ]
+        },
+        {
+          "json": "{\"sent\":7,\"a\":1,\"b\":2,\"v\":3}",
+          "groups": [
+            {
+              "channels": [20],
+              "time": 7
+            },
+            {
+              "channels": [10],
+              "time": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
