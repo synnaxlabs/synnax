@@ -9,7 +9,7 @@
 
 import { table } from "@synnaxlabs/client";
 import { assertDefined } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -79,7 +79,8 @@ describe("Table tab column headers", () => {
     expect(region.scrollLeft).toBe(left);
     const headers = getHeaderRow();
     const { top, height } = headers.getBoundingClientRect();
-    screen.getAllByRole("button", { name: /editing|table/ }).forEach((button) => {
+    const buttons = within(screen.getByRole("toolbar")).getAllByRole("button");
+    buttons.forEach((button) => {
       const { left, width } = button.getBoundingClientRect();
       const hit = document.elementFromPoint(left + width / 2, top + height / 2);
       expect(headers.contains(hit)).toBe(true);
