@@ -15,14 +15,11 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("SetReads checks", func() {
@@ -31,25 +28,10 @@ var _ = Describe("SetReads checks", func() {
 	It("Should write and broadcast nothing when the record holds the reads", func(
 		ctx SpecContext,
 	) {
-		node := disttestutil.OpenNode(ctx)
-		DeferCleanup(func() { Expect(node.Close()).To(Succeed()) })
-		statuses := MustSucceed(
-			status.OpenService(ctx, status.ServiceConfig{DB: node.DB}),
-		)
-		DeferCleanup(func() { Expect(statuses.Close()).To(Succeed()) })
-		groups := channeltestutil.OpenGroups(ctx, node.DB)
-		channels := channeltestutil.OpenService(ctx, node, statuses, groups)
-		svc := MustSucceed(calculation.OpenService(ctx, calculation.ServiceConfig{
-			DB:      node.DB,
-			Channel: channels,
-			Framer:  node.Framer,
-		}))
-		DeferCleanup(func() { Expect(svc.Close()).To(Succeed()) })
+		node, channels, svc := openService(ctx)
 		virtual := func(name string) channel.Channel {
 			ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channels.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, node.DB, channels, &ch)
 			return ch
 		}
 		a, b, out := virtual("a"), virtual("b"), virtual("sum")

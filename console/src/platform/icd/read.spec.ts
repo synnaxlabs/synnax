@@ -82,13 +82,90 @@ describe("ICD", () => {
     });
   });
 
-  describe("reindex", () => {
-    it("should bind the new index field to the index channel with no data type", () => {
+  describe("withTime", () => {
+    const stamp = jsonFieldOf({ type: "timestamp", timeFormat: "unix_ms" });
+    const other = jsonFieldOf({ type: "timestamp", timeFormat: "unix_ms" });
+
+    it("should bind a new time field with no channel to the index channel with no data type", () => {
       const message = uuid.create();
-      expect(ICD.reindex({ message, bindings: [] }, level.key, 9)).toEqual({
+      expect(ICD.withTime({ message, bindings: [] }, level.key, 9)).toEqual({
         message,
-        index: level.key,
+        time: level.key,
         bindings: [{ field: level.key, channel: 9 }],
+      });
+    });
+
+    it("should keep the data channel of a field picked as the time field", () => {
+      const message = uuid.create();
+      const read = {
+        message,
+        time: stamp.key,
+        bindings: [
+          { field: stamp.key, channel: 9 },
+          { field: other.key, channel: 12, dataType: "timestamp" },
+        ],
+      };
+      expect(ICD.withTime(read, other.key, 9)).toEqual({
+        message,
+        time: other.key,
+        bindings: [{ field: other.key, channel: 12, dataType: "timestamp" }],
+      });
+    });
+
+    it("should keep the data channel of the old time field", () => {
+      const message = uuid.create();
+      const read = {
+        message,
+        time: stamp.key,
+        bindings: [{ field: stamp.key, channel: 12 }],
+      };
+      expect(ICD.withTime(read, other.key, 9)).toEqual({
+        message,
+        time: other.key,
+        bindings: [
+          { field: stamp.key, channel: 12 },
+          { field: other.key, channel: 9 },
+        ],
+      });
+    });
+
+    it("should give one index when the time field changes from one field to another", () => {
+      const message = uuid.create();
+      const read = {
+        message,
+        time: stamp.key,
+        bindings: [{ field: stamp.key, channel: 9 }],
+      };
+      expect(ICD.withTime(read, other.key, 9).bindings).toEqual([
+        { field: other.key, channel: 9 },
+      ]);
+    });
+
+    it("should drop the binding of the old time field to no channel", () => {
+      const message = uuid.create();
+      const read = {
+        message,
+        time: stamp.key,
+        bindings: [{ field: stamp.key, channel: 0 }],
+      };
+      expect(ICD.withTime(read, other.key, 0).bindings).toEqual([
+        { field: other.key, channel: 0 },
+      ]);
+    });
+
+    it("should take the time on arrival and drop the index channel of the old time field", () => {
+      const message = uuid.create();
+      const read = {
+        message,
+        time: stamp.key,
+        bindings: [
+          { field: stamp.key, channel: 9 },
+          { field: level.key, channel: 10 },
+        ],
+      };
+      expect(ICD.withTime(read, undefined, 9)).toEqual({
+        message,
+        bindings: [{ field: level.key, channel: 10 }],
       });
     });
   });
@@ -125,9 +202,20 @@ describe("ICD", () => {
     });
   });
 
-  describe("isIndexable", () => {
-    it("should report that a read cannot index on no field", () => {
-      expect(ICD.isIndexable(undefined)).toBe(false);
+  describe("givesTime", () => {
+    it("should report that a read takes no time from no field", () => {
+      expect(ICD.givesTime(undefined)).toBe(false);
+    });
+  });
+
+  describe("readFields", () => {
+    it("should give no channel to a time field with no binding", () => {
+      const stamp = jsonFieldOf({ type: "timestamp", timeFormat: "unix_ms" });
+      expect(
+        ICD.readFields([stamp, level], {
+          bindings: [{ field: level.key, channel: 10 }],
+        }),
+      ).toEqual([level]);
     });
   });
 });

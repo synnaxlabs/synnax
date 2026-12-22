@@ -165,7 +165,10 @@ class NIInvalidConfig(TestCase):
 
         task_a = _make_task("NI Dup Channel Task A")
         task_b = _make_task("NI Dup Channel Task B")
-        assert_duplicate_channel_rejected(self, task_a, task_b)
+        # NI-DAQmx refuses the port before Task B opens a writer on the channel.
+        assert_duplicate_channel_rejected(
+            self, task_a, task_b, shared_ch_key, reason="resource is reserved"
+        )
 
 
 class NIMissingLibraries(HardwareCase):

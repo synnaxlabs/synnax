@@ -1,0 +1,110 @@
+{
+  "description": "A J1939 message matches its group and source at any priority, and reads a field past the 8 bytes of a frame.",
+  "messages": [
+    {
+      "name": "faults",
+      "payload": {
+        "format": "binary",
+        "identifier": {
+          "type": "can",
+          "id": 419351073,
+          "extended": true,
+          "fd": false,
+          "transport": {
+            "type": "j1939"
+          }
+        },
+        "fields": [
+          {
+            "key": "00000000-0000-4000-8000-000000000001",
+            "name": "v",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "multiplex_values": [],
+            "start_bit": 336,
+            "bit_length": 8,
+            "byte_order": "little_endian",
+            "kind": "unsigned"
+          }
+        ]
+      },
+      "bindings": [
+        {
+          "field": "00000000-0000-4000-8000-000000000001",
+          "data_type": "uint8"
+        }
+      ]
+    },
+    {
+      "name": "position",
+      "payload": {
+        "format": "binary",
+        "identifier": {
+          "type": "can",
+          "id": 234358049,
+          "extended": true,
+          "fd": false,
+          "transport": {
+            "type": "fast_packet"
+          }
+        },
+        "fields": [
+          {
+            "key": "00000000-0000-4000-8000-000000000002",
+            "name": "v",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "multiplex_values": [],
+            "start_bit": 336,
+            "bit_length": 8,
+            "byte_order": "little_endian",
+            "kind": "unsigned"
+          }
+        ]
+      },
+      "bindings": [
+        {
+          "field": "00000000-0000-4000-8000-000000000002",
+          "data_type": "uint8"
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": 16697889,
+      "extended": true,
+      "hex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b",
+      "message": "faults",
+      "samples": [43]
+    },
+    {
+      "id": 486459937,
+      "extended": true,
+      "hex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b",
+      "message": "faults",
+      "samples": [43]
+    },
+    {
+      "id": 419351074,
+      "extended": true,
+      "hex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b",
+      "unmatched": true
+    },
+    {
+      "id": 234358049,
+      "extended": true,
+      "hex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b",
+      "message": "position",
+      "samples": [43]
+    },
+    {
+      "id": 33031457,
+      "extended": true,
+      "hex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b",
+      "unmatched": true
+    }
+  ]
+}

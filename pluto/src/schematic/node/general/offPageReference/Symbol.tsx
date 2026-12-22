@@ -12,26 +12,25 @@ import type { ReactElement } from "react";
 
 import { Color } from "@/color";
 import { Grid } from "@/schematic/node/common/grid";
+import { Label } from "@/schematic/node/common/label";
 import { Primitive } from "@/schematic/node/general/offPageReference/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 
 export const Symbol = ({
+  name,
+  onNameChange,
   onConfigChange,
-  config: {
-    label: labelConfig,
-    orientation,
-    fillColor,
-    page,
-    doubleClickNavigationDisabled,
-  },
+  config: { label, orientation, fillColor, page, doubleClickNavigationDisabled },
 }: NodeProps<schematic.OffPageReferenceNodeConfig>): ReactElement => {
   const resolve = Color.useResolve();
   return (
     <Primitive.OffPageReference
       className={Grid.DRAG_HANDLE_CLASS}
-      onLabelChange={(label) => onConfigChange({ label: { ...labelConfig, label } })}
-      label={labelConfig.label}
-      level={labelConfig.level}
+      onLabelChange={(text) =>
+        Label.writeText(label, text, { onChange: onConfigChange, onNameChange })
+      }
+      label={label.text || name}
+      level={label.level}
       orientation={orientation}
       fillColor={resolve(fillColor)}
       linked={page.key.length > 0}

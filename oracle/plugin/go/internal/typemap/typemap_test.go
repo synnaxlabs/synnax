@@ -422,6 +422,17 @@ var _ = Describe("GoTypeRefName", func() {
 				},
 			},
 			{
+				Name:          "Wrapper",
+				QualifiedName: "test.Wrapper",
+				Form: resolution.DistinctForm{
+					TypeParams: []resolution.TypeParam{t},
+					Base: resolution.TypeRef{
+						Name:     "test.Box",
+						TypeArgs: []resolution.TypeRef{{Name: "T", TypeParam: &t}},
+					},
+				},
+			},
+			{
 				Name:          "Key",
 				QualifiedName: "test.Key",
 				Form: resolution.DistinctForm{
@@ -467,6 +478,10 @@ var _ = Describe("GoTypeRefName", func() {
 			TypeArgs: []resolution.TypeRef{key},
 		}, "Alias[Key]"),
 		Entry("a distinct type", key, "Key"),
+		Entry("a generic distinct type", resolution.TypeRef{
+			Name:     "test.Wrapper",
+			TypeArgs: []resolution.TypeRef{key},
+		}, "Wrapper[Key]"),
 	)
 
 	It("Should fail for a reference that does not resolve", func() {

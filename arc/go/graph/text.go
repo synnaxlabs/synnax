@@ -64,11 +64,7 @@ func ToText(ctx context.Context, g Graph, root *symbol.Symbol) (string, error) {
 	if len(w.imports) > 0 {
 		mods := w.imports.Slice()
 		slices.Sort(mods)
-		b.WriteString("import (")
-		for _, m := range mods {
-			b.WriteString(" " + m)
-		}
-		b.WriteString(" )\n\n")
+		b.WriteString("import ( " + strings.Join(mods, " ") + " )\n\n")
 	}
 	for _, f := range w.functions {
 		b.WriteString(f)
@@ -288,8 +284,7 @@ func (w *textWriter) resolveFunctions() {
 		if split < 0 {
 			continue
 		}
-		decl, ok := w.declaration(fn, split)
-		if ok {
+		if decl, ok := w.declaration(fn, split); ok {
 			w.functions = append(w.functions, decl)
 		}
 	}
@@ -586,7 +581,7 @@ func token(s string) int {
 	return tokens[0].GetTokenType()
 }
 
-// channel returns the name of the channel in param of n.
+// channel returns the text that names the channel in param of n.
 func (w *textWriter) channel(n *textNode, param string) (string, bool) {
 	k, ok := ChannelKey(n.inputs[param])
 	if !ok {
@@ -605,25 +600,26 @@ func (w *textWriter) channel(n *textNode, param string) (string, bool) {
 		)
 		return "", false
 	}
-	return ch.Name, true
+	return parser.ChannelText(ch.Name, w.captures), true
 }
 
-// names reports whether name, in text, resolves to the channel key. A name in a
-// folder resolves only to a top-level channel, and a module or function can capture
-// it.
+// captures reports whether a module, a function, or another symbol of the text takes
+// name.
+func (w *textWriter) captures(name string) bool {
+	return w.imports.Contains(name) || w.isFunction(name) || w.root.Captures(name)
+}
+
+// names reports whether name, as a channel path, resolves to the channel key. The name
+// of a channel in a folder resolves only to a top-level channel.
 func (w *textWriter) names(name string, key uint32) bool {
-	if token(name) != parser.ArcLexerIDENTIFIER || w.imports.Contains(name) ||
-		w.isFunction(name) {
-		return false
-	}
-	sym, err := w.root.Resolve(w.ctx, name)
+	sym, err := w.root.ResolveName(w.ctx, parser.Name{Head: name, Quoted: true})
 	if err != nil {
 		if !missing(err) && w.err == nil {
 			w.err = err
 		}
 		return false
 	}
-	return sym.Kind == symbol.KindChannel && uint32(sym.ID) == key
+	return uint32(sym.ID) == key
 }
 
 // literal returns the Arc literal of the value v of a param of type t.
@@ -637,9 +633,7 @@ func literal(v any, t types.Type) (string, bool) {
 		return number(x)
 	case float32:
 		return number(float64(x))
-	case int:
-		return strconv.Itoa(x), true
-	case int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
+	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
 		return fmt.Sprint(x), true
 	}
 	return "", false

@@ -139,13 +139,6 @@ Read struct {
     pointer payload.Pointer = "" {
         @doc value "is the JSON Pointer to the value in the response body."
     }
-    index   channel.Key     {
-        @doc value         "is the index channel of the channel."
-        @ref direction     write
-        @ref kind          use
-        @ref on_delete     restrict
-        @validate required
-    }
     channel channel.Key     {
         @doc value         "is the channel that holds the samples of the value."
         @ref direction     write

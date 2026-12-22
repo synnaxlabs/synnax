@@ -41,6 +41,7 @@ func ReadChannels(svc *channel.Service) v0.Channels {
 					DataType: c.DataType,
 					Index:    c.IsIndex,
 					IndexKey: c.Index(),
+					Virtual:  c.Virtual,
 				}
 			},
 		), nil

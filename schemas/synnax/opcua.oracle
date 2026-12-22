@@ -44,16 +44,13 @@ BaseChannel struct {
 }
 
 ReadChannel struct extends BaseChannel {
-    channel  channel.Key = 0 {
+    channel channel.Key = 0 {
         @doc value     "is the Synnax channel that samples are written to."
         @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
-    is_index bool = false {
-        @doc value "is true when the channel's Synnax channel is the task's index."
-    }
-    field    string = "" {
+    field   string = "" {
         @doc value """
             is the path to a member of the node's structure value. Names join with '.',
             and '&' escapes the next character. Empty reads the whole value.
@@ -61,6 +58,24 @@ ReadChannel struct extends BaseChannel {
     }
 
     @doc value  "is a single OPC UA node the task reads from."
+    @go marshal
+}
+
+TimeNode struct {
+    node_id   string = "" {
+        @doc value "is the OPC UA node ID of the node that gives the time."
+    }
+    node_name string = "" {
+        @doc value "is the browse name of the node."
+    }
+    field     string = "" {
+        @doc value """
+            is the path to a member of the node's structure value. Names join with '.',
+            and '&' escapes the next character. Empty reads the whole value.
+        """
+    }
+
+    @doc value  "is the OPC UA node that gives the time of each read of a task."
     @go marshal
 }
 
@@ -95,6 +110,12 @@ ReadConfig struct extends task.ReadConfig {
     }
     channels         ReadChannel[]     {
         @doc value "are the OPC UA nodes the task acquires."
+    }
+    time             TimeNode?         {
+        @doc value """
+            is the node that gives the time of each read. When absent, the Driver stamps
+            each read.
+        """
     }
     nan_fill_enabled bool = false {
         @doc value """

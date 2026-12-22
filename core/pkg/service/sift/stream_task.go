@@ -10,15 +10,15 @@
 package sift
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -71,14 +70,17 @@ type streamTask struct {
 	// engine sends the data of the current run. Open sets it, and the Runner never ends
 	// a run during Open.
 	engine *ingest.Engine
+	// progress is the progress of the task, which outlives each run and instance of it.
+	progress *progress
 }
 
 func newStreamTask(
 	factoryCfg FactoryConfig,
 	t task.Task,
 	cfg StreamConfig,
+	p *progress,
 ) (*streamTask, error) {
-	st := &streamTask{factoryCfg: factoryCfg, task: t, cfg: cfg}
+	st := &streamTask{factoryCfg: factoryCfg, task: t, cfg: cfg, progress: p}
 	var err error
 	st.Runner, err = driver.NewRunner(driver.RunnerConfig{
 		DB:              factoryCfg.DB,
@@ -104,7 +106,7 @@ func (t *streamTask) open(
 	if err != nil {
 		return nil, err
 	}
-	p, err := t.loadProgress(ctx, start)
+	p, err := t.progress.open(ctx, t.task, t.cfg.Asset, start)
 	if err != nil {
 		return nil, err
 	}
@@ -128,33 +130,53 @@ func (t *streamTask) open(
 		labels:   make(set.Set[label.Key]),
 		rejected: make(map[ranger.Key]string),
 	}
-	e, err := t.newEngine(ctx, conn, runs)
+	saved, behind := p.from()
+	// Positions and Behind of one checkpoint share no key.
+	since := make(map[channel.Key]telem.TimeStamp, len(saved)+len(behind))
+	maps.Copy(since, saved)
+	maps.Copy(since, behind)
+	e, err := t.newEngine(ctx, conn, runs, start, since)
 	if err != nil {
 		closeConn()
 		return nil, err
 	}
 	runs.engine, t.engine = e, e
-	saved, behind := p.from()
 	from := make(ingest.Positions)
-	for _, index := range e.Indexes() {
-		from[index] = start
-		if pos, ok := saved[index]; ok {
-			from[index] = pos
+	for _, key := range e.PositionKeys() {
+		from[key] = start
+		if pos, ok := saved[key]; ok {
+			from[key] = pos
 		}
 	}
 	p.begin(ctx, from)
 	return func(ctx context.Context) error {
 		defer closeConn()
+		if dropped := e.Dropped(); len(dropped) > 0 {
+			h.setDropped(ctx, leftOut(dropped))
+		}
 		return t.stream(ctx, runs, from, behind)
 	}, nil
 }
 
+// leftOut returns the description of a status that names each channel an engine left
+// out, from the errors of Engine.Dropped.
+func leftOut(dropped []error) string {
+	reasons := make([]string, len(dropped))
+	for i, err := range dropped {
+		reasons[i] = err.Error()
+	}
+	return "Sift did not get these channels: " + strings.Join(reasons, "; ") + "."
+}
+
 // newEngine returns the engine that streams the channels of the task to Sift over
-// conn. Its checkpoints advance the progress of runs.
+// conn from start, and each key of since from its time. Its checkpoints advance the
+// progress of runs.
 func (t *streamTask) newEngine(
 	ctx context.Context,
 	conn *grpc.ClientConn,
 	runs *runSync,
+	start telem.TimeStamp,
+	since map[channel.Key]telem.TimeStamp,
 ) (*ingest.Engine, error) {
 	return ingest.New(ctx, ingest.Config{
 		DB:                 t.factoryCfg.DB,
@@ -164,6 +186,10 @@ func (t *streamTask) newEngine(
 		Conn:               conn,
 		Asset:              t.cfg.Asset,
 		Keys:               t.cfg.Channels,
+		Flow:               t.task.Name,
+		TimeRange:          telem.TimeRange{Start: start, End: telem.TimeStampMax},
+		Since:              since,
+		Fills:              t.progress.fills,
 		CheckpointInterval: t.factoryCfg.CheckpointInterval,
 		Retry:              t.factoryCfg.Retry,
 		OnCheckpoint: func(ctx context.Context, cp ingest.Checkpoint) error {
@@ -214,149 +240,6 @@ func (t *streamTask) stream(
 	)
 }
 
-// loadProgress reads the progress status of the task. A task without one starts at
-// start.
-func (t *streamTask) loadProgress(
-	ctx context.Context,
-	start telem.TimeStamp,
-) (*progress, error) {
-	p := &progress{cfg: t.factoryCfg, task: t.task, asset: t.cfg.Asset}
-	err := t.factoryCfg.Status.NewRetrieve[StreamDetails]().
-		Where(status.MatchKeys[StreamDetails](ProgressKey(t.task.Key))).
-		Entry(&p.status).
-		Exec(ctx, t.factoryCfg.DB)
-	switch {
-	case errors.Is(err, query.ErrNotFound):
-		p.status = ProgressStatus{
-			Key:     ProgressKey(t.task.Key),
-			Name:    t.task.Name,
-			Variant: status.VariantInfo,
-			Details: StreamDetails{Start: start, RunsThrough: start},
-		}
-	case err != nil:
-		return nil, err
-	}
-	return p, nil
-}
-
-// progress is the progress status of a stream task. It is safe for concurrent use.
-type progress struct {
-	cfg   FactoryConfig
-	task  task.Task
-	asset string
-	mu    sync.Mutex
-	// status, sent, and samples are guarded by mu.
-	status ProgressStatus
-	// sent is the time before which Sift has every sample of the task.
-	sent telem.TimeStamp
-	// samples counts the values Sift confirmed since the task started.
-	samples uint64
-}
-
-// from returns the saved positions of the task, and the channels that are behind them.
-func (p *progress) from() (ingest.Positions, ingest.ChannelPositions) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	d := p.status.Details
-	return fromPositions(d.Positions), fromChannelPositions(d.Behind)
-}
-
-// through returns the time the task started to send from, the time before which Sift
-// has every sample of the task, and the time before which every labeled range that
-// ended has a run.
-func (p *progress) through() (start, sent, runs telem.TimeStamp) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.status.Details.Start, p.sent, p.status.Details.RunsThrough
-}
-
-// begin saves the positions the task starts from, so that a restart before the first
-// checkpoint starts there too.
-func (p *progress) begin(ctx context.Context, from ingest.Positions) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.status.Details.Positions = toPositions(from)
-	p.sent = slices.Min(slices.Collect(maps.Values(from)))
-	p.write(ctx)
-}
-
-// advance saves cp, and reports whether Sift confirmed more of the task than the saved
-// progress showed.
-func (p *progress) advance(ctx context.Context, cp ingest.Checkpoint) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	positions := toPositions(cp.Positions)
-	confirmed := cp.Samples > 0 || cp.Through > p.sent ||
-		!slices.Equal(positions, p.status.Details.Positions)
-	p.status.Details.Positions = positions
-	p.status.Details.Behind = toChannelPositions(cp.Behind)
-	p.sent = cp.Through
-	p.samples += cp.Samples
-	p.write(ctx)
-	return confirmed
-}
-
-func (p *progress) setRunsThrough(ctx context.Context, ts telem.TimeStamp) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.status.Details.RunsThrough = ts
-	p.write(ctx)
-}
-
-func toChannelPositions(p ingest.ChannelPositions) []ChannelPosition {
-	positions := make([]ChannelPosition, 0, len(p))
-	for ch, t := range p {
-		positions = append(positions, ChannelPosition{Channel: ch, Time: t})
-	}
-	slices.SortFunc(positions, func(a, b ChannelPosition) int {
-		return cmp.Compare(a.Channel, b.Channel)
-	})
-	return positions
-}
-
-func fromChannelPositions(positions []ChannelPosition) ingest.ChannelPositions {
-	p := make(ingest.ChannelPositions, len(positions))
-	for _, pos := range positions {
-		p[pos.Channel] = pos.Time
-	}
-	return p
-}
-
-// write saves the status under the name of the task, unless the task was deleted. p.mu
-// must be held.
-func (p *progress) write(ctx context.Context) {
-	p.status.Message = "Sent to Sift"
-	p.status.Description = fmt.Sprintf(
-		"Sent %s to asset %s since the task started.",
-		sampleCount(p.samples),
-		p.asset,
-	)
-	p.status.Time = telem.Now()
-	if err := p.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		// Transactions run one at a time, so no delete of the task lands between the
-		// check and the set. The factory deletes a status saved before the delete.
-		var t task.Task
-		err := p.cfg.Task.NewRetrieve().
-			Where(task.MatchKeys(p.task.Key)).
-			Entry(&t).
-			Exec(ctx, tx)
-		if errors.Is(err, query.ErrNotFound) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		p.status.Name = t.Name
-		return p.cfg.Status.NewWriter(tx).Set(ctx, &p.status)
-	}); err != nil {
-		p.cfg.L.Error(
-			"failed to save stream progress",
-			zap.Stringer("task", p.task),
-			zap.Error(err),
-		)
-	}
-}
-
 // runSync makes each range with one of the labels of a stream task a Sift run once
 // Sift has every sample before the end of the range, and updates the run when the
 // range or one of its labels changes.
@@ -364,7 +247,7 @@ type runSync struct {
 	task     *streamTask
 	uri      string
 	engine   *ingest.Engine
-	progress *progress
+	progress *taskProgress
 	health   *health
 	wake     chan struct{}
 	// synced is set once a sync succeeds. Until then, every sync checks the run of each
@@ -452,7 +335,7 @@ func (r *runSync) sync(ctx context.Context) (err error) {
 		return err
 	}
 	r.forgetDeleted(labeled, unlabeled)
-	if err = r.putLabeled(ctx, ranges, changed, start, sent, since); err != nil {
+	if err := r.putLabeled(ctx, ranges, changed, start, sent, since); err != nil {
 		return err
 	}
 	waiting, err := r.putUnlabeled(ctx, unlabeled, start, sent, since)
@@ -661,12 +544,22 @@ type health struct {
 	// run says why the last sync left a run unset, and is empty when it set each run.
 	// It is guarded by mu.
 	run string
+	// dropped names the channels that the engine left out, and is empty when it left
+	// out none. It is guarded by mu.
+	dropped string
 }
 
 func (h *health) setSend(ctx context.Context, err error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.send = err
+	h.report(ctx)
+}
+
+func (h *health) setDropped(ctx context.Context, description string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.dropped = description
 	h.report(ctx)
 }
 
@@ -683,6 +576,11 @@ func (h *health) report(ctx context.Context) {
 	switch {
 	case h.send != nil:
 		h.task.Report(ctx, "Failed to send data to Sift", h.send)
+	case h.dropped != "":
+		h.task.Report(ctx, "", driver.Warning{
+			Message:     "Left channels out of the Sift stream",
+			Description: h.dropped,
+		}.Degraded())
 	case h.run != "":
 		h.task.Report(ctx, "", driver.Warning{
 			Message:     "Failed to set Sift run",

@@ -49,6 +49,7 @@ var _ = Describe("Resume", func() {
 				Expect(h.Close()).To(Succeed())
 				h = MustSucceed(budget.OpenHeld(fs, name))
 				w = MustSucceed(segment.Resume(
+					segment.NewReader(nil),
 					h,
 					segment.Committed{Config: c, Length: int64(length), TailCRC: crc},
 				))
@@ -160,6 +161,7 @@ var _ = Describe("Resume", func() {
 		flip(varCfg, "3.seg", starts[3]+4)
 		h := MustSucceed(budget.OpenHeld(fs, "3.seg"))
 		Expect(segment.Resume(
+			segment.NewReader(nil),
 			h,
 			segment.Committed{Config: varCfg, Length: length, TailCRC: crc},
 		)).Error().
@@ -173,6 +175,7 @@ var _ = Describe("Resume", func() {
 		c := cfg
 		c.MaxLength = length + 2
 		w := MustSucceed(segment.Resume(
+			segment.NewReader(nil),
 			h,
 			segment.Committed{Config: c, Length: length, TailCRC: crc},
 		))
@@ -188,7 +191,7 @@ var _ = Describe("Resume", func() {
 			c := cfg
 			c.MaxLength = limit
 			Expect(
-				segment.Resume(h, segment.Committed{Config: c}),
+				segment.Resume(segment.NewReader(nil), h, segment.Committed{Config: c}),
 			).Error().
 				To(SatisfyAll(
 					MatchError(validate.ErrValidation),

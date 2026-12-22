@@ -37,6 +37,8 @@ describe("Polygon resize", () => {
             <Polygon.spec.Node
               nodeKey="n1"
               selected
+              name=""
+              onNameChange={() => {}}
               onConfigChange={onConfigChange}
               config={config}
             />

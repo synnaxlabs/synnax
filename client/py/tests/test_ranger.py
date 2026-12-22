@@ -111,6 +111,16 @@ class TestRangeNotCreated:
         with pytest.raises(TypeError, match="when series is provided"):
             untyped(rng.write)(frame, [sy.Series([1.0])])
 
+    def test_write_time_beside_frame(self) -> None:
+        """Should raise a ValidationError before opening a writer when time is given
+        with a mapping of channels"""
+        rng = sy.Range(
+            name=random_name(),
+            time_range=sy.Timestamp.now().span_range(sy.TimeSpan.SECOND),
+        )
+        with pytest.raises(sy.ValidationError, match="only for a write of one"):
+            untyped(rng.write)({"a": [1.0]}, time=[sy.Timestamp.now()])
+
     def test_channel_attribute(self) -> None:
         """Should treat an unknown attribute as a channel query, which needs a range
         that was created"""
@@ -1450,6 +1460,32 @@ class TestRangeData:
                 ],
             }
         )
+
+    def test_write_time(self, client: sy.Synnax) -> None:
+        """Should store one channel at its time option"""
+        idx_ch, data_ch = create_indexed(client, "float64")
+        start = sy.Timestamp.now()
+        stamps = [start + sy.TimeSpan.SECOND, start + 2 * sy.TimeSpan.SECOND]
+        rng = client.ranges.create(
+            name=random_name(),
+            time_range=start.span_range(4 * sy.TimeSpan.SECOND),
+        )
+        rng.write(data_ch.key, [1.0, 2.0], time=stamps)
+        times = client.read(sy.TimeRange.MAX, idx_ch.key)
+        assert list(times) == [int(s) for s in stamps]
+
+    def test_write_arrival_timed(self, client: sy.Synnax) -> None:
+        """Should stamp one channel that is timed on arrival"""
+        idx_ch, data_ch = create_indexed(client, "float64")
+        start = sy.Timestamp.now()
+        rng = client.ranges.create(
+            name=random_name(),
+            time_range=start.span_range(4 * sy.TimeSpan.SECOND),
+        )
+        rng.write(data_ch.key, [1.0, 2.0], arrival_timed=True)
+        times = client.read(sy.TimeRange.MAX, idx_ch.key)
+        assert len(times) == 2
+        assert int(times.to_numpy()[0]) >= int(start)
 
 
 @pytest.mark.ranger

@@ -10,6 +10,7 @@
 import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import Schematic, Symbol, Valve
+from framework.utils import create_time_index
 from x import random_name
 
 
@@ -22,8 +23,8 @@ class SelectionMenus(ConsoleCase):
     def setup(self) -> None:
         super().setup()
         suffix = random_name()
-        self.index_ch = self.client.channels.create(
-            name=f"selection_menus_index_{suffix}", is_index=True
+        self.index_ch = create_time_index(
+            self.client, f"selection_menus_index_{suffix}"
         )
         self.state_ch = self.client.channels.create(
             name=f"selection_menus_state_{suffix}",

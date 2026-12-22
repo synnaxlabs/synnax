@@ -31,6 +31,7 @@ Phase 2: ss_temp_a=400
 """
 
 import threading
+from itertools import pairwise
 
 import synnax as sy
 from framework.utils import (
@@ -229,7 +230,7 @@ class ShortCircuit(ArcCase):
     def _assert_loop_writes(self, collected: dict[str, list[SampleValue]]) -> None:
         for ch in ("ss_on_tick_time", "ss_pause_tick_time"):
             times = [to_int(t) for t in collected[ch]]
-            deltas_s = [(times[i + 1] - times[i]) / 1e9 for i in range(len(times) - 1)]
+            deltas_s = [(b - a) / 1e9 for a, b in pairwise(times)]
             self.log(f"{ch} deltas (s): {[f'{d:.3f}' for d in deltas_s]}")
             for d in deltas_s:
                 assert 0.950 <= d <= 1.050, (

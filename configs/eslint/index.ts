@@ -109,6 +109,12 @@ const RESTRICTED_SYNTAX = [
       "BinaryExpression[operator=/^<=?$/] > :matches(TSAsExpression, TSSatisfiesExpression).left",
     message: "Assign the cast value to a variable, then compare the variable.",
   },
+  {
+    selector:
+      "UnaryExpression[operator='void'] > CallExpression > :matches(ArrowFunctionExpression, FunctionExpression)[async=true].callee",
+    message:
+      "Do not void an async function that you call at once, because it hides its rejection. Use Status.useErrorHandler, or give the function a name and add .catch to its call.",
+  },
 ];
 
 const MEMO_MESSAGE =
@@ -157,6 +163,16 @@ export const published: Linter.Config = {
         includeWebApis: { preset: "type-aware" },
         includeJsBuiltins: { preset: "type-aware" },
       },
+    ],
+  },
+};
+
+/** Rejects conditions that the types show are always true or always false. */
+export const strictConditions: Linter.Config = {
+  rules: {
+    "@typescript-eslint/no-unnecessary-condition": [
+      "error",
+      { allowConstantLoopConditions: "only-allowed-literals" },
     ],
   },
 };
@@ -295,8 +311,6 @@ const config: Linter.Config[] = [
       "@eslint-react/static-components": "off",
       // Off: our nested components are memoized on purpose.
       "@eslint-react/no-nested-component-definitions": "off",
-      // Off: false hits on Select.useMemo, which takes a selector.
-      "@eslint-react/use-memo": "off",
       // Off: false hits on hook slots (useVisible) and Aether use functions.
       "@eslint-react/no-unnecessary-use-prefix": "off",
       // Off: our index keys are on static lists with no stable ID.

@@ -15,7 +15,9 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -23,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	legacyversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
 	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
@@ -37,6 +40,9 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("Cutover", func() {
@@ -65,6 +71,11 @@ var _ = Describe("Cutover", func() {
 		}))
 		rackKey = rackSvc.EmbeddedKey
 		channels = channeltestutil.OpenService(ctx, node, stat, groups)
+	})
+
+	// Opening the legacy service runs the legacy device migrations, so a spec can store
+	// a record as a v0.62.1 Core left it in a BeforeEach first.
+	JustBeforeEach(func(ctx SpecContext) {
 		devices = MustOpen(legacy.OpenService(ctx, legacy.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
@@ -139,7 +150,7 @@ var _ = Describe("Cutover", func() {
 	It("Should move a chassis and its module with their channels", func(
 		ctx SpecContext,
 	) {
-		keys := createChannels(ctx, 12)
+		keys := createChannels(ctx, 13)
 		createLegacy(ctx, legacy.Device{
 			Key:   "01C0FFEE",
 			Name:  "Chassis",
@@ -183,7 +194,7 @@ var _ = Describe("Cutover", func() {
 				"digitalOutput": map[string]any{
 					"stateIndex": keys[10],
 					"channels": map[string]any{
-						"1l2": map[string]any{"command": keys[11], "state": keys[9]},
+						"1l2": map[string]any{"command": keys[11], "state": keys[12]},
 						"1l4": map[string]any{"command": 0, "state": keys[9]},
 					},
 				},
@@ -205,23 +216,21 @@ var _ = Describe("Cutover", func() {
 		Expect(d.Serial).To(HaveValue(Equal("01BB4F2A")))
 		Expect(d.ResourceName).To(Equal("cDAQ1Mod1"))
 		Expect(d.Identifier).To(HaveValue(Equal("mod1")))
-		Expect(d.AnalogInput.Index).To(HaveValue(Equal(keys[0])))
 		Expect(d.AnalogInput.Channels).To(Equal(map[uint16]channel.Key{3: keys[1]}))
 		Expect(d.AnalogInput.Temperature).To(HaveValue(Equal(keys[2])))
 		Expect(d.AnalogOutput).To(Equal(map[uint16]device.AnalogOutputChannels{
-			1: {StateIndex: &keys[3], Command: &keys[4], State: &keys[5]},
+			1: {Command: &keys[4], State: &keys[5]},
 		}))
 		Expect(d.CounterInput).To(Equal(map[uint16]device.CounterInputChannels{
-			0: {Index: &keys[6], Channel: &keys[7]},
+			0: {Channel: &keys[7]},
 		}))
 		Expect(d.DigitalInput).To(Equal(map[uint16]device.DigitalInputChannels{
-			0: {Index: &keys[8], Lines: map[uint8]channel.Key{3: keys[9]}},
+			0: {Lines: map[uint8]channel.Key{3: keys[9]}},
 		}))
 		Expect(d.DigitalOutput).To(Equal(map[uint16]device.DigitalOutputChannels{
 			1: {
-				StateIndex: &keys[10],
 				Lines: map[uint8]channel.CommandStatePair{
-					2: {Command: keys[11], State: &keys[9]},
+					2: {Command: keys[11], State: &keys[12]},
 				},
 			},
 		}))
@@ -362,6 +371,221 @@ var _ = Describe("Cutover", func() {
 		})
 		d := retrieveDevice(ctx, openNI(ctx), "01BB4F2A")
 		Expect(d.AnalogInput.Channels).To(Equal(map[uint16]channel.Key{1: keys[0]}))
+	})
+
+	Describe("A channel on several ports", func() {
+		var logs *observer.ObservedLogs
+
+		openObserved := func(ctx context.Context) *ni.Service {
+			GinkgoHelper()
+			var core zapcore.Core
+			core, logs = observer.New(zapcore.WarnLevel)
+			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+				ZapLogger: zap.New(core),
+			}))
+			return MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
+				DB:              node.DB,
+				Status:          stat,
+				Legacy:          devices,
+				Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+			}))
+		}
+
+		droppedPorts := func() []any {
+			entries := logs.
+				FilterMessageSnippet("repeats the channel of another port").
+				FilterField(zap.String("key", "01BB4F2A")).
+				All()
+			ports := make([]any, 0, len(entries))
+			for _, e := range entries {
+				ports = append(ports, e.ContextMap()["port"])
+			}
+			return ports
+		}
+
+		It("Should keep the first port in number order, log the others, and keep "+
+			"each channel on its index", func(ctx SpecContext) {
+			index := channel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}
+			inTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).Create(ctx, &index)
+			})
+			data := []channel.Channel{
+				{
+					Name:       channeltestutil.UniqueChannelName(),
+					DataType:   telem.Float32T,
+					LocalIndex: index.LocalKey,
+				},
+				{
+					Name:       channeltestutil.UniqueChannelName(),
+					DataType:   telem.Float32T,
+					LocalIndex: index.LocalKey,
+				},
+			}
+			inTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).CreateMany(ctx, &data)
+			})
+			a, b := data[0].Key(), data[1].Key()
+			command := createChannels(ctx, 1)[0]
+			createLegacy(ctx, legacy.Device{
+				Key:  "01BB4F2A",
+				Name: "Module",
+				Make: "NI",
+				Properties: msgpack.EncodedJSON{
+					"resource_name": "Dev1",
+					"identifier":    "dev1",
+					"analogInput": map[string]any{
+						"index":    index.Key(),
+						"channels": map[string]any{"10": a, "2": a, "3": b},
+					},
+					"analogOutput": map[string]any{
+						"stateIndex": index.Key(),
+						"channels": map[string]any{
+							"0": map[string]any{"command": command, "state": b},
+							"1": map[string]any{"command": command, "state": 0},
+						},
+					},
+				},
+			})
+			svc := openObserved(ctx)
+			d := retrieveDevice(ctx, svc, "01BB4F2A")
+			Expect(d.Identifier).To(HaveValue(Equal("dev1")))
+			Expect(d.AnalogInput.Channels).
+				To(Equal(map[uint16]channel.Key{2: a, 3: b}))
+			Expect(d.AnalogOutput).To(Equal(map[uint16]device.AnalogOutputChannels{
+				0: {Command: &command},
+				1: {Command: &command},
+			}))
+			Expect(droppedPorts()).To(ConsistOf("ai10", "ao0"))
+			var got []channel.Channel
+			Expect(channels.NewRetrieve().
+				Where(channel.MatchKeys(a, b)).
+				Entries(&got).
+				Exec(ctx, node.DB)).To(Succeed())
+			Expect(got).To(HaveLen(2))
+			for _, ch := range got {
+				Expect(ch.Index()).To(Equal(index.Key()))
+			}
+			Expect(devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
+		})
+
+		It("Should keep the temperature channel over a repeat in a digital line", func(
+			ctx SpecContext,
+		) {
+			keys := createChannels(ctx, 1)
+			createLegacy(ctx, legacy.Device{
+				Key:  "01BB4F2A",
+				Name: "Module",
+				Make: "NI",
+				Properties: msgpack.EncodedJSON{
+					"resource_name": "Dev1",
+					"analogInput": map[string]any{
+						"channels": map[string]any{"boardTempSensor": keys[0]},
+					},
+					"digitalInput": map[string]any{
+						"channels": map[string]any{"0l1": keys[0]},
+					},
+				},
+			})
+			d := retrieveDevice(ctx, openObserved(ctx), "01BB4F2A")
+			Expect(d.AnalogInput.Temperature).To(HaveValue(Equal(keys[0])))
+			Expect(d.DigitalInput).To(BeEmpty())
+			Expect(droppedPorts()).To(ConsistOf("port0/line1"))
+		})
+
+		Describe("A device that a v0.62.1 Core stored", func() {
+			var index, a, b channel.Key
+			BeforeEach(func(ctx SpecContext) {
+				var released []gorp.Migration
+				for _, m := range legacyversions.NewMigrations(
+					legacyversions.MigrationsConfig{},
+				) {
+					released = append(released, migrate.New(
+						m.Key(),
+						func(context.Context, gorp.Tx, alamos.Instrumentation) error {
+							return nil
+						},
+					))
+					if m.Key() == legacydevicev2.MakeModelMigration.Key() {
+						break
+					}
+				}
+				Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+					DB:         node.DB,
+					Namespace:  "Device",
+					Migrations: released,
+				})).To(Succeed())
+				idx := channel.Channel{
+					Name:     channeltestutil.UniqueChannelName(),
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				}
+				inTx(ctx, func(tx gorp.Tx) error {
+					return channels.NewWriter(tx).Create(ctx, &idx)
+				})
+				data := []channel.Channel{
+					{
+						Name:       channeltestutil.UniqueChannelName(),
+						DataType:   telem.Float32T,
+						LocalIndex: idx.LocalKey,
+					},
+					{
+						Name:       channeltestutil.UniqueChannelName(),
+						DataType:   telem.Float32T,
+						LocalIndex: idx.LocalKey,
+					},
+				}
+				inTx(ctx, func(tx gorp.Tx) error {
+					return channels.NewWriter(tx).CreateMany(ctx, &data)
+				})
+				index, a, b = idx.Key(), data[0].Key(), data[1].Key()
+				stored := legacydevicev2.Device{
+					Key:      "01BB4F2A",
+					Rack:     rackKey,
+					Location: "Dev1",
+					Name:     "Module",
+					Make:     "NI",
+					Model:    "NI 9205",
+					Properties: msgpack.EncodedJSON{
+						"resource_name": "Dev1",
+						"identifier":    "dev1",
+						"hardware":      map[string]any{"ai_min_rate": 10},
+						"analogInput": map[string]any{
+							"index":    index,
+							"channels": map[string]any{"10": a, "2": a, "3": b},
+						},
+					},
+				}
+				Expect(gorp.NewCreate[legacydevicev2.Key, *legacydevicev2.Device]().
+					Entry(&stored).
+					Exec(ctx, node.DB)).To(Succeed())
+			})
+
+			It("Should run the newer legacy migrations, then move it to a typed "+
+				"device that keeps the first port and logs the repeat", func(
+				ctx SpecContext,
+			) {
+				d := retrieveDevice(ctx, openObserved(ctx), "01BB4F2A")
+				Expect(d.Identifier).To(HaveValue(Equal("dev1")))
+				Expect(d.Hardware).To(BeNil())
+				Expect(d.AnalogInput.Channels).
+					To(Equal(map[uint16]channel.Key{2: a, 3: b}))
+				Expect(droppedPorts()).To(ConsistOf("ai10"))
+				var got []channel.Channel
+				Expect(channels.NewRetrieve().
+					Where(channel.MatchKeys(a, b)).
+					Entries(&got).
+					Exec(ctx, node.DB)).To(Succeed())
+				Expect(got).To(HaveLen(2))
+				for _, ch := range got {
+					Expect(ch.Index()).To(Equal(index))
+				}
+				Expect(devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
+			})
+		})
 	})
 
 	It("Should clear an identifier that a 0.62 Core refuses", func(ctx SpecContext) {

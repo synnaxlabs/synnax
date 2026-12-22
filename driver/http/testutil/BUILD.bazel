@@ -28,6 +28,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp:synnax",
+        "//client/cpp/http/auth",
         "//driver/http/types",
         "//x/cpp/errors",
         "//x/cpp/telem",

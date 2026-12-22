@@ -63,9 +63,10 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Legacy *legacydevice.Service
-	// Channel gives the index of each read binding that open moves from Legacy.
+	// Channel reads the channels of read configs and of the read bindings that open
+	// moves from Legacy, to find which entry gives the time of a task.
 	//
-	// [REQUIRED] when Legacy is set.
+	// [REQUIRED]
 	Channel *channel.Service
 	alamos.Instrumentation
 }
@@ -92,9 +93,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)
 	v.NotNil("certificate", c.Certificate)
-	if c.Legacy != nil {
-		v.NotNil("channel", c.Channel)
-	}
+	v.NotNil("channel", c.Channel)
 	return v.Error()
 }
 
@@ -152,7 +151,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Instrumentation: cfg.Instrumentation,
 			Type:            "opc_read",
 			Rates:           readRates,
-			Migrations: slices.Concat(readMigrations, []gorp.Migration{
+			Migrations: slices.Concat(readMigrations(cfg), []gorp.Migration{
 				v3.ReadMigration,
 				gorp.DanglingMigration(danglingServers),
 				readSamplesMigration,
@@ -164,6 +163,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			PatchEntry:    (*ReadConfig).Patch,
 			HashEntry:     (*ReadConfig).HashContent,
 			UpgradeEntry:  fitRead,
+			ReconcileEntry: func(ctx context.Context, tx gorp.Tx, c *ReadConfig) error {
+				return reconcileTime(ctx, cfg.Channel, tx, c)
+			},
 			ValidateEntry: validateReadConfig,
 		},
 	); !ok(err, s.Read) {

@@ -1221,7 +1221,37 @@ log-file-max-size: 50
 				State:      "failed (failed)",
 				ExitStatus: 1,
 				ConfigPath: "/etc/synnax/config.yaml",
+				LogFile:    filepath.Join(GinkgoT().TempDir(), "synnax.log"),
 			})).To(ContainSubstring("Exit:    Status 1"))
+		})
+
+		Describe("Without a log file", func() {
+			journalctl := func(script string) {
+				dir := GinkgoT().TempDir()
+				Expect(os.WriteFile(
+					filepath.Join(dir, "journalctl"),
+					[]byte("#!/bin/sh\n"+script),
+					0o755,
+				)).To(Succeed())
+				GinkgoT().Setenv("PATH", dir)
+			}
+			stopped := service.StatusInfo{
+				Installed:  true,
+				State:      "failed (failed)",
+				ConfigPath: "/etc/synnax/config.yaml",
+			}
+
+			It("Should show the recent warnings and errors from journald", func() {
+				journalctl(`[ "$2" = synnax ] && printf 'WARN slow\nERROR failed\n'`)
+				Expect(format(stopped)).To(ContainSubstring(
+					"Recent warnings/errors:\n  WARN slow\n  ERROR failed\n",
+				))
+			})
+
+			It("Should show no recent logs when journald fails", func() {
+				journalctl("exit 1")
+				Expect(format(stopped)).ToNot(ContainSubstring("Recent"))
+			})
 		})
 
 		It("Should show a service that is not installed", func() {

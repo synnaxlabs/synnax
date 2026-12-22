@@ -15,11 +15,23 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { TimeSpan } from "@synnaxlabs/x";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { location, TimeSpan } from "@synnaxlabs/x";
+import {
+  act,
+  fireEvent,
+  render as renderBare,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
-import { type CSSProperties, type ReactElement, type ReactNode, useState } from "react";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  type CSSProperties,
+  type ReactElement,
+  type ReactNode,
+  type Ref,
+  useState,
+} from "react";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { CSS } from "@/css";
 import { render } from "@/testutil";
@@ -27,6 +39,7 @@ import { Viewport } from "@/viewport";
 import { Diagram } from "@/vis/diagram";
 import { diagram } from "@/vis/diagram/aether";
 import { BINDINGS } from "@/vis/diagram/testutil";
+import { Legend } from "@/vis/legend";
 
 // The nodrag child stands in for a connection handle: React Flow's drag filter rejects
 // it, so its mousedown reaches the window like a click on the canvas would.
@@ -60,6 +73,7 @@ interface HarnessProps {
   snap?: Diagram.snap.State;
   onSnapChange?: (state: Diagram.snap.State) => void;
   onNodesChange?: (changes: Diagram.NodeChange[]) => void;
+  diagramRef?: Ref<HTMLDivElement>;
 }
 
 // The diagram fills its parent, so the parent gives it a size.
@@ -81,6 +95,7 @@ const Harness = ({
   snap: initialSnap,
   onSnapChange,
   onNodesChange = noop,
+  diagramRef,
 }: HarnessProps): ReactElement => {
   const [selected, setSelected] = useState<string[]>([]);
   const [snap, setSnap] = useState(initialSnap);
@@ -98,6 +113,7 @@ const Harness = ({
         <Tooltip.Config delay={TimeSpan.milliseconds(1)}>
           <div style={SIZE}>
             <Base
+              ref={diagramRef}
               nodes={NODES}
               edges={[]}
               onNodesChange={onNodesChange}
@@ -144,6 +160,7 @@ const renderDiagram = async (
     | "snap"
     | "onSnapChange"
     | "onNodesChange"
+    | "diagramRef"
   > = {},
 ) => {
   const onSelectionChange = vi.fn<(selected: string[]) => void>();
@@ -664,105 +681,16 @@ describe("Diagram", () => {
   });
 
   describe("background", () => {
-    const GRID_ZOOMS = [0.3, 0.4, 1, 1.5, 2];
-
-    const ZoomTo = (): ReactElement => {
-      const { setViewport } = useReactFlow();
-      return (
-        <>
-          {GRID_ZOOMS.map((zoom) => (
-            <button key={zoom} onClick={() => void setViewport({ x: 0, y: 0, zoom })}>
-              {`${Math.round(zoom * 100)}%`}
-            </button>
-          ))}
-        </>
-      );
-    };
-
-    // Each dot grid of the background: the gap between its dots in diagram units, and
-    // its opacity.
-    const readGrids = (zoom: number): Array<{ gap: number; opacity: number }> =>
-      Array.from(
-        document.querySelectorAll<SVGSVGElement>("svg.react-flow__background"),
-        (svg) => ({
-          gap: Math.round(
-            Number(svg.querySelector("pattern")?.getAttribute("width")) / zoom,
-          ),
-          opacity: svg.style.opacity === "" ? 1 : Number(svg.style.opacity),
-        }),
-      );
-
-    // The spec waits for the first fit, as a fit after a zoom would undo it.
-    const renderBackground = async (disabled: boolean): Promise<void> => {
-      const { onViewportChange } = await renderDiagram(
-        <>
-          <ZoomTo />
-          <Diagram.Background />
-        </>,
-        { snap: { disabled, mode: "box" } },
-      );
-      await waitForFit(onViewportChange);
-    };
-
-    const zoomTo = async (zoom: number): Promise<void> => {
-      fireEvent.click(
-        screen.getByRole("button", { name: `${Math.round(zoom * 100)}%` }),
-      );
-      await waitFor(() =>
-        expect(flowRoot().style.getPropertyValue("--pluto-diagram-zoom")).toBe(
-          `${zoom}`,
-        ),
-      );
-    };
-
-    const MAJOR = Diagram.snap.GRID * 4;
-    const MINOR = Diagram.snap.GRID;
-    // The gap of React Flow's own grid.
-    const PLAIN = 20;
-
-    it.each([
-      { zoom: 0.3, grids: [] },
-      { zoom: 0.4, grids: [{ gap: MAJOR, opacity: 1 / 3 }] },
-      { zoom: 1, grids: [{ gap: MAJOR, opacity: 1 }] },
-      {
-        zoom: 1.5,
-        grids: [
-          { gap: MAJOR, opacity: 1 },
-          { gap: MINOR, opacity: 0.375 },
-        ],
-      },
-      {
-        zoom: 2,
-        grids: [
-          { gap: MAJOR, opacity: 1 },
-          { gap: MINOR, opacity: 0.75 },
-        ],
-      },
-    ])(
-      "should fade the major dots out below 50% and the snap grid in from 100% to 200% at $zoom",
-      async ({ zoom, grids }) => {
-        await renderBackground(false);
-        await zoomTo(zoom);
-        await waitFor(() =>
-          expect(readGrids(zoom)).toEqual(
-            grids.map(({ gap, opacity }) => ({
-              gap,
-              opacity: expect.closeTo(opacity),
-            })),
-          ),
-        );
+    it.each([false, true])(
+      "should leave the grid to the canvas, with no SVG over it, while snap off = %s",
+      async (disabled) => {
+        const { onViewportChange } = await renderDiagram(<Diagram.Background />, {
+          snap: { disabled, mode: "box" },
+        });
+        await waitForFit(onViewportChange);
+        expect(document.querySelector(".react-flow__background")).toBeNull();
       },
     );
-
-    it("should draw one grid while snapping is off", async () => {
-      await renderBackground(true);
-      for (const zoom of [2, 0.3]) {
-        await zoomTo(zoom);
-        await waitFor(() =>
-          expect(readGrids(zoom)).toEqual([{ gap: PLAIN, opacity: 1 }]),
-        );
-      }
-    });
   });
 
   describe("zoom reset", () => {
@@ -822,6 +750,107 @@ describe("Diagram", () => {
       fireEvent.cut(container);
       expect(onCopy).toHaveBeenCalledTimes(1);
       expect(onCut).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("should attach its ref once, however often it renders", async () => {
+    const diagramRef = vi.fn();
+    const { onSelectionChange } = await renderDiagram(undefined, { diagramRef });
+    for (const key of ["a", "b", "a", "b"]) {
+      fireEvent.click(node(key));
+      expect(onSelectionChange).toHaveBeenLastCalledWith([key]);
+      expect(node(key).classList).toContain("selected");
+    }
+    expect(diagramRef).toHaveBeenCalledExactlyOnceWith(container());
+  });
+
+  describe("Overlay", () => {
+    const PLACE: CSSProperties = { position: "absolute", top: 100, left: 100 };
+
+    // The canvas passes presses through, so this stand-in for it takes them, and the
+    // element at a point is then the one that paints on top.
+    const coverWithText = (): void => {
+      const text = document.createElement("div");
+      Object.assign(text.style, { position: "fixed", inset: "0", zIndex: "2" });
+      document.body.appendChild(text);
+      onTestFinished(() => text.remove());
+    };
+
+    const topAt = (el: HTMLElement): Element | null => {
+      const { left, top, width, height } = el.getBoundingClientRect();
+      return document.elementFromPoint(left + width / 2, top + height / 2);
+    };
+
+    it("should draw its children over the text of the canvas", async () => {
+      await renderDiagram(
+        <>
+          <button style={{ ...PLACE, zIndex: 20 }}>In the diagram</button>
+          <Diagram.Overlay>
+            <button style={{ ...PLACE, left: 300 }}>In the overlay</button>
+          </Diagram.Overlay>
+        </>,
+      );
+      coverWithText();
+      const inDiagram = screen.getByText("In the diagram");
+      const inOverlay = screen.getByText("In the overlay");
+      expect(topAt(inDiagram)).not.toBe(inDiagram);
+      expect(topAt(inOverlay)).toBe(inOverlay);
+    });
+
+    it("should keep its children under a legend", async () => {
+      await renderDiagram(
+        <Diagram.Overlay>
+          <button style={{ ...PLACE, zIndex: 20 }}>In the overlay</button>
+        </Diagram.Overlay>,
+      );
+      const { left, top, width, height } = screen
+        .getByText("In the overlay")
+        .getBoundingClientRect();
+      renderBare(
+        <Legend.Container
+          value={{
+            x: left,
+            y: top,
+            root: location.TOP_LEFT,
+            units: { x: "px", y: "px" },
+          }}
+          style={{ width, height }}
+        >
+          Legend
+        </Legend.Container>,
+      );
+      expect(topAt(screen.getByText("In the overlay"))).toBe(
+        screen.getByText("Legend"),
+      );
+    });
+
+    it("should pass a press beside its children to the diagram", async () => {
+      await renderDiagram(
+        <Diagram.Overlay>
+          <button style={PLACE}>In the overlay</button>
+        </Diagram.Overlay>,
+      );
+      const { left, top, width } = screen
+        .getByText("In the overlay")
+        .getBoundingClientRect();
+      const beside = document.elementFromPoint(left + width + 5, top);
+      expect(beside?.closest(".react-flow")).toBe(flowRoot());
+    });
+
+    it("should give its children the context of the diagram", async () => {
+      const { onViewportChange } = await renderDiagram(
+        <Diagram.Overlay>
+          <Pan />
+        </Diagram.Overlay>,
+      );
+      await waitForFit(onViewportChange);
+      onViewportChange.mockClear();
+      fireEvent.click(screen.getByRole("button", { name: "Pan" }));
+      await waitFor(() =>
+        expect(onViewportChange).toHaveBeenCalledWith(
+          expect.objectContaining({ zoom: ZOOMS.Pan }),
+        ),
+      );
     });
   });
 });

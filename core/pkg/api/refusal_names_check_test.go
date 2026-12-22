@@ -131,6 +131,7 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 			AddReportEntry("open refusal", got.Error())
 			Expect(got).To(SatisfyAll(
 				MatchError(control.ErrUnauthorized),
+				MatchError(control.ErrHeld),
 				MatchError(HavePrefix(fmt.Sprintf(
 					"channel %q: %s has no control authority - it is currently held "+
 						"by %s",
@@ -210,10 +211,11 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 				))),
 			))
 		},
+		// A delete checks the data channels before their indexes.
 		Entry(
-			"held on the index",
+			"held on the index and the data channel",
 			func() channel.Keys { return keys },
-			func() channel.Channel { return index },
+			func() channel.Channel { return data },
 		),
 		Entry(
 			"held on the data channel only",

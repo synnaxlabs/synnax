@@ -251,10 +251,17 @@ class Table(ConsolePage):
 
     def set_cell_text(self, row: int, col: int, text: str) -> None:
         """Replace the text content of a text-variant cell."""
-        cell = self._get_cell(row, col)
-        cell.dblclick()
-        self.page.keyboard.type(text)
+        self.start_cell_text(row, col, text)
         self.page.keyboard.press("Enter")
+
+    def start_cell_text(self, row: int, col: int, text: str) -> None:
+        """Type over the text of a text-variant cell and leave the cell in edit."""
+        self._get_cell(row, col).dblclick()
+        self.page.keyboard.type(text)
+
+    def expect_cell_text(self, row: int, col: int, text: str) -> None:
+        """Wait until the text cell shows the text, without a click on the cell."""
+        expect(self._get_cell(row, col)).to_have_text(text)
 
     def copy(self) -> None:
         """Cmd/Ctrl + C — copy current selection to clipboard."""

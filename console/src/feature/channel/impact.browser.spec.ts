@@ -11,9 +11,9 @@ import {
   channel,
   DataType,
   impact,
-  lineplot,
   NotFoundError,
   task as taskClient,
+  udp,
 } from "@synnaxlabs/client";
 import {
   createEmptyRole,
@@ -35,8 +35,8 @@ import * as z from "zod";
 import { Channel } from "@/feature/channel";
 import {
   boxOf,
-  createPlot,
   createReadTask,
+  createSocket,
   createVirtualChannel,
   entryEndOf,
   expectGone,
@@ -137,35 +137,6 @@ describe("impact dialog", () => {
       await waitForDelete();
     });
 
-    it("notes a program whose bare name followed the channel into a folder", async () => {
-      // Arc cannot read a path with a space, so the move keeps the bare name.
-      const folder = await client.groups.create({
-        scope: "channel",
-        name: `rig ${uniqueName("folder")}`,
-      });
-      const ch = await createVirtualChannel(client);
-      const program = await client.arcs.create({
-        name: uniqueName("program"),
-        type: "automation",
-        source: {
-          mode: "text",
-          text: { raw: `func a() f32 {\n    return ${ch.name}\n}` },
-        },
-      });
-      await expect
-        .poll(async () => (await client.arcs.retrieve(program.key)).reads)
-        .toEqual([ch.key]);
-      const move = impact.moveChannels([ch.key], folder.key);
-      const { token } = await client.impact.plan(move);
-      await client.impact.apply(move, { token });
-      await openDelete(client, [ch]);
-      const kept = await screen.findByRole("region", {
-        name: "Text that still names it",
-      });
-      await within(kept).findByText(program.name);
-      expect(within(kept).getByText("Bare name")).toBeTruthy();
-    });
-
     it("counts a table that keeps a link to the channel", async () => {
       const ch = await createVirtualChannel(client);
       const proj = await client.projects.create({ name: uniqueName("proj") });
@@ -224,11 +195,7 @@ describe("impact dialog", () => {
           ],
         });
       }
-      await client.lineplots.create({
-        project: proj.key,
-        name: uniqueName("plot"),
-        channels: { y1: [a.key, b.key] },
-      });
+      await createSocket(client, [a.key, b.key]);
       await client.statuses.set({
         key: uniqueName("status"),
         name: uniqueName("alarm"),
@@ -252,12 +219,13 @@ describe("impact dialog", () => {
     it("starts every group but the first closed past 100 records", async () => {
       const ch = await createVirtualChannel(client);
       const task = await createReadTask(client, [ch.key]);
-      const proj = await client.projects.create({ name: uniqueName("proj") });
-      const plots = await client.lineplots.create(
+      const rack = await client.racks.create({ name: uniqueName("rack") });
+      const sockets = await client.udp.sockets.create(
         Array.from({ length: 101 }, (_, i) => ({
-          project: proj.key,
-          name: `${uniqueName("plot")}-${i}`,
-          channels: { y1: [ch.key] },
+          rack: rack.key,
+          name: `${uniqueName("socket")}-${i}`,
+          local: { port: 5020 },
+          reads: { "entry#message": { channels: { "/lat": ch.key } } },
         })),
       );
       await openDelete(client, [ch]);
@@ -265,15 +233,15 @@ describe("impact dialog", () => {
       await within(blocks).findByText(task.name);
       const loses = screen.getByRole("region", { name: "Loses the channel" });
       expect(within(loses).getByText("101")).toBeTruthy();
-      for (const p of plots.slice(0, 8))
-        expect(within(loses).queryByText(p.name)).toBeNull();
+      for (const { name } of sockets.slice(0, 8))
+        expect(within(loses).queryByText(name)).toBeNull();
     });
 
     it("orders the records of a group by name", async () => {
       const ch = await createVirtualChannel(client);
-      const prefix = uniqueName("plot");
+      const prefix = uniqueName("socket");
       const names = ["e", "c", "a", "d", "b", "f"].map((s) => `${prefix}-${s}`);
-      for (const n of names) await createPlot(client, ch.key, n);
+      for (const n of names) await createSocket(client, [ch.key], n);
       await openDelete(client, [ch]);
       const loses = await screen.findByRole("region", { name: "Loses the channel" });
       await within(loses).findByText(names[0]);
@@ -285,9 +253,9 @@ describe("impact dialog", () => {
 
     it("orders the numbers in the names of a group by value", async () => {
       const ch = await createVirtualChannel(client);
-      const prefix = uniqueName("plot");
+      const prefix = uniqueName("socket");
       const names = ["10", "2", "1"].map((s) => `${prefix}-${s}`);
-      for (const n of names) await createPlot(client, ch.key, n);
+      for (const n of names) await createSocket(client, [ch.key], n);
       await openDelete(client, [ch]);
       const loses = await screen.findByRole("region", { name: "Loses the channel" });
       await within(loses).findByText(names[0]);
@@ -417,10 +385,11 @@ describe("impact dialog", () => {
     });
 
     it("titles a group by every deleted channel once a pick deletes one more", async () => {
-      // Arc cannot read a path with a space, so the move keeps the bare name.
+      // A raw format string cannot hold a path with its quote, so the move keeps the
+      // bare name.
       const folder = await client.groups.create({
         scope: "channel",
-        name: `rig ${uniqueName("folder")}`,
+        name: `rig "${uniqueName("folder")}"`,
       });
       const index = await createIndex();
       const data = await createData(index);
@@ -429,7 +398,7 @@ describe("impact dialog", () => {
         type: "automation",
         source: {
           mode: "text",
-          text: { raw: `func a() u8 {\n    return ${data.name}\n}` },
+          text: { raw: `func a() str {\n    return rf"{${data.name}}"\n}` },
         },
       });
       await expect
@@ -506,13 +475,13 @@ describe("impact dialog", () => {
     // A "Delete task" pick also deletes, but it adds no channel to the delete.
     it("titles a group by the one channel when a pick deletes a task", async () => {
       const ch = await createVirtualChannel(client);
-      const plot = await createPlot(client, ch.key);
+      const socket = await createSocket(client, [ch.key]);
       const task = await createReadTask(client, [ch.key]);
       await openDelete(client, [ch]);
       await pickChoice(task.name, DELETE_TASK);
       await waitForDelete();
       const loses = screen.getByRole("region", { name: "Loses the channel" });
-      expect(within(loses).getByText(plot.name)).toBeTruthy();
+      expect(within(loses).getByText(socket.name)).toBeTruthy();
     });
   });
 
@@ -694,16 +663,19 @@ describe("impact dialog", () => {
   describe("changed records", () => {
     it("shows the current name of a listed record after a later plan", async () => {
       const ch = await createVirtualChannel(client);
-      const plot = await createPlot(client, ch.key);
+      const socket = await createSocket(client, [ch.key]);
       const task = await createReadTask(client, [ch.key]);
       await openDelete(client, [ch]);
-      await screen.findByText(plot.name);
+      await screen.findByText(socket.name);
       await waitForDelete();
-      const renamed = uniqueName("plot");
-      await client.lineplots.rename(plot.key, renamed);
+      const renamed = uniqueName("socket");
+      await client.udp.sockets.dispatch(
+        socket.key,
+        udp.socket.set({ path: ["name"], value: renamed }),
+      );
       await waitFor(async () =>
         expect(
-          (await client.resources.retrieve(lineplot.resourceID(plot.key))).name,
+          (await client.resources.retrieve(udp.socket.resourceID(socket.key))).name,
         ).toBe(renamed),
       );
       await pickChoice(task.name, DELETE_TASK);
@@ -736,12 +708,12 @@ describe("impact dialog", () => {
         "Deletes the channel and its data. Nothing else uses it. " +
           "This action cannot be undone.",
       );
-      const plot = await createPlot(client, ch.key);
+      const socket = await createSocket(client, [ch.key]);
       await waitForDelete();
       fireEvent.click(findLastButton("Delete"));
       await screen.findByText(CHANGED);
       const loses = await screen.findByRole("region", { name: "Loses the channel" });
-      const name = await within(loses).findByText(plot.name);
+      const name = await within(loses).findByText(socket.name);
       const item = name.parentElement;
       assertDefined(item);
       expect(within(item).getByText("New")).toBeTruthy();
@@ -749,7 +721,7 @@ describe("impact dialog", () => {
 
     it("keeps the opened name of a channel that another viewer deleted", async () => {
       const ch = await createVirtualChannel(client);
-      await createPlot(client, ch.key);
+      await createSocket(client, [ch.key]);
       await openDelete(client, [ch]);
       await waitForDelete();
       const change = impact.deleteChannels([ch.key]);
@@ -860,7 +832,7 @@ describe("impact dialog", () => {
       const ch = await createVirtualChannel(client);
       const userClient = await createTestClientWithPolicy(client, {
         name: uniqueName("impact"),
-        objects: [channel.resourceID(ch.key), lineplot.TYPE_RESOURCE_ID],
+        objects: [channel.resourceID(ch.key), udp.socket.TYPE_RESOURCE_ID],
         actions: ["retrieve", "delete"],
       });
       await openDelete(userClient, [ch]);
@@ -869,7 +841,7 @@ describe("impact dialog", () => {
       const rename = impact.renameChannel(ch.key, renamed);
       const { token } = await client.impact.plan(rename);
       await client.impact.apply(rename, { token });
-      await createPlot(client, ch.key);
+      await createSocket(client, [ch.key]);
       fireEvent.click(findLastButton("Delete"));
       await screen.findByText(CHANGED);
       // The dialog plans again after the refusal. A task made during that plan fails
@@ -1031,7 +1003,7 @@ describe("impact dialog", () => {
       await grant("retrieve");
       fireEvent.click(findLastButton("Try again"));
       expect(screen.queryByText(failed)).toBeNull();
-      expect(screen.queryByRole("button", { name: /Try again/ })).toBeNull();
+      expect(screen.queryByText(/Try again/)).toBeNull();
       await waitForDelete();
     });
   });

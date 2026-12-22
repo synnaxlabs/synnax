@@ -19,6 +19,10 @@ inputs:
     description: Whether to restore and save the uv cache, or auto for hosted runners
     required: false
     default: auto
+  cache-suffix:
+    description: A suffix that keeps the cache of a job apart from other jobs
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -48,3 +52,4 @@ runs:
         version: ${{ steps.unix.outputs.version || steps.windows.outputs.version }}
         cache-dependency-glob: ${{ inputs.cache-dependency-glob }}
         enable-cache: ${{ inputs.enable-cache }}
+        cache-suffix: ${{ inputs.cache-suffix }}

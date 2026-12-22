@@ -59,7 +59,7 @@ class MQTTReadMultipleTopics(MQTTReadTaskCase):
             create_plain_entry(
                 client,
                 topic="plant/timed",
-                index=created.stamp,
+                time=created.stamp,
                 bindings=created.timed,
             ),
         ]

@@ -19,6 +19,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
@@ -876,6 +877,201 @@ var _ = Describe("Writer", func() {
 			})
 		})
 
+		Describe("A dispatch to the bounds of a stored state", func() {
+			var s schematic.Schematic
+			BeforeEach(func(ctx SpecContext) {
+				s = schematic.Schematic{}
+				Expect(json.Unmarshal([]byte(
+					`{"name":"pumps","nodes":[{"key":"p1","config":`+
+						`{"variant":"symbol","spec":{"type":"builtin","name":"pump"},`+
+						`"states":[{"key":"rate","bounds":{"lower":-1,"upper":0}}]}}]}`,
+				), &s)).To(Succeed())
+				s.Project = &proj.Key
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &s)
+				})).To(Succeed())
+			})
+
+			retrieve := func(ctx SpecContext) spatial.ClosedBounds {
+				GinkgoHelper()
+				var res schematic.Schematic
+				Expect(svc.NewRetrieve().
+					Where(schematic.MatchKeys(s.Key)).
+					Entry(&res).
+					Exec(ctx, db)).To(Succeed())
+				pump, ok := res.Nodes[0].Config.Variant.(schematic.SymbolNodeConfig)
+				Expect(ok).To(BeTrue())
+				return *pump.States[0].Bounds
+			}
+
+			setEnd := func(end string, value float64) schematic.Action {
+				return schematic.NewSetAction(schematic.SetPayload{
+					Path: []string{
+						"nodes",
+						"p1",
+						"config",
+						"states",
+						"rate",
+						"bounds",
+						end,
+					},
+					Value: value,
+				})
+			}
+
+			It("Should set one end and keep the other", func(ctx SpecContext) {
+				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+					setEnd("upper", 20),
+				})).To(Succeed())
+				Expect(
+					retrieve(ctx),
+				).To(Equal(spatial.ClosedBounds{Lower: -1, Upper: 20}))
+			})
+
+			It(
+				"Should set both ends in an order that passes through empty bounds",
+				func(ctx SpecContext) {
+					Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+						setEnd("lower", 0),
+						setEnd("upper", 20),
+					})).To(Succeed())
+					Expect(
+						retrieve(ctx),
+					).To(Equal(spatial.ClosedBounds{Lower: 0, Upper: 20}))
+				},
+			)
+
+			It(
+				"Should refuse an end that leaves the bounds empty",
+				func(ctx SpecContext) {
+					Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+						setEnd("lower", 5),
+					})).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring("must be less than upper")),
+					))
+					Expect(
+						retrieve(ctx),
+					).To(Equal(spatial.ClosedBounds{Lower: -1, Upper: 0}))
+				},
+			)
+		})
+
+		Describe("A dispatch to the readout of a stored symbol", func() {
+			var s schematic.Schematic
+			BeforeEach(func(ctx SpecContext) {
+				s = schematic.Schematic{}
+				Expect(json.Unmarshal([]byte(
+					`{"name":"valves","nodes":[{"key":"v1","config":`+
+						`{"variant":"symbol","spec":{"type":"builtin","name":"valve"}}}]}`,
+				), &s)).To(Succeed())
+				s.Project = &proj.Key
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &s)
+				})).To(Succeed())
+			})
+
+			retrieve := func(ctx SpecContext) schematic.ReadoutConfig {
+				GinkgoHelper()
+				var res schematic.Schematic
+				Expect(svc.NewRetrieve().
+					Where(schematic.MatchKeys(s.Key)).
+					Entry(&res).
+					Exec(ctx, db)).To(Succeed())
+				valve, ok := res.Nodes[0].Config.Variant.(schematic.SymbolNodeConfig)
+				Expect(ok).To(BeTrue())
+				return valve.Readout
+			}
+
+			set := func(field string, value any) schematic.Action {
+				return schematic.NewSetAction(schematic.SetPayload{
+					Path:  []string{"nodes", "v1", "config", "readout", field},
+					Value: value,
+				})
+			}
+
+			It("Should show the readout of a symbol that stores none", func(
+				ctx SpecContext,
+			) {
+				Expect(retrieve(ctx)).To(BeZero())
+			})
+
+			It("Should hide the readout and clear the choice", func(ctx SpecContext) {
+				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+					set("hidden", true),
+				})).To(Succeed())
+				Expect(
+					retrieve(ctx),
+				).To(Equal(schematic.ReadoutConfig{Hidden: new(true)}))
+				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+					set("hidden", nil),
+				})).To(Succeed())
+				Expect(retrieve(ctx)).To(BeZero())
+			})
+
+			It("Should store a readout that shows", func(ctx SpecContext) {
+				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+					set("hidden", false),
+				})).To(Succeed())
+				Expect(retrieve(ctx)).
+					To(Equal(schematic.ReadoutConfig{Hidden: new(false)}))
+			})
+
+			It("Should store the side and clear it", func(ctx SpecContext) {
+				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+					set("orientation", "right"),
+				})).To(Succeed())
+				right := spatial.OuterLocationRight
+				Expect(retrieve(ctx)).
+					To(Equal(schematic.ReadoutConfig{Orientation: &right}))
+				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+					set("orientation", nil),
+				})).To(Succeed())
+				Expect(retrieve(ctx)).To(BeZero())
+			})
+		})
+
+		It("Should set one end of the bounds of a stored matcher", func(
+			ctx SpecContext,
+		) {
+			var s schematic.Schematic
+			Expect(json.Unmarshal([]byte(
+				`{"name":"pumps","nodes":[{"key":"p1","config":`+
+					`{"variant":"symbol","spec":{"type":"builtin","name":"pump"},`+
+					`"states":[{"key":"active","match":{"type":"within",`+
+					`"bounds":{"lower":1,"upper":2}}}]}}]}`,
+			), &s)).To(Succeed())
+			s.Project = &proj.Key
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &s)
+			})).To(Succeed())
+			Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+				schematic.NewSetAction(schematic.SetPayload{
+					Path: []string{
+						"nodes",
+						"p1",
+						"config",
+						"states",
+						"active",
+						"match",
+						"bounds",
+						"upper",
+					},
+					Value: float64(9),
+				}),
+			})).To(Succeed())
+			var res schematic.Schematic
+			Expect(svc.NewRetrieve().
+				Where(schematic.MatchKeys(s.Key)).
+				Entry(&res).
+				Exec(ctx, db)).To(Succeed())
+			pump, ok := res.Nodes[0].Config.Variant.(schematic.SymbolNodeConfig)
+			Expect(ok).To(BeTrue())
+			Expect(pump.States[0].Match.Variant).To(Equal(symbol.WithinMatcher{
+				Bounds: spatial.Bounds{Lower: 1, Upper: 9},
+			}))
+		})
+
 		Describe("A dispatch to a stored group", func() {
 			var s schematic.Schematic
 			BeforeEach(func(ctx SpecContext) {
@@ -1221,7 +1417,7 @@ var _ = Describe("Writer", func() {
 								"pump",
 								"config",
 								"label",
-								"label",
+								"text",
 							},
 							Value: "Main Pump",
 						}),

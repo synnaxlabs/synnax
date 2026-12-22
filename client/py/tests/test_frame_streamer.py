@@ -44,6 +44,7 @@ from tests.channel import assert_eventually_channels_are_found
 from tests.framer import FakeUnaryClient, SlowUnaryClient, framer_client
 from x.codec import Codec, JSONCodec
 from x.exceptions import Registry
+from x.strings import random_name
 
 # Seconds to wait for a written sample to come back through the streamer.
 READ_TIMEOUT = 5
@@ -101,6 +102,53 @@ class TestStreamer:
                     frame = s.read(timeout=READ_TIMEOUT)
                     assert frame is not None, f"read {i} timed out"
                     assert np.array_equal(frame[virtual_channel.key], data)
+
+    def test_stream_video(self, client: sy.Synnax) -> None:
+        """Should stream each video frame with its bytes unchanged"""
+        channel = client.channels.create(
+            name=f"test_{random_name()}_video",
+            data_type=sy.DataType.VIDEO,
+            virtual=True,
+        )
+        # The second frame is larger than one network buffer.
+        sent = [
+            sy.VideoSample(
+                data=b"\x00\x00\x00\x01\x67", codec=sy.VideoCodec.h264, keyframe=True
+            ),
+            sy.VideoSample(
+                data=bytes(range(256)) * 1024, codec=sy.VideoCodec.h264, keyframe=False
+            ),
+        ]
+        with client.open_streamer(channel.key) as s:
+            with client.open_writer(sy.Timestamp.now(), channel.key) as w:
+                w.write(channel.key, [f.encode() for f in sent])
+                frame = s.read(timeout=READ_TIMEOUT)
+        assert frame is not None
+        series = frame[channel.key]
+        assert series.data_type == sy.DataType.VIDEO
+        received = []
+        for sample in series:
+            assert isinstance(sample, bytes)
+            received.append(sy.VideoSample.decode(sample))
+        assert received == sent
+
+    @pytest.mark.parametrize("data_type", [sy.DataType.BYTES, sy.DataType.VIDEO])
+    def test_stream_one_bytes_value(
+        self, data_type: sy.DataType, client: sy.Synnax
+    ) -> None:
+        """Should write one bytes value as one sample"""
+        channel = client.channels.create(
+            name=f"test_{random_name()}", data_type=data_type, virtual=True
+        )
+        sample = sy.VideoSample(
+            data=b"\x00\x00\x00\x01\x67", codec=sy.VideoCodec.h264, keyframe=True
+        ).encode()
+        with client.open_streamer(channel.key) as s:
+            with client.open_writer(sy.Timestamp.now(), channel.key) as w:
+                w.write(channel.key, sample)
+                frame = s.read(timeout=READ_TIMEOUT)
+        assert frame is not None
+        assert list(frame[channel.key]) == [sample]
 
     def test_basic_stream_indexed_pair(
         self,
@@ -359,7 +407,10 @@ class TestStreamer:
     def test_downsample_negative(
         self, virtual_channel: sy.Channel, client: sy.Synnax
     ) -> None:
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError,
+            match="downsample_factor must be between 0 and 4294967295",
+        ):
             with client.open_streamer(virtual_channel.key, downsample_factor=-1):
                 ...
 
@@ -440,7 +491,10 @@ class TestAsyncStreamer:
         self, virtual_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should reject a negative downsample factor."""
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError,
+            match="downsample_factor must be between 0 and 4294967295",
+        ):
             await client.open_async_streamer(virtual_channel.key, downsample_factor=-1)
 
     @pytest.mark.asyncio

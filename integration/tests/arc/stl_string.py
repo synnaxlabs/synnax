@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import synnax as sy
+from framework.utils import create_virtual_channels
 from tests.arc.arc import ArcCase
 
 ARC_STL_STRING_SOURCE = r"""
@@ -298,13 +299,7 @@ class StlString(ArcCase):
     subscribe_channels = ALL_CHANNELS
 
     def setup(self) -> None:
-        self.client.channels.create(
-            [
-                sy.Channel(name=name, data_type=dtype, virtual=True)
-                for name, dtype in VIRTUAL_CHANNELS
-            ],
-            retrieve_if_name_exists=True,
-        )
+        create_virtual_channels(self.client, VIRTUAL_CHANNELS)
         super().setup()
 
     def _trigger(self) -> None:

@@ -221,7 +221,6 @@ jobs:
       console_tauri_matrix: ${{ steps.set-console-tauri-matrix.outputs.matrix }}
       tauri_macos_matrix: ${{ steps.set-console-tauri-matrix.outputs.macos }}
       tauri_windows_matrix: ${{ steps.set-console-tauri-matrix.outputs.windows }}
-      GO_BUILD_TAGS: ${{ steps.go-tags.outputs.GO_BUILD_TAGS }}
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -324,24 +323,6 @@ jobs:
             "${{ inputs.debug }}" \
             "${{ inputs.sign_binaries }}" \
             "${{ inputs.desktop }}"
-
-      - name: Generate Go build tags
-        id: go-tags
-        env:
-          CONSOLE: ${{ inputs.console }}
-          CONSOLE_RELEASE: ${{ inputs.console_release }}
-          DRIVER: ${{ inputs.driver }}
-          DRIVER_RELEASE: ${{ inputs.driver_release }}
-        run: |
-          TAGS=""
-          if [ "$CONSOLE" = "true" ] || [ -n "$CONSOLE_RELEASE" ]; then
-            TAGS="console"
-          fi
-          if [ "$DRIVER" = "true" ] || [ -n "$DRIVER_RELEASE" ]; then
-            TAGS="${TAGS:+$TAGS,}driver"
-          fi
-          if [ -n "$TAGS" ]; then TAGS="-tags $TAGS"; fi
-          echo "GO_BUILD_TAGS=$TAGS" >> "$GITHUB_OUTPUT"
 
   # The Linux Drivers build in this image.
   driver-image:
@@ -927,11 +908,12 @@ jobs:
         working-directory: core
         shell: bash
         env:
-          GO_BUILD_TAGS: ${{ needs.setup.outputs.GO_BUILD_TAGS }}
+          DRIVER_ENABLED: ${{ inputs.driver || inputs.driver_release != '' }}
+          CONSOLE_ENABLED: ${{ inputs.console || inputs.console_release != '' }}
           CORE_VERSION: ${{ inputs.version_skew && '0.2.0' || env.VERSION }}
         run: |
-          read -ra tags <<< "$GO_BUILD_TAGS"
-          ./go.sh build -p 4 "${tags[@]}" \
+          ./require-assets.sh
+          ./go.sh build -p 4 \
             -gcflags=all=-dwarf=false \
             -ldflags="-w -s \
               -X github.com/synnaxlabs/synnax/pkg/version.version=$CORE_VERSION \

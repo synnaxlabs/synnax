@@ -27,6 +27,8 @@ import { Scale as VisScale } from "@/vis/scale";
 
 export const Symbol = ({
   nodeKey,
+  name,
+  onNameChange,
   position,
   onConfigChange,
   selected,
@@ -74,7 +76,12 @@ export const Symbol = ({
       resizeValue={dims}
       onResize={handleResize}
     >
-      <Label.Label config={label} onChange={onConfigChange} />
+      <Label.Label
+        config={label}
+        name={name}
+        onChange={onConfigChange}
+        onNameChange={onNameChange}
+      />
       <Indicator.Slot stale={stale} />
       {deleted && <Deleted.Item />}
       <div style={outer} className={CSS.B("symbol-primitive")} />

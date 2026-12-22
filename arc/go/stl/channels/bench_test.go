@@ -47,7 +47,7 @@ const writesPerCycle = 8
 func benchmarkFlush(b *testing.B, bodyWrites bool, stamp func(cycle, j int) int64) {
 	b.Helper()
 	ctx := context.Background()
-	s := channels.NewProgramState([]channels.Digest{
+	s := newState([]channels.Digest{
 		{Key: 1, Index: 2, DataType: telem.Float32T},
 	})
 	rt := benchmarkHost(b, s)
@@ -92,7 +92,7 @@ func BenchmarkFlushUnorderedFlowWrites(b *testing.B) {
 func benchmarkWriteU8(b *testing.B, digest channels.Digest) {
 	b.Helper()
 	ctx := context.Background()
-	s := channels.NewProgramState([]channels.Digest{digest})
+	s := newState([]channels.Digest{digest})
 	rt := benchmarkHost(b, s)
 	b.ReportAllocs()
 	for i := 0; b.Loop(); i++ {
@@ -117,7 +117,7 @@ func BenchmarkWriteU8NoIndex(b *testing.B) {
 func BenchmarkWriteU8SameKeyFlush(b *testing.B) {
 	const writesPerFlush = 128
 	ctx := context.Background()
-	s := channels.NewProgramState([]channels.Digest{
+	s := newState([]channels.Digest{
 		{Key: 1, Index: 2, DataType: telem.Uint8T},
 	})
 	rt := benchmarkHost(b, s)
@@ -143,7 +143,7 @@ func BenchmarkFlushManyKeysSingleWrite(b *testing.B) {
 	for i := range keys {
 		digests[i] = channels.Digest{Key: uint32(i + 1), DataType: telem.Uint8T}
 	}
-	s := channels.NewProgramState(digests)
+	s := newState(digests)
 	rt := benchmarkHost(b, s)
 	b.ReportAllocs()
 	for b.Loop() {

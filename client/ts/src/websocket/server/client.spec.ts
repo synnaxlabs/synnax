@@ -277,7 +277,7 @@ describe("WebSocket server", async () => {
           s.key,
           websocket.server.set({ path: ["key"], value: uuid.create() }),
         ),
-      ).rejects.toThrow();
+      ).rejects.toThrow(`no editable field at "key"`);
       expect((await client.websocket.servers.retrieve({ key: s.key })).key).toBe(s.key);
     });
 
@@ -308,13 +308,13 @@ describe("WebSocket server", async () => {
     });
 
     it("should replace the reads and writes that deploys made", async () => {
-      const [index, y, cmd] = await client.channels.create([
+      const [, y, cmd] = await client.channels.create([
         { name: `websocket_time_${id.create()}`, dataType: "timestamp", isIndex: true },
         { name: `websocket_y_${id.create()}`, dataType: "float64", virtual: true },
         { name: `websocket_cmd_${id.create()}`, dataType: "float64", virtual: true },
       ]);
       const s = await create();
-      const reads = { "a#m": { index: index.key, channels: { "/y": y.key } } };
+      const reads = { "a#m": { channels: { "/y": y.key } } };
       const writes = { "t#f": { channel: cmd.key } };
       await client.websocket.servers.dispatch(s.key, [
         websocket.server.set({ path: ["reads"], value: reads }),
