@@ -187,13 +187,13 @@ func (a *auto) arrive(i int) {
 	in.arrived, in.pushed = max(in.arrived, now), true
 }
 
-// stopsAt returns the first time at which in has stopped if no samples of it arrive.
-func (in *timed) stopsAt() telem.TimeStamp {
+// stopsAt returns the first time at which t has stopped if no samples of it arrive.
+func (t *timed) stopsAt() telem.TimeStamp {
 	limit := Stop
-	if usual, ok := in.arrivals.low(); ok {
+	if usual, ok := t.arrivals.low(); ok {
 		limit = max(limit, frames*usual)
 	}
-	return in.arrived + telem.TimeStamp(limit) + 1
+	return t.arrived + telem.TimeStamp(limit) + 1
 }
 
 // nextAutomatic is Next for a join with no primary.

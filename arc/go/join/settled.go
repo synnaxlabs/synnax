@@ -227,7 +227,7 @@ func (t *timed) settle(
 		upper.add(interval, p.upper)
 	}
 	outside := func() bool {
-		return n > 1 && !(lower.holds((n-1)/2, n) && upper.holds(n/2, n))
+		return n > 1 && (!lower.holds((n-1)/2, n) || !upper.holds(n/2, n))
 	}
 	for k := range n {
 		add(m.last[(m.next+intervals-n+k)%intervals])

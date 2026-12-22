@@ -1153,7 +1153,7 @@ var _ = Describe("Frame", func() {
 			series := make([]telem.Series, 3)
 			reinterpreted := telem.MultiFrame(keys, series).UnsafeReinterpretKeysAs[AltKey]()
 			Expect(reinterpreted.RawKeys()).To(Equal([]AltKey{1, 2, 3}))
-			Expect(cap(reinterpreted.RawKeys())).To(Equal(8))
+			Expect(reinterpreted.RawKeys()).To(HaveCap(8))
 		})
 	})
 
