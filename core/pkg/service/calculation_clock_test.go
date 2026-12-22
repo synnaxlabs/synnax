@@ -285,6 +285,8 @@ var _ = Describe("Calculation clock upgrade", func() {
 		acts  = " Each now acts on every sample, also when another statement calls " +
 			"the same function."
 		differs = " Its times can differ from the times in the earlier version."
+		twice   = " The two channels now come one after the other, so a statement that " +
+			"waits for both can act twice for each sample."
 	)
 	// expectCalculated asserts that the old time channel idx is now the calculation
 	// expression of the times of timed, and returns the description that says so. The
@@ -323,7 +325,8 @@ var _ = Describe("Calculation clock upgrade", func() {
 		)
 		Expect(infos).To(HaveLen(1))
 		description, variant := infos[0].Description, status.VariantInfo
-		if strings.Contains(description, wakes) {
+		if strings.Contains(description, wakes) ||
+			strings.HasSuffix(description, twice) {
 			variant = status.VariantWarning
 		}
 		Expect(infos[0].Variant).To(Equal(variant))
@@ -672,8 +675,8 @@ var _ = Describe("Calculation clock upgrade", func() {
 		),
 	)
 
-	DescribeTable("Should name an Arc that uses only the time channel, with the tasks "+
-		"that start it",
+	DescribeTable("Should name an Arc that can act more often, with the tasks that "+
+		"start it",
 		func(ctx SpecContext, src arc.Source, named types.GomegaMatcher) {
 			temperature := stored(ctx, "temperature")
 			primary := temperature.Key()
@@ -701,10 +704,14 @@ var _ = Describe("Calculation clock upgrade", func() {
 				"temp_f_time -> low()"),
 			HaveSuffix(wakes+"Arc \"automation\" at line 4, column 1 (started by "+
 				"`first`)."+acts)),
-		Entry("but not when it reads the calculated channel too",
+		Entry("and say so when it reads the calculated channel too",
 			textSource("func low() u8 {\n\treturn u8(temp_f < 1)\n}\n"+
 				"temp_f_time -> low()"),
-			Not(ContainSubstring(wakes))),
+			SatisfyAll(
+				Not(ContainSubstring(wakes)),
+				HaveSuffix(" These use `temp_f` too: Arc \"automation\" at line 4, "+
+					"column 1 (started by `first`)."+twice),
+			)),
 	)
 
 	It("Should name a task that uses only the time channel", func(ctx SpecContext) {
