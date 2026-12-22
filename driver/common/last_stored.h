@@ -59,13 +59,9 @@ inline std::pair<std::optional<x::telem::Timestamp>, x::errors::Error> last_stor
     return {last, x::errors::NIL};
 }
 
-/// @brief the number of the newest stored samples that last_samples reads: enough to
-/// rate a channel by the median of 16 intervals.
-constexpr std::int64_t RATE_SAMPLES = 17;
-
-/// @brief reads the newest RATE_SAMPLES stored samples of a channel before end, or
-/// fewer when fewer exist, with the stamps of its index for the same alignments. A read
-/// can take more samples to keep the samples of one stamp together.
+/// @brief reads the newest stored sample of a channel before end, with the stamp of its
+/// index for the same alignment. A read can take more samples to keep the samples of
+/// one stamp together.
 /// @param channel the key of the channel.
 /// @param index the key of the index of the channel, which may be the channel.
 /// @returns a frame of the samples of channel and index, empty when the channel holds
@@ -81,7 +77,7 @@ inline std::pair<x::telem::Frame, x::errors::Error> last_samples(
     auto [it, open_err] = client.open_iterator({
         .channels = keys,
         .bounds = {x::telem::Timestamp(0), end},
-        .chunk_size = RATE_SAMPLES,
+        .chunk_size = 1,
     });
     if (open_err) return {x::telem::Frame(), open_err};
     x::telem::Frame frame;

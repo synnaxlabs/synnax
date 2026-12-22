@@ -73,9 +73,9 @@ TEST(LastStored, ReturnsCancelledAfterCancel) {
     );
 }
 
-/// @brief it should read the last 17 samples of a channel and the stamps of its index,
-/// from the last of several writes.
-TEST(LastSamples, ReadsTheLast17SamplesAndTheirStamps) {
+/// @brief it should read the last sample of a channel and its stamp, from the last of
+/// several writes.
+TEST(LastSamples, ReadsTheLastSampleAndItsStamp) {
     auto client = new_test_client();
     const auto [index, data] = create_indexed_pair(client);
     const auto at = [](const int seconds) {
@@ -111,14 +111,8 @@ TEST(LastSamples, ReadsTheLast17SamplesAndTheirStamps) {
             for (const auto t: series.values<std::int64_t>())
                 stamps.emplace_back(t);
     }
-    std::vector<float> want_values;
-    std::vector<x::telem::Timestamp> want_stamps;
-    for (int s = 113; s < 130; s++) {
-        want_values.push_back(static_cast<float>(s));
-        want_stamps.push_back(at(s));
-    }
-    EXPECT_EQ(values, want_values);
-    EXPECT_EQ(stamps, want_stamps);
+    EXPECT_EQ(values, std::vector<float>{129});
+    EXPECT_EQ(stamps, std::vector{at(129)});
 }
 
 /// @brief it should read only the samples before end.
@@ -145,7 +139,7 @@ TEST(LastSamples, ReadsOnlyBeforeEnd) {
         if (key == data.key)
             for (const auto v: series.values<float>())
                 values.push_back(v);
-    EXPECT_EQ(values, (std::vector<float>{1, 2}));
+    EXPECT_EQ(values, std::vector<float>{2});
 }
 
 /// @brief it should read nothing from a channel with no data.

@@ -1066,10 +1066,10 @@ public:
                     std::lock_guard lock(task_ptr->state_mu);
                     task_ptr->state.send_warning(warning.message, warning.description);
                 },
-            .stale =
+            .missing =
                 [task_ptr = task.get()](const common::Warning &warning) {
                     task_ptr->state.set_background_warning(
-                        common::Background::StaleInput,
+                        common::Background::MissingInput,
                         warning
                     );
                 },

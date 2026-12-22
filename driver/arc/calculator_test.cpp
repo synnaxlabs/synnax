@@ -628,13 +628,12 @@ join_calculation(const ::arc::types::ChannelKey second, const bool arrival = fal
     return c;
 }
 
-/// @brief what the hooks of a join calculator heard, and the clock that it reads.
+/// @brief what the hooks of a join calculator heard.
 struct Heard {
     std::mutex mu;
     std::vector<::arc::runtime::state::ChannelDigest> reads;
     std::vector<common::Warning> warnings;
-    std::vector<common::Warning> stale;
-    std::int64_t now = 0;
+    std::vector<common::Warning> missing;
 };
 
 /// @brief loads a calculator of calculations with no Core, with read as its read of
@@ -690,7 +689,6 @@ Calculator load_joined(
                 found.push_back(all.at(key));
             return {found, x::errors::NIL};
         },
-        .now = [heard] { return x::telem::Timestamp(heard->now); },
         .report = [](const std::string &, const std::string &) {},
     };
     Calculator::Hooks hooks{
@@ -701,7 +699,7 @@ Calculator load_joined(
                 std::lock_guard lock(heard->mu);
                 heard->warnings.push_back(w);
             },
-        .stale = [heard](const common::Warning &w) { heard->stale.push_back(w); },
+        .missing = [heard](const common::Warning &w) { heard->missing.push_back(w); },
     };
     if (read)
         hooks.read = [heard, read = std::move(read)](
@@ -814,7 +812,6 @@ TEST(CalculatorJoinTest, ReadsStoredSamplesOnlyAtTheFirstCompute) {
         asked_future.wait_for(std::chrono::seconds(0)),
         std::future_status::timeout
     );
-    heard->now = secs(18);
     auto frame = a_frame({1}, {18}, 0);
     calculator.compute(frame);
     ASSERT_EQ(
@@ -842,7 +839,6 @@ TEST(CalculatorJoinTest, LoadsAReadThatLandsAfterLaterComputes) {
             return std::pair{b_history(), x::errors::NIL};
         }
     );
-    heard->now = secs(18);
     std::uint64_t align = 0;
     auto first = a_frame({18}, {18}, align++);
     calculator.compute(first);
@@ -899,7 +895,6 @@ TEST(CalculatorJoinTest, LoadsStoredSamplesOfTwoTypes) {
             x::telem::Series(numbers<double>(11, 18))
         )
     );
-    heard->now = secs(18);
     std::uint64_t align = 0;
     EXPECT_EQ(compute_until_joined(calculator, 18.5, align), std::vector<double>{18});
     std::lock_guard lock(heard->mu);
@@ -918,7 +913,6 @@ TEST(CalculatorJoinTest, LoadsStoredSamplesOfAnOlderType) {
             x::telem::Series(numbers<float>(11, 18))
         )
     );
-    heard->now = secs(18);
     std::uint64_t align = 0;
     EXPECT_EQ(compute_until_joined(calculator, 18.5, align), std::vector<double>{18});
     std::lock_guard lock(heard->mu);
@@ -937,7 +931,6 @@ TEST(CalculatorJoinTest, LeavesOutStoredSamplesThatDoNotConvert) {
             x::telem::Series(numbers<double>(11, 18))
         )
     );
-    heard->now = secs(18);
     std::uint64_t align = 0;
     EXPECT_EQ(compute_until_joined(calculator, 18.5, align), std::vector<double>{18});
     std::lock_guard lock(heard->mu);
@@ -1004,68 +997,64 @@ TEST(CalculatorJoinTest, NeverWaitsForAReadThatDoesNotReturn) {
     release.set_value();
 }
 
-/// @brief it should set the stale warning when an input goes stale once the join
-/// settles, and clear it after a compute with output and no stale input.
-TEST(CalculatorJoinTest, SetsAndClearsTheStaleWarning) {
-    auto heard = std::make_shared<Heard>();
-    auto calculator = load_joined({join_calculation(B)}, heard, nullptr);
-    std::uint64_t align = 0;
-    const auto step = [&](const int s, const bool with_b) {
-        heard->now = secs(s);
-        auto frame = a_frame({static_cast<double>(s)}, {static_cast<double>(s)}, align);
-        if (with_b)
-            add(frame,
-                B,
-                B_INDEX,
-                {static_cast<double>(s)},
-                {static_cast<double>(s)},
-                align);
-        align++;
-        calculator.compute(frame);
-        return joined_of(frame);
-    };
-    for (int s = 0; s < 6; s++)
-        EXPECT_EQ(step(s, true), std::vector<double>{static_cast<double>(s)});
-    ASSERT_EQ(heard->stale.size(), 1U);
-    EXPECT_TRUE(heard->stale[0].empty());
-    for (int s = 6; s < 9; s++)
-        EXPECT_EQ(step(s, false), std::vector<double>{5});
-    EXPECT_EQ(heard->stale.size(), 1U);
-    for (int s = 9; s < 12; s++)
-        EXPECT_TRUE(step(s, false).empty());
-    ASSERT_EQ(heard->stale.size(), 2U);
-    EXPECT_EQ(heard->stale[1].message, "Input stale");
-    EXPECT_EQ(
-        heard->stale[1].description,
-        "b has no sample within its hold limit of 3s, so joined has no output."
-    );
-    EXPECT_EQ(step(12, true), std::vector<double>{12});
-    ASSERT_EQ(heard->stale.size(), 3U);
-    EXPECT_TRUE(heard->stale[2].empty());
+/// @brief computes a frame of A, and of B when with_b is true, with one sample each,
+/// stamped and valued at second s, and returns the values of JOINED.
+std::vector<double> step(Calculator &calculator, const int s, const bool with_b) {
+    const std::vector<double> at{static_cast<double>(s)};
+    auto frame = a_frame(at, at, s);
+    if (with_b) add(frame, B, B_INDEX, at, at, s);
+    calculator.compute(frame);
+    return joined_of(frame);
 }
 
-/// @brief it should clear the stale warning at the first compute of a reloaded
-/// calculator that has no join.
-TEST(CalculatorJoinTest, ClearsTheStaleWarningWhenAReloadDropsTheJoin) {
+/// @brief it should hold the last value of an input that goes quiet, for as long as
+/// the primary goes on, with no warning.
+TEST(CalculatorJoinTest, HoldsTheLastValueOfAQuietInput) {
     auto heard = std::make_shared<Heard>();
     auto calculator = load_joined({join_calculation(B)}, heard, nullptr);
-    std::uint64_t align = 0;
-    for (int s = 0; s < 12; s++) {
-        const auto sec = static_cast<double>(s);
-        heard->now = secs(sec);
-        auto frame = a_frame({sec}, {sec}, align);
-        if (s < 6) add(frame, B, B_INDEX, {sec}, {sec}, align);
-        align++;
-        calculator.compute(frame);
-    }
-    ASSERT_EQ(heard->stale.size(), 2U);
-    EXPECT_EQ(heard->stale[1].message, "Input stale");
+    for (int s = 0; s < 6; s++)
+        EXPECT_EQ(step(calculator, s, true), std::vector{static_cast<double>(s)});
+    for (int s = 6; s < 60; s++)
+        EXPECT_EQ(step(calculator, s, false), std::vector<double>{5});
+    EXPECT_EQ(step(calculator, 7200, false), std::vector<double>{5});
+    ASSERT_EQ(heard->missing.size(), 1U);
+    EXPECT_TRUE(heard->missing[0].empty());
+}
+
+/// @brief it should set the missing warning at the fourth compute with an input that
+/// has no value, and clear it at the first output.
+TEST(CalculatorJoinTest, SetsAndClearsTheMissingWarning) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined({join_calculation(B)}, heard, nullptr);
+    for (int s = 0; s < 3; s++)
+        EXPECT_TRUE(step(calculator, s, false).empty());
+    EXPECT_TRUE(heard->missing.empty());
+    for (int s = 3; s < 6; s++)
+        EXPECT_TRUE(step(calculator, s, false).empty());
+    ASSERT_EQ(heard->missing.size(), 1U);
+    EXPECT_EQ(heard->missing[0].message, "Input has no value");
+    EXPECT_EQ(
+        heard->missing[0].description,
+        "b has no value yet, so joined has no output."
+    );
+    EXPECT_EQ(step(calculator, 6, true), std::vector<double>{6});
+    ASSERT_EQ(heard->missing.size(), 2U);
+    EXPECT_TRUE(heard->missing[1].empty());
+}
+
+/// @brief it should clear the missing warning at the first compute of a reloaded
+/// calculator that has no join.
+TEST(CalculatorJoinTest, ClearsTheMissingWarningWhenAReloadDropsTheJoin) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined({join_calculation(B)}, heard, nullptr);
+    for (int s = 0; s < 4; s++)
+        EXPECT_TRUE(step(calculator, s, false).empty());
+    ASSERT_EQ(heard->missing.size(), 1U);
+    EXPECT_FALSE(heard->missing[0].empty());
     auto reloaded = load_joined({calculation(A, JOINED, "neg")}, heard, nullptr);
-    auto frame = a_frame({12}, {12}, align);
-    reloaded.compute(frame);
-    EXPECT_EQ(joined_of(frame), std::vector<double>{-12});
-    ASSERT_EQ(heard->stale.size(), 3U);
-    EXPECT_TRUE(heard->stale[2].empty());
+    EXPECT_EQ(step(reloaded, 4, false), std::vector<double>{-4});
+    ASSERT_EQ(heard->missing.size(), 2U);
+    EXPECT_TRUE(heard->missing[1].empty());
 }
 
 /// @brief it should join an arrival-timed input by its newest sample, and read no
@@ -1079,7 +1068,6 @@ TEST(CalculatorJoinTest, JoinsAnArrivalTimedInputWithNoRead) {
             return std::pair{x::telem::Frame(), x::errors::NIL};
         }
     );
-    heard->now = secs(10);
     auto frame = a_frame({1, 2}, {9, 10}, 0);
     x::telem::Series v(std::vector{4.0});
     frame.emplace(V, std::move(v));
@@ -1101,7 +1089,6 @@ TEST(CalculatorJoinTest, KeepsTheTimeOfALateJoinOutOfTheIndex) {
             return std::pair{b_history(), x::errors::NIL};
         }
     );
-    heard->now = secs(18);
     std::vector<double> joined;
     for (std::uint64_t i = 0; i < 5000 && joined.empty(); i++) {
         const auto at = 18 + static_cast<double>(i) * 0.001;
@@ -1136,7 +1123,7 @@ TEST(CalculatorJoinTest, ReadsNothingWithoutAJoin) {
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
     std::lock_guard lock(heard->mu);
     EXPECT_TRUE(heard->reads.empty());
-    ASSERT_EQ(heard->stale.size(), 1U);
-    EXPECT_TRUE(heard->stale[0].empty());
+    ASSERT_EQ(heard->missing.size(), 1U);
+    EXPECT_TRUE(heard->missing[0].empty());
 }
 }
