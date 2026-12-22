@@ -1552,10 +1552,11 @@ var _ = Describe("Move", func() {
 			free := createFree(ctx, name+"_time", &outer)
 			createCalculated(ctx, name, &inner)
 			groups := []group.Key{outer.Key, inner.Key}
-			planned := MustSucceed(svc.PlanUngroup(ctx, db, groups, nil, nil))
-			Expect(planned.Entries).To(BeEmpty())
-			Expect(ungroup(ctx, groups, planned.Token)).
-				To(MatchError(ContainSubstring(free.Name)))
+			taken := MatchError(ContainSubstring(
+				"a channel named " + free.Name + " already exists in the same group",
+			))
+			Expect(svc.PlanUngroup(ctx, db, groups, nil, nil)).Error().To(taken)
+			Expect(ungroup(ctx, groups, "")).To(taken)
 			Expect(exists(ctx, free.Key())).To(BeTrue())
 		})
 	})
