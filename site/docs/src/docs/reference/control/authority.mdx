@@ -179,6 +179,18 @@ if not result.authorized:
     print("The Core refused data since the last commit")
 ```
 
+Two hosts can write one command channel, and the clock of one can be ahead. When your
+script takes the channel over and its timestamps are behind the last stored sample, the
+Core stores each command right after that sample, until your timestamps pass it. `moved`
+lists the channels with moved samples:
+
+```python
+for m in writer.commit_result().moved:
+    print(f"{m.count} samples of channel {m.key} moved up to {m.largest}")
+```
+
+To prevent moved commands, synchronize the clocks of both hosts with NTP.
+
 To control hardware from a script with waits and conditions, see
 [write a control sequence in Python](/reference/control/python/write-sequences).
 
@@ -219,6 +231,18 @@ channels. The writer stays open and can get control again:
 const result = await writer.commitResult();
 if (!result.authorized) console.log("The Core refused data since the last commit");
 ```
+
+Two hosts can write one command channel, and the clock of one can be ahead. When your
+script takes the channel over and its timestamps are behind the last stored sample, the
+Core stores each command right after that sample, until your timestamps pass it. `moved`
+lists the channels with moved samples:
+
+```typescript
+for (const { key, count, largest } of (await writer.commitResult()).moved)
+  console.log(`${count} samples of channel ${key} moved up to ${largest}`);
+```
+
+To prevent moved commands, synchronize the clocks of both hosts with NTP.
 
   </Fragment>
 
