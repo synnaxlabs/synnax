@@ -21,7 +21,7 @@ set -euo pipefail
 download() {
     local what=$1 status=0
     shift
-    timeout 300 sudo apt-get "$@" || status=$?
+    "$(dirname "$0")/apt_lock_retry.sh" timeout 300 sudo apt-get "$@" || status=$?
     if ((status == 124)); then
         echo "::error::The download of $what did not finish in 5 minutes. A package" \
             "mirror is too slow; run the job again."
@@ -45,4 +45,4 @@ fi
 sudo apt-get check -qq
 download "the package lists" update
 download "the packages" install -y --download-only "${missing[@]}"
-sudo apt-get install -y "${missing[@]}"
+"$(dirname "$0")/apt_lock_retry.sh" sudo apt-get install -y "${missing[@]}"

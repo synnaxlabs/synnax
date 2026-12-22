@@ -36,6 +36,7 @@ cpp: &cpp
   - .github/actions/setup-uv/**
   - .github/scripts/apt_drop_microsoft.sh
   - .github/scripts/apt_install.sh
+  - .github/scripts/apt_lock_retry.sh
   - .github/scripts/apt_lock_timeout.sh
   - .github/workflows/test.cpp.yaml
   - BUILD.bazel
@@ -67,6 +68,7 @@ ts: &ts
   - .github/actions/setup-browsers/**
   - .github/actions/setup-pnpm/**
   - .github/scripts/apt_drop_microsoft.sh
+  - .github/scripts/apt_lock_retry.sh
   - .github/scripts/apt_lock_timeout.sh
   - .github/scripts/specs_without_core.sh
   - .github/workflows/test.ts.yaml
@@ -248,6 +250,7 @@ desktop_shell:
   - *console
   - .github/scripts/apt_drop_microsoft.sh
   - .github/scripts/apt_install.sh
+  - .github/scripts/apt_lock_retry.sh
   - .github/scripts/apt_lock_timeout.sh
 
 site_common: &site_common
@@ -623,6 +626,7 @@ integration:
   - *x_py
   - .github/scripts/apt_drop_microsoft.sh
   - .github/scripts/apt_install.sh
+  - .github/scripts/apt_lock_retry.sh
   - .github/scripts/apt_lock_timeout.sh
   - .github/scripts/check_artifact_cache.sh
   - .github/workflows/build.synnax.yaml
