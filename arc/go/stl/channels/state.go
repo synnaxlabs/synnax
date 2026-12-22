@@ -110,8 +110,9 @@ type buffer struct {
 	// the series, or an empty series until a read asks for them. It is nil, or as long
 	// as Series.
 	arrival []telem.Series
-	// ingested counts every series ingested for the channel.
-	ingested uint64
+	// ingested counts every series ingested for the channel, and added those since the
+	// last ClearReads.
+	ingested, added uint64
 	// arrived is the stamp of the cycle that ingested the series before number
 	// arrivedTo, when no read asked for its arrival stamps in that cycle.
 	arrived   telem.TimeStamp
@@ -204,6 +205,8 @@ type ProgramState struct {
 	writeErr error
 	// truncations holds the truncations since the last TakeTruncations.
 	truncations []Truncation
+	// mostAdded is the most series ingested for one channel since the last ClearReads.
+	mostAdded uint64
 }
 
 // NewProgramState creates a new ProgramState from channel digests and the groups of the
@@ -277,6 +280,8 @@ func (ps *ProgramState) Ingest(fr telem.Frame[uint32]) {
 			b.arrival = append(b.arrival, telem.Series{})
 		}
 		b.ingested++
+		b.added++
+		ps.mostAdded = max(ps.mostAdded, b.added)
 		if dt := ps.dataTypes[key]; !b.truncated && telem.Truncates(ser.DataType, dt) {
 			b.truncated = true
 			ps.truncations = append(
@@ -289,6 +294,11 @@ func (ps *ProgramState) Ingest(fr telem.Frame[uint32]) {
 		}
 	}
 }
+
+// MostAdded returns the most series that Ingest added to one channel since the last
+// ClearReads. A source gives one series of its channel each cycle, so after that many
+// cycles each source has given all of them.
+func (ps *ProgramState) MostAdded() uint64 { return ps.mostAdded }
 
 // SetReserveStamps sets the function that takes timestamps from the clock of the cycle
 // for the arrival stamps that ReadStamp makes. Call it before each call of a function
@@ -788,7 +798,7 @@ type timedBuffer struct {
 // each channel, and each time series that holds the newest series of a channel on its
 // clock. It drops a clock that the program does not name once it times no such series.
 func (ps *ProgramState) ClearReads() {
-	ps.held, ps.timed = ps.held[:0], ps.timed[:0]
+	ps.held, ps.timed, ps.mostAdded = ps.held[:0], ps.timed[:0], 0
 	clear(ps.inUse)
 	// Most channels end on the newest series of their clock, which is kept anyway, so
 	// the bounds of that series are found once per clock.
@@ -797,6 +807,7 @@ func (ps *ProgramState) ClearReads() {
 		newest    telem.AlignmentBounds
 	)
 	for key, b := range ps.reads {
+		b.added = 0
 		n := len(b.Series)
 		if n == 0 {
 			continue

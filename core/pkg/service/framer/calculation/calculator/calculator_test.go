@@ -1048,33 +1048,107 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(waits).To(BeFalse())
 		})
 
-		It("Should hold each series of a frame that has several of one input", func(
+		// split returns the samples of base i at units, in series that end at each
+		// position of cuts.
+		split := func(i int, scale int64, units []int64, cuts ...int) frame.Frame {
+			var (
+				fr   frame.Frame
+				from int
+			)
+			for _, to := range append(cuts, len(units)) {
+				fr = fr.Extend(samples(i, scale, units[from:to]...))
+				from = to
+			}
+			return fr
+		}
+
+		DescribeTable("Should keep each series of an input that waits for another one",
+			func(ctx SpecContext, bCuts, aCuts []int) {
+				unit = 500 * telem.Millisecond
+				c, calc := openSum(ctx, 2)
+				g := calculator.Group{c}
+				now = 5 * telem.SecondTS
+				fr := samples(0, 1, 1, 2, 3).Extend(samples(1, 10, 1, 2, 3))
+				of, _ := g.Next(ctx, clocked(fr), saveReport)
+				expectOutput(
+					of,
+					calc,
+					calc,
+					[]telem.TimeStamp{1, 2, 3},
+					[]int64{11, 22, 33},
+				)
+				units := []int64{4, 5, 6, 7, 8}
+				_, changed := g.Next(
+					ctx,
+					clocked(split(1, 10, units, bCuts...)),
+					saveReport,
+				)
+				Expect(changed).To(BeFalse())
+				of, _ = g.Next(ctx, clocked(split(0, 1, units, aCuts...)), saveReport)
+				expectOutput(
+					of,
+					calc,
+					calc,
+					[]telem.TimeStamp{4, 5, 6, 7, 8},
+					[]int64{44, 55, 66, 77, 88},
+				)
+			},
+			Entry("one series", nil, nil),
+			Entry("two series", []int{2}, nil),
+			Entry("a series for each sample", []int{1, 2, 3, 4}, nil),
+			Entry("several series of both inputs", []int{1, 2, 3, 4}, []int{1, 3}),
+		)
+
+		It("Should keep each series of an input that waits for a named primary", func(
 			ctx SpecContext,
 		) {
-			unit = 500 * telem.Millisecond
-			c, calc := openSum(ctx, 2)
+			indexes = []channel.Channel{
+				{Name: UniqueChannelName(), DataType: telem.TimestampT, IsIndex: true},
+				{Name: UniqueChannelName(), DataType: telem.TimestampT, IsIndex: true},
+			}
+			bases = []channel.Channel{
+				{Name: UniqueChannelName(), DataType: telem.Int64T},
+				{Name: UniqueChannelName(), DataType: telem.Int64T},
+			}
+			createInputs(ctx, &indexes, &bases)
+			c, calc := open(ctx, nil, nil, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				Expression: fmt.Sprintf("return %s + %s", bases[0].Name, bases[1].Name),
+				Primary:    new(bases[0].Key()),
+			}, graph)
 			g := calculator.Group{c}
-			now = 5 * telem.SecondTS
-			fr := samples(0, 1, 1, 2, 3).Extend(samples(1, 10, 1, 2, 3))
-			of, _ := g.Next(ctx, clocked(fr), saveReport)
-			expectOutput(
-				of,
-				calc,
-				calc,
-				[]telem.TimeStamp{1, 2, 3},
-				[]int64{11, 22, 33},
-			)
-			fr = samples(1, 10, 4).Extend(samples(1, 10, 5)).Extend(samples(1, 10, 6))
-			_, changed := g.Next(ctx, clocked(fr), saveReport)
+			units := []int64{1, 2, 3, 4}
+			_, changed := g.Next(ctx, clocked(split(1, 10, units, 1, 2, 3)), saveReport)
 			Expect(changed).To(BeFalse())
-			of, _ = g.Next(ctx, clocked(samples(0, 1, 4, 5, 6)), saveReport)
-			expectOutput(
-				of,
-				calc,
-				calc,
-				[]telem.TimeStamp{4, 5, 6},
-				[]int64{44, 55, 66},
-			)
+			of, _ := g.Next(ctx, clocked(samples(0, 1, units...)), saveReport)
+			var values []int64
+			for _, s := range of.Get(calc.Key()).Series {
+				values = append(values, s.Unmarshal[int64]()...)
+			}
+			Expect(values).To(Equal([]int64{11, 22, 33, 44}))
+		})
+
+		It("Should keep each series that a calculation gives to the next one", func(
+			ctx SpecContext,
+		) {
+			// Two slow inputs have no lead, so each output has a series of its own.
+			unit = 2 * telem.Second
+			c, calc := openSum(ctx, 2)
+			next, chained := open(ctx, nil, nil, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				Expression: fmt.Sprintf("return %s * 2 + %s", calc.Name, bases[0].Name),
+			}, graph)
+			now = 20 * telem.SecondTS
+			fr := samples(0, 1, 1, 2, 3, 4).Extend(samples(1, 10, 1, 2, 3, 4))
+			of, _ := calculator.Group{c, next}.Next(ctx, clocked(fr), saveReport)
+			Expect(of.Get(calc.Key()).Series).To(HaveLen(4))
+			var values []int64
+			for _, s := range of.Get(chained.Key()).Series {
+				values = append(values, s.Unmarshal[int64]()...)
+			}
+			Expect(values).To(Equal([]int64{23, 46, 69, 92}))
 		})
 
 		It("Should time a calculation of its output with the same clock", func(

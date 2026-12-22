@@ -867,75 +867,61 @@ var _ = Describe("Calculation", Ordered, func() {
 			Expect(requests.Close()).To(Succeed())
 		})
 
-		It("Should not count an input as stopped while a frame of it waits for a "+
-			"calculation that is busy", func(ctx SpecContext) {
+		It("Should give live what history has for frames with several series of one "+
+			"input", func(ctx SpecContext) {
 			aKeys, a := createStored(ctx, telem.Int64T)
 			bKeys, b := createStored(ctx, telem.Int64T)
-			sum := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
 				Expression: fmt.Sprintf("return %s + %s", a.Name, b.Name),
 			}))
-			failing := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       UniqueChannelName(),
-				DataType:   telem.Int64T,
-				Expression: fmt.Sprintf("return 1000 / %s + %s", a.Name, sum.Name),
-			}))
 			flushChanges(ctx)
-			// The service saves the status of a failed step before it takes the next
-			// frame, so an observer of statuses keeps it busy.
-			var (
-				busy    = make(chan struct{})
-				release = make(chan struct{})
-				once    sync.Once
-			)
-			DeferCleanup(statusSvc.Observe().OnChange(func(
-				_ context.Context,
-				changes gorp.TxReader[status.Key, *status.Status[any]],
-			) {
-				for change := range changes {
-					if change.Value == nil ||
-						change.Value.Message != "Failed to run calculation" {
-						continue
-					}
-					once.Do(func() {
-						close(busy)
-						<-release
-					})
-				}
-			}))
-			outputs := openStream(sum.Key())
+			sOutlet := openStream(calc.Key())
 			requests := c.OpenRequestManager()
-			Expect(requests.Set(ctx, channel.Keys{failing.Key()})).To(Succeed())
-			// The samples of b lie half a step after those of a.
-			send := func(second int, values ...int64) {
+			Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+			w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
+				Start:            telem.SecondTS,
+				Keys:             slices.Concat(aKeys, bKeys),
+				EnableAutoCommit: new(true),
+				Sync:             new(true),
+				ControlSubject:   testSubject,
+			}))
+			// send writes one frame with a series of one sample for each position from
+			// first to last, scale times the position, each 250 ms.
+			send := func(keys channel.Keys, scale int64, first, last int) {
 				GinkgoHelper()
-				first := telem.TimeStamp(second) * telem.SecondTS
-				store(
-					ctx,
-					bKeys,
-					telem.NewSeriesV[int64](100, 200, 300, 400),
-					first.Add(125*telem.Millisecond),
-					250*telem.Millisecond,
-				)
-				store(
-					ctx,
-					aKeys,
-					telem.NewSeries(values),
-					first,
-					250*telem.Millisecond,
-				)
+				var fr frame.Frame
+				for i := first; i <= last; i++ {
+					stamp := telem.SecondTS.Add(
+						telem.TimeSpan(i) * 250 * telem.Millisecond,
+					)
+					fr = fr.Extend(frame.NewMulti(keys, []telem.Series{
+						telem.NewSeriesV(stamp),
+						telem.NewSeriesV(int64(i) * scale),
+					}))
+				}
+				Expect(w.Write(clocked(fr))).To(BeTrue())
 			}
-			send(1, 1, 2, 3, 4)
-			send(2, 5, 6, 7, 0)
-			Eventually(busy).Should(BeClosed())
-			send(3, 9, 10, 11, 12)
-			time.Sleep((join.Stop + 100*telem.Millisecond).Duration())
-			close(release)
-			Expect(receive(outputs, sum, 11)).To(Equal(telem.NewSeriesV[int64](
-				102, 203, 304, 405, 106, 207, 300, 409, 110, 211, 312,
-			).Data))
+			send(aKeys, 1, 0, 3)
+			send(bKeys, 10, 0, 3)
+			send(bKeys, 10, 4, 8)
+			send(aKeys, 1, 4, 8)
+			want := telem.NewSeriesV[int64](0, 11, 22, 33, 44, 55, 66, 77, 88).Data
+			Expect(receive(sOutlet, calc, 9)).To(Equal(want))
+			Expect(w.Close()).To(Succeed())
 			Expect(requests.Close()).To(Succeed())
+			iter := MustOpen(iteratorSvc.Open(ctx, iterator.Config{
+				Keys:   channel.Keys{calc.Key()},
+				Bounds: telem.TimeRangeMax,
+			}))
+			Expect(iter.SeekFirst()).To(BeTrue())
+			Expect(iter.Next(telem.Minute)).To(BeTrue())
+			var stored []byte
+			for _, s := range iter.Value().Get(calc.Key()).Series {
+				stored = append(stored, s.Data...)
+			}
+			Expect(stored).To(Equal(want))
 		})
 
 		It("Should give the state of two valves at each change of one", func(

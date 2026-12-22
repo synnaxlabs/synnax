@@ -271,6 +271,26 @@ var _ = Describe("ProgramState", func() {
 			Expect(data).To(HaveLen(2))
 		})
 
+		It(
+			"Should count the most series added to one channel since ClearReads",
+			func() {
+				Expect(s.MostAdded()).To(BeZero())
+				fr := telem.UnaryFrame[uint32](1, telem.NewSeriesV[float32](1))
+				for i := range 3 {
+					fr = fr.Append(
+						3,
+						aligned(telem.NewSeriesV(int32(i)), telem.Alignment(i)),
+					)
+				}
+				s.Ingest(fr)
+				Expect(s.MostAdded()).To(Equal(uint64(3)))
+				s.ClearReads()
+				Expect(s.MostAdded()).To(BeZero())
+				s.Ingest(telem.UnaryFrame[uint32](3, telem.NewSeriesV[int32](1)))
+				Expect(s.MostAdded()).To(Equal(uint64(1)))
+			},
+		)
+
 		It("Should handle multiple channels in a single frame", func() {
 			fr := telem.Frame[uint32]{}
 			fr = fr.Append(1, telem.NewSeriesV[float32](10.0))

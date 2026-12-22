@@ -618,7 +618,7 @@ func (c *Calculator) Next(
 		currChanged bool
 		changed     bool
 	)
-	for {
+	for cycles := uint64(1); ; cycles++ {
 		cycle := node.Cycle{
 			Now:     c.clock.Now(),
 			Elapsed: c.cfg.Elapsed(),
@@ -635,7 +635,10 @@ func (c *Calculator) Next(
 		c.state.series.Clear()
 		c.state.strings.Clear()
 		changed = changed || currChanged
-		if !currChanged && c.scheduler.NextDeadline() > cycle.Elapsed {
+		// A cycle takes one series of each input, and one with no output can still have
+		// taken samples that wait for another input.
+		if !currChanged && cycles >= c.state.channel.MostAdded() &&
+			c.scheduler.NextDeadline() > cycle.Elapsed {
 			break
 		}
 	}
