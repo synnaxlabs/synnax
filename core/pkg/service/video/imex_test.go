@@ -34,7 +34,7 @@ var _ = Describe("Channel reference", func() {
 		gone := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 1))[0]
 		v := createVideo(ctx, video.Video{Name: "Weak", Channel: &gone})
 		rec := &Recorder[video.Key, video.Action]{}
-		DeferCleanup(svc.OnAction(rec.Record))
+		DeferCleanup(svc.Actions().OnChange(rec.Record))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Delete(ctx, gone, false)
 		})).To(Succeed())

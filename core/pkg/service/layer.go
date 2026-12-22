@@ -1254,9 +1254,29 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Video, err = video.OpenService(ctx, video.ServiceConfig{
 		Instrumentation: cfg.Child("video"),
 		DB:              cfg.Distribution.DB,
-		Signals:         l.Signals,
 		ImEx:            l.ImEx,
 	}); !ok(err, l.Video) {
+		return nil, err
+	}
+	if err = l.Signals.PublishActions(
+		ctx,
+		signals.ActionConfig[video.Key, video.Action]{
+			Name:     "sy_video_set",
+			Actions:  l.Video.Actions(),
+			Resource: video.ResourceID,
+			Table:    "video",
+		},
+	); !ok(
+		err,
+		nil,
+	) {
+		return nil, err
+	}
+	if err = l.Signals.PublishTable(ctx, signals.TableConfig[video.Key, *video.Video]{
+		Changes:     l.Video.Changes,
+		Resource:    video.ResourceID,
+		SetDisabled: new(true),
+	}); !ok(err, nil) {
 		return nil, err
 	}
 	if l.Panel, err = panel.OpenService(ctx, panel.ServiceConfig{
