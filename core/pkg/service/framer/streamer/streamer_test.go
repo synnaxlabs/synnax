@@ -764,11 +764,29 @@ var _ = Describe("Streamer", Ordered, func() {
 				Eventually(outlet.Outlet()).Should(Receive(&res))
 				// The number of each output counts the samples of both inputs, so
 				// each output has a series of its own.
-				var values []float32
-				for _, s := range res.Frame.Get(calculation.Key()).Series {
+				var (
+					series  = res.Frame.Get(calculation.Key()).Series
+					times   = res.Frame.TimeOf(calculation.Key()).Series
+					values  []float32
+					stamps  []telem.TimeStamp
+					numbers []telem.Alignment
+				)
+				Expect(times).To(HaveLen(len(series)))
+				for i, s := range series {
+					Expect(times[i].AlignmentBounds()).To(Equal(s.AlignmentBounds()))
 					values = append(values, s.Unmarshal[float32]()...)
+					stamps = append(stamps, times[i].Unmarshal[telem.TimeStamp]()...)
+					for k := range uint32(s.Len()) {
+						numbers = append(numbers, s.Alignment.AddSamples(k))
+					}
 				}
 				Expect(values).To(Equal([]float32{11, 22, 33}))
+				Expect(stamps).To(Equal([]telem.TimeStamp{
+					telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS,
+				}))
+				Expect(numbers).To(HaveLen(3))
+				Expect(numbers[1]).To(BeNumerically(">", numbers[0]))
+				Expect(numbers[2]).To(BeNumerically(">", numbers[1]))
 
 				inlet.Close()
 				Eventually(outlet.Outlet()).Should(BeClosed())

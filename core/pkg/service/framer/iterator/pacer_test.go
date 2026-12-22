@@ -2642,7 +2642,9 @@ var _ = Describe("Pacer", Ordered, func() {
 			}
 			iter := MustSucceed(iteratorSvc.Open(ctx, cfg))
 			Expect(iter.SeekFirst()).To(BeTrue())
-			Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
+			moved := iter.Next(telem.TimeSpanMax)
+			Expect(iter.Error()).To(Succeed())
+			Expect(moved).To(BeTrue())
 			fr := iter.Value()
 			Expect(iter.Close()).To(Succeed())
 			return fr
@@ -2795,8 +2797,7 @@ var _ = Describe("Pacer", Ordered, func() {
 					return out
 				}
 				// The inner calculation gives an output for each repeat of the stamp,
-				// and
-				// the outer one reads each beside the last repeat.
+				// and the outer one reads each beside the last repeat.
 				full := readAll(ctx, 0, telem.Reduction{}, outer)
 				numbers, values := numbersOf(full, outer.Key()), valuesOf(full)
 				Expect(
