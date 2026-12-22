@@ -337,6 +337,15 @@ var _ = Describe("Check: text pass", Ordered, func() {
 	sum := func(body string) string {
 		return "func a() f32 {\n    return " + body + "\n}"
 	}
+	// rebound is the entry of a holder whose bare name a delete lets read another
+	// channel.
+	rebound := func(id resource.ID) impact.Entry {
+		return impact.Entry{
+			Record: id,
+			Effect: impact.EffectKeep,
+			Notes:  []impact.Note{impact.NoteBareRebind},
+		}
+	}
 	// quoted creates a channel at the top and an Arc that names it bare twice, and
 	// moves the channel into a folder whose name holds a space. Each name takes the
 	// path in quotes.
@@ -536,8 +545,8 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			Expect(arcText(ctx, a)).To(Equal(sum(path + " + " + path)))
 		})
 
-		It("Should list no entry for a bare name that a move outside the text pass "+
-			"left, in the plan of a delete", func(ctx SpecContext) {
+		It("Should note a bare name that a move outside the text pass left, in the "+
+			"plan of a delete", func(ctx SpecContext) {
 			f := createFolder(ctx, "rig "+UniqueChannelName(), nil)
 			ch := createIn(ctx, nil)
 			Expect(svc.Refresh(ctx)).To(Succeed())
@@ -553,7 +562,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 				[]resource.ID{channel.ResourceID(ch.Key())},
 				impact.PlanOptions{},
 			))
-			Expect(planned.Entries).ToNot(ContainElement(HaveField("Record", a)))
+			Expect(planned.Entries).To(ContainElement(rebound(a)))
 		})
 
 		It(
@@ -604,7 +613,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 				Expect(compiled.Program.Functions).To(ContainElement(
 					HaveField("Channels.Read", HaveKey(uint32(top.Key()))),
 				))
-				Expect(planned.Entries).To(ContainElement(HaveField("Record", a)))
+				Expect(planned.Entries).To(ContainElement(rebound(a)))
 			},
 		)
 
