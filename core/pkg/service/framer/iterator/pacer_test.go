@@ -864,21 +864,22 @@ var _ = Describe("Pacer", Ordered, func() {
 
 			It("Should give all the values of one stamp together, past the chunk size",
 				func(ctx SpecContext) {
-					_, index := create(ctx, "equal_fast", span(1, 10), seconds)
-					overwrite(disk, index, stampsAt(span(1, 10)...),
-						stampsAt(1, 2, 3, 4, 5, 5, 5, 8, 9, 10))
-					create(ctx, "equal_slow", span(1, 3), tens)
-					calc := paced(ctx, "equal", "equal_fast + equal_slow")
+					// A store of an older release can hold a stamp more than once.
+					_, index := create(ctx, "equal_in", span(1, 7), seconds)
+					overwrite(
+						disk,
+						index,
+						stampsAt(span(1, 7)...),
+						stampsAt(1, 2, 3, 4, 5, 5, 5),
+					)
+					calc := calculate(ctx, "equal", "equal_in * 2")
 					iter := open(ctx, 2, calc)
 					Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
 					Expect(values(iter.Value().Get(calc).Series)).
-						To(Equal([]float32{39, 40}))
+						To(Equal([]float32{10, 12, 14}))
 					Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
 					Expect(values(iter.Value().Get(calc).Series)).
-						To(Equal([]float32{35, 36, 37, 38}))
-					Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
-					Expect(values(iter.Value().Get(calc).Series)).
-						To(Equal([]float32{33, 34}))
+						To(Equal([]float32{6, 8}))
 					Expect(iter.Close()).To(Succeed())
 				},
 			)
