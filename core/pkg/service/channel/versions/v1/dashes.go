@@ -232,7 +232,7 @@ func (d Dashes) write(
 	last := 0
 	for _, id := range names {
 		ref, isChannel := channels[id.start]
-		name, ok := d.newName(ctx, t, id, isChannel)
+		name, ok := d.newName(ctx, t, id, isChannel, proven)
 		if !ok {
 			continue
 		}
@@ -280,12 +280,12 @@ func bareDashed(text string) []identifier {
 }
 
 // newName returns what the rewrite writes for id, a dashed name in t, and false when id
-// stays as it is.
+// stays as it is. proven is true when t shows that the Core joined dashes.
 func (d Dashes) newName(
 	ctx context.Context,
 	t dashText,
 	id identifier,
-	isChannel bool,
+	isChannel, proven bool,
 ) (string, bool) {
 	if isChannel {
 		return parser.QuotePath(id.name), true
@@ -294,7 +294,8 @@ func (d Dashes) newName(
 		return name, id.member || t.declared.Contains(id.name) || !t.parts(ctx, id)
 	}
 	// An imported file does not hold the modules that it imports.
-	return strings.ReplaceAll(id.name, "-", "_"), id.member && !t.parts(ctx, id)
+	return strings.ReplaceAll(id.name, "-", "_"),
+		id.member && (proven || !t.parts(ctx, id))
 }
 
 // isSubtraction reports whether the names of t, which declares no dashed name, read as
@@ -399,11 +400,11 @@ func (t dashText) dashed() []string {
 }
 
 // parts reports whether id reads as a subtraction: each part between its dashes is a
-// number, or names a symbol, a channel, or a member of a module.
+// number, is a number type, or names a symbol, a channel, or a member of a module.
 func (t dashText) parts(ctx context.Context, id identifier) bool {
 	for i, part := range strings.Split(id.name, "-") {
 		if part == "" || i == 0 && id.member || unicode.IsDigit(rune(part[0])) ||
-			t.declared.Contains(part) {
+			t.declared.Contains(part) || i > 0 && startsCast(part) {
 			continue
 		}
 		if sym, err := lookup(ctx, t.scope, part); err != nil || sym == nil {
@@ -411,6 +412,21 @@ func (t dashText) parts(ctx context.Context, id identifier) bool {
 		}
 	}
 	return true
+}
+
+// startsCast reports whether part is a number type, whose cast can follow a minus. No
+// scope holds the types.
+func startsCast(part string) bool {
+	expr, diag := parser.ParseExpression(part + "(0)")
+	if diag != nil {
+		return false
+	}
+	primary := parser.GetPrimaryExpression(expr)
+	if primary == nil || primary.TypeCast() == nil {
+		return false
+	}
+	t := primary.TypeCast().Type_().PrimitiveType()
+	return t != nil && t.NumericType() != nil
 }
 
 func resolverOf(w Rewriter) names { return names{renames: w.Renames} }

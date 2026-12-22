@@ -11,9 +11,11 @@ package v1_test
 
 import (
 	"context"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/types"
@@ -178,17 +180,85 @@ var _ = Describe("Dashes", func() {
 		Expect(res[1].Text).To(Equal("import lib\nx := lib.my_fn()"))
 	})
 
-	It("Should write '_' in a member of a module that no text holds", func(
+	DescribeTable("Should write '_' in a member of a module that no text holds",
+		func(ctx SpecContext, src, expected string) {
+			Expect(rewriteAll(ctx, nil, program(src))[0].Text).To(Equal(expected))
+		},
+		Entry("whose parts name nothing",
+			"import lib\nx := lib.my-fn()", "import lib\nx := lib.my_fn()"),
+		Entry("that ends in a word of the language",
+			"import lib\nx := lib.my-func()", "import lib\nx := lib.my_func()"),
+		Entry("that ends in a constant",
+			"import lib\nx := lib.is-true(2)", "import lib\nx := lib.is_true(2)"),
+		Entry("that ends in a type that no minus takes",
+			"import lib\nx := lib.to-str(2)", "import lib\nx := lib.to_str(2)"),
+		Entry("that ends in a type, in a text that declares a dashed name",
+			"import lib\nmy-x := 1\nx := lib.read-i64(my-x)",
+			"import lib\nmy_x := 1\nx := lib.read_i64(my_x)"),
+	)
+
+	// A Core that does not join dashes reads each of these as a subtraction.
+	for _, left := range []string{"lib.limit", "lib.f(n)", "math.PI", "n", "v", "a"} {
+		for _, right := range []string{
+			"1", "1.5", "1e3", "5s", "n", "v", "a", "len(s)", "now()", "i64(n)",
+			"u8(f32(n))", "s[0]", "(n)", "lib.step", "lib.f(n)", "math.PI",
+			"n-i64(v)", "later",
+		} {
+			expr := left + "-" + right
+			It("Should keep each byte of the subtraction "+expr, func(ctx SpecContext) {
+				function := "import (\n    lib\n    math\n)\n" +
+					"func f(n i64, s series i64) i64 {\n    for v in s {\n" +
+					"        x := " + expr + "\n        later := n\n" +
+					"        y := f\"{" + expr + "}\"\n    }\n    return n\n}\n"
+				srcs := []v1.Source{
+					program(function),
+					{
+						Text: strings.Replace(function, "func", "export func", 1),
+						Form: v1.FormModule,
+					},
+				}
+				if !strings.Contains(expr, "lib.") {
+					// A graph function and a calculation import no module.
+					params := lo.Map([]string{"n", "s", "v", "later"},
+						func(name string, _ int) types.Param {
+							return types.Param{Name: name, Type: types.F64()}
+						})
+					srcs = append(srcs, v1.Source{
+						Text: "{ return " + expr + " }", Form: v1.FormBody,
+						Function: "g", Inputs: params,
+						Outputs: types.Params{{Name: "output", Type: types.F64()}},
+					})
+				}
+				for i, res := range rewriteAll(ctx, []string{"a"}, srcs...) {
+					Expect(res.Text).To(Equal(srcs[i].Text))
+					Expect(res.References).To(BeEmpty())
+				}
+			})
+		}
+	}
+
+	It("Should keep a cast beside a name that a channel holds", func(
 		ctx SpecContext,
 	) {
-		res := rewriteAll(ctx, nil, program("import lib\nx := lib.my-fn()"))
-		Expect(res[0].Text).To(Equal("import lib\nx := lib.my_fn()"))
+		const src = "x := a-b + a-f64(b)"
+		res := rewriteAll(ctx, []string{"a", "b", "a-b"}, program(src))[0]
+		Expect(res.Text).To(Equal(src))
+		Expect(dashesOf(res)).To(Equal(map[string]v1.Dash{"a-b": v1.DashMinus}))
 	})
 
-	It("Should keep a subtraction from a member of a module", func(ctx SpecContext) {
-		const src = "import lib\nx := lib.limit-1"
-		res := rewriteAll(ctx, nil, program(src))
-		Expect(res[0].Text).To(Equal(src))
+	It("Should write the new name of a member that ends in a type", func(
+		ctx SpecContext,
+	) {
+		res := rewriteAll(
+			ctx,
+			nil,
+			v1.Source{
+				Text: "export func read-i64(n i64) i64 {\n    return n\n}",
+				Form: v1.FormModule,
+			},
+			program("import lib\nx := lib.read-i64(1)"),
+		)
+		Expect(res[1].Text).To(Equal("import lib\nx := lib.read_i64(1)"))
 	})
 
 	It("Should write names in the placeholders of a format string", func(
