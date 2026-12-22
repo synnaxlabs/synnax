@@ -127,7 +127,8 @@ describe("User.Members", () => {
 
   it("should show the initials of a user beside their name", async () => {
     const u = await createUser("Operator");
-    const name = `Zed ${uniqueName("quill")}`;
+    // A digit at the end of a name takes the place of the second initial.
+    const name = `Zed ${uniqueName("quill")} crew`;
     await client.users.rename(u.key, name);
     await renderMembers();
     await search(name);
