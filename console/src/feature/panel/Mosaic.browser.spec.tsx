@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { panel, type Synnax as Client } from "@synnaxlabs/client";
+import {
+  NotFoundError,
+  lineplot,
+  panel,
+  type Synnax as Client,
+} from "@synnaxlabs/client";
 import {
   type BuiltinRole,
   createPanelProject,
@@ -20,7 +25,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { dropHighlight } from "@synnaxlabs/lyra/styletest";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Panel as PPanel } from "@synnaxlabs/pluto";
+import { LinePlot, Panel as PPanel } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -125,7 +130,24 @@ const CancelProbeContent: PlatformPanel.Content = () => {
   );
 };
 
+const MissingName: PlatformPanel.TabName = () => {
+  throw new NotFoundError("missing");
+};
+
 const REGISTRY: PlatformPanel.Tabs = {
+  missingProbe: {
+    title: "Probe",
+    Content: ProbeContent,
+    Name: MissingName,
+    Icon: ProbeIcon,
+  },
+  [lineplot.TYPE_RESOURCE_ID.type]: {
+    title: "Line plot",
+    Content: ProbeContent,
+    Name: ProbeName,
+    Icon: ProbeIcon,
+    Guard: PlatformPanel.createGuard(LinePlot),
+  },
   probe: { title: "Probe", Content: ProbeContent, Name: ProbeName, Icon: ProbeIcon },
   tabProbe: {
     title: "Probe",
@@ -328,6 +350,37 @@ describe("Panel.Mosaic keep-alive", () => {
     });
     await waitFor(() => expect(unmounts).toEqual([a.key]));
     expect(screen.getByText(`content-${b.key}`)).toBeTruthy();
+  });
+});
+
+describe("Panel.Mosaic tab names", () => {
+  const renderPanel = async (tab: panel.Tab): Promise<void> => {
+    const { key } = await createServerPanel(client, { variant: "leaf", tabs: [tab] });
+    const { wrapper } = await setup(hydrated(key));
+    render(<Panel.Mosaic onCreateTab={createTab} onFileDrop={noopFileDrop} />, {
+      wrapper,
+      onCaughtError: () => {},
+    });
+    await screen.findByText(`content-${key}`);
+  };
+
+  it("should fade the long name of a deleted component", async () => {
+    const project = await createPanelProject(client);
+    const name = `${uniqueName("plot")} with a long name `.repeat(4).trim();
+    const plot = await client.lineplots.create({ project, name });
+    await renderPanel({
+      variant: "resource",
+      key: uuid.create(),
+      resource: lineplot.resourceID(plot.key),
+    });
+    await act(async () => await client.lineplots.delete(plot.key));
+    const text = await screen.findByText(name);
+    expect(text.scrollWidth).toBeGreaterThan(text.clientWidth);
+  });
+
+  it("should say that a component with no document is not found", async () => {
+    await renderPanel({ variant: "view", key: uuid.create(), type: "missingProbe" });
+    expect(await screen.findByText("Not found")).toBeTruthy();
   });
 });
 
