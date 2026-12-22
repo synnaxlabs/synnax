@@ -12,6 +12,7 @@ package framer_test
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"math"
 	"slices"
 	"time"
@@ -310,6 +311,29 @@ func (u useCase) want(prior, live []useEvent, from float64) []useOutput {
 	})):]
 }
 
+// difference returns the first outputs of got and of want from the first place where
+// they differ, one of each per line, and how many outputs each has.
+func difference(got, want []useOutput) []string {
+	n := 0
+	for n < len(got) && n < len(want) && got[n] == want[n] {
+		n++
+	}
+	if n == len(got) && n == len(want) {
+		return nil
+	}
+	lines := []string{fmt.Sprintf("%d outputs, want %d", len(got), len(want))}
+	for i := max(0, n-2); i < n+4; i++ {
+		at := func(outputs []useOutput) string {
+			if i >= len(outputs) {
+				return "none"
+			}
+			return fmt.Sprintf("%v at %v s", outputs[i].value, outputs[i].stamp)
+		}
+		lines = append(lines, fmt.Sprintf("%d: %s, want %s", i, at(got), at(want)))
+	}
+	return lines
+}
+
 var _ = Describe("Check: use cases of calculations", func() {
 	// both returns an entry for a stream that is open from the first live sample, and
 	// one for a stream that opens later.
@@ -435,9 +459,11 @@ var _ = Describe("Check: use cases of calculations", func() {
 			Expect(w.Close()).To(Succeed())
 			s.close()
 			Expect(want).ToNot(BeEmpty())
+			Expect(difference(outputs, want)).To(BeEmpty(), "live")
 			Expect(outputs).To(Equal(want), "live")
-			Expect(c.history(ctx, output, from, live[len(live)-1].at)).
-				To(Equal(want), "history")
+			history := c.history(ctx, output, from, live[len(live)-1].at)
+			Expect(difference(history, want)).To(BeEmpty(), "history")
+			Expect(history).To(Equal(want), "history")
 			c.expectPagesBack(ctx, output, from, want)
 			all := c.storedNumbers(ctx, output)
 			Expect(slices.Equal(numbers, all[len(all)-len(numbers):])).
