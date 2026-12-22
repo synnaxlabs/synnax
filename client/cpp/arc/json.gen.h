@@ -106,6 +106,7 @@ inline x::json::json Where::to_json() const {
 inline Calculation Calculation::parse(x::json::Parser parser) {
     return Calculation{
         .channel = parser.field<::synnax::channel::Key>("channel"),
+        .primary = parser.field<::synnax::channel::Key>("primary"),
         .program = parser.field<::arc::program::Program>("program"),
     };
 }
@@ -113,6 +114,7 @@ inline Calculation Calculation::parse(x::json::Parser parser) {
 inline x::json::json Calculation::to_json() const {
     x::json::json j = x::json::json::object();
     j["channel"] = this->channel;
+    j["primary"] = this->primary;
     j["program"] = this->program.to_json();
     return j;
 }

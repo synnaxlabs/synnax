@@ -99,7 +99,6 @@ func (w *waitDB) open(ctx context.Context) {
 		ctx,
 		"",
 		cesium.WithFS(w.fs),
-		cesium.WithPointerLog(),
 		heldIdentity(w.fs),
 		cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 		cesium.WithLogFileSize(8*log.MinDeleteReserve),

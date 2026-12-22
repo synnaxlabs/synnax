@@ -144,7 +144,7 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 		GinkgoHelper()
 		mem := xfs.NewMem()
 		c := &crashPoint{root: mem}
-		db := openDBOnFS(ctx, crashPointFS{FS: mem, c: c}, cesium.WithPointerLog())
+		db := openDBOnFS(ctx, crashPointFS{FS: mem, c: c})
 		stop := StartRun(db.Run)
 		clock, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{clock, data}
@@ -224,7 +224,6 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 				ctx,
 				"",
 				cesium.WithFS(image), heldIdentity(image),
-				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithErrorHandler(func(err error) { reported <- err }),
 			))
@@ -258,7 +257,6 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 			ctx,
 			"",
 			cesium.WithFS(readFaultFS{FS: image, err: fault}), heldIdentity(image),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithErrorHandler(func(err error) { reported <- err }),
 		))

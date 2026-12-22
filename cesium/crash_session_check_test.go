@@ -71,7 +71,6 @@ func newCrashSessionEngine(
 ) (*crashSessionEngine, error) {
 	db, err := cesium.Open(ctx, "", append([]cesium.Option{
 		cesium.WithFS(fs), heldIdentity(fs),
-		cesium.WithPointerLog(),
 		cesium.WithLogFileSize(minLogFileSize),
 		cesium.WithRandom(rand.NewPCG(1, 2)),
 		cesium.WithInstrumentation(PanicLogger()),

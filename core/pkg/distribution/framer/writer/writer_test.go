@@ -290,8 +290,7 @@ var _ = Describe("Writer", func() {
 				"session holds",
 			func(ctx SpecContext, sharedFirst bool) {
 				st := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-					InMemory:          new(true),
-					PointerLogEnabled: new(true),
+					InMemory: new(true),
 				}))
 				DeferCleanup(
 					func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) },
@@ -742,13 +741,12 @@ var _ = Describe("Writer", func() {
 	})
 
 	Describe("Several Clocks", func() {
-		DescribeTable(
+		It(
 			"Should commit no clock of a frame and break the writer when auto-commit "+
 				"meets a failure in a later clock",
-			func(ctx SpecContext, pointerLog bool) {
+			func(ctx SpecContext) {
 				st := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-					InMemory:          new(true),
-					PointerLogEnabled: new(pointerLog),
+					InMemory: new(true),
 				}))
 				DeferCleanup(
 					func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) },
@@ -805,26 +803,22 @@ var _ = Describe("Writer", func() {
 				Expect(w.Commit()).Error().To(failed)
 				Expect(w.Close()).To(failed)
 			},
-			Entry("on the pointer log", true),
 		)
 	})
 
 	Describe("Control", func() {
-		// openLayerNode opens a node on an in-memory storage layer, on the old layout
-		// or the pointer log. A nil tsFS gives the time-series engine a new memory file
-		// system.
+		// openLayerNode opens a node on an in-memory storage layer. A nil tsFS gives
+		// the time-series engine a new memory file system.
 		openLayerNode := func(
 			ctx SpecContext,
-			pointerLog bool,
 			ins alamos.Instrumentation,
 			tsFS xfs.FS,
 		) testutil.Node {
 			GinkgoHelper()
 			st := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-				InMemory:          new(true),
-				TSFS:              tsFS,
-				PointerLogEnabled: new(pointerLog),
-				Random:            rand.NewPCG(1, 2),
+				InMemory: new(true),
+				TSFS:     tsFS,
+				Random:   rand.NewPCG(1, 2),
 			}))
 			DeferCleanup(
 				func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) },
@@ -1022,17 +1016,15 @@ var _ = Describe("Writer", func() {
 				idx, data channel.Channel
 				keys      channel.Keys
 			)
-			// openNode opens a node on the old layout or the pointer log, with an index
-			// and one data channel that it indexes. A nil tsFS gives the time-series
-			// engine a new memory file system.
+			// openNode opens a node with an index and one data channel that it indexes.
+			// A nil tsFS gives the time-series engine a new memory file system.
 			openNode := func(
 				ctx SpecContext,
-				pointerLog bool,
 				ins alamos.Instrumentation,
 				tsFS xfs.FS,
 			) {
 				GinkgoHelper()
-				host = openLayerNode(ctx, pointerLog, ins, tsFS)
+				host = openLayerNode(ctx, ins, tsFS)
 				idx = MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
 					Name:     "shared_time",
 					IsIndex:  true,
@@ -1128,7 +1120,6 @@ var _ = Describe("Writer", func() {
 					ctx,
 					"cesium",
 					cesium.WithFS(image),
-					cesium.WithPointerLog(),
 					cesium.WithIdentity(host.Storage.TS.Identity().DB),
 				))
 				stop := StartRun(db.Run)
@@ -1149,7 +1140,7 @@ var _ = Describe("Writer", func() {
 				"Should hand off a clock on the pointer log while both writers write "+
 					"and commit",
 				func(ctx SpecContext) {
-					openNode(ctx, true, alamos.Instrumentation{}, nil)
+					openNode(ctx, alamos.Instrumentation{}, nil)
 					low, high := open(ctx, "low", 1), open(ctx, "high", 2)
 					var (
 						mu    sync.Mutex
@@ -1215,7 +1206,7 @@ var _ = Describe("Writer", func() {
 				"Should write every data channel of a stamp when control moves while "+
 					"a writer takes the clock",
 				func(ctx SpecContext) {
-					openNode(ctx, true, alamos.Instrumentation{}, nil)
+					openNode(ctx, alamos.Instrumentation{}, nil)
 					// More data channels widen the window between the reads of control
 					// of the keys of the clock.
 					extra := make([]channel.Channel, 31)
@@ -1309,7 +1300,6 @@ var _ = Describe("Writer", func() {
 					}))
 					openNode(
 						ctx,
-						true,
 						alamos.New("test", alamos.WithLogger(logger)),
 						nil,
 					)
@@ -1344,7 +1334,7 @@ var _ = Describe("Writer", func() {
 					"the next holder",
 				func(ctx SpecContext) {
 					tsFS := xfs.NewMem()
-					host = openLayerNode(ctx, true, alamos.Instrumentation{}, tsFS)
+					host = openLayerNode(ctx, alamos.Instrumentation{}, tsFS)
 					idx = MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
 						Name:     "image_time",
 						IsIndex:  true,
@@ -1392,7 +1382,7 @@ var _ = Describe("Writer", func() {
 					"close, after a handoff that moved its channels to the next holder",
 				func(ctx SpecContext) {
 					tsFS := xfs.NewMem()
-					openNode(ctx, true, alamos.Instrumentation{}, tsFS)
+					openNode(ctx, alamos.Instrumentation{}, tsFS)
 					holder := openLazy(ctx, "holder", 100)
 					write(holder, 10, 11, 12, 13)
 					taker := open(ctx, "taker", 200)
@@ -1414,7 +1404,7 @@ var _ = Describe("Writer", func() {
 					"own sync, before the next holder syncs",
 				func(ctx SpecContext) {
 					tsFS := xfs.NewMem()
-					openNode(ctx, true, alamos.Instrumentation{}, tsFS)
+					openNode(ctx, alamos.Instrumentation{}, tsFS)
 					holder := open(ctx, "holder", 100)
 					write(holder, 10, 11, 12, 13)
 					taker := open(ctx, "taker", 200)
@@ -1437,7 +1427,7 @@ var _ = Describe("Writer", func() {
 						FS:      xfs.NewMem(),
 						failing: &atomic.Bool{},
 					}
-					openNode(ctx, true, alamos.Instrumentation{}, tsFS)
+					openNode(ctx, alamos.Instrumentation{}, tsFS)
 					holder := open(ctx, "holder", 100)
 					write(holder, 10, 11, 12, 13)
 					taker := open(ctx, "taker", 200)
@@ -1461,7 +1451,7 @@ var _ = Describe("Writer", func() {
 				"Should not return a write conflict of the next holder of a clock as a "+
 					"loss of the samples that a handoff moved to it",
 				func(ctx SpecContext, lazy bool) {
-					openNode(ctx, true, alamos.Instrumentation{}, nil)
+					openNode(ctx, alamos.Instrumentation{}, nil)
 					cfg := writer.Config{
 						ControlSubject: control.Subject{Key: "auto", Name: "auto"},
 						Keys:           channel.Keys{data.Key()},
@@ -1538,7 +1528,7 @@ var _ = Describe("Writer", func() {
 					step func(holder, taker *writer.Writer),
 				) {
 					tsFS := xfs.NewMem()
-					openNode(ctx, true, alamos.Instrumentation{}, tsFS)
+					openNode(ctx, alamos.Instrumentation{}, tsFS)
 					holder := open(ctx, "holder", 100)
 					write(holder, 10, 11, 12, 13)
 					taker := open(ctx, "taker", 200)
@@ -1577,7 +1567,7 @@ var _ = Describe("Writer", func() {
 					"when it leaves the clock",
 				func(ctx SpecContext) {
 					tsFS := xfs.NewMem()
-					openNode(ctx, true, alamos.Instrumentation{}, tsFS)
+					openNode(ctx, alamos.Instrumentation{}, tsFS)
 					owner := openLazy(ctx, "owner", 100)
 					write(owner, 10, 11, 12, 13)
 					taker := open(ctx, "taker", 200)
@@ -1598,7 +1588,6 @@ var _ = Describe("Writer", func() {
 					}))
 					openNode(
 						ctx,
-						true,
 						alamos.New("test", alamos.WithLogger(logger)),
 						nil,
 					)
@@ -1630,7 +1619,7 @@ var _ = Describe("Writer", func() {
 				"Should store each write of the last holder of a clock before the "+
 					"transfer and none after it, while it races the next holder",
 				func(ctx SpecContext) {
-					openNode(ctx, true, alamos.Instrumentation{}, nil)
+					openNode(ctx, alamos.Instrumentation{}, nil)
 					holder := open(ctx, "holder", 100)
 					write(holder, 10)
 					var (
@@ -1705,7 +1694,6 @@ var _ = Describe("Writer", func() {
 					}))
 					openNode(
 						ctx,
-						true,
 						alamos.New("test", alamos.WithLogger(logger)),
 						nil,
 					)
@@ -1731,7 +1719,7 @@ var _ = Describe("Writer", func() {
 					"last holder committed at its close, when the writer closed while "+
 					"a session that does not share it led",
 				func(ctx SpecContext) {
-					openNode(ctx, true, alamos.Instrumentation{}, nil)
+					openNode(ctx, alamos.Instrumentation{}, nil)
 					holder := open(ctx, "holder", 100)
 					write(holder, 10, 11, 12, 13)
 					taker := open(ctx, "taker", 200)
@@ -1759,7 +1747,7 @@ var _ = Describe("Writer", func() {
 					"holder fails",
 				func(ctx SpecContext) {
 					tsFS := WrapFaultyFS(xfs.NewMem())
-					openNode(ctx, true, alamos.Instrumentation{}, tsFS)
+					openNode(ctx, alamos.Instrumentation{}, tsFS)
 					holder := open(ctx, "holder", 100)
 					write(holder, 10, 11, 12, 13)
 					Expect(MustCommit(holder)).To(Equal(13*telem.SecondTS + 1))
@@ -1779,7 +1767,7 @@ var _ = Describe("Writer", func() {
 					"their loss to the last holder",
 				func(ctx SpecContext, lazy bool) {
 					tsFS := WrapFaultyFS(xfs.NewMem())
-					openNode(ctx, true, alamos.Instrumentation{}, tsFS)
+					openNode(ctx, alamos.Instrumentation{}, tsFS)
 					var (
 						mu      sync.Mutex
 						changes []framer.HistoryChange
@@ -1834,11 +1822,11 @@ var _ = Describe("Writer", func() {
 				Entry("at its close", false),
 				Entry("at its next commit, before its next sync", true),
 			)
-			DescribeTable(
+			It(
 				"Should refuse the end of domain of a session that does not control "+
 					"the clock",
-				func(ctx SpecContext, pointerLog bool) {
-					openNode(ctx, pointerLog, alamos.Instrumentation{}, nil)
+				func(ctx SpecContext) {
+					openNode(ctx, alamos.Instrumentation{}, nil)
 					low, high := open(ctx, "low", 1), open(ctx, "high", 2)
 					write(high, 10, 11)
 					Expect(low.EndDomain(channel.Keys{idx.Key()})).To(BeFalse())
@@ -1846,13 +1834,12 @@ var _ = Describe("Writer", func() {
 					Expect(high.Close()).To(Succeed())
 					Expect(low.Close()).To(Succeed())
 				},
-				Entry("on the pointer log", true),
 			)
 			It(
 				"Should end the domain of a session that took a clock before its "+
 					"first write, and keep the samples of the last holder",
 				func(ctx SpecContext) {
-					openNode(ctx, true, alamos.Instrumentation{}, nil)
+					openNode(ctx, alamos.Instrumentation{}, nil)
 					holder := open(ctx, "holder", 100)
 					write(holder, 10, 11, 12, 13)
 					taker := open(ctx, "taker", 200)
@@ -1875,7 +1862,7 @@ var _ = Describe("Writer", func() {
 				"Should start the next holder of a clock after the samples that an end "+
 					"of domain committed, and leave the old holder nothing to commit",
 				func(ctx SpecContext) {
-					openNode(ctx, true, alamos.Instrumentation{}, nil)
+					openNode(ctx, alamos.Instrumentation{}, nil)
 					holder := open(ctx, "holder", 100)
 					write(holder, 10, 11, 12, 13)
 					Expect(holder.EndDomain(channel.Keys{idx.Key()})).To(BeTrue())
@@ -1892,7 +1879,7 @@ var _ = Describe("Writer", func() {
 				"Should keep the samples of a holder of a clock that another session "+
 					"took and gave back before it wrote",
 				func(ctx SpecContext) {
-					openNode(ctx, true, alamos.Instrumentation{}, nil)
+					openNode(ctx, alamos.Instrumentation{}, nil)
 					holder := open(ctx, "holder", 100)
 					write(holder, 10, 11, 12, 13)
 					taker := open(ctx, "taker", 200)
@@ -1915,7 +1902,7 @@ var _ = Describe("Writer", func() {
 				"Should start the next holder after the commits of the old one, across "+
 					"a stretch in which a stream-only session leads",
 				func(ctx SpecContext, oldCloses bool) {
-					openNode(ctx, true, alamos.Instrumentation{}, nil)
+					openNode(ctx, alamos.Instrumentation{}, nil)
 					old := open(ctx, "old", 100)
 					write(old, 10, 11, 12, 13)
 					Expect(MustCommit(old)).To(Equal(13*telem.SecondTS + 1))
@@ -1949,11 +1936,9 @@ var _ = Describe("Writer", func() {
 				host        testutil.Node
 				keys        channel.Keys
 				both, index frameBuilder
-				pointerLog  bool
 			)
-			BeforeEach(func() { pointerLog = true })
 			JustBeforeEach(func(ctx SpecContext) {
-				host = openLayerNode(ctx, pointerLog, alamos.Instrumentation{}, nil)
+				host = openLayerNode(ctx, alamos.Instrumentation{}, nil)
 				idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
 					Name:     "pending_time",
 					IsIndex:  true,
@@ -2692,6 +2677,123 @@ var _ = Describe("Writer", func() {
 				}
 			},
 		)
+
+		It("Should relay the time of an aligned write only beside a series that names "+
+			"its clock", func(ctx SpecContext) {
+			s := DeferClose(storageScenario(ctx))
+			chs := MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{
+				{
+					Name:     "stored_time",
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				{
+					Name:        "calculated",
+					DataType:    telem.Float32T,
+					Leaseholder: node.KeyFree,
+					Virtual:     true,
+				},
+			}))
+			index, calculated := chs[0].Key(), chs[1].Key()
+			sCtx, cancel := signal.WithCancel(ctx)
+			defer cancel()
+			stream := func(keys ...channel.Key) <-chan framer.StreamerResponse {
+				GinkgoHelper()
+				st := MustSucceed(s.dist.Framer.NewStreamer(framer.StreamerConfig{
+					Keys:        keys,
+					SendOpenAck: new(true),
+				}))
+				_, out := confluencetestutil.Attach(st, 10)
+				st.Flow(sCtx)
+				Eventually(ctx, out.Outlet()).Should(Receive())
+				return out.Outlet()
+			}
+			both, timeOnly := stream(index, calculated), stream(index)
+			s.dist.Framer.SetChannelResolver(indexResolver{})
+			writer := MustOpen(s.dist.Framer.OpenWriter(ctx, writer.Config{
+				Keys:           channel.Keys{calculated},
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
+				ControlSubject: testSubject,
+				Aligned:        new(true),
+			}))
+			at := telem.NewAlignment(7, 3)
+			data := telem.NewSeriesV[float32](1, 2)
+			data.Alignment, data.Clock = at, uint32(index)
+			stamps := telem.NewSeriesSecondsTSV(10, 11)
+			stamps.Alignment, stamps.Clock = at, uint32(index)
+			Expect(writer.Write(frame.NewMulti(
+				channel.Keys{calculated, index},
+				[]telem.Series{data, stamps},
+			))).To(BeTrue())
+			var res framer.StreamerResponse
+			Eventually(ctx, both).Should(Receive(&res))
+			Expect(res.Frame.Get(calculated).Series).To(HaveLen(1))
+			Expect(res.Frame.Get(index).Series).To(HaveLen(1))
+			Consistently(timeOnly).ShouldNot(Receive())
+		})
+
+		It("Should relay the time of an aligned write to a streamer that got the same "+
+			"time after its data", func(ctx SpecContext) {
+			s := DeferClose(storageScenario(ctx))
+			chs := MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{
+				{
+					Name:     "stored_time",
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				{
+					Name:        "first",
+					DataType:    telem.Float32T,
+					Leaseholder: node.KeyFree,
+					Virtual:     true,
+				},
+				{
+					Name:        "second",
+					DataType:    telem.Float32T,
+					Leaseholder: node.KeyFree,
+					Virtual:     true,
+				},
+			}))
+			index, first, second := chs[0].Key(), chs[1].Key(), chs[2].Key()
+			sCtx, cancel := signal.WithCancel(ctx)
+			defer cancel()
+			st := MustSucceed(s.dist.Framer.NewStreamer(framer.StreamerConfig{
+				Keys:        channel.Keys{first, second},
+				SendOpenAck: new(true),
+			}))
+			_, out := confluencetestutil.Attach(st, 10)
+			st.Flow(sCtx)
+			Eventually(ctx, out.Outlet()).Should(Receive())
+			s.dist.Framer.SetChannelResolver(indexResolver{})
+			writer := MustOpen(s.dist.Framer.OpenWriter(ctx, writer.Config{
+				Keys:           channel.Keys{first, second},
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
+				ControlSubject: testSubject,
+				Aligned:        new(true),
+			}))
+			at := telem.NewAlignment(7, 3)
+			data := telem.NewSeriesV[float32](1, 2)
+			data.Alignment, data.Clock = at, uint32(index)
+			stamps := telem.NewSeriesSecondsTSV(10, 11)
+			stamps.Alignment, stamps.Clock = at, uint32(index)
+			relayed := func(fr frame.Frame) []channel.Key {
+				GinkgoHelper()
+				Expect(writer.Write(fr)).To(BeTrue())
+				var res framer.StreamerResponse
+				Eventually(ctx, out.Outlet()).Should(Receive(&res))
+				return res.Frame.KeysSlice()
+			}
+			Expect(relayed(frame.NewUnary(first, data))).
+				To(Equal([]channel.Key{first}))
+			Expect(relayed(frame.NewUnary(index, stamps))).
+				To(Equal([]channel.Key{index}))
+			Expect(relayed(frame.NewMulti(
+				channel.Keys{second, index},
+				[]telem.Series{data, stamps},
+			))).To(ConsistOf(second, index))
+		})
 
 		It(
 			"Should stamp index-less free channels with the host's clock",

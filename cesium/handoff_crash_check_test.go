@@ -42,7 +42,6 @@ func newHandoffCrash(ctx SpecContext) *handoffCrash {
 	h.db = mustOpenDBOnFS(
 		ctx,
 		h.disk,
-		cesium.WithPointerLog(),
 		cesium.WithRandom(rand.NewPCG(1, 2)),
 	)
 	return h
@@ -113,7 +112,6 @@ func (h *handoffCrash) recovered(ctx SpecContext, img *fault.FS) ([]int64, []int
 	db := openDBOnFS(
 		ctx,
 		img,
-		cesium.WithPointerLog(),
 		cesium.WithRandom(rand.NewPCG(1, 2)),
 	)
 	stop := GoRun(ctx, db.Run)

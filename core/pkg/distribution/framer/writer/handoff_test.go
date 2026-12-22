@@ -37,9 +37,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// layout is the channels that a spec writes, and how the Core stores them.
+// layout is the channels that a spec writes.
 type layout struct {
-	pointerLog bool
 	// virtual is true for a leased virtual channel, and false for a stored channel and
 	// its index.
 	virtual bool
@@ -226,7 +225,7 @@ var _ = Describe("Writes across a handoff", func() {
 			"stream that frame first",
 		func(ctx SpecContext, l layout) {
 			r := newTestRelay(10)
-			db := mustOpenRelayDB(ctx, l.pointerLog, r)
+			db := mustOpenRelayDB(ctx, r)
 			keys := createChannels(ctx, db, l)
 			low := DeferClose(MustSucceed(open(ctx, db, "low", 1, keys)))
 			held, release := holdSend(ctx, r)
@@ -250,14 +249,14 @@ var _ = Describe("Writes across a handoff", func() {
 			Expect([]int64{written(first), written(second)}).To(Equal([]int64{1, 2}))
 		},
 		Entry("on a leased virtual channel", layout{virtual: true}),
-		Entry("on a stored channel on the pointer log", layout{pointerLog: true}),
+		Entry("on a stored channel", layout{}),
 	)
 
-	DescribeTable(
+	It(
 		"Should store the data of two sessions on one index as transfers move the "+
 			"index between them",
-		func(ctx SpecContext, pointerLog bool) {
-			db := mustOpenRelayDB(ctx, pointerLog, newTestRelay(10))
+		func(ctx SpecContext) {
+			db := mustOpenRelayDB(ctx, newTestRelay(10))
 			other := GenerateChannelKey()
 			firstKeys := channel.Keys{channel.Key(idx), channel.Key(data)}
 			secondKeys := channel.Keys{channel.Key(idx), channel.Key(other)}
@@ -306,7 +305,6 @@ var _ = Describe("Writes across a handoff", func() {
 			Expect(read(data, 11, 12)).To(BeEmpty())
 			Expect(read(data, 12, 13)).To(HaveExactElements(MatchSeriesDataV[int64](3)))
 		},
-		Entry("on the pointer log", true),
 	)
 
 	cancelWriter := func(_ *testRelay, cancel context.CancelFunc) { cancel() }
@@ -330,7 +328,7 @@ var _ = Describe("Writes across a handoff", func() {
 			// The relay holds one frame that no one reads, so the next send waits.
 			r := newTestRelay(1)
 			r.Inlet() <- relay.Response{}
-			db := mustOpenRelayDB(ctx, true, r)
+			db := mustOpenRelayDB(ctx, r)
 			keys := createChannels(ctx, db, l)
 			lowCtx, cancel := context.WithCancel(ctx)
 			DeferCleanup(cancel)
@@ -388,7 +386,7 @@ var _ = Describe("Writes across a handoff", func() {
 				keys channel.Keys,
 			),
 		) {
-			db := mustOpenRelayDB(ctx, true, newTestRelay(10))
+			db := mustOpenRelayDB(ctx, newTestRelay(10))
 			keys := createChannels(ctx, db, layout{})
 			low := MustSucceed(open(ctx, db, "low", 1, keys))
 			fail(ctx, db, low, keys)
@@ -422,7 +420,7 @@ var _ = Describe("Writes across a handoff", func() {
 		"Should not hold a write for the write in progress of an equal writer",
 		func(ctx SpecContext, l layout) {
 			r := newTestRelay(10)
-			db := mustOpenRelayDB(ctx, true, r)
+			db := mustOpenRelayDB(ctx, r)
 			keys := createChannels(ctx, db, l)
 			first := DeferClose(MustSucceed(open(ctx, db, "first", 1, keys)))
 			second := DeferClose(MustSucceed(open(ctx, db, "second", 1, keys)))
@@ -444,7 +442,7 @@ var _ = Describe("Writes across a handoff", func() {
 			"waited",
 		func(ctx SpecContext, stored bool) {
 			r := newTestRelay(10)
-			db := mustOpenRelayDB(ctx, true, r)
+			db := mustOpenRelayDB(ctx, r)
 			v, u := GenerateChannelKey(), GenerateChannelKey()
 			Expect(
 				db.CreateChannel(ctx, virtualChannel(v), virtualChannel(u)),
@@ -495,7 +493,7 @@ var _ = Describe("Writes across a handoff", func() {
 		"Should read a clock again when its channels change hands while a write waits",
 		func(ctx SpecContext) {
 			r := newTestRelay(10)
-			db := mustOpenRelayDB(ctx, true, r)
+			db := mustOpenRelayDB(ctx, r)
 			v := GenerateChannelKey()
 			Expect(db.CreateChannel(ctx, virtualChannel(v))).To(Succeed())
 			stored := createChannels(ctx, db, layout{})
@@ -531,16 +529,16 @@ var _ = Describe("Writes across a handoff", func() {
 		},
 	)
 
-	DescribeTable(
+	It(
 		"Should stream a channel that a waiting write already stored, and hold its "+
-			"next holder until that write ends",
-		func(ctx SpecContext, pointerLog bool) {
+			"next holder until that write ends, with the old write held in its send",
+		func(ctx SpecContext) {
 			// x's clock comes before y's, so a write stores x before it waits for y.
 			x, y := clockKeys(), clockKeys()
 			r := newTestRelay(10)
 			fs := newWriteHoldFS(dirOf(x))
 			DeferCleanup(fs.free)
-			db := openTestDBOn(ctx, fs, pointerLog, r)
+			db := openTestDBOn(ctx, fs, r)
 			createClock(ctx, db, x, control.ConcurrencyExclusive)
 			createClock(ctx, db, y, control.ConcurrencyExclusive)
 			xy := slices.Concat(x, y)
@@ -568,7 +566,6 @@ var _ = Describe("Writes across a handoff", func() {
 			Expect(valuesIn(streamedFrames(ctx, r, 3), x[1])).To(Equal([]int64{2, 3}))
 			Expect(storedValues(ctx, db, x[1])).To(Equal([]int64{2, 3}))
 		},
-		Entry("on the pointer log, with the old write held in its send", true),
 	)
 
 	It(
@@ -579,7 +576,7 @@ var _ = Describe("Writes across a handoff", func() {
 			r := newTestRelay(10)
 			fs := newWriteHoldFS(dirOf(m))
 			DeferCleanup(fs.free)
-			db := openTestDBOn(ctx, fs, true, r)
+			db := openTestDBOn(ctx, fs, r)
 			createClock(ctx, db, p, control.ConcurrencyExclusive)
 			createClock(ctx, db, m, control.ConcurrencyExclusive)
 			createClock(ctx, db, q, control.ConcurrencyShared)
@@ -839,7 +836,6 @@ var _ = Describe("Writes across a handoff", func() {
 			db := openTestDBOn(
 				ctx,
 				fs,
-				true,
 				newTestRelay(100),
 				cesium.WithErrorHandler(func(err error) { reports <- err }),
 			)

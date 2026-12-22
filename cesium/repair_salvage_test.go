@@ -52,7 +52,6 @@ var _ = Describe("Repair of a bad part", func() {
 		return []cesium.Option{
 			cesium.WithFS(fs),
 			heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithClock(clock),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithPartSize(telem.Byte),
@@ -359,7 +358,6 @@ var _ = Describe("Repair of a bad part of a converted root", func() {
 			return []cesium.Option{
 				cesium.WithFS(fs),
 				heldIdentity(fs),
-				cesium.WithPointerLog(),
 				cesium.WithClock(clock),
 				cesium.WithPartSize(telem.Byte),
 			}

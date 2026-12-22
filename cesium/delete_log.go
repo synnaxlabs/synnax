@@ -333,11 +333,8 @@ func (db *DB) signalRemoved() {
 // channels, it also returns the failed removal of another key, as Run tries that key
 // again only at its next delete or at the next Open. Otherwise a failed removal of
 // another key does not end the wait. It returns an error when Run returns before the
-// removals end, and ctx.Err() when ctx ends. On the old layout it returns nil.
+// removals end, and ctx.Err() when ctx ends.
 func (db *DB) WaitRemoved(ctx context.Context, keys []ChannelKey) error {
-	if db.engine == nil {
-		return nil
-	}
 	for {
 		db.mu.RLock()
 		done, err := db.removalsDone(keys)
@@ -489,9 +486,9 @@ func (db *DB) dropKey(key ChannelKey) (uint64, error) {
 
 // removeLogDir removes the channel directory name from fs, with the files in it, and
 // reports whether it kept the directory. It keeps the files of an undone pointer log
-// layout, as a delete on the old layout does, and the segment files that a repair set
-// aside, and then syncs the directory so that the removals of the other files last. A
-// failed sync is marked with errUnsynced. A missing directory counts as removed.
+// layout and the segment files that a repair set aside, and then syncs the directory
+// so that the removals of the other files last. A failed sync is marked with
+// errUnsynced. A missing directory counts as removed.
 func removeLogDir(fs xfs.FS, name string) (kept bool, err error) {
 	entries, err := fs.List(name)
 	if errors.Is(err, os.ErrNotExist) {
