@@ -16,9 +16,10 @@ import {
   Series,
   TimeSpan,
   TimeStamp,
+  VideoCodec,
   type VideoSample,
 } from "@synnaxlabs/x";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
@@ -173,6 +174,25 @@ describe("StreamVideo", () => {
     expect(source.value().status.variant).toEqual("error");
     write(...BLUE);
     await expect.poll(() => source.value().status.variant).toEqual("success");
+  });
+
+  it("should drop its picture for a codec that does not play here", async () => {
+    await open();
+    // Each engine refuses other profiles, so the spec sets the answer. The profile is
+    // the byte after the header of the sequence parameter set, and none decodes this.
+    const isSupported = vi
+      .spyOn(VideoDecoder, "isConfigSupported")
+      .mockResolvedValue({ supported: false });
+    const data = BLUE[0].data.slice();
+    data[data.indexOf(0x67) + 1] = 44;
+    write({ ...BLUE[0], data });
+    await expect.poll(() => source.unsupported).toBe(VideoCodec.h264);
+    isSupported.mockRestore();
+    expect(source.value().data).toBeNull();
+    expect(statuses).toEqual([]);
+    write(...BLUE);
+    await expect.poll(color).toEqual("blue");
+    expect(source.unsupported).toBeUndefined();
   });
 
   it("should post a status for a channel that does not hold video", async () => {
