@@ -123,6 +123,23 @@ var _ = Describe("Captures", func() {
 		Entry("a head that no symbol holds", "stand.pt"),
 	)
 
+	It("Should capture each path under a parameter that takes a sequence", func(
+		ctx SpecContext,
+	) {
+		body := MustSucceed(inG.Root().Add(ctx, symbol.Symbol{
+			Name: "monitor",
+			Kind: symbol.KindStage,
+		}))
+		MustSucceed(body.Add(ctx, symbol.Symbol{
+			Name: "stand",
+			Kind: symbol.KindInput,
+			Type: types.Sequence(),
+		}))
+		Expect(body.Captures("stand.pt")).To(BeTrue())
+		Expect(body.ChannelText("stand.pt")).To(Equal("'stand.pt'"))
+		Expect(inG.Captures("stand.pt")).To(BeFalse())
+	})
+
 	DescribeTable("ChannelText should quote a path that Arc does not read bare",
 		func(path, text string) {
 			Expect(inF.ChannelText(path)).To(Equal(text))
