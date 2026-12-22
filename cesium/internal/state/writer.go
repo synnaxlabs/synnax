@@ -1688,12 +1688,17 @@ func (s *State) Switch(generation uint64) error {
 	return s.enqueue(&switchRequest{generation: generation})
 }
 
-// keepLeft adds r, what a writer that closes stored of key, to the left of w.
+// keepLeft adds r, what a writer that closes stored of key, to the left of w. It adds
+// nothing when a Drop took key out since the closing writer gave it away.
 func (w *Writer) keepLeft(key uint32, r storedRecord) {
+	ch, ok := w.s.core.channels[key]
+	if !ok {
+		return
+	}
 	if w.left == nil {
 		w.left = make(map[uint32]storedRecord)
 	}
-	end := w.s.core.channel(key).last() + 1
+	end := ch.last() + 1
 	w.left[key] = w.left[key].cut(end).merge(r.cut(end))
 }
 

@@ -2849,6 +2849,24 @@ var _ = Describe("Writer", func() {
 			},
 		)
 
+		It(
+			"Should not bring back a key that a Drop took out, when a writer that stored "+
+				"it and gave it away closes",
+			func(ctx SpecContext) {
+				first, second := inherits(), inherits()
+				waiting := inherits()
+				store(first)
+				Expect(first.HandTo(ctx, second, []uint32{5})).To(BeTrue())
+				Expect(second.Close()).To(Succeed())
+				durable(&log.Drop{Key: 5})
+				Expect(first.Close()).To(Succeed())
+				MustSucceed(s.Snapshot())
+				Expect(slices.Collect(s.Keys())).ToNot(ContainElement(uint32(5)))
+				Expect(s.Channel(5)).To(BeNil())
+				Expect(waiting.Gained(5)).To(BeZero())
+			},
+		)
+
 		It("Should return no end when the writer before closed before the open, also "+
 			"through writers that committed nothing", func(
 			ctx SpecContext,
