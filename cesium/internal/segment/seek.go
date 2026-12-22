@@ -59,7 +59,7 @@ func (s *Committed) SeekFrom(
 			"sample at %d, not at %d", b, off, x%BlockSize)
 	}
 	pos := fp + k - n
-	bx, bp, err := s.seekBlock(rd, r, buf, pos, full)
+	bx, bp, err := s.seekBlock(r, buf, pos, full)
 	if err != nil {
 		return 0, err
 	}
@@ -85,7 +85,7 @@ func (s *Committed) CountWithin(
 	if err != nil || x < end {
 		return n, err
 	}
-	x, skipped, err := s.skipTo(rd, r, buf, x, to)
+	x, skipped, err := s.skipTo(r, buf, x, to)
 	if err != nil {
 		return 0, err
 	}
@@ -97,7 +97,6 @@ func (s *Committed) CountWithin(
 // before it, and the count of the samples from x to that sample. x is the first start
 // of its block.
 func (s *Committed) skipTo(
-	rd *Reader,
 	r io.ReaderAt,
 	buf []byte,
 	x, to int64,
@@ -122,7 +121,7 @@ func (s *Committed) skipTo(
 	x = last*BlockSize + int64(off)
 	if off == noStart || x > to {
 		// The last sample before the block starts at or before to.
-		x, pos, err = s.seekBlock(rd, r, buf, pos-1, full)
+		x, pos, err = s.seekBlock(r, buf, pos-1, full)
 	}
 	return x, pos - base, err
 }
@@ -160,7 +159,6 @@ func (s *Committed) fit(
 // seekBlock returns the stream offset and position of a sample that starts at or before
 // the sample at pos, in the last block of the n full blocks where such a sample starts.
 func (s *Committed) seekBlock(
-	rd *Reader,
 	r io.ReaderAt,
 	buf []byte,
 	pos uint32,
