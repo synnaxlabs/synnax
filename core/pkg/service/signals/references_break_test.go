@@ -66,132 +66,151 @@ func (h *dirHolder) DecodeOrc(r *orc.Reader) (err error) {
 	return nil
 }
 
-var _ = Describe("PublishReferenceChanges and use directions", Ordered, func() {
-	var holders *gorp.Table[string, *dirHolder]
-	BeforeAll(func(ctx SpecContext) {
-		ShouldNotLeakGoroutines()
-		holders = MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[string, *dirHolder]{
-			DB:   db,
-			Name: "signals_test_dir_holder",
-			References: []gorp.Reference[string, *dirHolder]{
-				gorp.NewKeyReference(
-					gorp.KeyReferenceConfig[string, *dirHolder, channel.Key]{
-						Name:     "reads",
-						Table:    "channel",
-						OnDelete: gorp.Restrict,
-						Kind:     gorp.Use,
-						Tag:      channel.DirectionRead.Tag(),
-						Targets:  func(h *dirHolder) []channel.Key { return h.Reads },
+var _ = Describe(
+	"PublishReferenceChanges and use directions",
+	Ordered,
+	ContinueOnFailure,
+	func() {
+		var holders *gorp.Table[string, *dirHolder]
+		BeforeAll(func(ctx SpecContext) {
+			ShouldNotLeakGoroutines()
+			holders = MustSucceed(
+				gorp.OpenTable(ctx, gorp.TableConfig[string, *dirHolder]{
+					DB:   db,
+					Name: "signals_test_dir_holder",
+					References: []gorp.Reference[string, *dirHolder]{
+						gorp.NewKeyReference(
+							gorp.KeyReferenceConfig[string, *dirHolder, channel.Key]{
+								Name:     "reads",
+								Table:    "channel",
+								OnDelete: gorp.Restrict,
+								Kind:     gorp.Use,
+								Tag:      channel.DirectionRead.Tag(),
+								Targets:  func(h *dirHolder) []channel.Key { return h.Reads },
+							},
+						),
+						gorp.NewKeyReference(
+							gorp.KeyReferenceConfig[string, *dirHolder, channel.Key]{
+								Name:     "writes",
+								Table:    "channel",
+								OnDelete: gorp.Restrict,
+								Kind:     gorp.Use,
+								Tag:      channel.DirectionWrite.Tag(),
+								Targets:  func(h *dirHolder) []channel.Key { return h.Writes },
+							},
+						),
 					},
-				),
-				gorp.NewKeyReference(
-					gorp.KeyReferenceConfig[string, *dirHolder, channel.Key]{
-						Name:     "writes",
-						Table:    "channel",
-						OnDelete: gorp.Restrict,
-						Kind:     gorp.Use,
-						Tag:      channel.DirectionWrite.Tag(),
-						Targets:  func(h *dirHolder) []channel.Key { return h.Writes },
-					},
-				),
-			},
-		}))
-		DeferCleanup(func() { Expect(holders.Close()).To(Succeed()) })
-	})
+				}),
+			)
+			DeferCleanup(func() { Expect(holders.Close()).To(Succeed()) })
+		})
 
-	It("Should name a channel whose uses gain a direction", func(ctx SpecContext) {
-		sigs := MustSucceed(signals.New(signals.Config{
-			DB:      db,
-			Channel: channelSvc,
-			Framer:  nodeFramer,
-		}))
-		Expect(sigs.PublishReferenceChanges(ctx)).To(Succeed())
-		StartRun(sigs.Run)
-		ch := retrieveChannel(ctx, "sy_reference_change")
-		responses := openStreamer(ctx, ch.Key())
-		changes := func() []string {
-			GinkgoHelper()
-			samples := receiveSamples(responses)
-			targets := make([]string, len(samples))
-			for i, s := range samples {
-				targets[i] = string(s)
+		It("Should name a channel whose uses gain a direction", func(ctx SpecContext) {
+			sigs := MustSucceed(signals.New(signals.Config{
+				DB:      db,
+				Channel: channelSvc,
+				Framer:  nodeFramer,
+			}))
+			Expect(sigs.PublishReferenceChanges(ctx)).To(Succeed())
+			StartRun(sigs.Run)
+			ch := retrieveChannel(ctx, "sy_reference_change")
+			responses := openStreamer(ctx, ch.Key())
+			changes := func() []string {
+				GinkgoHelper()
+				samples := receiveSamples(responses)
+				targets := make([]string, len(samples))
+				for i, s := range samples {
+					targets[i] = string(s)
+				}
+				return targets
 			}
-			return targets
-		}
-		createChannel := func() channel.Key {
-			GinkgoHelper()
-			c := channel.Channel{
-				Name:     nextName(),
-				DataType: telem.Float32T,
-				Virtual:  true,
+			createChannel := func() channel.Key {
+				GinkgoHelper()
+				c := channel.Channel{
+					Name:     nextName(),
+					DataType: telem.Float32T,
+					Virtual:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &c)
+				})).To(Succeed())
+				return c.Key()
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &c)
-			})).To(Succeed())
-			return c.Key()
-		}
-		usesOf := func(k channel.Key) []channel.Use {
-			GinkgoHelper()
-			var uses [][]channel.Use
-			Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-				uses, err = channelSvc.Uses(ctx, snap, []channel.Key{k})
-				return err
-			})).To(Succeed())
-			return uses[0]
-		}
-		channelID := func(k channel.Key) string {
-			return resource.ID{
-				Type: resource.TypeChannel,
-				Key:  gorp.FormatKey(k),
-			}.String()
-		}
-		a, b := createChannel(), createChannel()
-		h := dirHolder{Key: nextName(), Reads: []channel.Key{a}}
-		Expect(holders.NewCreate().Entry(&h).Exec(ctx, db)).To(Succeed())
-		Expect(changes()).To(ConsistOf(channelID(a)))
-		holder := gorp.Target{Table: "signals_test_dir_holder", Key: h.Key}
-		Expect(usesOf(a)).To(Equal([]channel.Use{
-			{Holder: holder, Direction: channel.DirectionRead},
-		}))
-		// The holder now writes the channel it reads, as a schematic does when a button
-		// commands the channel that a value node shows.
-		h.Writes = []channel.Key{a}
-		Expect(holders.NewCreate().Entry(&h).Exec(ctx, db)).To(Succeed())
-		Expect(usesOf(a)).To(Equal([]channel.Use{
-			{Holder: holder, Direction: channel.DirectionRead},
-			{Holder: holder, Direction: channel.DirectionWrite},
-		}))
-		// A later commit, so that a missing frame shows as the next frame.
-		other := dirHolder{Key: nextName(), Reads: []channel.Key{b}}
-		Expect(holders.NewCreate().Entry(&other).Exec(ctx, db)).To(Succeed())
-		Expect(changes()).To(ConsistOf(channelID(a)))
-	})
-	It("Should send one bare target for holders whose keys hold colons, digits, and "+
-		"any bytes", func(ctx SpecContext) {
-		sigs := MustSucceed(signals.New(signals.Config{
-			DB:      db,
-			Channel: channelSvc,
-			Framer:  nodeFramer,
-		}))
-		Expect(sigs.PublishReferenceChanges(ctx)).To(Succeed())
-		StartRun(sigs.Run)
-		ch := retrieveChannel(ctx, "sy_reference_change")
-		responses := openStreamer(ctx, ch.Key())
-		c := channel.Channel{Name: nextName(), DataType: telem.Float32T, Virtual: true}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &c)
-		})).To(Succeed())
-		keys := []string{
-			"12:schematic:7", "", "ключ✓\x00\n", strings.Repeat("9:", 5000), ":",
-		}
-		hs := make([]dirHolder, len(keys))
-		for i, k := range keys {
-			hs[i] = dirHolder{Key: k, Reads: []channel.Key{c.Key()}}
-		}
-		Expect(
-			holders.NewCreate().Entries(new(lo.ToSlicePtr(hs))).Exec(ctx, db),
-		).To(Succeed())
-		Expect(receiveSamples(responses)).
-			To(Equal([][]byte{[]byte(c.ResourceID().String())}))
-	})
-})
+			usesOf := func(k channel.Key) []channel.Use {
+				GinkgoHelper()
+				var uses [][]channel.Use
+				Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+					uses, err = channelSvc.Uses(ctx, snap, []channel.Key{k})
+					return err
+				})).To(Succeed())
+				return uses[0]
+			}
+			channelID := func(k channel.Key) string {
+				return resource.ID{
+					Type: resource.TypeChannel,
+					Key:  gorp.FormatKey(k),
+				}.String()
+			}
+			a, b := createChannel(), createChannel()
+			h := dirHolder{Key: nextName(), Reads: []channel.Key{a}}
+			Expect(holders.NewCreate().Entry(&h).Exec(ctx, db)).To(Succeed())
+			Expect(changes()).To(ConsistOf(channelID(a)))
+			holder := gorp.Target{Table: "signals_test_dir_holder", Key: h.Key}
+			Expect(usesOf(a)).To(Equal([]channel.Use{
+				{Holder: holder, Direction: channel.DirectionRead},
+			}))
+			// The holder now writes the channel it reads, as a schematic does when a
+			// button
+			// commands the channel that a value node shows.
+			h.Writes = []channel.Key{a}
+			Expect(holders.NewCreate().Entry(&h).Exec(ctx, db)).To(Succeed())
+			Expect(usesOf(a)).To(Equal([]channel.Use{
+				{Holder: holder, Direction: channel.DirectionRead},
+				{Holder: holder, Direction: channel.DirectionWrite},
+			}))
+			// A later commit, so that a missing frame shows as the next frame.
+			other := dirHolder{Key: nextName(), Reads: []channel.Key{b}}
+			Expect(holders.NewCreate().Entry(&other).Exec(ctx, db)).To(Succeed())
+			Expect(changes()).To(ConsistOf(channelID(a)))
+		})
+		It(
+			"Should send one bare target for holders whose keys hold colons, digits, and "+
+				"any bytes",
+			func(ctx SpecContext) {
+				sigs := MustSucceed(signals.New(signals.Config{
+					DB:      db,
+					Channel: channelSvc,
+					Framer:  nodeFramer,
+				}))
+				Expect(sigs.PublishReferenceChanges(ctx)).To(Succeed())
+				StartRun(sigs.Run)
+				ch := retrieveChannel(ctx, "sy_reference_change")
+				responses := openStreamer(ctx, ch.Key())
+				c := channel.Channel{
+					Name:     nextName(),
+					DataType: telem.Float32T,
+					Virtual:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &c)
+				})).To(Succeed())
+				keys := []string{
+					"12:schematic:7",
+					"",
+					"ключ✓\x00\n",
+					strings.Repeat("9:", 5000),
+					":",
+				}
+				hs := make([]dirHolder, len(keys))
+				for i, k := range keys {
+					hs[i] = dirHolder{Key: k, Reads: []channel.Key{c.Key()}}
+				}
+				Expect(
+					holders.NewCreate().Entries(new(lo.ToSlicePtr(hs))).Exec(ctx, db),
+				).To(Succeed())
+				Expect(receiveSamples(responses)).
+					To(Equal([][]byte{[]byte(c.ResourceID().String())}))
+			},
+		)
+	},
+)

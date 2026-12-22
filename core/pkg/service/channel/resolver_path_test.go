@@ -28,7 +28,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Arc paths", Ordered, func() {
+var _ = Describe("Arc paths", Ordered, ContinueOnFailure, func() {
 	var (
 		db       *gorp.DB
 		svc      *channel.Service

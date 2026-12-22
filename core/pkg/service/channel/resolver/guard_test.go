@@ -32,7 +32,7 @@ import (
 	"go.lsp.dev/protocol"
 )
 
-var _ = Describe("BareGuard", Ordered, func() {
+var _ = Describe("BareGuard", Ordered, ContinueOnFailure, func() {
 	var (
 		db     *gorp.DB
 		svc    *channel.Service

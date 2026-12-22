@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Where", Ordered, func() {
+var _ = Describe("Where", Ordered, ContinueOnFailure, func() {
 	var (
 		v   vectors.Vectors[rack.Rack, rack.Where]
 		db  *gorp.DB

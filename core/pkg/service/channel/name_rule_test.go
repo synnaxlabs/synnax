@@ -24,7 +24,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Name rule", Ordered, func() {
+var _ = Describe("Name rule", Ordered, ContinueOnFailure, func() {
 	var (
 		db       *gorp.DB
 		groupSvc *group.Service

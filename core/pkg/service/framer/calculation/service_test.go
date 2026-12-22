@@ -51,7 +51,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Calculation", Ordered, func() {
+var _ = Describe("Calculation", Ordered, ContinueOnFailure, func() {
 	var (
 		c            *calculation.Service
 		dist         testutil.Node

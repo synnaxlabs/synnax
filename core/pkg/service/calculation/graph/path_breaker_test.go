@@ -25,82 +25,93 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func() {
-	var (
-		pdb     *gorp.DB
-		psvc    *channel.Service
-		pstatus *status.Service
-		pgroups *group.Service
-		pcalcs  calctestutil.Creator
-		p       services
-		stand   group.Key
-	)
-	const standDir = "heal_stand"
-	BeforeAll(func(ctx SpecContext) {
-		ShouldNotLeakGoroutines()
-		p = openServices(ctx)
-		pdb, psvc, pgroups = p.db, p.channel, p.groups
-		pstatus, pcalcs = p.status, p.calcs
-		g := group.Group{Name: standDir, Scope: resource.TypeChannel}
-		Expect(pdb.WithTx(ctx, func(tx gorp.Tx) error {
-			return pgroups.NewWriter(tx).Create(ctx, &g)
-		})).To(Succeed())
-		stand = g.Key
-	})
-	// create makes the channel name in the stand folder, or at the top level when
-	// inStand is false.
-	create := func(ctx SpecContext, name string, inStand bool) channel.Channel {
-		GinkgoHelper()
-		ch := channel.Channel{Name: name, DataType: telem.Int64T, Virtual: true}
-		if inStand {
-			ch.Group = &stand
+var _ = Describe(
+	"Bare paths in the calculation graph (breaker)",
+	Ordered,
+	ContinueOnFailure,
+	func() {
+		var (
+			pdb     *gorp.DB
+			psvc    *channel.Service
+			pstatus *status.Service
+			pgroups *group.Service
+			pcalcs  calctestutil.Creator
+			p       services
+			stand   group.Key
+		)
+		const standDir = "heal_stand"
+		BeforeAll(func(ctx SpecContext) {
+			ShouldNotLeakGoroutines()
+			p = openServices(ctx)
+			pdb, psvc, pgroups = p.db, p.channel, p.groups
+			pstatus, pcalcs = p.status, p.calcs
+			g := group.Group{Name: standDir, Scope: resource.TypeChannel}
+			Expect(pdb.WithTx(ctx, func(tx gorp.Tx) error {
+				return pgroups.NewWriter(tx).Create(ctx, &g)
+			})).To(Succeed())
+			stand = g.Key
+		})
+		// create makes the channel name in the stand folder, or at the top level when
+		// inStand is false.
+		create := func(ctx SpecContext, name string, inStand bool) channel.Channel {
+			GinkgoHelper()
+			ch := channel.Channel{Name: name, DataType: telem.Int64T, Virtual: true}
+			if inStand {
+				ch.Group = &stand
+			}
+			Expect(pdb.WithTx(ctx, func(tx gorp.Tx) error {
+				return psvc.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			return ch
 		}
-		Expect(pdb.WithTx(ctx, func(tx gorp.Tx) error {
-			return psvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-		return ch
-	}
-	deleteKey := func(ctx SpecContext, key channel.Key) {
-		GinkgoHelper()
-		Expect(pdb.WithTx(ctx, func(tx gorp.Tx) error {
-			return psvc.NewWriter(tx).Delete(ctx, key, false)
-		})).To(Succeed())
-	}
-	hasStatus := func(ctx SpecContext, key channel.Key) bool {
-		GinkgoHelper()
-		c := MustSucceed(pcalcs.CalculationOf(ctx, key))
-		var statuses []calculation.Status
-		Expect(pstatus.NewRetrieve[struct{}]().
-			Where(status.MatchOwners[struct{}](calculation.ResourceID(c.Key))).
-			Entries(&statuses).
-			Exec(ctx, pdb)).To(Succeed())
-		return len(statuses) > 0
-	}
+		deleteKey := func(ctx SpecContext, key channel.Key) {
+			GinkgoHelper()
+			Expect(pdb.WithTx(ctx, func(tx gorp.Tx) error {
+				return psvc.NewWriter(tx).Delete(ctx, key, false)
+			})).To(Succeed())
+		}
+		hasStatus := func(ctx SpecContext, key channel.Key) bool {
+			GinkgoHelper()
+			c := MustSucceed(pcalcs.CalculationOf(ctx, key))
+			var statuses []calculation.Status
+			Expect(pstatus.NewRetrieve[struct{}]().
+				Where(status.MatchOwners[struct{}](calculation.ResourceID(c.Key))).
+				Entries(&statuses).
+				Exec(ctx, pdb)).To(Succeed())
+			return len(statuses) > 0
+		}
 
-	DescribeTable("G1 heals a calculation when the channel at its path is made again",
-		func(ctx SpecContext, dep, ref string, inStand bool) {
-			p.openGraph(ctx)
-			first := create(ctx, dep, inStand)
-			calc := MustSucceed(pcalcs.Create(
-				ctx,
-				calctestutil.Calculation{
-					Name:       dep + "_calc",
-					DataType:   telem.Int64T,
-					Expression: "return " + ref + " + 1",
-				},
-			))
-			By("Deleting the channel that the calculation reads")
-			deleteKey(ctx, first.Key())
-			Eventually(func() bool { return hasStatus(ctx, calc.Key()) },
-				2*time.Second, 10*time.Millisecond).Should(BeTrue())
-			By("Making the channel again under the same path")
-			second := create(ctx, dep, inStand)
-			Expect(second.Key()).ToNot(Equal(first.Key()))
-			Eventually(func() bool { return hasStatus(ctx, calc.Key()) },
-				2*time.Second, 10*time.Millisecond).Should(BeFalse(),
-				"the calculation that reads %s still has an error status", ref)
-		},
-		Entry("control: a bare name at the top level", "heal_name", "heal_name", false),
-		Entry("a bare path", "heal_path", standDir+".heal_path", true),
-	)
-})
+		DescribeTable(
+			"G1 heals a calculation when the channel at its path is made again",
+			func(ctx SpecContext, dep, ref string, inStand bool) {
+				p.openGraph(ctx)
+				first := create(ctx, dep, inStand)
+				calc := MustSucceed(pcalcs.Create(
+					ctx,
+					calctestutil.Calculation{
+						Name:       dep + "_calc",
+						DataType:   telem.Int64T,
+						Expression: "return " + ref + " + 1",
+					},
+				))
+				By("Deleting the channel that the calculation reads")
+				deleteKey(ctx, first.Key())
+				Eventually(func() bool { return hasStatus(ctx, calc.Key()) },
+					2*time.Second, 10*time.Millisecond).Should(BeTrue())
+				By("Making the channel again under the same path")
+				second := create(ctx, dep, inStand)
+				Expect(second.Key()).ToNot(Equal(first.Key()))
+				Eventually(func() bool { return hasStatus(ctx, calc.Key()) },
+					2*time.Second, 10*time.Millisecond).Should(BeFalse(),
+					"the calculation that reads %s still has an error status", ref)
+			},
+			Entry(
+				"control: a bare name at the top level",
+				"heal_name",
+				"heal_name",
+				false,
+			),
+			Entry("a bare path", "heal_path", standDir+".heal_path", true),
+		)
+	},
+)

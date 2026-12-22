@@ -20,7 +20,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Chained renames", Ordered, func() {
+var _ = Describe("Chained renames", Ordered, ContinueOnFailure, func() {
 	var (
 		db  *gorp.DB
 		svc *channel.Service

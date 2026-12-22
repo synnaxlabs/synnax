@@ -25,7 +25,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Actions", Ordered, func() {
+var _ = Describe("Actions", Ordered, ContinueOnFailure, func() {
 	var (
 		dist     testutil.Node
 		db       *gorp.DB

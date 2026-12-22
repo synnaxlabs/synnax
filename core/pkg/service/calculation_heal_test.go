@@ -27,7 +27,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Calculation heal", Ordered, func() {
+var _ = Describe("Calculation heal", Ordered, ContinueOnFailure, func() {
 	var (
 		layer *service.Layer
 		db    *gorp.DB

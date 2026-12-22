@@ -28,7 +28,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Moves", Ordered, func() {
+var _ = Describe("Moves", Ordered, ContinueOnFailure, func() {
 	var (
 		db    *gorp.DB
 		layer *service.Layer

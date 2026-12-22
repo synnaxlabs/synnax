@@ -27,7 +27,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Check: delete notes", Ordered, func() {
+var _ = Describe("Check: delete notes", Ordered, ContinueOnFailure, func() {
 	var (
 		layer *service.Layer
 		db    *gorp.DB

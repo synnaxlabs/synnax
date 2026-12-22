@@ -49,7 +49,7 @@ type pathVectors struct {
 	Cases       []pathCase `json:"cases"`
 }
 
-var _ = Describe("Paths", Ordered, func() {
+var _ = Describe("Paths", Ordered, ContinueOnFailure, func() {
 	var (
 		db                *gorp.DB
 		groupSvc          *group.Service

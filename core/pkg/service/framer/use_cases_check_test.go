@@ -707,94 +707,105 @@ var _ = Describe("Check: a later stream of a running operation", func() {
 
 // A held value from the first session of a channel lasts through a change of the
 // channel's data type, a change of its writer, and a restart of the Core.
-var _ = Describe("Check: a value held for the whole life of a rig", Ordered, func() {
-	var store storagetestutil.Layer
-	BeforeAll(func() {
-		ShouldNotLeakGoroutines()
-		store = DeferClose(storagetestutil.OpenLayer(context.Background()))
-	})
-	// step writes one pressure sample at each second with a writer of its own, and
-	// expects an output with the offset of 1000 on top at each, live.
-	step := func(
-		ctx context.Context,
-		c *useCore,
-		s useStream,
-		output channel.Channel,
-		subject string,
-		seconds []float64,
-	) {
-		GinkgoHelper()
-		pressure := c.named(ctx, channel.MatchNames("pressure"))
-		w := c.openWriter(
-			ctx,
-			subject,
-			seconds[0],
-			channel.Keys{pressure.Index(), pressure.Key()},
-		)
-		var got []useOutput
-		want := make([]useOutput, 0, len(seconds))
-		for _, at := range seconds {
-			want = append(want, useOutput{at, at + 1000})
-			Expect(w.Write(frame.NewMulti(
+var _ = Describe(
+	"Check: a value held for the whole life of a rig",
+	Ordered,
+	ContinueOnFailure,
+	func() {
+		var store storagetestutil.Layer
+		BeforeAll(func() {
+			ShouldNotLeakGoroutines()
+			store = DeferClose(storagetestutil.OpenLayer(context.Background()))
+		})
+		// step writes one pressure sample at each second with a writer of its own, and
+		// expects an output with the offset of 1000 on top at each, live.
+		step := func(
+			ctx context.Context,
+			c *useCore,
+			s useStream,
+			output channel.Channel,
+			subject string,
+			seconds []float64,
+		) {
+			GinkgoHelper()
+			pressure := c.named(ctx, channel.MatchNames("pressure"))
+			w := c.openWriter(
+				ctx,
+				subject,
+				seconds[0],
 				channel.Keys{pressure.Index(), pressure.Key()},
-				[]telem.Series{telem.NewSeriesV(useStamp(at)), telem.NewSeriesV(at)},
-			))).To(BeTrue())
-			for len(got) < len(want) {
-				got = outputsOf(s.next("no output at %v s", at), output, got)
+			)
+			var got []useOutput
+			want := make([]useOutput, 0, len(seconds))
+			for _, at := range seconds {
+				want = append(want, useOutput{at, at + 1000})
+				Expect(w.Write(frame.NewMulti(
+					channel.Keys{pressure.Index(), pressure.Key()},
+					[]telem.Series{
+						telem.NewSeriesV(useStamp(at)),
+						telem.NewSeriesV(at),
+					},
+				))).To(BeTrue())
+				for len(got) < len(want) {
+					got = outputsOf(s.next("no output at %v s", at), output, got)
+				}
 			}
+			Expect(got).To(Equal(want))
+			Expect(w.Close()).To(Succeed())
 		}
-		Expect(got).To(Equal(want))
-		Expect(w.Close()).To(Succeed())
-	}
-	setType := func(ctx context.Context, c *useCore, dt telem.DataType) {
-		GinkgoHelper()
-		offset := c.named(ctx, channel.MatchNames("offset"))
-		Expect(c.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return c.cfg.Channel.NewWriter(tx).ChangeDataType(ctx, offset.Key(), dt)
-		})).To(Succeed())
-	}
+		setType := func(ctx context.Context, c *useCore, dt telem.DataType) {
+			GinkgoHelper()
+			offset := c.named(ctx, channel.MatchNames("offset"))
+			Expect(c.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return c.cfg.Channel.NewWriter(tx).ChangeDataType(ctx, offset.Key(), dt)
+			})).To(Succeed())
+		}
 
-	It("Should hold it for a new writer and a new data type", func(ctx SpecContext) {
-		c := openUseCore(ctx, distribution.LayerConfig{Storage: store.Layer})
-		c.stored(ctx, "pressure", telem.Float64T)
-		offset := c.stored(ctx, "offset", telem.Int32T)
-		output := c.calculation(ctx, "use_out", "pressure + f64(offset)")
-		w := c.openWriter(ctx, "operator", 0, offset)
-		Expect(w.Write(frame.NewMulti(offset, []telem.Series{
-			telem.NewSeriesV(useStamp(0)), telem.NewSeriesV[int32](1000),
-		}))).To(BeTrue())
-		Expect(w.Close()).To(Succeed())
-		s := c.stream(ctx, output)
-		step(ctx, c, s, output, "first", useEvery(1, 1, 20))
-		step(ctx, c, s, output, "second", useEvery(1, 1000, 1020))
-		s.close()
-		setType(ctx, c, telem.Float64T)
-		s = c.stream(ctx, output)
-		step(ctx, c, s, output, "first", useEvery(1, 2000, 2020))
-		s.close()
-		Expect(c.history(ctx, output, 2005, 2006)).
-			To(Equal([]useOutput{{2005, 3005}, {2006, 3006}}))
-	})
-
-	It("Should hold it after a restart", func(ctx SpecContext) {
-		c := openUseCore(ctx, distribution.LayerConfig{Storage: store.Layer})
-		output := c.named(ctx, channel.MatchNames("use_out"))
-		s := c.stream(ctx, output)
-		step(ctx, c, s, output, "first", useEvery(1, 90_000, 90_020))
-		s.close()
-		seconds := slices.Concat(
-			useEvery(1, 1, 20),
-			useEvery(1, 1000, 1020),
-			useEvery(1, 2000, 2020),
-			useEvery(1, 90_000, 90_020),
+		It(
+			"Should hold it for a new writer and a new data type",
+			func(ctx SpecContext) {
+				c := openUseCore(ctx, distribution.LayerConfig{Storage: store.Layer})
+				c.stored(ctx, "pressure", telem.Float64T)
+				offset := c.stored(ctx, "offset", telem.Int32T)
+				output := c.calculation(ctx, "use_out", "pressure + f64(offset)")
+				w := c.openWriter(ctx, "operator", 0, offset)
+				Expect(w.Write(frame.NewMulti(offset, []telem.Series{
+					telem.NewSeriesV(useStamp(0)), telem.NewSeriesV[int32](1000),
+				}))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+				s := c.stream(ctx, output)
+				step(ctx, c, s, output, "first", useEvery(1, 1, 20))
+				step(ctx, c, s, output, "second", useEvery(1, 1000, 1020))
+				s.close()
+				setType(ctx, c, telem.Float64T)
+				s = c.stream(ctx, output)
+				step(ctx, c, s, output, "first", useEvery(1, 2000, 2020))
+				s.close()
+				Expect(c.history(ctx, output, 2005, 2006)).
+					To(Equal([]useOutput{{2005, 3005}, {2006, 3006}}))
+			},
 		)
-		want := make([]useOutput, 0, len(seconds))
-		for _, at := range seconds {
-			want = append(want, useOutput{at, at + 1000})
-		}
-		Expect(c.history(ctx, output, 0, 90_020)).To(Equal(want))
-	})
-})
+
+		It("Should hold it after a restart", func(ctx SpecContext) {
+			c := openUseCore(ctx, distribution.LayerConfig{Storage: store.Layer})
+			output := c.named(ctx, channel.MatchNames("use_out"))
+			s := c.stream(ctx, output)
+			step(ctx, c, s, output, "first", useEvery(1, 90_000, 90_020))
+			s.close()
+			seconds := slices.Concat(
+				useEvery(1, 1, 20),
+				useEvery(1, 1000, 1020),
+				useEvery(1, 2000, 2020),
+				useEvery(1, 90_000, 90_020),
+			)
+			want := make([]useOutput, 0, len(seconds))
+			for _, at := range seconds {
+				want = append(want, useOutput{at, at + 1000})
+			}
+			Expect(c.history(ctx, output, 0, 90_020)).To(Equal(want))
+		})
+	},
+)
 
 // An echo, a calculation of the timing input alone, tells which stamps a live read got.
 var _ = Describe("Check: a calculation opened while its inputs stream", func() {

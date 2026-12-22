@@ -83,7 +83,7 @@ func overwrite(disk fs.FS, ch channel.Channel, from, to []telem.TimeStamp) {
 	Expect(found).To(Equal(1))
 }
 
-var _ = Describe("Pacer", Ordered, func() {
+var _ = Describe("Pacer", Ordered, ContinueOnFailure, func() {
 	var (
 		node        testutil.Node
 		iteratorSvc *iterator.Service
@@ -864,11 +864,50 @@ var _ = Describe("Pacer", Ordered, func() {
 
 			It("Should give all the values of one stamp together, past the chunk size",
 				func(ctx SpecContext) {
-					_, index := create(ctx, "equal_fast", span(1, 10), seconds)
+					fast, index := create(ctx, "equal_fast", span(1, 10), seconds)
 					overwrite(disk, index, stampsAt(span(1, 10)...),
 						stampsAt(1, 2, 3, 4, 5, 5, 5, 8, 9, 10))
 					create(ctx, "equal_slow", span(1, 3), tens)
 					calc := paced(ctx, "equal", "equal_fast + equal_slow")
+					for _, keys := range [][]channel.Key{{fast.Key(), index.Key()}, {calc}} {
+						read := open(ctx, 2, keys...)
+						for range 6 {
+							ok := read.Prev(iterator.AutoSpan)
+							GinkgoWriter.Println(
+								"DIAG",
+								keys,
+								"ok",
+								ok,
+								"error",
+								read.Error(),
+							)
+							for key, got := range read.Value().Entries() {
+								GinkgoWriter.Println("DIAG  ", key, got.TimeRange, got)
+							}
+							if !ok {
+								break
+							}
+						}
+						read.SeekFirst()
+						for range 8 {
+							ok := read.Next(iterator.AutoSpan)
+							GinkgoWriter.Println(
+								"DIAG forward",
+								keys,
+								"ok",
+								ok,
+								"error",
+								read.Error(),
+							)
+							for key, got := range read.Value().Entries() {
+								GinkgoWriter.Println("DIAG  ", key, got.TimeRange, got)
+							}
+							if !ok {
+								break
+							}
+						}
+						GinkgoWriter.Println("DIAG close", read.Close())
+					}
 					iter := open(ctx, 2, calc)
 					Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
 					Expect(values(iter.Value().Get(calc).Series)).

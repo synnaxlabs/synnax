@@ -21,7 +21,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Planned delete", Ordered, func() {
+var _ = Describe("Planned delete", Ordered, ContinueOnFailure, func() {
 	var (
 		db  *gorp.DB
 		svc *channel.Service

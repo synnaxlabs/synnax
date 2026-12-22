@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-var _ = Describe("Path allocations", Ordered, func() {
+var _ = Describe("Path allocations", Ordered, ContinueOnFailure, func() {
 	var (
 		db  *gorp.DB
 		svc *group.Service

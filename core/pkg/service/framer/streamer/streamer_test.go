@@ -42,7 +42,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Streamer", Ordered, func() {
+var _ = Describe("Streamer", Ordered, ContinueOnFailure, func() {
 	var (
 		node         testutil.Node
 		channelSvc   *channel.Service

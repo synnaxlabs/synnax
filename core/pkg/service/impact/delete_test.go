@@ -40,7 +40,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Delete", Ordered, func() {
+var _ = Describe("Delete", Ordered, ContinueOnFailure, func() {
 	var (
 		layer *service.Layer
 		db    *gorp.DB

@@ -303,7 +303,7 @@ func setStatus(
 	})).To(Succeed())
 }
 
-var _ = Describe("Task", Ordered, func() {
+var _ = Describe("Task", Ordered, ContinueOnFailure, func() {
 	var (
 		db          *gorp.DB
 		svc         *task.Service

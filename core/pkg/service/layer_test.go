@@ -1910,7 +1910,7 @@ var _ = Describe("Workspace-era upgrade", func() {
 	)
 })
 
-var _ = Describe("Resource search", Ordered, func() {
+var _ = Describe("Resource search", Ordered, ContinueOnFailure, func() {
 	var (
 		layer *service.Layer
 		db    *gorp.DB
@@ -2202,7 +2202,7 @@ var _ = Describe("Resource search", Ordered, func() {
 	})
 })
 
-var _ = Describe("Group moves", Ordered, func() {
+var _ = Describe("Group moves", Ordered, ContinueOnFailure, func() {
 	var (
 		l      *service.Layer
 		db     *gorp.DB

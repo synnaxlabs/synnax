@@ -212,7 +212,7 @@ var _ = Describe("Resource helpers", func() {
 	})
 })
 
-var _ = Describe("Resource", Ordered, func() {
+var _ = Describe("Resource", Ordered, ContinueOnFailure, func() {
 	Describe("ResourceID", func() {
 		It(
 			"Should correctly return the resource.ID for the specified channel",

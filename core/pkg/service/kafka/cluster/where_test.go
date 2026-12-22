@@ -22,7 +22,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Where", Ordered, func() {
+var _ = Describe("Where", Ordered, ContinueOnFailure, func() {
 	var (
 		v       vectors.Vectors[cluster.Cluster, cluster.Where]
 		whereDB *gorp.DB

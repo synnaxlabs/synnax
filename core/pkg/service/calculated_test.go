@@ -22,7 +22,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Calculated line", Ordered, func() {
+var _ = Describe("Calculated line", Ordered, ContinueOnFailure, func() {
 	var (
 		n      testutil.Node
 		l      *service.Layer

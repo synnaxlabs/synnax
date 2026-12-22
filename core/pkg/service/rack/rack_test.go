@@ -246,7 +246,7 @@ var _ = Describe("Dependents", func() {
 	})
 })
 
-var _ = Describe("Rack", Ordered, func() {
+var _ = Describe("Rack", Ordered, ContinueOnFailure, func() {
 	var (
 		writer rack.Writer
 		tx     gorp.Tx

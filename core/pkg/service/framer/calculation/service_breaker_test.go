@@ -33,7 +33,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Calculation breaker", Ordered, func() {
+var _ = Describe("Calculation breaker", Ordered, ContinueOnFailure, func() {
 	var (
 		c          *calculation.Service
 		dist       testutil.Node

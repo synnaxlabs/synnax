@@ -78,7 +78,7 @@ func inProject[E any](entries []E, project func(E) *project.Key, proj project.Ke
 	return found[0]
 }
 
-var _ = Describe("Channel paths in files", Ordered, func() {
+var _ = Describe("Channel paths in files", Ordered, ContinueOnFailure, func() {
 	var (
 		l    *service.Layer
 		db   *gorp.DB

@@ -30,7 +30,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Calculation heal breaker", Ordered, func() {
+var _ = Describe("Calculation heal breaker", Ordered, ContinueOnFailure, func() {
 	var (
 		layer *service.Layer
 		db    *gorp.DB

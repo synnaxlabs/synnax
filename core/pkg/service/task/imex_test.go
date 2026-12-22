@@ -123,7 +123,7 @@ func openStack(ctx context.Context, rackName string, excluded ...string) stack {
 // stampedRoutingKey is the routing key in testdata/import_typed_stamped.json.
 const stampedRoutingKey = "5a3c0e7d-91b4-4f2e-8d6a-3b7f0c1e2d48"
 
-var _ = Describe("ImEx", Ordered, func() {
+var _ = Describe("ImEx", Ordered, ContinueOnFailure, func() {
 	var (
 		db        *gorp.DB
 		configs   config.Registry

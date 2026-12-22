@@ -48,7 +48,7 @@ func saveReport(context.Context, channel.Key, string, calculator.Status) bool {
 	return true
 }
 
-var _ = Describe("Calculator", Ordered, func() {
+var _ = Describe("Calculator", Ordered, ContinueOnFailure, func() {
 	var (
 		db         *gorp.DB
 		channelSvc *channel.Service

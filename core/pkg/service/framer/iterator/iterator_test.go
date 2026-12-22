@@ -100,7 +100,7 @@ func merged(series []telem.Series) telem.Series {
 	return telem.Series{DataType: dt, Data: telem.MultiSeries{Series: series}.Data()}
 }
 
-var _ = Describe("StreamIterator", Ordered, func() {
+var _ = Describe("StreamIterator", Ordered, ContinueOnFailure, func() {
 	var (
 		node        testutil.Node
 		iteratorSvc *iterator.Service

@@ -22,7 +22,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Resources", Ordered, func() {
+var _ = Describe("Resources", Ordered, ContinueOnFailure, func() {
 	var s stack
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()

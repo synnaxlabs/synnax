@@ -38,7 +38,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Compile keys", Ordered, func() {
+var _ = Describe("Compile keys", Ordered, ContinueOnFailure, func() {
 	var in, out, other channel.Channel
 	createArc := func(ctx SpecContext, t arc.Type, b arc.Base) arc.Arc {
 		GinkgoHelper()

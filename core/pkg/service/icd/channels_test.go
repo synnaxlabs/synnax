@@ -25,7 +25,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("ReadChannels", Ordered, func() {
+var _ = Describe("ReadChannels", Ordered, ContinueOnFailure, func() {
 	var (
 		core     testutil.Node
 		channels v0.Channels

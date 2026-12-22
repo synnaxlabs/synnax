@@ -40,7 +40,7 @@ func program(key, nodeType string, channels types.Channels) arc.Program {
 	return arc.Program{Nodes: []ir.Node{{Key: key, Type: nodeType, Channels: channels}}}
 }
 
-var _ = Describe("Dependencies", Ordered, func() {
+var _ = Describe("Dependencies", Ordered, ContinueOnFailure, func() {
 	var (
 		db         *gorp.DB
 		channelSvc *channel.Service

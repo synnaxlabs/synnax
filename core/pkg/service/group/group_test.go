@@ -61,7 +61,7 @@ func noteReference() *gorp.KeyReference[string, *note, group.Key] {
 	})
 }
 
-var _ = Describe("Group", Ordered, func() {
+var _ = Describe("Group", Ordered, ContinueOnFailure, func() {
 	var (
 		db  *gorp.DB
 		svc *group.Service

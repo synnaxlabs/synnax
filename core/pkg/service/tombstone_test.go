@@ -48,7 +48,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Channel tombstones", Ordered, func() {
+var _ = Describe("Channel tombstones", Ordered, ContinueOnFailure, func() {
 	var (
 		layer *service.Layer
 		db    *gorp.DB

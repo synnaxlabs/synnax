@@ -33,7 +33,7 @@ type (
 	breaker3Float float64
 )
 
-var _ = Describe("Channel reference breaker 3", Ordered, func() {
+var _ = Describe("Channel reference breaker 3", Ordered, ContinueOnFailure, func() {
 	var (
 		k    channel.Key
 		made int

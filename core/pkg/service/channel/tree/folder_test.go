@@ -32,7 +32,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Folder edits", Ordered, func() {
+var _ = Describe("Folder edits", Ordered, ContinueOnFailure, func() {
 	var (
 		db       *gorp.DB
 		groups   *group.Service

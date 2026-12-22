@@ -50,7 +50,7 @@ func recordOf(holder gorp.Target) resource.ID {
 	return resource.ID{Type: resource.Type(holder.Table), Key: holder.Key}
 }
 
-var _ = Describe("Service", Ordered, func() {
+var _ = Describe("Service", Ordered, ContinueOnFailure, func() {
 	var (
 		db       *gorp.DB
 		channels *channel.Service

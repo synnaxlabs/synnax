@@ -31,7 +31,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Visualization exports", Ordered, func() {
+var _ = Describe("Visualization exports", Ordered, ContinueOnFailure, func() {
 	var (
 		l    *service.Layer
 		db   *gorp.DB

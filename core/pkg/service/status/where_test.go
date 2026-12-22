@@ -24,7 +24,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Where", Ordered, func() {
+var _ = Describe("Where", Ordered, ContinueOnFailure, func() {
 	var (
 		svc      *status.Service
 		labelSvc *label.Service

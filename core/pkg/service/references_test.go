@@ -55,7 +55,7 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 )
 
-var _ = Describe("References", Ordered, func() {
+var _ = Describe("References", Ordered, ContinueOnFailure, func() {
 	var (
 		layer *service.Layer
 		db    *gorp.DB

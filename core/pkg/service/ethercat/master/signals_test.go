@@ -20,7 +20,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Signals", Ordered, func() {
+var _ = Describe("Signals", Ordered, ContinueOnFailure, func() {
 	var (
 		env *svctestutil.Signals
 		svc *master.Service

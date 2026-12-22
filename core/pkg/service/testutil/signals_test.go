@@ -101,7 +101,7 @@ var _ = Describe("Signals", func() {
 	})
 })
 
-var _ = Describe("ItPublishesEntries", Ordered, func() {
+var _ = Describe("ItPublishesEntries", Ordered, ContinueOnFailure, func() {
 	var (
 		env *testutil.Signals
 		svc *device.Service

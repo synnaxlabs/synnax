@@ -23,7 +23,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Creator", Ordered, func() {
+var _ = Describe("Creator", Ordered, ContinueOnFailure, func() {
 	var (
 		creator  Creator
 		input    string

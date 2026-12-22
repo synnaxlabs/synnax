@@ -36,7 +36,7 @@ type displayHolder struct {
 
 func (h displayHolder) GorpKey() string { return h.Key }
 
-var _ = Describe("Tombstone", Ordered, func() {
+var _ = Describe("Tombstone", Ordered, ContinueOnFailure, func() {
 	var (
 		db       *gorp.DB
 		svc      *channel.Service

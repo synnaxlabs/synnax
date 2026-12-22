@@ -23,7 +23,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Compile keys check 2", Ordered, func() {
+var _ = Describe("Compile keys check 2", Ordered, ContinueOnFailure, func() {
 	var in, out channel.Channel
 	createArc := func(ctx SpecContext, name, raw string) arc.Key {
 		GinkgoHelper()

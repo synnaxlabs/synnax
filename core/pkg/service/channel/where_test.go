@@ -41,7 +41,7 @@ type record struct {
 	Calculated  bool           `json:"calculated"`
 }
 
-var _ = Describe("Where", Ordered, func() {
+var _ = Describe("Where", Ordered, ContinueOnFailure, func() {
 	var (
 		v      vectors.Vectors[record, channel.Where]
 		chSvc  *channel.Service

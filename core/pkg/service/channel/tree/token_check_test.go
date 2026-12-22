@@ -30,7 +30,7 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-var _ = Describe("Tree edit token checks", Ordered, func() {
+var _ = Describe("Tree edit token checks", Ordered, ContinueOnFailure, func() {
 	var (
 		db       *gorp.DB
 		channels *channel.Service

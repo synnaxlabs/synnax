@@ -24,7 +24,7 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-var _ = Describe("Policies", Ordered, func() {
+var _ = Describe("Policies", Ordered, ContinueOnFailure, func() {
 	var (
 		db *gorp.DB
 		// all maps every reference to the channel table to PolicyKeep.

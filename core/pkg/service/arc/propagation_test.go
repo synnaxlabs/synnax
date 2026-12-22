@@ -30,7 +30,7 @@ import (
 	"go.lsp.dev/uri"
 )
 
-var _ = Describe("Change propagation", Ordered, func() {
+var _ = Describe("Change propagation", Ordered, ContinueOnFailure, func() {
 	const (
 		moduleV1 = "export func f() {t u8} i64 { return 1 }"
 		moduleV2 = "export func f() {t u8} i64 { return 2 }"

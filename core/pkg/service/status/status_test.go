@@ -33,7 +33,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Status", Ordered, func() {
+var _ = Describe("Status", Ordered, ContinueOnFailure, func() {
 	var (
 		store    kv.DB
 		db       *gorp.DB

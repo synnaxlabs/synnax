@@ -30,7 +30,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("KV", Ordered, func() {
+var _ = Describe("KV", Ordered, ContinueOnFailure, func() {
 	var (
 		db        *gorp.DB
 		rangerSvc *ranger.Service

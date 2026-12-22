@@ -30,7 +30,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Unique names", Ordered, func() {
+var _ = Describe("Unique names", Ordered, ContinueOnFailure, func() {
 	var (
 		db     *gorp.DB
 		svc    *channel.Service

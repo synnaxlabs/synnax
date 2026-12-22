@@ -23,7 +23,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Retrieve", Ordered, func() {
+var _ = Describe("Retrieve", Ordered, ContinueOnFailure, func() {
 	var (
 		db  *gorp.DB
 		svc *channel.Service

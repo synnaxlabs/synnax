@@ -39,7 +39,7 @@ type linkHolder struct {
 	Frozen  v0.Key                 `json:"frozen,omitzero"`
 }
 
-var _ = Describe("Links", Ordered, func() {
+var _ = Describe("Links", Ordered, ContinueOnFailure, func() {
 	var (
 		db         *gorp.DB
 		groupSvc   *group.Service
@@ -493,7 +493,7 @@ var _ = Describe("Links", Ordered, func() {
 	})
 })
 
-var _ = Describe("Links of names of digits only", Ordered, func() {
+var _ = Describe("Links of names of digits only", Ordered, ContinueOnFailure, func() {
 	var (
 		db       *gorp.DB
 		svc      *channel.Service

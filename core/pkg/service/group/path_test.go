@@ -24,7 +24,7 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-var _ = Describe("Paths", Ordered, func() {
+var _ = Describe("Paths", Ordered, ContinueOnFailure, func() {
 	var (
 		db  *gorp.DB
 		svc *group.Service
@@ -121,7 +121,7 @@ var _ = Describe("Paths", Ordered, func() {
 	})
 })
 
-var _ = Describe("Within", Ordered, func() {
+var _ = Describe("Within", Ordered, ContinueOnFailure, func() {
 	var (
 		db                                   *gorp.DB
 		svc                                  *group.Service

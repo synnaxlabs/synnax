@@ -122,7 +122,7 @@ func refHolderReferences() []gorp.Reference[string, *refHolder] {
 	}
 }
 
-var _ = Describe("PublishReferenceChanges", Ordered, func() {
+var _ = Describe("PublishReferenceChanges", Ordered, ContinueOnFailure, func() {
 	var holders *gorp.Table[string, *refHolder]
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
