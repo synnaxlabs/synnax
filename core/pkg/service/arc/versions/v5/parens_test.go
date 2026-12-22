@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/gomega"
 	graph "github.com/synnaxlabs/arc/graph/versions/v1"
 	"github.com/synnaxlabs/arc/ir"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
@@ -73,14 +72,13 @@ var _ = Describe("TouchArc", func() {
 		Expect(bodyOf(old)).To(Equal("return twice (x)"))
 	})
 
-	It("Should lex with the config that it is given", func() {
-		cfg := parser.Config{AllowDashedNames: true}
+	It("Should keep a name with a dash whole", func() {
 		a := textArc(text.Text{Raw: "half (tank-pt) -> out"})
-		Expect(textOf(v5.TouchArc(a, cfg).Base()).Raw).To(Equal("half(tank-pt) -> out"))
+		Expect(textOf(v5.TouchArc(a).Base()).Raw).To(Equal("half(tank-pt) -> out"))
 	})
 })
 
-var _ = Describe("NewParenMigration", func() {
+var _ = Describe("ParenMigration", func() {
 	It("Should make the parens of each stored Arc touch", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
@@ -95,7 +93,7 @@ var _ = Describe("NewParenMigration", func() {
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
 			Namespace:  "Arc",
-			Migrations: []gorp.Migration{v5.NewParenMigration(parser.Config{})},
+			Migrations: []gorp.Migration{v5.ParenMigration},
 		})).To(Succeed())
 		stored := func(key v5.Key) v5.Arc {
 			GinkgoHelper()

@@ -83,9 +83,8 @@ var _ = Describe("AddInline", func() {
 			To(Equal("trig => inline stage { 1 -> "))
 	})
 
-	It("Should keep a name with a dash whole when the config allows it", func() {
-		cfg := parser.Config{AllowDashedNames: true}
-		Expect(v4.AddInline("tank-pt > 1 => stage { 1 -> vent-cmd }", cfg)).
+	It("Should keep a name with a dash whole", func() {
+		Expect(v4.AddInline("tank-pt > 1 => stage { 1 -> vent-cmd }")).
 			To(Equal("tank-pt > 1 => inline stage { 1 -> vent-cmd }"))
 	})
 

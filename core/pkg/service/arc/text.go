@@ -127,7 +127,7 @@ func (s *Service) AnalyzeText(
 		Exec(ctx, snap); err != nil {
 		return nil, false, err
 	}
-	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
+	cfg := parser.Config{}
 	parsed, diag := arctext.Parse(arctext.Text{Raw: src}, cfg)
 	if parses := diag == nil || diag.Ok(); !parses {
 		channels := symbol.NewRoot(

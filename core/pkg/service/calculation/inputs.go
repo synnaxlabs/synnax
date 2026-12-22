@@ -13,7 +13,6 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/arc"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -42,11 +41,7 @@ func (s *Service) newAnalyzer(
 	symbols arc.SymbolResolver,
 	lookups *resolver.Lookups,
 ) *compiler.Analyzer {
-	return compiler.NewAnalyzer(
-		symbols,
-		snap,
-		parser.Config{AllowDashedNames: resolver.AllowDashedNames(s.channels)},
-	).WithChannels(s.channels, lookups)
+	return compiler.NewAnalyzer(symbols, snap).WithChannels(s.channels, lookups)
 }
 
 // Inputs returns the stored channels that the calculations of outputs read, directly or

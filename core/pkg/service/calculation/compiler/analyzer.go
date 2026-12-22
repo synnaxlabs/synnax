@@ -55,7 +55,6 @@ type cachingResolver struct {
 type Analyzer struct {
 	symbols  arc.SymbolResolver
 	resolver *cachingResolver
-	cfg      parser.Config
 	// snap reads the folders of the analyzed outputs that are not stored yet, and the
 	// channels that each analysis keeps.
 	snap gorp.Snapshot
@@ -78,7 +77,6 @@ type Analyzer struct {
 func NewAnalyzer(
 	symbols arc.SymbolResolver,
 	snap gorp.Snapshot,
-	cfgs ...parser.Config,
 ) *Analyzer {
 	r := &cachingResolver{}
 	r.temp.stored = make(map[channel.Key]types.Type)
@@ -86,7 +84,6 @@ func NewAnalyzer(
 	return &Analyzer{
 		symbols:  symbols,
 		resolver: r,
-		cfg:      parser.ConfigOf(cfgs...),
 		snap:     snap,
 	}
 }
@@ -251,13 +248,13 @@ func (a *Analyzer) AnalyzeExpression(
 		return AnalysisResult{}, err
 	}
 	a.resolver.reset(guard)
-	t, parseErr := parser.ParseBody(expression, a.cfg)
+	t, parseErr := parser.ParseBody(expression)
 	if parseErr != nil {
 		return AnalysisResult{}, parser.UnwrapDiagnostics(parseErr, expression)
 	}
 	root := a.analysisRoot()
 	guard.Bind(root)
-	aCtx := acontext.NewRoot(ctx, t, root).WithConfig(a.cfg)
+	aCtx := acontext.NewRoot(ctx, t, root)
 	dataType := statement.AnalyzeFunctionBody(aCtx)
 	if a.resolver.readErr != nil {
 		return AnalysisResult{}, a.resolver.readErr

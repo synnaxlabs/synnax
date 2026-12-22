@@ -13,17 +13,15 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/text"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
 	"go.uber.org/zap"
 )
 
 // InlineArc returns a with inline on each anonymous stage or sequence of its text.
-func InlineArc(a Arc, cfgs ...parser.Config) Arc {
-	return rewriteText(a, func(src string) string { return v4.AddInline(src, cfgs...) })
+func InlineArc(a Arc) Arc {
+	return rewriteText(a, v4.AddInline)
 }
 
 // rewriteText returns a with rewrite run on its text, when a holds text.
@@ -48,28 +46,26 @@ func rewriteText(a Arc, rewrite func(string) string) Arc {
 	return a
 }
 
-// NewInlineMigration returns the migration that runs InlineArc on every stored Arc.
-func NewInlineMigration(cfg parser.Config) gorp.Migration {
-	return migrate.NewInstrumentedEntry(
-		"v63_inline_bodies",
-		func(_ context.Context, old Arc, ins alamos.Instrumentation) (Arc, error) {
-			before := rawText(old)
-			a := InlineArc(old, cfg)
-			after := rawText(a)
-			if after == before {
-				return a, nil
-			}
-			if _, diag := parser.Parse(after, cfg); diag != nil {
-				ins.L.Warn(
-					"added inline to an Arc that does not parse",
-					zap.Stringer("arc", a.Base().Key),
-					zap.Error(diag),
-				)
-			}
+// InlineMigration runs InlineArc on every stored Arc.
+var InlineMigration = migrate.NewInstrumentedEntry(
+	"v63_inline_bodies",
+	func(_ context.Context, old Arc, ins alamos.Instrumentation) (Arc, error) {
+		before := rawText(old)
+		a := InlineArc(old)
+		after := rawText(a)
+		if after == before {
 			return a, nil
-		},
-	)
-}
+		}
+		if _, _, diag := v4.ParseStored(after); diag != nil {
+			ins.L.Warn(
+				"added inline to an Arc that does not parse",
+				zap.Stringer("arc", a.Base().Key),
+				zap.Error(diag),
+			)
+		}
+		return a, nil
+	},
+)
 
 // rawText returns the text of a, or nothing when a holds no text.
 func rawText(a Arc) string {

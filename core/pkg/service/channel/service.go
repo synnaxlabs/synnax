@@ -16,7 +16,6 @@ import (
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -265,10 +264,7 @@ func (s *Service) openTable(ctx context.Context) (*gorp.Table[Key, *Channel], er
 		DB:   s.cfg.DB,
 		Name: tableName,
 		Migrations: append(
-			versions.NewMigrations(
-				s.cfg.HostKey,
-				parser.Config{AllowDashedNames: !*s.cfg.ValidateNames},
-			),
+			versions.NewMigrations(s.cfg.HostKey),
 			gorp.DanglingMigration("v61_dangling_references"),
 		),
 		Indexes:         s.indexes.all(),

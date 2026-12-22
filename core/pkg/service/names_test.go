@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
-	"github.com/synnaxlabs/arc/parser"
 	symboltestutil "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
@@ -86,7 +85,7 @@ func storeV062(
 		ctx,
 		n.DB,
 		"Channel",
-		channelversions.NewMigrations(1, parser.Config{}),
+		channelversions.NewMigrations(1),
 		"v63_channel_name_rule",
 	)
 	// The chain of the group table holds no step of the upgrade.
@@ -186,7 +185,7 @@ func storeArcV062(ctx context.Context, n testutil.Node, raw string) svcarc.Key {
 		ctx,
 		n.DB,
 		"Arc",
-		arcversions.NewMigrations(uuid.Nil(), parser.Config{}),
+		arcversions.NewMigrations(uuid.Nil()),
 		"v61_arcs_root_directory",
 	)
 	a := arcv4.Arc{Variant: arcv4.AutomationArc{Base: arcv4.Base{

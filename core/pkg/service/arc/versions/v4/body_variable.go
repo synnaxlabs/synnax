@@ -15,12 +15,13 @@ import (
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/parser"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 )
 
 // DeclareBodyVariables declares a variable for each named top-level body with no ().
-func DeclareBodyVariables(src string, cfgs ...parser.Config) string {
+func DeclareBodyVariables(src string) string {
 	var (
-		tokens = visibleTokens(src, parser.ConfigOf(cfgs...))
+		tokens = visibleTokens(src, channelv1.StoredConfig(src))
 		runes  = []rune(src)
 		out    strings.Builder
 		copied = 0

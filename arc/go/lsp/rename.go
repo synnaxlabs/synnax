@@ -164,7 +164,7 @@ func (s *Server) channelRenameEdits(
 	edits, _, err := text.EditPaths(
 		ctx,
 		doc.Content,
-		s.parserConfig(),
+		parser.Config{},
 		func(line, column int) *symbol.Symbol {
 			return findScopeAt(doc.IR.Symbols, doc.isBlock(), protocol.Position{
 				Line:      xmath.MustNarrow[uint32](line - 1),

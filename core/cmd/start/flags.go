@@ -202,8 +202,9 @@ func AddFlags(cmd *cobra.Command) {
 	cmd.Flags().Bool(
 		FlagDisableChannelNameValidation,
 		false,
-		"Disable channel name validation (allows special characters, spaces, etc.)",
+		"Not supported: a true value stops the start",
 	)
+	lo.Must0(cmd.Flags().MarkHidden(FlagDisableChannelNameValidation))
 	cmd.Flags().String(
 		FlagSecretsKey,
 		"",

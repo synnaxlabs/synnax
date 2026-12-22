@@ -185,7 +185,7 @@ func (w Rewriter) Channels(
 func (w Rewriter) Named(src Source) []Key {
 	named := make(set.Set[Key])
 	identifiers(src.Text, w.Config, func(id identifier) {
-		if key, ok := w.Renames.Bound(id.name); ok {
+		if key, ok := w.Renames.Bound(id.name); ok && !id.member {
 			named.Add(key)
 		}
 	})

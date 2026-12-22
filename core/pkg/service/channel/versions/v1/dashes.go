@@ -1,0 +1,370 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package v1
+
+import (
+	"context"
+	"maps"
+	"slices"
+	"strings"
+	"unicode"
+
+	"github.com/antlr4-go/antlr/v4"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/kv"
+	"github.com/synnaxlabs/x/set"
+)
+
+// dashedNames lexes text as a v0.62 Core with channel name validation off did: a '-'
+// joins the name around it.
+var dashedNames = parser.Config{AllowDashedNames: true}
+
+func isDashed(name string) bool { return strings.Contains(name, "-") }
+
+// StoredConfig returns the config that lexes src, which a v0.62 Core stored: with
+// dashed names when a name with a '-' stands where only a declaration can, after func,
+// sequence, or stage, or before := or $=.
+func StoredConfig(src string) parser.Config {
+	if !isDashed(src) {
+		return parser.Config{}
+	}
+	lexer := parser.NewLexer(src, dashedNames)
+	lexer.RemoveErrorListeners()
+	tokens := lo.Filter(lexer.GetAllTokens(), func(t antlr.Token, _ int) bool {
+		return t.GetChannel() == antlr.TokenDefaultChannel
+	})
+	for i, t := range tokens {
+		if t.GetTokenType() != parser.ArcLexerIDENTIFIER || !isDashed(t.GetText()) {
+			continue
+		}
+		if i > 0 {
+			switch tokens[i-1].GetTokenType() {
+			case parser.ArcLexerFUNC, parser.ArcLexerSEQUENCE, parser.ArcLexerSTAGE:
+				return dashedNames
+			}
+		}
+		if i+1 < len(tokens) {
+			switch tokens[i+1].GetTokenType() {
+			case parser.ArcLexerDECLARE, parser.ArcLexerSTATE_DECLARE:
+				return dashedNames
+			}
+		}
+	}
+	return parser.Config{}
+}
+
+// Dash is how the upgrade read a name with a '-' that it warns about.
+type Dash string
+
+const (
+	// DashName is a name that the upgrade read as one channel, although each of its
+	// parts also names something, so the text could mean a subtraction.
+	DashName Dash = "name"
+	// DashMinus is a name that the upgrade read as a subtraction, although a channel
+	// holds it.
+	DashMinus Dash = "minus"
+	// DashParam is an input or an output of a graph function. The graph holds its name
+	// outside the text, so the upgrade left the text as it was.
+	DashParam Dash = "param"
+)
+
+// DashRename returns how text that a v0.62 Core stored reads each channel name, for
+// NewDashes. channels holds each channel as it is now, by key, and each staged rename
+// of r is put back. A name reads the channel with the highest key that held it.
+func DashRename(r kv.Reader, channels map[Key]TextChannel) (*Renames, error) {
+	from, err := stagedNames(r, channels)
+	if err != nil {
+		return nil, err
+	}
+	t := &Renames{
+		bound:    make(map[string]binding, len(channels)),
+		channels: make(map[Key]TextChannel, len(channels)),
+	}
+	for key, ch := range channels {
+		if before, ok := from[key]; ok {
+			ch.Name = before
+		}
+		t.channels[key] = ch
+		if b, ok := t.bound[ch.Name]; !ok || key > b.key {
+			t.bound[ch.Name] = binding{key: key, renamed: isDashed(ch.Name)}
+		}
+	}
+	return t, nil
+}
+
+// Dashes rewrites text of a v0.62 Core, which could read a '-' as a part of a name, for
+// Arc, which reads it as a minus. It puts each dashed channel name in quotes, and
+// writes
+// '_' for each '-' of a dashed name that the text declares.
+type Dashes struct {
+	rewriter Rewriter
+	// locals holds the new name of each dashed name that a text declares.
+	locals map[string]string
+}
+
+var _ TextRewriter = Dashes{}
+
+// NewDashes returns the rewriter of srcs, every text that can import another of them.
+// renames is from DashRename, and ambient holds the global symbols beside the channels.
+// A dashed name that several texts declare gets one new name, which no name of any text
+// or channel holds, so an export and its uses in other texts agree.
+func NewDashes(
+	ctx context.Context,
+	renames *Renames,
+	ambient []*symbol.Symbol,
+	srcs []Source,
+) (Dashes, error) {
+	d := Dashes{
+		rewriter: Rewriter{Renames: renames, Config: dashedNames, Ambient: ambient},
+		locals:   make(map[string]string),
+	}
+	taken, declared := make(set.Set[string]), make(set.Set[string])
+	for _, c := range renames.channels {
+		taken.Add(c.Name)
+	}
+	for _, src := range srcs {
+		dashed := false
+		identifiers(src.Text, dashedNames, func(id identifier) {
+			taken.Add(id.name)
+			dashed = dashed || isDashed(id.name)
+		})
+		if !dashed {
+			continue
+		}
+		t, parsed, err := d.read(ctx, src)
+		if err != nil {
+			return Dashes{}, err
+		}
+		if parsed {
+			declared.Add(t.dashed()...)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(declared)) {
+		free := FreeName(strings.ReplaceAll(name, "-", "_"), taken.Contains)
+		taken.Add(free)
+		d.locals[name] = free
+	}
+	return d, nil
+}
+
+// RewriteAll implements TextRewriter.
+func (d Dashes) RewriteAll(ctx context.Context, srcs []Source) ([]Result, error) {
+	results := make([]Result, len(srcs))
+	for i, src := range srcs {
+		var err error
+		if results[i], err = d.Rewrite(ctx, src); err != nil {
+			return nil, err
+		}
+	}
+	return results, nil
+}
+
+// Rewrite rewrites the text of src in the reading that could compile on a v0.62 Core. A
+// declaration of a dashed name shows that the Core joined dashes. With none, the text
+// is a subtraction when some dashed name names nothing and the parts of each one do.
+// The References of the result are each channel name that the rewrite could not put in
+// quotes, and the first use of each name with a Dash.
+func (d Dashes) Rewrite(ctx context.Context, src Source) (Result, error) {
+	res := Result{Text: src.Text, Parsed: true}
+	var names []identifier
+	identifiers(src.Text, dashedNames, func(id identifier) {
+		if !id.quoted && isDashed(id.name) {
+			names = append(names, id)
+		}
+	})
+	if len(names) == 0 {
+		return res, nil
+	}
+	t, parsed, err := d.read(ctx, src)
+	if err != nil {
+		return Result{}, err
+	}
+	if !parsed {
+		plain := Rewriter{Renames: d.rewriter.Renames, Ambient: d.rewriter.Ambient}
+		_, minus, err := plain.parse(ctx, src, src.Text, resolverOf(plain))
+		if err != nil {
+			return Result{}, err
+		}
+		if !minus {
+			return d.rewriter.Rewrite(ctx, src)
+		}
+	}
+	warned := make(set.Set[string])
+	warn := func(id identifier, dash Dash) {
+		if warned.Contains(id.name) {
+			return
+		}
+		warned.Add(id.name)
+		line, column := position(src.Text, id.start)
+		res.References = append(res.References, Reference{
+			Name: id.name, NewName: id.name, Line: line, Column: column, Dash: dash,
+		})
+	}
+	if param, ok := lo.Find(names, func(id identifier) bool {
+		return !id.member && t.params.Contains(id.name)
+	}); ok {
+		warn(param, DashParam)
+		return res, nil
+	}
+	proven := parsed && len(t.dashed()) > 0
+	if !parsed || !proven && d.isSubtraction(ctx, t, names) {
+		for _, id := range names {
+			if _, ok := d.rewriter.Renames.Bound(id.name); ok && !id.member {
+				warn(id, DashMinus)
+			}
+		}
+		return res, nil
+	}
+	channels, err := d.channels(ctx, src, t)
+	if err != nil {
+		return Result{}, err
+	}
+	var b strings.Builder
+	last := 0
+	for _, id := range names {
+		ref, isChannel := channels[id.start]
+		name, declared := d.locals[id.name]
+		if isChannel {
+			name = parser.QuotePath(id.name)
+		} else if !declared || !t.declared.Contains(id.name) && !id.member &&
+			t.parts(ctx, id) {
+			continue
+		}
+		written, ok := id.escape(name)
+		if !ok {
+			ref.Kept = true
+			res.References = append(res.References, ref)
+			continue
+		}
+		if isChannel && !proven && t.parts(ctx, id) {
+			warn(id, DashName)
+		}
+		b.WriteString(src.Text[last:id.start])
+		b.WriteString(written)
+		last = id.end
+	}
+	b.WriteString(src.Text[last:])
+	res.Text = b.String()
+	return res, nil
+}
+
+// isSubtraction reports whether the names of t, which declares no dashed name, read as
+// subtractions: at least one of them names nothing, and the parts of each one do.
+func (d Dashes) isSubtraction(
+	ctx context.Context,
+	t dashText,
+	names []identifier,
+) bool {
+	known := lo.EveryBy(names, func(id identifier) bool {
+		if _, ok := d.locals[id.name]; ok && (id.member || !t.parts(ctx, id)) {
+			return true
+		}
+		_, ok := d.rewriter.Renames.Bound(id.name)
+		return ok && !id.member
+	})
+	return !known && lo.EveryBy(names, func(id identifier) bool {
+		return t.parts(ctx, id)
+	})
+}
+
+// channels returns each reference of the text of src that reads a dashed channel, by
+// its offset. A name that the text declares later and that a v0.62 Core read in part as
+// the channel is not one, so its compile fails instead.
+func (d Dashes) channels(
+	ctx context.Context,
+	src Source,
+	t dashText,
+) (map[int]Reference, error) {
+	refs, spans := d.rewriter.find(src.Text, d.rewriter.Renames.Rename)
+	reads, err := d.rewriter.readsOf(ctx, src, refs, spans)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int]Reference, len(refs))
+	for i, r := range refs {
+		if len(reads[i]) == 0 {
+			continue
+		}
+		if r, err = bind(ctx, t.parsed, r, reads[i]); err != nil {
+			return nil, err
+		}
+		if r.Binding == symbol.KindChannel && !r.Captured {
+			out[spans[i].start] = r
+		}
+	}
+	return out, nil
+}
+
+// dashText is a text that parses with dashed names, analyzed.
+type dashText struct {
+	parsed
+	// declared holds each name that the text declares, and params the dashed inputs and
+	// outputs of the graph function that it is the body of.
+	declared, params set.Set[string]
+}
+
+// read parses and analyzes the text of src with dashed names. It reports false when the
+// text does not parse.
+func (d Dashes) read(ctx context.Context, src Source) (dashText, bool, error) {
+	p, ok, err := d.rewriter.parse(ctx, src, src.Text, resolverOf(d.rewriter))
+	if err != nil || !ok {
+		return dashText{}, false, err
+	}
+	p.analyze()
+	t := dashText{
+		parsed:   p,
+		declared: make(set.Set[string]),
+		params:   make(set.Set[string]),
+	}
+	for _, params := range []types.Params{src.Inputs, src.Outputs} {
+		for _, param := range params {
+			if isDashed(param.Name) {
+				t.params.Add(param.Name)
+			}
+		}
+	}
+	t.declare(p.scope)
+	return t, true, nil
+}
+
+// declare adds the name of each symbol under scope to t.
+func (t dashText) declare(scope *symbol.Symbol) {
+	for _, child := range scope.Children() {
+		t.declared.Add(child.Name)
+		t.declare(child)
+	}
+}
+
+// dashed returns each dashed name that the text declares.
+func (t dashText) dashed() []string {
+	return lo.Filter(t.declared.Slice(), func(name string, _ int) bool {
+		return isDashed(name) && !t.params.Contains(name)
+	})
+}
+
+// parts reports whether id reads as a subtraction: each part between its dashes is a
+// number, or names a symbol, a channel, or a member of a module.
+func (t dashText) parts(ctx context.Context, id identifier) bool {
+	for i, part := range strings.Split(id.name, "-") {
+		if part == "" || i == 0 && id.member || unicode.IsDigit(rune(part[0])) ||
+			t.declared.Contains(part) {
+			continue
+		}
+		if sym, err := lookup(ctx, t.scope, part); err != nil || sym == nil {
+			return false
+		}
+	}
+	return true
+}
+
+func resolverOf(w Rewriter) names { return names{renames: w.Renames} }

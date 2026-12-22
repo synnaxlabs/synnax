@@ -72,8 +72,6 @@ type contentTokens struct {
 // tokenCache holds the tokens of one content until the content changes. The semantic
 // tokens, a rename, and each lookup by position share them.
 type tokenCache struct {
-	// cfg is the lexer configuration of the content.
-	cfg     parser.Config
 	mu      sync.Mutex
 	content string
 	lexed   bool
@@ -85,8 +83,8 @@ func (c *tokenCache) of(content string) contentTokens {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.lexed || c.content != content {
-		tokens := tokenizeContent(content, c.cfg)
-		holders := text.Placeholders(tokens, c.cfg)
+		tokens := tokenizeContent(content, parser.Config{})
+		holders := text.Placeholders(tokens, parser.Config{})
 		placeholders := make([][]antlr.Token, 0, len(holders))
 		placeholderPaths := make([]pathToken, 0, len(holders))
 		for _, holder := range holders {

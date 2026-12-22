@@ -103,7 +103,7 @@ func (s *Server) snapshotForCodeAction(doc *document) codeActionSnapshot {
 	}
 	isBlock := doc.isBlock()
 	s.mu.RUnlock()
-	cfg := s.parserConfig()
+	cfg := parser.Config{}
 	return codeActionSnapshot{
 		URI:         doc.URI,
 		Content:     content,

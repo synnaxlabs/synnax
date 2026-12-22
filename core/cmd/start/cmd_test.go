@@ -13,7 +13,9 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -37,6 +39,14 @@ import (
 )
 
 var _ = Describe("AddFlags", func() {
+	It("Should hide the flag that turned channel name validation off", func() {
+		cmd := &cobra.Command{}
+		start.AddFlags(cmd)
+		flag := cmd.Flags().Lookup(start.FlagDisableChannelNameValidation)
+		Expect(flag).ToNot(BeNil())
+		Expect(flag.Hidden).To(BeTrue())
+	})
+
 	It("Should add the idempotency TTL flag with its default", func() {
 		cmd := &cobra.Command{}
 		start.AddFlags(cmd)
@@ -226,6 +236,56 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 			)
 			Expect(cfg.Validate()).
 				ToNot(MatchError(ContainSubstring("key_exchange")))
+		})
+	})
+
+	Describe("Channel name validation", func() {
+		const message = "--disable-channel-name-validation is not supported"
+
+		It("Should start with a stored false", func() {
+			viper.Set(start.FlagDisableChannelNameValidation, false)
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
+			Expect(cfg.Validate()).To(Succeed())
+		})
+
+		It("Should reject a true flag", func() {
+			cmd := &cobra.Command{}
+			start.AddFlags(cmd)
+			Expect(cmd.ParseFlags([]string{"--disable-channel-name-validation"})).
+				To(Succeed())
+			Expect(viper.BindPFlags(cmd.Flags())).To(Succeed())
+			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).
+				Error().
+				To(MatchError(ContainSubstring(message)))
+		})
+
+		It("Should reject a true environment variable", func() {
+			GinkgoT().Setenv("SYNNAX_DISABLE_CHANNEL_NAME_VALIDATION", "true")
+			viper.SetEnvPrefix("synnax")
+			viper.SetEnvKeyReplacer(strings.NewReplacer("-", "_"))
+			viper.AutomaticEnv()
+			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).
+				Error().
+				To(MatchError(ContainSubstring(message)))
+		})
+
+		It("Should reject a true in a config file", func() {
+			path := filepath.Join(GinkgoT().TempDir(), "synnax.yaml")
+			Expect(os.WriteFile(
+				path,
+				[]byte("disable-channel-name-validation: true\n"),
+				0o600,
+			)).To(Succeed())
+			viper.SetConfigFile(path)
+			Expect(viper.ReadInConfig()).To(Succeed())
+			Expect(start.GetCoreConfigFromViper(alamos.Instrumentation{}, "")).
+				Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(message)),
+				))
 		})
 	})
 

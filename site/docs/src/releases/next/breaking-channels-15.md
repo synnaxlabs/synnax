@@ -1,0 +1,12 @@
+---
+section: breaking
+topic: Channels
+---
+
+- A channel name can now hold any visible text, such as `PT-01` or `Tank pressure`, but
+  no `.` and no invisible character. In Arc and in calculated channels, a name that is
+  not only letters, digits, and underscores goes in single quotes: `'PT-01'`. The
+  `--disable-channel-name-validation` flag is gone: a Core that sets it to `true` does
+  not start, so remove it from your command, your environment, and your config file. The
+  upgrade adds the quotes to the Arc automations and the calculated channels that you
+  have.

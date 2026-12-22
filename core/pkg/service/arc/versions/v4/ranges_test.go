@@ -12,7 +12,6 @@ package v4_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
@@ -91,9 +90,21 @@ var _ = Describe("CastRanges", func() {
 		ctx SpecContext,
 	) {
 		src := "func my-fn(n i32) {\n    for i := range(n, i64(100)) {}\n}"
-		Expect(v4.CastRanges(ctx, src)).To(Equal(src))
-		Expect(v4.CastRanges(ctx, src, parser.Config{AllowDashedNames: true})).
+		Expect(v4.CastRanges(ctx, src)).
 			To(Equal("func my-fn(n i32) {\n    for i := range(i64(n), i64(100)) {}\n}"))
+	})
+
+	It("Should keep a subtraction in a range() call", func(ctx SpecContext) {
+		src := "func f(n i32) {\n    for i := range(0, n-1) {}\n}"
+		Expect(v4.CastRanges(ctx, src)).To(Equal(src))
+	})
+
+	It("Should read a name with a dash where a subtraction does not parse", func(
+		ctx SpecContext,
+	) {
+		src := "func f(n i32) {\n    for i := range(n, i64(100)) {\n" +
+			"        vent-cmd = 1\n    }\n}"
+		Expect(v4.CastRanges(ctx, src)).To(ContainSubstring("range(i64(n), i64(100))"))
 	})
 
 	It("Should leave a program that does not parse unchanged", func(ctx SpecContext) {

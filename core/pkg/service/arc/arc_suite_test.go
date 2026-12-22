@@ -454,7 +454,6 @@ func compileThen(after func(ctx context.Context, a arc.AutomationArc)) compileFu
 		ctx context.Context,
 		a arc.AutomationArc,
 		root *symbol.Symbol,
-		opts ...arclang.Option,
 	) (arclang.Program, error) {
 		var (
 			prog arclang.Program
@@ -462,9 +461,9 @@ func compileThen(after func(ctx context.Context, a arc.AutomationArc)) compileFu
 		)
 		switch src := a.Source.Variant.(type) {
 		case arc.TextSource:
-			prog, err = arclang.CompileText(ctx, src.Text.Materialize(), root, opts...)
+			prog, err = arclang.CompileText(ctx, src.Text.Materialize(), root)
 		case arc.GraphSource:
-			prog, err = arclang.CompileGraph(ctx, src.Graph, root, opts...)
+			prog, err = arclang.CompileGraph(ctx, src.Graph, root)
 		}
 		after(ctx, a)
 		return prog, err

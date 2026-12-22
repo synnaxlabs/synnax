@@ -215,9 +215,10 @@ func (x *textIndex) touched(
 	return ids, maps.Clone(x.stamps)
 }
 
-// referenceTexts returns the distinct texts of the references of src, lexed with cfg.
-func referenceTexts(src string, cfg parser.Config) []string {
-	refs := text.References(src, cfg)
+// referenceTexts returns the distinct texts of the references of src, as Arc lexes
+// them.
+func referenceTexts(src string) []string {
+	refs := text.References(src, parser.Config{})
 	texts := make([]string, 0, len(refs))
 	for _, r := range refs {
 		texts = append(texts, r.Name.String())
@@ -226,17 +227,11 @@ func referenceTexts(src string, cfg parser.Config) []string {
 	return slices.Compact(texts)
 }
 
-// textConfig returns the config that the text of every holder lexes with.
-func (s *Service) textConfig() parser.Config {
-	return parser.Config{AllowDashedNames: !s.cfg.Channel.ShouldValidateNames()}
-}
-
 // Refresh brings the reference index of the text of every holder record up to date. It
 // reads each holder's written records and their texts in one short snapshot, and lexes
 // them after the snapshot ends, so it holds no lock while it lexes. The first call
 // lexes every record; later calls lex only the records written since.
 func (s *Service) Refresh(ctx context.Context) error {
-	cfg := s.textConfig()
 	for t, h := range s.cfg.TextHolders {
 		since := s.index.stamp(t)
 		var (
@@ -270,7 +265,7 @@ func (s *Service) Refresh(ctx context.Context) error {
 				refs[id] = nil
 				continue
 			}
-			refs[id] = referenceTexts(*src, cfg)
+			refs[id] = referenceTexts(*src)
 		}
 		s.index.swap(t, now, refs)
 	}
@@ -368,7 +363,6 @@ func (s *Service) planSource(
 	id resource.ID,
 	src string,
 ) (holderText, bool, error) {
-	cfg := s.textConfig()
 	ht := holderText{lookups: &resolver.Lookups{}}
 	scopeAt, parsed, err := s.cfg.TextHolders[id.Type].Analyze(
 		ctx,
@@ -388,7 +382,7 @@ func (s *Service) planSource(
 	if ht.edits, refused, err = text.EditPaths(
 		ctx,
 		src,
-		cfg,
+		parser.Config{},
 		scopeAt,
 		parsed,
 		func(ref text.Reference, ch *symbol.Symbol) (string, bool) {
@@ -412,7 +406,7 @@ func (s *Service) planSource(
 		snap,
 		id,
 		scopeAt,
-		c.gone.references(src, cfg),
+		c.gone.references(src),
 		c.gone,
 	)
 	if err != nil {
@@ -442,7 +436,7 @@ func (s *Service) misread(
 		return nil, nil
 	}
 	var (
-		refs = text.References(src, s.textConfig())
+		refs = text.References(src, parser.Config{})
 		top  = make(map[channel.Key]string)
 		read = make(set.Set[channel.Key])
 	)
@@ -565,7 +559,6 @@ func (s *Service) planWritten(
 	holders map[resource.ID]holderText,
 	stamps map[resource.Type]uint64,
 ) (set.Set[resource.ID], error) {
-	cfg := s.textConfig()
 	touches := c.touches()
 	written := make(set.Set[resource.ID])
 	for t, h := range s.cfg.TextHolders {
@@ -580,7 +573,7 @@ func (s *Service) planWritten(
 			if err != nil {
 				return nil, err
 			}
-			if !ok || !touches(referenceTexts(src, cfg)) {
+			if !ok || !touches(referenceTexts(src)) {
 				continue
 			}
 			if holders[id], _, err = s.planSource(ctx, tx, c, id, src); err != nil {
@@ -880,14 +873,17 @@ func (n names) add(ch channel.Channel) {
 
 // references returns the references of src that hold a name of n without a folder, bare
 // or in quotes.
-func (n names) references(src string, cfg parser.Config) []text.Reference {
+func (n names) references(src string) []text.Reference {
 	if len(n) == 0 {
 		return nil
 	}
-	return slices.DeleteFunc(text.References(src, cfg), func(r text.Reference) bool {
-		_, ok := n[r.Name.String()]
-		return !ok
-	})
+	return slices.DeleteFunc(
+		text.References(src, parser.Config{}),
+		func(r text.Reference) bool {
+			_, ok := n[r.Name.String()]
+			return !ok
+		},
+	)
 }
 
 // deleteRebinds returns each record of the holders of weak that rebinds reports for the
@@ -920,7 +916,7 @@ func (s *Service) deleteRebinds(
 		if err != nil {
 			return nil, err
 		}
-		refs := gone.references(src, s.textConfig())
+		refs := gone.references(src)
 		if !ok || len(refs) == 0 {
 			continue
 		}

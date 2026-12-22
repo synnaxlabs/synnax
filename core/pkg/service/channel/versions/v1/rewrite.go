@@ -172,6 +172,9 @@ type Reference struct {
 	// holder would read the channel, and a compile could not tell that the others read
 	// another one.
 	Beside bool
+	// Dash is set on a name with a '-' that the upgrade warns about (Dashes), and empty
+	// on any other reference.
+	Dash Dash
 }
 
 // Result is what a rewrite made of a stored text.
@@ -186,12 +189,18 @@ type Result struct {
 	References []Reference
 }
 
+// TextRewriter rewrites the texts of one holder, such as the bodies of one graph.
+type TextRewriter interface {
+	// RewriteAll returns what the rewrite makes of each of srcs, in order.
+	RewriteAll(ctx context.Context, srcs []Source) ([]Result, error)
+}
+
 // Rewriter writes the new name of each renamed channel into text that a v0.62 Core
 // stored.
 type Rewriter struct {
 	// Renames binds each name of v0.62 text to one channel.
 	Renames *Renames
-	// Config lexes and parses text as the Core did.
+	// Config lexes and parses the text.
 	Config parser.Config
 	// Ambient holds the global symbols beside the channels.
 	Ambient []*symbol.Symbol
@@ -376,7 +385,7 @@ func (w Rewriter) find(
 	)
 	identifiers(text, w.Config, func(id identifier) {
 		to, ok := rename(id.name)
-		if !ok {
+		if !ok || id.member {
 			return
 		}
 		line, column := position(text, id.start)
@@ -758,11 +767,12 @@ type identifier struct {
 	name string
 	// quoted is true when the name has quotes in the text.
 	quoted bool
+	// member is true for the head and each member of a qualified name.
+	member bool
 }
 
-// identifiers calls found with each bare identifier and each quoted name that the live
-// lexer finds in src with cfg, in code and in each placeholder of a format string, in
-// order. The head and the members of a qualified name are not bare.
+// identifiers calls found with each identifier and each quoted name that the live lexer
+// finds in src with cfg, in code and in each placeholder of a format string, in order.
 func identifiers(src string, cfg parser.Config, found func(identifier)) {
 	lexer := parser.NewLexer(src, cfg)
 	lexer.RemoveErrorListeners()
@@ -786,9 +796,7 @@ func identifiers(src string, cfg parser.Config, found func(identifier)) {
 		raw := src[at.start:at.end]
 		switch t.GetTokenType() {
 		case parser.ArcLexerIDENTIFIER:
-			if !dot(i-1) && !dot(i+1) {
-				found(identifier{span: at, name: raw})
-			}
+			found(identifier{span: at, name: raw, member: dot(i-1) || dot(i+1)})
 		case parser.ArcLexerCHANNEL_PATH:
 			name := parser.QuotedName(raw).String()
 			found(identifier{span: at, name: name, quoted: true})
@@ -1003,21 +1011,15 @@ func position(text string, offset int) (int, int) {
 	return line, utf8.RuneCountInString(text[lineStart:offset])
 }
 
-// StageKept stages each kept reference of res, in the graph function named function or
-// in no function when it is empty, as a text site of holder, so the report of the
-// upgrade names it.
-func StageKept(
-	ctx context.Context,
-	tx kv.ReadWriter,
-	holder resource.ID,
-	function string,
-	res Result,
-) error {
+// TextSites returns each kept reference of res, and each with a Dash, as a text site of
+// holder. function names the graph function that holds the text, or is empty for none.
+func (res Result) TextSites(holder resource.ID, function string) []TextSite {
+	var sites []TextSite
 	for _, r := range res.References {
-		if !r.Kept {
+		if !r.Kept && r.Dash == "" {
 			continue
 		}
-		if err := stageTextSite(ctx, tx, TextSite{
+		sites = append(sites, TextSite{
 			Holder:   holder,
 			Function: function,
 			Name:     r.Name,
@@ -1027,7 +1029,23 @@ func StageKept(
 			Captured: r.Captured,
 			// A bound reference that is not captured is kept because another one is.
 			BesideCapture: r.Bound && !r.Captured,
-		}); err != nil {
+			Dash:          r.Dash,
+		})
+	}
+	return sites
+}
+
+// StageKept stages the text sites of res (Result.TextSites), so the report of the
+// upgrade names each.
+func StageKept(
+	ctx context.Context,
+	tx kv.ReadWriter,
+	holder resource.ID,
+	function string,
+	res Result,
+) error {
+	for _, site := range res.TextSites(holder, function) {
+		if err := stageTextSite(ctx, tx, site); err != nil {
 			return err
 		}
 	}

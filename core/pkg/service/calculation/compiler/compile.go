@@ -108,10 +108,7 @@ func preProcess(
 	cfg Config,
 	symbols arc.SymbolResolver,
 ) (arc.Program, error) {
-	parserCfg := parser.Config{
-		AllowDashedNames: resolver.AllowDashedNames(cfg.ChannelService),
-	}
-	ana := NewAnalyzer(symbols, snap, parserCfg).WithChannels(cfg.ChannelService, nil)
+	ana := NewAnalyzer(symbols, snap).WithChannels(cfg.ChannelService, nil)
 	result, err := ana.AnalyzeExpression(
 		ctx,
 		cfg.Channel,
@@ -130,8 +127,7 @@ func preProcess(
 		Body: ir.Body{Raw: parser.WrapBlock(cfg.Calculation.Expression)},
 	}
 	g := arc.Graph{Functions: ir.Functions{fn}}
-	return arc.CompileGraph(ctx, g, newRoot(symbols),
-		arc.WithAllowDashedNames(parserCfg.AllowDashedNames))
+	return arc.CompileGraph(ctx, g, newRoot(symbols))
 }
 
 // outputType returns the type of the output of the calculation of cfg, which result
@@ -398,15 +394,17 @@ func compile(
 	symbols arc.SymbolResolver,
 	lookups *resolver.Lookups,
 ) (Module, error) {
-	result, err := NewAnalyzer(symbols, snap, parser.Config{
-		AllowDashedNames: resolver.AllowDashedNames(cfg.ChannelService),
-	}).WithChannels(cfg.ChannelService, lookups).AnalyzeExpression(
-		ctx,
-		cfg.Channel,
-		cfg.Calculation.Expression,
-		HasDerivative(cfg.Calculation.Operations),
-		cfg.Calculation.Reads...,
-	)
+	result, err := NewAnalyzer(
+		symbols,
+		snap,
+	).WithChannels(cfg.ChannelService, lookups).
+		AnalyzeExpression(
+			ctx,
+			cfg.Channel,
+			cfg.Calculation.Expression,
+			HasDerivative(cfg.Calculation.Operations),
+			cfg.Calculation.Reads...,
+		)
 	if err != nil {
 		return Module{}, err
 	}
@@ -445,19 +443,11 @@ func compileAnalyzed(
 		return Module{}, err
 	}
 	addReads(&g, inputs, join)
-	parserCfg := parser.Config{
-		AllowDashedNames: resolver.AllowDashedNames(cfg.ChannelService),
-	}
 	var extra []*symbol.Symbol
 	if join != nil {
 		extra = append(extra, join)
 	}
-	program, err := arc.CompileGraph(
-		ctx,
-		g,
-		newRoot(symbols, extra...),
-		arc.WithAllowDashedNames(parserCfg.AllowDashedNames),
-	)
+	program, err := arc.CompileGraph(ctx, g, newRoot(symbols, extra...))
 	if err != nil {
 		return Module{}, err
 	}

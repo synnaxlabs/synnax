@@ -472,7 +472,7 @@ func (s *Server) extractDocComment(sym *symbol.Symbol) string {
 	source := start.GetInputStream()
 	tokens := tokenizeContentWithComments(
 		source.GetText(0, source.Size()-1),
-		s.parserConfig(),
+		parser.Config{},
 	)
 	if len(tokens) == 0 {
 		return ""

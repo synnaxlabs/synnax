@@ -190,17 +190,14 @@ Channel struct {
   `channel`. Other folder types take no rule, as on `main`.
 - **One form**: The Core stores a name in NFC: it normalizes a name on write and a
   lookup string on read (`x/go/go.mod:26`). Two names are the same when their bytes are.
-- **Until the quotes land** (§5): Channel folder names take the rule from Phase 6.
-  Channel names keep `main`'s rule and message, `^[a-zA-Z_][a-zA-Z0-9_]*$`, on a default
-  Core. A Core that runs with name validation off checks no syntax, as on `main`, except
-  that a name holds no `.` and is valid UTF-8, which paths need (§4.9). Its flag also
-  switches the dashed-name lexer of Arc (`core/cmd/start/flags.go:38`,
-  `arc/go/parser/parser.go:47-49`, `:62-86`). No name is refused for being an Arc
-  keyword. Phase 6 checks only a name that a write sets or changes, so a stored name
-  that breaks a rule stays writable, and Phase 7 renames only what paths and uniqueness
-  need (§4.9). With the quotes, channel names take the rule, and the flag and the dashed
-  lexer go (Phase 8), after Phase 7 quotes stored dashed text. From Phase 6 the LSP
-  rename writes the Form of §4.5.
+- **One rule for every Core**: Channel folder names take the rule from Phase 6, and
+  channel names from Phase 8, with the quotes of Arc (§5). The
+  `--disable-channel-name-validation` flag stays hidden: a true value fails the start
+  with a clear message, and a stored `false` still starts. The dashed-name lexer of Arc
+  (`parser.Config.AllowDashedNames`) reads only the text of v0.62 during the upgrade. No
+  name is refused for being an Arc keyword. The Core checks only a name that a write
+  sets or changes, so a stored name that breaks a rule stays writable, and Phase 7
+  renames only what paths and uniqueness need (§4.9).
 - **`gorp.UniqueIndex`** (NEW, on `index.Lookup`,
   `gorp/internal/index/lookup.go:22-30`): `Name`, `Space`, and
   `Value func(*E) (V, bool)`, where false exempts an entry. Every index of one `Space`

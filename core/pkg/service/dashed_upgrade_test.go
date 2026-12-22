@@ -32,13 +32,9 @@ import (
 )
 
 var _ = Describe("Dashed name upgrade", func() {
-	// openDashed opens the service layer on n with name validation off, as the Core
-	// that stored the dashed names ran.
-	openDashed := func(ctx context.Context, n testutil.Node) *service.Layer {
+	open := func(ctx context.Context, n testutil.Node) *service.Layer {
 		GinkgoHelper()
-		return MustOpenContext(layer.Open(ctx, n, service.LayerConfig{
-			ValidateChannelNames: new(false),
-		}))
+		return MustOpenContext(layer.Open(ctx, n))
 	}
 
 	// readsOf returns the keys of the channels that the program of the Arc with key
@@ -72,7 +68,7 @@ var _ = Describe("Dashed name upgrade", func() {
 			[]string{"x := pt-01 * 2"},
 			[]string{"{ return pt-01 }"},
 		)
-		l := openDashed(ctx, n)
+		l := open(ctx, n)
 		Expect(namesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("pt-01"))
 		Expect(expressionOf(ctx, n, stored[1].Key())).To(Equal("return 'pt-01' * 2"))
 		Expect(sourceOf(ctx, n, module)).
@@ -94,7 +90,7 @@ var _ = Describe("Dashed name upgrade", func() {
 				f,
 			)
 			arcs := storeArcs(ctx, n, []string{"x := " + name + " * 2"}, nil)
-			l := openDashed(ctx, n)
+			l := open(ctx, n)
 			Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := " + expected + " * 2"))
 			MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
 		},
@@ -113,7 +109,7 @@ var _ = Describe("Dashed name upgrade", func() {
 				cs[3].Expression = "return a - b + a-b"
 			},
 		)
-		openDashed(ctx, n)
+		open(ctx, n)
 		Expect(expressionOf(ctx, n, stored[3].Key())).To(Equal("return a - b + a-b"))
 	})
 
@@ -128,7 +124,7 @@ var _ = Describe("Dashed name upgrade", func() {
 				}
 			}, folders...)
 			arcs := storeArcs(ctx, n, []string{"x := := pt-01"}, nil)
-			openDashed(ctx, n)
+			open(ctx, n)
 			Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := := pt-01"))
 			Expect(
 				statusDescriptions(
@@ -155,7 +151,7 @@ var _ = Describe("Dashed name upgrade", func() {
 	) {
 		n := testutil.NewNode(ctx)
 		stored := storeV062(ctx, n, []string{"pt-01"}, func([]channelv1.Channel) {})
-		l := openDashed(ctx, n)
+		l := open(ctx, n)
 		env := imex.Envelope{Version: 4, Type: "arc", Name: "dashed"}
 		Expect(env.Encode(map[string]any{
 			"source": map[string]any{

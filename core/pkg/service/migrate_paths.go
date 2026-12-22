@@ -17,7 +17,6 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/gorp"
@@ -40,13 +39,13 @@ import (
 // take the path, and then an Arc adds the channel to its lists, and a calculation to
 // its reads, which their compiles check. A warning status reports each name kept. It
 // also reports each name in a folder whose path the upgrade wrote, when channels in
-// other folders also hold the name. The pass lexes text with cfg. It runs after
+// other folders also hold the name. It runs after
 // newRenameReport, so text holds the new names.
-func newPathMigration(cfg parser.Config, statuses *status.Service) gorp.Migration {
+func newPathMigration(statuses *status.Service) gorp.Migration {
 	return migrate.New(
 		"v63_channel_paths",
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
-			p, err := newPathPass(ctx, tx, cfg)
+			p, err := newPathPass(ctx, tx)
 			if err != nil || p == nil {
 				return err
 			}
@@ -61,7 +60,6 @@ func newPathMigration(cfg parser.Config, statuses *status.Service) gorp.Migratio
 
 // pathPass is how stored text reads each channel name, and where each channel is.
 type pathPass struct {
-	cfg     parser.Config
 	renames *channelv1.Renames
 	// channels holds each channel in key order.
 	channels []channel.Channel
@@ -74,9 +72,8 @@ type pathPass struct {
 func newPathPass(
 	ctx context.Context,
 	tx gorp.Tx,
-	cfg parser.Config,
 ) (*pathPass, error) {
-	p := &pathPass{cfg: cfg, holders: make(map[string][]channel.Key)}
+	p := &pathPass{holders: make(map[string][]channel.Key)}
 	if err := gorp.BindValues(gorp.NewRetrieve[channel.Key, *channel.Channel](), &p.channels).
 		Exec(ctx, tx); err != nil {
 		return nil, err
@@ -99,7 +96,6 @@ func newPathPass(
 func (p *pathPass) arcs(ctx context.Context, tx gorp.Tx, w status.Writer) error {
 	rw := channelv1.Rewriter{
 		Renames: p.renames,
-		Config:  p.cfg,
 		Ambient: storedArcSymbols(),
 	}
 	var arcs []arc.Arc
@@ -172,7 +168,6 @@ func (p *pathPass) calculations(
 ) error {
 	rw := channelv1.Rewriter{
 		Renames: p.renames,
-		Config:  p.cfg,
 		Ambient: stl.NewSymbols(),
 	}
 	var calcs []calculation.Calculation

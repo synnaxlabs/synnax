@@ -144,7 +144,6 @@ type ServiceConfig struct {
 		ctx context.Context,
 		automation AutomationArc,
 		root *symbol.Symbol,
-		opts ...arc.Option,
 	) (arc.Program, error)
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
@@ -282,7 +281,7 @@ func (s *Service) newRoot(
 	paths func(context.Context) ([]string, error),
 	hidden bool,
 ) *symbol.Symbol {
-	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
+	cfg := parser.Config{}
 	loader := arctext.NewLoader(arctext.LoaderConfig{
 		Source:             source,
 		Paths:              paths,
@@ -342,7 +341,6 @@ func (s *Service) NewLSP(cfg LSPConfig) (*lsp.Server, error) {
 		) (*symbol.Symbol, lsp.Check, error) {
 			return s.newDocumentRoot(ctx, cfg.Allowed, doc)
 		},
-		AllowDashedNames: s.allowDashedNames(),
 		OnRename: func(
 			ctx context.Context,
 			sym *symbol.Symbol,
@@ -619,12 +617,6 @@ func (s *Service) Close() error {
 // NewDirectoryRetrieve opens a query for Arc directories.
 func (s *Service) NewDirectoryRetrieve() directory.Retrieve {
 	return s.directories.NewRetrieve()
-}
-
-// allowDashedNames reports whether Arc may treat '-' as an identifier character, which
-// is permitted exactly when channel-name validation is disabled.
-func (s *Service) allowDashedNames() bool {
-	return resolver.AllowDashedNames(s.cfg.Channel)
 }
 
 // CompileProgram compiles the program of the automation with key, compiling again when
@@ -1032,22 +1024,19 @@ func (s *Service) compileWith(
 	root *symbol.Symbol,
 	automation AutomationArc,
 ) (arc.Program, error) {
-	return s.cfg.Compile(
-		ctx, automation, root, arc.WithAllowDashedNames(s.allowDashedNames()),
-	)
+	return s.cfg.Compile(ctx, automation, root)
 }
 
 func compileSource(
 	ctx context.Context,
 	automation AutomationArc,
 	root *symbol.Symbol,
-	opts ...arc.Option,
 ) (arc.Program, error) {
 	switch src := automation.Source.Variant.(type) {
 	case TextSource:
-		return arc.CompileText(ctx, src.Text.Materialize(), root, opts...)
+		return arc.CompileText(ctx, src.Text.Materialize(), root)
 	case GraphSource:
-		return arc.CompileGraph(ctx, src.Graph, root, opts...)
+		return arc.CompileGraph(ctx, src.Graph, root)
 	}
 	return arc.Program{}, errors.Newf("automation %s has no source", automation.Key)
 }
@@ -1090,7 +1079,7 @@ func (s *Service) analyzeModule(
 	if !ok {
 		return ir.IR{}, errors.New("a module must be written as text")
 	}
-	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
+	cfg := parser.Config{}
 	parsed, diag := arctext.Parse(src.Text.Materialize(), cfg)
 	if diag != nil && !diag.Ok() {
 		return ir.IR{}, diag

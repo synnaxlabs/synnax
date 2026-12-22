@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	graph "github.com/synnaxlabs/arc/graph/versions/v1"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
@@ -89,15 +88,14 @@ var _ = Describe("InlineArc", func() {
 		Expect(v5.InlineArc(a)).To(Equal(a))
 	})
 
-	It("Should lex with the config that it is given", func() {
-		cfg := parser.Config{AllowDashedNames: true}
+	It("Should keep a name with a dash whole", func() {
 		a := textArc(text.Text{Raw: "tank-pt > 1 => stage { 1 -> vent-cmd }"})
-		Expect(textOf(v5.InlineArc(a, cfg).Base()).Raw).
+		Expect(textOf(v5.InlineArc(a).Base()).Raw).
 			To(Equal("tank-pt > 1 => inline stage { 1 -> vent-cmd }"))
 	})
 })
 
-var _ = Describe("NewInlineMigration", func() {
+var _ = Describe("InlineMigration", func() {
 	It("Should put inline on the anonymous bodies of each stored Arc", func(
 		ctx SpecContext,
 	) {
@@ -114,7 +112,7 @@ var _ = Describe("NewInlineMigration", func() {
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
 			Namespace:  "Arc",
-			Migrations: []gorp.Migration{v5.NewInlineMigration(parser.Config{})},
+			Migrations: []gorp.Migration{v5.InlineMigration},
 		})).To(Succeed())
 		stored := func(key v5.Key) string {
 			GinkgoHelper()
@@ -151,7 +149,7 @@ var _ = Describe("NewInlineMigration", func() {
 			Instrumentation: alamos.New("arc", alamos.WithLogger(logger)),
 			DB:              db,
 			Namespace:       "Arc",
-			Migrations:      []gorp.Migration{v5.NewInlineMigration(parser.Config{})},
+			Migrations:      []gorp.Migration{v5.InlineMigration},
 		})).To(Succeed())
 		entries := logs.FilterMessage("added inline to an Arc that does not parse").
 			All()

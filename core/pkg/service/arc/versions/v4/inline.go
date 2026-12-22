@@ -14,12 +14,13 @@ import (
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/parser"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 )
 
 // AddInline puts inline in front of each anonymous stage or sequence in src.
-func AddInline(src string, cfgs ...parser.Config) string {
+func AddInline(src string) string {
 	var (
-		tokens = visibleTokens(src, parser.ConfigOf(cfgs...))
+		tokens = visibleTokens(src, channelv1.StoredConfig(src))
 		runes  = []rune(src)
 		out    strings.Builder
 		copied = 0
