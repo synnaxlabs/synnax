@@ -626,8 +626,7 @@ func (in input) flow(
 
 // connectWriter adds a writer of writeKeys to pipeline, fed by the runtime. It declares
 // each of groups that has no clock as a time group of the writer, and names in state
-// the
-// clock that the writer picked for it. It adds nothing when writeKeys is empty.
+// the clock that the writer picked for it. It adds nothing when writeKeys is empty.
 func (t *impl) connectWriter(
 	ctx context.Context,
 	pipeline *plumber.Pipeline,

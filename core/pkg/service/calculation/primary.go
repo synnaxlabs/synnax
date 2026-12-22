@@ -33,8 +33,8 @@ import (
 const rateSamples = 17
 
 // LastSamples returns the last 17 stored samples of ch before end, or fewer when fewer
-// exist, with their stamps: the samples that a join holds for ch at its
-// first stamp, which rate ch by their 16 intervals. A virtual channel stores none.
+// exist, with their stamps: the samples that a join holds for ch at its first stamp,
+// which rate ch by their 16 intervals. A virtual channel stores none.
 func LastSamples(
 	ctx context.Context,
 	frm *framer.Service,
@@ -48,11 +48,8 @@ func LastSamples(
 	if err != nil {
 		return data, time, err
 	}
-	return flatten(
-			fr.Get(ch.Key()),
-		), flatten(
-			telem.MultiSeries{Series: stampsOf(fr, ch)},
-		), nil
+	stamps := telem.MultiSeries{Series: stampsOf(fr, ch)}
+	return flatten(fr.Get(ch.Key())), flatten(stamps), nil
 }
 
 // lastSamples returns the last 17 stored samples of each of keys before end, or fewer
@@ -214,104 +211,36 @@ func (s *Service) pick(
 	return nil, nil
 }
 
-// Unclocked returns the calculations among keys whose reads, through other
-// calculations, reach no channel that is not virtual, and the virtual indexes among
-// keys that time only such calculations. Such a channel stamps on arrival, so it has no
-// clock to time another calculation. A channel that resets an operation times no
-// output, so it does not count. Unclocked reads through snap.
-func (s *Service) Unclocked(
+// readsStored returns true when the reads of the calculation that writes output,
+// through other calculations, reach a channel that is not virtual. A channel that
+// resets an operation times no output, so it does not count.
+func (s *Service) readsStored(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	keys channel.Keys,
-) (set.Set[channel.Key], error) {
-	indexes, timed, err := s.virtualIndexes(ctx, snap, keys)
-	if err != nil {
-		return nil, err
+	output channel.Key,
+) (bool, error) {
+	reads, err := s.walk(ctx, snap, channel.Keys{output}, false)
+	if err != nil || len(reads) == 0 {
+		return false, err
 	}
-	calcs, err := s.Outputs(
-		ctx,
-		snap,
-		slices.Concat(keys, channel.KeysFromChannels(timed))...,
-	)
-	if err != nil {
-		return nil, err
-	}
-	unclocked := set.New[channel.Key]()
-	for output := range calcs {
-		reads, err := s.walk(ctx, snap, channel.Keys{output}, false)
-		if err != nil {
-			return nil, err
-		}
-		var chs []channel.Channel
-		if len(reads) > 0 {
-			if err = s.channels.NewRetrieve().
-				Where(channel.MatchKeys(reads...)).
-				Entries(&chs).
-				Exec(ctx, snap); err != nil {
-				return nil, err
-			}
-		}
-		if !slices.ContainsFunc(chs, func(ch channel.Channel) bool {
-			return !ch.Virtual
-		}) {
-			unclocked.Add(output)
-		}
-	}
-	out := set.New[channel.Key]()
-	for _, k := range keys {
-		if unclocked.Contains(k) {
-			out.Add(k)
-		}
-	}
-	for _, idx := range indexes {
-		if !slices.ContainsFunc(timed, func(ch channel.Channel) bool {
-			return ch.Index() == idx && !unclocked.Contains(ch.Key())
-		}) {
-			out.Add(idx)
-		}
-	}
-	return out, nil
-}
-
-// virtualIndexes returns the virtual indexes among keys and the channels that they
-// time. A key with no channel is not an index.
-func (s *Service) virtualIndexes(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	keys channel.Keys,
-) (channel.Keys, []channel.Channel, error) {
 	var chs []channel.Channel
-	if err := s.channels.NewRetrieve().
-		Where(channel.MatchKeys(keys...)).
-		SkipMissingKeys().
+	if err = s.channels.NewRetrieve().
+		Where(channel.MatchKeys(reads...)).
 		Entries(&chs).
 		Exec(ctx, snap); err != nil {
-		return nil, nil, err
+		return false, err
 	}
-	var indexes channel.Keys
-	for _, ch := range chs {
-		if ch.IsIndex && ch.Virtual {
-			indexes = append(indexes, ch.Key())
-		}
-	}
-	if len(indexes) == 0 {
-		return nil, nil, nil
-	}
-	var timed []channel.Channel
-	if err := s.channels.NewRetrieve().
-		Where(s.channels.MatchIndexes(indexes...)).
-		Entries(&timed).
-		Exec(ctx, snap); err != nil {
-		return nil, nil, err
-	}
-	return indexes, timed, nil
+	return slices.ContainsFunc(chs, func(ch channel.Channel) bool {
+		return !ch.Virtual
+	}), nil
 }
 
 // Clocks returns the clock of each channel among keys, as snap sees them: the index of
 // a channel that no calculation writes, or zero when it has none. A calculated channel
-// takes the clock of the channel at the end of its chain of primary inputs, or zero
-// when Unclocked holds it, since its stamps then come from arrival. A key with no
-// channel has no entry.
+// takes the clock of the channel at the end of its chain of primary inputs, which is
+// compiler.PickedClock for a stored channel with no index. It takes zero when its
+// reads, through other calculations, reach no channel that is not virtual, since its
+// stamps then come from arrival. A key with no channel has no entry.
 func (s *Service) Clocks(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -332,24 +261,28 @@ func (s *Service) Clocks(
 	if err != nil {
 		return nil, err
 	}
-	unclocked, err := s.Unclocked(ctx, snap, keys)
-	if err != nil {
-		return nil, err
-	}
 	clocks := make(map[channel.Key]channel.Key, len(chs))
 	for _, ch := range chs {
 		c, calculated := calcs[ch.Key()]
-		switch {
-		case !calculated:
+		if !calculated {
 			clocks[ch.Key()] = ch.Index()
-		case unclocked.Contains(ch.Key()):
+			continue
+		}
+		stored, err := s.readsStored(ctx, snap, ch.Key())
+		if err != nil {
+			return nil, err
+		}
+		if !stored {
 			clocks[ch.Key()] = 0
-		default:
-			source, err := s.primarySource(ctx, snap, c)
-			if err != nil {
-				return nil, err
-			}
-			clocks[ch.Key()] = source.Index()
+			continue
+		}
+		source, err := s.primarySource(ctx, snap, c)
+		if err != nil {
+			return nil, err
+		}
+		clocks[ch.Key()] = source.Index()
+		if source.Key() != 0 && !source.Virtual && source.Index() == 0 {
+			clocks[ch.Key()] = compiler.PickedClock
 		}
 	}
 	return clocks, nil

@@ -186,10 +186,9 @@ func newIndexStamper(
 	}
 	keys := cfg.Keys.Uint32()
 	if st.kind == stampTimeOf {
-		// The data channels take no part in the check, so only their indexes are
-		// mapped.
+		// The data channels take no part in the check, so only their clocks are mapped.
 		for _, k := range keys {
-			index, ok := indexes[channel.Key(k)]
+			index, ok := clockOf(channel.Key(k))
 			idx := cesium.ChannelKey(index)
 			if _, mapped := st.groupOf[idx]; !ok || mapped {
 				continue

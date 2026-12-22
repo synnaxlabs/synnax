@@ -102,7 +102,7 @@ type session struct {
 	// commit.
 	writeRefused bool
 	// relayed closes once the running write relays. It is nil until the write stores
-	// stamps through a clock member, and marked holds those members.
+	// samples through a clock member, and marked holds those members.
 	relayed *chan struct{}
 	marked  []*clockMember
 }
@@ -399,7 +399,7 @@ func (s *session) waitStamps(
 		!holdsSamples(out, c.clock) {
 		return nil
 	}
-	for _, relayed := range c.entry.othersRelaying(c.member) {
+	for _, relayed := range c.entry.othersStamping(c.member) {
 		// The write sent every clock up to c, and wait drops no key that it sent, so no
 		// clock needs a new read of control.
 		if _, err := s.gates.wait(ctx, relayed, nil); err != nil {
@@ -654,19 +654,26 @@ func (s *session) relay(
 	})
 }
 
-// markStored records that the running write stored stamps through m, the member of a
-// clock, and has not relayed them, so that another session that would relay them
-// again waits for the relay. The caller holds the read lock of m's entry.
-func (s *session) markStored(m *clockMember) {
-	if !s.mode.stream() || slices.Contains(s.marked, m) {
+// markStored records that the running write stored samples through m, the member of a
+// clock, and has not relayed them, so that a handoff that would commit them waits for
+// the relay. When stamps is true, the samples include stamps of the clock, and another
+// session that would relay those again waits too. The caller holds the read lock of m's
+// entry.
+func (s *session) markStored(m *clockMember, stamps bool) {
+	if !s.mode.stream() {
 		return
 	}
 	if s.relayed == nil {
 		relayed := make(chan struct{})
 		s.relayed = &relayed
 	}
-	m.relaying.Store(s.relayed)
-	s.marked = append(s.marked, m)
+	if !slices.Contains(s.marked, m) {
+		m.relaying.Store(s.relayed)
+		s.marked = append(s.marked, m)
+	}
+	if stamps {
+		m.stamping.Store(s.relayed)
+	}
 }
 
 // endRelay clears the marks of markStored at the end of the running write, after its
@@ -677,6 +684,7 @@ func (s *session) endRelay() {
 	}
 	for _, m := range s.marked {
 		m.relaying.Store(nil)
+		m.stamping.Store(nil)
 	}
 	close(*s.relayed)
 	clear(s.marked)

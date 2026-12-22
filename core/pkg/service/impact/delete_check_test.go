@@ -20,6 +20,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -82,14 +83,11 @@ var _ = Describe("Delete checks", func() {
 				return err
 			})).To(Succeed())
 			Expect(applied).To(Equal(emptyPlanOf(calc.Key())))
-			for key, want := range map[channel.Key]bool{
-				calc.Key():  false,
-				input.Key(): true,
-				clock.Key(): true,
-			} {
+			kept := set.New(input.Key(), clock.Key())
+			for _, key := range []channel.Key{calc.Key(), input.Key(), clock.Key()} {
 				Expect(MustSucceed(layer.Channel.NewRetrieve().
 					Where(channel.MatchKeys(key)).
-					Exists(ctx, db))).To(Equal(want))
+					Exists(ctx, db))).To(Equal(kept.Contains(key)))
 			}
 			Expect(held).To(ContainElement(clock.Key()))
 			Expect(readChannelsOf(ctx, layer, db, sock.Key)).To(Equal(held))
