@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <fstream>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -22,6 +23,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "arc/cpp/runtime/testutil/module.h"
@@ -1337,6 +1339,33 @@ TEST(CalculatorJoinTest, LoadsTheStoredStampsOfATimeOfInput) {
     ASSERT_EQ(heard->reads.size(), 1U);
     EXPECT_EQ(heard->reads[0].key, B);
     EXPECT_TRUE(heard->warnings.empty());
+}
+
+/// @brief it should load the stamp that the Core loads in each case that the two share.
+TEST(CalculatorJoinTest, LoadsTheStampOfEachSharedCase) {
+    std::ifstream file("x/testdata/hold/loaded_stamps.json");
+    ASSERT_TRUE(file.is_open());
+    const auto doc = x::json::json::parse(file);
+    ASSERT_FALSE(doc["cases"].empty());
+    for (const auto &c: doc["cases"]) {
+        SCOPED_TRACE(c["name"].get<std::string>());
+        x::telem::Frame frame(1);
+        add_stored(
+            frame,
+            x::telem::Series(c["stored"]["values"].get<std::vector<double>>()),
+            c["stored"]["start"].get<double>(),
+            0
+        );
+        auto calculator = load_joined(
+            {join_calculation(B, false, true)},
+            std::make_shared<Heard>(),
+            read_of(std::move(frame))
+        );
+        EXPECT_EQ(
+            compute_until_stamped(calculator),
+            std::vector<std::int64_t>{secs(c["out"].get<double>())}
+        );
+    }
 }
 
 /// @brief it should load the stored stamps of a time.of input on a stored channel with

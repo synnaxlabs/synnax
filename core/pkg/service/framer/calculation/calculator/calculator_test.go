@@ -11,8 +11,10 @@ package calculator_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
+	"os"
 	"slices"
 	"strings"
 
@@ -40,6 +42,10 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// loadedStampsPath holds the cases of a stored load of stamps that the Core and the
+// Driver share.
+const loadedStampsPath = "../../../../../../x/testdata/hold/loaded_stamps.json"
 
 // saveReport saves every status a Group reports.
 func saveReport(context.Context, channel.Key, string, calculator.Status) bool {
@@ -407,27 +413,52 @@ var _ = Describe("Calculator", Ordered, func() {
 				Expect(stamps(of, calc)).To(Equal(seconds(1, 3)))
 			})
 
-			It("Should load the stored stamps of an input", func(ctx SpecContext) {
-				c, calc := openStamps(
-					ctx,
-					"if %[1]s > 0.0 {\n\treturn time.of(%[2]s)\n}\nreturn time.of(%[1]s)",
-					calculator.Config{Load: func(
-						context.Context,
-						channel.Channel,
-						telem.TimeStamp,
-					) (telem.Series, telem.Series, error) {
-						return telem.NewSeriesV[float32](200),
-							telem.NewSeriesSecondsTSV(2),
-							nil
-					}},
-				)
-				of, _ := MustSucceed2(c.Next(
-					ctx,
-					clocked(frameAt(5, []telem.TimeStamp{5}, nil)),
-					frame.Frame{},
-				))
-				Expect(values(of, calc)).To(Equal([]telem.TimeStamp{2}))
-				Expect(stamps(of, calc)).To(Equal([]telem.TimeStamp{5}))
+			// The Driver reads the same cases, in driver/arc/calculator_test.cpp.
+			It("Should load the stamp of each shared case", func(ctx SpecContext) {
+				var doc struct {
+					Cases []struct {
+						Name   string `json:"name"`
+						Stored struct {
+							Values []float32       `json:"values"`
+							Start  telem.TimeStamp `json:"start"`
+						} `json:"stored"`
+						Out telem.TimeStamp `json:"out"`
+					} `json:"cases"`
+				}
+				Expect(json.Unmarshal(
+					MustSucceed(os.ReadFile(loadedStampsPath)),
+					&doc,
+				)).To(Succeed())
+				Expect(doc.Cases).ToNot(BeEmpty())
+				for _, shared := range doc.Cases {
+					By(shared.Name)
+					stored := make([]telem.TimeStamp, len(shared.Stored.Values))
+					for i := range stored {
+						stored[i] = (shared.Stored.Start + telem.TimeStamp(i)) *
+							telem.SecondTS
+					}
+					c, calc := openStamps(
+						ctx,
+						"if %[1]s < 0.0 {\n\treturn time.of(%[1]s)\n}\n"+
+							"return time.of(%[2]s)",
+						calculator.Config{Load: func(
+							context.Context,
+							channel.Channel,
+							telem.TimeStamp,
+						) (telem.Series, telem.Series, error) {
+							return telem.NewSeries(shared.Stored.Values),
+								telem.NewSeries(stored),
+								nil
+						}},
+					)
+					of, _ := MustSucceed2(c.Next(
+						ctx,
+						clocked(frameAt(18, []telem.TimeStamp{18}, nil)),
+						frame.Frame{},
+					))
+					Expect(values(of, calc)).To(Equal([]telem.TimeStamp{shared.Out}))
+					Expect(stamps(of, calc)).To(Equal([]telem.TimeStamp{18}))
+				}
 			})
 
 			It(
