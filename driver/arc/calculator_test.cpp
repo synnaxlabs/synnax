@@ -1090,6 +1090,36 @@ TEST(CalculatorJoinTest, JoinsAnArrivalTimedInputWithNoRead) {
     EXPECT_TRUE(heard->reads.empty());
 }
 
+/// @brief it should give an Arc that reads the index of a joined calculation each stamp
+/// once when the join gives its output after a read of stored samples lands.
+TEST(CalculatorJoinTest, KeepsTheTimeOfALateJoinOutOfTheIndex) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined(
+        {join_calculation(B)},
+        heard,
+        [](const ::arc::runtime::state::ChannelDigest &) {
+            return std::pair{b_history(), x::errors::NIL};
+        }
+    );
+    heard->now = secs(18);
+    std::vector<double> joined;
+    for (std::uint64_t i = 0; i < 5000 && joined.empty(); i++) {
+        const auto at = 18 + static_cast<double>(i) * 0.001;
+        auto frame = a_frame({at}, {at}, i);
+        calculator.compute(frame);
+        joined = joined_of(frame);
+        std::vector<std::int64_t> stamps;
+        for (const auto &[key, series]: frame) {
+            if (key != A_INDEX) continue;
+            const auto held = series.values<std::int64_t>();
+            stamps.insert(stamps.end(), held.begin(), held.end());
+        }
+        ASSERT_EQ(stamps, std::vector{secs(at)});
+        if (joined.empty()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    EXPECT_FALSE(joined.empty());
+}
+
 /// @brief it should read no stored sample for a calculation with no join.
 TEST(CalculatorJoinTest, ReadsNothingWithoutAJoin) {
     auto heard = std::make_shared<Heard>();
