@@ -759,7 +759,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 	It("Should pick the primary of an inner calculation first through one that keeps "+
 		"its own", func(ctx SpecContext) {
 		a := stored(ctx, "a")
-		live := virtual(ctx, "live")
+		virtual(ctx, "live")
 		inner, _ := calculated(ctx, "inner", "return a + live", nil)
 		middle, _ := calculated(ctx, "middle", "return inner * 2", nil)
 		outer, _ := calculated(ctx, "outer", "return middle + live", nil)
