@@ -341,7 +341,7 @@ describe("Tooltip.Panel", () => {
       const tooltip = await findTooltip();
       expect(within(tooltip).queryByText(LABEL)).toBeNull();
       expect(dividersOf(tooltip)).toHaveLength(1);
-      stamps.stamp(ch.key, TimeStamp.now().sub(TimeSpan.hours(2)));
+      stamps.stamp(ch.key, TimeStamp.now().sub(TimeSpan.hours(2).add(TimeSpan.SECOND)));
       expect(await findRowValue(tooltip)).toEqual("2h");
       expect(dividersOf(tooltip)).toHaveLength(2);
     });
@@ -438,7 +438,10 @@ describe("Tooltip.Panel", () => {
 
     it("should fall back to the command channel", async () => {
       const command = await createChannel();
-      stamps.stamp(command.key, TimeStamp.now().sub(TimeSpan.hours(1)));
+      stamps.stamp(
+        command.key,
+        TimeStamp.now().sub(TimeSpan.hours(1).add(TimeSpan.SECOND)),
+      );
       renderTooltip(
         schematic.nodeConfigZ.parse({
           variant: "setpoint",
@@ -455,7 +458,7 @@ describe("Tooltip.Panel", () => {
       ["a calculated", createCalculated],
     ])("should show the row for %s channel", async (_, create) => {
       const ch = await create();
-      stamps.stamp(ch.key, TimeStamp.now().sub(TimeSpan.hours(1)));
+      stamps.stamp(ch.key, TimeStamp.now().sub(TimeSpan.hours(1).add(TimeSpan.SECOND)));
       renderTooltip(Node.createConfig({ variant: "readout", channel: ch.key }));
       const tooltip = await findTooltip();
       expect(await findRowValue(tooltip)).toEqual("1h");
@@ -503,7 +506,10 @@ describe("Tooltip.Panel", () => {
         );
         swap(Node.createConfig({ variant: "readout", channel: b.key }));
         expect(label.isConnected).toBe(false);
-        stamps.stamp(b.key, TimeStamp.now().sub(TimeSpan.hours(2)));
+        stamps.stamp(
+          b.key,
+          TimeStamp.now().sub(TimeSpan.hours(2).add(TimeSpan.SECOND)),
+        );
         expect(await findRowValue(tooltip)).toEqual("2h");
       });
 
@@ -523,7 +529,10 @@ describe("Tooltip.Panel", () => {
           }),
         );
         expect(label.isConnected).toBe(false);
-        stamps.stamp(state.key, TimeStamp.now().sub(TimeSpan.hours(2)));
+        stamps.stamp(
+          state.key,
+          TimeStamp.now().sub(TimeSpan.hours(2).add(TimeSpan.SECOND)),
+        );
         expect(await findRowValue(tooltip)).toEqual("2h");
       });
 
