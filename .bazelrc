@@ -72,6 +72,12 @@ build --dynamic_mode=off
 # Symbols are hidden so they do not collide with libraries loaded at runtime. LabJack
 # bundles an old, incompatible gRPC.
 
+# Without a minimum, Bazel builds for the macOS version of the SDK, so the binary targets
+# only the newest macOS. libc++ has std::format and the floating-point std::to_chars from
+# macOS 13.3. check_macos_floor.py checks the binary.
+build:macos --macos_minimum_os=13.3
+build:macos --host_macos_minimum_os=13.3
+
 build:macos --cxxopt=-std=c++23
 build:macos --host_cxxopt=-std=c++23
 build:macos --copt=-Werror
