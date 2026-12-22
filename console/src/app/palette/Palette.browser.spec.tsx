@@ -167,6 +167,16 @@ describe("Palette", () => {
     expect(document.querySelector(".console-palette__input")).toBeNull();
   });
 
+  it("should open empty from its button after a query", async () => {
+    await renderAppPalette();
+    fireEvent.change(await openPalette(), { target: { value: READ_DOCS } });
+    await act(async () => {
+      fireEvent.keyDown(await paletteInput(), { key: "Escape", code: "Escape" });
+    });
+    expect(document.querySelector(".console-palette__input")).toBeNull();
+    expect((await openPalette()).value).toBe("");
+  });
+
   it("should run a command selected through the command palette", async () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     await renderAppPalette();
