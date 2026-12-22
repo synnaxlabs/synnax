@@ -263,7 +263,8 @@ var _ = Describe("Late data", func() {
 
 	It("Should send the samples stored between the saved position and the live one",
 		func(ctx SpecContext) {
-			live := startLive(ctx)
+			// A second writer leaves a gap in storage for the late sample.
+			Expect(startLive(ctx).Close()).To(Succeed())
 			Eventually(progressOf).WithArguments(ctx).Should(HaveField(
 				"Details.Positions",
 				HaveExactElements(HaveField("Time", at(11)+1)),
@@ -271,6 +272,9 @@ var _ = Describe("Late data", func() {
 			// Sift confirms nothing now, so only the position of the reader moves.
 			server.Pause()
 			DeferCleanup(server.Resume)
+			live := DeferClose(openWriter(
+				ctx, 30, framer.WriterModePersistStream, idx.Key(), ch.Key(),
+			))
 			put(live, 30)
 			Consistently(progressOf).WithArguments(ctx).
 				WithTimeout(200 * time.Millisecond).
