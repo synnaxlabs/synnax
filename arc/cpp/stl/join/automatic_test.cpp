@@ -441,6 +441,7 @@ TEST(Automatic, GivesTheLastTextOfALongStretchAtOneStamp) {
         ASSERT_NIL(j->push(0, x::telem::Series(texts), t));
     };
     std::vector<std::string> still;
+    still.reserve(30);
     for (size_t k = 0; k < 30; k++)
         still.emplace_back(k, 's');
     push(0, {"a"}, 1);

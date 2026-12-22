@@ -669,9 +669,10 @@ public:
     /// further sample, or none. The caller then computes with an empty frame.
     [[nodiscard]] std::optional<std::int64_t> wakes_at() const {
         std::optional<std::int64_t> at;
-        for (const auto &m: this->modules)
-            if (m.wake->has_value() && (!at.has_value() || **m.wake < *at))
-                at = *m.wake;
+        for (const auto &m: this->modules) {
+            const auto &wake = *m.wake;
+            if (wake.has_value() && (!at.has_value() || *wake < *at)) at = wake;
+        }
         return at;
     }
 
@@ -686,7 +687,8 @@ public:
         for (size_t i = 0; i < this->modules.size(); i++) {
             auto &m = this->modules[i];
             const auto &reads = m.reads;
-            auto read = m.wake->has_value() && **m.wake <= now();
+            const auto &wake = *m.wake;
+            auto read = wake.has_value() && *wake <= now();
             for (const auto [key, _]: frame)
                 if (reads.contains(key)) {
                     read = true;
