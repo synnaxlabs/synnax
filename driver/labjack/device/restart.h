@@ -28,9 +28,9 @@ struct TimerReading {
     /// @brief the value of the register.
     std::uint32_t ticks;
     /// @brief the steady host time just before the request.
-    x::loop::hs_clock::time_point sent;
+    hs_clock::time_point sent;
     /// @brief the steady host time just after the response.
-    x::loop::hs_clock::time_point received;
+    hs_clock::time_point received;
 };
 
 /// @brief finds a device restart from successive readings of the device timer. The

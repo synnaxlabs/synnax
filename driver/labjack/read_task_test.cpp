@@ -975,7 +975,7 @@ protected:
     const std::shared_ptr<device::Mock> mock = std::make_shared<device::Mock>();
     x::telem::Frame fr{0};
     /// @brief when the timer of the device started.
-    x::loop::hs_clock::time_point booted = this->clock.steady();
+    hs_clock::time_point booted = this->clock.steady();
     /// @brief the number of settings that one apply writes.
     size_t settings = 0;
 

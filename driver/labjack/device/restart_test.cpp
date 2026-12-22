@@ -27,7 +27,7 @@ TimerReading reading(
     const nanoseconds at,
     const nanoseconds latency = milliseconds(1)
 ) {
-    const auto sent = x::loop::hs_clock::time_point(at);
+    const auto sent = hs_clock::time_point(at);
     return {.ticks = ticks, .sent = sent, .received = sent + latency};
 }
 

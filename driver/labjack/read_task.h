@@ -712,7 +712,7 @@ class UnarySource final : public common::Source {
     /// @brief records a reading of the device timer.
     /// @param sent the steady time just before the request.
     /// @returns true if the device restarted since the last reading.
-    bool check_restart(const double ticks, const x::loop::hs_clock::time_point sent) {
+    bool check_restart(const double ticks, const hs_clock::time_point sent) {
         if (!this->restarts.update({
                 .ticks = static_cast<std::uint32_t>(ticks),
                 .sent = sent,
