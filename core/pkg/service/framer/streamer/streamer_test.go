@@ -929,17 +929,28 @@ var _ = Describe("Streamer", Ordered, func() {
 			GinkgoHelper()
 			Expect(s.w.Write(clocked(fr))).To(BeTrue())
 		}
-		// queue writes samples to the video channel, and waits until the streamer,
-		// which nobody reads, takes them.
-		queue := func(s session, samples ...[]byte) {
+		// Some specs wait for hundreds of responses, one at a time.
+		const polling = 100 * time.Microsecond
+		// queueFrame writes fr, and waits until the streamer, which nobody reads, takes
+		// it.
+		queueFrame := func(s session, fr frame.Frame) {
 			GinkgoHelper()
 			before := s.reads.Load()
-			write(s, frame.NewUnary(s.video, video(samples...)))
-			Eventually(s.reads.Load).Should(BeNumerically(">", before))
+			write(s, fr)
+			Eventually(s.reads.Load).
+				WithPolling(polling).
+				Should(BeNumerically(">", before))
+		}
+		// queue does the same for samples of the video channel.
+		queue := func(s session, samples ...[]byte) {
+			GinkgoHelper()
+			queueFrame(s, frame.NewUnary(s.video, video(samples...)))
 		}
 		next := func(s session) (res streamer.Response) {
 			GinkgoHelper()
-			Eventually(s.outlet.Outlet()).Should(Receive(&res))
+			Eventually(s.outlet.Outlet()).
+				WithPolling(polling).
+				Should(Receive(&res))
 			return res
 		}
 		// samples returns the video samples of the next response.
@@ -994,6 +1005,25 @@ var _ = Describe("Streamer", Ordered, func() {
 			closeStream(s)
 		})
 
+		DescribeTable("Should queue its backlog for a slow reader", func(
+			ctx SpecContext,
+			cfg streamer.Config,
+			backlog int,
+		) {
+			s := open(ctx, cfg)
+			for range 1000 {
+				write(s, frame.NewUnary(s.number, telem.NewSeriesV[float32](1)))
+			}
+			// The streamer reads the time once for each response that it takes.
+			Eventually(s.reads.Load).Should(BeEquivalentTo(backlog + 1))
+			Consistently(s.reads.Load, 50*time.Millisecond).
+				Should(BeEquivalentTo(backlog + 1))
+			closeStream(s)
+		},
+			Entry("one response by default", streamer.Config{}, 1),
+			Entry("the backlog that it opens with", streamer.Config{Backlog: 20}, 20),
+		)
+
 		It("Should hold more video than the response limit for a slow reader", func(
 			ctx SpecContext,
 		) {
@@ -1035,6 +1065,19 @@ var _ = Describe("Streamer", Ordered, func() {
 			closeStream(s)
 		})
 
+		It("Should lose nothing when it drops a series with no samples", func(
+			ctx SpecContext,
+		) {
+			s := open(ctx, streamer.Config{MissedRequested: true})
+			write(s, frame.NewUnary(s.video, video(key(1))))
+			Expect(samples(s)).To(Equal([][]byte{key(1)}))
+			queue(s)
+			s.now.Add(int64(3 * telem.Second))
+			queue(s, delta(2))
+			Expect(samples(s)).To(Equal([][]byte{delta(2)}))
+			closeStream(s)
+		})
+
 		It("Should drop video over 16 MB and send no marker that the reader did not "+
 			"ask for", func(ctx SpecContext) {
 			s := open(ctx, streamer.Config{})
@@ -1044,6 +1087,19 @@ var _ = Describe("Streamer", Ordered, func() {
 			queue(s, delta(large...))
 			queue(s, key(3))
 			Expect(samples(s)).To(Equal([][]byte{key(3)}))
+			closeStream(s)
+		})
+
+		It("Should count each series of a frame toward 16 MB", func(ctx SpecContext) {
+			s := open(ctx, streamer.Config{})
+			large := make([]byte, 6*telem.Megabyte)
+			queue(s, key(large...))
+			queueFrame(s, frame.NewMulti(
+				[]channel.Key{s.video, s.video},
+				[]telem.Series{video(delta(large...)), video(delta(large...))},
+			))
+			queueFrame(s, frame.NewUnary(s.number, telem.NewSeriesV[float32](7)))
+			Expect(next(s).Frame.KeysSlice()).To(Equal([]channel.Key{s.number}))
 			closeStream(s)
 		})
 
@@ -1060,12 +1116,11 @@ var _ = Describe("Streamer", Ordered, func() {
 		It("Should keep the other channels of a frame whose video it drops", func(
 			ctx SpecContext,
 		) {
-			s := open(ctx, streamer.Config{})
-			write(s, frame.NewMulti(
+			s := open(ctx, streamer.Config{Backlog: 2})
+			queueFrame(s, frame.NewMulti(
 				[]channel.Key{s.video, s.number},
 				[]telem.Series{video(key(1)), telem.NewSeriesV[float32](7)},
 			))
-			Eventually(s.reads.Load).Should(BeNumerically(">", 1))
 			s.now.Add(int64(3 * telem.Second))
 			queue(s, delta(2))
 			queue(s, key(3))
@@ -1075,30 +1130,42 @@ var _ = Describe("Streamer", Ordered, func() {
 			closeStream(s)
 		})
 
-		It("Should wait for a keyframe after the relay drops video", func(
+		DescribeTable("Should wait for a keyframe after the relay drops video", func(
 			ctx SpecContext,
+			after ...telem.Series,
 		) {
-			s := open(ctx, streamer.Config{MissedRequested: true})
+			s := open(ctx, streamer.Config{
+				MissedRequested: true,
+				Backlog:         streamer.ResponseBufferSize,
+			})
 			queue(s, key(1))
-			// Enough responses to fill the streamer and the relay's buffer for it.
+			number := frame.NewUnary(s.number, telem.NewSeriesV[float32](1))
+			for range streamer.ResponseBufferSize {
+				queueFrame(s, number)
+			}
+			// The streamer takes no more, so these fill the relay's buffer for it.
 			for range 1000 {
-				write(s, frame.NewUnary(s.number, telem.NewSeriesV[float32](1)))
+				write(s, number)
 			}
 			write(s, frame.NewUnary(s.video, video(delta(2))))
 			Expect(samples(s)).To(Equal([][]byte{key(1)}))
+			// The relay can send a marker for the numbers first.
 			var res streamer.Response
-			for !res.Missed {
+			for lost := false; !lost; _, lost = res.MissedRanges[s.video] {
 				res = next(s)
 			}
-			Expect(res.MissedRanges).To(HaveKey(s.video))
-			write(s, frame.NewUnary(s.video, video(delta(3))))
-			write(s, frame.NewUnary(s.video, video(key(4))))
+			for _, series := range after {
+				write(s, frame.NewUnary(s.video, series))
+			}
 			res = next(s)
 			Expect(res.Missed).To(BeTrue())
 			Expect(res.MissedRanges).To(HaveKey(s.video))
 			Expect(samples(s)).To(Equal([][]byte{key(4)}))
 			closeStream(s)
-		})
+		},
+			Entry("in a later frame", video(delta(3)), video(key(4))),
+			Entry("in the same frame", video(delta(3), key(4))),
+		)
 
 		It("Should start at a keyframe when a request adds a channel back", func(
 			ctx SpecContext,
@@ -1112,6 +1179,34 @@ var _ = Describe("Streamer", Ordered, func() {
 			write(s, frame.NewUnary(s.video, video(delta(3))))
 			write(s, frame.NewUnary(s.video, video(key(4))))
 			Expect(samples(s)).To(Equal([][]byte{key(4)}))
+			closeStream(s)
+		})
+
+		It("Should send the queued video of a channel that a request removes", func(
+			ctx SpecContext,
+		) {
+			s := open(ctx, streamer.Config{})
+			queue(s, key(1))
+			s.inlet.Inlet() <- streamer.Config{
+				Keys:         channel.Keys{s.number},
+				AckRequested: true,
+			}
+			Expect(samples(s)).To(Equal([][]byte{key(1)}))
+			Expect(next(s).Ack).To(BeTrue())
+			closeStream(s)
+		})
+
+		It("Should send each frame of video through a throttle", func(ctx SpecContext) {
+			s := open(ctx, streamer.Config{ThrottleRate: 100})
+			want := [][]byte{key(1), delta(2), delta(3), key(4), delta(5)}
+			for _, sample := range want {
+				write(s, frame.NewUnary(s.video, video(sample)))
+			}
+			var got [][]byte
+			for len(got) < len(want) {
+				got = append(got, samples(s)...)
+			}
+			Expect(got).To(Equal(want))
 			closeStream(s)
 		})
 

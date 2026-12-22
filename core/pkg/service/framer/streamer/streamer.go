@@ -59,9 +59,8 @@ type Config struct {
 	// at open; ignored on later requests.
 	MissedRequested bool `json:"missed_requested"`
 	// DownsampleFactor keeps the samples whose alignment is a multiple of n, and drops
-	// a frame left with no samples. Values below 2 keep every sample. A
-	// factor above 1 takes no video channel, since a video frame needs each frame
-	// before it.
+	// a frame left with no samples. Values below 2 keep every sample. A factor above 1
+	// takes no video channel, since a video frame needs each frame before it.
 	DownsampleFactor uint32 `json:"downsample_factor"`
 	// ThrottleRate caps the rate at which frames are delivered. Zero disables
 	// throttling.
@@ -73,6 +72,12 @@ type Config struct {
 	// responses so the client can detect a silently dead connection. Zero disables
 	// them. Applied at open; ignored on later requests.
 	KeepAlive telem.TimeSpan `json:"keep_alive"`
+	// Backlog is the most responses that wait for a slow reader before the relay drops
+	// frames. A response that holds only video does not count. Applied at open; ignored
+	// on later requests. No client sets it.
+	//
+	// [OPTIONAL] - Defaults to 1, so a reader inside the Core acts on recent samples.
+	Backlog int `json:"-"`
 }
 
 var _ config.Config[Config] = Config{}
@@ -85,6 +90,8 @@ func (c Config) Validate() error {
 		v.GreaterThanEq("keep_alive", c.KeepAlive, MinKeepAlive)
 	}
 	validateUntimed(v, c.Keys, c.UntimedKeys)
+	v.GreaterThanEq("backlog", c.Backlog, 0)
+	v.LessThanEq("backlog", c.Backlog, ResponseBufferSize)
 	return v.Error()
 }
 
@@ -129,15 +136,16 @@ func (c Config) Override(other Config) Config {
 	c.ThrottleRate = override.Numeric(c.ThrottleRate, other.ThrottleRate)
 	c.ExcludeGroups = override.Slice(c.ExcludeGroups, other.ExcludeGroups)
 	c.KeepAlive = override.Numeric(c.KeepAlive, other.KeepAlive)
+	c.Backlog = override.Numeric(c.Backlog, other.Backlog)
 	return c
 }
 
 func (c Config) distribution() framer.StreamerConfig {
 	return framer.StreamerConfig{
-		Keys:            c.Keys,
-		UntimedKeys:     c.UntimedKeys,
-		SendOpenAck:     &c.SendOpenAck,
-		ExcludeGroups:   c.ExcludeGroups,
+		Keys:          c.Keys,
+		UntimedKeys:   c.UntimedKeys,
+		SendOpenAck:   &c.SendOpenAck,
+		ExcludeGroups: c.ExcludeGroups,
 		// The video stage needs each marker, and drops those that nobody asked for.
 		MissedRequested: new(true),
 	}
@@ -215,7 +223,8 @@ var (
 
 const (
 	// ResponseBufferSize is the most responses that each stage of a streamer buffers.
-	// The last stage does not count a response that holds only video.
+	// The last stage buffers Config.Backlog, and does not count a response that holds
+	// only video.
 	ResponseBufferSize = 200
 	// BufferSize is the most responses that a streamer buffers: one ResponseBufferSize
 	// each for the downsample stage, the throttle stage, and the video stage. A reader
@@ -225,7 +234,7 @@ const (
 )
 
 func (s *Service) New(ctx context.Context, cfgs ...Config) (Streamer, error) {
-	cfg, err := config.New(Config{}, cfgs...)
+	cfg, err := config.New(Config{Backlog: 1}, cfgs...)
 	if err != nil {
 		return nil, err
 	}

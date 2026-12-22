@@ -35,10 +35,11 @@ type videoQueue struct {
 	confluence.AbstractLinear[Response, Response]
 	// missedRequested sets whether the reader gets missed markers.
 	missedRequested bool
+	backlog         int
 	now             func() telem.TimeStamp
 	queue           []queuedResponse
 	// counted is the number of queued responses that videoOnly is false for. At
-	// ResponseBufferSize, the stage takes no more, so the relay drops.
+	// backlog, the stage takes no more, so the relay drops.
 	counted int
 	// channels holds each video channel that the reader has started.
 	channels map[channel.Key]*videoChannel
@@ -68,6 +69,7 @@ type queuedResponse struct {
 func newVideoQueue(cfg Config, now func() telem.TimeStamp) *videoQueue {
 	return &videoQueue{
 		missedRequested: cfg.MissedRequested,
+		backlog:         cfg.Backlog,
 		now:             now,
 		channels:        make(map[channel.Key]*videoChannel),
 	}
@@ -117,7 +119,7 @@ func (q *videoQueue) Flow(sCtx signal.Context, opts ...confluence.Option) {
 			if len(q.queue) > 0 {
 				out, next = q.Out.Inlet(), q.queue[0].Response
 			}
-			if q.counted >= ResponseBufferSize {
+			if q.counted >= q.backlog {
 				in = nil
 			}
 			select {
@@ -215,7 +217,7 @@ func (q *videoQueue) dropLate(fr frame.Frame) {
 	}
 	var late channel.Keys
 	for key, s := range fr.Entries() {
-		if isVideo(s) && q.late(key, s.Size()) {
+		if isVideo(s) && !late.Contains(key) && q.late(key, fr) {
 			late = append(late, key)
 		}
 	}
@@ -226,7 +228,7 @@ func (q *videoQueue) dropLate(fr frame.Frame) {
 	q.counted = 0
 	for _, r := range q.queue {
 		for key, s := range r.Frame.Entries() {
-			if isVideo(s) && late.Contains(key) {
+			if s.Size() > 0 && late.Contains(key) {
 				q.miss(key, s.TimeRange)
 			}
 		}
@@ -245,10 +247,18 @@ func (q *videoQueue) dropLate(fr frame.Frame) {
 	q.queue = kept
 }
 
-// late returns whether the queued video of key is too old, or too large with size more
-// bytes.
-func (q *videoQueue) late(key channel.Key, size telem.Size) bool {
-	queued := false
+// late returns whether the queued video of key is too old, or too large with that of
+// fr.
+func (q *videoQueue) late(key channel.Key, fr frame.Frame) bool {
+	var (
+		queued bool
+		size   telem.Size
+	)
+	for k, s := range fr.Entries() {
+		if k == key {
+			size += s.Size()
+		}
+	}
 	for _, r := range q.queue {
 		for k, s := range r.Frame.Entries() {
 			if k != key {
@@ -294,8 +304,10 @@ func (q *videoQueue) keepDecodable(fr frame.Frame) frame.Frame {
 			continue
 		}
 		kept, ok := fromKeyframe(s)
-		if !ok {
+		if kept.Size() < s.Size() {
 			q.miss(key, s.TimeRange)
+		}
+		if !ok {
 			continue
 		}
 		if started && ch.missed != nil && q.missedRequested {

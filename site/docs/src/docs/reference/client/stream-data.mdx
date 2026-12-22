@@ -226,8 +226,8 @@ streamer, the client logs a warning and calls `on_missed` if you set it. The dro
 frames never arrive.
 
 The Core holds at most 2 seconds and 16 MB of each `video` channel for a slow streamer.
-Past either limit, it drops frames up to the next keyframe. Each streamer gets its first
-frame of a `video` channel at a keyframe.
+Past either limit, it drops frames up to the next keyframe. The first frame that a
+streamer gets of a `video` channel is a keyframe.
 
 Two options reduce the data:
 
