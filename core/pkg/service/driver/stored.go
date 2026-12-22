@@ -18,16 +18,17 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// LastStored returns the last timestamp stored in index, or zero when index holds no
-// data. It reads index alone, because an iterator over channels on several Cores
-// reports the seek result of only one of them.
+// LastStored returns the time of the last sample stored in key, or zero when key holds
+// no data. The last sample of an index channel is its own time. LastStored reads key
+// alone, because an iterator over channels on several Cores reports the seek result of
+// only one of them.
 func LastStored(
 	ctx context.Context,
 	frm *framer.Service,
-	index channel.Key,
+	key channel.Key,
 ) (telem.TimeStamp, error) {
 	it, err := frm.OpenIterator(ctx, framer.IteratorConfig{
-		Keys:      channel.Keys{index},
+		Keys:      channel.Keys{key},
 		Bounds:    telem.TimeRangeMax,
 		ChunkSize: 1,
 	})
@@ -36,9 +37,13 @@ func LastStored(
 	}
 	var last telem.TimeStamp
 	if it.SeekLast() && it.Prev(framer.IteratorAutoSpan) {
-		for _, s := range it.Value().Get(index).Series {
-			if s.Len() > 0 {
-				last = max(last, s.ValueAt[telem.TimeStamp](-1))
+		fr := it.Value()
+		for i, k := range fr.RawKeys() {
+			if k != key || fr.ShouldExcludeRaw(i) {
+				continue
+			}
+			if times, ok := fr.Time(i); ok && times.Len() > 0 {
+				last = max(last, times.ValueAt[telem.TimeStamp](-1))
 			}
 		}
 	}

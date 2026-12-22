@@ -50,7 +50,9 @@ type readGroup struct {
 	columns []column
 	// rows are the current poll's records, which columns hold in arrival order.
 	rows []row
-	// keys are the group's channels in the writer: the index first, when there is one.
+	// keys are the keys of the group's series in a frame of the current writer: the
+	// index first, or else the clock that storage picked for stored channels with no
+	// index. A virtual group has neither.
 	keys channel.Keys
 	// last is the last timestamp written, seeded with the last stored one at start.
 	last telem.TimeStamp
@@ -259,7 +261,6 @@ func newReadRecord(topic string, rec ReadRecord, source *read.Source) *readRecor
 			columns: lo.Map(g.DataTypes, func(dt telem.DataType, _ int) column {
 				return newColumn(dt)
 			}),
-			keys: g.Keys(),
 		})
 	}
 	return rd
@@ -355,16 +356,16 @@ func (t *readTask) consumerOpts() []kgo.Opt {
 	}
 }
 
-// resetGroups loads the last stored timestamp of each group with an index, which
-// replays until a record passes it.
+// resetGroups loads the last stored timestamp of each group with a time, which replays
+// until a record passes it.
 func (t *readTask) resetGroups(ctx context.Context) error {
 	for _, g := range t.groups {
 		g.last = 0
 		g.replaying = false
-		if g.Index == 0 {
+		if g.Virtual {
 			continue
 		}
-		last, err := driver.LastStored(ctx, t.factoryCfg.Framer, g.Index)
+		last, err := driver.LastStored(ctx, t.factoryCfg.Framer, g.TimeKey())
 		if err != nil {
 			return err
 		}
@@ -427,22 +428,31 @@ func (t *readTask) closeClient() (err error) {
 	return err
 }
 
-// openWriter opens one writer over the channels of every group.
+// openWriter opens one writer over the channels of every group, and sets the frame keys
+// of each group.
 func (t *readTask) openWriter(ctx context.Context) (*framer.Writer, error) {
-	var keys channel.Keys
+	var (
+		keys       channel.Keys
+		timeGroups []channel.Keys
+	)
 	for _, g := range t.groups {
+		g.keys = g.Keys()
 		keys = append(keys, g.keys...)
+		if g.Index == 0 && !g.Virtual {
+			timeGroups = append(timeGroups, g.Channels)
+		}
 	}
 	mode := framer.WriterModePersistStream
 	if t.cfg.DataSavingDisabled {
 		mode = framer.WriterModeStreamOnly
 	}
-	return t.factoryCfg.Framer.OpenWriter(ctx, framer.WriterConfig{
+	w, err := t.factoryCfg.Framer.OpenWriter(ctx, framer.WriterConfig{
 		ControlSubject: control.Subject{
 			Name: t.task.Name,
 			Key:  t.task.Key.String(),
 		},
 		Keys:              keys,
+		TimeGroups:        timeGroups,
 		Sync:              new(true),
 		ErrOnUnauthorized: new(true),
 		Mode:              mode,
@@ -450,6 +460,15 @@ func (t *readTask) openWriter(ctx context.Context) (*framer.Writer, error) {
 		// commit before then or a crash loses samples Kafka will not replay.
 		AutoIndexPersistInterval: framer.AlwaysIndexPersistOnAutoCommit,
 	})
+	if err != nil {
+		return nil, err
+	}
+	for _, g := range t.groups {
+		if clock, ok := w.Clocks()[g.TimeKey()]; ok {
+			g.keys = slices.Concat(channel.Keys{clock}, g.Channels)
+		}
+	}
+	return w, nil
 }
 
 // consume polls the topics until ctx ends. A connection failure sets a warning status
@@ -544,7 +563,7 @@ func isConnectionErr(err error) bool {
 func (t *readTask) process(ctx context.Context, fetches kgo.Fetches) error {
 	if t.reassigned.Swap(false) {
 		for _, g := range t.groups {
-			g.replaying = g.Index != 0
+			g.replaying = !g.Virtual
 		}
 	}
 	for _, g := range t.groups {
@@ -635,8 +654,9 @@ func (t *readTask) convert(rec *kgo.Record) {
 	}
 }
 
-// keep sorts the group's rows by timestamp and drops the replay. An indexed group drops
-// a regression with a status. Kafka timestamps only count milliseconds, so a row in the
+// keep sorts the group's rows by timestamp and drops the replay. A group with a time
+// drops a regression with a status. Kafka timestamps only count milliseconds, so a row
+// in the
 // millisecond of the last Kafka stamp moves to a nanosecond past the last written one.
 func (t *readTask) keep(g *readGroup) {
 	slices.SortStableFunc(g.rows, func(a, b row) int { return cmp.Compare(a.ts, b.ts) })
@@ -648,7 +668,7 @@ func (t *readTask) keep(g *readGroup) {
 			}
 			tie := !g.Stamped &&
 				r.ts/telem.MillisecondTS == g.last/telem.MillisecondTS
-			if g.Index != 0 && !tie {
+			if !g.Virtual && !tie {
 				t.skip(r, fmt.Sprintf(
 					"Record stamped %s is not after the last written %s for %s",
 					r.ts, g.last, g.name,
@@ -673,7 +693,7 @@ func (g *readGroup) reset() {
 
 func (g *readGroup) size() int {
 	var n int
-	if g.Index != 0 {
+	if !g.Virtual {
 		n = len(g.rows) * int(telem.TimestampT.Density())
 	}
 	for i := range g.columns {
@@ -688,7 +708,7 @@ func (g *readGroup) appendSeries(
 	series []telem.Series,
 	data []byte,
 ) ([]telem.Series, []byte) {
-	if g.Index != 0 {
+	if !g.Virtual {
 		start := len(data)
 		for _, r := range g.rows {
 			data = telem.ByteOrder.AppendUint64(data, uint64(r.ts))

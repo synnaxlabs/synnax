@@ -556,9 +556,10 @@ func (c Checker) claimBinding(
 }
 
 // checkSelections returns a validation error at the path of a binding of rm whose
-// channel shares an index channel with the channel of an earlier binding, when
-// different multiplexor values of p select their fields, unless keep, when not nil,
-// goes on past it. A payload would then write the index and one channel without the
+// channel shares its time with the channel of an earlier binding, when different
+// multiplexor values of p select their fields, unless keep, when not nil, goes on past
+// it. Two channels share their time when they have one index channel, or when both are
+// stored with none. A payload would then write the time and one channel without the
 // other.
 func (c Checker) checkSelections(
 	rm icd.ReadMessage,
@@ -577,7 +578,7 @@ func (c Checker) checkSelections(
 	first := make(map[channel.Key]selected, len(rm.Bindings))
 	for j, b := range rm.Bindings {
 		ch, ok := c.channels[b.Channel]
-		if !ok || ch.IndexKey == 0 {
+		if !ok || (ch.Virtual && ch.IndexKey == 0) {
 			continue
 		}
 		f := fields[b.Field]
@@ -589,11 +590,16 @@ func (c Checker) checkSelections(
 		if seen.sel.equal(f.sel) {
 			continue
 		}
+		shared := "one index channel"
+		if ch.IndexKey == 0 {
+			shared = "stored channels with no index channel, which share one time"
+		}
 		if err := pass(keep, validate.PathedError(validate.Errorf(
-			"fields %s and %s write to one index channel, but different multiplexor "+
-				"values select them",
+			"fields %s and %s write to %s, but different multiplexor values select "+
+				"them",
 			seen.name,
 			f.name,
+			shared,
 		), slices.Concat(path, []string{"bindings", strconv.Itoa(j)})...)); err != nil {
 			return err
 		}

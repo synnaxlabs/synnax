@@ -143,6 +143,12 @@ const (
 	smallKey    channel.Key = 8
 	// atKey is a timestamp data channel on timeKey.
 	atKey channel.Key = 9
+	// massKey and volumeKey are stored channels with no index channel.
+	massKey   channel.Key = 10
+	volumeKey channel.Key = 11
+	// flowKey and dutyKey are virtual channels with no index channel.
+	flowKey channel.Key = 12
+	dutyKey channel.Key = 13
 )
 
 // held holds the channels that the channel lookup of the specs finds.
@@ -154,7 +160,11 @@ var held = map[channel.Key]icdv0.Channel{
 		IndexKey: timeKey,
 	},
 	valueKey:    {Name: "value", DataType: telem.Float64T, IndexKey: timeKey},
-	stampKey:    {Name: "stamp", DataType: telem.TimestampT},
+	stampKey:    {Name: "stamp", DataType: telem.TimestampT, Virtual: true},
+	massKey:     {Name: "mass", DataType: telem.Float64T},
+	volumeKey:   {Name: "volume", DataType: telem.Float64T},
+	flowKey:     {Name: "flow", DataType: telem.Float64T, Virtual: true},
+	dutyKey:     {Name: "duty", DataType: telem.Float64T, Virtual: true},
 	levelKey:    {Name: "level", DataType: telem.Float64T, IndexKey: timeKey},
 	pressureKey: {Name: "pressure", DataType: telem.Float64T, IndexKey: clockKey},
 	clockKey: {
@@ -532,12 +542,12 @@ var _ = Describe("Read", func() {
 				checkMuxed := func(
 					ctx context.Context,
 					first, second icd.BinaryField,
-					secondCh channel.Key,
+					firstCh, secondCh channel.Key,
 				) error {
 					GinkgoHelper()
 					rd := readAt(0, panel.Key, readOf(
 						muxed,
-						icd.ReadBinding{Field: first.Base().Key, Channel: valueKey},
+						icd.ReadBinding{Field: first.Base().Key, Channel: firstCh},
 						icd.ReadBinding{Field: second.Base().Key, Channel: secondCh},
 					))
 					c := MustSucceed(resolver.NewChecker(
@@ -553,23 +563,45 @@ var _ = Describe("Read", func() {
 
 				It("Should accept two fields on one index channel that the same "+
 					"multiplexor values select", func(ctx SpecContext) {
-					Expect(checkMuxed(ctx, a, same, levelKey)).To(Succeed())
+					Expect(checkMuxed(ctx, a, same, valueKey, levelKey)).To(Succeed())
 				})
 
 				It("Should accept fields that different multiplexor values select on "+
 					"two index channels", func(ctx SpecContext) {
-					Expect(checkMuxed(ctx, a, b, pressureKey)).To(Succeed())
+					Expect(checkMuxed(ctx, a, b, valueKey, pressureKey)).To(Succeed())
 				})
 
 				It("Should accept a multiplexed field with a default and a field that "+
 					"each payload holds on one index channel", func(ctx SpecContext) {
-					Expect(checkMuxed(ctx, plain, fallback, levelKey)).To(Succeed())
+					Expect(
+						checkMuxed(ctx, plain, fallback, valueKey, levelKey),
+					).To(Succeed())
+				})
+
+				It("Should accept fields that different multiplexor values select on "+
+					"two virtual channels", func(ctx SpecContext) {
+					Expect(checkMuxed(ctx, a, b, flowKey, dutyKey)).To(Succeed())
+				})
+
+				It("Should reject two fields on stored channels with no index "+
+					"channel that different multiplexor values select", func(
+					ctx SpecContext,
+				) {
+					Expect(checkMuxed(ctx, a, b, massKey, volumeKey)).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError("reads.0.messages.0.bindings.1: fields a and b "+
+							"write to stored channels with no index channel, which "+
+							"share one time, but different multiplexor values "+
+							"select them"),
+					))
 				})
 
 				DescribeTable("Should reject two fields on one index channel that "+
 					"different multiplexor values select",
 					func(ctx SpecContext, second icd.BinaryField, name string) {
-						Expect(checkMuxed(ctx, a, second, levelKey)).To(SatisfyAll(
+						Expect(
+							checkMuxed(ctx, a, second, valueKey, levelKey),
+						).To(SatisfyAll(
 							MatchError(validate.ErrValidation),
 							MatchError("reads.0.messages.0.bindings.1: fields a and "+
 								name+" write to one index channel, but different "+

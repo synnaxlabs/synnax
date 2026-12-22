@@ -85,7 +85,13 @@ type Writer struct {
 	shutdown  io.Closer
 	closeErr  error
 	cfg       Config
+	picked    PickedClocks
 }
+
+// Clocks returns the clock that storage picked at the open for each stored channel of
+// the writer with no index channel. A frame holds the time of such a channel's group
+// under its clock.
+func (w *Writer) Clocks() PickedClocks { return w.picked }
 
 // Write writes the given frame to the cluster, returning whether the write was
 // authorized. When the writer was opened with Sync set to false, authorization failures

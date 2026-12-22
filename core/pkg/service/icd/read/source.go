@@ -27,18 +27,23 @@ import (
 )
 
 // Group is the channels of a read that a document writes or drops together: the
-// channels on one index channel, or one virtual channel.
+// channels on one index channel, the stored channels with no index channel, or one
+// virtual channel.
 type Group struct {
 	// Read is the position of the read message of the group in the messages of its
 	// Read.
 	Read int
 	// Message is the name of the ICD message of the read.
 	Message string
-	// Index is the index channel of the group, or zero for a virtual channel.
+	// Index is the index channel of the group, or zero for a group with none.
 	Index channel.Key
-	// Stamped is true when a field of the read gives the timestamps of Index: the field
-	// that writes Index, or else the time field of the read when it writes no index
-	// channel. Else they are the arrival time of each document.
+	// Virtual is true when the group is one virtual channel with no index channel,
+	// which
+	// has no time.
+	Virtual bool
+	// Stamped is true when a field of the read gives the timestamps of the group: the
+	// field that writes Index, or else the time field of the read when it writes no
+	// index channel. Else they are the arrival time of each document.
 	Stamped bool
 	// Channels are the data channels of the group, in binding order.
 	Channels channel.Keys
@@ -54,6 +59,19 @@ func (g Group) Keys() channel.Keys {
 		keys = append(keys, g.Index)
 	}
 	return append(keys, g.Channels...)
+}
+
+// TimeKey returns the channel whose stored samples hold the times of the group: Index,
+// or else the first of Channels. It returns zero for a virtual group.
+func (g Group) TimeKey() channel.Key {
+	switch {
+	case g.Virtual:
+		return 0
+	case g.Index != 0:
+		return g.Index
+	default:
+		return g.Channels[0]
+	}
 }
 
 // Sample is the samples that one payload gives a group.
@@ -128,9 +146,10 @@ type sourceRead struct {
 // newSource returns the Source of rd, a read of ic that passes Checker.Read. channels
 // holds the channels of the bindings, and enumerations the enumerations that the fields
 // of ic link. A field on an index channel and the fields on its data channels make one
-// group, which the field on the index channel times. The time field of a read that
-// writes no index channel times each other group on an index channel. Each field on a
-// virtual channel is a group of its own, with no time.
+// group, which the field on the index channel times. The fields of a message on stored
+// channels with no index channel make one more group. The time field of a read that
+// writes no index channel times each other group. Each field on a virtual channel with
+// no index channel is a group of its own, with no time.
 func newSource(
 	rd Read,
 	ic icd.ICD,
@@ -260,20 +279,24 @@ func (s *Source) add(
 		if ch.Index {
 			index = b.Channel
 		}
+		virtual := ch.Virtual && index == 0
 		g := -1
-		if index != 0 {
+		if !virtual {
 			if k := slices.IndexFunc(s.groups[rd.first:], func(g group) bool {
-				return g.Index == index
+				return g.Index == index && !g.Virtual
 			}); k >= 0 {
 				g = rd.first + k
 			}
 		}
 		if g < 0 {
 			g = len(s.groups)
-			s.groups = append(
-				s.groups,
-				group{Read: r, Message: msg.Name, Index: index, stamp: -1},
-			)
+			s.groups = append(s.groups, group{
+				Read:    r,
+				Message: msg.Name,
+				Index:   index,
+				Virtual: virtual,
+				stamp:   -1,
+			})
 		}
 		rd.groups[i] = g
 		grp := &s.groups[g]
@@ -289,7 +312,7 @@ func (s *Source) add(
 	if rm.Time != nil && !timeIndexed {
 		for g := rd.first; g < rd.end; g++ {
 			grp := &s.groups[g]
-			if grp.Index == 0 || grp.Stamped {
+			if grp.Virtual || grp.Stamped {
 				continue
 			}
 			if timeAt < 0 {

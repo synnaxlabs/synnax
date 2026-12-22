@@ -494,21 +494,21 @@ func (f *Factory) configureRead(
 	}); err != nil {
 		return nil, cfg.AutoStart, err
 	}
-	rt, err := f.openRead(t, src, w.keys, w.indexes, cfg.DataSavingDisabled)
+	rt, err := f.openRead(t, src, w, cfg.DataSavingDisabled)
 	return rt, cfg.AutoStart, err
 }
 
 func (f *Factory) openRead(
 	t task.Task,
 	src *readSource,
-	writerKeys, indexes channel.Keys,
+	w writers,
 	dataSavingDisabled bool,
 ) (autoStarter, error) {
 	mode := framer.WriterModePersistStream
 	if dataSavingDisabled {
 		mode = framer.WriterModeStreamOnly
 	} else {
-		src.stored = indexes
+		src.stored = w.timeKeys
 	}
 	rt, err := driver.NewReadTask(driver.ReadTaskConfig{
 		Instrumentation: f.cfg.Child(t.Key.String()),
@@ -517,7 +517,8 @@ func (f *Factory) openRead(
 		Status:          f.cfg.Status,
 		Framer:          f.cfg.Framer,
 		Channel:         f.cfg.Channel,
-		Channels:        writerKeys,
+		Channels:        w.keys,
+		TimeGroups:      w.timeGroups,
 		Task:            t,
 		Mode:            mode,
 	})
@@ -529,15 +530,23 @@ func (f *Factory) openRead(
 
 // writers holds the channels that the messages and tags of a read task write to.
 type writers struct {
-	keys    channel.Keys
-	indexes channel.Keys
+	keys channel.Keys
+	// timeKeys holds the channels whose stored samples hold the times of the task.
+	timeKeys channel.Keys
+	// timeGroups holds the groups of stored channels with no index channel.
+	timeGroups []channel.Keys
 }
 
-// add adds keys and their index channel.
-func (w *writers) add(keys channel.Keys, index channel.Key) {
+// add adds keys, the channels of one group with the index channel index, or zero for
+// none. timeKey holds the times of the group, and is zero for a virtual group.
+func (w *writers) add(keys channel.Keys, index, timeKey channel.Key) {
 	w.keys = append(w.keys, keys...)
-	if index != 0 {
-		w.indexes = append(w.indexes, index)
+	if timeKey == 0 {
+		return
+	}
+	w.timeKeys = append(w.timeKeys, timeKey)
+	if index == 0 {
+		w.timeGroups = append(w.timeGroups, keys)
 	}
 }
 
@@ -586,7 +595,7 @@ func (s *readSource) addEntry(
 		}
 		s.topics[topic.topic] = topic
 		for _, g := range topic.groups {
-			w.add(g.Keys(), g.Index)
+			w.add(g.Keys(), g.Index, g.TimeKey())
 		}
 		return nil
 	case SparkplugReadEntry:
@@ -598,7 +607,7 @@ func (s *readSource) addEntry(
 		if err != nil {
 			return err
 		}
-		tag, err := newReadTag(entry, ch.IndexKey, ch.DataType)
+		tag, err := newReadTag(entry, ch)
 		if err != nil {
 			return err
 		}
@@ -609,7 +618,7 @@ func (s *readSource) addEntry(
 			)
 		}
 		s.tags[tag.tagID] = tag
-		w.add(tag.keys(), tag.index)
+		w.add(tag.keys(), tag.index, tag.timeKey())
 		return nil
 	case nil:
 		return validate.PathedError(
