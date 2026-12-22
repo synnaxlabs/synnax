@@ -108,6 +108,6 @@ func retrieve(
 // pictureOf returns the stored picture of a, which must be an upload.
 func pictureOf(a avatar.Avatar) []byte {
 	GinkgoHelper()
-	Expect(a.Variant).To(BeAssignableToTypeOf(avatar.UploadedAvatar{}))
-	return a.Variant.(avatar.UploadedAvatar).Image
+	uploaded, ok := a.Variant.(avatar.UploadedAvatar)
+	return MustBeOk(uploaded, ok).Image
 }

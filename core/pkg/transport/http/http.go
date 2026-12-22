@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
+	"github.com/synnaxlabs/synnax/pkg/api/avatar"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
 	"github.com/synnaxlabs/synnax/pkg/api/calculation"
 	canbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
@@ -168,6 +169,20 @@ func Bind(layer *api.Layer, router *http.Router) {
 		AuthPasswordSet: unary[password.SetRequest, password.SetResponse](
 			router,
 			"/api/v1/auth/password/set",
+		),
+
+		// AVATAR
+		AvatarSet: unary[avatar.SetRequest, struct{}](
+			router,
+			"/api/v1/avatar/set",
+		),
+		AvatarRemove: unary[avatar.RemoveRequest, struct{}](
+			router,
+			"/api/v1/avatar/remove",
+		),
+		AvatarRetrieve: unary[avatar.RetrieveRequest, avatar.RetrieveResponse](
+			router,
+			"/api/v1/avatar/retrieve",
 		),
 
 		// USER
