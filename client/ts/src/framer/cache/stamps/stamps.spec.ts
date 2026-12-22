@@ -236,6 +236,28 @@ describe("Index", () => {
     expect(s.at(12n)).toEqual(T4);
   });
 
+  it("should keep the stamps on each side of a new series", () => {
+    const s = new cacheStamps.Index();
+    s.add([index(10n, T0, T1, T2), index(13n, T2, T3, T4)], [span(10n, 16n)]);
+    s.add([index(12n, T3, T4)], [span(12n, 14n)]);
+    expect([10n, 11n, 12n, 13n, 14n, 15n].map((a) => s.at(a))).toEqual([
+      T0,
+      T1,
+      T3,
+      T4,
+      T3,
+      T4,
+    ]);
+    expect(s.at(16n)).toBeNull();
+  });
+
+  it("should keep the stamps around a new series inside a held one", () => {
+    const s = new cacheStamps.Index();
+    s.add([index(10n, T0, T1, T2)], [span(10n, 13n)]);
+    s.add([index(11n, T4)], [span(11n, 12n)]);
+    expect([10n, 11n, 12n].map((a) => s.at(a))).toEqual([T0, T4, T2]);
+  });
+
   it("should drop the series that no data overlaps", () => {
     const s = new cacheStamps.Index();
     s.add([index(10n, T0), index(20n, T1)], [span(10n, 11n), span(20n, 21n)]);
