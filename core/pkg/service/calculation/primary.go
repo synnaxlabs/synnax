@@ -547,24 +547,26 @@ type Repick struct {
 func (s *Service) Repicks(c gorp.Commit) []Repick { return s.repicks.Of(c) }
 
 // PrimaryMigration returns the migration that picks a primary, as a save does, for each
-// calculation that has none. A calculation whose expression does not analyze keeps none
-// until its next save. It counts a failed read as pick does, and makes no Repick. It
-// runs after Migration, so it sees the calculations that Migration builds.
+// calculation whose expression does not read its primary, or that has none. A
+// calculation whose expression does not analyze changes only at its next save. It
+// counts a failed read as pick does, and makes no Repick. A bare name reads no channel
+// in a folder, so it runs after the migration that writes paths in the expressions.
 func (s *Service) PrimaryMigration() gorp.Migration {
 	return migrate.New(
-		"v63_pick_calculation_primaries",
+		"v63_pick_calculation_primaries_by_path",
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 			var calcs []Calculation
 			if err := gorp.BindValues(s.table.NewRetrieve(), &calcs).
 				Exec(ctx, tx); err != nil {
 				return err
 			}
+			pending := make(map[channel.Key]Calculation, len(calcs))
+			for _, c := range calcs {
+				pending[c.Output] = c
+			}
 			w := s.NewWriter(tx)
 			for _, c := range calcs {
-				if c.Primary != nil {
-					continue
-				}
-				if err := w.migratePrimary(ctx, c); err != nil {
+				if err := w.migratePrimary(ctx, c.Output, pending); err != nil {
 					return err
 				}
 			}
@@ -573,8 +575,20 @@ func (s *Service) PrimaryMigration() gorp.Migration {
 	)
 }
 
-// migratePrimary picks and stores the primary of c for PrimaryMigration.
-func (w Writer) migratePrimary(ctx context.Context, c Calculation) error {
+// migratePrimary picks and stores the primary of the calculation in pending that writes
+// the channel with key, for PrimaryMigration, and removes it from pending. Each
+// calculation in pending that it reads goes first, even when it keeps its own primary,
+// since Clocks follows the primaries down to a channel with a clock.
+func (w Writer) migratePrimary(
+	ctx context.Context,
+	key channel.Key,
+	pending map[channel.Key]Calculation,
+) error {
+	c, ok := pending[key]
+	if !ok {
+		return nil
+	}
+	delete(pending, key)
 	var output channel.Channel
 	if err := w.channels.NewRetrieve().
 		Where(channel.MatchKeys(c.Output)).
@@ -595,6 +609,14 @@ func (w Writer) migratePrimary(ctx context.Context, c Calculation) error {
 	if err != nil {
 		return err
 	}
+	for _, k := range result.TextOrder {
+		if err = w.migratePrimary(ctx, k, pending); err != nil {
+			return err
+		}
+	}
+	if c.Primary != nil && slices.Contains(result.Deps, *c.Primary) {
+		return nil
+	}
 	inputs, err := w.inputs(ctx, result.TextOrder)
 	if err != nil {
 		return err
@@ -604,7 +626,7 @@ func (w Writer) migratePrimary(ctx context.Context, c Calculation) error {
 		return err
 	}
 	primary, err := w.svc.pick(ctx, inputs, clocks)
-	if err != nil || primary == nil {
+	if err != nil || samePrimary(c.Primary, primary) {
 		return err
 	}
 	c.Primary = primary
