@@ -364,15 +364,6 @@ func (s *Service) checkTimeOf(
 	return nil
 }
 
-// withTimeOf returns g with the stamps of source in place of its index, or g when
-// source is zero.
-func withTimeOf(g cesium.Group, source channel.Key) cesium.Group {
-	if source != 0 {
-		g.Index, g.TimeOf = 0, uint32(source)
-	}
-	return g
-}
-
 // timeOfError returns err, an error of a writer with the time_of source source, with a
 // start that is not a sample of source as an error of time_of that names source. It
 // returns err when source is zero.

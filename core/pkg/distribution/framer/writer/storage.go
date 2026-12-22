@@ -352,6 +352,22 @@ func clockOf(ch channel.Channel) channel.Key {
 	return ch.Index()
 }
 
+// group returns the storage group of c, a handle of the session of cfg that has no
+// writer yet. A group with no index is adaptive when cfg declares no time, so a frame
+// can hold some of its channels.
+func (c *clockWriter) group(cfg Config) cesium.Group {
+	g := cesium.Group{Index: c.clock, Keys: c.member.keys}
+	if cfg.TimeOf != 0 {
+		g.Index, g.TimeOf = 0, uint32(cfg.TimeOf)
+	} else {
+		g.Adaptive = c.clock == 0 && len(cfg.TimeGroups) == 0
+	}
+	if c.deferred != nil {
+		g.SyncClock = c.entry.syncClock
+	}
+	return g
+}
+
 // openShared opens the shared writer of the session of cfg, with one group for the
 // handle of each clock of ws. The session joins the entry of each clock first, so a
 // write that the open refuses finds the session. A group of data without its clock
@@ -368,13 +384,7 @@ func (s *Service) openShared(
 	for i, c := range ws {
 		c.member.ready = make(chan struct{})
 		c.entry.join(c.member)
-		groups[i] = withTimeOf(
-			cesium.Group{Index: c.clock, Keys: c.member.keys},
-			cfg.TimeOf,
-		)
-		if c.deferred != nil {
-			groups[i].SyncClock = c.entry.syncClock
-		}
+		groups[i] = c.group(cfg)
 		maps.Copy(types, c.types)
 	}
 	w, err := s.cfg.TS.OpenWriter(ctx, cesium.WriterConfig{
@@ -411,14 +421,7 @@ func (s *Service) openOwn(ctx context.Context, cfg Config, ws []*clockWriter) er
 			Types:    c.types,
 		}
 		if *s.cfg.PointerLogEnabled {
-			group := withTimeOf(
-				cesium.Group{Index: c.clock, Keys: c.member.keys},
-				cfg.TimeOf,
-			)
-			if c.deferred != nil {
-				group.SyncClock = c.entry.syncClock
-			}
-			wCfg.Groups = []cesium.Group{group}
+			wCfg.Groups = []cesium.Group{c.group(cfg)}
 		} else {
 			wCfg.Clock, wCfg.Channels = c.clock, c.member.keys
 		}

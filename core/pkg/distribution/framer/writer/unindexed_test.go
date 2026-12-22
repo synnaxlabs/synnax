@@ -238,6 +238,24 @@ var _ = Describe("Channels with no index", func() {
 		Expect(w.Close()).To(noTime)
 	})
 
+	It("Should store a frame that holds some of the channels of a writer with no time "+
+		"groups", func(ctx SpecContext) {
+		a, b := data(ctx), data(ctx)
+		w := mustOpen(ctx, writer.Config{
+			Keys:  channel.Keys{a, b},
+			Start: telem.SecondTS,
+		})
+		clock := w.Clocks()[a]
+		Expect(w.Clocks()[b]).To(Equal(clock))
+		Expect(w.Write(timed(clock, a, seconds(1, 2), 10, 20))).To(BeTrue())
+		Expect(w.Write(timed(clock, b, seconds(3), 30))).To(BeTrue())
+		commit(w)
+		samples, _ := read(ctx, a)
+		Expect(samples).To(Equal([]int64{10, 20}))
+		samples, _ = read(ctx, b)
+		Expect(samples).To(Equal([]int64{30}))
+	})
+
 	It("Should give each time group of channels with no index its own clock", func(
 		ctx SpecContext,
 	) {
@@ -706,6 +724,80 @@ var _ = Describe("Channels with no index", func() {
 			Entry("of the same density", telem.NewSeriesV(4.25)),
 			Entry("of another density", telem.NewSeriesV[float32](4.25)),
 			Entry("of a variable density", telem.NewSeriesV("ccc")),
+		)
+
+		// The frames leave a out until storage moves it to a clock of its own. The
+		// second session then takes it, with one commit of the first in flight or not.
+		DescribeTable("Should take a channel that a pause moved, and give it back",
+			func(ctx SpecContext, committed bool) {
+				a, b := data(ctx), data(ctx)
+				first := session(ctx, "first", 100, telem.SecondTS, a, b)
+				declared := first.Clocks()[a]
+				at := telem.SecondTS
+				var wantA, wantB []int64
+				frameOf := func(keys ...channel.Key) frame.Frame {
+					series := make([]telem.Series, 0, len(keys)+1)
+					series = append(series, telem.NewSeriesV(at))
+					for _, key := range keys {
+						series = append(series, telem.NewSeriesV(int64(at)))
+						if key == a {
+							wantA = append(wantA, int64(at))
+						} else {
+							wantB = append(wantB, int64(at))
+						}
+					}
+					at += telem.MillisecondTS
+					return frame.NewMulti(
+						append(channel.Keys{declared}, keys...),
+						series,
+					)
+				}
+				Expect(first.Write(frameOf(a, b))).To(BeTrue())
+				commit(first)
+				for range 70 {
+					Expect(first.Write(frameOf(b))).To(BeTrue())
+					commit(first)
+					Expect(first.Write(frameOf(a, b))).To(BeTrue())
+					commit(first)
+				}
+				_, clocks := read(ctx, a)
+				Expect(clocks[0]).To(Equal(uint32(declared)))
+				Expect(clocks[len(clocks)-1]).ToNot(Equal(uint32(declared)))
+				Expect(first.Clocks()[a]).To(Equal(declared))
+				Expect(first.Write(frameOf(a, b))).To(BeTrue())
+				if committed {
+					commit(first)
+				}
+				second := session(ctx, "second", 200, at, a)
+				at += telem.MillisecondTS
+				Expect(second.Write(frame.NewMulti(
+					channel.Keys{second.Clocks()[a], a},
+					[]telem.Series{telem.NewSeriesV(at), telem.NewSeriesV(int64(at))},
+				))).To(BeTrue())
+				commit(second)
+				wantA = append(wantA, int64(at))
+				at += telem.MillisecondTS
+				Expect(first.Write(frameOf(b))).To(BeTrue())
+				commit(first)
+				setAuthority(second, 10)
+				Expect(first.Write(frameOf(a, b))).To(BeTrue())
+				commit(first)
+				samples, _ := read(ctx, a)
+				Expect(samples).To(Equal(wantA))
+				samples, _ = read(ctx, b)
+				Expect(samples).To(Equal(wantB))
+				Expect(second.Close()).To(Succeed())
+				Expect(first.Close()).To(Succeed())
+				for key, want := range map[channel.Key][]int64{a: wantA, b: wantB} {
+					samples = samples[:0]
+					for _, s := range reopened(ctx, key) {
+						samples = append(samples, s.Unmarshal[int64]()...)
+					}
+					Expect(samples).To(Equal(want))
+				}
+			},
+			Entry("with its samples committed", true),
+			Entry("with samples that no commit stored yet", false),
 		)
 
 		It("Should relay the samples of each session on its clock, in order", func(

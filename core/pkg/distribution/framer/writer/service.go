@@ -134,7 +134,9 @@ type Config struct {
 	// is in exactly one group, and no group holds an index or a virtual channel. A
 	// stored data channel with an index in no group takes the time of its index. Each
 	// index of a set is a clock outside Keys, unless Keys names it, and ArrivalTimed
-	// stamps the sets.
+	// stamps the sets. With no TimeGroups and no TimeOf, the channels of Keys with no
+	// index share one time, and a frame can hold some of them. One that frames leave
+	// out often then moves to another clock.
 	//
 	// [OPTIONAL] - Defaults to no groups.
 	TimeGroups []channel.Keys
