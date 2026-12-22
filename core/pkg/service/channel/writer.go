@@ -33,12 +33,10 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Writer creates, deletes, and renames channels within a single transaction. It creates
-// storage channels when the transaction commits, before the channel records reach the
-// store, and a storage error aborts the commit. A failed commit does not undo the
-// storage creates that ran before the failure. It deletes the storage of deleted
-// channels after the commit, and a failed storage delete raises a status. Obtain one
-// from Service.NewWriter. A Writer is not safe for concurrent use.
+// Writer creates, deletes, and renames channels within a single transaction. A create
+// makes no storage. It deletes the storage of deleted channels after the commit, and a
+// failed storage delete raises a status. Obtain one from Service.NewWriter. A Writer is
+// not safe for concurrent use.
 type Writer struct {
 	svc        *Service
 	tx         gorp.Tx
@@ -720,8 +718,8 @@ func (w Writer) attachCreates(ctx context.Context, keys Keys) error {
 }
 
 // allocateAndWrite enforces the channel limit, then allocates keys for the new channels
-// and writes them to the table. When the transaction commits, it creates their storage
-// channels and records them in the external non-virtual set.
+// and writes them to the table. When the transaction commits, it records them in the
+// external non-virtual set, and gives storage the keys of new index channels.
 func (w Writer) allocateAndWrite(
 	ctx context.Context,
 	channels []Channel,
