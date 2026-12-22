@@ -13,5 +13,7 @@ topic: Channels
   like a member of that module that a stored automation reads. Each rename adds the
   warning status "Renamed channel" or "Renamed folder", which gives the old name and the
   reason. Update the old names in your scripts. The update also writes each new channel
-  name into stored Arc automations and calculated channels. Where it cannot, it adds the
-  warning status "Kept an old channel name in text".
+  name into stored Arc automations and calculated channels. Where it cannot, it keeps
+  the old name, also when another channel in the group now has that name, such as a
+  built-in channel. The warning status "Kept an old channel name in text" gives the
+  line. Write the path of the channel that you mean there.

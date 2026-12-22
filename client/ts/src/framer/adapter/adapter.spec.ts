@@ -215,6 +215,62 @@ describe("WriteFrameAdapter", () => {
     expect(res.get(ch.key).at(0)).toEqual(1);
   });
 
+  describe("a record property of digits", () => {
+    const payload = (key: channel.Key, name: string): channel.Payload =>
+      channel.payloadZ.parse({
+        key,
+        name,
+        dataType: "float32",
+        virtual: true,
+        isIndex: false,
+        index: 0,
+        leaseholder: 1,
+      });
+    const named = payload(65538, "65539");
+    const keyed = payload(65539, "other");
+    const openByKey = async (channels: channel.Payload[]): Promise<WriteAdapter> =>
+      await WriteAdapter.open(
+        async (lookups) =>
+          lookups.map((l) => {
+            const found = channels.find(({ key }) => key === l);
+            if (found == null) throw new NotFoundError(`${l} does not exist`);
+            return found;
+          }),
+        channels.map(({ key }) => key),
+      );
+
+    it.each([
+      ["the name of a channel of the writer", named],
+      ["a key when no channel of the writer has the name", keyed],
+    ])("should be %s", async (_, ch) => {
+      const byKey = await openByKey([ch]);
+      expect((await byKey.adapt({ "65539": 1 })).columns).toEqual([ch.key]);
+      expect(await byKey.adaptParams(byKey.recordLookups(["65539"]))).toEqual([ch.key]);
+    });
+
+    it("should fail when it is the name of one channel of the writer and the key of another", async () => {
+      const both = await openByKey([named, keyed]);
+      await expect(both.adapt({ 65539: 1 })).rejects.toThrow(
+        "65539 is the name of channel 65538 and the key of channel other",
+      );
+      expect((await both.adapt(new Map([[65539, new Series(1)]]))).columns).toEqual([
+        65539,
+      ]);
+    });
+
+    it("should fail in a frame when it is the name of one channel of the writer and the key of another", async () => {
+      const both = await openByKey([named, keyed]);
+      await expect(both.adapt(new Frame({ 65539: new Series(1) }))).rejects.toThrow(
+        "65539 is the name of channel 65538 and the key of channel other, and the writer holds both. Write a map or a list",
+      );
+      expect((await both.adapt([65539], [1])).columns).toEqual([65539]);
+      const alone = await openByKey([keyed]);
+      expect((await alone.adapt(new Frame({ 65539: new Series(1) }))).columns).toEqual([
+        65539,
+      ]);
+    });
+  });
+
   it("should adapt a record keyed by a path whose folder name starts with digits", async () => {
     const { ch, path } = await createInFolder(`2024_${id.create()}`);
     const byPath = await WriteAdapter.open(retrieveChannels, [path]);
@@ -806,9 +862,9 @@ describe("ReadFrameAdapter", () => {
 });
 
 describe("ReadAdapter", () => {
-  it("should key frames by key when the first lookup is the text of a key", async () => {
+  it("should key frames by key when the first lookup is a key", async () => {
     const { ch, path } = await createInFolder();
-    const adapter = await ReadAdapter.open(retrieveChannels, [String(ch.key), path]);
+    const adapter = await ReadAdapter.open(retrieveChannels, [ch.key, path]);
     const series = new Series(new Float32Array([1]));
     expect(adapter.adapt(new Frame([ch.key], [series])).columns).toEqual([ch.key]);
   });

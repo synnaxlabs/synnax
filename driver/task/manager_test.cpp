@@ -5173,27 +5173,20 @@ TEST_F(TaskManagerTest, ControlStateUpdatesPropagate) {
     auto states = factory_ptr->captured_ctx->control_states();
     ASSERT_NE(states, nullptr);
 
-    auto index_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("ctrl_test_idx"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
     auto data_ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("ctrl_test_data"),
-        x::telem::FLOAT32_T,
-        index_ch.key,
-        false
+        x::telem::FLOAT32_T
     ));
 
     const x::control::Subject writer_sub{"test_writer", "tw-1"};
     const x::control::Subject other_sub{"other", "other-1"};
     auto writer = ASSERT_NIL_P(client->telem.open_writer(
         synnax::framer::WriterConfig{
-            .channels = {index_ch.key, data_ch.key},
+            .channels = {data_ch.key},
             .start = x::telem::Timestamp::now(),
             .authorities = {200},
             .subject = writer_sub,
+            .time_groups = {{data_ch.key}},
         }
     ));
 
@@ -5212,17 +5205,9 @@ TEST_F(TaskManagerTest, ControlStateUpdatesPropagate) {
 /// @brief it should give the task context the control states that writers held before
 /// the manager started.
 TEST_F(TaskManagerTest, RetrievesInitialControlStateOnStart) {
-    auto index_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("initial_state_idx"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
     auto data_ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("initial_state_data"),
-        x::telem::FLOAT32_T,
-        index_ch.key,
-        false
+        x::telem::FLOAT32_T
     ));
 
     const x::control::Subject writer_sub{"initial_writer", "sw-1"};
@@ -5231,10 +5216,11 @@ TEST_F(TaskManagerTest, RetrievesInitialControlStateOnStart) {
     // only the initial retrieve can put it in the mirror.
     auto writer = ASSERT_NIL_P(client->telem.open_writer(
         synnax::framer::WriterConfig{
-            .channels = {index_ch.key, data_ch.key},
+            .channels = {data_ch.key},
             .start = x::telem::Timestamp::now(),
             .authorities = {200},
             .subject = writer_sub,
+            .time_groups = {{data_ch.key}},
         }
     ));
 
@@ -5877,17 +5863,9 @@ TEST_F(TaskManagerTest, MissedTaskChangesSyncTasksInPlace) {
 /// @brief it should read the control state and the rack name again after a missed
 /// marker, so a transfer and a rename that the stream dropped still apply.
 TEST_F(TaskManagerTest, MissedChangesReadControlStateAndRackNameAgain) {
-    auto index_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("missed_ctrl_idx"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
     auto data_ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("missed_ctrl_data"),
-        x::telem::FLOAT32_T,
-        index_ch.key,
-        false
+        x::telem::FLOAT32_T
     ));
     auto factory = std::make_unique<ContextCaptureFactory>();
     auto *f = factory.get();
@@ -5901,10 +5879,11 @@ TEST_F(TaskManagerTest, MissedChangesReadControlStateAndRackNameAgain) {
     const x::control::Subject writer_sub{"missed_writer", "mw-1"};
     auto writer = ASSERT_NIL_P(client->telem.open_writer(
         synnax::framer::WriterConfig{
-            .channels = {index_ch.key, data_ch.key},
+            .channels = {data_ch.key},
             .start = x::telem::Timestamp::now(),
             .authorities = {200},
             .subject = writer_sub,
+            .time_groups = {{data_ch.key}},
         }
     ));
     ASSERT_NIL(client->racks.dispatch(
@@ -5926,27 +5905,20 @@ TEST_F(TaskManagerTest, MissedChangesReadControlStateAndRackNameAgain) {
 /// after a missed marker fails, and end the run with no error when the task sync after
 /// it fails too, so the rack starts another run.
 TEST_F(TaskManagerTest, FailedControlReadOnAMissKeepsTheMirror) {
-    auto index_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("missed_fail_idx"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
     auto data_ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("missed_fail_data"),
-        x::telem::FLOAT32_T,
-        index_ch.key,
-        false
+        x::telem::FLOAT32_T
     ));
     const x::control::Subject writer_sub{"held_writer", "hw-1"};
     const x::control::Subject other_sub{"other", "other-4"};
     // Opened before the manager starts, so the initial read puts it in the mirror.
     auto writer = ASSERT_NIL_P(client->telem.open_writer(
         synnax::framer::WriterConfig{
-            .channels = {index_ch.key, data_ch.key},
+            .channels = {data_ch.key},
             .start = x::telem::Timestamp::now(),
             .authorities = {200},
             .subject = writer_sub,
+            .time_groups = {{data_ch.key}},
         }
     ));
     pipe = std::make_unique<CorePipe>(test_client_config().port);

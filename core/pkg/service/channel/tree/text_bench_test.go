@@ -266,9 +266,7 @@ func BenchmarkTextPassAfterEdits(b *testing.B) {
 
 // BenchmarkFolderRename measures a folder rename with no prepared pass among 500
 // text-mode Arcs, 10 of which name a channel in the folder, by the count of channels in
-// the folder. A folder name that Arc cannot read in a path makes the rename record each
-// channel. The first rename to such a name cannot edit the 10 Arcs, so they keep the
-// old path, and the measured renames plan no text.
+// the folder. A spaced folder name makes each edit write the path in quotes.
 func BenchmarkFolderRename(b *testing.B) {
 	spaced := func() string { return "f " + channeltestutil.UniqueChannelName() }
 	for _, bc := range []struct {

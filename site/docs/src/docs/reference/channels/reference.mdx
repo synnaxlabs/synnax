@@ -204,17 +204,21 @@ be the data type of an index channel.
 
 ## Name rules
 
-- A name contains only letters, digits, and underscores.
-- A name cannot start with a digit.
+- A name can hold any visible text, such as `PT-01` or `Tank pressure`.
+- A name cannot hold a `.`, which separates the groups of a channel path.
+- A name cannot hold an invisible character, such as a tab, a line break, or a
+  zero-width space.
 - Each name is unique in its group. Two channels in different groups can have the same
   name. Names are case-sensitive, so `tank_pressure` and `Tank_pressure` are two
   different names.
 
-An administrator can turn off the first two rules on a Core with the
-[`--disable-channel-name-validation`](/reference/enterprise/cli-reference#flags) flag.
-Then a name can hold any valid UTF-8 text but a `.`, and each name stays unique in its
-group. The Core stores each name in Unicode Normalization Form C (NFC), so two names
-that differ only in their Unicode form are the same name.
+The Core stores each name in Unicode Normalization Form C (NFC), so two names that
+differ only in their Unicode form are the same name.
+
+In Arc and in the expression of a calculated channel, put a name in single quotes when
+it is not an [identifier](/reference/control/arc/reference/syntax#identifiers): when it
+holds more than letters, digits, and underscores, starts with a digit, or is a keyword
+such as `next`. For example, `'PT-01'`.
 
 <Divider.Divider x />
 
@@ -241,28 +245,17 @@ that differ only in their Unicode form are the same name.
   </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"'<name>' contains invalid characters"}>
-  <Problem.Cause>The name does not follow the [name rules](#name-rules).</Problem.Cause>
-  <Problem.Fix>Change the name to follow the name rules.</Problem.Fix>
-</Problem.Item>
-
-<Problem.Item message={"'<name>' cannot hold a '.' or invalid UTF-8"}>
-  <Problem.Cause>
-    Name validation is off, and the name holds a `.` or text that is not valid UTF-8. A
-    `.` separates the groups of a channel path.
-  </Problem.Cause>
-  <Problem.Fix>Remove the `.` or the invalid text from the name.</Problem.Fix>
-</Problem.Item>
-
 <Problem.Item
   message={"'<name>' must hold a visible character, and no '.' or invisible character"}
 >
   <Problem.Cause>
-    You created or renamed a group, and its name is only spaces, or holds a `.`, an
-    invisible character such as a tab or a zero-width space, or text that is not valid
-    UTF-8. A `.` separates the groups of a channel path.
+    You created or renamed a channel or a group, and its name does not follow the [name
+    rules](#name-rules). The name is only spaces, or holds a `.`, an invisible character
+    such as a tab or a zero-width space, or text that is not valid UTF-8.
   </Problem.Cause>
-  <Problem.Fix>Give the group a name without these characters.</Problem.Fix>
+  <Problem.Fix>
+    Give the channel or the group a name without these characters.
+  </Problem.Fix>
 </Problem.Item>
 
 </Problem.List>

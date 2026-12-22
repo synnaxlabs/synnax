@@ -48,23 +48,28 @@ Set the login on the camera.
   </Fragment>
   <Fragment slot="python">
 
-Create the channel, and bind it to the path of the stream on the camera.
+Create the channel, and give it to the task with the path of the stream. The camera
+keeps the channel of each path, so a later task on the same path needs no channel. A
+task with another channel moves every task on that path to it. A task that runs keeps
+its channel until you
+[redeploy it](/reference/hardware/start-and-stop-tasks#apply-edits-to-a-running-task).
 
 ```python
-from uuid import uuid4
-
 from synnax import rtsp
 
 camera = client.rtsp.cameras.retrieve(name="Test stand camera")
 video = client.channels.create(
-    name="test_stand_camera_video", data_type="video", virtual=True
+    name="test_stand_camera_video",
+    data_type="video",
+    virtual=True,
+    retrieve_if_name_exists=True,
 )
-path = "/Streaming/Channels/101"
-read = rtsp.camera.Read(key=str(uuid4()), path=path, channel=video.key)
-binding = rtsp.camera.InsertPayload(path=["reads"], value=read.model_dump())
-client.rtsp.cameras.dispatch(camera.key, rtsp.camera.insert(binding))
-
-task = rtsp.ReadTask(name="Test stand camera", device=camera.key, path=path)
+task = rtsp.ReadTask(
+    name="Test stand camera",
+    device=camera.key,
+    path="/Streaming/Channels/101",
+    channel=video.key,
+)
 client.tasks.configure(task)
 task.start()
 ```
@@ -122,11 +127,12 @@ await task.start();
 
 The task connects again by itself after a dropped connection. After a login that the
 camera refuses, it stops, because many cameras lock out a client after a few wrong
-logins.
+logins. The status of a stopped task says "Failed to run task", and its description
+gives the reason.
 
 <Problem.List>
 
-<Problem.Item message={"Failed to read camera"}>
+<Problem.Item message={"Failed to read data"}>
 <Problem.Cause>
 
 The connection failed, or the camera has no stream at the path. The description shows
@@ -143,11 +149,10 @@ which one. The task keeps trying.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"Camera needs a login"}>
+<Problem.Item message={["The camera needs a login", "The camera refused the user name or the password"]}>
 <Problem.Cause>
 
-The camera has no login in Synnax, or the message is "Camera refused the login" and the
-username or password is wrong.
+The camera has no login in Synnax, or its username or password is wrong.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -158,7 +163,22 @@ start the task again.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"Stream has B-frames"}>
+<Problem.Item message={"The camera at ... sends the task to ..."}>
+<Problem.Cause>
+
+The camera or recorder redirects the stream to another address. Synnax does not follow
+it, because the other address would receive the login of the camera.
+
+</Problem.Cause>
+<Problem.Fix>
+
+If you trust the other address, right-click the camera, select **Edit connection**, and
+set **Host** and **Port** to it. Then start the task again.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Live video cannot show B-frames"}>
 <Problem.Cause>
 
 Live video cannot show B-frames, because each one waits for a later frame.
@@ -172,7 +192,7 @@ Then start the task again.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"Stream has no H.264 or H.265 video"}>
+<Problem.Item message={"The stream has no H.264 or H.265 video"}>
 <Problem.Cause>
 
 The stream uses another encoding, such as Motion JPEG.
@@ -186,7 +206,7 @@ start the task again.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"No keyframe for <time>"}>
+<Problem.Item message={"No keyframe for ..."}>
 <Problem.Cause>
 
 The camera sends keyframes too far apart, so a new viewer waits a long time for its

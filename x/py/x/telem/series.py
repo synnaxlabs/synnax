@@ -86,7 +86,7 @@ def _encode_samples(samples: list[Any], data_type: DataType) -> bytes:
         if len(uuids) != len(samples):
             raise TypeError("[Series] - a UUID series accepts only UUIDs")
         return b"".join(d.bytes for d in uuids)
-    if data_type in (DataType.BYTES, DataType.VIDEO):
+    if data_type in _BYTES_TYPES:
         parts = [d for d in samples if isinstance(d, bytes)]
         if len(parts) != len(samples):
             raise TypeError(f"[Series] - a {data_type} series accepts only bytes")

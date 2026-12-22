@@ -48,7 +48,6 @@ protected:
     std::shared_ptr<task::MockContext> ctx;
     std::shared_ptr<Master> mock_master;
     std::shared_ptr<engine::Engine> engine;
-    synnax::channel::Channel index_channel;
     synnax::rack::Rack rack;
     synnax::ethercat::slave::Slave saved_slave;
 
@@ -67,12 +66,6 @@ protected:
     void SetUp() override {
         this->cancel.start();
         this->client = std::make_shared<synnax::Synnax>(new_test_client());
-        this->index_channel = synnax::channel::Channel{
-            .name = make_unique_channel_name("time_channel"),
-            .data_type = x::telem::TIMESTAMP_T,
-            .is_index = true,
-        };
-        ASSERT_NIL(this->client->channels.create(this->index_channel));
         this->rack = ASSERT_NIL_P(this->client->racks.create("test_rack"));
         this->ctx = std::make_shared<task::MockContext>(
             this->client,

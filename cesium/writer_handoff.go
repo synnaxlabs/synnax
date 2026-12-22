@@ -195,7 +195,7 @@ func handoff(
 // lockBoth takes the locks of a and b in the order of their opens, and returns the
 // function that releases them.
 func lockBoth(a, b *Writer) func() {
-	if b.lock.order < a.lock.order {
+	if b.order < a.order {
 		a, b = b, a
 	}
 	a.lock.Lock()

@@ -30,7 +30,7 @@ namespace driver::common {
 TEST(LastStored, ReturnsNothingForEmptyChannel) {
     auto client = new_test_client();
     const auto [index, _] = create_indexed_pair(client);
-    EXPECT_EQ(ASSERT_NIL_P(last_stored(client.telem, index.key)), std::nullopt);
+    EXPECT_EQ(ASSERT_NIL_P(last_stored(client.telem, {index.key})), std::nullopt);
 }
 
 /// @brief it should return the last timestamp of the last of several writes.
@@ -54,13 +54,92 @@ TEST(LastStored, ReturnsLastTimestamp) {
         ASSERT_NIL_P(writer.commit());
         ASSERT_NIL(writer.close());
     }
-    EXPECT_EQ(ASSERT_NIL_P(last_stored(client.telem, index.key)), at(102));
+    EXPECT_EQ(ASSERT_NIL_P(last_stored(client.telem, {index.key})), at(102));
+}
+
+/// @brief it should return the time of the last sample of a channel with no index.
+TEST(LastStored, ReturnsLastTimeOfChannelWithNoIndex) {
+    auto client = new_test_client();
+    const auto ch = create_stored_channel(client, x::telem::FLOAT32_T);
+    const auto at = [](const int seconds) {
+        return x::telem::Timestamp(seconds * x::telem::SECOND.nanoseconds());
+    };
+    auto cfg = absolute_writer_config({ch.key}, at(100));
+    cfg.time_groups = {{ch.key}};
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(cfg));
+    x::telem::Frame fr(1);
+    fr.emplace(ch.key, x::telem::Series(std::vector<float>{1, 2, 3}));
+    fr.emplace_time(0, x::telem::Series(std::vector{at(100), at(101), at(102)}));
+    ASSERT_NIL(writer.write(fr));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+    EXPECT_EQ(ASSERT_NIL_P(last_stored(client.telem, {ch.key})), at(102));
+}
+
+/// @brief it should return the newest time stored in any of several channels, in either
+/// order.
+TEST(LastStored, ReturnsNewestTimeOfSeveralChannels) {
+    auto client = new_test_client();
+    const auto at = [](const int seconds) {
+        return x::telem::Timestamp(seconds * x::telem::SECOND.nanoseconds());
+    };
+    const auto older = create_stored_channel(client, x::telem::FLOAT32_T);
+    const auto newer = create_stored_channel(client, x::telem::FLOAT32_T);
+    const auto empty = create_stored_channel(client, x::telem::FLOAT32_T);
+    for (const auto &[key, last]:
+         {std::pair{older.key, 100}, std::pair{newer.key, 105}}) {
+        auto cfg = absolute_writer_config({key}, at(last));
+        cfg.time_groups = {{key}};
+        auto writer = ASSERT_NIL_P(client.telem.open_writer(cfg));
+        x::telem::Frame fr(1);
+        fr.emplace(key, x::telem::Series(std::vector<float>{1}));
+        fr.emplace_time(0, x::telem::Series(std::vector{at(last)}));
+        ASSERT_NIL(writer.write(fr));
+        ASSERT_NIL_P(writer.commit());
+        ASSERT_NIL(writer.close());
+    }
+    EXPECT_EQ(
+        ASSERT_NIL_P(last_stored(client.telem, {older.key, newer.key, empty.key})),
+        at(105)
+    );
+    EXPECT_EQ(
+        ASSERT_NIL_P(last_stored(client.telem, {empty.key, newer.key, older.key})),
+        at(105)
+    );
+}
+
+/// @brief it should return the time of the last sample of the channel itself when
+/// another channel of its time group goes on without it.
+TEST(LastStored, ReturnsLastTimeOfChannelThatItsGroupOutlives) {
+    auto client = new_test_client();
+    const auto at = [](const int seconds) {
+        return x::telem::Timestamp(seconds * x::telem::SECOND.nanoseconds());
+    };
+    const auto ends = create_stored_channel(client, x::telem::FLOAT32_T);
+    const auto goes_on = create_stored_channel(client, x::telem::FLOAT32_T);
+    const auto write = [&](const std::vector<synnax::channel::Key> &group,
+                           const int start) {
+        auto cfg = absolute_writer_config(group, at(start));
+        cfg.time_groups = {group};
+        auto writer = ASSERT_NIL_P(client.telem.open_writer(cfg));
+        x::telem::Frame fr(group.size());
+        for (const auto key: group)
+            fr.emplace(key, x::telem::Series(std::vector<float>{1, 2}));
+        fr.emplace_time(0, x::telem::Series(std::vector{at(start), at(start + 1)}));
+        ASSERT_NIL(writer.write(fr));
+        ASSERT_NIL_P(writer.commit());
+        ASSERT_NIL(writer.close());
+    };
+    write({ends.key, goes_on.key}, 100);
+    write({goes_on.key}, 200);
+    EXPECT_EQ(ASSERT_NIL_P(last_stored(client.telem, {ends.key})), at(101));
+    EXPECT_EQ(ASSERT_NIL_P(last_stored(client.telem, {goes_on.key})), at(201));
 }
 
 /// @brief it should return the Core's error for a channel that does not exist.
 TEST(LastStored, ReturnsErrorForMissingChannel) {
     const auto client = new_test_client();
-    ASSERT_OCCURRED_AS_P(last_stored(client.telem, 1), x::errors::NOT_FOUND);
+    ASSERT_OCCURRED_AS_P(last_stored(client.telem, {1}), x::errors::NOT_FOUND);
 }
 
 /// @brief it should return x::errors::CANCELLED after a cancel.
@@ -70,7 +149,7 @@ TEST(LastStored, ReturnsCancelledAfterCancel) {
     const auto canceler = std::make_shared<freighter::Canceler>();
     canceler->cancel();
     ASSERT_OCCURRED_AS_P(
-        last_stored(client.telem, index.key, canceler),
+        last_stored(client.telem, {index.key}, canceler),
         x::errors::CANCELLED
     );
 }

@@ -94,7 +94,7 @@ describe("Streamer", () => {
      * to a and b.
      */
     const streamMixed = async (
-      lookups: string[],
+      lookups: channel.Lookup[],
       a: channel.Channel,
       b: channel.Channel,
     ): Promise<framer.Frame> => {
@@ -124,7 +124,7 @@ describe("Streamer", () => {
     test("should key each column by key when the first lookup is a key", async () => {
       const a = await newVirtualChannel(client);
       const { ch: b, path } = await createInFolder();
-      const fr = await streamMixed([String(a.key), path], a, b);
+      const fr = await streamMixed([a.key, path], a, b);
       expect(Array.from(fr.get(a.key))).toEqual([1]);
       expect(Array.from(fr.get(b.key))).toEqual([2]);
     });
@@ -132,7 +132,7 @@ describe("Streamer", () => {
     test("should label each column by text when the first lookup is a path, and a key lookup by its channel's path", async () => {
       const a = await newVirtualChannel(client);
       const { ch: b, path } = await createInFolder();
-      const fr = await streamMixed([a.name, String(b.key)], a, b);
+      const fr = await streamMixed([a.name, b.key], a, b);
       expect(Array.from(fr.get(a.name))).toEqual([1]);
       expect(Array.from(fr.get(path))).toEqual([2]);
     });
