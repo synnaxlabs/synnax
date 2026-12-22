@@ -2715,6 +2715,12 @@ var _ = Describe("Pacer", Ordered, func() {
 							end := start.AddSamples(2 * s.Multiple())
 							from, _ := slices.BinarySearch(numbers, start)
 							to, _ := slices.BinarySearch(numbers, end)
+							if i == len(values)-1 && k == len(at)-2 {
+								// The last points take no alignment past the last
+								// sample,
+								// and can leave some before it.
+								to = len(numbers)
+							}
 							if ch.Key() == second.Key() && i == 0 && k == 0 {
 								// The second calculation can start inside its first
 								// group.

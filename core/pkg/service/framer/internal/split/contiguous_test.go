@@ -75,10 +75,10 @@ var _ = Describe("Contiguous", func() {
 	It("Should keep a repeated number, whose samples have one stamp", func() {
 		// A converted clock can hold a stamp more than once.
 		fr := timed(framer.Frame{}, value, clock, 0, 1, 2, 2, 3)
-		a := append(numbered(3, 5, 7), numbered(3, 7, 9)...)
+		a := append(numbered(3, 5, 6), numbered(3, 6, 8)...)
 		alignments := split.Contiguous(fr, []telem.Alignments{a, a})
 		Expect(all(alignments[0])).
-			To(Equal(all(append(numbered(3, 5, 6), numbered(3, 7, 8)...))))
+			To(Equal(all(append(numbered(3, 5, 6), numbered(3, 6, 7)...))))
 		out := split.Apart(fr, alignments)
 		Expect(out.Get(value).Series).To(HaveLen(2))
 		times := out.Get(clock).Series
