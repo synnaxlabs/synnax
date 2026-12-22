@@ -107,7 +107,7 @@ Raise struct {
     severity      Severity
     message       string
     time          telem.TimeStamp
-    active        bool = false
+    active        bool = false   // Past any limit, on either side.
     peak          float64        // Debounced, not written on each sample.
     acknowledged  Acknowledgment?
     snoozed_until telem.TimeStamp?
