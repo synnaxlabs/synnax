@@ -399,7 +399,8 @@ class HTTPParameter(BaseModel):
             in the path.
         location: Is the part of the request that carries the parameter.
         default: Is the value that the request sends when the task gives none. When
-            absent the task must give a value.
+            absent, a path parameter needs a value from the task, and a header or a
+            query parameter with no value from the task is not sent.
     """
 
     key: FieldKey = Field(default_factory=uuid4)

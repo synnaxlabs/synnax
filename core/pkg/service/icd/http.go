@@ -214,6 +214,8 @@ func (c *checker) checkParameterDefault(path []string, p HTTPParameter) {
 		err = CheckHeaderValue(*p.Default)
 	case HTTPParameterLocationPath:
 		err = CheckPathValue(*p.Default)
+	case HTTPParameterLocationQuery:
+	default:
 	}
 	if err != nil {
 		c.add(path, err)

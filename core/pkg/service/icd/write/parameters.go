@@ -237,6 +237,8 @@ func checkParameterValue(p icd.HTTPParameter, value string) error {
 		return icd.CheckHeaderValue(value)
 	case icd.HTTPParameterLocationPath:
 		return icd.CheckPathValue(value)
+	case icd.HTTPParameterLocationQuery:
+	default:
 	}
 	return nil
 }

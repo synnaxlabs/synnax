@@ -2292,8 +2292,9 @@ type HTTPParameter struct {
 	Name string `json:"name" msgpack:"name"`
 	// Location is the part of the request that carries the parameter.
 	Location HTTPParameterLocation `json:"location" msgpack:"location"`
-	// Default is the value that the request sends when the task gives none. When absent
-	// the task must give a value.
+	// Default is the value that the request sends when the task gives none. When
+	// absent, a path parameter needs a value from the task, and a header or a query
+	// parameter with no value from the task is not sent.
 	Default *string `json:"default,omitzero" msgpack:"default,omitempty"`
 }
 

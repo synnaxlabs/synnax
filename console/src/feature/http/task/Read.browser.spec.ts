@@ -1387,6 +1387,26 @@ describe("Read", () => {
     expect(screen.queryByText("X-Token needs a value")).toBeNull();
   });
 
+  it("should show that a query parameter sends an empty value that the endpoint binds", async () => {
+    const flag = icd.httpParameterZ.parse({ name: "flag", location: "query" });
+    await renderWithServer([
+      await createEndpoint({
+        key: "ep1",
+        path: "/data",
+        parameters: [flag],
+        values: [
+          { type: "value", field: flag.key, value: { type: "string", value: "" } },
+        ],
+      }),
+    ]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /\/data/ }));
+    const value = await screen.findByRole<HTMLInputElement>("textbox", {
+      name: "Value 1",
+    });
+    expect(value.value).toBe("");
+    expect(value.placeholder).toBe("Empty");
+  });
+
   it("should show the default of a header while the endpoint gives it no value", async () => {
     const accept = icd.httpParameterZ.parse({
       name: "Accept",

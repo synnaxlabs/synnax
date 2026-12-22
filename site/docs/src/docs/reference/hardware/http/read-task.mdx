@@ -382,8 +382,9 @@ Give each endpoint its own channels and its own index channel.
 
 The endpoint reads no ICD, or it reads one but names no request message. Code for an
 earlier version of Synnax sets `fields`, `method`, or `path` on an endpoint instead, and
-Synnax ignores those fields. When the endpoint reads an ICD, the Core also does not save
-the task, with the error `endpoints.N.request: required for an enabled endpoint`.
+Synnax ignores those fields. When the endpoint reads an ICD, the Core saves the task,
+but the task does not start, with the error
+`endpoints.N.request: required for an enabled endpoint`.
 
 </Problem.Cause>
 <Problem.Fix>

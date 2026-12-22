@@ -627,8 +627,9 @@ type HTTPParameter struct {
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	// location is the part of the request that carries the parameter.
 	Location HTTPParameterLocation `protobuf:"varint,3,opt,name=location,proto3,enum=service.icd.pb.HTTPParameterLocation" json:"location,omitempty"`
-	// default is the value that the request sends when the task gives none. When absent
-	// the task must give a value.
+	// default is the value that the request sends when the task gives none. When absent,
+	// a path parameter needs a value from the task, and a header or a query parameter
+	// with no value from the task is not sent.
 	Default       *string `protobuf:"bytes,4,opt,name=default,proto3,oneof" json:"default,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

@@ -123,9 +123,21 @@ describe("HTTP.Task.Request", () => {
       expect(next.bindings).toEqual([createValue(page.key, "1")]);
     });
 
-    it("should keep an empty value of a parameter with no default", () => {
+    it("should unbind a cleared value of a parameter with no default, which the request then does not send", () => {
       const next = Request.setRows(edit, "query", [{ name: "page", value: "" }]);
-      expect(next.bindings).toEqual([createValue(page.key, "")]);
+      expect(next.bindings).toEqual([]);
+    });
+
+    it("should make an open parameter with no binding for a row with no value", () => {
+      const next = Request.setRows(edit, "header", [
+        { name: "Accept", value: "" },
+        { name: "X-Key", value: "" },
+      ]);
+      expect(next.http.parameters[2]).toMatchObject({
+        name: "X-Key",
+        location: "header",
+      });
+      expect(next.bindings).toEqual([createValue(page.key, "1")]);
     });
   });
 
@@ -157,6 +169,11 @@ describe("HTTP.Task.Request", () => {
 
     it("should unbind an empty value of a parameter with a default", () => {
       const id = createParameter("id", "path", "7");
+      expect(Request.typeValue([createValue(id.key, "1")], id, "")).toEqual([]);
+    });
+
+    it("should unbind an empty value of a parameter with no default", () => {
+      const id = createParameter("id", "path");
       expect(Request.typeValue([createValue(id.key, "1")], id, "")).toEqual([]);
     });
   });

@@ -41,6 +41,16 @@ const NON_IDEMPOTENT_METHODS: ReadonlySet<http.Method> = new Set(["POST", "PATCH
 const PATH_INPUT_PROPS = { placeholder: "None" } as const;
 
 /**
+ * @returns what the request sends for a header or a query parameter that shows no
+ * value: an empty value that the endpoint binds, else the default, else nothing.
+ */
+const placeholderOf = (entry: Entry | undefined): string | undefined => {
+  if (entry == null) return undefined;
+  if (entry.value != null) return "Empty";
+  return entry.default ?? "Not sent";
+};
+
+/**
  * @returns the status of a path parameter with no value and no default, which the
  * request cannot send. A header or a query parameter with neither is not sent.
  */
@@ -139,7 +149,7 @@ const ParametersTable = ({
       </Input.TableColumn>
       <Input.TableColumn<string> name="Value" type="custom" empty="" parse={(t) => t}>
         {({ row, ...p }) => (
-          <Input.Text {...p} placeholder={entries.at(row)?.default ?? "Not sent"} />
+          <Input.Text {...p} placeholder={placeholderOf(entries.at(row))} />
         )}
       </Input.TableColumn>
     </Input.Table>
@@ -157,8 +167,11 @@ export interface RequestFieldsProps {
   body?: boolean;
   /** Shows whether the server takes a request sent twice as one. */
   idempotent?: boolean;
-  /** Called with the method and path of the request before an edit of either. */
-  onLineChange?: (next: Line) => void;
+  /**
+   * Called before an edit that changes where the request goes: its method, its path,
+   * or the value of a path parameter.
+   */
+  onAddressChange?: () => void;
   /** Fields after the path and the body. */
   children?: ReactNode;
 }
@@ -179,7 +192,7 @@ export const RequestFields = ({
   methods,
   body = false,
   idempotent = false,
-  onLineChange,
+  onAddressChange,
   children,
 }: RequestFieldsProps): ReactElement | null => {
   const ctx = PForm.useContext();
@@ -202,7 +215,7 @@ export const RequestFields = ({
   };
   const edit = (): Edit => ({ http: request, bindings: write.bindings });
   const setLine = (next: Line) => {
-    onLineChange?.(next);
+    onAddressChange?.();
     format.batch(() => {
       for (const [key, name] of renames(format.value().messages, message, next))
         format.set(PICD.formPath.messages[key].name, name);
@@ -306,9 +319,11 @@ export const RequestFields = ({
               >
                 <Input.Text
                   value={entry.value ?? ""}
-                  onChange={(next: string) =>
-                    ctx.set(path.bindings, typeValue(write.bindings, entry, next))
-                  }
+                  onChange={(next: string) => {
+                    onAddressChange?.();
+                    const { value: bindings } = ctx.get(path.bindings);
+                    ctx.set(path.bindings, typeValue(bindings, entry, next));
+                  }}
                   placeholder={entry.default ?? "Value"}
                   preview={preview}
                 />

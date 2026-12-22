@@ -129,17 +129,17 @@ export interface Row {
 }
 
 /**
- * @returns the value that a typed value gives a parameter: none when it is empty and
- * the parameter has a default, which the request then sends.
+ * @returns the value that a typed value gives a parameter: none when it is empty, so
+ * the request sends the default of the parameter, or else does not send it.
  */
-const typedValue = (value: string, fallback: string | undefined): string | undefined =>
-  value === "" && fallback != null ? undefined : value;
+const typedValue = (value: string): string | undefined =>
+  value === "" ? undefined : value;
 
 /**
  * @returns edit with the parameters of location set to rows. A row edits the name and
  * the value of the parameter at its position. Each row past the last parameter makes
  * an open parameter, with no default, and a binding of its value, as the migration of
- * a header or a query parameter does.
+ * a header or a query parameter does. An empty value binds nothing.
  */
 export const setRows = (
   edit: Edit,
@@ -152,12 +152,12 @@ export const setRows = (
     const i = held.indexOf(p);
     if (i < 0 || i >= rows.length) return p;
     const { name, value } = rows[i];
-    bindings = setValue(bindings, p.key, typedValue(value, p.default));
+    bindings = setValue(bindings, p.key, typedValue(value));
     return name === p.name ? p : { ...p, name };
   });
   const added = rows.slice(held.length).map(({ name, value }) => {
     const p = icd.httpParameterZ.parse({ key: uuid.create(), name, location });
-    bindings = setValue(bindings, p.key, value);
+    bindings = setValue(bindings, p.key, typedValue(value));
     return p;
   });
   return { http: { ...edit.http, parameters: [...parameters, ...added] }, bindings };
@@ -174,14 +174,13 @@ export const removeParameter = (edit: Edit, key: icd.FieldKey): Edit => ({
 
 /**
  * @returns bindings with the value that a user types for the parameter of entry: none
- * for an empty value of a parameter with a default.
+ * for an empty value.
  */
 export const typeValue = (
   bindings: icd.WriteBinding[],
-  entry: Pick<Entry, "key" | "default">,
+  entry: Pick<Entry, "key">,
   value: string,
-): icd.WriteBinding[] =>
-  setValue(bindings, entry.key, typedValue(value, entry.default));
+): icd.WriteBinding[] => setValue(bindings, entry.key, typedValue(value));
 
 /**
  * @returns a new request message of line with a JSON payload of no fields, named after

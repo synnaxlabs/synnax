@@ -812,7 +812,8 @@ struct HTTPParameter {
     /// @brief location is the part of the request that carries the parameter.
     std::string location = HTTP_PARAMETER_LOCATION_HEADER;
     /// @brief default_ is the value that the request sends when the task gives none.
-    /// When absent the task must give a value.
+    /// When absent, a path parameter needs a value from the task, and a header or a
+    /// query parameter with no value from the task is not sent.
     std::optional<std::string> default_;
 
     static HTTPParameter parse(x::json::Parser parser);

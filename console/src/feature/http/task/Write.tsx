@@ -220,14 +220,15 @@ interface RequestSectionProps {
 }
 
 /**
- * The request of an endpoint that sends a message. A new method or path gives each
- * field a new command channel, as the address of the channels changes.
+ * The request of an endpoint that sends a message. A new method, path, or path
+ * parameter value gives each field a new command channel, as the address of the
+ * channels changes.
  */
 const RequestSection = ({ epKey }: RequestSectionProps) => {
   const path = icdPath(epKey);
   const ctx = PForm.useContext();
   const icdKey = PForm.useFieldValue(path.icd);
-  const handleLineChange = () =>
+  const handleAddressChange = () =>
     ctx.set(path.message, ICD.Write.unbind(ctx.get(path.message).value));
   return (
     <PForm.Section title="Request">
@@ -236,7 +237,7 @@ const RequestSection = ({ epKey }: RequestSectionProps) => {
         path={path.message}
         methods={WRITE_METHODS}
         idempotent
-        onLineChange={handleLineChange}
+        onAddressChange={handleAddressChange}
       />
     </PForm.Section>
   );

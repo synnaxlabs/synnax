@@ -444,7 +444,8 @@ describe("Write", () => {
 
   it("should name the command channels of an endpoint after the value of its path parameter", async () => {
     const value = createField("value", "float");
-    // The Core saves no endpoint that leaves a parameter with no value and no default.
+    // The Core saves no endpoint that leaves a path parameter with no value and no
+    // default.
     const id = icd.httpParameterZ.parse({ name: "id", location: "path", default: "1" });
     const { ic, message } = await createFormat([value], {
       method: "PUT",
@@ -573,6 +574,36 @@ describe("Write", () => {
     expect(await retrieveWrites(first.httpServer.key)).toEqual([
       storedWrite(first.channel, "/setpoint", value.key),
       storedWrite(moved, "/speed", value.key),
+    ]);
+  });
+
+  it("should give a deployed endpoint new command channels when the value of its path parameter changes", async () => {
+    const value = createField("value", "float");
+    const id = icd.httpParameterZ.parse({ name: "id", location: "path", default: "1" });
+    const { ic, message } = await createFormat([value], {
+      method: "PUT",
+      path: "/valves/{id}",
+      parameters: [id],
+    });
+    const first = await deployEndpoint(createEndpoint("ep1", ic, message, [value]));
+    const { container } = await renderTaskFormTab(
+      HTTP.Task.FORMS[HTTP.Task.WRITE_TYPE],
+      { client, taskKey: first.task.key },
+    );
+    fireEvent.click(await screen.findByRole("treeitem", { name: /\/valves/ }));
+    fireEvent.change(await screen.findByLabelText(/^id/), { target: { value: "3" } });
+    const deployed = await deployAndAwaitTask(
+      client,
+      container,
+      first.task.key,
+      HTTP.Task.WRITE_SCHEMAS,
+    );
+    const [moved] = firstChannels(deployed.config.endpoints);
+    expect(moved).not.toBe(0);
+    expect(moved).not.toBe(first.channel);
+    expect(await retrieveWrites(first.httpServer.key)).toEqual([
+      storedWrite(first.channel, "/valves/1", value.key),
+      storedWrite(moved, "/valves/3", value.key),
     ]);
   });
 
