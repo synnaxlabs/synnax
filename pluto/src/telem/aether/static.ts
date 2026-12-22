@@ -280,3 +280,7 @@ export const clock = (props: ClockProps): NumberSourceSpec => ({
   variant: "source",
   valueType: "number",
 });
+
+/** The clock of every flash: an odd tick starts the half of a flash that dims. */
+export const flashClock = (): NumberSourceSpec =>
+  clock({ period: TimeSpan.milliseconds(500) });

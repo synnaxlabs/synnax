@@ -112,7 +112,7 @@ public:
 
     /// @brief lists the CAN network interfaces of the host, up or down, as list does
     /// on /sys.
-    std::pair<std::vector<Interface>, x::errors::Error> list() override;
+    Listing list() override;
 
     /// @brief opens a socket on the interface of bus, after check passes on the
     /// interface. First gives an interface that Setups allows the settings of bus and
@@ -123,6 +123,6 @@ public:
     /// transport::CONFIG_ERROR when the kernel has no CAN support. With no
     /// CAP_NET_ADMIN, the error of check gives the command that sets up the interface.
     std::pair<std::unique_ptr<Port>, x::errors::Error>
-    open(const synnax::can::bus::Bus &bus) override;
+    open(const synnax::can::bus::Bus &bus, const std::vector<Filter> &filters) override;
 };
 }

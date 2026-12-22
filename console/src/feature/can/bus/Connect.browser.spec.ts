@@ -8,7 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { can } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  createCANScanDriver,
+  createListInterfacesReply,
+  createTestClient,
+} from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -171,5 +175,106 @@ describe("CAN.Bus.useConnectModal", () => {
     });
     pressSubmit();
     expect(await screen.findByText("Interface is required")).toBeTruthy();
+  });
+
+  describe("with a vendor's adapter", () => {
+    const CANABLE = {
+      adapter: { backend: "gs_usb", serial: "0042002F3033510D35323839", interface: 0 },
+      product: "candleLight USB to CAN adapter",
+      serial: "0042002F3033510D35323839",
+    } as const;
+
+    const LEAF = {
+      adapter: {
+        backend: "kvaser",
+        ean: "73-30130-01424-4",
+        serial: 21728,
+        interface: 0,
+      },
+      product: "Kvaser Leaf v3",
+      serial: "21728",
+    } as const;
+
+    const pickBackend = async (from: string, to: string): Promise<void> => {
+      fireEvent.click(await screen.findByText(from));
+      fireEvent.click(await screen.findByText(to));
+    };
+
+    it.each([
+      { name: "Kvaser", found: LEAF },
+      { name: "gs_usb", found: CANABLE },
+    ])("should create a bus on the picked $name interface", async ({ name, found }) => {
+      const rack = await createRunningRack(client, CAN.Bus.INTEGRATION_KEY);
+      const driver = await createCANScanDriver(
+        client,
+        rack,
+        createListInterfacesReply([found]),
+      );
+      const { result } = await renderModalOpener(
+        CAN.Bus.useConnectModal,
+        [{ rack: rack.key }],
+        { client },
+      );
+      fireEvent.change(await screen.findByPlaceholderText("Bus name"), {
+        target: { value: uniqueName("can_bus") },
+      });
+      await pickBackend("SocketCAN", name);
+      const input =
+        await screen.findByPlaceholderText<HTMLInputElement>("Select interface");
+      await waitFor(() => expect(input.disabled).toBe(false));
+      fireEvent.click(input);
+      fireEvent.mouseDown(await screen.findByRole("option"));
+      await driver.answered;
+      pressSubmit();
+      const key = await result();
+      if (key == null) throw new Error("the modal closed without a bus");
+      const { adapter } = await client.can.buses.retrieve({ key });
+      expect(adapter).toEqual(found.adapter);
+    });
+
+    it.each(["Kvaser", "gs_usb"])("should require a %s interface", async (name) => {
+      const rack = await createRunningRack(client, CAN.Bus.INTEGRATION_KEY);
+      await renderModalOpener(CAN.Bus.useConnectModal, [{ rack: rack.key }], {
+        client,
+      });
+      fireEvent.change(await screen.findByPlaceholderText("Bus name"), {
+        target: { value: uniqueName("can_bus") },
+      });
+      await pickBackend("SocketCAN", name);
+      await screen.findByPlaceholderText("Select interface");
+      pressSubmit();
+      expect(await screen.findByText("Interface is required")).toBeTruthy();
+    });
+
+    it("should clear the interface when the backend changes", async () => {
+      const rack = await createRunningRack(client, CAN.Bus.INTEGRATION_KEY);
+      const { key } = await client.can.buses.create({
+        rack: rack.key,
+        name: uniqueName("can_bus"),
+        adapter: LEAF.adapter,
+      });
+      await renderModalOpener(CAN.Bus.useConnectModal, [{ deviceKey: key }], {
+        client,
+      });
+      await screen.findByDisplayValue("Kvaser · SN 21728 · CH 1");
+      await pickBackend("Kvaser", "SocketCAN");
+      expect(await screen.findByPlaceholderText("can0")).toHaveProperty("value", "");
+    });
+
+    it("should keep the interface when its own backend is picked again", async () => {
+      const rack = await createRunningRack(client, CAN.Bus.INTEGRATION_KEY);
+      const { key } = await client.can.buses.create({
+        rack: rack.key,
+        name: uniqueName("can_bus"),
+        adapter: LEAF.adapter,
+      });
+      await renderModalOpener(CAN.Bus.useConnectModal, [{ deviceKey: key }], {
+        client,
+      });
+      await screen.findByDisplayValue("Kvaser · SN 21728 · CH 1");
+      fireEvent.click(screen.getByText("Kvaser"));
+      fireEvent.click(await screen.findByRole("option", { name: "Kvaser" }));
+      expect(screen.getByDisplayValue("Kvaser · SN 21728 · CH 1")).toBeTruthy();
+    });
   });
 });

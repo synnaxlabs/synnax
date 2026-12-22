@@ -267,6 +267,7 @@ func (s *Server) tokenRenameEdits(
 				ctx,
 				parser.Name{Head: tokenText, Callee: text.CalleeAt(tokens, i)},
 				symbol.WithoutUsageTracking,
+				symbol.AsDeclared,
 			)
 		}
 		if !isRenameable(sym, err) {
