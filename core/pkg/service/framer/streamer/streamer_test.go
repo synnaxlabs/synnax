@@ -1948,6 +1948,24 @@ var _ = Describe("Streamer", Ordered, func() {
 			}
 		})
 
+		It("Should send a calculation after the samples of its input", func(
+			ctx SpecContext,
+		) {
+			src := openSource(ctx)
+			_, outlet := open(ctx, streamer.Config{
+				Keys:         withInput(src),
+				ThrottleRate: slow,
+			})
+			written := write(src, 0, 50, 4, 1)
+			var input, calculated int
+			for _, res := range receive(outlet, len(written), src.sum) {
+				input += int(res.Frame.Get(src.input).Len())
+				calculated += int(res.Frame.Get(src.sum).Len())
+				Expect(calculated).To(BeNumerically("<=", input))
+			}
+			Expect(input).To(Equal(len(written)))
+		})
+
 		It("Should show each stamp once after a key update adds the calculation", func(
 			ctx SpecContext,
 		) {
