@@ -201,4 +201,4 @@ class TestReadTask:
     def test_rejects_a_device_that_is_not_a_key(self) -> None:
         """Should reject a device that is not a camera key."""
         with pytest.raises(ValidationError):
-            sy.rtsp.ReadConfig(device="camera-1")  # type: ignore[arg-type]
+            sy.rtsp.ReadConfig.model_validate({"device": "camera-1"})
