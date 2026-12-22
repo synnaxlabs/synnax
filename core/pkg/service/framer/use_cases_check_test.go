@@ -141,8 +141,11 @@ func (c *useCore) openWriter(
 
 // seriesOf describes each series of ch and of clock in fr, in their order.
 func seriesOf(fr framer.Frame, ch, clock channel.Key) string {
-	var b strings.Builder
-	for _, key := range channel.Keys{ch, clock} {
+	var (
+		b    strings.Builder
+		keys = channel.Keys{ch, clock}
+	)
+	for _, key := range keys {
 		for i, s := range fr.Get(key).Series {
 			_, _ = fmt.Fprintf(&b, "\n%v %d: multiple %d, clock %d, %v",
 				key, i, s.Multiple(), s.Clock, s)
