@@ -27,6 +27,7 @@ from synnax import (
     access as access_,
     arc,
     auth,
+    avatar,
     calculation,
     can as can_,
     certificate,
@@ -58,6 +59,7 @@ from synnax import (
     rack,
     ranger,
     resource,
+    rtsp as rtsp_,
     schematic,
     secret,
     serial as serial_,
@@ -425,6 +427,10 @@ class Synnax(framer.Client):
         return user.Client(self._transport.unary, self.auth.passwords.change_username)
 
     @_Lazy
+    def avatars(self) -> avatar.Client:
+        return avatar.Client(self._transport.unary)
+
+    @_Lazy
     def ranges(self) -> ranger.Client:
         return ranger.Client(
             unary_client=self._transport.unary,
@@ -477,6 +483,11 @@ class Synnax(framer.Client):
     def mqtt(self) -> mqtt_.Client:
         """The clients of the MQTT resources in the Core."""
         return mqtt_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def rtsp(self) -> rtsp_.Client:
+        """The clients of the RTSP resources in the Core."""
+        return rtsp_.Client(client=self._transport.unary)
 
     @_Lazy
     def ni(self) -> ni_.Client:

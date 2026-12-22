@@ -246,6 +246,14 @@ type offsetResolver struct {
 	cuts atomic.Uint64
 }
 
+// newRangeResolver returns the resolver of ranges that can each name their type, as
+// those of the pointer log layout do. It holds the offset tables of the ranges of a
+// variable type, and computes the offsets of the others from their density. A range
+// that names no type takes dt.
+func newRangeResolver(dt telem.DataType, ins alamos.Instrumentation) *offsetResolver {
+	return &offsetResolver{ins: ins, density: dt.Density(), cache: newOffsetCache()}
+}
+
 func newOffsetResolver(
 	dt telem.DataType,
 	ins alamos.Instrumentation,
@@ -275,12 +283,12 @@ func (r *offsetResolver) byteOffset(
 	at deleteCount,
 	sampleIdx int64,
 ) (telem.Size, error) {
-	if r.cache == nil {
-		total := r.density.SampleCount(iter.Size())
+	if d := r.densityOf(iter); d != telem.UnknownDensity {
+		total := d.SampleCount(iter.Size())
 		if sampleIdx >= total {
 			return iter.Size(), nil
 		}
-		return r.density.Size(sampleIdx), nil
+		return d.Size(sampleIdx), nil
 	}
 	t, err := r.tableFor(ctx, iter, at)
 	if err != nil {
@@ -297,14 +305,23 @@ func (r *offsetResolver) domainSampleCount(
 	iter *domain.Cursor,
 	at deleteCount,
 ) (int64, error) {
-	if r.cache == nil {
-		return r.density.SampleCount(iter.Size()), nil
+	if d := r.densityOf(iter); d != telem.UnknownDensity {
+		return d.SampleCount(iter.Size()), nil
 	}
 	t, err := r.tableFor(ctx, iter, at)
 	if err != nil {
 		return 0, err
 	}
 	return t.sampleCount, nil
+}
+
+// densityOf returns the density of the samples of the range of iter: that of the type
+// the range names, else that of r. A variable type has UnknownDensity.
+func (r *offsetResolver) densityOf(iter *domain.Cursor) telem.Density {
+	if dt := iter.DataType(); dt != "" {
+		return dt.Density()
+	}
+	return r.density
 }
 
 // count returns the number of samples in rd, the bytes of the domain tr. It returns

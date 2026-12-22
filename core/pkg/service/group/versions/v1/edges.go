@@ -290,6 +290,7 @@ func (g *groupGraph) placeGroup(grp *Group, ins alamos.Instrumentation) {
 		resource.TypeSerialPort,
 		resource.TypeCANBus,
 		resource.TypeWebsocketServer,
+		resource.TypeRTSPCamera,
 		resource.TypeCalculation,
 		resource.TypeVideo:
 	default:

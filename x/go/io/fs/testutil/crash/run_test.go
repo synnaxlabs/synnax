@@ -15,7 +15,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -259,11 +258,13 @@ var _ = Describe("Run", func() {
 			Expect(violation(runCtx, crash.Config{
 				Open: func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
 					// The second open is the first recovery. It ends the context of
-					// the run while the engine starts a goroutine that is slow to
-					// settle.
+					// the run while the engine starts a goroutine that runs until
+					// GoRun panics, so GoRun never sees it settle.
 					if opens.Add(1) == 2 {
 						cancel(ended)
-						if err := GoRun(ctx, busy)(); err != nil {
+						var released atomic.Bool
+						defer released.Store(true)
+						if err := GoRun(ctx, spinUntil(&released))(); err != nil {
 							return nil, err
 						}
 					}
@@ -521,11 +522,13 @@ func workloadCause(ctx context.Context, exhaustive bool) error {
 	return cause
 }
 
-// busy runs for 50 ms without parking.
-func busy(context.Context) error {
-	for end := time.Now().Add(50 * time.Millisecond); time.Now().Before(end); {
+// spinUntil returns a run that spins without parking until released is true.
+func spinUntil(released *atomic.Bool) func(context.Context) error {
+	return func(context.Context) error {
+		for !released.Load() {
+		}
+		return nil
 	}
-	return nil
 }
 
 // ctxCommits is an engine whose Commit fails once its ctx ends.

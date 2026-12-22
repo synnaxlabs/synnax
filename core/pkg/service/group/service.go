@@ -456,6 +456,7 @@ func (w Writer) parentScope(
 		resource.TypeSerialPort,
 		resource.TypeCANBus,
 		resource.TypeWebsocketServer,
+		resource.TypeRTSPCamera,
 		resource.TypeCalculation:
 		fallthrough
 	default:

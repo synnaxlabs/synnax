@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -175,33 +176,33 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 				Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 			})
 			DeferCleanup(prepare)
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
+			types := testutil.Types(
+				testutil.Channel{
 					Key:      idxA,
 					IsIndex:  true,
 					DataType: telem.TimestampT,
 				},
-				cesium.Channel{
+				testutil.Channel{
 					Key:      dataA,
 					Index:    idxA,
 					DataType: telem.Int64T,
 				},
-				cesium.Channel{
+				testutil.Channel{
 					Key:      idxB,
 					IsIndex:  true,
 					DataType: telem.TimestampT,
 				},
-				cesium.Channel{
+				testutil.Channel{
 					Key:      dataB,
 					Index:    idxB,
 					DataType: telem.Int64T,
 				},
-			)).To(Succeed())
+			)
 			a := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keysA,
 				Clock:    idxA,
 				Start:    10 * telem.SecondTS,
+				Types:    types,
 			}))
 			Expect(write(ctx, a, keysA, 10, 11)).To(Succeed())
 			Expect(a.Sync(ctx)).To(Succeed())
@@ -209,9 +210,32 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 				Channels: keysB,
 				Clock:    idxB,
 				Start:    10 * telem.SecondTS,
+				Types:    types,
 			}))
 			Expect(write(ctx, b, keysB, 10, 11, 12)).To(Succeed())
 			Expect(write(ctx, a, keysA, 20, 21)).To(Succeed())
+			// Each key of gone holds one sample, so its Delete goes in the log.
+			gone := make([]cesium.ChannelKey, 1024)
+			goneTypes := testutil.Types(
+				testutil.Channel{Key: 99, IsIndex: true, DataType: telem.TimestampT},
+			)
+			goneSeries := make([]telem.Series, len(gone)+1)
+			goneSeries[0] = telem.NewSeriesSecondsTSV(30)
+			for i := range gone {
+				gone[i] = cesium.ChannelKey(100 + i)
+				goneTypes[gone[i]] = telem.Int64T
+				goneSeries[i+1] = telem.NewSeriesV[int64](30)
+			}
+			goneKeys := append([]cesium.ChannelKey{99}, gone...)
+			g := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: goneKeys,
+				Clock:    99,
+				Start:    30 * telem.SecondTS,
+				Types:    goneTypes,
+			}))
+			MustSucceed2(g.Write(ctx, telem.MultiFrame(goneKeys, goneSeries), nil))
+			MustSucceed2(g.Commit(ctx, nil))
+			Expect(g.Close(ctx)).To(Succeed())
 			// The disk has no room for log 2, so the log takes commits past three
 			// quarters, up to the delete reserve, then deletes into the reserve, where
 			// a Commit does not fit.
@@ -219,13 +243,9 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 			Expect(
 				fillLog(ctx, db, filler, endsPast(end, fence-4*log.BlockSize)),
 			).To(Succeed())
-			for key := cesium.ChannelKey(100); end.Load() <= fence; key++ {
-				Expect(db.CreateChannel(ctx, cesium.Channel{
-					Key:      key,
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				})).To(Succeed())
-				Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
+			for i := 0; end.Load() <= fence; i++ {
+				Expect(i).To(BeNumerically("<", len(gone)), "keys left to delete")
+				Expect(db.Delete(gone[i : i+1])).To(Succeed())
 			}
 			full := MatchError(
 				ContainSubstring("does not fit in log 1: log file is full"),
@@ -242,6 +262,7 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 					Channels: keysA,
 					Clock:    idxA,
 					Start:    20 * telem.SecondTS,
+					Types:    types,
 				})
 				if err != nil {
 					return err

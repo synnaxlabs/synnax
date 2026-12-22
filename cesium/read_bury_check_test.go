@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -43,7 +44,10 @@ var _ = Describe("Check: a read that seeks while a delete buries its segments", 
 		}()
 		idx, data := cesium.ChannelKey(1), cesium.ChannelKey(2)
 		keys := []cesium.ChannelKey{idx, data}
-		createWithIndex(ctx, db, idx, data, telem.Int64T)
+		types := testutil.Types(
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		)
 		segments := func() int {
 			GinkgoHelper()
 			n := 0
@@ -61,6 +65,7 @@ var _ = Describe("Check: a read that seeks while a delete buries its segments", 
 			Channels: keys,
 			Clock:    idx,
 			Start:    1,
+			Types:    types,
 		}))
 		stamps := make([]telem.TimeStamp, per)
 		values := make([]int64, per)
