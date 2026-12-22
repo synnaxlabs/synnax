@@ -107,8 +107,8 @@ var _ = Describe("Calculation records upgrade checks", func() {
 
 	// The name rule of the upgrade keeps a name that repeats in another folder.
 	It(
-		"Should give a calculated channel its index when a channel in another folder "+
-			"holds its name",
+		"Should keep the name of a calculated channel, and leave it no index, when a "+
+			"channel in another folder holds its name",
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
 			other := folder("other")
@@ -130,11 +130,11 @@ var _ = Describe("Calculation records upgrade checks", func() {
 				output:          "doubled",
 				namesake:        "doubled",
 			}))
-			index := storedChannel(ctx, n, l.Channel, output).Index()
-			Expect(index).ToNot(BeZero())
-			Expect(storedChannel(ctx, n, l.Channel, index).Name).
-				To(Equal("doubled_time"))
+			Expect(storedChannel(ctx, n, l.Channel, output).Index()).To(BeZero())
 			Expect(storedChannel(ctx, n, l.Channel, namesake).LocalIndex).To(BeZero())
+			Expect(l.Channel.NewRetrieve().
+				Where(channel.MatchNames("doubled_time")).
+				Count(ctx, n.DB)).To(BeZero())
 		},
 	)
 

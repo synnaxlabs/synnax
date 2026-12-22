@@ -287,11 +287,11 @@ password and logs a warning.
 When the key in the state file has an expiry, the Driver gives it a new secret before it
 expires and saves it in the state file. Running tasks continue. The Driver does not
 renew a key from the configuration file, `SYNNAX_DRIVER_API_KEY`, or `--api-key`. Before
-such a key expires, the rack status shows the warning "API key expires soon". Replace
+such a key expires, the Driver status shows the warning "API key expires soon". Replace
 the key, or run `login` so the Driver saves a key that it renews. If a renewal fails,
-the rack status shows a warning and the Driver tries again. If the Driver cannot save
-the renewed key, the rack status shows a warning. If the key expires first, it shows an
-error.
+the Driver status shows a warning and the Driver tries again. If the Driver cannot save
+the renewed key, the Driver status shows a warning. If the key expires first, it shows
+an error.
 
 <Divider.Divider x />
 
@@ -587,12 +587,12 @@ names.
 <Field.Item name="integrations" default="all">
   The device integrations to run: `arc`, `can`, `ethercat`, `file`, `http`, `labjack`,
   `modbus`, `ni`, `opc`, `serial`, `tcp`, `udp`, and `websocket`. The default is every
-  integration that the Driver for your platform has. Only Linux and NI Linux Real-Time
-  have `can`. macOS has no `ni`, and NI Linux Real-Time has no `labjack` or `modbus`.
-  The Driver does not start when the list names a value that is not an integration. It
-  logs a warning for, and skips, an integration that it does not have. The
-  `--enable-integrations` and `--disable-integrations` flags are stricter: the Driver
-  does not start when they name an integration that it does not have.
+  integration that the Driver for your platform has. Only Linux, Windows, and NI Linux
+  Real-Time have `can`. macOS has no `ni`, and NI Linux Real-Time has no `labjack` or
+  `modbus`. The Driver does not start when the list names a value that is not an
+  integration. It logs a warning for, and skips, an integration that it does not have.
+  The `--enable-integrations` and `--disable-integrations` flags are stricter: the
+  Driver does not start when they name an integration that it does not have.
 </Field.Item>
 
 <Field.Item name="secrets_dir">

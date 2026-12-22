@@ -17,7 +17,7 @@ import tarfile
 from pathlib import Path
 
 import pytest
-from scripts_common import stub_env
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[2] / "actions" / "setup-uv" / "download.sh"
 _match = re.search(r"^version=(\S+)$", SCRIPT.read_text(), re.MULTILINE)
@@ -68,10 +68,7 @@ class Harness:
         shutil.copy(SCRIPT, self.script)
         digest = hashlib.sha256(archive()).hexdigest()
         (action / "uv.sha256").write_text(f"{digest}  {FILE}\n")
-        bin_dir = path / "bin"
-        bin_dir.mkdir()
-        (bin_dir / "curl").write_text(CURL)
-        (bin_dir / "curl").chmod(0o755)
+        bin_dir = write_stubs(path / "bin", {"curl": CURL})
         self.serve_dir = path / "serve"
         self.cache = path / "cache"
         self.output = path / "output"

@@ -99,15 +99,9 @@ var _ = Describe("Check: a writer that goes on after another stretch", func() {
 		Expect(stored(ctx)).To(Equal(want))
 	}
 	layouts := []TableEntry{
-		Entry("on the old layout, with an open file of the clock"),
-		Entry("on the old layout, with a full file of the clock",
-			cesium.WithFileSizeCap(24*telem.Byte),
-		),
-		Entry("on the pointer log, with an open file of the clock",
-			cesium.WithPointerLog(),
-		),
+		Entry("on the pointer log, with an open file of the clock"),
 		Entry("on the pointer log, with a full file of the clock",
-			cesium.WithPointerLog(), cesium.WithFileSizeCap(24*telem.Byte),
+			cesium.WithFileSizeCap(24*telem.Byte),
 		),
 	}
 

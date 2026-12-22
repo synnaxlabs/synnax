@@ -148,7 +148,6 @@ var _ = Describe("Pointer log replay breaker", func() {
 				ctx,
 				"",
 				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithRandom(rand.NewPCG(9, 9)),
 				cesium.WithExecutor(serial.run),

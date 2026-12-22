@@ -35,7 +35,6 @@ var _ = Describe("Recovery reads of the pointer log", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(size),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		)

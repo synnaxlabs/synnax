@@ -41,7 +41,6 @@ var _ = Describe("Check: a take over whose resume finds a corrupt trailer", func
 				ctx,
 				"",
 				cesium.WithFS(fs),
-				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithErrorHandler(func(err error) {
 					mu.Lock()

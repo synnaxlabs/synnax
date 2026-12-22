@@ -221,7 +221,7 @@ TYPED_TEST_P(Contract, LeavesOutRemoteFrames) {
 
 /// @brief it should read no frames with no filters, as for a bus with only write tasks.
 TYPED_TEST_P(Contract, ReadsNoFramesWithNoFilters) {
-    const auto reader = ASSERT_NIL_P(this->rig.backend().open(this->rig.bus(), {}));
+    const auto reader = this->open({});
     const auto writer = this->open_peer();
     const auto send = [&writer] {
         for (const std::uint32_t id: {0x0, 0x123, 0x7FF})

@@ -76,7 +76,6 @@ func openEndGateDB(
 		opts,
 		cesium.WithIdentity(id),
 		cesium.WithFS(fsys),
-		cesium.WithPointerLog(),
 		cesium.WithLogFileSize(logFileSize),
 	)...))
 	DeferCleanup(func(ctx SpecContext) {
@@ -90,11 +89,10 @@ func openEndGateDB(
 	db := &testDB{
 		DB: ts,
 		svc: MustSucceed(writer.NewService(writer.ServiceConfig{
-			TS:                ts,
-			Writes:            r,
-			RelayStopped:      r.stopped,
-			Clock:             now,
-			PointerLogEnabled: new(true),
+			TS:           ts,
+			Writes:       r,
+			RelayStopped: r.stopped,
+			Clock:        now,
 		})),
 		writes:  r.Stream,
 		virtual: make(map[channel.Key]channel.Channel),

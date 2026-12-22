@@ -58,7 +58,6 @@ var _ = Describe("Samples written before their stamps", func() {
 		db = mustOpenDBOnFS(
 			ctx,
 			fs,
-			cesium.WithPointerLog(),
 			cesium.WithErrorHandler(func(err error) {
 				mu.Lock()
 				defer mu.Unlock()
@@ -219,7 +218,6 @@ var _ = Describe("Early samples at the entry limit", func() {
 		db := mustOpenDBOnFS(
 			ctx,
 			xfs.NewMem(),
-			cesium.WithPointerLog(),
 			cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 		)
 		index, data := GenerateChannelKey(), GenerateChannelKey()

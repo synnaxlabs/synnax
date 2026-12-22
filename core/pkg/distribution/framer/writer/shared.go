@@ -119,7 +119,12 @@ func (s *session) handOff(
 	}
 	// One hold of the lock covers the reads of the leads and the move, so no transfer
 	// lands between the reads of two keys to move the index without its data.
-	c.entry.mu.Lock()
+	entries := []*clockEntry{c.entry}
+	if c.entry.unindexed {
+		// Another session can hold a key of c in a group with another first channel.
+		entries = s.controls.unindexedEntries(c.member.keys)
+	}
+	unlock := lockAll(entries)
 	keys := make([]cesium.ChannelKey, 0, len(c.member.keys))
 	var led bool
 	for _, k := range c.member.keys {
@@ -135,11 +140,20 @@ func (s *session) handOff(
 		keys = append(keys, k)
 	}
 	if len(keys) == 0 && led {
-		c.entry.mu.Unlock()
+		unlock()
 		return true, nil
 	}
-	wait, members, hErr := c.entry.handOff(ctx, s.ts, c.member, held, keys)
-	c.entry.mu.Unlock()
+	var (
+		wait    <-chan struct{}
+		members bool
+		hErr    error
+	)
+	if c.entry.unindexed {
+		wait, members, hErr = takeOver(ctx, s.ts, entries, c.member, held, keys)
+	} else {
+		wait, members, hErr = c.entry.handOff(ctx, s.ts, c.member, held, keys)
+	}
+	unlock()
 	switch {
 	case hErr != nil:
 		return false, hErr
@@ -250,7 +264,7 @@ func (s *session) endShared(ctx context.Context, indexes channel.Keys) (bool, er
 		if !slices.Contains(indexes, channel.Key(c.clock)) {
 			continue
 		}
-		writes, refused := s.gates.endsDomain(c.clock)
+		writes, refused := c.decideEnd(s.gates.endsDomain)
 		lacks := slices.ContainsFunc(c.member.keys, s.lacks)
 		switch {
 		case !writes:

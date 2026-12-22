@@ -103,11 +103,15 @@ describe("Log", () => {
   });
 
   describe("channel drop", () => {
-    const renderLog = async (editable: boolean, held = false) => {
+    const renderLog = async (
+      editable: boolean,
+      held = false,
+      dataType: DataType = DataType.STRING,
+    ) => {
       const project = await client.projects.create({ name: `log_${uuid.create()}` });
       const ch = await client.channels.create({
         name: id.create(),
-        dataType: DataType.STRING,
+        dataType,
         virtual: true,
       });
       const created = await client.logs.create({
@@ -169,6 +173,16 @@ describe("Log", () => {
       await waitFor(async () => {
         const { channels } = await client.logs.retrieve(key);
         expect(channels.map((e) => e.channel)).toEqual([channel]);
+      });
+    });
+
+    it("should take no video channel", async () => {
+      const { key, area } = await renderLog(true, false, DataType.VIDEO);
+      fireEvent.dragEnter(area, DRAG);
+      expect(dropHighlight(area)).toBe("none");
+      fireEvent.drop(area, DRAG);
+      await expectAlways(async () => {
+        expect((await client.logs.retrieve(key)).channels).toEqual([]);
       });
     });
 

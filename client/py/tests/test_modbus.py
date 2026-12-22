@@ -391,13 +391,7 @@ class TestModbusReadTask:
                 ),
             ],
         )
-        task_targets.attach(task.config)
-        created_task = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-modbus-read-task",
-            type="modbus_read",
-            config=task.config,
-        )
+        created_task = task_targets.create(task, "test-modbus-read-task")
         sy.modbus.ReadTask(created_task)
 
 
@@ -593,13 +587,7 @@ class TestModbusWriteTask:
                 ),
             ],
         )
-        task_targets.attach(task.config)
-        created_task = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-modbus-write-task",
-            type="modbus_write",
-            config=task.config,
-        )
+        created_task = task_targets.create(task, "test-modbus-write-task")
         sy.modbus.WriteTask(created_task)
 
     def test_write_task_serialization_round_trip(
@@ -634,13 +622,7 @@ class TestModbusWriteTask:
             ],
         )
 
-        task_targets.attach(original_task.config)
-        created_task = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-round-trip",
-            type="modbus_write",
-            config=original_task.config,
-        )
+        created_task = task_targets.create(original_task, "test-round-trip")
 
         retrieved_task = sy.modbus.WriteTask(created_task)
 
@@ -688,13 +670,7 @@ class TestModbusWriteTask:
                 ),
             ],
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-swap-inherit",
-            type="modbus_write",
-            config=task.config,
-        )
+        created = task_targets.create(task, "test-swap-inherit")
         inherit, override = sy.modbus.WriteTask(created).config.channels
         assert isinstance(inherit, sy.modbus.HoldingRegisterWriteChannel)
         assert isinstance(override, sy.modbus.HoldingRegisterWriteChannel)

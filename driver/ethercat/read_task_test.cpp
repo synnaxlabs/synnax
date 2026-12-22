@@ -230,12 +230,9 @@ protected:
 
     synnax::channel::Channel
     create_data_channel(const std::string &name, const x::telem::DataType &data_type) {
-        return ASSERT_NIL_P(client->channels.create(
-            make_unique_channel_name(name),
-            data_type,
-            index_channel.key,
-            false
-        ));
+        return ASSERT_NIL_P(
+            client->channels.create(make_unique_channel_name(name), data_type)
+        );
     }
 
     /// @brief configures a read task of one int16 input channel through a factory over
@@ -442,7 +439,13 @@ TEST_F(EtherCATReadTest, ParseConfigRejectsAScaledIntegerChannel) {
 /// @brief it should open the writer on the data channels and their index, and put
 /// the data channels in one time group.
 TEST_F(EtherCATReadTest, WriterConfigGroupsTheDataChannels) {
-    auto ch1 = this->create_data_channel("ch1", x::telem::INT16_T);
+    const auto index = create_index_channel(*this->client);
+    const auto ch1 = create_indexed_channel(
+        *this->client,
+        "ch1",
+        x::telem::INT16_T,
+        index.key
+    );
 
     auto cfg = this->create_base_config();
     cfg["channels"].push_back(create_input_channel_config(ch1, 0x6000, 1, "int16"));
@@ -454,7 +457,7 @@ TEST_F(EtherCATReadTest, WriterConfigGroupsTheDataChannels) {
     const auto writer_cfg = task_cfg.writer_config();
     EXPECT_EQ(
         writer_cfg.channels,
-        (std::vector<synnax::channel::Key>{ch1.key, this->index_channel.key})
+        (std::vector<synnax::channel::Key>{ch1.key, index.key})
     );
     ASSERT_EQ(writer_cfg.time_groups.size(), 1);
     EXPECT_EQ(writer_cfg.time_groups[0], std::vector<synnax::channel::Key>{ch1.key});
@@ -463,16 +466,20 @@ TEST_F(EtherCATReadTest, WriterConfigGroupsTheDataChannels) {
 /// @brief it should put the channels of two indexes in one time group, open on the
 /// indexes in no group, and give each read one time.
 TEST_F(EtherCATReadTest, ChannelsOfTwoIndexesShareOneGroup) {
-    const auto other_index = ASSERT_NIL_P(
-        this->client->channels
-            .create(make_unique_channel_name("time"), x::telem::TIMESTAMP_T, 0, true)
+    const auto index = create_index_channel(*this->client);
+    const auto other_index = create_index_channel(*this->client);
+    const auto ch1 = create_indexed_channel(
+        *this->client,
+        "status",
+        x::telem::INT16_T,
+        index.key
     );
-    const auto ch1 = this->create_data_channel("status", x::telem::INT16_T);
-    const auto ch2 = ASSERT_NIL_P(this->client->channels.create(
-        make_unique_channel_name("sensor"),
+    const auto ch2 = create_indexed_channel(
+        *this->client,
+        "sensor",
         x::telem::INT32_T,
         other_index.key
-    ));
+    );
     auto cfg = this->create_base_config();
     cfg["channels"].push_back(create_input_channel_config(ch1, 0x6000, 1, "int16"));
     cfg["channels"].push_back(create_input_channel_config(ch2, 0x6000, 2, "int32"));
@@ -484,7 +491,7 @@ TEST_F(EtherCATReadTest, ChannelsOfTwoIndexesShareOneGroup) {
     std::vector<synnax::channel::Key> keys{
         ch1.key,
         ch2.key,
-        this->index_channel.key,
+        index.key,
         other_index.key
     };
     std::ranges::sort(keys.begin() + 2, keys.end());
@@ -502,7 +509,7 @@ TEST_F(EtherCATReadTest, ChannelsOfTwoIndexesShareOneGroup) {
     x::telem::Frame frame;
     ASSERT_NIL(source.read(brk, frame).error);
     ASSERT_EQ(frame.size(), 2);
-    EXPECT_FALSE(frame.contains(this->index_channel.key));
+    EXPECT_FALSE(frame.contains(index.key));
     EXPECT_FALSE(frame.contains(other_index.key));
     ASSERT_NE(frame.times, nullptr);
     ASSERT_EQ(frame.times->size(), 1);
@@ -530,11 +537,7 @@ TEST_F(EtherCATReadTest, VirtualChannelHasNoGroup) {
     const auto writer_cfg = task_cfg.writer_config();
     EXPECT_EQ(
         writer_cfg.channels,
-        (std::vector<synnax::channel::Key>{
-            stored.key,
-            virt.key,
-            this->index_channel.key
-        })
+        (std::vector<synnax::channel::Key>{stored.key, virt.key})
     );
     ASSERT_EQ(writer_cfg.time_groups.size(), 1);
     EXPECT_EQ(writer_cfg.time_groups[0], std::vector<synnax::channel::Key>{stored.key});
@@ -732,8 +735,7 @@ TEST_F(EtherCATReadTest, ParseConfigBoundsTheReadSizeAcrossEnabledChannels) {
     ASSERT_NIL(under.error());
 }
 
-/// @brief it should write the cycle time of each sample as the time of the group, and
-/// leave the index channel out of the frame.
+/// @brief it should write the cycle time of each sample as the time of the group.
 TEST_F(EtherCATReadTest, SourceWritesTheSampleTimesAsTheGroupTime) {
     auto cfg = this->create_int16_config();
     auto source = this->create_source(cfg);
@@ -743,7 +745,6 @@ TEST_F(EtherCATReadTest, SourceWritesTheSampleTimesAsTheGroupTime) {
     x::telem::Frame frame;
     ASSERT_NIL(source.read(brk, frame).error);
     ASSERT_EQ(frame.size(), 1);
-    EXPECT_FALSE(frame.contains(this->index_channel.key));
     ASSERT_NE(frame.times, nullptr);
     ASSERT_EQ(frame.times->size(), 1);
     const auto &times = frame.times->at(0).series;

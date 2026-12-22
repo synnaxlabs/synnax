@@ -15,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
-	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -1125,6 +1124,9 @@ var _ = Describe("Iterator Behavior", func() {
 					GinkgoHelper()
 					it := MustSucceed(pdb.OpenIterator(cfg))
 					Expect(seek(it, ctx)).To(BeTrue())
+					// maxChunks ends a read that never moves on. No spec has as many
+					// samples.
+					const maxChunks = 100
 					var chunks [][]int64
 					emit := func(fr cesium.Frame) error {
 						var chunk []int64
@@ -1132,6 +1134,12 @@ var _ = Describe("Iterator Behavior", func() {
 							if slices.Contains(data, key) {
 								chunk = append(chunk, series.Unmarshal[int64]()...)
 							}
+						}
+						if len(chunks) == maxChunks {
+							return xerrors.Newf(
+								"the read sent over %d chunks",
+								maxChunks,
+							)
 						}
 						chunks = append(chunks, chunk)
 						return nil
@@ -1325,13 +1333,11 @@ var _ = Describe("Iterator Behavior", func() {
 						"Next",
 						(*cesium.Iterator).SeekFirst,
 						false,
-						SpecTimeout(10*time.Second),
 					),
 					Entry(
 						"Prev",
 						(*cesium.Iterator).SeekLast,
 						true,
-						SpecTimeout(10*time.Second),
 					),
 				)
 
@@ -2056,13 +2062,10 @@ var _ = Describe("Iterator index lookups", func() {
 	tr := (100 * telem.SecondTS).Range(900 * telem.SecondTS)
 	// open writes 1000 stamps a second apart to an index, and zeros to four data
 	// channels on it. It returns the keys with the index first.
-	open := func(
-		ctx SpecContext,
-		opts ...cesium.Option,
-	) (*cesium.DB, *Recorder, []cesium.ChannelKey) {
+	open := func(ctx SpecContext) (*cesium.DB, *Recorder, []cesium.ChannelKey) {
 		GinkgoHelper()
 		rec := NewRecorder(fs.NewMem())
-		db := mustOpenDBOnFS(ctx, rec, opts...)
+		db := mustOpenDBOnFS(ctx, rec)
 		idxKey := GenerateChannelKey()
 		chs := make([]testutil.Channel, 0, 5)
 		chs = append(chs, testutil.Channel{
@@ -2096,11 +2099,8 @@ var _ = Describe("Iterator index lookups", func() {
 
 	// A read finds the first sample of each data pointer by its alignment, so it reads
 	// no stamp to find where a pointer starts.
-	DescribeTable("Should read the index once for every channel on it", func(
-		ctx SpecContext,
-		opts ...cesium.Option,
-	) {
-		db, rec, keys := open(ctx, opts...)
+	It("Should read the index once for every channel on it", func(ctx SpecContext) {
+		db, rec, keys := open(ctx)
 		indexReads := func(keys ...cesium.ChannelKey) int {
 			GinkgoHelper()
 			rec.Reset()
@@ -2110,16 +2110,12 @@ var _ = Describe("Iterator index lookups", func() {
 		}
 		Expect(indexReads(keys[1])).To(Equal(30))
 		Expect(indexReads(keys[1:]...)).To(Equal(30))
-	},
-		Entry("on the old layout"),
-		Entry("on the pointer log", cesium.WithPointerLog()),
-	)
+	})
 
-	DescribeTable("Should read the index once for a seek and the read after it", func(
+	It("Should read the index once for a seek and the read after it", func(
 		ctx SpecContext,
-		opts ...cesium.Option,
 	) {
-		db, rec, keys := open(ctx, opts...)
+		db, rec, keys := open(ctx)
 		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
 			Channels: keys[1:],
 			Bounds:   tr,
@@ -2128,10 +2124,7 @@ var _ = Describe("Iterator index lookups", func() {
 		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 		Expect(probes(rec)).To(Equal(20))
-	},
-		Entry("on the old layout"),
-		Entry("on the pointer log", cesium.WithPointerLog()),
-	)
+	})
 
 	It("Should see an index rewritten between commands", func(ctx SpecContext) {
 		db := mustOpenDBOnFS(ctx, fs.NewMem())
@@ -2340,24 +2333,13 @@ func (f readCountFile) ReadAt(p []byte, off int64) (int, error) {
 
 var _ = Describe("Reads from the view", func() {
 	const s = telem.SecondTS
-	layouts := []struct {
-		name string
-		opts []cesium.Option
-	}{
-		{name: "the old layout"},
-		{name: "the pointer log", opts: []cesium.Option{cesium.WithPointerLog()}},
-	}
 	// open writes the domains 10 to 12 s, 20 to 22 s, 30 to 32 s, and 40 to 42 s, each
 	// sample valued by its second, and opens an iterator on them with bounds 5 to 40 s,
 	// so the last domain starts at the end of the bounds. A limit reads the average of
 	// each domain.
-	open := func(
-		ctx SpecContext,
-		opts []cesium.Option,
-		limited bool,
-	) (*cesium.Iterator, cesium.ChannelKey) {
+	open := func(ctx SpecContext, limited bool) (*cesium.Iterator, cesium.ChannelKey) {
 		GinkgoHelper()
-		db := mustOpenDBOnFS(ctx, fs.NewMem(), opts...)
+		db := mustOpenDBOnFS(ctx, fs.NewMem())
 		index, data := GenerateChannelKey(), GenerateChannelKey()
 		chs := []testutil.Channel{
 			{Key: index, IsIndex: true, DataType: telem.TimestampT},
@@ -2509,196 +2491,177 @@ var _ = Describe("Reads from the view", func() {
 		{name: "an automatic span", span: cesium.AutoSpan},
 		{name: "a 10 s span", span: 10 * telem.Second},
 	}
-	for _, layout := range layouts {
-		Context("On "+layout.name, func() {
-			entries := make([]TableEntry, 0, len(moves)*2*len(spans))
-			for _, m := range moves {
-				for _, limited := range []bool{false, true} {
-					for _, sp := range spans {
-						expected := []float64{10, 11, 12, 20, 21, 22, 30, 31, 32}
-						switch {
-						case m.empty:
-							expected = []float64{}
-						case limited:
-							expected = []float64{11, 21, 31}
-						}
-						name := m.name + ", in " + sp.name
-						if limited {
-							name += " under a point limit"
-						}
-						entries = append(entries, Entry(
-							name,
-							m.move,
-							m.prev,
-							limited,
-							sp.span,
-							expected,
-						))
-					}
+	entries := make([]TableEntry, 0, len(moves)*2*len(spans))
+	for _, m := range moves {
+		for _, limited := range []bool{false, true} {
+			for _, sp := range spans {
+				expected := []float64{10, 11, 12, 20, 21, 22, 30, 31, 32}
+				switch {
+				case m.empty:
+					expected = []float64{}
+				case limited:
+					expected = []float64{11, 21, 31}
 				}
+				name := m.name + ", in " + sp.name
+				if limited {
+					name += " under a point limit"
+				}
+				entries = append(entries, Entry(
+					name,
+					m.move,
+					m.prev,
+					limited,
+					sp.span,
+					expected,
+				))
 			}
-			DescribeTable("Should read from the view as a 10 s span does", func(
-				ctx SpecContext,
-				move func(context.Context, *cesium.Iterator),
-				prev bool,
-				limited bool,
-				span telem.TimeSpan,
-				expected []float64,
-			) {
-				i, data := open(ctx, layout.opts, limited)
-				move(ctx, i)
-				Expect(i.Valid()).To(BeFalse())
-				Expect(read(ctx, i, data, span, prev)).To(Equal(expected))
-			}, entries)
-		})
+		}
 	}
+	DescribeTable("Should read from the view as a 10 s span does", func(
+		ctx SpecContext,
+		move func(context.Context, *cesium.Iterator),
+		prev bool,
+		limited bool,
+		span telem.TimeSpan,
+		expected []float64,
+	) {
+		i, data := open(ctx, limited)
+		move(ctx, i)
+		Expect(i.Valid()).To(BeFalse())
+		Expect(read(ctx, i, data, span, prev)).To(Equal(expected))
+	}, entries)
 })
 
 var _ = Describe("Reads that a commit races", func() {
 	const s = telem.SecondTS
-	layouts := []struct {
-		name string
-		opts []cesium.Option
-	}{
-		{name: "the old layout"},
-		{name: "the pointer log", opts: []cesium.Option{cesium.WithPointerLog()}},
+	var (
+		db          *cesium.DB
+		index, data cesium.ChannelKey
+	)
+	BeforeEach(func(ctx SpecContext) {
+		// A chunk of a read in one call holds three samples.
+		db = mustOpenDBOnFS(ctx, fs.NewMem(), cesium.WithChunkSize(3))
+		index, data = GenerateChannelKey(), GenerateChannelKey()
+	})
+	// seconds returns the seconds from first up to end.
+	seconds := func(first, end int64) []int64 {
+		out := make([]int64, 0, end-first)
+		for sec := first; sec < end; sec++ {
+			out = append(out, sec)
+		}
+		return out
 	}
-	for _, layout := range layouts {
-		Context("On "+layout.name, func() {
-			var (
-				db          *cesium.DB
-				index, data cesium.ChannelKey
-			)
-			BeforeEach(func(ctx SpecContext) {
-				// A chunk of a read in one call holds three samples.
-				db = mustOpenDBOnFS(
-					ctx,
-					fs.NewMem(),
-					append(slices.Clone(layout.opts), cesium.WithChunkSize(3))...,
-				)
-				index, data = GenerateChannelKey(), GenerateChannelKey()
-			})
-			// seconds returns the seconds from first up to end.
-			seconds := func(first, end int64) []int64 {
-				out := make([]int64, 0, end-first)
-				for sec := first; sec < end; sec++ {
-					out = append(out, sec)
-				}
-				return out
-			}
-			open := func(ctx context.Context, start int64) *cesium.Writer {
-				GinkgoHelper()
-				return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Types: map[cesium.ChannelKey]telem.DataType{
-						index: telem.TimestampT,
-						data:  telem.Int64T,
-					},
-					Channels: []cesium.ChannelKey{index, data},
-					Clock:    index,
-					Start:    telem.TimeStamp(start) * s,
-				}))
-			}
-			// commit writes the stamps of the seconds from first up to end to w, with
-			// each second as the value of data, and commits them.
-			commit := func(ctx context.Context, w *cesium.Writer, first, end int64) {
-				GinkgoHelper()
-				values := seconds(first, end)
-				stamps := make([]telem.TimeStamp, len(values))
-				for n, sec := range values {
-					stamps[n] = telem.TimeStamp(sec)
-				}
-				mustWrite(ctx, w, telem.MultiFrame(
-					[]cesium.ChannelKey{index, data},
-					[]telem.Series{
-						telem.NewSeriesSecondsTSV(stamps...),
-						telem.NewSeries(values),
-					},
-				))
-				MustSucceed2(w.Commit(ctx, nil))
-			}
-			// write writes and commits the seconds from first up to end with a writer
-			// of its own.
-			write := func(ctx context.Context, first, end int64) {
-				GinkgoHelper()
-				w := open(ctx, first)
-				commit(ctx, w, first, end)
-				Expect(w.Close(ctx)).To(Succeed())
-			}
-			// read reads the 40 s from the first sample in one call, or back from the
-			// last one when back is true. It runs at after its first chunk, and returns
-			// the values of data that it read in time order.
-			read := func(ctx context.Context, back bool, at func()) []int64 {
-				GinkgoHelper()
-				i := MustOpen(db.OpenIterator(cesium.IteratorConfig{
-					Bounds:   telem.TimeRangeMax,
-					Channels: []cesium.ChannelKey{data},
-				}))
-				var (
-					out   []int64
-					first = true
-				)
-				emit := func(fr cesium.Frame) error {
-					for _, se := range fr.Get(data).Series {
-						out = append(out, se.Unmarshal[int64]()...)
-					}
-					if first {
-						first = false
-						at()
-					}
-					return nil
-				}
-				if back {
-					Expect(i.SeekLast(ctx)).To(BeTrue())
-					Expect(i.PrevChunks(ctx, 40*telem.Second, emit)).To(BeTrue())
-					slices.Sort(out)
-					return out
-				}
-				Expect(i.SeekFirst(ctx)).To(BeTrue())
-				Expect(i.NextChunks(ctx, 40*telem.Second, emit)).To(BeTrue())
-				return out
-			}
-
-			It("Should read the samples that another writer commits after the read "+
-				"during a call", func(ctx SpecContext) {
-				write(ctx, 10, 20)
-				Expect(read(ctx, false, func() { write(ctx, 20, 30) })).
-					To(Equal(seconds(10, 30)))
-			})
-
-			It("Should read the samples that the writer of the last range commits "+
-				"during a call", func(ctx SpecContext) {
-				w := open(ctx, 10)
-				commit(ctx, w, 10, 20)
-				Expect(read(ctx, false, func() { commit(ctx, w, 20, 30) })).
-					To(Equal(seconds(10, 30)))
-				Expect(w.Close(ctx)).To(Succeed())
-			})
-
-			It("Should read the samples that another writer commits into a gap before "+
-				"a later range during a call", func(ctx SpecContext) {
-				write(ctx, 10, 20)
-				write(ctx, 40, 50)
-				Expect(read(ctx, false, func() { write(ctx, 20, 30) })).
-					To(Equal(append(seconds(10, 30), seconds(40, 50)...)))
-			})
-
-			It("Should read the samples that the writer of a range before a gap "+
-				"commits during a call", func(ctx SpecContext) {
-				write(ctx, 40, 50)
-				w := open(ctx, 10)
-				commit(ctx, w, 10, 20)
-				Expect(read(ctx, false, func() { commit(ctx, w, 20, 30) })).
-					To(Equal(append(seconds(10, 30), seconds(40, 50)...)))
-				Expect(w.Close(ctx)).To(Succeed())
-			})
-
-			It("Should read the samples that another writer commits into a gap after "+
-				"an earlier range during a backward call", func(ctx SpecContext) {
-				write(ctx, 10, 20)
-				write(ctx, 40, 50)
-				Expect(read(ctx, true, func() { write(ctx, 20, 30) })).
-					To(Equal(append(seconds(10, 30), seconds(40, 50)...)))
-			})
-		})
+	open := func(ctx context.Context, start int64) *cesium.Writer {
+		GinkgoHelper()
+		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types: map[cesium.ChannelKey]telem.DataType{
+				index: telem.TimestampT,
+				data:  telem.Int64T,
+			},
+			Channels: []cesium.ChannelKey{index, data},
+			Clock:    index,
+			Start:    telem.TimeStamp(start) * s,
+		}))
 	}
+	// commit writes the stamps of the seconds from first up to end to w, with each
+	// second as the value of data, and commits them.
+	commit := func(ctx context.Context, w *cesium.Writer, first, end int64) {
+		GinkgoHelper()
+		values := seconds(first, end)
+		stamps := make([]telem.TimeStamp, len(values))
+		for n, sec := range values {
+			stamps[n] = telem.TimeStamp(sec)
+		}
+		mustWrite(ctx, w, telem.MultiFrame(
+			[]cesium.ChannelKey{index, data},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(stamps...),
+				telem.NewSeries(values),
+			},
+		))
+		MustSucceed2(w.Commit(ctx, nil))
+	}
+	// write writes and commits the seconds from first up to end with a writer of its
+	// own.
+	write := func(ctx context.Context, first, end int64) {
+		GinkgoHelper()
+		w := open(ctx, first)
+		commit(ctx, w, first, end)
+		Expect(w.Close(ctx)).To(Succeed())
+	}
+	// read reads the 40 s from the first sample in one call, or back from the last one
+	// when back is true. It runs at after its first chunk, and returns the values of
+	// data that it read in time order.
+	read := func(ctx context.Context, back bool, at func()) []int64 {
+		GinkgoHelper()
+		i := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{data},
+		}))
+		var (
+			out   []int64
+			first = true
+		)
+		emit := func(fr cesium.Frame) error {
+			for _, se := range fr.Get(data).Series {
+				out = append(out, se.Unmarshal[int64]()...)
+			}
+			if first {
+				first = false
+				at()
+			}
+			return nil
+		}
+		if back {
+			Expect(i.SeekLast(ctx)).To(BeTrue())
+			Expect(i.PrevChunks(ctx, 40*telem.Second, emit)).To(BeTrue())
+			slices.Sort(out)
+			return out
+		}
+		Expect(i.SeekFirst(ctx)).To(BeTrue())
+		Expect(i.NextChunks(ctx, 40*telem.Second, emit)).To(BeTrue())
+		return out
+	}
+
+	It("Should read the samples that another writer commits after the read "+
+		"during a call", func(ctx SpecContext) {
+		write(ctx, 10, 20)
+		Expect(read(ctx, false, func() { write(ctx, 20, 30) })).
+			To(Equal(seconds(10, 30)))
+	})
+
+	It("Should read the samples that the writer of the last range commits "+
+		"during a call", func(ctx SpecContext) {
+		w := open(ctx, 10)
+		commit(ctx, w, 10, 20)
+		Expect(read(ctx, false, func() { commit(ctx, w, 20, 30) })).
+			To(Equal(seconds(10, 30)))
+		Expect(w.Close(ctx)).To(Succeed())
+	})
+
+	It("Should read the samples that another writer commits into a gap before "+
+		"a later range during a call", func(ctx SpecContext) {
+		write(ctx, 10, 20)
+		write(ctx, 40, 50)
+		Expect(read(ctx, false, func() { write(ctx, 20, 30) })).
+			To(Equal(append(seconds(10, 30), seconds(40, 50)...)))
+	})
+
+	It("Should read the samples that the writer of a range before a gap "+
+		"commits during a call", func(ctx SpecContext) {
+		write(ctx, 40, 50)
+		w := open(ctx, 10)
+		commit(ctx, w, 10, 20)
+		Expect(read(ctx, false, func() { commit(ctx, w, 20, 30) })).
+			To(Equal(append(seconds(10, 30), seconds(40, 50)...)))
+		Expect(w.Close(ctx)).To(Succeed())
+	})
+
+	It("Should read the samples that another writer commits into a gap after "+
+		"an earlier range during a backward call", func(ctx SpecContext) {
+		write(ctx, 10, 20)
+		write(ctx, 40, 50)
+		Expect(read(ctx, true, func() { write(ctx, 20, 30) })).
+			To(Equal(append(seconds(10, 30), seconds(40, 50)...)))
+	})
 })

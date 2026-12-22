@@ -70,7 +70,6 @@ bool test_sched_deadline() {
     attr.sched_period = 1000000;
     if (sched_setattr(0, &attr, 0) == 0) {
         struct sched_param param{};
-        param.sched_priority = 0;
         sched_setscheduler(0, SCHED_OTHER, &param);
         return true;
     }

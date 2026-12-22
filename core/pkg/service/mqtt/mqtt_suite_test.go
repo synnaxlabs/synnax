@@ -20,7 +20,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	paho "github.com/eclipse/paho.mqtt.golang"
 	mochi "github.com/mochi-mqtt/server/v2"
 	"github.com/mochi-mqtt/server/v2/hooks/auth"
 	"github.com/mochi-mqtt/server/v2/listeners"
@@ -321,16 +323,24 @@ type connectHook struct {
 
 func (h *connectHook) ID() string { return "connect" }
 
-func (h *connectHook) Provides(b byte) bool { return b == mochi.OnConnect }
+func (h *connectHook) Provides(b byte) bool {
+	return b == mochi.OnConnect || b == mochi.OnSessionEstablish
+}
+
+// OnSessionEstablish runs only for a client that authenticated. A stopped client that
+// did not yet read its DISCONNECT sends its last will, so a refused client must not
+// stop it.
+func (h *connectHook) OnSessionEstablish(cl *mochi.Client, _ packets.Packet) {
+	if old, ok := h.broker.server.Clients.Get(cl.ID); ok && !old.Net.Inline {
+		old.Stop(packets.ErrSessionTakenOver)
+		h.broker.listener.awaitServed(old.Net.Conn)
+	}
+}
 
 func (h *connectHook) OnConnect(cl *mochi.Client, pk packets.Packet) error {
 	if h.broker.refusing.Load() {
 		h.broker.refused.Add(1)
 		return packets.ErrServerUnavailable
-	}
-	if old, ok := h.broker.server.Clients.Get(cl.ID); ok && !old.Net.Inline {
-		old.Stop(packets.ErrSessionTakenOver)
-		h.broker.listener.awaitServed(old.Net.Conn)
 	}
 	h.broker.mu.Lock()
 	defer h.broker.mu.Unlock()
@@ -658,6 +668,35 @@ var _ = Describe("Test broker", func() {
 			b.stop()
 		}()
 		Eventually(stopped).Should(BeClosed())
+	})
+
+	It("Should keep a client through a refused connect with its ID", func() {
+		b := startBrokerWith(brokerOptions{username: "operator", password: "valve-7"})
+		b.collect("will")
+		connect := func(password string) (paho.Client, paho.Token) {
+			GinkgoHelper()
+			c := paho.NewClient(paho.NewClientOptions().
+				AddBroker("tcp://127.0.0.1:"+strconv.Itoa(b.port)).
+				SetClientID("edge").
+				SetUsername("operator").
+				SetPassword(password).
+				SetProtocolVersion(4).
+				SetAutoReconnect(false).
+				SetWill("will", "dead", 1, false))
+			token := c.Connect()
+			Expect(token.WaitTimeout(5 * time.Second)).To(BeTrue())
+			return c, token
+		}
+		held, token := connect("valve-7")
+		Expect(token.Error()).To(Succeed())
+		refused, token := connect("wrong")
+		Expect(token.Error()).To(
+			MatchError(ContainSubstring("not Authorized")),
+		)
+		Expect(refused.IsConnectionOpen()).To(BeFalse())
+		Expect(b.collected()).To(BeEmpty())
+		Expect(b.clientCount()).To(Equal(1))
+		held.Disconnect(250)
 	})
 
 	It("Should stop after every other cleanup of the spec", func() {

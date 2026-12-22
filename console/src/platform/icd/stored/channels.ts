@@ -126,7 +126,7 @@ export const channels = (
   message: icd.MessageKey,
 ): Record<string, channel.Key> => {
   const claimed = new Set(
-    source.messages.slice(1).map((_, i) => of(stored, source, i + 1)),
+    source.messages.slice(1).map(({ message }) => stored[key(source.key, message)]),
   );
   const merged: Record<string, channel.Key> = {};
   for (const [at, props] of Object.entries(stored))

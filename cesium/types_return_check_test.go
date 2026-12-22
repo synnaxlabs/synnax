@@ -87,7 +87,7 @@ var _ = Describe("Check: a data type that changes and changes back", func() {
 	DescribeTable("Should read, reopen, and delete each stretch in its own type",
 		func(ctx SpecContext, first, other, again, cutFirst, cutAgain telem.Series) {
 			fs := xfs.NewMem()
-			db := openDBOnFS(ctx, fs, cesium.WithPointerLog())
+			db := openDBOnFS(ctx, fs)
 			stop := StartRun(db.Run)
 			closeDB := func() {
 				GinkgoHelper()
@@ -110,7 +110,7 @@ var _ = Describe("Check: a data type that changes and changes back", func() {
 				GinkgoHelper()
 				check(want...)
 				closeDB()
-				db = openDBOnFS(ctx, fs, cesium.WithPointerLog())
+				db = openDBOnFS(ctx, fs)
 				stop = StartRun(db.Run)
 				check(want...)
 			}

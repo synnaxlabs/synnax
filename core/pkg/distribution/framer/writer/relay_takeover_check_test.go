@@ -40,7 +40,7 @@ var _ = Describe("Check: the relay order of a data channel that a session takes 
 			"flight, before the later samples of the new holder",
 			func(ctx SpecContext, concurrency control.Concurrency, sessions takeover) {
 				r := newTestRelay(10_000)
-				db := mustOpenRelayDB(ctx, true, r)
+				db := mustOpenRelayDB(ctx, r)
 				idx, _ := db.createIndexed(ctx, telem.Int64T)
 				data := GenerateChannelKey()
 				Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{

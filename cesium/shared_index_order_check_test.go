@@ -97,7 +97,6 @@ var _ = Describe("Check: the index of a claim that two writers share, after a co
 				Expect(all[i]).To(BeNumerically(">", all[i-1]), "%v", all)
 			}
 		},
-		Entry("in the old layout"),
-		Entry("in the pointer log", cesium.WithPointerLog()),
+		Entry("in the pointer log"),
 	)
 })

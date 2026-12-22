@@ -995,7 +995,7 @@ describe("Points", () => {
           .poll(() => drawnIn(trusted).length, POLL)
           .toBeGreaterThanOrEqual(99);
         const count = drawnIn(trusted).length;
-        core.pause([calc.key, core.calculatedIndex!.key], TimeSpan.milliseconds(500));
+        core.pause([calc.key], TimeSpan.milliseconds(500));
         // An input that arrives late changes the history of the trusted samples.
         core.rewrite(calc.key, trusted, 1000);
         while (!core.now().after(end.add(cacheReader.COMMIT_MARGIN))) {
@@ -1782,7 +1782,7 @@ describe("Points", () => {
           expect(s.clock).toBe(core.index.key);
           expect(pairs(key, s, time!.series[i])).toBe(true);
         });
-        expect(Number(time!.series.at(-1)!.at(-1) as bigint)).toBe(
+        expect(Number(time!.series.at(-1)!.at(-1))).toBe(
           Number(core.now().valueOf() - PERIOD),
         );
       } finally {

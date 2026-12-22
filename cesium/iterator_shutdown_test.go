@@ -34,7 +34,7 @@ var _ = Describe("Pointer log read shutdown", func() {
 		"Should let Run end inside emit",
 		func(ctx SpecContext, prev bool, size int64, emitErr, wantErr error) {
 			db := MustSucceed(cesium.Open(ctx, GinkgoT().TempDir(),
-				cesium.WithPointerLog(), cesium.WithChunkSize(size),
+				cesium.WithChunkSize(size),
 			))
 			runCtx, cancel := context.WithCancel(ctx)
 			stopped := make(chan struct{})
@@ -189,7 +189,6 @@ func openShutdownDB(t *testing.T, dir string, reads *shutdownReads) *cesium.DB {
 	db, err := cesium.Open(
 		t.Context(),
 		"",
-		cesium.WithPointerLog(),
 		cesium.WithFS(shutdownDisk{disk, reads}),
 		cesium.WithChunkSize(2),
 	)

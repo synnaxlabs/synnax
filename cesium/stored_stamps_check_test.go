@@ -83,7 +83,6 @@ var _ = Describe("Check: data written against stored stamps", func() {
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
-			cesium.WithPointerLog(),
 			cesium.WithErrorHandler(func(err error) {
 				mu.Lock()
 				defer mu.Unlock()

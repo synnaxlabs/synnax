@@ -457,7 +457,6 @@ var _ = Describe("Leftovers of the old layout", func() {
 					ctx,
 					"",
 					cesium.WithFS(image),
-					cesium.WithPointerLog(),
 					cesium.WithIdentity(id),
 					cesium.WithLogFileSize(minLogFileSize),
 				)

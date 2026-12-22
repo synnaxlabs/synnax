@@ -59,7 +59,7 @@ var _ = Describe("Check: a synced entry whose state step runs after the stop of 
 			go f()
 		}
 		fs := xfs.NewMem()
-		db := openDBOnFS(ctx, fs, cesium.WithPointerLog(), cesium.WithExecutor(exec))
+		db := openDBOnFS(ctx, fs, cesium.WithExecutor(exec))
 		stop := StartRun(db.Run)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
@@ -101,7 +101,7 @@ var _ = Describe("Check: a synced entry whose state step runs after the stop of 
 		Expect(w.Close(ctx)).To(MatchError(cesium.ErrDBClosed))
 		Expect(db.Close(ctx)).To(Succeed())
 
-		re := openDBOnFS(ctx, fs, cesium.WithPointerLog())
+		re := openDBOnFS(ctx, fs)
 		stopRe := StartRun(re.Run)
 		DeferCleanup(func(ctx SpecContext) {
 			stopRe()

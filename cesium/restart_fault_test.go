@@ -173,7 +173,6 @@ var _ = Describe("Restart frame limits", func() {
 			return openDBOnFS(
 				ctx,
 				input,
-				cesium.WithPointerLog(),
 				cesium.WithClock(clock),
 				cesium.WithExecutor(exec),
 				cesium.WithErrorHandler(func(err error) { reports <- err }),
@@ -251,7 +250,7 @@ var _ = Describe("Restart frame limits", func() {
 		Expect(w.Close(ctx)).To(Succeed())
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
-		re := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+		re := mustOpenDBOnFS(ctx, fs)
 		Expect(
 			MustSucceed(re.Read(ctx, telem.TimeRangeMax, key)).Get(key).Len(),
 		).To(Equal(int64(1)))
@@ -285,7 +284,6 @@ var _ = Describe("Restart frame limits", func() {
 			db := openDBOnFS(
 				ctx,
 				fault,
-				cesium.WithPointerLog(),
 				cesium.WithClock(clock),
 				cesium.WithErrorHandler(func(err error) {
 					reported = append(reported, err)
@@ -355,7 +353,6 @@ var _ = Describe("Restart frame limits", func() {
 			db := openDBOnFS(
 				ctx,
 				fs,
-				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(size),
 				cesium.WithErrorHandler(func(err error) {
 					reported = append(reported, err)

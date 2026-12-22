@@ -224,7 +224,7 @@ var _ = Describe("Meta backup", func() {
 
 		It("Should report the segment files of a root whose heads and logs are lost, "+
 			"so a restore leaves them in place", func(ctx SpecContext) {
-			db := openDBOnFS(ctx, fs, cesium.WithPointerLog())
+			db := openDBOnFS(ctx, fs)
 			stop := StartRun(db.Run)
 			Expect(writeSeries(
 				ctx,

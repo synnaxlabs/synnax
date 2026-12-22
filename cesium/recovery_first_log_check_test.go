@@ -40,7 +40,6 @@ var _ = Describe("Check: a root that lost log 1 or each head", func() {
 			"",
 			cesium.WithFS(fs),
 			heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			cesium.WithLogFileSize(minLogFileSize),
 		)

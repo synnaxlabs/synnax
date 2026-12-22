@@ -199,7 +199,6 @@ var _ = Describe("Check: the samples of a writer of data against a clock that an
 				ctx,
 				"",
 				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithFileSizeCap([]telem.Size{16, 48, 200}[sequence%3]),
 				cesium.WithErrorHandler(func(err error) {

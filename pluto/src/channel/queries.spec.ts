@@ -331,7 +331,7 @@ describe("queries", () => {
       );
     });
 
-    it("should validate that data channels have an index or are virtual", async () => {
+    it("should accept a data channel with no index", async () => {
       const { result } = renderHook(() => Channel.useForm({ query: null }), {
         wrapper,
       });
@@ -344,10 +344,7 @@ describe("queries", () => {
         result.current.form.set(path.virtual, false);
       });
 
-      expect(result.current.form.validate()).toBe(false);
-      expect(result.current.form.get(path.index).status.message).toContain(
-        "Data channel must have an index",
-      );
+      expect(result.current.form.validate()).toBe(true);
     });
 
     it("should validate that name cannot be empty", async () => {
@@ -461,7 +458,7 @@ describe("queries", () => {
     });
   });
 
-  describe("useSetDescription", () => {
+  describe("useEdit", () => {
     const createVirtual = async () =>
       await client.channels.create({
         name: id.create(),
@@ -472,7 +469,7 @@ describe("queries", () => {
 
     it("should store the description without its outer white space", async () => {
       const ch = await createVirtual();
-      const { result } = renderHook(() => Channel.useSetDescription(), { wrapper });
+      const { result } = renderHook(() => Channel.useEdit(), { wrapper });
       await act(async () => {
         await result.current.updateAsync({ key: ch.key, description: " Inlet \n" });
       });
@@ -482,7 +479,7 @@ describe("queries", () => {
 
     it("should remove the description when it is empty", async () => {
       const ch = await createVirtual();
-      const { result } = renderHook(() => Channel.useSetDescription(), { wrapper });
+      const { result } = renderHook(() => Channel.useEdit(), { wrapper });
       await act(async () => {
         await result.current.updateAsync({ key: ch.key, description: "   " });
       });
@@ -491,7 +488,7 @@ describe("queries", () => {
 
     it("should refuse a description past the cap and keep the stored one", async () => {
       const ch = await createVirtual();
-      const { result } = renderHook(() => Channel.useSetDescription(), { wrapper });
+      const { result } = renderHook(() => Channel.useEdit(), { wrapper });
       await act(async () => {
         await result.current.updateAsync({
           key: ch.key,
@@ -500,6 +497,42 @@ describe("queries", () => {
       });
       expect(result.current.variant).toEqual("error");
       expect((await client.channels.retrieve(ch.key)).description).toEqual("Old text");
+    });
+
+    it("should change the data type and leave the description", async () => {
+      const ch = await createVirtual();
+      const { result } = renderHook(() => Channel.useEdit(), { wrapper });
+      await act(async () => {
+        await result.current.updateAsync({
+          key: ch.key,
+          dataType: DataType.STRING.toString(),
+        });
+      });
+      expect(result.current.variant).toEqual("success");
+      const stored = await client.channels.retrieve(ch.key);
+      expect(stored.dataType.equals(DataType.STRING)).toBe(true);
+      expect(stored.description).toEqual("Old text");
+    });
+
+    it("should change nothing when the Core refuses the data type", async () => {
+      const index = await client.channels.create({
+        name: id.create(),
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+        description: "Old text",
+      });
+      const { result } = renderHook(() => Channel.useEdit(), { wrapper });
+      await act(async () => {
+        await result.current.updateAsync({
+          key: index.key,
+          description: "New text",
+          dataType: DataType.FLOAT32.toString(),
+        });
+      });
+      expect(result.current.variant).toEqual("error");
+      const stored = await client.channels.retrieve(index.key);
+      expect(stored.dataType.equals(DataType.TIMESTAMP)).toBe(true);
+      expect(stored.description).toEqual("Old text");
     });
   });
 

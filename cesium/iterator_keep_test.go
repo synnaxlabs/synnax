@@ -68,7 +68,6 @@ var _ = Describe("Reads on the pointer log that take back the load of their last
 			logs, memFS = observed, xfs.NewMem()
 			// The cap of two samples makes each pair a segment of its own.
 			opts := append([]cesium.Option{
-				cesium.WithPointerLog(),
 				cesium.WithInstrumentation(ins),
 				cesium.WithFileSizeCap(16 * telem.Byte),
 			}, extra...)

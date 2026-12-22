@@ -254,7 +254,7 @@ func BenchmarkIteratorCalc_SingleResponse(b *testing.B) {
 	env.writeData(b, indexCh, dataChannels, 100)
 	calc := env.createCalculation(b, "single_calc", "return single_sensor_0 * 2")
 
-	env.iterate(b, []channel.Key{calc.Key(), calc.Index()}, 100)
+	env.iterate(b, []channel.Key{calc.Key()}, 100)
 }
 
 func BenchmarkIteratorCalc_ManyChannels(b *testing.B) {
@@ -272,7 +272,7 @@ func BenchmarkIteratorCalc_ManyChannels(b *testing.B) {
 				fmt.Sprintf("return %s_sensor_0", prefix),
 			)
 
-			env.iterate(b, []channel.Key{calc.Key(), calc.Index()}, 100)
+			env.iterate(b, []channel.Key{calc.Key()}, 100)
 		})
 	}
 }
@@ -292,7 +292,7 @@ func BenchmarkIteratorCalc_LargeFrames(b *testing.B) {
 				fmt.Sprintf("return %s_sensor_0 * 2", prefix),
 			)
 
-			env.iterate(b, []channel.Key{calc.Key(), calc.Index()}, size)
+			env.iterate(b, []channel.Key{calc.Key()}, size)
 		})
 	}
 }
@@ -319,7 +319,7 @@ func BenchmarkIteratorCalc_CalculatorChain(b *testing.B) {
 				prevName = name
 			}
 
-			env.iterate(b, []channel.Key{finalCalc.Key(), finalCalc.Index()}, 100)
+			env.iterate(b, []channel.Key{finalCalc.Key()}, 100)
 		})
 	}
 }
@@ -402,7 +402,7 @@ func BenchmarkIteratorCalc_MultipleDomains(b *testing.B) {
 				prefix+"_calc",
 				"return "+prefix+"_sensor * 2",
 			)
-			env.iterate(b, []channel.Key{calc.Key(), calc.Index()}, 50*numDomains)
+			env.iterate(b, []channel.Key{calc.Key()}, 50*numDomains)
 		})
 	}
 }
@@ -419,7 +419,7 @@ func BenchmarkIteratorCalc_TwoInputAdd(b *testing.B) {
 		"return twoinput_sensor_0 + twoinput_sensor_1",
 	)
 
-	env.iterate(b, []channel.Key{calc.Key(), calc.Index()}, 100)
+	env.iterate(b, []channel.Key{calc.Key()}, 100)
 }
 
 func BenchmarkIteratorCalc_MixedConcreteAndCalc(b *testing.B) {
@@ -438,7 +438,6 @@ func BenchmarkIteratorCalc_MixedConcreteAndCalc(b *testing.B) {
 		dataChannels[0].Key(),
 		dataChannels[1].Key(),
 		calc.Key(),
-		calc.Index(),
 	}
 	env.iterate(b, requestKeys, 100)
 }
@@ -471,7 +470,7 @@ func BenchmarkIteratorCalc_TwoClocks(b *testing.B) {
 		)},
 	}
 	for _, c := range calcs {
-		keys := []channel.Key{c.calc.Key(), c.calc.Index()}
+		keys := []channel.Key{c.calc.Key()}
 		b.Run("read/"+c.name, func(b *testing.B) {
 			runClocksCase(b, env, c.calc.Key(), keys, chunk, false)
 		})

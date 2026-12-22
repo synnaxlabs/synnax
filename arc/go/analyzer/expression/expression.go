@@ -631,7 +631,7 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 	primary := ctx.AST.PrimaryExpression()
 	name := parser.PrimaryName(primary)
 	funcName := name.String()
-	scope, err := ctx.ResolveCallee(name.Head, name.Tail)
+	scope, err := ctx.ResolveName(name)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, primary))
 		return
@@ -721,18 +721,8 @@ func AnalyzeCallSite[T antlr.ParserRuleContext](
 		return
 	}
 	switch {
-	case funcName == "len" || funcName == "series.len":
-		// len dispatches on its argument type at compile time, so only the names
-		// and arity are checked here.
-		bindArguments(
-			ctx,
-			"func",
-			funcName,
-			fnType,
-			args,
-			ir.FormatFunctionSignature(funcName, fnType),
-			"",
-		)
+	case isBuiltinLen(callee, funcName):
+		analyzeLen(ctx, funcName, fnType, args, site)
 	case hasMultipleNamedOutputs(fnType):
 		ctx.Diagnostics.Add(
 			codes.NotCallable.Atf(
@@ -765,6 +755,56 @@ func AnalyzeCallSite[T antlr.ParserRuleContext](
 		CallSite:    ctx.AST,
 		ArgChannels: argChannels,
 	})
+}
+
+// isBuiltinLen reports whether callee, called as funcName, is the builtin len. A
+// declared function can take its name.
+func isBuiltinLen(callee *symbol.Symbol, funcName string) bool {
+	return callee.AST == nil && (funcName == "len" || funcName == "series.len")
+}
+
+// analyzeLen checks a call of the function len, which takes one series, or one string
+// when funcName is len.
+func analyzeLen[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	funcName string,
+	fnType basetypes.Type,
+	args []symbol.Argument,
+	site antlr.ParserRuleContext,
+) {
+	signature := ir.FormatFunctionSignature(funcName, fnType)
+	bound := bindArguments(ctx, "func", funcName, fnType, args, signature, "")
+	if len(bound) == 0 {
+		if len(args) == 0 && len(fnType.Inputs) > 0 {
+			ctx.Diagnostics.Add(codes.FuncArgMissing.Atf(
+				site,
+				"missing required argument: parameter '%s' of func '%s'",
+				fnType.Inputs[0].Name,
+				funcName,
+			).WithNote("signature: " + signature))
+		}
+		return
+	}
+	arg := bound[0].arg
+	t := types.InferFromExpression(ctx.Child(arg.Expr)).UnwrapChan()
+	switch {
+	case t.Kind == basetypes.KindSeries,
+		t.Kind == basetypes.KindString && funcName == "len",
+		!t.IsValid(),
+		t.Kind == basetypes.KindVariable && t.Constraint == nil:
+		return
+	}
+	want := "a series or a str"
+	if funcName != "len" {
+		want = "a series"
+	}
+	ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
+		arg.AST,
+		"argument of '%s' must be %s, got %s",
+		funcName,
+		want,
+		t,
+	).WithNote("signature: " + signature))
 }
 
 // hasMultipleNamedOutputs reports whether t has multiple or non-default named outputs.

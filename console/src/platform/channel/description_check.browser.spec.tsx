@@ -20,7 +20,7 @@ import { createConsoleWrapper } from "@/testutil";
 
 const client = createTestClient();
 
-type Open = ReturnType<typeof Channel.useDescriptionModal>;
+type Open = ReturnType<typeof Channel.useEditModal>;
 
 const openEditor = async (
   c: Client,
@@ -30,7 +30,7 @@ const openEditor = async (
   const { wrapper } = await createConsoleWrapper({ client: c });
   let open: Open | undefined;
   const Opener = () => {
-    open = Channel.useDescriptionModal();
+    open = Channel.useEditModal();
     return null;
   };
   await act(async () => {
@@ -42,10 +42,13 @@ const openEditor = async (
     );
   });
   act(() => {
-    open!({ channelKey: ch.key, name: ch.name, initialValue });
+    open!({ payload: { ...ch.payload, description: initialValue } });
   });
   const textarea = await screen.findByLabelText<HTMLTextAreaElement>("Description");
-  await waitFor(() => expect(document.activeElement).toBe(textarea));
+  // The dialog opens on the name.
+  const name = screen.getByRole("textbox", { name: "Channel name" });
+  await waitFor(() => expect(document.activeElement).toBe(name));
+  act(() => textarea.focus());
   return textarea;
 };
 
@@ -164,7 +167,7 @@ describe("Check: the channel description editor", () => {
       expect(header).not.toBeNull();
       expect(segments?.length).toEqual(2);
       const last = segments![1];
-      expect(last.textContent).toEqual("Edit description");
+      expect(last.textContent).toEqual("Edit");
       expect(whole(last)).toBe(true);
       const headerBox = header!.getBoundingClientRect();
       expect(within(close.getBoundingClientRect(), headerBox)).toBe(true);
