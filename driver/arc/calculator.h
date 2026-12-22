@@ -205,7 +205,7 @@ private:
         const std::set<::arc::types::ChannelKey> &calculated_keys,
         const std::shared_ptr<std::vector<std::set<size_t>>> &missing,
         std::vector<std::string> &names
-    ) {
+    ) const {
         if (channels.empty()) return {nullptr, x::errors::NIL};
         std::vector<::arc::types::ChannelKey> keys;
         for (const auto key: channels)
