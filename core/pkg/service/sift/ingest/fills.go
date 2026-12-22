@@ -384,7 +384,7 @@ func (r *reader) sendFill(ctx context.Context, q *queuedFill, end time.Time) err
 					r.configID,
 					q.flow,
 					fr.without(q.channels, func(clock channel.Key) bool {
-						return clock == 0
+						return clock == 0 || slices.Contains(r.engine.PositionKeys(), clock)
 					}),
 					from,
 					through,
