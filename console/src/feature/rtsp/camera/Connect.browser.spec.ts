@@ -193,6 +193,77 @@ describe("RTSP.Camera.useConnectModal", () => {
     expect(stored.reads).toEqual(reads);
   });
 
+  it("should remove a stream, so its channel can be deleted", async () => {
+    const [kept, dropped] = await client.channels.create(
+      ["video", "video"].map((name) => ({
+        name: uniqueName(name),
+        dataType: "video",
+        virtual: true,
+      })),
+    );
+    const camera = await createOnRunningRack({
+      reads: [
+        { key: "main", path: "/live", channel: kept.key },
+        { key: "old", path: "/old", channel: dropped.key },
+      ],
+    });
+    cameras.push(camera.key);
+    const { result } = await renderModalOpener(
+      RTSP.Camera.useConnectModal,
+      [{ deviceKey: camera.key }],
+      { client },
+    );
+    expect(await screen.findByText(dropped.name)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Remove stream /old" }));
+    await waitFor(() => expect(screen.queryByText("/old")).toBeNull());
+    expect(screen.getByText("/live")).toBeTruthy();
+    pressSubmit();
+    expect(await result()).toBe(camera.key);
+    const stored = await client.rtsp.cameras.retrieve({ key: camera.key });
+    expect(stored.reads).toEqual([{ key: "main", path: "/live", channel: kept.key }]);
+    await client.channels.delete(dropped.key);
+  });
+
+  it("should keep a stream that another client adds while the form is open", async () => {
+    const [dropped, added] = await client.channels.create(
+      ["video", "video"].map((name) => ({
+        name: uniqueName(name),
+        dataType: "video",
+        virtual: true,
+      })),
+    );
+    const camera = await createOnRunningRack({
+      reads: [{ key: "old", path: "/old", channel: dropped.key }],
+    });
+    cameras.push(camera.key);
+    const { result } = await renderModalOpener(
+      RTSP.Camera.useConnectModal,
+      [{ deviceKey: camera.key }],
+      { client },
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Remove stream /old" }));
+    const read = { key: "new", path: "/new", channel: added.key };
+    await createTestClient().rtsp.cameras.dispatch(
+      camera.key,
+      rtsp.camera.insert({ path: ["reads"], value: read }),
+    );
+    expect(await screen.findByText("/new")).toBeTruthy();
+    expect(screen.queryByText("/old")).toBeNull();
+    pressSubmit();
+    expect(await result()).toBe(camera.key);
+    const stored = await client.rtsp.cameras.retrieve({ key: camera.key });
+    expect(stored.reads).toEqual([read]);
+  });
+
+  it("should show no streams for a new camera", async () => {
+    const rack = await createRunningRack(client, "rtsp");
+    await renderModalOpener(RTSP.Camera.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    expect(await screen.findByText("Security")).toBeTruthy();
+    expect(screen.queryByText("Streams")).toBeNull();
+  });
+
   it("should show that a blank host is required at its input", async () => {
     const rack = await createRunningRack(client, "rtsp");
     await renderModalOpener(RTSP.Camera.useConnectModal, [{ rack: rack.key }], {

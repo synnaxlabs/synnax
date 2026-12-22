@@ -120,7 +120,11 @@ describe("RTSP camera queries", async () => {
         () =>
           RTSP.Camera.useForm({
             query: null,
-            initialValues: { ...RTSP.Camera.formSchema.parse(camera), name },
+            initialValues: RTSP.Camera.formSchema.parse({
+              ...camera,
+              name,
+              removedReads: [],
+            }),
           }),
         { wrapper },
       );

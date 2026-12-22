@@ -7,12 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/feature/rtsp/camera/Connect.css";
+
 import { rack, type rtsp } from "@synnaxlabs/client";
+import { Button } from "@synnaxlabs/lyra/button";
+import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Text } from "@synnaxlabs/lyra/text";
 import type { Flux } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
@@ -27,9 +32,11 @@ import {
 import { SCANNER } from "@/feature/rtsp/camera/scan";
 import { Address } from "@/platform/address";
 import { Analytics } from "@/platform/analytics";
+import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Rack } from "@/platform/rack";
 import { Secret } from "@/platform/secret";
+import { Task } from "@/platform/task";
 import { TLS } from "@/platform/tls";
 
 /** The name a rack lists in its integrations when it reads RTSP cameras. */
@@ -49,6 +56,34 @@ const AUTH_ITEMS = (
     <Select.Item itemKey="username">Username</Select.Item>
   </>
 );
+
+const Streams = (): ReactElement | null => {
+  const reads = Form.useFieldValue(formPath.reads);
+  const { value: removed, onChange } = Form.useField(formPath.removedReads);
+  const kept = reads.filter(({ key }) => !removed.includes(key));
+  if (kept.length === 0) return null;
+  return (
+    <Form.Section title="Streams">
+      {kept.map(({ key, path, channel }) => (
+        <Flex.Box key={key} x align="center" className={CSS.B("rtsp-camera-stream")}>
+          <Text.Text level="small" overflow="fade" grow>
+            {path}
+          </Text.Text>
+          <Task.ChannelName channel={channel} />
+          <Button.Button
+            variant="text"
+            size="small"
+            textColor={9}
+            tooltip={`Remove stream ${path}`}
+            onClick={() => onChange([...removed, key])}
+          >
+            <Icon.Close />
+          </Button.Button>
+        </Flex.Box>
+      ))}
+    </Form.Section>
+  );
+};
 
 const ConnectionFields = (): ReactElement => {
   const { set } = Form.useContext();
@@ -139,6 +174,7 @@ const Connect = ({
           />
           <Form.Sections>
             <ConnectionFields />
+            <Streams />
           </Form.Sections>
         </Form.Form>
       </Modal.Body>
