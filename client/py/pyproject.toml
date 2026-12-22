@@ -181,6 +181,7 @@ markers = [
     "labjack: mark test as a labjack test",
     "lineplot: mark test as a line plot test",
     "log: mark test as a log test",
+    "video: mark test as a video view test",
     "multi_node: mark test as a multi_node test",
     "modbus: mark test as a modbus test",
     "mqtt: mark test as an mqtt test",

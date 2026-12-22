@@ -42,7 +42,7 @@ var _ = Describe("Widen", func() {
 	cases := widenCases()
 
 	It("Should hold every pair of data types", func() {
-		Expect(cases).To(HaveLen(256))
+		Expect(cases).To(HaveLen(289))
 	})
 
 	entries := make([]TableEntry, len(cases))
