@@ -2638,12 +2638,18 @@ var _ = Describe("Writer", func() {
 
 	Describe("Gained", func() {
 		BeforeEach(func() { start(head(5, 3)) })
-		// session opens a writer of keys in session n that inherits.
-		session := func(n uint64, keys ...uint32) *state.Writer {
+		// inherits opens a writer of key 5 that inherits.
+		inherits := func() *state.Writer {
 			GinkgoHelper()
-			cfg := clockWriter(100, false, keys...)
-			cfg.Inheriting, cfg.Session = true, n
+			cfg := clockWriter(100, false, 5)
+			cfg.Inheriting = true
 			return open(cfg)
+		}
+		// own is the gain of a key whose stored samples end at stored, after writers
+		// that
+		// stored up to end at stamps of their own.
+		own := func(end, stored telem.TimeStamp) state.Gain {
+			return state.Gain{Stored: stored, Own: true, End: end}
 		}
 		// storeAt commits samples of key 5 at first and 10 after it on w.
 		storeAt := func(w *state.Writer, first int64) {
@@ -2663,70 +2669,68 @@ var _ = Describe("Writer", func() {
 		It(
 			"Should return zero for a key that the writer claims since its open",
 			func() {
-				Expect(session(1, 5).Gained(5)).To(BeZero())
+				Expect(inherits().Gained(5)).To(BeZero())
 			},
 		)
 
-		It("Should return the last end and the session of the writer that handed the "+
-			"key over, until the key moves on", func(ctx SpecContext) {
-			first, second := session(1, 5), session(2, 5)
+		It("Should return the last end of the writer that handed the key over, until "+
+			"the key moves on", func(ctx SpecContext) {
+			first, second := inherits(), inherits()
 			store(first)
 			Expect(second.Gained(5)).To(BeZero())
 			Expect(first.HandTo(ctx, second, []uint32{5})).To(BeTrue())
-			Expect(second.Gained(5)).To(Equal(state.Gain{End: 111, Session: 1}))
+			Expect(second.Gained(5)).To(Equal(own(111, 111)))
 			Expect(first.Gained(5)).To(BeZero())
 			Expect(second.HandTo(ctx, first, []uint32{5})).To(BeTrue())
-			Expect(first.Gained(5)).To(Equal(state.Gain{End: 111, Session: 1}))
+			Expect(first.Gained(5)).To(Equal(own(111, 111)))
 			Expect(second.Gained(5)).To(BeZero())
 		})
 
 		It("Should return a zero end when the writer before committed nothing", func(
 			ctx SpecContext,
 		) {
-			first, second := session(1, 5), session(2, 5)
+			first, second := inherits(), inherits()
 			Expect(first.HandTo(ctx, second, []uint32{5})).To(BeTrue())
-			Expect(second.Gained(5)).To(Equal(state.Gain{Session: 1}))
+			Expect(second.Gained(5)).To(Equal(state.Gain{Own: true}))
 		})
 
 		It("Should return what a closed writer left to a ClaimFree", func(
 			ctx SpecContext,
 		) {
-			first, second := session(1, 5), session(2, 5)
+			first, second := inherits(), inherits()
 			store(first)
 			Expect(first.Close()).To(Succeed())
 			Expect(second.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
-			Expect(second.Gained(5)).To(Equal(state.Gain{End: 111, Session: 1}))
+			Expect(second.Gained(5)).To(Equal(own(111, 111)))
 		})
 
 		It("Should return what a writer left before one that committed nothing", func(
 			ctx SpecContext,
 		) {
-			first, silent, third := session(1, 5), session(2, 5), session(3, 5)
+			first, silent, third := inherits(), inherits(), inherits()
 			store(first)
 			Expect(first.Close()).To(Succeed())
 			Expect(silent.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
 			Expect(silent.Close()).To(Succeed())
 			Expect(third.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
-			Expect(third.Gained(5).End).To(BeEquivalentTo(111))
+			Expect(third.Gained(5)).To(Equal(own(111, 111)))
 		})
 
 		// A first writer stores samples at 100 and 110 and closes. A second one stores
 		// samples from start, or none, and gives the key to the waiting writer.
-		DescribeTable("Should return the latest end and the last session of the "+
-			"writers that were open at the same time as the waiting one",
+		DescribeTable("Should return the latest end of the writers that were "+
+			"open at the same time as the waiting one",
 			func(ctx SpecContext, before, hands bool, start int64, want state.Gain) {
-				first := session(1, 5)
+				first := inherits()
 				var waiting *state.Writer
 				if before {
-					waiting = session(3, 5)
+					waiting = inherits()
 				}
 				store(first)
 				Expect(first.Close()).To(Succeed())
-				cfg := clockWriter(cmp.Or(start, 120), false, 5)
-				cfg.Session = 2
-				second := open(cfg)
+				second := open(clockWriter(cmp.Or(start, 120), false, 5))
 				if !before {
-					waiting = session(3, 5)
+					waiting = inherits()
 				}
 				if start != 0 {
 					storeAt(second, start)
@@ -2740,77 +2744,72 @@ var _ = Describe("Writer", func() {
 				Expect(waiting.Gained(5)).To(Equal(want))
 			},
 			Entry("both, and the second stored later samples and closed",
-				true, false, int64(120), state.Gain{End: 131, Session: 2}),
+				true, false, int64(120), own(131, 131)),
 			Entry("both, and the second stored earlier samples and closed",
-				true, false, int64(50), state.Gain{End: 111, Session: 2}),
+				true, false, int64(50), own(111, 111)),
 			Entry("both, and the second stored nothing and closed",
-				true, false, int64(0), state.Gain{End: 111, Session: 1}),
+				true, false, int64(0), own(111, 111)),
 			Entry("both, and the second stored later samples and handed over",
-				true, true, int64(120), state.Gain{End: 131, Session: 2}),
+				true, true, int64(120), own(131, 131)),
 			Entry("both, and the second stored earlier samples and handed over",
-				true, true, int64(50), state.Gain{End: 111, Session: 2}),
+				true, true, int64(50), own(111, 111)),
 			Entry("both, and the second stored nothing and handed over",
-				true, true, int64(0), state.Gain{End: 111, Session: 1}),
+				true, true, int64(0), own(111, 111)),
 			Entry("the second, which stored later samples and closed",
-				false, false, int64(120), state.Gain{End: 131, Session: 2}),
+				false, false, int64(120), own(131, 131)),
 			Entry("the second, which stored earlier samples and closed",
-				false, false, int64(50), state.Gain{End: 61, Session: 2}),
+				false, false, int64(50), own(61, 111)),
 			Entry("the second, which stored nothing and closed",
-				false, false, int64(0), state.Gain{End: 111}),
+				false, false, int64(0), state.Gain{Stored: 111}),
 			Entry("the second, which stored later samples and handed over",
-				false, true, int64(120), state.Gain{End: 131, Session: 2}),
+				false, true, int64(120), own(131, 131)),
 			Entry("the second, which stored earlier samples and handed over",
-				false, true, int64(50), state.Gain{End: 61, Session: 2}),
+				false, true, int64(50), own(61, 111)),
 			Entry("the second, which stored nothing and handed over",
-				false, true, int64(0), state.Gain{End: 111}),
+				false, true, int64(0), state.Gain{Stored: 111}),
 		)
 
-		It("Should return the latest end of three writers and the last session",
+		It("Should return the latest end of three writers",
 			func(ctx SpecContext) {
-				early := session(1, 5)
+				early := inherits()
 				store(early)
 				Expect(early.Close()).To(Succeed())
-				earlier := func(n uint64, start int64) *state.Writer {
-					cfg := clockWriter(start, false, 5)
-					cfg.Session = n
-					return open(cfg)
-				}
-				second := earlier(2, 70)
-				waiting := session(4, 5)
+				second := open(clockWriter(70, false, 5))
+				waiting := inherits()
 				storeAt(second, 70)
 				Expect(second.Close()).To(Succeed())
-				third := earlier(3, 50)
+				third := open(clockWriter(50, false, 5))
 				storeAt(third, 50)
 				Expect(third.Close()).To(Succeed())
 				Expect(waiting.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
-				Expect(waiting.Gained(5)).To(Equal(state.Gain{End: 81, Session: 3}))
+				Expect(waiting.Gained(5)).To(Equal(own(81, 111)))
 			})
 
 		It("Should return what a writer stored before the samples that it found",
 			func(ctx SpecContext) {
-				first := session(1, 5)
+				first := inherits()
 				store(first)
-				silent := session(2, 5)
+				silent := inherits()
 				Expect(first.Close()).To(Succeed())
 				Expect(silent.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
-				waiting := session(3, 5)
+				waiting := inherits()
 				MustSucceed(silent.Seal(5))
 				storeAt(silent, 50)
 				Expect(silent.HandTo(ctx, waiting, []uint32{5})).To(BeTrue())
-				Expect(waiting.Gained(5)).To(Equal(state.Gain{End: 61, Session: 2}))
+				Expect(waiting.Gained(5)).To(Equal(own(61, 111)))
 			})
 
 		// A first writer stores samples at 100 and 110 and gives the key to a second
 		// one,
 		// which stores nothing.
 		DescribeTable(
-			"Should return what a writer stored before the waiting one "+
-				"opened, when that writer was still open",
+			"Should return what a writer stored before the open of the waiting one, when "+
+				"it was still open then",
 			func(ctx SpecContext, closesFirst, hands bool) {
-				first, second := session(1, 5), session(2, 5)
+				first, second := inherits(), inherits()
 				store(first)
 				Expect(first.HandTo(ctx, second, []uint32{5})).To(BeTrue())
-				waiting := session(3, 5)
+				waiting := inherits()
 				if closesFirst {
 					Expect(first.Close()).To(Succeed())
 				}
@@ -2820,7 +2819,7 @@ var _ = Describe("Writer", func() {
 					Expect(second.Close()).To(Succeed())
 					Expect(waiting.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
 				}
-				Expect(waiting.Gained(5)).To(Equal(state.Gain{End: 111, Session: 1}))
+				Expect(waiting.Gained(5)).To(Equal(own(111, 111)))
 			},
 			Entry("and the second one closes", false, false),
 			Entry("and the second one hands the key over", false, true),
@@ -2836,39 +2835,35 @@ var _ = Describe("Writer", func() {
 			"Should return what the last writer stored, not the samples that one with no "+
 				"commit found",
 			func(ctx SpecContext) {
-				first := session(1, 5)
+				first := inherits()
 				store(first)
 				Expect(first.Close()).To(Succeed())
-				silentCfg := clockWriter(120, false, 5)
-				silentCfg.Session = 2
-				silent := open(silentCfg)
-				waiting := session(3, 5)
+				silent := open(clockWriter(120, false, 5))
+				waiting := inherits()
 				Expect(silent.Close()).To(Succeed())
-				lastCfg := clockWriter(50, false, 5)
-				lastCfg.Session = 4
-				last := open(lastCfg)
+				last := open(clockWriter(50, false, 5))
 				storeAt(last, 50)
 				Expect(last.Close()).To(Succeed())
 				Expect(waiting.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
-				Expect(waiting.Gained(5)).To(Equal(state.Gain{End: 61, Session: 4}))
+				Expect(waiting.Gained(5)).To(Equal(own(61, 111)))
 			},
 		)
 
-		It("Should return an end with no session when the writer before closed before "+
-			"the open, also through writers that committed nothing", func(
+		It("Should return no end when the writer before closed before the open, also "+
+			"through writers that committed nothing", func(
 			ctx SpecContext,
 		) {
-			first, waiting := session(1, 5), session(2, 5)
+			first, waiting := inherits(), inherits()
 			store(first)
 			Expect(first.Close()).To(Succeed())
 			Expect(waiting.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
-			late, later := session(3, 5), session(4, 5)
+			late, later := inherits(), inherits()
 			Expect(waiting.HandTo(ctx, late, []uint32{5})).To(BeTrue())
-			Expect(late.Gained(5)).To(Equal(state.Gain{End: 111}))
+			Expect(late.Gained(5)).To(Equal(state.Gain{Stored: 111}))
 			Expect(late.HandTo(ctx, later, []uint32{5})).To(BeTrue())
-			Expect(later.Gained(5)).To(Equal(state.Gain{End: 111}))
+			Expect(later.Gained(5)).To(Equal(state.Gain{Stored: 111}))
 			Expect(later.HandTo(ctx, waiting, []uint32{5})).To(BeTrue())
-			Expect(waiting.Gained(5)).To(Equal(state.Gain{End: 111, Session: 1}))
+			Expect(waiting.Gained(5)).To(Equal(own(111, 111)))
 		})
 	})
 

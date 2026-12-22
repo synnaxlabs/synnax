@@ -225,8 +225,6 @@ type State struct {
 	nextID, nextAlign uint64
 	// writers holds the open writers.
 	writers []*Writer
-	// commits counts the calls that made commits visible.
-	commits uint64
 	blocks  blocks
 	// refusedBlocks holds blocks from before the Reserve in flight, which a refusal of
 	// it restores.

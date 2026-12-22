@@ -98,11 +98,6 @@ type WriterConfig struct {
 	// Clock. The open fails with a not-found error when a later Drop dropped one of
 	// them.
 	Drops uint64
-	// Session tells the writers of one session from those of every other session.
-	// Gained returns that of the writer that gave a key.
-	//
-	// [OPTIONAL]
-	Session uint64
 	// Holder names the writer in the HeldError of a refusal that reaches its claim. The
 	// state copies it into the refusal and never reads it.
 	//
@@ -139,15 +134,12 @@ func (c *claim) reaches(first, last telem.TimeStamp) bool {
 	return !c.idle && first <= c.end && last >= c.start
 }
 
-// store adds r, a commit of samples of key by the writer of c, to what it stored. The
-// stamps of a commit with no session are not its own, so only its order counts.
+// store adds r, a commit of samples of key by the writer of c, to what it stored.
 func (c *claim) store(key uint32, r storedRecord) {
 	if c.stored == nil {
 		c.stored = c.w.storedOf(key)
 	}
-	if c.carried || r.session == 0 {
-		r = storedRecord{order: r.order}
-	}
+	r.own = r.own && !c.carried
 	*c.stored = c.stored.merge(r)
 }
 
@@ -1244,11 +1236,7 @@ func (s *State) commitVisible(r *commitRequest) error {
 			cl.end = max(cl.end, last)
 		}
 	}
-	session := uint64(0)
-	if w.lists(w.cfg.Clock) {
-		session = w.cfg.Session
-	}
-	s.commits++
+	own := w.lists(w.cfg.Clock)
 	// The spans of the channels do not cover the samples of the call yet.
 	for i, c := range commits {
 		start := commitStart{
@@ -1265,10 +1253,9 @@ func (s *State) commitVisible(r *commitRequest) error {
 			for _, cl := range ch.claims {
 				if cl.w == w && !cl.pinned && !cl.bounded {
 					cl.store(seg.key, storedRecord{
-						first:   start.first,
-						end:     last + 1,
-						session: session,
-						order:   s.commits,
+						first: start.first,
+						end:   last + 1,
+						own:   own,
 					})
 				}
 			}
@@ -2116,59 +2103,53 @@ func passClaim(w, to *Writer, key uint32) {
 	c.stored, c.carried = nil, !to.lists(key)
 	to.claims[key] = c
 	to.gain(key)
-	if to.gained[key] == (Gain{}) && w.lists(key) {
-		to.gained[key] = Gain{Session: w.cfg.Session}
+	if to.gained[key].Stored == 0 && w.lists(key) {
+		to.gained[key] = Gain{Own: true}
 	}
 	delete(w.gained, key)
 	delete(w.claims, key)
 	delete(to.unclaimed, key)
 }
 
-// Gain is what the writers that were open at the same time as the one that claims a key
-// now stored of it, that one included. No start of a claim depends on it.
+// Gain is what w gains with a claim of a key: what the writers that were open at the
+// same time as w stored of it, w included. No start of a claim depends on it.
 type Gain struct {
-	// End is the end of the latest sample that one of them stored at a stamp of its
-	// own, or zero when a delete removed them all. With no Session, it is the end of
-	// the stored samples of the key, or zero when it has none.
+	// Stored is the end of the stored samples of the key, or zero with none.
+	Stored telem.TimeStamp
+	// Own is true when one of those writers stored the latest of their samples at a
+	// stamp of its own, and listed the key. It is also true for a key with no stored
+	// sample that a writer which lists it gave to w.
+	Own bool
+	// End is the end of that sample. It is zero when Own is false, and when a delete
+	// removed the samples of those writers.
 	End telem.TimeStamp
-	// Session is the Session of the one that stored last. It is zero with none, when
-	// that writer put data at stamps that others stored, and when it held the key only
-	// after a move of its whole clock, and did not list it. With no stored sample of
-	// the key, it is the Session of the writer that gave the key away.
-	Session uint64
 }
 
-// storedRecord is what one or more writers stored of a key, or zero for nothing.
+// storedRecord is the latest sample that some writers stored of a key, or zero for
+// none.
 type storedRecord struct {
-	// first is the earliest stamp of the samples with a session, and end the end of the
-	// latest one. Both are zero when there are none, or a delete removed them.
+	// end is the end of the sample, and first the earliest stamp of the writers. Both
+	// are zero when a delete removed their samples.
 	first, end telem.TimeStamp
-	// session is that of the last commit, as Gain describes it, and order is the
-	// commits
-	// of the State then.
-	session, order uint64
+	// own is true when the writer stored the sample at a stamp of its own.
+	own bool
 }
 
-// merge returns what r and o hold together.
+// merge returns the later of r and o.
 func (r storedRecord) merge(o storedRecord) storedRecord {
-	if o.order >= r.order {
-		r.session, r.order = o.session, o.order
+	if o.end < r.end || o.end == r.end && r.own {
+		r, o = o, r
 	}
-	switch {
-	case o.end == 0:
-	case r.end == 0:
-		r.first, r.end = o.first, o.end
-	default:
-		r.first, r.end = min(r.first, o.first), max(r.end, o.end)
+	if r.own && o.own && r.end != 0 {
+		o.first = min(r.first, o.first)
 	}
-	return r
+	return o
 }
 
 // cut returns r after a delete, when the key ends at end now.
 func (r storedRecord) cut(end telem.TimeStamp) storedRecord {
 	if end <= r.first {
-		r.first, r.end = 0, 0
-		return r
+		return storedRecord{own: r.own}
 	}
 	r.end = min(r.end, end)
 	return r
@@ -2183,9 +2164,9 @@ func (w *Writer) gain(key uint32) {
 			r = r.merge(stored.cut(end))
 		}
 	}
-	g := Gain{End: r.end, Session: r.session}
-	if g.Session == 0 {
-		g.End = max(end, 0)
+	g := Gain{Stored: max(end, 0), Own: r.own}
+	if r.own {
+		g.End = r.end
 	}
 	if w.gained == nil {
 		w.gained = make(map[uint32]Gain)

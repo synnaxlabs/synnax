@@ -498,7 +498,6 @@ func (w *logWriter) pauseGroup(keys []*logKey) logGroup {
 		Inheriting: true,
 		Drops:      w.e.state.Drops(),
 		Holder:     w.adapt.holder,
-		Session:    w.lock.order,
 	}
 	for _, lk := range keys {
 		moved := &logKey{ch: lk.ch, code: lk.code}

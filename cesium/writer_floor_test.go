@@ -572,20 +572,24 @@ var _ = Describe(
 			},
 		)
 
-		It("Should refuse the samples when the last writer only carried one of its "+
-			"channels", func(ctx SpecContext) {
-			first := open(ctx, clock, data, beside)
-			carrier := open(ctx, clock, data)
-			behind := open(ctx, clock, data, beside)
-			put(ctx, first, clock, at(7*s, 9*s), data, beside)
-			Expect(db.Handoff(ctx, clock, first, carrier)).To(Succeed())
-			put(ctx, carrier, clock, at(10*s), data)
-			Expect(db.Handoff(ctx, clock, carrier, behind)).To(Succeed())
-			Expect(first.Close(ctx)).To(Succeed())
-			Expect(carrier.Close(ctx)).To(Succeed())
-			expectRefused(ctx, behind, frame(clock, at(8*s), data, beside))
-			Expect(stampsOf(ctx, clock)).To(Equal(at(7*s, 9*s, 10*s)))
-		})
+		It(
+			"Should move a sample past the latest of two writers when the last one only "+
+				"carried one of its channels",
+			func(ctx SpecContext) {
+				first := open(ctx, clock, data, beside)
+				carrier := open(ctx, clock, data)
+				behind := open(ctx, clock, data, beside)
+				put(ctx, first, clock, at(7*s, 9*s), data, beside)
+				Expect(db.Handoff(ctx, clock, first, carrier)).To(Succeed())
+				put(ctx, carrier, clock, at(10*s), data)
+				Expect(db.Handoff(ctx, clock, carrier, behind)).To(Succeed())
+				Expect(first.Close(ctx)).To(Succeed())
+				Expect(carrier.Close(ctx)).To(Succeed())
+				put(ctx, behind, clock, at(8*s), data, beside)
+				Expect(stampsOf(ctx, clock)).To(Equal(at(7*s, 9*s, 10*s, 10*s+1)))
+				Expect(behind.Close(ctx)).To(Succeed())
+			},
+		)
 
 		It("Should refuse to open inside stored data, with no writer to take over from",
 			func(ctx SpecContext) {

@@ -316,7 +316,6 @@ func (db *DB) openLogWriters(
 			return nil, err
 		}
 		opens[i].cfg.Start, opens[i].cfg.Idle = start, idle
-		opens[i].cfg.Session = lock.order
 		writers[i] = opens[i].w
 		writers[i].syncClock, writers[i].lock, writers[i].due = g.SyncClock, lock, due
 		picks = picks || cfg.Clock == 0

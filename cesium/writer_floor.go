@@ -13,7 +13,6 @@ import (
 	"bytes"
 	"slices"
 
-	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -38,11 +37,11 @@ func (m *MovedSamples) add(n uint64, largest telem.TimeSpan) {
 // TakeMoved returns the samples of each data channel that the commits since the last
 // TakeMoved stored later than their stamps, or nil with none, and whether the next
 // sample of the writer can move. A sample moves only after the writer took each data
-// channel of its group from one other writer, by DB.Handoff of the whole clock, by
-// DB.Takeover, or by a Write after that writer closed. That writer was open at the same
-// time, and its last commit stored stamps of its own. Until the stamps of the writer
-// pass the last stamp of that writer, each sample takes the next free nanosecond after
-// it. Write returns the frame with the stamps that it stores.
+// channel of its group from writers that were open at the same time, by DB.Handoff of
+// the whole clock, by DB.Takeover, or by a Write after they closed. The latest sample
+// that they stored of each channel is at a stamp of their own. Until the stamps of the
+// writer pass the last of those stamps, each sample takes the next free nanosecond
+// after it. Write returns the frame with the stamps that it stores.
 func (w *Writer) TakeMoved() (moved []MovedSamples, moving bool) {
 	w.guard.check()
 	w.lock.Lock()
@@ -82,12 +81,11 @@ func (lk *logKey) storeMoved() bool {
 	return true
 }
 
-// setFloor gives w a floor at the end of the last commit of the session that gave it
-// gained, the keys that one handoff, or one claim of free keys, moved to w. It gives
-// none unless that session wrote every data key of w, since the floor moves the samples
-// of all of them. A writer of data against stored stamps and an adaptive group get
-// none. With no new floor, w keeps the one that it has until a gained key holds a
-// sample past it: a move would then store samples before that one.
+// setFloor gives w a floor at the gainedEnd of gained, the keys that one handoff, or
+// one claim of free keys, moved to w. The floor moves the samples of every data key of
+// w, so each must allow it. A writer of data against stored stamps and an adaptive
+// group get none. With no new floor, w keeps the one that it has until a gained key
+// holds a sample past it: a move would then store samples before that one.
 func (w *logWriter) setFloor(gained []ChannelKey) {
 	if w.stamps != nil || w.adapt != nil || w.unstored {
 		return
@@ -95,7 +93,7 @@ func (w *logWriter) setFloor(gained []ChannelKey) {
 	if end := w.gainedEnd(gained); end != 0 {
 		w.floor, w.judge = max(w.floor, end), w.mayMove != nil
 	} else if slices.ContainsFunc(gained, func(k ChannelKey) bool {
-		return w.st.Gained(k).End > w.floor
+		return w.st.Gained(k).Stored > w.floor
 	}) {
 		w.floor = 0
 	}
@@ -110,10 +108,10 @@ func (w *logWriter) judgeFloor(first telem.TimeStamp) {
 	w.judge = false
 }
 
-// gainedEnd returns the end of the last commit of the session that gave w gained, or
-// zero unless it wrote every data key of w.
+// gainedEnd returns the latest end of gained, or zero unless each data key of w is one
+// of them that the writers before w stored at stamps of their own.
 func (w *logWriter) gainedEnd(gained []ChannelKey) telem.TimeStamp {
-	var from state.Gain
+	var end telem.TimeStamp
 	keys := set.New(gained...)
 	for _, lk := range w.keys {
 		k := lk.ch.Key
@@ -125,12 +123,12 @@ func (w *logWriter) gainedEnd(gained []ChannelKey) telem.TimeStamp {
 			return 0
 		}
 		g := w.st.Gained(k)
-		if g.Session == 0 || (from.Session != 0 && g.Session != from.Session) {
+		if !g.Own {
 			return 0
 		}
-		from.Session, from.End = g.Session, max(from.End, g.End)
+		end = max(end, g.End)
 	}
-	return from.End
+	return end
 }
 
 // raise moves each stamp of fr, the checked frame, that lies before the floor of w to
