@@ -88,7 +88,7 @@ func (s *Service) newStorage(
 	if err == nil {
 		if picked, err = pickedClocks(ws, shared); err != nil && shared != nil {
 			unlock := lockEntries(ws)
-			err = errors.Join(err, closeShared(ctx, ws, shared, nil))
+			err = errors.Join(err, s.controls.closeShared(ctx, ws, shared, nil))
 			unlock()
 		}
 	}
@@ -110,7 +110,7 @@ func (s *Service) newStorage(
 	if err == nil {
 		join(ws)
 	} else if shared != nil {
-		err = errors.Join(err, closeShared(ctx, ws, shared, nil))
+		err = errors.Join(err, s.controls.closeShared(ctx, ws, shared, nil))
 	}
 	unlock()
 	s.controls.notify(transfers)
@@ -452,7 +452,7 @@ func (s *Service) openOwn(ctx context.Context, cfg Config, ws []*clockWriter) er
 // durable, also those that a handoff of a whole clock gave to it, and syncs the writer
 // that a handoff of a whole clock took records of the session to. The caller holds the
 // entries' locks, so the claims of w are free once the session leaves.
-func closeShared(
+func (cs *controls) closeShared(
 	ctx context.Context,
 	ws []*clockWriter,
 	w *cesium.Writer,
@@ -481,6 +481,7 @@ func closeShared(
 		c.entry.coverMoved(ctx, c.member)
 		err = errors.Join(err, c.entry.leave(c.member, closeErr))
 	}
+	cs.left.Add(1)
 	return err
 }
 

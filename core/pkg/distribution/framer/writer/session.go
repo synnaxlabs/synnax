@@ -194,7 +194,7 @@ func (s *session) close(flowCtx context.Context, cause error) error {
 	unlock := lockEntries(s.ws)
 	var err error
 	if s.w != nil {
-		err = closeShared(ctx, s.ws, s.w, s.lacks)
+		err = s.controls.closeShared(ctx, s.ws, s.w, s.lacks)
 	}
 	transfers := s.gates.release()
 	unlock()
