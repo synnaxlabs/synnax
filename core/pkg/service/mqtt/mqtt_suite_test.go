@@ -163,6 +163,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Calculation:  calcSvc,
 		ChannelGraph: channelGraph,
 	}))
+	StartRun(framerSvc.Run)
 	enumerationSvc = MustOpen(enumeration.OpenService(
 		ctx,
 		enumeration.ServiceConfig{DB: db},
