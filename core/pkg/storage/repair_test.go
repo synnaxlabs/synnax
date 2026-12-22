@@ -124,8 +124,16 @@ var _ = Describe("Repair", func() {
 			[]telem.TimeStamp{5})
 		Expect(os.WriteFile(filepath.Join(dir, "VERSION"), []byte("0.63.0"), 0o600)).
 			To(Succeed())
-		older := storage.LayerConfig{Dirname: dir, Version: "0.63.0"}
-		newer := storage.LayerConfig{Dirname: dir, Version: "0.64.0"}
+		older := storage.LayerConfig{
+			Dirname:     dir,
+			Version:     "0.63.0",
+			LogFileSize: LogFileSize,
+		}
+		newer := storage.LayerConfig{
+			Dirname:     dir,
+			Version:     "0.64.0",
+			LogFileSize: LogFileSize,
+		}
 		Expect(storage.Repair(ctx, noConfirm, newer)).Error().To(And(
 			MatchError(func(err error) bool {
 				return errors.Is(err, storage.ErrRefused)
@@ -163,7 +171,11 @@ var _ = Describe("Repair", func() {
 			Expect(storage.Repair(
 				ctx,
 				noConfirm,
-				storage.LayerConfig{Dirname: dir, Version: "0.63.0"},
+				storage.LayerConfig{
+					Dirname:     dir,
+					Version:     "0.63.0",
+					LogFileSize: LogFileSize,
+				},
 			)).Error().To(And(
 				MatchError(func(err error) bool {
 					return errors.Is(err, errors.ErrUnsupported)

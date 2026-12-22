@@ -1,6 +1,6 @@
 module(
     name = "cpp-httplib",
-    version = "0.63.0",
+    version = "0.70.0",
     bazel_compatibility = [">=7.2.1"],
     compatibility_level = 1,
 )
