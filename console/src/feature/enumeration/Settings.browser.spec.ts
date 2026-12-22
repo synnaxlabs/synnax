@@ -115,10 +115,12 @@ describe("Enumeration.Settings", () => {
       fireEvent.click(screen.getByRole("button", { name: "Create" }));
     });
     const message = `An enumeration named "${existing.name}" already exists`;
+    await waitFor(() => expect(field.getAttribute("aria-invalid")).toBe("true"));
+    await act(async () => await userEvent.hover(field));
     expect(await screen.findByText(message)).toBeTruthy();
     const name = uniqueName("enumeration");
     fireEvent.change(field, { target: { value: name } });
-    expect(screen.queryByText(message)).toBeNull();
+    expect(field.getAttribute("aria-invalid")).toBeNull();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Create" }));
     });

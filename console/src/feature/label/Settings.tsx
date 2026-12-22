@@ -99,16 +99,16 @@ const CreateLabel = (): ReactElement => {
       <List.Cell>
         <Form.Form<typeof Label.createFormSchema> {...form}>
           <Flex.Box x align="center" gap="medium">
-            <Form.Field path={path.color} showLabel={false} padHelpText={false}>
+            <Form.Field path={path.color} showLabel={false} showHelpText={false}>
               {(p) => <Color.Swatch aria-label="Label color" size="small" {...p} />}
             </Form.Field>
-            <Form.Field path={path.name} showLabel={false} padHelpText={false} grow>
+            <Form.Field path={path.name} showLabel={false} showHelpText={false}>
               {(p) => (
                 <Input.Text
                   placeholder="Label name"
                   aria-label="Label name"
                   autoFocus
-                  full="x"
+                  grow
                   onKeyDown={onKeyDown}
                   {...p}
                 />

@@ -24,6 +24,7 @@ import {
 } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { Label } from "@/feature/label";
 import { createTestLabel, createTestLabelName } from "@/platform/label/testutil";
@@ -133,6 +134,8 @@ describe("Label.Settings", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Create" }));
     });
+    await waitFor(() => expect(field.getAttribute("aria-invalid")).toBe("true"));
+    await act(async () => await userEvent.hover(field));
     expect(
       await screen.findByText(`A label named "${existing.name}" already exists`),
     ).toBeTruthy();

@@ -45,6 +45,20 @@ describe("queries", () => {
     await remote.connect();
   });
 
+  describe("checkNewName", () => {
+    it("should name the enumeration that has the name in any case", async () => {
+      const { name } = await createEnumeration();
+      expect(await Enumeration.checkNewName(client, name.toUpperCase())).toBe(
+        `An enumeration named "${name}" already exists`,
+      );
+    });
+
+    it("should return nothing for a free name", async () => {
+      const { name } = await createEnumeration();
+      expect(await Enumeration.checkNewName(client, `${name}-2`)).toBeUndefined();
+    });
+  });
+
   describe("useRetrieve", () => {
     it("should show an entry edit from another client", async () => {
       const created = await createEnumeration();

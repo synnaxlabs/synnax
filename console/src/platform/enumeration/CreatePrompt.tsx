@@ -51,25 +51,25 @@ const Create = ({
       next.splice(to, 0, prev[from]);
       return next;
     });
-  const [error, setError] = useState<string>();
+  // Held with its name, so an answer for an earlier name never marks a later one.
+  const [refused, setRefused] = useState<{ name: string; message: string }>();
+  const trimmed = name.trim();
+  const error = refused?.name === trimmed ? refused.message : undefined;
   const handleError = Status.useErrorHandler();
   const { updateAsync, variant } = Enumeration.useCreate({
     beforeUpdate: async ({ client, data }) => {
-      const taken = await Enumeration.checkNewName(client, data.name);
-      setError(taken);
-      return taken == null;
+      const message = await Enumeration.checkNewName(client, data.name);
+      if (message == null) return true;
+      setRefused({ name: data.name, message });
+      return false;
     },
   });
   const loading = variant === "loading";
   Modals.useBusy(loading);
   Modals.useUnsaved(() => name !== initialName || !deep.equal(entries, initialEntries));
-  const handleChange = (next: string): void => {
-    setName(next);
-    setError(undefined);
-  };
   const handleCreate = (): void => {
-    const trimmed = name.trim();
-    if (trimmed === "") return setError("Name is required");
+    if (trimmed === "")
+      return setRefused({ name: trimmed, message: "Name is required" });
     const key = uuid.create();
     handleError(async () => {
       if ((await updateAsync({ key, name: trimmed, entries })) !== false) close(key);
@@ -88,7 +88,7 @@ const Create = ({
         >
           <Input.Text
             value={name}
-            onChange={handleChange}
+            onChange={setName}
             placeholder="Enumeration name"
             aria-label="Enumeration name"
             variant="text"
