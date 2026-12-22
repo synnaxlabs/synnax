@@ -103,6 +103,32 @@ describe("Enumeration.Settings", () => {
     );
   });
 
+  it("should show an error for a name that another enumeration has in any case", async () => {
+    const existing = await client.enumerations.create({
+      name: uniqueName("enumeration"),
+    });
+    await renderEnumerations();
+    await clickAndSettle("Create enumeration");
+    const field = await screen.findByLabelText("Enumeration name");
+    fireEvent.change(field, { target: { value: existing.name.toUpperCase() } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    const message = `An enumeration named "${existing.name}" already exists`;
+    expect(await screen.findByText(message)).toBeTruthy();
+    const name = uniqueName("enumeration");
+    fireEvent.change(field, { target: { value: name } });
+    expect(screen.queryByText(message)).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    await screen.findByRole("region", { name: `${name} entries` });
+    const found = await client.enumerations.retrieve({
+      where: { name: { eq: existing.name, caseInsensitive: true } },
+    });
+    expect(found.map(({ key }) => key)).toEqual([existing.key]);
+  });
+
   it("should list a new enumeration first before the Core answers", async () => {
     const prefix = uniqueName("order");
     await client.enumerations.create({ name: `${prefix}-a` });

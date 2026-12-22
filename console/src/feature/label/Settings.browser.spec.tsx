@@ -124,6 +124,30 @@ describe("Label.Settings", () => {
     );
   });
 
+  it("should show an error for a name that another label has in any case", async () => {
+    const existing = await createLabel();
+    await renderLabels();
+    await clickAndSettle("Create label");
+    const field = await screen.findByPlaceholderText("Label name");
+    fireEvent.change(field, { target: { value: existing.name.toUpperCase() } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    expect(
+      await screen.findByText(`A label named "${existing.name}" already exists`),
+    ).toBeTruthy();
+    const name = createTestLabelName(client);
+    fireEvent.change(field, { target: { value: name } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    await screen.findByText(name);
+    const labels = await client.labels.retrieve({
+      where: { name: { eq: existing.name, caseInsensitive: true } },
+    });
+    expect(labels.map(({ key }) => key)).toEqual([existing.key]);
+  });
+
   it("should list a new label first until the page closes", async () => {
     const prefix = uniqueName("order");
     await createLabel(`${prefix}-a`);

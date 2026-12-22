@@ -11,6 +11,7 @@
 import {
   type color as _color,
   label,
+  PathError,
   ranger,
   type resource,
   status,
@@ -87,12 +88,25 @@ export const ZERO_CREATE_FORM_VALUES: z.infer<typeof createFormSchema> = {
   },
 };
 
-/** A form that creates a label when the caller saves it. */
+/**
+ * A form that creates a label when the caller saves it. A name that another label has
+ * in any case shows an error at the name field, and the form creates nothing.
+ */
 export const useCreateForm = Flux.createForm<null, typeof createFormSchema>({
   name: RESOURCE_NAME,
   initialValues: ZERO_CREATE_FORM_VALUES,
   schema: createFormSchema,
   update: async ({ client, value, reset }) => {
+    const { name } = value();
+    const [taken] = await client.labels.retrieve({
+      where: { name: { eq: name, caseInsensitive: true } },
+      limit: 1,
+    });
+    if (taken != null)
+      throw new PathError(
+        "name",
+        new ValidationError(`a label named "${taken.name}" already exists`),
+      );
     reset(await client.labels.create(value()));
   },
 });

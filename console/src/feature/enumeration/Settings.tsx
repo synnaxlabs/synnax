@@ -166,9 +166,20 @@ interface CreateFormProps {
 
 const CreateForm = ({ onCreated }: CreateFormProps): ReactElement => {
   const { close, creating, created } = Collection.useCreate();
-  const { updateAsync, variant } = Enumeration.useCreate();
-  const handleError = Status.useErrorHandler();
   const [name, setName] = useState("");
+  const [error, setError] = useState<string>();
+  const { updateAsync, variant } = Enumeration.useCreate({
+    beforeUpdate: async ({ client, data }) => {
+      const taken = await Enumeration.checkNewName(client, data.name);
+      setError(taken);
+      return taken == null;
+    },
+  });
+  const handleError = Status.useErrorHandler();
+  const handleChange = (next: string): void => {
+    setName(next);
+    setError(undefined);
+  };
   const handleSave = (): void => {
     const trimmed = name.trim();
     if (trimmed === "" || variant === "loading") return;
@@ -193,15 +204,22 @@ const CreateForm = ({ onCreated }: CreateFormProps): ReactElement => {
   return (
     <Collection.CreateFrame>
       <Flex.Box x align="center" gap="medium">
-        <Input.Text
-          value={name}
-          onChange={setName}
-          placeholder="Enumeration name"
-          aria-label="Enumeration name"
-          autoFocus
+        <Input.Item
+          showLabel={false}
+          helpText={error}
+          status={error == null ? undefined : "error"}
           grow
-          onKeyDown={onKeyDown}
-        />
+        >
+          <Input.Text
+            value={name}
+            onChange={handleChange}
+            placeholder="Enumeration name"
+            aria-label="Enumeration name"
+            autoFocus
+            full="x"
+            onKeyDown={onKeyDown}
+          />
+        </Input.Item>
         <Collection.CreateActions onSave={handleSave} status={variant} />
       </Flex.Box>
     </Collection.CreateFrame>

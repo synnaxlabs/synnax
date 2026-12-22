@@ -53,7 +53,13 @@ const Create = ({
     });
   const [error, setError] = useState<string>();
   const handleError = Status.useErrorHandler();
-  const { updateAsync, variant } = Enumeration.useCreate();
+  const { updateAsync, variant } = Enumeration.useCreate({
+    beforeUpdate: async ({ client, data }) => {
+      const taken = await Enumeration.checkNewName(client, data.name);
+      setError(taken);
+      return taken == null;
+    },
+  });
   const loading = variant === "loading";
   Modals.useBusy(loading);
   Modals.useUnsaved(() => name !== initialName || !deep.equal(entries, initialEntries));
