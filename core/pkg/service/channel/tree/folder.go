@@ -132,8 +132,9 @@ func (s *Service) PrepareRenameGroup(
 // opts, and the token that ApplyMoveGroups checks. Each Arc and calculation whose text
 // names a path below a moved folder is an entry, as PlanRenameGroup lists it. A pick
 // that names an entry or that is not a choice, or a group or parent that is not a
-// channel folder, fails with a validation error. pass is what PrepareMoveGroups
-// prepared, or nil.
+// channel folder, fails with a validation error. A move onto a name that is taken fails
+// as group.Service.CheckMove does, so a name whose holder opts.Allowed refuses fails
+// only at the apply. pass is what PrepareMoveGroups prepared, or nil.
 func (s *Service) PlanMoveGroups(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -145,6 +146,11 @@ func (s *Service) PlanMoveGroups(
 	e := moveEdit(groups, parent)
 	p, _, err := s.planEdit(ctx, snap, e, pass, opts)
 	if err != nil {
+		return impact.Plan{}, err
+	}
+	if err = s.cfg.Group.CheckMove(
+		ctx, snap, groups, parent, opts.Allowed,
+	); err != nil {
 		return impact.Plan{}, err
 	}
 	if p.Token, err = s.token(ctx, snap, e.kind, p, e.values...); err != nil {

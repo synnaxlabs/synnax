@@ -1459,17 +1459,7 @@ func (s *Service) CheckRename(
 	if err != nil || !found {
 		return err
 	}
-	if allowed != nil {
-		id := resource.ID{Type: resource.Type(holder.Table), Key: holder.Key}
-		if ok, err := allowed(id); err != nil || !ok {
-			return err
-		}
-	}
-	return nameTaken(gorp.UniqueError{
-		Space:  group.SiblingSpace(resource.TypeChannel),
-		Holder: holder,
-		Value:  place,
-	}, []group.Sibling{place}, nil)
+	return checkHolder(place, holder, allowed)
 }
 
 // checkChainedRenames returns the clash of a rename of a channel to the name that

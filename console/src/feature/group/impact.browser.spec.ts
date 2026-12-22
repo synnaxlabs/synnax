@@ -798,6 +798,23 @@ describe("folder impact dialog", () => {
       ]);
     });
 
+    it("should refuse a move onto a taken name before it lists a program to edit", async () => {
+      const top = await createFolder();
+      const from = await createFolder(top);
+      const to = await createFolder(top);
+      const ch = await createChannel(from);
+      await createChannel(to, ch.name);
+      const program = await createProgram(pathOf(top.name, from.name, ch.name));
+      await renderChannelTree(top);
+      await openRow(from.name, ch.name);
+      dragOnto(getTreeRow(ch.name), getTreeRow(to.name));
+      await screen.findByText(
+        `A channel named ${ch.name} already exists in the same group`,
+      );
+      expect(screen.queryByText(program.name)).toBeNull();
+      expect(await channelKeysIn(from)).toEqual([ch.key]);
+    });
+
     it("should note a rename by another viewer while the move dialog asks", async () => {
       const top = await createFolder();
       const folder = await createFolder(top);

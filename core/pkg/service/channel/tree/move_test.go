@@ -544,6 +544,41 @@ var _ = Describe("Move", func() {
 			}}))
 		})
 
+		It("Should refuse a move onto a name that the folder holds", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx, nil)
+			held := create(ctx, UniqueChannelName(), &g)
+			live := create(ctx, held.Name, nil)
+			Expect(svc.PlanMove(
+				ctx,
+				db,
+				[]channel.Key{live.Key()},
+				&g.Key,
+				nil,
+				impact.PlanOptions{},
+			)).Error().To(MatchError(
+				"0.name: a channel named " + held.Name +
+					" already exists in the same group",
+			))
+		})
+
+		It("Should plan a move onto a name whose holder is hidden, and refuse the "+
+			"apply", func(ctx SpecContext) {
+			g := createFolder(ctx, nil)
+			held := create(ctx, UniqueChannelName(), &g)
+			live := create(ctx, held.Name, nil)
+			keys := []channel.Key{live.Key()}
+			planned := plan(ctx, keys, &g, impact.PlanOptions{
+				Allowed: allowing(func(id resource.ID) bool {
+					return id != channel.ResourceID(held.Key())
+				}),
+			})
+			Expect(move(ctx, keys, &g, impact.ApplyOptions{Token: planned.Token})).
+				Error().To(MatchError(validate.ErrValidation))
+			Expect(groupOf(ctx, live.Key())).To(BeNil())
+		})
+
 		It("Should refuse a group that is not a channel folder", func(
 			ctx SpecContext,
 		) {

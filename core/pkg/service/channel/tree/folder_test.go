@@ -537,6 +537,48 @@ var _ = Describe("Folder edits", Ordered, func() {
 			))
 		})
 
+		It("Should refuse a move onto a name that the parent holds", func(
+			ctx SpecContext,
+		) {
+			parent := createFolder(ctx, nil)
+			g := createFolder(ctx, nil)
+			held := createFolder(ctx, &parent)
+			MustSucceed(rename(ctx, held, g.Name, impact.ApplyOptions{}))
+			Expect(svc.PlanMoveGroups(
+				ctx,
+				db,
+				[]group.Key{g.Key},
+				&parent.Key,
+				nil,
+				impact.PlanOptions{},
+			)).Error().To(MatchError(
+				"name: a group named " + g.Name + " already exists in the same group",
+			))
+		})
+
+		It("Should plan a move onto a name whose holder is hidden, and refuse the "+
+			"apply", func(ctx SpecContext) {
+			parent := createFolder(ctx, nil)
+			g := createFolder(ctx, nil)
+			held := createFolder(ctx, &parent)
+			MustSucceed(rename(ctx, held, g.Name, impact.ApplyOptions{}))
+			keys := []group.Key{g.Key}
+			planned := MustSucceed(svc.PlanMoveGroups(
+				ctx,
+				db,
+				keys,
+				&parent.Key,
+				nil,
+				impact.PlanOptions{Allowed: func(id resource.ID) (bool, error) {
+					return id != held.ResourceID(), nil
+				}},
+			))
+			Expect(move(ctx, keys, &parent.Key, impact.ApplyOptions{
+				Token: planned.Token,
+			})).Error().To(MatchError(validate.ErrValidation))
+			Expect(retrieve(ctx, g).Parent).To(BeNil())
+		})
+
 		DescribeTable(
 			"Should refuse a group or parent that is not a channel folder",
 			func(ctx SpecContext, otherIsParent bool) {
