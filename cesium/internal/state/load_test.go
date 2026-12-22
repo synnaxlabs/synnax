@@ -220,8 +220,9 @@ var _ = Describe("Load", func() {
 				Expect(a.durable(
 					[]log.Record{&log.Drop{Key: 2}, &log.Drop{Key: 1}},
 				)).To(Succeed())
+				// The next open reads the count of the applied drops.
+				Expect(s.Settle()).To(Succeed())
 			}
-			Expect(s.Settle()).To(Succeed())
 		})
 		loadPairs(s, []uint32{1, 2}, 20000, false)
 		stop.Store(true)
