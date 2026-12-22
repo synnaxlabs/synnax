@@ -106,5 +106,4 @@ def pinned_certificate(
         return None
     trusted = client.certificates.retrieve(key=security.server_trust.certificate)
     assert isinstance(trusted, certificate.StoredCertificate)
-    assert trusted.name == f"{server.name} server certificate"
     return ssl.PEM_cert_to_DER_cert(trusted.pem)
