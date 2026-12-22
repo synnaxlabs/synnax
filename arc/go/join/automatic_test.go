@@ -11,6 +11,7 @@ package join_test
 
 import (
 	"encoding/json/v2"
+	"fmt"
 	"maps"
 	"math"
 	"math/rand/v2"
@@ -744,8 +745,32 @@ var _ = Describe("Join with no primary", func() {
 			newest := map[uint32]telem.Alignment{}
 			for k, o := range want {
 				domain := o.Number.DomainIndex()
-				if n, ok := newest[domain]; ok {
-					Expect(o.Number).To(BeNumerically(">", n), "output %d", k)
+				if n, ok := newest[domain]; ok && o.Number <= n {
+					for q := 0; q <= k; q++ {
+						if q < k-3 && want[q].Number < o.Number-3 ||
+							want[q].Number.DomainIndex() != domain {
+							continue
+						}
+						line := fmt.Sprintf(
+							"DIAG run=%d q=%d t=%d n=%d",
+							run,
+							q,
+							want[q].Stamp,
+							want[q].Number.SampleIndex(),
+						)
+						for i, in := range inputs {
+							kk := want[q].Samples[i]
+							line += fmt.Sprintf(
+								" | c%d t%d n%d/%d",
+								in.clocks[kk],
+								in.stamps[kk],
+								in.numbers[kk].DomainIndex(),
+								in.numbers[kk].SampleIndex(),
+							)
+						}
+						fmt.Println(line)
+					}
+					Fail("diag")
 				}
 				newest[domain] = o.Number
 			}
