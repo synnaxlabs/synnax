@@ -779,7 +779,7 @@ func (p *Plugin) processFieldForTranslation(
 
 	isOptional := field.Optional
 	isOptionalStruct := isOptional &&
-		(isStructType(field.Type, data.table) || isUnionType(field.Type, data.table))
+		isMessageType(field.Type, data.table)
 	isOptionalEnum := isOptional && isEnumType(field.Type, data.table)
 
 	forwardExpr, backwardExpr, backwardCast, hasError, hasBackwardError := p.generateFieldConversion(
@@ -800,7 +800,7 @@ func (p *Plugin) processFieldForTranslation(
 		HasError:         hasError,
 		HasBackwardError: hasBackwardError,
 		IsMessage: !isOptional && !arrays.IsArray(field.Type, data.table) &&
-			(isStructType(field.Type, data.table) || isUnionType(field.Type, data.table)),
+			isMessageType(field.Type, data.table),
 	}
 
 	typeRef := dealiasPrimitive(field.Type, data.table)
@@ -1091,6 +1091,16 @@ func (p *Plugin) buildMapElementConversion(
 	if !ok {
 		return nil
 	}
+	if d, ok := p.resolveDistinctStruct(valArg, data); ok {
+		return &mapValueConversionData{
+			GoMapType:         fmt.Sprintf("map[%s]%s", keyType, d.goType),
+			PBMapType:         fmt.Sprintf("map[%s]*%s", keyType, d.translator),
+			ForwardValueExpr:  d.forward("v"),
+			BackwardValueExpr: d.backward("v"),
+			ForwardHasError:   d.hasError,
+			BackwardHasError:  d.hasError,
+		}
+	}
 	if form, isDistinct := resolved.Form.(resolution.DistinctForm); isDistinct {
 		return p.distinctMapElementConversion(keyType, resolved, form, data)
 	}
@@ -1307,7 +1317,7 @@ func (p *Plugin) processGenericFieldForTranslation(
 		parentStruct,
 	)
 	isOptionalStruct := isOptional &&
-		(isStructType(typeRef, data.table) || isUnionType(typeRef, data.table))
+		isMessageType(typeRef, data.table)
 
 	fd := fieldTranslatorData{
 		GoName:           goName,
@@ -1622,6 +1632,14 @@ func (p *Plugin) namedTypeConversion(
 		)
 		return f, b, "", true, true
 	case resolution.DistinctForm:
+		if d, ok := p.resolveDistinctStruct(typeRef, data); ok {
+			deref := ""
+			if field.Optional {
+				deref = "*"
+			}
+			return d.forward(deref + goFieldName), d.backward(pbFieldName), "",
+				d.hasError, d.hasError
+		}
 		if base, _, ok := resolution.Dealias(form.Base, data.table); ok {
 			if _, isStruct := base.Form.(resolution.StructForm); isStruct {
 				f, b, c, hasErr := p.generateStructConversion(
@@ -1756,6 +1774,103 @@ func (p *Plugin) generateStructConversion(
 		pbField,
 	)
 	return forward, backward, "", !isHand(actualStruct, data.table)
+}
+
+// distinctStruct holds what a distinct type over a struct needs to translate through
+// the translators of the struct, since a Go distinct type converts to its base by a
+// cast.
+type distinctStruct struct {
+	// goType is the distinct type, and baseGoType the struct it is defined over.
+	goType, baseGoType string
+	// translator prefixes the struct's ToPB and FromPB, and names its proto message.
+	translator string
+	// hasError is true when the struct's translators return an error.
+	hasError bool
+}
+
+// resolveDistinctStruct returns the translation of ref when it resolves to a distinct
+// type over a struct, and false otherwise or when either type has type parameters.
+func (p *Plugin) resolveDistinctStruct(
+	ref resolution.TypeRef,
+	data *templateData,
+) (distinctStruct, bool) {
+	resolved, _, ok := resolution.Dealias(ref, data.table)
+	if !ok {
+		return distinctStruct{}, false
+	}
+	form, ok := resolved.Form.(resolution.DistinctForm)
+	if !ok || len(form.TypeParams) > 0 {
+		return distinctStruct{}, false
+	}
+	base, baseRef, ok := resolution.Dealias(form.Base, data.table)
+	if !ok || len(baseRef.TypeArgs) > 0 {
+		return distinctStruct{}, false
+	}
+	if baseForm, isStruct := base.Form.(resolution.StructForm); !isStruct ||
+		baseForm.IsGeneric() {
+		return distinctStruct{}, false
+	}
+	goType, ok := p.qualifiedDistinctGoName(resolved, data)
+	if !ok {
+		return distinctStruct{}, false
+	}
+	prefix, name := p.resolvePBTranslatorInfo(base, data)
+	return distinctStruct{
+		goType: goType,
+		baseGoType: p.resolveGoTypeLiteral(
+			resolution.TypeRef{Name: base.QualifiedName},
+			data,
+		),
+		translator: prefix + name,
+		hasError:   !isHand(base, data.table),
+	}, true
+}
+
+// forward returns the conversion of the Go value v to its proto message.
+func (d distinctStruct) forward(v string) string {
+	return fmt.Sprintf("%sToPB(%s(%s))", d.translator, d.baseGoType, v)
+}
+
+// backward returns the conversion of the proto message v to the distinct type, which
+// also returns an error when hasError is true.
+func (d distinctStruct) backward(v string) string {
+	if !d.hasError {
+		return fmt.Sprintf("%s(%sFromPB(%s))", d.goType, d.translator, v)
+	}
+	return fmt.Sprintf(
+		"func() (%s, error) { b, err := %sFromPB(%s); return %s(b), err }()",
+		d.goType,
+		d.translator,
+		v,
+		d.goType,
+	)
+}
+
+// arrayConversion returns the element by element conversion of an array of the
+// distinct type.
+func (d distinctStruct) arrayConversion(
+	goField, pbField string,
+	data *templateData,
+) (forward, backward string) {
+	data.AddExternal("github.com/samber/lo")
+	pbType := "*" + d.translator
+	if !d.hasError {
+		return fmt.Sprintf(
+				"lo.Map(%s, func(v %s, _ int) %s { return %s })",
+				goField, d.goType, pbType, d.forward("v"),
+			), fmt.Sprintf(
+				"lo.Map(%s, func(v %s, _ int) %s { return %s })",
+				pbField, pbType, d.goType, d.backward("v"),
+			)
+	}
+	return fmt.Sprintf(
+			"lo.MapErr(%s, func(v %s, _ int) (%s, error) { return %s })",
+			goField, d.goType, pbType, d.forward("v"),
+		), fmt.Sprintf(
+			"lo.MapErr(%s, func(v %s, _ int) (%s, error) { "+
+				"b, err := %sFromPB(v); return %s(b), err })",
+			pbField, pbType, d.goType, d.translator, d.goType,
+		)
 }
 
 // isHand reports whether s converts through hand-written pb translators, which return
@@ -2111,6 +2226,10 @@ func (p *Plugin) elementArrayConversion(
 	if dealiased && isHand(elem, data.table) {
 		f, b := p.handArrayConversion(elem, elemRef, data, goField, pbField)
 		return f, b, false, false
+	}
+	if d, ok := p.resolveDistinctStruct(elemType, data); ok {
+		f, b := d.arrayConversion(goField, pbField, data)
+		return f, b, d.hasError, d.hasError
 	}
 	if dealiased {
 		if f, b, converted := p.namedArrayConversion(
@@ -2800,6 +2919,20 @@ func isUnionType(typeRef resolution.TypeRef, table *resolution.Table) bool {
 	}
 	_, isUnion := resolved.Form.(resolution.UnionForm)
 	return isUnion
+}
+
+// isMessageType reports whether proto holds a value of typeRef as a message: a struct,
+// a union, or a distinct type over a struct.
+func isMessageType(typeRef resolution.TypeRef, table *resolution.Table) bool {
+	if isStructType(typeRef, table) || isUnionType(typeRef, table) {
+		return true
+	}
+	resolved, _, ok := resolution.Dealias(typeRef, table)
+	if !ok {
+		return false
+	}
+	form, isDistinct := resolved.Form.(resolution.DistinctForm)
+	return isDistinct && isStructType(form.Base, table)
 }
 
 func isStructType(typeRef resolution.TypeRef, table *resolution.Table) bool {

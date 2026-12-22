@@ -1866,6 +1866,51 @@ var _ = Describe("Go PB Plugin", func() {
 			)
 		})
 
+		DescribeTable(
+			"Should translate a distinct type over a struct through the struct",
+			func(field string, expected ...string) {
+				resp := MustGenerate(`
+					@go output "core/pkg/service/thing"
+					@pb
+
+					Pair struct {
+						value uint32
+					}
+
+					Wrapped Pair
+
+					Thing struct {
+						key uuid
+						`+field+`
+					}
+				`, "thing", loader, pbPlugin)
+				ExpectContent(resp, "translator.gen.go").
+					ToBeValidGoSource().
+					ToContain(expected...).
+					ToNotContain("Items: r.Items", "r.Items = pb.Items", "pb.Items = r.Items")
+			},
+			Entry("a required field", "items Wrapped",
+				"itemsVal, err := PairToPB(thing.Pair(r.Items))",
+				"r.Items, err = func() (thing.Wrapped, error) { "+
+					"b, err := PairFromPB(pb.Items); return thing.Wrapped(b), err }()",
+			),
+			Entry("an optional field", "items Wrapped?",
+				"pb.Items, err = PairToPB(thing.Pair(*r.Items))",
+				"r.Items = &val",
+			),
+			Entry("an array", "items Wrapped[]",
+				"lo.MapErr(r.Items, func(v thing.Wrapped, _ int) (*Pair, error) { "+
+					"return PairToPB(thing.Pair(v)) })",
+				"lo.MapErr(pb.Items, func(v *Pair, _ int) (thing.Wrapped, error) { "+
+					"b, err := PairFromPB(v); return thing.Wrapped(b), err })",
+			),
+			Entry("a map value", "items map<string, Wrapped>",
+				"pb.Items = make(map[string]*Pair",
+				"converted, err := PairToPB(thing.Pair(v))",
+				"r.Items = make(map[string]thing.Wrapped",
+			),
+		)
+
 		Context("nested array of primitive", func() {
 			It("Should map each inner array as its own Go type", func() {
 				resp := MustGenerate(`

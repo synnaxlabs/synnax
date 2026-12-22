@@ -1082,6 +1082,38 @@ var _ = Describe("C++ PB Plugin", func() {
 			)
 		})
 
+		DescribeTable(
+			"Should convert a container of a distinct type over a struct as the struct",
+			func(field string, expected ...string) {
+				resp := MustGenerate(`
+					@cpp output "client/cpp/thing"
+					@pb output "core/pkg/service/thing/pb"
+
+					Pair struct {
+						value uint32
+					}
+
+					Wrapped Pair
+
+					Thing struct {
+						`+field+`
+					}
+				`, "thing", loader, pbPlugin)
+				ExpectContent(resp, "proto.gen.h").
+					ToContain(expected...).
+					ToNotContain("pb.add_items(item)", "cpp.items.push_back(item)",
+						"(*pb.mutable_items())[k] = v;")
+			},
+			Entry("an array", "items Wrapped[]",
+				"auto [v, err] = item.to_proto();",
+				"x::pb::from_proto_repeated<Pair>(cpp.items, pb.items())",
+			),
+			Entry("a map value", "items map<string, Wrapped>",
+				"auto [pb_v, err] = v.to_proto();",
+				"auto [cpp_v, err] = Pair::from_proto(v);",
+			),
+		)
+
 		Context("nested array handling (array of arrays)", func() {
 			It(
 				"Should use wrapper messages for nested arrays via alias",
