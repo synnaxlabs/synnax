@@ -129,9 +129,9 @@ export {
   type CrudeTimeSpan,
   type CrudeTimeStamp,
   DataType,
-  decodeVideoFrame,
+  decodeVideoSample,
   Density,
-  encodeVideoFrame,
+  encodeVideoSample,
   MultiSeries,
   Rate,
   Series,
@@ -143,7 +143,7 @@ export {
   type TimeZone,
   type TypedArray,
   VideoCodec,
-  type VideoFrame,
+  type VideoSample,
 } from "@synnaxlabs/x";
 
 export type Policy = access.policy.Policy;

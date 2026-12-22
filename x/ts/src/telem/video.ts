@@ -13,7 +13,7 @@ const HEADER_SIZE = 2;
 const KEYFRAME_FLAG = 1;
 
 /** One frame of encoded video, the content of a sample of a VIDEO series. */
-export interface VideoFrame {
+export interface VideoSample {
   /**
    * One access unit in Annex B form. That of a keyframe starts with the parameter sets
    * that a decoder needs.
@@ -25,11 +25,11 @@ export interface VideoFrame {
 }
 
 /** @returns the sample of a VIDEO series that holds the frame. */
-export const encodeVideoFrame = ({
+export const encodeVideoSample = ({
   data,
   codec,
   keyframe,
-}: VideoFrame): Uint8Array<ArrayBuffer> => {
+}: VideoSample): Uint8Array<ArrayBuffer> => {
   const sample = new Uint8Array(HEADER_SIZE + data.length);
   sample[0] = keyframe ? KEYFRAME_FLAG : 0;
   sample[1] = codec;
@@ -41,7 +41,7 @@ export const encodeVideoFrame = ({
  * @returns the frame in a sample of a VIDEO series. Its data is a view of the sample.
  * @throws if the sample is shorter than its header, or if its codec is unknown.
  */
-export const decodeVideoFrame = (sample: Uint8Array): VideoFrame => {
+export const decodeVideoSample = (sample: Uint8Array): VideoSample => {
   const [flags, code] = sample;
   if (flags == null || code == null)
     throw new Error(

@@ -265,7 +265,7 @@ export class DataType
    * 0x00 (false) and 0x01 (true). */
   static readonly BOOLEAN = new DataType(dataTypeNameZ.enum.boolean);
   /** Represents an encoded video data type. Each sample is one frame, which
-   * encodeVideoFrame writes and decodeVideoFrame reads. Frames have an unknown density
+   * encodeVideoSample writes and decodeVideoSample reads. Frames have an unknown density
    * and are encoded as uint32-length-prefixed samples. */
   static readonly VIDEO = new DataType(dataTypeNameZ.enum.video);
 

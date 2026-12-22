@@ -16,15 +16,15 @@ import pytest
 from x import telem
 
 _VECTORS_PATH = (
-    pathlib.Path(__file__).parents[2] / "testdata" / "telem" / "video_frame.json"
+    pathlib.Path(__file__).parents[2] / "testdata" / "telem" / "video_sample.json"
 )
 """The frames that every language encodes and decodes."""
 
 _VECTORS = json.loads(_VECTORS_PATH.read_text(encoding="utf-8"))
 
 
-def _frame(vector: dict[str, Any]) -> telem.VideoFrame:
-    return telem.VideoFrame(
+def _frame(vector: dict[str, Any]) -> telem.VideoSample:
+    return telem.VideoSample(
         data=bytes.fromhex(vector["data"]),
         codec=telem.VideoCodec(vector["codec"]),
         keyframe=vector["keyframe"],
@@ -32,7 +32,7 @@ def _frame(vector: dict[str, Any]) -> telem.VideoFrame:
 
 
 @pytest.mark.telem
-class TestVideoFrame:
+class TestVideoSample:
     @pytest.mark.parametrize("vector", _VECTORS["frames"], ids=lambda v: v["name"])
     def test_encode(self, vector: dict[str, Any]) -> None:
         """Should encode a frame to its sample"""
@@ -42,13 +42,13 @@ class TestVideoFrame:
     def test_decode(self, vector: dict[str, Any]) -> None:
         """Should decode a sample to its frame"""
         sample = bytes.fromhex(vector["sample"])
-        assert telem.VideoFrame.decode(sample) == _frame(vector)
+        assert telem.VideoSample.decode(sample) == _frame(vector)
 
     @pytest.mark.parametrize("vector", _VECTORS["invalid"], ids=lambda v: v["name"])
     def test_decode_invalid(self, vector: dict[str, Any]) -> None:
         """Should raise a ValueError for a sample that holds no frame"""
         with pytest.raises(ValueError, match=vector["error"]):
-            telem.VideoFrame.decode(bytes.fromhex(vector["sample"]))
+            telem.VideoSample.decode(bytes.fromhex(vector["sample"]))
 
     def test_series(self) -> None:
         """Should keep the bytes of each sample in a series"""
