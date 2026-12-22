@@ -12,6 +12,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -413,6 +414,33 @@ std::vector<Stored> one_stored(const double value, const double second) {
         .err = x::errors::NIL,
     });
     return all;
+}
+
+/// @brief it should read the stored samples at the first stamp of an input with a time
+/// of its own, not at the arrival of a sample of a channel with none.
+TEST(JoinNode, OpensAtTheFirstStampOfATimedInput) {
+    Program setup(true, types::Kind::F64, true, true);
+    std::vector<std::tuple<std::vector<size_t>, std::int64_t, size_t>> reads;
+    ModuleConfig cfg;
+    cfg.clock = 1;
+    cfg.load = [&](const std::vector<size_t> &inputs,
+                   const x::telem::Timestamp at,
+                   const size_t before) {
+        reads.emplace_back(inputs, at.nanoseconds(), before);
+        std::promise<std::vector<Stored>> promise;
+        promise.set_value({});
+        return promise.get_future();
+    };
+    auto node = setup.create(cfg);
+    Counts counts;
+    auto ctx = counts.context();
+    setup.write(1, {5}, {100});
+    ASSERT_NIL(node->next(ctx));
+    EXPECT_TRUE(reads.empty());
+    setup.write(0, {1}, {98}, 0, 7);
+    ASSERT_NIL(node->next(ctx));
+    ASSERT_EQ(reads.size(), 1);
+    EXPECT_EQ(reads[0], std::tuple(std::vector<size_t>{0, 2}, secs(98), LOOK_BACK));
 }
 
 /// @brief it should hold the other inputs at a stamp that waits for a read, so that the

@@ -12,6 +12,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <exception>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -228,7 +229,7 @@ class Task final : public task::Task {
     /// fills it at each start and releases it at each stop, so a task built beside a
     /// running one takes no core.
     std::shared_ptr<x::thread::rt::Handle> rt_handle;
-    /// @brief computes calculated channels on the control thread.
+    /// @brief computes calculated channels, on the control thread and on timer_thread.
     Calculator calculator;
     /// @brief guards calculator while the control pipeline runs, wakes_at, and
     /// timer_closed. Only timer_thread competes with the control thread for it.
@@ -366,8 +367,13 @@ class Task final : public task::Task {
             }
             // The compute sets the next one.
             this->wakes_at.reset();
-            if (const auto err = this->compute(x::telem::Frame()))
-                LOG(ERROR) << "[arc] failed to write a calculation: " << err;
+            try {
+                if (const auto err = this->compute(x::telem::Frame()))
+                    LOG(ERROR) << "[arc] failed to write a calculation: " << err;
+            } catch (const std::exception &e) {
+                LOG(ERROR) << "[arc] failed to compute a calculation: " << e.what();
+                this->warn_while_running("Failed to compute a calculation", e.what());
+            }
         }
     }
 

@@ -157,7 +157,8 @@ private:
 
     /// @brief gives each series of frame that has the time of a group of a local writer
     /// the clock of that group in local_clocks in place of the group, and its time the
-    /// same one. The keys have the last node key, which no Core has.
+    /// same one. It also replaces the clock of a series whose index the bus knows. The
+    /// keys have the last node key, which no Core has.
     void name_groups(x::telem::Frame &frame) {
         if (frame.groups == nullptr) return;
         const auto clock_of = [&](const std::uint32_t group) {
@@ -406,7 +407,8 @@ private:
             this->calculations.size()
         );
         // A runtime sends the time of an output with no index beside its channels only
-        // when the output is stored, so a result that has a primary input loads as one.
+        // when the output is stored, so a result with a primary input, or with a clock
+        // of its own, loads as one.
         std::unordered_set<::arc::types::ChannelKey> timed;
         auto runtime_cfg = this->cfg;
         runtime_cfg.retrieve_channels =
@@ -658,12 +660,7 @@ public:
 
     /// @brief returns the time of the steady clock, in nanoseconds, which wakes_at and
     /// the joins use.
-    static std::int64_t now() {
-        return std::chrono::duration_cast<std::chrono::nanoseconds>(
-                   std::chrono::steady_clock::now().time_since_epoch()
-        )
-            .count();
-    }
+    static std::int64_t now() { return ::arc::stl::join::Module::steady_now(); }
 
     /// @brief returns the time of now at which a calculation has work to do with no
     /// further sample, or none. The caller then computes with an empty frame.

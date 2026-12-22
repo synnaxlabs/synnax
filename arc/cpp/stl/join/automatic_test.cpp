@@ -10,7 +10,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <limits>
@@ -200,9 +199,8 @@ struct LeadCase {
 };
 
 std::vector<LeadCase> lead_cases() {
-    const auto *model = std::getenv("LEAD_MODEL");
     std::vector<LeadCase> all;
-    for (const auto &c: cases(model != nullptr ? model : "x/testdata/hold/lead.json")) {
+    for (const auto &c: cases("x/testdata/hold/lead.json")) {
         if (!c.value("from", "").empty()) continue;
         LeadCase lead{
             .name = c["name"],

@@ -142,6 +142,8 @@ class Node : public runtime::node::Node {
     std::vector<size_t> inputs;
     /// @brief the data type of each input of the join, which its output has too.
     std::vector<x::telem::DataType> types;
+    /// @brief true for each input that pairs by arrival, whose stamps open no read.
+    std::vector<bool> arrival;
     size_t primary;
     /// @brief the inputs that the node has yet to load, and the read of their stored
     /// samples.
@@ -303,6 +305,7 @@ public:
         std::unique_ptr<Join> join,
         std::vector<size_t> inputs,
         std::vector<x::telem::DataType> types,
+        std::vector<bool> arrival,
         const size_t primary,
         std::vector<size_t> loads
     ):
@@ -311,6 +314,7 @@ public:
         join(std::move(join)),
         inputs(std::move(inputs)),
         types(std::move(types)),
+        arrival(std::move(arrival)),
         primary(primary),
         loads(std::move(loads)),
         live(this->inputs.size(), false),
@@ -339,7 +343,7 @@ public:
             if (time->empty()) continue;
             this->live[i] = true;
             if (i == this->primary) this->clock = data->clock;
-            if (!this->opened && !this->firsts[i].has_value())
+            if (!this->opened && !this->arrival[i] && !this->firsts[i].has_value())
                 this->firsts[i] = time->at<x::telem::Timestamp>(0);
         }
         this->open();
@@ -422,6 +426,7 @@ public:
         };
         std::vector<size_t> inputs(count);
         std::vector<x::telem::DataType> types(count);
+        std::vector<bool> arrivals(count);
         std::vector<size_t> loads;
         for (size_t i = 0; i < count; i++) {
             const auto name = "in_" + std::to_string(i);
@@ -446,6 +451,7 @@ public:
             );
             inputs[i] = idx;
             types[i] = *data_type;
+            arrivals[i] = arrival_timed;
             if (this->cfg.load && i != primary && !arrival_timed) loads.push_back(i);
         }
         auto [j, err] = Join::create(std::move(join_cfg));
@@ -457,6 +463,7 @@ public:
                 std::move(j),
                 std::move(inputs),
                 std::move(types),
+                std::move(arrivals),
                 primary,
                 std::move(loads)
             ),
@@ -464,7 +471,6 @@ public:
         };
     }
 
-private:
     /// @brief returns the time of the steady clock of the system, in nanoseconds.
     static std::int64_t steady_now() {
         return std::chrono::duration_cast<std::chrono::nanoseconds>(
