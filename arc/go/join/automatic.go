@@ -91,7 +91,6 @@ type auto struct {
 	newest []int
 	// counted is a buffer for the samples that the number of an output counts.
 	counted []sample
-	reads   map[uint32][]uint32
 }
 
 // timed is the timing of an input of a join with no primary.
@@ -136,7 +135,6 @@ func (j *Join) automate(cfg Config) error {
 		now:    cfg.Now,
 		passed: telem.TimeStampMin,
 		until:  telem.TimeStampMin,
-		reads:  cfg.Reads,
 	}
 	if a.to == 0 {
 		a.to = telem.TimeStampMax
@@ -538,9 +536,7 @@ func (j *Join) number(place int) telem.Alignment {
 		}
 	}
 	for _, i := range a.newest {
-		if !j.covered(i) {
-			a.counted = append(a.counted, a.inputs[i].held)
-		}
+		a.counted = append(a.counted, a.inputs[i].held)
 	}
 	return numberOf(a.counted)
 }
@@ -551,22 +547,6 @@ func (a *auto) newestOn(clock uint32) (int, bool) {
 	return slices.BinarySearchFunc(a.newest, clock, func(i int, clock uint32) int {
 		return cmp.Compare(a.inputs[i].held.clock, clock)
 	})
-}
-
-// covered reports whether the number of another input already tells the held sample of
-// input i: the other one is a calculation that reads the clock of i, and its held
-// sample is as new or newer.
-func (j *Join) covered(i int) bool {
-	a := j.auto
-	clock := a.inputs[i].held.clock
-	for _, k := range a.newest {
-		if by := a.inputs[k].held.clock; by != clock &&
-			slices.Contains(a.reads[by], clock) &&
-			j.inputs[k].heldStamp >= j.inputs[i].heldStamp {
-			return true
-		}
-	}
-	return false
 }
 
 // numberOf returns the alignment of an output that counted makes, in the order of

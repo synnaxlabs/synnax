@@ -47,8 +47,6 @@ type leadVector struct {
 	} `json:"inputs"`
 	From string `json:"from"`
 	To   string `json:"to"`
-	// Reads holds the clocks that the calculation of each clock reads.
-	Reads map[uint32][]uint32 `json:"reads"`
 	// Parts holds more bounds to read.
 	Parts [][2]string `json:"parts"`
 	// Series is how many series the outputs make.
@@ -149,7 +147,6 @@ func leadOutputs(out join.Output) []leadOutput {
 // join.Stop past to.
 func readLead(
 	inputs []leadInput,
-	reads map[uint32][]uint32,
 	from, to telem.TimeStamp,
 	size int,
 ) []leadOutput {
@@ -157,7 +154,6 @@ func readLead(
 	j := MustSucceed(join.New(join.Config{
 		Inputs:  floatInputs(len(inputs)),
 		Primary: join.Automatic,
-		Reads:   reads,
 		From:    from,
 		To:      to,
 	}))
@@ -204,14 +200,13 @@ func readLead(
 
 // streamLead gives a live join the samples of inputs in time order, each at its stamp,
 // and calls Next after each stamp and at each Wake.
-func streamLead(inputs []leadInput, reads map[uint32][]uint32) []leadOutput {
+func streamLead(inputs []leadInput) []leadOutput {
 	GinkgoHelper()
 	stamps := leadStamps(inputs)
 	now := stamps[0]
 	j := MustSucceed(join.New(join.Config{
 		Inputs:  floatInputs(len(inputs)),
 		Primary: join.Automatic,
-		Reads:   reads,
 		Live:    true,
 		Now:     func() telem.TimeStamp { return now },
 	}))
@@ -307,7 +302,7 @@ var _ = Describe("Lead vectors", func() {
 		}
 		for _, size := range []int{1, 7, 1 << 15} {
 			It("Should read history that "+v.Name, func() {
-				got := readLead(inputs(), v.Reads, parse(v.From), parse(v.To), size)
+				got := readLead(inputs(), parse(v.From), parse(v.To), size)
 				expectOutputs(got, v.Outputs)
 				if v.Series > 0 {
 					Expect(series(got)).To(Equal(v.Series))
@@ -316,13 +311,13 @@ var _ = Describe("Lead vectors", func() {
 		}
 		if v.From == "" {
 			It("Should stream samples in time order that "+v.Name, func() {
-				expectOutputs(streamLead(inputs(), v.Reads), v.Outputs)
+				expectOutputs(streamLead(inputs()), v.Outputs)
 			})
 		}
 		for _, r := range v.Parts {
 			It("Should read a part of "+v.Name, func() {
 				from, to := parse(r[0]), parse(r[1])
-				got := readLead(inputs(), v.Reads, from, to, 100)
+				got := readLead(inputs(), from, to, 100)
 				expectOutputs(got, between(v.Outputs, from, to))
 			})
 		}
@@ -558,14 +553,14 @@ var _ = Describe("Join with no primary", func() {
 			if len(want) == 0 {
 				return
 			}
-			expectOutputs(readLead(inputs, nil, 0, 0, 1+r.IntN(40)), want)
-			expectOutputs(streamLead(inputs, nil), want)
+			expectOutputs(readLead(inputs, 0, 0, 1+r.IntN(40)), want)
+			expectOutputs(streamLead(inputs), want)
 			first, last := want[0].Stamp, want[len(want)-1].Stamp
 			for range 8 {
 				from := first + telem.TimeStamp(r.Int64N(int64(last-first)+1))
 				to := from + 1 + telem.TimeStamp(r.Int64N(int64(last-from)+1))
 				expectOutputs(
-					readLead(inputs, nil, from, to, 1+r.IntN(40)),
+					readLead(inputs, from, to, 1+r.IntN(40)),
 					between(want, from, to),
 				)
 			}
@@ -584,7 +579,7 @@ var _ = Describe("Join with no primary", func() {
 			start := telem.NewAlignment(7, -first.SampleIndex()-1000)
 			in := numbered(1, start, stamps)
 			inputs := []leadInput{in, in}
-			got := readLead(inputs, nil, 0, 0, 1<<15)
+			got := readLead(inputs, 0, 0, 1<<15)
 			expectOutputs(got, leadReference(inputs))
 			Expect(series(got)).To(Equal(2))
 			Expect(got[999].Number.SampleIndex()).To(Equal(uint32(math.MaxUint32)))
@@ -607,7 +602,7 @@ var _ = Describe("Join with no primary", func() {
 			numbered(1, 0, stamps[0]),
 			numbered(2, telem.NewAlignment(1, 0), stamps[1]),
 		}
-		expectOutputs(readLead(inputs, nil, 0, 0, 1<<15), leadReference(inputs))
+		expectOutputs(readLead(inputs, 0, 0, 1<<15), leadReference(inputs))
 	})
 
 	It("Should not hold more than 65,536 samples of a live input behind a lead that "+
