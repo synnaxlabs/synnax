@@ -34,7 +34,7 @@ export const useToggleScanner = (rackKey: rack.Key) => {
       });
       const r = await client.racks.retrieve({ key: rackKey, includeStatus: true });
       const disabled = !Device.isScanDisabled(r, scanner);
-      const warning = await Device.setScanDisabled(client, scanner.key, disabled);
+      const warning = await Device.setScanDisabled(client, r, scanner.key, disabled);
       addStatus(
         warning ?? {
           variant: "success",

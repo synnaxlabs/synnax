@@ -5617,8 +5617,9 @@ var _ = Describe("Task", func() {
 				g.Expect(warned.Details.Running).To(BeTrue())
 			}).Should(Succeed())
 			Expect(count(telem.NewSeriesV[float32](3.5))).To(BeEquivalentTo(3))
-			Consistently(func(g Gomega) telem.TimeStamp { return current(g).Time },
-				"100ms").Should(Equal(warned.Time))
+			Consistently(func(g Gomega) telem.TimeStamp {
+				return current(g).Time
+			}).WithTimeout(100 * time.Millisecond).Should(Equal(warned.Time))
 		})
 
 		It("Should keep its data types and warn again after a stop and a start", func(

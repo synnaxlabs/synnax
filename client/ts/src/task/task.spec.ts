@@ -2338,7 +2338,8 @@ describe("Task", async () => {
     });
 
     describe("a command sent while the Driver is away", () => {
-      // The Driver sends the status of each task again when it is back, with no command.
+      // Once it is back, the Driver sends the status of each task again, with no
+      // command.
       const resent = (
         t: task.Task,
         running: boolean,

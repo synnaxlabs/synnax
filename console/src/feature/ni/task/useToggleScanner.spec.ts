@@ -7,10 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni, type rack, task } from "@synnaxlabs/client";
+import { ni, rack, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
-import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -19,6 +18,7 @@ import { NI } from "@/feature/ni";
 import { createRunningRack, startRackHeartbeat } from "@/platform/device/testutil";
 import {
   answerNextCommand,
+  awaitCommand,
   createTaskStatus,
   reportTaskRunning,
 } from "@/platform/task/testutil";
@@ -38,7 +38,9 @@ const createScanner = async (r: rack.Rack, config: { disabled?: boolean } = {}) 
 
 const createNIRackWithScanner = async () => {
   const r = await createRunningRack(client, "ni");
-  return { rack: r, scanTask: await createScanner(r) };
+  const scanTask = await createScanner(r);
+  await reportTaskRunning(client, scanTask);
+  return { rack: r, scanTask };
 };
 
 const renderToggle = async (rackKey: rack.Key) => {
@@ -141,37 +143,39 @@ describe("useToggleScanner", () => {
     expect(await isDisabled(scanTask.key)).toBe(true);
   });
 
-  it("should turn on a scanner whose earlier start was lost", async () => {
-    const r = await client.racks.create({
-      name: uniqueName("ni_rack"),
-      integrations: ["ni"],
-    });
-    const scanTask = await createScanner(r, { disabled: true });
-    const statusKey = id.create();
-    const reportDisabled = async () =>
-      await client.statuses.set(
-        createTaskStatus({
-          key: statusKey,
-          owner: task.resourceID(scanTask.key),
-          variant: "disabled",
-          message: "Scanner disabled",
-          details: { rack: r.key },
-        }),
-      );
-    await reportDisabled();
+  it("should keep the setting when the Driver goes away before it answers", async () => {
+    const { rack: r, scanTask } = await createNIRackWithScanner();
     const { toggle, expectNotification } = await renderToggle(r.key);
+    const commands = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+    onTestFinished(() => commands.close());
     await toggle();
-    await waitFor(async () => expect(await isDisabled(scanTask.key)).toBe(false));
-    onTestFinished(await startRackHeartbeat(client, r));
-    await reportDisabled();
-    // The client covers the status of the Driver with its own warning.
-    await waitFor(async () => {
-      const { status } = await client.tasks.retrieve({
-        key: scanTask.key,
-        includeStatus: true,
-      });
-      expect(status?.message).toBe("No response to the start command");
+    await awaitCommand(commands, scanTask.key, "start");
+    await client.statuses.set({
+      owner: rack.resourceID(r.key),
+      variant: "warning",
+      message: "Driver not running",
+      details: { running: false },
     });
+    await expectNotification({
+      variant: "warning",
+      message: "Setting saved, but the Driver did not take it",
+      description: expect.stringContaining("Driver not running"),
+    });
+    expect(await isDisabled(scanTask.key)).toBe(true);
+  });
+
+  it("should turn on a scanner whose earlier start was lost", async () => {
+    const { rack: r, scanTask } = await createNIRackWithScanner();
+    // The client covers the disabled status of the Driver with this warning.
+    await client.statuses.set(
+      createTaskStatus({
+        owner: task.resourceID(scanTask.key),
+        variant: "warning",
+        message: "No response to the start command",
+        details: { rack: r.key },
+      }),
+    );
+    const { toggle, expectNotification } = await renderToggle(r.key);
     const { answered } = await answerNextCommand(client, scanTask, { type: "start" });
     await toggle();
     await answered;

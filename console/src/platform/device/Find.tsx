@@ -106,7 +106,7 @@ const ScannerState = ({
             onClick={() =>
               handleError(async () => {
                 if (client == null) throw new DisconnectedError();
-                const warning = await setScanDisabled(client, scanner.key, false);
+                const warning = await setScanDisabled(client, r, scanner.key, false);
                 if (warning != null) addStatus(warning);
               }, "Failed to turn on scanning")
             }

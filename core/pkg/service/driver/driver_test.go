@@ -2251,7 +2251,9 @@ var _ = Describe("Driver", func() {
 				t := newTask(embeddedRackKey(ctx))
 				t.Config = map[string]any{"routing_key": routingKey1}
 				taskKey.Store(t.Key)
-				createTask(ctx, t)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return taskService.NewWriter(tx).Create(ctx, &t)
+				})).To(Succeed())
 				writeCommand(
 					ctx,
 					task.Command{Task: t.Key, Type: "start", Key: "cmd-1"},

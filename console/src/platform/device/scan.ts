@@ -30,39 +30,41 @@ export const isScanDisabled = (
   return scanDisabledZ.safeParse(config).data?.disabled === true;
 };
 
+const NOT_TAKEN = "Setting saved, but the Driver did not take it";
+
+const notTaken = (reason: string = ""): status.Crude => ({
+  variant: "warning",
+  message: NOT_TAKEN,
+  description: `The setting applies when the Driver starts again. If the Driver comes back without a restart, set it again. ${reason}`,
+});
+
 /**
- * Turns a scanner off or on. The Driver takes a saved setting only on a start, so this
- * saves the setting and starts the scanner. When the Driver answers with an error, this
- * saves the opposite setting, which is what the scanner then does.
- * @returns a warning to show when the Driver did not answer. The setting stays saved.
+ * Turns a scanner of the rack r off or on. The Driver takes a saved setting only on a
+ * start, so this saves the setting and starts the scanner. When the Driver answers with
+ * an error, this saves the opposite setting, which is what the scanner then does.
+ * @returns a warning to show when the Driver is away or did not answer. The setting
+ * stays saved.
  * @throws if the Driver answers with an error.
  */
 export const setScanDisabled = async (
   client: Synnax,
+  r: rack.Payload,
   scanner: task.Key,
   disabled: boolean,
 ): Promise<status.Crude | null> => {
-  const save = async (value: boolean): Promise<void> =>
+  const save = async (value: boolean): Promise<void> => {
     await client.tasks.dispatch(
       scanner,
       task.set({ path: ["config", "disabled"], value }),
     );
+  };
   await save(disabled);
+  if (!Rack.isReady(r)) return notTaken(r.status?.description);
   let reply: task.Status;
   try {
-    reply = await client.tasks.executeCommandSync({
-      task: scanner,
-      type: "start",
-      name: "the scanner",
-    });
+    reply = await client.tasks.executeCommandSync({ task: scanner, type: "start" });
   } catch (error) {
-    const message = "Setting saved, but the Driver did not take it";
-    const { description } = status.fromException(error, message);
-    return {
-      variant: "warning",
-      message,
-      description: `The setting applies when the Driver starts again. If the Driver comes back without a restart, set it again. ${description}`,
-    };
+    return notTaken(status.fromException(error, NOT_TAKEN).description);
   }
   if (reply.variant !== "error") return null;
   try {

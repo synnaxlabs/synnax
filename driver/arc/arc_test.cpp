@@ -1679,11 +1679,10 @@ TEST(ArcErrorHandling, WarnsWhenChannelBecomesFloat) {
     retyped_in.data_type = x::telem::FLOAT32_T;
     auto retyped_out = io.output_ch;
     retyped_out.data_type = x::telem::FLOAT64_T;
-    const auto res = ASSERT_NIL_P(
-        synnax::channel::RetrieveResponse{
-            .channels = {io.input_idx, retyped_in, io.output_idx, retyped_out}
-        }.to_proto()
-    );
+    const synnax::channel::RetrieveResponse retyped{
+        .channels = {io.input_idx, retyped_in, io.output_idx, retyped_out}
+    };
+    const auto res = ASSERT_NIL_P(retyped.to_proto());
     client->channels = synnax::channel::Client(
         std::make_shared<freighter::testutil::UnaryClient<
             ::grpc::channel::RetrieveRequest,
