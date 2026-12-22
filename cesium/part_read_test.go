@@ -1491,9 +1491,8 @@ var _ = Describe("Claims over parts", func() {
 		It("Should check a handoff against the records that parts hold", func(
 			ctx SpecContext,
 		) {
-			// The claim of to starts at its own start, since the last commit of the key
-			// is
-			// before the part.
+			// The last commit of the key is before the part, so the claim of to starts
+			// at the start of to.
 			Expect(write(ctx, db, 500*telem.MillisecondTS, telem.UnaryFrame(
 				cesium.ChannelKey(1),
 				telem.NewSeriesV(500*telem.MillisecondTS),

@@ -2504,11 +2504,49 @@ var _ = Describe("Writer", func() {
 			) {
 				id := MustSucceed(w.NewSegment(5))
 				n := MustSucceed(w.NewAlignment())
-				c := commit(3, n, 0, 120, 130, slot(id, 16))
+				c := commit(2, n, 0, 120, 130, slot(id, 16))
 				Expect(w.Commit(nil, c)).Error().To(Succeed())
 				Expect(w.TakeBack()).Error().To(Succeed())
 				Expect(w.Close()).To(Succeed())
 			}),
+		)
+
+		It("Should claim from the last commit of a key that the last stretch of its "+
+			"holder left out", func(ctx SpecContext) {
+			first, w := open(clockWriter(100, false, 5, 6)), inheriting(105, 5, 6)
+			five, six := MustSucceed(
+				first.NewSegment(5),
+			), MustSucceed(
+				first.NewSegment(6),
+			)
+			n := MustSucceed(first.NewAlignment())
+			Expect(first.Commit(nil, commit(2, n, 0, 100, 110, slot(five, 16),
+				slot(six, 16)))).Error().To(Succeed())
+			n = MustSucceed(first.NewAlignment())
+			Expect(first.Commit(nil, commit(2, n, 0, 120, 130, slot(five, 32)))).
+				Error().To(Succeed())
+			Expect(first.Close()).To(Succeed())
+			Expect(w.ClaimFree(ctx, []uint32{6})).To(Equal([]uint32{6}))
+		})
+
+		It(
+			"Should claim from the end of a segment that a silent holder took over from "+
+				"a bounded writer",
+			func(ctx SpecContext) {
+				first := open(clockWriter(100, true, 5))
+				id, n := MustSucceed(
+					first.NewSegment(5),
+				), MustSucceed(
+					first.NewAlignment(),
+				)
+				c := commit(2, n, 0, 100, 110, slot(id, 16))
+				Expect(first.Commit(nil, c)).Error().To(Succeed())
+				durable(create(id, 5, 5), c)
+				Expect(first.Close()).To(Succeed())
+				silent, w := open(clockWriter(200, false, 5)), inheriting(105, 5)
+				Expect(silent.Close()).To(Succeed())
+				Expect(w.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
+			},
 		)
 
 		It("Should leave a key that another writer holds, with its refusal", func(
