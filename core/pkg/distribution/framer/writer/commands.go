@@ -122,8 +122,13 @@ func (s *session) removeOld(written cesium.Frame) cesium.Frame {
 			}
 			sent = true
 			last := s.commands[key].besides(s.subject)
-			n := samplesBefore(stamps, last-telem.TimeStamp(maxCommandAge))
-			first = min(first, n)
+			own := pairStamps(stamps, written.Get(key))
+			n := samplesBefore(own, last-telem.TimeStamp(maxCommandAge))
+			if own.Len() == stamps.Len() {
+				first = min(first, n)
+			} else {
+				first = 0
+			}
 			if n == 0 {
 				continue
 			}
@@ -135,7 +140,7 @@ func (s *session) removeOld(written cesium.Frame) cesium.Frame {
 				Clock:   channel.Key(c.clock),
 				Keys:    channel.Keys{channel.Key(key)},
 				Samples: n,
-				Stamp:   stampAt(stamps, n-1),
+				Stamp:   stampAt(own, n-1),
 				Last:    last,
 				Outcome: LateOutcomeOld,
 			})
@@ -212,4 +217,27 @@ func stampAt(stamps telem.MultiSeries, i int64) telem.TimeStamp {
 		i -= series.Len()
 	}
 	return 0
+}
+
+// pairStamps is a probe: it returns the stamps of the samples of data, by alignment.
+func pairStamps(stamps, data telem.MultiSeries) telem.MultiSeries {
+	var out telem.MultiSeries
+	for _, d := range data.Series {
+		own := make([]telem.TimeStamp, 0, d.Len())
+		bounds := d.AlignmentBounds()
+		for _, t := range stamps.Series {
+			held := t.AlignmentBounds()
+			for i := range int(t.Len()) {
+				at := held.Lower + telem.Alignment(i)
+				if bounds.Lower <= at && at < bounds.Upper {
+					own = append(own, t.ValueAt[telem.TimeStamp](i))
+				}
+			}
+		}
+		if int64(len(own)) != d.Len() {
+			panic("probe: a sample has no stamp")
+		}
+		out = out.Append(telem.NewSeries(own))
+	}
+	return out
 }
