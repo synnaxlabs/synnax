@@ -243,9 +243,9 @@ jobs:
         run: |
           # Runners on one instance share the extension, so another job can install it
           # first.
-          gh extension list | grep -q 'github/gh-stack' ||
+          grep -q 'github/gh-stack' <<< "$(gh extension list)" ||
             gh extension install github/gh-stack --pin v0.2.1 ||
-            gh extension list | grep -q 'github/gh-stack'
+            grep -q 'github/gh-stack' <<< "$(gh extension list)"
 
       # The sandbox needs bubblewrap and socat. Ubuntu 24.04 lets bubblewrap make a user
       # namespace only with an AppArmor profile. The jobs of a seat share both.

@@ -124,7 +124,7 @@ jobs:
           NODE_OPTIONS: --max_old_space_size=8192
         run: |
           pnpm build:console-vite
-          cp -r console/dist/* core/pkg/console/dist/
+          cp -R console/dist/* core/pkg/console/dist/
 
       - name: Bundle the sample scripts
         working-directory: console
