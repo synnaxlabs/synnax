@@ -10,6 +10,7 @@
 package metrics_test
 
 import (
+	"slices"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -78,12 +79,17 @@ var _ = Describe("Metrics of v0.62", func() {
 		Expect(svc.Close()).To(Succeed())
 		Eventually(errs).Should(Receive(BeNil()))
 	}
+	// read returns the stored samples of key.
+	read := func(ctx SpecContext, key channel.Key) telem.MultiSeries {
+		GinkgoHelper()
+		k := uint32(key)
+		return MustSucceed(cfg.Storage.TS.Read(ctx, telem.TimeRangeMax, k)).Get(k)
+	}
 	// clocks returns the clock of each stored sample of key.
 	clocks := func(ctx SpecContext, key channel.Key) []uint32 {
 		GinkgoHelper()
 		var out []uint32
-		fr := MustSucceed(cfg.Storage.TS.Read(ctx, telem.TimeRangeMax, uint32(key)))
-		for _, s := range fr.Get(uint32(key)).Series {
+		for _, s := range read(ctx, key).Series {
 			for range s.Len() {
 				out = append(out, s.Clock)
 			}
@@ -91,7 +97,8 @@ var _ = Describe("Metrics of v0.62", func() {
 		return out
 	}
 
-	It("Should go on with each stored metric on its index", func(ctx SpecContext) {
+	It("Should go on with each stored metric on its index, with the stamps of "+
+		"the index", func(ctx SpecContext) {
 		w := MustSucceed(cfg.Framer.OpenWriter(ctx, framer.WriterConfig{
 			Start:          telem.SecondTS,
 			Keys:           channel.Keys{idx.Key(), stored[0].Key()},
@@ -110,6 +117,23 @@ var _ = Describe("Metrics of v0.62", func() {
 		Expect(clocks(ctx, stored[0].Key())).To(Equal([]uint32{on, on, on, on, on}))
 		for _, m := range stored[1:] {
 			Expect(clocks(ctx, m.Key())).To(Equal([]uint32{on, on, on}))
+		}
+		// The index holds one stamp for each sample, old and new.
+		index := read(ctx, idx.Key())
+		var stamps []telem.TimeStamp
+		for _, s := range index.Series {
+			stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
+		}
+		Expect(stamps).To(HaveLen(5))
+		Expect(stamps[:2]).To(Equal([]telem.TimeStamp{
+			telem.SecondTS, 2 * telem.SecondTS,
+		}))
+		Expect(slices.IsSorted(stamps)).To(BeTrue())
+		Expect(read(ctx, stored[0].Key()).AlignmentBounds()).
+			To(Equal(index.AlignmentBounds()))
+		for _, m := range stored[1:] {
+			Expect(read(ctx, m.Key()).AlignmentBounds().Upper).
+				To(Equal(index.AlignmentBounds().Upper))
 		}
 		Expect(cfg.Channel.NewRetrieve().
 			Where(channel.MatchNames(names...)).
