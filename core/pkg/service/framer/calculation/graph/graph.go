@@ -340,8 +340,7 @@ func (g *Graph) updateSingle(
 	}
 
 	// A calculation stays in its group while its reads fit, so an update that changes
-	// no
-	// read moves nothing.
+	// no read moves nothing.
 	newGroupID := oldGroupID
 	if len(newCalcDeps) > 0 || !baseDeps.IsSubsetOf(g.groups[oldGroupID].baseDeps) {
 		newGroupID = g.assignToGroup(baseDeps, newCalcDeps)

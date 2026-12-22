@@ -42,7 +42,7 @@ var _ = Describe("Calculations while others change", func() {
 		open func(ctx SpecContext, ch channel.Channel) (
 			confluence.Outlet[framer.StreamerResponse], func(),
 		)
-		input, doubled, average, sibling, other, joined channel.Channel
+		input, doubled, average, rate, sibling, other, joined channel.Channel
 		// wider holds calculations that read the input and one more channel each, so
 		// the group of each also fits the calculations of the input alone.
 		wider []channel.Channel
@@ -95,6 +95,10 @@ var _ = Describe("Calculations while others change", func() {
 					"change_average", "change_input",
 					calculation.Operation{Variant: calculation.AvgOperation{}},
 				),
+				rate: calculate(
+					"change_rate", "change_input",
+					calculation.Operation{Variant: calculation.DerivativeOperation{}},
+				),
 				sibling: calculate("change_sibling", "change_input + 7"),
 				other:   calculate("change_other", "change_slow * 3"),
 				joined:  calculate("change_joined", "change_doubled + change_other"),
@@ -135,7 +139,9 @@ var _ = Describe("Calculations while others change", func() {
 			}
 			_, closeOther := e.open(ctx, e.other)
 			defer closeOther()
-			outlet, closeStream := stream(ctx, e.doubled.Key(), e.average.Key())
+			outlet, closeStream := stream(
+				ctx, e.doubled.Key(), e.average.Key(), e.rate.Key(),
+			)
 			defer closeStream()
 			w := MustOpen(svc.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.SecondTS,
@@ -146,12 +152,16 @@ var _ = Describe("Calculations while others change", func() {
 				written            int
 				doubled, average   []float32
 				wantDouble, wantAv []float32
+				rate, wantRate     []float64
 				take               = func(res framer.StreamerResponse) {
 					for _, s := range res.Frame.Get(e.doubled.Key()).Series {
 						doubled = append(doubled, s.Unmarshal[float32]()...)
 					}
 					for _, s := range res.Frame.Get(e.average.Key()).Series {
 						average = append(average, s.Unmarshal[float32]()...)
+					}
+					for _, s := range res.Frame.Get(e.rate.Key()).Series {
+						rate = append(rate, s.Unmarshal[float64]()...)
 					}
 				}
 				write = func() {
@@ -167,6 +177,9 @@ var _ = Describe("Calculations while others change", func() {
 					wantDouble = append(wantDouble, float32(2*written))
 					// The average of 1 to n is (n + 1) / 2.
 					wantAv = append(wantAv, float32(written+1)/2)
+					// The input grows by 1 each second, and the first sample has no
+					// rate.
+					wantRate = append(wantRate, float64(min(written-1, 1)))
 					for next := time.After(time.Millisecond); ; {
 						select {
 						case res := <-outlet.Outlet():
@@ -201,7 +214,7 @@ var _ = Describe("Calculations while others change", func() {
 				write()
 			}
 			for idle := false; !idle &&
-				(len(doubled) < written || len(average) < written); {
+				min(len(doubled), len(average), len(rate)) < written; {
 				select {
 				case res := <-outlet.Outlet():
 					take(res)
@@ -211,6 +224,7 @@ var _ = Describe("Calculations while others change", func() {
 			}
 			Expect(doubled).To(Equal(wantDouble))
 			Expect(average).To(Equal(wantAv))
+			Expect(rate).To(Equal(wantRate))
 		},
 		Entry("when another stream opens and closes a calculation of the same input",
 			func(ctx SpecContext, e env) {

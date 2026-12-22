@@ -734,22 +734,26 @@ func samePointee[T comparable](a, b *T) bool {
 }
 
 // updateGroup makes the group with key run mods, in the place of its running group and
-// of merged, the groups that merge into it. A calculator that already runs a module of
-// mods moves to the new group with its state, unless its pipeline ended with an error.
-// When updateGroup fails, the groups run as before, unless ctx ended.
+// of merged, the keys of the groups that merge into it. A calculator that already runs
+// a module of mods moves to the new group with its state, unless its pipeline ended.
+// When updateGroup fails, it changes no group of the state. A group that then ended
+// opens again at the next update.
 func (s *Service) updateGroup(
 	ctx context.Context,
 	key int,
 	mods []compiler.Module,
-	merged []*group,
+	merged []int,
 ) error {
 	g := s.state.groups[key]
-	if len(merged) == 0 && groupEquals(mods, g) {
+	if len(merged) == 0 && groupEquals(mods, g) && !g.ended() {
 		return nil
 	}
-	replaces := merged
+	replaces := make([]*group, 0, len(merged)+1)
+	for _, k := range merged {
+		replaces = append(replaces, s.state.groups[k])
+	}
 	if g != nil {
-		replaces = append(slices.Clone(merged), g)
+		replaces = append(replaces, g)
 	}
 	var (
 		calculators     = make(calculator.Group, len(mods))
@@ -797,13 +801,20 @@ func (s *Service) updateGroup(
 		return errors.Join(err, opened.Close(ctx))
 	}
 	s.state.groups[key] = g
+	for _, k := range merged {
+		delete(s.state.groups, k)
+	}
 	s.cfg.L.Info("group started",
 		zap.Int("group_id", key),
 		zap.Int("replaced_group_count", len(replaces)),
 		zap.Int("opened_calculator_count", len(opened)),
 		zap.Stringers("calculators", calculators),
 	)
-	return leaving.Close(ctx)
+	// The new group runs, so a calculator that fails to close does not fail the update.
+	if err := leaving.Close(ctx); err != nil {
+		s.cfg.L.Error("failed to close calculators", zap.Error(err))
+	}
+	return nil
 }
 
 func (s *Service) rebuildGroups(ctx context.Context) error {
@@ -818,7 +829,8 @@ func (s *Service) rebuildGroups(ctx context.Context) error {
 			groupOf[m.Channel.Key()] = k
 		}
 	}
-	// merged holds the running groups that merge into each group of the graph.
+	// merged holds the keys of the running groups that merge into each group of the
+	// graph.
 	merged := make(map[int][]int)
 	for k, g := range s.state.groups {
 		if _, ok := groups[k]; ok {
@@ -833,20 +845,19 @@ func (s *Service) rebuildGroups(ctx context.Context) error {
 			zap.String("reason", "no longer in group allocation"),
 		)
 		delete(s.state.groups, k)
+		// An error of a group that nothing needs does not stop the update of the
+		// others.
 		if err := g.Close(ctx); err != nil {
-			return err
+			s.cfg.L.Error(
+				"failed to close group",
+				zap.Int("group_id", k),
+				zap.Error(err),
+			)
 		}
 	}
 	for k, mods := range groups {
-		sources := make([]*group, len(merged[k]))
-		for i, id := range merged[k] {
-			sources[i] = s.state.groups[id]
-		}
-		if err := s.updateGroup(ctx, k, mods, sources); err != nil {
+		if err := s.updateGroup(ctx, k, mods, merged[k]); err != nil {
 			return err
-		}
-		for _, id := range merged[k] {
-			delete(s.state.groups, id)
 		}
 	}
 	return nil
@@ -911,8 +922,7 @@ func (s *Service) Run(ctx context.Context) (err error) {
 			s.stopStopped()
 			for k, g := range s.state.groups {
 				delete(s.state.groups, k)
-				// The end of ctx stops each pipeline with context.Canceled.
-				err = errors.Join(err, errors.Skip(g.Close(ctx), context.Canceled))
+				err = errors.Join(err, g.Close(ctx))
 			}
 			return err
 		}

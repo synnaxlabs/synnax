@@ -38,15 +38,17 @@ type group struct {
 	Calculators      calculator.Group
 }
 
-// Close stops the pipeline of g and closes its calculators.
+// Close stops the pipeline of g and closes its calculators. It returns no error for a
+// pipeline that the end of its context stopped.
 func (g *group) Close(ctx context.Context) error {
 	g.streamerRequests.Close()
-	err := g.wait()
+	err := errors.Skip(g.wait(), context.Canceled)
 	g.cancel()
 	return errors.Join(err, g.Calculators.Close(ctx))
 }
 
-// ended reports whether the pipeline of g stopped before anything closed or replaced g.
+// ended reports whether the pipeline of g stopped. A pipeline that nothing closed or
+// replaced stops only on an error or at the end of its context.
 func (g *group) ended() bool {
 	select {
 	case <-g.stopped:
@@ -58,9 +60,10 @@ func (g *group) ended() bool {
 
 // drain waits until g has written the outputs of its last frames, and stops its
 // pipeline. Its calculators stay open. Call it once another streamer has replaced the
-// streamer of g.
+// streamer of g. It returns no error for a pipeline that the end of its context
+// stopped.
 func (g *group) drain() error {
-	err := g.wait()
+	err := errors.Skip(g.wait(), context.Canceled)
 	g.streamerRequests.Close()
 	g.cancel()
 	return err
@@ -118,7 +121,8 @@ var errNotOpened = errors.New("calculation group stopped before it opened")
 // reaches the replaced groups or the new one, never both and never none. The new group
 // runs its first frame once the replaced ones have written their last output, so a
 // calculator that moves keeps its state and the order of its frames. When openGroup
-// fails, the calculators stay open, and the replaced groups still run unless ctx ended.
+// fails, the calculators stay open. The replaced groups then still run, unless ctx
+// ended, the relay stopped, or the pipeline stopped after it took their place.
 func openGroup(ctx context.Context, cfgs ...groupConfig) (*group, error) {
 	cfg, err := config.New(groupConfig{}, cfgs...)
 	if err != nil {
@@ -198,7 +202,7 @@ func openGroup(ctx context.Context, cfgs ...groupConfig) (*group, error) {
 	}
 	for _, old := range cfg.replaces {
 		// The new group has the place of old, so an error of old does not stop it.
-		if err := errors.Skip(old.drain(), context.Canceled); err != nil {
+		if err := old.drain(); err != nil {
 			cfg.L.Error("replaced group pipeline failed", zap.Error(err))
 		}
 	}

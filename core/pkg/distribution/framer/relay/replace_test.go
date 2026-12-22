@@ -21,18 +21,14 @@ import (
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Replaces", func() {
 	const samples = 4000
 	var (
-		first, second = channel.NewKey(
-			node.KeyFree,
-			10,
-		), channel.NewKey(
-			node.KeyFree,
-			11,
-		)
+		first  = channel.NewKey(node.KeyFree, 10)
+		second = channel.NewKey(node.KeyFree, 11)
 		clock  = channel.NewKey(node.KeyFree, 12)
 		writes *confluence.Stream[relay.Response]
 		r      *relay.Relay
@@ -91,36 +87,46 @@ var _ = Describe("Replaces", func() {
 	}
 
 	It("Should give each frame to the replaced streamers or to the new one", func() {
-		a, b := flow(newStreamer(channel.Keys{first})),
-			flow(newStreamer(channel.Keys{second}))
-		written := make(chan struct{})
-		go func() {
-			defer close(written)
-			for i := range int64(samples) {
+		// The first frames reach the replaced streamers before the change, and the last
+		// ones come after it. The rest come while the new streamer connects.
+		const before, after = 100, 100
+		a := flow(newStreamer(channel.Keys{first}))
+		b := flow(newStreamer(channel.Keys{second}))
+		write := func(from, to int64) {
+			for i := from; i < to; i++ {
 				writes.Inlet() <- relay.Response{Frame: frame.NewMulti(
 					channel.Keys{first, second},
 					[]telem.Series{telem.NewSeriesV(i), telem.NewSeriesV(i)},
 				)}
 			}
+		}
+		var ofA, ofB, later []int64
+		write(0, before)
+		Eventually(func() []int64 {
+			ofA = read(a, first, ofA)
+			return ofA
+		}).Should(HaveLen(before))
+		written := make(chan struct{})
+		go func() {
+			defer close(written)
+			write(before, samples-after)
 		}()
 		joined := flow(newStreamer(channel.Keys{first, second}, a, b))
+		Eventually(written).Should(BeClosed())
+		write(samples-after, samples)
 		Expect(a.ctx.Wait()).To(Succeed())
 		Expect(b.ctx.Wait()).To(Succeed())
-		Eventually(written).Should(BeClosed())
-		var (
-			want         = make([]int64, samples)
-			ofA, ofB     = read(a, first, nil), read(b, second, nil)
-			later        []int64
-			beforeChange = len(ofA)
-		)
-		for i := range want {
-			want[i] = int64(i)
-		}
+		ofA, ofB = read(a, first, ofA), read(b, second, ofB)
 		Expect(ofB).To(Equal(ofA))
 		Eventually(func() []int64 {
 			later = read(joined, first, later)
 			return later
-		}).Should(HaveLen(samples - beforeChange))
+		}).Should(HaveLen(samples - len(ofA)))
+		Expect(len(later)).To(BeNumerically(">=", after))
+		want := make([]int64, samples)
+		for i := range want {
+			want[i] = int64(i)
+		}
 		Expect(append(ofA, later...)).To(Equal(want))
 	})
 
@@ -155,6 +161,9 @@ var _ = Describe("Replaces", func() {
 		DeferCleanup(other.Close)
 		old := MustSucceed(other.NewStreamer(relay.StreamerConfig{}))
 		Expect(r.NewStreamer(relay.StreamerConfig{Replaces: []relay.Streamer{old}})).
-			Error().To(MatchError(ContainSubstring("of its own relay")))
+			Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("replaces: must hold only streamers")),
+		))
 	})
 })

@@ -2285,7 +2285,7 @@ var _ = Describe("Calculation", Ordered, func() {
 		)
 
 		It(
-			"Should reopen a group after a calculator in it fails to open",
+			"Should keep a group running when a calculator that joins it fails to open",
 			func(ctx SpecContext) {
 				base := createVirtual(ctx, telem.Int64T)
 				calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
@@ -2335,7 +2335,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				}))
 				defer func() { Expect(w.Close()).To(Succeed()) }()
 				s := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
-					Keys:        channel.Keys{held.Key()},
+					Keys:        channel.Keys{held.Key(), joined.Key()},
 					SendOpenAck: new(true),
 				}))
 				sCtx, cancel := signal.WithCancel(ctx)
@@ -2352,22 +2352,33 @@ var _ = Describe("Calculation", Ordered, func() {
 				).Error().
 					To(MatchError(ContainSubstring("failed to open calculator")))
 				defer func() { Expect(joinedRM.Close()).To(Succeed()) }()
+				Expect(w.Write(clocked(frame.NewUnary(
+					base.Key(),
+					telem.NewSeriesV[int64](1, 2),
+				)))).To(BeTrue())
+				var res framer.StreamerResponse
+				Eventually(outlet.Outlet()).Should(Receive(&res))
+				Expect(res.Frame.Get(held.Key()).Series[0]).
+					To(MatchSeriesDataV[int64](2, 4))
+
+				By("Opening the calculator again after a change to its channel")
 				Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Rename(
 						ctx, joined.Key(), UniqueChannelName(), false,
 					)
 				})).To(Succeed())
-				var res framer.StreamerResponse
 				Eventually(func(g Gomega) {
 					g.Expect(w.Write(clocked(frame.NewUnary(
 						base.Key(),
 						telem.NewSeriesV[int64](1, 2),
 					)))).To(BeTrue())
 					g.Expect(outlet.Outlet()).To(Receive(&res))
+					g.Expect(res.Frame.Get(joined.Key()).Series).To(HaveLen(1))
 				}).Should(Succeed())
-				Expect(
-					res.Frame.Get(held.Key()).Series[0],
-				).To(MatchSeriesDataV[int64](2, 4))
+				Expect(res.Frame.Get(joined.Key()).Series[0]).
+					To(MatchSeriesDataV[int64](3, 6))
+				Expect(res.Frame.Get(held.Key()).Series[0]).
+					To(MatchSeriesDataV[int64](2, 4))
 			},
 		)
 	})

@@ -198,7 +198,6 @@ func (r *Relay) Close() error {
 var (
 	errStopped = errors.New("relay stopped")
 	errDropped = errors.New("relay dropped the streamer")
-	errReplace = errors.New("a streamer can only replace streamers of its own relay")
 )
 
 // sendDemand sends d to the tapper. It fails when ctx ends or the relay stops first.
@@ -249,11 +248,7 @@ func (r *Relay) connectToDelta(
 		),
 	}
 	select {
-	case r.delta.connections <- connection{
-		subscriber: sub,
-		streamer:   s,
-		replaces:   replaces,
-	}:
+	case r.delta.connections <- connection{sub: sub, streamer: s, replaces: replaces}:
 	case <-ctx.Done():
 		return nil, nil, ctx.Err()
 	case <-r.stopped:

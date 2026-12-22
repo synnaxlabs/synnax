@@ -150,7 +150,7 @@ type delta struct {
 
 // connection asks the delta to connect a subscriber of a streamer.
 type connection struct {
-	*subscriber
+	sub      *subscriber
 	streamer *streamer
 	// replaces holds the streamers that get no response after the connection. Each
 	// response goes to them or to the new subscriber, never to both.
@@ -218,8 +218,8 @@ func (d *delta) send(res Response) {
 func (d *delta) connect(c connection) {
 	if c.streamer.replaced {
 		// The streamer was replaced before it connected, or while it restarted.
-		c.replaced = true
-		close(c.responses)
+		c.sub.replaced = true
+		close(c.sub.responses)
 		return
 	}
 	for _, old := range c.replaces {
@@ -233,8 +233,8 @@ func (d *delta) connect(c connection) {
 	if len(c.replaces) > 0 {
 		c.streamer.takeOwed(c.replaces)
 	}
-	c.streamer.sub = c.subscriber
-	d.subscribers = append(d.subscribers, c.subscriber)
+	c.streamer.sub = c.sub
+	d.subscribers = append(d.subscribers, c.sub)
 }
 
 func (d *delta) disconnect(s *subscriber) {

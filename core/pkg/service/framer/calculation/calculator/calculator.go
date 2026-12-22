@@ -128,8 +128,7 @@ type Config struct {
 	Module compiler.Module
 	// TimeKeys gives the key of the time of the output in the frame that Next returns.
 	// The calculators of one graph share it, and each gives its key back when it
-	// closes.
-	// AppendWritten puts the clock back.
+	// closes. AppendWritten puts the clock back.
 	//
 	// [OPTIONAL] - Defaults to nil, for the clock of the calculated channel itself.
 	TimeKeys *TimeKeys

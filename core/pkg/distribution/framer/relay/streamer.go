@@ -140,7 +140,10 @@ func (r *Relay) NewStreamer(cfgs ...StreamerConfig) (Streamer, error) {
 	for _, replaced := range cfg.Replaces {
 		old, ok := replaced.(*streamer)
 		if !ok || old.relay != r {
-			return nil, errReplace
+			return nil, validate.PathedError(
+				validate.Errorf("must hold only streamers of the same relay"),
+				"replaces",
+			)
 		}
 		s.replaces = append(s.replaces, old)
 	}

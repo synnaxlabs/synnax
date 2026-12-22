@@ -1126,9 +1126,7 @@ var _ = Describe("Graph", func() {
 
 		It(
 			"Should keep a calculation in its group when an update changes no read",
-			func(
-				ctx SpecContext,
-			) {
+			func(ctx SpecContext) {
 				bases := []channel.Channel{
 					{Name: "fitbase1", DataType: telem.Int64T, Virtual: true},
 					{Name: "fitbase2", DataType: telem.Int64T, Virtual: true},
