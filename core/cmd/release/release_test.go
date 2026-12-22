@@ -375,6 +375,14 @@ var _ = Describe("Verify", func() {
 			To(MatchError(os.ErrNotExist))
 	})
 
+	It("Should return the error of a failed write", func() {
+		r, w := MustSucceed2(os.Pipe())
+		Expect(r.Close()).To(Succeed())
+		Expect(w.Close()).To(Succeed())
+		Expect(release.Verify([]string{"-version", "0.63.0", path}, cfg, w, &stderr)).
+			To(MatchError(os.ErrClosed))
+	})
+
 	It("Should return the error of an invalid key", func() {
 		cfg.MLDSAKeys = map[string]string{"1": "not a key"}
 		Expect(verify("-version", "0.63.0", path)).

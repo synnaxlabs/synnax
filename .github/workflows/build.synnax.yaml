@@ -619,9 +619,9 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-      # The openssl tool sets up the FIPS module on each computer. It is the OpenSSL that
-      # the Driver links, so it gets the same updates, and the module does not. Bazel
-      # makes its outputs read-only.
+      # The openssl tool sets up the FIPS module on each computer. It is the OpenSSL
+      # that the Driver links, so it gets the same updates, and the module does not.
+      # Bazel makes its outputs read-only.
       - name: Copy the openssl tool
         if: inputs.driver && env.DRIVER_REF_RUN_ID == ''
         shell: bash
@@ -1222,8 +1222,8 @@ jobs:
       ENTITLEMENTS: allow-jit allow-unsigned-executable-memory
     steps: *sign_macos_steps
 
-  # The tool is newer than the module, and both are signed now, so this sets up the files
-  # as they ship.
+  # The tool is newer than the module, and both are signed now, so this sets up the
+  # files as they ship.
   check-openssl-fips:
     name: Check the FIPS files (${{ matrix.os-name }})
     needs: [setup, build, openssl-fips, sign-macos-openssl]
@@ -1268,11 +1268,11 @@ jobs:
           tar -xzf "$MODULE" -C fips
           .github/scripts/check_openssl_fips.sh fips "$FIPS_VERSION" "$TOOL"
 
-  # Signs a statement of each Core, Driver, and openssl binary and each FIPS archive of the
-  # release with the Ed25519 and the ML-DSA release keys, next to the minisign signature
-  # that the sign jobs of the release add. Each leg reads only its own key and runs only
-  # the signing tool of the checkout, so no job holds both keys. It downloads the files by
-  # exact name, so a rerun signs no signature file.
+  # Signs a statement of each Core, Driver, and openssl binary and each FIPS archive of
+  # the release with the Ed25519 and the ML-DSA release keys, next to the minisign
+  # signature that the sign jobs of the release add. Each leg reads only its own key and
+  # runs only the signing tool of the checkout, so no job holds both keys. It downloads
+  # the files by exact name, so a rerun signs no signature file.
   sign-statements:
     name: Sign binaries with ${{ matrix.alg }}
     needs:

@@ -8,8 +8,7 @@
 // included in the file licenses/APL.txt.
 
 // Command verify checks release files against the signature files next to them, with
-// the
-// release public keys:
+// the release public keys:
 //
 //	go run ./cmd/release/verify -version 0.63.0 synnax-v0.63.0-linux
 package main

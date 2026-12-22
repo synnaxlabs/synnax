@@ -9,8 +9,8 @@
 
 // Package release signs release files with the ML-DSA-87 or the Ed25519 release signing
 // key, and checks them against both signatures. The seed of the key comes from an
-// environment variable or stdin, never from an
-// argument, and the package never writes it.
+// environment variable or stdin, never from an argument, and the package never writes
+// it.
 package release
 
 import (
