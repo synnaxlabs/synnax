@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -160,6 +161,38 @@ var _ = Describe(
 				in, slow := create(ctx, "table_in"), create(ctx, "table_slow")
 				store(ctx, in, 1, turns)
 				store(ctx, slow, 100, slowTurns)
+				reset := channel.Channel{
+					Name: "table_reset_time", DataType: telem.TimestampT, IsIndex: true,
+				}
+				channeltestutil.Create(ctx, node.DB, channelSvc, &reset)
+				reset = channel.Channel{
+					Name:       "table_reset",
+					DataType:   telem.BooleanT,
+					LocalIndex: reset.LocalKey,
+				}
+				channeltestutil.Create(ctx, node.DB, channelSvc, &reset)
+				var (
+					resetStamps []float64
+					resetValues []uint8
+				)
+				for _, at := range tableResets {
+					resetStamps = append(resetStamps, at, at+0.5)
+					resetValues = append(resetValues, 1, 0)
+				}
+				rw := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Keys:             channel.Keys{reset.Index(), reset.Key()},
+					Start:            secs(resetStamps[0]),
+					EnableAutoCommit: new(true),
+					ControlSubject:   testSubject,
+				}))
+				Expect(rw.Write(frame.NewMulti(
+					channel.Keys{reset.Index(), reset.Key()},
+					[]telem.Series{
+						telem.NewSeries(stampsAt(resetStamps...)),
+						{DataType: telem.BooleanT, Data: resetValues},
+					},
+				))).To(BeTrue())
+				Expect(rw.Close()).To(Succeed())
 				var stored []float64
 				for _, t := range turns {
 					stored = append(stored, t.seconds...)
@@ -169,9 +202,14 @@ var _ = Describe(
 					value float32
 				}
 				// average returns the mean of scale times the stored seconds from the
-				// start of the 4 s window of at to at.
-				average := func(at float64, scale float32) float32 {
+				// start of the 4 s window of at, or its last reset, to at.
+				average := func(at float64, scale float32, resets []float64) float32 {
 					from := float64(int(at/4)) * 4
+					for _, t := range resets {
+						if t <= at {
+							from = max(from, t)
+						}
+					}
 					var sum, n float32
 					for _, s := range stored {
 						if s >= from && s <= at {
@@ -199,6 +237,9 @@ var _ = Describe(
 					}
 				}
 				window := calculation.Window{Duration: new(4 * telem.Second)}
+				resetWindow := calculation.Window{
+					Duration: new(4 * telem.Second), Reset: new(reset.Key()),
+				}
 				avg := func(w calculation.Window) []calculation.Operation {
 					return []calculation.Operation{{
 						Variant: calculation.AvgOperation{Window: w},
@@ -229,17 +270,24 @@ var _ = Describe(
 					},
 					{
 						name: "window", expression: "table_in * 2", operations: avg(window),
-						value: func(at float64) float32 { return average(at, 2) },
+						value: func(at float64) float32 { return average(at, 2, nil) },
 					},
 					{
 						name: "window_nested", expression: "window + 1",
-						value: func(at float64) float32 { return average(at, 2) + 1 },
+						value: func(at float64) float32 { return average(at, 2, nil) + 1 },
 					},
 					{name: "window_input", expression: "table_in * 3"},
 					{
 						name: "window_of", expression: "window_input * 1",
 						operations: avg(window),
-						value:      func(at float64) float32 { return average(at, 3) },
+						value:      func(at float64) float32 { return average(at, 3, nil) },
+					},
+					{
+						name: "window_reset", expression: "table_in * 1",
+						operations: avg(resetWindow),
+						value: func(at float64) float32 {
+							return average(at, 1, tableResets)
+						},
 					},
 				} {
 					cfg := calctestutil.Calculation{
@@ -279,8 +327,9 @@ var _ = Describe(
 					sets = append(sets, set[:2+random.IntN(3)])
 				}
 				var (
-					wrong       []string
-					count, next int
+					wrong []string
+					dump  strings.Builder
+					count int
 				)
 				for _, set := range sets {
 					label := make([]string, len(set))
@@ -288,9 +337,6 @@ var _ = Describe(
 						label[i] = names[key]
 					}
 					for _, r := range historyReads() {
-						if next++; next%historyReadStride != 0 {
-							continue
-						}
 						count++
 						fail := func(format string, args ...any) {
 							wrong = append(wrong, fmt.Sprintf(
@@ -384,12 +430,14 @@ var _ = Describe(
 							continue
 						}
 						for _, key := range set {
-							// A back read in chunks ends at a chunk with no output, as
-							// one
-							// of slow stamps past the last sample of table_in has.
-							if r.back && r.span == 0 && byKey[key].samples != nil {
-								continue
-							}
+							fmt.Fprintln(
+								&dump,
+								label,
+								r,
+								names[key],
+								stamps[key],
+								values[key],
+							)
 							var (
 								wantStamps []telem.TimeStamp
 								wantValues []float32
@@ -443,8 +491,9 @@ var _ = Describe(
 						}
 					}
 				}
+				dumpReads(dump.String())
 				AddReportEntry("reads", count)
-				Expect(count).To(BeNumerically(">", 100))
+				Expect(count).To(BeNumerically(">", 1000))
 				// The first two faults of each set of calculations.
 				var shown []string
 				seen := make(map[string]int)
@@ -457,15 +506,15 @@ var _ = Describe(
 				Expect(wrong).To(BeEmpty(), "%d faults in %d reads, the first:\n%s",
 					len(wrong), count, strings.Join(shown, "\n"))
 			},
-			Entry("of one session", SpecTimeout(time.Minute),
+			Entry("of one session", SpecTimeout(4*time.Minute),
 				[]readTurn{{0, span(1, 40)}},
 				[]readTurn{{0, everyTwo(0, 30)}},
 			),
-			Entry("of one session with gaps", SpecTimeout(time.Minute),
+			Entry("of one session with gaps", SpecTimeout(4*time.Minute),
 				[]readTurn{{0, span(1, 9)}, {1, span(14, 14)}, {2, span(20, 45)}},
 				[]readTurn{{0, everyTwo(0, 30)}},
 			),
-			Entry("of two sessions in turn", SpecTimeout(time.Minute),
+			Entry("of two sessions in turn", SpecTimeout(4*time.Minute),
 				[]readTurn{
 					{0, span(1, 7)},
 					{1, span(8, 12)},
@@ -477,7 +526,7 @@ var _ = Describe(
 				},
 				[]readTurn{{0, everyTwo(0, 30)}},
 			),
-			Entry("of three sessions in turn with gaps", SpecTimeout(time.Minute),
+			Entry("of three sessions in turn with gaps", SpecTimeout(4*time.Minute),
 				[]readTurn{
 					{0, span(1, 6)},
 					{1, span(9, 11)},
@@ -517,4 +566,16 @@ func holds(stamps []float64, at int, gap float64) bool {
 		}
 	}
 	return 4*near < 3*n || gap <= 3*median
+}
+
+// tableResets are the seconds of the true samples of table_reset. It holds a false
+// sample one half second after each.
+var tableResets = []float64{6.5, 11, 22, 25.25, 30}
+
+func dumpReads(text string) {
+	GinkgoHelper()
+	if dir := os.Getenv("READS_DUMP"); dir != "" {
+		name := strings.ReplaceAll(CurrentSpecReport().LeafNodeText, " ", "_")
+		Expect(os.WriteFile(dir+"/"+name, []byte(text), 0o600)).To(Succeed())
+	}
 }
