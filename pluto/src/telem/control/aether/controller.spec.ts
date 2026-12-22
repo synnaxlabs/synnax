@@ -17,6 +17,7 @@ import {
   createSeverableProxy,
   createTestClient,
   FAST_RETRY,
+  isRetrieveOf,
   rejectRequests,
   testClientParams,
 } from "@synnaxlabs/client/testutil";
@@ -458,26 +459,27 @@ describe("control/aether/Controller", SUITE, () => {
 
     /**
      * Mounts a controller whose client fails every channel lookup. `lookups` counts the
-     * lookups that reached the Core.
+     * failed lookups of the channels. The client also looks up the channels that it
+     * caches, when its change stream goes live or misses changes.
      */
-    const setupUnreachable = async () => {
+    const setupUnreachable = async (channels: channel.Key[]) => {
       const s = await setup([]);
       const { client: mounted } = s.controller;
       assert(mounted != null);
-      const isLookup = (target: string): boolean => target === "/channel/retrieve";
       const send = rejectRequests(
         mounted,
-        isLookup,
+        (target) => target === "/channel/retrieve",
         new Error(LOOKUP_FAILED.description),
       );
       const lookups = (): number =>
-        send.mock.calls.filter(([target]) => isLookup(target)).length;
+        send.mock.calls.filter(([target, req]) => isRetrieveOf(target, req, channels))
+          .length;
       return { ...s, lookups };
     };
 
     it("should report the error when a sink is added", async () => {
       const ch = await createIndexed();
-      const { controller, handle } = await setupUnreachable();
+      const { controller, handle } = await setupUnreachable([ch.key]);
       controller.create(control.setChannelValue({ channel: ch.key }));
       await expect.poll(() => statusesOf(handle), POLL).toContainEqual(LOOKUP_FAILED);
       expect(controller.state.needsControlOf).toEqual([]);
@@ -501,7 +503,7 @@ describe("control/aether/Controller", SUITE, () => {
 
     it("should keep one status when the lookups fail again", async () => {
       const [a, b] = await Promise.all([createIndexed(), createIndexed()]);
-      const s = await setupUnreachable();
+      const s = await setupUnreachable([a.key, b.key]);
       const sink = await addSinks(s, [a.key, b.key]);
       sink.cleanup();
       await expect.poll(s.lookups, POLL).toEqual(3);
@@ -510,7 +512,7 @@ describe("control/aether/Controller", SUITE, () => {
 
     it("should not report a lookup that fails after the controller is deleted", async () => {
       const [a, b] = await Promise.all([createIndexed(), createIndexed()]);
-      const s = await setupUnreachable();
+      const s = await setupUnreachable([a.key, b.key]);
       const sink = await addSinks(s, [a.key, b.key]);
       // The operator dismisses the status, then closes the schematic, which removes its
       // symbols before the controller.
