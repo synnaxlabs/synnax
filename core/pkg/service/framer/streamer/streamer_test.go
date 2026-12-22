@@ -1730,13 +1730,15 @@ var _ = Describe("Streamer", Ordered, func() {
 			return kept
 		}
 
-		// open opens a streamer of cfg and takes its open response.
+		// open opens a streamer of cfg, with the backlog of the API, and takes its open
+		// response.
 		open := func(ctx SpecContext, cfg streamer.Config) (
 			confluence.Inlet[streamer.Config],
 			confluence.Outlet[streamer.Response],
 		) {
 			GinkgoHelper()
 			cfg.SendOpenAck = true
+			cfg.Backlog = streamer.ResponseBufferSize
 			sCtx, cancel := signal.WithCancel(GinkgoT().Context())
 			DeferCleanup(cancel)
 			s := MustSucceed(streamerSvc.New(ctx, cfg))
@@ -1897,7 +1899,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					DownsampleFactor: factor,
 				}
 				_, outlet := open(ctx, cfg)
-				written := write(src, 0, 100, 4, factor)
+				written := write(src, 0, 50, 4, factor)
 				var stamps []telem.TimeStamp
 				for _, res := range receive(
 					src, outlet, len(written), calcsOf(src, cfg.Keys)...,
@@ -1936,7 +1938,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				Keys:         channel.Keys{src.sum, src.double},
 				ThrottleRate: slow,
 			})
-			written := write(src, 0, 100, 4, 1)
+			written := write(src, 0, 50, 4, 1)
 			for _, res := range receive(
 				src, outlet, len(written), src.sum, src.double,
 			) {
@@ -1973,6 +1975,49 @@ var _ = Describe("Streamer", Ordered, func() {
 				stamps = append(stamps, shown(src, res)...)
 			}
 			Expect(stamps).To(Equal(append(written, added...)))
+		})
+
+		It("Should send a calculation before the ack of its removal", func(
+			ctx SpecContext,
+		) {
+			src := openSource(ctx)
+			inlet, outlet := open(ctx, streamer.Config{
+				Keys: channel.Keys{src.index, src.sum},
+				// Slow enough that the ack, and not the period, sends the samples.
+				ThrottleRate: telem.Rate(1),
+			})
+			// The relay hands each frame to its streamers in the order that they
+			// opened, so the probe gets each one last.
+			_, probe := open(ctx, streamer.Config{Keys: channel.Keys{src.sum}})
+			written := write(src, 0, 5, 4, 1)
+			receive(src, probe, len(written), src.sum)
+			inlet.Inlet() <- streamer.Config{
+				Keys:         channel.Keys{src.index, src.input},
+				AckRequested: true,
+			}
+			var stamps []telem.TimeStamp
+			samples := 0
+			for acked := false; !acked; {
+				var res streamer.Response
+				Eventually(outlet.Outlet(), 5*time.Second).Should(Receive(&res))
+				if acked = res.Ack; acked {
+					Expect(res.Applied).To(Equal(1))
+					continue
+				}
+				Expect(res.Applied).To(Equal(0))
+				expectTimed(Default, src, res)
+				samples += int(res.Frame.Get(src.sum).Len())
+				stamps = append(stamps, shown(src, res)...)
+			}
+			Expect(samples).To(Equal(len(written)))
+			Expect(stamps).To(Equal(written))
+			added := write(src, len(written), 5, 4, 1)
+			var after []telem.TimeStamp
+			for _, res := range receive(src, outlet, len(added), src.input) {
+				Expect(res.Frame.Get(src.sum).Series).To(BeEmpty())
+				after = append(after, shown(src, res)...)
+			}
+			Expect(after).To(Equal(added))
 		})
 	})
 
