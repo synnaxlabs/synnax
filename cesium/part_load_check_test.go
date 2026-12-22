@@ -892,3 +892,16 @@ var _ = Describe("Check: a delete of an index and its data with a part fault", f
 		Expect(landed["fault"]).To(BeNumerically(">", 0), "%v", landed)
 	})
 })
+
+var _ = Describe("Check: an empty delete with a part fault", func() {
+	It("Should read no part and change nothing", func(ctx SpecContext) {
+		p := newPartLoadPair(ctx, 1)
+		p.fill(ctx, rand.New(rand.NewPCG(1, 183)).Perm(16))
+		for start := 100; start < 900; start += 37 {
+			Expect(p.fault(ctx, partLoadDelete(
+				start, 0, partDelIndex, partDelData, partLoadOther,
+			))).To(BeEmpty(), "delete at %d", start)
+		}
+		p.finish(ctx)
+	})
+})

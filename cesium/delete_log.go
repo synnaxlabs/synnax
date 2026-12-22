@@ -580,7 +580,7 @@ func (db *DB) deleteTimeRangeLog(
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	keys, clocks, drops, err := db.readRangeDelete(keys, clocks)
+	keys, clocks, drops, err := db.readRangeDelete(keys, clocks, tr)
 	if err != nil {
 		return nil, err
 	}
@@ -793,14 +793,19 @@ func reaches(ptrs state.Pointers, tr telem.TimeRange) bool {
 // applied when it read the keys. A hidden clock with a part that it cannot read counts
 // as a clock (see isClock). It returns the error of a part of keys that it cannot read,
 // the error of a key whose delete has not finished or whose directory Open skipped,
-// and ErrDBClosed after Close.
+// and ErrDBClosed after Close. For an empty tr, it reads no part and does not sort
+// keys.
 func (db *DB) readRangeDelete(
 	keys, clocks []ChannelKey,
+	tr telem.TimeRange,
 ) (stored, hidden []ChannelKey, drops uint64, err error) {
 	keys = lo.Uniq(keys)
 	maybe, drops, err := db.readRangeKeys(keys, clocks)
 	if err != nil {
 		return nil, nil, 0, err
+	}
+	if tr.Start == tr.End {
+		return keys, nil, drops, nil
 	}
 	// isClock can read a part, so it runs after db.mu is free.
 	hidden = lo.Filter(maybe, func(k ChannelKey, _ int) bool {
