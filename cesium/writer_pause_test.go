@@ -136,7 +136,6 @@ var _ = Describe("Pause moves", func() {
 		GinkgoHelper()
 		handled = &handledErrors{}
 		db = DeferCloseContext(openDBOnFS(ctx, fs, append([]cesium.Option{
-			cesium.WithPointerLog(),
 			cesium.WithClockKeys(lease.take),
 			cesium.WithErrorHandler(handled.add),
 		}, opts...)...))

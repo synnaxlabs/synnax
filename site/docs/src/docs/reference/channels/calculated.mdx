@@ -43,8 +43,9 @@ output values.
   time.
 - **Data type** -> the return value sets the output type. For example, `return 1` gives
   `int64` and `return 1.0` gives `float64`. A derivative always gives `float64`.
-- **Index** -> when you name a new output, Synnax creates a virtual timestamp index
-  named `<name>_time` in the same group or reuses a compatible index with that name.
+- **Timestamps** -> the output has no index channel. Its samples have the timestamps of
+  the [primary input](#primary-input). A read or a stream of the output also returns
+  those timestamps, under the key of the index that times the primary input.
 - **Chains** -> a calculation can read other calculated channels. A chain cannot loop
   back to itself.
 
@@ -135,8 +136,7 @@ properties belong to the output channel.
 In Python and TypeScript, a calculation can also write a virtual channel that exists,
 such as one that plots and schematics already show. Pass the key of the channel as
 `output`, in place of `name`. The channel must be virtual. It cannot be an index or have
-another writer. Synnax keeps the channel's group and description and creates no index
-for it.
+another writer. Synnax keeps the channel's group and description.
 
 <Client.Tabs
   unavailable={{
@@ -398,8 +398,7 @@ When you save a calculated channel and do not name a primary input, Synnax picks
 4. If no input has stored timestamps, the first input in the expression.
 
 A live signal from a virtual channel has no stored timestamps. A calculated channel can
-get timestamps from a stored input, directly or through other calculations. Its virtual
-index does not store timestamps.
+get timestamps from a stored input, directly or through other calculations.
 
 Synnax keeps the primary input when you change the expression, if the expression still
 reads it. If the new expression does not read it, or the primary input has no stored
@@ -717,11 +716,6 @@ const avgWithStatus = await client.calculations.retrieve({
 <Problem.Item symptom={"The data type is `int64`, not `float64`."}>
   <Problem.Cause>The expression returns an integer.</Problem.Cause>
   <Problem.Fix>Write numbers with a decimal point, such as `2.0`.</Problem.Fix>
-</Problem.Item>
-
-<Problem.Item message={["channel \"<name>_time\" already exists and cannot serve as the index for a calculated channel", "channel \"<name>_time\" in the same request cannot serve as the index for calculated channel \"<name>\""]}>
-  <Problem.Cause>A channel named `<name>_time` exists and is not a virtual index.</Problem.Cause>
-  <Problem.Fix>Rename or delete that channel.</Problem.Fix>
 </Problem.Item>
 
 <Problem.Item

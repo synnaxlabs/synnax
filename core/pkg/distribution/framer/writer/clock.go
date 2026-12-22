@@ -32,11 +32,11 @@ import (
 // write. A Cesium call of a session holds mu to read across the call, so each call
 // reads control of its channels on the clock at one state.
 //
-// On the pointer log, each session that persists and streams writes through one Cesium
-// writer of its own, with one group per clock, and is a member of the entry of each of
-// its clocks. Its open claims only the keys that no other writer holds. At its first
-// write of a key that another member holds, the key moves to it through
-// cesium.DB.Handoff. A transfer of control moves no key.
+// Each session that persists and streams writes through one Cesium writer of its own,
+// with one group per clock, and is a member of the entry of each of its clocks. Its
+// open claims only the keys that no other writer holds. At its first write of a key
+// that another member holds, the key moves to it through cesium.DB.Handoff. A transfer
+// of control moves no key.
 //
 // Lock order: the entries in rising order of clock, then a Cesium writer, then a claim,
 // then a gate region. The SyncClock of a group takes no entry lock, so a Cesium call
@@ -56,8 +56,8 @@ type clockEntry struct {
 	// no sync of the member covered. synced is the count of moves that the last sync of
 	// the holder's writer covered.
 	moves, synced atomic.Uint64
-	// own holds the writers of the clock that sessions that only persist own, on the
-	// pointer log. Their sessions use them under mu held to read.
+	// own holds the writers of the clock that sessions that only persist own. Their
+	// sessions use them under mu held to read.
 	own map[*clockMember]*cesium.Writer
 	// syncing holds the writers that a writer of data against the stamps of the clock
 	// syncs through syncClock. syncMu guards it, and nothing else is locked under it.
@@ -458,7 +458,7 @@ type clockWriter struct {
 	// types holds the data type of the clock and of each key of member.
 	types map[cesium.ChannelKey]telem.DataType
 	// deferred is the index of the clock while the session writes data against the
-	// clock's stamps on the pointer log, and nil once the session writes the clock too.
+	// clock's stamps, and nil once the session writes the clock too.
 	deferred *channel.Channel
 	// took is true once the session took the clock at its first frame that held it.
 	took bool
@@ -702,23 +702,20 @@ func (c *clockWriter) Sync(ctx context.Context) error {
 // of one of its channels on the clock, or when the clock keeps its domain for skip. A
 // refusal for a lacked channel commits as a refusal by decide does. A session that does
 // not write the clock ends nothing, and returns false while it lacks control of one of
-// its channels on the clock or while another session leads the control of the clock.
-// With no entry, in persist only mode off the pointer log, it returns true. A session
-// that joined the clock but did not take it yet also ends nothing, and returns false,
-// while another session leads.
+// its channels on the clock or while another session leads the control of the clock. A
+// session that joined the clock but did not take it yet also ends nothing, and returns
+// false while another session leads.
 func (c *clockWriter) EndDomain(
 	ctx context.Context,
 	skip func(cesium.ChannelKey) bool,
 	decide func(cesium.ChannelKey) (writes, refused bool),
 ) (bool, error) {
-	if c.entry != nil {
-		c.entry.mu.RLock()
-		defer c.entry.mu.RUnlock()
-	}
+	c.entry.mu.RLock()
+	defer c.entry.mu.RUnlock()
 	writes, refused := decide(c.clock)
 	lacks := slices.ContainsFunc(c.member.keys, skip)
 	if !writes {
-		return !lacks && (c.entry == nil || c.entry.ctl.c.LeadingState() == nil), nil
+		return !lacks && c.entry.ctl.c.LeadingState() == nil, nil
 	}
 	// The own writer writes the clock only once it takes it, so a skip of the clock
 	// cannot keep the domain before then.
@@ -744,9 +741,7 @@ func (c *clockWriter) EndDomain(
 func lockEntries(ws []*clockWriter) func() {
 	entries := make([]*clockEntry, 0, len(ws))
 	for _, c := range ws {
-		if c.entry != nil {
-			entries = append(entries, c.entry)
-		}
+		entries = append(entries, c.entry)
 	}
 	for _, e := range entries {
 		e.mu.Lock()

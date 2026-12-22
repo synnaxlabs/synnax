@@ -70,7 +70,6 @@ var _ = Describe("The stop of Run on the pointer log", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
 			cesium.WithExecutor(rec.exec),
 			cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 			cesium.WithLogFileSize(8*log.MinDeleteReserve),

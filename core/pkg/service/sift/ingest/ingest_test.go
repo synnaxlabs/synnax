@@ -2219,8 +2219,10 @@ var _ = Describe("Engine", func() {
 				chPoints := func() []fake.Point { return server.Points("stand", ch.Name) }
 				Eventually(chPoints).WithTimeout(5 * time.Second).Should(HaveLen(2))
 				behind := func() ingest.ChannelPositions { return rec.last().Behind }
-				Consistently(behind, 100*time.Millisecond, 10*time.Millisecond).
-					Should(HaveKey(ch.Key()))
+				// The engine can send the first two values and end their hold before it
+				// takes the frame of the last two, which holds the channel again.
+				Eventually(behind).WithPolling(10 * time.Millisecond).
+					MustPassRepeatedly(10).Should(HaveKey(ch.Key()))
 				_, authorized = MustSucceed2(values.Commit())
 				Expect(authorized).To(BeTrue())
 				Expect(values.Close()).To(Succeed())

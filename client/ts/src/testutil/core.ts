@@ -53,7 +53,7 @@ export interface SyntheticCoreProps {
    * @default 1
    */
   channels?: number;
-  /** Adds a calculated channel with its own index, and a virtual channel. */
+  /** Adds a calculated channel on the clock of data_0, and a virtual channel. */
   derived?: boolean;
   /** How long the Core takes to ack a stream update after it applies the keys. */
   ackDelay?: TimeSpan;
@@ -104,10 +104,11 @@ interface Pause {
 export class SyntheticCore {
   readonly index: channel.Channel;
   readonly data: channel.Channel[];
-  /** A calculated channel of data_0, when derived channels were asked for. */
+  /**
+   * A calculated channel of data_0, when derived channels were asked for. It has no
+   * index: the Core stamps its series with the clock of data_0.
+   */
   readonly calculated?: channel.Channel;
-  /** The index the calculation writes the calculated channel's timestamps to. */
-  readonly calculatedIndex?: channel.Channel;
   /** A virtual channel with no index, when derived channels were asked for. */
   readonly virtual?: channel.Channel;
   /** The channel history changes stream on. */
@@ -207,18 +208,10 @@ export class SyntheticCore {
         }),
     );
     if (derived) {
-      this.calculatedIndex = new channel.Channel({
-        key: INDEX_KEY + 3 + channels,
-        name: "calculated_time",
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-        virtual: true,
-      });
       this.calculated = new channel.Channel({
         key: INDEX_KEY + 1 + channels,
         name: "calculated",
         dataType: DataType.FLOAT32,
-        index: this.calculatedIndex.key,
         virtual: true,
         calculated: true,
       });
@@ -367,9 +360,10 @@ export class SyntheticCore {
         ),
       ),
     );
-    if (this.calculated != null && this.calculatedIndex != null)
-      for (const { key } of [this.calculatedIndex, this.calculated])
-        this.raw(key, from, to).forEach((s) => index.push(key, s));
+    if (this.calculated != null) {
+      const { key } = this.calculated;
+      this.raw(key, from, to).forEach((s) => index.push(key, s));
+    }
 
     if (this.virtual != null) {
       const { key } = this.virtual;
@@ -581,7 +575,6 @@ export class SyntheticCore {
     return [
       this.index,
       ...this.data,
-      this.calculatedIndex,
       this.calculated,
       this.virtual,
       this.historyChange,
@@ -594,7 +587,7 @@ export class SyntheticCore {
   }
 
   private isIndex(key: channel.Key): boolean {
-    return key === this.index.key || key === this.calculatedIndex?.key;
+    return key === this.index.key;
   }
 
   private value(key: channel.Key, i: number): number {
@@ -757,11 +750,13 @@ export class SyntheticCore {
     });
   }
 
-  // Returns the clock that the Core stamps the series of key with: its index.
+  // Returns the clock that the Core stamps the series of key with: its index, or the
+  // index of data_0 for the calculated channel.
   private clockOf(key: channel.Key): number {
     const ch = this.all().find((c) => c.key === key);
     if (ch == null) return 0;
-    if (this.clockOnly && this.data.includes(ch)) return this.index.key;
+    if (ch === this.calculated || (this.clockOnly && this.data.includes(ch)))
+      return this.index.key;
     return ch.isIndex ? ch.key : ch.index;
   }
 

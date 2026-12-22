@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <mutex>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "client/cpp/framer/framer.h"
 
@@ -63,7 +65,7 @@ std::pair<x::telem::Frame, x::errors::Error> Streamer::read() {
             fr.buffer().size()
         );
         if (decode_err) return {std::move(frame), this->decode_error(decode_err)};
-        return {std::move(frame), x::errors::NIL};
+        return {this->drop_shown(std::move(frame)), x::errors::NIL};
     }
     if (exc) return {x::telem::Frame(), exc};
     auto [frame, proto_err] = x::telem::Frame::from_proto(fr.frame());
@@ -75,8 +77,34 @@ std::pair<x::telem::Frame, x::errors::Error> Streamer::read() {
         return std::ranges::contains(this->cfg.channels, key);
     };
     for (const auto &[key, _]: frame)
-        if (!requested(key)) return {frame.keep(requested), x::errors::NIL};
-    return {std::move(frame), x::errors::NIL};
+        if (!requested(key))
+            return {this->drop_shown(frame.keep(requested)), x::errors::NIL};
+    return {this->drop_shown(std::move(frame)), x::errors::NIL};
+}
+
+x::telem::Frame Streamer::drop_shown(x::telem::Frame &&frame) {
+    // Alignments compare only inside one domain. A series of another domain is new.
+    const auto was_shown = [this](const x::telem::Series &index) {
+        const auto it = this->shown.find(index.clock);
+        return it != this->shown.end() &&
+               index.alignment.domain_index() == it->second.domain_index() &&
+               index.alignment.uint64() < it->second.uint64();
+    };
+    std::vector<channel::Key> repeated;
+    if (frame.times != nullptr)
+        for (const auto &[_, series]: *frame.times)
+            if (was_shown(series)) repeated.push_back(series.clock);
+    for (const auto &[key, series]: frame) {
+        if (key == 0 || series.clock != key || was_shown(series)) continue;
+        std::erase(repeated, key);
+        this->shown[key] = x::telem::Alignment(
+            series.alignment.uint64() + series.size()
+        );
+    }
+    if (repeated.empty()) return std::move(frame);
+    return std::move(frame).keep([&repeated](const channel::Key key) {
+        return !std::ranges::contains(repeated, key);
+    });
 }
 
 x::errors::Error Streamer::decode_error(const x::errors::Error &err) const {
