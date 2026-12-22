@@ -159,7 +159,7 @@ var partChannels = append(
 
 func createPartRoot(ctx context.Context) *partRoot {
 	GinkgoHelper()
-	disk := fault.New(fault.Config{})
+	disk := MustSucceed(fault.New(fault.Config{}))
 	r := &partRoot{
 		unreadFS: &unreadFS{FS: disk},
 		disk:     disk,
