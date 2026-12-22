@@ -10,6 +10,8 @@
 package convert_test
 
 import (
+	"slices"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/alamos/testutil"
@@ -35,12 +37,9 @@ func writeFiles(
 	GinkgoHelper()
 	b, offs := encode(ts, text)
 	starts := append([]int{0}, rolls...)
+	ends := append(slices.Clone(rolls), len(ts))
 	for i, from := range starts {
-		to := len(ts)
-		if i < len(rolls) {
-			to = rolls[i]
-		}
-		root.file(key, files[i], b[offs[from]:offs[to]])
+		root.file(key, files[i], b[offs[from]:offs[ends[i]]])
 	}
 	ptrs := make([]old, 0, len(recs))
 	for _, x := range recs {

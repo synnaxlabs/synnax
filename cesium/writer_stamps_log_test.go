@@ -2963,20 +2963,15 @@ var _ = Describe("A Sync of a writer of data against an idle clock", func() {
 		}))
 	}
 	// commitOne writes one sample to each channel of data through w and commits it,
-	// with a context that ends after timeout.
-	commitOne := func(
-		ctx context.Context,
-		w *cesium.Writer,
-		v int64,
-		timeout time.Duration,
-	) error {
+	// with a context that ends after five seconds.
+	commitOne := func(ctx context.Context, w *cesium.Writer, v int64) error {
 		GinkgoHelper()
 		series := make([]telem.Series, channels)
 		for i := range series {
 			series[i] = telem.NewSeriesV(v)
 		}
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(data, series), nil))
-		cCtx, cancel := context.WithTimeout(ctx, timeout)
+		cCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		_, _, err := w.Commit(cCtx, nil)
 		return err
@@ -3186,12 +3181,12 @@ var _ = Describe("A Sync of a writer of data against an idle clock", func() {
 			Channels: data,
 			Start:    telem.SecondTS,
 		}))
-		Expect(commitOne(ctx, w, 1, 5*time.Second)).To(Succeed())
+		Expect(commitOne(ctx, w, 1)).To(Succeed())
 		synced := make(chan error, 1)
 		go func() { synced <- w.Sync(ctx) }()
 		Consistently(synced).WithTimeout(50 * time.Millisecond).ShouldNot(Receive())
 		committed := make(chan error, 1)
-		go func() { committed <- commitOne(ctx, w, 2, 5*time.Second) }()
+		go func() { committed <- commitOne(ctx, w, 2) }()
 		Eventually(committed).Should(Receive(Succeed()))
 		Expect(synced).ToNot(Receive())
 		Expect(clock.Sync(ctx)).To(Succeed())
@@ -3212,7 +3207,7 @@ var _ = Describe("A Sync of a writer of data against an idle clock", func() {
 			return clock.Sync(ctx)
 		})
 		for v := range int64(1000) {
-			Expect(commitOne(ctx, w, v, 5*time.Second)).To(Succeed())
+			Expect(commitOne(ctx, w, v)).To(Succeed())
 			select {
 			case <-w.SyncDue():
 				Expect(syncWithin(ctx, w)).To(Succeed())
@@ -3235,10 +3230,10 @@ var _ = Describe("A Sync of a writer of data against an idle clock", func() {
 			calls++
 			return clock.Sync(ctx)
 		})
-		Expect(commitOne(ctx, w, 1, 5*time.Second)).To(Succeed())
+		Expect(commitOne(ctx, w, 1)).To(Succeed())
 		Expect(syncWithin(ctx, w)).To(Succeed())
 		Expect(calls).To(Equal(1))
-		Expect(commitOne(ctx, w, 2, 5*time.Second)).To(Succeed())
+		Expect(commitOne(ctx, w, 2)).To(Succeed())
 		Expect(clock.Sync(ctx)).To(Succeed())
 		Expect(syncWithin(ctx, w)).To(Succeed())
 		Expect(calls).To(Equal(1))
@@ -3257,7 +3252,7 @@ var _ = Describe("A Sync of a writer of data against an idle clock", func() {
 			n++
 			return clock.Sync(ctx)
 		})
-		Expect(commitOne(ctx, w, 1, 5*time.Second)).To(Succeed())
+		Expect(commitOne(ctx, w, 1)).To(Succeed())
 		if durable {
 			Expect(clock.Sync(ctx)).To(Succeed())
 		}
@@ -3277,7 +3272,7 @@ var _ = Describe("A Sync of a writer of data against an idle clock", func() {
 		w := openData(ctx, func(context.Context) error {
 			return errSync
 		})
-		Expect(commitOne(ctx, w, 1, 5*time.Second)).To(Succeed())
+		Expect(commitOne(ctx, w, 1)).To(Succeed())
 		Expect(w.Close(ctx)).To(SatisfyAll(
 			MatchError(index.ErrDiscontinuous),
 			MatchError(errSync),
