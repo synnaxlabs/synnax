@@ -1491,6 +1491,12 @@ var _ = Describe("Claims over parts", func() {
 		It("Should check a handoff against the records that parts hold", func(
 			ctx SpecContext,
 		) {
+			// The last commit of the key is before the part, so the claim of to starts
+			// at the start of to.
+			Expect(write(ctx, db, 500*telem.MillisecondTS, telem.UnaryFrame(
+				cesium.ChannelKey(1),
+				telem.NewSeriesV(500*telem.MillisecondTS),
+			), chs...)).To(Succeed())
 			from := MustSucceed(openAt(ctx, 10*telem.SecondTS, 1))
 			DeferCleanup(func(ctx SpecContext) {
 				Expect(from.Close(ctx)).To(Succeed())

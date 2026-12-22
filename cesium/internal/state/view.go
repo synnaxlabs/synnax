@@ -121,8 +121,8 @@ type keyEntry struct {
 	// it: every change makes a new array.
 	clocks []uint32
 	claims []*claim
-	// left is the end of the last commit of the last writer that released its claim on
-	// the key, or zero when that writer committed none.
+	// left is the end of the last commit of the key when a claim on it last ended, by a
+	// close or a move, or zero with none. A writer that committed nothing keeps it.
 	left telem.TimeStamp
 	// pub is the visible Channel that readers load. Each change of the visible pointers
 	// publishes it, so the owner reads them from it too.

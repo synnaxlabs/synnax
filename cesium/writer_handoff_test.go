@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"sync/atomic"
 	"testing"
@@ -112,6 +113,54 @@ var _ = Describe("Handoff", func() {
 		Expect(from.Close(ctx)).To(Succeed())
 		return w
 	}
+	DescribeTable(
+		"Should let a waiting writer go on after a writer that got the channels back and "+
+			"committed nothing",
+		func(ctx SpecContext, last telem.TimeStamp, dataType telem.DataType) {
+			keys := []cesium.ChannelKey{clock, data}
+			first := MustSucceed(db.OpenWriter(ctx, config(keys...)))
+			cfg := config(keys...)
+			cfg.Inheriting = true
+			cfg.Types = maps.Clone(dataTypes)
+			cfg.Types[data] = dataType
+			silent := MustSucceed(db.OpenWriter(ctx, cfg))
+			cfg.Start, cfg.Types = 11*telem.SecondTS, dataTypes
+			waiting := MustSucceed(db.OpenWriter(ctx, cfg))
+			write := func(
+				w *cesium.Writer,
+				dataType telem.DataType,
+				stamps ...telem.TimeStamp,
+			) {
+				GinkgoHelper()
+				mustWrite(ctx, w, telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeries(stamps),
+					telem.MakeSeries(dataType, len(stamps)),
+				}))
+			}
+			write(first, telem.Int64T, 10*telem.SecondTS, last)
+			mustCommit(ctx, first)
+			Expect(first.Close(ctx)).To(Succeed())
+			write(silent, dataType, last+telem.SecondTS)
+			Expect(silent.Close(ctx)).To(Succeed())
+			write(waiting, telem.Int64T, last+2*telem.SecondTS)
+			mustCommit(ctx, waiting)
+			Expect(waiting.Close(ctx)).To(Succeed())
+			Expect(stored(ctx, clock)).To(Equal(int64(3)))
+			Expect(stored(ctx, data)).To(Equal(int64(3)))
+		},
+		Entry(
+			"in the open segments of the last commit",
+			13*telem.SecondTS,
+			telem.Int64T,
+		),
+		Entry(
+			"after the last commit sealed its segments",
+			10*telem.SecondTS+7*telem.DayTS,
+			telem.Int64T,
+		),
+		Entry("in another data type", 13*telem.SecondTS, telem.Int32T),
+	)
+
 	// newOther returns the key of a new int64 channel of the clock, other than data,
 	// and adds its type to dataTypes.
 	newOther := func() cesium.ChannelKey {
