@@ -136,12 +136,7 @@ class TestKafkaReadTask:
                 )
             ],
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            name="test-kafka-read-task",
-            type="kafka_read",
-            config=task.config.model_dump(exclude_none=True),
-        )
+        created = task_targets.create(task, "test-kafka-read-task")
         parsed = sy.kafka.ReadTask(created)
         assert parsed.config.data_saving_disabled is True
         assert parsed.config.start_offset == "earliest"
@@ -186,12 +181,7 @@ class TestKafkaWriteTask:
                 )
             ],
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            name="test-kafka-write-task",
-            type="kafka_write",
-            config=task.config.model_dump(exclude_none=True),
-        )
+        created = task_targets.create(task, "test-kafka-write-task")
         assert sy.kafka.WriteTask(created).config.targets == task.config.targets
 
 
