@@ -3,5 +3,127 @@
   "buildCommand": "npx --yes pnpm@12.21.0 --dir ../.. build:www",
   "git": {
     "deploymentEnabled": false
-  }
+  },
+  "redirects": [
+    {
+      "source": "/about",
+      "destination": "/company",
+      "permanent": true
+    },
+    {
+      "source": "/privacy-policy",
+      "destination": "/privacy",
+      "permanent": true
+    },
+    {
+      "source": "/legal/privacy",
+      "destination": "/privacy",
+      "permanent": true
+    },
+    {
+      "source": "/terms-of-service",
+      "destination": "/terms",
+      "permanent": true
+    },
+    {
+      "source": "/contact-sales",
+      "destination": "/contact",
+      "permanent": true
+    },
+    {
+      "source": "/docs",
+      "destination": "https://docs.synnaxlabs.com/reference",
+      "permanent": true
+    },
+    {
+      "source": "/documentation",
+      "destination": "https://docs.synnaxlabs.com/reference",
+      "permanent": true
+    },
+    {
+      "source": "/download",
+      "destination": "https://docs.synnaxlabs.com/releases/desktop/download",
+      "permanent": true
+    },
+    {
+      "source": "/integrations",
+      "destination": "/#integrations",
+      "permanent": true
+    },
+    {
+      "source": "/pricing",
+      "destination": "/contact",
+      "permanent": false
+    },
+    {
+      "source": "/demo",
+      "destination": "/contact",
+      "permanent": false
+    },
+    {
+      "source": "/help",
+      "destination": "/contact",
+      "permanent": false
+    },
+    {
+      "source": "/support",
+      "destination": "/contact",
+      "permanent": false
+    },
+    {
+      "source": "/security",
+      "destination": "/contact",
+      "permanent": false
+    },
+    {
+      "source": "/careers/:path*",
+      "destination": "/company",
+      "permanent": false
+    },
+    {
+      "source": "/company/careers/:path*",
+      "destination": "/company",
+      "permanent": false
+    },
+    {
+      "source": "/company/jobs",
+      "destination": "/company",
+      "permanent": false
+    },
+    {
+      "source": "/jobs",
+      "destination": "/company",
+      "permanent": false
+    },
+    {
+      "source": "/vacancies",
+      "destination": "/company",
+      "permanent": false
+    },
+    {
+      "source": "/product",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/platform",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/solutions",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/use-cases",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/customers",
+      "destination": "/",
+      "permanent": false
+    }
+  ]
 }
