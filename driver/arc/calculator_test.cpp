@@ -821,13 +821,35 @@ x::telem::Frame a_frame(
     return frame;
 }
 
-/// @brief returns the frame that a read of stored samples of B gives: values stamped
-/// at seconds.
-x::telem::Frame
-b_stored(const std::vector<double> &values, const std::vector<double> &seconds) {
-    x::telem::Frame frame(2);
-    add(frame, B, B_INDEX, values, seconds, 0);
-    return frame;
+/// @brief adds to frame, a read of stored samples of B, the samples of data at
+/// alignment of stretch 1 on clock, one a second from the second start, with their
+/// stamps beside the channels.
+void add_stored(
+    x::telem::Frame &frame,
+    x::telem::Series &&data,
+    const double start,
+    const std::uint32_t alignment,
+    const std::uint32_t clock = B_INDEX
+) {
+    std::vector<x::telem::Timestamp> stamps;
+    stamps.reserve(data.size());
+    for (size_t i = 0; i < data.size(); i++)
+        stamps.emplace_back(secs(start + static_cast<double>(i)));
+    x::telem::Series time(stamps);
+    time.alignment = x::telem::Alignment(1, alignment);
+    time.clock = clock;
+    data.alignment = time.alignment;
+    data.clock = clock;
+    frame.emplace(B, std::move(data));
+    frame.emplace_time(x::telem::NO_GROUP, std::move(time));
+}
+
+/// @brief returns a read that gives a copy of frame.
+Calculator::ReadStored read_of(x::telem::Frame &&frame) {
+    auto held = std::make_shared<x::telem::Frame>(std::move(frame));
+    return [held](const ::arc::runtime::state::ChannelDigest &) {
+        return std::pair{held->deep_copy(), x::errors::NIL};
+    };
 }
 
 /// @brief returns the values of JOINED in frame, or none.
@@ -859,7 +881,9 @@ x::telem::Frame b_history() {
     std::vector<double> values;
     for (int s = 2; s <= 18; s++)
         values.push_back(s);
-    return b_stored(values, values);
+    x::telem::Frame frame(1);
+    add_stored(frame, x::telem::Series(values), 2, 0);
+    return frame;
 }
 }
 
@@ -927,25 +951,15 @@ TEST(CalculatorJoinTest, LoadsAReadThatLandsAfterLaterComputes) {
 /// before holds those up to 10 s, and after the others.
 Calculator::ReadStored
 b_in_two_types(const x::telem::Series &before, const x::telem::Series &after) {
-    auto frame = std::make_shared<x::telem::Frame>(4);
-    double at = 2;
-    std::uint64_t alignment = 0;
-    for (const auto *part: {&before, &after}) {
-        std::vector<x::telem::Timestamp> stamps;
-        stamps.reserve(part->size());
-        for (size_t i = 0; i < part->size(); i++)
-            stamps.emplace_back(secs(at++));
-        x::telem::Series time(stamps);
-        time.alignment = x::telem::Alignment(1, alignment);
-        auto data = part->deep_copy();
-        data.alignment = time.alignment;
-        frame->emplace(B, std::move(data));
-        frame->emplace(B_INDEX, std::move(time));
-        alignment += part->size();
-    }
-    return [frame](const ::arc::runtime::state::ChannelDigest &) {
-        return std::pair{frame->deep_copy(), x::errors::NIL};
-    };
+    x::telem::Frame frame(2);
+    add_stored(frame, before.deep_copy(), 2, 0);
+    add_stored(
+        frame,
+        after.deep_copy(),
+        2 + static_cast<double>(before.size()),
+        static_cast<std::uint32_t>(before.size())
+    );
+    return read_of(std::move(frame));
 }
 
 /// @brief returns the values from first to last as numbers of type T.
@@ -1012,6 +1026,86 @@ TEST(CalculatorJoinTest, LeavesOutStoredSamplesThatDoNotConvert) {
     EXPECT_EQ(compute_until_joined(calculator, 18.5, align), std::vector<double>{18});
     std::lock_guard lock(heard->mu);
     EXPECT_TRUE(heard->warnings.empty());
+}
+
+/// @brief it should give each stored sample of an input the stamp of its own clock,
+/// when the input moved between clocks and names neither as its index.
+TEST(CalculatorJoinTest, LoadsStoredSamplesOnTwoClocks) {
+    auto heard = std::make_shared<Heard>();
+    x::telem::Frame frame(2);
+    // Both parts have the same alignments, which only their clocks tell apart.
+    add_stored(frame, x::telem::Series(numbers<double>(2, 10)), 2, 0, 901);
+    add_stored(frame, x::telem::Series(numbers<double>(11, 18)), 11, 0, 902);
+    auto calculator = load_joined(
+        {join_calculation(B)},
+        heard,
+        read_of(std::move(frame))
+    );
+    heard->now = secs(18);
+    std::uint64_t align = 0;
+    EXPECT_EQ(compute_until_joined(calculator, 18.5, align), std::vector<double>{18});
+    std::lock_guard lock(heard->mu);
+    EXPECT_TRUE(heard->warnings.empty());
+}
+
+/// @brief it should take the stamps of a stored series that starts inside the time of
+/// its clock from the alignment of the series.
+TEST(CalculatorJoinTest, LoadsStoredSamplesInsideALongerTime) {
+    auto heard = std::make_shared<Heard>();
+    x::telem::Frame frame(1);
+    x::telem::Series data(numbers<double>(11, 18));
+    data.alignment = x::telem::Alignment(1, 9);
+    data.clock = B_INDEX;
+    frame.emplace(B, std::move(data));
+    std::vector<x::telem::Timestamp> stamps;
+    for (const auto s: numbers<double>(2, 40))
+        stamps.emplace_back(secs(s));
+    x::telem::Series time(stamps);
+    time.alignment = x::telem::Alignment(1, 0);
+    time.clock = B_INDEX;
+    frame.emplace_time(x::telem::NO_GROUP, std::move(time));
+    auto calculator = load_joined(
+        {join_calculation(B)},
+        heard,
+        read_of(std::move(frame))
+    );
+    heard->now = secs(18);
+    std::uint64_t align = 0;
+    EXPECT_EQ(compute_until_joined(calculator, 18.5, align), std::vector<double>{18});
+    std::lock_guard lock(heard->mu);
+    EXPECT_TRUE(heard->warnings.empty());
+}
+
+/// @brief it should load no stored sample and send a warning when the read holds no
+/// time for one of them.
+TEST(CalculatorJoinTest, SendsOneWarningForStoredSamplesWithNoTime) {
+    auto heard = std::make_shared<Heard>();
+    x::telem::Frame frame(1);
+    x::telem::Series data(numbers<double>(2, 18));
+    data.clock = B_INDEX;
+    frame.emplace(B, std::move(data));
+    auto calculator = load_joined(
+        {join_calculation(B)},
+        heard,
+        read_of(std::move(frame))
+    );
+    heard->now = secs(18);
+    std::uint64_t align = 0;
+    for (int i = 0; i < 5000; i++) {
+        auto a = a_frame({1}, {18 + i * 0.001}, align++);
+        calculator.compute(a);
+        EXPECT_TRUE(joined_of(a).empty());
+        std::lock_guard lock(heard->mu);
+        if (!heard->warnings.empty()) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    std::lock_guard lock(heard->mu);
+    ASSERT_EQ(heard->warnings.size(), 1U);
+    EXPECT_EQ(
+        heard->warnings[0].description,
+        "joined holds no stored sample of b until its first live sample. the read "
+        "holds no time for stored samples of b"
+    );
 }
 
 /// @brief it should send one warning for a read that fails, and join the input from

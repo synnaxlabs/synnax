@@ -1057,7 +1057,6 @@ public:
                     return common::last_samples(
                         client->telem,
                         ch.key,
-                        ch.index,
                         x::telem::Timestamp::now()
                     );
                 },
