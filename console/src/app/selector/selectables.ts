@@ -13,6 +13,7 @@ import { Log } from "@/feature/log";
 import { Schematic } from "@/feature/schematic";
 import { Table } from "@/feature/table";
 import { Task } from "@/feature/task";
+import { Video } from "@/feature/video";
 import type { Selector } from "@/platform/selector";
 
 export const VIS_SELECTABLES: Selector.Selectable[] = [
@@ -20,6 +21,7 @@ export const VIS_SELECTABLES: Selector.Selectable[] = [
   ...Schematic.SELECTABLES,
   ...Log.SELECTABLES,
   ...Table.SELECTABLES,
+  ...Video.SELECTABLES,
 ];
 
 export const SECTIONS: Selector.Section[] = [

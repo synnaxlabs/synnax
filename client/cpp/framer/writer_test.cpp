@@ -7,10 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <future>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -897,6 +900,96 @@ TEST(WriterTests, TimeGroupsAcrossSetAuthority) {
     ASSERT_NIL(writer.close());
     EXPECT_EQ(read_stamps(client, time_a.key, start), nanos_after(start, {1}));
     EXPECT_EQ(read_stamps(client, time_b.key, start), nanos_after(start, {2}));
+}
+
+/// @brief it should leave out the samples of a write whose time does not fit, store
+/// the rest, name the lost ones to on_late, and stay open.
+TEST(WriterTests, LeavesOutLateSamplesAndGoesOn) {
+    auto client = new_test_client();
+    auto [time, data] = create_indexed_pair(client);
+    const auto start = x::telem::Timestamp::now();
+    std::vector<LateSamples> late;
+    auto cfg = grouped_config({data.key}, start, {{data.key}});
+    cfg.on_late = [&late](const LateSamples &l) { late.push_back(l); };
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(cfg));
+    const auto write = [&](const std::vector<int> &offsets) {
+        x::telem::Frame fr(1);
+        fr.emplace(data.key, x::telem::Series(std::vector<float>(offsets.size(), 1)));
+        fr.emplace_time(0, seconds_after(start, offsets));
+        return writer.write(fr);
+    };
+    ASSERT_NIL(write({1, 2, 3}));
+    ASSERT_NIL(write({2, 3, 4}));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(write({5}));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+    ASSERT_EQ(late.size(), 1);
+    EXPECT_EQ(late[0].clock, time.key);
+    EXPECT_EQ(late[0].keys, std::vector{data.key});
+    EXPECT_EQ(late[0].samples, 2);
+    EXPECT_EQ(late[0].stamp, start + 3 * x::telem::SECOND);
+    EXPECT_EQ(late[0].last, start + 3 * x::telem::SECOND);
+    EXPECT_EQ(late[0].outcome, LateOutcome::LeftOut);
+    EXPECT_EQ(
+        read_stamps(client, time.key, start),
+        nanos_after(start, {1, 2, 3, 4, 5})
+    );
+}
+
+/// @brief it should store a command that is old for another subject, and name it to
+/// on_late as old.
+TEST(WriterTests, NamesAnOldCommand) {
+    auto client = new_test_client();
+    auto [time, data] = create_indexed_pair(client);
+    const std::vector keys{time.key, data.key};
+    const auto click = x::telem::Timestamp::now();
+    const auto command = [&keys](const x::telem::Timestamp at) {
+        x::telem::Frame fr(2);
+        fr.emplace(keys[0], x::telem::Series(at));
+        fr.emplace(keys[1], x::telem::Series(std::vector<float>{1}));
+        return fr;
+    };
+    auto person = ASSERT_NIL_P(
+        client.telem.open_writer(absolute_writer_config(keys, click, "person"))
+    );
+    ASSERT_NIL(person.write(command(click)));
+    ASSERT_NIL(person.close());
+    const auto older = click - 2 * x::telem::SECOND;
+    std::vector<LateSamples> late;
+    auto cfg = absolute_writer_config(keys, older, "automation");
+    cfg.on_late = [&late](const LateSamples &l) { late.push_back(l); };
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(cfg));
+    ASSERT_NIL(writer.write(command(older)));
+    ASSERT_NIL(writer.close());
+    ASSERT_EQ(late.size(), 1);
+    EXPECT_EQ(late[0].outcome, LateOutcome::Old);
+    EXPECT_EQ(late[0].keys, std::vector{data.key});
+    EXPECT_EQ(late[0].stamp, older);
+    EXPECT_EQ(late[0].last, click);
+    EXPECT_EQ(read_stamps(client, time.key, older), nanos_after(older, {0, 2}));
+}
+
+/// @brief it should name lost samples to on_late on the thread that waits, with no
+/// later call of the writer.
+TEST(WriterTests, NamesLateSamplesToAWaitingThread) {
+    auto client = new_test_client();
+    auto [time, data] = create_indexed_pair(client);
+    const auto start = x::telem::Timestamp::now();
+    std::atomic<std::int64_t> lost = 0;
+    auto cfg = grouped_config({data.key}, start, {{data.key}});
+    cfg.on_late = [&lost](const LateSamples &l) { lost += l.samples; };
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(cfg));
+    std::thread waiter([&writer] { writer.wait(); });
+    for (int i = 0; i < 2; i++) {
+        x::telem::Frame fr(1);
+        fr.emplace(data.key, x::telem::Series(std::vector<float>{1}));
+        fr.emplace_time(0, seconds_after(start, {1}));
+        EXPECT_NIL(writer.write(fr));
+    }
+    EXPECT_EVENTUALLY_EQ(lost.load(), 1);
+    EXPECT_NIL(writer.close());
+    waiter.join();
 }
 
 /// @brief it should let the Core stamp each frame on arrival.

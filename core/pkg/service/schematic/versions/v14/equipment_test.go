@@ -43,6 +43,7 @@ var _ = Describe("SymbolNode", func() {
 		n := defaults.Fill(v14.SymbolNodeConfig{})
 		n.Spec = symbol.Ref{Variant: symbol.BuiltinRef{Name: name}}
 		n.States, n.Commands = []v14.StateBinding{}, []v14.CommandBinding{}
+		n.Places = unplaced
 		return n
 	}
 
@@ -78,7 +79,7 @@ var _ = Describe("SymbolNode", func() {
 			want := expected("pump")
 			want.StalenessTimeout = 10 * telem.Second
 			want.OnClickDelay = 500 * telem.Millisecond
-			want.Control = &in.Control
+			want.Control = &v14.ControlStateConfig{Authority: in.Control.Authority}
 			want.Color = fixed(2)
 			state, command := channel.Key(1), channel.Key(2)
 			want.States = active(v14.ChannelSource{Key: &state, Command: &command})

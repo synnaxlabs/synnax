@@ -260,11 +260,12 @@ describe("Tank supports", () => {
   it.each([
     ["under its legs", "bottom", "legs"],
     ["under a tank with none", "bottom", undefined],
-  ] as const)("should sit a bottom label %s", async (_, orientation, supports) => {
+  ] as const)("should sit a bottom label %s", async (_, side, supports) => {
     const { container } = await renderTank({
       supports,
       heads: "dished",
-      label: { text: "TK-101", orientation },
+      label: { text: "TK-101" },
+      places: { items: [{ item: "label", side }] },
     });
     const label = rectOf(container, `.${CSS.BE("symbol", "label")}`);
     const node = rectOf(container, ".react-flow__node");
@@ -273,11 +274,12 @@ describe("Tank supports", () => {
 
   it.each([["left"], ["right"]] as const)(
     "should center a %s label on a tank on legs, not on its legs",
-    async (orientation) => {
+    async (side) => {
       const { container } = await renderTank({
         supports: "legs",
         heads: "dished",
-        label: { text: "TK-101", orientation },
+        label: { text: "TK-101" },
+        places: { items: [{ item: "label", side }] },
       });
       const label = rectOf(container, `.${CSS.BE("symbol", "label")}`);
       const tank = rectOf(container, `.${CSS.B("tank")}`);

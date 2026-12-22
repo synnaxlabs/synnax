@@ -30,6 +30,7 @@ export const Symbol = ({
     orientation = "left",
     commandChannel,
     control,
+    places,
     mode,
     fillColor,
     ...rest
@@ -50,13 +51,10 @@ export const Symbol = ({
       allowRotate={false}
       editable={selected}
       nodeKey={nodeKey}
+      places={places}
+      onPlacesChange={onConfigChange}
     >
-      <Control.State
-        config={control}
-        channels={[commandChannel]}
-        onChange={onConfigChange}
-        deleted={deleted}
-      />
+      <Control.State config={control} channels={[commandChannel]} deleted={deleted} />
       {deleted && <Deleted.Item />}
       <Primitive.Button
         label={label}

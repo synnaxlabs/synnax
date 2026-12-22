@@ -62,6 +62,17 @@
   window, never saved with the plot. A setting saved with the plot goes in the toolbar,
   even when it changes what the plot shows, such as the time mode.
 
+## Video view
+
+- A live picture has no sign. A sign to the left of the pause button shows only while
+  the picture is paused ("Paused 2s ago") or late ("No new picture for 2s"), and stays
+  when the pointer leaves. A late picture also dims. Rejected: a "Live" sign, because it
+  says only that nothing is wrong, and "Live" as the pause button, because in other
+  players a click on it returns to live.
+- The sign has an l2 background and an l7 border, so it reads over any picture.
+- The pause button keeps the corner, so it does not move when the text of the sign
+  changes.
+
 ## Plot range select
 
 - The dialog opens above the field. The Live row holds one chip per preset and an Off

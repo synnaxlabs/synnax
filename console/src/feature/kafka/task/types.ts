@@ -20,7 +20,7 @@ const READ_TOPIC =
 
 const readTopicZ = z
   .string()
-  .min(1, { message: "Topic is required", abort: true })
+  .min(1, { error: "Topic is required", abort: true })
   .regex(
     READ_TOPIC,
     "Topic must be 1 to 249 letters, digits, '.', '_', or '-', and not '.' or '..'",

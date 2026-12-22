@@ -77,10 +77,13 @@ enum class Background {
     Forwarder,
     /// @brief an input of a calculation has no value yet.
     MissingInput,
+    /// @brief the Core left out samples of the task, or did not send on old commands,
+    /// since its start.
+    LateSamples,
 };
 
 /// @brief the number of Background sources.
-constexpr size_t BACKGROUND_SOURCES = 3;
+constexpr size_t BACKGROUND_SOURCES = 4;
 
 /// @brief a utility structure for managing the state of tasks. A status that answers no
 /// command is sent at most once per window, and only when it changes. Safe to call from
@@ -529,9 +532,9 @@ private:
 /// configure of a running task keeps the running state and config hash of its latest
 /// status, since the live instance runs on. A successful configure writes no status:
 /// the start that follows it answers the command. Only a configure with no command
-/// auto-starts the task: a start command starts it with its own key, and the task
-/// manager starts a redeploy. An auto-start first writes a loading status, which the
-/// task replaces when it answers the start. A disabled task gets no loading status: it
+/// auto-starts the task: a start command starts it with its own key, and a redeploy
+/// leaves it stopped. An auto-start first writes a loading status, which the task
+/// replaces when it answers the start. A disabled task gets no loading status: it
 /// answers the start at once. cancel is passed to the auto-start. A configure that
 /// fails with x::errors::CANCELLED writes no status, so the start is answered as
 /// stopped.

@@ -158,7 +158,8 @@ class TestWorkflow:
         assert steps[hold].get("if") == ONLY_ISSUE_BRANCHES
         before = [step.get("uses", "") for step in steps[:hold]]
         assert all(uses.startswith("actions/checkout@") for uses in before)
-        scripts = steps[hold - 1]
+        # The checkout of the scripts gets more tries, which run only after the first.
+        [scripts] = [s for s in steps[:hold] if s.get("id") == "scripts-checkout"]
         assert scripts["with"]["ref"] == "${{ github.event.repository.default_branch }}"
         assert scripts["with"]["sparse-checkout"] == ".github/scripts"
         assert scripts["with"]["repository"] == "${{ github.repository }}"

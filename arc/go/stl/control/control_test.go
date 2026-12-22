@@ -35,10 +35,11 @@ var _ = Describe("Control", func() {
 		{Name: "channel", Type: types.WriteChan(types.U8())},
 	}}
 	// constConfig helper builds a set_authority config whose inputs are all
-	// consts, compiled from a graph program (covering the graph -> State path).
-	constConfig := func(ctx context.Context, value uint8, channel uint32) node.Config {
+	// consts, compiled from a graph program (covering the graph -> State path). It sets
+	// authority 200 on channel 42.
+	constConfig := func(ctx context.Context) node.Config {
 		return GraphConfig(ctx, NewGraphRoot(nil), "set_authority",
-			msgpack.EncodedJSON{"value": value, "channel": channel})
+			msgpack.EncodedJSON{"value": uint8(200), "channel": uint32(42)})
 	}
 	// nextCtx builds a node context whose marks are no-ops.
 	nextCtx := func(ctx context.Context) node.Context {
@@ -87,7 +88,7 @@ var _ = Describe("Control", func() {
 			factory = control.NewHost(authorityState)
 		})
 		It("Should create node for set_authority type", func(ctx SpecContext) {
-			constCfg := constConfig(ctx, 200, 42)
+			constCfg := constConfig(ctx)
 			Expect(MustSucceed(factory.Create(constCfg))).ToNot(BeNil())
 			varCfg := setAuthority.Config(NewVarInput[uint8](200), uint32(42))
 			Expect(MustSucceed(factory.Create(varCfg))).ToNot(BeNil())
@@ -96,7 +97,7 @@ var _ = Describe("Control", func() {
 			"Should create node for control.set_authority via CompoundFactory",
 			func(ctx SpecContext) {
 				compound := node.CompoundFactory{factory}
-				cfg := constConfig(ctx, 200, 42)
+				cfg := constConfig(ctx)
 				cfg.Node.Type = "control.set_authority"
 				Expect(MustSucceed(compound.Create(cfg))).ToNot(BeNil())
 			},
@@ -105,7 +106,7 @@ var _ = Describe("Control", func() {
 			"Should create node for the deprecated bare set_authority via CompoundFactory",
 			func(ctx SpecContext) {
 				compound := node.CompoundFactory{factory}
-				cfg := constConfig(ctx, 200, 42)
+				cfg := constConfig(ctx)
 				Expect(MustSucceed(compound.Create(cfg))).ToNot(BeNil())
 			},
 		)
@@ -226,7 +227,7 @@ var _ = Describe("Control", func() {
 		)
 
 		It("Should read params through a graph-compiled config", func(ctx SpecContext) {
-			n := MustSucceed(factory.Create(constConfig(ctx, 200, 42)))
+			n := MustSucceed(factory.Create(constConfig(ctx)))
 			n.Next(nextCtx(ctx))
 			changes := authorityState.Flush()
 			Expect(changes).To(HaveLen(1))
@@ -336,7 +337,7 @@ var _ = Describe("Control", func() {
 	Describe("IsOutputTruthy", func() {
 		It("Should always return false", func(ctx SpecContext) {
 			factory := control.NewHost(&control.ProgramState{})
-			cfg := constConfig(ctx, 200, 42)
+			cfg := constConfig(ctx)
 			n := MustSucceed(factory.Create(cfg))
 			Expect(n.IsOutputTruthy(0)).To(BeFalse())
 			Expect(n.IsOutputTruthy(1)).To(BeFalse())
