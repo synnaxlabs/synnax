@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -1609,6 +1610,81 @@ var _ = Describe("Pacer", Ordered, func() {
 			},
 			Entry("with min and max", "alike_minmax", telem.AggregationMinMax),
 			Entry("with averages", "alike_average", telem.AggregationAverage),
+		)
+
+		DescribeTable(
+			"Should give each number once in a reduced read when an input "+
+				"stops to lead and leads again",
+			func(ctx SpecContext, prefix string, agg telem.Aggregation, limit uint32) {
+				calc := sum(
+					ctx,
+					prefix,
+					[][]float64{append(every(1, 0.25, 11), every(8, 0.25, 14)...)},
+					[][]float64{every(1, 0.5, 24)},
+				)
+				full := outputs(ctx, calc, telem.TimeRangeMax, 0)
+				var domains []uint32
+				for _, o := range full {
+					if d := o.number.DomainIndex(); len(domains) == 0 ||
+						domains[len(domains)-1] != d {
+						domains = append(domains, d)
+					}
+				}
+				Expect(len(domains)).To(BeNumerically(">", len(set.New(domains...))))
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:   []channel.Key{calc.Key()},
+					Bounds: telem.TimeRangeMax,
+					Reduction: telem.Reduction{Variant: telem.LimitReduction{
+						Aggregation: agg,
+						PointLimit:  limit,
+					}},
+				}))
+				var data, time []telem.Series
+				for ok := iter.SeekFirst() && iter.Next(iterator.AutoSpan); ok; {
+					fr := iter.Value()
+					data = append(data, fr.Get(calc.Key()).Series...)
+					time = append(time, fr.Get(compiler.OwnClock(calc.Key())).Series...)
+					ok = iter.Next(iterator.AutoSpan)
+				}
+				Expect(iter.Close()).To(Succeed())
+				Expect(time).To(HaveLen(len(data)))
+				Expect(len(data)).To(BeNumerically(">", 2))
+				points := 0
+				for i, d := range data {
+					bounds := d.AlignmentBounds()
+					Expect(time[i].AlignmentBounds()).To(Equal(bounds))
+					Expect(time[i].Len()).To(Equal(d.Len()))
+					for _, before := range data[:i] {
+						b := before.AlignmentBounds()
+						Expect(bounds.Lower < b.Upper && b.Lower < bounds.Upper).
+							To(BeFalse(), "%v overlaps %v", bounds, b)
+					}
+					points += int(d.Len())
+				}
+				Expect(points).To(BeNumerically("<", len(full)))
+				if agg != telem.AggregationMinMax {
+					return
+				}
+				stamps := time[len(time)-1].Unmarshal[telem.TimeStamp]()
+				Expect(time[0].Unmarshal[telem.TimeStamp]()[0]).To(Equal(full[0].stamp))
+				Expect(stamps[len(stamps)-1]).To(Equal(full[len(full)-1].stamp))
+			},
+			Entry(
+				"with min and max",
+				"again_minmax",
+				telem.AggregationMinMax,
+				uint32(8),
+			),
+			Entry(
+				"with averages",
+				"again_average",
+				telem.AggregationAverage,
+				uint32(8),
+			),
+			Entry("with every nth sample", "again_decimate",
+				telem.AggregationDecimate, uint32(8)),
+			Entry("in groups longer than a stretch", "again_long",
+				telem.AggregationMinMax, uint32(1)),
 		)
 
 		It(
