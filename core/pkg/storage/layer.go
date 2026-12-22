@@ -139,8 +139,7 @@ type LayerConfig struct {
 	// number of 4 KiB blocks of at least 8 times LogDeleteReserve.
 	//
 	// [OPTIONAL] - Defaults to 64 MiB. When InMemory is true, defaults to 8 MiB, or to
-	// 8
-	// times LogDeleteReserve if that is more.
+	// 8 times LogDeleteReserve if that is more.
 	LogFileSize telem.Size
 	// LogDeleteReserve is the space at the end of each log file of the pointer log
 	// layout that only deletes, Restarts, and take-back Seals may use, a whole number
@@ -628,8 +627,7 @@ func acquireLock(dirname string, fs vfs.FS) (io.Closer, error) {
 const (
 	// inMemoryLogFileSize is the least size of a Cesium log file in memory. Cesium
 	// keeps the live log, the one before it, and the next one, whose zeros xfs.NewMem
-	// does not
-	// store.
+	// does not store.
 	inMemoryLogFileSize telem.Size = 8 << 20
 	// inMemoryMemTableSize is the size of a Pebble memtable in memory. Pebble keeps up
 	// to six WAL files of about this size.
