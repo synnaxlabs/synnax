@@ -147,7 +147,8 @@ var _ = Describe("Text upgrade", func() {
 		MustOpenContext(layer.Open(ctx, n))
 		const why = "because a symbol that the text declares later also holds that " +
 			"name. To use the symbol, declare it above that line. To use the channel, " +
-			"rename the symbol, then write the new name."
+			"rename the symbol, then write the new name, or its path when the " +
+			"channel is in a folder."
 		Expect(keptStatuses(ctx, n)).To(ConsistOf(
 			HaveField("Description", `The upgrade renamed channel "Metrics" to `+
 				`"Metrics_2", but the text of Arc "text" still reads the old name at `+

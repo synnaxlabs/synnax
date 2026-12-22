@@ -91,8 +91,8 @@ func (s *Service) ReadText(
 }
 
 // KeptChannels returns the keys of the channels that the last compile of the Arc with
-// key read or wrote, as snap holds them. It returns query.ErrNotFound when snap
-// holds no Arc with key.
+// key read or wrote, as snap holds them. It returns query.ErrNotFound when snap holds
+// no Arc with key.
 func (s *Service) KeptChannels(
 	ctx context.Context,
 	snap gorp.Snapshot,
