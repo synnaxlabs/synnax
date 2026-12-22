@@ -745,11 +745,13 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						// Tests that shared dependencies work correctly
 
 						// Create C: depends on sensor_1 (concrete)
-						MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-							Name:       "calc_c_diamond",
-							DataType:   telem.Float32T,
-							Expression: "return sensor_1 + 10",
-						}))
+						calcC := MustSucceed(
+							creator.Create(ctx, calctestutil.Calculation{
+								Name:       "calc_c_diamond",
+								DataType:   telem.Float32T,
+								Expression: "return sensor_1 + 10",
+							}),
+						)
 
 						// Create D: also depends on sensor_1 (concrete)
 						MustSucceed(creator.Create(ctx, calctestutil.Calculation{
@@ -764,6 +766,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 								Name:       "calc_e_diamond",
 								DataType:   telem.Float32T,
 								Expression: "return calc_c_diamond + calc_d_diamond",
+								Primary:    new(calcC.Key()),
 							}),
 						)
 
@@ -1155,11 +1158,13 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					"Should correctly handle diamond dependency across three domains",
 					func(ctx SpecContext) {
 						// C depends on three_domain_sensor
-						MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-							Name:       "three_domain_diamond_c",
-							DataType:   telem.Float32T,
-							Expression: "return three_domain_sensor + 10",
-						}))
+						calcC := MustSucceed(
+							creator.Create(ctx, calctestutil.Calculation{
+								Name:       "three_domain_diamond_c",
+								DataType:   telem.Float32T,
+								Expression: "return three_domain_sensor + 10",
+							}),
+						)
 
 						// D also depends on three_domain_sensor
 						MustSucceed(creator.Create(ctx, calctestutil.Calculation{
@@ -1175,6 +1180,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 								DataType: telem.Float32T,
 								Expression: "return three_domain_diamond_c + " +
 									"three_domain_diamond_d",
+								Primary: new(calcC.Key()),
 							}),
 						)
 

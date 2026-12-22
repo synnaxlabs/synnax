@@ -713,6 +713,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float64T,
 				Expression: fmt.Sprintf("return %s + %s", fast.Name, slow.Name),
+				Primary:    new(fast.Key()),
 			}))
 			flushChanges(ctx)
 			sOutlet := openStream(calc.Key())
@@ -743,6 +744,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float64T,
 				Expression: fmt.Sprintf("return %s + f64(%s)", fast.Name, slow.Name),
+				Primary:    new(fast.Key()),
 			}))
 			flushChanges(ctx)
 			sOutlet := openStream(calc.Key())
@@ -826,6 +828,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					Name:       UniqueChannelName(),
 					DataType:   telem.Float64T,
 					Expression: fmt.Sprintf("return %s + %s", slow.Name, dense.Name),
+					Primary:    new(slow.Key()),
 				}))
 				flushChanges(ctx)
 				// A load reads back at most 65,536 samples, which here start after 5 s.
@@ -868,6 +871,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float64T,
 				Expression: fmt.Sprintf("return %s + %s", fast.Name, offset.Name),
+				Primary:    new(fast.Key()),
 			}))
 			flushChanges(ctx)
 			setOffset := func(at telem.TimeStamp, value float64) {
@@ -930,6 +934,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float64T,
 				Expression: fmt.Sprintf("return %s + %s", fast.Name, offset.Name),
+				Primary:    new(fast.Key()),
 			}))
 			flushChanges(ctx)
 			requests := c.OpenRequestManager()
