@@ -240,17 +240,18 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
     for (std::size_t i = 0; i < entries.size(); i++) {
         const auto &ic = sources[i].ic;
         for (const auto &rq: entries[i].requests) {
-            Request req{.replies = std::vector<bool>(positions, false)};
             const auto *msg = message_of(ic, rq.message.message);
+            std::string name;
+            std::vector<bool> replies(positions, false);
             std::vector<const Read *> unclaimed_replies;
             if (msg != nullptr) {
-                req.name = name_of(ic, *msg);
+                name = name_of(ic, *msg);
                 for (const auto &key: msg->replies) {
                     const auto rd = std::ranges::find_if(reads, [&](const Read &rd) {
                         return rd.icd == ic.key && rd.message == key;
                     });
                     if (rd == reads.end()) continue;
-                    req.replies[rd->position] = true;
+                    replies[rd->position] = true;
                     if (rd->unclaimed &&
                         !std::ranges::contains(unclaimed_replies, &*rd))
                         unclaimed_replies.push_back(&*rd);
@@ -267,11 +268,16 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
                         ", so the task cannot tell them apart"
                     ),
                 };
+            std::optional<std::size_t> unclaimed;
             if (!unclaimed_replies.empty()) {
-                req.unclaimed = unclaimed_replies.front()->position;
-                named.insert(*req.unclaimed);
+                unclaimed = unclaimed_replies.front()->position;
+                named.insert(*unclaimed);
             }
-            r.requests.push_back(std::move(req));
+            r.requests.push_back({
+                .name = std::move(name),
+                .replies = std::move(replies),
+                .unclaimed = unclaimed,
+            });
         }
     }
     std::vector<const Read *> unclaimed_reads;
