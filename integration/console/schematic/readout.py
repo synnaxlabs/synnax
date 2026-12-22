@@ -8,7 +8,6 @@
 #  included in the file licenses/APL.txt.
 
 import synnax as sy
-from console.notifications import click_past
 from console.schematic.symbol import Properties, Symbol
 from x.notation import Notation
 
@@ -81,8 +80,7 @@ class Readout(Symbol):
         if channel_name is not None:
             self.set_label(channel_name)
 
-        self.open_properties_tab()
-        click_past(self.page.get_by_text("Telemetry"))
+        self.open_form_tab("telemetry")
 
         if channel_name is not None:
             self.set_channel(section="Source", channel_name=channel_name)
@@ -103,9 +101,9 @@ class Readout(Symbol):
             self.layout.fill_input_field("Timeout", str(stale_timeout))
             self.page.keyboard.press("Enter")
 
-    def get_properties(self, *, tab: str = "telemetry") -> Properties:
+    def get_properties(self) -> Properties:
         """Get the current properties of the symbol"""
-        super().get_properties(tab=tab)
+        self.open_form_tab("telemetry")
 
         props: Properties = {
             "channel": "",

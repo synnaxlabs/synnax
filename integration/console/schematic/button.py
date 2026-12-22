@@ -92,9 +92,9 @@ class Button(Symbol):
 
         self.page.get_by_role("button", name=_MODE_LABELS[mode], exact=True).click()
 
-    def get_properties(self, *, tab: str = "control") -> Properties:
+    def get_properties(self) -> Properties:
         """Get the current properties of the symbol"""
-        super().get_properties(tab=tab)
+        self.open_form_tab("control")
 
         props: Properties = {"channel": "", "show_control_chip": False}
 

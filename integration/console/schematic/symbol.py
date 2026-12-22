@@ -345,17 +345,17 @@ class Symbol(ABC):
         control_chip = self.locator.locator(".pluto-control-chip").first
         self.layout.click(control_chip)
 
-    def get_properties(self, *, tab: str) -> Properties:
+    def get_properties(self) -> Properties:
         """
         Get the current properties of the symbol.
 
-        Base implementation opens a tab of the symbol's form. Subclasses should call
-        super().get_properties(tab=...) to open the correct tab.
+        Base implementation selects the symbol and opens its form. Subclasses open the
+        tab of the form that holds their properties.
 
-        :param tab: The key of the tab, such as "control", "telemetry", or "style".
         :returns: Empty dict - subclasses should populate with actual properties
         """
-        self.open_form_tab(tab)
+        self.click()
+        self.open_properties_tab()
         return {}
 
     def open_properties_tab(self) -> None:
