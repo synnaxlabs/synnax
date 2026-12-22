@@ -11,6 +11,7 @@
 package authority
 
 import (
+	"fmt"
 	"strconv"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -40,6 +41,8 @@ func Analyze(
 		config          ir.Authorities
 		seenDeclaration bool
 		hasDefault      bool
+		// names holds the name of the entry that gave each channel its authority.
+		names = make(map[uint32]string)
 	)
 	for _, item := range ctx.AST.AllTopLevelItem() {
 		authBlock := item.AuthorityBlock()
@@ -78,7 +81,7 @@ func Analyze(
 
 		// Grouped form: authority ( ... )
 		for _, entry := range authBlock.AllAuthorityEntry() {
-			analyzeEntry(ctx, entry, &config, &hasDefault)
+			analyzeEntry(ctx, entry, &config, &hasDefault, names)
 		}
 	}
 	return config
@@ -89,9 +92,10 @@ func analyzeEntry(
 	entry parser.IAuthorityEntryContext,
 	config *ir.Authorities,
 	hasDefault *bool,
+	names map[uint32]string,
 ) {
 	if n := parser.AuthorityEntryName(entry); n.Head != "" {
-		analyzeChannelEntry(ctx, entry, n, config)
+		analyzeChannelEntry(ctx, entry, n, config, names)
 		return
 	}
 	if *hasDefault {
@@ -118,6 +122,7 @@ func analyzeChannelEntry(
 	entry parser.IAuthorityEntryContext,
 	n parser.Name,
 	config *ir.Authorities,
+	names map[uint32]string,
 ) {
 	name := n.String()
 	sym, err := ctx.ResolveName(n)
@@ -142,12 +147,13 @@ func analyzeChannelEntry(
 	if sym.SourceID != nil {
 		key = uint32(*sym.SourceID)
 	}
-	if _, ok := config.Channels[key]; ok {
-		ctx.Diagnostics.Add(codes.AuthorityDuplicate.Atf(
-			entry,
-			"duplicate authority: '%s'",
-			name,
-		).WithEdits(removeTitle, formatter.RemoveStatement(entry)))
+	if first, ok := names[key]; ok {
+		message := fmt.Sprintf("duplicate authority: '%s'", name)
+		if name != first {
+			message += fmt.Sprintf(" is the same channel as '%s'", first)
+		}
+		ctx.Diagnostics.Add(codes.AuthorityDuplicate.Atf(entry, "%s", message).
+			WithEdits(removeTitle, formatter.RemoveStatement(entry)))
 		return
 	}
 	v, ok := parseAuthorityValue(
@@ -162,6 +168,7 @@ func analyzeChannelEntry(
 		config.Channels = make(map[uint32]uint8)
 	}
 	config.Channels[key] = v
+	names[key] = name
 }
 
 func parseAuthorityValue(

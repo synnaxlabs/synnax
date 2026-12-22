@@ -9677,7 +9677,9 @@ time.wait(duration=500ms) -> output`
 				)
 				Expect(
 					diagnostics.String(),
-				).To(ContainSubstring("duplicate authority: 'cmd'"))
+				).To(ContainSubstring(
+					"duplicate authority: 'cmd' is the same channel as 'valve'",
+				))
 			},
 		)
 
