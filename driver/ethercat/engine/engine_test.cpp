@@ -3115,6 +3115,32 @@ TEST_F(EngineCommandAgeTest, OldCommandIsDroppedWhileTheSupervisorRecovers) {
     EXPECT_EQ(writer->dropped(), std::vector<size_t>{1});
 }
 
+/// @brief it should keep the command of a slave that returned in time while the
+/// recovery of another slave still blocks.
+TEST_F(EngineCommandAgeTest, ReturnedSlaveKeepsItsCommandWhileAnotherRecovers) {
+    this->master->add_slave(io_slave(2));
+    const auto writer = this->open_writer();
+    command(*writer, 1, 5);
+    this->wait_until_taken();
+    this->master->hold_recover(1);
+    x::defer::defer release([this] { this->master->release_recover(); });
+    this->master->set_shortfall(2);
+    this->master->set_slave_transition_failure(2, slave::State::OP);
+    this->master->set_slave_state(2, slave::State::INIT);
+    this->master->set_slave_state(1, slave::State::INIT);
+    this->master->wait_until_recovering(1);
+    command(*writer, 1, 9);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), 9);
+    // Slave 1 goes to OP, then the recovery of slave 2 waits.
+    this->master->hold_recover(2);
+    this->master->wait_until_recovering(2);
+    this->jump(x::telem::SECOND * 10);
+    const auto receives = this->master->call_count("receive");
+    ASSERT_EVENTUALLY_GE(this->master->call_count("receive"), receives + 5);
+    EXPECT_EQ(this->sent(1), 9);
+    EXPECT_TRUE(writer->dropped().empty());
+}
+
 /// @brief it should keep a command that a slave took, however old it is when the slave
 /// leaves.
 TEST_F(EngineCommandAgeTest, CommandThatASlaveTookStaysThroughAnOutage) {
