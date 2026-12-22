@@ -139,7 +139,8 @@ func writeValue(s *channels.ProgramState, key uint32, value telem.Series) {
 			fn, arg = "write_f64", stltest.F64(value.ValueAt[float64](i))
 		case telem.Uint8T, telem.Uint16T, telem.Uint32T,
 			telem.Uint64T, telem.Int8T, telem.Int16T, telem.Int64T, telem.TimestampT,
-			telem.UUIDT, telem.StringT, telem.BytesT, telem.JSONT, telem.BooleanT:
+			telem.UUIDT, telem.StringT, telem.BytesT, telem.JSONT, telem.BooleanT,
+			telem.VideoT:
 			Fail("unsupported data type " + string(value.DataType))
 		default:
 			Fail("unsupported data type " + string(value.DataType))
@@ -1499,6 +1500,33 @@ var _ = Describe("A function that writes the index", func() {
 		Expect(fr.Get(data).Series).To(BeEmpty())
 		Expect(fr.Get(idx).Series[0]).To(MatchSeries(telem.NewSeriesV(later)))
 	})
+
+	It("Should stamp a later body write after the index that was written alone",
+		func() {
+			s := indexState(telem.Float64T)
+			writeIndex(s, later)
+			s.Flush(telem.Frame[uint32]{}, flushNow)
+			writeValue(s, data, telem.NewSeriesV(1.0))
+			fr, highest, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
+			Expect(fr.Get(idx).Series[0]).To(
+				MatchSeries(telem.NewSeriesV(later + 1)),
+			)
+			Expect(highest).To(Equal(later + 1))
+		},
+	)
+
+	It("Should move a timestamp written alone to the index after the last one",
+		func() {
+			s := indexState(telem.Float64T)
+			writeValue(s, data, telem.NewSeriesV(1.0))
+			s.Flush(telem.Frame[uint32]{}, flushNow)
+			writeIndex(s, flushNow)
+			fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
+			Expect(fr.Get(idx).Series[0]).To(
+				MatchSeries(telem.NewSeriesV(flushNow + 1)),
+			)
+		},
+	)
 
 	It("Should leave two channels on one index with different counts", func() {
 		s := newState([]channels.Digest{

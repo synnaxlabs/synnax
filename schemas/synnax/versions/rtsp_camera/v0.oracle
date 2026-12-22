@@ -41,6 +41,9 @@ Auth union on type {
 }
 
 Read struct {
+    key     string = create {
+        @doc value "uniquely identifies the binding within the camera."
+    }
     path    string      {
         @doc value """
             is the path of one stream of the camera, with its query, such as

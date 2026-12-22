@@ -316,7 +316,7 @@ std::pair<std::vector<codec::Binding>, x::errors::Error> Reader::bind(
         m.fields.push_back(label(b.field));
         if (rm.time == b.field) {
             time = i;
-            time_writes_index = ch.is_index;
+            time_writes_index = time_writes_index || ch.is_index;
         }
         if (ch.is_index) {
             // A second binding to the index channel fails its claim in create.
@@ -342,10 +342,10 @@ std::pair<std::vector<codec::Binding>, x::errors::Error> Reader::bind(
         g.channels.push_back(ch.key);
         m.members.emplace_back(&g - m.groups.data());
     }
-    const bool untimed = std::ranges::any_of(m.groups, [](const Group &g) {
-        return !g.field.has_value();
-    });
-    if (!rm.time.has_value() || time_writes_index || !untimed)
+    const auto takes_time = [&](const Group &g) {
+        return !g.field.has_value() && (g.index == 0 || !time_writes_index);
+    };
+    if (!rm.time.has_value() || !std::ranges::any_of(m.groups, takes_time))
         return {std::move(bindings), x::errors::NIL};
     if (!time.has_value()) {
         time = bindings.size();
@@ -360,7 +360,7 @@ std::pair<std::vector<codec::Binding>, x::errors::Error> Reader::bind(
         msg.payload
     );
     for (auto &g: m.groups)
-        if (!g.field.has_value()) {
+        if (takes_time(g)) {
             g.field = time;
             g.name = name;
         }

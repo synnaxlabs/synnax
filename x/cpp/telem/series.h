@@ -1312,7 +1312,7 @@ public:
             );
         } else if (dt == UUID_T)
             output_partial_vector(os, s.uuids());
-        else if (dt == BYTES_T) {
+        else if (dt == BYTES_T || dt == VIDEO_T) {
             constexpr char digits[] = "0123456789abcdef";
             std::vector<std::string> hex;
             for (const auto &blob: s.strings()) {

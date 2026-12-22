@@ -10,13 +10,11 @@
 import { sift } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Modal } from "@synnaxlabs/lyra/modal";
 import { Select } from "@synnaxlabs/lyra/select";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import {
-  type formSchema,
   type FormValues,
   useForm,
   ZERO_FORM_VALUES,
@@ -77,7 +75,7 @@ export const Connect = ({
   onBack,
 }: PlatformDevice.ConnectProps): ReactElement => {
   const { capture } = Analytics.use();
-  const { form, save, status, variant } = useForm({
+  const result = useForm({
     query: deviceKey == null ? null : { key: deviceKey },
     initialValues: { ...ZERO_FORM_VALUES, rack: defaultRack ?? 0 },
     afterSave: ({ get }) => {
@@ -85,57 +83,37 @@ export const Connect = ({
       close(get(path.key).value);
     },
   });
-  const rack = Form.useFieldValue(path.rack, { ctx: form });
+  const rack = Form.useFieldValue(path.rack, { ctx: result.form });
   const reason = Rack.useBlockedReason({
     integration: INTEGRATION,
     name: "Sift",
     rack,
   });
   return (
-    <PlatformDevice.ConnectFrame>
-      <Modal.Header icon={<Icon.Logo.Sift />}>{HEADER}</Modal.Header>
-      <Modal.Body gap="large" justify="start">
-        <Form.Form<typeof formSchema> {...form}>
-          <Form.TextField
-            path={path.name}
-            showLabel={false}
-            inputProps={NAME_INPUT_PROPS}
-          />
-          <Form.Sections>
-            <Form.Section title="Connection">
-              <Address.Field path={path.address} defaultPort={DEFAULT_PORT} />
-              <APIKeyField />
-              <PlatformDevice.RackField integration={INTEGRATION} />
-            </Form.Section>
-            <Form.Section title="Security">
-              <TransportFields />
-            </Form.Section>
-          </Form.Sections>
-        </Form.Form>
-      </Modal.Body>
-      <PlatformDevice.ConnectFooter
-        reason={reason}
-        variant={variant}
-        message={status.description}
-        onConnect={() => save()}
-        onCancel={() => close()}
-        onBack={onBack}
-      />
-    </PlatformDevice.ConnectFrame>
+    <PlatformDevice.ConnectForm
+      {...result}
+      icon={<Icon.Logo.Sift />}
+      header={HEADER}
+      namePlaceholder="Environment name"
+      reason={reason}
+      onCancel={() => close()}
+      onBack={onBack}
+    >
+      <Form.Section title="Connection">
+        <Address.Field path={path.address} defaultPort={DEFAULT_PORT} />
+        <APIKeyField />
+        <PlatformDevice.RackField integration={INTEGRATION} />
+      </Form.Section>
+      <Form.Section title="Security">
+        <TransportFields />
+      </Form.Section>
+    </PlatformDevice.ConnectForm>
   );
 };
 
 export const useConnectModal = PlatformDevice.createConnectModal(Connect, INTEGRATION);
 
 const HEADER = ["Sift environment", "Connect"];
-
-const NAME_INPUT_PROPS = {
-  level: "h2",
-  variant: "text",
-  placeholder: "Environment name",
-  "aria-label": "Name",
-  autoFocus: true,
-} as const;
 
 export const NETWORK: PlatformDevice.Network = {
   key: INTEGRATION,

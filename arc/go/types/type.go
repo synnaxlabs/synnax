@@ -268,7 +268,7 @@ func FromTelem(t telem.DataType) Type {
 		return String()
 	case telem.TimestampT:
 		return TimeStamp()
-	case telem.BytesT:
+	case telem.BytesT, telem.VideoT:
 		fallthrough
 	default:
 		return Type{Kind: KindInvalid}

@@ -19,7 +19,6 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apiimex "github.com/synnaxlabs/synnax/pkg/api/imex"
 	apiproject "github.com/synnaxlabs/synnax/pkg/api/project"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
@@ -33,7 +32,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/filter"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -284,20 +282,14 @@ var _ = Describe("Create", func() {
 			Expect(second.Projects[0].Name).To(Equal(key))
 		})
 
-		It("Should return a not found error for a deleted project", func(
-			ctx SpecContext,
-		) {
-			first := MustSucceed(send(ctx, key))
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return projectSvc.NewWriter(tx).Delete(ctx, first.Projects[0].Key)
-			})).To(Succeed())
-			Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
-		})
-
-		It("Should return a mismatch for another request", func(ctx SpecContext) {
-			MustSucceed(send(ctx, key))
-			Expect(send(ctx, "other")).Error().To(MatchError(idempotency.ErrMismatch))
-		})
+		ItFailsStaleReplay(
+			send,
+			func(ctx context.Context, res apiproject.CreateResponse) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return projectSvc.NewWriter(tx).Delete(ctx, res.Projects[0].Key)
+				})).To(Succeed())
+			},
+		)
 	})
 
 	It("Should refuse the create without create on the project", func(
