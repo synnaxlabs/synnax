@@ -148,6 +148,7 @@ class _OutageStatuses(ModbusOutageCase):
                 raise AssertionError(f"The task {RETURNED} did not recover")
 
         eventually(check, CHANGE_TIMEOUT, POLL_INTERVAL)
+        self._changed = sy.Timestamp.now()
 
     def _check_servers(self, since: sy.Timestamp, want: dict[str, Text]) -> None:
         for name, text in want.items():
@@ -176,18 +177,20 @@ class _OutageStatuses(ModbusOutageCase):
 
         outage = self.outage(sy.TimeSpan(0), during=self._change_servers)
 
+        # The Driver can send a status before the case sees that the Core is back, so a
+        # current status is one from after the last change, not after outage.end.
         def check() -> None:
             rack = self.core.racks.retrieve(self.rack.key, include_status=True)
             _check(
-                "The rack", rack.status, outage.end, ("success", "Driver is running")
+                "The rack", rack.status, self._changed, ("success", "Driver is running")
             )
-            self._check_servers(outage.end, {RETURNED: CONNECTED, LOST: UNREACHABLE})
+            self._check_servers(self._changed, {RETURNED: CONNECTED, LOST: UNREACHABLE})
             after = self._running()
             for key, task in before.items():
                 if key not in after:
                     raise AssertionError(f"The task {task.name} does not run")
                 want = TASK_TEXT.get(task.name)
-                _check(f"The task {task.name}", after[key].status, outage.end, want)
+                _check(f"The task {task.name}", after[key].status, self._changed, want)
 
         eventually(check, CURRENT_TIMEOUT, POLL_INTERVAL)
         took = sy.Timestamp.now() - outage.end
@@ -196,7 +199,7 @@ class _OutageStatuses(ModbusOutageCase):
             raise AssertionError(f"The statuses took {took}, over {CURRENT_TIMEOUT}")
 
         def check_recovery() -> None:
-            window = sy.TimeRange(self._restored, outage.end)
+            window = sy.TimeRange(self._restored, self._changed)
             if len(self.core.read(window, RETURNED)) == 0:
                 raise AssertionError(f"{RETURNED} has no samples in {window}")
 
