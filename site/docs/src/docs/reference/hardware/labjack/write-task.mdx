@@ -19,15 +19,26 @@ device. For example, a valve on a schematic can switch `DIO4`, and a setpoint ca
 `DAC0`.
 
 Each output has a command channel and a
-[state channel](/reference/hardware/tasks#write-tasks). The task writes to an output
-only when a command for that output comes:
+[state channel](/reference/hardware/tasks#state-channels). The task writes to an output
+only when a command for that output comes. When the task starts, it writes no output, so
+each output keeps the value that the device has.
 
-- When the task starts, it writes no output. Each output keeps the value that the device
-  has, such as its power-up value. Before the first command, the state channel holds 0.
-- After the Driver loses the device and reaches it again, the task does not send old
-  commands. If the device lost power or restarted, its outputs are at their power-up
-  values, or at the values of the LabJack watchdog. A command that failed during a short
-  outage can still reach the output. Send a new command to set an output again.
+The state channel shows the last command that the task sent, not the value of the
+output:
+
+- Before the first command after you configure the task, it holds 0.
+- After you stop and start the task, it holds the last command of the earlier run.
+- If the Driver loses the device, the task tries a failed command again, at most 1 s
+  apart. If the device does not take it within 5 s, the task drops it, shows a "Dropped
+  command" warning, and the state channel keeps the last command that the device took.
+  The task does not send old commands when the device comes back.
+- If the device loses power or restarts, or its watchdog acts, its outputs can be at
+  their power-up or watchdog values. The state channel still shows the last command, so
+  a schematic that shows it can show the wrong state. Send the command again to set the
+  output.
+
+To record the real value of an output, wire it to an input, such as `DAC0` to `AIN0`,
+and read that input with a [read task](/reference/hardware/labjack/read-task).
 
 Before you start, you need a
 [configured device](/reference/hardware/labjack/configure-device).
