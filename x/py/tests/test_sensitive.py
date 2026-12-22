@@ -14,7 +14,7 @@ import pytest
 from pydantic import BaseModel, Field, ValidationError, field_validator
 from pydantic_core import PydanticCustomError
 
-from x.sensitive import HIDDEN, SensitiveModel
+from x.sensitive import SensitiveModel
 
 SECRET = "made-up-value"
 
@@ -78,7 +78,7 @@ class TestSensitiveModel:
     def test_should_hide_the_input(self, model: type[BaseModel], data: Any) -> None:
         err = fail(model, data)
         assert SECRET not in text_of(err)
-        assert err.errors()[0]["input"] == HIDDEN
+        assert err.errors()[0]["input"] == "[hidden]"
         assert err.__context__ is None
 
     @pytest.mark.parametrize(

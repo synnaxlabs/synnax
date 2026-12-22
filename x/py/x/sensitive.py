@@ -18,15 +18,14 @@ from pydantic import (
 from pydantic_core import InitErrorDetails, PydanticCustomError
 from pydantic_core.core_schema import ErrorType
 
-HIDDEN = "[hidden]"
-"""The text that replaces each input in the errors of a SensitiveModel."""
+_HIDDEN = "[hidden]"
 
 _CORE_ERROR_TYPES = frozenset(get_args(ErrorType))
 
 
 class SensitiveModel(BaseModel):
     """Base of a model that holds a secret, such as a password. Its validation errors
-    say what is wrong and where, but hold HIDDEN in place of each input, also when
+    say what is wrong and where, but hold "[hidden]" in place of each input, also when
     another model contains it.
 
     A model that contains a sensitive one must be a SensitiveModel too, since the input
@@ -48,7 +47,7 @@ class SensitiveModel(BaseModel):
 def _hide_input_of(err: ValidationError) -> ValidationError:
     lines: list[InitErrorDetails] = []
     for e in err.errors(include_url=False, include_input=False):
-        line = InitErrorDetails(type=e["type"], loc=e["loc"], input=HIDDEN)
+        line = InitErrorDetails(type=e["type"], loc=e["loc"], input=_HIDDEN)
         if e["type"] not in _CORE_ERROR_TYPES:
             line["type"] = PydanticCustomError(e["type"], "{msg}", {"msg": e["msg"]})
         elif "ctx" in e:
