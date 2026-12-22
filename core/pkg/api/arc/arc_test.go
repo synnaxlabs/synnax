@@ -592,11 +592,11 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Calculations", func() {
-		// createCalculated creates a base channel and the calculated channels
-		// inner = base + 1 and outer = inner * 2, named with prefix.
-		createCalculated := func(
+		// createNested creates a base channel, the calculated channel inner of
+		// expression, and outer = inner * 2, named with prefix.
+		createNested := func(
 			ctx SpecContext,
-			prefix string,
+			prefix, expression string,
 		) (base, inner, outer channel.Channel) {
 			GinkgoHelper()
 			base = channel.Channel{
@@ -608,8 +608,7 @@ var _ = Describe("Service", func() {
 				if err := channelSvc.NewWriter(tx).Create(ctx, &base); err != nil {
 					return err
 				}
-				err := createOutput(ctx, tx, &inner, "return "+prefix+"_base + 1")
-				if err != nil {
+				if err := createOutput(ctx, tx, &inner, expression); err != nil {
 					return err
 				}
 				return createOutput(ctx, tx, &outer, "return "+prefix+"_inner * 2")
@@ -628,6 +627,15 @@ var _ = Describe("Service", func() {
 				})).To(Succeed())
 			})
 			return base, inner, outer
+		}
+		// createCalculated creates a base channel and the calculated channels
+		// inner = base + 1 and outer = inner * 2, named with prefix.
+		createCalculated := func(
+			ctx SpecContext,
+			prefix string,
+		) (base, inner, outer channel.Channel) {
+			GinkgoHelper()
+			return createNested(ctx, prefix, "return "+prefix+"_base + 1")
 		}
 		// grantChannels grants the author retrieve on each channel and its index.
 		grantChannels := func(ctx SpecContext, channels ...channel.Channel) {
@@ -701,6 +709,9 @@ var _ = Describe("Service", func() {
 				Expect(res.Calculations).To(HaveLen(2))
 				Expect(res.Calculations[0].Channel).To(Equal(inner.Key()))
 				Expect(res.Calculations[1].Channel).To(Equal(outer.Key()))
+				Expect(
+					res.Calculations,
+				).To(HaveEach(HaveField("Cumulative", BeFalse())))
 				Expect(res.Channels).To(ContainElements(
 					outer.Key(),
 					inner.Key(),
@@ -709,6 +720,22 @@ var _ = Describe("Service", func() {
 				Expect(res.Omitted).To(BeEmpty())
 			},
 		)
+
+		It("Should mark a calculation that needs all earlier samples, and each that "+
+			"reads it", func(ctx SpecContext) {
+			base, inner, outer := createNested(
+				ctx,
+				"calc_total",
+				"total i64 $= 0\ntotal = total + calc_total_base\nreturn total",
+			)
+			grantChannels(ctx, base, inner, outer)
+			res := MustSucceed(calculations(
+				AuthedCtx(ctx, author),
+				apiarc.CalculationsRequest{Channels: channel.Keys{outer.Key()}},
+			))
+			Expect(res.Calculations).To(HaveLen(2))
+			Expect(res.Calculations).To(HaveEach(HaveField("Cumulative", BeTrue())))
+		})
 
 		It(
 			"Should return the channels and the omission of a calculation that it leaves out",
