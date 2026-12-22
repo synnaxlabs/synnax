@@ -634,11 +634,10 @@ var _ = Describe("Join", func() {
 		})
 
 	Describe("Live", func() {
-		newLive := func(from telem.TimeStamp) *join.Join {
+		newLive := func() *join.Join {
 			GinkgoHelper()
 			return MustSucceed(join.New(join.Config{
 				Inputs: floatInputs(2),
-				From:   from,
 				Live:   true,
 			}))
 		}
@@ -649,7 +648,7 @@ var _ = Describe("Join", func() {
 			"Should give each primary frame the newest value that has arrived of an "+
 				"input whose stamps lag",
 			func(lag float64) {
-				j := newLive(0)
+				j := newLive()
 				var out join.Output
 				const frames = 10
 				for f := range frames {
@@ -735,7 +734,7 @@ var _ = Describe("Join", func() {
 				},
 			)
 			It("Should give no output for the loaded samples of the primary", func() {
-				j := newLive(0)
+				j := newLive()
 				Expect(j.Load(0, storedValues, storedStamps)).To(Succeed())
 				Expect(j.Load(1, storedValues, storedStamps)).To(Succeed())
 				Expect(j.Push(0, values(17), stamps(17, 17))).To(Succeed())
@@ -748,7 +747,7 @@ var _ = Describe("Join", func() {
 			})
 			It("Should skip the pushed samples that the loaded ones already hold",
 				func() {
-					j := newLive(0)
+					j := newLive()
 					Expect(j.Load(1, storedValues, storedStamps)).To(Succeed())
 					Expect(j.Push(1, values(150, 160, 170), stamps(0, 15, 16, 17))).
 						To(Succeed())
@@ -778,7 +777,7 @@ var _ = Describe("Join", func() {
 		It(
 			"Should pair live stamps with the samples at or before them, not the newest",
 			func() {
-				j := newLive(0)
+				j := newLive()
 				Expect(j.Push(1, storedValues, storedStamps)).To(Succeed())
 				var out join.Output
 				for _, stamp := range []float64{1, 2, 3, 4, 5} {
