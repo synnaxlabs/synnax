@@ -198,14 +198,14 @@ func (d Dashes) Rewrite(ctx context.Context, src Source) (Result, error) {
 	if held, ok := lo.Find(names, func(id identifier) bool {
 		return !id.member && t.graph.Contains(id.name)
 	}); ok {
-		res.warn(held, DashGraph)
+		res.References = warn(res.References, src.Text, held, DashGraph)
 		return res, nil
 	}
 	proven := parsed && len(t.dashed()) > 0
 	if !parsed || !proven && d.isSubtraction(ctx, t, names) {
 		for _, id := range names {
 			if _, ok := d.rewriter.Renames.Bound(id.name); ok && !id.member {
-				res.warn(id, DashMinus)
+				res.References = warn(res.References, src.Text, id, DashMinus)
 			}
 		}
 		return res, nil
@@ -243,7 +243,7 @@ func (d Dashes) write(
 			continue
 		}
 		if isChannel && !proven && t.parts(ctx, id) {
-			res.warn(id, DashName)
+			res.References = warn(res.References, src.Text, id, DashName)
 		}
 		b.WriteString(src.Text[last:id.start])
 		b.WriteString(written)
@@ -254,16 +254,16 @@ func (d Dashes) write(
 	return res, nil
 }
 
-// warn adds the use id of a name to the references of r with dash, unless r has one of
-// that name.
-func (r *Result) warn(id identifier, dash Dash) {
-	if slices.ContainsFunc(r.References, func(ref Reference) bool {
+// warn returns refs with the use id of a name in text and its dash, or refs when they
+// hold a use of that name with a dash.
+func warn(refs []Reference, text string, id identifier, dash Dash) []Reference {
+	if slices.ContainsFunc(refs, func(ref Reference) bool {
 		return ref.Name == id.name && ref.Dash != ""
 	}) {
-		return
+		return refs
 	}
-	line, column := position(r.Text, id.start)
-	r.References = append(r.References, Reference{
+	line, column := position(text, id.start)
+	return append(refs, Reference{
 		Name: id.name, NewName: id.name, Line: line, Column: column, Dash: dash,
 	})
 }
