@@ -340,6 +340,69 @@ var _ = Describe("Channels with no index", func() {
 			Expect(aSamples).To(Equal([]int64{6}))
 		})
 
+	DescribeTable(
+		"Should store the one time of a group under the index of one channel "+
+			"and the picked clock of another",
+		func(ctx SpecContext, indexFirst bool) {
+			idx := channel.Key(GenerateChannelKey())
+			Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
+				Key:      uint32(idx),
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			})).To(Succeed())
+			on := channel.Key(GenerateChannelKey())
+			Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
+				Key:      uint32(on),
+				Index:    uint32(idx),
+				DataType: telem.Int64T,
+			})).To(Succeed())
+			k := data(ctx)
+			group := channel.Keys{k, on}
+			if indexFirst {
+				group = channel.Keys{on, k}
+			}
+			w := mustOpen(ctx, writer.Config{
+				Keys:       channel.Keys{k, on},
+				Start:      telem.SecondTS,
+				TimeGroups: []channel.Keys{group},
+			})
+			Expect(w.Clocks()).To(HaveLen(1))
+			picked := w.Clocks()[k]
+			Expect(picked).ToNot(BeElementOf(channel.Key(0), idx))
+			// The time of a group goes under the clock of its first channel.
+			clock := picked
+			if indexFirst {
+				clock = idx
+			}
+			Expect(w.Write(
+				timed(clock, on, seconds(2, 3, 7), 5, 6, 7).
+					Append(k, telem.NewSeriesV[int64](50, 60, 70)),
+			)).To(BeTrue())
+			commit(w)
+			samples, clocks := read(ctx, on)
+			Expect(samples).To(Equal([]int64{5, 6, 7}))
+			Expect(clocks).To(Equal([]uint32{uint32(idx)}))
+			samples, clocks = read(ctx, k)
+			Expect(samples).To(Equal([]int64{50, 60, 70}))
+			Expect(clocks).To(Equal([]uint32{uint32(picked)}))
+			// A read of one stamp gives the sample of both channels at it.
+			for i, at := range []telem.TimeStamp{2, 3, 7} {
+				fr := MustSucceed(db.Read(
+					ctx,
+					(at * telem.SecondTS).SpanRange(1),
+					uint32(on),
+					uint32(k),
+				))
+				Expect(fr.Get(uint32(on)).Data()).
+					To(Equal(telem.NewSeriesV([]int64{5, 6, 7}[i]).Data))
+				Expect(fr.Get(uint32(k)).Data()).
+					To(Equal(telem.NewSeriesV([]int64{50, 60, 70}[i]).Data))
+			}
+		},
+		Entry("with the time under the index", true),
+		Entry("with the time under the picked clock", false),
+	)
+
 	Describe("time_of", func() {
 		// indexed creates an index and a data channel on it.
 		indexed := func(ctx SpecContext) (index, key channel.Key) {
