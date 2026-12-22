@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any, Literal
 
@@ -232,18 +232,27 @@ class TestCalculatedChannelStreaming:
             pytest.param(["temp"], id="temp"),
             pytest.param(["time", "temp", "calc"], id="time, temp, and calc"),
             pytest.param(["calc"], id="calc"),
+            pytest.param(["time", "calc"], id="time and calc"),
+            pytest.param(["time", "calc", "nested"], id="time, calc, and nested"),
+            pytest.param(["calc", "nested"], id="calc and nested"),
         ],
     )
-    def test_stream_beside_index(self, client: sy.Synnax, names: list[str]) -> None:
-        """Should stream each sample once on each channel, the stamps of an index that
-        also times a calculation included."""
+    @pytest.mark.parametrize("throttle_rate", [0, 60])
+    def test_stream_beside_index(
+        self, client: sy.Synnax, names: list[str], throttle_rate: int
+    ) -> None:
+        """Should stream each sample once on each channel with its own time, the stamps
+        of an index that also times a calculation included."""
         idx, temp = create_indexed(client, sy.DataType.FLOAT32)
         calc = _create_calculated(
             client, name=random_name(), expression=f"return {temp.name} * 2"
         )
+        nested = _create_calculated(
+            client, name=random_name(), expression=f"return {calc.name} + 1"
+        )
         start = sy.Timestamp.now()
         stamps = [start + i * sy.TimeSpan.SECOND for i in range(100, 103)]
-        channels = {"time": idx, "temp": temp, "calc": calc}
+        channels = {"time": idx, "temp": temp, "calc": calc, "nested": nested}
         keys = [channels[name].key for name in names]
         # The first samples only show that the calculation listens, so the expected
         # samples are larger than each of them.
@@ -251,6 +260,13 @@ class TestCalculatedChannelStreaming:
             "time": [int(stamp) for stamp in stamps],
             "temp": [100, 101, 102],
             "calc": [200, 202, 204],
+            "nested": [201, 203, 205],
+        }
+        written_at: dict[int | str, Callable[[float], int]] = {
+            idx.key: lambda v: int(v),
+            temp.key: lambda v: int(start + int(v) * sy.TimeSpan.SECOND),
+            calc.key: lambda v: int(start + int(v / 2) * sy.TimeSpan.SECOND),
+            nested.key: lambda v: int(start + int((v - 1) / 2) * sy.TimeSpan.SECOND),
         }
         expected: dict[int | str, list[float]] = {
             channels[name].key: samples[name] for name in names
@@ -261,11 +277,13 @@ class TestCalculatedChannelStreaming:
         def collect(frame: sy.Frame) -> None:
             for key, series in frame.items():
                 warm.add(key)
-                assert len(frame.time(series)) == len(series)
+                assert [int(t) for t in frame.time(series).to_numpy()] == [
+                    written_at[key](v) for v in series.to_numpy()
+                ]
                 got[key].extend(v for v in series.to_numpy() if v >= expected[key][0])
 
         with (
-            client.open_streamer(keys) as streamer,
+            client.open_streamer(keys, throttle_rate=throttle_rate) as streamer,
             client.open_writer(start, [idx.key, temp.key]) as writer,
         ):
             written = 0

@@ -616,6 +616,73 @@ describe("Streamer", () => {
         }
       });
 
+      it.each([
+        { name: "the index", rate: 0, withData: false },
+        { name: "the index, throttled", rate: 60, withData: false },
+        { name: "the index and the input", rate: 0, withData: true },
+        { name: "the index and the input, throttled", rate: 60, withData: true },
+      ])(
+        "should stream each stamp once beside a calculation and $name",
+        async ({ rate, withData }) => {
+          const time = await client.channels.create({
+            name: id.create(),
+            isIndex: true,
+            dataType: DataType.TIMESTAMP,
+          });
+          const data = await client.channels.create({
+            name: id.create(),
+            dataType: DataType.FLOAT64,
+            index: time.key,
+          });
+          const calc = await newCalculatedChannel(client, `return ${data.name} * 2`);
+          const nested = await newCalculatedChannel(client, `return ${calc.name} + 1`);
+          const keys = [time.key, calc.key, nested.key];
+          if (withData) keys.push(data.key);
+          const streamer = await client.openStreamer({
+            channels: keys,
+            throttleRate: rate,
+          });
+          const start = TimeStamp.now();
+          const writer = await client.openWriter({
+            start,
+            channels: [time.key, data.key],
+          });
+          const COUNT = 50;
+          const stampOf = (sample: number): bigint =>
+            start.add(TimeSpan.seconds(sample)).valueOf();
+          const stamps: bigint[] = [];
+          let last = -1;
+          try {
+            for (let i = 0; i < COUNT; i++) {
+              await writer.write({
+                [time.key]: [start.add(TimeSpan.seconds(i))],
+                [data.key]: new Float64Array([i]),
+              });
+              await sleep.sleep(TimeSpan.milliseconds(2));
+            }
+            while (last < COUNT - 1) {
+              const frame = await streamer.read();
+              stamps.push(...(Array.from(frame.get(time.key)) as bigint[]));
+              for (const [key, sampleOf] of [
+                [calc.key, (v: number) => v / 2],
+                [nested.key, (v: number) => (v - 1) / 2],
+              ] as const) {
+                const values = Array.from(frame.get(key)).map(Number);
+                if (values.length === 0) continue;
+                expect(Array.from(frame.time(key))).toEqual(
+                  values.map((v) => stampOf(sampleOf(v))),
+                );
+                if (key === nested.key) last = sampleOf(values[values.length - 1]);
+              }
+            }
+            expect(stamps).toEqual(Array.from({ length: COUNT }, (_, i) => stampOf(i)));
+          } finally {
+            await writer.close();
+            streamer.close();
+          }
+        },
+      );
+
       test("calculated channel with constant", async () => {
         const timeChannel = await client.channels.create({
           name: id.create(),
