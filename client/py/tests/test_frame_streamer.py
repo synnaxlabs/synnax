@@ -126,7 +126,11 @@ class TestStreamer:
         assert frame is not None
         series = frame[channel.key]
         assert series.data_type == sy.DataType.VIDEO
-        assert [sy.VideoFrame.decode(sample) for sample in series] == sent
+        received = []
+        for sample in series:
+            assert isinstance(sample, bytes)
+            received.append(sy.VideoFrame.decode(sample))
+        assert received == sent
 
     def test_basic_stream_indexed_pair(
         self,
