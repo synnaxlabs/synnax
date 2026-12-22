@@ -12,6 +12,7 @@ package cesium_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
@@ -166,6 +167,62 @@ var _ = Describe("Writer that skips late samples", func() {
 				Entry("at its stamp", 10*s),
 				Entry("on both sides of it", 9*s, 11*s),
 			)
+
+			Describe("Beside a bounded writer", func() {
+				open := func(ctx SpecContext, start telem.TimeStamp) *cesium.Writer {
+					GinkgoHelper()
+					cfg := config(start)
+					cfg.SkipsLate = true
+					return MustSucceed(db.OpenWriter(ctx, cfg))
+				}
+				// matchHeld matches the refusal of a claim at stamp.
+				matchHeld := func(stamp telem.TimeStamp) types.GomegaMatcher {
+					return WithTransform(func(err error) telem.TimeStamp {
+						held, _ := errors.AsType[cesium.HeldError](err)
+						return held.Reached.Start
+					}, Equal(stamp))
+				}
+				bounded := func(start telem.TimeStamp) cesium.WriterConfig {
+					cfg := config(start)
+					cfg.Bounded = true
+					return cfg
+				}
+
+				It("Should keep one out that opens after its first write", func(
+					ctx SpecContext,
+				) {
+					w := open(ctx, 5*s)
+					mustWrite(ctx, w, at(8*s))
+					mustWrite(ctx, w, at(9*s))
+					Expect(db.OpenWriter(ctx, bounded(10*s))).Error().
+						To(matchHeld(10 * s))
+					mustWrite(ctx, w, at(11*s))
+					mustWrite(ctx, w, at(12*s))
+					Expect(w.Close(ctx)).To(Succeed())
+					Expect(stored(ctx)).To(Equal(
+						[]telem.TimeStamp{8 * s, 9 * s, 11 * s, 12 * s},
+					))
+				})
+
+				It("Should go on past one that opened before its first write", func(
+					ctx SpecContext,
+				) {
+					other := MustSucceed(db.OpenWriter(ctx, bounded(10*s)))
+					w := open(ctx, 11*s)
+					mustWrite(ctx, w, at(8*s))
+					mustWrite(ctx, w, at(9*s))
+					Expect(w.Write(ctx, at(10*s), nil)).Error().
+						To(matchLate(10*s, 10*s))
+					mustWrite(ctx, w, at(11*s))
+					mustWrite(ctx, other, at(10*s))
+					mustWrite(ctx, w, at(12*s))
+					Expect(other.Close(ctx)).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
+					Expect(stored(ctx)).To(Equal([]telem.TimeStamp{
+						8 * s, 9 * s, 10 * s, 11 * s, 12 * s,
+					}))
+				})
+			})
 
 			It("Should go on after a sample that another writer stored in between",
 				func(ctx SpecContext) {

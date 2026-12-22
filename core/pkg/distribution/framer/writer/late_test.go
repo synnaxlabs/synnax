@@ -239,6 +239,69 @@ var _ = Describe("Late samples", func() {
 			[]uint8{8, 9, 11}, []uint8{7, 8, 9, 10, 11}),
 	)
 
+	It("Should leave out the late sample of each clock of a write", func(
+		ctx SpecContext,
+	) {
+		w := MustSucceed(db.svc.NewStream(ctx, writer.Config{
+			ControlSubject: testSubject,
+			Keys:           keys[:4],
+			SkipsLate:      new(true),
+		}))
+		sCtx, cancel := signal.Isolated()
+		DeferCleanup(cancel)
+		in, out := confluencetestutil.Attach(w, 1)
+		w.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+		in.Inlet() <- writer.Request{
+			Command: writer.CommandWrite,
+			Frame: frame.NewMulti(keys[:4], []telem.Series{
+				telem.NewSeriesV(12*s, 11*s, 14*s),
+				telem.NewSeriesV[uint8](12, 11, 14),
+				telem.NewSeriesV(22*s, 24*s, 23*s),
+				telem.NewSeriesV[uint8](22, 24, 23),
+			}),
+		}
+		var rel relay.Response
+		Eventually(ctx, db.writes.Outlet()).Should(Receive(&rel))
+		want := [][]uint8{{12, 14}, {22, 24}}
+		for i, values := range want {
+			var (
+				sent   []uint8
+				stamps []telem.TimeStamp
+				at     = make([]telem.TimeStamp, len(values))
+			)
+			for j, value := range values {
+				at[j] = telem.TimeStamp(value) * s
+			}
+			for _, series := range rel.Frame.Get(valves[i]).Series {
+				sent = append(sent, series.Unmarshal[uint8]()...)
+			}
+			for _, series := range rel.Frame.Get(clocks[i]).Series {
+				stamps = append(stamps, series.Unmarshal[telem.TimeStamp]()...)
+			}
+			Expect(sent).To(Equal(values))
+			Expect(stamps).To(Equal(at))
+		}
+		var res writer.Response
+		Eventually(ctx, out.Outlet()).Should(Receive(&res))
+		Expect(res.Err).To(Succeed())
+		Expect(res.Late).To(ConsistOf(
+			writer.Late{
+				Clock: clocks[0], Keys: valves[:1],
+				Samples: 1, Stamp: 11 * s, Last: 12 * s,
+			},
+			writer.Late{
+				Clock: clocks[1], Keys: valves[1:2],
+				Samples: 1, Stamp: 23 * s, Last: 24 * s,
+			},
+		))
+		in.Close()
+		Eventually(ctx, out.Outlet()).Should(BeClosed())
+		Expect(sCtx.Wait()).To(Succeed())
+		for i, values := range want {
+			Expect(stored(ctx, valves[i])).To(Equal(values))
+		}
+	})
+
 	It("Should store and stream samples on both sides of one of another writer", func(
 		ctx SpecContext,
 	) {

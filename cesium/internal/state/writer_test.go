@@ -1152,6 +1152,17 @@ var _ = Describe("Writer", func() {
 				telem.TimeStamp(211), telem.TimeStamp(220), telem.TimeStampMax,
 			),
 		)
+
+		It("Should count the claim of a bounded writer with no data as taken", func(
+			ctx SpecContext,
+		) {
+			open(clockWriter(200, true, 5))
+			w := open(clockWriter(300, false, 5))
+			Expect(w.ClaimFor(ctx, 199, 200)).Error().
+				To(Equal(state.TakenError{Key: 5, First: 200, Last: 200}))
+			Expect(w.ClaimFor(ctx, 201, 210)).To(Equal(telem.TimeStampMax))
+			Expect(w.ClaimFor(ctx, 100, 199)).To(Equal(telem.TimeStamp(200)))
+		})
 	})
 
 	Describe("ClaimFrom", func() {
