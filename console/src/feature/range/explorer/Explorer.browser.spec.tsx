@@ -17,11 +17,14 @@ import {
   view,
 } from "@synnaxlabs/client";
 import { createTestClient, rejectRequests } from "@synnaxlabs/client/testutil";
+import { CSS } from "@synnaxlabs/lyra/css";
 import { ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { List } from "@synnaxlabs/lyra/list";
-import { treatment } from "@synnaxlabs/lyra/styletest";
+import { computed, treatment } from "@synnaxlabs/lyra/styletest";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
+import { theme } from "@synnaxlabs/lyra/theme";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { color, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -991,6 +994,27 @@ describe("range/explorer/Explorer", () => {
       expect(tip.textContent).toContain(rng.name);
       expect(tip.textContent).not.toContain("Running for");
     });
+
+    it.each([
+      ["light", theme.SYNNAX_LIGHT],
+      ["dark", theme.SYNNAX_DARK],
+    ])(
+      "should frame the bar of a range with no color as clearly as text in the %s theme",
+      async (_, spec) => {
+        const token = uniqueToken();
+        const rng = await createRange(`${token} plain`);
+        await renderExplorer();
+        await search(token);
+        fireEvent.click(await screen.findByRole("button", { name: /Timeline/ }));
+        const bar = await screen.findByLabelText(`Zoom to ${rng.name}`);
+        const parsed = theme.themeZ.parse(spec);
+        CSS.applyVars(bar, Theming.toCSSVars(parsed));
+        const canvas = parsed.colors.gray.l0;
+        expect(
+          color.contrast(computed(bar, "border-top-color"), canvas),
+        ).toBeGreaterThanOrEqual(4.5);
+      },
+    );
 
     it("should zoom to a range on a click of its bar", async () => {
       const token = uniqueToken();
