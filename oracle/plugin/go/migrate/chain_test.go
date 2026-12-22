@@ -560,6 +560,86 @@ Board struct {
 			},
 			[]string{"Entries: old.Entries"},
 		),
+		Entry("converts the values of an alias or distinct map element-wise",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Code string {}
+
+Entries = map<string, Item>
+Named map<uint32, Item> {}
+Coded = map<Code, Item>
+
+Board struct {
+	key uuid @key
+	entries Entries
+	named Named
+	coded Coded
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Code string {}
+
+Entries = map<string, Item>
+Named map<uint32, Item> {}
+Coded = map<Code, Item>
+
+Board struct {
+	key uuid @key
+	entries Entries
+	named Named
+	coded Coded
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Code string {}
+
+Entries = map<string, Item>
+Named map<uint32, Item> {}
+Coded = map<Code, Item>
+
+Board struct {
+	key uuid @key
+	entries Entries
+	named Named
+	coded Coded
+}
+`,
+			true,
+			[]string{
+				"func autoMigrateEntries(ctx context.Context, old v0.Entries) " +
+					"(Entries, error) {\n" +
+					"\tmigrated := make(map[string]Item, len(old))",
+				"func autoMigrateNamed(ctx context.Context, old v0.Named) " +
+					"(Named, error) {\n" +
+					"\tmigrated := make(map[uint32]Item, len(old))",
+				"nv, err := MigrateItem(ctx, v)",
+				"\t\t\treturn nil, err",
+				"\treturn migrated, nil",
+				"return migrateCoded(ctx, old)",
+			},
+			[]string{"Entries(old)", "Named(old)", "Coded(old)"},
+		),
 		Entry("auto-copies value types without migrate entries",
 			"color",
 			`Color struct {

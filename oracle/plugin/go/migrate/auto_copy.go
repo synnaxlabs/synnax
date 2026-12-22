@@ -113,7 +113,7 @@ type funcData struct {
 	NewTypeName    string
 	UsesCtx        bool
 	ZeroValue      string
-	Kind           string // "struct", "slice", "cast", "union", "hand"
+	Kind           string // "struct", "slice", "map", "cast", "union", "hand"
 	Preamble       []step
 	Fields         []field
 	SliceElemExpr  string
@@ -307,6 +307,13 @@ func autoMigrate{{$fn.GoName}}{{$fn.TypeParamsDecl}}({{- if $fn.UsesCtx}}ctx{{el
 	return lo.Map(old, func(v {{$fn.SliceOldElem}}, _ int) {{$fn.SliceNewElem}} {
 		return {{$fn.SliceElemExpr}}
 	}), nil
+{{- end}}
+}
+{{else if eq $fn.Kind "map"}}
+func autoMigrate{{$fn.GoName}}{{$fn.TypeParamsDecl}}(ctx context.Context, old {{$fn.OldTypeName}}) ({{$fn.NewTypeName}}, error) {
+{{- template "preamble" $fn}}
+{{- range $fn.Preamble}}
+	return {{.VarName}}, nil
 {{- end}}
 }
 {{else if eq $fn.Kind "struct"}}
@@ -538,6 +545,11 @@ func (c *collector) aliasFunc(typ resolution.Type, form resolution.AliasForm) fu
 			c.sliceFunc(typ, goName, oldName, newName, elemRef), form.TypeParams,
 		)
 	}
+	if mapRef, isMap := mapBaseRef(typ, c.oldTable); isMap {
+		return decorateWithTypeParams(
+			c.mapFunc(goName, oldName, newName, mapRef), form.TypeParams,
+		)
+	}
 	targetResolved, targetRef, ok := resolution.Dealias(form.Target, c.oldTable)
 	if !ok {
 		targetRef = form.Target
@@ -600,7 +612,37 @@ func (c *collector) distinctFunc(
 			c.sliceFunc(typ, goName, oldName, newName, elemRef), form.TypeParams,
 		)
 	}
+	if mapRef, isMap := mapBaseRef(typ, c.oldTable); isMap {
+		return decorateWithTypeParams(
+			c.mapFunc(goName, oldName, newName, mapRef), form.TypeParams,
+		)
+	}
 	return decorateWithTypeParams(c.castFunc(typ), form.TypeParams)
+}
+
+// mapFunc converts each value of the map that an alias or distinct type is. A map
+// whose values no conversion bridges needs a hand-written step that the build
+// requires.
+func (c *collector) mapFunc(
+	goName, oldTypeName, newTypeName string,
+	mapRef resolution.TypeRef,
+) funcData {
+	fd := funcData{
+		GoName:      goName,
+		OldTypeName: oldTypeName,
+		NewTypeName: newTypeName,
+		Kind:        "cast",
+	}
+	cls := c.classifyMap(mapRef.TypeArgs[0], mapRef.TypeArgs[1], "old", "migrated")
+	switch {
+	case cls.omit:
+		call := "migrate" + goName
+		fd.Kind, fd.HandCall, fd.HandValue = "hand", call, c.valueSteps.Contains(call)
+	case cls.needsPreamble:
+		fd.Kind, fd.UsesCtx, fd.ZeroValue, fd.recv = "map", true, "nil", "old"
+		fd.Preamble = []step{cls.step}
+	}
+	return fd
 }
 
 func (c *collector) castFunc(typ resolution.Type) funcData {
@@ -1681,6 +1723,30 @@ func arrayBaseRef(
 	typ resolution.Type,
 	table *resolution.Table,
 ) (resolution.TypeRef, bool) {
+	ref, ok := genericBaseRef(typ, table, "Array", 1)
+	if !ok {
+		return resolution.TypeRef{}, false
+	}
+	return ref.TypeArgs[0], true
+}
+
+// mapBaseRef returns the map that the Go type of an alias or distinct type is, through
+// any chain of aliases and distinct types.
+func mapBaseRef(
+	typ resolution.Type,
+	table *resolution.Table,
+) (resolution.TypeRef, bool) {
+	return genericBaseRef(typ, table, "Map", 2)
+}
+
+// genericBaseRef returns the reference to the builtin generic name, with at least
+// minArgs type arguments, that the Go type of an alias or distinct type is.
+func genericBaseRef(
+	typ resolution.Type,
+	table *resolution.Table,
+	name string,
+	minArgs int,
+) (resolution.TypeRef, bool) {
 	var base resolution.TypeRef
 	switch form := typ.Form.(type) {
 	case resolution.AliasForm:
@@ -1694,10 +1760,10 @@ func arrayBaseRef(
 	if !ok {
 		return resolution.TypeRef{}, false
 	}
-	if targetRef.Name == "Array" && len(targetRef.TypeArgs) > 0 {
-		return targetRef.TypeArgs[0], true
+	if targetRef.Name == name && len(targetRef.TypeArgs) >= minArgs {
+		return targetRef, true
 	}
-	return arrayBaseRef(target, table)
+	return genericBaseRef(target, table, name, minArgs)
 }
 
 // typeArraySize returns the size of the fixed-size array an alias or distinct type
