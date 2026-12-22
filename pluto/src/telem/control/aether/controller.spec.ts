@@ -824,6 +824,115 @@ describe("control/aether/Controller", SUITE, () => {
     });
   });
 
+  describe("when the Core reports late samples", () => {
+    // Mounts a controller in control whose writers report late samples on request.
+    const acquire = async () => {
+      const ch = await createIndexed();
+      const configs: framer.WriterConfig[] = [];
+      const handlers: ((late: framer.LateSamples[]) => void)[] = [];
+      const mounted = await setup([ch.key], async (client, config) => {
+        configs.push(config);
+        const w = await client.openWriter(config);
+        return Object.assign(Object.create(w) as framer.Writer, {
+          onLate: (handler: (late: framer.LateSamples[]) => void) => {
+            handlers.push(handler);
+            return () => {};
+          },
+          close: async () => await w.close(),
+        });
+      });
+      const { controller, handle } = mounted;
+      controller.create(control.setChannelValue({ channel: ch.key }));
+      controller.acquire();
+      await expect.poll(() => controller.state.status, POLL).toEqual("acquired");
+      const report = (...outcomes: number[]): void =>
+        handlers.at(-1)!(
+          outcomes.map((outcome, i) => ({
+            clock: ch.index,
+            keys: [ch.key],
+            samples: i + 1,
+            stamp: TimeStamp.seconds(i + 1),
+            last: TimeStamp.seconds(i + 3),
+            outcome,
+          })),
+        );
+      return { controller, handle, ch, configs, report };
+    };
+
+    it("should ask the Core to keep the writer open", async () => {
+      const { configs } = await acquire();
+      expect(configs).toMatchObject([{ skipsLate: true, arrivalTimed: true }]);
+    });
+
+    it.each([
+      [
+        "their index also times data",
+        framer.LateOutcome.IndexTimesData,
+        "Their index also times data",
+      ],
+      [
+        "a sample from the future is stored",
+        framer.LateOutcome.Future,
+        "A sample from the future",
+      ],
+      [
+        "the Core knows no command on the channel",
+        framer.LateOutcome.NotCommand,
+        "The Core does not know this channel as a command",
+      ],
+    ])(
+      "should warn with no other command that a command is not stored since %s",
+      async (_, outcome, cause) => {
+        const { controller, handle, ch, report } = await acquire();
+        report(outcome);
+        expect(statusesOf(handle)).toEqual([
+          {
+            name: CONTROLLER_NAME,
+            message: "Samples not in the history",
+            description: expect.stringContaining(
+              `not in the history: ${ch.name}. ${cause}`,
+            ),
+          },
+        ]);
+        expect(controller.state.status).toEqual("acquired");
+      },
+    );
+
+    it.each([
+      ["left out", framer.LateOutcome.LeftOut],
+      ["with an outcome it does not know", 99],
+    ])("should warn that the Core did not send a command %s", async (_, outcome) => {
+      const { handle, ch, report } = await acquire();
+      report(outcome);
+      expect(statusesOf(handle)).toEqual([
+        {
+          name: CONTROLLER_NAME,
+          message: "Core left out samples",
+          description: expect.stringContaining(`these channels: ${ch.name}.`),
+        },
+      ]);
+    });
+
+    it("should keep one warning for each cause when it happens again", async () => {
+      const { handle, report } = await acquire();
+      const { Future, NotCommand } = framer.LateOutcome;
+      report(Future, NotCommand);
+      report(Future);
+      expect(statusesOf(handle)).toHaveLength(2);
+    });
+
+    it("should command with the same writer after late samples", async () => {
+      const { controller, ch, configs, report } = await acquire();
+      report(framer.LateOutcome.Future);
+      await Promise.all([controller.set(ch.key, 1), controller.set(ch.key, 2)]);
+      await expect
+        .poll(async () => Array.from(await client.read(TimeRange.MAX, ch.key)), POLL)
+        .toHaveLength(2);
+      expect(configs).toHaveLength(1);
+      expect(controller.state.status).toEqual("acquired");
+    });
+  });
+
   it("should propagate a write error that is not retryable", async () => {
     const ch = await createIndexed();
     const { openWriter, openCount, writeCount } = interceptWrites(

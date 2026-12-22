@@ -32,6 +32,7 @@ import { status } from "@/status/aether";
 import { synnax } from "@/synnax/aether";
 import { telem } from "@/telem/aether";
 import { Colors } from "@/telem/control/aether/colors";
+import { describeLate } from "@/telem/control/aether/late";
 import { listDefinition, type ListQuery } from "@/telem/control/aether/queries";
 
 export const statusZ = z.enum(["acquired", "released", "overridden", "failed"]);
@@ -239,14 +240,20 @@ export class Controller
 
       // Each command arrives alone, so each channel has times of its own. The Core
       // refuses a kind of time on a writer with no stored data channel.
-      const timeGroups = (await client.channels.retrieve(needsControlOf))
+      const channels = await client.channels.retrieve(needsControlOf);
+      const timeGroups = channels
         .filter((c) => !c.virtual && !c.isIndex)
         .map((c) => [c.key]);
       const writer = await this.openWriter(client, {
         channels: needsControlOf,
         controlSubject: { key: this.key, name: this.state.name },
         authorities: this.state.authority,
-        ...(timeGroups.length > 0 && { timeGroups, arrivalTimed: true }),
+        ...(timeGroups.length > 0 && {
+          timeGroups,
+          arrivalTimed: true,
+          // A command acts while a clock that is ahead times others on its channel.
+          skipsLate: true,
+        }),
       });
       this.writer = writer;
       // disabled can turn on while the writer opens. afterUpdate cannot catch that,
@@ -255,6 +262,8 @@ export class Controller
         return await this.closeAndRelease();
       this.setState((p) => ({ ...p, status: "acquired" }));
       writer.onEnd((err) => this.handleEnd(writer, err));
+      const names = new Map(channels.map((c) => [c.key, c.name]));
+      writer.onLate((late) => this.handleLate(late, names));
     } catch (err) {
       this.setState((p) => ({ ...p, status: "failed" }));
       addStatus(
@@ -279,6 +288,24 @@ export class Controller
     this.lostErr = err;
     this.internal.addStatus(
       cstatus.fromException(err, { message: "Lost control", name: this.state.name }),
+    );
+  }
+
+  /** Warns of commands that the Core did not both store and send. */
+  private handleLate(
+    late: framer.LateSamples[],
+    names: Map<channel.Key, channel.Name>,
+  ): void {
+    late.forEach(({ keys, outcome }) =>
+      this.internal.addStatus({
+        key: `${this.key}-late-${outcome}-${keys.join("-")}`,
+        variant: "warning",
+        name: this.state.name,
+        ...describeLate(
+          outcome,
+          keys.map((k) => names.get(k) ?? k.toString()),
+        ),
+      }),
     );
   }
 

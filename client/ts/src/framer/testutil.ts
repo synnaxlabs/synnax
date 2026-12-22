@@ -14,7 +14,7 @@ import type { channel } from "@/channel";
 import { Codec } from "@/framer/codec";
 import { Frame, type Payload } from "@/framer/frame";
 import { WriterCommand } from "@/framer/types.gen";
-import type { WriteRequest } from "@/framer/writer";
+import type { LateSamples, WriteRequest } from "@/framer/writer";
 
 export { addTime } from "@/framer/frame";
 
@@ -85,6 +85,7 @@ interface WriterReply {
   command: WriterCommand;
   end?: TimeStamp;
   clocks?: channel.Key[] | null;
+  late?: LateSamples[];
   err?: errors.Payload;
 }
 

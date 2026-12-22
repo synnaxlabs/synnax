@@ -58,6 +58,57 @@ const writeAndCommit = async (
 };
 
 describe("Writer", () => {
+  describe("skipsLate", () => {
+    // Writes a sample at 10 s, then one at 5 s, which is late.
+    const writeLate = async (writer: framer.Writer, data: channel.Channel) => {
+      const write = async (at: number): Promise<void> => {
+        await writer.write({
+          [data.index]: TimeStamp.seconds(at),
+          [data.key]: randomSeries(1, data.dataType),
+        });
+        await writer.commit();
+      };
+      await write(10);
+      await write(5);
+    };
+
+    test("should tell of a late sample and stay open", async () => {
+      const [index, data] = await newIndexedPair(client);
+      await using writer = await client.openWriter({
+        channels: [index, data],
+        skipsLate: true,
+      });
+      const onLate = vi.fn();
+      writer.onLate(onLate);
+      await writeLate(writer, data);
+      await expect
+        .poll(() => onLate.mock.calls.flat(2))
+        .toMatchObject([
+          {
+            clock: index.key,
+            keys: [data.key],
+            samples: 1,
+            stamp: TimeStamp.seconds(5),
+            last: TimeStamp.seconds(10),
+          },
+        ]);
+      const stored = await client.read(TimeRange.MAX, index.key);
+      expect(Array.from(stored)).toEqual([TimeStamp.seconds(10).valueOf()]);
+    });
+
+    test("should fail at a late sample without the option", async () => {
+      const [index, data] = await newIndexedPair(client);
+      const writer = await client.openWriter({ channels: [index, data] });
+      const onLate = vi.fn();
+      writer.onLate(onLate);
+      await expect(writeLate(writer, data)).rejects.toSatisfy((e) =>
+        ValidationError.matches(e),
+      );
+      await expect(writer.close()).rejects.toSatisfy((e) => ValidationError.matches(e));
+      expect(onLate).not.toHaveBeenCalled();
+    });
+  });
+
   describe("dropped samples", () => {
     test("should throw a SamplesDroppedError on close when nothing stamps the index", async () => {
       const [, data] = await newIndexedPair(client);
@@ -1033,6 +1084,75 @@ describe("Writer", () => {
           stream.end(new EOF());
           await settle();
           expect(onEnd).not.toHaveBeenCalled();
+        });
+      });
+
+      describe("onLate", () => {
+        const late = {
+          clock: 1,
+          keys: [2, 3],
+          samples: 1,
+          stamp: TimeStamp.seconds(1),
+          last: TimeStamp.seconds(3),
+          outcome: framer.LateOutcome.Future,
+        };
+        const lateReply = { command: framer.WriterCommand.Write, late: [late] };
+
+        test("should hear of late samples with no call after them", async () => {
+          const { writer, stream } = await openEndable();
+          const onLate = vi.fn();
+          writer.onLate(onLate);
+          stream.reply(lateReply);
+          await settle();
+          expect(onLate.mock.calls).toEqual([[[late]]]);
+          await writer.close();
+        });
+
+        test("should keep the writer open after late samples", async () => {
+          const { writer, stream } = await openEndable();
+          const onEnd = vi.fn();
+          writer.onEnd(onEnd);
+          stream.reply(lateReply);
+          await settle();
+          await Promise.all([write(writer), write(writer)]);
+          const commit = writer.commitResult();
+          await settle();
+          stream.reply(lateReply);
+          stream.reply({ command: framer.WriterCommand.Commit });
+          await expect(commit).resolves.toMatchObject({ authorized: true });
+          expect(onEnd).not.toHaveBeenCalled();
+          await writer.close();
+        });
+
+        test("should take an outcome that it does not know", async () => {
+          const { writer, stream } = await openEndable();
+          const onLate = vi.fn();
+          writer.onLate(onLate);
+          stream.reply({ ...lateReply, late: [{ ...late, outcome: 99 }] });
+          await settle();
+          expect(onLate.mock.calls).toEqual([[[{ ...late, outcome: 99 }]]]);
+          await write(writer);
+          await writer.close();
+        });
+
+        test("should hear nothing of a write with no late samples", async () => {
+          const { writer, stream } = await openEndable();
+          const onLate = vi.fn();
+          writer.onLate(onLate);
+          stream.reply({ command: framer.WriterCommand.Write });
+          await settle();
+          expect(onLate).not.toHaveBeenCalled();
+          await writer.close();
+        });
+
+        test("should hear nothing once it stops listening", async () => {
+          const { writer, stream } = await openEndable();
+          const onLate = vi.fn();
+          writer.onLate(onLate)();
+          stream.reply(lateReply);
+          await settle();
+          expect(onLate).not.toHaveBeenCalled();
+          await writer.close();
         });
       });
     });

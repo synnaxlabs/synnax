@@ -579,6 +579,171 @@ describe("Feed.subscribe", () => {
     });
   });
 
+  describe("late samples that the Core does not store", () => {
+    const LATE = -999;
+    // The Core numbers the stretches of samples that it does not store from 2^31 on.
+    const UNSTORED = (2n ** 31n) << 32n;
+
+    // Streams sample i of the Core's unstored samples.
+    const streamLate = (
+      core: SyntheticCore,
+      i: number,
+      stamp: TimeStamp = core.now().sub(TimeSpan.milliseconds(25)),
+      value = LATE,
+    ): void => {
+      const props = {
+        timeRange: stamp.spanRange(1),
+        alignment: UNSTORED + BigInt(i),
+        clock: core.index.key,
+      };
+      core.stream(
+        new framer.Frame(
+          [core.index.key, core.data[0].key],
+          [
+            new Series({
+              data: new BigInt64Array([stamp.valueOf()]),
+              dataType: DataType.TIMESTAMP,
+              ...props,
+            }),
+            new Series({ data: new Float32Array([value]), ...props }),
+          ],
+        ),
+      );
+    };
+
+    // Streams good samples with a late one after each of the first two parts.
+    const streamAll = (core: SyntheticCore): void => {
+      const step = TimeSpan.milliseconds(50);
+      core.advance(step);
+      streamLate(core, 0);
+      core.advance(step);
+      streamLate(core, 1);
+      core.advance(step);
+    };
+
+    const valuesOf = (snap: framer.Snapshot): number[] =>
+      Array.from(snap.series, Number);
+
+    it("should draw each once among the good ones in a plot until history replaces them", async () => {
+      const core = createCore();
+      const feed = core.openFeed(OPTIONS);
+      const key = core.data[0].key;
+      const span = TimeSpan.seconds(10);
+      const sub = feed.subscribe(raw([key, core.index.key], span));
+      try {
+        await settled(core, sub, core.index.key, span);
+        streamAll(core);
+        const good = (): bigint[] => {
+          const late = valuesOf(sub.value(key)).map((v) => v === LATE);
+          return timesOf(sub.value(core.index.key)).filter((_, i) => !late[i]);
+        };
+        await expect.poll(() => good().at(-1), POLL).toBe(newestOf(core));
+        expectComplete(good());
+        expect(valuesOf(sub.value(key)).filter((v) => v === LATE)).toHaveLength(2);
+        expect(sub.value(key).status.variant).toBe("success");
+
+        const past = feed.subscribe({
+          ...raw([key, core.index.key], span),
+          window: staticWindow(
+            core.now().sub(TimeSpan.seconds(1)).spanRange(TimeSpan.seconds(1)),
+          ),
+        });
+        core.advance(TimeSpan.minutes(1));
+        await loaded(past, key);
+        await loaded(past, core.index.key);
+        await expect.poll(() => valuesOf(past.value(key)), POLL).not.toContain(LATE);
+        expectComplete(timesOf(past.value(core.index.key)));
+        past.close();
+      } finally {
+        sub.close();
+        await feed.close();
+      }
+    });
+
+    describe("with a later number at an earlier time", () => {
+      // The Core skips a number where the time steps back.
+      const NUMBERS = [5, 7];
+      const VALUES = [105, 107];
+      const stampsAfter = (core: SyntheticCore): TimeStamp[] =>
+        [60, 40].map((ms) => core.now().add(TimeSpan.milliseconds(ms)));
+
+      it("should pair each value with its own time in a plot", async () => {
+        const core = createCore();
+        const feed = core.openFeed(OPTIONS);
+        const key = core.data[0].key;
+        const span = TimeSpan.seconds(10);
+        const sub = feed.subscribe(raw([key, core.index.key], span));
+        try {
+          await settled(core, sub, core.index.key, span);
+          const stamps = stampsAfter(core);
+          NUMBERS.forEach((n, i) => streamLate(core, n, stamps[i], VALUES[i]));
+          await expect.poll(() => valuesOf(sub.value(key)), POLL).toContain(VALUES[1]);
+          // Finds the value at a stamp by its number, as the tooltip of a line does.
+          const valueAt = (stamp: TimeStamp): unknown => {
+            const times = sub.value(core.index.key).series.series;
+            const time = times.find((s) => Array.from(s).includes(stamp.valueOf()));
+            assert(time != null);
+            const i = Array.from(time).indexOf(stamp.valueOf());
+            return sub.value(key).series.atAlignment(time.alignment + BigInt(i));
+          };
+          expect(stamps.map(valueAt)).toEqual(VALUES);
+        } finally {
+          sub.close();
+          await feed.close();
+        }
+      });
+
+      it("should time each value by its own stamp in a log", async () => {
+        const core = createCore();
+        const feed = core.openFeed(OPTIONS);
+        const key = core.data[0].key;
+        const limit: framer.SubscribeRequest["limit"] = {
+          variant: "latest",
+          count: 10,
+        };
+        const sub = feed.subscribe({ keys: [key], limit });
+        try {
+          await loaded(sub, key);
+          await expect.poll(() => core.streams(key), POLL).toBe(true);
+          const stamps = stampsAfter(core);
+          NUMBERS.forEach((n, i) => streamLate(core, n, stamps[i], VALUES[i]));
+          await expect.poll(() => valuesOf(sub.value(key)), POLL).toContain(VALUES[1]);
+          expect(valuesOf(sub.value(key)).slice(-2)).toEqual(VALUES);
+          await expect
+            .poll(() => NUMBERS.map((n) => sub.timeAt(key, UNSTORED + BigInt(n))), POLL)
+            .toEqual(stamps);
+        } finally {
+          sub.close();
+          await feed.close();
+        }
+      });
+    });
+
+    it.each([
+      ["a log", 100],
+      ["a table", 1],
+    ])("should keep the newest good samples in %s", async (_, count) => {
+      const core = createCore();
+      const feed = core.openFeed(OPTIONS);
+      const key = core.data[0].key;
+      const sub = feed.subscribe({ keys: [key], limit: { variant: "latest", count } });
+      try {
+        await loaded(sub, key);
+        await expect.poll(() => core.streams(key), POLL).toBe(true);
+        streamAll(core);
+        const newest = (): number[] => valuesOf(sub.value(key)).slice(-count);
+        const last = new TimeRange(core.now().sub(RATE.period.mult(count)), core.now());
+        const want = Array.from(core.read(last, [key]).get(key), Number);
+        await expect.poll(newest, POLL).toEqual(want);
+        expect(valuesOf(sub.value(key))).not.toContain(LATE);
+        expect(sub.value(key).status.variant).toBe("success");
+      } finally {
+        sub.close();
+        await feed.close();
+      }
+    });
+  });
+
   describe("alignment", () => {
     it("should split streamed series at block edges and keep their alignments", async () => {
       const core = createCore();

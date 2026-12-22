@@ -111,6 +111,14 @@ const baseWriterConfigZ = z.object({
    * increase.
    */
   arrivalTimed: z.boolean().default(false),
+  /**
+   * skipsLate keeps the writer open when the time of a sample does not fit. A command
+   * is then stored right after the newest sample, and other late samples are not
+   * stored. `onLate` reports each sample that the Core did not store or did not stream.
+   * Without it, such a write ends the writer with an error. A writer that only persists
+   * cannot set it.
+   */
+  skipsLate: z.boolean().default(false),
 });
 
 const netWriterConfigZ = baseWriterConfigZ.extend({
@@ -159,6 +167,48 @@ const reqZ = z.object({
 
 export interface WriteRequest extends z.input<typeof reqZ> {}
 
+/** What the Core did with late samples. */
+export enum LateOutcome {
+  /** Neither stored nor streamed. */
+  LeftOut = 0,
+  /** Stored but not streamed, since the command is older than one of another writer. */
+  Old = 1,
+  /** Streamed but not stored, since their index also times data. */
+  IndexTimesData = 2,
+  /** Streamed but not stored, since a sample from the future is stored. */
+  Future = 3,
+  /** Streamed but not stored, since the Core knows no command on the channel. */
+  NotCommand = 4,
+}
+
+const lateSamplesZ = z.object({
+  clock: channel.keyZ,
+  keys: channel.keyZ.array(),
+  samples: z.number(),
+  stamp: TimeStamp.z,
+  last: TimeStamp.z,
+  outcome: z.number(),
+});
+
+/** Samples of one clock that a write did not both store and stream, for their time. */
+export interface LateSamples {
+  /** The clock of the samples. */
+  clock: channel.Key;
+  /** The data channels of the samples. */
+  keys: channel.Key[];
+  /** The number of samples of each channel. */
+  samples: number;
+  /** The time of the last late sample. */
+  stamp: TimeStamp;
+  /** The time that the last late sample had to come after. */
+  last: TimeStamp;
+  /**
+   * The {@link LateOutcome} of the samples. Treat a value that is not in the enum as
+   * `LeftOut`.
+   */
+  outcome: number;
+}
+
 const resZ = z.object({
   command: z.enum(WriterCommand),
   end: TimeStamp.z,
@@ -166,6 +216,7 @@ const resZ = z.object({
   authorized: z.boolean(),
   // The keys that the time of the channels is under, in the reply to an open.
   clocks: channel.keyZ.array().nullish(),
+  late: lateSamplesZ.array().nullish(),
 });
 
 /** The result of a commit. */
@@ -219,11 +270,12 @@ export type AuthorityParams = z.input<typeof authorityParamsZ>;
 interface Response extends z.infer<typeof resZ> {}
 
 type EndHandler = (err: Error) => void;
+type LateHandler = (late: LateSamples[]) => void;
 
 // A handler that throws stops neither the writer nor the other handlers.
-const callEndHandler = (handler: EndHandler, err: Error): void => {
+const callHandler = <T>(handler: (value: T) => void, value: T): void => {
   try {
-    handler(err);
+    handler(value);
   } catch (e) {
     console.error(e);
   }
@@ -261,6 +313,7 @@ export class Writer {
   // The calls that wait, in the order of their requests. The Core answers in order.
   private waiting: Waiting[] = [];
   private readonly endHandlers = new Set<EndHandler>();
+  private readonly lateHandlers = new Set<LateHandler>();
   // Resolves once the stream gives no more replies.
   private readonly reads: Promise<void>;
   // Why the writer takes no more calls, or null while it is open.
@@ -414,11 +467,22 @@ export class Writer {
   onEnd(handler: EndHandler): destructor.Destructor {
     if (this.closing) return () => {};
     if (this.endErr != null) {
-      callEndHandler(handler, this.endErr);
+      callHandler(handler, this.endErr);
       return () => {};
     }
     this.endHandlers.add(handler);
     return () => this.endHandlers.delete(handler);
+  }
+
+  /**
+   * Calls the handler after each write with samples that the Core did not store or did
+   * not stream for their time. The writer stays open. Only a writer with `skipsLate`
+   * has such samples.
+   * @returns a function that removes the handler.
+   */
+  onLate(handler: LateHandler): destructor.Destructor {
+    this.lateHandlers.add(handler);
+    return () => this.lateHandlers.delete(handler);
   }
 
   /**
@@ -462,6 +526,9 @@ export class Writer {
       }
       const err = errors.decode(res.err);
       if (err != null) return this.end(err);
+      const { late } = res;
+      if (late != null && late.length > 0)
+        this.lateHandlers.forEach((handler) => callHandler(handler, late));
       const i = this.waiting.findIndex(({ command }) => command === res.command);
       if (i >= 0) this.waiting.splice(i, 1)[0].resolve(res);
     }
@@ -485,6 +552,6 @@ export class Writer {
     this.waiting.splice(0).forEach(({ reject }) => reject(err));
     const handlers = this.closing ? [] : [...this.endHandlers];
     this.endHandlers.clear();
-    handlers.forEach((handler) => callEndHandler(handler, err));
+    handlers.forEach((handler) => callHandler(handler, err));
   }
 }
