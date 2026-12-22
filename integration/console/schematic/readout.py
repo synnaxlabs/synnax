@@ -103,7 +103,7 @@ class Readout(Symbol):
             self.layout.fill_input_field("Timeout", str(stale_timeout))
             self.page.keyboard.press("Enter")
 
-    def get_properties(self, *, tab: str = "Telemetry") -> Properties:
+    def get_properties(self, *, tab: str = "telemetry") -> Properties:
         """Get the current properties of the symbol"""
         super().get_properties(tab=tab)
 
