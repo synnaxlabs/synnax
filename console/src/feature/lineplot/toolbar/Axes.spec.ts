@@ -142,6 +142,24 @@ describe("lineplot/toolbar/Axes", () => {
     });
   });
 
+  it("marks a refused bound until the next accepted one", async () => {
+    await renderAxesTab();
+    await setBound("Lower bound", "100");
+    const commit = (value: string): void => {
+      const input = getLabeledInput("Upper bound");
+      fireEvent.change(input, { target: { value } });
+      fireEvent.blur(input);
+    };
+    const invalid = () => getLabeledInput("Upper bound").getAttribute("aria-invalid");
+    expect(invalid()).toBeNull();
+    commit("0");
+    expect(getLabeledInput("Upper bound").value).toBe("");
+    expect(invalid()).toBe("true");
+    commit("200");
+    await waitFor(() => expect(invalid()).toBeNull());
+    expect(getLabeledInput("Upper bound").value).toBe("200");
+  });
+
   it("clears the bounds when both edges return to auto", async () => {
     const { key } = await renderAxesTab();
     await setBound("Lower bound", "0");
