@@ -15,7 +15,9 @@ topic: Channels
   sent these times only while something read `temp_f`. They now always come, so check
   each automation that starts on one before you upgrade. For a calculation with several
   inputs, the times, and how many there are, can differ from 0.62. A person needs access
-  to the calculated channel and its inputs to read the times. A Sift stream stops
-  sending the time channel, with a warning. When two calculated channels share one time
-  channel, the upgrade deletes it, or keeps it with no new times when a task needs it,
-  and a warning names each use.
+  to `temp_f`, its inputs, and the kept `temp_f_time` to read `temp_f_time`. A Sift
+  stream stops sending the time channel, with a warning. When two calculated channels
+  share one time channel, the upgrade deletes it, or keeps it with no new times when a
+  task needs it. When a channel that no calculation writes uses `temp_f_time` as its
+  index, the upgrade keeps it as an index with no new times. A warning names each use of
+  it.
