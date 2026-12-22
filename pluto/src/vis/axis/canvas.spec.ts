@@ -156,6 +156,15 @@ describe("axis/canvas", () => {
         }),
       ),
     );
+
+    it("should hold the spacing of a new state to the least", () => {
+      const props = { ...state("left"), tickSpacing: 75 };
+      const canvas = axis.newCanvas("left", canvasTest.record().context, props);
+      canvas.setState({ ...props, tickSpacing: 0 });
+      expect(canvas.layout(PROPS).ticks.length).toEqual(
+        tickCount("left", "linear", axis.MIN_TICK_SPACING.y),
+      );
+    });
   });
 
   describe("breaks", () => {

@@ -31,10 +31,11 @@ export const BREAK_HEIGHT = 12;
 
 /**
  * The least spacing in pixels between the ticks of an axis in each direction. An axis
- * draws a smaller spacing as this one. On x it fits a clock label such as "11:40", and
- * on y a line of digits where round values put the ticks closer than their spacing.
+ * draws a smaller spacing as this one. Round values can put ticks closer than their
+ * spacing, down to about two thirds of it, and a label must still fit there: a clock
+ * time such as "11:40" on x, and a line of digits on y.
  */
-export const MIN_TICK_SPACING: Record<direction.Direction, number> = { x: 40, y: 15 };
+export const MIN_TICK_SPACING: Record<direction.Direction, number> = { x: 50, y: 15 };
 
 export const axisStateZ = tickFactoryProps.extend({
   color: color.colorZ,
