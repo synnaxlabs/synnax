@@ -996,7 +996,7 @@ var _ = Describe("Calculator", Ordered, func() {
 					DataType:   telem.Float64T,
 					Expression: fmt.Sprintf("return %s * 2", base.Name),
 				})
-				Expect(clockOf(calc)).To(BeZero())
+				Expect(clockOf(calc)).To(Equal(compiler.PickedClock))
 				// next sends the samples of base at seconds on clock, as a writer that
 				// storage gave clock sends them, and returns the output.
 				next := func(
