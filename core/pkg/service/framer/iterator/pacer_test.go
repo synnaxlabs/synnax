@@ -1563,6 +1563,46 @@ var _ = Describe("Pacer", Ordered, func() {
 			Expect(outputsOf(calc, frames...)).
 				To(Equal(outputs(ctx, calc, telem.TimeRangeMax, 0)))
 		})
+
+		It(
+			"Should give one output for the samples of one stamp, in chunks of each size",
+			func(ctx SpecContext) {
+				_, index := create(ctx, "repeat_own_a", every(1, 0.25, 12), seconds)
+				// A store of an older release can hold a stamp more than once.
+				overwrite(
+					disk,
+					index,
+					stampsAt(every(1, 0.25, 12)...),
+					stampsAt(1, 1.25, 1.5, 1.75, 2, 2, 2, 2, 3, 3.25, 3.5, 3.75),
+				)
+				create(ctx, "repeat_own_b", []float64{1}, tens)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "repeat_own",
+					Expression: "return repeat_own_a + repeat_own_b",
+				}))
+				full := outputs(ctx, calc, telem.TimeRangeMax, 0)
+				at, values := make(
+					[]telem.TimeStamp,
+					len(full),
+				), make(
+					[]float32,
+					len(full),
+				)
+				for i, o := range full {
+					at[i], values[i] = o.stamp, o.value
+				}
+				Expect(
+					at,
+				).To(Equal(stampsAt(1, 1.25, 1.5, 1.75, 2, 3, 3.25, 3.5, 3.75)))
+				Expect(values).To(Equal([]float32{
+					11, 11.25, 11.5, 11.75, 12.75, 13, 13.25, 13.5, 13.75,
+				}))
+				for _, size := range []int64{1, 2, 3} {
+					Expect(outputs(ctx, calc, telem.TimeRangeMax, size)).
+						To(Equal(full), "in chunks of %d", size)
+				}
+			},
+		)
 	})
 
 	Describe("Operations", func() {
