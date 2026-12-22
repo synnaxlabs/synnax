@@ -208,15 +208,15 @@ struct MessageRequest {
 };
 
 /// @brief builds the request that sends msg with the values of bindings. A parameter
-/// takes the string of its value binding, or else its default. A {name} in the path of
-/// a path parameter takes its value as one encoded segment, and any other {name}
-/// stays.
+/// takes the string of its value binding, or else its default. A header or a query
+/// parameter with neither is not sent. A {name} in the path of a path parameter takes
+/// its value as one encoded segment, and any other {name} stays.
 /// @returns CONFIGURATION_ERROR when msg has no HTTP request, which names msg. Returns
 /// CONFIGURATION_ERROR that names the endpoint as endpoint_name does when the method is
-/// unknown, when a parameter has no name, an unknown location, a name that another
-/// parameter of its location has, no value, or an empty header or path value, and when
-/// a binding puts a parameter on a channel, gives it a value that is not a string, or
-/// gives it a second value.
+/// unknown, when a parameter has no name, an unknown location, or a name that another
+/// parameter of its location has, when a path parameter has no value, when a header or
+/// a path parameter has an empty value, and when a binding puts a parameter on a
+/// channel, gives it a value that is not a string, or gives it a second value.
 [[nodiscard]] std::pair<MessageRequest, x::errors::Error> request_config(
     const synnax::icd::Message &msg,
     const std::vector<synnax::icd::WriteBinding> &bindings

@@ -40,7 +40,10 @@ const NON_IDEMPOTENT_METHODS: ReadonlySet<http.Method> = new Set(["POST", "PATCH
 
 const PATH_INPUT_PROPS = { placeholder: "None" } as const;
 
-/** @returns the status of an entry that the request sends with no value. */
+/**
+ * @returns the status of a path parameter with no value and no default, which the
+ * request cannot send. A header or a query parameter with neither is not sent.
+ */
 const missingStatus = ({ name, value, default: fallback }: Entry) =>
   value == null && fallback == null
     ? ({ variant: "error", message: `${name} needs a value` } as const)
@@ -101,7 +104,8 @@ interface ParametersTableProps {
 
 /**
  * The headers or the query parameters of a request, each with its value. The value of
- * a parameter with a default shows the default while the endpoint gives none.
+ * a parameter with a default shows the default while the endpoint gives none, and a
+ * parameter with neither is not sent.
  */
 const ParametersTable = ({
   label,
@@ -135,7 +139,7 @@ const ParametersTable = ({
       </Input.TableColumn>
       <Input.TableColumn<string> name="Value" type="custom" empty="" parse={(t) => t}>
         {({ row, ...p }) => (
-          <Input.Text {...p} placeholder={entries.at(row)?.default ?? "Value"} />
+          <Input.Text {...p} placeholder={entries.at(row)?.default ?? "Not sent"} />
         )}
       </Input.TableColumn>
     </Input.Table>
@@ -164,9 +168,10 @@ export interface RequestFieldsProps {
  * parameters of its message, and the value that the endpoint gives each parameter. The
  * method, the path, and each name edit the message in its ICD, and each value edits a
  * binding of the write. A typed header or query parameter is an open parameter of the
- * message, with no default, and a binding of its value. A message that follows its
- * request by name, and each reply of it that does, takes the new name of an edit.
- * Renders nothing until the form of the ICD opens.
+ * message, with no default, and a binding of its value. Another write of the message
+ * that gives it no value does not send it. A message that follows its request by name,
+ * and each reply of it that does, takes the new name of an edit. Renders nothing until
+ * the form of the ICD opens.
  */
 export const RequestFields = ({
   icdKey,
@@ -215,8 +220,7 @@ export const RequestFields = ({
     if (column === "name")
       return statusAt(icdStatuses, `${String(httpPath.parameters)}.${entry.key}.name`);
     const j = write.bindings.findIndex(({ field }) => field === entry.key);
-    const bound = j < 0 ? undefined : statusAt(taskStatuses, String(path.bindings[j]));
-    return bound ?? missingStatus(entry);
+    return j < 0 ? undefined : statusAt(taskStatuses, String(path.bindings[j]));
   };
   const pathStatus = statusAt(icdStatuses, String(httpPath.path));
   const tableProps = (location: "header" | "query") => ({
@@ -291,7 +295,7 @@ export const RequestFields = ({
       {pathEntries.length > 0 && (
         <Flex.Box x wrap>
           {pathEntries.map((entry) => {
-            const status = statusOf(entry, "value");
+            const status = statusOf(entry, "value") ?? missingStatus(entry);
             return (
               <Input.Item
                 key={entry.key}

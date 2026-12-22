@@ -1354,6 +1354,39 @@ describe("Read", () => {
     });
   });
 
+  it("should save a second task that sends a request whose header another task typed", async () => {
+    const ep = await createEndpoint({ key: "ep1", path: "/data" });
+    const { httpServer } = await renderWithServer([ep]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /\/data/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add header" }));
+    commitCell("Name 1", "X-Key");
+    commitCell("Value 1", "abc");
+    await waitFor(async () => {
+      const [parameter] = (await retrieveRequest(ep)).http?.parameters ?? [];
+      expect(parameter).toMatchObject({ name: "X-Key", location: "header" });
+      expect(parameter.default).toBeUndefined();
+    });
+    const other = await createDraft(
+      client,
+      createReadConfig(httpServer.key, [{ ...ep, key: "ep2" }]),
+    );
+    const [saved] = await retrieveEndpoints(other.key);
+    expect(saved.request).toEqual({ message: ep.request?.message, bindings: [] });
+  });
+
+  it("should not mark a header with no value and no default", async () => {
+    const token = icd.httpParameterZ.parse({ name: "X-Token", location: "header" });
+    await renderWithServer([
+      await createEndpoint({ key: "ep1", path: "/data", parameters: [token] }),
+    ]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /\/data/ }));
+    const value = await screen.findByRole<HTMLInputElement>("textbox", {
+      name: "Value 1",
+    });
+    expect(value.placeholder).toBe("Not sent");
+    expect(screen.queryByText("X-Token needs a value")).toBeNull();
+  });
+
   it("should show the default of a header while the endpoint gives it no value", async () => {
     const accept = icd.httpParameterZ.parse({
       name: "Accept",

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <map>
+#include <set>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -106,17 +107,11 @@ std::pair<MessageRequest, x::errors::Error> request_config(
 
     auto &cfg = out.config;
     std::map<std::string, std::string> path_values;
+    std::set<std::pair<std::string, std::string>> named;
     for (const auto &p: http.parameters) {
         const auto &location = p.location;
         if (p.name.empty())
             return refuse(name, "a " + location + " parameter has no name");
-        std::string v;
-        if (const auto value = values.find(p.key); value != values.end())
-            v = value->second;
-        else if (p.default_.has_value())
-            v = *p.default_;
-        else
-            return refuse(name, "parameter " + p.name + " needs a value");
         std::map<std::string, std::string> *into = nullptr;
         if (location == synnax::icd::HTTP_PARAMETER_LOCATION_HEADER)
             into = &cfg.headers;
@@ -129,10 +124,19 @@ std::pair<MessageRequest, x::errors::Error> request_config(
                 name,
                 "parameter " + p.name + " has an unknown location " + location
             );
+        if (!named.emplace(location, p.name).second)
+            return refuse(name, "two " + location + " parameters are named " + p.name);
+        const auto value = values.find(p.key);
+        if (value == values.end() && !p.default_.has_value()) {
+            // OpenAPI 3.1 makes only a path parameter required, so a header or a query
+            // parameter with no value and no default is not sent.
+            if (into != &path_values) continue;
+            return refuse(name, "parameter " + p.name + " needs a value");
+        }
+        const auto &v = value != values.end() ? value->second : *p.default_;
         if (v.empty() && into != &cfg.query_params)
             return refuse(name, location + " parameter " + p.name + " has no value");
-        if (!into->emplace(p.name, v).second)
-            return refuse(name, "two " + location + " parameters are named " + p.name);
+        into->emplace(p.name, v);
     }
     cfg.method = method;
     cfg.path = fill_path(http.path, path_values);

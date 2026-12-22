@@ -443,18 +443,19 @@ var _ = Describe("Read config", func() {
 			req.HTTP = nil
 			return req
 		}, "endpoints.0.request.message", "message GET /values has no HTTP request"),
-		Entry("a parameter with no value and no default", func(
+		Entry("a path parameter with no value and no default", func(
 			f format, _ map[string]any,
 		) icd.Message {
 			req := requestOf(f.ic)
+			req.HTTP.Path = "/values/{unit}"
 			req.HTTP.Parameters = []icd.HTTPParameter{{
 				Key:      unit,
 				Name:     "unit",
-				Location: icd.HTTPParameterLocationQuery,
+				Location: icd.HTTPParameterLocationPath,
 			}}
 			return req
 		}, "endpoints.0.request.bindings."+unit.String(),
-			"message GET /values: query parameter unit needs a value or a default"),
+			"message GET /values: path parameter unit needs a value or a default"),
 		Entry("a header value with a line break", func(
 			f format, ep map[string]any,
 		) icd.Message {

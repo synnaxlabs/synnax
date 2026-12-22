@@ -144,8 +144,12 @@ of its task, where a bus entry gives each request a rate. Its `request` is a wri
 message of its ICD whose message has an `http` part, and each message that it reads must
 be a reply of that request, which the Core checks at save. A value binding of a string
 gives the value of each open parameter, and a parameter with no binding sends its
-default. The Core refuses to save a task that leaves a parameter with no value and no
-default. The task encodes the body again for each request, so a current time or random
+default. A header or a query parameter with no value and no default is not sent, as
+`required` defaults to false for every location but `path` in OpenAPI 3.1. A path
+parameter must have a value, so the Core refuses to save a task that leaves one with no
+value and no default. One ICD edit then cannot break the other tasks that send the
+message: a header that one task adds is not sent by the others until they give it a
+value. The task encodes the body again for each request, so a current time or random
 default changes each time. HTTP opens no lasting connection, so an HTTP endpoint has no
 start request.
 

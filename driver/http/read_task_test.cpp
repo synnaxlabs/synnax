@@ -1692,6 +1692,27 @@ TEST(HTTPReadTask, EndpointHeaders) {
     EXPECT_EQ(it->second, "application/json");
 }
 
+/// @brief it should leave out a header or a query parameter with no binding and no
+/// default: no such header goes out, and no name= goes in the query.
+TEST(HTTPReadTask, LeavesOutOpenHeaderAndQueryParameter) {
+    testutil::Server server(
+        testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 1.0})")}}
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    const auto token = parameter(
+        "X-Token",
+        synnax::icd::HTTP_PARAMETER_LOCATION_HEADER
+    );
+    const auto scale = parameter("scale", synnax::icd::HTTP_PARAMETER_LOCATION_QUERY);
+    const auto ep = local_endpoint("/api/data", {.parameters = {token, scale}});
+    ASSERT_NIL(read_local(ep, server.base_url()).second.error);
+    const auto reqs = server.received_requests();
+    ASSERT_EQ(reqs.size(), 1);
+    EXPECT_EQ(reqs[0].headers.count("X-Token"), 0);
+    EXPECT_EQ(reqs[0].query_params.count("scale"), 0);
+}
+
 /// @brief it should put the value of a path parameter in the path, and name that path
 /// in a warning about the response.
 TEST(HTTPReadTask, FillsPathParameter) {

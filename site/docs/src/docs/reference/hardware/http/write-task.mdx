@@ -37,7 +37,8 @@ kind. The payload of the message is the body. A message can be
 named `Content-Type` replaces this type. Each field of the message sends a command from
 a command channel, a fixed value, or its
 [default](/reference/hardware/icds/reference#defaults). Each parameter sends the fixed
-value that the endpoint gives it, else its default.
+value that the endpoint gives it, else its default. A header or a query parameter with
+neither is not sent.
 
 - **Commands** -> request 1 holds the first new command of each channel of the message,
   request 2 holds the second, and so on, in order. So commands to two fields in one
@@ -238,7 +239,8 @@ The method, the path, the parameters, and `idempotent` sit in the message. See
 `POST`, `PUT`, or `PATCH`.
 
 A binding fills one field of the message from a command channel or a fixed value, or one
-parameter from a fixed string. A field or a parameter with no binding sends its default.
+parameter from a fixed string. A field or a parameter with no binding sends its default,
+and a header or a query parameter with no binding and no default is not sent.
 
 | Field     | Default | Notes                                                               |
 | --------- | ------- | ------------------------------------------------------------------- |
@@ -390,11 +392,12 @@ Set `http` on the message, as the [examples](#create-an-http-write-task) do.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"message ...: header ... needs a value or a default"}>
+<Problem.Item message={"message ...: path parameter ... needs a value or a default"}>
 <Problem.Cause>
 
-A parameter of the message has no default, and the endpoint gives it no value. The Core
-does not save the task.
+A path parameter of the message has no default, and the endpoint gives it no value. The
+Core does not save the task. A header or a query parameter with no value and no default
+is not sent, so it does not stop a save.
 
 </Problem.Cause>
 <Problem.Fix>

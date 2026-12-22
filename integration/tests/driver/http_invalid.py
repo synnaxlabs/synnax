@@ -36,7 +36,8 @@ class HTTPInvalidConfig(SimulatorCase):
     Tests (run sequentially):
         1. Nonexistent server: a server key that doesn't exist.
         2. No messages: an endpoint that reads no ICD messages.
-        3. Open parameter: a parameter of the request with no value and no default.
+        3. Open parameter: a path parameter of the request with no value and no
+           default.
         4. Nonexistent channel key: a Synnax channel that doesn't exist.
         5. Invalid JSON pointer: a pointer to a path that doesn't exist (runtime).
         6. Duplicate channel: two tasks using the same channel.
@@ -81,16 +82,18 @@ class HTTPInvalidConfig(SimulatorCase):
         self.log(f"  Correctly rejected (no messages): {message}")
 
     def test_open_parameter(self) -> None:
-        """Save a read task whose request has a query parameter with no value and no
-        default. The Core refuses it with a validation error."""
+        """Save a read task whose request has a path parameter with no value and no
+        default. The Core refuses it with a validation error. A header or a query
+        parameter with neither is not sent, so it is not refused."""
         self.log("Testing: Open parameter")
         task = self._read_task(
             "HTTP Open Parameter Test",
             self._float_channel("http_open_param_idx", "http_open_param_ch"),
-            parameters=[(sy.icd.HTTPParameter(name="scale", location="query"), None)],
+            path="/api/v1/{unit}",
+            parameters=[(sy.icd.HTTPParameter(name="unit", location="path"), None)],
         )
         message = assert_create_refused(self.client, task, "an open parameter")
-        assert "query parameter scale needs a value or a default" in message, (
+        assert "path parameter unit needs a value or a default" in message, (
             f"Refusal should name the open parameter, got {message!r}"
         )
         self.log(f"  Correctly refused (an open parameter): {message}")
@@ -143,11 +146,12 @@ class HTTPInvalidConfig(SimulatorCase):
         *,
         device: UUID | None = None,
         field: sy.icd.FloatJSONField | None = None,
+        path: str = "/api/v1/data",
         parameters: list[tuple[sy.icd.HTTPParameter, str | None]] | None = None,
     ) -> sy.http.ReadTask:
-        """Return a read task that polls /api/v1/data at 10 Hz with parameters and
-        writes field, the temperature by default, to channel. It reads the simulator's
-        server unless device says otherwise."""
+        """Return a read task that polls path at 10 Hz with parameters and writes
+        field, the temperature by default, to channel. It reads the simulator's server
+        unless device says otherwise."""
         if field is None:
             field = sy.icd.FloatJSONField(name="temperature", pointer="/temperature")
         return sy.http.ReadTask(
@@ -157,7 +161,7 @@ class HTTPInvalidConfig(SimulatorCase):
             endpoints=[
                 create_read_endpoint(
                     self.client,
-                    path="/api/v1/data",
+                    path=path,
                     bindings=[(field, channel)],
                     parameters=parameters,
                 ),

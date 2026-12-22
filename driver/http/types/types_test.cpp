@@ -461,12 +461,43 @@ TEST(RequestConfigTest, RefusesEmptyHeaderOrPathValue) {
     );
 }
 
-/// @brief it should refuse a parameter with no binding and no default.
-TEST(RequestConfigTest, RefusesOpenParameter) {
+/// @brief it should refuse a path parameter with no binding and no default.
+TEST(RequestConfigTest, RefusesOpenPathParameter) {
     const auto p = parameter("id", synnax::icd::HTTP_PARAMETER_LOCATION_PATH);
     EXPECT_EQ(
         refusal(message("GET", "/{id}", {p})).data(),
         "endpoint GET /{id}: parameter id needs a value"
+    );
+}
+
+/// @brief it should leave out a header or a query parameter with no binding and no
+/// default, and send the parameters that have one.
+TEST(RequestConfigTest, LeavesOutOpenHeaderAndQueryParameter) {
+    const auto token = parameter(
+        "X-Token",
+        synnax::icd::HTTP_PARAMETER_LOCATION_HEADER
+    );
+    const auto scale = parameter("scale", synnax::icd::HTTP_PARAMETER_LOCATION_QUERY);
+    const auto unit = parameter("unit", synnax::icd::HTTP_PARAMETER_LOCATION_QUERY);
+    const auto req = ASSERT_NIL_P(request_config(
+        message("GET", "/a", {token, scale, unit}),
+        {text(unit.key, "c")}
+    ));
+    EXPECT_TRUE(req.config.headers.empty());
+    EXPECT_EQ(
+        req.config.query_params,
+        (std::map<std::string, std::string>{{"unit", "c"}})
+    );
+}
+
+/// @brief it should refuse two parameters of one name and location when neither has a
+/// value.
+TEST(RequestConfigTest, RefusesDuplicateNameOfOpenParameters) {
+    const auto a = parameter("X-A", synnax::icd::HTTP_PARAMETER_LOCATION_HEADER);
+    const auto b = parameter("X-A", synnax::icd::HTTP_PARAMETER_LOCATION_HEADER);
+    EXPECT_EQ(
+        refusal(message("GET", "/a", {a, b})).data(),
+        "endpoint GET /a: two header parameters are named X-A"
     );
 }
 

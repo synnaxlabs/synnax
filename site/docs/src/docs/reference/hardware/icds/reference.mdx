@@ -183,9 +183,10 @@ A parameter has these properties:
 </Field.Item>
 
 <Field.Item id="parameter-default" label="Default" field="default" type="string">
-  The value that the request sends when the task gives none. Empty means that the task
-  must give a value. A header or a path parameter cannot send an empty value, and a
-  header value cannot hold a control character other than a space or a tab.
+  The value that the request sends when the task gives none. With no default, a path
+  parameter needs a value from the task, and a header or a query parameter that the task
+  gives no value is not sent. A header or a path parameter cannot send an empty value,
+  and a header value cannot hold a control character other than a space or a tab.
 </Field.Item>
 
 </Field.List>

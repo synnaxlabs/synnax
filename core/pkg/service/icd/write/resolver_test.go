@@ -430,6 +430,22 @@ var _ = Describe("Resolver", func() {
 				)).To(Succeed())
 			})
 
+			DescribeTable("Should accept a header or a query parameter with no value "+
+				"and no default, which the request does not send",
+				func(ctx SpecContext, l icd.HTTPParameterLocation) {
+					open := icd.HTTPParameter{Key: uuid.New(), Name: "X-A", Location: l}
+					m := command("/units/{unit}", unit, open)
+					Expect(checkHTTP(
+						ctx,
+						m,
+						writeOf(m, bind(temp), valueOf(unit.Key, str("pump-1"))),
+						true,
+					)).To(Succeed())
+				},
+				Entry("a header", icd.HTTPParameterLocationHeader),
+				Entry("a query parameter", icd.HTTPParameterLocationQuery),
+			)
+
 			DescribeTable("Should refuse a request or a parameter value at its path",
 				func(
 					ctx SpecContext,
@@ -519,7 +535,7 @@ var _ = Describe("Resolver", func() {
 					"message: message Command: default: header X-A needs a value "+
 						"that is not empty",
 				),
-				Entry("a parameter with no value and no default",
+				Entry("a path parameter with no value and no default",
 					cmd,
 					[]icd.WriteBinding{bind(temp)},
 					"bindings."+unit.Key.String()+": message Command: path "+

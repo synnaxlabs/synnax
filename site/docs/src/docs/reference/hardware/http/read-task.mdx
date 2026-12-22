@@ -70,7 +70,8 @@ task can send one request. The endpoint gives the value of each parameter, such 
 unit ID that changes for each server.
 
 - **Parameter values** -> a parameter sends the value that the endpoint gives it, else
-  its default. A task with a parameter that has no value and no default does not save.
+  its default. A header or a query parameter with neither is not sent. A path parameter
+  with neither does not save, because the path needs its value.
 - **Path parameters** -> a name between braces in the path, such as `{unit}` in
   `/units/{unit}`, takes the value of the path parameter with that name.
 - **Body** -> a `GET`, `HEAD`, or `DELETE` request sends no body. For other methods, the
@@ -424,11 +425,11 @@ pick a request message that has one.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"message ...: query parameter ... needs a value or a default"}>
+<Problem.Item message={"message ...: path parameter ... needs a value or a default"}>
 <Problem.Cause>
 
-A parameter of the request has no default, and the endpoint gives it no value. The Core
-does not save the task.
+A path parameter of the request has no default, and the endpoint gives it no value. The
+Core does not save the task.
 
 </Problem.Cause>
 <Problem.Fix>

@@ -44,9 +44,10 @@ var parameterNouns = map[icd.HTTPParameterLocation]string{
 // whose parameters have names, with each header name a token. Each binding of a
 // parameter must be one value binding of a string, not empty for a header or a path
 // parameter, and with no control character other than a space or a tab for a header.
-// A parameter with no binding sends its default, which the same rules hold, and needs
-// one. An error of the request itself is at the message key, and an error of a value
-// at its binding.
+// A parameter with no binding sends its default, which the same rules hold. A path
+// parameter needs a binding or a default, and a header or a query parameter with
+// neither is not sent. An error of the request itself is at the message key, and an
+// error of a value at its binding.
 func checkParameters(w Write, msg icd.Message, report report) error {
 	params := parametersOf(msg)
 	if !w.HTTP {
@@ -188,11 +189,14 @@ func checkValue(p icd.HTTPParameter, b icd.WriteBinding, count int) (string, err
 }
 
 // checkDefaults passes to report an error for each parameter of the HTTP request of msg
-// that valued does not hold: at its key under the bindings when it has no default, and
-// at the message key when its default is a value that the parameter cannot hold.
+// that valued does not hold: at its key under the bindings when it is a path parameter
+// with no default, and at the message key when its default is a value that the
+// parameter cannot hold. A header or a query parameter with no default is not sent, as
+// OpenAPI 3.1 makes only a path parameter required.
 func checkDefaults(msg icd.Message, valued set.Set[icd.FieldKey], report report) error {
 	for _, p := range msg.HTTP.Parameters {
-		if valued.Contains(p.Key) {
+		if valued.Contains(p.Key) ||
+			(p.Default == nil && p.Location != icd.HTTPParameterLocationPath) {
 			continue
 		}
 		var (
