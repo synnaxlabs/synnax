@@ -225,8 +225,8 @@ const gateWriter = () => {
 };
 
 /**
- * A writer factory whose writers close for real on the Core, then throw a `Kind` error
- * from `close`.
+ * A writer factory whose writers close for real on the Core, then throw the error that
+ * `createError` returns from `close`.
  */
 const failClose =
   (createError: () => Error): control.OpenWriter =>
