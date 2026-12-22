@@ -29,8 +29,8 @@
 /// holds its last sample at or before each stamp, whatever the age of that sample. A
 /// primary stamp gets no output while an input has no sample at or before it.
 ///
-/// The join is live: it waits for no input, so a sample that arrives late counts only
-/// for the primary stamps that come after it.
+/// The join is live: with a primary it waits for no input, so a sample that arrives
+/// late counts only for the primary stamps that come after it.
 namespace arc::stl::join {
 
 /// @brief configures one input of a Join.
@@ -66,9 +66,10 @@ struct Input {
 /// The join does not wait for an input that cannot change the lead. An input that can
 /// has stopped when no samples of it arrived for STOP, or for 3 of its usual intervals
 /// between arrivals if that is longer. Before the first push of an input, the join also
-/// waits where it would pass a loaded sample that a push can still bring. A sample that
-/// arrives after the join passed its stamp counts 1 ns after the last passed stamp, or
-/// makes no output when the join passed it as a loaded one.
+/// waits where it would pass a loaded sample that a push can still bring. The first
+/// stamp that it passes does not wait so. A sample that arrives after the join passed
+/// its stamp counts 1 ns after the last passed stamp, or makes no output when the join
+/// passed it as a loaded one.
 constexpr size_t AUTOMATIC = std::numeric_limits<size_t>::max();
 
 /// @brief the longest interval between two samples over which an input leads.
@@ -335,7 +336,7 @@ class Join {
     [[nodiscard]] bool waits(size_t i);
     /// @brief reports whether an input has a loaded sample between the last passed
     /// stamp and stamp that its first push can still bring. With no lead, that sample
-    /// makes an output.
+    /// makes an output. It sets wake to when that input has stopped.
     [[nodiscard]] bool unsent(std::int64_t stamp);
     [[nodiscard]] bool on_one_clock(std::int64_t stamp) const;
     [[nodiscard]] std::uint64_t number(const std::optional<Running> &lead);

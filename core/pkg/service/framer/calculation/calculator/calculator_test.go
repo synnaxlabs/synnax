@@ -12,6 +12,7 @@ package calculator_test
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -632,6 +633,52 @@ var _ = Describe("Calculator", Ordered, func() {
 				Expect(stamps(of, calc)).To(Equal([]telem.TimeStamp{30}))
 				Expect(reads).To(Equal(1))
 			})
+
+			It(
+				"Should not read a channel again for its stamps when its read fails",
+				func(
+					ctx SpecContext,
+				) {
+					var (
+						failure = errors.New("the store is away")
+						reads   int
+					)
+					c, _ := openStamps(
+						ctx,
+						"if %[2]s < 7.5 {\n\treturn time.of(%[2]s)\n}\n"+
+							"return time.of(%[1]s)",
+						calculator.Config{Load: func(
+							_ context.Context,
+							ch channel.Channel,
+							_, _ telem.TimeStamp,
+							_ int64,
+						) ([]stljoin.Part, error) {
+							if ch.Name != bases[1].Name {
+								return nil, nil
+							}
+							if reads++; reads == 1 {
+								return nil, failure
+							}
+							return []stljoin.Part{{
+								Data: telem.NewSeriesV[float32](1),
+								Time: telem.NewSeriesSecondsTSV(2),
+							}}, nil
+						}},
+					)
+					Expect(c.Next(
+						ctx,
+						clocked(frameAt(30, []telem.TimeStamp{30}, nil)),
+						frame.Frame{},
+					)).Error().To(MatchError(failure))
+					_, changed := MustSucceed2(c.Next(
+						ctx,
+						clocked(frameAt(31, []telem.TimeStamp{31}, nil)),
+						frame.Frame{},
+					))
+					Expect(changed).To(BeFalse())
+					Expect(reads).To(Equal(1))
+				},
+			)
 
 			It("Should load the stored stamps up to the first streamed one", func(
 				ctx SpecContext,

@@ -80,7 +80,7 @@ func Symbol(inputs []types.Type, arrival []bool, primary int) *symbol.Symbol {
 
 // Config configures a Host.
 type Config struct {
-	// Live makes the joins those of a live calculation, which wait for no input.
+	// Live makes the joins those of a live calculation.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Live bool
@@ -126,12 +126,13 @@ type Config struct {
 	Until func() telem.TimeStamp
 	// Load returns the stored samples of an input that its pushes may not bring, in
 	// parts of one stretch each. A join calls it once for each input other than its
-	// primary that has a clock. It returns the newest count samples at or before at and
-	// each later one, of the samples before the stamp before. The count is 1, or
-	// join.LookBack with no primary. For a live join, at is the first stamp of the
-	// primary, or of any input with no primary, and before is the first pushed stamp of
-	// the input, or telem.TimeStampMax when it has none. For a history read, both are
-	// From. It runs on the scheduler's goroutine, so the join's pass waits for it.
+	// primary that has a clock, in input order. It returns the newest count samples at
+	// or before at and each later one, of the samples before the stamp before. The
+	// count is 1, or join.LookBack with no primary. For a live join, at is the first
+	// stamp of the primary, or of any input with no primary, and before is the first
+	// pushed stamp of the input, or telem.TimeStampMax when it has none. For a history
+	// read, both are From. It runs on the scheduler's goroutine, so the join's pass
+	// waits for it.
 	//
 	// [OPTIONAL]
 	Load func(

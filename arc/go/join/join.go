@@ -11,7 +11,9 @@
 // stamps and alignments of a primary input, or, with Automatic, of the inputs that lead
 // at each stamp, with alignments of its own. Each other input holds its last sample at
 // or before each stamp until its next sample, however long that takes. A live join
-// waits for no input, except that with Automatic it waits for a lead until it stops.
+// waits for no input, except that with Automatic it waits for a lead until it stops,
+// and
+// at an open for loaded samples that a push can still bring.
 package join
 
 import (

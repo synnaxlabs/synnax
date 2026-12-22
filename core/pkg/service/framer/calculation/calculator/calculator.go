@@ -390,9 +390,8 @@ func newJoinHost(cfg Config, js *joinState) (*stljoin.Host, error) {
 }
 
 // loadOnce returns the load of the join of cfg.Module, which reads each channel once.
-// An
-// expression can read a channel both as a value and in time.of, as two inputs. With a
-// read for each, a sample that is stored between the two would put its time beside an
+// An expression can read a channel both as a value and in time.of, as two inputs. With
+// a read for each, a sample that is stored between the two would put its time beside an
 // older value.
 func loadOnce(cfg Config) func(
 	context.Context,

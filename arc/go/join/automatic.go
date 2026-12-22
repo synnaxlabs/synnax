@@ -46,9 +46,11 @@ import (
 // A live join does not wait for an input that cannot change the lead. An input that can
 // has stopped when no samples of it arrived for Stop, or for 3 of its usual intervals
 // between arrivals if that is longer. Before the first push of an input, the join also
-// waits where it would pass a loaded sample that a push can still bring. A sample that
-// arrives after the join passed its stamp counts 1 ns after the last passed stamp, or
-// makes no output when the join passed it as a loaded one.
+// waits where it would pass a loaded sample that a push can still bring. The first
+// stamp that it passes does not wait so. A sample that arrives after the join passed
+// its stamp counts 1 ns after the last passed stamp, or makes no output when the join
+// passed it as
+// a loaded one.
 const Automatic = -1
 
 // Stop is the longest interval between two samples over which an input leads.
@@ -486,6 +488,7 @@ func (j *Join) waits(i int) bool {
 
 // unsent reports whether an input has a loaded sample between the last passed stamp and
 // stamp that its first push can still bring. With no lead, that sample makes an output.
+// It sets wake to when that input has stopped.
 func (j *Join) unsent(stamp telem.TimeStamp) bool {
 	passed, found := j.auto.passed, false
 	for i, in := range j.inputs {
