@@ -89,8 +89,9 @@ const (
 	joinKey        = "join"
 )
 
-// PreProcess compiles the channel's expression to discover channel references and infer
-// output types without building the full execution graph. It looks up channels in snap.
+// PreProcess compiles the expression of the calculation to discover channel references
+// and infer output types without building the full execution graph. It looks up
+// channels in snap.
 func PreProcess(
 	ctx context.Context,
 	snap gorp.Snapshot,
