@@ -285,6 +285,76 @@ var _ = Describe("A channel with no index", func() {
 		},
 	)
 
+	It("Should give each stamp once to a calculation joined on its own input", func(
+		ctx SpecContext,
+	) {
+		calc := doubled(ctx)
+		nested := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       "no_index_nested",
+			Expression: "return doubled_no_index_sensor + no_index_sensor",
+			Primary:    new(calc.Key()),
+		}))
+		fr := readAll(ctx, iterator.Config{
+			Keys:      channel.Keys{calc.Key(), nested.Key()},
+			Bounds:    telem.TimeRange{Start: secs(50), End: secs(56)},
+			ChunkSize: 2,
+		}, iterator.AutoSpan)
+		Expect(
+			merged(fr.Get(nested.Key()).Series).Unmarshal[float32](),
+		).To(Equal([]float32{150, 153, 156, 159, 162, 165}))
+		Expect(
+			merged(fr.Get(clock).Series).Unmarshal[telem.TimeStamp](),
+		).To(Equal(stampsAt(span(50, 55)...)))
+		for _, s := range fr.Entries() {
+			Expect(s.Clock).To(Equal(uint32(clock)))
+		}
+	})
+
+	It(
+		"Should follow its input to another clock in a calculation of a calculation",
+		func(
+			ctx SpecContext,
+		) {
+			// beside goes on with the first clock past the start of the second session
+			// of
+			// moved, so that session cannot continue it.
+			moved := channel.Channel{
+				Name:     "no_index_nested_moved",
+				DataType: telem.Float32T,
+			}
+			beside := channel.Channel{
+				Name:     "no_index_nested_beside",
+				DataType: telem.Float32T,
+			}
+			channeltestutil.Create(ctx, node.DB, channelSvc, &moved)
+			channeltestutil.Create(ctx, node.DB, channelSvc, &beside)
+			before := write(ctx, stampsAt(1, 2, 3), []float32{1, 2, 3}, moved, beside)
+			Expect(write(ctx, stampsAt(20), []float32{1}, beside)).To(Equal(before))
+			after := write(ctx, stampsAt(4, 5), []float32{4, 5}, moved)
+			Expect(after).ToNot(Equal(before))
+			MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "no_index_moved_doubled",
+				Expression: "return no_index_nested_moved * 2",
+			}))
+			nested := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "no_index_moved_nested",
+				Expression: "return no_index_moved_doubled + 1",
+			}))
+			fr := readAll(ctx, iterator.Config{
+				Keys:   channel.Keys{nested.Key()},
+				Bounds: telem.TimeRangeMax,
+			}, telem.TimeSpanMax)
+			Expect(fr.Get(nested.Key()).Series).To(HaveExactElements(
+				MatchSeriesDataV[float32](3, 5, 7),
+				MatchSeriesDataV[float32](9, 11),
+			))
+			Expect(fr.Get(channel.Key(before)).Series).
+				To(ConsistOf(MatchSeriesData(telem.NewSeries(stampsAt(1, 2, 3)))))
+			Expect(fr.Get(channel.Key(after)).Series).
+				To(ConsistOf(MatchSeriesData(telem.NewSeries(stampsAt(4, 5)))))
+		},
+	)
+
 	It("Should reduce a calculation and its time by the groups of its primary", func(
 		ctx SpecContext,
 	) {
