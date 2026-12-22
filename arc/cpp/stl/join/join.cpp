@@ -16,41 +16,8 @@
 
 namespace arc::stl::join {
 namespace {
-constexpr std::int64_t SPAN_MAX = std::numeric_limits<std::int64_t>::max();
 constexpr std::int64_t STAMP_MAX = std::numeric_limits<std::int64_t>::max();
 constexpr size_t PREFIX = sizeof(std::uint32_t);
-
-/// @brief returns 3 times span, or SPAN_MAX when that overflows.
-std::int64_t thrice(const std::int64_t span) {
-    if (span > SPAN_MAX / 3) return SPAN_MAX;
-    return 3 * span;
-}
-
-/// @brief returns a plus b, or SPAN_MAX when that overflows.
-std::int64_t sum(const std::int64_t a, const std::int64_t b) {
-    if (a > SPAN_MAX - b) return SPAN_MAX;
-    return a + b;
-}
-
-/// @brief reports whether at least 3 in 4 of sorted lie within a factor of 2 of their
-/// median, given as twice the median.
-bool steady(const std::int64_t *sorted, const size_t n, const std::int64_t twice) {
-    size_t near = 0;
-    for (size_t k = 0; k < n; k++) {
-        const auto span = sorted[k];
-        if (span <= twice && (span > SPAN_MAX / 4 || twice <= 4 * span)) near++;
-    }
-    return 4 * near >= 3 * n;
-}
-
-/// @brief returns the span from from to to, which does not lie before it, or SPAN_MAX
-/// when that overflows.
-std::int64_t between(const std::int64_t from, const std::int64_t to) {
-    const auto span = static_cast<std::uint64_t>(to) - static_cast<std::uint64_t>(from);
-    if (span <= static_cast<std::uint64_t>(SPAN_MAX))
-        return static_cast<std::int64_t>(span);
-    return SPAN_MAX;
-}
 
 /// @brief returns the end of a time range whose last stamp is stamp.
 std::int64_t after(const std::int64_t stamp) {
@@ -112,55 +79,8 @@ x::errors::Error invalid(const std::string &msg) {
 }
 }
 
-void Intervals::add(const std::int64_t span) {
-    this->ring[this->next] = span;
-    this->next = (this->next + 1) % LAST_INTERVALS;
-    this->n = std::min(this->n + 1, LAST_INTERVALS);
-    this->fresh = false;
-}
-
-std::int64_t Intervals::limit() {
-    this->update();
-    return this->limit_span;
-}
-
-std::int64_t Intervals::within() {
-    this->update();
-    return this->within_span;
-}
-
-void Intervals::update() {
-    if (this->fresh) return;
-    this->fresh = true;
-    const auto n = this->n;
-    if (n == 0) {
-        this->limit_span = 0;
-        this->within_span = 0;
-        return;
-    }
-    std::array<std::int64_t, LAST_INTERVALS> sorted{};
-    std::copy_n(this->ring.begin(), n, sorted.begin());
-    std::sort(sorted.begin(), sorted.begin() + static_cast<std::ptrdiff_t>(n));
-    // The median is the mean of the two middle intervals, which are one for an odd
-    // count.
-    const auto lo = sorted[(n - 1) / 2];
-    const auto hi = sorted[n / 2];
-    this->within_span = sum(thrice(lo), thrice(hi - lo) / 2);
-    this->limit_span = 0;
-    if (steady(sorted.data(), n, sum(lo, hi))) this->limit_span = this->within_span;
-}
-
-void Join::Cadence::arrive(const std::int64_t at) {
-    if (!this->framed)
-        this->started = at;
-    else if (at != this->arrived)
-        this->gaps.add(at - this->arrived);
-    this->arrived = at;
-    this->framed = true;
-}
-
-Join::Join(std::vector<In> inputs, const size_t primary, x::telem::NowFunc now):
-    inputs(std::move(inputs)), primary(primary), now(std::move(now)) {}
+Join::Join(std::vector<In> inputs, const size_t primary):
+    inputs(std::move(inputs)), primary(primary) {}
 
 std::pair<std::unique_ptr<Join>, x::errors::Error> Join::create(Config cfg) {
     if (cfg.inputs.empty()) return {nullptr, invalid("join needs at least one input")};
@@ -172,7 +92,6 @@ std::pair<std::unique_ptr<Join>, x::errors::Error> Join::create(Config cfg) {
                 std::to_string(cfg.inputs.size()) + " inputs"
             )
         };
-    if (!cfg.now) return {nullptr, invalid("a join needs now")};
     std::vector<In> inputs(cfg.inputs.size());
     for (size_t i = 0; i < cfg.inputs.size(); i++) {
         const auto &in = cfg.inputs[i];
@@ -198,7 +117,7 @@ std::pair<std::unique_ptr<Join>, x::errors::Error> Join::create(Config cfg) {
         j.held.resize(j.density);
     }
     return {
-        std::unique_ptr<Join>(new Join(std::move(inputs), cfg.primary, cfg.now)),
+        std::unique_ptr<Join>(new Join(std::move(inputs), cfg.primary)),
         x::errors::NIL
     };
 }
@@ -233,15 +152,11 @@ Join::push(const size_t i, const x::telem::Series &data, const x::telem::Series 
         if (!data.empty()) {
             in.set_newest(data);
             in.full = true;
-            in.frames.arrive(this->now().nanoseconds());
         }
         return x::errors::NIL;
     }
     if (auto err = this->add(i, data, t, true)) return err;
-    if (!t.empty()) {
-        in.pushed = true;
-        in.frames.arrive(this->now().nanoseconds());
-    }
+    if (!t.empty()) in.pushed = true;
     return x::errors::NIL;
 }
 
@@ -403,9 +318,6 @@ void Join::next(const std::int64_t until, Output &out) {
         if (i != this->primary) in.bound();
         in.compact();
     }
-    auto &frames = p.frames;
-    out.settled = frames.gaps.size() > 0 &&
-                  frames.arrived - frames.started >= frames.gaps.within();
 }
 
 void Join::next_stamp(Output &out) {
@@ -414,19 +326,16 @@ void Join::next_stamp(Output &out) {
     this->pass(stamp);
     p.hold(p.first);
     if (!p.loaded || stamp > p.loaded_to) {
-        if (this->all_valid(stamp))
-            this->emit(p.first, out);
-        else {
-            out.dropped++;
-            this->add_stale(stamp, out);
+        if (this->add_missing(stamp, out))
             this->joined = false;
-        }
+        else
+            this->emit(p.first, out);
     }
     p.first++;
 }
 
-size_t Join::stretch(const std::int64_t until) {
-    auto &p = this->inputs[this->primary];
+size_t Join::stretch(const std::int64_t until) const {
+    const auto &p = this->inputs[this->primary];
     const auto k = p.first;
     if (p.loaded && p.stamps[k] <= p.loaded_to) return 0;
     for (const auto &in: this->inputs)
@@ -435,20 +344,13 @@ size_t Join::stretch(const std::int64_t until) {
     const auto count = p.stamps.size() - k;
     auto n = search(count, [&](const size_t d) { return stamps[d] > until; });
     for (size_t i = 0; i < this->inputs.size(); i++) {
-        auto &in = this->inputs[i];
+        const auto &in = this->inputs[i];
         if (i == this->primary || this->shares(in, stamps[0])) continue;
-        // A held sample that is not valid for the stamp, as one that bound stepped to
-        // after it, leaves the stamp to a join of its own.
-        if (!this->judge(in, stamps[0]).first) return 0;
+        if (!in.holds(stamps[0])) return 0;
         if (in.first < in.stamps.size()) {
             const auto next = in.stamps[in.first];
             n = search(n, [&](const size_t d) { return stamps[d] >= next; });
         }
-        // From a stamp it is valid for, a held sample stays valid up to some stamp,
-        // and is not valid after it.
-        n = search(n, [&](const size_t d) {
-            return !this->judge(in, stamps[d]).first;
-        });
     }
     // The alignments and each input on the primary's clock bound the stretch by linear
     // scans. They scan a window that doubles until one of them ends in it, so that a
@@ -475,10 +377,7 @@ size_t Join::shared_for(
     const size_t n,
     const size_t from
 ) const {
-    // The join judges an input's last sample by arrival.
-    auto end = in.stamps.size();
-    if (in.frames.framed && end > 0) end--;
-    const auto len = end > in.first ? end - in.first : 0;
+    const auto len = in.stamps.size() - in.first;
     const auto *next = in.stamps.data() + in.first;
     size_t d = from;
     while (d < std::min(n, len) && next[d] == stamps[d])
@@ -503,7 +402,7 @@ void Join::emit_stretch(const size_t n, Output &out) {
         } else if (this->shares(in, stamp)) {
             const auto *b = in.data.data() + in.first * in.density;
             values.insert(values.end(), b, b + n * in.density);
-            in.skip(n);
+            in.pass(n);
         } else
             for (size_t r = 0; r < n; r++)
                 values.insert(values.end(), in.held.begin(), in.held.end());
@@ -521,29 +420,20 @@ void Join::pass(const std::int64_t stamp) {
     for (size_t i = 0; i < this->inputs.size(); i++) {
         if (i == this->primary) continue;
         auto &in = this->inputs[i];
-        while (in.first < in.stamps.size() && in.stamps[in.first] <= stamp)
-            in.step();
+        size_t n = 0;
+        while (in.first + n < in.stamps.size() && in.stamps[in.first + n] <= stamp)
+            n++;
+        if (n > 0) in.pass(n);
     }
 }
 
-void Join::In::step() {
-    const auto next = this->stamps[this->first];
-    if (this->full) this->intervals.add(between(this->held_stamp, next));
-    this->hold(this->first);
-    this->held_stamp = next;
-    this->full = true;
-    this->first++;
+bool Join::In::holds(const std::int64_t stamp) const {
+    // A sample that bound passed can lie after stamp.
+    return this->full && (this->arrival_timed || this->held_stamp <= stamp);
 }
 
-void Join::In::skip(const size_t n) {
+void Join::In::pass(const size_t n) {
     const auto last = this->first + n - 1;
-    const auto from = last + 1 >= LAST_INTERVALS ? last + 1 - LAST_INTERVALS : 0;
-    for (auto k = std::max(this->first, from); k <= last; k++) {
-        if (k > this->first)
-            this->intervals.add(between(this->stamps[k - 1], this->stamps[k]));
-        else if (this->full)
-            this->intervals.add(between(this->held_stamp, this->stamps[k]));
-    }
     this->hold(last);
     this->held_stamp = this->stamps[last];
     this->full = true;
@@ -554,62 +444,18 @@ void Join::In::bound() {
     while (this->stamps.size() - this->first > MOST ||
            (this->density == 0 &&
             this->data.size() - this->start(this->first) > MOST_BYTES))
-        this->step();
+        this->pass(1);
 }
 
-bool Join::all_valid(const std::int64_t stamp) {
+bool Join::add_missing(const std::int64_t stamp, Output &out) const {
+    bool any = false;
     for (size_t i = 0; i < this->inputs.size(); i++) {
-        if (i == this->primary) continue;
-        if (!this->judge(this->inputs[i], stamp).first) return false;
+        if (i == this->primary || this->inputs[i].holds(stamp)) continue;
+        any = true;
+        if (std::ranges::find(out.missing, i) == out.missing.end())
+            out.missing.push_back(i);
     }
-    return true;
-}
-
-void Join::add_stale(const std::int64_t stamp, Output &out) {
-    for (size_t i = 0; i < this->inputs.size(); i++) {
-        if (i == this->primary) continue;
-        const auto [valid, limit] = this->judge(this->inputs[i], stamp);
-        if (valid || std::ranges::any_of(out.stale, [i](const Stale &s) {
-                return s.input == i;
-            }))
-            continue;
-        out.stale.push_back({.input = i, .limit = x::telem::TimeSpan(limit)});
-    }
-}
-
-std::pair<bool, std::int64_t> Join::judge(In &in, const std::int64_t stamp) {
-    if (in.arrival_timed) {
-        if (!in.full) return {false, 0};
-        const auto window = this->window(in, 0);
-        return {this->arrived_within(in, window), window};
-    }
-    // A sample that bound stepped to can lie after stamp.
-    if (!in.full || stamp < in.held_stamp) return {false, 0};
-    const bool by_arrival = in.frames.framed && in.first == in.stamps.size();
-    // A sample held at stamp is valid for any hold limit, so the limit is not
-    // computed.
-    if (stamp == in.held_stamp && !by_arrival) return {true, 0};
-    const auto limit = in.intervals.limit();
-    if (limit == 0 && in.intervals.size() > 0)
-        // The input has no steady rate, so it holds with no limit.
-        return {true, 0};
-    if (by_arrival) {
-        const auto window = this->window(in, limit);
-        return {this->arrived_within(in, window), window};
-    }
-    if (limit == 0) return {true, 0};
-    return {between(in.held_stamp, stamp) <= limit, limit};
-}
-
-std::int64_t Join::window(In &in, const std::int64_t limit) {
-    auto *gaps = &in.frames.gaps;
-    if (gaps->size() == 0) gaps = &this->inputs[this->primary].frames.gaps;
-    return std::max(limit, gaps->within());
-}
-
-bool Join::arrived_within(const In &in, const std::int64_t window) const {
-    const auto arrived = this->inputs[this->primary].frames.arrived - in.frames.arrived;
-    return window == 0 || arrived <= window;
+    return any;
 }
 
 void Join::emit(const size_t k, Output &out) {

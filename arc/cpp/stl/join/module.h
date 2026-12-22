@@ -24,7 +24,6 @@
 
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/mem/local_shared.h"
-#include "x/cpp/telem/mono_clock.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
 
@@ -55,9 +54,6 @@ struct Stored {
 
 /// @brief configures the joins that a Module creates.
 struct ModuleConfig {
-    /// @brief returns the arrival of the frame that the runtime computes. It must be
-    /// monotonic. Required.
-    x::telem::NowFunc now;
     /// @brief starts a read of the stored samples of the given inputs and returns the
     /// result. A join calls it once, at its first pass, for each input other than its
     /// primary that has a clock, and checks the result at each later pass with no
@@ -66,11 +62,11 @@ struct ModuleConfig {
     /// @brief receives each input whose read failed, when the join sees the result.
     /// The input holds no stored sample. Optional.
     std::function<void(size_t input, const x::errors::Error &err)> failed;
-    /// @brief receives the inputs that left a primary stamp with no output, after each
-    /// pass of a join that found one once the join settled. While runs of joined
-    /// samples wait for their passes, it receives each input once. It must not block.
-    /// Optional.
-    std::function<void(std::span<const Stale>)> stale;
+    /// @brief receives the inputs that had no sample at or before a primary stamp,
+    /// after each pass of a join that found one. A join gives none while its read of
+    /// stored samples is pending. While runs of joined samples wait for their passes,
+    /// it receives each input once. It must not block. Optional.
+    std::function<void(std::span<const size_t>)> missing;
 };
 
 /// @brief a node that pushes each input's new samples to a Join, passes them, and
@@ -82,7 +78,7 @@ class Node : public runtime::node::Node {
     std::unique_ptr<Join> join;
     Output out;
     /// @brief the index of the run of out that the node emits next, and the entries of
-    /// out.stale that the stale hook has had.
+    /// out.missing that the missing hook has had.
     size_t next_run = 0;
     size_t reported = 0;
     /// @brief the position of each input of the join among the node's inputs.
@@ -116,16 +112,18 @@ class Node : public runtime::node::Node {
         }
     }
 
-    /// @brief gives the stale hook each input that the last next found stale and the
-    /// hook has not had. It drops the ones that the join found before it settled.
+    /// @brief gives the missing hook each input that the last next found missing and
+    /// the hook has not had. It drops the ones found while the read is pending, as the
+    /// read can still give them a sample.
     void report() {
-        if (!this->out.settled) {
-            this->out.stale.resize(this->reported);
+        auto &missing = this->out.missing;
+        if (this->pending.valid()) {
+            missing.resize(this->reported);
             return;
         }
-        if (this->cfg.stale && this->out.stale.size() > this->reported)
-            this->cfg.stale(std::span(this->out.stale).subspan(this->reported));
-        this->reported = this->out.stale.size();
+        if (this->cfg.missing && missing.size() > this->reported)
+            this->cfg.missing(std::span(missing).subspan(this->reported));
+        this->reported = missing.size();
     }
 
     /// @brief sets each output to the samples of its input in run, with the primary's
@@ -265,7 +263,7 @@ public:
                 )
             };
         const auto primary = static_cast<size_t>(*primary_value);
-        Config join_cfg{.inputs = {}, .primary = primary, .now = this->cfg.now};
+        Config join_cfg{.inputs = {}, .primary = primary};
         std::vector<size_t> inputs(count);
         std::vector<x::telem::DataType> types(count);
         std::vector<size_t> loads;
