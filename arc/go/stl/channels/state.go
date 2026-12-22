@@ -112,6 +112,10 @@ type buffer struct {
 	arrival []telem.Series
 	// ingested counts every series ingested for the channel.
 	ingested uint64
+	// arrived is the stamp of the cycle that ingested the series before number
+	// arrivedTo, when no read asked for its arrival stamps in that cycle.
+	arrived   telem.TimeStamp
+	arrivedTo uint64
 }
 
 // first returns the ingest number of the first series in b. Series are numbered from 0
@@ -176,6 +180,8 @@ type ProgramState struct {
 	dataTypes map[uint32]telem.DataType
 	// reserved is the last timestamp that the clock of this cycle gave to a node.
 	reserved telem.TimeStamp
+	// arrivals holds the buffer of each series with no clock that this cycle ingested.
+	arrivals []*buffer
 	// reserve takes timestamps from the clock of the cycle for the arrival stamps that
 	// a function body reads.
 	reserve func(n int) telem.TimeStamp
@@ -247,11 +253,15 @@ func (ps *ProgramState) Ingest(fr telem.Frame[uint32]) {
 			b = &buffer{}
 			ps.reads[key] = b
 		}
-		b.MultiSeries = b.Append(fr.RawSeriesAt(rawI))
+		ser := fr.RawSeriesAt(rawI)
+		b.MultiSeries = b.Append(ser)
 		if b.arrival != nil {
 			b.arrival = append(b.arrival, telem.Series{})
 		}
 		b.ingested++
+		if ser.Clock == 0 {
+			ps.arrivals = append(ps.arrivals, b)
+		}
 	}
 }
 
@@ -263,8 +273,9 @@ func (ps *ProgramState) SetReserveStamps(reserve func(n int) telem.TimeStamp) {
 }
 
 // ReadStamp returns the timestamp of the sample that a read of key gives: the stamp in
-// the series of its clock that holds it, or else its arrival stamp. It returns zero
-// when the channel has no sample, or the series of its clock is absent.
+// the series of its clock that holds it, or else its arrival stamp. The arrival stamp
+// of a sample from an earlier cycle is the stamp of that cycle. It returns zero when
+// the channel has no sample, or the series of its clock is absent.
 func (ps *ProgramState) ReadStamp(key uint32) telem.TimeStamp {
 	b := ps.reads[key]
 	if b == nil || len(b.Series) == 0 {
@@ -280,6 +291,9 @@ func (ps *ProgramState) ReadStamp(key uint32) telem.TimeStamp {
 		ok    = true
 	)
 	if ser.Clock == 0 {
+		if b.arrivedTo == b.ingested {
+			return b.arrived
+		}
 		if ps.reserve == nil {
 			panic("arc: a stamp read of a channel with no clock needs SetReserveStamps")
 		}
@@ -316,6 +330,18 @@ func (ps *ProgramState) arrivalStamps(
 	stamps.Alignment = ser.Alignment
 	b.arrival[i] = stamps
 	return stamps
+}
+
+// stampArrivals keeps now, the stamp of the cycle, for the newest series of each
+// channel that got one with no clock this cycle, unless it has its arrival stamps.
+func (ps *ProgramState) stampArrivals(now telem.TimeStamp) {
+	for _, b := range ps.arrivals {
+		if b.arrival == nil || len(b.arrival[len(b.arrival)-1].Data) == 0 {
+			b.arrived, b.arrivedTo = now, b.ingested
+		}
+	}
+	clear(ps.arrivals)
+	ps.arrivals = ps.arrivals[:0]
 }
 
 // timesOf returns the timestamps of ser, whose alignment bounds are ab, from the series
@@ -381,6 +407,7 @@ func (ps *ProgramState) Flush(
 	fr telem.Frame[uint32],
 	now telem.TimeStamp,
 ) (telem.Frame[uint32], telem.TimeStamp, bool) {
+	ps.stampArrivals(now)
 	if len(ps.activeWriteKeys) == 0 {
 		return fr, 0, false
 	}

@@ -570,9 +570,10 @@ Functions can also reference global channels directly by name.
 the same call: the stamp that the sample was written with, or its arrival stamp for a
 virtual channel. It gives 0 when the channel has no sample, or when the stamp of the
 sample has not arrived yet. The argument must name a channel: a local variable is a type
-error. As a flow statement, `time.of(channel) -> out` sends the timestamps of each new
-series of the channel. It skips a series that does not convert to the data type of the
-channel, and reports the error.
+error. The arrival is the moment the program takes the sample in, however much later a
+function reads it. As a flow statement, `time.of(channel) -> out` sends the timestamps
+of each new series of the channel. It skips a series that does not convert to the data
+type of the channel, and reports the error.
 
 ```arc
 import time

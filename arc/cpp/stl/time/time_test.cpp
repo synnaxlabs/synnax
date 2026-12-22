@@ -2594,6 +2594,34 @@ TEST(OfTest, VirtualSeriesGivesTheBodyTheStampsOfOn) {
     EXPECT_EQ(stamp.second, 502);
 }
 
+/// @brief it should give a body the arrival of a held series, and the on node that
+/// takes the series a cycle later stamps of that later cycle.
+TEST(OfTest, VirtualSeriesHeldGivesTheBodyItsArrival) {
+    OfFixture f(
+        {{.key = 1, .data_type = x::telem::FLOAT64_T, .is_virtual = true}},
+        {{.key = "on", .type = "on", .channel = 1}}
+    );
+    x::telem::Frame frame(
+        1,
+        on_clock(x::telem::Series(std::vector<double>{1, 2}), 0, 0)
+    );
+    frame.emplace(1, on_clock(x::telem::Series(std::vector<double>{3, 4}), 0, 2));
+    f.state->ingest(frame);
+    const auto stamps_from = [](const std::int64_t first) {
+        return runtime::testutil::reserve_stamps(x::telem::Timestamp(first));
+    };
+    ASSERT_TRUE(f.next("on", stamps_from(100)).has_value());
+    x::telem::Frame out;
+    f.state->flush_into(out, x::telem::Timestamp(100));
+    const auto fired = f.next("on", stamps_from(500));
+    ASSERT_TRUE(fired.has_value());
+    EXPECT_EQ(fired.value().data, (std::vector<int64_t>{3, 4}));
+    EXPECT_EQ(fired.value().time, (std::vector<int64_t>{500, 501}));
+    EXPECT_EQ(f.read_and_of(1, stamps_from(900)).second, 100);
+    f.state->flush_into(out, x::telem::Timestamp(600));
+    EXPECT_EQ(f.read_and_of(1, stamps_from(900)).second, 100);
+}
+
 /// @brief it should give an on node the arrival stamps that a body made first.
 TEST(OfTest, VirtualSeriesGivesOnTheStampsOfTheBody) {
     OfFixture f(

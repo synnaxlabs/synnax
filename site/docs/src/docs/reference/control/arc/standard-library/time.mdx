@@ -221,7 +221,8 @@ type of the value.
 
 - Output -> the timestamp, type `i64 ns`. It is the time that the sample was written
   with, from the index of the channel or from the write itself. A virtual channel gives
-  the stamp of its arrival.
+  the stamp of its arrival: the moment the Arc takes the sample in, however much later a
+  function reads it.
 - Function form -> `time.of(channel)`. It gives the stamp of the sample that a read of
   the channel gives in the same call. It gives 0 when the channel has no sample, or when
   the stamp of the sample has not arrived yet.
