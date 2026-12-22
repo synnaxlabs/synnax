@@ -26,6 +26,6 @@ class CANListInterfaces(TestCase):
     @override
     def run(self) -> None:
         rack = self.client.racks.retrieve(name=self.options.driver_rack)
-        found = self.client.can.list_interfaces(rack.key)
+        listing = self.client.can.list_interfaces(rack.key)
         adapter = can.bus.SocketcanAdapter(interface=CANSim.interface)
-        assert can.Interface(adapter=adapter) in found, found
+        assert can.Interface(adapter=adapter) in listing.interfaces, listing

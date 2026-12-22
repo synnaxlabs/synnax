@@ -64,6 +64,10 @@ in a color picker has no "+".
   cards use medium. Modals, menus, explorer bars, and page sections use large. The
   Settings section list uses huge, and medium when it shows only icons. Do not add a
   step.
+- Every avatar is a square with rounded corners, a person and a project alike. Never use
+  a circle.
+- A person with no picture shows their initials on a color, never a generic person icon,
+  so a list of people stays easy to scan.
 - A custom icon looks precise, never cartoony: about 1.5-unit strokes on a 24 grid,
   square ends, corner radii of 1 unit or less, and filled shapes cut by clean gaps.
 - An icon centers on its ink, not its box. A star moves up 3.6% of its box, so it lines

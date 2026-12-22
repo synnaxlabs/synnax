@@ -152,6 +152,12 @@ var _ = Describe("Provision", func() {
 			[]access.Action{access.ActionRetrieve},
 		),
 		Entry(
+			"Driver enumerations",
+			"Driver Enumeration View Access",
+			resource.TypeEnumeration,
+			[]access.Action{access.ActionRetrieve},
+		),
+		Entry(
 			"Driver secrets",
 			"Driver Secret View Access",
 			resource.TypeSecret,
