@@ -417,7 +417,8 @@ func (c *Calculator) Next(
 	c.state.channel.Ingest(input.ToStorage())
 	c.budget.Reset()
 	c.join.stale = c.join.stale[:0]
-	if now := c.cfg.Now(); now > c.join.arrival {
+	// PROBE ONLY: the samples arrive at the time of their stamps.
+	if now := newestStamp(input, c.cfg.Now); now > c.join.arrival {
 		c.join.arrival = now
 	}
 	var (
@@ -490,4 +491,17 @@ func (cs closers) close(ctx context.Context) error {
 		err = errors.Join(err, c(ctx))
 	}
 	return err
+}
+
+// newestStamp is for the probe only.
+func newestStamp(fr framer.Frame, now func() telem.TimeStamp) (at telem.TimeStamp) {
+	for _, s := range fr.Entries() {
+		if s.DataType == telem.TimestampT && s.Len() > 0 {
+			at = max(at, s.ValueAt[telem.TimeStamp](-1))
+		}
+	}
+	if at == 0 {
+		return now()
+	}
+	return at
 }
