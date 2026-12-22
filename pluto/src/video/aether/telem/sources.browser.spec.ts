@@ -47,10 +47,13 @@ describe("StreamVideo", () => {
       derived: true,
     });
     key = core.virtual!.key;
-    core.retype(key, DataType.VIDEO);
     client = telemTest.createClient(core, {
       removalDelay: TimeSpan.ZERO,
       breaker: { baseInterval: TimeSpan.milliseconds(10) },
+      retrieveChannels: async (lookups) =>
+        (await core.retrieveChannels(lookups)).map((ch) =>
+          ch.key === key ? { ...ch, dataType: DataType.VIDEO } : ch,
+        ),
     });
     statuses = [];
     changes = 0;
@@ -125,7 +128,8 @@ describe("StreamVideo", () => {
   it("should give the time of the picture", async () => {
     await open();
     const { end } = source.value();
-    expect(Math.abs(end!.span(TimeStamp.now()).seconds)).toBeLessThan(60);
+    // Samples of one frame share the clock's time, so each is a microsecond later.
+    expect(Math.abs(end!.span(core.now()).seconds)).toBeLessThan(1);
   });
 
   it("should hold its picture, and go on from the newest keyframe", async () => {
