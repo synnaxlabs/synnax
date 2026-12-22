@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -237,7 +238,10 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 					keys  channel.Keys
 					// indexes holds the index of each calculation that has one.
 					indexes = make(map[channel.Key]channel.Key)
-					named   = map[string]channel.Key{
+					// owns holds the clock of each calculation that has a clock of its
+					// own.
+					owns  = make(map[channel.Key]channel.Key)
+					named = map[string]channel.Key{
 						"table_in": in.Key(), "table_slow": slow.Key(),
 					}
 				)
@@ -287,6 +291,9 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 					names[ch.Key()], byKey[ch.Key()] = c.name, c.value
 					keys = append(keys, ch.Key())
 					indexes[ch.Key()] = ch.Index()
+					if c.name == "both" || c.name == "stamped" {
+						owns[ch.Key()] = compiler.OwnClock(ch.Key())
+					}
 				}
 				// A read of each calculation alone, of all of them in two orders, and
 				// of some sets in an order of their own.
@@ -364,6 +371,13 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 							seek, step = iter.SeekLast, iter.Prev
 						}
 						Expect(seek()).To(BeTrue())
+						// ofRead returns true when k is the own clock of a calculation
+						// that the read asks for.
+						ofRead := func(k channel.Key) bool {
+							return slices.ContainsFunc(set, func(c channel.Key) bool {
+								return owns[c] == k
+							})
+						}
 						var private []channel.Key
 						for i := 0; ; i++ {
 							if i == steps {
@@ -378,12 +392,18 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 								}
 								continue
 							}
-							// The keys below 2^20 are of no stored channel.
+							// A key below 2^20 is of no stored channel. Only the clock
+							// of
+							// a calculation of the read can be one.
 							for key, s := range iter.Value().Entries() {
-								for _, k := range []channel.Key{
-									key, channel.Key(s.Clock),
-								} {
-									if k != 0 && k < 1<<20 {
+								clock := channel.Key(s.Clock)
+								if own, ok := owns[key]; ok && s.Len() > 0 &&
+									clock != own {
+									fail("%s is on the clock %v, not %v",
+										names[key], clock, own)
+								}
+								for _, k := range []channel.Key{key, clock} {
+									if k != 0 && k < 1<<20 && !ofRead(k) {
 										private = append(private, k)
 									}
 								}
