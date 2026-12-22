@@ -645,43 +645,46 @@ func random(r *rand.Rand, clock uint32, step telem.TimeStamp) leadInput {
 	return in
 }
 
+// beside returns an input on the clock of other, which can miss samples of it.
+func beside(r *rand.Rand, other leadInput, clock uint32) leadInput {
+	var (
+		in     leadInput
+		last   = telem.TimeStampMin
+		misses = r.IntN(2) == 0
+		// The input can also have the stamps of the other on a clock of its own, as a
+		// calculation that the other leads does.
+		alone = r.IntN(2) == 0
+		// The input can also give each repeat of a stamp 1 ns after the one before, as
+		// a calculation that names the other as primary does.
+		apart = r.IntN(2) == 0
+	)
+	for k, t := range other.stamps {
+		if misses && k > 0 && r.IntN(4) == 0 {
+			continue
+		}
+		if apart {
+			t = max(t, last+1)
+		}
+		last = t
+		in.stamps = append(in.stamps, t)
+		if alone {
+			in.clocks = append(in.clocks, clock)
+			in.numbers = append(in.numbers, telem.NewAlignment(clock+19, uint32(k)))
+			continue
+		}
+		in.clocks = append(in.clocks, other.clocks[k])
+		in.numbers = append(in.numbers, other.numbers[k])
+	}
+	return in
+}
+
 // randomInputs returns 1 to 4 random inputs, some of them on the clock of another.
 func randomInputs(r *rand.Rand) []leadInput {
 	inputs := make([]leadInput, 1+r.IntN(4))
 	steps := []telem.TimeStamp{10, 14, 15, 100, 150, 500, 750, 760, 1000, 5000}
 	for i := range inputs {
 		if i > 0 && r.IntN(2) == 0 {
-			// An input on the clock of another, which can miss samples of it.
-			other := inputs[r.IntN(i)]
-			misses := r.IntN(2) == 0
-			// The input can also have the stamps of the other on a clock of its own, as
-			// a calculation that the other leads does.
-			alone := r.IntN(2) == 0
-			// The input can also give each repeat of a stamp 1 ns after the one before,
-			// as a calculation that names the other as primary does.
-			apart := r.IntN(2) == 0
-			last := telem.TimeStampMin
-			for k, t := range other.stamps {
-				if misses && k > 0 && r.IntN(4) == 0 {
-					continue
-				}
-				if apart {
-					t = max(t, last+1)
-				}
-				last = t
-				in := &inputs[i]
-				in.stamps = append(in.stamps, t)
-				if alone {
-					in.clocks = append(in.clocks, uint32(i+1))
-					in.numbers = append(
-						in.numbers,
-						telem.NewAlignment(uint32(i+20), uint32(k)),
-					)
-					continue
-				}
-				in.clocks = append(in.clocks, other.clocks[k])
-				in.numbers = append(in.numbers, other.numbers[k])
-			}
+			inputs[i] = beside(r, inputs[r.IntN(i)], uint32(i+1))
 		} else {
 			inputs[i] = random(r, uint32(i+1), steps[r.IntN(len(steps))]*ms)
 		}
