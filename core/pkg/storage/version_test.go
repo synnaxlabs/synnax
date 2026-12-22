@@ -372,8 +372,10 @@ var _ = Describe("Recorded version", func() {
 			filepath.Glob(filepath.Join(store, "marker.format-version.*")),
 		)
 		Expect(markers).To(HaveLen(1))
-		marker := MustSucceed(os.ReadFile(markers[0]))
-		Expect(os.Remove(markers[0])).To(Succeed())
+		root := MustOpen(os.OpenRoot(store))
+		markerName := filepath.Base(markers[0])
+		marker := MustSucceed(root.ReadFile(markerName))
+		Expect(root.Remove(markerName)).To(Succeed())
 		before := files(store)
 		for range 2 {
 			Expect(storage.OpenLayer(
@@ -389,7 +391,7 @@ var _ = Describe("Recorded version", func() {
 				Expect(after).To(HaveKeyWithValue(name, data))
 			}
 		}
-		Expect(os.WriteFile(markers[0], marker, 0o600)).To(Succeed())
+		Expect(root.WriteFile(markerName, marker, 0o600)).To(Succeed())
 		l = openLayer(ctx, dir, "0.60.0")
 		Expect(readValue(l)).To(Equal("before"))
 		Expect(l.Close(ctx)).To(Succeed())

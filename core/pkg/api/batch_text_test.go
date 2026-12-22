@@ -11,6 +11,7 @@ package api_test
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -100,8 +101,9 @@ var _ = Describe("A batch that writes text and then moves a folder", func() {
 		req.Header.Set("Accept", "application/json")
 		req.Header.Set("Authorization", "Bearer "+rootToken)
 		res := send(req)
+		body := MustSucceed(io.ReadAll(res.Body))
 		Expect(res.Body.Close()).To(Succeed())
-		Expect(res.StatusCode).To(Equal(http.StatusOK))
+		Expect(res.StatusCode).To(Equal(http.StatusOK), string(body))
 		src, ok := MustSucceed2(svc.Arc.ReadText(ctx, db, a.Base().Key))
 		Expect(ok).To(BeTrue())
 		Expect(src).To(Equal(fn(parent.Name + "." + f.Name + "." + ch.Name)))
