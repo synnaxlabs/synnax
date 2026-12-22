@@ -337,8 +337,8 @@ export class WriteAdapter {
   /**
    * @returns the lookup of each property of a record. One that holds only digits names
    * a channel of the writer by its name first, and is a key otherwise.
-   * @throws {ValidationError} if a property is the name of one channel of the writer and
-   * the key of another.
+   * @throws {ValidationError} if a property is the name of one channel of the writer
+   * and the key of another.
    */
   recordLookups(properties: string[]): channel.Lookup[] {
     return properties.map((p) => {
@@ -375,7 +375,7 @@ export class WriteAdapter {
    * @throws {ValidationError} if the time is the time of no channel.
    */
   private expandTime(cols: Column[], series: Series[]): Frame {
-    if (!cols.includes(TIME)) return new Frame(cols as channel.Key[], series);
+    if (!cols.includes(TIME)) return new Frame(cols, series);
     const keys: channel.Key[] = [];
     const data: Series[] = [];
     const times: Series[] = [];
