@@ -35,6 +35,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { Range } from "@/feature/range";
 import { createSiftEnvironment } from "@/feature/sift/testutil";
@@ -1009,10 +1010,15 @@ describe("range/explorer/Explorer", () => {
         const bar = await screen.findByLabelText(`Zoom to ${rng.name}`);
         const parsed = theme.themeZ.parse(spec);
         CSS.applyVars(bar, Theming.toCSSVars(parsed));
-        const canvas = parsed.colors.gray.l0;
+        const { gray } = parsed.colors;
+        const fill = () => color.hex(computed(bar, "background-color"));
         expect(
-          color.contrast(computed(bar, "border-top-color"), canvas),
+          color.contrast(computed(bar, "border-top-color"), gray.l0),
         ).toBeGreaterThanOrEqual(4.5);
+        expect(fill()).toBe(color.hex(gray.l7));
+        // The tooltip opens on a timer, which can fire before a slow hover returns.
+        await act(async () => await userEvent.hover(bar));
+        expect(fill()).toBe(color.hex(gray.l8));
       },
     );
 
