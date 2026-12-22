@@ -1057,8 +1057,10 @@ TEST(CalculatorJoinTest, LoadsStoredSamplesInsideALongerTime) {
     data.alignment = x::telem::Alignment(1, 9);
     data.clock = B_INDEX;
     frame.emplace(B, std::move(data));
+    const auto seconds = numbers<double>(2, 40);
     std::vector<x::telem::Timestamp> stamps;
-    for (const auto s: numbers<double>(2, 40))
+    stamps.reserve(seconds.size());
+    for (const auto s: seconds)
         stamps.emplace_back(secs(s));
     x::telem::Series time(stamps);
     time.alignment = x::telem::Alignment(1, 0);
