@@ -222,7 +222,6 @@ catalog:
   remark-gfm: ^4.0.1
   remotion: ^4.0.551
   resend: ^6.50.0
-  rolldown: ~1.5.1
   rollup: ^5.2.0
   satteri: ^0.11.7
   sharp: ^0.35.6
