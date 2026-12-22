@@ -33,7 +33,7 @@ type liveInput struct {
 	// those between pushes.
 	arrived   telem.TimeStamp
 	intervals []telem.TimeStamp
-	// quiet is arrived, moved on by each pause of the fast inputs.
+	// quiet is arrived, moved on by the first pause of the fast inputs after it.
 	quiet telem.TimeStamp
 	// The samples from from to count have arrived, loaded ones included, and the join
 	// passed those before passed.
@@ -64,9 +64,9 @@ func (in liveInput) stopsAt() telem.TimeStamp {
 // there by sending again. It passes a stamp before the first sample of an input at
 // once, with no output. A sample that arrives after the join passed its stamp counts 1
 // ns after the last passed stamp. An input stops by the time it was quiet, without the
-// pauses in which every fast input was quiet past its own limit. Before the first push
-// of an input, a stamp also waits
-// for a loaded sample that the push can still bring, but the first stamp does not.
+// first time after its last push in which each fast input was quiet past its limit.
+// Before the first push of an input, a stamp also waits for a loaded sample that the
+// push can still bring, but the first stamp does not.
 type liveReference struct {
 	inputs []leadInput
 	live   []liveInput
@@ -126,8 +126,8 @@ func (l *liveReference) resume(sender int, now telem.TimeStamp) {
 		}
 	}
 	for _, i := range fast {
-		if last < l.live[i].stopsAt() {
-			l.live[i].quiet += now - last
+		if in := &l.live[i]; in.quiet == in.arrived && last < in.stopsAt() {
+			in.quiet += now - last
 		}
 	}
 }
