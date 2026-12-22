@@ -29,7 +29,7 @@ from freighter import (
     StreamClosed,
 )
 from freighter.transport import P
-from synnax.framer.adapter import ReadFrameAdapter
+from synnax.framer.adapter import ReadFrameAdapter, scope_alignments
 from synnax.framer.codec import LOW_PERF_SPECIAL_CHAR, WSCodec
 from synnax.framer.frame import Frame, FramePayload
 from synnax.telem import Reduction, TimeRange, TimeSpan, Timestamp
@@ -66,6 +66,7 @@ class _Request(BaseModel):
     untimed_keys: list[channel.Key] | None = None
     chunk_size: int | None = None
     reduction: Reduction | None = None
+    contiguous: bool | None = None
 
 
 class _Response(BaseModel):
@@ -113,10 +114,12 @@ def _open_request(
         untimed_keys=adapter.keys if untimed else None,
         chunk_size=chunk_size,
         reduction=reduction,
+        contiguous=True,
     )
 
 
 def _adapt(adapter: ReadFrameAdapter, res: _Response) -> Frame:
+    scope_alignments(res.frame.series)
     return adapter.adapt(Frame(channels=res.frame.keys, series=res.frame.series))
 
 
