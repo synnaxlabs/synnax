@@ -346,17 +346,32 @@ const EditableSlot = ({ side, layout, nodeKey, onMove, style }: SlotProps) => {
   );
 };
 
+interface NudgedProps extends xy.XY {
+  children: DraggableElement;
+}
+
+// Nudged keeps its element while the item and the nudge stay the same, so a live value
+// does not draw the item again. The React Compiler skips a component with no JSX, so
+// the fragment stays.
+const Nudged = ({ x, y, children }: NudgedProps): ReactElement => (
+  <>
+    {cloneElement(children, {
+      style: { ...children.props.style, ...nudgeStyle({ x, y }) },
+    })}
+  </>
+);
+
 const StaticSlot = ({ side, layout, style }: SlotProps) => {
   if (side.items.length === 0) return null;
   return (
     <SlotBox side={side} layout={layout} style={style}>
       {side.items.map(({ item: { children, itemKey }, nudge }) => (
         <Fragment key={itemKey}>
-          {xy.equals(nudge, xy.ZERO)
-            ? children
-            : cloneElement(children, {
-                style: { ...children.props.style, ...nudgeStyle(nudge) },
-              })}
+          {xy.equals(nudge, xy.ZERO) ? (
+            children
+          ) : (
+            <Nudged {...nudge}>{children}</Nudged>
+          )}
         </Fragment>
       ))}
     </SlotBox>

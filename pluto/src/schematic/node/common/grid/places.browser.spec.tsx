@@ -10,6 +10,7 @@
 import { schematic } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { box, type direction, type location } from "@synnaxlabs/x";
 import { ReactFlowProvider } from "@xyflow/react";
 import type { CSSProperties, ReactElement } from "react";
@@ -173,6 +174,39 @@ describe("Grid places", () => {
       });
     },
   );
+
+  it("should not draw a nudged item again when only the body changes", async () => {
+    const { Counted, counts } = createRenderCounter();
+    const Item = ({ style }: { style?: CSSProperties }): ReactElement => (
+      <Counted id="label">
+        <div data-testid="label" style={{ ...SIZES.label, ...style }} />
+      </Counted>
+    );
+    const item = (
+      <Grid.Item key="label" itemKey="label" location="top">
+        <Item />
+      </Grid.Item>
+    );
+    const places = placesOf({
+      items: [{ item: "label", side: "top", nudge: { x: 17, y: 0 } }],
+    });
+    const createGrid = (value: number): ReactElement => (
+      <ReactFlowProvider>
+        <Haul.Provider>
+          <div data-id="n">
+            <Grid.Grid nodeKey="n" editable={false} places={places}>
+              {item}
+              <div data-testid="body">{value}</div>
+            </Grid.Grid>
+          </div>
+        </Haul.Provider>
+      </ReactFlowProvider>
+    );
+    const { rerender } = await renderThemed(createGrid(1));
+    await rerender(createGrid(2));
+    expect(document.querySelector('[data-testid="body"]')?.textContent).toBe("2");
+    expect(counts.get("label") ?? 0).toBe(0);
+  });
 
   it("should draw the same with editing on and off", async () => {
     const places = allOn("right", "y", "end");

@@ -42,6 +42,12 @@ const arrange = (
   allowCenter: boolean = false,
 ): Places.Sides => Places.arrange(ITEMS, placesOf(input), frame, allowCenter);
 
+/** Where a symbol in the frame draws a label that it stores on a side. */
+const drawnSide = (side: location.Location, frame: Places.Frame): location.Location => {
+  const places = placesOf({ items: [{ item: "label", side }] });
+  return Places.sideOf({ variant: "symbol", places, ...frame }, "label", "top", true);
+};
+
 describe("Places", () => {
   describe("frameOf", () => {
     it("should turn with a symbol", () => {
@@ -58,7 +64,7 @@ describe("Places", () => {
     });
   });
 
-  describe("turn", () => {
+  describe("sideOf", () => {
     it.each<[location.Outer, boolean, location.Outer[]]>([
       ["left", false, ["top", "right", "bottom", "left"]],
       ["top", false, ["left", "top", "right", "bottom"]],
@@ -69,20 +75,14 @@ describe("Places", () => {
     ])("should turn the sides of a body at %s, mirrored %s", (orientation, m, want) => {
       const frame = { orientation, mirrored: m };
       const sides = (["top", "right", "bottom", "left"] as const).map((s) =>
-        Places.turn(s, frame),
+        drawnSide(s, frame),
       );
       expect(sides).toEqual(want);
     });
 
     it("should keep the center", () => {
-      for (const frame of FRAMES) expect(Places.turn("center", frame)).toBe("center");
+      for (const frame of FRAMES) expect(drawnSide("center", frame)).toBe("center");
     });
-  });
-
-  it("should take each side back with unturn", () => {
-    for (const frame of FRAMES)
-      for (const side of [...location.OUTER_LOCATIONS, "center"] as const)
-        expect(Places.unturn(Places.turn(side, frame), frame)).toBe(side);
   });
 
   describe("arrange", () => {
@@ -188,7 +188,7 @@ describe("Places", () => {
       for (const stored of location.OUTER_LOCATIONS)
         for (const frame of FRAMES) {
           const items = [{ item: "label" as const, side: stored, nudge: out[stored] }];
-          const side = Places.turn(stored, frame) as location.Outer;
+          const side = drawnSide(stored, frame) as location.Outer;
           const { nudge } = arrange({ items }, frame)[side].items.find(
             ({ item }) => item === LABEL,
           )!;
@@ -240,10 +240,10 @@ describe("Places", () => {
   describe("move and sideOf", () => {
     it("should put the item on the side of the screen it moved to", () => {
       for (const frame of FRAMES)
-        for (const side of location.OUTER_LOCATIONS) {
+        for (const side of [...location.OUTER_LOCATIONS, "center"] as const) {
           const places = Places.move(EMPTY, frame, "label", side, "top");
           const config = { variant: "symbol", places, ...frame };
-          expect(Places.sideOf(config, "label", "top")).toBe(side);
+          expect(Places.sideOf(config, "label", "top", true)).toBe(side);
         }
     });
 
@@ -260,6 +260,17 @@ describe("Places", () => {
         { item: "readout", side: "right", nudge: xy.ZERO },
         { item: "label", side: "right", nudge: xy.ZERO },
       ]);
+    });
+
+    it("should keep the order and the nudge of an item already on the side", () => {
+      const places = placesOf({
+        items: [
+          { item: "label", side: "right", nudge: { x: 4, y: 4 } },
+          { item: "readout", side: "right" },
+        ],
+      });
+      const frame = { orientation: "top", mirrored: false } as const;
+      expect(Places.move(places, frame, "label", "top", "top")).toBe(places);
     });
 
     it("should clear the place of an item that goes back to its start side", () => {

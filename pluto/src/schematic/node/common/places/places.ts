@@ -46,7 +46,7 @@ export const frameOf = ({
 const OUTER: location.Outer[] = ["top", "right", "bottom", "left"];
 
 /** @returns where a side of the body sits on the screen once the body turns. */
-export const turn = (
+const turn = (
   side: location.Location,
   { orientation, mirrored }: Frame,
 ): location.Location => {
@@ -57,7 +57,7 @@ export const turn = (
 };
 
 /** @returns the side of the body that a side of the screen shows. */
-export const unturn = (side: location.Location, frame: Frame): location.Location =>
+const unturn = (side: location.Location, frame: Frame): location.Location =>
   OUTER.find((s) => turn(s, frame) === side) ?? "center";
 
 const turnNudge = ({ x, y }: xy.XY, { orientation, mirrored }: Frame): xy.XY => {
@@ -197,8 +197,8 @@ export const sideOf = (
 };
 
 /**
- * move returns the places with an item last on a side of the screen. An item back on
- * its start side leaves the places.
+ * move returns the places with an item last on a side of the screen, or the same places
+ * when it is already there. An item back on its start side leaves the places.
  * @param start - The side that the item sits on until a person moves it.
  */
 export const move = (
@@ -208,7 +208,9 @@ export const move = (
   side: location.Location,
   start: location.Location,
 ): schematic.Places => {
+  const stored = unturn(side, frame);
+  if (places.items.some((i) => i.item === item && i.side === stored)) return places;
   const items = places.items.filter((i) => i.item !== item);
-  if (side !== start) items.push({ item, side: unturn(side, frame), nudge: xy.ZERO });
+  if (side !== start) items.push({ item, side: stored, nudge: xy.ZERO });
   return { ...places, items };
 };
