@@ -108,6 +108,19 @@ describe("Blog", () => {
     ]);
   });
 
+  it("should link to an engineer before, beside, and after the post", async () => {
+    const links = (await renderPost("/blog/a-post")).filter(
+      ({ properties }) => properties.dataEvent === "contact_clicked",
+    );
+    expect(links.map(({ properties }) => properties.dataLocation)).toEqual([
+      "blog_intro",
+      "blog",
+      "blog_outline",
+    ]);
+    for (const { properties } of links)
+      expect(properties.href).toBe("https://www.synnaxlabs.com/#contact");
+  });
+
   it("should give link previews the image of the post", async () => {
     const post = await renderPost("/blog/a-post", listing, IMAGE);
     expect(previewImage(post, "og:image")).toBe(IMAGE);
@@ -121,11 +134,15 @@ describe("Blog", () => {
     expect(headings.map(text)).not.toContain("Try Synnax Desktop");
   });
 
-  it("should render the post without the download when GitHub is down", async () => {
+  it("should keep the contact links but drop the download when GitHub is down", async () => {
     const post = await renderPost("/blog/a-post", async () => {
       throw new Error("GitHub is down");
     });
     expect(post.some(({ tagName }) => tagName === "article")).toBe(true);
-    expect(post.filter(({ properties }) => properties.dataEvent != null)).toEqual([]);
+    const tracked = post.filter(({ properties }) => properties.dataEvent != null);
+    expect(tracked.map(({ properties }) => properties.dataLocation)).toEqual([
+      "blog_intro",
+      "blog_outline",
+    ]);
   });
 });

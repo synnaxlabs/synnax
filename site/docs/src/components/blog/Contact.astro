@@ -1,0 +1,61 @@
+---
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+interface Props {
+    /** Where the link sits, sent with each click. */
+    location: string;
+    /** Shows the link only on pages too narrow for the outline. */
+    narrow?: boolean;
+}
+
+const { location, narrow = false } = Astro.props;
+---
+
+<aside class:list={["blog-contact", { "blog-contact--narrow": narrow }]}>
+    <span>Do you test or operate hardware?</span>
+    <a
+        href="https://www.synnaxlabs.com/#contact"
+        data-event="contact_clicked"
+        data-location={location}
+    >
+        Talk to an engineer
+    </a>
+</aside>
+
+<style>
+    .blog-contact {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem 1.5rem;
+        padding-top: 2rem;
+        border-top: var(--pluto-border);
+        color: var(--pluto-gray-l9);
+        font-size: var(--pluto-small-size);
+        line-height: var(--pluto-small-line-height);
+    }
+
+    .blog-contact a {
+        color: var(--pluto-primary-z);
+        font-weight: 500;
+    }
+
+    .blog-contact--narrow {
+        margin-bottom: 4rem;
+        padding-bottom: 2rem;
+        border-bottom: var(--pluto-border);
+    }
+
+    /* The outline shows above this width. */
+    @media (width > 900px) {
+        .blog-contact--narrow {
+            display: none;
+        }
+    }
+</style>

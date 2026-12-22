@@ -13,6 +13,7 @@ import type { MarkdownHeading } from "astro";
 import type { CollectionEntry } from "astro:content";
 
 import Article from "@/components/article/Article.astro";
+import Contact from "@/components/blog/Contact.astro";
 import Cover from "@/components/blog/Cover.astro";
 import DownloadButton from "@/components/desktop/DownloadButton.astro";
 import still from "@/components/hero/stills/console/visualize/hero.json";
@@ -90,6 +91,7 @@ const posting = {
             authorImage={authorImage}
             authorLink={authorLink}
         >
+            <Contact location="blog_intro" narrow />
             <slot />
             {desktop != null && (
                 <aside class="blog-download">
@@ -102,6 +104,16 @@ const posting = {
                             channels. On macOS and Windows.
                         </Text.Text>
                         <DownloadButton location="blog" />
+                        <p class="blog-download__contact">
+                            Larger system?{" "}
+                            <a
+                                href="https://www.synnaxlabs.com/#contact"
+                                data-event="contact_clicked"
+                                data-location="blog"
+                            >
+                                Talk to an engineer
+                            </a>
+                        </p>
                     </div>
                     <div class="blog-download__window">
                         <Image
@@ -114,6 +126,7 @@ const posting = {
             )}
         </Article>
         <OnThisPage headings={shown} outline={frontmatter.outline} hideFeedback>
+            <Contact location="blog_outline" />
             <div class="blog-human-note">
                 All of our blog posts were written and edited carefully by humans
             </div>
@@ -224,6 +237,16 @@ const posting = {
 
     .blog-download__body {
         line-height: 1.5;
+    }
+
+    .blog-download__contact {
+        margin: 0;
+        color: var(--pluto-gray-l9);
+
+        a {
+            color: var(--pluto-primary-z);
+            font-weight: 500;
+        }
     }
 
     .blog-download .docs-download {
