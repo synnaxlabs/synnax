@@ -8,7 +8,7 @@ topic: Arc
   the sequence or stage that held it and started the target. Now the Arc fails to
   compile. Declare a variable as the last step of the sequence, such as `a := abort()`,
   and write `=> a`. For a top-level stage, declare the variable at the top level, pass
-  it to a `sequence` parameter of the stage, and go to the parameter. The Core does not
-  change stored Arcs.
+  it to a parameter of the stage with the kind of the target (`stage` or `sequence`),
+  and go to the parameter. The Core does not change stored Arcs.
 - In a stage or sequence, a variable that holds a value must be above the other lines.
   The Core moves these declarations in stored and imported Arcs.

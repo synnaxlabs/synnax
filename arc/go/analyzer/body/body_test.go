@@ -1906,6 +1906,17 @@ var _ = Describe(
 					"and go to abort, pass a variable of abort to a sequence parameter of "+
 					"this stage and go to the parameter",
 			),
+			Entry(
+				"in a stage with no name",
+				`
+		start_cmd => stage {
+			pressure > 10.0 => abort
+		}`,
+				"abort",
+				"'=> abort()' runs abort and this stage keeps running. To end the stage "+
+					"and go to abort, declare this stage with a name and a sequence "+
+					"parameter, pass a variable of abort to it, and go to the parameter",
+			),
 			Entry("in a top-level stage, for a stage", `
 		stage press() {
 			pressure > 10.0 => safe

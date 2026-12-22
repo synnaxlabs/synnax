@@ -365,6 +365,13 @@ func goToNeedsCall(
 		"pass a variable of %s to a %s parameter of this stage and go to the parameter",
 		name, BodyNoun(body),
 	)
+	if !holder.IsTemplate() {
+		write = fmt.Sprintf(
+			"declare this stage with a name and a %s parameter, pass a variable of %s "+
+				"to it, and go to the parameter",
+			BodyNoun(body), name,
+		)
+	}
 	if BodyNoun(holder) == "sequence" {
 		write = fmt.Sprintf(
 			"declare 'a := %s()' as the last step of the sequence and write '=> a'",
