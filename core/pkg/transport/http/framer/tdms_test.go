@@ -1172,13 +1172,7 @@ var _ = Describe("TDMS", func() {
 
 		It("Should write an index requested on its own", func(ctx SpecContext) {
 			index, channels := createIndexed(ctx, telem.Float32T)
-			write(
-				ctx,
-				index,
-				telem.NewSeriesSecondsTSV(1),
-				channels,
-				telem.NewSeriesV[float32](1),
-			)
+			writeSeconds(ctx, index, channels, 1)
 			b := MustSucceed(
 				encode(
 					ctx,
@@ -1336,13 +1330,7 @@ var _ = Describe("TDMS", func() {
 			ctx SpecContext,
 		) {
 			index, channels := createIndexed(ctx, telem.Float32T)
-			write(
-				ctx,
-				index,
-				telem.NewSeriesSecondsTSV(1),
-				channels,
-				telem.NewSeriesV[float32](1),
-			)
+			writeSeconds(ctx, index, channels, 1)
 			Expect(encode(
 				ctx,
 				tdmsEncoder,
@@ -1355,13 +1343,7 @@ var _ = Describe("TDMS", func() {
 
 		It("Should fail a limited read before the first byte", func(ctx SpecContext) {
 			index, channels := createIndexed(ctx, telem.Float32T)
-			write(
-				ctx,
-				index,
-				telem.NewSeriesSecondsTSV(1, 2, 3, 4),
-				channels,
-				telem.NewSeriesV[float32](1, 2, 3, 4),
-			)
+			writeSeconds(ctx, index, channels, 1, 2, 3, 4)
 			res := response(
 				channels,
 				[]svcchannel.Channel{index},
@@ -1430,13 +1412,7 @@ var _ = Describe("TDMS", func() {
 			ctx SpecContext,
 		) {
 			index, channels := createIndexed(ctx, telem.Float32T)
-			write(
-				ctx,
-				index,
-				telem.NewSeriesSecondsTSV(1, 2, 3, 4),
-				channels,
-				telem.NewSeriesV[float32](1, 2, 3, 4),
-			)
+			writeSeconds(ctx, index, channels, 1, 2, 3, 4)
 			calculated := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float32T,

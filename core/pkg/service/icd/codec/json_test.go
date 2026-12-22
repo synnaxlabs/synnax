@@ -168,6 +168,8 @@ func sampleJSON(dt telem.DataType, data []byte) any {
 		return uuid.UUID(data).String()
 	case telem.BytesT:
 		return base64.StdEncoding.EncodeToString(data)
+	case telem.VideoT:
+		fallthrough
 	default:
 		Fail("unknown data type " + string(dt))
 		return nil
@@ -191,6 +193,8 @@ func expectSample(dt telem.DataType, data []byte, want json.RawMessage, i int) {
 	case telem.Float64T, telem.Float32T, telem.BooleanT, telem.StringT, telem.JSONT,
 		telem.UUIDT, telem.BytesT:
 		Expect(actual).To(MatchJSON(want), "binding %d", i)
+	case telem.VideoT:
+		fallthrough
 	default:
 		Fail("unknown data type " + string(dt))
 	}

@@ -52,7 +52,7 @@ struct OutputChan {
 };
 
 struct WriteTaskConfig : ::synnax::task::PersistConfig {
-    /// @brief the key of the device to write to.
+    /// @brief the key of the OPC UA server to write to.
     std::string device_key;
     /// @brief the enabled channels to write to the server.
     std::unordered_map<synnax::channel::Key, std::unique_ptr<OutputChan>> channels;

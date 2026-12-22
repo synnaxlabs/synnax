@@ -273,6 +273,13 @@ var _ = Describe("Check: channels that come late to a read", func() {
 				Bounds:   telem.TimeRangeMax,
 			}
 			iter := MustSucceed(db.OpenIterator(cfg))
+			// A clock in Channels adds no stamps to a frame, so only a read of the data
+			// keys alone holds the stamp of each sample.
+			bareCfg := cfg
+			bareCfg.Channels = data
+			bare := MustSucceed(db.OpenIterator(bareCfg))
+			// clockOf is the clock of the sample at each second.
+			clockOf := make(map[int64]cesium.ChannelKey)
 			at := int64(10)
 			for range 60 {
 				keys := []cesium.ChannelKey{clocks[rng.IntN(len(clocks))]}
@@ -284,6 +291,7 @@ var _ = Describe("Check: channels that come late to a read", func() {
 				w := open(ctx, db, telem.TimeStamp(at), keys...)
 				for range 1 + rng.IntN(3) {
 					Expect(commit(ctx, w, at, keys...)).To(Succeed())
+					clockOf[at], clockOf[at+1] = keys[0], keys[0]
 					at += 2
 				}
 				Expect(w.Close(ctx)).To(Succeed())
@@ -314,28 +322,46 @@ var _ = Describe("Check: channels that come late to a read", func() {
 					Expect(it.Error()).To(Succeed())
 					return it.Value()
 				}
-				fresh := MustSucceed(db.OpenIterator(cfg))
-				got, want := step(iter), step(fresh)
-				stamps := make(map[telem.Alignment][]int64)
-				for _, key := range clocks {
-					held := placed(got, key)
-					Expect(held).To(Equal(placed(want, key)), "clock %d", key)
-					for at, stamp := range held {
-						stamps[at] = append(stamps[at], stamp)
+				// compare compares a step of late with a step of a new iterator, and
+				// checks that late gives the stamp of each sample, except on skip.
+				compare := func(
+					late *cesium.Iterator,
+					cfg cesium.IteratorConfig,
+					skip cesium.ChannelKey,
+				) {
+					GinkgoHelper()
+					fresh := MustSucceed(db.OpenIterator(cfg))
+					got, want := step(late), step(fresh)
+					stamps := make(map[telem.Alignment][]int64)
+					for _, key := range clocks {
+						held := placed(got, key)
+						Expect(held).To(Equal(placed(want, key)), "clock %d", key)
+						for at, stamp := range held {
+							stamps[at] = append(stamps[at], stamp)
+						}
 					}
-				}
-				// The value of a sample is the second of its stamp.
-				for _, key := range data {
-					Expect(values(got, key)).To(Equal(values(want, key)), "key %d", key)
-					for at, v := range placed(got, key) {
-						Expect(stamps[at]).To(
-							ContainElement(v*int64(telem.Second)),
-							"the stamp of key %d at %v", key, at,
+					// The value of a sample is the second of its stamp.
+					for _, key := range data {
+						Expect(values(got, key)).To(
+							Equal(values(want, key)), "key %d", key,
 						)
+						for at, v := range placed(got, key) {
+							if clockOf[v] == skip {
+								continue
+							}
+							Expect(stamps[at]).To(
+								ContainElement(v*int64(telem.Second)),
+								"the stamp of key %d at %v, on clock %d",
+								key, at, clockOf[v],
+							)
+						}
 					}
+					Expect(fresh.Close()).To(Succeed())
 				}
-				Expect(fresh.Close()).To(Succeed())
+				compare(iter, cfg, clocks[1])
+				compare(bare, bareCfg, 0)
 			}
+			Expect(bare.Close()).To(Succeed())
 			Expect(iter.Close()).To(Succeed())
 		},
 		func() []TableEntry {

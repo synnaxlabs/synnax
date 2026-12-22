@@ -1010,9 +1010,13 @@ continuation. A partial group from a task fails loud, as a partial index group d
 | Calculations, signals, statuses, task commands             | None: free or virtual channels                                                                                                                                                                                                |
 
 - **Time fields**: A message read takes its time from its time field, else the record
-  time (Kafka) or arrival (MQTT, HTTP). The ICD field `ReadMessage.index` becomes `time`
-  in a new schema version at Phase 37 (`schemas/synnax/icd.oracle:713-718`), for every
-  schema that embeds it, and the checks that the index field writes an index channel go
+  time (Kafka) or arrival (MQTT, HTTP). Its stored channels with no index channel take
+  the time field even when that field also writes an index channel. Until Phase 50, a
+  group on another index channel takes the field that writes that index, else the time
+  field when it writes no index channel, else the arrival time. The ICD field
+  `ReadMessage.index` becomes `time` in a new schema version at Phase 37
+  (`schemas/synnax/icd.oracle:713-718`), for every schema that embeds it, and the checks
+  that the index field writes an index channel go
   (`core/pkg/service/icd/read/read.go:703-714`). An OPC UA read task has one task-level
   `time` node (NEW `ReadConfig.time`), in place of `is_index` on a read channel
   (`schemas/synnax/opcua.oracle:53-55`); with none, the Driver stamps the samples. A

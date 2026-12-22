@@ -370,7 +370,7 @@ TEST(LastBefore, GivesTheLastSampleOfOneStamp) {
     const auto number = last_before(numbers, channel, at(11));
     ASSERT_TRUE(number.has_value());
     EXPECT_EQ(
-        stamped<float>(*number, channel),
+        stamped<float>(number.value(), channel),
         (std::vector<Stamped<float>>{{at(11), 3}})
     );
     const auto text = last_before(
@@ -380,7 +380,7 @@ TEST(LastBefore, GivesTheLastSampleOfOneStamp) {
     );
     ASSERT_TRUE(text.has_value());
     EXPECT_EQ(
-        stamped<std::string>(*text, channel),
+        stamped<std::string>(text.value(), channel),
         (std::vector<Stamped<std::string>>{{at(11), "ccc"}})
     );
     EXPECT_FALSE(last_before(x::telem::Frame(), channel, at(12)).has_value());

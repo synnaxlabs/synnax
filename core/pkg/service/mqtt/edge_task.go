@@ -11,6 +11,7 @@ package mqtt
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -668,14 +669,10 @@ func (e *edgeSession) writeCommand(ctx context.Context, cmd sparkplug.Command) e
 	if fr.Empty() {
 		return nil
 	}
-	authorities := make([]control.Authority, len(keys))
-	for i := range authorities {
-		authorities[i] = e.authority
-	}
 	w, err := e.framer.OpenWriter(ctx, framer.WriterConfig{
 		ControlSubject:    control.Subject{Key: e.task.Key.String(), Name: e.task.Name},
 		Keys:              keys,
-		Authorities:       authorities,
+		Authorities:       slices.Repeat([]control.Authority{e.authority}, len(keys)),
 		Start:             now,
 		ErrOnUnauthorized: new(true),
 		Sync:              new(true),

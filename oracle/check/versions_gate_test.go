@@ -1062,6 +1062,79 @@ Channel struct {
 		Expect(minimality).To(BeTrue(), "expected a minimality finding")
 	})
 
+	It("Should pass a redeclaration that changes a type parameter default", func() {
+		write("schemas/synnax/versions/channel/v0.oracle", `
+Channel struct<T extends numeric = int32> {
+	key uuid @key
+	value T
+
+	@go marshal
+}
+`)
+		write("schemas/synnax/versions/channel/v1.oracle", `
+Channel struct<T extends numeric = float64> {
+	key uuid @key
+	value T
+
+	@go marshal
+}
+`)
+		report := run(analyzeLive(`
+@go output "core/pkg/service/channel"
+
+Channel struct<T extends numeric = float64> {
+	key uuid @key
+	value T
+}
+`))
+		Expect(report.Findings).To(BeEmpty())
+		Expect(report.Status).To(Equal(check.StatusPass))
+	})
+
+	It("Should count a struct as changed when its type parameter default changes",
+		func() {
+			write("schemas/synnax/versions/channel/v0.oracle", `
+Variant enum {
+	a = "a"
+}
+
+Channel struct<V extends Variant = Variant> {
+	key uuid @key
+	variant V
+
+	@go marshal
+}
+`)
+			write("schemas/synnax/versions/channel/v1.oracle", `
+Variant enum {
+	a = "a"
+	b = "b"
+}
+
+Channel struct<V extends Variant = Variant> {
+	key uuid @key
+	variant V
+
+	@go marshal
+}
+`)
+			report := run(analyzeLive(`
+@go output "core/pkg/service/channel"
+
+Variant enum {
+	a = "a"
+	b = "b"
+}
+
+Channel struct<V extends Variant = Variant> {
+	key uuid @key
+	variant V
+}
+`))
+			Expect(report.Findings).To(BeEmpty())
+			Expect(report.Status).To(Equal(check.StatusPass))
+		})
+
 	It("Should count a subset as changed when its superset changes", func() {
 		write("schemas/synnax/versions/channel/v0.oracle", `
 Base enum {

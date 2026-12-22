@@ -38,6 +38,12 @@ class DataTypeCode(IntEnum):
     bytes = 14
     json = 15
     boolean = 16
+    video = 17
+
+
+class VideoCodec(IntEnum):
+    h264 = 1
+    h265 = 2
 
 
 DATA_TYPE_NAME_FLOAT64: Literal["float64"] = "float64"
@@ -72,6 +78,8 @@ DATA_TYPE_NAME_JSON: Literal["json"] = "json"
 
 DATA_TYPE_NAME_BYTES: Literal["bytes"] = "bytes"
 
+DATA_TYPE_NAME_VIDEO: Literal["video"] = "video"
+
 
 DataTypeName = Literal[
     "float64",
@@ -90,6 +98,7 @@ DataTypeName = Literal[
     "string",
     "json",
     "bytes",
+    "video",
 ]
 
 FIXED_WIDTH_DATA_TYPE_FLOAT64: Literal["float64"] = "float64"

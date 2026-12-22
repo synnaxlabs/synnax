@@ -41,6 +41,14 @@ const engine::SlaveConfigs NO_SLAVE_CONFIGS = [](const std::string &,
     return std::pair{std::vector<engine::SavedSlave>{}, x::errors::NIL};
 };
 
+/// @brief returns a pool with one network, iface, on master.
+std::shared_ptr<engine::Pool>
+pool_of(const std::string &iface, const std::shared_ptr<testutil::Master> &master) {
+    auto manager = std::make_unique<testutil::Manager>();
+    manager->configure(iface, master);
+    return std::make_shared<engine::Pool>(std::move(manager), NO_SLAVE_CONFIGS);
+}
+
 /// @brief a filter switch that the tests do not use.
 const DisableFilter NO_FILTER = [](const std::vector<std::string> &) {
     ADD_FAILURE() << "the test turned off the filter";
@@ -186,12 +194,7 @@ protected:
                 },
             }
         );
-        auto manager = std::make_unique<testutil::Manager>();
-        manager->configure("eth0", this->master);
-        this->pool = std::make_shared<engine::Pool>(
-            std::move(manager),
-            NO_SLAVE_CONFIGS
-        );
+        this->pool = pool_of("eth0", this->master);
         this->scanner = std::make_unique<Scanner>(
             this->ctx,
             this->scan_task(),
@@ -223,12 +226,7 @@ protected:
 
 /// @brief it should report a test command that has no interface.
 TEST_F(EtherCATScanTest, TestInterfaceCommandWithInvalidArgs) {
-    synnax::task::Task task{
-        .rack = rack.key,
-        .name = "EtherCAT Scanner",
-        .type = SCAN_TASK_TYPE,
-        .internal = true,
-    };
+    const auto task = this->scan_task();
     ScanTaskConfig cfg;
     Scanner scanner(ctx, task, cfg, nullptr, NO_FILTER);
 
@@ -246,12 +244,7 @@ TEST_F(EtherCATScanTest, TestInterfaceCommandWithInvalidArgs) {
 
 /// @brief it should leave a command it does not know to another handler.
 TEST_F(EtherCATScanTest, UnknownCommandNotHandled) {
-    synnax::task::Task task{
-        .rack = rack.key,
-        .name = "EtherCAT Scanner",
-        .type = SCAN_TASK_TYPE,
-        .internal = true,
-    };
+    const auto task = this->scan_task();
     ScanTaskConfig cfg;
     Scanner scanner(ctx, task, cfg, nullptr, NO_FILTER);
 
@@ -296,16 +289,9 @@ TEST_F(EtherCATScanTest, TestInterfaceCommandWithMultipleSlaves) {
         }
     );
 
-    auto manager = std::make_unique<testutil::Manager>();
-    manager->configure("enp3s0", mock_master);
-    auto pool = std::make_shared<engine::Pool>(std::move(manager), NO_SLAVE_CONFIGS);
+    auto pool = pool_of("enp3s0", mock_master);
 
-    synnax::task::Task task{
-        .rack = this->rack.key,
-        .name = "EtherCAT Scanner",
-        .type = SCAN_TASK_TYPE,
-        .internal = true
-    };
+    const auto task = this->scan_task();
     ScanTaskConfig cfg;
     Scanner scanner(this->ctx, task, cfg, pool, NO_FILTER);
 
@@ -328,15 +314,8 @@ TEST_F(EtherCATScanTest, ScanReturnsPermissionDenied) {
     mock_master->inject_scan_error(
         x::errors::Error(errors::PERMISSION_DENIED, "permission denied opening eth0")
     );
-    auto manager = std::make_unique<testutil::Manager>();
-    manager->configure("eth0", mock_master);
-    auto pool = std::make_shared<engine::Pool>(std::move(manager), NO_SLAVE_CONFIGS);
-    synnax::task::Task task{
-        .rack = this->rack.key,
-        .name = "EtherCAT Scanner",
-        .type = SCAN_TASK_TYPE,
-        .internal = true
-    };
+    auto pool = pool_of("eth0", mock_master);
+    const auto task = this->scan_task();
     Scanner scanner(this->ctx, task, ScanTaskConfig{}, pool, NO_FILTER);
     ASSERT_OCCURRED_AS(scanner.scan({}), errors::PERMISSION_DENIED);
 }
@@ -348,16 +327,9 @@ TEST_F(EtherCATScanTest, TestInterfaceCommandInitError) {
         x::errors::Error(errors::MASTER_INIT_ERROR, "no interface")
     );
 
-    auto manager = std::make_unique<testutil::Manager>();
-    manager->configure("eth0", mock_master);
-    auto pool = std::make_shared<engine::Pool>(std::move(manager), NO_SLAVE_CONFIGS);
+    auto pool = pool_of("eth0", mock_master);
 
-    synnax::task::Task task{
-        .rack = this->rack.key,
-        .name = "EtherCAT Scanner",
-        .type = SCAN_TASK_TYPE,
-        .internal = true
-    };
+    const auto task = this->scan_task();
     ScanTaskConfig cfg;
     Scanner scanner(this->ctx, task, cfg, pool, NO_FILTER);
 
@@ -384,18 +356,11 @@ protected:
     void SetUp() override {
         EtherCATScanTest::SetUp();
         this->master = std::make_shared<testutil::Master>();
-        auto manager = std::make_unique<testutil::Manager>();
-        manager->configure("eth0", this->master);
         this->scanner = std::make_unique<Scanner>(
             this->ctx,
-            synnax::task::Task{
-                .rack = this->rack.key,
-                .name = "EtherCAT Scanner",
-                .type = SCAN_TASK_TYPE,
-                .internal = true,
-            },
+            this->scan_task(),
             ScanTaskConfig{},
-            std::make_shared<engine::Pool>(std::move(manager), NO_SLAVE_CONFIGS),
+            pool_of("eth0", this->master),
             NO_FILTER
         );
     }
@@ -722,12 +687,7 @@ TEST_F(EtherCATScanProbeTest, ReturnsAnInterfaceItCannotScanAsAPartialScan) {
 /// packet capture library is missing.
 TEST_F(EtherCATScanTest, ScanTaskFailsToConfigureWithoutAPacketCaptureLibrary) {
     Factory factory(std::unique_ptr<master::Manager>{}, this->client, this->rack.key);
-    const synnax::task::Task task{
-        .rack = this->rack.key,
-        .name = "EtherCAT Scanner",
-        .type = SCAN_TASK_TYPE,
-        .internal = true,
-    };
+    const auto task = this->scan_task();
     const auto [configured, handled] = factory.configure_task(
         this->ctx,
         task,
@@ -1801,12 +1761,7 @@ protected:
     void serve() {
         this->master = std::make_shared<testutil::Master>();
         this->master->add_slave(this->props);
-        auto manager = std::make_unique<testutil::Manager>();
-        manager->configure("eth0", this->master);
-        this->pool = std::make_shared<engine::Pool>(
-            std::move(manager),
-            NO_SLAVE_CONFIGS
-        );
+        this->pool = pool_of("eth0", this->master);
         this->scanner = std::make_unique<Scanner>(
             this->ctx,
             this->scan_task(),

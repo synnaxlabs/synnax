@@ -761,8 +761,8 @@ describe("encoder", () => {
       ],
       [
         "an unknown type code",
-        (b) => ((b[6] = 17), b),
-        "remote sent data type code 17, which this codec does not know",
+        (b) => ((b[6] = 200), b),
+        "remote sent data type code 200, which this codec does not know",
       ],
       [
         "a variable type under a shared length",

@@ -536,6 +536,36 @@ var _ = Describe("Read task", func() {
 			},
 		)
 
+		It("Should take the time field that writes the index channel",
+			func(ctx SpecContext) {
+				index, data := createIndexed(ctx, telem.Float64T)
+				bare := createBare(ctx)
+				records := besides(ctx, index, data, bare)
+				rm := &records[0].Messages[0]
+				rm.Time = new(rm.Bindings[0].Field)
+				dev := createCluster(ctx, clusterProperties())
+				topic := newTopic()
+				dt, t := configure(ctx, kafka.ReadConfig{
+					Device: new(dev.Key), Topics: oneTopic(topic, records),
+				})
+				start(ctx, dt, t)
+				value := func(ts any, w float64) map[string]any {
+					return map[string]any{"ts": ts, "v": w, "w": w}
+				}
+				produceAt(ctx, topic, 20_000, value(10e9, 1))
+				expectStored(ctx, bare.Key(), 1)
+				produceAt(ctx, topic, 21_000, value(10e9, 2))
+				produceAt(ctx, topic, 22_000, value("noon", 3))
+				produceAt(ctx, topic, 23_000, value(11e9, 4))
+				Expect(floats(expectStored(ctx, bare.Key(), 2))).
+					To(Equal([]float64{1, 4}))
+				Expect(storedTimes(ctx, bare.Key())).To(Equal([]telem.TimeStamp{
+					10 * telem.SecondTS, 11 * telem.SecondTS,
+				}))
+				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantWarning))
+			},
+		)
+
 		It("Should keep the time of the record and skip its replay on a fresh group",
 			func(ctx SpecContext) {
 				m := stampedMessage("Reading", nil)

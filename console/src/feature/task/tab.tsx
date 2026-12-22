@@ -24,6 +24,7 @@ import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
 import { PagerDuty } from "@/feature/pagerduty";
+import { RTSP } from "@/feature/rtsp";
 import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
 import { getIcon, ownedChannelsOf, slavesOf } from "@/feature/task/types";
@@ -43,6 +44,7 @@ const FORMS: Task.Forms = {
   ...NI.Task.FORMS,
   ...OPCUA.Task.FORMS,
   ...PagerDuty.Task.FORMS,
+  ...RTSP.Task.FORMS,
   ...Sift.Task.FORMS,
   ...Serial.Task.FORMS,
   ...TCP.Task.FORMS,

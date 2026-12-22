@@ -920,6 +920,33 @@ var _ = Describe("Writer", func() {
 			),
 		)
 
+		It("Should refuse a video sample with no valid header", func(ctx SpecContext) {
+			ch := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.VideoT,
+				Virtual:  true,
+			}
+			Create(ctx, mockNode.DB, channelSvc, &ch)
+			w := MustSucceed(writerSvc.Open(ctx, writer.Config{
+				ControlSubject: testSubject,
+				Keys:           channel.Keys{ch.Key()},
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
+			}))
+			video := func(sample ...byte) frame.Frame {
+				return frame.NewUnary(ch.Key(), telem.Series{
+					DataType: telem.VideoT,
+					Data:     telem.MarshalVariableSample(sample),
+				})
+			}
+			Expect(w.Write(video(1, 1, 0, 0, 0, 1, 0x67))).Error().ToNot(HaveOccurred())
+			Expect(w.Write(video(1, 9, 0))).Error().To(MatchError(fmt.Sprintf(
+				"channel <%d>: a video sample has unknown codec 9: validation error",
+				ch.Key(),
+			)))
+			Expect(w.Close()).To(MatchError(validate.ErrValidation))
+		})
+
 		It(
 			"Should treat int64 and timestamp series as equivalent",
 			func(ctx SpecContext) {

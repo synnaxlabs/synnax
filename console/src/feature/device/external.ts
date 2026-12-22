@@ -14,6 +14,7 @@ import { Kafka } from "@/feature/kafka";
 import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { OPCUA } from "@/feature/opcua";
+import { RTSP } from "@/feature/rtsp";
 import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
 import { TCP } from "@/feature/tcp";
@@ -34,6 +35,7 @@ export const COMMANDS: Command.Command[] = [
   ...Modbus.Server.COMMANDS,
   MQTT.Broker.CONNECT_COMMAND,
   ...OPCUA.Server.COMMANDS,
+  ...RTSP.Camera.COMMANDS,
   Sift.Environment.CONNECT_COMMAND,
   ...Serial.Port.COMMANDS,
   ...TCP.Server.COMMANDS,

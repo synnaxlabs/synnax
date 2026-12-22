@@ -3007,6 +3007,10 @@ var _ = Describe("Engine", func() {
 				}
 				Expect(it.Error()).To(Succeed())
 				Expect(it.Close()).To(Succeed())
+				// The hold can end once before the stream takes the values of b.
+				Eventually(func() []fake.Point {
+					return server.Points("stand", ch.Name)
+				}).Should(HaveLen(len(stored)))
 				Eventually(behind).ShouldNot(HaveKey(ch.Key()))
 				Expect(stop()).To(Succeed())
 				points := server.Points("stand", ch.Name)
