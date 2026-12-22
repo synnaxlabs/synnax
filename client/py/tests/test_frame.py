@@ -13,6 +13,7 @@ import uuid
 from datetime import UTC
 from types import MappingProxyType
 from typing import Any
+from unittest.mock import Mock
 
 import numpy as np
 import pandas as pd
@@ -28,7 +29,9 @@ from synnax.framer.adapter import (
     WriteFrameAdapter,
     channels_of_write,
 )
+from synnax.framer.client import Client
 from synnax.framer.frame import FramePayload, is_dataframe
+from synnax.framer.writer import _authority_request
 from synnax.telem import CrudeSeries
 from x.strings import random_name
 
@@ -1285,6 +1288,28 @@ class TestWriteFrameAdapter:
             adapter.adapt(record)
         assert adapter.adapt(by_key).channels == [65539]
 
+    def test_authority_of_one_channel_named_by_digits(self) -> None:
+        """Should read a single string of digits as a name, also when it is the key of
+        another channel of the writer.
+        """
+        adapter = self.digits_adapter(
+            self.float_channel(65538, "65539"), self.float_channel(65539, "other")
+        )
+        req = _authority_request(adapter, "65539", 200)
+        assert req.config is not None
+        assert req.config.keys == [65538]
+
+    def test_adapt_extra_table_column_of_digits(self) -> None:
+        """Should leave out a table column of digits that names no channel of the
+        writer, or refuse it when the writer refuses extra columns.
+        """
+        adapter = self.digits_adapter(self.float_channel(65538, "pressure"))
+        table = pd.DataFrame({"65538": [1.0], "2024": [2.0]})
+        with pytest.raises(sy.ValidationError, match="Channel '2024' was not provided"):
+            adapter.adapt(table)
+        adapter._err_on_extra_chans = False
+        assert adapter.adapt(table).channels == [65538]
+
     @pytest.mark.parametrize(
         ("data", "want"),
         [
@@ -1300,6 +1325,34 @@ class TestWriteFrameAdapter:
         any other string.
         """
         assert channels_of_write(data) == want
+
+    @pytest.mark.parametrize("table", [False, True])
+    def test_one_shot_write_of_digits_that_are_only_a_name(self, table: bool) -> None:
+        """Should fail and open no stream when a label of digits is the name of a
+        channel and the key of none.
+        """
+
+        class OnlyNamed:
+            def look_up(self, refs: sy.channel.Params) -> list[sy.channel.Payload]:
+                named = TestWriteFrameAdapter.float_channel(65538, "2024")
+                if sy.channel.lookups(refs) != ["2024"]:
+                    raise sy.NotFoundError(f"{refs} does not exist")
+                return [named]
+
+        stream: Any = Mock()
+        client = Client(
+            stream_client=stream,
+            async_client=Mock(),
+            unary_client=Mock(),
+            file_transport=Mock(),
+            retriever=OnlyNamed(),  # type: ignore[arg-type]
+            deleter=Mock(),
+            registry=Mock(),
+        )
+        data: Any = {"2024": [1.0]}
+        with pytest.raises(sy.NotFoundError, match="2024"):
+            client.write(0, pd.DataFrame(data) if table else data)
+        assert stream.mock_calls == []
 
     def test_adapt_single_string(self, client: sy.Synnax) -> None:
         """Should correctly adapt a single string into a string based series"""

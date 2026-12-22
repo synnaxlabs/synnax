@@ -127,7 +127,7 @@ const intermediateWriterConfigZ = baseWriterConfigZ.extend({
    * timeOf names a stored channel whose stamps the samples take, in order, from start.
    * Use it to add data to times that are already stored.
    */
-  timeOf: channel.keyZ.or(channel.nameZ).optional(),
+  timeOf: channel.lookupZ.optional(),
 });
 
 /** Zod schema for {@link WriterConfig}. A bare channel list parses as a config. */
@@ -176,8 +176,8 @@ export interface CommitResult {
 const authorityParamsZ = z
   .tuple([
     z.union([
-      z.record(channel.keyZ.or(channel.nameZ), control.authorityZ),
-      channel.keyZ.or(channel.nameZ),
+      z.record(channel.lookupZ, control.authorityZ),
+      channel.lookupZ,
       control.authorityZ,
     ]),
     control.authorityZ.optional(),
@@ -185,7 +185,7 @@ const authorityParamsZ = z
   .transform(([value, authority]) => {
     if (z.validate(control.authorityZ, value))
       return { channels: [], authorities: [value] };
-    if (z.validate(channel.keyZ.or(channel.nameZ), value)) {
+    if (z.validate(channel.lookupZ, value)) {
       if (authority == null)
         throw new Error(
           "authority is required when setting authority for a single channel",

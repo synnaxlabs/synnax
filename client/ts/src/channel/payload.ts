@@ -24,15 +24,15 @@ export type New = Omit<z.input<typeof payloadZ>, "builtin">;
 /** A channel as a caller names it: a key, or a path that the Core reads. */
 export type Lookup = Key | Name;
 
+/** Zod schema for {@link Lookup}. A string stays a string for the Core to read. */
+export const lookupZ = z.union([z.uint32(), nameZ]);
+
 /** One or many channels, each named by key or by path. */
 export type PrimitiveParams = Lookup | Lookup[];
 
-/**
- * Zod schema for {@link Params}, resolving every form to an array of lookups. A string
- * stays a string for the Core to read.
- */
+/** Zod schema for {@link Params}, resolving every form to an array of lookups. */
 export const paramsZ = z.union([
-  zod.toArray(z.union([z.uint32(), nameZ])),
+  zod.toArray(lookupZ),
   zod.toArray(payloadZ).transform((p) => p.map((c) => c.key)),
 ]);
 /** Anything that names one or many channels. */

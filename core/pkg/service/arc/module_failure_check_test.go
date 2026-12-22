@@ -26,7 +26,7 @@ var _ = Describe("Check: a build that a module fails to load", func() {
 	It("Should refuse a module that fails at depth 2, with no folder named",
 		func(ctx SpecContext) {
 			name := channeltestutil.UniqueChannelName()
-			holders := createRepeatHolders(ctx, name, placeUnreadable)
+			holders := createRepeatHolders(ctx, name, placeUnquoted, placeUnquoted)
 			inner, outer := moduleName(), moduleName()
 			importOlderArc(
 				ctx,
@@ -47,13 +47,13 @@ var _ = Describe("Check: a build that a module fails to load", func() {
 				"import "+outer+"\n\nfunc f() f32 { return "+outer+".g() }",
 			)
 			Expect(svc.CompileProgram(ctx, importer)).Error().
-				To(storedGuard(name, false, foldersOf(holders)...))
+				To(storedHint(name, foldersOf(holders)...))
 		})
 
 	It("Should keep the importer's own error beside the failure of its module",
 		func(ctx SpecContext) {
 			name := channeltestutil.UniqueChannelName()
-			holders := createRepeatHolders(ctx, name, placeUnreadable)
+			holders := createRepeatHolders(ctx, name, placeUnquoted, placeUnquoted)
 			module := moduleName()
 			importOlderArc(
 				ctx,
@@ -70,7 +70,7 @@ var _ = Describe("Check: a build that a module fails to load", func() {
 					"func k() f32 { return "+missing+" }",
 			)
 			_, err := svc.CompileProgram(ctx, importer)
-			Expect(err).To(storedGuard(name, false, foldersOf(holders)...))
+			Expect(err).To(storedHint(name, foldersOf(holders)...))
 			Expect(err).To(MatchError(ContainSubstring(missing)))
 		})
 

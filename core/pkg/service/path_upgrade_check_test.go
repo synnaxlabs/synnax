@@ -10,8 +10,6 @@
 package service_test
 
 import (
-	"fmt"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -25,28 +23,18 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// keptGuard returns a matcher for the stored text of a compile that reads by the bare
-// name name a listed channel in a folder that Arc cannot read by its path. top is
-// whether a top-level channel has the name. The text names none of absent and no folder
-// rename.
-func keptGuard(name string, top bool, absent ...string) OmegaMatcher {
-	text := fmt.Sprintf(
-		"%q read a channel in a folder that Arc cannot read by its path, but a "+
-			"bare name now reads only a channel that is not in a folder",
-		name,
-	)
-	suffix := text + ", and no such channel has the name"
-	guard := ContainSubstring(suffix)
-	if top {
-		guard = SatisfyAll(ContainSubstring(text), Not(ContainSubstring(suffix)))
-	}
-	matchers := make([]OmegaMatcher, 0, 3+len(absent))
-	matchers = append(
-		matchers,
-		guard,
+// movedGuard returns a matcher for the stored text of a compile whose bare name name
+// reads a top-level channel in place of a kept channel in a folder. The text names none
+// of absent.
+func movedGuard(name string, absent ...string) OmegaMatcher {
+	matchers := []OmegaMatcher{
+		ContainSubstring(
+			"%q now reads a channel that is not in a folder, but it read a channel in "+
+				"a folder before",
+			name,
+		),
 		ContainSubstring("open it in the editor to see the channel and how to fix it"),
-		Not(ContainSubstring("rename the folder")),
-	)
+	}
 	for _, a := range absent {
 		matchers = append(matchers, Not(ContainSubstring(a)))
 	}
@@ -79,9 +67,9 @@ func expectKept(ctx SpecContext, n testutil.Node, count int, absent string) {
 
 var _ = Describe("Check: a bare name that the path upgrade keeps", func() {
 	DescribeTable(
-		"Should refuse to build the Arc when the bare name reads a top-level "+
-			"channel, with no path named in its error or its statuses",
-		func(ctx SpecContext, place, name, text, absent string, kept int) {
+		"Should write in quotes the path of a channel that a bare name reads beside a "+
+			"top-level channel of the name, and read that channel",
+		func(ctx SpecContext, place, name, text, want string) {
 			n := testutil.NewNode(ctx)
 			f := folder(place)
 			stored := storeV062(
@@ -95,34 +83,62 @@ var _ = Describe("Check: a bare name that the path upgrade keeps", func() {
 			Expect(held).To(BeNumerically(">", top))
 			arcs := storeArcs(ctx, n, []string{text}, nil)
 			l := MustOpenContext(layer.Open(ctx, n))
-			Expect(sourceOf(ctx, n, arcs[0])).To(Equal(text))
-			Expect(listsOf(ctx, n, arcs[0])[0]).To(Equal([]channel.Key{held}))
-			Expect(l.Arc.CompileProgram(ctx, arcs[0])).Error().
-				To(MatchError(keptGuard(name, true, absent)))
-			expectKept(ctx, n, kept, absent)
+			Expect(sourceOf(ctx, n, arcs[0])).To(Equal(want))
+			compiled := MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
+			Expect(compiled.Program.Functions).To(SatisfyAll(
+				ContainElement(HaveField("Channels.Read", HaveKey(uint32(held)))),
+				Not(ContainElement(
+					HaveField("Channels.Read", HaveKey(uint32(top))),
+				)),
+			))
+			expectKept(ctx, n, 0, place)
 		},
 		Entry(
-			"a folder that Arc cannot read",
+			"a folder with a space",
 			"Stand A",
 			"pt",
 			"func f() f32 { return pt }",
-			"Stand A",
-			0,
+			"func f() f32 { return 'Stand A.pt' }",
 		),
 		Entry(
 			"a path that an imported module names as a member",
 			"math",
 			"inf",
 			"import math\nfunc f() f32 { return inf }",
-			"math.inf",
-			1,
+			"import math\nfunc f() f32 { return 'math.inf' }",
 		),
 	)
 
+	It(
+		"Should refuse to build an Arc whose raw format string keeps the bare name of a "+
+			"channel in a folder beside a top-level channel, with no path named in its "+
+			"error or its statuses",
+		func(ctx SpecContext) {
+			n := testutil.NewNode(ctx)
+			f := folder(`rig "A"`)
+			stored := storeV062(
+				ctx,
+				n,
+				[]string{"pt", "pt"},
+				func(cs []channelv1.Channel) { cs[1].Group = &f.Key },
+				f,
+			)
+			text := `func f() str { return rf"{pt}" }`
+			arcs := storeArcs(ctx, n, []string{text}, nil)
+			l := MustOpenContext(layer.Open(ctx, n))
+			Expect(sourceOf(ctx, n, arcs[0])).To(Equal(text))
+			Expect(
+				listsOf(ctx, n, arcs[0])[0],
+			).To(Equal([]channel.Key{stored[1].Key()}))
+			Expect(l.Arc.CompileProgram(ctx, arcs[0])).Error().
+				To(MatchError(movedGuard("pt", f.Name)))
+			expectKept(ctx, n, 1, f.Name)
+		},
+	)
+
 	DescribeTable(
-		"Should give an upgraded calculation of a bare name that a channel in a "+
-			"folder that Arc cannot read holds a status, and report the kept name, "+
-			"with no folder named",
+		"Should write in quotes the path that the bare name of an upgraded calculation "+
+			"reads, and report no kept name",
 		func(ctx SpecContext, top bool) {
 			n := testutil.NewNode(ctx)
 			f := folder("Stand A")
@@ -145,27 +161,51 @@ var _ = Describe("Check: a bare name that the path upgrade keeps", func() {
 			)
 			l := MustOpenContext(layer.Open(ctx, n))
 			c := calculationOf(ctx, n, l.Calculation, stored[len(stored)-1].Key())
-			Expect(c.Expression).To(Equal("return pt"))
-			owner := calculation.ResourceID(c.Key)
-			statusText := func() string {
-				var statuses []status.Status[any]
-				Expect(
-					gorp.BindValues(gorp.NewRetrieve[status.Key, *status.Status[any]](), &statuses).
-						Exec(ctx, n.DB),
-				).To(Succeed())
-				for _, st := range statuses {
-					if st.Owner != nil && *st.Owner == owner {
-						return st.Message + "\n" + st.Description
-					}
-				}
-				return ""
-			}
-			Eventually(statusText).Should(keptGuard("pt", top, "Stand A"))
-			expectKept(ctx, n, 1, "Stand A")
+			Expect(c.Expression).To(Equal("return 'Stand A.pt'"))
+			Expect(c.Reads).To(Equal([]channel.Key{stored[len(stored)-2].Key()}))
+			expectKept(ctx, n, 0, "Stand A")
 		},
 		Entry("a top-level channel with the name", true),
 		Entry("no top-level channel with the name", false),
 	)
+
+	It("Should give an upgraded calculation whose raw format string keeps the bare "+
+		"name of a channel in a folder beside a top-level channel a status, with no "+
+		"folder named", func(ctx SpecContext) {
+		n := testutil.NewNode(ctx)
+		f := folder(`rig "A"`)
+		stored := storeV062(
+			ctx,
+			n,
+			[]string{"pt", "pt", "pt_calc"},
+			func(cs []channelv1.Channel) {
+				cs[1].Group = &f.Key
+				cs[2].Expression = `return rf"{pt}"`
+				cs[2].DataType = telem.StringT
+				cs[2].Virtual = true
+			},
+			f,
+		)
+		l := MustOpenContext(layer.Open(ctx, n))
+		c := calculationOf(ctx, n, l.Calculation, stored[2].Key())
+		Expect(c.Expression).To(Equal(`return rf"{pt}"`))
+		owner := calculation.ResourceID(c.Key)
+		Eventually(func(g Gomega) {
+			var statuses []status.Status[any]
+			g.Expect(
+				gorp.BindValues(gorp.NewRetrieve[status.Key, *status.Status[any]](), &statuses).
+					Exec(ctx, n.DB),
+			).To(Succeed())
+			var texts []string
+			for _, st := range statuses {
+				if st.Owner != nil && *st.Owner == owner {
+					texts = append(texts, st.Message+"\n"+st.Description)
+				}
+			}
+			g.Expect(texts).To(ContainElement(movedGuard("pt", f.Name)))
+		}).Should(Succeed())
+		expectKept(ctx, n, 1, f.Name)
+	})
 
 	It("Should write the path of the channel with the highest key when only "+
 		"channels in folders hold the bare name", func(ctx SpecContext) {

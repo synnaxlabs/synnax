@@ -611,7 +611,8 @@ describe("Writer", () => {
         timeOf?: channel.Key | channel.Name;
       }
 
-      const channels = ["a", "b", "source"].map((name, i) =>
+      // "3" is the text of the key of "source".
+      const channels = ["a", "b", "source", "3", "2024"].map((name, i) =>
         channel.payloadZ.parse({
           key: i + 1,
           name,
@@ -673,12 +674,32 @@ describe("Writer", () => {
         ],
         ["a source name", { timeOf: "source" }, { arrivalTimed: false, timeOf: 3 }],
         ["a source key", { timeOf: 3 }, { arrivalTimed: false, timeOf: 3 }],
+        [
+          "a source name of digits",
+          { timeOf: "3" },
+          { arrivalTimed: false, timeOf: 4 },
+        ],
       ])("should open with %s", async (_, options, expected) => {
         const { recorder, sent } = createRecorder();
         await recorder.openWriter({ channels: ["a", "b"], ...options });
         const { keys, timeGroups, arrivalTimed, timeOf } = sent[0].config;
         expect(keys).toEqual([1, 2]);
         expect({ timeGroups, arrivalTimed, timeOf }).toEqual(expected);
+      });
+
+      it("should read digits as a name when it sets the authority of one channel", async () => {
+        const { recorder, sent } = createRecorder();
+        const writer = await recorder.openWriter({ channels: ["source", "3"] });
+        await writer.setAuthority("3", 200);
+        expect(sent[1].config).toEqual({ keys: [4], authorities: [200] });
+      });
+
+      it("should fail a one-shot write of digits that are a name and no key", async () => {
+        const { recorder, sent } = createRecorder();
+        await expect(recorder.write(0, { "2024": [1] })).rejects.toThrow(
+          "no channel 2024",
+        );
+        expect(sent).toHaveLength(0);
       });
 
       it("should send the time of each group under the clock that the Core gave it", async () => {
