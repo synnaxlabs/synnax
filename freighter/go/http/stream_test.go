@@ -317,6 +317,53 @@ var _ = Describe("Stream", Ordered, func() {
 		})
 	})
 
+	Describe("Message that does not decode", func() {
+		It("Should return the decode error to the handler and the peer", func(
+			ctx SpecContext,
+		) {
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
+				Errors:              errorCodec(),
+				StreamWriteDeadline: testutil.WriteDeadline,
+			}))
+			ownServer := router.NewStreamServer[testutil.Request, testutil.Response](
+				"/",
+			)
+			received := make(chan error, 1)
+			ownServer.BindHandler(func(
+				_ context.Context,
+				stream freighter.ServerStream[testutil.Request, testutil.Response],
+			) error {
+				_, err := stream.Receive()
+				received <- err
+				return err
+			})
+			ownAddr := serveRouter(router)
+			headers := http.Header{}
+			headers.Set("Content-Type", json.Codec.ContentType())
+			conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
+				ctx, "ws://"+ownAddr.String()+"/", headers,
+			))
+			Expect(res.Body.Close()).To(Succeed())
+			DeferCleanup(conn.Close)
+			_, open := MustSucceed2(conn.ReadMessage())
+			Expect(string(open)).To(ContainSubstring(`"open"`))
+			Expect(conn.WriteMessage(
+				ws.BinaryMessage,
+				[]byte(`{"type":"data","payload":{"id":"one"}}`),
+			)).To(Succeed())
+			var err error
+			Eventually(received).Should(Receive(&err))
+			Expect(err).ToNot(MatchError(freighter.ErrStreamClosed))
+			Expect(err).To(MatchError(ContainSubstring("id")))
+			_, closeMsg := MustSucceed2(conn.ReadMessage())
+			var msg fhttp.WSMessage[testutil.Response]
+			Expect(json.Codec.Decode(closeMsg, &msg)).To(Succeed())
+			Expect(msg.Type).To(Equal(fhttp.WSMessageTypeClose))
+			Expect(errorCodec().Decode(msg.Err)).
+				ToNot(MatchError(freighter.ErrStreamClosed))
+		})
+	})
+
 	Describe("WithAdditionalCodec", func() {
 		// Serves its own router: stopping the shared one would strand later specs.
 		It(

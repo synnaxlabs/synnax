@@ -139,14 +139,36 @@ func (c *streamCore[I, O]) send(msg WSMessage[O]) error {
 	return errors.Combine(err, w.Close())
 }
 
-func (c *streamCore[I, O]) receiveRaw() (WSMessage[I], error) {
-	_, r, err := c.conn.NextReader()
-	if err != nil {
-		return WSMessage[I]{}, err
+// receiveRaw reads the next message. It returns readErr when the connection fails, and
+// decodeErr when the message arrives whole but does not decode.
+func (c *streamCore[I, O]) receiveRaw() (msg WSMessage[I], decodeErr, readErr error) {
+	_, r, readErr := c.conn.NextReader()
+	if readErr != nil {
+		return msg, nil, readErr
 	}
-	var msg WSMessage[I]
-	err = c.codec.DecodeStream(r, &msg)
-	return msg, err
+	cr := &connReader{Reader: r}
+	if err := c.codec.DecodeStream(cr, &msg); err != nil {
+		if cr.err != nil {
+			return msg, nil, cr.err
+		}
+		return msg, err, nil
+	}
+	return msg, nil, nil
+}
+
+// connReader keeps the error of a failed read, so that a codec error that a broken
+// connection causes is not taken for a message that does not decode.
+type connReader struct {
+	io.Reader
+	err error
+}
+
+func (r *connReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		r.err = err
+	}
+	return n, err
 }
 
 func (c *streamCore[I, O]) Receive() (I, error) {
@@ -156,7 +178,12 @@ func (c *streamCore[I, O]) Receive() (I, error) {
 		var i I
 		return i, err
 	}
-	msg, err := c.receiveRaw()
+	msg, decodeErr, err := c.receiveRaw()
+	if decodeErr != nil {
+		var i I
+		c.setPeerError(decodeErr)
+		return i, c.peerError()
+	}
 	if err != nil {
 		var peerErr error
 		cause := c.forcedCause()
