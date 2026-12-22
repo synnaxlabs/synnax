@@ -87,9 +87,9 @@ type Run struct {
 	Values []telem.Series
 	// Time holds the stamps of the samples, with the run's alignment and time range.
 	Time telem.Series
-	// Numbers holds the alignment of each sample in a Whole join, and is empty in
+	// Numbers holds the alignments of the samples in a Whole join, and is empty in
 	// another one.
-	Numbers []telem.Alignment
+	Numbers Numbers
 }
 
 // Output holds the samples that calls to Next join. Reset keeps its buffers, so an
@@ -124,6 +124,8 @@ type Join struct {
 	joined bool
 	// auto is nil when the join has a primary.
 	auto *auto
+	// numbered is a buffer for the alignments of a numbered push.
+	numbered []telem.Alignment
 }
 
 type input struct {
@@ -353,21 +355,21 @@ func (j *Join) Push(i int, data, t telem.Series) error {
 }
 
 // PushNumbered is Push for samples whose alignments do not follow each other: numbers
-// holds the alignment of each sample. With no numbers, the alignment of t gives them.
+// holds their alignments. With no numbers, the alignment of t gives them.
 func (j *Join) PushNumbered(
 	i int,
 	data, t telem.Series,
-	numbers []telem.Alignment,
+	numbers Numbers,
 ) error {
 	if err := j.validate(i, data, t); err != nil {
 		return err
 	}
-	if len(numbers) > 0 && int64(len(numbers)) != t.Len() {
+	if len(numbers) > 0 && int64(numbers.Len()) != t.Len() {
 		return errors.Wrapf(
 			validate.ErrValidation,
 			"input %d has %d numbers and %d stamps",
 			i,
-			len(numbers),
+			numbers.Len(),
 			t.Len(),
 		)
 	}
@@ -383,7 +385,8 @@ func (j *Join) PushNumbered(
 		in.unload(t.ValueAt[telem.TimeStamp](0))
 	}
 	from := len(in.stamps)
-	if err := j.add(i, data, t, numbers, false); err != nil {
+	j.numbered = slices.AppendSeq(j.numbered[:0], numbers.All())
+	if err := j.add(i, data, t, j.numbered, false); err != nil {
 		return err
 	}
 	if !in.pushed && len(in.stamps) > from {
@@ -868,7 +871,7 @@ func (j *Join) emitHeld(
 		run.Values[i].Data = append(run.Values[i].Data, in.held...)
 	}
 	if j.whole {
-		run.Numbers = append(run.Numbers, alignment)
+		run.Numbers = run.Numbers.Append(Stretch{First: alignment, Count: 1})
 	}
 	run.Time.Data = telem.ByteOrder.AppendUint64(run.Time.Data, uint64(stamp))
 	run.Time.TimeRange.End = after(stamp)

@@ -291,9 +291,7 @@ func (j *Join) emitEqual(place int, end telem.TimeStamp, out *Output) int {
 		in.skip(n - 1)
 	}
 	if j.whole {
-		for k := range n {
-			run.Numbers = append(run.Numbers, number+telem.Alignment(k)*step)
-		}
+		run.Numbers = run.Numbers.Append(Stretch{First: number, Step: step, Count: n})
 	}
 	run.Time.Data = append(
 		run.Time.Data,

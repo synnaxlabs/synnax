@@ -107,8 +107,11 @@ func (in leadInput) pushWhole(j *join.Join, i, from, to int) {
 		}
 		t := telem.NewSeries(in.stamps[from:end])
 		t.Clock = in.clocks[from]
-		Expect(j.PushNumbered(i, telem.NewSeries(vs), t, in.numbers[from:end])).
-			To(Succeed())
+		var numbers join.Numbers
+		for _, number := range in.numbers[from:end] {
+			numbers = numbers.Append(join.Stretch{First: number, Count: 1})
+		}
+		Expect(j.PushNumbered(i, telem.NewSeries(vs), t, numbers)).To(Succeed())
 		from = end
 	}
 }
@@ -149,14 +152,15 @@ func leadOutputs(out join.Output) []leadOutput {
 		for i, v := range run.Values {
 			vs[i] = floats(v)
 		}
+		numbers := slices.Collect(run.Numbers.All())
 		for k, t := range stamps {
 			o := leadOutput{
 				Stamp:   t,
 				Samples: make([]int, len(vs)),
 				Number:  run.Time.Alignment + telem.Alignment(k),
 			}
-			if len(run.Numbers) > 0 {
-				o.Number = run.Numbers[k]
+			if len(numbers) > 0 {
+				o.Number = numbers[k]
 			}
 			for i := range vs {
 				o.Samples[i] = int(vs[i][k])

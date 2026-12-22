@@ -97,16 +97,16 @@ type Config struct {
 	// Give returns the alignment under which the outputs of a pass go on, one after the
 	// other, for the alignments that they have. A history read uses it so that the
 	// outputs of a join with no primary are one series, whatever steps their alignments
-	// take. The slice is valid only during the call.
+	// take. The Numbers are valid only during the call.
 	//
 	// [OPTIONAL] - Defaults to nil, for a series for each stretch of alignments that
 	// touch. Not for a Live join.
-	Give func([]telem.Alignment) telem.Alignment
+	Give func(join.Numbers) telem.Alignment
 	// Given returns the alignments that Give took for the samples of t, whose Clock
 	// ClockOf returned, or nil when t has none of Give.
 	//
 	// [REQUIRED] with Give.
-	Given func(t telem.Series) []telem.Alignment
+	Given func(t telem.Series) join.Numbers
 	// From is the first stamp that gets an output. The samples before it only fill the
 	// held samples.
 	//
@@ -328,7 +328,7 @@ func (n *joinNode) push(ctx node.Context) (first telem.TimeStamp, ok bool) {
 				time.Clock = n.cfg.ClockOf(data.Clock)
 			}
 		}
-		var numbers []telem.Alignment
+		var numbers join.Numbers
 		if n.cfg.Give != nil && n.primary == join.Automatic {
 			numbers = n.cfg.Given(time)
 		}

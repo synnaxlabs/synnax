@@ -255,7 +255,7 @@ var _ = Describe("Join", func() {
 			Entry("history with no Until", join.Config{}, "until"),
 			Entry("Give with no Given", join.Config{
 				Live: true,
-				Give: func([]telem.Alignment) telem.Alignment { return 0 },
+				Give: func(arcjoin.Numbers) telem.Alignment { return 0 },
 			}, "given"),
 		)
 
@@ -458,15 +458,18 @@ var _ = Describe("Join", func() {
 				cfg  = history()
 				gave []telem.Alignment
 			)
-			cfg.Give = func(all []telem.Alignment) telem.Alignment {
-				gave = append(gave, all...)
+			cfg.Give = func(all arcjoin.Numbers) telem.Alignment {
+				gave = slices.AppendSeq(gave, all.All())
 				return telem.NewAlignment(7, 0)
 			}
-			cfg.Given = func(t telem.Series) []telem.Alignment {
+			cfg.Given = func(t telem.Series) arcjoin.Numbers {
 				if t.Clock != 9 {
 					return nil
 				}
-				return []telem.Alignment{6, 16, 17}
+				return arcjoin.Numbers{
+					{First: 6, Count: 1},
+					{First: 16, Step: 1, Count: 2},
+				}
 			}
 			whole, _ := numbers(cfg)
 			Expect(whole).To(HaveLen(1))
