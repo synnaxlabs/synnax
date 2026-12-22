@@ -233,9 +233,10 @@ var _ = Describe("Channels with no index", func() {
 		Expect(high.Close()).To(Succeed())
 		Expect(low.Write(timed(clock, k, seconds(20, 21), 20, 21))).To(BeTrue())
 		commit(low)
+		samples, _ := read(ctx, k)
+		Expect(samples).To(Equal([]int64{10, 11, 20, 21}))
 		series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, uint32(k))).
 			Get(uint32(k)).Series
-		Expect(series).ToNot(BeEmpty())
 		Expect(series[len(series)-1].Alignment.DomainIndex()).
 			To(Equal(series[0].Alignment.DomainIndex()))
 	})
