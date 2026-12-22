@@ -2084,29 +2084,44 @@ describe("Schematic tab content", () => {
   });
 
   describe("fit", () => {
-    it("should end below the canvas controls", async () => {
-      const tank = (key: string, y: number): schematic.Node =>
+    const renderTanks = async (...ys: number[]): Promise<box.Box[]> => {
+      const nodes = ys.map((y) =>
         schematic.nodeZ.parse({
-          key,
+          key: `tank-${y}`,
           position: { x: 0, y },
           config: PSchematic.Node.createConfig({ variant: "tank" }),
-        });
+        }),
+      );
       await renderSchematic(Content, {
-        schematic: { nodes: [tank("top", 0), tank("bottom", 1500)] },
+        schematic: { nodes },
         sessionState: { editable: false },
         additionalRegistry: STUB_REGISTRY,
         visible: true,
       });
-      const controls = await screen.findByRole("toolbar");
-      await waitForMeasured("top", "bottom");
+      const keys = nodes.map(({ key }) => key);
+      await waitForMeasured(...keys);
+      const boxes = (): box.Box[] => keys.map((k) => box.construct(getElement(k)));
+      // The canvas starts with the first tank in its corner, and the fit centers it.
+      const canvas = box.construct(getCanvas());
       await waitFor(() =>
-        expect(box.bottom(box.construct(getElement("bottom")))).toBeLessThanOrEqual(
-          box.bottom(box.construct(getCanvas())),
-        ),
+        expect(box.left(boxes()[0])).toBeGreaterThan(box.left(canvas) + 1),
       );
-      expect(box.top(box.construct(getElement("top")))).toBeGreaterThanOrEqual(
-        box.bottom(box.construct(controls)),
+      return boxes();
+    };
+
+    it("should end below the canvas controls", async () => {
+      const [top, bottom] = await renderTanks(0, 1500);
+      const controls = box.construct(await screen.findByRole("toolbar"));
+      expect(box.top(top)).toBeGreaterThanOrEqual(box.bottom(controls));
+      expect(box.bottom(bottom)).toBeLessThanOrEqual(
+        box.bottom(box.construct(getCanvas())),
       );
+    });
+
+    it("should keep a small schematic in the center", async () => {
+      const [tank] = await renderTanks(0);
+      const canvas = box.construct(getCanvas());
+      expect(box.center(tank).y).toBeCloseTo(box.center(canvas).y, 0);
     });
   });
 
