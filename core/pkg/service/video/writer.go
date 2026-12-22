@@ -110,9 +110,7 @@ func (w Writer) CreateMany(ctx context.Context, videos *[]Video) error {
 
 // Delete deletes the video views with the given keys.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
-	return w.
-		table.
-		NewDelete().
+	return w.table.NewDelete().
 		Where(gorp.MatchKeys[Key, *Video](keys...)).
 		Exec(ctx, w.tx)
 }
