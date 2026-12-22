@@ -44,9 +44,6 @@ const distinct = (payloads: channel.Payload[]): channel.Payload[] => [
   ...new Map(payloads.map((p) => [p.key, p])).values(),
 ];
 
-// The keys below this one belong to channels that no node leases, as a calculation.
-const FIRST_LEASED_KEY = 1 << 20;
-
 /**
  * Marks the series of one decoded frame whose alignments hold in that frame only, which
  * are those on the own clock of a calculation in a contiguous read.
@@ -54,7 +51,7 @@ const FIRST_LEASED_KEY = 1 << 20;
 export const scopeAlignments = (series: Series[]): void => {
   const scope = Symbol("frame");
   series.forEach((s) => {
-    if (s.clock > 0 && s.clock < FIRST_LEASED_KEY) s.scope = scope;
+    if (channel.isCalculationClock(s.clock)) s.scope = scope;
   });
 };
 

@@ -16,11 +16,17 @@ import {
   type status as cstatus,
   ValidationError,
 } from "@synnaxlabs/client";
-import { SyntheticCore, type SyntheticCoreProps } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  newCalculatedChannel,
+  SyntheticCore,
+  type SyntheticCoreProps,
+} from "@synnaxlabs/client/testutil";
 import {
   bounds,
   type breaker,
   dynamicWindow,
+  id,
   Rate,
   type Reduction,
   scale,
@@ -1583,6 +1589,61 @@ describe("remote", () => {
 
   // A line pairs x and y by alignment, and the Core streams a sample with an alignment
   // that never pairs with the one it reads back.
+  describe("look-back with a Core", () => {
+    it("should time each sample of a two-clock calculation before the draw", async () => {
+      const client = createTestClient();
+      const start = TimeStamp.now().sub(TimeSpan.seconds(100));
+      const at = (i: number): TimeStamp => start.add(TimeSpan.milliseconds(100 * i));
+      const samples = Array.from({ length: 400 }, (_, i) => i);
+      const names = [id.create(), id.create()];
+      for (const name of names) {
+        const index = await client.channels.create({
+          name: id.create(),
+          dataType: DataType.TIMESTAMP,
+          isIndex: true,
+        });
+        const data = await client.channels.create({
+          name,
+          dataType: DataType.FLOAT64,
+          index: index.key,
+        });
+        await client.write(start, {
+          [index.key]: samples.map(at),
+          [data.key]: samples,
+        });
+      }
+      const output = await newCalculatedChannel(client, `return ${names.join(" + ")}`);
+      const feed = client.openFeed(OPTIONS);
+      closers.push(async () => await feed.close());
+      const source = new telem.RemoteFactory({
+        feed,
+        channels: client.channels,
+        now: () => TimeStamp.now(),
+      }).create(
+        telem.channelData({
+          channel: output.key,
+          window: staticWindow(new TimeRange(at(200), at(300))),
+          time: true,
+        }),
+      ) as telem.ChannelData;
+      closers.push(() => source.cleanup?.());
+      const draw = { points: 1000, lookBack: 50 };
+      await expect
+        .poll(() => source.value(draw).lookBack?.data.length, {
+          timeout: 10_000,
+          interval: 20,
+        })
+        .toBe(50);
+      const { data, time, end } = source.value(draw).lookBack!;
+      const first = source.value().time!.series[0].data[0] as bigint;
+      expect(end.valueOf()).toBe(first);
+      const from = samples.findIndex((i) => at(i).valueOf() === first) - 50;
+      const before = samples.slice(from, from + 50);
+      expect(Array.from(data)).toEqual(before.map((i) => 2 * i));
+      expect(Array.from(time)).toEqual(before.map((i) => at(i).valueOf()));
+    });
+  });
+
   describe("live line", () => {
     const LIVE_START = TimeStamp.seconds(100);
     const PERIOD = TimeSpan.milliseconds(100);

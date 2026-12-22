@@ -165,8 +165,8 @@ export class Client {
         await this.reader.read(tr, keys, { reduction }),
       retrieveChannels: this.cfg.retrieveChannels,
       openStreamer: async (config) => await this.openStreamer(config),
-      readLatest: async (keys, count, tr) =>
-        await this.readLatestNFrame(keys, count, tr),
+      readLatest: async (keys, count, tr, contiguous) =>
+        await this.readLatestNFrame(keys, count, tr, { contiguous }),
       readEarliest: async (keys, count, tr) =>
         await this.reader.read(tr, keys, { earliest: count }),
     });
