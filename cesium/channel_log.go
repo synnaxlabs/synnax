@@ -172,11 +172,10 @@ func cutShortFile(info xfs.FileInfo) bool {
 // removeCutShort removes the directory of key as removeLogDir does, when key has no
 // segment or intent in the state, and the directory holds nothing but segment, check,
 // undone, and leftover channel files, or dropped is true for its droppedFile. Such a
-// directory holds no data: it is that of a
-// delete that a crash cut short, or of a channel whose every sample a failed sync took
-// back. It reports whether it did. A failed removal goes to the error handler as
-// ErrCleanFailed, and so does a failed sync after the files went, which counts as
-// done.
+// directory holds no data: it is that of a delete that a crash cut short, or of a
+// channel whose every sample a failed sync took back. It reports whether it did. A
+// failed removal goes to the error handler as ErrCleanFailed, and so does a failed sync
+// after the files went, which counts as done.
 func (db *DB) removeCutShort(key ChannelKey, dropped bool) (bool, error) {
 	dir := keyToDirName(key)
 	if !dropped {
