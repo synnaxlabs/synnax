@@ -39,10 +39,10 @@ type TextSite struct {
 	// Line counts from 1, and Column counts characters from 0.
 	Line   int `json:"line"`
 	Column int `json:"column"`
-	// Captured is true when a symbol that the text declares takes the old or the new
-	// name at the reference. BesideCapture is true when another reference of the text
-	// is captured, so the upgrade kept this one with it. Both are unset when the text
-	// does not parse or bind.
+	// Captured is true when a symbol that the text declares also takes the old name at
+	// the reference. BesideCapture is true when another reference of the text is
+	// captured, so the upgrade kept this one with it. Both are unset when the text does
+	// not parse or bind.
 	Captured      bool `json:"captured"`
 	BesideCapture bool `json:"beside_capture,omitempty"`
 }
