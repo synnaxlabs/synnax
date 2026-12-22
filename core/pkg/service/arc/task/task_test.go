@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	arctypes "github.com/synnaxlabs/arc/types"
@@ -2045,14 +2046,21 @@ var _ = Describe("Task", func() {
 				Operations: ops,
 			}))
 		}
+		// textOf returns the name of ch as Arc reads it, in quotes when it needs them.
+		textOf := func(ch channel.Channel) string {
+			return parser.ChannelText(ch.Name, func(string) bool { return false })
+		}
 		timeOf := func(ctx context.Context, ch channel.Channel) channel.Channel {
 			GinkgoHelper()
-			return create(ctx, "temp_f_time", "return time.of("+ch.Name+")")
+			return create(ctx, "temp_f_time", "return time.of("+textOf(ch)+")")
 		}
 		// createTimed creates a calculation of a, and the calculation of its time.
-		createTimed := func(ctx context.Context) (value, stamp channel.Channel) {
+		createTimed := func(
+			ctx context.Context,
+			name string,
+		) (value, stamp channel.Channel) {
 			GinkgoHelper()
-			value = create(ctx, "temp_f", "return "+a.data.Name+" * 2")
+			value = create(ctx, name, "return "+a.data.Name+" * 2")
 			return value, timeOf(ctx, value)
 		}
 		stampsFrom := func(start telem.TimeStamp, n int) []telem.TimeStamp {
@@ -2191,30 +2199,32 @@ var _ = Describe("Task", func() {
 				}
 
 				%[2]s -> keep()
-			`, value.Name, stamp.Name, kept, keptTime)}
+			`, textOf(value), stamp.Name, kept, keptTime)}
 		}
 
-		It("Should fire an Arc that reads the value of the same sample", func(
-			ctx SpecContext,
-		) {
-			value, stamp := createTimed(ctx)
-			kept := createVirtualCh(ctx, "kept", telem.Uint8T)
-			keptTime := createVirtualCh(ctx, "kept_time", telem.TimestampT)
-			expectSameSample(
-				ctx,
-				newTask(ctx, newTextFactory(
+		DescribeTable("Should fire an Arc that reads the value of the same sample",
+			func(ctx SpecContext, name string) {
+				value, stamp := createTimed(ctx, name)
+				kept := createVirtualCh(ctx, "kept", telem.Uint8T)
+				keptTime := createVirtualCh(ctx, "kept_time", telem.TimestampT)
+				expectSameSample(
 					ctx,
-					keepText(value, stamp, kept.Name, keptTime.Name),
-				)),
-				kept,
-				keptTime,
-			)
-		})
+					newTask(ctx, newTextFactory(
+						ctx,
+						keepText(value, stamp, kept.Name, keptTime.Name),
+					)),
+					kept,
+					keptTime,
+				)
+			},
+			Entry("of a calculation with a bare name", "temp_f"),
+			Entry("of a calculation with a name in quotes", "temp f"),
+		)
 
 		It("Should fire a graph that reads the value of the same sample", func(
 			ctx SpecContext,
 		) {
-			value, stamp := createTimed(ctx)
+			value, stamp := createTimed(ctx, "temp_f")
 			kept := createVirtualCh(ctx, "kept", telem.Uint8T)
 			keptTime := createVirtualCh(ctx, "kept_time", telem.TimestampT)
 			nodes, configs := buildGraphNodes(
@@ -2270,7 +2280,7 @@ var _ = Describe("Task", func() {
 					return channelSvc.NewWriter(tx).Delete(ctx, named.Key(), true)
 				})).To(Succeed())
 			})
-			value, stamp := createTimed(ctx)
+			value, stamp := createTimed(ctx, "temp_f")
 			kept := createVirtualCh(ctx, "kept", telem.Uint8T)
 			keptTime := createVirtualCh(ctx, "kept_time", telem.TimestampT)
 			expectSameSample(

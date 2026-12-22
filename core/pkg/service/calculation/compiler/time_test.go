@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -128,6 +129,49 @@ var _ = Describe("time.of", func() {
 		Expect(body(mod)).To(ContainSubstring(fmt.Sprintf("{time_of_%d}", a.Key())))
 	})
 
+	DescribeTable("Should compile a call that names its channel in quotes", func(
+		ctx SpecContext,
+		folder, name, expression string,
+		on int,
+		lowered string,
+	) {
+		index := create(ctx, channel.Channel{
+			Name:     name + " time",
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		})
+		ch := channel.Channel{
+			Name:       name,
+			DataType:   telem.Float32T,
+			LocalIndex: index.LocalKey,
+		}
+		if folder != "" {
+			g := MustSucceed(groups.CreateOrRetrieve(ctx, folder, resource.TypeChannel))
+			ch.Group = &g.Key
+		}
+		ch = create(ctx, ch)
+		mod := MustSucceed(compileCalc(ctx, name+" stamps", expression))
+		Expect(nodesOf(mod, "time.of")).To(HaveLen(1))
+		Expect(nodesOf(mod, "on")).To(HaveLen(on))
+		Expect(body(mod)).To(ContainSubstring(fmt.Sprintf(lowered, ch.Key())))
+		Expect(mod.Dependencies.Reads.Contains(ch.Key())).To(BeTrue())
+	},
+		Entry("when a keyword is the name",
+			"", "stage", "return time.of('stage')", 0, "return time_of_%d"),
+		Entry("when the channel is in a folder with a space",
+			"Hot side", "hot", "return time.of('Hot side.hot')", 0,
+			"return time_of_%d"),
+		Entry("in a format string",
+			"", "Oil in", `return f"at {time.of('Oil in')}"`, 0, "{time_of_%d}"),
+		Entry("in a raw format string",
+			"", "Oil raw", `return rf"at\d {time.of('Oil raw')}"`, 0, "{time_of_%d}"),
+		Entry("beside a quoted read of the channel",
+			"", "Oil out",
+			"if 'Oil out' > 1.0 {\n\treturn time.of('Oil out')\n}\n"+
+				"return time.of('Oil out')",
+			1, "if 'Oil out' > 1.0 {\n\treturn time_of_%d"),
+	)
+
 	It("Should read a channel and its stamps with no join", func(ctx SpecContext) {
 		a := timed(ctx, "time_of_both_a")
 		mod := MustSucceed(compileCalc(
@@ -210,23 +254,24 @@ var _ = Describe("time.of", func() {
 		)).Error().To(MatchError(ContainSubstring("expected a channel, got f64")))
 	})
 
-	It("Should fail when a local takes the name of the input of a call", func(
-		ctx SpecContext,
-	) {
-		a := timed(ctx, "time_of_clash_a")
-		Expect(compileInvalid(
-			ctx,
-			"time_of_clash",
-			a,
-			fmt.Sprintf(
-				"time_of_%d := 1.0\nreturn time.of(time_of_clash_a)",
-				a.Key(),
-			),
-		)).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring(fmt.Sprintf("declares time_of_%d", a.Key()))),
-		))
-	})
+	DescribeTable("Should fail when a local takes the name of the input of a call",
+		func(ctx SpecContext, name, arg string) {
+			a := timed(ctx, name)
+			Expect(compileInvalid(
+				ctx,
+				name+"_stamps",
+				a,
+				fmt.Sprintf("time_of_%d := 1.0\nreturn time.of(%s)", a.Key(), arg),
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					fmt.Sprintf("declares time_of_%d", a.Key()),
+				)),
+			))
+		},
+		Entry("with a bare argument", "time_of_clash_a", "time_of_clash_a"),
+		Entry("with a quoted argument", "time_of_clash_b", "'time_of_clash_b'"),
+	)
 
 	It("Should fail when a channel read as a value takes the name of an input", func(
 		ctx SpecContext,

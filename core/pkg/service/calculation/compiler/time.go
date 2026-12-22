@@ -62,8 +62,10 @@ func timeOfCalls(src string) map[span]span {
 	lexer := parser.NewLexer(src, parser.Config{})
 	lexer.RemoveErrorListeners()
 	code := lexer.GetAllTokens()
-	parts := [][]antlr.Token{code}
-	for _, p := range text.Placeholders(code, parser.Config{}) {
+	placeholders := text.Placeholders(code, parser.Config{})
+	parts := make([][]antlr.Token, 0, len(placeholders)+1)
+	parts = append(parts, code)
+	for _, p := range placeholders {
 		parts = append(parts, p.Tokens)
 	}
 	calls := make(map[span]span)
@@ -148,10 +150,6 @@ func lowerTimeOf(
 	if err != nil {
 		return timeOfLowering{}, err
 	}
-	for i, e := range edits {
-		call := calls[span{start: e.Start, end: e.End}]
-		edits[i] = text.Edit{Start: call.start, End: call.end, Text: e.Text}
-	}
 	lowering.expression = text.Rewrite(expr, edits)
 	lowering.values = slices.DeleteFunc(slices.Clone(inputs), func(in input) bool {
 		key := in.channel.Key()
@@ -169,17 +167,15 @@ type timeOfRefs struct {
 	read map[channel.Key]int
 	// timed counts the references to each channel that are the argument of a call.
 	timed map[channel.Key]int
-	// keyAt holds the channel of the argument of each call, by its first rune.
-	keyAt map[int]channel.Key
 	// named holds the name of each channel that the expression names.
 	named set.Set[string]
 	// order holds each channel that a call names, in the order of its first call.
 	order []channel.Key
 }
 
-// editTimeOf returns an edit that replaces the argument of each of calls, the calls of
-// time.of in the expression of cfg, with the input that takes the stamps of its
-// channel.
+// editTimeOf returns an edit that replaces each of calls, the calls of time.of in the
+// expression of cfg, with the input that takes the stamps of its channel. It returns a
+// validation error when a symbol that is not a channel takes the name of the input.
 func editTimeOf(
 	ctx context.Context,
 	cfg Config,
@@ -189,44 +185,40 @@ func editTimeOf(
 	refs := timeOfRefs{
 		read:  make(map[channel.Key]int),
 		timed: make(map[channel.Key]int),
-		keyAt: make(map[int]channel.Key),
 		named: make(set.Set[string]),
 	}
-	edits, refused, err := text.EditPaths(
-		ctx,
-		cfg.Calculation.Expression,
-		parser.Config{},
-		result.ScopeAt,
-		true,
-		func(ref text.Reference, ch *symbol.Symbol) (string, bool) {
-			if ch == nil {
-				return "", false
-			}
-			key := channel.Key(ch.ID)
-			refs.read[key]++
-			refs.named.Add(ch.Name)
-			if _, ok := calls[span{start: ref.Start, end: ref.End}]; !ok {
-				return "", false
-			}
-			refs.keyAt[ref.Start] = key
-			if refs.timed[key] == 0 {
-				refs.order = append(refs.order, key)
-			}
-			refs.timed[key]++
-			return timeOfInput(key), true
-		},
-	)
-	if err != nil {
-		return nil, timeOfRefs{}, err
-	}
-	if len(refused) > 0 {
-		return nil, timeOfRefs{}, errors.Wrapf(
-			validate.ErrValidation,
-			"calculation %s declares %s, which time.of(%s) needs",
-			cfg.Channel.Name,
-			timeOfInput(refs.keyAt[refused[0].Start]),
-			refused[0].Name,
-		)
+	edits := make([]text.Edit, 0, len(calls))
+	for _, ref := range text.References(cfg.Calculation.Expression, parser.Config{}) {
+		scope := result.ScopeAt(ref.Line, ref.Column)
+		ch, _, err := text.Bind(ctx, scope, ref.Name)
+		if err != nil {
+			return nil, timeOfRefs{}, err
+		}
+		if ch == nil {
+			continue
+		}
+		key := channel.Key(ch.ID)
+		refs.read[key]++
+		refs.named.Add(ch.Name)
+		call, ok := calls[span{start: ref.Start, end: ref.End}]
+		if !ok {
+			continue
+		}
+		name := timeOfInput(key)
+		if scope.Captures(name) {
+			return nil, timeOfRefs{}, errors.Wrapf(
+				validate.ErrValidation,
+				"calculation %s declares %s, which time.of(%s) needs",
+				cfg.Channel.Name,
+				name,
+				ref.Name,
+			)
+		}
+		if refs.timed[key] == 0 {
+			refs.order = append(refs.order, key)
+		}
+		refs.timed[key]++
+		edits = append(edits, text.Edit{Start: call.start, End: call.end, Text: name})
 	}
 	if len(edits) != len(calls) {
 		return nil, timeOfRefs{}, errors.Wrapf(
