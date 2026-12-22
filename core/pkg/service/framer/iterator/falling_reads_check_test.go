@@ -69,9 +69,10 @@ var _ = Describe("Check: a read of calculations over stored stamps that fall", f
 				}
 				stored = append(stored, values...)
 				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Keys:           channel.Keys{index.Key(), in.Key()},
-					Start:          secs(domain[0]),
-					ControlSubject: control.Subject{Name: "fall", Key: "fall"},
+					Keys:             channel.Keys{index.Key(), in.Key()},
+					Start:            secs(domain[0]),
+					EnableAutoCommit: new(true),
+					ControlSubject:   control.Subject{Name: "fall", Key: "fall"},
 				}))
 				Expect(MustSucceed(w.Write(frame.NewMulti(
 					channel.Keys{index.Key(), in.Key()},
