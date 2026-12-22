@@ -474,6 +474,33 @@ describe("Schematic toolbar Properties", () => {
       });
     });
 
+    it("moves every selected label to one side of the screen", async () => {
+      const { key } = await renderProperties({
+        nodeKeys: ["n1", "n2"],
+        createConfig: (node) => ({
+          ...createValveConfig(),
+          orientation: node === "n1" ? "left" : "top",
+        }),
+      });
+      await openTab("Label");
+      const position = (await screen.findByText("Position")).closest(
+        ".lyra-input__item",
+      );
+      assertDefined(position);
+      // The buttons read from the top to the bottom, so the second is the left side.
+      fireEvent.click(position.querySelectorAll("button")[1]);
+      const sidesOf = async () =>
+        await Promise.all(
+          ["n1", "n2"].map(async (node) => {
+            const config = schematic.symbolNodeConfigZ.parse(
+              await retrieveConfig(key, node),
+            );
+            return PSchematic.Node.labelSide(config);
+          }),
+        );
+      await expect.poll(sidesOf).toEqual(["left", "left"]);
+    });
+
     it("offers a symbol change for the members of a locked group", async () => {
       await renderProperties({
         nodeKeys,
