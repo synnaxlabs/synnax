@@ -25,6 +25,43 @@
 #include "x/cpp/telem/telem.h"
 
 namespace driver::common {
+/// @brief the number of the newest stored samples that last_samples reads: enough to
+/// rate a channel by the median of 16 intervals.
+constexpr std::int64_t RATE_SAMPLES = 17;
+
+/// @brief reads the newest RATE_SAMPLES stored samples of a channel before end, or
+/// fewer when fewer exist. A read can take more samples to keep the samples of one
+/// stamp together.
+/// @param channel the key of the channel.
+/// @param canceler ends the read from another thread with x::errors::CANCELLED.
+/// @returns a frame of the samples of channel, whose times hold the stamps of each
+/// series under its clock, empty when the channel holds none, and the error of the
+/// read.
+inline std::pair<x::telem::Frame, x::errors::Error> last_samples(
+    const synnax::framer::Client &client,
+    const synnax::channel::Key channel,
+    const x::telem::Timestamp end,
+    const std::shared_ptr<freighter::Canceler> &canceler = nullptr
+) {
+    auto [it, open_err] = client.open_iterator(
+        {
+            .channels = {channel},
+            .bounds = {x::telem::Timestamp(0), end},
+            .chunk_size = RATE_SAMPLES,
+        },
+        canceler
+    );
+    if (open_err) return {x::telem::Frame(), open_err};
+    x::telem::Frame frame;
+    auto [ok, err] = it.seek_le(end);
+    if (ok && !err) std::tie(ok, err) = it.prev();
+    if (ok && !err) frame = std::move(it.value);
+    const auto close_err = it.close();
+    if (!err) err = close_err;
+    if (err) return {x::telem::Frame(), err};
+    return {std::move(frame), x::errors::NIL};
+}
+
 /// @brief reads the time of the last sample stored in a channel.
 /// @param channel the key of the channel, which can be an index channel.
 /// @param canceler ends the read from another thread with x::errors::CANCELLED.
@@ -35,66 +72,25 @@ inline std::pair<std::optional<x::telem::Timestamp>, x::errors::Error> last_stor
     const synnax::channel::Key channel,
     const std::shared_ptr<freighter::Canceler> &canceler = nullptr
 ) {
-    auto [it, open_err] = client.open_iterator(
-        {
-            .channels = {channel},
-            .bounds = {x::telem::Timestamp(0), x::telem::TIMESTAMP_MAX},
-            .chunk_size = 1,
-        },
+    const auto [frame, err] = last_samples(
+        client,
+        channel,
+        x::telem::TIMESTAMP_MAX,
         canceler
     );
-    if (open_err) return {std::nullopt, open_err};
+    if (err) return {std::nullopt, err};
     std::optional<x::telem::Timestamp> last;
-    auto [ok, err] = it.seek_le(x::telem::TIMESTAMP_MAX);
-    if (ok && !err) std::tie(ok, err) = it.prev();
     const auto take = [&last](const x::telem::Series &times) {
         if (times.empty()) return;
         const auto time = times.at<x::telem::Timestamp>(-1);
         last = last.has_value() ? std::max(last.value(), time) : time;
     };
-    if (ok && !err) {
-        // The samples of an index channel are its times.
-        for (const auto &[_, series]: it.value)
-            if (series.clock == channel) take(series);
-        if (it.value.times != nullptr)
-            for (const auto &t: *it.value.times)
-                take(t.series);
-    }
-    const auto close_err = it.close();
-    if (!err) err = close_err;
-    if (err) return {std::nullopt, err};
+    // The samples of an index channel are its times.
+    for (const auto &[_, series]: frame)
+        if (series.clock == channel) take(series);
+    if (frame.times != nullptr)
+        for (const auto &t: *frame.times)
+            take(t.series);
     return {last, x::errors::NIL};
-}
-
-/// @brief the number of the newest stored samples that last_samples reads: enough to
-/// rate a channel by the median of 16 intervals.
-constexpr std::int64_t RATE_SAMPLES = 17;
-
-/// @brief reads the newest RATE_SAMPLES stored samples of a channel before end, or
-/// fewer when fewer exist. A read can take more samples to keep the samples of one
-/// stamp together.
-/// @param channel the key of the channel.
-/// @returns a frame of the samples of channel, whose times hold the stamps of each
-/// series under its clock, empty when the channel holds none, and the error of the
-/// read.
-inline std::pair<x::telem::Frame, x::errors::Error> last_samples(
-    const synnax::framer::Client &client,
-    const synnax::channel::Key channel,
-    const x::telem::Timestamp end
-) {
-    auto [it, open_err] = client.open_iterator({
-        .channels = {channel},
-        .bounds = {x::telem::Timestamp(0), end},
-        .chunk_size = RATE_SAMPLES,
-    });
-    if (open_err) return {x::telem::Frame(), open_err};
-    x::telem::Frame frame;
-    auto [ok, err] = it.seek_le(end);
-    if (ok && !err) std::tie(ok, err) = it.prev();
-    if (ok && !err) frame = std::move(it.value);
-    const auto close_err = it.close();
-    if (!err) err = close_err;
-    if (err) return {x::telem::Frame(), err};
-    return {std::move(frame), x::errors::NIL};
 }
 }
