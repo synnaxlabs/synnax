@@ -33,8 +33,7 @@ const referenceChangeName = "sy_reference_change"
 // target, as for the channels of PublishTable. It announces no link to a record of the
 // private tables, which hold records that are not resources. Call it once every table
 // with references is open: it fails when any other table that a reference points at
-// names
-// no resource type.
+// names no resource type.
 func (p *Provider) PublishReferenceChanges(
 	ctx context.Context,
 	private ...string,

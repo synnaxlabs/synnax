@@ -309,8 +309,7 @@ var _ = Describe("PublishReferenceChanges with a table of no resource type", fun
 			}
 		}
 		// The holder points at a label, which is a resource, and at an entry of the
-		// UUID
-		// table, which is not.
+		// UUID table, which is not.
 		holders = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *refHolder]{
 			DB:   db,
 			Name: "signals_test_holder",
