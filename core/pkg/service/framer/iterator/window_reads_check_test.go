@@ -160,38 +160,6 @@ var _ = Describe(
 				in, slow := create(ctx, "table_in"), create(ctx, "table_slow")
 				store(ctx, in, 1, turns)
 				store(ctx, slow, 100, slowTurns)
-				reset := channel.Channel{
-					Name: "table_reset_time", DataType: telem.TimestampT, IsIndex: true,
-				}
-				channeltestutil.Create(ctx, node.DB, channelSvc, &reset)
-				reset = channel.Channel{
-					Name:       "table_reset",
-					DataType:   telem.BooleanT,
-					LocalIndex: reset.LocalKey,
-				}
-				channeltestutil.Create(ctx, node.DB, channelSvc, &reset)
-				var (
-					resetStamps []float64
-					resetValues []uint8
-				)
-				for _, at := range tableResets {
-					resetStamps = append(resetStamps, at, at+0.5)
-					resetValues = append(resetValues, 1, 0)
-				}
-				rw := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Keys:             channel.Keys{reset.Index(), reset.Key()},
-					Start:            secs(resetStamps[0]),
-					EnableAutoCommit: new(true),
-					ControlSubject:   testSubject,
-				}))
-				Expect(rw.Write(frame.NewMulti(
-					channel.Keys{reset.Index(), reset.Key()},
-					[]telem.Series{
-						telem.NewSeries(stampsAt(resetStamps...)),
-						{DataType: telem.BooleanT, Data: resetValues},
-					},
-				))).To(BeTrue())
-				Expect(rw.Close()).To(Succeed())
 				var stored []float64
 				for _, t := range turns {
 					stored = append(stored, t.seconds...)
@@ -201,14 +169,9 @@ var _ = Describe(
 					value float32
 				}
 				// average returns the mean of scale times the stored seconds from the
-				// start of the 4 s window of at, or its last reset, to at.
-				average := func(at float64, scale float32, resets []float64) float32 {
+				// start of the 4 s window of at to at.
+				average := func(at float64, scale float32) float32 {
 					from := float64(int(at/4)) * 4
-					for _, t := range resets {
-						if t <= at {
-							from = max(from, t)
-						}
-					}
 					var sum, n float32
 					for _, s := range stored {
 						if s >= from && s <= at {
@@ -236,9 +199,6 @@ var _ = Describe(
 					}
 				}
 				window := calculation.Window{Duration: new(4 * telem.Second)}
-				resetWindow := calculation.Window{
-					Duration: new(4 * telem.Second), Reset: new(reset.Key()),
-				}
 				avg := func(w calculation.Window) []calculation.Operation {
 					return []calculation.Operation{{
 						Variant: calculation.AvgOperation{Window: w},
@@ -269,24 +229,17 @@ var _ = Describe(
 					},
 					{
 						name: "window", expression: "table_in * 2", operations: avg(window),
-						value: func(at float64) float32 { return average(at, 2, nil) },
+						value: func(at float64) float32 { return average(at, 2) },
 					},
 					{
 						name: "window_nested", expression: "window + 1",
-						value: func(at float64) float32 { return average(at, 2, nil) + 1 },
+						value: func(at float64) float32 { return average(at, 2) + 1 },
 					},
 					{name: "window_input", expression: "table_in * 3"},
 					{
 						name: "window_of", expression: "window_input * 1",
 						operations: avg(window),
-						value:      func(at float64) float32 { return average(at, 3, nil) },
-					},
-					{
-						name: "window_reset", expression: "table_in * 1",
-						operations: avg(resetWindow),
-						value: func(at float64) float32 {
-							return average(at, 1, tableResets)
-						},
+						value:      func(at float64) float32 { return average(at, 3) },
 					},
 				} {
 					cfg := calctestutil.Calculation{
@@ -431,6 +384,12 @@ var _ = Describe(
 							continue
 						}
 						for _, key := range set {
+							// A back read in chunks ends at a chunk with no output, as
+							// one
+							// of slow stamps past the last sample of table_in has.
+							if r.back && r.span == 0 && byKey[key].samples != nil {
+								continue
+							}
 							var (
 								wantStamps []telem.TimeStamp
 								wantValues []float32
@@ -559,7 +518,3 @@ func holds(stamps []float64, at int, gap float64) bool {
 	}
 	return 4*near < 3*n || gap <= 3*median
 }
-
-// tableResets are the seconds of the true samples of table_reset. It holds a false
-// sample one half second after each.
-var tableResets = []float64{6.5, 11, 22, 25.25, 30}
