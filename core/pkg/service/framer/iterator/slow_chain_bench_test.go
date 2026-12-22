@@ -20,13 +20,14 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// writeSlow writes count samples at 1 Hz to the channels, each late by up to delay.
+// writeSlow writes count samples to the channels, one each step, each late by up to
+// delay.
 func (e *benchIterEnv) writeSlow(
 	b *testing.B,
 	index *channel.Channel,
 	data []*channel.Channel,
 	count int,
-	delay telem.TimeSpan,
+	step, delay telem.TimeSpan,
 ) {
 	b.Helper()
 	keys := make(channel.Keys, 0, len(data)+1)
@@ -53,7 +54,7 @@ func (e *benchIterEnv) writeSlow(
 			n := start + i
 			// The delay changes from sample to sample in a pattern of 7.
 			late := telem.TimeSpan(1+(n*3)%7) * delay / 7
-			stamps[i] = telem.TimeStamp(n+1)*telem.SecondTS + telem.TimeStamp(late)
+			stamps[i] = telem.SecondTS.Add(telem.TimeSpan(n)*step + late)
 			values[i] = float32(n)
 		}
 		series := make([]telem.Series, 0, len(keys))
@@ -77,13 +78,23 @@ func BenchmarkIteratorCalc_SlowChain(b *testing.B) {
 	for _, stamps := range []string{"equal", "apart", "one_clock"} {
 		for _, count := range []int{1000, 2000, 4000, 86400} {
 			b.Run(fmt.Sprintf("%s/samples=%d", stamps, count), func(b *testing.B) {
-				benchSlowChain(b, stamps, count)
+				benchChain(b, stamps, count, telem.Second)
 			})
 		}
 	}
 }
 
-func benchSlowChain(b *testing.B, stamps string, count int) {
+// BenchmarkIteratorCalc_FastChain reads an hour of the same calculations of two 1 kHz
+// channels.
+func BenchmarkIteratorCalc_FastChain(b *testing.B) {
+	for _, stamps := range []string{"equal", "apart", "one_clock"} {
+		b.Run(stamps, func(b *testing.B) {
+			benchChain(b, stamps, 3_600_000, telem.Millisecond)
+		})
+	}
+}
+
+func benchChain(b *testing.B, stamps string, count int, step telem.TimeSpan) {
 	env := newBenchIterEnv(b)
 	defer env.close(b)
 	pIndex, p := env.createChannels(b, "slow_p", 1)
@@ -94,12 +105,12 @@ func benchSlowChain(b *testing.B, stamps string, count int) {
 	} else {
 		var delay telem.TimeSpan
 		if stamps == "apart" {
-			delay = 700 * telem.Millisecond
+			delay = step * 7 / 10
 		}
 		qIndex, q := env.createChannels(b, "slow_q", 1)
-		env.writeSlow(b, qIndex, q, count, delay)
+		env.writeSlow(b, qIndex, q, count, step, delay)
 	}
-	env.writeSlow(b, pIndex, p, count, 0)
+	env.writeSlow(b, pIndex, p, count, step, 0)
 	for level, expression := range []string{
 		"return " + p[0].Name + " + " + second,
 		"return slow_level_0 - " + p[0].Name,
