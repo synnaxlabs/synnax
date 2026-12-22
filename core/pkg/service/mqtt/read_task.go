@@ -114,8 +114,7 @@ func (t *readTopic) convert(payload []byte) ([]read.Sample, error) {
 // channel. It keeps its buffers from one frame to the next.
 type batch struct {
 	// ended holds the indexes and clocks whose domains end after the samples of the
-	// batch. The
-	// batch takes no more samples once it holds any.
+	// batch. The batch takes no more samples once it holds any.
 	ended channel.Keys
 	// at is the position in staged of each channel that the batch has held.
 	at     map[channel.Key]int
@@ -238,9 +237,8 @@ func (s *readSource) Open(ctx context.Context) (driver.Reader, error) {
 }
 
 // seed raises lastStamp to the last timestamp stored for each time key. After a
-// restart,
-// the broker repeats values that Cesium holds, and Cesium rejects a write inside stored
-// data.
+// restart, the broker repeats values that Cesium holds, and Cesium rejects a write
+// inside stored data.
 func (s *readSource) seed(ctx context.Context) error {
 	for _, key := range s.stored {
 		last, err := driver.LastStored(ctx, s.framer, key)

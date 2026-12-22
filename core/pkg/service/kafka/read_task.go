@@ -656,8 +656,8 @@ func (t *readTask) convert(rec *kgo.Record) {
 
 // keep sorts the group's rows by timestamp and drops the replay. A group with a time
 // drops a regression with a status. Kafka timestamps only count milliseconds, so a row
-// in the
-// millisecond of the last Kafka stamp moves to a nanosecond past the last written one.
+// in the millisecond of the last Kafka stamp moves to a nanosecond past the last
+// written one.
 func (t *readTask) keep(g *readGroup) {
 	slices.SortStableFunc(g.rows, func(a, b row) int { return cmp.Compare(a.ts, b.ts) })
 	kept := g.rows[:0]

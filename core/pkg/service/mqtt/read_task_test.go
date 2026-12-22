@@ -399,6 +399,23 @@ var _ = Describe("Read task", func() {
 				Expect(stored(ctx, data[0]).Len()).To(BeZero())
 			},
 		)
+
+		It("Should stream a channel with no index when data saving is disabled",
+			func(ctx SpecContext) {
+				bare := createBare(ctx, telem.Float64T)
+				cfg := readConfig(ctx, dev, plainEntry(
+					"plant/bare3", field("temperature", bare, ""),
+				))
+				cfg["data_saving_disabled"] = true
+				streamer := stream(ctx, channel.Keys{bare.Key()})
+				t := start(ctx, cfg)
+				broker.publish("plant/bare3", "5", false)
+				Expect(streamer.receive().Get(bare.Key())).
+					To(MatchSeriesData(telem.NewSeriesV(5.0)))
+				Expect(stored(ctx, bare).Len()).To(BeZero())
+				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
+			},
+		)
 	})
 
 	Describe("Rejected messages", func() {
