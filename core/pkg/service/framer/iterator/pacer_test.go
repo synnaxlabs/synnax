@@ -367,6 +367,19 @@ var _ = Describe("Pacer", Ordered, func() {
 			out := read(ctx, iterator.Config{
 				Keys: []channel.Key{calc.Key()},
 			}, iterator.AutoSpan)
+			show := func(name string, series []telem.Series) {
+				for _, s := range series {
+					GinkgoWriter.Printf("DIAG %s range=%v align=%v data=%v\n",
+						name, s.TimeRange, s.Alignment, s)
+				}
+			}
+			show("calc", out[calc.Key()])
+			show("calc time", timeOf(out, calc.Key()))
+			plain := read(ctx, iterator.Config{
+				Keys: []channel.Key{fast.Key(), index.Key()},
+			}, iterator.AutoSpan)
+			show("stored", plain[fast.Key()])
+			show("stored time", plain[index.Key()])
 			Expect(stamps(timeOf(out, calc.Key()))).To(Equal(
 				stampsAt(1, 30, 31, 4, 20, 21, 22, 23),
 			))
