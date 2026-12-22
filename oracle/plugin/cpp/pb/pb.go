@@ -1785,6 +1785,9 @@ func (p *Plugin) generateMapConversion(
 	}
 	forward, backward = p.generateMapLoops(field, src, dst, data)
 	if len(field.Type.TypeArgs) >= 2 {
+		if key.ResolvePrimitive(field.Type.TypeArgs[0], data.table) == "uuid" {
+			forward = strings.ReplaceAll(forward, "[k] = ", "[k.to_string()] = ")
+		}
 		backward = p.checkMapKeys(field.Type.TypeArgs[0], backward, data)
 	}
 	if !field.Optional {
@@ -1815,6 +1818,9 @@ func (p *Plugin) checkMapKeys(
 	if members, ok := stringEnumMembers(keyRef, data); ok {
 		return checkMapKey(backward, members)
 	}
+	if key.ResolvePrimitive(keyRef, data.table) == "uuid" {
+		return parseMapKey(backward)
+	}
 	if _, ref, ok := resolution.Dealias(keyRef, data.table); ok {
 		keyRef = ref
 	}
@@ -1832,6 +1838,15 @@ func narrowMapKey(backward, keyType string) string {
 	check := fmt.Sprintf(`
         auto [key, key_err] = x::pb::narrow<%s>(k);
         if (key_err) return {{}, key_err};`, keyType)
+	return strings.ReplaceAll(prependToMapLoop(backward, check), "[k] = ", "[key] = ")
+}
+
+// parseMapKey rewrites a map's backward loop so that it parses each protobuf key as a
+// UUID and returns the error of a key that does not parse.
+func parseMapKey(backward string) string {
+	check := `
+        auto [key, key_err] = x::uuid::UUID::parse(k);
+        if (key_err) return {{}, key_err};`
 	return strings.ReplaceAll(prependToMapLoop(backward, check), "[k] = ", "[key] = ")
 }
 
@@ -1907,6 +1922,9 @@ func (p *Plugin) generateMapLoops(
     }`, accessorName, name, dst)
 		return forward, backward
 	}
+	if key.ResolvePrimitive(valueType, data.table) == "uuid" {
+		return uuidMapLoops(src, dst, accessorName)
+	}
 	// An alias value converts as the type it stands for.
 	value, valueRef, dealiased := resolution.Dealias(valueType, data.table)
 
@@ -1935,6 +1953,21 @@ func (p *Plugin) generateMapLoops(
 		dst,
 	)
 
+	return forward, backward
+}
+
+// uuidMapLoops translates a map whose values are UUIDs, which proto holds as strings.
+func uuidMapLoops(src, dst, accessorName string) (forward, backward string) {
+	forward = fmt.Sprintf(
+		"for (const auto& [k, v] : %s) (*pb.mutable_%s())[k] = v.to_string()",
+		src,
+		accessorName,
+	)
+	backward = fmt.Sprintf(`for (const auto& [k, v] : pb.%s()) {
+        auto [cpp_v, err] = x::uuid::UUID::parse(v);
+        if (err) return {{}, err};
+        %s[k] = cpp_v;
+    }`, accessorName, dst)
 	return forward, backward
 }
 
