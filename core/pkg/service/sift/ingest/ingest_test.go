@@ -581,8 +581,11 @@ var _ = Describe("Engine", func() {
 				func(idx, _, _ channel.Channel) channel.Key { return idx.Key() }, 1),
 			Entry("With an earlier start of its own",
 				func(_, ch, _ channel.Channel) channel.Key { return ch.Key() }, 1),
-			Entry("With an earlier start of a channel on another index",
-				func(_, _, idle channel.Channel) channel.Key { return idle.Index() }, 0),
+			Entry(
+				"With an earlier start of a channel on another index",
+				func(_, _, idle channel.Channel) channel.Key { return idle.Index() },
+				0,
+			),
 		)
 
 		It("Should take the stored types of a channel from the start of its fill",

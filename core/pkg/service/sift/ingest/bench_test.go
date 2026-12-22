@@ -365,9 +365,7 @@ func BenchmarkBacklog(b *testing.B) {
 					ControlSubject: testSubject,
 				}))
 				MustSucceed(w.Write(benchFrame(written, start, count)))
-				if err := w.Close(); err != nil {
-					b.Fatal(err)
-				}
+				Expect(w.Close()).To(Succeed())
 			}
 			b.ReportAllocs()
 			for b.Loop() {
