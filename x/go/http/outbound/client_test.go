@@ -98,7 +98,7 @@ var _ = Describe("Client", func() {
 			c := newClient(outbound.ClientConfig{Trusted: []*url.URL{trusted}})
 			other.Scheme = "https"
 			Expect(get(ctx, c, other.String(), "")).Error().
-				To(MatchError(outbound.ErrRefused))
+				To(MatchError(ContainSubstring("request refused")))
 		})
 		It("Should refuse a name that resolves to a private address", func(
 			ctx SpecContext,
@@ -106,7 +106,7 @@ var _ = Describe("Client", func() {
 			c := newClient(outbound.ClientConfig{})
 			Expect(get(ctx, c, "https://localhost:"+serve(hello).Port(), "")).Error().
 				To(SatisfyAll(
-					MatchError(outbound.ErrRefused),
+					MatchError(ContainSubstring("request refused")),
 					MatchError(ContainSubstring("is not a public address")),
 				))
 		})
@@ -118,7 +118,7 @@ var _ = Describe("Client", func() {
 			secure.Scheme = "https"
 			c := newClient(outbound.ClientConfig{Trusted: []*url.URL{secure}})
 			Expect(get(ctx, c, plain.String(), "")).Error().To(SatisfyAll(
-				MatchError(outbound.ErrRefused),
+				MatchError(ContainSubstring("request refused")),
 				MatchError(ContainSubstring("does not use HTTPS")),
 			))
 		})
@@ -149,7 +149,7 @@ var _ = Describe("Client", func() {
 					get(ctx, proxied, "https://"+host+"/", ""),
 				).Error().
 					To(SatisfyAll(
-						MatchError(outbound.ErrRefused),
+						MatchError(ContainSubstring("request refused")),
 						MatchError(ContainSubstring("is not a public address")),
 					))
 			},
@@ -201,7 +201,7 @@ var _ = Describe("Client", func() {
 			})
 			c := newClient(outbound.ClientConfig{Trusted: []*url.URL{u}})
 			Expect(get(ctx, c, u.String(), "")).Error().
-				To(MatchError(outbound.ErrRefused))
+				To(MatchError(ContainSubstring("request refused")))
 		})
 		It("Should follow only as many as it allows", func(ctx SpecContext) {
 			u := serve(func(w http.ResponseWriter, r *http.Request) {
@@ -218,7 +218,7 @@ var _ = Describe("Client", func() {
 			c := newClient(outbound.ClientConfig{Trusted: []*url.URL{u}})
 			Expect(get(ctx, c, u.String()+"/x/x/x", "")).To(Equal("hello"))
 			Expect(get(ctx, c, u.String()+"/x/x/x/x", "")).Error().To(SatisfyAll(
-				MatchError(outbound.ErrRefused),
+				MatchError(ContainSubstring("request refused")),
 				MatchError(ContainSubstring("over 3 redirects")),
 			))
 		})

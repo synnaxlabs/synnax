@@ -132,9 +132,9 @@ export class Client {
   }
 
   /**
-   * Deletes the avatar of the caller, or of another user when the caller may delete that
-   * user. The user's next login through a provider then copies the provider's picture.
-   * Does nothing for a user with no avatar.
+   * Deletes the avatar of the caller, or of another user when the caller may delete
+   * that user. The user's next login through a provider then copies the provider's
+   * picture. Does nothing for a user with no avatar.
    * @throws {AccessDeniedError} if the caller may not change the user's avatar.
    */
   async reset({ user: key }: UserParams = {}): Promise<void> {

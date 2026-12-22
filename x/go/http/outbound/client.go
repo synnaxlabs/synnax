@@ -28,8 +28,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// ErrRefused is returned for a request that breaks a rule of the client.
-var ErrRefused = errors.New("request refused")
+// errRefused is the cause of the error for a request that breaks a rule of the client.
+var errRefused = errors.New("request refused")
 
 // ClientConfig is the configuration for a client.
 type ClientConfig struct {
@@ -81,11 +81,11 @@ func (c ClientConfig) Validate() error {
 	return v.Error()
 }
 
-// NewClient returns an HTTP client that refuses, with [ErrRefused], a request or a
-// redirect to an address that is not public, and one over plain HTTP. It checks each
-// address after the name resolves, so a name that changes its address cannot pass. The
-// client sends an Authorization header only to the origin of the first request. It
-// keeps no connection open between requests.
+// NewClient returns an HTTP client that refuses a request or a redirect to an address
+// that is not public, and one over plain HTTP. It checks each address after the name
+// resolves, so a name that changes its address cannot pass. The client sends an
+// Authorization header only to the origin of the first request. It keeps no connection
+// open between requests.
 func NewClient(cfgs ...ClientConfig) (*http.Client, error) {
 	cfg, err := config.New(ClientConfig{
 		Proxy:        http.ProxyFromEnvironment,
@@ -137,7 +137,7 @@ type guard struct {
 
 func (g guard) checkRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) > g.cfg.MaxRedirects {
-		return errors.Wrapf(ErrRefused, "over %d redirects", g.cfg.MaxRedirects)
+		return errors.Wrapf(errRefused, "over %d redirects", g.cfg.MaxRedirects)
 	}
 	// The standard client keeps the header for a subdomain of the first host.
 	if Origin(req.URL) != Origin(via[0].URL) {
@@ -183,13 +183,13 @@ func (g guard) check(u *url.URL) error {
 		return nil
 	}
 	if !strings.EqualFold(u.Scheme, "https") {
-		return errors.Wrapf(ErrRefused, "%s does not use HTTPS", Origin(u))
+		return errors.Wrapf(errRefused, "%s does not use HTTPS", Origin(u))
 	}
 	if g.addresses.Contains(address(u)) {
 		return nil
 	}
 	if ip, err := netip.ParseAddr(u.Hostname()); err == nil && !public(ip) {
-		return errors.Wrapf(ErrRefused, "%s is not a public address", ip)
+		return errors.Wrapf(errRefused, "%s is not a public address", ip)
 	}
 	return nil
 }
@@ -198,10 +198,10 @@ func (g guard) check(u *url.URL) error {
 func checkAddress(addr string) error {
 	resolved, err := netip.ParseAddrPort(addr)
 	if err != nil {
-		return errors.Wrapf(ErrRefused, "cannot read the address %q", addr)
+		return errors.Wrapf(errRefused, "cannot read the address %q", addr)
 	}
 	if !public(resolved.Addr()) {
-		return errors.Wrapf(ErrRefused, "%s is not a public address", resolved.Addr())
+		return errors.Wrapf(errRefused, "%s is not a public address", resolved.Addr())
 	}
 	return nil
 }
