@@ -361,14 +361,15 @@ var _ = Describe("A crash during the delete of a converted channel", func() {
 			[]string{undone}),
 	)
 
-	It("Should remove a leftover directory at the next open after each failed read of "+
-		"it in an open", func(ctx SpecContext) {
-		const cut = "999"
-		image := markedImage(ctx)
-		writeInPlace(image, path.Join(cut, "00000000000003e7.seg"), []byte{1})
-		syncAll(image, "")
-		dirs := []string{cut, channelKeyToPath(data)}
-		for _, method := range []string{"List", "Exists"} {
+	DescribeTable(
+		"Should remove a leftover directory at the next open after each failed read of "+
+			"it in an open",
+		func(ctx SpecContext, method string) {
+			const cut = "999"
+			image := markedImage(ctx)
+			writeInPlace(image, path.Join(cut, "00000000000003e7.seg"), []byte{1})
+			syncAll(image, "")
+			dirs := []string{cut, channelKeyToPath(data)}
 			failed := 0
 			for nth := 1; ; nth++ {
 				calls := 0
@@ -412,8 +413,10 @@ var _ = Describe("A crash during the delete of a converted channel", func() {
 				}
 			}
 			Expect(failed).To(BeNumerically(">", 0))
-		}
-	})
+		},
+		Entry("of its files", "List"),
+		Entry("of whether it holds a file", "Exists"),
+	)
 
 	It("Should set the mark aside in an undo, so that a new conversion keeps the "+
 		"channel", func(ctx SpecContext) {
