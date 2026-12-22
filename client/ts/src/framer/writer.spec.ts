@@ -621,6 +621,7 @@ describe("Writer", () => {
         { key: 1048580, name: "keyed" },
         { key: 1048590, name: "1048590" },
         { key: 1048600, name: "only_key" },
+        { key: 1048610, name: "0" },
       ].map((ch) =>
         channel.payloadZ.parse({ ...ch, dataType: DataType.FLOAT64, index: 9 }),
       );
@@ -704,11 +705,34 @@ describe("Writer", () => {
         expect(sent[1].config).toEqual({ keys: [4], authorities: [200] });
       });
 
-      it("should fail a one-shot write of digits that are a name and no key", async () => {
+      it("should reach a key by a map or a number when a name holds its digits", async () => {
         const { recorder, sent } = createRecorder();
-        await expect(recorder.write(0, { "2024": [1] })).rejects.toThrow(
-          "no channel 2024",
+        const writer = await recorder.openWriter({ channels: [6, 1048580] });
+        await writer.setAuthority(
+          new Map([
+            [1048580, 200],
+            [6, 100],
+          ]),
         );
+        expect(sent[1].config).toEqual({ keys: [1048580, 6], authorities: [200, 100] });
+        await writer.write(1048580, [1]);
+        expect(sent[2].frame.keys).toEqual([1048580]);
+        await expect(writer.setAuthority({ 1048580: 200 })).rejects.toThrow(
+          "1048580 is the name of channel 6",
+        );
+        expect(sent).toHaveLength(3);
+      });
+
+      it("should read a property of digits below every key as a name in a one-shot write", async () => {
+        const { recorder, sent, topLevel } = createRecorder();
+        await recorder.write(0, { "2024": [1] });
+        expect(sent[0].config.keys).toEqual([5]);
+        expect(topLevel).toEqual([]);
+      });
+
+      it("should not write a property of 0 to a channel with the name 0", async () => {
+        const { recorder, sent } = createRecorder();
+        await expect(recorder.write(0, { 0: [1] })).rejects.toThrow("no channel 0");
         expect(sent).toHaveLength(0);
       });
 
@@ -736,7 +760,7 @@ describe("Writer", () => {
         expect(topLevel).toEqual([["1048590", "1048600"]]);
         expect(
           sent.filter(({ config }) => config != null).map(({ config }) => config.keys),
-        ).toEqual([[1048580], [6], [3, 1], [3, 1048590, 1048600]]);
+        ).toEqual([[1048580], [6], [4, 1], [4, 1048590, 1048600]]);
       });
 
       it("should send the time of each group under the clock that the Core gave it", async () => {

@@ -176,6 +176,7 @@ export interface CommitResult {
 const authorityParamsZ = z
   .tuple([
     z.union([
+      z.map(channel.lookupZ, control.authorityZ),
       z.record(channel.lookupZ, control.authorityZ),
       channel.lookupZ,
       control.authorityZ,
@@ -183,6 +184,8 @@ const authorityParamsZ = z
     control.authorityZ.optional(),
   ])
   .transform(([value, authority]) => {
+    if (value instanceof Map)
+      return { channels: [...value.keys()], authorities: [...value.values()] };
     if (z.validate(control.authorityZ, value))
       return { channels: [], authorities: [value] };
     if (z.validate(channel.lookupZ, value)) {
@@ -197,7 +200,8 @@ const authorityParamsZ = z
 
 /**
  * Arguments to `Writer.setAuthority`: one authority for every channel, one channel and
- * its authority, or a record of channel to authority.
+ * its authority, or a map or a record of channel to authority. A record makes each key a
+ * string, so a key that is also the name of another channel of the writer needs a map.
  */
 export type AuthorityParams = z.input<typeof authorityParamsZ>;
 

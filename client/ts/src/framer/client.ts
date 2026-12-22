@@ -58,6 +58,16 @@ export interface WriteChannelOptions extends WriteOptions {
   time?: CrudeSeries;
 }
 
+// The lookup of a property of a record in a one-shot write. No channel has a key below
+// MIN_KEY, so such digits are a path. 0 stays a key that finds no channel: it is the key
+// of a channel that was never created.
+const propertyLookup = (property: string): channel.Lookup => {
+  const lookup = channel.recordLookup(property);
+  if (typeof lookup === "string" || lookup === 0 || lookup >= channel.MIN_KEY)
+    return lookup;
+  return property;
+};
+
 /** Config for {@link Client}. */
 export interface ClientConfig {
   stream: WebSocketClient;
@@ -214,7 +224,7 @@ export class Client {
     const w = await this.openWriter({
       start,
       channels: channelsOfWrite(
-        isRecord ? Object.keys(channels).map(channel.recordLookup) : channels,
+        isRecord ? Object.keys(channels).map(propertyLookup) : channels,
       ),
       arrivalTimed,
       mode: WriterMode.Persist,
@@ -239,8 +249,8 @@ export class Client {
   // another channel, since the data could go to the wrong one.
   private async checkProperties(properties: string[]): Promise<void> {
     const digits = properties.filter((p) => {
-      const lookup = channel.recordLookup(p);
-      return typeof lookup === "number" && lookup >= channel.MIN_KEY;
+      const lookup = propertyLookup(p);
+      return typeof lookup === "number" && lookup !== 0;
     });
     if (digits.length === 0) return;
     const named = await this.cfg.retrieveTopLevel(digits);

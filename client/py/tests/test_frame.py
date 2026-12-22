@@ -1364,16 +1364,18 @@ class TestWriteFrameAdapter:
     @pytest.mark.parametrize(
         ("data", "want"),
         [
-            ({"65539": [1]}, [65539]),
-            (pd.DataFrame({"65539": [1]}), [65539]),
+            ({"1048576": [1]}, [1048576]),
+            (pd.DataFrame({"1048576": [1]}), [1048576]),
+            ({"1048575": [1], "2024": [1]}, ["1048575", "2024"]),
+            ({"0": [1]}, [0]),
             ({"4294967296": [1]}, ["4294967296"]),
             (["65539"], ["65539"]),
             ("65539", ["65539"]),
         ],
     )
     def test_channels_of_write_with_digits(self, data: Any, want: list[Any]) -> None:
-        """Should open a write on a key for a record label of digits, and on a path for
-        any other string.
+        """Should open a write on a key for a record label of digits that can be a key,
+        and on a path for any other string.
         """
         assert channels_of_write(data) == want
 
@@ -1408,14 +1410,23 @@ class TestWriteFrameAdapter:
 
     @pytest.mark.parametrize("table", [False, True])
     def test_one_shot_write_of_digits_that_are_only_a_name(self, table: bool) -> None:
-        """Should fail and open no stream when a label of digits is the name of a
-        channel and the key of none.
+        """Should write to the channel that a label below every key names, except 0,
+        which is the key of a channel that was never created.
         """
-        client, stream = self.one_shot_client(self.float_channel(65538, "2024"))
-        data: Any = {"2024": [1.0]}
-        with pytest.raises(sy.NotFoundError, match="2024"):
-            client.write(0, pd.DataFrame(data) if table else data)
+        client, stream = self.one_shot_client(
+            self.float_channel(65538, "2024"), self.float_channel(65540, "0")
+        )
+        unset: Any = {"0": [1.0]}
+        with pytest.raises(sy.NotFoundError, match="0"):
+            client.write(0, pd.DataFrame(unset) if table else unset)
         assert stream.mock_calls == []
+        send = stream.with_codec.return_value.stream.return_value.send
+        send.side_effect = ConnectionError("sent")
+        named: Any = {"2024": [1.0]}
+        with pytest.raises(ConnectionError, match="sent"):
+            client.write(0, pd.DataFrame(named) if table else named)
+        (request,) = send.call_args.args
+        assert request.config.keys == [65538]
 
     @pytest.mark.parametrize("form", [dict, pd.DataFrame, sy.Frame])
     @pytest.mark.parametrize("keyed", [False, True])

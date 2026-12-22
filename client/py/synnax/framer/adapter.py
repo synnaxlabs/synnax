@@ -223,6 +223,17 @@ def _is_record(data: object) -> bool:
     return isinstance(data, Mapping) or is_dataframe(data)
 
 
+def _label_lookup(label: str) -> channel.Lookup:
+    """Returns the lookup of a string label of a one-shot write. No channel has a key
+    below MIN_KEY, so such digits are a path. 0 stays a key that finds no channel: it is
+    the key of a channel that was never created.
+    """
+    lookup = channel.record_lookup(label)
+    if isinstance(lookup, str) or lookup == 0 or lookup >= channel.MIN_KEY:
+        return lookup
+    return label
+
+
 def channels_of_write(data: channel.Params | CrudeFrame[K]) -> channel.Params:
     """Returns the channels that a writer opens on for one write of data.
 
@@ -232,9 +243,7 @@ def channels_of_write(data: channel.Params | CrudeFrame[K]) -> channel.Params:
     if isinstance(columns, (str, channel.Key, channel.Payload)):
         columns = [columns]
     if _is_record(data):
-        columns = [
-            channel.record_lookup(c) if isinstance(c, str) else c for c in columns
-        ]
+        columns = [_label_lookup(c) if isinstance(c, str) else c for c in columns]
     channels = [c for c in columns if c != TIME]
     if len(channels) == 0 and len(columns) > 0:
         raise _no_clock_error()
@@ -257,8 +266,8 @@ def check_labels_of_write(
     keys: dict[str, channel.Key] = {}
     for label in columns:
         if isinstance(label, str):
-            key = channel.record_lookup(label)
-            if isinstance(key, channel.Key) and key >= channel.MIN_KEY:
+            key = _label_lookup(label)
+            if isinstance(key, channel.Key) and key != 0:
                 keys[label] = key
     if len(keys) == 0:
         return
