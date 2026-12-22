@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -37,15 +38,20 @@ type readTurn struct {
 }
 
 // historyRead is one way to read the bounds from from to to. A read with a span takes
-// steps of it, and one with none takes steps of chunk samples.
+// steps of it, and one with none takes steps of chunk samples. A back read goes from to
+// to from.
 type historyRead struct {
 	from, to float64
 	chunk    int64
 	span     telem.TimeSpan
+	back     bool
 }
 
 func (r historyRead) String() string {
-	return fmt.Sprintf("%v s to %v s, chunk %d, span %v", r.from, r.to, r.chunk, r.span)
+	return fmt.Sprintf(
+		"%v s to %v s, chunk %d, span %v, back %v",
+		r.from, r.to, r.chunk, r.span, r.back,
+	)
 }
 
 // historyReads returns each way of the table to read the bounds of its data.
@@ -62,6 +68,14 @@ func historyReads() []historyRead {
 			} {
 				reads = append(reads, historyRead{from: from, to: to, span: span})
 			}
+			for _, chunk := range []int64{0, 1, 3, 16} {
+				reads = append(
+					reads, historyRead{from: from, to: to, chunk: chunk, back: true},
+				)
+			}
+			reads = append(reads, historyRead{
+				from: from, to: to, span: 3 * telem.Second, back: true,
+			})
 		}
 	}
 	return reads
@@ -333,7 +347,12 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 								steps = int(60*telem.Second/span) + 2
 							}
 						}
-						Expect(iter.SeekFirst()).To(BeTrue())
+						seek, step := iter.SeekFirst, iter.Next
+						if r.back {
+							seek, step = iter.SeekLast, iter.Prev
+						}
+						Expect(seek()).To(BeTrue())
+						var private []channel.Key
 						for i := 0; ; i++ {
 							if i == steps {
 								if r.span == 0 {
@@ -341,11 +360,21 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 								}
 								break
 							}
-							if !iter.Next(span) {
+							if !step(span) {
 								if r.span == 0 {
 									break
 								}
 								continue
+							}
+							// The keys below 2^20 are of no stored channel.
+							for key, s := range iter.Value().Entries() {
+								for _, k := range []channel.Key{
+									key, channel.Key(s.Clock),
+								} {
+									if k != 0 && k < 1<<20 {
+										private = append(private, k)
+									}
+								}
 							}
 							for _, key := range set {
 								var ok bool
@@ -363,6 +392,9 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 							fail("error %v", err)
 						}
 						Expect(iter.Close()).To(Succeed())
+						if len(private) > 0 {
+							fail("the frames hold the private keys %v", private)
+						}
 						if !timed {
 							fail("a series has no stamps")
 							continue
@@ -380,6 +412,10 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 										byKey[key](float32(s)),
 									)
 								}
+							}
+							if r.back {
+								// A back read gives the last step first.
+								sort.Stable(byStamp{stamps[key], values[key]})
 							}
 							if !slices.Equal(stamps[key], wantStamps) {
 								got := make([]float64, len(stamps[key]))
@@ -413,15 +449,15 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 				Expect(wrong).To(BeEmpty(), "%d faults in %d reads, the first:\n%s",
 					len(wrong), count, strings.Join(shown, "\n"))
 			},
-			Entry("of one session", SpecTimeout(2*time.Minute),
+			Entry("of one session", SpecTimeout(4*time.Minute),
 				[]readTurn{{0, span(1, 40)}},
 				[]readTurn{{0, everyTwo(0, 30)}},
 			),
-			Entry("of one session with gaps", SpecTimeout(2*time.Minute),
+			Entry("of one session with gaps", SpecTimeout(4*time.Minute),
 				[]readTurn{{0, span(1, 9)}, {1, span(14, 14)}, {2, span(20, 45)}},
 				[]readTurn{{0, everyTwo(0, 30)}},
 			),
-			Entry("of two sessions in turn", SpecTimeout(2*time.Minute),
+			Entry("of two sessions in turn", SpecTimeout(4*time.Minute),
 				[]readTurn{
 					{0, span(1, 7)},
 					{1, span(8, 12)},
@@ -433,7 +469,7 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 				},
 				[]readTurn{{0, everyTwo(0, 30)}},
 			),
-			Entry("of three sessions in turn with gaps", SpecTimeout(2*time.Minute),
+			Entry("of three sessions in turn with gaps", SpecTimeout(4*time.Minute),
 				[]readTurn{
 					{0, span(1, 6)},
 					{1, span(9, 11)},
@@ -452,6 +488,19 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 		)
 	},
 )
+
+// byStamp sorts values by their stamps.
+type byStamp struct {
+	stamps []telem.TimeStamp
+	values []float32
+}
+
+func (b byStamp) Len() int           { return len(b.stamps) }
+func (b byStamp) Less(i, j int) bool { return b.stamps[i] < b.stamps[j] }
+func (b byStamp) Swap(i, j int) {
+	b.stamps[i], b.stamps[j] = b.stamps[j], b.stamps[i]
+	b.values[i], b.values[j] = b.values[j], b.values[i]
+}
 
 // everyTwo returns the seconds 0.5, 2.5, and so on from position first to last.
 func everyTwo(first, last int) []float64 {
