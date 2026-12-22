@@ -39,6 +39,20 @@ var _ = Describe("Load", func() {
 		Eventually(s.Count).ShouldNot(Equal(count))
 	})
 
+	// start opens and runs an empty state whose log makes each Reserve durable at once,
+	// so its writers get segments.
+	start := func(opts ...func(*state.Config)) (*appended, *state.State) {
+		GinkgoHelper()
+		a := &appended{}
+		cfg := config(a)
+		for _, opt := range opts {
+			opt(&cfg)
+		}
+		s := MustSucceed(state.Open(cfg, head(5, 3)))
+		a.s = s
+		run(s)
+		return a, s
+	}
 	// open opens a writer of clock and data, and returns a function that commits one
 	// sample of both at a second.
 	open := func(
@@ -116,8 +130,7 @@ var _ = Describe("Load", func() {
 		"Should give one state of a clock and its key while their writer and "+
 			"a writer of other keys commit",
 		func(ctx SpecContext, others, n int) {
-			s := MustSucceed(state.Open(config(&appended{}), head(1<<40, 1<<30)))
-			run(s)
+			_, s := start()
 			var (
 				stop    atomic.Bool
 				writers sync.WaitGroup
@@ -155,10 +168,7 @@ var _ = Describe("Load", func() {
 				f()
 			}()
 		}
-		cfg := config(&appended{})
-		cfg.Executor = execute
-		s := MustSucceed(state.Open(cfg, head(1<<40, 1<<30)))
-		run(s)
+		_, s := start(func(cfg *state.Config) { cfg.Executor = execute })
 		var (
 			stop    atomic.Bool
 			writers sync.WaitGroup
@@ -193,20 +203,19 @@ var _ = Describe("Load", func() {
 	It("Should give one state of a clock and its key while they come and go", func(
 		ctx SpecContext,
 	) {
-		s := MustSucceed(state.Open(config(&appended{}), head(1<<40, 1<<30)))
-		run(s)
+		a, s := start()
 		var (
 			stop    atomic.Bool
 			changes sync.WaitGroup
 		)
 		changes.Go(func() {
 			defer GinkgoRecover()
-			for sequence := uint64(1); !stop.Load(); sequence++ {
+			for !stop.Load() {
 				w, commit := open(ctx, s, 1, 2)
 				commit(1)
 				Expect(w.Close()).To(Succeed())
-				Expect(s.Durable(
-					sequence, []log.Record{&log.Drop{Key: 2}, &log.Drop{Key: 1}},
+				Expect(a.durable(
+					[]log.Record{&log.Drop{Key: 2}, &log.Drop{Key: 1}},
 				)).To(Succeed())
 			}
 			Expect(s.Settle()).To(Succeed())
