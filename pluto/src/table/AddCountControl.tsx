@@ -38,6 +38,7 @@ export const AddCountControl = ({
         value={count}
         onChange={setCount}
         bounds={COUNT_BOUNDS}
+        integer
         size="tiny"
         showDragHandle={false}
         className={CSS.B("table-add-count-input")}

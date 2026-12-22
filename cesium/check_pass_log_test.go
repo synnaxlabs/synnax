@@ -194,11 +194,7 @@ func startPass(
 	opts ...cesium.Option,
 ) (db *cesium.DB, closeDB func()) {
 	GinkgoHelper()
-	db = openDBOnFS(
-		ctx,
-		fs,
-		append([]cesium.Option{cesium.WithPointerLog()}, opts...)...,
-	)
+	db = openDBOnFS(ctx, fs, opts...)
 	opened()
 	stop := StartRun(db.Run)
 	closeOnce := sync.OnceValue(func() error {
@@ -762,7 +758,6 @@ var _ = Describe("Check pass on the pointer log", func() {
 				ctx,
 				"",
 				cesium.WithFS(image),
-				cesium.WithPointerLog(),
 				cesium.WithReadsChecked(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithInstrumentation(ins),
@@ -928,7 +923,6 @@ var _ = Describe("Check pass on the pointer log", func() {
 			db := openDBOnFS(
 				ctx,
 				failing,
-				cesium.WithPointerLog(),
 				cesium.WithInstrumentation(ins),
 				cesium.WithErrorHandler(func(error) {}),
 			)

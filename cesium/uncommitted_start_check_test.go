@@ -94,20 +94,17 @@ var _ = Describe("Check: a writer of data whose start the clock wrote and did no
 		}
 		Expect(reports).To(reported)
 	},
-		Entry("old layout, no commit", false, []int64{10, 11, 12, 13}, BeEmpty()),
 		Entry(
 			"pointer log, a commit of each write",
 			true,
 			[]int64{10, 11, 12, 13},
 			BeEmpty(),
-			cesium.WithPointerLog(),
 		),
 		Entry(
 			"pointer log, no commit",
 			false,
 			[]int64{10, 11, 12, 13},
 			BeEmpty(),
-			cesium.WithPointerLog(),
 		),
 	)
 })

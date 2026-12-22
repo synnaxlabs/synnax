@@ -355,14 +355,11 @@ func (w Writer) heal(
 	if err != nil || len(moves) == 0 {
 		return err
 	}
-	opts := []gorp.RetargetOption{
-		gorp.RetargetOnly(w.svc.retargets()),
-		gorp.RetargetFromMissing(),
-	}
+	opts := []gorp.RetargetOption{gorp.RetargetFromMissing()}
 	if keep != nil {
 		opts = append(opts, gorp.RetargetKeep(keep))
 	}
-	if err = w.svc.table.Retarget(ctx, w.tx, moves, opts...); err != nil {
+	if err = w.retarget(ctx, moves, w.svc.retargets(), opts...); err != nil {
 		return err
 	}
 	dead := make([]Key, 0, len(moves))
@@ -372,6 +369,18 @@ func (w Writer) heal(
 	return w.svc.tombstones.table.NewDelete().
 		Where(gorp.MatchKeys[Key, *Tombstone](dead...)).
 		Exec(ctx, w.tx)
+}
+
+// retarget moves the holders of each channel in moves, through the references that only
+// accepts, onto the channel that moves maps it to, with opts.
+func (w Writer) retarget(
+	ctx context.Context,
+	moves map[Key]Key,
+	only func(gorp.ReferenceID) bool,
+	opts ...gorp.RetargetOption,
+) error {
+	opts = append(opts, gorp.RetargetOnly(only))
+	return w.svc.table.Retarget(ctx, w.tx, moves, opts...)
 }
 
 // takenTombstones maps the deleted channel of each tombstone at the path of one of
@@ -427,10 +436,8 @@ type Heal struct {
 
 // Heals returns the heals that Writer.Heal makes after each channel in moves moves to
 // the folder that it maps to, or out of any folder for nil, and each channel in renames
-// takes the name that it maps to, as snap sees them, sorted by tombstone key. An index
-// that a moved channel takes along, as Writer.Apply moves it, counts as moved to the
-// same folder. A channel that keeps its path heals nothing. Until Service.Heal runs,
-// Heals returns none.
+// takes the name that it maps to, as snap sees them, sorted by tombstone key. A channel
+// that keeps its path heals nothing. Until Service.Heal runs, Heals returns none.
 func (s *Service) Heals(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -482,136 +489,22 @@ func (s *Service) Heals(
 	return heals, nil
 }
 
-// Displaced returns the keys of the free indexes that Writer.SetGroup deletes when it
-// moves each channel in moves to the folder that it maps to, or out of any folder for
-// nil, as snap sees them, sorted. A calculated channel that takes its index along
-// deletes each free index at the index's new path that no record holds and that is not
-// a key of moves.
-func (s *Service) Displaced(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	moves map[Key]*group.Key,
-) (Keys, error) {
-	if len(moves) == 0 {
-		return nil, nil
-	}
-	keys := slices.Collect(maps.Keys(moves))
-	var moving []Channel
-	if err := s.NewRetrieve().
-		Where(MatchKeys(keys...)).
-		Entries(&moving).
-		Exec(ctx, snap); err != nil {
-		return nil, err
-	}
-	moved := set.New(keys...)
-	gone := make(set.Set[Key])
-	for _, c := range moving {
-		from := c.Group
-		c.Group = moves[c.Key()]
-		takes, err := s.takesIndex(ctx, snap, c.Key(), from, c)
-		if err != nil {
-			return nil, err
-		}
-		if !takes {
-			continue
-		}
-		at, err := s.displaced(ctx, snap, c, moved)
-		if err != nil {
-			return nil, err
-		}
-		gone.Add(at...)
-	}
-	return slices.Sorted(maps.Keys(gone)), nil
-}
-
-// displaced returns the keys of the free indexes at the new path of the index that ch,
-// a calculated channel, takes along, as snap sees them: each that no record holds and
-// that moved does not contain.
-func (s *Service) displaced(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	ch Channel,
-	moved set.Set[Key],
-) (Keys, error) {
-	var idx Channel
-	if err := gorp.BindValue(s.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, *Channel](ch.Index())), &idx).
-		Exec(ctx, snap); err != nil {
-		return nil, err
-	}
-	var atPath []Channel
-	if err := s.NewRetrieve().
-		Where(MatchSiblings(siblingOf(ch.Group, idx.Name))).
-		Entries(&atPath).
-		Exec(ctx, snap); err != nil {
-		return nil, err
-	}
-	var gone Keys
-	for _, c := range atPath {
-		if c.Key() == idx.Key() || moved.Contains(c.Key()) || !isFreeIndex(c) {
-			continue
-		}
-		deps, err := s.table.Dependents(ctx, snap, c.Key())
-		if err != nil {
-			return nil, err
-		}
-		if len(deps) == 0 {
-			gone = append(gone, c.Key())
-		}
-	}
-	return gone, nil
-}
-
-// Moving returns moves with each index that a moved channel takes along, as
-// Writer.Apply moves it, mapped to the folder of its channel, as snap sees them.
-func (s *Service) Moving(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	moves map[Key]*group.Key,
-) (map[Key]*group.Key, error) {
-	var moving []Channel
-	if err := s.NewRetrieve().
-		Where(MatchKeys(slices.Collect(maps.Keys(moves))...)).
-		Entries(&moving).
-		Exec(ctx, snap); err != nil {
-		return nil, err
-	}
-	to := maps.Clone(moves)
-	for _, c := range moving {
-		from := c.Group
-		c.Group = moves[c.Key()]
-		takes, err := s.takesIndex(ctx, snap, c.Key(), from, c)
-		if err != nil {
-			return nil, err
-		}
-		if takes {
-			to[c.Index()] = c.Group
-		}
-	}
-	return to, nil
-}
-
-// arrivals maps the new path of each channel that moves or renames takes off its path,
-// and of each index that a moved channel takes along, to the key of that channel or
-// index.
+// arrivals maps the new path of each channel that moves or renames takes off its path
+// to the key of that channel.
 func (s *Service) arrivals(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	moves map[Key]*group.Key,
 	renames map[Key]string,
 ) (map[path]Key, error) {
-	to, err := s.Moving(ctx, snap, moves)
-	if err != nil {
-		return nil, err
-	}
-	keys := slices.Collect(maps.Keys(to))
+	keys := slices.Collect(maps.Keys(moves))
 	for k := range renames {
-		if _, ok := to[k]; !ok {
+		if _, ok := moves[k]; !ok {
 			keys = append(keys, k)
 		}
 	}
 	var changing []Channel
-	if err = s.NewRetrieve().
+	if err := s.NewRetrieve().
 		Where(MatchKeys(keys...)).
 		Entries(&changing).
 		Exec(ctx, snap); err != nil {
@@ -619,7 +512,7 @@ func (s *Service) arrivals(
 	}
 	arrivals := make(map[path]Key, len(changing))
 	for _, c := range changing {
-		g, moved := to[c.Key()]
+		g, moved := moves[c.Key()]
 		if !moved {
 			g = c.Group
 		}

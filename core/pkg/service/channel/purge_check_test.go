@@ -36,10 +36,9 @@ var _ = Describe("Purge check", func() {
 		StartRun(tsDB.Run)
 		return testutil.NewNode(ctx, distribution.LayerConfig{
 			Storage: &storage.Layer{
-				KV:                base.KV,
-				TS:                tsDB,
-				Gorp:              base.Gorp,
-				PointerLogEnabled: true,
+				KV:   base.KV,
+				TS:   tsDB,
+				Gorp: base.Gorp,
 			},
 		})
 	}

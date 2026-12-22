@@ -96,10 +96,9 @@ var _ = Describe("Reduced read after a failed seek", func() {
 				Aggregation: telem.AggregationAverage,
 			}}))).To(Equal([]cesium.ChannelKey{data, late}))
 		},
-		Entry("on a fresh iterator on the old layout", nil, false),
 		Entry("on a fresh iterator on the pointer log",
-			[]cesium.Option{cesium.WithPointerLog()}, false),
+			nil, false),
 		Entry("on a reused iterator on the pointer log",
-			[]cesium.Option{cesium.WithPointerLog()}, true),
+			nil, true),
 	)
 })

@@ -56,9 +56,8 @@ func entries(dir string) []string {
 func writeNewerLayout(ctx context.Context, dir string) {
 	GinkgoHelper()
 	l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-		Dirname:           dir,
-		Version:           "0.0.0",
-		PointerLogEnabled: new(true),
+		Dirname: dir,
+		Version: "0.0.0",
 	}))
 	stop := StartRun(l.Run)
 	write(ctx, l, 10, indexCh.Key)
@@ -188,9 +187,8 @@ var _ = Describe("Recorded version", func() {
 		openAt(ctx, dir, "0.62.0")
 		writeNewerLayout(ctx, dir)
 		l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname:           dir,
-			Version:           "0.64.0",
-			PointerLogEnabled: new(true),
+			Dirname: dir,
+			Version: "0.64.0",
 		}))
 		Expect(MustSucceed(l.TS.Read(ctx, telem.TimeRangeMax, indexCh.Key)).Len()).
 			To(BeEquivalentTo(3))

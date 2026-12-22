@@ -27,7 +27,7 @@ var _ = Describe(
 	func() {
 		It("Should end the domain of the clock after the writer writes it, and store "+
 			"the samples of the writer before and after the end", func(ctx SpecContext) {
-			n, channels, writers := openServices(ctx, true)
+			n, channels, writers := openServices(ctx)
 			idx := channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.TimestampT,

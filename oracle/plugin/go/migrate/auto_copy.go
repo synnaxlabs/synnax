@@ -1350,14 +1350,22 @@ func (c *collector) sliceFunc(
 		NewTypeName: newTypeName,
 		Kind:        "cast",
 	}
-	if !c.stillArray(typ) || !equalSize(oldSize, newSize) {
+	hand := func() funcData {
 		call := "migrate" + goName
 		fd.Kind, fd.HandCall, fd.HandValue = "hand", call, c.valueSteps.Contains(call)
 		return fd
 	}
+	if !c.stillArray(typ) || !equalSize(oldSize, newSize) {
+		return hand()
+	}
 	elemResolved, ok := c.resolveRef(elemRef)
 	if !ok {
 		elemResolved, ok = c.oldTable.Lookup(typ.Namespace, elemRef.Name)
+	}
+	// The auto-copy converts only one level, so a nested list or map that holds a
+	// changed type needs a hand-written step too.
+	if ok && isBuiltinGeneric(elemResolved) && !c.keepsGoTypes(elemRef) {
+		return hand()
 	}
 	if !ok || c.isSameType(elemResolved) {
 		return fd
@@ -1448,6 +1456,9 @@ func (c *collector) classifySlice(
 	if !ok {
 		return classification{inline: accessor}
 	}
+	if isBuiltinGeneric(elemResolved) {
+		return c.classifyNested(elemRef, accessor)
+	}
 	// Element types the incoming version aliases to their predecessors make the two
 	// slice types identical, so the value assigns directly.
 	if c.isSameType(elemResolved) {
@@ -1480,7 +1491,13 @@ func (c *collector) classifyMap(
 	keyRef, valRef resolution.TypeRef, accessor, goName string,
 ) classification {
 	valResolved, ok := c.resolveRef(valRef)
-	if !ok || c.isSameType(valResolved) {
+	if !ok {
+		return classification{inline: accessor}
+	}
+	if isBuiltinGeneric(valResolved) {
+		return c.classifyNested(valRef, accessor)
+	}
+	if c.isSameType(valResolved) {
 		return classification{inline: accessor}
 	}
 	keyGo, ok := typemap.PrimitiveGoType(keyRef.Name)
@@ -1495,6 +1512,39 @@ func (c *collector) classifyMap(
 		Type:     "map[" + keyGo + "]" + c.resolveNewTypeName(valResolved),
 		ElemExpr: c.requireFunc(valResolved) + "(ctx, v)",
 	}}
+}
+
+// classifyNested copies a list or map held in another list or map when every type it
+// holds keeps its Go type. Else it leaves the field to the hand-written migration,
+// since the auto-copy converts only one level.
+func (c *collector) classifyNested(
+	ref resolution.TypeRef,
+	accessor string,
+) classification {
+	if c.keepsGoTypes(ref) {
+		return classification{inline: accessor}
+	}
+	return classification{omit: true}
+}
+
+// keepsGoTypes reports whether both versions denote ref and each type it holds with one
+// Go type.
+func (c *collector) keepsGoTypes(ref resolution.TypeRef) bool {
+	for _, arg := range ref.TypeArgs {
+		if !c.keepsGoTypes(arg) {
+			return false
+		}
+	}
+	resolved, ok := c.resolveRef(ref)
+	if !ok || isBuiltinGeneric(resolved) {
+		return true
+	}
+	return !c.isOracleDefined(resolved) || c.isSameType(resolved)
+}
+
+func isBuiltinGeneric(typ resolution.Type) bool {
+	_, ok := typ.Form.(resolution.BuiltinGenericForm)
+	return ok
 }
 
 // isSameType reports whether both versions denote typ with one Go type, making any

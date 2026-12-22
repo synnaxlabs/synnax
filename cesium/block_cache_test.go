@@ -81,7 +81,6 @@ func openCounted(
 		ctx,
 		"",
 		cesium.WithFS(fs),
-		cesium.WithPointerLog(),
 		cesium.WithLogFileSize(minLogFileSize),
 		cesium.WithReadsChecked(),
 	))

@@ -291,7 +291,8 @@ func (g *groupGraph) placeGroup(grp *Group, ins alamos.Instrumentation) {
 		resource.TypeCANBus,
 		resource.TypeWebsocketServer,
 		resource.TypeRTSPCamera,
-		resource.TypeCalculation:
+		resource.TypeCalculation,
+		resource.TypeVideo:
 	default:
 		ins.L.Warn(
 			"found a group under a parent of unknown type",

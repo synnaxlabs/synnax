@@ -16,6 +16,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <ranges>
 #include <string>
 #include <unordered_set>
@@ -81,6 +82,29 @@ class Tare final : public Transform {
         return std::ranges::find(types, dt) != types.end();
     }
 
+    /// @returns the average of the finite samples of series, or nullopt when it has
+    /// none.
+    static std::optional<double> finite_avg(const x::telem::Series &series) {
+        if (series.empty()) return std::nullopt;
+        const auto &dt = series.data_type();
+        if (dt == x::telem::FLOAT64_T) return finite_avg(series.values<double>());
+        if (dt == x::telem::FLOAT32_T) return finite_avg(series.values<float>());
+        return series.avg<double>();
+    }
+
+    template<typename T>
+    static std::optional<double> finite_avg(const std::vector<T> &values) {
+        double sum = 0;
+        size_t count = 0;
+        for (const T v: values) {
+            if (!std::isfinite(v)) continue;
+            sum += v;
+            count++;
+        }
+        if (count == 0) return std::nullopt;
+        return sum / static_cast<double>(count);
+    }
+
 public:
     /// @brief creates a tare over the numeric channels in channels. A tare request
     /// that names any other channel fails validation.
@@ -121,9 +145,11 @@ public:
         std::lock_guard lock(mutex);
         if (!channels_to_tare.empty())
             for (const auto &[ch_key, series]: frame) {
-                if (series.empty()) continue;
-                if (channels_to_tare.erase(ch_key) == 0) continue;
-                tare_values[ch_key] = series.avg<double>();
+                if (!channels_to_tare.contains(ch_key)) continue;
+                const auto avg = finite_avg(series);
+                if (!avg.has_value()) continue;
+                channels_to_tare.erase(ch_key);
+                tare_values[ch_key] = *avg;
             }
 
         for (const auto &[ch_key, series]: frame) {

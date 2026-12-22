@@ -32,7 +32,6 @@ var _ = It(
 			"",
 			cesium.WithFS(xfs.NewMem()),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 		))
 		stop := StartRun(db.Run)

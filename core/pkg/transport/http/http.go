@@ -70,6 +70,7 @@ import (
 	tcpserver "github.com/synnaxlabs/synnax/pkg/api/tcp/server"
 	udpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
+	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
@@ -527,6 +528,24 @@ func Bind(layer *api.Layer, router *http.Router) {
 		LogDispatch: unary[log.DispatchRequest, log.DispatchResponse](
 			router,
 			"/api/v1"+api.PathLogDispatch,
+		),
+
+		// VIDEO
+		VideoCreate: unary[video.CreateRequest, video.CreateResponse](
+			router,
+			"/api/v1/video/create",
+		),
+		VideoRetrieve: unary[video.RetrieveRequest, video.RetrieveResponse](
+			router,
+			"/api/v1/video/retrieve",
+		),
+		VideoDelete: unary[video.DeleteRequest, struct{}](
+			router,
+			"/api/v1/video/delete",
+		),
+		VideoDispatch: unary[video.DispatchRequest, video.DispatchResponse](
+			router,
+			"/api/v1"+api.PathVideoDispatch,
 		),
 
 		// TABLE
