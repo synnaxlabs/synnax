@@ -104,6 +104,10 @@ type Where struct {
 type Calculation struct {
 	// Channel is the key of the calculated channel.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
+	// Primary is the key of the input whose stamps time the channel: each output takes
+	// the clock of the series of primary that it came from. It is zero when the inputs
+	// pair by arrival, so the outputs have no clock.
+	Primary channel.Key `json:"primary" msgpack:"primary"`
 	// Program is the compiled module that computes the channel.
 	Program program.Program `json:"program" msgpack:"program"`
 }

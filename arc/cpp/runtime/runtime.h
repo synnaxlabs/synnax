@@ -13,6 +13,7 @@
 #include <functional>
 #include <memory>
 #include <set>
+#include <unordered_map>
 #include <utility>
 
 #include "absl/log/log.h"
@@ -76,7 +77,9 @@ struct Config {
     /// @brief the wall clock the runtime stamps its cycles from. Defaults to
     /// Timestamp::now when null.
     x::telem::NowFunc now;
-    /// @brief receives the warnings the time module's `format` raises. Required.
+    /// @brief receives the warnings that the time module's `format` raises, and one for
+    /// each channel whose samples lose their fraction because its data type changed
+    /// after the compile. Required.
     stl::time::Reporter report;
     /// @brief loop iterations and function calls that the program can run in one
     /// cycle. A cycle that runs more stops the runtime with errors::LOOP_BUDGET.
@@ -92,6 +95,12 @@ struct Config {
     /// runtime calls it on its thread after it pushes the outputs of each cycle, and
     /// on true closes its queues and ends without a wait for stop. Optional.
     std::function<bool()> exited;
+    /// @brief makes avg, min, and max reduce by sample time, as a calculation does. See
+    /// stl::math::Module.
+    bool sample_time = false;
+    /// @brief marks a program whose nodes take inputs that a join pairs by sample
+    /// time. See wasm::ModuleConfig::inputs_joined.
+    bool inputs_joined = false;
 };
 
 /// @brief callback invoked when a fatal error occurs in the runtime.
@@ -115,11 +124,30 @@ class Runtime {
     /// @brief measures the elapsed time since run() started.
     x::telem::Stopwatch stopwatch;
     errors::Handler error_handler;
+    stl::time::Reporter report;
     std::function<bool()> exited;
+
+    /// @brief warns of each channel whose samples now lose their fraction.
+    void report_truncations() {
+        for (const auto &t: this->state->take_truncations())
+            this->report(
+                "Channel data type changed",
+                "The " + t.channel + " now holds " + t.from.name() +
+                    " samples, but the automation reads them as " + t.to.name() +
+                    " and drops their fractions. Deploy the automation to read the "
+                    "new type."
+            );
+    }
 
 public:
     std::vector<types::ChannelKey> read_channels;
     std::vector<types::ChannelKey> write_channels;
+    /// @brief the channels of each stored output group with no index, in group order.
+    /// The writer of the outputs declares them as its time groups.
+    std::vector<std::vector<types::ChannelKey>> time_groups;
+    /// @brief the type of each output that is not an index, as the program was compiled
+    /// for it. The writer of the outputs names these types.
+    std::unordered_map<types::ChannelKey, x::telem::DataType> data_types;
     Runtime(
         const Config &cfg,
         std::shared_ptr<wasm::Module> mod,
@@ -141,6 +169,7 @@ public:
         inputs(x::queue::SPSC<x::telem::Frame>(cfg.input_queue_capacity)),
         outputs(x::queue::SPSC<Output>(cfg.output_queue_capacity)),
         error_handler(std::move(error_handler)),
+        report(cfg.report),
         exited(cfg.exited),
         read_channels(read_channels),
         write_channels(std::move(write_channels)) {}
@@ -187,6 +216,7 @@ public:
                 const bool timer_tick = (first && is_timer) || elapsed >= deadline.at;
                 first = false;
                 this->state->ingest(frame);
+                this->report_truncations();
                 const node::Cycle cycle{
                     .now = this->clock.now(),
                     .elapsed = elapsed,
@@ -195,7 +225,9 @@ public:
                 };
                 this->time_module->set_now(cycle.now);
                 if (this->mod != nullptr) this->mod->reset_loop_budget();
-                this->clock.advance(this->scheduler->next(cycle));
+                const auto reserved = this->scheduler->next(cycle);
+                this->clock.advance(reserved);
+                this->state->set_reserved(reserved);
                 // The node that ran out reported the error, so the runtime only stops.
                 if (this->mod != nullptr && this->mod->loop_budget_used()) {
                     this->inputs.close();
@@ -356,6 +388,7 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
     }
     for (const auto &[key, val]: cfg.program.authorities.channels)
         writes.insert(key);
+    const auto outputs = writes;
 
     std::vector<types::ChannelKey> keys;
     keys.reserve(reads.size() + writes.size());
@@ -363,12 +396,25 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
     keys.insert(keys.end(), writes.begin(), writes.end());
     auto [digests, state_err] = cfg.retrieve_channels(keys);
     if (state_err) return {nullptr, state_err};
+    std::set<types::ChannelKey> indexes;
+    for (const auto &d: digests)
+        if (d.index != 0) indexes.insert(d.index);
+    std::unordered_map<types::ChannelKey, x::telem::DataType> data_types;
+    for (const auto &d: digests)
+        if (outputs.contains(d.key) && !indexes.contains(d.key))
+            data_types.emplace(d.key, d.data_type);
     for (const auto &d: digests) {
         if (reads.contains(d.key) && d.index != 0) reads.insert(d.index);
         if (writes.contains(d.key) && d.index != 0) writes.insert(d.index);
     }
 
-    auto channel_st = std::make_shared<stl::channels::State>(digests);
+    auto groups = stl::channels::create_groups(
+        digests,
+        outputs,
+        state::merged_groups(cfg.program)
+    );
+    auto time_groups = stl::channels::time_groups(groups);
+    auto channel_st = std::make_shared<stl::channels::State>(digests, groups);
     auto str_st = std::make_shared<stl::strings::State>();
     auto series_st = std::make_shared<stl::series::State>();
 
@@ -376,7 +422,8 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
 
     state::Config state_cfg{
         .ir = static_cast<const ir::IR &>(cfg.program),
-        .channels = digests
+        .channels = digests,
+        .groups = std::move(groups),
     };
     auto [state, open_err] = state::State::open(
         state_cfg,
@@ -394,7 +441,7 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
         std::make_shared<stl::stateful::Module>(var_st, series_st, str_st),
         std::make_shared<stl::series::Module>(series_st),
         std::make_shared<stl::strings::Module>(str_st),
-        std::make_shared<stl::math::Module>(),
+        std::make_shared<stl::math::Module>(cfg.sample_time),
         time_module,
         std::make_shared<stl::error::Module>(error_handler),
         std::make_shared<stl::constant::Module>(),
@@ -420,6 +467,7 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
         .strings = str_st,
         .loop_budget = cfg.loop_budget,
         .batch_capacity = cfg.batch_capacity,
+        .inputs_joined = cfg.inputs_joined,
     };
     auto [mod, mod_err] = wasm::Module::open(module_cfg);
     if (mod_err) return {nullptr, mod_err};
@@ -451,19 +499,19 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
         cfg.on_scopes
     );
     auto loop = loop::create(loop_cfg, cfg.rt_handle);
-    return {
-        std::make_shared<Runtime>(
-            cfg,
-            std::move(mod),
-            state,
-            std::move(sched),
-            std::move(loop),
-            time_module,
-            std::vector(reads.begin(), reads.end()),
-            std::vector(writes.begin(), writes.end()),
-            std::move(error_handler)
-        ),
-        x::errors::NIL
-    };
+    auto rt = std::make_shared<Runtime>(
+        cfg,
+        std::move(mod),
+        state,
+        std::move(sched),
+        std::move(loop),
+        time_module,
+        std::vector(reads.begin(), reads.end()),
+        std::vector(writes.begin(), writes.end()),
+        std::move(error_handler)
+    );
+    rt->time_groups = std::move(time_groups);
+    rt->data_types = std::move(data_types);
+    return {rt, x::errors::NIL};
 }
 }

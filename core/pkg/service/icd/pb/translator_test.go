@@ -71,6 +71,9 @@ var _ = Describe("Translator", func() {
 							Fd:              true,
 							BitrateSwitched: true,
 							Mask:            new(uint32(0x7FF)),
+							Transport: icd.Transport{
+								Variant: icd.FastPacketTransport{},
+							},
 						}},
 						Fields: []icd.BinaryField{
 							{Variant: icd.UnsignedBinaryField{

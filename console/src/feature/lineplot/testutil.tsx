@@ -11,9 +11,9 @@ import { lineplot, type Synnax as Client } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { ClockProvider } from "@synnaxlabs/lyra/hooks";
-import { LinePlot as PLinePlot, Panel as PlutoPanel } from "@synnaxlabs/pluto";
-import { aether, canvas } from "@synnaxlabs/pluto/ether";
-import { id, TimeStamp } from "@synnaxlabs/x";
+import { Canvas, LinePlot as PLinePlot, Panel as PlutoPanel } from "@synnaxlabs/pluto";
+import { aether, canvas, lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
+import { type bounds, id, TimeStamp } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import {
   type ComponentType,
@@ -25,11 +25,16 @@ import {
 import * as z from "zod";
 
 import { COMMANDS } from "@/feature/lineplot/commands";
+import { TABS } from "@/feature/lineplot/external";
 import { Command } from "@/platform/command";
 import { Modals } from "@/platform/modals";
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
 import { Session } from "@/session";
-import { type ConsolePreloadedState, createConsoleWrapper } from "@/testutil";
+import {
+  type ConsolePreloadedState,
+  createConsoleWrapper,
+  getBySelector,
+} from "@/testutil";
 
 export const client = createTestClient();
 
@@ -64,6 +69,52 @@ export const STUB_REGISTRY: aether.ComponentRegistry = {
   "range-provider": leafStub("range-provider"),
   [canvas.Pointer.TYPE]: leafStub(canvas.Pointer.TYPE),
 };
+
+const xBoundsMethodsZ = { getXBounds: pLineplot.linePlotMethodsZ.getXBounds };
+
+/** What the stubbed workers of a plot answer in place of a drawn canvas. */
+export interface WorkerAnswers {
+  /** The values of x1 that the plot reads for each span of the home view. */
+  x1Bounds?: bounds.Bounds;
+  /** The range that the strip of x1 reads as under the pointer. */
+  hoveredRange?: Omit<PLinePlot.Range.MenuProps, "zoomed" | "onZoom">;
+}
+
+/**
+ * Stubs the Aether workers of a plot as STUB_REGISTRY does, with workers that give
+ * answers. A spec has no canvas to lay out the axes or to hit test the pointer, so a
+ * menu that reads the time of a selection, or the range under the pointer, reads these.
+ */
+export const createStubRegistry = ({
+  x1Bounds,
+  hoveredRange,
+}: WorkerAnswers): aether.ComponentRegistry => ({
+  ...STUB_REGISTRY,
+  LinePlot: class
+    extends aether.Composite<
+      typeof stubStateZ,
+      {},
+      aether.Component,
+      typeof xBoundsMethodsZ
+    >
+    implements aether.HandlersFromSchema<typeof xBoundsMethodsZ>
+  {
+    static readonly TYPE = "LinePlot";
+    override schema = stubStateZ;
+    override methods = xBoundsMethodsZ;
+    getXBounds(): Record<string, bounds.Bounds> {
+      return x1Bounds == null ? {} : { x1: x1Bounds };
+    }
+  },
+  "range-provider": class extends aether.Leaf<typeof stubStateZ> {
+    static readonly TYPE = "range-provider";
+    override schema = stubStateZ;
+    override afterUpdate(): void {
+      if (hoveredRange != null && this.state.hovered == null)
+        this.setState((s) => ({ ...s, hovered: hoveredRange }));
+    }
+  },
+});
 
 let projectKey: string | undefined;
 export const project = async (): Promise<string> =>
@@ -114,6 +165,27 @@ export interface RenderLinePlotOptions {
   /** The fixed time the component reads as now; defaults to the real clock. */
   now?: TimeStamp;
 }
+
+const { Content } = TABS[lineplot.TYPE_RESOURCE_ID.type];
+// A plot reads the pointer of its canvas, and a spec has no canvas.
+const BODY = { current: document.body };
+
+/** The tab content of a plot, in a pointer scope on the page. */
+export const ContentInPointer = (): ReactElement => (
+  <Canvas.Pointer container={BODY}>
+    <Content />
+  </Canvas.Pointer>
+);
+
+/** Opens the context menu of the plot that renderLinePlot rendered. */
+export const openPlotMenu = (): void => {
+  fireEvent.contextMenu(getBySelector(document.body, ".pluto-line-plot"));
+};
+
+/** Opens the context menu of the range strip of the plot that renderLinePlot drew. */
+export const openRangeStripMenu = (): void => {
+  fireEvent.contextMenu(getBySelector(document.body, ".pluto-lineplot-range-provider"));
+};
 
 /** Opens the picker of the first color swatch in container and picks a named color. */
 export const pickNamedColor = async (

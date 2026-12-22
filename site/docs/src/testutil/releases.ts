@@ -20,6 +20,14 @@ export const createRelease = (tag_name: string): Release => ({
   published_at: null,
 });
 
+/** Two trains of the Core and the Driver, newest first. */
+export const RELEASES: Release[] = [
+  createRelease("core/v0.62.1"),
+  createRelease("core/v0.61.4"),
+  createRelease("driver/v0.62.0"),
+  createRelease("driver/v0.61.5"),
+];
+
 /** @returns the releases of a GitHub listing that returns the list. */
 export const createReleases = (list: Release[]): Releases =>
   new Releases({ fetch: async () => Response.json(list) });

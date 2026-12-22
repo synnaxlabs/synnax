@@ -22,6 +22,7 @@ cc_library(
         "//client/cpp/bus",
         "//client/cpp/channel",
         "//client/cpp/icd",
+        "//client/cpp/status",
         "//client/cpp/task",
         "//client/cpp/testutil",
         "//driver/bus:holders",

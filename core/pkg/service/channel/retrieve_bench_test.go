@@ -15,7 +15,6 @@ import (
 
 	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -40,8 +39,6 @@ type benchEnv struct {
 	closer io.MultiCloser
 	// keys are the keys of the calculated channels.
 	keys []channel.Key
-	// indexes are the auto-created index keys of the calculated channels.
-	indexes []channel.Key
 }
 
 // newBenchEnv creates count calculated channels off one stored channel.
@@ -80,13 +77,11 @@ func newBenchEnv(b *testing.B, count int) *benchEnv {
 	if err != nil {
 		b.Fatalf("failed to open channel service: %v", err)
 	}
-	keys, indexes := createBenchChannels(b, node.DB, svc, count)
 	return &benchEnv{
-		db:      node.DB,
-		groups:  groupSvc,
-		svc:     svc,
-		keys:    keys,
-		indexes: indexes,
+		db:     node.DB,
+		groups: groupSvc,
+		svc:    svc,
+		keys:   createBenchChannels(b, node.DB, svc, count),
 		closer: io.MultiCloser{
 			node, groupSvc, svc, statusSvc, labelSvc,
 		},
@@ -94,14 +89,14 @@ func newBenchEnv(b *testing.B, count int) *benchEnv {
 }
 
 // createBenchChannels creates an index channel, a stored channel on it, and count
-// calculated channels off the stored channel. It returns the keys and the indexes of
-// the calculated channels.
+// calculated channels off the stored channel. It returns the keys of the calculated
+// channels.
 func createBenchChannels(
 	b *testing.B,
 	db *gorp.DB,
 	svc *channel.Service,
 	count int,
-) ([]channel.Key, []channel.Key) {
+) []channel.Key {
 	b.Helper()
 	idx := channel.Channel{
 		Name:     "bench_time",
@@ -133,79 +128,21 @@ func createBenchChannels(
 		}
 	}
 	if err := db.WithTx(b.Context(), func(tx gorp.Tx) error {
-		return svc.NewWriter(tx).CreateMany(b.Context(), &calcs, channel.FreeIndex())
+		return svc.NewWriter(tx).CreateMany(b.Context(), &calcs)
 	}); err != nil {
 		b.Fatalf("failed to create calculated channels: %v", err)
 	}
 	keys := make([]channel.Key, count)
-	indexes := make([]channel.Key, count)
 	for i, c := range calcs[:count] {
-		keys[i], indexes[i] = c.Key(), c.Index()
+		keys[i] = c.Key()
 	}
-	return keys, indexes
+	return keys
 }
 
 func (e *benchEnv) close(b *testing.B) {
 	b.Helper()
 	if err := e.closer.Close(); err != nil {
 		b.Errorf("failed to close env: %v", err)
-	}
-}
-
-// owners resolves the channels indexed by key, other than key itself.
-func (e *benchEnv) owners(b *testing.B, key channel.Key) []channel.Channel {
-	b.Helper()
-	var owners []channel.Channel
-	if err := e.svc.NewRetrieve().
-		Where(channel.MatchIsIndex(false)).
-		Where(e.svc.MatchIndexes(key)).
-		Entries(&owners).
-		Exec(b.Context(), e.db); err != nil {
-		b.Fatalf("failed to resolve owner: %v", err)
-	}
-	return owners
-}
-
-// BenchmarkMatchIndexes measures resolving a free index to its calculated owner as the
-// table grows. The scan case retrieves every calculated channel, the cost a full-table
-// fallback pays.
-func BenchmarkMatchIndexes(b *testing.B) {
-	for _, count := range []int{10, 100, 1_000, 10_000} {
-		env := newBenchEnv(b, count)
-		b.Run(fmt.Sprintf("calculated=%d/hit", count), func(b *testing.B) {
-			b.ReportAllocs()
-			for i := range b.N {
-				if n := len(env.owners(b, env.indexes[i%len(env.indexes)])); n != 1 {
-					b.Fatalf("expected one owner, got %d", n)
-				}
-			}
-		})
-		b.Run(fmt.Sprintf("calculated=%d/miss", count), func(b *testing.B) {
-			absent := distchannel.NewKey(0, 999_999)
-			b.ReportAllocs()
-			for range b.N {
-				if n := len(env.owners(b, absent)); n != 0 {
-					b.Fatalf("resolved an index that does not exist: %d", n)
-				}
-			}
-		})
-		b.Run(fmt.Sprintf("calculated=%d/scan", count), func(b *testing.B) {
-			b.ReportAllocs()
-			for range b.N {
-				var all []channel.Channel
-				if err := env.svc.NewRetrieve().
-					Where(channel.MatchVirtual(true)).
-					Where(channel.MatchIsIndex(false)).
-					Entries(&all).
-					Exec(b.Context(), env.db); err != nil {
-					b.Fatalf("failed to scan: %v", err)
-				}
-				if len(all) != count {
-					b.Fatalf("expected %d calculated channels, got %d", count, len(all))
-				}
-			}
-		})
-		env.close(b)
 	}
 }
 

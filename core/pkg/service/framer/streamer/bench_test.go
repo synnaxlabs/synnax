@@ -111,6 +111,7 @@ func newBenchStreamerEnv(b *testing.B) *benchStreamerEnv {
 	})
 	calc = mustOpen(b, "calculation service", calc, err)
 	streamerSvc, err := streamer.NewService(streamer.ServiceConfig{
+		DB:          node.DB,
 		Framer:      node.Framer,
 		Channel:     channelSvc,
 		Calculation: calc,

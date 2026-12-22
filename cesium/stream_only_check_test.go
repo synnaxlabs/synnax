@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -28,6 +29,7 @@ var _ = Describe("Stream-only alignment checks", func() {
 		// streamed holds, per channel, the alignments of the series that each write
 		// returned, in write order.
 		streamed map[cesium.ChannelKey][]telem.AlignmentBounds
+		types    map[cesium.ChannelKey]telem.DataType
 	)
 	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
 	BeforeEach(func() { DeferCleanup(func() { db, streamed = nil, nil }) })
@@ -35,12 +37,11 @@ var _ = Describe("Stream-only alignment checks", func() {
 		GinkgoHelper()
 		db = mustOpenDBOnFS(ctx, fs.NewMem(), opts...)
 		index, a, b = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: a, Index: index, DataType: telem.Int64T},
-			cesium.Channel{Key: b, Index: index, DataType: telem.Int64T},
-		)).To(Succeed())
+		types = testutil.Types(
+			testutil.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: a, Index: index, DataType: telem.Int64T},
+			testutil.Channel{Key: b, Index: index, DataType: telem.Int64T},
+		)
 		streamed = map[cesium.ChannelKey][]telem.AlignmentBounds{}
 	}
 	open := func(
@@ -55,6 +56,7 @@ var _ = Describe("Stream-only alignment checks", func() {
 			Clock:    index,
 			Start:    start,
 			Unstored: unstored,
+			Types:    types,
 		}))
 	}
 	// write writes the stamps through w, with their seconds as the values of each data
@@ -131,8 +133,7 @@ var _ = Describe("Stream-only alignment checks", func() {
 			Expect(mustCommit(ctx, s)).To(Equal(24*telem.SecondTS + 1))
 			Expect(stored(ctx, a)).To(Equal(storedTurns))
 		},
-		Entry("on the old layout"),
-		Entry("on the pointer log", cesium.WithPointerLog()),
+		Entry("on the pointer log"),
 	)
 
 	DescribeTable(
@@ -150,8 +151,7 @@ var _ = Describe("Stream-only alignment checks", func() {
 			write(ctx, u2, onlyA(), 25, 26, 27)
 			expectUnique()
 		},
-		Entry("on the old layout"),
-		Entry("on the pointer log", cesium.WithPointerLog()),
+		Entry("on the pointer log"),
 	)
 
 	DescribeTable(
@@ -169,8 +169,7 @@ var _ = Describe("Stream-only alignment checks", func() {
 			write(ctx, s, onlyA(), 22, 23, 24)
 			expectUnique()
 		},
-		Entry("on the old layout"),
-		Entry("on the pointer log", cesium.WithPointerLog()),
+		Entry("on the pointer log"),
 	)
 
 	DescribeTable(
@@ -189,8 +188,7 @@ var _ = Describe("Stream-only alignment checks", func() {
 			Expect(mustCommit(ctx, s)).To(Equal(24*telem.SecondTS + 1))
 			Expect(stored(ctx, b)).To(Equal(storedTurns))
 		},
-		Entry("on the old layout"),
-		Entry("on the pointer log", cesium.WithPointerLog()),
+		Entry("on the pointer log"),
 	)
 
 	DescribeTable(
@@ -211,8 +209,7 @@ var _ = Describe("Stream-only alignment checks", func() {
 			Expect(mustCommit(ctx, s2)).To(Equal(24*telem.SecondTS + 1))
 			Expect(stored(ctx, a)).To(Equal(storedTurns))
 		},
-		Entry("on the old layout"),
-		Entry("on the pointer log", cesium.WithPointerLog()),
+		Entry("on the pointer log"),
 	)
 
 	DescribeTable(
@@ -233,7 +230,6 @@ var _ = Describe("Stream-only alignment checks", func() {
 			expectUnique()
 			Expect(stored(ctx, a)).To(Equal(storedTurns))
 		},
-		Entry("on the old layout"),
-		Entry("on the pointer log", cesium.WithPointerLog()),
+		Entry("on the pointer log"),
 	)
 })

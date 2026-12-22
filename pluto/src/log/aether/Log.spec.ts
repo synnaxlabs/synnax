@@ -816,6 +816,26 @@ describe("log/aether/Log", () => {
       expect(leaf.state.selectionEnd).toBe(10);
     });
 
+    it("should keep an end evicted with the newest entries on the newest entry", () => {
+      const entries = Array.from({ length: 20 }, (_, i) => makeEntry(i));
+      const { leaf, source, updateState } = setup(entries);
+
+      updateState({ ...LIVE, selectionStart: 5, selectionEnd: 10 });
+
+      // An older page adds 3 entries, and the entries past 7 are evicted.
+      const older = [-3, -2, -1].map((i) => makeEntry(i));
+      source.setEntries([...older, ...entries.slice(0, 8)]);
+      source.notify();
+
+      expect(leaf.state.selectionStart).toBe(8);
+      expect(leaf.state.selectionEnd).toBe(10);
+      expect(leaf.selection().lines.map(({ text }) => text.at(-1))).toEqual([
+        "5",
+        "6",
+        "7",
+      ]);
+    });
+
     it("should clamp selectionStart to 0 when partially evicted", () => {
       const entries = Array.from({ length: 20 }, (_, i) => makeEntry(i));
       const { leaf, source, updateState } = setup(entries);

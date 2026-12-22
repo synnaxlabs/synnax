@@ -62,7 +62,10 @@ const startAlarms = async (
     if (ch == null) throw new Error(`the stand has no sensor "${name}"`);
     return ch.key;
   };
-  const writer = await client.openWriter({ channels: [alarmLog.key], autoIndex: true });
+  const writer = await client.openWriter({
+    channels: [alarmLog.key],
+    arrivalTimed: true,
+  });
   const streamer = await client.openStreamer(sensors.map((s) => s.key));
   const states = ALARMS.map((): "idle" | "normal" | "tripped" => "idle");
   const loop = (async () => {

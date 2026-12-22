@@ -26,7 +26,7 @@ import (
 )
 
 var _ = Describe(
-	"Check: the index of a calculated channel across folders",
+	"Check: a calculated channel and a channel named for its old index",
 	Ordered,
 	ContinueOnFailure,
 	func() {
@@ -59,12 +59,12 @@ var _ = Describe(
 				Group:       g,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &calc, channel.FreeIndex())
+				return svc.NewWriter(tx).Create(ctx, &calc)
 			})).To(Succeed())
 			return calc
 		}
-		// orphan makes a free index for name in the folder g. An older release left one
-		// when it deleted a calculated channel.
+		// orphan makes an index named for name in the folder g, as an older release
+		// left when it deleted a calculated channel.
 		orphan := func(ctx context.Context, name string, g *group.Key) channel.Key {
 			GinkgoHelper()
 			idx := channel.Channel{
@@ -88,7 +88,7 @@ var _ = Describe(
 
 		It(
 			"Should move a calculated channel back to the top level after it was "+
-				"made in a folder while a free index of its name was at the top level",
+				"made in a folder while an index named for it was at the top level",
 			func(ctx SpecContext) {
 				name := UniqueChannelName()
 				orphan(ctx, name, nil)
@@ -97,16 +97,16 @@ var _ = Describe(
 			},
 		)
 
-		It("Should move a calculated channel into a folder that holds a free index of "+
-			"its name", func(ctx SpecContext) {
+		It("Should move a calculated channel into a folder that holds an index named "+
+			"for it", func(ctx SpecContext) {
 			name := UniqueChannelName()
 			calc := calculate(ctx, name, nil)
 			orphan(ctx, name, &folder.Key)
 			Expect(move(ctx, &folder.Key, calc.Key())).To(Succeed())
 		})
 
-		It("Should move a renamed calculated channel into a folder that holds a free "+
-			"index of the name of its index", func(ctx SpecContext) {
+		It("Should move a renamed calculated channel into a folder that holds an "+
+			"index named for its old name", func(ctx SpecContext) {
 			name := UniqueChannelName()
 			calc := calculate(ctx, name, nil)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

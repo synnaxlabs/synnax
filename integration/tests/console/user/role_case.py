@@ -15,7 +15,7 @@ from console.plot import Plot
 from console.schematic import Setpoint, Valve
 from console.schematic.schematic import Schematic
 from console.table import Table
-from framework.utils import create_indexed_channel
+from framework.utils import create_indexed_channel, create_time_index
 from x import random_name
 
 PASSWORD = "testpassword123"
@@ -48,8 +48,7 @@ class RoleCase(ConsoleCase):
         self.console.access.log_out()
         self.console.access.log_in(username=username, password=PASSWORD)
 
-        user_badge = self.page.get_by_text(self.role_name, exact=True)
-        user_badge.wait_for(state="visible", timeout=10000)
+        self.console.access.wait_for_current_user(self.role_name)
         return username
 
     def assert_badge_names_role(self) -> None:
@@ -105,11 +104,7 @@ class ReadOnlyPanelCase(RoleCase):
 
     def _create_channel(self, prefix: str, data_type: sy.DataType) -> str:
         """Creates a channel and its index, and returns the name of the channel."""
-        idx = self.client.channels.create(
-            name=f"{prefix}_idx_{random_name()}",
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
+        idx = create_time_index(self.client, f"{prefix}_idx_{random_name()}")
         name = f"{prefix}_{random_name()}"
         create_indexed_channel(
             self.client, name, data_type=data_type, index_key=idx.key

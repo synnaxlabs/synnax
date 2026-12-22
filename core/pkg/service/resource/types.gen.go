@@ -103,6 +103,10 @@ const (
 	TypeCalculation Type = versions.TypeCalculation
 	// TypeWebsocketServer identifies a WebSocket server.
 	TypeWebsocketServer Type = versions.TypeWebsocketServer
+	// TypeRTSPCamera identifies an RTSP camera.
+	TypeRTSPCamera Type = versions.TypeRTSPCamera
+	// TypeVideo identifies a video view.
+	TypeVideo Type = versions.TypeVideo
 )
 
 // ID is a unique identifier for a Resource. An example:

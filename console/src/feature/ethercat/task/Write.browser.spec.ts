@@ -16,10 +16,10 @@ import {
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { deep } from "@synnaxlabs/x";
+import { deep, unique } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { assert, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import type { z } from "zod";
 
 import { EtherCAT } from "@/feature/ethercat";
@@ -36,6 +36,7 @@ import {
 import {
   awaitEditableForm,
   clickDeploy,
+  clickFailedDeploy,
   createWithHook,
   deployAndAwaitTask,
   findChannelListItem,
@@ -122,21 +123,22 @@ const awaitStatus = async (
 };
 
 // The Core refuses to delete a channel that a slave holds, so this drops the state
-// bindings first. An upgrade leaves the same slave when a user deleted its state index.
+// bindings first, then deletes the state channels and their index.
 const deleteStateIndex = async (slave: string, task: string) => {
   const deployed = await client.ethercat.slaves.retrieve({ key: slave });
   const cleared = deep.copy(deployed);
-  delete cleared.writeStateIndex;
   for (const binding of cleared.writeBindings) delete binding.state;
   await client.tasks.delete(task);
   await client.ethercat.slaves.dispatch(
     slave,
-    EtherCAT.Slave.diff(deployed, cleared, ["writeStateIndex", "writeBindings"]),
+    EtherCAT.Slave.diff(deployed, cleared, ["writeBindings"]),
   );
   const states = deployed.writeBindings.flatMap(({ state }) => state ?? []);
+  const indexes = unique.unique(
+    (await client.channels.retrieve(states)).map(({ index }) => index),
+  );
   await client.channels.delete(states);
-  if (deployed.writeStateIndex != null)
-    await client.channels.delete(deployed.writeStateIndex);
+  await client.channels.delete(indexes);
 };
 
 // Deploys the rendered draft and waits for the Core to create its task.
@@ -346,13 +348,12 @@ describe("Write", () => {
     expect(state.name).toBe(`${identifier}_Control_state`);
 
     const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
-    expect(updated.writeStateIndex).toBeDefined();
     expect(updated.writeBindings).toEqual([
       { index: 0x7000, subIndex: 1, command: ch.cmdChannel, state: ch.stateChannel },
     ]);
-    assert(updated.writeStateIndex != null);
-    const stateIndex = await client.channels.retrieve(updated.writeStateIndex);
+    const stateIndex = await client.channels.retrieve(state.index);
     expect(stateIndex.name).toBe(`${identifier}_state_time`);
+    expect(stateIndex.isIndex).toBe(true);
   });
 
   it("should save the stop value typed for a selected channel", async () => {
@@ -478,7 +479,186 @@ describe("Write", () => {
     const second = await deploySlave(identifier);
     expect(second.channel.cmdChannel).toBe(first.channel.cmdChannel);
     expect(second.channel.stateChannel).toBe(first.channel.stateChannel);
-    expect(second.slave.writeStateIndex).toBe(first.slave.writeStateIndex);
+  });
+
+  it("should put a new state channel on the renamed state index", async () => {
+    const valve = { ...CONTROL_ENTRY, name: "Valve", subIndex: 2 };
+    const slave = await createRackSlave(testRack.key, {
+      identifier: createIdentifier(),
+      pdos: { inputs: [], outputs: [CONTROL_ENTRY, valve] },
+    });
+    const control = EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY);
+    const first = await renderWrite(writeConfig([control]));
+    const firstTask = await deployDraft(first.container, first.draft);
+    first.unmount();
+    const [bound] = firstTask.config.channels;
+    const { index } = await client.channels.retrieve(bound.stateChannel);
+    await client.channels.rename(index, uniqueName("ecat_renamed_state_time"));
+    await client.tasks.delete(firstTask.key);
+
+    const second = await renderWrite(
+      writeConfig([control, EtherCAT.Task.createEntryWriteChannel(slave.key, valve)]),
+    );
+    const secondTask = await deployDraft(second.container, second.draft);
+    const [kept, added] = secondTask.config.channels;
+    expect(kept.stateChannel).toBe(bound.stateChannel);
+    expect((await client.channels.retrieve(added.stateChannel)).index).toBe(index);
+  });
+
+  it("should name the state index that is left when the state channels are gone", async () => {
+    const identifier = createIdentifier();
+    const slave = await createRackSlave(testRack.key, {
+      identifier,
+      pdos: createPDOs(),
+    });
+    const config = writeConfig([
+      EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
+    ]);
+    const first = await renderWrite(config);
+    const firstTask = await deployDraft(first.container, first.draft);
+    first.unmount();
+    const deployed = await client.ethercat.slaves.retrieve({ key: slave.key });
+    const cleared = deep.copy(deployed);
+    for (const binding of cleared.writeBindings) delete binding.state;
+    await client.tasks.delete(firstTask.key);
+    await client.ethercat.slaves.dispatch(
+      slave.key,
+      EtherCAT.Slave.diff(deployed, cleared, ["writeBindings"]),
+    );
+    await client.channels.delete(firstTask.config.channels[0].stateChannel);
+
+    const { container, statuses } = await renderWrite(config);
+    await clickDeploy(container);
+    await awaitStatus(
+      statuses,
+      new RegExp(
+        `A channel named ${identifier}_state_time already exists\\. Rename or ` +
+          "delete it, or give the task a channel that it indexes, then deploy again\\.",
+      ),
+    );
+    const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
+    expect(updated.writeBindings[0].state).toBeUndefined();
+  });
+
+  it("should reject a custom state name that a channel of another device holds", async () => {
+    const index = await client.channels.create({
+      name: uniqueName("ni_time"),
+      dataType: "timestamp",
+      isIndex: true,
+    });
+    const live = await client.channels.create({
+      name: uniqueName("ni_do_0"),
+      dataType: "uint16",
+      index: index.key,
+    });
+    const slave = await createRackSlave(testRack.key, {
+      identifier: createIdentifier(),
+      pdos: createPDOs(),
+    });
+    const { container, statuses } = await renderWrite(
+      writeConfig([
+        {
+          ...EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
+          stateChannelName: live.name,
+        },
+      ]),
+    );
+    await clickDeploy(container);
+    await awaitStatus(
+      statuses,
+      new RegExp(
+        `A channel named ${live.name} already exists\\. Give the channel ` +
+          "another name\\.",
+      ),
+    );
+    const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
+    expect(updated.writeBindings.every(({ state }) => state == null)).toBe(true);
+  });
+
+  it("should reject a custom state name that the state index of the slave takes", async () => {
+    const identifier = createIdentifier();
+    const slave = await createRackSlave(testRack.key, {
+      identifier,
+      pdos: createPDOs(),
+    });
+    const { container, statuses } = await renderWrite(
+      writeConfig([
+        {
+          ...EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
+          stateChannelName: `${identifier}_state_time`,
+        },
+      ]),
+    );
+    await clickDeploy(container);
+    await awaitStatus(
+      statuses,
+      new RegExp(
+        `The task creates the time channel ${identifier}_state_time\\. Give the ` +
+          "channel another name\\.",
+      ),
+    );
+  });
+
+  it("should write no command channel when a channel holds the state index name", async () => {
+    const identifier = createIdentifier();
+    const indexName = `${identifier}_state_time`;
+    await client.channels.create({
+      name: indexName,
+      dataType: "timestamp",
+      isIndex: true,
+    });
+    const slave = await createRackSlave(testRack.key, {
+      identifier,
+      pdos: createPDOs(),
+    });
+    const cmdChannelName = uniqueName("ecat_cmd");
+    const { container, statuses } = await renderWrite(
+      writeConfig([
+        {
+          ...EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
+          cmdChannelName,
+        },
+      ]),
+    );
+    await clickDeploy(container);
+    await awaitStatus(
+      statuses,
+      new RegExp(`A channel named ${indexName} already exists\\. Rename or delete it`),
+    );
+    expect(
+      await client.channels.retrieve({
+        name: [cmdChannelName, `${cmdChannelName}_cmd_time`],
+      }),
+    ).toEqual([]);
+    const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
+    expect(updated.writeBindings).toHaveLength(0);
+  });
+
+  it("should delete the new state index when the state channels fail", async () => {
+    const identifier = createIdentifier();
+    const second = { ...CONTROL_ENTRY, name: "Setpoint", subIndex: 2 };
+    const slave = await createRackSlave(testRack.key, {
+      identifier,
+      pdos: { inputs: [], outputs: [CONTROL_ENTRY, second] },
+    });
+    const stateChannelName = uniqueName("ecat_state");
+    const { container } = await renderWrite(
+      writeConfig([
+        {
+          ...EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
+          stateChannelName,
+        },
+        {
+          ...EtherCAT.Task.createEntryWriteChannel(slave.key, second),
+          stateChannelName,
+        },
+      ]),
+    );
+    await clickFailedDeploy(container);
+    expect(await client.channels.retrieve({ name: [stateChannelName] })).toEqual([]);
+    expect(
+      await client.channels.retrieve({ name: [`${identifier}_state_time`] }),
+    ).toEqual([]);
   });
 
   it("should count none of the channels that Start reuses from a deleted slave", async () => {

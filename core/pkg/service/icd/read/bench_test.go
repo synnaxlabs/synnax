@@ -53,7 +53,9 @@ func benchSource(b *testing.B, n int, stamped bool) (*read.Source, []byte) {
 		f := jsonField(name, "/"+name, icd.FloatJSONField{})
 		fields = append(fields, f)
 		key := channel.Key(i + 2)
-		ch := icdv0.Channel{Name: name, DataType: telem.Float64T}
+		ch := icdv0.Channel{
+			Name: name, DataType: telem.Float64T, Virtual: !stamped,
+		}
 		if stamped {
 			ch.IndexKey = index
 		}
@@ -65,7 +67,7 @@ func benchSource(b *testing.B, n int, stamped bool) (*read.Source, []byte) {
 	m := jsonMessage("bench", fields...)
 	rm := readOf(m, bindings...)
 	if stamped {
-		rm = indexed(ts, rm)
+		rm = timed(ts, rm)
 	}
 	ic := icd.ICD{Key: uuid.New(), Name: "bench", Messages: []icd.Message{m}}
 	rd := readAt(0, ic.Key, rm)

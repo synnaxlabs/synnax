@@ -70,7 +70,6 @@ bool test_sched_deadline() {
     attr.sched_period = 1000000;
     if (sched_setattr(0, &attr, 0) == 0) {
         struct sched_param param{};
-        param.sched_priority = 0;
         sched_setscheduler(0, SCHED_OTHER, &param);
         return true;
     }
@@ -199,6 +198,9 @@ std::string Capabilities::permissions_guidance() const {
     }
     if (!guidance.empty()) {
         guidance = "To enable real-time features:\n" + guidance;
+        guidance +=
+            "  setcap replaces the capabilities of the binary, so name in one\n";
+        guidance += "  command every capability that `getcap <binary>` lists.\n";
         guidance += "  After editing limits.conf, log out and back in.";
     }
     return guidance;

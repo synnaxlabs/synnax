@@ -9,7 +9,7 @@
 
 import synnax as sy
 from console.case import ConsoleCase
-from console.schematic import Setpoint, Value
+from console.schematic import Readout, Setpoint
 from console.schematic.schematic import Schematic
 from framework.utils import create_indexed_channel, create_time_index
 from x import random_name
@@ -42,7 +42,7 @@ class SetOutput(ConsoleCase):
         setpoint_symbol.move(delta_x=-200, delta_y=0)
 
         value_symbol = schematic.create_symbol(
-            Value(label=CHANNEL_NAME, channel_name=CHANNEL_NAME)
+            Readout(label=CHANNEL_NAME, channel_name=CHANNEL_NAME)
         )
         value_symbol.move(delta_x=200, delta_y=0)
 

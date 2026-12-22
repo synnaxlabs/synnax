@@ -118,7 +118,7 @@ var _ = Describe("Migration", func() {
 		Expect(ok).To(BeTrue())
 		Expect(box.StrokeColor).To(Equal(fixed(1)))
 		Expect(box.FillColor).To(BeNil())
-		value, ok := got.Nodes[1].Config.Variant.(v14.ValueNodeConfig)
+		value, ok := got.Nodes[1].Config.Variant.(v14.ReadoutNodeConfig)
 		Expect(ok).To(BeTrue())
 		Expect(value.StrokeColor).To(Equal(fixed(2)))
 		Expect(value.TextColor).To(Equal(fixed(3)))
@@ -347,7 +347,7 @@ var _ = Describe("MigrateSegmentedEdgeConfig", func() {
 	})
 
 	It(
-		"Should keep old lines unbound with the default glow and timeout",
+		"Should keep old lines unbound with the default timeout",
 		func(ctx SpecContext) {
 			out := MustSucceed(
 				v14.MigrateSegmentedEdgeConfig(
@@ -356,7 +356,6 @@ var _ = Describe("MigrateSegmentedEdgeConfig", func() {
 				),
 			)
 			Expect(out.States).To(BeEmpty())
-			Expect(out.Glow).To(Equal(v14.GlowChanging))
 			Expect(out.StalenessTimeout).To(Equal(5 * telem.Second))
 			Expect(out.Validate()).To(Succeed())
 		},
@@ -450,6 +449,72 @@ var _ = Describe("MigrateNode", func() {
 		},
 		Entry("locked", true),
 		Entry("unlocked", false),
+	)
+
+	label := func(text string) v13.LabeledConfig {
+		l := defaults.Fill(v13.LabeledConfig{})
+		l.Label.Label = text
+		return l
+	}
+	DescribeTable("Should name a node after its label, at each depth of the label",
+		func(ctx SpecContext, cfg v13.NodeConfigVariant, name string) {
+			out := MustSucceed(v14.MigrateNode(ctx, v13.Node{
+				Key:    "n",
+				Config: v13.NodeConfig{Variant: cfg},
+			}))
+			Expect(out.Name).To(Equal(name))
+		},
+		Entry("its own", v13.BoxNodeConfig{LabeledConfig: label("Bay 1")}, "Bay 1"),
+		Entry("of a static symbol", v13.FilterNodeConfig{
+			LabeledConfig: label("F-1"),
+		}, "F-1"),
+		Entry("of a toggle", v13.PumpNodeConfig{
+			LabeledConfig: label("P-1"),
+		}, "P-1"),
+		Entry("with no text", v13.BoxNodeConfig{LabeledConfig: label("")}, ""),
+		Entry("a text box, which never drew its label", v13.TextBoxNodeConfig{
+			LabeledConfig: label("Text box"),
+			Value:         "Close before start",
+		}, ""),
+		Entry("a group box, which has none", v13.GroupBoxNodeConfig{}, ""),
+		Entry("a line, which has none", v13.LineNodeConfig{}, ""),
+		Entry("no config", nil, ""),
+	)
+})
+
+var _ = Describe("MigrateLabelConfig", func() {
+	It("Should keep the look of the label and drop its text", func(ctx SpecContext) {
+		out := MustSucceed(v14.MigrateLabelConfig(ctx, v13.LabelConfig{
+			Label:         "Vent",
+			Level:         text.LevelH2,
+			Orientation:   spatial.LocationLeft,
+			Direction:     spatial.DirectionY,
+			MaxInlineSize: 90,
+			Align:         v13.FlexAlignmentStart,
+		}))
+		Expect(out).To(Equal(v14.LabelConfig{
+			Level:         text.LevelH2,
+			Orientation:   spatial.LocationLeft,
+			Direction:     spatial.DirectionY,
+			MaxInlineSize: 90,
+			Align:         v14.FlexAlignmentStart,
+		}))
+	})
+})
+
+var _ = Describe("MigrateLabeledConfig", func() {
+	It(
+		"Should keep the orientation and the look of the label and drop its text",
+		func(ctx SpecContext) {
+			out := MustSucceed(v14.MigrateLabeledConfig(ctx, v13.LabeledConfig{
+				Label:       v13.LabelConfig{Label: "Vent", MaxInlineSize: 90},
+				Orientation: spatial.OuterLocationTop,
+			}))
+			Expect(out).To(Equal(v14.LabeledConfig{
+				Label:       v14.LabelConfig{MaxInlineSize: 90},
+				Orientation: spatial.OuterLocationTop,
+			}))
+		},
 	)
 })
 
@@ -608,7 +673,7 @@ var _ = Describe("MigrateSchematic", func() {
 			Expect(ok).To(BeTrue())
 			Expect(sel.Enumeration).To(BeNil())
 			Expect(sel.CommandChannel).To(BeEquivalentTo(1048577))
-			ind, ok := out.Nodes[1].Config.Variant.(v14.StateIndicatorNodeConfig)
+			ind, ok := out.Nodes[1].Config.Variant.(v14.ReadoutNodeConfig)
 			Expect(ok).To(BeTrue())
 			Expect(ind.Enumeration).To(BeNil())
 			Expect(ind.Channel).To(BeEquivalentTo(1048578))

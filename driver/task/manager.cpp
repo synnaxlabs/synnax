@@ -18,6 +18,7 @@
 #include "absl/log/log.h"
 
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/synnax.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/log/log.h"
 
@@ -50,6 +51,45 @@ synnax::task::Status cancelled_start_status(
     status.details.config_hash = config_hash;
     return status;
 }
+}
+
+Manager::Manager(
+    synnax::rack::Rack rack,
+    const std::shared_ptr<synnax::Synnax> &client,
+    std::unique_ptr<Factory> factory,
+    std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error> outbox,
+    const ManagerConfig &cfg,
+    const bypass::OutageConfig &outage,
+    std::shared_ptr<spool::Spool> spool,
+    spool::Header segment_header,
+    std::shared_ptr<bypass::Clocks> clocks
+):
+    rack(std::move(rack)),
+    control_states(std::make_shared<control::States>()),
+    statuses(std::make_shared<StatusCache>(client->statuses)),
+    device_statuses(std::make_shared<DeviceStatusCache>(client, this->rack.key)),
+    ctx(std::make_shared<SynnaxContext>(
+        client,
+        this->statuses,
+        this->device_statuses,
+        std::move(outbox),
+        std::make_shared<bypass::Bus>(std::move(clocks)),
+        this->control_states,
+        this->rack.key,
+        outage,
+        cfg.core_warning_delay,
+        std::move(spool),
+        std::move(segment_header)
+    )),
+    factory(std::move(factory)),
+    op_timeout(cfg.op_timeout),
+    poll_interval(cfg.poll_interval),
+    shutdown_timeout(cfg.shutdown_timeout),
+    worker_count(cfg.worker_count) {
+    // The bus forwards nothing until the first read of the control state. The
+    // mirror then stays in force through outages and runs.
+    this->control_states->close();
+    this->ctx->set_rack_name(this->rack.name);
 }
 
 x::errors::Error Manager::open_streamer() {
@@ -626,11 +666,19 @@ void Manager::stop_workers() {
             // worker keeps using this Manager, which must outlive it.
             LOG(WARNING) << "worker thread did not finish in time, detaching";
             w.thread.detach();
-            this->detached = true;
+            std::lock_guard lock(this->detached_mu);
+            this->detached.push_back(w.done);
         }
     }
     this->workers.clear();
     if (this->monitor_thread.joinable()) this->monitor_thread.join();
+}
+
+bool Manager::detached_worker_running() const {
+    std::lock_guard lock(this->detached_mu);
+    return std::ranges::any_of(this->detached, [](const auto &done) {
+        return !done->load();
+    });
 }
 
 void Manager::worker_loop() {
@@ -762,7 +810,6 @@ void Manager::execute_op(
             // A start follows a deploy for a command, so the instance it replaces stops
             // silently.
             bool silent = true;
-            bool replaced_running = false;
             // An op without the task body needs the fetch, done here to keep
             // the streamer loop off the network.
             if (tsk.key.is_nil()) {
@@ -839,15 +886,16 @@ void Manager::execute_op(
                     deployed = entry->deployed_hash;
                 }
                 // An instance that lived through a lost Core connection keeps its
-                // status too. One whose task failed on its own, such as a pipeline
-                // that gave up, deploys again. A failed command, such as a manual
-                // scan, leaves its task running.
+                // status too. While it runs, it keeps its deployed config, and only a
+                // start takes a saved edit. One whose task failed on its own, such as a
+                // pipeline that gave up, deploys again. A failed command, such as a
+                // manual scan, leaves its task running.
                 const auto latest = this->statuses->latest(tsk.key);
-                const bool failed = latest.has_value() &&
-                                    latest->variant == synnax::status::VARIANT_ERROR &&
-                                    !latest->details.running;
-                if (entry->instance != nullptr && deployed == tsk.config_hash &&
-                    !failed)
+                const bool running = latest.has_value() && latest->details.running;
+                const bool failed = !running && latest.has_value() &&
+                                    latest->variant == synnax::status::VARIANT_ERROR;
+                if (entry->instance != nullptr && !failed &&
+                    (running || deployed == tsk.config_hash))
                     return;
                 operation.set_task(tsk.name, tsk.config_hash);
                 this->announce_start(tsk.key, operation);
@@ -857,11 +905,10 @@ void Manager::execute_op(
                     entry->instance->stop(true);
                     entry->instance = nullptr;
                 } else if (entry->instance != nullptr) {
-                    // The config changed during a Core outage. The replacement starts
-                    // only if the instance ran, and one that did not reports its stop.
+                    // The config of a stopped task changed. Its replacement stays
+                    // stopped.
                     cmd_key = REDEPLOY;
-                    replaced_running = latest.has_value() && latest->details.running;
-                    silent = replaced_running;
+                    silent = false;
                 }
             }
             // A live instance runs until its replacement builds, and runs on if the
@@ -884,13 +931,6 @@ void Manager::execute_op(
                     auto cmd = op.cmd;
                     LOG(INFO) << "executing command " << cmd << " on task "
                               << entry->instance->name();
-                    entry->instance->exec(cmd, operation.token());
-                } else if (replaced_running) {
-                    synnax::task::Command cmd{
-                        .task = tsk.key,
-                        .type = synnax::task::START_CMD_TYPE,
-                    };
-                    LOG(INFO) << "starting replaced task " << entry->instance->name();
                     entry->instance->exec(cmd, operation.token());
                 }
                 break;

@@ -311,7 +311,7 @@ export const Schematic = ({
   };
 
   // In view mode, a drop could rebind the channel of a symbol that runs hardware.
-  const dropProps = Haul.useDrop({
+  const dropProps = Haul.useDropTarget({
     type: "Schematic",
     key,
     canDrop: (props) =>

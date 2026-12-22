@@ -37,11 +37,9 @@ class TestServerClient:
 
     def test_dispatch_reads_and_writes(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should store the channels that deploys made, with their keys as they are."""
-        index, y, cmd = create_channels(client)
+        _, y, cmd = create_channels(client)
         created = client.tcp.servers.create(new_server(rack))
-        reads: dict[str, JsonValue] = {
-            "a#m": {"index": index.key, "channels": {"/y": y.key}}
-        }
+        reads: dict[str, JsonValue] = {"a#m": {"channels": {"/y": y.key}}}
         writes: dict[str, JsonValue] = {"t#f": {"channel": cmd.key}}
         client.tcp.servers.dispatch(
             created.key,
@@ -51,9 +49,7 @@ class TestServerClient:
             ],
         )
         stored = client.tcp.servers.retrieve(created.key)
-        assert stored.reads == {
-            "a#m": tcp.server.ReadChannels(index=index.key, channels={"/y": y.key})
-        }
+        assert stored.reads == {"a#m": tcp.server.ReadChannels(channels={"/y": y.key})}
         assert stored.writes == {"t#f": tcp.server.WriteChannel(channel=cmd.key)}
 
 

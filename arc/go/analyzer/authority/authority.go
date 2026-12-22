@@ -124,11 +124,11 @@ func analyzeChannelEntry(
 	_, undefined := errors.AsType[*symbol.UndefinedSymbolError](err)
 	switch {
 	// A clash and a path that names nothing each report their own error.
-	case err != nil && (!undefined || n.Tail != ""):
+	case err != nil && (!undefined || !n.Bare()):
 		ctx.Diagnostics.Add(diagnostics.Error(err, entry))
 		return
 	// A bare name binds any symbol, as v0.62 bound it. A path must name a channel.
-	case err != nil || (n.Tail != "" && sym.Kind != symbol.KindChannel):
+	case err != nil || (!n.Bare() && sym.Kind != symbol.KindChannel):
 		ctx.Diagnostics.Add(codes.SymbolUndefined.Atf(
 			entry,
 			"channel '%s' not found",

@@ -203,7 +203,8 @@ jobs:
       - name: Install Playwright
         working-directory: integration
         run: >-
-          uv run playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }}
+          ${{ runner.os == 'Linux' && '../.github/scripts/apt_lock_retry.sh' || '' }} uv
+          run playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }}
           chromium
 
       - name: Start resource sampler (Windows)

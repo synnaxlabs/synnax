@@ -531,22 +531,33 @@ var _ = Describe("ToText", func() {
 		),
 	)
 
-	DescribeTable(
-		"Should not write a channel name that does not resolve to its channel",
-		func(ctx SpecContext, ch symbol.Symbol, g graph.Graph) {
-			ch.Kind, ch.Type = symbol.KindChannel, types.Chan(types.F32())
-			root := NewRoot(textChannels.With(ch))
-			Expect(graph.ToText(ctx, g, root)).Error().To(SatisfyAll(
+	It(
+		"Should not write the name of a channel in a folder that a top-level channel has",
+		func(ctx SpecContext) {
+			root := NewRoot(textChannels.With(symbol.Symbol{
+				Name: "sensor",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.F32()),
+				ID:   20,
+			}))
+			Expect(graph.ToText(ctx, readTo(20, "select", "output", nil), root)).
+				Error().To(SatisfyAll(
 				MatchError(graph.ErrNoText),
 				MatchError(ContainSubstring(
-					"the name "+ch.Name+" of the channel of node a (on)",
+					"the name sensor of the channel of node a (on)",
 				)),
 			))
 		},
-		Entry("a channel in a folder whose name a top-level channel has",
-			symbol.Symbol{Name: "sensor", ID: 20},
-			readTo(20, "select", "output", nil),
-		),
+	)
+
+	DescribeTable(
+		"Should quote a channel name that Arc does not read as its channel",
+		func(ctx SpecContext, ch symbol.Symbol, g graph.Graph) {
+			ch.Kind, ch.Type = symbol.KindChannel, types.Chan(types.F32())
+			root := NewRoot(textChannels.With(ch))
+			Expect(graph.ToText(ctx, g, root)).
+				To(ContainSubstring("'" + ch.Name + "' -> "))
+		},
 		Entry("a channel whose name is not an identifier",
 			symbol.Symbol{Name: "my-sensor", ID: 20},
 			readTo(20, "select", "output", nil),

@@ -37,9 +37,10 @@ command from a command channel, a fixed value, or its
 - **Commands** -> request 1 holds the first new command of each channel of the message,
   request 2 holds the second, and so on, in order. So commands to two fields in one
   write go in one request. A field with no new command sends the last command of its
-  channel.
+  channel, but never one that the task dropped.
 - **First commands** -> the endpoint sends nothing until each field with a channel and
-  no default has a command.
+  no default has a command. If the task drops the first message, it drops each command
+  in it, and these fields wait for a new command again.
 - **Dropped commands** -> the task drops a command that its field cannot hold, such as
   NaN in a JSON number or a value with no
   [word](/reference/hardware/icds/reference#words), and shows a warning.
@@ -251,7 +252,15 @@ the valve to open". A `PUT` endpoint is always idempotent. Turn on **Idempotent*
 such as "toggle", "pulse", or "start".
 
 The task always sends a command again when it did not reach the device, such as when the
-connection is refused, or when the device answers 408, 429, or 503.
+connection is refused, or when the device answers 408, 425, 429, or 503.
+
+### Redirects
+
+The task follows a redirect only to the same scheme, host, and port. On a 307 or 308, it
+sends the same method and body to the new path. On a 303, it sends a `GET` with no body.
+An idempotent endpoint also keeps its method and body on a 301 or 302. For an endpoint
+that is not idempotent, a 302 becomes a `GET` with no body, as in a browser, and a 301
+stops the task with an error that names the new path. Set the endpoint path to it.
 
 <Divider.Divider x />
 
@@ -267,12 +276,13 @@ request, and the status code and the response body if the server answered. The t
 drops the later commands of that endpoint in the same write. The other endpoints still
 send their commands.
 
-- **No answer, or 408, 429, or a 5xx code** -> the task keeps running and shows
+- **No answer, a connection closed with no reply, a reset connection over HTTP, or 408,
+  425, 429, or a 5xx code other than 501 and 505** -> the task keeps running and shows
   **Retrying command**, or **Dropped command** when it cannot send the command again.
   See the next items.
-- **Other codes, such as a 4xx code** -> the task stops after the other endpoints send
-  their commands. When a retry gets such a code, the task shows the error and stops at
-  the next command or at a stop.
+- **A reset connection over HTTPS, or other codes, such as a 4xx code, 501, or 505** ->
+  the task stops after the other endpoints send their commands. When a retry gets such a
+  failure, the task shows the error and stops at the next command or at a stop.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -287,11 +297,12 @@ again.
 <Problem.Item message={"Retrying command"}>
 <Problem.Cause>
 
-A request got no answer, or a 408, 429, or 5xx code, and the task can send it again (see
-[Retries](#retries)). The task keeps the latest command of that endpoint and sends it
-again, first after 100 ms, then with a wait that doubles up to 2 s. A newer command for
-the endpoint replaces it. The other endpoints still send their commands. A stop of the
-task drops the command.
+A request got no answer, a connection closed with no reply, a reset connection over HTTP
+(not HTTPS), or a 408, 425, 429, or 5xx code other than 501 and 505, and the task can
+send it again (see [Retries](#retries)). The task keeps the latest command of that
+endpoint and sends it again, first after 100 ms, then with a wait that doubles up to 2
+s. A newer command for the endpoint replaces it. The other endpoints still send their
+commands. A stop of the task drops the command.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -307,15 +318,21 @@ accepts the command.
 
 The device did not accept a command within 10 s of its first failure, so the task
 stopped sending it. Or the device may have run a command of an endpoint that is not
-idempotent, so the task did not send it again. The description shows the endpoint and
-the last error. The task keeps running.
+idempotent, so the task did not send it again. When commands to several fields of one
+message wait, the 10 s start at the first failure of the oldest one. The description
+shows the endpoint, the last error, and the channels of the dropped commands. The task
+keeps running.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Make sure that the server is running and that the Driver can reach it. Check whether the
-device ran the command, then send it again if it did not. The warning clears when the
-endpoint accepts a later command.
+Make sure that the server is running and that the Driver can reach it. Then check the
+state of the device and whether it ran the command, and send the command again if it did
+not. If only the answer was lost, the device took the command. Until you send it again,
+a message with a new command of another field sends the earlier command of this field. A
+field with no earlier command sends its default, or the message waits for a new command
+of the field. The warning clears when the endpoint accepts a new command of each channel
+that the task dropped.
 
 </Problem.Fix>
 </Problem.Item>

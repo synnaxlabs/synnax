@@ -275,12 +275,15 @@ To restore a backup again, or to go back further, list the backups with
 backup.
 
 The undo puts back the metadata of the backup. Telemetry stays, including telemetry
-recorded after the update. The undo moves the telemetry of channels created after the
-update to an `orphaned-<time>` folder in the `cesium` folder in the data folder. A Core
-before 0.63 logs an error about that folder at each start and ignores it. Telemetry
-deleted after the update does not come back. The undo cannot run while a Core runs on
-the data folder. If an undo stops before it finishes, the Core does not start until you
-run the undo again.
+recorded after the update. On the storage layout before 0.63, the undo moves the
+telemetry of channels created after the update to an `orphaned-<time>` folder in the
+`cesium` folder in the data folder. A Core before 0.63 logs an error about that folder
+at each start and ignores it. From 0.63, that telemetry stays in place with no channel,
+and `synnax purge` lists it. An undo to before the update to 0.63 loses the telemetry
+recorded after that update: it moves those files aside with the suffix `.undone`, so the
+command asks first. Telemetry deleted after the update does not come back. The undo
+cannot run while a Core runs on the data folder. If an undo stops before it finishes,
+the Core does not start until you run the undo again.
 
 In Docker, run the undo with the new image, such as <Releases.Version code />:
 

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { TimeStamp } from "@synnaxlabs/client";
+import { id } from "@synnaxlabs/x";
 import type { Locator } from "playwright";
 
 import { capture, fixtures } from "@/index";
@@ -37,9 +38,13 @@ sequence press() {
 start_cmd == 1 => press()
 `;
 
+const STAGE_NAMES = "Press stages";
 const STAGES = ["Idle", "Pressurizing", "Holding", "Venting"];
 
-/** Creates the sequence's channels and writes Idle to `press_stage`. */
+/**
+ * Creates the sequence's channels and the names of its stages, and writes Idle to
+ * `press_stage`.
+ */
 const createChannels = async (): Promise<void> => {
   const client = fixtures.connect();
   try {
@@ -55,6 +60,12 @@ const createChannels = async (): Promise<void> => {
       ],
       { retrieveIfNameExists: true },
     );
+    const named = await client.enumerations.retrieve({ name: [STAGE_NAMES] });
+    if (named.length === 0)
+      await client.enumerations.create({
+        name: STAGE_NAMES,
+        entries: STAGES.map((name, value) => ({ key: id.create(), name, value })),
+      });
     const writer = await client.openWriter({
       start: TimeStamp.now(),
       channels: [stageTime.key, stage.key],
@@ -68,9 +79,9 @@ const createChannels = async (): Promise<void> => {
 
 /**
  * Docs `control/arc/start-from-schematic/start-button`: a schematic with the press
- * and vent valves, a Start button on `start_cmd`, and a state indicator on
+ * and vent valves, a Start button on `start_cmd`, and a readout of
  * `press_stage`, beside a running Arc sequence. A click on Start starts the sequence:
- * the indicator moves from Idle to Pressurizing, and the press valve opens.
+ * the readout moves from Idle to Pressurizing, and the press valve opens.
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
   await createChannels();
@@ -125,25 +136,19 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await openTab("Control");
     await capture.bindChannel(session, "Command", "start_cmd");
 
-    const indicator = await capture.place(session, "State indicator", {
+    const readout = await capture.place(session, "Readout", {
       x: 400,
       y: 160,
     });
     await openTab("Telemetry");
-    await capture.bindChannel(session, "State", "press_stage");
+    await capture.bindChannel(session, "Channel", "press_stage");
     await fill("Timeout", "60");
-    await openTab("Options");
-    for (let i = 0; i < STAGES.length; i++)
-      await session.click(properties.getByRole("button", { name: "Add entry" }), {
-        zoom: false,
-      });
-    for (const [i, name] of STAGES.entries()) {
-      const nameInput = properties.getByLabel(`Name ${i + 1}`, { exact: true });
-      await session.waitFor(nameInput);
-      await nameInput.fill(name);
-      await nameInput.blur();
-      await session.settle(200);
-    }
+    await session.click(properties.getByRole("button", { name: /^Enumeration/ }), {
+      zoom: false,
+    });
+    await session.click(page.getByRole("option", { name: STAGE_NAMES, exact: true }), {
+      zoom: false,
+    });
 
     await capture.deselect(session, { x: 40, y: 40 });
     await session.click(capture.control(page, "edit-off"), { zoom: false });
@@ -151,20 +156,20 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.settle(600);
     await session.click(capture.control(page, "expand"), { zoom: false });
     await session.settle(600);
-    const status = indicator.locator(".pluto-state-indicator").first();
+    const status = readout.locator(".pluto-readout").first();
     await session.waitFor(status.getByText("Idle", { exact: true }));
     await session.moveTo({ x: 800, y: 700 });
 
     const startButton = button.locator(".pluto-symbol-button").first();
     session.startRecording();
     await session.hold(1800);
-    await session.zoom([button, indicator, press, vent], 1.6);
+    await session.zoom([button, readout, press, vent], 1.6);
     await session.hold(1000);
     await session.click(startButton);
     session.endZoom();
     await session.waitFor(status.getByText("Pressurizing", { exact: true }));
-    const body = await indicator.boundingBox();
-    if (body == null) throw new Error("state indicator is hidden");
+    const body = await readout.boundingBox();
+    if (body == null) throw new Error("the readout is hidden");
     await session.moveTo({
       x: body.x + body.width + 160,
       y: body.y + body.height + 120,

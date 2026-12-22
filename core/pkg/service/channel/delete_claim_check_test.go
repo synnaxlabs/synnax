@@ -83,6 +83,26 @@ var _ = Describe("Delete claims", func() {
 			Where(channel.MatchKeys(keys...)).
 			Exists(ctx, node.DB)).To(BeTrue())
 	}
+	// A stored channel is in Cesium only through its data, so each spec that checks
+	// the storage of an index writes these stamps to it and reads them back.
+	indexStamps := telem.NewSeriesSecondsTSV(1, 2)
+	writeStamps := func(ctx SpecContext, ch channel.Channel) {
+		GinkgoHelper()
+		key := cesium.ChannelKey(ch.Key())
+		Expect(commitFrame(
+			ctx,
+			node.Storage.TS,
+			key,
+			telem.SecondTS,
+			telem.UnaryFrame(key, indexStamps),
+		)).To(Succeed())
+	}
+	keptStamps := func(ctx SpecContext, ch channel.Channel) {
+		GinkgoHelper()
+		key := cesium.ChannelKey(ch.Key())
+		fr := MustSucceed(node.Storage.TS.Read(ctx, telem.TimeRangeMax, key))
+		Expect(fr.Get(key).Data()).To(Equal(indexStamps.Data))
+	}
 
 	It("Should keep the storage of a stored channel when the commit of its delete "+
 		"fails on a virtual channel that a writer holds", func(ctx SpecContext) {
@@ -90,7 +110,7 @@ var _ = Describe("Delete claims", func() {
 			ctx,
 			channel.Channel{DataType: telem.TimestampT, IsIndex: true},
 		)
-		MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(stored.Key())))
+		writeStamps(ctx, stored)
 		virtual := createVirtual(ctx)
 		w := MustSucceed(open(ctx, virtual.Key()))
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -102,7 +122,7 @@ var _ = Describe("Delete claims", func() {
 			return nil
 		})).To(refusedOpen(virtual.Key()))
 		exists(ctx, stored.Key(), virtual.Key())
-		MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(stored.Key())))
+		keptStamps(ctx, stored)
 		Expect(w.Close()).To(Succeed())
 	})
 
@@ -113,6 +133,7 @@ var _ = Describe("Delete claims", func() {
 				ctx,
 				channel.Channel{DataType: telem.TimestampT, IsIndex: true},
 			)
+			writeStamps(ctx, stored)
 			virtual := createVirtual(ctx)
 			w := MustSucceed(open(ctx, virtual.Key()))
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -123,7 +144,7 @@ var _ = Describe("Delete claims", func() {
 				return nil
 			})).To(refusedOpen(virtual.Key()))
 			exists(ctx, stored.Key(), virtual.Key())
-			MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(stored.Key())))
+			keptStamps(ctx, stored)
 			Expect(w.Close()).To(Succeed())
 		})
 

@@ -44,17 +44,9 @@ protected:
     std::shared_ptr<task::MockContext> ctx;
     std::shared_ptr<pipeline::testutil::WriterFactory> mock_writer_factory;
     std::shared_ptr<pipeline::testutil::StreamerFactory> mock_streamer_factory;
-    synnax::channel::Channel state_idx_ch = synnax::channel::Channel{
-        .name = make_unique_channel_name("state_idx_ch"),
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
     synnax::channel::Channel state_ch_1 = synnax::channel::Channel{
         .name = make_unique_channel_name("state_ch_1"),
-        .data_type = x::telem::FLOAT64_T,
-        .is_index = false,
-        .index = state_idx_ch.key
+        .data_type = x::telem::FLOAT64_T
     };
     synnax::channel::Channel cmd_ch_1 = synnax::channel::Channel{
         .name = make_unique_channel_name("cmd_ch_1"),
@@ -63,9 +55,7 @@ protected:
     };
     synnax::channel::Channel state_ch_2 = synnax::channel::Channel{
         .name = make_unique_channel_name("state_ch_2"),
-        .data_type = x::telem::FLOAT64_T,
-        .is_index = false,
-        .index = state_idx_ch.key
+        .data_type = x::telem::FLOAT64_T
     };
     synnax::channel::Channel cmd_ch_2 = synnax::channel::Channel{
         .name = make_unique_channel_name("cmd_ch_2"),
@@ -76,10 +66,6 @@ protected:
     void parse_config() {
         client = std::make_shared<synnax::Synnax>(new_test_client());
 
-        ASSERT_NIL(client->channels.create(state_idx_ch));
-
-        state_ch_1.index = state_idx_ch.key;
-        state_ch_2.index = state_idx_ch.key;
         ASSERT_NIL(client->channels.create(state_ch_1));
         ASSERT_NIL(client->channels.create(state_ch_2));
         ASSERT_NIL(client->channels.create(cmd_ch_1));
@@ -296,11 +282,12 @@ TEST_F(SingleChannelAnalogWriteTest, testBasicAnalogWrite) {
     auto first = mock_writer_factory->writes
                      ->at(mock_writer_factory->writes->size() - 1)
                      .deep_copy();
-    ASSERT_EQ(first.size(), 3);
+    ASSERT_EQ(first.size(), 2);
     ASSERT_EQ(first.length(), 1);
     ASSERT_TRUE(first.contains(state_ch_1.key));
     ASSERT_TRUE(first.contains(state_ch_2.key));
-    ASSERT_TRUE(first.contains(state_idx_ch.key));
+    ASSERT_NE(first.times, nullptr);
+    ASSERT_EQ(first.times->size(), 1);
     ASSERT_EQ(first.at<double>(state_ch_1.key, 0), 0);
     ASSERT_EQ(first.at<double>(state_ch_2.key, 0), 1);
 
@@ -395,8 +382,6 @@ class GeneratorWriteTest : public SingleChannelAnalogWriteTest {
 protected:
     void SetUp() override {
         client = std::make_shared<synnax::Synnax>(new_test_client());
-        ASSERT_NIL(client->channels.create(state_idx_ch));
-        state_ch_1.index = state_idx_ch.key;
         ASSERT_NIL(client->channels.create(state_ch_1));
         ASSERT_NIL(client->channels.create(cmd_ch_1));
         const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
@@ -571,17 +556,9 @@ TEST(WriteTaskConfigTest, testInvalidChannelType) {
     ASSERT_NIL(client->ni.devices.create(dev));
 
     // Create state and command channels
-    auto state_idx_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("state_idx"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
     auto state_ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("state_ch"),
-        x::telem::FLOAT64_T,
-        state_idx_ch.key,
-        false
+        x::telem::FLOAT64_T
     ));
     auto cmd_ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("cmd_ch"),
@@ -632,12 +609,7 @@ protected:
 
     void SetUp() override {
         this->client = std::make_shared<synnax::Synnax>(new_test_client());
-        this->state_index = ASSERT_NIL_P(this->client->channels.create(
-            make_unique_channel_name("state_index"),
-            x::telem::TIMESTAMP_T,
-            0,
-            true
-        ));
+        this->state_index = create_index_channel(*this->client, "state_index");
         this->rack = ASSERT_NIL_P(this->client->racks.create("cat"));
         this->dev = synnax::ni::device::Device{
             .rack = this->rack.key,
@@ -650,12 +622,12 @@ protected:
     }
 
     void create_task(const std::string &name, const int port, Run &run) {
-        const auto state = ASSERT_NIL_P(this->client->channels.create(
-            make_unique_channel_name("state"),
+        const auto state = create_indexed_channel(
+            *this->client,
+            "state",
             x::telem::FLOAT64_T,
-            this->state_index.key,
-            false
-        ));
+            this->state_index.key
+        );
         const auto cmd = ASSERT_NIL_P(this->client->channels.create(
             make_unique_channel_name("cmd"),
             x::telem::FLOAT64_T,
@@ -1450,6 +1422,53 @@ TEST(WriteTaskSinkTest, testClockedLateWriteAfterIdleIsNotMissed) {
     EXPECT_EQ(written->at(0), (std::vector<double>{0, 7}));
 }
 
+/// @brief it should wait once per clocked write when DAQmx flags each wait as late,
+/// since a late wait still returns at the tick that applies the write.
+TEST(WriteTaskSinkTest, testClockedLateWaitWaitsOncePerWrite) {
+    const auto hw = std::make_shared<hardware::mock::Writer<double>>();
+    hw->wait_responses = {{.late = true}};
+    const auto sink = clocked_sink(hw);
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    for (std::size_t i = 1; i <= 3; i++) {
+        auto fr = command(1, static_cast<double>(i));
+        ASSERT_NIL(s.write(fr));
+        ASSERT_EVENTUALLY_EQ(hw->write_call_count.load(), i);
+    }
+    ASSERT_NIL(s.stop());
+    EXPECT_EQ(hw->wait_call_count.load(), 3);
+}
+
+/// @brief it should keep the values of a clocked write that DAQmx reports as a second
+/// write in one tick after a wait that reported it, since DAQmx still applies them.
+TEST(WriteTaskSinkTest, testClockedWriteReportedAsMultipleWritesIsKept) {
+    const auto written = std::make_shared<std::vector<std::vector<double>>>();
+    const auto hw = std::make_shared<hardware::mock::Writer<double>>(
+        written,
+        std::vector{x::errors::NIL},
+        std::vector{x::errors::NIL},
+        std::vector{daqmx::MULTIPLE_WRITES_PER_CLOCK, x::errors::NIL}
+    );
+    const auto sink = clocked_sink(hw);
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    auto first = command(1, 1);
+    ASSERT_NIL(s.write(first));
+    ASSERT_EVENTUALLY_EQ(hw->wait_call_count.load(), 1);
+    EXPECT_TRUE(s.held_warning().empty());
+    EXPECT_EQ(state_of(s, 11), 1);
+    auto next = command(1, 2);
+    ASSERT_NIL(s.write(next));
+    ASSERT_EVENTUALLY_EQ(hw->wait_call_count.load(), 2);
+    ASSERT_NIL(s.stop());
+    EXPECT_TRUE(s.held_warning().empty());
+    ASSERT_EQ(written->size(), 2);
+    EXPECT_EQ(written->at(0), (std::vector<double>{1, 0}));
+    EXPECT_EQ(written->at(1), (std::vector<double>{2, 0}));
+}
+
 /// @brief it should write the pending command of a clocked sink before it stops, and
 /// wait for the tick that applies it.
 TEST(WriteTaskSinkTest, testClockedStopWritesPendingCommand) {
@@ -1526,19 +1545,12 @@ using testutil::task_names;
 /// each DAQmx task the values of its outputs.
 TEST_F(SplitWriteTest, testWriteRunsOneDAQmxTaskPerDevice) {
     const std::vector devices{this->create_device("dev1"), this->create_device("dev2")};
-    auto state_idx = synnax::channel::Channel{
-        .name = make_unique_channel_name("ni_split_state_idx"),
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(this->client->channels.create(state_idx));
     std::vector<synnax::channel::Channel> states;
     std::vector<synnax::channel::Channel> cmds;
     for (int i = 0; i < 2; i++) {
         auto state = synnax::channel::Channel{
             .name = make_unique_channel_name("ni_split_state"),
             .data_type = x::telem::FLOAT64_T,
-            .index = state_idx.key,
         };
         ASSERT_NIL(this->client->channels.create(state));
         states.push_back(state);
@@ -1590,18 +1602,11 @@ TEST_F(SplitWriteTest, testWriteRunsOneDAQmxTaskPerDevice) {
 /// task with one sample clock.
 TEST_F(SplitWriteTest, testClockedWriteRunsOneDAQmxTask) {
     const std::vector devices{this->create_device("dev1"), this->create_device("dev2")};
-    auto state_idx = synnax::channel::Channel{
-        .name = make_unique_channel_name("ni_clocked_state_idx"),
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(this->client->channels.create(state_idx));
     auto channels = x::json::json::array();
     for (int i = 0; i < 2; i++) {
         auto state = synnax::channel::Channel{
             .name = make_unique_channel_name("ni_clocked_state"),
             .data_type = x::telem::FLOAT64_T,
-            .index = state_idx.key,
         };
         ASSERT_NIL(this->client->channels.create(state));
         synnax::channel::Channel cmd;

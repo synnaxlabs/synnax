@@ -10,6 +10,7 @@
 
 import synnax as sy
 from console.case import ConsoleCase
+from framework.utils import create_time_index
 from x import random_name
 
 
@@ -30,11 +31,7 @@ class SharedChannelsCase(ConsoleCase):
         self.shared_index = f"shared_idx_{self.suffix}"
         self.shared_data = f"shared_data_{self.suffix}"
 
-        self.client.channels.create(
-            name=self.shared_index,
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
+        create_time_index(self.client, self.shared_index)
         self.console.channels.wait_for_channels(self.shared_index, timeout=5.0)
         self.console.channels.create(
             name=self.shared_data,

@@ -82,10 +82,12 @@ name**, enter the topic, and click **Add**. If the search box holds the topic, c
 **Add "_topic_" as a topic** instead. The Console adds the target at once.
 
 To send a message that an ICD already holds, set **Message format** in the dialog. With
-no message format, each topic gets a new message named after the topic, with a field for
-each value of the message that the topic sends most. A topic added by name gets a new
-message with no fields. The Console adds new messages to the ICD that most targets send,
-or to a new ICD named after the broker.
+no message format, a topic sends the message of an ICD of the task that fits its values
+best. To change it, select a message in the list under the topic. A topic with no
+fitting message gets a new message named after the topic, with a field for each value of
+the message that the topic sends most. A topic added by name gets a new message with no
+fields. The Console adds new messages to the ICD that most targets send, or to a new ICD
+named after the broker.
 
 The Console creates a command channel for each Sparkplug B target and for each field on
 a channel. A message needs at least one field on a channel.

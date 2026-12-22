@@ -25,6 +25,7 @@
 #include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/transport/grpc/ranger/ranger.pb.h"
+#include "core/pkg/transport/grpc/status/status.pb.h"
 #include "driver/outbox/outbox.h"
 
 namespace driver::outbox { namespace {

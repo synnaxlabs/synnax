@@ -13,27 +13,27 @@ import (
 	"sort"
 
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/telem"
 )
 
 // split returns the samples of fr whose stamps are before at, and the samples at or
-// after it. A series takes its stamps from the series of fr that its Clock names and
-// that holds its alignments, or from its own values when it is that clock. A series
-// with no such clock in fr goes whole to before.
+// after it. A series takes its stamps from fr.Time. A series without a stamp for each
+// sample goes whole to before.
 func split(fr framer.Frame, at telem.TimeStamp) (before, after framer.Frame) {
 	for i, key := range fr.RawKeys() {
 		if fr.ShouldExcludeRaw(i) {
 			continue
 		}
 		s := fr.RawSeriesAt(i)
-		stamps, ok := stampsOf(fr, key, s)
-		if !ok {
+		n := int(s.Len())
+		stamps, ok := fr.Time(i)
+		if !ok || int(stamps.Len()) < n {
 			before = before.Append(key, s)
 			continue
 		}
-		n := int(s.Len())
-		pos := sort.Search(n, func(j int) bool { return stamps(j) >= at })
+		pos := sort.Search(n, func(j int) bool {
+			return stamps.ValueAt[telem.TimeStamp](j) >= at
+		})
 		switch pos {
 		case 0:
 			after = after.Append(key, s)
@@ -45,36 +45,6 @@ func split(fr framer.Frame, at telem.TimeStamp) (before, after framer.Frame) {
 		}
 	}
 	return before, after
-}
-
-// stampsOf returns the stamp of each sample of s, the series of key in fr, or false
-// when fr holds no clock series for s.
-func stampsOf(
-	fr framer.Frame,
-	key channel.Key,
-	s telem.Series,
-) (func(int) telem.TimeStamp, bool) {
-	if s.Clock == 0 || channel.Key(s.Clock) == key {
-		if s.DataType != telem.TimestampT {
-			return nil, false
-		}
-		return func(j int) telem.TimeStamp { return s.ValueAt[telem.TimeStamp](j) }, true
-	}
-	bounds := s.AlignmentBounds()
-	for i, k := range fr.RawKeys() {
-		if k != channel.Key(s.Clock) || fr.ShouldExcludeRaw(i) {
-			continue
-		}
-		c := fr.RawSeriesAt(i)
-		cb := c.AlignmentBounds()
-		if cb.Lower <= bounds.Lower && bounds.Upper <= cb.Upper {
-			offset := int(bounds.Lower - cb.Lower)
-			return func(j int) telem.TimeStamp {
-				return c.ValueAt[telem.TimeStamp](offset + j)
-			}, true
-		}
-	}
-	return nil, false
 }
 
 // cut returns the first pos samples of s, which end before at, and the rest.

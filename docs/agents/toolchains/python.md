@@ -51,7 +51,8 @@ Always prefix with `uv run`. Client CLI: `uv run sy --help`.
   `ASYNC` (not in the client and Freighter `tests/**`), `EXE`, `FURB`, `PGH`, `PLW1508`,
   `T10`, `TID252`, `W605`, `YTT`, and `PT` (not in `integration`). The published
   packages also select the preview rule `PLW1514`: pass `encoding="utf-8"` to every text
-  file open.
+  file open. `.github/scripts` selects the preview rule `ASYNC401`: expect an exception
+  group with `pytest.RaisesGroup`, which checks what the group holds.
 - mypy strict with the Pydantic plugin. Fix type issues early.
 - Type hints on every function signature.
 - Pydantic models for validation at API boundaries (they validate at runtime).
@@ -65,8 +66,7 @@ Always prefix with `uv run`. Client CLI: `uv run sy --help`.
   `framer.Streamer` (see the root namespace rule). The core type may share the package
   name: `channel.Channel`.
 - The top-level `synnax/__init__.py` flattens the public SDK surface; name collisions
-  resolve with import aliases (`from synnax.task import Status as TaskStatus`), never by
-  renaming the source class.
+  resolve with import aliases, never by renaming the source class.
 - A public function takes the `Crude*` form of a value, such as `CrudeTimeSpan`, and
   converts it inside. It returns the specific type, such as `TimeSpan`, never the crude
   form.

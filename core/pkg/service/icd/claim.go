@@ -170,7 +170,8 @@ type canClaim struct {
 // Claim maps the frames that id meets to message. It returns the earliest message whose
 // identifier meets a frame that id also meets, and the identifier of such a frame. ok
 // is false when there is no such message. An id that exceeds the maximum of its kind
-// claims nothing.
+// claims nothing. A J1939 message meets the frames of its group at any priority, since
+// the J1939-21 transport protocol does not carry the priority of a message.
 func (c *CANClaims) Claim(
 	id CANIdentifier,
 	message int,
@@ -185,6 +186,9 @@ func (c *CANClaims) Claim(
 	mask := limit
 	if id.Mask != nil {
 		mask = *id.Mask & limit
+	}
+	if _, ok := id.Transport.Variant.(J1939Transport); ok {
+		mask &^= priorityMask
 	}
 	rule := canClaim{
 		id:       id.ID & mask,

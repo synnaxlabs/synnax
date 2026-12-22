@@ -17,6 +17,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/rack/proto.gen.h"
+#include "client/cpp/status/proto.gen.h"
 #include "client/cpp/tcp/server/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
@@ -24,6 +25,7 @@
 #include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/transport/grpc/connectivity/connectivity.pb.h"
+#include "core/pkg/transport/grpc/status/status.pb.h"
 #include "driver/outbox/testutil/testutil.h"
 #include "driver/rack/status/status.h"
 
@@ -84,9 +86,29 @@ bool read_until(
     }
 }
 
+/// @brief a status set transport that echoes each write that on_set does not fail.
+class EchoSetClient : public synnax::status::SetClient {
+public:
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
+        if (const auto err = this->on_set(req)) return {{}, err};
+        grpc::status::SetResponse res;
+        *res.mutable_statuses() = req.statuses();
+        return {res, x::errors::NIL};
+    }
+
+    /// @returns the error that fails the write of req, or NIL to echo it.
+    virtual x::errors::Error on_set(const grpc::status::SetRequest &req) = 0;
+};
+
 /// @brief a status set transport that fails the first rack heartbeat and the first
 /// re-send of task statuses, and echoes every other write.
-class ScriptedSetClient final : public synnax::status::SetClient {
+class ScriptedSetClient final : public EchoSetClient {
     const synnax::resource::ID rack;
 
 public:
@@ -95,27 +117,19 @@ public:
 
     explicit ScriptedSetClient(synnax::resource::ID rack): rack(std::move(rack)) {}
 
-    void use(std::shared_ptr<freighter::Middleware>) override {}
-
-    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
-        const std::string &,
-        grpc::status::SetRequest &req,
-        const freighter::SendOptions &
-    ) override {
+    x::errors::Error on_set(const grpc::status::SetRequest &req) override {
         // The first task write is the started status, and the second is a re-send.
         if (owns(this->rack, req.statuses(0))) {
-            if (this->beats++ == 0) return {{}, freighter::UNREACHABLE};
+            if (this->beats++ == 0) return freighter::UNREACHABLE;
         } else if (this->task_writes++ == 1)
-            return {{}, freighter::UNREACHABLE};
-        grpc::status::SetResponse res;
-        *res.mutable_statuses() = req.statuses();
-        return {res, x::errors::NIL};
+            return freighter::UNREACHABLE;
+        return x::errors::NIL;
     }
 };
 
 /// @brief a status set transport that fails the first rack heartbeat with err, and
 /// echoes every other write.
-class FailedBeatSetClient final : public synnax::status::SetClient {
+class FailedBeatSetClient final : public EchoSetClient {
     const synnax::resource::ID rack;
     const x::errors::Error err;
 
@@ -126,26 +140,18 @@ public:
     FailedBeatSetClient(synnax::resource::ID rack, const x::errors::Error &err):
         rack(std::move(rack)), err(err) {}
 
-    void use(std::shared_ptr<freighter::Middleware>) override {}
-
-    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
-        const std::string &,
-        grpc::status::SetRequest &req,
-        const freighter::SendOptions &
-    ) override {
+    x::errors::Error on_set(const grpc::status::SetRequest &req) override {
         if (!owns(this->rack, req.statuses(0)))
             this->task_writes++;
         else if (this->beats++ == 0)
-            return {{}, this->err};
-        grpc::status::SetResponse res;
-        *res.mutable_statuses() = req.statuses();
-        return {res, x::errors::NIL};
+            return this->err;
+        return x::errors::NIL;
     }
 };
 
 /// @brief a status set transport that fails the first lost task status writes, and
 /// echoes every other write.
-class LostTaskWriteSetClient final : public synnax::status::SetClient {
+class LostTaskWriteSetClient final : public EchoSetClient {
     const synnax::resource::ID rack;
     const int lost;
 
@@ -156,26 +162,18 @@ public:
     explicit LostTaskWriteSetClient(synnax::resource::ID rack, const int lost = 1):
         rack(std::move(rack)), lost(lost) {}
 
-    void use(std::shared_ptr<freighter::Middleware>) override {}
-
-    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
-        const std::string &,
-        grpc::status::SetRequest &req,
-        const freighter::SendOptions &
-    ) override {
+    x::errors::Error on_set(const grpc::status::SetRequest &req) override {
         if (owns(this->rack, req.statuses(0)))
             this->beats++;
         else if (this->task_writes++ < this->lost)
-            return {{}, freighter::UNREACHABLE};
-        grpc::status::SetResponse res;
-        *res.mutable_statuses() = req.statuses();
-        return {res, x::errors::NIL};
+            return freighter::UNREACHABLE;
+        return x::errors::NIL;
     }
 };
 
 /// @brief a status set transport that holds the second rack heartbeat past LATE_GAP,
 /// and echoes every write.
-class SlowSetClient final : public synnax::status::SetClient {
+class SlowSetClient final : public EchoSetClient {
     const synnax::resource::ID rack;
 
 public:
@@ -184,26 +182,18 @@ public:
 
     explicit SlowSetClient(synnax::resource::ID rack): rack(std::move(rack)) {}
 
-    void use(std::shared_ptr<freighter::Middleware>) override {}
-
-    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
-        const std::string &,
-        grpc::status::SetRequest &req,
-        const freighter::SendOptions &
-    ) override {
+    x::errors::Error on_set(const grpc::status::SetRequest &req) override {
         if (!owns(this->rack, req.statuses(0)))
             this->task_writes++;
         else if (this->beats++ == 1)
             std::this_thread::sleep_for((LATE_GAP + x::telem::SECOND / 2).chrono());
-        grpc::status::SetResponse res;
-        *res.mutable_statuses() = req.statuses();
-        return {res, x::errors::NIL};
+        return x::errors::NIL;
     }
 };
 
 /// @brief a status set transport that keeps the last rack heartbeat and echoes every
 /// write.
-class BeatRecorder final : public synnax::status::SetClient {
+class BeatRecorder final : public EchoSetClient {
     const synnax::resource::ID rack;
     mutable std::mutex mu;
     synnax::rack::Status last;
@@ -213,23 +203,15 @@ public:
 
     explicit BeatRecorder(synnax::resource::ID rack): rack(std::move(rack)) {}
 
-    void use(std::shared_ptr<freighter::Middleware>) override {}
-
-    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
-        const std::string &,
-        grpc::status::SetRequest &req,
-        const freighter::SendOptions &
-    ) override {
+    x::errors::Error on_set(const grpc::status::SetRequest &req) override {
         if (owns(this->rack, req.statuses(0))) {
             auto [stat, err] = synnax::rack::Status::from_proto(req.statuses(0));
-            if (err) return {{}, err};
+            if (err) return err;
             std::lock_guard lock(this->mu);
             this->last = std::move(stat);
             this->beats++;
         }
-        grpc::status::SetResponse res;
-        *res.mutable_statuses() = req.statuses();
-        return {res, x::errors::NIL};
+        return x::errors::NIL;
     }
 
     [[nodiscard]] synnax::rack::Status last_beat() const {
@@ -240,7 +222,7 @@ public:
 
 /// @brief a status set transport that counts the writes of the statuses that one owner
 /// holds, and echoes every write.
-class OwnerWriteCounter final : public synnax::status::SetClient {
+class OwnerWriteCounter final : public EchoSetClient {
     const synnax::resource::ID owner;
 
 public:
@@ -248,17 +230,9 @@ public:
 
     explicit OwnerWriteCounter(synnax::resource::ID owner): owner(std::move(owner)) {}
 
-    void use(std::shared_ptr<freighter::Middleware>) override {}
-
-    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
-        const std::string &,
-        grpc::status::SetRequest &req,
-        const freighter::SendOptions &
-    ) override {
+    x::errors::Error on_set(const grpc::status::SetRequest &req) override {
         if (owns(this->owner, req.statuses(0))) this->writes++;
-        grpc::status::SetResponse res;
-        *res.mutable_statuses() = req.statuses();
-        return {res, x::errors::NIL};
+        return x::errors::NIL;
     }
 };
 
@@ -324,11 +298,7 @@ TEST(stateTests, Nominal) {
         client->channels.retrieve(synnax::status::STATUS_SET_CHANNEL_NAME)
     );
     auto ctx = create_context(client, rack.key);
-    auto task = synnax::task::Task{
-        .name = "state",
-        .type = driver::rack::status::TASK_TYPE,
-        .internal = true
-    };
+    auto task = state_task();
     ASSERT_NIL(rack.tasks.create(task));
     auto hb = driver::rack::status::Task::configure(ctx, task);
     auto cmd = synnax::task::Command{
@@ -365,11 +335,7 @@ TEST(stateTests, RenamedRack) {
     );
     auto ctx = create_context(client, rack.key);
     ctx->set_rack_name(rack.name);
-    auto task = synnax::task::Task{
-        .name = "state",
-        .type = driver::rack::status::TASK_TYPE,
-        .internal = true,
-    };
+    auto task = state_task();
     ASSERT_NIL(rack.tasks.create(task));
     auto streamer = ASSERT_NIL_P(client->telem.open_streamer(
         synnax::framer::StreamerConfig{.channels = {ch.key}}
@@ -409,11 +375,7 @@ TEST(stateTests, TaskRunningTransitions) {
         client->channels.retrieve(synnax::status::STATUS_SET_CHANNEL_NAME)
     );
     auto ctx = create_context(client, rack.key);
-    auto task = synnax::task::Task{
-        .name = "state",
-        .type = driver::rack::status::TASK_TYPE,
-        .internal = true,
-    };
+    auto task = state_task();
     ASSERT_NIL(rack.tasks.create(task));
     const auto owner = synnax::task::resource_id(task.key).to_json();
     // The started status is written once, so the streamer must be open before the
@@ -454,11 +416,7 @@ TEST(stateTests, StartedBeforeConfigureReturns) {
         std::make_shared<driver::task::DeviceStatusCache>(client, rack.key),
         std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL}
     );
-    auto task = synnax::task::Task{
-        .name = "state",
-        .type = driver::rack::status::TASK_TYPE,
-        .internal = true,
-    };
+    auto task = state_task();
     ASSERT_NIL(rack.tasks.create(task));
     auto hb = driver::rack::status::Task::configure(ctx, task);
     ASSERT_NE(hb, nullptr);
@@ -835,7 +793,7 @@ TEST(stateTests, WritesOnlyTheRackStatusWhileHeld) {
     notice->raise(Health{.description = "Tasks drop frames."});
     Task hb(
         rack,
-        synnax::task::Task{.name = "state", .type = TASK_TYPE, .internal = true},
+        state_task(),
         create_context(client, rack.key),
         {},
         {},

@@ -54,4 +54,5 @@ export const SelectDataType = ({
   );
 };
 
-const DEFAULT_HIDDEN_DATA_TYPES: DataType[] = [];
+// A camera makes its own video channel.
+const DEFAULT_HIDDEN_DATA_TYPES: DataType[] = [DataType.VIDEO];
