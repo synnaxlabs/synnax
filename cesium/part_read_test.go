@@ -22,6 +22,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/place"
@@ -54,7 +55,6 @@ var _ = Describe("Part reads", func() {
 			ctx,
 			"",
 			cesium.WithFS(mem), heldIdentity(mem),
-			cesium.WithPointerLog(),
 			cesium.WithClock(clock), watch,
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithPartSize(telem.Byte),
@@ -290,7 +290,7 @@ var _ = Describe("Clock parts", func() {
 			mem := fs.NewMem()
 			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 			db := MustSucceed(cesium.Open(
-				ctx, "", cesium.WithFS(mem), heldIdentity(mem), cesium.WithPointerLog(),
+				ctx, "", cesium.WithFS(mem), heldIdentity(mem),
 				cesium.WithClock(clock), cesium.WithPartSize(telem.Byte),
 				cesium.WithLogFileSize(minLogFileSize),
 			))
@@ -406,7 +406,6 @@ var _ = Describe("Part tags at shutdown", func() {
 			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 			faults := make(chan error, 4)
 			db := DeferCloseContext(openDBOnFS(ctx, gate,
-				cesium.WithPointerLog(),
 				cesium.WithClock(clock),
 				cesium.WithErrorHandler(func(err error) { faults <- err }),
 			))
@@ -446,7 +445,6 @@ var _ = Describe("Part reopen", func() {
 				ctx,
 				"",
 				cesium.WithFS(mem), heldIdentity(mem),
-				cesium.WithPointerLog(),
 				cesium.WithClock(clock), watch,
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithPartSize(telem.Byte),
@@ -495,7 +493,6 @@ var _ = Describe("Part keep", func() {
 				ctx,
 				"",
 				cesium.WithFS(gate), heldIdentity(gate),
-				cesium.WithPointerLog(),
 				cesium.WithClock(clock), watch,
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithPartSize(telem.Byte),
@@ -548,9 +545,7 @@ var _ = Describe("Part keep", func() {
 				telem.TimeRangeMax,
 			)).To(Succeed())
 			clock.Advance(25 * time.Hour)
-			Eventually(func() (bool, error) {
-				return gate.Exists("0000000000000004.head")
-			}).Should(BeTrue())
+			taken.await(4)
 			chs = append(chs, testutil.Channel{
 				Key:      3,
 				IsIndex:  true,
@@ -561,9 +556,7 @@ var _ = Describe("Part keep", func() {
 				telem.NewSeries([]telem.TimeStamp{3 * telem.SecondTS}),
 			), chs...)).To(Succeed())
 			clock.Advance(25 * time.Hour)
-			Eventually(func() (bool, error) {
-				return gate.Exists("0000000000000005.head")
-			}).Should(BeTrue())
+			taken.await(5)
 			Expect(gate.Exists("0000000000000002.part")).To(BeTrue())
 			Expect(gate.Exists(part)).To(BeTrue())
 			release()
@@ -593,7 +586,6 @@ var _ = Describe("Part keep", func() {
 			ctx,
 			"",
 			cesium.WithFS(mem), heldIdentity(mem),
-			cesium.WithPointerLog(),
 			cesium.WithClock(clock), watch,
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithPartSize(telem.Byte),
@@ -628,9 +620,7 @@ var _ = Describe("Part keep", func() {
 			telem.TimeRangeMax,
 		)).To(Succeed())
 		clock.Advance(25 * time.Hour)
-		Eventually(func() (bool, error) {
-			return mem.Exists("0000000000000004.head")
-		}).Should(BeTrue())
+		taken.await(4)
 		Expect(mem.Exists("0000000000000002.part")).To(BeTrue())
 		Expect(mem.Exists(part)).To(BeTrue())
 		chs = append(chs, testutil.Channel{
@@ -643,9 +633,7 @@ var _ = Describe("Part keep", func() {
 			telem.NewSeries([]telem.TimeStamp{3 * telem.SecondTS}),
 		), chs...)).To(Succeed())
 		clock.Advance(25 * time.Hour)
-		Eventually(func() (bool, error) {
-			return mem.Exists("0000000000000005.head")
-		}).Should(BeTrue())
+		taken.await(5)
 		Eventually(func() (bool, error) { return mem.Exists(part) }).Should(BeFalse())
 		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 		Expect(iter.Value().Get(1).Series).To(ConsistOf(MatchSeriesDataV(stamps...)))
@@ -662,7 +650,6 @@ var _ = Describe("Part keep", func() {
 			ctx,
 			"",
 			cesium.WithFS(mem), heldIdentity(mem),
-			cesium.WithPointerLog(),
 			cesium.WithClock(clock), watch,
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithPartSize(telem.Byte),
@@ -711,9 +698,7 @@ var _ = Describe("Part keep", func() {
 			telem.TimeRangeMax,
 		)).To(Succeed())
 		clock.Advance(25 * time.Hour)
-		Eventually(func() (bool, error) {
-			return mem.Exists("0000000000000004.head")
-		}).Should(BeTrue())
+		taken.await(4)
 		Expect(mem.Exists("0000000000000002.part")).To(BeTrue())
 		chs = append(chs, testutil.Channel{
 			Key:      3,
@@ -725,9 +710,7 @@ var _ = Describe("Part keep", func() {
 			telem.NewSeries([]telem.TimeStamp{3 * telem.SecondTS}),
 		), chs...)).To(Succeed())
 		clock.Advance(25 * time.Hour)
-		Eventually(func() (bool, error) {
-			return mem.Exists("0000000000000005.head")
-		}).Should(BeTrue())
+		taken.await(5)
 		Eventually(func() (bool, error) { return mem.Exists(part) }).Should(BeFalse())
 		Expect(iter.Next(ctx, telem.Second)).To(BeTrue())
 		second := iter.Value().Get(2).Series
@@ -756,7 +739,6 @@ var _ = Describe("Deletes over parts", func() {
 			ctx,
 			"",
 			cesium.WithFS(mem), heldIdentity(mem),
-			cesium.WithPointerLog(),
 			cesium.WithClock(clock), watch,
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithPartSize(telem.Byte),
@@ -840,9 +822,7 @@ var _ = Describe("Deletes over parts", func() {
 	It("Should read and size what a delete in parts leaves across the switch that "+
 		"folds its kills and a reopen, before and after Run", func(ctx SpecContext) {
 		clock.Advance(25 * time.Hour)
-		Eventually(func() (bool, error) {
-			return mem.Exists("0000000000000004.head")
-		}).Should(BeTrue())
+		taken.await(4)
 		Eventually(read).WithContext(ctx).Should(Equal(want))
 		Expect(sizes()).To(Equal([2]telem.Size{240, 80}))
 		reopen(ctx)
@@ -873,7 +853,6 @@ var _ = Describe("Channel deletes over parts", func() {
 					ctx,
 					"",
 					cesium.WithFS(mem), heldIdentity(mem),
-					cesium.WithPointerLog(),
 					cesium.WithClock(clock), watch,
 					cesium.WithLogFileSize(minLogFileSize),
 					cesium.WithPartSize(telem.Byte),
@@ -998,11 +977,10 @@ var _ = Describe("Frozen part keep", func() {
 		), testutil.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT})).
 			To(Succeed())
 	}
-	switchTo := func(head string) {
+	switchTo := func(generation uint64) {
 		GinkgoHelper()
 		clock.Advance(25 * time.Hour)
-		Eventually(func() (bool, error) { return mem.Exists(head) }).
-			Should(BeTrue())
+		taken.await(generation)
 	}
 	BeforeEach(func(ctx SpecContext) {
 		mem, faults, removed = fs.NewMem(), make(chan error, 4), &atomic.Bool{}
@@ -1015,7 +993,6 @@ var _ = Describe("Frozen part keep", func() {
 			cesium.WithFS(failRemoveOnceFS{
 				FS: mem, name: partFile, err: ErrFault, failed: removed,
 			}),
-			cesium.WithPointerLog(),
 			cesium.WithClock(clock), watch,
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithPartSize(telem.Byte),
@@ -1053,11 +1030,11 @@ var _ = Describe("Frozen part keep", func() {
 	drop := func(ctx SpecContext) {
 		GinkgoHelper()
 		deleteKeys(db, 2)
-		switchTo("0000000000000004.head")
+		switchTo(4)
 		writeAt(ctx, 1, 5*telem.SecondTS)
-		switchTo("0000000000000005.head")
+		switchTo(5)
 		writeAt(ctx, 1, 6*telem.SecondTS)
-		switchTo("0000000000000006.head")
+		switchTo(6)
 	}
 
 	It("Should read every sample of a key that a Delete takes during a call while "+
@@ -1120,7 +1097,7 @@ var _ = Describe("Frozen part keep", func() {
 				stop()
 				Expect(db.Close(ctx)).To(Succeed())
 				again := DeferCloseContext(
-					openDBOnFS(ctx, mem, cesium.WithPointerLog()),
+					openDBOnFS(ctx, mem),
 				)
 				StartRun(again.Run)
 				Eventually(func() (bool, error) { return mem.Exists(partFile) }).
@@ -1270,6 +1247,7 @@ var _ = Describe("Claims over parts", func() {
 		taken *heads
 		db    *cesium.DB
 		errs  chan error
+		stop  func()
 		// chs are the channels of keys 1 to 4.
 		chs = append(
 			withIndex(1, 2, telem.Int64T),
@@ -1290,6 +1268,19 @@ var _ = Describe("Claims over parts", func() {
 			Start:    start,
 		})
 	}
+	open := func(ctx context.Context) {
+		GinkgoHelper()
+		db = MustSucceed(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(mem), heldIdentity(mem),
+			cesium.WithClock(clock), watch,
+			cesium.WithLogFileSize(minLogFileSize),
+			cesium.WithPartSize(telem.Byte),
+			cesium.WithErrorHandler(func(err error) { errs <- err }),
+		))
+		stop = StartRun(db.Run)
+	}
 	hide := func() {
 		GinkgoHelper()
 		Expect(mem.Rename(partFile, "held")).To(Succeed())
@@ -1309,17 +1300,7 @@ var _ = Describe("Claims over parts", func() {
 		mem, errs = &gateFS{FS: fs.NewMem()}, make(chan error, 10)
 		clock = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 		watch, taken = watchHeads()
-		db = MustSucceed(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(mem), heldIdentity(mem),
-			cesium.WithPointerLog(),
-			cesium.WithClock(clock), watch,
-			cesium.WithLogFileSize(minLogFileSize),
-			cesium.WithPartSize(telem.Byte),
-			cesium.WithErrorHandler(func(err error) { errs <- err }),
-		))
-		stop := StartRun(db.Run)
+		open(ctx)
 		DeferCleanup(func(ctx SpecContext) {
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
@@ -1386,17 +1367,13 @@ var _ = Describe("Claims over parts", func() {
 			).
 				To(Succeed())
 			clock.Advance(25 * time.Hour)
-			Eventually(func() (bool, error) {
-				return mem.Exists("0000000000000004.head")
-			}).Should(BeTrue())
+			taken.await(4)
 			Expect(write(ctx, db, 200*telem.SecondTS, telem.UnaryFrame(
 				cesium.ChannelKey(4),
 				telem.NewSeriesSecondsTSV(200),
 			), chs...)).To(Succeed())
 			clock.Advance(25 * time.Hour)
-			Eventually(func() (bool, error) {
-				return mem.Exists("0000000000000005.head")
-			}).Should(BeTrue())
+			taken.await(5)
 			Consistently(func() (bool, error) { return mem.Exists(partFile) }).
 				WithTimeout(100 * time.Millisecond).
 				Should(BeTrue())
@@ -1472,34 +1449,42 @@ var _ = Describe("Claims over parts", func() {
 		Expect(takeClock()).To(refusal)
 	})
 
-	Describe("Handoff", func() {
-		var to *cesium.Writer
-		BeforeEach(func(ctx SpecContext) {
-			// Open the receiver before the write puts its start inside the part.
-			w := MustSucceed(openAt(ctx, 10*telem.SecondTS, 1))
-			to = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+	DescribeTable(
+		"Should check the commits of a writer that got a handoff against the "+
+			"stored data of a part that fails to read",
+		func(
+			ctx SpecContext,
+			again bool,
+			at telem.TimeStamp,
+			result types.GomegaMatcher,
+		) {
+			if again {
+				stop()
+				Expect(db.Close(ctx)).To(Succeed())
+				open(ctx)
+			}
+			from := MustSucceed(openAt(ctx, 10*telem.SecondTS, 1))
+			to := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels:   []cesium.ChannelKey{1},
 				Types:      testutil.Types(chs...),
 				Clock:      1,
 				Start:      2 * telem.SecondTS,
 				Inheriting: true,
 			}))
-			DeferCleanup(func(ctx SpecContext) { Expect(to.Close(ctx)).To(Succeed()) })
-			Expect(w.Close(ctx)).To(Succeed())
-		})
-
-		It("Should check a handoff against the records that parts hold", func(
-			ctx SpecContext,
-		) {
-			from := MustSucceed(openAt(ctx, 10*telem.SecondTS, 1))
-			DeferCleanup(func(ctx SpecContext) {
-				Expect(from.Close(ctx)).To(Succeed())
-			})
-			Expect(db.Handoff(ctx, 1, from, to)).To(MatchError(place.ErrCorrupt))
-			restore()
-			Expect(db.Handoff(ctx, 1, from, to)).To(refusal)
-		})
-	})
+			Expect(db.Handoff(ctx, 1, from, to)).To(Succeed())
+			MustSucceed2(to.Write(ctx, telem.UnaryFrame(
+				cesium.ChannelKey(1), telem.NewSeriesSecondsTSV(at),
+			), nil))
+			_, _, err := to.Commit(ctx, nil)
+			Expect(errors.Join(err, to.Close(ctx), from.Close(ctx))).To(result)
+		},
+		Entry("at a stamp in the part", false, telem.TimeStamp(2),
+			MatchError(place.ErrCorrupt)),
+		Entry("after the part", false, telem.TimeStamp(4), Succeed()),
+		Entry("at a stamp in the part, after a reopen", true, telem.TimeStamp(2),
+			MatchError(place.ErrCorrupt)),
+		Entry("after the part, after a reopen", true, telem.TimeStamp(4), Succeed()),
+	)
 
 	Describe("Channel deletes", func() {
 		// removed reports whether the directory of key is gone.
@@ -1600,7 +1585,6 @@ var _ = Describe("Claims in a stretch over parts", func() {
 			ctx,
 			"",
 			cesium.WithFS(mem), heldIdentity(mem),
-			cesium.WithPointerLog(),
 			cesium.WithClock(clock),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithPartSize(telem.Byte),

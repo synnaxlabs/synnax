@@ -11,6 +11,7 @@ import { connection } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
+  TEST_PICTURE,
 } from "@synnaxlabs/client/testutil";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -164,6 +165,17 @@ describe("Core.Badge", () => {
         el?.tagName === "SPAN" ? el.textContent === `${username} \u00b7 Viewer` : false,
       ),
     ).toBeTruthy();
+  });
+
+  it("should show the user's picture on the badge and in the account menu", async () => {
+    const viewer = await createTestClientWithRole(createTestClient(), "Viewer");
+    await viewer.avatars.set(TEST_PICTURE);
+    const { wrapper } = await createConsoleWrapper({ client: viewer });
+    const { container } = render(<Core.Badge />, { wrapper });
+    await waitFor(() => expect(container.querySelector("img")).not.toBeNull());
+    clickAccountBadge(container);
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(dialog.querySelector("img")).not.toBeNull());
   });
 
   it("should put the items it is given in the menu that each belongs to", async () => {

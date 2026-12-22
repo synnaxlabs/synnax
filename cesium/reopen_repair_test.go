@@ -94,7 +94,6 @@ var _ = Describe("Repair of a short data segment", func() {
 		notices = make(chan error, 12)
 		opts = []cesium.Option{
 			cesium.WithFS(root), heldIdentity(MustSucceed(root.Sub("db"))),
-			cesium.WithPointerLog(),
 			cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 			cesium.WithLogFileSize(telem.Size(log.MinFileSizeAt(log.MinDeleteReserve))),
 			cesium.WithErrorHandler(func(err error) { notices <- err }),

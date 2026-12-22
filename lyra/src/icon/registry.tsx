@@ -203,6 +203,7 @@ import {
   MdTypeSpecimen,
   MdUndo,
   MdVerticalDistribute,
+  MdVideocam,
   MdWidgets,
   MdWorkspacesFilled,
 } from "react-icons/md";
@@ -633,6 +634,7 @@ export const Details = wrapSVGIcon(MdOutlineTableRows, "details");
 export const LinkExternal = wrapSVGIcon(BiLinkExternal, "link-external");
 export const Access = wrapSVGIcon(MdShield, "access");
 export const JSON = wrapSVGIcon(MdDataObject, "json");
+export const Video = wrapSVGIcon(MdVideocam, "video");
 export const Guide = wrapSVGIcon(MdBook, "guide");
 export const Focus = wrapSVGIcon(MdFilterCenterFocus, "focus");
 export const OpenInNewWindow = wrapSVGIcon(MdOutlineOpenInNew, "open-in-new-window");
@@ -872,6 +874,7 @@ const icons = {
   LinkExternal,
   Access,
   JSON,
+  Video,
   Guide,
   Focus,
   OpenInNewWindow,

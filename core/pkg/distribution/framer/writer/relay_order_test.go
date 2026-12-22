@@ -40,7 +40,7 @@ var _ = Describe("The relay of an auto commit session", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		r = newTestRelay(10_000)
-		db = mustOpenRelayDB(ctx, true, r)
+		db = mustOpenRelayDB(ctx, r)
 		idx, data = db.createIndexed(ctx, telem.Int64T)
 	})
 	// openWith opens a session of name in mode on keys from start at auths, which auto
@@ -431,7 +431,7 @@ var _ = Describe("The relay of an auto commit session", func() {
 		"relay fails", func(ctx SpecContext) {
 		// The relay holds one frame that no one reads, so the next send waits.
 		r = newTestRelay(1)
-		db = mustOpenRelayDB(ctx, true, r)
+		db = mustOpenRelayDB(ctx, r)
 		idx, data = db.createIndexed(ctx, telem.Int64T)
 		clockCtx, cancel := context.WithCancel(ctx)
 		DeferCleanup(cancel)

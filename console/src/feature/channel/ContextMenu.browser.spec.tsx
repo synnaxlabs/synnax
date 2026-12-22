@@ -71,11 +71,11 @@ describe("Channel.ContextMenu", () => {
     });
   });
 
-  describe("description", () => {
-    it("should save the description that Edit description takes", async () => {
+  describe("Edit channel", () => {
+    it("should save the description that its dialog takes", async () => {
       const ch = await createChannel();
       await renderResourceMenu(<Channel.ContextMenu keys={[ch.key]} />, { client });
-      fireEvent.click(await screen.findByText("Edit description"));
+      fireEvent.click(await screen.findByText("Edit channel"));
       const input = await screen.findByRole("textbox", { name: "Description" });
       fireEvent.change(input, { target: { value: "Time of the inlet samples" } });
       fireEvent.click(findModalButton("Save"));
@@ -86,7 +86,7 @@ describe("Channel.ContextMenu", () => {
       );
     });
 
-    it("should leave Edit description out for a user who may not update the channel", async () => {
+    it("should leave Edit channel out for a user who may not update the channel", async () => {
       const ch = await createChannel();
       const subject = await createTestClientWithGrants(client, {
         retrieve: [channel.TYPE_RESOURCE_ID],
@@ -97,10 +97,10 @@ describe("Channel.ContextMenu", () => {
       });
       // Delete proves the grants answered, so the missing update grant is the gate.
       expect(await screen.findByText("Delete")).toBeTruthy();
-      expect(screen.queryByText("Edit description")).toBeNull();
+      expect(screen.queryByText("Edit channel")).toBeNull();
     });
 
-    it("should leave Edit description out for a built-in channel", async () => {
+    it("should leave Edit channel out for a built-in channel", async () => {
       const [builtin] = await client.channels.retrieve({ builtin: true, limit: 1 });
       assertDefined(builtin);
       await renderResourceMenu(
@@ -112,10 +112,10 @@ describe("Channel.ContextMenu", () => {
       );
       // The surface's item proves the update grant answered, so built-in is the gate.
       expect(await screen.findByText("Update granted")).toBeTruthy();
-      expect(screen.queryByText("Edit description")).toBeNull();
+      expect(screen.queryByText("Edit channel")).toBeNull();
     });
 
-    it("should leave Edit description out for two channels", async () => {
+    it("should leave Edit channel out for two channels", async () => {
       const [a, b] = await Promise.all([createChannel(), createChannel()]);
       await renderResourceMenu(
         <Channel.ContextMenu
@@ -126,7 +126,7 @@ describe("Channel.ContextMenu", () => {
       );
       // The surface's item proves the update grant answered, so the count is the gate.
       expect(await screen.findByText("Update granted")).toBeTruthy();
-      expect(screen.queryByText("Edit description")).toBeNull();
+      expect(screen.queryByText("Edit channel")).toBeNull();
     });
   });
 

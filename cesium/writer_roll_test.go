@@ -35,7 +35,6 @@ var _ = Describe("Writer rolls", func() {
 	) (*cesium.DB, func() error) {
 		GinkgoHelper()
 		db := openDBOnFS(ctx, fs, append([]cesium.Option{
-			cesium.WithPointerLog(),
 			cesium.WithFileSizeCap(32 * telem.Byte),
 		}, opts...)...)
 		stop := GoRun(ctx, db.Run)

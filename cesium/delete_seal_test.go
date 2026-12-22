@@ -112,7 +112,6 @@ var _ = Describe("Deletes on a full disk", func() {
 		db := mustOpenDBOnFS(
 			ctx,
 			fullDiskFS{FS: mem, live: log.Name(1), segments: &segmentsFull},
-			cesium.WithPointerLog(),
 		)
 		idx := GenerateChannelKey()
 		keys := make([]cesium.ChannelKey, 1, 64)
@@ -197,7 +196,6 @@ var _ = Describe("Deletes on a full disk", func() {
 		db := mustOpenDBOnFS(
 			ctx,
 			fullDiskFS{FS: mem, live: log.Name(1), segments: &segmentsFull},
-			cesium.WithPointerLog(),
 		)
 		idx, data, other := GenerateChannelKey(), GenerateChannelKey(),
 			GenerateChannelKey()
@@ -273,7 +271,6 @@ var _ = Describe("Deletes on a full disk", func() {
 		db := mustOpenDBOnFS(
 			ctx,
 			fullDiskFS{FS: mem, logs: &logsFull, segments: &segmentsFull},
-			cesium.WithPointerLog(),
 		)
 		idx, filler := GenerateChannelKey(), GenerateChannelKey()
 		types := map[cesium.ChannelKey]telem.DataType{
@@ -322,7 +319,6 @@ var _ = Describe("Deletes on a full disk", func() {
 			db := mustOpenDBOnFS(
 				ctx,
 				fullDiskFS{FS: mem, live: log.Name(1), segments: new(atomic.Bool)},
-				cesium.WithPointerLog(),
 			)
 			idx, filler := GenerateChannelKey(), GenerateChannelKey()
 			types := map[cesium.ChannelKey]telem.DataType{
@@ -381,7 +377,6 @@ var _ = Describe("Deletes on a full disk", func() {
 		db := mustOpenDBOnFS(
 			ctx,
 			fullDiskFS{FS: mem, live: log.Name(1), segments: new(atomic.Bool)},
-			cesium.WithPointerLog(),
 		)
 		// Each refused writer takes back the sample of its own segment, and a Seal of
 		// one segment fills at least a block of 4 KiB, so 400 writers pass the 1 MiB

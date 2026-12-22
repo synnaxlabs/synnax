@@ -173,14 +173,13 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 			open(ctx)
 			Expect(read(ctx)).To(Equal(first))
 		},
-		Entry("on the pointer log", "write conflict", cesium.WithPointerLog()),
-		Entry("on the old layout", "overlaps with existing data"),
+		Entry("on the pointer log", "write conflict"),
 	)
 
 	DescribeTable("Should read on in time order across a take back with an iterator "+
 		"that read the samples taken back",
 		func(ctx SpecContext, durable ...int64) {
-			setup(ctx, cesium.WithPointerLog())
+			setup(ctx)
 			want := make([]int64, 0, 2*len(durable))
 			for _, start := range durable {
 				w := writer(ctx, start)

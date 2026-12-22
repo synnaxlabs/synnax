@@ -203,7 +203,6 @@ var _ = Describe("Check: a writer that goes to other starts with a channel held 
 					return openDBOnFS(
 						ctx,
 						fs,
-						cesium.WithPointerLog(),
 						cesium.WithLogFileSize(minLogFileSize),
 						cesium.WithFileSizeCap([]telem.Size{16, 48, 200}[sequence%3]),
 					)

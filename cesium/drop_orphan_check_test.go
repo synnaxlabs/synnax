@@ -62,7 +62,6 @@ var _ = Describe("Check: a Delete during the orphan pass", func() {
 					ctx,
 					"",
 					cesium.WithFS(fs), heldIdentity(fs),
-					cesium.WithPointerLog(),
 					cesium.WithLogFileSize(minLogFileSize),
 					cesium.WithRandom(rand.NewPCG(1, 2)),
 				))

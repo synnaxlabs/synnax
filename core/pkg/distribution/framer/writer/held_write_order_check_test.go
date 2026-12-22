@@ -127,11 +127,10 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 			DeferCleanup(StartRun(db.Run))
 			writes := confluence.NewStream[relay.Response](10)
 			svc := MustSucceed(writer.NewService(writer.ServiceConfig{
-				TS:                db,
-				Writes:            writes,
-				RelayStopped:      make(chan struct{}),
-				PointerLogEnabled: new(true),
-				Clock:             xtime.Real,
+				TS:           db,
+				Writes:       writes,
+				RelayStopped: make(chan struct{}),
+				Clock:        xtime.Real,
 			}))
 			tdb := &testDB{DB: db}
 			Expect(tdb.CreateChannel(

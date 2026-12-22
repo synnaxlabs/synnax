@@ -11,6 +11,7 @@ package mqtt
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -103,6 +104,7 @@ func newPublishedTag(
 		node: node, name: cfg.Name,
 		channel:  cmdKey,
 		index:    cmd.Index(),
+		virtual:  cmd.Virtual,
 		dataType: cmd.DataType,
 	}
 	if cmd.IsIndex {
@@ -628,6 +630,8 @@ func (e *edgeSession) writeCommand(ctx context.Context, cmd sparkplug.Command) e
 	var (
 		fr   framer.Frame
 		keys channel.Keys
+		// bare is a stored command channel of cmd with no index channel, or zero.
+		bare channel.Key
 		now  = e.clock.Now()
 	)
 	for _, m := range cmd.Metrics {
@@ -653,7 +657,11 @@ func (e *edgeSession) writeCommand(ctx context.Context, cmd sparkplug.Command) e
 			DataType: t.command.dataType, Data: data,
 		})
 		keys = append(keys, t.command.channel)
-		if t.command.index != 0 && fr.Get(t.command.index).Len() == 0 {
+		if t.command.index == 0 {
+			if !t.command.virtual {
+				bare = t.command.channel
+			}
+		} else if fr.Get(t.command.index).Len() == 0 {
 			fr = fr.Append(t.command.index, telem.NewSeriesV(now))
 			keys = append(keys, t.command.index)
 		}
@@ -661,20 +669,20 @@ func (e *edgeSession) writeCommand(ctx context.Context, cmd sparkplug.Command) e
 	if fr.Empty() {
 		return nil
 	}
-	authorities := make([]control.Authority, len(keys))
-	for i := range authorities {
-		authorities[i] = e.authority
-	}
 	w, err := e.framer.OpenWriter(ctx, framer.WriterConfig{
 		ControlSubject:    control.Subject{Key: e.task.Key.String(), Name: e.task.Name},
 		Keys:              keys,
-		Authorities:       authorities,
+		Authorities:       slices.Repeat([]control.Authority{e.authority}, len(keys)),
 		Start:             now,
 		ErrOnUnauthorized: new(true),
 		Sync:              new(true),
 	})
 	if err != nil {
 		return err
+	}
+	if bare != 0 {
+		// The channels with no index channel share one clock.
+		fr = fr.Append(w.Clocks()[bare], telem.NewSeriesV(now))
 	}
 	_, err = w.Write(fr)
 	return errors.Combine(err, w.Close())

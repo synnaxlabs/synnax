@@ -90,7 +90,6 @@ var _ = Describe("Checked read check", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			cesium.WithReadsChecked(),

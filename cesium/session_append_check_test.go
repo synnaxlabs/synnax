@@ -31,7 +31,6 @@ var _ = Describe("Check: writer sessions on one clock on the pointer log", func(
 				ctx,
 				"",
 				cesium.WithFS(fs),
-				cesium.WithPointerLog(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 			))
 			StartRun(db.Run)

@@ -2430,6 +2430,13 @@ var _ = Describe("Writer", func() {
 			cfg.Inheriting = true
 			return open(cfg)
 		}
+		// startsAt checks that the claim of the writer that holds key, on clock 5,
+		// starts at first.
+		startsAt := func(key uint32, first telem.TimeStamp) {
+			GinkgoHelper()
+			Expect(s.HolderClock(key, 0, first-1)).To(BeZero())
+			Expect(s.HolderClock(key, first, first)).To(Equal(uint32(5)))
+		}
 
 		It("Should claim a key that its holder released, with its open segment, from "+
 			"the end of the last commit of the holder", func(ctx SpecContext) {
@@ -2453,6 +2460,135 @@ var _ = Describe("Writer", func() {
 				BeNil(),
 			))
 		})
+
+		DescribeTable(
+			"Should claim from the last commit of the key after writers that "+
+				"committed nothing",
+			func(ctx SpecContext, silent func(SpecContext, *state.Writer)) {
+				first := open(clockWriter(100, false, 5))
+				between, w := inheriting(20, 5), inheriting(105, 5)
+				id := MustSucceed(first.NewSegment(5))
+				n := MustSucceed(first.NewAlignment())
+				c := commit(2, n, 0, 100, 110, slot(id, 16))
+				Expect(first.Commit(nil, c)).Error().To(Succeed())
+				seal := MustSucceed(first.Seal(5))
+				durable(create(id, 5, 5), c, &seal)
+				Expect(first.Close()).To(Succeed())
+				Expect(between.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
+				silent(ctx, between)
+				Expect(w.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
+				startsAt(5, 111)
+			},
+			Entry("after a close", func(_ SpecContext, w *state.Writer) {
+				Expect(w.Close()).To(Succeed())
+			}),
+			Entry("after a close, and a handoff of the next writer", func(
+				ctx SpecContext,
+				w *state.Writer,
+			) {
+				Expect(w.Close()).To(Succeed())
+				from, to := inheriting(200, 5), inheriting(105, 5)
+				Expect(from.HandTo(ctx, to, []uint32{5})).To(BeTrue())
+				Expect(to.Close()).To(Succeed())
+			}),
+			Entry("after a handoff and a close", func(
+				ctx SpecContext,
+				w *state.Writer,
+			) {
+				to := inheriting(105, 5)
+				Expect(w.HandTo(ctx, to, []uint32{5})).To(BeTrue())
+				Expect(to.Close()).To(Succeed())
+				Expect(w.Close()).To(Succeed())
+			}),
+			Entry("after a move and a close", func(ctx SpecContext, w *state.Writer) {
+				to := inheriting(105, 5)
+				Expect(w.MoveTo(ctx, to, []uint32{5})).To(BeTrue())
+				Expect(to.Close()).To(Succeed())
+				Expect(w.Close()).To(Succeed())
+			}),
+			Entry("after a commit that it took back", func(
+				_ SpecContext,
+				w *state.Writer,
+			) {
+				id := MustSucceed(w.NewSegment(5))
+				n := MustSucceed(w.NewAlignment())
+				c := commit(2, n, 0, 120, 130, slot(id, 16))
+				Expect(w.Commit(nil, c)).Error().To(Succeed())
+				Expect(w.TakeBack()).Error().To(Succeed())
+				Expect(w.Close()).To(Succeed())
+			}),
+		)
+
+		It("Should claim from the last commit of a key that the last stretch of its "+
+			"holder left out", func(ctx SpecContext) {
+			first, w := open(clockWriter(100, false, 5, 6)), inheriting(105, 5, 6)
+			five := MustSucceed(first.NewSegment(5))
+			six := MustSucceed(first.NewSegment(6))
+			n := MustSucceed(first.NewAlignment())
+			Expect(first.Commit(nil, commit(2, n, 0, 100, 110, slot(five, 16),
+				slot(six, 16)))).Error().To(Succeed())
+			n = MustSucceed(first.NewAlignment())
+			Expect(first.Commit(nil, commit(2, n, 0, 120, 130, slot(five, 32)))).
+				Error().To(Succeed())
+			Expect(first.Close()).To(Succeed())
+			Expect(w.ClaimFree(ctx, []uint32{6})).To(Equal([]uint32{6}))
+			startsAt(6, 111)
+		})
+
+		DescribeTable(
+			"Should claim from the last commit of the key after a holder that "+
+				"wrote only earlier samples",
+			func(ctx SpecContext, release func(SpecContext, *state.Writer)) {
+				first := open(clockWriter(200, false, 5))
+				between, w := inheriting(205, 5), inheriting(205, 5)
+				id := MustSucceed(first.NewSegment(5))
+				n := MustSucceed(first.NewAlignment())
+				late := commit(2, n, 0, 200, 210, slot(id, 16))
+				Expect(first.Commit(nil, late)).Error().To(Succeed())
+				seal := MustSucceed(first.Seal(5))
+				durable(create(id, 5, 5), late, &seal)
+				Expect(first.Close()).To(Succeed())
+				Expect(between.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
+				Expect(between.ClaimFrom(ctx, 100)).To(Succeed())
+				id = MustSucceed(between.NewSegment(5))
+				n = MustSucceed(between.NewAlignment())
+				early := commit(2, n, 0, 100, 110, slot(id, 16))
+				Expect(between.Commit(nil, early)).Error().To(Succeed())
+				release(ctx, between)
+				Expect(w.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
+				startsAt(5, 211)
+			},
+			Entry("after a close", func(_ SpecContext, w *state.Writer) {
+				Expect(w.Close()).To(Succeed())
+			}),
+			Entry(
+				"after a handoff and a close",
+				func(ctx SpecContext, w *state.Writer) {
+					to := inheriting(205, 5)
+					Expect(w.HandTo(ctx, to, []uint32{5})).To(BeTrue())
+					Expect(to.Close()).To(Succeed())
+					Expect(w.Close()).To(Succeed())
+				},
+			),
+		)
+
+		It(
+			"Should claim from the end of a segment that a silent holder took over from "+
+				"a bounded writer",
+			func(ctx SpecContext) {
+				first := open(clockWriter(100, true, 5))
+				id := MustSucceed(first.NewSegment(5))
+				n := MustSucceed(first.NewAlignment())
+				c := commit(2, n, 0, 100, 110, slot(id, 16))
+				Expect(first.Commit(nil, c)).Error().To(Succeed())
+				durable(create(id, 5, 5), c)
+				Expect(first.Close()).To(Succeed())
+				silent, w := open(clockWriter(200, false, 5)), inheriting(105, 5)
+				Expect(silent.Close()).To(Succeed())
+				Expect(w.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
+				startsAt(5, 111)
+			},
+		)
 
 		It("Should leave a key that another writer holds, with its refusal", func(
 			ctx SpecContext,

@@ -10,6 +10,7 @@
 package writer
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"sync"
@@ -42,7 +43,10 @@ type controls struct {
 	ins     alamos.Instrumentation
 	updates observe.Observer[ControlUpdate]
 	byKey   map[channel.Key]*controlled
-	mu      sync.Mutex
+	// unindexed holds, for each data channel with no index, its group in each session
+	// that writes it.
+	unindexed map[cesium.ChannelKey][]*unindexedGroup
+	mu        sync.Mutex
 }
 
 // controlled is the controller of one channel, with the number of gates on it.
@@ -55,8 +59,9 @@ type controlled struct {
 	clock *clockEntry
 }
 
-// clockEntry returns the entry of the clock ch, creating it with the controller of ch.
-// It holds the controller as a gate does, until releaseClocks.
+// clockEntry returns the entry of the clock ch, or of the group with no index whose
+// first channel is ch, creating it with the controller of ch. It holds the controller
+// as a gate does, until releaseClocks.
 func (cs *controls) clockEntry(ch channel.Channel) (*clockEntry, error) {
 	ctl, err := cs.acquire(ch)
 	if err != nil {
@@ -66,12 +71,13 @@ func (cs *controls) clockEntry(ch channel.Channel) (*clockEntry, error) {
 	defer cs.mu.Unlock()
 	if ctl.clock == nil {
 		ctl.clock = &clockEntry{
-			clock:   cesium.ChannelKey(ch.Key()),
-			ctl:     ctl,
-			members: make(map[string]*clockMember),
-			own:     make(map[*clockMember]*cesium.Writer),
-			syncing: make(set.Set[*cesium.Writer]),
-			ins:     cs.ins,
+			clock:     cesium.ChannelKey(ch.Key()),
+			unindexed: !ch.IsIndex,
+			ctl:       ctl,
+			members:   make(map[string]*clockMember),
+			own:       make(map[*clockMember]*cesium.Writer),
+			syncing:   make(set.Set[*cesium.Writer]),
+			ins:       cs.ins,
 		}
 	}
 	return ctl.clock, nil
@@ -81,18 +87,142 @@ func (cs *controls) clockEntry(ch channel.Channel) (*clockEntry, error) {
 // which clockEntry takes.
 func (cs *controls) releaseClocks(ws []*clockWriter) {
 	for _, c := range ws {
-		if c.entry != nil {
-			cs.release(channel.Key(c.clock))
+		if c.unindexed != nil {
+			cs.leaveUnindexed(c.unindexed, c.member.keys)
 		}
+		cs.release(channel.Key(c.entry.clock))
 	}
 }
 
 func newControls(ins alamos.Instrumentation) *controls {
 	return &controls{
-		ins:     ins,
-		updates: observe.New[ControlUpdate](),
-		byKey:   make(map[channel.Key]*controlled),
+		ins:       ins,
+		updates:   observe.New[ControlUpdate](),
+		byKey:     make(map[channel.Key]*controlled),
+		unindexed: make(map[cesium.ChannelKey][]*unindexedGroup),
 	}
+}
+
+// unindexedGroup is the write of one session on a group of data channels with no index.
+type unindexedGroup struct {
+	entry *clockEntry
+	// source is the channel whose stamps time the group, or nil for a group that writes
+	// the stamps of the clock that storage picked for it.
+	source *channel.Channel
+	// w is the writer that stores the group, and clock the clock that names the group
+	// in w. w is nil until the open ends, and for a session that only streams. The mu
+	// of controls guards both.
+	w     *cesium.Writer
+	clock cesium.ChannelKey
+}
+
+// joinUnindexed records that a session writes the channels of keys, the group g, until
+// leaveUnindexed.
+func (cs *controls) joinUnindexed(g *unindexedGroup, keys []cesium.ChannelKey) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	for _, key := range keys {
+		cs.unindexed[key] = append(cs.unindexed[key], g)
+	}
+}
+
+// storeUnindexed records the writer that stores each group with no index of ws: the
+// shared writer of the session, or else the own writer of the handle.
+func (cs *controls) storeUnindexed(ws []*clockWriter, shared *cesium.Writer) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	for _, c := range ws {
+		if c.unindexed != nil {
+			c.unindexed.w, c.unindexed.clock = cmp.Or(shared, c.own), c.clock
+		}
+	}
+}
+
+// leaveUnindexed drops the record of joinUnindexed.
+func (cs *controls) leaveUnindexed(g *unindexedGroup, keys []cesium.ChannelKey) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	for _, key := range keys {
+		groups := cs.unindexed[key]
+		if i := slices.Index(groups, g); i >= 0 {
+			groups = slices.Delete(groups, i, i+1)
+		}
+		if len(groups) == 0 {
+			delete(cs.unindexed, key)
+			continue
+		}
+		cs.unindexed[key] = groups
+	}
+}
+
+// syncStamps is the SyncClock of a group that takes the stamps of source. It syncs the
+// clock in each open writer that can hold those stamps, and returns the errors of those
+// syncs. It finds the writers at the call, since source can change its clock after the
+// open. A writer that closed with no error is synced.
+func (cs *controls) syncStamps(ctx context.Context, source channel.Channel) error {
+	entries, groups := cs.stampsOf(source)
+	var err error
+	for _, e := range entries {
+		err = errors.Join(err, e.syncClock(ctx))
+	}
+	for _, g := range groups {
+		err = errors.Join(
+			err,
+			errors.Skip(g.w.SyncClock(ctx, g.clock), cesium.ErrWriterClosed),
+		)
+	}
+	return err
+}
+
+// stampsOf returns the entry of each index, and each group with no index, whose open
+// writers can hold the stamps of source. A source that itself takes the stamps of
+// another channel leads to that channel.
+func (cs *controls) stampsOf(
+	source channel.Channel,
+) (entries []*clockEntry, groups []unindexedGroup) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	sources, seen := []channel.Channel{source}, set.New(source.Key())
+	for len(sources) > 0 {
+		ch := sources[0]
+		sources = sources[1:]
+		if index := ch.Index(); index != 0 {
+			if ctl, ok := cs.byKey[index]; ok && ctl.clock != nil &&
+				!slices.Contains(entries, ctl.clock) {
+				entries = append(entries, ctl.clock)
+			}
+			continue
+		}
+		for _, g := range cs.unindexed[cesium.ChannelKey(ch.Key())] {
+			switch {
+			case g.source == nil && g.w != nil:
+				groups = append(groups, *g)
+			case g.source != nil && !seen.Contains(g.source.Key()):
+				seen.Add(g.source.Key())
+				sources = append(sources, *g.source)
+			}
+		}
+	}
+	return entries, groups
+}
+
+// unindexedEntries returns each distinct entry of a group with no index that holds one
+// of keys, in rising order of their keys.
+func (cs *controls) unindexedEntries(keys []cesium.ChannelKey) []*clockEntry {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	var entries []*clockEntry
+	for _, key := range keys {
+		for _, g := range cs.unindexed[key] {
+			if !slices.Contains(entries, g.entry) {
+				entries = append(entries, g.entry)
+			}
+		}
+	}
+	slices.SortFunc(entries, func(a, b *clockEntry) int {
+		return cmp.Compare(a.clock, b.clock)
+	})
+	return entries
 }
 
 // acquire returns the controller of ch, creating it with the concurrency of ch.
@@ -248,7 +378,7 @@ func (cs *controls) openGates(
 	g.shareSets(cfg.TimeGroups, byKey)
 	for i, key := range cfg.Keys {
 		ch := byKey[key]
-		if ch.Virtual || ch.IsIndex || ch.Index() == 0 {
+		if ch.Virtual || ch.IsIndex {
 			continue
 		}
 		if transfers, err = g.open(
@@ -259,7 +389,11 @@ func (cs *controls) openGates(
 		); err != nil {
 			return g, transfers, err
 		}
-		g.group(ch.Index()).dataAuth[key] = cfg.Authorities[i]
+		// A channel with no index channel keeps its gate by its own key, since storage
+		// can move it to another clock.
+		if ch.Index() != 0 {
+			g.group(ch.Index()).dataAuth[key] = cfg.Authorities[i]
+		}
 	}
 	return g, transfers, nil
 }

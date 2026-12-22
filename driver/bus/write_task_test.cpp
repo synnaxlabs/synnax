@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -21,6 +22,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/channel/types.gen.h"
+#include "client/cpp/framer/framer.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
@@ -35,6 +37,7 @@
 #include "driver/bus/tasks.h"
 #include "driver/bus/testutil/testutil.h"
 #include "driver/common/write_task.h"
+#include "driver/pipeline/control.h"
 #include "driver/pipeline/testutil/pipeline.h"
 #include "driver/task/task.h"
 #include "driver/transport/connection.h"
@@ -114,6 +117,25 @@ public:
     }
 };
 
+/// @brief Drops passes each write of a pipeline to a sink, and records a drop.
+class Drops final : public pipeline::Sink {
+    bus::Sink &sink;
+
+public:
+    /// @brief dropped_any is true once the pipeline dropped a command.
+    std::atomic<bool> dropped_any = false;
+
+    explicit Drops(bus::Sink &sink): sink(sink) {}
+
+    x::errors::Error write(x::telem::Frame &frame) override {
+        return this->sink.write(frame);
+    }
+
+    void dropped(const std::vector<synnax::channel::Key> & /*channels*/) override {
+        this->dropped_any = true;
+    }
+};
+
 /// @returns the channel and value of each command in fr, in frame order.
 std::vector<std::pair<synnax::channel::Key, double>>
 commands_in(const x::telem::Frame &fr) {
@@ -135,13 +157,13 @@ TEST(Sink, NamesItsCommandChannels) {
 }
 
 /// @brief it should name the channel of a command that its field refuses, and no
-/// channel of a command that it keeps.
+/// channel of a command that waits for the device.
 TEST(Sink, RefusesACommandOutOfRange) {
     auto sink = create_sink();
     x::breaker::Breaker cancel;
     ASSERT_NIL(sink.start("", cancel));
     x::telem::Frame good(2, x::telem::Series(5.0));
-    ASSERT_NIL(sink.write(good));
+    ASSERT_OCCURRED_AS(sink.write(good), transport::UNREACHABLE_ERROR);
     EXPECT_TRUE(sink.take_refused().empty());
     x::telem::Frame bad(2, x::telem::Series(50.0));
     ASSERT_NIL(sink.write(bad));
@@ -229,6 +251,74 @@ TEST(Sink, DropsEachCommandOfFailedFirstMessage) {
     task.stop("", false);
 }
 
+/// @brief it should have the control pipeline drop a command of a target with a period
+/// that the device did not take within the command age, and not send it once the
+/// device opens.
+TEST(Sink, DropsLateCommandOfTargetWithPeriod) {
+    const auto heater = command(1, "heater");
+    auto field = testutil::text_field("heater");
+    field.default_ = 0;
+    const auto ic = testutil::text_icd(field);
+    auto target = testutil::write_target(ic, field, heater.key);
+    target.period = x::telem::MILLISECOND;
+    const pipeline::testutil::Clock clock;
+    const auto on = std::make_shared<std::atomic<bool>>(false);
+    const auto opened = std::make_shared<std::atomic<bool>>(false);
+    const auto wire = std::make_shared<Wire>();
+    // Each failed open moves the clock past the command age.
+    const auto conn = std::make_shared<transport::Connection>(
+        transport::Connection::Config{
+            .open = [clock, on, opened, wire]
+            -> std::pair<std::unique_ptr<transport::Transport>, x::errors::Error> {
+                if (!on->load()) {
+                    clock.advance(x::telem::MINUTE);
+                    return {
+                        nullptr,
+                        x::errors::Error(transport::UNREACHABLE_ERROR, "device is off")
+                    };
+                }
+                opened->store(true);
+                return {std::make_unique<Port>(wire), x::errors::NIL};
+            },
+            .min_backoff = x::telem::MILLISECOND,
+            .max_backoff = x::telem::MILLISECOND,
+        }
+    );
+    Sink sink(
+        [conn] { return std::pair{conn, x::errors::NIL}; },
+        ASSERT_NIL_P(Sender::create({target}, {ic}, {{heater.key, heater}}, {}, false)),
+        {heater}
+    );
+    auto commands = std::make_shared<std::vector<x::telem::Frame>>();
+    commands->emplace_back(heater.key, x::telem::Series(1.0));
+    const auto drops = std::make_shared<Drops>(sink);
+    pipeline::Control control(
+        pipeline::testutil::simple_streamer_factory({heater.key}, commands),
+        synnax::framer::StreamerConfig{.channels = {heater.key}},
+        drops,
+        x::breaker::Config{
+            .name = "heater",
+            .base_interval = x::telem::MILLISECOND,
+            .max_retries = x::breaker::RETRY_INFINITELY,
+            .scale = 1,
+        },
+        "",
+        common::MAX_COMMAND_AGE,
+        clock.now()
+    );
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(sink.start("", cancel));
+    ASSERT_TRUE(control.start());
+    EXPECT_EVENTUALLY_TRUE(drops->dropped_any.load());
+    on->store(true);
+    EXPECT_EVENTUALLY_TRUE(opened->load());
+    control.stop();
+    ASSERT_NIL(sink.stop());
+    ASSERT_FALSE(wire->writes.empty());
+    for (const auto &write: wire->writes)
+        EXPECT_EQ(write, "0\n");
+}
+
 /// @brief it should name only the channel of a refused command when the same write
 /// takes the command of another target.
 TEST(Sink, RefusesOnlyTheChannelOfTheRefusedCommand) {
@@ -252,7 +342,10 @@ TEST(Sink, RefusesOnlyTheChannelOfTheRefusedCommand) {
         transport::Connection::Config{
             .open = []
             -> std::pair<std::unique_ptr<transport::Transport>, x::errors::Error> {
-                return {nullptr, transport::UNREACHABLE_ERROR};
+                return {
+                    std::make_unique<Port>(std::make_shared<Wire>()),
+                    x::errors::NIL
+                };
             },
         }
     );

@@ -180,7 +180,6 @@ func (s *session) Flow(sCtx signal.Context, opts ...confluence.Option) {
 func (s *session) close(flowCtx context.Context, cause error) error {
 	ctx := context.WithoutCancel(flowCtx)
 	unlock := lockEntries(s.ws)
-	lost := s.lost()
 	var err error
 	if s.w != nil {
 		err = closeShared(ctx, s.ws, s.w, s.lacks)
@@ -191,7 +190,7 @@ func (s *session) close(flowCtx context.Context, cause error) error {
 	if s.release != nil {
 		s.release()
 	}
-	err = errors.Join(err, closeOwn(ctx, s.ws, lost))
+	err = errors.Join(err, closeOwn(ctx, s.ws))
 	if flowCtx.Err() != nil {
 		s.reportDropped(err)
 	}
@@ -222,21 +221,6 @@ func (s *session) reportDropped(err error) {
 	if len(dropped) > 0 {
 		s.onDropped(errors.Join(dropped...))
 	}
-}
-
-// lost returns, at the position of each handle of the session, every key of the handle
-// that the session lacks control of: the keys whose control moved off the session, and
-// the keys that it never controlled. The caller calls it before the gates release.
-func (s *session) lost() [][]cesium.ChannelKey {
-	lost := make([][]cesium.ChannelKey, len(s.ws))
-	for i, c := range s.ws {
-		for _, key := range c.member.keys {
-			if s.lacks(key) {
-				lost[i] = append(lost[i], key)
-			}
-		}
-	}
-	return lost
 }
 
 func (s *session) exec(

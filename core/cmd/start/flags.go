@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/spf13/cobra"
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/duration"
@@ -39,8 +40,8 @@ const (
 	FlagKeyMaxLifetime      = "api-key-max-lifetime"
 	FlagAuthMethods         = "auth-methods"
 	// FlagOIDCProviders is read from the config file only. It holds a list of
-	// providers, each with a name, issuer, client-id, optional client-secret, and
-	// optional user-creation-disabled.
+	// providers, each with a name, issuer, client-id, optional client-secret, optional
+	// user-creation-disabled, and optional pictures-disabled.
 	FlagOIDCProviders = "oidc-providers"
 	// FlagConfigVersion is read from the config file only. It is the format of a
 	// service config file. A file with no version comes from an install that wrote
@@ -202,8 +203,9 @@ func AddFlags(cmd *cobra.Command) {
 	cmd.Flags().Bool(
 		FlagDisableChannelNameValidation,
 		false,
-		"Disable channel name validation (allows special characters, spaces, etc.)",
+		"Not supported: a true value stops the start",
 	)
+	lo.Must0(cmd.Flags().MarkHidden(FlagDisableChannelNameValidation))
 	cmd.Flags().String(
 		FlagSecretsKey,
 		"",

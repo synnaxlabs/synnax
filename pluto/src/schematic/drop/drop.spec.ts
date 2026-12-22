@@ -58,11 +58,12 @@ describe("Drop.symbolsOf", () => {
     expect(config.variant).toBe("readout");
   });
 
-  it("should make nothing for an index channel or a UUID channel", () => {
+  it("should make nothing for an index, UUID, or video channel", () => {
     expect(
       Drop.symbolsOf([
         createChannel("time", DataType.TIMESTAMP, true),
         createChannel("id", DataType.UUID),
+        createChannel("camera", DataType.VIDEO),
       ]),
     ).toEqual([]);
   });

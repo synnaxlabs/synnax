@@ -118,7 +118,6 @@ func (e *takeoverEngine) open(ctx context.Context) error {
 		options,
 		cesium.WithFS(e.fs), heldIdentity(e.fs),
 		cesium.WithInstrumentation(PanicLogger()),
-		cesium.WithPointerLog(),
 		cesium.WithRandom(rand.NewPCG(1, 2)),
 		smallLog(),
 	)

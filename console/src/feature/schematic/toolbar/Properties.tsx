@@ -168,7 +168,7 @@ const IndividualConfig = ({ elKey }: IndividualConfigProps): ReactElement => {
           <Schematic.Node.Label.NameProvider
             value={{ name, onNameChange: handleNameChange }}
           >
-            <C.Form key={elKey} {...formProps} />
+            <C.Form {...formProps} />
           </Schematic.Node.Label.NameProvider>
         </Enumeration.CreatePromptProvider>
       </Form.Form>

@@ -111,17 +111,20 @@ public:
     /// icd::Writer::write encodes them, and keeps the last good command of each field
     /// of a target with a period. When the write fails, each target with no period that
     /// binds a channel of fr drops each command that waits for the first command of
-    /// another field, as icd::Writer::drop_waiting does.
+    /// another field, as icd::Writer::drop_waiting does. When t is closed or closes in
+    /// the write, a target with a period keeps no command of fr, and goes on with the
+    /// ones before.
     /// @param t the open transport, or the error that closed it, as
     /// transport::Connection::Guard::transport returns them. A closed transport sends
-    /// nothing, and a target with no period then keeps no command of fr.
+    /// nothing.
     /// @param taken when not null, gets each command that the write dropped when it
     /// failed, of a field with no good command in fr: one that waited for the first
     /// command of another field and went out in no message before.
     /// @returns a warning about the first command that a field refused, and the error
     /// that closes t, after which the write sends nothing more, or else the first error
     /// of an encode, of the transport bytes, or of a write that t refuses. The error of
-    /// a closed t returns only when a target with no period has a message to send.
+    /// a closed t returns only when a target with no period has a message to send, or a
+    /// target with a period has a good command in fr.
     std::pair<common::Warning, x::errors::Error> write(
         const std::pair<transport::Transport *, x::errors::Error> &t,
         const x::telem::Frame &fr,

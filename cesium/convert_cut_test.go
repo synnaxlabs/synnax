@@ -359,7 +359,6 @@ var _ = Describe("Conversion of old files that a power loss cut short", func() {
 				ctx,
 				"",
 				cesium.WithFS(image), heldIdentity(image),
-				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 			)
 			if err != nil {

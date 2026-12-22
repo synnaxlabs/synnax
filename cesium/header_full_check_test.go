@@ -456,7 +456,6 @@ func openHeaderDB(
 ) (*cesium.DB, error) {
 	return cesium.Open(ctx, "", append([]cesium.Option{
 		cesium.WithFS(fs), heldIdentity(fs),
-		cesium.WithPointerLog(),
 		cesium.WithRandom(rand.NewPCG(1, 2)),
 		cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 		cesium.WithLogFileSize(telem.Size(log.MinFileSizeAt(log.MinDeleteReserve))),

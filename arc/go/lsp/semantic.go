@@ -94,7 +94,7 @@ func (s *Server) SemanticTokensFull(
 		doc.Content,
 		doc.tokens.of(doc.Content).tokens,
 		doc.IR,
-		s.parserConfig(),
+		parser.Config{},
 	)
 	return &protocol.SemanticTokens{Data: tokens}, nil
 }
@@ -127,7 +127,7 @@ func extractSemanticTokens(
 		if isRoutingKey(allTokens, i) {
 			continue
 		}
-		if isArgumentName(allTokens, i) {
+		if _, argument := text.ArgumentCallee(allTokens, i); argument {
 			tokens = appendTokenPerLine(tokens, t, semanticTokenTypeParameter)
 			continue
 		}
@@ -246,7 +246,7 @@ func parameterMemberIdents(
 	for _, p := range text.Paths(tokens, imports) {
 		first := tokens[p.Idents[0]]
 		scope := symbol.ScopeAt(docIR.Symbols, first.GetLine(), first.GetColumn())
-		if scope.BodyInput(p.Name.Head) == nil {
+		if scope.BodyInput(p.Name) == nil {
 			continue
 		}
 		if out == nil {
@@ -270,45 +270,6 @@ func isRoutingKey(tokens []antlr.Token, i int) bool {
 			continue
 		}
 		return tokens[j].GetTokenType() == parser.ArcLexerCOLON
-	}
-	return false
-}
-
-// isArgumentName reports whether the token at i names an argument of a call, as
-// `period` in `interval(period=1s)`.
-func isArgumentName(tokens []antlr.Token, i int) bool {
-	if tokens[i].GetTokenType() != parser.ArcLexerIDENTIFIER {
-		return false
-	}
-	next := -1
-	for j := i + 1; j < len(tokens) && next < 0; j++ {
-		if tokens[j].GetChannel() == antlr.TokenDefaultChannel {
-			next = tokens[j].GetTokenType()
-		}
-	}
-	if next != parser.ArcLexerASSIGN {
-		return false
-	}
-	// A comma also separates stage items, so require the parentheses of a call.
-	depth, first := 0, true
-	for j := i - 1; j >= 0; j-- {
-		if tokens[j].GetChannel() != antlr.TokenDefaultChannel {
-			continue
-		}
-		tt := tokens[j].GetTokenType()
-		if first && tt != parser.ArcLexerLPAREN && tt != parser.ArcLexerCOMMA {
-			return false
-		}
-		first = false
-		switch tt {
-		case parser.ArcLexerRPAREN, parser.ArcLexerRBRACE, parser.ArcLexerRBRACKET:
-			depth++
-		case parser.ArcLexerLPAREN, parser.ArcLexerLBRACE, parser.ArcLexerLBRACKET:
-			if depth == 0 {
-				return tt == parser.ArcLexerLPAREN
-			}
-			depth--
-		}
 	}
 	return false
 }
@@ -615,7 +576,7 @@ func expandStringToken(
 			textStart+e.bodyOff,
 			semanticTokenTypeStringPlaceholder,
 		)
-		e.emitInner(ctx, seg, placed[0])
+		e.emitInner(ctx, seg, placed[0].Tokens)
 		placed = placed[1:]
 		e.emit(textEnd+e.bodyOff, seg.End+e.bodyOff, semanticTokenTypeStringPlaceholder)
 	}

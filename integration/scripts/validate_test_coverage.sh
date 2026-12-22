@@ -58,11 +58,11 @@ for file in "$TESTS_DIR"/*_tests.json; do
     [ -f "$file" ] || continue
     prefix=$(basename "$file" | sed 's/_tests\.json$//')
 
-    if echo "$EXEMPT" | grep -qw "$prefix"; then
+    if grep -qw "$prefix" <<< "$EXEMPT"; then
         continue
     fi
 
-    if ! echo "$covered" | grep -qw "$prefix"; then
+    if ! grep -qw "$prefix" <<< "$covered"; then
         missing="$missing $prefix"
     fi
 done

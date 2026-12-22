@@ -38,8 +38,7 @@ var _ = Describe("Recorded clocks", func() {
 		store := DeferClose(storagetestutil.OpenLayer(
 			GinkgoT().Context(),
 			storage.LayerConfig{
-				TSFS:              xfs.NewMem(),
-				PointerLogEnabled: new(true),
+				TSFS: xfs.NewMem(),
 				ClockKeys: func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
 					keys := make([]cesium.ChannelKey, n)
 					for i := range keys {

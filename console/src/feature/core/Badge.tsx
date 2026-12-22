@@ -10,7 +10,6 @@
 import "@/feature/core/Badge.css";
 
 import { type connection, status as clientStatus, user } from "@synnaxlabs/client";
-import { Avatar } from "@synnaxlabs/lyra/avatar";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -202,7 +201,7 @@ const AccountHeader = ({ current }: AccountHeaderProps): ReactElement => {
   const username = passwords?.[0]?.username ?? "";
   return (
     <Flex.Box x align="center" gap="medium" className={CSS.BE("core-badge", "body")}>
-      <Avatar.Avatar name={current.name} size="large" />
+      <User.Avatar user={current} size="large" />
       <Flex.Box y gap="tiny" className={CSS.BE("core-badge", "person")}>
         <Text.Text weight={500} color={11} overflow="fade">
           {current.name}
@@ -239,10 +238,7 @@ const AccountButton = ({ items }: ItemsProps): ReactElement => {
         {current == null ? (
           <Icon.User />
         ) : (
-          <Avatar.Avatar
-            name={current.name}
-            className={CSS.BE("core-badge", "avatar")}
-          />
+          <User.Avatar user={current} className={CSS.BE("core-badge", "avatar")} />
         )}
       </Dialog.Trigger>
       <Menu.Dialog className={CSS.BE("core-badge", "menu")}>

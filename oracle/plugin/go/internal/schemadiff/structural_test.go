@@ -123,6 +123,30 @@ var _ = Describe("StructurallyEqual", func() {
 		)).To(BeFalse())
 	})
 
+	It("Should distinguish declarations by type parameter default", func() {
+		a := analyze("Row struct<T extends numeric = int32> {\n\tvalue T\n}\n")
+		b := analyze("Row struct<T extends numeric = float64> {\n\tvalue T\n}\n")
+		Expect(schemadiff.StructurallyEqual(
+			typeOf(a, "Row"), typeOf(b, "Row"), a, b,
+		)).To(BeFalse())
+	})
+
+	It("Should distinguish a type parameter that loses its default", func() {
+		a := analyze("Row struct<T = int32> {\n\tvalue T\n}\n")
+		b := analyze("Row struct<T> {\n\tvalue T\n}\n")
+		Expect(schemadiff.StructurallyEqual(
+			typeOf(a, "Row"), typeOf(b, "Row"), a, b,
+		)).To(BeFalse())
+	})
+
+	It("Should equate declarations with identical type parameters", func() {
+		a := analyze("Row struct<T extends numeric = int32> {\n\tvalue T\n}\n")
+		b := analyze("Row struct<T extends numeric = int32> {\n\tvalue T\n}\n")
+		Expect(schemadiff.StructurallyEqual(
+			typeOf(a, "Row"), typeOf(b, "Row"), a, b,
+		)).To(BeTrue())
+	})
+
 	It("Should distinguish enums by member list", func() {
 		a := analyze("State enum {\n\tidle = 0\n}\n")
 		b := analyze("State enum {\n\tidle = 0\n\trunning = 1\n}\n")

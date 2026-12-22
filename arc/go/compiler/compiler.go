@@ -43,16 +43,10 @@ type compiledFunction struct {
 // Compile translates an Arc program from intermediate representation (IR) to
 // WebAssembly bytecode. It returns the WASM module and the memory base address of each
 // multi-output function.
-func Compile(ctx context.Context, program ir.IR, opts ...Option) (Output, error) {
-	o := &options{}
-	for _, opt := range opts {
-		opt(o)
-	}
-
+func Compile(ctx context.Context, program ir.IR) (Output, error) {
 	resolver := resolve.NewResolver()
 
 	compCtx := ccontext.NewRoot(ctx, program.Symbols, program.TypeMap, resolver)
-	compCtx.Config = o.config
 	compCtx.FmtStrings = program.FmtStrings
 
 	for i, f := range program.Functions {

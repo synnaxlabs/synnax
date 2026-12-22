@@ -33,7 +33,6 @@ func gapDB(ctx context.Context, sizeCap telem.Size) *cesium.DB {
 		ctx,
 		MustSucceed(fault.New(fault.Config{})),
 		cesium.WithFileSizeCap(sizeCap),
-		cesium.WithPointerLog(),
 	)
 	return db
 }

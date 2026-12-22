@@ -37,6 +37,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	schematicversions "github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -680,6 +681,23 @@ var _ = Describe("References", Ordered, func() {
 					Entry(&br).
 					Exec(ctx, tx)
 				return gorp.NewTarget("mqtt_broker", br.Key), err
+			}),
+			Entry("RTSP camera", func(
+				ctx SpecContext,
+				tx gorp.Tx,
+				state channel.Key,
+			) (gorp.Target, error) {
+				var c camera.Camera
+				c.SetDefaults()
+				c.Key = uuid.New()
+				c.Rack = layer.Rack.EmbeddedKey
+				c.Name = "Test Stand Camera"
+				c.Address.Host = "camera.example.com"
+				c.Reads = []camera.Read{{Key: "live", Path: "/live", Channel: state}}
+				err := gorp.NewCreate[camera.Key, *camera.Camera]().
+					Entry(&c).
+					Exec(ctx, tx)
+				return gorp.NewTarget("rtsp_camera", c.Key), err
 			}),
 		)
 	})

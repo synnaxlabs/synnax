@@ -45,7 +45,7 @@ var _ = Describe("Check: reads of keys after a read gives back its cursor", func
 		return strconv.Itoa((k+1)*1_000_000 + n)
 	}
 	BeforeEach(func(ctx SpecContext) {
-		db = mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		db = mustOpenDBOnFS(ctx, xfs.NewMem())
 		idx = GenerateChannelKey()
 		data = make([]testutil.Channel, 0, 4)
 		for _, dt := range []telem.DataType{

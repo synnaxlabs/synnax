@@ -184,7 +184,7 @@ StatusDetails struct {
         @doc value "is the key of the server."
     }
     connected bool = false {
-        @doc value "is true when the server passed the last health check."
+        @doc value "is true when the server answered the last health check."
     }
 
     @doc value "identifies the server and rack that a status pertains to."

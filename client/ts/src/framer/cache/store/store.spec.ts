@@ -745,18 +745,17 @@ describe("Store", () => {
   });
 
   describe("calculations", () => {
+    // The index of the calculation's primary input, which clocks the calculation.
     const index = new channel.Channel({
       key: 1,
-      name: "calc_time",
+      name: "time",
       dataType: DataType.TIMESTAMP,
       isIndex: true,
-      virtual: true,
     }).payload;
     const calc = new channel.Channel({
       key: 2,
       name: "calc",
       dataType: DataType.FLOAT32,
-      index: 1,
       virtual: true,
       calculated: true,
     }).payload;
@@ -825,18 +824,9 @@ describe("Store", () => {
         store.set(cacheBlock.rawKey(k, 100), block);
       });
 
-    it("should key a calculation by the clock of its series, not its index", () => {
+    it("should key a calculation by the clock of its series", () => {
       const store = new cacheStore.Store({ dynamicBufferSize: 100 });
-      store.setChannel(
-        new channel.Channel({
-          key: calc.key,
-          name: "calc",
-          dataType: DataType.FLOAT32,
-          index: 7,
-          virtual: true,
-          calculated: true,
-        }).payload,
-      );
+      store.setChannel(calc);
       store.setChannel(index);
       stream(store, 100, 0, [1, 2]);
       stream(store, 101, 0, [1]);
@@ -866,6 +856,24 @@ describe("Store", () => {
         expect(held(store, key)).toBe(0);
         expect(store.raw(key, 101).joined).toBe(true);
       }
+    });
+
+    it("should keep the block of a stored channel on the clock of a calculation", () => {
+      const store = createStore();
+      const data = new channel.Channel({
+        key: 900,
+        name: "data",
+        dataType: DataType.FLOAT32,
+        index: index.key,
+      });
+      store.setChannel(data);
+      const keys = [index.key, calc.key, data.key];
+      stream(store, 100, 0, [1, 2], keys);
+      stream(store, 101, 0, [1], keys);
+      store.yieldToHistory(calc.key, 100);
+      expect(held(store, calc.key)).toBe(0);
+      expect(held(store, data.key)).toBe(2);
+      expect(store.raw(data.key, 100).covers(BLOCK)).toBe(true);
     });
 
     it("should keep a calculation's left blocks until the commit point passes them", () => {

@@ -72,7 +72,6 @@ func openClockRun(
 	began := time.Now()
 	db, err := cesium.Open(b.Context(), "", append([]cesium.Option{
 		cesium.WithFS(root),
-		cesium.WithPointerLog(),
 		cesium.WithInstrumentation(alamos.New("bench")),
 		cesium.WithGCConfig(cesium.GCConfig{Rate: rate}),
 	}, opts...)...)

@@ -9,7 +9,7 @@
 
 import type { channel, schematic } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
-import { location, type notation, type text } from "@synnaxlabs/x";
+import { type bounds, location, type notation, type text } from "@synnaxlabs/x";
 import { useNodesStore } from "@xyflow/react";
 import type { ComponentPropsWithoutRef, ReactElement } from "react";
 
@@ -27,6 +27,8 @@ interface NumberProps {
   /** The channel that the readout shows as a number when it has no name to show. */
   channel: channel.Key;
   units?: string;
+  /** The range of the state, which sets the width of the box. */
+  range?: bounds.Bounds;
   precision?: number;
   notation?: notation.Notation;
   /** Names what places the body in its node, such as its insets. */
@@ -54,6 +56,7 @@ const Number = ({
   notation,
   layout,
   units,
+  range,
   ...rest
 }: Omit<InternalProps, "name">): ReactElement => {
   const x = useNodesStore(
@@ -69,7 +72,7 @@ const Number = ({
     level: LEVEL,
     box,
     // A number with no names has units beside it. Another takes the place of a name.
-    group: names == null ? { units } : undefined,
+    group: names == null ? { units, range } : undefined,
     location: location.CENTER,
     telem: Value.stringSource({ channel, precision, notation }),
     precision,
@@ -93,7 +96,7 @@ const Number = ({
 const Internal = ({ name, className, ...rest }: InternalProps): ReactElement => {
   const cls = CSS.cls(CSS.BE("symbol", "readout"), className);
   if (name == null) return <Number {...rest} className={cls} />;
-  const { nodeKey, channel, units, precision, notation, layout, ...box } = rest;
+  const { nodeKey, channel, units, range, precision, notation, layout, ...box } = rest;
   return (
     <Primitive.Box {...box} className={cls} level={LEVEL}>
       {name.length === 0 ? (

@@ -186,12 +186,11 @@ var _ = Describe("Storage", func() {
 			clock := distchannel.NewKey(7, 9)
 			data := distchannel.NewKey(1, 900)
 			cfg := storage.LayerConfig{
-				Dirname:           "data",
-				Version:           "0.0.0",
-				KVFS:              vfs.NewMem(),
-				TSFS:              xfs.NewMem(),
-				PointerLogEnabled: new(true),
-				LogFileSize:       8 << 20,
+				Dirname:     "data",
+				Version:     "0.0.0",
+				KVFS:        vfs.NewMem(),
+				TSFS:        xfs.NewMem(),
+				LogFileSize: 8 << 20,
 				ClockKeys: func(context.Context, int) ([]cesium.ChannelKey, error) {
 					return []cesium.ChannelKey{uint32(clock)}, nil
 				},

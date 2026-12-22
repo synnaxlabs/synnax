@@ -184,7 +184,23 @@ var _ = Describe("Actions", Ordered, func() {
 			GinkgoHelper()
 			return create(ctx, virtual)
 		}, "double", `unknown data type "double"`),
+		Entry("to video, when stored", func(ctx context.Context) channel.Channel {
+			GinkgoHelper()
+			idx := create(ctx, index)
+			return create(ctx, channel.Channel{
+				DataType:   telem.BytesT,
+				LocalIndex: idx.LocalKey,
+			})
+		}, "video", "a video channel must be virtual"),
 	)
+
+	It("Should change the data type of a virtual channel to video", func(
+		ctx SpecContext,
+	) {
+		ch := create(ctx, virtual)
+		Expect(apply(ctx, ch.Key(), set("data_type", "video"))).To(BeEmpty())
+		Expect(retrieve(ctx, ch.Key()).DataType).To(Equal(telem.VideoT))
+	})
 
 	It("Should rename the channel and attach the rename", func(ctx SpecContext) {
 		ch := create(ctx, index)

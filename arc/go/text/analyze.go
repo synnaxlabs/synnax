@@ -377,10 +377,14 @@ func (s *shellBuilder) registerVar(sym *symbol.Symbol, e varEntry) {
 // enter starts the lowering of an instance and returns the function that ends it.
 func (s *shellBuilder) enter(key string, args map[*symbol.Symbol]argument) func() {
 	outerKey, outerArgs, outerVars := s.instanceKey, s.args, s.varNodes
-	// The body reads the variables declared outside it through the copy.
+	// The body reads the variables and the parameters declared outside it.
 	s.instanceKey, s.varNodes = key, maps.Clone(s.varNodes)
-	s.args = make(map[*symbol.Symbol]argument, len(args))
+	s.args = make(map[*symbol.Symbol]argument, len(outerArgs)+len(args))
+	maps.Copy(s.args, outerArgs)
 	for param, arg := range args {
+		// A copy of the same body around this one can bind param in the other map.
+		delete(s.args, param)
+		delete(s.varNodes, param)
 		if arg.variable == nil {
 			s.args[param] = arg
 			continue
@@ -1128,7 +1132,7 @@ func passedOnFits[T antlr.ParserRuleContext](
 ) bool {
 	n := parser.ExpressionName(expr)
 	// The analyzer checks each other argument, and a declaration has no call.
-	if n.Tail == "" || ref.variable == nil || ctx.Scope.BodyInput(n.Head) == nil {
+	if n.Tail == "" || ref.variable == nil || ctx.Scope.BodyInput(n) == nil {
 		return true
 	}
 	if ref.variable.Target.BodyMember(ref.path).Type.Kind == param.Type.Kind {
@@ -1190,7 +1194,7 @@ func passedBody[T antlr.ParserRuleContext](
 		}, true
 	}
 	n := parser.ExpressionName(expr)
-	if passed := ctx.Scope.BodyInput(n.Head); passed != nil {
+	if passed := ctx.Scope.BodyInput(n); passed != nil {
 		// A parameter of the caller passes on what it names, and its owner keeps it.
 		ref, ok := boundBody(ctx, passed, n.Tail, shell)
 		if ok && ref.owned {
