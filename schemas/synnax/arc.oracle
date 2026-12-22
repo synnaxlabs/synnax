@@ -329,10 +329,10 @@ Where filter Arc {
 }
 
 Calculation struct {
-    channel channel.Key     {
+    channel    channel.Key     {
         @doc value "is the key of the calculated channel."
     }
-    primary channel.Key     {
+    primary    channel.Key     {
         @doc value """
             is the key of the input whose stamps time the channel: each output takes the
             clock of the series of primary that it came from. It is zero when the
@@ -346,7 +346,7 @@ Calculation struct {
             calculation started, so a read of stored samples cannot give a live value.
         """
     }
-    program program.Program {
+    program    program.Program {
         @doc value "is the compiled module that computes the channel."
     }
 
