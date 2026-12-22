@@ -424,7 +424,6 @@ type compileFunc = func(
 	context.Context,
 	arc.AutomationArc,
 	*symbol.Symbol,
-	...arclang.Option,
 ) (arclang.Program, error)
 
 // openService opens a second Service over the suite's DB that compiles with compile.
