@@ -45,8 +45,11 @@ func owners(dir string) map[string]uint32 {
 	return found
 }
 
-// chownAll gives dir and each file and directory in it to the user and group id.
-func chownAll(dir string, id int) {
+// nobody is the id of the user and the group nobody.
+const nobody = 65534
+
+// chownAll gives dir and each file and directory in it to nobody.
+func chownAll(dir string) {
 	GinkgoHelper()
 	root := MustOpen(os.OpenRoot(dir))
 	Expect(fs.WalkDir(
@@ -56,7 +59,7 @@ func chownAll(dir string, id int) {
 			if err != nil {
 				return err
 			}
-			return root.Lchown(path, id, id)
+			return root.Lchown(path, nobody, nobody)
 		},
 	)).To(Succeed())
 }
@@ -122,9 +125,8 @@ var _ = Describe("Purge on Linux", func() {
 		if os.Geteuid() != 0 {
 			Skip("only root writes files that another user must get back")
 		}
-		const nobody = 65534
 		dir := createKept(ctx)
-		chownAll(dir, nobody)
+		chownAll(dir)
 		MustSucceed(runPurge(dir))
 		MustSucceed(runPurge(dir, "12"))
 		for path, uid := range owners(dir) {
@@ -138,9 +140,8 @@ var _ = Describe("Purge on Linux", func() {
 		if os.Geteuid() != 0 {
 			Skip("only root runs a purge as the owner of the data directory")
 		}
-		const nobody = 65534
 		dir := createKept(ctx)
-		chownAll(dir, nobody)
+		chownAll(dir)
 		// An undo of a Core before 0.63.0 could end before it gave its files back.
 		lock := filepath.Join(dir, "LOCK")
 		Expect(os.Chown(lock, 0, 0)).To(Succeed())
@@ -158,9 +159,8 @@ var _ = Describe("Purge on Linux", func() {
 			if os.Geteuid() != 0 {
 				Skip("only root runs a purge as the owner of the data directory")
 			}
-			const nobody = 65534
 			dir := createKept(ctx)
-			chownAll(dir, nobody)
+			chownAll(dir)
 			private := GinkgoT().TempDir()
 			GinkgoT().Chdir(private)
 			relative := MustSucceed(filepath.Rel(private, dir))
@@ -173,9 +173,8 @@ var _ = Describe("Purge on Linux", func() {
 		if os.Geteuid() != 0 {
 			Skip("only root gives files to the owner of the data directory")
 		}
-		const nobody = 65534
 		dir := createKept(ctx)
-		chownAll(dir, nobody)
+		chownAll(dir)
 		// mkfs makes this directory at the root of a file system, such as a data
 		// directory at /mnt/ssd1, and fsck puts the files it recovers in it.
 		lostFound := filepath.Join(dir, "lost+found")

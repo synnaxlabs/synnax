@@ -29,13 +29,21 @@ var _ = Describe("Provider", func() {
 		p = testutil.NewProvider()
 		DeferCleanup(p.Close)
 	})
-	redeem := func(form url.Values) (int, map[string]any) {
+	post := func(form url.Values) *http.Response {
 		GinkgoHelper()
-		res := MustSucceed(http.Post(
+		return MustSucceed(http.Post(
 			p.Issuer()+"/token",
 			"application/x-www-form-urlencoded",
 			strings.NewReader(form.Encode()),
 		))
+	}
+	get := func(path string) *http.Response {
+		GinkgoHelper()
+		return MustSucceed(http.Get(p.Issuer() + path))
+	}
+	redeem := func(form url.Values) (int, map[string]any) {
+		GinkgoHelper()
+		res := post(form)
 		data := MustSucceed(io.ReadAll(res.Body))
 		Expect(res.Body.Close()).To(Succeed())
 		var body map[string]any
@@ -46,7 +54,7 @@ var _ = Describe("Provider", func() {
 	// published keys and returns its claims.
 	claims := func(body map[string]any) map[string]any {
 		GinkgoHelper()
-		res := MustSucceed(http.Get(p.Issuer() + "/keys"))
+		res := get("/keys")
 		data := MustSucceed(io.ReadAll(res.Body))
 		Expect(res.Body.Close()).To(Succeed())
 		var keys jose.JSONWebKeySet
@@ -64,7 +72,7 @@ var _ = Describe("Provider", func() {
 		return c
 	}
 	It("Should serve a discovery document for its issuer", func() {
-		res := MustSucceed(http.Get(p.Issuer() + "/.well-known/openid-configuration"))
+		res := get("/.well-known/openid-configuration")
 		data := MustSucceed(io.ReadAll(res.Body))
 		Expect(res.Body.Close()).To(Succeed())
 		var doc map[string]any

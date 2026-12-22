@@ -71,7 +71,6 @@ var _ = Describe("A Core with the gRPC and HTTP branches", func() {
 			url,
 			http.Header{"Content-Type": {"application/json"}},
 		))
-		MustSucceed(io.Copy(io.Discard, res.Body))
 		Expect(res.Body.Close()).To(Succeed())
 		DeferCleanup(conn.Close)
 		Expect(conn.SetReadDeadline(time.Now().Add(5 * time.Second))).To(Succeed())
@@ -111,12 +110,11 @@ var _ = Describe("A Core with the gRPC and HTTP branches", func() {
 			))
 			req.Header.Set("Content-Type", "application/json")
 			res := MustSucceed(http.DefaultClient.Do(req))
-			body := MustSucceed(io.ReadAll(res.Body))
-			Expect(res.Body.Close()).To(Succeed())
+			DeferCleanup(res.Body.Close)
 			Expect(res.ProtoMajor).To(Equal(1))
 			Expect(res.StatusCode).To(Equal(http.StatusOK))
 			var got int
-			Expect(json.Unmarshal(body, &got)).To(Succeed())
+			Expect(json.UnmarshalRead(res.Body, &got)).To(Succeed())
 			Expect(got).To(Equal(2))
 		})
 
