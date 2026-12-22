@@ -1664,7 +1664,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	// later services have staged the legacy data these migrations consume. Table chains
 	// handle single-table format upgrades; anything that reads another service's staged
 	// data belongs here.
-	timeUses := make(calculation.TimeUses)
+	timeUses, keptTimes := make(calculation.TimeUses), make(calculation.KeptTimes)
 	if err = gorp.Migrate(ctx, gorp.MigrateConfig{
 		Instrumentation: cfg.Child("composition"),
 		DB:              cfg.Distribution.DB,
@@ -1707,6 +1707,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				Name:     holderName(l.Resource, l.TaskHolders),
 				RecordOf: l.TaskHolders.RecordOf,
 				Uses:     timeUses,
+				Kept:     keptTimes,
 				Views:    channelViews,
 				Stream: gorp.ReferenceID{
 					Table: taskconfig.TableName(sift.StreamTaskType),
@@ -1714,6 +1715,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				},
 				Unlist: unlistStreamed(l.Sift.Stream),
 			}),
+			l.newQuietArcMigration(keptTimes),
 		),
 	}); !ok(err, nil) {
 		return nil, err

@@ -58,6 +58,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 		timeStep    = "v63_calculation_time_names"
 		primaryStep = "v63_pick_calculation_primaries_by_path"
 		retireStep  = "v63_retire_calculation_indexes"
+		holdStep    = "v63_hold_quiet_arcs"
 	)
 	var (
 		firstKey = uuid.MustParse("00000000-0000-4000-8000-000000000001")
@@ -106,13 +107,22 @@ var _ = Describe("Calculation clock upgrade", func() {
 		DeferCleanup(func(ctx SpecContext) { stop(ctx, c) })
 		return c
 	}
+	// reopenAfter stops c and starts the Core again with the steps in undone as not
+	// applied. The caller stops the new Core, as restart does.
+	reopenAfter := func(ctx SpecContext, c core, undone ...string) core {
+		GinkgoHelper()
+		stop(ctx, c)
+		return reopen(ctx, func(applied []string) []string {
+			return lo.Without(applied, undone...)
+		})
+	}
 	// upgrade starts the Core again with the steps in undone, and the migration, as not
 	// applied.
 	upgrade := func(ctx SpecContext, undone ...string) core {
 		GinkgoHelper()
 		return restart(ctx, func(applied []string) []string {
 			Expect(applied).To(ContainElement(retireStep))
-			return lo.Without(applied, append(undone, retireStep)...)
+			return lo.Without(applied, append(undone, retireStep, holdStep)...)
 		})
 	}
 	write := func(ctx SpecContext, f func(gorp.Tx) error) {
@@ -530,7 +540,13 @@ var _ = Describe("Calculation clock upgrade", func() {
 			Text: text.Text{Doc: text.Create(raw)},
 		}}
 	}
-	const hold = "func hold(t i64 ns) i64 ns {\n\treturn t\n}\n"
+	const (
+		hold = "func hold(t i64 ns) i64 ns {\n\treturn t\n}\n"
+		// quiet opens a valve in a sequence that the time starts.
+		quiet = "import time\nsequence main() {\n" +
+			"\tstage press {\n\t\t1 -> valve\n\t\ttime.wait(duration=1s) => next\n\t}\n" +
+			"\tstage end {\n\t\t0 -> valve\n\t}\n}\ntemp_f_time => main()\n"
+	)
 
 	bodySource := func(body string) arc.Source {
 		return arc.Source{Variant: arc.GraphSource{Graph: graph.Graph{
@@ -544,6 +560,55 @@ var _ = Describe("Calculation clock upgrade", func() {
 			}},
 			Nodes:  graph.Nodes{{Key: "node"}},
 			Inputs: map[string]msgpack.EncodedJSON{"node": {"type": "stamp"}},
+		}}}
+	}
+	// graphSource returns a graph that opens valve when a sample of trigger is above a
+	// constant.
+	graphSource := func(ctx SpecContext, trigger, valve string) arc.Source {
+		GinkgoHelper()
+		var channels []channel.Channel
+		Expect(old.layer.Channel.NewRetrieve().
+			Where(channel.MatchNames(trigger, valve)).
+			Entries(&channels).
+			Exec(ctx, old.node.DB)).To(Succeed())
+		keys := lo.SliceToMap(channels, func(c channel.Channel) (string, float64) {
+			return c.Name, float64(c.Key())
+		})
+		edge := func(key, source, target, param string) graph.Edge {
+			return graph.Edge{
+				Key:    key,
+				Source: ir.Handle{Node: source, Param: ir.DefaultOutputParam},
+				Target: ir.Handle{Node: target, Param: param},
+				Kind:   ir.EdgeKindContinuous,
+			}
+		}
+		return arc.Source{Variant: arc.GraphSource{Graph: graph.Graph{
+			Functions: ir.Functions{{
+				Key: "above",
+				Inputs: arctypes.Params{
+					{Name: "a", Type: arctypes.TimeStamp()},
+					{Name: "b", Type: arctypes.I64()},
+				},
+				Outputs: arctypes.Params{{
+					Name: ir.DefaultOutputParam,
+					Type: arctypes.U8(),
+				}},
+				Body: ir.Body{Raw: "{ return u8(i64(a) > b) }"},
+			}},
+			Nodes: graph.Nodes{
+				{Key: "on"}, {Key: "constant"}, {Key: "above"}, {Key: "write"},
+			},
+			Edges: graph.Edges{
+				edge("a", "on", "above", "a"),
+				edge("b", "constant", "above", "b"),
+				edge("c", "above", "write", ir.DefaultInputParam),
+			},
+			Inputs: map[string]msgpack.EncodedJSON{
+				"on":       {"type": "on", "channel": keys[trigger]},
+				"constant": {"type": "constant", "value": float64(5)},
+				"above":    {"type": "above"},
+				"write":    {"type": "write", "channel": keys[valve]},
+			},
 		}}}
 	}
 	// textOf returns the text of the Arc with key, or the body of its graph function.
@@ -694,14 +759,199 @@ var _ = Describe("Calculation clock upgrade", func() {
 				"`first`)."+acts)),
 		Entry("when it reads another channel",
 			textSource("func low() u8 {\n\treturn u8(temperature < 1)\n}\n"+
-				"temp_f_time -> low{}"),
+				"temp_f_time -> low()"),
 			HaveSuffix(wakes+"Arc \"automation\" at line 4, column 1 (started by "+
 				"`first`)."+acts)),
 		Entry("but not when it reads the calculated channel too",
 			textSource("func low() u8 {\n\treturn u8(temp_f < 1)\n}\n"+
-				"temp_f_time -> low{}"),
+				"temp_f_time -> low()"),
 			Not(ContainSubstring(wakes))),
 	)
+
+	// createValve creates the channel that the Arcs below open a valve with.
+	createValve := func(ctx SpecContext) {
+		GinkgoHelper()
+		write(ctx, func(tx gorp.Tx) error {
+			return old.layer.Channel.NewWriter(tx).Create(ctx, &channel.Channel{
+				Name:     "valve",
+				DataType: telem.Uint8T,
+				Virtual:  true,
+			})
+		})
+	}
+	// starts returns whether each task of name first and second starts by itself, and
+	// the description of each status that says that the upgrade stopped that.
+	starts := func(c core, ctx SpecContext) (map[string]bool, []string) {
+		GinkgoHelper()
+		var tasks []task.Task
+		Expect(c.layer.Task.NewRetrieve().Entries(&tasks).Exec(ctx, c.node.DB)).
+			To(Succeed())
+		out := map[string]bool{}
+		for _, t := range tasks {
+			if t.Name == "first" || t.Name == "second" {
+				out[t.Name], _ = t.Config["auto_start"].(bool)
+			}
+		}
+		var held []string
+		for _, s := range told(c, ctx, "Not started after the upgrade") {
+			Expect(s.Variant).To(Equal(status.VariantWarning))
+			Expect(s.Name).To(Equal("first"))
+			held = append(held, s.Description)
+		}
+		return out, held
+	}
+	DescribeTable("Should stop the auto start of an Arc that waits only for the time",
+		func(ctx SpecContext, src arc.Source, holds bool) {
+			temperature := stored(ctx, "temperature")
+			stored(ctx, "pressure")
+			primary := temperature.Key()
+			tempF, _ := calculated(ctx, "temp_f", "return temperature", &primary)
+			second := tempF.Key()
+			calculated(ctx, "doubled", "return temp_f * 2", &second)
+			createValve(ctx)
+			createArcTasks(ctx, createOldArc(ctx, src))
+
+			l := upgrade(ctx, timeStep)
+
+			started, held := starts(l, ctx)
+			Expect(started).To(Equal(map[string]bool{"first": !holds, "second": false}))
+			if !holds {
+				Expect(held).To(BeEmpty())
+				return
+			}
+			Expect(held).To(Equal([]string{"This Arc waits only for `temp_f_time`. " +
+				"The earlier version sent that channel only while something read " +
+				"`temp_f`, so the Arc may not have acted. It now acts on every " +
+				"sample. Check it, start it, and turn on auto start again."}))
+		},
+		Entry("when it reads nothing else",
+			textSource(hold+"temp_f_time -> hold()"), true),
+		Entry("when its function reads another channel",
+			textSource("func low() u8 {\n\treturn u8(pressure < 1)\n}\n"+
+				"temp_f_time -> low() -> valve"), true),
+		Entry("when the time starts a sequence", textSource(quiet), true),
+		Entry("when the time starts a sequence and a variable has a value",
+			textSource("limit := 5\n"+quiet), true),
+		Entry("when the part that waits uses the variable",
+			textSource("limit := 5\nfunc low(t i64 ns, l i64) u8 {\n"+
+				"\treturn u8(l < 1)\n}\ntemp_f_time -> low(l=limit) -> valve"), true),
+		Entry("but not when a later stage reads the calculated channel",
+			textSource(strings.Replace(
+				quiet, "0 -> valve", "temp_f -> valve", 1,
+			)), false),
+		Entry("but not when its function reads the calculated channel",
+			textSource("func low() u8 {\n\treturn u8(temp_f < 1)\n}\n"+
+				"temp_f_time -> low() -> valve"), false),
+		Entry("but not when it reads a calculation of the calculated channel",
+			textSource("func low() u8 {\n\treturn u8(doubled < 1)\n}\n"+
+				"temp_f_time -> low() -> valve"), false),
+		Entry("but not when another channel triggers a part of it",
+			textSource(hold+"temp_f_time -> hold()\npressure > 5 -> valve"), false),
+		Entry("but not when a part starts with the program",
+			textSource(hold+"temp_f_time -> hold()\n1 -> valve"), false),
+		Entry("but not when a variable sets a channel at the start",
+			textSource("open := 1\n"+hold+"temp_f_time -> hold()\nopen -> valve"),
+			false),
+		Entry("but not when it only writes the time",
+			textSource("pressure_time -> temp_f_time"), false),
+		Entry("but not when it does not compile",
+			textSource("temp_f_time -> -> hold()"), false),
+	)
+
+	DescribeTable("Should stop the auto start of a graph that waits only for the time",
+		func(ctx SpecContext, trigger string, holds bool) {
+			temperature := stored(ctx, "temperature")
+			stored(ctx, "pressure")
+			primary := temperature.Key()
+			calculated(ctx, "temp_f", "return temperature", &primary)
+			createValve(ctx)
+			createArcTasks(ctx, createOldArc(ctx, graphSource(ctx, trigger, "valve")))
+
+			started, held := starts(upgrade(ctx, timeStep), ctx)
+
+			Expect(started["first"]).To(Equal(!holds))
+			Expect(held).To(HaveLen(lo.Ternary(holds, 1, 0)))
+		},
+		Entry("when only the time triggers it", "temp_f_time", true),
+		Entry("but not when another channel does", "pressure_time", false),
+	)
+
+	DescribeTable("Should look at the other records that read the calculated channel",
+		func(ctx SpecContext, name string, reads, holds bool) {
+			temperature := stored(ctx, "temperature")
+			primary := temperature.Key()
+			tempF, _ := calculated(ctx, "temp_f", "return temperature", &primary)
+			createArcTasks(ctx, createOldArc(ctx,
+				textSource(hold+"temp_f_time -> hold()")))
+			write(ctx, func(tx gorp.Tx) error {
+				w := old.layer.Task.NewWriter(tx)
+				if name == "arc" {
+					other := createOldArc(ctx, textSource("temp_f -> temperature"))
+					return w.Create(ctx, &task.Task{
+						Name: "other",
+						Type: "arc",
+						Config: msgpack.EncodedJSON{
+							"arc_key": other.String(), "auto_start": reads,
+						},
+					})
+				}
+				return w.Create(ctx, &task.Task{
+					Name: "other",
+					Type: "modbus_write",
+					Config: msgpack.EncodedJSON{
+						"auto_start": reads,
+						"channels": []any{map[string]any{
+							"type":    "coil",
+							"key":     "coil",
+							"channel": tempF.Key(),
+						}},
+					},
+				})
+			})
+
+			started, held := starts(upgrade(ctx, timeStep), ctx)
+
+			Expect(started["first"]).To(Equal(!holds))
+			Expect(held).To(HaveLen(lo.Ternary(holds, 1, 0)))
+		},
+		Entry("an Arc that starts by itself", "arc", true, false),
+		Entry("an Arc that a person starts", "arc", false, true),
+		Entry("a task that starts by itself", "task", true, false),
+		Entry("a task that a person starts", "task", false, true),
+	)
+
+	It("Should not hold an Arc again once a person turned on its auto start", func(
+		ctx SpecContext,
+	) {
+		temperature := stored(ctx, "temperature")
+		primary := temperature.Key()
+		calculated(ctx, "temp_f", "return temperature", &primary)
+		createArcTasks(ctx, createOldArc(ctx, textSource(hold+"temp_f_time -> hold()")))
+		old = reopenAfter(ctx, old, timeStep, retireStep, holdStep)
+		started, held := starts(old, ctx)
+		Expect(started["first"]).To(BeFalse())
+		Expect(held).To(HaveLen(1))
+
+		old = reopenAfter(ctx, old)
+		started, held = starts(old, ctx)
+		Expect(started["first"]).To(BeFalse())
+		Expect(held).To(HaveLen(1))
+
+		var tasks []task.Task
+		Expect(old.layer.Task.NewRetrieve().Entries(&tasks).Exec(ctx, old.node.DB)).
+			To(Succeed())
+		first, _ := lo.Find(tasks, func(t task.Task) bool { return t.Name == "first" })
+		write(ctx, func(tx gorp.Tx) error {
+			_, err := old.layer.Task.NewWriter(tx).Apply(ctx, first.Key,
+				task.NewSetAction(task.SetPayload{
+					Path: []string{"config", "auto_start"}, Value: true,
+				}))
+			return err
+		})
+		l := restart(ctx, func(applied []string) []string { return applied })
+		started, _ = starts(l, ctx)
+		Expect(started["first"]).To(BeTrue())
+	})
 
 	It("Should name a task that uses only the time channel", func(ctx SpecContext) {
 		temperature := stored(ctx, "temperature")

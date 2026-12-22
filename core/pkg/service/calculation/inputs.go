@@ -12,6 +12,7 @@ package calculation
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
@@ -47,14 +48,20 @@ func (s *Service) newAnalyzer(
 // Inputs returns the stored channels that the calculations of outputs read, directly or
 // through other calculations, and the channels that reset their operations. A
 // calculation whose expression fails analysis reads the channels that it resolved.
-// Inputs returns the error of a channel read that fails, and reads through snap.
+// It does not follow the calculations of stops. Inputs returns the error of a channel
+// read that fails, and reads through snap.
 func (s *Service) Inputs(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	outputs channel.Keys,
+	stops ...channel.Key,
 ) (channel.Keys, error) {
-	visited := set.New(outputs...)
-	level, err := s.Outputs(ctx, snap, visited.Slice()...)
+	visited := set.New(stops...)
+	outputs = lo.Filter(outputs.Unique(), func(k channel.Key, _ int) bool {
+		return !visited.Contains(k)
+	})
+	visited.Add(outputs...)
+	level, err := s.Outputs(ctx, snap, outputs...)
 	if err != nil || len(level) == 0 {
 		return nil, err
 	}

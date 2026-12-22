@@ -67,6 +67,20 @@ func (s *Service) RetrieveDrift(
 	return records, nil
 }
 
+// Tasks returns the tasks in snap that run the Arc with key.
+func (s *Service) Tasks(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key Key,
+) ([]task.Task, error) {
+	var tasks []task.Task
+	err := s.cfg.Task.NewRetrieve().
+		Where(s.cfg.MatchTasks(key)).
+		Entries(&tasks).
+		Exec(ctx, snap)
+	return tasks, err
+}
+
 // AutoStarts returns the name of each task in snap that runs the Arc with key and
 // starts when its Driver starts.
 func (s *Service) AutoStarts(
@@ -74,11 +88,8 @@ func (s *Service) AutoStarts(
 	snap gorp.Snapshot,
 	key Key,
 ) ([]string, error) {
-	var tasks []task.Task
-	if err := s.cfg.Task.NewRetrieve().
-		Where(s.cfg.MatchTasks(key)).
-		Entries(&tasks).
-		Exec(ctx, snap); err != nil {
+	tasks, err := s.Tasks(ctx, snap, key)
+	if err != nil {
 		return nil, err
 	}
 	var names []string

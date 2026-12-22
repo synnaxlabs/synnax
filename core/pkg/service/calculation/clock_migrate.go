@@ -69,6 +69,10 @@ type TimeUse struct {
 // calculated channel that has one, by the key of the channel.
 type TimeUses map[channel.Key][]TimeUse
 
+// KeptTimes holds each time channel that ClockMigration made a calculated channel, by
+// its key, and the channel that it timed.
+type KeptTimes map[channel.Key]channel.Key
+
 // ClockMigrationConfig is the configuration of ClockMigration. Every field is required.
 type ClockMigrationConfig struct {
 	// Status writes what the migration tells a person.
@@ -81,6 +85,9 @@ type ClockMigrationConfig struct {
 	// Uses holds each place that uses a time channel by name in text or in a graph. An
 	// earlier migration of the same transaction fills it.
 	Uses TimeUses
+	// Kept takes each time channel that the migration keeps, for a later migration of
+	// the same transaction.
+	Kept KeptTimes
 	// Views are the references of the records that only show a channel to a person.
 	Views set.Set[gorp.ReferenceID]
 	// Stream is the reference by which a stream to another product lists the channels
@@ -263,6 +270,7 @@ func (p *clockPass) convert(
 	if err = gorp.WrapWriter[Key, *Calculation](p.tx).Set(ctx, &c); err != nil {
 		return err
 	}
+	p.Kept[kept.Key()] = timed.Output
 	holders, err := p.holders(ctx, r.index, uses)
 	if err != nil {
 		return err
