@@ -20,7 +20,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Flux } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { type ReactElement, useRef } from "react";
 
 import {
   formPath,
@@ -60,22 +60,36 @@ const AUTH_ITEMS = (
 const Streams = (): ReactElement | null => {
   const reads = Form.useFieldValue(formPath.reads);
   const { value: removed, onChange } = Form.useField(formPath.removedReads);
+  const buttons = useRef<Record<string, HTMLButtonElement | null>>({});
   const kept = reads.filter(({ key }) => !removed.includes(key));
   if (kept.length === 0) return null;
+  const handleRemove = (key: string, n: number) => {
+    const next = kept[n + 1] ?? kept[n - 1];
+    // With no stream left, the dialog takes the focus.
+    const target =
+      next == null
+        ? buttons.current[key]?.closest("dialog")
+        : buttons.current[next.key];
+    onChange([...removed, key]);
+    target?.focus();
+  };
   return (
     <Form.Section title="Streams">
-      {kept.map(({ key, path, channel }) => (
+      {kept.map(({ key, path, channel }, n) => (
         <Flex.Box key={key} x align="center" className={CSS.B("rtsp-camera-stream")}>
           <Text.Text level="small" overflow="fade" grow>
             {path}
           </Text.Text>
           <Task.ChannelName channel={channel} />
           <Button.Button
+            ref={(el) => {
+              buttons.current[key] = el;
+            }}
             variant="text"
             size="small"
             textColor={9}
             tooltip={`Remove stream ${path}`}
-            onClick={() => onChange([...removed, key])}
+            onClick={() => handleRemove(key, n)}
           >
             <Icon.Close />
           </Button.Button>

@@ -97,6 +97,36 @@ describe("RTSP camera queries", async () => {
       expect(cameras.map((s) => s.key)).toEqual([key]);
     });
 
+    it("should remove a stream on a retry after a refused save", async () => {
+      const channel = await client.channels.create({
+        name: uniqueName("video"),
+        dataType: "video",
+        virtual: true,
+      });
+      const camera = await createCamera(client, rack.key, {
+        reads: [{ key: "old", path: "/old", channel: channel.key }],
+      });
+      const readStored = async () =>
+        (await client.rtsp.cameras.retrieve({ key: camera.key })).reads;
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const { result } = renderHook(
+        () => RTSP.Camera.useForm({ query: { key: camera.key } }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toBe("success"));
+      const { formPath } = RTSP.Camera;
+      const missingRack = 4_000_000;
+      act(() => {
+        result.current.form.set(formPath.removedReads, ["old"]);
+        result.current.form.set(formPath.rack, missingRack);
+      });
+      expect(await act(async () => await result.current.saveAsync())).toBe(false);
+      expect(await readStored()).toEqual(camera.reads);
+      act(() => result.current.form.set(formPath.rack, rack.key));
+      expect(await act(async () => await result.current.saveAsync())).toBe(true);
+      expect(await readStored()).toEqual([]);
+    });
+
     it("should move a stored camera to another rack", async () => {
       const camera = await createCamera(client, rack.key);
       const other = await createRack(client);

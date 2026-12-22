@@ -9,6 +9,8 @@
  * included in the file licenses/APL.txt.
  */
 
+/* A long path or channel name fades out instead of widening every field of the form. */
 .console-rtsp-camera-stream {
+    contain: inline-size;
     gap: 1.5rem;
 }

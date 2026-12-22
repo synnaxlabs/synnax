@@ -255,6 +255,61 @@ describe("RTSP.Camera.useConnectModal", () => {
     expect(stored.reads).toEqual([read]);
   });
 
+  it("should keep the focus in the form as streams are removed", async () => {
+    const channels = await client.channels.create(
+      ["a", "b", "c"].map((name) => ({
+        name: uniqueName(name),
+        dataType: "video",
+        virtual: true,
+      })),
+    );
+    const camera = await createOnRunningRack({
+      reads: channels.map(({ key }, i) => ({
+        key: `${i}`,
+        path: `/${i}`,
+        channel: key,
+      })),
+    });
+    cameras.push(camera.key);
+    await renderModalOpener(RTSP.Camera.useConnectModal, [{ deviceKey: camera.key }], {
+      client,
+    });
+    const find = async (path: string) =>
+      await screen.findByRole("button", { name: `Remove stream ${path}` });
+    fireEvent.click(await find("/1"));
+    await waitFor(() => expect(screen.queryByText("/1")).toBeNull());
+    expect(document.activeElement).toBe(await find("/2"));
+    fireEvent.click(await find("/2"));
+    await waitFor(() => expect(screen.queryByText("/2")).toBeNull());
+    expect(document.activeElement).toBe(await find("/0"));
+    fireEvent.click(await find("/0"));
+    await waitFor(() => expect(screen.queryByText("Streams")).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole("dialog"));
+  });
+
+  it("should keep the remove button of a long stream inside the form", async () => {
+    const long = await client.channels.create({
+      name: uniqueName("video".repeat(30)),
+      dataType: "video",
+      virtual: true,
+    });
+    const path = `/${"stream/".repeat(40)}`;
+    const camera = await createOnRunningRack({
+      reads: [{ key: "long", path, channel: long.key }],
+    });
+    cameras.push(camera.key);
+    await renderModalOpener(RTSP.Camera.useConnectModal, [{ deviceKey: camera.key }], {
+      client,
+    });
+    const name = await screen.findByText(long.name);
+    const right = (el: HTMLElement) => el.getBoundingClientRect().right;
+    const button = screen.getByRole("button", { name: `Remove stream ${path}` });
+    expect(right(button)).toBeLessThan(right(screen.getByRole("dialog")));
+    expect(right(name)).toBeLessThan(right(button));
+    expect(name.clientWidth).toBeGreaterThan(0);
+    expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth);
+  });
+
   it("should show no streams for a new camera", async () => {
     const rack = await createRunningRack(client, "rtsp");
     await renderModalOpener(RTSP.Camera.useConnectModal, [{ rack: rack.key }], {
