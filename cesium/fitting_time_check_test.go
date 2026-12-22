@@ -75,7 +75,7 @@ var _ = Describe("Check: a command at a time that fits", func() {
 			_, _, err = w.Commit(ctx, nil)
 		}
 		if err != nil {
-			fmt.Printf("__%s at %d ns refused: %.150s\n", who, stamp, err)
+			fmt.Printf("\n__%s at %d ns refused: %.150s\n", who, stamp, err)
 		}
 	}
 	show := func(ctx context.Context, name string) {
@@ -91,7 +91,7 @@ var _ = Describe("Check: a command at a time that fits", func() {
 		for _, series := range fr.Get(data).Series {
 			values = append(values, series.Unmarshal[int64]()...)
 		}
-		fmt.Printf("__%s stored:", name)
+		fmt.Printf("\n__%s stored:", name)
 		for i := range at {
 			fmt.Printf(" %d@%d", values[i], int64(at[i]))
 		}
@@ -117,7 +117,7 @@ var _ = Describe("Check: a command at a time that fits", func() {
 				Start: 9999 * ms,
 			})
 			if err != nil {
-				fmt.Printf("__twice open refused: %.150s\n", err)
+				fmt.Printf("\n__twice open refused: %.150s\n", err)
 				return
 			}
 			put(ctx, "again", again, 9999*ms, 0)
@@ -129,28 +129,25 @@ var _ = Describe("Check: a command at a time that fits", func() {
 	It("Tomorrow: a writer stores one sample of tomorrow, then closes", func(
 		ctx SpecContext,
 	) {
-		arc := open(ctx, 0, true)
-		put(ctx, "arc", arc, 9*s, 0)
-		script := open(ctx, 0, true)
-		Expect(arc.Close(ctx)).To(Succeed())
-		arc = open(ctx, 0, true)
-		put(ctx, "script", script, day, 7)
+		script, arc := open(ctx, 1*s, true), open(ctx, 1*s, true)
+		put(ctx, "script", script, 9*s, 7)
+		put(ctx, "script", script, day, 8)
 		Expect(script.Close(ctx)).To(Succeed())
 		for i := range telem.TimeStamp(3) {
 			put(ctx, "arc", arc, 10*s+i*600*s, 0)
 		}
 		show(ctx, "tomorrow-arc")
-		person := open(ctx, 0, true)
 		Expect(arc.Close(ctx)).To(Succeed())
-		put(ctx, "person", person, 1900*s, 1)
-		show(ctx, "tomorrow-person")
-		Expect(person.Close(ctx)).To(Succeed())
+		arc = open(ctx, 1500*s, true)
+		put(ctx, "arc", arc, 1600*s, 0)
+		show(ctx, "tomorrow-arc-restarted")
+		Expect(arc.Close(ctx)).To(Succeed())
 	})
 
-	// late stores 8 s from the Arc, then a click at 10 s, then the Arc's later stamps.
+	// late stores 4 s from the Arc, then a click at 10 s, then the Arc's later stamps.
 	late := func(ctx context.Context, name string, stamps ...telem.TimeStamp) {
 		GinkgoHelper()
-		arc := open(ctx, 0, true)
+		arc := open(ctx, 1*s, true)
 		put(ctx, "arc", arc, 4*s, 0)
 		person := open(ctx, 10*s, true)
 		Expect(arc.Close(ctx)).To(Succeed())
@@ -162,7 +159,7 @@ var _ = Describe("Check: a command at a time that fits", func() {
 		}
 		show(ctx, name)
 		if err := arc.Close(ctx); err != nil {
-			fmt.Printf("__%s close: %.150s\n", name, err)
+			fmt.Printf("\n__%s close: %.150s\n", name, err)
 		}
 	}
 
