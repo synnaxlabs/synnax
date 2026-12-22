@@ -650,6 +650,7 @@ func (s *Service) load(
 	at telem.TimeStamp,
 	before int64,
 ) ([]stljoin.Part, error) {
+	fmt.Printf("LOAD %v at %v before %v\n", ch.Name, at, before)
 	if !ch.Virtual {
 		return calculation.SamplesFrom(ctx, s.cfg.Framer, ch, at, before)
 	}

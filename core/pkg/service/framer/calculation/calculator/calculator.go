@@ -561,6 +561,14 @@ func (c *Calculator) Next(
 	input,
 	output framer.Frame,
 ) (framer.Frame, bool, error) {
+	fmt.Printf(
+		"INPUT %v primary=%v clock=%v keys=%v series=%v\n",
+		c.cfg.Module.Channel.Name,
+		c.cfg.Module.Primary,
+		c.timeClock,
+		input.RawKeys(),
+		input.RawSeries(),
+	)
 	c.state.channel.Ingest(input.ToStorage())
 	c.followPrimary(input, output)
 	c.budget.Reset()
