@@ -10,6 +10,9 @@
 package iterator_test
 
 import (
+	"fmt"
+	"math"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -63,6 +66,87 @@ var _ = Describe("StreamIterator", Ordered, func() {
 
 	AfterAll(func() {
 		Expect(builder.Close()).To(Succeed())
+	})
+	Describe("CHECK two indexes", func() {
+		seconds := func(ts telem.TimeStamp) float64 {
+			return float64(ts) / float64(telem.SecondTS)
+		}
+		create := func(name string, step telem.TimeSpan, count int) *channel.Channel {
+			idx := &channel.Channel{
+				Name: name + "_time", DataType: telem.TimeStampT, IsIndex: true,
+			}
+			Expect(dist.Channel.Create(ctx, idx)).To(Succeed())
+			ch := &channel.Channel{
+				Name: name, DataType: telem.Float64T, LocalIndex: idx.LocalKey,
+			}
+			Expect(dist.Channel.Create(ctx, ch)).To(Succeed())
+			keys := []channel.Key{idx.Key(), ch.Key()}
+			stamps, values := make([]telem.TimeStamp, count), make([]float64, count)
+			for i := range count {
+				stamps[i] = telem.SecondTS + telem.TimeStamp(i)*telem.TimeStamp(step)
+				values[i] = seconds(stamps[i])
+			}
+			w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
+				Start: telem.SecondTS, Keys: keys, EnableAutoCommit: config.True(),
+			}))
+			MustSucceed(w.Write(core.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesV(stamps...), telem.NewSeriesV(values...),
+			})))
+			Expect(w.Close()).To(Succeed())
+			return ch
+		}
+		It("joins 10 Hz and 1 Hz", func() {
+			create("quick", 100*telem.Millisecond, 591)
+			create("slow", telem.Second, 60)
+			calc := &channel.Channel{
+				Name: "quick_slow", DataType: telem.Float64T,
+				Expression: "return quick + slow",
+			}
+			Expect(dist.Channel.Create(ctx, calc)).To(Succeed())
+			total := 0
+			for _, bounds := range []telem.TimeRange{
+				telem.TimeRangeMax,
+				{Start: 30 * telem.SecondTS, End: 50 * telem.SecondTS},
+			} {
+				iter := MustSucceed(iteratorSvc.Open(ctx, framer.IteratorConfig{
+					Keys: []channel.Key{calc.Key(), calc.Index()}, Bounds: bounds,
+				}))
+				var stamps []telem.TimeStamp
+				var values []float64
+				if iter.SeekFirst() {
+					for iter.Next(iterator.AutoSpan) {
+						for _, s := range iter.Value().Get(calc.Index()).Series {
+							stamps = append(stamps, telem.UnmarshalSeries[telem.TimeStamp](s)...)
+						}
+						for _, s := range iter.Value().Get(calc.Key()).Series {
+							values = append(values, telem.UnmarshalSeries[float64](s)...)
+						}
+					}
+				}
+				fmt.Fprintln(GinkgoWriter, "DUMP error", iter.Error())
+				Expect(iter.Close()).To(Succeed())
+				wrong, worst, example, at40 := 0, 0.0, "", 0.0
+				for i := range min(len(stamps), len(values)) {
+					t := seconds(stamps[i])
+					want := t + math.Floor(t+1e-9)
+					if stamps[i] == 40*telem.SecondTS {
+						at40 = values[i]
+					}
+					if off := math.Abs(values[i] - want); off > 1e-6 {
+						wrong++
+						if off > worst {
+							worst = off
+							example = fmt.Sprintf("at %.1f s %g for %g", t, values[i], want)
+						}
+					}
+				}
+				total += wrong
+				fmt.Fprintf(GinkgoWriter,
+					"DUMP from %.0f s: %d values, %d stamps, %d WRONG, worst %g (%s), at 40 s %g for 80\n",
+					seconds(max(bounds.Start, 0)), len(values), len(stamps), wrong, worst, example, at40)
+			}
+			Expect(total).To(BeZero())
+		})
 	})
 	Describe("Basic Iteration", func() {
 		It("Should read written frames correctly", func() {
