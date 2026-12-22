@@ -289,8 +289,8 @@ var _ = Describe("Commands", func() {
 				late []writer.Late
 				done = make(chan struct{})
 			)
-			// The writer leaves out the first sample, writes the second alone, and then
-			// the last two.
+			// The writer does not store the first sample, writes the second alone, and
+			// then the last two.
 			go func() {
 				defer GinkgoRecover()
 				defer close(done)
@@ -310,10 +310,12 @@ var _ = Describe("Commands", func() {
 			fsys.free()
 			Eventually(done).Should(BeClosed())
 			Eventually(lowered).Should(Receive(Succeed()))
-			Expect(stampsIn(sent)).To(Equal([]telem.TimeStamp{11 * s, 12 * s, 13 * s}))
+			Expect(stampsIn(sent)).
+				To(Equal([]telem.TimeStamp{10 * s, 11 * s, 12 * s, 13 * s}))
 			Expect(valuesIn(sent)).To(Equal([]uint8{2, 3}))
 			Expect(late).To(HaveLen(1))
-			Expect(late[0].Outcome).To(Equal(writer.LateOutcomeLeftOut))
+			Expect(late[0].Outcome).To(Equal(writer.LateOutcomeNotCommand))
+			Expect(late[0].Keys).To(Equal(channel.Keys{other}))
 			Expect(holder.Close()).To(Succeed())
 		},
 	)
