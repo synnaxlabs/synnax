@@ -38,12 +38,7 @@ import { countDownloadSpans } from "@/platform/framer/testutil";
 import { findButton, getSwitch } from "@/platform/modals/testutil";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
-import {
-  captureBrowserDownloads,
-  getIconButton,
-  getIconButtons,
-  readBlob,
-} from "@/testutil";
+import { captureBrowserDownloads, getIconButton, getIconButtons } from "@/testutil";
 
 const roles = new RoleClients(client);
 
@@ -184,7 +179,7 @@ describe("lineplot/toolbar/Toolbar", () => {
         fireEvent.click(download);
       });
       await waitFor(() => expect(downloads.blobs).toHaveLength(1));
-      const rows = (await readBlob(downloads.blobs[0])).trim().split("\n").slice(1);
+      const rows = (await downloads.blobs[0].text()).trim().split("\n").slice(1);
       expect(rows.map((r) => Number(r.split(",").at(-1)))).toEqual([1, 2, 3, 4, 5]);
     });
 
@@ -209,7 +204,7 @@ describe("lineplot/toolbar/Toolbar", () => {
         fireEvent.click(download);
       });
       await waitFor(() => expect(downloads.blobs).toHaveLength(1));
-      const [header, ...rows] = (await readBlob(downloads.blobs[0])).trim().split("\n");
+      const [header, ...rows] = (await downloads.blobs[0].text()).trim().split("\n");
       expect(header).toContain(data.name);
       expect(header).not.toContain(removed.data.name);
       expect(rows.map((r) => Number(r.split(",").at(-1)))).toEqual([1, 2, 3, 4, 5]);
@@ -224,7 +219,7 @@ describe("lineplot/toolbar/Toolbar", () => {
         fireEvent.click(download);
       });
       await waitFor(() => expect(downloads.blobs).toHaveLength(1));
-      const rows = (await readBlob(downloads.blobs[0])).trim().split("\n").slice(1);
+      const rows = (await downloads.blobs[0].text()).trim().split("\n").slice(1);
       expect(rows.map((r) => Number(r.split(",").at(-1)))).toEqual([1, 2, 3, 4, 5]);
     });
 
