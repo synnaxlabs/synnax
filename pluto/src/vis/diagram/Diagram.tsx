@@ -459,6 +459,7 @@ export const create = ({
     useEffect(() => setState((prev) => ({ ...prev, visible })), [visible]);
 
     const fitView = View.useFit();
+    const isFitted = View.useIsFitted();
     const debouncedFitView = useDebouncedCallback(
       (args: diagram.FitViewOptions) => fitView(args),
       FIT_VIEW_DEBOUNCE,
@@ -471,7 +472,9 @@ export const create = ({
     const [isSized, setIsSized] = useState(false);
     const resizeRef = Canvas.useRegion((region) => {
       setIsSized(!box.areaIsZero(region));
-      if (fitViewOnResize) debouncedFitView(fitViewOptions);
+      // An editor keeps the zoom, so opening a toolbar does not move the symbols.
+      if (fitViewOnResize || (!editable && isFitted()))
+        debouncedFitView(fitViewOptions);
       setState((prev) => ({ ...prev, region }));
     });
 
@@ -837,9 +840,11 @@ export const create = ({
 
   const Diagram: FC<DiagramProps> = (props) => (
     <ReactFlowProvider>
-      <Provider>
-        <Base {...props} />
-      </Provider>
+      <View.FitProvider>
+        <Provider>
+          <Base {...props} />
+        </Provider>
+      </View.FitProvider>
     </ReactFlowProvider>
   );
 

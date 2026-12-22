@@ -18,11 +18,27 @@ import { useEffect, useRef } from "react";
 
 import type { diagram } from "@/vis/diagram/aether";
 import { selectNodesScreenBounds } from "@/vis/diagram/util";
+import { useFittedContext } from "@/vis/diagram/view/FitProvider";
 
 export interface FitOptions extends diagram.FitViewOptions {
   /** Fits only the selected nodes and edges. */
   selected?: boolean;
 }
+
+/**
+ * @returns a function that tells whether the diagram still shows the view that the last
+ * fit of all its contents made, so nobody has panned or zoomed since.
+ */
+export const useIsFitted = (): (() => boolean) => {
+  const fitted = useFittedContext();
+  const { getViewport } = useReactFlow();
+  return () => {
+    if (fitted?.current == null) return false;
+    const { x, y, zoom } = getViewport();
+    const { current } = fitted;
+    return x === current.x && y === current.y && zoom === current.zoom;
+  };
+};
 
 /**
  * Returns a replacement for React Flow's fitView that fits the viewport around
@@ -34,6 +50,7 @@ export interface FitOptions extends diagram.FitViewOptions {
 export const useFit = (): ((options?: FitOptions) => boolean) => {
   const { optionsStore, viewportStore } = useReactFlowStoreApi();
   const { screenToFlowPosition, setViewport } = useReactFlow();
+  const fitted = useFittedContext();
   return (options?: FitOptions) => {
     const { domNode, minZoom, maxZoom } = optionsStore.getState();
     const { width, height } = viewportStore.getState();
@@ -58,6 +75,7 @@ export const useFit = (): ((options?: FitOptions) => boolean) => {
       Math.min(options?.maxZoom ?? maxZoom, maxZoom),
       options?.padding ?? "4.5%",
     );
+    if (fitted != null && options?.selected !== true) fitted.current = viewport;
     void setViewport(viewport, options);
     return true;
   };
