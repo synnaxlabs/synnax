@@ -159,8 +159,8 @@ func (e *partedEngine) Close(ctx context.Context) error {
 }
 
 // waitf returns once done reports true, or partedFaultWait after it finds that a call
-// of
-// the disk failed. When the entry ends first, it fails the spec with format and args,
+// of the disk failed. When the entry ends first, it fails the spec with format and
+// args,
 // the name of what never came. It also returns once ctx ends, since the harness ends it
 // for a break that it reports itself.
 func (e *partedEngine) waitf(

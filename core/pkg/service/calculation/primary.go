@@ -86,6 +86,35 @@ func lastOf(s telem.Series, n int64) telem.Series {
 	return s
 }
 
+// FirstStamp returns the stamp at which the stored samples of ch start, or
+// telem.TimeStampMax when ch stores none. A virtual channel stores none.
+func FirstStamp(
+	ctx context.Context,
+	frm *framer.Service,
+	ch channel.Channel,
+) (telem.TimeStamp, error) {
+	if ch.Virtual {
+		return telem.TimeStampMax, nil
+	}
+	it, err := frm.OpenIterator(ctx, framer.IteratorConfig{
+		Keys:      channel.Keys{ch.Key()},
+		Bounds:    telem.TimeRangeMax,
+		ChunkSize: 1,
+	})
+	if err != nil {
+		return 0, err
+	}
+	first := telem.TimeStampMax
+	if it.SeekFirst() && it.Next(framer.IteratorAutoSpan) {
+		for _, s := range it.Value().Get(ch.Key()).Series {
+			if s.Len() > 0 {
+				first = min(first, s.TimeRange.Start)
+			}
+		}
+	}
+	return first, errors.Combine(it.Error(), it.Close())
+}
+
 // lastSamples returns the last 17 stored samples of each of keys before end, or fewer
 // when fewer exist. Each series of a data channel comes with the stamps of its index
 // for the same alignments, unless keys holds the index.

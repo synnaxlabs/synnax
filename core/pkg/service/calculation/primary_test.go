@@ -97,6 +97,39 @@ var _ = Describe("LastSamples", func() {
 		return out
 	}
 
+	DescribeTable(
+		"Should give the first stored stamp of a channel, or the end of time",
+		func(ctx SpecContext, first func(SpecContext) (channel.Channel, telem.TimeStamp)) {
+			ch, want := first(ctx)
+			Expect(calculation.FirstStamp(ctx, node.Framer, ch)).To(Equal(want))
+		},
+		Entry("data", func(ctx SpecContext) (channel.Channel, telem.TimeStamp) {
+			data, _ := stored(ctx, 40)
+			return data, telem.SecondTS
+		}),
+		Entry("an index", func(ctx SpecContext) (channel.Channel, telem.TimeStamp) {
+			_, index := stored(ctx, 40)
+			return index, telem.SecondTS
+		}),
+		Entry(
+			"a virtual channel",
+			func(SpecContext) (channel.Channel, telem.TimeStamp) {
+				return channel.Channel{Virtual: true}, telem.TimeStampMax
+			},
+		),
+		Entry("a channel with no sample", func(
+			ctx SpecContext,
+		) (channel.Channel, telem.TimeStamp) {
+			index := channel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}
+			channeltestutil.Create(ctx, node.DB, channels, &index)
+			return index, telem.TimeStampMax
+		}),
+	)
+
 	It("Should return the last 17 samples of a channel with the stamps of its index",
 		func(ctx SpecContext) {
 			data, _ := stored(ctx, 20)
