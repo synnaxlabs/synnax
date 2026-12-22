@@ -41,7 +41,8 @@ You can also run the "Create log" command from the
 channels toolbar, double-click a channel that a line plot cannot show to open it in a
 new log: an index channel, a virtual channel that is not
 [calculated](/reference/channels/calculated), or a `string`, `json`, `bytes`, or `uuid`
-channel. To create a log from a Python or TypeScript script, see
+channel. A `video` channel opens in a video view instead. To create a log from a Python
+or TypeScript script, see
 [visualizations in code](/reference/visualize/code#create-a-log).
 
 <Video id="console/logs/create" label="Create a log in the Console" />
@@ -56,9 +57,9 @@ channel. To create a log from a Python or TypeScript script, see
    name, and a color.
 
 You can also add channels from the channels toolbar. When a log that you can edit has
-the focus, double-click a channel of any type to add it. Or drag channels onto the log,
-or drag one channel onto **Add channel**. A log shows each channel only once, so it does
-not take a channel that it already shows.
+the focus, double-click a channel of any type except `video` to add it. Or drag channels
+onto the log, or drag one channel onto **Add channel**. A log shows each channel only
+once, so it does not take a channel that it already shows.
 
 A number channel also has **Notation** and **Precision** settings. **Precision** sets
 the number of decimal places, from 0 to 17. It is empty by default and shows **Auto**:
