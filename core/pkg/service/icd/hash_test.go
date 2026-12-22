@@ -10,14 +10,19 @@
 package icd_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/x/content"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -218,5 +223,49 @@ var _ = Describe("HashReplies", func() {
 	It("Should mark a message that the ICD lacks", func() {
 		unwritten := content.NewHash()
 		Expect(sum(icd.ICD{})).ToNot(Equal(unwritten.Sum()))
+	})
+})
+
+var _ = Describe("HashChannelTypes", func() {
+	const key channel.Key = 7
+	sum := func(ctx context.Context, found map[channel.Key]v0.Channel) string {
+		GinkgoHelper()
+		h := content.NewHash()
+		Expect(icd.HashChannelTypes(ctx, nil, &h, func(
+			context.Context,
+			gorp.Snapshot,
+			[]channel.Key,
+		) (map[channel.Key]v0.Channel, error) {
+			return found, nil
+		}, []channel.Key{key})).To(Succeed())
+		return h.Sum()
+	}
+	typed := func(name string, dt telem.DataType) map[channel.Key]v0.Channel {
+		return map[channel.Key]v0.Channel{key: {Name: name, DataType: dt}}
+	}
+
+	It("Should change when the data type of a channel changes", func(ctx SpecContext) {
+		Expect(sum(ctx, typed("value", telem.Float64T))).
+			ToNot(Equal(sum(ctx, typed("value", telem.Float32T))))
+	})
+
+	It("Should not change when the name of a channel changes", func(ctx SpecContext) {
+		Expect(sum(ctx, typed("value", telem.Float64T))).
+			To(Equal(sum(ctx, typed("renamed", telem.Float64T))))
+	})
+
+	It("Should mark a channel that does not exist", func(ctx SpecContext) {
+		Expect(sum(ctx, nil)).ToNot(Equal(sum(ctx, typed("value", telem.Float64T))))
+	})
+
+	It("Should return the error of the lookup", func(ctx SpecContext) {
+		h := content.NewHash()
+		Expect(icd.HashChannelTypes(ctx, nil, &h, func(
+			context.Context,
+			gorp.Snapshot,
+			[]channel.Key,
+		) (map[channel.Key]v0.Channel, error) {
+			return nil, query.ErrNotFound
+		}, []channel.Key{key})).To(MatchError(query.ErrNotFound))
 	})
 })

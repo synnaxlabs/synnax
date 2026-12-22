@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -26,15 +27,11 @@ var _ = Describe("ErrorProvider", func() {
 		"decode it back", func(ctx SpecContext, opts ...cesium.Option) {
 		db := mustOpenDBOnFS(ctx, xfs.NewMem(), opts...)
 		const index cesium.ChannelKey = 1
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key:      index,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
 		cfg := cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{index},
 			Clock:    index,
 			Start:    10 * telem.SecondTS,
+			Types:    map[cesium.ChannelKey]telem.DataType{index: telem.TimestampT},
 		}
 		w := MustSucceed(db.OpenWriter(ctx, cfg))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(
@@ -62,14 +59,10 @@ var _ = Describe("ErrorProvider", func() {
 		"back", func(ctx SpecContext) {
 		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
 		const index, data cesium.ChannelKey = 1, 2
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: index, DataType: telem.Float64T},
-		)).To(Succeed())
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Groups: []cesium.Group{{Index: index, Keys: []cesium.ChannelKey{data}}},
 			Start:  10 * telem.SecondTS,
+			Types:  testutil.Types(withIndex(index, data, telem.Float64T)...),
 		}))
 		MustSucceed2(w.Write(
 			ctx,

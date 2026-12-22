@@ -21,6 +21,7 @@
 #include <set>
 #include <stdexcept>
 #include <thread>
+#include <unordered_map>
 #include <variant>
 #include <vector>
 
@@ -413,6 +414,12 @@ TEST(ArcTests, testCalcDoubling) {
     ASSERT_TRUE(output_fr.contains(io.output_ch.key));
     auto output_val = output_fr.at<float>(io.output_ch.key, 0);
     EXPECT_FLOAT_EQ(output_val, 10.0f);
+    EXPECT_EQ(
+        mock_writer->config.data_types,
+        (std::unordered_map<synnax::channel::Key, x::telem::DataType>{
+            {io.output_ch.key, x::telem::FLOAT32_T},
+        })
+    );
 }
 
 /// @brief it should take the RT core at start and return it at stop, so a task built
@@ -1412,22 +1419,21 @@ TEST(ArcErrorHandling, NodeWarningKeepsProgramRunning) {
     };
     arc_prog.source = synnax::arc::TextSource{
         .text = ::arc::text::Text{
-            .raw =
-                "import time\n"
-                "sequence main() {\n"
-                "    hold := i64 ns(0s)\n"
-                "    stage parked {\n"
-                "        time.wait(duration=hold) -> " +
-                output_ch.name +
-                "\n"
-                "        time.wait(2s) => reenter\n"
-                "    }\n"
-                "    stage reenter {\n"
-                "        time.wait(10ms) => inline sequence { hold = i64 ns(100ms) }\n"
-                "        time.wait(50ms) => parked\n"
-                "    }\n"
-                "}\n" +
-                input_ch.name + " => main()\n"
+            .raw = "import time\n"
+                   "sequence main() {\n"
+                   "    hold := i64 ns(0s)\n"
+                   "    stage parked {\n"
+                   "        time.wait(duration=hold) -> " +
+                   output_ch.name +
+                   "\n"
+                   "        time.wait(2s) => reenter\n"
+                   "    }\n"
+                   "    stage reenter {\n"
+                   "        time.wait(10ms) => sequence { hold = i64 ns(100ms) }\n"
+                   "        time.wait(50ms) => parked\n"
+                   "    }\n"
+                   "}\n" +
+                   input_ch.name + " => main()\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));

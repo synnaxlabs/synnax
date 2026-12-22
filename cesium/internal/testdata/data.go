@@ -10,6 +10,7 @@
 package testdata
 
 import (
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -28,7 +29,7 @@ const (
 )
 
 var (
-	Channels = []cesium.Channel{
+	Channels = []testutil.Channel{
 		{Key: Index1Key, IsIndex: true, DataType: telem.TimestampT},
 		{Key: Data1Uint8Key, Index: Index1Key, DataType: telem.Uint8T},
 		{Key: Data1Int64Key, Index: Index1Key, DataType: telem.Int64T},

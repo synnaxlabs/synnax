@@ -7,7 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { act, fireEvent, screen } from "@testing-library/react";
+import {
+  createTestClient,
+  createTestClientWithRole,
+} from "@synnaxlabs/client/testutil";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -15,7 +19,7 @@ import { Settings } from "@/app/settings";
 import { Core } from "@/feature/core";
 import { Project } from "@/feature/project";
 import { Session } from "@/session";
-import { renderWithConsole } from "@/testutil";
+import { createConsoleWrapper, renderWithConsole } from "@/testutil";
 
 await Settings.TABS.settings.Content.preload();
 
@@ -26,7 +30,12 @@ const Guarded = (): ReactElement => {
       Settings={Settings.Splash}
       settingsOpen={settingsOpen}
       onSettingsOpenChange={setSettingsOpen}
-      connectionMenu={<Core.Menu />}
+      badge={
+        <Core.Badge
+          accountItems={<Settings.AccountItems onOpen={() => setSettingsOpen(true)} />}
+          coreItems={<Settings.CoreItems onOpen={() => setSettingsOpen(true)} />}
+        />
+      }
     >
       <div>protected content</div>
     </Project.Guard>
@@ -34,7 +43,7 @@ const Guarded = (): ReactElement => {
 };
 
 describe("Settings.Splash", () => {
-  describe("Core menu", () => {
+  describe("badge", () => {
     const renderGuard = async () => {
       const rendered = await renderWithConsole(<Guarded />);
       act(() => {
@@ -44,14 +53,44 @@ describe("Settings.Splash", () => {
     };
 
     const logOutFromMenu = async (): Promise<void> => {
-      fireEvent.click(await screen.findByRole("button", { name: "Core menu" }));
-      fireEvent.click(await screen.findByRole("button", { name: "Log out" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Account menu" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Log out" }));
     };
 
     it("should log out of the Core from the splash", async () => {
       const { store } = await renderGuard();
       await logOutFromMenu();
       expect(Session.Core.selectSelected(store.getState())).toBeUndefined();
+    });
+
+    it("should open Settings at the section of a menu item", async () => {
+      await renderGuard();
+      fireEvent.click(await screen.findByRole("button", { name: "Account menu" }));
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "Keyboard shortcuts" }),
+      );
+      // The name shows in the section list, then as the title of the open section.
+      await waitFor(() =>
+        expect(screen.getAllByText("Keyboard shortcuts")).toHaveLength(2),
+      );
+    });
+
+    it("should switch the theme from the account menu", async () => {
+      const { store } = await renderGuard();
+      fireEvent.click(await screen.findByRole("button", { name: "Account menu" }));
+      const item = await screen.findByRole("menuitem", { name: /^Switch to/ });
+      const next = item.textContent.includes("light") ? "light" : "dark";
+      fireEvent.click(item);
+      expect(store.getState()[Session.Theme.SLICE_NAME].mode).toBe(next);
+    });
+
+    it("should hide the Core settings that a Viewer cannot use", async () => {
+      const viewer = await createTestClientWithRole(createTestClient(), "Viewer");
+      const { wrapper } = await createConsoleWrapper({ client: viewer });
+      render(<Core.Badge coreItems={<Settings.CoreItems />} />, { wrapper });
+      fireEvent.click(await screen.findByRole("button", { name: "Core menu" }));
+      expect(await screen.findByRole("menuitem", { name: "About" })).toBeTruthy();
+      expect(screen.queryByRole("menuitem", { name: "Users" })).toBeNull();
     });
 
     it("should log out of the Core from Settings", async () => {

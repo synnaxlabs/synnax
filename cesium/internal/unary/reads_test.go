@@ -190,6 +190,29 @@ var _ = Describe("Reads", func() {
 			Expect(i.Close()).To(Succeed())
 		})
 
+		DescribeTable(
+			"Should check a config as an open does",
+			func(
+				cfg unary.IteratorConfig,
+				matcher OmegaMatcher,
+			) {
+				Expect(unary.CheckIteratorConfig(cfg)).To(matcher)
+			},
+			Entry(
+				"that takes the default chunk size",
+				unary.IteratorConfig{},
+				Succeed(),
+			),
+			Entry(
+				"with a negative chunk size",
+				unary.IteratorConfig{AutoChunkSize: -1},
+				SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("auto_chunk_size")),
+				),
+			),
+		)
+
 		It("Should refuse a config that is not valid", func() {
 			reads := unary.NewReads(PanicLogger(), data)
 			Expect(reads.OpenIterator(

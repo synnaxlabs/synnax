@@ -625,7 +625,7 @@ func (i *Iterator) chunkEnd(
 	start, limit, nRemaining int64,
 ) (int64, error) {
 	if i.groupSize <= 1 {
-		return min(start+nRemaining, limit), nil
+		return min(start+max(nRemaining, 0), limit), nil
 	}
 	if nRemaining > 0 {
 		return i.groupEnd(ctx, start, limit, nRemaining)
@@ -640,7 +640,7 @@ func (i *Iterator) chunkStart(
 	first, end, nRemaining int64,
 ) (int64, error) {
 	if i.groupSize <= 1 {
-		return max(end-nRemaining, first), nil
+		return max(end-max(nRemaining, 0), first), nil
 	}
 	if nRemaining > 0 {
 		return i.groupStart(ctx, first, end, nRemaining)
@@ -1117,6 +1117,9 @@ func (i *Iterator) addTime(
 	if joined {
 		res.series = i.dropGroup(res.series, front)
 	}
+	// The stamps of a cut group are whole in each read, so the time track never merges
+	// two parts of one. Two series of data that do not join each keep their stamps.
+	res.head, res.tail = nil, nil
 	if front {
 		i.time.prepend(res.series.Clock, res)
 	} else {
@@ -1140,14 +1143,20 @@ type segmentRead struct {
 func (t *track) joins(res segmentRead) bool {
 	return res.series.Len() > 0 && t.tail != nil && res.head != nil &&
 		t.tail.Start() == res.head.Start() &&
-		t.series[len(t.series)-1].Clock == res.series.Clock
+		sameSource(t.series[len(t.series)-1], res.series.Clock, res.series.DataType)
 }
 
 // joinsFront mirrors joins for prepend and the frame's first series.
 func (t *track) joinsFront(res segmentRead) bool {
 	return res.series.Len() > 0 && t.head != nil && res.tail != nil &&
 		res.tail.Start() == t.head.Start() &&
-		t.series[0].Clock == res.series.Clock
+		sameSource(t.series[0], res.series.Clock, res.series.DataType)
+}
+
+// sameSource reports whether s can share a reduction group with samples of dataType on
+// clock.
+func sameSource(s telem.Series, clock uint32, dataType telem.DataType) bool {
+	return s.Clock == clock && s.DataType == dataType
 }
 
 // append adds res to the end of the frame under key and returns the series it added.
@@ -1233,7 +1242,7 @@ func (i *Iterator) readSegment(
 		return segmentRead{}, err
 	}
 	return i.readSamples(r, telem.Series{
-		DataType:  i.Channel.DataType,
+		DataType:  i.dataType(),
 		TimeRange: tr.BoundBy(seg.TimeRange),
 		Alignment: seg.Alignment,
 		Clock:     i.clock(),
@@ -1582,7 +1591,7 @@ type clockGroup struct{ clock, size uint32 }
 // which it computes over the iterator's bounds once per bounds and clock. The count
 // comes from the index of the clock, so every channel on it agrees.
 func (i *Iterator) resolveGroupSize(ctx context.Context) error {
-	if i.pointLimit == 0 || !telem.Reducible(i.Channel.DataType) {
+	if i.pointLimit == 0 || !telem.Reducible(i.dataType()) {
 		i.groupSize = 1
 		return nil
 	}
@@ -1627,6 +1636,15 @@ func (i *Iterator) resolveGroupSize(ctx context.Context) error {
 	}
 	i.groups = append(i.groups, clockGroup{clock: clock, size: i.groupSize})
 	return nil
+}
+
+// dataType returns the data type of the samples of the current range: the type that its
+// segment names, or the type of the channel on a layout that names none.
+func (i *Iterator) dataType() telem.DataType {
+	if dt := i.internal.DataType(); dt != "" {
+		return dt
+	}
+	return i.Channel.DataType
 }
 
 // clock returns the key of the clock of the current range: the clock that its segment
@@ -1723,7 +1741,7 @@ func (i *Iterator) cutGroupEnd(ctx context.Context, start, limit int64) (int64, 
 		return start, err
 	}
 	seg := i.segments[0]
-	if i.series[len(i.series)-1].Clock != i.clock() ||
+	if !sameSource(i.series[len(i.series)-1], i.clock(), i.dataType()) ||
 		telem.GroupStart(seg.Alignment, i.groupSize) != i.tail.Start() {
 		return start, nil
 	}
@@ -1739,7 +1757,7 @@ func (i *Iterator) cutGroupStart(ctx context.Context, first, end int64) (int64, 
 	}
 	seg := i.segments[len(i.segments)-1]
 	last := seg.Alignment.AddSamples(uint32(seg.Len - 1))
-	if i.series[0].Clock != i.clock() ||
+	if !sameSource(i.series[0], i.clock(), i.dataType()) ||
 		telem.GroupStart(last, i.groupSize) != i.head.Start() {
 		return end, nil
 	}

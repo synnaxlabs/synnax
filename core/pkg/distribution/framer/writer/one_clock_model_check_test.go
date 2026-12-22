@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
@@ -53,18 +54,18 @@ var _ = Describe("One clock model check", func() {
 		i2, d2 = GenerateChannelKey(), GenerateChannelKey()
 		Expect(db.CreateChannel(
 			ctx,
-			cesium.Channel{
+			cesiumtestutil.Channel{
 				Key:      i1,
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			},
-			cesium.Channel{Key: d1, Index: i1, DataType: telem.Int64T},
-			cesium.Channel{
+			cesiumtestutil.Channel{Key: d1, Index: i1, DataType: telem.Int64T},
+			cesiumtestutil.Channel{
 				Key:      i2,
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			},
-			cesium.Channel{Key: d2, Index: i2, DataType: telem.Int64T},
+			cesiumtestutil.Channel{Key: d2, Index: i2, DataType: telem.Int64T},
 		)).To(Succeed())
 		all = []cesium.ChannelKey{i1, d1, i2, d2}
 	})

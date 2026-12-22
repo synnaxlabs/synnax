@@ -39,7 +39,12 @@ const channelHeaderSize = 8
 
 // writeChannelFile writes the channel file of ch in database db with codec to fs, the
 // directory of ch, and syncs the file and the directory.
-func writeChannelFile(fs xfs.FS, codec encoding.Encoder, db uint64, ch Channel) error {
+func writeChannelFile(
+	fs xfs.FS,
+	codec encoding.Encoder,
+	db uint64,
+	ch channel.Channel,
+) error {
 	body, err := codec.Encode(ch)
 	if err != nil {
 		return err
@@ -68,87 +73,55 @@ func channelSum(db uint64, key ChannelKey, b []byte) uint32 {
 	return place.Update(crc, b[channelHeaderSize:])
 }
 
-// loadChannels reads the channel list of the pointer log layout from the channel file
-// of each channel directory. A key with a live delete intent in snapshot loads as
-// deleting. A channel file that fails its check twice, or no channel file, is a create
-// or a removal that a stop cut short when the key holds no segment. loadChannels
-// removes such a directory when it holds nothing but segment, check, and undone files,
-// keeps the undone files, and loads the key as torn otherwise. A failed removal goes to
-// the error handler, and the key loads as torn. A failed sync of the removals goes to
-// the error handler, and the next Open removes a directory whose removal did not last.
-// A key with no channel file whose newest segment holds its own stamps, and that no
-// channel names as its index, is a clock that has no channel, and loads as no channel.
-// On any other key with segments, and on a directory with no channel file that the
-// conversion skipped, one with old data files and no meta.json or with the meta.json of
-// the old layout, loadChannels skips the directory, keeps its files, and sends an error
-// that wraps ErrMetaInvalid to the error handler. The directory of a virtual channel or
-// of a channel that the old layout ignores loads as torn, with no error.
+// loadChannels reads the channel directories of the root. A directory of a key with
+// segments or part records loads with them, and a leftover channel file in it is
+// ignored. A directory with no segment that the conversion skipped, one with old data
+// files and no meta.json or with the meta.json of the old layout, is skipped: its files
+// stay, and an error that wraps ErrMetaInvalid goes to the error handler. A directory
+// that holds nothing but segment, check, undone, and channel files is cut short and
+// removed. Any other directory, such as that of a virtual channel or of a channel that
+// the old layout ignores, loads as torn, with no error.
 func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 	infos, err := db.fs.List("")
 	if err != nil {
 		return err
 	}
-	db.mu.channels = make(map[ChannelKey]logChannel)
 	db.mu.torn = set.New[ChannelKey]()
 	db.mu.deleting = set.New(snapshot.Intents...)
 	removed := false
-	clocks := set.New[ChannelKey]()
 	for _, info := range infos {
 		key, err := dirNameToKey(info.Name())
-		if err != nil || !info.IsDir() || db.mu.deleting.Contains(key) {
+		if err != nil || !info.IsDir() || db.mu.deleting.Contains(key) ||
+			db.engine.stored.Contains(key) {
 			continue
 		}
-		ch, ok, err := db.readChannel(key)
-		switch {
-		case err != nil:
+		skips, err := db.oldDirSkips(key)
+		if err != nil {
 			return err
-		case ok:
-			db.mu.channels[ch.Key] = db.newLogChannel(ch)
-		case db.engine.stored.Contains(key):
-			clock, err := db.clockDir(key)
-			if err != nil {
-				return err
-			}
-			if clock {
-				clocks.Add(key)
-			} else {
-				db.skipChannel(key)
-			}
-		default:
-			skips, err := db.oldDirSkips(key)
-			if err != nil {
-				return err
-			}
-			if skips {
-				db.mu.skippedDirs.Add(key)
-				db.errorHandler(channel.Wrap(key, errors.Wrap(
-					ErrMetaInvalid,
-					"skipped a channel directory of the old layout that holds no channel",
-				)))
-				continue
-			}
-			cut, err := db.removeCutShort(key)
-			if err != nil {
-				return err
-			}
-			if !cut {
-				db.mu.torn.Add(key)
-			}
-			removed = removed || cut
 		}
-	}
-	for _, ch := range db.mu.channels {
-		if clocks.Contains(ch.Index) {
-			clocks.Remove(ch.Index)
-			db.skipChannel(ch.Index)
+		if skips {
+			db.mu.skippedDirs.Add(key)
+			db.errorHandler(channel.Wrap(key, errors.Wrap(
+				ErrMetaInvalid,
+				"skipped a channel directory of the old layout that holds no channel",
+			)))
+			continue
 		}
+		cut, err := db.removeCutShort(key)
+		if err != nil {
+			return err
+		}
+		if !cut {
+			db.mu.torn.Add(key)
+		}
+		removed = removed || cut
 	}
 	if removed {
 		if err = db.fs.SyncDir(""); err != nil {
 			db.errorHandler(errors.Mark(errors.Wrap(
 				err,
 				"failed to sync the removal of cut-short channel directories",
-			), ErrRemoveFailed))
+			), ErrCleanFailed))
 		}
 	}
 	return nil
@@ -183,27 +156,13 @@ func (db *DB) holdsOldFile(dir string) (bool, error) {
 	}), nil
 }
 
-// skipChannel skips the directory of key, whose channel it cannot load, and reports it.
-func (db *DB) skipChannel(key ChannelKey) {
-	db.mu.skippedDirs.Add(key)
-	db.errorHandler(channel.Wrap(key, errors.Wrap(
-		ErrMetaInvalid,
-		"skipped a channel whose channel file is missing or fails its check",
-	)))
-}
-
-// clockDir reports whether the directory of key holds no channel file and the newest
-// segment of key holds its own stamps.
-func (db *DB) clockDir(key ChannelKey) (bool, error) {
-	exists, err := db.fs.Exists(path.Join(keyToDirName(key), channelFile))
-	return err == nil && !exists && db.engine.isClock(key), err
-}
-
 // removeCutShort removes the directory of key as removeLogDir does, when key has no
-// channel file and no segment or intent in the state, and the directory holds nothing
-// but segment, check, and undone files. It reports whether it did. A failed removal
-// goes to the error handler, and so does a failed sync after the files went, which
-// counts as done.
+// segment or intent in the state, and the directory holds nothing but segment, check,
+// undone, and leftover channel files. Such a directory holds no data: it is that of a
+// delete that a crash cut short, or of a channel whose every sample a failed sync took
+// back. It reports whether it did. A failed removal goes to the error handler as
+// ErrCleanFailed, and so does a failed sync after the files went, which counts as
+// done.
 func (db *DB) removeCutShort(key ChannelKey) (bool, error) {
 	dir := keyToDirName(key)
 	infos, err := db.fs.List(dir)
@@ -211,48 +170,47 @@ func (db *DB) removeCutShort(key ChannelKey) (bool, error) {
 		return false, err
 	}
 	for _, info := range infos {
-		if info.IsDir() || !segmentFile(info.Name()) && !undoneFile(info.Name()) {
+		name := info.Name()
+		if info.IsDir() ||
+			!segmentFile(name) && !undoneFile(name) && name != channelFile {
 			return false, nil
 		}
 	}
 	if _, err = removeLogDir(db.fs, dir); err != nil {
-		db.errorHandler(removeFailedError(key, err))
+		db.errorHandler(channel.Wrap(key, errors.Mark(errors.Wrap(
+			err,
+			"failed to remove a cut-short channel directory, which holds no data",
+		), ErrCleanFailed)))
 		return errors.Is(err, errUnsynced), nil
 	}
 	return true, nil
 }
 
-// readChannel reads the channel file of key, and reads it once more when it fails its
-// check. It returns false when the file fails both reads. A missing file is a channel
-// directory with no channel, and readChannel skips it.
-func (db *DB) readChannel(key ChannelKey) (Channel, bool, error) {
-	return readChannel(db.fs, db.metaCodec, db.engine.db, key)
-}
-
 // readChannel reads the channel file of key in the root fs of database id with codec,
-// as DB.readChannel does.
+// and reads it once more when it fails its check. It returns false when the file is
+// missing or fails both reads.
 func readChannel(
 	fs xfs.FS,
 	codec encoding.Codec,
 	id uint64,
 	key ChannelKey,
-) (Channel, bool, error) {
+) (channel.Channel, bool, error) {
 	name := path.Join(keyToDirName(key), channelFile)
 	exists, err := fs.Exists(name)
 	if err != nil || !exists {
-		return Channel{}, false, err
+		return channel.Channel{}, false, err
 	}
 	for range 2 {
 		b, err := readFile(fs, name)
 		if err != nil {
-			return Channel{}, false, err
+			return channel.Channel{}, false, err
 		}
 		if !channelPasses(id, key, b) {
 			continue
 		}
-		var ch Channel
+		var ch channel.Channel
 		if err = codec.Decode(b[channelHeaderSize:], &ch); err != nil {
-			return Channel{}, false, errors.Wrapf(
+			return channel.Channel{}, false, errors.Wrapf(
 				place.ErrCorrupt,
 				"the channel file of key %d passes its check but does not decode: %v",
 				key,
@@ -261,7 +219,7 @@ func readChannel(
 		}
 		return ch, true, nil
 	}
-	return Channel{}, false, nil
+	return channel.Channel{}, false, nil
 }
 
 // channelPasses reports whether b is a whole channel file of key that passes its check.

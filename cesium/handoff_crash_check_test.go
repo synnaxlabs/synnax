@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -44,7 +45,6 @@ func newHandoffCrash(ctx SpecContext) *handoffCrash {
 		cesium.WithPointerLog(),
 		cesium.WithRandom(rand.NewPCG(1, 2)),
 	)
-	createWithIndex(ctx, h.db, h.clock, h.data, telem.Int64T)
 	return h
 }
 
@@ -53,6 +53,10 @@ func (h *handoffCrash) writer(ctx SpecContext, cfg cesium.WriterConfig) *cesium.
 	GinkgoHelper()
 	cfg.Channels = []cesium.ChannelKey{h.clock, h.data}
 	cfg.Clock = h.clock
+	cfg.Types = testutil.Types(
+		testutil.Channel{Key: h.clock, IsIndex: true, DataType: telem.TimestampT},
+		testutil.Channel{Key: h.data, Index: h.clock, DataType: telem.Int64T},
+	)
 	w := MustSucceed(h.db.OpenWriter(ctx, cfg))
 	h.open = append(h.open, w)
 	return w

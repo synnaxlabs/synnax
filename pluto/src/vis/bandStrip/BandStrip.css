@@ -9,6 +9,13 @@
  * included in the file licenses/APL.txt.
  */
 
-.console-user-info {
-    padding: 1.5rem 2rem;
+.pluto-band-strip {
+    position: relative;
+    height: 100%;
+}
+
+.pluto-band-strip__zone {
+    position: absolute;
+    top: 0;
+    bottom: 0;
 }
