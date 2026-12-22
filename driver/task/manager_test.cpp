@@ -2023,19 +2023,20 @@ TEST_F(TaskManagerTest, CloseStopsTheTasksOfARunThatLostTheCore) {
     EXPECT_FALSE(manager->detached_worker_running());
 }
 
-/// @brief it should build a running task whose config changed during a Core outage
-/// before it stops the live instance, then start the new one. The Core marks the task
+/// @brief it should keep a running task on its deployed config when an edit was saved
+/// during a Core outage, and deploy the edit at the next start. The Core marks the task
 /// as stopped responding meanwhile, so only the Driver knows that it runs.
-TEST_F(TaskManagerTest, RunningTaskChangedDuringAnOutageIsReplacedAndStarted) {
+TEST_F(TaskManagerTest, RunningTaskChangedDuringAnOutageKeepsItsDeployedConfig) {
     auto factory = std::make_unique<RunningTaskFactory>();
     auto *f = factory.get();
     start_piped_manager(std::move(factory));
     ASSERT_TRUE(wait_for_run(1));
     synnax::task::Task task;
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
-    send_start(client, task);
+    send_start(client, task, unique_key("start-1"));
     ASSERT_EVENTUALLY_EQ(built(*f).size(), 1);
-    ASSERT_EVENTUALLY_EQ(built(*f)[0]->exec_count.load(), 1);
+    const auto state = built(*f)[0];
+    ASSERT_EVENTUALLY_EQ(state->exec_count.load(), 1);
     const auto deployed = task.config_hash;
     pipe->pause();
     store_status(
@@ -2050,20 +2051,66 @@ TEST_F(TaskManagerTest, RunningTaskChangedDuringAnOutageIsReplacedAndStarted) {
         task,
         {synnax::task::set({.path = {"config", "rate"}, .value = 100})}
     );
+    ASSERT_NE(task.config_hash, deployed);
     pipe->resume();
     ASSERT_TRUE(wait_for_run(2));
-    ASSERT_EVENTUALLY_EQ(built(*f).size(), 2);
-    const auto states = built(*f);
-    ASSERT_EVENTUALLY_EQ(states[1]->exec_count.load(), 1);
-    EXPECT_TRUE(states[0]->stopped.load());
-    EXPECT_TRUE(states[0]->stop_will_reconfigure.load());
-    EXPECT_FALSE(states[1]->stopped.load());
-    const auto replacement = builds(*f).at(1);
-    EXPECT_EQ(replacement.cmd_key, REDEPLOY);
-    EXPECT_EQ(replacement.live, 1);
-    ASSERT_TRUE(replacement.latest.has_value());
-    EXPECT_TRUE(replacement.latest.value().details.running);
-    EXPECT_EQ(replacement.latest.value().details.config_hash, deployed);
+    const auto last = statuses_until_command(task).back();
+    EXPECT_TRUE(last.details.running);
+    EXPECT_EQ(last.details.config_hash, deployed);
+    EXPECT_EQ(built(*f).size(), 1);
+    EXPECT_FALSE(state->stopped.load());
+    send_start(client, task, unique_key("start-2"));
+    const auto redeployed = WAIT_FOR_TASK_STATUS(
+        streamer,
+        task,
+        [](const synnax::task::Status &s) {
+            return s.details.cmd == unique_key("start-2") &&
+                   s.variant != synnax::status::VARIANT_LOADING;
+        }
+    );
+    EXPECT_TRUE(redeployed.details.running);
+    EXPECT_EQ(redeployed.details.config_hash, task.config_hash);
+    EXPECT_EQ(built(*f).size(), 2);
+    EXPECT_TRUE(state->stopped.load());
+}
+
+/// @brief it should keep a running task on its deployed config over a lost Core
+/// connection when the task last reported a warning.
+TEST_F(TaskManagerTest, RunningTaskWithAWarningKeepsItsDeployedConfig) {
+    auto factory = std::make_unique<RunningTaskFactory>();
+    auto *f = factory.get();
+    start_piped_manager(std::move(factory));
+    ASSERT_TRUE(wait_for_run(1));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
+    send_start(client, task);
+    ASSERT_EVENTUALLY_EQ(built(*f).size(), 1);
+    const auto state = built(*f)[0];
+    ASSERT_EVENTUALLY_EQ(state->exec_count.load(), 1);
+    std::shared_ptr<Context> ctx;
+    {
+        std::lock_guard lock(f->mu);
+        ctx = f->ctx;
+    }
+    report(
+        ctx,
+        task.key,
+        true,
+        "",
+        synnax::status::VARIANT_WARNING,
+        "Failed to reach a device",
+        task.config_hash
+    );
+    edit_task(
+        client,
+        task,
+        {synnax::task::set({.path = {"config", "rate"}, .value = 100})}
+    );
+    pipe->cut();
+    ASSERT_TRUE(wait_for_run(2));
+    EXPECT_TRUE(statuses_until_command(task).back().details.running);
+    EXPECT_EQ(built(*f).size(), 1);
+    EXPECT_FALSE(state->stopped.load());
 }
 
 /// @brief it should leave the replacement of a stopped task stopped when its config
@@ -2101,34 +2148,6 @@ TEST_F(TaskManagerTest, StoppedTaskChangedDuringAnOutageIsReplacedStopped) {
     EXPECT_TRUE(states[0]->stopped.load());
     EXPECT_FALSE(states[0]->stop_will_reconfigure.load());
     EXPECT_EQ(builds(*f).at(1).cmd_key, REDEPLOY);
-}
-
-/// @brief it should keep a running task running on its last deployed config when the
-/// config it got during a Core outage fails to build.
-TEST_F(TaskManagerTest, RunningTaskKeepsRunningWhenItsRedeployFails) {
-    auto factory = std::make_unique<RunningTaskFactory>();
-    auto *f = factory.get();
-    start_piped_manager(std::move(factory));
-    ASSERT_TRUE(wait_for_run(1));
-    synnax::task::Task task;
-    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
-    send_start(client, task);
-    ASSERT_EVENTUALLY_EQ(built(*f).size(), 1);
-    const auto state = built(*f)[0];
-    ASSERT_EVENTUALLY_EQ(state->exec_count.load(), 1);
-    pipe->pause();
-    edit_task(
-        client,
-        task,
-        {synnax::task::set({.path = {"config", "rate"}, .value = BROKEN_RATE})}
-    );
-    pipe->resume();
-    ASSERT_TRUE(wait_for_run(2));
-    ASSERT_EVENTUALLY_EQ(builds(*f).size(), 2);
-    statuses_until_command(task);
-    EXPECT_EQ(state->exec_count.load(), 2);
-    EXPECT_FALSE(state->stopped.load());
-    EXPECT_EQ(built(*f).size(), 1);
 }
 
 /// @brief it should build a running task whose config changed before it stops the live

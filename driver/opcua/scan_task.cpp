@@ -18,6 +18,7 @@
 #include <string>
 #include <tuple>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "absl/log/log.h"
@@ -25,6 +26,8 @@
 #include "open62541/client_highlevel.h"
 #include "open62541/types.h"
 
+#include "client/cpp/certificate/certificate.h"
+#include "client/cpp/secret/types.gen.h"
 #include "x/cpp/json/json.h"
 
 #include "driver/opcua/device/device.h"
@@ -130,6 +133,34 @@ command_status(const synnax::task::Task &task, const synnax::task::Command &cmd)
 }
 }
 
+std::pair<synnax::certificate::Key, x::errors::Error>
+ServerCertificates::save(const std::string &name, const std::string &pem) {
+    if (!this->read) {
+        this->read = true;
+        synnax::certificate::Where where;
+        where.source = synnax::secret::SOURCE_STORED;
+        // The Core does not let a rack pin a certificate that has a private key.
+        where.keyed = false;
+        auto [saved, err] = this->client->certificates.retrieve(where);
+        this->read_err = err;
+        for (auto &c: saved) {
+            auto &stored = std::get<synnax::certificate::StoredCertificate>(c);
+            this->keys.try_emplace(std::move(stored.pem), stored.key);
+        }
+    }
+    if (this->read_err) return {{}, this->read_err};
+    if (const auto it = this->keys.find(pem); it != this->keys.end())
+        return {it->second, x::errors::NIL};
+    synnax::certificate::StoredCertificate stored;
+    stored.name = name;
+    stored.pem = pem;
+    synnax::certificate::Certificate created = std::move(stored);
+    if (const auto err = this->client->certificates.create(created)) return {{}, err};
+    const auto key = std::get<synnax::certificate::StoredCertificate>(created).key;
+    this->keys.emplace(pem, key);
+    return {key, x::errors::NIL};
+}
+
 Scanner::Scanner(
     std::shared_ptr<task::Context> ctx,
     synnax::task::Task task,
@@ -157,6 +188,7 @@ x::errors::Error Scanner::scan(const common::ScannerContext &) {
     const auto records_err = this->records.sync(this->ctx->rack_name());
     std::vector<srv::Status> statuses;
     statuses.reserve(servers.size());
+    ServerCertificates certificates(this->ctx->client);
     for (const auto &server: servers) {
         auto &status = statuses.emplace_back(
             srv::Status{
@@ -168,7 +200,7 @@ x::errors::Error Scanner::scan(const common::ScannerContext &) {
                 .owner = srv::resource_id(server.key),
             }
         );
-        if (const auto check_err = this->check_health(server, status))
+        if (const auto check_err = this->check_health(server, certificates, status))
             LOG(WARNING) << SCAN_LOG_PREFIX << "health check failed for " << server.name
                          << ": " << check_err;
     }
@@ -249,7 +281,11 @@ x::errors::Error Scanner::set_statuses(std::vector<srv::Status> &statuses) const
     return common::set_server_statuses(this->ctx->client->statuses, current, statuses);
 }
 
-x::errors::Error Scanner::check_health(const srv::Server &server, srv::Status &status) {
+x::errors::Error Scanner::check_health(
+    const srv::Server &server,
+    ServerCertificates &certificates,
+    srv::Status &status
+) {
     const auto key = server.key.to_string();
     auto cfg = connection::from_server(server.connection);
     const auto warn = [&status](const std::string &message, const std::string &desc) {
@@ -292,31 +328,21 @@ x::errors::Error Scanner::check_health(const srv::Server &server, srv::Status &s
             if (const auto cert = connection::server_certificate(conn.get())) {
                 LOG(INFO) << SCAN_LOG_PREFIX << "trusting server certificate "
                           << cert->thumbprint() << " for " << server.name;
-                synnax::certificate::Certificate
-                    pinned = synnax::certificate::StoredCertificate{};
-                auto &stored = std::get<synnax::certificate::StoredCertificate>(pinned);
-                stored.name = server.name + " server certificate";
-                stored.pem = cert->pem();
-                auto err = this->ctx->client->certificates.create(pinned);
-                if (!err) {
+                auto [certificate, err] = certificates.save(
+                    server.name + " server certificate",
+                    cert->pem()
+                );
+                if (!err)
                     err = this->ctx->client->opcua.servers
                               .dispatch(
                                   server.key,
                                   {srv::pin({
                                       .endpoint = cfg.endpoint,
                                       .policy = cfg.security_policy,
-                                      .certificate = stored.key,
+                                      .certificate = certificate,
                                   })}
                               )
                               .second;
-                    if (err)
-                        if (const auto del_err = this->ctx->client->certificates.del(
-                                {stored.key}
-                            ))
-                            LOG(WARNING)
-                                << SCAN_LOG_PREFIX
-                                << "failed to delete unpinned certificate: " << del_err;
-                }
                 if (err) {
                     status.variant = synnax::status::VARIANT_WARNING;
                     status.message = "Failed to save server certificate";

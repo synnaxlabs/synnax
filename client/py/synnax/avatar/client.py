@@ -25,6 +25,10 @@ class _RemoveRequest(BaseModel):
     subject: resource.ID | None = None
 
 
+class _ResetRequest(BaseModel):
+    subject: resource.ID | None = None
+
+
 class _RetrieveRequest(BaseModel):
     subjects: list[resource.ID] = []
 
@@ -38,7 +42,7 @@ def _subject(user: UserKey | None) -> resource.ID | None:
 
 
 class Client:
-    """Uploads, removes, and reads the pictures of users."""
+    """Uploads, removes, resets, and reads the pictures of users."""
 
     _client: UnaryClient
 
@@ -71,6 +75,16 @@ class Client:
         self._client.send(
             "/avatar/remove", _RemoveRequest(subject=_subject(user)), Empty
         )
+
+    def reset(self, user: UserKey | None = None) -> None:
+        """Deletes the avatar of the user, or of the caller when none is given. The
+        user's next login through a provider then copies the provider's picture. Does
+        nothing for a user with no avatar.
+
+        :param user: The key of the user whose avatar to delete.
+        :raises AccessDenied: if the caller may not change the user's avatar.
+        """
+        self._client.send("/avatar/reset", _ResetRequest(subject=_subject(user)), Empty)
 
     def retrieve(self, users: list[UserKey] | None = None) -> list[Avatar]:
         """Reads the caller's avatar, or those of the given users. Leaves out a user

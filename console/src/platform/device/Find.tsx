@@ -9,7 +9,7 @@
 
 import "@/platform/device/Find.css";
 
-import { DisconnectedError, type rack, task, TimeSpan } from "@synnaxlabs/client";
+import { DisconnectedError, type rack, type task, TimeSpan } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Header } from "@synnaxlabs/lyra/header";
@@ -27,6 +27,7 @@ import { type ReactElement, type ReactNode, startTransition, useState } from "re
 import { CSS } from "@/platform/css";
 import { ConnectFrame } from "@/platform/device/ConnectFrame";
 import type { Found, Hardware } from "@/platform/device/integration";
+import { isScanDisabled, setScanDisabled } from "@/platform/device/scan";
 import { Modals } from "@/platform/modals";
 import { Rack } from "@/platform/rack";
 import type { Session } from "@/session";
@@ -34,11 +35,6 @@ import type { Session } from "@/session";
 /** The command that makes a scan task scan for devices now. */
 export const SCAN_COMMAND = "scan";
 const SCAN_TIMEOUT = TimeSpan.seconds(15);
-
-const scanDisabledZ = task.scanConfigZ.pick({ disabled: true });
-
-const isScanDisabled = (scanner: task.Task): boolean =>
-  scanDisabledZ.safeParse(scanner.config).data?.disabled === true;
 
 const DRIVER_CHECK = "The Synnax Driver runs on the computer the hardware connects to.";
 
@@ -81,6 +77,7 @@ const ScannerState = ({
   ScanAction,
 }: ScannerStateProps): ReactElement | null => {
   const client = Synnax.use();
+  const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
   if (!Rack.isReady(r))
     return (
@@ -97,7 +94,7 @@ const ScannerState = ({
         message={`This Driver does not scan for ${name} hardware`}
       />
     );
-  if (isScanDisabled(scanner))
+  if (isScanDisabled(r, scanner))
     return (
       <State
         variant="disabled"
@@ -109,8 +106,8 @@ const ScannerState = ({
             onClick={() =>
               handleError(async () => {
                 if (client == null) throw new DisconnectedError();
-                const set = task.set({ path: ["config", "disabled"], value: false });
-                await client.tasks.dispatch(scanner.key, set);
+                const warning = await setScanDisabled(client, r, scanner.key, false);
+                if (warning != null) addStatus(warning);
               }, "Failed to turn on scanning")
             }
           >
@@ -141,7 +138,7 @@ const bySlot = compare.by((d: Found) => d.location, compare.natural);
 const isScanning = (r: rack.Rack, scanner: task.Task | undefined): boolean =>
   Rack.isReady(r) &&
   scanner != null &&
-  !isScanDisabled(scanner) &&
+  !isScanDisabled(r, scanner) &&
   scanner.status?.variant !== "error";
 
 const connectedText = (count: number, name: string): string => {
@@ -316,8 +313,8 @@ const View = ({
   const [scanning, setScanning] = useState(false);
   const [scanned, setScanned] = useState<rack.Key[]>([]);
   const targets = (scanners ?? []).flatMap((scanner) => {
-    const r = racks?.find((r) => r.key === scanner.rack);
-    if (isScanDisabled(scanner) || r == null || !Rack.isReady(r)) return [];
+    const r = racks?.find(({ key: rackKey }) => rackKey === scanner.rack);
+    if (r == null || !Rack.isReady(r) || isScanDisabled(r, scanner)) return [];
     return [{ scanner, rack: r.key }];
   });
   const scan = async () => {

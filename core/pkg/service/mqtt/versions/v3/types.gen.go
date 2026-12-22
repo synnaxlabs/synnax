@@ -285,7 +285,7 @@ func (u *ReadEntry) SetBase(base BaseReadEntry) {
 }
 
 // ReadConfig configures an MQTT read task, which subscribes to topics and Sparkplug B
-// tags on a broker device and writes their values to Synnax channels.
+// tags on a broker and writes their values to Synnax channels.
 type ReadConfig struct {
 	task.PersistConfig
 	// Device is the key of the MQTT broker to read from, if any.

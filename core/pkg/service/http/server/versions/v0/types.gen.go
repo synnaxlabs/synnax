@@ -566,7 +566,7 @@ type StatusDetails struct {
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Server is the key of the server.
 	Server Key `json:"server" msgpack:"server"`
-	// Connected is true when the server passed the last health check.
+	// Connected is true when the server answered the last health check.
 	Connected bool `json:"connected" msgpack:"connected"`
 }
 
