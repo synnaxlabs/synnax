@@ -219,14 +219,14 @@ var _ = Describe("Path rename", func() {
 			),
 		)
 
-		It("Should keep each name of Hold and write the others", func(
+		It("Should keep each name of OldNames and write the others", func(
 			ctx SpecContext,
 		) {
 			w := pathRewriter(
 				map[v1.Key]v1.TextChannel{1: f64("pt"), 2: f64("flow")},
 				map[v1.Key]string{1: "plant.pt", 2: "plant.flow"},
 			)
-			w.Hold = set.New("pt")
+			w.OldNames = set.New("pt")
 			res := MustSucceed(w.RewriteAll(ctx, []v1.Source{
 				program("func f() f64 { return pt + flow }"),
 				program("func g() f64 { return pt }"),

@@ -72,9 +72,9 @@ type pathPass struct {
 	channels []channel.Channel
 	// holders holds the channels that hold each name.
 	holders map[string][]channel.Key
-	// held holds the old names of renamed channels that the text of each resource still
-	// has (channelv1.HeldNames).
-	held map[resource.ID]set.Set[string]
+	// oldNames holds the old names of renamed channels that the text of each resource
+	// still has (channelv1.StagedOldNames).
+	oldNames map[resource.ID]set.Set[string]
 }
 
 // newPathPass returns the pass over the channels of tx, or nil when no channel is in a
@@ -97,7 +97,7 @@ func newPathPass(
 		return nil, nil
 	}
 	var err error
-	if p.held, err = channelv1.HeldNames(tx); err != nil {
+	if p.oldNames, err = channelv1.StagedOldNames(tx); err != nil {
 		return nil, err
 	}
 	p.renames, err = channel.PathRename(ctx, tx, p.channels)
@@ -118,7 +118,7 @@ func (p *pathPass) arcs(ctx context.Context, tx gorp.Tx, w status.Writer) error 
 	}
 	var changed []arc.Arc
 	for _, a := range arcs {
-		rw.Hold = p.held[a.ResourceID()]
+		rw.OldNames = p.oldNames[a.ResourceID()]
 		updated, err := p.arc(ctx, rw, w, &a)
 		if err != nil {
 			return err
@@ -149,7 +149,7 @@ func (p *pathPass) arc(
 			b.Name,
 			src.Function,
 			res,
-			rw.Hold,
+			rw.OldNames,
 		); err != nil {
 			return err
 		}
@@ -183,7 +183,8 @@ func (p *pathPass) arc(
 // calculations rewrites the expression of each calculation. Its reads become the
 // channels that the expression read before the upgrade, and each channel in a folder
 // that it still names bare, which a compile then refuses (resolver.BareGuard). For a
-// name in p.held, that is the channel that now holds the name, not the renamed one.
+// name in p.oldNames, that is the channel that now holds the name, not the renamed
+// one.
 func (p *pathPass) calculations(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -204,7 +205,7 @@ func (p *pathPass) calculations(
 	}
 	var changed []calculation.Calculation
 	for _, c := range calcs {
-		rw.Hold = p.held[channel.ResourceID(c.Output)]
+		rw.OldNames = p.oldNames[channel.ResourceID(c.Output)]
 		src := channelv1.Source{Text: c.Expression, Form: channelv1.FormCalculation}
 		res, err := rw.Rewrite(ctx, src)
 		if err != nil {
@@ -212,7 +213,7 @@ func (p *pathPass) calculations(
 		}
 		const noun = "calculated channel"
 		name := names[c.Output]
-		if err := p.reportKept(ctx, w, noun, name, "", res, rw.Hold); err != nil {
+		if err := p.reportKept(ctx, w, noun, name, "", res, rw.OldNames); err != nil {
 			return err
 		}
 		written := p.rewritten(res)
@@ -247,20 +248,20 @@ func (p *pathPass) rewritten(res channelv1.Result) []channel.Key {
 
 // reportKept writes a warning status for each reference of a channel in a folder that
 // res kept on its name in the text of the noun named holder, or of its graph function
-// named function. It leaves out each name in held.
+// named function. It leaves out each name in oldNames.
 func (p *pathPass) reportKept(
 	ctx context.Context,
 	w status.Writer,
 	noun, holder, function string,
 	res channelv1.Result,
-	held set.Set[string],
+	oldNames set.Set[string],
 ) error {
 	text := noun
 	if function != "" {
 		text = fmt.Sprintf("function %q of %s", function, noun)
 	}
 	for _, r := range res.References {
-		if !r.Kept || held.Contains(r.Name) {
+		if !r.Kept || oldNames.Contains(r.Name) {
 			continue
 		}
 		key, _ := p.renames.Bound(r.Name)

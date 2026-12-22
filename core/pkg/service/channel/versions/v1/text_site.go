@@ -165,9 +165,9 @@ func StagedTextSites(r kv.Reader) (sites []TextSite, err error) {
 	return sites, iter.Error()
 }
 
-// HeldNames returns the old names of renamed channels that the staged sites leave in
-// the text of each holder. Another channel can hold such a name after the upgrade.
-func HeldNames(r kv.Reader) (map[resource.ID]set.Set[string], error) {
+// StagedOldNames returns the old names of renamed channels that the staged sites leave
+// in the text of each holder. Another channel can hold such a name after the upgrade.
+func StagedOldNames(r kv.Reader) (map[resource.ID]set.Set[string], error) {
 	sites, err := StagedTextSites(r)
 	if err != nil {
 		return nil, err

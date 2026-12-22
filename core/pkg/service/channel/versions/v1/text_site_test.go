@@ -155,7 +155,7 @@ var _ = Describe("Text sites", func() {
 			Bound:   true,
 			Kept:    true,
 		})
-		Expect(v1.HeldNames(store)).
+		Expect(v1.StagedOldNames(store)).
 			To(Equal(map[resource.ID]set.Set[string]{calc: set.New("pt")}))
 	})
 

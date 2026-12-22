@@ -28,7 +28,7 @@ import (
 // holds it. The new name of that channel is its path when it is in a folder, and its
 // name when Arc reads it only in quotes. A rewrite keeps a reference on its name only
 // when it is captured, when the format string around it cannot hold the path, or when
-// the rewrite keeps the name (Rewriter.Hold, Reference.Beside).
+// the rewrite keeps the name (Rewriter.OldNames, Reference.Beside).
 func PathRename(channels map[Key]TextChannel, paths map[Key]string) *Renames {
 	r := &Renames{
 		bound:       make(map[string]binding, len(channels)),
