@@ -97,9 +97,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 		var applied []string
 		Expect(json.Unmarshal(b, &applied)).To(Succeed())
 		Expect(closer.Close()).To(Succeed())
-		Expect(applied).To(ContainElement(retireStep))
-		applied = lo.Without(applied, append(undone, retireStep)...)
-		Expect(store.KV.Set(ctx, record, MustSucceed(json.Marshal(applied)))).
+		Expect(store.KV.Set(ctx, record, MustSucceed(json.Marshal(edit(applied))))).
 			To(Succeed())
 		return start(ctx)
 	}
@@ -110,6 +108,15 @@ var _ = Describe("Calculation clock upgrade", func() {
 		c := reopen(ctx, edit)
 		DeferCleanup(func(ctx SpecContext) { stop(ctx, c) })
 		return c
+	}
+	// upgrade starts the Core again with the steps in undone, and the migration, as not
+	// applied.
+	upgrade := func(ctx SpecContext, undone ...string) core {
+		GinkgoHelper()
+		return restart(ctx, func(applied []string) []string {
+			Expect(applied).To(ContainElement(retireStep))
+			return lo.Without(applied, append(undone, retireStep)...)
+		})
 	}
 	write := func(ctx SpecContext, f func(gorp.Tx) error) {
 		GinkgoHelper()
