@@ -295,10 +295,7 @@ var _ = Describe("Task", func() {
 		}}, cfgs...)...))
 	}
 
-	newGraphFactory := func(
-		g graph.Graph,
-		cfgs ...arctask.FactoryConfig,
-	) driver.Factory {
+	newGraphFactory := func(g graph.Graph) driver.Factory {
 		GinkgoHelper()
 		return newFactoryWith(
 			func(
@@ -322,7 +319,6 @@ var _ = Describe("Task", func() {
 					Program: &module,
 				}, nil
 			},
-			cfgs...,
 		)
 	}
 
@@ -1462,7 +1458,7 @@ var _ = Describe("Task", func() {
 			ctx SpecContext,
 			program string,
 			names map[string]channel.Channel,
-		) task.Task {
+		) {
 			GinkgoHelper()
 			svcTask := task.Task{
 				Key:    uuid.New(),
@@ -1485,7 +1481,6 @@ var _ = Describe("Task", func() {
 			Expect(t.Exec(ctx, task.Command{Type: "start", Key: "cmd-start"})).
 				To(Succeed())
 			DeferCleanup(func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) })
-			return svcTask
 		}
 		// writeSrc writes value to src at stamp.
 		writeSrc := func(

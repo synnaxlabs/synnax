@@ -64,14 +64,12 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{Raw: raw}}},
 		}
 	}
-	bind := func(ctx SpecContext, key arc.Key, r rack.Key) task.Key {
+	bind := func(ctx SpecContext, key arc.Key, r rack.Key) {
 		GinkgoHelper()
-		var tsk *task.Task
-		Expect(write(ctx, func(w arc.Writer) (err error) {
-			tsk, err = w.UpdateTask(ctx, key, arc.TaskUpdate{Rack: new(r)})
+		Expect(write(ctx, func(w arc.Writer) error {
+			_, err := w.UpdateTask(ctx, key, arc.TaskUpdate{Rack: new(r)})
 			return err
 		})).To(Succeed())
-		return tsk.Key
 	}
 	deployed := func(ctx context.Context, key arc.Key) (rec [2][]channel.Key, ok bool) {
 		GinkgoHelper()
