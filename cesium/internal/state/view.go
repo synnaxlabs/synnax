@@ -36,9 +36,6 @@ type segEntry struct {
 	dur         durable
 	// holder is the writer that holds the open segment, or nil.
 	holder *Writer
-	// own is the end of the latest samples that the holder stored at stamps of its own,
-	// or zero.
-	own telem.TimeStamp
 	// commits holds the alignment and first stamp of each commit of the segment that no
 	// durable record covers, in commit order. A durable Seal frees it.
 	commits []commitStart

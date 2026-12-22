@@ -2800,6 +2800,60 @@ var _ = Describe("Writer", func() {
 				Expect(waiting.Gained(5)).To(Equal(state.Gain{End: 61, Session: 2}))
 			})
 
+		// A first writer stores samples at 100 and 110 and gives the key to a second
+		// one,
+		// which stores nothing.
+		DescribeTable(
+			"Should return what a writer stored before the waiting one "+
+				"opened, when that writer was still open",
+			func(ctx SpecContext, closesFirst, hands bool) {
+				first, second := session(1, 5), session(2, 5)
+				store(first)
+				Expect(first.HandTo(ctx, second, []uint32{5})).To(BeTrue())
+				waiting := session(3, 5)
+				if closesFirst {
+					Expect(first.Close()).To(Succeed())
+				}
+				if hands {
+					Expect(second.HandTo(ctx, waiting, []uint32{5})).To(BeTrue())
+				} else {
+					Expect(second.Close()).To(Succeed())
+					Expect(waiting.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
+				}
+				Expect(waiting.Gained(5)).To(Equal(state.Gain{End: 111, Session: 1}))
+			},
+			Entry("and the second one closes", false, false),
+			Entry("and the second one hands the key over", false, true),
+			Entry("until it closes before the second one does", true, false),
+			Entry(
+				"until it closes before the second one hands the key over",
+				true,
+				true,
+			),
+		)
+
+		It(
+			"Should return what the last writer stored, not the samples that one with no "+
+				"commit found",
+			func(ctx SpecContext) {
+				first := session(1, 5)
+				store(first)
+				Expect(first.Close()).To(Succeed())
+				silentCfg := clockWriter(120, false, 5)
+				silentCfg.Session = 2
+				silent := open(silentCfg)
+				waiting := session(3, 5)
+				Expect(silent.Close()).To(Succeed())
+				lastCfg := clockWriter(50, false, 5)
+				lastCfg.Session = 4
+				last := open(lastCfg)
+				storeAt(last, 50)
+				Expect(last.Close()).To(Succeed())
+				Expect(waiting.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
+				Expect(waiting.Gained(5)).To(Equal(state.Gain{End: 61, Session: 4}))
+			},
+		)
+
 		It("Should return an end with no session when the writer before closed before "+
 			"the open, also through writers that committed nothing", func(
 			ctx SpecContext,
