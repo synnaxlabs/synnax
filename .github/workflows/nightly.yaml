@@ -157,7 +157,8 @@ jobs:
         run: |
           .github/scripts/apt_lock_timeout.sh
           .github/scripts/apt_drop_microsoft.sh
-          pnpm --filter @synnaxlabs/client exec playwright install-deps chromium firefox
+          .github/scripts/apt_lock_retry.sh pnpm --filter @synnaxlabs/client exec \
+            playwright install-deps chromium firefox
 
       - name: Smoke-test the packed client
         timeout-minutes: 10

@@ -138,7 +138,7 @@ Join::load(const size_t i, const x::telem::Series &data, const x::telem::Series 
         this->load_before_push(i, data, t);
         return x::errors::NIL;
     }
-    this->add(i, data, t, t.size());
+    this->add(i, data, t, t.size(), true);
     if (in.added) {
         in.loaded_to = in.last;
         in.loaded = true;
@@ -158,7 +158,7 @@ Join::push(const size_t i, const x::telem::Series &data, const x::telem::Series 
         return x::errors::NIL;
     }
     const auto from = in.stamps.size();
-    this->add(i, data, t, t.size());
+    this->add(i, data, t, t.size(), false);
     if (!in.pushed && in.stamps.size() > from) {
         in.pushed_from = in.stamps[from];
         in.pushed = true;
@@ -203,7 +203,7 @@ void Join::load_before_push(
     in.offsets.resize(in.density == 0 ? at : 0);
     in.added = in.full || at > in.first;
     if (in.added) in.last = at > in.first ? in.stamps.back() : in.held_stamp;
-    this->add(i, data, t, count);
+    this->add(i, data, t, count, true);
     const auto moved = in.data.size();
     in.stamps.insert(in.stamps.end(), stamps.begin(), stamps.end());
     in.data.insert(in.data.end(), bytes.begin(), bytes.end());
@@ -217,7 +217,8 @@ void Join::add(
     const size_t i,
     const x::telem::Series &data,
     const x::telem::Series &t,
-    const size_t count
+    const size_t count,
+    const bool load
 ) {
     auto &in = this->inputs[i];
     const auto *ts = reinterpret_cast<const std::int64_t *>(t.data());
@@ -250,7 +251,8 @@ void Join::add(
         size_t next = pos + in.density;
         if (in.density == 0) next = pos + variable_sample(bytes + pos, n_bytes - pos);
         const auto stamp = ts[k];
-        if (added && stamp <= last) {
+        // The last stored sample of a stamp counts, so a load keeps those that repeat.
+        if (added && (stamp < last || (!load && stamp == last))) {
             in.data.insert(in.data.end(), bytes + kept, bytes + pos);
             pos = next;
             kept = next;
@@ -417,7 +419,9 @@ size_t Join::shared_for(
     const auto len = in.stamps.size() - in.first;
     const auto *next = in.stamps.data() + in.first;
     size_t d = from;
-    while (d < std::min(n, len) && next[d] == stamps[d])
+    // next_stamp takes the last sample of a stamp that the input repeats.
+    while (d < std::min(n, len) && next[d] == stamps[d] &&
+           (d + 1 == len || next[d + 1] != next[d]))
         d++;
     return d;
 }
