@@ -186,9 +186,8 @@ func clearMissing[E gorp.Entry[uuid.UUID]](
 	ins alamos.Instrumentation,
 	brokerOf func(E) **broker.Key,
 ) error {
-	var cfgs []E
-	if err := gorp.NewRetrieve[uuid.UUID, E]().Entries(&cfgs).
-		Exec(ctx, tx); err != nil {
+	cfgs, err := retrieveAll[E](ctx, tx)
+	if err != nil {
 		return err
 	}
 	keys := make(set.Set[broker.Key])

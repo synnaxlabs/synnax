@@ -16,6 +16,7 @@ import {
   opcua,
   rack,
   type resource,
+  rtsp,
   status,
   type Synnax as Client,
   task,
@@ -34,6 +35,8 @@ import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
 import { SERVER_CERTIFICATE } from "@/feature/opcua/testutil";
 import { Rack } from "@/feature/rack";
+import { RTSP } from "@/feature/rtsp";
+import { createCamera, createRack as createRTSPRack } from "@/feature/rtsp/testutil";
 import { Arc } from "@/platform/arc";
 import { Device } from "@/platform/device";
 import { answerNextCommand } from "@/platform/task/testutil";
@@ -148,6 +151,7 @@ describe("rack tree item", () => {
     it("should accept a typed device of its own rack out of a group", () => {
       const from = [group.resourceID("g"), rack.resourceID(1), root];
       expect(canDrop(opcua.server.resourceID("s"), from)).toBe(true);
+      expect(canDrop(rtsp.camera.resourceID("c"), from)).toBe(true);
       expect(canDrop(udp.socket.resourceID("u"), from)).toBe(true);
     });
 
@@ -326,6 +330,26 @@ describe("rack groups", () => {
     expect(screen.queryByText(grouped.name)).toBeNull();
     expandTreeRow(g.name);
     expect(await findTreeRow(grouped.name)).not.toBeNull();
+  });
+});
+
+describe("rack RTSP cameras", () => {
+  it("should list the cameras of the rack", async () => {
+    const r = await createRTSPRack(client);
+    const camera = await createCamera(client, r.key);
+    await renderLiveTree({
+      client,
+      root: Device.SCOPE_RESOURCE_ID,
+      items: { ...Rack.TREE_ITEMS, ...RTSP.TREE_ITEMS },
+      listRoot: (c) => [
+        Tree.createSource(c.racks, { key: [r.key] }, (rk) =>
+          Tree.toResource("rack")(rk.payload),
+        ),
+      ],
+    });
+    await findTreeRow(r.name);
+    expandTreeRow(r.name);
+    expect(await findTreeRow(camera.name)).toBeTruthy();
   });
 });
 

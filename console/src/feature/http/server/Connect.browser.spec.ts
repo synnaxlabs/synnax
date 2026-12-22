@@ -18,6 +18,7 @@ import { createRunningRack } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { createSecret } from "@/platform/secret/testutil";
 import { commitFieldInput, selectFromDropdown } from "@/platform/task/testutil";
+import { findDialogTriggerByText } from "@/testutil";
 
 const client = createTestClient();
 
@@ -244,6 +245,8 @@ describe("HTTP.Server.useConnectModal", () => {
     fireEvent.click(await screen.findByText("Basic"));
     expect(await screen.findByLabelText(/^Username/)).toBeTruthy();
     expect(screen.getByText("Password")).toBeTruthy();
+    // Basic auth needs a password, so the field offers no empty choice.
+    expect(await findDialogTriggerByText("Select a secret")).toBeTruthy();
   });
 
   it("should show the health check of an existing server", async () => {

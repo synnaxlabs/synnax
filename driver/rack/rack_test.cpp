@@ -889,6 +889,7 @@ TEST_F(RackTest, SavesRotatedKeyToStateFile) {
     CorePipe pipe(test_client_config().port);
     auto args = piped_args(client, rack, pipe);
     auto conn = test_client_config();
+    conn.host = "127.0.0.1";
     conn.port = pipe.port;
     conn.username.clear();
     conn.password.clear();

@@ -128,7 +128,7 @@ func Convert(s Series, dt DataType) (Series, error) {
 		data, err = convertFrom[float32](s.Data, s.DataType, t)
 	case Float64T:
 		data, err = convertFrom[float64](s.Data, s.DataType, t)
-	case UUIDT, StringT, BytesT, JSONT:
+	case UUIDT, StringT, BytesT, JSONT, VideoT:
 		fallthrough
 	default:
 		panic(fmt.Sprintf("telem: %s is not a number type", s.DataType))
@@ -185,7 +185,7 @@ func ValueAs[T NumericSample](s Series, i int) (T, error) {
 		return valueAs[float32, T](s.ValueAt[float32](i), s.DataType, t)
 	case Float64T:
 		return valueAs[float64, T](s.ValueAt[float64](i), s.DataType, t)
-	case UUIDT, StringT, BytesT, JSONT:
+	case UUIDT, StringT, BytesT, JSONT, VideoT:
 		fallthrough
 	default:
 		return 0, conversionError{From: s.DataType, To: dt}
@@ -224,7 +224,7 @@ func targetOf(dt DataType) (target, bool) {
 		return target{'f', 64, dt}, true
 	case BooleanT:
 		return target{'b', 8, dt}, true
-	case UUIDT, StringT, BytesT, JSONT:
+	case UUIDT, StringT, BytesT, JSONT, VideoT:
 		fallthrough
 	default:
 		return target{}, false
@@ -240,7 +240,7 @@ func kindOf(dt DataType) byte {
 		return 'f'
 	case Uint8T, Uint16T, Uint32T, Uint64T, BooleanT:
 		return 'u'
-	case UUIDT, StringT, BytesT, JSONT:
+	case UUIDT, StringT, BytesT, JSONT, VideoT:
 		fallthrough
 	default:
 		panic(fmt.Sprintf("telem: %s is not a number type", dt))
@@ -422,7 +422,7 @@ func convertFrom[S NumericSample](
 			}
 		}
 		return dst, nil
-	case UUIDT, StringT, BytesT, JSONT:
+	case UUIDT, StringT, BytesT, JSONT, VideoT:
 		fallthrough
 	default:
 		return nil, conversionError{From: from, To: t.dataType}

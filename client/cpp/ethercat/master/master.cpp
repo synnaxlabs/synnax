@@ -33,7 +33,7 @@ x::errors::Error Client::create(std::vector<Master> &masters) const {
     for (const auto &m: masters) {
         auto [pb, err] = m.to_proto();
         if (err) return err;
-        *req.add_masters() = pb;
+        *req.add_masters() = std::move(pb);
     }
     auto [res, err] = this->create_client->send("/ethercat/master/create", req);
     if (err) return err;

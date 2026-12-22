@@ -219,11 +219,20 @@ public:
             const auto number = read.first + i;
             const auto writer = read.writers[i];
             if (number < this->cursor) continue;
-            const auto lower = ser.alignment;
             if (this->marked(ser, writer)) {
-                this->take(number, ser, writer);
-                continue;
+                // A writer of other data can repeat stamps of the bound clock together
+                // with stamps that the clock has not brought yet.
+                const auto held = this->mark.uint64() - ser.alignment.uint64();
+                if (ser.clock != this->curr_key || held >= ser.size()) {
+                    this->take(number, ser, writer);
+                    continue;
+                }
+                auto rest = tail(ser, held);
+                rest.clock = ser.clock;
+                rest.alignment = this->mark;
+                ser = std::move(rest);
             }
+            const auto lower = ser.alignment;
 
             // A data series pairs with the time series of its clock that contains it,
             // the one from its own frame first, or with the time of its group when it

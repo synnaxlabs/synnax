@@ -141,6 +141,24 @@ var _ = Describe("Calculator", Ordered, func() {
 		)), out
 	}
 
+	Describe("Module", func() {
+		It("Should return the compiled calculation that the calculator runs", func(
+			ctx SpecContext,
+		) {
+			bases := []channel.Channel{
+				{Name: UniqueChannelName(), DataType: telem.Int64T, Virtual: true},
+			}
+			c, out := open(ctx, nil, &bases, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				Expression: "return " + bases[0].Name + " * 2",
+			})
+			Expect(c.Module().Channel).To(Equal(out))
+			Expect(c.Module().Calculation).
+				To(Equal(MustSucceed(creator.CalculationOf(ctx, out.Key()))))
+		})
+	})
+
 	Describe("Close", func() {
 		It("Should release the guest on the ctx of the close after the ctx of the "+
 			"open ends", func(ctx SpecContext) {
@@ -315,8 +333,9 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(stamps(of, calc)).To(Equal(seconds(3, 5)))
 		})
 
-		It("Should give no value past the hold limit of the other input, and start a "+
-			"new series after the gap", func(ctx SpecContext) {
+		It("Should hold the last sample of the other input over a gap", func(
+			ctx SpecContext,
+		) {
 			c, calc := openLive(ctx)
 			of, _ := MustSucceed2(c.Next(
 				ctx,
@@ -325,32 +344,26 @@ var _ = Describe("Calculator", Ordered, func() {
 				),
 				frame.Frame{},
 			))
-			out := of.Get(calc.Key()).Series
-			Expect(out).To(HaveLen(2))
-			Expect(out[0]).To(MatchSeriesDataV[float32](11, 22, 33, 34, 35, 36))
-			Expect(out[0].Alignment).To(Equal(telem.NewAlignment(1, 0)))
-			Expect(out[1]).To(MatchSeriesDataV[float32](88, 99, 110))
-			Expect(out[1].Alignment).To(Equal(telem.NewAlignment(1, 7)))
-			Expect(stamps(of, calc)).To(Equal(append(seconds(1, 6), seconds(8, 10)...)))
+			Expect(of.Get(calc.Key()).Series).To(ConsistOf(
+				MatchSeriesDataV[float32](11, 22, 33, 34, 35, 36, 37, 88, 99, 110),
+			))
+			Expect(stamps(of, calc)).To(Equal(seconds(1, 10)))
 		})
 
 		// stepGroup runs g on a frame that arrives at the second at, with a fast sample
-		// at that second and a slow sample when slow is true. It returns the statuses
+		// at that second and slow samples at the seconds of slow. It returns the
+		// statuses
 		// that g reports for calc.
 		stepGroup := func(
 			ctx context.Context,
 			g calculator.Group,
 			calc channel.Channel,
 			at telem.TimeStamp,
-			slow bool,
+			slow ...telem.TimeStamp,
 		) []calculator.Status {
 			GinkgoHelper()
-			var slowAt []telem.TimeStamp
-			if slow {
-				slowAt = []telem.TimeStamp{at}
-			}
 			var reported []calculator.Status
-			g.Next(ctx, clocked(frameAt(at, []telem.TimeStamp{at}, slowAt)), func(
+			g.Next(ctx, clocked(frameAt(at, []telem.TimeStamp{at}, slow)), func(
 				_ context.Context,
 				key channel.Key,
 				_ string,
@@ -362,91 +375,123 @@ var _ = Describe("Calculator", Ordered, func() {
 			})
 			return reported
 		}
-		staleStatus := func(calc channel.Channel) calculator.Status {
+		// missingStatus is the status of calc while slow has no sample.
+		missingStatus := func(calc channel.Channel) calculator.Status {
 			return calculator.Status{
 				Name:    calc.Name,
 				Variant: status.VariantWarning,
-				Message: "Input stale",
+				Message: "Input has no value",
 				Description: fmt.Sprintf(
-					"%s has no sample within its hold limit of %s.",
+					"%s has no value yet, so %s has no output.",
 					bases[1].Name,
-					3*telem.Second,
+					calc.Name,
 				),
 			}
 		}
-
-		It("Should report a stale input once over many frames, then a success when "+
-			"it comes back", func(ctx SpecContext) {
-			c, calc := openLive(ctx)
-			g := calculator.Group{c}
-			step := func(at telem.TimeStamp, slow bool) []calculator.Status {
-				GinkgoHelper()
-				return stepGroup(ctx, g, calc, at, slow)
-			}
-			for at := telem.TimeStamp(1); at <= 6; at++ {
-				Expect(step(at, true)).To(BeEmpty())
-			}
-			for at := telem.TimeStamp(7); at <= 9; at++ {
-				Expect(step(at, false)).To(BeEmpty())
-			}
-			Expect(step(10, false)).To(ConsistOf(staleStatus(calc)))
-			for at := telem.TimeStamp(11); at <= 20; at++ {
-				Expect(step(at, false)).To(BeEmpty())
-			}
-			Expect(step(21, true)).To(ConsistOf(calculator.Status{
+		runningStatus := func(calc channel.Channel) calculator.Status {
+			return calculator.Status{
 				Name:    calc.Name,
 				Variant: status.VariantSuccess,
 				Message: "Calculation running",
-			}))
+			}
+		}
+
+		It("Should report an input with no value once, after 4 steps with no output, "+
+			"then a success at the first output", func(ctx SpecContext) {
+			c, calc := openLive(ctx)
+			g := calculator.Group{c}
+			step := func(at telem.TimeStamp, slow ...telem.TimeStamp) []calculator.Status {
+				GinkgoHelper()
+				return stepGroup(ctx, g, calc, at, slow...)
+			}
+			for at := telem.TimeStamp(1); at <= 3; at++ {
+				Expect(step(at)).To(BeEmpty())
+			}
+			Expect(step(4)).To(ConsistOf(missingStatus(calc)))
+			for at := telem.TimeStamp(5); at <= 20; at++ {
+				Expect(step(at)).To(BeEmpty())
+			}
+			Expect(step(21, 21)).To(ConsistOf(runningStatus(calc)))
+			Expect(step(22)).To(BeEmpty())
 		})
 
-		It("Should report a stale input again when it goes stale after a failed step",
+		It("Should report an input whose samples are all later than the primary's, "+
+			"until the primary reaches them", func(ctx SpecContext) {
+			c, calc := openLive(ctx)
+			g := calculator.Group{c}
+			Expect(stepGroup(ctx, g, calc, 1, 10)).To(BeEmpty())
+			Expect(stepGroup(ctx, g, calc, 2)).To(BeEmpty())
+			Expect(stepGroup(ctx, g, calc, 3)).To(BeEmpty())
+			Expect(stepGroup(ctx, g, calc, 4)).To(ConsistOf(missingStatus(calc)))
+			Expect(stepGroup(ctx, g, calc, 10)).To(ConsistOf(runningStatus(calc)))
+		})
+
+		It("Should report nothing when an input gets its first value within 4 steps",
 			func(ctx SpecContext) {
-				c, calc := openLiveOf(
-					ctx,
-					"return %[1]s + f32(100 / i64(%[2]s - 110.0))",
-				)
+				c, calc := openLive(ctx)
 				g := calculator.Group{c}
-				step := func(at telem.TimeStamp, slow bool) []calculator.Status {
-					GinkgoHelper()
-					return stepGroup(ctx, g, calc, at, slow)
+				for at := telem.TimeStamp(1); at <= 3; at++ {
+					Expect(stepGroup(ctx, g, calc, at)).To(BeEmpty())
 				}
-				failed := ConsistOf(SatisfyAll(
-					HaveField("Name", calc.Name),
-					HaveField("Variant", status.VariantError),
-					HaveField("Message", "Failed to run calculation"),
-					HaveField("Description", ContainSubstring("divide by zero")),
-				))
-				for at := telem.TimeStamp(1); at <= 6; at++ {
-					Expect(step(at, true)).To(BeEmpty())
+				Expect(stepGroup(ctx, g, calc, 4, 4)).To(BeEmpty())
+				for at := telem.TimeStamp(5); at <= 10; at++ {
+					Expect(stepGroup(ctx, g, calc, at)).To(BeEmpty())
 				}
-				for at := telem.TimeStamp(7); at <= 9; at++ {
-					Expect(step(at, false)).To(BeEmpty())
-				}
-				Expect(step(10, false)).To(ConsistOf(staleStatus(calc)))
-				Expect(step(11, true)).To(failed)
-				for at := telem.TimeStamp(12); at <= 14; at++ {
-					Expect(step(at, false)).To(failed)
-				}
-				Expect(step(15, false)).To(ConsistOf(staleStatus(calc)))
 			},
 		)
 
-		DescribeTable("Should hold a loaded sample for one hold limit of its stamp "+
-			"before the first frame of its input", func(
+		It("Should give an output for each primary frame long after an input was set "+
+			"twice, with no status", func(ctx SpecContext) {
+			c, calc := openLive(ctx)
+			g := calculator.Group{c}
+			for at := telem.TimeStamp(1); at <= 1000; at++ {
+				var (
+					slow []telem.TimeStamp
+					held = float32(10)
+				)
+				if at == 1 || at == 11 {
+					slow = []telem.TimeStamp{at}
+				}
+				if at >= 11 {
+					held = 110
+				}
+				of, changed := g.Next(
+					ctx,
+					clocked(frameAt(at, []telem.TimeStamp{at}, slow)),
+					func(
+						context.Context,
+						channel.Key,
+						string,
+						calculator.Status,
+					) bool {
+						Fail("reported a status")
+						return true
+					},
+				)
+				Expect(changed).To(BeTrue())
+				Expect(of.Get(calc.Key()).Series).To(ConsistOf(
+					MatchSeriesDataV(float32(at) + held),
+				))
+			}
+		})
+
+		DescribeTable("Should hold a loaded sample of any age before the first "+
+			"frame of its input", func(
 			ctx SpecContext,
 			at telem.TimeStamp,
-			expected []float32,
+			expected float32,
 		) {
 			var loaded []channel.Key
 			c, calc := openLive(ctx, calculator.Config{
 				Load: func(
 					_ context.Context,
 					ch channel.Channel,
+					first telem.TimeStamp,
 				) (telem.Series, telem.Series, error) {
+					Expect(first).To(Equal(at * telem.SecondTS))
 					loaded = append(loaded, ch.Key())
-					return telem.NewSeriesV[float32](100, 200),
-						telem.NewSeriesSecondsTSV(1, 2), nil
+					return telem.NewSeriesV[float32](200),
+						telem.NewSeriesSecondsTSV(2), nil
 				},
 			})
 			of, _ := MustSucceed2(c.Next(
@@ -455,14 +500,12 @@ var _ = Describe("Calculator", Ordered, func() {
 				frame.Frame{},
 			))
 			Expect(loaded).To(Equal([]channel.Key{bases[1].Key()}))
-			got := make([]float32, 0, of.Get(calc.Key()).Len())
-			for _, s := range of.Get(calc.Key()).Series {
-				got = append(got, s.Unmarshal[float32]()...)
-			}
-			Expect(got).To(Equal(expected))
+			Expect(of.Get(calc.Key()).Series).To(ConsistOf(
+				MatchSeriesDataV(expected),
+			))
 		},
-			Entry("within the limit", telem.TimeStamp(5), []float32{205}),
-			Entry("past the limit", telem.TimeStamp(6), []float32{}),
+			Entry("3 s after it", telem.TimeStamp(5), float32(205)),
+			Entry("1 day after it", telem.TimeStamp(86_402), float32(86_602)),
 		)
 	})
 

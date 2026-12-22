@@ -81,9 +81,9 @@ const events = new Series([{ valve: "open" }, { valve: "closed" }]);
 const packets = new Series([new Uint8Array([255, 0, 254])]);
 ```
 
-All values must have the same type. A `bytes` series throws a `TypeError` for a sample
-that is not a `Uint8Array`, and a `uuid` series throws one for a string that is not a
-valid UUID. Other series do not check: a string in a number series becomes `NaN`.
+All values must have the same type. A `bytes` or `video` series throws a `TypeError` for
+a sample that is not a `Uint8Array`, and a `uuid` series throws one for a string that is
+not a valid UUID. Other series do not check: a string in a number series becomes `NaN`.
 
   </Fragment>
 
@@ -343,7 +343,7 @@ The type of value that `at` returns depends on the data type of the series:
 | --------------------------------------- | ------------------------------------------ |
 | Floats, and integers of 32 bits or less | A `number`.                                |
 | `int64`, `uint64`, and `timestamp`      | A `bigint`. A timestamp is in nanoseconds. |
-| `bytes`                                 | A `Uint8Array`.                            |
+| `bytes` and `video`                     | A `Uint8Array`.                            |
 | `boolean`                               | A `boolean`.                               |
 | `string` and `uuid`                     | A `string`.                                |
 | `json`                                  | The JSON value, with its keys as stored.   |
