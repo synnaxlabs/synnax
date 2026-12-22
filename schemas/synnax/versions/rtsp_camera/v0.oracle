@@ -1,0 +1,115 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/channel/v2"
+import "schemas/synnax/versions/group/v1"
+import "schemas/synnax/versions/rack/v3"
+import "schemas/synnax/versions/secret/v1"
+import "schemas/synnax/versions/status/v2"
+import "schemas/synnax/versions/tls/v0"
+import "schemas/x/versions/net/v0"
+
+Key = uuid {
+    @doc value "uniquely identifies an RTSP camera."
+}
+
+Auth union on type {
+    none {
+        @doc value "sends no credentials."
+    }
+    username {
+        username string      {
+            @doc value "is the user name to authenticate with."
+        }
+        password secret.Key? {
+            @doc value """
+                is the secret that holds the password. Absent sends an empty password.
+            """
+        }
+
+        @doc value "sends a user name and an optional password."
+    }
+
+    @doc value  "holds the credentials that the Core connects to a camera with."
+    @go marshal
+}
+
+Read struct {
+    path    string      {
+        @doc value """
+            is the path of one stream of the camera, with its query, such as
+            /Streaming/Channels/101.
+        """
+    }
+    channel channel.Key {
+        @doc value "is the channel that holds the frames of the stream."
+    }
+
+    @doc value  "binds a stream of a camera to a channel."
+    @go marshal
+}
+
+StatusDetails struct {
+    rack      rack.Key {
+        @doc value "is the key of the rack the camera belongs to."
+    }
+    camera    Key      {
+        @doc value "is the key of the camera."
+    }
+    connected bool = false {
+        @doc value "is true when the Core is connected to the camera."
+    }
+
+    @doc value "identifies the camera and rack that a status pertains to."
+}
+
+Status = status.Status<StatusDetails> {
+    @doc value "is the connection status of a camera."
+}
+
+Camera struct {
+    key       Key = create {
+        @doc value "uniquely identifies the camera."
+        @key
+    }
+    rack      rack.Key      {
+        @doc value "is the key of the rack that connects to the camera."
+    }
+    name      string        {
+        @doc value "is a human-readable name for the camera."
+    }
+    address   net.Address   {
+        @doc value """
+            is the address of the camera. An address with no port takes 554, or 322 when
+            the transport is TLS.
+        """
+    }
+    transport tls.Transport = plaintext {
+        @doc value "is the transport that the Core connects to the camera over."
+    }
+    auth      Auth = none {
+        @doc value "holds the credentials that the Core connects to the camera with."
+    }
+    reads     Read[] = [] {
+        @doc value "bind the streams that read tasks receive to channels."
+    }
+    status    Status?       {
+        @doc value  "is the current connection status of the camera."
+        @go marshal omit
+    }
+    group     group.Key?    {
+        @doc value "is the group the camera sits in, if any."
+    }
+
+    @doc value     "is an RTSP camera that a rack connects to."
+    @go entry      "rtsp_camera"
+    @go marshal
+    @go migrate
+    @resource type "rtsp_camera"
+}

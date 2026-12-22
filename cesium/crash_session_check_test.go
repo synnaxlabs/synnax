@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
@@ -70,7 +71,6 @@ func newCrashSessionEngine(
 ) (*crashSessionEngine, error) {
 	db, err := cesium.Open(ctx, "", append([]cesium.Option{
 		cesium.WithFS(fs), heldIdentity(fs),
-		cesium.WithPointerLog(),
 		cesium.WithLogFileSize(minLogFileSize),
 		cesium.WithRandom(rand.NewPCG(1, 2)),
 		cesium.WithInstrumentation(PanicLogger()),
@@ -78,30 +78,25 @@ func newCrashSessionEngine(
 	if err != nil {
 		return nil, err
 	}
-	e := &crashSessionEngine{db: db, stop: GoRun(ctx, db.Run)}
-	for _, ch := range []cesium.Channel{
-		{Key: sessionClock, IsIndex: true, DataType: telem.TimestampT},
-		{Key: sessionData, Index: sessionClock, DataType: telem.Uint8T},
-		{
+	return &crashSessionEngine{db: db, stop: GoRun(ctx, db.Run)}, nil
+}
+
+// sessionTypes returns the data type of each channel of the session writer.
+func sessionTypes() map[cesium.ChannelKey]telem.DataType {
+	return testutil.Types(
+		testutil.Channel{Key: sessionClock, IsIndex: true, DataType: telem.TimestampT},
+		testutil.Channel{Key: sessionData, Index: sessionClock, DataType: telem.Uint8T},
+		testutil.Channel{
 			Key:      sessionInverse,
 			Index:    sessionClock,
 			DataType: telem.Uint8T,
 		},
-		{
+		testutil.Channel{
 			Key:      sessionLength,
 			Index:    sessionClock,
 			DataType: telem.Uint32T,
 		},
-	} {
-		_, err = db.RetrieveChannel(ctx, ch.Key)
-		if errors.Is(err, cesium.ErrChannelNotFound) {
-			err = db.CreateChannel(ctx, ch)
-		}
-		if err != nil {
-			return nil, errors.Combine(err, e.Close(ctx))
-		}
-	}
-	return e, nil
+	)
 }
 
 func (e *crashSessionEngine) Commit(
@@ -114,6 +109,7 @@ func (e *crashSessionEngine) Commit(
 		Channels: sessionKeys(),
 		Clock:    sessionClock,
 		Start:    start,
+		Types:    sessionTypes(),
 	}
 	if e.w == nil {
 		w, err := e.db.OpenWriter(ctx, cfg)
@@ -283,19 +279,18 @@ var _ = Describe("Check: a short segment of a data key at open", func() {
 		disk := MustSucceed(fault.New(fault.Config{}))
 		e := MustSucceed(newCrashSessionEngine(ctx, disk))
 		db := e.db
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
+		types := testutil.Types(
+			testutil.Channel{
 				Key:      otherClock,
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			},
-			cesium.Channel{
+			testutil.Channel{
 				Key:      otherData,
 				Index:    otherClock,
 				DataType: telem.Int64T,
 			},
-		)).To(Succeed())
+		)
 		payload := func(id uint64, n int) []byte {
 			b := make([]byte, n)
 			for i := range b {
@@ -311,6 +306,7 @@ var _ = Describe("Check: a short segment of a data key at open", func() {
 			Channels: []cesium.ChannelKey{otherClock, otherData},
 			Clock:    otherClock,
 			Start:    100 * telem.SecondTS,
+			Types:    types,
 		}))
 		MustSucceed2(other.Write(ctx, telem.MultiFrame(
 			[]cesium.ChannelKey{otherClock, otherData},

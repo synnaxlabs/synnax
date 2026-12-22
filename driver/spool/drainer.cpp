@@ -15,6 +15,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -353,6 +354,11 @@ Drainer::open_writer(const Header &header, const x::telem::Timestamp start) cons
     auto channels = header.channels;
     for (const auto &missing: missing_indexes(header.channels, indexes))
         channels.push_back(missing.index);
+    // The samples keep the types they were spooled in, which a channel edit since then
+    // may have changed.
+    std::unordered_map<synnax::channel::Key, x::telem::DataType> types;
+    for (std::size_t i = 0; i < header.channels.size(); i++)
+        types.emplace(header.channels[i], header.data_types[i]);
     return this->cfg.client->telem.open_writer(
         {
             .channels = channels,
@@ -368,6 +374,7 @@ Drainer::open_writer(const Header &header, const x::telem::Timestamp start) cons
             .enable_auto_commit = false,
             .err_on_unauthorized = true,
             .time_groups = header.time_groups,
+            .data_types = std::move(types),
         },
         this->canceler
     );

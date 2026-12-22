@@ -749,6 +749,47 @@ describe("Container face", () => {
     }
   });
 
+  it("should keep in the wall the fill of a shape in a color the face cannot read", async () => {
+    const client = createTestClient();
+    const { key } = await client.schematics.symbols.create({
+      name: "Wide gamut hull",
+      data: {
+        drawing: {
+          type: "svg",
+          markup:
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">' +
+            '<rect class="hull" x="2" y="2" width="96" height="46" rx="8" ' +
+            'fill="#444444" stroke="#888888"/>' +
+            '<rect class="deck" x="20" y="20" width="60" height="10" ' +
+            'fill="oklch(0.6 0.1 80)"/></svg>',
+        },
+      },
+    });
+    const wall = createWall({ type: "custom", key }, "sealed", {
+      width: 240,
+      height: 120,
+    });
+    const { container, recorder } = await renderFaced(
+      wall,
+      Theming.SYNNAX_LIGHT,
+      client,
+    );
+    const svg = await wallOf(container);
+    const hull = color.hex(color.construct("#444444"));
+    await vi.waitFor(() => {
+      recorder.lower2d.calls.length = 0;
+      recorder.renderLast(diagram.Diagram.TYPE);
+      expect(
+        recorder.lower2d.calls
+          .filter((c) => c.op === "set:fillStyle")
+          .map((c) => c.args[0] as string),
+      ).toEqual([hull]);
+    });
+    const deck = svg.querySelector(".deck");
+    if (deck == null) throw new Error("no deck");
+    expect(getComputedStyle(deck).fill).not.toBe("none");
+  });
+
   it("should stretch a custom outline's face on a resize without reading it again", async () => {
     const client = createTestClient();
     const key = await createHull(client);

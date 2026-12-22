@@ -31,7 +31,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // oldRootOf returns the keys of a root that Cesium at core/v0.62.0 wrote, from
@@ -52,6 +51,17 @@ func keysOf(root []oldlayout.Key) []cesium.ChannelKey {
 		}
 	}
 	return keys
+}
+
+// typesOf returns the data type of each channel of root that stores samples.
+func typesOf(root []oldlayout.Key) map[cesium.ChannelKey]telem.DataType {
+	types := make(map[cesium.ChannelKey]telem.DataType, len(root))
+	for _, k := range root {
+		if !k.Channel.Virtual {
+			types[k.Channel.Key] = k.Channel.DataType
+		}
+	}
+	return types
 }
 
 // bytesOf returns the bytes of each of keys that a read of db returns.
@@ -134,7 +144,6 @@ func openConverted(
 	opts ...cesium.Option,
 ) (db *cesium.DB, closeDB func()) {
 	GinkgoHelper()
-	opts = append([]cesium.Option{cesium.WithPointerLog()}, opts...)
 	db = openDBOnFS(ctx, fs, opts...)
 	stop := StartRun(db.Run)
 	closeOnce := sync.OnceValue(func() error {
@@ -174,15 +183,21 @@ var _ = Describe("Conversion on the pointer log", func() {
 		Expect(oldlayout.Write(disk, root...)).To(Succeed())
 		db, closeDB := openConverted(ctx, disk)
 		Expect(bytesOf(ctx, db, keysOf(root))).To(Equal(held))
+		stored := MustSucceed(db.Keys())
 		for _, k := range root {
 			if k.Channel.Virtual {
 				continue
 			}
-			ch := MustSucceed(db.RetrieveChannel(ctx, k.Channel.Key))
-			Expect(ch.DataType).To(Equal(k.Channel.DataType))
-			Expect(ch.IsIndex).To(Equal(k.Channel.IsIndex))
-			if !k.Channel.IsIndex {
-				Expect(ch.Index).To(Equal(k.Channel.Index))
+			key := k.Channel.Key
+			series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Series
+			for _, s := range series {
+				Expect(s.DataType).To(Equal(k.Channel.DataType))
+			}
+			if !k.Channel.IsIndex && len(series) > 0 {
+				Expect(stored).To(ContainElement(SatisfyAll(
+					HaveField("Key", k.Channel.Index),
+					HaveField("Users", ContainElement(key)),
+				)))
 			}
 		}
 		closeDB()
@@ -359,14 +374,6 @@ var _ = Describe("Conversion on the pointer log", func() {
 		disk := xfs.NewMem()
 		Expect(oldlayout.Write(disk, root...)).To(Succeed())
 		db, closeDB := openConverted(ctx, disk)
-		Expect(db.RetrieveChannel(ctx, 1)).To(SatisfyAll(
-			HaveField("IsIndex", BeTrue()),
-			HaveField("DataType", telem.TimestampT),
-		))
-		Expect(db.RetrieveChannel(ctx, 2)).To(SatisfyAll(
-			HaveField("Index", cesium.ChannelKey(1)),
-			HaveField("DataType", telem.Float64T),
-		))
 		Expect(bytesOf(ctx, db, []cesium.ChannelKey{1, 2})).To(Equal(
 			map[cesium.ChannelKey][]byte{1: {}, 2: {}},
 		))
@@ -398,6 +405,7 @@ var _ = Describe("Conversion on the pointer log", func() {
 		db, closeDB := openConverted(ctx, disk)
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
+			Types:    typesOf(root),
 			Clock:    keys[0],
 			Start:    5000 * telem.SecondTS,
 		}))
@@ -482,8 +490,14 @@ var _ = Describe("Conversion on the pointer log", func() {
 			GinkgoHelper()
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: fr.KeysSlice(),
-				Clock:    idx,
-				Start:    start,
+				Types: map[cesium.ChannelKey]telem.DataType{
+					idx:  telem.TimestampT,
+					data: telem.Int64T,
+					text: telem.StringT,
+					late: telem.Int64T,
+				},
+				Clock: idx,
+				Start: start,
 			}))
 			MustSucceed2(w.Write(ctx, fr, nil))
 			MustSucceed2(w.Commit(ctx, nil))
@@ -492,9 +506,6 @@ var _ = Describe("Conversion on the pointer log", func() {
 		}
 
 		db, _ := openConverted(ctx, disk)
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key: late, Index: idx, DataType: telem.Int64T,
-		})).To(Succeed())
 		write(db, 5*telem.SecondTS, telem.UnaryFrame(
 			late, telem.NewSeriesV[int64](5, 6, 7, 8),
 		))
@@ -531,6 +542,112 @@ var _ = Describe("Conversion on the pointer log", func() {
 				late: {},
 			}))
 	})
+
+	DescribeTable(
+		"Should give no sample of an old file that the conversion left unread "+
+			"after a write in a new type, and each other sample in its stored type",
+		func(ctx SpecContext, unread string, first, second telem.Series, kept bool) {
+			const index, data = cesium.ChannelKey(1), cesium.ChannelKey(2)
+			var (
+				stamps = map[uint16]telem.Series{
+					1: telem.NewSeriesSecondsTSV(10, 11, 12),
+					2: telem.NewSeriesSecondsTSV(20, 21, 22),
+				}
+				values = map[uint16]telem.Series{1: first, 2: second}
+				root   = []oldlayout.Key{
+					{Channel: oldlayout.Channel{
+						Key: index, DataType: telem.TimestampT, IsIndex: true,
+						Index: index, Version: 3,
+					}},
+					{Channel: oldlayout.Channel{
+						Key: data, DataType: first.DataType, Index: index, Version: 3,
+					}},
+				}
+			)
+			for i, files := range []map[uint16]telem.Series{stamps, values} {
+				// A data pointer that ends well past its last stamp makes the
+				// conversion count the samples of a variable type from their file.
+				span := 2*telem.SecondTS + 1 + telem.TimeStamp(i)*telem.SecondTS
+				root[i].Counter = 2
+				root[i].Files = make(map[uint16][]byte, len(files))
+				for n := uint16(1); n <= 2; n++ {
+					start := telem.TimeStamp(n) * 10 * telem.SecondTS
+					root[i].Files[n] = files[n].Data
+					root[i].Pointers = append(root[i].Pointers, oldlayout.Pointer{
+						TimeRange: start.Range(start + span),
+						File:      n,
+						Size:      uint32(len(files[n].Data)),
+					})
+				}
+			}
+			disk := xfs.NewMem()
+			Expect(oldlayout.Write(disk, root...)).To(Succeed())
+			db, closeDB := openConverted(ctx, unsteadyFS{FS: disk, name: unread})
+			Expect(db.Identity().Unread).To(HaveExactElements(
+				HaveField("Name", unread),
+			))
+			expect := func(want ...telem.Series) {
+				GinkgoHelper()
+				got := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data)
+				Expect(got.Series).To(HaveLen(len(want)))
+				for i, sr := range got.Series {
+					Expect(sr.DataType).To(Equal(want[i].DataType))
+					Expect(sr.Data).To(Equal(want[i].Data))
+				}
+			}
+			var want []telem.Series
+			if kept {
+				want = append(want, first)
+			}
+			expect(want...)
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{index, data},
+				Types: map[cesium.ChannelKey]telem.DataType{
+					index: telem.TimestampT, data: telem.Float64T,
+				},
+				Clock: index,
+				Start: 30 * telem.SecondTS,
+			}))
+			added := telem.NewSeriesV(7.25, 8.25)
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(
+				[]cesium.ChannelKey{index, data},
+				[]telem.Series{telem.NewSeriesSecondsTSV(30, 31), added},
+			), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+			want = append(want, added)
+			expect(want...)
+			closeDB()
+			// The old file reads well from now on, and stays unread.
+			for range 2 {
+				db, closeDB = openConverted(ctx, disk)
+				expect(want...)
+				closeDB()
+			}
+		},
+		Entry(
+			"a data file of the index",
+			"1/2.domain",
+			telem.NewSeriesV[float32](1.5, 2.5, 3.5),
+			telem.NewSeriesV[float32](4.5, 5.5, 6.5),
+			true,
+		),
+		// The conversion never reads a data file of a fixed type.
+		Entry(
+			"a data file of the channel",
+			"2/2.domain",
+			telem.NewSeriesV("a", "bb", "ccc"),
+			telem.NewSeriesV("d", "ee", "fff"),
+			true,
+		),
+		Entry(
+			"the index.domain of the channel",
+			"2/index.domain",
+			telem.NewSeriesV[float32](1.5, 2.5, 3.5),
+			telem.NewSeriesV[float32](4.5, 5.5, 6.5),
+			false,
+		),
+	)
 
 	It("Should skip a channel directory with no meta.json and leave it in place "+
 		"through a reopen", func(ctx SpecContext) {
@@ -578,15 +695,12 @@ var _ = Describe("Conversion on the pointer log", func() {
 				beMarked(cesium.ErrMetaInvalid),
 				MatchError(ContainSubstring("old layout")),
 			)))
-			Expect(db.RetrieveChannel(ctx, 7)).Error().To(beSkipped())
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key:      7,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			})).To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("Open skipped a directory with its key")),
-			))
+			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+				Start:    10 * telem.SecondTS,
+				Clock:    7,
+				Channels: []cesium.ChannelKey{7},
+				Types:    map[cesium.ChannelKey]telem.DataType{7: telem.TimestampT},
+			})).Error().To(beSkipped())
 			closeDB()
 			Expect(errs).ToNot(Receive())
 		}
@@ -657,7 +771,6 @@ var _ = Describe("Conversion on the pointer log", func() {
 					"",
 					cesium.WithFS(fs),
 					heldIdentity(fs),
-					cesium.WithPointerLog(),
 				),
 			).
 				Error().

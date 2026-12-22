@@ -11,6 +11,7 @@
 #include <functional>
 #include <mutex>
 #include <optional>
+#include <unordered_map>
 
 #include "gtest/gtest.h"
 
@@ -216,6 +217,23 @@ TEST(RuntimeTest, LoadDeclaresNoTimeGroupForOutputsOnAnIndex) {
         {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 6},
     })));
     EXPECT_TRUE(rt->time_groups.empty());
+}
+
+/// @brief it should name the compiled type of each output that is not an index, and
+/// no type for an index, written or not.
+TEST(RuntimeTest, LoadNamesTheTypesOfTheOutputs) {
+    const auto rt = ASSERT_NIL_P(load(authority_config({
+        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 6},
+        {.key = 6, .data_type = x::telem::TIMESTAMP_T, .index = 6},
+        {.key = 8, .data_type = x::telem::INT32_T, .index = 0},
+    })));
+    EXPECT_EQ(
+        rt->data_types,
+        (std::unordered_map<types::ChannelKey, x::telem::DataType>{
+            {5, x::telem::FLOAT64_T},
+            {8, x::telem::INT32_T},
+        })
+    );
 }
 
 /// @brief Test that write() calls error handler with QUEUE_FULL_INPUT when queue is

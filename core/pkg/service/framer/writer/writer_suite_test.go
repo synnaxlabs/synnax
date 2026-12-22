@@ -15,15 +15,12 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/synnax/pkg/storage"
-	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -45,35 +42,24 @@ var (
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
-	mockNode, channelSvc, writerSvc = openServices(ctx, false)
+	mockNode, channelSvc, writerSvc = openServices(ctx)
 })
 
-// openServices opens a node, on the pointer log when pointerLog is true, with the
-// channel and writer services on it. Their teardown runs at the end of the calling
-// Ginkgo node.
+// openServices opens a node with the channel and writer services on it. Their teardown
+// runs at the end of the calling Ginkgo node.
 func openServices(
 	ctx context.Context,
-	pointerLog bool,
 ) (testutil.Node, *channel.Service, *writer.Service) {
 	GinkgoHelper()
-	var overrides []distribution.LayerConfig
-	if pointerLog {
-		layer := DeferClose(storagetestutil.OpenLayer(
-			GinkgoT().Context(),
-			storage.LayerConfig{PointerLogEnabled: new(true)},
-		))
-		overrides = append(overrides, distribution.LayerConfig{Storage: layer.Layer})
-	}
-	n := testutil.NewNode(ctx, overrides...)
+	n := testutil.NewNode(ctx)
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: n.DB}))
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: n.DB}))
 	groupSvc := channeltestutil.OpenGroups(ctx, n.DB)
 	channels := channeltestutil.OpenService(ctx, n, statusSvc, groupSvc)
 	writers := MustSucceed(writer.NewService(writer.ServiceConfig{
-		DB:                n.DB,
-		Framer:            n.Framer,
-		Channel:           channels,
-		PointerLogEnabled: new(pointerLog),
+		DB:      n.DB,
+		Framer:  n.Framer,
+		Channel: channels,
 	}))
 	return n, channels, writers
 }

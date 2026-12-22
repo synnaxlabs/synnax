@@ -1919,6 +1919,9 @@ func (p *Plugin) generateMapLoops(
 		if _, isStruct := value.Form.(resolution.StructForm); isStruct {
 			return p.structMapLoops(src, dst, accessorName, value, valueType, data)
 		}
+		if _, isEnum := value.Form.(resolution.EnumForm); isEnum {
+			return enumMapLoops(src, dst, accessorName, value, data)
+		}
 	}
 
 	forward = fmt.Sprintf(
@@ -1932,6 +1935,26 @@ func (p *Plugin) generateMapLoops(
 		dst,
 	)
 
+	return forward, backward
+}
+
+// enumMapLoops translates a map whose values are the enum value.
+func enumMapLoops(
+	src, dst, accessorName string,
+	value resolution.Type,
+	data *templateData,
+) (forward, backward string) {
+	funcName := enumFuncNamespace(value, data) + casing.TypeSnake(value.Name)
+	forward = fmt.Sprintf(`for (const auto& [k, v] : %s) {
+        auto [pb_v, err] = %s_to_pb(v);
+        if (err) return {{}, err};
+        (*pb.mutable_%s())[k] = pb_v;
+    }`, src, funcName, accessorName)
+	backward = fmt.Sprintf(`for (const auto& [k, v] : pb.%s()) {
+        auto [cpp_v, err] = %s_from_pb(v);
+        if (err) return {{}, err};
+        %s[k] = cpp_v;
+    }`, accessorName, funcName, dst)
 	return forward, backward
 }
 

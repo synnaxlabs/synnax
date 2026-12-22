@@ -125,27 +125,20 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 				cesium.WithErrorHandler(func(err error) { reports <- err }),
 			))
 			DeferCleanup(StartRun(db.Run))
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key:      cesium.ChannelKey(index),
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key:      cesium.ChannelKey(data),
-					Index:    cesium.ChannelKey(index),
-					DataType: telem.Int64T,
-				},
-			)).To(Succeed())
 			writes := confluence.NewStream[relay.Response](10)
 			svc := MustSucceed(writer.NewService(writer.ServiceConfig{
-				TS:                db,
-				Writes:            writes,
-				RelayStopped:      make(chan struct{}),
-				PointerLogEnabled: new(true),
-				Clock:             xtime.Real,
+				TS:           db,
+				Writes:       writes,
+				RelayStopped: make(chan struct{}),
+				Clock:        xtime.Real,
 			}))
+			tdb := &testDB{DB: db}
+			Expect(tdb.CreateChannel(
+				ctx,
+				indexChannel(index),
+				dataChannel(data, index),
+			)).To(Succeed())
+			svc.SetChannelResolver(tdb)
 			lowData, highData := telem.NewSeriesV[int64](1), telem.NewSeriesV[int64](2)
 			// A session that writes only the data channel starts at a stamp that the
 			// index holds.

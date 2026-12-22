@@ -17,6 +17,7 @@ import (
 	ingestv1 "github.com/sift-stack/sift/go/gen/sift/ingest/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -31,8 +32,35 @@ type column struct {
 	variable [][]byte
 }
 
-func newColumn(series []telem.Series) *column {
-	return &column{series: series, cur: -1}
+// errConversion marks the error of a sample that does not convert exactly to the data
+// type of its Sift channel. Each attempt fails on it again, so it ends Upload or
+// Stream.
+var errConversion = errors.New("failed to convert a sample for Sift")
+
+// newColumn returns the column of the series of ch, each converted to the data type of
+// ch by telem.ConvertExact.
+func newColumn(ch channel.Channel, series []telem.Series) (*column, error) {
+	var converted []telem.Series
+	for i, s := range series {
+		if s.DataType == ch.DataType {
+			continue
+		}
+		c, err := telem.ConvertExact(s, ch.DataType)
+		if err != nil {
+			return nil, errors.Mark(
+				errors.Wrapf(err, "channel %s", ch.Name),
+				errConversion,
+			)
+		}
+		if converted == nil {
+			converted = slices.Clone(series)
+		}
+		converted[i] = c
+	}
+	if converted == nil {
+		converted = series
+	}
+	return &column{series: converted, cur: -1}, nil
 }
 
 // keyed holds the series of a frame by channel key.
@@ -113,7 +141,11 @@ func encode(
 	}
 	begin()
 	for i, ch := range f.channels {
-		columns[i] = newColumn(fr[ch.Key()])
+		c, err := newColumn(ch, fr[ch.Key()])
+		if err != nil {
+			return err
+		}
+		columns[i] = c
 	}
 	for _, idx := range fr[f.index.Key()] {
 		for j := range int(idx.Len()) {

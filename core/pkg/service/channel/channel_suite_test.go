@@ -129,7 +129,6 @@ func openNodeWithClock(
 	store := DeferClose(storagetestutil.OpenLayer(
 		GinkgoT().Context(),
 		storage.LayerConfig{
-			PointerLogEnabled: new(true),
 			ClockKeys: func(context.Context, int) ([]cesium.ChannelKey, error) {
 				return []cesium.ChannelKey{uint32(clock)}, nil
 			},
@@ -158,7 +157,10 @@ func openNodeWithClock(
 	Expect(svc.Close()).To(Succeed())
 	w := MustSucceed(store.TS.OpenWriter(ctx, cesium.WriterConfig{
 		Groups: []cesium.Group{{Keys: []cesium.ChannelKey{uint32(data.Key())}}},
-		Start:  telem.SecondTS,
+		Types: map[cesium.ChannelKey]telem.DataType{
+			uint32(data.Key()): telem.Float64T,
+		},
+		Start: telem.SecondTS,
 	}))
 	Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{uint32(clock)}))
 	MustSucceed2(w.Write(ctx, telem.MultiFrame(

@@ -66,6 +66,8 @@ class ReadFrameAdapter:
     # _clocks holds the clock of each read channel: its index, or its own key for an
     # index.
     _clocks: set[channel.Key]
+    # _calculated holds the read channels that calculations write.
+    _calculated: set[channel.Key]
     _rank: dict[channel.Key | str, int]
     retriever: Retriever
     keys: list[channel.Key]
@@ -96,6 +98,7 @@ class ReadFrameAdapter:
         self._columns = {}
         self._paired = set()
         self._clocks = set()
+        self._calculated = set()
         self._rank = {}
         self.keys = []
         self.codec = Codec()
@@ -128,6 +131,7 @@ class ReadFrameAdapter:
         self._columns = {ch.key: ref for ch, ref in zip(found, lookups, strict=True)}
         self._paired = {ch.key for ch in fetched if self._time_indexed(ch)}
         self._clocks = {ch.key if ch.is_index else ch.index for ch in fetched} - {0}
+        self._calculated = {ch.key for ch in fetched if ch.calculated}
         self._by_name = any(isinstance(col, str) for col in self._columns.values())
         # An added index is keyed by key when its name is the text of another column.
         added = [ch for ch in fetched if ch.key not in self._columns]
@@ -164,7 +168,7 @@ class ReadFrameAdapter:
             return []
         return self.retriever.retrieve(list(missing))
 
-    def adapt(self, fr: Frame) -> Frame:
+    def adapt(self, fr: Frame, *, streamed: bool = False) -> Frame:
         """Sorts the frame's series into the order of the requested channels and
         records the channel names in the frame, the index of each channel (the clock of
         its last series), and the time series of each clock of a read channel, so a
@@ -172,6 +176,10 @@ class ReadFrameAdapter:
         When any channel was requested by path, the frame is keyed by the lookup that
         names each requested channel, and by name for each index that the adapter adds,
         or by key when another column has that name.
+
+        :param streamed: Whether a stream sent the frame. The time series beside the
+            samples of calculations alone then repeats stamps that the index streams in
+            a frame of its own, so it times the samples but is no column of the index.
         """
         # The Core can send channels the client has not adapted yet, so purge them.
         items = sorted(
@@ -185,6 +193,12 @@ class ReadFrameAdapter:
             for k, s in fr.items()
             if isinstance(k, channel.Key) and s.clock == k and k in named
         ]
+        if streamed:
+            repeated = {s.clock for k, s in items if k in self._calculated} - {
+                s.clock for k, s in items if k not in self._calculated and k != s.clock
+            }
+            if len(repeated) > 0:
+                items = [(k, s) for k, s in items if k not in repeated]
         fr.channels = [
             self._column(k) if self._by_name and isinstance(k, channel.Key) else k
             for k, _ in items

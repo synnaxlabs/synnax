@@ -48,12 +48,18 @@ var _ = Describe("Folder text upgrade", func() {
 				stand,
 				folder(channelv1.MetricsFolder),
 			)
+			program := "x := Metrics * 1.0\nMetrics := 2.0\ny := pt * 1.0"
+			body := "{\n\ty := Metrics * 1.0\n\tMetrics := 2.0\n" +
+				"\treturn y + Metrics + pt\n}"
+			arcs := storeArcs(ctx, n, []string{program}, []string{body})
 			MustOpenContext(layer.Open(ctx, n))
 			names := namesOf(ctx, n, stored)
 			Expect(names[stored[1].Key()]).To(Equal("pt_2"))
 			Expect(names[stored[2].Key()]).To(Equal("Metrics_2"))
 			Expect(expressionOf(ctx, n, stored[3].Key())).
 				To(Equal(stored[3].Expression))
+			Expect(sourceOf(ctx, n, arcs[0])).To(Equal(program))
+			Expect(sourceOf(ctx, n, arcs[1])).To(Equal(body))
 			kept := keptStatuses(ctx, n)
 			descriptions := make([]string, 0, len(kept))
 			for _, s := range kept {

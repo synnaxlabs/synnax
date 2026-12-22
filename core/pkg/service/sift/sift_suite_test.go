@@ -356,7 +356,7 @@ func createData(ctx context.Context, idx channel.Channel) channel.Channel {
 	return ch
 }
 
-// write writes the samples of ch at stamps to storage.
+// write writes the samples of ch at stamps to storage, in the data type of values.
 func write(
 	ctx context.Context,
 	idx, ch channel.Channel,
@@ -369,6 +369,7 @@ func write(
 		Keys:           keys,
 		Start:          stamps[0],
 		ControlSubject: testSubject,
+		DataTypes:      map[channel.Key]telem.DataType{ch.Key(): values.DataType},
 	}))
 	Expect(MustSucceed(w.Write(frame.NewMulti(
 		keys,

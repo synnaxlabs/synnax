@@ -11,6 +11,7 @@ package channel_test
 
 import (
 	"context"
+	"fmt"
 	"path"
 	"slices"
 	"sync"
@@ -22,6 +23,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -31,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -66,10 +69,9 @@ var _ = Describe("The end of a clock", func() {
 		store := DeferClose(storagetestutil.OpenLayer(
 			GinkgoT().Context(),
 			storage.LayerConfig{
-				Instrumentation:   alamos.New("storage", alamos.WithLogger(logger)),
-				TSFS:              tsFS,
-				Clock:             now,
-				PointerLogEnabled: new(true),
+				Instrumentation: alamos.New("storage", alamos.WithLogger(logger)),
+				TSFS:            tsFS,
+				Clock:           now,
 				ErrorHandler: func(err error) {
 					select {
 					case faults <- err:
@@ -109,12 +111,19 @@ var _ = Describe("The end of a clock", func() {
 		Expect(svc.Close()).To(Succeed())
 		index, a, b = ix.Key(), data[0].Key(), data[1].Key()
 	})
-	// open opens a writer of one group of keys with no index, from the second at.
+	// open opens a writer of one group of float64 keys with no index, from the second
+	// at.
 	open := func(ctx SpecContext, at telem.TimeStamp, keys ...channel.Key) *cesium.Writer {
 		GinkgoHelper()
 		w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
 			Groups: []cesium.Group{{Keys: channel.Keys(keys).Uint32()}},
-			Start:  at * telem.SecondTS,
+			Types: lo.SliceToMap(
+				keys,
+				func(k channel.Key) (cesium.ChannelKey, telem.DataType) {
+					return uint32(k), telem.Float64T
+				},
+			),
+			Start: at * telem.SecondTS,
 		}))
 		Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{uint32(clock)}))
 		return w
@@ -162,7 +171,7 @@ var _ = Describe("The end of a clock", func() {
 	isClock := func() (bool, error) {
 		stored, err := node.Storage.TS.Keys()
 		return lo.ContainsBy(stored, func(k cesium.StoredKey) bool {
-			return k.Key == uint32(clock) && k.Clock
+			return k.Key == uint32(clock) && len(k.Users) > 0
 		}), err
 	}
 	ended := func() {
@@ -174,11 +183,10 @@ var _ = Describe("The end of a clock", func() {
 			}), err
 		}).Should(BeFalse())
 	}
-	removed := func(ctx SpecContext, keys ...channel.Key) {
+	removed := func(keys ...channel.Key) {
 		GinkgoHelper()
 		for _, k := range keys {
-			Expect(node.Storage.TS.RetrieveChannel(ctx, uint32(k))).Error().
-				To(MatchError(cesium.ErrChannelNotFound))
+			Expect(node.Storage.TS.Keys()).ToNot(ContainElement(liveKey(k)))
 		}
 	}
 	// start opens the channel service and starts it. The returned function stops the
@@ -233,13 +241,12 @@ var _ = Describe("The end of a clock", func() {
 			svc, _ := start(ctx)
 			deleteChannels(ctx, svc, a)
 			Eventually(drops).WithArguments(ctx).Should(BeEmpty())
-			removed(ctx, a)
+			removed(a)
 			Expect(isClock()).To(BeTrue())
 			Expect(values(ctx, b)).To(Equal([]float64{1, 2, 3}))
 			deleteChannels(ctx, svc, b)
 			ended()
-			removed(ctx, b)
-			MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(index)))
+			removed(b)
 		})
 
 		It("Should end the clock in the delete of channels that a script wrote in "+
@@ -253,60 +260,55 @@ var _ = Describe("The end of a clock", func() {
 			svc, _ := start(ctx)
 			deleteChannels(ctx, svc, a, b)
 			Eventually(drops).WithArguments(ctx).Should(BeEmpty())
-			removed(ctx, a, b)
+			removed(a, b)
 			ended()
 		})
 
-		DescribeTable("Should keep an index channel after a delete of the channel "+
-			"that it times", func(ctx SpecContext, recorded bool) {
-			ix := index
-			if !recorded {
-				ix = distchannel.NewKey(node.Identity.HostKey, 900)
-				Expect(node.Storage.TS.CreateChannel(ctx, cesium.Channel{
-					Key:      uint32(ix),
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				})).To(Succeed())
-			}
-			data := distchannel.NewKey(node.Identity.HostKey, 901)
-			Expect(node.Storage.TS.CreateChannel(ctx, cesium.Channel{
-				Key:      uint32(data),
-				Index:    uint32(ix),
-				DataType: telem.Float64T,
-			})).To(Succeed())
-			w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-				Groups: []cesium.Group{{
-					Index: uint32(ix),
-					Keys:  []cesium.ChannelKey{uint32(ix), uint32(data)},
-				}},
-				Start: telem.SecondTS,
-			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(
-				[]cesium.ChannelKey{uint32(ix), uint32(data)},
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(1, 2, 3),
-					telem.NewSeriesV(1.0, 2.0, 3.0),
-				},
-			), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
-			drop := channel.PendingDrop{Key: uuid.New(), Keys: []channel.Key{data}}
-			Expect(gorp.WrapWriter[uuid.UUID, *channel.PendingDrop](node.DB).
-				Set(ctx, &drop)).To(Succeed())
-			start(ctx)
-			Expect(drops(ctx)).To(BeEmpty())
-			removed(ctx, data)
-			Expect(node.Storage.TS.RetrieveChannel(ctx, uint32(ix))).
-				To(HaveField("IsIndex", BeTrue()))
-			Expect(MustSucceed(node.Storage.TS.Read(
-				ctx,
-				telem.TimeRangeMax,
-				uint32(ix),
-			)).Get(uint32(ix)).Len()).To(Equal(int64(3)))
-		},
-			Entry("with its record", true),
-			Entry("whose record is gone", false),
-		)
+		It("Should keep an index channel after a delete of the channel that it times",
+			func(ctx SpecContext) {
+				ix := index
+				data := distchannel.NewKey(node.Identity.HostKey, 901)
+				w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+					Groups: []cesium.Group{{
+						Index: uint32(ix),
+						Keys:  []cesium.ChannelKey{uint32(ix), uint32(data)},
+					}},
+					Types: cesiumtestutil.Types(
+						cesiumtestutil.Channel{
+							Key:      uint32(ix),
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						cesiumtestutil.Channel{
+							Key:      uint32(data),
+							Index:    uint32(ix),
+							DataType: telem.Float64T,
+						},
+					),
+					Start: telem.SecondTS,
+				}))
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(
+					[]cesium.ChannelKey{uint32(ix), uint32(data)},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(1, 2, 3),
+						telem.NewSeriesV(1.0, 2.0, 3.0),
+					},
+				), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
+				drop := channel.PendingDrop{Key: uuid.New(), Keys: []channel.Key{data}}
+				Expect(gorp.WrapWriter[uuid.UUID, *channel.PendingDrop](node.DB).
+					Set(ctx, &drop)).To(Succeed())
+				start(ctx)
+				Expect(drops(ctx)).To(BeEmpty())
+				removed(data)
+				Expect(node.Storage.TS.Keys()).To(ContainElement(liveKey(ix)))
+				Expect(MustSucceed(node.Storage.TS.Read(
+					ctx,
+					telem.TimeRangeMax,
+					uint32(ix),
+				)).Get(uint32(ix)).Len()).To(Equal(int64(3)))
+			})
 
 		It("Should delete nothing and keep the note when the lookup of the clock's "+
 			"record fails, and end the clock at the next start", func(ctx SpecContext) {
@@ -325,7 +327,7 @@ var _ = Describe("The end of a clock", func() {
 			deleteChannels(ctx, svc, b)
 			Eventually(failed).WithArguments(ctx).Should(HaveLen(1))
 			Expect(drops(ctx)).To(HaveLen(1))
-			MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(b)))
+			Expect(node.Storage.TS.Keys()).To(ContainElement(liveKey(b)))
 			Expect(isClock()).To(BeTrue())
 			stop()
 			Expect(gorp.WrapWriter[channel.Key, *channel.Channel](node.DB).
@@ -333,12 +335,12 @@ var _ = Describe("The end of a clock", func() {
 			start(ctx)
 			Expect(drops(ctx)).To(BeEmpty())
 			Expect(failed(ctx)).To(BeEmpty())
-			removed(ctx, b)
+			removed(b)
 			ended()
 		})
 
-		It("Should delete the channels and keep the clock when a part that holds "+
-			"its users stays unreadable", func(ctx SpecContext) {
+		It("Should keep the drop of a channel that only an unreadable part holds, and "+
+			"delete it at the next start once the part reads", func(ctx SpecContext) {
 			write(ctx, seconds(10, 11), a, b)
 			// The open segment of w keeps the clock in memory, while the switches move
 			// the only record of b on it to a part.
@@ -366,12 +368,33 @@ var _ = Describe("The end of a clock", func() {
 				MatchError(ErrFault),
 				MatchError(ContainSubstring("users of clock")),
 			)))
-			svc, _ := start(ctx)
+			// Storage cannot tell whether b holds the stamps of other keys, so it keeps
+			// b.
+			svc, stop := start(ctx)
 			deleteChannels(ctx, svc, a, b)
-			Eventually(drops).WithArguments(ctx).Should(BeEmpty())
+			Eventually(failed).WithArguments(ctx).Should(HaveLen(1))
+			Expect(drops(ctx)).To(HaveLen(1))
+			removed(a)
+			Expect(node.Storage.TS.Keys()).To(ContainElement(liveKey(b)))
+			stop()
+			tsFS.SetOptions()
+			start(ctx)
+			Expect(drops(ctx)).To(BeEmpty())
 			Expect(failed(ctx)).To(BeEmpty())
-			removed(ctx, a, b)
-			Expect(isClock()).To(BeTrue())
+			removed(a, b)
+			// The drop of a ended at the first start, so storage tries the removal of a
+			// again only at its next delete or its next Open. The clock waits for a.
+			Expect(
+				node.Storage.TS.WaitRemoved(ctx, []cesium.ChannelKey{uint32(clock)}),
+			).
+				To(SatisfyAll(
+					Satisfy(func(err error) bool {
+						return errors.Is(err, cesium.ErrRemoveFailed)
+					}),
+					MatchError(ContainSubstring(fmt.Sprintf("channel <%d>", a))),
+				))
+			Expect(node.Storage.TS.Delete([]cesium.ChannelKey{uint32(a)})).To(Succeed())
+			ended()
 		})
 
 		It("Should end the clock at the start after a crash between the commit of "+
@@ -384,7 +407,7 @@ var _ = Describe("The end of a clock", func() {
 			Expect(isClock()).To(BeTrue())
 			start(ctx)
 			Expect(drops(ctx)).To(BeEmpty())
-			removed(ctx, a, b)
+			removed(a, b)
 			ended()
 		})
 	})
@@ -394,22 +417,15 @@ var _ = Describe("The end of a clock", func() {
 			"the last one", func(ctx SpecContext) {
 			p := distchannel.NewKey(node.Identity.HostKey, 900)
 			q := distchannel.NewKey(node.Identity.HostKey, 901)
-			for _, k := range []channel.Key{p, q} {
-				Expect(node.Storage.TS.CreateChannel(ctx, cesium.Channel{
-					Key:      uint32(k),
-					Index:    uint32(index),
-					DataType: telem.Float64T,
-				})).To(Succeed())
-			}
 			write(ctx, seconds(1, 2, 3), p, q)
 			Expect(channel.Purge(ctx, node.DB, node.Storage.TS, []channel.Key{p})).
 				To(BeEmpty())
-			removed(ctx, p)
+			removed(p)
 			Expect(isClock()).To(BeTrue())
 			Expect(values(ctx, q)).To(Equal([]float64{1, 2, 3}))
 			Expect(channel.Purge(ctx, node.DB, node.Storage.TS, []channel.Key{q})).
 				To(BeEmpty())
-			removed(ctx, q)
+			removed(q)
 			ended()
 		})
 	})

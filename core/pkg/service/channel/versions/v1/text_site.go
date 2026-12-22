@@ -88,7 +88,13 @@ func (s TextSite) Report(holder string) (message, description string) {
 				"write the new name in the text.",
 			where, s.Name, at,
 		)
+	default:
+		return s.reportKept(noun, holder, at)
 	}
+}
+
+// reportKept is Report for a site with no Dash, in the text of the noun named holder.
+func (s TextSite) reportKept(noun, holder, at string) (message, description string) {
 	why, fix := "the text does not parse, or its names do not bind",
 		"Edit the text so that it reads the channel."
 	switch {
@@ -103,10 +109,10 @@ func (s TextSite) Report(holder string) (message, description string) {
 	}
 	if s.Name == s.NewName {
 		return "Kept a channel name without quotes in text", fmt.Sprintf(
-			"%s uses channel %q without quotes at %s. The upgrade did not add them, "+
-				"because %s. To use the channel, write %s there, or its path when the "+
-				"channel is in a folder.",
-			where, s.Name, at, why, parser.QuotePath(s.Name),
+			"The text of %s %q uses channel %q without quotes at %s. The upgrade did "+
+				"not add them, because %s. To use the channel, write %s there, or its "+
+				"path when the channel is in a folder.",
+			noun, holder, s.Name, at, why, parser.QuotePath(s.Name),
 		)
 	}
 	return "Kept an old channel name in text", fmt.Sprintf(
@@ -129,7 +135,7 @@ func textSiteKey(s TextSite) []byte {
 	)
 }
 
-// stageTextSite records site for the report of the upgrade.
+// stageTextSite records site for the report and the path pass of the upgrade.
 func stageTextSite(ctx context.Context, tx kv.ReadWriter, site TextSite) error {
 	value, err := json.Marshal(site)
 	if err != nil {
@@ -159,9 +165,9 @@ func StagedTextSites(r kv.Reader) (sites []TextSite, err error) {
 	return sites, iter.Error()
 }
 
-// HeldNames returns the old names of renamed channels that the staged sites leave in
-// the text of each holder. Another channel can hold such a name after the upgrade.
-func HeldNames(r kv.Reader) (map[resource.ID]set.Set[string], error) {
+// StagedOldNames returns the old names of renamed channels that the staged sites leave
+// in the text of each holder. Another channel can hold such a name after the upgrade.
+func StagedOldNames(r kv.Reader) (map[resource.ID]set.Set[string], error) {
 	sites, err := StagedTextSites(r)
 	if err != nil {
 		return nil, err

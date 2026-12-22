@@ -18,15 +18,18 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("The relay of an auto commit session", func() {
@@ -37,7 +40,7 @@ var _ = Describe("The relay of an auto commit session", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		r = newTestRelay(10_000)
-		db = mustOpenRelayDB(ctx, true, r)
+		db = mustOpenRelayDB(ctx, r)
 		idx, data = db.createIndexed(ctx, telem.Int64T)
 	})
 	// openWith opens a session of name in mode on keys from start at auths, which auto
@@ -141,42 +144,207 @@ var _ = Describe("The relay of an auto commit session", func() {
 		return clock, c
 	}
 
-	DescribeTable("Should relay its stamps before another session can write data on "+
-		"them", func(ctx SpecContext, mode writer.Mode) {
-		clock := open(ctx, "clock", writer.ModePersistStream, idx)
-		Expect(clock.Write(clockAt(10))).To(BeTrue())
-		Expect(next(ctx).Get(channel.Key(idx)).Series).
-			To(ConsistOf(MatchSeriesData(telem.NewSeriesSecondsTSV(10))))
-		d := open(ctx, "data", mode, data)
-		var (
-			visible []byte
-			wrote   bool
-		)
-		r.onSend(func() {
-			defer GinkgoRecover()
-			visible = stamps(ctx)
-			wrote = MustSucceed(d.Write(values(data, 1, 2, 3)))
-		})
-		Expect(clock.Write(clockAt(11, 12))).To(BeTrue())
-		Expect(wrote).To(BeTrue())
-		Expect(visible).To(Equal(secondsAt(10)))
-		repeat := next(ctx)
-		Expect(repeat.Get(channel.Key(data)).Data()).
-			To(Equal(telem.NewSeriesV[int64](1, 2, 3).Data))
-		Expect(repeat.Get(channel.Key(idx)).Series).
-			To(ConsistOf(MatchSeriesData(telem.NewSeriesSecondsTSV(10))))
-		Expect(next(ctx).Get(channel.Key(idx)).Series).
-			To(ConsistOf(MatchSeriesData(telem.NewSeriesSecondsTSV(11, 12))))
-		Expect(stamps(ctx)).To(Equal(secondsAt(10, 11, 12)))
-		Expect(d.Close()).To(Succeed())
-		Expect(clock.Close()).To(Succeed())
-	},
+	DescribeTable(
+		"Should store its stamps before it relays them, and relay them before "+
+			"another session that writes data on them",
+		func(ctx SpecContext, mode writer.Mode) {
+			clock := open(ctx, "clock", writer.ModePersistStream, idx)
+			Expect(clock.Write(clockAt(10))).To(BeTrue())
+			Expect(next(ctx).Get(channel.Key(idx)).Series).
+				To(ConsistOf(MatchSeriesData(telem.NewSeriesSecondsTSV(10))))
+			d := open(ctx, "data", mode, data)
+			var (
+				visible []byte
+				dWrites <-chan bool
+			)
+			r.onSend(func() {
+				defer GinkgoRecover()
+				visible = stamps(ctx)
+				dWrites = write(d, values(data, 1, 2, 3))
+				// Cesium gives d the stamps 11 and 12 that clock stored, so d waits for
+				// the relay of clock.
+				Consistently(dWrites, 200*time.Millisecond).ShouldNot(Receive())
+			})
+			Expect(clock.Write(clockAt(11, 12))).To(BeTrue())
+			Eventually(ctx, dWrites).Should(Receive(BeTrue()))
+			Expect(visible).To(Equal(secondsAt(10, 11, 12)))
+			Expect(next(ctx).Get(channel.Key(idx)).Series).
+				To(ConsistOf(MatchSeriesData(telem.NewSeriesSecondsTSV(11, 12))))
+			repeat := next(ctx)
+			Expect(repeat.Get(channel.Key(data)).Data()).
+				To(Equal(telem.NewSeriesV[int64](1, 2, 3).Data))
+			Expect(repeat.Get(channel.Key(idx)).Data()).To(Equal(secondsAt(10, 11, 12)))
+			Expect(stamps(ctx)).To(Equal(secondsAt(10, 11, 12)))
+			Expect(d.Close()).To(Succeed())
+			Expect(clock.Close()).To(Succeed())
+		},
 		Entry("with the data on an own writer", writer.ModeStreamOnly),
 		Entry("with two sessions on shared writers", writer.ModePersistStream),
 	)
 
-	It("Should relay the stamps of a clock that a session of data takes before it "+
-		"commits them", func(ctx SpecContext) {
+	It("Should store each frame before it relays it", func(ctx SpecContext) {
+		other := GenerateChannelKey()
+		Expect(db.CreateChannel(
+			ctx,
+			cesiumtestutil.Channel{Key: other, Index: idx, DataType: telem.Int64T},
+		)).To(Succeed())
+		clock := open(ctx, "clock", writer.ModePersistStream, idx, data)
+		d := open(ctx, "other", writer.ModePersistStream, other)
+		// stored returns the bytes of key that reads can see in the span of the frames.
+		stored := func(key cesium.ChannelKey) []byte {
+			GinkgoHelper()
+			span := (10 * telem.SecondTS).Range(13 * telem.SecondTS)
+			return MustSucceed(db.Read(ctx, span, key)).Get(key).Data()
+		}
+		var clockStored, dataStored, otherStored []byte
+		r.onSend(func() {
+			defer GinkgoRecover()
+			clockStored, dataStored = stored(idx), stored(data)
+		})
+		Expect(clock.Write(frame.NewMulti(
+			[]channel.Key{channel.Key(idx), channel.Key(data)},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11, 12),
+				telem.NewSeriesV[int64](1, 2, 3),
+			},
+		))).To(BeTrue())
+		Expect(clockStored).To(Equal(secondsAt(10, 11, 12)))
+		Expect(dataStored).To(Equal(telem.NewSeriesV[int64](1, 2, 3).Data))
+		next(ctx)
+		// A session of data alone relays the stamps of its samples too.
+		r.onSend(func() {
+			defer GinkgoRecover()
+			otherStored = stored(other)
+		})
+		Expect(d.Write(values(other, 4, 5, 6))).To(BeTrue())
+		Expect(otherStored).To(Equal(telem.NewSeriesV[int64](4, 5, 6).Data))
+		repeat := next(ctx)
+		Expect(repeat.Get(channel.Key(other)).Data()).
+			To(Equal(telem.NewSeriesV[int64](4, 5, 6).Data))
+		Expect(repeat.Get(channel.Key(idx)).Data()).To(Equal(secondsAt(10, 11, 12)))
+		Expect(d.Close()).To(Succeed())
+		Expect(clock.Close()).To(Succeed())
+	})
+
+	It("Should relay nothing and fail the session when the commit of a write fails",
+		func(ctx SpecContext) {
+			src, a, v := GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
+			Expect(db.CreateChannel(
+				ctx,
+				cesiumtestutil.Channel{Key: src, Index: idx, DataType: telem.Int64T},
+				cesiumtestutil.Channel{Key: a, Index: idx, DataType: telem.Int64T},
+				virtualChannel(v),
+			)).To(Succeed())
+			s := openWith(
+				ctx,
+				"source",
+				writer.ModePersistStream,
+				5*telem.SecondTS,
+				[]cesium.ChannelKey{idx, src},
+			)
+			Expect(s.Write(frame.NewMulti(
+				[]channel.Key{channel.Key(idx), channel.Key(src)},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(5, 6),
+					telem.NewSeriesV[int64](1, 2),
+				},
+			))).To(BeTrue())
+			next(ctx)
+			// w takes its time from src from 7 seconds, which src does not stamp yet.
+			w := MustSucceed(db.svc.Open(ctx, writer.Config{
+				ControlSubject: control.Subject{
+					Key:  "time-of",
+					Name: "time-of",
+				},
+				Keys:                     channel.Keys{channel.Key(a), channel.Key(v)},
+				TimeOf:                   channel.Key(src),
+				Start:                    7 * telem.SecondTS,
+				Mode:                     writer.ModePersistStream,
+				EnableAutoCommit:         new(true),
+				AutoIndexPersistInterval: telem.Hour,
+				Sync:                     new(true),
+			}))
+			Expect(w.Write(values(a, 1, 2))).To(BeTrue())
+			next(ctx)
+			// No writer of src can stamp 7 seconds once s closes, so the next commit of
+			// w fails.
+			Expect(s.Close()).To(Succeed())
+			noSample := SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(func(err error) bool {
+					return errors.Is(err, cesium.ErrNoSampleAtStart)
+				}, "is cesium.ErrNoSampleAtStart"),
+			)
+			Expect(w.Write(frame.NewMulti(
+				[]channel.Key{channel.Key(a), channel.Key(v)},
+				[]telem.Series{
+					telem.NewSeriesV[int64](3, 4),
+					telem.NewSeriesV[int64](9),
+				},
+			))).Error().To(noSample)
+			Expect(w.Close()).To(noSample)
+			Expect(db.writes.Outlet()).ToNot(Receive())
+		})
+
+	It("Should let two sessions that each write one clock and data on the other write "+
+		"at once, and relay each stamp before a write of data relays it again",
+		func(ctx SpecContext) {
+			idxY, dataY := db.createIndexed(ctx, telem.Int64T)
+			Expect(idx).To(BeNumerically("<", idxY))
+			// x lists the lower clock first, and y lists the higher clock first.
+			x := openAt(ctx, "x", []cesium.ChannelKey{idx, dataY})
+			y := openAt(ctx, "y", []cesium.ChannelKey{idxY, data})
+			const writes = 50
+			writeAll := func(
+				w *writer.Writer,
+				clock, other cesium.ChannelKey,
+				done chan<- struct{},
+			) {
+				defer GinkgoRecover()
+				defer close(done)
+				for i := range writes {
+					Expect(w.Write(frame.NewMulti(
+						[]channel.Key{channel.Key(clock), channel.Key(other)},
+						[]telem.Series{
+							telem.NewSeriesSecondsTSV(telem.TimeStamp(10 + i)),
+							telem.NewSeriesV(int64(i)),
+						},
+					))).To(BeTrue())
+				}
+			}
+			xDone, yDone := make(chan struct{}), make(chan struct{})
+			go writeAll(x, idx, dataY, xDone)
+			go writeAll(y, idxY, data, yDone)
+			Eventually(xDone, 10*time.Second).Should(BeClosed())
+			Eventually(yDone, 10*time.Second).Should(BeClosed())
+			seen := map[cesium.ChannelKey]set.Set[string]{
+				idx:  make(set.Set[string]),
+				idxY: make(set.Set[string]),
+			}
+			for range 2 * writes {
+				var res relay.Response
+				Eventually(ctx, db.writes.Outlet()).Should(Receive(&res))
+				for clock, stamped := range seen {
+					repeated := res.Repeats.Contains(channel.Key(clock))
+					for _, series := range res.Frame.Get(channel.Key(clock)).Series {
+						for i := range int(series.Len()) {
+							stamp := string(series.At(i))
+							if repeated {
+								Expect(stamped.Contains(stamp)).To(BeTrue())
+							} else {
+								stamped.Add(stamp)
+							}
+						}
+					}
+				}
+			}
+			Expect(x.Close()).To(Succeed())
+			Expect(y.Close()).To(Succeed())
+			Expect(stamps(ctx)).To(HaveLen(8 * writes))
+		})
+
+	It("Should commit the stamps of a clock that a session of data takes before it "+
+		"relays them", func(ctx SpecContext) {
 		clock := open(ctx, "clock", writer.ModePersistStream, idx)
 		Expect(clock.Write(clockAt(10, 11, 12))).To(BeTrue())
 		Expect(clock.Close()).To(Succeed())
@@ -191,7 +359,7 @@ var _ = Describe("The relay of an auto commit session", func() {
 			[]channel.Key{channel.Key(idx), channel.Key(data)},
 			[]telem.Series{telem.NewSeriesSecondsTSV(20), telem.NewSeriesV[int64](4)},
 		))).To(BeTrue())
-		Expect(visible).To(Equal(secondsAt(10, 11, 12)))
+		Expect(visible).To(Equal(secondsAt(10, 11, 12, 20)))
 		Expect(stamps(ctx)).To(Equal(secondsAt(10, 11, 12, 20)))
 		Expect(d.Close()).To(Succeed())
 	})
@@ -221,11 +389,11 @@ var _ = Describe("The relay of an auto commit session", func() {
 	It("Should relay the stamps of the holder of a clock before a session that takes "+
 		"the whole clock relays its own", func(ctx SpecContext) {
 		shared := GenerateChannelKey()
-		Expect(db.CreateChannel(ctx, cesium.Channel{
+		Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
 			Key:         shared,
 			IsIndex:     true,
 			DataType:    telem.TimestampT,
-			Concurrency: cesium.Concurrency(control.ConcurrencyShared),
+			Concurrency: cesiumtestutil.Concurrency(control.ConcurrencyShared),
 		})).To(Succeed())
 		at := func(seconds ...telem.TimeStamp) frame.Frame {
 			return frame.NewUnary(
@@ -263,7 +431,7 @@ var _ = Describe("The relay of an auto commit session", func() {
 		"relay fails", func(ctx SpecContext) {
 		// The relay holds one frame that no one reads, so the next send waits.
 		r = newTestRelay(1)
-		db = mustOpenRelayDB(ctx, true, r)
+		db = mustOpenRelayDB(ctx, r)
 		idx, data = db.createIndexed(ctx, telem.Int64T)
 		clockCtx, cancel := context.WithCancel(ctx)
 		DeferCleanup(cancel)
@@ -306,43 +474,56 @@ var _ = Describe("The relay of an auto commit session", func() {
 		}
 	})
 
-	It("Should let a write that waits for a leased channel go on while the session "+
-		"that lost it waits for the relay of a clock", func(ctx SpecContext) {
-		v := GenerateChannelKey()
-		Expect(db.CreateChannel(ctx, virtualChannel(v))).To(Succeed())
-		clock, c := openHolders(ctx, ctx)
-		b := openAt(ctx, "b", []cesium.ChannelKey{data, v}, 200, 1)
-		var bWrites <-chan bool
-		r.onSend(func() {
-			defer GinkgoRecover()
-			bWrites = write(b, frame.NewMulti(
-				[]channel.Key{channel.Key(data), channel.Key(v)},
-				[]telem.Series{
-					telem.NewSeriesV[int64](2, 3),
-					telem.NewSeriesV[int64](7),
-				},
-			))
-			Consistently(bWrites, 200*time.Millisecond).ShouldNot(Receive())
-			// h takes v from the write of b in flight, so the write of h waits until b
-			// drops v. b drops it while it waits for the relay of clock, which this
-			// hook holds until h writes.
-			h := openAt(ctx, "h", []cesium.ChannelKey{v}, 2)
-			Eventually(ctx, write(h, values(v, 8))).Should(Receive(BeTrue()))
-			Expect(h.Close()).To(Succeed())
-		})
-		Expect(clock.Write(clockAt(11, 12))).To(BeTrue())
-		// b lost v during its write, so the write refuses it.
-		Eventually(ctx, bWrites).Should(Receive(BeFalse()))
-		expectSeries(next(ctx), v, telem.NewSeriesV[int64](8))
-		expectSeries(next(ctx), idx, telem.NewSeriesSecondsTSV(11, 12))
-		repeat := next(ctx)
-		expectSeries(repeat, data, telem.NewSeriesV[int64](2, 3))
-		expectSeries(repeat, idx, telem.NewSeriesSecondsTSV(11, 12))
-		Expect(repeat.Get(channel.Key(v)).Series).To(BeEmpty())
-		Expect(b.Close()).To(Succeed())
-		Expect(c.Close()).To(Succeed())
-		Expect(clock.Close()).To(Succeed())
-	})
+	DescribeTable("Should let a write that waits for a leased channel go on while the "+
+		"session that lost it waits for the relay of a clock",
+		func(ctx SpecContext, takes bool) {
+			v := GenerateChannelKey()
+			Expect(db.CreateChannel(ctx, virtualChannel(v))).To(Succeed())
+			clock, c := openHolders(ctx, ctx)
+			b := openAt(ctx, "b", []cesium.ChannelKey{data, v}, 200, 1)
+			first := telem.TimeStamp(11)
+			if !takes {
+				Expect(clock.Write(clockAt(first))).To(BeTrue())
+				next(ctx)
+				Expect(b.Write(values(data, 2))).To(BeTrue())
+				next(ctx)
+				first++
+			}
+			var bWrites <-chan bool
+			r.onSend(func() {
+				defer GinkgoRecover()
+				bWrites = write(b, frame.NewMulti(
+					[]channel.Key{channel.Key(data), channel.Key(v)},
+					[]telem.Series{
+						telem.NewSeriesV[int64](3, 4),
+						telem.NewSeriesV[int64](7),
+					},
+				))
+				Consistently(bWrites, 200*time.Millisecond).ShouldNot(Receive())
+				// h takes v from the write of b in flight, so the write of h waits
+				// until b drops v. b drops it while it waits for the relay of clock,
+				// which this hook holds until h writes.
+				h := openAt(ctx, "h", []cesium.ChannelKey{v}, 2)
+				Eventually(ctx, write(h, values(v, 8))).Should(Receive(BeTrue()))
+				Expect(h.Close()).To(Succeed())
+			})
+			Expect(clock.Write(clockAt(first, first+1))).To(BeTrue())
+			// b lost v during its write, so the write refuses it.
+			Eventually(ctx, bWrites).Should(Receive(BeFalse()))
+			expectSeries(next(ctx), v, telem.NewSeriesV[int64](8))
+			relayed := telem.NewSeriesSecondsTSV(first, first+1)
+			expectSeries(next(ctx), idx, relayed)
+			repeat := next(ctx)
+			expectSeries(repeat, data, telem.NewSeriesV[int64](3, 4))
+			expectSeries(repeat, idx, relayed)
+			Expect(repeat.Get(channel.Key(v)).Series).To(BeEmpty())
+			Expect(b.Close()).To(Succeed())
+			Expect(c.Close()).To(Succeed())
+			Expect(clock.Close()).To(Succeed())
+		},
+		Entry("before it takes a data channel from another session", true),
+		Entry("whose stamps its own data channel repeats", false),
+	)
 
 	It("Should let a session take a data channel from another session while the "+
 		"holder of the clock writes back to back", func(ctx SpecContext) {
@@ -444,11 +625,15 @@ var _ = Describe("The relay of an auto commit session", func() {
 			GenerateChannelKey(), GenerateChannelKey()
 		Expect(db.CreateChannel(
 			ctx,
-			cesium.Channel{Key: idxY, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: ax, Index: idx, DataType: telem.Int64T},
-			cesium.Channel{Key: bx, Index: idx, DataType: telem.Int64T},
-			cesium.Channel{Key: ay, Index: idxY, DataType: telem.Int64T},
-			cesium.Channel{Key: by, Index: idxY, DataType: telem.Int64T},
+			cesiumtestutil.Channel{
+				Key:      idxY,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			},
+			cesiumtestutil.Channel{Key: ax, Index: idx, DataType: telem.Int64T},
+			cesiumtestutil.Channel{Key: bx, Index: idx, DataType: telem.Int64T},
+			cesiumtestutil.Channel{Key: ay, Index: idxY, DataType: telem.Int64T},
+			cesiumtestutil.Channel{Key: by, Index: idxY, DataType: telem.Int64T},
 		)).To(Succeed())
 		Expect(idx).To(BeNumerically("<", idxY))
 		for _, clock := range []cesium.ChannelKey{idx, idxY} {

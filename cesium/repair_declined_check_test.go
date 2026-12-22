@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -35,11 +36,26 @@ var _ = Describe("Repair check of a declined repair", func() {
 			db := MustSucceed(cesium.Open(ctx, "", opts...))
 			stop := StartRun(db.Run)
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-			)).To(Succeed())
+			keys := []cesium.ChannelKey{idx, data}
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    idx,
+				Start:    telem.SecondTS,
+				Types: testutil.Types(
+					testutil.Channel{
+						Key:      idx,
+						IsIndex:  true,
+						DataType: telem.TimestampT,
+					},
+					testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+				),
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(1),
+				telem.NewSeriesV[int64](1),
+			}), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
 			var newest uint64

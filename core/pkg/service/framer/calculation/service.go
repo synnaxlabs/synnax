@@ -630,6 +630,7 @@ func (s *Service) updateCalculation(
 func (s *Service) openCalculator(
 	ctx context.Context,
 	mod compiler.Module,
+	timeKeys *calculator.TimeKeys,
 ) (*calculator.Calculator, error) {
 	failed, err := s.cfg.ChannelGraph.Failed(ctx, mod.Channel.Key())
 	if err != nil {
@@ -638,8 +639,9 @@ func (s *Service) openCalculator(
 	calc, err := calculator.Open(
 		ctx,
 		calculator.Config{
-			Module: mod,
-			Failed: failed,
+			Module:   mod,
+			TimeKeys: timeKeys,
+			Failed:   failed,
 			Load: func(
 				ctx context.Context,
 				ch channel.Channel,
@@ -735,9 +737,12 @@ func (s *Service) updateGroup(
 			return err
 		}
 	}
-	calculators := make([]*calculator.Calculator, len(mods))
+	var (
+		calculators = make([]*calculator.Calculator, len(mods))
+		timeKeys    calculator.TimeKeys
+	)
 	for i, m := range mods {
-		calc, err := s.openCalculator(ctx, m)
+		calc, err := s.openCalculator(ctx, m, &timeKeys)
 		if err != nil {
 			return errors.Join(err, calculator.Group(calculators[:i]).Close(ctx))
 		}

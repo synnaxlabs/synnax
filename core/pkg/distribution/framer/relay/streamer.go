@@ -130,9 +130,9 @@ func (s *streamer) setKeys(keys, untimed channel.Keys) {
 
 // accepts reports whether r comes from a group the streamer does not exclude, and holds
 // any of the streamer's channels or the time series of a clock that the streamer is
-// owed. It returns r with its owed clocks and the stamps that the streamer already got
-// of the clocks that r repeats, and owes the clocks that the kept series of r go past.
-// A change to the streamer's keys clears every owed clock.
+// owed. It returns r with its owed clocks and, unless r is Aligned, the stamps that the
+// streamer already got of the clocks that r repeats. It owes the clocks that the kept
+// series of r go past. A change to the streamer's keys clears every owed clock.
 func (s *streamer) accepts(r Response) (Response, bool) {
 	if r.Group != 0 && slices.Contains(s.excludeGroups, r.Group) {
 		return r, false
@@ -143,7 +143,7 @@ func (s *streamer) accepts(r Response) (Response, bool) {
 		s.owedFor = ks
 	}
 	r.owed = s.owed.settle(r.Frame, nil)
-	if len(r.Repeats) > 0 {
+	if len(r.Repeats) > 0 && !r.Aligned {
 		r.sent = s.owed.repeated(r.Frame, r.Repeats)
 	}
 	if len(r.owed) > 0 {

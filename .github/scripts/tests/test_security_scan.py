@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from scripts_common import stub_env
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = Path(__file__).parents[1] / "security_scan.sh"
 SARIF = '{"runs": []}'
@@ -46,11 +46,8 @@ def test_should_write_sarif_log_and_exit_code_per_scan(
     repo: Path, tmp_path: Path
 ) -> None:
     """Should run each scanner once per target and keep its output out of stdout."""
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    for name, body in FAKES.items():
-        (bin_dir / name).write_text(f"#!/bin/sh\n{body}\n")
-        (bin_dir / name).chmod(0o755)
+    stubs = {name: f"#!/bin/sh\n{body}\n" for name, body in FAKES.items()}
+    bin_dir = write_stubs(tmp_path / "bin", stubs)
     out = tmp_path / "out"
     env = stub_env(bin_dir)
     done = subprocess.run(

@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -26,12 +27,14 @@ import (
 )
 
 var _ = Describe("Recovery reads of the pointer log", func() {
+	types := testutil.Types(
+		testutil.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
+	)
 	open := func(ctx context.Context, fs xfs.FS, size telem.Size) (*cesium.DB, error) {
 		return cesium.Open(
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(size),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		)
@@ -41,16 +44,16 @@ var _ = Describe("Recovery reads of the pointer log", func() {
 		func(ctx SpecContext, size telem.Size) {
 			fs := xfs.NewMem()
 			stamps := []telem.TimeStamp{1 * telem.SecondTS, 2 * telem.SecondTS}
-			for i, stamp := range stamps {
+			for _, stamp := range stamps {
 				db := MustSucceed(open(ctx, fs, size))
 				stop := StartRun(db.Run)
-				if i == 0 {
-					Expect(db.CreateChannel(ctx, cesium.Channel{
-						Key: 1, IsIndex: true, DataType: telem.TimestampT,
-					})).To(Succeed())
-				}
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: []cesium.ChannelKey{1}, Start: stamp, Clock: 1,
+					Channels: []cesium.ChannelKey{
+						1,
+					},
+					Start: stamp,
+					Clock: 1,
+					Types: types,
 				}))
 				MustSucceed2(w.Write(ctx, telem.MultiFrame(
 					[]cesium.ChannelKey{1},
@@ -84,11 +87,9 @@ var _ = Describe("Recovery reads of the pointer log", func() {
 		fs := xfs.NewMem()
 		db := MustSucceed(open(ctx, fs, minLogFileSize))
 		stop := StartRun(db.Run)
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key: 1, IsIndex: true, DataType: telem.TimestampT,
-		})).To(Succeed())
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{1}, Start: telem.SecondTS, Clock: 1,
+			Types: types,
 		}))
 		// Each commit syncs a frame of one block, so 1,000 commits pass three quarters
 		// of the log and switch it.

@@ -273,15 +273,18 @@ describe("Feed.subscribe", () => {
   });
 
   describe("calculated", () => {
-    it("should draw the index of a calculated channel", async () => {
+    it("should draw a calculated channel on the time of its primary's clock", async () => {
       const core = createCore({ derived: true });
       const feed = core.openFeed(OPTIONS);
-      const key = core.calculatedIndex!.key;
+      const key = core.calculated!.key;
       const span = TimeSpan.seconds(30);
       const sub = feed.subscribe(raw([key], span));
       const stop = tick(core);
       try {
-        await settled(core, sub, key, span);
+        const series = await settledData(core, sub, key, span);
+        const time = sub.value(key).time;
+        expect(time?.series.map((s) => s.length)).toEqual(series.map((s) => s.length));
+        expectComplete(Array.from(time!) as bigint[]);
       } finally {
         stop();
         sub.close();

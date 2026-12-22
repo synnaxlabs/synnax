@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -34,6 +35,7 @@ var _ = Describe("Skip guard", func() {
 		fr     cesium.Frame
 		fr2    cesium.Frame
 		noSkip = func(cesium.ChannelKey) bool { return false }
+		types  map[cesium.ChannelKey]telem.DataType
 	)
 	BeforeEach(func() {
 		DeferCleanup(func() { db, w, w2, it = nil, nil, nil, nil })
@@ -42,9 +44,10 @@ var _ = Describe("Skip guard", func() {
 		db = mustOpenDBOnFS(ctx, xfs.NewMem())
 		index = GenerateChannelKey()
 		data := GenerateChannelKey()
-		createWithIndex(ctx, db, index, data, telem.Int64T)
+		types = testutil.Types(withIndex(index, data, telem.Int64T)...)
 		keys := []cesium.ChannelKey{index, data}
 		w = DeferCloseContext(MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Channels: keys,
 			Clock:    index,
 			Start:    10 * telem.SecondTS,
@@ -54,11 +57,9 @@ var _ = Describe("Skip guard", func() {
 			telem.NewSeriesV[int64](1, 2),
 		})
 		index2 = GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: index2, IsIndex: true, DataType: telem.TimestampT},
-		)).To(Succeed())
+		types[index2] = telem.TimestampT
 		w2 = DeferCloseContext(MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Channels: []cesium.ChannelKey{index2},
 			Clock:    index2,
 			Start:    10 * telem.SecondTS,
@@ -80,12 +81,12 @@ var _ = Describe("Skip guard", func() {
 			To(PanicWith("cesium: a skip predicate called into Cesium"))
 	})
 
-	It("Should panic when an end of domain skip calls RetrieveChannel", func(
+	It("Should panic when an end of domain skip calls Keys", func(
 		ctx SpecContext,
 	) {
 		mustWrite(ctx, w, fr)
 		skip := func(cesium.ChannelKey) bool {
-			MustSucceed(db.RetrieveChannel(ctx, index))
+			MustSucceed(db.Keys())
 			return false
 		}
 		Expect(func() { MustSucceed(w.EndDomain(ctx, skip)) }).
@@ -102,18 +103,9 @@ var _ = Describe("Skip guard", func() {
 			Expect(func() { MustSucceed2(w.Write(ctx, fr, skip)) }).
 				To(PanicWith("cesium: a skip predicate called into Cesium"))
 		},
-		Entry("CreateChannel", func(ctx context.Context) {
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key:      GenerateChannelKey(),
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			})).To(Succeed())
-		}),
-		Entry("RetrieveChannel", func(ctx context.Context) {
-			MustSucceed(db.RetrieveChannel(ctx, index))
-		}),
-		Entry("RetrieveChannels", func(ctx context.Context) {
-			MustSucceed(db.RetrieveChannels(ctx, index))
+		Entry("Keys", func(context.Context) { MustSucceed(db.Keys()) }),
+		Entry("SetRecordedClocks", func(context.Context) {
+			db.SetRecordedClocks([]cesium.ChannelKey{index, index2})
 		}),
 		Entry("Read", func(ctx context.Context) {
 			MustSucceed(db.Read(ctx, telem.TimeRangeMax, index))
@@ -150,6 +142,7 @@ var _ = Describe("Skip guard", func() {
 		}),
 		Entry("OpenWriter", func(ctx context.Context) {
 			MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    types,
 				Channels: []cesium.ChannelKey{index2},
 				Clock:    index2,
 				Start:    30 * telem.SecondTS,
@@ -214,10 +207,10 @@ var _ = Describe("Skip guard", func() {
 		"Should let another goroutine call into Cesium while a skip runs",
 		func(ctx SpecContext) {
 			skip := func(cesium.ChannelKey) bool {
-				retrieved := make(chan cesium.Channel, 1)
+				retrieved := make(chan []cesium.StoredKey, 1)
 				go func() {
 					defer GinkgoRecover()
-					retrieved <- MustSucceed(db.RetrieveChannel(ctx, index))
+					retrieved <- MustSucceed(db.Keys())
 				}()
 				Eventually(retrieved).Should(Receive())
 				return false

@@ -49,6 +49,8 @@ type Renames struct {
 	channels map[Key]TextChannel
 	// after holds the key of each renamed channel by its new name.
 	after map[string]Key
+	// given holds each name that the upgrade gave a channel, for a DashRename.
+	given []string
 	// paths holds the path of each channel in a folder, for a PathRename.
 	paths map[Key]string
 	// independent is true for a PathRename: Rewrite keeps only a captured reference
@@ -167,10 +169,10 @@ type Reference struct {
 	// the raw format string around the reference cannot hold the new name, or the
 	// reference is Beside.
 	Kept bool
-	// Beside is true when the rewrite could write the reference, but kept another
-	// reference of Name in the texts of the holder. With only some of them written, the
-	// holder would read the channel, and a compile could not tell that the others read
-	// another one.
+	// Beside is true when the rewrite could write the reference, but OldNames holds
+	// Name, or the rewrite kept another reference of Name in the texts of the holder.
+	// With only some of them written, the holder would read the channel, and a compile
+	// could not tell that the others read another one.
 	Beside bool
 	// Dash is set on a name with a '-' that the upgrade warns about (Dashes), and empty
 	// on any other reference.
@@ -204,9 +206,9 @@ type Rewriter struct {
 	Config parser.Config
 	// Ambient holds the global symbols beside the channels.
 	Ambient []*symbol.Symbol
-	// Hold holds each name that a PathRename keeps in every text, since the name no
-	// longer binds the channel that the text read (HeldNames).
-	Hold set.Set[string]
+	// OldNames holds each name that a PathRename keeps in every text, since the name no
+	// longer binds the channel that the text read (StagedOldNames).
+	OldNames set.Set[string]
 }
 
 // RewriteAll rewrites the text of each of srcs, the texts of one holder, as Rewrite
@@ -252,10 +254,11 @@ func (w Rewriter) RewriteAll(ctx context.Context, srcs []Source) ([]Result, erro
 // When src does not parse or bind, or a symbol that the text declares takes the old
 // name at a reference, Rewrite leaves the text unchanged and marks each reference that
 // it could not write as kept. For a PathRename, Rewrite keeps only each captured
-// reference and writes the others. It also keeps each reference whose new text the raw
-// format string around it cannot hold. It keeps all references of a name, or none.
+// reference and each name in OldNames, and writes the others. It also keeps each
+// reference whose new text the raw format string around it cannot hold. It keeps all
+// references of a name, or none.
 func (w Rewriter) Rewrite(ctx context.Context, src Source) (Result, error) {
-	return w.rewrite(ctx, src, w.Hold)
+	return w.rewrite(ctx, src, w.OldNames)
 }
 
 // rewrite rewrites the text of src as Rewrite does, and for a PathRename keeps each
@@ -283,10 +286,9 @@ func (w Rewriter) rewrite(
 	}
 	base.analyze()
 	var (
-		written   []span
-		captured  bool
-		bare      []Reference
-		bareSpans []span
+		written, bareSpans []span
+		captured           bool
+		bare               []Reference
 	)
 	for i, r := range candidates {
 		if !r.Quoted {

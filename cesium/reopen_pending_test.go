@@ -162,8 +162,12 @@ var _ = Describe("Pending pointer log recovery", func() {
 		timers  chan *time.Timer
 		notices chan error
 		keys    = []cesium.ChannelKey{1}
-		cfg     = cesium.WriterConfig{Clock: 1, Channels: keys}
-		tr      = telem.TimeRange{Start: 1, End: 100}
+		cfg     = cesium.WriterConfig{
+			Clock:    1,
+			Channels: keys,
+			Types:    map[cesium.ChannelKey]telem.DataType{1: telem.TimestampT},
+		}
+		tr = telem.TimeRange{Start: 1, End: 100}
 	)
 	BeforeEach(func() {
 		DeferCleanup(
@@ -189,7 +193,6 @@ var _ = Describe("Pending pointer log recovery", func() {
 	BeforeEach(func(ctx SpecContext) {
 		root = xfs.NewMem()
 		opts = []cesium.Option{
-			cesium.WithPointerLog(),
 			cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 			cesium.WithLogFileSize(telem.Size(log.MinFileSizeAt(log.MinDeleteReserve))),
 		}
@@ -207,9 +210,6 @@ var _ = Describe("Pending pointer log recovery", func() {
 		work, stop := context.WithCancel(ctx)
 		defer stop()
 		done := run(work, first)
-		Expect(first.CreateChannel(ctx, cesium.Channel{
-			Key: 1, IsIndex: true, DataType: telem.TimestampT,
-		})).To(Succeed())
 		writer := MustSucceed(first.OpenWriter(ctx, cfg))
 		frame := telem.UnaryFrame(
 			keys[0],
@@ -450,11 +450,10 @@ var _ = Describe("Pending pointer log recovery", func() {
 				append(opts, cesium.WithClockKeys(lease.take))...,
 			))
 			Eventually(notices).Should(Receive(MatchError(syscall.ENOSPC)))
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: 2, Index: 1, DataType: telem.Int64T,
-			})).To(Succeed())
+			db.SetRecordedClocks([]cesium.ChannelKey{1})
 			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
 				Groups: []cesium.Group{{Keys: []cesium.ChannelKey{2}}},
+				Types:  map[cesium.ChannelKey]telem.DataType{2: telem.Int64T},
 				Start:  telem.SecondTS,
 			})).Error().To(MatchError(syscall.ENOSPC))
 			Expect(lease.count()).To(BeZero())
@@ -468,14 +467,13 @@ var _ = Describe("Pending pointer log recovery", func() {
 		func(ctx SpecContext, unstored bool) {
 			db := MustSucceed(cesium.Open(ctx, "db", opts...))
 			Eventually(notices).Should(Receive(MatchError(syscall.ENOSPC)))
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: 2, Index: 1, DataType: telem.Int64T,
-			})).To(Succeed())
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: 3, Index: 1, DataType: telem.Int64T,
-			})).To(Succeed())
+			db.SetRecordedClocks([]cesium.ChannelKey{1})
 			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
-				Groups:   []cesium.Group{{TimeOf: 2, Keys: []cesium.ChannelKey{3}}},
+				Groups: []cesium.Group{{TimeOf: 2, Keys: []cesium.ChannelKey{3}}},
+				Types: map[cesium.ChannelKey]telem.DataType{
+					2: telem.Int64T,
+					3: telem.Int64T,
+				},
 				Start:    telem.SecondTS,
 				Unstored: unstored,
 			})).Error().To(MatchError(syscall.ENOSPC))

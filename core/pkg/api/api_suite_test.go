@@ -74,9 +74,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	faultyFS = fstestutil.WrapFaultyFS(xfs.NewMem())
 	kv := DeferClose(memkv.New())
 	store := &storage.Layer{
-		PointerLogEnabled: true,
-		KV:                kv,
-		Gorp:              gorp.Wrap(kv),
+		KV:   kv,
+		Gorp: gorp.Wrap(kv),
 		TS: DeferCloseContext(
 			MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faultyFS))),
 		),

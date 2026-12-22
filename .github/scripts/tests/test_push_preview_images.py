@@ -11,7 +11,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from scripts_common import stub_env
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "push_preview_images.sh"
 
@@ -32,11 +32,7 @@ class Runner:
 
     def __init__(self, path: Path) -> None:
         self.path = path
-        bin_dir = path / "bin"
-        bin_dir.mkdir()
-        fake = bin_dir / "docker"
-        fake.write_text(FAKE_DOCKER)
-        fake.chmod(0o755)
+        bin_dir = write_stubs(path / "bin", {"docker": FAKE_DOCKER})
         (path / "calls").touch()
         self.output = path / "output"
         self.output.touch()

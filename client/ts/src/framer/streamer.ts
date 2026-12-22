@@ -284,7 +284,7 @@ class BaseStreamer implements Streamer {
         continue;
       }
       const { keys, series } = res.frame;
-      return this.adapter.adapt(new Frame(keys, series.map(seriesFromPayload)));
+      return this.adapter.adapt(new Frame(keys, series.map(seriesFromPayload)), true);
     }
   }
 

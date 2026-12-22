@@ -21,6 +21,7 @@
 
 #include "driver/bypass/pipeline/factory.h"
 #include "driver/common/common.h"
+#include "driver/common/data_types.h"
 #include "driver/common/sample_clock.h"
 #include "driver/common/status.h"
 #include "driver/errors/errors.h"
@@ -269,6 +270,7 @@ class ReadTask final : public driver::task::Task {
 
         [[nodiscard]] synnax::framer::WriterConfig writer_config() const {
             auto cfg = this->internal->writer_config();
+            name_data_types(cfg, this->internal->channels());
             if (cfg.subject.key.empty())
                 cfg.subject.key = this->p.state.task.key.to_string();
             if (cfg.subject.name.empty()) cfg.subject.name = this->p.name();

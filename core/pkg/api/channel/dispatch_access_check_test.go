@@ -16,9 +16,11 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apicalculation "github.com/synnaxlabs/synnax/pkg/api/calculation"
+	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -27,8 +29,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -99,6 +104,48 @@ func calculationOf(ctx context.Context, output channel.Key) calculation.Calculat
 }
 
 var _ = Describe("Dispatch access check", func() {
+	It("Should not name a line plot that the subject cannot retrieve when a new data "+
+		"type changes the x axis of the plot", func(ctx SpecContext) {
+		u := MustSucceed(rbactestutil.CreateUser(
+			ctx,
+			db,
+			rbacSvc,
+			userSvc,
+			user.User{Name: "retype-" + uuid.New().String()},
+		))
+		x := createChannel(ctx, telem.Float32T)
+		proj := project.Project{Name: "retype"}
+		plot := lineplot.LinePlot{
+			Name:     "hidden",
+			Channels: lineplot.Channels{X1: new(x.Key())},
+		}
+		plot.Axes.X1.Kind = lineplot.XAxisKind{Variant: lineplot.ValueXAxisKind{}}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
+				return err
+			}
+			plot.Project = &proj.Key
+			plot = defaults.Fill(plot)
+			return layer.LinePlot.NewWriter(tx).Create(ctx, &plot)
+		})).To(Succeed())
+		grantOn(
+			ctx,
+			u.ResourceID(),
+			[]access.Action{access.ActionRetrieve, access.ActionUpdate},
+			channel.ResourceID(x.Key()),
+		)
+		Expect(dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
+			Key: x.Key(),
+			Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{
+				Path:  []string{"data_type"},
+				Value: telem.TimestampT,
+			})},
+		})).Error().To(SatisfyAll(
+			MatchError(access.ErrDenied),
+			Not(MatchError(ContainSubstring(plot.Key.String()))),
+		))
+	})
+
 	It("Should refuse a dispatch that reads an unreadable channel through a stored "+
 		"calculation", func(ctx SpecContext) {
 		u := MustSucceed(rbactestutil.CreateUser(

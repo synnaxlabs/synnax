@@ -109,8 +109,8 @@ writer opens. No channel record, task config, or client library keeps it.
   no new number, and a task stop still breaks the line, as it does today
   (`pluto/src/vis/line/aether/draw.ts:117-123`).
 - **Pauses**: A pause costs one pointer on the clock. In an adaptive group, the keys
-  that reach P pauses (64) together, with one last present frame, move to one clock at
-  the first commit after storage made its files off the frame path, and move back at the
+  that reach P pauses (64) together, with one last present frame, move to one clock in
+  the `Write` that holds them, which makes the files of the move, and move back at the
   next open (§4.8). A move reuses a clock that a segment of one of those keys names,
   with the drop rules of continuation, and takes over its open segments. The session
   keeps the segments that the keys leave until it closes (RFC 0121 §5.4).
@@ -417,14 +417,16 @@ fields carry the layout of §4.2 (`core/pkg/transport/grpc/framer/framer.proto:4
   data series whose record names that index, so a calculation's frame adds no entry to
   it while a stream of the index alone still gets its own samples. A history read holds
   each key once per chunk, so it always shows a requested index, as `main` returns it
-  beside a calculation (`core/pkg/service/framer/iterator/pacer.go:447-453`). The Python
-  and TypeScript readers build the rule at Phase 13 and the C++ time store at Phase 31,
-  with a spec of a calculation's streamed frame built by hand, one of `["time"]` alone,
-  and one of a history read of an index and a calculation on its clock. A reader keeps
-  one copy of a clock's stamps per alignment range, which the cache builds at Phase 14
-  with a spec of two frames that carry one clock's stamps. Phase 44 runs those specs
-  live. A channel that times itself, such as a kept timestamp channel, comes once too,
-  and `frame.time` of it returns that series. Time series sit in a store of the frame of
+  beside a calculation (`core/pkg/service/framer/iterator/pacer.go:447-453`). A C++
+  streamer reads no channel records, so from Phase 44 it leaves the index out of a
+  streamed frame when it already gave those stamps, by their alignments. The Python and
+  TypeScript readers build the rule at Phase 13 and the C++ time store at Phase 31, with
+  a spec of a calculation's streamed frame built by hand, one of `["time"]` alone, and
+  one of a history read of an index and a calculation on its clock. A reader keeps one
+  copy of a clock's stamps per alignment range, which the cache builds at Phase 14 with
+  a spec of two frames that carry one clock's stamps. Phase 44 runs those specs live. A
+  channel that times itself, such as a kept timestamp channel, comes once too, and
+  `frame.time` of it returns that series. Time series sit in a store of the frame of
   their own, keyed by clock, and never appear among its channels, keys, or columns. In
   C++, `x::telem::Frame` gains that store at Phase 31; until then the C++ decoder puts
   each time series among the channels under its clock key, an index key until Phase 44,
@@ -518,25 +520,25 @@ names no clock key.
   a series of the key that comes with no time. A read of one channel that returns a bare
   series, such as Python `client.read(tr, "temperature")`, marks its key untimed.
 - **Sources**: A writer's relay frame holds the time series of each present group under
-  the group's clock, and a copy under each clock that a pause move put channels on
-  (§4.8). A `time_of` writer's relay frame holds the stored stamps that the writer waits
-  for (RFC 0121 §5.8). The storage iterator adds, per chunk and clock, the stamps of the
-  alignment ranges of its data series, within the chunk size. A reduced read reduces
-  them as it does the data. The sources and the filters use one test: a time series is
-  in a frame only beside a data series of the same frame that names its clock, or while
-  the reader is owed the clock. An earlier frame owes a reader a clock when a data
-  series that the reader keeps goes past the stamps of the clock in that frame: a writer
-  on stored stamps streams its samples ahead of the stamps that are visible to it, and
-  the writer of the clock streams the rest later in a frame of its own. The write tap
-  and each streamer keep the time series of an owed clock until they reach the end of
-  that data series. A reader stops being owed the clock at that end, when the time
-  series of the clock start a later domain, or when the reader changes its keys. A
-  writer on stored stamps also streams the stamps of its samples that went ahead, at its
-  first later write that finds them stored, so a reader gets each stamp at least once. A
-  streamer drops from such a repeat the one stretch of stamps that it got because it was
-  owed them. It keeps that stretch past the owed end, until the stamps of the clock
-  start a later domain, it changes its keys, or the relay drops a frame that sent them.
-  The encoder keeps each time series that reaches it.
+  the group's clock, and a copy under each clock that a pause move put channels on,
+  which Cesium's write adds (§4.8). A `time_of` writer's relay frame holds the stored
+  stamps that the writer waits for (RFC 0121 §5.8). The storage iterator adds, per chunk
+  and clock, the stamps of the alignment ranges of its data series, within the chunk
+  size. A reduced read reduces them as it does the data. The sources and the filters use
+  one test: a time series is in a frame only beside a data series of the same frame that
+  names its clock, or while the reader is owed the clock. An earlier frame owes a reader
+  a clock when a data series that the reader keeps goes past the stamps of the clock in
+  that frame: a writer on stored stamps streams its samples ahead of the stamps that are
+  visible to it, and the writer of the clock streams the rest later in a frame of its
+  own. The write tap and each streamer keep the time series of an owed clock until they
+  reach the end of that data series. A reader stops being owed the clock at that end,
+  when the time series of the clock start a later domain, or when the reader changes its
+  keys. A writer on stored stamps also streams the stamps of its samples that went
+  ahead, at its first later write that finds them stored, so a reader gets each stamp at
+  least once. A streamer drops from such a repeat the one stretch of stamps that it got
+  because it was owed them. It keeps that stretch past the owed end, until the stamps of
+  the clock start a later domain, it changes its keys, or the relay drops a frame that
+  sent them. The encoder keeps each time series that reaches it.
 - **Storage reads**: A key's clock can change between segments, so the iterator takes
   the clock per segment. Keys whose newest segment names one clock share a view. Each
   view loads its keys and every clock that their segments name in one state step: the
@@ -639,12 +641,16 @@ its scale and type checks from that type
 it would change, such as 1.5 for an integer binding, so a value reaches the codec
 unchanged or not at all. The one exception is a float on a narrower float binding: it
 rounds to the nearest `float32`, since a float is not exact at either end. No Go write
-task watches its channels today, so Phase 52 rebuilds the bindings of each Kafka and
-MQTT write task whose channel changes type. A Sparkplug edge tag converts to its birth
-type (`core/pkg/service/mqtt/edge_task.go:75-80`). A spec sends a command of the old
-type and one of the new type after a type change, and each encodes the right value. A
-clock move is not a channel edit: storage moves a key at continuation, at a handoff, and
-at a pause move (§4.0, §4.8), from Phase 25.
+task watches its channels today, so from Phase 52 the config hash of each Kafka and MQTT
+task holds the types of the channels it binds: a type change rehashes the task, a deploy
+rebuilds its bindings, and no status is raised, as for an ICD edit. A rename leaves the
+hash as it is. The old Cesium layout opens each key with the type in its metadata file
+(`cesium/open.go:386`), so Phase 53 drops that read when the old layout goes; the v0.62
+conversion keeps its own. A Sparkplug edge tag converts to its birth type
+(`core/pkg/service/mqtt/edge_task.go:75-80`). A spec sends a command of the old type and
+one of the new type after a type change, and each encodes the right value. A clock move
+is not a channel edit: storage moves a key at continuation, at a handoff, and at a pause
+move (§4.0, §4.8), from Phase 25.
 
 ### 4.7 Calculations and XY plots across clocks
 
@@ -768,12 +774,13 @@ writer.write({"time": sy.TimeStamp.now(), "temperature": 20.0})
 - **Pause moves**: Only an adaptive group moves a channel. The channels that reach P
   pauses (64) together, with one last present frame, move to one clock (RFC 0121 §5.8).
   Cesium then stores the group's stamps on that clock for each frame that holds one of
-  them, and the framer puts a copy of the time series under that clock in the relay
-  frame. That is the one place where stamps are stored twice: at most once per cohort of
-  channels that moved together per frame, until the channels move back at the next open.
-  A clock stores no stamps for a frame in which no channel on it holds a sample after
-  the authority filter. Tasks, Arc, Pluto, and the `Controller` declare their groups and
-  never pay for it.
+  them. The frame that Cesium's write returns holds a copy of the time series under that
+  clock and names that clock on each series of the moved channels, so the framer relays
+  it as it is and never learns of the move. That is the one place where stamps are
+  stored twice: at most once per cohort of channels that moved together per frame, until
+  the channels move back at the next open. A clock stores no stamps for a frame in which
+  no channel on it holds a sample after the authority filter. Tasks, Arc, Pluto, and the
+  `Controller` declare their groups and never pay for it.
 - **Handoff**: At the new holder's first write of a channel, the old holder commits its
   samples of the channel first, and then the claim moves (RFC 0121 §5.8). A move of
   control with no write moves no claim. On the new holder's clock the channel continues
@@ -816,9 +823,10 @@ writer.write({"time": sy.TimeStamp.now(), "temperature": 20.0})
   runtime skips key 0, where it now retrieves the index of every stored read
   (`core/pkg/service/arc/runtime/dependencies.go:59-70`). Phase 41 holds the runtime
   parts, before Phase 44 makes a channel with no index.
-- **Types**: A writer may name the type of each key at open; the default is the declared
-  type. The validator checks each series against the session's type, so a Driver spool
-  that holds an old type drains after a type change.
+- **Types**: A writer may name the type of each key at open, in a map from key to type
+  (`data_types`); a key with no entry takes the declared type, and an index key takes
+  only its own. The validator checks each series against the session's type, so a Driver
+  spool that holds an old type drains after a type change.
 - **One channel writes**: `client.write`, `Channel.write`, and `Range.write` take the
   time series beside the data from Phase 29, or write with `arrival_timed`.
 - **DataFrames**: A `time` column is the time; with none, a `DatetimeIndex` is. A
@@ -829,8 +837,8 @@ writer.write({"time": sy.TimeStamp.now(), "temperature": 20.0})
   and the Core copies the time to the others. A frame holds, for each present group, its
   time series under the group's clock, declared in field 5 of the codec (§4.2). A data
   series names no clock: the Core knows each channel's group from the open and sets
-  `Series.clock` on relayed series, also for a channel that a pause move put on its own
-  clock. Live-only channels have no clock.
+  `Series.clock` on relayed series. For a channel that a pause move put on its own
+  clock, Cesium's write sets it. Live-only channels have no clock.
 - **Index channels** (until Phase 50): The channels of each index channel form one whole
   group on that index's clock, as on `main`, whatever groups the writer declares, and
   the index's stamps are its time. A declared group whose channels span several index
@@ -1448,17 +1456,17 @@ it opens, each part green alone.
 Dependencies on other RFCs and on the read gate: the phase table names only phases of
 this RFC, so the issues of these phases take their blockers from this table too.
 
-| Phase        | Waits for                                                                                                                                                                                                     |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2 to 4, 18   | RFC 0121 Phase 6, the pointer log                                                                                                                                                                             |
-| 21, 24       | RFC 0119 Phase 3, the calculation record, which also stops the Core from reading node bits, so Phase 24 can give clock keys their range                                                                       |
-| 43           | RFC 0119 Phase 29, which builds the token form of RFC 0119 §4.5                                                                                                                                               |
-| 26, 28 to 54 | RFC 0121 Phases 7 and 8, since from Phase 26 production channels move between clocks, which only the new layout holds and only Phase 7's read fixes keep within the read bound, and the read gate of Phase 18 |
-| 27           | Phase 25 and the reads of users in parts. It does not wait for RFC 0121 Phases 7 and 8: it moves no channel between clocks, and no clock without a record exists before Phase 44                              |
-| 31           | RFC 0113 Phase 7, which spools in the form of §4.9                                                                                                                                                            |
-| 44           | RFC 0119 Phase 14, which builds the retargets                                                                                                                                                                 |
-| 50           | RFC 0119 Phases 1 and 31, and RFC 0081 Phases 21 to 23 for every integration                                                                                                                                  |
-| 54           | RFC 0081 Phases 21 to 23                                                                                                                                                                                      |
+| Phase      | Waits for                                                                                                                                                                                                     |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2 to 4, 18 | RFC 0121 Phase 6, the pointer log                                                                                                                                                                             |
+| 21, 24     | RFC 0119 Phase 3, the calculation record, which also stops the Core from reading node bits, so Phase 24 can give clock keys their range                                                                       |
+| 43         | RFC 0119 Phase 29, which builds the token form of RFC 0119 §4.5                                                                                                                                               |
+| 26, 27     | Phase 25, and for Phase 27 also the reads of users in parts. Neither waits for RFC 0121 Phases 7 and 8: no production channel moves between clocks, and no clock without a record exists, before Phase 44     |
+| 28 to 54   | RFC 0121 Phases 7 and 8, since from Phase 44 production channels move between clocks, which only the new layout holds and only Phase 7's read fixes keep within the read bound, and the read gate of Phase 18 |
+| 31         | RFC 0113 Phase 7, which spools in the form of §4.9                                                                                                                                                            |
+| 44         | RFC 0119 Phase 14, which builds the retargets                                                                                                                                                                 |
+| 50         | RFC 0119 Phases 1 and 31, and RFC 0081 Phases 21 to 23 for every integration                                                                                                                                  |
+| 54         | RFC 0081 Phases 21 to 23                                                                                                                                                                                      |
 
 Other RFCs wait on this one: RFC 0119 Phases 3 and 25 and RFC 0121 Phase 5 on Phase 1,
 which carries code moves that they need; RFC 0121 Phase 8 on Phases 2 to 4, 8, 9, 14,
@@ -1558,7 +1566,7 @@ what had landed when they were written. A landed phase gets no new issue.
 | 49    | Remove index channels from TypeScript and Pluto              | `client/ts/src`, `pluto/src/telem`, `pluto/src/log`, `pluto/src/schematic`, `studio`, `client/ts/smoke`, `pluto/src/lineplot`, `pluto/src/vis/line`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | 45, 47                                             |
 | 50    | Retire index channel records                                 | `schemas/synnax/channel.oracle`, `core/cmd/start`, `client/ts/src/channel`, `client/py/synnax/channel`, `core/pkg`, `core/testdata`, `schemas/synnax/versions`, `client/cpp/channel`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | 19, 43, 44, 46, 48, 49                             |
 | 51    | Document time without index channels                         | `site/docs`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 50                                                 |
-| 52    | Allow data type changes                                      | `cesium`, `cesium/internal/state`, `core/pkg/service/channel`, `core/pkg/service/framer`, `core/pkg/transport/http/framer`, `console/src/feature/channel`, `core/pkg/service/sift`, `core/pkg/service/kafka`, `core/pkg/service/mqtt`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | 11, 14                                             |
+| 52    | Allow data type changes                                      | `cesium`, `cesium/internal/state`, `cesium/internal/unary`, `cesium/internal/domain`, `cesium/internal/index`, `core/pkg/distribution/framer`, `core/pkg/service/channel`, `core/pkg/service/framer`, `core/pkg/transport/grpc/framer`, `core/pkg/transport/http/framer`, `core/pkg/api/framer`, `core/pkg/service/icd`, `core/pkg/service/arc`, `console/src/feature/channel`, `core/pkg/service/sift`, `core/pkg/service/kafka`, `core/pkg/service/mqtt`, `client/cpp/framer`, `client/cpp/channel`, `driver/bypass`, `x/go/telem`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | 11, 14                                             |
 | 53    | Delete the old Cesium format                                 | `cesium`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 1                                                  |
 | 54    | Create task channels in the Core at task save                | `core/pkg/service/task`, `core/pkg/service/ni`, `core/pkg/service/labjack`, `core/pkg/service/opcua`, `console/src/platform/task`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | 50                                                 |
 | 55    | Pair rack calculation inputs in a C++ join node              | `arc/cpp/stl`, `driver/arc`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 21, 41                                             |

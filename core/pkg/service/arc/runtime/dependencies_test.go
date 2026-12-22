@@ -559,13 +559,22 @@ var _ = Describe("Dependencies", Ordered, func() {
 		It(
 			"Should put virtual outputs on one index in one group",
 			func(ctx SpecContext) {
+				idx := &channel.Channel{
+					Name:        channeltestutil.UniqueChannelName(),
+					DataType:    telem.TimestampT,
+					IsIndex:     true,
+					Leaseholder: node.KeyFree,
+					Virtual:     true,
+				}
+				create(ctx, idx)
 				a := &channel.Channel{
 					Name:        channeltestutil.UniqueChannelName(),
 					DataType:    telem.Float64T,
 					Leaseholder: node.KeyFree,
 					Virtual:     true,
+					LocalIndex:  idx.LocalKey,
 				}
-				create(ctx, a, channel.FreeIndex())
+				create(ctx, a)
 				b := &channel.Channel{
 					Name:        channeltestutil.UniqueChannelName(),
 					DataType:    telem.Float64T,

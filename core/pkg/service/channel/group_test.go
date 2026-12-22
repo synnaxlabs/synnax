@@ -11,7 +11,6 @@ package channel_test
 
 import (
 	"context"
-	"fmt"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -23,7 +22,6 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -72,7 +70,7 @@ var _ = Describe("Group", Ordered, func() {
 		Expect(retrieve(ctx, ch.Key()).Group).To(Equal(&g.Key))
 	})
 
-	// createFree creates a free virtual channel with a free index, as the output of a
+	// createFree creates a free virtual channel with no index, as the output of a
 	// calculation is.
 	createFree := func(
 		ctx context.Context,
@@ -88,174 +86,10 @@ var _ = Describe("Group", Ordered, func() {
 			Group:       grp,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch, channel.FreeIndex())
+			return svc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
 		return retrieve(ctx, ch.Key())
 	}
-
-	It(
-		"Should create the index of a free channel in its group",
-		func(ctx SpecContext) {
-			calc := createFree(ctx, UniqueChannelName(), &g.Key)
-			calcIdx := retrieve(ctx, calc.Index())
-			Expect(calcIdx.IsIndex).To(BeTrue())
-			Expect(calcIdx.Group).To(Equal(&g.Key))
-		},
-	)
-
-	createOrphan := func(ctx SpecContext, name string, folder *group.Key) channel.Key {
-		GinkgoHelper()
-		orphan := channel.Channel{
-			Name:        name + "_time",
-			DataType:    telem.TimestampT,
-			IsIndex:     true,
-			Virtual:     true,
-			Leaseholder: node.KeyFree,
-			Group:       folder,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &orphan)
-		})).To(Succeed())
-		return orphan.Key()
-	}
-
-	It("Should adopt an index in the folder of its free channel", func(
-		ctx SpecContext,
-	) {
-		name := UniqueChannelName()
-		orphan := createOrphan(ctx, name, &g.Key)
-		Expect(createFree(ctx, name, &g.Key).Index()).To(Equal(orphan))
-	})
-
-	It("Should not adopt an index in another folder", func(ctx SpecContext) {
-		name := UniqueChannelName()
-		orphan := createOrphan(ctx, name, nil)
-		calc := createFree(ctx, name, &g.Key)
-		Expect(calc.Index()).ToNot(Equal(orphan))
-		Expect(retrieve(ctx, calc.Index()).Group).To(Equal(&g.Key))
-		Expect(retrieve(ctx, orphan).Group).To(BeNil())
-	})
-
-	It("Should delete a free index of the name in the folder that a free channel "+
-		"moves to", func(ctx SpecContext) {
-		name := UniqueChannelName()
-		calc := createFree(ctx, name, nil)
-		orphan := createOrphan(ctx, name, &g.Key)
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).SetGroup(ctx, &g.Key, calc.Key())
-		})).To(Succeed())
-		Expect(retrieve(ctx, calc.Key()).Index()).To(Equal(calc.Index()))
-		Expect(retrieve(ctx, calc.Index()).Group).To(Equal(&g.Key))
-		Expect(svc.NewRetrieve().
-			Where(channel.MatchKeys(orphan)).
-			Exists(ctx, db)).To(BeFalse())
-	})
-
-	It("Should keep the index of a renamed free channel in the folder that a free "+
-		"channel of its old name moves to", func(ctx SpecContext) {
-		name := UniqueChannelName()
-		renamed := createFree(ctx, name, &g.Key)
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).
-				Rename(ctx, renamed.Key(), UniqueChannelName(), false)
-		})).To(Succeed())
-		calc := createFree(ctx, name, nil)
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).SetGroup(ctx, &g.Key, calc.Key())
-		})).To(MatchError(ContainSubstring(name + "_time")))
-		Expect(retrieve(ctx, renamed.Index()).Group).To(Equal(&g.Key))
-	})
-
-	It(
-		"Should refuse a free index whose name a folder holds before any write",
-		func(ctx SpecContext) {
-			name := UniqueChannelName()
-			folder := group.Group{Name: name + "_time", Scope: resource.TypeChannel}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return groupSvc.NewWriter(tx).Create(ctx, &folder)
-			})).To(Succeed())
-			ch := channel.Channel{
-				Name:        name,
-				DataType:    telem.Float32T,
-				Virtual:     true,
-				Leaseholder: node.KeyFree,
-			}
-			var written bool
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				err := svc.NewWriter(tx).Create(ctx, &ch, channel.FreeIndex())
-				written = MustSucceed(svc.NewRetrieve().
-					Where(channel.MatchNames(name)).
-					Exists(ctx, tx))
-				return err
-			})).To(SatisfyAll(
-				MatchError(fmt.Sprintf(
-					"0.name: a group named '%s_time' already exists at the top level",
-					name,
-				)),
-				WithTransform(func(err error) bool {
-					return errors.Is(err, channel.ErrIndexTaken)
-				}, BeTrue()),
-			))
-			Expect(written).To(BeFalse())
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return groupSvc.NewWriter(tx).Delete(ctx, folder.Key)
-			})).To(Succeed())
-		},
-	)
-
-	It(
-		"Should refuse a free index whose name a folder holds in its group",
-		func(ctx SpecContext) {
-			name := UniqueChannelName()
-			orphan := channel.Channel{
-				Name:        name + "_time",
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
-				Virtual:     true,
-				Leaseholder: node.KeyFree,
-			}
-			folder := group.Group{
-				Name:   name + "_time",
-				Scope:  resource.TypeChannel,
-				Parent: new(group.ResourceID(g.Key)),
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := svc.NewWriter(tx).Create(ctx, &orphan); err != nil {
-					return err
-				}
-				return groupSvc.NewWriter(tx).Create(ctx, &folder)
-			})).To(Succeed())
-			DeferCleanup(func(ctx SpecContext) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return groupSvc.NewWriter(tx).Delete(ctx, folder.Key)
-				})).To(Succeed())
-			})
-			ch := channel.Channel{
-				Name:        name,
-				DataType:    telem.Float32T,
-				Virtual:     true,
-				Leaseholder: node.KeyFree,
-				Group:       &g.Key,
-			}
-			var written bool
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				err := svc.NewWriter(tx).Create(ctx, &ch, channel.FreeIndex())
-				written = MustSucceed(svc.NewRetrieve().
-					Where(channel.MatchNames(name)).
-					Exists(ctx, tx))
-				return err
-			})).To(SatisfyAll(
-				MatchError(fmt.Sprintf(
-					"0.name: a group named '%s_time' already exists in the same group",
-					name,
-				)),
-				WithTransform(func(err error) bool {
-					return errors.Is(err, channel.ErrIndexTaken)
-				}, BeTrue()),
-			))
-			Expect(written).To(BeFalse())
-		},
-	)
 
 	It(
 		"Should delete a group once every free channel in it is deleted",
@@ -269,9 +103,6 @@ var _ = Describe("Group", Ordered, func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return Delete(ctx, svc, tx, a.Key(), b.Key())
 			})).To(Succeed())
-			Expect(svc.NewRetrieve().
-				Where(channel.MatchKeys(a.Index(), b.Index())).
-				Exists(ctx, db)).To(BeFalse())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return groupSvc.NewWriter(tx).Delete(ctx, grp.Key)
 			})).To(Succeed())
@@ -279,7 +110,7 @@ var _ = Describe("Group", Ordered, func() {
 	)
 
 	It(
-		"Should delete the index of a free channel deleted by name",
+		"Should delete a free channel by name",
 		func(ctx SpecContext) {
 			calc := createFree(ctx, UniqueChannelName(), nil)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -287,66 +118,8 @@ var _ = Describe("Group", Ordered, func() {
 					DeleteManyByNames(ctx, []string{calc.Name}, false)
 			})).To(Succeed())
 			Expect(svc.NewRetrieve().
-				Where(channel.MatchKeys(calc.Key(), calc.Index())).
+				Where(channel.MatchKeys(calc.Key())).
 				Exists(ctx, db)).To(BeFalse())
-		},
-	)
-
-	shareIndex := func(ctx context.Context, calc channel.Channel) channel.Channel {
-		GinkgoHelper()
-		data := channel.Channel{
-			Name:        UniqueChannelName(),
-			DataType:    telem.Float32T,
-			Virtual:     true,
-			Leaseholder: node.KeyFree,
-			LocalIndex:  calc.LocalIndex,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &data)
-		})).To(Succeed())
-		Expect(data.Index()).To(Equal(calc.Index()))
-		return data
-	}
-
-	DescribeTable(
-		"Should keep the index of a deleted free channel that another uses",
-		func(
-			ctx SpecContext,
-			del func(context.Context, channel.Writer, channel.Channel) error,
-		) {
-			calc := createFree(ctx, UniqueChannelName(), nil)
-			shareIndex(ctx, calc)
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return del(ctx, svc.NewWriter(tx), calc)
-			})).To(Succeed())
-			Expect(svc.NewRetrieve().
-				Where(channel.MatchKeys(calc.Index())).
-				Exists(ctx, db)).To(BeTrue())
-		},
-		Entry(
-			"by key",
-			func(ctx context.Context, w channel.Writer, c channel.Channel) error {
-				return w.Delete(ctx, c.Key(), false)
-			},
-		),
-		Entry(
-			"by name",
-			func(ctx context.Context, w channel.Writer, c channel.Channel) error {
-				return w.DeleteManyByNames(ctx, []string{c.Name}, false)
-			},
-		),
-	)
-
-	It(
-		"Should leave a shared index in place when its free channel moves",
-		func(ctx SpecContext) {
-			calc := createFree(ctx, UniqueChannelName(), nil)
-			shareIndex(ctx, calc)
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).SetGroup(ctx, &g.Key, calc.Key())
-			})).To(Succeed())
-			Expect(retrieve(ctx, calc.Key()).Group).To(Equal(&g.Key))
-			Expect(retrieve(ctx, calc.Index()).Group).To(BeNil())
 		},
 	)
 
@@ -377,23 +150,9 @@ var _ = Describe("Group", Ordered, func() {
 		})
 
 		It(
-			"Should move the index of a free channel with it",
-			func(ctx SpecContext) {
-				calc := createFree(ctx, UniqueChannelName(), nil)
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).SetGroup(ctx, &g.Key, calc.Key())
-				})).To(Succeed())
-				Expect(retrieve(ctx, calc.Index()).Group).To(Equal(&g.Key))
-			},
-		)
-
-		It(
 			"Should move a free channel that has no index",
 			func(ctx SpecContext) {
 				calc := createFree(ctx, UniqueChannelName(), nil)
-				calc.LocalIndex = 0
-				Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).
-					Set(ctx, &calc)).To(Succeed())
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).SetGroup(ctx, &g.Key, calc.Key())
 				})).To(Succeed())

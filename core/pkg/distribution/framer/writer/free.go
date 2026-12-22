@@ -11,6 +11,7 @@ package writer
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -143,7 +144,12 @@ func (w *freeWriter) exec(
 				ctx,
 				w.writes,
 				w.relayStopped,
-				relay.Response{Frame: w.aligner.align(fr), Group: w.group},
+				relay.Response{
+					Frame:   w.aligner.align(fr),
+					Group:   w.group,
+					Repeats: w.aligner.repeats(fr),
+					Aligned: w.aligner.kept,
+				},
 			); err != nil {
 				return 0, false, err
 			}
@@ -180,7 +186,8 @@ type aligner struct {
 	// index.
 	alignments map[channel.Key]telem.Alignment
 	stamper    *unindexedStamper[channel.Key]
-	// kept is true when the aligner keeps the alignment of each series.
+	// kept is true when the aligner keeps the alignment and the time range of each
+	// series.
 	kept bool
 }
 
@@ -209,11 +216,30 @@ func newAligner(
 	return a
 }
 
+// repeats returns the clocks whose time series fr holds beside the samples of a
+// calculation session. The writer of each clock streams the same stamps in a frame of
+// its own.
+func (a *aligner) repeats(fr frame.Frame) channel.Keys {
+	if !a.kept {
+		return nil
+	}
+	var clocks channel.Keys
+	for i, key := range fr.RawKeys() {
+		if fr.ShouldExcludeRaw(i) || fr.RawSeriesAt(i).Clock != uint32(key) {
+			continue
+		}
+		if _, held := a.alignments[key]; !held && !slices.Contains(clocks, key) {
+			clocks = append(clocks, key)
+		}
+	}
+	return clocks
+}
+
 func (a *aligner) align(fr frame.Frame) frame.Frame {
-	a.stamper.stamp(fr.Frame)
 	if a.kept {
 		return fr
 	}
+	a.stamper.stamp(fr.Frame)
 	var (
 		idx channel.Key
 		ok  bool

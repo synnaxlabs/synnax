@@ -93,19 +93,16 @@ func (g *Graph) announceRepick(
 	})
 }
 
-// hasClock returns true when ch, a read of c, has a clock: it has an index, and
-// calculation.Service.Unclocked does not hold it. A failed read of ch's inputs logs a
-// warning and returns true, so no status names ch.
+// hasClock returns true when ch, a read of c, has a clock that
+// calculation.Service.Clocks returns. A failed read of ch's inputs logs a warning and
+// returns true, so no status names ch.
 func (g *Graph) hasClock(
 	ctx context.Context,
 	tx gorp.Tx,
 	c calculation.Calculation,
 	ch channel.Channel,
 ) bool {
-	if ch.Index() == 0 {
-		return false
-	}
-	unclocked, err := g.calculations.Unclocked(ctx, tx, channel.Keys{ch.Key()})
+	clocks, err := g.calculations.Clocks(ctx, tx, channel.Keys{ch.Key()})
 	if err != nil {
 		g.L.Warn(
 			"failed to read the inputs of a replaced primary input",
@@ -115,7 +112,7 @@ func (g *Graph) hasClock(
 		)
 		return true
 	}
-	return !unclocked.Contains(ch.Key())
+	return clocks[ch.Key()] != 0
 }
 
 // holdsRepick reports whether the stored status of c is the one that announceRepick

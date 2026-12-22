@@ -15,6 +15,7 @@
 #include <memory>
 #include <stdexcept>
 #include <thread>
+#include <unordered_map>
 
 #include "gtest/gtest.h"
 
@@ -327,6 +328,28 @@ TEST(TestCommonWriteTask, StatesOnTwoIndexesShareOneTime) {
     EXPECT_EQ(fr.times->at(0).group, 0);
     ASSERT_EQ(fr.times->at(0).series.size(), 1);
     EXPECT_GE(fr.times->at(0).series.at<x::telem::Timestamp>(0), before);
+}
+
+/// @brief it should name the type of each state channel, and no type for an index.
+TEST(TestCommonWriteTask, NamesTheTypesOfItsStates) {
+    auto first = state_channel();
+    first.data_type = x::telem::UINT8_T;
+    auto second = state_channel();
+    second.key = 5;
+    second.data_type = x::telem::FLOAT32_T;
+    const MockSink sink(
+        x::telem::HERTZ * 10,
+        {{1, first, x::telem::UINT8_T, "one"},
+         {4, second, x::telem::FLOAT32_T, "four"}},
+        false
+    );
+    EXPECT_EQ(
+        sink.writer_config().data_types,
+        (std::unordered_map<synnax::channel::Key, x::telem::DataType>{
+            {3, x::telem::UINT8_T},
+            {5, x::telem::FLOAT32_T},
+        })
+    );
 }
 
 /// @brief it should write a virtual state channel with no group and no time, and keep

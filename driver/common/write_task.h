@@ -37,6 +37,7 @@
 #include "driver/bypass/pipeline/factory.h"
 #include "driver/common/command_log.h"
 #include "driver/common/common.h"
+#include "driver/common/data_types.h"
 #include "driver/common/status.h"
 #include "driver/errors/errors.h"
 #include "driver/pipeline/acquisition.h"
@@ -325,10 +326,12 @@ public:
         chs.reserve(this->states.size());
         for (const auto &ch: this->states | std::views::values)
             chs.push_back(ch);
-        return one_group_writer_config(
+        auto cfg = one_group_writer_config(
             chs,
             data_saving_writer_mode(this->data_saving_disabled)
         );
+        name_data_types(cfg, chs);
+        return cfg;
     }
 
     /// @brief echoes the command that the last convert() gave each output to the state

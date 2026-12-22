@@ -1241,4 +1241,46 @@ var _ = Describe("Read", func() {
 				To(MatchError(query.ErrNotFound))
 		})
 	})
+
+	Describe("HashChannels", func() {
+		sum := func(ctx context.Context, reads ...read.Read) string {
+			GinkgoHelper()
+			h := content.NewHash()
+			Expect(resolver.HashChannels(ctx, db, &h, reads)).To(Succeed())
+			return h.Sum()
+		}
+
+		It("Should look up the channel of each binding, in order", func(
+			ctx SpecContext,
+		) {
+			sum(ctx, readAt(
+				0,
+				plant.Key,
+				readOf(status, bind(temp, valueKey), bind(ts, timeKey)),
+			))
+			Expect(asked).To(Equal([][]channel.Key{{valueKey, timeKey}}))
+		})
+
+		It("Should change when a binding names a channel of another data type", func(
+			ctx SpecContext,
+		) {
+			Expect(
+				sum(ctx, readAt(0, plant.Key, readOf(status, bind(temp, valueKey)))),
+			).
+				ToNot(Equal(
+					sum(
+						ctx,
+						readAt(0, plant.Key, readOf(status, bind(temp, totalKey))),
+					),
+				))
+		})
+
+		It("Should skip a binding of a channel that a client has yet to create",
+			func(ctx SpecContext) {
+				Expect(sum(ctx, readAt(0, plant.Key, readOf(status, bind(temp, 0))))).
+					To(Equal(sum(ctx)))
+				Expect(asked).To(BeEmpty())
+			},
+		)
+	})
 })

@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
@@ -50,7 +51,11 @@ var _ = Describe(
 			idx, v = channel.Key(stored), channel.Key(virtual)
 			Expect(db.CreateChannel(
 				ctx,
-				cesium.Channel{Key: stored, IsIndex: true, DataType: telem.TimestampT},
+				cesiumtestutil.Channel{
+					Key:      stored,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
 				virtualChannel(virtual),
 			)).To(Succeed())
 			rec = &controlRecorder{}

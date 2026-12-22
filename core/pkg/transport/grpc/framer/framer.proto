@@ -65,6 +65,9 @@ message WriterConfig {
   uint32 time_of = 11;
   // time_groups splits the channels of the writer into groups that each take one time.
   repeated TimeGroup time_groups = 12;
+  // data_types names the data type that the writer writes for a channel, by key. A
+  // channel with no entry takes its data type at the open.
+  map<uint32, string> data_types = 13;
 }
 
 // TimeGroup is a group of channels that take one time.

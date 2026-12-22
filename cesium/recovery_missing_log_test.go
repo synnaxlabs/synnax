@@ -56,7 +56,6 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 		}
 		return cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		}, opts...)...)
@@ -90,14 +89,8 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 	commitTo := func(ctx context.Context, g uint64) {
 		GinkgoHelper()
 		session(ctx, func(db *cesium.DB) {
-			if last == 0 {
-				Expect(db.CreateChannel(ctx, cesium.Channel{
-					Key:      key,
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				})).To(Succeed())
-			}
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    map[cesium.ChannelKey]telem.DataType{key: telem.TimestampT},
 				Clock:    key,
 				Channels: []cesium.ChannelKey{key},
 				Start:    telem.TimeStamp(last+1) * telem.SecondTS,

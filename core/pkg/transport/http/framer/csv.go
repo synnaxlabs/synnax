@@ -91,10 +91,11 @@ func newCSVGroups(res ReadResponse) ([]csvGroup, error) {
 	groups := make([]csvGroup, len(indexGroups))
 	for i, channels := range indexGroups {
 		groups[i].columns = make([]column, len(channels))
-		for j, ch := range channels {
-			groups[i].columns[j] = newColumn(ch)
-			if j > 0 && ch.Name == timeColumn {
-				groups[i].columns[j].name = keyedName(ch)
+		groups[i].columns[0] = newLeadColumn(channels[0])
+		for j, ch := range channels[1:] {
+			groups[i].columns[j+1] = newColumn(ch)
+			if ch.Name == timeColumn {
+				groups[i].columns[j+1].name = keyedName(ch)
 			}
 		}
 	}

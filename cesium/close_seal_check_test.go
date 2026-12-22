@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -31,10 +32,10 @@ var _ = Describe("Check: a writer that holds a segment that a delete emptied", f
 			var faults syncFaults
 			fs := MustSucceed(fault.New(fault.Config{}))
 			faulty := syncFaultFS{FS: fs, faults: &faults}
-			db := openDBOnFS(ctx, faulty, cesium.WithPointerLog())
+			db := openDBOnFS(ctx, faulty)
 			stop := StartRun(db.Run)
 			keys := []cesium.ChannelKey{metaIndexCh.Key, metaDataCh.Key}
-			Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
+			types := testutil.Types(metaIndexCh, metaDataCh)
 			// segments returns the segment files in the directories of keys.
 			segments := func() []string {
 				GinkgoHelper()
@@ -65,6 +66,7 @@ var _ = Describe("Check: a writer that holds a segment that a delete emptied", f
 					Channels: keys,
 					Clock:    metaIndexCh.Key,
 					Start:    start * telem.SecondTS,
+					Types:    types,
 				}))
 			}
 			first := open(10)
@@ -98,7 +100,7 @@ var _ = Describe("Check: a writer that holds a segment that a delete emptied", f
 			Expect(values()).To(BeEmpty())
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
-			db = openDBOnFS(ctx, fs, cesium.WithPointerLog())
+			db = openDBOnFS(ctx, fs)
 			Expect(values()).To(BeEmpty())
 			Expect(db.Close(ctx)).To(Succeed())
 		},

@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/control"
@@ -29,7 +30,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
+var _ = Describe("Service", func() {
 	var (
 		db        *testDB
 		idx, data cesium.ChannelKey
@@ -38,13 +39,13 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 		backfill  = control.Subject{Key: "backfill", Name: "Backfill"}
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = openTestDB(ctx, xfs.NewMem(), pointerLog)
+		db = openTestDB(ctx, xfs.NewMem())
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
 		Expect(db.CreateChannel(
 			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			cesiumtestutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			cesiumtestutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
 		)).To(Succeed())
 	})
 	frame := func(seconds ...telem.TimeStamp) cesium.Frame {
@@ -123,13 +124,9 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 				refused := SatisfyAll(
 					MatchError(validate.ErrValidation), holds, ofChannel(idx),
 				)
-				if pointerLog {
-					// The log refuses the commit of the write.
-					MustSucceed(w.Write(ctx, frame(20)))
-					Expect(w.Commit(ctx)).Error().To(refused)
-				} else {
-					Expect(w.Write(ctx, frame(20))).Error().To(refused)
-				}
+				// The log refuses the commit of the write.
+				MustSucceed(w.Write(ctx, frame(20)))
+				Expect(w.Commit(ctx)).Error().To(refused)
 				Expect(w.Close()).To(refused)
 				Expect(l.Close()).To(Succeed())
 			},
@@ -160,10 +157,8 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 			func(ctx SpecContext) {
 				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
 				MustSucceed(l.Write(ctx, frame(100, 101)))
-				if pointerLog {
-					// The log moves the claim of a live writer at a commit.
-					MustSucceed(l.Commit(ctx))
-				}
+				// The log moves the claim of a live writer at a commit.
+				MustSucceed(l.Commit(ctx))
 				b := open(
 					ctx,
 					backfill,
@@ -213,7 +208,19 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 			w := MustSucceed(db.DB.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    idx,
-				Start:    10 * telem.SecondTS,
+				Types: cesiumtestutil.Types(
+					cesiumtestutil.Channel{
+						Key:      idx,
+						IsIndex:  true,
+						DataType: telem.TimestampT,
+					},
+					cesiumtestutil.Channel{
+						Key:      data,
+						Index:    idx,
+						DataType: telem.Int64T,
+					},
+				),
+				Start: 10 * telem.SecondTS,
 			}))
 			tr := (10 * telem.SecondTS).Range(20 * telem.SecondTS)
 			Expect(deleteRange(ctx, tr)).To(refusal(tr, "a writer"))
@@ -227,8 +234,20 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 				w := MustSucceed(db.DB.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: keys,
 					Clock:    idx,
-					Start:    1 * telem.SecondTS,
-					Bounded:  true,
+					Types: cesiumtestutil.Types(
+						cesiumtestutil.Channel{
+							Key:      idx,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						cesiumtestutil.Channel{
+							Key:      data,
+							Index:    idx,
+							DataType: telem.Int64T,
+						},
+					),
+					Start:   1 * telem.SecondTS,
+					Bounded: true,
 				}))
 				MustSucceed2(w.Write(ctx, frame(1, 30), nil))
 				named := func(err error) error { return db.svc.NameHolder(err) }
@@ -262,7 +281,7 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 			d := GenerateChannelKey()
 			Expect(db.CreateChannel(
 				ctx,
-				cesium.Channel{Key: d, Index: idx, DataType: telem.Int64T},
+				cesiumtestutil.Channel{Key: d, Index: idx, DataType: telem.Int64T},
 			)).To(Succeed())
 			start := telem.TimeStamp(10*(i+1)) * telem.SecondTS
 			w := MustSucceed(db.OpenWriter(ctx, storageConfig{
@@ -294,9 +313,7 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 			Eventually(ctx, closed).Should(Receive(BeNil()))
 		}
 	})
-},
-	Entry("on the pointer log layout", true),
-)
+})
 
 var _ = Describe("Service on a skipped directory", func() {
 	var (
@@ -321,7 +338,7 @@ var _ = Describe("Service on a skipped directory", func() {
 	}
 
 	It("Should open a writer on a leased virtual channel", func(ctx SpecContext) {
-		Expect(db.CreateChannel(ctx, cesium.Channel{
+		Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
 			Key:      key,
 			Virtual:  true,
 			DataType: telem.Int64T,
@@ -332,6 +349,11 @@ var _ = Describe("Service on a skipped directory", func() {
 	It("Should refuse a writer on a stored channel that storage skipped", func(
 		ctx SpecContext,
 	) {
+		Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
+			Key:      key,
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+		})).To(Succeed())
 		Expect(open(ctx)).Error().To(SatisfyAll(
 			MatchError(cesium.ErrMetaInvalid),
 			Not(MatchError(cesium.ErrChannelNotFound)),

@@ -134,6 +134,31 @@ var _ = Describe("Upload", func() {
 		}).WithTimeout(10 * time.Second)
 	}
 
+	It("Should name each channel that it leaves out", func(ctx SpecContext) {
+		mixedIdx := createIndex(ctx)
+		mixed := createData(ctx, mixedIdx)
+		write(ctx, mixedIdx, mixed, []telem.TimeStamp{at(1)}, telem.NewSeriesV(1.0))
+		write(ctx, mixedIdx, mixed, []telem.TimeStamp{at(2)}, telem.NewSeriesV("open"))
+		stat := execCommand(ctx, dt, t, "upload", map[string]any{
+			"environment": dev.Key,
+			"range":       rng.Key,
+			"channels":    []channel.Key{ch.Key(), mixed.Key()},
+			"asset":       "stand",
+		})
+		Expect(stat.Variant).To(Equal(status.VariantSuccess))
+		key, ok := stat.Details.Data["status"].(string)
+		Expect(ok).To(BeTrue())
+		statusOf(ctx, key).Should(SatisfyAll(
+			HaveField("Variant", status.VariantWarning),
+			HaveField("Message", "Uploaded to Sift without some channels"),
+			HaveField("Description", "Sent 4 samples to asset stand. Sift did not "+
+				"get these channels: channel "+mixed.Name+" holds samples of the "+
+				"data types float64, string, which Sift cannot take as one type."),
+		))
+		Expect(server.Points("stand", ch.Name)).To(HaveLen(4))
+		Expect(server.Points("stand", mixed.Name)).To(BeEmpty())
+	})
+
 	It("Should send the data of the range and make a run of it", func(ctx SpecContext) {
 		key := upload(ctx)
 		statusOf(ctx, key).Should(SatisfyAll(

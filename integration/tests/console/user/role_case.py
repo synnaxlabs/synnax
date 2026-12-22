@@ -48,8 +48,7 @@ class RoleCase(ConsoleCase):
         self.console.access.log_out()
         self.console.access.log_in(username=username, password=PASSWORD)
 
-        user_badge = self.page.get_by_text(self.role_name, exact=True)
-        user_badge.wait_for(state="visible", timeout=10000)
+        self.console.access.wait_for_current_user(self.role_name)
         return username
 
     def assert_badge_names_role(self) -> None:

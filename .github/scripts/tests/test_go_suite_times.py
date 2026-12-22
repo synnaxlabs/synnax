@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 import pytest
+from scripts_common import write_stubs
 
 import go_suite_times
 
@@ -160,10 +161,8 @@ class TestDump:
 
 def fake_download(tmp_path: Path, code: int, output: str) -> Path:
     """Writes a download_run_artifacts.sh that prints output and exits with code."""
-    script = tmp_path / "download_run_artifacts.sh"
-    script.write_text(f"#!/bin/sh\necho '{output}'\nexit {code}\n")
-    script.chmod(0o755)
-    return tmp_path
+    script = f"#!/bin/sh\necho '{output}'\nexit {code}\n"
+    return write_stubs(tmp_path, {"download_run_artifacts.sh": script})
 
 
 class TestDownload:

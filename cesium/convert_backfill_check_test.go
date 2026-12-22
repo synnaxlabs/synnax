@@ -133,7 +133,7 @@ func expectRootReads(ctx SpecContext, want, got []oldlayout.Key) {
 			written = append(written, s)
 		}
 	}
-	db := openDBOnFS(ctx, newFS, cesium.WithPointerLog())
+	db := openDBOnFS(ctx, newFS)
 	stop := StartRun(db.Run)
 	ranges := make([]telem.TimeRange, 0, 1+len(want[0].Pointers))
 	ranges = append(ranges, telem.TimeRangeMax)

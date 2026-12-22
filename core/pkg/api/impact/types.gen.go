@@ -21,6 +21,7 @@ import (
 	serviceimpact "github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -39,7 +40,8 @@ const (
 	// tombstone at a new path.
 	MoveChannelsChangeType ChangeType = "move_channels"
 	// RenameChannelChangeType renames a channel, and heals the tombstone at its new
-	// path.
+	// path. In the same write, it can set the description and the data type of the
+	// channel. When the Core refuses one of the three, none changes.
 	RenameChannelChangeType ChangeType = "rename_channel"
 	// RenameGroupChangeType renames a channel folder.
 	RenameGroupChangeType ChangeType = "rename_group"
@@ -99,12 +101,19 @@ type MoveChannelsChange struct {
 
 func (MoveChannelsChange) isChangeVariant() {}
 
-// RenameChannelChange renames a channel, and heals the tombstone at its new path.
+// RenameChannelChange renames a channel, and heals the tombstone at its new path. In
+// the same write, it can set the description and the data type of the channel. When the
+// Core refuses one of the three, none changes.
 type RenameChannelChange struct {
 	// Channel is the channel to rename.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Name is the new name of the channel.
 	Name string `json:"name" msgpack:"name"`
+	// Description is the new description of the channel. An empty one removes it.
+	// Absent leaves it as it is.
+	Description *string `json:"description,omitzero" msgpack:"description,omitempty"`
+	// DataType is the new data type of the channel. Absent leaves it as it is.
+	DataType *telem.DataType `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
 }
 
 func (RenameChannelChange) isChangeVariant() {}

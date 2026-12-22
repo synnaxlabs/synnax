@@ -17,7 +17,7 @@ import "github.com/synnaxlabs/x/validate"
 // reports as required.
 func CheckFolderName(name string) (string, error) {
 	name = normalizeName(name)
-	if err := checkSegment("group", name); err != nil {
+	if err := checkSegment(name); err != nil {
 		return "", validate.PathedError(err, "name")
 	}
 	return name, nil

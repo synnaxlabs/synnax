@@ -15,7 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -47,9 +47,11 @@ var _ = Describe("Check: control answers as core/v0.62.0", func() {
 		db = mustOpenDBOnFS(ctx, xfs.NewMem())
 		svc = db.svc
 		sharedIndex := indexChannel(shared)
-		sharedIndex.Concurrency = cesium.Concurrency(control.ConcurrencyShared)
+		sharedIndex.Concurrency = cesiumtestutil.Concurrency(control.ConcurrencyShared)
 		exclusiveVirtual := virtualChannel(uint32(v))
-		exclusiveVirtual.Concurrency = cesium.Concurrency(control.ConcurrencyExclusive)
+		exclusiveVirtual.Concurrency = cesiumtestutil.Concurrency(
+			control.ConcurrencyExclusive,
+		)
 		Expect(db.CreateChannel(
 			ctx,
 			indexChannel(idxA),

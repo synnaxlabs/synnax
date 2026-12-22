@@ -934,6 +934,29 @@ var _ = Describe("C++ PB Plugin", func() {
 					"std::int16_t", "cpp.items[key] = v;"),
 			)
 
+			It("Should convert each enum value of a map", func() {
+				source := `
+					@cpp output "client/cpp/types"
+					@pb output "core/pkg/service/types/pb"
+
+					Mode enum {
+						fast = "fast"
+						slow = "slow"
+					}
+
+					Modes struct {
+						items map<string, Mode>
+					}
+				`
+				resp := MustGenerate(source, "types", loader, pbPlugin)
+				ExpectContent(resp, "proto.gen.h").ToContain(
+					"auto [pb_v, err] = mode_to_pb(v);",
+					"(*pb.mutable_items())[k] = pb_v;",
+					"auto [cpp_v, err] = mode_from_pb(v);",
+					"cpp.items[k] = cpp_v;",
+				).ToNotContain("(*pb.mutable_items())[k] = v")
+			})
+
 			It("Should check a string enum map key on decode", func() {
 				source := `
 					@cpp output "client/cpp/types"

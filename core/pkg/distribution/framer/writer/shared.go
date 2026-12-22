@@ -74,12 +74,13 @@ func (s *session) lackedAtRead(key cesium.ChannelKey) bool {
 // returned. The caller holds the entries' locks to read.
 func (s *session) wrote(st, written cesium.Frame) {
 	for _, c := range s.ws {
+		// A write of data without its clock also returns the stamps of the data.
+		stamps := holdsSamples(st, c.clock) && holdsSamples(written, c.clock)
 		if holds(written, c.member.keys) {
 			c.member.writes.Add(1)
-			s.markStored(c.member)
+			s.markStored(c.member, stamps)
 		}
-		// A write of data without its clock also returns the stamps of the data.
-		if holdsSamples(st, c.clock) && holdsSamples(written, c.clock) {
+		if stamps {
 			c.entry.stamped(c.member)
 			if c.deferred != nil {
 				c.deferred, c.took = nil, true
@@ -150,28 +151,18 @@ func (s *session) handOff(
 	return false, s.waitHandOff(ctx, c, wait)
 }
 
-// waitHandOff waits for wait, which a handoff of the clock of c returned, with no lock
-// held. The write that wait closes for can wait for the running write in turn, so as
-// drain does, waitHandOff drops the channels that the running write lost before each
-// wait. When it drops a channel of c, it reads control of c again and returns.
+// waitHandOff waits for done, which a handoff of the clock of c returned, with no lock
+// held. When the wait drops a channel of c, it reads control of c again and returns.
 func (s *session) waitHandOff(
 	ctx context.Context,
 	c *clockWriter,
-	wait <-chan struct{},
+	done <-chan struct{},
 ) error {
-	for {
-		if s.gates.drop(c.member.keys) {
-			_, err := c.readWrite(ctx, s.gates.skipWrite, s.gates.drain)
-			return err
-		}
-		select {
-		case <-wait:
-			return nil
-		case <-s.gates.flight.Lost():
-		case <-ctx.Done():
-			return ctx.Err()
-		}
+	dropped, err := s.gates.wait(ctx, done, c.member.keys)
+	if err == nil && dropped {
+		_, err = c.readWrite(ctx, s.gates.skipWrite, s.gates.drain)
 	}
+	return err
 }
 
 // commitShared commits the channels that the session controls through its shared

@@ -184,6 +184,11 @@ func (r *reducer) reduce(fr framer.Frame) (framer.Frame, error) {
 			return framer.Frame{}, errors.Newf("no group size for channel %v", key)
 		}
 		if size < 2 || !telem.Reducible(s.DataType) {
+			// The samples before a change of the data type leave before s.
+			if prev, ok := r.waiting[key]; ok {
+				out = out.Append(key, prev.series)
+				delete(r.waiting, key)
+			}
 			out = out.Append(key, s)
 			continue
 		}
@@ -193,7 +198,9 @@ func (r *reducer) reduce(fr framer.Frame) (framer.Frame, error) {
 		}
 		next, head, tail := s.ReduceCut(r.aggregation, size)
 		prev, ok := r.waiting[key]
-		if ok && prev.tail != nil && head != nil && prev.tail.Start() == head.Start() {
+		if ok && prev.tail != nil && head != nil &&
+			prev.tail.Start() == head.Start() &&
+			prev.series.DataType == next.DataType {
 			var merged telem.Group
 			prev.series, next, merged = prev.series.AbsorbNext(next, *prev.tail, *head)
 			if next.Len() == 0 {

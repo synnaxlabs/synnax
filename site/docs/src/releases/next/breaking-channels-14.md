@@ -3,21 +3,14 @@ section: breaking
 topic: Channels
 ---
 
-- The clients read a string that holds only digits as a channel name, not as a key. A
-  script must pass a key as a number: `client.channels.retrieve(1048580)`, not
-  `client.channels.retrieve("1048580")`. In a record or a table that you write, a label
-  of digits, such as `{"1048580": 1.0}`, names a channel of the writer first, and is a
-  key otherwise. A label that is the name of one channel of the writer and the key of
-  another fails.
-- A one-shot `client.write` of a record or a table reads a label from 1 to 1048575, such
-  as `2024`, as a name, because no channel has such a key. It reads a label from 1048576
-  to 4294967295 as a key. The write fails when no channel has that key, or when the
-  label is also the name of a channel outside a group with another key. A `Frame` in
-  Python fails for such a name too. A user who may not see the named channel gets no
-  error for the name. To write to a channel with such a name, give the name in a list:
-  `client.write(start, ["1048580"], [data])`. The check adds one request to a one-shot
-  write that has such a label.
-- A writer that holds both channels also refuses a `Frame` with such a column. Give the
-  key as a number, in a list or a map in TypeScript, or as an integer key in Python.
-- `Writer.setAuthority` in TypeScript also takes a `Map` of channel to authority, so a
-  key can stay a number.
+- A calculated channel no longer has a time channel of its own. Its samples have the
+  times of its primary input. A read of the calculated channel `temp_f` now returns only
+  `temp_f`, and `frame["temp_f_time"]` stops working. Get the times with
+  `frame.time("temp_f")` in Python and TypeScript. In Python, `to_df()` still indexes
+  its table by time. The upgrade deletes `temp_f_time`. Plots and most other records
+  that used it move to the time channel of the primary input. Some records keep the
+  deleted channel, and a warning status lists them: a schematic control or an Arc input
+  that could write to it, and each record when the primary input has no stored time
+  channel. When something refuses the delete, the upgrade keeps `temp_f_time` with a
+  warning that names each record that uses it, and the calculation no longer writes to
+  it.

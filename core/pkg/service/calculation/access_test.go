@@ -49,14 +49,6 @@ var _ = Describe("Access", func() {
 			HostKey: node.Identity.HostKey,
 			Status:  statuses,
 			Group:   groups,
-			AnnounceLinked: func(
-				ctx context.Context,
-				tx gorp.Tx,
-				w channel.Writer,
-				keys ...channel.Key,
-			) error {
-				return svc.AnnounceOutputs(ctx, tx, w, keys...)
-			},
 		}))
 		DeferCleanup(func() { Expect(channels.Close()).To(Succeed()) })
 		svc = MustSucceed(calculation.OpenService(ctx, calculation.ServiceConfig{

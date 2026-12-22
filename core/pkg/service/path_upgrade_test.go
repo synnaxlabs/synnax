@@ -12,6 +12,7 @@ package service_test
 import (
 	"context"
 	"fmt"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -276,12 +277,14 @@ var _ = Describe("Path upgrade", func() {
 				))
 				Expect(statusDescriptions(ctx, n, repeated)).To(BeEmpty())
 				Expect(statusDescriptions(ctx, n, early)).To(BeEmpty())
-				Expect(statusDescriptions(ctx, n, failed)).To(ConsistOf(
-					SatisfyAll(
+				// The calculation graph writes this status after the open, on a
+				// goroutine of its own.
+				Eventually(statusDescriptions).WithArguments(ctx, n, failed).
+					WithTimeout(10 * time.Second).
+					Should(ConsistOf(SatisfyAll(
 						ContainSubstring(usedAbove),
 						Not(ContainSubstring("plant")),
-					),
-				))
+					)))
 			})
 
 			It("Should refuse an edit that quotes the bare name, which is another "+

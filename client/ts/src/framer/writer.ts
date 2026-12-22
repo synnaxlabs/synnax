@@ -200,8 +200,9 @@ const authorityParamsZ = z
 
 /**
  * Arguments to `Writer.setAuthority`: one authority for every channel, one channel and
- * its authority, or a map or a record of channel to authority. A record makes each key a
- * string, so a key that is also the name of another channel of the writer needs a map.
+ * its authority, or a map or a record of channel to authority. A record makes each key
+ * a string, so a key that is also the name of another channel of the writer needs a
+ * map.
  */
 export type AuthorityParams = z.input<typeof authorityParamsZ>;
 

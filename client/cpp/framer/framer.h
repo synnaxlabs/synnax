@@ -27,6 +27,7 @@
 #include "client/cpp/framer/types.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/control/control.h"
+#include "x/cpp/telem/alignment.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
@@ -238,9 +239,12 @@ public:
     /// @param canceler ends the channel retrieve from another thread, which then
     /// returns x::errors::CANCELLED. Null leaves the update to
     /// synnax::Config::canceler.
+    /// @param types the data type to encode for each channel that it names, in place
+    /// of the type of the channel.
     x::errors::Error update(
         const std::vector<channel::Key> &keys,
-        const std::shared_ptr<freighter::Canceler> &canceler = nullptr
+        const std::shared_ptr<freighter::Canceler> &canceler = nullptr,
+        const std::unordered_map<channel::Key, x::telem::DataType> &types = {}
     );
 
     /// @brief updates the codec to decode frames of the given channels without
@@ -312,7 +316,9 @@ public:
     /// @brief blocks until the next frame is received from the Synnax cluster. This
     /// frame is not guaranteed to contain series for all channels specified when
     /// opening the streamer, but it is guaranteed to contain data for at least one
-    /// channel and not contain data for any channels not specified.
+    /// channel and not contain data for any channels not specified. The stamps of a
+    /// calculation come as the time of its samples, and not a second time under the
+    /// index channel that they repeat.
     /// @returns the next frame of telemetry received from the Synnax cluster and an
     /// error. If error.ok() is false, then the streamer has failed and must be
     /// closed.
@@ -351,6 +357,8 @@ private:
     bool closed = false;
 
     StreamerConfig cfg;
+    /// @brief the end alignment of the newest stamps that read gave under each index.
+    std::unordered_map<channel::Key, x::telem::Alignment> shown;
     /// @brief guards cfg.channels, which set_channels replaces while read filters by
     /// it.
     std::unique_ptr<std::mutex> channels_mu = std::make_unique<std::mutex>();
@@ -360,6 +368,11 @@ private:
 
     /// @brief throws if methods have been called on the streamer before it is open.
     void assert_open() const;
+
+    /// @brief removes from the channels of frame each index whose stamps in frame read
+    /// already gave, such as those beside a calculation. They stay the time of the
+    /// samples of the frame.
+    [[nodiscard]] x::telem::Frame drop_shown(x::telem::Frame &&frame);
 
     /// @returns err with the versions of the Core and this client.
     [[nodiscard]] x::errors::Error decode_error(const x::errors::Error &err) const;
@@ -557,6 +570,11 @@ struct WriterConfig {
     /// @brief when true, the Core stamps each frame when it arrives, and a frame that
     /// holds time fails.
     bool arrival_timed = false;
+
+    /// @brief the data type that the writer writes for each channel, by key. A channel
+    /// with no entry takes the type it has when the writer opens. The type of an index
+    /// channel must be its own.
+    std::unordered_map<channel::Key, x::telem::DataType> data_types;
 
 private:
     /// @brief binds the configuration fields to it's protobuf representation.

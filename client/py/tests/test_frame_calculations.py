@@ -85,32 +85,31 @@ def _domain(multi: sy.MultiSeries, i: int) -> int:
 
 
 def _read_domains(client: sy.Synnax, calc: sy.Channel, count: int) -> sy.MultiSeries:
-    """Reads a calculated channel with its index, checks that both hold count series
-    with the same alignments, and returns the calculated series."""
-    res = client.read(sy.TimeRange.MAX, [calc.key, calc.index])
+    """Reads a calculated channel, checks that it holds count series with a time series
+    for each, and returns the calculated series."""
+    res = client.read(sy.TimeRange.MAX, [calc.key])
     calc_multi = res[calc.key]
-    idx_multi = res[calc.index]
     assert len(calc_multi.series) == count
-    assert len(idx_multi.series) == count
-    for calc_ser, idx_ser in zip(calc_multi.series, idx_multi.series, strict=True):
-        assert calc_ser.alignment == idx_ser.alignment
+    for calc_ser, idx_ser in zip(
+        calc_multi.series, res.time(calc.key).series, strict=True
+    ):
+        assert len(calc_ser) == len(idx_ser)
     return calc_multi
 
 
 def _write_one_to_five(
     client: sy.Synnax, idx: sy.Channel, sensor: sy.Channel, calc: sy.Channel
 ) -> sy.MultiSeries:
-    """Writes samples 1 to 5 at seconds 1 to 5, checks the index that calc reads
+    """Writes samples 1 to 5 at seconds 1 to 5, checks the time that calc reads
     back, and returns the calculated series."""
     idx_data = seconds_linspace(1, count=5)
     client.write(
         1 * sy.TimeSpan.SECOND,
         {idx.key: idx_data, sensor.key: [1.0, 2.0, 3.0, 4.0, 5.0]},
     )
-    res = client.read(tr=sy.TimeRange.MAX, channels=[calc.key, calc.index])
-    assert calc.key in res.channels
-    assert calc.index in res.channels
-    ts_ser = res[calc.index]
+    res = client.read(tr=sy.TimeRange.MAX, channels=[calc.key])
+    assert res.channels == [calc.key]
+    ts_ser = res.time(calc.key)
     assert len(ts_ser) == 5
     assert np.array_equal(ts_ser, np.array(idx_data, dtype=np.int64))
     return res[calc.key]
@@ -139,11 +138,9 @@ def _create_and_read_conditional(
         5 * sy.TimeSpan.SECOND,
         {timestamp_channel.key: idx_data, src_channel.key: [10.0, 20.0, 30.0]},
     )
-    res = client.read(
-        tr=sy.TimeRange.MAX, channels=[calc_channel.key, calc_channel.index]
-    )
-    assert len(res.channels) == 2
-    ts_ser = res[calc_channel.index]
+    res = client.read(tr=sy.TimeRange.MAX, channels=[calc_channel.key])
+    assert res.channels == [calc_channel.key]
+    ts_ser = res.time(calc_channel.key)
     data_ser = res[calc_channel.key]
     assert len(ts_ser) == 3
     assert ts_ser.alignment == data_ser.alignment
@@ -228,6 +225,71 @@ class TestCalculatedChannelStreaming:
                         alignment_hwm = ser.alignment
                     assert np.array_equal(frame[calc_channel.key], value)
 
+    @pytest.mark.parametrize(
+        "names",
+        [
+            pytest.param(["time"], id="time"),
+            pytest.param(["temp"], id="temp"),
+            pytest.param(["time", "temp", "calc"], id="time, temp, and calc"),
+            pytest.param(["calc"], id="calc"),
+        ],
+    )
+    def test_stream_beside_index(self, client: sy.Synnax, names: list[str]) -> None:
+        """Should stream each sample once on each channel, the stamps of an index that
+        also times a calculation included."""
+        idx, temp = create_indexed(client, sy.DataType.FLOAT32)
+        calc = _create_calculated(
+            client, name=random_name(), expression=f"return {temp.name} * 2"
+        )
+        start = sy.Timestamp.now()
+        stamps = [start + i * sy.TimeSpan.SECOND for i in range(100, 103)]
+        channels = {"time": idx, "temp": temp, "calc": calc}
+        keys = [channels[name].key for name in names]
+        # The first samples only show that the calculation listens, so the expected
+        # samples are larger than each of them.
+        samples: dict[str, list[float]] = {
+            "time": [int(stamp) for stamp in stamps],
+            "temp": [100, 101, 102],
+            "calc": [200, 202, 204],
+        }
+        expected: dict[int | str, list[float]] = {
+            channels[name].key: samples[name] for name in names
+        }
+        got: dict[int | str, list[float]] = {key: [] for key in keys}
+        warm: set[int | str] = set()
+
+        def collect(frame: sy.Frame) -> None:
+            for key, series in frame.items():
+                warm.add(key)
+                assert len(frame.time(series)) == len(series)
+                got[key].extend(v for v in series.to_numpy() if v >= expected[key][0])
+
+        with (
+            client.open_streamer(keys) as streamer,
+            client.open_writer(start, [idx.key, temp.key]) as writer,
+        ):
+            written = 0
+            while warm != set(keys):
+                assert written < 99
+                writer.write(
+                    {
+                        idx.key: start + written * sy.TimeSpan.SECOND,
+                        temp.key: float(written),
+                    }
+                )
+                written += 1
+                if (frame := streamer.read(timeout=0.2)) is not None:
+                    collect(frame)
+            for value, stamp in enumerate(stamps, start=100):
+                writer.write({idx.key: stamp, temp.key: float(value)})
+            while any(len(got[key]) < 3 for key in keys):
+                frame = streamer.read(timeout=READ_TIMEOUT)
+                assert frame is not None
+                collect(frame)
+            while (frame := streamer.read(timeout=0.5)) is not None:
+                collect(frame)
+        assert got == expected
+
     @pytest.mark.parametrize("data_type", [sy.DataType.FLOAT32, sy.DataType.UINT8])
     def test_stream_passthrough_virtual_channel(
         self, client: sy.Synnax, data_type: sy.DataType
@@ -278,11 +340,10 @@ class TestCalculatedChannelIteration:
             tr=sy.TimeRange.MAX,
             channels=[
                 calc_channel.key,
-                calc_channel.index,
             ],
         )
-        assert len(res.channels) == 2
-        ts_ser = res[calc_channel.index]
+        assert res.channels == [calc_channel.key]
+        ts_ser = res.time(calc_channel.key)
         data_ser = res[calc_channel.key]
         assert len(ts_ser) == 3
         assert ts_ser.alignment == data_ser.alignment
@@ -302,10 +363,10 @@ class TestCalculatedChannelIteration:
         )
         res = client.read(
             tr=sy.TimeRange.MAX,
-            channels=[calc_channel.key, calc_channel.index],
+            channels=[calc_channel.key],
         )
-        assert len(res.channels) == 4
-        ts_ser = res[calc_channel.index]
+        assert res.channels == [calc_channel.key] * 2
+        ts_ser = res.time(calc_channel.key)
         data_ser = res[calc_channel.key]
         assert len(ts_ser) == 6
         assert ts_ser.alignment == data_ser.alignment
@@ -325,11 +386,11 @@ class TestCalculatedChannelIteration:
         )
         res = client.read(
             tr=sy.TimeRange.MAX,
-            channels=[calc_channel.key, calc_channel.index],
+            channels=[calc_channel.key],
         )
-        assert len(res.channels) == 6
+        assert res.channels == [calc_channel.key] * 3
         data_ser = res[calc_channel.key]
-        ts_ser = res[calc_channel.index]
+        ts_ser = res.time(calc_channel.key)
         assert len(ts_ser) == 8
         assert ts_ser.alignment == data_ser.alignment
         assert np.array_equal(
@@ -347,6 +408,21 @@ class TestCalculatedChannelIteration:
         """Should read the values of a calculated channel with a conditional."""
         _create_and_read_conditional(client)
 
+    def test_read_to_df(self, client: sy.Synnax) -> None:
+        """Should index the rows of a calculation by its time."""
+        idx, src = create_indexed(client, sy.DataType.FLOAT32)
+        calc = _create_calculated(
+            client, name=random_name(), expression=f"return {src.name} * 2"
+        )
+        stamps = seconds_linspace(5, count=3)
+        client.write(
+            5 * sy.TimeSpan.SECOND, {idx.key: stamps, src.key: [1.0, 2.0, 3.0]}
+        )
+        df = client.read(sy.TimeRange.MAX, [calc.name]).to_df()
+        assert list(df.columns) == [calc.name]
+        assert list(df[calc.name]) == [2.0, 4.0, 6.0]
+        assert [ts.value for ts in df.index] == [int(ts) for ts in stamps]
+
     def test_calculation_deleted_channel(self, client: sy.Synnax) -> None:
         """Should fail to read a calculated channel after its source is deleted."""
         src_channel, calc_channel = _create_and_read_conditional(client)
@@ -356,7 +432,6 @@ class TestCalculatedChannelIteration:
                 tr=sy.TimeRange.MAX,
                 channels=[
                     calc_channel.key,
-                    calc_channel.index,
                 ],
             )
 
@@ -513,7 +588,6 @@ class TestCalculatedChannelIteration:
                 sensor_1.key,
                 sensor_2.key,
                 calc_mixed_nested.key,
-                calc_mixed_nested.index,
             ],
         )
 
@@ -1091,13 +1165,13 @@ class TestCalculationsAcrossDomains:
         # Read both concrete and calculated channels together
         res = client.read(
             sy.TimeRange.MAX,
-            [sensor_1.key, sensor_2.key, calc_nested.key, calc_nested.index],
+            [sensor_1.key, sensor_2.key, calc_nested.key],
         )
 
         s1_multi = res[sensor_1.key]
         s2_multi = res[sensor_2.key]
         calc_multi = res[calc_nested.key]
-        idx_multi = res[calc_nested.index]
+        idx_multi = res.time(calc_nested.key)
 
         # All should have 2 series (one per domain)
         assert len(s1_multi.series) == 2
@@ -1199,9 +1273,9 @@ class TestCalculationsAcrossDomains:
                 }
             )
 
-        res = client.read(sy.TimeRange.MAX, [calc.key, calc.index])
+        res = client.read(sy.TimeRange.MAX, [calc.key])
         calc_multi = res[calc.key]
-        idx_multi = res[calc.index]
+        idx_multi = res.time(calc.key)
 
         # Should have 3 series (one per domain)
         assert len(calc_multi.series) == 3
@@ -1276,9 +1350,9 @@ class TestCalculationsAcrossDomains:
                 }
             )
 
-        res = client.read(sy.TimeRange.MAX, [calc.key, calc.index])
+        res = client.read(sy.TimeRange.MAX, [calc.key])
         calc_multi = res[calc.key]
-        idx_multi = res[calc.index]
+        idx_multi = res.time(calc.key)
 
         # Should have 2 series despite the large gap
         assert len(calc_multi.series) == 2
@@ -1451,9 +1525,9 @@ class TestCalculationsAcrossDomains:
                 }
             )
 
-        res = client.read(sy.TimeRange.MAX, [calc.key, calc.index])
+        res = client.read(sy.TimeRange.MAX, [calc.key])
         calc_multi = res[calc.key]
-        idx_multi = res[calc.index]
+        idx_multi = res.time(calc.key)
 
         # Should have 3 series
         assert len(calc_multi.series) == 3
@@ -1537,9 +1611,9 @@ class TestCalculationsAcrossDomains:
                 }
             )
 
-        res = client.read(sy.TimeRange.MAX, [calc.key, calc.index])
+        res = client.read(sy.TimeRange.MAX, [calc.key])
         calc_multi = res[calc.key]
-        idx_multi = res[calc.index]
+        idx_multi = res.time(calc.key)
 
         assert len(calc_multi.series) == 2
         assert len(idx_multi.series) == 2
@@ -1631,7 +1705,7 @@ class TestStatOperationsAlignment:
         )
         res = client.read(
             tr=sy.TimeRange.MAX,
-            channels=[calc.key, calc.index],
+            channels=[calc.key],
         )
         assert len(res[calc.key]) == 2
 

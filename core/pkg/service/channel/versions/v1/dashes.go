@@ -91,6 +91,7 @@ func DashRename(r kv.Reader, channels map[Key]TextChannel) (*Renames, error) {
 	}
 	for key, ch := range channels {
 		if before, ok := from[key]; ok {
+			t.given = append(t.given, ch.Name)
 			ch.Name = before
 		}
 		t.channels[key] = ch
@@ -115,7 +116,8 @@ var _ TextRewriter = Dashes{}
 // NewDashes returns the rewriter of srcs, every text that can import another of them.
 // renames is from DashRename, and ambient holds the global symbols beside the channels.
 // A dashed name that several texts declare gets one new name, which no name of any text
-// or channel holds, so an export and its uses in other texts agree.
+// or channel holds, before or after the upgrade, so an export and its uses in other
+// texts agree.
 func NewDashes(
 	ctx context.Context,
 	renames *Renames,
@@ -126,7 +128,7 @@ func NewDashes(
 		rewriter: Rewriter{Renames: renames, Config: dashedNames, Ambient: ambient},
 		locals:   make(map[string]string),
 	}
-	taken, declared := make(set.Set[string]), make(set.Set[string])
+	taken, declared := set.New(renames.given...), make(set.Set[string])
 	for _, c := range renames.channels {
 		taken.Add(c.Name)
 	}
@@ -175,12 +177,7 @@ func (d Dashes) RewriteAll(ctx context.Context, srcs []Source) ([]Result, error)
 // quotes, and the first use of each name with a Dash.
 func (d Dashes) Rewrite(ctx context.Context, src Source) (Result, error) {
 	res := Result{Text: src.Text, Parsed: true}
-	var names []identifier
-	identifiers(src.Text, dashedNames, func(id identifier) {
-		if !id.quoted && isDashed(id.name) {
-			names = append(names, id)
-		}
-	})
+	names := bareDashed(src.Text)
 	if len(names) == 0 {
 		return res, nil
 	}
@@ -198,48 +195,45 @@ func (d Dashes) Rewrite(ctx context.Context, src Source) (Result, error) {
 			return d.rewriter.Rewrite(ctx, src)
 		}
 	}
-	warned := make(set.Set[string])
-	warn := func(id identifier, dash Dash) {
-		if warned.Contains(id.name) {
-			return
-		}
-		warned.Add(id.name)
-		line, column := position(src.Text, id.start)
-		res.References = append(res.References, Reference{
-			Name: id.name, NewName: id.name, Line: line, Column: column, Dash: dash,
-		})
-	}
 	if held, ok := lo.Find(names, func(id identifier) bool {
 		return !id.member && t.graph.Contains(id.name)
 	}); ok {
-		warn(held, DashGraph)
+		res.References = warn(res.References, src.Text, held, DashGraph)
 		return res, nil
 	}
 	proven := parsed && len(t.dashed()) > 0
 	if !parsed || !proven && d.isSubtraction(ctx, t, names) {
 		for _, id := range names {
 			if _, ok := d.rewriter.Renames.Bound(id.name); ok && !id.member {
-				warn(id, DashMinus)
+				res.References = warn(res.References, src.Text, id, DashMinus)
 			}
 		}
 		return res, nil
 	}
+	return d.write(ctx, src, t, names, proven)
+}
+
+// write writes the new name of each of names, the dashed names of t, which is the text
+// of src. proven is true when the text shows that the Core joined dashes, so no name
+// needs a check.
+func (d Dashes) write(
+	ctx context.Context,
+	src Source,
+	t dashText,
+	names []identifier,
+	proven bool,
+) (Result, error) {
 	channels, err := d.channels(ctx, src, t)
 	if err != nil {
 		return Result{}, err
 	}
+	res := Result{Text: src.Text, Parsed: true}
 	var b strings.Builder
 	last := 0
 	for _, id := range names {
 		ref, isChannel := channels[id.start]
-		name, declared := d.locals[id.name]
-		if isChannel {
-			name = parser.QuotePath(id.name)
-		} else if !declared && id.member && !t.parts(ctx, id) {
-			// An imported file does not hold the modules that it imports.
-			name = strings.ReplaceAll(id.name, "-", "_")
-		} else if !declared || !t.declared.Contains(id.name) && !id.member &&
-			t.parts(ctx, id) {
+		name, ok := d.newName(ctx, t, id, isChannel, proven)
+		if !ok {
 			continue
 		}
 		written, ok := id.escape(name)
@@ -249,7 +243,7 @@ func (d Dashes) Rewrite(ctx context.Context, src Source) (Result, error) {
 			continue
 		}
 		if isChannel && !proven && t.parts(ctx, id) {
-			warn(id, DashName)
+			res.References = warn(res.References, src.Text, id, DashName)
 		}
 		b.WriteString(src.Text[last:id.start])
 		b.WriteString(written)
@@ -258,6 +252,50 @@ func (d Dashes) Rewrite(ctx context.Context, src Source) (Result, error) {
 	b.WriteString(src.Text[last:])
 	res.Text = b.String()
 	return res, nil
+}
+
+// warn returns refs with the use id of a name in text and its dash, or refs when they
+// hold a use of that name with a dash.
+func warn(refs []Reference, text string, id identifier, dash Dash) []Reference {
+	if slices.ContainsFunc(refs, func(ref Reference) bool {
+		return ref.Name == id.name && ref.Dash != ""
+	}) {
+		return refs
+	}
+	line, column := position(text, id.start)
+	return append(refs, Reference{
+		Name: id.name, NewName: id.name, Line: line, Column: column, Dash: dash,
+	})
+}
+
+// bareDashed returns each dashed name in text that has no quotes.
+func bareDashed(text string) []identifier {
+	var names []identifier
+	identifiers(text, dashedNames, func(id identifier) {
+		if !id.quoted && isDashed(id.name) {
+			names = append(names, id)
+		}
+	})
+	return names
+}
+
+// newName returns what the rewrite writes for id, a dashed name in t, and false when id
+// stays as it is. proven is true when t shows that the Core joined dashes.
+func (d Dashes) newName(
+	ctx context.Context,
+	t dashText,
+	id identifier,
+	isChannel, proven bool,
+) (string, bool) {
+	if isChannel {
+		return parser.QuotePath(id.name), true
+	}
+	if name, ok := d.locals[id.name]; ok {
+		return name, id.member || t.declared.Contains(id.name) || !t.parts(ctx, id)
+	}
+	// An imported file does not hold the modules that it imports.
+	return strings.ReplaceAll(id.name, "-", "_"),
+		id.member && (proven || !t.parts(ctx, id))
 }
 
 // isSubtraction reports whether the names of t, which declares no dashed name, read as
@@ -362,11 +400,11 @@ func (t dashText) dashed() []string {
 }
 
 // parts reports whether id reads as a subtraction: each part between its dashes is a
-// number, or names a symbol, a channel, or a member of a module.
+// number, is a number type, or names a symbol, a channel, or a member of a module.
 func (t dashText) parts(ctx context.Context, id identifier) bool {
 	for i, part := range strings.Split(id.name, "-") {
 		if part == "" || i == 0 && id.member || unicode.IsDigit(rune(part[0])) ||
-			t.declared.Contains(part) {
+			t.declared.Contains(part) || i > 0 && startsCast(part) {
 			continue
 		}
 		if sym, err := lookup(ctx, t.scope, part); err != nil || sym == nil {
@@ -374,6 +412,21 @@ func (t dashText) parts(ctx context.Context, id identifier) bool {
 		}
 	}
 	return true
+}
+
+// startsCast reports whether part is a number type, whose cast can follow a minus. No
+// scope holds the types.
+func startsCast(part string) bool {
+	expr, diag := parser.ParseExpression(part + "(0)")
+	if diag != nil {
+		return false
+	}
+	primary := parser.GetPrimaryExpression(expr)
+	if primary == nil || primary.TypeCast() == nil {
+		return false
+	}
+	t := primary.TypeCast().Type_().PrimitiveType()
+	return t != nil && t.NumericType() != nil
 }
 
 func resolverOf(w Rewriter) names { return names{renames: w.Renames} }

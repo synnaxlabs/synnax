@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -297,6 +298,40 @@ var _ = Describe("Channel moves", Ordered, func() {
 			Expect(applied).To(Equal(res))
 			Expect(nameOf(ctx, live.Key())).To(Equal(dead.Name))
 			Expect(shown(ctx, s)).To(Equal(live.Key()))
+		})
+
+		It("Should plan and apply a rename with a description and a data type", func(
+			ctx SpecContext,
+		) {
+			live := createChannel(ctx, UniqueChannelName(), nil)
+			u := createUser(ctx, all, channel.ResourceID(live.Key()))
+			name, description := UniqueChannelName(), "Inlet pressure"
+			dt := telem.Float64T
+			Expect(live.DataType).ToNot(Equal(dt))
+			change := apiimpact.Change{Variant: apiimpact.RenameChannelChange{
+				Channel:     live.Key(),
+				Name:        name,
+				Description: &description,
+				DataType:    &dt,
+			}}
+			res := MustSucceed(answer(
+				AuthedCtx(ctx, u),
+				apiimpact.PlanRequest{Change: change},
+			))
+			planned, ok := res.Variant.(apiimpact.RenameChannelResponse)
+			Expect(ok).To(BeTrue())
+			MustSucceed(applyAnswer(
+				AuthedCtx(ctx, u),
+				apiimpact.ApplyRequest{Change: change, Token: planned.Plan.Token},
+			))
+			var ch channel.Channel
+			Expect(layer.Channel.NewRetrieve().
+				Where(channel.MatchKeys(live.Key())).
+				Entry(&ch).
+				Exec(ctx, db)).To(Succeed())
+			Expect(ch.Name).To(Equal(name))
+			Expect(ch.Description).To(Equal(description))
+			Expect(ch.DataType).To(Equal(dt))
 		})
 
 		It("Should refuse to plan the rename of a channel the subject cannot retrieve",

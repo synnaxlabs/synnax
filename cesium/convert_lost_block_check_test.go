@@ -445,7 +445,6 @@ var _ = Describe("Check: the conversion of a clock that lost stamps at a file en
 							return openDBOnFS(
 								ctx,
 								fs,
-								cesium.WithPointerLog(),
 								cesium.WithInstrumentation(ins),
 							)
 						}

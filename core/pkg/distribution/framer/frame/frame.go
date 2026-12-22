@@ -67,6 +67,34 @@ func (f Frame) KeepTimed(keys, untimed set.Set[channel.Key], owed channel.Keys) 
 	return Frame{Frame: f.Frame.KeepTimed(keys, untimed, owed)}
 }
 
+// TimeOf returns the stamps of the series of key in the frame: for each series, the
+// series under the key of its clock that holds its alignments, once each and in order.
+// A series with no clock, or one whose stamps the frame does not hold, adds none. Each
+// series that TimeOf returns names the clock that it is the time of.
+func (f Frame) TimeOf(key channel.Key) telem.MultiSeries {
+	var stamps telem.MultiSeries
+	for _, d := range f.Get(key).Series {
+		if d.Clock == 0 {
+			continue
+		}
+		bounds := d.AlignmentBounds()
+		for _, s := range f.Get(channel.Key(d.Clock)).Series {
+			held := s.AlignmentBounds()
+			if held.Lower > bounds.Lower || bounds.Upper > held.Upper {
+				continue
+			}
+			n := len(stamps.Series)
+			if n == 0 || stamps.Series[n-1].Clock != d.Clock ||
+				stamps.Series[n-1].AlignmentBounds() != held {
+				s.Clock = d.Clock
+				stamps.Series = append(stamps.Series, s)
+			}
+			break
+		}
+	}
+	return stamps
+}
+
 func (f Frame) ExcludeKeys(keys channel.Keys) Frame {
 	return Frame{Frame: f.Frame.ExcludeKeys(keys)}
 }

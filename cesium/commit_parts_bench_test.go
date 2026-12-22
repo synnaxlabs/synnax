@@ -49,24 +49,12 @@ func BenchmarkCommitParts(b *testing.B) {
 	}
 }
 
-// createPartsChannels creates an index from key first and its data channels, and
-// returns their keys.
-func createPartsChannels(
-	b *testing.B,
-	db *cesium.DB,
-	first cesium.ChannelKey,
-	channels int,
-) []cesium.ChannelKey {
-	b.Helper()
+// partsKeys returns the key of an index from key first and the keys of channels data
+// channels after it.
+func partsKeys(first cesium.ChannelKey, channels int) []cesium.ChannelKey {
 	keys := make([]cesium.ChannelKey, channels+1)
-	chs := make([]cesium.Channel, channels+1)
 	for i := range keys {
 		keys[i] = first + cesium.ChannelKey(i)
-		chs[i] = cesium.Channel{Key: keys[i], Index: first, DataType: telem.Int64T}
-	}
-	chs[0] = cesium.Channel{Key: first, IsIndex: true, DataType: telem.TimestampT}
-	if err := db.CreateChannel(b.Context(), chs...); err != nil {
-		b.Fatal(err)
 	}
 	return keys
 }
@@ -82,8 +70,8 @@ func benchmarkCommitParts(
 	clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 	db, stop := runPartsDB(b, ctx, fs, clock, telem.Byte)
 	defer func() { stop() }()
-	keys := createPartsChannels(b, db, 1, channels)
-	far := createPartsChannels(b, db, 1000, 1)
+	keys := partsKeys(1, channels)
+	far := partsKeys(1000, 1)
 	// A head parts the stretch before the last one, so the last switch has no stretch.
 	for i := range parts {
 		writePartsStretch(b, ctx, db, keys, i*samples, samples)
@@ -103,7 +91,7 @@ func benchmarkCommitParts(
 	}
 	start := telem.TimeStamp(parts*samples+10) * telem.SecondTS
 	w, err := db.OpenWriter(ctx, cesium.WriterConfig{
-		Channels: keys, Clock: keys[0], Start: start,
+		Channels: keys, Clock: keys[0], Start: start, Types: partsTypes(keys),
 	})
 	if err != nil {
 		b.Fatal(err)

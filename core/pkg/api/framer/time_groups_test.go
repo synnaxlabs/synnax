@@ -60,7 +60,7 @@ var _ = Describe("Writer time groups", func() {
 	BeforeEach(func(ctx SpecContext) {
 		st = DeferClose(storagetestutil.OpenLayer(
 			GinkgoT().Context(),
-			storage.LayerConfig{PointerLogEnabled: new(true)},
+			storage.LayerConfig{},
 		))
 		node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: st.Layer})
 		nodeDB = node.DB

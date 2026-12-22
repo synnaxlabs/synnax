@@ -154,13 +154,6 @@ func createPartsHistory(
 	ctx, fs := b.Context(), xfs.NewMem()
 	clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 	db, stop := runPartsDB(b, ctx, fs, clock, size)
-	if err := db.CreateChannel(
-		ctx,
-		cesium.Channel{Key: keys[0], IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: keys[1], Index: keys[0], DataType: telem.Int64T},
-	); err != nil {
-		b.Fatal(err)
-	}
 	// The extra switch gives the checkpoint owner the last sealed segments.
 	for d := range days + 1 {
 		if d < days {
@@ -281,7 +274,6 @@ func runPartsDB(
 		"",
 		cesium.WithFS(fs),
 		cesium.WithIdentity(id),
-		cesium.WithPointerLog(),
 		cesium.WithClock(clock),
 		cesium.WithPartSize(partSize),
 	)
@@ -320,8 +312,18 @@ func partsFrame(
 	return telem.MultiFrame(keys, series)
 }
 
+// partsTypes returns the data types of keys, an index and its int64 data channels.
+func partsTypes(keys []cesium.ChannelKey) map[cesium.ChannelKey]telem.DataType {
+	types := make(map[cesium.ChannelKey]telem.DataType, len(keys))
+	types[keys[0]] = telem.TimestampT
+	for _, key := range keys[1:] {
+		types[key] = telem.Int64T
+	}
+	return types
+}
+
 // writePartsStretch writes samples samples from sample first to keys, an index and its
-// data channels, with one writer.
+// int64 data channels, with one writer.
 func writePartsStretch(
 	b *testing.B,
 	ctx context.Context,
@@ -339,6 +341,7 @@ func writePartsStretch(
 		Channels: keys,
 		Clock:    keys[0],
 		Start:    stamps[0],
+		Types:    partsTypes(keys),
 	})
 	if err != nil {
 		b.Fatal(err)

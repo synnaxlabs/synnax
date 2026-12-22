@@ -112,25 +112,16 @@ var _ = Describe("Deletes on a full disk", func() {
 		db := mustOpenDBOnFS(
 			ctx,
 			fullDiskFS{FS: mem, live: log.Name(1), segments: &segmentsFull},
-			cesium.WithPointerLog(),
 		)
 		idx := GenerateChannelKey()
 		keys := make([]cesium.ChannelKey, 1, 64)
-		channels := make([]cesium.Channel, 1, 64)
+		types := map[cesium.ChannelKey]telem.DataType{idx: telem.TimestampT}
 		keys[0] = idx
-		channels[0] = cesium.Channel{
-			Key: idx, IsIndex: true, DataType: telem.TimestampT,
-		}
 		for range 63 {
 			key := GenerateChannelKey()
 			keys = append(keys, key)
-			channels = append(channels, cesium.Channel{
-				Key:      key,
-				Index:    idx,
-				DataType: telem.Int64T,
-			})
+			types[key] = telem.Int64T
 		}
-		Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
 		// write writes and commits one sample of each key at i seconds, and syncs, so
 		// each commit goes to the log as its own entry.
 		write := func(w *cesium.Writer, i int) error {
@@ -152,6 +143,7 @@ var _ = Describe("Deletes on a full disk", func() {
 			return w.Sync(ctx)
 		}
 		filler := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Channels: keys,
 			Clock:    idx,
 			Start:    telem.SecondTS,
@@ -168,6 +160,7 @@ var _ = Describe("Deletes on a full disk", func() {
 		Expect(filler.Close(ctx)).To(MatchError(ContainSubstring("log file is full")))
 		segmentsFull.Store(true)
 		held := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Channels: keys,
 			Clock:    idx,
 			Start:    telem.TimeStamp(last+1) * telem.SecondTS,
@@ -203,16 +196,14 @@ var _ = Describe("Deletes on a full disk", func() {
 		db := mustOpenDBOnFS(
 			ctx,
 			fullDiskFS{FS: mem, live: log.Name(1), segments: &segmentsFull},
-			cesium.WithPointerLog(),
 		)
 		idx, data, other := GenerateChannelKey(), GenerateChannelKey(),
 			GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-			cesium.Channel{Key: other, IsIndex: true, DataType: telem.TimestampT},
-		)).To(Succeed())
+		types := map[cesium.ChannelKey]telem.DataType{
+			idx:   telem.TimestampT,
+			data:  telem.Int64T,
+			other: telem.TimestampT,
+		}
 		// write writes and commits one sample of each of keys at i seconds, and syncs.
 		write := func(keys []cesium.ChannelKey, i int, w *cesium.Writer) error {
 			series := []telem.Series{telem.NewSeriesSecondsTSV(telem.TimeStamp(i))}
@@ -231,6 +222,7 @@ var _ = Describe("Deletes on a full disk", func() {
 		open := func(keys []cesium.ChannelKey, i int) *cesium.Writer {
 			GinkgoHelper()
 			return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    types,
 				Channels: keys,
 				Clock:    keys[0],
 				Start:    telem.TimeStamp(i) * telem.SecondTS,
@@ -279,17 +271,16 @@ var _ = Describe("Deletes on a full disk", func() {
 		db := mustOpenDBOnFS(
 			ctx,
 			fullDiskFS{FS: mem, logs: &logsFull, segments: &segmentsFull},
-			cesium.WithPointerLog(),
 		)
 		idx, filler := GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: filler, IsIndex: true, DataType: telem.TimestampT},
-		)).To(Succeed())
+		types := map[cesium.ChannelKey]telem.DataType{
+			idx:    telem.TimestampT,
+			filler: telem.TimestampT,
+		}
 		open := func(key cesium.ChannelKey, i int) *cesium.Writer {
 			GinkgoHelper()
 			return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    types,
 				Channels: []cesium.ChannelKey{key},
 				Clock:    key,
 				Start:    telem.TimeStamp(i) * telem.SecondTS,
@@ -328,17 +319,16 @@ var _ = Describe("Deletes on a full disk", func() {
 			db := mustOpenDBOnFS(
 				ctx,
 				fullDiskFS{FS: mem, live: log.Name(1), segments: new(atomic.Bool)},
-				cesium.WithPointerLog(),
 			)
 			idx, filler := GenerateChannelKey(), GenerateChannelKey()
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: filler, IsIndex: true, DataType: telem.TimestampT},
-			)).To(Succeed())
+			types := map[cesium.ChannelKey]telem.DataType{
+				idx:    telem.TimestampT,
+				filler: telem.TimestampT,
+			}
 			open := func(key cesium.ChannelKey, i int) *cesium.Writer {
 				GinkgoHelper()
 				return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types:    types,
 					Channels: []cesium.ChannelKey{key},
 					Clock:    key,
 					Start:    telem.TimeStamp(i) * telem.SecondTS,
@@ -387,24 +377,21 @@ var _ = Describe("Deletes on a full disk", func() {
 		db := mustOpenDBOnFS(
 			ctx,
 			fullDiskFS{FS: mem, live: log.Name(1), segments: new(atomic.Bool)},
-			cesium.WithPointerLog(),
 		)
 		// Each refused writer takes back the sample of its own segment, and a Seal of
 		// one segment fills at least a block of 4 KiB, so 400 writers pass the 1 MiB
 		// reserve.
 		const writers = 400
 		keys := make([]cesium.ChannelKey, writers+1)
-		channels := make([]cesium.Channel, writers+1)
+		types := make(map[cesium.ChannelKey]telem.DataType, writers+1)
 		for i := range keys {
 			keys[i] = GenerateChannelKey()
-			channels[i] = cesium.Channel{
-				Key: keys[i], IsIndex: true, DataType: telem.TimestampT,
-			}
+			types[keys[i]] = telem.TimestampT
 		}
-		Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
 		open := func(key cesium.ChannelKey) *cesium.Writer {
 			GinkgoHelper()
 			return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    types,
 				Channels: []cesium.ChannelKey{key},
 				Clock:    key,
 				Start:    telem.SecondTS,
