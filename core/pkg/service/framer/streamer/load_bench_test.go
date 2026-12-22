@@ -97,6 +97,23 @@ func (p *benchPipeline) writeFirst(
 	}
 }
 
+// createInput returns the name of an input: the stored channel first, a calculation of
+// first and second, or a calculation of that one.
+func (e *benchStreamerEnv) createInput(
+	b *testing.B,
+	input, first, second string,
+) string {
+	b.Helper()
+	if input == "stored" {
+		return first
+	}
+	sum := e.createCalculation(b, "sum", "return "+first+" + "+second).Name
+	if input == "computed" {
+		return sum
+	}
+	return e.createCalculation(b, "outer", "return "+sum+" - "+second).Name
+}
+
 // BenchmarkStreamerCalc_FirstOutput measures the time from the first live frame of a
 // calculation to its first output. The other input of the calculation sends no live
 // sample, so the output waits for the load of its stored ones. The input is a stored
@@ -120,17 +137,7 @@ func BenchmarkStreamerCalc_FirstOutput(b *testing.B) {
 					defer env.close(b)
 					first := env.store(b, "first", rate.count, rate.step)
 					second := env.store(b, "second", rate.count, rate.step)
-					name := first.Name
-					if input != "stored" {
-						name = env.createCalculation(
-							b, "sum", "return "+first.Name+" + "+second.Name,
-						).Name
-					}
-					if input == "chain" {
-						name = env.createCalculation(
-							b, "outer", "return "+name+" - "+second.Name,
-						).Name
-					}
+					name := env.createInput(b, input, first.Name, second.Name)
 					// The two stored channels hold equal values at each stamp: the
 					// number of the sample.
 					last := float32(min(rate.count-behind, rate.count-1))

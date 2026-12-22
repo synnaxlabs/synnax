@@ -280,9 +280,7 @@ var _ = Describe("Calculator", Ordered, func() {
 					)
 					for _, o := range outputs {
 						start := len(fr.RawKeys())
-						var err error
-						fr, _, err = o.c.Next(ctx, fr, fr)
-						Expect(err).ToNot(HaveOccurred())
+						fr, _ = MustSucceed2(o.c.Next(ctx, fr, fr))
 						out.Append(o.c, fr, start)
 						Expect(fr.Get(o.ch.Key()).Series).To(HaveLen(1))
 					}

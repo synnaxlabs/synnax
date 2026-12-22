@@ -767,8 +767,8 @@ var _ = Describe("Streamer", Ordered, func() {
 				var (
 					series  = res.Frame.Get(calculation.Key()).Series
 					times   = res.Frame.TimeOf(calculation.Key()).Series
-					values  []float32
-					stamps  []telem.TimeStamp
+					values  = make([]float32, 0, len(series))
+					stamps  = make([]telem.TimeStamp, 0, len(series))
 					numbers []telem.Alignment
 				)
 				Expect(times).To(HaveLen(len(series)))

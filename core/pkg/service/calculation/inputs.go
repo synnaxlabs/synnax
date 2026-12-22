@@ -82,7 +82,7 @@ func (s *Service) Inputs(
 	return inputs.Unique(), nil
 }
 
-// calculationReads returns the channels that c reads, as expressionReads does, and the
+// calculationReads returns the channels that c reads, as analyze resolves them, and the
 // channels that reset its operations.
 func calculationReads(
 	ctx context.Context,

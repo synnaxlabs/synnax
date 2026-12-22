@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -81,13 +82,13 @@ var _ = Describe("Check: the first outputs of a calculation", func() {
 			Expect(wb.Close()).To(Succeed())
 			s.close()
 			// The first sample of a has no value of b, and every later one has.
-			found := map[float64]bool{}
+			found := set.New[float64]()
 			for _, o := range twos {
-				found[o.stamp] = true
+				found.Add(o.stamp)
 			}
 			var missing []float64
 			for n := 1; n < samples; n++ {
-				if at := seconds(float64(20 * n)); !found[at] {
+				if at := seconds(float64(20 * n)); !found.Contains(at) {
 					missing = append(missing, at)
 				}
 			}

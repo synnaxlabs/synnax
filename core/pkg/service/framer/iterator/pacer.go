@@ -604,12 +604,10 @@ func (p *pacer) exec(ctx context.Context, req Request) error {
 			return nil
 		}
 		res := paced{
-			Response: Response{
-				Variant: ResponseVariantData,
-				Command: req.Command,
-				Frame:   fr,
-			},
-			hidden: p.hidden,
+			Variant: ResponseVariantData,
+			Command: req.Command,
+			Frame:   fr,
+			hidden:  p.hidden,
 		}
 		res.alignments, res.visits = p.timeKeys.Alignments(fr)
 		return signal.SendUnderContext(ctx, p.Out.Inlet(), res)

@@ -1952,8 +1952,9 @@ var _ = Describe("Pacer", Ordered, func() {
 					}))
 					Expect(iter.SeekFirst()).To(BeTrue())
 					Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
-					var values []float32
-					for _, s := range iter.Value().Get(calc.Key()).Series {
+					series := iter.Value().Get(calc.Key()).Series
+					values := make([]float32, 0, len(series))
+					for _, s := range series {
 						values = append(values, s.Unmarshal[float32]()...)
 					}
 					Expect(iter.Close()).To(Succeed())
@@ -2841,7 +2842,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				lead, second := createBoth(ctx, prefix, own, false, other)
 				full := readAll(ctx, 0, telem.Reduction{}, lead)
 				numbers := numbersOf(full, lead.Key())
-				var stamps []telem.TimeStamp
+				stamps := make([]telem.TimeStamp, 0, n)
 				for _, s := range full.TimeOf(lead.Key()).Series {
 					stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
 				}
