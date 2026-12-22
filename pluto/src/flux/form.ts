@@ -317,7 +317,8 @@ const persist = async <
       setResult(successResult(`updated ${name}`, undefined));
       return undefined;
     }
-    if (signal?.aborted === true) {
+    // The form can re-point at another record during validation or `beforeSave`.
+    if (signal?.aborted === true || !current()) {
       setResult(successResult(`updated ${name}`, undefined));
       return undefined;
     }
@@ -553,6 +554,8 @@ export const createForm = <
         return false;
       }
       const issuedFor = shown.current;
+      const current = () => shown.current === issuedFor;
+      const reset = resetKeeping(() => unsaved.current);
       const sent = unsaved.current;
       sending.current = sent;
       unsaved.current = new Set();
@@ -563,8 +566,13 @@ export const createForm = <
           client,
           query: memoQuery,
           ...form,
-          set: noNotifySet,
-          reset: resetKeeping(() => unsaved.current),
+          // Once the form re-points, it holds another record.
+          set: (target, value, options) => {
+            if (current()) noNotifySet(target, value, options);
+          },
+          reset: (next) => {
+            if (current()) reset(next);
+          },
         },
         stored,
         update,
@@ -577,11 +585,11 @@ export const createForm = <
         addStatus,
         signal,
         explicit,
-        current: () => shown.current === issuedFor,
+        current,
       });
       const saved = persisted != null;
       // The form re-pointed at another record while this save ran.
-      if (shown.current !== issuedFor) return saved;
+      if (!current()) return saved;
       if (!saved) sent.forEach((path) => unsaved.current.add(path));
       else if (stored.current === persisted.read) stored.current = persisted.written;
       // A listener reset landed during the save. It can be older than the write, so
