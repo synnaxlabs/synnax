@@ -134,13 +134,15 @@ func (c connection) open(
 	}
 	u.User = c.user
 	client := &gortsplib.Client{
-		Scheme:       u.Scheme,
-		Host:         u.Host,
-		TLSConfig:    c.tls,
-		Protocol:     new(gortsplib.ProtocolTCP),
-		ReadTimeout:  timeout,
-		WriteTimeout: timeout,
-		UserAgent:    "synnax",
+		Scheme: u.Scheme,
+		Host:   u.Host,
+		// With only a config, the client gives the handshake no deadline and cannot
+		// close during it.
+		DialTLSContext: (&tls.Dialer{Config: c.tls}).DialContext,
+		Protocol:       new(gortsplib.ProtocolTCP),
+		ReadTimeout:    timeout,
+		WriteTimeout:   timeout,
+		UserAgent:      "synnax",
 		// The assembler finds the losses itself, and these log to stderr by default.
 		OnTransportSwitch: func(error) {},
 		OnPacketsLost:     func(uint64) {},
@@ -167,9 +169,10 @@ type stream struct {
 	once sync.Once
 }
 
-// play connects with c and starts the stream at path. Its error is a driver.Failure for
-// a cause that the user can fix, and matches driver.ErrTemporary for one that can clear
-// on its own. The caller must close the stream.
+// play connects with c and starts the stream at path. Its error, and that of the
+// stream, is a driver.Failure for a cause that the user can fix, and matches
+// driver.ErrTemporary for one that can clear on its own. The caller must close the
+// stream.
 func (c connection) play(
 	ctx context.Context,
 	path string,
@@ -210,12 +213,16 @@ func (c connection) play(
 		return nil, c.failure(path, err)
 	}
 	client.OnPacketRTP(media, forma, s.receive(asm))
-	if _, err = client.Play(nil); err != nil {
-		return nil, c.failure(path, err)
-	}
+	// A camera can send video before it answers the request to play. The client reads
+	// both in order, so the task must read frames before the answer arrives.
 	go func() {
 		defer close(s.ended)
-		if err := client.Wait(); s.err == nil {
+		_, err := client.Play(nil)
+		if err == nil {
+			err = client.Wait()
+		}
+		client.Close()
+		if s.err == nil {
 			s.err = c.failure(path, err)
 		}
 	}()
@@ -273,8 +280,8 @@ func (c connection) failure(path string, err error) error {
 }
 
 // refusal returns the driver.Failure for an answer of the camera other than OK. A
-// camera
-// locks out a client after a few refused logins, so a refused login is not temporary.
+// camera locks out a client after a few refused logins, so a refused login is not
+// temporary.
 func (c connection) refusal(
 	path string,
 	status liberrors.ErrClientBadStatusCode,

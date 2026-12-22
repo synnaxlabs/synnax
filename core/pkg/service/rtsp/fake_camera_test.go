@@ -10,6 +10,7 @@
 package rtsp_test
 
 import (
+	"bufio"
 	"crypto/tls"
 	"net"
 	"sync"
@@ -18,15 +19,19 @@ import (
 
 	"github.com/bluenviron/gortsplib/v5"
 	"github.com/bluenviron/gortsplib/v5/pkg/base"
+	"github.com/bluenviron/gortsplib/v5/pkg/conn"
 	"github.com/bluenviron/gortsplib/v5/pkg/description"
 	"github.com/bluenviron/gortsplib/v5/pkg/format"
 	"github.com/bluenviron/gortsplib/v5/pkg/format/rtph264"
 	"github.com/bluenviron/gortsplib/v5/pkg/format/rtph265"
+	"github.com/bluenviron/gortsplib/v5/pkg/headers"
 	"github.com/bluenviron/gortsplib/v5/pkg/liberrors"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/pion/rtp"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
+	"golang.org/x/sync/errgroup"
 )
 
 // frameTicks is the time between two frames, in the RTP clock of video, at 30 frames a
@@ -216,4 +221,62 @@ func (c *fakeCamera) sendWithout(lost int, units ...[]byte) {
 		lost += len(pkts)
 	}
 	c.sendPackets(append(pkts[:lost:lost], pkts[lost+1:]...)...)
+}
+
+// newEagerCamera starts a camera for one connection that sends pkts before its answer
+// to a request to play, and returns its port.
+func newEagerCamera(f format.Format, pkts []*rtp.Packet) uint16 {
+	GinkgoHelper()
+	desc := MustSucceed(description.Session{Medias: []*description.Media{{
+		Type: description.MediaTypeVideo, Formats: []format.Format{f},
+	}}}.Marshal())
+	l := MustOpen(net.Listen("tcp", "127.0.0.1:0"))
+	var g errgroup.Group
+	g.Go(func() error {
+		nc, err := l.Accept()
+		if err != nil {
+			return err
+		}
+		c := conn.NewConn(bufio.NewReader(nc), nc)
+		// An error means that the task closed the connection.
+		for {
+			req, err := c.ReadRequest()
+			if err != nil {
+				return nc.Close()
+			}
+			res := &base.Response{
+				StatusCode: base.StatusOK,
+				Header:     base.Header{"CSeq": req.Header["CSeq"]},
+			}
+			switch req.Method {
+			case base.Describe:
+				res.Header["Content-Type"] = base.HeaderValue{"application/sdp"}
+				res.Body = desc
+			case base.Setup:
+				res.Header["Transport"] = headers.Transport{
+					Protocol:       headers.TransportProtocolTCP,
+					InterleavedIDs: &[2]int{0, 1},
+				}.Marshal()
+			case base.Play:
+				buf := make([]byte, 2048)
+				for _, p := range pkts {
+					payload, err := p.Marshal()
+					if err != nil {
+						return errors.Combine(err, nc.Close())
+					}
+					if err := c.WriteInterleavedFrame(
+						&base.InterleavedFrame{Payload: payload}, buf,
+					); err != nil {
+						return nc.Close()
+					}
+				}
+			default:
+			}
+			if err := c.WriteResponse(res); err != nil {
+				return nc.Close()
+			}
+		}
+	})
+	DeferCleanup(func() { Expect(g.Wait()).To(Succeed()) })
+	return portOf(l)
 }

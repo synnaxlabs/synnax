@@ -80,16 +80,17 @@ var _ = Describe("Scan task", func() {
 		Expect(cam.logins.Load()).To(BeZero())
 	})
 
-	It("Should report a camera that accepts and never answers", func(ctx SpecContext) {
-		l := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
-		DeferCleanup(l.Close)
-		c := createCamera(
-			ctx, createRack(ctx), portOf(l),
-		)
-		scan(ctx, c)
-		Expect(expectStatus(ctx, c, false).Description).
-			To(ContainSubstring("did not answer"))
-	})
+	DescribeTable("Should report a camera that accepts and never answers",
+		func(ctx SpecContext, edits ...func(*camera.Camera)) {
+			l := MustOpen(net.Listen("tcp", "127.0.0.1:0"))
+			c := createCamera(ctx, createRack(ctx), portOf(l), edits...)
+			scan(ctx, c)
+			Expect(expectStatus(ctx, c, false).Description).
+				To(ContainSubstring("did not answer"))
+		},
+		Entry("over plaintext"),
+		Entry("over TLS", withUncheckedTLS),
+	)
 
 	It("Should refuse a command it does not know", func(ctx SpecContext) {
 		cam := newCamera(cameraConfig{format: h264Format()})

@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	xtls "github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -131,6 +132,14 @@ func withRead(path string, ch channel.Channel) func(*camera.Camera) {
 	return func(c *camera.Camera) {
 		c.Reads = append(c.Reads, camera.Read{Path: path, Channel: ch.Key()})
 	}
+}
+
+// withUncheckedTLS makes the Core connect to the camera over TLS and accept any
+// certificate.
+func withUncheckedTLS(c *camera.Camera) {
+	c.Transport = xtls.Transport{Variant: xtls.TLSTransport{TLS: xtls.TLS{
+		ServerTrust: xtls.ServerTrust{Variant: xtls.ValidationDisabledServerTrust{}},
+	}}}
 }
 
 // withLogin makes the camera log in as user with password.

@@ -13,14 +13,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/pem"
+	"net"
 	"net/http/httptest"
 	"time"
 	"uuid"
 
 	"github.com/bluenviron/gortsplib/v5/pkg/base"
 	"github.com/bluenviron/gortsplib/v5/pkg/format"
+	"github.com/bluenviron/gortsplib/v5/pkg/format/rtph264"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/pion/rtp"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
@@ -30,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	xtls "github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 const livePath = "/live"
@@ -95,10 +99,11 @@ func h264Format() *format.H264 {
 }
 
 var _ = Describe("Read task", func() {
-	// read runs a read task of livePath on cam and returns what it writes.
+	// read runs a read task of livePath on the camera at port and returns what it
+	// writes.
 	read := func(
 		ctx context.Context,
-		cam *fakeCamera,
+		port uint16,
 		f driver.Factory,
 		edits ...func(*camera.Camera),
 	) (task.Task, viewer) {
@@ -106,7 +111,7 @@ var _ = Describe("Read task", func() {
 		ch := createVirtual(ctx, telem.VideoT)
 		rackKey := createRack(ctx)
 		c := createCamera(
-			ctx, rackKey, cam.port, append(edits, withRead(livePath, ch))...,
+			ctx, rackKey, port, append(edits, withRead(livePath, ch))...,
 		)
 		v := view(ctx, ch)
 		t := newTask(ctx, rackKey, readTaskType, rtsp.ReadConfig{
@@ -121,7 +126,7 @@ var _ = Describe("Read task", func() {
 		BeforeEach(func() { cam = newCamera(cameraConfig{format: h264Format()}) })
 
 		It("Should write each frame as one sample", func(ctx SpecContext) {
-			t, v := read(ctx, cam, newFactory())
+			t, v := read(ctx, cam.port, newFactory())
 			cam.waitForTask()
 			cam.send(h264Key(1))
 			cam.send(h264Delta(2))
@@ -135,7 +140,7 @@ var _ = Describe("Read task", func() {
 
 		It("Should keep every slice of a frame in one sample", func(ctx SpecContext) {
 			second := append([]byte{0x65, 0x40}, bytes.Repeat([]byte{7}, 300)...)
-			_, v := read(ctx, cam, newFactory())
+			_, v := read(ctx, cam.port, newFactory())
 			cam.waitForTask()
 			cam.send(h264Key(1), second)
 			Expect(v.next().Data).
@@ -146,7 +151,7 @@ var _ = Describe("Read task", func() {
 			ctx SpecContext,
 		) {
 			pps := []byte{0x68, 0xce, 0x3c, 0x80}
-			_, v := read(ctx, cam, newFactory())
+			_, v := read(ctx, cam.port, newFactory())
 			cam.waitForTask()
 			cam.send(h264Delimiter, cam.filler, h264SPS, pps, h264Key(1))
 			Expect(v.next().Data).
@@ -159,7 +164,7 @@ var _ = Describe("Read task", func() {
 		It("Should skip the frames before the first keyframe with no warning", func(
 			ctx SpecContext,
 		) {
-			t, v := read(ctx, cam, newFactory())
+			t, v := read(ctx, cam.port, newFactory())
 			cam.waitForTask()
 			cam.send(h264Delta(1))
 			cam.send(h264Key(2))
@@ -169,7 +174,7 @@ var _ = Describe("Read task", func() {
 
 		DescribeTable("Should skip to the next keyframe after a lost packet",
 			func(ctx SpecContext, lost int) {
-				t, v := read(ctx, cam, newFactory(
+				t, v := read(ctx, cam.port, newFactory(
 					rtsp.FactoryConfig{SkipHold: 500 * time.Millisecond},
 				))
 				cam.waitForTask()
@@ -195,7 +200,7 @@ var _ = Describe("Read task", func() {
 		)
 
 		It("Should skip a keyframe that lost a packet", func(ctx SpecContext) {
-			_, v := read(ctx, cam, newFactory())
+			_, v := read(ctx, cam.port, newFactory())
 			cam.waitForTask()
 			cam.send(h264Key(1))
 			cam.sendWithout(2, h264Key(2))
@@ -206,7 +211,7 @@ var _ = Describe("Read task", func() {
 		})
 
 		It("Should warn while no keyframe arrives", func(ctx SpecContext) {
-			t, v := read(ctx, cam, newFactory(
+			t, v := read(ctx, cam.port, newFactory(
 				rtsp.FactoryConfig{KeyframeTimeout: 300 * time.Millisecond},
 			))
 			cam.waitForTask()
@@ -218,7 +223,7 @@ var _ = Describe("Read task", func() {
 		})
 
 		It("Should stop on a stream with B-frames", func(ctx SpecContext) {
-			t, _ := read(ctx, cam, newFactory())
+			t, _ := read(ctx, cam.port, newFactory())
 			cam.waitForTask()
 			cam.send(h264Key(1))
 			start := cam.timestamp
@@ -230,7 +235,7 @@ var _ = Describe("Read task", func() {
 		})
 
 		It("Should continue when the camera corrects its clock", func(ctx SpecContext) {
-			_, v := read(ctx, cam, newFactory())
+			_, v := read(ctx, cam.port, newFactory())
 			cam.waitForTask()
 			cam.send(h264Key(1))
 			cam.timestamp -= 3 * frameTicks
@@ -240,17 +245,6 @@ var _ = Describe("Read task", func() {
 			Expect(v.next()).To(Equal(h264DeltaSample(2)))
 			Expect(v.next()).To(Equal(h264DeltaSample(3)))
 		})
-
-		It("Should stop while frames arrive", func(ctx SpecContext) {
-			t, v := read(ctx, cam, newFactory())
-			cam.waitForTask()
-			cam.send(h264Key(1))
-			Expect(v.next()).To(Equal(h264KeySample(1)))
-			for i := range byte(60) {
-				cam.send(h264Delta(i))
-			}
-			Expect(taskStatus(ctx, t).Details.Running).To(BeTrue())
-		})
 	})
 
 	It("Should write the frames of an H.265 camera", func(ctx SpecContext) {
@@ -258,7 +252,7 @@ var _ = Describe("Read task", func() {
 			PayloadTyp: 96, VPS: h265VPS, SPS: h265SPS, PPS: h265PPS,
 		}})
 		key, delta := picture(1, 19<<1, 0x01), picture(2, 1<<1, 0x01)
-		_, v := read(ctx, cam, newFactory())
+		_, v := read(ctx, cam.port, newFactory())
 		cam.waitForTask()
 		cam.send(key)
 		cam.send(delta)
@@ -276,7 +270,7 @@ var _ = Describe("Read task", func() {
 		cam := newCamera(cameraConfig{
 			format: &format.H264{PayloadTyp: 96, PacketizationMode: 1},
 		})
-		t, v := read(ctx, cam, newFactory())
+		t, v := read(ctx, cam.port, newFactory())
 		cam.waitForTask()
 		cam.send(h264Key(1))
 		eventually(ctx, t, status.VariantWarning, "without the settings")
@@ -286,7 +280,7 @@ var _ = Describe("Read task", func() {
 
 	It("Should stop on a stream with no H.264 or H.265 video", func(ctx SpecContext) {
 		cam := newCamera(cameraConfig{format: &format.VP8{PayloadTyp: 96}})
-		t, _ := read(ctx, cam, newFactory())
+		t, _ := read(ctx, cam.port, newFactory())
 		stat := eventually(ctx, t, status.VariantError, "Set the video encoding")
 		Expect(stat.Details.Running).To(BeFalse())
 	})
@@ -301,7 +295,7 @@ var _ = Describe("Read task", func() {
 
 		It("Should log in with the password of the camera", func(ctx SpecContext) {
 			_, v := read(
-				ctx, cam, newFactory(), withLogin(ctx, "viewer", "p@ss:/word"),
+				ctx, cam.port, newFactory(), withLogin(ctx, "viewer", "p@ss:/word"),
 			)
 			cam.waitForTask()
 			cam.send(h264Key(1))
@@ -309,7 +303,7 @@ var _ = Describe("Read task", func() {
 		})
 
 		It("Should stop after one refused login", func(ctx SpecContext) {
-			t, _ := read(ctx, cam, newFactory(), withLogin(ctx, "viewer", "wrong"))
+			t, _ := read(ctx, cam.port, newFactory(), withLogin(ctx, "viewer", "wrong"))
 			stat := eventually(ctx, t, status.VariantError, "refused the user name")
 			Expect(stat.Details.Running).To(BeFalse())
 			Expect(stat.Description).ToNot(ContainSubstring("wrong"))
@@ -317,7 +311,7 @@ var _ = Describe("Read task", func() {
 		})
 
 		It("Should ask for a login when the camera has none", func(ctx SpecContext) {
-			t, _ := read(ctx, cam, newFactory())
+			t, _ := read(ctx, cam.port, newFactory())
 			stat := eventually(ctx, t, status.VariantError, "Set the user name")
 			Expect(stat.Details.Running).To(BeFalse())
 		})
@@ -337,7 +331,7 @@ var _ = Describe("Read task", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Certificate.NewWriter(tx).Create(ctx, &ca, nil)
 		})).To(Succeed())
-		_, v := read(ctx, cam, newFactory(), func(c *camera.Camera) {
+		_, v := read(ctx, cam.port, newFactory(), func(c *camera.Camera) {
 			c.Transport = xtls.Transport{Variant: xtls.TLSTransport{TLS: xtls.TLS{
 				ServerTrust: xtls.ServerTrust{
 					Variant: xtls.CertificateAuthorityServerTrust{
@@ -352,9 +346,57 @@ var _ = Describe("Read task", func() {
 	})
 
 	Describe("Connection", func() {
+		// video returns the packets of a keyframe and count frames after it.
+		video := func(count int) []*rtp.Packet {
+			GinkgoHelper()
+			e := &rtph264.Encoder{PayloadType: 96, PacketizationMode: 1}
+			Expect(e.Init()).To(Succeed())
+			pkts := MustSucceed(e.Encode([][]byte{h264Key(0)}))
+			for i := range count {
+				next := MustSucceed(e.Encode([][]byte{h264Delta(byte(i))}))
+				for _, p := range next {
+					p.Timestamp = uint32(i+1) * frameTicks
+				}
+				pkts = append(pkts, next...)
+			}
+			return pkts
+		}
+
+		It("Should read a camera that sends video before it answers", func(
+			ctx SpecContext,
+		) {
+			_, v := read(ctx, newEagerCamera(h264Format(), video(100)), newFactory())
+			Expect(v.next()).To(Equal(h264KeySample(0)))
+			for i := range byte(100) {
+				Expect(v.next()).To(Equal(h264DeltaSample(i)))
+			}
+		})
+
+		It("Should stop while the camera sends more than the task reads", func(
+			ctx SpecContext,
+		) {
+			_, v := read(ctx, newEagerCamera(h264Format(), video(20_000)), newFactory())
+			Expect(v.next()).To(Equal(h264KeySample(0)))
+		})
+
+		DescribeTable("Should try again when the camera accepts and never answers",
+			func(ctx SpecContext, edits ...func(*camera.Camera)) {
+				l := MustOpen(net.Listen("tcp", "127.0.0.1:0"))
+				t, _ := read(ctx, portOf(l), newFactory(
+					rtsp.FactoryConfig{Timeout: 300 * time.Millisecond},
+				), edits...)
+				stat := eventually(
+					ctx, t, status.VariantWarning, "The connection to the camera",
+				)
+				Expect(stat.Details.Running).To(BeTrue())
+			},
+			Entry("over plaintext"),
+			Entry("over TLS", withUncheckedTLS),
+		)
+
 		It("Should connect again after the camera restarts", func(ctx SpecContext) {
 			cam := newCamera(cameraConfig{format: h264Format()})
-			t, v := read(ctx, cam, newFactory())
+			t, v := read(ctx, cam.port, newFactory())
 			cam.waitForTask()
 			cam.send(h264Key(1))
 			Expect(v.next()).To(Equal(h264KeySample(1)))
@@ -379,7 +421,7 @@ var _ = Describe("Read task", func() {
 		) {
 			cam := newCamera(cameraConfig{format: h264Format()})
 			cam.status.Store(int64(base.StatusNotFound))
-			t, v := read(ctx, cam, newFactory())
+			t, v := read(ctx, cam.port, newFactory())
 			stat := eventually(ctx, t, status.VariantWarning, "no stream at /live")
 			Expect(stat.Details.Running).To(BeTrue())
 			cam.status.Store(int64(base.StatusOK))
@@ -394,7 +436,7 @@ var _ = Describe("Read task", func() {
 			before := newCamera(cameraConfig{format: h264Format()})
 			after := newCamera(cameraConfig{format: h264Format()})
 			key := uuid.New()
-			_, v := read(ctx, before, newFactory(), func(c *camera.Camera) {
+			_, v := read(ctx, before.port, newFactory(), func(c *camera.Camera) {
 				c.Key = key
 			})
 			before.waitForTask()
