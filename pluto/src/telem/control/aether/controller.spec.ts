@@ -9,12 +9,14 @@
 
 import {
   type channel,
-  type framer,
+  framer,
   SessionEndedError,
   ValidationError,
 } from "@synnaxlabs/client";
 import {
+  createSeverableProxy,
   createTestClient,
+  FAST_RETRY,
   rejectRequests,
   testClientParams,
 } from "@synnaxlabs/client/testutil";
@@ -92,10 +94,14 @@ const hold = async (key: channel.Key, subject: string): Promise<Holder> => {
 
 /** Mounts a controller against the test cluster with a status source bound to the
  * channels, and waits for the client's change stream. */
-const setup = async (channels: channel.Key[], openWriter?: control.OpenWriter) => {
+const setup = async (
+  channels: channel.Key[],
+  openWriter?: control.OpenWriter,
+  props: Partial<ReturnType<typeof testClientParams>> = {},
+) => {
   const h = renderAether(control.Colors, {
     state: {},
-    synnax: { props: testClientParams() },
+    synnax: { props: { ...testClientParams(), ...props } },
     registry:
       openWriter == null
         ? { [control.Controller.TYPE]: control.Controller }
@@ -233,7 +239,7 @@ const failClose =
   async (client, config) => {
     const w = await client.openWriter(config);
     const wrapped = Object.create(w) as framer.Writer;
-    const close = w.close.bind(wrapped);
+    const close = w.close.bind(w);
     return Object.assign(wrapped, {
       close: async () => {
         await close();
@@ -241,6 +247,28 @@ const failClose =
       },
     });
   };
+
+/**
+ * A writer factory whose first writer gives the Core no time for the samples, so the
+ * Core refuses each write to a channel with an index.
+ */
+const refuseFirst = (): Intercept => {
+  const intercept = interceptWrites();
+  return {
+    ...intercept,
+    openWriter: async (client, config) =>
+      await intercept.openWriter(
+        client,
+        intercept.openCount() > 0
+          ? config
+          : {
+              ...framer.writerConfigZ.parse(config),
+              arrivalTimed: false,
+              timeGroups: undefined,
+            },
+      ),
+  };
+};
 
 /** Binds every Controller the harness mounts to `openWriter`. */
 const registryWith = (openWriter: control.OpenWriter): aether.ComponentRegistry => ({
@@ -528,7 +556,7 @@ describe("control/aether/Controller", SUITE, () => {
       dataType: DataType.FLOAT32,
       index: a.index,
     });
-    const { controller, source } = await setup([a.key, b.key]);
+    const { controller, source, handle } = await setup([a.key, b.key]);
     controller.create(control.setChannelValue({ channel: a.key }));
     controller.create(control.setChannelValue({ channel: b.key }));
     controller.acquire();
@@ -537,17 +565,17 @@ describe("control/aether/Controller", SUITE, () => {
     await expect
       .poll(async () => (await client.read(TimeRange.MAX, b.key)).length, POLL)
       .toEqual(1);
-    // The Core refuses the write after it returns, so a later write reports it.
+    // The Core refuses the write after it returns.
+    await controller.set({ [a.key]: [3] });
     await expect
-      .poll(async () => {
-        try {
-          await controller.set({ [a.key]: [3] });
-          return "";
-        } catch (e) {
-          return String(e);
-        }
-      }, POLL)
-      .toContain("holds both or neither");
+      .poll(() => statusesOf(handle), POLL)
+      .toEqual([
+        {
+          name: CONTROLLER_NAME,
+          message: "Lost control",
+          description: expect.stringContaining("holds both or neither"),
+        },
+      ]);
   });
 
   it("should stamp writes later across a handoff from another writer", async () => {
@@ -588,6 +616,129 @@ describe("control/aether/Controller", SUITE, () => {
     await controller.set({ [ch.key]: [1] });
     expect(writeCount()).toEqual(2);
     expect(openCount()).toEqual(2);
+  });
+
+  describe("when the writer ends with no release", () => {
+    const acquire = async (
+      openWriter?: control.OpenWriter,
+      props?: Parameters<typeof setup>[2],
+    ) => {
+      const ch = await createIndexed();
+      const mounted = await setup([ch.key], openWriter, props);
+      const command = mounted.controller.create<control.SetChannelValue>(
+        control.setChannelValue({ channel: ch.key }),
+      );
+      assert(command != null);
+      mounted.controller.acquire();
+      await expect
+        .poll(() => mounted.controller.state.status, POLL)
+        .toEqual("acquired");
+      const stored = async () => Array.from(await client.read(TimeRange.MAX, ch.key));
+      return { ...mounted, ch, command, stored };
+    };
+
+    it("should report a refused write once and act on the next command", async () => {
+      const { openWriter, openCount } = refuseFirst();
+      const { controller, handle, command, stored } = await acquire(openWriter);
+      command.set(1);
+      await expect.poll(() => controller.state.status, POLL).toEqual("failed");
+      const reported = [
+        {
+          name: CONTROLLER_NAME,
+          message: "Lost control",
+          description: expect.stringContaining("index"),
+        },
+      ];
+      expect(statusesOf(handle)).toEqual(reported);
+      expect(openCount()).toEqual(1);
+      command.set(2);
+      await expect.poll(stored, POLL).toEqual([2]);
+      expect(controller.state.status).toEqual("acquired");
+      expect(openCount()).toEqual(2);
+      expect(statusesOf(handle)).toEqual(reported);
+    });
+
+    it("should report once when a call waits for the writer that ends", async () => {
+      const { openWriter } = refuseFirst();
+      const { controller, handle, ch } = await acquire(openWriter);
+      await Promise.all([
+        controller.set(ch.key, 1),
+        controller.setAuthority([ch.key], 250),
+      ]);
+      await expect.poll(() => controller.state.status, POLL).toEqual("failed");
+      expect(statusesOf(handle).map(({ message }) => message)).toEqual([
+        "Lost control",
+      ]);
+    });
+
+    it("should drop a lost link without a status and act once on the next command", async () => {
+      const proxy = await createSeverableProxy();
+      try {
+        const { controller, handle, command, stored } = await acquire(undefined, {
+          host: "127.0.0.1",
+          port: proxy.port,
+          retry: FAST_RETRY,
+        });
+        await proxy.sever();
+        await expect.poll(() => controller.state.status, POLL).toEqual("failed");
+        expect(statusesOf(handle)).toEqual([]);
+        await proxy.restore();
+        command.set(1);
+        await expect.poll(() => controller.state.status, POLL).toEqual("acquired");
+        await expect.poll(stored, POLL).toEqual([1]);
+      } finally {
+        await proxy.close();
+      }
+    });
+
+    it("should keep control when an old writer ends late", async () => {
+      const ends: ((err: Error) => void)[] = [];
+      const { controller, handle, ch } = await acquire(async (client, config) => {
+        const w = await client.openWriter(config);
+        const failsFirst = ends.length === 0;
+        return Object.assign(Object.create(w) as framer.Writer, {
+          onEnd: (handler: (err: Error) => void) => {
+            ends.push(handler);
+            return () => {};
+          },
+          close: async () => await w.close(),
+          ...(failsFirst && {
+            write: async () => {
+              throw new StreamClosed();
+            },
+          }),
+        });
+      });
+      await controller.set(ch.key, 1);
+      expect(ends).toHaveLength(2);
+      ends[0](new ValidationError("late"));
+      expect(controller.state.status).toEqual("acquired");
+      expect(statusesOf(handle)).toEqual([]);
+      ends[1](new ValidationError("refused"));
+      expect(controller.state.status).toEqual("failed");
+    });
+
+    it("should stay acquired while another holds the channel with more authority", async () => {
+      const { controller, source, ch, handle } = await acquire();
+      const w = await client.openWriter({
+        start: TimeStamp.now(),
+        channels: [ch.key],
+        controlSubject: { key: "arc", name: "Arc" },
+        authorities: 255,
+      });
+      openWriters.push(w);
+      await expect.poll(() => source.value().data.message, POLL).toContain("Arc");
+      await controller.set(ch.key, 1);
+      expect(controller.state.status).toEqual("acquired");
+      expect(statusesOf(handle)).toEqual([]);
+    });
+
+    it("should release without a status", async () => {
+      const { controller, handle } = await acquire();
+      controller.release();
+      await expect.poll(() => controller.state.status, POLL).toEqual("released");
+      expect(statusesOf(handle)).toEqual([]);
+    });
   });
 
   it("should propagate a write error that is not retryable", async () => {

@@ -12,6 +12,7 @@ package writer_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -32,7 +33,7 @@ import (
 
 var _ = Describe("Check: a write while other writers take control", func() {
 	DescribeTable("Should not fail because another writer held a channel",
-		func(ctx SpecContext, skips, writes bool, takers int) {
+		func(ctx SpecContext, skips, writes, fails bool, takers int) {
 			const (
 				tries  = 100
 				frames = 150
@@ -75,6 +76,23 @@ var _ = Describe("Check: a write while other writers take control", func() {
 					})).To(Succeed())
 					keys = append(keys, channel.Key(key))
 				}
+				// full holds samples at 1 s and at the latest time, so an open between
+				// them
+				// fails after it claimed the channels of the other clock.
+				full := GenerateChannelKey()
+				Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
+					Key: full, IsIndex: true, DataType: telem.TimestampT,
+				})).To(Succeed())
+				before := MustSucceed(db.svc.Open(ctx, writer.Config{
+					ControlSubject: control.Subject{Key: "before", Name: "before"},
+					Keys:           channel.Keys{channel.Key(full)},
+					Start:          telem.SecondTS,
+				}))
+				Expect(before.Write(frame.NewMulti(
+					channel.Keys{channel.Key(full)},
+					[]telem.Series{telem.NewSeriesSecondsTSV(1, 1_000_000)},
+				))).To(BeTrue())
+				Expect(before.Close()).To(Succeed())
 				// stamps gives each write its own stretch of seconds, in order.
 				var stamps atomic.Int64
 				stamps.Store(10)
@@ -112,6 +130,12 @@ var _ = Describe("Check: a write while other writers take control", func() {
 							otherKeys := [...]channel.Keys{
 								keys, keys[:2], keys[2:],
 							}[(i+taker)%3]
+							if fails && i%2 == 0 {
+								otherKeys = append(
+									slices.Clone(otherKeys),
+									channel.Key(full),
+								)
+							}
 							name := fmt.Sprintf("other %d %d", taker, i)
 							start := stamps.Add(2) - 2
 							w, err := db.svc.Open(
@@ -159,16 +183,20 @@ var _ = Describe("Check: a write while other writers take control", func() {
 				}
 			}
 			Expect(first).ToNot(HaveKey(HaveSuffix("held")))
+			if fails {
+				Expect(first).To(HaveKey("open validation"))
+			}
 			if skips {
 				Expect(stopped).To(BeZero(), "%v", first)
 			}
 		},
-		Entry("with the option, one takes and writes nothing", true, false, 1),
-		Entry("with the option, one takes and writes", true, true, 1),
-		Entry("with the option, two take and write", true, true, 2),
-		Entry("with the option, three take and write nothing", true, false, 3),
-		Entry("without the option, one takes and writes", false, true, 1),
-		Entry("without the option, two take and write", false, true, 2),
-		Entry("without the option, three take and write nothing", false, false, 3),
+		Entry("with the option, one takes and writes nothing", true, false, false, 1),
+		Entry("with the option, one takes and writes", true, true, false, 1),
+		Entry("with the option, two take and write", true, true, false, 2),
+		Entry("with the option, two take and write, half fail", true, true, true, 2),
+		Entry("with the option, three take and write nothing", true, false, false, 3),
+		Entry("without the option, one takes and writes", false, true, false, 1),
+		Entry("without the option, two take and write", false, true, false, 2),
+		Entry("without the option, two take, half fail", false, true, true, 2),
 	)
 })
