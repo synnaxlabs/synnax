@@ -20,6 +20,7 @@
 #include <span>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -27,6 +28,7 @@
 
 #include "client/cpp/arc/arc.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/telem/convert.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
@@ -139,26 +141,54 @@ private:
         return channels;
     }
 
-    /// @brief returns the samples of key in frame as one series, with the alignment of
-    /// the first, or nothing when frame holds none. Only the newest series of one
-    /// data type are kept.
-    static std::optional<x::telem::Series>
-    flatten(const x::telem::Frame &frame, const ::arc::types::ChannelKey key) {
-        std::vector<const x::telem::Series *> parts;
-        for (const auto &[k, s]: frame)
-            if (k == key) parts.push_back(&s);
-        if (parts.empty()) return std::nullopt;
-        const auto type = parts.back()->data_type();
-        auto first = parts.size();
-        while (first > 0 && parts[first - 1]->data_type() == type)
-            first--;
+    /// @brief returns the samples of key in frame as one series of type, with the
+    /// alignment of the first, or nothing when frame holds none. A read gives each
+    /// series in its stored type, so they convert as live samples do. It leaves out the
+    /// newest series that does not convert and every one before it, and returns how
+    /// many samples these hold.
+    static std::pair<std::optional<x::telem::Series>, size_t> flatten(
+        const x::telem::Frame &frame,
+        const ::arc::types::ChannelKey key,
+        const x::telem::DataType &type
+    ) {
+        std::vector<x::telem::Series> parts;
+        size_t left_out = 0;
+        for (const auto &[k, s]: frame) {
+            if (k != key) continue;
+            auto [converted, err] = x::telem::convert(s, type);
+            if (!err) {
+                parts.push_back(std::move(converted));
+                continue;
+            }
+            for (const auto &part: parts)
+                left_out += part.size();
+            left_out += s.size();
+            parts.clear();
+        }
+        if (parts.empty()) return {std::nullopt, left_out};
         size_t cap = 0;
-        for (auto i = first; i < parts.size(); i++)
-            cap += type.is_variable() ? parts[i]->byte_size() : parts[i]->size();
+        for (const auto &part: parts)
+            cap += type.is_variable() ? part.byte_size() : part.size();
         std::optional<x::telem::Series> out(std::in_place, type, cap);
-        for (auto i = first; i < parts.size(); i++)
-            out->write(*parts[i]);
-        out->alignment = parts[first]->alignment;
+        for (const auto &part: parts)
+            out->write(part);
+        out->alignment = parts.front().alignment;
+        return {std::move(out), left_out};
+    }
+
+    /// @brief returns stamps without its first n samples, or nothing when it holds no
+    /// more than n.
+    static std::optional<x::telem::Series>
+    without_first(const x::telem::Series &stamps, const size_t n) {
+        if (stamps.size() <= n) return std::nullopt;
+        const auto values = stamps.values<std::int64_t>();
+        std::optional<x::telem::Series> out(
+            std::in_place,
+            values.data() + n,
+            values.size() - n,
+            stamps.data_type()
+        );
+        out->alignment = stamps.alignment + x::telem::Alignment(n);
         return out;
     }
 
@@ -180,8 +210,11 @@ private:
                     s.err = err;
                     continue;
                 }
-                s.data = flatten(frame, ch.key);
-                s.time = flatten(frame, ch.index);
+                size_t left_out = 0;
+                std::tie(s.data, left_out) = flatten(frame, ch.key, ch.data_type);
+                s.time = flatten(frame, ch.index, x::telem::TIMESTAMP_T).first;
+                if (left_out > 0 && s.time.has_value())
+                    s.time = without_first(*s.time, left_out);
                 if (s.data.has_value() != s.time.has_value() ||
                     (s.data.has_value() && s.data->size() != s.time->size())) {
                     s.err = x::errors::Error(
