@@ -206,6 +206,13 @@ type State struct {
 	}
 	step    func()
 	stepped chan bool
+	// asked holds the loads that the owner runs at the end of its next request. any is
+	// true while it holds one, so a request without them takes no lock.
+	asked struct {
+		sync.Mutex
+		loads []*askedLoad
+		any   atomic.Bool
+	}
 	// replayed is true once replay mode ends.
 	replayed bool
 	// whole is true when PutBack put every live part record back, so replay needs none.
@@ -449,6 +456,7 @@ func (s *State) run() {
 		r.run(s)
 		s.core.count.end()
 		s.pushDead()
+		s.runLoads()
 	}
 	clear(queue)
 	s.spare = queue[:0]
@@ -542,25 +550,121 @@ func (s *State) Channel(key uint32) *Channel {
 // Keys returns the keys that the state holds, in no order, as Channel sees them.
 func (s *State) Keys() iter.Seq[uint32] { return maps.Keys(*s.keys.Load()) }
 
+// maxPasses is the number of passes over its keys that a Load makes before it asks the
+// owner for the load.
+const maxPasses = 8
+
 // Load sets each of chs to the visible state of the key of keys at its index, from one
-// request of the owner, or to nil for a key that the state does not hold. It loads them
-// all again while the owner publishes between its loads. It returns the publish count
-// of the loads, which is at or past a Count read before the call. chs must be as long
-// as keys.
+// request of the owner, or to nil for a key that the state does not hold. A publish of
+// other keys does not make it load keys again and again: only a publish of one of keys
+// does, or a Create or a Drop while the state lacks one of them. After maxPasses such
+// passes, the owner loads keys at the end of its next request, so writers cannot hold
+// the call up. It never waits for a step of the owner to start. It returns the publish
+// count of the loads, which is at or past a Count read before the call. chs must be as
+// long as keys.
 func (s *State) Load(keys []uint32, chs []*Channel) uint64 {
-	for {
-		count := s.core.count.n.Load()
-		if count%2 == 1 {
+	var asked *askedLoad
+	count := s.Count()
+	held, _ := s.loadAll(keys, chs)
+	for passes := 1; ; passes++ {
+		now := s.Count()
+		if now == count && now%2 == 0 {
+			s.withdraw(asked)
+			return now
+		}
+		if passes == maxPasses {
+			asked = s.askLoad(keys)
+		}
+		if asked != nil && asked.done.Load() {
+			copy(chs, asked.chs)
+			return asked.count
+		}
+		for now%2 == 1 {
 			runtime.Gosched()
-			continue
+			now = s.Count()
 		}
-		for i, key := range keys {
-			chs[i] = s.Channel(key)
+		// No request publishes at now. Each publish stores a new Channel, so a key with
+		// the same Channel before and after now had it at now. A key with none had none
+		// at now when the map of keys, which a Create and a Drop replace, is the same.
+		count = now
+		m, same := s.loadAll(keys, chs)
+		if same && (m == held || !slices.Contains(chs[:len(keys)], nil)) {
+			s.withdraw(asked)
+			return now
 		}
-		if s.core.count.n.Load() == count {
-			return count
+		held = m
+	}
+}
+
+// askedLoad is a Load that the owner runs between two requests.
+type askedLoad struct {
+	keys  []uint32
+	chs   []*Channel
+	count uint64
+	// done is true once the owner set chs and count.
+	done atomic.Bool
+}
+
+// askLoad asks the owner to load keys. The caller must not change keys until the load
+// is done or withdrawn.
+func (s *State) askLoad(keys []uint32) *askedLoad {
+	a := &askedLoad{keys: keys, chs: make([]*Channel, len(keys))}
+	s.asked.Lock()
+	defer s.asked.Unlock()
+	s.asked.loads = append(s.asked.loads, a)
+	s.asked.any.Store(true)
+	return a
+}
+
+// withdraw takes back a, unless it is nil or done. The owner does not use a after it.
+func (s *State) withdraw(a *askedLoad) {
+	if a == nil {
+		return
+	}
+	s.asked.Lock()
+	defer s.asked.Unlock()
+	s.asked.loads = slices.DeleteFunc(s.asked.loads, func(l *askedLoad) bool {
+		return l == a
+	})
+	s.asked.any.Store(len(s.asked.loads) > 0)
+}
+
+// runLoads runs each asked load. Only the owner calls it, between two requests, when no
+// publish is open.
+func (s *State) runLoads() {
+	if !s.asked.any.Load() {
+		return
+	}
+	s.asked.Lock()
+	defer s.asked.Unlock()
+	for _, a := range s.asked.loads {
+		s.loadAll(a.keys, a.chs)
+		a.count = s.Count()
+		a.done.Store(true)
+	}
+	clear(s.asked.loads)
+	s.asked.loads = s.asked.loads[:0]
+	s.asked.any.Store(false)
+}
+
+// loadAll sets each of chs to the visible state of the key of keys at its index. It
+// returns the map of keys that it read, and true when each of chs held that state
+// before.
+func (s *State) loadAll(
+	keys []uint32,
+	chs []*Channel,
+) (held *map[uint32]*keyEntry, same bool) {
+	held, same = s.keys.Load(), true
+	for i, key := range keys {
+		var ch *Channel
+		if k, ok := (*held)[key]; ok {
+			ch = k.pub.Load()
+		}
+		if chs[i] != ch {
+			chs[i], same = ch, false
 		}
 	}
+	return held, same
 }
 
 // Count returns the publish count of the owner, which is odd while a request publishes

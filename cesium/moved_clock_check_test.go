@@ -26,11 +26,6 @@ var _ = Describe("Check: a channel that moves to another clock during a read", f
 		newClock = cesium.ChannelKey(2)
 		data     = cesium.ChannelKey(3)
 	)
-	types := map[cesium.ChannelKey]telem.DataType{
-		oldClock: telem.TimestampT,
-		newClock: telem.TimestampT,
-		data:     telem.Int64T,
-	}
 	DescribeTable("Should give each frame one state of the channel and its new clock",
 		func(ctx SpecContext, moved, backward bool) {
 			db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
@@ -39,8 +34,11 @@ var _ = Describe("Check: a channel that moves to another clock during a read", f
 				return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{clock, data},
 					Clock:    clock,
-					Start:    start * telem.SecondTS,
-					Types:    types,
+					Types: map[cesium.ChannelKey]telem.DataType{
+						clock: telem.TimestampT,
+						data:  telem.Int64T,
+					},
+					Start: start * telem.SecondTS,
 				}))
 			}
 			commit := func(w *cesium.Writer, clock cesium.ChannelKey, at int64) error {
