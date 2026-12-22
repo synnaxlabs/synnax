@@ -165,7 +165,11 @@ meet:
   of the channel moves to 1 ns after the last timestamp on that index.
 
 Neither rule applies to a trigger timestamp before the last trigger timestamp on the
-index: the write fails, and the automation stops.
+index. This happens when two sensors write one channel and their samples arrive out of
+order. The Core leaves out that sample, does not store or stream it, and shows the
+warning "Core left out samples". The warning names each channel and how many samples it
+lost. The automation keeps running, and its next sample goes through. The same applies
+to a timestamp that stored data already covers.
 
 Values that a function body writes to a channel get the current time, 1 ns apart. A
 function that reads a channel gets its latest value, or 0 before the first value.
