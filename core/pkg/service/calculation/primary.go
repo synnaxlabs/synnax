@@ -304,17 +304,15 @@ func (s *Service) primarySource(
 	}
 }
 
-// timingRead returns the read of c whose stamps time it, as the compiler picks it: its
-// primary input, or the one channel that its expression reads when it has no primary,
-// as after a delete of its input. It returns false when neither exists.
+// timingRead returns the read of c whose stamps time it, as the compiler picks it: the
+// one channel that its expression reads, or else its primary input. A stored primary
+// can be one that the expression no longer reads. It returns false when neither exists.
+// The primary input also times a calculation whose expression fails analysis.
 func (s *Service) timingRead(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	c Calculation,
 ) (channel.Key, bool, error) {
-	if c.Primary != nil {
-		return *c.Primary, true, nil
-	}
 	result, err := s.newAnalyzer(snap, resolver.New(s.channels, snap), nil).
 		AnalyzeExpression(
 			ctx,
@@ -326,13 +324,14 @@ func (s *Service) timingRead(
 			compiler.HasDerivative(c.Operations),
 			c.Reads...,
 		)
-	if _, ok := errors.AsType[*diagnostics.Diagnostics](err); ok {
-		return 0, false, nil
-	}
-	if err != nil || len(result.TextOrder) != 1 {
+	_, unanalyzed := errors.AsType[*diagnostics.Diagnostics](err)
+	if err != nil && !unanalyzed {
 		return 0, false, err
 	}
-	return result.TextOrder[0], true, nil
+	if !unanalyzed && len(result.TextOrder) == 1 {
+		return result.TextOrder[0], true, nil
+	}
+	return lo.FromPtr(c.Primary), c.Primary != nil, nil
 }
 
 // clocked returns true when ch has a clock that can time a calculation: the clock that
