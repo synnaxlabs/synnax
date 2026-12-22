@@ -174,8 +174,9 @@ func (m *ruleModel) decide(now telem.TimeStamp) {
 		lead := leader(medians)
 		if m.oneClock {
 			lead = -1
-		} else {
-			// Each set of the inputs that can send again can change the lead.
+		} else if ready {
+			// Each set of the inputs that can send again can change the lead. A stamp
+			// before the first sample of an input does not wait for that.
 			for set := range 1 << n {
 				then := slices.Clone(medians)
 				for i, c := range could {
