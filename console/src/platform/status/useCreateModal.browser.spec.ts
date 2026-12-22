@@ -49,6 +49,24 @@ describe("Status.useCreateModal", () => {
     });
   });
 
+  it("should show an error at the name field on a Create with no name", async () => {
+    await openModal();
+    const message = uniqueName("message");
+    const field = screen.getByPlaceholderText("Status name");
+    fireEvent.change(field, { target: { value: "  " } });
+    fireEvent.change(screen.getByPlaceholderText("Message"), {
+      target: { value: message },
+    });
+    fireEvent.click(findButton("Create"));
+    expect(await screen.findByText("Name is required")).toBeTruthy();
+    const name = uniqueName("status");
+    fireEvent.change(field, { target: { value: name } });
+    fireEvent.click(findButton("Create"));
+    await waitFor(() => expect(screen.queryByText("Variant")).toBeNull());
+    const [created] = await client.statuses.retrieve({ searchTerm: name });
+    expect(created).toMatchObject({ name, message });
+  });
+
   it("should prefill from and update the existing status when statusKey is provided", async () => {
     const name = uniqueName("status");
     const existing = await client.statuses.set({
