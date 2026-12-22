@@ -1512,6 +1512,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.RTSP, err = rtsp.OpenService(ctx, rtsp.ServiceConfig{
 		Instrumentation: cfg.Child("rtsp"),
 		DB:              cfg.Distribution.DB,
+		Channel:         l.Channel,
 		Status:          l.Status,
 		Secret:          l.Secret,
 		Certificate:     l.Certificate,

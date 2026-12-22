@@ -19,9 +19,11 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -44,6 +46,69 @@ var _ = Describe("Service", func() {
 		Expect(types).To(ConsistOf(scanTaskType, readTaskType))
 	})
 
+	// createRead stores a read task of the stream at path of c as a client does.
+	createRead := func(ctx SpecContext, c camera.Camera, path string) task.Task {
+		GinkgoHelper()
+		cfg := rtsp.ReadConfig{Device: &c.Key, Path: path}
+		var config msgpack.EncodedJSON
+		Expect(json.Unmarshal(MustSucceed(json.Marshal(cfg)), &config)).To(Succeed())
+		t := task.Task{
+			Name:   "Flame Trench Video",
+			Type:   readTaskType,
+			Rack:   c.Rack,
+			Config: config,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Task.NewWriter(tx).Create(ctx, &t)
+		})).To(Succeed())
+		return t
+	}
+
+	Describe("Read config check", func() {
+		// create stores a read task of the stream at path of a camera that binds
+		// livePath to ch.
+		create := func(ctx SpecContext, ch channel.Channel, path string) task.Task {
+			GinkgoHelper()
+			c := createCamera(ctx, createRack(ctx), 554, withRead(livePath, ch))
+			return createRead(ctx, c, path)
+		}
+		setType := func(ctx SpecContext, ch channel.Channel, dt telem.DataType) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.Channel.NewWriter(tx).Apply(
+					ctx,
+					ch.Key(),
+					channel.NewSetAction(channel.SetPayload{
+						Path: []string{"data_type"}, Value: dt,
+					}),
+				)
+				return err
+			})).To(Succeed())
+		}
+
+		It("Should report a bound channel that stops holding video until it "+
+			"holds video again", func(ctx SpecContext) {
+			ch := createVirtual(ctx, telem.VideoT)
+			t := create(ctx, ch, livePath)
+			setType(ctx, ch, telem.BytesT)
+			st := taskStatus(ctx, t)
+			Expect(st.Variant).To(Equal(status.VariantError))
+			Expect(st.Message).To(Equal("Task cannot start"))
+			Expect(st.Description).To(ContainSubstring(
+				"Channel %s holds bytes, but a camera needs a video channel", ch.Name,
+			))
+			setType(ctx, ch, telem.VideoT)
+			Expect(taskStatus(ctx, t).Message).ToNot(Equal("Task cannot start"))
+		})
+
+		It("Should report nothing for a path that the camera does not bind", func(
+			ctx SpecContext,
+		) {
+			t := create(ctx, createVirtual(ctx, telem.VideoT), "/new")
+			Expect(taskStatus(ctx, t).Message).ToNot(Equal("Task cannot start"))
+		})
+	})
+
 	Describe("Read config hash", func() {
 		// hashesOf returns the hash of a read config of livePath before and after
 		// change
@@ -57,19 +122,7 @@ var _ = Describe("Service", func() {
 			c := createCamera(ctx, createRack(ctx), 554, append(edits, withRead(
 				livePath, createVirtual(ctx, telem.VideoT),
 			))...)
-			cfg := rtsp.ReadConfig{Device: &c.Key, Path: livePath}
-			var config msgpack.EncodedJSON
-			Expect(json.Unmarshal(MustSucceed(json.Marshal(cfg)), &config)).
-				To(Succeed())
-			t := task.Task{
-				Name:   "Flame Trench Video",
-				Type:   readTaskType,
-				Rack:   c.Rack,
-				Config: config,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Task.NewWriter(tx).Create(ctx, &t)
-			})).To(Succeed())
+			t := createRead(ctx, c, livePath)
 			stored := func() string {
 				GinkgoHelper()
 				var found task.Task

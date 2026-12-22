@@ -100,7 +100,7 @@ export interface FeedOptions extends Omit<
 /**
  * Cached access to channel telemetry through subscriptions. Subscriptions share one
  * frame stream and batched historical reads, cached in raw and reduced blocks under one
- * byte budget.
+ * byte budget. Each video channel of a subscription has a stream of its own.
  */
 export class Feed {
   declare [Symbol.asyncDispose]: () => Promise<void>;
@@ -112,6 +112,7 @@ export class Feed {
   private readonly streamer: cacheStreamer.Multiplexed;
   private readonly tiles: tile.Reader;
   private readonly store: store.Store;
+  private readonly openStreamer: cacheStreamer.HardenedOpener;
   private readonly joins: join.Joins;
   private readonly joiner: join.Joiner;
   private readonly samples: scheduler.Batcher<SampleQuery, Frame>;
@@ -161,25 +162,21 @@ export class Feed {
       fetchTimeout,
       now,
     });
+    this.openStreamer = async (config, { onReopen, onDrop, onMissed, signal }) => {
+      const streamer = new HardenedStreamer(
+        openStreamer,
+        { ...config, onMissed },
+        { breaker, onReopen, onDrop, onRetry },
+      );
+      signal.addEventListener("abort", () => streamer.close());
+      await streamer.start();
+      return streamer;
+    };
     this.streamer = new cacheStreamer.Multiplexed({
       store: this.store,
       joins: this.joins,
       onWait: (clocks) => this.joiner.wake(clocks),
-      openStreamer: async (config, { onReopen, onDrop, onMissed, signal }) => {
-        const streamer = new HardenedStreamer(
-          openStreamer,
-          { ...config, onMissed },
-          {
-            breaker,
-            onReopen,
-            onDrop,
-            onRetry,
-          },
-        );
-        signal.addEventListener("abort", () => streamer.close());
-        await streamer.start();
-        return streamer;
-      },
+      openStreamer: this.openStreamer,
       removalDelay,
       breaker,
       instrumentation: instrumentation?.child("streamer"),
@@ -265,6 +262,7 @@ export class Feed {
         reader: this.reader,
         tiles: this.tiles,
         streamer: this.streamer,
+        openStreamer: this.openStreamer,
         joiner: this.joiner,
         retrieveChannels: this.props.retrieveChannels,
         readLatest: async (keys, count, tr) =>

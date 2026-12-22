@@ -15,6 +15,7 @@ import {
   DataType,
   decodeVideoSample,
   encodeVideoSample,
+  isVideoKeyframe,
   Series,
   type VideoCodec,
 } from "@/telem";
@@ -60,6 +61,20 @@ describe("video", () => {
 
     it.each(invalid)("should throw for a sample with $name", ({ sample, error }) => {
       expect(() => decodeVideoSample(fromHex(sample))).toThrow(error);
+    });
+  });
+
+  describe("isVideoKeyframe", () => {
+    it.each(frames)("should read the flag of $name", ({ sample, keyframe }) => {
+      expect(isVideoKeyframe(fromHex(sample))).toBe(keyframe);
+    });
+
+    it("should be true for a keyframe of an unknown codec", () => {
+      expect(isVideoKeyframe(new Uint8Array([1, 250]))).toBe(true);
+    });
+
+    it("should be false for a sample with no header", () => {
+      expect(isVideoKeyframe(new Uint8Array())).toBe(false);
     });
   });
 

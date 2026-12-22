@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp/versions"
@@ -46,6 +47,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
+	// Channel holds the channels that cameras write.
+	//
+	// [REQUIRED]
+	Channel *channel.Service
 	// Status stores the status of each camera.
 	//
 	// [REQUIRED]
@@ -74,6 +79,7 @@ var _ xconfig.Config[ServiceConfig] = ServiceConfig{}
 // Override implements xconfig.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
+	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Secret = override.Nil(c.Secret, other.Secret)
 	c.Certificate = override.Nil(c.Certificate, other.Certificate)
@@ -87,6 +93,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 func (c ServiceConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("db", c.DB)
+	v.NotNil("channel", c.Channel)
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)
 	v.NotNil("certificate", c.Certificate)
@@ -101,8 +108,9 @@ type Service struct {
 	// Scan stores rtsp_scan task configuration records.
 	Scan *config.Service[ScanConfig, *ScanConfig]
 	// Read stores rtsp_read task configuration records.
-	Read   *config.Service[ReadConfig, *ReadConfig]
-	closer xio.MultiCloser
+	Read     *config.Service[ReadConfig, *ReadConfig]
+	channels *channel.Service
+	closer   xio.MultiCloser
 }
 
 // OpenService opens a Service. The caller must close it.
@@ -111,7 +119,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if err != nil {
 		return nil, err
 	}
-	s = &Service{}
+	s = &Service{channels: cfg.Channel}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.Cameras, err = camera.OpenService(ctx, camera.ServiceConfig{
@@ -158,7 +166,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			) error {
 				return s.Cameras.Hash(ctx, snap, h, c.Device, c.Path)
 			},
-			HashedTables: camera.HashedTables(),
+			CheckReferences: s.checkReferences,
+			HashedTables:    append(camera.HashedTables(), "channel"),
 		},
 	); !ok(err, s.Read) {
 		return nil, err
