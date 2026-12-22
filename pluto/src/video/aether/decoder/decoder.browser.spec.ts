@@ -147,6 +147,9 @@ describe("Decoder", () => {
       data[data.indexOf(0x67) + 3] = 11;
       d.decode({ ...H264[4], data }, 10_000);
       expect(decoders.map((dec) => dec.state)).toEqual(["closed", "configured"]);
+      // A late error of the first decoder does not stop the second.
+      inits[0].error(new DOMException("broken", "EncodingError"));
+      expect(decoders[1].state).toEqual("configured");
       d.close();
       expect(decoders[1].state).toEqual("closed");
     });
@@ -166,6 +169,18 @@ describe("Decoder", () => {
       expect(pictures).toHaveLength(1);
       expect(errors).toEqual([]);
     });
+  });
+
+  it("should skip the samples after a keyframe that it cannot open", async () => {
+    const d = open();
+    feed(d, H264.slice(0, 4));
+    await expect.poll(() => pictures.length).toEqual(4);
+    d.decode({ ...H264[4], data: new Uint8Array([0, 0, 1, 0x65]) }, 10_000);
+    expect(errors).toHaveLength(1);
+    feed(d, H264.slice(1, 4), 20_000);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(pictures).toHaveLength(4);
+    expect(errors).toHaveLength(1);
   });
 
   it("should decode nothing after it closes", async () => {

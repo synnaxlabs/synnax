@@ -15,6 +15,7 @@ import { renderAether } from "@/testutil/internal";
 import { streamVideo, video, VideoFactory } from "@/video/aether";
 import { videoTest } from "@/video/aether/testutil";
 import { canvasTest } from "@/vis/render/testutil";
+import { staleness } from "@/vis/staleness/aether";
 
 const REGION = box.construct({ x: 100, y: 50 }, { width: 400, height: 400 });
 
@@ -211,12 +212,16 @@ describe("video/aether/Video", () => {
   });
 
   it("should release its source and leave the canvas when it is deleted", () => {
+    const register = vi.spyOn(staleness.Provider.prototype, "register");
     const h = mount();
+    const unregister = vi.spyOn(register.mock.results[0].value, "cleanup");
+    register.mockRestore();
     show(100, 100);
     const cleanup = vi.spyOn(source, "cleanup");
     recorder.clear();
     h.unmount();
     expect(cleanup).toHaveBeenCalledOnce();
+    expect(unregister).toHaveBeenCalledOnce();
     expect(recorder.removeCalls).toHaveLength(1);
     source.setValue(null);
     recorder.restore2D();

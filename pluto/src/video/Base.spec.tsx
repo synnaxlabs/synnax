@@ -99,7 +99,9 @@ describe("Video.Base", () => {
   it("should stop calling a picture live after two seconds", async () => {
     await mount();
     await show(TimeSpan.seconds(3));
-    expect(await screen.findByText(/^No new picture/)).toBeTruthy();
+    // The default of a channel is five seconds.
+    const sign = await screen.findByText(/^No new picture/, {}, { timeout: 1000 });
+    expect(sign).toBeTruthy();
   });
 
   it("should remove the clock skew from the age", async () => {
@@ -111,8 +113,8 @@ describe("Video.Base", () => {
       details: { ...details, clockSkew },
     };
     await mount({ paused: true }, status);
-    await show(TimeSpan.minutes(10).add(TimeSpan.hours(4)));
-    expect(await screen.findByText("Paused, 4h ago")).toBeTruthy();
+    await show(TimeSpan.minutes(10).add(TimeSpan.hours(2)));
+    expect(await screen.findByText("Paused, 2h ago")).toBeTruthy();
   });
 
   it("should hold its source while it is not visible", async () => {

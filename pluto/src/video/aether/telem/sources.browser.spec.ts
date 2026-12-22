@@ -126,10 +126,31 @@ describe("StreamVideo", () => {
     expect(statuses).toEqual([]);
   });
 
-  it("should give the time of the picture", async () => {
+  it("should give each picture the time of its sample", async () => {
+    await open();
+    const start = NOW.add(TimeSpan.HOUR);
+    const times = BLUE.map((_, i) => start.add(TimeSpan.milliseconds(33 * i)));
+    const clock = core.index.key;
+    const alignment = written;
+    const data = BLUE.map(encodeVideoSample);
+    const ends: (TimeStamp | undefined)[] = [];
+    source.onChange(() => ends.push(source.value().end));
+    core.stream(
+      new framer.Frame(
+        [key, clock],
+        [
+          new Series({ data, dataType: DataType.VIDEO, alignment, clock }),
+          new Series({ data: times, alignment, clock }),
+        ],
+      ),
+    );
+    await expect.poll(() => ends).toEqual(times);
+  });
+
+  it("should date a picture whose sample has no time from the Core's clock", async () => {
     await open();
     const { end } = source.value();
-    // Samples of one frame share the clock's time, so each is a microsecond later.
+    // Samples without a time share the clock's, so each is a microsecond later.
     expect(Math.abs(end!.span(core.now()).seconds)).toBeLessThan(1);
   });
 
@@ -279,10 +300,14 @@ describe("StreamVideo", () => {
     expect(source.value()).toEqual({ data: null, status: telem.DELETED_STATUS });
   });
 
-  it("should close its stream and stop following the channel on cleanup", async () => {
+  it("should close its stream and its decoder, and stop following the channel, on cleanup", async () => {
+    const close = vi.spyOn(VideoDecoder.prototype, "close");
     await open();
+    expect(close).not.toHaveBeenCalled();
     expect(core.streams(key)).toBe(true);
     source.cleanup();
+    expect(close).toHaveBeenCalledOnce();
+    close.mockRestore();
     await expect.poll(() => core.streams(key)).toBe(false);
     const before = changes;
     core.delete(key);
