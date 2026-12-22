@@ -682,7 +682,7 @@ jobs:
       lint_inputs_moved: *go_lint
       macos: *full
       # warm.go.yaml saves a lint cache for each shard, so it sets the same count.
-      shards: 4
+      shards: 6
       warmed: true
       windows: *full
     secrets:
