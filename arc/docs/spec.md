@@ -781,7 +781,8 @@ inactive, they don't.
 
 - `->` (Continuous): Reactive flow that runs while the stage is active
 - `=>` (Conditional): Propagates only when the source output is truthy (a `bool` `true`,
-  a non-zero numeric, or a non-empty string)
+  a non-zero numeric, or a non-empty string). Of the samples in one series, only the
+  last one is checked.
 
 ### Sequence syntax
 

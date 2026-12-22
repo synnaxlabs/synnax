@@ -30,10 +30,26 @@ tank_pt -> scale(k=6.895) -> tank_pt_kpa
 
 ## Operators
 
-| Operator | Passes                      | Example                     |
-| -------- | --------------------------- | --------------------------- |
-| `->`     | Each new value              | `tank_pt -> scale(k=6.895)` |
-| `=>`     | Each new value that is true | `tank_pt > 500 => vent()`   |
+| Operator | Passes                   | Example                     |
+| -------- | ------------------------ | --------------------------- |
+| `->`     | Each new value           | `tank_pt -> scale(k=6.895)` |
+| `=>`     | A new value that is true | `tank_pt > 500 => vent()`   |
+
+A task sends its samples in groups. A condition such as `tank_pt > 500` checks only the
+newest sample of each group, so it can miss a short peak. To check every sample, give
+the value to a function, and use `select()`:
+
+```arc channels="tank_pt" bodies="over, abort"
+func over() {v f64} bool {
+    return v > 500.0
+}
+
+tank_pt -> over() -> select() -> {
+    true: abort()
+}
+```
+
+A function that reads the channel by name in its body gets only the newest sample.
 
 A `=>` after a non-boolean value gives the warning
 [W2000](/reference/control/arc/reference/errors#w2000). For when a transition fires, see

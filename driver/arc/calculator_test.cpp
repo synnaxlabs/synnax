@@ -26,6 +26,7 @@
 
 #include "client/cpp/testutil/testutil.h"
 #include "freighter/cpp/freighter.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -2461,5 +2462,71 @@ TEST(CalculatorAutomaticTest, JoinsTwoChannelsOfOneLocalGroup) {
     // NOLINTNEXTLINE(modernize-use-ranges): macOS libc++ has no std::ranges::iota.
     std::iota(want.begin(), want.end(), 0);
     EXPECT_EQ(joined, want);
+}
+
+/// @brief it should give an output for each series of a frame that brings several of
+/// one channel to a program that is not a calculation, and for each later series at
+/// once.
+TEST(ProgramSeriesTest, GivesAnOutputForEachSeriesOfAFrame) {
+    ::arc::runtime::Config cfg{
+        .retrieve_channels = [](const std::vector<::arc::types::ChannelKey> &keys)
+            -> std::pair<
+                std::vector<::arc::runtime::state::ChannelDigest>,
+                x::errors::Error> {
+            std::vector<::arc::runtime::state::ChannelDigest> found;
+            found.reserve(keys.size());
+            for (const auto key: keys)
+                if (key == BASE)
+                    found.push_back(
+                        {.key = BASE, .data_type = x::telem::FLOAT64_T, .index = INDEX}
+                    );
+                else if (key == INDEX)
+                    found.push_back(
+                        {.key = INDEX,
+                         .data_type = x::telem::TIMESTAMP_T,
+                         .index = INDEX}
+                    );
+                else
+                    found.push_back(
+                        {.key = key,
+                         .data_type = x::telem::FLOAT64_T,
+                         .is_virtual = true}
+                    );
+            return {found, x::errors::NIL};
+        },
+        .report = [](const std::string &, const std::string &) {},
+    };
+    cfg.program = calculation(BASE, CALC, "neg").program;
+    const auto runtime = ASSERT_NIL_P(::arc::runtime::load(cfg));
+    ASSERT_TRUE(runtime->start());
+    std::mutex mu;
+    std::vector<double> values;
+    std::thread reader([&] {
+        ::arc::runtime::Output out;
+        while (runtime->read(out))
+            for (const auto &[key, series]: out.frame) {
+                if (key != CALC) continue;
+                const std::lock_guard lock(mu);
+                for (const auto v: series.values<double>())
+                    values.push_back(v);
+            }
+    });
+    x::defer::defer stop([&] {
+        runtime->stop();
+        reader.join();
+    });
+    const auto received = [&] {
+        const std::lock_guard lock(mu);
+        return values;
+    };
+    x::telem::Frame frame(6);
+    for (int i = 1; i <= 3; i++)
+        add(frame, BASE, INDEX, {i * 1.0}, {i * 1.0}, i);
+    ASSERT_NIL(runtime->write(std::move(frame)));
+    ASSERT_EVENTUALLY_TRUE(received() == std::vector<double>({-1, -2, -3}));
+    x::telem::Frame next(2);
+    add(next, BASE, INDEX, {4.0}, {4.0}, 4);
+    ASSERT_NIL(runtime->write(std::move(next)));
+    ASSERT_EVENTUALLY_TRUE(received() == std::vector<double>({-1, -2, -3, -4}));
 }
 }

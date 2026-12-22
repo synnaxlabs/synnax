@@ -1275,6 +1275,59 @@ TEST(ChannelStateTest, ReadStamp_GivesTheCycleOfTheArrival) {
     EXPECT_EQ(channel_state.read_stamp(1), ::x::telem::Timestamp(900));
 }
 
+/// @brief it should give the selected series of a channel and its stamp, and the newest
+/// one of a channel that got fewer, until the reads are cleared.
+TEST(ChannelStateTest, SelectSeries_PicksTheSeriesThatAReadGives) {
+    auto channel_state = state_of(
+        std::vector<Digest>{
+            {.key = 1, .data_type = ::x::telem::FLOAT32_T, .is_virtual = true},
+            {.key = 2, .data_type = ::x::telem::FLOAT32_T, .is_virtual = true}
+        }
+    );
+    const auto read = [&channel_state](const types::ChannelKey key) {
+        const auto *series = channel_state.read_selected(key);
+        return series == nullptr ? 0.0f : series->at<float>(-1);
+    };
+    EXPECT_EQ(channel_state.read_selected(1), nullptr);
+    channel_state.ingest(::x::telem::Frame(1, ::x::telem::Series(9.0f)));
+    channel_state.clear_reads(FLUSH_NOW);
+    for (const float v: {1.0f, 2.0f, 3.0f})
+        channel_state.ingest(::x::telem::Frame(1, ::x::telem::Series(v)));
+    channel_state.ingest(::x::telem::Frame(2, ::x::telem::Series(7.0f)));
+    EXPECT_EQ(read(1), 3.0f);
+    for (int i = 0; i < 4; i++) {
+        channel_state.select_series(i);
+        channel_state.set_reserve_stamps(
+            runtime::testutil::reserve_stamps(::x::telem::Timestamp(100 * (i + 1)))
+        );
+        EXPECT_EQ(read(1), static_cast<float>(std::min(i + 1, 3)));
+        EXPECT_EQ(
+            channel_state.read_stamp(1),
+            ::x::telem::Timestamp(100 * std::min(i + 1, 3))
+        );
+        EXPECT_EQ(read(2), 7.0f);
+    }
+    channel_state.select_series(0);
+    channel_state.clear_reads(FLUSH_NOW);
+    EXPECT_EQ(read(1), 3.0f);
+    channel_state.select_series(0);
+    channel_state.reset();
+    channel_state.ingest(::x::telem::Frame(1, ::x::telem::Series(4.0f)));
+    channel_state.ingest(::x::telem::Frame(1, ::x::telem::Series(5.0f)));
+    EXPECT_EQ(read(1), 5.0f);
+}
+
+/// @brief it should give null for a selected series that has no samples.
+TEST(ChannelStateTest, ReadSelected_GivesNullForAnEmptySeries) {
+    auto channel_state = state_of(
+        std::vector<Digest>{{.key = 1, .data_type = ::x::telem::FLOAT32_T}}
+    );
+    channel_state.ingest(
+        ::x::telem::Frame(1, ::x::telem::Series(std::vector<float>{}))
+    );
+    EXPECT_EQ(channel_state.read_selected(1), nullptr);
+}
+
 /// @brief it should make the arrival stamps of a series once and give the same ones on
 /// each ask, until a reset drops the series.
 TEST(ChannelStateTest, TimeOf_MakesArrivalStampsOnce) {

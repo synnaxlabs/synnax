@@ -898,6 +898,168 @@ TEST(RuntimeClockTest, MovesALateStampPastReservedStamps) {
     EXPECT_EQ(second.frame.at<int64_t>(2, 0), start.nanoseconds() + 2);
 }
 
+/// @brief Mock node that stands for a function body: each run reads channels 1 and 2,
+/// keeps what it read, and writes the value of channel 1 to channel 3.
+struct ReadNode final : public node::Node {
+    state::Node state;
+    std::shared_ptr<stl::channels::State> channels;
+    std::mutex mu;
+    std::vector<std::pair<double, double>> reads;
+
+    ReadNode(state::Node &&state, std::shared_ptr<stl::channels::State> channels):
+        state(std::move(state)), channels(std::move(channels)) {}
+
+    x::errors::Error next(node::Context &) override {
+        const auto *first = this->channels->read_selected(1);
+        const auto *second = this->channels->read_selected(2);
+        if (first == nullptr || second == nullptr) return x::errors::NIL;
+        const std::lock_guard lock(this->mu);
+        this->reads.emplace_back(first->at<double>(-1), second->at<double>(-1));
+        return this->state.write_series(
+            3,
+            x::mem::make_local_shared<x::telem::Series>(first->at<double>(-1)),
+            x::mem::make_local_shared<x::telem::Series>(x::telem::TIMESTAMP_T, 0)
+        );
+    }
+
+    void reset(node::Context &) override {}
+
+    [[nodiscard]] bool is_output_truthy(size_t) const override { return false; }
+
+    /// @brief returns what each run read, in order.
+    std::vector<std::pair<double, double>> snapshot() {
+        const std::lock_guard lock(this->mu);
+        return this->reads;
+    }
+};
+
+/// @brief a runtime with a ReadNode as its only node.
+struct ReadFixture {
+    std::shared_ptr<Runtime> runtime;
+    ReadNode *node;
+
+    /// @param cfg the config of the runtime.
+    static ReadFixture create(const Config &cfg = runtime_config()) {
+        const auto
+            prog = arc::ir::testutil::Builder().node("read").strata({{"read"}}).build();
+        std::vector<stl::channels::Digest> digests;
+        for (const types::ChannelKey key: {1, 2, 3})
+            digests.push_back(
+                {.key = key, .data_type = x::telem::FLOAT64_T, .is_virtual = true}
+            );
+        auto channels = std::make_shared<stl::channels::State>(
+            digests,
+            std::vector<stl::channels::Group>{}
+        );
+        const auto state = ASSERT_NIL_P(
+            state::State::open(
+                state::Config{.ir = prog, .channels = digests},
+                channels,
+                std::make_shared<stl::strings::State>(),
+                std::make_shared<stl::series::State>(),
+                std::make_shared<stl::stateful::Variables>()
+            )
+        );
+        auto read = std::make_unique<ReadNode>(
+            ASSERT_NIL_P(state->node("read")),
+            channels
+        );
+        auto *node = read.get();
+        std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
+        node_impls["read"] = std::move(read);
+        auto runtime = std::make_shared<Runtime>(
+            cfg,
+            testutil::empty_module(),
+            state,
+            std::make_unique<scheduler::Scheduler>(prog, node_impls),
+            std::make_unique<testutil::MockLoop>(),
+            make_time_module(),
+            std::vector<arc::types::ChannelKey>{1, 2},
+            std::vector<arc::types::ChannelKey>{3}
+        );
+        return {.runtime = std::move(runtime), .node = node};
+    }
+
+    /// @brief writes one frame that brings one series for each value of each channel.
+    void write(const std::vector<double> &first, const std::vector<double> &second) {
+        x::telem::Frame frame(first.size() + second.size());
+        for (const auto v: first)
+            frame.emplace(1, x::telem::Series(v));
+        for (const auto v: second)
+            frame.emplace(2, x::telem::Series(v));
+        ASSERT_NIL(this->runtime->write(std::move(frame)));
+    }
+
+    /// @brief stops the runtime and returns each sample that it sent on channel 3.
+    std::vector<double> sent() {
+        EXPECT_TRUE(this->runtime->stop());
+        std::vector<double> values;
+        Output out;
+        while (this->runtime->read(out))
+            for (const auto &[key, series]: out.frame)
+                if (key == 3) values.push_back(series.at<double>(-1));
+        return values;
+    }
+};
+
+using Reads = std::vector<std::pair<double, double>>;
+
+/// @brief it should give each series of a frame its own cycle, in which a body reads
+/// that series, or the newest one of a channel that got fewer, and send the output of
+/// each cycle.
+TEST(RuntimeSeriesTest, GivesEachSeriesOfAFrameItsOwnCycle) {
+    auto fixture = ReadFixture::create();
+    ASSERT_TRUE(fixture.runtime->start());
+    x::defer::defer stop([&] { fixture.runtime->stop(); });
+    fixture.write({1, 2, 3}, {10});
+    ASSERT_EVENTUALLY_GE(fixture.node->snapshot().size(), 3);
+    const auto reads = fixture.node->snapshot();
+    EXPECT_EQ(
+        Reads(reads.begin(), reads.begin() + 3),
+        Reads({{1, 10}, {2, 10}, {3, 10}})
+    );
+    const auto sent = fixture.sent();
+    ASSERT_GE(sent.size(), 3);
+    EXPECT_EQ(
+        std::vector<double>(sent.begin(), sent.begin() + 3),
+        std::vector<double>({1, 2, 3})
+    );
+}
+
+/// @brief it should read the newest series of each channel again in a cycle after a
+/// frame that brought several.
+TEST(RuntimeSeriesTest, ReadsTheNewestSeriesAfterTheFrame) {
+    auto fixture = ReadFixture::create();
+    ASSERT_TRUE(fixture.runtime->start());
+    x::defer::defer stop([&] { fixture.runtime->stop(); });
+    fixture.write({1, 2}, {10, 20});
+    ASSERT_EVENTUALLY_GE(fixture.node->snapshot().size(), 2);
+    fixture.write({}, {30});
+    const Reads last{{2, 30}};
+    ASSERT_EVENTUALLY_TRUE(fixture.node->snapshot().back() == last.back());
+    for (const auto &[first, second]: fixture.node->snapshot())
+        EXPECT_TRUE(second == 10 || first == 2) << first << " " << second;
+}
+
+/// @brief it should give no cycle to the series after the one whose cycle exits, and
+/// still send the output of that cycle.
+TEST(RuntimeSeriesTest, GivesNoCycleAfterTheOneThatExits) {
+    ReadNode *node = nullptr;
+    auto cfg = runtime_config();
+    cfg.exited = [&node] { return node->snapshot().size() == 2; };
+    auto fixture = ReadFixture::create(cfg);
+    node = fixture.node;
+    ASSERT_TRUE(fixture.runtime->start());
+    fixture.write({1, 2, 3}, {10});
+    std::vector<double> sent;
+    Output out;
+    while (fixture.runtime->read(out))
+        sent.push_back(out.frame.at<double>(3, 0));
+    EXPECT_EQ(sent, std::vector<double>({1, 2}));
+    ASSERT_TRUE(fixture.runtime->stop());
+    EXPECT_EQ(node->snapshot(), Reads({{1, 10}, {2, 10}}));
+}
+
 /// @brief a runtime that is never started, with a WriteNode as its only node.
 struct ComputeFixture {
     std::shared_ptr<Runtime> runtime;

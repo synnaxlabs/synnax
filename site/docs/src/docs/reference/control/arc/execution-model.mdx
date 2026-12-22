@@ -143,10 +143,12 @@ starts again.
 
 ## Conditions and transitions
 
-A `=>` passes a value only when the value is true and new in this cycle. A condition
-that stays true does not fire again until a new value arrives on its channel. When a
-sequence stops, its start condition can start it again on the next true value. A start
-condition on a channel that stays true starts the sequence each time it stops.
+A `=>` passes a value only when the value is true and new in this cycle. When several
+samples arrive in one group, it checks only the last one. To check every sample, see
+[operators](/reference/control/arc/reference/flow#operators). A condition that stays
+true does not fire again until a new value arrives on its channel. When a sequence
+stops, its start condition can start it again on the next true value. A start condition
+on a channel that stays true starts the sequence each time it stops.
 
 When more than one transition in a stage is true in the same cycle, the first one in the
 code wins. Put safety checks before the other transitions.
