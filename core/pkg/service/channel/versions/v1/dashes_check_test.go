@@ -41,6 +41,8 @@ var _ = Describe("Check: the subtractions of a Core with default names", func() 
 			"import lib\nx := lib.limit-f64(a)", "a"),
 		Entry("a member less a cast of a parameter",
 			"import lib\nfunc f(n f32) i64 {\n    return lib.limit-i64(n)\n}"),
+		Entry("a constant less a cast",
+			"import math\nfunc f(n f32) f64 {\n    return math.pi-f64(n)\n}"),
 		Entry("a member less a parameter",
 			"import lib\nfunc f(n i64) i64 {\n    return lib.limit-n\n}"),
 		Entry("a member less a call",
