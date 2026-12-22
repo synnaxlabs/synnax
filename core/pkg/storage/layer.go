@@ -628,8 +628,7 @@ const (
 	// live log and the one before it.
 	inMemoryLogFileSize telem.Size = 8 << 20
 	// inMemoryMemTableSize is the size of a Pebble memtable in memory. Pebble keeps up
-	// to
-	// six WAL files of about this size.
+	// to six WAL files of about this size.
 	inMemoryMemTableSize telem.Size = 4 << 20
 )
 
