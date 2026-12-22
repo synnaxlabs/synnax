@@ -391,9 +391,8 @@ func (rep *retireReport) status() (Status, bool) {
 	sentence("These records lost the deleted channel: ", rep.lost)
 	sentence("These records were deleted with the channel: ", rep.deleted)
 	sentence(
-		"These records now use the timestamps of an input of the calculation. If "+
-			"their text names the deleted channel, change the text. If they also read "+
-			"the calculated channel, use its own timestamps: ",
+		"These records now use the channel that times their calculation. If their "+
+			"text names the deleted channel, change the text: ",
 		rep.text,
 	)
 	for _, r := range rep.refused {
