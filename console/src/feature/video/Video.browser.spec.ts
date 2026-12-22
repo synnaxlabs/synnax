@@ -9,7 +9,8 @@
 
 import { video } from "@synnaxlabs/client";
 import { RoleClients } from "@synnaxlabs/client/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { Video as PVideo } from "@synnaxlabs/pluto";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Video } from "@/feature/video";
@@ -37,6 +38,35 @@ describe("Video tab content", () => {
         ),
       ).toEqual([true]),
     );
+  });
+
+  it("should not offer a viewer to select a channel", async () => {
+    await renderVideo(Content, { as: await roles.get("Viewer") });
+    expect(await screen.findByText("No channel selected")).toBeTruthy();
+    expect(screen.queryByText("Select channel")).toBeNull();
+  });
+
+  it("should not pause from the keyboard while the view has no channel", async () => {
+    const { key } = await renderVideo(Content, {
+      bindings: { [PVideo.PAUSE_COMMAND]: ["H"] },
+    });
+    await screen.findByText("No channel selected");
+    const press = () => {
+      fireEvent.keyDown(document.body, { key: "h", code: "KeyH" });
+      fireEvent.keyUp(document.body, { key: "h", code: "KeyH" });
+    };
+    press();
+    const { key: channel } = await createCameraChannel();
+    await act(
+      async () =>
+        await client.videos.dispatch(
+          key,
+          video.set({ path: ["channel"], value: channel }),
+        ),
+    );
+    expect(await screen.findByText("Waiting for a keyframe")).toBeTruthy();
+    press();
+    expect(await screen.findByText("Paused")).toBeTruthy();
   });
 
   it("should wait for a picture when the view has a channel", async () => {

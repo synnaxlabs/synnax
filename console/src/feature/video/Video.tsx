@@ -37,13 +37,13 @@ const Internal: Panel.Content = () => {
       editable={editable}
       visible={visible}
       paused={paused}
-      onPausedChange={setPaused}
+      onPausedChange={hasChannel ? setPaused : undefined}
       extraContextMenuItems={EXTRA_CONTEXT_MENU_ITEMS}
       emptyContent={
         hasChannel ? undefined : (
           <Empty.Action
             message="No channel selected"
-            action="Select channel"
+            action={editable ? "Select channel" : undefined}
             onClick={showToolbar}
           />
         )

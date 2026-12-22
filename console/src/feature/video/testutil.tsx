@@ -42,12 +42,14 @@ export interface RenderVideoOptions {
   video?: Partial<video.New>;
   /** The client the component renders against; defaults to the root client. */
   as?: Client;
+  /** The keys of each command. Defaults to none. */
+  bindings?: Record<string, string[]>;
 }
 
 /** Creates a video view on the Core and mounts the component in a tab that holds it. */
 export const renderVideo = async (
   Component: ComponentType,
-  { video: overrides, as = client }: RenderVideoOptions = {},
+  { video: overrides, as = client, bindings }: RenderVideoOptions = {},
 ) => {
   const project = await client.projects.create({ name: uniqueName("project") });
   const { key } = await client.videos.create({
@@ -58,6 +60,7 @@ export const renderVideo = async (
   const { wrapper: Wrapper, store } = await createConsoleWrapper({
     client: as,
     additionalRegistry: { [WorkerStub.TYPE]: WorkerStub },
+    bindings,
   });
   await renderEnsured(Wrapper, Video.useEnsure, { key });
   const { panelKey, tabKey } = await createResourceTab(client, video.resourceID(key));
