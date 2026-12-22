@@ -79,4 +79,40 @@ describe("Portal scroll offsets", () => {
     expect([el.scrollLeft, el.scrollTop]).toEqual([0, 0]);
     await expect.poll(() => onScroll.mock.lastCall).toEqual([0, 0]);
   });
+
+  it("should keep an offset when a scroll event arrives after the detach", async () => {
+    const { el, onScroll, rerender } = await renderScrolled();
+    el.scrollTo({ left: 310, top: 200, behavior: "instant" });
+    rerender(<Harness onScroll={onScroll} />);
+    // The browser can drop the queued event, so send the one it would deliver.
+    el.dispatchEvent(new Event("scroll"));
+    rerender(<Harness slot="a" onScroll={onScroll} />);
+    expect([el.scrollLeft, el.scrollTop]).toEqual([300, 200]);
+  });
+
+  it("should keep the offsets of content hosted while its outer portal is detached", async () => {
+    const onScroll = vi.fn();
+    // As a panel that holds a mosaic of tabs.
+    const Nested = ({ outer, inner }: Record<"outer" | "inner", boolean>) => (
+      <Portal.Context>
+        <Portal.In itemKey="panel">
+          <Harness slot={inner ? "a" : undefined} onScroll={onScroll} />
+        </Portal.In>
+        {outer && <Portal.Out itemKey="panel" />}
+      </Portal.Context>
+    );
+    const { getByRole, rerender } = render(<Nested outer inner />);
+    const el = getByRole("region", { name: "scroller" });
+    el.scrollTo({ left: 300, top: 200, behavior: "instant" });
+    await expect.poll(() => onScroll.mock.lastCall).toEqual([300, 200]);
+    rerender(<Nested outer inner={false} />);
+    // The outer portal shows once without the inner content.
+    rerender(<Nested outer={false} inner={false} />);
+    rerender(<Nested outer inner={false} />);
+    rerender(<Nested outer={false} inner={false} />);
+    rerender(<Nested outer={false} inner />);
+    expect(el.isConnected).toBe(false);
+    rerender(<Nested outer inner />);
+    expect([el.scrollLeft, el.scrollTop]).toEqual([300, 200]);
+  });
 });
