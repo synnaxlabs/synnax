@@ -543,22 +543,11 @@ func comparePlaced(a, b placed) int {
 	)
 }
 
-// scanned is the most series of a frame for which Times calls Time for each.
-const scanned = 16
-
 // Times returns what Time returns for each raw position, with a zero series where Time
 // returns false and for a series that the filter of the frame leaves out. Time looks
 // through the whole frame, so use Times for the series of a frame that can hold many.
 func (f Frame[K]) Times() []Series {
 	times := make([]Series, len(f.keys))
-	if len(f.keys) <= scanned {
-		for i := range f.keys {
-			if !f.ShouldExcludeRaw(i) {
-				times[i], _ = f.Time(i)
-			}
-		}
-		return times
-	}
 	order := make([]placed, 0, len(f.keys))
 	for i, key := range f.keys {
 		if s := f.series[i]; !f.ShouldExcludeRaw(i) && s.Multiple() <= 1 {

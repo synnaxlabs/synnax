@@ -77,8 +77,7 @@ type auto struct {
 	window int
 	// paces holds the pace of each input over a settled stretch, span is the most
 	// samples of an input that the search for one looks at, and single is the number of
-	// stamps to
-	// join one at a time before the next search.
+	// stamps to join one at a time before the next search.
 	paces        []pace
 	span, single int
 	to           telem.TimeStamp

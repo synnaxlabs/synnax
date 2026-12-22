@@ -16,14 +16,11 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// scanned is the most series that an Output looks through for a time series.
-const scanned = 16
-
 // Output is the series that calculators wrote, with the time of each under the clock of
 // its calculation. The zero value is an empty Output.
 type Output struct {
 	fr framer.Frame
-	// times holds the time series of fr, once it has more than scanned series.
+	// times holds the time series of fr. It is nil before the first.
 	times set.Set[timePart]
 }
 
@@ -56,24 +53,10 @@ func (o *Output) Append(c *Calculator, fr framer.Frame, from int) {
 	}
 }
 
-// addTime reports whether o has no time series for part yet, which the caller then
-// adds.
+// addTime adds part to the time series of o, and returns false when o has it already.
 func (o *Output) addTime(part timePart) bool {
-	if o.times == nil && len(o.fr.RawKeys()) <= scanned {
-		for key, s := range o.fr.Entries() {
-			if key == part.clock && s.AlignmentBounds() == part.bounds {
-				return false
-			}
-		}
-		return true
-	}
 	if o.times == nil {
 		o.times = make(set.Set[timePart])
-		for key, s := range o.fr.Entries() {
-			if channel.Key(s.Clock) == key {
-				o.times.Add(timePart{clock: key, bounds: s.AlignmentBounds()})
-			}
-		}
 	}
 	if o.times.Contains(part) {
 		return false
