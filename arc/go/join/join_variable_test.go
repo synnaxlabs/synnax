@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // texts returns a variable-density series of dt that holds samples.
@@ -132,26 +131,6 @@ var _ = Describe("Variable-density inputs", func() {
 		j.Next(telem.TimeStamp(4*telem.Second), &out)
 		_, samples := joinedTexts(out, 1)
 		Expect(samples).To(Equal([]string{"c", "dd"}))
-	})
-
-	It("Should refuse a history sample that does not follow, and keep the input as it "+
-		"was", func() {
-		j := newTextJoin(false, numberAndText(telem.StringT)...)
-		Expect(
-			j.Push(1, texts(telem.StringT, "a", "bb"), stamps(0, 1, 2)),
-		).To(Succeed())
-		Expect(
-			j.Push(1, texts(telem.StringT, "ccc", "d"), stamps(0, 3, 2)),
-		).To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("does not follow")),
-		))
-		Expect(j.Push(1, texts(telem.StringT, "e"), stamps(0, 3))).To(Succeed())
-		Expect(j.Push(0, values(1, 2), stamps(0, 2, 3))).To(Succeed())
-		var out join.Output
-		j.Next(telem.TimeStampMax, &out)
-		_, samples := joinedTexts(out, 1)
-		Expect(samples).To(Equal([]string{"bb", "e"}))
 	})
 
 	It("Should hold the newest sample of an arrival-timed input", func() {

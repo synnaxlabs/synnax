@@ -741,7 +741,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Status,
 				cfg.Distribution.Channel.IssuedAtFirstOpen,
 			),
-			l.Calculation.PrimaryMigration(),
 		},
 	}); !ok(err, nil) {
 		return nil, err
@@ -1698,6 +1697,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			device.PolicyMigration(l.RBAC.Policy, l.Resource, movedDevices),
 			l.Device.DropMigration(l.RBAC.Policy),
 			newPathMigration(l.Status),
+			l.Calculation.PrimaryMigration(),
 			l.Calculation.ClockMigration(
 				l.Status,
 				movable(cfg.Distribution.DB, policies),

@@ -236,18 +236,99 @@
       ]
     },
     {
-      "name": "skip a loaded sample whose stamp does not follow the last",
+      "name": "hold the last loaded sample at a stamp that repeats",
       "inputs": [{}, {}],
       "primary": 0,
       "steps": [
-        { "load": { "input": 1, "values": [10, 99, 20], "seconds": [1, 1, 2] } },
-        { "push": { "input": 0, "values": [1, 2], "seconds": [1, 2] } },
+        { "load": { "input": 1, "values": [10, 20, 30], "seconds": [5, 5, 6] } },
+        { "push": { "input": 0, "values": [1, 2], "seconds": [5, 6] } },
         {
           "next": {
-            "until": 2,
+            "until": 6,
             "out": [
-              { "seconds": 1, "values": [1, 10] },
-              { "seconds": 2, "values": [2, 20] }
+              { "seconds": 5, "values": [1, 20] },
+              { "seconds": 6, "values": [2, 30] }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "hold the last loaded sample at a stamp that two loads repeat",
+      "inputs": [{}, {}],
+      "primary": 0,
+      "steps": [
+        { "load": { "input": 1, "values": [10, 20], "seconds": [5, 5] } },
+        { "load": { "input": 1, "values": [30, 40], "seconds": [5, 6] } },
+        { "push": { "input": 0, "values": [1, 2], "seconds": [5, 6] } },
+        {
+          "next": {
+            "until": 6,
+            "out": [
+              { "seconds": 5, "values": [1, 30] },
+              { "seconds": 6, "values": [2, 40] }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "hold the last loaded sample at a stamp that repeats, after a push",
+      "inputs": [{}, {}],
+      "primary": 0,
+      "steps": [
+        { "push": { "input": 1, "values": [99], "seconds": [7] } },
+        { "load": { "input": 1, "values": [10, 20, 30], "seconds": [5, 5, 6] } },
+        { "push": { "input": 0, "values": [1, 2], "seconds": [5, 6] } },
+        {
+          "next": {
+            "until": 6,
+            "out": [
+              { "seconds": 5, "values": [1, 20] },
+              { "seconds": 6, "values": [2, 30] }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "skip a loaded stamp that falls, and hold a later repeat of the newest one",
+      "inputs": [{}, {}],
+      "primary": 0,
+      "steps": [
+        {
+          "load": {
+            "input": 1,
+            "values": [10, 99, 20, 30, 40],
+            "seconds": [5, 4, 5, 6, 6]
+          }
+        },
+        { "push": { "input": 0, "values": [1, 2], "seconds": [5, 6] } },
+        {
+          "next": {
+            "until": 6,
+            "out": [
+              { "seconds": 5, "values": [1, 20] },
+              { "seconds": 6, "values": [2, 40] }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "hold a loaded stamp that repeats after a fall in the last load",
+      "inputs": [{}, {}],
+      "primary": 0,
+      "steps": [
+        { "load": { "input": 1, "values": [10, 99], "seconds": [5, 4] } },
+        { "load": { "input": 1, "values": [20, 30], "seconds": [5, 6] } },
+        { "push": { "input": 0, "values": [1, 2], "seconds": [5, 6] } },
+        {
+          "next": {
+            "until": 6,
+            "out": [
+              { "seconds": 5, "values": [1, 20] },
+              { "seconds": 6, "values": [2, 30] }
             ]
           }
         }
