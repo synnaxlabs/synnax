@@ -198,7 +198,7 @@ const CompareMenuItems = ({
         timeRange,
         value: zero,
       });
-      if (t0 != null) applyT0(t0);
+      if (t0 != null && !t0.equals(zero)) applyT0(t0);
     }, "Failed to set T0");
   const handleZoom = () =>
     handleError(async () => {
