@@ -1208,8 +1208,7 @@ var _ = Describe("Framer", func() {
 						st = DeferClose(storagetestutil.OpenLayer(
 							GinkgoT().Context(),
 							storage.LayerConfig{
-								PointerLogEnabled: new(true),
-								TSFS:              openFS(),
+								TSFS: openFS(),
 								ClockKeys: func(
 									_ context.Context,
 									n int,

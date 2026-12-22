@@ -87,7 +87,7 @@ func onPointerLog() {
 		})
 		st := DeferClose(storagetestutil.OpenLayer(
 			GinkgoT().Context(),
-			storage.LayerConfig{PointerLogEnabled: new(true)},
+			storage.LayerConfig{},
 		))
 		openServices(ctx, testutil.NewNode(
 			ctx,

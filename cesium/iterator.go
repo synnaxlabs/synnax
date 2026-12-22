@@ -73,9 +73,8 @@ type Iterator struct {
 	stamps *unary.StampCache
 	// requested holds the channels of a read with a timed channel.
 	requested set.Set[ChannelKey]
-	// view holds the channels and the clocks of a read on the pointer log. The channel
-	// of iterator n of internal is key n of view. Each step loads view again with the
-	// reset of cache.
+	// view holds the channels and the clocks of a read. The channel of iterator n of
+	// internal is key n of view. Each step loads view again with the reset of cache.
 	view *logView
 	// limited is true when the read has a limit reduction. A limited read is never
 	// chunked, because a chunk edge would cut its groups.
@@ -89,8 +88,8 @@ type Iterator struct {
 	// err is the error of the last Next or Prev, which return only a bool. It stops the
 	// iterator until a seek or SetBounds clears it.
 	err error
-	// db is the DB of a read on the pointer log, and nil on the old layout. deletes is
-	// the count of channel deletes of db that the last check saw.
+	// db is the DB of the read. deletes is the count of channel deletes of db that the
+	// last check saw.
 	db      *DB
 	deletes uint64
 	// pending holds the channels of a read on the pointer log that held no segment at
@@ -194,7 +193,7 @@ func (i *Iterator) enterRead() (*appendGate, error) {
 // checks that no Delete took a channel of the read. A Delete during the call takes
 // effect at the next call.
 func (i *Iterator) startCall() (*appendGate, error) {
-	if !i.closed && i.gone == nil && i.db != nil {
+	if !i.closed && i.gone == nil {
 		i.checkChannels()
 	}
 	if i.gone != nil && !i.closed {

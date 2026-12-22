@@ -43,17 +43,13 @@ type options struct {
 	gcCfg     GCConfig
 	fileSize  telem.Size
 	chunkSize int64
-	// restartInterval is how long the garbage collector waits before it restarts after
-	// a panic.
-	restartInterval time.Duration
 	// errorHandler receives each error that no call returns.
 	errorHandler func(error)
 	// clearHandler receives the marker of each kind of fault that cleared.
 	clearHandler func(error)
-	// logFileSize is the size of each new log file of the pointer log layout.
+	// logFileSize is the size of each new log file.
 	logFileSize int64
-	// logDeleteReserve is the delete reserve of each log file of the pointer log
-	// layout.
+	// logDeleteReserve is the delete reserve of each log file.
 	logDeleteReserve int64
 	// partSize is the size of the sealed segment records in a head at which a switch
 	// moves them to a part, or zero for the default of the checkpoint owner.
@@ -66,8 +62,6 @@ type options struct {
 	steps func(f func())
 	// clockKeys returns new clock keys. It is nil without WithClockKeys.
 	clockKeys func(ctx context.Context, n int) ([]ChannelKey, error)
-	// pointerLog opens the database on the pointer log layout.
-	pointerLog bool
 	// identity is the database identity that the caller holds, or 0 when it holds none.
 	identity uint64
 	// identityStore has the caller store the identity that Open draws.
@@ -80,10 +74,8 @@ func (o *options) Report() alamos.Report { return alamos.Report{"dirname": o.dir
 
 func newOptions(dirname string, opts ...Option) (*options, error) {
 	o := &options{
-		dirname:         dirname,
-		chunkSize:       defaultChunkSize,
-		restartInterval: time.Second,
-		pointerLog:      true,
+		dirname:   dirname,
+		chunkSize: defaultChunkSize,
 	}
 	for _, opt := range opts {
 		opt(o)
@@ -101,8 +93,8 @@ func newMetaCodec() encoding.Codec {
 	return json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true))
 }
 
-// maxSegmentSize is the largest file size cap of the pointer log layout. A segment
-// holds at most 4 GiB, and a commit can take a segment past the cap.
+// maxSegmentSize is the largest file size cap. A segment holds at most 4 GiB, and a
+// commit can take a segment past the cap.
 const maxSegmentSize = 1 << 30
 
 func mergeAndValidateOptions(o *options) error {
@@ -155,27 +147,20 @@ func mergeAndValidateOptions(o *options) error {
 			least,
 		)
 	}
-	if o.readsChecked && !o.pointerLog {
-		return errors.Wrap(
-			validate.ErrValidation,
-			"read checks need the pointer log layout",
-		)
-	}
 	gcCfg := GCConfig{
-		MaxGoroutine: 10,
-		TryInterval:  30 * time.Second,
-		Threshold:    0.2,
-		Rate:         16 << 20,
+		TryInterval: 30 * time.Second,
+		Threshold:   0.2,
+		Rate:        16 << 20,
 	}.Override(o.gcCfg)
 	if err := gcCfg.Validate(); err != nil {
 		return err
 	}
 	o.gcCfg = gcCfg
 	o.fileSize = override.Numeric(1*telem.Gigabyte, o.fileSize)
-	if o.pointerLog && o.fileSize > maxSegmentSize {
+	if o.fileSize > maxSegmentSize {
 		return errors.Wrapf(
 			validate.ErrValidation,
-			"file size cap %d is above the %d-byte limit of the pointer log layout",
+			"file size cap %d is above the limit of %d bytes",
 			o.fileSize,
 			maxSegmentSize,
 		)
@@ -214,29 +199,25 @@ func WithExecutor(exec func(f func())) Option {
 	return func(o *options) { o.executor = exec }
 }
 
-// WithPointerLog does nothing. The DB always opens on the pointer log layout.
-func WithPointerLog() Option { return func(o *options) { o.pointerLog = true } }
-
 // WithIdentity sets the database identity that the caller holds, which
 // WithIdentityStore or DB.Identity gave it at an earlier Open, or 0 when it holds none.
-// On the pointer log, Open refuses with ErrIdentity a root whose newest head names
-// another database.
+// Open refuses with ErrIdentity a root whose newest head names another database.
 func WithIdentity(id uint64) Option { return func(o *options) { o.identity = id } }
 
 // WithIdentityStore sets the function that stores the database identity for the caller.
-// On the pointer log, an Open that makes a database or converts the old layout calls it
-// with the identity that it drew, before the first head names that identity. store must
-// make the identity durable before it returns, so that a stop at any point leaves an
-// identity that the next Open accepts. Open fails with the error of store. By default,
-// Open stores nothing, and the caller reads DB.Identity.
+// An Open that makes a database or converts the old layout calls it with the identity
+// that it drew, before the first head names that identity. store must make the identity
+// durable before it returns, so that a stop at any point leaves an identity that the
+// next Open accepts. Open fails with the error of store. By default, Open stores
+// nothing, and the caller reads DB.Identity.
 func WithIdentityStore(store func(id uint64) error) Option {
 	return func(o *options) { o.identityStore = store }
 }
 
-// WithClockKeys sets take as the source of new clock keys on the pointer log layout.
-// OpenWriter calls it with the number of groups that need a new clock, and returns its
-// error. Each key that take returns must name no channel and no other clock. Without
-// the option, an open that needs a new clock fails.
+// WithClockKeys sets take as the source of new clock keys. OpenWriter calls it with the
+// number of groups that need a new clock, and returns its error. Each key that take
+// returns must name no channel and no other clock. Without the option, an open that
+// needs a new clock fails.
 func WithClockKeys(
 	take func(ctx context.Context, n int) ([]ChannelKey, error),
 ) Option {
@@ -261,18 +242,16 @@ func WithInstrumentation(i alamos.Instrumentation) Option {
 }
 
 // WithFileSizeCap sets the size of a file of a channel at which the DB starts another.
-// On the old layout, a writer opens only on a file under the cap, and frequent commits
-// keep a file close to it. On the pointer log layout, a commit seals each segment that
-// reached the cap, and Open refuses a cap above 1 GiB. Defaults to 1 GB.
+// A commit seals each segment that reached the cap, and Open refuses a cap above 1 GiB.
+// Defaults to 1 GB.
 func WithFileSizeCap(size telem.Size) Option {
 	return func(o *options) { o.fileSize = size }
 }
 
 // WithErrorHandler sets the handler of the errors that no call returns, such as a
-// skipped channel directory, a failed removal, a storage fault of the pointer log that
-// the DB survives, or samples that a writer drops on the old layout. Open, writers, and
-// background routines call it, so it must not block or call into the DB. Defaults to
-// logging the error.
+// skipped channel directory, a failed removal, or a storage fault of the pointer log
+// that the DB survives. Open, writers, and background routines call it, so it must not
+// block or call into the DB. Defaults to logging the error.
 func WithErrorHandler(h func(error)) Option {
 	return func(o *options) { o.errorHandler = h }
 }
@@ -286,20 +265,18 @@ func WithClearHandler(h func(error)) Option {
 	return func(o *options) { o.clearHandler = h }
 }
 
-// WithLogFileSize sets the size of each new log file of the pointer log layout, a whole
-// number of 4 KiB blocks of at least 8 times the log delete reserve. Defaults to 64
-// MiB.
+// WithLogFileSize sets the size of each new log file, a whole number of 4 KiB blocks of
+// at least 8 times the log delete reserve. Defaults to 64 MiB.
 func WithLogFileSize(size telem.Size) Option {
 	return func(o *options) { o.logFileSize = int64(size) }
 }
 
-// WithLogDeleteReserve sets the space at the end of each log file of the pointer log
-// layout that only deletes, Restarts, and take-back Seals may use, a whole number of 4
-// KiB blocks from 64 KiB to 1 GiB. The smallest log file is 8 times it, and a writer
-// signals SyncDue once its records pass 4 times it, up to 4 MiB. A live log smaller
-// than 8 times the reserve does not open. Reserves under 1 MiB are for tests: the
-// take-back of a writer of about 2,000 or more channels may not fit in 64 KiB. Defaults
-// to 1 MiB.
+// WithLogDeleteReserve sets the space at the end of each log file that only deletes,
+// Restarts, and take-back Seals may use, a whole number of 4 KiB blocks from 64 KiB to
+// 1 GiB. The smallest log file is 8 times it, and a writer signals SyncDue once its
+// records pass 4 times it, up to 4 MiB. A live log smaller than 8 times the reserve
+// does not open. Reserves under 1 MiB are for tests: the take-back of a writer of about
+// 2,000 or more channels may not fit in 64 KiB. Defaults to 1 MiB.
 func WithLogDeleteReserve(size telem.Size) Option {
 	return func(o *options) { o.logDeleteReserve = int64(size) }
 }

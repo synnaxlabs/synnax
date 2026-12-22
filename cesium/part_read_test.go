@@ -22,6 +22,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/place"
@@ -54,7 +55,6 @@ var _ = Describe("Part reads", func() {
 			ctx,
 			"",
 			cesium.WithFS(mem), heldIdentity(mem),
-			cesium.WithPointerLog(),
 			cesium.WithClock(clock), watch,
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithPartSize(telem.Byte),
@@ -290,7 +290,7 @@ var _ = Describe("Clock parts", func() {
 			mem := fs.NewMem()
 			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 			db := MustSucceed(cesium.Open(
-				ctx, "", cesium.WithFS(mem), heldIdentity(mem), cesium.WithPointerLog(),
+				ctx, "", cesium.WithFS(mem), heldIdentity(mem),
 				cesium.WithClock(clock), cesium.WithPartSize(telem.Byte),
 				cesium.WithLogFileSize(minLogFileSize),
 			))
@@ -406,7 +406,6 @@ var _ = Describe("Part tags at shutdown", func() {
 			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 			faults := make(chan error, 4)
 			db := DeferCloseContext(openDBOnFS(ctx, gate,
-				cesium.WithPointerLog(),
 				cesium.WithClock(clock),
 				cesium.WithErrorHandler(func(err error) { faults <- err }),
 			))
@@ -446,7 +445,6 @@ var _ = Describe("Part reopen", func() {
 				ctx,
 				"",
 				cesium.WithFS(mem), heldIdentity(mem),
-				cesium.WithPointerLog(),
 				cesium.WithClock(clock), watch,
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithPartSize(telem.Byte),
@@ -495,7 +493,6 @@ var _ = Describe("Part keep", func() {
 				ctx,
 				"",
 				cesium.WithFS(gate), heldIdentity(gate),
-				cesium.WithPointerLog(),
 				cesium.WithClock(clock), watch,
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithPartSize(telem.Byte),
@@ -593,7 +590,6 @@ var _ = Describe("Part keep", func() {
 			ctx,
 			"",
 			cesium.WithFS(mem), heldIdentity(mem),
-			cesium.WithPointerLog(),
 			cesium.WithClock(clock), watch,
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithPartSize(telem.Byte),
@@ -662,7 +658,6 @@ var _ = Describe("Part keep", func() {
 			ctx,
 			"",
 			cesium.WithFS(mem), heldIdentity(mem),
-			cesium.WithPointerLog(),
 			cesium.WithClock(clock), watch,
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithPartSize(telem.Byte),
@@ -756,7 +751,6 @@ var _ = Describe("Deletes over parts", func() {
 			ctx,
 			"",
 			cesium.WithFS(mem), heldIdentity(mem),
-			cesium.WithPointerLog(),
 			cesium.WithClock(clock), watch,
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithPartSize(telem.Byte),
@@ -873,7 +867,6 @@ var _ = Describe("Channel deletes over parts", func() {
 					ctx,
 					"",
 					cesium.WithFS(mem), heldIdentity(mem),
-					cesium.WithPointerLog(),
 					cesium.WithClock(clock), watch,
 					cesium.WithLogFileSize(minLogFileSize),
 					cesium.WithPartSize(telem.Byte),
@@ -1015,7 +1008,6 @@ var _ = Describe("Frozen part keep", func() {
 			cesium.WithFS(failRemoveOnceFS{
 				FS: mem, name: partFile, err: ErrFault, failed: removed,
 			}),
-			cesium.WithPointerLog(),
 			cesium.WithClock(clock), watch,
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithPartSize(telem.Byte),
@@ -1120,7 +1112,7 @@ var _ = Describe("Frozen part keep", func() {
 				stop()
 				Expect(db.Close(ctx)).To(Succeed())
 				again := DeferCloseContext(
-					openDBOnFS(ctx, mem, cesium.WithPointerLog()),
+					openDBOnFS(ctx, mem),
 				)
 				StartRun(again.Run)
 				Eventually(func() (bool, error) { return mem.Exists(partFile) }).
@@ -1270,6 +1262,7 @@ var _ = Describe("Claims over parts", func() {
 		taken *heads
 		db    *cesium.DB
 		errs  chan error
+		stop  func()
 		// chs are the channels of keys 1 to 4.
 		chs = append(
 			withIndex(1, 2, telem.Int64T),
@@ -1290,6 +1283,19 @@ var _ = Describe("Claims over parts", func() {
 			Start:    start,
 		})
 	}
+	open := func(ctx context.Context) {
+		GinkgoHelper()
+		db = MustSucceed(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(mem), heldIdentity(mem),
+			cesium.WithClock(clock), watch,
+			cesium.WithLogFileSize(minLogFileSize),
+			cesium.WithPartSize(telem.Byte),
+			cesium.WithErrorHandler(func(err error) { errs <- err }),
+		))
+		stop = StartRun(db.Run)
+	}
 	hide := func() {
 		GinkgoHelper()
 		Expect(mem.Rename(partFile, "held")).To(Succeed())
@@ -1309,17 +1315,7 @@ var _ = Describe("Claims over parts", func() {
 		mem, errs = &gateFS{FS: fs.NewMem()}, make(chan error, 10)
 		clock = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 		watch, taken = watchHeads()
-		db = MustSucceed(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(mem), heldIdentity(mem),
-			cesium.WithPointerLog(),
-			cesium.WithClock(clock), watch,
-			cesium.WithLogFileSize(minLogFileSize),
-			cesium.WithPartSize(telem.Byte),
-			cesium.WithErrorHandler(func(err error) { errs <- err }),
-		))
-		stop := StartRun(db.Run)
+		open(ctx)
 		DeferCleanup(func(ctx SpecContext) {
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
@@ -1472,34 +1468,42 @@ var _ = Describe("Claims over parts", func() {
 		Expect(takeClock()).To(refusal)
 	})
 
-	Describe("Handoff", func() {
-		var to *cesium.Writer
-		BeforeEach(func(ctx SpecContext) {
-			// Open the receiver before the write puts its start inside the part.
-			w := MustSucceed(openAt(ctx, 10*telem.SecondTS, 1))
-			to = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+	DescribeTable(
+		"Should start a writer that gets a handoff after the stored data of a "+
+			"part that fails to read, and check its commits against that data",
+		func(
+			ctx SpecContext,
+			again bool,
+			at telem.TimeStamp,
+			result types.GomegaMatcher,
+		) {
+			if again {
+				stop()
+				Expect(db.Close(ctx)).To(Succeed())
+				open(ctx)
+			}
+			from := MustSucceed(openAt(ctx, 10*telem.SecondTS, 1))
+			to := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels:   []cesium.ChannelKey{1},
 				Types:      testutil.Types(chs...),
 				Clock:      1,
 				Start:      2 * telem.SecondTS,
 				Inheriting: true,
 			}))
-			DeferCleanup(func(ctx SpecContext) { Expect(to.Close(ctx)).To(Succeed()) })
-			Expect(w.Close(ctx)).To(Succeed())
-		})
-
-		It("Should check a handoff against the records that parts hold", func(
-			ctx SpecContext,
-		) {
-			from := MustSucceed(openAt(ctx, 10*telem.SecondTS, 1))
-			DeferCleanup(func(ctx SpecContext) {
-				Expect(from.Close(ctx)).To(Succeed())
-			})
-			Expect(db.Handoff(ctx, 1, from, to)).To(MatchError(place.ErrCorrupt))
-			restore()
-			Expect(db.Handoff(ctx, 1, from, to)).To(refusal)
-		})
-	})
+			Expect(db.Handoff(ctx, 1, from, to)).To(Succeed())
+			MustSucceed2(to.Write(ctx, telem.UnaryFrame(
+				cesium.ChannelKey(1), telem.NewSeriesSecondsTSV(at),
+			), nil))
+			_, _, err := to.Commit(ctx, nil)
+			Expect(errors.Join(err, to.Close(ctx), from.Close(ctx))).To(result)
+		},
+		Entry("at a stamp in the part", false, telem.TimeStamp(2),
+			MatchError(place.ErrCorrupt)),
+		Entry("after the part", false, telem.TimeStamp(4), Succeed()),
+		Entry("at a stamp in the part, after a reopen", true, telem.TimeStamp(2),
+			MatchError(place.ErrCorrupt)),
+		Entry("after the part, after a reopen", true, telem.TimeStamp(4), Succeed()),
+	)
 
 	Describe("Channel deletes", func() {
 		// removed reports whether the directory of key is gone.
@@ -1600,7 +1604,6 @@ var _ = Describe("Claims in a stretch over parts", func() {
 			ctx,
 			"",
 			cesium.WithFS(mem), heldIdentity(mem),
-			cesium.WithPointerLog(),
 			cesium.WithClock(clock),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithPartSize(telem.Byte),

@@ -32,7 +32,6 @@ var _ = Describe("Pointer log roll breaker", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithFileSizeCap(1<<20),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -162,7 +161,6 @@ var _ = Describe("Pointer log seek breaker", func() {
 			defer func() { Expect(iter.Close()).To(Succeed()) }()
 			Expect(iter.SeekLE(ctx, telem.TimeStampMax)).To(BeTrue())
 		},
-		Entry("old layout"),
-		Entry("pointer log", cesium.WithPointerLog()),
+		Entry("pointer log"),
 	)
 })

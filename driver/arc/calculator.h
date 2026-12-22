@@ -465,7 +465,7 @@ private:
     static bool add_result(
         const Module &m,
         x::telem::Frame &frame,
-        x::telem::Frame &&out,
+        x::telem::Frame out,
         const bool grouped
     ) {
         auto output = false;

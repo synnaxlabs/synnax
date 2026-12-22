@@ -35,7 +35,6 @@ func runLog(
 ) crash.Result {
 	GinkgoHelper()
 	opts := []func() cesium.Option{
-		cesium.WithPointerLog,
 		func() cesium.Option { return cesium.WithRandom(rand.NewPCG(1, 2)) },
 		// The smallest log keeps the scan of the log at each recovery short.
 		func() cesium.Option {

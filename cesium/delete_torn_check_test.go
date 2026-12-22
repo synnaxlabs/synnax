@@ -105,7 +105,6 @@ var _ = Describe("Check: a removal that fails after its Drop", func() {
 					ctx,
 					"",
 					cesium.WithFS(mem), heldIdentity(mem),
-					cesium.WithPointerLog(),
 					cesium.WithLogFileSize(minLogFileSize),
 				),
 			)
@@ -125,7 +124,6 @@ var _ = Describe("Check: a removal that fails after its Drop", func() {
 				err:    errDir,
 				failed: new(atomic.Bool),
 			}),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithErrorHandler(func(err error) { failed <- err }),
 		))
@@ -218,7 +216,6 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 			cesium.WithFS(
 				rootSyncRefuseFS{FS: mem, name: dir, removed: new(atomic.Bool)},
 			),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithErrorHandler(func(err error) { errs <- err }),
 		))
@@ -292,7 +289,6 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 				ctx,
 				"",
 				cesium.WithFS(mem), heldIdentity(mem),
-				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 			),
 		)

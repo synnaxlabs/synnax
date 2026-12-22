@@ -42,7 +42,6 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 		db = mustOpenDBOnFS(
 			ctx,
 			gate,
-			cesium.WithPointerLog(),
 			cesium.WithChunkSize(2),
 			cesium.WithClockKeys((&clockLease{}).take),
 		)
@@ -309,7 +308,6 @@ var _ = Describe("A chunk read of a channel whose new part does not read", func(
 		db := mustOpenDBOnFS(
 			ctx,
 			disk,
-			cesium.WithPointerLog(),
 			cesium.WithChunkSize(2),
 			cesium.WithClock(clock),
 			cesium.WithLogFileSize(minLogFileSize),

@@ -66,14 +66,13 @@ func runRepair(dir string, args ...string) (string, error) {
 	return runRepairIn(f, dir, args...)
 }
 
-// openDir opens the data directory dir, on the pointer log when onLog is true, and runs
-// the Layer. The returned close stops the run and closes the Layer.
-func openDir(ctx context.Context, dir string, onLog bool) (*storage.Layer, func()) {
+// openDir opens the data directory dir and runs the Layer. The returned close stops the
+// run and closes the Layer.
+func openDir(ctx context.Context, dir string) (*storage.Layer, func()) {
 	GinkgoHelper()
 	l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-		Dirname:           dir,
-		Version:           "0.0.0",
-		PointerLogEnabled: new(onLog),
+		Dirname: dir,
+		Version: "0.0.0",
 	}))
 	stop := GoRun(ctx, l.Run)
 	return l, func() {
@@ -140,7 +139,7 @@ func commit(ctx context.Context, l *storage.Layer, second telem.TimeStamp) {
 // opens on the pointer log.
 func stamps(ctx context.Context, dir string) []telem.TimeStamp {
 	GinkgoHelper()
-	l, closeLayer := openDir(ctx, dir, true)
+	l, closeLayer := openDir(ctx, dir)
 	defer closeLayer()
 	fr := MustSucceed(l.TS.Read(ctx, telem.TimeRangeMax, indexKey))
 	var all []telem.TimeStamp
@@ -161,7 +160,7 @@ var _ = Describe("Repair", func() {
 		// after it converted the files. The metadata store then lost their database.
 		BeforeEach(func(ctx SpecContext) {
 			createOld(ctx, dir, 1)
-			l, closeLayer := openDir(ctx, dir, true)
+			l, closeLayer := openDir(ctx, dir)
 			Expect(l.TS.Identity().Converted).To(BeTrue())
 			commit(ctx, l, 2)
 			Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
@@ -170,9 +169,8 @@ var _ = Describe("Repair", func() {
 		expectRefused := func(ctx SpecContext) {
 			GinkgoHelper()
 			Expect(storage.OpenLayer(ctx, storage.LayerConfig{
-				Dirname:           dir,
-				Version:           "0.0.0",
-				PointerLogEnabled: new(true),
+				Dirname: dir,
+				Version: "0.0.0",
 			})).Error().To(MatchError(cesium.ErrIdentity))
 		}
 
@@ -298,7 +296,7 @@ var _ = Describe("Repair", func() {
 		ctx SpecContext,
 		flag string,
 	) {
-		l, closeLayer := openDir(ctx, dir, true)
+		l, closeLayer := openDir(ctx, dir)
 		commit(ctx, l, 1)
 		closeLayer()
 		Expect(runRepair(dir, flag, "--yes")).Error().To(And(
