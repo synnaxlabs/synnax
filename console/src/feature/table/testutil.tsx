@@ -28,6 +28,7 @@ import { Session } from "@/session";
 import {
   type ConsolePreloadedState,
   createConsoleWrapper,
+  getBySelector,
   renderEnsured,
 } from "@/testutil";
 
@@ -87,6 +88,10 @@ export const createCellGrid = (): Pick<table.New, "rows" | "columns"> =>
 /** @returns the config of the cell with the key, or undefined when no row holds it. */
 export const configOf = (t: table.Table, key: string): table.CellConfig | undefined =>
   t.rows.flatMap((r) => r.cells).find((c) => c.key === key)?.config;
+
+/** @returns the element that scrolls the mounted table. */
+export const getScrollRegion = (): HTMLElement =>
+  getBySelector(document, ".pluto-table-surface__scroll");
 
 export const createPreloadedState = (
   key: string,

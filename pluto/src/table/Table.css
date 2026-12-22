@@ -79,7 +79,14 @@
         grid-column: 2 / 2;
         grid-row: 1 / 1;
         place-self: start start;
-        margin-top: 1.5rem;
+
+        /*
+         * An app with a toolbar over the top right corner sets the inset, so the
+         * control stays below it at each scroll position.
+         */
+        position: sticky;
+        top: var(--pluto-table-add-col-inset, 1.5rem);
+        margin-top: var(--pluto-table-add-col-inset, 1.5rem);
     }
 
     & .pluto-table-frame__add-row {

@@ -13,6 +13,12 @@
     width: 100%;
     height: 100%;
     padding: 1rem;
+
+    /*
+     * The height of the view controls plus their 2rem top offset. The padding above
+     * leaves a 1rem gap below them.
+     */
+    --pluto-table-add-col-inset: calc(var(--pluto-height-small) + 2rem);
 }
 
 .console-table__toolbar-buttons {
