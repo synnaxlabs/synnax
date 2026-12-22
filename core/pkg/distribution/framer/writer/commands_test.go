@@ -465,9 +465,7 @@ var _ = Describe("Commands", func() {
 		// otherAt returns a frame with one sample of other at each of stamps.
 		otherAt := func(stamps ...telem.TimeStamp) frame.Frame {
 			return frame.NewMulti(channel.Keys{index, other}, []telem.Series{
-				telem.NewSeriesV(
-					stamps...,
-				),
+				telem.NewSeriesV(stamps...),
 				telem.NewSeries(make([]uint8, len(stamps))),
 			})
 		}
@@ -507,7 +505,6 @@ var _ = Describe("Commands", func() {
 			w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
 				ControlSubject: subject,
 				Keys:           channel.Keys{index, valve},
-				Start:          stamp,
 				SkipsLate:      new(true),
 				Commands:       known,
 			}))
