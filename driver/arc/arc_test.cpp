@@ -1421,22 +1421,21 @@ TEST(ArcErrorHandling, NodeWarningKeepsProgramRunning) {
     };
     arc_prog.source = synnax::arc::TextSource{
         .text = ::arc::text::Text{
-            .raw =
-                "import time\n"
-                "sequence main() {\n"
-                "    hold := i64 ns(0s)\n"
-                "    stage parked {\n"
-                "        time.wait(duration=hold) -> " +
-                output_ch.name +
-                "\n"
-                "        time.wait(2s) => reenter\n"
-                "    }\n"
-                "    stage reenter {\n"
-                "        time.wait(10ms) => inline sequence { hold = i64 ns(100ms) }\n"
-                "        time.wait(50ms) => parked\n"
-                "    }\n"
-                "}\n" +
-                input_ch.name + " => main()\n"
+            .raw = "import time\n"
+                   "sequence main() {\n"
+                   "    hold := i64 ns(0s)\n"
+                   "    stage parked {\n"
+                   "        time.wait(duration=hold) -> " +
+                   output_ch.name +
+                   "\n"
+                   "        time.wait(2s) => reenter\n"
+                   "    }\n"
+                   "    stage reenter {\n"
+                   "        time.wait(10ms) => sequence { hold = i64 ns(100ms) }\n"
+                   "        time.wait(50ms) => parked\n"
+                   "    }\n"
+                   "}\n" +
+                   input_ch.name + " => main()\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -5679,6 +5678,46 @@ TEST_F(OutageTest, StampsAnAverageOfTwoClocksByThePrimary) {
     this->publish_timed(b, b_time, {10}, {stamps[0] - x::telem::MILLISECOND});
     this->publish_timed(a, a_time, {1, 2, 6}, stamps);
     this->expect_written(out, out_time, {{13, stamps[2].nanoseconds()}});
+}
+
+/// @brief it should hold the stored sample of an input that wrote its last one before
+/// the task started.
+TEST_F(OutageTest, HoldsTheStoredSampleOfAQuietInput) {
+    const auto [a, a_time] = this->create_indexed("a");
+    const auto [offset, offset_time] = this->create_indexed("offset");
+    const auto [out, out_time] = this->create_indexed("out");
+    const auto now = x::telem::Timestamp::now();
+    const auto set_at = now - x::telem::HOUR;
+    auto writer = ASSERT_NIL_P(this->client->telem.open_writer(
+        absolute_writer_config({offset_time.key, offset.key}, set_at)
+    ));
+    x::telem::Frame stored(2);
+    stored.emplace(offset_time.key, x::telem::Series(set_at));
+    stored.emplace(offset.key, x::telem::Series(100.0));
+    ASSERT_NIL(writer.write(stored));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+    const auto sum = this->create_calculated("sum", a.name + " + " + offset.name);
+    const auto task = this->create_task(
+        sum.name + " -> " + out.name,
+        {a.key, a_time.key, offset.key, offset_time.key}
+    );
+    this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    // The samples that arrive before the stored one is read give no output.
+    std::uint32_t i = 0;
+    ASSERT_EVENTUALLY_TRUE([&] {
+        this->publish_timed(
+            a,
+            a_time,
+            {5},
+            {now + x::telem::MILLISECOND * static_cast<int>(i)},
+            i
+        );
+        i++;
+        return !this->written(out, out_time).empty();
+    }());
+    EXPECT_EQ(this->written(out, out_time).front().first, 105);
 }
 
 /// @brief it should give an Arc each sample of the primary input once, beside a plain

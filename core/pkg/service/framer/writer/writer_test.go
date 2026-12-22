@@ -359,15 +359,15 @@ var _ = Describe("Writer", func() {
 	})
 
 	Describe("The clock of a written channel", func() {
-		// open opens a node, on the pointer log when pointerLog is true, an index and a
-		// data channel on it, and a writer of the data channel alone. The config of the
-		// writer names the index as a clock when named is true.
+		// open opens a node, an index and a data channel on it, and a writer of the
+		// data channel alone. The config of the writer names the index as a clock when
+		// named is true.
 		open := func(
 			ctx SpecContext,
-			pointerLog, named bool,
+			named bool,
 		) (testutil.Node, channel.Channel, channel.Channel, *writer.Writer) {
 			GinkgoHelper()
-			n, channels, writers := openServices(ctx, pointerLog)
+			n, channels, writers := openServices(ctx)
 			idx := channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.TimestampT,
@@ -409,7 +409,7 @@ var _ = Describe("Writer", func() {
 		}
 		It("Should write the clock of a written channel on the pointer log",
 			func(ctx SpecContext) {
-				n, idx, data, w := open(ctx, true, true)
+				n, idx, data, w := open(ctx, true)
 				Expect(w.Write(stamped(idx, data))).To(BeTrue())
 				MustCommit(w)
 				Expect(w.Close()).To(Succeed())
@@ -424,7 +424,7 @@ var _ = Describe("Writer", func() {
 		)
 		It("Should store a channel with no index on the clock that storage picked",
 			func(ctx SpecContext) {
-				n, channels, writers := openServices(ctx, true)
+				n, channels, writers := openServices(ctx)
 				free := channel.Channel{
 					Name:     UniqueChannelName(),
 					DataType: telem.Int64T,
@@ -438,6 +438,9 @@ var _ = Describe("Writer", func() {
 					Start:            10 * telem.SecondTS,
 					EnableAutoCommit: new(false),
 					Sync:             new(true),
+				}))
+				Expect(w.Clocks()).To(Equal(writer.PickedClocks{
+					free.Key(): channel.Key(freeClock),
 				}))
 				Expect(w.Write(frame.NewMulti(
 					[]channel.Key{channel.Key(freeClock), free.Key()},
@@ -459,7 +462,7 @@ var _ = Describe("Writer", func() {
 		)
 		It("Should return from NewTimedStream the clock that storage picked for a "+
 			"channel with no index", func(ctx SpecContext) {
-			n, channels, writers := openServices(ctx, true)
+			n, channels, writers := openServices(ctx)
 			free := channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.Int64T,
@@ -482,9 +485,59 @@ var _ = Describe("Writer", func() {
 			in.Close()
 			Expect(sCtx.Wait()).To(Succeed())
 		})
+		It("Should end the domain of the clock that storage picked for a channel with "+
+			"no index, so that late data lands", func(ctx SpecContext) {
+			n, channels, writers := openServices(ctx)
+			free := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Int64T,
+			}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).Create(ctx, &free)
+			})).To(Succeed())
+			// write writes a sample to free on clock at each of two seconds.
+			write := func(w *writer.Writer, clock channel.Key, first telem.TimeStamp) {
+				GinkgoHelper()
+				Expect(w.Write(frame.NewMulti(
+					[]channel.Key{clock, free.Key()},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(first, first+1),
+						telem.NewSeriesV(int64(first), int64(first+1)),
+					},
+				))).To(BeTrue())
+				MustCommit(w)
+			}
+			w := MustSucceed(writers.Open(ctx, writer.Config{
+				ControlSubject: testSubject,
+				Keys:           channel.Keys{free.Key()},
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
+			}))
+			clock := channel.Key(freeClock)
+			write(w, clock, 10)
+			Expect(w.EndDomain(channel.Keys{clock})).To(BeTrue())
+			write(w, clock, 20)
+			fill := MustSucceed(writers.Open(ctx, writer.Config{
+				ControlSubject: testSubject,
+				Keys:           channel.Keys{free.Key()},
+				Start:          12 * telem.SecondTS,
+				Mode:           writer.ModePersistOnly,
+				Sync:           new(true),
+			}))
+			write(fill, clock+1, 12)
+			Expect(fill.Close()).To(Succeed())
+			Expect(w.Close()).To(Succeed())
+			stored := MustSucceed(n.Storage.TS.Read(
+				ctx,
+				telem.TimeRangeMax,
+				cesium.ChannelKey(free.Key()),
+			)).Get(cesium.ChannelKey(free.Key()))
+			Expect(stored.Data()).
+				To(Equal(telem.NewSeriesV[int64](10, 11, 12, 13, 20, 21).Data))
+		})
 		It("Should return no clocks from NewTimedStream for a key with no channel",
 			func(ctx SpecContext) {
-				_, _, writers := openServices(ctx, true)
+				_, _, writers := openServices(ctx)
 				Expect(writers.NewTimedStream(ctx, writer.Config{
 					ControlSubject: testSubject,
 					Keys:           channel.Keys{distchannel.NewKey(1, 9999)},
@@ -494,7 +547,7 @@ var _ = Describe("Writer", func() {
 		)
 		It("Should refuse a series of the clock of the wrong data type on the "+
 			"pointer log", func(ctx SpecContext) {
-			_, idx, data, w := open(ctx, true, true)
+			_, idx, data, w := open(ctx, true)
 			Expect(w.Write(frame.NewMulti(
 				[]channel.Key{idx.Key(), data.Key()},
 				[]telem.Series{telem.NewSeriesV(10.0), telem.NewSeriesV[int64](1)},
@@ -505,19 +558,9 @@ var _ = Describe("Writer", func() {
 			)))
 			Expect(w.Close()).To(MatchError(validate.ErrValidation))
 		})
-		It("Should refuse the clock of a written channel on the old layout",
-			func(ctx SpecContext) {
-				_, idx, data, w := open(ctx, false, true)
-				Expect(w.Write(stamped(idx, data))).Error().To(MatchError(fmt.Sprintf(
-					"channel <%d>: not opened by the writer: validation error",
-					idx.Key(),
-				)))
-				Expect(w.Close()).To(MatchError(validate.ErrValidation))
-			},
-		)
 		It("Should end the domain of the clock of a written channel before the "+
 			"writer takes the clock on the pointer log", func(ctx SpecContext) {
-			n, idx, data, w := open(ctx, true, true)
+			n, idx, data, w := open(ctx, true)
 			Expect(w.EndDomain(channel.Keys{idx.Key()})).To(BeTrue())
 			Expect(w.Write(stamped(idx, data))).To(BeTrue())
 			MustCommit(w)
@@ -536,7 +579,7 @@ var _ = Describe("Writer", func() {
 				ctx SpecContext,
 				call func(w *writer.Writer, idx, data channel.Channel) (bool, error),
 			) {
-				n, channels, writers := openServices(ctx, true)
+				n, channels, writers := openServices(ctx)
 				idx := channel.Channel{
 					Name:        UniqueChannelName(),
 					DataType:    telem.TimestampT,
@@ -590,7 +633,7 @@ var _ = Describe("Writer", func() {
 				ctx SpecContext,
 				call func(w *writer.Writer, idx, data channel.Channel) (bool, error),
 			) {
-				_, idx, data, w := open(ctx, true, false)
+				_, idx, data, w := open(ctx, false)
 				Expect(call(w, idx, data)).Error().To(SatisfyAll(
 					MatchError(access.ErrDenied),
 					MatchError(fmt.Sprintf(
@@ -614,18 +657,6 @@ var _ = Describe("Writer", func() {
 				return w.EndDomain(channel.Keys{idx.Key()})
 			}),
 		)
-		It("Should refuse an end of the domain of the clock of a written channel on "+
-			"the old layout", func(ctx SpecContext) {
-			_, idx, _, w := open(ctx, false, true)
-			Expect(
-				w.EndDomain(channel.Keys{idx.Key()}),
-			).Error().
-				To(MatchError(fmt.Sprintf(
-					"channel <%d>: not opened by the writer: validation error",
-					idx.Key(),
-				)))
-			Expect(w.Close()).To(MatchError(validate.ErrValidation))
-		})
 	})
 
 	Describe("End Domain", func() {

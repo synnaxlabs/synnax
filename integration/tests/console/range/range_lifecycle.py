@@ -508,14 +508,16 @@ class RangeLifecycle(ConsoleCase):
         self.log("Testing: Download CSV")
         self.open_labeled_overview()
 
-        channel = "sy_node_1_metrics_time"
+        channel = "sy_node_1_metrics_cpu_percentage"
         csv_content = self.console.ranges.overview.download_csv(
             self.labeled_range_name, channel=channel
         )
 
         assert csv_content, "CSV content should not be empty"
         lines = csv_content.strip().split("\n")
-        assert lines[0] == "time", f"CSV should hold one time column: {lines[0]}"
+        assert lines[0] == f"time,{channel}", (
+            f"CSV should hold the time and the channel: {lines[0]}"
+        )
         assert len(lines) > 1, "CSV should have header and data rows"
 
     def test_rename_range(self) -> None:

@@ -76,7 +76,6 @@ var _ = Describe("A delete during an encode try", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
 			cesium.WithGCConfig(cesium.GCConfig{Rate: 1 << 30}),
 		))
 		StartRun(db.Run)

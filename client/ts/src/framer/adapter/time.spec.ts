@@ -539,6 +539,33 @@ describe("the time of a write", () => {
     expect(columns(await adapter.adapt(data))).toEqual(want);
   });
 
+  it.each<[string, Record<string, CrudeSeries>, Record<string, number[]>]>([
+    ["alone", { time: [5n], 4: [1] }, { 4: [1], 2: [5] }],
+    [
+      "beside a group on other index channels",
+      { time: [5n], 3: [1], 8: [2], 4: [3] },
+      { 3: [1], 8: [2], 4: [3], 1: [5], 2: [5] },
+    ],
+    [
+      "beside a group that its index channel also times",
+      { time: [5n], 3: [1], 8: [2], 9: [3] },
+      { 3: [1], 8: [2], 9: [3], 1: [5] },
+    ],
+  ])(
+    "should send the time of a channel with an index channel and no group %s",
+    async (_, data, want) => {
+      const adapter = await openWrite(
+        [3, 8, 4, 9],
+        [stored, payload(8, 7), payload(4, 2), payload(9, 7)],
+        [1],
+        [[3, 8]],
+      );
+      const fr = await adapter.adapt(data);
+      expect(columns(fr)).toEqual(want);
+      expect(() => adapter.encode(fr)).not.toThrow();
+    },
+  );
+
   it("should refuse a time for a virtual channel in a group", async () => {
     const adapter = await openWrite([4, 3], [CALC, stored], [1], [[4, 3]]);
     await expect(adapter.adapt({ time: [5n], 4: [1] })).rejects.toThrow(/use its key/);

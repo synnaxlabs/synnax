@@ -198,6 +198,12 @@ func (s *Symbol) IsSequenceInput() bool {
 	return s.Kind == KindInput && s.Parent != nil && s.Parent.isBody()
 }
 
+// IsBodyInput reports whether s is a parameter that takes a stage or a sequence.
+func (s *Symbol) IsBodyInput() bool {
+	return s.IsSequenceInput() &&
+		(s.Type.Kind == types.KindStage || s.Type.Kind == types.KindSequence)
+}
+
 func (s *Symbol) isBody() bool { return s.Kind == KindSequence || s.Kind == KindStage }
 
 // Symbol is a named entity in an Arc program and, when it has Children, a
@@ -489,7 +495,7 @@ func (s *Symbol) AutoName(prefix string) *Symbol {
 // ID from the nearest ancestor counter.
 func (s *Symbol) Add(ctx context.Context, sym Symbol) (*Symbol, error) {
 	if sym.Name != "" && !sym.Internal {
-		existing, err := s.Resolve(ctx, sym.Name, WithoutUsageTracking)
+		existing, err := s.Resolve(ctx, sym.Name, WithoutUsageTracking, AsDeclared)
 		if err != nil && !isUndefined(err) {
 			return nil, err
 		}
@@ -715,6 +721,8 @@ type resolveOpts struct {
 	// channels, when not nil, finds the channel at a path in place of the resolver that
 	// NewRoot gave the root.
 	channels Resolver
+	// declared makes Resolve return a second name for a parameter as its variable.
+	declared bool
 }
 
 // IncludeInternal causes Resolve to walk past the user-visibility filters:
@@ -736,6 +744,9 @@ func WithoutUsageTracking(o *resolveOpts) { o.suppressUsage = true }
 // withoutGlobals causes Resolve to skip the global resolver, so it finds only the
 // symbols of the tree. A scope that SetLexicalResolver links stays in the walk.
 func withoutGlobals(o *resolveOpts) { o.excludeGlobals = true }
+
+// AsDeclared causes Resolve to return a second name for a parameter as its variable.
+func AsDeclared(o *resolveOpts) { o.declared = true }
 
 // Resolve looks up a single name using lexical scoping rules: children →
 // global resolver → parent. A KindModule or KindModuleAlias searches only its own
@@ -862,7 +873,11 @@ func (s *Symbol) resolvePath(
 		keyword = n.KeywordSegment()
 	)
 	variable, tail, memberErr := s.copyVariable(ctx, n, opts)
+	param := s.BodyInput(n.Head)
 	switch {
+	case param != nil:
+		// Only a call knows the stage or sequence, so the call checks the member.
+		member = param
 	case memberErr != nil:
 	case variable != nil && tail != "":
 		member = variable.Target.BodyMember(tail)
@@ -884,6 +899,9 @@ func (s *Symbol) resolvePath(
 				Path:     path,
 				Variable: strings.TrimSuffix(path, "."+tail),
 			}
+		}
+		if param != nil {
+			clash = &pathClashError{Path: path, Parameter: n.Head}
 		}
 		return nil, codes.PathClash.Mark(clash)
 	case member != nil:
@@ -1013,6 +1031,17 @@ func (s *Symbol) bodyCopy(name string) *Symbol {
 	return s.findDeclared(name, (*Symbol).NamesBodyCopy)
 }
 
+// BodyInput returns the stage or sequence parameter that name names, or nil.
+func (s *Symbol) BodyInput(name string) *Symbol {
+	named := s.findDeclared(name, func(c *Symbol) bool {
+		return c.CopyOrigin().IsBodyInput()
+	})
+	if named == nil {
+		return nil
+	}
+	return named.CopyOrigin()
+}
+
 // CopyVariable returns the variable of a copy of a body that starts n, and the rest.
 func (s *Symbol) CopyVariable(
 	ctx context.Context,
@@ -1053,22 +1082,32 @@ func (s *Symbol) copyVariable(
 	return variable.CopyOrigin(), path, nil
 }
 
-// BodyMembers returns the named stages and sequences that the body s holds.
+// BodyMembers returns the members that the body s holds.
 func (s *Symbol) BodyMembers() []*Symbol {
-	return lo.Filter(s.children, func(c *Symbol, _ int) bool { return c.isNamedBody() })
-}
-
-// namedBody returns the named stage or sequence called name that s holds, or nil.
-func (s *Symbol) namedBody(name string) *Symbol {
-	return s.findChild(
-		func(c *Symbol) bool { return c.Name == name && c.isNamedBody() },
+	return lo.Filter(
+		s.children,
+		func(c *Symbol, _ int) bool { return c.isBodyMember() },
 	)
 }
 
-// BodyMember returns the named stage or sequence at the dotted path under s, or nil.
+// isBodyMember reports whether s is a named stage or sequence or a variable that names
+// a copy of one.
+func (s *Symbol) isBodyMember() bool { return s.isNamedBody() || s.NamesBodyCopy() }
+
+// bodyMember returns the member called name of the body that s is or names, or nil.
+func (s *Symbol) bodyMember(name string) *Symbol {
+	if s.NamesBodyCopy() {
+		s = s.CopyOrigin().Target
+	}
+	return s.findChild(
+		func(c *Symbol) bool { return c.Name == name && c.isBodyMember() },
+	)
+}
+
+// BodyMember returns the member at the dotted path under s, or nil.
 func (s *Symbol) BodyMember(path string) *Symbol {
 	for segment := range strings.SplitSeq(path, ".") {
-		if s = s.namedBody(segment); s == nil {
+		if s = s.bodyMember(segment); s == nil {
 			return nil
 		}
 	}
@@ -1082,10 +1121,13 @@ func (s *Symbol) StageHolder(path string) (*Symbol, string) {
 	}
 	var to []string
 	for segment := range strings.SplitSeq(path, ".") {
+		if s.NamesBodyCopy() {
+			s = s.CopyOrigin().Target
+		}
 		if s.Kind == KindStage {
 			return s, strings.Join(to, ".")
 		}
-		s = s.namedBody(segment)
+		s = s.bodyMember(segment)
 		to = append(to, segment)
 	}
 	return nil, ""
@@ -1245,6 +1287,10 @@ func (s *Symbol) resolveLexical(
 		if opts.includeInternal || (!child.Internal && child.Kind != KindModule) {
 			if child.Kind == KindModuleAlias && !opts.suppressUsage {
 				child.Used = true
+			}
+			// A second name for a parameter is the parameter.
+			if !opts.declared && child.Origin != nil && child.Origin.IsBodyInput() {
+				return child.Origin, nil
 			}
 			return child, nil
 		}

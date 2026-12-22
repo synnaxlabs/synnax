@@ -130,7 +130,6 @@ func openNodeWithClock(
 	store := DeferClose(storagetestutil.OpenLayer(
 		GinkgoT().Context(),
 		storage.LayerConfig{
-			PointerLogEnabled: new(true),
 			ClockKeys: func(context.Context, int) ([]cesium.ChannelKey, error) {
 				return []cesium.ChannelKey{uint32(clock)}, nil
 			},

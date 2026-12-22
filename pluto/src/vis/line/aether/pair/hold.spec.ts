@@ -105,22 +105,6 @@ describe("Hold", () => {
       ).toEqual([3, 4, 5]);
     });
 
-    it("should take the intervals of earlier series at the first sample of a series", () => {
-      // The intervals are 1 s, so 8 is past the limit of 3 s after 4.
-      expect(
-        held(
-          [
-            [
-              [1, 2, 3],
-              [1, 2, 3],
-            ],
-            [[4], [4]],
-          ],
-          [4, 8],
-        ),
-      ).toEqual([4, NaN]);
-    });
-
     it("should take the value of a bigint x relative to its own first sample", () => {
       const x = new Series({
         data: new BigInt64Array([TimeStamp.seconds(1000).valueOf()]),
@@ -242,108 +226,6 @@ describe("Hold", () => {
       expect(heldBack([[[10], [4]]], BACK, [0.5, 2, 3.5, 4])).toEqual([NaN, 2, 3, 10]);
     });
 
-    it("should give no point past the limit of the look-back's last sample", () => {
-      expect(heldBack([[[10], [20]]], BACK, [5.9, 6.1, 20])).toEqual([3, NaN, 10]);
-    });
-
-    it("should limit a lone sample of x by the look-back's intervals", () => {
-      expect(heldBack([[[10], [4]]], BACK, [4, 7, 7.1])).toEqual([10, 10, NaN]);
-    });
-
-    it("should take the interval to x's first sample into its limit", () => {
-      const back: Channel = [
-        [
-          [1, 2, 3],
-          [0, 0.1, 0.2],
-        ],
-      ];
-      expect(heldBack([[[10], [2]]], back, [2, 10])).toEqual([10, 10]);
-    });
-
-    // A look-back of 17 samples, and x's first two samples 1 s after them.
-    it.each([
-      ["longer", 1, 0.1, 21.1, 101],
-      ["shorter", 0.1, 1, 23.5, NaN],
-    ])(
-      "should count the look-back's intervals in a %s limit past x's first sample",
-      (_, backStep, xStep, ySeconds, want) => {
-        const back: Channel = [
-          [
-            Array.from({ length: 17 }, (_, i) => i),
-            Array.from({ length: 17 }, (_, i) => 20 - backStep * (17 - i)),
-          ],
-        ];
-        const x: Channel = [
-          [
-            [100, 101],
-            [20, 20 + xStep],
-          ],
-        ];
-        expect(heldBack(x, back, [ySeconds])).toEqual([want]);
-      },
-    );
-
-    // A look-back of 17 samples 1 ms apart, then x's samples 1.8 s apart. Only x's
-    // first series with a sample sets whether the look-back's intervals count.
-    it.each<[string, Channel, number]>([
-      [
-        "at full resolution from the look-back's intervals",
-        [
-          [
-            [100, 101, 102],
-            [20, 21.8, 23.6],
-          ],
-        ],
-        NaN,
-      ],
-      [
-        "that is reduced from its own intervals",
-        [[[100, 101, 102], [20, 21.8, 23.6], 1800n]],
-        101,
-      ],
-      [
-        "whose first series is reduced from its own intervals",
-        [
-          [[100, 101], [20, 21.8], 1800n],
-          [[102], [23.6]],
-        ],
-        101,
-      ],
-      [
-        "whose first series is at full resolution from the look-back's intervals",
-        [
-          [[100], [20]],
-          [[101, 102], [21.8, 23.6], 1800n],
-        ],
-        NaN,
-      ],
-      [
-        "whose first series with a sample is reduced from its own intervals",
-        [
-          [[], []],
-          [[100, 101, 102], [20, 21.8, 23.6], 1800n],
-        ],
-        101,
-      ],
-    ])("should take the limit of an x %s", (_, x, want) => {
-      const back: Channel = [
-        [
-          Array.from({ length: 17 }, (_, i) => i),
-          Array.from({ length: 17 }, (_, i) => 20 - 0.001 * (17 - i)),
-        ],
-      ];
-      expect(heldBack(x, back, [22.8], 20)).toEqual([want]);
-    });
-
-    it("should hold a look-back of one sample with no limit", () => {
-      expect(heldBack([[[10], [100]]], [[[3], [3]]], [50, 100, 391, 392])).toEqual([
-        3,
-        10,
-        10,
-        NaN,
-      ]);
-    });
-
     it("should build its held series again when the look-back arrives", () => {
       const xs = multi([[[10], [4]]], X_CLOCK);
       const ys = multi(
@@ -379,48 +261,16 @@ describe("Hold", () => {
       expect(heldBack(x, BACK, [3.5, 4.5, 5.5], 4)).toEqual([3, NaN, 50]);
     });
 
-    it("should take the interval to the look-back's end when x's first sample is after it", () => {
-      // The intervals to the end are 1 s, so x's first sample holds for 3 s.
-      const x: Channel = [
-        [
-          [50, 60],
-          [10, 100],
-        ],
-      ];
-      expect(heldBack(x, BACK, [12, 14], 4)).toEqual([50, NaN]);
-    });
-
-    it("should take the interval to x's first sample when the look-back ends after it", () => {
-      // The intervals to x's first sample are 1, 1, 3, and 1 s, so it holds for 3 s.
-      const x: Channel = [
-        [
-          [1, 2],
-          [6, 100],
-        ],
-      ];
+    it("should hold x over the look-back's samples at or after x's first sample", () => {
       const back: Channel = [
         [
-          [10, 11, 12, 13],
-          [0, 1, 2, 5],
+          [12, 13, 14, 15],
+          [0, 1, 1.6, 1.9],
         ],
       ];
-      expect(heldBack(x, back, [8, 10], 15)).toEqual([1, NaN]);
-    });
-
-    it("should leave out the look-back's samples at or after x's first sample", () => {
-      const x: Channel = [
-        [
-          [1, 2],
-          [1.5, 100],
-        ],
-      ];
-      const back: Channel = [
-        [
-          [10, 11, 12, 13, 14, 15, 16, 17],
-          [-2, -1, 0, 1, 1.6, 1.7, 1.8, 1.9],
-        ],
-      ];
-      expect(heldBack(x, back, [0.5, 4, 6], 2)).toEqual([12, 1, NaN]);
+      expect(heldBack([[[1], [1.5]]], back, [0.5, 1.2, 1.7, 4], 2)).toEqual([
+        12, 13, 1, 1,
+      ]);
     });
   });
 
@@ -531,13 +381,13 @@ describe("Hold", () => {
       expect(kept).toEqual([10, 20, 30, 30]);
     });
 
-    it("should equal a full build when x gets a sample that ends a hold limit gap", () => {
+    it("should equal a full build when x gets a sample after a gap", () => {
       const x = live(X_CLOCK);
       const y = live(Y_CLOCK);
       push(x, [1, 2, 3], [1, 2, 3]);
       push(y, [0, 0, 0], [3, 5, 6.5]);
       const hold = new pair.Hold();
-      expect(heldValues(run(hold, x, y))).toEqual([3, 3, NaN]);
+      expect(heldValues(run(hold, x, y))).toEqual([3, 3, 3]);
       push(x, [80], [6]);
       const [kept, full] = both(hold, x, y);
       expect(kept).toEqual(full);
@@ -576,7 +426,7 @@ describe("Hold", () => {
         const y = live(Y_CLOCK);
         const hold = new pair.Hold();
         const stamp = { x: 0, y: 0 };
-        // Steps of x stay near 1 s, so its rate is steady or near it.
+        // x steps near 1 s, with some gaps.
         const step = (ch: "x" | "y"): number =>
           (stamp[ch] += ch === "x" ? 0.5 + rand() * (rand() < 0.1 ? 8 : 1) : rand());
         for (let i = 0; i < 40; i++) {

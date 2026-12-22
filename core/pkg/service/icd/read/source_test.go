@@ -11,6 +11,10 @@ package read_test
 
 import (
 	"context"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -25,9 +29,49 @@ import (
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
+// muxedFixture is ../testdata/read/multiplexed.json, which the reader test of the
+// Driver also reads.
+type muxedFixture struct {
+	Message icd.Message `json:"message"`
+	Cases   []muxedCase `json:"cases"`
+}
+
+// muxedCase is one read of the message of the fixture.
+type muxedCase struct {
+	Name     string         `json:"name"`
+	Bindings []muxedBinding `json:"bindings"`
+	Refused  bool           `json:"refused"`
+	Groups   []channel.Keys `json:"groups"`
+	Payloads []muxedPayload `json:"payloads"`
+}
+
+type muxedBinding struct {
+	Field   icd.FieldKey `json:"field"`
+	Channel channel.Key  `json:"channel"`
+	Index   channel.Key  `json:"index"`
+	Virtual bool         `json:"virtual"`
+}
+
+type muxedPayload struct {
+	Hex      string       `json:"hex"`
+	Channels channel.Keys `json:"channels"`
+}
+
+func readMuxed() muxedFixture {
+	GinkgoHelper()
+	var f muxedFixture
+	Expect(json.Unmarshal(
+		MustSucceed(os.ReadFile("../testdata/read/multiplexed.json")), &f,
+	)).To(Succeed())
+	Expect(f.Cases).ToNot(BeEmpty())
+	return f
+}
+
 var _ = Describe("Source", func() {
+	muxed := readMuxed()
 	const (
 		clock   channel.Key = 1
 		tempCh  channel.Key = 2
@@ -37,6 +81,11 @@ var _ = Describe("Source", func() {
 		dutyCh  channel.Key = 6
 		// stampCh is a timestamp data channel on clock.
 		stampCh channel.Key = 7
+		// massCh and volCh are stored channels with no index channel.
+		massCh channel.Key = 8
+		volCh  channel.Key = 9
+		// bareStampCh is a stored timestamp channel with no index channel.
+		bareStampCh channel.Key = 10
 	)
 	var (
 		channels = map[channel.Key]icdv0.Channel{
@@ -47,10 +96,13 @@ var _ = Describe("Source", func() {
 			tick: {
 				Name: "tick", DataType: telem.TimestampT, Index: true, IndexKey: tick,
 			},
-			levelCh: {Name: "level", DataType: telem.Float64T, IndexKey: tick},
-			flowCh:  {Name: "flow", DataType: telem.Float64T},
-			dutyCh:  {Name: "duty", DataType: telem.Float64T},
-			stampCh: {Name: "stamp", DataType: telem.TimestampT, IndexKey: clock},
+			levelCh:     {Name: "level", DataType: telem.Float64T, IndexKey: tick},
+			flowCh:      {Name: "flow", DataType: telem.Float64T, Virtual: true},
+			dutyCh:      {Name: "duty", DataType: telem.Float64T, Virtual: true},
+			massCh:      {Name: "mass", DataType: telem.Float64T},
+			volCh:       {Name: "volume", DataType: telem.Float64T},
+			stampCh:     {Name: "stamp", DataType: telem.TimestampT, IndexKey: clock},
+			bareStampCh: {Name: "bare_stamp", DataType: telem.TimestampT},
 		}
 		atField = jsonField(
 			"at", "/at", icd.TimestampJSONField{TimeFormat: payload.TimeFormatUnixSec},
@@ -156,15 +208,42 @@ var _ = Describe("Source", func() {
 			},
 			{
 				Message:   "Mixed",
+				Virtual:   true,
 				Channels:  channel.Keys{flowCh},
 				DataTypes: []telem.DataType{telem.Float64T},
 			},
 			{
 				Message:   "Mixed",
+				Virtual:   true,
 				Channels:  channel.Keys{dutyCh},
 				DataTypes: []telem.DataType{telem.Float64T},
 			},
 		}))
+	})
+
+	It("Should group the stored fields with no index channel of a message", func(
+		ctx SpecContext,
+	) {
+		src := newSource(ctx, readOf(
+			mixed,
+			bind(tempField, massCh),
+			bind(levelField, levelCh),
+			bind(flowField, flowCh),
+			bind(dutyField, volCh),
+		))
+		groups := src.Groups()
+		Expect(groups).To(HaveLen(3))
+		Expect(groups[0]).To(Equal(read.Group{
+			Message:   "Mixed",
+			Channels:  channel.Keys{massCh, volCh},
+			DataTypes: []telem.DataType{telem.Float64T, telem.Float64T},
+		}))
+		samples, _ := MustSucceed2(src.Decode(
+			[]byte(`{"temp":1.5,"level":2.5,"flow":3.5,"duty":4.5}`),
+		))
+		Expect(samples[0]).To(Equal(
+			read.Sample{Group: 0, Data: [][]byte{f64(1.5), f64(4.5)}},
+		))
 	})
 
 	It("Should give each group a sample, and stamp only the stamped group", func(
@@ -296,6 +375,32 @@ var _ = Describe("Source", func() {
 			Entry("no time field and a field on an index channel",
 				onTwo(bind(sentField, clock)),
 				7*telem.SecondTS, telem.TimeStamp(0),
+			),
+		)
+
+		DescribeTable("Should stamp the stored fields with no index channel",
+			func(ctx SpecContext, extra []icd.ReadBinding, at telem.TimeStamp) {
+				src := bindRead(ctx, timedICD, timed(atField, readOf(
+					timedMsg,
+					append(extra, bind(dutyField, massCh), bind(levelField, dutyCh))...,
+				)))
+				samples, _ := MustSucceed2(src.Decode([]byte(doc)))
+				groups := src.Groups()
+				at0 := slices.IndexFunc(groups, func(g read.Group) bool {
+					return slices.Contains(g.Channels, massCh)
+				})
+				Expect(groups[at0].Stamped).To(Equal(at != 0))
+				Expect(samples[at0].Stamp).To(Equal(at))
+				Expect(groups[len(groups)-1].Stamped).To(BeFalse())
+			},
+			Entry("a time field that writes no channel",
+				nil, 5*telem.SecondTS,
+			),
+			Entry("a time field on a stored channel with no index channel",
+				[]icd.ReadBinding{bind(atField, bareStampCh)}, 5*telem.SecondTS,
+			),
+			Entry("a time field on an index channel, with arrival on the others",
+				[]icd.ReadBinding{bind(atField, clock)}, telem.TimeStamp(0),
 			),
 		)
 
@@ -622,8 +727,89 @@ var _ = Describe("Source", func() {
 			channel.Keys{clock},
 		),
 		Entry("a group on a virtual channel",
-			read.Group{Channels: channel.Keys{flowCh}},
+			read.Group{Virtual: true, Channels: channel.Keys{flowCh}},
 			channel.Keys{flowCh},
+		),
+	)
+
+	DescribeTable("Should group and read a multiplexed message as the Driver does",
+		func(ctx SpecContext, c muxedCase) {
+			held := map[channel.Key]icdv0.Channel{}
+			rm := icd.ReadMessage{Message: muxed.Message.Key}
+			for _, b := range c.Bindings {
+				held[b.Channel] = icdv0.Channel{
+					Name:     "data",
+					DataType: telem.Float64T,
+					IndexKey: b.Index,
+					Virtual:  b.Virtual,
+				}
+				if b.Index != 0 {
+					held[b.Index] = icdv0.Channel{
+						Name:     "index",
+						DataType: telem.TimestampT,
+						Index:    true,
+						IndexKey: b.Index,
+					}
+				}
+				rm.Bindings = append(
+					rm.Bindings, icd.ReadBinding{Field: b.Field, Channel: b.Channel},
+				)
+			}
+			resolver := read.NewResolver(icdSvc, func(
+				context.Context,
+				gorp.Snapshot,
+				[]channel.Key,
+			) (map[channel.Key]icdv0.Channel, error) {
+				return held, nil
+			})
+			ic := icd.ICD{
+				Key: uuid.New(), Name: "Bus", Messages: []icd.Message{muxed.Message},
+			}
+			rd := readAt(0, ic.Key, rm)
+			checker := MustSucceed(resolver.NewChecker(
+				ctx, db, []read.Read{rd}, nil, map[icd.Key]icd.ICD{ic.Key: ic}, nil,
+			))
+			if c.Refused {
+				Expect(checker.Read(rd, nil)).To(MatchError(validate.ErrValidation))
+				return
+			}
+			Expect(checker.Read(rd, nil)).To(Succeed())
+			src := MustSucceed(checker.Bind(rd))
+			var timed []channel.Keys
+			for _, g := range src.Groups() {
+				if !g.Virtual {
+					timed = append(timed, g.Channels)
+				}
+			}
+			Expect(timed).To(Equal(c.Groups))
+			for _, p := range c.Payloads {
+				samples, ok := MustSucceed2(
+					src.Decode(MustSucceed(hex.DecodeString(p.Hex))),
+				)
+				Expect(ok).To(BeTrue())
+				var written channel.Keys
+				for _, sample := range samples {
+					written = append(written, src.Groups()[sample.Group].Channels...)
+				}
+				slices.Sort(written)
+				Expect(written).To(Equal(p.Channels), p.Hex)
+			}
+		},
+		lo.Map(muxed.Cases, func(c muxedCase, _ int) TableEntry {
+			return Entry(c.Name, c)
+		}),
+	)
+
+	DescribeTable("Should give the channel that holds the time of a group",
+		func(g read.Group, key channel.Key) { Expect(g.TimeKey()).To(Equal(key)) },
+		Entry("the index channel",
+			read.Group{Index: clock, Channels: channel.Keys{tempCh}}, clock,
+		),
+		Entry("the first stored channel with no index channel",
+			read.Group{Channels: channel.Keys{massCh, volCh}}, massCh,
+		),
+		Entry("none for a virtual channel",
+			read.Group{Virtual: true, Channels: channel.Keys{flowCh}}, channel.Key(0),
 		),
 	)
 })

@@ -44,7 +44,6 @@ var _ = Describe("Takeover", func() {
 		db = DeferCloseContext(openDBOnFS(
 			ctx,
 			fs,
-			cesium.WithPointerLog(),
 			cesium.WithClockKeys(lease.take),
 			cesium.WithErrorHandler(handled.add),
 		))
@@ -74,7 +73,8 @@ var _ = Describe("Takeover", func() {
 	// frame returns the frame of keys at next under the clock of w, and advances next.
 	// Each sample is its second.
 	frame := func(w *cesium.Writer, keys ...cesium.ChannelKey) cesium.Frame {
-		series := []telem.Series{telem.NewSeriesSecondsTSV(next)}
+		series := make([]telem.Series, 0, len(keys)+1)
+		series = append(series, telem.NewSeriesSecondsTSV(next))
 		for range keys {
 			series = append(series, telem.NewSeriesV(int64(next)))
 		}
@@ -99,9 +99,9 @@ var _ = Describe("Takeover", func() {
 	}
 	stored := func(ctx SpecContext, key cesium.ChannelKey) []int64 {
 		GinkgoHelper()
-		var out []int64
-		for _, s := range MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).
-			Get(key).Series {
+		read := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key)
+		out := make([]int64, 0, read.Len())
+		for _, s := range read.Series {
 			out = append(out, s.Unmarshal[int64]()...)
 		}
 		return out
@@ -131,6 +131,59 @@ var _ = Describe("Takeover", func() {
 		Expect(stored(ctx, d1)).To(Equal([]int64{10, 11, 13}))
 		Expect(handled.list()).To(BeEmpty())
 	})
+
+	DescribeTable(
+		"Should store the next samples of a writer that gets a channel back when the "+
+			"other writer closes",
+		func(ctx SpecContext, writers, samples int, writes bool, gap telem.TimeStamp) {
+			start(ctx, xfs.NewMem())
+			var want1, want2 []int64
+			from := DeferCloseContext(open(ctx, cesium.Group{Keys: both}))
+			fromStep := func() {
+				GinkgoHelper()
+				want1, want2 = append(want1, int64(next)), append(want2, int64(next))
+				step(ctx, from, both...)
+			}
+			fromStep()
+			mustCommit(ctx, from)
+			for i := range writers {
+				to := open(ctx, cesium.Group{Keys: moving})
+				if i == 0 {
+					Expect(db.Takeover(ctx, from, to, d1)).To(Succeed())
+				}
+				for range samples {
+					want1 = append(want1, int64(next))
+					step(ctx, to, d1)
+				}
+				mustCommit(ctx, to)
+				if writes {
+					// No commit stores this sample before from gets d1 back.
+					want2 = append(want2, int64(next))
+					MustSucceed2(from.Write(
+						ctx,
+						frame(from, both...),
+						func(k cesium.ChannelKey) bool { return k == d1 },
+					))
+				}
+				Expect(to.Close(ctx)).To(Succeed())
+			}
+			next += gap
+			fromStep()
+			fromStep()
+			mustCommit(ctx, from)
+			Expect(stored(ctx, d1)).To(Equal(want1))
+			Expect(stored(ctx, d2)).To(Equal(want2))
+			Expect(handled.list()).To(BeEmpty())
+		},
+		Entry("with no write in between", 1, 1, false, telem.TimeStamp(0)),
+		Entry("after many samples of the other writer", 1, 50, false,
+			telem.TimeStamp(0)),
+		Entry("after two other writers", 2, 1, false, telem.TimeStamp(0)),
+		Entry("after more time than one segment holds", 1, 1, false,
+			telem.TimeStamp(8*24*3600)),
+		Entry("with samples of another channel that no commit stored yet", 1, 1, true,
+			telem.TimeStamp(0)),
+	)
 
 	It("Should move nothing when the first writer does not claim the channel", func(
 		ctx SpecContext,

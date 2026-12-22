@@ -12,28 +12,40 @@ import type { notation } from "@synnaxlabs/x";
 
 import { telem } from "@/telem/aether";
 
-export interface StringSourceArgs {
+export interface NumberSourceArgs {
   channel?: channel.Key;
   rollingAverage?: number;
+}
+
+/** numberSource builds the averaged sample that a value channel shows. */
+export const numberSource = ({
+  channel = 0,
+  rollingAverage = 1,
+}: NumberSourceArgs): telem.NumberSourceSpec =>
+  telem.sourcePipeline("number", {
+    connections: [{ from: "valueStream", to: "rollingAverage" }],
+    segments: {
+      valueStream: telem.streamChannelValue({ channel }),
+      rollingAverage: telem.rollingAverage({ windowSize: rollingAverage }),
+    },
+    outlet: "rollingAverage",
+  });
+
+export interface StringSourceArgs extends NumberSourceArgs {
   precision?: number;
   notation?: notation.Notation;
 }
 
 /** stringSource builds the formatted display pipeline for a value channel. */
 export const stringSource = ({
-  channel = 0,
-  rollingAverage = 1,
   precision = 2,
   notation,
+  ...rest
 }: StringSourceArgs): telem.StringSourceSpec =>
   telem.sourcePipeline("string", {
-    connections: [
-      { from: "valueStream", to: "rollingAverage" },
-      { from: "rollingAverage", to: "stringifier" },
-    ],
+    connections: [{ from: "number", to: "stringifier" }],
     segments: {
-      valueStream: telem.streamChannelValue({ channel }),
-      rollingAverage: telem.rollingAverage({ windowSize: rollingAverage }),
+      number: numberSource(rest),
       stringifier: telem.stringifyNumber({ precision, notation }),
     },
     outlet: "stringifier",

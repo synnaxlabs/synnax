@@ -39,8 +39,8 @@ func arrivalParam(i int) string { return "arrival_" + strconv.Itoa(i) }
 
 // Symbol returns the symbol of a join of inputs of the given types. Its node takes
 // input i at in_<i> and gives the joined samples of input i at out_<i>, in input order.
-// arrival holds a flag for each input, true for an input with no clock, which a live
-// join pairs by arrival. primary is the index of the input whose stamps time the
+// arrival holds a flag for each input, true for an input with no clock, which holds its
+// newest sample in a live join. primary is the index of the input whose stamps time the
 // outputs.
 func Symbol(inputs []types.Type, arrival []bool, primary int) *symbol.Symbol {
 	props := types.FunctionProperties{
@@ -80,16 +80,12 @@ func Symbol(inputs []types.Type, arrival []bool, primary int) *symbol.Symbol {
 
 // Config configures a Host.
 type Config struct {
-	// Live makes the joins judge late inputs by arrival, for a live calculation.
+	// Live makes the joins those of a live calculation, which wait for no input.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Live bool
-	// Now returns the arrival of a frame. It must be monotonic.
-	//
-	// [REQUIRED] when Live.
-	Now func() telem.TimeStamp
 	// From is the first stamp that gets an output. The samples before it only fill the
-	// hold limits and the held samples.
+	// held samples.
 	//
 	// [OPTIONAL] - Defaults to 0.
 	From telem.TimeStamp
@@ -99,20 +95,26 @@ type Config struct {
 	//
 	// [REQUIRED] when not Live.
 	Until func() telem.TimeStamp
-	// Load returns the stored samples of an input from before a live open, or before
-	// From for a history read, with their stamps. A join calls it once for each input
-	// other than its primary that has a clock, before its first push. It runs on the
-	// scheduler's goroutine, so the join's first pass waits for it.
+	// Load returns the stored samples of an input that its pushes may not bring, with
+	// their stamps. A join calls it once for each input other than its primary that has
+	// a clock. For a live join, at is the first stamp of the primary, and Load returns
+	// the newest sample at or before it and each later one. For a history read, at is
+	// From, and Load returns the newest sample before it. It runs on the scheduler's
+	// goroutine, so the join's pass waits for it.
 	//
 	// [OPTIONAL]
-	Load func(ctx context.Context, input int) (data, time telem.Series, err error)
-	// Stale receives the inputs that left a primary stamp with no output, after each
-	// pass of a join that found one once the join settled. While runs of joined samples
-	// wait for their passes, it receives each input once. It runs on the scheduler's
-	// goroutine, so it must not block, and the slice is valid only during the call.
+	Load func(
+		ctx context.Context,
+		input int,
+		at telem.TimeStamp,
+	) (data, time telem.Series, err error)
+	// Missing receives the inputs that left a primary stamp with no output because they
+	// had no sample at or before it, after each pass of a join that found one. It runs
+	// on the scheduler's goroutine, so it must not block, and the slice is valid only
+	// during the call.
 	//
 	// [OPTIONAL]
-	Stale func([]join.Stale)
+	Missing func([]int)
 }
 
 // Host creates the join nodes of a calculation.
@@ -121,9 +123,7 @@ type Host struct{ cfg Config }
 // NewHost returns a Host of cfg, or a validation error when cfg is not complete.
 func NewHost(cfg Config) (*Host, error) {
 	v := validate.New()
-	if cfg.Live {
-		v.NotNil("now", cfg.Now)
-	} else {
+	if !cfg.Live {
 		v.NotNil("until", cfg.Until)
 	}
 	if err := v.Error(); err != nil {
@@ -155,6 +155,7 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 		State:   cfg.State,
 		cfg:     h.cfg,
 		inputs:  make([]int, count),
+		types:   make([]telem.DataType, count),
 		primary: primary,
 	}
 	inputs := make([]join.Input, count)
@@ -176,7 +177,7 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 			return nil, err
 		}
 		inputs[i] = join.Input{DataType: dataType, ArrivalTimed: arrival}
-		n.inputs[i] = idx
+		n.inputs[i], n.types[i] = idx, dataType
 		if h.cfg.Load != nil && i != primary && !arrival {
 			n.loads = append(n.loads, i)
 		}
@@ -186,7 +187,6 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 		Primary: primary,
 		From:    h.cfg.From,
 		Live:    h.cfg.Live,
-		Now:     h.cfg.Now,
 	})
 	if err != nil {
 		return nil, err
@@ -200,17 +200,15 @@ type joinNode struct {
 	cfg  Config
 	join *join.Join
 	out  join.Output
-	// next is the index of the run of out that the node emits next, and reported counts
-	// the entries of out.Stale that the Stale hook has had.
-	next     int
-	reported int
-	// inputs holds the index in the node's state of each input of the join.
+	// next is the index of the run of out that the node emits next.
+	next int
+	// inputs holds the index in the node's state of each input of the join, and types
+	// its data type.
 	inputs  []int
+	types   []telem.DataType
 	primary int
-	// loads holds the inputs that the node loads at its first pass, and opened is true
-	// after that pass.
-	loads  []int
-	opened bool
+	// loads holds the inputs that the node has not loaded yet.
+	loads []int
 	// clock and newest are the clock and the last stamp of the primary's last push.
 	clock  uint32
 	newest telem.TimeStamp
@@ -221,10 +219,13 @@ type joinNode struct {
 // once, so the runtime starts a cycle with no new input. While a history read has not
 // passed the primary's last stamp, it wakes itself on the next cycle.
 func (n *joinNode) Next(ctx node.Context) {
-	if !n.opened {
-		n.opened = true
-		n.load(ctx)
+	if !n.cfg.Live {
+		n.load(ctx, n.cfg.From)
 	}
+	var (
+		first   telem.TimeStamp
+		started bool
+	)
 	for i, idx := range n.inputs {
 		data, time, ok := n.ConsumeInput(idx)
 		if !ok {
@@ -237,7 +238,13 @@ func (n *joinNode) Next(ctx node.Context) {
 		if i == n.primary && time.Len() > 0 {
 			n.clock = data.Clock
 			n.newest = time.ValueAt[telem.TimeStamp](-1)
+			first, started = time.ValueAt[telem.TimeStamp](0), true
 		}
+	}
+	// The store can hold samples of the frame that this pass pushed, so a live join
+	// loads by the stamp that its first output needs, and not the newest sample.
+	if n.cfg.Live && started {
+		n.load(ctx, first)
 	}
 	until := telem.TimeStampMax
 	if !n.cfg.Live {
@@ -245,10 +252,13 @@ func (n *joinNode) Next(ctx node.Context) {
 	}
 	if n.next == len(n.out.Runs) {
 		n.out.Reset()
-		n.next, n.reported = 0, 0
+		n.next = 0
 	}
+	found := len(n.out.Missing)
 	n.join.Next(until, &n.out)
-	n.report()
+	if n.cfg.Missing != nil && len(n.out.Missing) > found {
+		n.cfg.Missing(n.out.Missing[found:])
+	}
 	if n.next < len(n.out.Runs) {
 		n.emit(ctx, &n.out.Runs[n.next])
 		n.next++
@@ -261,30 +271,23 @@ func (n *joinNode) Next(ctx node.Context) {
 	}
 }
 
-// load gives the join the stored samples of each input in loads.
-func (n *joinNode) load(ctx node.Context) {
+// load gives the join the stored samples of each input in loads for the stamp at, and
+// empties loads.
+func (n *joinNode) load(ctx node.Context, at telem.TimeStamp) {
 	for _, i := range n.loads {
-		data, time, err := n.cfg.Load(ctx, i)
+		data, time, err := n.cfg.Load(ctx, i, at)
 		if err == nil && data.Len() > 0 {
-			err = n.join.Load(i, data, time)
+			// The store gives the channel's type, and an Arc reads some, such as JSON,
+			// as strings.
+			if data, err = telem.Convert(data, n.types[i]); err == nil {
+				err = n.join.Load(i, data, time)
+			}
 		}
 		if err != nil {
 			ctx.ReportError(err)
 		}
 	}
-}
-
-// report gives the Stale hook each input that the last Next found stale and the hook
-// has not had. It drops the ones that a join found before it settled.
-func (n *joinNode) report() {
-	if !n.out.Settled {
-		n.out.Stale = n.out.Stale[:n.reported]
-		return
-	}
-	if n.cfg.Stale != nil && len(n.out.Stale) > n.reported {
-		n.cfg.Stale(n.out.Stale[n.reported:])
-	}
-	n.reported = len(n.out.Stale)
+	n.loads = nil
 }
 
 // emit sets each output to the samples of its input in run, with the primary's stamps,

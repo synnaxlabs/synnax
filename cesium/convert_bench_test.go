@@ -49,7 +49,6 @@ func BenchmarkConvert(b *testing.B) {
 						b.Context(),
 						"",
 						cesium.WithFS(fs),
-						cesium.WithPointerLog(),
 					)
 					if err != nil {
 						b.Fatal(err)

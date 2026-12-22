@@ -73,14 +73,9 @@ type Iterator struct {
 	stamps *unary.StampCache
 	// requested holds the channels of a read with a timed channel.
 	requested set.Set[ChannelKey]
-	// clocks holds the view and the index of each clock of a read on the pointer log.
-	// Each step loads the views again with the reset of cache. clockArr backs it for a
-	// read on one clock.
-	clocks   []*logClock
-	clockArr [1]*logClock
-	// byClock finds the clocks of a read on more than maxScannedClocks clocks, once the
-	// open of the read builds it.
-	byClock map[ChannelKey]*logClock
+	// view holds the channels and the clocks of a read. The channel of iterator n of
+	// internal is key n of view. Each step loads view again with the reset of cache.
+	view *logView
 	// limited is true when the read has a limit reduction. A limited read is never
 	// chunked, because a chunk edge would cut its groups.
 	limited   bool
@@ -93,8 +88,8 @@ type Iterator struct {
 	// err is the error of the last Next or Prev, which return only a bool. It stops the
 	// iterator until a seek or SetBounds clears it.
 	err error
-	// db is the DB of a read on the pointer log, and nil on the old layout. deletes is
-	// the count of channel deletes of db that the last check saw.
+	// db is the DB of the read. deletes is the count of channel deletes of db that the
+	// last check saw.
 	db      *DB
 	deletes uint64
 	// pending holds the channels of a read on the pointer log that held no segment at
@@ -184,10 +179,10 @@ func (i *Iterator) enterRead() (*appendGate, error) {
 	if i.closed {
 		return nil, ErrIteratorClosed
 	}
-	if len(i.clocks) == 0 {
+	if i.view == nil || len(i.internal) == 0 {
 		return nil, nil
 	}
-	g := i.clocks[0].view.e.appends
+	g := i.view.e.appends
 	if !g.enter() {
 		return nil, ErrDBClosed
 	}
@@ -198,7 +193,7 @@ func (i *Iterator) enterRead() (*appendGate, error) {
 // checks that no Delete took a channel of the read. A Delete during the call takes
 // effect at the next call.
 func (i *Iterator) startCall() (*appendGate, error) {
-	if !i.closed && i.gone == nil && i.db != nil {
+	if !i.closed && i.gone == nil {
 		i.checkChannels()
 	}
 	if i.gone != nil && !i.closed {
@@ -367,29 +362,27 @@ func (i *Iterator) Close() error {
 	for _, u := range i.internal {
 		err = errors.Join(err, u.Close())
 	}
-	for _, c := range i.clocks {
-		c.release()
+	if i.view != nil {
+		i.view.free()
+		i.view = nil
 	}
-	clear(i.clocks)
-	i.byClock = nil
 	return err
 }
 
-// reset starts a step of the read: it resets the cache and makes each view load again
-// at its next seek, since writes can change the state between steps.
+// reset starts a step of the read: it resets the cache and makes the view load again at
+// its next seek, since writes can change the state between steps.
 func (i *Iterator) reset() {
 	i.cache.Reset()
-	for _, c := range i.clocks {
-		c.live()
-		c.view.reset()
+	if i.view != nil {
+		i.view.reset()
 	}
 }
 
-// park ends a public call: each view releases what the call loaded, so the iterator
+// park ends a public call: the view releases what the call loaded, so the iterator
 // holds no count between calls.
 func (i *Iterator) park() {
-	for _, c := range i.clocks {
-		c.view.park()
+	if i.view != nil {
+		i.view.park()
 	}
 }
 
@@ -502,6 +495,10 @@ func (i *Iterator) readInChunks(
 	for {
 		i.reset()
 		i.stamps.Reset()
+		if i.view != nil {
+			// The chunk ends on each clock that the channels have now.
+			i.view.load()
+		}
 		n := i.share()
 		end := last
 		clear(probed)
@@ -509,7 +506,7 @@ func (i *Iterator) readInChunks(
 			if u.View().End >= ends[j] {
 				continue
 			}
-			chunkEnd, err := i.probe(ctx, u, n, probed)
+			chunkEnd, err := i.probe(ctx, j, n, probed)
 			if err != nil {
 				return false, err
 			}
@@ -550,29 +547,24 @@ func (i *Iterator) readInChunks(
 // most chunkSize samples summed over the channels, a channel on several clocks
 // included.
 func (i *Iterator) share() int64 {
-	var clocks int
-	for _, u := range i.internal {
-		if c, ok := u.Index.(*logClock); ok {
-			clocks += c.clocks()
-		} else {
-			clocks++
-		}
+	clocks := len(i.internal)
+	if i.view != nil {
+		clocks = i.view.countClocks()
 	}
 	return max(1, i.chunkSize/int64(max(1, clocks)))
 }
 
-// probe returns the earliest chunk end that holds the next n samples of u, over each
-// clock of u that probed does not hold, and adds those clocks to probed. On the pointer
-// log, the clocks of u are those of its view. It returns telem.TimeStampMax when probed
-// holds every clock of u.
+// probe returns the earliest chunk end that holds the next n samples of the iterator j,
+// over each clock of its channel that probed does not hold, and adds those clocks to
+// probed. It returns telem.TimeStampMax when probed holds every clock of the channel.
 func (i *Iterator) probe(
 	ctx context.Context,
-	u *unary.Iterator,
+	j int,
 	n int64,
 	probed set.Set[channel.Key],
 ) (telem.TimeStamp, error) {
-	c, ok := u.Index.(*logClock)
-	if !ok {
+	u := i.internal[j]
+	if i.view == nil {
 		home := u.Channel.Clock()
 		if probed.Contains(home) {
 			return telem.TimeStampMax, nil
@@ -581,17 +573,18 @@ func (i *Iterator) probe(
 		return u.EndAfter(ctx, n)
 	}
 	end := telem.TimeStampMax
-	for k := range c.clocks() {
-		idx := c.index(k)
-		if probed.Contains(idx.Channel.Key) {
-			continue
+	for _, clocks := range i.view.chs[j].names() {
+		for _, clock := range clocks {
+			if probed.Contains(clock) {
+				continue
+			}
+			probed.Add(clock)
+			chunkEnd, err := i.view.Of(clock).EndAfter(ctx, u.View().End, n)
+			if err != nil {
+				return 0, channel.Wrap(u.Channel.Key, err)
+			}
+			end = min(end, chunkEnd)
 		}
-		probed.Add(idx.Channel.Key)
-		chunkEnd, err := idx.EndAfter(ctx, u.View().End, n)
-		if err != nil {
-			return 0, channel.Wrap(u.Channel.Key, err)
-		}
-		end = min(end, chunkEnd)
 	}
 	return end, nil
 }

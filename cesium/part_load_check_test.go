@@ -23,7 +23,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/domain"
+	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -487,7 +487,7 @@ func partLoadOutcome(err error) string {
 		return "ok"
 	case errors.Is(err, errPartLoad):
 		return "disk"
-	case errors.Is(err, domain.ErrWriteConflict):
+	case errors.Is(err, state.ErrWriteConflict):
 		return "conflict"
 	default:
 		text, _, _ := strings.Cut(err.Error(), " at alignment ")
@@ -576,7 +576,7 @@ func partLoadBeside(
 	r.switchHead(ctx)
 	r.switchHead(ctx)
 	r.barrier(ctx)
-	if errors.Is(err, domain.ErrWriteConflict) {
+	if errors.Is(err, state.ErrWriteConflict) {
 		return nil
 	}
 	return err

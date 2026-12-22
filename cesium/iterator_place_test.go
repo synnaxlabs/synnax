@@ -87,7 +87,6 @@ var _ = Describe(
 			ins, observed := ObservedInstrumentation(zapcore.DebugLevel)
 			logs, memFS = observed, xfs.NewMem()
 			opts := append([]cesium.Option{
-				cesium.WithPointerLog(),
 				cesium.WithInstrumentation(ins),
 			}, extra...)
 			if fake != nil {

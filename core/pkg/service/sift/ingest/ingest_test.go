@@ -34,9 +34,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/ingest"
 	"github.com/synnaxlabs/x/breaker"
+	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	xuuid "github.com/synnaxlabs/x/uuid"
@@ -1061,7 +1064,7 @@ var _ = Describe("Engine", func() {
 				stamps[i] = at(s)
 			}
 			for key, s := range data {
-				clock = w.Clocks()[key]
+				clock = w.Clocks[key]
 				s.Clock = uint32(clock)
 				keys, series = append(keys, key), append(series, s)
 			}
@@ -1080,7 +1083,7 @@ var _ = Describe("Engine", func() {
 			func(ctx SpecContext) {
 				a, b := free(ctx), free(ctx)
 				w := openGroups(ctx, 1, channel.Keys{a.Key()}, channel.Keys{b.Key()})
-				Expect(w.Clocks()[a.Key()]).ToNot(Equal(w.Clocks()[b.Key()]))
+				Expect(w.Clocks[a.Key()]).ToNot(Equal(w.Clocks[b.Key()]))
 				put(w, []int{1, 3}, map[channel.Key]telem.Series{
 					a.Key(): telem.NewSeriesV(1.0, 3.0),
 				})
@@ -1185,7 +1188,7 @@ var _ = Describe("Engine", func() {
 				Expect(w.Close()).To(Succeed())
 			}
 			w := openGroups(ctx, 1, channel.Keys{ch.Key(), other.Key()})
-			clock := w.Clocks()[ch.Key()]
+			clock := w.Clocks[ch.Key()]
 			send(w, 1, ch, other)
 			// The group of the older channel keeps the clock, so ch moves to a new one.
 			w = openGroups(
@@ -1194,7 +1197,7 @@ var _ = Describe("Engine", func() {
 				channel.Keys{other.Key()},
 				channel.Keys{ch.Key()},
 			)
-			Expect(w.Clocks()[ch.Key()]).ToNot(Equal(clock))
+			Expect(w.Clocks[ch.Key()]).ToNot(Equal(clock))
 			send(w, count+1, ch)
 			sent := &sentConn{
 				ClientConnInterface: conn,
@@ -1306,6 +1309,44 @@ var _ = Describe("Engine", func() {
 					point(at(7), 70.0),
 				}))
 				Expect(rec.samples()).To(BeEquivalentTo(12))
+				Expect(server.Invalid()).To(BeEmpty())
+			})
+
+		It("Should send each sample once when the channels have different rates",
+			func(ctx SpecContext) {
+				fast, beside, slow := free(ctx), free(ctx), free(ctx)
+				w := openGroups(
+					ctx,
+					1,
+					channel.Keys{fast.Key(), beside.Key()},
+					channel.Keys{slow.Key()},
+				)
+				var fastPoints, slowPoints []fake.Point
+				for i := 1; i <= 40; i++ {
+					sample := telem.NewSeriesV(float64(i))
+					put(w, []int{i}, map[channel.Key]telem.Series{
+						fast.Key():   sample,
+						beside.Key(): sample,
+					})
+					fastPoints = append(fastPoints, point(at(i), float64(i)))
+					if i%10 == 0 {
+						put(w, []int{i}, map[channel.Key]telem.Series{
+							slow.Key(): sample,
+						})
+						slowPoints = append(slowPoints, point(at(i), float64(i)))
+					}
+				}
+				Expect(w.Close()).To(Succeed())
+				e := open(
+					ctx,
+					channel.Keys{fast.Key(), beside.Key(), slow.Key()},
+					ingest.Config{ChunkSize: 3},
+				)
+				Expect(e.Upload(ctx, all, nil)).To(Succeed())
+				Expect(points(fast)()).To(Equal(fastPoints))
+				Expect(points(beside)()).To(Equal(fastPoints))
+				Expect(points(slow)()).To(Equal(slowPoints))
+				Expect(rec.samples()).To(BeEquivalentTo(84))
 				Expect(server.Invalid()).To(BeEmpty())
 			})
 
@@ -1435,7 +1476,7 @@ var _ = Describe("Engine", func() {
 				}
 				Expect(timesOf(0)()).To(Equal([]telem.TimeStamp{at(1)}))
 				Expect(timesOf(1)()).To(Equal([]telem.TimeStamp{at(1)}))
-				first := w.Clocks()[b.Key()]
+				first := w.Clocks[b.Key()]
 				put(w, []int{2}, map[channel.Key]telem.Series{
 					a.Key(): telem.NewSeriesV(2.0),
 					b.Key(): telem.NewSeriesV(20.0),
@@ -1444,7 +1485,7 @@ var _ = Describe("Engine", func() {
 				Eventually(timesOf(1)).Should(Equal([]telem.TimeStamp{at(1), at(2)}))
 				Expect(w.Close()).To(Succeed())
 				w = openGroups(ctx, 3, channel.Keys{a.Key()}, channel.Keys{b.Key()})
-				Expect([]channel.Key{w.Clocks()[a.Key()], w.Clocks()[b.Key()]}).
+				Expect([]channel.Key{w.Clocks[a.Key()], w.Clocks[b.Key()]}).
 					ToNot(HaveEach(first))
 				put(w, []int{3, 5}, map[channel.Key]telem.Series{
 					a.Key(): telem.NewSeriesV(3.0, 5.0),
@@ -1552,7 +1593,7 @@ var _ = Describe("Engine", func() {
 				func(ctx SpecContext) {
 					a, b := free(ctx), free(ctx)
 					w := openGroups(ctx, 1, channel.Keys{a.Key(), b.Key()})
-					first := w.Clocks()[b.Key()]
+					first := w.Clocks[b.Key()]
 					put(w, []int{1, 2}, map[channel.Key]telem.Series{
 						a.Key(): telem.NewSeriesV(1.0, 2.0),
 						b.Key(): telem.NewSeriesV(10.0, 20.0),
@@ -1571,7 +1612,7 @@ var _ = Describe("Engine", func() {
 					}))
 
 					w = openGroups(ctx, 3, channel.Keys{a.Key()}, channel.Keys{b.Key()})
-					Expect([]channel.Key{w.Clocks()[a.Key()], w.Clocks()[b.Key()]}).
+					Expect([]channel.Key{w.Clocks[a.Key()], w.Clocks[b.Key()]}).
 						ToNot(HaveEach(first))
 					put(w, []int{3}, map[channel.Key]telem.Series{
 						a.Key(): telem.NewSeriesV(3.0),
@@ -1640,9 +1681,8 @@ var _ = Describe("Engine", func() {
 				// Storage holds the first two values by now, whether or not it held
 				// them when the engine got the second one.
 				value(4)
-				want := []telem.TimeStamp{at(2), at(3), at(4)}
 				Eventually(func() []telem.TimeStamp { return sent.times(0) }).
-					Should(Equal(want))
+					Should(Equal([]telem.TimeStamp{at(2), at(3), at(4)}))
 				Expect(stop()).To(Succeed())
 				saved := rec.last().Positions
 				Expect(saved).To(HaveKeyWithValue(ch.Key(), at(4)+1))
@@ -1654,7 +1694,7 @@ var _ = Describe("Engine", func() {
 				})
 				value(5)
 				Eventually(func() []telem.TimeStamp { return sent.times(0) }).
-					Should(Equal(append(want, at(5))))
+					Should(Equal([]telem.TimeStamp{at(2), at(3), at(4), at(5)}))
 				Expect(stop()).To(Succeed())
 				Expect(points(ch)()).To(Equal([]fake.Point{
 					point(at(2), 2.0),
@@ -1707,7 +1747,7 @@ var _ = Describe("Engine", func() {
 					})
 					live()
 					w = openGroups(ctx, month, channel.Keys{active.Key()})
-					var want []fake.Point
+					want := make([]fake.Point, 0, 3)
 					for i := range 3 {
 						put(w, []int{month + i}, map[channel.Key]telem.Series{
 							active.Key(): telem.NewSeriesV(float64(i)),
@@ -2266,10 +2306,24 @@ var _ = Describe("Engine", func() {
 				Mode:           framer.WriterModeStreamOnly,
 				ControlSubject: testSubject,
 			}))
+			// The relay sends a frame only to the streamers open when it arrives, so a
+			// frame that this streamer receives never reaches the live stream.
+			probe := MustSucceed(framerSvc.NewStreamer(ctx, framer.StreamerConfig{
+				Keys:        keys,
+				SendOpenAck: true,
+			}))
+			requests, responses := confluencetestutil.Attach(probe, 1)
+			sCtx, cancel := signal.Isolated()
+			probe.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			Eventually(responses.Outlet()).Should(Receive())
 			Expect(MustSucceed(w.Write(frame.NewMulti(
 				keys,
 				[]telem.Series{telem.NewSeriesV(at(1)), telem.NewSeriesV(1.0)},
 			)))).To(BeTrue())
+			Eventually(responses.Outlet()).Should(Receive())
+			requests.Close()
+			confluence.Drain(responses)
+			Expect(signal.NewHardShutdown(sCtx, cancel).Close()).To(Succeed())
 			start := telem.Now()
 			stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
 			Eventually(func() telem.TimeStamp { return rec.last().Through }).

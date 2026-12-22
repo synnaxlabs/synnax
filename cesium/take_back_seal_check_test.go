@@ -130,7 +130,6 @@ var _ = Describe("Check: take-back Seals past the commit limit", func() {
 		db := mustOpenDBOnFS(
 			ctx,
 			limitLogFS{FS: xfs.NewMem()},
-			cesium.WithPointerLog(),
 		)
 		// Each writer holds a segment of its own clock with a durable Create, so the
 		// take back of its refused commit seals it. An entry by itself takes at least
@@ -175,7 +174,7 @@ var _ = Describe("Check: take-back Seals past the commit limit", func() {
 		"its committed length, and seal each open segment at the next start",
 		func(ctx SpecContext, crash bool) {
 			mem := xfs.NewMem()
-			db := openDBOnFS(ctx, limitLogFS{FS: mem}, cesium.WithPointerLog())
+			db := openDBOnFS(ctx, limitLogFS{FS: mem})
 			stop := StartRun(db.Run)
 			clock, data := GenerateChannelKey(), GenerateChannelKey()
 			keys := []cesium.ChannelKey{clock, data}
@@ -205,7 +204,7 @@ var _ = Describe("Check: take-back Seals past the commit limit", func() {
 			}
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
-			re := mustOpenDBOnFS(ctx, image, cesium.WithPointerLog())
+			re := mustOpenDBOnFS(ctx, image)
 			stamps := func() []telem.TimeStamp {
 				GinkgoHelper()
 				out := make([]telem.TimeStamp, 0, 4)

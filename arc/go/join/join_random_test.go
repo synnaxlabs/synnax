@@ -180,7 +180,7 @@ var _ = Describe("Join", func() {
 				}
 				chunked.Next(telem.TimeStampMax, &gotChunked)
 				Expect(flatten(gotChunked)).To(Equal(wantFlat))
-				Expect(gotChunked.Dropped).To(Equal(want.Dropped))
+				Expect(gotChunked.Missing).To(Equal(want.Missing))
 
 				// Live: primary frames, each preceded by the other samples up to its
 				// last stamp, and a Next of its last stamp.
@@ -209,7 +209,7 @@ var _ = Describe("Join", func() {
 					lo = hi
 				}
 				Expect(flatten(gotLive)).To(Equal(wantFlat))
-				Expect(gotLive.Dropped).To(Equal(want.Dropped))
+				Expect(gotLive.Missing).To(Equal(want.Missing))
 			})
 		}
 	})
@@ -256,18 +256,15 @@ var _ = Describe("Join", func() {
 					var want join.Output
 					history.Next(telem.TimeStampMax, &want)
 
-					var now telem.TimeStamp
 					live := MustSucceed(join.New(join.Config{
 						Inputs: floatInputs(3),
 						Live:   true,
-						Now:    func() telem.TimeStamp { return now },
 					}))
 					var got join.Output
 					pos := make([]int, 3)
 					for k, stamp := range ts[0] {
 						for i := 1; i < 3; i++ {
 							for pos[i] < len(ts[i]) && ts[i][pos[i]] <= stamp {
-								now = ts[i][pos[i]]
 								Expect(live.Push(
 									i,
 									values(float64(i*100000+pos[i])),
@@ -276,7 +273,6 @@ var _ = Describe("Join", func() {
 								pos[i]++
 							}
 						}
-						now = stamp
 						Expect(live.Push(
 							0,
 							values(float64(k)),
@@ -284,7 +280,7 @@ var _ = Describe("Join", func() {
 						)).To(Succeed())
 						live.Next(stamp, &got)
 					}
-					Expect(got.Dropped).To(Equal(want.Dropped))
+					Expect(got.Missing).To(Equal(want.Missing))
 					Expect(flatten(got)).To(Equal(flatten(want)))
 				})
 		}

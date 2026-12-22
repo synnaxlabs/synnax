@@ -14,16 +14,13 @@ import (
 	"encoding/json/v2"
 	"net"
 	"strconv"
-	"sync/atomic"
 	"testing"
 	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -48,8 +45,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
-	"github.com/synnaxlabs/synnax/pkg/storage"
-	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -83,22 +78,7 @@ func TestSift(t *testing.T) {
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
-	// Storage picks a clock for the channels with no index, by a key of no channel.
-	var clocks atomic.Uint32
-	clocks.Store(1<<20 | 1<<19)
-	layer := DeferClose(storagetestutil.OpenLayer(
-		GinkgoT().Context(),
-		storage.LayerConfig{
-			ClockKeys: func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
-				keys := make([]cesium.ChannelKey, n)
-				for i := range keys {
-					keys[i] = clocks.Add(1)
-				}
-				return keys, nil
-			},
-		},
-	))
-	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: layer.Layer})
+	node := testutil.NewNode(ctx)
 	db = node.DB
 	groupSvc = MustOpen(
 		group.OpenService(

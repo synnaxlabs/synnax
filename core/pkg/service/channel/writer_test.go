@@ -343,7 +343,7 @@ var _ = Describe("Writer", func() {
 							return svc.NewWriter(tx).Create(ctx, &ch2)
 						})).
 							To(MatchError(ContainSubstring(fmt.Sprintf(
-								"a channel named '%s' already exists at the top level",
+								"a channel named %s already exists",
 								ch.Name,
 							))))
 					},
@@ -967,10 +967,9 @@ var _ = Describe("Writer", func() {
 					StartRun(tsDB.Run)
 					slow := testutil.NewNode(ctx, distribution.LayerConfig{
 						Storage: &storage.Layer{
-							KV:                base.KV,
-							TS:                tsDB,
-							Gorp:              base.Gorp,
-							PointerLogEnabled: true,
+							KV:   base.KV,
+							TS:   tsDB,
+							Gorp: base.Gorp,
 						},
 					})
 					slowSvc := openService(ctx, slow)
@@ -1024,10 +1023,9 @@ var _ = Describe("Writer", func() {
 					StartRun(tsDB.Run)
 					faulty := testutil.NewNode(ctx, distribution.LayerConfig{
 						Storage: &storage.Layer{
-							KV:                base.KV,
-							TS:                tsDB,
-							Gorp:              base.Gorp,
-							PointerLogEnabled: true,
+							KV:   base.KV,
+							TS:   tsDB,
+							Gorp: base.Gorp,
 						},
 					})
 					cfg, _ := serviceConfig(ctx, faulty, faulty.DB)
@@ -1452,7 +1450,7 @@ var _ = Describe("Writer", func() {
 							Rename(ctx, ch.Key(), secondCh.Name, false)
 					})).
 						To(MatchError(ContainSubstring(
-							"a channel named '%s' already exists at the top level",
+							"a channel named %s already exists",
 							secondCh.Name,
 						)))
 				})

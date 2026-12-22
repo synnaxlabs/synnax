@@ -11,15 +11,12 @@ package ingest_test
 
 import (
 	"context"
-	"sync/atomic"
 	"testing"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
@@ -30,8 +27,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/synnax/pkg/storage"
-	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -54,11 +49,7 @@ func TestIngest(t *testing.T) {
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
-	layer := DeferClose(storagetestutil.OpenLayer(
-		GinkgoT().Context(),
-		storage.LayerConfig{ClockKeys: newClockKeys()},
-	))
-	node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: layer.Layer})
+	node = testutil.NewNode(ctx)
 	db = node.DB
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
@@ -94,20 +85,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	StartRun(framerSvc.Run)
 })
-
-// newClockKeys returns a source of keys for the clocks that storage picks for the
-// channels with no index. No channel has one of the keys.
-func newClockKeys() func(context.Context, int) ([]cesium.ChannelKey, error) {
-	var last atomic.Uint32
-	last.Store(1<<20 | 1<<19)
-	return func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
-		keys := make([]cesium.ChannelKey, n)
-		for i := range keys {
-			keys[i] = last.Add(1)
-		}
-		return keys, nil
-	}
-}
 
 // createIndex creates an index channel with a unique name.
 func createIndex(ctx context.Context) channel.Channel {

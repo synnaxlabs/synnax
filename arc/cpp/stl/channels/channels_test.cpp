@@ -468,6 +468,47 @@ TEST(OnTest, NextHandlesMultipleSeries) {
     EXPECT_FLOAT_EQ(checker2.output(0)->at<float>(0), 2.0f);
 }
 
+/// @brief it should fire once on each stamp of a clock when a repeat brings new ones.
+TEST(OnTest, NextKeepsTheNewStampsOfARepeat) {
+    OnUnderTest source(11, {{11, ::x::telem::TIMESTAMP_T, 11}});
+    const auto &s = source.s;
+    const auto &node = source.node;
+    const auto write = [&](const std::uint32_t from,
+                           const std::vector<int64_t> &stamps) {
+        auto time = ::x::telem::Series(::x::telem::TIMESTAMP_T, stamps.size());
+        for (const auto stamp: stamps)
+            time.write(::x::telem::Timestamp(stamp));
+        time.alignment = ::x::telem::Alignment(3, from);
+        s->ingest(::x::telem::Frame(11, clocked(std::move(time), 11)));
+    };
+    const auto next = [&] {
+        bool changed = false;
+        auto ctx = make_context(&changed);
+        EXPECT_NIL(node->next(ctx));
+        return changed;
+    };
+
+    write(0, {100, 101});
+    EXPECT_TRUE(next());
+
+    // The writer of other data repeats 101 and brings 102 and 103.
+    write(1, {101, 102, 103});
+    ASSERT_TRUE(next());
+    auto checker = ASSERT_NIL_P(s->node("source"));
+    const auto &time = checker.output_time(0);
+    ASSERT_EQ(time->size(), 2);
+    EXPECT_EQ(time->at<int64_t>(0), 102);
+    EXPECT_EQ(time->at<int64_t>(1), 103);
+    EXPECT_EQ(time->alignment, ::x::telem::Alignment(3, 2));
+    EXPECT_EQ(checker.output(0)->size(), 2);
+
+    // The clock brings 102 and 103 itself, and then a new stamp.
+    write(2, {102, 103});
+    EXPECT_FALSE(next());
+    write(4, {104});
+    EXPECT_TRUE(next());
+}
+
 TEST(OnTest, NextSkipsOnIndexCountMismatch) {
     OnUnderTest source(10, {{10, ::x::telem::FLOAT32_T, 11}});
     const auto &s = source.s;
@@ -1081,6 +1122,60 @@ TEST(ChannelStateTest, ReadSeries_GivesNoTimeWhenTheClockHasNone) {
     ASSERT_EQ(result_data.series.size(), 1) << "data stays readable without its time";
     EXPECT_EQ(result_data.series[0].at<float>(0), 1.0f);
     EXPECT_TRUE(result_time.series.empty());
+}
+
+/// @brief it should drop a clock that the program does not name once no channel has its
+/// newest series on the clock.
+TEST(ChannelStateTest, FlushInto_DropsAClockThatEveryChannelLeft) {
+    auto channel_state = state_of(
+        std::vector<Digest>{
+            {.key = 1, .data_type = ::x::telem::FLOAT32_T},
+            {.key = 2, .data_type = ::x::telem::FLOAT32_T},
+        }
+    );
+    const auto write = [&](const std::uint32_t clock,
+                           const std::vector<std::uint32_t> &keys) {
+        ::x::telem::Frame frame(
+            clock,
+            clocked(::x::telem::Series(static_cast<int64_t>(100)), clock)
+        );
+        for (const auto key: keys)
+            frame.emplace(key, clocked(::x::telem::Series(1.0f), clock));
+        channel_state.ingest(frame);
+        ::x::telem::Frame out;
+        channel_state.flush_into(out, FLUSH_NOW);
+    };
+    write(8, {1, 2});
+    write(9, {1});
+    EXPECT_TRUE(channel_state.read_value(8).second)
+        << "channel 2 has its newest series on the clock";
+    EXPECT_EQ(channel_state.read_series(2).time.series.size(), 1);
+    write(9, {2});
+    EXPECT_FALSE(channel_state.read_value(8).second);
+    EXPECT_TRUE(channel_state.read_value(9).second);
+}
+
+/// @brief it should keep a clock that a digest or a group names while no channel is on
+/// it.
+TEST(ChannelStateTest, FlushInto_KeepsAClockThatTheProgramNames) {
+    const auto expect_kept = [](State channel_state) {
+        channel_state.ingest(
+            ::x::telem::Frame(
+                2,
+                clocked(::x::telem::Series(static_cast<int64_t>(100)), 2)
+            )
+        );
+        ::x::telem::Frame out;
+        channel_state.flush_into(out, FLUSH_NOW);
+        EXPECT_TRUE(channel_state.read_value(2).second);
+    };
+    expect_kept(state_of(
+        std::vector<Digest>{{.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2}}
+    ));
+    expect_kept(State(
+        std::vector<Digest>{{.key = 1, .data_type = ::x::telem::FLOAT32_T}},
+        std::vector<Group>{{.channels = {1}, .clock = 2}}
+    ));
 }
 
 /// @brief it should number the buffered series of a channel in the order the program

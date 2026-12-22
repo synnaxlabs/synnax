@@ -16,7 +16,7 @@ from uuid import uuid4
 import pytest
 
 import synnax as sy
-from synnax import lineplot, log, table
+from synnax import lineplot, log, table, video
 from synnax.exceptions import NotFoundError
 
 
@@ -50,6 +50,11 @@ KINDS = [
         Kind("logs", "log", log.Where, sy.filter.Set[log.Key]),
         marks=pytest.mark.log,
         id="log",
+    ),
+    pytest.param(
+        Kind("videos", "video view", video.Where, sy.filter.Set[video.Key]),
+        marks=pytest.mark.video,
+        id="video",
     ),
     pytest.param(
         Kind("tables", "table", table.Where, sy.filter.Set[table.Key]),
