@@ -374,7 +374,7 @@ var _ = Describe("Check: calculations of real rigs", func() {
 					none     []string
 					from, to telem.TimeStamp
 					seconds  = func(t telem.TimeStamp) float64 {
-						return telem.TimeSpan(t - origin).Seconds()
+						return float64(t-origin) / 1e9
 					}
 					flush = func() {
 						if from != 0 {
