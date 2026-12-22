@@ -12,11 +12,12 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { NI } from "@/feature/ni";
 import { createRunningRack, startRackHeartbeat } from "@/platform/device/testutil";
 import {
+  answerCommand,
   answerNextCommand,
   awaitCommand,
   createTaskStatus,
@@ -113,6 +114,31 @@ describe("useToggleScanner", () => {
     expect(await isDisabled(scanTask.key)).toBe(false);
   });
 
+  it("should say that the setting stays saved when it cannot go back", async () => {
+    const { rack: r, scanTask } = await createNIRackWithScanner();
+    const { toggle, expectNotification } = await renderToggle(r.key);
+    const commands = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+    onTestFinished(() => commands.close());
+    await toggle();
+    const cmd = await awaitCommand(commands, scanTask.key, "start");
+    // The Core has no way to fail only the second save.
+    const dispatch = vi
+      .spyOn(client.tasks, "dispatch")
+      .mockRejectedValueOnce(new Error("unreachable"));
+    onTestFinished(() => dispatch.mockRestore());
+    await answerCommand(client, scanTask, cmd, {
+      variant: "error",
+      message: "Failed to configure task",
+      description: "NI-DAQmx not found",
+    });
+    await expectNotification({
+      variant: "error",
+      message: "Failed to toggle NI device scanner",
+      description: expect.stringMatching(/it stays saved\..*NI-DAQmx not found/),
+    });
+    expect(await isDisabled(scanTask.key)).toBe(true);
+  });
+
   it("should keep the setting when the Driver is away, and apply it once back", async () => {
     const r = await client.racks.create({
       name: uniqueName("ni_rack"),
@@ -158,7 +184,7 @@ describe("useToggleScanner", () => {
     });
     await expectNotification({
       variant: "warning",
-      message: "Setting saved, but the Driver did not take it",
+      message: "Setting saved, but the Driver did not answer",
       description: expect.stringContaining("Driver not running"),
     });
     expect(await isDisabled(scanTask.key)).toBe(true);

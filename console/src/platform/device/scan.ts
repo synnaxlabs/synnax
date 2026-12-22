@@ -32,12 +32,14 @@ export const isScanDisabled = (
 };
 
 const NOT_READY = "Setting saved, but the Driver is not ready";
-const NO_ANSWER = "Setting saved, but the Driver did not take it";
+const NO_ANSWER = "Setting saved, but the Driver did not answer";
+const ADVICE =
+  "The Driver takes the setting when it starts. If it only lost its connection to the Core, set it again once it is back.";
 
-const createWarning = (message: string, reason: string = ""): status.Crude => ({
+const createWarning = (message: string, reason?: string): status.Crude => ({
   variant: "warning",
   message,
-  description: `The Driver takes the setting when it starts. If it only lost its connection to the Core, set it again once it is back. ${reason}`,
+  description: [ADVICE, reason].filter(Boolean).join(" "),
 });
 
 /**
@@ -76,8 +78,9 @@ export const setScanDisabled = async (
   try {
     await save(!disabled);
   } catch (error) {
+    const { description } = status.fromException(status.toError(reply), "");
     throw new Error(
-      `The Driver did not take the setting, and it stays saved. ${reply.message}`,
+      `The Driver did not take the setting, and it stays saved. ${description}`,
       { cause: error },
     );
   }
