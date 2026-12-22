@@ -893,7 +893,7 @@ var _ = Describe("Source", func() {
 				if len(p.Groups) < len(c.Payloads[0].Groups) {
 					Expect(err).To(MatchError(HavePrefix("field at: ")), p.JSON)
 				} else {
-					Expect(err).To(Succeed(), p.JSON)
+					Expect(err).ToNot(HaveOccurred(), p.JSON)
 				}
 				written := []timedGroup{}
 				for _, sample := range samples {
