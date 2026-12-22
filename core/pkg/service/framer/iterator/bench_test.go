@@ -445,8 +445,7 @@ func BenchmarkIteratorCalc_MixedConcreteAndCalc(b *testing.B) {
 // BenchmarkIteratorCalc_TwoClocks reads a calculation of a 10 Hz input and a 1 Hz input
 // over 10 chunks of the 1 Hz input, beside a calculation of the 10 Hz input alone and
 // one of two 10 Hz inputs on one index. A full read steps every chunk, and a latest
-// read
-// takes the last chunk, as the latest value of a readout does.
+// read takes the last chunk, as the latest value of a readout does.
 func BenchmarkIteratorCalc_TwoClocks(b *testing.B) {
 	const (
 		chunk     = 1000
@@ -482,32 +481,6 @@ func BenchmarkIteratorCalc_TwoClocks(b *testing.B) {
 		})
 		b.Run("latest/"+c.name, func(b *testing.B) {
 			runClocksCase(b, env, c.calc.Key(), keys, chunk, true)
-		})
-	}
-}
-
-// BenchmarkIteratorCalc_SlowChain reads calculations of two 1 Hz tasks with equal
-// stamps. Each level reads the one before it.
-func BenchmarkIteratorCalc_SlowChain(b *testing.B) {
-	for _, count := range []int{4096, 32768} {
-		b.Run(fmt.Sprintf("samples=%d", count), func(b *testing.B) {
-			env := newBenchIterEnv(b)
-			defer env.close(b)
-			for _, name := range []string{"slow_p", "slow_q"} {
-				idx, data := env.createChannels(b, name, 1)
-				env.writeHist(b, idx, data, count, telem.Second)
-			}
-			for level, expression := range []string{
-				"return slow_p_sensor_0 + slow_q_sensor_0",
-				"return slow_level_0 - slow_p_sensor_0",
-				"return slow_level_1 + slow_level_0",
-			} {
-				name := fmt.Sprintf("slow_level_%d", level)
-				key := env.createCalculation(b, name, expression).Key()
-				b.Run(fmt.Sprintf("level=%d", level), func(b *testing.B) {
-					runClocksCase(b, env, key, []channel.Key{key}, 0, false)
-				})
-			}
 		})
 	}
 }

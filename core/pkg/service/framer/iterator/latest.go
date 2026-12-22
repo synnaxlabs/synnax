@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/internal/split"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -201,18 +202,18 @@ func (l *latest) endPass() {
 // sample that is older than start after a cut.
 func (l *latest) cut(fr framer.Frame) framer.Frame {
 	if l.start > telem.TimeStampMin {
-		_, fr = split(fr, l.start)
+		_, fr = split.At(fr, l.start)
 	}
 	if l.count = l.most(fr); l.limit == 0 || l.count <= l.limit {
 		return fr
 	}
-	var stamps []telem.TimeStamp
+	var (
+		times  = fr.Times()
+		stamps []telem.TimeStamp
+	)
 	for i, key := range fr.RawKeys() {
-		if !l.keep.Contains(key) || fr.ShouldExcludeRaw(i) {
-			continue
-		}
-		if t, ok := fr.Time(i); ok {
-			stamps = append(stamps, t.Unmarshal[telem.TimeStamp]()...)
+		if l.keep.Contains(key) {
+			stamps = append(stamps, times[i].Unmarshal[telem.TimeStamp]()...)
 		}
 	}
 	n := len(stamps) - int(l.limit)
@@ -221,7 +222,7 @@ func (l *latest) cut(fr framer.Frame) framer.Frame {
 	}
 	slices.Sort(stamps)
 	l.start = stamps[n]
-	_, fr = split(fr, l.start)
+	_, fr = split.At(fr, l.start)
 	l.count = l.most(fr)
 	return fr
 }
@@ -336,26 +337,26 @@ func (p *pacer) withStamps(fr framer.Frame) framer.Frame {
 		out    framer.Frame
 		stamps = make(map[channel.Key][]telem.Series)
 	)
+	times := fr.Times()
 	for i, key := range fr.RawKeys() {
 		if fr.ShouldExcludeRaw(i) || !p.keep.Contains(key) {
 			continue
 		}
-		s := fr.RawSeriesAt(i)
-		t, ok := fr.Time(i)
-		if !ok || t.Len() != s.Len() || p.untimed.Contains(key) {
+		s, t := fr.RawSeriesAt(i), times[i]
+		if t.DataType == "" || t.Len() != s.Len() || p.untimed.Contains(key) {
 			out = out.Append(key, s)
 			continue
 		}
 		clock := channel.Key(s.Clock)
 		stored := p.storedStamps.Get(clock).Series
-		times := cutAround(t, t, stored)
+		stamped := cutAround(t, t, stored)
 		for j, part := range cutAround(s, t, stored) {
 			out = out.Append(key, part)
 			if !slices.ContainsFunc(stored, func(held telem.Series) bool {
 				b := held.AlignmentBounds()
 				return b.Lower <= part.Alignment && part.Alignment < b.Upper
 			}) {
-				stamps[clock] = append(stamps[clock], times[j])
+				stamps[clock] = append(stamps[clock], stamped[j])
 			}
 		}
 	}
@@ -386,7 +387,7 @@ func cutAround(s, t telem.Series, held []telem.Series) []telem.Series {
 	}
 	slices.Sort(cuts)
 	for _, pos := range slices.Compact(cuts) {
-		head, tail := cut(s, pos-from, t.ValueAt[telem.TimeStamp](pos))
+		head, tail := split.Cut(s, pos-from, t.ValueAt[telem.TimeStamp](pos))
 		parts, s, from = append(parts, head), tail, pos
 	}
 	return append(parts, s)
@@ -407,7 +408,7 @@ func joined(series []telem.Series) []telem.Series {
 		last := &out[len(out)-1]
 		held := int(last.AlignmentBounds().Upper - t.Alignment)
 		if held < int(t.Len()) {
-			_, tail := cut(t, held, t.ValueAt[telem.TimeStamp](held))
+			_, tail := split.Cut(t, held, t.ValueAt[telem.TimeStamp](held))
 			last.Data = slices.Concat(last.Data, tail.Data)
 			last.TimeRange.End = tail.TimeRange.End
 		}

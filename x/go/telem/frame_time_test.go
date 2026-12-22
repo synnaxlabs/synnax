@@ -10,6 +10,8 @@
 package telem_test
 
 import (
+	"math/rand/v2"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/set"
@@ -192,4 +194,67 @@ var _ = Describe("Time", func() {
 				},
 			), 1),
 	)
+})
+
+var _ = Describe("Times", func() {
+	It("Should give what Time gives for each series of a frame of any shape", func() {
+		r := rand.New(rand.NewPCG(1, 2))
+		for range 500 {
+			var (
+				fr      telem.Frame[uint32]
+				count   = r.IntN(60)
+				exclude []uint32
+			)
+			for range count {
+				var (
+					key    = uint32(1 + r.IntN(6))
+					clock  = uint32(r.IntN(4))
+					number = uint32(r.IntN(12))
+					length = r.IntN(4)
+					s      telem.Series
+				)
+				if key <= 3 {
+					stamps := make([]telem.TimeStamp, length)
+					for i := range stamps {
+						stamps[i] = telem.TimeStamp(r.IntN(100))
+					}
+					s, clock = telem.NewSeries(stamps), key
+				} else {
+					s = telem.NewSeries(make([]float32, length))
+				}
+				s = placed(s, clock, number)
+				if key == 6 {
+					s.AlignmentMultiple = 3
+				}
+				fr = fr.Append(key, s)
+			}
+			if r.IntN(4) == 0 {
+				exclude = append(exclude, uint32(1+r.IntN(6)))
+				fr = fr.ExcludeKeys(exclude)
+			}
+			times := fr.Times()
+			Expect(times).To(HaveLen(len(fr.RawKeys())))
+			for i := range times {
+				if fr.ShouldExcludeRaw(i) {
+					Expect(times[i]).To(BeZero())
+					continue
+				}
+				want, _ := fr.Time(i)
+				Expect(times[i]).To(Equal(want))
+			}
+		}
+	})
+
+	It("Should take the times of a clock with a series for each sample", func() {
+		var fr telem.Frame[uint32]
+		for i := range uint32(100) {
+			number := 2 * i
+			fr = fr.Append(7, placed(telem.NewSeriesV(float32(i)), 5, number)).
+				Append(5, placed(telem.NewSeriesSecondsTSV(telem.TimeStamp(i)), 5, number))
+		}
+		for i, t := range fr.Times() {
+			Expect(t.ValueAt[telem.TimeStamp](0)).
+				To(Equal(telem.TimeStamp(i/2) * telem.SecondTS))
+		}
+	})
 })
