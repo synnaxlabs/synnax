@@ -466,11 +466,7 @@ var _ = Describe("Join", func() {
 				if t.Clock != 9 {
 					return nil
 				}
-				return []telem.Alignment{
-					telem.NewAlignment(1, 6),
-					telem.NewAlignment(1, 16),
-					telem.NewAlignment(1, 17),
-				}
+				return []telem.Alignment{6, 16, 17}
 			}
 			whole, _ := numbers(cfg)
 			Expect(whole).To(HaveLen(1))

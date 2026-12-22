@@ -163,6 +163,18 @@ var _ = Describe("Join", func() {
 			Expect(join.New(join.Config{Inputs: floatInputs(1), Primary: 1})).Error().
 				To(MatchError(validate.ErrValidation))
 		})
+		DescribeTable("Should refuse Whole for a join that gives no history of its own",
+			func(primary int, live bool) {
+				Expect(join.New(join.Config{
+					Inputs:  floatInputs(2),
+					Primary: primary,
+					Live:    live,
+					Whole:   true,
+				})).Error().To(MatchError(validate.ErrValidation))
+			},
+			Entry("a named primary", 0, false),
+			Entry("a live join", join.Automatic, true),
+		)
 		It("Should refuse an input with no known density", func() {
 			Expect(join.New(join.Config{Inputs: []join.Input{
 				{DataType: telem.Float64T},
