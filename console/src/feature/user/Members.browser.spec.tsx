@@ -169,6 +169,24 @@ describe("User.Members", () => {
     expect(screen.queryByText("Remove picture")).toBeNull();
   });
 
+  it("should not offer Remove picture to a user who may not update users", async () => {
+    const u = await createUser("Operator");
+    await client.avatars.set(TEST_PICTURE, { user: u.key });
+    const limited = await createTestClientWithPolicy(client, {
+      name: uniqueName("policy"),
+      objects: [user.TYPE_RESOURCE_ID, access.role.TYPE_RESOURCE_ID],
+      actions: ["retrieve"],
+    });
+    await awaitGranted(limited, user.TYPE_RESOURCE_ID, "retrieve");
+    await renderMembers(limited);
+    await search(u.name);
+    const member = await screen.findByRole("option", { name: u.name });
+    await waitFor(() => expect(member.querySelector("img")).not.toBeNull());
+    await openContextMenu(u.name);
+    expect(await screen.findByText("Reload Console")).toBeTruthy();
+    expect(screen.queryByText("Remove picture")).toBeNull();
+  });
+
   it("should change a user's role in place", async () => {
     const u = await createUser("Operator");
     await renderMembers();
