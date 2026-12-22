@@ -36,6 +36,8 @@ _BITRATE = 500_000
 _SLOW_BITRATE = 250_000
 _RATE = 100 * sy.Rate.HZ
 _STATUSES = "sy_status_set"
+_MAX_GAPS = 100
+"""The most gaps that a failed case logs."""
 
 
 def find_adapters(
@@ -247,10 +249,13 @@ class StationCase(HardwareCase):
         return got
 
     def check(self, got: np.ndarray, values: np.ndarray) -> None:
-        """Checks that got is values, and logs each gap in it before it fails."""
+        """Checks that got is values, and logs the gaps in it before it fails."""
         if not np.array_equal(got, values):
             lost = np.setdiff1d(values, got)
-            self.log(f"Gaps as (first lost value, length): {find_gaps(lost)}")
+            gaps = find_gaps(lost)
+            self.log(
+                f"{len(gaps)} gaps as (first lost value, length): {gaps[:_MAX_GAPS]}"
+            )
             self.fail(
                 f"Expected {len(values)} frames in order, but read {len(got)} and lost "
                 f"{len(lost)}, the first at {lost[:5].tolist()}"

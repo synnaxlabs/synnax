@@ -623,8 +623,9 @@ TEST_F(GsUSBTest, CountsLostFrames) {
     EXPECT_EQ(batch.overruns, 0U);
 }
 
-/// @brief it should warn once that frames may be lost when the host had no read left,
-/// give the final count when the port closes, and count no lost frame.
+/// @brief it should warn that frames may be lost when the host had no read left, at
+/// most once in 10 s, give the final count when the port closes, and count no lost
+/// frame.
 TEST_F(GsUSBTest, WarnsWhenReadsComeTooLate) {
     common::WarningSink warnings;
     const std::string text = "[can] the Driver did not read gs_usb adapter usb1 in "
@@ -639,9 +640,20 @@ TEST_F(GsUSBTest, WarnsWhenReadsComeTooLate) {
     EXPECT_EQ(batch.overruns, 0U);
     EXPECT_EQ(warnings.count(text), 1U);
     EXPECT_EQ(warnings.count(text + "1)"), 1U);
-    port.reset();
+    const auto read_at = [&](const std::chrono::steady_clock::duration at) {
+        this->now = at;
+        this->host->push(this->canable, received(0x123, {1}));
+        EXPECT_EQ(this->drained(*port).frames.size(), 1U);
+    };
+    read_at(std::chrono::milliseconds(9'999));
+    EXPECT_EQ(warnings.count(text), 1U);
+    read_at(std::chrono::seconds(10));
     EXPECT_EQ(warnings.count(text), 2U);
-    EXPECT_EQ(warnings.count(text + "3)"), 1U);
+    EXPECT_EQ(warnings.count(text + "5)"), 1U);
+    read_at(std::chrono::seconds(11));
+    port.reset();
+    EXPECT_EQ(warnings.count(text), 3U);
+    EXPECT_EQ(warnings.count(text + "6)"), 1U);
 }
 
 /// @brief it should not warn while the host has reads left.
