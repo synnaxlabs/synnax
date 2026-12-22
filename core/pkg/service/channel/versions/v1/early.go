@@ -79,8 +79,7 @@ func (e EarlyUses) Rewrite(ctx context.Context, src Source) (Result, error) {
 	res.Parsed = true
 	base.analyze()
 	// A sequence that a variable declares has a template and a copy of each symbol,
-	// which
-	// share the declaration in the text.
+	// which share the declaration in the text.
 	declared := make(set.Set[antlr.ParserRuleContext])
 	for _, sym := range base.scope.UsedAsChannel() {
 		declared.Add(sym.AST)
@@ -115,7 +114,7 @@ func (e EarlyUses) Rewrite(ctx context.Context, src Source) (Result, error) {
 			return
 		}
 		r.Binding, r.Bound = symbol.KindChannel, true
-		if aliased(base.scope, r.Line, column) {
+		if aliased(at, r.Line, column) {
 			text.WriteString(src.Text[written:id.start])
 			text.WriteString(parser.QuotePath(id.name))
 			written = id.end

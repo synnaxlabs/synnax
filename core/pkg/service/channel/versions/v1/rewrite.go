@@ -674,29 +674,24 @@ func bind(
 		return r, nil
 	}
 	r.Binding, r.Bound = symbol.KindChannel, true
-	r.Captured = !all && !aliased(base.scope, r.Line, base.column(r))
+	r.Captured = !all && !aliased(at, r.Line, base.column(r))
 	return r, nil
 }
 
 // aliased reports whether the name at line and column is the channel of an alias that
-// text outside a function declares in a scope under root. The analyzer binds such an
-// alias to the channel, so a later symbol of the name does not take it, as it does in a
-// function. A sequence that a variable declares has two scopes for one text, and only
-// one of them holds the alias, so the deepest scope at the name does not tell.
-func aliased(root *symbol.Symbol, line, column int) bool {
-	if root.Kind == symbol.KindFunction || root.Kind == symbol.KindModuleAlias {
+// text outside a function declares, given at, the deepest scope there. The analyzer
+// binds such an alias to the channel, so a later symbol of the name does not take it,
+// as it does in a function.
+func aliased(at *symbol.Symbol, line, column int) bool {
+	decl, ok := at.AST.(parser.ILocalVariableContext)
+	if !ok || at.SourceID == nil || decl.Expression() == nil {
 		return false
 	}
-	if decl, ok := root.AST.(parser.ILocalVariableContext); ok &&
-		root.SourceID != nil && decl.Expression() != nil {
-		start := decl.Expression().GetStart()
-		if start.GetLine() == line && start.GetColumn() == column {
-			return true
-		}
+	if _, err := at.ClosestAncestorOfKind(symbol.KindFunction); err == nil {
+		return false
 	}
-	return slices.ContainsFunc(root.Children(), func(child *symbol.Symbol) bool {
-		return aliased(child, line, column)
-	})
+	start := decl.Expression().GetStart()
+	return start.GetLine() == line && start.GetColumn() == column
 }
 
 func isChannel(sym *symbol.Symbol) bool {
