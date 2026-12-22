@@ -670,7 +670,7 @@ var _ = Describe("Pacer", Ordered, func() {
 			},
 		)
 
-		It("Should give a latest read fewer values past the hold limit of an input",
+		It("Should read back past the hold limit of an input until a chunk is full",
 			func(ctx SpecContext) {
 				create(ctx, "latest_stale_fast", span(1, 10), seconds)
 				create(ctx, "latest_stale_slow", span(1, 3), tens)
@@ -686,9 +686,56 @@ var _ = Describe("Pacer", Ordered, func() {
 				Expect(iter.SeekLast()).To(BeTrue())
 				Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
 				Expect(values(iter.Value().Get(calc.Key()).Series)).
-					To(Equal([]float32{36}))
+					To(Equal([]float32{11, 22, 33, 34, 35, 36}))
 				Expect(stamps(stampsOf(iter.Value(), calc.Key()).Series)).
-					To(Equal(stampsAt(6)))
+					To(Equal(stampsAt(1, 2, 3, 4, 5, 6)))
+				Expect(iter.Prev(iterator.AutoSpan)).To(BeFalse())
+				Expect(iter.Close()).To(Succeed())
+			})
+
+		It("Should give a latest value from before the inputs that give none",
+			func(ctx SpecContext) {
+				create(ctx, "latest_far_fast", span(1, 40), seconds)
+				create(ctx, "latest_far_slow", span(1, 3), tens)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "latest_far",
+					Expression: "return latest_far_fast + latest_far_slow",
+				}))
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:      []channel.Key{calc.Key()},
+					Bounds:    telem.TimeRangeMax,
+					ChunkSize: 1,
+				}))
+				Expect(iter.SeekLast()).To(BeTrue())
+				Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
+				data := values(iter.Value().Get(calc.Key()).Series)
+				Expect(data[len(data)-1]).To(Equal(float32(36)))
+				Expect(iter.Close()).To(Succeed())
+			})
+
+		It("Should return true from a Prev over samples that give no value",
+			func(ctx SpecContext) {
+				create(ctx, "prev_none_fast", span(1, 10), seconds)
+				create(ctx, "prev_none_slow", span(1, 3), tens)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "prev_none",
+					Expression: "return prev_none_fast + prev_none_slow",
+				}))
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:   []channel.Key{calc.Key()},
+					Bounds: telem.TimeRangeMax,
+				}))
+				Expect(iter.SeekLast()).To(BeTrue())
+				Expect(iter.Prev(2 * telem.Second)).To(BeTrue())
+				Expect(iter.Value().Count()).To(BeZero())
+				var back []telem.TimeStamp
+				for iter.Prev(2 * telem.Second) {
+					back = append(
+						stamps(stampsOf(iter.Value(), calc.Key()).Series),
+						back...,
+					)
+				}
+				Expect(back).To(Equal(stampsAt(1, 2, 3, 4, 5, 6)))
 				Expect(iter.Close()).To(Succeed())
 			})
 
@@ -923,6 +970,81 @@ var _ = Describe("Pacer", Ordered, func() {
 			Entry("of a max", "window_max", calculation.MaxOperation{
 				Duration: new(4 * telem.Second),
 			}, float32(7)),
+		)
+
+		DescribeTable(
+			"Should apply a reset at its stamp when its clock is read after the samples",
+			func(ctx SpecContext, name string, chunkSize int64, step telem.TimeSpan) {
+				create(ctx, name+"_in", span(1, 10), seconds)
+				index := &channel.Channel{
+					Name:     name + "_reset_time",
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				}
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, index)
+				})).To(Succeed())
+				reset := &channel.Channel{
+					Name:       name + "_reset",
+					DataType:   telem.BoolT,
+					LocalIndex: index.LocalKey,
+				}
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, reset)
+				})).To(Succeed())
+				keys := []channel.Key{index.Key(), reset.Key()}
+				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Start:            secs(2),
+					Keys:             keys,
+					EnableAutoCommit: new(true),
+					ControlSubject:   testSubject,
+				}))
+				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+					telem.NewSeries(stampsAt(2, 6.5)),
+					telem.NewSeriesV(false, true),
+				}))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       name,
+					Expression: "return " + name + "_in",
+					Operations: []calculation.Operation{{
+						Variant: calculation.AvgOperation{
+							Window: calculation.Window{
+								Duration: new(4 * telem.Second),
+								Reset:    new(reset.Key()),
+							},
+						},
+					}},
+				}))
+				out := read(ctx, iterator.Config{
+					Keys:      []channel.Key{calc.Key()},
+					ChunkSize: chunkSize,
+				}, step)
+				got := make(map[telem.TimeStamp]float32)
+				data := values(out[calc.Key()])
+				for i, stamp := range stamps(timeOf(out, calc.Key())) {
+					got[stamp] = data[i]
+				}
+				// The average restarts at 4 s and 8 s, where a window starts, and at
+				// 7 s, the first sample after the reset. A read also gives the average
+				// at the end of each piece that it reads.
+				averages := []float32{1, 1.5, 2, 4, 4.5, 5, 7, 8, 8.5, 9}
+				for i, stamp := range stampsAt(span(1, 10)...) {
+					if _, ok := got[stamp]; ok {
+						Expect(got[stamp]).To(Equal(averages[i]), "at %s", stamp)
+					}
+				}
+				Expect(got).To(And(
+					HaveKey(secs(3)), HaveKey(secs(7)), HaveKey(secs(10)),
+				))
+			},
+			Entry("in one piece", "reset_whole", int64(0), iterator.AutoSpan),
+			Entry("in chunks of 1", "reset_1", int64(1), iterator.AutoSpan),
+			Entry("in chunks of 3", "reset_3", int64(3), iterator.AutoSpan),
+			Entry("in chunks of 8", "reset_8", int64(8), iterator.AutoSpan),
+			Entry("in spans of 3 s", "reset_span", int64(0), 3*telem.Second),
+			Entry("in spans of 3 s and chunks of 2", "reset_span_2", int64(2),
+				3*telem.Second),
 		)
 
 		DescribeTable(
