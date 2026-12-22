@@ -629,8 +629,8 @@ var _ = Describe("Preloads", func() {
 			Expect(to.Unclaimed(6)).To(Succeed())
 			Expect(from.Unclaimed(6)).To(MatchError(claim.ErrHeld))
 			Expect(to.ClaimFrom(ctx, 40)).To(Succeed())
-			_, err := s.OpenWriter(ctx, clockWriter(45, false, 6))
-			Expect(err).To(MatchError(claim.ErrHeld))
+			Expect(s.OpenWriter(ctx, clockWriter(45, false, 6))).
+				Error().To(MatchError(claim.ErrHeld))
 		})
 
 		It(

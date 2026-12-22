@@ -488,6 +488,231 @@ var _ = Describe("Read task", func() {
 		},
 	)
 
+	Describe("A stored channel with no index channel", func() {
+		// besides returns a message that reads /ts, /v, and /w, and the records that
+		// read them into index, data, and bare.
+		besides := func(
+			ctx context.Context,
+			index, data, bare channel.Channel,
+		) []kafka.ReadRecord {
+			GinkgoHelper()
+			m := jsonMessage("Reading", nil,
+				jsonField(
+					"ts",
+					"/ts",
+					icd.TimestampJSONField{TimeFormat: payload.TimeFormatUnixNs},
+				),
+				jsonField("v", "/v", icd.FloatJSONField{}),
+				jsonField("w", "/w", icd.FloatJSONField{}),
+			)
+			return []kafka.ReadRecord{record("", createICD(ctx, m), icd.ReadMessage{
+				Message: m.Key,
+				Bindings: []icd.ReadBinding{
+					bind(m, 0, index), bind(m, 1, data), bind(m, 2, bare),
+				},
+			})}
+		}
+
+		It("Should store its samples beside a channel with an index channel",
+			func(ctx SpecContext) {
+				index, data := createIndexed(ctx, telem.Float64T)
+				bare := createBare(ctx)
+				dev := createCluster(ctx, clusterProperties())
+				topic := newTopic()
+				dt, t := configure(ctx, kafka.ReadConfig{
+					Device: new(dev.Key),
+					Topics: oneTopic(topic, besides(ctx, index, data, bare)),
+				})
+				start(ctx, dt, t)
+				value := map[string]any{"ts": 10e9, "v": 1.5, "w": 2.5}
+				produceAt(ctx, topic, 20_000, value)
+				Expect(floats(expectStored(ctx, data.Key(), 1))).
+					To(Equal([]float64{1.5}))
+				Expect(floats(expectStored(ctx, bare.Key(), 1))).
+					To(Equal([]float64{2.5}))
+				Expect(storedTimes(ctx, bare.Key())).
+					To(Equal([]telem.TimeStamp{20 * telem.SecondTS}))
+				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
+			},
+		)
+
+		It("Should keep the time of the record and skip its replay on a fresh group",
+			func(ctx SpecContext) {
+				m := stampedMessage("Reading", nil)
+				bare := createBare(ctx)
+				rm := icd.ReadMessage{
+					Message:  m.Key,
+					Time:     new(fieldKey(m, 0)),
+					Bindings: []icd.ReadBinding{bind(m, 1, bare)},
+				}
+				dev := createCluster(ctx, clusterProperties())
+				topic := newTopic()
+				cfg := kafka.ReadConfig{
+					Device: new(dev.Key),
+					Topics: oneTopic(topic, []kafka.ReadRecord{
+						record("", createICD(ctx, m), rm),
+					}),
+				}
+				dt, t := configure(ctx, cfg)
+				start(ctx, dt, t)
+				produceJSON(
+					ctx,
+					producer,
+					topic,
+					"",
+					map[string]any{"ts": 10e9, "v": 1},
+				)
+				produceJSON(
+					ctx,
+					producer,
+					topic,
+					"",
+					map[string]any{"ts": 11e9, "v": 2},
+				)
+				expectStored(ctx, bare.Key(), 2)
+				Expect(dt.Stop(ctx)).To(Succeed())
+
+				cfg.Group = "fresh-" + t.Key.String()
+				dt2, t2 := configure(ctx, cfg)
+				start(ctx, dt2, t2)
+				produceJSON(
+					ctx,
+					producer,
+					topic,
+					"",
+					map[string]any{"ts": 12e9, "v": 3},
+				)
+				Expect(floats(expectStored(ctx, bare.Key(), 3))).
+					To(Equal([]float64{1, 2, 3}))
+				Expect(storedTimes(ctx, bare.Key())).To(Equal([]telem.TimeStamp{
+					10 * telem.SecondTS, 11 * telem.SecondTS, 12 * telem.SecondTS,
+				}))
+				Expect(taskStatus(ctx, t2).Variant).To(Equal(status.VariantSuccess))
+			},
+		)
+
+		It("Should give each selection of a multiplexed record its own time",
+			func(ctx SpecContext) {
+				byteField := func(
+					name string,
+					bit uint16,
+					mux *icd.FieldKey,
+					values ...int32,
+				) icd.BinaryField {
+					return icd.BinaryField{Variant: icd.UnsignedBinaryField{
+						BinaryBaseField: icd.BinaryBaseField{
+							BaseField: icd.BaseField{
+								Key: uuid.New(), Name: name, Scale: 1,
+							},
+							StartBit:        bit,
+							BitLength:       8,
+							ByteOrder:       icd.ByteOrderLittleEndian,
+							Multiplexor:     mux,
+							MultiplexValues: values,
+						},
+					}}
+				}
+				mode := byteField("mode", 0, nil)
+				a := byteField("a", 8, new(mode.Base().Key), 1)
+				b := byteField("b", 8, new(mode.Base().Key), 2)
+				plain := byteField("plain", 16, nil)
+				fields := []icd.BinaryField{mode, a, b, plain}
+				m := icd.Message{
+					Key:     uuid.New(),
+					Name:    "Muxed",
+					Payload: icd.Payload{Variant: icd.BinaryPayload{Fields: fields}},
+				}
+				aCh := createBare(ctx)
+				bCh := createBare(ctx)
+				plainCh := createBare(ctx)
+				rm := icd.ReadMessage{Message: m.Key, Bindings: []icd.ReadBinding{
+					{Field: a.Base().Key, Channel: aCh.Key()},
+					{Field: b.Base().Key, Channel: bCh.Key()},
+					{Field: plain.Base().Key, Channel: plainCh.Key()},
+				}}
+				dev := createCluster(ctx, clusterProperties())
+				topic := newTopic()
+				dt, t := configure(ctx, kafka.ReadConfig{
+					Device: new(dev.Key),
+					Topics: oneTopic(topic, []kafka.ReadRecord{
+						record("", createICD(ctx, m), rm),
+					}),
+				})
+				start(ctx, dt, t)
+				for i, value := range [][]byte{{1, 5, 50}, {2, 6, 60}, {1, 7, 70}} {
+					rec := &kgo.Record{
+						Topic:     topic,
+						Value:     value,
+						Timestamp: time.Unix(int64(10+i), 0),
+					}
+					Expect(producer.ProduceSync(ctx, rec).FirstErr()).To(Succeed())
+				}
+				Expect(floats(expectStored(ctx, plainCh.Key(), 3))).
+					To(Equal([]float64{50, 60, 70}))
+				Expect(floats(stored(ctx, aCh.Key()))).To(Equal([]float64{5, 7}))
+				Expect(floats(stored(ctx, bCh.Key()))).To(Equal([]float64{6}))
+				Expect(storedTimes(ctx, plainCh.Key())).To(Equal([]telem.TimeStamp{
+					10 * telem.SecondTS, 11 * telem.SecondTS, 12 * telem.SecondTS,
+				}))
+				Expect(storedTimes(ctx, aCh.Key())).To(Equal([]telem.TimeStamp{
+					10 * telem.SecondTS, 12 * telem.SecondTS,
+				}))
+				Expect(storedTimes(ctx, bCh.Key())).
+					To(Equal([]telem.TimeStamp{11 * telem.SecondTS}))
+				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
+			},
+		)
+
+		It("Should skip a replay that only a later channel of the group holds",
+			func(ctx SpecContext) {
+				m := jsonMessage("Reading", nil,
+					jsonField(
+						"ts",
+						"/ts",
+						icd.TimestampJSONField{TimeFormat: payload.TimeFormatUnixNs},
+					),
+					jsonField("v", "/v", icd.FloatJSONField{}),
+					jsonField("w", "/w", icd.FloatJSONField{}),
+				)
+				ic := createICD(ctx, m)
+				kept := createBare(ctx)
+				added := createBare(ctx)
+				dev := createCluster(ctx, clusterProperties())
+				topic := newTopic()
+				config := func(bindings ...icd.ReadBinding) kafka.ReadConfig {
+					return kafka.ReadConfig{
+						Device: new(dev.Key),
+						Topics: oneTopic(topic, []kafka.ReadRecord{
+							record("", ic, icd.ReadMessage{
+								Message:  m.Key,
+								Time:     new(fieldKey(m, 0)),
+								Bindings: bindings,
+							}),
+						}),
+					}
+				}
+				dt, t := configure(ctx, config(bind(m, 1, kept)))
+				start(ctx, dt, t)
+				value := map[string]any{"ts": 10e9, "v": 1, "w": 10}
+				produceJSON(ctx, producer, topic, "", value)
+				expectStored(ctx, kept.Key(), 1)
+				Expect(dt.Stop(ctx)).To(Succeed())
+
+				cfg := config(bind(m, 2, added), bind(m, 1, kept))
+				cfg.Group = "fresh-" + t.Key.String()
+				dt2, t2 := configure(ctx, cfg)
+				start(ctx, dt2, t2)
+				value = map[string]any{"ts": 11e9, "v": 2, "w": 20}
+				produceJSON(ctx, producer, topic, "", value)
+				Expect(floats(expectStored(ctx, kept.Key(), 2))).
+					To(Equal([]float64{1, 2}))
+				Expect(floats(expectStored(ctx, added.Key(), 1))).
+					To(Equal([]float64{20}))
+				Expect(taskStatus(ctx, t2).Variant).To(Equal(status.VariantSuccess))
+			},
+		)
+	})
+
 	It("Should silently skip the replay of stored records on a fresh group",
 		func(ctx SpecContext) {
 			index, data := createIndexed(ctx, telem.Float64T)

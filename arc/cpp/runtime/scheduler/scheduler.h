@@ -53,9 +53,9 @@ using ErrorHandler = std::function<void(const ir::Node &, const x::errors::Error
 inline const ErrorHandler noop_handler = [](const ir::Node &,
                                             const x::errors::Error &) {};
 
-/// @brief the path of an active top-level scope: its label, then the label of each
-/// active step below it, down to a step that is not a sequence. A scope with no label
-/// adds nothing.
+/// @brief a path of an active top-level scope: its label, then the label of each
+/// active scope below it. A sequence adds its active step. A stage adds a path for each
+/// active scope in it. A scope with no label adds nothing.
 using Path = std::vector<std::string>;
 
 /// @brief receives the active paths of a program, as active_paths returns them.
@@ -345,26 +345,37 @@ public:
     /// equal deadlines, it holds the shortest span.
     [[nodiscard]] node::Deadline next_deadline() const { return this->min_deadline; }
 
-    /// @brief returns the path of each active top-level scope, in program order.
+    /// @brief returns the paths of each active top-level scope, in program order.
     [[nodiscard]] std::vector<Path> active_paths() const {
         std::vector<Path> out;
-        for (const auto &m: this->scopes[0].members) {
-            if (m.scope == NO_INDEX || !this->scopes[m.scope].active) continue;
-            Path path;
-            for (auto index = m.scope; index != NO_INDEX;) {
-                const ScopeState &sc = this->scopes[index];
-                if (!sc.ir.label.empty()) path.push_back(sc.ir.label);
-                if (sc.ir.mode != ir::ScopeMode::Sequential ||
-                    sc.active_step == NO_INDEX)
-                    break;
-                index = sc.members[sc.active_step].scope;
-            }
-            if (!path.empty()) out.push_back(std::move(path));
-        }
+        Path prefix;
+        for (const auto &m: this->scopes[0].members)
+            if (m.scope != NO_INDEX && this->scopes[m.scope].active)
+                this->paths_below(m.scope, prefix, out);
         return out;
     }
 
 private:
+    /// @brief appends to out each path of labels through the scope at index that is
+    /// longer than prefix, and returns true when it appends one.
+    bool paths_below(const size_t index, Path &prefix, std::vector<Path> &out) const {
+        const ScopeState &sc = this->scopes[index];
+        const bool labeled = !sc.ir.label.empty();
+        if (labeled) prefix.push_back(sc.ir.label);
+        bool deeper = false;
+        if (sc.ir.mode != ir::ScopeMode::Sequential) {
+            for (const auto &m: sc.members)
+                if (m.scope != NO_INDEX && this->scopes[m.scope].active)
+                    deeper = this->paths_below(m.scope, prefix, out) || deeper;
+        } else if (sc.active_step != NO_INDEX) {
+            const size_t step = sc.members[sc.active_step].scope;
+            if (step != NO_INDEX) deeper = this->paths_below(step, prefix, out);
+        }
+        if (!deeper && labeled) out.push_back(prefix);
+        if (labeled) prefix.pop_back();
+        return deeper || labeled;
+    }
+
     /// @brief passes the active paths to scope_handler when a scope changed this cycle
     /// and the paths differ from the last ones it received.
     void report_scopes() {

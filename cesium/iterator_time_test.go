@@ -237,7 +237,11 @@ var _ = Describe("Timed read", func() {
 			}
 		}
 		Expect(iter.Error()).To(Succeed())
-		var index, data, times []telem.TimeStamp
+		var (
+			index = make([]telem.TimeStamp, 0, fr.Get(timedIdx).Len())
+			data  = make([]telem.TimeStamp, 0, fr.Get(timedData).Len())
+			times = make([]telem.TimeStamp, 0, fr.Get(timedData).Len())
+		)
 		for _, s := range fr.Get(timedIdx).Series {
 			index = append(index, s.Unmarshal[telem.TimeStamp]()...)
 		}

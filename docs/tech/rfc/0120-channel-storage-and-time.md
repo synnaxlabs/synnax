@@ -773,6 +773,9 @@ writer.write({"time": sy.TimeStamp.now(), "temperature": 20.0})
   clock. The wait ends with the open's error only when no open session of the source can
   still write that stamp. A write that holds `"time"` fails, and so does an open whose
   `start` is not a sample of the source, or whose source times itself (hard rule 4).
+  Until Phase 50, an open that mixes channels with and without an index channel fails
+  too: storage names each group of a writer by its clock, and both groups would take the
+  source's clock.
 - **Pause moves**: Only an adaptive group moves a channel. The channels that reach P
   pauses (64) together, with one last present frame, move to one clock (RFC 0121 §5.8).
   Cesium then stores the group's stamps on that clock for each frame that holds one of
@@ -1000,11 +1003,11 @@ continuation. A partial group from a task fails loud, as a partial index group d
 | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Driver read task: NI, LabJack, Modbus, EtherCAT, OPC UA    | One group of every enabled stored channel                                                                                                                                                                                     |
 | Driver state writer (`driver/common/write_task.h:258-269`) | One group of every state channel                                                                                                                                                                                              |
-| HTTP read, Kafka read, MQTT plain topics, both ICD readers | One group per message read                                                                                                                                                                                                    |
+| HTTP read, Kafka read, MQTT plain topics, both ICD readers | One group per message read, and one for each multiplexor selection of a binary message                                                                                                                                        |
 | MQTT Sparkplug                                             | One group per tag. A history fill writes the tag's group on its index clock until Phase 50 (`Group.Index`), as on `main`, and from Phase 50 on a new clock, since it writes before the live stamps: two files per tag and gap |
 | Sparkplug edge commands                                    | One writer per command, as today, with one group                                                                                                                                                                              |
 | Arc, Pluto control, the Python `Controller`                | §4.8                                                                                                                                                                                                                          |
-| The metrics service                                        | One adaptive group, `arrival_timed`, and no index channel from Phase 44                                                                                                                                                       |
+| The metrics service                                        | One adaptive group, `arrival_timed`, and no index channel from Phase 44. The metrics channels of an older release keep their index until Phase 50                                                                             |
 | Scripts                                                    | None: one adaptive group                                                                                                                                                                                                      |
 | Calculations, signals, statuses, task commands             | None: free or virtual channels                                                                                                                                                                                                |
 

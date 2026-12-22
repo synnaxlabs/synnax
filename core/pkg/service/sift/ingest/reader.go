@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -237,7 +238,7 @@ func (r *reader) stream(ctx context.Context, l *live) (err error) {
 	}
 	frames, dropped := l.forward()
 	r.arrive(dropped)
-	if err := r.catchUp(ctx, l); err != nil {
+	if err := r.catchUp(ctx, l, true); err != nil {
 		return err
 	}
 	r.live = true
@@ -253,7 +254,7 @@ func (r *reader) stream(ctx context.Context, l *live) (err error) {
 			}
 			// A writer streams a frame before it stores it, so a frame that streamed
 			// before the live stream opened can reach storage after every catch-up.
-			if err := r.catchUp(ctx, l); err != nil {
+			if err := r.catchUp(ctx, l, true); err != nil {
 				return err
 			}
 			if err := r.checkpoint(ctx, false); err != nil {
@@ -275,7 +276,7 @@ func (r *reader) stream(ctx context.Context, l *live) (err error) {
 func (r *reader) catchUpUntilShort(ctx context.Context, l *live) error {
 	for {
 		start := time.Now()
-		if err := r.catchUp(ctx, l); err != nil {
+		if err := r.catchUp(ctx, l, false); err != nil {
 			return err
 		}
 		if time.Since(start) < handoffWindow {
@@ -284,8 +285,9 @@ func (r *reader) catchUpUntilShort(ctx context.Context, l *live) error {
 	}
 }
 
-// catchUp sends the stored samples of every flow from its sent position.
-func (r *reader) catchUp(ctx context.Context, l *live) error {
+// catchUp sends the stored samples of every flow from its sent position. forwarded
+// tells whether l sends its frames on the forwarded channel.
+func (r *reader) catchUp(ctx context.Context, l *live, forwarded bool) error {
 	for _, f := range r.engine.flows {
 		if f.timed() {
 			if err := r.sendStored(ctx, f, telem.TimeStampMax, l); err != nil {
@@ -302,8 +304,14 @@ func (r *reader) catchUp(ctx context.Context, l *live) error {
 				r.arrive(l.take())
 				k := newKeyed(fr)
 				// A later value of a marked channel would move the reader past its
-				// earlier ones.
-				if r.carriesMarked(f, k) {
+				// earlier ones. Once l forwards its frames, the reader can take the
+				// frame that marks a channel after storage holds it, so every channel
+				// of fr counts.
+				if forwarded {
+					if err := r.sendBehind(ctx, f, carried(f, k)); err != nil {
+						return err
+					}
+				} else if r.carriesMarked(f, k) {
 					if err := r.sendMarked(ctx, f); err != nil {
 						return err
 					}
@@ -666,11 +674,32 @@ func (r *reader) carriesMarked(f flow, fr keyed) bool {
 	return false
 }
 
+// carried returns the data channels of f that hold a value in fr.
+func carried(f flow, fr keyed) set.Set[channel.Key] {
+	keys := set.New[channel.Key]()
+	for _, ch := range f.channels {
+		if len(fr[ch.Key()]) > 0 {
+			keys.Add(ch.Key())
+		}
+	}
+	return keys
+}
+
 // sendMarked sends the stored values of each channel of f that arrived without its
 // index, from its last value sent to the index position. It sends no other channel, so
 // Sift gets no value twice.
 func (r *reader) sendMarked(ctx context.Context, f flow) error {
-	keys := r.marks[f.index.Key()]
+	return r.sendBehind(ctx, f, r.marks[f.index.Key()])
+}
+
+// sendBehind sends the stored values of each channel of f in keys, from its last value
+// sent to the index position. Only storage sends the values before the index position,
+// so Sift gets no value twice.
+func (r *reader) sendBehind(
+	ctx context.Context,
+	f flow,
+	keys set.Set[channel.Key],
+) error {
 	end := r.sent[f.index.Key()]
 	for _, ch := range f.channels {
 		start := r.values[ch.Key()]

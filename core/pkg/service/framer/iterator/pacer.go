@@ -849,13 +849,15 @@ func (p *pacer) openPass(ctx context.Context, start, end telem.TimeStamp) error 
 			c.ended = true
 		}
 	}
+	var timeKeys calculator.TimeKeys
 	for i := range p.modules {
 		m := &p.modules[i]
 		calc, err := calculator.Open(ctx, calculator.Config{
-			Module: m.Module,
-			From:   m.from,
-			Until:  p.untilOf(m),
-			Load:   p.loadBefore(m.from),
+			Module:   m.Module,
+			TimeKeys: &timeKeys,
+			From:     m.from,
+			Until:    p.untilOf(m),
+			Load:     p.loadBefore(m.from),
 		})
 		if err != nil {
 			return err
@@ -1001,7 +1003,7 @@ func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, e
 				return framer.Frame{}, err
 			}
 			if kept {
-				out = calculator.AppendWritten(out, fr, from)
+				out = c.AppendWritten(out, fr, from)
 			}
 			if later.Count() == 0 {
 				break

@@ -399,6 +399,23 @@ var _ = Describe("Read task", func() {
 				Expect(stored(ctx, data[0]).Len()).To(BeZero())
 			},
 		)
+
+		It("Should stream a channel with no index when data saving is disabled",
+			func(ctx SpecContext) {
+				bare := createBare(ctx)
+				cfg := readConfig(ctx, dev, plainEntry(
+					"plant/bare3", field("temperature", bare, ""),
+				))
+				cfg["data_saving_disabled"] = true
+				streamer := stream(ctx, channel.Keys{bare.Key()})
+				t := start(ctx, cfg)
+				broker.publish("plant/bare3", "5", false)
+				Expect(streamer.receive().Get(bare.Key()).Series).
+					To(HaveExactElements(MatchSeriesData(telem.NewSeriesV(5.0))))
+				Expect(stored(ctx, bare).Len()).To(BeZero())
+				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
+			},
+		)
 	})
 
 	Describe("Rejected messages", func() {
@@ -538,6 +555,96 @@ var _ = Describe("Read task", func() {
 				stat := taskStatus(ctx, t)
 				Expect(stat.Variant).To(Equal(status.VariantSuccess))
 				Expect(stat.Details.Running).To(BeTrue())
+			},
+		)
+
+		It("Should store a channel with no index beside a channel with an index",
+			func(ctx SpecContext) {
+				_, data := createIndexed(ctx, telem.Float64T)
+				bare := createBare(ctx)
+				before := telem.Now()
+				t := start(ctx, readConfig(ctx, dev, plainEntry(
+					"plant/bare1", field("v", data[0], "/v"), field("w", bare, "/w"),
+				)))
+				broker.publish("plant/bare1", `{"v":1.5,"w":2.5}`, false)
+				Eventually(func() int64 { return stored(ctx, bare).Len() }).
+					Should(BeEquivalentTo(1))
+				Expect(stored(ctx, bare)).To(MatchSeriesData(telem.NewSeriesV(2.5)))
+				Expect(stored(ctx, data[0])).
+					To(MatchSeriesData(telem.NewSeriesV(1.5)))
+				Expect(storedTimes(ctx, bare)).To(HaveExactElements(And(
+					BeNumerically(">=", before), BeNumerically("<=", telem.Now()),
+				)))
+				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
+			},
+		)
+
+		It("Should keep the payload time of a channel with no index, and skip a "+
+			"retained message that its stored data holds",
+			func(ctx SpecContext) {
+				bare := createBare(ctx)
+				stamp := createVirtual(ctx, telem.TimestampT)
+				time := field("time", stamp, "/ts")
+				time["time_format"] = "unix_sec"
+				entry := plainEntry("plant/bare2", time, field("v", bare, "/v"))
+				entry["index"] = "time"
+				t := newTask(
+					ctx, rackKey, mqtt.ReadTaskType, readConfig(ctx, dev, entry),
+				)
+				first := run(ctx, t)
+				broker.publish("plant/bare2", `{"ts":10,"v":1}`, false)
+				broker.publish("plant/bare2", `{"ts":20,"v":2}`, true)
+				Eventually(func() int64 { return stored(ctx, bare).Len() }).
+					Should(BeEquivalentTo(2))
+				Expect(first.Exec(ctx, task.Command{Type: "stop", Key: "stop"})).
+					To(Succeed())
+				run(ctx, t)
+				broker.publish("plant/bare2", `{"ts":30,"v":3}`, false)
+				Eventually(func() int64 { return stored(ctx, bare).Len() }).
+					Should(BeEquivalentTo(3))
+				Expect(stored(ctx, bare)).
+					To(MatchSeriesData(telem.NewSeriesV[float64](1, 2, 3)))
+				Expect(storedTimes(ctx, bare)).To(Equal([]telem.TimeStamp{
+					10 * telem.SecondTS, 20 * telem.SecondTS, 30 * telem.SecondTS,
+				}))
+				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
+			},
+		)
+
+		It("Should skip a retained message that only a later channel of a group with "+
+			"no index holds",
+			func(ctx SpecContext) {
+				kept := createBare(ctx)
+				added := createBare(ctx)
+				stamp := createVirtual(ctx, telem.TimestampT)
+				config := func(fields ...map[string]any) msgpack.EncodedJSON {
+					GinkgoHelper()
+					time := field("time", stamp, "/ts")
+					time["time_format"] = "unix_sec"
+					entry := plainEntry(
+						"plant/bare4", append([]map[string]any{time}, fields...)...,
+					)
+					entry["index"] = "time"
+					return readConfig(ctx, dev, entry)
+				}
+				first := run(ctx, newTask(
+					ctx, rackKey, mqtt.ReadTaskType, config(field("v", kept, "/v")),
+				))
+				broker.publish("plant/bare4", `{"ts":20,"v":1,"w":10}`, true)
+				Eventually(func() int64 { return stored(ctx, kept).Len() }).
+					Should(BeEquivalentTo(1))
+				Expect(first.Exec(ctx, task.Command{Type: "stop", Key: "stop"})).
+					To(Succeed())
+				t := start(
+					ctx, config(field("w", added, "/w"), field("v", kept, "/v")),
+				)
+				broker.publish("plant/bare4", `{"ts":30,"v":2,"w":20}`, false)
+				Eventually(func() int64 { return stored(ctx, added).Len() }).
+					Should(BeEquivalentTo(1))
+				Expect(stored(ctx, kept)).
+					To(MatchSeriesData(telem.NewSeriesV[float64](1, 2)))
+				Expect(stored(ctx, added)).To(MatchSeriesData(telem.NewSeriesV(20.0)))
+				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
 			},
 		)
 

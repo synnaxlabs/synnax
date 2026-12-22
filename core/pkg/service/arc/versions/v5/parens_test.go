@@ -24,6 +24,23 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
+// textOf returns the text of b, failing the spec when b is not text-mode.
+func textOf(b v5.Base) text.Text {
+	GinkgoHelper()
+	src, ok := b.Source.Variant.(v5.TextSource)
+	Expect(ok).To(BeTrue(), "expected a text source, got %T", b.Source.Variant)
+	return src.Text
+}
+
+// textArc returns an automation that holds t as its text.
+func textArc(t text.Text) v5.Arc {
+	return v5.Arc{Variant: v5.AutomationArc{Base: v5.Base{
+		Key:    uuid.New(),
+		Name:   "arc",
+		Source: v5.Source{Variant: v5.TextSource{Text: t}},
+	}}}
+}
+
 const (
 	gapText   = "func greet (text str) str {\n    return text\n}"
 	touchText = "func greet(text str) str {\n    return text\n}"

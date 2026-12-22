@@ -13,6 +13,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Select } from "@synnaxlabs/lyra/select";
@@ -30,7 +31,8 @@ const path = Channel.formPath;
 
 const INDEX_QUERY: Channel.ListQuery = { where: { isIndex: { eq: true } } };
 
-const INDEX_TRIGGER_PROPS = { placeholder: "None" } as const;
+/** Selects no index. As the zero key, it names no channel for the select to read. */
+const NO_INDEX: channel.Key = 0;
 
 type Kind = "data" | "index" | "virtual";
 
@@ -61,7 +63,7 @@ const Create = ({ close, group }: Modals.ContentProps<CreateParams, void>) => {
   const handleKindChange = (next: Kind) => {
     form.set(path.isIndex, next === "index");
     form.set(path.virtual, next === "virtual");
-    if (next !== "data") form.set(path.index, 0);
+    if (next !== "data") form.set(path.index, NO_INDEX);
     if (next === "index") form.set(path.dataType, DataType.TIMESTAMP.toString());
     else if (isIndex) form.set(path.dataType, Channel.ZERO_FORM_VALUES.dataType);
   };
@@ -118,10 +120,20 @@ const Create = ({ close, group }: Modals.ContentProps<CreateParams, void>) => {
             {({ value, onChange }) => (
               <Channel.SelectSingle
                 value={value}
-                onChange={(key: channel.Key | null) => onChange(key ?? 0)}
+                onChange={(key: channel.Key | null) => onChange(key ?? NO_INDEX)}
                 query={INDEX_QUERY}
-                triggerProps={INDEX_TRIGGER_PROPS}
+                // The No index option brings its own icon.
+                icon={value === NO_INDEX ? undefined : <Icon.Time />}
                 allowNone
+                footer={
+                  <>
+                    <Menu.Divider />
+                    <Select.Item<channel.Key> itemKey={NO_INDEX} textValue="No index">
+                      <Icon.None />
+                      No index
+                    </Select.Item>
+                  </>
+                }
               />
             )}
           </Form.Field>

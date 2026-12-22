@@ -264,7 +264,7 @@ func (s *session) endShared(ctx context.Context, indexes channel.Keys) (bool, er
 		if !slices.Contains(indexes, channel.Key(c.clock)) {
 			continue
 		}
-		writes, refused := s.gates.endsDomain(c.clock)
+		writes, refused := c.decideEnd(s.gates.endsDomain)
 		lacks := slices.ContainsFunc(c.member.keys, s.lacks)
 		switch {
 		case !writes:

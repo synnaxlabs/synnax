@@ -10,11 +10,16 @@
 package iterator_test
 
 import (
+	"bytes"
+	"math"
+	"os"
 	"slices"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -22,6 +27,9 @@ import (
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -51,16 +59,44 @@ func span(first, last float64) []float64 {
 	return out
 }
 
+// overwrite puts the stamps to in the place of the stamps from in the files of ch.
+func overwrite(disk fs.FS, ch channel.Channel, from, to []telem.TimeStamp) {
+	GinkgoHelper()
+	dir := MustSucceed(disk.Sub("cesium/" + ch.Key().String()))
+	found := 0
+	for _, info := range MustSucceed(dir.List("")) {
+		at := bytes.Index(
+			MustSucceed(fs.ReadFile(dir, info.Name())),
+			telem.NewSeries(from).Data,
+		)
+		if at < 0 {
+			continue
+		}
+		found++
+		file := MustSucceed(dir.Open(info.Name(), os.O_RDWR))
+		MustSucceed(file.WriteAt(telem.NewSeries(to).Data, int64(at)))
+		Expect(file.Close()).To(Succeed())
+	}
+	Expect(found).To(Equal(1))
+}
+
 var _ = Describe("Pacer", Ordered, func() {
 	var (
 		node        testutil.Node
 		iteratorSvc *iterator.Service
 		channelSvc  *channel.Service
 		creator     calctestutil.Creator
+		// disk holds the stored samples of node.
+		disk fs.FS
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		node = testutil.NewNode(ctx)
+		disk = fs.NewMem()
+		store := DeferClose(storagetestutil.OpenLayer(
+			GinkgoT().Context(),
+			storage.LayerConfig{TSFS: disk},
+		))
+		node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: store.Layer})
 		var calcSvc *calculation.Service
 		iteratorSvc, channelSvc, calcSvc = openServices(ctx, node)
 		creator = calctestutil.Creator{
@@ -159,6 +195,19 @@ var _ = Describe("Pacer", Ordered, func() {
 	}
 	stamps := func(series []telem.Series) []telem.TimeStamp {
 		return merged(series).Unmarshal[telem.TimeStamp]()
+	}
+	// outputStamps returns the stamps of the samples of key in out.
+	outputStamps := func(
+		out map[channel.Key][]telem.Series,
+		key channel.Key,
+	) []telem.TimeStamp {
+		var fr framer.Frame
+		for k, series := range out {
+			for _, s := range series {
+				fr = fr.Append(k, s)
+			}
+		}
+		return stamps(fr.TimeOf(key).Series)
 	}
 
 	Describe("Two clocks", func() {
@@ -290,6 +339,109 @@ var _ = Describe("Pacer", Ordered, func() {
 			))
 			Expect(stamps(timeOf(out, calc.Key()))).To(Equal(stampsAt(span(3, 9)...)))
 		})
+
+		It("Should give a read that starts after the first sample the full read's "+
+			"values of a join on one clock", func(ctx SpecContext) {
+			fast, _ := create(ctx, "same_fast", span(1, 10), seconds)
+			MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "same_scaled",
+				Expression: "return same_fast * 2",
+			}))
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "same",
+				Expression: "return same_fast + same_scaled",
+				Primary:    new(fast.Key()),
+			}))
+			out := read(ctx, iterator.Config{
+				Keys:   []channel.Key{calc.Key()},
+				Bounds: telem.TimeRange{Start: secs(3), End: secs(10)},
+			}, iterator.AutoSpan)
+			Expect(values(out[calc.Key()])).To(Equal(
+				[]float32{9, 12, 15, 18, 21, 24, 27},
+			))
+			Expect(stamps(timeOf(out, calc.Key()))).To(Equal(stampsAt(span(3, 9)...)))
+		})
+
+		DescribeTable("Should give each stamp of an index once to a calculation of it "+
+			"beside a join that holds stamps across a gap",
+			func(ctx SpecContext, prefix string, joinFirst bool) {
+				fast, index := create(ctx, prefix+"_fast", span(1, 4), seconds)
+				write(ctx, index, fast, span(11, 14), seconds)
+				create(ctx, prefix+"_slow", []float64{0.5, 10.5}, tens)
+				joined := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       prefix + "_joined",
+					Expression: "return " + prefix + "_fast + " + prefix + "_slow",
+					Primary:    new(fast.Key()),
+				}))
+				ticks := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       prefix + "_ticks",
+					Expression: "return f32(" + prefix + "_fast_time) / 1000000000.0",
+				}))
+				keys := []channel.Key{joined.Key(), ticks.Key()}
+				if !joinFirst {
+					slices.Reverse(keys)
+				}
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:   keys,
+					Bounds: telem.TimeRangeMax,
+				}))
+				Expect(iter.SeekFirst()).To(BeTrue())
+				out := make(map[channel.Key][]telem.Series)
+				// A Next over the gap finds no samples and returns false.
+				found := make([]bool, 0, 7)
+				for range 7 {
+					found = append(found, iter.Next(2*telem.Second))
+					for key, s := range iter.Value().Entries() {
+						out[key] = append(out[key], s)
+					}
+				}
+				Expect(iter.Close()).To(Succeed())
+				Expect(found).To(Equal(
+					[]bool{true, true, false, false, false, true, true},
+				))
+				// A float32 holds no exact count of nanoseconds.
+				ticked := values(out[ticks.Key()])
+				for i, v := range ticked {
+					ticked[i] = float32(math.Round(float64(v)))
+				}
+				Expect(ticked).To(Equal(
+					[]float32{1, 2, 3, 4, 11, 12, 13, 14},
+				))
+				Expect(values(out[joined.Key()])).To(Equal(
+					[]float32{6, 7, 8, 9, 116, 117, 118, 119},
+				))
+				Expect(outputStamps(out, joined.Key())).To(Equal(
+					stampsAt(append(span(1, 4), span(11, 14)...)...),
+				))
+			},
+			Entry("that comes first", "copies_first", true),
+			Entry("that comes last", "copies_last", false),
+		)
+
+		It("Should read a stored clock whose stamps fall to its end", func(
+			ctx SpecContext,
+		) {
+			fast, index := create(ctx, "fall_fast", span(1, 4), seconds)
+			// A writer of today refuses stamps that fall, but a store of an older
+			// release can hold them. The next domain starts inside the fall.
+			overwrite(disk, index, stampsAt(1, 2, 3, 4), stampsAt(1, 30, 31, 4))
+			write(ctx, index, fast, span(20, 23), seconds)
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "fall",
+				Expression: "return fall_fast * 2",
+			}))
+			out := read(ctx, iterator.Config{
+				Keys: []channel.Key{calc.Key()},
+			}, iterator.AutoSpan)
+			// A calculation gives the samples of one chunk in the order of their
+			// stamps.
+			Expect(stamps(timeOf(out, calc.Key()))).To(Equal(
+				stampsAt(1, 4, 30, 31, 20, 21, 22, 23),
+			))
+			Expect(values(out[calc.Key()])).To(Equal(
+				[]float32{2, 8, 4, 6, 40, 42, 44, 46},
+			))
+		}, NodeTimeout(time.Minute))
 
 		It("Should give a latest read the held sample of a calculated input", func(
 			ctx SpecContext,
@@ -449,6 +601,48 @@ var _ = Describe("Pacer", Ordered, func() {
 			},
 			Entry("with the fast input as the primary", "chunks_fast_primary", false),
 			Entry("with the slow input as the primary", "chunks_slow_primary", true),
+		)
+
+		DescribeTable("Should give every value of a join on a primary with gaps",
+			func(ctx SpecContext, prefix string, nested bool) {
+				primary := span(1, 4)
+				fast, index := create(ctx, prefix+"_fast", primary, seconds)
+				for _, start := range []float64{11, 21, 31} {
+					write(ctx, index, fast, span(start, start+3), seconds)
+					primary = append(primary, span(start, start+3)...)
+				}
+				create(ctx, prefix+"_slow", []float64{0.5, 10.5, 20.5, 30.5}, tens)
+				double := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       prefix + "_double",
+					Expression: "return " + prefix + "_fast * 2",
+				}))
+				calc := calctestutil.Calculation{
+					Name:       prefix,
+					Expression: "return " + prefix + "_fast + " + prefix + "_slow",
+					Primary:    new(fast.Key()),
+				}
+				scale := float32(1)
+				if nested {
+					calc.Expression = "return " + prefix + "_double + " + prefix + "_slow"
+					calc.Primary, scale = new(double.Key()), 2
+				}
+				joined := MustSucceed(creator.Create(ctx, calc))
+				got := read(ctx, iterator.Config{
+					Keys: []channel.Key{double.Key(), joined.Key()},
+				}, telem.TimeSpanMax)
+				doubled := make([]float32, len(primary))
+				want := make([]float32, len(primary))
+				for i, s := range primary {
+					held := 10*float64(int(s)/10) + 0.5
+					doubled[i] = float32(2 * s)
+					want[i] = scale*float32(s) + float32(10*held)
+				}
+				Expect(values(got[double.Key()])).To(Equal(doubled))
+				Expect(values(got[joined.Key()])).To(Equal(want))
+				Expect(outputStamps(got, joined.Key())).To(Equal(stampsAt(primary...)))
+			},
+			Entry("beside another calculation of the primary", "gaps_beside", false),
+			Entry("that is a calculation", "gaps_nested", true),
 		)
 
 		It("Should give the latest value at the primary's last stamp", func(

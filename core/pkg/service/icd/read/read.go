@@ -620,6 +620,21 @@ func selectionOf(f icd.BinaryField) selection {
 	}
 }
 
+// selectionIn returns the selection of the field key of p. It is zero for a payload
+// that is not binary, which has no multiplexors.
+func selectionIn(p icd.Payload, key icd.FieldKey) selection {
+	b, ok := p.Variant.(icd.BinaryPayload)
+	if !ok {
+		return selection{}
+	}
+	for _, f := range b.Fields {
+		if f.Base().Key == key {
+			return selectionOf(f)
+		}
+	}
+	return selection{}
+}
+
 func (s selection) equal(o selection) bool {
 	return s.multiplexor == o.multiplexor && slices.Equal(s.values, o.values)
 }

@@ -75,6 +75,15 @@ func (s *Server) Hover(
 				},
 			}, nil
 		}
+		// Only a call knows the member, so each segment hovers the parameter.
+		if param := scope.BodyInput(p.name.Head); param != nil {
+			return &protocol.Hover{
+				Contents: &protocol.MarkupContent{
+					Kind:  protocol.MarkupKindMarkdown,
+					Value: s.symbolHover(param, ""),
+				},
+			}, nil
+		}
 		if !importsModule(ctx, scope, p.name.Head) {
 			return nil, nil
 		}
@@ -303,12 +312,6 @@ var keywordDocs = map[string]string{
 		),
 		doc.Divider(),
 		doc.Code("arc", "stage first() {\n    pressure > 500 => next\n}"),
-	).Render(),
-	parser.LiteralINLINE: doc.New(
-		doc.TitleWithKind(parser.LiteralINLINE, "Keyword"),
-		doc.Paragraph("Runs a copy of a stage or sequence in this place."),
-		doc.Divider(),
-		doc.Code("arc", "stage main() {\n    inline watch(500)\n}"),
 	).Render(),
 	parser.LiteralI8: intTypeDoc(
 		parser.LiteralI8,

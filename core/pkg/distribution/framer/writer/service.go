@@ -476,8 +476,8 @@ func (s *Service) Open(ctx context.Context, cfgs ...Config) (*Writer, error) {
 		confluence.RecoverWithErrOnPanic(),
 	)
 	return &Writer{
+		Clocks:    picked,
 		cfg:       cfg,
-		picked:    picked,
 		requests:  req,
 		responses: res,
 		shutdown:  signal.NewHardShutdown(sCtx, cancel),

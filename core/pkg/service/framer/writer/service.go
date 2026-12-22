@@ -183,7 +183,7 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Writer, error) {
 	if err != nil {
 		return nil, err
 	}
-	seg, err := s.NewStream(ctx, resolved)
+	seg, picked, err := s.NewTimedStream(ctx, resolved)
 	if err != nil {
 		return nil, err
 	}
@@ -203,6 +203,7 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Writer, error) {
 	)
 	return &Writer{
 		cfg:       resolved,
+		picked:    picked,
 		requests:  req,
 		responses: res,
 		shutdown:  signal.NewHardShutdown(sCtx, cancel),

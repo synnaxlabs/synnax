@@ -12,6 +12,7 @@ package calculator_test
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/onsi/gomega/types"
 	stlstrings "github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
@@ -32,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/calculator"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -123,10 +126,14 @@ var _ = Describe("Calculator", Ordered, func() {
 			})).To(Succeed())
 		}
 		out := MustSucceed(creator.Create(ctx, calc))
+		record := MustSucceed(creator.CalculationOf(ctx, out.Key()))
 		mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
 			ChannelService: channelSvc,
 			Channel:        out,
-			Calculation:    MustSucceed(creator.CalculationOf(ctx, out.Key())),
+			Calculation:    record,
+			Clocks: MustSucceed(
+				creator.Calculation.Clocks(ctx, db, record.Reads),
+			),
 		}))
 		return MustOpenContext(calculator.Open(
 			ctx,
@@ -1837,6 +1844,11 @@ var _ = Describe("Calculator", Ordered, func() {
 	})
 
 	Describe("Group", func() {
+		// graph is the config that the calculators of one graph share.
+		var graph calculator.Config
+		BeforeEach(func() {
+			graph = calculator.Config{TimeKeys: new(calculator.TimeKeys)}
+		})
 		It(
 			"Should aggregate ReadFrom keys from all calculators",
 			func(ctx SpecContext) {
@@ -1857,12 +1869,12 @@ var _ = Describe("Calculator", Ordered, func() {
 					Name:       UniqueChannelName(),
 					DataType:   telem.Int64T,
 					Expression: fmt.Sprintf("return %s + 1", b1[0].Name),
-				})
+				}, graph)
 				calc2, _ := open(ctx, nil, &b2, calctestutil.Calculation{
 					Name:       UniqueChannelName(),
 					DataType:   telem.Int64T,
 					Expression: fmt.Sprintf("return %s * 2", b2[0].Name),
-				})
+				}, graph)
 				g := calculator.Group{calc1, calc2}
 				keys := g.ReadFrom()
 				Expect(keys).To(HaveLen(3))
@@ -1886,12 +1898,12 @@ var _ = Describe("Calculator", Ordered, func() {
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
 				Expression: fmt.Sprintf("return %s + 1", base[0].Name),
-			})
+			}, graph)
 			calc2, c2 := open(ctx, nil, nil, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
 				Expression: fmt.Sprintf("return %s * 2", base[0].Name),
-			})
+			}, graph)
 			g := calculator.Group{calc1, calc2}
 			stamps := telem.NewSeriesSecondsTSV(1, 2)
 			output, changed := g.Next(ctx, clocked(frame.NewMulti(
@@ -1903,6 +1915,237 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(output.Get(c2.Key()).Series).To(HaveLen(1))
 			Expect(output.Get(idx[0].Key()).Series).
 				To(ConsistOf(MatchSeriesData(stamps)))
+		})
+
+		It(
+			"Should give each output of a filtered input that grows past its mask its stamps",
+			func(ctx SpecContext) {
+				idx := []channel.Channel{{
+					Name:     UniqueChannelName(),
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				}}
+				base := []channel.Channel{{
+					Name:     UniqueChannelName(),
+					DataType: telem.Int64T,
+				}}
+				calc, out := open(ctx, &idx, &base, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: fmt.Sprintf("return %s + 1", base[0].Name),
+				}, graph)
+				reader, read := open(ctx, nil, nil, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: fmt.Sprintf("return %s + 1", out.Name),
+				}, graph)
+				stamps := telem.NewSeriesSecondsTSV(1, 2)
+				input := clocked(frame.NewMulti(
+					[]channel.Key{idx[0].Key(), base[0].Key()},
+					[]telem.Series{stamps, telem.NewSeriesV[int64](10, 20)},
+				))
+				// A mask holds 128 entries: the output fits, and its time does not.
+				for i := range uint32(125) {
+					input = input.Append(
+						channel.Key(math.MaxUint32-i),
+						telem.NewSeriesV[int64](0),
+					)
+				}
+				input = input.KeepKeys(set.New(idx[0].Key(), base[0].Key()))
+				output, changed := calculator.Group{calc, reader}.
+					Next(ctx, input, saveReport)
+				Expect(changed).To(BeTrue())
+				Expect(output.Count()).To(Equal(3))
+				Expect(output.Get(out.Key()).Series).
+					To(ConsistOf(MatchSeriesDataV[int64](11, 21)))
+				Expect(output.Get(read.Key()).Series).
+					To(ConsistOf(MatchSeriesDataV[int64](12, 22)))
+				Expect(output.Get(idx[0].Key()).Series).
+					To(ConsistOf(MatchSeriesData(stamps)))
+				for _, s := range output.Entries() {
+					Expect(s.Clock).To(Equal(uint32(idx[0].Key())))
+				}
+			},
+		)
+
+		It("Should keep the time of an output off the clock until it leaves the graph",
+			func(ctx SpecContext) {
+				idx := []channel.Channel{{
+					Name:     UniqueChannelName(),
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				}}
+				base := []channel.Channel{{
+					Name:     UniqueChannelName(),
+					DataType: telem.Int64T,
+				}}
+				calc1, c1 := open(ctx, &idx, &base, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: fmt.Sprintf("return %s + 1", base[0].Name),
+				}, graph)
+				calc2, c2 := open(ctx, nil, nil, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: fmt.Sprintf("return %s * 2", c1.Name),
+				}, graph)
+				var (
+					clock  = idx[0].Key()
+					stamps = telem.NewSeriesSecondsTSV(1, 2)
+					input  = clocked(frame.NewMulti(
+						[]channel.Key{clock, base[0].Key()},
+						[]telem.Series{stamps, telem.NewSeriesV[int64](10, 20)},
+					))
+				)
+				first, changed := MustSucceed2(calc1.Next(ctx, input, input))
+				Expect(changed).To(BeTrue())
+				both, changed := MustSucceed2(calc2.Next(ctx, first, first))
+				Expect(changed).To(BeTrue())
+				Expect(both.Get(clock).Series).To(HaveLen(1))
+				own := both.Get(c1.Key()).Series[0].Clock
+				Expect(own).ToNot(Equal(uint32(clock)))
+				Expect(channel.Key(own).Lease()).To(BeZero())
+				Expect(both.Get(c2.Key()).Series[0].Clock).ToNot(Equal(own))
+
+				out := calc1.AppendWritten(frame.Frame{}, first, len(input.RawKeys()))
+				out = calc2.AppendWritten(out, both, len(first.RawKeys()))
+				Expect(out.Get(clock).Series).To(ConsistOf(MatchSeriesData(stamps)))
+				Expect(out.Get(c1.Key()).Series).
+					To(ConsistOf(MatchSeriesDataV[int64](11, 21)))
+				Expect(out.Get(c2.Key()).Series).
+					To(ConsistOf(MatchSeriesDataV[int64](22, 42)))
+				Expect(out.Count()).To(Equal(3))
+				for _, s := range out.Entries() {
+					Expect(s.Clock).To(Equal(uint32(clock)))
+				}
+			},
+		)
+
+		Describe("A primary with no index", func() {
+			const first, second = channel.Key(7<<20 | 1), channel.Key(7<<20 | 2)
+			var (
+				base         channel.Channel
+				calc, reader *calculator.Calculator
+				out, read    channel.Channel
+			)
+			BeforeEach(func(ctx SpecContext) {
+				base = channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Int64T,
+				}
+				Create(ctx, db, channelSvc, &base)
+				calc, out = open(ctx, nil, nil, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: fmt.Sprintf("return %s + 1", base.Name),
+				}, graph)
+				reader, read = open(ctx, nil, nil, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: fmt.Sprintf("return %s * 2", out.Name),
+				}, graph)
+			})
+			// on returns a frame with a sample of base for each of seconds, on clock.
+			on := func(clock channel.Key, seconds ...telem.TimeStamp) frame.Frame {
+				stamps := telem.NewSeriesSecondsTSV(slices.Clone(seconds)...)
+				values := make([]int64, len(seconds))
+				for i, sec := range seconds {
+					values[i] = int64(sec)
+				}
+				data := telem.NewSeries(values)
+				stamps.Alignment = telem.NewAlignment(uint32(seconds[0]), 0)
+				data.Alignment = stamps.Alignment
+				stamps.Clock, data.Clock = uint32(clock), uint32(clock)
+				return frame.NewMulti(
+					[]channel.Key{clock, base.Key()},
+					[]telem.Series{stamps, data},
+				)
+			}
+			// expectOn asserts that output holds one series of out and one of read,
+			// with values, and one time series, all on clock.
+			expectOn := func(
+				output frame.Frame,
+				clock channel.Key,
+				stamps telem.Series,
+				outValues, readValues []int64,
+			) {
+				GinkgoHelper()
+				Expect(output.Count()).To(Equal(3))
+				Expect(output.Get(clock).Series).
+					To(ConsistOf(MatchSeriesData(stamps)))
+				Expect(output.Get(out.Key()).Series).
+					To(ConsistOf(MatchSeriesDataV(outValues...)))
+				Expect(output.Get(read.Key()).Series).
+					To(ConsistOf(MatchSeriesDataV(readValues...)))
+				for _, s := range output.Entries() {
+					Expect(s.Clock).To(Equal(uint32(clock)))
+				}
+			}
+
+			It("Should follow its clock through a calculation of a calculation", func(
+				ctx SpecContext,
+			) {
+				g := calculator.Group{calc, reader}
+				output, changed := g.Next(ctx, on(first, 1, 2), saveReport)
+				Expect(changed).To(BeTrue())
+				expectOn(output, first, telem.NewSeriesSecondsTSV(1, 2),
+					[]int64{2, 3}, []int64{4, 6})
+				output, changed = g.Next(ctx, on(second, 3, 4), saveReport)
+				Expect(changed).To(BeTrue())
+				expectOn(output, second, telem.NewSeriesSecondsTSV(3, 4),
+					[]int64{4, 5}, []int64{8, 10})
+				output, changed = g.Next(ctx, on(first, 5), saveReport)
+				Expect(changed).To(BeTrue())
+				expectOn(output, first, telem.NewSeriesSecondsTSV(5),
+					[]int64{6}, []int64{12})
+			})
+
+			It("Should resolve the clock of each of two steps that share a frame", func(
+				ctx SpecContext,
+			) {
+				one, two := on(first, 1, 2), on(second, 3, 4)
+				shared := frame.Frame{}.Extend(one).Extend(two)
+				inputs := len(shared.RawKeys())
+				shared, _ = MustSucceed2(calc.Next(ctx, one, shared))
+				middle := len(shared.RawKeys())
+				shared, _ = MustSucceed2(calc.Next(ctx, two, shared))
+				outputs := shared.Get(out.Key()).Series
+				Expect(outputs).To(HaveLen(2))
+				Expect(outputs[0].Clock).ToNot(Equal(outputs[1].Clock))
+
+				for i, want := range []struct {
+					clock  channel.Key
+					from   int
+					to     int
+					stamps telem.Series
+					values []int64
+				}{
+					{first, inputs, middle, telem.NewSeriesSecondsTSV(1, 2), []int64{4, 6}},
+					{
+						second,
+						middle,
+						len(shared.RawKeys()),
+						telem.NewSeriesSecondsTSV(3, 4),
+						[]int64{8, 10},
+					},
+				} {
+					var in frame.Frame
+					for j := want.from; j < want.to; j++ {
+						in = in.Append(shared.RawKeyAt(j), shared.RawSeriesAt(j))
+					}
+					Expect(
+						in.Get(out.Key()).Series[0].Clock,
+					).To(Equal(outputs[i].Clock))
+					from := len(shared.RawKeys())
+					shared, _ = MustSucceed2(reader.Next(ctx, in, shared))
+					output := reader.AppendWritten(frame.Frame{}, shared, from)
+					Expect(output.Count()).To(Equal(2))
+					Expect(output.Get(want.clock).Series).
+						To(ConsistOf(MatchSeriesData(want.stamps)))
+					Expect(output.Get(read.Key()).Series).
+						To(ConsistOf(MatchSeriesDataV(want.values...)))
+				}
+			})
 		})
 
 		It(
@@ -1925,12 +2168,12 @@ var _ = Describe("Calculator", Ordered, func() {
 					Name:       UniqueChannelName(),
 					DataType:   telem.Int64T,
 					Expression: fmt.Sprintf("return %s + 1", b1[0].Name),
-				})
+				}, graph)
 				calc2, c2 := open(ctx, nil, &b2, calctestutil.Calculation{
 					Name:       UniqueChannelName(),
 					DataType:   telem.Int64T,
 					Expression: fmt.Sprintf("return %s * 2", b2[0].Name),
-				})
+				}, graph)
 				g := calculator.Group{calc1, calc2}
 				d1 := telem.NewSeriesV[int64](10, 20)
 				d2 := telem.NewSeriesV[int64](5, 10)
@@ -1953,6 +2196,60 @@ var _ = Describe("Calculator", Ordered, func() {
 			},
 		)
 
+		It("Should name only channels when a calculation in the graph fails", func(
+			ctx SpecContext,
+		) {
+			idx := []channel.Channel{{
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}}
+			base := []channel.Channel{{
+				Name:     UniqueChannelName(),
+				DataType: telem.Int64T,
+			}}
+			first, c1 := open(ctx, &idx, &base, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				Expression: fmt.Sprintf("return %s - 1", base[0].Name),
+			}, graph)
+			failing, c2 := open(ctx, nil, nil, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				Expression: "return 100 / " + c1.Name,
+			}, graph)
+			last, c3 := open(ctx, nil, nil, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				Expression: fmt.Sprintf("return %s * 2", c1.Name),
+			}, graph)
+			g := calculator.Group{first, failing, last}
+			step := func(alignment uint32, values ...int64) framer.Frame {
+				GinkgoHelper()
+				stamps := telem.NewSeriesSecondsTSV(
+					telem.TimeStamp(alignment+1),
+					telem.TimeStamp(alignment+2),
+				)
+				data := telem.NewSeriesV(values...)
+				stamps.Alignment = telem.NewAlignment(1, alignment)
+				data.Alignment = stamps.Alignment
+				output, changed := g.Next(ctx, clocked(frame.NewMulti(
+					[]channel.Key{idx[0].Key(), base[0].Key()},
+					[]telem.Series{stamps, data},
+				)), saveReport)
+				Expect(changed).To(BeTrue())
+				for _, s := range output.Entries() {
+					Expect(s.Clock).To(Equal(uint32(idx[0].Key())))
+				}
+				return output
+			}
+			// The second sample of c1 is zero, so the step of c2 fails after its first.
+			Expect(step(0, 11, 1).KeysSlice()).
+				To(ConsistOf(idx[0].Key(), c1.Key(), c3.Key()))
+			Expect(step(2, 11, 21).KeysSlice()).
+				To(ConsistOf(idx[0].Key(), c1.Key(), c2.Key(), c3.Key()))
+		})
+
 		Describe("Statuses", func() {
 			var (
 				base  []channel.Channel
@@ -1972,7 +2269,7 @@ var _ = Describe("Calculator", Ordered, func() {
 					Name:       UniqueChannelName(),
 					DataType:   telem.Int64T,
 					Expression: "return 100 / " + base[0].Name,
-				})
+				}, graph)
 				g = calculator.Group{c}
 				step = 0
 				saved = true
@@ -2058,7 +2355,7 @@ var _ = Describe("Calculator", Ordered, func() {
 						Name:       UniqueChannelName(),
 						DataType:   telem.Int64T,
 						Expression: fmt.Sprintf("return %s * 2", base[0].Name),
-					})
+					}, graph)
 					g = append(g, c)
 					output, changed := g.Next(
 						ctx,
@@ -2087,12 +2384,12 @@ var _ = Describe("Calculator", Ordered, func() {
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
 				Expression: "return " + b1[0].Name,
-			})
+			}, graph)
 			calc2, _ := open(ctx, &idx, &b2, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
 				Expression: "return " + b2[0].Name,
-			})
+			}, graph)
 			g := calculator.Group{calc1, calc2}
 			Expect(g.Close(ctx)).To(Succeed())
 		})
@@ -2107,12 +2404,12 @@ var _ = Describe("Calculator", Ordered, func() {
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
 				Expression: fmt.Sprintf("return %s + 1", b1[0].Name),
-			})
+			}, graph)
 			calc2, c2 := open(ctx, nil, nil, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
 				Expression: fmt.Sprintf("return %s * 2", c1.Name),
-			})
+			}, graph)
 			g := calculator.Group{calc1, calc2}
 			for i := range 10 {
 				d1 := telem.NewSeriesV[int64](10, 20)

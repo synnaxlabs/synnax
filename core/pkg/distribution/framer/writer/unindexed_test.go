@@ -125,8 +125,7 @@ var _ = Describe("Channels with no index", func() {
 	}
 
 	// restarted returns the series of key that a DB opened on a copy of the files
-	// reads,
-	// as a restart does.
+	// reads, as a restart does.
 	restarted := func(ctx SpecContext, key channel.Key) []telem.Series {
 		GinkgoHelper()
 		image := fs.NewMem()
@@ -150,8 +149,8 @@ var _ = Describe("Channels with no index", func() {
 	) {
 		k := data(ctx)
 		w := mustOpen(ctx, writer.Config{Keys: channel.Keys{k}, Start: telem.SecondTS})
-		Expect(w.Clocks()).To(HaveKey(k))
-		clock := w.Clocks()[k]
+		Expect(w.Clocks).To(HaveKey(k))
+		clock := w.Clocks[k]
 		Expect(clock).ToNot(BeZero())
 		Expect(w.Write(timed(clock, k, seconds(1, 2), 10, 20))).To(BeTrue())
 		commit(w)
@@ -168,7 +167,7 @@ var _ = Describe("Channels with no index", func() {
 			Keys:  channel.Keys{k},
 			Start: telem.SecondTS,
 		}))
-		clock := w.Clocks()[k]
+		clock := w.Clocks[k]
 		Expect(w.Write(timed(clock, k, seconds(1, 2), 10, 20))).To(BeTrue())
 		commit(w)
 		Expect(w.Close()).To(Succeed())
@@ -176,6 +175,70 @@ var _ = Describe("Channels with no index", func() {
 		Expect(series).To(HaveLen(1))
 		Expect(series[0].Unmarshal[int64]()).To(Equal([]int64{10, 20}))
 		Expect(series[0].Clock).To(Equal(uint32(clock)))
+	})
+
+	DescribeTable("Should end the domain of a picked clock, so that late data lands",
+		func(ctx SpecContext, groups int) {
+			keys := make(channel.Keys, groups)
+			cfg := writer.Config{Start: 10 * telem.SecondTS}
+			for i := range keys {
+				keys[i] = data(ctx)
+				cfg.TimeGroups = append(cfg.TimeGroups, channel.Keys{keys[i]})
+			}
+			cfg.Keys = keys
+			w := mustOpen(ctx, cfg)
+			key := keys[0]
+			clock := w.Clocks[key]
+			Expect(w.Write(timed(clock, key, seconds(10, 11), 10, 11))).To(BeTrue())
+			commit(w)
+			Expect(w.EndDomain(channel.Keys{clock})).To(BeTrue())
+			Expect(w.Write(timed(clock, key, seconds(20, 21), 20, 21))).To(BeTrue())
+			commit(w)
+			fill := MustSucceed(open(ctx, writer.Config{
+				ControlSubject: control.Subject{Key: "fill", Name: "fill"},
+				Keys:           channel.Keys{key},
+				Start:          12 * telem.SecondTS,
+				Mode:           writer.ModePersistOnly,
+			}))
+			late := timed(fill.Clocks[key], key, seconds(12, 13), 12, 13)
+			Expect(fill.Write(late)).To(BeTrue())
+			commit(fill)
+			Expect(fill.Close()).To(Succeed())
+			samples, _ := read(ctx, key)
+			Expect(samples).To(Equal([]int64{10, 11, 12, 13, 20, 21}))
+		},
+		Entry("with one time group", 1),
+		Entry("with two time groups", 2),
+	)
+
+	It("Should keep the domain of a picked clock while another session controls the "+
+		"channel", func(ctx SpecContext) {
+		k := data(ctx)
+		low := mustOpen(ctx, writer.Config{
+			ControlSubject: control.Subject{Key: "low", Name: "low"},
+			Authorities:    []control.Authority{10},
+			Keys:           channel.Keys{k},
+			Start:          10 * telem.SecondTS,
+		})
+		clock := low.Clocks[k]
+		Expect(low.Write(timed(clock, k, seconds(10, 11), 10, 11))).To(BeTrue())
+		commit(low)
+		high := MustSucceed(open(ctx, writer.Config{
+			ControlSubject: control.Subject{Key: "high", Name: "high"},
+			Authorities:    []control.Authority{control.AuthorityAbsolute},
+			Keys:           channel.Keys{k},
+			Start:          12 * telem.SecondTS,
+		}))
+		Expect(low.EndDomain(channel.Keys{clock})).To(BeFalse())
+		Expect(high.Close()).To(Succeed())
+		Expect(low.Write(timed(clock, k, seconds(20, 21), 20, 21))).To(BeTrue())
+		commit(low)
+		samples, _ := read(ctx, k)
+		Expect(samples).To(Equal([]int64{10, 11, 20, 21}))
+		series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, uint32(k))).
+			Get(uint32(k)).Series
+		Expect(series[len(series)-1].Alignment.DomainIndex()).
+			To(Equal(series[0].Alignment.DomainIndex()))
 	})
 
 	Describe("NewTimedStream", func() {
@@ -253,8 +316,8 @@ var _ = Describe("Channels with no index", func() {
 			Keys:  channel.Keys{a, b},
 			Start: telem.SecondTS,
 		})
-		clock := w.Clocks()[a]
-		Expect(w.Clocks()[b]).To(Equal(clock))
+		clock := w.Clocks[a]
+		Expect(w.Clocks[b]).To(Equal(clock))
 		Expect(w.Write(timed(clock, a, seconds(1, 2), 10, 20))).To(BeTrue())
 		Expect(w.Write(timed(clock, b, seconds(3), 30))).To(BeTrue())
 		commit(w)
@@ -273,7 +336,7 @@ var _ = Describe("Channels with no index", func() {
 			Start:      telem.SecondTS,
 			TimeGroups: []channel.Keys{{a, b}, {c}},
 		})
-		clocks := w.Clocks()
+		clocks := w.Clocks
 		Expect(clocks[a]).To(Equal(clocks[b]))
 		Expect(clocks[c]).ToNot(Equal(clocks[a]))
 		Expect(w.Write(frame.NewMulti(
@@ -330,7 +393,7 @@ var _ = Describe("Channels with no index", func() {
 				TimeGroups: []channel.Keys{{a}},
 			})
 			Expect(w.Write(timed(idx, on, seconds(2), 5))).To(BeTrue())
-			Expect(w.Write(timed(w.Clocks()[a], a, seconds(3), 6))).
+			Expect(w.Write(timed(w.Clocks[a], a, seconds(3), 6))).
 				To(BeTrue())
 			commit(w)
 			samples, clocks := read(ctx, on)
@@ -339,6 +402,69 @@ var _ = Describe("Channels with no index", func() {
 			aSamples, _ := read(ctx, a)
 			Expect(aSamples).To(Equal([]int64{6}))
 		})
+
+	DescribeTable(
+		"Should store the one time of a group under the index of one channel "+
+			"and the picked clock of another",
+		func(ctx SpecContext, indexFirst bool) {
+			idx := channel.Key(GenerateChannelKey())
+			Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
+				Key:      uint32(idx),
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			})).To(Succeed())
+			on := channel.Key(GenerateChannelKey())
+			Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
+				Key:      uint32(on),
+				Index:    uint32(idx),
+				DataType: telem.Int64T,
+			})).To(Succeed())
+			k := data(ctx)
+			group := channel.Keys{k, on}
+			if indexFirst {
+				group = channel.Keys{on, k}
+			}
+			w := mustOpen(ctx, writer.Config{
+				Keys:       channel.Keys{k, on},
+				Start:      telem.SecondTS,
+				TimeGroups: []channel.Keys{group},
+			})
+			Expect(w.Clocks).To(HaveLen(1))
+			picked := w.Clocks[k]
+			Expect(picked).ToNot(BeElementOf(channel.Key(0), idx))
+			// The time of a group goes under the clock of its first channel.
+			clock := picked
+			if indexFirst {
+				clock = idx
+			}
+			Expect(w.Write(
+				timed(clock, on, seconds(2, 3, 7), 5, 6, 7).
+					Append(k, telem.NewSeriesV[int64](50, 60, 70)),
+			)).To(BeTrue())
+			commit(w)
+			samples, clocks := read(ctx, on)
+			Expect(samples).To(Equal([]int64{5, 6, 7}))
+			Expect(clocks).To(Equal([]uint32{uint32(idx)}))
+			samples, clocks = read(ctx, k)
+			Expect(samples).To(Equal([]int64{50, 60, 70}))
+			Expect(clocks).To(Equal([]uint32{uint32(picked)}))
+			// A read of one stamp gives the sample of both channels at it.
+			for i, at := range []telem.TimeStamp{2, 3, 7} {
+				fr := MustSucceed(db.Read(
+					ctx,
+					(at * telem.SecondTS).SpanRange(1),
+					uint32(on),
+					uint32(k),
+				))
+				Expect(fr.Get(uint32(on)).Data()).
+					To(Equal(telem.NewSeriesV([]int64{5, 6, 7}[i]).Data))
+				Expect(fr.Get(uint32(k)).Data()).
+					To(Equal(telem.NewSeriesV([]int64{50, 60, 70}[i]).Data))
+			}
+		},
+		Entry("with the time under the index", true),
+		Entry("with the time under the picked clock", false),
+	)
 
 	Describe("time_of", func() {
 		// indexed creates an index and a data channel on it.
@@ -367,7 +493,7 @@ var _ = Describe("Channels with no index", func() {
 				Keys:  channel.Keys{src},
 				Start: telem.SecondTS,
 			}))
-			clock := s.Clocks()[src]
+			clock := s.Clocks[src]
 			Expect(s.Write(timed(clock, src, seconds(1, 2), 10, 20))).To(BeTrue())
 			commit(s)
 			Expect(s.Close()).To(Succeed())
@@ -376,7 +502,7 @@ var _ = Describe("Channels with no index", func() {
 				TimeOf: src,
 				Start:  telem.SecondTS,
 			}))
-			Expect(w.Clocks()).To(Equal(writer.PickedClocks{k: clock}))
+			Expect(w.Clocks).To(Equal(writer.PickedClocks{k: clock}))
 			holdsTime := SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("takes its time from its time_of channel")),
@@ -386,6 +512,55 @@ var _ = Describe("Channels with no index", func() {
 			samples, _ := read(ctx, k)
 			Expect(samples).To(BeEmpty())
 		})
+
+		DescribeTable(
+			"Should refuse a writer with time_of that mixes channels with and without "+
+				"an index channel",
+			func(ctx SpecContext, mode writer.Mode, unindexedFirst bool) {
+				idx, src := indexed(ctx)
+				a, u := channel.Key(GenerateChannelKey()), data(ctx)
+				Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
+					Key:      uint32(a),
+					Index:    uint32(idx),
+					DataType: telem.Int64T,
+				})).To(Succeed())
+				s := MustSucceed(open(ctx, writer.Config{
+					Keys:  channel.Keys{idx, src},
+					Start: telem.SecondTS,
+				}))
+				Expect(s.Write(timed(idx, src, seconds(1, 2), 10, 20))).To(BeTrue())
+				commit(s)
+				Expect(s.Close()).To(Succeed())
+				keys := channel.Keys{a, u}
+				if unindexedFirst {
+					keys = channel.Keys{u, a}
+				}
+				cfg := writer.Config{
+					Keys:   keys,
+					TimeOf: src,
+					Start:  telem.SecondTS,
+					Mode:   mode,
+				}
+				Expect(open(ctx, cfg)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("time_of")),
+					MatchError(ContainSubstring(
+						"channel <%d>: has an index channel: channel <%d>: has none",
+						a,
+						u,
+					)),
+				))
+				for _, key := range keys {
+					cfg.Keys = channel.Keys{key}
+					w := MustSucceed(open(ctx, cfg))
+					Expect(w.Close()).To(Succeed())
+				}
+			},
+			Entry("that stores and streams", writer.ModePersistStream, false),
+			Entry("that only stores", writer.ModePersistOnly, false),
+			Entry("with the channel without an index first",
+				writer.ModePersistStream, true),
+		)
 
 		DescribeTable(
 			"Should keep the committed samples of a writer that closes before "+
@@ -422,7 +597,7 @@ var _ = Describe("Channels with no index", func() {
 				s := openAuto(source)
 				clock := idx
 				if !withIndex {
-					clock = s.Clocks()[src]
+					clock = s.Clocks[src]
 				}
 				Expect(
 					s.Write(timed(clock, src, seconds(1, 2, 3), 10, 20, 30)),
@@ -500,7 +675,7 @@ var _ = Describe("Channels with no index", func() {
 				src, k := data(ctx), data(ctx)
 				s := auto(ctx, "source", 100, writer.Config{Keys: channel.Keys{src}})
 				Expect(s.Write(timed(
-					s.Clocks()[src],
+					s.Clocks[src],
 					src,
 					seconds(1, 2, 3),
 					10,
@@ -532,7 +707,7 @@ var _ = Describe("Channels with no index", func() {
 				})
 				Expect(s.Write(timed(idx, src, seconds(1, 2), 10, 20))).To(BeTrue())
 				w := timesOf(ctx, "writer", src, k)
-				Expect(w.Clocks()).To(Equal(writer.PickedClocks{k: idx}))
+				Expect(w.Clocks).To(Equal(writer.PickedClocks{k: idx}))
 				Expect(
 					w.Write(frame.NewUnary(k, telem.NewSeriesV[int64](5, 6))),
 				).To(BeTrue())
@@ -561,12 +736,12 @@ var _ = Describe("Channels with no index", func() {
 					Keys:  channel.Keys{k},
 					Start: 5 * telem.SecondTS,
 				})
-				Expect(own.Clocks()[k]).ToNot(Equal(idx))
-				Expect(own.Write(timed(own.Clocks()[k], k, seconds(5), 9))).To(BeTrue())
+				Expect(own.Clocks[k]).ToNot(Equal(idx))
+				Expect(own.Write(timed(own.Clocks[k], k, seconds(5), 9))).To(BeTrue())
 				samples, clocks := read(ctx, k)
 				Expect(samples).To(Equal([]int64{5, 6, 9}))
 				Expect(clocks).
-					To(Equal([]uint32{uint32(idx), uint32(own.Clocks()[k])}))
+					To(Equal([]uint32{uint32(idx), uint32(own.Clocks[k])}))
 			})
 
 			It("Should keep the samples of a writer whose source takes its time from "+
@@ -574,7 +749,7 @@ var _ = Describe("Channels with no index", func() {
 				root, src, k := data(ctx), data(ctx), data(ctx)
 				r := auto(ctx, "root", 100, writer.Config{Keys: channel.Keys{root}})
 				Expect(r.Write(
-					timed(r.Clocks()[root], root, seconds(1, 2), 1, 2),
+					timed(r.Clocks[root], root, seconds(1, 2), 1, 2),
 				)).To(BeTrue())
 				s := timesOf(ctx, "source", root, src)
 				Expect(
@@ -604,12 +779,12 @@ var _ = Describe("Channels with no index", func() {
 					write := func(w *writer.Writer, s ...telem.TimeStamp) {
 						GinkgoHelper()
 						samples := make([]int64, len(s))
-						Expect(w.Write(timed(w.Clocks()[src], src, s, samples...))).
+						Expect(w.Write(timed(w.Clocks[src], src, s, samples...))).
 							To(BeTrue())
 					}
 					var (
-						one  = uint32(first.Clocks()[src])
-						two  = uint32(second.Clocks()[src])
+						one  = uint32(first.Clocks[src])
+						two  = uint32(second.Clocks[src])
 						on   = []uint32{one, two}
 						want = []int64{1, 2, 5, 6}
 					)
@@ -643,7 +818,7 @@ var _ = Describe("Channels with no index", func() {
 				s := auto(ctx, "source", 100, writer.Config{
 					Keys: channel.Keys{src, other},
 				})
-				clock, at := s.Clocks()[src], telem.SecondTS
+				clock, at := s.Clocks[src], telem.SecondTS
 				var want []int64
 				write := func(withSource bool) {
 					GinkgoHelper()
@@ -712,8 +887,8 @@ var _ = Describe("Channels with no index", func() {
 			Authorities:    []control.Authority{10},
 			ControlSubject: control.Subject{Name: "low", Key: "low"},
 		})
-		Expect(low.Write(timed(low.Clocks()[k], k, seconds(5), 50))).To(BeFalse())
-		Expect(high.Write(timed(high.Clocks()[k], k, seconds(1), 10))).To(BeTrue())
+		Expect(low.Write(timed(low.Clocks[k], k, seconds(5), 50))).To(BeFalse())
+		Expect(high.Write(timed(high.Clocks[k], k, seconds(1), 10))).To(BeTrue())
 		commit(high)
 		samples, _ := read(ctx, k)
 		Expect(samples).To(Equal([]int64{10}))
@@ -744,7 +919,7 @@ var _ = Describe("Channels with no index", func() {
 			sample int64,
 		) {
 			GinkgoHelper()
-			Expect(w.Write(timed(w.Clocks()[key], key, seconds(at), sample))).
+			Expect(w.Write(timed(w.Clocks[key], key, seconds(at), sample))).
 				To(BeTrue())
 			commit(w)
 		}
@@ -775,15 +950,15 @@ var _ = Describe("Channels with no index", func() {
 			first := session(ctx, "first", 10, telem.SecondTS, k)
 			write(first, k, 1, 10)
 			second := session(ctx, "second", 200, 5*telem.SecondTS, k)
-			Expect(second.Clocks()[k]).ToNot(Equal(first.Clocks()[k]))
+			Expect(second.Clocks[k]).ToNot(Equal(first.Clocks[k]))
 			write(second, k, 5, 50)
-			Expect(first.Write(timed(first.Clocks()[k], k, seconds(6), 60))).
+			Expect(first.Write(timed(first.Clocks[k], k, seconds(6), 60))).
 				To(BeFalse())
 			samples, clocks := read(ctx, k)
 			Expect(samples).To(Equal([]int64{10, 50}))
 			Expect(clocks).To(Equal([]uint32{
-				uint32(first.Clocks()[k]),
-				uint32(second.Clocks()[k]),
+				uint32(first.Clocks[k]),
+				uint32(second.Clocks[k]),
 			}))
 		})
 
@@ -822,7 +997,7 @@ var _ = Describe("Channels with no index", func() {
 					a, b = b, a
 				}
 				both := session(ctx, "both", 100, telem.SecondTS, a, b)
-				clock := both.Clocks()[a]
+				clock := both.Clocks[a]
 				frameAt := func(at telem.TimeStamp, sample int64) frame.Frame {
 					return frame.NewMulti(channel.Keys{clock, a, b}, []telem.Series{
 						telem.NewSeriesSecondsTSV(at),
@@ -892,7 +1067,7 @@ var _ = Describe("Channels with no index", func() {
 			k := data(ctx)
 			first := session(ctx, "first", 10, telem.SecondTS, k)
 			Expect(first.Write(timed(
-				first.Clocks()[k],
+				first.Clocks[k],
 				k,
 				seconds(1, 5),
 				10,
@@ -905,7 +1080,7 @@ var _ = Describe("Channels with no index", func() {
 				ControlSubject: control.Subject{Name: "idle", Key: "idle"},
 			}))
 			overlap := MatchError(validate.ErrValidation)
-			Expect(idle.Write(timed(idle.Clocks()[k], k, seconds(3), 30))).To(BeTrue())
+			Expect(idle.Write(timed(idle.Clocks[k], k, seconds(3), 30))).To(BeTrue())
 			Expect(idle.Commit()).Error().To(overlap)
 			Expect(idle.Close()).To(overlap)
 			samples, _ := read(ctx, k)
@@ -947,7 +1122,7 @@ var _ = Describe("Channels with no index", func() {
 					},
 				})
 				Expect(second.Write(frame.NewMulti(
-					channel.Keys{second.Clocks()[k], k},
+					channel.Keys{second.Clocks[k], k},
 					[]telem.Series{telem.NewSeriesSecondsTSV(5), after},
 				))).To(BeTrue())
 				commit(second)
@@ -957,7 +1132,7 @@ var _ = Describe("Channels with no index", func() {
 					Expect(series[0].Unmarshal[int64]()).To(Equal([]int64{10}))
 					Expect(series[1].DataType).To(Equal(after.DataType))
 					Expect(series[1].Data).To(Equal(after.Data))
-					Expect(series[1].Clock).To(Equal(uint32(second.Clocks()[k])))
+					Expect(series[1].Clock).To(Equal(uint32(second.Clocks[k])))
 				}
 				check(MustSucceed(db.Read(ctx, telem.TimeRangeMax, uint32(k))).
 					Get(uint32(k)).Series)
@@ -974,7 +1149,7 @@ var _ = Describe("Channels with no index", func() {
 			func(ctx SpecContext, committed bool) {
 				a, b := data(ctx), data(ctx)
 				first := session(ctx, "first", 100, telem.SecondTS, a, b)
-				declared := first.Clocks()[a]
+				declared := first.Clocks[a]
 				at := telem.SecondTS
 				var wantA, wantB []int64
 				frameOf := func(keys ...channel.Key) frame.Frame {
@@ -1005,7 +1180,7 @@ var _ = Describe("Channels with no index", func() {
 				_, clocks := read(ctx, a)
 				Expect(clocks[0]).To(Equal(uint32(declared)))
 				Expect(clocks[len(clocks)-1]).ToNot(Equal(uint32(declared)))
-				Expect(first.Clocks()[a]).To(Equal(declared))
+				Expect(first.Clocks[a]).To(Equal(declared))
 				Expect(first.Write(frameOf(a, b))).To(BeTrue())
 				if committed {
 					commit(first)
@@ -1013,7 +1188,7 @@ var _ = Describe("Channels with no index", func() {
 				second := session(ctx, "second", 200, at, a)
 				at += telem.MillisecondTS
 				Expect(second.Write(frame.NewMulti(
-					channel.Keys{second.Clocks()[a], a},
+					channel.Keys{second.Clocks[a], a},
 					[]telem.Series{telem.NewSeriesV(at), telem.NewSeriesV(int64(at))},
 				))).To(BeTrue())
 				commit(second)
@@ -1060,7 +1235,7 @@ var _ = Describe("Channels with no index", func() {
 				Expect(series).To(ConsistOf(
 					MatchSeriesData(telem.NewSeriesV(want.sample)),
 				))
-				Expect(series[0].Clock).To(Equal(uint32(want.w.Clocks()[k])))
+				Expect(series[0].Clock).To(Equal(uint32(want.w.Clocks[k])))
 			}
 		})
 	})

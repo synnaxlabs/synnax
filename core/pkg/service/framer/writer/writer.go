@@ -85,7 +85,13 @@ type Writer struct {
 	shutdown  io.Closer
 	closeErr  error
 	cfg       Config
+	picked    PickedClocks
 }
+
+// Clocks returns the clock that storage picked at the open for each stored channel of
+// the writer with no index channel. A frame holds the time of such a channel's group
+// under its clock.
+func (w *Writer) Clocks() PickedClocks { return w.picked }
 
 // Write writes the given frame to the cluster, returning whether the write was
 // authorized. When the writer was opened with Sync set to false, authorization failures
@@ -129,13 +135,13 @@ func (w *Writer) SetAuthority(cfg Config) error {
 // timestamp, which frees the time before that timestamp for a writer in persist mode.
 // It returns false if another writer controls an index or one of its data channels. The
 // index and its data channels then keep their domains. It returns a validation error if
-// indexes is empty, or if a key is not an index the writer was opened with. On the
-// pointer log, a key may also be the index of a stored data channel of the writer when
-// the Clocks of its config hold the index. When the writer does not write that index,
-// EndDomain ends nothing on it or its data channels, and returns false, with no error,
-// while another writer controls the index or one of the writer's channels on it. It
-// returns an error that wraps access.ErrDenied for the index of such a channel outside
-// Clocks.
+// indexes is empty, or if a key is neither an index the writer was opened with nor a
+// clock that storage picked for the writer. On the pointer log, a key may also be the
+// index of a stored data channel of the writer when the Clocks of its config hold the
+// index. When the writer does not write that index, EndDomain ends nothing on it or its
+// data channels, and returns false, with no error, while another writer controls the
+// index or one of the writer's channels on it. It returns an error that wraps
+// access.ErrDenied for the index of such a channel outside Clocks.
 func (w *Writer) EndDomain(indexes channel.Keys) (authorized bool, err error) {
 	res, err := w.exec(
 		Request{Command: CommandEndDomain, Config: Config{Keys: indexes}},
