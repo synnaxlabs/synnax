@@ -179,11 +179,22 @@ func (f *factory) ConfigureTask(
 		f.reporter.Report(ctx, t, cmdKey, err)
 		return nil, err
 	}
+	dataTypes, err := runtime.RetrieveDataTypes(
+		ctx,
+		f.cfg.DB,
+		f.cfg.Channel,
+		*prog.Program,
+	)
+	if err != nil {
+		f.reporter.Report(ctx, t, cmdKey, err)
+		return nil, err
+	}
 	arcTask := &impl{
 		factoryCfg: f.cfg,
 		task:       t,
 		cfg:        cfg,
 		prog:       prog,
+		dataTypes:  dataTypes,
 		status:     driver.NewStatusHandler(f.cfg.DB, f.cfg.Status, t),
 	}
 	// A successful configure writes no status: the start that follows it answers the

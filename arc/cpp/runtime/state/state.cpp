@@ -341,6 +341,10 @@ void State::ingest(const x::telem::Frame &frame) {
     this->channel->ingest(frame);
 }
 
+std::vector<stl::channels::Truncation> State::take_truncations() {
+    return this->channel->take_truncations();
+}
+
 void State::set_reserved(const x::telem::Timestamp last) {
     this->channel->set_reserved(last);
 }

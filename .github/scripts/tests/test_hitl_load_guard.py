@@ -24,14 +24,42 @@ exit 0
 PGREP = """#!/usr/bin/env bash
 printf '%s' "$PGREP_OUT"
 """
+FUSER = """#!/usr/bin/env bash
+echo "$1:" >&2
+printf ' %s' $FUSER_OUT
+"""
+PS = """#!/usr/bin/env bash
+echo "$4 S process-$4"
+"""
+TOP = """#!/usr/bin/env bash
+printf '%s\\n' "$TOP_OUT"
+"""
+
+
+def top_sample(*rows: tuple[int, str, float]) -> str:
+    """Returns one sample of top with a process for each ID, state, and CPU use."""
+    header = "PID USER PR NI VIRT RES SHR S %CPU %MEM TIME+ COMMAND"
+    return "\n".join(
+        [
+            "top - 07:20:00 up 1 day",
+            header,
+            *(
+                f"{pid} me 20 0 1 1 1 {state} {cpu} 0.1 0:01.00 process-{pid}"
+                for pid, state, cpu in rows
+            ),
+        ]
+    )
 
 
 class Harness:
-    """A factory-bench directory with three free slots, a load file, and stub flock and
-    pgrep first on PATH."""
+    """A factory-bench directory with three free slots, a load file, and stub flock,
+    pgrep, fuser, ps, and top first on PATH."""
 
     def __init__(self, path: Path) -> None:
-        bin_dir = write_stubs(path / "bin", {"flock": FLOCK, "pgrep": PGREP})
+        bin_dir = write_stubs(
+            path / "bin",
+            {"flock": FLOCK, "pgrep": PGREP, "fuser": FUSER, "ps": PS, "top": TOP},
+        )
         self.dir = path / "factory-bench"
         (self.dir / "slots").mkdir(parents=True)
         for slot in ("1", "2", "3"):
@@ -45,6 +73,8 @@ class Harness:
             bin_dir,
             HELD=str(self.held),
             PGREP_OUT="",
+            FUSER_OUT="",
+            TOP_OUT="",
             HITL_GUARD_DIR=str(self.dir),
             HITL_GUARD_LOADAVG=str(self.loadavg),
             HITL_GUARD_TIMEOUT="1",
@@ -128,7 +158,37 @@ class TestWait:
         assert result.returncode == 1
         assert "load of server-2 is 2.00" in result.stdout
         assert "slots held are: none." in result.stdout
-        assert result.stdout.rstrip().endswith("%0Anone")
+        assert "The factory-bench jobs:%0Anone%0A" in result.stdout
+
+    def test_names_the_processes_that_hold_a_slot(self, harness: Harness) -> None:
+        harness.hold("1")
+        harness.env["FUSER_OUT"] = "201 202"
+        error = harness.run("wait").stdout.splitlines()[-1]
+        holding = error.split("hold the slots")[1].split("The busiest")[0]
+        assert "%0A201 S process-201 in " in holding
+        assert "%0A202 S process-202 in " in holding
+
+    def test_names_the_processes_that_are_busy_now(self, harness: Harness) -> None:
+        harness.set_load("16.46")
+        harness.env["TOP_OUT"] = "\n".join(
+            [top_sample((301, "R", 99.0)), top_sample((302, "R", 88.0))]
+        )
+        error = harness.run("wait").stdout.splitlines()[-1]
+        busiest = error.split("The busiest")[1]
+        assert "%0A302 R 88.0 process-302 in " in busiest
+        assert "process-301" not in busiest
+
+    def test_names_a_process_that_waits_on_a_disk(self, harness: Harness) -> None:
+        harness.set_load("16.46")
+        running = [(pid, "R", 50.0) for pid in range(301, 307)]
+        harness.env["TOP_OUT"] = "\n".join(
+            [top_sample(), top_sample(*running, (400, "D", 0.0))]
+        )
+        error = harness.run("wait").stdout.splitlines()[-1]
+        busiest = error.split("The busiest")[1]
+        assert "process-305" in busiest
+        assert "process-306" not in busiest
+        assert "%0A400 D 0.0 process-400 in " in busiest
 
     def test_passes_once_the_slot_frees(self, harness: Harness) -> None:
         harness.hold("1")
