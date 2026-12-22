@@ -16,11 +16,11 @@ import {
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Schematic as PSchematic } from "@synnaxlabs/pluto";
-import { color, DataType, location, sleep, TimeSpan } from "@synnaxlabs/x";
+import { box, color, DataType, location, sleep, TimeSpan, xy } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   client,
@@ -399,6 +399,162 @@ describe("Schematic toolbar Properties", () => {
     });
   });
 
+  describe("places", () => {
+    let state: schematic.StateBinding;
+    beforeAll(async () => {
+      const channel = await client.channels.create({
+        name: uniqueName("valve_state"),
+        dataType: DataType.UINT8,
+        virtual: true,
+      });
+      state = schematic.stateBindingZ.parse({
+        key: "active",
+        source: { type: "channel", key: channel.key },
+      });
+    });
+
+    const createLiveValve = (): Record<string, unknown> => ({
+      ...createValveConfig(),
+      states: [state],
+    });
+
+    const openPlaces = async (
+      params: Partial<RenderPropertiesParams> = {},
+    ): Promise<string> => {
+      const { key } = await renderProperties({
+        nodeKeys: ["n1"],
+        createConfig: createLiveValve,
+        ...params,
+      });
+      await openTab("Label");
+      await screen.findByRole("button", { name: "Readout" });
+      return key;
+    };
+
+    // Drags an item in the picture, from its middle to the middle of another one.
+    const pressItem = (name: string) => {
+      const el = screen.getByRole("button", { name });
+      const from = box.center(box.construct(el));
+      const at = (by: xy.XY) => ({
+        pointerId: 1,
+        isPrimary: true,
+        button: 0,
+        clientX: from.x + by.x,
+        clientY: from.y + by.y,
+      });
+      el.setPointerCapture = vi.fn();
+      fireEvent.pointerDown(el, at(xy.ZERO));
+      return {
+        move: (by: xy.XY) => fireEvent.pointerMove(el, at(by)),
+        drop: (by: xy.XY) => fireEvent.pointerUp(el, at(by)),
+      };
+    };
+
+    const dragToReadout = async (): Promise<void> => {
+      const centerOf = (name: string): xy.XY =>
+        box.center(box.construct(screen.getByRole("button", { name })));
+      const from = centerOf("Name");
+      const to = centerOf("Readout");
+      const by = { x: to.x - from.x, y: to.y - from.y };
+      const drag = pressItem("Name");
+      drag.move(by);
+      await waitFor(() =>
+        expect(
+          document.querySelector(".console-schematic-places__hints rect"),
+        ).not.toBeNull(),
+      );
+      drag.drop(by);
+    };
+
+    const placesOf = async (key: string, node: string): Promise<schematic.Places> =>
+      schematic.symbolNodeConfigZ.parse(await retrieveConfig(key, node)).places;
+    const sidesOf = async (key: string, node: string): Promise<string[]> =>
+      (await placesOf(key, node)).items.map(({ item, side }) => `${item} ${side}`);
+
+    it("moves an item to the side that a drag drops it on", async () => {
+      const key = await openPlaces();
+      await dragToReadout();
+      await expect
+        .poll(async () => (await sidesOf(key, "n1")).toSorted())
+        .toEqual(["label bottom", "readout bottom"]);
+    });
+
+    it("puts the item back on Escape and stores nothing", async () => {
+      const key = await openPlaces();
+      const drag = pressItem("Name");
+      drag.move({ x: 0, y: 60 });
+      await waitFor(() =>
+        expect(
+          document.querySelector(".console-schematic-places__hints"),
+        ).not.toBeNull(),
+      );
+      fireEvent.keyDown(window, { key: "Escape" });
+      await waitFor(() =>
+        expect(document.querySelector(".console-schematic-places__hints")).toBeNull(),
+      );
+      drag.drop({ x: 0, y: 60 });
+      // A later edit reaches the Core, so an earlier one would have too.
+      fireEvent.click(screen.getByRole("button", { name: "Readout" }));
+      fireEvent.click(getIconButton(document.body, "align-right"));
+      await expect
+        .poll(async () => await sidesOf(key, "n1"))
+        .toEqual(["readout bottom"]);
+    });
+
+    it("arranges and aligns the side of the picked item on every symbol", async () => {
+      const key = await openPlaces({
+        nodeKeys: ["n1", "n2"],
+        createConfig: () => ({
+          ...createLiveValve(),
+          places: schematic.placesZ.parse({
+            items: [{ item: "label", side: "bottom" }],
+          }),
+        }),
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Readout" }));
+      fireEvent.click(screen.getByText("Side by side"));
+      const stored = async () =>
+        await Promise.all(
+          ["n1", "n2"].map(async (n) => (await placesOf(key, n)).sides),
+        );
+      const side = { side: "bottom", direction: "x" };
+      await expect
+        .poll(stored)
+        .toEqual([[{ ...side, align: "center" }], [{ ...side, align: "center" }]]);
+      fireEvent.click(getIconButton(document.body, "align-right"));
+      await expect
+        .poll(stored)
+        .toEqual([[{ ...side, align: "end" }], [{ ...side, align: "end" }]]);
+    });
+
+    it("clears the places and levels the name on Reset", async () => {
+      const key = await openPlaces({
+        createConfig: () => ({
+          ...createLiveValve(),
+          label: { text: "", direction: "y" },
+          places: schematic.placesZ.parse({
+            items: [{ item: "label", side: "left", nudge: { x: 4, y: 4 } }],
+          }),
+        }),
+      });
+      fireEvent.click(screen.getByText("Reset"));
+      await expect
+        .poll(async () => await placesOf(key, "n1"))
+        .toEqual({ items: [], sides: [] });
+      expect((await retrieveConfig(key, "n1")).label).toMatchObject({ direction: "x" });
+    });
+
+    it("shows no places for a selection that draws no item", async () => {
+      await renderProperties({
+        nodeKeys: ["n1"],
+        createConfig: () => ({ ...createValveConfig(), label: { hidden: true } }),
+      });
+      await openTab("Label");
+      await screen.findByText("Wrap width");
+      expect(screen.queryByText("Places")).toBeNull();
+    });
+  });
+
   describe("grouped selection", () => {
     const nodeKeys = ["g1", "n1", "n2", "n3"];
     const parents = { n1: "g1", n2: "g1" };
@@ -472,33 +628,6 @@ describe("Schematic toolbar Properties", () => {
       expect((await retrieveConfig(key, "n2")).label).toMatchObject({
         maxInlineSize: 200,
       });
-    });
-
-    it("moves every selected label to one side of the screen", async () => {
-      const { key } = await renderProperties({
-        nodeKeys: ["n1", "n2"],
-        createConfig: (node) => ({
-          ...createValveConfig(),
-          orientation: node === "n1" ? "left" : "top",
-        }),
-      });
-      await openTab("Label");
-      const position = (await screen.findByText("Position")).closest(
-        ".lyra-input__item",
-      );
-      assertDefined(position);
-      // The buttons read from the top to the bottom, so the second is the left side.
-      fireEvent.click(position.querySelectorAll("button")[1]);
-      const sidesOf = async () =>
-        await Promise.all(
-          ["n1", "n2"].map(async (node) => {
-            const config = schematic.symbolNodeConfigZ.parse(
-              await retrieveConfig(key, node),
-            );
-            return PSchematic.Node.labelSide(config);
-          }),
-        );
-      await expect.poll(sidesOf).toEqual(["left", "left"]);
     });
 
     it("offers a symbol change for the members of a locked group", async () => {

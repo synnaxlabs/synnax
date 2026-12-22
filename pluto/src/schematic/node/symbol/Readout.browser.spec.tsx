@@ -198,7 +198,10 @@ const dragTo = async (s: Setup, to: location.Outer): Promise<void> => {
   const at = ({ x, y }: xy.XY) => ({ pointerId: 1, clientX: x, clientY: y });
   fireEvent.pointerDown(item, { button: 0, isPrimary: true, ...at(from) });
   fireEvent.pointerMove(item, at(target));
-  await act(async () => await new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  await act(
+    async () =>
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+  );
   fireEvent.pointerUp(item, at(target));
 };
 

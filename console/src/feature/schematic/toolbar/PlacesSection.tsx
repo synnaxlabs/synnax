@@ -112,7 +112,9 @@ const placeBody = (sides: Sides, drawing: dimensions.Dimensions): box.Box => {
   );
 };
 
-const styleOf = (b: box.Box): dimensions.Dimensions & { left: number; top: number } => ({
+const styleOf = (
+  b: box.Box,
+): dimensions.Dimensions & { left: number; top: number } => ({
   left: box.left(b),
   top: box.top(b),
   width: box.width(b),
@@ -213,8 +215,7 @@ const Picture = ({
       setDrag({ itemKey: pressed.current, offset: xy.ZERO });
     },
     onMove: (pointer) => {
-      if (escape.current?.signal.aborted === false)
-        {
+      if (escape.current?.signal.aborted === false) {
         const offset = xy.construct(box.signedDims(pointer));
         setDrag({ itemKey: pressed.current, offset });
       }
@@ -237,11 +238,7 @@ const Picture = ({
 
   return (
     <div className={CSS.B("schematic-places")} style={PICTURE}>
-      <div
-        className={CSS.BE("schematic-places", "body")}
-        style={styleOf(body)}
-        inert
-      >
+      <div className={CSS.BE("schematic-places", "body")} style={styleOf(body)} inert>
         <Drawing config={config} fit={fitOf(size)} onResize={setSize} />
       </div>
       {landing != null && (

@@ -11,11 +11,7 @@ import { renderThemed, treatment } from "@synnaxlabs/lyra/styletest";
 import type { location } from "@synnaxlabs/x";
 import { fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { type Node, ReactFlowProvider, ResizeControlVariant } from "@xyflow/react";
-import {
-  type ReactElement,
-  type ReactNode,
-  useEffect,
-} from "react";
+import { type ReactElement, type ReactNode, useEffect } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Grid } from "@/schematic/node/common/grid";
