@@ -69,10 +69,9 @@ var _ = Describe("The end of a clock", func() {
 		store := DeferClose(storagetestutil.OpenLayer(
 			GinkgoT().Context(),
 			storage.LayerConfig{
-				Instrumentation:   alamos.New("storage", alamos.WithLogger(logger)),
-				TSFS:              tsFS,
-				Clock:             now,
-				PointerLogEnabled: new(true),
+				Instrumentation: alamos.New("storage", alamos.WithLogger(logger)),
+				TSFS:            tsFS,
+				Clock:           now,
 				ErrorHandler: func(err error) {
 					select {
 					case faults <- err:

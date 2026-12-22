@@ -15,7 +15,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/calculator"
 	"github.com/synnaxlabs/x/confluence"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 )
 
@@ -38,7 +37,6 @@ func (g *transform) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	}))
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(g.Out)
-	writeTo := set.New(g.calculators.WriteTo()...)
 	sCtx.Go(func(ctx context.Context) error {
 		for {
 			select {
@@ -62,7 +60,7 @@ func (g *transform) Flow(sCtx signal.Context, opts ...confluence.Option) {
 					g.Out.Inlet(),
 					framer.WriterRequest{
 						Command: framer.WriterCommandWrite,
-						Frame:   output.KeepKeys(writeTo),
+						Frame:   output,
 					},
 				); err != nil {
 					return err

@@ -171,7 +171,6 @@ var _ = Describe("Switch at open", func() {
 		db := openDBOnFS(
 			ctx,
 			disk,
-			cesium.WithPointerLog(),
 			cesium.WithPartSize(partSize),
 			cesium.WithInstrumentation(ins),
 		)

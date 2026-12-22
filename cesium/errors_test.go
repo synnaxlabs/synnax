@@ -23,9 +23,9 @@ import (
 
 var _ = Describe("ErrorProvider", func() {
 	codec := errors.NewCodec(cesium.ErrorProvider(), validate.ErrorProvider())
-	DescribeTable("Should encode a write that overlaps stored data as an overlap, and "+
-		"decode it back", func(ctx SpecContext, opts ...cesium.Option) {
-		db := mustOpenDBOnFS(ctx, xfs.NewMem(), opts...)
+	It("Should encode a write that overlaps stored data as an overlap, and "+
+		"decode it back", func(ctx SpecContext) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem())
 		const index cesium.ChannelKey = 1
 		cfg := cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{index},
@@ -51,13 +51,10 @@ var _ = Describe("ErrorProvider", func() {
 			MatchError(pld.Data),
 		))
 		Expect(codec.Encode(decoded, false)).To(Equal(pld))
-	},
-		Entry("on the domain layout"),
-		Entry("on the pointer log", cesium.WithPointerLog()),
-	)
+	})
 	It("Should encode samples that a writer dropped as unstamped, and decode them "+
 		"back", func(ctx SpecContext) {
-		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		db := mustOpenDBOnFS(ctx, xfs.NewMem())
 		const index, data cesium.ChannelKey = 1, 2
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Groups: []cesium.Group{{Index: index, Keys: []cesium.ChannelKey{data}}},

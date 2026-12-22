@@ -708,16 +708,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Retargets:       policies.Retargets,
 		Status:          l.Status,
 		Group:           l.Group,
-		// The calculation service opens after this one, so an announce reads it as it
-		// runs.
-		AnnounceLinked: func(
-			ctx context.Context,
-			tx gorp.Tx,
-			w channel.Writer,
-			keys ...channel.Key,
-		) error {
-			return l.Calculation.AnnounceOutputs(ctx, tx, w, keys...)
-		},
 		Computes: func(u channel.Use) bool {
 			return u.Holder.Table == string(resource.TypeCalculation) &&
 				u.Direction == channel.DirectionWrite
@@ -787,14 +777,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Framer, err = framer.OpenService(
 		ctx,
 		framer.ServiceConfig{
-			Instrumentation:   cfg.Child("framer"),
-			DB:                cfg.Distribution.DB,
-			Framer:            cfg.Distribution.Framer,
-			Channel:           l.Channel,
-			Calculation:       l.Calculation,
-			ChannelGraph:      channelGraph,
-			Reserved:          l.Signals.Publishes,
-			PointerLogEnabled: new(cfg.Storage.PointerLogEnabled),
+			Instrumentation: cfg.Child("framer"),
+			DB:              cfg.Distribution.DB,
+			Framer:          cfg.Distribution.Framer,
+			Channel:         l.Channel,
+			Calculation:     l.Calculation,
+			ChannelGraph:    channelGraph,
+			Reserved:        l.Signals.Publishes,
 		},
 	); !ok(err, l.Framer) {
 		return nil, err
@@ -1720,6 +1709,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			device.PolicyMigration(l.RBAC.Policy, l.Resource, movedDevices),
 			l.Device.DropMigration(l.RBAC.Policy),
 			newPathMigration(storedArcConfig, l.Status),
+			l.Calculation.ClockMigration(
+				l.Status,
+				movable(cfg.Distribution.DB, policies),
+			),
 		),
 	}); !ok(err, nil) {
 		return nil, err
@@ -2030,6 +2023,19 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			return slices.Contains(typedDevices, resource.Type(table))
 		},
 	}
+}
+
+// movable returns whether a migration moves the holders of a reference to a channel
+// onto another channel: a heal moves them, and the reference can retarget. It reads the
+// references of the tables that are open when it is called.
+func movable(db *gorp.DB, p tree.Policies) func(gorp.ReferenceID) bool {
+	can := set.New[gorp.ReferenceID]()
+	for _, r := range db.References(string(resource.TypeChannel)) {
+		if r.Retargets && p.Retargets(r.ID) {
+			can.Add(r.ID)
+		}
+	}
+	return can.Contains
 }
 
 // channelDeleter returns the impact.Deleter of channels, which plans and deletes as

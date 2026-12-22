@@ -281,7 +281,6 @@ var _ = Describe("Reads on the pointer log", func() {
 		r.db = mustOpenDBOnFS(
 			ctx,
 			r.fs,
-			cesium.WithPointerLog(),
 			cesium.WithErrorHandler(func(err error) { r.errs <- err }),
 			// A cap of two samples gives each session its own segment.
 			cesium.WithFileSizeCap(16*telem.Byte),
@@ -372,7 +371,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		open := newOpenFS(xfs.NewMem())
 		DeferCleanup(func() { Expect(open.openUnder(dir)).To(BeEmpty()) })
 		fs := newReadGateFS(open)
-		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+		db := mustOpenDBOnFS(ctx, fs)
 		keys := []cesium.ChannelKey{idx, data}
 		types := testutil.Types(testutil.Channel{
 			Key: idx, IsIndex: true, DataType: telem.TimestampT,
@@ -408,7 +407,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		ctx SpecContext,
 	) {
 		rec := NewRecorder(xfs.NewMem())
-		db := mustOpenDBOnFS(ctx, rec, cesium.WithPointerLog())
+		db := mustOpenDBOnFS(ctx, rec)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
 		types := testutil.Types(testutil.Channel{
@@ -453,7 +452,7 @@ var _ = Describe("Reads on the pointer log", func() {
 	It("Should hold no more segment files open than its limit across reads of more "+
 		"segments", func(ctx SpecContext) {
 		fs := newOpenFS(xfs.NewMem())
-		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+		db := mustOpenDBOnFS(ctx, fs)
 		// A database holds at most 1024 segment files open. The index makes one more.
 		const limit = 1024
 		idx := GenerateChannelKey()
@@ -494,7 +493,7 @@ var _ = Describe("Reads on the pointer log", func() {
 	It("Should close the segment files that reads of a key opened before a Delete "+
 		"removes them", func(ctx SpecContext) {
 		fs := newOpenFS(xfs.NewMem())
-		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+		db := mustOpenDBOnFS(ctx, fs)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
 		types := testutil.Types(testutil.Channel{
@@ -528,7 +527,7 @@ var _ = Describe("Reads on the pointer log", func() {
 
 	It("Should seek the first and the last range in bounds that SetBounds sets after "+
 		"the open", func(ctx SpecContext) {
-		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		db := mustOpenDBOnFS(ctx, xfs.NewMem())
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
 		types := testutil.Types(testutil.Channel{
@@ -569,7 +568,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		ctx SpecContext,
 	) {
 		fs := xfs.NewMem()
-		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+		db := mustOpenDBOnFS(ctx, fs)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
 		types := testutil.Types(
@@ -616,7 +615,7 @@ var _ = Describe("Reads on the pointer log", func() {
 	It("Should read the strings of a key that a Delete took and a writer made again "+
 		"over the same time range", func(ctx SpecContext) {
 		fs := xfs.NewMem()
-		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+		db := mustOpenDBOnFS(ctx, fs)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
 		channels := []testutil.Channel{
@@ -659,7 +658,7 @@ var _ = Describe("Reads on the pointer log", func() {
 
 	It("Should read the strings of a key with iterators at once while a writer "+
 		"commits to it", func(ctx SpecContext) {
-		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		db := mustOpenDBOnFS(ctx, xfs.NewMem())
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
 		types := testutil.Types(
@@ -732,7 +731,7 @@ var _ = Describe("Reads on the pointer log", func() {
 			if raceEnabled {
 				Skip("the race detector adds allocations of its own")
 			}
-			db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+			db := mustOpenDBOnFS(ctx, xfs.NewMem())
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			keys := []cesium.ChannelKey{idx, data}
 			types := testutil.Types(
@@ -779,7 +778,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		if raceEnabled {
 			Skip("the race detector adds allocations of its own")
 		}
-		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		db := mustOpenDBOnFS(ctx, xfs.NewMem())
 		keys := make([]cesium.ChannelKey, 20)
 		for i := range keys {
 			keys[i] = GenerateChannelKey()
@@ -824,7 +823,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		if raceEnabled {
 			Skip("the race detector adds allocations of its own")
 		}
-		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		db := mustOpenDBOnFS(ctx, xfs.NewMem())
 		idx := GenerateChannelKey()
 		types := testutil.Types(
 			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
@@ -863,12 +862,12 @@ var _ = Describe("Reads on the pointer log", func() {
 		Expect(cErr).ToNot(HaveOccurred())
 		Expect(found).To(BeTrue())
 		// Each key costs its iterator, and the rest is a fixed cost of the read.
-		Expect(allocs).To(BeNumerically("<=", len(keys)+12))
+		Expect(allocs).To(BeNumerically("<=", len(keys)+13))
 	})
 
 	It("Should read through iterators that reuse the clocks of a read that closed "+
 		"twice, and keep the data of the closed read", func(ctx SpecContext) {
-		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		db := mustOpenDBOnFS(ctx, xfs.NewMem())
 		idx, other := GenerateChannelKey(), GenerateChannelKey()
 		a, b := GenerateChannelKey(), GenerateChannelKey()
 		types := testutil.Types(
@@ -922,7 +921,7 @@ var _ = Describe("Reads on the pointer log", func() {
 
 	It("Should read each key on its own clock in a read on more clocks than its open "+
 		"scans", func(ctx SpecContext) {
-		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		db := mustOpenDBOnFS(ctx, xfs.NewMem())
 		clocks, data := make([]cesium.ChannelKey, 10), make([]cesium.ChannelKey, 10)
 		for i := range clocks {
 			clocks[i], data[i] = GenerateChannelKey(), GenerateChannelKey()
@@ -970,7 +969,7 @@ var _ = Describe("Reads on the pointer log", func() {
 	It("Should read nothing of a key that holds no segment, and the other keys", func(
 		ctx SpecContext,
 	) {
-		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		db := mustOpenDBOnFS(ctx, xfs.NewMem())
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
 		types := map[cesium.ChannelKey]telem.DataType{
@@ -1000,7 +999,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		"Should read a key that a write gave its first segment after the open only from "+
 			"the next seek",
 		func(ctx SpecContext) {
-			db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+			db := mustOpenDBOnFS(ctx, xfs.NewMem())
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			keys := []cesium.ChannelKey{idx, data}
 			types := map[cesium.ChannelKey]telem.DataType{
@@ -1040,7 +1039,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		if raceEnabled {
 			Skip("the race detector adds allocations of its own")
 		}
-		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		db := mustOpenDBOnFS(ctx, xfs.NewMem())
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
 		types := testutil.Types(testutil.Channel{

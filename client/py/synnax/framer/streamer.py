@@ -173,7 +173,7 @@ class Streamer:
             except TimeoutError:
                 return None
             if not res.missed:
-                return self._adapter.adapt(Frame(res.frame))
+                return self._adapter.adapt(Frame(res.frame), streamed=True)
             _report_missed(self._on_missed)
 
     def update_channels(self, channels: channel.Params) -> None:
@@ -342,7 +342,7 @@ class AsyncStreamer:
                     raise EOF from e
                 raise
             if not res.missed:
-                return self._adapter.adapt(Frame(res.frame))
+                return self._adapter.adapt(Frame(res.frame), streamed=True)
             _report_missed(self._on_missed)
 
     async def update_channels(self, channels: channel.Params) -> None:

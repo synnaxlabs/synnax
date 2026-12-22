@@ -489,9 +489,9 @@ var _ = Describe("Writer", func() {
 				},
 			)
 		})
-		Context("Free channel with a free index", func() {
+		Context("Free virtual channel", func() {
 			It(
-				"Should automatically create an index channel for free channels",
+				"Should create a free virtual channel with no index of its own",
 				func(ctx SpecContext) {
 					calcCh := channel.Channel{
 						Name:        "calculated_temp",
@@ -500,28 +500,13 @@ var _ = Describe("Writer", func() {
 						Virtual:     true,
 					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							Create(ctx, &calcCh, channel.FreeIndex())
+						return svc.NewWriter(tx).Create(ctx, &calcCh)
 					})).To(Succeed())
-
 					Expect(calcCh.Leaseholder).To(Equal(node.KeyFree))
-					Expect(calcCh.Virtual).To(BeTrue())
-					Expect(calcCh.LocalIndex).ToNot(BeZero())
-
-					indexName := "calculated_temp_time"
-					var indexChannels []channel.Channel
+					Expect(calcCh.LocalIndex).To(BeZero())
 					Expect(svc.NewRetrieve().
-						Where(channel.MatchNames(indexName)).
-						Entries(&indexChannels).
-						Exec(ctx, db)).To(Succeed())
-					Expect(indexChannels).To(HaveLen(1))
-
-					indexCh := indexChannels[0]
-					Expect(indexCh.IsIndex).To(BeTrue())
-					Expect(indexCh.DataType).To(Equal(telem.TimestampT))
-					Expect(indexCh.Virtual).To(BeTrue())
-					Expect(indexCh.Leaseholder).To(Equal(node.KeyFree))
-					Expect(indexCh.LocalKey).To(Equal(calcCh.LocalIndex))
+						Where(channel.MatchNames("calculated_temp_time")).
+						Exists(ctx, db)).To(BeFalse())
 				},
 			)
 
@@ -629,322 +614,6 @@ var _ = Describe("Writer", func() {
 					return svc.NewWriter(tx).Create(ctx, &ch)
 				})).To(MatchError(validate.ErrValidation))
 			})
-
-			It(
-				"Should retrieve existing free channel with its index",
-				func(ctx SpecContext) {
-					calcCh := channel.Channel{
-						Name:        "calculated_retrieve_test",
-						DataType:    telem.Float64T,
-						Leaseholder: node.KeyFree,
-						Virtual:     true,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							Create(ctx, &calcCh, channel.FreeIndex())
-					})).To(Succeed())
-					originalKey := calcCh.Key()
-					originalIndexKey := calcCh.LocalIndex
-
-					// Try to create again with RetrieveIfNameExists
-					calcCh2 := channel.Channel{
-						Name:        "calculated_retrieve_test",
-						DataType:    telem.Float64T,
-						Leaseholder: node.KeyFree,
-						Virtual:     true,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(
-							ctx,
-							&calcCh2,
-							channel.RetrieveIfNameExists(),
-							channel.FreeIndex(),
-						)
-					})).To(Succeed())
-
-					// Should return existing channel with same index
-					Expect(calcCh2.Key()).To(Equal(originalKey))
-					Expect(calcCh2.LocalIndex).To(Equal(originalIndexKey))
-				},
-			)
-
-			It(
-				"Should handle batch create with calculated and regular channels",
-				func(ctx SpecContext) {
-					// Create index channels for regular channels first
-					indexCh1 := channel.Channel{
-						Name:        "regular1_idx",
-						DataType:    telem.TimestampT,
-						IsIndex:     true,
-						Leaseholder: 1,
-					}
-					indexCh2 := channel.Channel{
-						Name:        "regular2_idx",
-						DataType:    telem.TimestampT,
-						IsIndex:     true,
-						Leaseholder: 1,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							Create(ctx, &indexCh1, channel.FreeIndex())
-					})).To(Succeed())
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							Create(ctx, &indexCh2, channel.FreeIndex())
-					})).To(Succeed())
-
-					// Now create channels with proper indexes
-					channels := []channel.Channel{
-						{
-							Name:        "regular1",
-							DataType:    telem.Float64T,
-							Leaseholder: 1,
-							LocalIndex:  indexCh1.LocalKey,
-						},
-						{
-							Name:        "calculated1",
-							DataType:    telem.Float64T,
-							Leaseholder: node.KeyFree,
-							Virtual:     true,
-						},
-						{
-							Name:        "regular2",
-							DataType:    telem.Int32T,
-							Leaseholder: 1,
-							LocalIndex:  indexCh2.LocalKey,
-						},
-						{
-							Name:        "calculated2",
-							DataType:    telem.Float32T,
-							Leaseholder: node.KeyFree,
-							Virtual:     true,
-						},
-					}
-					for i := range channels {
-						Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-							return svc.NewWriter(tx).
-								Create(ctx, &channels[i], channel.FreeIndex())
-						})).To(Succeed())
-					}
-
-					// Check free channels have auto-created indexes
-					Expect(channels[1].LocalIndex).ToNot(BeZero())
-					Expect(channels[3].LocalIndex).ToNot(BeZero())
-
-					// Check regular channels have the indexes we specified
-					Expect(channels[0].LocalIndex).To(Equal(indexCh1.LocalKey))
-					Expect(channels[2].LocalIndex).To(Equal(indexCh2.LocalKey))
-
-					// Verify auto-created index channels exist for free channels
-					var indexChannels []channel.Channel
-					Expect(svc.NewRetrieve().
-						Where(channel.MatchNames("calculated1_time", "calculated2_time")).
-						Entries(&indexChannels).
-						Exec(ctx, db)).To(Succeed())
-					Expect(indexChannels).To(HaveLen(2))
-				},
-			)
-
-			It(
-				"Should reject a free channel whose auto-created index name collides with an existing channel",
-				func(ctx SpecContext) {
-					name := UniqueChannelName()
-					taken := channel.Channel{
-						Name:     name + "_time",
-						DataType: telem.Float64T,
-						Virtual:  true,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							Create(ctx, &taken, channel.FreeIndex())
-					})).To(Succeed())
-					calcCh := channel.Channel{
-						Name:        name,
-						DataType:    telem.Float64T,
-						Leaseholder: node.KeyFree,
-						Virtual:     true,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							Create(ctx, &calcCh, channel.FreeIndex())
-					})).To(SatisfyAll(
-						MatchError(validate.ErrValidation),
-						WithTransform(func(err error) bool {
-							return errors.Is(err, channel.ErrIndexTaken)
-						}, BeTrue()),
-						MatchError(
-							ContainSubstring(
-								"cannot serve as the index for a calculated channel",
-							),
-						),
-					))
-				},
-			)
-
-			It(
-				"Should adopt an orphaned index when creating a free channel",
-				func(ctx SpecContext) {
-					name := UniqueChannelName()
-					// A Core older than 0.61 left the index of a deleted calculated
-					// channel behind.
-					orphan := channel.Channel{
-						Name:        name + "_time",
-						DataType:    telem.TimestampT,
-						IsIndex:     true,
-						Virtual:     true,
-						Leaseholder: node.KeyFree,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							Create(ctx, &orphan, channel.FreeIndex())
-					})).To(Succeed())
-					originalIndex := orphan.LocalKey
-					recreated := channel.Channel{
-						Name:        name,
-						DataType:    telem.Float64T,
-						Leaseholder: node.KeyFree,
-						Virtual:     true,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							Create(ctx, &recreated, channel.FreeIndex())
-					})).To(Succeed())
-					Expect(recreated.LocalIndex).To(Equal(originalIndex))
-
-					var indexChannels []channel.Channel
-					Expect(svc.NewRetrieve().
-						Where(channel.MatchNames(name+"_time")).
-						Entries(&indexChannels).
-						Exec(ctx, db)).To(Succeed())
-					Expect(indexChannels).To(HaveLen(1))
-				},
-			)
-
-			It(
-				"Should reject adopting a non-index channel as a free channel's index",
-				func(ctx SpecContext) {
-					name := UniqueChannelName()
-					taken := channel.Channel{
-						Name:     name + "_time",
-						DataType: telem.Float64T,
-						Virtual:  true,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							Create(ctx, &taken, channel.FreeIndex())
-					})).To(Succeed())
-					calcCh := channel.Channel{
-						Name:        name,
-						DataType:    telem.Float64T,
-						Leaseholder: node.KeyFree,
-						Virtual:     true,
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(
-							ctx,
-							&calcCh,
-							channel.RetrieveIfNameExists(),
-							channel.FreeIndex(),
-						)
-					})).To(SatisfyAll(
-						MatchError(validate.ErrValidation),
-						WithTransform(func(err error) bool {
-							return errors.Is(err, channel.ErrIndexTaken)
-						}, BeTrue()),
-						MatchError(
-							ContainSubstring(
-								"cannot serve as the index for a calculated channel",
-							),
-						),
-					))
-				},
-			)
-
-			It(
-				"Should reject a batch containing a non-index channel that collides with an auto-created index name",
-				func(ctx SpecContext) {
-					name := UniqueChannelName()
-					chs := []channel.Channel{
-						{
-							Name:        name,
-							DataType:    telem.Float64T,
-							Leaseholder: node.KeyFree,
-							Virtual:     true,
-						},
-						{Name: name + "_time", DataType: telem.Float64T, Virtual: true},
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							CreateMany(ctx, &chs, channel.FreeIndex())
-					})).To(SatisfyAll(
-						MatchError(validate.ErrValidation),
-						MatchError(
-							ContainSubstring(
-								"cannot serve as the index for calculated channel",
-							),
-						),
-					))
-				},
-			)
-
-			It(
-				"Should reject a batch containing a persisted index channel that collides with an auto-created index name",
-				func(ctx SpecContext) {
-					name := UniqueChannelName()
-					chs := []channel.Channel{
-						{
-							Name:        name,
-							DataType:    telem.Float64T,
-							Leaseholder: node.KeyFree,
-							Virtual:     true,
-						},
-						{
-							Name:     name + "_time",
-							DataType: telem.TimestampT,
-							IsIndex:  true,
-						},
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							CreateMany(ctx, &chs, channel.FreeIndex())
-					})).To(SatisfyAll(
-						MatchError(validate.ErrValidation),
-						MatchError(
-							ContainSubstring(
-								"cannot serve as the index for calculated channel",
-							),
-						),
-					))
-				},
-			)
-
-			It(
-				"Should adopt a virtual free index channel in the same batch as a free channel",
-				func(ctx SpecContext) {
-					name := UniqueChannelName()
-					chs := []channel.Channel{
-						{
-							Name:        name,
-							DataType:    telem.Float64T,
-							Leaseholder: node.KeyFree,
-							Virtual:     true,
-						},
-						{
-							Name:        name + "_time",
-							DataType:    telem.TimestampT,
-							IsIndex:     true,
-							Virtual:     true,
-							Leaseholder: node.KeyFree,
-						},
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).
-							CreateMany(ctx, &chs, channel.FreeIndex())
-					})).To(Succeed())
-					Expect(chs[0].LocalIndex).To(Equal(chs[1].LocalKey))
-					Expect(chs[0].Index()).To(Equal(chs[1].Key()))
-				},
-			)
 		})
 		Context("Updating a channel", func() {
 			var ch channel.Channel
@@ -1329,10 +998,9 @@ var _ = Describe("Writer", func() {
 					StartRun(tsDB.Run)
 					slow := testutil.NewNode(ctx, distribution.LayerConfig{
 						Storage: &storage.Layer{
-							KV:                base.KV,
-							TS:                tsDB,
-							Gorp:              base.Gorp,
-							PointerLogEnabled: true,
+							KV:   base.KV,
+							TS:   tsDB,
+							Gorp: base.Gorp,
 						},
 					})
 					slowSvc := openService(ctx, slow)
@@ -1386,10 +1054,9 @@ var _ = Describe("Writer", func() {
 					StartRun(tsDB.Run)
 					faulty := testutil.NewNode(ctx, distribution.LayerConfig{
 						Storage: &storage.Layer{
-							KV:                base.KV,
-							TS:                tsDB,
-							Gorp:              base.Gorp,
-							PointerLogEnabled: true,
+							KV:   base.KV,
+							TS:   tsDB,
+							Gorp: base.Gorp,
 						},
 					})
 					cfg, _ := serviceConfig(ctx, faulty, faulty.DB)
