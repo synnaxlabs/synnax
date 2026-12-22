@@ -41,6 +41,9 @@ func newLateSamples(names map[channel.Key]string) *lateSamples {
 
 // add counts the samples of writes.
 func (l *lateSamples) add(writes []framer.WriterLate) {
+	if len(writes) == 0 {
+		return
+	}
 	for _, w := range writes {
 		if w.Outcome == framer.WriterLateOutcomeOld {
 			l.old.add(w)

@@ -284,8 +284,7 @@ var _ = Describe("Old commands", func() {
 				done = make(chan struct{})
 			)
 			// The writer leaves out the first sample, writes the second alone, and then
-			// the
-			// last two.
+			// the last two.
 			go func() {
 				defer GinkgoRecover()
 				defer close(done)
@@ -293,8 +292,7 @@ var _ = Describe("Old commands", func() {
 			}()
 			Eventually(fsys.entered).Should(BeClosed())
 			// The change of authority waits for the write in progress, and the write of
-			// the
-			// last two samples waits for the change.
+			// the last two samples waits for the change.
 			lowered := make(chan error, 1)
 			go func() {
 				lowered <- holder.SetAuthority(writer.Config{
