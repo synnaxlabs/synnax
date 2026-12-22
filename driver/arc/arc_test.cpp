@@ -5605,6 +5605,7 @@ TEST_F(OutageTest, StampsReducedCalculations) {
     x::defer::defer stop([&] { task->stop("test_stop", true); });
     const auto stamps = three_stamps();
     std::vector<x::telem::Timestamp> later;
+    later.reserve(stamps.size());
     for (const auto stamp: stamps)
         later.push_back(stamp + x::telem::MILLISECOND * 3);
     this->publish_timed(a, a_time, {1, 2, 6}, stamps);

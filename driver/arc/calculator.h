@@ -42,9 +42,9 @@ namespace driver::arc {
 /// so that the Arc does not need the Core to compute them.
 class Calculator {
 public:
-    /// @brief returns the newest stored samples of a channel and the stamps of its
-    /// index, as an iterator reads them. It runs on a thread of its own that can
-    /// outlive the calculator, so it must own everything that it uses.
+    /// @brief returns the newest stored samples of a channel, with the stamps of each
+    /// series under its clock in the times of the frame. It runs on a thread of its own
+    /// that can outlive the calculator, so it must own everything that it uses.
     using ReadStored = std::function<std::pair<x::telem::Frame, x::errors::Error>(
         const ::arc::runtime::state::ChannelDigest &
     )>;
@@ -256,7 +256,7 @@ private:
         for (auto &d: digests)
             by_key.emplace(d.key, std::move(d));
         // The digest of each input to read, or none for an input that stores no
-        // sample: a virtual or calculated channel, or one with no index.
+        // sample: a virtual or calculated channel.
         std::vector<std::optional<::arc::runtime::state::ChannelDigest>> stored(
             channels.size()
         );
@@ -268,8 +268,7 @@ private:
                 continue;
             }
             names[i] = it->second.name;
-            if (!it->second.is_virtual && it->second.index != 0 &&
-                !calculated_keys.contains(it->second.key))
+            if (!it->second.is_virtual && !calculated_keys.contains(it->second.key))
                 stored[i] = it->second;
         }
         ::arc::stl::join::ModuleConfig join_cfg{
