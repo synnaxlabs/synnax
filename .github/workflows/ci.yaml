@@ -168,7 +168,8 @@ jobs:
       green: ${{ steps.filter.outputs.green }}
       integration: ${{ steps.filter.outputs.integration }}
       knip: ${{ steps.filter.outputs.knip }}
-      lint_inputs_moved: ${{ steps.lint.outputs.moved }}
+      lint_inputs_moved_cpp: ${{ steps.lint.outputs.cpp }}
+      lint_inputs_moved_go: ${{ steps.lint.outputs.go }}
       lint_integration: ${{ steps.filter.outputs.lint_integration }}
       lyra: ${{ steps.filter.outputs.lyra }}
       oracle: ${{ steps.filter.outputs.oracle }}
@@ -306,7 +307,7 @@ jobs:
           moved=$(uv run --locked --no-dev --project .github/scripts \
             python .github/scripts/lint_inputs_moved.py "$HEAD_REF" "$BASE" "$PARENT")
           echo "$moved"
-          echo "moved=$moved" >> "$GITHUB_OUTPUT"
+          echo "$moved" >> "$GITHUB_OUTPUT"
 
   actionlint:
     name: GitHub Actions
@@ -329,7 +330,8 @@ jobs:
     with:
       coverage_flag: alamos-go
       directory: alamos/go
-      lint_inputs_moved: &lint ${{ needs.changes.outputs.lint_inputs_moved == 'true' }}
+      lint_inputs_moved:
+        &go_lint ${{ needs.changes.outputs.lint_inputs_moved_go == 'true' }}
       macos: &full ${{ inputs.full == true }}
       windows: *full
     secrets:
@@ -406,7 +408,8 @@ jobs:
       core_image: ${{ needs.core-image.outputs.image }}
       coverage_flag: arc-cpp
       directories: arc/cpp
-      lint_inputs_moved: *lint
+      lint_inputs_moved:
+        &cpp_lint ${{ needs.changes.outputs.lint_inputs_moved_cpp == 'true' }}
       macos: *full
       native_artifact:
         &cpp_native ${{ inputs.full && needs.core-cross.result == 'success' &&
@@ -434,7 +437,7 @@ jobs:
       coverage_flag: arc-go
       directory: arc/go
       install_antlr4: true
-      lint_inputs_moved: *lint
+      lint_inputs_moved: *go_lint
       macos: *full
       windows: *full
     secrets:
@@ -480,7 +483,7 @@ jobs:
       coverage_flag: cesium
       directory: cesium
       full_sweep: *full
-      lint_inputs_moved: *lint
+      lint_inputs_moved: *go_lint
       macos: *full
       # The root suite runs in parts by test file over the shards.
       shards: 5
@@ -517,7 +520,7 @@ jobs:
       core_image: ${{ needs.core-image.outputs.image }}
       coverage_flag: client-cpp
       directories: client/cpp client/clib
-      lint_inputs_moved: *lint
+      lint_inputs_moved: *cpp_lint
       macos: *full
       native_artifact: *cpp_native
       targets: //client/cpp/... //client/clib/...
@@ -647,7 +650,7 @@ jobs:
       coverage_flag: core
       directory: core
       full_sweep: *full
-      lint_inputs_moved: *lint
+      lint_inputs_moved: *go_lint
       macos: *full
       # warm.go.yaml saves a lint cache for each shard, so it sets the same count.
       shards: 4
@@ -1010,7 +1013,7 @@ jobs:
       core_image: ${{ needs.core-image.outputs.image }}
       coverage_flag: driver
       directories: driver
-      lint_inputs_moved: *lint
+      lint_inputs_moved: *cpp_lint
       macos: *full
       native_artifact: *cpp_native
       targets: //driver/... //vendor/open62541:patch_test //vendor/open62541:parse_test
@@ -1037,7 +1040,7 @@ jobs:
     uses: ./.github/workflows/test.cpp.yaml
     with:
       core_image: ${{ needs.core-image.outputs.image }}
-      lint_inputs_moved: *lint
+      lint_inputs_moved: *cpp_lint
       sanitizers: false
       targets: >-
         //arc/cpp/runtime/loop:race_test //client/cpp/framer:framer_test
@@ -1274,7 +1277,7 @@ jobs:
       clang_tidy: true
       coverage_flag: freighter-cpp
       directories: freighter/cpp
-      lint_inputs_moved: *lint
+      lint_inputs_moved: *cpp_lint
       macos: *full
       targets: //freighter/cpp/...
       windows: &windows ${{ github.event_name != 'merge_group' }}
@@ -1295,7 +1298,7 @@ jobs:
     with:
       coverage_flag: freighter-go
       directory: freighter/go
-      lint_inputs_moved: *lint
+      lint_inputs_moved: *go_lint
       macos: *full
       windows: *full
     secrets:
@@ -1328,7 +1331,7 @@ jobs:
     with:
       coverage_flag: freighter-integration
       directory: freighter/integration
-      lint_inputs_moved: *lint
+      lint_inputs_moved: *go_lint
       macos: *full
       windows: *full
     secrets:
@@ -1409,7 +1412,7 @@ jobs:
     with:
       coverage_flag: gorp
       directory: gorp
-      lint_inputs_moved: *lint
+      lint_inputs_moved: *go_lint
       macos: *full
       windows: *full
     secrets:
@@ -1530,7 +1533,7 @@ jobs:
       directory: oracle
       install_antlr4: true
       install_pnpm: true
-      lint_inputs_moved: *lint
+      lint_inputs_moved: *go_lint
       macos: *full
       windows: *full
     secrets:
@@ -1713,7 +1716,7 @@ jobs:
     if: inputs.full
     uses: ./.github/workflows/test.cpp.yaml
     with:
-      lint_inputs_moved: *lint
+      lint_inputs_moved: *cpp_lint
       macos: true
       sanitizers: false
       targets: //vendor/soem:all
@@ -1852,7 +1855,7 @@ jobs:
       clang_tidy: true
       coverage_flag: x-cpp
       directories: x/cpp
-      lint_inputs_moved: *lint
+      lint_inputs_moved: *cpp_lint
       macos: *full
       targets: //x/cpp/...
       windows: *windows
@@ -1873,7 +1876,7 @@ jobs:
     with:
       coverage_flag: x-go
       directory: x/go
-      lint_inputs_moved: *lint
+      lint_inputs_moved: *go_lint
       macos: *full
       shards: 2
       windows: *full
