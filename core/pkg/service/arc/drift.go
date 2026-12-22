@@ -16,7 +16,6 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/drift"
-	taskversions "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
@@ -65,33 +64,6 @@ func (s *Service) RetrieveDrift(
 		records[key] = rec
 	}
 	return records, nil
-}
-
-// AutoStarts returns the name of each task in snap that runs the Arc with key and
-// starts when its Driver starts.
-func (s *Service) AutoStarts(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	key Key,
-) ([]string, error) {
-	var tasks []task.Task
-	if err := s.cfg.Task.NewRetrieve().
-		Where(s.cfg.MatchTasks(key)).
-		Entries(&tasks).
-		Exec(ctx, snap); err != nil {
-		return nil, err
-	}
-	var names []string
-	for _, t := range tasks {
-		var cfg taskversions.Config
-		if err := t.Config.Unmarshal(&cfg); err != nil {
-			return nil, err
-		}
-		if cfg.AutoStart {
-			names = append(names, t.Name)
-		}
-	}
-	return names, nil
 }
 
 // Changes names each difference between the content rec's automation holds and the

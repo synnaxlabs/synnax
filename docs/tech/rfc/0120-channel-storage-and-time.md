@@ -720,12 +720,16 @@ alignment and inputs of two clocks by sample time:
 - **Stored `<name>_time` records**: From Phase 21 to Phase 44 a calculation keeps its
   `<name>_time` index as its clock, and the calculator writes its primary's stamps under
   that key at the primary's alignments, so every reader that keys on a calculation's
-  index works as today. Phase 44 deletes each `<name>_time` index channel and clears the
-  index of each calculation record. First it retargets every reference to the record
-  onto the output's new clock, through the references of RFC 0119: the index of the
-  stored input at the end of the primary chain, since a primary can be another
-  calculation. A calculation whose chain ends at no stored input has no clock, so the
-  references detach. A status lists each holder that it detaches.
+  index works as today. Phase 44 clears the index of each calculation record and deletes
+  each `<name>_time` index channel that nothing uses. First it moves each view onto the
+  output's new clock, through the references of RFC 0119: the index of the stored input
+  at the end of the primary chain, since a primary can be another calculation. With no
+  such clock, the views stay. An index that an Arc, a calculation, a schematic control,
+  or a task uses keeps its key and name, and becomes the output of a new calculation,
+  `return time.of(<name>)`, so no stored text changes. An index that also times a
+  channel that no calculation writes stays an index. One that times two calculations is
+  deleted, or stays when a task refuses the delete, and a status names each use. A Sift
+  stream drops the key from its list.
 
 An XY plot whose x and y are on two clocks pairs them by time in Pluto with the same
 hold rule (`pluto/src/vis/line/aether/pair/pair.ts`). The y channel gives the stamps and
@@ -1427,24 +1431,26 @@ it opens, each part green alone.
   the cache join that does so fails on a series whose clock differs, with an error that
   names the channel and its index channel, and never drops it. A calculated channel's
   series carries its primary's stamps under its `<name>_time` key from Phase 21, and its
-  primary's clock from Phase 44, which deletes the `<name>_time` records.
+  primary's clock from Phase 44, which deletes the `<name>_time` records that nothing
+  uses.
 - **Releases**: Each phase is safe to release alone. Until Phase 50 the channels of each
   index channel form one whole group on that index's clock (§4.8), and the storage
   branch's shared clock writer keeps index channels under write control. So tasks, Arc
   programs, and scripts that use index channels keep working at every phase. The release
-  notes name the six script breaks: a read of a stored `<name>_time` record, which Phase
-  44 deletes; `is_index=` and `index=`, which Phases 46 to 49 remove from each client;
-  the CSV header, which has one `time` column from Phase 19 in place of one column per
-  index; the TDMS layout, which from Phase 19 has one `time` group that holds the float
-  channels, while each channel of another type keeps a group of its own with a `time`
-  channel, and in both formats a data channel named `time` becomes `time (<key>)`; the
-  OPC UA read channel's `is_index` and the ICD read message's `index`, which Phases 36
-  and 37 rename to the time node and `time`, and which the regenerated client models
-  then drop with no error; and from Phase 50 a read that names a retired index by name
-  or key, such as `client.read(tr, ["time", "temperature"])`, which fails with an error
-  that names `frame.time`. No old field stays as an input, since no `core/v0.62.0`
-  script is owed. Phases 36 and 37 move the repository's own integration tests and
-  examples that set the old fields.
+  notes name the six script breaks: a read of a stored `<name>_time` record that nothing
+  else uses, which Phase 44 deletes; `is_index=` and `index=`, which Phases 46 to 49
+  remove from each client; the CSV header, which has one `time` column from Phase 19 in
+  place of one column per index; the TDMS layout, which from Phase 19 has one `time`
+  group that holds the float channels, while each channel of another type keeps a group
+  of its own with a `time` channel, and in both formats a data channel named `time`
+  becomes `time (<key>)`; the OPC UA read channel's `is_index` and the ICD read
+  message's `index`, which Phases 36 and 37 rename to the time node and `time`, and
+  which the regenerated client models then drop with no error; and from Phase 50 a read
+  that names a retired index by name or key, such as
+  `client.read(tr, ["time", "temperature"])`, which fails with an error that names
+  `frame.time`. No old field stays as an input, since no `core/v0.62.0` script is owed.
+  Phases 36 and 37 move the repository's own integration tests and examples that set the
+  old fields.
 - **No channel before its readers**: No stored channel and no calculation exists with no
   index channel before Phase 44, and Phase 44 follows every reader that keys on an
   index: the export (19), Pluto (17), the cache (16, and its join by clock in Phase 44
@@ -1488,17 +1494,17 @@ Compatibility: Phase 8 changes the wire once, with the handshake of §4.2. Phase
 `WriterResponse.clocks`. Phase 28 adds the writer config fields and keeps field 9
 (`auto_index`) with its meaning on `main` until Phase 50: a write that holds the index
 uses its stamps, where an `arrival_timed` write fails. Phase 21 picks a primary for each
-calculation record that has none. Phase 44 deletes the stored `<name>_time` records
-after it retargets their references. Phases 32 to 40 mint one schema version each, with
-migrations, for each schema that the Port maps of §4.9 name: the NI device (from v2);
-the LabJack device, the OPC UA, Modbus, TCP, WebSocket, and HTTP servers, the EtherCAT
-slave, the Kafka cluster, the MQTT broker, the serial port, the UDP socket, and the CAN
-bus (each from v0); and OPC UA, HTTP, Kafka, MQTT, and ICD (from what `core/v0.62.0`
-shipped). Phase 37 mints one more for each schema that embeds the ICD message. Sift v0,
-line plot v11, and log v6 take no new shape. Phase 50 mints channel v3 from v2, and the
-ICD schema version of the holders table with one for each schema that embeds the ICD
-message. A Sift flow, named after an index channel in `core/v0.62.0`, keeps that name in
-its config from Phase 42. Keys of `core/v0.62.0` keep their numbers.
+calculation record that has none. Phase 44 deletes the stored `<name>_time` records that
+nothing uses, after it moves the views off them. Phases 32 to 40 mint one schema version
+each, with migrations, for each schema that the Port maps of §4.9 name: the NI device
+(from v2); the LabJack device, the OPC UA, Modbus, TCP, WebSocket, and HTTP servers, the
+EtherCAT slave, the Kafka cluster, the MQTT broker, the serial port, the UDP socket, and
+the CAN bus (each from v0); and OPC UA, HTTP, Kafka, MQTT, and ICD (from what
+`core/v0.62.0` shipped). Phase 37 mints one more for each schema that embeds the ICD
+message. Sift v0, line plot v11, and log v6 take no new shape. Phase 50 mints channel v3
+from v2, and the ICD schema version of the holders table with one for each schema that
+embeds the ICD message. A Sift flow, named after an index channel in `core/v0.62.0`,
+keeps that name in its config from Phase 42. Keys of `core/v0.62.0` keep their numbers.
 
 | Pieces in flight                                              | Fate                                                                  | Phases                  |
 | ------------------------------------------------------------- | --------------------------------------------------------------------- | ----------------------- |
@@ -1693,7 +1699,9 @@ a failed gate. Decisions 10, 13, 19, 29, 32, and 35 to 44 settle them.
     meets the start check.
 29. **`time.of(channel)` and a text rewrite**: Arc and calculations read a channel's
     stamps with one builtin. Rejected: a hidden alias, and a compile error with no
-    rewrite, which breaks stored programs.
+    rewrite, which breaks stored programs. The upgrade rewrites no text that names the
+    `<name>_time` channel of a calculation: it keeps a used one as a visible calculation
+    of `time.of` (§4.7).
 30. **One group per command channel, stamped on arrival**: Rejected: client stamps in
     the `Controller`, which can fall behind a Pluto stamp on the same channel and fail
     the commit. Arc merges outputs only on proof. Rejected: groups by sink port and by

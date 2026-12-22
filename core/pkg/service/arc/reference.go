@@ -136,8 +136,8 @@ func (c channelParams) eachNodeParam(
 
 // NodeInput is an input of a graph node that holds a channel.
 type NodeInput struct {
-	// Node is the key of the node, and Type the function that it calls.
-	Node, Type string
+	// Type is the function that the node calls.
+	Type string
 	// Param is the name of the input.
 	Param string
 	// Channel is the channel that the input holds.
@@ -152,20 +152,11 @@ func (s *Service) NodeInputs(src Source) []NodeInput {
 		return nil
 	}
 	var inputs []NodeInput
-	s.params().eachNodeParam(
+	s.params().eachNodeKey(
 		g.Graph,
-		func(node string, values msgpack.EncodedJSON, p types.Param) {
-			k, ok := graph.ChannelKey(values[p.Name])
-			if !ok || k == 0 {
-				return
-			}
+		func(values msgpack.EncodedJSON, p types.Param, k channel.Key) {
 			called, _ := values["type"].(string)
-			inputs = append(inputs, NodeInput{
-				Node:    node,
-				Type:    called,
-				Param:   p.Name,
-				Channel: channel.Key(k),
-			})
+			inputs = append(inputs, NodeInput{Type: called, Param: p.Name, Channel: k})
 		},
 	)
 	return inputs
