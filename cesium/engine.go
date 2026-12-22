@@ -132,8 +132,8 @@ type engine struct {
 	// the pass cuts. Delete waits for it before it logs its intents, and
 	// DeleteTimeRange before it logs a Tombstone.
 	ready chan struct{}
-	// unstored gives out the alignment numbers of unstored writers, from
-	// telem.LeadingDomainAt the open.
+	// unstored gives out the alignment numbers of unstored writers, from the
+	// telem.LeadingDomainAt of the time of the open.
 	unstored *telem.AlignmentCounter
 	// stored holds the keys that held a segment when recovery ended.
 	stored set.Set[ChannelKey]

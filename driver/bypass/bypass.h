@@ -48,8 +48,6 @@ struct MergedGroups {
     std::vector<std::uint32_t> of;
     /// @brief the index channels of each merged group, empty for a group with none.
     std::vector<std::vector<synnax::channel::Key>> indexes;
-
-    bool operator==(const MergedGroups &) const = default;
 };
 
 /// @brief merges the time groups that share an index channel. Merges chain: a group
