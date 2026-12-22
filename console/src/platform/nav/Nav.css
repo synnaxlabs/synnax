@@ -167,8 +167,8 @@
     }
 }
 
-/* The drawer fits a toolbar that has only a header. The size that the user gave it stays
-   for the next toolbar with a body. */
+/* The drawer fits a toolbar that has only a header. The size that the user gave it
+   stays for the next toolbar with a body. */
 .console-nav__drawer.lyra--location-bottom:has(.console-toolbar--compact) {
     height: auto !important;
 

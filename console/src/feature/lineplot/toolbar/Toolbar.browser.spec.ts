@@ -25,7 +25,7 @@ import {
   type Window,
 } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -371,9 +371,10 @@ describe("lineplot/toolbar/Toolbar permissions", () => {
     expect(screen.queryByText("Data")).toBeNull();
   });
 
-  it("should withhold the editing controls from a viewer", async () => {
+  it("should show a viewer only the header", async () => {
     const { name } = await renderToolbar(undefined, await roles.get("Viewer"));
-    expect(await screen.findByText(`${name} is not editable`)).toBeTruthy();
+    const header = await screen.findByRole("banner");
+    expect(await within(header).findByText(`${name} is not editable`)).toBeTruthy();
     expect(screen.queryByText("Y2")).toBeNull();
   });
 });

@@ -21,7 +21,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { color, TimeSpan } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -408,12 +408,13 @@ describe("table/Toolbar", () => {
 });
 
 describe("table/Toolbar permissions", () => {
-  it("should not invite a viewer to enable editing", async () => {
+  it("should show a viewer only the header, with no invitation to edit", async () => {
     const { name } = await renderToolbar({
       tableState: { editable: false },
       as: await roles.get("Viewer"),
     });
-    expect(await screen.findByText(`${name} is not editable`)).toBeTruthy();
-    expect(screen.queryByText("enable editing.")).toBeNull();
+    const header = await screen.findByRole("banner");
+    expect(await within(header).findByText(`${name} is not editable`)).toBeTruthy();
+    expect(screen.queryByText("Enable editing")).toBeNull();
   });
 });

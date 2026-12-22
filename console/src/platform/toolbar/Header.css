@@ -18,6 +18,15 @@
     padding-right: 2rem;
 }
 
+/* A message beside the actions fades before it pushes them out of the header. */
+.console-toolbar__header > :has(> .console-toolbar__message) {
+    min-width: 0;
+
+    > :not(.console-toolbar__message) {
+        flex-shrink: 0;
+    }
+}
+
 /* Visualization toolbars (the bottom drawer) embed tab selectors that must fill
    the header's height: fixed height, only the title side takes an inset. */
 .console-nav__drawer.lyra--location-bottom .console-toolbar__header {
