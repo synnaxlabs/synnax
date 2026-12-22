@@ -11,7 +11,7 @@ import { schematic } from "@synnaxlabs/client";
 import { aether } from "@synnaxlabs/pluto/ether";
 import { box } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
-import { screen, waitFor } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
@@ -23,7 +23,6 @@ import {
   STUB_REGISTRY,
 } from "@/feature/schematic/testutil";
 import type { Session } from "@/session";
-import { getIconButton } from "@/testutil";
 
 const { Content } = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];
 
@@ -54,7 +53,15 @@ const renderLegend = async (
   sessionState: Partial<Session.Schematic.State>,
 ): Promise<box.Box> => {
   await renderSchematic(Content, {
-    schematic: { nodes: [createValveNode("valve")] },
+    schematic: {
+      nodes: [
+        schematic.nodeZ.parse({
+          key: "valve",
+          position: { x: 0, y: 0 },
+          config: createValveNode(),
+        }),
+      ],
+    },
     sessionState,
     additionalRegistry: { ...STUB_REGISTRY, [LegendStub.TYPE]: LegendStub },
     visible: true,
@@ -75,7 +82,7 @@ describe("Schematic legend", () => {
       editable: true,
       layers: { hidden: true, width: 240 },
     });
-    const button = await waitFor(() => getIconButton("layers"));
+    const button = await screen.findByRole("button", { name: "Show layers" });
     expect(box.left(legend)).toBeGreaterThanOrEqual(rightOf(button));
   });
 

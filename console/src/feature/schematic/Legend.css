@@ -9,9 +9,6 @@
  * included in the file licenses/APL.txt.
  */
 
-/* The part of the canvas that the legend stands and moves in. In edit mode it starts to
-   the right of the layers button, or of the open layers panel. At most half of a narrow
-   pane goes to the panel, so the legend stays in view. */
 .console-schematic__legend-area {
     position: absolute;
     inset: 0;
@@ -20,12 +17,4 @@
     & > * {
         pointer-events: auto;
     }
-}
-
-.console-schematic__legend-area--beside-button {
-    left: 6rem;
-}
-
-.console-schematic__legend-area--beside-panel {
-    left: min(calc(1rem + var(--console-schematic-layers-width)), 50%);
 }
