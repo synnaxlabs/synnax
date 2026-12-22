@@ -496,6 +496,10 @@ func (i *Iterator) readInChunks(
 	for {
 		i.reset()
 		i.stamps.Reset()
+		if i.view != nil {
+			// The chunk ends on each clock that the channels have now.
+			i.view.load()
+		}
 		n := i.share()
 		end := last
 		clear(probed)

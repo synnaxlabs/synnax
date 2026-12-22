@@ -282,9 +282,9 @@ func (v *logView) Of(clock uint32) *index.Domain {
 }
 
 // names returns the lists of the clocks that the records of k name, or none for a key
-// outside the bounds, which reads no stamps.
+// that reads no stamps: one outside the bounds, or one with a fault.
 func (k viewKey) names() (lists [3][]uint32) {
-	if k.outside {
+	if k.outside || k.fault != nil {
 		return lists
 	}
 	if lists[0] = k.clocks; k.ch != nil {
@@ -604,7 +604,7 @@ func (v *logView) addClocks() bool {
 	n := len(v.keys)
 	for i := range v.next {
 		k := v.given(i)
-		if v.isClock(i) || k.ch == nil || k.fault != nil {
+		if v.isClock(i) || k.ch == nil {
 			continue
 		}
 		for _, clocks := range k.names() {
