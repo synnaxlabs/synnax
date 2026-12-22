@@ -44,7 +44,6 @@ var _ = Describe("Takeover", func() {
 		db = DeferCloseContext(openDBOnFS(
 			ctx,
 			fs,
-			cesium.WithPointerLog(),
 			cesium.WithClockKeys(lease.take),
 			cesium.WithErrorHandler(handled.add),
 		))

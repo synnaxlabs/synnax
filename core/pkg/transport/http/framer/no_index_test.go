@@ -47,7 +47,6 @@ var _ = Describe("An export of a channel with no index", func() {
 		st := DeferClose(storagetestutil.OpenLayer(
 			GinkgoT().Context(),
 			storage.LayerConfig{
-				PointerLogEnabled: new(true),
 				ClockKeys: func(context.Context, int) ([]cesium.ChannelKey, error) {
 					return []cesium.ChannelKey{uint32(clock)}, nil
 				},

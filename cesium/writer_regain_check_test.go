@@ -44,7 +44,7 @@ var _ = Describe("Check: a channel that comes back to a writer", func() {
 	) (*cesium.DB, func()) {
 		GinkgoHelper()
 		db := openDBOnFS(
-			ctx, fs, cesium.WithPointerLog(), cesium.WithClockKeys(lease.take),
+			ctx, fs, cesium.WithClockKeys(lease.take),
 		)
 		db.SetRecordedClocks(nil)
 		return db, StartRun(db.Run)
@@ -286,7 +286,7 @@ var _ = Describe("Check: a channel that comes back to a writer", func() {
 				expected []int64
 			)
 			db = openDBOnFS(
-				ctx, syncFaultFS{FS: mem, faults: &faults}, cesium.WithPointerLog(),
+				ctx, syncFaultFS{FS: mem, faults: &faults},
 				cesium.WithClockKeys(lease.take), cesium.WithErrorHandler(handled.add),
 			)
 			db.SetRecordedClocks([]cesium.ChannelKey{clock})

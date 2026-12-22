@@ -128,7 +128,6 @@ var _ = Describe("Picked clocks", func() {
 	start := func(ctx SpecContext, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = DeferCloseContext(openDBOnFS(ctx, fs, append([]cesium.Option{
-			cesium.WithPointerLog(),
 			cesium.WithClockKeys(lease.take),
 		}, opts...)...))
 		db.SetRecordedClocks([]cesium.ChannelKey{idx, other})
@@ -497,19 +496,6 @@ var _ = Describe("Picked clocks", func() {
 		Expect(one.Close(ctx)).To(Succeed())
 	})
 
-	It("Should return the clock of a writer on the old layout", func(ctx SpecContext) {
-		old := mustOpenDBOnFS(ctx, xfs.NewMem())
-		index, data := GenerateChannelKey(), GenerateChannelKey()
-		w := MustSucceed(old.OpenWriter(ctx, cesium.WriterConfig{
-			Types:    testutil.Types(withIndex(index, data, telem.Int64T)...),
-			Clock:    index,
-			Channels: []cesium.ChannelKey{index, data},
-			Start:    10 * telem.SecondTS,
-		}))
-		Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{index}))
-		Expect(w.Close(ctx)).To(Succeed())
-	})
-
 	DescribeTable("Should read a key that moved between clocks in the order of its "+
 		"stamps",
 		func(ctx SpecContext, move func(ctx SpecContext)) {
@@ -819,7 +805,7 @@ var _ = Describe("Picked clocks", func() {
 	It("Should fail an open that needs a new clock on a DB with no clock keys", func(
 		ctx SpecContext,
 	) {
-		bare := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		bare := mustOpenDBOnFS(ctx, xfs.NewMem())
 		index, data := GenerateChannelKey(), GenerateChannelKey()
 		bare.SetRecordedClocks([]cesium.ChannelKey{index})
 		Expect(bare.OpenWriter(ctx, cesium.WriterConfig{
@@ -835,7 +821,6 @@ var _ = Describe("Picked clocks", func() {
 		bare := mustOpenDBOnFS(
 			ctx,
 			xfs.NewMem(),
-			cesium.WithPointerLog(),
 			cesium.WithClockKeys(fresh.take),
 		)
 		index, data := GenerateChannelKey(), GenerateChannelKey()

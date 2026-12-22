@@ -282,6 +282,7 @@ var _ = Describe("Preloads", func() {
 		It("Should refuse a commit that overlaps a preloaded record", func() {
 			Expect(w.Commit(nil, inner())).Error().To(SatisfyAll(
 				conflict(),
+				MatchError(state.ErrWriteConflict),
 				MatchError(ContainSubstring("overlaps its stored data from 10 to 30")),
 			))
 			records[6] = nil

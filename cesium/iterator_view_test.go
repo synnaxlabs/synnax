@@ -36,7 +36,6 @@ var _ = Describe("A read on several clocks", func() {
 		db = mustOpenDBOnFS(
 			ctx,
 			xfs.NewMem(),
-			cesium.WithPointerLog(),
 			cesium.WithChunkSize(size),
 		)
 	}

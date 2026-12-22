@@ -46,7 +46,6 @@ var _ = Describe("Handoff", func() {
 		db = mustOpenDBOnFS(
 			ctx,
 			segmentSyncFS{FS: fs.NewMem(), syncs: syncs},
-			cesium.WithPointerLog(),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		)
 		clock, data = GenerateChannelKey(), GenerateChannelKey()
@@ -631,7 +630,6 @@ var _ = Describe("Handoff", func() {
 				db = mustOpenDBOnFS(
 					ctx,
 					fs.NewMem(),
-					cesium.WithPointerLog(),
 					cesium.WithErrorHandler(func(err error) {
 						reports = append(reports, err)
 					}),

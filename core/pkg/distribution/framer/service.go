@@ -49,10 +49,6 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	TS *cesium.DB
-	// PointerLogEnabled is true when TS is on its pointer log layout.
-	//
-	// [OPTIONAL] - Defaults to true.
-	PointerLogEnabled *bool
 	// ErrorHandler gets the cesium.ErrSamplesDropped errors of each writer that closes
 	// after its client is gone, so no caller gets them. It must not block.
 	//
@@ -77,7 +73,6 @@ func (c ServiceConfig) Validate() error {
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.TS = override.Nil(c.TS, other.TS)
-	c.PointerLogEnabled = override.Nil(c.PointerLogEnabled, other.PointerLogEnabled)
 	c.ErrorHandler = override.Nil(c.ErrorHandler, other.ErrorHandler)
 	return c
 }
@@ -110,12 +105,11 @@ func OpenService(cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	if s.writer, err = writer.NewService(writer.ServiceConfig{
-		Instrumentation:   cfg.Child("writer"),
-		TS:                cfg.TS,
-		PointerLogEnabled: cfg.PointerLogEnabled,
-		Writes:            writes,
-		RelayStopped:      s.relay.Stopped(),
-		ErrorHandler:      cfg.ErrorHandler,
+		Instrumentation: cfg.Child("writer"),
+		TS:              cfg.TS,
+		Writes:          writes,
+		RelayStopped:    s.relay.Stopped(),
+		ErrorHandler:    cfg.ErrorHandler,
 	}); err != nil {
 		return nil, err
 	}

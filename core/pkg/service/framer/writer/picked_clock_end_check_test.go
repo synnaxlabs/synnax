@@ -29,7 +29,7 @@ import (
 var _ = Describe("Check: the end of the domain of a clock that storage picked", func() {
 	It("Should store the late samples of another session before the samples that the "+
 		"writer wrote after the end", func(ctx SpecContext) {
-		n, channels, writers := openServices(ctx, true)
+		n, channels, writers := openServices(ctx)
 		free := channel.Channel{Name: UniqueChannelName(), DataType: telem.Int64T}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return channels.NewWriter(tx).Create(ctx, &free)

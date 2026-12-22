@@ -28,7 +28,7 @@ var _ = Describe("Check: a channel that moves to another clock during a read", f
 	)
 	DescribeTable("Should give each frame one state of the channel and its new clock",
 		func(ctx SpecContext, moved, backward bool) {
-			db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+			db := mustOpenDBOnFS(ctx, xfs.NewMem())
 			open := func(start telem.TimeStamp, clock cesium.ChannelKey) *cesium.Writer {
 				GinkgoHelper()
 				return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{

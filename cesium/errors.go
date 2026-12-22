@@ -13,8 +13,8 @@ import (
 	"strconv"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
-	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
+	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -31,7 +31,7 @@ type overlapError struct{ msg string }
 func (e overlapError) Error() string { return e.msg }
 
 func (overlapError) Is(target error) bool {
-	return target == domain.ErrWriteConflict || target == validate.ErrValidation
+	return target == state.ErrWriteConflict || target == validate.ErrValidation
 }
 
 // unstampedError is an ErrSamplesDropped. A new one holds its index channel as a
@@ -68,7 +68,7 @@ func (unstampedError) Is(target error) bool {
 func encode(_ *errors.Codec, err error) (errors.Payload, bool) {
 	var t string
 	switch {
-	case errors.CheapIs(err, domain.ErrWriteConflict):
+	case errors.CheapIs(err, state.ErrWriteConflict):
 		t = overlapType
 	case errors.Is(err, ErrSamplesDropped):
 		t = unstampedType
