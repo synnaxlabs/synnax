@@ -282,7 +282,7 @@ TEST(TestSeries, testSampleValueConstructionString) {
 
 /// @brief it should keep the given data type of a string sample.
 TEST(TestSeries, testSampleValueConstructionKeepsVariableType) {
-    for (const auto &dt: {STRING_T, JSON_T, BYTES_T}) {
+    for (const auto &dt: {STRING_T, JSON_T, BYTES_T, VIDEO_T}) {
         const Series s(SampleValue(std::string("{\"a\":1}")), dt);
         ASSERT_EQ(s.data_type(), dt);
         ASSERT_EQ(s.size(), 1);

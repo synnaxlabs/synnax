@@ -65,6 +65,7 @@ var _ = Describe("DataTypeCode", func() {
 		Entry("bytes", telem.BytesT, telem.DataTypeCodeBytes, uint8(14)),
 		Entry("json", telem.JSONT, telem.DataTypeCodeJSON, uint8(15)),
 		Entry("boolean", telem.BooleanT, telem.DataTypeCodeBoolean, uint8(16)),
+		Entry("video", telem.VideoT, telem.DataTypeCodeVideo, uint8(17)),
 	)
 
 	It("Should give the unknown code to a data type with no code", func() {
@@ -77,7 +78,7 @@ var _ = Describe("DataTypeCode", func() {
 			Expect(code.DataType()).To(Equal(telem.DataType("")))
 		},
 		Entry("unknown", telem.DataTypeCodeUnknown),
-		Entry("the first free code", telem.DataTypeCode(17)),
+		Entry("the first free code", telem.DataTypeCode(18)),
 		Entry("the reserved code", telem.DataTypeCode(255)),
 	)
 })
@@ -104,10 +105,18 @@ var _ = Describe("DataTypeName", func() {
 		Entry("string", telem.DataTypeNameString, telem.StringT),
 		Entry("json", telem.DataTypeNameJSON, telem.JSONT),
 		Entry("bytes", telem.DataTypeNameBytes, telem.BytesT),
+		Entry("video", telem.DataTypeNameVideo, telem.VideoT),
 	)
 
 	It("Should reject an empty data type", func() {
 		Expect(telem.DataTypeName("").IsValid()).To(BeFalse())
+	})
+})
+
+var _ = Describe("VideoT", func() {
+	It("Should have a variable density", func() {
+		Expect(telem.VideoT.IsVariable()).To(BeTrue())
+		Expect(telem.VideoT.Density()).To(Equal(telem.UnknownDensity))
 	})
 })
 

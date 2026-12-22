@@ -100,7 +100,8 @@ export class DataType
     return (
       this.equals(DataType.JSON) ||
       this.equals(DataType.STRING) ||
-      this.equals(DataType.BYTES)
+      this.equals(DataType.BYTES) ||
+      this.equals(DataType.VIDEO)
     );
   }
 
@@ -263,6 +264,10 @@ export class DataType
   /** Represents a boolean data type. Samples are a single byte with canonical values
    * 0x00 (false) and 0x01 (true). */
   static readonly BOOLEAN = new DataType(dataTypeNameZ.enum.boolean);
+  /** Represents an encoded video data type. Each sample is one frame, which
+   * encodeVideoFrame writes and decodeVideoFrame reads. Frames have an unknown density
+   * and are encoded as uint32-length-prefixed samples. */
+  static readonly VIDEO = new DataType(dataTypeNameZ.enum.video);
 
   private static readonly BY_CODE = new Map<number, DataType>([
     [DataTypeCode.uint8, DataType.UINT8],
@@ -281,6 +286,7 @@ export class DataType
     [DataTypeCode.bytes, DataType.BYTES],
     [DataTypeCode.json, DataType.JSON],
     [DataTypeCode.boolean, DataType.BOOLEAN],
+    [DataTypeCode.video, DataType.VIDEO],
   ]);
 
   private static readonly ARRAY_CONSTRUCTORS: Map<string, TypedArrayConstructor> =
@@ -301,6 +307,7 @@ export class DataType
       [DataType.UUID.toString(), Uint8Array],
       [DataType.BYTES.toString(), Uint8Array],
       [DataType.BOOLEAN.toString(), Uint8Array],
+      [DataType.VIDEO.toString(), Uint8Array],
     ]);
 
   private static readonly ARRAY_CONSTRUCTOR_DATA_TYPES: Map<string, DataType> = new Map<
@@ -336,6 +343,7 @@ export class DataType
     [DataType.UUID.toString(), Density.BIT128],
     [DataType.BYTES.toString(), Density.UNKNOWN],
     [DataType.BOOLEAN.toString(), Density.BIT8],
+    [DataType.VIDEO.toString(), Density.UNKNOWN],
   ]);
 
   /** All the data types. */
@@ -356,6 +364,7 @@ export class DataType
     DataType.STRING,
     DataType.JSON,
     DataType.BYTES,
+    DataType.VIDEO,
   ];
 
   private static readonly SHORT_STRINGS = new Map<string, string>([
@@ -375,6 +384,7 @@ export class DataType
     [DataType.STRING.toString(), "str"],
     [DataType.JSON.toString(), "json"],
     [DataType.BYTES.toString(), "bytes"],
+    [DataType.VIDEO.toString(), "video"],
   ]);
 
   static readonly BIG_INT_TYPES = [DataType.INT64, DataType.UINT64, DataType.TIMESTAMP];

@@ -39,6 +39,7 @@ const std::string STRING_T = DATA_TYPE_NAME_STRING;
 const std::string JSON_T = DATA_TYPE_NAME_JSON;
 const std::string BYTES_T = DATA_TYPE_NAME_BYTES;
 const std::string BOOLEAN_T = DATA_TYPE_NAME_BOOLEAN;
+const std::string VIDEO_T = DATA_TYPE_NAME_VIDEO;
 }
 
 /// @brief Holds the name and properties of a datatype.
@@ -307,6 +308,7 @@ private:
         {details::BYTES_T, {0, true, DataTypeCode::Bytes}},
         {details::JSON_T, {0, true, DataTypeCode::Json}},
         {details::BOOLEAN_T, {1, false, DataTypeCode::Boolean}},
+        {details::VIDEO_T, {0, true, DataTypeCode::Video}},
     };
 
     /// @brief stores a map of C++ type indexes to their corresponding synnax data
@@ -383,6 +385,9 @@ const DataType BYTES_T(details::BYTES_T);
 /// @brief identifier for a boolean data type in a Synnax cluster. Samples are a
 /// single byte with canonical values 0x00 (false) and 0x01 (true).
 const DataType BOOLEAN_T(details::BOOLEAN_T);
+/// @brief identifier for a uint32-length-prefixed, variable-length encoded video data
+/// type in a Synnax cluster. Each sample is one video frame.
+const DataType VIDEO_T(details::VIDEO_T);
 }
 
 template<>

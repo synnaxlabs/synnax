@@ -51,6 +51,9 @@ const (
 	// BooleanT is a data type for a boolean value. Samples are a single byte with
 	// canonical values 0x00 (false) and 0x01 (true).
 	BooleanT DataType = versions.BooleanT
+	// VideoT is a variable density data type for encoded video. Each sample is one
+	// frame, which NewVideoSeriesV writes and DecodeVideoFrame reads.
+	VideoT DataType = versions.VideoT
 )
 
 // InferDataType infers the data type of the given Sample.
@@ -111,6 +114,7 @@ var dataTypesByCode = [...]DataType{
 	DataTypeCodeBytes:     BytesT,
 	DataTypeCodeJSON:      JSONT,
 	DataTypeCodeBoolean:   BooleanT,
+	DataTypeCodeVideo:     VideoT,
 }
 
 // DataType returns the data type of c, or the empty data type for a code with no

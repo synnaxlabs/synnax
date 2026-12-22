@@ -677,11 +677,16 @@ class WriteFrameAdapter:
         )
 
     def _series(self, key: channel.Key | str, data: CrudeSeries) -> Series:
-        # Any value is a JSON sample, so its samples alone cannot tell that a column of
-        # lists or of mixed values belongs to a JSON channel.
-        if not self._is_json(key) or isinstance(data, (Series, MultiSeries, bytes)):
+        # Any value is a JSON sample, and a video sample is bytes, so the samples alone
+        # cannot tell that they belong to a JSON or a video channel.
+        ch = self._channels.get(key) if isinstance(key, channel.Key) else None
+        if (
+            ch is None
+            or ch.data_type not in (DataType.JSON, DataType.VIDEO)
+            or isinstance(data, (Series, MultiSeries, bytes))
+        ):
             return Series(data)
-        return Series(data, data_type=DataType.JSON)
+        return Series(data, data_type=ch.data_type)
 
     def _is_json(self, key: channel.Key | str) -> bool:
         ch = self._channels.get(key) if isinstance(key, channel.Key) else None

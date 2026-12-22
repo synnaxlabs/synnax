@@ -166,7 +166,7 @@ var _ = Describe("Alignment", func() {
 						case telem.Uint8T, telem.Uint16T,
 							telem.Uint32T, telem.Uint64T, telem.Int8T, telem.Int16T,
 							telem.Float32T, telem.Float64T, telem.UUIDT, telem.BytesT,
-							telem.JSONT, telem.BooleanT:
+							telem.JSONT, telem.BooleanT, telem.VideoT:
 							fallthrough
 						default:
 							Fail("unexpected data type " + string(s.DataType))

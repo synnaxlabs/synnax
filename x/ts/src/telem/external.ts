@@ -17,4 +17,5 @@ export * from "@/telem/time";
 export * from "@/telem/typedArray";
 export * from "@/telem/types.gen";
 export * from "@/telem/value";
+export * from "@/telem/video";
 export * from "@/telem/window";

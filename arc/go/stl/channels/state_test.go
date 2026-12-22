@@ -139,7 +139,8 @@ func writeValue(s *channels.ProgramState, key uint32, value telem.Series) {
 			fn, arg = "write_f64", stltest.F64(value.ValueAt[float64](i))
 		case telem.Uint8T, telem.Uint16T, telem.Uint32T,
 			telem.Uint64T, telem.Int8T, telem.Int16T, telem.Int64T, telem.TimestampT,
-			telem.UUIDT, telem.StringT, telem.BytesT, telem.JSONT, telem.BooleanT:
+			telem.UUIDT, telem.StringT, telem.BytesT, telem.JSONT, telem.BooleanT,
+			telem.VideoT:
 			Fail("unsupported data type " + string(value.DataType))
 		default:
 			Fail("unsupported data type " + string(value.DataType))
