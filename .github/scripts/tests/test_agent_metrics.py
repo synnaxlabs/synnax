@@ -8,13 +8,12 @@
 #  included in the file licenses/APL.txt.
 
 import json
-import os
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, stub_env
 
 import agent_metrics
 from agent_metrics import PR, Run, login, parse_pr, percentile, report, reverted
@@ -96,7 +95,7 @@ class TestFetchReverts:
         gh = FakeGH(tmp_path)
         message = 'Revert "Add x (#1)" (#2)\n\nOne\u2028two\u2029three'
         gh.serve("api *", [{"commit": {"message": message}}])
-        monkeypatch.setenv("PATH", f"{gh.bin_dir}{os.pathsep}{os.environ['PATH']}")
+        monkeypatch.setenv("PATH", stub_env(gh.bin_dir)["PATH"])
         assert agent_metrics.fetch_reverts(NOW) == {1}
 
 

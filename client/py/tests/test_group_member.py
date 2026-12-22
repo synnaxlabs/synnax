@@ -100,6 +100,7 @@ MEMBERS: dict[str, Callable[[_Env], tuple[Any, Any, sy.group.Key]]] = {
     ),
     "lineplot": _views("line_plots"),
     "log": _views("logs"),
+    "video": _views("videos"),
     "panel": _views("panels"),
     "schematic": _views("schematics"),
     "table": _views("tables"),

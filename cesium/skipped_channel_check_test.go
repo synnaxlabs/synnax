@@ -42,7 +42,6 @@ var _ = Describe("Check: a leftover channel file that fails its check", func() {
 				ctx,
 				"",
 				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithPointerLog(),
 				cesium.WithClock(clock),
 				cesium.WithErrorHandler(func(err error) {
 					mu.Lock()

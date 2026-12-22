@@ -10,7 +10,6 @@
 import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import Readout, Schematic, Select
-from synnax import enumeration
 from tests.console.schematic.select_readout import create_state_channel
 
 
@@ -20,34 +19,16 @@ class SilentLink(ConsoleCase):
     """
 
     proxied = True
-    states: enumeration.Enumeration | None = None
-
-    def teardown(self) -> None:
-        # The Core refuses to delete an enumeration that a schematic uses, so the
-        # schematic goes first.
-        super().teardown()
-        if self.states is not None:
-            self.client.enumerations.delete([self.states.key])
 
     def run(self) -> None:
         state, command = (create_state_channel(self.client) for _ in range(2))
-        self.states = self.client.enumerations.create(
-            name=f"states_of_{state}",
-            entries=[
-                enumeration.Entry(key="open", name="Open", value=1),
-                enumeration.Entry(key="closed", name="Closed", value=2),
-            ],
-        )
+        states = self.create_enumeration(f"states_of_{state}", ["Open", "Closed"])
         schematic = self.console.pages.create(Schematic, f"silent_link_{state}")
         self._cleanup_pages.append(schematic.page_name)
-        readout = Readout(
-            label="State", channel_name=state, enumeration=self.states.name
-        )
+        readout = Readout(label="State", channel_name=state, enumeration=states.name)
         schematic.create_symbol(readout)
         readout.move(delta_x=200, delta_y=0)
-        select = Select(
-            label="Command", channel_name=command, enumeration=self.states.name
-        )
+        select = Select(label="Command", channel_name=command, enumeration=states.name)
         schematic.create_symbol(select)
         select.move(delta_x=-200, delta_y=0)
 

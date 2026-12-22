@@ -106,6 +106,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/tcp"
 	"github.com/synnaxlabs/synnax/pkg/service/udp"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/synnax/pkg/service/video"
 	"github.com/synnaxlabs/synnax/pkg/service/view"
 	"github.com/synnaxlabs/synnax/pkg/service/websocket"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -349,6 +350,8 @@ type Layer struct {
 	ICD *icd.Service
 	// Log is for working with log visualizations.
 	Log *log.Service
+	// Video is for working with video views.
+	Video *video.Service
 	// Table is for working with table visualizations.
 	Table *table.Service
 	// Panel is for working with Panels.
@@ -620,6 +623,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Schematic.MoveGroups,
 				l.LinePlot.MoveGroups,
 				l.Log.MoveGroups,
+				l.Video.MoveGroups,
 				l.Table.MoveGroups,
 				l.Panel.MoveGroups,
 			} {
@@ -703,16 +707,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Retargets:       policies.Retargets,
 		Status:          l.Status,
 		Group:           l.Group,
-		// The calculation service opens after this one, so an announce reads it as it
-		// runs.
-		AnnounceLinked: func(
-			ctx context.Context,
-			tx gorp.Tx,
-			w channel.Writer,
-			keys ...channel.Key,
-		) error {
-			return l.Calculation.AnnounceOutputs(ctx, tx, w, keys...)
-		},
 		Computes: func(u channel.Use) bool {
 			return u.Holder.Table == string(resource.TypeCalculation) &&
 				u.Direction == channel.DirectionWrite
@@ -727,7 +721,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			if svc == nil {
 				return nil
 			}
-			return svc.NewWriter(tx).SyncKinds(ctx, key)
+			return gorp.Derive(tx, func() error {
+				return svc.NewWriter(tx).SyncKinds(ctx, key)
+			})
 		},
 		Outputs: func(ctx context.Context, snap gorp.Snapshot) (channel.Keys, error) {
 			return l.Calculation.Written(ctx, snap)
@@ -782,14 +778,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Framer, err = framer.OpenService(
 		ctx,
 		framer.ServiceConfig{
-			Instrumentation:   cfg.Child("framer"),
-			DB:                cfg.Distribution.DB,
-			Framer:            cfg.Distribution.Framer,
-			Channel:           l.Channel,
-			Calculation:       l.Calculation,
-			ChannelGraph:      channelGraph,
-			Reserved:          l.Signals.Publishes,
-			PointerLogEnabled: new(cfg.Storage.PointerLogEnabled),
+			Instrumentation: cfg.Child("framer"),
+			DB:              cfg.Distribution.DB,
+			Framer:          cfg.Distribution.Framer,
+			Channel:         l.Channel,
+			Calculation:     l.Calculation,
+			ChannelGraph:    channelGraph,
+			Reserved:        l.Signals.Publishes,
 		},
 	); !ok(err, l.Framer) {
 		return nil, err
@@ -1260,6 +1255,34 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Log) {
 		return nil, err
 	}
+	if l.Video, err = video.OpenService(ctx, video.ServiceConfig{
+		Instrumentation: cfg.Child("video"),
+		DB:              cfg.Distribution.DB,
+		ImEx:            l.ImEx,
+	}); !ok(err, l.Video) {
+		return nil, err
+	}
+	if err = l.Signals.PublishActions(
+		ctx,
+		signals.ActionConfig[video.Key, video.Action]{
+			Name:     "sy_video_set",
+			Actions:  l.Video.Actions(),
+			Resource: video.ResourceID,
+			Table:    "video",
+		},
+	); !ok(
+		err,
+		nil,
+	) {
+		return nil, err
+	}
+	if err = l.Signals.PublishTable(ctx, signals.TableConfig[video.Key, *video.Video]{
+		Changes:     l.Video.Changes,
+		Resource:    video.ResourceID,
+		SetDisabled: new(true),
+	}); !ok(err, nil) {
+		return nil, err
+	}
 	if l.Panel, err = panel.OpenService(ctx, panel.ServiceConfig{
 		Instrumentation: cfg.Child("panel"),
 		DB:              cfg.Distribution.DB,
@@ -1626,6 +1649,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeTask:            l.Task.Resources(),
 			resource.TypeUDPSocket:       l.UDP.Sockets.Resources(),
 			resource.TypeUser:            l.User.Resources(),
+			resource.TypeVideo:           l.Video.Resources(),
 			resource.TypeView:            l.View.Resources(),
 			resource.TypeWebsocketServer: l.WebSocket.Servers.Resources(),
 		},
@@ -1686,6 +1710,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			device.PolicyMigration(l.RBAC.Policy, l.Resource, movedDevices),
 			l.Device.DropMigration(l.RBAC.Policy),
 			newPathMigration(storedArcConfig, l.Status),
+			l.Calculation.ClockMigration(
+				l.Status,
+				movable(cfg.Distribution.DB, policies),
+			),
 		),
 	}); !ok(err, nil) {
 		return nil, err
@@ -1939,14 +1967,15 @@ var typedDevices = []resource.Type{
 }
 
 // channelPolicies returns what a heal does with each reference to the channel table:
-// the channels of line plots and logs, the display fields of schematics and tables, the
-// lists and read inputs of Arcs, and the reads, primary, and reset of calculations move
-// onto the channel that takes the path, while schematic command fields, the Arc inputs
-// that can write, the records that holders names, typed devices, Kafka clusters, the
-// index, statuses, and calculation outputs keep the deleted key. A command field and an
-// Arc input that can write keep it because a heal with no dialog, such as a create,
-// must never send commands or Arc output to a channel that no person picked. The lists
-// of an Arc only cache the channels that its text or functions name at each compile.
+// the channels of line plots, logs, and video views, the display fields of schematics
+// and tables, the lists and read inputs of Arcs, and the reads, primary, and reset of
+// calculations move onto the channel that takes the path, while schematic command
+// fields, the Arc inputs that can write, the records that holders names, typed devices,
+// Kafka clusters, the index, statuses, and calculation outputs keep the deleted key. A
+// command field and an Arc input that can write keep it because a heal with no dialog,
+// such as a create, must never send commands or Arc output to a channel that no person
+// picked. The lists of an Arc only cache the channels that its text or functions name
+// at each compile.
 func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 	retarget, keep := tree.PolicyRetarget, tree.PolicyKeep
 	return tree.Policies{
@@ -1962,6 +1991,7 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "table", Name: "rows.cells.config.channel"}:              retarget,
 			{Table: "lineplot", Name: "channels"}:                            retarget,
 			{Table: "log", Name: "channels.channel"}:                         retarget,
+			{Table: "video", Name: "channel"}:                                retarget,
 			{Table: "kafka_cluster", Name: "reads.channel"}:                  keep,
 			{Table: "arc", Name: "reads"}:                                    retarget,
 			{Table: "arc", Name: "writes"}:                                   retarget,
@@ -1980,6 +2010,19 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			return slices.Contains(typedDevices, resource.Type(table))
 		},
 	}
+}
+
+// movable returns whether a migration moves the holders of a reference to a channel
+// onto another channel: a heal moves them, and the reference can retarget. It reads the
+// references of the tables that are open when it is called.
+func movable(db *gorp.DB, p tree.Policies) func(gorp.ReferenceID) bool {
+	can := set.New[gorp.ReferenceID]()
+	for _, r := range db.References(string(resource.TypeChannel)) {
+		if r.Retargets && p.Retargets(r.ID) {
+			can.Add(r.ID)
+		}
+	}
+	return can.Contains
 }
 
 // channelDeleter returns the impact.Deleter of channels, which plans and deletes as

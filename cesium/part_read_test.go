@@ -54,7 +54,6 @@ var _ = Describe("Part reads", func() {
 			ctx,
 			"",
 			cesium.WithFS(mem), heldIdentity(mem),
-			cesium.WithPointerLog(),
 			cesium.WithClock(clock), watch,
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithPartSize(telem.Byte),
@@ -290,7 +289,7 @@ var _ = Describe("Clock parts", func() {
 			mem := fs.NewMem()
 			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 			db := MustSucceed(cesium.Open(
-				ctx, "", cesium.WithFS(mem), heldIdentity(mem), cesium.WithPointerLog(),
+				ctx, "", cesium.WithFS(mem), heldIdentity(mem),
 				cesium.WithClock(clock), cesium.WithPartSize(telem.Byte),
 				cesium.WithLogFileSize(minLogFileSize),
 			))
@@ -406,7 +405,6 @@ var _ = Describe("Part tags at shutdown", func() {
 			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 			faults := make(chan error, 4)
 			db := DeferCloseContext(openDBOnFS(ctx, gate,
-				cesium.WithPointerLog(),
 				cesium.WithClock(clock),
 				cesium.WithErrorHandler(func(err error) { faults <- err }),
 			))
@@ -446,7 +444,6 @@ var _ = Describe("Part reopen", func() {
 				ctx,
 				"",
 				cesium.WithFS(mem), heldIdentity(mem),
-				cesium.WithPointerLog(),
 				cesium.WithClock(clock), watch,
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithPartSize(telem.Byte),
@@ -495,7 +492,6 @@ var _ = Describe("Part keep", func() {
 				ctx,
 				"",
 				cesium.WithFS(gate), heldIdentity(gate),
-				cesium.WithPointerLog(),
 				cesium.WithClock(clock), watch,
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithPartSize(telem.Byte),
@@ -593,7 +589,6 @@ var _ = Describe("Part keep", func() {
 			ctx,
 			"",
 			cesium.WithFS(mem), heldIdentity(mem),
-			cesium.WithPointerLog(),
 			cesium.WithClock(clock), watch,
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithPartSize(telem.Byte),
@@ -662,7 +657,6 @@ var _ = Describe("Part keep", func() {
 			ctx,
 			"",
 			cesium.WithFS(mem), heldIdentity(mem),
-			cesium.WithPointerLog(),
 			cesium.WithClock(clock), watch,
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithPartSize(telem.Byte),
@@ -756,7 +750,6 @@ var _ = Describe("Deletes over parts", func() {
 			ctx,
 			"",
 			cesium.WithFS(mem), heldIdentity(mem),
-			cesium.WithPointerLog(),
 			cesium.WithClock(clock), watch,
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithPartSize(telem.Byte),
@@ -873,7 +866,6 @@ var _ = Describe("Channel deletes over parts", func() {
 					ctx,
 					"",
 					cesium.WithFS(mem), heldIdentity(mem),
-					cesium.WithPointerLog(),
 					cesium.WithClock(clock), watch,
 					cesium.WithLogFileSize(minLogFileSize),
 					cesium.WithPartSize(telem.Byte),
@@ -1015,7 +1007,6 @@ var _ = Describe("Frozen part keep", func() {
 			cesium.WithFS(failRemoveOnceFS{
 				FS: mem, name: partFile, err: ErrFault, failed: removed,
 			}),
-			cesium.WithPointerLog(),
 			cesium.WithClock(clock), watch,
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithPartSize(telem.Byte),
@@ -1120,7 +1111,7 @@ var _ = Describe("Frozen part keep", func() {
 				stop()
 				Expect(db.Close(ctx)).To(Succeed())
 				again := DeferCloseContext(
-					openDBOnFS(ctx, mem, cesium.WithPointerLog()),
+					openDBOnFS(ctx, mem),
 				)
 				StartRun(again.Run)
 				Eventually(func() (bool, error) { return mem.Exists(partFile) }).
@@ -1313,7 +1304,6 @@ var _ = Describe("Claims over parts", func() {
 			ctx,
 			"",
 			cesium.WithFS(mem), heldIdentity(mem),
-			cesium.WithPointerLog(),
 			cesium.WithClock(clock), watch,
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithPartSize(telem.Byte),
@@ -1600,7 +1590,6 @@ var _ = Describe("Claims in a stretch over parts", func() {
 			ctx,
 			"",
 			cesium.WithFS(mem), heldIdentity(mem),
-			cesium.WithPointerLog(),
 			cesium.WithClock(clock),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithPartSize(telem.Byte),

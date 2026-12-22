@@ -79,7 +79,6 @@ var _ = Describe("Repair check of a log above the newest head", func() {
 			ctx,
 			"",
 			cesium.WithFS(gate),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithClock(clock),
 			heldIdentity(gate),
@@ -151,7 +150,6 @@ var _ = Describe("Repair check of a log above the newest head", func() {
 
 		opts := []cesium.Option{
 			cesium.WithFS(image),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			heldIdentity(image),
 		}

@@ -41,7 +41,6 @@ var _ = Describe("Check: salvage of a bad part after a delete", func() {
 			opts := []cesium.Option{
 				cesium.WithFS(fs),
 				heldIdentity(fs),
-				cesium.WithPointerLog(),
 				cesium.WithClock(clock),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithPartSize(telem.Byte),

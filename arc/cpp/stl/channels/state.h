@@ -81,10 +81,11 @@ struct Read {
     std::uint64_t first = 0;
     /// @brief whether data holds a series.
     bool ok = false;
-    /// @brief the time of each series of data that came from the bus with clock zero
-    /// and a time group, in the order of data: the time that its writer gave the
-    /// group in the same frame. Nullopt for every other series.
-    std::vector<std::optional<x::telem::Series>> group_times;
+    /// @brief the time that the frame of each series of data held beside its channels,
+    /// in the order of data: the time that the writer gave the time group of a series
+    /// with clock zero, or a time of the clock of the series that holds its alignments.
+    /// Nullopt for every other series.
+    std::vector<std::optional<x::telem::Series>> frame_times;
     /// @brief the writer of each series of data that has a group time, in the order
     /// of data. Zero for every other series.
     std::vector<std::uint64_t> writers;
@@ -94,10 +95,10 @@ class State {
     /// @brief a series that the program read, and the time that came with it.
     struct Buffered {
         Series data;
-        /// @brief the time that the writer of data gave its time group in the same
-        /// frame, or null when data has a clock or no group.
+        /// @brief the time that the frame of data held for it beside its channels, or
+        /// null for none. See Read::frame_times.
         Series time;
-        /// @brief the writer of data when time is not null, else zero.
+        /// @brief the writer of data when time is the time of a group, else zero.
         std::uint64_t writer = 0;
     };
 

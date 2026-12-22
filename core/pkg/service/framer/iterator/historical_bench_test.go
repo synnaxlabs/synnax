@@ -142,10 +142,9 @@ func BenchmarkIteratorHistorical(b *testing.B) {
 			}{
 				{"raw/single", []channel.Key{indexCh.Key(), data[0].Key()}},
 				{"raw/multi=4", rawMulti},
-				{"calc/simple", []channel.Key{simple.Key(), simple.Index()}},
-				{"calc/complex", []channel.Key{complx.Key(), complx.Index()}},
-				{"calc/nested=3", []channel.Key{nested3.Key(), nested3.Index()}},
-				{"calc/index-only", []channel.Key{nested3.Index()}},
+				{"calc/simple", []channel.Key{simple.Key()}},
+				{"calc/complex", []channel.Key{complx.Key()}},
+				{"calc/nested=3", []channel.Key{nested3.Key()}},
 			}
 			for _, c := range cases {
 				b.Run(c.name, func(b *testing.B) { runHistCase(b, env, c.keys) })
@@ -207,11 +206,8 @@ func BenchmarkIteratorCalculatedCount(b *testing.B) {
 			if _, err := env.creator.CreateMany(ctx, fillers); err != nil {
 				b.Fatalf("failed to create filler channels: %v", err)
 			}
-			b.Run("calc+index", func(b *testing.B) {
-				runHistCase(b, env, []channel.Key{calc.Key(), calc.Index()})
-			})
-			b.Run("index-only", func(b *testing.B) {
-				runHistCase(b, env, []channel.Key{calc.Index()})
+			b.Run("calc", func(b *testing.B) {
+				runHistCase(b, env, []channel.Key{calc.Key()})
 			})
 		})
 	}

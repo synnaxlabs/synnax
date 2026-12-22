@@ -15,14 +15,11 @@ import (
 	"testing"
 
 	"github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/storage"
-	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 	xtestutil "github.com/synnaxlabs/x/testutil"
@@ -143,25 +140,11 @@ func BenchmarkOpen(b *testing.B) {
 }
 
 // openStored opens a node with an index channel and n data channels on it, all stored,
-// on the pointer log when pointerLog is set, and returns the keys of the index and then
-// of the data channels.
-func openStored(b *testing.B, n int, pointerLog bool) (testutil.Node, channel.Keys) {
+// and returns the keys of the index and then of the data channels.
+func openStored(b *testing.B, n int) (testutil.Node, channel.Keys) {
 	b.Helper()
 	gomega.RegisterTestingT(b)
-	var overrides []distribution.LayerConfig
-	if pointerLog {
-		layer := storagetestutil.OpenLayer(
-			b.Context(),
-			storage.LayerConfig{PointerLogEnabled: new(true)},
-		)
-		b.Cleanup(func() {
-			if err := layer.Close(); err != nil {
-				b.Error(err)
-			}
-		})
-		overrides = append(overrides, distribution.LayerConfig{Storage: layer.Layer})
-	}
-	dist := testutil.OpenNode(b.Context(), overrides...)
+	dist := testutil.OpenNode(b.Context())
 	b.Cleanup(func() {
 		if err := dist.Close(); err != nil {
 			b.Error(err)
@@ -264,30 +247,25 @@ func benchWriteClocks(b *testing.B, clocks int) {
 // BenchmarkWriteStored writes stored channels through the skip predicate. With
 // contended set, a writer with less authority writes the same channels once before each
 // write of the holder, and Cesium skips its every write. The steps are in turn, so the
-// allocations of an op do not move with scheduling. On the pointer log, the writers
-// share the writer of the clock.
+// allocations of an op do not move with scheduling. The writers share the writer of
+// the clock.
 func BenchmarkWriteStored(b *testing.B) {
-	for _, pointerLog := range []bool{false, true} {
-		for _, contended := range []bool{false, true} {
-			for _, channels := range []int{1, 100, 500} {
-				name := fmt.Sprintf("channels=%d", channels)
-				if contended {
-					name += "/contended"
-				}
-				if pointerLog {
-					name = "pointer_log/" + name
-				}
-				b.Run(name, func(b *testing.B) {
-					benchWriteStored(b, channels, contended, pointerLog)
-				})
+	for _, contended := range []bool{false, true} {
+		for _, channels := range []int{1, 100, 500} {
+			name := fmt.Sprintf("channels=%d", channels)
+			if contended {
+				name += "/contended"
 			}
+			b.Run(name, func(b *testing.B) {
+				benchWriteStored(b, channels, contended)
+			})
 		}
 	}
 }
 
-func benchWriteStored(b *testing.B, channels int, contended, pointerLog bool) {
+func benchWriteStored(b *testing.B, channels int, contended bool) {
 	b.Helper()
-	dist, keys := openStored(b, channels, pointerLog)
+	dist, keys := openStored(b, channels)
 	open := func(subject string, auth control.Authority) *writer.Writer {
 		return xtestutil.MustSucceed(dist.Framer.OpenWriter(
 			b.Context(),
@@ -434,7 +412,7 @@ func BenchmarkHandoff(b *testing.B) {
 
 func benchHandoff(b *testing.B, channels int) {
 	b.Helper()
-	dist, keys := openStored(b, channels, true)
+	dist, keys := openStored(b, channels)
 	open := func(subject string, auth control.Authority) *writer.Writer {
 		return xtestutil.MustSucceed(dist.Framer.OpenWriter(
 			b.Context(),

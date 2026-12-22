@@ -47,7 +47,6 @@ var _ = Describe("Recovery", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		)
@@ -149,45 +148,28 @@ var _ = Describe("Recovery", func() {
 		Entry("with a create cut short", log.Name(1), checkpoint.Name(1)),
 	)
 
-	DescribeTable("Should be refused by CheckOldLayout, which leaves the root as it is",
-		func(ctx SpecContext, headless bool) {
-			cycle(ctx)
-			names := func() []string {
-				GinkgoHelper()
-				infos := MustSucceed(fs.List(""))
-				names := make([]string, 0, len(infos))
-				for _, i := range infos {
-					names = append(names, i.Name())
-				}
-				return names
+	It("Should refuse a root with only logs, and leave the root as it is", func(
+		ctx SpecContext,
+	) {
+		cycle(ctx)
+		names := func() []string {
+			GinkgoHelper()
+			infos := MustSucceed(fs.List(""))
+			names := make([]string, 0, len(infos))
+			for _, i := range infos {
+				names = append(names, i.Name())
 			}
-			if headless {
-				for _, name := range names() {
-					if strings.HasSuffix(name, ".head") {
-						Expect(fs.Remove(name)).To(Succeed())
-					}
-				}
+			return names
+		}
+		for _, name := range names() {
+			if strings.HasSuffix(name, ".head") {
+				Expect(fs.Remove(name)).To(Succeed())
 			}
-			before := names()
-			beRefused := And(
-				MatchError(func(err error) bool {
-					return xerrors.Is(err, xerrors.ErrUnsupported)
-				}, "errors.ErrUnsupported"),
-				MatchError("a newer version of Synnax wrote this data, and this "+
-					"version cannot read it, so start the newer version"),
-			)
-			Expect(cesium.CheckOldLayout(fs)).To(beRefused)
-			Expect(names()).To(Equal(before))
-			if headless {
-				Expect(open(ctx)).Error().To(MatchError(place.ErrCorrupt))
-				Expect(names()).To(Equal(before))
-				return
-			}
-			cycle(ctx)
-		},
-		Entry("a root with heads and logs", false),
-		Entry("a root with only logs, which the pointer log refuses too", true),
-	)
+		}
+		before := names()
+		Expect(open(ctx)).Error().To(MatchError(place.ErrCorrupt))
+		Expect(names()).To(Equal(before))
+	})
 
 	It("Should read a log of synced frames at most twice at open", func(
 		ctx SpecContext,
@@ -324,7 +306,6 @@ var _ = Describe("Recovery", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 		))
 		stop := StartRun(db.Run)
@@ -353,7 +334,6 @@ var _ = Describe("Recovery", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 		))
 		StartRun(db.Run)()
@@ -374,7 +354,6 @@ var _ = Describe("Recovery", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(size),
 		)).Error().To(MatchError(validate.ErrValidation))
 		Expect(fs.List("")).To(BeEmpty())
@@ -390,7 +369,6 @@ var _ = Describe("Recovery", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithFileSizeCap(1<<30+1),
 		)).Error().To(MatchError(validate.ErrValidation))
@@ -399,7 +377,6 @@ var _ = Describe("Recovery", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithFileSizeCap(1<<30),
 		))
@@ -540,7 +517,6 @@ var _ = Describe("Recovery", func() {
 				"",
 				func(cesium.Report) bool { return true },
 				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 			))
@@ -575,7 +551,6 @@ var _ = Describe("Recovery", func() {
 				ctx,
 				"",
 				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithPointerLog(),
 				cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 				cesium.WithLogFileSize(logSize),
 				cesium.WithFileSizeCap(16*telem.Byte),

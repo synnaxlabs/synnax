@@ -133,8 +133,7 @@ var _ = Describe("Stream-only alignment checks", func() {
 			Expect(mustCommit(ctx, s)).To(Equal(24*telem.SecondTS + 1))
 			Expect(stored(ctx, a)).To(Equal(storedTurns))
 		},
-		Entry("on the old layout"),
-		Entry("on the pointer log", cesium.WithPointerLog()),
+		Entry("on the pointer log"),
 	)
 
 	DescribeTable(
@@ -152,8 +151,7 @@ var _ = Describe("Stream-only alignment checks", func() {
 			write(ctx, u2, onlyA(), 25, 26, 27)
 			expectUnique()
 		},
-		Entry("on the old layout"),
-		Entry("on the pointer log", cesium.WithPointerLog()),
+		Entry("on the pointer log"),
 	)
 
 	DescribeTable(
@@ -171,8 +169,7 @@ var _ = Describe("Stream-only alignment checks", func() {
 			write(ctx, s, onlyA(), 22, 23, 24)
 			expectUnique()
 		},
-		Entry("on the old layout"),
-		Entry("on the pointer log", cesium.WithPointerLog()),
+		Entry("on the pointer log"),
 	)
 
 	DescribeTable(
@@ -191,8 +188,7 @@ var _ = Describe("Stream-only alignment checks", func() {
 			Expect(mustCommit(ctx, s)).To(Equal(24*telem.SecondTS + 1))
 			Expect(stored(ctx, b)).To(Equal(storedTurns))
 		},
-		Entry("on the old layout"),
-		Entry("on the pointer log", cesium.WithPointerLog()),
+		Entry("on the pointer log"),
 	)
 
 	DescribeTable(
@@ -213,8 +209,7 @@ var _ = Describe("Stream-only alignment checks", func() {
 			Expect(mustCommit(ctx, s2)).To(Equal(24*telem.SecondTS + 1))
 			Expect(stored(ctx, a)).To(Equal(storedTurns))
 		},
-		Entry("on the old layout"),
-		Entry("on the pointer log", cesium.WithPointerLog()),
+		Entry("on the pointer log"),
 	)
 
 	DescribeTable(
@@ -235,7 +230,6 @@ var _ = Describe("Stream-only alignment checks", func() {
 			expectUnique()
 			Expect(stored(ctx, a)).To(Equal(storedTurns))
 		},
-		Entry("on the old layout"),
-		Entry("on the pointer log", cesium.WithPointerLog()),
+		Entry("on the pointer log"),
 	)
 })

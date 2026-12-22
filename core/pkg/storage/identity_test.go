@@ -39,7 +39,6 @@ func openOnLog(
 	ctx context.Context,
 	cfg storage.LayerConfig,
 ) (*storage.Layer, func() error, error) {
-	cfg.PointerLogEnabled = new(true)
 	l, err := storage.OpenLayer(ctx, cfg)
 	if err != nil {
 		return nil, nil, err
@@ -523,7 +522,6 @@ var _ = Describe("Cesium identity", func() {
 		Expect(closeLayer()).To(Succeed())
 		files := entries(filepath.Join(dir, "cesium"))
 
-		cfg.PointerLogEnabled = new(true)
 		Expect(storage.OpenLayer(ctx, cfg)).Error().To(And(
 			markedBy(cesium.ErrIdentity),
 			MatchError(ContainSubstring(
