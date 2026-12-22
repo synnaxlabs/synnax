@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { WebSocketClient } from "@synnaxlabs/freighter";
+import { EOF, type WebSocketClient } from "@synnaxlabs/freighter";
 import { type CrudeSeries, DataType, Series, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
@@ -19,7 +19,6 @@ import {
   ReadAdapter,
   WriteAdapter,
 } from "@/framer/adapter";
-import { MockWriterStream } from "@/framer/testutil";
 import { Frame, NotFoundError } from "@/index";
 
 const INDEX = new channel.Channel({
@@ -627,10 +626,30 @@ describe("the time of a write", () => {
   // requests that it got.
   const createClient = (clocks?: channel.Key[] | null, found = stored) => {
     const requests: framer.WriteRequest[] = [];
-    const stream = new MockWriterStream((req) => {
-      requests.push(req);
-      return { clocks };
-    });
+    const replies: framer.WriterCommand[] = [];
+    let closed = false;
+    let wake = Promise.withResolvers<void>();
+    const stream = {
+      send: async (req: framer.WriteRequest) => {
+        requests.push(req);
+        if (req.command !== framer.WriterCommand.Write) replies.push(req.command);
+        wake.resolve();
+      },
+      closeSend: () => {
+        closed = true;
+        wake.resolve();
+      },
+      received: () => replies.length > 0 || closed,
+      receive: async () => {
+        while (replies.length === 0 && !closed) {
+          await wake.promise;
+          wake = Promise.withResolvers<void>();
+        }
+        const command = replies.shift();
+        if (command == null) throw new EOF();
+        return { command, end: TimeStamp.ZERO, authorized: true, clocks };
+      },
+    };
     const transport = { withCodec: () => transport, stream: async () => stream };
     const client = new framer.Client({
       stream: transport as unknown as WebSocketClient,
