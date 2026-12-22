@@ -370,8 +370,13 @@ var _ = Describe("Task", func() {
 		return cfgMap
 	}
 
-	// startText stores a task named name, runs prog in it, and stops it on cleanup.
-	startText := func(ctx context.Context, prog arc.Text, name string) task.Task {
+	// startWith stores a task named name, starts it with factory, and stops it on
+	// cleanup.
+	startWith := func(
+		ctx context.Context,
+		factory driver.Factory,
+		name string,
+	) task.Task {
 		GinkgoHelper()
 		svcTask := task.Task{
 			Key:    uuid.New(),
@@ -380,12 +385,16 @@ var _ = Describe("Task", func() {
 			Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 		}
 		createTask(ctx, svcTask)
-		t := MustSucceed(
-			newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
-		)
+		t := MustSucceed(factory.ConfigureTask(ctx, svcTask, "cmd-1"))
 		Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
 		DeferCleanup(func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) })
 		return svcTask
+	}
+
+	// startText stores a task named name, runs prog in it, and stops it on cleanup.
+	startText := func(ctx context.Context, prog arc.Text, name string) task.Task {
+		GinkgoHelper()
+		return startWith(ctx, newTextFactory(ctx, prog), name)
 	}
 
 	newTask := func(ctx context.Context, factory driver.Factory) driver.Task {
@@ -4485,15 +4494,63 @@ var _ = Describe("Task", func() {
 				}
 			}
 
-			It("Should go on, and send the next sample", func(ctx SpecContext) {
+			// asText and asBlocks return an automation that sends each sample of first
+			// and second to valve.
+			asText := func(
+				ctx context.Context,
+				first, second, valve channel.Channel,
+			) driver.Factory {
+				GinkgoHelper()
+				return newTextFactory(ctx, arc.Text{Raw: fmt.Sprintf(
+					"%s -> %s\n%s -> %s\n",
+					first.Name, valve.Name, second.Name, valve.Name,
+				)})
+			}
+			asBlocks := func(
+				_ context.Context,
+				first, second, valve channel.Channel,
+			) driver.Factory {
+				GinkgoHelper()
+				node := func(key, typ string, ch channel.Channel) graphNodeSpec {
+					return graphNodeSpec{
+						key: key, typ: typ, cfg: map[string]any{"channel": ch.Key()},
+					}
+				}
+				edge := func(source, target string) ir.Edge {
+					return ir.Edge{
+						Source: ir.Handle{Node: source, Param: ir.DefaultOutputParam},
+						Target: ir.Handle{Node: target, Param: ir.DefaultInputParam},
+					}
+				}
+				nodes, inputs := buildGraphNodes(
+					node("first", "on", first), node("first_write", "write", valve),
+					node("second", "on", second), node("second_write", "write", valve),
+				)
+				return newGraphFactory(graph.Graph{
+					Nodes:  nodes,
+					Inputs: inputs,
+					Edges: graph.Edges{
+						edge("first", "first_write"), edge("second", "second_write"),
+					},
+				})
+			}
+
+			DescribeTable("Should go on, and send the next sample", func(
+				ctx SpecContext,
+				automation func(
+					ctx context.Context,
+					first, second, valve channel.Channel,
+				) driver.Factory,
+			) {
 				valveIdx, valve := createIndexed(ctx, "refused_valve")
 				_, first := createIndexed(ctx, "refused_first")
 				_, second := createIndexed(ctx, "refused_second")
 				receive := streamValves(ctx, valve)
-				t := startText(ctx, arc.Text{Raw: fmt.Sprintf(
-					"%s -> %s\n%s -> %s\n",
-					first.Name, valve.Name, second.Name, valve.Name,
-				)}, "test-refused")
+				t := startWith(
+					ctx,
+					automation(ctx, first, second, valve),
+					"test-refused",
+				)
 				stamp := telem.Now()
 				older := stamp.Add(-2 * telem.Millisecond)
 				later := stamp.Add(10 * telem.Second)
@@ -4510,7 +4567,10 @@ var _ = Describe("Task", func() {
 					g.Expect(values).To(Equal([]uint8{1, 3}))
 					g.Expect(stamps).To(Equal([]telem.TimeStamp{stamp, later}))
 				}).Should(Succeed())
-			})
+			},
+				Entry("of an automation in text", asText),
+				Entry("of an automation in blocks", asBlocks),
+			)
 
 			DescribeTable(
 				"Should store and send the samples after a click that is newer than one",
