@@ -23,7 +23,8 @@ import type {
   VideoRequest,
 } from "@/framer/subscription";
 
-export interface HandleProps extends points.Props, latest.Props, video.Props {
+export interface HandleProps
+  extends Omit<points.Props, "readLatest">, latest.Props, video.Props {
   /** Called once when the subscription closes. */
   onClose: () => void;
   /** Logs the errors that change handlers throw. */

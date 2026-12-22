@@ -36,10 +36,11 @@ import { query } from "@/query";
 const CHUNK = 1e5;
 // An alignment domain holds at most 2^32 samples. Each restart starts a new one.
 const DOMAIN = 1n << 32n;
-const INDEX_KEY = 1;
-const HISTORY_CHANGE_KEY = 1 << 20;
 // The node that stores every channel of the Core.
 const NODE = 1;
+// A channel's key holds its node above 20 bits.
+const HISTORY_CHANGE_KEY = NODE << 20;
+const INDEX_KEY = HISTORY_CHANGE_KEY + 1;
 
 export interface SyntheticCoreProps {
   /** The rate of the index channel. */
