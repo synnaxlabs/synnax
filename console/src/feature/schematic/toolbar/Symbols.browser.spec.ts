@@ -27,6 +27,7 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement, type ReactElement } from "react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import {
   client,
@@ -50,6 +51,7 @@ import {
   countEditableText,
   createTestClientWithGrants,
   fakePickedFile,
+  getBySelector,
   type Grants,
   HaulProvider,
   interceptFilePicker,
@@ -123,6 +125,32 @@ describe("Schematic toolbar Symbols", () => {
       expect(retrieved.nodes[0].config).toMatchObject({ variant: "gauge" });
     });
   });
+
+  // These previews hold a real control, which would take the press from their cell.
+  it.each(["button", "input", "setpoint", "select"])(
+    "adds a symbol from a press on the %s preview",
+    async (variant) => {
+      const { key } = await renderSymbolsToolbar();
+      await screen.findByText("Gauge");
+      const cell = getBySelector(document, `#${variant}`);
+      const preview = getBySelector(cell, "button, input, .lyra-btn");
+      await waitFor(() =>
+        expect(preview.getBoundingClientRect().height).toBeGreaterThan(0),
+      );
+      const at = preview.getBoundingClientRect();
+      const origin = cell.getBoundingClientRect();
+      await userEvent.click(cell, {
+        position: {
+          x: at.x + at.width / 2 - origin.x,
+          y: at.y + at.height / 2 - origin.y,
+        },
+      });
+      await waitFor(async () => {
+        const { nodes } = await client.schematics.retrieve(key);
+        expect(nodes.map(({ config }) => config.variant)).toEqual([variant]);
+      });
+    },
+  );
 
   it("switches symbol groups and persists the selection", async () => {
     const { key, store } = await renderSymbolsToolbar();
