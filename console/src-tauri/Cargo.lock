@@ -3713,7 +3713,6 @@ dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
  "bytes",
- "embed-resource",
  "getrandom 0.4.4",
  "http-body-util",
  "hyper",
