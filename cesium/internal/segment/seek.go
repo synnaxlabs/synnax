@@ -65,6 +65,82 @@ func (s *Committed) SeekFrom(
 	return s.walk(rd, r, buf, bx, bp, pos)
 }
 
+// CountWithin returns how many samples in a row from the sample at stream offset from
+// end at or before stream offset to, in s, a variable-density segment in r. to must lie
+// in s, at or after from. CountWithin reads as SeekFrom does, and returns the same
+// errors.
+func (s *Committed) CountWithin(
+	rd *Reader,
+	r io.ReaderAt,
+	buf []byte,
+	from, to int64,
+) (uint32, error) {
+	if s.Bare {
+		_, n, err := s.fit(rd, r, buf, from, to, to)
+		return n, err
+	}
+	end := (from/BlockSize + 1) * BlockSize
+	x, n, err := s.fit(rd, r, buf, from, to, end)
+	if err != nil || x < end {
+		return n, err
+	}
+	full := s.Length / BlockSize
+	b, last := x/BlockSize, min(to/BlockSize, full-1)
+	if b < last {
+		// x is the first start of block b, so the trailer of b holds its position.
+		base, _, err := s.trailerAt(rd, r, buf, b)
+		if err != nil {
+			return 0, err
+		}
+		pos, off, err := s.trailerAt(rd, r, buf, last)
+		if err != nil {
+			return 0, err
+		}
+		if pos <= base {
+			return 0, errors.Wrapf(place.ErrCorrupt, "segment block %d counts %d "+
+				"samples before it, and block %d counts %d", last, pos, b, base)
+		}
+		if x = last*BlockSize + int64(off); off == noStart || x > to {
+			if x, pos, err = s.seekBlock(rd, r, buf, pos-1, full); err != nil {
+				return 0, err
+			}
+		}
+		n += pos - base
+	}
+	_, rest, err := s.fit(rd, r, buf, x, to, to)
+	return n + rest, err
+}
+
+// fit walks the sample lengths from the sample that starts at stream offset x, to the
+// first start at or past end, or to the first sample that ends past to. It returns the
+// stream offset of that start and the count of the samples before it.
+func (s *Committed) fit(
+	rd *Reader,
+	r io.ReaderAt,
+	buf []byte,
+	x, to, end int64,
+) (int64, uint32, error) {
+	var (
+		lo, hi int64
+		n      uint32
+	)
+	for x < end && x+lengthSize <= to {
+		if x+lengthSize > hi {
+			size := min(int64(len(buf)), to-x)
+			if err := s.read(rd, r, buf[:size], x); err != nil {
+				return 0, 0, err
+			}
+			lo, hi = x, x+size
+		}
+		next := x + lengthSize + int64(binary.LittleEndian.Uint32(buf[x-lo:]))
+		if next > to {
+			break
+		}
+		x, n = next, n+1
+	}
+	return x, n, nil
+}
+
 // seekBlock returns the stream offset and position of a sample that starts at or before
 // the sample at pos, in the last block of the n full blocks where such a sample starts.
 func (s *Committed) seekBlock(

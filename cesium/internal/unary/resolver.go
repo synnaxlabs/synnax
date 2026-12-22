@@ -145,8 +145,9 @@ func logTruncation(
 
 // offsetResolver translates sample positions to byte offsets in a range, by the data
 // type that the range names. A range of a fixed density takes them from the density,
-// and a range of a variable type from offset tables, which the first read of the range
-// fills by a scan of its length prefixes.
+// and a seekable range of a variable type from its storage. Any other range takes them
+// from an offset table, which the first read of the range fills by a scan of its length
+// prefixes.
 type offsetResolver struct {
 	ins alamos.Instrumentation
 	// density is that of the type of the channel, for a range that names no type.
@@ -158,12 +159,14 @@ func newOffsetResolver(dt telem.DataType, ins alamos.Instrumentation) *offsetRes
 	return &offsetResolver{ins: ins, density: dt.Density(), cache: newOffsetCache()}
 }
 
-// byteOffset returns the byte offset of sampleIdx within iter's current domain. If
-// sampleIdx is past the domain's total sample count, returns the end-of-domain byte
-// offset.
+// byteOffset returns the byte offset of sampleIdx within iter's current domain, which
+// rd reads. If sampleIdx is past the domain's total sample count, returns the
+// end-of-domain
+// byte offset.
 func (r *offsetResolver) byteOffset(
 	ctx context.Context,
 	iter *domain.Cursor,
+	rd domain.RangeReader,
 	sampleIdx int64,
 ) (telem.Size, error) {
 	if d := r.densityOf(iter); d != telem.UnknownDensity {
@@ -172,6 +175,13 @@ func (r *offsetResolver) byteOffset(
 			return iter.Size(), nil
 		}
 		return d.Size(sampleIdx), nil
+	}
+	if iter.Seekable() {
+		if sampleIdx >= iter.Samples() {
+			return iter.Size(), nil
+		}
+		off, err := rd.SampleOffset(sampleIdx)
+		return telem.Size(off), err
 	}
 	t, err := r.tableFor(ctx, iter)
 	if err != nil {
@@ -183,12 +193,39 @@ func (r *offsetResolver) byteOffset(
 	return t.byteOffsetAt(sampleIdx), nil
 }
 
+// countWithin returns how many samples in a row from the one at from fit in size bytes
+// of iter's current domain.
+func (r *offsetResolver) countWithin(
+	ctx context.Context,
+	iter *domain.Cursor,
+	rd domain.RangeReader,
+	from, size telem.Size,
+) (int64, error) {
+	if iter.Seekable() {
+		return rd.CountWithin(int64(from), size)
+	}
+	t, err := r.tableFor(ctx, iter)
+	if err != nil {
+		return 0, err
+	}
+	start, _ := slices.BinarySearch(t.offsets, uint32(from))
+	end, exact := slices.BinarySearch(t.offsets, uint32(from+size))
+	if !exact && from+size < t.size {
+		// The sample before end ends past the last byte.
+		end--
+	}
+	return int64(end - start), nil
+}
+
 func (r *offsetResolver) domainSampleCount(
 	ctx context.Context,
 	iter *domain.Cursor,
 ) (int64, error) {
 	if d := r.densityOf(iter); d != telem.UnknownDensity {
 		return d.SampleCount(iter.Size()), nil
+	}
+	if iter.Seekable() {
+		return iter.Samples(), nil
 	}
 	t, err := r.tableFor(ctx, iter)
 	if err != nil {

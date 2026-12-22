@@ -11,6 +11,7 @@ package segment_test
 
 import (
 	"encoding/binary"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -89,6 +90,64 @@ var _ = Describe("Seek", func() {
 					[]int{3, 4, 400_000, 5, 6},
 					segment.BlockSize,
 				),
+				Entry("a length that crosses a block end",
+					[]int{segment.BlockSize - 6, 100, 66_000, 2}, 16),
+				Entry("a sample that starts at a block start",
+					[]int{segment.BlockSize - 4, 5, segment.BlockSize - 9, 1}, 64),
+				Entry("many small samples", repeat(13, 20_000), segment.BlockSize),
+				Entry("samples in the tail block only", []int{1, 2, 3}, 16),
+				Entry("one block per sample", repeat(segment.BlockSize-4, 6), 16),
+			)
+
+			DescribeTable(
+				"Should count the whole samples between a sample and an offset",
+				func(sizes []int, bufSize int) {
+					stream, starts := write(sizes...)
+					buf := make([]byte, bufSize)
+					ends := append(slices.Clone(starts[1:]), int64(len(stream)))
+					n := len(starts)
+					step := max(1, n/20)
+					for i := 0; i < n; i += step {
+						tos := []int64{starts[i], int64(len(stream))}
+						for j := i; j < n; j += step {
+							tos = append(tos, ends[j]-1, ends[j], min(
+								ends[j]+3,
+								int64(len(stream)),
+							))
+						}
+						for b := int64(0); b < int64(len(stream)); b += segment.BlockSize {
+							tos = append(tos, max(b, starts[i]))
+						}
+						for _, rd := range []*segment.Reader{
+							unchecked,
+							segment.NewReader(nil),
+						} {
+							for _, to := range tos {
+								want := 0
+								for _, end := range ends[i:] {
+									if end > to {
+										break
+									}
+									want++
+								}
+								Expect(committed(stream).CountWithin(
+									rd,
+									h,
+									buf,
+									starts[i],
+									to,
+								)).To(Equal(uint32(want)), "sample %d to %d", i, to)
+							}
+						}
+					}
+				},
+				Entry("a sample over a whole block", []int{70_000, 10, 200_000, 9}, 16),
+				Entry(
+					"a run of blocks with no start",
+					[]int{3, 4, 400_000, 5, 6},
+					segment.BlockSize,
+				),
+				Entry("a last sample over many blocks", []int{3, 4, 400_000}, 16),
 				Entry("a length that crosses a block end",
 					[]int{segment.BlockSize - 6, 100, 66_000, 2}, 16),
 				Entry("a sample that starts at a block start",

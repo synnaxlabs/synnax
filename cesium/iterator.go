@@ -80,8 +80,11 @@ type Iterator struct {
 	// chunked, because a chunk edge would cut its groups.
 	limited   bool
 	chunkSize int64
-	frame     Frame
-	ins       alamos.Instrumentation
+	// chunkBytes is the most bytes of samples of variable types that a chunk holds,
+	// summed over the channels.
+	chunkBytes telem.Size
+	frame      Frame
+	ins        alamos.Instrumentation
 	// guard catches a skip predicate of a writer that calls into the iterator.
 	guard  *skipGuard
 	closed bool
@@ -149,8 +152,9 @@ func (i *Iterator) move(ctx context.Context, span telem.TimeSpan, prev bool) boo
 }
 
 // NextChunks reads the next span of time as Next does, and hands the data to emit in
-// chunks, in time order, instead of keeping it as Value. WithChunkSize and
-// AutoChunkSize set the size of a chunk. It returns whether any channel moved, or false
+// chunks, in time order, instead of keeping it as Value. WithChunkSize, WithChunkBytes,
+// and AutoChunkSize set the size of a chunk. It returns whether any channel moved, or
+// false
 // and the error of emit or of an index lookup. On the pointer log, shutdown can finish
 // during emit. If shutdown prevents the first or a later chunk, NextChunks returns
 // false and ErrDBClosed directly. A successful last emit completes the read.
@@ -444,6 +448,9 @@ func (i *Iterator) read(
 	if !i.limited && span != AutoSpan {
 		return i.readInChunks(ctx, span, prev, emit)
 	}
+	if span == AutoSpan {
+		i.capAuto(ctx, prev)
+	}
 	var (
 		fr, stamps Frame
 		ok         bool
@@ -478,9 +485,10 @@ func (i *Iterator) read(
 }
 
 // readInChunks runs a Next or Prev with a fixed span. It reads the range of each
-// iterator forward in chunks that each hold at most chunkSize samples summed over the
-// channels, or more for a run of equal timestamps. Each chunk holds every channel's
-// data up to the end of the chunk.
+// iterator forward in chunks that each hold at most chunkSize samples, and chunkBytes
+// bytes of samples of variable types, summed over the channels, or more for a run of
+// equal timestamps or one large sample. Each chunk holds every channel's data up to the
+// end of the chunk.
 func (i *Iterator) readInChunks(
 	ctx context.Context,
 	span telem.TimeSpan,
@@ -511,6 +519,9 @@ func (i *Iterator) readInChunks(
 				return false, err
 			}
 			end = min(end, chunkEnd)
+		}
+		if end, err = i.cutToBytes(ctx, ends, end); err != nil {
+			return false, err
 		}
 		var chunk, stamps Frame
 		for j, u := range i.internal {

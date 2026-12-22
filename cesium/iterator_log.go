@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
+	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/internal/unary"
@@ -1202,6 +1203,12 @@ func (c *logCursor) Samples() int64 {
 	return int64(c.cur.Pointer.Samples)
 }
 
+// Seekable implements domain.Ranges. A version 0 segment has no trailers to search.
+func (c *logCursor) Seekable() bool {
+	c.live()
+	return c.cur.Segment != nil && c.cur.Segment.Version != 0
+}
+
 // Size implements domain.Ranges.
 func (c *logCursor) Size() telem.Size {
 	c.live()
@@ -1260,6 +1267,7 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 		file:   file,
 		offset: r.Pointer.Offset,
 		size:   r.Pointer.Length,
+		buf:    lr.buf,
 	}
 	return lr, nil
 }
@@ -1311,6 +1319,11 @@ type logReader struct {
 	file   io.ReaderAt
 	offset uint32
 	size   uint32
+	// sought is the position and the offset of the last sample that SampleOffset found.
+	sought struct{ n, off int64 }
+	// buf is scratch space for SampleOffset, which r keeps when it goes back to the
+	// engine.
+	buf []byte
 }
 
 var _ domain.RangeReader = (*logReader)(nil)
@@ -1347,6 +1360,56 @@ func (r *logReader) ReadAt(p []byte, off int64) (int, error) {
 		return n, io.EOF
 	}
 	return n, nil
+}
+
+// seekBuffer is the bytes of the scratch space of a search for a sample. One read of it
+// holds the lengths of many small samples, and wastes little on a large one.
+const seekBuffer = 4_096
+
+// SampleOffset implements domain.RangeReader. It searches from the last sample that it
+// found when n is not before it.
+func (r *logReader) SampleOffset(n int64) (int64, error) {
+	r.live()
+	if n < r.sought.n {
+		r.sought.n, r.sought.off = 0, 0
+	}
+	if n == r.sought.n {
+		return r.sought.off, nil
+	}
+	from := int64(r.offset) + r.sought.off
+	rd, buf := r.seeker()
+	at, err := r.seg.SeekFrom(rd, r.file, buf, from, uint32(n-r.sought.n))
+	if err != nil {
+		return 0, err
+	}
+	off := at - int64(r.offset)
+	if off <= r.sought.off || off >= int64(r.size) {
+		return 0, errors.Wrapf(place.ErrCorrupt, "sample %d of a range of %d bytes of "+
+			"segment %d of key %d starts at %d", n, r.size, r.seg.ID, r.seg.Key, off)
+	}
+	r.sought.n, r.sought.off = n, off
+	return off, nil
+}
+
+// CountWithin implements domain.RangeReader.
+func (r *logReader) CountWithin(off int64, size telem.Size) (int64, error) {
+	r.live()
+	from := int64(r.offset) + off
+	rd, buf := r.seeker()
+	n, err := r.seg.CountWithin(rd, r.file, buf, from, from+int64(size))
+	return int64(n), err
+}
+
+// seeker returns the segment reader that a search for a sample reads through, or nil
+// when reads are not checked, and the scratch space of the search.
+func (r *logReader) seeker() (*segment.Reader, []byte) {
+	if r.buf == nil {
+		r.buf = make([]byte, seekBuffer)
+	}
+	if r.lender == nil {
+		return nil, r.buf
+	}
+	return r.lender.rd, r.buf
 }
 
 // Search implements domain.RangeReader. A version 2 segment answers from its table.
@@ -1391,7 +1454,7 @@ func (r *logReader) Close() error {
 	r.hs.give(r.h)
 	e := r.e
 	e.giveSegmentReader(r.own)
-	*r = logReader{}
+	*r = logReader{buf: r.buf}
 	e.readers.Put(r)
 	return nil
 }

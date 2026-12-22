@@ -39,14 +39,15 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 		cache      = index.NewCache()
 		_, limited = cfg.Reduction.Variant.(telem.LimitReduction)
 		it         = &Iterator{
-			cache:     cache,
-			limited:   limited,
-			chunkSize: db.chunkSize,
-			ins:       db.Instrumentation,
-			guard:     &db.guard,
-			db:        db,
-			deletes:   db.deletes.Load(),
-			bounds:    cfg.Bounds,
+			cache:      cache,
+			limited:    limited,
+			chunkSize:  db.chunkSize,
+			chunkBytes: db.chunkBytes,
+			ins:        db.Instrumentation,
+			guard:      &db.guard,
+			db:         db,
+			deletes:    db.deletes.Load(),
+			bounds:     cfg.Bounds,
 			late: unary.IteratorConfig{
 				AutoChunkSize: cfg.AutoChunkSize,
 				Reduction:     cfg.Reduction,
