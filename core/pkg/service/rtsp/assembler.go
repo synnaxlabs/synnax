@@ -97,13 +97,9 @@ const (
 // push adds a packet. It returns errBFrames when the stream has B-frames.
 func (a *assembler) push(pkt *rtp.Packet) (result, error) {
 	if a.received && pkt.SequenceNumber != a.next {
-		// The decoder may hold the start of a frame whose end is gone.
-		decode, err := a.codec.newDecoder()
-		if err != nil {
+		if err := a.reset(lostReason); err != nil {
 			return result{}, err
 		}
-		a.decode = decode
-		a.lose(lostReason)
 	}
 	a.received, a.next = true, pkt.SequenceNumber+1
 	if len(pkt.Payload) == 0 {
@@ -117,7 +113,9 @@ func (a *assembler) push(pkt *rtp.Packet) (result, error) {
 	}
 	var res result
 	if err != nil {
-		a.lose(unreadableReason)
+		if err := a.reset(unreadableReason); err != nil {
+			return result{}, err
+		}
 		// Each packet left of a broken frame fails. The marker is on the last one.
 		if !pkt.Marker {
 			return result{}, nil
@@ -127,6 +125,18 @@ func (a *assembler) push(pkt *rtp.Packet) (result, error) {
 	}
 	res.skipped, a.skipped = a.skipped, ""
 	return res, nil
+}
+
+// reset drops the frame in progress, which misses a part because of reason. The decoder
+// holds the other parts, and would return them as a whole frame.
+func (a *assembler) reset(reason string) error {
+	decode, err := a.codec.newDecoder()
+	if err != nil {
+		return err
+	}
+	a.decode = decode
+	a.lose(reason)
+	return nil
 }
 
 // lose waits for the next keyframe because of reason. A connection that has had no
