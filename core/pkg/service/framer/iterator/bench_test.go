@@ -486,6 +486,32 @@ func BenchmarkIteratorCalc_TwoClocks(b *testing.B) {
 	}
 }
 
+// BenchmarkIteratorCalc_SlowChain reads calculations of two 1 Hz tasks with equal
+// stamps. Each level reads the one before it.
+func BenchmarkIteratorCalc_SlowChain(b *testing.B) {
+	for _, count := range []int{4096, 32768} {
+		b.Run(fmt.Sprintf("samples=%d", count), func(b *testing.B) {
+			env := newBenchIterEnv(b)
+			defer env.close(b)
+			for _, name := range []string{"slow_p", "slow_q"} {
+				idx, data := env.createChannels(b, name, 1)
+				env.writeHist(b, idx, data, count, telem.Second)
+			}
+			for level, expression := range []string{
+				"return slow_p_sensor_0 + slow_q_sensor_0",
+				"return slow_level_0 - slow_p_sensor_0",
+				"return slow_level_1 + slow_level_0",
+			} {
+				name := fmt.Sprintf("slow_level_%d", level)
+				key := env.createCalculation(b, name, expression).Key()
+				b.Run(fmt.Sprintf("level=%d", level), func(b *testing.B) {
+					runClocksCase(b, env, key, []channel.Key{key}, 0, false)
+				})
+			}
+		})
+	}
+}
+
 func runClocksCase(
 	b *testing.B,
 	env *benchIterEnv,
