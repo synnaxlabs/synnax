@@ -114,11 +114,13 @@ var _ = Describe("Faults after the open", func() {
 				res := MustSucceed(crash.Run(ctx, crash.Config{
 					RunKey: runKey,
 					Open: func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
+						// A recovery can open its engine before this call returns.
+						workload := !opened
+						opened = true
 						eng, err := openPlainLog(plainOpts{})(ctx, fs)
-						if err != nil || opened {
+						if err != nil || !workload {
 							return eng, err
 						}
-						opened = true
 						return &failures{Engine: eng, failed: &failed}, nil
 					},
 					Commits:         8,
