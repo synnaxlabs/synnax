@@ -247,12 +247,18 @@ func (p *pathPass) reportKept(
 		if _, folded := p.renames.Path(key); !folded {
 			continue
 		}
+		if r.Captured {
+			if err := w.Set(
+				ctx,
+				new(capturedStatus(text, noun, holder, r)),
+			); err != nil {
+				return err
+			}
+			continue
+		}
 		why := "the text does not parse, or its names do not bind"
 		fix := "Fix the text, then write the path in it."
 		switch {
-		case r.Captured:
-			why = "a symbol that the text declares also holds the name there"
-			fix = "Rename the symbol, then write the path in the text."
 		case r.Beside:
 			why = "the upgrade could not write the path at another place that reads " +
 				"the name"
@@ -289,6 +295,37 @@ func (p *pathPass) reportKept(
 		}
 	}
 	return nil
+}
+
+// capturedStatus returns the warning status for r, a use of the name of a channel in a
+// folder in text, which the noun named holder has, above the line where the text
+// declares a symbol of that name.
+func capturedStatus(
+	text, noun, holder string,
+	r channelv1.Reference,
+) status.Status[any] {
+	return status.Status[any]{
+		Name:    holder,
+		Variant: status.VariantWarning,
+		Message: "Kept a channel name in text",
+		Description: fmt.Sprintf(
+			"The text of %s %q uses %q at line %d, column %d, where a symbol that the "+
+				"text declares later also holds the name. An older Core did not use the "+
+				"channel in a folder there, so the upgrade did not write its path. %s "+
+				"%q does not compile, or it runs without that channel. To use the "+
+				"symbol, declare it above that line. To use the channel, rename the "+
+				"symbol, then write the path. Open the text in the editor to see the "+
+				"path.",
+			text,
+			holder,
+			r.Name,
+			r.Line,
+			r.Column+1,
+			strings.ToUpper(noun[:1])+noun[1:],
+			holder,
+		),
+		Time: telem.Now(),
+	}
 }
 
 // reportRepeats writes a warning status for each channel in a folder that the text of

@@ -26,6 +26,7 @@ import (
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -34,10 +35,13 @@ const (
 	// in a folder before, beside a top-level "pt".
 	storedMovedGuard = `"pt" now reads a channel that is not in a folder, but it ` +
 		`read a channel in a folder before`
-	// keptArcName is what the warning status of a name that the upgrade kept bare in an
-	// Arc says the Arc does until its text reads the path.
-	keptArcName = `Until its text reads that path, Arc "text" does not compile, or it ` +
-		"runs without that channel."
+	// keptFix is how the warning status of a name that a later symbol takes says to fix
+	// the text.
+	keptFix = "To use the symbol, declare it above that line. To use the channel, " +
+		"rename the symbol, then write the path."
+	// keptArcName is what that status says the Arc does until then.
+	keptArcName = `Arc "text" does not compile, or it runs without that channel. ` +
+		keptFix
 )
 
 // statusDescriptions returns the description of each stored status with message.
@@ -263,9 +267,8 @@ var _ = Describe("Path upgrade", func() {
 				Expect(c.Reads).To(Equal([]channel.Key{stored[1].Key()}))
 				Expect(statusDescriptions(ctx, n, kept)).To(ConsistOf(
 					ContainSubstring(
-						`Until its text reads that path, calculated channel "sum" ` +
-							`does not compile, or it runs without that channel. ` +
-							`Rename the symbol, then write the path in the text.`,
+						`Calculated channel "sum" does not compile, or it runs ` +
+							`without that channel. ` + keptFix,
 					),
 				))
 				Expect(statusDescriptions(ctx, n, repeated)).To(BeEmpty())
@@ -332,7 +335,7 @@ var _ = Describe("Path upgrade", func() {
 			"of a name kept bare, beside a channel of the name that is not in a folder",
 			[]string{"pt", "pt", "flow", "product"},
 			1,
-			"return pt * flow",
+			"y := pt * flow\npt := y\nreturn y + pt",
 			[]int{1, 2},
 			1,
 		),
@@ -340,7 +343,7 @@ var _ = Describe("Path upgrade", func() {
 			"of a name kept bare, with no channel of the name that is not in a folder",
 			[]string{"pt", "flow", "product"},
 			0,
-			"return pt * flow",
+			"y := pt * flow\npt := y\nreturn y + pt",
 			[]int{0, 1},
 			1,
 		),
@@ -356,7 +359,7 @@ var _ = Describe("Path upgrade", func() {
 			"of a name kept bare that the text writes",
 			[]string{"out", "out", "flow", "product"},
 			1,
-			"out = flow\nreturn 1.0",
+			"out = flow\nout := 1.0\nreturn out",
 			[]int{1, 2},
 			1,
 		),
@@ -494,7 +497,12 @@ var _ = Describe("Path upgrade", func() {
 				ctx,
 				n,
 				[]string{"out", "pt", "pt"},
-				func(cs []channelv1.Channel) { cs[2].Group = &plant.Key },
+				func(cs []channelv1.Channel) {
+					cs[2].Group = &plant.Key
+					for i := range cs {
+						cs[i].DataType = telem.Float64T
+					}
+				},
 				plant,
 			)
 			key := storeArcs(ctx, n, []string{src}, nil)[0]

@@ -385,10 +385,11 @@ describe("impact dialog", () => {
     });
 
     it("titles a group by every deleted channel once a pick deletes one more", async () => {
-      // Arc cannot read a path with a space, so the move keeps the bare name.
+      // A raw format string cannot hold a path with its quote, so the move keeps the
+      // bare name.
       const folder = await client.groups.create({
         scope: "channel",
-        name: `rig ${uniqueName("folder")}`,
+        name: `rig "${uniqueName("folder")}"`,
       });
       const index = await createIndex();
       const data = await createData(index);
@@ -397,7 +398,7 @@ describe("impact dialog", () => {
         type: "automation",
         source: {
           mode: "text",
-          text: { raw: `func a() u8 {\n    return ${data.name}\n}` },
+          text: { raw: `func a() str {\n    return rf"{${data.name}}"\n}` },
         },
       });
       await expect

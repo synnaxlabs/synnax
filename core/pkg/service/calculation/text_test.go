@@ -281,6 +281,22 @@ var _ = Describe("Text holder", func() {
 		})
 	})
 
+	Describe("KeptChannels", func() {
+		It("Should return the channels that a calculation reads", func(
+			ctx SpecContext,
+		) {
+			data := createData(ctx)
+			c := create(ctx, "return "+data.Name)
+			Expect(svc.KeptChannels(ctx, db, c.Key)).
+				To(Equal([]channel.Key{data.Key()}))
+		})
+
+		It("Should fail for a calculation that does not exist", func(ctx SpecContext) {
+			Expect(svc.KeptChannels(ctx, db, uuid.New())).Error().
+				To(MatchError(query.ErrNotFound))
+		})
+	})
+
 	Describe("ReadText", func() {
 		It("Should return the expression of a calculation", func(ctx SpecContext) {
 			data := createData(ctx)

@@ -317,7 +317,7 @@ var _ = Describe("Symbol Suggestions", func() {
 					`see similar names`,
 			),
 			Entry(
-				"a similar path that Arc cannot read",
+				"a similar path with a space",
 				"Stand A.pressur",
 				[]string{"Stand A.pressure"},
 				`no channel has the name "Stand A.pressur". open it in the editor to `+

@@ -160,8 +160,7 @@ type Reference struct {
 	// Captured is true when the reference reads the channel, but a symbol that the text
 	// declares takes the old name there: in the scopes that the analyzer has bound when
 	// it reads the reference, or in the finished scopes. The channel of an alias
-	// outside
-	// a function is not captured.
+	// outside a function is not captured.
 	Captured bool
 	// Kept is true when the rewrite left the reference on the old name although it may
 	// read the channel: the text does not parse or bind, a reference of it is captured,
