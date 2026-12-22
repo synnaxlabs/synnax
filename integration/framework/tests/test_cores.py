@@ -171,6 +171,47 @@ class TestStart:
             )
 
 
+class TestStartIsolated:
+    def test_start(self, binary: Path, tmp_path: Path) -> None:
+        """Should start a persisted Core with no Driver on a free local port, with the
+        login of the given connection and no TLS."""
+        login = SynnaxConnection(username="admin", password="pw", secure=True)
+        process = cores.start_isolated(
+            binary=binary, login=login, log_path=tmp_path / "core.log"
+        )
+        try:
+            connection = process.core.connection
+            assert connection.server_address == "localhost"
+            assert not connection.secure
+            log = process.core.log_path.read_text()
+            assert f"-l localhost:{connection.port}" in log
+            assert "--username admin --password pw" in log
+            assert "--no-driver" in log
+            assert " -m" not in log
+        finally:
+            cores.stop([process])
+
+    def test_not_ready(
+        self, binary: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should stop the Core and raise when it does not become ready."""
+        monkeypatch.setenv("FAKE_CORE_UNLICENSED", "1")
+        stopped: list[cores.Process] = []
+        stop = cores.stop
+
+        def record(processes: list[cores.Process]) -> None:
+            stopped.extend(processes)
+            stop(processes)
+
+        monkeypatch.setattr(cores, "stop", record)
+        with pytest.raises(RuntimeError, match="has no active license"):
+            cores.start_isolated(
+                binary=binary, login=SynnaxConnection(), log_path=tmp_path / "c.log"
+            )
+        assert len(stopped) == 1
+        assert stopped[0]._popen.returncode is not None
+
+
 class TestProcess:
     def test_restart(self, binary: Path, first_port: int, tmp_path: Path) -> None:
         """Should start the Core again with the same arguments and data, and wait

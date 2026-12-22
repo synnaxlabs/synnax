@@ -13,6 +13,8 @@
 # at that commit.
 
 name: Check - Review queue
+# Relay - Queue finds the run of a merge group commit by this name.
+run-name: Review gate ${{ inputs.sha }}
 
 on:
   workflow_dispatch:
@@ -38,7 +40,22 @@ jobs:
       statuses: write
     timeout-minutes: 10
     steps:
+      # A failed run posts no Review gate, so the group waits until the queue times
+      # out. A checkout that a network fault fails gets one more try.
       - name: Checkout repository
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Wait before the second checkout
+        if: steps.checkout.outcome == 'failure'
+        run: sleep 30
+
+      - name: Checkout repository again
+        if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false

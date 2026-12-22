@@ -9,33 +9,25 @@
 
 import type { schematic } from "@synnaxlabs/client";
 import { Form as Base } from "@synnaxlabs/lyra/form";
-import { Text } from "@synnaxlabs/lyra/text";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { Label } from "@/schematic/node/common/label";
 import { WallFields } from "@/schematic/node/groupBox/WallFields";
 
 const path = deep.path<schematic.GroupBoxNodeConfig>();
 
-/**
- * GroupBoxForm edits the wall of a container. A group with no wall has no editable
- * properties.
- */
+/** GroupBoxForm edits the name of a group, and the wall of a container. */
 export const GroupBoxForm = (): ReactElement => {
   const { set } = Base.useContext();
   const wall = Base.useFieldValue(path.wall, { optional: true });
-  if (wall == null)
-    return (
-      <Base.Sections x>
-        <Text.Text status="disabled" center>
-          Groups have no editable properties.
-        </Text.Text>
-      </Base.Sections>
-    );
   return (
     <Base.Sections x>
-      <Base.Section title="Container">
-        <WallFields value={wall} onChange={(next) => set(path.wall, next)} />
+      <Base.Section title={wall == null ? "Group" : "Container"}>
+        <Label.NameField />
+        {wall != null && (
+          <WallFields value={wall} onChange={(next) => set(path.wall, next)} />
+        )}
       </Base.Section>
     </Base.Sections>
   );

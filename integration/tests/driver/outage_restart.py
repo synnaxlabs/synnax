@@ -20,8 +20,8 @@ from tests.driver.outage_counter import (
     STATUS_TIMEOUT,
     CounterCase,
     check_run,
-    running,
 )
+from tests.driver.task import is_running
 
 AUTO = "outage_restart_auto"
 MANUAL = "outage_restart_manual"
@@ -42,10 +42,6 @@ class _OutageRestart(CounterCase):
     """The Driver restarts during an outage. The counts that two Arcs took before the
     restart reach the Core. Only the Arc with auto start runs again, once the Core is
     back."""
-
-    def setup(self) -> None:
-        self.set_manual_timeout(300)
-        super().setup()
 
     def _restart(self) -> None:
         hold(SPOOLED, reason="the outage data that the Driver takes before its restart")
@@ -70,7 +66,11 @@ class _OutageRestart(CounterCase):
         # Driver may reconnect before outage.end, so the runs split at its restart.
         back = max(outage.start + length, self._without_core)
         wait.task(
-            self.core, auto.key, running, since=self._restarted, timeout=STATUS_TIMEOUT
+            self.core,
+            auto.key,
+            is_running,
+            since=self._restarted,
+            timeout=STATUS_TIMEOUT,
         )
         wait.task(
             self.core,

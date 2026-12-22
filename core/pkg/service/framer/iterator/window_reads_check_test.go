@@ -1,0 +1,386 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package iterator_test
+
+import (
+	"fmt"
+	"math"
+	"math/rand/v2"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+// Every read of a table entry reads the data that the other table of history reads
+// stores. A windowed average can also give a value in the middle of a window, at the
+// end of a step, so the table checks the value of each stamp that it gives, and that
+// the last stamp of each window is there.
+var _ = Describe(
+	"Check: each history read of joins on a slow input and of windows gives its samples",
+	func() {
+		var (
+			node        testutil.Node
+			iteratorSvc *iterator.Service
+			channelSvc  *channel.Service
+			creator     calctestutil.Creator
+		)
+		BeforeEach(func(ctx SpecContext) {
+			node = testutil.NewNode(ctx)
+			iteratorSvc, channelSvc, creator.Calculation = openServices(ctx, node)
+			creator.DB, creator.Channel = node.DB, channelSvc
+		})
+		DescribeTable(
+			"Should give each stored stamp once, with the value of its samples",
+			func(ctx SpecContext, entry int, turns, slowTurns []readTurn) {
+				in := createIndexed(ctx, node, channelSvc, "table_in")
+				slow := createIndexed(ctx, node, channelSvc, "table_slow")
+				storeTurns(ctx, node, in, 1, turns)
+				storeTurns(ctx, node, slow, 100, slowTurns)
+				var stored []float64
+				for _, t := range turns {
+					stored = append(stored, t.seconds...)
+				}
+				type sample struct {
+					at    float64
+					value float32
+				}
+				// average returns the mean of scale times the stored seconds from the
+				// start of the 4 s window of at to at.
+				average := func(at float64, scale float32) float32 {
+					from := float64(int(at/4)) * 4
+					var sum, n float32
+					for _, s := range stored {
+						if s >= from && s <= at {
+							sum, n = sum+scale*float32(s), n+1
+						}
+					}
+					return sum / n
+				}
+				var slowStored []float64
+				for _, t := range slowTurns {
+					slowStored = append(slowStored, t.seconds...)
+				}
+				var onSlow []sample
+				for _, at := range slowStored {
+					last := -1
+					for i, s := range stored {
+						if s <= at {
+							last = i
+						}
+					}
+					if last >= 0 {
+						onSlow = append(onSlow, sample{
+							at, float32(stored[last]) + 100*float32(at),
+						})
+					}
+				}
+				window := calculation.Window{Duration: new(4 * telem.Second)}
+				avg := func(w calculation.Window) []calculation.Operation {
+					return []calculation.Operation{{
+						Variant: calculation.AvgOperation{Window: w},
+					}}
+				}
+				type calc struct {
+					name, expression, primary string
+					operations                []calculation.Operation
+					// samples holds each sample of the calculation, or value gives the
+					// value at a stamp of a windowed one.
+					samples []sample
+					value   func(at float64) float32
+				}
+				var (
+					names = make(map[channel.Key]string)
+					byKey = make(map[channel.Key]calc)
+					keys  channel.Keys
+					// indexes holds the index of each calculation that has one.
+					indexes = make(map[channel.Key]channel.Key)
+					named   = map[string]channel.Key{
+						"table_in": in.Key(), "table_slow": slow.Key(),
+					}
+				)
+				for _, c := range []calc{
+					{
+						name: "on_slow", expression: "table_in + table_slow",
+						primary: "table_slow", samples: onSlow,
+					},
+					{
+						name: "window", expression: "table_in * 2", operations: avg(window),
+						value: func(at float64) float32 { return average(at, 2) },
+					},
+					{
+						name: "window_nested", expression: "window + 1",
+						value: func(at float64) float32 { return average(at, 2) + 1 },
+					},
+					{name: "window_input", expression: "table_in * 3"},
+					{
+						name: "window_of", expression: "window_input * 1",
+						operations: avg(window),
+						value:      func(at float64) float32 { return average(at, 3) },
+					},
+				} {
+					cfg := calctestutil.Calculation{
+						Name:       c.name,
+						DataType:   telem.Float32T,
+						Expression: "return " + c.expression,
+						Operations: c.operations,
+					}
+					if c.primary != "" {
+						cfg.Primary = new(named[c.primary])
+					}
+					ch := MustSucceed(creator.Create(ctx, cfg))
+					named[c.name] = ch.Key()
+					if c.value == nil && c.samples == nil {
+						continue
+					}
+					names[ch.Key()], byKey[ch.Key()] = c.name, c
+					keys = append(keys, ch.Key())
+					indexes[ch.Key()] = ch.Index()
+				}
+				// A read of each calculation alone, of all of them in two orders, and
+				// of some sets in an order of their own.
+				sets := make([]channel.Keys, 0, 2*len(keys))
+				for _, key := range keys {
+					sets = append(sets, channel.Keys{key})
+				}
+				back := slices.Clone(keys)
+				slices.Reverse(back)
+				sets = append(sets, keys, back)
+				random := rand.New(rand.NewPCG(7653, 1))
+				for range 4 {
+					set := slices.Clone(keys)
+					random.Shuffle(len(set), func(i, j int) {
+						set[i], set[j] = set[j], set[i]
+					})
+					sets = append(sets, set[:2+random.IntN(3)])
+				}
+				var (
+					wrong []string
+					count int
+					next  = entry * windowReadStride / 4
+				)
+				for _, set := range sets {
+					label := make([]string, len(set))
+					for i, key := range set {
+						label[i] = names[key]
+					}
+					for _, r := range historyReads() {
+						if next++; next%windowReadStride != 0 {
+							continue
+						}
+						count++
+						fail := func(format string, args ...any) {
+							wrong = append(wrong, fmt.Sprintf(
+								"[%s] %v: %s",
+								strings.Join(
+									label,
+									" ",
+								),
+								r,
+								fmt.Sprintf(format, args...),
+							))
+						}
+						request := slices.Clone(set)
+						for _, key := range set {
+							if index := indexes[key]; index != 0 {
+								request = append(request, index)
+							}
+						}
+						iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+							Keys: request,
+							Bounds: telem.TimeRange{
+								Start: secs(r.from), End: secs(r.to),
+							},
+							ChunkSize: r.chunk,
+						}))
+						var (
+							stamps = make(map[channel.Key][]telem.TimeStamp)
+							values = make(map[channel.Key][]float32)
+							timed  = true
+							steps  = 200
+							span   = iterator.AutoSpan
+						)
+						if r.span != 0 {
+							// A step over a gap holds no sample, and does not end the
+							// read.
+							span, steps = r.span, 2
+							if span != telem.TimeSpanMax {
+								steps = int(60*telem.Second/span) + 2
+							}
+						}
+						seek, step := iter.SeekFirst, iter.Next
+						if r.back {
+							seek, step = iter.SeekLast, iter.Prev
+						}
+						Expect(seek()).To(BeTrue())
+						var private []channel.Key
+						for i := 0; ; i++ {
+							if i == steps {
+								if r.span == 0 {
+									fail("no end after %d steps", steps)
+								}
+								break
+							}
+							if !step(span) {
+								if r.span == 0 {
+									break
+								}
+								continue
+							}
+							// The keys below 2^20 are of no stored channel.
+							for key, s := range iter.Value().Entries() {
+								for _, k := range []channel.Key{
+									key, channel.Key(s.Clock),
+								} {
+									if k != 0 && k < 1<<20 {
+										private = append(private, k)
+									}
+								}
+							}
+							for _, key := range set {
+								var ok bool
+								stamps[key], values[key], ok = appendSamples(
+									iter.Value(),
+									key,
+									indexes[key],
+									stamps[key],
+									values[key],
+								)
+								timed = timed && ok
+							}
+						}
+						if err := iter.Error(); err != nil {
+							fail("error %v", err)
+						}
+						Expect(iter.Close()).To(Succeed())
+						if len(private) > 0 {
+							fail("the frames hold the private keys %v", private)
+						}
+						if !timed {
+							fail("a series has no stamps")
+							continue
+						}
+						for _, key := range set {
+							var (
+								wantStamps []telem.TimeStamp
+								wantValues []float32
+							)
+							if r.back {
+								// A back read gives the last step first.
+								sort.Stable(byStamp{stamps[key], values[key]})
+							}
+							for _, s := range byKey[key].samples {
+								if s.at >= r.from && s.at < r.to {
+									wantStamps = append(wantStamps, secs(s.at))
+									wantValues = append(wantValues, s.value)
+								}
+							}
+							if value := byKey[key].value; value != nil {
+								for i, s := range stored {
+									if s < r.from || s >= r.to {
+										continue
+									}
+									last := i+1 == len(stored) || stored[i+1] >= r.to ||
+										int(stored[i+1]/4) != int(s/4)
+									at := slices.Index(stamps[key], secs(s))
+									if at < 0 && !last {
+										continue
+									}
+									wantStamps = append(wantStamps, secs(s))
+									want := value(s)
+									if at >= 0 && math.Abs(
+										float64(values[key][at]-want),
+									) < 1e-3 {
+										want = values[key][at]
+									}
+									wantValues = append(wantValues, want)
+								}
+							}
+							if !slices.Equal(stamps[key], wantStamps) {
+								got := make([]float64, len(stamps[key]))
+								for i, t := range stamps[key] {
+									got[i] = float64(t) / float64(telem.Second)
+								}
+								fail(
+									"%s has %d stamps, not %d: %v",
+									names[key], len(got), len(wantStamps), got,
+								)
+							} else if !slices.Equal(values[key], wantValues) {
+								fail(
+									"%s has values %v, not %v",
+									names[key], values[key], wantValues,
+								)
+							}
+						}
+					}
+				}
+				AddReportEntry("reads", count)
+				Expect(count).To(BeNumerically(">", 15))
+				// The first two faults of each set of calculations.
+				var shown []string
+				seen := make(map[string]int)
+				for _, w := range wrong {
+					set, _, _ := strings.Cut(w, "]")
+					if seen[set]++; seen[set] <= 2 && len(shown) < 24 {
+						shown = append(shown, w)
+					}
+				}
+				Expect(wrong).To(BeEmpty(), "%d faults in %d reads, the first:\n%s",
+					len(wrong), count, strings.Join(shown, "\n"))
+			},
+			Entry("of one session", SpecTimeout(time.Minute), 0,
+				[]readTurn{{0, span(1, 40)}},
+				[]readTurn{{0, everyTwo(0, 30)}},
+			),
+			Entry("of one session with gaps", SpecTimeout(time.Minute), 1,
+				[]readTurn{{0, span(1, 9)}, {1, span(14, 14)}, {2, span(20, 45)}},
+				[]readTurn{{0, everyTwo(0, 30)}},
+			),
+			Entry("of two sessions in turn", SpecTimeout(time.Minute), 2,
+				[]readTurn{
+					{0, span(1, 7)},
+					{1, span(8, 12)},
+					{0, span(13, 13)},
+					{1, span(14, 14)},
+					{0, span(15, 23)},
+					{1, span(24, 29)},
+					{0, span(30, 40)},
+				},
+				[]readTurn{{0, everyTwo(0, 30)}},
+			),
+			Entry("of three sessions in turn with gaps", SpecTimeout(time.Minute), 3,
+				[]readTurn{
+					{0, span(1, 6)},
+					{1, span(9, 11)},
+					{2, span(12, 12)},
+					{0, span(20, 27)},
+					{1, span(28, 33)},
+					{2, span(40, 45)},
+				},
+				[]readTurn{
+					{0, everyTwo(0, 4)},
+					{1, everyTwo(5, 12)},
+					{0, everyTwo(13, 13)},
+					{1, everyTwo(14, 30)},
+				},
+			),
+		)
+	},
+)

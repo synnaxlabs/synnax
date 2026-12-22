@@ -642,6 +642,53 @@ var _ = Describe("Service", func() {
 			grantOn(ctx, author.ResourceID(), access.ActionRetrieve, ids...)
 		}
 
+		It("Should give the primary input of each calculation", func(
+			ctx SpecContext,
+		) {
+			index := channel.Channel{
+				Name: "calc_clock_time", DataType: telem.TimestampT, IsIndex: true,
+			}
+			base := channel.Channel{Name: "calc_clock_base", DataType: telem.Int64T}
+			inner := channel.Channel{Name: "calc_clock_inner"}
+			outer := channel.Channel{Name: "calc_clock_outer"}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := channelSvc.NewWriter(tx)
+				if err := w.Create(ctx, &index); err != nil {
+					return err
+				}
+				base.LocalIndex = index.LocalKey
+				if err := w.Create(ctx, &base); err != nil {
+					return err
+				}
+				err := createOutput(ctx, tx, &inner, "return calc_clock_base + 1")
+				if err != nil {
+					return err
+				}
+				return createOutput(ctx, tx, &outer, "return calc_clock_inner * 2")
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					w := channelSvc.NewWriter(tx)
+					for _, key := range []channel.Key{
+						outer.Key(), inner.Key(), base.Key(), index.Key(),
+					} {
+						if err := w.Delete(ctx, key, false); err != nil {
+							return err
+						}
+					}
+					return nil
+				})).To(Succeed())
+			})
+			grantChannels(ctx, index, base, inner, outer)
+			res := MustSucceed(calculations(
+				AuthedCtx(ctx, author),
+				apiarc.CalculationsRequest{Channels: channel.Keys{outer.Key()}},
+			))
+			Expect(res.Calculations).To(HaveLen(2))
+			Expect(res.Calculations[0].Primary).To(Equal(base.Key()))
+			Expect(res.Calculations[1].Primary).To(Equal(inner.Key()))
+		})
+
 		It(
 			"Should compile the calculations that the channels read, dependencies first",
 			func(ctx SpecContext) {

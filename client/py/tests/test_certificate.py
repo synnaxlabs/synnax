@@ -125,7 +125,7 @@ class TestCertificate:
     def test_create_existing_key(self, client: sy.Synnax) -> None:
         """Should refuse a key that exists."""
         c = client.certificates.create(certificate.NewStored(name="Before", pem=PEM))
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="already exists"):
             client.certificates.create(
                 certificate.NewStored(key=c.key, name="After", pem=PEM)
             )

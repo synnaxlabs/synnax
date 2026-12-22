@@ -20,18 +20,8 @@ import { describe, expect, it } from "vitest";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { dynamic } from "@/framer/cache/dynamic";
 import { grid } from "@/framer/cache/grid";
-import { UnexpectedError } from "@/index";
 
 const seconds = (s: number): TimeStamp => TimeStamp.seconds(s);
-
-// Returns index samples at the given seconds, spanning the first to just past the last.
-const createTimestamps = (alignment: bigint, ...at: number[]): Series =>
-  new Series({
-    data: new BigInt64Array(at.map((s) => seconds(s).valueOf())),
-    dataType: DataType.TIMESTAMP,
-    alignment,
-    timeRange: new TimeRange(seconds(at[0]), seconds(at[at.length - 1]).add(1n)),
-  });
 
 const createValues = (
   alignment: bigint,
@@ -41,9 +31,6 @@ const createValues = (
 
 const blockAlignment = (index: number, offset: number): bigint =>
   (BigInt(index) << 32n) | BigInt(offset);
-
-// Returns the stamp count of the clock of series that name none.
-const countsOf = (count: number): Map<number, number> => new Map([[0, count]]);
 
 describe("block", () => {
   describe("rawTile", () => {
@@ -66,104 +53,43 @@ describe("block", () => {
     });
   });
 
-  describe("align", () => {
-    it("should count offsets of a series from the base", () => {
-      const ts = createTimestamps(500n, 1, 2, 3, 4);
-      const [{ series: aligned }] = cacheBlock.align(
-        2,
-        10,
-        [ts],
-        [createValues(501n, [1, 2])],
+  describe("alignment space", () => {
+    // Returns the fetched series of clock 0 after the block takes a, then b.
+    const fill = (a: Series, b: Series): readonly Series[] => {
+      const block = new cacheBlock.Raw(3, 0);
+      block.fill([a], seconds(4));
+      block.fill([b], seconds(4));
+      return block.fetchedOf(0);
+    };
+
+    it("should put series of one number with meeting spans in one space", () => {
+      const a = createValues(
+        blockAlignment(3, 0),
+        [1, 2],
+        seconds(1).range(seconds(3)),
       );
-      expect(aligned.alignment).toBe(blockAlignment(2, 11));
-      expect(Array.from(aligned)).toEqual([1, 2]);
-    });
-
-    it("should keep the clock of a series", () => {
-      const ts = createTimestamps(500n, 1, 2);
-      const values = new Series({
-        data: new Float32Array([1]),
-        alignment: 501n,
-        clock: 7,
-      });
-      const [{ series: aligned }] = cacheBlock.align(0, 0, [ts], [values]);
-      expect(aligned.clock).toBe(7);
-    });
-
-    it("should join index series with consecutive Core alignments", () => {
-      const ts = [createTimestamps(500n, 1, 2), createTimestamps(502n, 3, 4)];
-      const [{ series: aligned }] = cacheBlock.align(0, 0, ts, [
-        createValues(501n, [1, 2, 3]),
-      ]);
-      expect(aligned.alignment).toBe(blockAlignment(0, 1));
-    });
-
-    it("should continue offsets across a jump in Core alignment", () => {
-      const ts = [createTimestamps(500n, 1, 2), createTimestamps(9000n, 3, 4, 5)];
-      const aligned = cacheBlock.align(0, 0, ts, [
-        createValues(500n, [1, 2]),
-        createValues(9001n, [4, 5]),
-      ]);
-      expect(aligned.map(({ series }) => series.alignment)).toEqual([
-        blockAlignment(0, 0),
-        blockAlignment(0, 3),
-      ]);
-    });
-
-    it("should align index series to themselves", () => {
-      const ts = [createTimestamps(500n, 1, 2), createTimestamps(9000n, 3)];
-      const aligned = cacheBlock.align(4, 7, ts, ts);
-      expect(aligned.map(({ series }) => series.alignment)).toEqual([
-        blockAlignment(4, 7),
-        blockAlignment(4, 9),
-      ]);
-      expect(Array.from(aligned[1].series)).toEqual([seconds(3).valueOf()]);
-    });
-
-    it("should keep the data and time range of each series", () => {
-      const tr = seconds(5).range(seconds(9));
-      const values = createValues(500n, [7, 8], tr);
-      const [{ series: aligned }] = cacheBlock.align(
-        0,
-        0,
-        [createTimestamps(500n, 5, 6)],
-        [values],
+      const b = createValues(
+        blockAlignment(3, 1),
+        [9, 3],
+        seconds(2).range(seconds(4)),
       );
-      expect(aligned.data).toBe(values.data);
-      expect(aligned.timeRange).toEqual(tr);
+      const [first, second, ...rest] = fill(a, b);
+      expect(rest).toHaveLength(0);
+      expect(first).toBe(a);
+      expect(second.alignment).toBe(blockAlignment(3, 2));
+      expect(Array.from(second)).toEqual([3]);
     });
 
-    it("should give each series the domain of its Core alignment as its stretch", () => {
-      const ts = [createTimestamps(500n, 1, 2), createTimestamps((3n << 32n) | 7n, 3)];
-      const aligned = cacheBlock.align(0, 0, ts, [
-        createValues(500n, [1, 2]),
-        createValues((3n << 32n) | 7n, [3]),
-      ]);
-      expect(aligned.map(({ stretch }) => stretch)).toEqual([0n, 3n]);
+    it("should put series of two numbers in two spaces", () => {
+      const a = createValues(blockAlignment(3, 0), [1], seconds(1).range(seconds(3)));
+      const b = createValues(blockAlignment(4, 0), [1], seconds(1).range(seconds(3)));
+      expect(fill(a, b)).toEqual([a, b]);
     });
 
-    it("should skip empty series", () => {
-      const empty = new Series({ data: new Float32Array([]), alignment: 7n });
-      expect(cacheBlock.align(0, 0, [], [empty])).toEqual([]);
-    });
-
-    it("should give a series of a repeated Core number the offsets of its own run", () => {
-      const ts = [createTimestamps(500n, 1, 2), createTimestamps(500n, 3, 4)];
-      const aligned = cacheBlock.align(0, 0, ts, [
-        createValues(500n, [1, 2]),
-        createValues(500n, [3, 4]),
-      ]);
-      expect(aligned.map(({ series }) => series.alignment)).toEqual([
-        blockAlignment(0, 0),
-        blockAlignment(0, 2),
-      ]);
-    });
-
-    it("should throw when no index samples share a series' Core alignment", () => {
-      const ts = createTimestamps(500n, 1, 2);
-      const aligned = () => cacheBlock.align(3, 0, [ts], [createValues(501n, [1, 2])]);
-      expect(aligned).toThrow(UnexpectedError);
-      expect(aligned).toThrow("no index samples share alignment 501 in raw block 3");
+    it("should put a series with no time range in each space of its number", () => {
+      const a = createValues(blockAlignment(3, 0), [1], seconds(1).range(seconds(3)));
+      const b = createValues(blockAlignment(3, 0), [1], TimeRange.ZERO);
+      expect(fill(a, b)).toEqual([a]);
     });
   });
 
@@ -178,17 +104,18 @@ describe("block", () => {
         timeRange: new TimeRange(0n, span.mult(3).valueOf()),
       });
 
-    it("should split series at block edges and cut their time ranges", () => {
+    it("should split series at block edges and keep their Core alignments", () => {
       const edge = Number(span.milliseconds);
       const ts = createIndex(500n, 1, edge - 1, edge, 2 * edge + 1);
       const values = createValues(500n, [1, 2, 3, 4], ts.timeRange);
-      const parts = [...cacheBlock.split([ts], [values]).values()];
+      const parts = [...cacheBlock.split([values], [ts]).values()];
       expect(parts.map((p) => p.series.map((s) => Array.from(s)))).toEqual([
         [[1, 2]],
         [[3]],
         [[4]],
       ]);
       expect(parts.map((p) => p.series[0].alignment)).toEqual([500n, 502n, 503n]);
+      expect(parts.map((p) => p.timestamps[0].alignment)).toEqual([500n, 502n, 503n]);
       expect(parts.map((p) => p.timestamps[0].timeRange)).toEqual([
         new TimeRange(0n, span.valueOf()),
         new TimeRange(span.valueOf(), span.mult(2).valueOf()),
@@ -196,23 +123,11 @@ describe("block", () => {
       ]);
     });
 
-    it("should split a series that spans index series of two blocks", () => {
-      const edge = Number(span.milliseconds);
-      const ts = [createIndex(500n, 1, 2), createIndex(502n, edge + 1)];
-      const parts = [
-        ...cacheBlock.split(ts, [createValues(501n, [2, 3], ts[0].timeRange)]).values(),
-      ];
-      expect(parts.map((p) => p.series.map((s) => s.alignmentBounds))).toEqual([
-        [{ lower: 501n, upper: 502n }],
-        [{ lower: 502n, upper: 503n }],
-      ]);
-    });
-
     it("should give each block of a cut series its own buffer", () => {
       const edge = Number(span.milliseconds);
       const ts = createIndex(500n, 1, edge + 1);
       const parts = [
-        ...cacheBlock.split([ts], [createValues(500n, [1, 2], ts.timeRange)]).values(),
+        ...cacheBlock.split([createValues(500n, [1, 2], ts.timeRange)], [ts]).values(),
       ];
       const buffers = parts.flatMap((p) => [p.timestamps[0], p.series[0]]);
       buffers.forEach((s) =>
@@ -220,17 +135,17 @@ describe("block", () => {
       );
     });
 
-    it("should make parts only for the blocks that hold index samples", () => {
+    it("should make parts only for the blocks that hold samples", () => {
       const edge = Number(span.milliseconds);
       const ts = createIndex(500n, 1, 2 * edge + 1);
-      const parts = cacheBlock.split([ts], [createValues(500n, [1, 2], ts.timeRange)]);
+      const parts = cacheBlock.split([createValues(500n, [1, 2], ts.timeRange)], [ts]);
       expect([...parts.keys()]).toEqual([0, 2]);
     });
 
     it("should keep a series in one block as it is", () => {
       const ts = createIndex(500n, 1, 2);
       const values = createValues(500n, [1, 2], ts.timeRange);
-      const [part] = cacheBlock.split([ts], [values]).values();
+      const [part] = cacheBlock.split([values], [ts]).values();
       expect(part.series[0].buffer).toBe(values.buffer);
     });
 
@@ -240,46 +155,21 @@ describe("block", () => {
         createValues(500n, [1, 2], ts[0].timeRange),
         createValues(500n, [3, 4], ts[1].timeRange),
       ];
-      const [part] = cacheBlock.split(ts, values).values();
+      const [part] = cacheBlock.split(values, ts).values();
       expect(part.series.map((s) => Array.from(s))).toEqual([
         [1, 2],
         [3, 4],
       ]);
-    });
-
-    it("should pair a series whose Core number steps down with its own stamps", () => {
-      // A backfill takes a higher number than the later samples that follow it.
-      const ts = [
-        createIndex(blockAlignment(5, 0), 1, 2),
-        createIndex(blockAlignment(3, 0), 3, 4),
-      ];
-      const values = [
-        createValues(blockAlignment(5, 0), [1, 2], ts[0].timeRange),
-        createValues(blockAlignment(3, 0), [3, 4], ts[1].timeRange),
-      ];
-      const [part] = cacheBlock.split(ts, values).values();
-      expect(part.series.map((s) => Array.from(s))).toEqual([
-        [1, 2],
-        [3, 4],
+      expect(part.timestamps.map((t) => Array.from(t))).toEqual([
+        [1, 2].map((m) => TimeSpan.milliseconds(m).valueOf()),
+        [3, 4].map((m) => TimeSpan.milliseconds(m).valueOf()),
       ]);
     });
 
-    it("should leave out samples with no index sample of their Core alignment", () => {
+    it("should split a channel's own stamps once", () => {
       const ts = createIndex(500n, 1, 2);
-      const [part] = cacheBlock.split([ts], [createValues(501n, [1, 2])]).values();
-      expect(part.series.map((s) => Array.from(s))).toEqual([[1]]);
-      expect(part.series[0].alignment).toBe(501n);
-    });
-  });
-
-  describe("countBefore", () => {
-    it("should count the samples stamped before a timestamp across series", () => {
-      const ts = [createTimestamps(0n, 1, 2, 3), createTimestamps(3n, 5, 8)];
-      expect(cacheBlock.countBefore(ts, seconds(0))).toBe(0);
-      expect(cacheBlock.countBefore(ts, seconds(3))).toBe(2);
-      expect(cacheBlock.countBefore(ts, seconds(6))).toBe(4);
-      expect(cacheBlock.countBefore(ts, seconds(9))).toBe(5);
-      expect(cacheBlock.countBefore([], seconds(9))).toBe(0);
+      const [part] = cacheBlock.split([ts], [ts]).values();
+      expect(part.series[0].buffer).toBe(part.timestamps[0].buffer);
     });
   });
 
@@ -306,30 +196,28 @@ describe("block", () => {
 
       it("should cover a read that ends at or before the covered end", () => {
         const block = new cacheBlock.Raw(1, 0);
-        block.fill([], seconds(10), countsOf(0));
+        block.fill([], seconds(10));
         expect(block.covers(seconds(1).range(seconds(10)))).toBe(true);
         expect(block.covers(seconds(9).range(seconds(11)))).toBe(false);
       });
 
       it("should cover a read past the block once the whole block is covered", () => {
         const block = new cacheBlock.Raw(1, 0);
-        block.fill([], block.range.end, countsOf(0));
+        block.fill([], block.range.end);
         expect(block.covers(seconds(1).range(seconds(200)))).toBe(true);
       });
     });
 
     describe("trim", () => {
-      it("should drop the series before the alignment and cover from start", () => {
+      it("should drop the series that end by the start and cover from it", () => {
         const block = new cacheBlock.Raw(1, 0);
         const kept = fetched(2, [3, 4], seconds(3).range(seconds(5)));
         block.fill(
           [fetched(0, [1, 2], seconds(1).range(seconds(3))), kept],
           seconds(5),
-          countsOf(4),
         );
-        block.trim(0, blockAlignment(0, 2), seconds(3));
+        block.trim(0, seconds(3));
         expect(block.fetched).toEqual([kept]);
-        expect(block.count(0)).toBe(4);
         expect(block.covers(seconds(3).range(seconds(5)))).toBe(true);
         expect(block.covers(seconds(1).range(seconds(5)))).toBe(false);
       });
@@ -339,7 +227,7 @@ describe("block", () => {
       it("should split the series that holds the alignment into two views", () => {
         const block = new cacheBlock.Raw(1, 0);
         const whole = fetched(0, [1, 2, 3, 4], seconds(1).range(seconds(5)));
-        block.fill([whole], seconds(5), countsOf(4));
+        block.fill([whole], seconds(5));
         block.split(0, blockAlignment(0, 1), seconds(2));
         const [head, tail] = block.fetched;
         expect(Array.from(head)).toEqual([1]);
@@ -358,60 +246,43 @@ describe("block", () => {
           timeRange: seconds(1).range(seconds(3)),
           clock: 7,
         });
-        block.fill([whole], seconds(3), new Map([[7, 2]]));
+        block.fill([whole], seconds(3));
         block.split(7, blockAlignment(0, 1), seconds(2));
         expect(block.fetched.map((s) => s.clock)).toEqual([7, 7]);
       });
     });
 
     describe("fill", () => {
-      it("should record the covered end and the index samples before it", () => {
+      it("should record the covered end and the samples before it", () => {
         const block = new cacheBlock.Raw(1, 0);
-        block.fill(
-          [fetched(0, [1, 2], seconds(1).range(seconds(3)))],
-          seconds(5),
-          countsOf(2),
-        );
+        block.fill([fetched(0, [1, 2], seconds(1).range(seconds(3)))], seconds(5));
         expect(block.coveredEnd).toEqual(seconds(5));
-        expect(block.count(0)).toBe(2);
         expect(block.fetched.flatMap((s) => Array.from(s))).toEqual([1, 2]);
       });
 
       it("should stamp the first fill only", () => {
         const block = new cacheBlock.Raw(1, 0);
         expect(block.fetchedAt).toEqual(TimeStamp.ZERO);
-        block.fill([], seconds(5), countsOf(0));
+        block.fill([], seconds(5));
         const first = block.fetchedAt;
         expect(first.after(TimeStamp.ZERO)).toBe(true);
-        block.fill([], seconds(9), countsOf(0));
+        block.fill([], seconds(9));
         expect(block.fetchedAt).toBe(first);
       });
 
       it("should keep the series it already holds when a tail overlaps them", () => {
         const block = new cacheBlock.Raw(1, 0);
         const head = fetched(0, [1, 2, 3], seconds(1).range(seconds(4)));
-        block.fill([head], seconds(3), countsOf(2));
-        block.fill(
-          [fetched(2, [3, 4], seconds(3).range(seconds(5)))],
-          seconds(6),
-          countsOf(4),
-        );
+        block.fill([head], seconds(3));
+        block.fill([fetched(2, [3, 4], seconds(3).range(seconds(5)))], seconds(6));
         expect(block.fetched[0]).toBe(head);
         expect(block.fetched.flatMap((s) => Array.from(s))).toEqual([1, 2, 3, 4]);
       });
 
       it("should start a trimmed series where the series before it ends", () => {
         const block = new cacheBlock.Raw(1, 0);
-        block.fill(
-          [fetched(0, [1, 2, 3], seconds(1).range(seconds(4)))],
-          seconds(3),
-          countsOf(2),
-        );
-        block.fill(
-          [fetched(2, [3, 4], seconds(3).range(seconds(5)))],
-          seconds(6),
-          countsOf(4),
-        );
+        block.fill([fetched(0, [1, 2, 3], seconds(1).range(seconds(4)))], seconds(3));
+        block.fill([fetched(2, [3, 4], seconds(3).range(seconds(5)))], seconds(6));
         expect(block.fetched[1].timeRange).toEqual(seconds(4).range(seconds(5)));
         expect(block.fetched[1].alignment).toBe(blockAlignment(0, 3));
       });
@@ -426,14 +297,9 @@ describe("block", () => {
             next,
           ],
           seconds(3),
-          countsOf(2),
         );
         // The Core's series edges moved, so the tail's first series runs into the next.
-        block.fill(
-          [fetched(2, [3, 4, 5], seconds(3).range(seconds(6)))],
-          seconds(6),
-          countsOf(5),
-        );
+        block.fill([fetched(2, [3, 4, 5], seconds(3).range(seconds(6)))], seconds(6));
         expect(block.fetched[1].timeRange).toEqual(seconds(3).range(seconds(5)));
         expect(block.fetched[2]).toBe(next);
         expect(block.fetched.flatMap((s) => Array.from(s))).toEqual([1, 2, 3, 4, 5, 6]);
@@ -443,16 +309,11 @@ describe("block", () => {
     describe("expire", () => {
       it("should drop the fetched samples, their coverage, and the seal", () => {
         const block = new cacheBlock.Raw(1, 0);
-        block.fill(
-          [fetched(0, [1], seconds(1).range(seconds(2)))],
-          seconds(5),
-          countsOf(1),
-        );
+        block.fill([fetched(0, [1], seconds(1).range(seconds(2)))], seconds(5));
         block.sealed = true;
         expect(block.expire()).toBe(true);
         expect(block.fetched).toEqual([]);
         expect(block.coveredEnd).toEqual(block.range.start);
-        expect(block.count(0)).toBe(0);
         expect(block.sealed).toBe(false);
       });
 
@@ -466,14 +327,14 @@ describe("block", () => {
         const block = new cacheBlock.Raw(1, 0);
         const early = fetched(0, [1], seconds(1).range(seconds(2)));
         const late = fetched(1, [2], seconds(8).range(seconds(9)));
-        block.fill([early, late], seconds(9), countsOf(2));
+        block.fill([early, late], seconds(9));
         expect(block.seriesIn(seconds(7).range(seconds(20)))).toEqual([late]);
       });
 
       it("should return the open buffer after the fetched series", () => {
         const block = new cacheBlock.Raw(1, 0);
         const early = fetched(0, [1], seconds(1).range(seconds(2)));
-        block.fill([early], seconds(4), countsOf(1));
+        block.fill([early], seconds(4));
         const buffer = new dynamic.Dynamic({ dynamicBufferSize: 10 });
         buffer.write(
           new MultiSeries([createValues(9n, [1, 2], seconds(4).range(seconds(6)))]),
@@ -528,34 +389,47 @@ describe("block", () => {
             }),
           ],
           end,
-          new Map([[clock, at.length]]),
         );
         return block;
       };
 
-      it("should keep the series of two clocks at the same block offsets", () => {
+      it("should keep the series of two clocks in spaces of their own", () => {
         const block = new cacheBlock.Raw(3, 0);
         const a = createOn(1, 0, [1, 2], seconds(1).range(seconds(3)));
         const b = createOn(2, 0, [3, 4], seconds(4).range(seconds(6)));
-        block.fill(
-          [a, b],
-          seconds(6),
-          new Map([
-            [1, 2],
-            [2, 2],
-          ]),
-        );
+        block.fill([a, b], seconds(6));
         expect(block.fetched).toEqual([a, b]);
         expect(block.fetchedOf(2)).toEqual([b]);
-        expect([block.count(1), block.count(2)]).toEqual([2, 2]);
         expect([...block.clocks]).toEqual([1, 2]);
       });
 
-      it("should keep the count of a clock that a fill leaves out", () => {
+      it("should know a clock that a fill covers with no samples", () => {
         const block = new cacheBlock.Raw(3, 0);
-        block.fill([], seconds(3), new Map([[1, 2]]));
-        block.fill([], seconds(5), new Map([[2, 4]]));
-        expect([block.count(1), block.count(2)]).toEqual([2, 4]);
+        block.fill([], seconds(3), [1]);
+        block.fill([], seconds(5), [2]);
+        expect([...block.clocks]).toEqual([1, 2]);
+      });
+
+      it("should hold a key on two clocks in one block in two spaces", () => {
+        // A handoff: the key's writer moves from clock 1 to clock 2 inside the block.
+        const block = new cacheBlock.Raw(3, 0);
+        const before = createOn(1, 0, [1, 2], seconds(1).range(seconds(3)));
+        const after = createOn(2, 0, [3, 4], seconds(3).range(seconds(5)));
+        block.fill([before], seconds(3), [1]);
+        block.fill([after], seconds(5), [2]);
+        expect(block.seriesIn(TimeRange.MAX)).toEqual([before, after]);
+        expect(block.fetchedOf(1)).toEqual([before]);
+        expect(block.fetchedOf(2)).toEqual([after]);
+      });
+
+      it("should keep a repeated number with other stamps in a space of its own", () => {
+        const block = new cacheBlock.Raw(3, 0);
+        const first = createOn(1, 0, [1, 2], seconds(1).range(seconds(3)));
+        // The Core's number wrapped, so the alignments come back with later stamps.
+        const again = createOn(1, 0, [5, 6], seconds(10).range(seconds(12)));
+        block.fill([first], seconds(3));
+        block.fill([again], seconds(12));
+        expect(block.fetchedOf(1)).toEqual([first, again]);
       });
 
       it("should keep one copy of a clock's series for an alignment range", () => {
@@ -597,73 +471,34 @@ describe("block", () => {
         const b = createOn(2, 0, [5, 6, 7, 8], seconds(1).range(seconds(5)));
         block.fill([a, b], seconds(5));
         block.split(1, blockAlignment(0, 2), seconds(3));
-        block.trim(1, blockAlignment(0, 2), seconds(3));
+        block.trim(1, seconds(3));
         expect(block.fetchedOf(1).map((s) => Array.from(s))).toEqual([[3, 4]]);
         expect(block.fetchedOf(2)).toEqual([b]);
       });
 
-      it("should truncate each clock at its own offset", () => {
+      it("should truncate each clock at the stamps of its own clock", () => {
+        const stamps = new Map([
+          [1, createStamps(1, 1, 2, 3, 4)],
+          [2, createStamps(2, 1, 4)],
+        ]);
         const block = new cacheBlock.Raw(3, 0);
         const a = createOn(1, 0, [1, 2, 3, 4], seconds(1).range(seconds(5)));
         const b = createOn(2, 0, [5, 6], seconds(1).range(seconds(5)));
-        block.fill(
-          [a, b],
-          seconds(5),
-          new Map([
-            [1, 4],
-            [2, 2],
-          ]),
-        );
-        block.truncate(
-          seconds(3),
-          new Map([
-            [1, 2],
-            [2, 1],
-          ]),
-        );
+        block.fill([a, b], seconds(5));
+        const cut = block.truncate(seconds(3), (s) => stamps.get(s.clock)?.stampsOf(s));
+        expect(cut).toBe(true);
         expect(block.fetchedOf(1).map((s) => Array.from(s))).toEqual([[1, 2]]);
         expect(block.fetchedOf(2).map((s) => Array.from(s))).toEqual([[5]]);
-        expect([block.count(1), block.count(2)]).toEqual([2, 1]);
         expect(block.coveredEnd).toEqual(seconds(3));
       });
-    });
 
-    describe("stretches", () => {
-      const createOn = (clock: number, offset: number, length: number): Series =>
-        new Series({
-          data: new Float32Array(length),
-          alignment: blockAlignment(0, offset),
-          clock,
-        });
-
-      it("should give a cut of a marked series the series' stretch", () => {
-        const block = new cacheBlock.Raw(1, 0);
-        block.mark({ series: createOn(1, 0, 4), stretch: 3n });
-        expect(block.stretchOf(createOn(1, 2, 2))).toBe(3n);
-      });
-
-      it("should keep the stretches of samples that a later mark leaves", () => {
-        const block = new cacheBlock.Raw(1, 0);
-        block.mark({ series: createOn(1, 0, 6), stretch: 1n });
-        block.mark({ series: createOn(1, 2, 2), stretch: 2n });
-        expect(
-          [0, 1, 2, 3, 4, 5].map((o) => block.stretchOf(createOn(1, o, 1))),
-        ).toEqual([1n, 1n, 2n, 2n, 1n, 1n]);
-      });
-
-      it("should keep the stretches of each clock apart", () => {
+      it("should leave the block alone when a cut series has no stamps", () => {
         const block = new cacheBlock.Raw(3, 0);
-        block.mark({ series: createOn(1, 0, 2), stretch: 4n });
-        block.mark({ series: createOn(2, 0, 2), stretch: 5n });
-        expect(block.stretchOf(createOn(1, 0, 1))).toBe(4n);
-        expect(block.stretchOf(createOn(2, 0, 1))).toBe(5n);
-      });
-
-      it("should not know the stretch of a series it never marked", () => {
-        const block = new cacheBlock.Raw(1, 0);
-        block.mark({ series: createOn(1, 2, 2), stretch: 4n });
-        expect(block.stretchOf(createOn(1, 0, 2))).toBeUndefined();
-        expect(block.stretchOf(createOn(2, 2, 2))).toBeUndefined();
+        const a = createOn(1, 0, [1, 2, 3, 4], seconds(1).range(seconds(5)));
+        block.fill([a], seconds(5));
+        expect(block.truncate(seconds(3), () => undefined)).toBe(false);
+        expect(block.fetchedOf(1)).toEqual([a]);
+        expect(block.coveredEnd).toEqual(seconds(5));
       });
     });
 
@@ -717,6 +552,84 @@ describe("block", () => {
         block.fill([createStamps(0, 1, 2, 3)], seconds(4));
         expect(block.stampsOf(createOn(2, 2))).toBeUndefined();
         expect(new cacheBlock.Raw(5, 0).stampsOf(createOn(0, 1))).toBeUndefined();
+      });
+    });
+
+    describe("addStamps", () => {
+      it("should return the stamps that came with other channels' samples", () => {
+        const block = new cacheBlock.Raw(5, 0);
+        block.addStamps(createStamps(0, 1, 2, 3));
+        expect(Array.from(block.stampsOf(createOn(1, 2))!)).toEqual(
+          [seconds(2), seconds(3)].map((t) => t.valueOf()),
+        );
+      });
+
+      it("should claim no coverage for the stamps", () => {
+        const block = new cacheBlock.Raw(5, 0);
+        block.addStamps(createStamps(0, 1, 2, 3));
+        expect(block.coveredEnd).toEqual(block.range.start);
+        expect(block.fetched).toEqual([]);
+      });
+
+      it("should drop the stamps that a later fill of the block's own samples holds", () => {
+        const alone = new cacheBlock.Raw(5, 0);
+        alone.fill([createStamps(0, 1, 2, 3, 4)], seconds(5));
+        const block = new cacheBlock.Raw(5, 0);
+        block.addStamps(createStamps(1, 2, 3));
+        block.fill([createStamps(0, 1, 2, 3, 4)], seconds(5));
+        expect(block.bytes).toBe(alone.bytes);
+        expect(Array.from(block.stampsOf(createOn(1, 2))!)).toEqual(
+          [seconds(2), seconds(3)].map((t) => t.valueOf()),
+        );
+      });
+
+      it("should keep the stamps when the block's samples expire", () => {
+        const block = new cacheBlock.Raw(5, 0);
+        block.fill([createStamps(0, 1)], seconds(2));
+        block.addStamps(createStamps(1, 2, 3));
+        block.expire();
+        expect(Array.from(block.stampsOf(createOn(1, 2))!)).toEqual(
+          [seconds(2), seconds(3)].map((t) => t.valueOf()),
+        );
+      });
+    });
+
+    describe("unheld", () => {
+      it("should return the samples of a piece after the ones the block holds", () => {
+        const block = new cacheBlock.Raw(1, 0);
+        block.fill([createOn(0, 3)], seconds(4));
+        const stamps = createStamps(1, 2, 3, 4, 5);
+        expect(block.unheld(createOn(1, 4), stamps).alignment).toBe(
+          blockAlignment(0, 3),
+        );
+        expect(block.unheld(createOn(1, 4), stamps).length).toBe(2);
+        expect(block.unheld(createOn(1, 2), stamps.sub(0, 2)).length).toBe(0);
+        const later = createOn(3, 2);
+        expect(block.unheld(later, createStamps(3, 4, 5))).toBe(later);
+      });
+
+      it("should skip the samples of each fetched series that the piece reaches", () => {
+        // Sample n is stamped at second n + 1.
+        const createTimed = (offset: number, length: number): Series =>
+          new Series({
+            data: new Float32Array(length),
+            alignment: blockAlignment(0, offset),
+            timeRange: seconds(offset + 1).range(seconds(offset + length + 1)),
+            clock: 5,
+          });
+        const block = new cacheBlock.Raw(1, 0);
+        // A read can return the samples in more than one series.
+        block.fill([createTimed(0, 3), createTimed(3, 2)], seconds(6));
+        const p = block.unheld(createTimed(1, 6), createStamps(1, 2, 3, 4, 5, 6, 7));
+        expect(p.alignment).toBe(blockAlignment(0, 5));
+        expect(p.length).toBe(2);
+      });
+
+      it("should give the samples it returns the span of their own stamps", () => {
+        const block = new cacheBlock.Raw(1, 0);
+        block.fill([createOn(0, 3)], seconds(4));
+        const p = block.unheld(createOn(1, 4), createStamps(1, 2, 3, 4, 5));
+        expect(p.timeRange).toEqual(seconds(4).range(seconds(5).add(1n)));
       });
     });
 
@@ -795,10 +708,18 @@ describe("block", () => {
         const data = new cacheBlock.Raw(1, 0);
         const buffer = new dynamic.Dynamic({ dynamicBufferSize: 10 });
         data.buffer = buffer;
-        buffer.write(new MultiSeries([createOn(2, 1)]));
+        // Returns length samples on clock 5 from the offset, one second apart.
+        const timedOn = (offset: number, length: number): Series =>
+          new Series({
+            data: new Float32Array(length),
+            alignment: blockAlignment(0, offset),
+            timeRange: seconds(offset + 1).range(seconds(offset + 1 + length)),
+            clock: 5,
+          });
+        buffer.write(new MultiSeries([timedOn(2, 1)]));
         const first = data.timeOf(buffer.leadingBuffer!, clock);
         stamp(createStamps(4, 5, 6, 7));
-        buffer.write(new MultiSeries([createOn(3, 4)]));
+        buffer.write(new MultiSeries([timedOn(3, 4)]));
         const grown = data.timeOf(buffer.leadingBuffer!, clock);
         expect(grown).toBe(first);
         expect(Array.from(grown!)).toEqual(stampsAt(3, 4, 5, 6, 7));
@@ -865,11 +786,7 @@ describe("block", () => {
 
       it("should hold a block while a subscription pins it", () => {
         const block = new cacheBlock.Raw(1, 0);
-        block.fill(
-          [fetched(0, [1], seconds(1).range(seconds(2)))],
-          seconds(5),
-          countsOf(1),
-        );
+        block.fill([fetched(0, [1], seconds(1).range(seconds(2)))], seconds(5));
         block.pins++;
         expect(block.held).toBe(true);
         block.pins--;
@@ -879,7 +796,7 @@ describe("block", () => {
       it("should not hold a block for a series a caller acquires", () => {
         const block = new cacheBlock.Raw(1, 0);
         const series = fetched(0, [1], seconds(1).range(seconds(2)));
-        block.fill([series], seconds(5), countsOf(1));
+        block.fill([series], seconds(5));
         series.acquire();
         expect(block.held).toBe(false);
         series.release();
@@ -888,11 +805,7 @@ describe("block", () => {
 
     it("should stop counting the bytes of the series it drops", () => {
       const block = new cacheBlock.Raw(1, 0);
-      block.fill(
-        [fetched(0, [1, 2], seconds(1).range(seconds(5)))],
-        seconds(5),
-        countsOf(2),
-      );
+      block.fill([fetched(0, [1, 2], seconds(1).range(seconds(5)))], seconds(5));
       expect(block.bytes).toBe(2 * 4);
       block.expire();
       expect(block.bytes).toBe(0);
@@ -900,11 +813,7 @@ describe("block", () => {
 
     it("should count the bytes of every series it holds", () => {
       const block = new cacheBlock.Raw(1, 0);
-      block.fill(
-        [fetched(0, [1, 2], seconds(1).range(seconds(3)))],
-        seconds(5),
-        countsOf(2),
-      );
+      block.fill([fetched(0, [1, 2], seconds(1).range(seconds(3)))], seconds(5));
       const buffer = new dynamic.Dynamic({ dynamicBufferSize: 10 });
       buffer.write(
         new MultiSeries([createValues(9n, [1], seconds(11).range(seconds(12)))]),

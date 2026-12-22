@@ -11,6 +11,7 @@ package mqtt
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -37,9 +38,7 @@ const commandBacklog = 64
 // publishedTag is one tag of an edge node, ready to publish samples and to take
 // commands.
 type publishedTag struct {
-	name string
-	// index is the index channel of channel. Zero for a virtual channel.
-	index   channel.Key
+	name    string
 	channel channel.Key
 	// command is the tag as a target of inbound commands. Nil for a tag that rejects
 	// writes.
@@ -64,7 +63,6 @@ func newPublishedTag(
 			"tag %s: channel %d does not exist", cfg.Name, cfg.Channel,
 		)
 	}
-	t.index = ch.Index()
 	sparkplugType, ok := sparkplugTypes[cfg.TagType]
 	if !ok {
 		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
@@ -106,6 +104,7 @@ func newPublishedTag(
 		node: node, name: cfg.Name,
 		channel:  cmdKey,
 		index:    cmd.Index(),
+		virtual:  cmd.Virtual,
 		dataType: cmd.DataType,
 	}
 	if cmd.IsIndex {
@@ -631,6 +630,8 @@ func (e *edgeSession) writeCommand(ctx context.Context, cmd sparkplug.Command) e
 	var (
 		fr   framer.Frame
 		keys channel.Keys
+		// bare is a stored command channel of cmd with no index channel, or zero.
+		bare channel.Key
 		now  = e.clock.Now()
 	)
 	for _, m := range cmd.Metrics {
@@ -656,7 +657,11 @@ func (e *edgeSession) writeCommand(ctx context.Context, cmd sparkplug.Command) e
 			DataType: t.command.dataType, Data: data,
 		})
 		keys = append(keys, t.command.channel)
-		if t.command.index != 0 && fr.Get(t.command.index).Len() == 0 {
+		if t.command.index == 0 {
+			if !t.command.virtual {
+				bare = t.command.channel
+			}
+		} else if fr.Get(t.command.index).Len() == 0 {
 			fr = fr.Append(t.command.index, telem.NewSeriesV(now))
 			keys = append(keys, t.command.index)
 		}
@@ -664,14 +669,10 @@ func (e *edgeSession) writeCommand(ctx context.Context, cmd sparkplug.Command) e
 	if fr.Empty() {
 		return nil
 	}
-	authorities := make([]control.Authority, len(keys))
-	for i := range authorities {
-		authorities[i] = e.authority
-	}
 	w, err := e.framer.OpenWriter(ctx, framer.WriterConfig{
 		ControlSubject:    control.Subject{Key: e.task.Key.String(), Name: e.task.Name},
 		Keys:              keys,
-		Authorities:       authorities,
+		Authorities:       slices.Repeat([]control.Authority{e.authority}, len(keys)),
 		Start:             now,
 		ErrOnUnauthorized: new(true),
 		Sync:              new(true),
@@ -679,21 +680,31 @@ func (e *edgeSession) writeCommand(ctx context.Context, cmd sparkplug.Command) e
 	if err != nil {
 		return err
 	}
+	if bare != 0 {
+		// The channels with no index channel share one clock.
+		fr = fr.Append(w.Clocks()[bare], telem.NewSeriesV(now))
+	}
 	_, err = w.Write(fr)
 	return errors.Combine(err, w.Close())
 }
 
 // Write implements driver.Writer. It publishes the samples of fr in one NDATA message.
-// A sample carries the timestamp of its index when the frame holds it. A sample that
-// does not fit its tag is left out, and the temporary error names it.
+// A sample carries its time when the frame holds a time for each sample of its series.
+// A sample that does not fit its tag is left out, and the temporary error names it.
 func (e *edgeSession) Write(ctx context.Context, fr framer.Frame) error {
 	var (
 		metrics []sparkplug.Metric
 		unfit   error
 	)
-	for key, series := range fr.Entries() {
-		for _, t := range e.tags[key] {
-			stamps := indexOf(fr, t.index, series)
+	for raw, key := range fr.RawKeys() {
+		tags := e.tags[key]
+		if len(tags) == 0 || fr.ShouldExcludeRaw(raw) {
+			continue
+		}
+		series := fr.RawSeriesAt(raw)
+		stamps, timed := fr.Time(raw)
+		timed = timed && stamps.Len() >= series.Len()
+		for _, t := range tags {
 			for i := range int(series.Len()) {
 				v, err := sparkplug.ValueAt(series, i)
 				if err != nil {
@@ -701,7 +712,7 @@ func (e *edgeSession) Write(ctx context.Context, fr framer.Frame) error {
 					continue
 				}
 				m := sparkplug.Metric{Name: t.name, Value: v}
-				if stamps != nil {
+				if timed {
 					m.Timestamp = stamps.ValueAt[telem.TimeStamp](i)
 				}
 				metrics = append(metrics, m)
@@ -752,17 +763,4 @@ func (e *edgeSession) queueData(
 		pub.Retained,
 		pub.Payload,
 	), unfit, nil
-}
-
-// indexOf returns the series of index in fr that lines up with series, or nil.
-func indexOf(fr framer.Frame, index channel.Key, series telem.Series) *telem.Series {
-	if index == 0 {
-		return nil
-	}
-	for key, s := range fr.Entries() {
-		if key == index && s.Alignment == series.Alignment && s.Len() == series.Len() {
-			return &s
-		}
-	}
-	return nil
 }

@@ -317,7 +317,7 @@ var _ = Describe("Calculation records upgrade", func() {
 		Expect(byOutput[doubled.Key()].Operations).To(BeEmpty())
 		Expect(byOutput[windowed.Key()].Operations).To(Equal([]calculation.Operation{
 			{Variant: calculation.AvgOperation{
-				Window: calculation.Window{Duration: telem.Second},
+				Window: calculation.Window{Duration: new(telem.Second)},
 			}},
 			{Variant: calculation.MaxOperation{
 				Window: calculation.Window{Reset: new(plain.Key())},
@@ -344,6 +344,41 @@ var _ = Describe("Calculation records upgrade", func() {
 		secondOutput, second := keyOn()
 		Expect(secondOutput).To(Equal(firstOutput))
 		Expect(second).To(Equal(first))
+	})
+
+	It("Should keep no duration for a stored duration of 0 or less", func(
+		ctx SpecContext,
+	) {
+		var windowed channelv1.Channel
+		n := openUpgraded(ctx, func(n testutil.Node) {
+			keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
+				{Name: "windowed", Leaseholder: node.KeyFree, Virtual: true},
+			}))
+			windowed = channelv1.Channel{
+				Name:        keys[0].Name,
+				Leaseholder: node.KeyFree,
+				LocalKey:    keys[0].LocalKey,
+				DataType:    telem.Float32T,
+				Virtual:     true,
+				Expression:  "return 3",
+				Operations: []channelv1.Operation{
+					{Type: channelv1.OperationTypeMin},
+					{Type: channelv1.OperationTypeMax, Duration: -telem.Second},
+					{Type: channelv1.OperationTypeAvg, Duration: telem.Second},
+				},
+			}
+			Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+				Set(ctx, &windowed)).To(Succeed())
+		})
+		l := MustOpenContext(layer.Open(ctx, n))
+		c := calculationOf(ctx, n, l.Calculation, windowed.Key())
+		Expect(c.Operations).To(Equal([]calculation.Operation{
+			{Variant: calculation.MinOperation{}},
+			{Variant: calculation.MaxOperation{}},
+			{Variant: calculation.AvgOperation{
+				Window: calculation.Window{Duration: new(telem.Second)},
+			}},
+		}))
 	})
 
 	It("Should keep a warning for an operation it drops for no type", func(
@@ -394,7 +429,7 @@ var _ = Describe("Calculation records upgrade", func() {
 	})
 
 	Describe("Indexes", func() {
-		It("Should give a calculated channel with no index a free index", func(
+		It("Should give a calculated channel with no index none", func(
 			ctx SpecContext,
 		) {
 			var plain, doubled, windowed channelv1.Channel
@@ -403,16 +438,41 @@ var _ = Describe("Calculation records upgrade", func() {
 			})
 			l := MustOpenContext(layer.Open(ctx, n))
 			output := storedChannel(ctx, n, l.Channel, doubled.Key())
-			Expect(output.LocalIndex).ToNot(BeZero())
-			index := storedChannel(ctx, n, l.Channel, output.Index())
-			Expect(index.Name).To(Equal("doubled_time"))
-			Expect(index.IsIndex).To(BeTrue())
-			Expect(index.Virtual).To(BeTrue())
-			Expect(index.Leaseholder).To(Equal(node.KeyFree))
-			Expect(index.DataType).To(Equal(telem.TimestampT))
+			Expect(output.Index()).To(BeZero())
+			Expect(output.DataType).To(Equal(telem.Float32T))
+			Expect(calculationOf(ctx, n, l.Calculation, doubled.Key()).Expression).
+				To(Equal("return plain * 2"))
+			Expect(MustSucceed(l.Channel.NewRetrieve().
+				Where(channel.MatchNames("doubled_time")).
+				Exists(ctx, n.DB))).To(BeFalse())
 		})
 
-		It("Should give a calculated channel the free index of its name", func(
+		It("Should delete the time channel that a v0.62 Core gave a calculated "+
+			"channel", func(ctx SpecContext) {
+			var plain, doubled, windowed, index channelv1.Channel
+			n := openUpgraded(ctx, func(n testutil.Node) {
+				createV062Store(ctx, n, &plain, &doubled, &windowed)
+				index = createV062Channel(ctx, n, channelv1.Channel{
+					Name:     "doubled_time",
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				})
+				doubled.LocalIndex = index.LocalKey
+				Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+					Set(ctx, &doubled)).To(Succeed())
+			})
+			l := MustOpenContext(layer.Open(ctx, n))
+			output := storedChannel(ctx, n, l.Channel, doubled.Key())
+			Expect(output.Index()).To(BeZero())
+			Expect(output.DataType).To(Equal(telem.Float32T))
+			Expect(calculationOf(ctx, n, l.Calculation, doubled.Key()).Expression).
+				To(Equal("return plain * 2"))
+			Expect(MustSucceed(l.Channel.NewRetrieve().
+				Where(channel.MatchKeys(index.Key())).
+				Exists(ctx, n.DB))).To(BeFalse())
+		})
+
+		It("Should not give a calculated channel the free index of its name", func(
 			ctx SpecContext,
 		) {
 			var plain, doubled, windowed, orphan channelv1.Channel
@@ -426,7 +486,10 @@ var _ = Describe("Calculation records upgrade", func() {
 			})
 			l := MustOpenContext(layer.Open(ctx, n))
 			Expect(storedChannel(ctx, n, l.Channel, doubled.Key()).Index()).
-				To(Equal(orphan.Key()))
+				To(BeZero())
+			kept := storedChannel(ctx, n, l.Channel, orphan.Key())
+			Expect(kept.Name).To(Equal("doubled_time"))
+			Expect(kept.IsIndex).To(BeTrue())
 		})
 
 		It("Should keep no index when a channel that is not an index holds its name",
@@ -445,7 +508,7 @@ var _ = Describe("Calculation records upgrade", func() {
 				Expect(storedChannel(ctx, n, l.Channel, holder.Key()).IsIndex).
 					To(BeFalse())
 				Expect(storedChannel(ctx, n, l.Channel, windowed.Key()).LocalIndex).
-					ToNot(BeZero())
+					To(BeZero())
 			},
 		)
 

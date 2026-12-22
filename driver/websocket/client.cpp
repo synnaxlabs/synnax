@@ -21,7 +21,6 @@
 #include <vector>
 
 #include "x/cpp/errors/errors.h"
-#include "x/cpp/json/json.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/curl/curl.h"
@@ -75,24 +74,6 @@ bool is_data(const int flags) {
 }
 }
 
-x::json::json Config::to_json() const {
-    return {
-        {"url", this->url},
-        {"headers", this->headers},
-        {"tls",
-         {
-             {"verification_disabled", this->tls.verification_disabled},
-             {"certificate_authority", this->tls.certificate_authority},
-             {"certificate", this->tls.certificate},
-             {"private_key", this->tls.private_key},
-         }},
-        {"max_message_size", this->max_message_size},
-        {"connect_timeout", this->connect_timeout.nanoseconds()},
-        {"ping_interval", this->ping_interval.nanoseconds()},
-        {"pong_timeout", this->pong_timeout.nanoseconds()},
-    };
-}
-
 Client::Client(Config cfg): cfg(std::move(cfg)) {}
 
 Client::~Client() {
@@ -131,6 +112,17 @@ x::errors::Error Client::translate(const CURLcode code, const std::string &conte
         case CURLE_OUT_OF_MEMORY:
         case CURLE_FAILED_INIT:
             return x::errors::Error(transport::CRITICAL_ERROR, message);
+        case CURLE_HTTP_RETURNED_ERROR: {
+            long status = 0;
+            curl_easy_getinfo(this->handle, CURLINFO_RESPONSE_CODE, &status);
+            // Another try soon cannot fix a 4xx, such as for a wrong password. A server
+            // that starts up can answer with a 5xx.
+            const bool rejected = status >= 400 && status < 500;
+            return x::errors::Error(
+                rejected ? transport::REJECTED_ERROR : transport::UNREACHABLE_ERROR,
+                message
+            );
+        }
         default:
             // The rest are failures of the network, the server, or the TLS handshake,
             // which a reopen can get past.

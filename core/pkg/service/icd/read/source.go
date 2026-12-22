@@ -27,17 +27,23 @@ import (
 )
 
 // Group is the channels of a read that a document writes or drops together: the
-// channels on one index channel, or one virtual channel.
+// channels on one index channel, stored channels with no index channel that the same
+// multiplexor values select, or one virtual channel.
 type Group struct {
 	// Read is the position of the read message of the group in the messages of its
 	// Read.
 	Read int
 	// Message is the name of the ICD message of the read.
 	Message string
-	// Index is the index channel of the group, or zero for a virtual channel.
+	// Index is the index channel of the group, or zero for a group with none.
 	Index channel.Key
-	// Stamped is true when the index field of the read gives the timestamps of Index.
-	// Else they are the arrival time of each document.
+	// Virtual is true when the group is one virtual channel with no index channel,
+	// which has no time.
+	Virtual bool
+	// Stamped is true when a field of the read gives the timestamps of the group: the
+	// field that writes Index, or else the time field of the read, unless that field
+	// writes another index channel and the group has one too. Else they are the arrival
+	// time of each document.
 	Stamped bool
 	// Channels are the data channels of the group, in binding order.
 	Channels channel.Keys
@@ -55,19 +61,35 @@ func (g Group) Keys() channel.Keys {
 	return append(keys, g.Channels...)
 }
 
+// TimeKey returns the channel that stands for the time of the group: Index, or else the
+// first of Channels. It returns zero for a virtual group. With no Index, each of
+// Channels can hold stored samples that the others lack.
+func (g Group) TimeKey() channel.Key {
+	switch {
+	case g.Virtual:
+		return 0
+	case g.Index != 0:
+		return g.Index
+	default:
+		return g.Channels[0]
+	}
+}
+
 // Sample is the samples that one payload gives a group.
 type Sample struct {
 	// Group is the position of the group in Groups.
 	Group int
-	// Stamp is the timestamp of the index field, or zero when the group is not stamped.
+	// Stamp is the timestamp of the field that times the group, or zero when the group
+	// is not stamped.
 	Stamp telem.TimeStamp
 	// Data holds one sample for each channel of the group.
 	Data [][]byte
 }
 
 // Source decodes the payloads of one source, such as an MQTT topic, as reads of ICD
-// messages of one format. A field that does not decode drops only its group, and the
-// other groups of the payload still write. Source is not safe for concurrent use.
+// messages of one format. A field that does not decode drops only its group and each
+// group that it times, and the other groups of the payload still write. Source is not
+// safe for concurrent use.
 type Source struct {
 	format  payload.Format
 	decoder decoder
@@ -106,7 +128,10 @@ func (t text) Decode(
 
 type group struct {
 	Group
-	// stamp is the position in the bindings of the index field, or -1.
+	// selection selects each field of a group with no index channel.
+	selection selection
+	// stamp is the position in the codec bindings of the field that times the group, or
+	// -1.
 	stamp int
 	// bindings holds the position in the bindings of each channel of the group.
 	bindings []int
@@ -114,7 +139,8 @@ type group struct {
 }
 
 type sourceRead struct {
-	// groups holds the position in Source.groups of the group of each binding.
+	// groups holds the position in Source.groups of the group of each codec binding, or
+	// -1 for the binding of a time field that writes no channel.
 	groups []int
 	// first and end bound the positions in Source.groups of the groups of the read.
 	first, end int
@@ -123,7 +149,12 @@ type sourceRead struct {
 // newSource returns the Source of rd, a read of ic that passes Checker.Read. channels
 // holds the channels of the bindings, and enumerations the enumerations that the fields
 // of ic link. A field on an index channel and the fields on its data channels make one
-// group. Each field on a virtual channel is a group of its own.
+// group, which the field on the index channel times. The fields of a message on stored
+// channels with no index channel make one more group for each selection of multiplexor
+// values, since a payload holds only the fields that its values select. The time field
+// of a read times each other group, but one that writes an index channel times no group
+// on another index channel. Each field on a virtual channel with no index channel is a
+// group of its own, with no time.
 func newSource(
 	rd Read,
 	ic icd.ICD,
@@ -173,7 +204,7 @@ func newSource(
 		default:
 			panic(errors.Newf("read: unknown payload %T", p))
 		}
-		s.samples[r] = make([][]byte, len(rm.Bindings))
+		s.samples[r] = make([][]byte, len(bindings))
 	}
 	most := 0
 	for _, rd := range s.reads {
@@ -206,9 +237,10 @@ func newSource(
 	return s, nil
 }
 
-// add groups the bindings of rm, read r of msg, and returns the codec binding of each.
-// It returns a validation error at the path of a binding that has no channel, or whose
-// channel does not exist.
+// add groups the bindings of rm, read r of msg, and returns the codec binding of each,
+// and one more for a time field that times a group but writes no channel. It returns a
+// validation error at the path of a binding that has no channel, or whose channel does
+// not exist.
 func (s *Source) add(
 	r int,
 	rm icd.ReadMessage,
@@ -216,7 +248,14 @@ func (s *Source) add(
 	channels map[channel.Key]icdv0.Channel,
 ) ([]codec.Binding, error) {
 	rd := sourceRead{groups: make([]int, len(rm.Bindings)), first: len(s.groups)}
-	bindings := make([]codec.Binding, len(rm.Bindings))
+	bindings := make([]codec.Binding, 0, len(rm.Bindings)+1)
+	var (
+		// timeAt is the position of the first binding of the time field, or -1.
+		timeAt = -1
+		// timeIndexed is true when a binding of the time field writes an index
+		// channel, so the time field times no group on another index channel.
+		timeIndexed bool
+	)
 	for i, b := range rm.Bindings {
 		at := []string{"bindings", strconv.Itoa(i), "channel"}
 		if b.Channel == 0 {
@@ -231,30 +270,47 @@ func (s *Source) add(
 				at...,
 			)
 		}
-		bindings[i] = codec.Binding{Field: b.Field, DataType: ch.DataType}
-		isIndexField := rm.Index != nil && *rm.Index == b.Field
+		bindings = append(
+			bindings,
+			codec.Binding{Field: b.Field, DataType: ch.DataType},
+		)
+		if rm.Time != nil && *rm.Time == b.Field {
+			timeIndexed = timeIndexed || ch.Index
+			if timeAt < 0 {
+				timeAt = i
+			}
+		}
 		index := ch.IndexKey
-		if isIndexField {
+		if ch.Index {
 			index = b.Channel
 		}
+		virtual := ch.Virtual && index == 0
+		var sel selection
+		if index == 0 {
+			sel = selectionIn(msg.Payload, b.Field)
+		}
 		g := -1
-		if index != 0 {
+		if !virtual {
 			if k := slices.IndexFunc(s.groups[rd.first:], func(g group) bool {
-				return g.Index == index
+				return g.Index == index && !g.Virtual && g.selection.equal(sel)
 			}); k >= 0 {
 				g = rd.first + k
 			}
 		}
 		if g < 0 {
 			g = len(s.groups)
-			s.groups = append(
-				s.groups,
-				group{Read: r, Message: msg.Name, Index: index, stamp: -1},
-			)
+			s.groups = append(s.groups, group{
+				Read:      r,
+				Message:   msg.Name,
+				Index:     index,
+				Virtual:   virtual,
+				selection: sel,
+				stamp:     -1,
+			})
 		}
 		rd.groups[i] = g
 		grp := &s.groups[g]
-		if isIndexField {
+		if ch.Index {
 			grp.Stamped, grp.stamp = true, i
 			continue
 		}
@@ -263,6 +319,23 @@ func (s *Source) add(
 		grp.bindings = append(grp.bindings, i)
 	}
 	rd.end = len(s.groups)
+	if rm.Time != nil {
+		for g := rd.first; g < rd.end; g++ {
+			grp := &s.groups[g]
+			if grp.Virtual || grp.Stamped || (timeIndexed && grp.Index != 0) {
+				continue
+			}
+			if timeAt < 0 {
+				timeAt = len(bindings)
+				bindings = append(
+					bindings,
+					codec.Binding{Field: *rm.Time, DataType: telem.TimestampT},
+				)
+				rd.groups = append(rd.groups, -1)
+			}
+			grp.Stamped, grp.stamp = true, timeAt
+		}
+	}
 	for g := rd.first; g < rd.end; g++ {
 		s.groups[g].data = make([][]byte, len(s.groups[g].bindings))
 	}
@@ -296,7 +369,14 @@ func (s *Source) Decode(data []byte) (samples []Sample, ok bool, err error) {
 	dropped := s.dropped[:rd.end-rd.first]
 	clear(dropped)
 	for _, f := range failures {
-		dropped[rd.groups[f.Binding]-rd.first] = true
+		if g := rd.groups[f.Binding]; g >= 0 {
+			dropped[g-rd.first] = true
+		}
+		for g := rd.first; g < rd.end; g++ {
+			if s.groups[g].stamp == f.Binding {
+				dropped[g-rd.first] = true
+			}
+		}
 	}
 	s.out = s.out[:0]
 	for g := rd.first; g < rd.end; g++ {

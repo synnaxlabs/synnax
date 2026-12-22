@@ -116,12 +116,23 @@ describe("stringValue.StringValue", () => {
       expect(fillTexts(recorder)).toEqual(["ARMED"]);
     });
 
-    it("should start the text at the box's left edge and center it vertically", () => {
+    // The middle baseline centers the em box, which sits below the capitals.
+    it("should start the text at the box's left edge and center its capitals", () => {
       const { recorder } = setup({ value: "IDLE" });
+      const font = theme.fontString(THEME, { level: "p", variant: "numeric" });
       const [call] = calls(recorder, "fillText");
-      expect(call.args.slice(1, 3)).toEqual([box.left(BOX), box.center(BOX).y]);
+      expect(call.args.slice(1, 3)).toEqual([
+        box.left(BOX),
+        box.center(BOX).y + recorder.text.capHeight(font) / 2,
+      ]);
       expect(calls(recorder, "set:textAlign").at(-1)?.args[0]).toBe("left");
-      expect(calls(recorder, "set:textBaseline").at(-1)?.args[0]).toBe("middle");
+      expect(calls(recorder, "set:textBaseline").at(-1)?.args[0]).toBe("alphabetic");
+    });
+
+    it("should center text that fits when its justify is center", () => {
+      const { recorder } = setup({ value: "IDLE", state: { justify: "center" } });
+      const [call] = calls(recorder, "fillText");
+      expect(call.args[1]).toBe(box.center(BOX).x - 2 * GLYPH_WIDTH);
     });
 
     // The glyph atlas holds a fixed set of characters and drops the rest.
@@ -129,7 +140,7 @@ describe("stringValue.StringValue", () => {
       const { recorder } = setup({ value: "état 👍" });
       const [call] = calls(recorder, "fillText");
       expect(call.args[0]).toBe("état 👍");
-      expect(call.args[3]).toEqual({});
+      expect(call.args[3]).toEqual({ useAtlas: false });
     });
 
     it("should draw with tabular digits at the configured level", () => {
@@ -182,6 +193,16 @@ describe("stringValue.StringValue", () => {
     it("should fade out the end of a value too long for the box", () => {
       const { recorder } = setup({ value: "ABCDEFGHIJ", state: { box: narrow } });
       expect(fillTexts(recorder)).toEqual(["ABCDEFGHIJ"]);
+      expect(fades(recorder)).toEqual([FADE]);
+    });
+
+    it("should start a centered value too long for the box at the left edge", () => {
+      const { recorder } = setup({
+        value: "ABCDEFGHIJ",
+        state: { box: narrow, justify: "center" },
+      });
+      const [call] = calls(recorder, "fillText");
+      expect(call.args[1]).toBe(box.left(narrow));
       expect(fades(recorder)).toEqual([FADE]);
     });
 
@@ -249,6 +270,27 @@ describe("stringValue.StringValue", () => {
       const configured = color.construct("#00ff00");
       const { recorder } = setup({ value: "IDLE", state: { color: configured } });
       expect(lastFillStyle(recorder)).toBe(color.hex(configured));
+    });
+  });
+
+  describe("placeholder", () => {
+    it("should draw the placeholder in the rest gray while the value is empty", () => {
+      const configured = color.construct("#00ff00");
+      const { recorder } = setup({
+        value: "",
+        state: { placeholder: "--", color: configured },
+      });
+      expect(fillTexts(recorder)).toEqual(["--"]);
+      expect(lastFillStyle(recorder)).toBe(color.hex(THEME.colors.gray.l9));
+    });
+
+    it("should draw the value in its own color once the source sends one", () => {
+      const { source, recorder } = setup({ value: "", state: { placeholder: "--" } });
+      recorder.clear();
+      source.setValue("ARMED");
+      recorder.renderLast(diagram.Diagram.TYPE);
+      expect(fillTexts(recorder)).toEqual(["ARMED"]);
+      expect(lastFillStyle(recorder)).toBe(color.hex(THEME.colors.text));
     });
   });
 

@@ -195,4 +195,5 @@ export const AnalogRead = Task.wrapForm({
   deployConfigZ: deployAnalogReadConfigZ,
   type: "ni_analog_read",
   onConfigure,
+  useRedeployTooltip: Task.useDeviceRedeployTooltip,
 });

@@ -475,8 +475,6 @@ type Read struct {
 	Request ReadRequest `json:"request" msgpack:"request"`
 	// Pointer is the JSON Pointer to the value in the response body.
 	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
-	// Index is the index channel of the channel.
-	Index channel.Key `json:"index" msgpack:"index"`
 	// Channel is the channel that holds the samples of the value.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 }
@@ -511,7 +509,6 @@ func (r Read) Validate() error {
 	v := validate.New()
 	v.NotEmptyString("key", r.Key)
 	v.Ternary("pointer", !validatePattern0.MatchString(string(r.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
-	v.NonZero("index", r.Index)
 	v.NonZero("channel", r.Channel)
 	v.Exec(func() error { return validate.PathedError(r.Request.Validate(), "request") })
 	return v.Error()

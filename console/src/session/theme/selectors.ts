@@ -12,14 +12,14 @@ import { Theming as Base } from "@synnaxlabs/lyra/theming";
 import type { Theming } from "@synnaxlabs/pluto";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useState } from "react";
+import { useSelector } from "react-redux";
 
 import { Runtime } from "@/session/runtime";
-import { Select } from "@/session/select";
 import { type Mode, SLICE_NAME, type StoreState } from "@/session/theme/slice";
 
 const selectMode = (state: StoreState): Mode => state[SLICE_NAME].mode;
 
-export const useSelectMode = (): Mode => Select.useMemo(selectMode, []);
+export const useSelectMode = (): Mode => useSelector(selectMode);
 
 const keyFor = (dark: boolean): string =>
   dark ? Base.SYNNAX_DARK.key : Base.SYNNAX_LIGHT.key;

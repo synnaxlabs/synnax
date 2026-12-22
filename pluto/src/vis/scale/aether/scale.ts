@@ -38,6 +38,8 @@ export const scaleStateZ = staleness.stateZ.extend({
   bounds: endpoints.endpointsZ.default({ lower: 0, upper: 100 }),
   // Colors the fill. Absent uses the theme.
   color: color.colorZ.optional(),
+  // Colors the bar under the fill, the empty part of a vessel. Absent paints nothing.
+  backgroundColor: color.colorZ.optional(),
   // Colors the bar outline, the spine, and the tick marks. Absent uses the theme.
   axisColor: color.colorZ.optional(),
   // Colors the tick labels. Absent uses the theme.
@@ -72,6 +74,8 @@ export const scaleStateZ = staleness.stateZ.extend({
   extent: z.object({ origin: xy.xyZ, box: box.box }).optional(),
   // Draws a line along the top of the fill, as the surface of a liquid in a vessel.
   showSurface: z.boolean().default(false),
+  // Colors the surface line. Absent derives it from the fill color.
+  surfaceColor: color.colorZ.optional(),
   level: text.levelZ.default("small"),
 });
 
@@ -244,7 +248,7 @@ export class Scale
     const { axisColor, textColor } = this.state;
     i.fillColor =
       this.state.color ?? levelColorFallback(i.theme, aetherColor.useSeries(ctx));
-    i.surfaceColor = surfaceColor(i.fillColor);
+    i.surfaceColor = this.state.surfaceColor ?? surfaceColor(i.fillColor);
     i.axisColor = axisColor ?? axisColorFallback(i.theme);
     i.textColor = textColor ?? textColorFallback(i.theme);
     i.tickFont = baseTheme.fontString(i.theme, {
@@ -466,7 +470,7 @@ export class Scale
   }
 
   private renderFill(canvas: draw2d.Canvas, bar: box.Box, ratio: number): void {
-    const { borderRadius } = this.state;
+    const { borderRadius, backgroundColor } = this.state;
     const { fillColor } = this.internal;
     const area = this.state.extent?.box ?? bar;
     const zero = this.zeroEdge(ratio > 0 ? area : bar);
@@ -491,10 +495,13 @@ export class Scale
         outline,
         this.state.extent?.origin ?? box.topLeft(bar),
       );
+      if (backgroundColor != null) canvas.box({ region: area, fill: backgroundColor });
       canvas.box({ region, fill: fillColor });
       restore();
       return;
     }
+    if (backgroundColor != null)
+      canvas.box({ region: bar, fill: backgroundColor, radius: borderRadius });
     canvas.box({ region, fill: fillColor, radius: borderRadius });
   }
 

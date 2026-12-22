@@ -162,7 +162,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 		tbl := table.Table{Key: uuid.New(), Name: "imported", Project: &proj.Key}
 		row := table.Row{Key: "r0", Size: 30}
 		for i, k := range keys {
-			var value schematic.ValueNodeConfig
+			var value schematic.ReadoutNodeConfig
 			value.SetDefaults()
 			value.Channel = k
 			sch.Nodes = append(sch.Nodes, schematic.Node{
@@ -201,7 +201,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 			Exec(ctx, c.db)).To(Succeed())
 		keys := make([]channel.Key, len(sch.Nodes))
 		for i, n := range sch.Nodes {
-			value, ok := n.Config.Variant.(schematic.ValueNodeConfig)
+			value, ok := n.Config.Variant.(schematic.ReadoutNodeConfig)
 			Expect(ok).To(BeTrue())
 			keys[i] = value.Channel
 		}
@@ -317,7 +317,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 	It("Should let a write hold a key leased to another node", func(ctx SpecContext) {
 		c := openOld(ctx)
 		live := createChannel(ctx, c)
-		var value schematic.ValueNodeConfig
+		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
 		value.Channel = distchannel.NewKey(node.Key(2), live.LocalKey+600)
 		sch := schematic.Schematic{

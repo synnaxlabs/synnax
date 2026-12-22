@@ -232,17 +232,17 @@ var _ = Describe("Read task ICD messages", func() {
 			ic := createICD(ctx, statusMsg, event)
 			statusIdx, statusData := createIndexed(ctx, telem.Float64T)
 			eventIdx, eventData := createIndexed(ctx, telem.Float64T)
-			statusIndex, eventIndex := fieldKey(statusMsg, 0), fieldKey(event, 0)
+			statusTime, eventTime := fieldKey(statusMsg, 0), fieldKey(event, 0)
 			statusRead := readMessage(
 				statusMsg,
 				binding(statusMsg, 0, statusIdx),
 				binding(statusMsg, 1, statusData[0]),
 			)
-			statusRead["index"] = statusIndex
+			statusRead["time"] = statusTime
 			eventRead := readMessage(
 				event, binding(event, 0, eventIdx), binding(event, 1, eventData[0]),
 			)
-			eventRead["index"] = eventIndex
+			eventRead["time"] = eventTime
 			start(
 				ctx,
 				readConfig(ctx, dev, icdEntry("plant/all", ic, statusRead, eventRead)),
@@ -316,7 +316,7 @@ var _ = Describe("Read task ICD messages", func() {
 		},
 	)
 
-	// twoIndexes returns a message whose index field ts stamps temp, and whose field
+	// twoIndexes returns a message whose time field ts stamps temp, and whose field
 	// level is on a second index channel, and the config that reads it on plant/status.
 	twoIndexes := func(ctx context.Context) (
 		cfg msgpack.EncodedJSON,
@@ -339,7 +339,7 @@ var _ = Describe("Read task ICD messages", func() {
 			binding(m, 1, temps[0]),
 			binding(m, 2, levels[0]),
 		)
-		read["index"] = fieldKey(m, 0)
+		read["time"] = fieldKey(m, 0)
 		cfg = readConfig(ctx, dev, icdEntry("plant/status", ic, read))
 		return cfg, stamped, temps[0], arrived, levels[0]
 	}
@@ -361,6 +361,31 @@ var _ = Describe("Read task ICD messages", func() {
 			Expect(stored(ctx, level)).To(MatchSeriesData(telem.NewSeriesV(2.5)))
 			Expect(stored(ctx, arrived).ValueAt[telem.TimeStamp](0)).
 				To(BeNumerically(">=", before))
+		},
+	)
+
+	It("Should stamp both index channels with a time field that writes no channel",
+		func(ctx SpecContext) {
+			m := jsonMessage("Status", nil,
+				jsonField("ts", "/ts", icd.TimestampJSONField{
+					TimeFormat: payload.TimeFormatUnixSec,
+				}),
+				jsonField("temp", "/temp", icd.FloatJSONField{}),
+				jsonField("level", "/level", icd.FloatJSONField{}),
+			)
+			ic := createICD(ctx, m)
+			first, temps := createIndexed(ctx, telem.Float64T)
+			second, levels := createIndexed(ctx, telem.Float64T)
+			read := readMessage(m, binding(m, 1, temps[0]), binding(m, 2, levels[0]))
+			read["time"] = fieldKey(m, 0)
+			start(ctx, readConfig(ctx, dev, icdEntry("plant/status", ic, read)))
+			broker.publish("plant/status", `{"ts":1,"temp":20,"level":2.5}`, false)
+			for _, idx := range []channel.Channel{first, second} {
+				Eventually(func() int64 { return stored(ctx, idx).Len() }).
+					Should(BeEquivalentTo(1))
+				Expect(stored(ctx, idx)).
+					To(MatchSeriesData(telem.NewSeriesV(telem.SecondTS)))
+			}
 		},
 	)
 
@@ -563,8 +588,6 @@ var _ = Describe("Read task ICD messages", func() {
 			ic         icd.ICD
 			idx, other channel.Channel
 			data       []channel.Channel
-			// stamp is a data channel of timestamps.
-			stamp channel.Channel
 		}
 
 		createFormat := func(ctx context.Context) format {
@@ -584,7 +607,6 @@ var _ = Describe("Read task ICD messages", func() {
 			)
 			idx, data := createIndexed(ctx, telem.Float64T, telem.Float64T)
 			_, other := createIndexed(ctx, telem.Float64T)
-			_, stamps := createIndexed(ctx, telem.TimestampT)
 			return format{
 				m:     m,
 				n:     n,
@@ -592,7 +614,6 @@ var _ = Describe("Read task ICD messages", func() {
 				idx:   idx,
 				other: other[0],
 				data:  data,
-				stamp: stamps[0],
 			}
 		}
 
@@ -632,19 +653,6 @@ var _ = Describe("Read task ICD messages", func() {
 				return status(f, readMessage(f.m, missing))
 			}, "entries.0.messages.0.bindings.0.channel: channel 1073741824 does not "+
 				"exist"),
-			Entry("an index field on a data channel", func(f format) []map[string]any {
-				read := readMessage(f.m, binding(f.m, 0, f.stamp))
-				read["index"] = fieldKey(f.m, 0)
-				return status(f, read)
-			}, "the index field ts must write to an index channel"),
-			Entry("a data field on an index channel", func(f format) []map[string]any {
-				return status(f, readMessage(f.m, binding(f.m, 0, f.idx)))
-			}, "field ts cannot write to index channel"),
-			Entry("an index field with no binding", func(f format) []map[string]any {
-				read := readMessage(f.m, binding(f.m, 1, f.data[0]))
-				read["index"] = fieldKey(f.m, 0)
-				return status(f, read)
-			}, "the index field ts has no binding"),
 			Entry("only disabled entries", func(f format) []map[string]any {
 				list := status(f, readMessage(f.m, binding(f.m, 1, f.data[0])))
 				list[0]["disabled"] = true

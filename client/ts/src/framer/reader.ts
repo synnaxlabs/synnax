@@ -123,7 +123,7 @@ export class Reader {
    * @returns the CSV as a stream of bytes the caller pipes wherever it likes.
    * @throws {NotFoundError} if a channel does not exist.
    * @throws {AccessDeniedError} if the caller may not retrieve a channel or its index.
-   * @throws {ValidationError} if a channel has no index channel.
+   * @throws {ValidationError} if a channel has no clock.
    */
   async readCSV(
     tr: CrudeTimeRange | CrudeTimeRange[],
@@ -147,7 +147,7 @@ export class Reader {
    * @returns the TDMS file as a stream of bytes the caller pipes wherever it likes.
    * @throws {NotFoundError} if a channel does not exist.
    * @throws {AccessDeniedError} if the caller may not retrieve a channel or its index.
-   * @throws {ValidationError} if a channel has no index channel.
+   * @throws {ValidationError} if a channel has no clock.
    */
   async readTDMS(
     tr: CrudeTimeRange | CrudeTimeRange[],

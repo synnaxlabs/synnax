@@ -13,6 +13,8 @@ import type { channel } from "@/channel";
 import { Codec } from "@/framer/codec";
 import { Frame, type Payload } from "@/framer/frame";
 
+export { addTime } from "@/framer/frame";
+
 export const createKeys = (n: number): channel.Key[] =>
   Array.from({ length: n }, (_, i) => i + 1);
 

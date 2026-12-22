@@ -36,6 +36,7 @@ cpp: &cpp
   - .github/actions/setup-uv/**
   - .github/scripts/apt_drop_microsoft.sh
   - .github/scripts/apt_install.sh
+  - .github/scripts/apt_lock_retry.sh
   - .github/scripts/apt_lock_timeout.sh
   - .github/workflows/test.cpp.yaml
   - BUILD.bazel
@@ -67,6 +68,7 @@ ts: &ts
   - .github/actions/setup-browsers/**
   - .github/actions/setup-pnpm/**
   - .github/scripts/apt_drop_microsoft.sh
+  - .github/scripts/apt_lock_retry.sh
   - .github/scripts/apt_lock_timeout.sh
   - .github/scripts/specs_without_core.sh
   - .github/workflows/test.ts.yaml
@@ -248,6 +250,7 @@ desktop_shell:
   - *console
   - .github/scripts/apt_drop_microsoft.sh
   - .github/scripts/apt_install.sh
+  - .github/scripts/apt_lock_retry.sh
   - .github/scripts/apt_lock_timeout.sh
 
 site_common: &site_common
@@ -332,7 +335,6 @@ dead_code_go:
   - *freighter_integration
   - *oracle
   - .github/actions/setup-uv/**
-  - .github/dead-code-go.json
   - scripts/check_dead_code_go.py
 
 dead_code_py:
@@ -401,6 +403,8 @@ arc_cpp: &arc_cpp
   - core/**/*.proto
   - core/**/BUILD.bazel
   - vendor/wasmtime/**
+  # The join specs read the hold vectors that pluto shares.
+  - x/testdata/hold/**
 
 client_cpp: &client_cpp
   - *cpp
@@ -622,6 +626,7 @@ integration:
   - *x_py
   - .github/scripts/apt_drop_microsoft.sh
   - .github/scripts/apt_install.sh
+  - .github/scripts/apt_lock_retry.sh
   - .github/scripts/apt_lock_timeout.sh
   - .github/scripts/check_artifact_cache.sh
   - .github/workflows/build.synnax.yaml
@@ -639,11 +644,24 @@ go_bench:
   - .github/bench-go.json
   - .github/scripts/compare_go_bench.py
   - .github/workflows/bench.go.yaml
+  - alamos/go/**/!(*_test).go
+  - arc/go/**/!(*_test).go
+  - arc/go/go.mod
+  - arc/go/go.sum
+  - arc/go/runtime/scheduler/*bench_test.go
+  - cesium/**/!(*_test).go
+  - cesium/*bench_test.go
+  - cesium/go.mod
+  - cesium/go.sum
   - core/**/retrieve.gen.go
+  - core/go.mod
+  - core/go.sum
   - core/pkg/api/channel/**/!(*_test).go
   - core/pkg/api/channel/*bench_test.go
   - core/pkg/distribution/channel/**/!(*_test).go
   - core/pkg/distribution/framer/**/!(*_test).go
+  - core/pkg/distribution/framer/codec/codec_test.go
+  - core/pkg/distribution/node/**/!(*_test).go
   - core/pkg/service/access/rbac/**/!(*_test).go
   - core/pkg/service/access/rbac/*bench_test.go
   - core/pkg/service/auth/**/!(*_test).go
@@ -662,8 +680,9 @@ go_bench:
   - gorp/**/!(*_test).go
   - gorp/go.mod
   - gorp/go.sum
-  - x/go/encoding/orc/**/!(*_test).go
-  - x/go/types/**/!(*_test).go
+  - x/go/**/!(*_test).go
+  - x/go/go.mod
+  - x/go/go.sum
 
 core_image:
   - *arc_cpp

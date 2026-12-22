@@ -17,8 +17,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -50,20 +50,15 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		autoCommit bool,
 	) *writer.Writer {
 		GinkgoHelper()
-		chs := make(channel.Keys, len(keys))
-		for i, k := range keys {
-			chs[i] = channel.Key(k)
-		}
-		return MustSucceed(db.svc.Open(ctx, writer.Config{
-			ControlSubject:           control.Subject{Key: name, Name: name},
-			Keys:                     chs,
-			Start:                    start,
-			Mode:                     mode,
-			Authorities:              []control.Authority{control.AuthorityAbsolute},
-			EnableAutoCommit:         new(autoCommit),
-			AutoIndexPersistInterval: telem.Hour,
-			Sync:                     new(true),
-		}))
+		return db.openSession(
+			ctx,
+			name,
+			mode,
+			keys,
+			start,
+			autoCommit,
+			control.AuthorityAbsolute,
+		)
 	}
 	// open opens a session of name that persists and streams.
 	open := func(
@@ -198,7 +193,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			held = GenerateChannelKey()
 			Expect(db.CreateChannel(
 				ctx,
-				cesium.Channel{Key: held, Index: idx, DataType: telem.Int64T},
+				cesiumtestutil.Channel{Key: held, Index: idx, DataType: telem.Int64T},
 			)).To(Succeed())
 			for _, seconds := range [][]telem.TimeStamp{{10, 11}, {20, 21}} {
 				clock := open(
@@ -434,7 +429,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			data2 = GenerateChannelKey()
 			Expect(db.CreateChannel(
 				ctx,
-				cesium.Channel{Key: data2, Index: idx, DataType: telem.Int64T},
+				cesiumtestutil.Channel{Key: data2, Index: idx, DataType: telem.Int64T},
 			)).To(Succeed())
 		})
 		// openAt opens a session of name in mode on keys from start, at auth.
@@ -448,20 +443,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			autoCommit bool,
 		) *writer.Writer {
 			GinkgoHelper()
-			chs := make(channel.Keys, len(keys))
-			for i, k := range keys {
-				chs[i] = channel.Key(k)
-			}
-			return MustSucceed(db.svc.Open(ctx, writer.Config{
-				ControlSubject:           control.Subject{Key: name, Name: name},
-				Keys:                     chs,
-				Start:                    start,
-				Mode:                     mode,
-				Authorities:              []control.Authority{auth},
-				EnableAutoCommit:         new(autoCommit),
-				AutoIndexPersistInterval: telem.Hour,
-				Sync:                     new(true),
-			}))
+			return db.openSession(ctx, name, mode, keys, start, autoCommit, auth)
 		}
 		openClock := func(ctx context.Context, auth control.Authority) *writer.Writer {
 			GinkgoHelper()
@@ -567,9 +549,21 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 				db = mustOpenLogDBOnFS(ctx, openFS())
 				Expect(db.CreateChannel(
 					ctx,
-					cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-					cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-					cesium.Channel{Key: data2, Index: idx, DataType: telem.Int64T},
+					cesiumtestutil.Channel{
+						Key:      idx,
+						IsIndex:  true,
+						DataType: telem.TimestampT,
+					},
+					cesiumtestutil.Channel{
+						Key:      data,
+						Index:    idx,
+						DataType: telem.Int64T,
+					},
+					cesiumtestutil.Channel{
+						Key:      data2,
+						Index:    idx,
+						DataType: telem.Int64T,
+					},
 				)).To(Succeed())
 				withData2 := func(fr frame.Frame, v ...int64) frame.Frame {
 					return fr.Append(channel.Key(data2), telem.NewSeriesV(v...))
@@ -702,20 +696,22 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(stored(ctx, data)).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
 		})
 
-		It("Should leave the clock writable for its last holder when the switch "+
-			"fails", func(ctx SpecContext) {
+		It("Should fail the commit of a session of data that takes the clock at a "+
+			"stamp inside its stored data, and leave the clock writable for its last "+
+			"holder", func(ctx SpecContext) {
 			clock := openClock(ctx, 100)
 			Expect(clock.Write(clockAt(10, 11, 12, 13, 14, 15))).To(BeTrue())
 			committed(clock)
 			d := openData(ctx, 200)
 			Expect(d.Write(values(1, 2))).To(BeTrue())
 			committed(d)
-			Expect(d.Write(stamped([]telem.TimeStamp{12}, 3))).Error().
-				To(MatchError(ContainSubstring("inside its stored data")))
+			Expect(d.Write(stamped([]telem.TimeStamp{12}, 3))).To(BeTrue())
+			overlap := MatchError(ContainSubstring("overlaps its stored data"))
+			Expect(d.Commit()).Error().To(overlap)
 			Expect(clock.Write(clockAt(16))).To(BeTrue())
 			committed(clock)
 			Expect(clock.Close()).To(Succeed())
-			Expect(d.Close()).To(MatchError(ContainSubstring("inside its stored data")))
+			Expect(d.Close()).To(overlap)
 			Expect(stored(ctx, idx)).To(Equal(stampsAt(10, 11, 12, 13, 14, 15, 16)))
 			Expect(stored(ctx, data)).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
 		})
@@ -729,10 +725,10 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(d.Write(values(1, 2, 3))).To(BeTrue())
 			Expect(d.Write(stamped([]telem.TimeStamp{20}, 4))).To(BeTrue())
 			free := (14 * telem.SecondTS).Range(15 * telem.SecondTS)
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, free)).
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, free)).
 				To(MatchError(ContainSubstring("held by another writer")))
 			Eventually(commit(d)).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, free)).
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, free)).
 				To(Succeed())
 			Expect(d.Close()).To(Succeed())
 			Expect(clock.Close()).To(Succeed())
@@ -793,32 +789,6 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(clock.Close()).To(Succeed())
 		})
 
-		It("Should leave the clock writable for its last holder when the switch "+
-			"fails after it claims the clock", func(ctx SpecContext) {
-			tsFS := WrapFaultyFS(fs.NewMem())
-			db = mustOpenLogDBOnFS(ctx, tsFS)
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-			)).To(Succeed())
-			clock := openClock(ctx, 100)
-			Expect(clock.Write(clockAt(10, 11, 12))).To(BeTrue())
-			committed(clock)
-			d := openData(ctx, 200)
-			Expect(d.Write(values(1, 2))).To(BeTrue())
-			committed(d)
-			tsFS.SetOptions(WithFailOpen())
-			Expect(d.Write(stamped([]telem.TimeStamp{20}, 3))).Error().
-				To(MatchError(ContainSubstring("faulty file system")))
-			tsFS.SetOptions()
-			Expect(clock.Write(clockAt(21))).To(BeTrue())
-			committed(clock)
-			Expect(clock.Close()).To(Succeed())
-			Expect(d.Close()).To(MatchError(ContainSubstring("faulty file system")))
-			Expect(stored(ctx, idx)).To(Equal(stampsAt(10, 11, 12, 21)))
-		})
-
 		It("Should take the control of the clock for a session that only streams, and "+
 			"leave the stored clock to its holder", func(ctx SpecContext) {
 			clock := openClock(ctx, 100)
@@ -852,8 +822,12 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			db = mustOpenLogDBOnFS(ctx, tsFS)
 			Expect(db.CreateChannel(
 				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+				cesiumtestutil.Channel{
+					Key:      idx,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				cesiumtestutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
 			)).To(Succeed())
 			clock := idleClockIn(ctx, writer.ModePersistOnly)
 			leader := openAt(
@@ -930,13 +904,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Describe("At the file size cap", func() {
 			var text cesium.ChannelKey
 			BeforeEach(func(ctx SpecContext) {
-				db = openTestDB(
-					ctx,
-					fs.NewMem(),
-					true,
-					alamos.Instrumentation{},
-					cesium.WithFileSizeCap(32),
-				)
+				db = openTestDB(ctx, fs.NewMem(), cesium.WithFileSizeCap(32))
 				idx, text = db.createIndexed(ctx, telem.StringT)
 			})
 

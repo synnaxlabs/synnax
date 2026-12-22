@@ -243,6 +243,8 @@ message IdentifierCanPayload {
   // mask is the bit mask applied to both identifiers before matching. When absent the
   // identifiers must match exactly.
   optional uint32 mask = 5;
+  // transport is how the message crosses the bus.
+  Transport transport = 6;
 }
 message IdentifierFieldPayload {
   // field is the key of the message field that holds the identifier.
@@ -421,6 +423,9 @@ message RawValueUnsignedPayload {
   // value is the unsigned value.
   uint64 value = 1;
 }
+message TransportFramePayload {}
+message TransportJ1939Payload {}
+message TransportFastPacketPayload {}
 
 // Identifier selects which frames on a bus belong to a binary message.
 message Identifier {
@@ -522,5 +527,14 @@ message RawValue {
   oneof variant {
     RawValueIntegerPayload integer = 1;
     RawValueUnsignedPayload unsigned = 2;
+  }
+}
+
+// Transport is how a message crosses a CAN bus.
+message Transport {
+  oneof variant {
+    TransportFramePayload frame = 1;
+    TransportJ1939Payload j1939 = 2;
+    TransportFastPacketPayload fast_packet = 3;
   }
 }

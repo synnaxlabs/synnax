@@ -11,19 +11,19 @@ import numpy as np
 from examples.modbus import ModbusSim
 
 import synnax as sy
-from framework import resources, wait
+from framework import wait
 from framework.utils import create_time_index
 from tests.driver.outage_case import (
     Fault,
-    OutageCase,
-    at_start,
+    ModbusOutageCase,
     check_gap,
     dropped,
     eventually,
     gap_bound,
-    loss,
     start_loss,
 )
+from tests.driver.outage_counter import check_run
+from tests.driver.task import is_running
 
 COUNTER = "outage_counter"
 MODBUS = "outage_modbus"
@@ -56,26 +56,13 @@ STATUS_TIMEOUT = 30 * sy.TimeSpan.SECOND
 DRAIN_TIMEOUT = 2 * sy.TimeSpan.MINUTE
 
 
-def _running(status: sy.task.Status) -> bool:
-    return status.details is not None and status.details.running
-
-
-class _OutageData(OutageCase):
-    _sim: ModbusSim | None = None
-
+class _OutageData(ModbusOutageCase):
     """Data that a Driver acquires through an outage reaches the Core, less one gap at
     the start of the outage. An Arc counts at 10 ms and copies a Modbus read at 100 Hz
     from the bus."""
 
-    @classmethod
-    def resources(cls) -> frozenset[str]:
-        return super().resources() | {resources.simulator(ModbusSim.device_name)}
-
     def setup(self) -> None:
-        self.set_manual_timeout(300)
         super().setup()
-        self._sim = ModbusSim(rate=50 * sy.Rate.HZ)
-        self._sim.start()
         for name, data_type in (
             (COUNTER, sy.DataType.INT64),
             (MODBUS, sy.DataType.UINT8),
@@ -112,7 +99,7 @@ class _OutageData(OutageCase):
         modbus.start()
         arc_task.execute_command("start")
         wait.task(
-            self.core, arc_task.key, _running, since=start, timeout=STATUS_TIMEOUT
+            self.core, arc_task.key, is_running, since=start, timeout=STATUS_TIMEOUT
         )
         for channel in (COUNTER, MODBUS, COPY):
             wait.samples(
@@ -135,25 +122,14 @@ class _OutageData(OutageCase):
             for channel in (COUNTER, MODBUS, COPY):
                 frame = self.core.read(window, [f"{channel}_time", channel])
                 times = frame[f"{channel}_time"].to_numpy()
-                check_gap(channel, times, outage=outage, spacing=SPACING)
-                if channel != COUNTER:
-                    missing[channel] = start_loss(
-                        times, outage=outage, period=PERIOD, spacing=SPACING
-                    )
+                if channel == COUNTER:
+                    counts = frame[channel].to_numpy().astype(np.int64)
+                    missing[channel] = check_run(channel, times, counts, outage=outage)
                     continue
-                steps = np.diff(frame[channel].to_numpy().astype(np.int64))
-                jumps = np.flatnonzero(steps != 1)
-                if len(jumps) > 1 or (
-                    len(jumps) == 1
-                    and not at_start(
-                        sy.Timestamp(int(times[jumps[0]])), outage, SPACING
-                    )
-                ):
-                    raise AssertionError(
-                        f"{COUNTER} skips or repeats counts at {jumps.tolist()}"
-                    )
-                jump = int(steps[jumps[0]]) - 1 if len(jumps) else 0
-                missing[channel] = loss(jump, outage=outage, period=PERIOD)
+                check_gap(channel, times, outage=outage, spacing=SPACING)
+                missing[channel] = start_loss(
+                    times, outage=outage, period=PERIOD, spacing=SPACING
+                )
 
         eventually(check, DRAIN_TIMEOUT)
         self.log(f"Samples missing at the outage start: {missing}")
@@ -169,14 +145,6 @@ class _OutageData(OutageCase):
         )
         if modbus_dropped > missing[MODBUS] // FRAME_SAMPLES:
             self.fail(f"the Modbus task reports {modbus_dropped} dropped frames")
-
-    def teardown(self) -> None:
-        try:
-            if self._sim is not None:
-                with self._try_to("stop the Modbus simulator"):
-                    self._sim.stop()
-        finally:
-            super().teardown()
 
 
 class OutageDataRestart(_OutageData):

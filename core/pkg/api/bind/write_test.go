@@ -562,7 +562,7 @@ var _ = Describe("Write", func() {
 			return rule{
 				write: func(ctx context.Context, tx gorp.Tx) error {
 					_, _, err := svc.APIKey.NewWriter(tx).
-						Create(ctx, other.ResourceID(), "key", 0)
+						Create(ctx, other.ResourceID(), "key", apikey.Expiry{})
 					return err
 				},
 				needed: need{access.ActionCreate, other.ResourceID()},
@@ -575,7 +575,7 @@ var _ = Describe("Write", func() {
 				var k apikey.APIKey
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					k, _, err = svc.APIKey.NewWriter(tx).
-						Create(ctx, other.ResourceID(), "key", 0)
+						Create(ctx, other.ResourceID(), "key", apikey.Expiry{})
 					return err
 				})).To(Succeed())
 				return rule{
@@ -795,7 +795,8 @@ var _ = Describe("Write", func() {
 		u := newUser(ctx)
 		var k apikey.APIKey
 		Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) (err error) {
-			k, _, err = svc.APIKey.NewWriter(tx).Create(ctx, u.ResourceID(), "own", 0)
+			k, _, err = svc.APIKey.NewWriter(tx).
+				Create(ctx, u.ResourceID(), "own", apikey.Expiry{})
 			return err
 		})).To(Succeed())
 		Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
@@ -810,7 +811,7 @@ var _ = Describe("Write", func() {
 			var k apikey.APIKey
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 				k, _, err = svc.APIKey.NewWriter(tx).
-					Create(ctx, other.ResourceID(), "key", 0)
+					Create(ctx, other.ResourceID(), "key", apikey.Expiry{})
 				return err
 			})).To(Succeed())
 			Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {

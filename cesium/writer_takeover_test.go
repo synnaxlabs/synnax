@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/place"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xerrors "github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -48,6 +49,9 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		keys             []cesium.ChannelKey
 		written          []sample
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, opens, db, stop = nil, nil, nil, nil })
+	})
 	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	errs := func() []error {
 		mu.Lock()
@@ -58,8 +62,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 	openOnly := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = MustOpenContext(cesium.Open(ctx, "", append([]cesium.Option{
-			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithErrorHandler(func(err error) {
 				mu.Lock()
@@ -94,18 +97,6 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		idx, fixed, text = GenerateChannelKey(), GenerateChannelKey(),
 			GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, fixed, text}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: idx, IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{
-				Key: fixed, Index: idx, DataType: telem.Int64T,
-			},
-			cesium.Channel{
-				Key: text, Index: idx, DataType: telem.StringT,
-			},
-		)).To(Succeed())
 	})
 	// textOf returns the variable sample at at, size bytes long.
 	textOf := func(s sample) string {
@@ -118,6 +109,11 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 			Channels: keys,
 			Clock:    idx,
 			Start:    start,
+			Types: testutil.Types(
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: fixed, Index: idx, DataType: telem.Int64T},
+				testutil.Channel{Key: text, Index: idx, DataType: telem.StringT},
+			),
 		}))
 	}
 	// write writes a sample of each key at each of stamps, with variable samples size

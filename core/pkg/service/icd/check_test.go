@@ -258,6 +258,24 @@ var _ = Describe("Check", func() {
 		Expect(problems).To(BeEmpty())
 	})
 
+	It("Should report a field identifier with no value", func() {
+		id := updateBase(binaryField("id", 0, 8), func(b *icd.BinaryBaseField) {
+			b.Key = uuid.New()
+		})
+		m := updateBinary(binaryMessage("M", id), func(p *icd.BinaryPayload) {
+			p.Identifier = &icd.Identifier{
+				Variant: icd.FieldIdentifier{Field: id.Base().Key},
+			}
+		})
+		m.Key = uuid.New()
+		Expect(problemsOf(icd.ICD{Name: "L", Messages: []icd.Message{m}})).To(
+			ConsistOf(problem{
+				Path:    "messages.0.payload.identifier.value.type",
+				Message: "type is required",
+			}),
+		)
+	})
+
 	It("Should find every problem in an ICD, not only the first", func() {
 		muxKey := uuid.New()
 		mux := updateBase(binaryField("mux", 0, 4), func(b *icd.BinaryBaseField) {

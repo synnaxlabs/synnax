@@ -38,12 +38,15 @@
 #include "driver/transport/connection.h"
 
 namespace driver::bus {
-/// @brief acquires the connection to dev, and opens it when no task on dev holds it
-/// open. report gets each change in whether the tasks on dev reach it.
+/// @brief acquires the connection of a task of ctx to dev, and opens it when no task on
+/// dev holds it open. report gets each change in whether the tasks on dev reach it.
 template<typename Properties>
-using Connect = std::function<std::pair<
-    std::shared_ptr<transport::Connection>,
-    x::errors::Error>(const Device<Properties> &dev, const transport::Report &report)>;
+using Connect = std::function<
+    std::pair<std::shared_ptr<transport::Connection>, x::errors::Error>(
+        const std::shared_ptr<task::Context> &ctx,
+        const Device<Properties> &dev,
+        const transport::Report &report
+    )>;
 
 /// @brief returns the key of the typed device that a task config names, or an empty
 /// string when it names none or a nil key.
@@ -86,8 +89,9 @@ struct FactoryConfig {
     /// @brief datagram is true when each read and write on a connection is one
     /// datagram.
     bool datagram = false;
-    /// @brief connectionless is true when an open transport says nothing about whether
-    /// the device answers, as for UDP. The tasks then set no device status.
+    /// @brief connectionless is true when the connection does not set the status of the
+    /// device: an open transport says nothing about whether the device answers, as for
+    /// UDP, or another part sets the status, as the session of a CAN bus does.
     bool connectionless = false;
     /// @brief check_send returns the error that keeps a task from sending to a device.
     /// A write task sends, and a read task sends when an entry polls or has a start
@@ -129,8 +133,8 @@ class Factory final : public task::Factory {
     ) const {
         transport::Report report;
         if (!this->cfg.connectionless) report = this->cfg.report_status(ctx, dev);
-        return [connect = this->cfg.connect, dev, report = std::move(report)] {
-            return connect(dev, report);
+        return [connect = this->cfg.connect, ctx, dev, report = std::move(report)] {
+            return connect(ctx, dev, report);
         };
     }
 

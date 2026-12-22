@@ -107,6 +107,7 @@ import {
 } from "react-icons/lu";
 import {
   MdAccessTime,
+  MdAcUnit,
   MdAlignHorizontalCenter,
   MdAlignHorizontalLeft,
   MdAlignHorizontalRight,
@@ -184,11 +185,13 @@ import {
   MdQuestionMark,
   MdRedo,
   MdReplay,
+  MdRocketLaunch,
   MdRotate90DegreesCcw,
   MdRotate90DegreesCw,
   MdRotateLeft,
   MdRotateRight,
   MdSaveAlt,
+  MdScience,
   MdSensors,
   MdSettingsEthernet,
   MdSettingsInputSvideo,
@@ -200,6 +203,8 @@ import {
   MdTypeSpecimen,
   MdUndo,
   MdVerticalDistribute,
+  MdVideocam,
+  MdWidgets,
   MdWorkspacesFilled,
 } from "react-icons/md";
 import {
@@ -210,6 +215,7 @@ import {
   PiCaretRight,
   PiCaretUpBold,
   PiDownloadSimple,
+  PiFileArrowDown,
   PiFileCsv,
   PiMagnifyingGlassBold,
   PiSelectionPlusBold,
@@ -434,10 +440,15 @@ export const Bolt = wrapSVGIcon(HiLightningBolt, "bolt");
 export const Import = wrapSVGIcon(PiUploadSimple, "import");
 export const Export = wrapSVGIcon(PiDownloadSimple, "export");
 export const Download = wrapSVGIcon(PiDownloadSimple, "download");
+export const DownloadData = wrapSVGIcon(PiFileArrowDown, "download-data");
 export const Range = wrapSVGIcon(MdOutlineTimelapse, "range");
 export const Redline = wrapSVGIcon(TbBaselineDensitySmall, "redline");
 export const Node = wrapSVGIcon(MdOutlineDeviceHub, "node");
 export const Channel = wrapSVGIcon(MdSensors, "channel");
+export const Widgets = wrapSVGIcon(MdWidgets, "widgets");
+export const Rocket = wrapSVGIcon(MdRocketLaunch, "rocket");
+export const Flask = wrapSVGIcon(MdScience, "flask");
+export const Snowflake = wrapSVGIcon(MdAcUnit, "snowflake");
 export const Resources = wrapSVGIcon(AiFillFolder, "resources");
 export const Group = wrapSVGIcon(AiFillFolder, "group");
 export const Ungroup = wrapSVGIcon(LuUngroup, "ungroup");
@@ -623,6 +634,7 @@ export const Details = wrapSVGIcon(MdOutlineTableRows, "details");
 export const LinkExternal = wrapSVGIcon(BiLinkExternal, "link-external");
 export const Access = wrapSVGIcon(MdShield, "access");
 export const JSON = wrapSVGIcon(MdDataObject, "json");
+export const Video = wrapSVGIcon(MdVideocam, "video");
 export const Guide = wrapSVGIcon(MdBook, "guide");
 export const Focus = wrapSVGIcon(MdFilterCenterFocus, "focus");
 export const OpenInNewWindow = wrapSVGIcon(MdOutlineOpenInNew, "open-in-new-window");
@@ -783,6 +795,7 @@ const icons = {
   Reference,
   Bolt,
   Download,
+  DownloadData,
   Import,
   Export,
   Range,
@@ -861,6 +874,7 @@ const icons = {
   LinkExternal,
   Access,
   JSON,
+  Video,
   Guide,
   Focus,
   OpenInNewWindow,
