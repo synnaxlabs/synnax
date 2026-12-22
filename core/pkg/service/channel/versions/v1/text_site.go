@@ -135,7 +135,7 @@ func textSiteKey(s TextSite) []byte {
 	)
 }
 
-// stageTextSite records site for the report of the upgrade.
+// stageTextSite records site for the report and the path pass of the upgrade.
 func stageTextSite(ctx context.Context, tx kv.ReadWriter, site TextSite) error {
 	value, err := json.Marshal(site)
 	if err != nil {

@@ -45,7 +45,7 @@ type Reference struct {
 
 // edit returns the edit that makes r name the channel at path. A quoted reference stays
 // quoted, and any other gets quotes when parser.ChannelText gives them. taken holds the
-// text that a symbol other than a channel takes. Edit returns false when r is in a raw
+// text that a symbol other than a channel takes. edit returns false when r is in a raw
 // format string that cannot hold the text.
 func (r Reference) edit(path string, taken func(string) bool) (Edit, bool) {
 	text := parser.QuotePath(path)
