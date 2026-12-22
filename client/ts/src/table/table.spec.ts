@@ -752,7 +752,17 @@ describe("Table", () => {
             size: 36,
             cells: [{ key: "x", config: mkText() }],
           }),
-          targets: ["n", "x"],
+          targets: ["c0", "n", "x"],
+        },
+        {
+          name: "addCol",
+          action: table.addCol({
+            index: 0,
+            key: "n",
+            size: 36,
+            cells: [{ key: "x", config: mkText() }],
+          }),
+          targets: ["n", "r0", "x"],
         },
         {
           name: "removeRow",
@@ -787,6 +797,34 @@ describe("Table", () => {
       ])("$name targets the keys it touches", ({ action, targets }) => {
         const result = table.reduceAll(createTable3x3(), [action]);
         expect([...result.targets].sort()).toEqual(targets);
+      });
+
+      test.for<{ name: string; action: table.Action; targets: string[] }>([
+        {
+          name: "addRow",
+          action: table.addRow({
+            index: 0,
+            key: "n",
+            size: 36,
+            cells: [],
+            cellTemplate: { key: TEMPLATE_KEY, config: textTemplate },
+          }),
+          targets: ["n", "n-0000", DERIVED_KEY_0],
+        },
+        {
+          name: "addCol",
+          action: table.addCol({
+            index: 0,
+            key: "n",
+            size: 36,
+            cells: [],
+            cellTemplate: { key: TEMPLATE_KEY, config: textTemplate },
+          }),
+          targets: ["n", "n-0000", DERIVED_KEY_0],
+        },
+      ])("$name on an empty table targets the axis it adds", ({ action, targets }) => {
+        const result = table.reduceAll(emptyState(), [action]);
+        expect([...result.targets].sort()).toEqual([...targets].sort());
       });
 
       test.for<{ name: string; action: table.Action }>([

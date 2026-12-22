@@ -82,7 +82,7 @@ const applyPath = (state: Draft<Table>, action: patch.Action): HandlerResult => 
   return { ...result, targets: [path[3]] };
 };
 
-const keysOf = (cells: Cell[]): string[] => cells.map((c) => c.key);
+const keysOf = (items: Array<{ key: string }>): string[] => items.map((i) => i.key);
 
 // setConfig replaces the config of the cell with the key, and returns the replaced
 // config. Returns undefined when no row holds the cell.
@@ -143,7 +143,11 @@ const handlers: Handlers = {
     });
     return {
       inverse,
-      targets: [payload.key, ...keysOf(cells)],
+      targets: [
+        payload.key,
+        ...keysOf(cells),
+        ...keysOf(state.columns.slice(0, cells.length)),
+      ],
     };
   },
 
@@ -184,7 +188,11 @@ const handlers: Handlers = {
     });
     return {
       inverse,
-      targets: [payload.key, ...keysOf(added)],
+      targets: [
+        payload.key,
+        ...keysOf(added),
+        ...keysOf(state.rows.slice(0, added.length)),
+      ],
     };
   },
 
