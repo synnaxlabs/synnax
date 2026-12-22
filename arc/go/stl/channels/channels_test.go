@@ -1866,10 +1866,10 @@ var _ = Describe("Channel", func() {
 						Expect(firesOn(ctx, src)).To(BeFalse())
 						channelState.ClearReads()
 					}
-					writeIndexNoise(31, 100, st(1, 1))
+					writeIndexNoise(31, 100, st(1, 0))
 					expectFire(ctx, src, 100)
 					channelState.ClearReads()
-					writeIndexNoise(31, 100, st(1, 1))
+					writeIndexNoise(31, 100, st(1, 0))
 					Expect(firesOn(ctx, src)).To(BeFalse())
 				},
 			)
