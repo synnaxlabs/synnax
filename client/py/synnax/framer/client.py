@@ -619,8 +619,9 @@ class Client:
         :param channels: The channels to stream from. This can be a single channel name,
         a list of channel names, a single channel key, or a list of channel keys.
         :param downsample_factor: The downsample factor to use for the streamer.
-        :param throttle_rate: The throttle rate in Hz to limit the rate of frames sent
-        to the client. Defaults to 0 (no throttling).
+        :param throttle_rate: The highest rate, in Hz, at which the Core sends data to
+        the client. Each send holds at most one frame of written samples and one frame
+        of calculated samples. Defaults to 0 (no throttling).
         :param exclude_groups: Writer group IDs whose frames should be filtered out by
         the Core. Used for telemetry bypass deduplication.
         :param keep_alive: Deprecated and ignored. Set keep_alive on the client.
