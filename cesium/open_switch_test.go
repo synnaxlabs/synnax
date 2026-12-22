@@ -110,9 +110,8 @@ var _ = Describe("Switch at open", func() {
 		}
 	}
 	// switched waits until the state of the DB on fs, which logs to logs, takes the
-	// parts
-	// of the head of generation. It checks that the sealed segment records of the head
-	// are within the part size and that fs holds a part.
+	// parts of the head of generation. It checks that the sealed segment records of the
+	// head are within the part size and that fs holds a part.
 	switched := func(fs xfs.FS, logs *observer.ObservedLogs, generation uint64) {
 		GinkgoHelper()
 		(&heads{logs: logs}).await(generation)

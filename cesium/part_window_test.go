@@ -98,8 +98,7 @@ func (d *partedDB) close(ctx context.Context) {
 }
 
 // switchHead switches the log, which must hold an entry, and waits until the state
-// takes
-// the parts of its head.
+// takes the parts of its head.
 func (d *partedDB) switchHead() {
 	GinkgoHelper()
 	d.heads++
