@@ -145,17 +145,24 @@ const pushSegment = (
  * @returns interleaved decimal x and y of the segments joining each op to the next in
  * time, then of each segment of each tail, leaving out any segment with a non-finite
  * end. Ops that touch always join. Ops of one clock and one known stretch also join
- * across a gap. Ops that overlap hold the same span twice, so a joining segment would
- * run back in time.
+ * across a gap, and past the ops of other stretches in it. Ops that overlap hold the
+ * same span twice, so a joining segment would run back in time.
  */
 export const bridgeVertices = (ops: DrawOperation[], s: scale.XY): Float32Array => {
   const vertices: number[] = [];
   const sorted = ops.toSorted((a, b) => TimeStamp.sort(a.span.start, b.span.start));
-  for (let i = 1; i < sorted.length; i++) {
-    const a = sorted[i - 1];
-    const b = sorted[i];
-    if (joins(a, b)) pushSegment(vertices, s, a, Math.max(a.count - 1, 0), b, 0);
-  }
+  // The last op of each stretch, until a segment leaves it.
+  const open = new Map<bigint, DrawOperation>();
+  sorted.forEach((b, i) => {
+    let a: DrawOperation | undefined = sorted[i - 1];
+    if (a == null || !joins(a, b))
+      a = b.stretch == null ? undefined : open.get(b.stretch);
+    if (a != null && joins(a, b)) {
+      pushSegment(vertices, s, a, Math.max(a.count - 1, 0), b, 0);
+      if (a.stretch != null) open.delete(a.stretch);
+    }
+    if (b.stretch != null) open.set(b.stretch, b);
+  });
   for (const op of ops)
     if (op.tail === true)
       for (let i = 1; i < op.count; i++) pushSegment(vertices, s, op, i - 1, op, i);

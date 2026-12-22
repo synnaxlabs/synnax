@@ -526,6 +526,19 @@ describe("bridgeVertices", () => {
         expect(vertices([of(0, 20, 1n), of(10, 30, 1n)])).toEqual([]);
       });
 
+      it.each([
+        ["in the gap", of(15, 16, 2n)],
+        ["inside the op before the gap", of(5, 6, 2n)],
+      ])("should join ops of one stretch past a sample of another %s", (_, late) => {
+        const ops = [of(0, 10, 1n), late, of(30, 40, 1n)];
+        expect(vertices(ops)).toEqual([10, 2, 30, 1]);
+      });
+
+      it("should not join ops of one stretch past an op that one of them touches", () => {
+        const ops = [of(0, 10, 1n), of(10, 20, 2n), of(30, 40, 1n)];
+        expect(vertices(ops)).toEqual([10, 2, 10, 1]);
+      });
+
       it("should join an op of an unknown stretch only where it touches", () => {
         const unknown = op(timed(10, 20, 10, 20), timed(10, 20, 1, 2), 2);
         expect(vertices([of(0, 10, 1n), unknown])).toEqual([10, 2, 10, 1]);
