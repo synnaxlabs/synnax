@@ -623,11 +623,15 @@ func acquireLock(dirname string, fs vfs.FS) (io.Closer, error) {
 	return nil, errors.Wrapf(err, failedToAcquireLockMsg, dirname)
 }
 
-// inMemoryBufferSize is the size of a Pebble memtable and of a Cesium log file in
-// memory. Both hold old data until they are full, so the sizes for a disk would hold
-// hundreds of
-// megabytes in a Core that only sends heartbeats.
-const inMemoryBufferSize telem.Size = 8 << 20
+const (
+	// inMemoryLogFileSize is the size of a Cesium log file in memory. Cesium keeps the
+	// live log and the one before it.
+	inMemoryLogFileSize telem.Size = 8 << 20
+	// inMemoryMemTableSize is the size of a Pebble memtable in memory. Pebble keeps up
+	// to
+	// six WAL files of about this size.
+	inMemoryMemTableSize telem.Size = 4 << 20
+)
 
 func openPebbleCache(cfg LayerConfig) (*pebble.Cache, io.Closer, error) {
 	// Create a shared block cache for Pebble.
@@ -674,7 +678,7 @@ func openKV(cfg LayerConfig, fs vfs.FS, cache *pebble.Cache) (kv.DB, error) {
 	logger := pebblekv.NewLogger(ins)
 	opts := pebblekv.Options(fs, cache, logger)
 	if *cfg.InMemory {
-		opts.MemTableSize = uint64(inMemoryBufferSize)
+		opts.MemTableSize = uint64(inMemoryMemTableSize)
 	}
 	db, err := pebble.Open(dirname, opts)
 	if err != nil {
@@ -762,7 +766,7 @@ func tsOptions(
 	if cfg.LogFileSize != 0 {
 		opts = append(opts, cesium.WithLogFileSize(cfg.LogFileSize))
 	} else if *cfg.InMemory && cfg.LogDeleteReserve == 0 {
-		opts = append(opts, cesium.WithLogFileSize(inMemoryBufferSize))
+		opts = append(opts, cesium.WithLogFileSize(inMemoryLogFileSize))
 	}
 	if cfg.LogDeleteReserve != 0 {
 		opts = append(opts, cesium.WithLogDeleteReserve(cfg.LogDeleteReserve))
