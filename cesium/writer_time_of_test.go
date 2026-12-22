@@ -976,7 +976,7 @@ var _ = Describe("Writers timed by a source", func() {
 				Expect(next.Close(ctx)).To(Succeed())
 			}
 			Expect(read(ctx, a)).To(BeEmpty())
-			Expect(read(ctx, src)[0]).To(MatchSeriesDataV(int64(sec(5)), int64(sec(6))))
+			Expect(read(ctx, src)[0]).To(MatchSeriesDataV[int64](5, 6))
 		},
 		Entry(
 			"with no writer of it open",
@@ -1083,8 +1083,8 @@ var _ = Describe("Writers timed by a source", func() {
 		Expect(read(ctx, a)).To(BeEmpty())
 		stored := read(ctx, src)
 		Expect(stored).To(HaveLen(2))
-		Expect(stored[0]).To(MatchSeriesDataV(int64(sec(5)), int64(sec(6))))
-		Expect(stored[1]).To(MatchSeriesDataV(int64(sec(7)), int64(sec(8))))
+		Expect(stored[0]).To(MatchSeriesDataV[int64](5, 6))
+		Expect(stored[1]).To(MatchSeriesDataV[int64](7, 8))
 	})
 
 	DescribeTable("Should refuse an open whose start is not a sample of the source",
