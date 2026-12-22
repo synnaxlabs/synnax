@@ -841,6 +841,7 @@ void Manager::execute_op(
                         status.description = err.data();
                         operation.answer(status);
                     }
+                    // The rack finds neither a deleted task nor a moved one.
                     this->discard(op.task_key, Departure::DELETED, true);
                     break;
                 }
