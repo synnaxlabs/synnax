@@ -129,9 +129,7 @@ func storedSamples(
 		return telem.Series{}, telem.Series{}, nil
 	}
 	// With no later sample, the last one is the only one to hold. It converts alone, so
-	// an older one that the data type of ch does not hold cannot drop it. A read never
-	// splits a run of equal stamps, which an upgraded root can hold, and a join would
-	// skip each of them after the first.
+	// an older one that the data type of ch does not hold cannot drop it.
 	if time.ValueAt[telem.TimeStamp](-1) <= at {
 		samples.Series = []telem.Series{newest.Last()}
 	}
