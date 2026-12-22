@@ -1048,6 +1048,35 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(waits).To(BeFalse())
 		})
 
+		It("Should hold each series of a frame that has several of one input", func(
+			ctx SpecContext,
+		) {
+			unit = 500 * telem.Millisecond
+			c, calc := openSum(ctx, 2)
+			g := calculator.Group{c}
+			now = 5 * telem.SecondTS
+			fr := samples(0, 1, 1, 2, 3).Extend(samples(1, 10, 1, 2, 3))
+			of, _ := g.Next(ctx, clocked(fr), saveReport)
+			expectOutput(
+				of,
+				calc,
+				calc,
+				[]telem.TimeStamp{1, 2, 3},
+				[]int64{11, 22, 33},
+			)
+			fr = samples(1, 10, 4).Extend(samples(1, 10, 5)).Extend(samples(1, 10, 6))
+			_, changed := g.Next(ctx, clocked(fr), saveReport)
+			Expect(changed).To(BeFalse())
+			of, _ = g.Next(ctx, clocked(samples(0, 1, 4, 5, 6)), saveReport)
+			expectOutput(
+				of,
+				calc,
+				calc,
+				[]telem.TimeStamp{4, 5, 6},
+				[]int64{44, 55, 66},
+			)
+		})
+
 		It("Should time a calculation of its output with the same clock", func(
 			ctx SpecContext,
 		) {
