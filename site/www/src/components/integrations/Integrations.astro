@@ -321,7 +321,9 @@ import { cdn } from "@/cdn";
             height: var(--logo-h, 7rem);
             max-width: 80%;
             max-height: 80%;
-            color: var(--pluto-gray-l6);
+
+            /* The dither turns a darker gray black at a pixel ratio of 1. */
+            color: var(--pluto-gray-l8);
             object-fit: contain;
             transition: color 0.3s ease;
         }
@@ -334,7 +336,7 @@ import { cdn } from "@/cdn";
     .integration-custom-label {
         font-size: clamp(2.5rem, 1.5rem + 2vw, 5rem);
         font-weight: 500;
-        color: var(--pluto-gray-l5);
+        color: var(--pluto-gray-l8);
         transition: color 0.3s ease;
     }
 
