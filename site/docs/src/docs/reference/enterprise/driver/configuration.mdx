@@ -587,12 +587,12 @@ names.
 <Field.Item name="integrations" default="all">
   The device integrations to run: `arc`, `can`, `ethercat`, `file`, `http`, `labjack`,
   `modbus`, `ni`, `opc`, `serial`, `tcp`, `udp`, and `websocket`. The default is every
-  integration that the Driver for your platform has. Only Linux and NI Linux Real-Time
-  have `can`. macOS has no `ni`, and NI Linux Real-Time has no `labjack` or `modbus`.
-  The Driver does not start when the list names a value that is not an integration. It
-  logs a warning for, and skips, an integration that it does not have. The
-  `--enable-integrations` and `--disable-integrations` flags are stricter: the Driver
-  does not start when they name an integration that it does not have.
+  integration that the Driver for your platform has. Only Linux, Windows, and NI Linux
+  Real-Time have `can`. macOS has no `ni`, and NI Linux Real-Time has no `labjack` or
+  `modbus`. The Driver does not start when the list names a value that is not an
+  integration. It logs a warning for, and skips, an integration that it does not have.
+  The `--enable-integrations` and `--disable-integrations` flags are stricter: the
+  Driver does not start when they name an integration that it does not have.
 </Field.Item>
 
 <Field.Item name="secrets_dir">

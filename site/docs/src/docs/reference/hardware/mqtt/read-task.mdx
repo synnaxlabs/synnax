@@ -337,10 +337,12 @@ A message can bind channels on more than one index channel. Each index channel t
 timestamps from one of two sources:
 
 - **Arrival time** -> the time at which the payload arrives at the Core. The default.
-- **Payload value** -> a timestamp field of the message. The
+- **Payload value** -> a timestamp field of the message, its time field. The
   [type](/reference/hardware/icds/reference#types) of the field sets its format, and a
-  field with a constant default cannot be the source. The value goes to the index
-  channel of the field. The other index channels of the message take the arrival time.
+  field with a constant default cannot be the source. When the time field writes an
+  index channel, its value goes to that index channel, and the other index channels of
+  the message take the arrival time. When it writes a data channel or no channel, its
+  value times each index channel of the message that no field writes.
 
 To read the time from the payload in the Console, set the **Type** of the field to a
 timestamp type, such as **Timestamp (ms)**. Then, under **Timestamp**, set **Source** to

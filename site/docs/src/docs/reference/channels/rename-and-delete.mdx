@@ -210,10 +210,8 @@ matches no channel throws no error.
 - **Arc and calculated channels** -> Synnax does not check Arc automations or calculated
   channels before a delete. After the delete, they fail or show an error, so update them
   first.
-- **Calculated channels** -> deleting the output deletes its calculation. If the output
-  has a virtual index, Synnax deletes that index only if no other channel uses it. The
-  index can still have its original name after a rename. To keep the channel and delete
-  only the calculation, see
+- **Calculated channels** -> deleting the output deletes its calculation. To keep the
+  channel and delete only the calculation, see
   [delete a calculation](/reference/channels/calculated#delete-a-calculation).
 
 To delete the data in a time range and keep the channel, see
