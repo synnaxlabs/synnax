@@ -12,7 +12,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
-import { Direction, LinePlot, Properties } from "@synnaxlabs/pluto";
+import { axis as visAxis, Direction, LinePlot, Properties } from "@synnaxlabs/pluto";
 import type { closedBounds, text } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -43,6 +43,11 @@ export interface LinePlotAxisControlsProps {
 }
 
 const AXES_BOUNDS_DRAG_SCALE = { x: 0.1, y: 0.1 };
+
+const TICK_SPACING_BOUNDS = {
+  x: { lower: visAxis.MIN_TICK_SPACING.x, upper: 200 },
+  y: { lower: visAxis.MIN_TICK_SPACING.y, upper: 200 },
+};
 
 type Edge = keyof closedBounds.ClosedBounds;
 
@@ -166,7 +171,7 @@ const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElem
           <Input.Numeric
             resetValue={75}
             dragScale={AXES_BOUNDS_DRAG_SCALE}
-            bounds={{ lower: 1, upper: 200 }}
+            bounds={TICK_SPACING_BOUNDS[axisKey === "x1" ? "x" : "y"]}
             integer
             value={axis.tickSpacing}
             onChange={handleTickSpacingChange}

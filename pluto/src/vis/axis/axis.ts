@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type box, color, type dimensions, location, type xy } from "@synnaxlabs/x";
+import {
+  type box,
+  color,
+  type dimensions,
+  type direction,
+  location,
+  type xy,
+} from "@synnaxlabs/x";
 import * as z from "zod";
 
 import {
@@ -21,6 +28,12 @@ import {
 export const BREAK_WIDTH = 12;
 /** The height in pixels of the mark that a break draws across the axis line. */
 export const BREAK_HEIGHT = 12;
+
+/**
+ * The least spacing in pixels between the ticks of an axis in each direction. An axis
+ * draws a smaller spacing as this one, so its labels stay readable.
+ */
+export const MIN_TICK_SPACING: Record<direction.Direction, number> = { x: 50, y: 20 };
 
 export const axisStateZ = tickFactoryProps.extend({
   color: color.colorZ,
