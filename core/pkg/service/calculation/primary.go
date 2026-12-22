@@ -50,20 +50,24 @@ func LastSamples(
 	if err != nil {
 		return data, time, err
 	}
-	// A read gives each segment in its stored type, and a join takes one type.
-	values := fr.Get(ch.Key())
-	first := len(values.Series)
-	for first > 0 {
-		converted, err := telem.Convert(values.Series[first-1], ch.DataType)
+	data = flatten(newestOf(fr.Get(ch.Key()), ch.DataType))
+	return data, lastOf(flatten(fr.Get(ch.Index())), data.Len()), nil
+}
+
+// newestOf returns the series of m after the last one that does not convert to dt,
+// converted to dt: a read gives each segment in its stored type, and a join takes one
+// type.
+func newestOf(m telem.MultiSeries, dt telem.DataType) telem.MultiSeries {
+	first := len(m.Series)
+	for ; first > 0; first-- {
+		converted, err := telem.Convert(m.Series[first-1], dt)
 		if err != nil {
 			break
 		}
-		first--
-		values.Series[first] = converted
+		m.Series[first-1] = converted
 	}
-	values.Series = values.Series[first:]
-	data = flatten(values)
-	return data, lastOf(flatten(fr.Get(ch.Index())), data.Len()), nil
+	m.Series = m.Series[first:]
+	return m
 }
 
 // lastOf returns the last n samples of s, a series of stamps, or s when it holds no
