@@ -74,25 +74,25 @@ type Calculator struct {
 	// budget limits the loop iterations and function calls of each step.
 	budget runtime.Budget
 	join   *joinState
-	// stale holds the inputs of the last "Input stale" status that Group saved, until a
-	// clean step with output.
-	stale []join.Stale
+	// missing holds the inputs of the last "Input has no value" status that Group
+	// saved,
+	// until a clean step with output.
+	missing []int
+	// waited counts the steps since the last output that found an input missing.
+	waited int
 }
 
-// joinState is what the join node of a calculator reads and reports during a step.
+// joinState is what the join node of a calculator reports during a step.
 type joinState struct {
-	// arrival is the arrival of the frame of the running step.
-	arrival telem.TimeStamp
-	// stale holds each input that the join found stale during the running step, once.
-	stale []join.Stale
+	// missing holds each input that the join found missing during the running step,
+	// once.
+	missing []int
 }
 
-func (s *joinState) addStale(stale []join.Stale) {
-	for _, st := range stale {
-		if !slices.ContainsFunc(s.stale, func(held join.Stale) bool {
-			return held.Input == st.Input
-		}) {
-			s.stale = append(s.stale, st)
+func (s *joinState) addMissing(missing []int) {
+	for _, i := range missing {
+		if !slices.Contains(s.missing, i) {
+			s.missing = append(s.missing, i)
 		}
 	}
 }
@@ -128,10 +128,11 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	Failed bool
-	// Load returns the stored samples of a channel of Module.JoinInputs from before the
-	// calculator's first stamp, with their stamps: before its open when live, or before
-	// From for a history read. The first step that runs the join calls it once for each
-	// input other than the primary that has an index.
+	// Load returns the newest stored sample of a channel of Module.JoinInputs from
+	// before the calculator's first stamp, with its stamp: before its open when live,
+	// or
+	// before From for a history read. The first step that runs the join calls it once
+	// for each input other than the primary that has an index.
 	//
 	// [OPTIONAL]
 	Load func(ctx context.Context, ch channel.Channel) (data, time telem.Series, err error)
@@ -248,17 +249,14 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 	return c, nil
 }
 
-// newJoinHost returns the host of the join node of cfg.Module, which reads the arrival
-// of each step from js and adds the inputs it finds stale to js.
+// newJoinHost returns the host of the join node of cfg.Module, which adds the inputs it
+// finds missing to js.
 func newJoinHost(cfg Config, js *joinState) (*stljoin.Host, error) {
 	jc := stljoin.Config{
-		Live:  cfg.Until == nil,
-		From:  cfg.From,
-		Until: cfg.Until,
-		Stale: js.addStale,
-	}
-	if jc.Live {
-		jc.Now = func() telem.TimeStamp { return js.arrival }
+		Live:    cfg.Until == nil,
+		From:    cfg.From,
+		Until:   cfg.Until,
+		Missing: js.addMissing,
 	}
 	if cfg.Load != nil {
 		inputs := cfg.Module.JoinInputs
@@ -453,10 +451,7 @@ func (c *Calculator) Next(
 ) (framer.Frame, bool, error) {
 	c.state.channel.Ingest(input.ToStorage())
 	c.budget.Reset()
-	c.join.stale = c.join.stale[:0]
-	if now := c.cfg.Now(); now > c.join.arrival {
-		c.join.arrival = now
-	}
+	c.join.missing = c.join.missing[:0]
 	var (
 		ofr         = output.ToStorage()
 		currChanged bool

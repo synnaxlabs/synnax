@@ -646,7 +646,7 @@ func (s *Service) openCalculator(
 				ctx context.Context,
 				ch channel.Channel,
 			) (telem.Series, telem.Series, error) {
-				return calculation.LastSamples(
+				return calculation.LastSample(
 					ctx,
 					s.cfg.Framer,
 					ch,

@@ -57,12 +57,10 @@ func joinedTexts(out join.Output, i int) ([]float64, []string) {
 }
 
 var _ = Describe("Variable-density inputs", func() {
-	var now telem.TimeStamp
-	BeforeEach(func() { now = 0 })
 	newTextJoin := func(live bool, inputs ...join.Input) *join.Join {
 		GinkgoHelper()
 		return MustSucceed(
-			join.New(join.Config{Inputs: inputs, Live: live, Now: at(&now)}),
+			join.New(join.Config{Inputs: inputs, Live: live}),
 		)
 	}
 	numberAndText := func(dt telem.DataType) []join.Input {

@@ -33,12 +33,12 @@ import (
 // of their 16 intervals.
 const rateSamples = 17
 
-// LastSamples returns the last 17 stored samples of ch before end, or fewer when fewer
-// exist, with the stamps of its index: the samples that a join holds for ch at its
-// first stamp, which rate ch by their 16 intervals. The samples have the data type of
-// ch, also those from before a change of it. It returns only the samples after the last
-// segment that does not convert to that type. A virtual channel stores none.
-func LastSamples(
+// LastSample returns the last stored sample of ch before end, whatever its age, with
+// the stamp of its index: the sample that a join holds for ch at its first stamp. The
+// sample has the data type of ch, also when it is from before a change of it. It
+// returns empty series when ch has no sample before end, or when the sample does not
+// convert to that type. A virtual channel stores none.
+func LastSample(
 	ctx context.Context,
 	frm *framer.Service,
 	ch channel.Channel,
@@ -47,46 +47,24 @@ func LastSamples(
 	if ch.Virtual {
 		return data, time, nil
 	}
-	fr, err := lastSamples(ctx, frm, channel.Keys{ch.Key()}, end)
+	fr, err := lastSamples(ctx, frm, channel.Keys{ch.Key()}, end, 1)
 	if err != nil {
 		return data, time, err
 	}
-	data = flatten(newestOf(fr.Get(ch.Key()), ch.DataType))
-	return data, lastOf(flatten(fr.Get(ch.Index())), data.Len()), nil
+	samples, stamps := fr.Get(ch.Key()).Series, fr.Get(ch.Index()).Series
+	if len(samples) == 0 || len(stamps) == 0 {
+		return data, time, nil
+	}
+	// A sample from before a change of the data type can be one that the new type does
+	// not hold, which leaves the join as if ch had no sample.
+	converted, err := telem.Convert(samples[len(samples)-1], ch.DataType)
+	if err != nil {
+		return data, time, nil
+	}
+	return converted, stamps[len(stamps)-1], nil
 }
 
-// newestOf returns the series of m after the last one that does not convert to dt,
-// converted to dt: a read gives each segment in its stored type, and a join takes one
-// type.
-func newestOf(m telem.MultiSeries, dt telem.DataType) telem.MultiSeries {
-	first := len(m.Series)
-	for ; first > 0; first-- {
-		converted, err := telem.Convert(m.Series[first-1], dt)
-		if err != nil {
-			break
-		}
-		m.Series[first-1] = converted
-	}
-	m.Series = m.Series[first:]
-	return m
-}
-
-// lastOf returns the last n samples of s, a series of stamps, or s when it holds no
-// more than n.
-func lastOf(s telem.Series, n int64) telem.Series {
-	drop := s.Len() - n
-	if drop <= 0 {
-		return s
-	}
-	s.Data = s.Data[drop*int64(telem.TimestampT.Density()):]
-	s.Alignment = s.Alignment.AddSamples(uint32(drop) * s.Multiple())
-	if n > 0 {
-		s.TimeRange.Start = s.ValueAt[telem.TimeStamp](0)
-	}
-	return s
-}
-
-// lastSamples returns the last 17 stored samples of each of keys before end, or fewer
+// lastSamples returns the last n stored samples of each of keys before end, or fewer
 // when fewer exist. Each series of a data channel comes with the stamps of its index
 // for the same alignments, unless keys holds the index.
 func lastSamples(
@@ -94,11 +72,12 @@ func lastSamples(
 	frm *framer.Service,
 	keys channel.Keys,
 	end telem.TimeStamp,
+	n int64,
 ) (framer.Frame, error) {
 	it, err := frm.OpenIterator(ctx, framer.IteratorConfig{
 		Keys:      keys,
 		Bounds:    telem.TimeRange{Start: telem.TimeStampMin, End: end},
-		ChunkSize: rateSamples,
+		ChunkSize: n,
 	})
 	if err != nil {
 		return framer.Frame{}, err
@@ -111,18 +90,6 @@ func lastSamples(
 		return framer.Frame{}, err
 	}
 	return fr, nil
-}
-
-// flatten returns the samples of m in one series, with the alignment of its first.
-func flatten(m telem.MultiSeries) telem.Series {
-	if len(m.Series) == 0 {
-		return telem.Series{}
-	}
-	s := m.Series[0]
-	if len(m.Series) > 1 {
-		s.Data, s.TimeRange = m.Data(), m.TimeRange()
-	}
-	return s
 }
 
 // medianInterval returns the median interval between the stamps of series, a read of an
@@ -188,6 +155,7 @@ func (s *Service) pick(
 			s.framer,
 			channel.Keys{in.Index()},
 			telem.TimeStampMax,
+			rateSamples,
 		)
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {

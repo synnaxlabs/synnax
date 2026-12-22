@@ -320,29 +320,27 @@ rename, move, or create of that channel. See [troubleshooting](#refused-channel-
 ### Pair inputs by sample time
 
 For each primary sample, Synnax takes the last sample of each other indexed input at or
-before the primary timestamp. The inputs can use different indexes. If an input has no
-sample yet or its last sample is too old, Synnax skips that timestamp. The output
-continues in a new series when all inputs have valid samples again.
-
-For an input with a steady rate, the hold limit is three times the median of its last 16
-sample intervals. Synnax uses the available intervals if there are fewer than 16. An
-input with only one sample or no steady rate has no time limit on the age of its sample.
+before the primary timestamp. The inputs can use different indexes. A sample stays in
+use until the next sample of its input, however long that takes. So you can write an
+offset or a setpoint once and use it in a calculation from then on.
 
 For example, read `inlet_pressure - outlet_pressure` from 10 s up to 14 s. The inlet is
-the primary input. The outlet has a separate index. It has samples at 7 s, 8 s, and 9 s,
-then stops. Its last value is 40. The three-second hold includes 12 s.
+the primary input. The outlet has a separate index. It has samples at 9 s and 12 s.
 
 | Time | Inlet | Outlet sample used | Pressure drop |
 | ---- | ----- | ------------------ | ------------- |
 | 10 s | 100   | 40 at 9 s          | 60            |
 | 11 s | 101   | 40 at 9 s          | 61            |
-| 12 s | 102   | 40 at 9 s          | 62            |
-| 13 s | 103   | Too old            | No sample     |
+| 12 s | 102   | 42 at 12 s         | 60            |
+| 13 s | 103   | 42 at 12 s         | 61            |
 
-In live data, Synnax also stops using the last sample of an input when the newest data
-of the input arrived too long before the newest data of the primary input. The channel
-then shows the status "Input stale", which names the input. The status changes to
-"Calculation running" when the input has samples again.
+When a sensor stops, the calculation continues with the last value of the sensor. The
+output does not show that the value is old.
+
+An input with no sample at or before a primary timestamp has no value yet, so Synnax
+skips that timestamp. In live data, the channel then shows the status "Input has no
+value", which names the input. The status changes to "Calculation running" at the first
+output.
 
 When no input has stored timestamps, Synnax pairs the samples in the order that they
 arrive, and only in live data.
@@ -595,7 +593,7 @@ live. The output of `min`, `max`, and `avg` can then be different from the live 
 | "Failed to compile calculation" | The expression has an error, or it names a channel that does not exist.               |
 | "Failed to request calculation" | Synnax could not start the calculation when something streamed or read the channel.   |
 | "Failed to run calculation"     | The calculation failed while it computed a value.                                     |
-| "Input stale"                   | A live input has stopped supplying recent samples. The icon shows a warning.          |
+| "Input has no value"            | A live input has no sample yet. The icon shows a warning.                             |
 | "Primary input changed"         | Synnax picked another primary input. This status is informational.                    |
 | "Calculation running"           | The calculation computes values again after a failure, and the status icon goes away. |
 
@@ -660,21 +658,18 @@ const avgWithStatus = await client.calculations.retrieve({
   </Problem.Cause>
   <Problem.Fix>
     Select a range with primary samples. Check that each other input has a sample at or
-    before the primary timestamp, within its [hold limit](#pair-inputs-by-sample-time).
+    before the primary timestamp. See [pair inputs by sample
+    time](#pair-inputs-by-sample-time).
   </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item
-  symptom={'The values have gaps, or the channel shows the status "Input stale".'}
->
+<Problem.Item symptom={'The channel shows the status "Input has no value".'}>
   <Problem.Cause>
-    An input has no sample within its hold limit before a sample of the primary input.
-    See [pair inputs by sample time](#pair-inputs-by-sample-time).
+    An input has no sample at or before the samples of the primary input. See [pair
+    inputs by sample time](#pair-inputs-by-sample-time).
   </Problem.Cause>
   <Problem.Fix>
-    Make sure that each input writes at a steady rate. Or name the input that writes
-    least often as the primary input, so that the other inputs always have a recent
-    sample. See [name the primary input](#name-the-primary-input).
+    Write at least one sample to the input that the status names.
   </Problem.Fix>
 </Problem.Item>
 

@@ -18,7 +18,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
-	arcjoin "github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/arc/runtime/node"
 	"github.com/synnaxlabs/arc/stl/join"
 	"github.com/synnaxlabs/arc/symbol"
@@ -178,25 +177,23 @@ func floats(n int) []types.Type {
 
 var _ = Describe("Join", func() {
 	var (
-		now   telem.TimeStamp
-		until telem.TimeStamp
-		stale [][]arcjoin.Stale
+		until   telem.TimeStamp
+		missing [][]int
 	)
 	BeforeEach(func() {
-		now, until, stale = 0, telem.TimeStampMax, nil
+		until, missing = telem.TimeStampMax, nil
 	})
-	record := func(s []arcjoin.Stale) { stale = append(stale, slices.Clone(s)) }
+	record := func(m []int) { missing = append(missing, slices.Clone(m)) }
 	live := func() join.Config {
 		return join.Config{
-			Live:  true,
-			Now:   func() telem.TimeStamp { return now },
-			Stale: record,
+			Live:    true,
+			Missing: record,
 		}
 	}
 	history := func() join.Config {
 		return join.Config{
-			Until: func() telem.TimeStamp { return until },
-			Stale: record,
+			Until:   func() telem.TimeStamp { return until },
+			Missing: record,
 		}
 	}
 	build := func(ctx SpecContext, cfg join.Config, arrival []bool, primary int) (
@@ -248,7 +245,6 @@ var _ = Describe("Join", func() {
 					MatchError(ContainSubstring(field)),
 				))
 			},
-			Entry("live with no Now", join.Config{Live: true}, "now"),
 			Entry("history with no Until", join.Config{}, "until"),
 		)
 
@@ -272,10 +268,7 @@ var _ = Describe("Join", func() {
 			func(ctx SpecContext, live bool, arrival []bool, primary int, msg string) {
 				cfg := history()
 				if live {
-					cfg = join.Config{
-						Live: true,
-						Now:  func() telem.TimeStamp { return 0 },
-					}
+					cfg = join.Config{Live: true}
 				}
 				p := compile(ctx, join.Symbol(floats(2), arrival, primary), floats(2))
 				Expect(p.create(MustSucceed(join.NewHost(cfg)))).Error().To(SatisfyAll(
@@ -357,17 +350,17 @@ var _ = Describe("Join", func() {
 			Entry("in history", history),
 		)
 
-		// gapped pushes samples that give a history join two runs, with a gap after 16
-		// s, passes the join once, and returns that pass.
-		gapped := func(ctx SpecContext, p program, n node.Node) pass {
+		// jumped pushes primary samples at 16 s and 22 s whose alignments do not touch,
+		// so a history join gives two runs. It passes the join once with both, and
+		// returns that pass.
+		jumped := func(ctx SpecContext, p program, n node.Node) pass {
 			GinkgoHelper()
-			held := make([]float64, 0, 19)
-			for s := range 17 {
-				held = append(held, float64(s))
-			}
-			held = append(held, 21, 22)
-			p.push(1, values(held...), stamps(0, held...))
-			p.push(0, values(1, 2, 3), stamps(0, 16, 20, 22))
+			until = 0
+			p.push(1, values(15, 16, 22), stamps(0, 15, 16, 22))
+			p.push(0, values(1), stamps(0, 16))
+			Expect(next(ctx, n).changed).To(BeEmpty())
+			until = telem.TimeStampMax
+			p.push(0, values(3), stamps(2, 22))
 			first := next(ctx, n)
 			Expect(first.changed).To(Equal([]int{0, 1}))
 			Expect(first.woke).To(BeTrue())
@@ -376,10 +369,10 @@ var _ = Describe("Join", func() {
 			return first
 		}
 
-		It("Should emit one run per pass, and start a new output series after a gap "+
-			"past the hold limit", func(ctx SpecContext) {
+		It("Should emit one run per pass, and start a new output series after a jump "+
+			"of the primary's alignments", func(ctx SpecContext) {
 			p, n := build(ctx, history(), []bool{false, false}, 0)
-			gapped(ctx, p, n)
+			jumped(ctx, p, n)
 			second := next(ctx, n)
 			Expect(second.changed).To(Equal([]int{0, 1}))
 			Expect(second.woke).To(BeFalse())
@@ -390,35 +383,35 @@ var _ = Describe("Join", func() {
 			Expect(next(ctx, n).changed).To(BeEmpty())
 		})
 
-		It("Should give the stale hook each input past its hold limit, with the "+
-			"limit", func(ctx SpecContext) {
-			p, n := build(ctx, history(), []bool{false, false}, 0)
-			held := make([]float64, 17)
-			for s := range held {
-				held[s] = float64(s)
-			}
-			p.push(1, values(held...), stamps(0, held...))
-			p.push(0, values(1, 2, 3), stamps(0, 16, 18, 20))
-			Expect(next(ctx, n).changed).To(Equal([]int{0, 1}))
-			Expect(
-				stale,
-			).To(Equal([][]arcjoin.Stale{{{Input: 1, Limit: 3 * telem.Second}}}))
-			Expect(p.data(0)).To(MatchSeriesDataV(1.0, 2))
-		})
-
-		It("Should give the stale hook nothing before a live join settles",
+		It(
+			"Should give the missing hook each input with no sample at a stamp, in each "+
+				"pass that finds it",
 			func(ctx SpecContext) {
 				p, n := build(ctx, live(), []bool{false, false}, 0)
-				for s := range 4 {
-					now = secs(float64(s))
+				for s := range 2 {
 					p.push(0, values(1), stamps(telem.Alignment(s), float64(s)))
 					Expect(next(ctx, n).changed).To(BeEmpty())
-					if s < 3 {
-						Expect(stale).To(BeEmpty())
-					}
 				}
-				// Three frame gaps of 1 s settle the join at 3 s.
-				Expect(stale).To(Equal([][]arcjoin.Stale{{{Input: 1, Limit: 0}}}))
+				Expect(missing).To(Equal([][]int{{1}, {1}}))
+				p.push(1, values(20), stamps(0, 2))
+				p.push(0, values(1), stamps(2, 2))
+				Expect(next(ctx, n).changed).To(Equal([]int{0, 1}))
+				Expect(missing).To(HaveLen(2))
+			},
+		)
+
+		It("Should give the missing hook an input once while earlier runs wait",
+			func(ctx SpecContext) {
+				p, n := build(ctx, history(), []bool{false, false}, 0)
+				until = 0
+				p.push(1, values(16, 22), stamps(0, 16, 22))
+				p.push(0, values(0, 1), stamps(0, 10, 16))
+				Expect(next(ctx, n).changed).To(BeEmpty())
+				until = telem.TimeStampMax
+				p.push(0, values(3), stamps(3, 22))
+				Expect(next(ctx, n).woke).To(BeTrue())
+				Expect(next(ctx, n).changed).To(Equal([]int{0, 1}))
+				Expect(missing).To(Equal([][]int{{1}}))
 			},
 		)
 
@@ -447,7 +440,7 @@ var _ = Describe("Join", func() {
 		It("Should wake on a timer that fires at once while runs remain, and emit "+
 			"each with no new input", func(ctx SpecContext) {
 			p, n := build(ctx, history(), []bool{false, false}, 0)
-			first := gapped(ctx, p, n)
+			first := jumped(ctx, p, n)
 			Expect(first.timed).To(BeTrue())
 			Expect(first.deadline).To(BeNumerically("<=", elapsed))
 			second := next(ctx, n)
@@ -461,7 +454,7 @@ var _ = Describe("Join", func() {
 		It("Should join the pushes of a pass that emits an earlier run",
 			func(ctx SpecContext) {
 				p, n := build(ctx, history(), []bool{false, false}, 0)
-				gapped(ctx, p, n)
+				jumped(ctx, p, n)
 				p.push(1, values(23), stamps(19, 23))
 				p.push(0, values(4), stamps(3, 23))
 				second := next(ctx, n)
@@ -472,52 +465,10 @@ var _ = Describe("Join", func() {
 			},
 		)
 
-		It("Should give the stale hook each input once while earlier runs wait",
-			func(ctx SpecContext) {
-				p, n := build(ctx, history(), []bool{false, false}, 0)
-				gapped(ctx, p, n)
-				first := []arcjoin.Stale{{Input: 1, Limit: 3 * telem.Second}}
-				Expect(stale).To(Equal([][]arcjoin.Stale{first}))
-				p.push(0, values(4), stamps(3, 30))
-				Expect(next(ctx, n).changed).To(Equal([]int{0, 1}))
-				Expect(stale).To(Equal([][]arcjoin.Stale{first}))
-				p.push(0, values(5), stamps(4, 40))
-				Expect(next(ctx, n).changed).To(BeEmpty())
-				Expect(stale).To(Equal([][]arcjoin.Stale{first, first}))
-			},
-		)
-
-		It("Should give the stale hook nothing that a live join found before it "+
-			"settled, while earlier runs wait", func(ctx SpecContext) {
-			p, n := build(ctx, live(), []bool{false, false}, 0)
-			// Input 1 has four gaps of 5 s, past its hold limit of 3 s, so one pass of
-			// the primary gives five runs.
-			held := make([]float64, 0, 26)
-			for s := range 17 {
-				held = append(held, float64(s))
-			}
-			held = append(held, 21, 22, 27, 28, 33, 34, 39, 40, 41)
-			p.push(1, values(held...), stamps(0, held...))
-			p.push(
-				0,
-				values(1, 2, 3, 4, 5, 6, 7, 8, 9),
-				stamps(0, 16, 20, 22, 26, 28, 32, 34, 38, 40),
-			)
-			Expect(next(ctx, n).changed).To(Equal([]int{0, 1}))
-			// Three frame gaps of 1 s settle the join at 3 s, while one run waits.
-			for s := 1; s <= 3; s++ {
-				now = secs(float64(s))
-				p.push(1, values(1), stamps(telem.Alignment(25+s), float64(41+s)))
-				p.push(0, values(1), stamps(telem.Alignment(8+s), float64(41+s)))
-				Expect(next(ctx, n).changed).To(Equal([]int{0, 1}))
-			}
-			Expect(stale).To(BeEmpty())
-		})
-
 		It("Should pass the pushes of each pass while earlier runs wait, so a fast "+
-			"input stays under the join's limit", func(ctx SpecContext) {
+			"input stays under the join's cap", func(ctx SpecContext) {
 			p, n := build(ctx, history(), []bool{false, false}, 0)
-			gapped(ctx, p, n)
+			jumped(ctx, p, n)
 			// fast returns count samples of an input at 1 kHz, from the stamp from.
 			fast := func(alignment telem.Alignment, from telem.TimeStamp, count int) (
 				telem.Series,
@@ -585,7 +536,7 @@ var _ = Describe("Join", func() {
 			}
 
 			It("Should load each input other than the primary that has a clock once, "+
-				"and hold its newest stored sample within one hold limit",
+				"and hold its newest stored sample",
 				func(ctx SpecContext) {
 					stored := make([]float64, 17)
 					for s := range stored {
@@ -604,7 +555,7 @@ var _ = Describe("Join", func() {
 					ps := next(ctx, n)
 					Expect(ps.errs).To(BeEmpty())
 					Expect(loads).To(Equal([]int{1}))
-					Expect(p.data(1)).To(MatchSeriesDataV(16.0, 16, 16))
+					Expect(p.data(1)).To(MatchSeriesDataV(16.0, 16, 16, 16))
 					p.push(0, values(5), stamps(4, 21))
 					next(ctx, n)
 					Expect(loads).To(Equal([]int{1}))

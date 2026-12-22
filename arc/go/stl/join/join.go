@@ -39,8 +39,8 @@ func arrivalParam(i int) string { return "arrival_" + strconv.Itoa(i) }
 
 // Symbol returns the symbol of a join of inputs of the given types. Its node takes
 // input i at in_<i> and gives the joined samples of input i at out_<i>, in input order.
-// arrival holds a flag for each input, true for an input with no clock, which a live
-// join pairs by arrival. primary is the index of the input whose stamps time the
+// arrival holds a flag for each input, true for an input with no clock, which holds its
+// newest sample in a live join. primary is the index of the input whose stamps time the
 // outputs.
 func Symbol(inputs []types.Type, arrival []bool, primary int) *symbol.Symbol {
 	props := types.FunctionProperties{
@@ -80,16 +80,12 @@ func Symbol(inputs []types.Type, arrival []bool, primary int) *symbol.Symbol {
 
 // Config configures a Host.
 type Config struct {
-	// Live makes the joins judge late inputs by arrival, for a live calculation.
+	// Live makes the joins those of a live calculation, which wait for no input.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Live bool
-	// Now returns the arrival of a frame. It must be monotonic.
-	//
-	// [REQUIRED] when Live.
-	Now func() telem.TimeStamp
 	// From is the first stamp that gets an output. The samples before it only fill the
-	// hold limits and the held samples.
+	// held samples.
 	//
 	// [OPTIONAL] - Defaults to 0.
 	From telem.TimeStamp
@@ -106,13 +102,13 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	Load func(ctx context.Context, input int) (data, time telem.Series, err error)
-	// Stale receives the inputs that left a primary stamp with no output, after each
-	// pass of a join that found one once the join settled. While runs of joined samples
-	// wait for their passes, it receives each input once. It runs on the scheduler's
-	// goroutine, so it must not block, and the slice is valid only during the call.
+	// Missing receives the inputs that left a primary stamp with no output because they
+	// had no sample at or before it, after each pass of a join that found one. It runs
+	// on the scheduler's goroutine, so it must not block, and the slice is valid only
+	// during the call.
 	//
 	// [OPTIONAL]
-	Stale func([]join.Stale)
+	Missing func([]int)
 }
 
 // Host creates the join nodes of a calculation.
@@ -121,9 +117,7 @@ type Host struct{ cfg Config }
 // NewHost returns a Host of cfg, or a validation error when cfg is not complete.
 func NewHost(cfg Config) (*Host, error) {
 	v := validate.New()
-	if cfg.Live {
-		v.NotNil("now", cfg.Now)
-	} else {
+	if !cfg.Live {
 		v.NotNil("until", cfg.Until)
 	}
 	if err := v.Error(); err != nil {
@@ -186,7 +180,6 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 		Primary: primary,
 		From:    h.cfg.From,
 		Live:    h.cfg.Live,
-		Now:     h.cfg.Now,
 	})
 	if err != nil {
 		return nil, err
@@ -200,10 +193,8 @@ type joinNode struct {
 	cfg  Config
 	join *join.Join
 	out  join.Output
-	// next is the index of the run of out that the node emits next, and reported counts
-	// the entries of out.Stale that the Stale hook has had.
-	next     int
-	reported int
+	// next is the index of the run of out that the node emits next.
+	next int
 	// inputs holds the index in the node's state of each input of the join.
 	inputs  []int
 	primary int
@@ -245,10 +236,13 @@ func (n *joinNode) Next(ctx node.Context) {
 	}
 	if n.next == len(n.out.Runs) {
 		n.out.Reset()
-		n.next, n.reported = 0, 0
+		n.next = 0
 	}
+	found := len(n.out.Missing)
 	n.join.Next(until, &n.out)
-	n.report()
+	if n.cfg.Missing != nil && len(n.out.Missing) > found {
+		n.cfg.Missing(n.out.Missing[found:])
+	}
 	if n.next < len(n.out.Runs) {
 		n.emit(ctx, &n.out.Runs[n.next])
 		n.next++
@@ -272,19 +266,6 @@ func (n *joinNode) load(ctx node.Context) {
 			ctx.ReportError(err)
 		}
 	}
-}
-
-// report gives the Stale hook each input that the last Next found stale and the hook
-// has not had. It drops the ones that a join found before it settled.
-func (n *joinNode) report() {
-	if !n.out.Settled {
-		n.out.Stale = n.out.Stale[:n.reported]
-		return
-	}
-	if n.cfg.Stale != nil && len(n.out.Stale) > n.reported {
-		n.cfg.Stale(n.out.Stale[n.reported:])
-	}
-	n.reported = len(n.out.Stale)
 }
 
 // emit sets each output to the samples of its input in run, with the primary's stamps,

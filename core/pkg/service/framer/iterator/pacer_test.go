@@ -448,8 +448,8 @@ var _ = Describe("Pacer", Ordered, func() {
 		It("Should look back a held calculated input on the channel that stamps it, "+
 			"not on another channel of its index", func(ctx SpecContext) {
 			create(ctx, "base_fast", span(1, 10), seconds)
-			// base_other comes first on the index, and its last 17 samples before 9 s
-			// all lie after the last sample of base_slow.
+			// base_other comes first on the index, and its last sample before 9 s lies
+			// after the last sample of base_slow.
 			other, index := create(ctx, "base_other", []float64{1}, seconds)
 			slow := &channel.Channel{
 				Name:       "base_slow",
@@ -507,7 +507,7 @@ var _ = Describe("Pacer", Ordered, func() {
 			Expect(stamps(timeOf(out, calc.Key()))).To(Equal(stampsAt(span(3, 9)...)))
 		})
 
-		It("Should give no output past the hold limit, and a new series after it",
+		It("Should hold the last sample of an input over a gap of its samples",
 			func(ctx SpecContext) {
 				create(ctx, "gap_fast", span(1, 25), seconds)
 				slow, slowIndex := create(ctx, "gap_slow", span(1, 5), tens)
@@ -522,15 +522,20 @@ var _ = Describe("Pacer", Ordered, func() {
 					iterator.AutoSpan,
 				)
 				Expect(stamps(timeOf(out, calc.Key()))).To(Equal(
-					stampsAt(slices.Concat(span(1, 8), span(20, 25))...),
+					stampsAt(span(1, 25)...),
 				))
-				Expect(values(out[calc.Key()])).To(Equal([]float32{
-					11, 22, 33, 44, 55, 56, 57, 58, 220, 231, 242, 253, 264, 265,
-				}))
-				Expect(slices.ContainsFunc(
-					out[calc.Key()],
-					func(s telem.Series) bool { return s.TimeRange.Start == secs(20) },
-				)).To(BeTrue())
+				want := make([]float32, 0, 25)
+				for s := range 25 {
+					fast, slow := s+1, s+1
+					switch {
+					case fast > 24:
+						slow = 24
+					case fast > 5 && fast < 20:
+						slow = 5
+					}
+					want = append(want, float32(fast+10*slow))
+				}
+				Expect(values(out[calc.Key()])).To(Equal(want))
 			},
 		)
 
@@ -670,13 +675,13 @@ var _ = Describe("Pacer", Ordered, func() {
 			},
 		)
 
-		It("Should give a latest read fewer values past the hold limit of an input",
+		It("Should give a latest read all its values after an input stopped",
 			func(ctx SpecContext) {
-				create(ctx, "latest_stale_fast", span(1, 10), seconds)
-				create(ctx, "latest_stale_slow", span(1, 3), tens)
+				create(ctx, "latest_quiet_fast", span(1, 10), seconds)
+				create(ctx, "latest_quiet_slow", span(1, 3), tens)
 				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "latest_stale",
-					Expression: "return latest_stale_fast + latest_stale_slow",
+					Name:       "latest_quiet",
+					Expression: "return latest_quiet_fast + latest_quiet_slow",
 				}))
 				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
 					Keys:      []channel.Key{calc.Key()},
@@ -686,11 +691,30 @@ var _ = Describe("Pacer", Ordered, func() {
 				Expect(iter.SeekLast()).To(BeTrue())
 				Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
 				Expect(values(iter.Value().Get(calc.Key()).Series)).
-					To(Equal([]float32{36}))
+					To(Equal([]float32{36, 37, 38, 39, 40}))
 				Expect(stamps(stampsOf(iter.Value(), calc.Key()).Series)).
-					To(Equal(stampsAt(6)))
+					To(Equal(stampsAt(6, 7, 8, 9, 10)))
 				Expect(iter.Close()).To(Succeed())
 			})
+
+		It("Should hold a sample from one day before the read start", func(
+			ctx SpecContext,
+		) {
+			const day = 86_400
+			create(ctx, "day_fast", span(day+1, day+5), seconds)
+			create(ctx, "day_slow", []float64{1}, tens)
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "day",
+				Expression: "return day_fast + day_slow",
+			}))
+			out := read(ctx, iterator.Config{
+				Keys:   []channel.Key{calc.Key()},
+				Bounds: telem.TimeRange{Start: secs(day + 1), End: secs(day + 4)},
+			}, iterator.AutoSpan)
+			Expect(values(out[calc.Key()])).To(Equal(
+				[]float32{day + 11, day + 12, day + 13},
+			))
+		})
 
 		It("Should reduce the output of a point limit read", func(ctx SpecContext) {
 			create(ctx, "limited_fast", span(1, 100), seconds)
