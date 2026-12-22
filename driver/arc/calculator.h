@@ -14,6 +14,7 @@
 #include <exception>
 #include <functional>
 #include <future>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -25,7 +26,10 @@
 #include <utility>
 #include <vector>
 
+#include "absl/log/log.h"
+
 #include "client/cpp/arc/arc.h"
+#include "client/cpp/errors/errors.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/convert.h"
 #include "x/cpp/telem/frame.h"
@@ -44,12 +48,13 @@ namespace driver::arc {
 /// so that the Arc does not need the Core to compute them.
 class Calculator {
 public:
-    /// @brief returns the newest stored sample of a channel at or before at and each
-    /// later one, as common::samples_from does. It runs on a thread of its own that can
-    /// outlive the calculator, so it must own everything that it uses.
+    /// @brief returns the newest before stored samples of a channel at or before at and
+    /// each later one, as common::samples_from does. It runs on a thread of its own
+    /// that can outlive the calculator, so it must own everything that it uses.
     using ReadStored = std::function<std::pair<x::telem::Frame, x::errors::Error>(
         const ::arc::runtime::state::ChannelDigest &ch,
-        x::telem::Timestamp at
+        x::telem::Timestamp at,
+        size_t before
     )>;
 
     /// @brief where a calculator sends what it cannot compute.
@@ -87,17 +92,26 @@ private:
         const x::errors::Error &err
     )>
         report_error;
+    /// @brief the missing inputs of a join, by their index in it, each with why its
+    /// stored samples did not load yet, or none.
+    using MissingInputs = std::map<size_t, std::string>;
     /// @brief a loaded calculation and the channels it reads.
     struct Module {
         std::shared_ptr<::arc::runtime::Runtime> runtime;
         std::unordered_set<::arc::types::ChannelKey> reads;
         /// @brief the calculated channel.
         ::arc::types::ChannelKey channel = 0;
-        /// @brief the primary input of the calculation, whose clock times its results.
+        /// @brief the primary input of the calculation, whose clock times its results,
+        /// or 0 for a calculation that has a clock of its own or none.
         ::arc::types::ChannelKey primary = 0;
         /// @brief the clock of the newest series of primary that named one, or 0 before
-        /// the first and after a series that has the time of its group instead.
+        /// the first and after a series that has the time of its group instead. With
+        /// no primary, the calculation's own clock, or 0 for one that has none.
         ::arc::types::ChannelKey clock = 0;
+        /// @brief the time at which the join of the calculation has an output to make
+        /// with no further sample, or none. Shared with the join.
+        std::shared_ptr<std::optional<std::int64_t>>
+            wake = std::make_shared<std::optional<std::int64_t>>();
         /// @brief the name of the calculated channel.
         std::string name;
         /// @brief the name of the channel of each input of the calculation's join, or
@@ -106,8 +120,8 @@ private:
         /// @brief the computes with a missing input since the last output, up to
         /// MISSING_COMPUTES.
         size_t missing_computes = 0;
-        /// @brief the missing inputs that the warning shows, by their index in joined.
-        std::vector<size_t> shown;
+        /// @brief the missing inputs that the warning shows.
+        MissingInputs shown;
     };
     /// @brief the number of computes with a missing input and no output between them
     /// after which the warning shows. Before it, the inputs can still be starting.
@@ -121,10 +135,49 @@ private:
     bool used = false;
     /// @brief the inputs that the join of each calculation found missing during the
     /// running compute, once each, in input order. Shared with the joins.
-    std::shared_ptr<std::vector<std::set<size_t>>>
-        missing = std::make_shared<std::vector<std::set<size_t>>>();
+    std::shared_ptr<std::vector<MissingInputs>>
+        missing = std::make_shared<std::vector<MissingInputs>>();
     /// @brief true once the missing warning holds the state of this open.
     bool missing_sent = false;
+
+    /// @brief returns the key of the clock that a calculation of channel has when no
+    /// input leads all of its outputs: the key of the channel in its Core. No channel
+    /// or clock that a Core issues has a key that small.
+    static ::arc::types::ChannelKey own_clock(const ::arc::types::ChannelKey channel) {
+        return channel & ((1U << 20) - 1);
+    }
+
+    /// @brief the clock that a join with no primary sees for each time group of a local
+    /// writer, by the id of the writer and the position of the group.
+    std::map<std::pair<std::uint64_t, std::uint32_t>, ::arc::types::ChannelKey>
+        local_clocks;
+
+    /// @brief gives each series of frame that has the time of a group of a local writer
+    /// the clock of that group in local_clocks, and its time the same one. The keys
+    /// have the last node key, which no Core has.
+    void name_groups(x::telem::Frame &frame) {
+        if (frame.groups == nullptr) return;
+        const auto clock_of = [&](const std::uint32_t group) {
+            const auto next = 0xFFF00000U +
+                              static_cast<std::uint32_t>(this->local_clocks.size());
+            return this->local_clocks.try_emplace({frame.writer, group}, next)
+                .first->second;
+        };
+        for (size_t i = 0; i < frame.size(); i++)
+            if (const auto group = frame.groups->at(i); group != x::telem::NO_GROUP)
+                frame.series->at(i).clock = clock_of(group);
+        if (frame.times == nullptr) return;
+        for (auto &t: *frame.times)
+            if (t.group != x::telem::NO_GROUP) t.series.clock = clock_of(t.group);
+    }
+
+    /// @brief reports whether program has a join with no primary.
+    static bool is_automatic(const ::arc::program::Program &program) {
+        return std::ranges::any_of(program.nodes, [](const auto &n) {
+            return n.type == ::arc::stl::join::TYPE &&
+                   ::arc::stl::join::is_automatic(n);
+        });
+    }
 
     /// @brief returns the channel that feeds each input of the join node of program,
     /// or nothing when it has no join. The channel of input i is the channel of the on
@@ -155,7 +208,8 @@ private:
         const ReadStored &read,
         const std::vector<std::pair<size_t, ::arc::runtime::state::ChannelDigest>>
             &reads,
-        const x::telem::Timestamp at
+        const x::telem::Timestamp at,
+        const size_t before
     ) {
         std::vector<::arc::stl::join::Stored> out;
         out.reserve(reads.size());
@@ -163,9 +217,14 @@ private:
             auto &s = out.emplace_back();
             s.input = input;
             try {
-                auto [frame, err] = read(ch, at);
+                auto [frame, err] = read(ch, at, before);
+                // A calculation of a channel that stores no samples has no history.
+                if (err.matches(x::errors::UNSUPPORTED)) continue;
                 if (err) {
                     s.err = err;
+                    const auto kind = synnax::errors::classify(err);
+                    s.retry = kind == synnax::errors::Kind::TRANSIENT ||
+                              kind == synnax::errors::Kind::INTERRUPTED;
                     continue;
                 }
                 for (const auto &[key, series]: frame) {
@@ -203,7 +262,9 @@ private:
         const std::string &calculated,
         const std::vector<::arc::types::ChannelKey> &channels,
         const std::set<::arc::types::ChannelKey> &calculated_keys,
-        const std::shared_ptr<std::vector<std::set<size_t>>> &missing,
+        const std::shared_ptr<std::vector<MissingInputs>> &missing,
+        const ::arc::types::ChannelKey clock,
+        const std::shared_ptr<std::optional<std::int64_t>> &wake,
         std::vector<std::string> &names
     ) const {
         if (channels.empty()) return {nullptr, x::errors::NIL};
@@ -234,18 +295,31 @@ private:
             if (!it->second.is_virtual && !calculated_keys.contains(it->second.key))
                 stored[i] = it->second;
         }
+        // Why the read of each input that the join reads again failed.
+        auto causes = std::make_shared<MissingInputs>();
         ::arc::stl::join::ModuleConfig join_cfg{
             .load = nullptr,
+            .retry_interval = common::unlimited_retry_config(calculated).max_interval,
             .failed = nullptr,
-            .missing = [missing, calc](const std::span<const size_t> inputs) {
-                (*missing)[calc].insert(inputs.begin(), inputs.end());
-            },
+            .missing =
+                [missing, causes, calc](const std::span<const size_t> inputs) {
+                    for (const auto i: inputs) {
+                        const auto cause = causes->find(i);
+                        (*missing)[calc][i] = cause == causes->end() ? ""
+                                                                     : cause->second;
+                    }
+                },
+            .clock = clock,
+            .now = now,
+            .wake = [wake](const std::optional<std::int64_t> at) { *wake = at; },
         };
         if (this->hooks.read)
-            join_cfg.load = [read = this->hooks.read, stored](
+            join_cfg.load = [read = this->hooks.read, stored, causes](
                                 const std::vector<size_t> &loads,
-                                const x::telem::Timestamp at
+                                const x::telem::Timestamp at,
+                                const size_t before
                             ) {
+                causes->clear();
                 std::promise<std::vector<::arc::stl::join::Stored>> promise;
                 auto result = promise.get_future();
                 std::vector<std::pair<size_t, ::arc::runtime::state::ChannelDigest>>
@@ -260,20 +334,36 @@ private:
                 std::thread([read,
                              reads = std::move(reads),
                              at,
+                             before,
                              promise = std::move(promise)]() mutable {
-                    promise.set_value(read_all(read, reads, at));
+                    promise.set_value(read_all(read, reads, at, before));
                 }).detach();
                 return result;
             };
-        if (this->hooks.warn)
-            join_cfg.failed = [warn = this->hooks.warn,
-                               calculated,
-                               names](const size_t input, const x::errors::Error &err) {
-                auto description = calculated + " holds no stored sample of " +
-                                   names[input] + " until its first live sample.";
-                if (!err.data().empty()) description += " " + err.data();
-                warn({"Failed to load calculation inputs", description});
-            };
+        join_cfg.failed = [warn = this->hooks.warn,
+                           calculated,
+                           names,
+                           causes,
+                           logged = MissingInputs()](
+                              const size_t input,
+                              const x::errors::Error &err,
+                              const bool retry
+                          ) mutable {
+            if (retry) {
+                (*causes)[input] = err.data();
+                auto &last = logged[input];
+                if (last == err.message()) return;
+                last = err.message();
+                LOG(WARNING) << "[arc] failed to load the stored samples of "
+                             << names[input] << " for " << calculated << ": " << err;
+                return;
+            }
+            if (!warn) return;
+            auto description = calculated + " holds no stored sample of " +
+                               names[input] + " until its first live sample.";
+            if (!err.data().empty()) description += " " + err.data();
+            warn({"Failed to load calculation inputs", description});
+        };
         return {
             std::make_shared<::arc::stl::join::Module>(std::move(join_cfg)),
             x::errors::NIL
@@ -289,7 +379,7 @@ private:
         std::set<::arc::types::ChannelKey> calculated_keys;
         for (const auto &c: this->calculations)
             calculated_keys.insert(c.channel);
-        auto missing = std::make_shared<std::vector<std::set<size_t>>>(
+        auto missing = std::make_shared<std::vector<MissingInputs>>(
             this->calculations.size()
         );
         // A runtime sends the time of an output with no index beside its channels only
@@ -312,16 +402,20 @@ private:
             auto name = calculated.empty() ? std::to_string(c.channel)
                                            : calculated[0].name;
             std::vector<std::string> joined;
+            const auto clock = is_automatic(c.program) ? own_clock(c.channel) : 0;
+            auto wake = std::make_shared<std::optional<std::int64_t>>();
             auto [join, join_err] = this->join_module(
                 i,
                 name,
                 join_channels(c.program),
                 calculated_keys,
                 missing,
+                clock,
+                wake,
                 joined
             );
             if (join_err) return join_err;
-            if (c.primary != 0) timed.insert(c.channel);
+            if (c.primary != 0 || clock != 0) timed.insert(c.channel);
             runtime_cfg.program = c.program;
             runtime_cfg.sample_time = true;
             runtime_cfg.inputs_joined = join != nullptr;
@@ -346,8 +440,9 @@ private:
                 {std::move(rt),
                  std::move(reads),
                  c.channel,
-                 c.primary,
-                 0,
+                 clock == 0 ? c.primary : 0,
+                 clock,
+                 std::move(wake),
                  std::move(name),
                  std::move(joined)}
             );
@@ -365,10 +460,11 @@ private:
     [[nodiscard]] common::Warning missing_warning() const {
         std::string description;
         for (const auto &m: this->modules)
-            for (const auto input: m.shown) {
+            for (const auto &[input, cause]: m.shown) {
                 if (!description.empty()) description += ' ';
                 description += m.joined[input] + " has no value yet, so " + m.name +
                                " has no output.";
+                if (!cause.empty()) description += " " + cause;
             }
         if (description.empty()) return {};
         return {"Input has no value", description};
@@ -379,6 +475,7 @@ private:
     /// @returns whether that series has the time of its group instead of a clock, as a
     /// frame that a local writer published.
     static bool follow_primary(Module &m, const x::telem::Frame &frame) {
+        if (m.primary == 0) return false;
         auto grouped = false;
         for (size_t i = 0; i < frame.size(); i++) {
             if (frame.channels->at(i) != m.primary) continue;
@@ -535,10 +632,29 @@ public:
         return this->open();
     }
 
+    /// @brief returns the time of the steady clock, in nanoseconds, which wakes_at and
+    /// the joins use.
+    static std::int64_t now() {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(
+                   std::chrono::steady_clock::now().time_since_epoch()
+        )
+            .count();
+    }
+
+    /// @brief returns the time of now at which a calculation has an output to make with
+    /// no further sample, or none. The caller then computes with an empty frame.
+    [[nodiscard]] std::optional<std::int64_t> wakes_at() const {
+        std::optional<std::int64_t> at;
+        for (const auto &m: this->modules)
+            if (m.wake->has_value() && (!at.has_value() || **m.wake < *at))
+                at = *m.wake;
+        return at;
+    }
+
     /// @brief adds to frame the series of each calculated channel that its inputs in
     /// frame let it compute, and the time of each to the times of frame. A calculation
     /// reads the series that the ones before it added. A calculation with no input in
-    /// frame does not run.
+    /// frame does not run, unless its time to wake has come.
     void compute(x::telem::Frame &frame) {
         this->used = true;
         auto changed = false;
@@ -546,7 +662,7 @@ public:
         for (size_t i = 0; i < this->modules.size(); i++) {
             auto &m = this->modules[i];
             const auto &reads = m.reads;
-            auto read = false;
+            auto read = m.wake->has_value() && **m.wake <= now();
             for (const auto [key, _]: frame)
                 if (reads.contains(key)) {
                     read = true;
@@ -554,9 +670,10 @@ public:
                 }
             if (!read) continue;
             const auto grouped = follow_primary(m, frame);
-            const auto in = frame.keep([&reads](const ::arc::types::ChannelKey key) {
+            auto in = frame.keep([&reads](const ::arc::types::ChannelKey key) {
                 return reads.contains(key);
             });
+            if (m.primary == 0 && m.clock != 0) this->name_groups(in);
             auto &missing = (*this->missing)[i];
             missing.clear();
             const auto output = add_result(m, frame, m.runtime->compute(in), grouped);
@@ -570,10 +687,8 @@ public:
             }
             if (missing.empty()) continue;
             if (m.missing_computes < MISSING_COMPUTES) m.missing_computes++;
-            if (m.missing_computes < MISSING_COMPUTES ||
-                std::ranges::equal(missing, m.shown))
-                continue;
-            m.shown.assign(missing.begin(), missing.end());
+            if (m.missing_computes < MISSING_COMPUTES || missing == m.shown) continue;
+            m.shown = missing;
             changed = true;
         }
         // A new open sends its state once, so that it replaces the warning of the

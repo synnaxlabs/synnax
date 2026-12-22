@@ -1,0 +1,554 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+#include <algorithm>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <limits>
+#include <random>
+#include <string>
+#include <vector>
+
+#include "gtest/gtest.h"
+#include "nlohmann/json.hpp"
+
+#include "x/cpp/telem/data_type.h"
+#include "x/cpp/telem/series.h"
+#include "x/cpp/telem/telem.h"
+#include "x/cpp/testutil/testutil.h"
+
+#include "arc/cpp/stl/join/join.h"
+
+namespace arc::stl::join {
+namespace {
+constexpr std::int64_t SECOND = x::telem::SECOND.nanoseconds();
+constexpr std::int64_t FOREVER = std::numeric_limits<std::int64_t>::max();
+
+/// @brief the samples of one input, each with the value of its position.
+struct Samples {
+    std::vector<std::int64_t> stamps;
+    std::vector<std::uint32_t> clocks;
+    std::vector<std::uint64_t> numbers;
+};
+
+/// @brief one output: its stamp, the position of the sample of each input, and its
+/// alignment.
+struct Joined {
+    std::int64_t stamp;
+    std::vector<int> samples;
+    std::uint64_t number;
+
+    bool operator==(const Joined &) const = default;
+};
+
+std::int64_t parse_stamp(const nlohmann::json &j) {
+    return std::stoll(j.get<std::string>());
+}
+
+std::uint64_t parse_number(const nlohmann::json &j) {
+    return std::stoull(j.get<std::string>());
+}
+
+/// @brief returns samples whose alignments follow start.
+Samples numbered(
+    const std::uint32_t clock,
+    const std::uint64_t start,
+    std::vector<std::int64_t> stamps
+) {
+    Samples s{.stamps = std::move(stamps), .clocks = {}, .numbers = {}};
+    for (size_t k = 0; k < s.stamps.size(); k++) {
+        s.clocks.push_back(clock);
+        s.numbers.push_back(start + k);
+    }
+    return s;
+}
+
+struct Fixture {
+    std::int64_t now = 0;
+    std::unique_ptr<Join> join;
+
+    explicit Fixture(const size_t n, const std::vector<bool> &arrival = {}) {
+        Config cfg{
+            .inputs = {},
+            .primary = AUTOMATIC,
+            .now = [this] { return this->now; },
+        };
+        for (size_t i = 0; i < n; i++)
+            cfg.inputs.push_back({
+                .data_type = x::telem::FLOAT64_T,
+                .arrival_timed = i < arrival.size() && arrival[i],
+            });
+        auto [j, err] = Join::create(cfg);
+        EXPECT_NIL(err);
+        this->join = std::move(j);
+    }
+
+    Fixture(const Fixture &) = delete;
+    Fixture &operator=(const Fixture &) = delete;
+
+    /// @brief pushes the samples of s from from to to, in a push for each stretch of
+    /// alignments on one clock.
+    void push(
+        const size_t i,
+        const Samples &s,
+        size_t from,
+        const size_t to,
+        const bool load = false
+    ) const {
+        while (from < to) {
+            auto end = from + 1;
+            while (end < to && s.numbers[end] == s.numbers[end - 1] + 1 &&
+                   s.clocks[end] == s.clocks[from])
+                end++;
+            std::vector<double> values;
+            std::vector<x::telem::Timestamp> stamps;
+            for (auto k = from; k < end; k++) {
+                values.push_back(static_cast<double>(k));
+                stamps.emplace_back(s.stamps[k]);
+            }
+            const x::telem::Series data(values);
+            x::telem::Series time(stamps);
+            time.alignment = x::telem::Alignment(s.numbers[from]);
+            time.clock = s.clocks[from];
+            EXPECT_NIL(
+                load ? this->join->load(i, data, time) : this->join->push(i, data, time)
+            );
+            from = end;
+        }
+    }
+
+    /// @brief calls next at each wake before t.
+    void wake_until(const std::int64_t t, Output &out) {
+        while (true) {
+            const auto wake = this->join->wake();
+            if (!wake.has_value() || *wake >= t) return;
+            ASSERT_GT(*wake, this->now);
+            this->now = *wake;
+            this->join->next(FOREVER, out);
+        }
+    }
+};
+
+/// @brief returns the samples of out, and checks that the time range of each run spans
+/// its own samples.
+std::vector<Joined> joined(const Output &out) {
+    std::vector<Joined> all;
+    for (size_t r = 0; r < out.count; r++) {
+        const auto &run = out.runs[r];
+        EXPECT_EQ(run.time_range.start.nanoseconds(), run.stamps.front());
+        EXPECT_EQ(run.time_range.end.nanoseconds(), run.stamps.back() + 1);
+        for (size_t k = 0; k < run.stamps.size(); k++) {
+            Joined o{
+                .stamp = run.stamps[k],
+                .samples = {},
+                .number = run.alignment.uint64() + k
+            };
+            for (const auto &v: run.values) {
+                double value = 0;
+                std::memcpy(&value, v.data() + k * sizeof(double), sizeof(double));
+                o.samples.push_back(static_cast<int>(value));
+            }
+            all.push_back(o);
+        }
+    }
+    return all;
+}
+
+std::vector<Joined> parse_outputs(const nlohmann::json &j) {
+    std::vector<Joined> all;
+    for (const auto &o: j)
+        all.push_back({
+            .stamp = parse_stamp(o["stamp"]),
+            .samples = o["samples"].get<std::vector<int>>(),
+            .number = parse_number(o["number"]),
+        });
+    return all;
+}
+
+/// @brief fails at the first output that differs, as a diff of all is too long.
+void expect_outputs(const std::vector<Joined> &got, const std::vector<Joined> &want) {
+    for (size_t k = 0; k < std::min(got.size(), want.size()); k++) {
+        ASSERT_EQ(got[k].stamp, want[k].stamp) << "output " << k;
+        ASSERT_EQ(got[k].samples, want[k].samples) << "output " << k;
+        ASSERT_EQ(got[k].number, want[k].number) << "output " << k;
+    }
+    ASSERT_EQ(got.size(), want.size());
+}
+
+nlohmann::json cases(const std::string &path) {
+    std::ifstream file(path);
+    EXPECT_TRUE(file.is_open()) << path;
+    return nlohmann::json::parse(file)["cases"];
+}
+
+/// @brief the shared cases that start at the first sample, which a live join can take.
+struct LeadCase {
+    std::string name;
+    std::vector<Samples> inputs;
+    std::vector<Joined> outputs;
+    /// @brief the stamps of all inputs in order.
+    std::vector<std::int64_t> stamps;
+};
+
+std::vector<LeadCase> lead_cases() {
+    const auto *model = std::getenv("LEAD_MODEL");
+    std::vector<LeadCase> all;
+    for (const auto &c: cases(model != nullptr ? model : "x/testdata/hold/lead.json")) {
+        if (!c.value("from", "").empty()) continue;
+        LeadCase lead{
+            .name = c["name"],
+            .inputs = {},
+            .outputs = parse_outputs(c["outputs"]),
+            .stamps = {},
+        };
+        for (const auto &in: c["inputs"]) {
+            Samples s{
+                .stamps = {},
+                .clocks = in["clocks"].get<std::vector<std::uint32_t>>(),
+                .numbers = {},
+            };
+            for (const auto &t: in["stamps"])
+                s.stamps.push_back(parse_stamp(t));
+            for (const auto &n: in["numbers"])
+                s.numbers.push_back(parse_number(n));
+            lead.stamps.insert(lead.stamps.end(), s.stamps.begin(), s.stamps.end());
+            lead.inputs.push_back(std::move(s));
+        }
+        std::ranges::sort(lead.stamps);
+        const auto rest = std::ranges::unique(lead.stamps);
+        lead.stamps.erase(rest.begin(), rest.end());
+        all.push_back(std::move(lead));
+    }
+    EXPECT_FALSE(all.empty());
+    return all;
+}
+}
+
+/// @brief it should make the outputs of each case that the Go join shares, when each
+/// sample arrives at its stamp.
+TEST(AutomaticConformance, StreamsEachLeadCase) {
+    for (const auto &c: lead_cases()) {
+        SCOPED_TRACE(c.name);
+        Fixture f(c.inputs.size());
+        f.now = c.stamps.front();
+        std::vector<size_t> next(c.inputs.size(), 0);
+        Output out;
+        for (const auto t: c.stamps) {
+            f.wake_until(t, out);
+            f.now = t;
+            for (size_t i = 0; i < c.inputs.size(); i++) {
+                const auto &s = c.inputs[i];
+                auto to = next[i];
+                while (to < s.stamps.size() && s.stamps[to] == t)
+                    to++;
+                f.push(i, s, next[i], to);
+                next[i] = to;
+            }
+            f.join->next(FOREVER, out);
+        }
+        f.wake_until(FOREVER, out);
+        expect_outputs(joined(out), c.outputs);
+    }
+}
+
+/// @brief it should make the outputs of each case that the Go join shares, when the
+/// samples of all inputs arrive in frames.
+TEST(AutomaticConformance, JoinsTheFramesOfEachLeadCase) {
+    for (const auto &c: lead_cases())
+        for (const size_t size: {7, 300}) {
+            SCOPED_TRACE(c.name + " in frames of " + std::to_string(size));
+            Fixture f(c.inputs.size());
+            std::vector<size_t> next(c.inputs.size(), 0);
+            Output out;
+            for (size_t k = 0; k < c.stamps.size(); k += size) {
+                const auto last = c.stamps[std::min(k + size, c.stamps.size()) - 1];
+                for (size_t i = 0; i < c.inputs.size(); i++) {
+                    const auto &s = c.inputs[i];
+                    auto to = next[i];
+                    while (to < s.stamps.size() && s.stamps[to] <= last)
+                        to++;
+                    f.push(i, s, next[i], to);
+                    next[i] = to;
+                }
+                f.join->next(FOREVER, out);
+            }
+            f.wake_until(FOREVER, out);
+            expect_outputs(joined(out), c.outputs);
+        }
+}
+
+/// @brief it should give the answer of each live case that the Go join shares.
+TEST(AutomaticConformance, GivesTheAnswerOfEachLiveCase) {
+    for (const auto &c: cases("x/testdata/hold/lead_live.json")) {
+        SCOPED_TRACE(c["name"].get<std::string>());
+        const auto &starts = c["starts"];
+        Fixture f(starts.size());
+        std::vector<Samples> pushed;
+        for (size_t i = 0; i < starts.size(); i++)
+            pushed.push_back(numbered(0, 0, {}));
+        for (size_t s = 0; s < c["steps"].size(); s++) {
+            SCOPED_TRACE("step " + std::to_string(s));
+            const auto &step = c["steps"][s];
+            if (step.contains("push")) {
+                const auto &p = step["push"];
+                f.now = parse_stamp(p["at"]);
+                const auto i = p["input"].get<size_t>();
+                auto stamps = pushed[i].stamps;
+                const auto from = stamps.size();
+                for (const auto &t: p["stamps"])
+                    stamps.push_back(parse_stamp(t));
+                pushed[i] = numbered(
+                    static_cast<std::uint32_t>(i + 1),
+                    parse_number(starts[i]),
+                    stamps
+                );
+                f.push(i, pushed[i], from, stamps.size());
+                continue;
+            }
+            const auto &want = step["next"];
+            f.now = parse_stamp(want["at"]);
+            Output out;
+            f.join->next(FOREVER, out);
+            expect_outputs(joined(out), parse_outputs(want["outputs"]));
+            std::vector<size_t> missing;
+            if (want.contains("missing"))
+                missing = want["missing"].get<std::vector<size_t>>();
+            EXPECT_EQ(out.missing, missing);
+            const auto wake = f.join->wake();
+            const auto at = want.value("wake", "");
+            ASSERT_EQ(wake.has_value(), !at.empty());
+            if (wake.has_value()) EXPECT_EQ(*wake, std::stoll(at));
+        }
+    }
+}
+
+/// @brief it should start a new domain at sample 0 where the numbers of inputs on one
+/// clock pass the last sample index.
+TEST(Automatic, StartsANewDomainPastTheLastSampleIndex) {
+    std::vector<std::int64_t> stamps;
+    for (std::int64_t k = 1; k <= 2000; k++)
+        stamps.push_back(k * x::telem::MILLISECOND.nanoseconds());
+    const auto domain = std::uint64_t{7} << 32;
+    Fixture probe(2);
+    const auto one = numbered(1, domain, {1});
+    probe.push(0, one, 0, 1);
+    probe.push(1, one, 0, 1);
+    Output first;
+    probe.join->next(FOREVER, first);
+    const auto index = joined(first)[0].number & 0xffffffff;
+    const auto in = numbered(1, domain | (0x100000000 - index - 1000), stamps);
+    Fixture f(2);
+    f.push(0, in, 0, stamps.size());
+    f.push(1, in, 0, stamps.size());
+    Output out;
+    f.join->next(FOREVER, out);
+    const auto got = joined(out);
+    ASSERT_EQ(got.size(), 2000);
+    ASSERT_EQ(out.count, 2);
+    EXPECT_EQ(got[999].number & 0xffffffff, 0xffffffff);
+    EXPECT_EQ(got[1000].number & 0xffffffff, 0);
+    EXPECT_NE(got[1000].number >> 32, got[999].number >> 32);
+}
+
+/// @brief it should not hold more than MOST samples behind a lead that stopped.
+TEST(Automatic, HoldsNoMoreThanMostBehindALeadThatStopped) {
+    std::vector<std::int64_t> lead;
+    std::vector<std::int64_t> other;
+    for (std::int64_t k = 0; k < 100'000; k++) {
+        if (k < 1000) lead.push_back(SECOND + k * 1000);
+        other.push_back(SECOND + k * 1000 + 1);
+    }
+    const auto a = numbered(1, 0, lead);
+    const auto b = numbered(2, 0, other);
+    Fixture f(2);
+    f.now = SECOND;
+    f.push(0, a, 0, 1000);
+    f.push(1, b, 0, 1000);
+    Output out;
+    f.join->next(FOREVER, out);
+    // The first input leads from its third sample on, and before that each sample of
+    // both from the first of the second input on makes an output.
+    EXPECT_EQ(joined(out).size(), 3 + 998);
+    out.reset();
+    f.push(1, b, 1000, 60'000);
+    f.join->next(FOREVER, out);
+    EXPECT_EQ(out.count, 0);
+    f.push(1, b, 60'000, 100'000);
+    f.join->next(FOREVER, out);
+    EXPECT_GT(joined(out).size(), 100'000 - 1000 - MOST - 2);
+}
+
+/// @brief it should give the newest value of an arrival-timed input, which makes no
+/// output.
+TEST(Automatic, GivesTheNewestValueOfAnArrivalTimedInput) {
+    Fixture f(3, {false, true, false});
+    const auto in = numbered(4, std::uint64_t{1} << 32, {SECOND, SECOND + 1});
+    f.push(0, in, 0, 1);
+    f.push(2, in, 0, 1);
+    Output out;
+    f.join->next(FOREVER, out);
+    EXPECT_EQ(out.count, 0);
+    EXPECT_EQ(out.missing, std::vector<size_t>{1});
+    out.reset();
+    f.push(1, numbered(0, 0, {0, 0}), 1, 2);
+    f.join->next(FOREVER, out);
+    EXPECT_EQ(out.count, 0);
+    f.push(0, in, 1, 2);
+    f.push(2, in, 1, 2);
+    f.join->next(FOREVER, out);
+    const auto got = joined(out);
+    ASSERT_EQ(got.size(), 1);
+    EXPECT_EQ(got[0].stamp, SECOND + 1);
+    EXPECT_EQ(got[0].samples, (std::vector{1, 1, 1}));
+}
+
+/// @brief it should give no output to a stored sample that loads after a push.
+TEST(Automatic, GivesNoOutputToASampleThatLoadsAfterAPush) {
+    Fixture f(2);
+    f.now = 10 * SECOND;
+    const auto in = numbered(2, 0, {5 * SECOND, 7 * SECOND, 10 * SECOND});
+    f.push(1, in, 2, 3);
+    f.push(1, in, 0, 2, true);
+    f.push(0, numbered(1, 0, {6 * SECOND, 11 * SECOND}), 0, 2);
+    Output out;
+    f.join->next(FOREVER, out);
+    const auto got = joined(out);
+    ASSERT_EQ(got.size(), 3);
+    EXPECT_EQ(got[0].stamp, 6 * SECOND);
+    EXPECT_EQ(got[0].samples, (std::vector{0, 0}));
+    EXPECT_EQ(got[1].stamp, 10 * SECOND);
+    EXPECT_EQ(got[1].samples, (std::vector{0, 2}));
+    EXPECT_EQ(got[2].stamp, 11 * SECOND);
+    EXPECT_EQ(got[2].samples, (std::vector{1, 2}));
+}
+
+/// @brief it should give one output for each stamp of two live inputs of one task.
+TEST(Automatic, GivesOneOutputForEachStampOfOneTask) {
+    constexpr int COUNT = 400;
+    constexpr int FRAME = 40;
+    std::vector<std::int64_t> stamps(COUNT);
+    for (int k = 0; k < COUNT; k++)
+        stamps[k] = (1 + k) * x::telem::MILLISECOND.nanoseconds();
+    const auto in = numbered(1, 0, stamps);
+    Fixture f(2);
+    Output out;
+    for (int from = 0; from < COUNT; from += FRAME) {
+        f.now = stamps[from + FRAME - 1];
+        f.push(0, in, from, from + FRAME);
+        f.push(1, in, from, from + FRAME);
+        f.join->next(FOREVER, out);
+    }
+    const auto got = joined(out);
+    ASSERT_EQ(got.size(), COUNT);
+    for (int k = 0; k < COUNT; k++) {
+        EXPECT_EQ(got[k].stamp, stamps[k]);
+        EXPECT_EQ(got[k].samples, (std::vector{k, k}));
+    }
+}
+
+/// @brief it should take the median of the last 16 intervals of an input, whatever
+/// their order, as a sort of them gives it.
+TEST(Automatic, TakesTheMedianOfTheLastRandomIntervals) {
+    constexpr std::int64_t MS = x::telem::MILLISECOND.nanoseconds();
+    std::mt19937_64 random(16);
+    for (int round = 0; round < 20; round++) {
+        SCOPED_TRACE("round " + std::to_string(round));
+        // The first input leads while its median is at most 140 ms, 1.4 times that of
+        // the second, and its intervals are on both sides of that.
+        std::vector<std::int64_t> uneven, even;
+        for (auto t = SECOND; uneven.size() < 300;
+             t += 100 * MS + static_cast<std::int64_t>(random() % (80 * MS)))
+            uneven.push_back(t);
+        for (std::int64_t k = 0; k < 420; k++)
+            even.push_back(SECOND + 1 + k * 100 * MS);
+        const std::vector inputs{numbered(1, 0, uneven), numbered(2, 0, even)};
+        auto stamps = uneven;
+        stamps.insert(stamps.end(), even.begin(), even.end());
+        std::ranges::sort(stamps);
+        // Both inputs run up to here.
+        const auto last = std::min(uneven.back(), even.back());
+
+        Fixture f(2);
+        f.now = SECOND;
+        Output out;
+        std::vector<size_t> next(2, 0);
+        std::vector<std::int64_t> want;
+        int first_leads = 0;
+        for (const auto t: stamps) {
+            if (t > last) break;
+            f.wake_until(t, out);
+            f.now = t;
+            for (size_t i = 0; i < 2; i++)
+                if (next[i] < inputs[i].stamps.size() &&
+                    inputs[i].stamps[next[i]] == t) {
+                    f.push(i, inputs[i], next[i], next[i] + 1);
+                    next[i]++;
+                }
+            f.join->next(FOREVER, out);
+
+            // From 2 intervals of each input on, the rule gives one lead.
+            if (next[0] < 3 || next[1] < 3) continue;
+            std::vector<std::int64_t> gaps;
+            for (auto k = next[0] - 1; k > 0 && gaps.size() < 16; k--)
+                gaps.push_back(uneven[k] - uneven[k - 1]);
+            std::ranges::sort(gaps);
+            const auto low = gaps[(gaps.size() - 1) / 2];
+            const auto median = low + (gaps[gaps.size() / 2] - low) / 2;
+            const bool leads = 5 * median <= 7 * 100 * MS;
+            first_leads += leads;
+            if (t == (leads ? uneven[next[0] - 1] : even[next[1] - 1]))
+                want.push_back(t);
+        }
+        f.wake_until(FOREVER, out);
+        ASSERT_GT(first_leads, 0);
+        ASSERT_FALSE(want.empty());
+        std::vector<std::int64_t> got;
+        for (const auto &o: joined(out))
+            if (o.stamp >= want.front() && o.stamp < last) got.push_back(o.stamp);
+        while (want.back() >= last)
+            want.pop_back();
+        EXPECT_EQ(got, want);
+    }
+}
+
+/// @brief it should put the parts that load after a push in their order before it.
+TEST(Automatic, PutsPartsThatLoadAfterAPushInOrder) {
+    constexpr auto HALF = SECOND / 2;
+    Fixture f(2);
+    f.now = 10 * SECOND;
+    const auto in = numbered(2, 0, {2 * HALF, 3 * HALF, 4 * HALF, 5 * HALF, 6 * HALF});
+    f.push(1, in, 4, 5);
+    f.push(1, in, 0, 2, true);
+    f.push(1, in, 2, 4, true);
+    f.push(0, numbered(1, 0, {11 * HALF / 2}), 0, 1);
+    Output out;
+    f.join->next(FOREVER, out);
+    // The intervals of one part are too few for input 1 to lead at 2.75 s.
+    const auto got = joined(out);
+    ASSERT_EQ(got.size(), 1);
+    EXPECT_EQ(got[0].stamp, 6 * HALF);
+    EXPECT_EQ(got[0].samples, (std::vector{0, 4}));
+}
+
+/// @brief it should refuse a join with no primary that has no clock, or only
+/// arrival-timed inputs.
+TEST(Automatic, RefusesAConfigThatIsNotComplete) {
+    Config cfg{
+        .inputs = {{.data_type = x::telem::FLOAT64_T}},
+        .primary = AUTOMATIC,
+        .now = nullptr,
+    };
+    ASSERT_OCCURRED_AS_P(Join::create(cfg), x::errors::VALIDATION);
+    cfg.now = [] { return std::int64_t{0}; };
+    cfg.inputs[0].arrival_timed = true;
+    ASSERT_OCCURRED_AS_P(Join::create(cfg), x::errors::VALIDATION);
+}
+}

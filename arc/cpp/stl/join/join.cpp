@@ -19,12 +19,6 @@ namespace {
 constexpr std::int64_t STAMP_MAX = std::numeric_limits<std::int64_t>::max();
 constexpr size_t PREFIX = sizeof(std::uint32_t);
 
-/// @brief returns the end of a time range whose last stamp is stamp.
-std::int64_t after(const std::int64_t stamp) {
-    if (stamp == STAMP_MAX) return stamp;
-    return stamp + 1;
-}
-
 /// @brief returns the size of the variable-density sample at the start of b, with its
 /// length prefix, or 0 when b holds no whole sample.
 size_t variable_sample(const std::byte *b, const size_t size) {
@@ -36,14 +30,16 @@ size_t variable_sample(const std::byte *b, const size_t size) {
 }
 
 /// @brief returns how many stamps of ts, from the first, each follow the one before
-/// them. When added is true, the first stamp must also follow last.
+/// them. When added is true, the first stamp must also follow last, or repeat it when
+/// repeats is true.
 size_t ordered(
     const std::int64_t *ts,
     const size_t n,
     const std::int64_t last,
-    const bool added
+    const bool added,
+    const bool repeats
 ) {
-    if (n == 0 || (added && ts[0] <= last)) return 0;
+    if (n == 0 || (added && (ts[0] < last || (ts[0] == last && !repeats)))) return 0;
     for (size_t k = 1; k < n; k++)
         if (ts[k] <= ts[k - 1]) return k;
     return n;
@@ -79,12 +75,17 @@ x::errors::Error invalid(const std::string &msg) {
 }
 }
 
+std::int64_t Join::after(const std::int64_t stamp) {
+    if (stamp == STAMP_MAX) return stamp;
+    return stamp + 1;
+}
+
 Join::Join(std::vector<In> inputs, const size_t primary):
     inputs(std::move(inputs)), primary(primary) {}
 
 std::pair<std::unique_ptr<Join>, x::errors::Error> Join::create(Config cfg) {
     if (cfg.inputs.empty()) return {nullptr, invalid("join needs at least one input")};
-    if (cfg.primary >= cfg.inputs.size())
+    if (cfg.primary != AUTOMATIC && cfg.primary >= cfg.inputs.size())
         return {
             nullptr,
             invalid(
@@ -115,11 +116,12 @@ std::pair<std::unique_ptr<Join>, x::errors::Error> Join::create(Config cfg) {
         j.density = in.data_type.is_variable() ? 0 : in.data_type.density();
         j.arrival_timed = in.arrival_timed;
         j.held.resize(j.density);
+        j.aligned = i == cfg.primary || cfg.primary == AUTOMATIC;
     }
-    return {
-        std::unique_ptr<Join>(new Join(std::move(inputs), cfg.primary)),
-        x::errors::NIL
-    };
+    auto join = std::unique_ptr<Join>(new Join(std::move(inputs), cfg.primary));
+    if (cfg.primary == AUTOMATIC)
+        if (auto err = join->automate(cfg)) return {nullptr, err};
+    return {std::move(join), x::errors::NIL};
 }
 
 x::errors::Error
@@ -163,6 +165,8 @@ Join::push(const size_t i, const x::telem::Series &data, const x::telem::Series 
         in.pushed_from = in.stamps[from];
         in.pushed = true;
     }
+    if (this->automatic && !t.empty())
+        this->automatic->inputs[i].arrive(this->automatic->now());
     return x::errors::NIL;
 }
 
@@ -192,6 +196,15 @@ void Join::load_before_push(
         in.data.begin() + static_cast<std::ptrdiff_t>(cut),
         in.data.end()
     );
+    std::vector<std::uint64_t> alignments;
+    std::vector<std::uint32_t> clocks;
+    if (in.aligned) {
+        const auto from = static_cast<std::ptrdiff_t>(at);
+        alignments.assign(in.alignments.begin() + from, in.alignments.end());
+        clocks.assign(in.clocks.begin() + from, in.clocks.end());
+        in.alignments.resize(at);
+        in.clocks.resize(at);
+    }
     std::vector<size_t> offsets;
     if (in.density == 0)
         offsets.assign(
@@ -204,9 +217,15 @@ void Join::load_before_push(
     in.added = in.full || at > in.first;
     if (in.added) in.last = at > in.first ? in.stamps.back() : in.held_stamp;
     this->add(i, data, t, count);
+    if (in.added) {
+        in.loaded_to = in.last;
+        in.loaded = true;
+    }
     const auto moved = in.data.size();
     in.stamps.insert(in.stamps.end(), stamps.begin(), stamps.end());
     in.data.insert(in.data.end(), bytes.begin(), bytes.end());
+    in.alignments.insert(in.alignments.end(), alignments.begin(), alignments.end());
+    in.clocks.insert(in.clocks.end(), clocks.begin(), clocks.end());
     for (const auto offset: offsets)
         in.offsets.push_back(offset - cut + moved);
     in.last = last;
@@ -226,6 +245,7 @@ void Join::add(
     auto last = in.last;
     auto added = in.added;
     const auto alignment = t.alignment.uint64();
+    const bool timed = this->automatic != nullptr;
     // pos is the byte of data where sample k starts, and kept the byte where the run
     // that follows the last skip starts, which add appends at the next skip or at the
     // end.
@@ -233,14 +253,18 @@ void Join::add(
     size_t kept = 0;
     size_t first = 0;
     if (in.density > 0) {
-        first = ordered(ts, count, last, added);
+        first = ordered(ts, count, last, added, this->repeats(in, last));
         pos = first * in.density;
         kept = pos;
         in.stamps.insert(in.stamps.end(), ts, ts + first);
         in.data.insert(in.data.end(), bytes, bytes + pos);
-        if (i == this->primary)
+        if (in.aligned) {
+            const auto from = in.alignments.size();
+            in.alignments.resize(from + first);
             for (size_t k = 0; k < first; k++)
-                in.alignments.push_back(alignment + k);
+                in.alignments[from + k] = alignment + k;
+        }
+        if (timed) in.clocks.insert(in.clocks.end(), first, t.clock);
         if (first > 0) {
             last = ts[first - 1];
             added = true;
@@ -250,7 +274,7 @@ void Join::add(
         size_t next = pos + in.density;
         if (in.density == 0) next = pos + variable_sample(bytes + pos, n_bytes - pos);
         const auto stamp = ts[k];
-        if (added && stamp <= last) {
+        if (added && stamp <= last && (stamp < last || !this->repeats(in, last))) {
             in.data.insert(in.data.end(), bytes + kept, bytes + pos);
             pos = next;
             kept = next;
@@ -260,7 +284,8 @@ void Join::add(
         added = true;
         in.stamps.push_back(stamp);
         if (in.density == 0) in.offsets.push_back(in.data.size() + pos - kept);
-        if (i == this->primary) in.alignments.push_back(alignment + k);
+        if (in.aligned) in.alignments.push_back(alignment + k);
+        if (timed) in.clocks.push_back(t.clock);
         pos = next;
     }
     in.data.insert(in.data.end(), bytes + kept, bytes + pos);
@@ -331,15 +356,20 @@ x::errors::Error Join::validate(
             "input " + std::to_string(i) + " has " + std::to_string(data.size()) +
             " samples and " + std::to_string(t.size()) + " stamps"
         );
-    if (i == this->primary && t.alignment_multiple > 1)
+    if (in.aligned && t.alignment_multiple > 1)
         return invalid(
-            "primary input " + std::to_string(i) + " steps its alignment by " +
-            std::to_string(t.alignment_multiple) + ", not 1"
+            (i == this->primary ? "primary input " : "input ") + std::to_string(i) +
+            " steps its alignment by " + std::to_string(t.alignment_multiple) +
+            ", not 1"
         );
     return x::errors::NIL;
 }
 
 void Join::next(const std::int64_t until, Output &out) {
+    if (this->automatic) {
+        this->next_automatic(until, out);
+        return;
+    }
     auto &p = this->inputs[this->primary];
     while (p.first < p.stamps.size() && p.stamps[p.first] <= until) {
         if (const auto n = this->stretch(until); n > 0)
@@ -477,11 +507,20 @@ void Join::In::pass(const size_t n) {
     this->first = last + 1;
 }
 
-void Join::In::bound() {
-    while (this->stamps.size() - this->first > MOST ||
+bool Join::In::over() const {
+    return this->stamps.size() - this->first > MOST ||
            (this->density == 0 &&
-            this->data.size() - this->start(this->first) > MOST_BYTES))
+            this->data.size() - this->start(this->first) > MOST_BYTES);
+}
+
+void Join::In::bound() {
+    while (this->over())
         this->pass(1);
+}
+
+bool Join::repeats(const In &in, const std::int64_t last) const {
+    // A stream can repeat the samples that load added.
+    return this->automatic && !(in.loaded && last == in.loaded_to);
 }
 
 bool Join::add_missing(const std::int64_t stamp, Output &out) const {
@@ -497,8 +536,14 @@ bool Join::add_missing(const std::int64_t stamp, Output &out) const {
 
 void Join::emit(const size_t k, Output &out) {
     const auto &p = this->inputs[this->primary];
-    const auto alignment = p.alignments[k];
-    const auto stamp = p.stamps[k];
+    this->emit_held(p.alignments[k], p.stamps[k], out);
+}
+
+void Join::emit_held(
+    const std::uint64_t alignment,
+    const std::int64_t stamp,
+    Output &out
+) {
     if (!this->joined || alignment != this->last + 1 || out.count == 0)
         this->start_run(out, alignment, stamp);
     auto &run = out.runs[out.count - 1];
@@ -554,6 +599,8 @@ void Join::In::compact() {
             this->alignments.begin(),
             this->alignments.begin() + first
         );
+    if (!this->clocks.empty())
+        this->clocks.erase(this->clocks.begin(), this->clocks.begin() + first);
     this->first = 0;
 }
 
