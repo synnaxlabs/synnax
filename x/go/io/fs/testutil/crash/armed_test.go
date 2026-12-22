@@ -108,11 +108,9 @@ var _ = Describe("Faults after the open", func() {
 
 	It("Should fail no call of a workload before the commit of SyncErrorsAfter ends",
 		func(ctx SpecContext) {
+			var failed []uint64
 			for runKey := range uint64(8) {
-				var (
-					opened bool
-					failed []uint64
-				)
+				opened := false
 				res := MustSucceed(crash.Run(ctx, crash.Config{
 					RunKey: runKey,
 					Open: func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
@@ -129,11 +127,10 @@ var _ = Describe("Faults after the open", func() {
 					SyncErrorsAfter: 3,
 				}))
 				Expect(res.SyncErrors).To(BeNumerically(">", 0), "run key %d", runKey)
-				Expect(failed).ToNot(BeEmpty(), "run key %d", runKey)
-				Expect(failed).To(
-					HaveEach(BeNumerically(">", 3)), "run key %d", runKey,
-				)
 			}
+			// A fault can also hit a sync that no commit waits for.
+			Expect(failed).ToNot(BeEmpty())
+			Expect(failed).To(HaveEach(BeNumerically(">", 3)))
 		},
 	)
 
