@@ -57,6 +57,25 @@ TEST(LastStored, ReturnsLastTimestamp) {
     EXPECT_EQ(ASSERT_NIL_P(last_stored(client.telem, index.key)), at(102));
 }
 
+/// @brief it should return the time of the last sample of a channel with no index.
+TEST(LastStored, ReturnsLastTimeOfChannelWithNoIndex) {
+    auto client = new_test_client();
+    const auto ch = create_stored_channel(client, x::telem::FLOAT32_T);
+    const auto at = [](const int seconds) {
+        return x::telem::Timestamp(seconds * x::telem::SECOND.nanoseconds());
+    };
+    auto cfg = absolute_writer_config({ch.key}, at(100));
+    cfg.time_groups = {{ch.key}};
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(cfg));
+    x::telem::Frame fr(1);
+    fr.emplace(ch.key, x::telem::Series(std::vector<float>{1, 2, 3}));
+    fr.emplace_time(0, x::telem::Series(std::vector{at(100), at(101), at(102)}));
+    ASSERT_NIL(writer.write(fr));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+    EXPECT_EQ(ASSERT_NIL_P(last_stored(client.telem, ch.key)), at(102));
+}
+
 /// @brief it should return the Core's error for a channel that does not exist.
 TEST(LastStored, ReturnsErrorForMissingChannel) {
     const auto client = new_test_client();
