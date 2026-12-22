@@ -2269,6 +2269,7 @@ class StuckFactory final : public ::driver::pipeline::WriterFactory {
 
         x::errors::Error write(const x::telem::Frame &) override {
             std::unique_lock lock(this->factory.mu);
+            this->factory.writing = true;
             this->factory.cv.wait(lock, [this] { return this->factory.cancelled; });
             return freighter::STREAM_CLOSED;
         }
@@ -2288,6 +2289,7 @@ public:
     std::mutex mu;
     std::condition_variable cv;
     bool cancelled = false;
+    bool writing = false;
 
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
     open_writer(
@@ -2295,6 +2297,12 @@ public:
         const std::shared_ptr<freighter::Canceler> &
     ) override {
         return {std::make_unique<Writer>(*this), x::errors::NIL};
+    }
+
+    /// @returns true once a write blocks.
+    bool blocked() {
+        std::lock_guard lock(this->mu);
+        return this->writing;
     }
 };
 
@@ -2310,6 +2318,8 @@ TEST(ForwarderTest, CancelsABlockedWriteAtTheDrainTimeout) {
     ASSERT_NIL(forwarder.opened());
     ASSERT_NIL(forwarder.write(frame(0)));
     ASSERT_NIL(forwarder.write(frame(1)));
+    // A close before the write blocks finds no Core writer to cancel.
+    ASSERT_EVENTUALLY_TRUE(server->blocked());
     const auto start = std::chrono::steady_clock::now();
     ASSERT_NIL(forwarder.close());
     ASSERT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
