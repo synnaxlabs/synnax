@@ -160,10 +160,10 @@ every provider token in the login.
    endpoint. Okta, for example, can leave the claim out of the ID token. The answer
    counts only when its `sub` equals the one in the ID token, as OpenID Connect
    requires.
-6. The service downloads the picture and makes the stored form. In one transaction it
-   checks again for an `uploaded` or `removed` avatar, and writes only when the image or
-   the link differs. A user or link deleted in the meantime fails the write, and the
-   picture is dropped.
+6. The account downloads the picture, and the service makes the stored form. In one
+   transaction the service checks again for an `uploaded` or `removed` avatar, and
+   writes only when the image or the link differs. A user or link deleted in the
+   meantime fails the write, and the picture is dropped.
 
 A failure logs a warning and keeps the picture that exists. A site with no route to the
 picture's host shows initials. When the userinfo endpoint answers and names no picture,
