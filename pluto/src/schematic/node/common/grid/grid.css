@@ -163,6 +163,14 @@
         cursor: grabbing;
         outline: none;
     }
+
+    /* A name that a person edits takes the caret and a selection, as any text. */
+    &[contenteditable="true"] {
+        cursor: text;
+        outline: none;
+        -webkit-user-select: text;
+        user-select: text;
+    }
 }
 
 /* Marks where a held item can land, over the symbol and its lines. */

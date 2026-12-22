@@ -204,6 +204,16 @@ describe("Grid place drag", () => {
     });
   });
 
+  it("should let a person select the text of an item only while they edit it", async () => {
+    await renderThemed(<Host />);
+    const label = elementOf("label");
+    expect(getComputedStyle(label).userSelect).toBe("none");
+    expect(getComputedStyle(label).cursor).toBe("grab");
+    label.setAttribute("contenteditable", "true");
+    expect(getComputedStyle(label).userSelect).toBe("text");
+    expect(getComputedStyle(label).cursor).toBe("text");
+  });
+
   it("should follow the pointer and show each free place", async () => {
     await renderThemed(<Host />);
     const from = box.topLeft(boxOf("label"));
