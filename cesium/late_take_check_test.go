@@ -91,8 +91,7 @@ var _ = Describe("Check: channels that come late to a read", func() {
 		return out
 	}
 	// placed returns the sample of key at each alignment in fr. A frame can hold a
-	// stamp
-	// twice, when a longer series of stamps comes after a shorter one.
+	// stamp twice, when a longer series of stamps comes after a shorter one.
 	placed := func(fr cesium.Frame, key cesium.ChannelKey) map[telem.Alignment]int64 {
 		GinkgoHelper()
 		out := make(map[telem.Alignment]int64)

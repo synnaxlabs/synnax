@@ -217,8 +217,7 @@ var _ = Describe("Late keys of a read", func() {
 			Channels: []cesium.ChannelKey{held, 2},
 			Bounds:   telem.TimeRangeMax,
 		})))
-		// Both tries of the read of channel 2 fail, and then the stamps of its clock
-		// load.
+		// Both tries to read channel 2 fail, and then the stamps of its clock load.
 		r.failReads(partFile, 2)
 		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		Expect(iter.Error()).To(MatchError(errPartRead))
