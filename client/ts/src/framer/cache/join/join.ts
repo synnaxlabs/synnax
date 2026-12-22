@@ -12,6 +12,7 @@ import { map, Series, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import type { channel } from "@/channel";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
+import { reader as cacheReader } from "@/framer/cache/reader";
 import type { store as cacheStore } from "@/framer/cache/store";
 
 /**
@@ -27,8 +28,6 @@ const startsRun = (s: Series): boolean => cacheBlock.offsetOf(s.alignment) === 0
 export interface Wait {
   key: channel.Key;
   wait: number;
-  /** The first raw block the catch-up read filled. Set it when the read lands. */
-  from?: number;
 }
 
 // The streamed series a member holds while it waits. The oldest leave past a cap,
@@ -55,8 +54,6 @@ class Member {
   // fresh is true from a landing until the member places a streamed sample. A landing
   // that sends the member back to wait leaves it true.
   fresh = false;
-  // from is the first raw block that the last catch-up read filled.
-  from = Infinity;
 
   constructor(
     readonly key: channel.Key,
@@ -110,7 +107,10 @@ export class Joins {
   private readonly waits = new Set<number>();
   private lastWait = 0;
 
-  constructor(private readonly store: cacheStore.Store) {}
+  constructor(
+    private readonly store: cacheStore.Store,
+    private readonly now: () => TimeStamp = () => TimeStamp.now(),
+  ) {}
 
   /**
    * Adds the channel to the join of its clock, which must be the clock of a series of
@@ -217,11 +217,10 @@ export class Joins {
   landed(clock: number, waits: Wait[], historyless = false): Set<number> {
     const j = this.joins.get(clock);
     if (j == null) return this.drain();
-    waits.forEach(({ key, wait, from = Infinity }) => {
+    waits.forEach(({ key, wait }) => {
       const m = j.members.get(key);
       if (m == null || m.wait !== wait) return;
       m.joined = true;
-      m.from = from;
       this.store.setHistoryless(key, historyless);
       m.fresh = true;
       const held = m.take();
@@ -280,9 +279,9 @@ export class Joins {
   /**
    * Drops the cached samples of the channel over the time range, or of every channel
    * when the channel is null. A joined channel waits for a new catch-up read when the
-   * span touches its open block, or a block that its catch-up read filled before it. A
-   * channel that waits when the stream missed its samples begins its wait again, since
-   * its read in flight began before the span dropped.
+   * span touches its open block, or a block from the commit point on. A channel that
+   * waits when the stream missed its samples begins its wait again, since its read in
+   * flight began before the span dropped.
    * @returns the clocks of the joins that wait.
    */
   invalidate(
@@ -297,7 +296,7 @@ export class Joins {
       if (
         m != null &&
         ((missed && !m.joined) ||
-          (open?.joined === true && joinedRange(m, open).overlapsWith(tr)))
+          (open?.joined === true && this.joinedRange(open).overlapsWith(tr)))
       )
         this.waitMember(m);
     }
@@ -354,9 +353,20 @@ export class Joins {
     return waits;
   }
 
+  // Returns the span of the blocks a joined channel takes from its join: its open
+  // block, and the blocks from the commit point on, which views leave to the join.
+  private joinedRange(open: cacheBlock.Raw): TimeRange {
+    const committed = cacheBlock.rawTile(this.now().sub(cacheReader.COMMIT_MARGIN));
+    if (committed >= open.tile) return open.range;
+    const start = grid.tileRange({
+      level: cacheBlock.RAW_LEVEL,
+      tile: committed,
+    }).start;
+    return new TimeRange(start, open.range.end);
+  }
+
   // Sends the member back to wait for a catch-up read.
   private waitMember(m: Member): void {
-    m.from = Infinity;
     m.joined = false;
     m.wait = ++this.lastWait;
     if (this.store.open(m.key)?.joined === true) this.store.flush(m.key);
@@ -452,13 +462,3 @@ const before = ({ series: s, time }: Timed, end: bigint): Held[] => {
     },
   ];
 };
-
-// Returns the span of the blocks a joined member takes from its join: the blocks its
-// catch-up read filled, and its open block.
-const joinedRange = (m: Member, open: cacheBlock.Raw): TimeRange =>
-  m.from < open.tile
-    ? new TimeRange(
-        grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile: m.from }).start,
-        open.range.end,
-      )
-    : open.range;

@@ -68,16 +68,16 @@ const dataAt = (seconds: number[], from: number, clock = INDEX): Entry => [
   createStamps(seconds, coreAlignment(from), clock),
 ];
 
-const createJoins = () => {
+const createJoins = (now: () => TimeStamp = () => at(30)) => {
   const store = new cacheStore.Store({ dynamicBufferSize: 100 });
-  const joins = new join.Joins(store);
+  const joins = new join.Joins(store, now);
   joins.join(DATA, INDEX);
   return { store, joins };
 };
 
 // Lands an empty catch-up read of DATA and writes the samples at seconds 1 and 2.
-const createJoined = () => {
-  const { store, joins } = createJoins();
+const createJoined = (now?: () => TimeStamp) => {
+  const { store, joins } = createJoins(now);
   joins.landed(INDEX, joins.waiting(INDEX));
   write(joins, dataAt([1, 2], 0));
   return { store, joins };
@@ -401,11 +401,8 @@ describe("Joins", () => {
       expect(joins.joined(DATA)).toBe(true);
     });
 
-    it("should send back a member whose catch-up filled the block the change touches", () => {
-      const { joins } = createJoins();
-      const waits = joins.waiting(INDEX).map((w) => ({ ...w, from: BLOCK - 1 }));
-      joins.landed(INDEX, waits);
-      write(joins, dataAt([1, 2], 0));
+    it("should send back a member on a change after the commit point", () => {
+      const { joins } = createJoined(() => at(0.5));
       const earlier = grid.tileRange({ level: block.RAW_LEVEL, tile: BLOCK - 1 });
       expect(joins.invalidate(DATA, earlier)).toEqual(new Set([INDEX]));
       expect(keysOf(joins)).toEqual([DATA]);

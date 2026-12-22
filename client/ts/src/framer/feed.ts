@@ -145,7 +145,7 @@ export class Feed {
       now,
       node,
     });
-    this.joins = new join.Joins(this.store);
+    this.joins = new join.Joins(this.store, this.now);
     this.reader = new reader.Reader({
       readRemote,
       retrieveChannels,
