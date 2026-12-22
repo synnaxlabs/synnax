@@ -773,6 +773,9 @@ writer.write({"time": sy.TimeStamp.now(), "temperature": 20.0})
   clock. The wait ends with the open's error only when no open session of the source can
   still write that stamp. A write that holds `"time"` fails, and so does an open whose
   `start` is not a sample of the source, or whose source times itself (hard rule 4).
+  Until Phase 50, an open that mixes channels with and without an index channel fails
+  too: storage names each group of a writer by its clock, and both groups would take the
+  source's clock.
 - **Pause moves**: Only an adaptive group moves a channel. The channels that reach P
   pauses (64) together, with one last present frame, move to one clock (RFC 0121 §5.8).
   Cesium then stores the group's stamps on that clock for each frame that holds one of

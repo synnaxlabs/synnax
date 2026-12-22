@@ -737,7 +737,7 @@ var _ = Describe("Edge task", func() {
 		It("Should write a command to a stored command channel with no index",
 			func(ctx SpecContext) {
 				_, indexed := createIndexed(ctx, telem.Float64T)
-				bare := createBare(ctx, telem.Float64T)
+				bare := createBare(ctx)
 				pressure := edgeTag(
 					"pressure", createVirtual(ctx, telem.Float64T), "double",
 				)

@@ -455,7 +455,7 @@ var _ = Describe("Metrics", func() {
 				ControlSubject: testSubject,
 			}))
 			Expect(w.Write(frame.NewMulti(
-				channel.Keys{w.Clocks()[ch.Key()], ch.Key()},
+				channel.Keys{w.Clocks[ch.Key()], ch.Key()},
 				[]telem.Series{
 					telem.NewSeriesV(tr.Start, tr.End-1),
 					telem.NewSeriesV[float32](1, 2),

@@ -2216,7 +2216,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			failing, c2 := open(ctx, nil, nil, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
-				Expression: fmt.Sprintf("return 100 / %s", c1.Name),
+				Expression: "return 100 / " + c1.Name,
 			}, graph)
 			last, c3 := open(ctx, nil, nil, calctestutil.Calculation{
 				Name:       UniqueChannelName(),

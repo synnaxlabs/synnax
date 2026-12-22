@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -495,7 +496,8 @@ func (s *Service) retrieveReadChannels(
 
 // clocks returns the clock of each channel in channels, as snap sees them: its index,
 // or the clock of its primary input when a calculation writes it. The clock is zero for
-// a channel with neither.
+// a channel with neither, and for one on a clock that storage picks, which has no
+// record to check access to.
 func (s *Service) clocks(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -515,7 +517,12 @@ func (s *Service) clocks(
 	if err != nil {
 		return nil, err
 	}
-	maps.Copy(clocks, calculated)
+	for key, clock := range calculated {
+		if clock == compiler.PickedClock {
+			clock = 0
+		}
+		clocks[key] = clock
+	}
 	return clocks, nil
 }
 

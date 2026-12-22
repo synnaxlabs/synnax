@@ -516,7 +516,7 @@ var _ = Describe("Read task", func() {
 		It("Should store its samples beside a channel with an index channel",
 			func(ctx SpecContext) {
 				index, data := createIndexed(ctx, telem.Float64T)
-				bare := createBare(ctx, telem.Float64T)
+				bare := createBare(ctx)
 				dev := createCluster(ctx, clusterProperties())
 				topic := newTopic()
 				dt, t := configure(ctx, kafka.ReadConfig{
@@ -539,7 +539,7 @@ var _ = Describe("Read task", func() {
 		It("Should keep the time of the record and skip its replay on a fresh group",
 			func(ctx SpecContext) {
 				m := stampedMessage("Reading", nil)
-				bare := createBare(ctx, telem.Float64T)
+				bare := createBare(ctx)
 				rm := icd.ReadMessage{
 					Message:  m.Key,
 					Time:     new(fieldKey(m, 0)),
@@ -622,9 +622,9 @@ var _ = Describe("Read task", func() {
 					Name:    "Muxed",
 					Payload: icd.Payload{Variant: icd.BinaryPayload{Fields: fields}},
 				}
-				aCh := createBare(ctx, telem.Float64T)
-				bCh := createBare(ctx, telem.Float64T)
-				plainCh := createBare(ctx, telem.Float64T)
+				aCh := createBare(ctx)
+				bCh := createBare(ctx)
+				plainCh := createBare(ctx)
 				rm := icd.ReadMessage{Message: m.Key, Bindings: []icd.ReadBinding{
 					{Field: a.Base().Key, Channel: aCh.Key()},
 					{Field: b.Base().Key, Channel: bCh.Key()},
@@ -675,8 +675,8 @@ var _ = Describe("Read task", func() {
 					jsonField("w", "/w", icd.FloatJSONField{}),
 				)
 				ic := createICD(ctx, m)
-				kept := createBare(ctx, telem.Float64T)
-				added := createBare(ctx, telem.Float64T)
+				kept := createBare(ctx)
+				added := createBare(ctx)
 				dev := createCluster(ctx, clusterProperties())
 				topic := newTopic()
 				config := func(bindings ...icd.ReadBinding) kafka.ReadConfig {
