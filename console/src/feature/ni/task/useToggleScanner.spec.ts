@@ -28,14 +28,11 @@ import { createConsoleWrapper } from "@/testutil";
 const client = createTestClient();
 
 const createScanner = async (r: rack.Rack, config: { disabled?: boolean } = {}) =>
-  await r.createTask(
-    {
-      name: uniqueName("ni_scanner"),
-      type: NI.Task.SCAN_TYPE,
-      config: ni.scanConfigZ.parse(config),
-    },
-    NI.Task.SCAN_SCHEMAS,
-  );
+  await r.createTask({
+    name: uniqueName("ni_scanner"),
+    type: NI.Task.SCAN_TYPE,
+    config: ni.scanConfigZ.parse(config),
+  });
 
 const createNIRackWithScanner = async () => {
   const r = await createRunningRack(client, "ni");
@@ -65,7 +62,7 @@ const renderToggle = async (rackKey: rack.Key) => {
 };
 
 const isDisabled = async (key: task.Key): Promise<boolean> =>
-  (await client.tasks.retrieve({ key, schemas: NI.Task.SCAN_SCHEMAS })).config.disabled;
+  ni.scanConfigZ.parse((await client.tasks.retrieve(key)).config).disabled;
 
 describe("useToggleScanner", () => {
   it("should start the scanner with each new setting", async () => {
