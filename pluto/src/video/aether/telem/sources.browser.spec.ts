@@ -149,6 +149,24 @@ describe("StreamVideo", () => {
     expect(changes - held).toBeLessThanOrEqual(BLUE.length);
   });
 
+  it("should keep its picture when samples still decode as the hold starts", async () => {
+    await open();
+    const { data } = source.value();
+    const { decode } = VideoDecoder.prototype;
+    const hold = vi
+      .spyOn(VideoDecoder.prototype, "decode")
+      .mockImplementation(function (this: VideoDecoder, chunk) {
+        decode.call(this, chunk);
+        source.setHeld(true);
+      });
+    write(...BLUE);
+    await expect.poll(() => hold.mock.calls.length).toEqual(BLUE.length);
+    hold.mockRestore();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(source.value().data).toBe(data);
+    expect(color()).toEqual("red");
+  });
+
   it("should show no picture of the samples between a loss and a keyframe", async () => {
     await open();
     core.restart();

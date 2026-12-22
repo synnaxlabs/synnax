@@ -77,11 +77,10 @@ export class Video extends aether.Leaf<typeof videoStateZ, InternalState> {
     );
     i.stopListeningTelem?.();
     i.stopListeningTelem = i.telem.onChange(() => {
-      if (this.held) return;
       i.staleness.received();
       this.handleChange();
     });
-    i.telem.wrapped.setHeld?.(this.held);
+    i.telem.wrapped.setHeld?.(s.paused || !s.visible);
     this.sync();
     if (!s.visible) return i.render.loop.remove(this.renderKey);
     this.requestRender("layout");
@@ -94,10 +93,6 @@ export class Video extends aether.Leaf<typeof videoStateZ, InternalState> {
     i.staleness.cleanup();
     i.telem.cleanup();
     i.render.loop.remove(this.renderKey);
-  }
-
-  private get held(): boolean {
-    return this.state.paused || !this.state.visible;
   }
 
   private handleChange(): void {

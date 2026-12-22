@@ -105,6 +105,8 @@ export class StreamVideo
     const { channel: key } = this.props;
     this.decoder = new Decoder({
       onPicture: (picture) => {
+        // The decoder can still give pictures of the samples it took before the hold.
+        if (this.held) return picture.close();
         this.picture?.close();
         this.picture = picture;
         this.unsupported = undefined;

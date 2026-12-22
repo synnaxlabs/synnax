@@ -94,6 +94,14 @@ describe("video/aether/Video", () => {
     expect(h.state.pictureTime).toBe("");
   });
 
+  it("should report that it is empty when a paused source loses its picture", () => {
+    const h = mount();
+    show(100, 100);
+    h.setState((s) => ({ ...s, paused: true }));
+    source.setValue(null);
+    expect(h.state.empty).toBe(true);
+  });
+
   it("should not dim a picture that a person paused", () => {
     const h = mount();
     show(100, 100, TimeStamp.now().sub(TimeSpan.minutes(1)));
