@@ -348,12 +348,12 @@ describe("control/aether/Controller", SUITE, () => {
     await expect.poll(() => controller.state.status, POLL).toEqual("released");
   });
 
-  it("should release without an error when the writer's session ended", async () => {
+  it.each([
+    ["session ended", SessionEndedError],
+    ["connection dropped, as in a Core restart", StreamClosed],
+  ])("should release without an error when the writer's %s", async (_, Kind) => {
     const ch = await createIndexed();
-    const { controller, source, handle } = await setup(
-      [ch.key],
-      failClose(SessionEndedError),
-    );
+    const { controller, source, handle } = await setup([ch.key], failClose(Kind));
     controller.create(control.setChannelValue({ channel: ch.key }));
     controller.acquire();
     await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
