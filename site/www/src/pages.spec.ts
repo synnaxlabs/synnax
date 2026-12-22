@@ -127,6 +127,18 @@ describe("pages", () => {
       });
     });
 
+    describe("customer quote", () => {
+      it("should name its speaker and link the announcement", () => {
+        const quote = doc.querySelector("figure.rigetti-quote")!;
+        expect(quote.querySelector("figcaption")!.textContent).toBe(
+          "Carlos Orozco Gonzalez, Rigetti Computing",
+        );
+        expect(all<HTMLAnchorElement>(quote, "a").map((a) => a.href)).toContain(
+          "https://docs.synnaxlabs.com/blog/rigetti",
+        );
+      });
+    });
+
     describe("videos", () => {
       it("should not download or play a video at load", () => {
         const videos = all<HTMLVideoElement>(doc, "video:not(noscript video)");
@@ -197,7 +209,13 @@ describe("pages", () => {
       });
 
       it("should name its place in each contact button's link", () => {
-        expect(contactLocations(doc)).toEqual(["header", "drawer", "hero", "hero"]);
+        expect(contactLocations(doc)).toEqual([
+          "header",
+          "drawer",
+          "hero",
+          "hero",
+          "quote",
+        ]);
       });
 
       it("should offer phones an email with the download link", () => {
