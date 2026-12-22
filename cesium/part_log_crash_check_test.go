@@ -142,10 +142,10 @@ func (e *partedEngine) Commit(
 	}
 	e.count()
 	before := e.counted
-	e.wait(ctx, func() bool { return e.clock.Pending() > 0 },
+	e.waitf(ctx, func() bool { return e.clock.Pending() > 0 },
 		"timer for the switch after head %d", before)
 	e.clock.Advance(25 * time.Hour)
-	e.wait(ctx, func() bool { e.count(); return e.counted > before },
+	e.waitf(ctx, func() bool { e.count(); return e.counted > before },
 		"head from the switch after head %d", before)
 	return ack, nil
 }
@@ -158,11 +158,12 @@ func (e *partedEngine) Close(ctx context.Context) error {
 	return err
 }
 
-// wait returns once done reports true, or partedFaultWait after it finds that a call of
+// waitf returns once done reports true, or partedFaultWait after it finds that a call
+// of
 // the disk failed. When the entry ends first, it fails the spec with format and args,
 // the name of what never came. It also returns once ctx ends, since the harness ends it
 // for a break that it reports itself.
-func (e *partedEngine) wait(
+func (e *partedEngine) waitf(
 	ctx context.Context,
 	done func() bool,
 	format string,
@@ -226,9 +227,7 @@ func partedNewest(fs xfs.FS) (uint64, int) {
 	return newest, parts
 }
 
-// partedRunKeys are the run keys of each entry. A fault of SyncErrors can fail each
-// write of a workload before its first switch, so most keys name no part under it; 12
-// and 25 name some.
+// partedRunKeys are the run keys of each entry.
 var partedRunKeys = []uint64{0, 1, 4, 5, 12, 25}
 
 // partedOptions returns the options of a DB on clock with a part at each switch. It
@@ -316,6 +315,9 @@ func runParted(
 		Stride:         1,
 		Profile:        profile,
 		EntriesOrdered: ordered,
+		// A failed sync can fail each later write. The first commit ends once its
+		// switch made a part, so each workload names one.
+		SyncErrorsAfter: 1,
 		Corrupt: func(err error) bool {
 			if profile == crash.NewCorruption && errors.Is(err, errOpenRefused) {
 				return false

@@ -39,6 +39,24 @@ func openPadded(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
 	return openPlainLog(plainOpts{})(ctx, fs)
 }
 
+// failures adds the ID of each commit that fails to failed.
+type failures struct {
+	crash.Engine
+	failed *[]uint64
+}
+
+func (f *failures) Commit(
+	ctx context.Context,
+	r crash.Record,
+	want crash.Ack,
+) (crash.Ack, error) {
+	ack, err := f.Engine.Commit(ctx, r, want)
+	if err != nil {
+		*f.failed = append(*f.failed, r.ID)
+	}
+	return ack, err
+}
+
 var _ = Describe("Faults after the open", func() {
 	DescribeTable("Should fail a run in which no fault of its profile fired",
 		func(ctx SpecContext, profile crash.Profile) {
@@ -86,6 +104,51 @@ var _ = Describe("Faults after the open", func() {
 		Entry("under SyncErrors", crash.SyncErrors),
 		Entry("under FullDisk", crash.FullDisk),
 		Entry("under Mixed", crash.Mixed),
+	)
+
+	It("Should fail no call of a workload before the commit of SyncErrorsAfter ends",
+		func(ctx SpecContext) {
+			for runKey := range uint64(8) {
+				var (
+					opened bool
+					failed []uint64
+				)
+				res := MustSucceed(crash.Run(ctx, crash.Config{
+					RunKey: runKey,
+					Open: func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
+						eng, err := openPlainLog(plainOpts{})(ctx, fs)
+						if err != nil || opened {
+							return eng, err
+						}
+						opened = true
+						return &failures{Engine: eng, failed: &failed}, nil
+					},
+					Commits:         8,
+					Stride:          1,
+					Profile:         crash.SyncErrors,
+					SyncErrorsAfter: 3,
+				}))
+				Expect(res.SyncErrors).To(BeNumerically(">", 0), "run key %d", runKey)
+				Expect(failed).ToNot(BeEmpty(), "run key %d", runKey)
+				Expect(failed).To(
+					HaveEach(BeNumerically(">", 3)), "run key %d", runKey,
+				)
+			}
+		},
+	)
+
+	DescribeTable("Should refuse a SyncErrorsAfter that is no commit before the last",
+		func(ctx SpecContext, after int) {
+			Expect(crash.Run(ctx, crash.Config{
+				Open:            openPlainLog(plainOpts{}),
+				Commits:         8,
+				Stride:          1,
+				Profile:         crash.SyncErrors,
+				SyncErrorsAfter: after,
+			})).Error().To(MatchError(ContainSubstring("sync_errors_after")))
+		},
+		Entry("under zero", -1),
+		Entry("the last commit", 8),
 	)
 
 	It("Should fail a Mixed run of an engine that goes on after a fault and syncs "+
