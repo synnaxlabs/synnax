@@ -1229,14 +1229,22 @@ func (c *collector) sliceFunc(
 		NewTypeName: newTypeName,
 		Kind:        "cast",
 	}
-	if !equalSize(oldSize, newSize) {
+	hand := func() funcData {
 		call := "migrate" + goName
 		fd.Kind, fd.HandCall, fd.HandValue = "hand", call, c.valueSteps.Contains(call)
 		return fd
 	}
+	if !equalSize(oldSize, newSize) {
+		return hand()
+	}
 	elemResolved, ok := c.resolveRef(elemRef)
 	if !ok {
 		elemResolved, ok = c.oldTable.Lookup(typ.Namespace, elemRef.Name)
+	}
+	// The auto-copy converts only one level, so a nested list or map that holds a
+	// changed type needs a hand-written step too.
+	if ok && isBuiltinGeneric(elemResolved) && !c.keepsGoTypes(elemRef) {
+		return hand()
 	}
 	if !ok || c.isSameType(elemResolved) {
 		return fd

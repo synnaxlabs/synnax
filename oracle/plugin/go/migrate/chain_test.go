@@ -656,6 +656,58 @@ Board struct {
 			[]string{"Tags: old.Tags"},
 			[]string{"Groups: old.Groups"},
 		),
+		Entry("requires a hand-written step for an alias of a nested list of a "+
+			"changed type",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Grid = Array<Item[]>
+
+Board struct {
+	key uuid @key
+	grids map<string, Grid>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Grid = Array<Item[]>
+
+Board struct {
+	key uuid @key
+	grids map<string, Grid>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Grid = Array<Item[]>
+
+Board struct {
+	key uuid @key
+	grids map<string, Grid>
+}
+`,
+			true,
+			[]string{"return migrateGrid(ctx, old)"},
+			[]string{"Grid(old)"},
+		),
 		Entry("auto-copies value types without migrate entries",
 			"color",
 			`Color struct {
