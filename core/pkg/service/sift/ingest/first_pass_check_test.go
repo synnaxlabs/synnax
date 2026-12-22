@@ -30,12 +30,10 @@ var _ = Describe("Check: values written while a stream reads its backlog", func(
 	// The stream reads one stamp of its backlog at a time. While it is in the backlog,
 	// a session writes each late channel in one frame, over all the stamps, so the
 	// stream has sent past the first stamps of that frame when it finds the frame.
-	It("Should send every value of a channel written over stamps that the stream "+
-		"sent past", func(ctx SpecContext) {
-		const (
-			count = 3000
-			lates = 12
-		)
+	// The stream gets no live frame of a session that only persists.
+	DescribeTable("Should send every value of a channel written over stamps that the "+
+		"stream sent past", func(ctx SpecContext, mode framer.WriterMode, lates int) {
+		const count = 3000
 		server := MustOpen(fake.Open(fake.Config{}))
 		conn := MustOpen(grpc.NewClient(
 			server.Address(),
@@ -88,6 +86,7 @@ var _ = Describe("Check: values written while a stream reads its backlog", func(
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 				Keys:           channel.Keys{ch.Key()},
 				Start:          at(1),
+				Mode:           mode,
 				ControlSubject: testSubject,
 			}))
 			Expect(MustSucceed(w.Write(
@@ -111,5 +110,9 @@ var _ = Describe("Check: values written while a stream reads its backlog", func(
 		e.Stop()
 		Eventually(done).Should(Receive(Succeed()))
 		Expect(server.Invalid()).To(BeEmpty())
-	})
+	},
+		Entry("by a session that only persists", framer.WriterModePersistOnly, 1),
+		Entry("by a session that persists and streams", framer.WriterModePersistStream,
+			12),
+	)
 })
