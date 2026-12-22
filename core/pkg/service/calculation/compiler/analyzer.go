@@ -166,25 +166,21 @@ func (a *Analyzer) analysisRoot() *symbol.Symbol {
 	return symbol.NewRoot(
 		a.resolver,
 		a.stl,
-		symbol.WithParserConfig(a.cfg),
 		symbol.WithChannelNamesHidden(a.allowed == nil),
 	)
 }
 
 // newRoot returns the root that the expression of a calculation resolves in: the
 // channels that symbols gives and the standard library with no module that a program
-// can import, since a calculation imports none, and extra. cfg is how the expression is
-// lexed. Its diagnostics name no channel that the expression does not, since no reader
-// filters symbols.
+// can import, since a calculation imports none, and extra. Its diagnostics name no
+// channel that the expression does not, since no reader filters symbols.
 func newRoot(
 	symbols arc.SymbolResolver,
-	cfg parser.Config,
 	extra ...*symbol.Symbol,
 ) *symbol.Symbol {
 	return symbol.NewRoot(
 		symbols,
 		append(calculationSymbols(), extra...),
-		symbol.WithParserConfig(cfg),
 		symbol.WithChannelNamesHidden(true),
 	)
 }
@@ -238,8 +234,8 @@ func (r AnalysisResult) ScopeAt(line, column int) *symbol.Symbol {
 // AnalyzeExpression parses expression as the calculation that writes output, infers its
 // return type, and extracts the set of channel dependencies. A derivative operation
 // makes the output a float64 channel. Later calls resolve the output with its analyzed
-// type. kept holds the channels that the stored calculation reads: an expression that
-// reads a channel in a folder of kept by a bare name fails, as resolver.BareGuard
+// type. kept holds the channels that the stored calculation reads: an expression whose
+// bare name reads another channel in place of one of kept fails, as resolver.BareGuard
 // describes. Analyzing with kept needs WithChannels. An expression that fails analysis
 // returns *diagnostics.Diagnostics, with positions in the expression. A channel read
 // that fails returns its error.
@@ -328,7 +324,6 @@ func (a *Analyzer) guard(
 		a.snap,
 		lookups,
 		resolver.NewConsistent(a.symbols),
-		nil,
 		kept,
 		a.allowed,
 	)

@@ -136,7 +136,7 @@ func (s *Service) writePaths(
 		return nil, nil, err
 	}
 	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
-	renames, err := channel.ImportRename(ctx, tx, channels, cfg)
+	renames, err := channel.ImportRename(ctx, tx, channels)
 	if err != nil {
 		return nil, nil, err
 	}

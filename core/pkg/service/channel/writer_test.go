@@ -289,6 +289,7 @@ var _ = Describe("Writer", func() {
 			Entry("empty name", "", "name: required"),
 			Entry("name starting with a digit", "1sensor", "cannot start with a digit"),
 			Entry("name with spaces", "my channel", "contains invalid characters"),
+			Entry("name with a dash", "pt-01", "contains invalid characters"),
 			Entry(
 				"name with special characters",
 				"sensor!",

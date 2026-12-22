@@ -18,6 +18,7 @@ import (
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
+	"github.com/synnaxlabs/x/set"
 )
 
 // textSitePrefix starts the key of each staged text site. It does not start with
@@ -39,10 +40,10 @@ type TextSite struct {
 	// Line counts from 1, and Column counts characters from 0.
 	Line   int `json:"line"`
 	Column int `json:"column"`
-	// Captured is true when a symbol that the text declares takes the old or the new
-	// name at the reference. BesideCapture is true when another reference of the text
-	// is captured, so the upgrade kept this one with it. Both are unset when the text
-	// does not parse or bind.
+	// Captured is true when a symbol that the text declares also takes the old name at
+	// the reference. BesideCapture is true when another reference of the text is
+	// captured, so the upgrade kept this one with it. Both are unset when the text does
+	// not parse or bind.
 	Captured      bool `json:"captured"`
 	BesideCapture bool `json:"beside_capture,omitempty"`
 }
@@ -60,7 +61,7 @@ func textSiteKey(s TextSite) []byte {
 	)
 }
 
-// stageTextSite records site for the report of the upgrade.
+// stageTextSite records site for the report and the path pass of the upgrade.
 func stageTextSite(ctx context.Context, tx kv.ReadWriter, site TextSite) error {
 	value, err := json.Marshal(site)
 	if err != nil {
@@ -88,6 +89,27 @@ func StagedTextSites(r kv.Reader) (sites []TextSite, err error) {
 		sites = append(sites, s)
 	}
 	return sites, iter.Error()
+}
+
+// HeldNames returns the old names of renamed channels that the staged sites leave in
+// the text of each holder. Another channel can hold such a name after the upgrade.
+func HeldNames(r kv.Reader) (map[resource.ID]set.Set[string], error) {
+	sites, err := StagedTextSites(r)
+	if err != nil {
+		return nil, err
+	}
+	held := make(map[resource.ID]set.Set[string])
+	for _, s := range sites {
+		if s.Name == s.NewName {
+			continue
+		}
+		if names, ok := held[s.Holder]; ok {
+			names.Add(s.Name)
+		} else {
+			held[s.Holder] = set.New(s.Name)
+		}
+	}
+	return held, nil
 }
 
 // ClearTextSites deletes each staged text site.

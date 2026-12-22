@@ -2123,6 +2123,17 @@ func arcText(svc *arc.Service) tree.TextHolder {
 			}
 			return svc.AnalyzeText(ctx, snap, lookups, key, src)
 		},
+		Kept: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			id resource.ID,
+		) ([]channel.Key, error) {
+			key, err := keyOf(id)
+			if err != nil {
+				return nil, err
+			}
+			return svc.KeptChannels(ctx, snap, key)
+		},
 		Edit: func(
 			ctx context.Context,
 			tx gorp.Tx,
@@ -2180,6 +2191,17 @@ func calculationText(svc *calculation.Service) tree.TextHolder {
 				return nil, false, err
 			}
 			return svc.AnalyzeText(ctx, snap, lookups, key, src)
+		},
+		Kept: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			id resource.ID,
+		) ([]channel.Key, error) {
+			key, err := resource.ParseUUIDKey(id)
+			if err != nil {
+				return nil, err
+			}
+			return svc.KeptChannels(ctx, snap, key)
 		},
 		Edit: func(
 			ctx context.Context,

@@ -27,32 +27,29 @@ func RewriteSource(
 	src *Source,
 	done func(channelv1.Source, channelv1.Result) error,
 ) (bool, error) {
-	rewrite := func(source channelv1.Source) (string, error) {
-		res, err := w.Rewrite(ctx, source)
-		if err != nil || done == nil {
-			return res.Text, err
-		}
-		return res.Text, done(source, res)
-	}
-	changed := false
 	switch v := src.Variant.(type) {
 	case TextSource:
 		raw := withDocument(v).Text.Materialize().Raw
-		out, err := rewrite(channelv1.Source{Text: raw, Form: TextForm(t)})
-		if err != nil {
+		out, err := rewriteTexts(
+			ctx,
+			w,
+			[]channelv1.Source{{Text: raw, Form: TextForm(t)}},
+			done,
+		)
+		if err != nil || out[0] == raw {
 			return false, err
 		}
-		if out != raw {
-			v.Text = text.Text{Doc: text.Create(out)}
-			src.Variant, changed = v, true
-		}
+		v.Text = text.Text{Doc: text.Create(out[0])}
+		src.Variant = v
+		return true, nil
 	case GraphSource:
 		fns := make([]channelv1.GraphFunction, len(v.Graph.Functions))
 		for i, f := range v.Graph.Functions {
 			fns[i] = channelv1.GraphFunction{Key: f.Key, Bodiless: f.Body.Raw == ""}
 		}
+		sources := make([]channelv1.Source, len(v.Graph.Functions))
 		for i, f := range v.Graph.Functions {
-			out, err := rewrite(channelv1.Source{
+			sources[i] = channelv1.Source{
 				Text:      f.Body.Raw,
 				Form:      channelv1.FormBody,
 				Function:  f.Key,
@@ -60,17 +57,50 @@ func RewriteSource(
 				Outputs:   f.Outputs,
 				Functions: fns,
 				Index:     i,
-			})
-			if err != nil {
-				return false, err
-			}
-			if out != f.Body.Raw {
-				v.Graph.Functions[i].Body.Raw = out
-				src.Variant, changed = v, true
 			}
 		}
+		out, err := rewriteTexts(ctx, w, sources, done)
+		if err != nil {
+			return false, err
+		}
+		changed := false
+		for i, raw := range out {
+			if raw != v.Graph.Functions[i].Body.Raw {
+				v.Graph.Functions[i].Body.Raw = raw
+				changed = true
+			}
+		}
+		if changed {
+			src.Variant = v
+		}
+		return changed, nil
 	}
-	return changed, nil
+	return false, nil
+}
+
+// rewriteTexts returns the text that w makes of each of sources, the texts of one Arc,
+// and calls done, when not nil, with each source and its result.
+func rewriteTexts(
+	ctx context.Context,
+	w channelv1.Rewriter,
+	sources []channelv1.Source,
+	done func(channelv1.Source, channelv1.Result) error,
+) ([]string, error) {
+	results, err := w.RewriteAll(ctx, sources)
+	if err != nil {
+		return nil, err
+	}
+	texts := make([]string, len(sources))
+	for i, src := range sources {
+		texts[i] = results[i].Text
+		if done == nil {
+			continue
+		}
+		if err := done(src, results[i]); err != nil {
+			return nil, err
+		}
+	}
+	return texts, nil
 }
 
 // TextForm returns the form in which a v0.62 Core analyzed the text of an Arc of type

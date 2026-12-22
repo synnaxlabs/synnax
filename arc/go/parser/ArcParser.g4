@@ -76,6 +76,7 @@ authorityEntry
     : INTEGER_LITERAL
     | IDENTIFIER INTEGER_LITERAL
     | qualifiedIdentifier INTEGER_LITERAL
+    | CHANNEL_PATH INTEGER_LITERAL
     ;
 
 // =============================================================================
@@ -207,6 +208,7 @@ flowNode
 identifier
     : IDENTIFIER
     | qualifiedIdentifier
+    | CHANNEL_PATH
     ;
 
 function
@@ -298,6 +300,10 @@ assignment
     | IDENTIFIER indexOrSlice compoundOp expression
     | qualifiedIdentifier ASSIGN expression
     | qualifiedIdentifier compoundOp expression
+    | CHANNEL_PATH ASSIGN expression
+    | CHANNEL_PATH indexOrSlice ASSIGN expression
+    | CHANNEL_PATH compoundOp expression
+    | CHANNEL_PATH indexOrSlice compoundOp expression
     ;
 
 compoundOp
@@ -446,6 +452,7 @@ primaryExpression
     : literal
     | qualifiedIdentifier
     | IDENTIFIER
+    | CHANNEL_PATH
     | LPAREN expression RPAREN
     | typeCast
     ;

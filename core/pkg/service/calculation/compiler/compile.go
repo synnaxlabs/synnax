@@ -133,7 +133,7 @@ func preProcess(
 		Body: ir.Body{Raw: parser.WrapBlock(cfg.Calculation.Expression)},
 	}
 	g := arc.Graph{Functions: ir.Functions{fn}}
-	return arc.CompileGraph(ctx, g, newRoot(symbols, parserCfg),
+	return arc.CompileGraph(ctx, g, newRoot(symbols),
 		arc.WithAllowDashedNames(parserCfg.AllowDashedNames))
 }
 
@@ -496,7 +496,7 @@ func compileAnalyzed(
 	program, err := arc.CompileGraph(
 		ctx,
 		g,
-		newRoot(symbols, parserCfg, extra...),
+		newRoot(symbols, extra...),
 		arc.WithAllowDashedNames(parserCfg.AllowDashedNames),
 	)
 	if err != nil {

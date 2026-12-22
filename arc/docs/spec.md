@@ -936,7 +936,18 @@ names.
 
 **Variable scoping**: Variables are function-scoped. Cannot shadow global names.
 
-**Channel declaration**: Channels are external to Arc, referenced by name.
+**Channel declaration**: Channels are external to Arc, referenced by path.
+
+```
+ChannelPath ::= Identifier ('.' Identifier)* | "'" PathCharacter+ "'"
+PathCharacter ::= [^'\\\r\n] | "\'" | '\\' | '\n' | '\r'
+```
+
+A path joins the folder names and the channel name with dots. A path in single quotes,
+such as `'Stand A.pt-01'`, holds any name, always names a channel, and works at each
+place that takes a channel: a flow node, an expression, an assignment target, a call
+argument, an authority entry, and a format string placeholder. A path with no quotes
+that is also a member of an imported module does not compile.
 
 ## Language restrictions
 

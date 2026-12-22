@@ -12,10 +12,12 @@ package v1_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/arc/parser"
+	gtypes "github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/arc/stl"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -26,7 +28,7 @@ var _ = Describe("Path rename", func() {
 		paths map[v1.Key]string,
 	) v1.Rewriter {
 		return v1.Rewriter{
-			Renames: v1.PathRename(channels, paths, parser.Config{}),
+			Renames: v1.PathRename(channels, paths),
 			Ambient: stl.NewSymbols(),
 		}
 	}
@@ -83,35 +85,70 @@ var _ = Describe("Path rename", func() {
 			Expect(res.References).To(BeEmpty())
 		})
 
-		It("Should leave a name whose path has a segment that Arc cannot read", func(
-			ctx SpecContext,
-		) {
-			w := pathRewriter(
-				map[v1.Key]v1.TextChannel{1: f64("pt")},
-				map[v1.Key]string{1: "Stand A.pt"},
-			)
-			res := MustSucceed(w.Rewrite(ctx, calculation("return pt * 2")))
-			Expect(res.Text).To(Equal("return pt * 2"))
-			Expect(res.References).To(BeEmpty())
-		})
+		DescribeTable("Should write in quotes a path that Arc reads only in quotes",
+			func(ctx SpecContext, path, written string) {
+				w := pathRewriter(
+					map[v1.Key]v1.TextChannel{1: f64("pt")},
+					map[v1.Key]string{1: path},
+				)
+				res := MustSucceed(w.Rewrite(ctx, calculation("return pt * 2")))
+				Expect(res.Text).To(Equal("return " + written + " * 2"))
+				Expect(res.References).To(ConsistOf(SatisfyAll(
+					HaveField("NewName", path),
+					HaveField("Kept", false),
+				)))
+			},
+			Entry("with a space", "Stand A.pt", "'Stand A.pt'"),
+			Entry("with a dash", "rig-1.pt", "'rig-1.pt'"),
+			Entry("with a quote", "Al's rig.pt", `'Al\'s rig.pt'`),
+			Entry("with a line break", "rig\nA.pt", `'rig\nA.pt'`),
+		)
 
 		DescribeTable(
-			"Should keep a text whose path an imported module names as a member",
-			func(ctx SpecContext, src v1.Source) {
+			"Should write in quotes a path that an imported module names as a member",
+			func(ctx SpecContext, src v1.Source, written string) {
 				w := pathRewriter(
 					map[v1.Key]v1.TextChannel{1: f64("inf")},
 					map[v1.Key]string{1: "math.inf"},
 				)
 				res := MustSucceed(w.Rewrite(ctx, src))
-				Expect(res.Text).To(Equal(src.Text))
-				Expect(res.References).To(HaveLen(1))
-				Expect(res.References[0].Kept).To(BeTrue())
-				Expect(res.References[0].Captured).To(BeTrue())
-				Expect(res.References[0].NewName).To(Equal("math.inf"))
+				Expect(res.Text).To(Equal(written))
+				Expect(res.References).To(ConsistOf(SatisfyAll(
+					HaveField("NewName", "math.inf"),
+					HaveField("Quoted", true),
+					HaveField("Captured", false),
+					HaveField("Kept", false),
+				)))
 			},
-			Entry("a program", program("import math\nfunc f() f64 { return inf }")),
-			Entry("a graph function body", body("{ return inf }")),
+			Entry(
+				"in a program",
+				program("import math\nfunc f() f64 { return inf }"),
+				"import math\nfunc f() f64 { return 'math.inf' }",
+			),
+			Entry(
+				"in a graph function body",
+				body("{ return inf }"),
+				"{ return 'math.inf' }",
+			),
 		)
+
+		It("Should keep a name in a raw format string that cannot hold its path, and "+
+			"write each other path", func(ctx SpecContext) {
+			w := pathRewriter(
+				map[v1.Key]v1.TextChannel{1: f64("pt"), 2: f64("ox")},
+				map[v1.Key]string{1: `rig "A".pt`, 2: "Stand A.ox"},
+			)
+			res := MustSucceed(w.Rewrite(
+				ctx,
+				program(`func f() str { return rf"{pt} {ox}" }`),
+			))
+			Expect(res.Text).
+				To(Equal(`func f() str { return rf"{pt} {'Stand A.ox'}" }`))
+			Expect(res.References).To(ConsistOf(
+				SatisfyAll(HaveField("Name", "pt"), HaveField("Kept", true)),
+				SatisfyAll(HaveField("Name", "ox"), HaveField("Kept", false)),
+			))
+		})
 
 		DescribeTable(
 			"Should write a path whose first folder a symbol that the text declares "+
@@ -146,25 +183,109 @@ var _ = Describe("Path rename", func() {
 			),
 		)
 
-		It("Should write each path that a text can take when it keeps another", func(
+		DescribeTable(
+			"Should keep each read of a name when it cannot write one of them",
+			func(ctx SpecContext, path, text string, kept gtypes.GomegaMatcher) {
+				w := pathRewriter(
+					map[v1.Key]v1.TextChannel{1: f64("pt")},
+					map[v1.Key]string{1: path},
+				)
+				res := MustSucceed(w.Rewrite(ctx, program(text)))
+				Expect(res.Text).To(Equal(text))
+				Expect(res.References).To(kept)
+			},
+			Entry(
+				"in a raw format string that cannot hold the path",
+				`rig "A".pt`,
+				"func f() str { return rf\"{pt}\" }\nfunc g() f64 { return pt }",
+				ConsistOf(
+					SatisfyAll(HaveField("Kept", true), HaveField("Beside", false)),
+					SatisfyAll(HaveField("Kept", true), HaveField("Beside", true)),
+				),
+			),
+			Entry(
+				"where a later local takes the name",
+				"plant.pt",
+				"func f() f64 {\n\ty := pt\n\tpt := 2.0\n\treturn y + pt\n}\n"+
+					"func g() f64 { return pt }",
+				ConsistOf(
+					SatisfyAll(HaveField("Captured", true), HaveField("Beside", false)),
+					SatisfyAll(
+						HaveField("Binding", symbol.KindVariable),
+						HaveField("Kept", false),
+					),
+					SatisfyAll(HaveField("Kept", true), HaveField("Beside", true)),
+				),
+			),
+		)
+
+		It("Should keep each name of Hold and write the others", func(
 			ctx SpecContext,
 		) {
 			w := pathRewriter(
-				map[v1.Key]v1.TextChannel{1: f64("inf"), 2: f64("pt")},
-				map[v1.Key]string{1: "math.inf", 2: "plant.pt"},
+				map[v1.Key]v1.TextChannel{1: f64("pt"), 2: f64("flow")},
+				map[v1.Key]string{1: "plant.pt", 2: "plant.flow"},
 			)
-			res := MustSucceed(w.Rewrite(
-				ctx,
-				program("import math\nfunc f() f64 { return inf + pt }"),
+			w.Hold = set.New("pt")
+			res := MustSucceed(w.RewriteAll(ctx, []v1.Source{
+				program("func f() f64 { return pt + flow }"),
+				program("func g() f64 { return pt }"),
+			}))
+			Expect(res[0].Text).To(Equal("func f() f64 { return pt + plant.flow }"))
+			Expect(res[0].References).To(ConsistOf(
+				SatisfyAll(HaveField("Name", "pt"), HaveField("Kept", true)),
+				SatisfyAll(HaveField("Name", "flow"), HaveField("Kept", false)),
 			))
-			Expect(
-				res.Text,
-			).To(Equal("import math\nfunc f() f64 { return inf + plant.pt }"))
-			Expect(res.References).To(ConsistOf(
-				SatisfyAll(HaveField("Name", "inf"), HaveField("Kept", true)),
-				SatisfyAll(HaveField("Name", "pt"), HaveField("Kept", false)),
-			))
+			Expect(res[1].Text).To(Equal("func g() f64 { return pt }"))
 		})
+
+		DescribeTable(
+			"Should write the path of an alias whose channel name a later variable takes",
+			func(ctx SpecContext, text, written string) {
+				w := pathRewriter(
+					map[v1.Key]v1.TextChannel{1: f64("pt"), 2: f64("out")},
+					map[v1.Key]string{1: "Stand A.pt"},
+				)
+				res := MustSucceed(w.Rewrite(ctx, program(text)))
+				Expect(res.Text).To(Equal(written))
+				Expect(res.References).To(ConsistOf(SatisfyAll(
+					HaveField("Captured", false),
+					HaveField("Kept", false),
+				)))
+			},
+			Entry(
+				"at the top level",
+				"y := pt\npt := 2.0\ny -> out",
+				"y := 'Stand A.pt'\npt := 2.0\ny -> out",
+			),
+			Entry(
+				"in a stage",
+				"main := sequence {\n\tstage a {\n\t\ty := pt\n\t\tpt := 2.0\n"+
+					"\t\ty -> out\n\t}\n}",
+				"main := sequence {\n\tstage a {\n\t\ty := 'Stand A.pt'\n"+
+					"\t\tpt := 2.0\n\t\ty -> out\n\t}\n}",
+			),
+		)
+
+		DescribeTable(
+			"Should keep a name outside a function that a later variable takes and that "+
+				"is not the channel of an alias",
+			func(ctx SpecContext, text string) {
+				w := pathRewriter(
+					map[v1.Key]v1.TextChannel{1: f64("pt"), 2: f64("out")},
+					map[v1.Key]string{1: "plant.pt"},
+				)
+				res := MustSucceed(w.Rewrite(ctx, program(text)))
+				Expect(res.Text).To(Equal(text))
+				Expect(res.References).To(ConsistOf(SatisfyAll(
+					HaveField("Captured", true),
+					HaveField("Kept", true),
+				)))
+			},
+			Entry("a typed variable", "y f64 := pt\npt := 2.0\ny -> out"),
+			Entry("an expression", "y := pt * 2.0\npt := 2.0\ny -> out"),
+			Entry("a flow", "pt * 2.0 -> out\npt := 2.0"),
+		)
 
 		It("Should keep a read that a later local of the name takes, and write each "+
 			"other path", func(ctx SpecContext) {
@@ -186,11 +307,53 @@ var _ = Describe("Path rename", func() {
 		})
 	})
 
+	Describe("RewriteAll", func() {
+		bodies := []v1.Source{
+			body("{\n\ty := pt\n\tpt := 2.0\n\treturn y\n}"),
+			body("{ return pt + ox }"),
+		}
+
+		It("Should keep in every text a name that one text keeps", func(
+			ctx SpecContext,
+		) {
+			w := pathRewriter(
+				map[v1.Key]v1.TextChannel{1: f64("pt"), 2: f64("ox")},
+				map[v1.Key]string{1: "plant.pt", 2: "plant.ox"},
+			)
+			results := MustSucceed(w.RewriteAll(ctx, bodies))
+			Expect(results).To(HaveLen(2))
+			Expect(results[0].Text).To(Equal(bodies[0].Text))
+			Expect(results[1].Text).To(Equal("{ return pt + plant.ox }"))
+			Expect(results[1].References).To(ConsistOf(
+				SatisfyAll(
+					HaveField("Name", "pt"),
+					HaveField("Kept", true),
+					HaveField("Beside", true),
+				),
+				SatisfyAll(HaveField("Name", "ox"), HaveField("Kept", false)),
+			))
+		})
+
+		It("Should write each text when none keeps a name", func(ctx SpecContext) {
+			w := pathRewriter(
+				map[v1.Key]v1.TextChannel{1: f64("pt"), 2: f64("ox")},
+				map[v1.Key]string{1: "plant.pt", 2: "plant.ox"},
+			)
+			results := MustSucceed(w.RewriteAll(
+				ctx,
+				[]v1.Source{body("{ return pt }"), body("{ return ox }")},
+			))
+			Expect(results).To(HaveExactElements(
+				HaveField("Text", "{ return plant.pt }"),
+				HaveField("Text", "{ return plant.ox }"),
+			))
+		})
+	})
+
 	Describe("Bound and Path", func() {
 		renames := v1.PathRename(
 			map[v1.Key]v1.TextChannel{1: f64("pt"), 2: f64("pt")},
 			map[v1.Key]string{1: "plant.pt"},
-			parser.Config{},
 		)
 
 		It("Should return the channel that a name reads", func() {
@@ -235,51 +398,48 @@ var _ = Describe("Path rename", func() {
 		})
 
 		DescribeTable(
-			"Should list the channels that a text still reads and writes by a bare "+
-				"name",
+			"Should list the channels that a text still reads and writes by a name "+
+				"that a later local takes",
 			func(ctx SpecContext, src v1.Source, reads, writes []v1.Key) {
-				w := pathRewriter(
-					map[v1.Key]v1.TextChannel{1: f64("pt"), 2: f64("out")},
-					map[v1.Key]string{1: "plant.pt", 2: "Stand A.out"},
-				)
-				r, wr := MustSucceed2(
-					w.Held(ctx, src, MustSucceed(w.Rewrite(ctx, src))),
-				)
+				r, wr := held(ctx, src)
 				Expect(r).To(Equal(reads))
 				Expect(wr).To(Equal(writes))
 			},
 			Entry(
 				"of the nodes and functions of a program",
-				program("func copy() { out = pt }\npt -> copy()"),
-				nil,
+				program("func copy() {\n\tout = pt\n\tout := 1.0\n}\npt -> copy()"),
+				[]v1.Key{},
 				[]v1.Key{2},
 			),
 			Entry(
 				"of the functions of a module",
-				v1.Source{Text: "export func copy() { out = pt }", Form: v1.FormModule},
-				nil,
+				v1.Source{
+					Text: "export func copy() {\n\tout = pt\n\tout := 1.0\n}",
+					Form: v1.FormModule,
+				},
+				[]v1.Key{},
 				[]v1.Key{2},
 			),
-			Entry("of a graph function body", body("{ return out }"), []v1.Key{2}, nil),
+			Entry(
+				"of a graph function body",
+				body("{\n\ty := out\n\tout := 1.0\n\treturn y + out\n}"),
+				[]v1.Key{2},
+				[]v1.Key{},
+			),
 			Entry(
 				"of the expression of a calculation",
-				calculation("return out"),
+				calculation("y := out * 1\nout := 2.0\nreturn y + out"),
 				[]v1.Key{2},
-				nil,
+				[]v1.Key{},
 			),
 		)
 
-		It("Should list as reads the channels in a folder whose path Arc cannot read, "+
-			"of a text that does not analyze", func(ctx SpecContext) {
-			w := pathRewriter(
-				map[v1.Key]v1.TextChannel{1: f64("pt"), 2: f64("out")},
-				map[v1.Key]string{1: "Stand A.pt", 2: "Stand A.out"},
-			)
-			src := program("func copy() { out = pt }\npt -> missing() -> out")
-			reads, writes := MustSucceed2(
-				w.Held(ctx, src, MustSucceed(w.Rewrite(ctx, src))),
-			)
-			Expect(reads).To(Equal([]v1.Key{1, 2}))
+		It("Should list as reads the channels that the kept references of a text that "+
+			"does not analyze bind", func(ctx SpecContext) {
+			reads, writes := held(ctx, program(
+				"func copy() {\n\tout = 1.0\n\tout := 2.0\n}\npt -> missing()",
+			))
+			Expect(reads).To(Equal([]v1.Key{2}))
 			Expect(writes).To(BeEmpty())
 		})
 
@@ -309,11 +469,14 @@ var _ = Describe("Path rename", func() {
 				},
 				map[v1.Key]string{1: "math.inf", 2: "plant.pt", 3: "Stand A.ox"},
 			)
-			src := program("import math\nfunc f() f64 { return inf + pt + ox + top }")
+			src := program(
+				"import math\nfunc f() f64 {\n\ty := inf + pt + ox + top\n" +
+					"\tox := 1.0\n\treturn y + ox\n}",
+			)
 			reads, writes := MustSucceed2(
 				w.Held(ctx, src, MustSucceed(w.Rewrite(ctx, src))),
 			)
-			Expect(reads).To(Equal([]v1.Key{1, 3}))
+			Expect(reads).To(Equal([]v1.Key{3}))
 			Expect(writes).To(BeEmpty())
 		})
 	})
@@ -418,7 +581,7 @@ var _ = Describe("Path rename", func() {
 				[]v1.Key{2, 3},
 			),
 			Entry(
-				"by the name that the rewrite kept, and by an unchanged name",
+				"by the path that the rewrite wrote in quotes, and by an unchanged name",
 				"Stand A",
 				"return pt * flow",
 				[]v1.Key{2, 3},
@@ -437,8 +600,8 @@ var _ = Describe("Path rename", func() {
 			),
 			Entry(
 				"by the name that the rewrite kept, which the text writes",
-				"Stand A",
-				"pt = flow\nreturn 1.0",
+				"plant",
+				"pt = flow\npt := 1.0\nreturn pt",
 				[]v1.Key{2, 3},
 			),
 		)
@@ -482,42 +645,5 @@ var _ = Describe("Path rename", func() {
 			),
 			Entry("of no channel", v1.Reference{Name: "missing", Kept: true}),
 		)
-	})
-
-	Describe("Unreadable", func() {
-		w := pathRewriter(
-			map[v1.Key]v1.TextChannel{1: f64("ox"), 2: f64("pt"), 3: f64("top")},
-			map[v1.Key]string{1: "Stand A.ox", 2: "plant.pt"},
-		)
-
-		It("Should keep a name whose path Arc cannot read, with the path as its new "+
-			"name", func(ctx SpecContext) {
-			Expect(MustSucceed(w.Unreadable(ctx, calculation(
-				"return pt + top +\n  ox * 2",
-			)))).To(ConsistOf(SatisfyAll(
-				HaveField("Name", "ox"),
-				HaveField("NewName", "Stand A.ox"),
-				HaveField("Line", 2),
-				HaveField("Column", 2),
-				HaveField("Kept", true),
-			)))
-		})
-
-		It("Should leave out a name that a local holds", func(ctx SpecContext) {
-			Expect(MustSucceed(w.Unreadable(ctx, calculation(
-				"ox := 2.0\nreturn ox * 2",
-			)))).To(BeEmpty())
-		})
-
-		It("Should keep each such name of a text that does not parse", func(
-			ctx SpecContext,
-		) {
-			Expect(MustSucceed(w.Unreadable(ctx, calculation("return ox +")))).
-				To(ConsistOf(SatisfyAll(
-					HaveField("Name", "ox"),
-					HaveField("NewName", "Stand A.ox"),
-					HaveField("Kept", true),
-				)))
-		})
 	})
 })

@@ -36,10 +36,8 @@ func New(channels *channel.Service, snap gorp.Snapshot) arc.SymbolResolver {
 
 // NewSubject returns a resolver like New that sees only the channels that a subject can
 // retrieve. A name finds the channel of that name at the top level, and a path passes
-// only folders that the subject can retrieve. The symbol of a name holds, as Namesakes,
-// the path of each channel in a folder of that name that the subject can retrieve, so
-// that an editor can warn. access returns whether the subject can retrieve a record,
-// and the resolver calls it at each lookup.
+// only folders that the subject can retrieve. access returns whether the subject can
+// retrieve a record, and the resolver calls it at each lookup.
 func NewSubject(
 	channels *channel.Service,
 	snap gorp.Snapshot,
@@ -122,33 +120,8 @@ func (r *symbolResolver) Resolve(
 	sym := r.toSymbol(ch)
 	if path {
 		sym.Name = name
-		return sym, nil
-	}
-	if r.access != nil {
-		if sym.Namesakes, err = r.namesakes(ctx, ch.Name); err != nil {
-			return nil, err
-		}
 	}
 	return sym, nil
-}
-
-// namesakes returns the path of each channel in a folder with name that the subject of
-// r can retrieve, leaving out a channel in a folder that the subject cannot retrieve.
-func (r *symbolResolver) namesakes(ctx context.Context, name string) ([]string, error) {
-	q, err := r.retrieve(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var channels []channel.Channel
-	if err = q.
-		Where(channel.MatchNames(name)).
-		Where(channel.MatchHasGroup(true)).
-		Entries(&channels).
-		Exec(ctx, r.snap); err != nil {
-		return nil, err
-	}
-	_, paths, err := r.visiblePaths(ctx, channels)
-	return paths, err
 }
 
 // ResolveKey resolves the cluster channel with key.
