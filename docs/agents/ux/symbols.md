@@ -905,6 +905,8 @@
   selection, and Zoom to 100%, and stays open after a pick. In edit mode, the snap mode
   button sits left of the magnet. It shows the icon of the current mode and hides while
   snap is off. A control stays shown while its menu is open.
+- A fit ends below the canvas controls, so no symbol or label goes under them. A small
+  schematic stays in the center of the pane.
 - The canvas menu of the empty canvas has Zoom to fit, and Zoom to 100% in edit mode.
 - A drag on a line slides the part under the pointer and selects the line on release. A
   click only selects. ⌥-drag on a line draws a branch, as ⌥-drag on a symbol pulls a

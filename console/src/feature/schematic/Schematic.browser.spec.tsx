@@ -2083,6 +2083,33 @@ describe("Schematic tab content", () => {
     });
   });
 
+  describe("fit", () => {
+    it("should end below the canvas controls", async () => {
+      const tank = (key: string, y: number): schematic.Node =>
+        schematic.nodeZ.parse({
+          key,
+          position: { x: 0, y },
+          config: PSchematic.Node.createConfig({ variant: "tank" }),
+        });
+      await renderSchematic(Content, {
+        schematic: { nodes: [tank("top", 0), tank("bottom", 1500)] },
+        sessionState: { editable: false },
+        additionalRegistry: STUB_REGISTRY,
+        visible: true,
+      });
+      const controls = await screen.findByRole("toolbar");
+      await waitForMeasured("top", "bottom");
+      await waitFor(() =>
+        expect(box.bottom(box.construct(getElement("bottom")))).toBeLessThanOrEqual(
+          box.bottom(box.construct(getCanvas())),
+        ),
+      );
+      expect(box.top(box.construct(getElement("top")))).toBeGreaterThanOrEqual(
+        box.bottom(box.construct(controls)),
+      );
+    });
+  });
+
   describe("drop from the channel tree", () => {
     interface SourceProps {
       items: Haul.Item[];
