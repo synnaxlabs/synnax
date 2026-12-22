@@ -90,6 +90,9 @@ type impl struct {
 	closer io.Closer
 	// sCtx is the runtime's context. A runtime that fails cancels it.
 	sCtx signal.Context
+	// moved tracks the commands of the last runtime that opened that the Core stored
+	// later than their stamps.
+	moved *moved
 	// scopesMu guards scopes.
 	scopesMu sync.Mutex
 	// scopes is the data of the last scope status of this run, which a warning keeps.
@@ -241,6 +244,7 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 	if err = in.flow(ctx, sCtx, opts...); err != nil {
 		return nil, err
 	}
+	t.moved = newMoved(deps)
 	if err = t.connectWriter(
 		ctx,
 		pipeline,
@@ -259,6 +263,7 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 	statusWG.Go(func() { t.writeScopes(statusCtx, scopes) })
 	if drt.blocked != nil {
 		statusWG.Go(func() { t.writeBlocked(statusCtx, drt.blocked) })
+		statusWG.Go(func() { t.writeMoved(statusCtx, t.moved) })
 	}
 	// Closers run in reverse order. The status writers stop first, since the writer
 	// releases control as it stops, and a stop or delete must write no status. The
@@ -701,7 +706,10 @@ func (t *impl) handleWriterResponse(
 			t.describe(ctx, res.Err),
 		)
 		return res.Err
-	} else if !res.Authorized {
+	}
+	t.moved.add(res.Moved)
+	// A commit without control follows a write that the blocked warning reports.
+	if !res.Authorized && res.Command != framer.WriterCommandCommit {
 		t.factoryCfg.L.Warn("unauthorized writer response",
 			zap.Stringer("task", t.task),
 			zap.Int("seqNum", res.SeqNum),
@@ -759,7 +767,12 @@ func (t *impl) stop(ctx context.Context, cmdKey string) (err, answerErr error) {
 		)
 	}
 	return nil, t.status.Send(
-		ctx, cmdKey, status.VariantSuccess, false, "Stopped task", "",
+		ctx,
+		cmdKey,
+		status.VariantSuccess,
+		false,
+		"Stopped task",
+		t.moved.warning().Description,
 	)
 }
 
@@ -1051,6 +1064,22 @@ type dataRuntime struct {
 	budget runtime.Budget
 	// errorLogs limits the log lines of each node.
 	errorLogs *errorLogs
+	// uncommitted is true when the runtime sent a write since its last commit. The
+	// writer commits each write itself. The reply to a commit reports moved samples.
+	uncommitted bool
+}
+
+// commitInterval is the time from a write to the commit after it.
+const commitInterval = stdtime.Second
+
+// commit asks the writer for its reply to the writes since the last commit.
+func (d *dataRuntime) commit(ctx context.Context) error {
+	if !d.uncommitted {
+		return nil
+	}
+	d.uncommitted = false
+	req := framer.WriterRequest{Command: framer.WriterCommandCommit}
+	return signal.SendUnderContext(ctx, d.Out.Inlet(), req)
 }
 
 func (d *dataRuntime) next(
@@ -1088,6 +1117,7 @@ func (d *dataRuntime) next(
 			Frame:   frame.NewFromStorage(fr),
 			Command: framer.WriterCommandWrite,
 		}
+		d.uncommitted = true
 		return signal.SendUnderContext(ctx, d.Out.Inlet(), req)
 	}
 	return nil
@@ -1182,16 +1212,24 @@ func (r *tickerRuntime) run(ctx context.Context, t *timer.Timer) error {
 		runReason node.RunReason
 		res       framer.StreamerResponse
 		ok        bool
+		// commit fires when a commit is due, and is nil while none waits.
+		commit <-chan stdtime.Time
 	)
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-commit:
+			commit = nil
+			if err := r.commit(ctx); err != nil {
+				return err
+			}
+			continue
 		case <-t.C:
 			runReason = node.ReasonTimerTick
 		case res, ok = <-r.In.Outlet():
 			if !ok {
-				return nil
+				return r.commit(ctx)
 			}
 			runReason = node.ReasonChannelInput
 			// A due timer fires on this cycle, not on a later timer wake.
@@ -1205,7 +1243,13 @@ func (r *tickerRuntime) run(ctx context.Context, t *timer.Timer) error {
 			}
 			return err
 		}
+		if commit == nil && r.uncommitted {
+			commit = stdtime.After(commitInterval)
+		}
 		if e, ok := r.state.exit.Requested(); ok {
+			if err := r.commit(ctx); err != nil {
+				return err
+			}
 			r.exit(e)
 			return r.drain(ctx)
 		}

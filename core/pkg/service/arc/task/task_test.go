@@ -2657,6 +2657,77 @@ var _ = Describe("Task", func() {
 			},
 		)
 
+		// takeBehind starts a task whose program writes data when it gets a sample, and
+		// sends it one after a writer whose clock is an hour ahead leaves data. It
+		// returns once the Core stored the command of the task.
+		takeBehind := func(ctx SpecContext) (task.Key, driver.Task, channel.Channel) {
+			GinkgoHelper()
+			idx, data := createIndexed(ctx, "moved_cmd")
+			trig := createVirtualCh(ctx, "moved_trig", telem.Uint8T)
+			holder := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           channel.Keys{idx.Key(), data.Key()},
+				Start:          telem.Now(),
+				Authorities:    []control.Authority{100},
+				ControlSubject: named("Schematic 1"),
+			}))
+			key, t := startProgram(
+				ctx,
+				fmt.Sprintf("authority 50\n%s -> %s\n", trig.Name, data.Name),
+			)
+			Expect(MustSucceed(holder.Write(frame.NewMulti(
+				channel.Keys{idx.Key(), data.Key()},
+				[]telem.Series{
+					telem.NewSeriesV(telem.Now().Add(telem.Hour)),
+					telem.NewSeriesV[uint8](1),
+				},
+			)))).To(BeTrue())
+			Expect(holder.Close()).To(Succeed())
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:  channel.Keys{trig.Key()},
+				Start: telem.Now(),
+			}))
+			MustSucceed(w.Write(
+				frame.NewUnary(trig.Key(), telem.NewSeriesV[uint8](2)),
+			))
+			Expect(w.Close()).To(Succeed())
+			Eventually(func(g Gomega) {
+				values, _ := readStored(ctx, idx, data)
+				g.Expect(values).To(Equal([]uint8{1, 2}))
+			}).Should(Succeed())
+			return key, t, data
+		}
+
+		It(
+			"Should warn when the Core stores its commands after those of a writer whose "+
+				"clock is ahead",
+			func(ctx SpecContext) {
+				key, _, data := takeBehind(ctx)
+				Eventually(func(g Gomega) {
+					stat, err := retrieveStatus(ctx, key)
+					g.Expect(err).ToNot(HaveOccurred())
+					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+					g.Expect(stat.Message).To(Equal("Command times moved"))
+					g.Expect(stat.Description).To(
+						HavePrefix("Stored 1 sample of " + data.Name + " up to "),
+					)
+					g.Expect(stat.Details.Running).To(BeTrue())
+				}).WithTimeout(5 * time.Second).Should(Succeed())
+			},
+		)
+
+		It("Should describe the moved commands when it stops before it warns", func(
+			ctx SpecContext,
+		) {
+			key, t, data := takeBehind(ctx)
+			Expect(t.Exec(ctx, task.Command{Type: "stop"})).To(Succeed())
+			stat := MustSucceed(retrieveStatus(ctx, key))
+			Expect(stat.Variant).To(Equal(status.VariantSuccess))
+			Expect(stat.Message).To(Equal("Stopped task"))
+			Expect(stat.Description).To(
+				HavePrefix("Stored 1 sample of " + data.Name + " up to "),
+			)
+		})
+
 		It(
 			"Should not warn when a task at equal authority holds a virtual channel",
 			func(ctx SpecContext) {

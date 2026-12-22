@@ -46,6 +46,7 @@ type (
 	WriterMode              = writer.Mode
 	WriterRequest           = writer.Request
 	WriterResponse          = writer.Response
+	MovedSamples            = writer.MovedSamples
 	StreamWriter            = writer.StreamWriter
 	PickedClocks            = writer.PickedClocks
 	IteratorConfig          = iterator.Config
