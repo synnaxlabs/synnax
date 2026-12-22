@@ -13,9 +13,11 @@ topic: Channels
   or a task uses `temp_f_time`, the upgrade keeps it as a calculated channel with the
   expression `return time.of(temp_f)`, and a status names each use. Earlier versions
   sent these times only while something read `temp_f`. They now always come, so check
-  each automation that starts on one before you upgrade. For a calculation with several
-  inputs, the times, and how many there are, can differ from 0.62. A person needs access
-  to the calculated channel and its inputs to read the times. A Sift stream stops
-  sending the time channel, with a warning. When two calculated channels share one time
-  channel, the upgrade deletes it, or keeps it with no new times when a task needs it,
-  and a warning names each use.
+  each automation that starts on one before you upgrade. An Arc automation on a Driver
+  that uses a kept channel needs a 0.63 Driver. An older Driver refuses it with the
+  status "Failed to configure task". For a calculation with several inputs, the times,
+  and how many there are, can differ from 0.62. A person needs access to the calculated
+  channel and its inputs to read the times. A Sift stream stops sending the time
+  channel, with a warning. When two calculated channels share one time channel, the
+  upgrade deletes it, or keeps it with no new times when a task needs it, and a warning
+  names each use.
