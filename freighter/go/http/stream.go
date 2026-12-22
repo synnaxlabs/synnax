@@ -154,7 +154,7 @@ func (c *streamCore[I, O]) receiveRaw() (msg WSMessage[I], decodeErr, readErr er
 		// A decoder returns io.EOF for an empty message, which callers would take for
 		// a clean end of the stream.
 		if errors.Is(err, io.EOF) {
-			err = errors.Newf("incomplete stream message: %v", err)
+			err = errors.Newf("incomplete stream message: %s", err.Error())
 		}
 		return WSMessage[I]{}, err, nil
 	}

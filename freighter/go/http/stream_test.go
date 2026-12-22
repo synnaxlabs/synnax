@@ -377,7 +377,7 @@ var _ = Describe("Stream", Ordered, func() {
 			Expect(conn.WriteMessage(ws.BinaryMessage, nil)).To(Succeed())
 			var err error
 			Eventually(received).Should(Receive(&err))
-			Expect(err).To(HaveOccurred())
+			Expect(err).To(MatchError(ContainSubstring("incomplete stream message")))
 			Expect(err).ToNot(MatchError(io.EOF))
 			Expect(err).ToNot(MatchError(freighter.ErrStreamClosed))
 			_, closeMsg := MustSucceed2(conn.ReadMessage())
@@ -987,10 +987,12 @@ func dialRaw(ctx context.Context, addr address.Address, dialer *ws.Dialer) *ws.C
 	GinkgoHelper()
 	headers := http.Header{}
 	headers.Set("Content-Type", json.Codec.ContentType())
-	conn, res := MustSucceed2(
-		dialer.DialContext(ctx, "ws://"+addr.String()+"/", headers),
-	)
-	Expect(res.Body.Close()).To(Succeed())
+	conn, res, err := dialer.DialContext(ctx, "ws://"+addr.String()+"/", headers)
+	if res != nil {
+		_, copyErr := io.Copy(io.Discard, res.Body)
+		err = errors.Combine(err, errors.Combine(copyErr, res.Body.Close()))
+	}
+	Expect(err).ToNot(HaveOccurred())
 	DeferCleanup(conn.Close)
 	_, open := MustSucceed2(conn.ReadMessage())
 	Expect(string(open)).To(ContainSubstring(`"open"`))
