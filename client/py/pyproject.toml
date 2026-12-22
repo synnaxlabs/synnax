@@ -33,17 +33,13 @@ dependencies = [
     "alamos",
     "synnax-freighter",
     "synnax-x",
-    "keyring>=25.6.0",
-    "numpy>=2.3.2; python_version < '3.15'",
-    "numpy>=2.5.2; python_version >= '3.15'",
+    "keyring>=25.7.0",
+    "numpy>=2.5.5",
     "pandas>=2.3.3; python_version < '3.15' and platform_machine != 'ARM64'",
     "pandas>=3.0.0; python_version < '3.15' and platform_machine == 'ARM64'",
     "pandas>=3.0.6; python_version >= '3.15'",
-    # synnax-x needs pydantic 2.12 for Field exclude_if.
-    "pydantic>=2.12.0; python_version < '3.15'",
-    "pydantic>=2.14.0; python_version >= '3.15'",
-    "truststore>=0.10.0",
-    # urllib3 2.8.1 fixes CVE-2026-141412 to CVE-2026-141415.
+    "pydantic>=2.14.4",
+    "truststore>=0.10.5",
     "urllib3>=2.8.1",
 ]
 

@@ -69,9 +69,8 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "opentelemetry-api", specifier = ">=1.30.0" },
-    { name = "pydantic", marker = "python_full_version < '3.15'", specifier = ">=2.12.0" },
-    { name = "pydantic", marker = "python_full_version >= '3.15'", specifier = ">=2.14.0" },
+    { name = "opentelemetry-api", specifier = ">=1.46.1" },
+    { name = "pydantic", specifier = ">=2.14.4" },
 ]
 
 [package.metadata.requires-dev]
@@ -79,7 +78,7 @@ deptry = [{ name = "deptry", specifier = ">=0.25.1,<1" }]
 dev = [
     { name = "hatchling", specifier = ">=1.33.0,<2" },
     { name = "mypy", specifier = ">=2.4.1,<3" },
-    { name = "opentelemetry-sdk", specifier = ">=1.30.0,<2" },
+    { name = "opentelemetry-sdk", specifier = ">=1.46.1,<2" },
     { name = "pytest", specifier = ">=9.2.0,<10" },
     { name = "pytest-cov", specifier = ">=7.1.0,<8" },
     { name = "pytest-timeout", specifier = ">=2.4.0,<3" },
@@ -1469,41 +1468,41 @@ wheels = [
 
 [[package]]
 name = "opentelemetry-api"
-version = "1.45.2"
+version = "1.46.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/19/14/cf3a6b6448849656e1e5f4e2101f3988dc6789724050096aba1bc5ccf592/opentelemetry_api-1.45.2.tar.gz", hash = "sha256:d7b0008e21e5fd61cbe7a7f34ca3b6905a78ab677d9bc395e299359c75cda6b4", size = 73277, upload-time = "2026-10-29T17:29:37.888Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/7d/b0/99de1d44362c8cafb4ea383f28274fd5af2c06ca538983c912e1f9a6ec67/opentelemetry_api-1.46.1.tar.gz", hash = "sha256:070965952c8c5c5fe4784b19c1a413aaa9d4f9e0651bc3cbac4aa8a74888acd9", size = 85301, upload-time = "2026-12-04T21:26:03.53Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a9/2d/610db864d7513158cebb8f36cc88e67e73bd6c7aa1905ef18d89e1281c81/opentelemetry_api-1.45.2-py3-none-any.whl", hash = "sha256:2cbd737377e710ee740d261c94e93fa0f08e6d037c18f17513cc0a2d94479a34", size = 60335, upload-time = "2026-10-29T17:29:06.955Z" },
+    { url = "https://files.pythonhosted.org/packages/f1/f0/20152aa78eaed1f3546b5ab5694084370244c562f930f74c4ad8a31170dd/opentelemetry_api-1.46.1-py3-none-any.whl", hash = "sha256:d1250d198381c8e55dc42239e073a9c413cd4149281419971ab766f9e8e2e4b5", size = 65371, upload-time = "2026-12-04T21:25:41.64Z" },
 ]
 
 [[package]]
 name = "opentelemetry-sdk"
-version = "1.45.2"
+version = "1.46.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "opentelemetry-api" },
     { name = "opentelemetry-semantic-conventions" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/7b/1a/74a21d4d6969fb8b432ac397e66112a8167a6deb267ea4559dbaf2fe91ef/opentelemetry_sdk-1.45.2.tar.gz", hash = "sha256:7eec4de13dd21ff3a1670dcb0e02079e692736f94d733dfdce5af461d884248d", size = 221705, upload-time = "2026-10-29T17:29:54.685Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e0/0a/0c5c8d473771f76c4a4926f27438a68a020a08197fea1170ffde9a418dde/opentelemetry_sdk-1.46.1.tar.gz", hash = "sha256:11de3f580ca275c8b7e57429c74edb5cea129f5d23222055380be67a683940ce", size = 237381, upload-time = "2026-12-04T21:26:16.579Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/9f/a5/9a3b793ef48245f2336a16beb2324c2397dbb3f987cd68942f77cca06156/opentelemetry_sdk-1.45.2-py3-none-any.whl", hash = "sha256:ff974ea70ee4f1d51e2ec152db37c2b626c7bf82bb3f7d86114fd8704e7199c6", size = 141756, upload-time = "2026-10-29T17:29:33.722Z" },
+    { url = "https://files.pythonhosted.org/packages/13/2b/8d7b9f35dfa54e9c25949596468e03aa717dda2784ecd77cb15b4f9be1e4/opentelemetry_sdk-1.46.1-py3-none-any.whl", hash = "sha256:39a60b871ead2d8679c355e1e03c03ad95a4815c36b7f6d62c9d7bcc2a72a80b", size = 143548, upload-time = "2026-12-04T21:26:00.715Z" },
 ]
 
 [[package]]
 name = "opentelemetry-semantic-conventions"
-version = "0.66b2"
+version = "0.67b1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "opentelemetry-api" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/37/3f/50f95972b50e8e353f5b9342034c9cd17730f1956f009ce6a3fbbd89f9ce/opentelemetry_semantic_conventions-0.66b2.tar.gz", hash = "sha256:7da5f1a5dc4383eb66711d4d3d3e71824d9403ac1559fea021cc103c1a4c4976", size = 150246, upload-time = "2026-10-29T17:29:55.682Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/5d/e3/0ca58e5de2e369d4291772ec05cb7e1693dc1348e0639a4244c0d0409b15/opentelemetry_semantic_conventions-0.67b1.tar.gz", hash = "sha256:5df8882bf844fb44d1a8e9be1ac71264fbb8a810e3a88bc677677f486c8e6208", size = 163101, upload-time = "2026-12-04T21:26:17.469Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/67/bd/6bf33ed31521c565931c037e9e81bac47c1acb000e850c6e24220e2a0c00/opentelemetry_semantic_conventions-0.66b2-py3-none-any.whl", hash = "sha256:4cbe61e5f9275d57ab31708446e7938ef4291ebbe6a7fca6f7a629c5acae87d8", size = 206280, upload-time = "2026-10-29T17:29:35.062Z" },
+    { url = "https://files.pythonhosted.org/packages/86/79/f9dd026aae9d361774fcf697c8494dd89f9817636bbccb23bc884ef92f02/opentelemetry_semantic_conventions-0.67b1-py3-none-any.whl", hash = "sha256:d791e8a68949c606b1e47c0eaadca2ea7e100923852e7cd0d2957f5c6b46b19c", size = 223065, upload-time = "2026-12-04T21:26:01.74Z" },
 ]
 
 [[package]]
@@ -2236,17 +2235,15 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "alamos", editable = "alamos/py" },
-    { name = "keyring", specifier = ">=25.6.0" },
-    { name = "numpy", marker = "python_full_version < '3.15'", specifier = ">=2.3.2" },
-    { name = "numpy", marker = "python_full_version >= '3.15'", specifier = ">=2.5.2" },
+    { name = "keyring", specifier = ">=25.7.0" },
+    { name = "numpy", specifier = ">=2.5.5" },
     { name = "pandas", marker = "python_full_version >= '3.15'", specifier = ">=3.0.6" },
     { name = "pandas", marker = "python_full_version < '3.15' and platform_machine == 'ARM64'", specifier = ">=3.0.0" },
     { name = "pandas", marker = "python_full_version < '3.15' and platform_machine != 'ARM64'", specifier = ">=2.3.3" },
-    { name = "pydantic", marker = "python_full_version < '3.15'", specifier = ">=2.12.0" },
-    { name = "pydantic", marker = "python_full_version >= '3.15'", specifier = ">=2.14.0" },
+    { name = "pydantic", specifier = ">=2.14.4" },
     { name = "synnax-freighter", editable = "freighter/py" },
     { name = "synnax-x", editable = "x/py" },
-    { name = "truststore", specifier = ">=0.10.0" },
+    { name = "truststore", specifier = ">=0.10.5" },
     { name = "urllib3", specifier = ">=2.8.1" },
 ]
 
@@ -2353,11 +2350,10 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "alamos", editable = "alamos/py" },
-    { name = "pydantic", marker = "python_full_version < '3.15'", specifier = ">=2.12.0" },
-    { name = "pydantic", marker = "python_full_version >= '3.15'", specifier = ">=2.14.0" },
+    { name = "pydantic", specifier = ">=2.14.4" },
     { name = "synnax-x", editable = "x/py" },
     { name = "urllib3", specifier = ">=2.8.1" },
-    { name = "websockets", specifier = ">=17.2" },
+    { name = "websockets", specifier = ">=17.4" },
 ]
 
 [package.metadata.requires-dev]
@@ -2365,7 +2361,7 @@ deptry = [{ name = "deptry", specifier = ">=0.25.1,<1" }]
 dev = [
     { name = "hatchling", specifier = ">=1.33.0,<2" },
     { name = "mypy", specifier = ">=2.4.1,<3" },
-    { name = "opentelemetry-sdk", specifier = ">=1.30.0,<2" },
+    { name = "opentelemetry-sdk", specifier = ">=1.46.1,<2" },
     { name = "pytest", specifier = ">=9.2.0,<10" },
     { name = "pytest-asyncio", specifier = ">=1.5.0,<2" },
     { name = "pytest-cov", specifier = ">=7.1.0,<8" },
@@ -2405,7 +2401,7 @@ dev = [
     { name = "boto3-stubs", extras = ["s3"], specifier = ">=1.44.6,<2" },
     { name = "fonttools", specifier = ">=4.60.1,<5" },
     { name = "griffe", specifier = ">=2.4.1,<3" },
-    { name = "keyring", specifier = ">=25.6.0,<26" },
+    { name = "keyring", specifier = ">=25.7.0,<26" },
     { name = "mypy", specifier = ">=2.4.1,<3" },
     { name = "pytest", specifier = ">=9.2.0,<10" },
     { name = "pytest-cov", specifier = ">=7.1.0,<8" },
@@ -2461,18 +2457,18 @@ requires-dist = [
     { name = "confluent-kafka", specifier = ">=2.16.1,<3" },
     { name = "flask", specifier = ">=3.1.3,<4" },
     { name = "matplotlib", specifier = ">=3.11.2,<4" },
-    { name = "numpy", specifier = ">=2.3.2,<3" },
+    { name = "numpy", specifier = ">=2.5.5,<3" },
     { name = "playwright", specifier = ">=1.65.2,<2" },
     { name = "protobuf", specifier = ">=7.36.2,<8" },
     { name = "psutil", specifier = ">=7.2.2,<8" },
-    { name = "pydantic", specifier = ">=2.12.0,<3" },
+    { name = "pydantic", specifier = ">=2.14.4,<3" },
     { name = "pymodbus", extras = ["serial"], specifier = ">=3.16.2,<4" },
     { name = "synnax", editable = "client/py" },
     { name = "synnax-freighter", editable = "freighter/py" },
     { name = "synnax-x", editable = "x/py" },
-    { name = "truststore", specifier = ">=0.10.0,<1" },
+    { name = "truststore", specifier = ">=0.10.5,<1" },
     { name = "urllib3", specifier = ">=2.8.1,<3" },
-    { name = "websockets", specifier = ">=17.2,<18" },
+    { name = "websockets", specifier = ">=17.4,<18" },
 ]
 
 [package.metadata.requires-dev]
@@ -2517,13 +2513,11 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "numpy", marker = "python_full_version < '3.15'", specifier = ">=2.3.2" },
-    { name = "numpy", marker = "python_full_version >= '3.15'", specifier = ">=2.5.2" },
+    { name = "numpy", specifier = ">=2.5.5" },
     { name = "pandas", marker = "python_full_version >= '3.15'", specifier = ">=3.0.6" },
     { name = "pandas", marker = "python_full_version < '3.15' and platform_machine == 'ARM64'", specifier = ">=3.0.0" },
     { name = "pandas", marker = "python_full_version < '3.15' and platform_machine != 'ARM64'", specifier = ">=2.3.3" },
-    { name = "pydantic", marker = "python_full_version < '3.15'", specifier = ">=2.12.0" },
-    { name = "pydantic", marker = "python_full_version >= '3.15'", specifier = ">=2.14.0" },
+    { name = "pydantic", specifier = ">=2.14.4" },
 ]
 
 [package.metadata.requires-dev]
