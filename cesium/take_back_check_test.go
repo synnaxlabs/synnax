@@ -131,7 +131,6 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 		GinkgoHelper()
 		d := MustSucceed(cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		}, opts...)...))

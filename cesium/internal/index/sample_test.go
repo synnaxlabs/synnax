@@ -12,46 +12,40 @@ package index_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	. "github.com/synnaxlabs/alamos/testutil"
-	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
-	"github.com/synnaxlabs/cesium/internal/testutil"
-	xfs "github.com/synnaxlabs/x/io/fs"
-	. "github.com/synnaxlabs/x/io/fs/testutil"
+	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// renumbered is a source that numbers the domains of DB from its last one, so that the
-// alignments of the domains do not rise in time order. It counts the cursors that it
-// opens in cursors.
-type renumbered struct {
-	db      *domain.DB
-	last    uint32
-	cursors int
-}
+// backward numbers four domains from the last one, so their alignments do not rise in
+// time order.
+func backward(i uint32) uint32 { return 3 - i }
 
-func (r *renumbered) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
-	r.cursors++
-	return domain.NewCursor(
-		renumberedRanges{Iterator: r.db.OpenIterator(cfg), last: r.last},
-		cfg.Bounds,
-	)
-}
-
-type renumberedRanges struct {
-	*domain.Iterator
-	last uint32
-}
-
-func (r renumberedRanges) Alignment() telem.Alignment {
-	return telem.NewAlignment(r.last-r.Iterator.Alignment().DomainIndex(), 0)
+// fallingSource returns an index of four domains, of which number gives the domain
+// index of each alignment. The stamps of domain 1 fall to one below its start and to
+// one past its end. Domains 0 and 1 continue each other, and so do domains 2 and 3.
+func fallingSource(number func(i uint32) uint32) *Source {
+	src := &Source{}
+	add := func(start, end telem.TimeStamp, secs ...telem.TimeStamp) {
+		src.Ranges = append(src.Ranges, Range{
+			TimeRange: (start * telem.SecondTS).Range(end * telem.SecondTS),
+			First:     secs[0] * telem.SecondTS,
+			Alignment: telem.NewAlignment(number(uint32(len(src.Ranges))), 0),
+			Samples:   int64(len(secs)),
+			Data:      telem.NewSeriesSecondsTSV(secs...).Data,
+		})
+	}
+	add(1, 10, 1, 2, 4, 8)
+	add(10, 20, 10, 3, 35, 12, 19)
+	add(30, 33, 30, 31, 32)
+	add(33, 40, 33, 36, 39)
+	return src
 }
 
 var _ = Describe("Sample", func() {
 	var (
-		rec *Recorder
-		db  *domain.DB
+		src *Source
 		idx *index.Domain
 		// direct is a nil Cache, which passes each lookup to the index.
 		direct *index.Cache
@@ -61,39 +55,15 @@ var _ = Describe("Sample", func() {
 				Near:      near * telem.SecondTS,
 			}
 		}
-		write = func(
-			ctx SpecContext,
-			start, end telem.TimeStamp,
-			secs ...telem.TimeStamp,
-		) {
-			GinkgoHelper()
-			Expect(testutil.WriteDomain(
-				ctx,
-				db,
-				(start * telem.SecondTS).Range(end*telem.SecondTS),
-				telem.NewSeriesSecondsTSV(secs...).Data,
-			)).To(Succeed())
-		}
 	)
-	// The stamps of domain 1 fall to one below its start and to one past its end.
-	// Domains 0 and 1 continue each other, and so do domains 2 and 3.
-	BeforeEach(func(ctx SpecContext) {
-		rec = NewRecorder(MustSucceed(xfs.NewMem().Sub("index")))
-		db = MustOpen(domain.Open(domain.Config{
-			FS:              rec,
-			Instrumentation: PanicLogger(),
-		}))
-		write(ctx, 1, 10, 1, 2, 4, 8)
-		write(ctx, 10, 20, 10, 3, 35, 12, 19)
-		write(ctx, 30, 33, 30, 31, 32)
-		write(ctx, 33, 40, 33, 36, 39)
-		idx = &index.Domain{DB: db}
-		rec.Reset()
+	BeforeEach(func() {
+		src = fallingSource(func(i uint32) uint32 { return i })
+		idx = &index.Domain{DB: src}
+		src.Reset()
 	})
 	reads := func() int {
-		GinkgoHelper()
-		n := rec.Count(MatchOp(OpReadAt))
-		rec.Reset()
+		n := src.Reads
+		src.Reset()
 		return n
 	}
 
@@ -101,7 +71,7 @@ var _ = Describe("Sample", func() {
 		func(ctx SpecContext, s index.Sample, want telem.TimeStamp) {
 			Expect(direct.StampOf(ctx, idx, s)).To(Equal(want * telem.SecondTS))
 			Expect(reads()).To(Equal(1))
-			other := &index.Domain{DB: &renumbered{db: db, last: 3}}
+			other := &index.Domain{DB: fallingSource(backward)}
 			s.Alignment = telem.NewAlignment(
 				3-s.Alignment.DomainIndex(),
 				s.Alignment.SampleIndex(),
@@ -215,10 +185,7 @@ var _ = Describe("Sample", func() {
 	)
 
 	It("Should fail on an index with no domain", func(ctx SpecContext) {
-		empty := &index.Domain{DB: MustOpen(domain.Open(domain.Config{
-			FS:              xfs.NewMem(),
-			Instrumentation: PanicLogger(),
-		}))}
+		empty := &index.Domain{DB: &Source{}}
 		Expect(direct.StampOf(ctx, empty, sample(0, 0, 1))).
 			Error().To(MatchError(index.ErrDiscontinuous))
 	})
@@ -229,14 +196,14 @@ var _ = Describe("Sample", func() {
 
 	Describe("Cache", func() {
 		var (
-			source *renumbered
+			source *Source
 			cache  *index.Cache
 			// near differs from the stamp of the sample, and changes no result.
 			near = sample(3, 1, 4)
 			s    = sample(3, 1, 2)
 		)
 		BeforeEach(func() {
-			source = &renumbered{db: db, last: 3}
+			source = fallingSource(backward)
 			idx = &index.Domain{DB: source}
 			cache = index.NewCache()
 		})
@@ -250,23 +217,23 @@ var _ = Describe("Sample", func() {
 				) (any, error),
 			) {
 				want := MustSucceed(lookup(ctx, nil, s))
-				Expect(source.cursors).To(Equal(1))
+				Expect(source.Cursors).To(Equal(1))
 				Expect(lookup(ctx, nil, s)).To(Equal(want))
-				Expect(source.cursors).To(Equal(2))
+				Expect(source.Cursors).To(Equal(2))
 				Expect(lookup(ctx, cache, s)).To(Equal(want))
-				Expect(source.cursors).To(Equal(3))
+				Expect(source.Cursors).To(Equal(3))
 				Expect(lookup(ctx, cache, near)).To(Equal(want))
-				Expect(source.cursors).To(Equal(3))
+				Expect(source.Cursors).To(Equal(3))
 				Expect(lookup(ctx, cache, s.Add(1))).ToNot(Equal(want))
-				Expect(source.cursors).To(Equal(4))
+				Expect(source.Cursors).To(Equal(4))
 				cache.Reset()
 				Expect(lookup(ctx, cache, s)).To(Equal(want))
-				Expect(source.cursors).To(Equal(5))
+				Expect(source.Cursors).To(Equal(5))
 				for range 2 {
 					Expect(lookup(ctx, cache, sample(9, 0, 1))).
 						Error().To(MatchError(index.ErrDiscontinuous))
 				}
-				Expect(source.cursors).To(Equal(7))
+				Expect(source.Cursors).To(Equal(7))
 			},
 			Entry("StampOf", func(
 				ctx SpecContext,
@@ -290,6 +257,31 @@ var _ = Describe("Sample", func() {
 				return c.AppendSegmentsFrom(ctx, idx, nil, s, 2)
 			}),
 		)
+		It("Should count each time range once until a Reset", func(ctx SpecContext) {
+			tr := (31 * telem.SecondTS).Range(36 * telem.SecondTS)
+			var direct *index.Cache
+			want := MustSucceed(direct.Distance(ctx, idx, tr))
+			Expect(want.Approximation).To(Equal(index.Between[int64](3, 3)))
+			Expect(source.Cursors).To(Equal(1))
+			Expect(direct.Distance(ctx, idx, tr)).To(Equal(want))
+			Expect(source.Cursors).To(Equal(2))
+			for range 2 {
+				Expect(cache.Distance(ctx, idx, tr)).To(Equal(want))
+				Expect(source.Cursors).To(Equal(3))
+			}
+			longer := (31 * telem.SecondTS).Range(39 * telem.SecondTS)
+			Expect(cache.Distance(ctx, idx, longer)).ToNot(Equal(want))
+			Expect(source.Cursors).To(Equal(4))
+			cache.Reset()
+			Expect(cache.Distance(ctx, idx, tr)).To(Equal(want))
+			Expect(source.Cursors).To(Equal(5))
+			past := (50 * telem.SecondTS).Range(60 * telem.SecondTS)
+			for range 2 {
+				Expect(cache.Distance(ctx, idx, past)).
+					Error().To(MatchError(index.ErrDiscontinuous))
+			}
+			Expect(source.Cursors).To(Equal(7))
+		})
 		It("Should append cached segments after the given ones",
 			func(ctx SpecContext) {
 				want := MustSucceed(cache.AppendSegmentsFrom(ctx, idx, nil, s, 2))

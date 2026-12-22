@@ -23,7 +23,7 @@ import (
 var _ = Describe("Check: a write of channels that another writer holds", func() {
 	It("Should not write a held channel when the skip of the write skips it only at "+
 		"its first call", func(ctx SpecContext) {
-		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		db := mustOpenDBOnFS(ctx, xfs.NewMem())
 		clock, data := GenerateChannelKey(), GenerateChannelKey()
 		types := testutil.Types(
 			testutil.Channel{Key: clock, IsIndex: true, DataType: telem.TimestampT},
@@ -94,7 +94,7 @@ var _ = Describe("Check: a write of channels that another writer holds", func() 
 	It("Should write the clock that the writer claims and skip a held data channel "+
 		"when the skip of the write skips it only at its first call",
 		func(ctx SpecContext) {
-			db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+			db := mustOpenDBOnFS(ctx, xfs.NewMem())
 			clock, data := GenerateChannelKey(), GenerateChannelKey()
 			types := testutil.Types(
 				testutil.Channel{Key: clock, IsIndex: true, DataType: telem.TimestampT},

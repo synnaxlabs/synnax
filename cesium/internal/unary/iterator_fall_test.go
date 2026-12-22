@@ -10,7 +10,6 @@
 package unary_test
 
 import (
-	"encoding/binary"
 	"fmt"
 	"slices"
 	"strconv"
@@ -18,163 +17,43 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	. "github.com/synnaxlabs/alamos/testutil"
-	"github.com/synnaxlabs/cesium/internal/channel"
-	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
-	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/cesium/testutil/oldlayout"
-	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// fall is a clock whose stamps fall, and an int32 channel on it whose sample i is i+1.
+// fall is a clock whose stamps fall, and an int64 channel on it whose sample i is i+1.
 type fall struct {
-	// stamps are the seconds of the stamps of the clock, in one pointer.
-	stamps []int64
-	// pointers bound the samples of each pointer of the channel, from the first number
-	// up to the second.
-	pointers [][2]int
+	// stamps are the seconds of the stamps of the clock, in one range.
+	stamps []telem.TimeStamp
+	// ranges bound the samples of each range of the channel, from the first number up
+	// to the second.
+	ranges [][2]int
 }
 
-// oldPointer returns the pointer of the old layout that holds samples [from, to) of
-// f in file 1, at density bytes a sample. It ends past the stamp of its last sample.
-func (f fall) oldPointer(from, to, density int) oldlayout.Pointer {
-	return oldlayout.Pointer{
-		Start:  telem.TimeStamp(f.stamps[from]) * telem.SecondTS,
-		End:    telem.TimeStamp(f.stamps[to-1])*telem.SecondTS + 1,
-		File:   1,
-		Offset: uint32(from * density),
-		Size:   uint32((to - from) * density),
-	}
-}
-
-// clockBytes returns the stamps of f.
-func (f fall) clockBytes() []byte {
-	b := make([]byte, 0, len(f.stamps)*8)
-	for _, s := range f.stamps {
-		b = binary.LittleEndian.AppendUint64(
-			b,
-			uint64(telem.TimeStamp(s)*telem.SecondTS),
-		)
-	}
-	return b
-}
-
-// valueBytes returns the samples [from, to) of the channel of f.
-func (f fall) valueBytes(from, to int) []byte {
-	b := make([]byte, 0, (to-from)*4)
-	for i := from; i < to; i++ {
-		b = binary.LittleEndian.AppendUint32(b, uint32(i+1))
-	}
-	return b
-}
-
-var (
-	fallClock = channel.Channel{
-		Key:      1,
-		DataType: telem.TimestampT,
-		IsIndex:  true,
-		Index:    1,
-	}
-	fallData = channel.Channel{Key: 2, DataType: telem.Int32T, Index: 1}
-)
-
-// openOld opens an iterator of cfg over ch of f, stored on the old layout as v0.62
-// writes it.
-func openOld(
-	ctx SpecContext,
-	f fall,
-	ch channel.Channel,
-	cfg unary.IteratorConfig,
-) *unary.Iterator {
+// open opens an iterator of cfg over the clock of f, or over its channel, stored as a
+// conversion of an old database stores them. A range starts at its first stamp, or past
+// the last stamp of the range before it when that is later.
+func (f fall) open(onClock bool, cfg unary.IteratorConfig) *unary.Iterator {
 	GinkgoHelper()
-	disk := fs.NewMem()
-	clock := oldlayout.Key{
-		Channel: oldlayout.Channel{
-			DataType: telem.TimestampT,
-			Key:      fallClock.Key,
-			Index:    fallClock.Key,
-			IsIndex:  true,
-			Version:  3,
-		},
-		Counter:  1,
-		Pointers: []oldlayout.Pointer{f.oldPointer(0, len(f.stamps), 8)},
-		Files:    map[uint16][]byte{1: f.clockBytes()},
+	stamps := make([]telem.TimeStamp, len(f.stamps))
+	for i, s := range f.stamps {
+		stamps[i] = s * telem.SecondTS
 	}
-	data := oldlayout.Key{
-		Channel: oldlayout.Channel{
-			DataType: telem.Int32T,
-			Key:      fallData.Key,
-			Index:    fallClock.Key,
-			Version:  3,
-		},
-		Counter: 1,
-		Files:   map[uint16][]byte{1: f.valueBytes(0, len(f.stamps))},
+	clock := newClock(1)
+	clock.write(stamps, telem.NewSeries(stamps))
+	if onClock {
+		return MustSucceed(clock.OpenIterator(cfg))
 	}
-	for _, p := range f.pointers {
-		data.Pointers = append(data.Pointers, f.oldPointer(p[0], p[1], 4))
+	data := newData(2, telem.Int64T, clock)
+	start := stamps[0]
+	for _, r := range f.ranges {
+		data.writeFrom(start, stamps[r[0]:r[1]], counted(int64(r[0])+1, r[1]-r[0]))
+		start = stamps[r[1]-1] + 1
 	}
-	Expect(oldlayout.Write(disk, clock, data)).To(Succeed())
-	open := func(ch channel.Channel) *unary.DB {
-		GinkgoHelper()
-		return MustOpen(unary.Open(ctx, unary.Config{
-			FS:              MustSucceed(disk.Sub(strconv.Itoa(int(ch.Key)))),
-			Channel:         ch,
-			Instrumentation: PanicLogger(),
-		}))
-	}
-	clockDB := open(fallClock)
-	if ch.IsIndex {
-		return MustSucceed(clockDB.OpenIterator(cfg))
-	}
-	dataDB := open(fallData)
-	dataDB.SetIndex(clockDB.Index())
-	return MustSucceed(dataDB.OpenIterator(cfg))
-}
-
-// openLog opens an iterator of cfg over ch of f, stored as the pointer log holds a
-// converted old layout before its check pass. A pointer spans from its first stamp to
-// past its last, or from past the last stamp of the pointer it goes on with.
-func openLog(
-	ctx SpecContext,
-	f fall,
-	ch channel.Channel,
-	cfg unary.IteratorConfig,
-) *unary.Iterator {
-	GinkgoHelper()
-	open := func(pointers [][2]int, samples func(from, to int) []byte) *domain.DB {
-		GinkgoHelper()
-		db := MustOpen(domain.Open(domain.Config{
-			FS:              fs.NewMem(),
-			Instrumentation: PanicLogger(),
-		}))
-		start := telem.TimeStamp(f.stamps[0]) * telem.SecondTS
-		for _, p := range pointers {
-			end := telem.TimeStamp(f.stamps[p[1]-1])*telem.SecondTS + 1
-			Expect(
-				WriteDomain(ctx, db, start.Range(end), samples(p[0], p[1])),
-			).To(Succeed())
-			start = end
-		}
-		return db
-	}
-	clockDB := open([][2]int{{0, len(f.stamps)}}, func(from, to int) []byte {
-		return f.clockBytes()[from*8 : to*8]
-	})
-	idx := &index.Domain{
-		DB:              &locatedSource{db: clockDB},
-		Channel:         fallClock,
-		Instrumentation: PanicLogger(),
-	}
-	var src domain.Source = &locatedSource{db: clockDB}
-	if !ch.IsIndex {
-		src = &locatedSource{db: open(f.pointers, f.valueBytes)}
-	}
-	return MustSucceed(unary.NewReads(PanicLogger(), ch).OpenIterator(src, idx, cfg))
+	return MustSucceed(data.OpenIterator(cfg))
 }
 
 // fallRead is a read of a fall.
@@ -239,7 +118,7 @@ func (r fallRead) read(
 					v := s.ValueAt[telem.TimeStamp](i) / telem.SecondTS
 					values = append(values, int64(v))
 				} else {
-					values = append(values, int64(s.ValueAt[int32](i)))
+					values = append(values, s.ValueAt[int64](i))
 				}
 			}
 		}
@@ -268,31 +147,27 @@ func beOnce() OmegaMatcher {
 	)
 }
 
-type fallOpener func(
-	SpecContext,
-	fall,
-	channel.Channel,
-	unary.IteratorConfig,
-) *unary.Iterator
-
 var _ = Describe("Chunked reads of a clock whose stamps fall", func() {
 	var (
 		falls = map[string]fall{
 			// A forward read of the clock in chunks of 1 hung on its second chunk.
-			"hang": {stamps: []int64{1, 3, 2, 4}, pointers: [][2]int{{0, 3}, {3, 4}}},
+			"hang": {
+				stamps: []telem.TimeStamp{1, 3, 2, 4},
+				ranges: [][2]int{{0, 3}, {3, 4}},
+			},
 			// A forward read of the clock in chunks asked for a slice of negative
 			// length.
 			"slice": {
-				stamps:   []int64{2, 4, 6, 8, 10, 12, 5, 16},
-				pointers: [][2]int{{0, 2}, {2, 7}, {7, 8}},
+				stamps: []telem.TimeStamp{2, 4, 6, 8, 10, 12, 5, 16},
+				ranges: [][2]int{{0, 2}, {2, 7}, {7, 8}},
 			},
 			// A backward read in chunks of 2 gave samples again and again, and a
 			// forward read stopped after its first sample.
-			"smallest": {stamps: []int64{1, 3, 2}, pointers: [][2]int{{0, 3}}},
+			"smallest": {stamps: []telem.TimeStamp{1, 3, 2}, ranges: [][2]int{{0, 3}}},
 			// A backward read in chunks of 1 with groups of 3 hung on its second chunk.
 			"group": {
-				stamps:   []int64{1, 2, 3, 10, 4, 11, 12, 13, 14},
-				pointers: [][2]int{{0, 9}},
+				stamps: []telem.TimeStamp{1, 2, 3, 10, 4, 11, 12, 13, 14},
+				ranges: [][2]int{{0, 9}},
 			},
 		}
 		// cuts are bounds that end or start inside the domain of each fall.
@@ -314,7 +189,6 @@ var _ = Describe("Chunked reads of a clock whose stamps fall", func() {
 				(2500 * telem.MillisecondTS).Range(15 * telem.SecondTS),
 			},
 		}
-		layouts = map[string]fallOpener{"old layout": openOld, "pointer log": openLog}
 		entries []TableEntry
 	)
 	for _, name := range []string{"hang", "slice", "smallest", "group"} {
@@ -351,20 +225,17 @@ var _ = Describe("Chunked reads of a clock whose stamps fall", func() {
 				}
 			}
 		}
-		entries = slices.Grow(entries, len(layouts)*2*2*len(reads))
-		for _, lay := range []string{"old layout", "pointer log"} {
-			for _, ch := range []channel.Channel{fallClock, fallData} {
-				for _, forward := range []bool{true, false} {
-					for _, r := range reads {
-						entries = append(entries, Entry(
-							fmt.Sprintf(
-								"%s, %s, channel %d, forward %t, %s",
-								name, lay, ch.Key, forward, r,
-							),
-							layouts[lay], falls[name], ch, forward, r,
-							SpecTimeout(10*time.Second),
-						))
-					}
+		entries = slices.Grow(entries, 2*2*len(reads))
+		for _, onClock := range []bool{true, false} {
+			for _, forward := range []bool{true, false} {
+				for _, r := range reads {
+					entries = append(entries, Entry(
+						fmt.Sprintf(
+							"%s, clock %t, forward %t, %s", name, onClock, forward, r,
+						),
+						falls[name], onClock, forward, r,
+						SpecTimeout(10*time.Second),
+					))
 				}
 			}
 		}
@@ -373,9 +244,8 @@ var _ = Describe("Chunked reads of a clock whose stamps fall", func() {
 		"Should end, and give each sample of a whole read once or fail",
 		func(
 			ctx SpecContext,
-			open fallOpener,
 			f fall,
-			ch channel.Channel,
+			onClock bool,
 			forward bool,
 			r fallRead,
 		) {
@@ -383,8 +253,8 @@ var _ = Describe("Chunked reads of a clock whose stamps fall", func() {
 				bounds: r.bounds,
 				span:   unary.AutoSpan,
 				limit:  r.limit,
-			}.read(ctx, open(ctx, f, ch, r.config(0)), true))
-			values, err := r.read(ctx, open(ctx, f, ch, r.config(r.chunk)), forward)
+			}.read(ctx, f.open(onClock, r.config(0)), true))
+			values, err := r.read(ctx, f.open(onClock, r.config(r.chunk)), forward)
 			Expect(values).To(beOnce())
 			if err != nil {
 				Expect(err).To(MatchError(index.ErrDiscontinuous))

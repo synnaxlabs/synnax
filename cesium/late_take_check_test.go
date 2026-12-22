@@ -90,6 +90,22 @@ var _ = Describe("Check: channels that come late to a read", func() {
 		slices.Sort(out)
 		return out
 	}
+	// placed returns the sample of key at each alignment in fr. A frame can hold a
+	// stamp twice, when a longer series of stamps comes after a shorter one.
+	placed := func(fr cesium.Frame, key cesium.ChannelKey) map[telem.Alignment]int64 {
+		GinkgoHelper()
+		out := make(map[telem.Alignment]int64)
+		for _, s := range fr.Get(key).Series {
+			for i, v := range s.Unmarshal[int64]() {
+				at := s.Alignment.AddSamples(uint32(i))
+				if held, ok := out[at]; ok {
+					Expect(v).To(Equal(held), "key %d at %v", key, at)
+				}
+				out[at] = v
+			}
+		}
+		return out
+	}
 	// readAll seeks to an end of the bounds and reads all of them.
 	readAll := func(
 		ctx context.Context,
@@ -112,7 +128,7 @@ var _ = Describe("Check: channels that come late to a read", func() {
 	DescribeTable("Should give each frame one state of two channels that every commit "+
 		"writes together",
 		func(ctx SpecContext, early []cesium.ChannelKey, apart, backward bool) {
-			db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+			db := mustOpenDBOnFS(ctx, xfs.NewMem())
 			at := int64(10)
 			if len(early) > 0 {
 				w := open(ctx, db, telem.TimeStamp(at), early...)
@@ -179,7 +195,7 @@ var _ = Describe("Check: channels that come late to a read", func() {
 	DescribeTable("Should read the same samples as a new iterator at each step",
 		func(ctx SpecContext, seed uint64) {
 			rng := rand.New(rand.NewPCG(seed, 1))
-			db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+			db := mustOpenDBOnFS(ctx, xfs.NewMem())
 			channels := []cesium.ChannelKey{a, c, b, d, idx}
 			cfg := cesium.IteratorConfig{Channels: channels, Bounds: telem.TimeRangeMax}
 			iter := MustSucceed(db.OpenIterator(cfg))
@@ -241,10 +257,100 @@ var _ = Describe("Check: channels that come late to a read", func() {
 		}(),
 	)
 
+	DescribeTable("Should read the samples and stamps that a new iterator reads when "+
+		"late channels move between clocks",
+		func(ctx SpecContext, seed uint64) {
+			rng := rand.New(rand.NewPCG(seed, 2))
+			db := mustOpenDBOnFS(ctx, xfs.NewMem())
+			clocks := make([]cesium.ChannelKey, 3+8*(seed%2))
+			for i := range clocks {
+				clocks[i] = cesium.ChannelKey(100 + i)
+			}
+			data := []cesium.ChannelKey{a, b, c, d}
+			cfg := cesium.IteratorConfig{
+				Channels: append(slices.Clone(data), clocks[1]),
+				Timed:    data,
+				Bounds:   telem.TimeRangeMax,
+			}
+			iter := MustSucceed(db.OpenIterator(cfg))
+			at := int64(10)
+			for range 60 {
+				keys := []cesium.ChannelKey{clocks[rng.IntN(len(clocks))]}
+				for _, key := range data {
+					if rng.IntN(3) == 0 {
+						keys = append(keys, key)
+					}
+				}
+				w := open(ctx, db, telem.TimeStamp(at), keys...)
+				for range 1 + rng.IntN(3) {
+					Expect(commit(ctx, w, at, keys...)).To(Succeed())
+					at += 2
+				}
+				Expect(w.Close(ctx)).To(Succeed())
+				at += rng.Int64N(3)
+				if len(keys) > 1 && rng.IntN(3) == 0 {
+					start := telem.TimeStamp(10 + rng.Int64N(at-9))
+					Expect(db.DeleteTimeRange(
+						ctx,
+						keys[len(keys)-1:],
+						nil,
+						(start * telem.SecondTS).Range((start+2)*telem.SecondTS),
+					)).To(Succeed())
+				}
+				// The edges of the read cut segments, so it looks stamps up on each
+				// clock.
+				from := telem.TimeStamp(9+rng.Int64N(at-8)) * telem.SecondTS
+				span := telem.TimeSpan(1+rng.Int64N(at)) * telem.Second
+				backward := rng.IntN(2) == 0
+				step := func(it *cesium.Iterator) cesium.Frame {
+					GinkgoHelper()
+					if backward {
+						if it.SeekLE(ctx, from) {
+							it.Prev(ctx, span)
+						}
+					} else if it.SeekGE(ctx, from) {
+						it.Next(ctx, span)
+					}
+					Expect(it.Error()).To(Succeed())
+					return it.Value()
+				}
+				fresh := MustSucceed(db.OpenIterator(cfg))
+				got, want := step(iter), step(fresh)
+				stamps := make(map[telem.Alignment][]int64)
+				for _, key := range clocks {
+					held := placed(got, key)
+					Expect(held).To(Equal(placed(want, key)), "clock %d", key)
+					for at, stamp := range held {
+						stamps[at] = append(stamps[at], stamp)
+					}
+				}
+				// The value of a sample is the second of its stamp.
+				for _, key := range data {
+					Expect(values(got, key)).To(Equal(values(want, key)), "key %d", key)
+					for at, v := range placed(got, key) {
+						Expect(stamps[at]).To(
+							ContainElement(v*int64(telem.Second)),
+							"the stamp of key %d at %v", key, at,
+						)
+					}
+				}
+				Expect(fresh.Close()).To(Succeed())
+			}
+			Expect(iter.Close()).To(Succeed())
+		},
+		func() []TableEntry {
+			entries := make([]TableEntry, 0, 40)
+			for seed := range uint64(40) {
+				entries = append(entries, Entry(nil, seed))
+			}
+			return entries
+		}(),
+	)
+
 	It("Should fail each later step once a Delete takes a channel that came late", func(
 		ctx SpecContext,
 	) {
-		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		db := mustOpenDBOnFS(ctx, xfs.NewMem())
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Channels: []cesium.ChannelKey{a, b},
 			Bounds:   telem.TimeRangeMax,

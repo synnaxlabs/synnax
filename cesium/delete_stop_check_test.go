@@ -55,7 +55,6 @@ var _ = Describe(
 							syncFaultFS{FS: base, faults: &faults},
 						),
 						heldIdentity(base),
-						cesium.WithPointerLog(),
 					))
 					var runCtx context.Context
 					runCtx, cancel = context.WithCancel(context.Background())

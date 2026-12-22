@@ -67,7 +67,6 @@ const (
 //go:generate go tool stringer -type=panicPolicy
 const (
 	propagatePanic panicPolicy = iota
-	recoverNoErr
 	recoverErr
 )
 
@@ -105,13 +104,6 @@ func WithKey(
 	return func(r *routineOptions) { r.key = key }
 }
 
-// WithKeyf attaches a formatted string to identify the routine.
-func WithKeyf(format string, args ...any) RoutineOption {
-	return func(r *routineOptions) {
-		r.key = fmt.Sprintf(format, args...)
-	}
-}
-
 type deferral struct {
 	f   func() error
 	key string
@@ -123,15 +115,6 @@ type deferral struct {
 func RecoverWithErrOnPanic() RoutineOption {
 	return func(r *routineOptions) {
 		r.panicPolicy = recoverErr
-	}
-}
-
-// RecoverWithoutErrOnPanic instructs the goroutine to recover if it panics, and exit
-// without error. Setting RecoverWithoutErrOnPanic will override a previously set panic
-// policy.
-func RecoverWithoutErrOnPanic() RoutineOption {
-	return func(r *routineOptions) {
-		r.panicPolicy = recoverNoErr
 	}
 }
 
@@ -341,9 +324,6 @@ func (r *routine) maybeRecover(panicReason any) error {
 			return errors.Wrapf(err, "routine %s recovered", r.key)
 		}
 		return errors.Newf("%s", panicReason)
-	case recoverNoErr:
-		r.state.state = RoutineStateExited
-		return nil
 	default:
 		msg := fmt.Sprintf("unknown panic policy %v", r.panicPolicy)
 		r.ctx.L.DPanic(msg)

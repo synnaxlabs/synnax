@@ -10,9 +10,8 @@
 // Package index provides functionality for efficient queries of time series on top of a
 // data source.
 //
-// Domain finds the number of samples between two timestamps, and the timestamp at a
-// number of samples from a starting timestamp, in an index stored in a domain
-// database.
+// Domain finds the number of samples between two timestamps, and the stamp and the
+// domain of a sample, in an index whose cursors a domain.Source opens.
 package index
 
 import (
@@ -55,17 +54,3 @@ func NewDiscontinuousStampError(stamp telem.TimeStamp) error {
 		stamp,
 	)
 }
-
-// continuousPolicy sets whether a Distance or Stamp lookup must span only continuous
-// domains.
-type continuousPolicy = bool
-
-const (
-	// AllowDiscontinuous allows a lookup to span across multiple domains that
-	// do not contain continuous samples i.e. at some point in the future a caller
-	// can insert samples between the two domains without needing to delete first.
-	AllowDiscontinuous continuousPolicy = false
-	// MustBeContinuous requires that a lookup span only continuous domains i.e. there
-	// is a guarantee that new samples cannot be inserted between the domains.
-	MustBeContinuous continuousPolicy = true
-)

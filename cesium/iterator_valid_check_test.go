@@ -198,13 +198,10 @@ var _ = Describe("Check: Valid and Error between the calls of a read", func() {
 					Expect(probed[1].frame).ToNot(BeEmpty())
 					Expect(probed[1].valid).To(BeTrue())
 				},
-				Entry("on the old layout", false),
-				Entry("on the old layout, with timed channels", true),
-				Entry("on the pointer log", false, cesium.WithPointerLog()),
+				Entry("on the pointer log", false),
 				Entry(
 					"on the pointer log, with timed channels",
 					true,
-					cesium.WithPointerLog(),
 				),
 			)
 		})

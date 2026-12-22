@@ -111,7 +111,6 @@ func partedOptions(
 	profile crash.Profile,
 ) []func() cesium.Option {
 	opts := []func() cesium.Option{
-		cesium.WithPointerLog,
 		func() cesium.Option { return cesium.WithRandom(rand.NewPCG(5, 6)) },
 		func() cesium.Option {
 			return cesium.WithLogDeleteReserve(log.MinDeleteReserve)

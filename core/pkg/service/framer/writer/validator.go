@@ -31,12 +31,12 @@ var validateCommand = validate.NewInclusiveBoundsChecker(
 // validator checks every request against the writer's key set and channel metadata
 // before forwarding it to the distribution-layer writer, failing the pipeline on the
 // first invalid request. It sets the clock of each written series to the index of its
-// channel, or zero for a channel with no index. On the pointer log, it also takes a
-// series of the index of a stored data channel of the writer when the config's Clocks
-// hold that index. It checks each series against the data type that the config's
-// DataTypes names for its channel, or else the data type of the channel. In a
-// calculation session, it keeps the clock of each series that the calculator sets, and
-// takes a time series under the key of its clock, which goes to the relay only.
+// channel, or zero for a channel with no index. It also takes a series of the index of
+// a stored data channel of the writer when the config's Clocks hold that index. It
+// checks each series against the data type that the config's DataTypes names for its
+// channel, or else the data type of the channel. In a calculation session, it keeps the
+// clock of each series that the calculator sets, and takes a time series under the key
+// of its clock, which goes to the relay only.
 type validator struct {
 	confluence.LinearTransform[Request, Request]
 	// channels maps each channel key the writer was opened with to its metadata.
@@ -56,7 +56,6 @@ func newValidator(
 	channels map[channel.Key]channel.Channel,
 	clocks channel.Keys,
 	dataTypes map[channel.Key]telem.DataType,
-	pointerLogEnabled bool,
 	calculated bool,
 ) *validator {
 	v := &validator{
@@ -66,18 +65,16 @@ func newValidator(
 		dataTypes:  dataTypes,
 		calculated: calculated,
 	}
-	if pointerLogEnabled {
-		for _, ch := range channels {
-			idx := ch.Index()
-			_, opened := channels[idx]
-			if idx == 0 || ch.Virtual || opened {
-				continue
-			}
-			if clocks.Contains(idx) {
-				v.clocks.Add(idx)
-			} else {
-				v.denied.Add(idx)
-			}
+	for _, ch := range channels {
+		idx := ch.Index()
+		_, opened := channels[idx]
+		if idx == 0 || ch.Virtual || opened {
+			continue
+		}
+		if clocks.Contains(idx) {
+			v.clocks.Add(idx)
+		} else {
+			v.denied.Add(idx)
 		}
 	}
 	v.Transform = v.transform

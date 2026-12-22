@@ -116,7 +116,6 @@ var _ = Describe("Check: the history change of a commit before newer samples", f
 				ctx,
 				"",
 				cesium.WithFS(xfs.NewMem()),
-				cesium.WithPointerLog(),
 				cesium.WithExecutor(gate.run),
 			)))
 			StartRun(db.Run)

@@ -230,7 +230,6 @@ var _ = Describe("A full log", func() {
 		db := mustOpenDBOnFS(
 			ctx,
 			logSpaceFS{FS: mem, full: &full},
-			cesium.WithPointerLog(),
 		)
 		key := GenerateChannelKey()
 		refused := fill(ctx, db, key)
@@ -244,7 +243,6 @@ var _ = Describe("A full log", func() {
 		db := mustOpenDBOnFS(
 			ctx,
 			cowFS{FS: xfs.NewMem(), full: &full},
-			cesium.WithPointerLog(),
 		)
 		key := GenerateChannelKey()
 		w := MustSucceed(open(ctx, db, key, 1))
@@ -273,7 +271,6 @@ var _ = Describe("A full log", func() {
 		db := mustOpenDBOnFS(
 			ctx,
 			logSpaceFS{FS: mem, full: &full},
-			cesium.WithPointerLog(),
 		)
 		key := GenerateChannelKey()
 		live := MustSucceed(mem.Stat(log.Name(1)))
@@ -287,7 +284,7 @@ var _ = Describe("A full log", func() {
 		Expect(mem.Exists(log.Name(2))).To(BeFalse())
 		image := xfs.NewMem()
 		Expect(xfs.CopyDir(mem, image, "")).To(Succeed())
-		crashed := mustOpenDBOnFS(ctx, image, cesium.WithPointerLog())
+		crashed := mustOpenDBOnFS(ctx, image)
 		fr := MustSucceed(crashed.Read(ctx, telem.TimeRangeMax, key))
 		Expect(fr.Get(key).Len()).To(BeEquivalentTo(refused - 1))
 		full.Store(false)
@@ -310,7 +307,6 @@ var _ = Describe("A full log", func() {
 					removal.Do(func() { copied <- xfs.CopyDir(mem, image, "") })
 				}
 			}}, full: &full},
-			cesium.WithPointerLog(),
 		)
 		key := GenerateChannelKey()
 		live := MustSucceed(mem.Stat(log.Name(1)))
@@ -337,11 +333,10 @@ var _ = Describe("A full log", func() {
 				loss.Do(func() { copied <- xfs.CopyDir(image, lost, "") })
 				return nil
 			}}, full: &full},
-			cesium.WithPointerLog(),
 		)
 		Eventually(copied).Should(Receive(BeNil()))
 		Expect(xfs.WriteFile(lost, next, removed)).To(Succeed())
-		after := mustOpenDBOnFS(ctx, lost, cesium.WithPointerLog())
+		after := mustOpenDBOnFS(ctx, lost)
 		Expect(MustSucceed(after.Read(ctx, telem.TimeRangeMax, key))).
 			To(MatchFrame(MustSucceed(
 				restarted.Read(ctx, telem.TimeRangeMax, key),
@@ -351,7 +346,7 @@ var _ = Describe("A full log", func() {
 	It("Should refuse to open after a clean stop when the root does not sync, as a "+
 		"removed next log could come back", func(ctx SpecContext) {
 		mem := xfs.NewMem()
-		db := openDBOnFS(ctx, mem, cesium.WithPointerLog())
+		db := openDBOnFS(ctx, mem)
 		StartRun(db.Run)()
 		Expect(db.Close(ctx)).To(Succeed())
 		refused := errors.New("the root does not sync")
@@ -360,10 +355,9 @@ var _ = Describe("A full log", func() {
 			"",
 			cesium.WithFS(rootFS{FS: mem, onSync: func() error { return refused }}),
 			heldIdentity(mem),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 		)).Error().To(MatchError(refused))
-		mustOpenDBOnFS(ctx, mem, cesium.WithPointerLog())
+		mustOpenDBOnFS(ctx, mem)
 	})
 
 	It("Should free the file of a segment that a delete emptied while a writer held "+
@@ -379,7 +373,6 @@ var _ = Describe("A full log", func() {
 		db := mustOpenDBOnFS(
 			ctx,
 			logSpaceFS{FS: mem, full: &full, freed: &freed},
-			cesium.WithPointerLog(),
 		)
 		idx, filler := GenerateChannelKey(), GenerateChannelKey()
 		first := MustSucceed(open(ctx, db, idx, 1))
