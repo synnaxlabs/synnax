@@ -611,14 +611,17 @@ describe("Writer", () => {
         timeOf?: channel.Key | channel.Name;
       }
 
-      // "3" is the text of the key of "source".
-      const channels = ["a", "b", "source", "3", "2024"].map((name, i) =>
-        channel.payloadZ.parse({
+      // "3" is the text of the key of "source". "1048580" is the key of "keyed", and
+      // "1048581" is the key of no channel.
+      const channels = [
+        ...["a", "b", "source", "3", "2024", "1048580", "1048581"].map((name, i) => ({
           key: i + 1,
           name,
-          dataType: DataType.FLOAT64,
-          index: 9,
-        }),
+        })),
+        { key: 1048580, name: "keyed" },
+        { key: 1048590, name: "1048590" },
+      ].map((ch) =>
+        channel.payloadZ.parse({ ...ch, dataType: DataType.FLOAT64, index: 9 }),
       );
 
       // A client over a transport that keeps what each writer sends. It replies to each
@@ -656,6 +659,8 @@ describe("Writer", () => {
               if (ch == null) throw new NotFoundError(`no channel ${lookup}`);
               return ch;
             }),
+          retrieveTopLevel: async (names) =>
+            channels.filter(({ name }) => names.includes(name)),
         });
         return { recorder, sent };
       };
@@ -700,6 +705,30 @@ describe("Writer", () => {
           "no channel 2024",
         );
         expect(sent).toHaveLength(0);
+      });
+
+      it.each([
+        ["the key of another channel", "1048580", 6],
+        ["the key of no channel", "1048581", 7],
+      ])(
+        "should refuse a one-shot write of a property that is a name and %s",
+        async (_, label, key) => {
+          const { recorder, sent } = createRecorder();
+          await expect(recorder.write(0, { [label]: [1] })).rejects.toThrow(
+            `${label} is the name of channel ${key}, and a record reads it as the key ${label}`,
+          );
+          expect(sent).toHaveLength(0);
+        },
+      );
+
+      it("should write one shot to a key or to a name of digits in a list", async () => {
+        const { recorder, sent } = createRecorder();
+        await recorder.write(0, [1048580], [[1]]);
+        await recorder.write(0, ["1048580"], [[1]]);
+        await recorder.write(0, { 1048590: [1] });
+        expect(
+          sent.filter(({ config }) => config != null).map(({ config }) => config.keys),
+        ).toEqual([[1048580], [6], [1048590]]);
       });
 
       it("should send the time of each group under the clock that the Core gave it", async () => {

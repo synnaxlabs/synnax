@@ -158,6 +158,15 @@ const noClockError = (): ValidationError =>
     `"${TIME}" sets the time of no channel in this write. To write to a channel named "${TIME}", use its key.`,
   );
 
+const twoChannelsError = (
+  label: string | channel.Key,
+  named: channel.Payload,
+  keyed: channel.Payload,
+): ValidationError =>
+  new ValidationError(
+    `${label} is the name of channel ${named.key} and the key of channel ${keyed.name}, and the writer holds both. Write a map or a list with the key as a number.`,
+  );
+
 const notInWriterError = (col: channel.Lookup): ValidationError =>
   new ValidationError(`
           Channel ${col} was not provided in the list of channels when opening the writer
@@ -228,6 +237,9 @@ const seriesOf = (
 export class WriteAdapter {
   private byLookup: Map<channel.Lookup, channel.Payload>;
   private byKey: Map<channel.Key, channel.Payload>;
+  // The top-level channel whose name is the digits of the key of another channel of the
+  // writer, by that key.
+  private namedAsKey: Map<channel.Key, channel.Payload>;
   // The clock of each stored channel: the key that its time is under.
   private clocks: Map<channel.Key, channel.Key>;
   // False when the open named a channel "time". Then "time" in a write is that channel.
@@ -240,6 +252,7 @@ export class WriteAdapter {
     this.retrieveChannels = retrieveChannels;
     this.byLookup = new Map();
     this.byKey = new Map();
+    this.namedAsKey = new Map();
     this.clocks = new Map();
     this.timeReserved = true;
     this.keys = [];
@@ -269,11 +282,14 @@ export class WriteAdapter {
     const results = distinct(fetched);
     const newKeys = results.map((c) => c.key);
     this.byLookup = new Map(fetched.map((c, i) => [lookups[i], c]));
+    this.namedAsKey = new Map();
     // So a property of a record that names a top-level channel of the writer by digits
     // finds it, and not the channel with that key.
     results.forEach((c) => {
-      if (c.group == null && typeof channel.recordLookup(c.name) === "number")
-        this.byLookup.set(c.name, c);
+      const key = channel.recordLookup(c.name);
+      if (c.group != null || typeof key !== "number") return;
+      this.byLookup.set(c.name, c);
+      if (key !== c.key && newKeys.includes(key)) this.namedAsKey.set(key, c);
     });
     this.timeReserved = !lookups.includes(TIME);
     const previousKeySet = new Set(this.keys);
@@ -332,10 +348,20 @@ export class WriteAdapter {
       if (named == null) return lookup;
       const keyed = this.byKey.get(lookup);
       if (keyed != null && keyed.key !== named.key)
-        throw new ValidationError(
-          `${p} is the name of channel ${named.key} and the key of channel ${keyed.name}, and the writer holds both. Write a frame or a map with the key as a number.`,
-        );
+        throw twoChannelsError(p, named, keyed);
       return p;
+    });
+  }
+
+  // A Frame does not keep whether its keys came from a record, whose digits can be a
+  // name.
+  private checkFrameKeys(frame: Frame): void {
+    if (this.namedAsKey.size === 0) return;
+    frame.columns.forEach((col) => {
+      if (typeof col !== "number") return;
+      const named = this.namedAsKey.get(col);
+      const keyed = this.byKey.get(col);
+      if (named != null && keyed != null) throw twoChannelsError(col, named, keyed);
     });
   }
 
@@ -482,6 +508,7 @@ export class WriteAdapter {
 
     if (columnsOrData instanceof Frame || columnsOrData instanceof Map) {
       const fr = new Frame(columnsOrData);
+      if (columnsOrData instanceof Frame) this.checkFrameKeys(fr);
       if (fr.columns.every((col) => typeof col === "number")) return fr;
       const cols = await Promise.all(
         fr.columns.map(async (col): Promise<Column> => {

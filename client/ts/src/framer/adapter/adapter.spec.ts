@@ -257,6 +257,18 @@ describe("WriteFrameAdapter", () => {
         65539,
       ]);
     });
+
+    it("should fail in a frame when it is the name of one channel of the writer and the key of another", async () => {
+      const both = await openByKey([named, keyed]);
+      await expect(both.adapt(new Frame({ 65539: new Series(1) }))).rejects.toThrow(
+        "65539 is the name of channel 65538 and the key of channel other, and the writer holds both. Write a map or a list",
+      );
+      expect((await both.adapt([65539], [1])).columns).toEqual([65539]);
+      const alone = await openByKey([keyed]);
+      expect((await alone.adapt(new Frame({ 65539: new Series(1) }))).columns).toEqual([
+        65539,
+      ]);
+    });
   });
 
   it("should adapt a record keyed by a path whose folder name starts with digits", async () => {

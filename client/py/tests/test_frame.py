@@ -10,6 +10,7 @@
 import subprocess
 import sys
 import uuid
+from collections.abc import Callable
 from datetime import UTC
 from types import MappingProxyType
 from typing import Any
@@ -28,6 +29,7 @@ from synnax.framer.adapter import (
     ReadFrameAdapter,
     WriteFrameAdapter,
     channels_of_write,
+    check_labels_of_write,
 )
 from synnax.framer.client import Client
 from synnax.framer.frame import FramePayload, is_dataframe
@@ -1287,6 +1289,55 @@ class TestWriteFrameAdapter:
         ):
             adapter.adapt(record)
         assert adapter.adapt(by_key).channels == [65539]
+
+    def test_adapt_frame_label_of_two_channels(self) -> None:
+        """Should refuse a string label of a frame that is the name of one channel of
+        the writer and the key of another, and accept the key as a number.
+        """
+        adapter = self.digits_adapter(
+            self.float_channel(65538, "65539"), self.float_channel(65539, "other")
+        )
+        with pytest.raises(
+            sy.ValidationError,
+            match="65539 is the name of channel 65538 and the key of channel other",
+        ):
+            adapter.adapt(sy.Frame({"65539": sy.Series([1.0])}))
+        assert adapter.adapt(sy.Frame({65539: sy.Series([1.0])})).channels == [65539]
+        assert adapter.adapt("65539", sy.Series([1.0])).channels == [65538]
+        alone = self.digits_adapter(self.float_channel(65538, "65539"))
+        assert alone.adapt(sy.Frame({"65539": sy.Series([1.0])})).channels == [65538]
+
+    @pytest.mark.parametrize("form", [dict, pd.DataFrame, sy.Frame])
+    def test_check_labels_of_write(self, form: Callable[[Any], Any]) -> None:
+        """Should refuse a label of digits that is the name of a channel with another
+        key, and accept the key as a number or the name in a list.
+        """
+
+        class Named:
+            def __init__(self) -> None:
+                self.requests: list[list[str]] = []
+
+            def top_level(self, names: list[str]) -> list[sy.channel.Payload]:
+                self.requests.append(names)
+                channels = [
+                    TestWriteFrameAdapter.float_channel(65538, "1048580"),
+                    TestWriteFrameAdapter.float_channel(1048590, "1048590"),
+                ]
+                return [ch for ch in channels if ch.name in names]
+
+        retriever: Any = Named()
+        with pytest.raises(
+            sy.ValidationError,
+            match="1048580 is the name of channel 65538, and also reads as the key",
+        ):
+            check_labels_of_write(retriever, form({"1048580": [1.0], "2024": [1.0]}))
+        check_labels_of_write(retriever, form({"1048590": [1.0]}))
+        check_labels_of_write(retriever, form({"1048600": [1.0]}))
+        assert retriever.requests == [["1048580"], ["1048590"], ["1048600"]]
+        check_labels_of_write(retriever, form({1048580: [1.0], "2024": [1.0]}))
+        check_labels_of_write(retriever, ["1048580"])
+        check_labels_of_write(retriever, "1048580")
+        assert len(retriever.requests) == 3
 
     def test_authority_of_one_channel_named_by_digits(self) -> None:
         """Should read a single string of digits as a name, also when it is the key of

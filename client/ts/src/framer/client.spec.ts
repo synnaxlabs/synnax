@@ -65,6 +65,7 @@ describe("Client", () => {
         retrieveChannels: async () => {
           throw new Unreachable({ message: "core down" });
         },
+        retrieveTopLevel: async () => [],
         onRetry: (error) => retries.push(error),
       });
       const feed = unreachable.openFeed({
