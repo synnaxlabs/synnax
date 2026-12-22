@@ -165,6 +165,18 @@ var _ = Describe("KV", Ordered, func() {
 		Expect(err).To(MatchError("1.key: owner already exists on the range"))
 	})
 
+	It("Should name the second position of a key that a request repeats", func(
+		ctx SpecContext,
+	) {
+		r := &ranger.Range{Name: "Range", TimeRange: telem.NewRangeSeconds(5, 10)}
+		Expect(rangerSvc.NewWriter(tx).Create(ctx, r)).To(Succeed())
+		Expect(kvSvc.NewWriter(tx).Create(
+			ctx,
+			kv.Pair{Range: r.Key, Key: "owner", Value: "a"},
+			kv.Pair{Range: r.Key, Key: "owner", Value: "b"},
+		)).To(MatchError("1.key: owner already exists on the range"))
+	})
+
 	It("Should reject a pair on a range that does not exist", func(ctx SpecContext) {
 		missing := uuid.New()
 		err := kvSvc.NewWriter(tx).Create(ctx, []kv.Pair{

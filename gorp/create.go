@@ -59,6 +59,8 @@ func (c Create[K, E]) Entry(entry E) Create[K, E] {
 type ExistsError struct {
 	// Holder is the entry that holds the key.
 	Holder Target
+	// Index is the position of the refused entry in the Create.
+	Index int
 }
 
 // Error implements error.

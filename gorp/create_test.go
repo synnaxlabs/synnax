@@ -125,6 +125,14 @@ var _ = Describe("Create", Ordered, func() {
 				clash.Holder,
 			).To(Equal(gorp.NewTarget(types.Name[*entry](), int32(7))))
 		})
+		It("Should give the position of the refused entry", func(ctx SpecContext) {
+			entries := []*entry{{ID: 1}, {ID: 7}, {ID: 7}}
+			err := gorp.NewCreate[int32, *entry]().
+				Exclusive().
+				Entries(&entries).
+				Exec(ctx, tx)
+			Expect(MustBeOk(errors.AsType[gorp.ExistsError](err)).Index).To(Equal(2))
+		})
 		It("Should refuse an entry that a committed write created", func(
 			ctx SpecContext,
 		) {

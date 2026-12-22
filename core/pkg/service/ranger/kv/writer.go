@@ -11,7 +11,6 @@ package kv
 
 import (
 	"context"
-	"slices"
 	"strconv"
 
 	"github.com/samber/lo"
@@ -52,22 +51,20 @@ func (w Writer) Create(ctx context.Context, pairs ...Pair) error {
 	return nil
 }
 
-// keyTaken returns err as a validation error at the key of the pair of the request that
-// exists when err is a clash of keys, and returns err unchanged otherwise.
+// keyTaken returns err as a validation error at the key of the refused pair when err is
+// a clash of keys, and returns err unchanged otherwise.
 func keyTaken(err error, pairs []Pair) error {
 	clash, ok := errors.AsType[gorp.ExistsError](err)
 	if !ok {
 		return err
 	}
-	i := slices.IndexFunc(pairs, func(p Pair) bool {
-		return gorp.FormatKey(p.GorpKey()) == clash.Holder.Key
-	})
-	if i < 0 {
-		return err
-	}
 	return validate.PathedError(
-		validate.WithCause(err, "%s already exists on the range", pairs[i].Key),
-		strconv.Itoa(i),
+		validate.WithCause(
+			err,
+			"%s already exists on the range",
+			pairs[clash.Index].Key,
+		),
+		strconv.Itoa(clash.Index),
 		"key",
 	)
 }
