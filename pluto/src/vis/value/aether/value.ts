@@ -10,6 +10,7 @@
 import { theme } from "@synnaxlabs/lyra/theme";
 import {
   border,
+  bounds,
   box,
   color,
   location,
@@ -68,9 +69,11 @@ const valueState = staleness.stateZ.extend({
   // the decimal point held still. It takes the place of minWidth and the x of location.
   group: z
     .object({
-      // width is the width of the host for the number and its units. Absent holds four
-      // whole digits in the format of the value.
+      // width is the width of the host for the number and its units. Absent holds the
+      // ends of range, or four digits with no range.
       width: z.number().optional(),
+      // range is where the number stays, when it is known.
+      range: bounds.boundsZ<number>().optional(),
       units: z.string().default(""),
       // sample is the number that telem formats. With it, a number too wide for width
       // drops decimals before the host widens.
@@ -97,11 +100,25 @@ const PASSES = [render.UPPER_2D];
 
 const UNITS_WEIGHT = 400;
 
-// A number that takes the width of a group with no width of its own.
-const WIDEST: Record<notation.Notation, number> = {
-  standard: 8888,
-  scientific: 8e-88,
-  engineering: 888e-87,
+// How many digits a group with no width and no range holds, decimals included.
+const DIGITS = 4;
+
+// widestOf returns a text as wide as a number needs in a group with no width.
+const widestOf = (
+  precision: number,
+  n: notation.Notation,
+  range?: bounds.Bounds,
+): string => {
+  if (range != null) {
+    const ends = [range.lower, range.upper].map((v) =>
+      unsigned(notation.stringifyNumber(v, precision, n)).replace(/\d/g, "8"),
+    );
+    return ends[0].length > ends[1].length ? ends[0] : ends[1];
+  }
+  if (n === "scientific") return notation.stringifyNumber(8e-88, precision, n);
+  if (n === "engineering") return notation.stringifyNumber(888e-87, precision, n);
+  const whole = Number("8".repeat(Math.max(1, DIGITS - precision)));
+  return notation.stringifyNumber(whole, precision, n);
 };
 
 // The whole part, the decimals with their point, and the exponent of a shown number.
@@ -274,14 +291,18 @@ export class Value
     return renderCtx.text.width(units, font) + t.sizes.base;
   }
 
-  // groupEdge is the least space on each side of a group, which holds a negative sign.
+  // groupEdge is the least space on each side of a group. It holds a negative sign,
+  // unless the range has no negative number.
   private get groupEdge(): number {
-    return Math.ceil(this.textWidth("0") + this.internal.theme.sizes.base);
+    const { sizes } = this.internal.theme;
+    const range = this.state.group?.range;
+    if (range != null && range.lower >= 0) return Math.round(sizes.base * 1.5);
+    return Math.max(sizes.base * 2, Math.ceil(this.textWidth("-") + sizes.base / 2));
   }
 
   private get defaultGroupWidth(): number {
-    const { precision, notation: n } = this.state;
-    const widest = notation.stringifyNumber(WIDEST[n], precision, n);
+    const { precision, notation: n, group } = this.state;
+    const widest = widestOf(precision, n, group?.range);
     return Math.ceil(
       this.textWidth(widest) + 2 * this.groupEdge + this.internal.unitsWidth,
     );
