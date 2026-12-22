@@ -18,7 +18,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	apigroup "github.com/synnaxlabs/synnax/pkg/api/group"
-	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -27,7 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
-	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -117,21 +115,14 @@ var _ = Describe("Group", func() {
 				Expect(stored).To(HaveLen(1))
 			})
 
-			It("Should return a not found error for a deleted group", func(
-				ctx SpecContext,
-			) {
-				first := MustSucceed(send(ctx, key))
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.Group.NewWriter(tx).Delete(ctx, first.Groups[0].Key)
-				})).To(Succeed())
-				Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
-			})
-
-			It("Should return a mismatch for another request", func(ctx SpecContext) {
-				MustSucceed(send(ctx, key))
-				Expect(send(ctx, "other")).Error().
-					To(MatchError(idempotency.ErrMismatch))
-			})
+			ItFailsStaleReplay(
+				send,
+				func(ctx context.Context, res apigroup.CreateResponse) {
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.Group.NewWriter(tx).Delete(ctx, res.Groups[0].Key)
+					})).To(Succeed())
+				},
+			)
 		})
 
 		It("Should need create access on the group", func(ctx SpecContext) {

@@ -42,7 +42,7 @@ export class StateIndicator extends aether.Leaf<typeof stateZ, InternalState> {
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
-    this.internal.source = telem.useSource(ctx, this.state.source, i.source);
+    i.source = telem.useSource(ctx, this.state.source, i.source);
     i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.source);
     this.updateMatchedOption();
     i.stopListening?.();

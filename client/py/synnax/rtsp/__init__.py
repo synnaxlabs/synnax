@@ -9,5 +9,7 @@
 
 from synnax.rtsp import camera
 from synnax.rtsp.client import Client
+from synnax.rtsp.types import ReadTask
+from synnax.rtsp.types_gen import ReadConfig, ScanConfig
 
-__all__ = ["Client", "camera"]
+__all__ = ["Client", "ReadConfig", "ReadTask", "ScanConfig", "camera"]

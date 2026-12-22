@@ -19,6 +19,20 @@
 #include "x/cpp/testutil/testutil.h"
 
 namespace x::json {
+namespace {
+/// @brief expects parser to hold one error, at path with message.
+void expect_one_error(
+    const Parser &parser,
+    const std::string &path,
+    const std::string &message
+) {
+    EXPECT_FALSE(parser.ok());
+    ASSERT_EQ(parser.errors->size(), 1);
+    EXPECT_EQ(parser.errors->at(0)["path"], path);
+    EXPECT_EQ(parser.errors->at(0)["message"], message);
+}
+}
+
 /// @brief it should parse valid JSON fields successfully.
 TEST(testConfig, testParserHappyPath) {
     struct MyConfig {
@@ -62,11 +76,7 @@ TEST(testConfig, testParserFieldDoesnNotExist) {
     Parser parser(j);
     v.name = parser.field<std::string>("name");
     v.dog = parser.field<float>("dog", 12.0f);
-    EXPECT_FALSE(parser.ok());
-    EXPECT_EQ(parser.errors->size(), 1);
-    auto err = parser.errors->at(0);
-    EXPECT_EQ(err["path"], "name");
-    EXPECT_EQ(err["message"], "This field is required");
+    expect_one_error(parser, "name", "This field is required");
 }
 
 /// @brief it should accept a required field that holds a nonzero value.
@@ -93,9 +103,7 @@ TEST(testConfig, testParserRequiredFieldEmptyVector) {
     Parser parser(json{{"hosts", json::array()}, {"ports", {9092}}});
     parser.required_field<std::vector<std::string>>("hosts");
     EXPECT_EQ(parser.required_field<std::vector<int>>("ports"), std::vector{9092});
-    ASSERT_EQ(parser.errors->size(), 1);
-    EXPECT_EQ(parser.errors->at(0)["path"], "hosts");
-    EXPECT_EQ(parser.errors->at(0)["message"], "This field is required");
+    expect_one_error(parser, "hosts", "This field is required");
 }
 
 /// @brief it should report one error when a required field is missing or mistyped.
@@ -119,11 +127,7 @@ TEST(testConfig, testParserFieldHasInvalidType) {
     Parser parser(j);
     v.name = parser.field<std::string>("name");
     v.dog = parser.field<float>("dog", 12.0f);
-    EXPECT_FALSE(parser.ok());
-    EXPECT_EQ(parser.errors->size(), 1);
-    auto err = parser.errors->at(0);
-    EXPECT_EQ(err["path"], "dog");
-    EXPECT_EQ(err["message"], "expected a number, got 'cat'");
+    expect_one_error(parser, "dog", "expected a number, got 'cat'");
 }
 
 /// @brief it should parse nested child objects successfully.
@@ -165,11 +169,7 @@ TEST(testConfig, testParserFieldChildDoesNotExist) {
     auto child_parser = parser.child("child");
     v.child.name = child_parser.field<std::string>("name");
     v.child.dog = child_parser.field<float>("dog", 12.0f);
-    EXPECT_FALSE(parser.ok());
-    EXPECT_EQ(parser.errors->size(), 1);
-    auto err = parser.errors->at(0);
-    EXPECT_EQ(err["path"], "child");
-    EXPECT_EQ(err["message"], "this field is required");
+    expect_one_error(parser, "child", "this field is required");
 }
 
 /// @brief it should report error when child field has invalid type.
@@ -189,11 +189,7 @@ TEST(testConfig, testParserChildFieldInvalidType) {
     auto child_parser = parser.child("child");
     v.child.name = child_parser.field<std::string>("name");
     v.child.dog = child_parser.field<float>("dog", 12.0f);
-    EXPECT_FALSE(parser.ok());
-    EXPECT_EQ(parser.errors->size(), 1);
-    auto err = parser.errors->at(0);
-    EXPECT_EQ(err["path"], "child.dog");
-    EXPECT_EQ(err["message"], "expected a number, got 'cat'");
+    expect_one_error(parser, "child.dog", "expected a number, got 'cat'");
 }
 
 namespace {
@@ -236,11 +232,7 @@ TEST(testConfig, testIterFieldDoesNotExist) {
     const json j = {};
     const Parser parser(j);
     parse_children(parser);
-    EXPECT_FALSE(parser.ok());
-    EXPECT_EQ(parser.errors->size(), 1);
-    auto err = parser.errors->at(0);
-    EXPECT_EQ(err["path"], "children");
-    EXPECT_EQ(err["message"], "this field is required");
+    expect_one_error(parser, "children", "this field is required");
 }
 
 /// @brief it should report error when iterable field is not an array.
@@ -248,11 +240,7 @@ TEST(testConfig, testIterFieldIsNotArray) {
     const json j = {{"children", {{"name", "test1"}, {"dog", 1.0}}}};
     const Parser parser(j);
     parse_children(parser);
-    EXPECT_FALSE(parser.ok());
-    EXPECT_EQ(parser.errors->size(), 1);
-    auto err = parser.errors->at(0);
-    EXPECT_EQ(err["path"], "children");
-    EXPECT_EQ(err["message"], "expected an array");
+    expect_one_error(parser, "children", "expected an array");
 }
 
 /// @brief it should report error when array element has invalid field type.
@@ -264,11 +252,7 @@ TEST(testConfig, testIterFieldChildFieldInvalidType) {
 
     const Parser parser(j);
     parse_children(parser);
-    EXPECT_FALSE(parser.ok());
-    EXPECT_EQ(parser.errors->size(), 1);
-    auto err = parser.errors->at(0);
-    EXPECT_EQ(err["path"], "children.1.dog");
-    EXPECT_EQ(err["message"], "expected a number, got 'red'");
+    expect_one_error(parser, "children.1.dog", "expected a number, got 'red'");
 }
 
 /// @brief it should interpret string values as numbers when possible.
@@ -289,9 +273,7 @@ TEST(testConfig, testInterpretStringAsNumber) {
 TEST(testConfig, testRejectsANumberAboveAnUnsignedRange) {
     Parser parser(json{{"index", 65536}});
     EXPECT_EQ(parser.field<uint16_t>("index"), 0);
-    ASSERT_EQ(parser.errors->size(), 1);
-    EXPECT_EQ(parser.errors->at(0)["path"], "index");
-    EXPECT_EQ(parser.errors->at(0)["message"], "must be between 0 and 65535");
+    expect_one_error(parser, "index", "must be between 0 and 65535");
 }
 
 /// @brief it should reject a negative number for an unsigned field.
@@ -380,11 +362,7 @@ TEST(testConfig, testArrayDoesNotExist) {
     const json j = {};
     Parser parser(j);
     auto values = parser.field<std::vector<int>>("array");
-    EXPECT_FALSE(parser.ok());
-    EXPECT_EQ(parser.errors->size(), 1);
-    auto err = parser.errors->at(0);
-    EXPECT_EQ(err["path"], "array");
-    EXPECT_EQ(err["message"], "This field is required");
+    expect_one_error(parser, "array", "This field is required");
 }
 
 /// @brief it should report error when array field is not an array.
@@ -392,11 +370,7 @@ TEST(testConfig, testArrayIsNotArray) {
     const json j = {{"array", 1}};
     Parser parser(j);
     auto values = parser.field<std::vector<int>>("array");
-    EXPECT_FALSE(parser.ok());
-    EXPECT_EQ(parser.errors->size(), 1);
-    auto err = parser.errors->at(0);
-    EXPECT_EQ(err["path"], "array");
-    EXPECT_EQ(err["message"], "expected an array");
+    expect_one_error(parser, "array", "expected an array");
 }
 
 /// @brief it should parse optional array with provided value over default.
@@ -451,11 +425,7 @@ TEST(testConfig, testParseFromFileSuccess) {
 /// @brief it should report error when parsing from nonexistent file.
 TEST(testConfig, testParseFromFileFailure) {
     auto parser = Parser::from_file_path("nonexistent_file.json");
-    EXPECT_FALSE(parser.ok());
-    EXPECT_EQ(parser.errors->size(), 1);
-    auto err = parser.errors->at(0);
-    EXPECT_EQ(err["path"], "");
-    EXPECT_EQ(err["message"], "failed to open file: nonexistent_file.json");
+    expect_one_error(parser, "", "failed to open file: nonexistent_file.json");
 }
 
 /// @brief it should report error when parsing file with invalid JSON.
@@ -574,6 +544,15 @@ struct ArrayItem {
     ArrayItem(): id(0) {}
 };
 
+/// @brief expects items to hold item1, item2, and item3, with ids 1 to 3.
+void expect_three_items(const std::vector<ArrayItem> &items) {
+    ASSERT_EQ(items.size(), 3);
+    for (int i = 0; i < 3; i++) {
+        EXPECT_EQ(items[i].name, "item" + std::to_string(i + 1));
+        EXPECT_EQ(items[i].id, i + 1);
+    }
+}
+
 struct MixedInnerConfig {
     float value;
 
@@ -666,11 +645,7 @@ TEST(testConfig, testConstructibleTypeWithMissingRequiredField) {
     Parser parser(j);
     auto config = parser.field<MissingFieldConfig>("config");
 
-    EXPECT_FALSE(parser.ok());
-    EXPECT_EQ(parser.errors->size(), 1);
-    auto err = parser.errors->at(0);
-    EXPECT_EQ(err["path"], "config.value");
-    EXPECT_EQ(err["message"], "This field is required");
+    expect_one_error(parser, "config.value", "This field is required");
 }
 
 /// @brief it should report error when constructible type has invalid field type.
@@ -694,11 +669,7 @@ TEST(testConfig, testConstructibleTypeWithNestedError) {
     Parser parser(j);
     auto config = parser.field<NestedErrorOuterConfig>("config");
 
-    EXPECT_FALSE(parser.ok());
-    EXPECT_EQ(parser.errors->size(), 1);
-    auto err = parser.errors->at(0);
-    EXPECT_EQ(err["path"], "config.inner.required_value");
-    EXPECT_EQ(err["message"], "This field is required");
+    expect_one_error(parser, "config.inner.required_value", "This field is required");
 }
 
 /// @brief it should parse arrays of parser-constructible types.
@@ -714,13 +685,7 @@ TEST(testConfig, testArrayOfConstructibleTypes) {
     auto items = parser.field<std::vector<ArrayItem>>("items");
 
     EXPECT_TRUE(parser.ok());
-    ASSERT_EQ(items.size(), 3);
-    ASSERT_EQ(items[0].name, "item1");
-    ASSERT_EQ(items[0].id, 1);
-    ASSERT_EQ(items[1].name, "item2");
-    ASSERT_EQ(items[1].id, 2);
-    ASSERT_EQ(items[2].name, "item3");
-    ASSERT_EQ(items[2].id, 3);
+    expect_three_items(items);
 }
 
 /// @brief it should report error with correct path for array of constructible types.
@@ -735,11 +700,7 @@ TEST(testConfig, testArrayOfConstructibleTypesWithError) {
     Parser parser(j);
     auto items = parser.field<std::vector<ArrayItem>>("items");
 
-    EXPECT_FALSE(parser.ok());
-    EXPECT_EQ(parser.errors->size(), 1);
-    auto err = parser.errors->at(0);
-    EXPECT_EQ(err["path"], "items.1.id");
-    EXPECT_EQ(err["message"], "This field is required");
+    expect_one_error(parser, "items.1.id", "This field is required");
 }
 
 /// @brief it should parse mixed constructible and primitive types together.
@@ -768,11 +729,7 @@ TEST(testConfig, testConstructibleTypeParentMissing) {
     Parser parser(j);
     auto config = parser.field<ParentMissingConfig>("config");
 
-    EXPECT_FALSE(parser.ok());
-    EXPECT_EQ(parser.errors->size(), 1);
-    auto err = parser.errors->at(0);
-    EXPECT_EQ(err["path"], "config");
-    EXPECT_EQ(err["message"], "This field is required");
+    expect_one_error(parser, "config", "This field is required");
 }
 
 /// @brief it should report error when parent field has invalid type for constructible.
@@ -781,11 +738,7 @@ TEST(testConfig, testConstructibleTypeParentInvalidType) {
     Parser parser(j);
     auto config = parser.field<ParentInvalidTypeConfig>("config");
 
-    EXPECT_FALSE(parser.ok());
-    EXPECT_EQ(parser.errors->size(), 1);
-    auto err = parser.errors->at(0);
-    EXPECT_EQ(err["path"], "config");
-    EXPECT_EQ(err["message"], "expected an object or array");
+    expect_one_error(parser, "config", "expected an object or array");
 }
 
 /// @brief it should use default value for optional missing constructible type.
@@ -876,13 +829,7 @@ TEST(testConfig, testFieldNoArgsWithConstructibleTypes) {
     Parser parser(j);
     const auto items = parser.field<std::vector<ArrayItem>>();
     EXPECT_TRUE(parser.ok());
-    ASSERT_EQ(items.size(), 3);
-    ASSERT_EQ(items[0].name, "item1");
-    ASSERT_EQ(items[0].id, 1);
-    ASSERT_EQ(items[1].name, "item2");
-    ASSERT_EQ(items[1].id, 2);
-    ASSERT_EQ(items[2].name, "item3");
-    ASSERT_EQ(items[2].id, 3);
+    expect_three_items(items);
 }
 
 /// @brief it should report error when root is not array for array field type.
@@ -890,11 +837,7 @@ TEST(testConfig, testFieldNoArgsRootNotArray) {
     const json j = {{"name", "test"}, {"value", 42}};
     Parser parser(j);
     const auto values = parser.field<std::vector<int>>();
-    EXPECT_FALSE(parser.ok());
-    EXPECT_EQ(parser.errors->size(), 1);
-    auto err = parser.errors->at(0);
-    EXPECT_EQ(err["path"], "");
-    EXPECT_EQ(err["message"], "expected an array");
+    expect_one_error(parser, "", "expected an array");
 }
 
 /// @brief it should report error with correct path for root array parsing errors.
@@ -906,11 +849,7 @@ TEST(testConfig, testFieldNoArgsWithError) {
     );
     Parser parser(j);
     const auto items = parser.field<std::vector<ArrayItem>>();
-    EXPECT_FALSE(parser.ok());
-    EXPECT_EQ(parser.errors->size(), 1);
-    auto err = parser.errors->at(0);
-    EXPECT_EQ(err["path"], "1.id");
-    EXPECT_EQ(err["message"], "This field is required");
+    expect_one_error(parser, "1.id", "This field is required");
 }
 
 /// @brief it should parse empty root array successfully.
@@ -986,11 +925,7 @@ TEST(testConfig, testMapDoesNotExist) {
     Parser parser(j);
     const auto servers = parser.field<std::map<std::string, int>>("servers");
 
-    EXPECT_FALSE(parser.ok());
-    EXPECT_EQ(parser.errors->size(), 1);
-    auto err = parser.errors->at(0);
-    EXPECT_EQ(err["path"], "servers");
-    EXPECT_EQ(err["message"], "This field is required");
+    expect_one_error(parser, "servers", "This field is required");
 }
 
 /// @brief it should report error when map field is not an object.
@@ -999,11 +934,7 @@ TEST(testConfig, testMapIsNotObject) {
     Parser parser(j);
     const auto servers = parser.field<std::map<std::string, int>>("servers");
 
-    EXPECT_FALSE(parser.ok());
-    EXPECT_EQ(parser.errors->size(), 1);
-    auto err = parser.errors->at(0);
-    EXPECT_EQ(err["path"], "servers");
-    EXPECT_EQ(err["message"], "expected an object");
+    expect_one_error(parser, "servers", "expected an object");
 }
 
 /// @brief it should use default value for optional missing map field.
@@ -1103,11 +1034,7 @@ TEST(testConfig, testMapWithConstructibleTypeValuesError) {
     Parser parser(j);
     const auto devices = parser.field<std::map<std::string, ArrayItem>>("devices");
 
-    EXPECT_FALSE(parser.ok());
-    EXPECT_EQ(parser.errors->size(), 1);
-    auto err = parser.errors->at(0);
-    EXPECT_EQ(err["path"], "devices.device2.id");
-    EXPECT_EQ(err["message"], "This field is required");
+    expect_one_error(parser, "devices.device2.id", "This field is required");
 }
 
 /// @brief it should parse root object as map with no path argument.
@@ -1205,11 +1132,11 @@ TEST(testConfig, testMapWithInvalidNumericKey) {
     Parser parser(j);
     const auto ports = parser.field<std::map<int, std::string>>("ports");
 
-    EXPECT_FALSE(parser.ok());
-    EXPECT_EQ(parser.errors->size(), 1);
-    auto err = parser.errors->at(0);
-    EXPECT_EQ(err["path"], "ports.not_a_number");
-    EXPECT_EQ(err["message"], "Invalid numeric key: 'not_a_number'");
+    expect_one_error(
+        parser,
+        "ports.not_a_number",
+        "Invalid numeric key: 'not_a_number'"
+    );
 }
 
 /// @brief it should reject a map key above the range of its integer type.
@@ -1217,9 +1144,7 @@ TEST(testConfig, testMapRejectsAKeyAboveItsIntegerRange) {
     Parser parser(json{{"slaves", {{"65536", "drive"}}}});
     const auto slaves = parser.field<std::map<uint16_t, std::string>>("slaves");
     EXPECT_TRUE(slaves.empty());
-    ASSERT_EQ(parser.errors->size(), 1);
-    EXPECT_EQ(parser.errors->at(0)["path"], "slaves.65536");
-    EXPECT_EQ(parser.errors->at(0)["message"], "must be between 0 and 65535");
+    expect_one_error(parser, "slaves.65536", "must be between 0 and 65535");
 }
 
 /// @brief it should reject a negative map key for an unsigned key type.
@@ -1383,11 +1308,7 @@ TEST(testConfig, testAlternativePathsNoneFound) {
         std::vector<std::string>{"version", "version_v1", "version_v2", "version_v3"}
     );
     EXPECT_TRUE(version.empty());
-    EXPECT_FALSE(parser.ok());
-    EXPECT_EQ(parser.errors->size(), 1);
-    auto err = parser.errors->at(0);
-    EXPECT_EQ(err["path"], "version");
-    EXPECT_EQ(err["message"], "this field is required");
+    expect_one_error(parser, "version", "this field is required");
 }
 
 /// @brief it should use default value when no alternative paths are found.
@@ -1421,11 +1342,7 @@ TEST(testConfig, testAlternativePathsEmptyVector) {
     std::vector<std::string> empty_paths;
     const auto version = parser.field<std::string>(empty_paths);
     EXPECT_TRUE(version.empty());
-    EXPECT_FALSE(parser.ok());
-    EXPECT_EQ(parser.errors->size(), 1);
-    auto err = parser.errors->at(0);
-    EXPECT_EQ(err["path"], "");
-    EXPECT_EQ(err["message"], "No paths provided");
+    expect_one_error(parser, "", "No paths provided");
 }
 
 /// @brief it should use default when empty paths vector is provided.
@@ -1491,13 +1408,7 @@ TEST(testConfig, testMapMethod) {
         [](Parser &p) -> std::pair<ArrayItem, bool> { return {ArrayItem(p), true}; }
     );
     EXPECT_TRUE(parser.ok());
-    ASSERT_EQ(items.size(), 3);
-    ASSERT_EQ(items[0].name, "item1");
-    ASSERT_EQ(items[0].id, 1);
-    ASSERT_EQ(items[1].name, "item2");
-    ASSERT_EQ(items[1].id, 2);
-    ASSERT_EQ(items[2].name, "item3");
-    ASSERT_EQ(items[2].id, 3);
+    expect_three_items(items);
 }
 
 /// @brief it should filter array elements using map callback.
@@ -1532,11 +1443,7 @@ TEST(testConfig, testMapMethodFieldDoesNotExist) {
         "items",
         [](Parser &p) -> std::pair<ArrayItem, bool> { return {ArrayItem(p), true}; }
     );
-    EXPECT_FALSE(parser.ok());
-    EXPECT_EQ(parser.errors->size(), 1);
-    auto err = parser.errors->at(0);
-    EXPECT_EQ(err["path"], "items");
-    EXPECT_EQ(err["message"], "this field is required");
+    expect_one_error(parser, "items", "this field is required");
 }
 
 /// @brief it should report error when map field is not an array.
@@ -1547,11 +1454,7 @@ TEST(testConfig, testMapMethodFieldNotArray) {
         "items",
         [](Parser &p) -> std::pair<ArrayItem, bool> { return {ArrayItem(p), true}; }
     );
-    EXPECT_FALSE(parser.ok());
-    EXPECT_EQ(parser.errors->size(), 1);
-    auto err = parser.errors->at(0);
-    EXPECT_EQ(err["path"], "items");
-    EXPECT_EQ(err["message"], "expected an array");
+    expect_one_error(parser, "items", "expected an array");
 }
 
 /// @brief it should report errors from map callback with correct path.
@@ -1567,11 +1470,7 @@ TEST(testConfig, testMapMethodWithErrors) {
         "items",
         [](Parser &p) -> std::pair<ArrayItem, bool> { return {ArrayItem(p), true}; }
     );
-    EXPECT_FALSE(parser.ok());
-    EXPECT_EQ(parser.errors->size(), 1);
-    auto err = parser.errors->at(0);
-    EXPECT_EQ(err["path"], "items.1.id");
-    EXPECT_EQ(err["message"], "This field is required");
+    expect_one_error(parser, "items.1.id", "This field is required");
 }
 
 /// @brief it should return valid parser for existing optional child.
@@ -1604,11 +1503,7 @@ TEST(testConfig, testOptionalChildInvalidType) {
     const json j = {{"child", "not an object"}};
     Parser parser(j);
     auto child = parser.optional_child("child");
-    EXPECT_FALSE(parser.ok());
-    EXPECT_EQ(parser.errors->size(), 1);
-    auto err = parser.errors->at(0);
-    EXPECT_EQ(err["path"], "child");
-    EXPECT_EQ(err["message"], "expected an object or array");
+    expect_one_error(parser, "child", "expected an object or array");
 }
 
 /// @brief it should handle arrays in optional child parser.
@@ -1650,11 +1545,7 @@ TEST(testConfig, testVectorStringToNumberInvalid) {
     const json j = {{"values", {"1.5", "invalid", "3.5"}}};
     Parser parser(j);
     const auto values = parser.field<std::vector<float>>("values");
-    EXPECT_FALSE(parser.ok());
-    EXPECT_EQ(parser.errors->size(), 1);
-    auto err = parser.errors->at(0);
-    EXPECT_EQ(err["path"], "values.1");
-    EXPECT_EQ(err["message"], "expected a number, got 'invalid'");
+    expect_one_error(parser, "values.1", "expected a number, got 'invalid'");
 }
 
 /// @brief it should return true for existing fields via has method.

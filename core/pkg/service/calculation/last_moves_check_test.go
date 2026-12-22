@@ -203,9 +203,9 @@ var _ = Describe(
 					})).To(Succeed())
 				}
 				var (
-					at, ats = 1, []int{0, 1, 2}
+					at, ats = 1, append(make([]int, 0, 6+4*len(turns)), 0, 1, 2)
 					// ends holds the last second of each turn.
-					ends []int
+					ends = make([]int, 0, len(turns))
 				)
 				clockOf := func(second int) channel.Key {
 					turn, _ := slices.BinarySearch(ends, second)

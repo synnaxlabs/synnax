@@ -869,10 +869,10 @@
 - A dropped channel picks its symbol by data type, with no prompt: a number or text
   makes a readout. Built-in channels drop the same way. A `<base>_cmd` and
   `<base>_state` pair of one numeric type dragged together makes one valve for uint8,
-  else a setpoint, named `<base>`. Index and UUID channels make none. Symbols stack in a
-  column from the pointer, are selected, and undo in one step. A drop on a symbol fills
-  its state or command slot, by the `_cmd` name, and never changes its type. A misfit
-  falls through to the canvas. A drop gives the canvas the focus.
+  else a setpoint, named `<base>`. Index, UUID, and video channels make none. Symbols
+  stack in a column from the pointer, are selected, and undo in one step. A drop on a
+  symbol fills its state or command slot, by the `_cmd` name, and never changes its
+  type. A misfit falls through to the canvas. A drop gives the canvas the focus.
 - Change symbol keeps the channels in the state and command slots, across shapes:
   `channel` and `stateChannel` map to the first state's source key, and `commandChannel`
   to its command.

@@ -11,6 +11,7 @@ package testutil_test
 
 import (
 	"context"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -163,4 +164,45 @@ var _ = Describe("ItFailsMissingReplay", func() {
 		}))
 	})
 	ItFailsMissingReplay(&db, &apiSvc)
+})
+
+var _ = Describe("ItFailsStaleReplay", func() {
+	var (
+		db     *gorp.DB
+		svc    *service.Layer
+		create freighter.UnaryHandler[labelsRequest, labelsResponse]
+		u      user.User
+		key    string
+	)
+	BeforeEach(func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		db = node.DB
+		svc = layer.Start(ctx, node)
+		create = bindLabelCreate(NewBinder(db, svc), svc)
+		u = CreateUser(ctx, db, svc)
+		Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionCreate, access.ActionRetrieve},
+			resource.ID{Type: resource.TypeLabel},
+		)
+		key = uuid.New().String()
+	})
+	ItFailsStaleReplay(
+		func(ctx context.Context, name string) (labelsResponse, error) {
+			return create(KeyedCtx(AuthedCtx(ctx, u), key), labelsRequest{
+				Labels: []label.Label{{
+					Name:  name,
+					Color: color.Ref{Variant: color.FixedRef{}},
+				}},
+			})
+		},
+		func(ctx context.Context, res labelsResponse) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Label.NewWriter(tx).Delete(ctx, res.Labels[0].Key)
+			})).To(Succeed())
+		},
+	)
 })

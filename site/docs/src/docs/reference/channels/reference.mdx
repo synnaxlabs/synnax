@@ -195,9 +195,10 @@ the values of one calculated channel.
 | `string`    | Variable | `str`    | UTF-8 text.                                                         |
 | `json`      | Variable | `str`    | A JSON value.                                                       |
 | `bytes`     | Variable | None     | Raw bytes. Arc automations and calculated channels cannot use them. |
+| `video`     | Variable | None     | One H.264 or H.265 video frame. Only for virtual channels.          |
 
-All data types can be stored, and all can be virtual. Only `timestamp` can be the data
-type of an index channel.
+All data types can be virtual, and all but `video` can be stored. Only `timestamp` can
+be the data type of an index channel.
 
 <Divider.Divider x />
 
@@ -277,8 +278,7 @@ that differ only in their Unicode form are the same name.
     You set an index on a virtual channel or marked it as an index.
   </Problem.Cause>
   <Problem.Fix>
-    Leave the index unset and clear the index flag. Synnax manages the virtual indexes
-    of calculated channels.
+    Leave the index unset and clear the index flag. A calculated channel has no index.
   </Problem.Fix>
 </Problem.Item>
 

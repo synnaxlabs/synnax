@@ -13,7 +13,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import type { TimeRange } from "@synnaxlabs/x";
+import { type TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { useState } from "react";
 
 import { Modals } from "@/platform/modals";
@@ -24,7 +24,7 @@ export interface SetParams {
   /** The time range of the range: the T that an offset like "T+12.5s" counts from. */
   timeRange: TimeRange;
   /** The current T0. */
-  value: number;
+  value: TimeStamp;
 }
 
 const SetT0 = ({
@@ -32,8 +32,8 @@ const SetT0 = ({
   timeRange,
   value: initial,
   close,
-}: Modals.ContentProps<SetParams, number>) => {
-  const [value, setValue] = useState(() => String(initial));
+}: Modals.ContentProps<SetParams, TimeStamp>) => {
+  const [value, setValue] = useState(() => String(initial.valueOf()));
   return (
     <Modal.Frame>
       <Modal.Header icon={<Icon.Time />}>{`Set T0 of ${name}`}</Modal.Header>
@@ -61,7 +61,7 @@ const SetT0 = ({
           <Button.Button
             status="success"
             variant="filled"
-            onClick={() => close(Number(value))}
+            onClick={() => close(new TimeStamp(BigInt(value)))}
             command={Shortcut.SUBMIT_COMMAND}
             shortcut
           >
@@ -74,4 +74,4 @@ const SetT0 = ({
 };
 
 /** Opens a modal that asks for the T0 of a range on a line plot. */
-export const useSetModal = Modals.createPrompt<number, SetParams>(SetT0);
+export const useSetModal = Modals.createPrompt<TimeStamp, SetParams>(SetT0);

@@ -19,30 +19,36 @@ import (
 
 func cameraRack(c *Camera) rack.Key { return c.Rack }
 
+// secretsOf returns the password of c, if it has one.
+func secretsOf(c *Camera) []secret.Key {
+	auth, ok := c.Auth.Variant.(UsernameAuth)
+	if !ok || auth.Password == nil {
+		return nil
+	}
+	return []secret.Key{*auth.Password}
+}
+
+// certificatesOf returns the certificates of the TLS settings of c, if it uses TLS.
+func certificatesOf(c *Camera) []certificate.Key {
+	t, ok := c.Transport.Variant.(tls.TLSTransport)
+	if !ok {
+		return nil
+	}
+	return tls.Certificates(t.TLS)
+}
+
 func passwordReference(secrets *secret.Service) gorp.Reference[Key, *Camera] {
 	return secret.NewReference(secrets, secret.ReferenceConfig[Key, *Camera]{
-		Name: "auth.password",
-		Targets: func(c *Camera) []secret.Key {
-			auth, ok := c.Auth.Variant.(UsernameAuth)
-			if !ok || auth.Password == nil {
-				return nil
-			}
-			return []secret.Key{*auth.Password}
-		},
-		Rack: cameraRack,
+		Name:    "auth.password",
+		Targets: secretsOf,
+		Rack:    cameraRack,
 	})
 }
 
 func certificateReference(certs *certificate.Service) gorp.Reference[Key, *Camera] {
 	return certificate.NewReference(certs, certificate.ReferenceConfig[Key, *Camera]{
-		Name: "transport.certificates",
-		Targets: func(c *Camera) []certificate.Key {
-			t, ok := c.Transport.Variant.(tls.TLSTransport)
-			if !ok {
-				return nil
-			}
-			return tls.Certificates(t.TLS)
-		},
-		Rack: cameraRack,
+		Name:    "transport.certificates",
+		Targets: certificatesOf,
+		Rack:    cameraRack,
 	})
 }

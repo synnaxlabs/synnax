@@ -296,13 +296,7 @@ class TestEtherCATReadTask:
                 ),
             ],
         )
-        task_targets.attach(task.config)
-        created_task = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-ethercat-read-task",
-            type="ethercat_read",
-            config=task.config.model_dump(),
-        )
+        created_task = task_targets.create(task, "test-ethercat-read-task")
         retrieved = sy.ethercat.ReadTask(client.tasks.retrieve(key=created_task.key))
         assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
             exclude={"key"}
@@ -453,13 +447,7 @@ class TestEtherCATWriteTask:
                 ),
             ],
         )
-        task_targets.attach(task.config)
-        created_task = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-ethercat-write-task",
-            type="ethercat_write",
-            config=task.config.model_dump(),
-        )
+        created_task = task_targets.create(task, "test-ethercat-write-task")
         retrieved = sy.ethercat.WriteTask(client.tasks.retrieve(key=created_task.key))
         assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
             exclude={"key"}
@@ -498,13 +486,7 @@ class TestEtherCATWriteTask:
                 ),
             ],
         )
-        task_targets.attach(original_task.config)
-        created_task = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-round-trip",
-            type="ethercat_write",
-            config=original_task.config,
-        )
+        created_task = task_targets.create(original_task, "test-round-trip")
         retrieved_task = sy.ethercat.WriteTask(created_task)
         assert retrieved_task.config.state_rate == original_task.config.state_rate
         assert (

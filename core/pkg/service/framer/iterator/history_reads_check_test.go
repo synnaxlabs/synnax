@@ -107,114 +107,13 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 			iteratorSvc, channelSvc, creator.Calculation = openServices(ctx, node)
 			creator.DB, creator.Channel = node.DB, channelSvc
 		})
-		create := func(ctx SpecContext, name string) channel.Channel {
-			GinkgoHelper()
-			index := channel.Channel{
-				Name: name + "_time", DataType: telem.TimestampT, IsIndex: true,
-			}
-			channeltestutil.Create(ctx, node.DB, channelSvc, &index)
-			ch := channel.Channel{
-				Name: name, DataType: telem.Float32T, LocalIndex: index.LocalKey,
-			}
-			channeltestutil.Create(ctx, node.DB, channelSvc, &ch)
-			return ch
-		}
-		// store writes scale times its second to ch at the stamps of turns. Each
-		// session has one writer, open over all turns.
-		store := func(
-			ctx SpecContext,
-			ch channel.Channel,
-			scale float32,
-			turns []readTurn,
-		) {
-			GinkgoHelper()
-			writers := make(map[int]*framer.Writer)
-			for _, t := range turns {
-				if writers[t.session] == nil {
-					name := fmt.Sprintf("%s_%d", ch.Name, t.session)
-					writers[t.session] = MustSucceed(node.Framer.OpenWriter(
-						ctx,
-						framer.WriterConfig{
-							Keys:           channel.Keys{ch.Index(), ch.Key()},
-							Start:          secs(t.seconds[0]),
-							Sync:           new(true),
-							Authorities:    []control.Authority{10},
-							ControlSubject: control.Subject{Name: name, Key: name},
-						},
-					))
-				}
-			}
-			for _, t := range turns {
-				w := writers[t.session]
-				authority := func(a control.Authority) {
-					GinkgoHelper()
-					Expect(w.SetAuthority(framer.WriterConfig{
-						Authorities: []control.Authority{a},
-					})).To(Succeed())
-				}
-				values := make([]float32, len(t.seconds))
-				for i, s := range t.seconds {
-					values[i] = scale * float32(s)
-				}
-				authority(200)
-				Expect(w.Write(frame.NewMulti(
-					channel.Keys{ch.Index(), ch.Key()},
-					[]telem.Series{
-						telem.NewSeries(stampsAt(t.seconds...)),
-						telem.NewSeries(values),
-					},
-				))).To(BeTrue())
-				_, authorized := MustSucceed2(w.Commit())
-				Expect(authorized).To(BeTrue())
-				authority(10)
-			}
-			for _, w := range writers {
-				Expect(w.Close()).To(Succeed())
-			}
-		}
-		// samples appends the value of key at each stamp of fr to values and stamps. It
-		// returns false when a series of key has no stamps in fr for its alignments.
-		samples := func(
-			fr framer.Frame,
-			key, index channel.Key,
-			stamps []telem.TimeStamp,
-			values []float32,
-		) ([]telem.TimeStamp, []float32, bool) {
-			for _, d := range fr.Get(key).Series {
-				if d.Len() == 0 {
-					continue
-				}
-				bounds, found, clock := d.AlignmentBounds(), false, index
-				if clock == 0 {
-					clock = channel.Key(d.Clock)
-				}
-				for _, t := range fr.Get(clock).Series {
-					held := t.AlignmentBounds()
-					if held.Lower > bounds.Lower || bounds.Upper > held.Upper {
-						continue
-					}
-					from := int(bounds.Lower - held.Lower)
-					stamps = append(
-						stamps,
-						t.Unmarshal[telem.TimeStamp]()[from:from+int(d.Len())]...,
-					)
-					found = true
-					break
-				}
-				if !found {
-					return stamps, values, false
-				}
-				values = append(values, d.Unmarshal[float32]()...)
-			}
-			return stamps, values, true
-		}
-
 		DescribeTable(
 			"Should give each stored stamp once, with the value of its samples",
 			func(ctx SpecContext, entry int, turns, slowTurns []readTurn) {
-				in, slow := create(ctx, "table_in"), create(ctx, "table_slow")
-				store(ctx, in, 1, turns)
-				store(ctx, slow, 100, slowTurns)
+				in := createIndexed(ctx, node, channelSvc, "table_in")
+				slow := createIndexed(ctx, node, channelSvc, "table_slow")
+				storeTurns(ctx, node, in, 1, turns)
+				storeTurns(ctx, node, slow, 100, slowTurns)
 				var stored []float64
 				for _, t := range turns {
 					stored = append(stored, t.seconds...)
@@ -410,7 +309,7 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 							}
 							for _, key := range set {
 								var ok bool
-								stamps[key], values[key], ok = samples(
+								stamps[key], values[key], ok = appendSamples(
 									iter.Value(),
 									key,
 									indexes[key],
@@ -541,4 +440,115 @@ func everyTwo(first, last int) []float64 {
 		out = append(out, 2*float64(i)+0.5)
 	}
 	return out
+}
+
+// createIndexed creates a float32 channel named name on an index of its own.
+func createIndexed(
+	ctx SpecContext,
+	node testutil.Node,
+	svc *channel.Service,
+	name string,
+) channel.Channel {
+	GinkgoHelper()
+	index := channel.Channel{
+		Name: name + "_time", DataType: telem.TimestampT, IsIndex: true,
+	}
+	channeltestutil.Create(ctx, node.DB, svc, &index)
+	ch := channel.Channel{
+		Name: name, DataType: telem.Float32T, LocalIndex: index.LocalKey,
+	}
+	channeltestutil.Create(ctx, node.DB, svc, &ch)
+	return ch
+}
+
+// storeTurns writes scale times its second to ch at the stamps of turns. Each session
+// has one writer, open over all turns.
+func storeTurns(
+	ctx SpecContext,
+	node testutil.Node,
+	ch channel.Channel,
+	scale float32,
+	turns []readTurn,
+) {
+	GinkgoHelper()
+	writers := make(map[int]*framer.Writer)
+	for _, t := range turns {
+		if writers[t.session] == nil {
+			name := fmt.Sprintf("%s_%d", ch.Name, t.session)
+			writers[t.session] = MustSucceed(node.Framer.OpenWriter(
+				ctx,
+				framer.WriterConfig{
+					Keys:           channel.Keys{ch.Index(), ch.Key()},
+					Start:          secs(t.seconds[0]),
+					Sync:           new(true),
+					Authorities:    []control.Authority{10},
+					ControlSubject: control.Subject{Name: name, Key: name},
+				},
+			))
+		}
+	}
+	for _, t := range turns {
+		w := writers[t.session]
+		authority := func(a control.Authority) {
+			GinkgoHelper()
+			Expect(w.SetAuthority(framer.WriterConfig{
+				Authorities: []control.Authority{a},
+			})).To(Succeed())
+		}
+		values := make([]float32, len(t.seconds))
+		for i, s := range t.seconds {
+			values[i] = scale * float32(s)
+		}
+		authority(200)
+		Expect(w.Write(frame.NewMulti(
+			channel.Keys{ch.Index(), ch.Key()},
+			[]telem.Series{
+				telem.NewSeries(stampsAt(t.seconds...)),
+				telem.NewSeries(values),
+			},
+		))).To(BeTrue())
+		_, authorized := MustSucceed2(w.Commit())
+		Expect(authorized).To(BeTrue())
+		authority(10)
+	}
+	for _, w := range writers {
+		Expect(w.Close()).To(Succeed())
+	}
+}
+
+// appendSamples appends the value of key at each stamp of fr to values and stamps. It
+// returns false when a series of key has no stamps in fr for its alignments.
+func appendSamples(
+	fr framer.Frame,
+	key, index channel.Key,
+	stamps []telem.TimeStamp,
+	values []float32,
+) ([]telem.TimeStamp, []float32, bool) {
+	for _, d := range fr.Get(key).Series {
+		if d.Len() == 0 {
+			continue
+		}
+		bounds, found, clock := d.AlignmentBounds(), false, index
+		if clock == 0 {
+			clock = channel.Key(d.Clock)
+		}
+		for _, t := range fr.Get(clock).Series {
+			held := t.AlignmentBounds()
+			if held.Lower > bounds.Lower || bounds.Upper > held.Upper {
+				continue
+			}
+			from := int(bounds.Lower - held.Lower)
+			stamps = append(
+				stamps,
+				t.Unmarshal[telem.TimeStamp]()[from:from+int(d.Len())]...,
+			)
+			found = true
+			break
+		}
+		if !found {
+			return stamps, values, false
+		}
+		values = append(values, d.Unmarshal[float32]()...)
+	}
+	return stamps, values, true
 }

@@ -33,12 +33,10 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Writer creates, deletes, and renames channels within a single transaction. It creates
-// storage channels when the transaction commits, before the channel records reach the
-// store, and a storage error aborts the commit. A failed commit does not undo the
-// storage creates that ran before the failure. It deletes the storage of deleted
-// channels after the commit, and a failed storage delete raises a status. Obtain one
-// from Service.NewWriter. A Writer is not safe for concurrent use.
+// Writer creates, deletes, and renames channels within a single transaction. A create
+// makes no storage. It deletes the storage of deleted channels after the commit, and a
+// failed storage delete raises a status. Obtain one from Service.NewWriter. A Writer is
+// not safe for concurrent use.
 type Writer struct {
 	svc        *Service
 	tx         gorp.Tx
@@ -176,7 +174,8 @@ func (w Writer) checkDataType(
 
 // checkTypeChange returns a path error on the data type, wrapping
 // validate.ErrValidation, when the data type of c cannot change to dt: c is an index
-// channel or a built-in channel, or dt is not a known data type.
+// channel or a built-in channel, dt is not a known data type, or validateVideo refuses
+// c with dt.
 func (w Writer) checkTypeChange(c Channel, dt telem.DataType) error {
 	var err error
 	switch {
@@ -195,7 +194,8 @@ func (w Writer) checkTypeChange(c Channel, dt telem.DataType) error {
 	case telem.CodeOf(dt) == telem.DataTypeCodeUnknown:
 		err = errors.Wrapf(validate.ErrValidation, "unknown data type %q", dt)
 	default:
-		return nil
+		c.DataType = dt
+		return validateVideo(c)
 	}
 	return validate.PathedError(err, "data_type")
 }
@@ -266,7 +266,8 @@ func (w Writer) CreateMany(
 // attaches a set of the data type. It is the write path of the calculation graph, which
 // derives the data type of each calculation output, so unlike Apply it does not refuse
 // a calculated channel. It returns an error wrapping validate.ErrValidation for an
-// index channel, a built-in channel, or an unknown data type.
+// index channel, a built-in channel, an unknown data type, or a stored channel that
+// would become a video channel.
 func (w Writer) ChangeDataType(
 	ctx context.Context, key Key, dataType telem.DataType,
 ) error {
@@ -498,6 +499,9 @@ func (w Writer) validateCreate(ctx context.Context, channels []Channel) error {
 		if err := validateConcurrency(ch); err != nil {
 			return validate.PathedError(err, strconv.Itoa(i))
 		}
+		if err := validateVideo(ch); err != nil {
+			return validate.PathedError(err, strconv.Itoa(i))
+		}
 		if err := group.CheckMember(
 			ctx,
 			w.tx,
@@ -668,6 +672,17 @@ func (w Writer) allocateNew(
 	return written, nil
 }
 
+// validateVideo refuses a video channel that stores its samples, because Cesium has no
+// segment format for video yet.
+func validateVideo(ch Channel) error {
+	if ch.Virtual || ch.DataType != telem.VideoT {
+		return nil
+	}
+	return validate.PathedError(
+		validate.Errorf("a video channel must be virtual"), "data_type",
+	)
+}
+
 func validateConcurrency(ch Channel) error {
 	switch ch.Concurrency {
 	case control.ConcurrencyExclusive:
@@ -720,8 +735,8 @@ func (w Writer) attachCreates(ctx context.Context, keys Keys) error {
 }
 
 // allocateAndWrite enforces the channel limit, then allocates keys for the new channels
-// and writes them to the table. When the transaction commits, it creates their storage
-// channels and records them in the external non-virtual set.
+// and writes them to the table. When the transaction commits, it records them in the
+// external non-virtual set, and gives storage the keys of new index channels.
 func (w Writer) allocateAndWrite(
 	ctx context.Context,
 	channels []Channel,
