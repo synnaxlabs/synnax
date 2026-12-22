@@ -280,9 +280,10 @@ How the stream task sends data:
 
 The stream task does not send this late data. Upload the range to send it:
 
-- Values of a channel that you write without its index, at old timestamps, when the
-  channel has no later value and the task is stopped, stops at that moment, or the
-  writer does not stream.
+- Values of a channel that you write without its index, at timestamps that the index
+  already has, after the newest value of the channel. The task misses them when it is
+  stopped, when it stops at that moment, or when the writer does not stream. Do not
+  count on a later value of the channel to bring them.
 - Data that you write again after you delete the newest data of a channel.
 - Data that Synnax stores less than about one second before the Core crashes.
 - Data that Synnax stores behind a client writer that streams with auto-commit off and
