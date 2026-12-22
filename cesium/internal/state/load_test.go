@@ -39,6 +39,15 @@ var _ = Describe("Load", func() {
 		Eventually(s.Count).ShouldNot(Equal(count))
 	})
 
+	// pairAnd returns the keys 1 and 2, and others keys that no state of a spec holds.
+	pairAnd := func(others int) []uint32 {
+		keys := make([]uint32, 2+others)
+		keys[0], keys[1] = 1, 2
+		for i := range others {
+			keys[2+i] = uint32(100 + i)
+		}
+		return keys
+	}
 	// start opens and runs an empty state whose log makes each Reserve durable at once,
 	// so its writers get segments.
 	start := func(opts ...func(*state.Config)) (*appended, *state.State) {
@@ -146,11 +155,7 @@ var _ = Describe("Load", func() {
 					Expect(w.Close()).To(Succeed())
 				})
 			}
-			keys := []uint32{1, 2}
-			for i := range others {
-				keys = append(keys, uint32(100+i))
-			}
-			loadPairs(s, keys, n, true)
+			loadPairs(s, pairAnd(others), n, true)
 			stop.Store(true)
 			writers.Wait()
 		},
@@ -173,12 +178,9 @@ var _ = Describe("Load", func() {
 		var (
 			stop    atomic.Bool
 			writers sync.WaitGroup
-			keys    = []uint32{1, 2}
+			keys    = pairAnd(5000)
 			ended   = make(chan struct{}, 40)
 		)
-		for i := range 5000 {
-			keys = append(keys, uint32(100+i))
-		}
 		w, commit := open(ctx, s, 1, 2)
 		writers.Go(func() {
 			defer GinkgoRecover()

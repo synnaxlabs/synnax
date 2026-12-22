@@ -168,7 +168,7 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 			// Frames of both keys and of beside alone, a tenth of a second apart, so
 			// the 64th pause ends before 30 seconds.
 			next := telem.SecondTS
-			step := func(keys ...cesium.ChannelKey) cesium.Frame {
+			step := func(keys ...cesium.ChannelKey) {
 				GinkgoHelper()
 				series := slices.Insert(
 					slices.Repeat(
@@ -179,7 +179,7 @@ var _ = Describe("A read of a channel that gets a second clock", func() {
 					telem.NewSeriesV(next),
 				)
 				next += 100 * telem.MillisecondTS
-				return mustWrite(ctx, w, telem.MultiFrame(
+				mustWrite(ctx, w, telem.MultiFrame(
 					slices.Concat([]cesium.ChannelKey{clock}, keys),
 					series,
 				))
