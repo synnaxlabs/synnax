@@ -125,7 +125,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		return nil, err
 	}
 	if next.Name != prev.Name {
-		if err = w.checkRename(prev, next.Name, false); err != nil {
+		if err = w.svc.checkRename(prev, next.Name, false); err != nil {
 			return nil, validate.PathedError(err, "0")
 		}
 	}
@@ -922,18 +922,13 @@ func checkNameRule(name string, identifiers bool) error {
 	case name == "":
 		return nil
 	case identifiers && !validate.IsIdentifier(name):
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"channel name '%s' contains invalid characters. Only letters, digits, and "+
-				"underscores are allowed, and it cannot start with a digit",
+		return validate.Errorf(
+			"'%s' contains invalid characters. Only letters, digits, and underscores "+
+				"are allowed, and it cannot start with a digit",
 			name,
 		)
 	case !identifiers && (strings.ContainsRune(name, '.') || !utf8.ValidString(name)):
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"channel name '%s' cannot hold a '.' or invalid UTF-8",
-			name,
-		)
+		return validate.Errorf("'%s' cannot hold a '.' or invalid UTF-8", name)
 	}
 	return nil
 }
@@ -1104,7 +1099,7 @@ func (w Writer) rename(
 		ChangeErr(func(_ gorp.Context, c *Channel) (*Channel, error) {
 			i := at[c.Key()]
 			next := names[i]
-			if err := w.checkRename(*c, next, allowBuiltin); err != nil {
+			if err := w.svc.checkRename(*c, next, allowBuiltin); err != nil {
 				return nil, validate.PathedError(err, strconv.Itoa(i))
 			}
 			c.Name = next
@@ -1120,13 +1115,9 @@ func (w Writer) rename(
 // only the name, so a rename keeps each other field that a newer rule refuses. A stored
 // name that the rule refuses stays writable while a rename keeps it, in any normal
 // form.
-func (w Writer) checkRename(c Channel, next string, allowBuiltin bool) error {
-	if !allowBuiltin && w.svc.IsBuiltin(c.Key()) {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"can't rename built-in channel %q",
-			c.Name,
-		)
+func (s *Service) checkRename(c Channel, next string, allowBuiltin bool) error {
+	if !allowBuiltin && s.IsBuiltin(c.Key()) {
+		return validate.Errorf("can't rename built-in channel %q", c.Name)
 	}
 	v := validate.New()
 	if v.NotEmptyString("name", next) {
@@ -1135,7 +1126,39 @@ func (w Writer) checkRename(c Channel, next string, allowBuiltin bool) error {
 	if next == normalizeName(c.Name) {
 		return nil
 	}
-	return validate.PathedError(checkNameRule(next, *w.svc.cfg.ValidateNames), "name")
+	return validate.PathedError(checkNameRule(next, *s.cfg.ValidateNames), "name")
+}
+
+// CheckRename returns the error that Writer.Rename of the channel key to name returns
+// for a built-in channel, a name that breaks the name rule, or a name that a channel or
+// a folder beside the channel holds, as seen by snap. It returns nil for a name whose
+// holder allowed refuses, so that its answer names no record that the caller cannot
+// see. A nil allowed accepts each record.
+func (s *Service) CheckRename(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key Key,
+	name string,
+	allowed func(resource.ID) (bool, error),
+) error {
+	var c Channel
+	if err := s.NewRetrieve().
+		Where(MatchKeys(key)).
+		Entry(&c).
+		Exec(ctx, snap); err != nil {
+		return err
+	}
+	name = normalizeName(name)
+	if err := s.checkRename(c, name, false); err != nil {
+		return validate.PathedError(err, "0")
+	}
+	if name == normalizeName(c.Name) {
+		return nil
+	}
+	c.Name = name
+	return clashError(s.cfg.Group.CheckArrivals(
+		ctx, snap, []group.Arrival{arrivalOf(c)}, nil, allowed,
+	))
 }
 
 // checkChainedRenames returns the clash of a rename of a channel to the name that
@@ -1151,7 +1174,7 @@ func checkChainedRenames(renamed []Channel, keys Keys, places []group.Sibling) e
 		if k, ok := held[s]; ok && k != keys[i] {
 			return gorp.UniqueError{
 				Space:  group.SiblingSpace(resource.TypeChannel),
-				Holder: gorp.NewTarget(tableName, k),
+				Holder: targetOf(k),
 				Value:  s,
 			}
 		}

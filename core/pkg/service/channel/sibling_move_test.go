@@ -113,11 +113,11 @@ var _ = Describe("Sibling moves and renames", Ordered, ContinueOnFailure, func()
 		folder(ctx, atRoot, nil)
 		ch := virtualIn(inGroup, &parent.Key)
 		Expect(create(ctx, &ch)).To(MatchError(ContainSubstring(
-			"a group named '" + inGroup + "' already exists in the same group",
+			"a group named " + inGroup + " already exists in the same group",
 		)))
 		ch = virtualIn(atRoot, nil)
 		Expect(create(ctx, &ch)).To(MatchError(ContainSubstring(
-			"a group named '" + atRoot + "' already exists at the top level",
+			"a group named " + atRoot + " already exists",
 		)))
 		held := virtualIn(UniqueChannelName(), &parent.Key)
 		Expect(create(ctx, &held)).To(Succeed())
@@ -126,7 +126,7 @@ var _ = Describe("Sibling moves and renames", Ordered, ContinueOnFailure, func()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return groupSvc.NewWriter(tx).Create(ctx, &g)
 		})).To(MatchError(ContainSubstring(
-			"a channel named '" + held.Name + "' already exists in the same group",
+			"a channel named " + held.Name + " already exists in the same group",
 		)))
 	})
 
@@ -140,7 +140,7 @@ var _ = Describe("Sibling moves and renames", Ordered, ContinueOnFailure, func()
 				}
 				ch := virtualIn(name, nil)
 				return svc.NewWriter(tx).Create(ctx, &ch)
-			})).To(MatchError(ContainSubstring("already exists at the top level")))
+			})).To(MatchError(HaveSuffix("already exists")))
 			name = UniqueChannelName()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				ch := virtualIn(name, nil)
@@ -149,7 +149,7 @@ var _ = Describe("Sibling moves and renames", Ordered, ContinueOnFailure, func()
 				}
 				g := group.Group{Name: name, Scope: resource.TypeChannel}
 				return groupSvc.NewWriter(tx).Create(ctx, &g)
-			})).To(MatchError(ContainSubstring("already exists at the top level")))
+			})).To(MatchError(HaveSuffix("already exists")))
 		},
 	)
 
@@ -220,14 +220,14 @@ var _ = Describe("Sibling moves and renames", Ordered, ContinueOnFailure, func()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return groupSvc.NewWriter(tx).SetParent(ctx, &id, moved.Key)
 		})).To(MatchError(ContainSubstring(
-			"a channel named '" + held.Name + "' already exists in the same group",
+			"a channel named " + held.Name + " already exists in the same group",
 		)))
 		root := virtualIn(UniqueChannelName(), nil)
 		Expect(create(ctx, &root)).To(Succeed())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return groupSvc.NewWriter(tx).Rename(ctx, moved.Key, root.Name)
 		})).To(MatchError(ContainSubstring(
-			"a channel named '" + root.Name + "' already exists at the top level",
+			"a channel named " + root.Name + " already exists",
 		)))
 	})
 
@@ -269,7 +269,7 @@ var _ = Describe("Sibling names over stored names in another form", func() {
 			again := group.Group{Name: "Stand \u00C5 brk3", Scope: resource.TypeChannel}
 			Expect(fresh.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return groupSvc.NewWriter(tx).Create(ctx, &again)
-			})).To(MatchError(ContainSubstring("already exists at the top level")))
+			})).To(MatchError(HaveSuffix("already exists")))
 		})
 
 	It("Should refuse a folder beside a stored channel of its name in another normal "+
@@ -305,6 +305,6 @@ var _ = Describe("Sibling names over stored names in another form", func() {
 		f := group.Group{Name: "Stand \u00C5 brk2", Scope: resource.TypeChannel}
 		Expect(fresh.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return groupSvc.NewWriter(tx).Create(ctx, &f)
-		})).To(MatchError(ContainSubstring("already exists at the top level")))
+		})).To(MatchError(HaveSuffix("already exists")))
 	})
 })

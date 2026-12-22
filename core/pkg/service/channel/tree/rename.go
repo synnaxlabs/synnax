@@ -23,8 +23,10 @@ import (
 // name, so the plan of one name does not apply another. A rename onto the path of a
 // tombstone heals it, with the entries that PlanMove gives a heal. Each Arc and
 // calculation whose text names the channel is an entry, as PlanRenameGroup lists it. A
-// pick that no entry of its record offers fails with a validation error. pass is what
-// PrepareRename prepared, or nil.
+// pick that no entry of its record offers fails with a validation error. A name that
+// ApplyRename would refuse fails as channel.Service.CheckRename does, so a name whose
+// holder opts.Allowed refuses fails only at the apply. pass is what PrepareRename
+// prepared, or nil.
 func (s *Service) PlanRename(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -41,6 +43,9 @@ func (s *Service) PlanRename(
 	if err != nil {
 		return impact.Plan{}, err
 	}
+	if err = s.cfg.Channel.CheckRename(ctx, snap, key, name, opts.Allowed); err != nil {
+		return impact.Plan{}, err
+	}
 	if p.Token, err = s.token(ctx, snap, renameChange, p, name); err != nil {
 		return impact.Plan{}, err
 	}
@@ -53,7 +58,9 @@ func (s *Service) PlanRename(
 // before any write when opts.Token names another plan. An empty token skips the check.
 // With no picks and no token, the plan it returns holds only the records; otherwise it
 // holds the entries that it applied. A name that another channel holds, or the rename
-// of a built-in channel, fails, as channel.Writer.Rename does.
+// of a built-in channel, fails, as channel.Writer.Rename does. It then applies edits to
+// the channel, as channel.Writer.Apply does. The plan does not cover them, so they
+// must not change the name or the folder.
 func (s *Service) ApplyRename(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -61,6 +68,7 @@ func (s *Service) ApplyRename(
 	name string,
 	pass *TextPass,
 	opts impact.ApplyOptions,
+	edits ...channel.Action,
 ) (impact.Plan, error) {
 	chosen, err := impact.NewPicks(impact.PlanOptions{Picks: opts.Picks})
 	if err != nil {
@@ -76,6 +84,11 @@ func (s *Service) ApplyRename(
 	w := s.cfg.Channel.NewWriter(tx)
 	if err = w.Rename(ctx, key, name, false); err != nil {
 		return impact.Plan{}, err
+	}
+	if len(edits) > 0 {
+		if _, err = w.Apply(ctx, key, edits...); err != nil {
+			return impact.Plan{}, err
+		}
 	}
 	if err = t.apply(ctx, tx, s.cfg.TextHolders); err != nil {
 		return impact.Plan{}, err

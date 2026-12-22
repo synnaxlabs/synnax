@@ -242,13 +242,7 @@ class TestLabJackReadTask:
                 ),
             ],
         )
-        task_targets.attach(task.config)
-        created_task = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-labjack-read-task",
-            type="labjack_read",
-            config=task.config,
-        )
+        created_task = task_targets.create(task, "test-labjack-read-task")
         sy.labjack.ReadTask(created_task)
 
 
@@ -424,13 +418,7 @@ class TestLabJackWriteTask:
             ],
         )
 
-        task_targets.attach(original_task.config)
-        created_task = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-round-trip",
-            type="labjack_write",
-            config=original_task.config,
-        )
+        created_task = task_targets.create(original_task, "test-round-trip")
 
         retrieved_task = sy.labjack.WriteTask(created_task)
         assert retrieved_task.config.device == original_task.config.device

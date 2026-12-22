@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/avatar"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
@@ -81,24 +80,6 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	return &Service{db: cfg.DB, avatar: cfg.Avatar, access: cfg.RBAC}, nil
 }
 
-// subjectOf returns the user that requested names, or the caller when it is empty, in
-// canonical form.
-func subjectOf(ctx context.Context, requested resource.ID) (resource.ID, error) {
-	subject := lo.Ternary(requested.IsZero(), apiauth.GetSubject(ctx), requested)
-	if subject.Type != resource.TypeUser {
-		return resource.ID{}, validate.PathedError(errors.Wrapf(
-			validate.ErrValidation,
-			"must be a user, not a %s",
-			subject.Type,
-		), "subject")
-	}
-	key, err := user.KeyFromResourceID(subject)
-	if err != nil {
-		return resource.ID{}, err
-	}
-	return user.ResourceID(key), nil
-}
-
 // SetRequest gives a user a picture.
 type SetRequest struct {
 	// Subject is the user to give the picture. Empty means the caller.
@@ -114,7 +95,7 @@ func (s *Service) PrepareSet(
 	ctx context.Context,
 	req SetRequest,
 ) (avatar.Image, error) {
-	subject, err := subjectOf(ctx, req.Subject)
+	subject, err := apiauth.ResolveUser(ctx, req.Subject)
 	if err != nil {
 		return avatar.Image{}, err
 	}
@@ -153,7 +134,7 @@ func (s *Service) Set(
 	req SetRequest,
 	img avatar.Image,
 ) (struct{}, error) {
-	subject, err := subjectOf(ctx, req.Subject)
+	subject, err := apiauth.ResolveUser(ctx, req.Subject)
 	if err != nil {
 		return struct{}{}, err
 	}
@@ -173,7 +154,7 @@ func (s *Service) Remove(
 	tx gorp.Tx,
 	req RemoveRequest,
 ) (struct{}, error) {
-	subject, err := subjectOf(ctx, req.Subject)
+	subject, err := apiauth.ResolveUser(ctx, req.Subject)
 	if err != nil {
 		return struct{}{}, err
 	}
