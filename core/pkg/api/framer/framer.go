@@ -907,10 +907,7 @@ type (
 	StreamerStream   = freighter.ServerStream[StreamerRequest, StreamerResponse]
 )
 
-const (
-	streamingRequestBufferSize  = 5
-	streamingResponseBufferSize = framer.StreamerResponseBufferSize
-)
+const streamingRequestBufferSize = 5
 
 func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 	sCtx, cancel := signal.WithCancel(
@@ -961,12 +958,9 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 		framerStreamerAddr,
 		streamingRequestBufferSize,
 	)
-	pipe.MustConnect[StreamerResponse](
-		framerStreamerAddr,
-		recordFilterAddr,
-		streamingResponseBufferSize,
-	)
-	// The streamer link holds the buffer. The filter adds at most two responses.
+	// The streamer holds the buffer, so that it can drop the video of a slow client.
+	// The links and the filter add at most three responses.
+	pipe.MustConnect[StreamerResponse](framerStreamerAddr, recordFilterAddr, 1)
 	pipe.MustConnect[StreamerResponse](recordFilterAddr, frameSenderAddr, 1)
 	pipe.Flow(sCtx, confluence.CloseOutputInletsOnExit(), confluence.CancelOnFail())
 	return sCtx.Wait()
@@ -1006,6 +1000,7 @@ func (s *Service) openStreamer(
 	// The ack fires only after the relay applies this streamer's demands, so a write
 	// issued after the client sees it is guaranteed to be delivered.
 	req.SendOpenAck = true
+	req.Backlog = framer.StreamerResponseBufferSize
 	streamer, err := s.internal.NewStreamer(ctx, req)
 	if err != nil {
 		return nil, req, err
