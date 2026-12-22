@@ -3524,6 +3524,182 @@ var _ = Describe("Read failure", func() {
 		Expect(iter.Close()).To(Succeed())
 	})
 
+	Describe("Latest", func() {
+		// create creates the channel name, and writes its second as its value each
+		// second from 1 s to last.
+		create := func(ctx SpecContext, name string, last int) {
+			GinkgoHelper()
+			index := channel.Channel{
+				Name: name + "_time", DataType: telem.TimestampT, IsIndex: true,
+			}
+			channeltestutil.Create(ctx, node.DB, channelSvc, &index)
+			data := channel.Channel{
+				Name: name, DataType: telem.Float32T, LocalIndex: index.LocalKey,
+			}
+			channeltestutil.Create(ctx, node.DB, channelSvc, &data)
+			stamps, values := make([]telem.TimeStamp, last), make([]float32, last)
+			for i := range last {
+				stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
+				values[i] = float32(i + 1)
+			}
+			keys := []channel.Key{index.Key(), data.Key()}
+			w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+				Start:          telem.SecondTS,
+				Keys:           keys,
+				ControlSubject: testSubject,
+			}))
+			MustSucceed(w.Write(frame.NewMulti(keys, []telem.Series{
+				telem.NewSeries(stamps), telem.NewSeries(values),
+			})))
+			Expect(w.Close()).To(Succeed())
+		}
+		// calculate creates the calculation name of expression.
+		calculate := func(
+			ctx SpecContext,
+			name, expression string,
+			operations ...calculation.Operation,
+		) channel.Key {
+			GinkgoHelper()
+			return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       name,
+				Expression: "return " + expression,
+				Operations: operations,
+			})).Key()
+		}
+
+		It("Should give the values after a chunk that storage cannot read, and its "+
+			"error on the next step back", func(ctx SpecContext) {
+			create(ctx, "byrd", 40)
+			// The window gives fewer values than it takes samples, so the read goes
+			// back past the first chunk.
+			calc := calculate(ctx, "byrd_average", "byrd", calculation.Operation{
+				Variant: calculation.AvgOperation{
+					Window: calculation.Window{Duration: new(4 * telem.Second)},
+				},
+			})
+			// latest reads back once with storage that fails after n reads. It returns
+			// the ack and whether storage failed.
+			latest := func(n int) (iter *iterator.Iterator, ok, failed bool) {
+				GinkgoHelper()
+				iter = MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:      []channel.Key{calc},
+					Bounds:    telem.TimeRangeMax,
+					ChunkSize: 5,
+				}))
+				Expect(iter.SeekLast()).To(BeTrue())
+				reads := 0
+				faulty.SetOptions(WithFailWhere(FaultOpReadAt, func(string) bool {
+					reads++
+					return reads > n
+				}))
+				ok = iter.Prev(iterator.AutoSpan)
+				faulty.SetOptions()
+				return iter, ok, reads > n
+			}
+			late := -1
+			for n := 0; ; n++ {
+				iter, ok, failed := latest(n)
+				if !failed {
+					Expect(ok).To(BeTrue())
+					Expect(iter.Close()).To(Succeed())
+					break
+				}
+				if ok {
+					late = n
+					Expect(iter.Value().Get(calc).Series).ToNot(BeEmpty())
+					Expect(iter.Error()).To(Succeed())
+					Expect(iter.Close()).To(Succeed())
+					continue
+				}
+				Expect(iter.Error()).
+					To(MatchError(ContainSubstring(ErrFault.Error())))
+				Expect(iter.SeekLast()).To(BeTrue())
+				Expect(iter.Close()).To(Succeed())
+			}
+			Expect(late).To(BeNumerically(">", 0))
+			iter, ok, _ := latest(late)
+			Expect(ok).To(BeTrue())
+			Expect(iter.Prev(iterator.AutoSpan)).To(BeFalse())
+			Expect(iter.Error()).To(MatchError(ContainSubstring(ErrFault.Error())))
+			Expect(iter.SeekLast()).To(BeTrue())
+			Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
+			Expect(iter.Close()).To(Succeed())
+		})
+
+		It("Should clear the read error of two calculations on a seek", func(
+			ctx SpecContext,
+		) {
+			create(ctx, "ross", 40)
+			iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+				Keys: []channel.Key{
+					calculate(ctx, "ross_double", "ross * 2"),
+					calculate(ctx, "ross_triple", "ross * 3"),
+				},
+				Bounds:    telem.TimeRangeMax,
+				ChunkSize: 5,
+			}))
+			Expect(iter.SeekLast()).To(BeTrue())
+			faulty.SetOptions(WithFailReadAt())
+			Expect(iter.Prev(iterator.AutoSpan)).To(BeFalse())
+			faulty.SetOptions()
+			Expect(iter.Error()).To(MatchError(ContainSubstring(ErrFault.Error())))
+			Expect(iter.SeekLast()).To(BeTrue())
+			Expect(iter.Error()).To(Succeed())
+			Expect(iter.Close()).To(Succeed())
+		})
+
+		It("Should stop reading storage when its context ends", func(ctx SpecContext) {
+			create(ctx, "mawson_fast", 40)
+			create(ctx, "mawson_slow", 3)
+			calc := calculate(ctx, "mawson", "mawson_fast + mawson_slow")
+			// count returns how many times a latest read reads storage when its context
+			// ends at read stop.
+			count := func(stop int) int {
+				GinkgoHelper()
+				stream := MustSucceed(iteratorSvc.NewStream(ctx, iterator.Config{
+					Keys:      []channel.Key{calc},
+					Bounds:    telem.TimeRangeMax,
+					ChunkSize: 1,
+				}))
+				sCtx, cancel := signal.WithCancel(ctx)
+				req := confluence.NewStream[iterator.Request]()
+				res := confluence.NewStream[iterator.Response]()
+				stream.InFrom(req)
+				stream.OutTo(res)
+				stream.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+				pipeline := framer.IteratorPipeline{
+					Requests:  req,
+					Responses: res,
+					Shutdown:  cancel,
+					WaitGroup: sCtx,
+				}
+				var value []iterator.Response
+				Expect(pipeline.Exec(
+					iterator.Request{Command: iterator.CommandSeekLast}, &value,
+				).Ack).To(BeTrue())
+				reads := 0
+				faulty.SetOptions(WithFailWhere(FaultOpReadAt, func(string) bool {
+					if reads++; reads == stop {
+						cancel()
+					}
+					return false
+				}))
+				ack := pipeline.Exec(iterator.Request{
+					Command: iterator.CommandPrev, Span: iterator.AutoSpan,
+				}, &value).Ack
+				faulty.SetOptions()
+				Expect(ack).To(Equal(stop == 0))
+				if stop == 0 {
+					Expect(pipeline.Close()).To(Succeed())
+				} else {
+					Expect(pipeline.Close()).To(MatchError(context.Canceled))
+				}
+				return reads
+			}
+			Expect(count(1)).To(BeNumerically("<", count(0)))
+		})
+	})
+
 	It("Should release the channels it read when sizing groups fails", func(
 		ctx SpecContext,
 	) {
