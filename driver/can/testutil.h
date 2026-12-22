@@ -178,14 +178,13 @@ private:
         std::size_t restarts = 0;
         Health health;
         std::function<void()> on_close;
+        std::function<void()> on_list;
         /// @brief err fails each open while it is set.
         x::errors::Error err;
         /// @brief restart_err fails each restart while it is set.
         x::errors::Error restart_err;
-        /// @brief interfaces is what each list gives.
-        std::vector<Interface> interfaces;
-        /// @brief list_err fails each list while it is set.
-        x::errors::Error list_err;
+        /// @brief listing is what each list gives.
+        Listing listing;
     };
 
     class FakePort final : public Port {
@@ -278,22 +277,22 @@ public:
         this->state->restart_err = err;
     }
 
-    /// @brief makes each later list give interfaces.
-    void set_interfaces(std::vector<Interface> interfaces) const {
+    /// @brief makes each later list give listing.
+    void set_listing(Listing listing) const {
         const std::lock_guard lock(this->state->mu);
-        this->state->interfaces = std::move(interfaces);
-    }
-
-    /// @brief makes each later list fail with err, or succeed when err is NIL.
-    void fail_list(const x::errors::Error &err) const {
-        const std::lock_guard lock(this->state->mu);
-        this->state->list_err = err;
+        this->state->listing = std::move(listing);
     }
 
     /// @brief calls fn at each later close of a port, before the close returns.
     void on_close(std::function<void()> fn) const {
         const std::lock_guard lock(this->state->mu);
         this->state->on_close = std::move(fn);
+    }
+
+    /// @brief calls fn at each later list, before the list returns.
+    void on_list(std::function<void()> fn) const {
+        const std::lock_guard lock(this->state->mu);
+        this->state->on_list = std::move(fn);
     }
 
     /// @returns the number of restarts, failed ones included.
@@ -308,13 +307,15 @@ public:
         return this->state->sent;
     }
 
-    /// @returns the filters of each set_filters, in order.
+    /// @returns the filters of each open that gave a port and each set_filters, in
+    /// order.
     [[nodiscard]] std::vector<std::vector<Filter>> filters() const {
         const std::lock_guard lock(this->state->mu);
         return this->state->filters;
     }
 
-    /// @returns the filters that the last set_filters set, or none before the first.
+    /// @returns the filters that the last open or set_filters set, or none before the
+    /// first.
     [[nodiscard]] std::vector<Filter> current_filters() const {
         const std::lock_guard lock(this->state->mu);
         if (this->state->filters.empty()) return {};
@@ -339,18 +340,26 @@ public:
         return this->state->closes;
     }
 
-    std::pair<std::vector<Interface>, x::errors::Error> list() override {
+    Listing list() override {
+        std::function<void()> on_list;
+        {
+            const std::lock_guard lock(this->state->mu);
+            on_list = this->state->on_list;
+        }
+        if (on_list) on_list();
         const std::lock_guard lock(this->state->mu);
-        if (this->state->list_err) return {{}, this->state->list_err};
-        return {this->state->interfaces, x::errors::NIL};
+        return this->state->listing;
     }
 
-    std::pair<std::unique_ptr<Port>, x::errors::Error>
-    open(const synnax::can::bus::Bus &bus) override {
+    std::pair<std::unique_ptr<Port>, x::errors::Error> open(
+        const synnax::can::bus::Bus &bus,
+        const std::vector<Filter> &filters
+    ) override {
         const std::lock_guard lock(this->state->mu);
         this->state->buses.push_back(bus);
         if (this->state->err) return {nullptr, this->state->err};
         this->state->opens++;
+        this->state->filters.push_back(filters);
         return {std::make_unique<FakePort>(this->state), x::errors::NIL};
     }
 };

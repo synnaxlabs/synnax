@@ -12,8 +12,6 @@
 #include <chrono>
 #include <functional>
 #include <optional>
-#include <utility>
-#include <vector>
 
 #include "client/cpp/can/bus/types.gen.h"
 #include "x/cpp/errors/errors.h"
@@ -51,11 +49,11 @@ synnax::can::bus::Status open_status(
 
 /// @returns the status of bus while its port does not open or failed with err, with no
 /// counts. When err is MISSING_ERROR, the description also names the interfaces of
-/// found, the result of a list of the backend.
+/// found, and why the backend of bus could not list some of its own.
 synnax::can::bus::Status failed_status(
     const synnax::can::bus::Bus &bus,
     const x::errors::Error &err,
-    const std::pair<std::vector<Interface>, x::errors::Error> &found
+    const Listing &found
 );
 
 /// @returns the status of bus once no task holds it, with no counts.
@@ -67,6 +65,9 @@ using Report = std::function<void(const synnax::can::bus::Status &status)>;
 /// @brief COUNTS_PERIOD is the least time between two reports of a status whose counts
 /// alone change.
 const x::telem::TimeSpan COUNTS_PERIOD = x::telem::SECOND;
+/// @brief LOAD_STEP is the least change of the bus load, in percent of the bus time,
+/// that makes a report of its own. The load of a bus changes all the time.
+constexpr int LOAD_STEP = 5;
 
 /// @brief Reporter reports the status of one bus when it changes. It is not safe for
 /// concurrent use.
@@ -81,8 +82,9 @@ public:
     Reporter(Report report, transport::Clock now);
 
     /// @brief reports status, stamped now, when its state or its text differs from the
-    /// last report. When only its counts differ, it reports status once COUNTS_PERIOD
-    /// has passed since the last report, so call it again until then.
+    /// last report. When only its counts differ, or its bus load differs by LOAD_STEP
+    /// or more, it reports status once COUNTS_PERIOD has passed since the last report,
+    /// so call it again until then.
     void update(const synnax::can::bus::Status &status);
 };
 }
