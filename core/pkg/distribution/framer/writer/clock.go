@@ -48,11 +48,12 @@ type clockEntry struct {
 	// clock is the key of the entry: the clock, or for a group with no index the first
 	// channel of the group.
 	clock cesium.ChannelKey
-	// data is true for the entry of a group with no index. Storage picks the clock of
+	// unindexed is true for the entry of a group with no index. Storage picks the clock
+	// of
 	// each member at its open, and never one that another writer holds, so no two
 	// members share a clock, and a key moves between them through cesium.DB.Takeover.
-	data bool
-	ctl  *controlled
+	unindexed bool
+	ctl       *controlled
 	// members holds the sessions with a shared writer on the clock, by the key of their
 	// control subject. A member joins before its writer opens, so a write that the open
 	// of the member refuses finds it.
@@ -281,11 +282,11 @@ func (e *clockEntry) movedTo(m *clockMember) (*clockMember, bool) {
 // stamps of the clock's holder, so that the commit of the move stores the data against
 // them. It returns false when a holder is no member, such as a writer that only
 // persists, and the write keeps its refusal. It returns the ready channel of a member
-// whose writer did not open yet, and
-// the channel of a write that stored samples through a writer that the handoff commits
-// and did not relay them, so the caller waits for it with no lock held and writes
-// again. A handoff that the writer from refuses closes from, whose session then fails,
-// and the next write of to claims the keys. The caller holds mu.
+// whose writer did not open yet, and the channel of a write that stored samples through
+// a writer that the handoff commits and did not relay them, so the caller waits for it
+// with no lock held and writes again. A handoff that the writer from refuses closes
+// from, whose session then fails, and the next write of to claims the keys. The caller
+// holds mu.
 func (e *clockEntry) handOff(
 	ctx context.Context,
 	ts *cesium.DB,
@@ -335,9 +336,13 @@ func (e *clockEntry) handOff(
 // closeRefused closes the writer of from, which refused with err to give keys, so that
 // its claims are free. The session of from then fails. The caller holds mu.
 func (e *clockEntry) closeRefused(ctx context.Context, from *clockMember, err error) {
+	key := "clock"
+	if e.unindexed {
+		key = "channel"
+	}
 	e.ins.L.Warn(
 		"closed a writer that refused a handoff of its keys",
-		zap.Uint32("clock", e.clock),
+		zap.Uint32(key, e.clock),
 		zap.Error(err),
 	)
 	if cErr := from.w.Close(ctx); cErr != nil {

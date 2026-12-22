@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
@@ -43,29 +42,33 @@ var _ = Describe("A channel with no index", func() {
 		sensor      channel.Channel
 		values      []float32
 	)
-	// write stores samples of ch at stamps in one session, and returns the clock that
-	// storage picks for it.
+	// write stores samples to each of chs at stamps in one session, and returns the
+	// clock that storage picks for them.
 	write := func(
 		ctx SpecContext,
-		ch channel.Channel,
 		stamps []telem.TimeStamp,
 		samples []float32,
+		chs ...channel.Channel,
 	) cesium.ChannelKey {
 		GinkgoHelper()
+		keys := make([]cesium.ChannelKey, len(chs))
+		types := make(map[cesium.ChannelKey]telem.DataType, len(chs))
+		for i, ch := range chs {
+			keys[i] = uint32(ch.Key())
+			types[keys[i]] = telem.Float32T
+		}
 		w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-			Groups: []cesium.Group{{Keys: []cesium.ChannelKey{uint32(ch.Key())}}},
+			Groups: []cesium.Group{{Keys: keys}},
 			Start:  stamps[0],
-			Types: cesiumtestutil.Types(cesiumtestutil.Channel{
-				Key:      uint32(ch.Key()),
-				DataType: telem.Float32T,
-			}),
+			Types:  types,
 		}))
 		Expect(w.Clocks()).To(HaveLen(1))
 		on := w.Clocks()[0]
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(
-			[]cesium.ChannelKey{on, uint32(ch.Key())},
-			[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(samples)},
-		), nil))
+		fr := telem.UnaryFrame(on, telem.NewSeries(stamps))
+		for _, key := range keys {
+			fr = fr.Append(key, telem.NewSeries(samples))
+		}
+		MustSucceed2(w.Write(ctx, fr, nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
 		return on
@@ -81,7 +84,7 @@ var _ = Describe("A channel with no index", func() {
 		GinkgoHelper()
 		ch := channel.Channel{Name: name, DataType: telem.Float32T}
 		channeltestutil.Create(ctx, node.DB, channelSvc, &ch)
-		write(ctx, ch, stamps, samples)
+		write(ctx, stamps, samples, ch)
 		return ch
 	}
 	BeforeEach(func(ctx SpecContext) {
@@ -250,14 +253,20 @@ var _ = Describe("A channel with no index", func() {
 		"Should hold the newest sample before the start of a read of an input that moved "+
 			"to another clock",
 		func(ctx SpecContext) {
-			// The samples before the start of the read lie on both clocks.
+			// The samples before the start of the read lie on both clocks. beside goes
+			// on with the first clock past the start of the second session of moved, so
+			// that session cannot continue it.
 			moved := channel.Channel{Name: "no_index_moved", DataType: telem.Float32T}
 			channeltestutil.Create(ctx, node.DB, channelSvc, &moved)
-			before := write(ctx, moved, stampsAt(span(1.5, 5.5)...),
-				[]float32{100, 200, 300, 400, 500})
-			after := write(ctx, moved, stampsAt(6.5, 7.5, 10.5),
-				[]float32{600, 700, 1000})
-			Expect(after).ToNot(Equal(before))
+			beside := channel.Channel{Name: "no_index_beside", DataType: telem.Float32T}
+			channeltestutil.Create(ctx, node.DB, channelSvc, &beside)
+			before := write(ctx, stampsAt(span(1.5, 5.5)...),
+				[]float32{100, 200, 300, 400, 500}, moved, beside)
+			Expect(write(ctx, stampsAt(20), []float32{1}, beside)).To(Equal(before))
+			Expect(
+				write(ctx, stampsAt(6.5, 7.5, 10.5), []float32{600, 700, 1000}, moved),
+			).
+				ToNot(Equal(before))
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       "no_index_across",
 				Expression: "return no_index_sensor + no_index_moved",

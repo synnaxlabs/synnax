@@ -36,8 +36,9 @@ import (
 // marked with ErrHandoffRefused is one of from: the caller closes from, and the next
 // write of to claims the keys. Takeover fails with a validation error when one of the
 // writers stores no samples or when both write a key on one clock, and with an error
-// that wraps errors.ErrUnsupported when a group of either writer that holds a key has
-// TimeOf. Other sessions may use from during Takeover, and to may not be in use.
+// that wraps errors.ErrUnsupported on the old layout, when from is bounded, or when a
+// group of either writer that holds a key has TimeOf. Other sessions may use from
+// during Takeover, and to may not be in use.
 func (db *DB) Takeover(
 	ctx context.Context,
 	from, to *Writer,
@@ -51,6 +52,12 @@ func (db *DB) Takeover(
 		return errors.Mark(errors.Wrap(
 			validate.ErrValidation,
 			"a writer does not take over its own keys",
+		), ErrHandoffRefused)
+	}
+	if len(from.groups) == 0 || len(to.groups) == 0 {
+		return errors.Mark(errors.Wrap(
+			errors.ErrUnsupported,
+			"the old layout moves no key between writers",
 		), ErrHandoffRefused)
 	}
 	for {

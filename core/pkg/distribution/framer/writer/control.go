@@ -71,13 +71,13 @@ func (cs *controls) clockEntry(ch channel.Channel) (*clockEntry, error) {
 	defer cs.mu.Unlock()
 	if ctl.clock == nil {
 		ctl.clock = &clockEntry{
-			clock:   cesium.ChannelKey(ch.Key()),
-			data:    !ch.IsIndex,
-			ctl:     ctl,
-			members: make(map[string]*clockMember),
-			own:     make(map[*clockMember]*cesium.Writer),
-			syncing: make(set.Set[*cesium.Writer]),
-			ins:     cs.ins,
+			clock:     cesium.ChannelKey(ch.Key()),
+			unindexed: !ch.IsIndex,
+			ctl:       ctl,
+			members:   make(map[string]*clockMember),
+			own:       make(map[*clockMember]*cesium.Writer),
+			syncing:   make(set.Set[*cesium.Writer]),
+			ins:       cs.ins,
 		}
 	}
 	return ctl.clock, nil
@@ -112,7 +112,8 @@ type unindexedGroup struct {
 	// the stamps of the clock that storage picked for it.
 	source *channel.Channel
 	// w is the writer that stores the group, and clock the clock that names the group
-	// in w. w is nil until the open ends, and for a session that only streams.
+	// in w. w is nil until the open ends, and for a session that only streams. The mu
+	// of controls guards both.
 	w     *cesium.Writer
 	clock cesium.ChannelKey
 }

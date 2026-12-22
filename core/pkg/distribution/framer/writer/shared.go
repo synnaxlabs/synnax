@@ -120,7 +120,7 @@ func (s *session) handOff(
 	// One hold of the lock covers the reads of the leads and the move, so no transfer
 	// lands between the reads of two keys to move the index without its data.
 	entries := []*clockEntry{c.entry}
-	if c.entry.data {
+	if c.entry.unindexed {
 		// Another session can hold a key of c in a group with another first channel.
 		entries = s.controls.unindexedEntries(c.member.keys)
 	}
@@ -148,7 +148,7 @@ func (s *session) handOff(
 		members bool
 		hErr    error
 	)
-	if c.entry.data {
+	if c.entry.unindexed {
 		wait, members, hErr = takeOver(ctx, s.ts, entries, c.member, held, keys)
 	} else {
 		wait, members, hErr = c.entry.handOff(ctx, s.ts, c.member, held, keys)

@@ -46,6 +46,7 @@ var _ = Describe("Takeover", func() {
 			cesium.WithClockKeys(lease.take),
 			cesium.WithErrorHandler(handled.add),
 		))
+		db.SetRecordedClocks(nil)
 		StartRun(db.Run)
 	}
 	BeforeEach(func() {
@@ -234,6 +235,96 @@ var _ = Describe("Takeover", func() {
 		Entry("when the other writer picks its clock", false),
 		Entry("when both take them from one channel, so they share a clock", true),
 	)
+
+	DescribeTable("Should refuse a takeover that the first writer cannot give", func(
+		ctx SpecContext,
+		arrange func(SpecContext) (from, to *cesium.Writer),
+		matcher OmegaMatcher,
+	) {
+		start(ctx, xfs.NewMem())
+		from, to := arrange(ctx)
+		Expect(db.Takeover(ctx, from, to, d1)).
+			To(SatisfyAll(matcher, beMarked(cesium.ErrHandoffRefused)))
+	},
+		Entry("because it is bounded", func(ctx SpecContext) (from, to *cesium.Writer) {
+			from = DeferCloseContext(MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:   chTypes,
+				Groups:  []cesium.Group{{Keys: both}},
+				Start:   next * telem.SecondTS,
+				Bounded: true,
+			})))
+			step(ctx, from, both...)
+			mustCommit(ctx, from)
+			to = DeferCloseContext(open(ctx, cesium.Group{Keys: moving}))
+			return from, to
+		}, SatisfyAll(
+			MatchError(errors.ErrUnsupported),
+			MatchError(ContainSubstring("is bounded")),
+		)),
+		Entry("because it closed", func(ctx SpecContext) (from, to *cesium.Writer) {
+			from = open(ctx, cesium.Group{Keys: both})
+			step(ctx, from, both...)
+			mustCommit(ctx, from)
+			Expect(from.Close(ctx)).To(Succeed())
+			to = DeferCloseContext(open(ctx, cesium.Group{Keys: moving}))
+			return from, to
+		}, MatchError(cesium.ErrWriterClosed)),
+		Entry("because it failed", func(ctx SpecContext) (from, to *cesium.Writer) {
+			from = open(ctx, cesium.Group{Keys: both})
+			Expect(from.Write(ctx, telem.MultiFrame(
+				[]cesium.ChannelKey{from.Clocks()[0], d1, d2},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(11, 10),
+					telem.NewSeriesV[int64](11, 10),
+					telem.NewSeriesV[int64](11, 10),
+				},
+			), nil)).Error().To(MatchError(ContainSubstring("index out of order")))
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(from.Close(ctx)).
+					To(MatchError(ContainSubstring("index out of order")))
+			})
+			to = DeferCloseContext(open(ctx, cesium.Group{Keys: moving}))
+			return from, to
+		}, MatchError(ContainSubstring("index out of order"))),
+	)
+
+	It("Should refuse a takeover on the old layout", func(ctx SpecContext) {
+		old := DeferCloseContext(openDBOnFS(ctx, xfs.NewMem()))
+		// openOld opens a writer of a new index.
+		openOld := func() (cesium.ChannelKey, *cesium.Writer) {
+			GinkgoHelper()
+			key := GenerateChannelKey()
+			Expect(old.CreateChannel(ctx, cesium.Channel{
+				Key:      key,
+				Name:     fmt.Sprintf("index_%d", key),
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			})).To(Succeed())
+			return key, DeferCloseContext(MustSucceed(old.OpenWriter(
+				ctx,
+				cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{key},
+					Start:    next * telem.SecondTS,
+				},
+			)))
+		}
+		key, from := openOld()
+		_, to := openOld()
+		Expect(old.Takeover(ctx, from, to, key)).To(SatisfyAll(
+			MatchError(errors.ErrUnsupported),
+			beMarked(cesium.ErrHandoffRefused),
+		))
+	})
+
+	It("Should fail once the database closed", func(ctx SpecContext) {
+		start(ctx, xfs.NewMem())
+		from := open(ctx, cesium.Group{Keys: both})
+		to := open(ctx, cesium.Group{Keys: moving})
+		Expect(to.Close(ctx)).To(Succeed())
+		Expect(from.Close(ctx)).To(Succeed())
+		Expect(db.Close()).To(Succeed())
+		Expect(db.Takeover(ctx, from, to, d1)).To(MatchError(cesium.ErrDBClosed))
+	})
 
 	It("Should refuse a writer that stores no samples, and a takeover by the same "+
 		"writer", func(ctx SpecContext) {

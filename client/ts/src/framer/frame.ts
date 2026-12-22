@@ -381,7 +381,8 @@ export class Frame {
         `The frame holds no time for ${name}, which has no clock`,
       );
     throw new NotFoundError(
-      `The frame holds no time for ${name}. The read marked it untimed`,
+      `The frame holds no time for ${name}. The read marked it untimed, or its stamps ` +
+        "are in another frame of the read",
     );
   }
 
