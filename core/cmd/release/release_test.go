@@ -24,6 +24,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/cmd/release"
 	pkgrelease "github.com/synnaxlabs/synnax/pkg/release"
+	"github.com/synnaxlabs/synnax/pkg/release/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -279,4 +280,117 @@ var _ = Describe("Run", func() {
 			),
 		)
 	})
+})
+
+var _ = Describe("Verify", func() {
+	const name = "openssl-fips-v3.5.9-linux.tar.gz"
+	var (
+		stdout, stderr bytes.Buffer
+		path           string
+		signer         testutil.Signer
+		cfg            pkgrelease.Config
+	)
+
+	// publish writes data to path, with both of its signatures by s for version.
+	publish := func(s testutil.Signer, version string, data []byte) {
+		GinkgoHelper()
+		for ext, content := range map[string][]byte{
+			"":         data,
+			".ed25519": s.SignEd25519("1", name, version, data),
+			".mldsa":   s.SignMLDSA("1", name, version, data),
+		} {
+			Expect(os.WriteFile(path+ext, content, 0o600)).To(Succeed())
+		}
+	}
+
+	BeforeEach(func() {
+		stdout.Reset()
+		stderr.Reset()
+		path = filepath.Join(GinkgoT().TempDir(), name)
+		signer = testutil.NewSigner()
+		cfg = pkgrelease.DefaultConfig
+		cfg.Ed25519Keys = map[string]string{"1": signer.Ed25519Key}
+		cfg.MLDSAKeys = map[string]string{"1": signer.MLDSAKey}
+		publish(signer, "0.63.0", []byte("module"))
+	})
+
+	verify := func(args ...string) error {
+		return release.Verify(args, cfg, &stdout, &stderr)
+	}
+
+	It("Should accept a file that matches both signatures", func() {
+		Expect(verify("-version", "0.63.0", path)).To(Succeed())
+		Expect(stdout.String()).To(Equal("verified " + path + "\n"))
+	})
+
+	It("Should reject a changed file", func() {
+		Expect(os.WriteFile(path, []byte("changed"), 0o600)).To(Succeed())
+		Expect(verify("-version", "0.63.0", path)).
+			To(MatchError(pkgrelease.ErrSignature))
+	})
+
+	It("Should reject a file signed for another version", func() {
+		Expect(verify("-version", "0.63.1", path)).
+			To(MatchError(pkgrelease.ErrSignature))
+	})
+
+	It("Should reject a file under another name", func() {
+		renamed := filepath.Join(filepath.Dir(path), "renamed")
+		for _, ext := range []string{"", ".ed25519", ".mldsa"} {
+			Expect(os.Rename(path+ext, renamed+ext)).To(Succeed())
+		}
+		Expect(verify("-version", "0.63.0", renamed)).
+			To(MatchError(pkgrelease.ErrSignature))
+	})
+
+	DescribeTable(
+		"Should reject a file when one signature is by another key",
+		func(ext string, sign func(testutil.Signer) []byte) {
+			text := sign(testutil.NewSigner())
+			Expect(os.WriteFile(path+ext, text, 0o600)).To(Succeed())
+			Expect(verify("-version", "0.63.0", path)).
+				To(MatchError(pkgrelease.ErrSignature))
+		},
+		Entry("Ed25519", ".ed25519", func(s testutil.Signer) []byte {
+			return s.SignEd25519("1", name, "0.63.0", []byte("module"))
+		}),
+		Entry("ML-DSA", ".mldsa", func(s testutil.Signer) []byte {
+			return s.SignMLDSA("1", name, "0.63.0", []byte("module"))
+		}),
+	)
+
+	DescribeTable(
+		"Should fail when a file is missing",
+		func(ext string) {
+			Expect(os.Remove(path + ext)).To(Succeed())
+			Expect(verify("-version", "0.63.0", path)).To(MatchError(os.ErrNotExist))
+		},
+		Entry("the file", ""),
+		Entry("the Ed25519 signature", ".ed25519"),
+		Entry("the ML-DSA signature", ".mldsa"),
+	)
+
+	It("Should check every file", func() {
+		Expect(verify("-version", "0.63.0", path, path+"-missing")).
+			To(MatchError(os.ErrNotExist))
+	})
+
+	It("Should return the error of an invalid key", func() {
+		cfg.MLDSAKeys = map[string]string{"1": "not a key"}
+		Expect(verify("-version", "0.63.0", path)).
+			To(MatchError(ContainSubstring("illegal base64")))
+		cfg.Ed25519Keys = map[string]string{"1": "not a key"}
+		Expect(verify("-version", "0.63.0", path)).
+			To(MatchError(ContainSubstring("illegal base64")))
+	})
+
+	DescribeTable(
+		"Should reject incomplete arguments",
+		func(args ...string) {
+			Expect(verify(args...)).To(MatchError(validate.ErrValidation))
+		},
+		Entry("no version", "file"),
+		Entry("no file", "-version", "0.63.0"),
+		Entry("unknown flag", "-seed", "x", "file"),
+	)
 })
