@@ -1139,6 +1139,26 @@ var _ = Describe("Writer", func() {
 				},
 			)
 
+			It(
+				"Should give a calculation with no primary the clock of its one read",
+				func(ctx SpecContext) {
+					empty := stored(ctx, "empty")
+					inner := calculated(ctx, "inner", "return empty * 2")
+					outer := calculated(ctx, "outer", "return inner * 2")
+					for _, ch := range []channel.Channel{inner, outer} {
+						clearPrimary(ctx, retrieve(ctx, ch.Key())[0].Key)
+					}
+					Expect(MustSucceed(svc.Clocks(
+						ctx,
+						node.DB,
+						channel.Keys{inner.Key(), outer.Key()},
+					))).To(Equal(map[channel.Key]channel.Key{
+						inner.Key(): empty.Index(),
+						outer.Key(): empty.Index(),
+					}))
+				},
+			)
+
 			It("Should give no clock to a key with no channel", func(ctx SpecContext) {
 				Expect(MustSucceed(svc.Clocks(
 					ctx,

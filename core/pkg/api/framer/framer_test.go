@@ -2417,6 +2417,35 @@ var _ = Describe("Framer", func() {
 				Entry("in a streamer", streamRoute),
 			)
 
+			DescribeTable(
+				"Should stream the time of a calculation with no primary only to a "+
+					"subject that may read its clock",
+				func(ctx SpecContext, withIndex bool) {
+					c := MustSucceed(creator.CalculationOf(ctx, calc.Key()))
+					Expect(gorp.NewUpdate[calculation.Key, *calculation.Calculation]().
+						Where(gorp.MatchKeys[
+							calculation.Key,
+							*calculation.Calculation,
+						](c.Key)).
+						Change(func(
+							_ gorp.Context,
+							c *calculation.Calculation,
+						) *calculation.Calculation {
+							c.Primary = nil
+							return c
+						}).
+						Exec(ctx, db)).To(Succeed())
+					want := channel.Keys{calc.Key()}
+					if withIndex {
+						want = append(want, index.Key())
+					}
+					fr := stream(granted(ctx, withIndex, calc), ctx, calc)
+					Expect(fr.KeysSlice()).To(ConsistOf(want))
+				},
+				Entry("for a subject that may", true),
+				Entry("for a subject that may not", false),
+			)
+
 			It("Should refuse a read that includes timestamps when the subject may "+
 				"not read the clock of a calculation", func(ctx SpecContext) {
 				Expect(apiSvc.Read(granted(ctx, false, calc), apiframer.ReadRequest{
