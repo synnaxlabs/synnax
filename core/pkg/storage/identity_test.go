@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -447,15 +448,18 @@ var _ = Describe("Cesium identity", func() {
 		)
 		Expect(start()).To(ConsistOf(movedAside, markedBy(storage.ErrConverted)))
 		Expect(start()).To(ConsistOf(movedAside, markedBy(storage.ErrConverted)))
-		Expect(filepath.WalkDir(
-			filepath.Join(dir, "cesium"),
-			func(name string, _ os.DirEntry, err error) error {
+		root := MustSucceed(os.OpenRoot(filepath.Join(dir, "cesium")))
+		Expect(fs.WalkDir(
+			root.FS(),
+			".",
+			func(name string, _ fs.DirEntry, err error) error {
 				if err != nil || !strings.HasSuffix(name, suffix) {
 					return err
 				}
-				return os.Remove(name)
+				return root.Remove(name)
 			},
 		)).To(Succeed())
+		Expect(root.Close()).To(Succeed())
 		Expect(start()).To(ConsistOf(markedBy(storage.ErrConverted)))
 	})
 

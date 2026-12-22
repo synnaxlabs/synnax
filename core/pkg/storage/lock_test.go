@@ -30,7 +30,7 @@ var _ = Describe("Data directory lock", func() {
 		"Should return ErrLocked when another process holds the data",
 		func(ctx SpecContext) {
 			dir := GinkgoT().TempDir()
-			holder := exec.Command(os.Args[0])
+			holder := exec.Command(MustSucceed(os.Executable()))
 			holder.Env = append(os.Environ(), holdLockEnv+"="+dir)
 			stdin := MustSucceed(holder.StdinPipe())
 			stdout := MustSucceed(holder.StdoutPipe())

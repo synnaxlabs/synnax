@@ -15,6 +15,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -494,20 +495,20 @@ var _ = Describe("Repair", func() {
 		It("Should list the channels of a bad part whose records do not read",
 			func(ctx SpecContext) {
 				writeParts(ctx)
-				root := filepath.Join(dir, "cesium")
+				root := MustSucceed(os.OpenRoot(filepath.Join(dir, "cesium")))
 				var parts int
-				for _, info := range MustSucceed(os.ReadDir(root)) {
+				for _, info := range MustSucceed(fs.ReadDir(root.FS(), ".")) {
 					if filepath.Ext(info.Name()) != ".part" {
 						continue
 					}
 					// The flip fails both checksums of the one chunk of the part,
 					// which holds its channel records.
-					name := filepath.Join(root, info.Name())
-					b := MustSucceed(os.ReadFile(filepath.Clean(name)))
+					b := MustSucceed(root.ReadFile(info.Name()))
 					b[4096+8] ^= 0xFF
-					Expect(os.WriteFile(name, b, 0o600)).To(Succeed())
+					Expect(root.WriteFile(info.Name(), b, 0o600)).To(Succeed())
 					parts++
 				}
+				Expect(root.Close()).To(Succeed())
 				Expect(parts).To(BeNumerically(">", 0))
 				out := MustSucceed(runRepair(dir, "--yes"))
 				Expect(out).To(MatchRegexp(

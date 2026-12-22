@@ -179,7 +179,7 @@ var _ = Describe("Repair", func() {
 		ctx SpecContext,
 	) {
 		WriteSynced(ctx, dir, []telem.TimeStamp{1, 2})
-		holder := exec.Command(os.Args[0])
+		holder := exec.Command(MustSucceed(os.Executable()))
 		holder.Env = append(os.Environ(), holdLockEnv+"="+dir)
 		stdin := MustSucceed(holder.StdinPipe())
 		stdout := MustSucceed(holder.StdoutPipe())

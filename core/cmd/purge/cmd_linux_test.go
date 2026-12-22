@@ -45,6 +45,22 @@ func owners(dir string) map[string]uint32 {
 	return found
 }
 
+// chownAll gives dir and each file and directory in it to the user and group id.
+func chownAll(dir string, id int) {
+	GinkgoHelper()
+	root := MustOpen(os.OpenRoot(dir))
+	Expect(fs.WalkDir(
+		root.FS(),
+		".",
+		func(path string, _ fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			return root.Lchown(path, id, id)
+		},
+	)).To(Succeed())
+}
+
 // createConverted returns the data directory of createKept once a purge that lists the
 // data converted its root to the pointer log, as the conversion writes into the
 // directory of each channel.
@@ -108,12 +124,7 @@ var _ = Describe("Purge on Linux", func() {
 		}
 		const nobody = 65534
 		dir := createKept(ctx)
-		Expect(filepath.WalkDir(dir, func(path string, _ fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			return os.Lchown(path, nobody, nobody)
-		})).To(Succeed())
+		chownAll(dir, nobody)
 		MustSucceed(runPurge(dir))
 		MustSucceed(runPurge(dir, "12"))
 		for path, uid := range owners(dir) {
@@ -129,12 +140,7 @@ var _ = Describe("Purge on Linux", func() {
 		}
 		const nobody = 65534
 		dir := createKept(ctx)
-		Expect(filepath.WalkDir(dir, func(path string, _ fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			return os.Lchown(path, nobody, nobody)
-		})).To(Succeed())
+		chownAll(dir, nobody)
 		// An undo of a Core before 0.63.0 could end before it gave its files back.
 		lock := filepath.Join(dir, "LOCK")
 		Expect(os.Chown(lock, 0, 0)).To(Succeed())
@@ -154,15 +160,7 @@ var _ = Describe("Purge on Linux", func() {
 			}
 			const nobody = 65534
 			dir := createKept(ctx)
-			Expect(filepath.WalkDir(
-				dir,
-				func(path string, _ fs.DirEntry, err error) error {
-					if err != nil {
-						return err
-					}
-					return os.Lchown(path, nobody, nobody)
-				},
-			)).To(Succeed())
+			chownAll(dir, nobody)
 			private := GinkgoT().TempDir()
 			GinkgoT().Chdir(private)
 			relative := MustSucceed(filepath.Rel(private, dir))
@@ -177,12 +175,7 @@ var _ = Describe("Purge on Linux", func() {
 		}
 		const nobody = 65534
 		dir := createKept(ctx)
-		Expect(filepath.WalkDir(dir, func(path string, _ fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			return os.Lchown(path, nobody, nobody)
-		})).To(Succeed())
+		chownAll(dir, nobody)
 		// mkfs makes this directory at the root of a file system, such as a data
 		// directory at /mnt/ssd1, and fsck puts the files it recovers in it.
 		lostFound := filepath.Join(dir, "lost+found")

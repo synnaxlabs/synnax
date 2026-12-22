@@ -145,9 +145,10 @@ var _ = Describe("HTTP/2", func() {
 			))
 			req.Header.Set("Content-Type", "application/json")
 			res := MustSucceed(client.Do(req))
-			var got int
-			Expect(json.UnmarshalRead(res.Body, &got)).To(Succeed())
+			body := MustSucceed(io.ReadAll(res.Body))
 			Expect(res.Body.Close()).To(Succeed())
+			var got int
+			Expect(json.Unmarshal(body, &got)).To(Succeed())
 			Expect(res.ProtoMajor).To(Equal(proto))
 			Expect(got).To(Equal(i + 1))
 			Expect(secure).To(Receive(BeTrue()))
