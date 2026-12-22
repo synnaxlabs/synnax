@@ -95,8 +95,7 @@ type WriterConfig struct {
 	// them.
 	Drops uint64
 	// Session tells the writers of one session from those of every other session.
-	// Gained
-	// returns that of the writer that gave a key.
+	// Gained returns that of the writer that gave a key.
 	//
 	// [OPTIONAL]
 	Session uint64
