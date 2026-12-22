@@ -260,6 +260,39 @@ var _ = Describe("storage", func() {
 			Expect(info.Size()).To(Equal(int64(8 << 20)))
 		})
 
+	It("Should use small log files in memory", func(ctx SpecContext) {
+		tsFS := xfs.NewMem()
+		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+			InMemory: new(true),
+			TSFS:     tsFS,
+		}))
+		StartRun(l.Run)
+		info := MustSucceed(tsFS.Stat("cesium/0000000000000001.log"))
+		Expect(info.Size()).To(Equal(int64(8 << 20)))
+	})
+
+	It("Should use small memtables in memory", func(ctx SpecContext) {
+		kvFS := vfs.NewMem()
+		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+			InMemory: new(true),
+			KVFS:     kvFS,
+		}))
+		StartRun(l.Run)
+		// One key that changes all the time fills each memtable with old values. A
+		// memtable starts small and doubles up to its limit.
+		value := make([]byte, 1<<20)
+		for range 64 {
+			Expect(l.KV.Set(ctx, []byte("heartbeat"), value)).To(Succeed())
+		}
+		for _, name := range MustSucceed(kvFS.List("kv")) {
+			if path.Ext(name) != ".log" {
+				continue
+			}
+			info := MustSucceed(kvFS.Stat(path.Join("kv", name)))
+			Expect(info.Size()).To(BeNumerically("<=", 9<<20), name)
+		}
+	})
+
 	It("Should refuse a log file size below the minimum of the pointer log", func(
 		ctx SpecContext,
 	) {
