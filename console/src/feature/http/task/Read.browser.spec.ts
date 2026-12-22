@@ -1494,6 +1494,30 @@ describe("Read", () => {
     ).toBe("Empty");
   });
 
+  it("should show the default of a path parameter as its placeholder, and no placeholder for a required one", async () => {
+    const site = icd.httpParameterZ.parse({
+      name: "site",
+      location: "path",
+      default: "north",
+    });
+    const unit = icd.httpParameterZ.parse({ name: "unit", location: "path" });
+    await renderWithServer([
+      await createEndpoint({
+        key: "ep1",
+        path: "/{site}/units/{unit}",
+        parameters: [site, unit],
+        values: [
+          { type: "value", field: unit.key, value: { type: "string", value: "3" } },
+        ],
+      }),
+    ]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /\/north\/units\/3/ }));
+    const required = await screen.findByLabelText<HTMLInputElement>(/^unit/);
+    expect(required.value).toBe("3");
+    expect(required.placeholder).toBe("");
+    expect(screen.getByLabelText<HTMLInputElement>(/^site/).placeholder).toBe("north");
+  });
+
   it("should show the default of a header while the endpoint gives it no value", async () => {
     const accept = icd.httpParameterZ.parse({
       name: "Accept",

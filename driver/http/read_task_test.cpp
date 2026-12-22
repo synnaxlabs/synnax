@@ -2235,7 +2235,8 @@ TEST(HTTPReadTask, BuildEndpointsRejectsMissingRequest) {
 }
 
 /// @brief it should reject a request message with no HTTP request, a request that the
-/// request config refuses, and a body that its encoder refuses.
+/// request config refuses, and a body that its encoder refuses, which names the
+/// endpoint by its filled path.
 TEST(HTTPReadTask, BuildEndpointsRejectsRequestThatRefuses) {
     auto no_http = local_endpoint("/a");
     no_http.ic.messages[0].http.reset();
@@ -2243,16 +2244,21 @@ TEST(HTTPReadTask, BuildEndpointsRejectsRequestThatRefuses) {
         "/a/{id}",
         {.parameters = {parameter("id", synnax::icd::HTTP_PARAMETER_LOCATION_PATH)}}
     );
+    const auto id = parameter("id", synnax::icd::HTTP_PARAMETER_LOCATION_PATH);
     auto unknown = post_query();
-    unknown.bindings = {text(x::uuid::create(), "x")};
-    const auto bad_body = local_endpoint("/a", unknown);
+    unknown.parameters = {id};
+    unknown.bindings = {text(id.key, "3"), text(x::uuid::create(), "x")};
+    const auto bad_body = local_endpoint("/a/{id}", unknown);
     for (const auto &[ep, want]: {
              std::pair{no_http, std::string("message GET /a: it has no HTTP request")},
              std::pair{
                  open,
                  std::string("endpoint GET /a/{id}: parameter id needs a value")
              },
-             std::pair{bad_body, std::string("endpoint POST /a: message POST /a: ")},
+             std::pair{
+                 bad_body,
+                 std::string("endpoint POST /a/3: message POST /a/{id}: ")
+             },
          }) {
         const auto err = build_endpoints(resources_of(ep), {ep.endpoint}).second;
         ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);

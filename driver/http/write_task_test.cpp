@@ -2490,12 +2490,15 @@ synnax::channel::Channel create_command_channel(const synnax::Synnax &client) {
 }
 
 /// @brief creates an ICD whose message Setpoint holds a float field v at /v, and sends
-/// a POST request to path.
-/// @returns an endpoint that sends the commands of ch as v.
+/// a POST request to path with parameters.
+/// @returns an endpoint that sends the commands of ch as v, with the bindings of
+/// values.
 ::synnax::http::WriteEndpoint create_icd_endpoint(
     const synnax::Synnax &client,
     const std::string &path,
-    const synnax::channel::Channel &ch
+    const synnax::channel::Channel &ch,
+    const std::vector<synnax::icd::HTTPParameter> &parameters = {},
+    const std::vector<synnax::icd::WriteBinding> &values = {}
 ) {
     synnax::icd::FloatJSONField v;
     v.key = x::uuid::create();
@@ -2505,7 +2508,11 @@ synnax::channel::Channel create_command_channel(const synnax::Synnax &client) {
     m.key = x::uuid::create();
     m.name = "Setpoint";
     m.payload = synnax::icd::JSONPayload{.fields = {v}};
-    m.http = synnax::icd::HTTPRequest{.method = "POST", .path = path};
+    m.http = synnax::icd::HTTPRequest{
+        .method = "POST",
+        .path = path,
+        .parameters = parameters,
+    };
     synnax::icd::ICD ic;
     ic.key = x::uuid::create();
     ic.name = "Plant";
@@ -2514,10 +2521,15 @@ synnax::channel::Channel create_command_channel(const synnax::Synnax &client) {
     synnax::icd::ChannelWriteBinding b;
     b.field = v.key;
     b.channel = ch.key;
+    std::vector<synnax::icd::WriteBinding> bindings{b};
+    bindings.insert(bindings.end(), values.begin(), values.end());
     ::synnax::http::WriteEndpoint ep;
     ep.key = path;
     ep.icd = ic.key;
-    ep.message = synnax::icd::WriteMessage{.message = m.key, .bindings = {b}};
+    ep.message = synnax::icd::WriteMessage{
+        .message = m.key,
+        .bindings = std::move(bindings),
+    };
     return ep;
 }
 
@@ -2697,18 +2709,29 @@ TEST(HTTPWriteTask, BuildWritersNamesEndpointWithEmptyPath) {
     );
 }
 
-/// @brief it should name the endpoint in an error that the writer of its message
-/// returns, such as for a channel that does not exist.
+/// @brief it should name the endpoint by its filled path in an error that the writer of
+/// its message returns, such as for a channel that does not exist.
 TEST(HTTPWriteTask, BuildWritersNamesEndpointOfMessageError) {
     const auto client = new_test_client();
     synnax::channel::Channel missing;
     missing.key = 1;
-    const auto err = build_writers(client, {create_icd_endpoint(client, "/a", missing)})
-                         .second;
+    synnax::icd::HTTPParameter id;
+    id.key = x::uuid::create();
+    id.name = "id";
+    id.location = synnax::icd::HTTP_PARAMETER_LOCATION_PATH;
+    synnax::icd::ValueWriteBinding value;
+    value.field = id.key;
+    value.value = synnax::icd::StringWriteValue{.value = "3"};
+    const auto
+        err = build_writers(
+                  client,
+                  {create_icd_endpoint(client, "/a/{id}", missing, {id}, {value})}
+        )
+                  .second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     EXPECT_EQ(
         err.data(),
-        "endpoint POST /a: message Setpoint: channel 1 does not exist"
+        "endpoint POST /a/3: message Setpoint: channel 1 does not exist"
     );
 }
 

@@ -324,7 +324,7 @@ export const RequestFields = ({
                     const { value: bindings } = ctx.get(path.bindings);
                     ctx.set(path.bindings, typeValue(bindings, entry, next));
                   }}
-                  placeholder={entry.default ?? "Value"}
+                  placeholder={entry.default}
                   preview={preview}
                 />
               </Input.Item>
