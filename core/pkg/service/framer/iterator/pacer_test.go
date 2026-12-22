@@ -196,6 +196,19 @@ var _ = Describe("Pacer", Ordered, func() {
 	stamps := func(series []telem.Series) []telem.TimeStamp {
 		return merged(series).Unmarshal[telem.TimeStamp]()
 	}
+	// stampsOf returns the stamps of the samples of key in out.
+	stampsOf := func(
+		out map[channel.Key][]telem.Series,
+		key channel.Key,
+	) []telem.TimeStamp {
+		var fr framer.Frame
+		for k, series := range out {
+			for _, s := range series {
+				fr = fr.Append(k, s)
+			}
+		}
+		return stamps(fr.TimeOf(key).Series)
+	}
 
 	Describe("Two clocks", func() {
 		It("Should give each primary stamp the held sample of a slower input", func(
@@ -396,6 +409,9 @@ var _ = Describe("Pacer", Ordered, func() {
 				))
 				Expect(values(out[joined.Key()])).To(Equal(
 					[]float32{6, 7, 8, 9, 116, 117, 118, 119},
+				))
+				Expect(stampsOf(out, joined.Key())).To(Equal(
+					stampsAt(append(span(1, 4), span(11, 14)...)...),
 				))
 			},
 			Entry("that comes first", "copies_first", true),
@@ -624,6 +640,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				}
 				Expect(values(got[double.Key()])).To(Equal(doubled))
 				Expect(values(got[joined.Key()])).To(Equal(want))
+				Expect(stampsOf(got, joined.Key())).To(Equal(stampsAt(primary...)))
 			},
 			Entry("beside another calculation of the primary", "gaps_beside", false),
 			Entry("that is a calculation", "gaps_nested", true),
