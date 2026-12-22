@@ -188,6 +188,15 @@ describe("axis/canvas", () => {
         expect(labels.at(-1)?.text).toEqual("T+0:50:00");
       });
 
+      it(`should drop the first label of a ${loc} axis with no room beside it`, () => {
+        const container = box.construct({ x: 20, y: 0 }, { width: 700, height: 450 });
+        const before = scale.Transform.scale<number>(0, 1).scale(-3.6e12, 0);
+        const props = { ...HOUR, container, decimalToDataScale: before };
+        const { layout, labels } = layoutHour(loc, props, 75);
+        expect(layout.ticks[0].position).toEqual(0);
+        expect(labels[0].text).toEqual("T-0:50:00");
+      });
+
       it(`should keep the size of a ${loc} axis with no label that fits`, () => {
         const container = box.construct({ x: 20, y: 0 }, { width: 1, height: 450 });
         const { layout, labels } = layoutHour(loc, { ...HOUR, container });

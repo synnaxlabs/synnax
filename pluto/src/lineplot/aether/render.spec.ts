@@ -46,8 +46,8 @@ const LIVE_FRAMES = 20;
 const LIVE_TICK = TimeSpan.milliseconds(16);
 // The lines that join a live plot after its first line opened its index's stream.
 const JOINED_LINES = 10;
-// The tick labels of both axes, over a static day and over a live 10 minute window. An
-// end label of the x axis with no room inside the container is not drawn.
+// The tick labels of both axes, over a static day and over a live 10 minute window. The
+// x axis draws no end label that has no room inside the container.
 const STATIC_LABELS = 13;
 const LIVE_LABELS = 16;
 

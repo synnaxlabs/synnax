@@ -48,8 +48,8 @@ export interface AxisProps extends Omit<TickFactoryRenderParams, "size"> {
 export interface MeasuredTick extends Tick {
   dimensions: dimensions.Dimensions;
   /**
-   * The start in pixels of a label along an x axis, when the label moved inward from its
-   * tick to stay inside the container.
+   * The start in pixels of a label along an x axis, when the label moved inward from
+   * its tick to stay inside the container.
    */
   labelStart?: number;
 }

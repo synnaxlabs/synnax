@@ -190,7 +190,7 @@ export class Base {
     return { ticks: kept.map((t) => ({ ...t, label: labels.get(t) ?? "" })), seams };
   }
 
-  // layoutX lays out an x axis. A label with no place inside the container is empty, and
+  // layoutX lays out an x axis. A label with no place inside the container is empty. It
   // still counts in the size, so the axis keeps its height as labels come and go.
   protected layoutX(props: AxisProps): Layout {
     const measure = this.measurer();
@@ -362,7 +362,7 @@ export class Top extends Base implements Axis {
     this.beginDraw();
     this.drawBreakAxis(p, size, seams);
     ticks.forEach((tick) => {
-      const { position, label, dimensions: d } = tick;
+      const { position, label } = tick;
       this.drawLine(
         xy.translateX(p, position),
         xy.translate(p, { x: position, y: -TICK_LINE_SIZE }),
