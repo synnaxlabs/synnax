@@ -10,6 +10,7 @@
 package service_test
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -18,10 +19,12 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/confluence"
@@ -31,6 +34,28 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// expectStarted waits until tsk answers its start command, and fails with the reason
+// that a failed start gives.
+func expectStarted(
+	ctx context.Context,
+	n testutil.Node,
+	l *service.Layer,
+	tsk *task.Task,
+) {
+	GinkgoHelper()
+	Eventually(func(g Gomega) {
+		var stat task.Status
+		g.Expect(l.Status.NewRetrieve[task.StatusDetails]().
+			Where(status.MatchOwners[task.StatusDetails](tsk.ResourceID())).
+			Entry(&stat).
+			Exec(ctx, n.DB)).To(Succeed())
+		if stat.Variant == status.VariantError {
+			StopTrying(stat.Message + ": " + stat.Description).Now()
+		}
+		g.Expect(stat.Message).To(Equal("Started task"))
+	}, 10*time.Second).Should(Succeed())
+}
 
 var _ = Describe("Arc on the time channel of a calculation upgrade", func() {
 	It("Should read the value of the sample whose time starts it", func(
@@ -51,7 +76,7 @@ var _ = Describe("Arc on the time channel of a calculation upgrade", func() {
 		key := storeArcV062(
 			ctx,
 			n,
-			"func take(t i64 ns) {\n\tseen = doubled\n}\ndoubled_time -> take{}",
+			"func take() {t i64 ns} {\n\tseen = doubled\n}\ndoubled_time -> take()",
 		)
 		l := layer.Start(ctx, n)
 		core := MustSucceed(l.Rack.RetrieveOrCreateEmbedded(
@@ -104,33 +129,26 @@ var _ = Describe("Arc on the time channel of a calculation upgrade", func() {
 			))).To(BeTrue())
 		}
 		send("start")
+		expectStarted(ctx, n, l, tsk)
 		inputs := []channel.Key{chs[0].Key(), chs[3].Key()}
 		w := DeferClose(open(inputs...))
 		var value float32
-		// step writes the next value and returns what the Arc saw when it came.
-		step := func() (out []float32) {
-			GinkgoHelper()
+		for range 5 {
 			value++
 			Expect(w.Write(frame.NewMulti(
 				inputs,
 				[]telem.Series{telem.NewSeriesV(telem.Now()), telem.NewSeriesV(value)},
 			))).To(BeTrue())
-			for {
-				select {
-				case res := <-responses.Outlet():
+			Eventually(responses.Outlet(), 5*time.Second).Should(Receive(WithTransform(
+				func(res framer.StreamerResponse) (out []float32) {
 					for _, series := range res.Frame.Get(seen).Series {
 						out = append(out, series.Unmarshal[float32]()...)
 					}
-				case <-time.After(200 * time.Millisecond):
 					return out
-				}
-			}
-		}
-		// The samples from before the Arc started start nothing.
-		Eventually(step, 10*time.Second).ShouldNot(BeEmpty())
-		for range 5 {
-			got := step()
-			Expect(got).To(Equal([]float32{value * 2}))
+				},
+				Equal([]float32{value * 2}),
+			)))
+			Consistently(responses.Outlet(), 100*time.Millisecond).ShouldNot(Receive())
 		}
 		send("stop")
 	})

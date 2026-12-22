@@ -135,7 +135,8 @@ func (p *timeNamePass) find(
 	if err != nil {
 		return err
 	}
-	for i, res := range results {
+	for i, src := range srcs {
+		res := results[i]
 		for _, r := range res.References {
 			key, _ := p.names.Bound(r.Name)
 			if !p.found.Contains(key) ||
@@ -143,7 +144,7 @@ func (p *timeNamePass) find(
 				continue
 			}
 			use.At = fmt.Sprintf("at line %d, column %d", r.Line, r.Column+1)
-			if f := srcs[i].Function; f != "" {
+			if f := src.Function; f != "" {
 				use.At += fmt.Sprintf(" of function %q", f)
 			}
 			p.uses[key] = append(p.uses[key], use)

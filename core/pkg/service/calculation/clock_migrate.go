@@ -250,7 +250,7 @@ func (p *clockPass) settle(ctx context.Context, r *retiredIndex) error {
 }
 
 // convert makes the index of r the output of a calculation of the times of the channel
-// that it timed, and tells a person which of uses, and which text, use it.
+// that it timed, and tells a person so.
 func (p *clockPass) convert(
 	ctx context.Context,
 	r retiredIndex,
@@ -277,6 +277,18 @@ func (p *clockPass) convert(
 	if err = gorp.WrapWriter[Key, *Calculation](p.tx).Set(ctx, &c); err != nil {
 		return err
 	}
+	return p.explain(ctx, r, name, c.Expression, uses)
+}
+
+// explain tells a person that the index of r, which timed the channel name, is now a
+// calculated channel of expression, and which of uses, and which text, use it.
+func (p *clockPass) explain(
+	ctx context.Context,
+	r retiredIndex,
+	name, expression string,
+	uses []gorp.DeleteEffect,
+) error {
+	timed := r.calcs[0]
 	holders, err := p.holders(ctx, r.index, uses)
 	if err != nil {
 		return err
@@ -293,7 +305,7 @@ func (p *clockPass) convert(
 	if len(reads) > 1 {
 		differ = " Its times can differ from the times in the earlier version."
 	}
-	woken, err := p.woken(ctx, kept.Key(), timed.Output, uses)
+	woken, err := p.woken(ctx, r.index.Key(), timed.Output, uses)
 	if err != nil {
 		return err
 	}
@@ -310,14 +322,14 @@ func (p *clockPass) convert(
 		)
 	}
 	return p.statuses.Set(ctx, &Status{
-		Name:    kept.Name,
+		Name:    r.index.Name,
 		Variant: variant,
 		Message: "Kept as a calculated channel",
 		Description: fmt.Sprintf(
 			"An earlier version wrote the times of `%s` to this channel. It is now "+
 				"the calculated channel `%s`, because these use it: %s.%s%s",
 			name,
-			c.Expression,
+			expression,
 			strings.Join(holders, ", "),
 			differ,
 			wakes,
@@ -550,8 +562,8 @@ func (p *clockPass) text(ctx context.Context, key channel.Key) (string, error) {
 type indexFate uint8
 
 const (
-	// fateDeleted deletes the index.
-	fateDeleted indexFate = iota
+	// The zero fate deletes the index.
+	_ indexFate = iota
 	// fateCalculation makes the index a calculated channel.
 	fateCalculation
 	// fateIndex leaves the channel an index.
@@ -565,7 +577,7 @@ type retiredIndex struct {
 	calcs   []Calculation
 	outputs set.Set[gorp.Target]
 	fate    indexFate
-	// effects are what the delete of an index with fateDeleted does.
+	// effects are what the delete of an index with the zero fate does.
 	effects gorp.DeleteEffects
 }
 
