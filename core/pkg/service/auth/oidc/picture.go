@@ -36,10 +36,13 @@ type login struct {
 }
 
 // CopyPicture hands account to [ServiceConfig.CopyPicture], unless the pictures of its
-// provider are disabled. Authenticate calls it. Call it after the commit of any other
-// transaction that logs an account in.
+// provider are disabled or the provider has no way to send one. Authenticate calls it.
+// Call it after the commit of any other transaction that logs an account in.
 func (s *Service) CopyPicture(link Link, account Account) {
 	if s.cfg.CopyPicture == nil || s.providers[account.Provider].PicturesDisabled {
+		return
+	}
+	if account.picture == "" && account.login.provider.UserInfoEndpoint() == "" {
 		return
 	}
 	s.cfg.CopyPicture(link, account)

@@ -185,6 +185,22 @@ var _ = Describe("Pictures", func() {
 			)).Error().To(MatchError(auth.ErrInvalidCredentials))
 			Expect(calls).To(BeEmpty())
 		})
+		It("Should hand over no login of a provider that cannot send a picture", func(
+			ctx SpecContext,
+		) {
+			p := testutil.NewProvider("userinfo_endpoint")
+			DeferCleanup(p.Close)
+			cfg := recording(ctx, false)
+			cfg.Providers[0].Issuer = p.Issuer()
+			svc = openWith(ctx, p, cfg)
+			MustSucceed(svc.Authenticate(ctx, proof(grant(p, testutil.Grant{}))))
+			Expect(calls).To(BeEmpty())
+			// The ID token can still name a picture.
+			MustSucceed(svc.Authenticate(
+				ctx, proof(grant(p, testutil.Grant{Picture: p.Issuer() + "/ada"})),
+			))
+			Expect(calls).To(HaveLen(1))
+		})
 		It("Should hand over no login when pictures are off", func(ctx SpecContext) {
 			svc = openWith(ctx, provider, recording(ctx, true))
 			MustSucceed(svc.Authenticate(
