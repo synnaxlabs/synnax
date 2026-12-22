@@ -1055,13 +1055,15 @@ public:
             .read =
                 [client = ctx->client](
                     const ::arc::runtime::state::ChannelDigest &ch,
-                    const x::telem::Timestamp at
+                    const x::telem::Timestamp at,
+                    const x::telem::Timestamp before
                 ) {
                     return common::samples_from(
                         client->telem,
                         ch.key,
                         ch.data_type,
-                        at
+                        at,
+                        before
                     );
                 },
             .warn =

@@ -903,13 +903,13 @@ func (p *pacer) lookBack(
 	return back, nil
 }
 
-// load is the Load of a calculator whose first stamp is at.
+// load is the Load of a calculator, which takes the last sample before a history read.
 func (p *pacer) load(
 	ctx context.Context,
 	ch channel.Channel,
-	at telem.TimeStamp,
+	_, before telem.TimeStamp,
 ) (telem.Series, telem.Series, error) {
-	return calculation.LastSample(ctx, p.framer, ch, at)
+	return calculation.LastSample(ctx, p.framer, ch, before)
 }
 
 // step reads the next chunk of the clock that has read the least time, runs the

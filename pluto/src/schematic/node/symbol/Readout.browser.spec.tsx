@@ -399,14 +399,20 @@ describe("Readout", () => {
       const s = await setup(pump(), { [READING]: 1 });
       await expectNumber(s, "1.00");
       await expectInside(s);
-      const width = s.readout()!.offsetWidth;
+      // The recording canvas measures the units narrower than the page draws them, so
+      // this reads the width that the number asks for.
+      const asked = (): string =>
+        s.readout()!.querySelector<HTMLElement>(".pluto-readout__reading")!.style
+          .minWidth;
+      const width = asked();
+      expect(parseFloat(width)).toBeGreaterThan(0);
       // The box takes a new width a frame after the number that needs it.
       for (const v of [100, 99.99, 100]) {
         s.sources.get(READING)?.setValue(v);
         await expectNumber(s, v.toFixed(2));
         await new Promise(requestAnimationFrame);
       }
-      expect(s.readout()!.offsetWidth).toBe(width);
+      expect(asked()).toBe(width);
     });
 
     it("should show no unit for a range that is not a percent", async () => {
