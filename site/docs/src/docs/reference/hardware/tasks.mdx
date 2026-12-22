@@ -183,7 +183,10 @@ them:
 These rules apply to CAN, LabJack, Modbus, NI, OPC UA, serial, TCP, UDP, and WebSocket
 write tasks, with these limits:
 
-- A target with a period sends its newest values again at its next period.
+- A target with a period takes a command when the connection is open, and sends it at
+  each period from then on, also after an outage. If the connection closes between the
+  command and the next period, the target first sends the command after the outage, even
+  when that is more than 5 seconds later.
 - An NI write task stops with an error after about 17 minutes of failed tries. Start it
   again.
 - A command can arrive twice when the connection is lost before the hardware answers.

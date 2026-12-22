@@ -262,9 +262,9 @@ TEST_F(SerialWriteTask, KeepsPortOpenAfterFramingError) {
     ASSERT_EQ(guard.opens(), 1);
 }
 
-/// @brief it should keep the command of a target with a period while the port is
-/// missing, and send it once the port opens.
-TEST_F(SerialWriteTask, KeepsCommandOfPeriodicTargetWhilePortIsMissing) {
+/// @brief it should fail a command of a target with a period while the port is
+/// missing, and send the command when a write after the port opens takes it.
+TEST_F(SerialWriteTask, FailsCommandOfPeriodicTargetWhilePortIsMissing) {
     const Link link("/dev/synnax-missing-port");
     auto props = this->props();
     props.path = link.path.string();
@@ -279,9 +279,12 @@ TEST_F(SerialWriteTask, KeepsCommandOfPeriodicTargetWhilePortIsMissing) {
     ASSERT_NIL(sink.start("start", this->cancel));
     x::defer::defer stop([&sink] { ASSERT_NIL(sink.stop()); });
     x::telem::Frame fr(2, x::telem::Series(4.5));
-    ASSERT_NIL(sink.write(fr));
+    ASSERT_OCCURRED_AS(sink.write(fr), transport::UNREACHABLE_ERROR);
     link.point(this->path());
-    ASSERT_EQ(this->read_until("\n"), "4.5\n");
+    ASSERT_EVENTUALLY_NIL(sink.write(fr));
+    // The target can send its default between the open and the write.
+    const auto got = this->read_until("4.5\n");
+    ASSERT_TRUE(got.ends_with("4.5\n")) << got;
 }
 
 /// @brief it should put the command that waited for a first message in the frame whose

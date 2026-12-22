@@ -45,6 +45,10 @@ Each field of the message sends a command from a command channel, a fixed value,
 - **On a period** -> a target with a period sends the message once each period, with the
   last command of each field. After a stall, it sends one message, not one for each
   period that it missed.
+- **While the connection is closed** -> the task tries each new command for up to 5
+  seconds, then drops it, with or without a period. When the connection opens again, a
+  target with a period goes on with the last command that it took. See
+  [commands during an outage](/reference/hardware/tasks#commands-during-an-outage).
 - **First commands** -> the target sends nothing until each field has a command or a
   default. If a target with no period cannot send its first message, or another target
   fails in a write with a command for it, the task drops each command that waits for

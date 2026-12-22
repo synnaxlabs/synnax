@@ -687,6 +687,37 @@ TEST(Writer, KeepCommands) {
     );
 }
 
+/// @brief it should keep no command of a frame while the transport is closed, and
+/// return its error only for a frame with a good command.
+TEST(Writer, KeepNoCommandWhileClosed) {
+    auto c = message();
+    auto a = at("a", 0);
+    a.max = 10;
+    c.bind(a, 2);
+    c.bind(at("b", 1), 3);
+    auto w = ASSERT_NIL_P(c.create());
+    ASSERT_NIL(w.keep(frame(2, x::telem::Series(1.0), 3, x::telem::Series(2.0))).error);
+    const x::errors::Error closed("closed");
+    const auto good = w.keep(
+        frame(
+            2,
+            x::telem::Series(std::vector<double>{3, 4, 11}),
+            3,
+            x::telem::Series(5.0)
+        ),
+        closed
+    );
+    ASSERT_OCCURRED_AS(good.error, closed);
+    EXPECT_EQ(good.refused_channels, std::vector<synnax::channel::Key>{2});
+    const auto bad = w.keep(frame(2, x::telem::Series(12.0)), closed);
+    ASSERT_NIL(bad.error);
+    ASSERT_OCCURRED_AS(bad.refused, x::errors::VALIDATION);
+    EXPECT_EQ(
+        sent(w, frame(3, x::telem::Series(6.0))),
+        (std::vector<std::string>{"1,6"})
+    );
+}
+
 /// @brief it should encode the last good command of each field, and send nothing until
 /// each field with no default has a command.
 TEST(Writer, EncodeLastCommands) {

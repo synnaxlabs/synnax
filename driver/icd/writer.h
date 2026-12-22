@@ -162,8 +162,11 @@ public:
     void drop_waiting(const x::telem::Frame &fr, x::telem::Frame *taken = nullptr);
 
     /// @brief keeps the last good command of each field in fr and sends nothing.
-    /// @returns the commands that it dropped, with no error.
-    [[nodiscard]] Result keep(const x::telem::Frame &fr);
+    /// @param closed the error of the transport that sends the payloads, or NIL while
+    /// it is open. With an error, each field keeps the command it had before fr.
+    /// @returns the commands that it dropped, and closed when fr has a good command.
+    [[nodiscard]] Result
+    keep(const x::telem::Frame &fr, const x::errors::Error &closed = x::errors::NIL);
 
     /// @brief returns a copy of the last good command of each field.
     [[nodiscard]] Fields fields() const;
