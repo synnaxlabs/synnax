@@ -47,6 +47,7 @@ export const Symbol = ({
   selected,
   config: {
     label,
+    places,
     level = "p",
     strokeColor,
     channel,
@@ -76,14 +77,20 @@ export const Symbol = ({
   });
   const deleted = Channel.useDeleted(channel);
   return (
-    <Grid.Grid editable={selected} nodeKey={nodeKey} allowRotate={false}>
+    <Grid.Grid
+      editable={selected}
+      nodeKey={nodeKey}
+      places={places}
+      onPlacesChange={onConfigChange}
+      allowRotate={false}
+    >
       <Label.Label
         config={label}
         name={name}
         onChange={onConfigChange}
         onNameChange={onNameChange}
       />
-      <Indicator.Slot stale={stale} />
+      <Indicator.Corner stale={stale} />
       {deleted && <Deleted.Item />}
       <div style={dims} className={CSS.B("symbol-primitive")} />
     </Grid.Grid>
