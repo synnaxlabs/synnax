@@ -7,16 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni, type rack, type task } from "@synnaxlabs/client";
+import { ni, type rack, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
+import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NI } from "@/feature/ni";
 import { createRunningRack, startRackHeartbeat } from "@/platform/device/testutil";
-import { answerNextCommand, reportTaskRunning } from "@/platform/task/testutil";
+import {
+  answerNextCommand,
+  createTaskStatus,
+  reportTaskRunning,
+} from "@/platform/task/testutil";
 import { createConsoleWrapper } from "@/testutil";
 
 const client = createTestClient();
@@ -134,6 +139,47 @@ describe("useToggleScanner", () => {
       message: "Disabled NI device scanning",
     });
     expect(await isDisabled(scanTask.key)).toBe(true);
+  });
+
+  it("should turn on a scanner whose earlier start was lost", async () => {
+    const r = await client.racks.create({
+      name: uniqueName("ni_rack"),
+      integrations: ["ni"],
+    });
+    const scanTask = await createScanner(r, { disabled: true });
+    const statusKey = id.create();
+    const reportDisabled = async () =>
+      await client.statuses.set(
+        createTaskStatus({
+          key: statusKey,
+          owner: task.resourceID(scanTask.key),
+          variant: "disabled",
+          message: "Scanner disabled",
+          details: { rack: r.key },
+        }),
+      );
+    await reportDisabled();
+    const { toggle, expectNotification } = await renderToggle(r.key);
+    await toggle();
+    await waitFor(async () => expect(await isDisabled(scanTask.key)).toBe(false));
+    onTestFinished(await startRackHeartbeat(client, r));
+    await reportDisabled();
+    // The client covers the status of the Driver with its own warning.
+    await waitFor(async () => {
+      const { status } = await client.tasks.retrieve({
+        key: scanTask.key,
+        includeStatus: true,
+      });
+      expect(status?.message).toBe("No response to the start command");
+    });
+    const { answered } = await answerNextCommand(client, scanTask, { type: "start" });
+    await toggle();
+    await answered;
+    await expectNotification({
+      variant: "success",
+      message: "Enabled NI device scanning",
+    });
+    expect(await isDisabled(scanTask.key)).toBe(false);
   });
 
   it("should follow the saved setting while the Driver is away", async () => {

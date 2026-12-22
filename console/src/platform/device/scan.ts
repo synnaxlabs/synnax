@@ -24,7 +24,8 @@ export const isScanDisabled = (
 ): boolean => {
   if (r != null && Rack.isReady(r)) {
     if (stat?.details.running === true) return false;
-    if (stat?.variant === "disabled") return true;
+    // A warning that a start was lost can cover the disabled status of the Driver.
+    if (stat?.variant === "disabled" || stat?.variant === "warning") return true;
   }
   return scanDisabledZ.safeParse(config).data?.disabled === true;
 };
@@ -32,7 +33,7 @@ export const isScanDisabled = (
 /**
  * Turns a scanner off or on. The Driver takes a saved setting only on a start, so this
  * saves the setting and starts the scanner. When the Driver answers with an error, this
- * saves the old setting again.
+ * saves the opposite setting, which is what the scanner then does.
  * @returns a warning to show when the Driver did not answer. The setting stays saved.
  * @throws if the Driver answers with an error.
  */
@@ -64,6 +65,13 @@ export const setScanDisabled = async (
     };
   }
   if (reply.variant !== "error") return null;
-  await save(!disabled);
+  try {
+    await save(!disabled);
+  } catch (error) {
+    throw new Error(
+      `The Driver did not take the setting, and it stays saved. ${reply.message}`,
+      { cause: error },
+    );
+  }
   throw status.toError(reply);
 };

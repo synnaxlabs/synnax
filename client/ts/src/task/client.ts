@@ -144,7 +144,7 @@ const describeUnanswered = (
   running: boolean,
 ): string => {
   const cause = wasDown
-    ? "The Driver was away from the Core and did not get the command."
+    ? "The Driver was away from the Core and may not have got the command."
     : `The Driver did not respond within ${COMMAND_DEADLINE.toString()}.`;
   if (!running) return `${cause} Start the task again.`;
   const still = wasDown ? "The task still runs" : "The task may still run";

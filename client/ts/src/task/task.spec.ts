@@ -2371,7 +2371,7 @@ describe("Task", async () => {
         variant: "warning",
         message: "No response to the stop command",
         description:
-          "The Driver was away from the Core and did not get the command. The task still runs. Stop it again.",
+          "The Driver was away from the Core and may not have got the command. The task still runs. Stop it again.",
         details: { running: true },
       };
 
@@ -2482,7 +2482,7 @@ describe("Task", async () => {
             variant: "warning",
             message: "No response to the start command",
             description:
-              "The Driver was away from the Core and did not get the command. Start the task again.",
+              "The Driver was away from the Core and may not have got the command. Start the task again.",
             details: { running: false },
           });
       });
@@ -2500,7 +2500,7 @@ describe("Task", async () => {
           .toMatchObject({
             message: "No response to the start command",
             description:
-              "The Driver was away from the Core and did not get the command. The task still runs its last deployed config. Start it again.",
+              "The Driver was away from the Core and may not have got the command. The task still runs its last deployed config. Start it again.",
             details: { running: true, configHash: "deployed" },
           });
       });
