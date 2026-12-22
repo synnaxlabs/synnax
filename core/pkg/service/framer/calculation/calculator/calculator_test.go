@@ -566,6 +566,7 @@ var _ = Describe("Calculator", Ordered, func() {
 							context.Context,
 							channel.Channel,
 							telem.TimeStamp,
+							telem.TimeStamp,
 							int64,
 						) ([]stljoin.Part, error) {
 							return []stljoin.Part{{
