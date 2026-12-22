@@ -10,7 +10,7 @@
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from synnax.certificate.types_gen import FileCertificate, Key
 from x.sensitive import SensitiveModel
