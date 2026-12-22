@@ -851,6 +851,24 @@ TEST(Automatic, PairsAPushedInputWithOneThatOnlyLoaded) {
     );
 }
 
+/// @brief it should not wait for loaded samples that the join passed before their read
+/// ended, as they can get no output.
+TEST(Automatic, DoesNotWaitForLoadedSamplesThatItPassed) {
+    constexpr std::int64_t TENTH = SECOND / 10;
+    const auto live = numbered(1, 100, {181 * TENTH, 182 * TENTH});
+    const auto stored = numbered(1, 98, {179 * TENTH, 180 * TENTH});
+    Fixture f(2);
+    f.push(0, live, 0, 1);
+    Output out;
+    f.join->next(FOREVER, out);
+    EXPECT_EQ(stamped(out), Stamped{});
+    f.push(1, stored, 0, 2, true);
+    f.push(0, live, 1, 2);
+    f.join->next(FOREVER, out);
+    EXPECT_EQ(stamped(out), (Stamped{{182 * TENTH, {1, 1}}}));
+    EXPECT_EQ(f.join->wake(), std::nullopt);
+}
+
 /// @brief it should wait for a loaded sample between two stamps of an input on its
 /// clock, as the first push of its input can still bring it.
 TEST(Automatic, WaitsForALoadedSampleBetweenTwoStampsOfAnInputOnItsClock) {
