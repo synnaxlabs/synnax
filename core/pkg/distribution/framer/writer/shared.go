@@ -158,7 +158,8 @@ func (s *session) handOff(
 	case hErr != nil:
 		return false, hErr
 	case !members:
-		return false, err
+		// Probe: the holder left between the refusal and the lock.
+		return false, nil
 	case wait == nil:
 		return true, nil
 	}
