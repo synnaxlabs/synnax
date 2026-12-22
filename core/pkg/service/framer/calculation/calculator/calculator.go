@@ -127,13 +127,18 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	Failed bool
-	// Load returns the newest stored sample of a channel of Module.JoinInputs from
-	// before the calculator's first stamp, with its stamp: before its open when live,
-	// or before From for a history read. The first step that runs the join calls it
-	// once for each input other than the primary that has an index.
+	// Load returns the stored samples of a channel of Module.JoinInputs that the read
+	// or stream may not bring, with their stamps. The join calls it once for each input
+	// other than the primary that has an index. When live, at is the first stamp of the
+	// primary, and Load returns the newest sample at or before it and each later one.
+	// For a history read, at is From, and Load returns the newest sample before it.
 	//
 	// [OPTIONAL]
-	Load func(ctx context.Context, ch channel.Channel) (data, time telem.Series, err error)
+	Load func(
+		ctx context.Context,
+		ch channel.Channel,
+		at telem.TimeStamp,
+	) (data, time telem.Series, err error)
 	// From is the first stamp of a history read that gets an output.
 	//
 	// [OPTIONAL] - Only for a history read. Defaults to 0.
@@ -258,8 +263,12 @@ func newJoinHost(cfg Config, js *joinState) (*stljoin.Host, error) {
 	}
 	if cfg.Load != nil {
 		inputs := cfg.Module.JoinInputs
-		jc.Load = func(ctx context.Context, i int) (telem.Series, telem.Series, error) {
-			return cfg.Load(ctx, inputs[i])
+		jc.Load = func(
+			ctx context.Context,
+			i int,
+			at telem.TimeStamp,
+		) (telem.Series, telem.Series, error) {
+			return cfg.Load(ctx, inputs[i], at)
 		}
 	}
 	return stljoin.NewHost(jc)

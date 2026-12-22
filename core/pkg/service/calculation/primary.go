@@ -70,6 +70,113 @@ func LastSample(
 	return converted, stamp.Last(), nil
 }
 
+const (
+	// loadChunk is how many samples SamplesFrom reads at once.
+	loadChunk = 1 << 10
+	// mostSamples and mostBytes are what a live join keeps of an input, so SamplesFrom
+	// reads no further back.
+	mostSamples = 1 << 16
+	mostBytes   = 64 << 20
+)
+
+// SamplesFrom returns the newest stored sample of ch at or before at and each later
+// one, with the stamps of its index: what a live join whose first stamp is at can need
+// from the store. It can also return samples from before those. The samples have the
+// data type of ch, and it returns only those after the last segment that does not
+// convert to it. It reads back from the newest sample, and stops after 65,536 samples
+// or 64 MiB. A virtual channel stores none.
+func SamplesFrom(
+	ctx context.Context,
+	frm *framer.Service,
+	ch channel.Channel,
+	at telem.TimeStamp,
+) (data, time telem.Series, err error) {
+	if ch.Virtual {
+		return data, time, nil
+	}
+	it, err := frm.OpenIterator(ctx, framer.IteratorConfig{
+		Keys:      channel.Keys{ch.Key()},
+		Bounds:    telem.TimeRange{Start: telem.TimeStampMin, End: telem.TimeStampMax},
+		ChunkSize: loadChunk,
+	})
+	if err != nil {
+		return data, time, err
+	}
+	var samples, stamps telem.MultiSeries
+	for ok := it.SeekLast() && it.Prev(framer.IteratorAutoSpan); ok; {
+		fr := it.Value()
+		samples.Series = slices.Concat(fr.Get(ch.Key()).Series, samples.Series)
+		stamps.Series = slices.Concat(fr.Get(ch.Index()).Series, stamps.Series)
+		ok = !reaches(stamps, at) && samples.Len() < mostSamples &&
+			sizeOf(samples) < mostBytes && it.Prev(framer.IteratorAutoSpan)
+	}
+	if err = errors.Combine(it.Error(), it.Close()); err != nil {
+		return data, time, err
+	}
+	data = flatten(newestOf(samples, ch.DataType))
+	time = lastOf(flatten(stamps), data.Len())
+	// A read never splits a run of equal stamps, which an upgraded root can hold. The
+	// last of them is the value to hold, and a join skips each after the first.
+	if data.Len() > 0 && time.ValueAt[telem.TimeStamp](-1) <= at {
+		return data.Last(), time.Last(), nil
+	}
+	return data, time, nil
+}
+
+func sizeOf(m telem.MultiSeries) telem.Size {
+	return lo.SumBy(m.Series, func(s telem.Series) telem.Size { return s.Size() })
+}
+
+// reaches returns true when m holds a stamp at or before at. The stamps of m rise.
+func reaches(m telem.MultiSeries, at telem.TimeStamp) bool {
+	for _, s := range m.Series {
+		if s.Len() > 0 {
+			return s.ValueAt[telem.TimeStamp](0) <= at
+		}
+	}
+	return false
+}
+
+// newestOf returns the series of m after the last one that does not convert to dt,
+// converted to dt: a read gives each segment in its stored type, and a join takes one
+// type.
+func newestOf(m telem.MultiSeries, dt telem.DataType) telem.MultiSeries {
+	first := len(m.Series)
+	for ; first > 0; first-- {
+		converted, err := telem.Convert(m.Series[first-1], dt)
+		if err != nil {
+			break
+		}
+		m.Series[first-1] = converted
+	}
+	m.Series = m.Series[first:]
+	return m
+}
+
+// lastOf returns the last n samples of s, a series of stamps, or s when it holds no
+// more than n.
+func lastOf(s telem.Series, n int64) telem.Series {
+	drop := s.Len() - n
+	if drop <= 0 {
+		return s
+	}
+	s.Data = s.Data[drop*int64(telem.TimestampT.Density()):]
+	s.Alignment = s.Alignment.AddSamples(uint32(drop) * s.Multiple())
+	return s
+}
+
+// flatten returns the samples of m in one series, with the alignment of its first.
+func flatten(m telem.MultiSeries) telem.Series {
+	if len(m.Series) == 0 {
+		return telem.Series{}
+	}
+	s := m.Series[0]
+	if len(m.Series) > 1 {
+		s.Data, s.TimeRange = m.Data(), m.TimeRange()
+	}
+	return s
+}
+
 // lastSamples returns the last n stored samples of each of keys before end, or fewer
 // when fewer exist. Each series of a data channel comes with the stamps of its index
 // for the same alignments, unless keys holds the index.

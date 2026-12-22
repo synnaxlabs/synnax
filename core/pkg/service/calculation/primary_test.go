@@ -241,6 +241,45 @@ var _ = Describe("LastSample", func() {
 		),
 	)
 
+	It("Should return the last sample alone when no later one follows the stamp",
+		func(ctx SpecContext) {
+			data, _ := stored(ctx, 20)
+			d, t := MustSucceed2(
+				calculation.SamplesFrom(ctx, node.Framer, data, 86_400*telem.SecondTS),
+			)
+			Expect(d.Unmarshal[float64]()).To(Equal(values(20, 20)))
+			Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(20, 20)))
+		})
+
+	DescribeTable("Should return the samples from the one at or before the stamp",
+		func(ctx SpecContext, at telem.TimeStamp, oldest int) {
+			data, _ := stored(ctx, 5000)
+			d, t := MustSucceed2(
+				calculation.SamplesFrom(ctx, node.Framer, data, at),
+			)
+			first := int(t.ValueAt[telem.TimeStamp](0) / telem.SecondTS)
+			Expect(first).To(BeNumerically("<=", oldest))
+			Expect(d.Unmarshal[float64]()).To(Equal(values(first, 5000)))
+			Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(first, 5000)))
+		},
+		Entry("at a sample", 4990*telem.SecondTS, 4990),
+		Entry("between two samples", 4990*telem.SecondTS+1, 4990),
+		Entry("several chunks back", 100*telem.SecondTS, 100),
+		Entry("before each sample", telem.TimeStamp(1), 1),
+	)
+
+	It("Should return at most what a live join keeps, up to the newest sample",
+		func(ctx SpecContext) {
+			const n = 1<<16 + 10_000
+			data, _ := stored(ctx, n)
+			_, t := MustSucceed2(
+				calculation.SamplesFrom(ctx, node.Framer, data, telem.SecondTS),
+			)
+			Expect(t.Len()).To(BeNumerically(">=", 1<<16))
+			Expect(t.Len()).To(BeNumerically("<", n))
+			Expect(t.ValueAt[telem.TimeStamp](-1)).To(Equal(n * telem.SecondTS))
+		})
+
 	It("Should return no sample for a virtual channel", func(ctx SpecContext) {
 		virtual := channel.Channel{
 			Name:     channeltestutil.UniqueChannelName(),
@@ -253,6 +292,9 @@ var _ = Describe("LastSample", func() {
 		d, t := MustSucceed2(
 			calculation.LastSample(ctx, node.Framer, virtual, telem.TimeStampMax),
 		)
+		Expect(d.Len()).To(BeZero())
+		Expect(t.Len()).To(BeZero())
+		d, t = MustSucceed2(calculation.SamplesFrom(ctx, node.Framer, virtual, 1))
 		Expect(d.Len()).To(BeZero())
 		Expect(t.Len()).To(BeZero())
 	})

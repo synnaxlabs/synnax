@@ -208,10 +208,13 @@ func validateInput(cfg Config, i int) error {
 	return nil
 }
 
-// Load adds stored samples of input i from before a live open or before From, with
-// their stamps in t, which must rise. They fill the input's held sample, and never get
-// an output. A join loads no samples for an arrival-timed input, and none after the
-// input's first push of samples.
+// Load adds stored samples of input i, with their stamps in t, that the pushes do not
+// bring. They fill the input's held sample, and never get an output. A live join skips
+// each sample whose stamp does not follow the one before it. After the first push of an
+// input other than the primary, it takes only the samples from before that push, and
+// none once it has passed a sample of the input. A history join refuses a stamp that
+// does not follow, and a load after the input's first push. No join loads samples for
+// an arrival-timed input.
 func (j *Join) Load(i int, data, t telem.Series) error {
 	if err := j.validate(i, data, t); err != nil {
 		return err
@@ -224,20 +227,47 @@ func (j *Join) Load(i int, data, t telem.Series) error {
 			"input %d is arrival-timed, so it loads no samples",
 			i,
 		)
-	case in.pushed:
+	case in.pushed && (!j.live || i == j.primary):
 		return errors.Wrapf(
 			validate.ErrValidation,
 			"input %d loads after its first push",
 			i,
 		)
+	case in.pushed:
+		return j.loadBefore(i, data, t)
 	}
-	if err := j.add(i, data, t, false); err != nil {
+	if err := j.add(i, data, t, j.live); err != nil {
 		return err
 	}
 	if in.added {
 		in.loadedTo, in.loaded = in.last, true
 	}
 	return nil
+}
+
+// loadBefore puts the samples of data before the first pushed sample of input i, which
+// is not the primary. It leaves out those that do not come before it.
+func (j *Join) loadBefore(i int, data, t telem.Series) error {
+	in := j.inputs[i]
+	if in.full {
+		return nil
+	}
+	pushed := *in
+	in.stamps, in.offsets, in.data, in.added = nil, nil, nil, false
+	err := j.add(i, data, t, true)
+	n, _ := slices.BinarySearch(in.stamps, pushed.stamps[0])
+	size := n * in.density
+	if in.density == 0 {
+		size = in.start(n)
+		in.offsets = in.offsets[:n]
+		for _, offset := range pushed.offsets {
+			in.offsets = append(in.offsets, size+offset)
+		}
+	}
+	in.stamps = append(in.stamps[:n], pushed.stamps...)
+	in.data = append(in.data[:size], pushed.data...)
+	in.last, in.added = pushed.last, pushed.added
+	return err
 }
 
 // Push adds the samples of input i, with their stamps in t. The samples take the

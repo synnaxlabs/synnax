@@ -840,7 +840,7 @@ func (p *pacer) openPass(ctx context.Context, start, end telem.TimeStamp) error 
 			TimeKeys: &timeKeys,
 			From:     m.from,
 			Until:    p.untilOf(m),
-			Load:     p.loadBefore(m.from),
+			Load:     p.load,
 		})
 		if err != nil {
 			return err
@@ -886,13 +886,13 @@ func (p *pacer) lookBack(
 	return back, nil
 }
 
-// loadBefore returns the Load of a calculator whose first stamp is from.
-func (p *pacer) loadBefore(
-	from telem.TimeStamp,
-) func(context.Context, channel.Channel) (telem.Series, telem.Series, error) {
-	return func(ctx context.Context, ch channel.Channel) (telem.Series, telem.Series, error) {
-		return calculation.LastSample(ctx, p.framer, ch, from)
-	}
+// load is the Load of a calculator whose first stamp is at.
+func (p *pacer) load(
+	ctx context.Context,
+	ch channel.Channel,
+	at telem.TimeStamp,
+) (telem.Series, telem.Series, error) {
+	return calculation.LastSample(ctx, p.framer, ch, at)
 }
 
 // step reads the next chunk of the clock that has read the least time, runs the

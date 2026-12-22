@@ -1146,6 +1146,60 @@ var _ = Describe("Calculation", Ordered, func() {
 				).To(MatchSeriesDataV[float32](2, 8))
 			})
 
+			It("Should give an output for each sample of the first frame", func(
+				ctx SpecContext,
+			) {
+				var (
+					indexes = []channel.Channel{{
+						Name:     UniqueChannelName(),
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					}}
+					bases = []channel.Channel{
+						{Name: UniqueChannelName(), DataType: telem.Float32T},
+						{Name: UniqueChannelName(), DataType: telem.Float32T},
+					}
+				)
+				w, sOutlet, calcs, cancel := open(
+					ctx,
+					&indexes,
+					&bases,
+					[]calctestutil.Calculation{{
+						Name:     UniqueChannelName(),
+						DataType: telem.Float32T,
+						Expression: fmt.Sprintf(
+							"return %s + %s",
+							bases[0].Name,
+							bases[1].Name,
+						),
+					}},
+					channel.KeysFromChannels,
+				)
+				defer cancel()
+				const samples = 100
+				var (
+					stamps = make([]telem.TimeStamp, samples)
+					values = make([]float32, samples)
+					want   = make([]float32, samples)
+				)
+				for i := range samples {
+					stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
+					values[i], want[i] = float32(i), float32(2*i)
+				}
+				Expect(w.Write(clocked(frame.NewMulti(
+					[]channel.Key{indexes[0].Key(), bases[0].Key(), bases[1].Key()},
+					[]telem.Series{
+						telem.NewSeries(stamps),
+						telem.NewSeries(values),
+						telem.NewSeries(values),
+					},
+				)))).To(BeTrue())
+				var res framer.StreamerResponse
+				Eventually(sOutlet.Outlet()).Should(Receive(&res))
+				Expect(res.Frame.Get(calcs[0].Key()).Series[0]).
+					To(MatchSeriesData(telem.NewSeries(want)))
+			})
+
 			Specify("Output takes the clock and stamps of its stored primary", func(
 				ctx SpecContext,
 			) {

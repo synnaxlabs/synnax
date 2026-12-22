@@ -734,11 +734,9 @@ var _ = Describe("Join", func() {
 					"input 1 is arrival-timed, so it loads no samples",
 				)))
 			})
-			DescribeTable(
-				"Should refuse a load after the input's first push, "+
-					"even of later stamps",
-				func(open func() *join.Join) {
-					j := open()
+			It("Should refuse a load of a history join after the input's first push",
+				func() {
+					j := newJoin(2, 0, 0)
 					Expect(j.Push(1, values(1), stamps(0, 1))).To(Succeed())
 					Expect(
 						j.Load(1, values(2), stamps(1, 2)),
@@ -746,11 +744,10 @@ var _ = Describe("Join", func() {
 						"input 1 loads after its first push",
 					)))
 				},
-				Entry("live", func() *join.Join { return newLive(0) }),
-				Entry("history", func() *join.Join { return newJoin(2, 0, 0) }),
 			)
-			It("Should refuse a loaded stamp that does not follow the last", func() {
-				j := newLive(0)
+			It("Should refuse a loaded stamp of a history join that does not follow "+
+				"the last", func() {
+				j := newJoin(2, 0, 0)
 				Expect(j.Load(1, values(1), stamps(0, 2))).To(Succeed())
 				Expect(j.Load(1, values(2), stamps(0, 2))).
 					To(MatchError(ContainSubstring("does not follow")))

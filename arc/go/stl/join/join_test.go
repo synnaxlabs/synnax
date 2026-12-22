@@ -522,15 +522,16 @@ var _ = Describe("Join", func() {
 			var loads []int
 			BeforeEach(func() { loads = nil })
 			loading := func(
-				load func(int) (telem.Series, telem.Series, error),
+				load func(int, telem.TimeStamp) (telem.Series, telem.Series, error),
 			) join.Config {
 				cfg := live()
 				cfg.Load = func(
 					_ context.Context,
 					i int,
+					at telem.TimeStamp,
 				) (telem.Series, telem.Series, error) {
 					loads = append(loads, i)
-					return load(i)
+					return load(i, at)
 				}
 				return cfg
 			}
@@ -544,9 +545,11 @@ var _ = Describe("Join", func() {
 					}
 					p, n := build(
 						ctx,
-						loading(func(int) (telem.Series, telem.Series, error) {
-							return values(stored...), stamps(0, stored...), nil
-						}),
+						loading(
+							func(int, telem.TimeStamp) (telem.Series, telem.Series, error) {
+								return values(stored...), stamps(0, stored...), nil
+							},
+						),
 						[]bool{false, false, true},
 						0,
 					)
@@ -569,7 +572,9 @@ var _ = Describe("Join", func() {
 					cfg.Load = func(
 						_ context.Context,
 						i int,
+						at telem.TimeStamp,
 					) (telem.Series, telem.Series, error) {
+						Expect(at).To(Equal(secs(17)))
 						loads = append(loads, i)
 						return values(15, 16), stamps(0, 15, 16), nil
 					}
@@ -582,13 +587,59 @@ var _ = Describe("Join", func() {
 				},
 			)
 
+			It("Should give an output for each stamp of a first frame that the store "+
+				"already holds", func(ctx SpecContext) {
+				p, n := build(
+					ctx,
+					loading(
+						func(int, telem.TimeStamp) (telem.Series, telem.Series, error) {
+							return values(30), stamps(0, 3), nil
+						},
+					),
+					[]bool{false, false},
+					0,
+				)
+				p.push(0, values(1, 2, 3), stamps(0, 1, 2, 3))
+				p.push(1, values(10, 20, 30), stamps(0, 1, 2, 3))
+				Expect(next(ctx, n).errs).To(BeEmpty())
+				Expect(p.data(1)).To(MatchSeriesDataV(10.0, 20, 30))
+			})
+
+			It("Should load at the first stamp of the primary, after a pass without it",
+				func(ctx SpecContext) {
+					var at telem.TimeStamp
+					p, n := build(
+						ctx,
+						loading(func(
+							_ int,
+							first telem.TimeStamp,
+						) (telem.Series, telem.Series, error) {
+							at = first
+							return values(10, 50), stamps(0, 1, 5), nil
+						}),
+						[]bool{false, false},
+						0,
+					)
+					p.push(1, values(40, 50), stamps(0, 4, 5))
+					Expect(next(ctx, n).errs).To(BeEmpty())
+					Expect(loads).To(BeEmpty())
+					p.push(0, values(1, 2, 3), stamps(0, 3, 4, 5))
+					Expect(next(ctx, n).errs).To(BeEmpty())
+					Expect(loads).To(Equal([]int{1}))
+					Expect(at).To(Equal(secs(3)))
+					Expect(p.data(1)).To(MatchSeriesDataV(10.0, 40, 50))
+				},
+			)
+
 			It("Should load nothing for an input with no stored samples",
 				func(ctx SpecContext) {
 					p, n := build(
 						ctx,
-						loading(func(int) (telem.Series, telem.Series, error) {
-							return telem.Series{}, telem.Series{}, nil
-						}),
+						loading(
+							func(int, telem.TimeStamp) (telem.Series, telem.Series, error) {
+								return telem.Series{}, telem.Series{}, nil
+							},
+						),
 						[]bool{false, false},
 						0,
 					)
@@ -607,9 +658,11 @@ var _ = Describe("Join", func() {
 					failed := errors.New("stored read failed")
 					p, n := build(
 						ctx,
-						loading(func(int) (telem.Series, telem.Series, error) {
-							return telem.Series{}, telem.Series{}, failed
-						}),
+						loading(
+							func(int, telem.TimeStamp) (telem.Series, telem.Series, error) {
+								return telem.Series{}, telem.Series{}, failed
+							},
+						),
 						[]bool{false, false},
 						0,
 					)

@@ -193,6 +193,20 @@ var _ = Describe("Variable-density inputs", func() {
 		Expect(samples).To(Equal([]string{loaded[16], "new"}))
 	})
 
+	It("Should take loaded samples after a push, up to the first pushed one", func() {
+		j := newTextJoin(true, numberAndText(telem.StringT)...)
+		Expect(j.Push(1, texts(telem.StringT, "ccc", "", "e"), stamps(0, 3, 4, 5))).
+			To(Succeed())
+		Expect(j.Load(1, texts(telem.StringT, "a", "bb", "x"), stamps(0, 1, 2, 3))).
+			To(Succeed())
+		Expect(j.Push(0, values(1, 2, 3, 4, 5), stamps(0, 1, 2, 3, 4, 5))).
+			To(Succeed())
+		var out join.Output
+		j.Next(telem.TimeStamp(5*telem.Second), &out)
+		_, samples := joinedTexts(out, 1)
+		Expect(samples).To(Equal([]string{"a", "bb", "ccc", "", "e"}))
+	})
+
 	It("Should refuse a different count of samples and stamps", func() {
 		j := newTextJoin(false, numberAndText(telem.StringT)...)
 		Expect(j.Push(1, texts(telem.StringT, "a", "b"), stamps(0, 1))).

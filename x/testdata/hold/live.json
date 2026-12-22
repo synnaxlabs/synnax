@@ -185,14 +185,83 @@
       ]
     },
     {
-      "name": "refuse a load after the input's first push, and keep the pushed sample",
+      "name": "take a load after a push up to the first pushed sample",
+      "inputs": [{}, {}],
+      "primary": 0,
+      "steps": [
+        { "push": { "input": 1, "values": [30, 40], "seconds": [3, 4] } },
+        { "load": { "input": 1, "values": [10, 20, 99, 98], "seconds": [1, 2, 3, 4] } },
+        { "push": { "input": 0, "values": [1, 2, 3, 4], "seconds": [1.5, 2, 3, 4] } },
+        {
+          "next": {
+            "until": 4,
+            "out": [
+              { "seconds": 1.5, "values": [1, 10] },
+              { "seconds": 2, "values": [2, 20] },
+              { "seconds": 3, "values": [3, 30] },
+              { "seconds": 4, "values": [4, 40] }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "take nothing from a load that starts at the first pushed sample",
       "inputs": [{}, {}],
       "primary": 0,
       "steps": [
         { "push": { "input": 1, "values": [30], "seconds": [3] } },
-        { "load": { "input": 1, "values": [99], "seconds": [3.5], "refused": true } },
-        { "push": { "input": 0, "values": [1], "seconds": [4] } },
-        { "next": { "until": 4, "out": [{ "seconds": 4, "values": [1, 30] }] } }
+        { "load": { "input": 1, "values": [99, 98], "seconds": [3, 3.5] } },
+        { "push": { "input": 0, "values": [1, 2], "seconds": [2, 4] } },
+        {
+          "next": {
+            "until": 4,
+            "out": [{ "seconds": 4, "values": [2, 30] }],
+            "missing": [1]
+          }
+        }
+      ]
+    },
+    {
+      "name": "take nothing from a load after it passed the first pushed sample",
+      "inputs": [{}, {}],
+      "primary": 0,
+      "steps": [
+        { "push": { "input": 1, "values": [30], "seconds": [3] } },
+        { "push": { "input": 0, "values": [1], "seconds": [3] } },
+        { "next": { "until": 3, "out": [{ "seconds": 3, "values": [1, 30] }] } },
+        { "load": { "input": 1, "values": [99], "seconds": [2] } },
+        { "push": { "input": 0, "values": [2], "seconds": [4] } },
+        { "next": { "until": 4, "out": [{ "seconds": 4, "values": [2, 30] }] } }
+      ]
+    },
+    {
+      "name": "skip a loaded sample whose stamp does not follow the last",
+      "inputs": [{}, {}],
+      "primary": 0,
+      "steps": [
+        { "load": { "input": 1, "values": [10, 99, 20], "seconds": [1, 1, 2] } },
+        { "push": { "input": 0, "values": [1, 2], "seconds": [1, 2] } },
+        {
+          "next": {
+            "until": 2,
+            "out": [
+              { "seconds": 1, "values": [1, 10] },
+              { "seconds": 2, "values": [2, 20] }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "refuse a load of the primary after its first push",
+      "inputs": [{}, {}],
+      "primary": 0,
+      "steps": [
+        { "push": { "input": 1, "values": [10], "seconds": [1] } },
+        { "push": { "input": 0, "values": [1], "seconds": [2] } },
+        { "load": { "input": 0, "values": [99], "seconds": [1], "refused": true } },
+        { "next": { "until": 2, "out": [{ "seconds": 2, "values": [1, 10] }] } }
       ]
     },
     {

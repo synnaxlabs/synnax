@@ -468,7 +468,9 @@ var _ = Describe("Calculator", Ordered, func() {
 				Load: func(
 					_ context.Context,
 					ch channel.Channel,
+					first telem.TimeStamp,
 				) (telem.Series, telem.Series, error) {
+					Expect(first).To(Equal(at * telem.SecondTS))
 					loaded = append(loaded, ch.Key())
 					return telem.NewSeriesV[float32](200),
 						telem.NewSeriesSecondsTSV(2), nil
