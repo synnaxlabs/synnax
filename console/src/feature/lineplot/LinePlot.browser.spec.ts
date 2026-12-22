@@ -22,6 +22,7 @@ import {
   openPlotMenu,
   openRangeStripMenu,
   renderLinePlot,
+  STUB_REGISTRY,
 } from "@/feature/lineplot/testutil";
 
 await LinePlot.TABS[lineplot.TYPE_RESOURCE_ID.type].Content.preload();
@@ -96,6 +97,7 @@ describe("LinePlot context menu", () => {
         ranges: [{ variant: "key", key: range.key }],
         axes: { x1: { key: "x1", kind: { type: "time", mode: "relative" } } },
       },
+      additionalRegistry: STUB_REGISTRY,
       preloadedState: (key) => createPreloadedState(key),
     });
     const openRangeMenu = async () =>
