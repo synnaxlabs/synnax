@@ -1,0 +1,89 @@
+---
+title: "Video"
+description: "Watch the live picture of a camera in a Console tab."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Problem } from "@/components/problem";
+import { mdxOverrides } from "@/components/mdxOverrides";
+export const components = mdxOverrides;
+
+A video view shows the live picture of one camera. Put it in a tab beside your plots and
+schematics to watch the hardware while you read its sensors.
+
+A video view reads a `video` channel. To write one, connect an IP camera and create an
+[RTSP read task](/reference/hardware/rtsp/read-task). Video is live only: Synnax does
+not store the pictures, so you cannot play them back.
+
+<Divider.Divider x />
+
+## Create a video view
+
+1. Click <Icon.Add /> in the tab bar, or press **Ctrl+T** (**Cmd+T** on macOS).
+2. Select **Video**.
+3. Click **Select channel**, then select the video channel in the component toolbar.
+
+You can also double-click a video channel in the channels toolbar, or run the "Create
+video" command from the
+[command palette](/reference/get-started/ui-overview#search-and-command-palette).
+
+<Divider.Divider x />
+
+## Pause and return to live
+
+Click <Icon.Pause /> (**Pause video**) or press **H** to hold the picture. The view
+shows how old the picture is. Click <Icon.Play /> or press **H** again to return to
+live. The view does not show the time that passed while it was paused.
+
+Pause applies only to your screen. Other people keep the live picture, and a view always
+opens live.
+
+<Divider.Divider x />
+
+## Read the state of the picture
+
+| The view shows                    | Meaning                                                                                |
+| --------------------------------- | -------------------------------------------------------------------------------------- |
+| Waiting for a keyframe            | No complete picture has arrived. A camera sends one every few seconds.                 |
+| No new picture for a time         | No picture arrived in the last 2 seconds. The view dims the last one.                  |
+| Paused                            | You paused the view.                                                                   |
+| This computer does not play H.265 | The computer or the browser cannot decode H.265. Set the camera to H.264.              |
+| Video needs a secure connection   | The browser Console is open over HTTP. Open it over HTTPS, or use the desktop Console. |
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+### The view keeps waiting for a keyframe
+
+<Problem.Body>
+<Problem.Cause>
+
+No task writes to the channel, or the camera sends keyframes too rarely.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check that the read task runs and that its status shows no error. Then set the keyframe
+interval of the camera to 2 seconds or less.
+
+</Problem.Fix>
+</Problem.Body>
+
+### The picture skips on a slow connection
+
+<Problem.Body>
+<Problem.Cause>
+
+The connection cannot carry the full video. Synnax drops pictures up to the next
+keyframe to stay live.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Read a second stream of the camera with a lower resolution or bit rate, and show that
+channel.
+
+</Problem.Fix>
+</Problem.Body>

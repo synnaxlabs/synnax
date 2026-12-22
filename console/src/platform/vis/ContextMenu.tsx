@@ -48,8 +48,8 @@ export interface CreateContextMenuParams<
   retrieve: Tree.Retrieve;
   useResultMultiple: Flux.UseResult<{ keys: K[] }, R[]>;
   useDelete: Flux.UseUpdate<K | K[]>;
-  /** Removes the window state of deleted visualizations. */
-  remove: (payload: { keys: K[] }) => Session.Action;
+  /** Removes the window state of deleted visualizations, for a type that has some. */
+  remove?: (payload: { keys: K[] }) => Session.Action;
 }
 
 /** Creates the menu of a visualization type, wherever a visualization of it shows. */
@@ -83,7 +83,7 @@ export const createContextMenu = <K extends string, R extends record.KeyedNamed<
     const { update: handleDelete } = useDelete({
       beforeUpdate: async () => {
         if (!(await confirm(records))) return false;
-        dispatch(remove({ keys }));
+        if (remove != null) dispatch(remove({ keys }));
         return true;
       },
     });

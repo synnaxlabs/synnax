@@ -10,10 +10,12 @@
 import { type channel, log, panel, type resource } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { LinePlot as PLinePlot, Synnax } from "@synnaxlabs/pluto";
+import { DataType } from "@synnaxlabs/x";
 
 import { LinePlot } from "@/platform/lineplot";
 import { Log } from "@/platform/log";
 import { Panel } from "@/platform/panel";
+import { Video } from "@/platform/video";
 import { Session } from "@/session";
 
 /**
@@ -37,9 +39,9 @@ export interface OpenOptions {
 }
 
 /**
- * Returns a handler that opens a channel in a visualization. Any channel goes to a
- * focused log the user can edit. Otherwise, the channel goes to the focused plot that
- * fits it, or a new plot or log.
+ * Returns a handler that opens a channel in a visualization. A video channel goes to a
+ * new video view. Any other channel goes to a focused log the user can edit. Otherwise,
+ * the channel goes to the focused plot that fits it, or a new plot or log.
  */
 export const use = (): ((
   resource: resource.Resource,
@@ -53,11 +55,17 @@ export const use = (): ((
   const store = Session.useStore();
   const handleError = Status.useErrorHandler();
   const createPlot = LinePlot.useCreate();
+  const createVideo = Video.useCreate();
   return (item, { newView = false } = {}) => {
     if (client == null) return;
     const channelKey = Number(item.id.key);
     handleError(async () => {
-      const inLog = opensInLog(await client.channels.retrieve(channelKey));
+      const ch = await client.channels.retrieve(channelKey);
+      if (ch.dataType.equals(DataType.VIDEO)) {
+        createVideo({ channel: channelKey });
+        return;
+      }
+      const inLog = opensInLog(ch);
       const focusedTab = getFocusedTab();
       const panelKey = getSelectedPanel();
       if (!newView && focusedTab != null && panelKey != null) {

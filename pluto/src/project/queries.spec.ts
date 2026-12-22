@@ -225,6 +225,7 @@ describe("queries", () => {
       await client.schematics.create({ project: proj.key, name: "A" });
       await client.schematics.create({ project: proj.key, name: "B" });
       await client.lineplots.create({ project: proj.key, name: "C" });
+      await client.videos.create({ project: proj.key, name: "D" });
       const { result } = renderHook(
         () => Project.useResultContents({ key: proj.key }),
         { wrapper },
@@ -235,6 +236,7 @@ describe("queries", () => {
           lineplot: 1,
           log: 0,
           table: 0,
+          video: 1,
           panel: 0,
         }),
       );
