@@ -94,6 +94,7 @@ var _ = Describe("Check: moved stamps over a walk of handoffs", func() {
 				writers := []*movedWriter{open(), open(), open()}
 				var (
 					holder      = writers[0]
+					free        bool
 					now         = 100 * telem.SecondTS
 					last        telem.TimeStamp
 					next        int64
@@ -115,8 +116,12 @@ var _ = Describe("Check: moved stamps over a walk of handoffs", func() {
 					}
 				}
 				for range 2 + walk/5 {
+					// After its holder closes, the next writer claims the channel by a
+					// write,
+					// before an open can take it.
 					switch at := rng.IntN(10); {
-					case at < 6:
+					case free || at < 6:
+						free = false
 						n := 1 + rng.IntN(3)
 						sent, vs := make([]telem.TimeStamp, n), make([]int64, n)
 						for i := range n {
@@ -185,6 +190,7 @@ var _ = Describe("Check: moved stamps over a walk of handoffs", func() {
 						writers[i] = opened
 						if closed == holder {
 							holder = writers[(i+1)%len(writers)]
+							free = true
 							synced = len(values)
 						}
 					}
