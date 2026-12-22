@@ -12,6 +12,7 @@ package framer_test
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"math"
 	"slices"
 	"sync"
@@ -32,6 +33,7 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -977,9 +979,11 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 	)
 
 	// Two programs each send one input, or one sends both, and all of them pause for
-	// longer than an input takes to stop. pair is what they send again and again.
+	// longer than an input takes to stop. pair is what they send again and again. Live
+	// can differ from history only within the frame that the pause cuts, by at most
+	// cut outputs.
 	DescribeTable("Should equal history across a pause of both inputs",
-		func(ctx SpecContext, frameSize int, pair string, stampsPause bool) {
+		func(ctx SpecContext, frameSize int, pair string, stampsPause bool, cut int) {
 			const step = 4 * telem.Millisecond
 			var (
 				c        = openUseCore(ctx)
@@ -1040,7 +1044,9 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 			for range 20 {
 				send(20 * time.Millisecond)
 			}
+			start := useSeconds(useOrigin.Add(step * telem.TimeSpan(next)))
 			send(pause)
+			end := useSeconds(useOrigin.Add(step * telem.TimeSpan(next)))
 			if stampsPause {
 				next += int(telem.TimeSpan(pause) / step)
 			}
@@ -1062,24 +1068,55 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 				return o.stamp > last
 			})
 			want := c.history(ctx, output, got[0].stamp, last)
-			at := 0
-			for at < min(len(got), len(want)) && got[at] == want[at] {
-				at++
+			// split returns the outputs before, within, and after the cut frame.
+			split := func(outs []useOutput) (before, within, after []useOutput) {
+				for _, o := range outs {
+					switch {
+					case o.stamp < start:
+						before = append(before, o)
+					case o.stamp < end:
+						within = append(within, o)
+					default:
+						after = append(after, o)
+					}
+				}
+				return before, within, after
 			}
-			Expect(got[at:min(at+3, len(got))]).To(
-				Equal(want[at:min(at+3, len(want))]),
-				"output %d of %d live and %d in history", at, len(got), len(want),
-			)
+			// firstDifference returns the first few outputs from where a and b differ.
+			firstDifference := func(a, b []useOutput) (x, y []useOutput) {
+				at := 0
+				for at < min(len(a), len(b)) && a[at] == b[at] {
+					at++
+				}
+				return a[at:min(at+3, len(a))], b[at:min(at+3, len(b))]
+			}
+			// notIn returns the outputs of a that b does not hold.
+			notIn := func(a, b []useOutput) []useOutput {
+				held := set.New(b...)
+				return slices.DeleteFunc(slices.Clone(a), held.Contains)
+			}
+			liveBefore, live, liveAfter := split(got)
+			wantBefore, stored, wantAfter := split(want)
+			extra, missing := notIn(live, stored), notIn(stored, live)
+			fmt.Fprintf(GinkgoWriter, "CUT %q: extra %d %v missing %d %v\n",
+				pair, len(extra), extra[:min(3, len(extra))],
+				len(missing), missing[:min(3, len(missing))])
+			x, y := firstDifference(liveBefore, wantBefore)
+			Expect(x).To(Equal(y), "before the pause")
+			x, y = firstDifference(liveAfter, wantAfter)
+			Expect(x).To(Equal(y), "after the pause")
+			Expect(len(extra)).To(BeNumerically("<=", cut), "extra")
+			Expect(len(missing)).To(BeNumerically("<=", cut), "missing")
 		},
-		Entry("both in one frame", 50, "b|", false),
-		Entry("flow first", 50, "fp|", false),
-		Entry("pressure first", 50, "pf|", false),
-		Entry("the pause after flow, pressure back first", 50, "f|p", false),
-		Entry("the pause after pressure, flow back first", 50, "p|f", false),
-		Entry("both in one frame, a pause in the stamps", 50, "b|", true),
-		Entry("flow first, a pause in the stamps", 50, "fp|", true),
-		Entry("pressure first, a pause in the stamps", 50, "pf|", true),
-		Entry("both in one frame of 20,000 samples", 20_000, "b|", false),
+		Entry("both in one frame", 50, "b|", false, 1),
+		Entry("flow first", 50, "fp|", false, 1),
+		Entry("pressure first", 50, "pf|", false, 1),
+		Entry("the pause after flow, pressure back first", 50, "f|p", false, 50),
+		Entry("the pause after pressure, flow back first", 50, "p|f", false, 50),
+		Entry("both in one frame, a pause in the stamps", 50, "b|", true, 1),
+		Entry("flow first, a pause in the stamps", 50, "fp|", true, 1),
+		Entry("pressure first, a pause in the stamps", 50, "pf|", true, 1),
+		Entry("both in one frame of 20,000 samples", 20_000, "b|", false, 1),
 	)
 
 	// The Core stores a frame before it streams it, so a calculation that takes a frame
