@@ -31,8 +31,7 @@ import (
 // calculation uses a time channel that a v0.62 Core gave a calculated channel: a name
 // in text, or a graph node input. It adds the places to uses, which
 // calculation.Service.ClockMigration reads later in the same transaction, and changes
-// no
-// record. It runs before newPathMigration, while text still holds the bare names.
+// no record. It runs before newPathMigration, while text still holds the bare names.
 func newTimeNameMigration(
 	arcs *arc.Service,
 	uses calculation.TimeUses,
@@ -57,11 +56,10 @@ func newTimeNameMigration(
 type timeNamePass struct {
 	service *arc.Service
 	uses    calculation.TimeUses
-	// old holds the key of each old time channel, and found also that of each channel
-	// that one times.
-	old, found set.Set[channel.Key]
-	calcs      []calculation.Calculation
-	channels   map[channel.Key]channel.Channel
+	// found holds the key of each old time channel, and of each channel that one times.
+	found    set.Set[channel.Key]
+	calcs    []calculation.Calculation
+	channels map[channel.Key]channel.Channel
 	// names binds each name as the text does, and gives each channel of found its own
 	// name to write, so that a rewrite finds each place that names one.
 	names *channelv1.Renames
@@ -73,7 +71,7 @@ type timeNamePass struct {
 // newTimeNamePass returns the pass over the channels and calculations of tx, or nil
 // when tx holds no old time channel.
 func newTimeNamePass(ctx context.Context, tx gorp.Tx) (*timeNamePass, error) {
-	p := &timeNamePass{old: set.New[channel.Key](), found: set.New[channel.Key]()}
+	p := &timeNamePass{found: set.New[channel.Key]()}
 	if err := gorp.BindValues(gorp.NewRetrieve[calculation.Key, *calculation.Calculation](), &p.calcs).
 		Exec(ctx, tx); err != nil ||
 		len(p.calcs) == 0 {
@@ -86,7 +84,7 @@ func newTimeNamePass(ctx context.Context, tx gorp.Tx) (*timeNamePass, error) {
 	}
 	p.channels = lo.KeyBy(channels, channel.Channel.Key)
 	p.findOld()
-	if len(p.old) == 0 {
+	if len(p.found) == 0 {
 		return nil, nil
 	}
 	var err error
@@ -105,8 +103,8 @@ func newTimeNamePass(ctx context.Context, tx gorp.Tx) (*timeNamePass, error) {
 	return p, nil
 }
 
-// findOld fills p.old with each virtual index that times the output of a calculation,
-// and p.found with those and the outputs.
+// findOld fills p.found with each virtual index that times the output of a calculation,
+// and with those outputs.
 func (p *timeNamePass) findOld() {
 	for _, c := range p.calcs {
 		out, ok := p.channels[c.Output]
@@ -114,7 +112,6 @@ func (p *timeNamePass) findOld() {
 			continue
 		}
 		if index, ok := p.channels[out.Index()]; ok && index.Virtual && index.IsIndex {
-			p.old.Add(index.Key())
 			p.found.Add(index.Key(), c.Output)
 		}
 	}

@@ -278,9 +278,9 @@ var _ = Describe("Calculation clock upgrade", func() {
 		return string(noun) + " \"" + record + "\" (" + ref + ", `" + name + "`)"
 	}
 	const (
-		deletedMessage = "Deleted the time channels of calculated channels"
+		deletedMessage = "Retired the time channels of calculated channels"
 		keptMessage    = "Kept as a calculated channel"
-		placeMessage   = "Kept a deleted time channel"
+		placeMessage   = "Uses a deleted time channel"
 		streamMessage  = "Stopped sending a time channel"
 	)
 	// told returns the statuses that the upgrade wrote with message.
@@ -514,8 +514,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 		return a.Base().Key
 	}
 	// createArcTasks creates two tasks of the Arc with key: first, which starts when
-	// its
-	// Driver starts, and second, which does not.
+	// its Driver starts, and second, which does not.
 	createArcTasks := func(ctx SpecContext, key arc.Key) {
 		GinkgoHelper()
 		write(ctx, func(tx gorp.Tx) error {
@@ -1011,6 +1010,27 @@ var _ = Describe("Calculation clock upgrade", func() {
 		Expect(exists(l, ctx, stampTime.Key())).To(BeFalse())
 	})
 
+	It("Should keep the time channels of a calculation and of one that reads it", func(
+		ctx SpecContext,
+	) {
+		temperature := stored(ctx, "temperature")
+		primary := temperature.Key()
+		tempF, tempFTime := calculated(ctx, "temp_f", "return temperature", &primary)
+		read := tempF.Key()
+		doubled, doubledTime := calculated(ctx, "doubled", "return temp_f * 2", &read)
+		createOldArc(ctx, textSource(
+			hold+"temp_f_time -> hold()\ndoubled_time -> hold()",
+		))
+
+		l := upgrade(ctx, timeStep)
+
+		expectCalculated(l, ctx, tempFTime, tempF, "return time.of(temp_f)")
+		expectCalculated(l, ctx, doubledTime, doubled, "return time.of(doubled)")
+		Expect(l.layer.Calculation.Inputs(ctx, l.node.DB, channel.Keys{
+			doubledTime.Key(),
+		})).To(ConsistOf(doubled.Key(), tempF.Key(), temperature.Key()))
+	})
+
 	It("Should keep a time channel that resets another calculation", func(
 		ctx SpecContext,
 	) {
@@ -1086,8 +1106,9 @@ var _ = Describe("Calculation clock upgrade", func() {
 			expectCalculated(l, ctx, idx, timed, expression)
 		},
 		Entry("in a folder", "plant", "temp_f", "return time.of(plant.temp_f)"),
-		Entry("with a dash", "", "temp-f", "return time.of('temp-f')"),
-		Entry("with a keyword", "plant", "if", "return time.of('plant.if')"),
+		Entry("with a keyword", "", "stage", "return time.of('stage')"),
+		Entry("in a folder with a space",
+			"Hot side", "temp_f", "return time.of('Hot side.temp_f')"),
 		Entry("with the name of a module", "", "time", "return time.of('time')"),
 		Entry("in a folder with the name of a module",
 			"math", "temp_f", "return time.of('math.temp_f')"),

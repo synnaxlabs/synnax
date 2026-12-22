@@ -7,10 +7,15 @@ topic: Channels
   times of its primary input. A read of the calculated channel `temp_f` now returns only
   `temp_f`, and `frame["temp_f_time"]` stops working. Get the times with
   `frame.time("temp_f")` in Python and TypeScript. In Python, `to_df()` still indexes
-  its table by time. The upgrade deletes `temp_f_time`. Plots and most other records
-  that used it move to the time channel of the primary input. Some records keep the
-  deleted channel, and a warning status lists them: a schematic control or an Arc input
-  that could write to it, and each record when the primary input has no stored time
-  channel. When something refuses the delete, the upgrade keeps `temp_f_time` with a
-  warning that names each record that uses it, and the calculation no longer writes to
-  it.
+  its table by time. The upgrade deletes `temp_f_time` when nothing uses it. Plots,
+  logs, tables, and readouts of it move to the time channel of the primary input, when
+  that input has one. When an Arc automation, a calculated channel, a schematic control,
+  or a task uses `temp_f_time`, the upgrade keeps it as a calculated channel with the
+  expression `return time.of(temp_f)`, and a status names each use. Earlier versions
+  sent these times only while something read `temp_f`. They now always come, so check
+  each automation that starts on one before you upgrade. For a calculation with several
+  inputs, the times, and how many there are, can differ from 0.62. A person needs access
+  to the calculated channel and its inputs to read the times. A Sift stream stops
+  sending the time channel, with a warning. When two calculated channels share one time
+  channel, the upgrade deletes it, or keeps it with no new times when a task needs it,
+  and a warning names each use.

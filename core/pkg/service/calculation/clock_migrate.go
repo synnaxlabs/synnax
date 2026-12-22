@@ -73,27 +73,43 @@ type TimeUses map[channel.Key][]TimeUse
 // its key, and the channel that it timed.
 type KeptTimes map[channel.Key]channel.Key
 
-// ClockMigrationConfig is the configuration of ClockMigration. Every field is required.
+// ClockMigrationConfig is the configuration of ClockMigration.
 type ClockMigrationConfig struct {
 	// Status writes what the migration tells a person.
+	//
+	// [REQUIRED]
 	Status *status.Service
 	// Name names the records in those statuses.
+	//
+	// [REQUIRED]
 	Name HolderName
 	// RecordOf returns the record that a holder of a channel stands for, such as the
 	// task of a stored config.
+	//
+	// [REQUIRED]
 	RecordOf func(holder gorp.Target) resource.ID
 	// Uses holds each place that uses a time channel by name in text or in a graph. An
 	// earlier migration of the same transaction fills it.
+	//
+	// [REQUIRED]
 	Uses TimeUses
 	// Kept takes each time channel that the migration keeps, for a later migration of
 	// the same transaction.
+	//
+	// [REQUIRED]
 	Kept KeptTimes
 	// Views are the references of the records that only show a channel to a person.
+	//
+	// [REQUIRED]
 	Views set.Set[gorp.ReferenceID]
 	// Stream is the reference by which a stream to another product lists the channels
 	// that it sends.
+	//
+	// [REQUIRED]
 	Stream gorp.ReferenceID
 	// Unlist takes a channel out of the list of the stream holder.
+	//
+	// [REQUIRED]
 	Unlist func(
 		ctx context.Context,
 		tx gorp.Tx,
@@ -469,7 +485,7 @@ func (p *clockPass) reportUses(
 		if err := p.statuses.Set(ctx, &Status{
 			Name:    u.Name,
 			Variant: status.VariantWarning,
-			Message: "Kept a deleted time channel",
+			Message: "Uses a deleted time channel",
 			Description: fmt.Sprintf(
 				"%s uses `%s` %s. An earlier version wrote the times of %s to that "+
 					"channel. One calculated channel cannot give the times of them "+
@@ -788,10 +804,9 @@ func (rep *retireReport) status(
 	return Status{
 		Name:    "Calculated channels",
 		Variant: status.VariantWarning,
-		Message: "Deleted the time channels of calculated channels",
-		Description: "The upgrade deleted the `_time` channel of each calculated " +
-			"channel. A calculated channel now takes the timestamps of its primary " +
-			"input. " + strings.Join(parts, " "),
+		Message: "Retired the time channels of calculated channels",
+		Description: "A calculated channel now takes the timestamps of its primary " +
+			"input and writes to no `_time` channel. " + strings.Join(parts, " "),
 		Time: telem.Now(),
 	}, true, nil
 }

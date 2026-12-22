@@ -35,6 +35,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/program"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/ranges"
 	arcstatus "github.com/synnaxlabs/synnax/pkg/service/arc/status"
+	taskversions "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -1291,6 +1292,44 @@ func (s *Service) TaskKeys(
 	keys ...Key,
 ) ([]task.Key, error) {
 	return retrieveTaskKeys(ctx, s.cfg.Task, snap, s.cfg.MatchTasks(keys...))
+}
+
+// Tasks returns the tasks in snap that run the Arc with key.
+func (s *Service) Tasks(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key Key,
+) ([]task.Task, error) {
+	var tasks []task.Task
+	err := s.cfg.Task.NewRetrieve().
+		Where(s.cfg.MatchTasks(key)).
+		Entries(&tasks).
+		Exec(ctx, snap)
+	return tasks, err
+}
+
+// AutoStarts returns the name of each task in snap that runs the Arc with key and
+// starts when its Driver starts.
+func (s *Service) AutoStarts(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key Key,
+) ([]string, error) {
+	tasks, err := s.Tasks(ctx, snap, key)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, t := range tasks {
+		var cfg taskversions.Config
+		if err := t.Config.Unmarshal(&cfg); err != nil {
+			return nil, err
+		}
+		if cfg.AutoStart {
+			names = append(names, t.Name)
+		}
+	}
+	return names, nil
 }
 
 // Idempotency returns the idempotency index of Arcs.
