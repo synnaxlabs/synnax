@@ -85,8 +85,8 @@ func (p *benchPipeline) writeFirst(
 				}
 				if got := s.ValueAt[float32](0); got != want {
 					b.Fatalf(
-						"got a first output of %v over %v, want %v",
-						got, s.TimeRange, want,
+						"got a first output of %v at %v, want %v",
+						got, res.Frame.TimeOf(key).Series, want,
 					)
 				}
 				return
