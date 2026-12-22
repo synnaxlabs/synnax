@@ -232,15 +232,9 @@ var _ = Describe("Background sync", func() {
 			refused := newSyncHold()
 			refused.fault = errSegmentSyncFault
 			refused.free()
-			fsys := syncHoldFS{
-				FS: syncHoldFS{
-					FS: syncHoldFS{
-						FS:   syncHoldFS{FS: xfs.NewMem(), hold: first},
-						hold: next,
-					},
-					hold: last,
-				},
-				hold: refused,
+			var fsys xfs.FS = xfs.NewMem()
+			for _, h := range []*syncHold{first, next, last, refused} {
+				fsys = syncHoldFS{FS: fsys, hold: h}
 			}
 			now := timetestutil.NewClock(time.Now())
 			db := openEndGateDB(ctx, fsys, now)
