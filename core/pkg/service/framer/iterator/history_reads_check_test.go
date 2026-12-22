@@ -152,7 +152,7 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 		// returns false when a series of key has no stamps in fr for its alignments.
 		samples := func(
 			fr framer.Frame,
-			key channel.Key,
+			key, index channel.Key,
 			stamps []telem.TimeStamp,
 			values []float32,
 		) ([]telem.TimeStamp, []float32, bool) {
@@ -160,8 +160,11 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 				if d.Len() == 0 {
 					continue
 				}
-				bounds, found := d.AlignmentBounds(), false
-				for _, t := range fr.Get(channel.Key(d.Clock)).Series {
+				bounds, found, clock := d.AlignmentBounds(), false, index
+				if clock == 0 {
+					clock = channel.Key(d.Clock)
+				}
+				for _, t := range fr.Get(clock).Series {
 					held := t.AlignmentBounds()
 					if held.Lower > bounds.Lower || bounds.Upper > held.Upper {
 						continue
@@ -192,50 +195,57 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 				for _, t := range turns {
 					stored = append(stored, t.seconds...)
 				}
-				held := func(s float64) float64 {
-					return 100 * (2*float64(int((s-0.5)/2)) + 0.5)
+				held := func(s float32) float32 {
+					return 100 * (2*float32(int((s-0.5)/2)) + 0.5)
+				}
+				// A float32 rounds the nanoseconds of a stamp, so stamp is not exactly
+				// the second.
+				stamp := func(s float32) float32 {
+					return float32(s*1000000000) / 1000000000
 				}
 				type calc struct {
 					name, expression string
 					primary          string
-					value            func(float64) float64
+					value            func(float32) float32
 				}
 				var (
 					names = make(map[channel.Key]string)
-					byKey = make(map[channel.Key]func(float64) float64)
+					byKey = make(map[channel.Key]func(float32) float32)
 					keys  channel.Keys
-					named = map[string]channel.Key{
+					// indexes holds the index of each calculation that has one.
+					indexes = make(map[channel.Key]channel.Key)
+					named   = map[string]channel.Key{
 						"table_in": in.Key(), "table_slow": slow.Key(),
 					}
 				)
 				for _, c := range []calc{
-					{"double", "table_in * 2", "", func(s float64) float64 { return 2 * s }},
-					{"nested", "double + 1", "", func(s float64) float64 { return 2*s + 1 }},
-					{"sibling", "table_in + 7", "", func(s float64) float64 { return s + 7 }},
+					{"double", "table_in * 2", "", func(s float32) float32 { return 2 * s }},
+					{"nested", "double + 1", "", func(s float32) float32 { return 2*s + 1 }},
+					{"sibling", "table_in + 7", "", func(s float32) float32 { return s + 7 }},
 					{
 						"both", "table_in + double", "",
-						func(s float64) float64 { return 3 * s },
+						func(s float32) float32 { return 3 * s },
 					},
 					{
 						"stamp", "f32(table_in_time) / 1000000000.0", "",
-						func(s float64) float64 { return s },
+						func(s float32) float32 { return stamp(s) },
 					},
 					{
 						"stamped", "table_in + stamp", "",
-						func(s float64) float64 { return 2 * s },
+						func(s float32) float32 { return s + stamp(s) },
 					},
 					{
 						"joined", "table_in + table_slow", "table_in",
-						func(s float64) float64 { return s + held(s) },
+						func(s float32) float32 { return s + held(s) },
 					},
 					{
 						"joined_calc", "double + table_slow", "double",
-						func(s float64) float64 { return 2*s + held(s) },
+						func(s float32) float32 { return 2*s + held(s) },
 					},
 					{"scaled", "table_slow * 2", "", nil},
 					{
 						"joined_held", "table_in + scaled", "table_in",
-						func(s float64) float64 { return s + 2*held(s) },
+						func(s float32) float32 { return s + 2*held(s) },
 					},
 				} {
 					cfg := calctestutil.Calculation{
@@ -253,6 +263,7 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 					}
 					names[ch.Key()], byKey[ch.Key()] = c.name, c.value
 					keys = append(keys, ch.Key())
+					indexes[ch.Key()] = ch.Index()
 				}
 				// A read of each calculation alone, of all of them in two orders, and
 				// of
@@ -294,8 +305,14 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 								fmt.Sprintf(format, args...),
 							))
 						}
+						request := slices.Clone(set)
+						for _, key := range set {
+							if index := indexes[key]; index != 0 {
+								request = append(request, index)
+							}
+						}
 						iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
-							Keys: set,
+							Keys: request,
 							Bounds: telem.TimeRange{
 								Start: secs(r.from), End: secs(r.to),
 							},
@@ -333,7 +350,11 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 							for _, key := range set {
 								var ok bool
 								stamps[key], values[key], ok = samples(
-									iter.Value(), key, stamps[key], values[key],
+									iter.Value(),
+									key,
+									indexes[key],
+									stamps[key],
+									values[key],
 								)
 								timed = timed && ok
 							}
@@ -356,7 +377,7 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 									wantStamps = append(wantStamps, secs(s))
 									wantValues = append(
 										wantValues,
-										float32(byKey[key](s)),
+										byKey[key](float32(s)),
 									)
 								}
 							}
@@ -380,7 +401,15 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 				}
 				AddReportEntry("reads", count)
 				Expect(count).To(BeNumerically(">", 1000))
-				shown := wrong[:min(len(wrong), 12)]
+				// The first two faults of each set of calculations.
+				var shown []string
+				seen := make(map[string]int)
+				for _, w := range wrong {
+					set, _, _ := strings.Cut(w, "]")
+					if seen[set]++; seen[set] <= 2 && len(shown) < 24 {
+						shown = append(shown, w)
+					}
+				}
 				Expect(wrong).To(BeEmpty(), "%d faults in %d reads, the first:\n%s",
 					len(wrong), count, strings.Join(shown, "\n"))
 			},
