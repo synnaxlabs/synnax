@@ -530,8 +530,8 @@ private:
 /// status, since the live instance runs on. A successful configure writes no status:
 /// the start that follows it answers the command. Only a configure with no command
 /// auto-starts the task: a start command starts it with its own key, and a redeploy
-/// leaves it stopped. An auto-start first writes a loading status, which the
-/// task replaces when it answers the start. A disabled task gets no loading status: it
+/// leaves it stopped. An auto-start first writes a loading status, which the task
+/// replaces when it answers the start. A disabled task gets no loading status: it
 /// answers the start at once. cancel is passed to the auto-start. A configure that
 /// fails with x::errors::CANCELLED writes no status, so the start is answered as
 /// stopped.

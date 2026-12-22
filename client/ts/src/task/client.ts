@@ -129,8 +129,10 @@ interface PendingCommand {
   acknowledged: boolean;
   /** Whether the rack was down at any time since the command was sent. */
   wasDown: boolean;
-  /** Whether the command is a stop that nothing answered, of a task that runs. */
+  /** Whether the command is a stop that nothing answered, of a task that can run. */
   lost: boolean;
+  /** Whether the write handlers got the warning since the rack was last down. */
+  warned: boolean;
   /** The commands before this one, whose replies can still arrive after it. */
   earlier: Set<string>;
 }
@@ -806,17 +808,26 @@ export class Client extends query.Retriever<
       acknowledged: false,
       wasDown,
       lost: false,
+      warned: false,
       earlier,
     };
     this.pendingCommands.set(cmd.task, pending);
     if (!wasDown) this.armDeadline(pending);
   }
 
-  private armDeadline(pending: PendingCommand): void {
-    pending.timer = setTimeout(
-      () => this.onUnanswered(pending),
-      COMMAND_DEADLINE.milliseconds,
-    );
+  private armDeadline(
+    pending: PendingCommand,
+    span: TimeSpan = COMMAND_DEADLINE,
+  ): void {
+    clearTimeout(pending.timer);
+    pending.timer = setTimeout(() => this.onUnanswered(pending), span.milliseconds);
+  }
+
+  // The write handlers get a status after its event, and a status ends the notification
+  // of an older one on its key. So the first warning waits until they have the status.
+  private onDriverStatus(pending: PendingCommand): void {
+    if (pending.warned) this.onUnanswered(pending);
+    else this.armDeadline(pending, TimeSpan.ZERO);
   }
 
   private forget({ cmd, timer }: PendingCommand): void {
@@ -851,6 +862,7 @@ export class Client extends query.Retriever<
     pending.timer = undefined;
     pending.wasDown = true;
     pending.lost = false;
+    pending.warned = false;
     pending.optimistic = this.optimisticStatus(pending.cmd, pending.optimistic.key);
     this.setLocal(pending.optimistic);
   }
@@ -861,7 +873,7 @@ export class Client extends query.Retriever<
   private onDriverBack(pending: PendingCommand): void {
     const held = this.cfg.statuses.ownedBy(resourceID(pending.cmd.task));
     if (held != null && !this.localStatuses.has(held) && isRunning(held))
-      this.onUnanswered(pending);
+      this.onDriverStatus(pending);
     else this.armDeadline(pending);
   }
 
@@ -877,6 +889,7 @@ export class Client extends query.Retriever<
       // A loading reply acknowledges the command, and a down rack still stands in
       // until the final reply or until the command is taken as lost.
       pending.acknowledged = true;
+      pending.lost = false;
       pending.timer = setTimeout(
         () => this.forget(pending),
         FINAL_STATUS_TIMEOUT.milliseconds,
@@ -893,7 +906,7 @@ export class Client extends query.Retriever<
     // While the rack is down, a task that does not run may be the Core's outage copy.
     const rackDown = this.downRackStatus(this.store.get(task)?.rack) != null;
     if (rackDown && !isRunning(stat)) return;
-    this.onUnanswered(pending);
+    this.onDriverStatus(pending);
   }
 
   // Nothing answered, so the last status of the Driver tells what the task does. A lost
@@ -910,7 +923,9 @@ export class Client extends query.Retriever<
     const over = this.localStatuses.get(held);
     const last = defaultStatusZ.safeParse(over === undefined ? held : over).data;
     const running = last?.details.running ?? false;
-    pending.lost = cmd.type === "stop" && running && !acknowledged;
+    // A start in progress can still make the task run.
+    const canRun = running || last?.variant === "loading";
+    pending.lost = cmd.type === "stop" && canRun && !acknowledged;
     if (!pending.lost) this.forget(pending);
     // An error of the Driver says more than a lost command.
     if (acknowledged || (over === undefined && held.variant === "error")) return;
@@ -935,14 +950,18 @@ export class Client extends query.Retriever<
           running,
         },
       }),
+      !pending.warned,
     );
+    pending.warned = true;
   }
 
-  private setLocal(stat: Status): void {
+  // A status that only puts back a warning on screen does not notify again.
+  private setLocal(stat: Status, notifies: boolean = true): void {
     const held = this.cfg.statuses.store.get(stat.key);
     const over = held == null ? undefined : this.localStatuses.get(held);
     this.localStatuses.set(stat, over === undefined ? (held ?? null) : over);
-    this.cfg.statuses.setLocal(stat);
+    if (notifies) this.cfg.statuses.setLocal(stat);
+    else this.cfg.statuses.store.set(stat);
   }
 
   // The Core never holds a local status, so a fetch would replace it with an older one.

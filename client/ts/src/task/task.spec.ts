@@ -2407,15 +2407,47 @@ describe("Task", async () => {
         await expect.poll(() => client.statuses.store.get(key)).toMatchObject(lostStop);
         const later = resent(t, true);
         const seen = Promise.withResolvers<void>();
-        const off = client.statuses.onWrite((s) => {
+        const repeated: string[] = [];
+        const off = client.statuses.onWrite((s, { local }) => {
+          if (local && s.key === key) repeated.push(s.message);
           if (s.message === later.message) seen.resolve();
         });
         await writer.statuses.set(later);
         await seen.promise;
-        off();
         await expect.poll(() => client.statuses.store.get(key)).toMatchObject(lostStop);
+        off();
+        expect(repeated).toEqual([]);
         await writeAndSee(resent(t, false));
         await writeAndSee(resent(t, true));
+      });
+
+      it("hands the warning to write handlers after the Driver's status", async () => {
+        const { t, key, rack: r } = await send("order", "stop", true);
+        await setRackAliveAfterEcho(r.key);
+        const written: string[] = [];
+        const off = client.statuses.onWrite((s) => {
+          if (s.key === key) written.push(s.message);
+        });
+        onTestFinished(off);
+        const back = resent(t, true);
+        await writer.statuses.set(back);
+        await expect.poll(() => written).toEqual([back.message, lostStop.message]);
+      });
+
+      it("says that a stop was lost once the start it should have ended ends", async () => {
+        const { t, key, rack: r } = await send("starting", "stop", false);
+        fakeTimeouts();
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
+        await setRackAliveAfterEcho(r.key);
+        await writeAndSee(
+          resent(t, false, { variant: "loading", message: "Starting task" }),
+        );
+        await vi.advanceTimersByTimeAsync(COMMAND_DEADLINE.milliseconds);
+        expect(client.statuses.store.get(key)?.message).toBe("Starting task");
+        await writer.statuses.set(resent(t, true));
+        await expect.poll(() => client.statuses.store.get(key)).toMatchObject(lostStop);
       });
 
       it("shows nothing for a lost stop of a task that no longer runs", async () => {
