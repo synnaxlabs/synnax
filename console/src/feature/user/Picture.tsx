@@ -114,7 +114,7 @@ export const Picture = ({ current }: PictureProps): ReactElement => {
     );
   else if (note === "reset")
     description =
-      "The picture from your provider appears the next time you log in through it.";
+      "If your provider has a picture of you, it appears at your next login through it.";
   return (
     <Settings.Entry label="Picture" description={description}>
       <div className={CSS.B("user-picture")}>

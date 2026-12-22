@@ -205,7 +205,7 @@ describe("User.ProfileSettings picture", () => {
     await screen.findByText("Upload picture");
     expect(screen.queryByText("Remove picture")).toBeNull();
     await clickAndSettle("Use picture from provider");
-    await screen.findByText(/appears the next time you log in/);
+    await screen.findByText(/appears at your next login/);
     expect(await retrieve()).toEqual([]);
     expect(await screen.findByLabelText(UPLOAD)).toBeTruthy();
   });
