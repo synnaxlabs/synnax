@@ -63,7 +63,9 @@ describe("Video.Base", () => {
           paused={paused}
           onPausedChange={setPaused}
           {...props}
-        />
+        >
+          <Video.Sign />
+        </Video.Base>
       );
     };
     render(<Host />, { wrapper: Wrapper });
@@ -84,6 +86,7 @@ describe("Video.Base", () => {
   it("should say what it waits for, then that the picture is live", async () => {
     await mount();
     expect(await screen.findByText("Waiting for a keyframe")).toBeTruthy();
+    expect(screen.queryByText("Live")).toBeNull();
     await show();
     expect(await screen.findByText("Live")).toBeTruthy();
     expect(screen.queryByText("Waiting for a keyframe")).toBeNull();

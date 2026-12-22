@@ -10,7 +10,7 @@
 import { video } from "@synnaxlabs/client";
 import { RoleClients } from "@synnaxlabs/client/testutil";
 import { Video as PVideo } from "@synnaxlabs/pluto";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Video } from "@/feature/video";
@@ -83,6 +83,15 @@ describe("Video tab content", () => {
     expect(await screen.findByText("Paused")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", PAUSE));
     expect(await screen.findByText("Waiting for a keyframe")).toBeTruthy();
+  });
+
+  it("should say whether the picture is live beside the pause button", async () => {
+    const { key: channel } = await createCameraChannel();
+    await renderVideo(Content, { video: { channel }, live: true });
+    const controls = within(await screen.findByRole("toolbar"));
+    expect(await controls.findByText("Live")).toBeTruthy();
+    fireEvent.click(controls.getByRole("button", PAUSE));
+    expect(await controls.findByText("Paused")).toBeTruthy();
   });
 
   it("should return to live when the channel of the view changes", async () => {

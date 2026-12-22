@@ -23,7 +23,8 @@ export interface ControlsProps {
 }
 
 export const Controls = ({ paused, onPausedChange }: ControlsProps): ReactElement => (
-  <Vis.Controls>
+  <Vis.Controls x align="stretch">
+    <Video.Sign className={Vis.CONTROLS_PINNED_CLASS} />
     <Button.Toggle
       value={paused}
       onChange={onPausedChange}

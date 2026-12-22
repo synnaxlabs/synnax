@@ -118,10 +118,11 @@
   wrong key stops a capture or moves hardware.
 - A channel goes to a log when a plot cannot show it: an index, a virtual channel with
   no expression, or a string, JSON, bytes, or UUID channel. Other channels go to a plot.
-  Enter adds any channel to a focused log that the user can edit: "Add to log". Else
-  Enter adds a plot channel to a focused plot: "Add to plot". Else Enter makes a new
-  plot or log: "Plot" or "Log". Cmd+Enter always makes a new one: "New plot" or "New
-  log". A video channel always opens in a new video view: "Video" or "New video".
+  Enter adds any channel except video to a focused log that the user can edit: "Add to
+  log". Else Enter adds a plot channel to a focused plot: "Add to plot". Else Enter
+  makes a new plot or log: "Plot" or "Log". Cmd+Enter always makes a new one: "New plot"
+  or "New log". A video channel always opens in a new video view: "Video" or "New
+  video".
 - The list takes 48% of the palette, at least 340 px, and the pane takes the rest. A
   palette narrower than 140rem puts the pane under the list, 220 px tall. A short window
   takes results away, never the actions.

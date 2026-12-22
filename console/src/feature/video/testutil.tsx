@@ -30,6 +30,13 @@ class WorkerStub extends aether.Leaf<typeof stateZ> {
   override schema = stateZ;
 }
 
+// Says that a picture shows, as the real worker does once it draws one.
+class LiveWorkerStub extends WorkerStub {
+  override afterUpdate(): void {
+    if (this.state.empty !== false) this.setState((s) => ({ ...s, empty: false }));
+  }
+}
+
 /** Creates a channel that holds the video of a camera. */
 export const createCameraChannel = async () =>
   await client.channels.create({
@@ -44,12 +51,14 @@ export interface RenderVideoOptions {
   as?: Client;
   /** The keys of each command. Defaults to none. */
   bindings?: Record<string, string[]>;
+  /** Whether the view shows a picture. Defaults to false. */
+  live?: boolean;
 }
 
 /** Creates a video view on the Core and mounts the component in a tab that holds it. */
 export const renderVideo = async (
   Component: ComponentType,
-  { video: overrides, as = client, bindings }: RenderVideoOptions = {},
+  { video: overrides, as = client, bindings, live = false }: RenderVideoOptions = {},
 ) => {
   const project = await client.projects.create({ name: uniqueName("project") });
   const { key } = await client.videos.create({
@@ -59,7 +68,7 @@ export const renderVideo = async (
   });
   const { wrapper: Wrapper, store } = await createConsoleWrapper({
     client: as,
-    additionalRegistry: { [WorkerStub.TYPE]: WorkerStub },
+    additionalRegistry: { [WorkerStub.TYPE]: live ? LiveWorkerStub : WorkerStub },
     bindings,
   });
   await renderEnsured(Wrapper, Video.useEnsure, { key });
