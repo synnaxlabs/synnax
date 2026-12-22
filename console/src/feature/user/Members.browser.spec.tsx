@@ -145,6 +145,30 @@ describe("User.Members", () => {
     await waitFor(() => expect(member.querySelector("img")).not.toBeNull());
   });
 
+  it("should let an Owner remove the picture of another user", async () => {
+    const u = await createUser("Operator");
+    await client.avatars.set(TEST_PICTURE, { user: u.key });
+    const { as } = await logInAsOwner();
+    await renderMembers(as);
+    await search(u.name);
+    const member = await screen.findByRole("option", { name: u.name });
+    await waitFor(() => expect(member.querySelector("img")).not.toBeNull());
+    await openContextMenu(u.name);
+    await clickAndSettle("Remove picture");
+    await waitFor(() => expect(member.querySelector("img")).toBeNull());
+    const [stored] = await client.avatars.retrieve({ users: [u.key] });
+    expect(stored.source).toBe("removed");
+  });
+
+  it("should not offer Remove picture for a user with none", async () => {
+    const u = await createUser("Operator");
+    await renderMembers();
+    await search(u.name);
+    await openContextMenu(u.name);
+    expect(await screen.findByText("Manage sign-in")).toBeTruthy();
+    expect(screen.queryByText("Remove picture")).toBeNull();
+  });
+
   it("should change a user's role in place", async () => {
     const u = await createUser("Operator");
     await renderMembers();

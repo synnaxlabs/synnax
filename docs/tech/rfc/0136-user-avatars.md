@@ -83,9 +83,9 @@ PNG, GIF, and WebP, cuts the largest centered square, and encodes it. SVG is ref
 The new file holds no metadata, such as the place where a photo was taken. The standard
 library cannot scale an image or read WebP, so the Core gains `golang.org/x/image`.
 
-A 4096 px square takes about 64 MB while it decodes, so the package decodes one image at
-a time. An upload decodes before its write transaction opens (`bind.WritePrepared`), so
-it never holds the write lock.
+A 4096 px square takes up to about 240 MB while it decodes (a progressive JPEG with full
+color detail), so the package decodes one image at a time. An upload decodes before its
+write transaction opens (`bind.WritePrepared`), so it never holds the write lock.
 
 ### 3.2 Access
 
