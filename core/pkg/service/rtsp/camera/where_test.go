@@ -10,42 +10,35 @@
 package camera_test
 
 import (
-	. "github.com/onsi/ginkgo/v2"
-	"github.com/synnaxlabs/gorp"
+	"context"
+
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/testutil/vectors"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Where", Ordered, func() {
-	var (
-		v       vectors.Vectors[camera.Camera, camera.Where]
-		whereDB *gorp.DB
-		svc     *camera.Service
-	)
-	v = MustSucceed(vectors.Read[camera.Camera, camera.Where]("rtsp_cameras"))
-
-	BeforeAll(func(ctx SpecContext) {
-		ShouldNotLeakGoroutines()
-		env := racktestutil.OpenServices(ctx)
-		whereDB = env.DB
+var _ = racktestutil.DescribeWhere(
+	"rtsp_cameras",
+	camera.MatchWhere,
+	"name",
+	func(d camera.Camera) rack.Key { return d.Rack },
+	func(ctx context.Context, env *racktestutil.Services) func() camera.Retrieve {
 		secrets := secrettestutil.OpenService(
 			ctx,
-			whereDB,
+			env.DB,
 			secret.ServiceConfig{EncryptionKey: secretsKey},
 		)
-		svc = MustOpen(camera.OpenService(ctx, camera.ServiceConfig{
-			DB:     whereDB,
+		svc := MustOpen(camera.OpenService(ctx, camera.ServiceConfig{
+			DB:     env.DB,
 			Status: env.Status,
 			Secret: secrets,
 			Certificate: MustOpen(
 				certificate.OpenService(ctx, certificate.ServiceConfig{
-					DB:      whereDB,
+					DB:      env.DB,
 					Secret:  secrets,
 					Status:  env.Status,
 					Rack:    env.Rack.EmbeddedKey,
@@ -54,18 +47,6 @@ var _ = Describe("Where", Ordered, func() {
 			),
 			Rack: env.Rack,
 		}))
-		env.CreateRacks(ctx, vectors.Distinct(v, func(d camera.Camera) rack.Key {
-			return d.Rack
-		})...)
-		vectors.Create(ctx, whereDB, v)
-	})
-
-	vectors.DescribeCases(
-		v,
-		camera.MatchWhere,
-		func() camera.Retrieve { return svc.NewRetrieve() },
-		func() gorp.Snapshot { return whereDB },
-	)
-
-	vectors.ItRejectsInvalidLines(camera.MatchWhere, "name")
-})
+		return svc.NewRetrieve
+	},
+)
