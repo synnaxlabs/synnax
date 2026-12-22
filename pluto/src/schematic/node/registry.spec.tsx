@@ -366,35 +366,6 @@ describe("Schematic.Node.channelsOf", () => {
   });
 });
 
-describe("Schematic.Node.commandChannelsOf", () => {
-  it("should return the command channel and leave out the state channel", () => {
-    expect(
-      Node.commandChannelsOf(createSetpoint({ stateChannel: 3, commandChannel: 4 })),
-    ).toEqual([4]);
-  });
-
-  it("should return each channel that a symbol commands, once", () => {
-    const config = Node.createConfig({
-      variant: "symbol",
-      spec: { type: "builtin", name: "valve" },
-      states: [
-        { key: "open", source: { type: "channel", key: 7, command: 8 } },
-        { key: "closed", source: { type: "channel", key: 7, command: 8 } },
-        { key: "local", source: { type: "local", value: 1 } },
-      ],
-      commands: [{ key: "reset", channel: 9 }],
-    });
-    expect(Node.commandChannelsOf(config)).toEqual([8, 9]);
-  });
-
-  it("should return no channels for a symbol with none set", () => {
-    expect(Node.commandChannelsOf(Node.createConfig({ variant: "button" }))).toEqual(
-      [],
-    );
-    expect(Node.commandChannelsOf(Node.createConfig({ variant: "tank" }))).toEqual([]);
-  });
-});
-
 describe("Schematic.Node.defaultName", () => {
   const ofSymbol = (spec: schematic.SymbolNodeConfig["spec"]): Node.Config =>
     Node.createConfig({ variant: "symbol", spec });

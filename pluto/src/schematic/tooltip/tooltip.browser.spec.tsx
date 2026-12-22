@@ -126,7 +126,7 @@ const Panel = ({
     {...rest}
     config={config}
     stateChannels={Node.channelsOf(config)}
-    commandChannels={Node.commandChannelsOf(config)}
+    commandChannels={Node.useCommandChannels(config)}
   />
 );
 
@@ -190,8 +190,8 @@ describe("Tooltip.Panel", () => {
       expect(within(tooltip).getAllByText("f32")).toHaveLength(2);
     });
 
-    it("should name each channel that the states and commands of a symbol use", async () => {
-      const [state, command, stateless] = await Promise.all([
+    it("should name only the channels that a built-in symbol uses", async () => {
+      const [state, command, unused] = await Promise.all([
         createChannel(),
         createChannel(),
         createChannel(),
@@ -203,11 +203,11 @@ describe("Tooltip.Panel", () => {
           spec: { type: "builtin", name: "valve" },
           states: [
             {
-              key: "open",
+              key: "active",
               source: { type: "channel", key: state.key, command: command.key },
             },
           ],
-          commands: [{ key: "reset", channel: stateless.key }],
+          commands: [{ key: "reset", channel: unused.key }],
         }),
       );
       const tooltip = await findTooltip();
@@ -215,10 +215,34 @@ describe("Tooltip.Panel", () => {
         labelOf(tooltip, ch.name).querySelector(`.lyra-icon--${name}`);
       expect(icon(state, "channel")).not.toBeNull();
       expect(icon(command, "control")).not.toBeNull();
-      expect(icon(stateless, "control")).not.toBeNull();
+      expect(within(tooltip).queryByText(unused.name)).toBeNull();
       await waitFor(() =>
         expect(within(tooltip).getByText("Sample age")).not.toBeNull(),
       );
+    });
+
+    it("should name the channel of a command that has no state", async () => {
+      const vent = await createChannel();
+      const { key } = await client.schematics.symbols.create({
+        name: id.create(),
+        data: {
+          drawing: {
+            type: "svg",
+            markup: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9" />',
+          },
+          commands: [{ key: "vent", name: "Vent", value: { type: "fixed", value: 1 } }],
+        },
+      });
+      renderTooltip(
+        Node.createConfig({
+          variant: "symbol",
+          spec: { type: "custom", key },
+          commands: [{ key: "vent", channel: vent.key }],
+        }),
+      );
+      const tooltip = await findTooltip();
+      const label = await within(tooltip).findByText(vent.name);
+      expect(label.querySelector(".lyra-icon--control")).not.toBeNull();
     });
 
     it("should mark a deleted channel under its role icon", async () => {

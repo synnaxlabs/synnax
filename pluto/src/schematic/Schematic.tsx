@@ -169,6 +169,17 @@ const Measures = ({ ref }: { ref: Ref<Measured> }): null => {
   return null;
 };
 
+type SymbolTooltipProps = Pick<Tooltip.PanelProps, "anchor" | "config">;
+
+const SymbolTooltip = ({ anchor, config }: SymbolTooltipProps): ReactElement => (
+  <Tooltip.Panel
+    anchor={anchor}
+    config={config}
+    stateChannels={Node.channelsOf(config)}
+    commandChannels={Node.useCommandChannels(config)}
+  />
+);
+
 const DRAG_HANDLE_SELECTOR = `.${Node.Grid.DRAG_HANDLE_CLASS}`;
 const CONTROL_STATE_SELECTOR = `.${Node.Control.STATE_CLASS}`;
 const STALE_BADGE_SELECTOR = `.${Staleness.BADGE_CLASS}`;
@@ -786,12 +797,10 @@ export const Schematic = ({
               !contextMenu.visible &&
               hoveredConfig != null &&
               Node.isConfig(hoveredConfig) && (
-                <Tooltip.Panel
+                <SymbolTooltip
                   key={hovered.nodeKey}
                   anchor={hovered.anchor}
                   config={hoveredConfig}
-                  stateChannels={Node.channelsOf(hoveredConfig)}
-                  commandChannels={Node.commandChannelsOf(hoveredConfig)}
                 />
               )}
             {nodes.length === 0 && emptyContent != null && (
