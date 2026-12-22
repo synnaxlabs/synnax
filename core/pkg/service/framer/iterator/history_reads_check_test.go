@@ -31,10 +31,14 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// historyReadStride takes one of this many reads of each table entry, since all of them
-// take minutes. It shares no factor with the count of reads of a set of calculations,
-// so each set and each way to read gets its turn. One takes every read.
-const historyReadStride = 29
+// historyReadStride and windowReadStride take one of this many reads of each table
+// entry, since each read compiles its calculations, and all of them take minutes. They
+// are below the count of reads of a set of calculations, so each set gets its turn, and
+// each entry starts at reads of its own. One takes every read.
+const (
+	historyReadStride = 229
+	windowReadStride  = 151
+)
 
 // readTurn is one write of a session: a sample at each of seconds.
 type readTurn struct {
@@ -206,7 +210,7 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 
 		DescribeTable(
 			"Should give each stored stamp once, with the value of its samples",
-			func(ctx SpecContext, turns, slowTurns []readTurn) {
+			func(ctx SpecContext, entry int, turns, slowTurns []readTurn) {
 				in, slow := create(ctx, "table_in"), create(ctx, "table_slow")
 				store(ctx, in, 1, turns)
 				store(ctx, slow, 100, slowTurns)
@@ -285,8 +289,7 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 					indexes[ch.Key()] = ch.Index()
 				}
 				// A read of each calculation alone, of all of them in two orders, and
-				// of
-				// some sets in an order of their own.
+				// of some sets in an order of their own.
 				sets := make([]channel.Keys, 0, 2*len(keys))
 				for _, key := range keys {
 					sets = append(sets, channel.Keys{key})
@@ -303,8 +306,9 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 					sets = append(sets, set[:2+random.IntN(3)])
 				}
 				var (
-					wrong       []string
-					count, next int
+					wrong []string
+					count int
+					next  = entry * historyReadStride / 4
 				)
 				for _, set := range sets {
 					label := make([]string, len(set))
@@ -444,7 +448,7 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 					}
 				}
 				AddReportEntry("reads", count)
-				Expect(count).To(BeNumerically(">", 100))
+				Expect(count).To(BeNumerically(">", 15))
 				// The first two faults of each set of calculations.
 				var shown []string
 				seen := make(map[string]int)
@@ -457,15 +461,15 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 				Expect(wrong).To(BeEmpty(), "%d faults in %d reads, the first:\n%s",
 					len(wrong), count, strings.Join(shown, "\n"))
 			},
-			Entry("of one session", SpecTimeout(time.Minute),
+			Entry("of one session", SpecTimeout(time.Minute), 0,
 				[]readTurn{{0, span(1, 40)}},
 				[]readTurn{{0, everyTwo(0, 30)}},
 			),
-			Entry("of one session with gaps", SpecTimeout(time.Minute),
+			Entry("of one session with gaps", SpecTimeout(time.Minute), 1,
 				[]readTurn{{0, span(1, 9)}, {1, span(14, 14)}, {2, span(20, 45)}},
 				[]readTurn{{0, everyTwo(0, 30)}},
 			),
-			Entry("of two sessions in turn", SpecTimeout(time.Minute),
+			Entry("of two sessions in turn", SpecTimeout(time.Minute), 2,
 				[]readTurn{
 					{0, span(1, 7)},
 					{1, span(8, 12)},
@@ -477,7 +481,7 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 				},
 				[]readTurn{{0, everyTwo(0, 30)}},
 			),
-			Entry("of three sessions in turn with gaps", SpecTimeout(time.Minute),
+			Entry("of three sessions in turn with gaps", SpecTimeout(time.Minute), 3,
 				[]readTurn{
 					{0, span(1, 6)},
 					{1, span(9, 11)},

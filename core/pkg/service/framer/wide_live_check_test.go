@@ -35,8 +35,7 @@ const wideFillers = 2000
 
 // Each read of a live calculation gets a frame that holds the inputs of the calculation
 // beside many channels that no calculation reads. A frame that a filter reaches keeps
-// its
-// entries in place up to 128 of them, so the table takes each size near that.
+// its entries in place up to 128 of them, so the table takes each size near that.
 var _ = Describe("Check: live calculations on wide source frames", func() {
 	DescribeTable(
 		"Should give each written stamp once, with the value of its samples",
@@ -255,6 +254,9 @@ var _ = Describe("Check: live calculations on wide source frames", func() {
 					_, ok := <-outlet.Outlet()
 					return ok
 				}).Should(BeFalse())
+				// The stream releases its calculations after it closes its outlet. A
+				// release during the next case would open its calculations again.
+				Expect(sCtx.Wait()).To(Succeed())
 				for _, key := range set {
 					want := make([]float32, len(stored))
 					for i, v := range stored {
