@@ -11,6 +11,7 @@ package writer_test
 
 import (
 	"fmt"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	"github.com/synnaxlabs/cesium"
@@ -111,7 +112,12 @@ var _ = Describe("Check: one rule", func() {
 		put("fast late command at the time of the Arc", arc, now.Add(2*s))
 		person := open(ctx, "person", 255, telem.Now(), true)
 		put("fast click", person, 0)
+		time.Sleep(2500 * time.Millisecond)
+		put("fast second click 2.5 s later, same writer", person, 0)
 		end(person)
+		again := open(ctx, "person", 255, telem.Now(), true)
+		put("fast third click, new writer", again, 0)
+		end(again)
 		end(arc)
 	})
 
