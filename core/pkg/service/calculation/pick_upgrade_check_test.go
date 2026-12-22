@@ -152,9 +152,8 @@ func (u pickUpgrade) run(ctx context.Context) error {
 func (u pickUpgrade) held(ctx context.Context, key drift.Key) channel.Key {
 	GinkgoHelper()
 	var r drift.Record
-	Expect(u.holders.NewRetrieve().
-		Where(gorp.MatchKeys[drift.Key, *drift.Record](key)).
-		Entry(&r).
+	Expect(gorp.BindValue(u.holders.NewRetrieve().
+		Where(gorp.MatchKeys[drift.Key, *drift.Record](key)), &r).
 		Exec(ctx, u.db)).To(Succeed())
 	Expect(r.Reads).To(HaveLen(1))
 	return r.Reads[0]
