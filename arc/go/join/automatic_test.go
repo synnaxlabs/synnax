@@ -280,14 +280,11 @@ func between(outputs []leadOutput, from, to telem.TimeStamp) []leadOutput {
 }
 
 var _ = Describe("Lead vectors", func() {
-	path := leadVectorsPath
-	if p := os.Getenv("LEAD_MODEL"); p != "" {
-		path = p
-	}
 	var file struct {
 		Cases []leadVector `json:"cases"`
 	}
-	Expect(json.Unmarshal(MustSucceed(os.ReadFile(path)), &file)).To(Succeed())
+	Expect(json.Unmarshal(MustSucceed(os.ReadFile(leadVectorsPath)), &file)).
+		To(Succeed())
 	for _, v := range file.Cases {
 		inputs := func() []leadInput {
 			GinkgoHelper()

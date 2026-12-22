@@ -19,12 +19,15 @@ import (
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/drift"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
@@ -38,6 +41,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -534,6 +538,62 @@ var _ = Describe("Calculation clock upgrade", func() {
 				) + ".",
 		))
 	})
+
+	DescribeTable("Should move the holders of the time channel of a calculation of "+
+		"several inputs to the index of one, and give its output a clock of its own",
+		func(ctx SpecContext, expression, want string) {
+			virtual(ctx, "live")
+			inputs := map[string]channel.Channel{"empty": stored(ctx, "empty")}
+			for name, span := range map[string]telem.TimeSpan{
+				"slow": telem.Second,
+				"fast": 100 * telem.Millisecond,
+			} {
+				ch := stored(ctx, name)
+				inputs[name] = ch
+				stamps := make([]telem.TimeStamp, 17)
+				for i := range stamps {
+					stamps[i] = telem.SecondTS.Add(telem.TimeSpan(i) * span)
+				}
+				w := MustSucceed(old.node.Framer.OpenWriter(ctx, writer.Config{
+					Keys:           channel.Keys{ch.Index()},
+					Start:          stamps[0],
+					Sync:           new(true),
+					ControlSubject: control.Subject{Name: "input"},
+				}))
+				Expect(w.Write(frame.NewUnary(
+					ch.Index(),
+					telem.NewSeriesV(stamps...),
+				))).To(BeTrue())
+				_, authorized := MustSucceed2(w.Commit())
+				Expect(authorized).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			}
+			out, outTime := calculated(ctx, "out", expression, nil)
+			plot := createPlot(ctx, outTime.Key())
+
+			l := upgrade(ctx)
+
+			Expect(retrievePlot(l, ctx, plot.Key).Channels.Y1).
+				To(Equal([]channel.Key{inputs[want].Index()}))
+			Expect(exists(l, ctx, outTime.Key())).To(BeFalse())
+			Expect(calculationOf(
+				ctx,
+				l.node,
+				l.layer.Calculation,
+				out.Key(),
+			).Primary).To(BeNil())
+			Expect(MustSucceed(l.layer.Calculation.Clocks(
+				ctx,
+				l.node.DB,
+				channel.Keys{out.Key()},
+			))).To(Equal(map[channel.Key]channel.Key{
+				out.Key(): compiler.OwnClock(out.Key()),
+			}))
+			Expect(warnings(l, ctx)).To(BeEmpty())
+		},
+		Entry("the fastest one", "return slow + fast", "fast"),
+		Entry("the stored one when none has data", "return live + empty", "empty"),
+	)
 
 	It("Should take the clock of the stored channel at the end of a chain of "+
 		"calculations", func(ctx SpecContext) {

@@ -545,8 +545,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			}
 		})
 		// openSum opens a live calculator of the sum of two channels, on one clock or
-		// on
-		// a clock each.
+		// on a clock each.
 		openSum := func(ctx context.Context, clocks int) (
 			*calculator.Calculator,
 			channel.Channel,

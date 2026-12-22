@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 // Package join pairs the inputs of a calculation by sample time. The output takes the
-// stamps and alignments of a primary input. Each other input holds its last sample at
+// stamps and alignments of a primary input, or, with Automatic, of the inputs that lead
+// at each stamp, with alignments of its own. Each other input holds its last sample at
 // or before each stamp until its next sample, however long that takes. A live join
-// waits for no input.
+// waits for no input, except that with Automatic it waits for a lead until it stops.
 package join
 
 import (
@@ -78,8 +79,7 @@ type Run struct {
 	// Values holds one series per input, in input order, with one sample per stamp of
 	// Time.
 	Values []telem.Series
-	// Time holds the stamps of the primary input, with the run's alignment and time
-	// range.
+	// Time holds the stamps of the samples, with the run's alignment and time range.
 	Time telem.Series
 }
 
@@ -89,9 +89,9 @@ type Run struct {
 type Output struct {
 	// Runs holds the joined samples, a new run after each gap.
 	Runs []Run
-	// Missing holds the index of each input that left a primary stamp from From on with
-	// no output, because it had no sample at or before the stamp. It holds an input
-	// once, in the order the join found them.
+	// Missing holds the index of each input that left a stamp from From on with no
+	// output, because it had no sample at or before the stamp. It holds an input once,
+	// in the order the join found them.
 	Missing []int
 }
 
