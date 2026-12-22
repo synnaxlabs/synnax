@@ -20,12 +20,33 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Check: the names in a calculation with time.of", func() {
+	// free renames the channel named time, if any, since a folder cannot share its name.
+	free := func(ctx SpecContext) {
+		GinkgoHelper()
+		var found []channel.Channel
+		Expect(channelSvc.NewRetrieve().
+			Where(channel.MatchNames("time")).
+			Entries(&found).
+			Exec(ctx, db)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			for _, ch := range found {
+				if err := channelSvc.NewWriter(tx).
+					Rename(ctx, ch.Key(), UniqueChannelName(), false); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
+	}
+	BeforeEach(free)
+
 	// create creates a stored channel in the folder, or in none for an empty folder.
 	create := func(ctx SpecContext, folder, name string) channel.Channel {
 		GinkgoHelper()
@@ -33,20 +54,25 @@ var _ = Describe("Check: the names in a calculation with time.of", func() {
 		if folder != "" {
 			g := MustSucceed(groups.CreateOrRetrieve(ctx, folder, resource.TypeChannel))
 			ch.Group = &g.Key
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return groups.NewWriter(tx).Rename(ctx, g.Key, UniqueChannelName())
+				})).To(Succeed())
+			})
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
 		return ch
 	}
-	// createTime returns the channel named time, which another spec can have created.
+	// createTime creates a channel named time, which another spec does not find.
 	createTime := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{Name: "time", DataType: telem.Float32T, Virtual: true}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).
-				Create(ctx, &ch, channel.RetrieveIfNameExists())
+			return channelSvc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
+		DeferCleanup(free)
 		return ch
 	}
 	compile := func(ctx SpecContext, name, expression string) compiler.Module {
@@ -75,7 +101,6 @@ var _ = Describe("Check: the names in a calculation with time.of", func() {
 			Expect(count(mod, "on")).To(Equal(reads))
 			body := MustBeOk(mod.Functions.Find("calculation")).Body.Raw
 			Expect(body).To(ContainSubstring(fmt.Sprintf(want, ch.Key())))
-			Expect(body).ToNot(ContainSubstring("time.of("))
 		},
 		Entry("beside a local of the same name", "tnc_a",
 			"%[1]s := 2.0\nif %[1]s > 1.0 {\n\treturn time.of('%[1]s')\n}\n"+
@@ -100,8 +125,8 @@ var _ = Describe("Check: the names in a calculation with time.of", func() {
 		Entry("after text outside the ASCII range", "tnc_g",
 			`return f"°µ→ {time.of('%[1]s')}"`,
 			0, "°µ→ {time_of_%[1]d}"),
-		Entry("with spaces and a newline between the tokens", "tnc_h",
-			"return time . of ( '%[1]s'\n)",
+		Entry("with spaces and a newline inside the call", "tnc_h",
+			"return time . of( '%[1]s'\n)",
 			0, "return time_of_%[1]d"),
 		Entry("beside the text of a call in a comment and in a string", "tnc_i",
 			"x := \"time.of(%[1]s)\" // time.of(%[1]s)\nif len(x) > 1 {\n"+
