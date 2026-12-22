@@ -3604,7 +3604,7 @@ TEST(ArcTests, StreamsTheStampsWrittenToACalculatedChannel) {
     for (std::uint32_t i = 0; i < stamps.size(); i++) {
         x::telem::Series series(x::telem::Timestamp(stamps[i]));
         series.alignment = x::telem::Alignment(1, i);
-        input_frames->push_back(x::telem::Frame(feed.key, std::move(series)));
+        input_frames->emplace_back(feed.key, std::move(series));
     }
     auto writers = std::make_shared<RecordingWriterFactory>(client);
     auto ctx = create_context(client);
