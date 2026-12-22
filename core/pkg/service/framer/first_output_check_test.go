@@ -83,14 +83,16 @@ var _ = Describe("Check: the first outputs of a calculation", func() {
 			s.close()
 			// The first sample of a has no value of b. The join waits for a late sample
 			// once it knows two gaps of a, so the samples at 20 and 40 ms can share an
-			// output 1 ns after another one. Every later sample has its own.
+			// output 1 ns after another one. Every later sample has its own. When the
+			// first sample of b comes after a passed those three, none of them has a
+			// value of b, so the first output is at 60 ms.
 			found, early := set.New[float64](), false
 			for _, o := range twos {
 				found.Add(o.stamp)
 				early = early || o.stamp < seconds(60) && int(o.value)%1000 == 3
 			}
 			var missing []float64
-			if !early {
+			if !early && len(twos) > 0 && twos[0].stamp < seconds(40) {
 				missing = append(missing, seconds(40))
 			}
 			for n := 3; n < samples; n++ {
