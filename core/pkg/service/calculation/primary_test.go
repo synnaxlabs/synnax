@@ -177,6 +177,48 @@ var _ = Describe("LastSamples", func() {
 		Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(4, 20)))
 	})
 
+	DescribeTable(
+		"Should return only the samples since the last change of the data type",
+		func(ctx SpecContext, after int) {
+			data, index := stored(ctx, 20)
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).
+					ChangeDataType(ctx, data.Key(), telem.Int64T)
+			})).To(Succeed())
+			data.DataType = telem.Int64T
+			samples := make([]int64, after)
+			for i := range samples {
+				samples[i] = int64(21 + i)
+			}
+			if after > 0 {
+				w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
+					Keys:           channel.Keys{index.Key(), data.Key()},
+					Start:          21 * telem.SecondTS,
+					Sync:           new(true),
+					ControlSubject: control.Subject{Name: "after_change"},
+				}))
+				Expect(w.Write(frame.NewMulti(
+					channel.Keys{index.Key(), data.Key()},
+					[]telem.Series{
+						telem.NewSeries(seconds(21, 20+after)),
+						telem.NewSeries(samples),
+					},
+				))).To(BeTrue())
+				_, authorized := MustSucceed2(w.Commit())
+				Expect(authorized).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			}
+			d, t := MustSucceed2(
+				calculation.LastSamples(ctx, node.Framer, data, telem.TimeStampMax),
+			)
+			Expect(d.Unmarshal[int64]()).To(HaveExactElements(samples))
+			Expect(t.Unmarshal[telem.TimeStamp]()).
+				To(HaveExactElements(seconds(21, 20+after)))
+		},
+		Entry("with samples after it", 3),
+		Entry("with no samples after it", 0),
+	)
+
 	It("Should return no samples for a virtual channel", func(ctx SpecContext) {
 		virtual := channel.Channel{
 			Name:     channeltestutil.UniqueChannelName(),
