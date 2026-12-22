@@ -89,7 +89,7 @@ describe("Open.use", () => {
     act(() => {
       result.current(createResource(channel.resourceID(data.key), data.name));
     });
-    await resolveFocusedTab(store, client, isResourceOf("lineplot"));
+    await resolveFocusedTab(store, client, isResourceOf(lineplot.TYPE_RESOURCE_ID));
   });
 
   it("should open an index in a log", async () => {
