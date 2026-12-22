@@ -15,7 +15,6 @@ import { deep, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
-import { Color } from "@/color";
 import { Form } from "@/schematic/node/common/form";
 import type { FormProps } from "@/schematic/node/spec";
 import { Properties } from "@/vis/properties";
@@ -70,11 +69,32 @@ const TelemForm = ({ text, named }: ContentProps): ReactElement => {
   );
 };
 
+// The width is automatic until a person types one or drags the side of the readout.
+const WidthField = (): ReactElement => (
+  <Base.Field path={path.inlineSize} label="Width" padHelpText={false}>
+    {({ value, onChange }) => {
+      const auto = value == null;
+      const clear = (): void => onChange(undefined);
+      return (
+        <Input.Numeric
+          {...Form.VALUE_WIDTH_INPUT_PROPS}
+          value={value}
+          onChange={onChange}
+          onClear={clear}
+          // A drag with no width to start from would start at zero.
+          showDragHandle={!auto}
+          endContent={
+            auto ? <Input.AutoBadge /> : Form.VALUE_WIDTH_INPUT_PROPS.endContent
+          }
+        >
+          {!auto && <Input.AutoButton onClick={clear} />}
+        </Input.Numeric>
+      );
+    }}
+  </Base.Field>
+);
+
 export const ReadoutForm = ({ tab, onTabChange }: FormProps): ReactElement => {
-  const resolve = Color.useResolve();
-  const fill = resolve(
-    Base.useFieldValue(path.fillColor, { optional: true }) ?? undefined,
-  );
   const content = useContent();
   const tabs: Properties.TabKey[] = ["telemetry", "style", "label"];
   // Redlines color a number by its size, which text and the name of an entry have not.
@@ -88,12 +108,7 @@ export const ReadoutForm = ({ tab, onTabChange }: FormProps): ReactElement => {
             <Form.FillField />
             <Form.ColorField path={path.textColor} label="Text" />
             <Form.LevelSizeField />
-            <Base.NumericField
-              path={path.inlineSize}
-              label="Width"
-              padHelpText={false}
-              inputProps={Form.VALUE_WIDTH_INPUT_PROPS}
-            />
+            <WidthField />
           </Base.Section>
         </Base.Sections>
       </Tabs.Content>
@@ -104,7 +119,7 @@ export const ReadoutForm = ({ tab, onTabChange }: FormProps): ReactElement => {
         <TelemForm {...content} />
       </Tabs.Content>
       <Tabs.Content itemKey="redline">
-        <Value.RedlineForm path={path.redline} background={fill} />
+        <Value.RedlineForm path={path.redline} strip />
       </Tabs.Content>
     </Properties.Tabs>
   );

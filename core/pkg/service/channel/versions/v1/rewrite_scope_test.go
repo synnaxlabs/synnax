@@ -358,16 +358,80 @@ var _ = Describe("Rewriter", func() {
 			Expect(keptLines(res)).To(BeEmpty())
 		},
 		Entry("an inline stage",
-			program("flag => inline stage {\n\tMetrics -> log\n}\nMetrics := \"a\""),
-			"flag_2 => inline stage {\n\tMetrics -> log\n}\nMetrics := \"a\""),
+			program("flag => stage {\n\tMetrics -> log\n}\nMetrics := \"a\""),
+			"flag_2 => stage {\n\tMetrics -> log\n}\nMetrics := \"a\""),
 		Entry("an inline stage in a named sequence",
-			program("sequence main() {\n\tstage a {\n\t\tflag => inline stage {\n"+
+			program("sequence main() {\n\tstage a {\n\t\tflag => stage {\n"+
 				"\t\t\tMetrics -> log\n\t\t}\n\t}\n}\nMetrics := \"a\""),
-			"sequence main() {\n\tstage a {\n\t\tflag_2 => inline stage {\n"+
+			"sequence main() {\n\tstage a {\n\t\tflag_2 => stage {\n"+
 				"\t\t\tMetrics -> log\n\t\t}\n\t}\n}\nMetrics := \"a\""),
 		Entry("an inline sequence",
-			program("flag => inline sequence {\n\tMetrics -> log\n}\nMetrics := \"a\""),
-			"flag_2 => inline sequence {\n\tMetrics -> log\n}\nMetrics := \"a\""),
+			program("flag => sequence {\n\tMetrics -> log\n}\nMetrics := \"a\""),
+			"flag_2 => sequence {\n\tMetrics -> log\n}\nMetrics := \"a\""),
+	)
+
+	DescribeTable(
+		"Should rename each channel of a text that only an older version compiles",
+		func(ctx SpecContext, src, want string) {
+			Expect(errorsOf(ctx, program(src), w.Renames)).ToNot(BeEmpty())
+			Expect(MustSucceed(w.Rewrite(ctx, program(src))).Text).To(Equal(want))
+		},
+		Entry("a trigger",
+			"stage vent() {\n\t1.0 -> out\n}\nsequence main() {\n"+
+				"\tstage press {\n\t\tflag => vent\n\t\tMetrics -> out\n\t}\n"+
+				"\tstage b {\n\t\tMetrics -> out\n\t}\n}\nflag => main()",
+			"stage vent() {\n\t1.0 -> out_2\n}\nsequence main() {\n"+
+				"\tstage press {\n\t\tflag_2 => vent\n\t\tMetrics_2 -> out_2\n\t}\n"+
+				"\tstage b {\n\t\tMetrics_2 -> out_2\n\t}\n}\nflag_2 => main()"),
+		Entry("a comparison",
+			"stage vent() {\n\t1.0 -> out\n}\nsequence main() {\n"+
+				"\tstage press {\n\t\tMetrics > 5.0 => vent\n\t}\n}\nflag => main()",
+			"stage vent() {\n\t1.0 -> out_2\n}\nsequence main() {\n"+
+				"\tstage press {\n\t\tMetrics_2 > 5.0 => vent\n\t}\n}\n"+
+				"flag_2 => main()"),
+		Entry("a stage of a top-level flow",
+			"stage vent() {\n\t1.0 -> out\n}\nflag => stage {\n"+
+				"\tsensor > 5.0 => vent\n\tMetrics -> out\n}",
+			"stage vent() {\n\t1.0 -> out_2\n}\nflag_2 => stage {\n"+
+				"\tsensor_2 > 5.0 => vent\n\tMetrics_2 -> out_2\n}"),
+		Entry("a routing table",
+			"stage vent() {\n\t1.0 -> out\n}\nsequence main() {\n"+
+				"\tstage press {\n\t\tselect(Metrics > 5.0) -> {\n"+
+				"\t\t\ttrue: vent,\n\t\t\tfalse: next\n\t\t}\n\t\tsensor -> out\n"+
+				"\t}\n}",
+			"stage vent() {\n\t1.0 -> out_2\n}\nsequence main() {\n"+
+				"\tstage press {\n\t\tselect(Metrics_2 > 5.0) -> {\n"+
+				"\t\t\ttrue: vent,\n\t\t\tfalse: next\n\t\t}\n"+
+				"\t\tsensor_2 -> out_2\n\t}\n}"),
+		Entry("a chain through a function",
+			"func over(x f64) u8 {\n\treturn x > factor\n}\nstage vent() {\n"+
+				"\t1.0 -> out\n}\nsequence main() {\n\tstage press {\n"+
+				"\t\tMetrics -> over() => vent\n\t\tsensor -> out\n\t}\n}",
+			"func over(x f64) u8 {\n\treturn x > factor_2\n}\nstage vent() {\n"+
+				"\t1.0 -> out_2\n}\nsequence main() {\n\tstage press {\n"+
+				"\t\tMetrics_2 -> over() => vent\n\t\tsensor_2 -> out_2\n\t}\n}"),
+		Entry("a variable of the stage",
+			"stage vent() {\n\t1.0 -> out\n}\nv := vent()\nsequence main() {\n"+
+				"\tstage press {\n\t\tMetrics > 5.0 => v\n\t\tsensor -> out\n\t}\n}",
+			"stage vent() {\n\t1.0 -> out_2\n}\nv := vent()\n"+
+				"sequence main() {\n\tstage press {\n\t\tMetrics_2 > 5.0 => v\n"+
+				"\t\tsensor_2 -> out_2\n\t}\n}"),
+		Entry("an argument",
+			"stage vent() {\n\t1.0 -> out\n}\n"+
+				"sequence fill(limit f64, done stage) {\n\tstage open {\n"+
+				"\t\tMetrics > limit => done\n\t}\n}\nsequence main() {\n"+
+				"\tstage press {\n\t\tflag => fill(sensor, vent)\n\t}\n}",
+			"stage vent() {\n\t1.0 -> out_2\n}\n"+
+				"sequence fill(limit f64, done stage) {\n\tstage open {\n"+
+				"\t\tMetrics_2 > limit => done\n\t}\n}\nsequence main() {\n"+
+				"\tstage press {\n\t\tflag_2 => fill(sensor_2, vent)\n\t}\n}"),
+		Entry("a value below another line",
+			"sequence main() {\n\tstage press {\n\t\tMetrics -> out\n"+
+				"\t\tlimit := 5.0\n\t\tsensor > limit => next\n\t}\n\tstage b {\n"+
+				"\t\tsensor -> out\n\t}\n}",
+			"sequence main() {\n\tstage press {\n\t\tMetrics_2 -> out_2\n"+
+				"\t\tlimit := 5.0\n\t\tsensor_2 > limit => next\n\t}\n\tstage b {\n"+
+				"\t\tsensor_2 -> out_2\n\t}\n}"),
 	)
 
 	It(
@@ -376,12 +440,12 @@ var _ = Describe("Rewriter", func() {
 			ctx SpecContext,
 		) {
 			src := program(
-				"flag => inline stage {\n\tMetrics -> out\n}\nMetrics_2 := \"a\"",
+				"flag => stage {\n\tMetrics -> out\n}\nMetrics_2 := \"a\"",
 			)
 			Expect(errorsOf(ctx, src, w.Renames)).To(BeEmpty())
 			res := MustSucceed(w.Rewrite(ctx, src))
 			Expect(res.Text).To(Equal(
-				"flag_2 => inline stage {\n\t'Metrics_2' -> out_2\n}\nMetrics_2 := \"a\"",
+				"flag_2 => stage {\n\t'Metrics_2' -> out_2\n}\nMetrics_2 := \"a\"",
 			))
 			Expect(keptLines(res)).To(BeEmpty())
 			Expect(errorsOf(ctx, program(res.Text), upgraded)).To(BeEmpty())
