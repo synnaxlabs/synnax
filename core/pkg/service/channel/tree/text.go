@@ -380,6 +380,18 @@ func (s *Service) planSource(
 	if err != nil {
 		return holderText{}, false, err
 	}
+	misread, err := s.misread(
+		ctx,
+		snap,
+		ht.lookups,
+		c,
+		id,
+		scopeAt,
+		text.References(src, cfg),
+	)
+	if err != nil {
+		return holderText{}, false, err
+	}
 	var refused []text.Reference
 	if ht.edits, refused, err = text.EditPaths(
 		ctx,
@@ -387,7 +399,12 @@ func (s *Service) planSource(
 		cfg,
 		scopeAt,
 		parsed,
-		c.to,
+		func(ref text.Reference, ch *symbol.Symbol) (string, bool) {
+			if ch != nil && misread.Contains(channel.Key(ch.ID)) {
+				return "", false
+			}
+			return c.to(ref, ch)
+		},
 	); err != nil {
 		return holderText{}, false, err
 	}
@@ -414,6 +431,83 @@ func (s *Service) planSource(
 	}
 	ht.notes = slices.Sorted(maps.Keys(notes))
 	return ht, true, nil
+}
+
+// misread returns each top-level channel that c moves and whose name in refs, the
+// references of the text of the record id, resolver.BareGuard refuses. The name stands
+// for a channel in a folder that the record keeps, so an edit to the new path of the
+// top-level channel would let the text read it with no error.
+func (s *Service) misread(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	lookups *resolver.Lookups,
+	c change,
+	id resource.ID,
+	scopeAt func(line, column int) *symbol.Symbol,
+	refs []text.Reference,
+) (set.Set[channel.Key], error) {
+	var (
+		top  = make(map[channel.Key]string)
+		read = make(set.Set[channel.Key])
+	)
+	bind := func(r text.Reference) (channel.Key, error) {
+		ch, _, err := text.Bind(ctx, scopeAt(r.Line, r.Column), r.Name)
+		if ch == nil {
+			return 0, err
+		}
+		return channel.Key(ch.ID), err
+	}
+	inFolder := func(r text.Reference) bool {
+		return strings.Contains(r.Name.String(), ".")
+	}
+	for _, r := range refs {
+		if inFolder(r) {
+			continue
+		}
+		key, err := bind(r)
+		if err != nil {
+			return nil, err
+		}
+		if _, ok := c.channels[key]; ok {
+			top[key] = r.Name.String()
+		}
+	}
+	if len(top) == 0 {
+		return nil, nil
+	}
+	for _, r := range refs {
+		if !inFolder(r) {
+			continue
+		}
+		key, err := bind(r)
+		if err != nil {
+			return nil, err
+		}
+		read.Add(key)
+	}
+	keys, err := s.cfg.TextHolders[id.Type].Kept(ctx, snap, id)
+	if err != nil {
+		return nil, err
+	}
+	guard, err := resolver.NewBareGuard(
+		ctx,
+		s.cfg.Channel,
+		snap,
+		lookups,
+		nil,
+		keys,
+		nil,
+	)
+	if err != nil {
+		return nil, err
+	}
+	misread := make(set.Set[channel.Key])
+	for key, name := range top {
+		if guard.Refuses(name, key, read) {
+			misread.Add(key)
+		}
+	}
+	return misread, nil
 }
 
 // checkTexts returns the text plan of c against tx, under the write lock, from p. It
