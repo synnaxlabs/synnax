@@ -507,7 +507,7 @@ func (s *Service) NewTimedStream(
 	if err = s.checkTime(ctx, cfg, stored, virtualKeys); err != nil {
 		return nil, nil, err
 	}
-	if err = checkIndexTypes(cfg, stored); err != nil {
+	if err = checkStoredTypes(cfg, stored); err != nil {
 		return nil, nil, err
 	}
 	p := streamParts{cfg: cfg, stored: stored, virtual: virtual}
@@ -737,18 +737,36 @@ func (s *Service) openFree(p streamParts, withLeased bool) (StreamWriter, error)
 	return s.newFree(p.cfg.Mode, *p.cfg.Sync, a, group, g, release), nil
 }
 
-// checkIndexTypes checks that cfg.DataTypes names the type of each index channel of
-// stored that it names, since the data type of an index never changes.
-func checkIndexTypes(cfg Config, stored []channel.Channel) error {
+// checkStoredTypes checks that storage can open each channel of stored with the type
+// that cfg.DataTypes names for it. The data type of an index never changes, and Cesium
+// has no segment format for video.
+func checkStoredTypes(cfg Config, stored []channel.Channel) error {
 	for _, ch := range stored {
-		if dt, ok := cfg.DataTypes[ch.Key()]; ok && ch.IsIndex && dt != ch.DataType {
-			return validate.PathedError(channel.Error{Key: ch.Key(), Err: errors.Wrapf(
+		dt, ok := cfg.DataTypes[ch.Key()]
+		if !ok {
+			continue
+		}
+		var err error
+		switch {
+		case ch.IsIndex && dt != ch.DataType:
+			err = errors.Wrapf(
 				validate.ErrValidation,
 				"is an index of type %s, so the writer cannot write it as %s",
 				ch.DataType,
 				dt,
-			)}, "data_types")
+			)
+		case dt == telem.VideoT:
+			err = errors.Wrap(
+				validate.ErrValidation,
+				"is not virtual, so the writer cannot write it as video",
+			)
+		default:
+			continue
 		}
+		return validate.PathedError(
+			channel.Error{Key: ch.Key(), Err: err},
+			"data_types",
+		)
 	}
 	return nil
 }

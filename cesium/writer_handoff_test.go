@@ -14,6 +14,8 @@ import (
 	"maps"
 	"math/rand/v2"
 	"slices"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -38,15 +40,17 @@ var _ = Describe("Handoff", func() {
 		syncs       *atomic.Int64
 		clock, data cesium.ChannelKey
 		dataTypes   map[cesium.ChannelKey]telem.DataType
+		// files is the file system of db.
+		files fs.FS
 	)
 	BeforeEach(func() {
-		DeferCleanup(func() { db, syncs, dataTypes = nil, nil, nil })
+		DeferCleanup(func() { db, syncs, dataTypes, files = nil, nil, nil, nil })
 	})
 	BeforeEach(func(ctx SpecContext) {
-		syncs = &atomic.Int64{}
+		syncs, files = &atomic.Int64{}, fs.NewMem()
 		db = mustOpenDBOnFS(
 			ctx,
-			segmentSyncFS{FS: fs.NewMem(), syncs: syncs},
+			segmentSyncFS{FS: files, syncs: syncs},
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		)
 		clock, data = GenerateChannelKey(), GenerateChannelKey()
@@ -113,6 +117,93 @@ var _ = Describe("Handoff", func() {
 		Expect(from.Close(ctx)).To(Succeed())
 		return w
 	}
+	// segmentsOf returns the names of the segment files of key.
+	segmentsOf := func(key cesium.ChannelKey) []string {
+		GinkgoHelper()
+		return slices.DeleteFunc(
+			entryNames(files, strconv.Itoa(int(key))),
+			func(name string) bool { return !strings.HasSuffix(name, ".seg") },
+		)
+	}
+
+	DescribeTable(
+		"Should start a new segment only for a write before the last stamp of the open one",
+		func(ctx SpecContext, start, first telem.TimeStamp, segments int) {
+			keys := []cesium.ChannelKey{clock, data}
+			write := func(w *cesium.Writer, at telem.TimeStamp) {
+				GinkgoHelper()
+				mustWrite(ctx, w, telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(at, at+1), telem.NewSeriesV[int64](1, 2),
+				}))
+				MustSucceed2(w.Commit(ctx, nil))
+			}
+			w := handoff(ctx, committedFirst(ctx, keys...), next(keys...))
+			write(w, 20)
+			write(w, 22)
+			Expect(w.Close(ctx)).To(Succeed())
+			cfg := config(keys...)
+			cfg.Start = start * telem.SecondTS
+			w = MustSucceed(db.OpenWriter(ctx, cfg))
+			write(w, first)
+			Expect(w.SyncDue()).To(HaveLen(segments - 1))
+			write(w, first+2)
+			Expect(w.Close(ctx)).To(Succeed())
+			for _, key := range keys {
+				Expect(segmentsOf(key)).To(HaveLen(segments))
+				Expect(stored(ctx, key)).To(BeEquivalentTo(12))
+			}
+		},
+		Entry("when the stamps only rise", telem.TimeStamp(30), telem.TimeStamp(30), 1),
+		Entry("when the first write comes before the start of its writer",
+			telem.TimeStamp(30), telem.TimeStamp(2), 2),
+	)
+
+	DescribeTable(
+		"Should start a new segment of a channel that comes back with later samples in "+
+			"the middle of a stretch",
+		func(ctx SpecContext, back func(SpecContext, *cesium.Writer, *cesium.Writer)) {
+			later := config(clock)
+			later.Start = 100 * telem.SecondTS
+			times := MustSucceed(db.OpenWriter(ctx, later))
+			mustWrite(ctx, times, telem.UnaryFrame(
+				clock,
+				telem.NewSeriesSecondsTSV(100, 101),
+			))
+			MustSucceed2(times.Commit(ctx, nil))
+			Expect(times.Close(ctx)).To(Succeed())
+
+			w := committedFirst(ctx, clock, data)
+			later = config(data)
+			later.Start, later.Inheriting = 100*telem.SecondTS, true
+			other := MustSucceed(db.OpenWriter(ctx, later))
+			Expect(db.Handoff(ctx, clock, w, other)).To(Succeed())
+			mustWrite(ctx, other, telem.UnaryFrame(
+				data,
+				telem.NewSeriesV[int64](100, 101),
+			))
+			MustSucceed2(other.Commit(ctx, nil))
+			back(ctx, other, w)
+			mustWrite(ctx, w, telem.MultiFrame(
+				[]cesium.ChannelKey{clock, data},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(14),
+					telem.NewSeriesV[int64](5),
+				},
+			))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(segmentsOf(data)).To(HaveLen(2))
+			Expect(stored(ctx, data)).To(BeEquivalentTo(7))
+		},
+		Entry("by a handoff", func(ctx SpecContext, other, w *cesium.Writer) {
+			Expect(db.Handoff(ctx, clock, other, w)).To(Succeed())
+			Expect(other.Close(ctx)).To(Succeed())
+		}),
+		Entry("by a close", func(ctx SpecContext, other, _ *cesium.Writer) {
+			Expect(other.Close(ctx)).To(Succeed())
+		}),
+	)
+
 	DescribeTable(
 		"Should let a waiting writer go on after a writer that got the channels back and "+
 			"committed nothing",

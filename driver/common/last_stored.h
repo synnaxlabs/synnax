@@ -99,7 +99,7 @@ inline std::pair<std::optional<x::telem::Timestamp>, x::errors::Error> last_stor
 /// @brief returns the last sample of series, with its alignment and clock. series must
 /// not be empty.
 inline x::telem::Series last_of(const x::telem::Series &series) {
-    const auto type = series.data_type();
+    const auto &type = series.data_type();
     const auto last = series.size() - 1;
     auto out = type.is_variable() ? x::telem::Series(series.at<std::string>(-1), type)
                                   : x::telem::Series(type, 1);

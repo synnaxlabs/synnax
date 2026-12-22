@@ -25,9 +25,10 @@ import (
 // or SyncClock can run beside one other call.
 //
 // Commit neither syncs a file nor waits for the log. When a commit seals a full
-// segment, or its records fill a log entry, SyncDue fires. A caller whose writes can
-// fill a segment must then call Sync: until a Sync, the files of the sealed segments
-// stay open and the full entries stay in memory, up to Close.
+// segment, a write of earlier stamps seals one, or the records of a commit fill a log
+// entry, SyncDue fires. A caller whose writes can seal a segment must then call Sync:
+// until a Sync, the files of the sealed segments stay open and the full entries stay in
+// memory, up to Close.
 //
 // The first error breaks the writer: every later call returns that error, and Close
 // returns it after it releases the writer. The end of ctx in a wait for stamps does not
@@ -186,7 +187,7 @@ func (w *Writer) SyncClock(ctx context.Context, clock ChannelKey) error {
 }
 
 // SyncDue returns a channel that receives a value when the writer holds work that only
-// a Sync releases: a segment that a commit sealed, or log records that fill an entry.
+// a Sync releases: a sealed segment, or log records that fill an entry.
 // It holds one value at most, and a Sync after a receive releases all of the work.
 func (w *Writer) SyncDue() <-chan struct{} { return w.due }
 

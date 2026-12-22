@@ -11,7 +11,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from scripts_common import stub_env
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "runner_core_source.sh"
 
@@ -34,12 +34,7 @@ printf '%s' "$REDIRECT"
 def source(
     tmp_path: Path, core: str, ids: tuple[int, ...] = (), redirect: str = LINK
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    for name, body in (("gh", GH), ("curl", CURL)):
-        tool = bin_dir / name
-        tool.write_text(body)
-        tool.chmod(0o755)
+    bin_dir = write_stubs(tmp_path / "bin", {"gh": GH, "curl": CURL})
     ids_file = tmp_path / "ids"
     ids_file.write_text("".join(f"{i}\n" for i in ids))
     log = tmp_path / "log"

@@ -279,6 +279,7 @@ protected:
     /// @returns a drainer that reaches the Core through pipe and commits each frame.
     [[nodiscard]] std::unique_ptr<Drainer> drainer_through(const CorePipe &pipe) const {
         auto cfg = test_client_config();
+        cfg.host = "127.0.0.1";
         cfg.port = pipe.port;
         return std::make_unique<Drainer>(DrainerConfig{
             .spool = this->spool,
