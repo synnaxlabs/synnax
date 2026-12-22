@@ -46,12 +46,12 @@ class TestCheckRoundTrips:
             _Loop().check_round_trips(flips, start=0, end=int(flips[-1]))
         assert str(err.value) == (
             "A round trip took 90ms for round_trip, over 50ms. It began 30ms after the "
-            "first sample, as round trip 2 of 33"
+            "start of the check, as round trip 2 of 33"
         )
 
     def test_should_report_a_loop_that_stops(self) -> None:
         flips = _flips(*[10] * 30)
-        with pytest.raises(AssertionError, match="It began 320ms .* trip 31 of 31"):
+        with pytest.raises(AssertionError, match=r"It began 320ms .* trip 31 of 31"):
             _Loop().check_round_trips(flips, start=0, end=int(flips[-1]) + 60 * _MS)
 
     def test_should_record_when_the_worst_round_trip_began(self) -> None:

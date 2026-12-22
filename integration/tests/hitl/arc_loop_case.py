@@ -135,7 +135,7 @@ class ArcLoopCase(ArcCase):
         """Fails unless the first of flips comes within first_within of start, and no
         round trip, nor the time from the last flip to end, takes longer than
         max_round_trip. Records the round trips in metrics, under names that start with
-        name."""
+        name. The time at which the longest one began counts from start."""
         if len(flips) < _MIN_FLIPS:
             self.fail(f"{self.input_channel} flipped {len(flips)} times for {name}")
         if (late := sy.TimeSpan(int(flips[0]) - start)) > first_within:
@@ -154,7 +154,7 @@ class ArcLoopCase(ArcCase):
         if worst > self.max_round_trip:
             self.fail(
                 f"A round trip took {worst} for {name}, over {self.max_round_trip}. "
-                f"It began {since} after the first sample, as round trip "
+                f"It began {since} after the start of the check, as round trip "
                 f"{longest + 1} of {len(waits)}"
             )
 
