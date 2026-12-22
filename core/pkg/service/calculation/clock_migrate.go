@@ -305,7 +305,7 @@ func (p *clockPass) explain(
 	if len(reads) > 1 {
 		differ = " Its times can differ from the times in the earlier version."
 	}
-	woken, err := p.woken(ctx, r.index.Key(), timed.Output, uses)
+	woken, both, err := p.woken(ctx, r.index.Key(), timed.Output, uses)
 	if err != nil {
 		return err
 	}
@@ -319,6 +319,15 @@ func (p *clockPass) explain(
 				"function.",
 			name,
 			strings.Join(woken, ", "),
+		)
+	}
+	if len(both) > 0 {
+		variant = status.VariantWarning
+		wakes += fmt.Sprintf(
+			" These use `%s` too: %s. The two channels now come one after the other, "+
+				"so a statement that waits for both can act twice for each sample.",
+			name,
+			strings.Join(both, ", "),
 		)
 	}
 	return p.statuses.Set(ctx, &Status{
@@ -341,14 +350,16 @@ func (p *clockPass) explain(
 // woken returns the name of each Arc and task that uses index and does not use output,
 // the channel that it timed, with the tasks that start each Arc. A v0.62 Core sent the
 // times only while something read output, so these can get samples that they did not.
+// both names the Arcs that use the two channels. A v0.62 Core sent the two in one
+// frame, so a statement that waits for both acted once for each sample.
 func (p *clockPass) woken(
 	ctx context.Context,
 	index, output channel.Key,
 	uses []gorp.DeleteEffect,
-) ([]string, error) {
+) (woken, both []string, err error) {
 	_, held, err := p.svc.channels.PlanDelete(ctx, p.tx, channel.Keys{output})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	reads := set.New[gorp.Target]()
 	for _, e := range slices.Concat(
@@ -361,16 +372,19 @@ func (p *clockPass) woken(
 	for _, u := range p.Uses[output] {
 		reads.Add(u.Holder)
 	}
-	var out []string
 	for _, u := range p.Uses[index] {
-		if u.Holder.Table != string(resource.TypeArc) || reads.Contains(u.Holder) {
+		if u.Holder.Table != string(resource.TypeArc) {
 			continue
 		}
 		words := u.Record + " " + u.At
 		if len(u.Starts) > 0 {
 			words += " (started by `" + strings.Join(u.Starts, "`, `") + "`)"
 		}
-		out = append(out, words)
+		if reads.Contains(u.Holder) {
+			both = append(both, words)
+		} else {
+			woken = append(woken, words)
+		}
 	}
 	for _, e := range uses {
 		if p.RecordOf(e.Holder).Type != resource.TypeTask || reads.Contains(e.Holder) {
@@ -378,12 +392,13 @@ func (p *clockPass) woken(
 		}
 		words, err := p.Name(ctx, p.tx, e.Holder)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		out = append(out, words)
+		woken = append(woken, words)
 	}
-	slices.Sort(out)
-	return slices.Compact(out), nil
+	slices.Sort(woken)
+	slices.Sort(both)
+	return slices.Compact(woken), slices.Compact(both), nil
 }
 
 // unlist takes the index of r out of the list of each of streams, and tells a person.

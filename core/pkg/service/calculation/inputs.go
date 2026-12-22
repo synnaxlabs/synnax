@@ -90,7 +90,10 @@ func calculationReads(
 	c Calculation,
 ) (channel.Keys, error) {
 	reads, err := expressionReads(ctx, analyzer, c)
-	return append(reads, resets(c.Operations)...), err
+	if err != nil {
+		return nil, err
+	}
+	return append(reads, resets(c.Operations)...), nil
 }
 
 // expressionReads returns the channels that the expression of c reads. The analysis
