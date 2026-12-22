@@ -1254,27 +1254,15 @@ TEST_F(TestScanTask, testRecordsFailureIsPartialScan) {
 /// by URI, and keep the binding of a namespace the server does not list parked.
 TEST_F(TestScanTask, testHealthCheckResolvesParkedBindings) {
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    const auto index = ASSERT_NIL_P(
-        client->channels
-            .create(make_unique_channel_name("index"), x::telem::TIMESTAMP_T, 0, true)
+    const auto read_ch = ASSERT_NIL_P(
+        client->channels.create(make_unique_channel_name("read"), x::telem::FLOAT64_T)
     );
-    const auto read_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("read"),
-        x::telem::FLOAT64_T,
-        index.key,
-        false
-    ));
-    const auto write_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("write"),
-        x::telem::FLOAT64_T,
-        index.key,
-        false
-    ));
+    const auto write_ch = ASSERT_NIL_P(
+        client->channels.create(make_unique_channel_name("write"), x::telem::FLOAT64_T)
+    );
     const auto missing_ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("missing"),
-        x::telem::FLOAT64_T,
-        index.key,
-        false
+        x::telem::FLOAT64_T
     ));
     srv::Server server{
         .rack = rack.key,
@@ -1325,22 +1313,12 @@ TEST_F(TestScanTask, testHealthCheckResolvesParkedBindings) {
 /// Core refuses its resolve.
 TEST_F(TestScanTask, testHealthCheckKeepsRefusedResolveParked) {
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    const auto index = ASSERT_NIL_P(
-        client->channels
-            .create(make_unique_channel_name("index"), x::telem::TIMESTAMP_T, 0, true)
+    const auto read_ch = ASSERT_NIL_P(
+        client->channels.create(make_unique_channel_name("read"), x::telem::FLOAT64_T)
     );
-    const auto read_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("read"),
-        x::telem::FLOAT64_T,
-        index.key,
-        false
-    ));
-    const auto parked_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("parked"),
-        x::telem::FLOAT64_T,
-        index.key,
-        false
-    ));
+    const auto parked_ch = ASSERT_NIL_P(
+        client->channels.create(make_unique_channel_name("parked"), x::telem::FLOAT64_T)
+    );
     srv::Server server{
         .rack = rack.key,
         .name = "Duplicate Server",

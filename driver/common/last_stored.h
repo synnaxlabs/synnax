@@ -27,40 +27,6 @@
 #include "x/cpp/telem/telem.h"
 
 namespace driver::common {
-/// @brief reads the last timestamp stored in an index channel.
-/// @param index the key of the index channel.
-/// @param canceler ends the read from another thread with x::errors::CANCELLED.
-/// @returns the timestamp, or nothing when the channel holds no data, and the error of
-/// the read.
-inline std::pair<std::optional<x::telem::Timestamp>, x::errors::Error> last_stored(
-    const synnax::framer::Client &client,
-    const synnax::channel::Key index,
-    const std::shared_ptr<freighter::Canceler> &canceler = nullptr
-) {
-    auto [it, open_err] = client.open_iterator(
-        {
-            .channels = {index},
-            .bounds = {x::telem::Timestamp(0), x::telem::TIMESTAMP_MAX},
-            .chunk_size = 1,
-        },
-        canceler
-    );
-    if (open_err) return {std::nullopt, open_err};
-    std::optional<x::telem::Timestamp> last;
-    auto [ok, err] = it.seek_le(x::telem::TIMESTAMP_MAX);
-    if (ok && !err) std::tie(ok, err) = it.prev();
-    if (ok && !err)
-        for (const auto &[_, series]: it.value)
-            if (!series.empty()) {
-                const auto time = series.at<x::telem::Timestamp>(-1);
-                last = last.has_value() ? std::max(last.value(), time) : time;
-            }
-    const auto close_err = it.close();
-    if (!err) err = close_err;
-    if (err) return {std::nullopt, err};
-    return {last, x::errors::NIL};
-}
-
 /// @brief returns the stamps of the samples of series, a series of channel in frame, or
 /// nothing when frame holds no stamp for one of them. They are in the time of the clock
 /// of series that holds its alignments. A series of an index holds its own stamps.
@@ -92,6 +58,42 @@ inline std::optional<x::telem::Series> stamps_of(
     out->alignment = series.alignment;
     out->clock = series.clock;
     return out;
+}
+
+/// @brief reads the time of the last sample stored in any of the channels.
+/// @param channels the keys of the channels, at least one, which can be index channels.
+/// @param canceler ends the read from another thread with x::errors::CANCELLED.
+/// @returns the timestamp, or nothing when no channel holds data, and the error of the
+/// read.
+inline std::pair<std::optional<x::telem::Timestamp>, x::errors::Error> last_stored(
+    const synnax::framer::Client &client,
+    const std::vector<synnax::channel::Key> &channels,
+    const std::shared_ptr<freighter::Canceler> &canceler = nullptr
+) {
+    auto [it, open_err] = client.open_iterator(
+        {
+            .channels = channels,
+            .bounds = {x::telem::Timestamp(0), x::telem::TIMESTAMP_MAX},
+            .chunk_size = 1,
+        },
+        canceler
+    );
+    if (open_err) return {std::nullopt, open_err};
+    std::optional<x::telem::Timestamp> last;
+    auto [ok, err] = it.seek_le(x::telem::TIMESTAMP_MAX);
+    if (ok && !err) std::tie(ok, err) = it.prev();
+    if (ok && !err)
+        for (const auto &[key, series]: it.value) {
+            if (series.empty()) continue;
+            const auto stamps = stamps_of(it.value, key, series);
+            if (!stamps.has_value()) continue;
+            const auto time = stamps->at<x::telem::Timestamp>(-1);
+            last = last.has_value() ? std::max(last.value(), time) : time;
+        }
+    const auto close_err = it.close();
+    if (!err) err = close_err;
+    if (err) return {std::nullopt, err};
+    return {last, x::errors::NIL};
 }
 
 /// @brief returns the last sample of series, with its alignment and clock. series must

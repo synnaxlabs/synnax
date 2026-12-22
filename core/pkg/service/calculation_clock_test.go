@@ -529,13 +529,13 @@ var _ = Describe("Calculation clock upgrade", func() {
 		GinkgoHelper()
 		write(ctx, func(tx gorp.Tx) error {
 			w := old.layer.Task.NewWriter(tx)
-			for name, starts := range map[string]bool{"first": true, "second": false} {
+			for _, name := range []string{"first", "second"} {
 				if err := w.Create(ctx, &task.Task{
 					Name: name,
 					Type: "arc",
 					Config: msgpack.EncodedJSON{
 						"arc_key":    key.String(),
-						"auto_start": starts,
+						"auto_start": name == "first",
 					},
 				}); err != nil {
 					return err

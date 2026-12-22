@@ -205,6 +205,32 @@ var _ = Describe("Stamps that repeat or fall", func() {
 		}))
 	})
 
+	DescribeTable(
+		"Should pair the samples of a repeated stamp of an earlier gap on one "+
+			"clock",
+		func(domains []uint32, at []float64) {
+			j := newJoin(2, 0, 0)
+			want := make([]sample, len(at))
+			next := make(map[uint32]uint32)
+			for d, domain := range domains {
+				a := telem.NewAlignment(domain, next[domain])
+				next[domain]++
+				want[d] = sample{at[d], a, []float64{float64(d), float64(10 * d)}}
+				for i, v := range want[d].values {
+					Expect(j.Push(i, values(v), stamps(a, at[d]))).To(Succeed())
+				}
+			}
+			var out join.Output
+			j.Next(telem.TimeStampMax, &out)
+			got, _ := samples(out)
+			Expect(got).To(Equal(want))
+		},
+		Entry("with more samples after it than it has",
+			[]uint32{9, 9, 9, 8, 8, 8, 8}, []float64{5, 5, 5, 6, 7, 8, 9}),
+		Entry("when the next sample is at the same stamp",
+			[]uint32{9, 9, 8, 8}, []float64{5, 5, 5, 6}),
+	)
+
 	It("Should give the last text at a repeated stamp", func() {
 		j := MustSucceed(join.New(join.Config{
 			Inputs: inputsOf([]telem.DataType{telem.Float64T, telem.StringT}),
