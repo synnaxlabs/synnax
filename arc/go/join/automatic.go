@@ -89,6 +89,9 @@ type auto struct {
 	running, unknown []running
 	// newest is a buffer for the inputs that hold the newest sample on each clock.
 	newest []int
+	// counted is a buffer for the samples that the number of an output counts.
+	counted []sample
+	reads   map[uint32][]uint32
 }
 
 // timed is the timing of an input of a join with no primary.
@@ -100,9 +103,13 @@ type timed struct {
 	arrivals median
 	arrived  telem.TimeStamp
 	pushed   bool
-	// alignment and clock are those of the held sample.
-	alignment telem.Alignment
+	held     sample
+}
+
+// sample is what the number of an output takes from a sample.
+type sample struct {
 	clock     uint32
+	alignment telem.Alignment
 }
 
 // running is an input that is fast.
@@ -129,6 +136,7 @@ func (j *Join) automate(cfg Config) error {
 		now:    cfg.Now,
 		passed: telem.TimeStampMin,
 		until:  telem.TimeStampMin,
+		reads:  cfg.Reads,
 	}
 	if a.to == 0 {
 		a.to = telem.TimeStampMax
@@ -279,7 +287,7 @@ func (j *Join) passAll(stamp telem.TimeStamp) {
 		}
 		t := &j.auto.inputs[i]
 		k, _ = t.samples.through(in, stamp)
-		t.alignment, t.clock = in.alignments[k-1], in.clocks[k-1]
+		t.held = sample{clock: in.clocks[k-1], alignment: in.alignments[k-1]}
 		in.skip(k - in.first)
 	}
 	j.auto.passed = stamp
@@ -372,8 +380,14 @@ func prefix[T comparable](a, b []T) int {
 // emitTogether joins the next n samples of the inputs, which together counted.
 func (j *Join) emitTogether(n int, out *Output) {
 	a, first := j.auto, j.inputs[0]
+	a.counted = append(a.counted[:0], sample{
+		clock:     first.clocks[first.first],
+		alignment: first.alignments[first.first],
+	})
+	alignment := numberOf(a.counted)
+	// The samples past the last sample index of the domain are for the next call.
+	n = int(min(int64(n), 1<<32-int64(alignment.SampleIndex())))
 	stamps := first.stamps[first.first : first.first+n]
-	alignment := j.numberOf(first.alignments[first.first], len(j.inputs))
 	if !j.joined || alignment != j.last+1 || len(out.Runs) == 0 {
 		j.startRun(out, alignment, stamps[0])
 	}
@@ -389,8 +403,10 @@ func (j *Join) emitTogether(n int, out *Output) {
 		values.Data = append(values.Data, in.data[start:start+n*in.density]...)
 		t := &a.inputs[i]
 		t.samples.extend(in.heldStamp, in.full, stamps)
-		t.alignment = in.alignments[in.first+n-1]
-		t.clock = in.clocks[in.first+n-1]
+		t.held = sample{
+			clock:     in.clocks[in.first+n-1],
+			alignment: in.alignments[in.first+n-1],
+		}
 		in.skip(n)
 	}
 	a.passed = first.heldStamp
@@ -473,7 +489,7 @@ func (j *Join) onOneClock(stamp telem.TimeStamp) bool {
 		if in.arrivalTimed {
 			continue
 		}
-		clock := j.auto.inputs[i].clock
+		clock := j.auto.inputs[i].held.clock
 		for k := in.first; k < len(in.stamps) && in.stamps[k] <= stamp; k++ {
 			clock = in.clocks[k]
 		}
@@ -504,19 +520,16 @@ func first(rs []running, least telem.TimeSpan) running {
 // leads, or of one with no lead for -1.
 func (j *Join) number(place int) telem.Alignment {
 	a := j.auto
+	a.newest, a.counted = a.newest[:0], a.counted[:0]
 	if place >= 0 {
-		return j.numberOf(a.inputs[place].alignment, place)
+		a.counted = append(a.counted, a.inputs[place].held)
+		return numberOf(a.counted)
 	}
-	a.newest = a.newest[:0]
 	for i, in := range j.inputs {
 		if in.arrivalTimed {
 			continue
 		}
-		at, found := slices.BinarySearchFunc(
-			a.newest,
-			a.inputs[i].clock,
-			func(k int, clock uint32) int { return cmp.Compare(a.inputs[k].clock, clock) },
-		)
+		at, found := a.newestOn(a.inputs[i].held.clock)
 		switch {
 		case !found:
 			a.newest = slices.Insert(a.newest, at, i)
@@ -524,36 +537,71 @@ func (j *Join) number(place int) telem.Alignment {
 			a.newest[at] = i
 		}
 	}
-	if len(a.newest) == 1 {
-		return j.numberOf(a.inputs[a.newest[0]].alignment, len(j.inputs))
-	}
-	var (
-		hash    uint64 = 14695981039346656037
-		samples uint32
-		leading telem.Alignment
-	)
 	for _, i := range a.newest {
-		in := a.inputs[i]
-		for _, word := range [...]uint32{in.clock, in.alignment.DomainIndex()} {
-			hash = (hash ^ uint64(word)) * 1099511628211
+		if !j.covered(i) {
+			a.counted = append(a.counted, a.inputs[i].held)
 		}
-		samples += in.alignment.SampleIndex()
-		leading |= in.alignment & leadingBit
 	}
-	places := uint32(len(j.inputs) + 2)
-	domain := uint32(hash>>32) % (telem.LeadingDomain / places)
-	return leading | telem.NewAlignment(
-		domain*places+places-1,
-		uint32(hash)&(telem.LeadingDomain-1)+samples,
-	)
+	return numberOf(a.counted)
 }
 
-// numberOf returns the alignment at place of an output whose number is from the sample
-// at alignment.
-func (j *Join) numberOf(alignment telem.Alignment, place int) telem.Alignment {
-	domain := alignment.DomainIndex()*uint32(len(j.inputs)+2) + uint32(place)
-	return telem.NewAlignment(domain, alignment.SampleIndex())&^leadingBit |
-		alignment&leadingBit
+// newestOn returns the position in newest of the input on clock, and true when newest
+// holds one.
+func (a *auto) newestOn(clock uint32) (int, bool) {
+	return slices.BinarySearchFunc(a.newest, clock, func(i int, clock uint32) int {
+		return cmp.Compare(a.inputs[i].held.clock, clock)
+	})
+}
+
+// covered reports whether the number of another input already tells the held sample of
+// input i: the other one is a calculation that reads the clock of i, and its held
+// sample is as new or newer.
+func (j *Join) covered(i int) bool {
+	a := j.auto
+	clock := a.inputs[i].held.clock
+	for _, k := range a.newest {
+		if by := a.inputs[k].held.clock; by != clock &&
+			slices.Contains(a.reads[by], clock) &&
+			j.inputs[k].heldStamp >= j.inputs[i].heldStamp {
+			return true
+		}
+	}
+	return false
+}
+
+// numberOf returns the alignment of an output that counted makes, in the order of
+// their clocks. Its domain is a hash of their clocks and domains, so it changes when
+// one of them does, and its sample index steps with each of theirs.
+func numberOf(counted []sample) telem.Alignment {
+	var (
+		hash    uint64 = 14695981039346656037
+		samples uint64
+		leading telem.Alignment
+	)
+	// FNV-1a over 32 bit words.
+	add := func(word uint32) { hash = (hash ^ uint64(word)) * 1099511628211 }
+	for _, s := range counted {
+		add(s.clock)
+		add(s.alignment.DomainIndex())
+		samples += uint64(s.alignment.SampleIndex())
+		leading |= s.alignment & leadingBit
+	}
+	domain := mix(hash)
+	samples += domain & (1<<28 - 1)
+	// Past the last sample index, a new domain starts at index 0.
+	if carry := uint32(samples >> 32); carry > 0 {
+		add(carry)
+		domain = mix(hash)
+	}
+	return leading | telem.NewAlignment(uint32(domain>>33), uint32(samples))
+}
+
+// mix returns h with each of its bits spread over all of them, by the last steps of
+// splitmix64: keys that are near give hashes that are near without it.
+func mix(h uint64) uint64 {
+	h = (h ^ h>>30) * 0xbf58476d1ce4e5b9
+	h = (h ^ h>>27) * 0x94d049bb133111eb
+	return h ^ h>>31
 }
 
 // median holds the last intervals.

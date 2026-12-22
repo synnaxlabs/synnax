@@ -60,6 +60,12 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to telem.TimeStampMax.
 	To telem.TimeStamp
+	// Reads holds, for the clock of each input that is a calculation, the clocks of the
+	// inputs that it reads, at any level. A join with no primary counts a sample once
+	// in the alignment of an output when such an input holds a value from it.
+	//
+	// [OPTIONAL] - Defaults to none.
+	Reads map[uint32][]uint32
 	// Now returns the time at which samples arrive, by which a live join with no
 	// primary finds that an input stopped.
 	//
