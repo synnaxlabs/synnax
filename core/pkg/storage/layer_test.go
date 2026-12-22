@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
@@ -69,10 +70,11 @@ var _ = Describe("storage", func() {
 	) {
 		kvFS, tsFS := vfs.NewMem(), xfs.NewMem()
 		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname: "data",
-			Version: "0.0.0",
-			KVFS:    kvFS,
-			TSFS:    tsFS,
+			Dirname:     "data",
+			Version:     "0.0.0",
+			KVFS:        kvFS,
+			TSFS:        tsFS,
+			LogFileSize: LogFileSize,
 		}))
 		StartRun(l.Run)
 		write(ctx, l, 1, indexCh.Key)
@@ -93,10 +95,11 @@ var _ = Describe("storage", func() {
 		open := func(fs *fault.FS) *storage.Layer {
 			GinkgoHelper()
 			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
-				Dirname: path.Join("parent", "data"),
-				Version: "0.0.0",
-				KVFS:    pebblefs.New(fs),
-				TSFS:    fs,
+				Dirname:     path.Join("parent", "data"),
+				Version:     "0.0.0",
+				KVFS:        pebblefs.New(fs),
+				TSFS:        fs,
+				LogFileSize: LogFileSize,
 			}))
 			StartRun(l.Run)
 			return l
@@ -129,6 +132,7 @@ var _ = Describe("storage", func() {
 			KVFS:         vfs.NewMem(),
 			TSFS:         tsFS,
 			ErrorHandler: func(err error) { errs <- err },
+			LogFileSize:  LogFileSize,
 		}))
 		StartRun(l.Run)
 		write(ctx, l, 1, indexCh.Key)
@@ -193,6 +197,7 @@ var _ = Describe("storage", func() {
 			Version:         "0.0.0",
 			KVFS:            vfs.NewMem(),
 			TSFS:            syncFailFS{FS: xfs.NewMem(), dir: "data"},
+			LogFileSize:     LogFileSize,
 		}))
 		entries := logs.FilterMessage("failed to sync storage directory").All()
 		Expect(entries).To(HaveLen(1))
@@ -299,16 +304,18 @@ var _ = Describe("storage", func() {
 				KVFS:             vfs.NewMem(),
 				TSFS:             xfs.NewMem(),
 				LogDeleteReserve: 32 << 10,
+				LogFileSize:      LogFileSize,
 			})).Error().To(MatchError(ContainSubstring("log delete reserve 32768")))
 		})
 
 	It("Should refuse a negative part size", func(ctx SpecContext) {
 		Expect(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname:  "data",
-			Version:  "0.0.0",
-			KVFS:     vfs.NewMem(),
-			TSFS:     xfs.NewMem(),
-			PartSize: -1,
+			Dirname:     "data",
+			Version:     "0.0.0",
+			KVFS:        vfs.NewMem(),
+			TSFS:        xfs.NewMem(),
+			PartSize:    -1,
+			LogFileSize: LogFileSize,
 		})).Error().To(MatchError(
 			ContainSubstring("part_size: must be greater than or equal to 0"),
 		))
@@ -487,8 +494,9 @@ var _ = Describe("storage", func() {
 			// fire while files are still open and fail RemoveAll on Windows.
 			DeferCleanup(func() { Expect(os.RemoveAll(tempDir)).To(Succeed()) })
 			cfg = storage.LayerConfig{
-				Dirname: filepath.Join(tempDir, "storage"),
-				Version: "0.0.0",
+				Dirname:     filepath.Join(tempDir, "storage"),
+				Version:     "0.0.0",
+				LogFileSize: LogFileSize,
 			}
 		})
 		Describe("Acquiring a lock", func() {

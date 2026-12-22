@@ -595,7 +595,7 @@ export const Form = ({
         <StyleForm nodeKey={nodeKey} onBuiltinChange={onBuiltinChange} />
       </Tabs.Content>
       <Tabs.Content itemKey="label">
-        <NodeForm.LabelSections showOuterCenter={inside} />
+        <NodeForm.LabelSections inside={inside} />
       </Tabs.Content>
     </Properties.Tabs>
   );

@@ -19,6 +19,7 @@ cc_library(
     # cpp-httplib's TLS system-cert loading calls Apple's Security framework on macOS.
     linkopts = select({
         "@platforms//os:macos": [
+            "-framework CFNetwork",
             "-framework CoreFoundation",
             "-framework Security",
         ],

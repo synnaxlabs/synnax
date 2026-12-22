@@ -117,11 +117,11 @@ describe("deepMerge", () => {
       })
       .refine((v) => v.a > 0, {
         path: ["a"],
-        message: "a must be greater than 0",
+        error: "a must be greater than 0",
       })
       .refine((v) => v.b > 0, {
         path: ["b"],
-        message: "b must be greater than 0",
+        error: "b must be greater than 0",
       });
     expect(deep.overrideValidItems(base, override, schema)).toEqual({
       a: 3,

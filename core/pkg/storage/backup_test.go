@@ -26,6 +26,7 @@ import (
 	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -60,7 +61,7 @@ func openLayer(ctx context.Context, dir, version string) *storage.Layer {
 	GinkgoHelper()
 	l := MustSucceed(storage.OpenLayer(
 		ctx,
-		storage.LayerConfig{Dirname: dir, Version: version},
+		storage.LayerConfig{Dirname: dir, Version: version, LogFileSize: LogFileSize},
 	))
 	if l.Update != nil {
 		Expect(l.Update.Commit()).To(Succeed())
@@ -332,7 +333,11 @@ var _ = Describe("Backup", func() {
 				To(Succeed())
 			Expect(storage.OpenLayer(
 				ctx,
-				storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
+				storage.LayerConfig{
+					Dirname:     dir,
+					Version:     "0.60.0",
+					LogFileSize: LogFileSize,
+				},
 			)).Error().To(MatchError(ContainSubstring("failed to back up metadata")))
 			Expect(entries(filepath.Join(dir, "backups"))).
 				To(ConsistOf(HaveSuffix("-0.59.0.tar.partial")))

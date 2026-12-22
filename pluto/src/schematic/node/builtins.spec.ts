@@ -10,7 +10,7 @@
 import { type enumeration, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { color } from "@synnaxlabs/x";
+import { color, location } from "@synnaxlabs/x";
 import { renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -59,25 +59,47 @@ describe("Schematic.Node.labelInside", () => {
   });
 });
 
-describe("Schematic.Node.placeLabel", () => {
-  const BUBBLE = { starts: true, holds: true };
-  const TANK = { starts: false, holds: true };
-  const VALVE = { starts: false, holds: false };
-
-  it("should move a label that reads the symbol's name inside a node that starts it there", () => {
-    expect(Node.placeLabel("top", true, BUBBLE)).toBe("center");
+describe("Schematic.Node.labelSide", () => {
+  const bubble = { type: "builtin", name: "instrument_bubble" } as const;
+  const valve = { type: "builtin", name: "gate_valve" } as const;
+  const places = schematic.placesZ.parse({
+    items: [{ item: "label", side: "center" }],
   });
 
-  it("should keep a label that a person wrote where it is", () => {
-    expect(Node.placeLabel("top", false, BUBBLE)).toBe("top");
+  it.each<[location.Location, string, Node.LabeledNodeConfig]>([
+    ["center", "a new bubble", Node.createConfig({ variant: "symbol", spec: bubble })],
+    ["top", "a new valve", Node.createConfig({ variant: "symbol", spec: valve })],
+    ["top", "a new tank", Node.createConfig({ variant: "tank" })],
+    ["center", "a tank that stores it", Node.createConfig({ variant: "tank", places })],
+    [
+      "top",
+      "a valve that stores a center",
+      Node.createConfig({ variant: "symbol", spec: valve, places }),
+    ],
+  ])("should be the %s of %s", (side, _, config) => {
+    expect(Node.labelSide(config)).toBe(side);
   });
 
-  it("should keep a label inside a node that can hold it", () => {
-    expect(Node.placeLabel("center", false, TANK)).toBe("center");
+  it("should be the side that a move puts the label on, also when the body is turned", () => {
+    for (const orientation of location.OUTER_LOCATIONS)
+      for (const mirrored of [false, true])
+        for (const side of location.OUTER_LOCATIONS) {
+          const config = Node.createConfig({
+            variant: "symbol",
+            spec: valve,
+            orientation,
+            mirrored,
+          });
+          const places = Node.moveLabel(config, side);
+          expect(Node.labelSide({ ...config, places })).toBe(side);
+        }
   });
+});
 
-  it("should move a label inside a node that cannot hold it above the node", () => {
-    expect(Node.placeLabel("center", true, VALVE)).toBe("top");
+describe("Schematic.Node.isLabeled", () => {
+  it("should tell a node with a label from one with none", () => {
+    expect(Node.isLabeled(Node.createConfig({ variant: "tank" }))).toBe(true);
+    expect(Node.isLabeled(Node.createConfig({ variant: "group_box" }))).toBe(false);
   });
 });
 

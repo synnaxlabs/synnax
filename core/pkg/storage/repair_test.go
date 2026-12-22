@@ -26,11 +26,17 @@ import (
 )
 
 var _ = Describe("Repair", func() {
-	var dir string
-	BeforeEach(func() { dir = GinkgoT().TempDir() })
+	var (
+		dir   string
+		asked bool
+	)
+	BeforeEach(func() {
+		dir = GinkgoT().TempDir()
+		asked = false
+	})
 	yes := func(cesium.Report) bool { return true }
-	noConfirm := func(cesium.Report) bool {
-		Fail("confirm called")
+	decline := func(cesium.Report) bool {
+		asked = true
 		return false
 	}
 
@@ -38,7 +44,8 @@ var _ = Describe("Repair", func() {
 		ctx SpecContext,
 	) {
 		WriteSynced(ctx, dir, []telem.TimeStamp{1, 2})
-		rep := MustSucceed(storage.Repair(ctx, noConfirm, PointerLog(dir)))
+		rep := MustSucceed(storage.Repair(ctx, decline, PointerLog(dir)))
+		Expect(asked).To(BeFalse(), "Repair called confirm")
 		Expect(rep.BadFrames).To(BeEmpty())
 		Expect(rep.Repaired).To(BeFalse())
 		Expect(Stamps(ctx, dir)).To(HaveLen(2))
@@ -103,18 +110,14 @@ var _ = Describe("Repair", func() {
 				[]byte("backup\n0.60.0"),
 				0o600,
 			)).To(Succeed())
-			var asked bool
-			Expect(storage.Repair(ctx, func(cesium.Report) bool {
-				asked = true
-				return false
-			}, PointerLog(dir))).Error().To(And(
+			Expect(storage.Repair(ctx, decline, PointerLog(dir))).Error().To(And(
 				MatchError(func(err error) bool {
 					return errors.Is(err, storage.ErrRefused)
 				}, "storage.ErrRefused"),
 				MatchError(ContainSubstring("update of the data to Core 0.60.0")),
 				MatchError(ContainSubstring("`synnax repair`")),
 			))
-			Expect(asked).To(BeFalse())
+			Expect(asked).To(BeFalse(), "Repair called confirm")
 			Expect(os.ReadFile(logFile)).To(Equal(before))
 		})
 
@@ -124,14 +127,23 @@ var _ = Describe("Repair", func() {
 			[]telem.TimeStamp{5})
 		Expect(os.WriteFile(filepath.Join(dir, "VERSION"), []byte("0.63.0"), 0o600)).
 			To(Succeed())
-		older := storage.LayerConfig{Dirname: dir, Version: "0.63.0"}
-		newer := storage.LayerConfig{Dirname: dir, Version: "0.64.0"}
-		Expect(storage.Repair(ctx, noConfirm, newer)).Error().To(And(
+		older := storage.LayerConfig{
+			Dirname:     dir,
+			Version:     "0.63.0",
+			LogFileSize: LogFileSize,
+		}
+		newer := storage.LayerConfig{
+			Dirname:     dir,
+			Version:     "0.64.0",
+			LogFileSize: LogFileSize,
+		}
+		Expect(storage.Repair(ctx, decline, newer)).Error().To(And(
 			MatchError(func(err error) bool {
 				return errors.Is(err, storage.ErrRefused)
 			}, "storage.ErrRefused"),
 			MatchError(ContainSubstring("Start Core 0.64.0 on the data")),
 		))
+		Expect(asked).To(BeFalse(), "Repair called confirm")
 		l := MustSucceed(storage.OpenLayer(ctx, newer))
 		Expect(l.Close(ctx)).To(Succeed())
 		Expect(l.Update.Undo(ctx, errors.New("crashed"))).
@@ -162,8 +174,12 @@ var _ = Describe("Repair", func() {
 			writeOld(dir, 1, indexCh.Key, dataCh.Key)
 			Expect(storage.Repair(
 				ctx,
-				noConfirm,
-				storage.LayerConfig{Dirname: dir, Version: "0.63.0"},
+				decline,
+				storage.LayerConfig{
+					Dirname:     dir,
+					Version:     "0.63.0",
+					LogFileSize: LogFileSize,
+				},
 			)).Error().To(And(
 				MatchError(func(err error) bool {
 					return errors.Is(err, errors.ErrUnsupported)
@@ -172,6 +188,7 @@ var _ = Describe("Repair", func() {
 					"nothing to repair: the data directory uses the old storage layout",
 				)),
 			))
+			Expect(asked).To(BeFalse(), "Repair called confirm")
 		},
 	)
 
@@ -189,7 +206,8 @@ var _ = Describe("Repair", func() {
 			Expect(holder.Wait()).To(Succeed())
 		})
 		Expect(bufio.NewReader(stdout).ReadString('\n')).To(Equal("locked\n"))
-		Expect(storage.Repair(ctx, noConfirm, PointerLog(dir))).Error().
+		Expect(storage.Repair(ctx, decline, PointerLog(dir))).Error().
 			To(MatchError(locked, "storage.ErrLocked"))
+		Expect(asked).To(BeFalse(), "Repair called confirm")
 	})
 })

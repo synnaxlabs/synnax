@@ -57,12 +57,17 @@ type RunBufGenerateResult struct {
 // the output stamp too lets the cache self-heal: any drift forces a re-run.
 //
 // changedProtos contains repo-relative paths to generated `.proto` files that the
-// format step actually wrote. When non-empty the run is scoped via `--path` so protoc
-// only runs over the slice that changed.
+// format step actually wrote. When non-empty, and no other input or output changed
+// since the previous successful run, the run is scoped via `--path` so protoc only
+// runs over the slice that changed.
+//
+// After a run, formatters rewrite the outputs. The output stamp covers the formatted
+// bytes, so a failed format leaves it stale and forces a full run next time.
 func RunBufGenerate(
 	ctx context.Context,
 	repoRoot string,
 	changedProtos []string,
+	formatters *format.Registry,
 	cache *format.Cache,
 ) (RunBufGenerateResult, error) {
 	inStamp, err := bufInputStamp(ctx, repoRoot)
@@ -75,14 +80,15 @@ func RunBufGenerate(
 	}
 	cachedIn, hitIn := cache.LookupStamp(bufGenerateStampKey)
 	cachedOut, hitOut := cache.LookupStamp(bufOutputStampKey)
-	if hitIn && hitOut &&
-		cachedIn == inStamp && cachedOut == outStamp &&
-		len(changedProtos) == 0 {
+	outFresh := hitOut && cachedOut == outStamp
+	if outFresh && hitIn && cachedIn == inStamp && len(changedProtos) == 0 {
 		return RunBufGenerateResult{Cached: true}, nil
 	}
 	args := []string{"generate"}
-	for _, p := range changedProtos {
-		args = append(args, "--path", p)
+	if outFresh && hitIn && onlyChanged(cachedIn, inStamp, changedProtos) {
+		for _, p := range changedProtos {
+			args = append(args, "--path", p)
+		}
 	}
 	c := exec.CommandContext(ctx, "buf", args...)
 	c.Dir = repoRoot
@@ -94,8 +100,9 @@ func RunBufGenerate(
 		)
 	}
 	cache.PutStamp(bufGenerateStampKey, inStamp)
-	// Recompute the output stamp post-run; the values we read above
-	// reflect the pre-run on-disk state.
+	if err := formatBufOutputs(ctx, repoRoot, formatters); err != nil {
+		return RunBufGenerateResult{}, err
+	}
 	postOut, err := bufOutputStamp(ctx, repoRoot)
 	if err != nil {
 		return RunBufGenerateResult{}, errors.Wrap(
@@ -129,11 +136,20 @@ func bufOutputStamp(ctx context.Context, repoRoot string) (string, error) {
 // bufInputStamp returns a content-derived stamp covering every input `buf generate`
 // consults: the buf.yaml / buf.gen.yaml configs and every committed `.proto` file under
 // repoRoot. It hashes the contents, not the mtimes, so a `git checkout` of the same
-// bytes does not start a new generation.
+// bytes does not start a new generation. The stamp holds one "path:sha256" line for
+// each input, so onlyChanged can tell which inputs changed.
 func bufInputStamp(ctx context.Context, repoRoot string) (string, error) {
-	configs, err := readIfExists(repoRoot, "buf.yaml", "buf.gen.yaml", "buf.lock")
-	if err != nil {
-		return "", err
+	var lines []string
+	for _, name := range []string{"buf.yaml", "buf.gen.yaml", "buf.lock"} {
+		b, err := paths.ReadFile(name, repoRoot)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return "", errors.Wrapf(err, "read %s", name)
+		}
+		h := sha256.Sum256(b)
+		lines = append(lines, name+":"+hex.EncodeToString(h[:]))
 	}
 	protos, err := findProtoFiles(repoRoot)
 	if err != nil {
@@ -143,32 +159,35 @@ func bufInputStamp(ctx context.Context, repoRoot string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-
-	rollup := sha256.New()
-	for _, c := range configs {
-		rollup.Write(c)
-		rollup.Write([]byte{0})
-	}
-	for _, h := range hashes {
-		rollup.Write([]byte(h))
-		rollup.Write([]byte{0})
-	}
-	return hex.EncodeToString(rollup.Sum(nil)), nil
+	return strings.Join(append(lines, hashes...), "\n"), nil
 }
 
-func readIfExists(repoRoot string, names ...string) ([][]byte, error) {
-	out := make([][]byte, len(names))
-	for i, p := range names {
-		b, err := paths.ReadFile(p, repoRoot)
-		if err != nil {
-			if os.IsNotExist(err) {
-				continue
+// onlyChanged reports whether every input that differs between the input stamps prev
+// and next is one of changed.
+func onlyChanged(prev, next string, changed []string) bool {
+	parse := func(stamp string) map[string]string {
+		hashes := make(map[string]string)
+		for line := range strings.SplitSeq(stamp, "\n") {
+			if path, hash, ok := strings.CutLast(line, ":"); ok {
+				hashes[path] = hash
 			}
-			return nil, errors.Wrapf(err, "read %s", p)
 		}
-		out[i] = b
+		return hashes
 	}
-	return out, nil
+	prevHashes, nextHashes := parse(prev), parse(next)
+	allowed := set.New[string]()
+	for _, p := range changed {
+		allowed.Add(filepath.ToSlash(p))
+	}
+	differs := func(a, b map[string]string) bool {
+		for p, h := range a {
+			if b[p] != h && !allowed.Contains(p) {
+				return true
+			}
+		}
+		return false
+	}
+	return !differs(prevHashes, nextHashes) && !differs(nextHashes, prevHashes)
 }
 
 // findProtoFiles walks repoRoot for .proto files, skipping common vendor / build / .git
@@ -232,58 +251,55 @@ func walkExtensions(
 	return out, nil
 }
 
-// FormatBufOutputs runs the configured formatter chain over every .pb.go and
+// formatBufOutputs runs the configured formatter chain over every .pb.go and
 // _grpc.pb.go file `buf generate` produced in the repo, writing back any whose
 // canonical bytes differ. This restores the license header (and re-applies gofmt) to
 // protoc's raw output, which otherwise lands on disk header-less.
 //
-// Returns the count of files actually rewritten. The walk is bounded by the same
-// skip-list as findProtoFiles, so vendor / .oracle / build directories are not touched.
+// The walk is bounded by the same skip-list as findProtoFiles, so vendor / .oracle /
+// build directories are not touched.
 //
 // Idempotent: re-running over already-canonical files is a no-op because the license
 // formatter detects an existing header (any year) and returns the content unchanged,
 // and gofmt is stable.
-func FormatBufOutputs(
+func formatBufOutputs(
 	ctx context.Context,
 	repoRoot string,
 	formatters *format.Registry,
-	workers int,
-) (int, error) {
+) error {
 	files, err := FindPbGoFiles(repoRoot)
 	if err != nil {
-		return 0, errors.Wrap(err, "scan .pb.go files")
+		return errors.Wrap(err, "scan .pb.go files")
 	}
 	if len(files) == 0 {
-		return 0, nil
+		return nil
 	}
 
 	batch := make([]format.File, len(files))
 	for i, path := range files {
 		raw, err := paths.ReadFile(path, repoRoot)
 		if err != nil {
-			return 0, errors.Wrapf(err, "read %s", path)
+			return errors.Wrapf(err, "read %s", path)
 		}
 		batch[i] = format.File{Path: path, Content: raw}
 	}
 
-	formatted := formatters.FormatBatch(ctx, batch, workers)
+	formatted := formatters.FormatBatch(ctx, batch, 0)
 	for _, f := range formatted {
 		if f.Err != nil {
-			return 0, errors.Wrap(f.Err, "format buf outputs")
+			return errors.Wrap(f.Err, "format buf outputs")
 		}
 	}
 
-	var written int
 	for i, f := range formatted {
 		if string(batch[i].Content) == string(f.Content) {
 			continue
 		}
 		if err := os.WriteFile(files[i], f.Content, 0o644); err != nil {
-			return written, errors.Wrapf(err, "write %s", files[i])
+			return errors.Wrapf(err, "write %s", files[i])
 		}
-		written++
 	}
-	return written, nil
+	return nil
 }
 
 // hashFiles sorts files and returns one "path:sha256" entry for each, with the path
@@ -307,7 +323,7 @@ func hashFiles(ctx context.Context, repoRoot string, files []string) ([]string, 
 			if err != nil {
 				return err
 			}
-			hashes[i] = rel + ":" + hex.EncodeToString(h[:])
+			hashes[i] = filepath.ToSlash(rel) + ":" + hex.EncodeToString(h[:])
 			return nil
 		})
 	}

@@ -1847,7 +1847,7 @@ describe("Points", () => {
           expect(s.clock).toBe(core.index.key);
           expect(pairs(key, s, time!.series[i])).toBe(true);
         });
-        expect(Number(time!.series.at(-1)!.at(-1) as bigint)).toBe(
+        expect(Number(time!.series.at(-1)!.at(-1))).toBe(
           Number(core.now().valueOf() - PERIOD),
         );
       } finally {

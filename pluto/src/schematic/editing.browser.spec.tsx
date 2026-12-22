@@ -6324,35 +6324,42 @@ describe("Schematic editing", () => {
       position: { x: 100, y: 100 },
       config: { variant: "symbol", spec: { type: "builtin", name: builtin }, label },
     });
-    const drawn = async (
-      s: Rendered,
-    ): Promise<Pick<schematic.Node, "name"> & { label?: schematic.LabelConfig }> => {
+    interface Drawn {
+      name: string;
+      label?: schematic.LabelConfig;
+      side?: location.Location;
+    }
+
+    const drawn = async (s: Rendered): Promise<Drawn> => {
       const node = (await s.stored()).nodes.find((n) => n.key === "a");
       if (node == null) throw new Error("the schematic lost its symbol");
       return {
         name: node.name,
-        label: "label" in node.config ? node.config.label : undefined,
+        ...(Schematic.Node.isLabeled(node.config) && {
+          label: node.config.label,
+          side: Schematic.Node.labelSide(node.config),
+        }),
       };
     };
 
     it.each([
       [
         "move a label inside a bubble above a valve",
-        symbol("instrument_bubble", "OX-PT-01", { orientation: "center" }),
+        symbol("instrument_bubble", "OX-PT-01"),
         "gate_valve",
-        { name: "OX-PT-01", label: { orientation: "top" } },
+        { name: "OX-PT-01", side: "top" },
       ],
       [
         "name a transmitter that has its default name after the bubble, with its label inside",
         symbol("pressure_transmitter", "Pressure transmitter"),
         "instrument_bubble",
-        { name: "PT 101", label: { text: "", orientation: "center" } },
+        { name: "PT 101", side: "center", label: { text: "" } },
       ],
       [
         "keep the own text of a label where it is",
         symbol("pressure_transmitter", "Pressure transmitter", { text: "Chamber" }),
         "instrument_bubble",
-        { name: "PT 101", label: { text: "Chamber", orientation: "top" } },
+        { name: "PT 101", side: "top", label: { text: "Chamber" } },
       ],
       [
         "move a label inside a tank above a valve",
@@ -6360,10 +6367,13 @@ describe("Schematic editing", () => {
           key: "a",
           name: "TK-1",
           position: { x: 100, y: 100 },
-          config: { variant: "tank", label: { orientation: "center" } },
+          config: {
+            variant: "tank",
+            places: { items: [{ item: "label", side: "center" }] },
+          },
         } satisfies NewNode,
         "gate_valve",
-        { name: "TK-1", label: { orientation: "top" } },
+        { name: "TK-1", side: "top" },
       ],
     ] as const)("should %s", async (_, node, name, expected) => {
       const s = await renderSchematic([node], [], ["a"]);
