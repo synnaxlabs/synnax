@@ -385,10 +385,13 @@ bool Join::unsent(const std::int64_t stamp) {
     bool found = false;
     for (size_t i = 0; i < this->inputs.size(); i++) {
         const auto &in = this->inputs[i];
-        if (!in.loaded || in.pushed || in.first == in.stamps.size() ||
-            in.stamps[in.first] <= a.passed || in.stamps[in.first] >= stamp ||
-            !this->waits(i))
-            continue;
+        if (!in.loaded || in.pushed) continue;
+        const auto next = std::upper_bound(
+            in.stamps.begin() + static_cast<std::ptrdiff_t>(in.first),
+            in.stamps.end(),
+            a.passed
+        );
+        if (next == in.stamps.end() || *next >= stamp || !this->waits(i)) continue;
         a.wake_for(i);
         found = true;
     }
