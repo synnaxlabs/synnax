@@ -185,6 +185,26 @@ var _ = Describe("Old commands", func() {
 		}))
 	})
 
+	It("Should not move an old command past the click that came after it", func(
+		ctx SpecContext,
+	) {
+		// A writer that takes a channel back can move only samples that are recent on
+		// the clock of the Core.
+		at := telem.Now().Add(-30 * telem.Second)
+		write := openAs(ctx, automation, index, valve)
+		sent, late := write(commands(at))
+		Expect(stampsIn(sent)).To(Equal([]telem.TimeStamp{at}))
+		Expect(late).To(BeEmpty())
+		click := at.Add(13 * telem.Second)
+		command(ctx, person, click)
+		stamp := at.Add(5 * telem.Second)
+		sent, late = write(commands(stamp))
+		Expect(stampsIn(sent)).To(BeEmpty())
+		Expect(sent.Get(valve).Len()).To(BeZero())
+		Expect(late).To(Equal([]writer.Late{old(1, stamp, click)}))
+		Expect(stored(ctx)).To(Equal([]telem.TimeStamp{at, stamp, click}))
+	})
+
 	It("Should send only the commands of a write that are not old", func(
 		ctx SpecContext,
 	) {
