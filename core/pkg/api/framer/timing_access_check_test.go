@@ -34,8 +34,8 @@ var _ = Describe("Check: the time of a calculation of several inputs", func() {
 		})).To(Succeed())
 		return ch
 	}
-	// task creates a channel with an index of its own, and writes values to it from
-	// the second first on.
+	// task creates a channel with an index of its own, and writes values to it from the
+	// second first on.
 	task := func(
 		ctx SpecContext,
 		first telem.TimeStamp,

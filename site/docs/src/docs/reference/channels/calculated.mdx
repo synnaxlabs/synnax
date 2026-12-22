@@ -409,8 +409,9 @@ inputs at the same time give one output. An expression that reads one channel gi
 output for each of its samples.
 
 In live data, a sample can arrive after the calculation gave an output for a later time.
-The output then changes at once, 1 ns after the last output. Past data has the output at
-the time of the sample.
+While no input leads, the output then changes at once, 1 ns after the last output. While
+an input leads, the value of the late sample counts from the next output on. Past data
+uses the sample at its own time.
 
 A live signal from a virtual channel with no index has no stored timestamps. It supplies
 its newest value, and its samples give no output when another input has timestamps.

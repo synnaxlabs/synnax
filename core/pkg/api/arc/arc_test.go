@@ -628,8 +628,8 @@ var _ = Describe("Service", func() {
 			})
 			return base, inner, outer
 		}
-		// createCalculated creates a base channel and the calculated channels
-		// inner = base + 1 and outer = inner * 2, named with prefix.
+		// createCalculated creates a base channel and the calculated channels inner =
+		// base + 1 and outer = inner * 2, named with prefix.
 		createCalculated := func(
 			ctx SpecContext,
 			prefix string,

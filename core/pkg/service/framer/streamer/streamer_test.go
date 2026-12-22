@@ -762,8 +762,8 @@ var _ = Describe("Streamer", Ordered, func() {
 
 				var res streamer.Response
 				Eventually(outlet.Outlet()).Should(Receive(&res))
-				// The number of each output counts the samples of both inputs, so
-				// each output has a series of its own.
+				// The number of each output counts the samples of both inputs, so each
+				// output has a series of its own.
 				var (
 					series  = res.Frame.Get(calculation.Key()).Series
 					times   = res.Frame.TimeOf(calculation.Key()).Series

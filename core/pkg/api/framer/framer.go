@@ -267,9 +267,10 @@ type ReadRequest struct {
 	// in time order.
 	TimeRanges []telem.TimeRange `json:"time_ranges"`
 	// Reduction reduces the samples of each channel. A read without one keeps every
-	// sample. A stride keeps samples by their stored position, so each range keeps the
-	// samples it keeps when read alone. A read cannot take a limit over more than one
-	// range.
+	// sample. A stride keeps samples by their stored position. Of a calculation on a
+	// clock of its own, it keeps the first sample of each range and each factor-th one
+	// after it. So each range keeps the samples it keeps when read alone. A read cannot
+	// take a limit over more than one range.
 	Reduction telem.Reduction `json:"reduction"`
 	// TimestampsIncluded also reads the index channels that timestamp Keys, when Keys
 	// leaves them out. A CSV read fails without it unless Keys holds every index.
@@ -284,7 +285,8 @@ type ReadRequest struct {
 	Earliest uint32 `json:"earliest"`
 	// Contiguous is true for a reader that uses the alignments of calculated samples
 	// only to pair the series of one frame with their times. The read then sends them
-	// in fewer series. CSV and TDMS reads ignore it.
+	// in fewer series, and their alignments are not those of a live stream or of
+	// another read, so the reader never joins by them. CSV and TDMS reads ignore it.
 	Contiguous bool `json:"contiguous"`
 }
 

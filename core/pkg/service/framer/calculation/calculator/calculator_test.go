@@ -969,8 +969,8 @@ var _ = Describe("Calculator", Ordered, func() {
 				[]telem.Series{time, data},
 			)
 		}
-		// expectOutput asserts that fr holds only values of calc at units, on the
-		// clock of the calculation of clock.
+		// expectOutput asserts that fr holds only values of calc at units, on the clock
+		// of the calculation of clock.
 		expectOutput := func(
 			fr frame.Frame,
 			calc, clock channel.Channel,

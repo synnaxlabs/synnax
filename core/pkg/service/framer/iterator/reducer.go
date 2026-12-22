@@ -196,8 +196,8 @@ type waitingSeries struct {
 	end telem.Alignment
 }
 
-// cutLast returns the points of s before the last group of w, and those of the group.
-// s holds the values or the stamps of w, which has only a part of the group.
+// cutLast returns the points of s before the last group of w, and those of the group. s
+// holds the values or the stamps of w, which has only a part of the group.
 func (w *waitingSeries) cutLast(
 	s telem.Series,
 	perGroup int64,

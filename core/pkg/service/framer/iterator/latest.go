@@ -167,8 +167,8 @@ type latest struct {
 	start telem.TimeStamp
 	// count is the largest number of samples of a calculation in the last cut.
 	count int64
-	// pass holds the output of the current pass, which is older than out, and added
-	// how many samples it got since its last cut.
+	// pass holds the output of the current pass, which is older than out, and added how
+	// many samples it got since its last cut.
 	pass  []framer.Frame
 	added int64
 	out   framer.Frame

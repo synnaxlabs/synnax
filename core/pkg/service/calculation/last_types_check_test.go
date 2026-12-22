@@ -31,8 +31,7 @@ import (
 // Each case writes parts one after the other, one sample per second from 1 s, and gives
 // the channel the data type of each part before it writes the part. It then gives the
 // channel the data type of want, the sample that SamplesBefore returns before end, or
-// no
-// sample.
+// no sample.
 var _ = Describe("Check: the last sample of a channel of several data types", func() {
 	var (
 		node     disttestutil.Node

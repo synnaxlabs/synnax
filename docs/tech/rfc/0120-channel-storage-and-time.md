@@ -504,6 +504,11 @@ names no clock key.
   contiguous range of alignments, so it can hold several. Until Phase 50, a read that
   names an index gets each stamp of it once, in the steps of the index, so the time of a
   series can lie in another frame of the read.
+- **Contiguous numbers**: A read or iterator request may set `contiguous`, false by
+  default. The samples of a calculation on a clock of its own then come with numbers
+  that rise by one, in few series. The numbers pair the series of one frame with their
+  times, and are not those of a live stream or of another read. A client sends it for a
+  read whose numbers it does not keep. A cache that joins blocks by number does not.
 - **Untimed keys**: A streamer or iterator request may list `untimed_keys`, a subset of
   its keys whose values a reader needs with no time: readouts, gauges, lights, and the
   other value displays. Staleness ages a sample from its series' time range
@@ -1001,7 +1006,8 @@ adds `TimeGroup` and the `WriterConfig` fields. `StreamerRequest.untimed_keys = 
 has no proto message: it runs only over Freighter, and its open request carries
 `untimed_keys` in the Go type `framer.IteratorRequest`
 (`core/pkg/distribution/framer/iterator/request.go:64-67`), as the read request does
-(`core/pkg/api/framer/framer.go:245-249`).
+(`core/pkg/api/framer/framer.go:245-249`). Both also carry the boolean `contiguous`,
+false by default (§4.5).
 
 **Errors:** Each message names channels and "time", never a clock.
 

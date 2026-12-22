@@ -62,10 +62,12 @@ type Config struct {
 	// [OPTIONAL]
 	ChunkSize int64 `json:"chunk_size"`
 	// Reduction reduces the samples of each channel read. A stride keeps the samples
-	// whose alignment is a multiple of its factor. A limit reduces each channel in
-	// Bounds to about PointLimit points. Either way, every channel on one index keeps
-	// the same alignments. Under a limit, Next and Prev with AutoSpan read every
-	// remaining sample in their direction when the read runs calculations.
+	// whose alignment is a multiple of its factor. Of a calculation on a clock of its
+	// own, it keeps the first sample of the read and each factor-th one after it. A
+	// limit reduces each channel in Bounds to about PointLimit points. Either way,
+	// every channel on one index keeps the same alignments. Under a limit, Next and
+	// Prev with AutoSpan read every remaining sample in their direction when the read
+	// runs calculations.
 	//
 	// [OPTIONAL]
 	Reduction telem.Reduction `json:"reduction"`

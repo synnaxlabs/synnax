@@ -252,8 +252,8 @@ type useInput struct {
 type useCase struct {
 	expression string
 	inputs     []useInput
-	// chain holds the name and the expression of each calculation below expression,
-	// the lowest first.
+	// chain holds the name and the expression of each calculation below expression, the
+	// lowest first.
 	chain [][2]string
 	// value returns the output from the value of each input. The default is their sum.
 	value func(inputs []float64) float64
@@ -665,9 +665,9 @@ var _ = Describe("Check: a later stream of a running operation", func() {
 	)
 
 	// An average with a window gives one value for each window of a batch: live for
-	// each
-	// sample, and in history for each page. So the averages of two reads differ, but in
-	// each read the sum has the newest pressure and the newest average of that read.
+	// each sample, and in history for each page. So the averages of two reads differ,
+	// but in each read the sum has the newest pressure and the newest average of that
+	// read.
 	DescribeTable("Should load an average with a window at the open", func(
 		ctx SpecContext,
 		quietFrom float64,

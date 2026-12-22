@@ -274,8 +274,8 @@ type joinNode struct {
 	// firsts holds the stamp that a load of each input stops before: in a live join,
 	// that of its first push.
 	firsts []telem.TimeStamp
-	// clock is the clock of the outputs: that of the primary's last push, or the
-	// Clock of cfg with no primary.
+	// clock is the clock of the outputs: that of the primary's last push, or the Clock
+	// of cfg with no primary.
 	clock uint32
 	// now is the time since the runtime started, as of the running pass. A join with no
 	// primary finds by it that an input stopped.

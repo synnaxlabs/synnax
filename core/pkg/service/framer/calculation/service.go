@@ -642,8 +642,8 @@ func (s *Service) updateCalculation(
 
 // load returns the samples of ch before the first live ones. It computes those of a
 // calculated channel from its stored inputs. It returns none for a channel whose live
-// values depend on when its calculation started, or that reads a channel with no
-// stored samples.
+// values depend on when its calculation started, or that reads a channel with no stored
+// samples.
 func (s *Service) load(
 	ctx context.Context,
 	ch channel.Channel,

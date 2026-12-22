@@ -44,8 +44,8 @@ func (s *stretch) before(a telem.Alignment) bool {
 // Visit is a part of a series whose samples the clock gave in one stay in a domain,
 // with no output in another domain between them.
 type Visit struct {
-	// First is the alignment of the first output of the stay in the bounds of the
-	// read. It is the same for every calculation on the clock.
+	// First is the alignment of the first output of the stay in the bounds of the read.
+	// It is the same for every calculation on the clock.
 	First telem.Alignment
 	// Count is the number of samples.
 	Count int

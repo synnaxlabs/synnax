@@ -719,8 +719,8 @@ func (p *pacer) run(
 	return ok, err
 }
 
-// clearErr clears the read error of the pacer and of each clock, so that Close does
-// not return a fault that a seek or SetBounds has cleared. A clock keeps the error of a
+// clearErr clears the read error of the pacer and of each clock, so that Close does not
+// return a fault that a seek or SetBounds has cleared. A clock keeps the error of a
 // read only when the pacer does, so a pacer with no error has no clock to clear.
 func (p *pacer) clearErr() {
 	if p.err == nil {
@@ -1263,8 +1263,8 @@ func (p *pacer) reached(stamp telem.TimeStamp) bool {
 
 // calculate runs each calculator on fr in graph order, and returns the series that the
 // requested calculations wrote within the pass: their outputs and the time of each
-// output under its clock. A module that starts after the pass reads none of fr
-// before its start, except the modules that it holds.
+// output under its clock. A module that starts after the pass reads none of fr before
+// its start, except the modules that it holds.
 func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, error) {
 	p.take()
 	var out calculator.Output

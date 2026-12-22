@@ -477,8 +477,7 @@ func numberOf(counted map[uint32]uint64, clocks ...uint32) telem.Alignment {
 }
 
 // medianAt returns the median of the last 16 intervals up to ts[k], and false when
-// there
-// are fewer than 2 or the input is slow.
+// there are fewer than 2 or the input is slow.
 func medianAt(ts []telem.TimeStamp, k int) (telem.TimeStamp, bool) {
 	if k < 2 {
 		return 0, false
@@ -655,8 +654,8 @@ func randomInputs(r *rand.Rand) []leadInput {
 			// An input on the clock of another, which can miss samples of it.
 			other := inputs[r.IntN(i)]
 			misses := r.IntN(2) == 0
-			// The input can also have the stamps of the other on a clock of
-			// its own, as a calculation that the other leads does.
+			// The input can also have the stamps of the other on a clock of its own, as
+			// a calculation that the other leads does.
 			alone := r.IntN(2) == 0
 			// The input can also give each repeat of a stamp 1 ns after the one
 			// before, as a calculation that names the other as primary does.

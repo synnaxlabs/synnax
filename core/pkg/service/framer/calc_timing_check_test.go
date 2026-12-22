@@ -62,8 +62,8 @@ func (in timedInput) medians() []float64 {
 // the lead has a sample, or where any input has one while none leads. An input is fast
 // when the median of its last 16 gaps, at least 2, is at most 750 ms. It counts at a
 // stamp that is one of its samples or lies between two of them at most 1500 ms apart.
-// Of those, the first that no other beats by more than 1.4 times leads. None leads
-// when all inputs are on one clock.
+// Of those, the first that no other beats by more than 1.4 times leads. None leads when
+// all inputs are on one clock.
 func ruleOutputs(inputs []timedInput, value func([]float64) float64) []useOutput {
 	var (
 		stamps    []float64
@@ -678,8 +678,8 @@ func (l liveRule) overtaken(stamp float64) bool {
 	return false
 }
 
-// bounds returns the least and the most value of an output at stamp: each input holds
-// a sample at or before stamp, and not one older than the newest that had arrived. An
+// bounds returns the least and the most value of an output at stamp: each input holds a
+// sample at or before stamp, and not one older than the newest that had arrived. An
 // input also holds its samples up to known.
 func (l liveRule) bounds(stamp, known float64) (least, most float64) {
 	var (

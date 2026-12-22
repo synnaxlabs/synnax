@@ -409,8 +409,8 @@ func (j *Join) emitEqual(place int, end telem.TimeStamp, out *Output) int {
 }
 
 // countedChanges reports whether two inputs on a counted clock hold samples of other
-// alignments at one stamp, or step by other alignments. The input that the number of
-// an output counts can then change from one output to the next.
+// alignments at one stamp, or step by other alignments. The input that the number of an
+// output counts can then change from one output to the next.
 func (j *Join) countedChanges() bool {
 	for i, in := range j.inputs {
 		at, found := j.auto.newestOn(j.auto.inputs[i].held.clock)

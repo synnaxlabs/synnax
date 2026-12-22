@@ -121,8 +121,8 @@ type TimeKeys struct {
 		// own counts the calculators that use each clock of a calculation itself: more
 		// than one while a changed calculation replaces the running one.
 		own map[uint32]int
-		// numbers holds the alignments of the outputs of each calculation on a clock
-		// of its own that a history read runs.
+		// numbers holds the alignments of the outputs of each calculation on a clock of
+		// its own that a history read runs.
 		numbers map[uint32]*numbers
 		// sources holds what the alignments of each domain on such a clock count.
 		sources map[join.Source][]join.Source
