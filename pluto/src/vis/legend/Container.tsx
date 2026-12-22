@@ -15,7 +15,7 @@ import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import type { Input } from "@synnaxlabs/lyra/input";
 import { state } from "@synnaxlabs/lyra/state";
 import { box, location, scale, sticky, xy } from "@synnaxlabs/x";
-import { type ReactElement, useRef } from "react";
+import { type CSSProperties, type ReactElement, useRef } from "react";
 
 import { CSS } from "@/css";
 
@@ -23,7 +23,18 @@ export interface ContainerProps
   extends Omit<Flex.BoxProps, "onChange">, Partial<Input.OptionalControl<sticky.XY>> {
   dragEnabled?: boolean;
   initial?: sticky.XY;
+  /**
+   * The least distance to the left edge of the parent, as a CSS length. A position from
+   * the left that is nearer to the edge draws at this distance and keeps its value.
+   */
+  minLeft?: string;
 }
+
+const toCSS = (position: sticky.XY, minLeft?: string): CSSProperties => {
+  const css = sticky.toCSS(position);
+  if (minLeft == null || css.left == null) return css;
+  return { ...css, left: `max(${css.left}, ${minLeft})` };
+};
 
 const TOP_LEFT_DECIMAL = box.reRoot(box.DECIMAL, location.TOP_LEFT);
 
@@ -41,6 +52,7 @@ export const Container = ({
   style,
   draggable = true,
   initial = DEFAULT_INITIAL,
+  minLeft,
   ...rest
 }: ContainerProps): ReactElement | null => {
   const [position, setPosition] = state.usePurePassthrough<sticky.XY>({
@@ -54,7 +66,7 @@ export const Container = ({
   const ref = useRef<HTMLDivElement | null>(null);
 
   const mergedStyle =
-    position !== null ? { ...style, ...sticky.toCSS(position) } : style;
+    position !== null ? { ...style, ...toCSS(position, minLeft) } : style;
 
   const calculatePosition = (drag: box.Box): sticky.XY | null => {
     if (ref.current?.parentElement == null) return positionRef.current;
@@ -90,12 +102,21 @@ export const Container = ({
       // Recompute the sticky position from the new size of the parent, or the element
       // jumps when the drag starts.
       if (ref.current == null || ref.current.parentElement == null) return;
+      const element = box.construct(ref.current);
+      const container = box.construct(ref.current.parentElement);
+      const start = sticky.toDecimal({
+        position: positionRef.current,
+        element,
+        container,
+      });
+      // The element can stand at minLeft, to the right of its position.
+      if (minLeft != null)
+        start.x = Math.max(
+          start.x,
+          (box.left(element) - box.left(container)) / box.width(container),
+        );
       positionRef.current = {
-        ...sticky.toDecimal({
-          position: positionRef.current,
-          element: box.construct(ref.current),
-          container: box.construct(ref.current.parentElement),
-        }),
+        ...start,
         root: location.TOP_LEFT,
         units: { x: "decimal", y: "decimal" },
       };

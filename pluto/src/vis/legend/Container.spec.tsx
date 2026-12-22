@@ -110,6 +110,19 @@ describe("Legend.Container", () => {
     expect(onChange).toHaveBeenLastCalledWith(at(0.2));
   });
 
+  it("should start a drag from the place that the least distance gives", () => {
+    const onChange = vi.fn<(v: sticky.XY) => void>();
+    const value: sticky.XY = {
+      x: 8,
+      y: 40,
+      root: location.TOP_LEFT,
+      units: { x: "px", y: "px" },
+    };
+    const legend = renderContainer({ value, onChange, minLeft: "40px" });
+    drag(legend, { x: 50, y: 50 }, { x: 70, y: 50 });
+    expect(onChange).toHaveBeenLastCalledWith({ ...value, x: 60 });
+  });
+
   it("should not move the legend when it is not draggable", () => {
     const onChange = vi.fn<(v: sticky.XY) => void>();
     const legend = renderContainer({ onChange, draggable: false });

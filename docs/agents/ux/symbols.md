@@ -1002,9 +1002,9 @@
   built like a toolbar: the layers icon and the title in a `Toolbar.Header`, and a
   search action that swaps the title for a field. Its button keeps one place open or
   closed. Closed, only the button shows, as a 24 px outlined square.
-- In edit mode the control legend starts to the right of the layers button, or of the
-  open panel, so neither covers the other. View mode has no panel, so the legend goes
-  back to its stored place.
+- In edit mode the control legend draws no nearer to the left edge than the right side
+  of the layers button or the open panel, at most half of the pane. Its stored place
+  does not change, so view mode shows the legend there.
 - The panel opens and folds into its button as a clip, with the motion of menus (0.1 s).
   Reduced motion skips the fold. Its right edge resizes it from 180 to 480 px, 240 by
   default. The width and the open state are per schematic, in the session.

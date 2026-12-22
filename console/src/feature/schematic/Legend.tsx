@@ -7,23 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/feature/schematic/Legend.css";
-
 import { Control, Schematic } from "@synnaxlabs/pluto";
 import type { color, sticky } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { CSS } from "@/platform/css";
 import { Session } from "@/session";
 
-// The right edge of the layers button, which stands in the corner of the canvas.
-const BUTTON_EDGE = "6rem";
+// The layers button and the panel stand in the top left corner of the canvas. Each
+// distance leaves 1rem beside them. In a narrow pane the legend starts at half, so it
+// stays in view and a wide panel can lie under it.
+const BESIDE_BUTTON = "7rem";
+const besidePanel = (width: number): string => `min(2rem + ${width}px, 50%)`;
 
-/**
- * Legend lists who controls the channels of the schematic. In edit mode it stands and
- * moves to the right of the layers button or the open layers panel. The panel takes at
- * most half of a narrow pane, so the legend stays in view.
- */
 export const Legend = (): ReactElement | null => {
   const key = Schematic.useKey();
   const { visible, position, colors } = Session.Schematic.useSelectLegend();
@@ -35,19 +30,18 @@ export const Legend = (): ReactElement | null => {
   const handleLegendColorsChange = (colors: Record<string, color.Color>) =>
     dispatch(Session.Schematic.setLegendColors({ key, colors }));
   if (!visible) return null;
-  let left: string | undefined;
+  let minLeft: string | undefined;
   if (isCurrentlyEditable)
-    left = layers.hidden ? BUTTON_EDGE : `min(1rem + ${layers.width}px, 50%)`;
+    minLeft = layers.hidden ? BESIDE_BUTTON : besidePanel(layers.width);
   return (
-    <div className={CSS.BE("schematic", "legend-area")} style={{ left }}>
-      <Control.Legend
-        position={position}
-        onPositionChange={handleLegendPositionChange}
-        colors={colors}
-        onColorsChange={handleLegendColorsChange}
-        allowEntryVisibleChange={false}
-      />
-    </div>
+    <Control.Legend
+      position={position}
+      onPositionChange={handleLegendPositionChange}
+      minLeft={minLeft}
+      colors={colors}
+      onColorsChange={handleLegendColorsChange}
+      allowEntryVisibleChange={false}
+    />
   );
 };
 Legend.displayName = "Schematic.Legend";
