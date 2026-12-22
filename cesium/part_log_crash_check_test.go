@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"context"
+	"fmt"
 	"math/rand/v2"
 	"strconv"
 	"strings"
@@ -37,7 +38,7 @@ import (
 const partedFaultWait = 2 * time.Second
 
 // partedTimeout ends an entry whose switch never comes on a disk with no fault.
-const partedTimeout = 5 * time.Minute
+const partedTimeout = SpecTimeout(5 * time.Minute)
 
 // partedFS passes each call to FS, the disk of a workload, and records in failed that a
 // call failed with a fault of the profile.
@@ -124,6 +125,8 @@ type partedEngine struct {
 	fs    *partedFS
 	clock *timetestutil.Clock
 	parts *atomic.Int64
+	// ended reports that the entry of the engine ended.
+	ended func() bool
 	// counted is the generation of the newest head whose parts are in parts.
 	counted uint64
 }
@@ -139,9 +142,11 @@ func (e *partedEngine) Commit(
 	}
 	e.count()
 	before := e.counted
-	e.wait(ctx, func() bool { return e.clock.Pending() > 0 })
+	e.wait(ctx, func() bool { return e.clock.Pending() > 0 },
+		"timer for the switch after head %d", before)
 	e.clock.Advance(25 * time.Hour)
-	e.wait(ctx, func() bool { e.count(); return e.counted > before })
+	e.wait(ctx, func() bool { e.count(); return e.counted > before },
+		"head from the switch after head %d", before)
 	return ack, nil
 }
 
@@ -153,11 +158,25 @@ func (e *partedEngine) Close(ctx context.Context) error {
 	return err
 }
 
-// wait returns once done reports true, once ctx ends, or partedFaultWait after it finds
-// that a call of the disk failed.
-func (e *partedEngine) wait(ctx context.Context, done func() bool) {
+// wait returns once done reports true, or partedFaultWait after it finds that a call of
+// the disk failed. When the entry ends first, it fails the spec with format and args,
+// the name of what never came. It also returns once ctx ends, since the harness ends it
+// for a break that it reports itself.
+func (e *partedEngine) wait(
+	ctx context.Context,
+	done func() bool,
+	format string,
+	args ...any,
+) {
+	GinkgoHelper()
 	var faulted time.Time
-	for !done() && ctx.Err() == nil {
+	for !done() {
+		if e.ended() {
+			Fail("no " + fmt.Sprintf(format, args...) + " before the entry ended")
+		}
+		if ctx.Err() != nil {
+			return
+		}
 		if e.fs.failed.Load() {
 			if faulted.IsZero() {
 				faulted = time.Now()
@@ -251,6 +270,7 @@ func runParted(
 		workload     atomic.Bool
 		held         crashIdentity
 	)
+	ended := func() bool { return ctx.Err() != nil }
 	open := func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
 		GinkgoHelper()
 		// The first call opens the workload. Its disk calls open the recoveries of
@@ -281,7 +301,13 @@ func runParted(
 		if err != nil || !first {
 			return eng, err
 		}
-		return &partedEngine{Engine: eng, fs: disk, clock: clock, parts: &parts}, nil
+		return &partedEngine{
+			Engine: eng,
+			fs:     disk,
+			clock:  clock,
+			parts:  &parts,
+			ended:  ended,
+		}, nil
 	}
 	res := MustSucceed(crash.Run(ctx, crash.Config{
 		Open:           open,
@@ -305,8 +331,8 @@ func runParted(
 
 var _ = Describe("Check: the crash harness on the pointer log with a part at each "+
 	"switch", func() {
-	DescribeTable("Should keep each acked commit that parts hold",
-		SpecTimeout(partedTimeout),
+	DescribeTable(
+		"Should keep each acked commit that parts hold",
 		func(ctx SpecContext, ack crash.Ack, profile crash.Profile) {
 			var parts int64
 			for _, key := range partedRunKeys {
@@ -315,23 +341,38 @@ var _ = Describe("Check: the crash harness on the pointer log with a part at eac
 			}
 			Expect(parts).To(BeNumerically(">", 0), "parts that the workloads named")
 		},
-		Entry("Durable, Strict", crash.Durable, crash.Strict),
-		Entry("Durable, Partial", crash.Durable, crash.Partial),
-		Entry("Durable, SyncErrors", crash.Durable, crash.SyncErrors),
-		Entry("Durable, FullDisk", crash.Durable, crash.FullDisk),
-		Entry("Durable, OneTimeReadFaults", crash.Durable, crash.OneTimeReadFaults),
-		Entry("Durable, OldCorruption", crash.Durable, crash.OldCorruption),
-		Entry("Durable, NewCorruption", crash.Durable, crash.NewCorruption),
+		Entry("Durable, Strict", partedTimeout, crash.Durable, crash.Strict),
+		Entry("Durable, Partial", partedTimeout, crash.Durable, crash.Partial),
+		Entry("Durable, SyncErrors", partedTimeout, crash.Durable, crash.SyncErrors),
+		Entry("Durable, FullDisk", partedTimeout, crash.Durable, crash.FullDisk),
+		Entry(
+			"Durable, OneTimeReadFaults",
+			partedTimeout,
+			crash.Durable,
+			crash.OneTimeReadFaults,
+		),
+		Entry(
+			"Durable, OldCorruption",
+			partedTimeout,
+			crash.Durable,
+			crash.OldCorruption,
+		),
+		Entry(
+			"Durable, NewCorruption",
+			partedTimeout,
+			crash.Durable,
+			crash.NewCorruption,
+		),
 		Entry(
 			"Durable, RepeatedReadFaults",
+			partedTimeout,
 			crash.Durable,
 			crash.RepeatedReadFaults,
 		),
-		Entry("Visible, Partial", crash.Visible, crash.Partial),
+		Entry("Visible, Partial", partedTimeout, crash.Visible, crash.Partial),
 	)
 
 	DescribeTable("Should keep each acked commit that parts hold under Mixed",
-		SpecTimeout(partedTimeout),
 		func(ctx SpecContext, ack crash.Ack, ordered bool) {
 			var parts, unsynced, readFaults int64
 			for _, key := range partedRunKeys {
@@ -344,7 +385,7 @@ var _ = Describe("Check: the crash harness on the pointer log with a part at eac
 			Expect(unsynced).To(BeNumerically(">", 0), "unsynced images")
 			Expect(readFaults).To(BeNumerically(">", 0), "read faults")
 		},
-		Entry("Durable", crash.Durable, false),
-		Entry("Durable, ordered", crash.Durable, true),
+		Entry("Durable", partedTimeout, crash.Durable, false),
+		Entry("Durable, ordered", partedTimeout, crash.Durable, true),
 	)
 })
