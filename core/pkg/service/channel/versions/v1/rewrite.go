@@ -168,10 +168,9 @@ type Reference struct {
 	// reference is Beside.
 	Kept bool
 	// Beside is true when the rewrite could write the reference, but Hold holds Name,
-	// or
-	// the rewrite kept another reference of Name in the texts of the holder. With only
-	// some of them written, the holder would read the channel, and a compile could not
-	// tell that the others read another one.
+	// or the rewrite kept another reference of Name in the texts of the holder. With
+	// only some of them written, the holder would read the channel, and a compile could
+	// not tell that the others read another one.
 	Beside bool
 }
 
