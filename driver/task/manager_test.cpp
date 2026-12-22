@@ -4816,7 +4816,7 @@ protected:
         EXPECT_TRUE(this->canceler->is_cancelled());
         auto join = std::async(std::launch::async, [&] { this->thread.join(); });
         ASSERT_EQ(join.wait_for(std::chrono::seconds(5)), std::future_status::ready);
-        this->manager->send_cut_statuses(this->client->statuses);
+        this->manager->finish_statuses(this->client->statuses);
         const auto tasks = ASSERT_NIL_P(this->rack.tasks.retrieve(
             synnax::task::Where{},
             synnax::task::RetrieveOptions{.include_status = true}

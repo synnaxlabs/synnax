@@ -170,7 +170,8 @@ public:
         this->current_rack_name = std::move(name);
     }
 
-    /// @brief updates the state of the task in the Synnax cluster.
+    /// @brief updates the state of the task in the Synnax cluster. Never waits for the
+    /// Core.
     virtual void set_status(synnax::task::Status &status) = 0;
 
     /// @brief reports a step of a command, such as a slow bus start.
@@ -339,10 +340,7 @@ class SynnaxContext final : public Context {
     void write(synnax::task::Status &status) {
         if (status.time == 0) status.time = x::telem::Timestamp::now();
         status.details.rack = this->rack;
-        // The cache keeps a status that a stop cut, and the stop sends it last.
-        if (const auto err = this->statuses->set(status);
-            err && !err.matches(x::errors::CANCELLED))
-            LOG(ERROR) << "[task.context] failed to write task status update: " << err;
+        this->statuses->set(status);
     }
 
 public:
@@ -690,10 +688,11 @@ public:
     /// whatever the Core does. Null lets each call in progress finish.
     void stop(const std::shared_ptr<freighter::Canceler> &calls = nullptr);
 
-    /// @brief writes with client the task statuses that the canceler of stop cut. Call
-    /// it once the tasks stopped.
-    void send_cut_statuses(const synnax::status::Client &client) {
-        this->statuses->send_cut(client);
+    /// @brief tries once to write with client each task status that the Core has not
+    /// taken, such as those that the canceler of stop cut. Call it once the tasks
+    /// stopped.
+    void finish_statuses(const synnax::status::Client &client) {
+        this->statuses->finish(client);
     }
 
     /// @brief stops the tasks that a failed run left running. Call it on the thread of
@@ -867,9 +866,13 @@ private:
     /// a worker. even_if_processing is for a worker's own entry. Callers must hold mu.
     /// @returns true when the entry was dropped.
     bool remove(const synnax::task::Key &key, bool even_if_processing = false);
-    /// @brief removes the entry for key like remove, then forgets the status of the
+    /// @brief removes the entry for key like remove, then drops the statuses of the
     /// task when the entry went. Takes mu, and waits for a status write of the task.
-    void discard(const synnax::task::Key &key, bool even_if_processing = false);
+    void discard(
+        const synnax::task::Key &key,
+        Departure why,
+        bool even_if_processing = false
+    );
     /// @brief starts the worker pool and monitor thread.
     void start_workers();
     /// @brief adds one worker to the pool.

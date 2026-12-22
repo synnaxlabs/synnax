@@ -7,10 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <iterator>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -30,121 +34,221 @@
 #include "client/cpp/tcp/server/types.gen.h"
 #include "client/cpp/websocket/server/server.h"
 #include "client/cpp/websocket/server/types.gen.h"
+#include "x/cpp/thread/thread.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/task/status_cache.h"
 
 namespace driver::task {
-StatusCache::StatusCache(synnax::status::Client client): client(std::move(client)) {}
-
-std::shared_ptr<StatusCache::Entry>
-StatusCache::entry_for(const synnax::task::Status &status) {
-    const auto &owner = status.owner.value();
-    std::lock_guard lock{this->mu};
-    if (this->released.contains(owner)) return nullptr;
-    auto &entry = this->entries[owner];
-    if (entry != nullptr) return entry;
-    // Filled before resend can reach it, so a re-send never sends an empty status.
-    entry = std::make_shared<Entry>();
-    entry->status = status;
-    entry->status.details.cmd.clear();
-    return entry;
+namespace {
+/// @returns true when err says that the Core is out of reach, and not that one write
+/// failed.
+bool is_outage(const x::errors::Error &err) {
+    const auto kind = synnax::errors::classify(err);
+    return kind == synnax::errors::Kind::TRANSIENT ||
+           kind == synnax::errors::Kind::INTERRUPTED;
 }
 
-x::errors::Error StatusCache::write(synnax::task::Status &status) {
-    const auto err = this->client.set<synnax::task::StatusDetails>(status);
-    if (err) this->is_stale = true;
-    return err;
+/// @returns true when err refuses one status, so the writes of others can succeed.
+bool is_refusal(const x::errors::Error &err) {
+    return synnax::errors::classify(err) == synnax::errors::Kind::REJECTED;
+}
 }
 
-x::errors::Error StatusCache::set(synnax::task::Status &status) {
-    const auto entry = this->entry_for(status);
-    if (entry == nullptr) return x::errors::NIL;
-    std::lock_guard lock{entry->mu};
-    // drop can run between the lookup and the lock.
-    if (entry->dropped) return x::errors::NIL;
-    entry->status = status;
-    entry->status.details.cmd.clear();
-    const auto err = this->write(status);
-    if (!err)
-        entry->cut.clear();
-    else if (err.matches(x::errors::CANCELLED))
-        entry->cut.push_back(status);
-    return err;
+StatusCache::StatusCache(synnax::status::Client client):
+    client(std::move(client)), writer([this] { this->run(); }) {}
+
+StatusCache::~StatusCache() {
+    this->stop_writer();
 }
 
-void StatusCache::send_cut(const synnax::status::Client &client) {
-    std::vector<std::shared_ptr<Entry>> entries;
+void StatusCache::stop_writer() {
     {
         std::lock_guard lock{this->mu};
-        for (const auto &[_, entry]: this->entries)
-            entries.push_back(entry);
+        this->finished = true;
     }
-    for (const auto &entry: entries) {
-        std::lock_guard lock{entry->mu};
-        if (entry->dropped) continue;
-        for (auto &status: std::exchange(entry->cut, {})) {
-            const auto err = client.set<synnax::task::StatusDetails>(status);
-            if (!err) continue;
-            LOG(WARNING) << "failed to write the last status of a task: " << err;
-            if (synnax::errors::classify(err) != synnax::errors::Kind::REJECTED) return;
-        }
+    this->cv.notify_all();
+    if (this->writer.joinable()) this->writer.join();
+}
+
+void StatusCache::run() {
+    x::thread::set_name("task.status");
+    std::unique_lock lock{this->mu};
+    while (true) {
+        this->cv.wait(lock, [this] { return this->finished || !this->queue.empty(); });
+        if (this->finished) return;
+        const auto entry = this->queue.front();
+        this->begin_writes(lock, entry);
+        const auto err = this->write_next(lock, *entry, this->client);
+        this->end_writes(entry);
+        // A stop cancels the write, and finish sends the status.
+        if (!err || err.matches(x::errors::CANCELLED)) continue;
+        lock.unlock();
+        LOG(ERROR) << "failed to write task status update: " << err;
+        lock.lock();
     }
+}
+
+void StatusCache::begin_writes(
+    std::unique_lock<std::mutex> &lock,
+    const std::shared_ptr<Entry> &entry
+) {
+    this->cv.wait(lock, [&] { return !entry->writing; });
+    entry->writing = true;
+    std::erase(this->queue, entry);
+}
+
+void StatusCache::end_writes(const std::shared_ptr<Entry> &entry) {
+    entry->writing = false;
+    if (!entry->dropped && !entry->tried && !entry->waiting.empty())
+        this->queue.push_back(entry);
+    this->cv.notify_all();
+}
+
+void StatusCache::keep_latest(Entry &entry) {
+    if (entry.waiting.empty()) return;
+    entry.waiting.clear();
+    entry.waiting.push_back(entry.status);
+    entry.restamp = true;
+}
+
+x::errors::Error StatusCache::write_next(
+    std::unique_lock<std::mutex> &lock,
+    Entry &entry,
+    const synnax::status::Client &client
+) {
+    auto status = std::move(entry.waiting.front());
+    entry.waiting.erase(entry.waiting.begin());
+    if (entry.waiting.empty() && std::exchange(entry.restamp, false))
+        status.time = x::telem::Timestamp::now();
+    lock.unlock();
+    const auto err = client.set<synnax::task::StatusDetails>(status);
+    lock.lock();
+    if (!err) return err;
+    this->is_stale = true;
+    const bool latest = entry.waiting.empty();
+    if (err.matches(x::errors::CANCELLED)) {
+        entry.tried = true;
+        if (!entry.dropped && (latest || !status.details.cmd.empty()))
+            entry.waiting.insert(entry.waiting.begin(), std::move(status));
+        return err;
+    }
+    // A status that a newer one replaced is never written again, since the Core would
+    // keep the older one.
+    if (latest && !entry.dropped) {
+        entry.tried = true;
+        entry.waiting.push_back(std::move(status));
+        keep_latest(entry);
+    }
+    if (is_outage(err)) {
+        keep_latest(entry);
+        for (const auto &other: this->queue)
+            keep_latest(*other);
+    }
+    return err;
+}
+
+std::vector<std::shared_ptr<StatusCache::Entry>> StatusCache::all() const {
+    std::vector<std::shared_ptr<Entry>> out;
+    out.reserve(this->entries.size());
+    for (const auto &[_, entry]: this->entries)
+        out.push_back(entry);
+    return out;
+}
+
+void StatusCache::set(synnax::task::Status status) {
+    const auto &owner = status.owner.value();
+    std::lock_guard lock{this->mu};
+    if (this->released.contains(owner)) return;
+    auto &entry = this->entries[owner];
+    // A drop in progress keeps the entry until its last write ends.
+    if (entry == nullptr || entry->dropped) entry = std::make_shared<Entry>();
+    entry->status = status;
+    entry->status.details.cmd.clear();
+    auto &waiting = entry->waiting;
+    if (!waiting.empty() && waiting.back().details.cmd.empty()) waiting.pop_back();
+    waiting.push_back(std::move(status));
+    entry->tried = false;
+    entry->restamp = false;
+    // end_writes queues an entry that a thread writes for.
+    if (entry->writing || std::ranges::contains(this->queue, entry)) return;
+    this->queue.push_back(entry);
+    this->cv.notify_all();
 }
 
 x::errors::Error StatusCache::resend() {
     // Cleared first, so a write that fails during the re-send marks the cache again.
     this->is_stale = false;
-    std::vector<std::shared_ptr<Entry>> entries;
-    {
-        std::lock_guard lock{this->mu};
-        entries.reserve(this->entries.size());
-        for (const auto &[_, entry]: this->entries)
-            entries.push_back(entry);
-    }
     x::errors::Error first_err = x::errors::NIL;
-    for (const auto &entry: entries) {
-        std::lock_guard lock{entry->mu};
-        // drop can run between the copy and the lock.
-        if (entry->dropped) continue;
-        auto status = entry->status;
-        status.time = x::telem::Timestamp::now();
-        const auto err = this->write(status);
-        if (!err) entry->cut.clear();
-        if (err && !first_err) first_err = err;
+    std::unique_lock lock{this->mu};
+    for (const auto &entry: this->all()) {
+        this->begin_writes(lock, entry);
+        // drop can run during the writes of the entries before this one.
+        if (!entry->dropped) {
+            auto &waiting = entry->waiting;
+            if (!waiting.empty() && waiting.back().details.cmd.empty())
+                waiting.pop_back();
+            waiting.push_back(entry->status);
+            entry->restamp = true;
+            entry->tried = false;
+        }
+        for (auto n = entry->waiting.size(); n > 0 && !entry->waiting.empty(); n--) {
+            const auto err = this->write_next(lock, *entry, this->client);
+            if (err && !first_err) first_err = err;
+            if (err && !is_refusal(err)) break;
+        }
+        this->end_writes(entry);
     }
     return first_err;
 }
 
-std::optional<synnax::task::Status> StatusCache::latest(const synnax::task::Key &key) {
-    std::shared_ptr<Entry> entry;
-    {
-        std::lock_guard lock{this->mu};
-        const auto it = this->entries.find(synnax::task::resource_id(key));
-        if (it == this->entries.end()) return std::nullopt;
-        entry = it->second;
+void StatusCache::finish(const synnax::status::Client &client) {
+    this->stop_writer();
+    std::unique_lock lock{this->mu};
+    for (const auto &entry: this->all()) {
+        this->begin_writes(lock, entry);
+        for (auto n = entry->waiting.size(); n > 0 && !entry->waiting.empty(); n--) {
+            const auto err = this->write_next(lock, *entry, client);
+            if (!err) continue;
+            LOG(WARNING) << "failed to write the last status of a task: " << err;
+            if (is_refusal(err)) continue;
+            this->end_writes(entry);
+            return;
+        }
+        this->end_writes(entry);
     }
-    std::lock_guard lock{entry->mu};
-    // drop can run between the lookup and the lock.
-    if (entry->dropped) return std::nullopt;
-    return entry->status;
 }
 
-void StatusCache::drop(const synnax::task::Key &key) {
+std::optional<synnax::task::Status> StatusCache::latest(const synnax::task::Key &key) {
+    std::lock_guard lock{this->mu};
+    const auto it = this->entries.find(synnax::task::resource_id(key));
+    if (it == this->entries.end() || it->second->dropped) return std::nullopt;
+    return it->second->status;
+}
+
+void StatusCache::drop(const synnax::task::Key &key, const Departure why) {
     const auto owner = synnax::task::resource_id(key);
-    std::shared_ptr<Entry> entry;
-    {
-        std::lock_guard lock{this->mu};
-        this->released.insert(owner);
-        const auto it = this->entries.find(owner);
-        if (it == this->entries.end()) return;
-        entry = it->second;
-        this->entries.erase(it);
-    }
-    // Set under the lock of the writes, so a re-send that passed its check finishes
-    // its write first.
-    std::lock_guard lock{entry->mu};
+    std::unique_lock lock{this->mu};
+    this->released.insert(owner);
+    const auto it = this->entries.find(owner);
+    if (it == this->entries.end()) return;
+    const auto entry = it->second;
     entry->dropped = true;
+    if (why == Departure::DELETED) entry->waiting.clear();
+    this->begin_writes(lock, entry);
+    while (!entry->tried && !entry->waiting.empty()) {
+        const auto err = this->write_next(lock, *entry, this->client);
+        if (!err) continue;
+        lock.unlock();
+        LOG(WARNING) << "failed to write the last status of a moved task: " << err;
+        lock.lock();
+        if (!is_refusal(err)) break;
+    }
+    entry->waiting.clear();
+    this->end_writes(entry);
+    if (const auto last = this->entries.find(owner);
+        last != this->entries.end() && last->second == entry)
+        this->entries.erase(last);
 }
 
 void StatusCache::claim(const synnax::task::Key &key) {
