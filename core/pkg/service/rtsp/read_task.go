@@ -94,6 +94,7 @@ func (r *reader) Read(ctx context.Context) (driver.Batch, error) {
 // accept counts res and returns its frame.
 func (r *reader) accept(res result) (driver.Batch, error) {
 	now := time.Now()
+	r.stream.room.Release(int64(len(res.sample)))
 	r.skips.Read()
 	if res.skipped != "" {
 		r.skips.Skip(now, res.skipped)

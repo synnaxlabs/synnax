@@ -437,6 +437,31 @@ var _ = Describe("Read task", func() {
 			}
 		})
 
+		It("Should write large frames that together pass the size of its buffer", func(
+			ctx SpecContext,
+		) {
+			const count, size = 6, 4 << 20
+			large := func(id byte) []byte {
+				return append(h264Key(id), bytes.Repeat([]byte{id | 0x80}, size)...)
+			}
+			e := &rtph264.Encoder{PayloadType: 96, PacketizationMode: 1}
+			Expect(e.Init()).To(Succeed())
+			var pkts []*rtp.Packet
+			for i := range count {
+				next := MustSucceed(e.Encode([][]byte{large(byte(i))}))
+				for _, p := range next {
+					p.Timestamp = uint32(i) * frameTicks
+				}
+				pkts = append(pkts, next...)
+			}
+			_, v := read(ctx, newEagerCamera(h264Format(), pkts, nil), newFactory())
+			for i := range byte(count) {
+				// Equal would print megabytes on a failure.
+				want := annexB(h264SPS, h264PPS, large(i))
+				Expect(bytes.Equal(v.next().Data, want)).To(BeTrue(), "frame %d", i)
+			}
+		})
+
 		It("Should stop while the camera sends more than the task reads", func(
 			ctx SpecContext,
 		) {

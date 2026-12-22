@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	xtls "github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/errors"
+	"golang.org/x/sync/semaphore"
 )
 
 const (
@@ -38,6 +39,9 @@ const (
 	// frameBuffer is the count of frames that a connection holds for a busy task. A
 	// full buffer stops the reads, and the camera then drops frames itself.
 	frameBuffer = 32
+	// frameBufferBytes bounds the size of the same frames. It holds any one frame,
+	// since the library refuses a frame over 8 MiB.
+	frameBufferBytes = 16 << 20
 )
 
 // cameras reads the cameras that tasks connect to, with their secrets and certificates.
@@ -160,6 +164,8 @@ type stream struct {
 	client *gortsplib.Client
 	// frames holds the results of the assembler that a task must act on.
 	frames chan result
+	// room holds the free bytes of frames.
+	room *semaphore.Weighted
 	// ended closes when the connection ends. err is then its error.
 	ended chan struct{}
 	err   error
@@ -187,6 +193,7 @@ func (c connection) play(
 	s := &stream{
 		client: client,
 		frames: make(chan result, frameBuffer),
+		room:   semaphore.NewWeighted(frameBufferBytes),
 		ended:  make(chan struct{}),
 		quit:   make(chan struct{}),
 		stop:   stop,
@@ -212,7 +219,7 @@ func (c connection) play(
 	if _, err = client.Setup(desc.BaseURL, media, 0, 0); err != nil {
 		return nil, c.failure(path, err)
 	}
-	client.OnPacketRTP(media, forma, s.receive(asm))
+	client.OnPacketRTP(media, forma, s.receive(runCtx, asm))
 	// A camera can send video before it answers the request to play. The client reads
 	// both in order, so the task must read frames before the answer arrives.
 	go func() {
@@ -231,7 +238,7 @@ func (c connection) play(
 
 // receive returns the callback that adds the packets of s to asm. The client calls it
 // from one goroutine, which ends before the client does.
-func (s *stream) receive(asm *assembler) func(*rtp.Packet) {
+func (s *stream) receive(ctx context.Context, asm *assembler) func(*rtp.Packet) {
 	return func(pkt *rtp.Packet) {
 		if s.err != nil {
 			return
@@ -243,6 +250,10 @@ func (s *stream) receive(asm *assembler) func(*rtp.Packet) {
 			return
 		}
 		if res.sample == nil && res.skipped == "" {
+			return
+		}
+		// This fails only when the task closes the stream.
+		if err := s.room.Acquire(ctx, int64(len(res.sample))); err != nil {
 			return
 		}
 		select {
